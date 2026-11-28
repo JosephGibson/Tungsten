@@ -4974,6 +4974,7 @@ Steps 7.10, 8.1 and 8.2 build the systems those would sit on. Scoping them befor
 - Not landed: IME, paste, selection, a blinking caret and a caret from the shaped text (Q-j); a speaker's runtime rename; conditions on cue rules; a saved conversation; art and voices (8.4, 8.5).
 
 ## D-316 — 1.0 promises a sixth genre, simulation games (survival and colony)
+**Amended by D-318:** the order only; 8.10, a kit debug pass, and 8.11, a kit perf pass, run after 8.3 and before 8.4; the rest stands.
 **Date:** 2026-11-27
 **Decision:** 1.0 promises a fully featured engine, tooling and kit for simulation games, survival and colony, beside platformer, top-down, story-driven RPG, shooter and action RPG games (the roadmap redo's §5.7). A simulation game here has four parts:
 - characters, players and NPCs alike, whose needs, mood, health on a body plan, exposure, traits and skills are data on one rule set;
@@ -5019,3 +5020,16 @@ Steps 8.1 and 8.2 build the items, clock, schedules, areas, navigation and AI st
 - Saving `Inventory`, `ItemLedger` and `GroundItem` names them in every capture's version tables: 01's tour pin +15 allocations and +635 bytes, 01's save census naming them; every other pin, the physics hashes, the kit's determinism pin and the goldens hold.
 - 02's `items` row (functional, `D-226`); the fixtures' `items` scene, its data inline JSON beside the shared manifest, and its scripted demo.
 - Not landed: the roll, rarities and uniques, and an attack reading its main-hand block (8.7); items of more than one cell, worn slots placed one by one, containers and trades; tooltips outside modal screens; tag display names in item text; art and sounds (8.4, 8.5).
+
+## D-318 — Two kit passes before 01's refresh: a targeted debug pass (8.10) and a capped perf pass (8.11) on Phase 8's systems
+**Date:** 2026-11-28
+**Decision:** Phase 8 gains two steps, numbered after 8.9 so the cited numbers hold, both after 8.3 and before 8.4. Each is a plan of its own with one critique round at xhigh, 8.11's written once 8.10 closes, and each states its share of the weekly meter and a stop line.
+- **8.10, a kit debug pass:** a targeted correctness audit of the kit's Phase 8 systems (8.1's, 8.2's, 8.7's and 8.9's) and the older kit code they call, sliced by system, with one slice for the seams between systems. Fixes land test-first, a fresh-context verifier checks each finding, and a finding no test reproduces is parked in Later. The differential tests it writes stay: a skip against the ticks it skips, a save's round trip against a straight run, the worker pool against serial, each Phase 8 recipe run headless with its digest.
+- **8.11, a kit perf pass:** capped as 7.14 was (the redo's §5.8), on the Phase 8 rows, sketches and scale scenes: a finite list of the largest measured costs, each with a target share of its row's time, run in stages (a sitting base, profiles and count sweeps, costs shared across rows, each system's, `D-311`'s map on pure per-entity systems, a close). Only digest-equal changes land, checked by 8.10's differential tests; 01's, the template's and the GPU rows stay not regressed; budgets stay 9.1's.
+
+**Why:** The owner's request of 2026-11-28. 8.4 is the first game to run Phase 8's systems together, so a bug left in them meets 01 there as friction, and a cost that grows with a count meets 01's content. Correctness comes first so the perf pass has an oracle. Before 8.4, 01 runs none of Phase 8's systems, so 8.11's workloads are the rows and scenes the steps added, and it favours costs that grow with a count over one bench's shape. The cap keeps 9.2's work 9.2's: what 8.11's list leaves joins 9.2's levers.
+
+**Consequences:**
+- Amends `D-316`'s order as its marker line says.
+- The redo's order from here: 8.9's first part; 8.1's third plan; 8.2; 8.9's second part; then 8.7, 8.3, 8.10, 8.11, 8.4, 8.5 and 8.6.
+- 1.0 moves later by the two passes.
