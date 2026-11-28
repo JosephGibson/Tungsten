@@ -467,3 +467,167 @@ fn a_move_speed_stat_sets_a_steerings_top_speed_and_zero_stops_it() {
         glam::Vec2::ZERO
     );
 }
+
+/// Two stat names with one FNV-1a 64 hash, `0x507a_66ec_2fe7_6f00`, found
+/// by a collision search for the kind's check.
+const COLLIDING: [&str; 2] = ["sq5wgdfynjwrum", "sk0gme3exxrmzm"];
+
+#[test]
+fn a_stat_id_is_the_fnv_hash_of_its_name() {
+    // FNV-1a 64's own test vectors, then two stat names.
+    assert_eq!(StatId::of("").get(), 0xcbf2_9ce4_8422_2325);
+    assert_eq!(StatId::of("a").get(), 0xaf63_dc4c_8601_ec8c);
+    assert_eq!(StatId::of("foobar").get(), 0x8594_4171_f739_67e8);
+    assert_eq!(StatId::of("move_speed").get(), 0x7115_ad4b_e86b_66cc);
+    assert_eq!(StatId::of("armor").get(), 0xd199_88b6_7e69_9194);
+    const AT_COMPILE_TIME: StatId = StatId::of("armor");
+    assert_eq!(AT_COMPILE_TIME, StatId::of(&String::from("armor")));
+    // Each well-known constant is its name's ID, and no two share one.
+    let constants = [
+        StatId::MOVE_SPEED,
+        StatId::MAX_HEALTH,
+        StatId::DAMAGE,
+        StatId::COOLDOWN_RATE,
+        StatId::AREA,
+        StatId::PICKUP_RADIUS,
+        StatId::PROJECTILE_SPEED,
+        StatId::CRIT_CHANCE,
+        StatId::CRIT_MULTIPLIER,
+        StatId::DAMAGE_TAKEN,
+        StatId::DAMAGE_DEALT,
+        StatId::STATUS_EFFECT,
+    ];
+    assert_eq!(constants.len(), Stats::WELL_KNOWN.len());
+    for (name, id) in Stats::WELL_KNOWN.iter().zip(constants) {
+        assert_eq!(StatId::of(name), id, "{name}");
+    }
+    let mut ids: Vec<u64> = constants.iter().map(|id| id.get()).collect();
+    ids.sort_unstable();
+    ids.dedup();
+    assert_eq!(ids.len(), constants.len());
+    // The pair the collision test names.
+    assert_eq!(StatId::of(COLLIDING[0]), StatId::of(COLLIDING[1]));
+    assert_eq!(StatId::of(COLLIDING[0]).get(), 0x507a_66ec_2fe7_6f00);
+}
+
+#[test]
+fn reads_by_id_match_reads_by_name() {
+    let mut stats = Stats::new()
+        .with("armor", 2.0)
+        .with(Stats::MOVE_SPEED, 80.0)
+        .with_bounds("armor", 0.0, 10.0);
+    stats.add_modifier(Stats::MOVE_SPEED, "haste", Modifier::Pct(0.25));
+    stats.add_modifier("armor", "stone", Modifier::Add(20.0));
+    let blasts = TagFilter::new().all(["hit.blast"]);
+    stats.add_line(
+        Stats::MOVE_SPEED,
+        "base",
+        Line::new(Modifier::Mul(0.5)).with(blasts.clone()),
+    );
+    stats.add_line("cost", "passive:frugal", Line::new(Modifier::Pct(-0.25)));
+    stats.add_line("cost", "aura", Line::new(Modifier::Add(1.0)).with(blasts));
+    let blast_context = [TagSet::Name("hit.blast")];
+    let empty = Read::new(&[]);
+    let blast = Read::new(&blast_context);
+    for name in [Stats::MOVE_SPEED, "armor", "cost", "luck"] {
+        let id = StatId::of(name);
+        assert_eq!(stats.get_id(id), stats.get(name), "{name}");
+        assert_eq!(stats.base_id(id), stats.base(name), "{name}");
+        for read in [&empty, &blast] {
+            let (by_id, by_name) = (stats.sums_id(id, read), stats.sums(name, read));
+            assert_eq!(
+                by_id.value(f32::NEG_INFINITY, f32::INFINITY).to_bits(),
+                by_name.value(f32::NEG_INFINITY, f32::INFINITY).to_bits(),
+                "{name}"
+            );
+        }
+        assert_eq!(
+            stats.has_lines_id(id),
+            stats.lines().any(|(stat, ..)| stat == name),
+            "{name}"
+        );
+    }
+    assert_eq!(stats.get_id(StatId::MOVE_SPEED), Some(100.0));
+    assert_eq!(stats.get_id(StatId::of("armor")), Some(10.0), "its clamp");
+    assert!(stats.has_lines_id(StatId::of("cost")));
+    assert!(!stats.has_lines_id(StatId::of("armor")));
+    assert_eq!(stats.get_id(StatId::of("luck")), None);
+}
+
+#[test]
+fn the_stats_kind_refuses_names_whose_ids_collide() {
+    let [first, second] = COLLIDING;
+    // Within one entry.
+    let one = serde_json::from_value::<StatBoundsList>(json!({ first: {}, second: {} }));
+    let error = one.err().expect("two names with one ID").to_string();
+    assert!(error.contains("has the stat ID of"), "{error}");
+    // Across two entries of one load.
+    let dir = std::env::temp_dir().join(format!("tungsten_stat_ids_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let (a, b) = (dir.join("a.json"), dir.join("b.json"));
+    std::fs::write(&a, json!({ first: {} }).to_string()).unwrap();
+    std::fs::write(&b, json!({ second: { "min": 0 } }).to_string()).unwrap();
+    let (mut world, _) = rig();
+    let mut staged = tungsten_core::StagedLoad::new();
+    staged.add_data(&world, STATS, "a", &a).unwrap();
+    staged.add_data(&world, STATS, "b", &b).unwrap();
+    let error = staged.commit(&mut world).unwrap_err().to_string();
+    assert!(
+        error.contains("stat whose ID no other declared stat has"),
+        "{error}"
+    );
+    // Against a stat declared at build.
+    let mut world = World::new();
+    let mut schedule = Schedule::new();
+    StatsPlugin::new()
+        .with_stat(first, 0.0, 1.0)
+        .build(&mut schedule, &mut world);
+    let mut staged = tungsten_core::StagedLoad::new();
+    staged.add_data(&world, STATS, "b", &b).unwrap();
+    assert!(staged.commit(&mut world).is_err());
+    // One name in two entries, and names apart, still load.
+    std::fs::write(&b, json!({ first: { "min": 0 }, "luck": {} }).to_string()).unwrap();
+    let (mut world, _) = rig();
+    let mut staged = tungsten_core::StagedLoad::new();
+    staged.add_data(&world, STATS, "a", &a).unwrap();
+    staged.add_data(&world, STATS, "b", &b).unwrap();
+    assert!(staged.commit(&mut world).is_ok());
+    let _ = std::fs::remove_dir_all(&dir);
+    // And the build refuses its own.
+    let both = std::panic::catch_unwind(|| {
+        StatsPlugin::new()
+            .with_stat(first, 0.0, 1.0)
+            .with_stat(second, 0.0, 1.0)
+    });
+    assert!(both.is_err());
+}
+
+#[test]
+fn stats_keep_their_order_saves_and_sizes_with_ids() {
+    assert_eq!(std::mem::size_of::<Stat>(), 64);
+    assert_eq!(std::mem::size_of::<KeptLine>(), 272);
+    let mut stats = Stats::new()
+        .with("armor", 2.0)
+        .with(Stats::MOVE_SPEED, 80.0)
+        .with("luck", 1.5)
+        .with_bounds("armor", 0.0, 10.0);
+    stats.add_modifier(Stats::MOVE_SPEED, "haste", Modifier::Pct(0.25));
+    let blasts = TagFilter::new().all(["hit.blast"]);
+    stats.add_line(
+        Stats::MOVE_SPEED,
+        "base",
+        Line::new(Modifier::Mul(0.5)).with(blasts.clone()),
+    );
+    stats.add_line("cost", "passive:frugal", Line::new(Modifier::Pct(-0.25)));
+    stats.add_line("armor", "aura", Line::new(Modifier::Add(1.0)).with(blasts));
+    let names: Vec<&str> = stats.iter().map(|(name, _)| name).collect();
+    assert_eq!(names, ["armor", "luck", "move_speed"], "by name, not by ID");
+    let lines: Vec<&str> = stats.lines().map(|(stat, ..)| stat).collect();
+    assert_eq!(lines, ["armor", "cost", "move_speed"]);
+    // The bytes the save wrote before stats carried IDs (at `5f95bf21`).
+    let head = r#"{"armor":{"base":2.0,"min":0.0,"max":10.0,"lines":[["aura",{"modifier":{"add":1.0},"with":{"all":["hit.blast"]}}]]},"cost":{"min":null,"max":null,"lines":[["passive:frugal",{"modifier":{"pct":-0.25}}]]},"luck":{"base":1.5,"min":null,"max":null},"move_speed":{"base":80.0,"min":0.0,"max":null,"modifiers":[["haste",{"pct":0.25}]],"lines":[["base",{"modifier":{"mul":0.5},"with":{"all":["hit.blast"]}}]]}}"#;
+    assert_eq!(serde_json::to_string(&stats).unwrap(), head);
+    let back: Stats = serde_json::from_str(head).unwrap();
+    assert_eq!(back, stats);
+    assert_eq!(back.get_id(StatId::of("luck")), Some(1.5));
+}

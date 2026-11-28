@@ -70,7 +70,8 @@
 //!   chain's origin, derived at the flush. [`Stats`], [`Modifier`] and
 //!   [`StatsPlugin`]: named values with ordered modifiers, which the
 //!   movers, health, cooldowns and hit items read, and the `stats` data
-//!   kind that declares a game's. [`Curve`]: a piecewise-linear map, the
+//!   kind that declares a game's; [`StatId`]: a stat name's hash, which the
+//!   by-ID reads compare. [`Curve`]: a piecewise-linear map, the
 //!   `curves` kind that effects scale by and levels climb. [`KitRng`]: the
 //!   kit's seeded random stream.
 //!   [`KitTrace`], [`TraceEntry`] and [`TraceKind`]: what the items did,
@@ -310,7 +311,7 @@ pub use foundation::plugins::KitPlugins;
 pub use foundation::rng::KitRng;
 pub use foundation::saved::UNSAVED_COMPONENTS;
 pub use foundation::source::{Source, SourcePlugin};
-pub use foundation::stats::{Modifier, STATS_APPLY, Stats, StatsPlugin};
+pub use foundation::stats::{Modifier, STATS_APPLY, StatId, Stats, StatsPlugin};
 pub use foundation::tags::{TagFilter, Tags, TagsPlugin};
 pub use foundation::trace::{KIT_TRACE_STEP, KitTrace, TraceEntry, TraceKind};
 pub use foundation::world_sources::{WorldSource, WorldSources};

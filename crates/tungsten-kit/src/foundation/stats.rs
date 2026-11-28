@@ -57,11 +57,82 @@ pub(crate) fn well_known_bounds(name: &str) -> Option<(f32, f32)> {
     }
 }
 
-/// One stat: its base, its clamp, its modifiers in add order and the value
-/// they make.
+/// A stat's ID: the FNV-1a 64 hash of its name's bytes (redo 8.9), so a
+/// well-known stat's ID is a constant and nothing interns a name at run
+/// time. Each entry of [`Stats`] carries its ID beside its name, and the
+/// by-ID reads ([`Stats::get_id`], [`Stats::base_id`], [`Stats::sums_id`],
+/// [`Stats::has_lines_id`]) compare IDs, never strings. The `stats` kind
+/// refuses two declared or well-known names with one ID, so a by-ID read of
+/// a declared stat never meets another; stats a game builds in code under
+/// names no load checked find the first entry by name with the ID.
+///
+/// # Examples
+///
+/// ```
+/// use tungsten_kit::{StatId, Stats};
+///
+/// assert_eq!(StatId::of(Stats::MOVE_SPEED), StatId::MOVE_SPEED);
+/// let stats = Stats::new().with("armor", 2.0);
+/// assert_eq!(stats.get_id(StatId::of("armor")), stats.get("armor"));
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct StatId(u64);
+
+impl StatId {
+    /// [`Stats::MOVE_SPEED`]'s ID.
+    pub const MOVE_SPEED: Self = Self::of(Stats::MOVE_SPEED);
+    /// [`Stats::MAX_HEALTH`]'s ID.
+    pub const MAX_HEALTH: Self = Self::of(Stats::MAX_HEALTH);
+    /// [`Stats::DAMAGE`]'s ID.
+    pub const DAMAGE: Self = Self::of(Stats::DAMAGE);
+    /// [`Stats::COOLDOWN_RATE`]'s ID.
+    pub const COOLDOWN_RATE: Self = Self::of(Stats::COOLDOWN_RATE);
+    /// [`Stats::AREA`]'s ID.
+    pub const AREA: Self = Self::of(Stats::AREA);
+    /// [`Stats::PICKUP_RADIUS`]'s ID.
+    pub const PICKUP_RADIUS: Self = Self::of(Stats::PICKUP_RADIUS);
+    /// [`Stats::PROJECTILE_SPEED`]'s ID.
+    pub const PROJECTILE_SPEED: Self = Self::of(Stats::PROJECTILE_SPEED);
+    /// [`Stats::CRIT_CHANCE`]'s ID.
+    pub const CRIT_CHANCE: Self = Self::of(Stats::CRIT_CHANCE);
+    /// [`Stats::CRIT_MULTIPLIER`]'s ID.
+    pub const CRIT_MULTIPLIER: Self = Self::of(Stats::CRIT_MULTIPLIER);
+    /// [`Stats::DAMAGE_TAKEN`]'s ID.
+    pub const DAMAGE_TAKEN: Self = Self::of(Stats::DAMAGE_TAKEN);
+    /// [`Stats::DAMAGE_DEALT`]'s ID.
+    pub const DAMAGE_DEALT: Self = Self::of(Stats::DAMAGE_DEALT);
+    /// [`Stats::STATUS_EFFECT`]'s ID.
+    pub const STATUS_EFFECT: Self = Self::of(Stats::STATUS_EFFECT);
+
+    /// The ID of the stat named `name`: FNV-1a 64 over its bytes.
+    #[must_use]
+    pub const fn of(name: &str) -> Self {
+        let bytes = name.as_bytes();
+        let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+        let mut i = 0;
+        while i < bytes.len() {
+            hash ^= bytes[i] as u64;
+            hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+            i += 1;
+        }
+        Self(hash)
+    }
+
+    /// The hash itself.
+    #[must_use]
+    pub const fn get(self) -> u64 {
+        self.0
+    }
+}
+
+/// One stat: its ID, its base, its clamp, its modifiers in add order and
+/// the value they make. Its name sits in a `Box<str>` beside the ID, the
+/// 24 bytes a `String` took, so the stat stays 64 bytes and its name the
+/// same one allocation.
 #[derive(Debug, Clone, PartialEq)]
 struct Stat {
-    name: String,
+    id: StatId,
+    name: Box<str>,
     base: f32,
     min: f32,
     max: f32,
@@ -73,7 +144,8 @@ impl Stat {
     fn new(name: &str, base: f32) -> Self {
         let (min, max) = well_known_bounds(name).unwrap_or((f32::NEG_INFINITY, f32::INFINITY));
         let mut stat = Self {
-            name: name.to_owned(),
+            id: StatId::of(name),
+            name: Box::from(name),
             base,
             min,
             max,
@@ -115,10 +187,12 @@ pub(crate) fn modified(
 }
 
 /// A line [`Stats`] keeps for the reads that take a context: a scoped one,
-/// or one on a stat the entity lacks.
+/// or one on a stat the entity lacks. Its stat's ID and name sit where a
+/// `String` did, so it stays 272 bytes.
 #[derive(Debug, Clone, PartialEq)]
 struct KeptLine {
-    stat: String,
+    id: StatId,
+    stat: Box<str>,
     source: String,
     line: Line,
 }
@@ -363,12 +437,14 @@ impl From<Stats> for BTreeMap<String, StatFields> {
                     modifiers: stat.modifiers,
                     lines: None,
                 };
-                (stat.name, fields)
+                (stat.name.into_string(), fields)
             })
             .collect();
-        for KeptLine { stat, source, line } in stats.kept.map(|kept| kept.lines).unwrap_or_default()
+        for KeptLine {
+            stat, source, line, ..
+        } in stats.kept.map(|kept| kept.lines).unwrap_or_default()
         {
-            let fields = out.entry(stat).or_insert_with(|| StatFields {
+            let fields = out.entry(stat.into_string()).or_insert_with(|| StatFields {
                 base: None,
                 min: SavedBound::default(),
                 max: SavedBound::default(),
@@ -581,7 +657,7 @@ impl Stats {
                 if let Some(kept) = &mut self.kept {
                     let mut i = 0;
                     while i < kept.lines.len() {
-                        if kept.lines[i].stat == stat && !kept.lines[i].line.is_scoped() {
+                        if &*kept.lines[i].stat == stat && !kept.lines[i].line.is_scoped() {
                             let moved = kept.lines.remove(i);
                             entry.modifiers.push((moved.source, moved.line.modifier()));
                         } else {
@@ -665,13 +741,12 @@ impl Stats {
             return;
         }
         let kept = self.kept.get_or_insert_with(Box::default);
-        let at = kept
-            .lines
-            .partition_point(|kept| kept.stat.as_str() <= stat);
+        let at = kept.lines.partition_point(|kept| &*kept.stat <= stat);
         kept.lines.insert(
             at,
             KeptLine {
-                stat: stat.to_owned(),
+                id: StatId::of(stat),
+                stat: Box::from(stat),
                 source: source.to_owned(),
                 line,
             },
@@ -714,6 +789,48 @@ impl Stats {
         sums
     }
 
+    /// [`get`](Self::get) by ID: the value of the stat whose ID is `id`,
+    /// found by comparing IDs.
+    #[must_use]
+    pub fn get_id(&self, id: StatId) -> Option<f32> {
+        self.find_id(id).map(|stat| stat.value)
+    }
+
+    /// [`base`](Self::base) by ID.
+    #[must_use]
+    pub fn base_id(&self, id: StatId) -> Option<f32> {
+        self.find_id(id).map(|stat| stat.base)
+    }
+
+    /// [`sums`](Self::sums) by ID: the stat's base (0 without it), its
+    /// modifiers and the kept lines on it the read takes, each found by
+    /// comparing IDs.
+    #[must_use]
+    pub fn sums_id(&self, id: StatId, read: &Read<'_>) -> Sums {
+        let entry = self.find_id(id);
+        let mut sums = Sums::new(entry.map_or(0.0, |entry| entry.base));
+        if let Some(entry) = entry {
+            for &(_, modifier) in &entry.modifiers {
+                sums.fold(modifier);
+            }
+        }
+        for kept in self.kept_on_id(id) {
+            match read.reach(&kept.line) {
+                Reach::Applies => sums.fold(kept.line.modifier()),
+                Reach::Deferred => sums.defer(&kept.source, &kept.line),
+                Reach::Skipped(_) => {}
+            }
+        }
+        sums
+    }
+
+    /// Whether a kept line sits on the stat whose ID is `id`: a scoped line,
+    /// or any line on a stat the entity lacks.
+    #[must_use]
+    pub fn has_lines_id(&self, id: StatId) -> bool {
+        self.kept_on_id(id).next().is_some()
+    }
+
     /// Each line on `stat`: its unscoped modifiers in add order, then its
     /// kept lines in add order, each with its source.
     pub(crate) fn lines_on<'s>(&'s self, stat: &'s str) -> impl Iterator<Item = StatLine<'s>> {
@@ -735,7 +852,7 @@ impl Stats {
         self.kept.iter().flat_map(|kept| {
             kept.lines
                 .iter()
-                .map(|kept| (kept.stat.as_str(), kept.source.as_str(), &kept.line))
+                .map(|kept| (&*kept.stat, kept.source.as_str(), &kept.line))
         })
     }
 
@@ -762,9 +879,7 @@ impl Stats {
 
     /// Each stat's name and value, by name.
     pub fn iter(&self) -> impl Iterator<Item = (&str, f32)> {
-        self.stats
-            .iter()
-            .map(|stat| (stat.name.as_str(), stat.value))
+        self.stats.iter().map(|stat| (&*stat.name, stat.value))
     }
 
     /// The [`WorldSources`] revision the stats were brought to.
@@ -788,7 +903,7 @@ impl Stats {
                 .map(|&(_, modifier)| modifier);
             let want = wanted
                 .iter()
-                .filter(|(stat, line)| *stat == entry.name && !line.is_scoped())
+                .filter(|(stat, line)| stat.as_str() == &*entry.name && !line.is_scoped())
                 .map(|(_, line)| line.modifier());
             if !have.eq(want) {
                 return false;
@@ -799,7 +914,7 @@ impl Stats {
             .iter()
             .flat_map(|kept| &kept.lines)
             .filter(|kept| kept.source == source)
-            .map(|kept| (kept.stat.as_str(), &kept.line));
+            .map(|kept| (&*kept.stat, &kept.line));
         let want = wanted
             .iter()
             .filter(|(stat, line)| line.is_scoped() || self.find(stat).is_none())
@@ -810,10 +925,17 @@ impl Stats {
     /// The kept lines on `stat`, in add order.
     fn kept_on<'s>(&'s self, stat: &'s str) -> impl Iterator<Item = &'s KeptLine> {
         let lines = self.kept.as_deref().map_or(&[][..], |kept| &kept.lines);
-        let start = lines.partition_point(|kept| kept.stat.as_str() < stat);
+        let start = lines.partition_point(|kept| &*kept.stat < stat);
         lines[start..]
             .iter()
-            .take_while(move |kept| kept.stat == stat)
+            .take_while(move |kept| &*kept.stat == stat)
+    }
+
+    /// The kept lines on the stat whose ID is `id`, in add order: one
+    /// stat's lines sit together, sorted by name.
+    fn kept_on_id(&self, id: StatId) -> impl Iterator<Item = &KeptLine> {
+        let lines = self.kept.as_deref().map_or(&[][..], |kept| &kept.lines);
+        lines.iter().filter(move |kept| kept.id == id)
     }
 
     /// Drops the box once it keeps no line.
@@ -824,12 +946,16 @@ impl Stats {
     }
 
     fn search(&self, stat: &str) -> Result<usize, usize> {
-        self.stats
-            .binary_search_by(|entry| entry.name.as_str().cmp(stat))
+        self.stats.binary_search_by(|entry| (*entry.name).cmp(stat))
     }
 
     fn find(&self, stat: &str) -> Option<&Stat> {
         self.search(stat).ok().map(|at| &self.stats[at])
+    }
+
+    /// The first stat by name whose ID is `id`, found by comparing IDs.
+    fn find_id(&self, id: StatId) -> Option<&Stat> {
+        self.stats.iter().find(|stat| stat.id == id)
     }
 
     fn find_mut(&mut self, stat: &str) -> Option<&mut Stat> {
@@ -888,6 +1014,16 @@ impl TryFrom<BTreeMap<String, StatBoundsDef>> for StatBoundsList {
             if well_known_bounds(&name).is_some() {
                 return Err(format!(
                     "`{name}` is a well-known stat; its bounds are the kit's"
+                ));
+            }
+            if let Some(other) = Stats::WELL_KNOWN
+                .iter()
+                .copied()
+                .chain(out.keys().map(String::as_str))
+                .find(|other| StatId::of(other) == StatId::of(&name))
+            {
+                return Err(format!(
+                    "`{name}` has the stat ID of `{other}`; rename one of them"
                 ));
             }
             out.insert(
@@ -1125,8 +1261,9 @@ impl StatsPlugin {
     ///
     /// # Panics
     ///
-    /// When `name` is not `[a-z][a-z0-9_]*` or is a well-known stat, or
-    /// `min` is above `max` or either is NaN.
+    /// When `name` is not `[a-z][a-z0-9_]*` or is a well-known stat, when
+    /// `min` is above `max` or either is NaN, or when `name` has the
+    /// [`StatId`] of a well-known or earlier declared stat.
     #[must_use]
     #[track_caller]
     pub fn with_stat(mut self, name: &str, min: f32, max: f32) -> Self {
@@ -1140,6 +1277,14 @@ impl StatsPlugin {
         );
         if let Err(error) = check_bounds(min, max) {
             panic!("StatsPlugin::with_stat: {name}: {error}");
+        }
+        if let Some(other) = Stats::WELL_KNOWN
+            .iter()
+            .copied()
+            .chain(self.declared.iter().map(|(other, ..)| other.as_str()))
+            .find(|other| *other != name && StatId::of(other) == StatId::of(name))
+        {
+            panic!("StatsPlugin::with_stat: `{name}` has the stat ID of `{other}`; rename one");
         }
         self.declared.push((name.to_owned(), min, max));
         self
@@ -1207,7 +1352,7 @@ impl Plugin for StatsPlugin {
         } else {
             world.insert_resource(StatDeclarations(self.declared.clone()));
         }
-        world.register_data_kind::<StatBoundsList>(STATS);
+        world.register_data_kind_with_assets::<StatBoundsList>(STATS, check_declared_ids);
         world.register_component_with_assets(
             STATS,
             |def: &StatsDef, world: &World| {
@@ -1254,6 +1399,38 @@ impl Plugin for StatsPlugin {
 
 /// The source of an entity's own lines, written in its `stats`.
 const BASE_SOURCE: &str = "base";
+
+/// The `stats` kind's World check (redo 8.9): no name an entry declares
+/// shares its [`StatId`] with another declared name, at build or in another
+/// entry, so a by-ID read of a declared stat never meets another. An entry's
+/// own names and the well-known ones are checked as it is read.
+fn check_declared_ids(list: &StatBoundsList, world: &World) -> Result<(), MissingAsset> {
+    let mut others: Vec<&str> = Vec::new();
+    if let Some(declared) = world.get_resource::<StatDeclarations>() {
+        others.extend(declared.0.iter().map(|(name, ..)| name.as_str()));
+    }
+    if let Some(data) = world.get_resource::<DataRegistry>() {
+        for id in data.ids(STATS) {
+            if let Some(entry) = data.get::<StatBoundsList>(id) {
+                others.extend(entry.0.keys().map(String::as_str));
+            }
+        }
+    }
+    for name in list.0.keys() {
+        let id = StatId::of(name);
+        if let Some(other) = others
+            .iter()
+            .find(|other| **other != name.as_str() && StatId::of(other) == id)
+        {
+            return Err(MissingAsset::new(
+                name.as_str(),
+                "stat whose ID no other declared stat has",
+                format!("{name} (the ID of `{other}`)"),
+            ));
+        }
+    }
+    Ok(())
+}
 
 /// Writes each well-known stat an entity has into its item, when they
 /// differ; on a step that met stats behind the [`WorldSources`] revision,

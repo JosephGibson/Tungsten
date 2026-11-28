@@ -3834,7 +3834,10 @@ pub const tungsten_kit::Stats::WELL_KNOWN: [&'static str; 12]
 pub fn tungsten_kit::Stats::add_line(&mut self, &str, &str, tungsten_kit::Line)
 pub fn tungsten_kit::Stats::add_modifier(&mut self, &str, &str, tungsten_kit::Modifier) -> bool
 pub fn tungsten_kit::Stats::base(&self, &str) -> core::option::Option<f32>
+pub fn tungsten_kit::Stats::base_id(&self, tungsten_kit::StatId) -> core::option::Option<f32>
 pub fn tungsten_kit::Stats::get(&self, &str) -> core::option::Option<f32>
+pub fn tungsten_kit::Stats::get_id(&self, tungsten_kit::StatId) -> core::option::Option<f32>
+pub fn tungsten_kit::Stats::has_lines_id(&self, tungsten_kit::StatId) -> bool
 pub fn tungsten_kit::Stats::iter(&self) -> impl core::iter::traits::iterator::Iterator<Item = (&str, f32)>
 pub fn tungsten_kit::Stats::lines(&self) -> impl core::iter::traits::iterator::Iterator<Item = (&str, &str, &tungsten_kit::Line)>
 pub fn tungsten_kit::Stats::new() -> Self
@@ -3842,6 +3845,7 @@ pub fn tungsten_kit::Stats::read(&self, &str, &tungsten_kit::Read<'_>) -> core::
 pub fn tungsten_kit::Stats::remove_modifiers(&mut self, &str) -> usize
 pub fn tungsten_kit::Stats::set_base(&mut self, &str, f32)
 pub fn tungsten_kit::Stats::sums(&self, &str, &tungsten_kit::Read<'_>) -> tungsten_kit::Sums
+pub fn tungsten_kit::Stats::sums_id(&self, tungsten_kit::StatId, &tungsten_kit::Read<'_>) -> tungsten_kit::Sums
 pub fn tungsten_kit::Stats::with(self, &str, f32) -> Self
 pub fn tungsten_kit::Stats::with_bounds(self, &str, f32, f32) -> Self
 impl core::clone::Clone for tungsten_kit::Stats
@@ -10115,6 +10119,44 @@ impl core::marker::Unpin for tungsten_kit::SpeedLimitPlugin
 impl core::marker::UnsafeUnpin for tungsten_kit::SpeedLimitPlugin
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::SpeedLimitPlugin
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::SpeedLimitPlugin
+pub struct tungsten_kit::StatId(_)
+impl tungsten_kit::StatId
+pub const tungsten_kit::StatId::AREA: Self
+pub const tungsten_kit::StatId::COOLDOWN_RATE: Self
+pub const tungsten_kit::StatId::CRIT_CHANCE: Self
+pub const tungsten_kit::StatId::CRIT_MULTIPLIER: Self
+pub const tungsten_kit::StatId::DAMAGE: Self
+pub const tungsten_kit::StatId::DAMAGE_DEALT: Self
+pub const tungsten_kit::StatId::DAMAGE_TAKEN: Self
+pub const tungsten_kit::StatId::MAX_HEALTH: Self
+pub const tungsten_kit::StatId::MOVE_SPEED: Self
+pub const tungsten_kit::StatId::PICKUP_RADIUS: Self
+pub const tungsten_kit::StatId::PROJECTILE_SPEED: Self
+pub const tungsten_kit::StatId::STATUS_EFFECT: Self
+pub const fn tungsten_kit::StatId::get(self) -> u64
+pub const fn tungsten_kit::StatId::of(&str) -> Self
+impl core::clone::Clone for tungsten_kit::StatId
+pub fn tungsten_kit::StatId::clone(&self) -> tungsten_kit::StatId
+impl core::cmp::Eq for tungsten_kit::StatId
+impl core::cmp::Ord for tungsten_kit::StatId
+pub fn tungsten_kit::StatId::cmp(&self, &tungsten_kit::StatId) -> core::cmp::Ordering
+impl core::cmp::PartialEq for tungsten_kit::StatId
+pub fn tungsten_kit::StatId::eq(&self, &tungsten_kit::StatId) -> bool
+impl core::cmp::PartialOrd for tungsten_kit::StatId
+pub fn tungsten_kit::StatId::partial_cmp(&self, &tungsten_kit::StatId) -> core::option::Option<core::cmp::Ordering>
+impl core::fmt::Debug for tungsten_kit::StatId
+pub fn tungsten_kit::StatId::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::hash::Hash for tungsten_kit::StatId
+pub fn tungsten_kit::StatId::hash<__H: core::hash::Hasher>(&self, &mut __H)
+impl core::marker::Copy for tungsten_kit::StatId
+impl core::marker::StructuralPartialEq for tungsten_kit::StatId
+impl core::marker::Freeze for tungsten_kit::StatId
+impl core::marker::Send for tungsten_kit::StatId
+impl core::marker::Sync for tungsten_kit::StatId
+impl core::marker::Unpin for tungsten_kit::StatId
+impl core::marker::UnsafeUnpin for tungsten_kit::StatId
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::StatId
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::StatId
 #[non_exhaustive] pub struct tungsten_kit::StatRecord
 pub tungsten_kit::StatRecord::base: f32
 pub tungsten_kit::StatRecord::clamp: [f32; 2]
@@ -10206,7 +10248,10 @@ pub const tungsten_kit::Stats::WELL_KNOWN: [&'static str; 12]
 pub fn tungsten_kit::Stats::add_line(&mut self, &str, &str, tungsten_kit::Line)
 pub fn tungsten_kit::Stats::add_modifier(&mut self, &str, &str, tungsten_kit::Modifier) -> bool
 pub fn tungsten_kit::Stats::base(&self, &str) -> core::option::Option<f32>
+pub fn tungsten_kit::Stats::base_id(&self, tungsten_kit::StatId) -> core::option::Option<f32>
 pub fn tungsten_kit::Stats::get(&self, &str) -> core::option::Option<f32>
+pub fn tungsten_kit::Stats::get_id(&self, tungsten_kit::StatId) -> core::option::Option<f32>
+pub fn tungsten_kit::Stats::has_lines_id(&self, tungsten_kit::StatId) -> bool
 pub fn tungsten_kit::Stats::iter(&self) -> impl core::iter::traits::iterator::Iterator<Item = (&str, f32)>
 pub fn tungsten_kit::Stats::lines(&self) -> impl core::iter::traits::iterator::Iterator<Item = (&str, &str, &tungsten_kit::Line)>
 pub fn tungsten_kit::Stats::new() -> Self
@@ -10214,6 +10259,7 @@ pub fn tungsten_kit::Stats::read(&self, &str, &tungsten_kit::Read<'_>) -> core::
 pub fn tungsten_kit::Stats::remove_modifiers(&mut self, &str) -> usize
 pub fn tungsten_kit::Stats::set_base(&mut self, &str, f32)
 pub fn tungsten_kit::Stats::sums(&self, &str, &tungsten_kit::Read<'_>) -> tungsten_kit::Sums
+pub fn tungsten_kit::Stats::sums_id(&self, tungsten_kit::StatId, &tungsten_kit::Read<'_>) -> tungsten_kit::Sums
 pub fn tungsten_kit::Stats::with(self, &str, f32) -> Self
 pub fn tungsten_kit::Stats::with_bounds(self, &str, f32, f32) -> Self
 impl core::clone::Clone for tungsten_kit::Stats
