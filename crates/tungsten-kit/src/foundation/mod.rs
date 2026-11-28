@@ -16,6 +16,7 @@ pub(crate) mod plugins;
 pub(crate) mod rng;
 pub(crate) mod saved;
 pub(crate) mod source;
+pub(crate) mod spans;
 pub(crate) mod stats;
 pub(crate) mod tags;
 pub(crate) mod trace;

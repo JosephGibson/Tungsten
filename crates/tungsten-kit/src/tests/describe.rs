@@ -133,7 +133,7 @@ fn every_registered_scene_name_and_kind_is_described_and_nothing_else() {
     assert_eq!(kinds.len(), 17);
     assert_eq!(
         descriptions.shapes().count(),
-        120,
+        122,
         "7.10c's lob, the prefab and roll actions' object forms, the cone, the conduction, \
          the projectile's end and the place; 7.10g's clip rule, blink, path rider and tag look; \
          7.18's camera box, lead, follow and fixed, and the camera action; 7.13c's impact extra \
@@ -142,7 +142,7 @@ fn every_registered_scene_name_and_kind_is_described_and_nothing_else() {
          choice and branch, the say action, and the quest, its stage and objective and the quest \
          action and condition; 8.1's item base, weapon block, item line, rolled value, affix, its \
          tier and weight, the item and its rolled affix, the item action and condition, and the \
-         shop, its entry and its price scale"
+         shop, its entry and its price scale; 8.9's dynamic stat's toward and approach"
     );
 }
 
@@ -479,7 +479,7 @@ fn the_snapshot_renders_one_line_per_component_shape_and_field() {
     let text = world.resource::<KitDescriptions>().render();
     let count = |prefix: &str| text.lines().filter(|l| l.starts_with(prefix)).count();
     assert_eq!(count("component "), 55);
-    assert_eq!(count("shape "), 120);
+    assert_eq!(count("shape "), 122);
     assert_eq!(count("kind "), 17);
     assert!(count("  field ") >= 40, "{}", count("  field "));
     assert!(text.contains("component health: "));

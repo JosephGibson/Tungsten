@@ -3443,10 +3443,10 @@ fn try_use(world: &mut World, entity: Entity, name: &str, scratch: &mut Scratch)
         None => ability.cost_for(world.get::<Stats>(entity)),
     };
     if let Some((stat, amount)) = cost {
-        let base = world
-            .get::<Stats>(entity)
-            .and_then(|stats| stats.base(stat));
-        if !base.is_some_and(|base| base >= amount) {
+        // A stat the sim owns pays from its settled value, the whole cost
+        // above its minimum (redo 8.9).
+        crate::sim::settle(world, entity);
+        if !crate::sim::pass::affords(world, entity, stat, amount) {
             return Used::NoCost;
         }
     }
@@ -3504,8 +3504,10 @@ fn try_use(world: &mut World, entity: Entity, name: &str, scratch: &mut Scratch)
             }
         }
     }
-    // Spend.
+    // Spend: a delta on a stat the sim owns, at once, so a second use this
+    // step reads what the first left (redo 8.9).
     if let Some((stat, amount)) = cost
+        && !crate::sim::add_delta(world, entity, stat, -f64::from(amount))
         && let Some(stats) = world.get_mut::<Stats>(entity)
         && let Some(base) = stats.base(stat)
     {

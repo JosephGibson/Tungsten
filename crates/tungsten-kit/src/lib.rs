@@ -271,6 +271,7 @@ mod motion;
 mod overlap;
 mod present;
 mod react;
+pub mod sim;
 mod story;
 mod transform;
 
@@ -308,7 +309,7 @@ pub use foundation::phases::{
     ensure_phases,
 };
 pub use foundation::plugins::KitPlugins;
-pub use foundation::rng::KitRng;
+pub use foundation::rng::{KitRng, keyed_draw, keyed_unit};
 pub use foundation::saved::UNSAVED_COMPONENTS;
 pub use foundation::source::{Source, SourcePlugin};
 pub use foundation::stats::{Modifier, STATS_APPLY, StatId, Stats, StatsPlugin};

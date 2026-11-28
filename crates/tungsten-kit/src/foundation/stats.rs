@@ -34,6 +34,9 @@ pub const STATS_APPLY: &str = "stats_apply";
 const STATS: &str = "stats";
 /// The shape of a `stats` entry's value.
 const STAT_BOUNDS: &str = "stat_bounds";
+/// The shapes of a dynamic stat's `toward` and `approach` (redo 8.9).
+const STAT_TOWARD: &str = "stat_toward";
+const STAT_APPROACH: &str = "stat_approach";
 
 /// Whether `name` is a stat name: `[a-z][a-z0-9_]*`.
 pub(crate) fn valid_stat(name: &str) -> bool {
@@ -184,6 +187,19 @@ pub(crate) fn modified(
         sums.fold(modifier);
     }
     sums.value(min, max)
+}
+
+/// `sums` finished as [`Sums::value`] finishes them, in `f64` and clamped
+/// to `[min, max]` alone: an input the sim reads (redo 8.9), its `f32`
+/// amounts exact in `f64`.
+pub(crate) fn value_f64(sums: &Sums, min: f64, max: f64) -> f64 {
+    let (add, factor, product, zero, over) = sums.numbers();
+    let raw = match over {
+        Some(value) => value,
+        None if zero || add == 0.0 || factor == 0.0 => 0.0,
+        None => add * factor * product,
+    };
+    raw.clamp(min, max)
 }
 
 /// A line [`Stats`] keeps for the reads that take a context: a scoped one,
@@ -831,6 +847,27 @@ impl Stats {
         self.kept_on_id(id).next().is_some()
     }
 
+    /// The bounds of the stat whose ID is `id`, when it has the stat.
+    pub(crate) fn bounds_id(&self, id: StatId) -> Option<(f32, f32)> {
+        self.find_id(id).map(|stat| (stat.min, stat.max))
+    }
+
+    /// Sets the base of the stat whose ID is `id` and recomputes it, when
+    /// it has the stat: the sim's mirror of a base it owns (redo 8.9).
+    /// Whether it had the stat.
+    pub(crate) fn set_base_id(&mut self, id: StatId, base: f32) -> bool {
+        match self.stats.iter_mut().find(|stat| stat.id == id) {
+            Some(stat) => {
+                if stat.base != base {
+                    stat.base = base;
+                    stat.recompute();
+                }
+                true
+            }
+            None => false,
+        }
+    }
+
     /// Each line on `stat`: its unscoped modifiers in add order, then its
     /// kept lines in add order, each with its source.
     pub(crate) fn lines_on<'s>(&'s self, stat: &'s str) -> impl Iterator<Item = StatLine<'s>> {
@@ -997,17 +1034,91 @@ impl Modifier {
 #[derive(Debug, Default)]
 struct StatDeclarations(Vec<(String, f32, f32)>);
 
-/// A `stats` data entry: stat bounds by name, each declaring a game stat.
+/// A `stats` data entry: declarations by stat name, each a game stat's
+/// clamp and, for a dynamic stat, how it moves (redo 8.9).
 #[derive(Deserialize)]
 #[serde(try_from = "BTreeMap<String, StatBoundsDef>")]
-struct StatBoundsList(BTreeMap<String, (f32, f32)>);
+pub(crate) struct StatBoundsList(BTreeMap<String, StatDecl>);
+
+/// One declared game stat: its clamp and, for a dynamic stat, its one
+/// dynamic (redo 8.9).
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct StatDecl {
+    pub(crate) min: f32,
+    pub(crate) max: f32,
+    pub(crate) dynamic: Option<Dynamic>,
+}
+
+/// How a dynamic stat's base moves, per world hour, its inputs read in
+/// the holder's context (redo 8.9): by a rate stat's value, linearly
+/// toward a target stat at an up or a down rate and then held, or
+/// exponentially toward a target at a rate.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum Dynamic {
+    /// By the named stat's value an hour, clamped by the stat's bounds.
+    Rate(String),
+    /// Toward `target`'s value at `up` an hour below it and `down` above.
+    Toward {
+        target: String,
+        up: Amount,
+        down: Amount,
+    },
+    /// Exponentially toward `target`'s value at `rate` an hour.
+    Approach { target: String, rate: Amount },
+}
+
+impl Dynamic {
+    /// The stats it reads, in its fields' order.
+    pub(crate) fn inputs(&self) -> impl Iterator<Item = &str> {
+        let (first, second, third) = match self {
+            Dynamic::Rate(rate) => (Some(rate.as_str()), None, None),
+            Dynamic::Toward { target, up, down } => (Some(target.as_str()), up.stat(), down.stat()),
+            Dynamic::Approach { target, rate } => (Some(target.as_str()), rate.stat(), None),
+        };
+        first.into_iter().chain(second).chain(third)
+    }
+}
+
+/// A rate as data writes it: a number per world hour, or a stat's name
+/// whose value, read in the holder's context, gives it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub(crate) enum Amount {
+    /// A fixed rate.
+    Number(f32),
+    /// A stat's value.
+    Stat(String),
+}
+
+impl Amount {
+    /// The stat it reads, when it reads one.
+    fn stat(&self) -> Option<&str> {
+        match self {
+            Amount::Number(_) => None,
+            Amount::Stat(stat) => Some(stat),
+        }
+    }
+
+    /// A number finite and at least 0, or a stat name.
+    fn check(&self, field: &str) -> Result<(), String> {
+        match self {
+            Amount::Number(value) if !(value.is_finite() && *value >= 0.0) => Err(format!(
+                "{field}: a rate must be finite and at least 0 (got {value})"
+            )),
+            Amount::Stat(stat) if !valid_stat(stat) => Err(format!(
+                "{field}: `{stat}` is not a stat name (`[a-z][a-z0-9_]*`)"
+            )),
+            _ => Ok(()),
+        }
+    }
+}
 
 impl TryFrom<BTreeMap<String, StatBoundsDef>> for StatBoundsList {
     type Error = String;
 
     fn try_from(entries: BTreeMap<String, StatBoundsDef>) -> Result<Self, Self::Error> {
-        let mut out = BTreeMap::new();
-        for (name, bounds) in entries {
+        let mut out: BTreeMap<String, StatDecl> = BTreeMap::new();
+        for (name, def) in entries {
             if !valid_stat(&name) {
                 return Err(format!("`{name}` is not a stat name (`[a-z][a-z0-9_]*`)"));
             }
@@ -1028,18 +1139,33 @@ impl TryFrom<BTreeMap<String, StatBoundsDef>> for StatBoundsList {
             }
             out.insert(
                 name,
-                (
-                    bounds.min.unwrap_or(f32::NEG_INFINITY),
-                    bounds.max.unwrap_or(f32::INFINITY),
-                ),
+                StatDecl {
+                    min: def.min.unwrap_or(f32::NEG_INFINITY),
+                    max: def.max.unwrap_or(f32::INFINITY),
+                    dynamic: def.dynamic(),
+                },
             );
+        }
+        // An input of a dynamic stat is static or derived, never dynamic,
+        // so a span's rate holds between its events.
+        for (name, decl) in &out {
+            if let Some(dynamic) = &decl.dynamic
+                && let Some(input) = dynamic
+                    .inputs()
+                    .find(|input| out.get(*input).is_some_and(|d| d.dynamic.is_some()))
+            {
+                return Err(format!(
+                    "{name}: its input `{input}` is a dynamic stat; a dynamic stat reads static or derived ones"
+                ));
+            }
         }
         Ok(Self(out))
     }
 }
 
-/// A game stat's bounds as data writes them: `{ "min": 0, "max": 10 }`,
-/// each optional.
+/// A game stat as data declares it: `{ "min": 0, "max": 10 }`, each
+/// optional, and at most one dynamic (redo 8.9): `rate` (a stat), `toward`
+/// or `approach`.
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields, try_from = "StatBoundsFields")]
 struct StatBoundsDef {
@@ -1047,6 +1173,32 @@ struct StatBoundsDef {
     min: Option<f32>,
     #[serde(default)]
     max: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    rate: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    toward: Option<TowardDef>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    approach: Option<ApproachDef>,
+}
+
+impl StatBoundsDef {
+    /// Its dynamic, when it declares one.
+    fn dynamic(&self) -> Option<Dynamic> {
+        if let Some(rate) = &self.rate {
+            return Some(Dynamic::Rate(rate.clone()));
+        }
+        if let Some(toward) = &self.toward {
+            return Some(Dynamic::Toward {
+                target: toward.target.clone(),
+                up: toward.up.clone(),
+                down: toward.down.clone(),
+            });
+        }
+        self.approach.as_ref().map(|approach| Dynamic::Approach {
+            target: approach.target.clone(),
+            rate: approach.rate.clone(),
+        })
+    }
 }
 
 #[derive(Deserialize)]
@@ -1056,6 +1208,31 @@ struct StatBoundsFields {
     min: Option<f32>,
     #[serde(default)]
     max: Option<f32>,
+    #[serde(default)]
+    rate: Option<String>,
+    #[serde(default)]
+    toward: Option<TowardDef>,
+    #[serde(default)]
+    approach: Option<ApproachDef>,
+}
+
+/// A `toward` dynamic as data writes it: `{ "target": "mood_target",
+/// "up": 0.12, "down": "mood_fall" }`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TowardDef {
+    target: String,
+    up: Amount,
+    down: Amount,
+}
+
+/// An `approach` dynamic as data writes it: `{ "target": "body_target",
+/// "rate": "thermal_rate" }`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ApproachDef {
+    target: String,
+    rate: Amount,
 }
 
 impl TryFrom<StatBoundsFields> for StatBoundsDef {
@@ -1073,9 +1250,46 @@ impl TryFrom<StatBoundsFields> for StatBoundsDef {
             fields.min.unwrap_or(f32::NEG_INFINITY),
             fields.max.unwrap_or(f32::INFINITY),
         )?;
+        let dynamics = [
+            fields.rate.is_some(),
+            fields.toward.is_some(),
+            fields.approach.is_some(),
+        ];
+        if dynamics.iter().filter(|&&set| set).count() > 1 {
+            return Err("a stat takes one dynamic: `rate`, `toward` or `approach`".to_string());
+        }
+        if let Some(rate) = &fields.rate
+            && !valid_stat(rate)
+        {
+            return Err(format!(
+                "rate: `{rate}` is not a stat name (`[a-z][a-z0-9_]*`)"
+            ));
+        }
+        if let Some(toward) = &fields.toward {
+            if !valid_stat(&toward.target) {
+                return Err(format!(
+                    "toward.target: `{}` is not a stat name (`[a-z][a-z0-9_]*`)",
+                    toward.target
+                ));
+            }
+            toward.up.check("toward.up")?;
+            toward.down.check("toward.down")?;
+        }
+        if let Some(approach) = &fields.approach {
+            if !valid_stat(&approach.target) {
+                return Err(format!(
+                    "approach.target: `{}` is not a stat name (`[a-z][a-z0-9_]*`)",
+                    approach.target
+                ));
+            }
+            approach.rate.check("approach.rate")?;
+        }
         Ok(Self {
             min: fields.min,
             max: fields.max,
+            rate: fields.rate,
+            toward: fields.toward,
+            approach: fields.approach,
         })
     }
 }
@@ -1189,7 +1403,7 @@ pub(crate) fn check_stat(world: &World, field: &str, stat: &str) -> Result<(), M
 /// `stat`'s bounds: a well-known stat's, else the first declaration found,
 /// the build's and then the `stats` entries' in ID order; `None` for an
 /// undeclared stat.
-fn bounds_of(world: &World, stat: &str) -> Option<(f32, f32)> {
+pub(crate) fn bounds_of(world: &World, stat: &str) -> Option<(f32, f32)> {
     if let Some(bounds) = well_known_bounds(stat) {
         return Some(bounds);
     }
@@ -1202,12 +1416,31 @@ fn bounds_of(world: &World, stat: &str) -> Option<(f32, f32)> {
                 .find(|(name, ..)| name == stat)
                 .map(|&(_, min, max)| (min, max))
         });
-    by_build.or_else(|| {
-        let data = world.get_resource::<DataRegistry>()?;
-        data.ids(STATS).find_map(|id| {
-            data.get::<StatBoundsList>(id)
-                .and_then(|list| list.0.get(stat).copied())
-        })
+    by_build.or_else(|| declaration(world, stat).map(|decl| (decl.min, decl.max)))
+}
+
+/// `stat`'s first declaration among the `stats` entries, in ID order.
+pub(crate) fn declaration<'w>(world: &'w World, stat: &str) -> Option<&'w StatDecl> {
+    let data = world.get_resource::<DataRegistry>()?;
+    data.ids(STATS)
+        .find_map(|id| data.get::<StatBoundsList>(id)?.0.get(stat))
+}
+
+/// Whether `stat` is a dynamic stat: its first declaration has a dynamic
+/// (redo 8.9).
+pub(crate) fn is_dynamic(world: &World, stat: &str) -> bool {
+    declaration(world, stat).is_some_and(|decl| decl.dynamic.is_some())
+}
+
+/// Each declared stat's name and declaration, every `stats` entry's in ID
+/// order: the same name may come again, its first declaration the one that
+/// holds.
+pub(crate) fn declarations(world: &World) -> impl Iterator<Item = (&str, &StatDecl)> {
+    let data = world.get_resource::<DataRegistry>();
+    data.into_iter().flat_map(|data| {
+        data.ids(STATS)
+            .filter_map(|id| data.get::<StatBoundsList>(id))
+            .flat_map(|list| list.0.iter().map(|(name, decl)| (name.as_str(), decl)))
     })
 }
 
@@ -1339,20 +1572,87 @@ impl Plugin for StatsPlugin {
                     )
                     .default("null"),
                 )
+                .field(
+                    FieldDescription::new(
+                        "rate",
+                        FieldType::Text,
+                        "a dynamic (redo 8.9): the stat whose value, read in the holder's context, moves the base by that much a world hour, clamped by `min` and `max`; one of `rate`, `toward` and `approach`, and its inputs static or derived",
+                    )
+                    .default("null"),
+                )
+                .field(
+                    FieldDescription::new(
+                        "toward",
+                        FieldType::Shape(STAT_TOWARD),
+                        "a dynamic: linearly toward a target stat at an up or a down rate a world hour, then held",
+                    )
+                    .default("null"),
+                )
+                .field(
+                    FieldDescription::new(
+                        "approach",
+                        FieldType::Shape(STAT_APPROACH),
+                        "a dynamic: exponentially toward a target stat at a rate a world hour",
+                    )
+                    .default("null"),
+                )
                 .sample("{}")
                 .roundtrip(round_trip::<StatBoundsDef>),
+        );
+        describe_shape(
+            world,
+            ComponentDescription::new(
+                STAT_TOWARD,
+                "A dynamic stat's move toward a target, linear and then held (redo 8.9).",
+            )
+            .field(FieldDescription::new(
+                "target",
+                FieldType::Text,
+                "the stat whose value, read in the holder's context, it moves toward",
+            ))
+            .field(FieldDescription::new(
+                "up",
+                FieldType::Object("a number at least 0, or a stat's name"),
+                "how fast it rises while below the target, a world hour",
+            ))
+            .field(FieldDescription::new(
+                "down",
+                FieldType::Object("a number at least 0, or a stat's name"),
+                "how fast it falls while above the target, a world hour",
+            ))
+            .sample(r#"{ "target": "mood_target", "up": 0.12, "down": 0.08 }"#)
+            .roundtrip(round_trip::<TowardDef>),
+        );
+        describe_shape(
+            world,
+            ComponentDescription::new(
+                STAT_APPROACH,
+                "A dynamic stat's exponential approach to a target: `T + (x - T) e^(-k h)` (redo 8.9).",
+            )
+            .field(FieldDescription::new(
+                "target",
+                FieldType::Text,
+                "the stat whose value, read in the holder's context, it approaches",
+            ))
+            .field(FieldDescription::new(
+                "rate",
+                FieldType::Object("a number at least 0, or a stat's name"),
+                "`k`, a world hour",
+            ))
+            .sample(r#"{ "target": "body_target", "rate": 0.8 }"#)
+            .roundtrip(round_trip::<ApproachDef>),
         );
         describe_kind(
             world,
             STATS,
-            "An object of `stat_bounds` by stat name: each declares a game stat and its clamp.",
+            "An object of `stat_bounds` by stat name: each declares a game stat, its clamp and, for a dynamic stat, how it moves a world hour.",
         );
         if let Some(declared) = world.get_resource_mut::<StatDeclarations>() {
             declared.0.extend(self.declared.iter().cloned());
         } else {
             world.insert_resource(StatDeclarations(self.declared.clone()));
         }
-        world.register_data_kind_with_assets::<StatBoundsList>(STATS, check_declared_ids);
+        world.register_data_kind_with_assets::<StatBoundsList>(STATS, check_declarations);
         world.register_component_with_assets(
             STATS,
             |def: &StatsDef, world: &World| {
@@ -1402,8 +1702,33 @@ const BASE_SOURCE: &str = "base";
 
 /// The `stats` kind's World check (redo 8.9): no name an entry declares
 /// shares its [`StatId`] with another declared name, at build or in another
-/// entry, so a by-ID read of a declared stat never meets another. An entry's
-/// own names and the well-known ones are checked as it is read.
+/// entry, so a by-ID read of a declared stat never meets another; and each
+/// input of a dynamic stat is a well-known or declared stat that is not
+/// dynamic. An entry's own names and the well-known ones are checked as it
+/// is read.
+fn check_declarations(list: &StatBoundsList, world: &World) -> Result<(), MissingAsset> {
+    for (name, decl) in &list.0 {
+        let Some(dynamic) = &decl.dynamic else {
+            continue;
+        };
+        for input in dynamic.inputs() {
+            if bounds_of(world, input).is_none() {
+                return Err(MissingAsset::new(name.as_str(), "stat", input));
+            }
+            if is_dynamic(world, input) {
+                return Err(MissingAsset::new(
+                    name.as_str(),
+                    "input stat that is not dynamic",
+                    input,
+                ));
+            }
+        }
+    }
+    check_declared_ids(list, world)
+}
+
+/// No name `list` declares shares its [`StatId`] with another declared
+/// name.
 fn check_declared_ids(list: &StatBoundsList, world: &World) -> Result<(), MissingAsset> {
     let mut others: Vec<&str> = Vec::new();
     if let Some(declared) = world.get_resource::<StatDeclarations>() {
@@ -1442,7 +1767,11 @@ fn stats_apply(world: &mut World) {
         .get_resource::<WorldSources>()
         .map_or(0, WorldSources::revision);
     if write_each(world, revision) {
+        // A source's lines are a holder's inputs: it settles before they
+        // change and reads them again from now (redo 8.9).
+        let lagging = crate::sim::pass::settle_lagging(world, revision);
         bring_stale(world, revision);
+        crate::sim::pass::mark_each(world, &lagging);
         write_each(world, revision);
     }
 }

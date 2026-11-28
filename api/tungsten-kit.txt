@@ -4463,6 +4463,166 @@ pub fn tungsten_kit::prelude::spawn_child<B: tungsten_core::ecs::bundle::Bundle>
 pub fn tungsten_kit::prelude::steered_direction(&tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, f32) -> core::option::Option<glam::f32::vec2::Vec2>
 pub fn tungsten_kit::prelude::stimulate(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, &str, f32, core::option::Option<tungsten_core::ecs::entity::Entity>) -> bool
 pub fn tungsten_kit::prelude::use_ability(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, &str) -> tungsten_kit::Used
+pub mod tungsten_kit::sim
+pub struct tungsten_kit::sim::Calendar
+impl tungsten_kit::sim::Calendar
+pub fn tungsten_kit::sim::Calendar::day_ms(&self) -> u64
+pub fn tungsten_kit::sim::Calendar::hours_per_day(&self) -> u32
+pub fn tungsten_kit::sim::Calendar::ratio(&self) -> f64
+pub fn tungsten_kit::sim::Calendar::read(&self, u64) -> tungsten_kit::sim::CalendarTime
+pub fn tungsten_kit::sim::Calendar::season_name(&self, usize) -> core::option::Option<&str>
+pub fn tungsten_kit::sim::Calendar::seasons(&self) -> impl core::iter::traits::iterator::Iterator<Item = (&str, u32)>
+pub fn tungsten_kit::sim::Calendar::seed(&self) -> u64
+pub fn tungsten_kit::sim::Calendar::start_ms(&self) -> u64
+pub fn tungsten_kit::sim::Calendar::year_ms(&self) -> u64
+impl core::clone::Clone for tungsten_kit::sim::Calendar
+pub fn tungsten_kit::sim::Calendar::clone(&self) -> tungsten_kit::sim::Calendar
+impl core::cmp::PartialEq for tungsten_kit::sim::Calendar
+pub fn tungsten_kit::sim::Calendar::eq(&self, &tungsten_kit::sim::Calendar) -> bool
+impl core::default::Default for tungsten_kit::sim::Calendar
+pub fn tungsten_kit::sim::Calendar::default() -> Self
+impl core::fmt::Debug for tungsten_kit::sim::Calendar
+pub fn tungsten_kit::sim::Calendar::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tungsten_kit::sim::Calendar
+impl serde_core::ser::Serialize for tungsten_kit::sim::Calendar
+pub fn tungsten_kit::sim::Calendar::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for tungsten_kit::sim::Calendar
+pub fn tungsten_kit::sim::Calendar::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
+impl core::marker::Freeze for tungsten_kit::sim::Calendar
+impl core::marker::Send for tungsten_kit::sim::Calendar
+impl core::marker::Sync for tungsten_kit::sim::Calendar
+impl core::marker::Unpin for tungsten_kit::sim::Calendar
+impl core::marker::UnsafeUnpin for tungsten_kit::sim::Calendar
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::sim::Calendar
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::sim::Calendar
+#[non_exhaustive] pub struct tungsten_kit::sim::CalendarTime
+pub tungsten_kit::sim::CalendarTime::day: u32
+pub tungsten_kit::sim::CalendarTime::hour: f64
+pub tungsten_kit::sim::CalendarTime::season: usize
+pub tungsten_kit::sim::CalendarTime::year: u64
+impl tungsten_kit::sim::CalendarTime
+pub fn tungsten_kit::sim::CalendarTime::minute(&self) -> u32
+pub fn tungsten_kit::sim::CalendarTime::whole_hour(&self) -> u32
+impl core::clone::Clone for tungsten_kit::sim::CalendarTime
+pub fn tungsten_kit::sim::CalendarTime::clone(&self) -> tungsten_kit::sim::CalendarTime
+impl core::cmp::PartialEq for tungsten_kit::sim::CalendarTime
+pub fn tungsten_kit::sim::CalendarTime::eq(&self, &tungsten_kit::sim::CalendarTime) -> bool
+impl core::fmt::Debug for tungsten_kit::sim::CalendarTime
+pub fn tungsten_kit::sim::CalendarTime::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for tungsten_kit::sim::CalendarTime
+impl core::marker::StructuralPartialEq for tungsten_kit::sim::CalendarTime
+impl core::marker::Freeze for tungsten_kit::sim::CalendarTime
+impl core::marker::Send for tungsten_kit::sim::CalendarTime
+impl core::marker::Sync for tungsten_kit::sim::CalendarTime
+impl core::marker::Unpin for tungsten_kit::sim::CalendarTime
+impl core::marker::UnsafeUnpin for tungsten_kit::sim::CalendarTime
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::sim::CalendarTime
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::sim::CalendarTime
+pub struct tungsten_kit::sim::SimClock
+impl tungsten_kit::sim::SimClock
+pub fn tungsten_kit::sim::SimClock::calendar(&self) -> tungsten_kit::sim::CalendarTime
+pub fn tungsten_kit::sim::SimClock::calendar_in_use(&self) -> &tungsten_kit::sim::Calendar
+pub fn tungsten_kit::sim::SimClock::new() -> Self
+pub fn tungsten_kit::sim::SimClock::now(&self) -> u64
+pub fn tungsten_kit::sim::SimClock::reseed(&mut self, u64)
+pub fn tungsten_kit::sim::SimClock::seed(&self) -> u64
+pub fn tungsten_kit::sim::SimClock::started(&self) -> bool
+pub fn tungsten_kit::sim::SimClock::step_ms(&self) -> u64
+impl core::clone::Clone for tungsten_kit::sim::SimClock
+pub fn tungsten_kit::sim::SimClock::clone(&self) -> tungsten_kit::sim::SimClock
+impl core::cmp::PartialEq for tungsten_kit::sim::SimClock
+pub fn tungsten_kit::sim::SimClock::eq(&self, &Self) -> bool
+impl core::default::Default for tungsten_kit::sim::SimClock
+pub fn tungsten_kit::sim::SimClock::default() -> Self
+impl core::fmt::Debug for tungsten_kit::sim::SimClock
+pub fn tungsten_kit::sim::SimClock::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl serde_core::ser::Serialize for tungsten_kit::sim::SimClock
+pub fn tungsten_kit::sim::SimClock::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for tungsten_kit::sim::SimClock
+pub fn tungsten_kit::sim::SimClock::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
+impl core::marker::Freeze for tungsten_kit::sim::SimClock
+impl core::marker::Send for tungsten_kit::sim::SimClock
+impl core::marker::Sync for tungsten_kit::sim::SimClock
+impl core::marker::Unpin for tungsten_kit::sim::SimClock
+impl core::marker::UnsafeUnpin for tungsten_kit::sim::SimClock
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::sim::SimClock
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::sim::SimClock
+pub struct tungsten_kit::sim::SimPlugin
+impl tungsten_kit::sim::SimPlugin
+pub fn tungsten_kit::sim::SimPlugin::new() -> Self
+pub fn tungsten_kit::sim::SimPlugin::with_budget(self, usize) -> Self
+pub fn tungsten_kit::sim::SimPlugin::with_calendar(self, impl core::convert::Into<alloc::string::String>) -> Self
+pub fn tungsten_kit::sim::SimPlugin::with_horizon(self, u64) -> Self
+impl core::clone::Clone for tungsten_kit::sim::SimPlugin
+pub fn tungsten_kit::sim::SimPlugin::clone(&self) -> tungsten_kit::sim::SimPlugin
+impl core::default::Default for tungsten_kit::sim::SimPlugin
+pub fn tungsten_kit::sim::SimPlugin::default() -> Self
+impl core::fmt::Debug for tungsten_kit::sim::SimPlugin
+pub fn tungsten_kit::sim::SimPlugin::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl tungsten_core::schedule::Plugin for tungsten_kit::sim::SimPlugin
+pub fn tungsten_kit::sim::SimPlugin::build(&self, &mut tungsten_core::schedule::Schedule, &mut tungsten_core::ecs::world::World)
+impl core::marker::Freeze for tungsten_kit::sim::SimPlugin
+impl core::marker::Send for tungsten_kit::sim::SimPlugin
+impl core::marker::Sync for tungsten_kit::sim::SimPlugin
+impl core::marker::Unpin for tungsten_kit::sim::SimPlugin
+impl core::marker::UnsafeUnpin for tungsten_kit::sim::SimPlugin
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::sim::SimPlugin
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::sim::SimPlugin
+pub struct tungsten_kit::sim::SimPlugins
+impl tungsten_kit::sim::SimPlugins
+pub fn tungsten_kit::sim::SimPlugins::set() -> tungsten_core::schedule::PluginSet
+impl core::clone::Clone for tungsten_kit::sim::SimPlugins
+pub fn tungsten_kit::sim::SimPlugins::clone(&self) -> tungsten_kit::sim::SimPlugins
+impl core::fmt::Debug for tungsten_kit::sim::SimPlugins
+pub fn tungsten_kit::sim::SimPlugins::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for tungsten_kit::sim::SimPlugins
+impl core::marker::Freeze for tungsten_kit::sim::SimPlugins
+impl core::marker::Send for tungsten_kit::sim::SimPlugins
+impl core::marker::Sync for tungsten_kit::sim::SimPlugins
+impl core::marker::Unpin for tungsten_kit::sim::SimPlugins
+impl core::marker::UnsafeUnpin for tungsten_kit::sim::SimPlugins
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::sim::SimPlugins
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::sim::SimPlugins
+pub struct tungsten_kit::sim::SimState
+impl tungsten_kit::sim::SimState
+pub fn tungsten_kit::sim::SimState::draws(&self) -> u64
+pub fn tungsten_kit::sim::SimState::due(&self) -> core::option::Option<u64>
+pub fn tungsten_kit::sim::SimState::new() -> Self
+pub fn tungsten_kit::sim::SimState::next_event(&self) -> core::option::Option<u64>
+pub fn tungsten_kit::sim::SimState::pending(&self) -> core::option::Option<u64>
+pub fn tungsten_kit::sim::SimState::phase_minutes(&self) -> core::option::Option<f64>
+pub fn tungsten_kit::sim::SimState::seed(&self) -> u64
+pub fn tungsten_kit::sim::SimState::span_bits(&self) -> impl core::iter::traits::iterator::Iterator<Item = (&str, u64, u64)>
+pub fn tungsten_kit::sim::SimState::started(&self) -> bool
+pub fn tungsten_kit::sim::SimState::stats(&self) -> impl core::iter::traits::iterator::Iterator<Item = &str>
+pub fn tungsten_kit::sim::SimState::value(&self, &str, u64) -> core::option::Option<f64>
+pub fn tungsten_kit::sim::SimState::with_phase(self, f32) -> Self
+impl core::clone::Clone for tungsten_kit::sim::SimState
+pub fn tungsten_kit::sim::SimState::clone(&self) -> tungsten_kit::sim::SimState
+impl core::cmp::PartialEq for tungsten_kit::sim::SimState
+pub fn tungsten_kit::sim::SimState::eq(&self, &tungsten_kit::sim::SimState) -> bool
+impl core::default::Default for tungsten_kit::sim::SimState
+pub fn tungsten_kit::sim::SimState::default() -> tungsten_kit::sim::SimState
+impl core::fmt::Debug for tungsten_kit::sim::SimState
+pub fn tungsten_kit::sim::SimState::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tungsten_kit::sim::SimState
+impl serde_core::ser::Serialize for tungsten_kit::sim::SimState
+pub fn tungsten_kit::sim::SimState::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for tungsten_kit::sim::SimState
+pub fn tungsten_kit::sim::SimState::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
+impl core::marker::Freeze for tungsten_kit::sim::SimState
+impl core::marker::Send for tungsten_kit::sim::SimState
+impl core::marker::Sync for tungsten_kit::sim::SimState
+impl core::marker::Unpin for tungsten_kit::sim::SimState
+impl core::marker::UnsafeUnpin for tungsten_kit::sim::SimState
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::sim::SimState
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::sim::SimState
+pub const tungsten_kit::sim::SIM_CLOCK: &str
+pub const tungsten_kit::sim::SIM_PASS: &str
+pub fn tungsten_kit::sim::add_delta(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, &str, f64) -> bool
+pub fn tungsten_kit::sim::changed(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity)
+pub fn tungsten_kit::sim::settle(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity)
+pub fn tungsten_kit::sim::settle_all(&mut tungsten_core::ecs::world::World)
 #[non_exhaustive] pub enum tungsten_kit::AbilityTarget
 pub tungsten_kit::AbilityTarget::Aim
 pub tungsten_kit::AbilityTarget::Itself
@@ -11151,6 +11311,8 @@ pub fn tungsten_kit::give(&mut tungsten_core::ecs::world::World, tungsten_core::
 pub fn tungsten_kit::give_item(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, tungsten_kit::Item) -> core::result::Result<(), tungsten_kit::Item>
 pub fn tungsten_kit::heal(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, f32) -> f32
 pub fn tungsten_kit::inventory(&tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity) -> core::option::Option<&tungsten_kit::Inventory>
+pub fn tungsten_kit::keyed_draw(u64, u64, u64) -> u64
+pub fn tungsten_kit::keyed_unit(u64, u64, u64) -> f64
 pub fn tungsten_kit::kill(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity) -> tungsten_kit::Hit
 pub fn tungsten_kit::knock_back(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, glam::f32::vec2::Vec2) -> bool
 pub fn tungsten_kit::lob_velocity(glam::f32::vec2::Vec2, glam::f32::vec2::Vec2, f32, glam::f32::vec2::Vec2) -> glam::f32::vec2::Vec2

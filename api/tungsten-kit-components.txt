@@ -1127,9 +1127,16 @@ shape speaker: Who speaks: a `speakers` entry.
   field portrait: a sprite ID, or { mood: sprite ID } = null — the sprite a line in each mood shows, `neutral` for a line naming none; the load checks each
   field pace: f32 (> 0) = 40.0 — characters a second a box reveals its lines at
   sample: { "name": "Old Tamsin" }
+shape stat_approach: A dynamic stat's exponential approach to a target: `T + (x - T) e^(-k h)` (redo 8.9).
+  field target: text — the stat whose value, read in the holder's context, it approaches
+  field rate: a number at least 0, or a stat's name — `k`, a world hour
+  sample: { "target": "body_target", "rate": 0.8 }
 shape stat_bounds: A game stat's clamp.
   field min: f32 = null — the least value; none when left out
   field max: f32 = null — the greatest value, at least `min`; none when left out
+  field rate: text = null — a dynamic (redo 8.9): the stat whose value, read in the holder's context, moves the base by that much a world hour, clamped by `min` and `max`; one of `rate`, `toward` and `approach`, and its inputs static or derived
+  field toward: shape stat_toward = null — a dynamic: linearly toward a target stat at an up or a down rate a world hour, then held
+  field approach: shape stat_approach = null — a dynamic: exponentially toward a target stat at a rate a world hour
   sample: {}
 shape stat_condition: A stat the target has, within inclusive finite bounds when given.
   field name: text — the stat: well known or declared; the load checks it
@@ -1144,6 +1151,11 @@ shape stat_modifier: A modifier on one of the target's stats.
   field while: tag filter = null — read only while it passes the target's own tags, in a read that takes a context; the load checks its tags
   field against: tag filter = null — read only at a hit whose other party's tags pass it; the load checks its tags
   sample: { "stat": "move_speed", "modifier": { "pct": -0.2 } }
+shape stat_toward: A dynamic stat's move toward a target, linear and then held (redo 8.9).
+  field target: text — the stat whose value, read in the holder's context, it moves toward
+  field up: a number at least 0, or a stat's name — how fast it rises while below the target, a world hour
+  field down: a number at least 0, or a stat's name — how fast it falls while above the target, a world hour
+  sample: { "target": "mood_target", "up": 0.12, "down": 0.08 }
 shape stop_action: The subject's want of a looping sound ended; the sound's last want fades its voice out.
   field id: text — the manifest sound; the load checks the ID
   field fade: f32 (>= 0) = 0.1 — seconds the voice fades out over when this was its last want
@@ -1196,6 +1208,6 @@ kind offers: An `offers`: what a `level` draws at each level up.
 kind quests: A `quest`: stages of a journal line, objectives on conditions and rewards a holder takes.
 kind shops: A `shop`: its stock, scaled prices, what it buys and the share of its price a sale pays.
 kind speakers: A `speaker`: the name a conversation shows, its portraits by mood and its reveal pace.
-kind stats: An object of `stat_bounds` by stat name: each declares a game stat and its clamp.
+kind stats: An object of `stat_bounds` by stat name: each declares a game stat, its clamp and, for a dynamic stat, how it moves a world hour.
 kind tags: A JSON array of tag names; each declares itself and its dotted ancestors.
 kind world_cues: A list of `cue_action` a game plays by name at a point, with no subject: `prefab`, `roll`, `burst`, `sound`, `shake`, a `label` with a font, and a `counter` or `flag` with `target: game`.

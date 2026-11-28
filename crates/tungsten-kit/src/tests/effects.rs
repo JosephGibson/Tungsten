@@ -2291,3 +2291,25 @@ fn an_apart_request_never_merges_and_ends_by_serial() {
         Some(80.0)
     );
 }
+
+#[test]
+fn fuel_on_a_dynamic_stat_is_refused() {
+    let (mut world, _) = rig();
+    let list: crate::foundation::stats::StatBoundsList = serde_json::from_value(json!({
+        "oil": { "min": 0, "max": 10, "rate": "oil_rate" },
+        "oil_rate": {},
+        "wax": { "min": 0, "max": 10 }
+    }))
+    .unwrap();
+    world
+        .resource_mut::<tungsten_core::DataRegistry>()
+        .insert("game", list);
+    // A dynamic stat's base is its span's, which a fuel's burn would fight.
+    let lit = Effect::new().with_fuel("oil", 1.0);
+    let error = lit.check(&world).unwrap_err();
+    assert_eq!(error.field, "fuel.stat");
+    assert_eq!(error.kind, "stat that is not dynamic");
+    assert_eq!(error.id, "oil");
+    // A static stat burns as it always has.
+    assert!(Effect::new().with_fuel("wax", 1.0).check(&world).is_ok());
+}

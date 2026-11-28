@@ -631,3 +631,93 @@ fn stats_keep_their_order_saves_and_sizes_with_ids() {
     assert_eq!(back, stats);
     assert_eq!(back.get_id(StatId::of("luck")), Some(1.5));
 }
+
+#[test]
+fn the_stats_kind_takes_one_dynamic_and_refuses_a_dynamic_input() {
+    // One of `rate`, `toward` and `approach`, each per world hour.
+    let list: StatBoundsList = serde_json::from_value(json!({
+        "food": { "min": 0, "max": 1, "rate": "food_rate" },
+        "food_rate": { "min": -10, "max": 10 },
+        "mood": { "min": 0, "max": 1, "toward": { "target": "mood_target", "up": 0.12, "down": "mood_fall" } },
+        "mood_target": {},
+        "mood_fall": {},
+        "body_temp": { "min": 25, "max": 45, "approach": { "target": "body_target", "rate": 0.8 } },
+        "body_target": {}
+    }))
+    .unwrap();
+    assert_eq!(
+        list.0["food"].dynamic,
+        Some(Dynamic::Rate("food_rate".to_string()))
+    );
+    assert!(matches!(
+        &list.0["mood"].dynamic,
+        Some(Dynamic::Toward { target, up: Amount::Number(up), down: Amount::Stat(down) })
+            if target == "mood_target" && *up == 0.12 && down == "mood_fall"
+    ));
+    let inputs: Vec<&str> = list.0["mood"].dynamic.as_ref().unwrap().inputs().collect();
+    assert_eq!(inputs, ["mood_target", "mood_fall"]);
+    assert_eq!(list.0["food_rate"].dynamic, None);
+    // Refused as read: two dynamics, a dynamic input in the entry, a rate
+    // below 0, a field it does not know.
+    for (bad, why) in [
+        (
+            json!({ "x": { "rate": "y", "approach": { "target": "y", "rate": 1 } }, "y": {} }),
+            "one dynamic",
+        ),
+        (
+            json!({ "a": { "rate": "b" }, "b": { "rate": "c" }, "c": {} }),
+            "is a dynamic stat",
+        ),
+        (
+            json!({ "a": { "toward": { "target": "b", "up": -1, "down": 1 } }, "b": {} }),
+            "at least 0",
+        ),
+        (json!({ "a": { "rate": "B" } }), "not a stat name"),
+        (json!({ "a": { "decay": 1 } }), "unknown field"),
+    ] {
+        let error = serde_json::from_value::<StatBoundsList>(bad.clone())
+            .err()
+            .unwrap_or_else(|| panic!("{bad} loaded"))
+            .to_string();
+        assert!(error.contains(why), "{bad}: {error}");
+    }
+    // Refused at the load's commit: an undeclared input, and an input
+    // another entry makes dynamic.
+    let dir = std::env::temp_dir().join(format!("tungsten_stat_dynamics_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let load = |files: &[(&str, serde_json::Value)]| {
+        let (mut world, _) = rig();
+        let mut staged = tungsten_core::StagedLoad::new();
+        for (id, value) in files {
+            let path = dir.join(format!("{id}.json"));
+            std::fs::write(&path, value.to_string()).unwrap();
+            staged.add_data(&world, STATS, *id, &path).unwrap();
+        }
+        staged.commit(&mut world).map_err(|e| e.to_string())
+    };
+    let missing = load(&[("a", json!({ "food": { "rate": "hunger" } }))]).unwrap_err();
+    assert!(missing.contains("hunger"), "{missing}");
+    let chained = load(&[
+        ("a", json!({ "food": { "rate": "hunger" } })),
+        ("b", json!({ "hunger": { "rate": "armor" } })),
+    ])
+    .unwrap_err();
+    assert!(
+        chained.contains("input stat that is not dynamic"),
+        "{chained}"
+    );
+    assert!(
+        load(&[
+            ("a", json!({ "food": { "rate": "hunger" } })),
+            ("b", json!({ "hunger": {} })),
+        ])
+        .is_ok()
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+    // A declared dynamic stat is one, a declared static or unknown one not.
+    let (mut world, _) = rig();
+    world.resource_mut::<DataRegistry>().insert("sim", list);
+    assert!(is_dynamic(&world, "food") && is_dynamic(&world, "body_temp"));
+    assert!(!is_dynamic(&world, "food_rate") && !is_dynamic(&world, "armor"));
+    assert_eq!(bounds_of(&world, "food"), Some((0.0, 1.0)));
+}

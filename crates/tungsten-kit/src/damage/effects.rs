@@ -1362,6 +1362,17 @@ impl Effect {
         if let Some(emit) = &self.emit {
             check_stimulus(world, "emit.stimulus", &emit.stimulus)?;
         }
+        // A fuel burns its stat's base each game second, which a dynamic
+        // stat's span owns (redo 8.9).
+        if let Some(fuel) = &self.fuel
+            && crate::foundation::stats::is_dynamic(world, &fuel.stat)
+        {
+            return Err(MissingAsset::new(
+                "fuel.stat",
+                "stat that is not dynamic",
+                fuel.stat.clone(),
+            ));
+        }
         Ok(())
     }
 }
@@ -2904,6 +2915,8 @@ pub(crate) fn apply_apart_quietly(world: &mut World, request: &EffectRequest) ->
 
 /// Ends the instance numbered `serial` on `entity`, quietly or not.
 fn end_by_serial(world: &mut World, entity: Entity, serial: u64, quiet: bool) -> bool {
+    // A holder's inputs settle before they change (redo 8.9).
+    crate::sim::settle(world, entity);
     let Some(slot) = world.get_mut::<Effects>(entity) else {
         return false;
     };
@@ -2933,6 +2946,7 @@ pub(crate) fn end_effect_at(
     effect: &DataRef<Effect>,
     depth: u8,
 ) -> bool {
+    crate::sim::settle(world, entity);
     let Some(slot) = world.get_mut::<Effects>(entity) else {
         return false;
     };
@@ -2959,6 +2973,7 @@ pub(crate) fn consume(
     amount: f32,
     depth: u8,
 ) -> bool {
+    crate::sim::settle(world, entity);
     let Some(slot) = world.get_mut::<Effects>(entity) else {
         return false;
     };
@@ -3437,6 +3452,26 @@ fn land_payload(
 /// left alone, and a target without [`Stats`] or either stat takes nothing,
 /// traced.
 fn restore_stat(world: &mut World, target: Entity, restore: &Restore, factor: f64) {
+    // A base the sim owns takes the raise as a delta now, capped from its
+    // settled value (redo 8.9).
+    if let Some(settled) = crate::sim::pass::settled_value(world, target, &restore.stat) {
+        let Some(cap) = world
+            .get::<Stats>(target)
+            .and_then(|stats| stats.get(&restore.max))
+        else {
+            skip(world, target, "restore", NO_RESTORE);
+            return;
+        };
+        let cap = f64::from(cap);
+        if settled >= cap {
+            return;
+        }
+        let raised = (settled + f64::from(restore.amount) * factor)
+            .min(cap)
+            .min(f64::from(f32::MAX));
+        crate::sim::add_delta(world, target, &restore.stat, raised - settled);
+        return;
+    }
     let Some(stats) = world.get_mut::<Stats>(target) else {
         skip(world, target, "restore", NO_RESTORE);
         return;
@@ -3548,6 +3583,8 @@ fn place_modifiers(
             None => {}
         }
     }
+    // Its lines are the holder's inputs from now (redo 8.9).
+    crate::sim::pass::mark(world, target);
 }
 
 /// Takes the instance numbered `serial`'s modifiers off `target`.
@@ -3559,6 +3596,7 @@ fn remove_modifiers(world: &mut World, target: Entity, serial: u64) {
     if let Some(resist) = world.get_mut::<Resist>(target) {
         resist.remove_modifiers(&source);
     }
+    crate::sim::pass::mark(world, target);
 }
 
 /// Grants `tags` to `target` for `instance`: each into the entity's
@@ -3596,6 +3634,7 @@ fn grant(
         carried.insert(tag.clone());
         instance.granted.push(tag.clone());
     }
+    crate::sim::pass::mark(world, target);
 }
 
 /// Gives back `tags`, one grant each: a tag leaves the entity when no
@@ -3615,6 +3654,9 @@ fn release_tags(world: &mut World, target: Entity, granted: &mut Vec<Granted>, t
         if !prior && let Some(carried) = world.get_mut::<Tags>(target) {
             carried.remove(tag);
         }
+    }
+    if !tags.is_empty() {
+        crate::sim::pass::mark(world, target);
     }
 }
 
@@ -3730,6 +3772,7 @@ fn resolve_with(
         skipped(world, GONE);
         return (Applied::Ignored, None);
     }
+    crate::sim::settle(world, target);
     let Some(effect) = definition(world, &request.effect).cloned() else {
         skipped(world, NO_EFFECT);
         return (Applied::Ignored, None);
@@ -4334,6 +4377,7 @@ impl Ticker {
     }
 
     fn tick_entity(&mut self, world: &mut World, entity: Entity, dt: f32) {
+        crate::sim::settle(world, entity);
         let Some(slot) = world.get_mut::<Effects>(entity) else {
             return;
         };

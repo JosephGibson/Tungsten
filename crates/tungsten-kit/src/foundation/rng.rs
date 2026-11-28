@@ -2,7 +2,35 @@
 //! takes from, in a fixed order, so a run repeats under its seed.
 
 use serde::{Deserialize, Serialize};
-use tungsten_core::Pcg32;
+use tungsten_core::{Pcg32, splitmix64};
+
+/// A draw keyed by what it is for (redo 8.9): 64 bits from `seed`, `key`
+/// and `counter` alone, through three rounds of `splitmix64`, so a draw's
+/// value never depends on which other draws ran before it. The sim draws a
+/// status's threshold by its holder's seed, the status's serial and the
+/// holder's draw counter, and a weather period by the world seed and the
+/// period's index.
+///
+/// # Examples
+///
+/// ```
+/// use tungsten_kit::{keyed_draw, keyed_unit};
+///
+/// assert_eq!(keyed_draw(7, 3, 0), keyed_draw(7, 3, 0));
+/// assert_ne!(keyed_draw(7, 3, 0), keyed_draw(7, 3, 1));
+/// assert!((0.0..1.0).contains(&keyed_unit(7, 3, 0)));
+/// ```
+#[must_use]
+pub fn keyed_draw(seed: u64, key: u64, counter: u64) -> u64 {
+    splitmix64(splitmix64(splitmix64(seed) ^ key) ^ counter)
+}
+
+/// [`keyed_draw`] as a uniform number in `[0, 1)`: its top 53 bits over
+/// `2^53`.
+#[must_use]
+pub fn keyed_unit(seed: u64, key: u64, counter: u64) -> f64 {
+    (keyed_draw(seed, key, counter) >> 11) as f64 / (1_u64 << 53) as f64
+}
 
 /// The kit's random stream, a World resource: a seeded PCG32 that kit
 /// systems draw from in a fixed order (a cooldown's jitter, in entity

@@ -1,4 +1,5 @@
 use super::*;
+use tungsten_core::splitmix64;
 
 #[test]
 fn one_seed_gives_one_stream_and_a_reseed_starts_it_over() {
@@ -97,4 +98,36 @@ fn a_saved_stream_continues_where_it_stopped() {
     let mut extra = saved;
     extra["roll"] = serde_json::json!(1);
     assert!(serde_json::from_value::<KitRng>(extra).is_err());
+}
+
+#[test]
+fn keyed_draws_depend_on_their_seed_key_and_counter_alone() {
+    // A pure function of its three inputs: a stream's draws in between,
+    // or another key's, change nothing.
+    let first = keyed_draw(0x5eed, 17, 3);
+    let mut stream = KitRng::seeded(0x5eed);
+    for _ in 0..5 {
+        stream.next_u32();
+    }
+    assert_eq!(keyed_draw(0x5eed, 17, 3), first);
+    assert_eq!(
+        first,
+        splitmix64(splitmix64(splitmix64(0x5eed) ^ 0x11) ^ 0x3),
+        "three rounds of splitmix64"
+    );
+    // Each input moves it.
+    assert_ne!(keyed_draw(0x5eee, 17, 3), first);
+    assert_ne!(keyed_draw(0x5eed, 18, 3), first);
+    assert_ne!(keyed_draw(0x5eed, 17, 4), first);
+    // Swapping the key and the counter is another draw.
+    assert_ne!(keyed_draw(0x5eed, 3, 17), first);
+    // Units in [0, 1), spread over it.
+    let units: Vec<f64> = (0..1000).map(|n| keyed_unit(1, 2, n)).collect();
+    assert!(units.iter().all(|u| (0.0..1.0).contains(u)));
+    let mean = units.iter().sum::<f64>() / units.len() as f64;
+    assert!((0.45..0.55).contains(&mean), "{mean}");
+    assert_eq!(
+        keyed_unit(1, 2, 0),
+        (keyed_draw(1, 2, 0) >> 11) as f64 / (1_u64 << 53) as f64
+    );
 }

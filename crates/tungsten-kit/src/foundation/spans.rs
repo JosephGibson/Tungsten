@@ -1,0 +1,519 @@
+//! The span engine's math and state (redo 8.9): a simulated value moves by
+//! a closed form between its holder's events, so a live step, a speed and
+//! a skip are one arithmetic, bit-identical where their inputs are.
+//! [`SimState`] holds a holder's spans; the pass that advances them, and
+//! the calls the set's code makes before and after it changes a holder's
+//! inputs, are the sim's ([`crate::sim`]).
+
+use serde::{Deserialize, Serialize};
+
+use crate::foundation::stats::StatId;
+
+/// World milliseconds in a world hour.
+pub(crate) const MS_PER_HOUR: f64 = 3_600_000.0;
+
+/// A world time no event reaches: a span that never stops, a holder with
+/// nothing ahead.
+pub(crate) const NEVER: u64 = u64::MAX;
+
+/// How a span's value moves, per world hour, its inputs held.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum Motion {
+    /// By the rate an hour.
+    Rate(f64),
+    /// Linearly toward `target`, at `up` an hour below it and `down` an
+    /// hour above it, then held there.
+    Toward { target: f64, up: f64, down: f64 },
+    /// Exponentially toward `target` at `k` an hour:
+    /// `x(h) = T + (x₀ − T)·e^(−k·h)`.
+    Approach { target: f64, k: f64 },
+}
+
+/// One value's closed form between two events: its value `x0` at world
+/// time `t0`, its motion and its clamp, every number in `f64` (§5.2 of the
+/// simulation design). A value at or past the time its motion stops (a
+/// bound in its direction, a `toward`'s target) is exactly the value it
+/// stops at, so a residue never shows: a rate reaching 0 reads 0.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Span {
+    pub(crate) x0: f64,
+    pub(crate) t0: u64,
+    pub(crate) motion: Motion,
+    pub(crate) min: f64,
+    pub(crate) max: f64,
+}
+
+/// The world milliseconds `hours` after an anchor, rounded up to the next
+/// millisecond and at least 1, saturating at [`NEVER`].
+fn ms_after(hours: f64) -> u64 {
+    let ms = (hours * MS_PER_HOUR).ceil();
+    if !ms.is_finite() || ms >= NEVER as f64 {
+        NEVER
+    } else if ms < 1.0 {
+        1
+    } else {
+        ms as u64
+    }
+}
+
+impl Span {
+    /// A span anchored at `x0` at `t0`, clamped to `[min, max]`.
+    pub(crate) fn new(x0: f64, t0: u64, motion: Motion, min: f64, max: f64) -> Self {
+        Self {
+            x0: x0.clamp(min, max),
+            t0,
+            motion,
+            min,
+            max,
+        }
+    }
+
+    /// Which way it moves from its anchor: 1 up, -1 down, 0 held.
+    fn direction(&self) -> f64 {
+        let towards = |target: f64| {
+            if target > self.x0 {
+                1.0
+            } else if target < self.x0 {
+                -1.0
+            } else {
+                0.0
+            }
+        };
+        match self.motion {
+            Motion::Rate(rate) if rate > 0.0 => 1.0,
+            Motion::Rate(rate) if rate < 0.0 => -1.0,
+            Motion::Toward { target, up, down } => match towards(target) {
+                d if d > 0.0 && up > 0.0 => 1.0,
+                d if d < 0.0 && down > 0.0 => -1.0,
+                _ => 0.0,
+            },
+            Motion::Approach { target, k } if k > 0.0 => towards(target),
+            Motion::Rate(_) | Motion::Approach { .. } => 0.0,
+        }
+    }
+
+    /// The value `hours` after its anchor, unclamped: §5.2's table.
+    fn raw(&self, hours: f64) -> f64 {
+        match self.motion {
+            Motion::Rate(rate) => self.x0 + rate * hours,
+            Motion::Toward { target, up, down } => {
+                if target > self.x0 {
+                    (self.x0 + up * hours).min(target)
+                } else if target < self.x0 {
+                    (self.x0 - down * hours).max(target)
+                } else {
+                    self.x0
+                }
+            }
+            Motion::Approach { target, k } => target + (self.x0 - target) * (-k * hours).exp(),
+        }
+    }
+
+    /// When its motion stops and the value it stops at: the bound in its
+    /// direction, or a `toward`'s target inside its bounds; `None` while it
+    /// holds or when it never stops (an approach to a target inside its
+    /// bounds, a rate toward an open bound).
+    pub(crate) fn limit(&self) -> Option<(u64, f64)> {
+        let direction = self.direction();
+        let (stop, hours) = match self.motion {
+            _ if direction == 0.0 => return None,
+            Motion::Rate(rate) => {
+                let stop = if direction > 0.0 { self.max } else { self.min };
+                (stop, (stop - self.x0) / rate)
+            }
+            Motion::Toward { target, up, down } => {
+                if direction > 0.0 {
+                    let stop = target.min(self.max);
+                    (stop, (stop - self.x0) / up)
+                } else {
+                    let stop = target.max(self.min);
+                    (stop, (self.x0 - stop) / down)
+                }
+            }
+            Motion::Approach { target, k } => {
+                let stop = if direction > 0.0 { self.max } else { self.min };
+                // Only a target past the bound reaches it.
+                if (direction > 0.0 && target <= stop) || (direction < 0.0 && target >= stop) {
+                    return None;
+                }
+                (stop, -((stop - target) / (self.x0 - target)).ln() / k)
+            }
+        };
+        if !(hours.is_finite() && hours > 0.0 && stop.is_finite()) {
+            return None;
+        }
+        Some((self.t0.saturating_add(ms_after(hours)), stop))
+    }
+
+    /// Its value at world time `t`, at or after its anchor: its closed
+    /// form clamped to its bounds, exactly the value it stops at once its
+    /// motion has stopped.
+    pub(crate) fn value_at(&self, t: u64) -> f64 {
+        if let Some((at, stop)) = self.limit()
+            && t >= at
+        {
+            return stop;
+        }
+        let hours = t.saturating_sub(self.t0) as f64 / MS_PER_HOUR;
+        self.raw(hours).clamp(self.min, self.max)
+    }
+
+    /// The first world millisecond after its anchor at which its value is
+    /// past `level`: at or above it rising (`rising`), at or below it
+    /// falling, strictly so when `strict`. `None` when it never gets there;
+    /// its anchor's millisecond plus one when it is past already.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "the stat bands' crossings read it")
+    )]
+    pub(crate) fn crossing(&self, level: f64, rising: bool, strict: bool) -> Option<u64> {
+        let sign = if rising { 1.0 } else { -1.0 };
+        let past = |x: f64| {
+            let d = sign * (x - level);
+            if strict { d > 0.0 } else { d >= 0.0 }
+        };
+        if past(self.x0) {
+            return Some(self.t0.saturating_add(1));
+        }
+        if self.direction() != sign {
+            return None;
+        }
+        // The furthest value it reaches: where its motion stops, or an
+        // approach's target, which it never reaches.
+        let (reach, reached) = match self.limit() {
+            Some((_, stop)) => (stop, true),
+            None => match self.motion {
+                Motion::Approach { target, .. } => (target, false),
+                _ => (if rising { self.max } else { self.min }, false),
+            },
+        };
+        let beyond = sign * (reach - level);
+        if beyond < 0.0 || (beyond == 0.0 && (strict || !reached)) {
+            return None;
+        }
+        let hours = match self.motion {
+            Motion::Rate(rate) => (level - self.x0) / rate,
+            Motion::Toward { up, down, .. } => {
+                (level - self.x0).abs() / if rising { up } else { down }
+            }
+            Motion::Approach { target, k } => -((level - target) / (self.x0 - target)).ln() / k,
+        };
+        if !hours.is_finite() {
+            return None;
+        }
+        let ms = (hours.max(0.0) * MS_PER_HOUR).max(0.0);
+        let after = if strict { ms.floor() + 1.0 } else { ms.ceil() };
+        if after >= NEVER as f64 {
+            return None;
+        }
+        Some(self.t0.saturating_add((after as u64).max(1)))
+    }
+}
+
+/// One simulated stat of a holder: its ID, its name (which a save writes)
+/// and its span.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct HeldSpan {
+    pub(crate) id: StatId,
+    pub(crate) name: Box<str>,
+    pub(crate) span: Span,
+}
+
+/// A simulated holder's state (redo 8.9): each dynamic stat's span, keyed
+/// by [`StatId`]; the world time of its next event and of its pending
+/// change, the input change the set's code marked and the pass has not
+/// processed; its seed and draw counter, which its keyed draws read; its
+/// phase on the resample grid. [`Stats`](crate::Stats) holds a mirror of
+/// each simulated base, written at the holder's events and never read back.
+///
+/// The [`SimPlugin`](crate::sim::SimPlugin)'s pass starts a holder at its
+/// first step: a span for each dynamic stat its [`Stats`](crate::Stats)
+/// has, from the stat's base. Its seed is its save ID when it is saved, or
+/// else the clock's seed and a counter the clock saves; its phase is the
+/// component's, or else its seed modulo the grid.
+///
+/// Scene name `sim`: `{ "phase": 7 }`, the world minutes into the resample
+/// grid its events fall at, or `{}`. It is data: a save holds every span as
+/// it stands, its next event, its pending change, its seed and counter, so
+/// a load reads no input and the next event is the one the unbroken run
+/// would have reached.
+///
+/// # Examples
+///
+/// ```
+/// use tungsten_kit::sim::SimState;
+///
+/// let state = SimState::new().with_phase(7.0);
+/// assert_eq!(state.phase_minutes(), Some(7.0));
+/// assert!(!state.started());
+/// ```
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(try_from = "SimStateSave", into = "SimStateSave")]
+pub struct SimState {
+    /// The grid phase in world milliseconds, when the component gave one.
+    pub(crate) phase: Option<u64>,
+    /// Whether the pass has started it.
+    pub(crate) started: bool,
+    /// Its simulated stats' spans, by ID.
+    pub(crate) spans: Vec<HeldSpan>,
+    /// The world time of its next event; [`NEVER`] for none.
+    pub(crate) next: u64,
+    /// The world time of its earliest input change not yet processed.
+    pub(crate) pending: Option<u64>,
+    /// The seed its keyed draws read.
+    pub(crate) seed: u64,
+    /// Its keyed draws so far.
+    pub(crate) draws: u64,
+}
+
+impl SimState {
+    /// A holder the pass starts at its first step.
+    #[must_use]
+    pub fn new() -> Self {
+        Self {
+            next: NEVER,
+            ..Self::default()
+        }
+    }
+
+    /// The holder at `minutes` world minutes into the resample grid.
+    ///
+    /// # Panics
+    ///
+    /// When `minutes` is negative or not finite.
+    #[must_use]
+    #[track_caller]
+    pub fn with_phase(mut self, minutes: f32) -> Self {
+        assert!(
+            minutes.is_finite() && minutes >= 0.0,
+            "SimState::with_phase: a phase is finite and at least 0 (got {minutes})"
+        );
+        self.phase = Some((f64::from(minutes) * 60_000.0).round() as u64);
+        self
+    }
+
+    /// Its grid phase in world minutes, when the component gave one.
+    #[must_use]
+    pub fn phase_minutes(&self) -> Option<f64> {
+        self.phase.map(|ms| ms as f64 / 60_000.0)
+    }
+
+    /// Whether the pass has started it.
+    #[must_use]
+    pub fn started(&self) -> bool {
+        self.started
+    }
+
+    /// The world time of its next event, in world milliseconds; `None` for
+    /// none ahead.
+    #[must_use]
+    pub fn next_event(&self) -> Option<u64> {
+        (self.next != NEVER).then_some(self.next)
+    }
+
+    /// The world time of its pending change, when the set's code marked one
+    /// the pass has not processed.
+    #[must_use]
+    pub fn pending(&self) -> Option<u64> {
+        self.pending
+    }
+
+    /// The earliest world time it is due at: its pending change or its next
+    /// event, its start for a holder not started; `None` for nothing ahead.
+    #[must_use]
+    pub fn due(&self) -> Option<u64> {
+        if !self.started {
+            return Some(0);
+        }
+        let due = self
+            .pending
+            .map_or(self.next, |pending| pending.min(self.next));
+        (due != NEVER).then_some(due)
+    }
+
+    /// The seed its keyed draws read.
+    #[must_use]
+    pub fn seed(&self) -> u64 {
+        self.seed
+    }
+
+    /// Its keyed draws so far.
+    #[must_use]
+    pub fn draws(&self) -> u64 {
+        self.draws
+    }
+
+    /// The names of the stats it simulates, by ID.
+    pub fn stats(&self) -> impl Iterator<Item = &str> {
+        self.spans.iter().map(|held| &*held.name)
+    }
+
+    /// `stat`'s value at world time `at`, by its closed form, when it
+    /// simulates the stat: exact between its events, and what a probe reads
+    /// of a holder the pass has not processed to `at`.
+    #[must_use]
+    pub fn value(&self, stat: &str, at: u64) -> Option<f64> {
+        self.span_of(StatId::of(stat))
+            .map(|span| span.value_at(at.max(span.t0)))
+    }
+
+    /// The span of the stat whose ID is `id`.
+    pub(crate) fn span_of(&self, id: StatId) -> Option<&Span> {
+        self.spans
+            .iter()
+            .find(|held| held.id == id)
+            .map(|held| &held.span)
+    }
+
+    /// Each span's value and anchor bits, for a comparison that must hold
+    /// bit for bit.
+    pub fn span_bits(&self) -> impl Iterator<Item = (&str, u64, u64)> {
+        self.spans
+            .iter()
+            .map(|held| (&*held.name, held.span.x0.to_bits(), held.span.t0))
+    }
+}
+
+/// A span as a save writes it: its anchor in full precision, its held
+/// motion and its clamp, an open bound as `null`.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SpanSave {
+    stat: String,
+    x0: f64,
+    t0: u64,
+    motion: MotionSave,
+    #[serde(default)]
+    min: Option<f64>,
+    #[serde(default)]
+    max: Option<f64>,
+}
+
+/// A held motion as a save writes it.
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+enum MotionSave {
+    Rate(f64),
+    Toward { target: f64, up: f64, down: f64 },
+    Approach { target: f64, k: f64 },
+}
+
+/// [`SimState`] as a save writes it: every field, so a load reads no input.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SimStateSave {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    phase: Option<u64>,
+    #[serde(default)]
+    started: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    spans: Vec<SpanSave>,
+    #[serde(default)]
+    next: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pending: Option<u64>,
+    #[serde(default)]
+    seed: u64,
+    #[serde(default)]
+    draws: u64,
+}
+
+impl From<SimState> for SimStateSave {
+    fn from(state: SimState) -> Self {
+        let bound = |value: f64| value.is_finite().then_some(value);
+        Self {
+            phase: state.phase,
+            started: state.started,
+            spans: state
+                .spans
+                .into_iter()
+                .map(|held| SpanSave {
+                    stat: held.name.into_string(),
+                    x0: held.span.x0,
+                    t0: held.span.t0,
+                    motion: match held.span.motion {
+                        Motion::Rate(rate) => MotionSave::Rate(rate),
+                        Motion::Toward { target, up, down } => {
+                            MotionSave::Toward { target, up, down }
+                        }
+                        Motion::Approach { target, k } => MotionSave::Approach { target, k },
+                    },
+                    min: bound(held.span.min),
+                    max: bound(held.span.max),
+                })
+                .collect(),
+            next: (state.next != NEVER).then_some(state.next),
+            pending: state.pending,
+            seed: state.seed,
+            draws: state.draws,
+        }
+    }
+}
+
+impl TryFrom<SimStateSave> for SimState {
+    type Error = String;
+
+    fn try_from(save: SimStateSave) -> Result<Self, Self::Error> {
+        let mut spans: Vec<HeldSpan> = Vec::with_capacity(save.spans.len());
+        for span in save.spans {
+            if !crate::foundation::stats::valid_stat(&span.stat) {
+                return Err(format!(
+                    "spans: `{}` is not a stat name (`[a-z][a-z0-9_]*`)",
+                    span.stat
+                ));
+            }
+            let motion = match span.motion {
+                MotionSave::Rate(rate) => Motion::Rate(rate),
+                MotionSave::Toward { target, up, down } => Motion::Toward { target, up, down },
+                MotionSave::Approach { target, k } => Motion::Approach { target, k },
+            };
+            let numbers = match motion {
+                Motion::Rate(rate) => [rate, 0.0, 0.0],
+                Motion::Toward { target, up, down } => [target, up, down],
+                Motion::Approach { target, k } => [target, k, 0.0],
+            };
+            if !span.x0.is_finite() || numbers.iter().any(|n| !n.is_finite()) {
+                return Err(format!(
+                    "spans: `{}` holds a number that is not finite",
+                    span.stat
+                ));
+            }
+            let (min, max) = (
+                span.min.unwrap_or(f64::NEG_INFINITY),
+                span.max.unwrap_or(f64::INFINITY),
+            );
+            if min > max {
+                return Err(format!("spans: `{}`'s bounds are not ordered", span.stat));
+            }
+            let id = StatId::of(&span.stat);
+            if spans.iter().any(|held| held.id == id) {
+                return Err(format!("spans: `{}` comes twice", span.stat));
+            }
+            spans.push(HeldSpan {
+                id,
+                name: span.stat.into_boxed_str(),
+                span: Span {
+                    x0: span.x0,
+                    t0: span.t0,
+                    motion,
+                    min,
+                    max,
+                },
+            });
+        }
+        spans.sort_by_key(|held| held.id);
+        Ok(Self {
+            phase: save.phase,
+            started: save.started,
+            spans,
+            next: save.next.unwrap_or(NEVER),
+            pending: save.pending,
+            seed: save.seed,
+            draws: save.draws,
+        })
+    }
+}
+
+#[cfg(test)]
+#[path = "../tests/spans.rs"]
+mod tests;

@@ -1,0 +1,226 @@
+//! The simulation domain (redo 8.9's first part): world time counted in
+//! steps, a calendar, and one span engine that advances every simulated
+//! value by a closed form between its holder's events, so live play, a
+//! speed and a skip compute the same values. An opt-in [`SimPlugins::set`]
+//! beside the kit's [`KitPlugins::set`](crate::KitPlugins::set); a World
+//! without it runs nothing of it, and the set's code that calls into it
+//! ([`settle`], [`add_delta`]) finds no holder.
+
+use serde::Deserialize;
+use tungsten_core::{MissingAsset, Plugin, PluginSet, Schedule, SpawnContext, World, system};
+
+use crate::foundation::describe::{
+    Bound, ComponentDescription, FieldDescription, FieldType, RPG, TOP_DOWN, describe, round_trip,
+};
+use crate::foundation::phases::{Phase, ensure_phases};
+use crate::foundation::stats::STATS_APPLY;
+
+pub(crate) mod clock;
+pub(crate) mod pass;
+
+pub use crate::foundation::spans::SimState;
+pub use clock::{Calendar, CalendarTime, SIM_CLOCK, SimClock};
+pub use pass::{SIM_PASS, add_delta, changed, settle, settle_all};
+
+/// The scene component a holder carries, and its save's name.
+const SIM: &str = "sim";
+
+/// The pass's settings, a World resource [`SimPlugin`] inserts.
+#[derive(Debug, Clone)]
+pub(crate) struct SimSettings {
+    /// The `calendar` entry the plugin names, if any.
+    pub(crate) calendar: Option<String>,
+    /// The most holders the pass takes a step.
+    pub(crate) budget: usize,
+    /// The steps a holder waits at most.
+    pub(crate) horizon: u64,
+}
+
+/// Every sim plugin, as one set a game builds after the kit's
+/// (`app.add_plugins(SimPlugins::set())`); `PluginSet::without` drops one.
+///
+/// # Examples
+///
+/// ```
+/// use tungsten_core::{Schedule, World};
+/// use tungsten_kit::KitPlugins;
+/// use tungsten_kit::sim::{SIM_CLOCK, SIM_PASS, SimPlugins};
+///
+/// let mut world = World::new();
+/// let mut schedule = Schedule::new();
+/// KitPlugins::set().build(&mut schedule, &mut world);
+/// SimPlugins::set().build(&mut schedule, &mut world);
+/// schedule.resolve().unwrap();
+/// assert!(schedule.contains(SIM_CLOCK) && schedule.contains(SIM_PASS));
+/// ```
+#[derive(Debug, Clone, Copy)]
+pub struct SimPlugins;
+
+impl SimPlugins {
+    /// The sim's plugins, in order.
+    #[must_use]
+    pub fn set() -> PluginSet {
+        PluginSet::new().with(SimPlugin::new())
+    }
+}
+
+/// The sim clock and the span pass (redo 8.9): registers [`SimClock`]
+/// (saved as `sim_clock`), the `calendar` kind, the `sim` component
+/// ([`SimState`], saved), and two systems leading the tick phase before
+/// [`STATS_APPLY`]: [`SIM_CLOCK`], which advances world time by the step's
+/// world milliseconds, and [`SIM_PASS`], which processes the holders due by
+/// then, at most a budget of them a step (512 by default), the oldest due
+/// first, and every holder due for longer than a horizon (64 steps) whatever
+/// the budget. Deferral is exact: an event is processed at its own world
+/// time from inputs that settled before they changed.
+///
+/// # Examples
+///
+/// ```
+/// use tungsten_core::{Plugin, Schedule, World};
+/// use tungsten_kit::sim::{SimClock, SimPlugin};
+///
+/// let mut world = World::new();
+/// let mut schedule = Schedule::new();
+/// SimPlugin::new().with_budget(64).build(&mut schedule, &mut world);
+/// assert_eq!(world.resource::<SimClock>().now(), 0);
+/// ```
+#[derive(Debug, Clone)]
+pub struct SimPlugin {
+    calendar: Option<String>,
+    budget: usize,
+    horizon: u64,
+}
+
+impl Default for SimPlugin {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl SimPlugin {
+    /// The plugin on the `calendar` kind's only entry, a budget of 512
+    /// holders a step and a horizon of 64 steps.
+    #[must_use]
+    pub fn new() -> Self {
+        Self {
+            calendar: None,
+            budget: 512,
+            horizon: 64,
+        }
+    }
+
+    /// The plugin on the `calendar` entry `id`, when the kind has more than
+    /// one.
+    #[must_use]
+    pub fn with_calendar(mut self, id: impl Into<String>) -> Self {
+        self.calendar = Some(id.into());
+        self
+    }
+
+    /// The plugin taking at most `holders` due holders a step, beside the
+    /// ones due past the horizon.
+    ///
+    /// # Panics
+    ///
+    /// When `holders` is 0.
+    #[must_use]
+    #[track_caller]
+    pub fn with_budget(mut self, holders: usize) -> Self {
+        assert!(
+            holders > 0,
+            "SimPlugin::with_budget: at least one holder a step"
+        );
+        self.budget = holders;
+        self
+    }
+
+    /// The plugin letting a due holder wait at most `steps` steps.
+    #[must_use]
+    pub fn with_horizon(mut self, steps: u64) -> Self {
+        self.horizon = steps;
+        self
+    }
+}
+
+/// The `sim` component as a scene writes it.
+#[derive(serde::Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SimDef {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    phase: Option<f32>,
+}
+
+impl Plugin for SimPlugin {
+    fn build(&self, schedule: &mut Schedule, world: &mut World) {
+        ensure_phases(schedule);
+        world.insert_resource(SimSettings {
+            calendar: self.calendar.clone(),
+            budget: self.budget,
+            horizon: self.horizon,
+        });
+        if !world.has_resource::<SimClock>() {
+            world.insert_resource(SimClock::new());
+        }
+        world.insert_resource(pass::SimRuntime::default());
+        world.insert_resource(pass::SimTable::default());
+        world.register_saved_resource::<SimClock>(clock::SIM_CLOCK_SAVE);
+        world.register_saved::<SimState>(SIM);
+        clock::register_calendar(world);
+        world.register_component_with_assets(
+            SIM,
+            |def: &SimDef, _: &World| match def.phase {
+                Some(phase) if !(phase.is_finite() && phase >= 0.0) => Err(MissingAsset::new(
+                    "phase",
+                    "phase finite and at least 0",
+                    phase.to_string(),
+                )),
+                _ => Ok(()),
+            },
+            |def: SimDef, _: &SpawnContext<'_>| {
+                let state = SimState::new();
+                let state = match def.phase {
+                    Some(phase) if phase.is_finite() && phase >= 0.0 => state.with_phase(phase),
+                    _ => state,
+                };
+                (state,)
+            },
+        );
+        describe(
+            world,
+            ComponentDescription::new(
+                SIM,
+                "A simulated holder: its dynamic stats' spans, advanced by the sim's pass in world time.",
+            )
+            .field(
+                FieldDescription::new(
+                    "phase",
+                    FieldType::F32 {
+                        min: Bound::Inclusive(0.0),
+                        max: Bound::Open,
+                    },
+                    "the world minutes into the resample grid its grid events fall at; its seed's when left out",
+                )
+                .default("null"),
+            )
+            .genre(RPG)
+            .genre(TOP_DOWN)
+            .sample("{}")
+            .roundtrip(round_trip::<SimDef>),
+        );
+        schedule.add(
+            Phase::Tick.stage(),
+            Phase::Tick
+                .join(system(SIM_CLOCK, clock::sim_clock))
+                .before_if_present(STATS_APPLY),
+        );
+        let mut pass = pass::Pass::default();
+        schedule.add(
+            Phase::Tick.stage(),
+            Phase::Tick
+                .join(system(SIM_PASS, move |world: &mut World| pass.run(world)))
+                .after(SIM_CLOCK)
+                .before_if_present(STATS_APPLY),
+        );
+    }
+}
