@@ -34,6 +34,7 @@ const NO_STATUS: &str = "the receiver carries no such status";
 const NO_HANDLER: &str = "no handler of that name is registered";
 const NO_SPAWN: &str = "the prefab did not prepare";
 const NOT_AN_ENTITY: &str = "the receiver is a tile cell, not an entity";
+const NOT_SIMULATED: &str = "the receiver does not simulate the stat";
 pub(crate) const BAD_PER: &str =
     "the receiver's `per` stat is not finite and above 0: the build is refused";
 
@@ -53,6 +54,8 @@ pub(crate) const BAD_PER: &str =
 /// | become | `{ "become": { "prefab": "lamp_doused", "revert": { "after": 3, "to": "lamp" } } }` | replaces the receiver by a prefab at its point under its save identity, keeping its source, its statuses not carried; `revert` turns it into `to` after `after` seconds, under the same identity |
 /// | blast | `{ "blast": { "radius": 80, "damage": { "elemental.fire": 8 }, "context": ["hit.blast"], "push": 600, "impulse": 300 } }`, with [`Blast`](crate::Blast)'s other fields | once the run's reactions are done, each entity with health within the radius but the receiver takes the damage and a knockback away from the centre, the bodies it does not hurt the impulse, and each receiver and cell within it `stimulus.blast`, each by `1 − d / r` (the damage to its `far` share), one reaction deeper |
 /// | handler | `{ "handler": "douse" }` | runs a game's Rust handler ([`ChemistryPlugin::with_handler`](crate::ChemistryPlugin::with_handler)) |
+/// | delta | `{ "delta": { "stat": "warmth", "amount": 0.1 } }` | adds the amount to a dynamic stat the receiver simulates, at once (redo 8.9) |
+/// | cue | `{ "cue": { "name": "thunder" } }`, an `amount` for its label | plays a `world_cues` entry at the receiver's point (redo 8.9) |
 ///
 /// On a dead receiver `build` and `apply` are refused, as effects refuse the
 /// dead, and the rest run. On a tile cell the status outputs keep its
@@ -90,9 +93,72 @@ enum Kind {
     Become(BecomeDef),
     Blast(Blast),
     Handler(String),
+    Delta(DeltaDef),
+    Cue(CueOutputDef),
+}
+
+/// An output as the sim reads it (redo 8.9): the kinds a sim list may run,
+/// and the name of any other.
+pub(crate) enum SimOutput<'a> {
+    Apply {
+        status: &'a DataRef<Effect>,
+        lines: &'a [StatModifierDef],
+        dot: bool,
+    },
+    Build {
+        status: &'a DataRef<Effect>,
+        amount: Option<f32>,
+        scale: bool,
+        per: Option<&'a str>,
+    },
+    Consume {
+        status: &'a DataRef<Effect>,
+        amount: f32,
+    },
+    Remove(&'a DataRef<Effect>),
+    Delta {
+        stat: &'a str,
+        amount: f32,
+    },
+    Cue {
+        name: &'a str,
+        amount: Option<f32>,
+    },
+    Other(&'static str),
 }
 
 impl Output {
+    /// The output as the sim reads it.
+    pub(crate) fn sim(&self) -> SimOutput<'_> {
+        match &self.0 {
+            Kind::Apply(def) => SimOutput::Apply {
+                status: &def.status,
+                lines: &def.lines,
+                dot: def.dot.is_some(),
+            },
+            Kind::Build(def) => SimOutput::Build {
+                status: &def.status,
+                amount: def.amount,
+                scale: def.scale.is_some(),
+                per: def.per.as_deref(),
+            },
+            Kind::Consume(def) => SimOutput::Consume {
+                status: &def.status,
+                amount: def.amount,
+            },
+            Kind::Remove(status) => SimOutput::Remove(status),
+            Kind::Delta(def) => SimOutput::Delta {
+                stat: &def.stat,
+                amount: def.amount,
+            },
+            Kind::Cue(def) => SimOutput::Cue {
+                name: &def.name,
+                amount: def.amount,
+            },
+            _ => SimOutput::Other(self.name()),
+        }
+    }
+
     /// Its name, as data writes it: `build`, `apply`, `remove`, `consume`,
     /// `damage`, `spawn`, `emit`, `set_tile`, `become`, `blast` or
     /// `handler`.
@@ -110,8 +176,55 @@ impl Output {
             Kind::Become(_) => "become",
             Kind::Blast(_) => "blast",
             Kind::Handler(_) => "handler",
+            Kind::Delta(_) => "delta",
+            Kind::Cue(_) => "cue",
         }
     }
+}
+
+/// A `delta` as data writes it: a stat and the amount added to it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, try_from = "DeltaFields")]
+pub(crate) struct DeltaDef {
+    stat: String,
+    amount: f32,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DeltaFields {
+    stat: String,
+    amount: f32,
+}
+
+impl TryFrom<DeltaFields> for DeltaDef {
+    type Error = String;
+
+    fn try_from(fields: DeltaFields) -> Result<Self, Self::Error> {
+        if !valid_stat(&fields.stat) {
+            return Err(format!(
+                "stat: `{}` is not a stat name (`[a-z][a-z0-9_]*`)",
+                fields.stat
+            ));
+        }
+        if !fields.amount.is_finite() {
+            return Err(format!("amount: must be finite (got {})", fields.amount));
+        }
+        Ok(Self {
+            stat: fields.stat,
+            amount: fields.amount,
+        })
+    }
+}
+
+/// A `cue` as data writes it: the `world_cues` entry it plays, and the
+/// amount a label floats.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct CueOutputDef {
+    name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    amount: Option<f32>,
 }
 
 /// A `build` as data writes it: a fixed amount, or a scale on the entry's
@@ -455,9 +568,40 @@ pub(crate) fn check_outputs(
                     return Err(MissingAsset::new(&at, "chemistry handler", name));
                 }
             }
+            Kind::Delta(def) => {
+                crate::foundation::stats::check_stat(world, &format!("{at}.stat"), &def.stat)?;
+            }
+            Kind::Cue(def) => {
+                if world_cue(world, &def.name).is_none() {
+                    return Err(MissingAsset::new(
+                        format!("{at}.name"),
+                        "world cue",
+                        def.name.as_str(),
+                    ));
+                }
+            }
         }
     }
     Ok(())
+}
+
+/// The `world_cues` entry `name`'s actions, when the World's data holds it.
+pub(crate) fn world_cue<'w>(
+    world: &'w World,
+    name: &str,
+) -> Option<&'w crate::react::world_cues::WorldCueActions> {
+    world
+        .get_resource::<tungsten_core::DataRegistry>()?
+        .get::<crate::react::world_cues::WorldCueActions>(name)
+}
+
+/// Plays the world cue `name` at `at`, its label floating `amount`.
+fn play_cue(world: &mut World, name: &str, at: Vec2, amount: Option<f32>) {
+    let mut cue = crate::react::world_cues::WorldCue::new(name, at);
+    if let Some(amount) = amount {
+        cue = cue.with_amount(amount);
+    }
+    cue.play(world);
 }
 
 /// Where `entity` is: its body's `Position`, else its `Transform`.
@@ -646,6 +790,18 @@ fn on_entity(
             Ok(())
         }
         Kind::Handler(_) => unreachable!("handlers run apart"),
+        Kind::Delta(def) => {
+            if crate::sim::add_delta(world, receiver, &def.stat, f64::from(def.amount)) {
+                Ok(())
+            } else {
+                Err(NOT_SIMULATED)
+            }
+        }
+        Kind::Cue(def) => {
+            let at = point_of(world, receiver).unwrap_or(Vec2::ZERO);
+            play_cue(world, &def.name, at, def.amount);
+            Ok(())
+        }
     }
 }
 
@@ -722,7 +878,7 @@ fn on_cell(
             Ok(())
         }
         Kind::SetTile(def) => tiles::set_tile(world, cell, &def.tile, def.revert),
-        Kind::Become(_) => Err(NOT_AN_ENTITY),
+        Kind::Become(_) | Kind::Delta(_) => Err(NOT_AN_ENTITY),
         Kind::Blast(def) => {
             let centre = cell.centre_in(world).ok_or(tiles::NO_MAP)?;
             def.queue(
@@ -735,6 +891,11 @@ fn on_cell(
             Ok(())
         }
         Kind::Handler(_) => unreachable!("handlers run apart"),
+        Kind::Cue(def) => {
+            let at = cell.centre_in(world).ok_or(tiles::NO_MAP)?;
+            play_cue(world, &def.name, at, def.amount);
+            Ok(())
+        }
     }
 }
 

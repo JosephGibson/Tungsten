@@ -92,6 +92,13 @@ impl Span {
         }
     }
 
+    /// Whether its value still moves from its anchor: a motion its way, and
+    /// room left before the bound that way.
+    pub(crate) fn moving(&self) -> bool {
+        let direction = self.direction();
+        (direction > 0.0 && self.x0 < self.max) || (direction < 0.0 && self.x0 > self.min)
+    }
+
     /// The value `hours` after its anchor, unclamped: §5.2's table.
     fn raw(&self, hours: f64) -> f64 {
         match self.motion {
@@ -162,10 +169,6 @@ impl Span {
     /// past `level`: at or above it rising (`rising`), at or below it
     /// falling, strictly so when `strict`. `None` when it never gets there;
     /// its anchor's millisecond plus one when it is past already.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the stat bands' crossings read it")
-    )]
     pub(crate) fn crossing(&self, level: f64, rising: bool, strict: bool) -> Option<u64> {
         let sign = if rising { 1.0 } else { -1.0 };
         let past = |x: f64| {
@@ -219,6 +222,29 @@ pub(crate) struct HeldSpan {
     pub(crate) span: Span,
 }
 
+/// One sim status instance's span (redo 8.9): its intensity's closed form,
+/// rising or falling at its rate between 0 and its max, the world time its
+/// `hours` end it, and the levels its drawn bands drew, by band.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct StatusSpan {
+    pub(crate) serial: u64,
+    pub(crate) span: Span,
+    /// [`NEVER`] without `hours`.
+    pub(crate) end: u64,
+    /// By band index.
+    pub(crate) drawn: Vec<(u32, f64)>,
+}
+
+impl StatusSpan {
+    /// The level band `band` sits at: its drawn level, else `fixed`.
+    pub(crate) fn level(&self, band: usize, fixed: f32) -> f64 {
+        self.drawn
+            .iter()
+            .find(|(at, _)| *at as usize == band)
+            .map_or(f64::from(fixed), |&(_, level)| level)
+    }
+}
+
 /// A simulated holder's state (redo 8.9): each dynamic stat's span, keyed
 /// by [`StatId`]; the world time of its next event and of its pending
 /// change, the input change the set's code marked and the pass has not
@@ -256,6 +282,8 @@ pub struct SimState {
     pub(crate) started: bool,
     /// Its simulated stats' spans, by ID.
     pub(crate) spans: Vec<HeldSpan>,
+    /// Its sim statuses' spans, by serial.
+    pub(crate) statuses: Vec<StatusSpan>,
     /// The world time of its next event; [`NEVER`] for none.
     pub(crate) next: u64,
     /// The world time of its earliest input change not yet processed.
@@ -357,6 +385,46 @@ impl SimState {
             .map(|span| span.value_at(at.max(span.t0)))
     }
 
+    /// The intensity of its sim status instance numbered `serial` at world
+    /// time `at`, by its closed form.
+    #[must_use]
+    pub fn status_value(&self, serial: u64, at: u64) -> Option<f64> {
+        self.status_of(serial)
+            .map(|status| status.span.value_at(at.max(status.span.t0)))
+    }
+
+    /// The levels its sim status instance numbered `serial` drew for its
+    /// bands, as (band, level).
+    pub fn drawn(&self, serial: u64) -> impl Iterator<Item = (u32, f64)> + '_ {
+        self.status_of(serial)
+            .into_iter()
+            .flat_map(|status| status.drawn.iter().copied())
+    }
+
+    /// Each sim status span's serial, value bits and anchor, for a
+    /// comparison that must hold bit for bit.
+    pub fn status_bits(&self) -> impl Iterator<Item = (u64, u64, u64)> + '_ {
+        self.statuses
+            .iter()
+            .map(|status| (status.serial, status.span.x0.to_bits(), status.span.t0))
+    }
+
+    /// The span of the sim status instance numbered `serial`.
+    pub(crate) fn status_of(&self, serial: u64) -> Option<&StatusSpan> {
+        self.statuses
+            .binary_search_by_key(&serial, |status| status.serial)
+            .ok()
+            .map(|at| &self.statuses[at])
+    }
+
+    /// The span of the sim status instance numbered `serial`, to change.
+    pub(crate) fn status_mut(&mut self, serial: u64) -> Option<&mut StatusSpan> {
+        self.statuses
+            .binary_search_by_key(&serial, |status| status.serial)
+            .ok()
+            .map(|at| &mut self.statuses[at])
+    }
+
     /// The span of the stat whose ID is `id`.
     pub(crate) fn span_of(&self, id: StatId) -> Option<&Span> {
         self.spans
@@ -374,18 +442,70 @@ impl SimState {
     }
 }
 
+/// An `f64` as a save writes it: the shortest text that reads back to the
+/// same bits, as a string, since a JSON number's parse may round in its
+/// last bit; a number reads too.
+mod exact {
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    /// A number or its text.
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Written {
+        Text(String),
+        Number(f64),
+    }
+
+    #[allow(clippy::trivially_copy_pass_by_ref)] // serde's `with` passes a reference.
+    pub(super) fn serialize<S: Serializer>(value: &f64, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(&value.to_string())
+    }
+
+    pub(super) fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<f64, D::Error> {
+        match Written::deserialize(deserializer)? {
+            Written::Text(text) => text.parse::<f64>().map_err(serde::de::Error::custom),
+            Written::Number(value) => Ok(value),
+        }
+    }
+
+    /// An optional `f64`, `null` for none.
+    pub(super) mod option {
+        use serde::{Deserialize, Deserializer, Serializer};
+
+        #[allow(clippy::ref_option)]
+        pub(in super::super) fn serialize<S: Serializer>(
+            value: &Option<f64>,
+            serializer: S,
+        ) -> Result<S::Ok, S::Error> {
+            match value {
+                Some(value) => serializer.serialize_some(&value.to_string()),
+                None => serializer.serialize_none(),
+            }
+        }
+
+        pub(in super::super) fn deserialize<'de, D: Deserializer<'de>>(
+            deserializer: D,
+        ) -> Result<Option<f64>, D::Error> {
+            #[derive(Deserialize)]
+            struct Wrapped(#[serde(with = "super")] f64);
+            Ok(Option::<Wrapped>::deserialize(deserializer)?.map(|Wrapped(value)| value))
+        }
+    }
+}
+
 /// A span as a save writes it: its anchor in full precision, its held
 /// motion and its clamp, an open bound as `null`.
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct SpanSave {
     stat: String,
+    #[serde(with = "exact")]
     x0: f64,
     t0: u64,
     motion: MotionSave,
-    #[serde(default)]
+    #[serde(default, with = "exact::option")]
     min: Option<f64>,
-    #[serde(default)]
+    #[serde(default, with = "exact::option")]
     max: Option<f64>,
 }
 
@@ -393,9 +513,43 @@ struct SpanSave {
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 enum MotionSave {
-    Rate(f64),
-    Toward { target: f64, up: f64, down: f64 },
-    Approach { target: f64, k: f64 },
+    Rate(#[serde(with = "exact")] f64),
+    Toward {
+        #[serde(with = "exact")]
+        target: f64,
+        #[serde(with = "exact")]
+        up: f64,
+        #[serde(with = "exact")]
+        down: f64,
+    },
+    Approach {
+        #[serde(with = "exact")]
+        target: f64,
+        #[serde(with = "exact")]
+        k: f64,
+    },
+}
+
+/// A drawn band level as a save writes it: the band and its level.
+#[derive(Serialize, Deserialize)]
+struct DrawnSave(u32, #[serde(with = "exact")] f64);
+
+/// A sim status's span as a save writes it.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StatusSave {
+    serial: u64,
+    #[serde(with = "exact")]
+    x0: f64,
+    t0: u64,
+    #[serde(with = "exact")]
+    rate: f64,
+    #[serde(with = "exact")]
+    max: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    end: Option<u64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    drawn: Vec<DrawnSave>,
 }
 
 /// [`SimState`] as a save writes it: every field, so a load reads no input.
@@ -408,6 +562,8 @@ struct SimStateSave {
     started: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     spans: Vec<SpanSave>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    statuses: Vec<StatusSave>,
     #[serde(default)]
     next: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -440,6 +596,26 @@ impl From<SimState> for SimStateSave {
                     },
                     min: bound(held.span.min),
                     max: bound(held.span.max),
+                })
+                .collect(),
+            statuses: state
+                .statuses
+                .into_iter()
+                .map(|status| StatusSave {
+                    serial: status.serial,
+                    x0: status.span.x0,
+                    t0: status.span.t0,
+                    rate: match status.span.motion {
+                        Motion::Rate(rate) => rate,
+                        _ => 0.0,
+                    },
+                    max: status.span.max,
+                    end: (status.end != NEVER).then_some(status.end),
+                    drawn: status
+                        .drawn
+                        .into_iter()
+                        .map(|(band, level)| DrawnSave(band, level))
+                        .collect(),
                 })
                 .collect(),
             next: (state.next != NEVER).then_some(state.next),
@@ -502,10 +678,54 @@ impl TryFrom<SimStateSave> for SimState {
             });
         }
         spans.sort_by_key(|held| held.id);
+        let mut statuses: Vec<StatusSpan> = Vec::with_capacity(save.statuses.len());
+        for status in save.statuses {
+            let numbers = [status.x0, status.rate, status.max];
+            if numbers.iter().any(|n| !n.is_finite()) || status.max <= 0.0 {
+                return Err(format!(
+                    "statuses: instance {} holds a number that is not finite, or no max",
+                    status.serial
+                ));
+            }
+            if status
+                .drawn
+                .iter()
+                .any(|DrawnSave(_, level)| !level.is_finite())
+            {
+                return Err(format!(
+                    "statuses: instance {} drew a level that is not finite",
+                    status.serial
+                ));
+            }
+            statuses.push(StatusSpan {
+                serial: status.serial,
+                span: Span {
+                    x0: status.x0,
+                    t0: status.t0,
+                    motion: Motion::Rate(status.rate),
+                    min: 0.0,
+                    max: status.max,
+                },
+                end: status.end.unwrap_or(NEVER),
+                drawn: status
+                    .drawn
+                    .into_iter()
+                    .map(|DrawnSave(band, level)| (band, level))
+                    .collect(),
+            });
+        }
+        statuses.sort_by_key(|status| status.serial);
+        if statuses
+            .windows(2)
+            .any(|pair| pair[0].serial == pair[1].serial)
+        {
+            return Err("statuses: an instance comes twice".to_string());
+        }
         Ok(Self {
             phase: save.phase,
             started: save.started,
             spans,
+            statuses,
             next: save.next.unwrap_or(NEVER),
             pending: save.pending,
             seed: save.seed,

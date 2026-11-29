@@ -866,8 +866,59 @@ fn describe_chemistry(world: &mut World) {
             FieldType::Text,
             "a game's Rust handler by name; the load refuses one no plugin registered",
         ))
+        .field(FieldDescription::new(
+            "delta",
+            FieldType::Shape("delta_output"),
+            "an amount added at once to a dynamic stat the receiver simulates (redo 8.9)",
+        ))
+        .field(FieldDescription::new(
+            "cue",
+            FieldType::Shape("cue_output"),
+            "a `world_cues` entry played at the receiver's point; a sim list's plays sounds, shakes, bursts and labels alone, and a skip none (redo 8.9)",
+        ))
         .sample(r#"{ "remove": "burning" }"#)
         .roundtrip(round_trip::<Output>),
+        ComponentDescription::new(
+            "delta_output",
+            "An amount added at once to a dynamic stat the receiver simulates, within its clamp (redo 8.9).",
+        )
+        .field(FieldDescription::new(
+            "stat",
+            FieldType::Text,
+            "the stat, well-known or declared",
+        ))
+        .field(FieldDescription::new(
+            "amount",
+            FieldType::F32 {
+                min: Bound::Open,
+                max: Bound::Open,
+            },
+            "added to its value now, signed",
+        ))
+        .sample(r#"{ "stat": "warmth", "amount": 0.1 }"#)
+        .roundtrip(round_trip::<outputs::DeltaDef>),
+        ComponentDescription::new(
+            "cue_output",
+            "A `world_cues` entry played at the receiver's point (redo 8.9).",
+        )
+        .field(FieldDescription::new(
+            "name",
+            FieldType::Text,
+            "the `world_cues` entry; the load checks it",
+        ))
+        .field(
+            FieldDescription::new(
+                "amount",
+                FieldType::F32 {
+                    min: Bound::Open,
+                    max: Bound::Open,
+                },
+                "what its label floats",
+            )
+            .default("null"),
+        )
+        .sample(r#"{ "name": "thunder" }"#)
+        .roundtrip(round_trip::<outputs::CueOutputDef>),
         ComponentDescription::new("build_output", "A status built by a fixed amount or by the entry's hits, relative to a stat of the receiver's.")
             .field(FieldDescription::new(
                 "status",

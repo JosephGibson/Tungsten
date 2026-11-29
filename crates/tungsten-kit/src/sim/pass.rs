@@ -3,11 +3,17 @@
 //! set's code makes around a holder's inputs: [`settle`] before it changes
 //! them, a mark after, [`add_delta`] for a write to a base the sim owns.
 
-use tungsten_core::{Entity, Saved, World};
+use tungsten_core::{DataRef, Entity, Saved, World};
 
+use crate::chemistry::Output;
+use crate::damage::effects::{
+    Effect, EffectInstance, Effects, Refresh, definition, end_sim_status, holder_factor,
+    sim_mirror, sim_reach,
+};
 use crate::foundation::lines::Read;
+use crate::foundation::rng::keyed_unit;
 use crate::foundation::saved::order_of;
-use crate::foundation::spans::{HeldSpan, Motion, NEVER, SimState, Span};
+use crate::foundation::spans::{HeldSpan, Motion, NEVER, SimState, Span, StatusSpan};
 use crate::foundation::stats::{Amount, Dynamic, StatId, Stats, declarations, value_f64};
 use crate::foundation::tags::Tags;
 use crate::sim::SimSettings;
@@ -69,11 +75,21 @@ impl SimTable {
 }
 
 /// The guard of a holder in process: the pass's own work on it settles and
-/// marks nothing, so live play re-anchors no span a skip would not.
+/// marks nothing, so live play re-anchors no span a skip would not, and its
+/// event's world time, which its outputs act at; whether a skip runs,
+/// which plays no cue.
 #[derive(Debug, Default)]
 pub(crate) struct SimRuntime {
     pub(crate) in_process: Option<Entity>,
+    pub(crate) at: u64,
+    pub(crate) skipping: bool,
+    /// Whether a chain past its rounds has been logged.
+    pub(crate) warned: bool,
 }
+
+/// The most rounds of outputs one event runs at its own time (§5.3); the
+/// rest waits a world millisecond.
+const CHAIN: usize = 8;
 
 /// An FNV-1a 64 fold, for the declarations' fingerprint.
 fn fold(hash: u64, bytes: &[u8]) -> u64 {
@@ -236,55 +252,329 @@ fn seed_of(world: &mut World, entity: Entity) -> u64 {
 }
 
 /// One event of `entity` at world time `t` (§5.3 of the simulation
-/// design): its spans evaluated and anchored at `t`, a delta added within
-/// its clamp, its inputs read again, a span started for each dynamic stat
-/// its [`Stats`] gained and dropped for each it lost, the mirror written
-/// and its next event solved. A holder not started starts here, each span
-/// from its stat's base.
+/// design): every span evaluated and anchored at `t`, a delta added within
+/// its clamp; then its sim statuses' ends and band changes with their
+/// outputs, at `t` and chained 8 rounds deep, the rest a world millisecond
+/// later; then each sim status's mirror, lines and motion, its stats'
+/// inputs read again with a span started for each dynamic stat its
+/// [`Stats`] gained and dropped for each it lost, the mirror written and
+/// its next event solved. A holder not started starts here, each span from
+/// its stat's base. The holder is in process throughout, so the outputs'
+/// own changes settle and mark nothing.
 fn run_event(world: &mut World, entity: Entity, t: u64, delta: Option<(StatId, f64)>) {
-    let Some(slot) = world.get_mut::<SimState>(entity) else {
+    let Some(state) = world.get_mut::<SimState>(entity) else {
         return;
     };
-    let mut state = std::mem::take(slot);
-    if !state.started {
-        state.started = true;
-        state.seed = seed_of(world, entity);
+    let fresh = !state.started;
+    state.started = true;
+    if fresh {
+        let seed = seed_of(world, entity);
+        world.get_mut::<SimState>(entity).unwrap().seed = seed;
     }
-    if let Some(runtime) = world.get_resource_mut::<SimRuntime>() {
-        runtime.in_process = Some(entity);
-    }
-    // Every span evaluated at `t` and anchored there, its motion held.
-    for held in &mut state.spans {
-        let x = held.span.value_at(t);
-        held.span.x0 = x;
-        held.span.t0 = t;
-    }
-    if let Some((id, amount)) = delta
-        && let Some(held) = state.spans.iter_mut().find(|held| held.id == id)
+    let previous = enter(world, entity, t);
     {
-        held.span.x0 = (held.span.x0 + amount).clamp(held.span.min, held.span.max);
+        let state = world.get_mut::<SimState>(entity).unwrap();
+        for held in &mut state.spans {
+            held.span.x0 = held.span.value_at(t);
+            held.span.t0 = t;
+        }
+        for status in &mut state.statuses {
+            status.span.x0 = status.span.value_at(t);
+            status.span.t0 = t;
+        }
+        if let Some((id, amount)) = delta
+            && let Some(held) = state.spans.iter_mut().find(|held| held.id == id)
+        {
+            held.span.x0 = (held.span.x0 + amount).clamp(held.span.min, held.span.max);
+        }
     }
+    reconcile_statuses(world, entity, t);
+    let mut waits = false;
+    let mut rounds = 0;
+    loop {
+        let work = status_work(world, entity, t);
+        if work.is_empty() {
+            break;
+        }
+        if rounds == CHAIN {
+            waits = true;
+            break;
+        }
+        run_work(world, entity, &work);
+        reconcile_statuses(world, entity, t);
+        rounds += 1;
+    }
+    refresh_statuses(world, entity, t);
+    let mut state = std::mem::take(world.get_mut::<SimState>(entity).unwrap());
     refresh_spans(world, entity, &mut state, t);
     if let Some(stats) = world.get_mut::<Stats>(entity) {
         for held in &state.spans {
             stats.set_base_id(held.id, held.span.x0 as f32);
         }
     }
-    state.next = state
+    state.next = next_event(world, entity, &state, t);
+    if state.pending.is_some_and(|pending| pending <= t) {
+        state.pending = None;
+    }
+    if waits {
+        state.pending = Some(t + 1);
+        let runtime = world.resource_mut::<SimRuntime>();
+        if !runtime.warned {
+            runtime.warned = true;
+            log::warn!(
+                "sim: {entity:?}'s outputs at {t} ran {CHAIN} rounds; the rest wait a world millisecond"
+            );
+        }
+    }
+    *world.get_mut::<SimState>(entity).unwrap() = state;
+    leave(world, previous);
+}
+
+/// Puts `entity` in process at `t`; the holder in process before, with its
+/// time.
+fn enter(world: &mut World, entity: Entity, t: u64) -> Option<(Entity, u64)> {
+    let runtime = world.get_resource_mut::<SimRuntime>()?;
+    let previous = runtime.in_process.map(|held| (held, runtime.at));
+    runtime.in_process = Some(entity);
+    runtime.at = t;
+    previous
+}
+
+/// Puts back the holder in process before.
+fn leave(world: &mut World, previous: Option<(Entity, u64)>) {
+    if let Some(runtime) = world.get_resource_mut::<SimRuntime>() {
+        runtime.in_process = previous.map(|(entity, _)| entity);
+        if let Some((_, at)) = previous {
+            runtime.at = at;
+        }
+    }
+}
+
+/// What the event does to a sim status at its time.
+enum Work {
+    /// It ends, expired (run out, or its hours passed).
+    End(u64),
+    /// Its intensity now holds this many bands.
+    Bands(u64, usize),
+}
+
+/// The sim status instances `entity` carries, by serial: each one's
+/// effect.
+fn sim_instances(world: &World, entity: Entity) -> Vec<(u64, DataRef<Effect>)> {
+    let Some(effects) = world.get::<Effects>(entity) else {
+        return Vec::new();
+    };
+    let mut out: Vec<(u64, DataRef<Effect>)> = effects
+        .instances()
+        .filter(|instance| definition(world, instance.effect()).is_some_and(Effect::is_sim_status))
+        .map(|instance| (instance.serial(), instance.effect().clone()))
+        .collect();
+    out.sort_by_key(|&(serial, _)| serial);
+    out
+}
+
+/// `entity`'s status spans brought to its sim status instances at `t`: a
+/// span dropped whose instance left, one started at the instance's mirror
+/// for each instance without one.
+fn reconcile_statuses(world: &mut World, entity: Entity, t: u64) {
+    let live = sim_instances(world, entity);
+    let Some(state) = world.get::<SimState>(entity) else {
+        return;
+    };
+    let same = state.statuses.len() == live.len()
+        && state
+            .statuses
+            .iter()
+            .zip(&live)
+            .all(|(status, (serial, _))| status.serial == *serial);
+    if same {
+        return;
+    }
+    let missing: Vec<(u64, f64)> = live
+        .iter()
+        .filter(|(serial, _)| state.status_of(*serial).is_none())
+        .map(|(serial, _)| {
+            let mirror = world
+                .get::<Effects>(entity)
+                .and_then(|effects| effects.instances().find(|i| i.serial() == *serial))
+                .and_then(EffectInstance::intensity)
+                .unwrap_or(0.0);
+            (*serial, f64::from(mirror))
+        })
+        .collect();
+    let state = world.get_mut::<SimState>(entity).unwrap();
+    state
+        .statuses
+        .retain(|status| live.iter().any(|(serial, _)| *serial == status.serial));
+    for (serial, x) in missing {
+        status_start(world, entity, serial, x, t, None);
+    }
+}
+
+/// The ends and band changes `entity`'s sim statuses come to at `t`.
+fn status_work(world: &World, entity: Entity, t: u64) -> Vec<Work> {
+    let (Some(state), Some(effects)) =
+        (world.get::<SimState>(entity), world.get::<Effects>(entity))
+    else {
+        return Vec::new();
+    };
+    let mut work = Vec::new();
+    for status in &state.statuses {
+        let Some(instance) = effects.instances().find(|i| i.serial() == status.serial) else {
+            continue;
+        };
+        if status.end <= t || status.span.x0 <= 0.0 {
+            work.push(Work::End(status.serial));
+            continue;
+        }
+        let Some(effect) = definition(world, instance.effect()) else {
+            continue;
+        };
+        let reached = (0..effect.band_count())
+            .take_while(|&band| status.span.x0 >= status.level(band, effect.band_level(band).0))
+            .count();
+        if reached != instance.bands_held() {
+            work.push(Work::Bands(status.serial, reached));
+        }
+    }
+    work
+}
+
+/// Runs `work` on `entity`: each end with its outputs, each band change
+/// with its exits (the highest first) and its enters (the lowest first),
+/// as sim outputs.
+fn run_work(world: &mut World, entity: Entity, work: &[Work]) {
+    for item in work {
+        match *item {
+            Work::End(serial) => {
+                end_sim_status(world, entity, serial, true, false);
+            }
+            Work::Bands(serial, reached) => {
+                let effect = world
+                    .get::<Effects>(entity)
+                    .and_then(|effects| effects.instances().find(|i| i.serial() == serial))
+                    .map(|instance| instance.effect().clone());
+                let (left, entered) = sim_reach(world, entity, serial, reached);
+                let Some(effect) = effect else {
+                    continue;
+                };
+                let lists: Vec<Vec<Output>> = {
+                    let Some(definition) = definition(world, &effect) else {
+                        continue;
+                    };
+                    left.iter()
+                        .filter_map(|&band| definition.band_exit(band).map(<[Output]>::to_vec))
+                        .chain(entered.iter().filter_map(|&band| {
+                            definition.band_enter(band).map(<[Output]>::to_vec)
+                        }))
+                        .collect()
+                };
+                for list in &lists {
+                    crate::sim::outputs::run(world, entity, list);
+                }
+            }
+        }
+    }
+}
+
+/// Each sim status of `entity` at `t`: its mirror and its lines at its
+/// intensity, and its motion, its rate times the holder's `status_rate`
+/// read in the instance's context.
+fn refresh_statuses(world: &mut World, entity: Entity, t: u64) {
+    let Some(state) = world.get::<SimState>(entity) else {
+        return;
+    };
+    let serials: Vec<(u64, f64)> = state
+        .statuses
+        .iter()
+        .map(|status| (status.serial, status.span.x0))
+        .collect();
+    for (serial, x) in serials {
+        sim_mirror(world, entity, serial, x);
+        let Some(instance) = world
+            .get::<Effects>(entity)
+            .and_then(|effects| effects.instances().find(|i| i.serial() == serial))
+        else {
+            continue;
+        };
+        let Some(effect) = definition(world, instance.effect()) else {
+            continue;
+        };
+        let rate = f64::from(effect.sim_rate().unwrap_or(0.0));
+        let max = f64::from(effect.intensity().map_or(1.0, |(max, _)| max));
+        let factor = holder_factor(
+            world,
+            entity,
+            StatId::STATUS_RATE,
+            instance.effect().id(),
+            instance.granted(),
+        );
+        let rate = factor.map_or(rate, |factor| rate * factor);
+        if let Some(status) = world
+            .get_mut::<SimState>(entity)
+            .and_then(|state| state.status_mut(serial))
+        {
+            status.span = Span::new(x, t, Motion::Rate(rate), 0.0, max);
+        }
+    }
+}
+
+/// The world time of `entity`'s next event after `t`: the earliest of its
+/// stats' stops, its sim statuses' stops, ends and band crossings, and the
+/// resample grid while a sim status whose lines follow its intensity moves.
+fn next_event(world: &World, entity: Entity, state: &SimState, t: u64) -> u64 {
+    let mut next = state
         .spans
         .iter()
         .filter_map(|held| held.span.limit().map(|(at, _)| at))
         .min()
         .unwrap_or(NEVER);
-    if state.pending.is_some_and(|pending| pending <= t) {
-        state.pending = None;
+    let effects = world.get::<Effects>(entity);
+    let mut grid = false;
+    for status in &state.statuses {
+        if let Some((at, _)) = status.span.limit() {
+            next = next.min(at);
+        }
+        next = next.min(status.end);
+        let Some(instance) =
+            effects.and_then(|effects| effects.instances().find(|i| i.serial() == status.serial))
+        else {
+            continue;
+        };
+        let Some(effect) = definition(world, instance.effect()) else {
+            continue;
+        };
+        let held = instance.bands_held();
+        if held < effect.band_count() {
+            let level = status.level(held, effect.band_level(held).0);
+            if let Some(at) = status.span.crossing(level, true, false) {
+                next = next.min(at);
+            }
+        }
+        if let Some(band) = held.checked_sub(1) {
+            let level = status.level(band, effect.band_level(band).0);
+            if let Some(at) = status.span.crossing(level, false, true) {
+                next = next.min(at);
+            }
+        }
+        if status.span.moving() && effect.scales_modifiers() && effect.has_lines() {
+            grid = true;
+        }
     }
-    if let Some(runtime) = world.get_resource_mut::<SimRuntime>() {
-        runtime.in_process = None;
+    if grid {
+        let length = world
+            .get_resource::<SimSettings>()
+            .map_or(15 * 60_000, |settings| settings.grid)
+            .max(1);
+        let phase = state.phase.unwrap_or(state.seed % length) % length;
+        let point = if t < phase {
+            phase
+        } else {
+            phase + ((t - phase) / length + 1) * length
+        };
+        next = next.min(point);
     }
-    if let Some(slot) = world.get_mut::<SimState>(entity) {
-        *slot = state;
-    }
+    next
 }
 
 /// `state`'s spans brought to the table and the holder's [`Stats`] at `t`:
@@ -338,6 +628,144 @@ fn refresh_spans(world: &World, entity: Entity, state: &mut SimState, t: u64) {
     if started {
         state.spans.sort_by_key(|held| held.id);
     }
+}
+
+/// The world time the sim acts on `entity` at: its event's while it is in
+/// process, else now.
+fn time_for(world: &World, entity: Entity) -> Option<u64> {
+    if let Some(runtime) = world.get_resource::<SimRuntime>()
+        && runtime.in_process == Some(entity)
+    {
+        return Some(runtime.at);
+    }
+    now_of(world)
+}
+
+/// Whether `entity` is a holder the sim runs: it carries [`SimState`] in a
+/// World with the sim clock.
+pub(crate) fn holds(world: &World, entity: Entity) -> bool {
+    world.has::<SimState>(entity) && world.has_resource::<SimClock>()
+}
+
+/// The intensity of `entity`'s sim status instance numbered `serial` at the
+/// sim's time for it, by its span.
+pub(crate) fn status_value(world: &World, entity: Entity, serial: u64) -> Option<f64> {
+    let at = time_for(world, entity)?;
+    world.get::<SimState>(entity)?.status_value(serial, at)
+}
+
+/// `entity`'s sim status instance numbered `serial` at intensity `x` at the
+/// sim's time for it (redo 8.9): its span moved there, or started there
+/// for a `fresh` instance with its bands' levels drawn; `hours`, in world
+/// milliseconds, set or kept by `refresh` as a duration is.
+pub(crate) fn status_set(
+    world: &mut World,
+    entity: Entity,
+    serial: u64,
+    x: f64,
+    hours: Option<f64>,
+    refresh: Refresh,
+    fresh: bool,
+) {
+    let Some(at) = time_for(world, entity) else {
+        return;
+    };
+    let exists = world
+        .get::<SimState>(entity)
+        .is_some_and(|state| state.status_of(serial).is_some());
+    if fresh || !exists {
+        status_start(world, entity, serial, x, at, hours);
+        return;
+    }
+    let Some(status) = world
+        .get_mut::<SimState>(entity)
+        .and_then(|state| state.status_mut(serial))
+    else {
+        return;
+    };
+    status.span.x0 = x.clamp(0.0, status.span.max);
+    status.span.t0 = at;
+    if let Some(hours) = hours {
+        let length = hours.round().max(1.0) as u64;
+        status.end = match refresh {
+            Refresh::Keep => status.end,
+            Refresh::Extend if status.end != NEVER => status.end.saturating_add(length),
+            _ => at.saturating_add(length),
+        };
+    }
+    // Its bands and its end are solved again from here.
+    mark(world, entity);
+}
+
+/// Starts a span for `entity`'s sim status instance numbered `serial` at
+/// `x` at `at`, its drawn bands' levels drawn by the holder's keyed stream,
+/// ending `hours` world milliseconds on when it has them.
+fn status_start(
+    world: &mut World,
+    entity: Entity,
+    serial: u64,
+    x: f64,
+    at: u64,
+    hours: Option<f64>,
+) {
+    let Some(instance) = world
+        .get::<Effects>(entity)
+        .and_then(|effects| effects.instances().find(|i| i.serial() == serial))
+    else {
+        return;
+    };
+    let Some(effect) = definition(world, instance.effect()) else {
+        return;
+    };
+    let max = f64::from(effect.intensity().map_or(1.0, |(max, _)| max));
+    let ranges: Vec<(u32, f32, f32)> = (0..effect.band_count())
+        .filter_map(|band| {
+            let (low, high) = effect.band_level(band);
+            high.map(|high| (band as u32, low, high))
+        })
+        .collect();
+    let Some(state) = world.get_mut::<SimState>(entity) else {
+        return;
+    };
+    let mut drawn = Vec::with_capacity(ranges.len());
+    for (band, low, high) in ranges {
+        let unit = keyed_unit(state.seed, serial, state.draws);
+        state.draws += 1;
+        let (low, high) = (f64::from(low), f64::from(high));
+        drawn.push((band, (low + (high - low) * unit).clamp(low, high)));
+    }
+    let end = hours.map_or(NEVER, |hours| {
+        at.saturating_add(hours.round().max(1.0) as u64)
+    });
+    let status = StatusSpan {
+        serial,
+        span: Span::new(x, at, Motion::Rate(0.0), 0.0, max),
+        end,
+        drawn,
+    };
+    let place = state
+        .statuses
+        .binary_search_by_key(&serial, |held| held.serial)
+        .unwrap_or_else(|place| place);
+    if state
+        .statuses
+        .get(place)
+        .is_some_and(|held| held.serial == serial)
+    {
+        state.statuses[place] = status;
+    } else {
+        state.statuses.insert(place, status);
+    }
+    mark(world, entity);
+}
+
+/// Drops the span of `entity`'s sim status instance numbered `serial`,
+/// which has ended.
+pub(crate) fn status_gone(world: &mut World, entity: Entity, serial: u64) {
+    if let Some(state) = world.get_mut::<SimState>(entity) {
+        state.statuses.retain(|status| status.serial != serial);
+    }
+    mark(world, entity);
 }
 
 /// Processes `entity`'s pending change and events up to `until`, each at
@@ -440,8 +868,19 @@ pub fn changed(world: &mut World, entity: Entity) {
 /// simulate `stat`.
 pub fn add_delta(world: &mut World, entity: Entity, stat: &str, amount: f64) -> bool {
     let id = StatId::of(stat);
-    if !world.has::<SimState>(entity) {
+    if !world.has::<SimState>(entity) || !amount.is_finite() {
         return false;
+    }
+    // A holder's own output: its span, anchored at the event, moves there.
+    if in_process(world, entity) {
+        let Some(held) = world
+            .get_mut::<SimState>(entity)
+            .and_then(|state| state.spans.iter_mut().find(|held| held.id == id))
+        else {
+            return false;
+        };
+        held.span.x0 = (held.span.x0 + amount).clamp(held.span.min, held.span.max);
+        return true;
     }
     let Some(now) = now_of(world) else {
         return false;

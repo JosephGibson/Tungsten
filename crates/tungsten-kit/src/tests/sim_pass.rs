@@ -4,11 +4,13 @@ use tungsten_core::physics::{
     PhysicsConfig, PhysicsPlugin, Position, PrevPosition, RigidBodyBundle,
 };
 use tungsten_core::{
-    Bundle, Collider, CommandBuffer, DataRef, DataRegistry, Plugin, PrefabData, PrefabRegistry,
-    Schedule, Stage, TilemapRegistry, Time, Transform, Vec2,
+    Bundle, Collider, CommandBuffer, DataRef, DataRegistry, EventQueue, Plugin, PrefabData,
+    PrefabRegistry, Schedule, Stage, TilemapRegistry, Time, Transform, Vec2,
 };
 
-use crate::damage::effects::{Effect, EffectRequest, EffectsPlugin, Scaled};
+use crate::damage::effects::{
+    Effect, EffectExpired, EffectInstance, EffectRequest, Effects, EffectsPlugin, Scaled,
+};
 use crate::damage::health::HealthPlugin;
 use crate::foundation::curve::Curve;
 use crate::foundation::lines::Line;
@@ -587,4 +589,422 @@ fn a_world_without_holders_or_the_plugin_runs_nothing() {
     assert!(state(&world, plain).started());
     assert_eq!(state(&world, plain).next_event(), None);
     assert_eq!(state(&world, plain).stats().count(), 0);
+}
+
+/// Inserts `effect` as the `effects` entry `id`.
+fn effect(world: &mut World, id: &str, effect: Value) {
+    let effect: Effect = serde_json::from_value(effect).unwrap();
+    world.resource_mut::<DataRegistry>().insert(id, effect);
+}
+
+/// Applies the entry `id` to `entity` at `amount`, now.
+fn apply(world: &mut World, entity: Entity, id: &str, amount: f32) -> u64 {
+    EffectRequest::new(entity, DataRef::by_id(id))
+        .with_amount(amount)
+        .apply(world);
+    serial_of(world, entity, id).unwrap()
+}
+
+/// The serial of `entity`'s instance of `id`.
+fn serial_of(world: &World, entity: Entity, id: &str) -> Option<u64> {
+    world
+        .get::<Effects>(entity)?
+        .instances()
+        .find(|instance| instance.effect().id() == Some(id))
+        .map(EffectInstance::serial)
+}
+
+/// The intensity of `entity`'s sim status numbered `serial` now.
+fn intensity(world: &World, entity: Entity, serial: u64) -> Option<f64> {
+    state(world, entity).status_value(serial, now(world))
+}
+
+/// Steps until world time `at`.
+fn until(world: &mut World, schedule: &mut Schedule, at: u64) {
+    while now(world) < at {
+        step(world, schedule);
+    }
+}
+
+#[test]
+fn a_sim_status_rises_falls_ends_at_zero_and_holds_at_max_in_world_time() {
+    let (mut world, mut schedule) = rig();
+    effect(
+        &mut world,
+        "rising",
+        json!({ "intensity": { "max": 1, "rate": 0.5 } }),
+    );
+    effect(
+        &mut world,
+        "fading",
+        json!({ "intensity": { "max": 1, "rate": -0.25 } }),
+    );
+    let entity = holder(&mut world, &[("food", 1.0), ("food_rate", 0.0)]);
+    step(&mut world, &mut schedule);
+    let rising = apply(&mut world, entity, "rising", 0.25);
+    let fading = apply(&mut world, entity, "fading", 0.5);
+    until(&mut world, &mut schedule, HOUR);
+    assert_eq!(intensity(&world, entity, rising), Some(0.75));
+    assert_eq!(intensity(&world, entity, fading), Some(0.25));
+    // Its max at 1.5 h, held there and mirrored.
+    until(&mut world, &mut schedule, 3 * HOUR / 2);
+    assert_eq!(intensity(&world, entity, rising), Some(1.0));
+    let effects = world.get::<Effects>(entity).unwrap();
+    assert_eq!(effects.intensity("rising"), Some(1.0));
+    assert_eq!(intensity(&world, entity, fading), Some(0.125));
+    // 0 at 2 h: it ends, sent as expired, its span gone.
+    until(&mut world, &mut schedule, 2 * HOUR - 1_000);
+    assert!(world.get::<Effects>(entity).unwrap().has("fading"));
+    step(&mut world, &mut schedule);
+    assert!(!world.get::<Effects>(entity).unwrap().has("fading"));
+    assert_eq!(
+        state(&world, entity).status_value(fading, now(&world)),
+        None
+    );
+    let ended: Vec<_> = world
+        .resource::<EventQueue<EffectExpired>>()
+        .iter()
+        .filter(|event| event.entity == entity)
+        .map(|event| (event.id.clone(), event.ended))
+        .collect();
+    assert!(
+        ended.contains(&(Some("fading".to_string()), false)),
+        "{ended:?}"
+    );
+    // The risen one holds: nothing ahead of it.
+    assert_eq!(state(&world, entity).next_event(), None);
+    // `effect_tick` wore neither in game seconds.
+    assert_eq!(
+        world.get::<Effects>(entity).unwrap().intensity("rising"),
+        Some(1.0)
+    );
+}
+
+#[test]
+fn a_sim_statuss_hours_end_it_at_their_world_time() {
+    let (mut world, mut schedule) = rig();
+    effect(
+        &mut world,
+        "nap",
+        json!({ "intensity": { "max": 1, "rate": 0 }, "hours": 2 }),
+    );
+    let short = holder(&mut world, &[("food", 1.0)]);
+    let mut long_stats = stats(&[("food", 1.0)]);
+    long_stats.set_base(Stats::STATUS_DURATION, 1.5);
+    let long = world.spawn_with((long_stats, SimState::new()));
+    step(&mut world, &mut schedule);
+    apply(&mut world, short, "nap", 0.5);
+    apply(&mut world, long, "nap", 0.5);
+    until(&mut world, &mut schedule, 2 * HOUR - 1_000);
+    assert!(world.get::<Effects>(short).unwrap().has("nap"));
+    step(&mut world, &mut schedule);
+    assert_eq!(now(&world), 2 * HOUR);
+    assert!(
+        !world.get::<Effects>(short).unwrap().has("nap"),
+        "2 world hours"
+    );
+    assert!(world.get::<Effects>(long).unwrap().has("nap"));
+    until(&mut world, &mut schedule, 3 * HOUR);
+    assert!(!world.get::<Effects>(long).unwrap().has("nap"), "times 1.5");
+}
+
+#[test]
+fn a_request_on_a_sim_status_builds_its_span_in_f64_never_its_mirror() {
+    let (mut world, mut schedule) = rig();
+    effect(
+        &mut world,
+        "wound",
+        json!({ "intensity": { "max": 10, "rate": 0.333_333_34 } }),
+    );
+    let entity = holder(&mut world, &[("food", 1.0)]);
+    step(&mut world, &mut schedule);
+    let serial = apply(&mut world, entity, "wound", 0.1);
+    // It starts at the request's amount in `f64`; its mirror is that as
+    // `f32`.
+    let span = state(&world, entity).status_of(serial).unwrap().span;
+    assert_eq!(span.x0.to_bits(), f64::from(0.1_f32).to_bits());
+    until(&mut world, &mut schedule, HOUR);
+    let rate = f64::from(0.333_333_34_f32);
+    let expected = f64::from(0.1_f32) + rate * 1.0;
+    assert_eq!(
+        intensity(&world, entity, serial).unwrap().to_bits(),
+        expected.to_bits()
+    );
+    let mirror = world
+        .get::<Effects>(entity)
+        .unwrap()
+        .intensity("wound")
+        .unwrap();
+    assert_eq!(mirror, 0.1, "no event since the start");
+    // A build adds to the span's value now, never to the mirror.
+    apply(&mut world, entity, "wound", 0.2);
+    let built = state(&world, entity).status_of(serial).unwrap().span.x0;
+    let from_span = expected + f64::from(0.2_f32);
+    assert_eq!(built.to_bits(), from_span.to_bits());
+    assert_ne!(
+        built.to_bits(),
+        (f64::from(mirror) + f64::from(0.2_f32)).to_bits()
+    );
+    assert_eq!(
+        world.get::<Effects>(entity).unwrap().intensity("wound"),
+        Some(from_span as f32)
+    );
+    // A consumption takes from it the same way.
+    crate::damage::effects::consume(&mut world, entity, &DataRef::by_id("wound"), 0.05, 0);
+    let spent = state(&world, entity).status_of(serial).unwrap().span.x0;
+    assert_eq!(spent.to_bits(), (from_span - f64::from(0.05_f32)).to_bits());
+}
+
+#[test]
+fn a_sim_statuss_band_holds_its_lines_and_runs_enter_and_exit_at_the_crossing() {
+    let (mut world, mut schedule) = rig();
+    effect(
+        &mut world,
+        "glow",
+        json!({ "intensity": { "max": 1, "rate": 0.6 }, "bands": [
+            { "at": 0.5, "grant": ["status.cold"],
+              "lines": [{ "stat": "food_rate", "modifier": { "add": -1 } }],
+              "enter": [{ "delta": { "stat": "food", "amount": -0.125 } }],
+              "exit": [{ "delta": { "stat": "food", "amount": 0.0625 } }] },
+            { "at": 0.8, "grant": ["status.asleep"],
+              "lines": [{ "stat": "food_rate", "modifier": { "add": -2 } }] }
+        ] }),
+    );
+    let entity = holder(&mut world, &[("food", 1.0), ("food_rate", 0.0)]);
+    step(&mut world, &mut schedule);
+    let serial = apply(&mut world, entity, "glow", 0.2);
+    let tags = |world: &World| {
+        let tags = world.get::<Tags>(entity);
+        (
+            tags.is_some_and(|tags| tags.has("status.cold")),
+            tags.is_some_and(|tags| tags.has("status.asleep")),
+        )
+    };
+    // 0.5 at half an hour: the band's tag, its line and its enter at once.
+    let half = HOUR / 2;
+    until(&mut world, &mut schedule, half + 1_000);
+    assert_eq!(tags(&world), (true, false));
+    let food = *state(&world, entity).span_of(StatId::of("food")).unwrap();
+    assert_eq!((food.t0, food.x0), (half, 0.875));
+    assert_eq!(food.motion, Motion::Rate(-1.0));
+    // 0.8 at an hour: both tags, the higher band's line alone.
+    until(&mut world, &mut schedule, HOUR + 1_000);
+    assert_eq!(tags(&world), (true, true));
+    let food = *state(&world, entity).span_of(StatId::of("food")).unwrap();
+    assert_eq!((food.t0, food.motion), (HOUR, Motion::Rate(-2.0)));
+    // Taken below both: each band left, its exit at the change's time.
+    let taken = now(&world);
+    crate::damage::effects::consume(&mut world, entity, &DataRef::by_id("glow"), 0.5, 0);
+    step(&mut world, &mut schedule);
+    assert_eq!(tags(&world), (false, false));
+    let food = *state(&world, entity).span_of(StatId::of("food")).unwrap();
+    assert_eq!(food.t0, taken);
+    assert_eq!(food.motion, Motion::Rate(0.0), "no band's line");
+    let before = 0.875 - 1.0 * 0.5 - 2.0 * (1_000.0 / HOUR as f64);
+    assert!((food.x0 - (before + 0.0625)).abs() < 1e-12, "{}", food.x0);
+    assert!(intensity(&world, entity, serial).unwrap() < 0.5);
+}
+
+#[test]
+fn a_drawn_at_is_drawn_once_in_its_range_and_kept_through_a_save() {
+    let (mut world, mut schedule) = rig();
+    effect(
+        &mut world,
+        "fever",
+        json!({ "intensity": { "max": 1, "rate": 0 }, "bands": [{ "at": { "min": 0.5, "max": 1.0 } }] }),
+    );
+    let holders: Vec<Entity> = (0..200)
+        .map(|_| holder(&mut world, &[("food", 1.0)]))
+        .collect();
+    step(&mut world, &mut schedule);
+    let mut levels = Vec::new();
+    for &entity in &holders {
+        let serial = apply(&mut world, entity, "fever", 0.1);
+        let drawn: Vec<(u32, f64)> = state(&world, entity).drawn(serial).collect();
+        assert_eq!(drawn.len(), 1);
+        let (band, level) = drawn[0];
+        assert_eq!(band, 0);
+        assert!((0.5..=1.0).contains(&level), "{level}");
+        assert_eq!(state(&world, entity).draws(), 1);
+        levels.push((entity, serial, level));
+    }
+    let mut distinct: Vec<u64> = levels.iter().map(|(.., level)| level.to_bits()).collect();
+    distinct.sort_unstable();
+    distinct.dedup();
+    assert!(distinct.len() > 190, "{} distinct", distinct.len());
+    // Kept as it was through steps and a save: drawn once.
+    steps(&mut world, &mut schedule, 120);
+    for &(entity, serial, level) in &levels {
+        let saved = serde_json::to_string(state(&world, entity)).unwrap();
+        let loaded: SimState = serde_json::from_str(&saved).unwrap();
+        let drawn: Vec<(u32, f64)> = loaded.drawn(serial).collect();
+        assert_eq!(drawn, [(0, level)]);
+        assert_eq!(loaded.draws(), 1);
+        assert_eq!(&loaded, state(&world, entity));
+    }
+}
+
+#[test]
+fn sim_outputs_apply_build_consume_remove_delta_and_cue_at_the_events_time() {
+    let (mut world, mut schedule) = rig();
+    let chime: crate::react::world_cues::WorldCueActions =
+        serde_json::from_value(json!([{ "sound": { "id": "chime" } }])).unwrap();
+    world.resource_mut::<DataRegistry>().insert("chime", chime);
+    for id in ["added", "built", "spent", "gone"] {
+        effect(
+            &mut world,
+            id,
+            json!({ "intensity": { "max": 1, "rate": 0 } }),
+        );
+    }
+    effect(
+        &mut world,
+        "trigger",
+        json!({ "intensity": { "max": 1, "rate": 1.25 }, "bands": [{ "at": 0.5, "enter": [
+            { "apply": { "status": "added" } },
+            { "build": { "status": "built", "amount": 0.25 } },
+            { "consume": { "status": "spent", "amount": 0.125 } },
+            { "remove": "gone" },
+            { "delta": { "stat": "food", "amount": 0.25 } },
+            { "cue": { "name": "chime" } }
+        ] }] }),
+    );
+    let entity = holder(&mut world, &[("food", 0.5), ("food_rate", 0.0)]);
+    step(&mut world, &mut schedule);
+    apply(&mut world, entity, "trigger", 0.25);
+    let built = apply(&mut world, entity, "built", 0.25);
+    let spent = apply(&mut world, entity, "spent", 0.5);
+    apply(&mut world, entity, "gone", 0.5);
+    // 0.25 to 0.5 at 1.25 an hour: the crossing at 0.2 h, its cue played
+    // once, in that step.
+    let crossing = HOUR / 5;
+    until(&mut world, &mut schedule, crossing);
+    let cues: Vec<String> = world
+        .resource::<EventQueue<crate::WorldCue>>()
+        .iter()
+        .map(|cue| cue.name.clone())
+        .collect();
+    assert_eq!(cues, ["chime"]);
+    until(&mut world, &mut schedule, crossing + 5_000);
+    let state = state(&world, entity);
+    let added = serial_of(&world, entity, "added").unwrap();
+    for (serial, x0) in [(added, 1.0), (built, 0.5), (spent, 0.375)] {
+        let span = state.status_of(serial).unwrap().span;
+        assert_eq!((span.t0, span.x0), (crossing, x0), "instance {serial}");
+    }
+    assert!(serial_of(&world, entity, "gone").is_none());
+    let food = *state.span_of(StatId::of("food")).unwrap();
+    assert_eq!((food.t0, food.x0), (crossing, 0.75));
+}
+
+#[test]
+fn a_sim_statuss_scaled_lines_put_its_holder_on_the_grid() {
+    let (mut world, mut schedule) = rig();
+    world
+        .resource_mut::<DataRegistry>()
+        .insert("bleed_scale", Curve::new([(0.0, 0.0), (1.0, 1.0)]));
+    effect(
+        &mut world,
+        "bleeding",
+        json!({ "intensity": { "max": 1, "rate": -0.25 },
+                "modifiers": [{ "stat": "food_rate", "modifier": { "add": -0.5 } }],
+                "scale": { "curve": "bleed_scale", "into": ["modifiers"] } }),
+    );
+    let entity = world.spawn_with((
+        stats(&[("food", 1.0), ("food_rate", 0.0)]),
+        SimState::new().with_phase(7.0),
+    ));
+    step(&mut world, &mut schedule);
+    apply(&mut world, entity, "bleeding", 0.5);
+    step(&mut world, &mut schedule);
+    // On the grid at its phase: 7, 22, 37 minutes past each hour, while the
+    // status moves.
+    let minute = 60_000;
+    let mut points = Vec::new();
+    while now(&world) < HOUR {
+        if let Some(next) = state(&world, entity).next_event()
+            && points.last() != Some(&next)
+        {
+            points.push(next);
+        }
+        step(&mut world, &mut schedule);
+    }
+    assert_eq!(points, [7, 22, 37, 52, 67].map(|m| m * minute));
+    // At each point the rate reads the line at the status's intensity then.
+    let food = *state(&world, entity).span_of(StatId::of("food")).unwrap();
+    assert_eq!(food.t0, 52 * minute);
+    let at = 0.5 - 0.25 * 52.0 / 60.0;
+    match food.motion {
+        Motion::Rate(rate) => assert!((rate - -0.5 * at).abs() < 1e-6, "{rate}"),
+        other => panic!("{other:?}"),
+    }
+    // It ends at 2 h; off the grid after.
+    until(&mut world, &mut schedule, 2 * HOUR + 1_000);
+    assert!(serial_of(&world, entity, "bleeding").is_none());
+    assert_eq!(state(&world, entity).next_event(), None);
+}
+
+/// The World's clock at world time `at`, as a load writes it, with no
+/// holder processed.
+fn jump(world: &mut World, at: u64) {
+    let mut saved = serde_json::to_value(world.resource::<SimClock>()).unwrap();
+    saved["now"] = json!(at);
+    *world.resource_mut::<SimClock>() = serde_json::from_value(saved).unwrap();
+}
+
+#[test]
+fn an_end_effect_on_a_deferred_holder_keeps_the_outputs_its_settling_runs() {
+    let (mut world, mut schedule) = rig();
+    effect(
+        &mut world,
+        "mark",
+        json!({ "intensity": { "max": 10, "rate": 1 } }),
+    );
+    effect(
+        &mut world,
+        "doomed",
+        json!({ "intensity": { "max": 1, "rate": 0 } }),
+    );
+    effect(
+        &mut world,
+        "rising",
+        json!({ "intensity": { "max": 1, "rate": 1 }, "bands": [
+            { "at": 0.5, "enter": [{ "apply": { "status": "mark" } }] }
+        ] }),
+    );
+    let entity = holder(&mut world, &[("food", 1.0)]);
+    step(&mut world, &mut schedule);
+    apply(&mut world, entity, "rising", 0.25);
+    let doomed = apply(&mut world, entity, "doomed", 0.5);
+    step(&mut world, &mut schedule);
+    // An hour passes with no pass, as a load of a clock an hour on: the
+    // crossing at 0.25 h is due, unrun.
+    let start = now(&world);
+    jump(&mut world, start + HOUR);
+    assert!(
+        state(&world, entity)
+            .due()
+            .is_some_and(|due| due < now(&world))
+    );
+    assert!(serial_of(&world, entity, "mark").is_none());
+    // The end settles first, so the band's output lands before the end
+    // takes the holder's effects, and survives it.
+    assert!(crate::end_effect(
+        &mut world,
+        entity,
+        &DataRef::by_id("doomed")
+    ));
+    let mark = serial_of(&world, entity, "mark").expect("the band's apply ran");
+    assert!(serial_of(&world, entity, "doomed").is_none());
+    // Applied at 1 at the crossing, rising 1 an hour since.
+    let crossing = start - 1_000 + HOUR / 4;
+    let risen = 1.0 + (now(&world) - crossing) as f64 / HOUR as f64;
+    let value = intensity(&world, entity, mark).unwrap();
+    assert!((value - risen).abs() < 1e-9, "{value} against {risen}");
+    assert!(state(&world, entity).status_of(doomed).is_none());
+    // So does an end by serial.
+    let later = now(&world) + HOUR;
+    jump(&mut world, later);
+    assert!(crate::end_effect_serial(&mut world, entity, mark));
+    assert!(serial_of(&world, entity, "rising").is_some());
 }

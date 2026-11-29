@@ -1674,8 +1674,10 @@ pub fn tungsten_kit::Effect::expire(&self) -> tungsten_kit::Expire
 pub fn tungsten_kit::Effect::fuel(&self) -> core::option::Option<(&str, f32)>
 pub fn tungsten_kit::Effect::grant(&self) -> &[alloc::string::String]
 pub fn tungsten_kit::Effect::heal(&self) -> f32
+pub fn tungsten_kit::Effect::hours(&self) -> core::option::Option<f32>
 pub fn tungsten_kit::Effect::intensity(&self) -> core::option::Option<(f32, f32)>
 pub fn tungsten_kit::Effect::is_instant(&self) -> bool
+pub fn tungsten_kit::Effect::is_sim_status(&self) -> bool
 pub fn tungsten_kit::Effect::lines(&self) -> impl core::iter::traits::iterator::Iterator<Item = (&str, &tungsten_kit::Line)>
 pub fn tungsten_kit::Effect::look(&self) -> core::option::Option<&tungsten_kit::Look>
 pub fn tungsten_kit::Effect::modifiers(&self) -> impl core::iter::traits::iterator::Iterator<Item = (&str, tungsten_kit::Modifier)>
@@ -1689,6 +1691,7 @@ pub fn tungsten_kit::Effect::resist_floors(&self) -> impl core::iter::traits::it
 pub fn tungsten_kit::Effect::resist_lines(&self) -> impl core::iter::traits::iterator::Iterator<Item = (&str, &tungsten_kit::Line)>
 pub fn tungsten_kit::Effect::restore(&self) -> core::option::Option<(&str, f32, &str)>
 pub fn tungsten_kit::Effect::scale(&self) -> core::option::Option<(&tungsten_core::assets::data::DataRef<tungsten_kit::Curve>, tungsten_kit::Scaled)>
+pub fn tungsten_kit::Effect::sim_rate(&self) -> core::option::Option<f32>
 pub fn tungsten_kit::Effect::stack_limit(&self) -> u32
 pub fn tungsten_kit::Effect::suppressed_by(&self) -> &[alloc::string::String]
 pub fn tungsten_kit::Effect::with_band(self, f32, impl core::iter::traits::collect::IntoIterator<Item = impl core::convert::Into<alloc::string::String>>) -> Self
@@ -1700,6 +1703,7 @@ pub fn tungsten_kit::Effect::with_emit(self, &str, f32, f32, f32) -> Self
 pub fn tungsten_kit::Effect::with_fuel(self, &str, f32) -> Self
 pub fn tungsten_kit::Effect::with_grant(self, impl core::iter::traits::collect::IntoIterator<Item = impl core::convert::Into<alloc::string::String>>) -> Self
 pub fn tungsten_kit::Effect::with_heal(self, f32) -> Self
+pub fn tungsten_kit::Effect::with_hours(self, f32) -> Self
 pub fn tungsten_kit::Effect::with_intensity(self, f32, f32) -> Self
 pub fn tungsten_kit::Effect::with_line(self, &str, tungsten_kit::Line) -> Self
 pub fn tungsten_kit::Effect::with_look(self, tungsten_kit::Look) -> Self
@@ -1711,6 +1715,7 @@ pub fn tungsten_kit::Effect::with_resist_floor(self, &str, tungsten_kit::Modifie
 pub fn tungsten_kit::Effect::with_resist_line(self, &str, tungsten_kit::Line) -> Self
 pub fn tungsten_kit::Effect::with_restore(self, &str, f32, &str) -> Self
 pub fn tungsten_kit::Effect::with_scale(self, tungsten_core::assets::data::DataRef<tungsten_kit::Curve>, tungsten_kit::Scaled) -> Self
+pub fn tungsten_kit::Effect::with_sim_intensity(self, f32, f32) -> Self
 pub fn tungsten_kit::Effect::with_stack(self, u32, tungsten_kit::Refresh, tungsten_kit::Expire) -> Self
 pub fn tungsten_kit::Effect::with_suppressed_by(self, impl core::iter::traits::collect::IntoIterator<Item = impl core::convert::Into<alloc::string::String>>) -> Self
 pub fn tungsten_kit::Effect::with_typed_damage(self, &str, f32) -> Self
@@ -3829,8 +3834,12 @@ pub const tungsten_kit::Stats::MOVE_SPEED: &'static str
 pub const tungsten_kit::Stats::PICKUP_RADIUS: &'static str
 pub const tungsten_kit::Stats::PROJECTILE_SPEED: &'static str
 pub const tungsten_kit::Stats::SKILL_LEVEL: &'static str
+pub const tungsten_kit::Stats::STATUS_BUILD: &'static str
+pub const tungsten_kit::Stats::STATUS_DURATION: &'static str
 pub const tungsten_kit::Stats::STATUS_EFFECT: &'static str
-pub const tungsten_kit::Stats::WELL_KNOWN: [&'static str; 12]
+pub const tungsten_kit::Stats::STATUS_RATE: &'static str
+pub const tungsten_kit::Stats::STATUS_STRENGTH: &'static str
+pub const tungsten_kit::Stats::WELL_KNOWN: [&'static str; 16]
 pub fn tungsten_kit::Stats::add_line(&mut self, &str, &str, tungsten_kit::Line)
 pub fn tungsten_kit::Stats::add_modifier(&mut self, &str, &str, tungsten_kit::Modifier) -> bool
 pub fn tungsten_kit::Stats::base(&self, &str) -> core::option::Option<f32>
@@ -4552,6 +4561,7 @@ impl tungsten_kit::sim::SimPlugin
 pub fn tungsten_kit::sim::SimPlugin::new() -> Self
 pub fn tungsten_kit::sim::SimPlugin::with_budget(self, usize) -> Self
 pub fn tungsten_kit::sim::SimPlugin::with_calendar(self, impl core::convert::Into<alloc::string::String>) -> Self
+pub fn tungsten_kit::sim::SimPlugin::with_grid(self, f32) -> Self
 pub fn tungsten_kit::sim::SimPlugin::with_horizon(self, u64) -> Self
 impl core::clone::Clone for tungsten_kit::sim::SimPlugin
 pub fn tungsten_kit::sim::SimPlugin::clone(&self) -> tungsten_kit::sim::SimPlugin
@@ -4585,6 +4595,7 @@ impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::sim::SimPlugins
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::sim::SimPlugins
 pub struct tungsten_kit::sim::SimState
 impl tungsten_kit::sim::SimState
+pub fn tungsten_kit::sim::SimState::drawn(&self, u64) -> impl core::iter::traits::iterator::Iterator<Item = (u32, f64)> + '_
 pub fn tungsten_kit::sim::SimState::draws(&self) -> u64
 pub fn tungsten_kit::sim::SimState::due(&self) -> core::option::Option<u64>
 pub fn tungsten_kit::sim::SimState::new() -> Self
@@ -4595,6 +4606,8 @@ pub fn tungsten_kit::sim::SimState::seed(&self) -> u64
 pub fn tungsten_kit::sim::SimState::span_bits(&self) -> impl core::iter::traits::iterator::Iterator<Item = (&str, u64, u64)>
 pub fn tungsten_kit::sim::SimState::started(&self) -> bool
 pub fn tungsten_kit::sim::SimState::stats(&self) -> impl core::iter::traits::iterator::Iterator<Item = &str>
+pub fn tungsten_kit::sim::SimState::status_bits(&self) -> impl core::iter::traits::iterator::Iterator<Item = (u64, u64, u64)> + '_
+pub fn tungsten_kit::sim::SimState::status_value(&self, u64, u64) -> core::option::Option<f64>
 pub fn tungsten_kit::sim::SimState::value(&self, &str, u64) -> core::option::Option<f64>
 pub fn tungsten_kit::sim::SimState::with_phase(self, f32) -> Self
 impl core::clone::Clone for tungsten_kit::sim::SimState
@@ -7088,8 +7101,10 @@ pub fn tungsten_kit::Effect::expire(&self) -> tungsten_kit::Expire
 pub fn tungsten_kit::Effect::fuel(&self) -> core::option::Option<(&str, f32)>
 pub fn tungsten_kit::Effect::grant(&self) -> &[alloc::string::String]
 pub fn tungsten_kit::Effect::heal(&self) -> f32
+pub fn tungsten_kit::Effect::hours(&self) -> core::option::Option<f32>
 pub fn tungsten_kit::Effect::intensity(&self) -> core::option::Option<(f32, f32)>
 pub fn tungsten_kit::Effect::is_instant(&self) -> bool
+pub fn tungsten_kit::Effect::is_sim_status(&self) -> bool
 pub fn tungsten_kit::Effect::lines(&self) -> impl core::iter::traits::iterator::Iterator<Item = (&str, &tungsten_kit::Line)>
 pub fn tungsten_kit::Effect::look(&self) -> core::option::Option<&tungsten_kit::Look>
 pub fn tungsten_kit::Effect::modifiers(&self) -> impl core::iter::traits::iterator::Iterator<Item = (&str, tungsten_kit::Modifier)>
@@ -7103,6 +7118,7 @@ pub fn tungsten_kit::Effect::resist_floors(&self) -> impl core::iter::traits::it
 pub fn tungsten_kit::Effect::resist_lines(&self) -> impl core::iter::traits::iterator::Iterator<Item = (&str, &tungsten_kit::Line)>
 pub fn tungsten_kit::Effect::restore(&self) -> core::option::Option<(&str, f32, &str)>
 pub fn tungsten_kit::Effect::scale(&self) -> core::option::Option<(&tungsten_core::assets::data::DataRef<tungsten_kit::Curve>, tungsten_kit::Scaled)>
+pub fn tungsten_kit::Effect::sim_rate(&self) -> core::option::Option<f32>
 pub fn tungsten_kit::Effect::stack_limit(&self) -> u32
 pub fn tungsten_kit::Effect::suppressed_by(&self) -> &[alloc::string::String]
 pub fn tungsten_kit::Effect::with_band(self, f32, impl core::iter::traits::collect::IntoIterator<Item = impl core::convert::Into<alloc::string::String>>) -> Self
@@ -7114,6 +7130,7 @@ pub fn tungsten_kit::Effect::with_emit(self, &str, f32, f32, f32) -> Self
 pub fn tungsten_kit::Effect::with_fuel(self, &str, f32) -> Self
 pub fn tungsten_kit::Effect::with_grant(self, impl core::iter::traits::collect::IntoIterator<Item = impl core::convert::Into<alloc::string::String>>) -> Self
 pub fn tungsten_kit::Effect::with_heal(self, f32) -> Self
+pub fn tungsten_kit::Effect::with_hours(self, f32) -> Self
 pub fn tungsten_kit::Effect::with_intensity(self, f32, f32) -> Self
 pub fn tungsten_kit::Effect::with_line(self, &str, tungsten_kit::Line) -> Self
 pub fn tungsten_kit::Effect::with_look(self, tungsten_kit::Look) -> Self
@@ -7125,6 +7142,7 @@ pub fn tungsten_kit::Effect::with_resist_floor(self, &str, tungsten_kit::Modifie
 pub fn tungsten_kit::Effect::with_resist_line(self, &str, tungsten_kit::Line) -> Self
 pub fn tungsten_kit::Effect::with_restore(self, &str, f32, &str) -> Self
 pub fn tungsten_kit::Effect::with_scale(self, tungsten_core::assets::data::DataRef<tungsten_kit::Curve>, tungsten_kit::Scaled) -> Self
+pub fn tungsten_kit::Effect::with_sim_intensity(self, f32, f32) -> Self
 pub fn tungsten_kit::Effect::with_stack(self, u32, tungsten_kit::Refresh, tungsten_kit::Expire) -> Self
 pub fn tungsten_kit::Effect::with_suppressed_by(self, impl core::iter::traits::collect::IntoIterator<Item = impl core::convert::Into<alloc::string::String>>) -> Self
 pub fn tungsten_kit::Effect::with_typed_damage(self, &str, f32) -> Self
@@ -10292,7 +10310,11 @@ pub const tungsten_kit::StatId::MAX_HEALTH: Self
 pub const tungsten_kit::StatId::MOVE_SPEED: Self
 pub const tungsten_kit::StatId::PICKUP_RADIUS: Self
 pub const tungsten_kit::StatId::PROJECTILE_SPEED: Self
+pub const tungsten_kit::StatId::STATUS_BUILD: Self
+pub const tungsten_kit::StatId::STATUS_DURATION: Self
 pub const tungsten_kit::StatId::STATUS_EFFECT: Self
+pub const tungsten_kit::StatId::STATUS_RATE: Self
+pub const tungsten_kit::StatId::STATUS_STRENGTH: Self
 pub const fn tungsten_kit::StatId::get(self) -> u64
 pub const fn tungsten_kit::StatId::of(&str) -> Self
 impl core::clone::Clone for tungsten_kit::StatId
@@ -10403,8 +10425,12 @@ pub const tungsten_kit::Stats::MOVE_SPEED: &'static str
 pub const tungsten_kit::Stats::PICKUP_RADIUS: &'static str
 pub const tungsten_kit::Stats::PROJECTILE_SPEED: &'static str
 pub const tungsten_kit::Stats::SKILL_LEVEL: &'static str
+pub const tungsten_kit::Stats::STATUS_BUILD: &'static str
+pub const tungsten_kit::Stats::STATUS_DURATION: &'static str
 pub const tungsten_kit::Stats::STATUS_EFFECT: &'static str
-pub const tungsten_kit::Stats::WELL_KNOWN: [&'static str; 12]
+pub const tungsten_kit::Stats::STATUS_RATE: &'static str
+pub const tungsten_kit::Stats::STATUS_STRENGTH: &'static str
+pub const tungsten_kit::Stats::WELL_KNOWN: [&'static str; 16]
 pub fn tungsten_kit::Stats::add_line(&mut self, &str, &str, tungsten_kit::Line)
 pub fn tungsten_kit::Stats::add_modifier(&mut self, &str, &str, tungsten_kit::Modifier) -> bool
 pub fn tungsten_kit::Stats::base(&self, &str) -> core::option::Option<f32>

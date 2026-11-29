@@ -663,6 +663,10 @@ shape cue_amount: A rule's range over an occurrence's amount, each end inclusive
   field min: f32 = null — the least amount that passes
   field max: f32 = null — the greatest amount that passes
   sample: {}
+shape cue_output: A `world_cues` entry played at the receiver's point (redo 8.9).
+  field name: text — the `world_cues` entry; the load checks it
+  field amount: f32 = null — what its label floats
+  sample: { "name": "thunder" }
 shape cue_rule: A shared reaction: on an event, for each subject whose tags pass the filter, the actions in order.
   field on: text — the cue event; the load checks it is registered
   field filter: tag filter = {} — the subjects it runs for; the load checks its tags
@@ -687,6 +691,10 @@ shape curve: A piecewise-linear map: linear between its points and held at the e
 shape damage_type: A game's damage type: each field inherited from its nearest declared ancestor that sets it.
   field label_style: shape label_style = null — how a `damaged_part` cue's `{ "label": {} }` floats a part of the type
   sample: {}
+shape delta_output: An amount added at once to a dynamic stat the receiver simulates, within its clamp (redo 8.9).
+  field stat: text — the stat, well-known or declared
+  field amount: f32 — added to its value now, signed
+  sample: { "stat": "warmth", "amount": 0.1 }
 shape despawn_action: An entity despawned with its children.
   field target: one of self | other = "self" — the subject or the other entity
   sample: {}
@@ -714,6 +722,10 @@ shape dialogue_node: A node: its lines, then at most one exit; none ends the tal
   field next: text = null — the node entered after the lines
   field branch: list of shape dialogue_branch = [] — after the lines, the first entry that holds; the last without a `when`
   sample: {}
+shape drawn_at: A sim status band's drawn level: each instance draws its own once, by its holder's keyed stream, and keeps it (redo 8.9).
+  field min: f32 (> 0) — the least level, above the band before
+  field max: f32 (> 0) — the greatest level, at least `min` and at most the status's `max`
+  sample: { "min": 0.5, "max": 1 }
 shape effect: A change an entity carries: timed, infinite or instant, with a payload, modifiers and tags.
   field duration: f32 (>= 0) = null — seconds of game time it lasts; infinite when left out, instant at 0
   field period: f32 (> 0) = null — seconds between its payloads; once at the application when left out
@@ -730,6 +742,7 @@ shape effect: A change an entity carries: timed, infinite or instant, with a pay
   field on_expire: effects ID or entry = null — applied to the target from the same source at a timed end; the load checks it
   field look: shape look = null — what an instance shows on its holder by its share: a tint, an overlay clip and a glow
   field intensity: shape effect_intensity = null — makes it a status: an intensity each application builds by its amount times its status effect, up to `max`, one stack, worn by `decay` a second until it runs out at 0; its `scale` curve reads the intensity
+  field hours: f32 (> 0) = null — a sim status's world-time duration, times its holder's `status_duration`: it ends that many world hours after its application (redo 8.9)
   field bands: list of shape effect_band = null — a status's thresholds, `at` strictly ascending up to its `max`: each band's tags granted while the intensity is at least its `at`
   field fuel: shape effect_fuel = null — a stat of its holder's an instance burns while it runs; at 0, or on a holder without it, it has run out
   field on_end: list of shape interaction_output = null — chemistry outputs run on the holder when an instance ends: run out, worn out, its fuel spent, removed or ended; an instant one's queued as it lands, for the next step's chemistry
@@ -740,9 +753,11 @@ shape effect_action: An effect applied at the next effect resolve, from the even
   field target: one of self | other = "self" — the subject or the other entity
   sample: { "id": "burning" }
 shape effect_band: A status's band: tags granted while its intensity reaches it.
-  field at: f32 (> 0) — the intensity it starts at, above the band before and at most the status's `max`
+  field at: a number above 0, or a sim status's `drawn_at` — the intensity it starts at, above the band before and at most the status's `max`; a sim status's may be a range each instance draws its own level in once
   field grant: list of tag = [] — tags the holder carries while the intensity is at least `at`; the load checks each
   field enter: list of shape interaction_output = null — chemistry outputs run on the holder each time the intensity reaches `at` from below
+  field exit: list of shape interaction_output = null — a sim status's sim outputs, run on the holder at the world time its intensity falls below `at` (redo 8.9)
+  field lines: list of shape stat_modifier = null — a sim status's lines on the holder's stats while this band is the highest its intensity holds (redo 8.9)
   field look: shape look = null — what the holder shows in place of the status's look while this band is the highest its intensity holds
   sample: { "at": 1 }
 shape effect_emit: A chemistry stimulus an instance's holder sends every period of its life to each receiver within the radius but itself.
@@ -757,7 +772,8 @@ shape effect_fuel: A stat of its holder's that a running instance burns.
   sample: { "stat": "oil", "rate": 1 }
 shape effect_intensity: A status's intensity: how high an application builds it and how fast it wears.
   field max: f32 (> 0) — the most an instance holds; a build past it is capped
-  field decay: f32 (>= 0) = 0.0 — taken off a second, over the step's time inside the lifetime
+  field decay: f32 (>= 0) = 0.0 — taken off a second, over the step's time inside the lifetime, times the holder's `status_rate`; refused beside `rate`
+  field rate: f32 = null — makes it a sim status (redo 8.9): signed, a world hour, times the holder's `status_rate`, which the sim advances in world time, ending it at 0 and holding it at `max`; its bands' `exit`, `lines` and drawn `at` and its `hours` are a sim status's, and it takes no `duration`, `period`, `fuel`, `emit` or payload
   sample: { "max": 4 }
 shape effect_restore: A payload that raises one of the target's stat bases, capped by another stat.
   field stat: text — the stat whose base it raises, `[a-z][a-z0-9_]*`; a target without it takes nothing
@@ -822,6 +838,8 @@ shape interaction_output: One thing a rule, a status's end or a band's entry doe
   field become: shape become_output — the receiver replaced by a prefab at its point under its save identity, its statuses not carried
   field blast: shape blast_output — hurts, pushes and sets off what lies within a radius of the receiver's point, by a linear falloff, after the run's reactions
   field handler: text — a game's Rust handler by name; the load refuses one no plugin registered
+  field delta: shape delta_output — an amount added at once to a dynamic stat the receiver simulates (redo 8.9)
+  field cue: shape cue_output — a `world_cues` entry played at the receiver's point; a sim list's plays sounds, shakes, bursts and labels alone, and a skip none (redo 8.9)
   sample: { "remove": "burning" }
 shape item: An item instance: its base, level, rarity, seed, rolled affixes, name and count.
   field uid: u32 = 0 — its uid, 0 until a bag first takes it

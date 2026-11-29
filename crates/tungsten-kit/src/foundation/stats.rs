@@ -106,6 +106,14 @@ impl StatId {
     pub const DAMAGE_DEALT: Self = Self::of(Stats::DAMAGE_DEALT);
     /// [`Stats::STATUS_EFFECT`]'s ID.
     pub const STATUS_EFFECT: Self = Self::of(Stats::STATUS_EFFECT);
+    /// [`Stats::STATUS_BUILD`]'s ID.
+    pub const STATUS_BUILD: Self = Self::of(Stats::STATUS_BUILD);
+    /// [`Stats::STATUS_RATE`]'s ID.
+    pub const STATUS_RATE: Self = Self::of(Stats::STATUS_RATE);
+    /// [`Stats::STATUS_DURATION`]'s ID.
+    pub const STATUS_DURATION: Self = Self::of(Stats::STATUS_DURATION);
+    /// [`Stats::STATUS_STRENGTH`]'s ID.
+    pub const STATUS_STRENGTH: Self = Self::of(Stats::STATUS_STRENGTH);
 
     /// The ID of the stat named `name`: FNV-1a 64 over its bytes.
     #[must_use]
@@ -589,8 +597,25 @@ impl Stats {
     /// multiplies its amount and its scale by its source's value at the
     /// resolve, unless it names its own.
     pub const STATUS_EFFECT: &'static str = "status_effect";
+    /// What a holder's statuses are built by, from 0, 1 where it lacks the
+    /// stat and any line on it (redo 8.9): read in an instance's context
+    /// (`status.<id>`, its granted tags) with the holder's tags, it
+    /// multiplies an application's amount.
+    pub const STATUS_BUILD: &'static str = "status_build";
+    /// What a holder's statuses move by, read as
+    /// [`STATUS_BUILD`](Self::STATUS_BUILD) is: it multiplies a sim status's
+    /// rate and a combat status's decay.
+    pub const STATUS_RATE: &'static str = "status_rate";
+    /// What a holder's timed statuses last by, read as
+    /// [`STATUS_BUILD`](Self::STATUS_BUILD) is: it multiplies a duration, in
+    /// game seconds or world hours, at the application.
+    pub const STATUS_DURATION: &'static str = "status_duration";
+    /// What a holder's statuses act by, read as
+    /// [`STATUS_BUILD`](Self::STATUS_BUILD) is: it multiplies an instance's
+    /// modifiers (their `add` and `pct`) and its payload, beside its factor.
+    pub const STATUS_STRENGTH: &'static str = "status_strength";
     /// The stats every game knows without declaring them.
-    pub const WELL_KNOWN: [&'static str; 12] = [
+    pub const WELL_KNOWN: [&'static str; 16] = [
         Self::MOVE_SPEED,
         Self::MAX_HEALTH,
         Self::DAMAGE,
@@ -603,6 +628,10 @@ impl Stats {
         Self::DAMAGE_TAKEN,
         Self::DAMAGE_DEALT,
         Self::STATUS_EFFECT,
+        Self::STATUS_BUILD,
+        Self::STATUS_RATE,
+        Self::STATUS_DURATION,
+        Self::STATUS_STRENGTH,
     ];
 
     /// No stats.
@@ -845,6 +874,23 @@ impl Stats {
     #[must_use]
     pub fn has_lines_id(&self, id: StatId) -> bool {
         self.kept_on_id(id).next().is_some()
+    }
+
+    /// [`sums_id`](Self::sums_id) over `absent` for a stat the entity lacks:
+    /// a holder-side factor's sums, over a base of 1 (redo 8.9).
+    pub(crate) fn sums_id_or(&self, id: StatId, read: &Read<'_>, absent: f32) -> Sums {
+        if self.find_id(id).is_some() {
+            return self.sums_id(id, read);
+        }
+        let mut sums = Sums::new(absent);
+        for kept in self.kept_on_id(id) {
+            match read.reach(&kept.line) {
+                Reach::Applies => sums.fold(kept.line.modifier()),
+                Reach::Deferred => sums.defer(&kept.source, &kept.line),
+                Reach::Skipped(_) => {}
+            }
+        }
+        sums
     }
 
     /// The bounds of the stat whose ID is `id`, when it has the stat.

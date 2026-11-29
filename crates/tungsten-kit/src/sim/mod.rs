@@ -16,6 +16,7 @@ use crate::foundation::phases::{Phase, ensure_phases};
 use crate::foundation::stats::STATS_APPLY;
 
 pub(crate) mod clock;
+pub(crate) mod outputs;
 pub(crate) mod pass;
 
 pub use crate::foundation::spans::SimState;
@@ -34,6 +35,8 @@ pub(crate) struct SimSettings {
     pub(crate) budget: usize,
     /// The steps a holder waits at most.
     pub(crate) horizon: u64,
+    /// The resample grid's length, in world milliseconds.
+    pub(crate) grid: u64,
 }
 
 /// Every sim plugin, as one set a game builds after the kit's
@@ -90,6 +93,7 @@ pub struct SimPlugin {
     calendar: Option<String>,
     budget: usize,
     horizon: u64,
+    grid: u64,
 }
 
 impl Default for SimPlugin {
@@ -107,6 +111,7 @@ impl SimPlugin {
             calendar: None,
             budget: 512,
             horizon: 64,
+            grid: 15 * 60_000,
         }
     }
 
@@ -141,6 +146,23 @@ impl SimPlugin {
         self.horizon = steps;
         self
     }
+
+    /// The plugin resampling a holder whose inputs move every `minutes`
+    /// world minutes, 15 by default, at the holder's phase.
+    ///
+    /// # Panics
+    ///
+    /// When `minutes` is not finite and above 0.
+    #[must_use]
+    #[track_caller]
+    pub fn with_grid(mut self, minutes: f32) -> Self {
+        assert!(
+            minutes.is_finite() && minutes > 0.0,
+            "SimPlugin::with_grid: the grid is finite and above 0 minutes (got {minutes})"
+        );
+        self.grid = (f64::from(minutes) * 60_000.0).round().max(1.0) as u64;
+        self
+    }
 }
 
 /// The `sim` component as a scene writes it.
@@ -158,6 +180,7 @@ impl Plugin for SimPlugin {
             calendar: self.calendar.clone(),
             budget: self.budget,
             horizon: self.horizon,
+            grid: self.grid,
         });
         if !world.has_resource::<SimClock>() {
             world.insert_resource(SimClock::new());

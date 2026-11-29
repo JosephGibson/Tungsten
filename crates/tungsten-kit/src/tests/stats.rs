@@ -76,7 +76,7 @@ fn the_well_known_stats_clamp_to_their_floors() {
     stats.add_modifier(Stats::MAX_HEALTH, "curse", Modifier::Mul(0.0));
     assert_eq!(stats.get(Stats::MOVE_SPEED), Some(0.0));
     assert_eq!(stats.get(Stats::MAX_HEALTH), Some(1.0), "no modifier kills");
-    assert_eq!(Stats::WELL_KNOWN.len(), 12);
+    assert_eq!(Stats::WELL_KNOWN.len(), 16);
     let names: Vec<&str> = stats.iter().map(|(name, _)| name).collect();
     assert_eq!(names, ["max_health", "move_speed"]);
 }
@@ -496,6 +496,10 @@ fn a_stat_id_is_the_fnv_hash_of_its_name() {
         StatId::DAMAGE_TAKEN,
         StatId::DAMAGE_DEALT,
         StatId::STATUS_EFFECT,
+        StatId::STATUS_BUILD,
+        StatId::STATUS_RATE,
+        StatId::STATUS_DURATION,
+        StatId::STATUS_STRENGTH,
     ];
     assert_eq!(constants.len(), Stats::WELL_KNOWN.len());
     for (name, id) in Stats::WELL_KNOWN.iter().zip(constants) {
