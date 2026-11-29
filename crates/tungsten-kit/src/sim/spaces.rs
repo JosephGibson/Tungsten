@@ -1,0 +1,970 @@
+//! Spaces (redo 8.9): rooms and areas as sim holders with their own tags,
+//! stats and statuses, found by point through an index; membership by
+//! position, with no body or sensor; occupant statuses and an occupant
+//! count; contributions from the objects inside; and one outdoors space
+//! per World that reads the world's stats.
+
+use std::cell::RefCell;
+use std::collections::BTreeMap;
+
+use glam::Vec2;
+use serde::{Deserialize, Serialize};
+use tungsten_core::assets::room::PlaceShape;
+use tungsten_core::{
+    Aabb, DataRef, Entity, MissingAsset, Plugin, Position, RoomRegistry, Schedule, SpatialGrid,
+    SpawnContext, TilemapInstance, Transform, World, system,
+};
+
+use crate::damage::effects::{EFFECTS, Effect, EffectRequest, end_effect};
+use crate::foundation::describe::{
+    ComponentDescription, FieldDescription, FieldType, RPG, TOP_DOWN, describe, describe_shape,
+    round_trip,
+};
+use crate::foundation::phases::{Phase, ensure_phases};
+use crate::foundation::saved::order_of;
+use crate::foundation::spans::SimState;
+use crate::foundation::stats::{Modifier, Stats, bounds_of, valid_stat};
+use crate::foundation::tags::{TagFilter, Tags, check_declared, valid_tag};
+
+/// [`SpacesPlugin`]'s membership system, in the overlap phase.
+pub const SPACE_MEMBERSHIP: &str = "space_membership";
+
+/// The scene components and their shapes.
+const SPACE: &str = "space";
+const CONTRIBUTES: &str = "contributes";
+const SPACE_SHAPE: &str = "space_shape";
+const CONTRIBUTION: &str = "contribution";
+
+/// The stat the index keeps on every space: its occupants.
+pub(crate) const OCCUPANTS: &str = "occupants";
+
+/// The source a contributor's lines go under on its space.
+fn contribution_source(contributor: Entity) -> String {
+    format!("contrib:{}", contributor.id())
+}
+
+/// A space's shape (redo 8.9): a spawned room's place's rect
+/// (`{ "place": "inn.hall" }`, the room's ID and the place's), or a rect
+/// (`{ "rect": [x, y, width, height] }`) or a polygon (`{ "polygon": [[x,
+/// y], ..] }`) in world pixels.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum SpaceShape {
+    /// A spawned room's place, `room.place`, whose rect it takes.
+    Place(String),
+    /// `[x, y, width, height]`, its corner at the least `x` and `y`.
+    Rect([f32; 4]),
+    /// Three or more points.
+    Polygon(Vec<[f32; 2]>),
+}
+
+impl SpaceShape {
+    /// Its checks: a place `room.place`, a rect of finite numbers and a
+    /// size above 0, a polygon of three or more finite points.
+    fn check(&self) -> Result<(), String> {
+        match self {
+            SpaceShape::Place(place) => match place.rsplit_once('.') {
+                Some((room, place)) if !room.is_empty() && !place.is_empty() => Ok(()),
+                _ => Err(format!("shape.place: `{place}` is no `room.place`")),
+            },
+            SpaceShape::Rect([x, y, width, height]) => {
+                if [x, y, width, height].iter().all(|v| v.is_finite())
+                    && *width > 0.0
+                    && *height > 0.0
+                {
+                    Ok(())
+                } else {
+                    Err("shape.rect: [x, y, width, height], finite, its size above 0".to_string())
+                }
+            }
+            SpaceShape::Polygon(points) => {
+                if points.len() >= 3 && points.iter().flatten().all(|v| v.is_finite()) {
+                    Ok(())
+                } else {
+                    Err("shape.polygon: three or more finite points".to_string())
+                }
+            }
+        }
+    }
+}
+
+/// A space (redo 8.9), the scene component `space`: a holder with its own
+/// tags, stats and statuses, holding the holders whose position its shape
+/// holds. Its `temperature` approaches its `temperature_target` at its
+/// `exchange` when the data declares them so; `from: { "space" }` on a
+/// space reads its parent's; the index keeps its `occupants`; its
+/// `occupant_statuses` are applied to a holder that enters and ended on
+/// one that leaves. The outdoors, which [`SpacesPlugin`] makes once a
+/// World, has no shape and holds every point no space holds.
+///
+/// Scene name `space`: `{ "shape": { "rect": [0, 0, 64, 48] }, "tags":
+/// ["space.enclosed"], "stats": { "temperature": 6, "exchange": 0.5 },
+/// "occupant_statuses": ["in_enclosed"] }`. Its tags and stats are its
+/// own: a prefab gives it no `tags` or `stats` component beside.
+///
+/// # Examples
+///
+/// ```
+/// use tungsten_kit::sim::{Space, SpaceShape};
+///
+/// let shack = Space::new(SpaceShape::Rect([0.0, 0.0, 64.0, 48.0]));
+/// assert!(!shack.is_outdoors());
+/// assert!(Space::outdoors().is_outdoors());
+/// ```
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Space {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    shape: Option<SpaceShape>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    occupant_statuses: Vec<DataRef<Effect>>,
+}
+
+impl Space {
+    /// A space of `shape`, with no occupant status.
+    #[must_use]
+    pub fn new(shape: SpaceShape) -> Self {
+        Self {
+            shape: Some(shape),
+            occupant_statuses: Vec::new(),
+        }
+    }
+
+    /// The outdoors: no shape, every point no space holds.
+    #[must_use]
+    pub fn outdoors() -> Self {
+        Self {
+            shape: None,
+            occupant_statuses: Vec::new(),
+        }
+    }
+
+    /// The space, applying `statuses` to each holder that enters and
+    /// ending them on each one that leaves.
+    #[must_use]
+    pub fn with_occupant_statuses(
+        mut self,
+        statuses: impl IntoIterator<Item = DataRef<Effect>>,
+    ) -> Self {
+        self.occupant_statuses = statuses.into_iter().collect();
+        self
+    }
+
+    /// Whether it is the outdoors.
+    #[must_use]
+    pub fn is_outdoors(&self) -> bool {
+        self.shape.is_none()
+    }
+
+    /// Its shape; none for the outdoors.
+    #[must_use]
+    pub fn shape(&self) -> Option<&SpaceShape> {
+        self.shape.as_ref()
+    }
+}
+
+/// The `space` component as a scene writes it.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SpaceDef {
+    shape: SpaceShape,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    tags: Vec<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    stats: BTreeMap<String, f32>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    occupant_statuses: Vec<DataRef<Effect>>,
+}
+
+/// One contribution's line: a stat of its space and its modifier, while
+/// the contributor's tags pass its filter.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Contribution {
+    stat: String,
+    modifier: Modifier,
+    #[serde(
+        default,
+        rename = "while",
+        skip_serializing_if = "TagFilter::is_everything"
+    )]
+    holder: TagFilter,
+}
+
+/// What an object puts on the space that holds it (redo 8.9), the scene
+/// component `contributes`: lines on the space's stats, each while its
+/// `while` passes the object's own tags, under the source
+/// `contrib:<entity>`. The object is a holder, so a band of its own (a
+/// stove's fuel running out) ends a line at its crossing's time.
+///
+/// Scene name `contributes`: `{ "lines": [{ "stat": "temperature_target",
+/// "modifier": { "add": 14 }, "while": { "all": ["fire.lit"] } }] }`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Contributes {
+    lines: Vec<Contribution>,
+}
+
+impl Contributes {
+    /// The lines' count.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.lines.len()
+    }
+
+    /// Whether it holds no line.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.lines.is_empty()
+    }
+}
+
+/// A holder entered a space, at the step's world time (redo 8.9): a plain
+/// event, not a cue event (Q-e).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct SpaceEntered {
+    /// The holder.
+    pub entity: Entity,
+    /// The space it entered.
+    pub space: Entity,
+}
+
+/// A holder left a space, at the step's world time (redo 8.9).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct SpaceExited {
+    /// The holder.
+    pub entity: Entity,
+    /// The space it left.
+    pub space: Entity,
+}
+
+/// A space's shape in world pixels.
+#[derive(Debug, Clone, PartialEq)]
+enum WorldShape {
+    Rect { min: Vec2, max: Vec2 },
+    Polygon(Vec<Vec2>),
+}
+
+impl WorldShape {
+    fn bounds(&self) -> (Vec2, Vec2) {
+        match self {
+            WorldShape::Rect { min, max } => (*min, *max),
+            WorldShape::Polygon(points) => points.iter().fold(
+                (Vec2::splat(f32::INFINITY), Vec2::splat(f32::NEG_INFINITY)),
+                |(min, max), &point| (min.min(point), max.max(point)),
+            ),
+        }
+    }
+
+    fn area(&self) -> f32 {
+        match self {
+            WorldShape::Rect { min, max } => (*max - *min).x * (*max - *min).y,
+            WorldShape::Polygon(points) => {
+                let mut twice = 0.0;
+                for (i, a) in points.iter().enumerate() {
+                    let b = points[(i + 1) % points.len()];
+                    twice += a.x * b.y - b.x * a.y;
+                }
+                (twice / 2.0).abs()
+            }
+        }
+    }
+
+    /// Whether the shape holds `point`: a rect's left and top edges hold,
+    /// its right and bottom do not; a polygon by the even-odd rule.
+    fn holds(&self, point: Vec2) -> bool {
+        match self {
+            WorldShape::Rect { min, max } => {
+                point.x >= min.x && point.x < max.x && point.y >= min.y && point.y < max.y
+            }
+            WorldShape::Polygon(points) => {
+                let mut inside = false;
+                let mut j = points.len() - 1;
+                for i in 0..points.len() {
+                    let (a, b) = (points[i], points[j]);
+                    if (a.y > point.y) != (b.y > point.y)
+                        && point.x < (b.x - a.x) * (point.y - a.y) / (b.y - a.y) + a.x
+                    {
+                        inside = !inside;
+                    }
+                    j = i;
+                }
+                inside
+            }
+        }
+    }
+
+    fn centre(&self) -> Vec2 {
+        let (min, max) = self.bounds();
+        (min + max) / 2.0
+    }
+}
+
+/// `shape` in world pixels: a place's from its spawned room's instance,
+/// `None` while the room is not spawned or lacks the place.
+fn world_shape(world: &World, shape: &SpaceShape) -> Option<WorldShape> {
+    match shape {
+        SpaceShape::Place(place) => {
+            let (room, place) = place.rsplit_once('.')?;
+            let rooms = world.get_resource::<RoomRegistry>()?;
+            let origin = world.get::<TilemapInstance>(rooms.live(room)?)?.origin;
+            match rooms.compiled(room)?.places.get(place)?.shape {
+                PlaceShape::Rect { min, size } => Some(WorldShape::Rect {
+                    min: origin + min,
+                    max: origin + min + size,
+                }),
+                _ => None,
+            }
+        }
+        SpaceShape::Rect([x, y, width, height]) => Some(WorldShape::Rect {
+            min: Vec2::new(*x, *y),
+            max: Vec2::new(x + width, y + height),
+        }),
+        SpaceShape::Polygon(points) => Some(WorldShape::Polygon(
+            points.iter().map(|&[x, y]| Vec2::new(x, y)).collect(),
+        )),
+    }
+}
+
+/// One indexed space.
+#[derive(Debug, Clone)]
+struct Indexed {
+    entity: Entity,
+    shape: WorldShape,
+    area: f32,
+    /// How many other spaces hold its centre.
+    depth: u32,
+    /// The innermost space that holds its centre; the outdoors for none.
+    parent: Option<Entity>,
+}
+
+/// The space index and membership, a World resource [`SpacesPlugin`]
+/// inserts (redo 8.9): each space's shape in world pixels in core's grid,
+/// rebuilt when a space is added, removed or changes shape; the outdoors;
+/// each space's occupants; each holder's position at its last check. Not
+/// saved: a holder's space is its [`SimState`]'s, and a load checks every
+/// holder again.
+#[derive(Default)]
+pub(crate) struct SpaceIndex {
+    /// By save order.
+    spaces: Vec<Indexed>,
+    grid: RefCell<Option<SpatialGrid>>,
+    outdoors: Option<Entity>,
+    fingerprint: u64,
+    /// Each space's occupants, by space.
+    occupants: Vec<(Entity, Vec<Entity>)>,
+    /// Each holder's position at its last check.
+    checked: Vec<(Entity, Vec2)>,
+}
+
+/// The grid's cell, in world pixels.
+const CELL: f32 = 64.0;
+
+impl SpaceIndex {
+    fn find(&self, entity: Entity) -> Option<&Indexed> {
+        self.spaces.iter().find(|indexed| indexed.entity == entity)
+    }
+
+    /// The innermost space holding `point`: the greatest depth, then the
+    /// least area, then the first in save order; the outdoors for none.
+    fn at(&self, point: Vec2) -> Option<Entity> {
+        let mut best: Option<&Indexed> = None;
+        let mut grid = self.grid.borrow_mut();
+        if let Some(grid) = grid.as_mut() {
+            let probe = Aabb {
+                center: point,
+                half_extents: Vec2::splat(0.01),
+            };
+            let spaces = &self.spaces;
+            grid.for_each_in(&probe, None, |id| {
+                let candidate = &spaces[id as usize];
+                if !candidate.shape.holds(point) {
+                    return;
+                }
+                let better = match best {
+                    None => true,
+                    Some(held) => {
+                        candidate.depth > held.depth
+                            || (candidate.depth == held.depth && candidate.area < held.area)
+                            || (candidate.depth == held.depth
+                                && candidate.area == held.area
+                                && (id as usize)
+                                    < spaces
+                                        .iter()
+                                        .position(|other| other.entity == held.entity)
+                                        .unwrap_or(usize::MAX))
+                    }
+                };
+                if better {
+                    best = Some(candidate);
+                }
+            });
+        }
+        best.map(|indexed| indexed.entity).or(self.outdoors)
+    }
+
+    fn occupants_of(&self, space: Entity) -> &[Entity] {
+        self.occupants
+            .iter()
+            .find(|(held, _)| *held == space)
+            .map_or(&[], |(_, holders)| holders.as_slice())
+    }
+
+    fn occupants_mut(&mut self, space: Entity) -> &mut Vec<Entity> {
+        let at = if let Some(at) = self.occupants.iter().position(|(held, _)| *held == space) {
+            at
+        } else {
+            self.occupants.push((space, Vec::new()));
+            self.occupants.len() - 1
+        };
+        &mut self.occupants[at].1
+    }
+}
+
+/// The innermost space holding `point` (redo 8.9): by depth, then the
+/// smaller area, then save order; the outdoors where no space holds it,
+/// `None` without [`SpacesPlugin`] or before its first pass.
+#[must_use]
+pub fn space_at(world: &World, point: Vec2) -> Option<Entity> {
+    world.get_resource::<SpaceIndex>()?.at(point)
+}
+
+/// The space `entity` is in (redo 8.9): its [`SimState`]'s, the outdoors
+/// for a holder in none.
+#[must_use]
+pub fn space_of(world: &World, entity: Entity) -> Option<Entity> {
+    world.get::<SimState>(entity)?.space
+}
+
+/// The space a holder's `from: { "space" }` reads: a space's parent, the
+/// outdoors' none (the world), a holder's own space. `None` reads the
+/// world.
+pub(crate) fn read_space(world: &World, entity: Entity) -> Option<Entity> {
+    let own = world.get::<SimState>(entity).and_then(|state| state.space);
+    read_space_with(world, entity, own)
+}
+
+/// [`read_space`] for a holder in space `own`, its state's: the pass reads
+/// a holder's state out of the World while its event runs.
+pub(crate) fn read_space_with(
+    world: &World,
+    entity: Entity,
+    own: Option<Entity>,
+) -> Option<Entity> {
+    let index = world.get_resource::<SpaceIndex>()?;
+    let space = if world.has::<Space>(entity) {
+        index.find(entity)?.parent?
+    } else {
+        own?
+    };
+    (Some(space) != index.outdoors).then_some(space)
+}
+
+/// The occupants `space` holds now.
+pub(crate) fn occupants_of(world: &World, space: Entity) -> Vec<Entity> {
+    world
+        .get_resource::<SpaceIndex>()
+        .map(|index| index.occupants_of(space).to_vec())
+        .unwrap_or_default()
+}
+
+/// The count the index keeps of `space`'s occupants.
+pub(crate) fn occupant_count(world: &World, space: Entity) -> f64 {
+    world
+        .get_resource::<SpaceIndex>()
+        .map_or(0.0, |index| index.occupants_of(space).len() as f64)
+}
+
+/// A holder's tier in the pass (§5.3): contributors first, then spaces,
+/// the outer before the inner, then every other holder.
+pub(crate) fn tier_of(world: &World, entity: Entity) -> u32 {
+    if world.has::<Contributes>(entity) {
+        return 0;
+    }
+    if world.has::<Space>(entity) {
+        let depth = world
+            .get_resource::<SpaceIndex>()
+            .and_then(|index| index.find(entity))
+            .map_or(0, |indexed| indexed.depth);
+        return 1 + depth.min(u32::MAX - 3);
+    }
+    u32::MAX
+}
+
+/// `contributor`'s lines on its space brought to its tags (redo 8.9): the
+/// lines whose `while` passes go on the space under its source, the rest
+/// come off. The space it changed, when one did.
+pub(crate) fn contribute(world: &mut World, contributor: Entity) -> Option<Entity> {
+    let contributes = world.get::<Contributes>(contributor)?;
+    let space = world.get::<SimState>(contributor)?.space?;
+    let tags = world.get::<Tags>(contributor);
+    let source = contribution_source(contributor);
+    let active: Vec<(String, Modifier)> = contributes
+        .lines
+        .iter()
+        .filter(|line| line.holder.matches(tags))
+        .map(|line| (line.stat.clone(), line.modifier))
+        .collect();
+    let stats = world.get_mut::<Stats>(space)?;
+    let before: Vec<(String, Modifier)> = stats.modifiers_from(&source);
+    if before == active {
+        return None;
+    }
+    stats.remove_modifiers(&source);
+    for (stat, modifier) in &active {
+        stats.add_modifier(stat, &source, *modifier);
+    }
+    Some(space)
+}
+
+/// Each space's shape in world pixels now, with its entity, by save order.
+fn shapes_now(world: &World) -> (Vec<(Entity, WorldShape)>, Option<Entity>) {
+    let order = order_of(world);
+    let mut spaces: Vec<((bool, u64), Entity, Option<WorldShape>)> = world
+        .query::<(Entity, &Space)>()
+        .map(|(entity, space)| {
+            let shape = space
+                .shape
+                .as_ref()
+                .and_then(|shape| world_shape(world, shape));
+            (order.key(entity), entity, shape)
+        })
+        .collect();
+    spaces.sort_by_key(|&(key, ..)| key);
+    let outdoors = world
+        .query::<(Entity, &Space)>()
+        .filter(|(_, space)| space.is_outdoors())
+        .map(|(entity, _)| (order.key(entity), entity))
+        .min_by_key(|&(key, _)| key)
+        .map(|(_, entity)| entity);
+    let shaped = spaces
+        .into_iter()
+        .filter_map(|(_, entity, shape)| Some((entity, shape?)))
+        .collect();
+    (shaped, outdoors)
+}
+
+/// A fold of the spaces' entities and shapes, which a change moves.
+fn fingerprint(spaces: &[(Entity, WorldShape)], outdoors: Option<Entity>) -> u64 {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    let mut fold = |word: u64| {
+        hash = (hash ^ word).wrapping_mul(0x0000_0100_0000_01b3);
+    };
+    fold(outdoors.map_or(u64::MAX, |entity| u64::from(entity.id())));
+    for (entity, shape) in spaces {
+        fold(u64::from(entity.id()));
+        let (min, max) = shape.bounds();
+        for value in [min.x, min.y, max.x, max.y] {
+            fold(u64::from(value.to_bits()));
+        }
+        if let WorldShape::Polygon(points) = shape {
+            fold(points.len() as u64);
+        }
+    }
+    hash
+}
+
+/// Builds the index from `spaces`: each one's depth and parent by the
+/// others holding its centre, the grid over their bounds.
+fn build(spaces: &[(Entity, WorldShape)], outdoors: Option<Entity>, index: &mut SpaceIndex) {
+    let mut indexed: Vec<Indexed> = spaces
+        .iter()
+        .map(|(entity, shape)| Indexed {
+            entity: *entity,
+            shape: shape.clone(),
+            area: shape.area(),
+            depth: 0,
+            parent: outdoors,
+        })
+        .collect();
+    for i in 0..indexed.len() {
+        let centre = indexed[i].shape.centre();
+        let mut holders: Vec<usize> = (0..indexed.len())
+            .filter(|&j| {
+                j != i && indexed[j].shape.holds(centre) && indexed[j].area > indexed[i].area
+            })
+            .collect();
+        indexed[i].depth = holders.len() as u32 + 1;
+        holders.sort_by(|&a, &b| indexed[a].area.total_cmp(&indexed[b].area));
+        if let Some(&inner) = holders.first() {
+            indexed[i].parent = Some(indexed[inner].entity);
+        }
+    }
+    let mut grid = SpatialGrid::new(CELL);
+    for (id, space) in indexed.iter().enumerate() {
+        let (min, max) = space.shape.bounds();
+        grid.insert(
+            id as u32,
+            &Aabb {
+                center: (min + max) / 2.0,
+                half_extents: (max - min) / 2.0,
+            },
+        );
+    }
+    index.spaces = indexed;
+    *index.grid.borrow_mut() = Some(grid);
+    index.outdoors = outdoors;
+}
+
+/// Where `entity` is: its body's `Position`, else its `Transform`.
+fn position_of(world: &World, entity: Entity) -> Option<Vec2> {
+    world
+        .get::<Position>(entity)
+        .map(|position| position.0)
+        .or_else(|| world.get::<Transform>(entity).map(|t| t.position))
+}
+
+/// [`SPACE_MEMBERSHIP`]: the outdoors made at the first pass; the index
+/// rebuilt when the spaces changed; each holder whose position changed
+/// since its last check, every holder after a rebuild, looking its space
+/// up by its cell's candidates and their exact shapes, so a doorway crossed
+/// inside one cell counts.
+fn membership(world: &mut World) {
+    if !world.has_resource::<SpaceIndex>() {
+        return;
+    }
+    if !world.query::<&Space>().any(Space::is_outdoors) {
+        world.spawn_with((
+            Space::outdoors(),
+            Stats::new(),
+            Tags::new([] as [&str; 0]),
+            SimState::new(),
+        ));
+    }
+    let (spaces, outdoors) = shapes_now(world);
+    let fresh = fingerprint(&spaces, outdoors);
+    let rebuilt = {
+        let index = world.resource_mut::<SpaceIndex>();
+        if index.fingerprint == fresh && index.grid.borrow().is_some() {
+            false
+        } else {
+            index.fingerprint = fresh;
+            build(&spaces, outdoors, index);
+            true
+        }
+    };
+    // Each holder that is no space, by save order.
+    let order = order_of(world);
+    let mut holders: Vec<((bool, u64), Entity, Vec2)> = world
+        .query::<(Entity, &SimState)>()
+        .filter(|(entity, _)| !world.has::<Space>(*entity))
+        .filter_map(|(entity, _)| Some((order.key(entity), entity, position_of(world, entity)?)))
+        .collect();
+    holders.sort_by_key(|&(key, ..)| key);
+    for (_, entity, at) in holders {
+        let moved = {
+            let index = world.resource::<SpaceIndex>();
+            rebuilt
+                || index
+                    .checked
+                    .iter()
+                    .find(|(held, _)| *held == entity)
+                    .is_none_or(|(_, last)| *last != at)
+        };
+        if !moved {
+            continue;
+        }
+        {
+            let index = world.resource_mut::<SpaceIndex>();
+            match index.checked.iter_mut().find(|(held, _)| *held == entity) {
+                Some((_, last)) => *last = at,
+                None => index.checked.push((entity, at)),
+            }
+        }
+        let now_in = world.resource::<SpaceIndex>().at(at);
+        let was_in = world.get::<SimState>(entity).and_then(|state| state.space);
+        if now_in == was_in {
+            // A load restored its space: the index counts it again.
+            if let Some(space) = now_in {
+                let index = world.resource_mut::<SpaceIndex>();
+                let list = index.occupants_mut(space);
+                if !list.contains(&entity) {
+                    list.push(entity);
+                }
+            }
+            continue;
+        }
+        change_space(world, entity, was_in, now_in);
+    }
+    // Holders gone leave their spaces' counts.
+    let gone: Vec<(Entity, Entity)> = {
+        let index = world.resource::<SpaceIndex>();
+        index
+            .occupants
+            .iter()
+            .flat_map(|(space, list)| list.iter().map(move |holder| (*space, *holder)))
+            .filter(|(_, holder)| !world.is_alive(*holder))
+            .collect()
+    };
+    for (space, holder) in gone {
+        world
+            .resource_mut::<SpaceIndex>()
+            .occupants_mut(space)
+            .retain(|held| *held != holder);
+        crate::sim::pass::changed(world, space);
+    }
+}
+
+/// Moves `entity` from the space `from` to `to` at world time now: both
+/// spaces and the holder settled and marked, the old occupant statuses
+/// ended and the new applied, the counts moved, the events sent.
+fn change_space(world: &mut World, entity: Entity, from: Option<Entity>, to: Option<Entity>) {
+    crate::sim::pass::settle(world, entity);
+    for space in [from, to].into_iter().flatten() {
+        crate::sim::pass::settle(world, space);
+    }
+    if let Some(from) = from {
+        let statuses = world
+            .get::<Space>(from)
+            .map(|space| space.occupant_statuses.clone())
+            .unwrap_or_default();
+        for status in &statuses {
+            end_effect(world, entity, status);
+        }
+        world
+            .resource_mut::<SpaceIndex>()
+            .occupants_mut(from)
+            .retain(|held| *held != entity);
+        if let Some(queue) = world.get_resource_mut::<tungsten_core::EventQueue<SpaceExited>>() {
+            queue.send(SpaceExited {
+                entity,
+                space: from,
+            });
+        }
+    }
+    if let Some(state) = world.get_mut::<SimState>(entity) {
+        state.space = to;
+    }
+    if let Some(to) = to {
+        let statuses = world
+            .get::<Space>(to)
+            .map(|space| space.occupant_statuses.clone())
+            .unwrap_or_default();
+        for status in statuses {
+            EffectRequest::new(entity, status).apply(world);
+        }
+        let list = world.resource_mut::<SpaceIndex>().occupants_mut(to);
+        if !list.contains(&entity) {
+            list.push(entity);
+        }
+        if let Some(queue) = world.get_resource_mut::<tungsten_core::EventQueue<SpaceEntered>>() {
+            queue.send(SpaceEntered { entity, space: to });
+        }
+    }
+    // Its own space moved, so a contributor's lines move with it.
+    if world.has::<Contributes>(entity) {
+        let source = contribution_source(entity);
+        if let Some(from) = from
+            && let Some(stats) = world.get_mut::<Stats>(from)
+        {
+            stats.remove_modifiers(&source);
+        }
+        contribute(world, entity);
+    }
+    crate::sim::pass::mark(world, entity);
+    for space in [from, to].into_iter().flatten() {
+        crate::sim::pass::mark(world, space);
+    }
+}
+
+/// The spaces, their membership and contributions (redo 8.9): registers
+/// the `space` and `contributes` components (saved), the index, the
+/// [`SpaceEntered`] and [`SpaceExited`] events and [`SPACE_MEMBERSHIP`] in
+/// the overlap phase.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct SpacesPlugin;
+
+impl Plugin for SpacesPlugin {
+    fn build(&self, schedule: &mut Schedule, world: &mut World) {
+        ensure_phases(schedule);
+        if !world.has_resource::<SpaceIndex>() {
+            world.insert_resource(SpaceIndex::default());
+        }
+        world.register_event::<SpaceEntered>();
+        world.register_event::<SpaceExited>();
+        world.register_saved::<Space>(SPACE);
+        world.register_saved::<Contributes>(CONTRIBUTES);
+        world.register_component_with_assets(
+            SPACE,
+            |def: &SpaceDef, world: &World| check_space(def, world),
+            |def: SpaceDef, context: &SpawnContext<'_>| {
+                let mut stats = Stats::new();
+                for (name, value) in &def.stats {
+                    stats = stats.with(name, *value);
+                    if let Some((min, max)) = bounds_of(context.world(), name) {
+                        stats = stats.with_bounds(name, min, max);
+                    }
+                }
+                let space = Space {
+                    shape: Some(def.shape),
+                    occupant_statuses: def.occupant_statuses,
+                };
+                (space, Tags::new(def.tags), stats, SimState::new())
+            },
+        );
+        world.register_component_with_assets(
+            CONTRIBUTES,
+            |def: &Contributes, world: &World| {
+                for (i, line) in def.lines.iter().enumerate() {
+                    line.holder.check(world, &format!("lines.{i}.while"))?;
+                }
+                Ok(())
+            },
+            |def: Contributes, _: &SpawnContext<'_>| (def, SimState::new()),
+        );
+        describe_spaces(world);
+        schedule.add(
+            Phase::Overlap.stage(),
+            Phase::Overlap.join(system(SPACE_MEMBERSHIP, membership)),
+        );
+    }
+}
+
+/// A `space` component's load check: its shape's numbers, its stats'
+/// names, its tags declared and its occupant statuses there.
+fn check_space(def: &SpaceDef, world: &World) -> Result<(), MissingAsset> {
+    def.shape
+        .check()
+        .map_err(|why| MissingAsset::new("shape", "space shape", why))?;
+    for (name, value) in &def.stats {
+        if !valid_stat(name) || !value.is_finite() {
+            return Err(MissingAsset::new(
+                format!("stats.{name}"),
+                "stat name with a finite value",
+                name.as_str(),
+            ));
+        }
+    }
+    for (i, tag) in def.tags.iter().enumerate() {
+        if !valid_tag(tag) {
+            return Err(MissingAsset::new(
+                format!("tags.{i}"),
+                "tag name",
+                tag.as_str(),
+            ));
+        }
+        check_declared(world, &format!("tags.{i}"), tag)?;
+    }
+    for (i, status) in def.occupant_statuses.iter().enumerate() {
+        status.check(world, &format!("occupant_statuses.{i}"))?;
+    }
+    Ok(())
+}
+
+/// The descriptions of the two components and their shapes.
+fn describe_spaces(world: &mut World) {
+    describe(
+        world,
+        ComponentDescription::new(
+            SPACE,
+            "A space: a holder with its own tags, stats and statuses, holding the holders its shape holds.",
+        )
+        .field(FieldDescription::new(
+            "shape",
+            FieldType::Shape(SPACE_SHAPE),
+            "a spawned room's place's rect, or a rect or polygon in world pixels",
+        ))
+        .field(
+            FieldDescription::new(
+                "tags",
+                FieldType::List(Box::new(FieldType::Tag)),
+                "its own tags; the load checks each",
+            )
+            .default("null"),
+        )
+        .field(
+            FieldDescription::new(
+                "stats",
+                FieldType::Object("stat name → base"),
+                "its own stats, each bounded as the data declares it: `temperature` approaching `temperature_target` at `exchange` where the data says so; the index keeps `occupants`",
+            )
+            .default("null"),
+        )
+        .field(
+            FieldDescription::new(
+                "occupant_statuses",
+                FieldType::List(Box::new(FieldType::Data(EFFECTS))),
+                "statuses applied to a holder that enters and ended on one that leaves",
+            )
+            .default("null"),
+        )
+        .genre(RPG)
+        .genre(TOP_DOWN)
+        .sample(r#"{ "shape": { "rect": [0, 0, 64, 48] } }"#)
+        .roundtrip(round_trip::<SpaceDef>),
+    );
+    describe_shape(
+        world,
+        ComponentDescription::new(
+            SPACE_SHAPE,
+            "A space's shape: one of a spawned room's place, a rect and a polygon.",
+        )
+        .field(FieldDescription::new(
+            "place",
+            FieldType::Text,
+            "`room.place`: the place's rect, moved to where the room spawned",
+        ))
+        .field(FieldDescription::new(
+            "rect",
+            FieldType::Object("[x, y, width, height], its size above 0"),
+            "a rect in world pixels",
+        ))
+        .field(FieldDescription::new(
+            "polygon",
+            FieldType::Object("[[x, y], ..], three or more points"),
+            "a polygon in world pixels, by the even-odd rule",
+        ))
+        .one_of()
+        .sample(r#"{ "rect": [0, 0, 64, 48] }"#)
+        .roundtrip(round_trip::<SpaceShape>),
+    );
+    describe(
+        world,
+        ComponentDescription::new(
+            CONTRIBUTES,
+            "Lines an object puts on the space that holds it, each while its filter passes the object's tags.",
+        )
+        .field(FieldDescription::new(
+            "lines",
+            FieldType::List(Box::new(FieldType::Shape(CONTRIBUTION))),
+            "the lines, under the source `contrib:<entity>` on the space",
+        ))
+        .genre(RPG)
+        .genre(TOP_DOWN)
+        .sample(r#"{ "lines": [{ "stat": "temperature_target", "modifier": { "add": 14 } }] }"#)
+        .roundtrip(round_trip::<Contributes>),
+    );
+    describe_shape(
+        world,
+        ComponentDescription::new(
+            CONTRIBUTION,
+            "A contribution's line: a stat of the space, its modifier, and the filter on the object's tags.",
+        )
+        .field(FieldDescription::new(
+            "stat",
+            FieldType::Text,
+            "a stat of the space",
+        ))
+        .field(FieldDescription::new(
+            "modifier",
+            FieldType::Object("{ \"add\" | \"pct\" | \"mul\" | \"set\": number }"),
+            "the line's modifier",
+        ))
+        .field(
+            FieldDescription::new(
+                "while",
+                FieldType::Filter,
+                "the object's tags it holds while; every tag set when left out",
+            )
+            .default("null"),
+        )
+        .sample(r#"{ "stat": "temperature_target", "modifier": { "add": 14 } }"#)
+        .roundtrip(round_trip::<Contribution>),
+    );
+}
+
+#[cfg(test)]
+#[path = "../tests/sim_spaces.rs"]
+mod tests;

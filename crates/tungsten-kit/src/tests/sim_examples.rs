@@ -16,6 +16,7 @@ use crate::items::base::ItemBase;
 use crate::items::inventory::{Inventory, use_item_at};
 use crate::items::item::Item;
 use crate::overlap::grid::{Blow, strike};
+use crate::sim::{Space, SpaceShape, SpacesPlugin};
 use crate::{Interaction, KitPlugins};
 
 const STEP: f32 = 1.0 / 60.0;
@@ -428,4 +429,293 @@ fn unbandaged_exposure_crosses_at_21_30_and_awake_the_race_ends_at_08_30() {
         instance(&world, pell, "scar").unwrap().1.as_deref(),
         Some("foot.left")
     );
+}
+
+/// §10.2's World: tags, stats, effects, the sim and the spaces, a world
+/// minute a step from 20:00 in rain (0.8) and wind (10 m/s), outdoors 4 °C,
+/// 3 from 21:00, 2.5 from 22:00, 2 from 23:00; the declarations of felt
+/// temperature, wetness and body temperature, and the shack's.
+fn night_rig() -> (World, Schedule) {
+    let mut world = World::new();
+    world.insert_resource(Time::new());
+    world.insert_resource(CommandBuffer::new());
+    let mut schedule = Schedule::new();
+    TagsPlugin::new()
+        .with_tags([
+            "in.enclosed",
+            "fire.lit",
+            "wetness.damp",
+            "wetness.wet",
+            "wetness.soaked",
+            "cold.chilled",
+            "cold.hypothermic",
+        ])
+        .build(&mut schedule, &mut world);
+    crate::foundation::stats::StatsPlugin::new().build(&mut schedule, &mut world);
+    crate::damage::effects::EffectsPlugin.build(&mut schedule, &mut world);
+    PluginSet::new()
+        .with(SimPlugin::new().with_calendar("autumn"))
+        .with(SpacesPlugin)
+        .build(&mut schedule, &mut world);
+    schedule.resolve().unwrap();
+    let calendar: Calendar = serde_json::from_value(json!({
+        "ratio": 3600, "start": { "hour": 20 },
+        "seasons": [{ "name": "autumn", "days": 30, "swing": 1, "day": "evening", "weather": "drizzle" }]
+    }))
+    .unwrap();
+    let drizzle: Weather = serde_json::from_value(json!({
+        "period": 24, "start": "rain",
+        "states": { "rain": { "lines": [{ "stat": "rain", "modifier": { "add": 0.8 } }], "wind": 10 } }
+    }))
+    .unwrap();
+    let line = |stat: &str, pct: f32| json!({ "stat": stat, "modifier": { "pct": pct } });
+    let declared: StatBoundsList = serde_json::from_value(json!({
+        "felt": { "min": -50, "max": 60, "from": { "space": "temperature" }, "lines": [
+            { "modifier": { "add": { "from": "insulation" } } },
+            { "modifier": { "add": { "from": "wind_here", "curve": "chill" } }, "while": { "none": ["in.enclosed"] } }
+        ] },
+        "wind_here": { "min": 0, "max": 100, "from": { "space": "wind" } },
+        "insulation": { "min": 0, "max": 50 },
+        "wet": { "min": 0, "max": 1, "rate": "wet_rate", "bands": [
+            { "above": 0.3, "gap": 0.02, "grant": ["wetness.damp"], "lines": [line("insulation", -0.2)] },
+            { "above": 0.6, "gap": 0.02, "grant": ["wetness.wet"], "lines": [line("insulation", -0.4)] },
+            { "above": 0.9, "gap": 0.02, "grant": ["wetness.soaked"], "lines": [line("insulation", -0.6)] }
+        ] },
+        "wet_rate": { "min": -5, "max": 5, "from": { "space": "rain", "curve": "wetting" },
+                      "lines": [{ "modifier": { "add": -0.25 }, "while": { "all": ["in.enclosed"] } }] },
+        "body": { "min": 25, "max": 45, "approach": { "target": "body_target", "rate": 0.8 }, "bands": [
+            { "below": 36, "gap": 0.1, "grant": ["cold.chilled"] },
+            { "below": 35, "gap": 0.1, "grant": ["cold.hypothermic"] }
+        ] },
+        "body_target": { "min": 25, "max": 45, "from": { "stat": "felt", "curve": "thermo" } },
+        "temperature": { "min": -50, "max": 80, "approach": { "target": "temperature_target", "rate": "exchange" } },
+        "temperature_target": { "min": -50, "max": 80, "from": { "space": "temperature" } },
+        "exchange": { "min": 0, "max": 10 }
+    }))
+    .unwrap();
+    let data = world.resource_mut::<DataRegistry>();
+    data.insert("autumn", calendar);
+    data.insert("drizzle", drizzle);
+    data.insert("night", declared);
+    data.insert(
+        "evening",
+        Curve::new([
+            (0.0, 2.0),
+            (20.0, 4.0),
+            (21.0, 3.0),
+            (22.0, 2.5),
+            (23.0, 2.0),
+        ]),
+    );
+    data.insert(
+        "chill",
+        Curve::new([(0.0, 0.0), (4.0, -2.0), (8.0, -4.0), (16.0, -7.0)]),
+    );
+    data.insert("wetting", Curve::new([(0.0, 0.0), (1.0, 0.6)]));
+    data.insert(
+        "thermo",
+        Curve::new([
+            (-10.0, 33.2),
+            (0.0, 34.6),
+            (5.0, 35.4),
+            (10.0, 36.2),
+            (15.0, 36.8),
+            (20.0, 37.0),
+        ]),
+    );
+    for (id, effect) in [
+        ("in_enclosed", json!({ "grant": ["in.enclosed"] })),
+        ("lit", json!({ "grant": ["fire.lit"] })),
+    ] {
+        let effect: Effect = serde_json::from_value(effect).unwrap();
+        world.resource_mut::<DataRegistry>().insert(id, effect);
+    }
+    (world, schedule)
+}
+
+/// `stats` with each pair, bounded as the night's declarations bound it.
+fn night_stats(pairs: &[(&str, f32, f32, f32)]) -> Stats {
+    let mut stats = Stats::new();
+    for &(name, value, min, max) in pairs {
+        stats = stats.with(name, value).with_bounds(name, min, max);
+    }
+    stats
+}
+
+/// Oda outdoors at 20:00, in light clothes; her shack at 6 °C, exchanging
+/// 0.5 an hour, with its stove.
+fn oda_and_shack(world: &mut World) -> (Entity, Entity, Entity) {
+    let shack = world.spawn_with((
+        Space::new(SpaceShape::Rect([0.0, 0.0, 100.0, 100.0]))
+            .with_occupant_statuses([DataRef::by_id("in_enclosed")]),
+        night_stats(&[
+            ("temperature", 6.0, -50.0, 80.0),
+            ("temperature_target", 0.0, -50.0, 80.0),
+            ("exchange", 0.5, 0.0, 10.0),
+        ]),
+        Tags::new([] as [&str; 0]),
+        SimState::new().with_phase(0.0),
+    ));
+    let stove: crate::sim::Contributes = serde_json::from_value(json!({
+        "lines": [{ "stat": "temperature_target", "modifier": { "add": 14 }, "while": { "all": ["fire.lit"] } }]
+    }))
+    .unwrap();
+    let stove = world.spawn_with((
+        tungsten_core::Transform::from_position(Vec2::new(50.0, 50.0)),
+        stove,
+        Stats::new(),
+        Tags::new([] as [&str; 0]),
+        SimState::new().with_phase(0.0),
+    ));
+    let oda = world.spawn_with((
+        tungsten_core::Transform::from_position(Vec2::new(-500.0, 50.0)),
+        night_stats(&[
+            ("felt", 0.0, -50.0, 60.0),
+            ("wind_here", 0.0, 0.0, 100.0),
+            ("insulation", 6.0, 0.0, 50.0),
+            ("wet", 0.05, 0.0, 1.0),
+            ("wet_rate", 0.0, -5.0, 5.0),
+            ("body", 36.9, 25.0, 45.0),
+            ("body_target", 0.0, 25.0, 45.0),
+        ]),
+        Tags::new([] as [&str; 0]),
+        SimState::new().with_phase(0.0),
+    ));
+    (oda, shack, stove)
+}
+
+/// The world time `entity`'s span of `stat` crosses `level` from where it
+/// stands: rising or falling, past it when `strict`.
+fn crosses(
+    world: &World,
+    entity: Entity,
+    stat: &str,
+    level: f32,
+    rising: bool,
+    strict: bool,
+) -> u64 {
+    world
+        .get::<SimState>(entity)
+        .unwrap()
+        .span_of(crate::foundation::stats::StatId::of(stat))
+        .unwrap()
+        .crossing(f64::from(level), rising, strict)
+        .unwrap_or_else(|| panic!("{stat} never crosses {level}"))
+}
+
+/// `entity`'s `stat` at world time `t`, by its span.
+fn value_at(world: &World, entity: Entity, stat: &str, t: u64) -> f64 {
+    world
+        .get::<SimState>(entity)
+        .unwrap()
+        .value(stat, t)
+        .unwrap()
+}
+
+#[test]
+fn a_cold_wet_night_follows_its_table() {
+    let (mut world, mut schedule) = night_rig();
+    let (oda, shack, stove) = oda_and_shack(&mut world);
+    // 20:00: she leaves the mill; outdoors, no grid.
+    step(&mut world, &mut schedule);
+    step(&mut world, &mut schedule);
+    assert_eq!(now(&world), at(20, 1));
+    assert_eq!(
+        minute(crosses(&world, oda, "wet", 0.3, true, false)),
+        (20, 31),
+        "damp"
+    );
+    until(&mut world, &mut schedule, at(21, 1));
+    assert_eq!(
+        minute(crosses(&world, oda, "body", 36.0, false, false)),
+        (21, 3),
+        "chilled"
+    );
+    assert_eq!(
+        minute(crosses(&world, oda, "wet", 0.6, true, false)),
+        (21, 9),
+        "wet"
+    );
+    // 21:30: into her shack, out of the wind, the grid on.
+    until(&mut world, &mut schedule, at(21, 29));
+    world
+        .get_mut::<tungsten_core::Transform>(oda)
+        .unwrap()
+        .position = Vec2::new(30.0, 30.0);
+    until(&mut world, &mut schedule, at(21, 31));
+    assert_eq!(crate::sim::space_of(&world, oda), Some(shack));
+    assert!(world.get::<Tags>(oda).unwrap().has("in.enclosed"));
+    assert_eq!(
+        round(value_at(&world, shack, "temperature", at(21, 30)), 1),
+        4.7
+    );
+    assert_eq!(
+        round(value_at(&world, oda, "body", at(21, 30)), 3),
+        35.675,
+        "its lowest"
+    );
+    let felt = world.get::<Stats>(oda).unwrap().get("felt").unwrap();
+    assert_eq!(round(f64::from(felt), 2), 8.32);
+    // 21:40: the stove lit, the shack's target 17 °C then.
+    until(&mut world, &mut schedule, at(21, 40));
+    EffectRequest::new(stove, DataRef::by_id("lit")).apply(&mut world);
+    until(&mut world, &mut schedule, at(21, 41));
+    assert_eq!(
+        world.get::<Stats>(shack).unwrap().get("temperature_target"),
+        Some(17.0)
+    );
+    // 22:16: she leaves `wetness.wet`; 22:47 `cold.chilled`; 23:28
+    // `wetness.damp`.
+    until(&mut world, &mut schedule, at(22, 15));
+    assert_eq!(
+        minute(crosses(&world, oda, "wet", 0.58, false, true)),
+        (22, 16),
+        "wet left"
+    );
+    until(&mut world, &mut schedule, at(22, 46));
+    assert_eq!(
+        minute(crosses(&world, oda, "body", 36.1, true, true)),
+        (22, 47),
+        "chilled left"
+    );
+    until(&mut world, &mut schedule, at(23, 27));
+    assert_eq!(
+        minute(crosses(&world, oda, "wet", 0.28, false, true)),
+        (23, 28),
+        "damp left"
+    );
+    until(&mut world, &mut schedule, at(23, 30));
+    let tags = world.get::<Tags>(oda).unwrap();
+    assert!(!tags.has("wetness.damp") && !tags.has("wetness.wet") && !tags.has("cold.chilled"));
+}
+
+#[test]
+fn staying_outside_she_is_soaked_saturated_and_hypothermic() {
+    let (mut world, mut schedule) = night_rig();
+    let (oda, _, _) = oda_and_shack(&mut world);
+    until(&mut world, &mut schedule, at(21, 10));
+    assert_eq!(
+        minute(crosses(&world, oda, "wet", 0.9, true, false)),
+        (21, 46),
+        "soaked"
+    );
+    until(&mut world, &mut schedule, at(21, 47));
+    let saturated = world
+        .get::<SimState>(oda)
+        .unwrap()
+        .span_of(crate::foundation::stats::StatId::of("wet"))
+        .unwrap()
+        .limit()
+        .unwrap()
+        .0;
+    assert_eq!(minute(saturated), (21, 59), "saturated");
+    until(&mut world, &mut schedule, at(22, 1));
+    assert_eq!(
+        minute(crosses(&world, oda, "body", 35.0, false, false)),
+        (22, 53),
+        "hypothermic"
+    );
+    until(&mut world, &mut schedule, at(22, 54));
+    assert!(world.get::<Tags>(oda).unwrap().has("cold.hypothermic"));
+    assert!(world.get::<Tags>(oda).unwrap().has("wetness.soaked"));
 }

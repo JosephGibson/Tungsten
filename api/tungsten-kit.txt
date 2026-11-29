@@ -4475,6 +4475,28 @@ pub fn tungsten_kit::prelude::steered_direction(&tungsten_core::ecs::world::Worl
 pub fn tungsten_kit::prelude::stimulate(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, &str, f32, core::option::Option<tungsten_core::ecs::entity::Entity>) -> bool
 pub fn tungsten_kit::prelude::use_ability(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, &str) -> tungsten_kit::Used
 pub mod tungsten_kit::sim
+pub enum tungsten_kit::sim::SpaceShape
+pub tungsten_kit::sim::SpaceShape::Place(alloc::string::String)
+pub tungsten_kit::sim::SpaceShape::Polygon(alloc::vec::Vec<[f32; 2]>)
+pub tungsten_kit::sim::SpaceShape::Rect([f32; 4])
+impl core::clone::Clone for tungsten_kit::sim::SpaceShape
+pub fn tungsten_kit::sim::SpaceShape::clone(&self) -> tungsten_kit::sim::SpaceShape
+impl core::cmp::PartialEq for tungsten_kit::sim::SpaceShape
+pub fn tungsten_kit::sim::SpaceShape::eq(&self, &tungsten_kit::sim::SpaceShape) -> bool
+impl core::fmt::Debug for tungsten_kit::sim::SpaceShape
+pub fn tungsten_kit::sim::SpaceShape::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tungsten_kit::sim::SpaceShape
+impl serde_core::ser::Serialize for tungsten_kit::sim::SpaceShape
+pub fn tungsten_kit::sim::SpaceShape::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for tungsten_kit::sim::SpaceShape
+pub fn tungsten_kit::sim::SpaceShape::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
+impl core::marker::Freeze for tungsten_kit::sim::SpaceShape
+impl core::marker::Send for tungsten_kit::sim::SpaceShape
+impl core::marker::Sync for tungsten_kit::sim::SpaceShape
+impl core::marker::Unpin for tungsten_kit::sim::SpaceShape
+impl core::marker::UnsafeUnpin for tungsten_kit::sim::SpaceShape
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::sim::SpaceShape
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::sim::SpaceShape
 #[non_exhaustive] pub struct tungsten_kit::sim::BandAhead
 pub tungsten_kit::sim::BandAhead::at: core::option::Option<u64>
 pub tungsten_kit::sim::BandAhead::band: usize
@@ -4613,6 +4635,28 @@ impl core::marker::Unpin for tungsten_kit::sim::CalendarTime
 impl core::marker::UnsafeUnpin for tungsten_kit::sim::CalendarTime
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::sim::CalendarTime
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::sim::CalendarTime
+pub struct tungsten_kit::sim::Contributes
+impl tungsten_kit::sim::Contributes
+pub fn tungsten_kit::sim::Contributes::is_empty(&self) -> bool
+pub fn tungsten_kit::sim::Contributes::len(&self) -> usize
+impl core::clone::Clone for tungsten_kit::sim::Contributes
+pub fn tungsten_kit::sim::Contributes::clone(&self) -> tungsten_kit::sim::Contributes
+impl core::cmp::PartialEq for tungsten_kit::sim::Contributes
+pub fn tungsten_kit::sim::Contributes::eq(&self, &tungsten_kit::sim::Contributes) -> bool
+impl core::fmt::Debug for tungsten_kit::sim::Contributes
+pub fn tungsten_kit::sim::Contributes::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tungsten_kit::sim::Contributes
+impl serde_core::ser::Serialize for tungsten_kit::sim::Contributes
+pub fn tungsten_kit::sim::Contributes::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for tungsten_kit::sim::Contributes
+pub fn tungsten_kit::sim::Contributes::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
+impl core::marker::Freeze for tungsten_kit::sim::Contributes
+impl core::marker::Send for tungsten_kit::sim::Contributes
+impl core::marker::Sync for tungsten_kit::sim::Contributes
+impl core::marker::Unpin for tungsten_kit::sim::Contributes
+impl core::marker::UnsafeUnpin for tungsten_kit::sim::Contributes
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::sim::Contributes
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::sim::Contributes
 pub struct tungsten_kit::sim::HitSite
 impl tungsten_kit::sim::HitSite
 pub fn tungsten_kit::sim::HitSite::new(impl core::convert::Into<alloc::string::String>) -> Self
@@ -4786,6 +4830,86 @@ impl core::marker::Unpin for tungsten_kit::sim::SimState
 impl core::marker::UnsafeUnpin for tungsten_kit::sim::SimState
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::sim::SimState
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::sim::SimState
+pub struct tungsten_kit::sim::Space
+impl tungsten_kit::sim::Space
+pub fn tungsten_kit::sim::Space::is_outdoors(&self) -> bool
+pub fn tungsten_kit::sim::Space::new(tungsten_kit::sim::SpaceShape) -> Self
+pub fn tungsten_kit::sim::Space::outdoors() -> Self
+pub fn tungsten_kit::sim::Space::shape(&self) -> core::option::Option<&tungsten_kit::sim::SpaceShape>
+pub fn tungsten_kit::sim::Space::with_occupant_statuses(self, impl core::iter::traits::collect::IntoIterator<Item = tungsten_core::assets::data::DataRef<tungsten_kit::Effect>>) -> Self
+impl core::clone::Clone for tungsten_kit::sim::Space
+pub fn tungsten_kit::sim::Space::clone(&self) -> tungsten_kit::sim::Space
+impl core::cmp::PartialEq for tungsten_kit::sim::Space
+pub fn tungsten_kit::sim::Space::eq(&self, &tungsten_kit::sim::Space) -> bool
+impl core::fmt::Debug for tungsten_kit::sim::Space
+pub fn tungsten_kit::sim::Space::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tungsten_kit::sim::Space
+impl serde_core::ser::Serialize for tungsten_kit::sim::Space
+pub fn tungsten_kit::sim::Space::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for tungsten_kit::sim::Space
+pub fn tungsten_kit::sim::Space::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
+impl core::marker::Freeze for tungsten_kit::sim::Space
+impl core::marker::Send for tungsten_kit::sim::Space
+impl core::marker::Sync for tungsten_kit::sim::Space
+impl core::marker::Unpin for tungsten_kit::sim::Space
+impl core::marker::UnsafeUnpin for tungsten_kit::sim::Space
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::sim::Space
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::sim::Space
+#[non_exhaustive] pub struct tungsten_kit::sim::SpaceEntered
+pub tungsten_kit::sim::SpaceEntered::entity: tungsten_core::ecs::entity::Entity
+pub tungsten_kit::sim::SpaceEntered::space: tungsten_core::ecs::entity::Entity
+impl core::clone::Clone for tungsten_kit::sim::SpaceEntered
+pub fn tungsten_kit::sim::SpaceEntered::clone(&self) -> tungsten_kit::sim::SpaceEntered
+impl core::cmp::Eq for tungsten_kit::sim::SpaceEntered
+impl core::cmp::PartialEq for tungsten_kit::sim::SpaceEntered
+pub fn tungsten_kit::sim::SpaceEntered::eq(&self, &tungsten_kit::sim::SpaceEntered) -> bool
+impl core::fmt::Debug for tungsten_kit::sim::SpaceEntered
+pub fn tungsten_kit::sim::SpaceEntered::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for tungsten_kit::sim::SpaceEntered
+impl core::marker::StructuralPartialEq for tungsten_kit::sim::SpaceEntered
+impl core::marker::Freeze for tungsten_kit::sim::SpaceEntered
+impl core::marker::Send for tungsten_kit::sim::SpaceEntered
+impl core::marker::Sync for tungsten_kit::sim::SpaceEntered
+impl core::marker::Unpin for tungsten_kit::sim::SpaceEntered
+impl core::marker::UnsafeUnpin for tungsten_kit::sim::SpaceEntered
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::sim::SpaceEntered
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::sim::SpaceEntered
+#[non_exhaustive] pub struct tungsten_kit::sim::SpaceExited
+pub tungsten_kit::sim::SpaceExited::entity: tungsten_core::ecs::entity::Entity
+pub tungsten_kit::sim::SpaceExited::space: tungsten_core::ecs::entity::Entity
+impl core::clone::Clone for tungsten_kit::sim::SpaceExited
+pub fn tungsten_kit::sim::SpaceExited::clone(&self) -> tungsten_kit::sim::SpaceExited
+impl core::cmp::Eq for tungsten_kit::sim::SpaceExited
+impl core::cmp::PartialEq for tungsten_kit::sim::SpaceExited
+pub fn tungsten_kit::sim::SpaceExited::eq(&self, &tungsten_kit::sim::SpaceExited) -> bool
+impl core::fmt::Debug for tungsten_kit::sim::SpaceExited
+pub fn tungsten_kit::sim::SpaceExited::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for tungsten_kit::sim::SpaceExited
+impl core::marker::StructuralPartialEq for tungsten_kit::sim::SpaceExited
+impl core::marker::Freeze for tungsten_kit::sim::SpaceExited
+impl core::marker::Send for tungsten_kit::sim::SpaceExited
+impl core::marker::Sync for tungsten_kit::sim::SpaceExited
+impl core::marker::Unpin for tungsten_kit::sim::SpaceExited
+impl core::marker::UnsafeUnpin for tungsten_kit::sim::SpaceExited
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::sim::SpaceExited
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::sim::SpaceExited
+pub struct tungsten_kit::sim::SpacesPlugin
+impl core::clone::Clone for tungsten_kit::sim::SpacesPlugin
+pub fn tungsten_kit::sim::SpacesPlugin::clone(&self) -> tungsten_kit::sim::SpacesPlugin
+impl core::default::Default for tungsten_kit::sim::SpacesPlugin
+pub fn tungsten_kit::sim::SpacesPlugin::default() -> tungsten_kit::sim::SpacesPlugin
+impl core::fmt::Debug for tungsten_kit::sim::SpacesPlugin
+pub fn tungsten_kit::sim::SpacesPlugin::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for tungsten_kit::sim::SpacesPlugin
+impl tungsten_core::schedule::Plugin for tungsten_kit::sim::SpacesPlugin
+pub fn tungsten_kit::sim::SpacesPlugin::build(&self, &mut tungsten_core::schedule::Schedule, &mut tungsten_core::ecs::world::World)
+impl core::marker::Freeze for tungsten_kit::sim::SpacesPlugin
+impl core::marker::Send for tungsten_kit::sim::SpacesPlugin
+impl core::marker::Sync for tungsten_kit::sim::SpacesPlugin
+impl core::marker::Unpin for tungsten_kit::sim::SpacesPlugin
+impl core::marker::UnsafeUnpin for tungsten_kit::sim::SpacesPlugin
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::sim::SpacesPlugin
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::sim::SpacesPlugin
 pub struct tungsten_kit::sim::Weather
 impl tungsten_kit::sim::Weather
 pub fn tungsten_kit::sim::Weather::period(&self) -> f32
@@ -4810,11 +4934,14 @@ impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::sim::Weather
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::sim::Weather
 pub const tungsten_kit::sim::SIM_CLOCK: &str
 pub const tungsten_kit::sim::SIM_PASS: &str
+pub const tungsten_kit::sim::SPACE_MEMBERSHIP: &str
 pub fn tungsten_kit::sim::add_delta(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, &str, f64) -> bool
 pub fn tungsten_kit::sim::changed(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity)
 pub fn tungsten_kit::sim::explain_rate(&tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, &str) -> core::option::Option<tungsten_kit::sim::RateRecord>
 pub fn tungsten_kit::sim::settle(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity)
 pub fn tungsten_kit::sim::settle_all(&mut tungsten_core::ecs::world::World)
+pub fn tungsten_kit::sim::space_at(&tungsten_core::ecs::world::World, glam::f32::vec2::Vec2) -> core::option::Option<tungsten_core::ecs::entity::Entity>
+pub fn tungsten_kit::sim::space_of(&tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity) -> core::option::Option<tungsten_core::ecs::entity::Entity>
 #[non_exhaustive] pub enum tungsten_kit::AbilityTarget
 pub tungsten_kit::AbilityTarget::Aim
 pub tungsten_kit::AbilityTarget::Itself

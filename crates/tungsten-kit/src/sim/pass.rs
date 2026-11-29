@@ -83,6 +83,10 @@ struct CompiledSource {
     capacity: Option<Box<str>>,
     /// A world stat it reads in place of the input.
     world: Option<Box<str>>,
+    /// A stat of the holder's space it reads in place of the input.
+    space: Option<(StatId, Box<str>)>,
+    /// The occupant count the space index keeps.
+    occupants: bool,
 }
 
 /// A declared line, compiled: its kind, its amount's input and curve, its
@@ -144,6 +148,10 @@ pub(crate) struct SimRuntime {
     pub(crate) warned: bool,
     /// Each holder a `wake` band entered on, with the world time.
     pub(crate) woke: Vec<(Entity, u64)>,
+    /// The holders an event marked at its time (a space by its
+    /// contributor, an occupant by its space), which the pass takes up in
+    /// the same step (redo 8.9).
+    pub(crate) marked: Vec<Entity>,
 }
 
 /// The most rounds of outputs one event runs at its own time (§5.3); the
@@ -220,19 +228,48 @@ fn compile(world: &World, name: &str, decl: &StatDecl) -> Compiled {
             curve: curve.clone(),
             capacity: None,
             world: None,
+            space: None,
+            occupants: false,
         },
         Source::Capacity { capacity, curve } => CompiledSource {
             input: Input::Number(1.0),
             curve: curve.clone(),
             capacity: Some(capacity.as_str().into()),
             world: None,
+            space: None,
+            occupants: false,
         },
         Source::World { stat, curve } => CompiledSource {
             input: Input::Number(0.0),
             curve: curve.clone(),
             capacity: None,
             world: Some(stat.as_str().into()),
+            space: None,
+            occupants: false,
         },
+        Source::Space { stat, curve } => CompiledSource {
+            input: Input::Number(0.0),
+            curve: curve.clone(),
+            capacity: None,
+            world: None,
+            space: Some((StatId::of(stat), stat.as_str().into())),
+            occupants: false,
+        },
+    });
+    // The index keeps a space's occupants: a declared `occupants` with no
+    // source of its own is derived from it, so its bands flip at the count's
+    // changes (redo 8.9).
+    let from = from.or_else(|| {
+        (name == crate::sim::spaces::OCCUPANTS && decl.dynamic.is_none()).then_some(
+            CompiledSource {
+                input: Input::Number(0.0),
+                curve: None,
+                capacity: None,
+                world: None,
+                space: None,
+                occupants: true,
+            },
+        )
     });
     let lines = decl
         .lines
@@ -430,8 +467,19 @@ fn run_event(world: &mut World, entity: Entity, t: u64, delta: Option<(StatId, f
         world.get_mut::<SimState>(entity).unwrap().seed = seed;
     }
     let previous = enter(world, entity, t);
+    let keeps = world.has::<crate::sim::spaces::Space>(entity);
     {
         let state = world.get_mut::<SimState>(entity).unwrap();
+        // A space keeps the spans its deferred occupants still read.
+        if keeps {
+            let older: Vec<HeldSpan> = state
+                .spans
+                .iter()
+                .filter(|held| held.span.t0 < t)
+                .cloned()
+                .collect();
+            state.kept.extend(older);
+        }
         for held in &mut state.spans {
             held.span.x0 = held.span.value_at(t);
             held.span.t0 = t;
@@ -490,8 +538,124 @@ fn run_event(world: &mut World, entity: Entity, t: u64, delta: Option<(StatId, f
             );
         }
     }
+    if keeps {
+        prune_kept(world, &mut state);
+    }
     *world.get_mut::<SimState>(entity).unwrap() = state;
     leave(world, previous);
+    // A contributor's lines follow its tags onto its space, and a space's
+    // event reaches its occupants, each at the event's time (§5.3).
+    if world.has::<crate::sim::spaces::Contributes>(entity)
+        && let Some(space) = crate::sim::spaces::contribute(world, entity)
+    {
+        mark_at(world, space, t);
+    }
+    if keeps {
+        for occupant in crate::sim::spaces::occupants_of(world, entity) {
+            mark_at(world, occupant, t);
+        }
+    }
+}
+
+/// Drops the kept spans no occupant deferred within the horizon still
+/// reads: each stat keeps the last span it held before the horizon's start
+/// and every one after.
+fn prune_kept(world: &World, state: &mut SimState) {
+    let (Some(now), Some(step)) = (
+        now_of(world),
+        world.get_resource::<SimClock>().map(SimClock::step_ms),
+    ) else {
+        return;
+    };
+    let horizon = world
+        .get_resource::<SimSettings>()
+        .map_or(64, |settings| settings.horizon);
+    let cutoff = now.saturating_sub(horizon.saturating_mul(step.max(1)));
+    state.kept.sort_by_key(|held| (held.id, held.span.t0));
+    let kept = std::mem::take(&mut state.kept);
+    let mut out: Vec<HeldSpan> = Vec::with_capacity(kept.len());
+    for held in kept {
+        // A later span before the cutoff replaces the one before it.
+        if let Some(last) = out.last()
+            && last.id == held.id
+            && held.span.t0 <= cutoff
+        {
+            out.pop();
+        }
+        out.push(held);
+    }
+    state.kept = out;
+}
+
+/// `space`'s stat `id` at world time `t` (redo 8.9): its span then, from
+/// the spans it keeps when it has moved on; a stat it does not simulate
+/// read from its [`Stats`]; `None` without the stat.
+fn space_value(world: &World, space: Entity, id: StatId, stat: &str, t: u64) -> Option<f64> {
+    if let Some(state) = world.get::<SimState>(space)
+        && let Some(span) = state.span_of(id)
+    {
+        if span.t0 <= t {
+            return Some(span.value_at(t));
+        }
+        let held = state
+            .kept
+            .iter()
+            .filter(|held| held.id == id && held.span.t0 <= t)
+            .max_by_key(|held| held.span.t0);
+        return Some(held.map_or(span.x0, |held| held.span.value_at(t)));
+    }
+    world
+        .get::<Stats>(space)
+        .and_then(|stats| stats.get(stat))
+        .map(f64::from)
+}
+
+/// What `from: { "space": stat }` reads on `entity` at `t`: the stat of its
+/// space (a space's parent's), the world's stat outdoors; 0 for a space
+/// without the stat.
+fn space_read(world: &World, entity: Entity, id: StatId, stat: &str, t: u64) -> f64 {
+    match crate::sim::spaces::read_space(world, entity) {
+        Some(space) => space_value(world, space, id, stat, t).unwrap_or(0.0),
+        None => crate::sim::weather::world_stat(world, stat, t).unwrap_or(0.0),
+    }
+}
+
+/// Whether the span `entity`'s `from: { "space" }` reads at `t` moves, so
+/// the holder samples it on the grid; `state` is the holder's, out of the
+/// World while its event runs.
+fn space_moves(world: &World, entity: Entity, state: &SimState, id: StatId, t: u64) -> bool {
+    let Some(space) = crate::sim::spaces::read_space_with(world, entity, state.space) else {
+        return false;
+    };
+    world
+        .get::<SimState>(space)
+        .and_then(|state| state.span_of(id))
+        .is_some_and(|span| span.t0 <= t && span.moving())
+}
+
+/// Marks `entity`'s pending change at world time `t`, from the pass: a
+/// space's contributor or a space's own event reaching it (redo 8.9); the
+/// pass takes it up in the same step. A holder not started takes no mark.
+pub(crate) fn mark_at(world: &mut World, entity: Entity, t: u64) {
+    let Some(state) = world.get_mut::<SimState>(entity) else {
+        return;
+    };
+    if !state.started {
+        return;
+    }
+    // Never before its own last event.
+    let last = state
+        .spans
+        .iter()
+        .map(|held| held.span.t0)
+        .chain(state.statuses.iter().map(|status| status.span.t0))
+        .max()
+        .unwrap_or(0);
+    let t = t.max(last);
+    state.pending = Some(state.pending.map_or(t, |pending| pending.min(t)));
+    if let Some(runtime) = world.get_resource_mut::<SimRuntime>() {
+        runtime.marked.push(entity);
+    }
 }
 
 /// Puts `entity` in process at `t`; the holder in process before, with its
@@ -767,6 +931,19 @@ fn next_event(world: &World, entity: Entity, state: &SimState, t: u64) -> u64 {
     if let Some(at) = crate::sim::weather::next_world_event(world, t) {
         next = next.min(at);
     }
+    // A stat that reads its space's moving span samples it on the grid.
+    if !grid
+        && let Some(table) = world.get_resource::<SimTable>()
+        && table.derived.iter().any(|&i| {
+            table.stats[i]
+                .from
+                .as_ref()
+                .and_then(|from| from.space.as_ref())
+                .is_some_and(|(id, _)| space_moves(world, entity, state, *id, t))
+        })
+    {
+        grid = true;
+    }
     if grid {
         let length = world
             .get_resource::<SimSettings>()
@@ -884,16 +1061,18 @@ fn derive(world: &mut World, entity: Entity, t: u64) {
             if stats.base_id(compiled.id).is_none() {
                 continue;
             }
-            let raw = match (&source.capacity, &source.world) {
-                (Some(capacity), _) => {
-                    crate::sim::body::capacity(world, entity, capacity, |serial| {
-                        crate::damage::effects::impairment(world, entity, serial)
-                    })
-                }
-                (None, Some(stat)) => {
-                    crate::sim::weather::world_stat(world, stat, t).unwrap_or(0.0)
-                }
-                (None, None) => read_input(stats, &read, &spans, source.input),
+            let raw = if let Some(capacity) = &source.capacity {
+                crate::sim::body::capacity(world, entity, capacity, |serial| {
+                    crate::damage::effects::impairment(world, entity, serial)
+                })
+            } else if let Some(stat) = &source.world {
+                crate::sim::weather::world_stat(world, stat, t).unwrap_or(0.0)
+            } else if let Some((id, stat)) = &source.space {
+                space_read(world, entity, *id, stat, t)
+            } else if source.occupants {
+                crate::sim::spaces::occupant_count(world, entity)
+            } else {
+                read_input(stats, &read, &spans, source.input)
             };
             let value = source
                 .curve
@@ -1630,22 +1809,38 @@ impl Pass {
             }
         }
         self.chosen.sort_unstable_by_key(|&(key, _)| key);
+        // One event at a time in world-time order, at one time by tier
+        // (contributors, spaces outer first, the rest) and save order, so a
+        // tier reads the one before it as it stood then (§5.3).
         loop {
-            let mut ran = false;
-            for i in 0..self.chosen.len() {
-                let entity = self.chosen[i].1;
-                let Some(state) = world.get::<SimState>(entity) else {
+            let mut next: Option<(u64, u32, (bool, u64), Entity)> = None;
+            for &(key, entity) in &self.chosen {
+                let Some(due) = world
+                    .get::<SimState>(entity)
+                    .and_then(SimState::due)
+                    .filter(|&due| due <= now)
+                else {
                     continue;
                 };
-                if let Some(due) = state.due()
-                    && due <= now
-                {
-                    run_event(world, entity, due, None);
-                    ran = true;
+                let tier = crate::sim::spaces::tier_of(world, entity);
+                if next.is_none_or(|(at, held, order, _)| (due, tier, key) < (at, held, order)) {
+                    next = Some((due, tier, key, entity));
                 }
             }
-            if !ran {
+            let Some((due, _, _, entity)) = next else {
                 break;
+            };
+            run_event(world, entity, due, None);
+            // A holder the event marked joins the step.
+            let marked = world
+                .get_resource_mut::<SimRuntime>()
+                .map(|runtime| std::mem::take(&mut runtime.marked))
+                .unwrap_or_default();
+            for entity in marked {
+                if !self.chosen.iter().any(|&(_, held)| held == entity) {
+                    let key = order_of(world).key(entity);
+                    self.chosen.push((key, entity));
+                }
             }
         }
     }

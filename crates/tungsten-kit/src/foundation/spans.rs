@@ -6,6 +6,7 @@
 //! inputs, are the sim's ([`crate::sim`]).
 
 use serde::{Deserialize, Serialize};
+use tungsten_core::Entity;
 
 use crate::foundation::stats::StatId;
 
@@ -307,6 +308,12 @@ pub struct SimState {
     pub(crate) seed: u64,
     /// Its keyed draws so far.
     pub(crate) draws: u64,
+    /// The space it is in, by membership; the outdoors' for none (redo
+    /// 8.9). A save holds it by reference.
+    pub(crate) space: Option<Entity>,
+    /// A space's spans before its last events, by stat and start, which an
+    /// occupant deferred within the horizon still reads.
+    pub(crate) kept: Vec<HeldSpan>,
 }
 
 impl SimState {
@@ -616,6 +623,60 @@ struct SimStateSave {
     seed: u64,
     #[serde(default)]
     draws: u64,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    kept: Vec<SpanSave>,
+}
+
+/// A kept span as a save writes it.
+fn kept_save(held: HeldSpan) -> SpanSave {
+    let bound = |value: f64| value.is_finite().then_some(value);
+    SpanSave {
+        stat: held.name.into_string(),
+        x0: held.span.x0,
+        t0: held.span.t0,
+        motion: match held.span.motion {
+            Motion::Rate(rate) => MotionSave::Rate(rate),
+            Motion::Toward { target, up, down } => MotionSave::Toward { target, up, down },
+            Motion::Approach { target, k } => MotionSave::Approach { target, k },
+        },
+        min: bound(held.span.min),
+        max: bound(held.span.max),
+    }
+}
+
+/// A kept span a save holds, its numbers finite and its bounds ordered.
+fn kept_load(span: SpanSave) -> Result<HeldSpan, String> {
+    if !crate::foundation::stats::valid_stat(&span.stat) {
+        return Err(format!("kept: `{}` is not a stat name", span.stat));
+    }
+    let motion = match span.motion {
+        MotionSave::Rate(rate) => Motion::Rate(rate),
+        MotionSave::Toward { target, up, down } => Motion::Toward { target, up, down },
+        MotionSave::Approach { target, k } => Motion::Approach { target, k },
+    };
+    let numbers = match motion {
+        Motion::Rate(rate) => [rate, 0.0, 0.0],
+        Motion::Toward { target, up, down } => [target, up, down],
+        Motion::Approach { target, k } => [target, k, 0.0],
+    };
+    let (min, max) = (
+        span.min.unwrap_or(f64::NEG_INFINITY),
+        span.max.unwrap_or(f64::INFINITY),
+    );
+    if !span.x0.is_finite() || numbers.iter().any(|n| !n.is_finite()) || min > max {
+        return Err(format!("kept: `{}` holds a number out of order", span.stat));
+    }
+    Ok(HeldSpan {
+        id: StatId::of(&span.stat),
+        name: span.stat.into_boxed_str(),
+        span: Span {
+            x0: span.x0,
+            t0: span.t0,
+            motion,
+            min,
+            max,
+        },
+    })
 }
 
 impl From<SimState> for SimStateSave {
@@ -679,6 +740,7 @@ impl From<SimState> for SimStateSave {
             pending: state.pending,
             seed: state.seed,
             draws: state.draws,
+            kept: state.kept.into_iter().map(kept_save).collect(),
         }
     }
 }
@@ -800,6 +862,12 @@ impl TryFrom<SimStateSave> for SimState {
             pending: save.pending,
             seed: save.seed,
             draws: save.draws,
+            space: None,
+            kept: save
+                .kept
+                .into_iter()
+                .map(kept_load)
+                .collect::<Result<_, _>>()?,
         })
     }
 }

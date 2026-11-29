@@ -7,7 +7,10 @@
 //! ([`settle`], [`add_delta`]) finds no holder.
 
 use serde::Deserialize;
-use tungsten_core::{MissingAsset, Plugin, PluginSet, Schedule, SpawnContext, World, system};
+use tungsten_core::save::{RefCodec, RefReader, RefWriter};
+use tungsten_core::{
+    MissingAsset, Plugin, PluginSet, SaveOptions, Schedule, SpawnContext, World, system,
+};
 
 use crate::foundation::describe::{
     Bound, ComponentDescription, FieldDescription, FieldType, RPG, TOP_DOWN, describe, round_trip,
@@ -20,6 +23,7 @@ pub(crate) mod clock;
 pub(crate) mod explain;
 pub(crate) mod outputs;
 pub(crate) mod pass;
+pub(crate) mod spaces;
 pub(crate) mod weather;
 
 pub use crate::foundation::spans::SimState;
@@ -27,6 +31,10 @@ pub use body::{Body, BodyPlan, BodyPlugin, HitSite};
 pub use clock::{Calendar, CalendarTime, SIM_CLOCK, SimClock};
 pub use explain::{BandAhead, InputRecord, RateRecord, explain_rate};
 pub use pass::{SIM_PASS, add_delta, changed, settle, settle_all};
+pub use spaces::{
+    Contributes, SPACE_MEMBERSHIP, Space, SpaceEntered, SpaceExited, SpaceShape, SpacesPlugin,
+    space_at, space_of,
+};
 pub use weather::Weather;
 
 /// The scene component a holder carries, and its save's name.
@@ -34,6 +42,9 @@ const SIM: &str = "sim";
 
 /// The restore hook that gives a loaded clock its calendar again.
 const RESTORE_HOOK: &str = "kit.sim_clock";
+
+/// The reference key a saved holder's space goes under.
+const SPACE_REF: &str = "space";
 
 /// The pass's settings, a World resource [`SimPlugin`] inserts.
 #[derive(Debug, Clone)]
@@ -72,7 +83,10 @@ impl SimPlugins {
     /// The sim's plugins, in order.
     #[must_use]
     pub fn set() -> PluginSet {
-        PluginSet::new().with(SimPlugin::new()).with(BodyPlugin)
+        PluginSet::new()
+            .with(SimPlugin::new())
+            .with(BodyPlugin)
+            .with(SpacesPlugin)
     }
 }
 
@@ -197,7 +211,27 @@ impl Plugin for SimPlugin {
         world.insert_resource(pass::SimRuntime::default());
         world.insert_resource(pass::SimTable::default());
         world.register_saved_resource::<SimClock>(clock::SIM_CLOCK_SAVE);
-        world.register_saved::<SimState>(SIM);
+        // A holder's space by reference (redo 8.9).
+        world.register_saved_with(
+            SIM,
+            SaveOptions::<SimState>::new().refs(RefCodec {
+                save: |state, out: &mut RefWriter<'_>| {
+                    if let Some(space) = state.space {
+                        out.put(SPACE_REF, space);
+                    }
+                },
+                load: |state, refs: &RefReader<'_>| {
+                    state.space = refs.first(SPACE_REF);
+                },
+                keys: |state| {
+                    state
+                        .space
+                        .map(|_| SPACE_REF.to_owned())
+                        .into_iter()
+                        .collect()
+                },
+            }),
+        );
         crate::foundation::curve::register_curves(world);
         weather::register_weather(world);
         clock::register_calendar(world);

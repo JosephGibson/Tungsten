@@ -990,6 +990,20 @@ impl Stats {
         })
     }
 
+    /// Each unscoped modifier under `source`, with its stat, in stat order:
+    /// what a contributor last put on its space (redo 8.9).
+    pub(crate) fn modifiers_from(&self, source: &str) -> Vec<(String, Modifier)> {
+        self.stats
+            .iter()
+            .flat_map(|stat| {
+                stat.modifiers
+                    .iter()
+                    .filter(|(from, _)| from == source)
+                    .map(|&(_, modifier)| (stat.name.to_string(), modifier))
+            })
+            .collect()
+    }
+
     /// Removes every modifier and kept line `source` gave, on every stat,
     /// and recomputes those stats; how many it removed.
     pub fn remove_modifiers(&mut self, source: &str) -> usize {
@@ -1172,6 +1186,12 @@ pub(crate) enum Source {
         stat: String,
         curve: Option<DataRef<Curve>>,
     },
+    /// A stat of the holder's space at the event's time: a space's parent's,
+    /// the outdoors' the world's.
+    Space {
+        stat: String,
+        curve: Option<DataRef<Curve>>,
+    },
 }
 
 impl Source {
@@ -1183,7 +1203,7 @@ impl Source {
     pub(crate) fn stat(&self) -> Option<&str> {
         match self {
             Source::Stat { stat, .. } => Some(stat),
-            Source::Capacity { .. } | Source::World { .. } => None,
+            Source::Capacity { .. } | Source::World { .. } | Source::Space { .. } => None,
         }
     }
 
@@ -1192,7 +1212,8 @@ impl Source {
         match self {
             Source::Stat { curve, .. }
             | Source::Capacity { curve, .. }
-            | Source::World { curve, .. } => curve.as_ref(),
+            | Source::World { curve, .. }
+            | Source::Space { curve, .. } => curve.as_ref(),
         }
     }
 }
@@ -1381,6 +1402,17 @@ impl TryFrom<BTreeMap<String, StatBoundsDef>> for StatBoundsList {
                 def.min.unwrap_or(f32::NEG_INFINITY),
                 def.max.unwrap_or(f32::INFINITY),
             ));
+            // A band sits on a stat the sim moves or derives, or on the
+            // occupants a space's index keeps (redo 8.9).
+            if !def.bands.is_empty()
+                && def.from.is_none()
+                && def.dynamic().is_none()
+                && name != crate::sim::spaces::OCCUPANTS
+            {
+                return Err(format!(
+                    "{name}.bands: a band sits on a dynamic or a derived stat (`rate`, `toward`, `approach` or `from`), or on a space's `occupants`"
+                ));
+            }
             out.insert(
                 name,
                 StatDecl {
@@ -1517,6 +1549,8 @@ struct FromDef {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     world: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    space: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     curve: Option<DataRef<Curve>>,
 }
 
@@ -1530,6 +1564,8 @@ struct FromFields {
     #[serde(default)]
     world: Option<String>,
     #[serde(default)]
+    space: Option<String>,
+    #[serde(default)]
     curve: Option<DataRef<Curve>>,
 }
 
@@ -1541,6 +1577,7 @@ impl TryFrom<FromFields> for FromDef {
             ("stat", &fields.stat),
             ("capacity", &fields.capacity),
             ("world", &fields.world),
+            ("space", &fields.space),
         ]
         .into_iter()
         .filter_map(|(field, name)| name.as_ref().map(|name| (field, name)))
@@ -1548,7 +1585,7 @@ impl TryFrom<FromFields> for FromDef {
         match named.as_slice() {
             [] => {
                 return Err(
-                    "a `from` names the `stat`, the `capacity` or the `world` stat it reads"
+                    "a `from` names the `stat`, the `capacity`, the `world` or the `space` stat it reads"
                         .to_string(),
                 );
             }
@@ -1559,13 +1596,16 @@ impl TryFrom<FromFields> for FromDef {
             }
             [_] => {}
             _ => {
-                return Err("a `from` names one of `stat`, `capacity` and `world`".to_string());
+                return Err(
+                    "a `from` names one of `stat`, `capacity`, `world` and `space`".to_string(),
+                );
             }
         }
         Ok(Self {
             stat: fields.stat,
             capacity: fields.capacity,
             world: fields.world,
+            space: fields.space,
             curve: fields.curve,
         })
     }
@@ -1574,19 +1614,26 @@ impl TryFrom<FromFields> for FromDef {
 impl FromDef {
     fn source(&self) -> Source {
         let curve = self.curve.clone();
-        match (&self.capacity, &self.world) {
-            (Some(capacity), _) => Source::Capacity {
+        if let Some(capacity) = &self.capacity {
+            Source::Capacity {
                 capacity: capacity.clone(),
                 curve,
-            },
-            (None, Some(stat)) => Source::World {
+            }
+        } else if let Some(stat) = &self.world {
+            Source::World {
                 stat: stat.clone(),
                 curve,
-            },
-            (None, None) => Source::Stat {
+            }
+        } else if let Some(stat) = &self.space {
+            Source::Space {
+                stat: stat.clone(),
+                curve,
+            }
+        } else {
+            Source::Stat {
                 stat: self.stat.clone().unwrap_or_default(),
                 curve,
-            },
+            }
         }
     }
 }
@@ -1883,12 +1930,6 @@ impl TryFrom<StatBoundsFields> for StatBoundsDef {
         }
         if fields.from.is_some() && dynamics.iter().any(|&set| set) {
             return Err("a stat takes one of `from`, `rate`, `toward` and `approach`".to_string());
-        }
-        if !fields.bands.is_empty() && fields.from.is_none() && !dynamics.iter().any(|&set| set) {
-            return Err(
-                "bands: a band sits on a dynamic or a derived stat (`rate`, `toward`, `approach` or `from`)"
-                    .to_string(),
-            );
         }
         for (i, line) in fields.lines.iter().enumerate() {
             line.declared().map_err(|e| format!("lines.{i}.{e}"))?;
@@ -2241,13 +2282,13 @@ impl Plugin for StatsPlugin {
             world,
             ComponentDescription::new(
                 STAT_FROM,
-                "A derived stat's source: another of the holder's stats read in its context, a capacity of its body or a world stat, through a curve (redo 8.9).",
+                "A derived stat's source: another of the holder's stats read in its context, a capacity of its body, a world stat or a stat of its space, through a curve (redo 8.9).",
             )
             .field(
                 FieldDescription::new(
                     "stat",
                     FieldType::Text,
-                    "the stat it reads, well-known or declared, no source of its own leading back; one of it, `capacity` and `world`",
+                    "the stat it reads, well-known or declared, no source of its own leading back; one of it, `capacity`, `world` and `space`",
                 )
                 .default("null"),
             )
@@ -2255,7 +2296,7 @@ impl Plugin for StatsPlugin {
                 FieldDescription::new(
                     "capacity",
                     FieldType::Text,
-                    "a capacity of the holder's body: 1 less each site's share times `min(1, impairment there)`, 1 without a body; one of it, `stat` and `world`",
+                    "a capacity of the holder's body: 1 less each site's share times `min(1, impairment there)`, 1 without a body; one of it, `stat`, `world` and `space`",
                 )
                 .default("null"),
             )
@@ -2263,7 +2304,15 @@ impl Plugin for StatsPlugin {
                 FieldDescription::new(
                     "world",
                     FieldType::Text,
-                    "a world stat at each of the holder's events, which take every world hour: `temperature`, `rain`, `wind`, `light` or one a weather line names; one of it, `stat` and `capacity`",
+                    "a world stat at each of the holder's events, which take every world hour: `temperature`, `rain`, `wind`, `light` or one a weather line names; one of it, `stat`, `capacity` and `space`",
+                )
+                .default("null"),
+            )
+            .field(
+                FieldDescription::new(
+                    "space",
+                    FieldType::Text,
+                    "a stat of the holder's space at each of its events: a space's parent's, the outdoors' the world's; a moving one sampled on the grid; one of it, `stat`, `capacity` and `world`",
                 )
                 .default("null"),
             )

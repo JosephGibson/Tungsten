@@ -1,0 +1,621 @@
+//! Spaces as kit tests (redo 8.9).
+
+use super::*;
+use serde_json::{Value, json};
+use tungsten_core::save::{capture_world, restore_world};
+use tungsten_core::{
+    CommandBuffer, DataRegistry, EventQueue, PrefabData, PrefabRegistry, Room, Stage, Tileset, Time,
+};
+
+use crate::damage::effects::EffectsPlugin;
+use crate::foundation::spans::Motion;
+use crate::foundation::stats::{StatBoundsList, StatId, StatsPlugin};
+use crate::foundation::tags::TagsPlugin;
+use crate::sim::{Calendar, SimClock, SimPlugin};
+
+const STEP: f32 = 1.0 / 60.0;
+const HOUR: u64 = 3_600_000;
+const MINUTE: u64 = 60_000;
+
+/// What a restored spawn takes, as a state's marker.
+#[derive(Debug, Clone, Copy)]
+struct Restored;
+
+/// The declarations the tests read: a space's temperature approaching its
+/// target at its exchange, the target its parent's temperature, its
+/// occupants crowded above 3, and a holder's felt temperature its space's.
+fn declarations() -> Value {
+    json!({
+        "temperature": { "min": -50, "max": 80, "approach": { "target": "temperature_target", "rate": "exchange" } },
+        "temperature_target": { "min": -50, "max": 80, "from": { "space": "temperature" } },
+        "exchange": { "min": 0, "max": 10 },
+        "occupants": { "min": 0, "max": 1000, "bands": [{ "above": 3, "grant": ["space.crowded"] }] },
+        "felt": { "min": -50, "max": 80, "from": { "space": "temperature" } },
+        "fuel": { "min": 0, "max": 10, "rate": "burn", "bands": [{ "below": 0, "grant": ["fire.out"] }] },
+        "burn": { "min": -10, "max": 10 }
+    })
+}
+
+/// A World with tags, stats, effects, the sim (`sim` its plugin) and the
+/// spaces, a world minute a step on a calendar of a constant 4 °C, the
+/// effects `in_enclosed` and `lit`.
+fn rig_with(sim: SimPlugin) -> (World, Schedule) {
+    let mut world = World::new();
+    world.insert_resource(Time::new());
+    world.insert_resource(CommandBuffer::new());
+    let mut schedule = Schedule::new();
+    TagsPlugin::new()
+        .with_tags([
+            "space.enclosed",
+            "space.crowded",
+            "in.enclosed",
+            "fire.lit",
+            "fire.out",
+        ])
+        .build(&mut schedule, &mut world);
+    StatsPlugin::new().build(&mut schedule, &mut world);
+    EffectsPlugin.build(&mut schedule, &mut world);
+    sim.with_calendar("days").build(&mut schedule, &mut world);
+    SpacesPlugin.build(&mut schedule, &mut world);
+    schedule.resolve().unwrap();
+    let calendar: Calendar = serde_json::from_value(json!({
+        "ratio": 3600, "seasons": [{ "name": "winter", "days": 30, "mean": 4 }]
+    }))
+    .unwrap();
+    let list: StatBoundsList = serde_json::from_value(declarations()).unwrap();
+    let data = world.resource_mut::<DataRegistry>();
+    data.insert("days", calendar);
+    data.insert("decl", list);
+    for (id, effect) in [
+        ("in_enclosed", json!({ "grant": ["in.enclosed"] })),
+        ("lit", json!({ "grant": ["fire.lit"] })),
+    ] {
+        let effect: Effect = serde_json::from_value(effect).unwrap();
+        world.resource_mut::<DataRegistry>().insert(id, effect);
+    }
+    (world, schedule)
+}
+
+fn rig() -> (World, Schedule) {
+    rig_with(SimPlugin::new())
+}
+
+fn step(world: &mut World, schedule: &mut Schedule) {
+    world.resource_mut::<Time>().advance_frame(STEP);
+    schedule.run_stage(Stage::FixedUpdate, world, |_, _| {});
+    let mut commands = world.remove_resource::<CommandBuffer>().unwrap();
+    world.flush_reusing(&mut commands);
+    world.insert_resource(commands);
+    world.flush_events();
+}
+
+fn now(world: &World) -> u64 {
+    world.resource::<SimClock>().now()
+}
+
+fn until(world: &mut World, schedule: &mut Schedule, t: u64) {
+    while now(world) < t {
+        step(world, schedule);
+    }
+}
+
+/// Stats bounded as the declarations bound them, as a scene's load does.
+fn stats(pairs: &[(&str, f32)]) -> Stats {
+    let declared = declarations();
+    let mut stats = Stats::new();
+    for &(name, value) in pairs {
+        stats = stats.with(name, value);
+        let bound = |key: &str| declared[name][key].as_f64().map(|v| v as f32);
+        if let (Some(min), Some(max)) = (bound("min"), bound("max")) {
+            stats = stats.with_bounds(name, min, max);
+        }
+    }
+    stats
+}
+
+/// A space of `rect` with `pairs` of stats and the occupant status
+/// `in_enclosed`.
+fn space(world: &mut World, rect: [f32; 4], pairs: &[(&str, f32)]) -> Entity {
+    let space =
+        Space::new(SpaceShape::Rect(rect)).with_occupant_statuses([DataRef::by_id("in_enclosed")]);
+    world.spawn_with((
+        space,
+        stats(pairs),
+        Tags::new(["space.enclosed"]),
+        SimState::new(),
+    ))
+}
+
+/// A holder at `at`, with a felt temperature, on a 0-minute phase.
+fn walker(world: &mut World, at: Vec2) -> Entity {
+    world.spawn_with((
+        Transform::from_position(at),
+        stats(&[("felt", 0.0)]),
+        Tags::new([] as [&str; 0]),
+        SimState::new().with_phase(0.0),
+    ))
+}
+
+fn put(world: &mut World, entity: Entity, at: Vec2) {
+    world.get_mut::<Transform>(entity).unwrap().position = at;
+}
+
+fn tagged(world: &World, entity: Entity, tag: &str) -> bool {
+    world.get::<Tags>(entity).is_some_and(|tags| tags.has(tag))
+}
+
+fn outdoors(world: &World) -> Entity {
+    world.resource::<SpaceIndex>().outdoors.unwrap()
+}
+
+#[test]
+fn the_space_component_checks_its_shape_stats_and_statuses() {
+    for (shape, ok) in [
+        (json!({ "rect": [0, 0, 64, 48] }), true),
+        (json!({ "rect": [0, 0, 0, 48] }), false),
+        (json!({ "polygon": [[0, 0], [10, 0], [0, 10]] }), true),
+        (json!({ "polygon": [[0, 0], [10, 0]] }), false),
+        (json!({ "place": "inn.hall" }), true),
+        (json!({ "place": "hall" }), false),
+    ] {
+        let shape: SpaceShape = serde_json::from_value(shape.clone()).unwrap();
+        assert_eq!(shape.check().is_ok(), ok, "{shape:?}");
+    }
+    assert!(
+        serde_json::from_value::<SpaceShape>(json!({ "rect": [0, 0, 1, 1], "place": "a.b" }))
+            .is_err()
+    );
+    assert!(serde_json::from_value::<SpaceShape>(json!({ "circle": 3 })).is_err());
+    let (world, _) = rig();
+    let def = |value: Value| -> SpaceDef { serde_json::from_value(value).unwrap() };
+    let good = def(json!({
+        "shape": { "rect": [0, 0, 64, 48] }, "tags": ["space.enclosed"],
+        "stats": { "temperature": 6, "exchange": 0.5 }, "occupant_statuses": ["in_enclosed"]
+    }));
+    assert!(check_space(&good, &world).is_ok());
+    for (bad, field) in [
+        (json!({ "shape": { "rect": [0, 0, -1, 48] } }), "shape"),
+        (
+            json!({ "shape": { "rect": [0, 0, 64, 48] }, "tags": ["space.nowhere"] }),
+            "tags.0",
+        ),
+        (
+            json!({ "shape": { "rect": [0, 0, 64, 48] }, "stats": { "Heat": 1 } }),
+            "stats.Heat",
+        ),
+        (
+            json!({ "shape": { "rect": [0, 0, 64, 48] }, "occupant_statuses": ["in_attic"] }),
+            "occupant_statuses.0",
+        ),
+    ] {
+        let error = check_space(&def(bad.clone()), &world).unwrap_err();
+        assert_eq!(error.field, field, "{bad}: {error:?}");
+    }
+    assert!(
+        serde_json::from_value::<SpaceDef>(
+            json!({ "shape": { "rect": [0, 0, 1, 1] }, "doors": 2 })
+        )
+        .is_err()
+    );
+    // A contribution's filter names declared tags.
+    let contributes: Contributes = serde_json::from_value(json!({
+        "lines": [{ "stat": "temperature_target", "modifier": { "add": 14 }, "while": { "all": ["fire.lit"] } }]
+    }))
+    .unwrap();
+    assert_eq!(contributes.len(), 1);
+    // The outdoors comes at the first pass, once.
+    let (mut world, mut schedule) = rig();
+    step(&mut world, &mut schedule);
+    step(&mut world, &mut schedule);
+    let outdoors: Vec<Entity> = world
+        .query::<(Entity, &Space)>()
+        .filter(|(_, space)| space.is_outdoors())
+        .map(|(entity, _)| entity)
+        .collect();
+    assert_eq!(outdoors.len(), 1);
+}
+
+#[test]
+fn space_at_finds_the_innermost_space_by_depth_area_and_id() {
+    let (mut world, mut schedule) = rig();
+    let hall = space(&mut world, [0.0, 0.0, 200.0, 200.0], &[]);
+    let closet = space(&mut world, [10.0, 10.0, 30.0, 30.0], &[]);
+    let east = space(&mut world, [100.0, 100.0, 40.0, 40.0], &[]);
+    let twin = space(&mut world, [100.0, 100.0, 40.0, 40.0], &[]);
+    let nook = space(&mut world, [110.0, 110.0, 10.0, 10.0], &[]);
+    let wedge = world.spawn_with((
+        Space::new(SpaceShape::Polygon(vec![
+            [300.0, 0.0],
+            [400.0, 0.0],
+            [300.0, 100.0],
+        ])),
+        Stats::new(),
+        Tags::new([] as [&str; 0]),
+        SimState::new(),
+    ));
+    step(&mut world, &mut schedule);
+    let at = |world: &World, x: f32, y: f32| space_at(world, Vec2::new(x, y));
+    assert_eq!(at(&world, 5.0, 5.0), Some(hall));
+    assert_eq!(at(&world, 20.0, 20.0), Some(closet), "deeper wins");
+    assert_eq!(
+        at(&world, 130.0, 130.0),
+        Some(east),
+        "an equal shape: the first by save order"
+    );
+    assert_eq!(at(&world, 115.0, 115.0), Some(nook), "the deepest");
+    assert_eq!(at(&world, 310.0, 10.0), Some(wedge));
+    assert_eq!(
+        at(&world, 390.0, 90.0),
+        Some(outdoors(&world)),
+        "outside the wedge's slope"
+    );
+    assert_eq!(at(&world, 199.9, 199.9), Some(hall));
+    assert_eq!(
+        at(&world, 200.0, 5.0),
+        Some(outdoors(&world)),
+        "the right edge is out"
+    );
+    // Parents: the closet's is the hall, the hall's the outdoors.
+    let index = world.resource::<SpaceIndex>();
+    assert_eq!(index.find(closet).unwrap().parent, Some(hall));
+    assert_eq!(
+        index.find(nook).unwrap().depth,
+        4,
+        "inside the hall and both equal rooms"
+    );
+    assert_eq!(index.find(hall).unwrap().parent, Some(outdoors(&world)));
+    let _ = twin;
+}
+
+#[test]
+fn membership_enters_and_leaves_without_a_body_and_applies_occupant_statuses() {
+    let (mut world, mut schedule) = rig();
+    let shack = space(&mut world, [0.0, 0.0, 64.0, 48.0], &[]);
+    let oda = walker(&mut world, Vec2::new(-20.0, 10.0));
+    step(&mut world, &mut schedule);
+    assert_eq!(space_of(&world, oda), Some(outdoors(&world)));
+    assert!(!tagged(&world, oda, "in.enclosed"));
+    put(&mut world, oda, Vec2::new(10.0, 10.0));
+    step(&mut world, &mut schedule);
+    assert_eq!(space_of(&world, oda), Some(shack));
+    assert!(
+        tagged(&world, oda, "in.enclosed"),
+        "the shack's occupant status"
+    );
+    let entered: Vec<SpaceEntered> = world
+        .resource::<EventQueue<SpaceEntered>>()
+        .iter()
+        .copied()
+        .collect();
+    assert!(entered.contains(&SpaceEntered {
+        entity: oda,
+        space: shack
+    }));
+    put(&mut world, oda, Vec2::new(80.0, 10.0));
+    step(&mut world, &mut schedule);
+    assert_eq!(space_of(&world, oda), Some(outdoors(&world)));
+    assert!(!tagged(&world, oda, "in.enclosed"), "ended on leaving");
+    let exited: Vec<SpaceExited> = world
+        .resource::<EventQueue<SpaceExited>>()
+        .iter()
+        .copied()
+        .collect();
+    assert!(exited.contains(&SpaceExited {
+        entity: oda,
+        space: shack
+    }));
+    assert!(!world.has::<tungsten_core::RigidBody>(oda), "no body");
+}
+
+#[test]
+fn crossing_an_edge_inside_one_cell_or_moving_a_space_changes_membership() {
+    let (mut world, mut schedule) = rig();
+    let shack = space(&mut world, [10.0, 10.0, 20.0, 20.0], &[]);
+    let oda = walker(&mut world, Vec2::new(31.0, 15.0));
+    step(&mut world, &mut schedule);
+    assert_eq!(space_of(&world, oda), Some(outdoors(&world)));
+    // Two pixels inside one 64-pixel cell: the exact shape decides.
+    put(&mut world, oda, Vec2::new(29.0, 15.0));
+    step(&mut world, &mut schedule);
+    assert_eq!(space_of(&world, oda), Some(shack));
+    // A space moved: every holder looks again, standing still.
+    world.get_mut::<Space>(shack).unwrap().shape =
+        Some(SpaceShape::Rect([100.0, 100.0, 20.0, 20.0]));
+    step(&mut world, &mut schedule);
+    assert_eq!(space_of(&world, oda), Some(outdoors(&world)));
+    world.get_mut::<Space>(shack).unwrap().shape = Some(SpaceShape::Rect([20.0, 0.0, 20.0, 40.0]));
+    step(&mut world, &mut schedule);
+    assert_eq!(space_of(&world, oda), Some(shack));
+    // A space gone: its holders are outdoors.
+    world.despawn(shack);
+    step(&mut world, &mut schedule);
+    assert_eq!(space_of(&world, oda), Some(outdoors(&world)));
+}
+
+#[test]
+fn occupants_count_and_their_bands_grant_crowded() {
+    let (mut world, mut schedule) = rig();
+    let inn = space(&mut world, [0.0, 0.0, 100.0, 100.0], &[("occupants", 0.0)]);
+    let guests: Vec<Entity> = (0..4)
+        .map(|i| walker(&mut world, Vec2::new(200.0 + i as f32, 0.0)))
+        .collect();
+    step(&mut world, &mut schedule);
+    let count = |world: &World| world.get::<Stats>(inn).unwrap().base("occupants").unwrap();
+    for (i, &guest) in guests.iter().enumerate() {
+        put(&mut world, guest, Vec2::new(10.0 + i as f32, 10.0));
+        step(&mut world, &mut schedule);
+        step(&mut world, &mut schedule);
+        assert_eq!(count(&world), (i + 1) as f32);
+        assert_eq!(
+            tagged(&world, inn, "space.crowded"),
+            i + 1 >= 3,
+            "{} inside",
+            i + 1
+        );
+    }
+    // One leaves: 3 still crowded, 2 not.
+    put(&mut world, guests[0], Vec2::new(500.0, 0.0));
+    step(&mut world, &mut schedule);
+    step(&mut world, &mut schedule);
+    assert_eq!(count(&world), 3.0);
+    assert!(tagged(&world, inn, "space.crowded"));
+    world.despawn(guests[1]);
+    step(&mut world, &mut schedule);
+    step(&mut world, &mut schedule);
+    assert_eq!(count(&world), 2.0);
+    assert!(!tagged(&world, inn, "space.crowded"));
+}
+
+/// A stove at `at`, with `fuel` burning a fuel an hour and its line on its
+/// space's target while it is lit and not out.
+fn stove(world: &mut World, at: Vec2, fuel: f32) -> Entity {
+    let contributes: Contributes = serde_json::from_value(json!({
+        "lines": [{ "stat": "temperature_target", "modifier": { "add": 14 },
+                    "while": { "all": ["fire.lit"], "none": ["fire.out"] } }]
+    }))
+    .unwrap();
+    world.spawn_with((
+        Transform::from_position(at),
+        contributes,
+        stats(&[("fuel", fuel), ("burn", -1.0)]),
+        Tags::new([] as [&str; 0]),
+        SimState::new().with_phase(0.0),
+    ))
+}
+
+/// `entity`'s span of `stat`.
+fn span(world: &World, entity: Entity, stat: &str) -> crate::foundation::spans::Span {
+    *world
+        .get::<SimState>(entity)
+        .unwrap()
+        .span_of(StatId::of(stat))
+        .unwrap()
+}
+
+#[test]
+fn a_spaces_temperature_approaches_its_parents_with_contributions() {
+    let (mut world, mut schedule) = rig();
+    let shack = space(
+        &mut world,
+        [0.0, 0.0, 100.0, 100.0],
+        &[
+            ("temperature", 6.0),
+            ("temperature_target", 0.0),
+            ("exchange", 0.5),
+        ],
+    );
+    let closet = space(
+        &mut world,
+        [10.0, 10.0, 20.0, 20.0],
+        &[
+            ("temperature", 10.0),
+            ("temperature_target", 0.0),
+            ("exchange", 1.0),
+        ],
+    );
+    let heater = stove(&mut world, Vec2::new(60.0, 60.0), 10.0);
+    step(&mut world, &mut schedule);
+    // The shack approaches the outdoors' 4 °C at 0.5 an hour.
+    until(&mut world, &mut schedule, HOUR);
+    step(&mut world, &mut schedule);
+    let at_hour = span(&world, shack, "temperature").value_at(HOUR);
+    assert!(
+        (at_hour - (4.0 + 2.0 * (-0.5_f64).exp())).abs() < 1e-9,
+        "{at_hour}"
+    );
+    // The closet approaches the shack's moving temperature on the grid.
+    let closet_span = span(&world, closet, "temperature");
+    assert_eq!(closet_span.t0 % (15 * MINUTE), 0, "a grid point");
+    assert!(
+        matches!(closet_span.motion, Motion::Approach { target, .. } if (target - span(&world, shack, "temperature").value_at(closet_span.t0)).abs() < 1e-9)
+    );
+    // The stove lit: its line on the shack's target from that minute.
+    EffectRequest::new(heater, DataRef::by_id("lit")).apply(&mut world);
+    let lit_at = now(&world);
+    step(&mut world, &mut schedule);
+    let shack_span = span(&world, shack, "temperature");
+    assert_eq!(shack_span.t0, lit_at);
+    assert!(
+        matches!(shack_span.motion, Motion::Approach { target, .. } if target == 18.0),
+        "{shack_span:?}"
+    );
+    assert_eq!(
+        world.get::<Stats>(shack).unwrap().get("temperature_target"),
+        Some(18.0)
+    );
+}
+
+#[test]
+fn a_contributors_band_reaches_its_space_at_the_crossings_time() {
+    let (mut world, mut schedule) = rig();
+    let shack = space(
+        &mut world,
+        [0.0, 0.0, 100.0, 100.0],
+        &[
+            ("temperature", 6.0),
+            ("temperature_target", 0.0),
+            ("exchange", 0.5),
+        ],
+    );
+    let heater = stove(&mut world, Vec2::new(50.0, 50.0), 3.0);
+    step(&mut world, &mut schedule);
+    EffectRequest::new(heater, DataRef::by_id("lit")).apply(&mut world);
+    step(&mut world, &mut schedule);
+    assert_eq!(
+        world.get::<Stats>(shack).unwrap().get("temperature_target"),
+        Some(18.0)
+    );
+    // The fuel, 3 burning 1 an hour from its start at 0, is out at 3:00;
+    // the shack's target drops then, not at the next step.
+    until(&mut world, &mut schedule, 3 * HOUR + 5 * MINUTE);
+    assert!(tagged(&world, heater, "fire.out"));
+    let shack_span = span(&world, shack, "temperature");
+    assert_eq!(shack_span.t0, 3 * HOUR, "the crossing's time");
+    assert!(
+        matches!(shack_span.motion, Motion::Approach { target, .. } if target == 4.0),
+        "{shack_span:?}"
+    );
+    assert_eq!(
+        world.get::<Stats>(shack).unwrap().get("temperature_target"),
+        Some(4.0)
+    );
+}
+
+#[test]
+fn a_deferred_occupant_reads_its_spaces_kept_spans() {
+    // One World a holder a step, one with every holder each step: the
+    // occupants read the shack at their own events' times either way.
+    let run = |sim: SimPlugin| {
+        let (mut world, mut schedule) = rig_with(sim);
+        let shack = space(
+            &mut world,
+            [0.0, 0.0, 100.0, 100.0],
+            &[
+                ("temperature", 20.0),
+                ("temperature_target", 0.0),
+                ("exchange", 2.0),
+            ],
+        );
+        let heater = stove(&mut world, Vec2::new(90.0, 90.0), 10.0);
+        let guests: Vec<Entity> = (0..3)
+            .map(|i| walker(&mut world, Vec2::new(10.0 + 10.0 * i as f32, 10.0)))
+            .collect();
+        step(&mut world, &mut schedule);
+        until(&mut world, &mut schedule, 40 * MINUTE);
+        EffectRequest::new(heater, DataRef::by_id("lit")).apply(&mut world);
+        until(&mut world, &mut schedule, 3 * HOUR);
+        crate::sim::settle_all(&mut world);
+        let felt: Vec<(u64, u64)> = guests
+            .iter()
+            .map(|&guest| {
+                let held = span(&world, guest, "felt");
+                (held.t0, held.x0.to_bits())
+            })
+            .collect();
+        let kept = world.get::<SimState>(shack).unwrap().kept.len();
+        (felt, kept, span(&world, shack, "temperature"))
+    };
+    let (prompt, _, shack) = run(SimPlugin::new());
+    let (deferred, kept, deferred_shack) = run(SimPlugin::new().with_budget(1));
+    assert_eq!(deferred, prompt, "the same felt temperatures, bit for bit");
+    assert_eq!(deferred_shack, shack);
+    assert!(kept > 0, "the shack kept spans for them");
+}
+
+#[test]
+fn a_room_objects_space_takes_its_places_rect() {
+    let (mut world, mut schedule) = rig();
+    let mut prefabs = PrefabRegistry::new();
+    let anchor: PrefabData = serde_json::from_value(json!({ "tag": "hall_anchor" })).unwrap();
+    prefabs.insert("hall_anchor".to_string(), anchor);
+    world.insert_resource(prefabs);
+    let mut rooms = RoomRegistry::new();
+    rooms.insert_tileset(
+        "cave",
+        Tileset::from_json(r#"{ "version": 1, "tiles": [{ "sprite": "rock" }] }"#).unwrap(),
+    );
+    let room = Room::from_json(
+        r#"{ "version": 1, "cell": [16, 16], "size": [8, 8], "tileset": "cave",
+             "layers": [{ "name": "art" }],
+             "objects": [{ "id": "anchor", "prefab": "hall_anchor", "at": [2, 2],
+                           "set": { "space": { "shape": { "place": "inn.hall" }, "tags": ["space.enclosed"] } } }],
+             "places": [{ "id": "hall", "rect": [1, 1, 4, 3] }] }"#,
+    )
+    .unwrap();
+    world.insert_resource(rooms);
+    world.insert_room("inn", room).unwrap();
+    world
+        .spawn_room("inn", Vec2::new(100.0, 200.0), &(Restored,))
+        .unwrap();
+    let mut commands = world.remove_resource::<CommandBuffer>().unwrap();
+    world.flush_reusing(&mut commands);
+    world.insert_resource(commands);
+    step(&mut world, &mut schedule);
+    let hall = world
+        .query::<(Entity, &Space)>()
+        .find(|(_, space)| !space.is_outdoors())
+        .map(|(entity, _)| entity)
+        .unwrap();
+    assert!(tagged(&world, hall, "space.enclosed"));
+    // The place's cells 1..5 by 1..4 of 16 pixels, from the room's origin.
+    assert_eq!(space_at(&world, Vec2::new(116.0, 216.0)), Some(hall));
+    assert_eq!(space_at(&world, Vec2::new(179.0, 263.0)), Some(hall));
+    assert_eq!(
+        space_at(&world, Vec2::new(180.0, 240.0)),
+        Some(outdoors(&world))
+    );
+    assert_eq!(
+        space_at(&world, Vec2::new(115.0, 240.0)),
+        Some(outdoors(&world))
+    );
+}
+
+#[test]
+fn spaces_and_memberships_survive_a_save() {
+    let build = || {
+        let (mut world, schedule) = rig();
+        let shack = space(
+            &mut world,
+            [0.0, 0.0, 100.0, 100.0],
+            &[
+                ("temperature", 6.0),
+                ("temperature_target", 0.0),
+                ("exchange", 0.5),
+                ("occupants", 0.0),
+            ],
+        );
+        let oda = walker(&mut world, Vec2::new(10.0, 10.0));
+        tungsten_core::save::name(&mut world, shack, None, "shack").unwrap();
+        tungsten_core::save::name(&mut world, oda, None, "oda").unwrap();
+        (world, schedule, shack, oda)
+    };
+    let (mut world, mut schedule, shack, oda) = build();
+    until(&mut world, &mut schedule, 2 * HOUR + 7 * MINUTE);
+    assert_eq!(space_of(&world, oda), Some(shack));
+    let saved = capture_world(&world).unwrap();
+    let (mut loaded, mut loaded_schedule, shack_b, oda_b) = build();
+    restore_world(&mut loaded, &saved, &(Restored,)).unwrap();
+    assert_eq!(
+        space_of(&loaded, oda_b),
+        Some(shack_b),
+        "its space by reference"
+    );
+    assert_eq!(loaded.get::<Space>(shack_b), world.get::<Space>(shack));
+    assert_eq!(
+        loaded.get::<SimState>(shack_b).unwrap().kept,
+        world.get::<SimState>(shack).unwrap().kept
+    );
+    assert!(tagged(&loaded, oda_b, "in.enclosed"));
+    // Both run on alike.
+    until(&mut world, &mut schedule, 4 * HOUR);
+    until(&mut loaded, &mut loaded_schedule, 4 * HOUR);
+    assert_eq!(span(&loaded, oda_b, "felt"), span(&world, oda, "felt"));
+    assert_eq!(
+        span(&loaded, shack_b, "temperature"),
+        span(&world, shack, "temperature")
+    );
+    assert_eq!(
+        loaded.get::<Stats>(shack_b).unwrap().base("occupants"),
+        Some(1.0)
+    );
+}
