@@ -1340,3 +1340,80 @@ fn band_memberships_inside_a_gap_survive_a_save() {
     assert!(!state(&world, entity).holds_band("food", 0));
     assert!(!loaded.get::<Tags>(back).unwrap().has("status.cold"));
 }
+
+#[test]
+fn the_solve_maps_in_index_order_and_a_small_round_runs_serially() {
+    use tungsten_core::SystemWorkers;
+    // A hundred holders' solves: stops, crossings both ways and fixed
+    // times, each item its own.
+    let items: Vec<Solve> = (0..100_u64)
+        .map(|i| {
+            let x = i as f64 / 100.0;
+            let falling = Span::new(1.0 - x, i * 1_000, Motion::Rate(-0.5 - x), 0.0, 1.0);
+            let rising = Span::new(
+                x,
+                i * 1_000,
+                Motion::Approach {
+                    target: 2.0,
+                    k: 0.8,
+                },
+                f64::NEG_INFINITY,
+                f64::INFINITY,
+            );
+            Solve {
+                stops: vec![falling],
+                crossings: vec![(rising, 1.5, true, false), (falling, 0.25, false, true)],
+                fixed: if i % 7 == 0 {
+                    i * 1_000 + 60_000
+                } else {
+                    NEVER
+                },
+            }
+        })
+        .collect();
+    let mut serial = Vec::new();
+    solve_range(&items, 0..items.len(), &mut serial);
+    assert_eq!(serial.len(), 100);
+    assert_eq!(serial[0], items[0].fixed, "the fixed time first");
+    // Forked in chunks of one on three workers: the same, in index order.
+    let mut forced = SystemWorkers::forced(3, 1);
+    assert!(forced.forks(items.len(), ROUND_CHUNK, ROUND_MIN));
+    let mut out = Vec::new();
+    let items = forced.map(items, 100, ROUND_CHUNK, ROUND_MIN, &mut out, solve_range);
+    assert_eq!(out, serial);
+    // A round below the minimum stays serial; one at it forks.
+    let workers = SystemWorkers::new(4);
+    assert!(!workers.forks(ROUND_MIN - 1, ROUND_CHUNK, ROUND_MIN));
+    assert!(workers.forks(ROUND_MIN, ROUND_CHUNK, ROUND_MIN));
+    assert!(
+        !SystemWorkers::new(1).forks(ROUND_MIN * 4, ROUND_CHUNK, ROUND_MIN),
+        "one worker never forks"
+    );
+    // The pass gives one result with workers forced or none.
+    let run = |workers: Option<SystemWorkers>| {
+        let (mut world, mut schedule) = rig();
+        if let Some(workers) = workers {
+            world.insert_resource(workers);
+        }
+        let holders: Vec<Entity> = (0..8)
+            .map(|i| {
+                world.spawn_with((
+                    stats(&[
+                        ("food", 1.0 - 0.05 * i as f32),
+                        ("food_rate", -0.25 - 0.01 * i as f32),
+                    ]),
+                    SimState::new().with_phase(i as f32 * 3.0),
+                ))
+            })
+            .collect();
+        steps(&mut world, &mut schedule, 400);
+        holders
+            .iter()
+            .map(|&entity| world.get::<SimState>(entity).unwrap().clone())
+            .collect::<Vec<_>>()
+    };
+    let alone = run(None);
+    assert_eq!(run(Some(SystemWorkers::forced(2, 1))), alone);
+    assert_eq!(run(Some(SystemWorkers::forced(6, 1))), alone);
+    drop(items);
+}

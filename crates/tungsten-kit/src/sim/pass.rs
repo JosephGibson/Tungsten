@@ -457,6 +457,19 @@ fn seed_of(world: &mut World, entity: Entity) -> u64 {
 /// its stat's base. The holder is in process throughout, so the outputs'
 /// own changes settle and mark nothing.
 pub(crate) fn run_event(world: &mut World, entity: Entity, t: u64, delta: Option<(StatId, f64)>) {
+    run_event_into(world, entity, t, delta, None);
+}
+
+/// [`run_event`], its next event's solve gathered into `batch` when given
+/// (its `next` left at [`NEVER`] until the round's solves scatter), else
+/// solved at once.
+fn run_event_into(
+    world: &mut World,
+    entity: Entity,
+    t: u64,
+    delta: Option<(StatId, f64)>,
+    batch: Option<&mut Vec<Solve>>,
+) {
     let Some(state) = world.get_mut::<SimState>(entity) else {
         return;
     };
@@ -524,7 +537,15 @@ pub(crate) fn run_event(world: &mut World, entity: Entity, t: u64, delta: Option
             stats.set_base_id(held.id, held.span.x0 as f32);
         }
     }
-    state.next = next_event(world, entity, &state, t);
+    match batch {
+        Some(batch) => {
+            let mut item = Solve::default();
+            gather_into(world, entity, &state, t, &mut item);
+            batch.push(item);
+            state.next = NEVER;
+        }
+        None => state.next = next_event(world, entity, &state, t),
+    }
     if state.pending.is_some_and(|pending| pending <= t) {
         state.pending = None;
     }
@@ -850,16 +871,58 @@ fn refresh_statuses(world: &mut World, entity: Entity, t: u64) {
     }
 }
 
+/// What one holder's next event is solved from (redo 8.9's §2.11),
+/// gathered on the main thread right after its event: the spans whose
+/// stops it reaches, the levels its spans cross (each the span, the
+/// level, rising, strict) and the times already fixed (status ends, the
+/// world's next event, the grid point). [`solve`] reads it alone.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Solve {
+    stops: Vec<Span>,
+    crossings: Vec<(Span, f64, bool, bool)>,
+    fixed: u64,
+}
+
+/// The world time of a holder's next event from what [`gather_into`]
+/// gathered: the earliest stop, crossing and fixed time; pure, so the
+/// pass solves its rounds on the system workers in index order.
+pub(crate) fn solve(item: &Solve) -> u64 {
+    let stops = item
+        .stops
+        .iter()
+        .filter_map(|span| span.limit().map(|(at, _)| at));
+    let crossings = item
+        .crossings
+        .iter()
+        .filter_map(|&(span, level, rising, strict)| span.crossing(level, rising, strict));
+    stops.chain(crossings).fold(item.fixed, u64::min)
+}
+
+/// Solves each item of `items[range]` into `out`, in index order: the
+/// pass's map on the system workers.
+#[allow(
+    clippy::ptr_arg,
+    reason = "`workers::map` hands the owned round it moves in by reference"
+)]
+pub(crate) fn solve_range(items: &Vec<Solve>, range: std::ops::Range<usize>, out: &mut Vec<u64>) {
+    out.extend(items[range].iter().map(solve));
+}
+
 /// The world time of `entity`'s next event after `t`: the earliest of its
 /// stats' stops, its sim statuses' stops, ends and band crossings, and the
 /// resample grid while a sim status whose lines follow its intensity moves.
 fn next_event(world: &World, entity: Entity, state: &SimState, t: u64) -> u64 {
-    let mut next = state
-        .spans
-        .iter()
-        .filter_map(|held| held.span.limit().map(|(at, _)| at))
-        .min()
-        .unwrap_or(NEVER);
+    let mut item = Solve::default();
+    gather_into(world, entity, state, t, &mut item);
+    solve(&item)
+}
+
+/// What `entity`'s next event after `t` is solved from, into `item`.
+fn gather_into(world: &World, entity: Entity, state: &SimState, t: u64, item: &mut Solve) {
+    item.stops.clear();
+    item.crossings.clear();
+    item.stops.extend(state.spans.iter().map(|held| held.span));
+    let mut next = NEVER;
     let effects = world.get::<Effects>(entity);
     let mut grid = false;
     // A dynamic stat's bands flip where its span crosses their levels; a
@@ -875,15 +938,16 @@ fn next_event(world: &World, entity: Entity, state: &SimState, t: u64) -> u64 {
             };
             let mask = state.band_mask(held.id);
             for (band, spec) in compiled.bands.iter().enumerate() {
-                let crossing = if mask & (1 << band) != 0 {
-                    held.span
-                        .crossing(f64::from(spec.exit_level()), spec.below, true)
+                if mask & (1 << band) != 0 {
+                    item.crossings.push((
+                        held.span,
+                        f64::from(spec.exit_level()),
+                        spec.below,
+                        true,
+                    ));
                 } else {
-                    held.span
-                        .crossing(f64::from(spec.level), !spec.below, false)
-                };
-                if let Some(at) = crossing {
-                    next = next.min(at);
+                    item.crossings
+                        .push((held.span, f64::from(spec.level), !spec.below, false));
                 }
             }
             if motion
@@ -898,9 +962,7 @@ fn next_event(world: &World, entity: Entity, state: &SimState, t: u64) -> u64 {
         }
     }
     for status in &state.statuses {
-        if let Some((at, _)) = status.span.limit() {
-            next = next.min(at);
-        }
+        item.stops.push(status.span);
         next = next.min(status.end);
         let Some(instance) =
             effects.and_then(|effects| effects.instances().find(|i| i.serial() == status.serial))
@@ -913,15 +975,11 @@ fn next_event(world: &World, entity: Entity, state: &SimState, t: u64) -> u64 {
         let held = instance.bands_held();
         if held < effect.band_count() {
             let level = status.level(held, effect.band_level(held).0);
-            if let Some(at) = status.span.crossing(level, true, false) {
-                next = next.min(at);
-            }
+            item.crossings.push((status.span, level, true, false));
         }
         if let Some(band) = held.checked_sub(1) {
             let level = status.level(band, effect.band_level(band).0);
-            if let Some(at) = status.span.crossing(level, false, true) {
-                next = next.min(at);
-            }
+            item.crossings.push((status.span, level, false, true));
         }
         if status.span.moving() && effect.scales_modifiers() && effect.has_lines() {
             grid = true;
@@ -957,7 +1015,7 @@ fn next_event(world: &World, entity: Entity, state: &SimState, t: u64) -> u64 {
         };
         next = next.min(point);
     }
-    next
+    item.fixed = next;
 }
 
 /// `state`'s dynamic spans brought to the table and the holder's [`Stats`]
@@ -1755,7 +1813,20 @@ pub(crate) fn mark_each(world: &mut World, holders: &[Entity]) {
 pub(crate) struct Pass {
     due: Vec<(u64, (bool, u64), Entity)>,
     chosen: Vec<((bool, u64), Entity)>,
+    /// A round's holders, their solves and the next events solved, kept so
+    /// a warm step allocates little.
+    round: Vec<(RoundOrder, Entity)>,
+    solves: Vec<Solve>,
+    solved: Vec<u64>,
 }
+
+/// A holder's place in a round: its tier, then its save order.
+type RoundOrder = (u32, (bool, u64));
+
+/// A round's solves map on the system workers in chunks of this many, and
+/// a round of fewer than [`ROUND_MIN`] stays serial (redo 8.9's §2.11).
+pub(crate) const ROUND_CHUNK: usize = 16;
+pub(crate) const ROUND_MIN: usize = 64;
 
 impl Pass {
     /// Processes the holders due by now (§5.4): at most the budget a step,
@@ -1809,37 +1880,58 @@ impl Pass {
             }
         }
         self.chosen.sort_unstable_by_key(|&(key, _)| key);
-        // One event at a time in world-time order, at one time by tier
-        // (contributors, spaces outer first, the rest) and save order, so a
-        // tier reads the one before it as it stood then (§5.3).
-        loop {
-            let mut next: Option<(u64, u32, (bool, u64), Entity)> = None;
+        // In rounds by world time: each round the holders due at its time,
+        // by tier (contributors, spaces outer first, the rest) and save
+        // order, each event's serial half at once, so a tier reads the one
+        // before it as it stood then (§5.3); then the round's next events
+        // solved together on the system workers and scattered in index
+        // order, so every worker count gives the serial run's.
+        while let Some(at) = self
+            .chosen
+            .iter()
+            .filter_map(|&(_, entity)| world.get::<SimState>(entity).and_then(SimState::due))
+            .filter(|&due| due <= now)
+            .min()
+        {
+            self.round.clear();
             for &(key, entity) in &self.chosen {
-                let Some(due) = world
-                    .get::<SimState>(entity)
-                    .and_then(SimState::due)
-                    .filter(|&due| due <= now)
-                else {
-                    continue;
-                };
-                let tier = crate::sim::spaces::tier_of(world, entity);
-                if next.is_none_or(|(at, held, order, _)| (due, tier, key) < (at, held, order)) {
-                    next = Some((due, tier, key, entity));
+                if world.get::<SimState>(entity).and_then(SimState::due) == Some(at) {
+                    let tier = crate::sim::spaces::tier_of(world, entity);
+                    self.round.push(((tier, key), entity));
                 }
             }
-            let Some((due, _, _, entity)) = next else {
-                break;
-            };
-            run_event(world, entity, due, None);
-            // A holder the event marked joins the step.
-            let marked = world
-                .get_resource_mut::<SimRuntime>()
-                .map(|runtime| std::mem::take(&mut runtime.marked))
-                .unwrap_or_default();
-            for entity in marked {
-                if !self.chosen.iter().any(|&(_, held)| held == entity) {
-                    let key = order_of(world).key(entity);
-                    self.chosen.push((key, entity));
+            self.round.sort_unstable_by_key(|&(order, _)| order);
+            self.solves.clear();
+            for i in 0..self.round.len() {
+                let entity = self.round[i].1;
+                run_event_into(world, entity, at, None, Some(&mut self.solves));
+                // A holder the event marked joins the step.
+                let marked = world
+                    .get_resource_mut::<SimRuntime>()
+                    .map(|runtime| std::mem::take(&mut runtime.marked))
+                    .unwrap_or_default();
+                for entity in marked {
+                    if !self.chosen.iter().any(|&(_, held)| held == entity) {
+                        let key = order_of(world).key(entity);
+                        self.chosen.push((key, entity));
+                    }
+                }
+            }
+            let solves = std::mem::take(&mut self.solves);
+            self.solved.clear();
+            let len = solves.len();
+            self.solves = tungsten_core::workers::map(
+                world,
+                solves,
+                len,
+                ROUND_CHUNK,
+                ROUND_MIN,
+                &mut self.solved,
+                solve_range,
+            );
+            for (&(_, entity), &next) in self.round.iter().zip(&self.solved) {
+                if let Some(state) = world.get_mut::<SimState>(entity) {
+                    state.next = next;
                 }
             }
         }

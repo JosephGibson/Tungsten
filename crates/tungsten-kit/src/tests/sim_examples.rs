@@ -982,3 +982,216 @@ fn a_skip_and_a_live_night_at_1x_give_bit_identical_stats() {
         intensities(&live, live_pell)
     );
 }
+
+/// A holder as the worker counts compare it: its slot, state, stats and
+/// statuses, each span's value and each intensity by its bits.
+type Census = (
+    u32,
+    SimState,
+    Option<Stats>,
+    Option<Effects>,
+    Vec<u64>,
+    Vec<Option<u32>>,
+);
+
+/// Every holder of `world` with its state, stats and statuses, for a
+/// comparison across worker counts: each span's numbers and each
+/// intensity by its bits beside.
+fn census(world: &World) -> Vec<Census> {
+    let mut holders: Vec<Census> = world
+        .query::<(Entity, &SimState)>()
+        .map(|(entity, state)| {
+            let bits = state
+                .spans
+                .iter()
+                .map(|held| held.span.x0.to_bits())
+                .collect();
+            let effects = world.get::<Effects>(entity).cloned();
+            let intensities = effects
+                .as_ref()
+                .map(|effects| {
+                    effects
+                        .instances()
+                        .map(|i| i.intensity().map(f32::to_bits))
+                        .collect()
+                })
+                .unwrap_or_default();
+            (
+                entity.id(),
+                state.clone(),
+                world.get::<Stats>(entity).cloned(),
+                effects,
+                bits,
+                intensities,
+            )
+        })
+        .collect();
+    holders.sort_by_key(|holder| holder.0);
+    holders
+}
+
+/// §10.1's night for 24 Pells, phases spread, on `workers`, to 08:00.
+fn foot_nights(workers: tungsten_core::SystemWorkers) -> (World, usize) {
+    let (mut world, mut schedule) = foot_rig();
+    world.insert_resource(workers);
+    let pells: Vec<Entity> = (0..24)
+        .map(|i| {
+            let pell = spawn_pell(&mut world);
+            *world.get_mut::<SimState>(pell).unwrap() = SimState::new().with_phase(i as f32 * 0.6);
+            pell
+        })
+        .collect();
+    until(&mut world, &mut schedule, at(13, 59));
+    let cut = Tags::new(["cut"]);
+    for &pell in &pells {
+        let glass = world.spawn_with((HitSite::new("foot.left"),));
+        let blow = Blow {
+            hitter: glass,
+            target: pell,
+            hitter_at: Vec2::ZERO,
+            target_at: Vec2::ZERO,
+            relative: Vec2::ZERO,
+            damage: 12.0,
+            tags: &cut,
+            typed: None,
+            knockback: 0.0,
+        };
+        strike(&mut world, &blow);
+    }
+    until(&mut world, &mut schedule, at(14, 59));
+    for &pell in &pells {
+        assert!(use_item_at(&mut world, pell, 0, pell, "foot.left"));
+    }
+    until(&mut world, &mut schedule, at(22, 0));
+    for &pell in &pells {
+        EffectRequest::new(pell, DataRef::by_id("asleep")).apply(&mut world);
+    }
+    until(&mut world, &mut schedule, at(24 + 6, 0));
+    for &pell in &pells {
+        end_effect(&mut world, pell, &DataRef::by_id("asleep"));
+    }
+    until(&mut world, &mut schedule, at(24 + 8, 0));
+    for &pell in &pells {
+        assert!(
+            instance(&world, pell, "scar").is_some(),
+            "each Pell healed to a scar"
+        );
+    }
+    (world, pells.len())
+}
+
+/// §10.2's night for 24 Odas, phases spread, on `workers`, to 23:30.
+fn wet_nights(workers: tungsten_core::SystemWorkers) -> (World, usize) {
+    let (mut world, mut schedule) = night_rig();
+    world.insert_resource(workers);
+    let (first, _, stove) = oda_and_shack(&mut world);
+    let mut odas = vec![first];
+    for i in 1..24 {
+        let oda = world.spawn_with((
+            tungsten_core::Transform::from_position(Vec2::new(-500.0, 50.0)),
+            night_stats(&[
+                ("felt", 0.0, -50.0, 60.0),
+                ("wind_here", 0.0, 0.0, 100.0),
+                ("insulation", 6.0, 0.0, 50.0),
+                ("wet", 0.05, 0.0, 1.0),
+                ("wet_rate", 0.0, -5.0, 5.0),
+                ("body", 36.9, 25.0, 45.0),
+                ("body_target", 0.0, 25.0, 45.0),
+            ]),
+            Tags::new([] as [&str; 0]),
+            SimState::new().with_phase(i as f32 * 0.6),
+        ));
+        odas.push(oda);
+    }
+    until(&mut world, &mut schedule, at(21, 29));
+    for &oda in &odas {
+        world
+            .get_mut::<tungsten_core::Transform>(oda)
+            .unwrap()
+            .position = Vec2::new(30.0, 30.0);
+    }
+    until(&mut world, &mut schedule, at(21, 40));
+    EffectRequest::new(stove, DataRef::by_id("lit")).apply(&mut world);
+    until(&mut world, &mut schedule, at(23, 30));
+    for &oda in &odas {
+        assert!(
+            world.get::<Tags>(oda).unwrap().has("in.enclosed"),
+            "each Oda home"
+        );
+    }
+    (world, odas.len())
+}
+
+/// §10.4's night for 24 Pells, phases spread, lived on `workers` at ten
+/// world seconds a step, to 06:00.
+fn cold_nights(workers: tungsten_core::SystemWorkers) -> (World, usize) {
+    let (mut world, mut schedule, _, _, first) = cold_rig(10.0);
+    world.insert_resource(workers);
+    let calendar: Calendar = serde_json::from_value(json!({
+        "ratio": 600, "start": { "hour": 22 },
+        "seasons": [{ "name": "winter", "days": 30, "swing": 1, "day": "cold_night" }]
+    }))
+    .unwrap();
+    world
+        .resource_mut::<DataRegistry>()
+        .insert("winter", calendar);
+    let mut pells = vec![first];
+    for i in 1..24 {
+        let stats = world.get::<Stats>(first).unwrap().clone();
+        let pell = world.spawn_with((
+            tungsten_core::Transform::from_position(Vec2::new(30.0 + i as f32, 30.0)),
+            stats,
+            Tags::new([] as [&str; 0]),
+            SimState::new().with_phase(i as f32 * 0.6),
+        ));
+        pells.push(pell);
+    }
+    step(&mut world, &mut schedule);
+    for &pell in &pells {
+        EffectRequest::new(pell, DataRef::by_id("asleep")).apply(&mut world);
+    }
+    until(&mut world, &mut schedule, at(24 + 6, 0));
+    for &pell in &pells {
+        let tags = world.get::<Tags>(pell).unwrap();
+        assert!(
+            tags.has("rested") && tags.has("cold.chilled"),
+            "each Pell rested and chilled"
+        );
+    }
+    (world, pells.len())
+}
+
+#[test]
+fn the_three_nights_give_one_result_at_one_two_and_six_workers() {
+    use tungsten_core::SystemWorkers;
+    let nights: [fn(SystemWorkers) -> (World, usize); 3] = [foot_nights, wet_nights, cold_nights];
+    let mut holders = 0;
+    for night in nights {
+        let (alone, count) = night(SystemWorkers::new(1));
+        holders += count;
+        let expected = census(&alone);
+        for (participants, workers) in [
+            (2, SystemWorkers::forced(2, 1)),
+            (6, SystemWorkers::forced(6, 1)),
+        ] {
+            let (world, _) = night(workers);
+            assert!(
+                tungsten_core::workers::forks(
+                    &world,
+                    count,
+                    crate::sim::pass::ROUND_CHUNK,
+                    crate::sim::pass::ROUND_MIN
+                ),
+                "{participants} workers fork a round of {count}"
+            );
+            assert_eq!(census(&world), expected, "{participants} workers");
+        }
+        assert!(!tungsten_core::workers::forks(
+            &alone,
+            count,
+            crate::sim::pass::ROUND_CHUNK,
+            crate::sim::pass::ROUND_MIN
+        ));
+    }
+    assert_eq!(holders, 72);
+}
