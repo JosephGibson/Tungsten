@@ -719,3 +719,266 @@ fn staying_outside_she_is_soaked_saturated_and_hypothermic() {
     assert!(world.get::<Tags>(oda).unwrap().has("cold.hypothermic"));
     assert!(world.get::<Tags>(oda).unwrap().has("wetness.soaked"));
 }
+
+/// §10.4's World: tags, stats, effects, the sim at 1× (a world second a
+/// step) from 22:00 and the spaces; outdoors −1 °C at 22:00 falling a
+/// degree an hour to −5 at 02:00, −6 from 04:00, −5 at 06:00; the shack,
+/// its stove's three hours of fuel and Pell asleep in bed with
+/// `insulation`.
+fn cold_rig(insulation: f32) -> (World, Schedule, Entity, Entity, Entity) {
+    let mut world = World::new();
+    world.insert_resource(Time::new());
+    world.insert_resource(CommandBuffer::new());
+    let mut schedule = Schedule::new();
+    TagsPlugin::new()
+        .with_tags([
+            "fire.out",
+            "status.asleep",
+            "cold.chilled",
+            "cold.hypothermic",
+            "rested",
+            "need.food.hungry",
+        ])
+        .build(&mut schedule, &mut world);
+    crate::foundation::stats::StatsPlugin::new().build(&mut schedule, &mut world);
+    crate::damage::effects::EffectsPlugin.build(&mut schedule, &mut world);
+    PluginSet::new()
+        .with(SimPlugin::new().with_calendar("winter"))
+        .with(SpacesPlugin)
+        .build(&mut schedule, &mut world);
+    schedule.resolve().unwrap();
+    let calendar: Calendar = serde_json::from_value(json!({
+        "ratio": 60, "start": { "hour": 22 },
+        "seasons": [{ "name": "winter", "days": 30, "swing": 1, "day": "cold_night" }]
+    }))
+    .unwrap();
+    let declared: StatBoundsList = serde_json::from_value(json!({
+        "temperature": { "min": -50, "max": 80, "approach": { "target": "temperature_target", "rate": "exchange" } },
+        "temperature_target": { "min": -50, "max": 80, "from": { "space": "temperature" } },
+        "exchange": { "min": 0, "max": 10 },
+        "fuel": { "min": 0, "max": 10, "rate": "burn", "bands": [{ "below": 0, "grant": ["fire.out"] }] },
+        "burn": { "min": -10, "max": 10 },
+        "felt": { "min": -50, "max": 80, "from": { "space": "temperature" },
+                  "lines": [{ "modifier": { "add": { "from": "insulation" } } }] },
+        "insulation": { "min": 0, "max": 50 },
+        "body": { "min": 25, "max": 45, "approach": { "target": "body_target", "rate": 0.8 }, "bands": [
+            { "below": 36, "gap": 0.1, "grant": ["cold.chilled"] },
+            { "below": 35, "gap": 0.1, "grant": ["cold.hypothermic"], "interrupt": "wake" }
+        ] },
+        "body_target": { "min": 25, "max": 45, "from": { "stat": "felt", "curve": "thermo" } },
+        "rest": { "min": 0, "max": 1, "rate": "rest_rate", "bands": [{ "above": 1, "grant": ["rested"], "interrupt": "wake" }] },
+        "rest_rate": { "min": -5, "max": 5 },
+        "food": { "min": 0, "max": 1, "rate": "food_rate", "bands": [{ "below": 0.25, "gap": 0.02, "grant": ["need.food.hungry"] }] },
+        "food_rate": { "min": -5, "max": 5 }
+    }))
+    .unwrap();
+    let asleep: Effect = serde_json::from_value(json!({
+        "grant": ["status.asleep"],
+        "modifiers": [
+            { "stat": "rest_rate", "modifier": { "add": 0.095 } },
+            { "stat": "food_rate", "modifier": { "pct": -0.5 } }
+        ]
+    }))
+    .unwrap();
+    let data = world.resource_mut::<DataRegistry>();
+    data.insert("winter", calendar);
+    data.insert("cold", declared);
+    data.insert("asleep", asleep);
+    data.insert(
+        "cold_night",
+        Curve::new([
+            (0.0, -3.0),
+            (1.0, -4.0),
+            (2.0, -5.0),
+            (3.0, -5.0),
+            (4.0, -6.0),
+            (5.0, -6.0),
+            (6.0, -5.0),
+            (22.0, -1.0),
+            (23.0, -2.0),
+        ]),
+    );
+    data.insert(
+        "thermo",
+        Curve::new([
+            (-10.0, 33.2),
+            (0.0, 34.6),
+            (5.0, 35.4),
+            (10.0, 36.2),
+            (15.0, 36.8),
+            (20.0, 37.0),
+        ]),
+    );
+    let shack = world.spawn_with((
+        Space::new(SpaceShape::Rect([0.0, 0.0, 100.0, 100.0])),
+        night_stats(&[
+            ("temperature", 15.0, -50.0, 80.0),
+            ("temperature_target", 0.0, -50.0, 80.0),
+            ("exchange", 0.5, 0.0, 10.0),
+        ]),
+        Tags::new([] as [&str; 0]),
+        SimState::new().with_phase(0.0),
+    ));
+    let lines: crate::sim::Contributes = serde_json::from_value(json!({
+        "lines": [{ "stat": "temperature_target", "modifier": { "add": 14 }, "while": { "none": ["fire.out"] } }]
+    }))
+    .unwrap();
+    let stove = world.spawn_with((
+        tungsten_core::Transform::from_position(Vec2::new(80.0, 80.0)),
+        lines,
+        night_stats(&[("fuel", 3.0, 0.0, 10.0), ("burn", -1.0, -10.0, 10.0)]),
+        Tags::new([] as [&str; 0]),
+        SimState::new().with_phase(0.0),
+    ));
+    let pell = world.spawn_with((
+        tungsten_core::Transform::from_position(Vec2::new(30.0, 30.0)),
+        night_stats(&[
+            ("felt", 0.0, -50.0, 80.0),
+            ("insulation", insulation, 0.0, 50.0),
+            ("body", 36.8, 25.0, 45.0),
+            ("body_target", 0.0, 25.0, 45.0),
+            ("rest", 0.25, 0.0, 1.0),
+            ("rest_rate", 0.0, -5.0, 5.0),
+            ("food", 0.6, 0.0, 1.0),
+            ("food_rate", -1.6 / 24.0, -5.0, 5.0),
+        ]),
+        Tags::new([] as [&str; 0]),
+        SimState::new().with_phase(0.0),
+    ));
+    (world, schedule, shack, stove, pell)
+}
+
+/// The first step at 22:00, its membership, and Pell asleep then.
+fn sleep_at_ten(world: &mut World, schedule: &mut Schedule, pell: Entity) {
+    step(world, schedule);
+    assert_eq!(now(world), at(22, 0));
+    EffectRequest::new(pell, DataRef::by_id("asleep")).apply(world);
+}
+
+/// The world time `entity` entered `tag` in the last skip's record.
+fn entered(world: &World, entity: Entity, tag: &str) -> Option<u64> {
+    crate::sim::explain_skip(world)?
+        .watched
+        .iter()
+        .find(|holder| holder.entity == entity)?
+        .events
+        .iter()
+        .find(|event| event.entered.iter().any(|held| held == tag))
+        .map(|event| event.at)
+}
+
+#[test]
+fn eight_hours_asleep_in_the_cold_follows_its_table() {
+    let (mut world, mut schedule, shack, stove, pell) = cold_rig(10.0);
+    world.insert_resource(crate::foundation::explain::KitExplain::new());
+    sleep_at_ten(&mut world, &mut schedule, pell);
+    // The stove's fuel runs out at 01:00, three hours on.
+    let fuel = *world
+        .get::<SimState>(stove)
+        .unwrap()
+        .span_of(crate::foundation::stats::StatId::of("fuel"))
+        .unwrap();
+    assert_eq!(
+        fuel.limit().map(|(t, _)| minute(t)),
+        Some((24 + 1, 0)),
+        "{fuel:?}"
+    );
+    let done = crate::sim::skip(&mut world, at(24 + 6, 0), &[pell]).unwrap();
+    assert_eq!(done.reason, crate::sim::SkipReason::Wake(pell));
+    assert_eq!(minute(done.reached), (24 + 5, 54), "rested's wake");
+    assert_eq!(
+        minute(entered(&world, pell, "cold.chilled").unwrap()),
+        (24 + 5, 32)
+    );
+    assert!(world.get::<Tags>(stove).unwrap().has("fire.out"));
+    assert_eq!(
+        world.get::<Stats>(shack).unwrap().get("temperature_target"),
+        Some(-6.0),
+        "its target without the stove's 14"
+    );
+    assert_eq!(
+        round(value_at(&world, pell, "body", done.reached), 2),
+        35.90
+    );
+    assert_eq!(
+        round(value_at(&world, pell, "food", done.reached), 3),
+        0.337
+    );
+    assert!(world.get::<Tags>(pell).unwrap().has("cold.chilled"));
+}
+
+#[test]
+fn without_the_blanket_hypothermia_ends_the_skip_at_05_50() {
+    let (mut world, mut schedule, _, _, pell) = cold_rig(4.0);
+    world.insert_resource(crate::foundation::explain::KitExplain::new());
+    sleep_at_ten(&mut world, &mut schedule, pell);
+    let done = crate::sim::skip(&mut world, at(24 + 6, 0), &[pell]).unwrap();
+    assert_eq!(done.reason, crate::sim::SkipReason::Wake(pell));
+    assert_eq!(minute(done.reached), (24 + 5, 50), "hypothermic's wake");
+    assert_eq!(
+        minute(entered(&world, pell, "cold.chilled").unwrap()),
+        (24 + 3, 27)
+    );
+    assert!(world.get::<Tags>(pell).unwrap().has("cold.hypothermic"));
+}
+
+#[test]
+fn a_skip_and_a_live_night_at_1x_give_bit_identical_stats() {
+    // No watch: the skip runs to 06:00, as the live night does.
+    let (mut skipped, mut schedule, skipped_shack, _, skipped_pell) = cold_rig(10.0);
+    sleep_at_ten(&mut skipped, &mut schedule, skipped_pell);
+    crate::sim::skip(&mut skipped, at(24 + 6, 0), &[]).unwrap();
+    let (mut live, mut schedule, live_shack, _, live_pell) = cold_rig(10.0);
+    sleep_at_ten(&mut live, &mut schedule, live_pell);
+    let mut steps = 0;
+    while now(&live) < at(24 + 6, 0) {
+        step(&mut live, &mut schedule);
+        steps += 1;
+    }
+    assert_eq!(steps, 28_800, "eight hours at a world second a step");
+    assert_eq!(now(&live), now(&skipped));
+    let state = |world: &World, entity: Entity| world.get::<SimState>(entity).unwrap().clone();
+    assert_eq!(state(&skipped, skipped_pell), state(&live, live_pell));
+    assert_eq!(
+        skipped.get::<Stats>(skipped_pell),
+        live.get::<Stats>(live_pell)
+    );
+    assert_eq!(
+        skipped.get::<crate::damage::effects::Effects>(skipped_pell),
+        live.get::<crate::damage::effects::Effects>(live_pell)
+    );
+    assert_eq!(
+        skipped.get::<Stats>(skipped_shack),
+        live.get::<Stats>(live_shack)
+    );
+    // Every span's numbers and every instance's intensity, bit for bit.
+    for (a, b) in [(skipped_pell, live_pell), (skipped_shack, live_shack)] {
+        let (left, right) = (state(&skipped, a), state(&live, b));
+        assert_eq!(left.spans.len(), right.spans.len());
+        for (x, y) in left.spans.iter().zip(&right.spans) {
+            assert_eq!(x.span.x0.to_bits(), y.span.x0.to_bits(), "{}", x.name);
+            assert_eq!(x.span.t0, y.span.t0, "{}", x.name);
+            assert_eq!(
+                format!("{:?}", x.span.motion),
+                format!("{:?}", y.span.motion),
+                "{}",
+                x.name
+            );
+        }
+    }
+    let intensities = |world: &World, entity: Entity| -> Vec<Option<u32>> {
+        world
+            .get::<crate::damage::effects::Effects>(entity)
+            .map(|effects| {
+                effects
+                    .instances()
+                    .map(|i| i.intensity().map(f32::to_bits))
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    assert_eq!(
+        intensities(&skipped, skipped_pell),
+        intensities(&live, live_pell)
+    );
+}

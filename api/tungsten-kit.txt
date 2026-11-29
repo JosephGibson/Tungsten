@@ -4475,6 +4475,49 @@ pub fn tungsten_kit::prelude::steered_direction(&tungsten_core::ecs::world::Worl
 pub fn tungsten_kit::prelude::stimulate(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, &str, f32, core::option::Option<tungsten_core::ecs::entity::Entity>) -> bool
 pub fn tungsten_kit::prelude::use_ability(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, &str) -> tungsten_kit::Used
 pub mod tungsten_kit::sim
+#[non_exhaustive] pub enum tungsten_kit::sim::SkipError
+pub tungsten_kit::sim::SkipError::NoClock
+pub tungsten_kit::sim::SkipError::NotAhead
+pub tungsten_kit::sim::SkipError::NotAhead::now: u64
+pub tungsten_kit::sim::SkipError::NotAhead::until: u64
+pub tungsten_kit::sim::SkipError::NotIdle
+impl core::clone::Clone for tungsten_kit::sim::SkipError
+pub fn tungsten_kit::sim::SkipError::clone(&self) -> tungsten_kit::sim::SkipError
+impl core::cmp::Eq for tungsten_kit::sim::SkipError
+impl core::cmp::PartialEq for tungsten_kit::sim::SkipError
+pub fn tungsten_kit::sim::SkipError::eq(&self, &tungsten_kit::sim::SkipError) -> bool
+impl core::error::Error for tungsten_kit::sim::SkipError
+impl core::fmt::Debug for tungsten_kit::sim::SkipError
+pub fn tungsten_kit::sim::SkipError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for tungsten_kit::sim::SkipError
+pub fn tungsten_kit::sim::SkipError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tungsten_kit::sim::SkipError
+impl core::marker::Freeze for tungsten_kit::sim::SkipError
+impl core::marker::Send for tungsten_kit::sim::SkipError
+impl core::marker::Sync for tungsten_kit::sim::SkipError
+impl core::marker::Unpin for tungsten_kit::sim::SkipError
+impl core::marker::UnsafeUnpin for tungsten_kit::sim::SkipError
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::sim::SkipError
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::sim::SkipError
+pub enum tungsten_kit::sim::SkipReason
+pub tungsten_kit::sim::SkipReason::Until
+pub tungsten_kit::sim::SkipReason::Wake(tungsten_core::ecs::entity::Entity)
+impl core::clone::Clone for tungsten_kit::sim::SkipReason
+pub fn tungsten_kit::sim::SkipReason::clone(&self) -> tungsten_kit::sim::SkipReason
+impl core::cmp::Eq for tungsten_kit::sim::SkipReason
+impl core::cmp::PartialEq for tungsten_kit::sim::SkipReason
+pub fn tungsten_kit::sim::SkipReason::eq(&self, &tungsten_kit::sim::SkipReason) -> bool
+impl core::fmt::Debug for tungsten_kit::sim::SkipReason
+pub fn tungsten_kit::sim::SkipReason::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for tungsten_kit::sim::SkipReason
+impl core::marker::StructuralPartialEq for tungsten_kit::sim::SkipReason
+impl core::marker::Freeze for tungsten_kit::sim::SkipReason
+impl core::marker::Send for tungsten_kit::sim::SkipReason
+impl core::marker::Sync for tungsten_kit::sim::SkipReason
+impl core::marker::Unpin for tungsten_kit::sim::SkipReason
+impl core::marker::UnsafeUnpin for tungsten_kit::sim::SkipReason
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::sim::SkipReason
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::sim::SkipReason
 pub enum tungsten_kit::sim::SpaceShape
 pub tungsten_kit::sim::SpaceShape::Place(alloc::string::String)
 pub tungsten_kit::sim::SpaceShape::Polygon(alloc::vec::Vec<[f32; 2]>)
@@ -4734,6 +4777,8 @@ pub fn tungsten_kit::sim::SimClock::new() -> Self
 pub fn tungsten_kit::sim::SimClock::now(&self) -> u64
 pub fn tungsten_kit::sim::SimClock::reseed(&mut self, u64)
 pub fn tungsten_kit::sim::SimClock::seed(&self) -> u64
+pub fn tungsten_kit::sim::SimClock::set_speed(&mut tungsten_core::ecs::world::World, f32)
+pub fn tungsten_kit::sim::SimClock::speed_reached(&self) -> core::option::Option<f32>
 pub fn tungsten_kit::sim::SimClock::started(&self) -> bool
 pub fn tungsten_kit::sim::SimClock::step_ms(&self) -> u64
 impl core::clone::Clone for tungsten_kit::sim::SimClock
@@ -4830,6 +4875,66 @@ impl core::marker::Unpin for tungsten_kit::sim::SimState
 impl core::marker::UnsafeUnpin for tungsten_kit::sim::SimState
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::sim::SimState
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::sim::SimState
+#[non_exhaustive] pub struct tungsten_kit::sim::SkipEvent
+pub tungsten_kit::sim::SkipEvent::at: u64
+pub tungsten_kit::sim::SkipEvent::entered: alloc::vec::Vec<alloc::string::String>
+pub tungsten_kit::sim::SkipEvent::left: alloc::vec::Vec<alloc::string::String>
+impl core::clone::Clone for tungsten_kit::sim::SkipEvent
+pub fn tungsten_kit::sim::SkipEvent::clone(&self) -> tungsten_kit::sim::SkipEvent
+impl core::cmp::Eq for tungsten_kit::sim::SkipEvent
+impl core::cmp::PartialEq for tungsten_kit::sim::SkipEvent
+pub fn tungsten_kit::sim::SkipEvent::eq(&self, &tungsten_kit::sim::SkipEvent) -> bool
+impl core::fmt::Debug for tungsten_kit::sim::SkipEvent
+pub fn tungsten_kit::sim::SkipEvent::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tungsten_kit::sim::SkipEvent
+impl core::marker::Freeze for tungsten_kit::sim::SkipEvent
+impl core::marker::Send for tungsten_kit::sim::SkipEvent
+impl core::marker::Sync for tungsten_kit::sim::SkipEvent
+impl core::marker::Unpin for tungsten_kit::sim::SkipEvent
+impl core::marker::UnsafeUnpin for tungsten_kit::sim::SkipEvent
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::sim::SkipEvent
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::sim::SkipEvent
+#[non_exhaustive] pub struct tungsten_kit::sim::SkipRecord
+pub tungsten_kit::sim::SkipRecord::from: u64
+pub tungsten_kit::sim::SkipRecord::reached: u64
+pub tungsten_kit::sim::SkipRecord::reason: tungsten_kit::sim::SkipReason
+pub tungsten_kit::sim::SkipRecord::watched: alloc::vec::Vec<tungsten_kit::sim::WatchedHolder>
+impl core::clone::Clone for tungsten_kit::sim::SkipRecord
+pub fn tungsten_kit::sim::SkipRecord::clone(&self) -> tungsten_kit::sim::SkipRecord
+impl core::cmp::Eq for tungsten_kit::sim::SkipRecord
+impl core::cmp::PartialEq for tungsten_kit::sim::SkipRecord
+pub fn tungsten_kit::sim::SkipRecord::eq(&self, &tungsten_kit::sim::SkipRecord) -> bool
+impl core::fmt::Debug for tungsten_kit::sim::SkipRecord
+pub fn tungsten_kit::sim::SkipRecord::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for tungsten_kit::sim::SkipRecord
+pub fn tungsten_kit::sim::SkipRecord::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tungsten_kit::sim::SkipRecord
+impl core::marker::Freeze for tungsten_kit::sim::SkipRecord
+impl core::marker::Send for tungsten_kit::sim::SkipRecord
+impl core::marker::Sync for tungsten_kit::sim::SkipRecord
+impl core::marker::Unpin for tungsten_kit::sim::SkipRecord
+impl core::marker::UnsafeUnpin for tungsten_kit::sim::SkipRecord
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::sim::SkipRecord
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::sim::SkipRecord
+#[non_exhaustive] pub struct tungsten_kit::sim::Skipped
+pub tungsten_kit::sim::Skipped::reached: u64
+pub tungsten_kit::sim::Skipped::reason: tungsten_kit::sim::SkipReason
+impl core::clone::Clone for tungsten_kit::sim::Skipped
+pub fn tungsten_kit::sim::Skipped::clone(&self) -> tungsten_kit::sim::Skipped
+impl core::cmp::Eq for tungsten_kit::sim::Skipped
+impl core::cmp::PartialEq for tungsten_kit::sim::Skipped
+pub fn tungsten_kit::sim::Skipped::eq(&self, &tungsten_kit::sim::Skipped) -> bool
+impl core::fmt::Debug for tungsten_kit::sim::Skipped
+pub fn tungsten_kit::sim::Skipped::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for tungsten_kit::sim::Skipped
+impl core::marker::StructuralPartialEq for tungsten_kit::sim::Skipped
+impl core::marker::Freeze for tungsten_kit::sim::Skipped
+impl core::marker::Send for tungsten_kit::sim::Skipped
+impl core::marker::Sync for tungsten_kit::sim::Skipped
+impl core::marker::Unpin for tungsten_kit::sim::Skipped
+impl core::marker::UnsafeUnpin for tungsten_kit::sim::Skipped
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::sim::Skipped
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::sim::Skipped
 pub struct tungsten_kit::sim::Space
 impl tungsten_kit::sim::Space
 pub fn tungsten_kit::sim::Space::is_outdoors(&self) -> bool
@@ -4910,6 +5015,24 @@ impl core::marker::Unpin for tungsten_kit::sim::SpacesPlugin
 impl core::marker::UnsafeUnpin for tungsten_kit::sim::SpacesPlugin
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::sim::SpacesPlugin
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::sim::SpacesPlugin
+#[non_exhaustive] pub struct tungsten_kit::sim::WatchedHolder
+pub tungsten_kit::sim::WatchedHolder::entity: tungsten_core::ecs::entity::Entity
+pub tungsten_kit::sim::WatchedHolder::events: alloc::vec::Vec<tungsten_kit::sim::SkipEvent>
+impl core::clone::Clone for tungsten_kit::sim::WatchedHolder
+pub fn tungsten_kit::sim::WatchedHolder::clone(&self) -> tungsten_kit::sim::WatchedHolder
+impl core::cmp::Eq for tungsten_kit::sim::WatchedHolder
+impl core::cmp::PartialEq for tungsten_kit::sim::WatchedHolder
+pub fn tungsten_kit::sim::WatchedHolder::eq(&self, &tungsten_kit::sim::WatchedHolder) -> bool
+impl core::fmt::Debug for tungsten_kit::sim::WatchedHolder
+pub fn tungsten_kit::sim::WatchedHolder::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tungsten_kit::sim::WatchedHolder
+impl core::marker::Freeze for tungsten_kit::sim::WatchedHolder
+impl core::marker::Send for tungsten_kit::sim::WatchedHolder
+impl core::marker::Sync for tungsten_kit::sim::WatchedHolder
+impl core::marker::Unpin for tungsten_kit::sim::WatchedHolder
+impl core::marker::UnsafeUnpin for tungsten_kit::sim::WatchedHolder
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::sim::WatchedHolder
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::sim::WatchedHolder
 pub struct tungsten_kit::sim::Weather
 impl tungsten_kit::sim::Weather
 pub fn tungsten_kit::sim::Weather::period(&self) -> f32
@@ -4938,8 +5061,10 @@ pub const tungsten_kit::sim::SPACE_MEMBERSHIP: &str
 pub fn tungsten_kit::sim::add_delta(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, &str, f64) -> bool
 pub fn tungsten_kit::sim::changed(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity)
 pub fn tungsten_kit::sim::explain_rate(&tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, &str) -> core::option::Option<tungsten_kit::sim::RateRecord>
+pub fn tungsten_kit::sim::explain_skip(&tungsten_core::ecs::world::World) -> core::option::Option<tungsten_kit::sim::SkipRecord>
 pub fn tungsten_kit::sim::settle(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity)
 pub fn tungsten_kit::sim::settle_all(&mut tungsten_core::ecs::world::World)
+pub fn tungsten_kit::sim::skip(&mut tungsten_core::ecs::world::World, u64, &[tungsten_core::ecs::entity::Entity]) -> core::result::Result<tungsten_kit::sim::Skipped, tungsten_kit::sim::SkipError>
 pub fn tungsten_kit::sim::space_at(&tungsten_core::ecs::world::World, glam::f32::vec2::Vec2) -> core::option::Option<tungsten_core::ecs::entity::Entity>
 pub fn tungsten_kit::sim::space_of(&tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity) -> core::option::Option<tungsten_core::ecs::entity::Entity>
 #[non_exhaustive] pub enum tungsten_kit::AbilityTarget
@@ -5102,6 +5227,7 @@ impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::Expire
 pub tungsten_kit::ExplainRecord::Hit(tungsten_kit::HitRecord)
 pub tungsten_kit::ExplainRecord::Rate(tungsten_kit::sim::RateRecord)
 pub tungsten_kit::ExplainRecord::Sheet(tungsten_kit::SheetRecord)
+pub tungsten_kit::ExplainRecord::Skip(tungsten_kit::sim::SkipRecord)
 impl core::clone::Clone for tungsten_kit::ExplainRecord
 pub fn tungsten_kit::ExplainRecord::clone(&self) -> tungsten_kit::ExplainRecord
 impl core::cmp::PartialEq for tungsten_kit::ExplainRecord
@@ -8676,6 +8802,7 @@ pub fn tungsten_kit::KitExplain::is_empty(&self) -> bool
 pub fn tungsten_kit::KitExplain::last_hit(&self) -> core::option::Option<tungsten_kit::HitRecord>
 pub fn tungsten_kit::KitExplain::last_rate(&self) -> core::option::Option<tungsten_kit::sim::RateRecord>
 pub fn tungsten_kit::KitExplain::last_sheet(&self) -> core::option::Option<tungsten_kit::SheetRecord>
+pub fn tungsten_kit::KitExplain::last_skip(&self) -> core::option::Option<tungsten_kit::sim::SkipRecord>
 pub fn tungsten_kit::KitExplain::len(&self) -> usize
 pub fn tungsten_kit::KitExplain::new() -> Self
 pub fn tungsten_kit::KitExplain::records(&self) -> alloc::vec::Vec<tungsten_kit::ExplainRecord>

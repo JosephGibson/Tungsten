@@ -28,6 +28,8 @@ pub mod post_aa;
 pub mod screens;
 mod script;
 mod settings;
+#[cfg(feature = "kit")]
+pub mod sim;
 pub mod sprite_extract;
 pub mod state;
 #[cfg(feature = "kit")]

@@ -456,7 +456,7 @@ fn seed_of(world: &mut World, entity: Entity) -> u64 {
 /// its next event solved. A holder not started starts here, each span from
 /// its stat's base. The holder is in process throughout, so the outputs'
 /// own changes settle and mark nothing.
-fn run_event(world: &mut World, entity: Entity, t: u64, delta: Option<(StatId, f64)>) {
+pub(crate) fn run_event(world: &mut World, entity: Entity, t: u64, delta: Option<(StatId, f64)>) {
     let Some(state) = world.get_mut::<SimState>(entity) else {
         return;
     };
@@ -560,7 +560,7 @@ fn run_event(world: &mut World, entity: Entity, t: u64, delta: Option<(StatId, f
 /// Drops the kept spans no occupant deferred within the horizon still
 /// reads: each stat keeps the last span it held before the horizon's start
 /// and every one after.
-fn prune_kept(world: &World, state: &mut SimState) {
+pub(crate) fn prune_kept(world: &World, state: &mut SimState) {
     let (Some(now), Some(step)) = (
         now_of(world),
         world.get_resource::<SimClock>().map(SimClock::step_ms),

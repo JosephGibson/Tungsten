@@ -163,3 +163,151 @@ fn the_sim_runs_first_in_tick_before_stats_apply_and_effect_tick() {
 }
 
 use serde_json::json;
+
+#[test]
+fn set_speed_raises_the_step_cap_and_reports_the_speed_reached() {
+    let (mut world, mut schedule) = rig(None);
+    assert_eq!(
+        world.resource::<SimClock>().speed_reached(),
+        None,
+        "no frame yet"
+    );
+    // 1×: two steps a frame of room, one taken.
+    SimClock::set_speed(&mut world, 1.0);
+    assert_eq!(world.resource::<Time>().max_steps_per_frame(), 2);
+    for _ in 0..90 {
+        frame(&mut world, &mut schedule, 1.0 / 60.0);
+    }
+    let reached = world.resource::<SimClock>().speed_reached().unwrap();
+    assert!((reached - 1.0).abs() < 1e-3, "{reached}");
+    // 4×: the scale and ceil(4 × 60 / 60) + 1 = 5 steps a frame.
+    SimClock::set_speed(&mut world, 4.0);
+    assert_eq!(world.resource::<Time>().scale(), 4.0);
+    assert_eq!(world.resource::<Time>().max_steps_per_frame(), 5);
+    for _ in 0..90 {
+        frame(&mut world, &mut schedule, 1.0 / 60.0);
+    }
+    let reached = world.resource::<SimClock>().speed_reached().unwrap();
+    assert!((reached - 4.0).abs() < 1e-3, "{reached}");
+    // A cap below the speed drops steps: the speed reached says so.
+    world.resource_mut::<Time>().set_max_steps_per_frame(2);
+    for _ in 0..90 {
+        frame(&mut world, &mut schedule, 1.0 / 60.0);
+    }
+    let reached = world.resource::<SimClock>().speed_reached().unwrap();
+    assert!((reached - 2.0).abs() < 1e-3, "{reached}");
+    // A speed not finite and above 0 changes nothing.
+    SimClock::set_speed(&mut world, 0.0);
+    SimClock::set_speed(&mut world, f32::NAN);
+    assert_eq!(world.resource::<Time>().scale(), 4.0);
+}
+
+#[test]
+fn at_3x_and_6x_no_step_drops_and_world_time_keeps_pace() {
+    for speed in [3.0_f32, 6.0] {
+        let (mut world, mut schedule) = rig(None);
+        SimClock::set_speed(&mut world, speed);
+        frame(&mut world, &mut schedule, 1.0 / 60.0);
+        let start = now(&world);
+        let frames = 600;
+        for _ in 0..frames {
+            frame(&mut world, &mut schedule, 1.0 / 60.0);
+            let time = world.resource::<Time>();
+            assert_eq!(time.dropped_this_frame(), 0.0, "{speed}x drops no step");
+            assert_eq!(time.fixed_steps_this_frame(), speed as u32);
+        }
+        // At the default ratio a step is 1,000 world milliseconds.
+        assert_eq!(now(&world) - start, frames * speed as u64 * 1_000);
+        let reached = world.resource::<SimClock>().speed_reached().unwrap();
+        assert!((reached - speed).abs() < 1e-3, "{speed}x reached {reached}");
+    }
+}
+
+#[test]
+fn the_sim_probes_and_actions_read_and_drive_it() {
+    use serde_json::{Value, json};
+    use tungsten_core::script::ScriptHooks;
+
+    let mut world = World::new();
+    world.insert_resource(Time::new());
+    let mut schedule = Schedule::new();
+    crate::foundation::stats::StatsPlugin::new().build(&mut schedule, &mut world);
+    SimPlugin::new().build(&mut schedule, &mut world);
+    schedule.resolve().unwrap();
+    world.insert_resource(crate::foundation::explain::KitExplain::new());
+    let list: crate::foundation::stats::StatBoundsList = serde_json::from_value(json!({
+        "food": { "min": 0, "max": 1, "rate": "food_rate" }, "food_rate": { "min": -10, "max": 10 }
+    }))
+    .unwrap();
+    world.resource_mut::<DataRegistry>().insert("needs", list);
+    assert_eq!(
+        ScriptHooks::read_probe(&world, "sim_time", &Value::Null),
+        Ok(Value::Null)
+    );
+    let pell = world.spawn_with((
+        crate::foundation::stats::Stats::new()
+            .with("food", 1.0)
+            .with_bounds("food", 0.0, 1.0)
+            .with("food_rate", -0.5),
+        crate::foundation::tags::Tags::new(["pell"]),
+        crate::foundation::spans::SimState::new(),
+    ));
+    frame(&mut world, &mut schedule, 1.0 / 60.0);
+    let time = ScriptHooks::read_probe(&world, "sim_time", &Value::Null).unwrap();
+    assert_eq!(
+        (
+            time["now"].clone(),
+            time["day"].clone(),
+            time["season"].clone()
+        ),
+        (json!(0), json!(1), json!("year"))
+    );
+    // A holder's value by its slot or a tag, null for a stat it does not
+    // simulate.
+    let by_slot = json!({ "entity": pell.id(), "stat": "food" });
+    assert_eq!(
+        ScriptHooks::read_probe(&world, "sim_value", &by_slot),
+        Ok(json!(1.0))
+    );
+    let by_tag = json!({ "entity": "pell", "stat": "food_rate" });
+    assert_eq!(
+        ScriptHooks::read_probe(&world, "sim_value", &by_tag),
+        Ok(Value::Null)
+    );
+    assert!(
+        ScriptHooks::read_probe(
+            &world,
+            "sim_value",
+            &json!({ "entity": "nobody", "stat": "food" })
+        )
+        .is_err()
+    );
+    let rate = ScriptHooks::read_probe(&world, "explain_rate", &by_slot).unwrap();
+    assert!(rate.as_str().unwrap().contains("rate food_rate"), "{rate}");
+    // A skip by the action, then its record by the probe.
+    ScriptHooks::call_action(
+        &mut world,
+        "sim_skip",
+        &json!({ "until": 3_600_000, "watch": ["pell"] }),
+    )
+    .unwrap();
+    assert_eq!(now(&world), 3_600_000);
+    let food = ScriptHooks::read_probe(&world, "sim_value", &by_slot).unwrap();
+    assert!((food.as_f64().unwrap() - 0.5).abs() < 1e-12, "{food}");
+    let record = ScriptHooks::read_probe(&world, "explain_skip", &Value::Null).unwrap();
+    assert!(
+        record
+            .as_str()
+            .unwrap()
+            .contains("ended at its time, 1 watched"),
+        "{record}"
+    );
+    assert!(
+        ScriptHooks::call_action(&mut world, "sim_skip", &json!({ "until": 1 })).is_err(),
+        "a past time"
+    );
+    // The speed by the action.
+    ScriptHooks::call_action(&mut world, "sim_speed", &json!({ "speed": 3 })).unwrap();
+    assert_eq!(world.resource::<Time>().scale(), 3.0);
+    assert!(ScriptHooks::call_action(&mut world, "sim_speed", &json!({ "speed": -1 })).is_err());
+}

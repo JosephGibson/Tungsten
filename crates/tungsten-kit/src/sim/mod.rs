@@ -23,14 +23,19 @@ pub(crate) mod clock;
 pub(crate) mod explain;
 pub(crate) mod outputs;
 pub(crate) mod pass;
+pub(crate) mod skip;
 pub(crate) mod spaces;
 pub(crate) mod weather;
 
 pub use crate::foundation::spans::SimState;
 pub use body::{Body, BodyPlan, BodyPlugin, HitSite};
 pub use clock::{Calendar, CalendarTime, SIM_CLOCK, SimClock};
-pub use explain::{BandAhead, InputRecord, RateRecord, explain_rate};
+pub use explain::{
+    BandAhead, InputRecord, RateRecord, SkipEvent, SkipRecord, WatchedHolder, explain_rate,
+    explain_skip,
+};
 pub use pass::{SIM_PASS, add_delta, changed, settle, settle_all};
+pub use skip::{SkipError, SkipReason, Skipped, skip};
 pub use spaces::{
     Contributes, SPACE_MEMBERSHIP, Space, SpaceEntered, SpaceExited, SpaceShape, SpacesPlugin,
     space_at, space_of,
@@ -236,6 +241,8 @@ impl Plugin for SimPlugin {
         weather::register_weather(world);
         clock::register_calendar(world);
         tungsten_core::save::on_restore(world, RESTORE_HOOK, clock::reattach_calendar);
+        world.register_event::<Skipped>();
+        clock::register_hooks(world);
         world.register_component_with_assets(
             SIM,
             |def: &SimDef, _: &World| match def.phase {

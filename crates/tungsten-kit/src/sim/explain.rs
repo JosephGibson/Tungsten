@@ -91,7 +91,10 @@ pub fn explain_rate(world: &World, entity: Entity, stat: &str) -> Option<RateRec
     let stats = world.get::<Stats>(entity)?;
     let at = world.get_resource::<SimClock>()?.now().max(span.t0);
     let tags = world.get::<Tags>(entity);
-    let read = Read::new(&[]).holder(tags);
+    // The world's tags join the read as they join the pass's (redo 8.9).
+    let world_tags = crate::sim::weather::world_tags(world, at);
+    let context = crate::sim::weather::context_of(&world_tags);
+    let read = Read::new(&context).holder(tags);
     let inputs: Vec<(&'static str, &str)> = match dynamic {
         Dynamic::Rate(rate) => vec![("rate", rate.as_str())],
         Dynamic::Toward { target, up, down } => {
@@ -247,6 +250,86 @@ impl fmt::Display for RateRecord {
                     "  band {} {side} {:.4} {state}, not reached on these inputs",
                     band.band, band.level
                 )?,
+            }
+        }
+        Ok(())
+    }
+}
+
+/// One event of a watched holder in a skip: its world time and the tags it
+/// entered and left there.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct SkipEvent {
+    /// Its world time.
+    pub at: u64,
+    /// The tags the holder took at it, by name.
+    pub entered: Vec<String>,
+    /// The tags it gave up.
+    pub left: Vec<String>,
+}
+
+/// A watched holder of a skip and its events, in time order.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct WatchedHolder {
+    /// The holder.
+    pub entity: Entity,
+    /// Each of its events the skip ran.
+    pub events: Vec<SkipEvent>,
+}
+
+/// `explain skip`'s record (redo 8.9): where a skip started and ended, why,
+/// and each watched holder's events.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct SkipRecord {
+    /// World time when it started.
+    pub from: u64,
+    /// World time it reached.
+    pub reached: u64,
+    /// Why it ended there.
+    pub reason: crate::sim::skip::SkipReason,
+    /// Each watched holder, in the order the skip named them.
+    pub watched: Vec<WatchedHolder>,
+}
+
+/// Why the World's last skip ended where it did (redo 8.9): its record,
+/// kept while the World holds [`KitExplain`]; `None` without one or before
+/// a skip.
+#[must_use]
+pub fn explain_skip(world: &World) -> Option<SkipRecord> {
+    world.get_resource::<KitExplain>()?.last_skip()
+}
+
+impl fmt::Display for SkipRecord {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let why = match self.reason {
+            crate::sim::skip::SkipReason::Until => "its time".to_owned(),
+            crate::sim::skip::SkipReason::Wake(entity) => format!("{entity:?}'s wake"),
+        };
+        writeln!(
+            f,
+            "skip from {} to {}: ended at {why}, {} watched",
+            clock_text(self.from),
+            clock_text(self.reached),
+            self.watched.len()
+        )?;
+        for holder in &self.watched {
+            writeln!(f, "  {:?}: {} events", holder.entity, holder.events.len())?;
+            for event in holder
+                .events
+                .iter()
+                .filter(|event| !(event.entered.is_empty() && event.left.is_empty()))
+            {
+                let entered = event.entered.iter().map(|tag| format!("+{tag}"));
+                let left = event.left.iter().map(|tag| format!("-{tag}"));
+                writeln!(
+                    f,
+                    "    {} {}",
+                    clock_text(event.at),
+                    entered.chain(left).collect::<Vec<_>>().join(" ")
+                )?;
             }
         }
         Ok(())

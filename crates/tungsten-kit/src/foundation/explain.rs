@@ -90,7 +90,7 @@ impl KitExplain {
             .rev()
             .find_map(|record| match record {
                 ExplainRecord::Hit(hit) => Some(hit.clone()),
-                ExplainRecord::Sheet(_) | ExplainRecord::Rate(_) => None,
+                ExplainRecord::Sheet(_) | ExplainRecord::Rate(_) | ExplainRecord::Skip(_) => None,
             })
     }
 
@@ -103,7 +103,7 @@ impl KitExplain {
             .rev()
             .find_map(|record| match record {
                 ExplainRecord::Sheet(sheet) => Some(sheet.clone()),
-                ExplainRecord::Hit(_) | ExplainRecord::Rate(_) => None,
+                ExplainRecord::Hit(_) | ExplainRecord::Rate(_) | ExplainRecord::Skip(_) => None,
             })
     }
 
@@ -116,7 +116,20 @@ impl KitExplain {
             .rev()
             .find_map(|record| match record {
                 ExplainRecord::Rate(rate) => Some(rate.clone()),
-                ExplainRecord::Sheet(_) | ExplainRecord::Hit(_) => None,
+                ExplainRecord::Sheet(_) | ExplainRecord::Hit(_) | ExplainRecord::Skip(_) => None,
+            })
+    }
+
+    /// The latest skip's record (redo 8.9).
+    #[must_use]
+    pub fn last_skip(&self) -> Option<crate::sim::SkipRecord> {
+        self.ring
+            .borrow()
+            .iter()
+            .rev()
+            .find_map(|record| match record {
+                ExplainRecord::Skip(skip) => Some(skip.clone()),
+                _ => None,
             })
     }
 
@@ -158,6 +171,9 @@ pub enum ExplainRecord {
     /// Why a holder's dynamic stat moves as it does (redo 8.9), a record
     /// [`explain_rate`](crate::sim::explain_rate) made.
     Rate(crate::sim::RateRecord),
+    /// Where a skip ended and why, with its watched holders' events (redo
+    /// 8.9), a record [`skip`](crate::sim::skip) made.
+    Skip(crate::sim::SkipRecord),
 }
 
 /// Where a line was read: into a sheet at its use, or at its hit.
@@ -760,6 +776,7 @@ impl fmt::Display for ExplainRecord {
             ExplainRecord::Sheet(sheet) => sheet.fmt(f),
             ExplainRecord::Hit(hit) => hit.fmt(f),
             ExplainRecord::Rate(rate) => rate.fmt(f),
+            ExplainRecord::Skip(skip) => skip.fmt(f),
         }
     }
 }

@@ -1030,6 +1030,8 @@ pub fn tungsten::screens::reset(&mut tungsten_core::ecs::world::World, impl tung
 pub fn tungsten::screens::toast(&mut tungsten_core::ecs::world::World, impl core::convert::Into<alloc::string::String>)
 pub fn tungsten::screens::transitioning(&tungsten_core::ecs::world::World) -> bool
 pub type tungsten::screens::MakeScreen = fn() -> alloc::boxed::Box<dyn tungsten::state::GameState>
+pub mod tungsten::sim
+pub fn tungsten::sim::skip(&mut tungsten_core::ecs::world::World, u64, &[tungsten_core::ecs::entity::Entity]) -> core::result::Result<tungsten_kit::sim::skip::Skipped, tungsten_kit::sim::skip::SkipError>
 pub mod tungsten::sprite_extract
 pub struct tungsten::sprite_extract::Batches
 impl tungsten::sprite_extract::Batches

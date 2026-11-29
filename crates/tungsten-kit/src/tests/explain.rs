@@ -29,6 +29,7 @@ fn the_ring_keeps_its_latest_records_to_its_capacity() {
             ExplainRecord::Hit(hit) => hit.target,
             ExplainRecord::Sheet(sheet) => sheet.holder,
             ExplainRecord::Rate(rate) => rate.entity,
+            ExplainRecord::Skip(_) => Entity::PLACEHOLDER,
         })
         .collect();
     assert_eq!(targets, [b, c], "the oldest dropped");

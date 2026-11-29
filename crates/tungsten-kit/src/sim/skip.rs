@@ -1,0 +1,232 @@
+//! The skip (redo 8.9's §5.6): world time run forward in one call, every
+//! holder's events in the live pass's order, until a time or the first
+//! time a watched holder's `wake` band enters; nothing moves or chooses.
+
+use std::cmp::Reverse;
+use std::collections::BinaryHeap;
+
+use tungsten_core::{Entity, EventQueue, World};
+
+use crate::foundation::explain::{ExplainRecord, KitExplain};
+use crate::foundation::saved::order_of;
+use crate::foundation::spans::SimState;
+use crate::foundation::tags::Tags;
+use crate::sim::clock::SimClock;
+use crate::sim::explain::{SkipEvent, SkipRecord, WatchedHolder};
+use crate::sim::pass::{SimRuntime, ensure_table, prune_kept, run_event, settle_all};
+
+/// Why a skip ended (redo 8.9).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SkipReason {
+    /// It reached the time it ran to.
+    Until,
+    /// A watched holder's `wake` band entered: this holder's, the first in
+    /// save order at that time.
+    Wake(Entity),
+}
+
+/// A skip ran (redo 8.9): the world time it reached and why it ended. The
+/// event a skip sends, and what [`skip`] answers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Skipped {
+    /// The world time it ended at, which the clock reads after.
+    pub reached: u64,
+    /// Why it ended there.
+    pub reason: SkipReason,
+}
+
+/// Why a skip was refused (redo 8.9).
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum SkipError {
+    /// The World has no started sim clock.
+    NoClock,
+    /// The time is not after world time now.
+    NotAhead {
+        /// World time now.
+        now: u64,
+        /// The time asked for.
+        until: u64,
+    },
+    /// A screen change waits or runs, or a rebind captures: the umbrella's
+    /// refusal (`tungsten::sim::skip`), never the kit's.
+    NotIdle,
+}
+
+impl std::fmt::Display for SkipError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            SkipError::NoClock => f.write_str("the World has no started sim clock"),
+            SkipError::NotAhead { now, until } => {
+                write!(f, "a skip runs to a time after now ({now}); {until} is not")
+            }
+            SkipError::NotIdle => {
+                f.write_str("a screen change waits or runs, or a rebind captures")
+            }
+        }
+    }
+}
+
+impl std::error::Error for SkipError {}
+
+/// Skips world time to `until` (redo 8.9's §5.6), in one call: every
+/// pending change processed first, then every holder's events in the live
+/// pass's order (world time, tier, save order) serially, until `until`
+/// or the first world time a holder of `watch` enters a `wake` band, every
+/// event at that time processed, so no holder outruns a space another
+/// reads. The clock reads the time reached after, a [`Skipped`] event goes
+/// out, and a World holding [`KitExplain`] keeps an
+/// [`ExplainRecord::Skip`] of each watched holder's events. No step runs:
+/// nothing moves or chooses, and the sim's world cues play nothing.
+///
+/// # Errors
+///
+/// [`SkipError::NoClock`] without a started clock, [`SkipError::NotAhead`]
+/// for a time not after now.
+pub fn skip(world: &mut World, until: u64, watch: &[Entity]) -> Result<Skipped, SkipError> {
+    let now = match world.get_resource::<SimClock>() {
+        Some(clock) if clock.started() => clock.now(),
+        _ => return Err(SkipError::NoClock),
+    };
+    if until <= now {
+        return Err(SkipError::NotAhead { now, until });
+    }
+    crate::sim::weather::extend_weather(world, until);
+    ensure_table(world);
+    if !world.has_resource::<SimRuntime>() {
+        world.insert_resource(SimRuntime::default());
+    }
+    {
+        let runtime = world.resource_mut::<SimRuntime>();
+        runtime.skipping = true;
+        runtime.woke.clear();
+        runtime.marked.clear();
+    }
+    // Every pending change first, at its own time.
+    settle_all(world);
+    let order = order_of(world);
+    let mut holders: Vec<((bool, u64), Entity)> = world
+        .query::<(Entity, &SimState)>()
+        .map(|(entity, _)| (order.key(entity), entity))
+        .collect();
+    holders.sort_unstable_by_key(|&(key, _)| key);
+    let tiers: Vec<u32> = holders
+        .iter()
+        .map(|&(_, entity)| crate::sim::spaces::tier_of(world, entity))
+        .collect();
+    let mut watched: Vec<WatchedHolder> = watch
+        .iter()
+        .map(|&entity| WatchedHolder {
+            entity,
+            events: Vec::new(),
+        })
+        .collect();
+    let keep = world.has_resource::<KitExplain>();
+    let due_of = |world: &World, i: usize, limit: u64| {
+        world
+            .get::<SimState>(holders[i].1)
+            .and_then(SimState::due)
+            .filter(|&due| due <= limit)
+    };
+    let mut heap: BinaryHeap<Reverse<Turn>> = BinaryHeap::new();
+    for i in 0..holders.len() {
+        if let Some(due) = due_of(world, i, until) {
+            heap.push(Reverse((due, tiers[i], holders[i].0, i)));
+        }
+    }
+    let mut stop: Option<(u64, Entity)> = None;
+    while let Some(Reverse((due, tier, key, i))) = heap.pop() {
+        let limit = stop.map_or(until, |(at, _)| at);
+        if due > limit {
+            break;
+        }
+        let entity = holders[i].1;
+        // A stale entry: the holder's event moved since it was pushed.
+        if due_of(world, i, u64::MAX) != Some(due) {
+            continue;
+        }
+        let at = watched.iter().position(|held| held.entity == entity);
+        let before = at.filter(|_| keep).map(|_| tag_names(world, entity));
+        run_event(world, entity, due, None);
+        if let (Some(at), Some(before)) = (at, before) {
+            let after = tag_names(world, entity);
+            watched[at].events.push(SkipEvent {
+                at: due,
+                entered: after
+                    .iter()
+                    .filter(|tag| !before.contains(tag))
+                    .cloned()
+                    .collect(),
+                left: before
+                    .iter()
+                    .filter(|tag| !after.contains(tag))
+                    .cloned()
+                    .collect(),
+            });
+        }
+        let woke: Vec<(Entity, u64)> = std::mem::take(&mut world.resource_mut::<SimRuntime>().woke);
+        if stop.is_none()
+            && let Some(&(holder, t)) = woke.iter().find(|(holder, _)| watch.contains(holder))
+        {
+            stop = Some((t, holder));
+        }
+        let limit = stop.map_or(until, |(at, _)| at);
+        if let Some(next) = due_of(world, i, limit) {
+            heap.push(Reverse((next, tier, key, i)));
+        }
+        // A holder this event marked takes its turn at the marked time.
+        let marked = std::mem::take(&mut world.resource_mut::<SimRuntime>().marked);
+        for holder in marked {
+            if let Some(j) = holders.iter().position(|&(_, held)| held == holder)
+                && let Some(next) = due_of(world, j, limit)
+            {
+                heap.push(Reverse((next, tiers[j], holders[j].0, j)));
+            }
+        }
+    }
+    let (reached, reason) = match stop {
+        Some((at, holder)) => (at, SkipReason::Wake(holder)),
+        None => (until, SkipReason::Until),
+    };
+    world.resource_mut::<SimClock>().set_now(reached);
+    world.resource_mut::<SimRuntime>().skipping = false;
+    for &(_, entity) in &holders {
+        if world.has::<crate::sim::spaces::Space>(entity)
+            && let Some(mut state) = world.get_mut::<SimState>(entity).map(std::mem::take)
+        {
+            prune_kept(world, &mut state);
+            *world.get_mut::<SimState>(entity).unwrap() = state;
+        }
+    }
+    crate::sim::weather::world_tier(world);
+    let skipped = Skipped { reached, reason };
+    if let Some(queue) = world.get_resource_mut::<EventQueue<Skipped>>() {
+        queue.send(skipped);
+    }
+    if let Some(explain) = world.get_resource::<KitExplain>() {
+        explain.push(ExplainRecord::Skip(SkipRecord {
+            from: now,
+            reached,
+            reason,
+            watched,
+        }));
+    }
+    Ok(skipped)
+}
+
+/// A holder's turn in the skip: its event's world time, its tier, its
+/// save order and its place among the holders.
+type Turn = (u64, u32, (bool, u64), usize);
+
+/// `entity`'s tags by name.
+fn tag_names(world: &World, entity: Entity) -> Vec<String> {
+    world
+        .get::<Tags>(entity)
+        .map(|tags| tags.iter().map(str::to_owned).collect())
+        .unwrap_or_default()
+}
+
+#[cfg(test)]
+#[path = "../tests/sim_skip.rs"]
+mod tests;

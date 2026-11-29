@@ -485,7 +485,18 @@ pub struct SimClock {
     weather: Vec<u8>,
     /// Whether the ambient light last written was the day's; not saved.
     pub(crate) lit: Option<bool>,
+    /// Each of the last frames that ran a step: its number, the real time
+    /// it began at and the steps run before it; not saved.
+    frames: std::collections::VecDeque<(u64, f64, u64)>,
+    /// The steps run, the last's real time and the step in game seconds;
+    /// not saved.
+    steps: u64,
+    real: f64,
+    step_s: f32,
 }
+
+/// The frames [`SimClock::speed_reached`] reads.
+const SPEED_FRAMES: usize = 60;
 
 impl PartialEq for SimClock {
     /// What a save holds.
@@ -567,7 +578,46 @@ impl SimClock {
             calendar: Calendar::default(),
             weather: Vec::new(),
             lit: None,
+            frames: std::collections::VecDeque::new(),
+            steps: 0,
+            real: 0.0,
+            step_s: 0.0,
         }
+    }
+
+    /// Sets world time to `at`: a skip's end (redo 8.9).
+    pub(crate) fn set_now(&mut self, at: u64) {
+        self.now = at;
+    }
+
+    /// Plays the World at `speed` times (redo 8.9's §5.5): the game clock's
+    /// scale, and room for `ceil(speed × steps a second / 60) + 1` steps a
+    /// frame, 60 Hz the reference frame, so a frame at the reference rate
+    /// drops no step. A speed not finite and above 0 changes nothing.
+    pub fn set_speed(world: &mut World, speed: f32) {
+        if !(speed.is_finite() && speed > 0.0) {
+            return;
+        }
+        let Some(time) = world.get_resource_mut::<Time>() else {
+            return;
+        };
+        time.set_scale(speed);
+        let rate = 1.0 / f64::from(time.fixed_step());
+        let steps = (f64::from(speed) * rate / 60.0).ceil() as u32 + 1;
+        time.set_max_steps_per_frame(steps);
+    }
+
+    /// The speed the World reached over its last 60 frames that ran a step
+    /// (redo 8.9): game seconds the steps ran over real seconds, below the
+    /// speed set when frames drop steps; `None` before two such frames.
+    #[must_use]
+    pub fn speed_reached(&self) -> Option<f32> {
+        let &(_, began, before) = self.frames.front()?;
+        if self.frames.len() < 2 {
+            return None;
+        }
+        let real = self.real - began;
+        (real > 0.0).then(|| ((self.steps - before) as f64 * f64::from(self.step_s) / real) as f32)
     }
 
     /// The weather drawn for each period so far, a state's index a period
@@ -672,6 +722,27 @@ pub(crate) fn sim_clock(world: &mut World) {
         clock.calendar = calendar;
     }
     clock.step_ms = (fixed * clock.calendar.ratio * 1000.0).round() as u64;
+    // A frame's first step samples the real time it began at (redo 8.9).
+    let (frame, real, real_delta) = {
+        let time = world.resource::<Time>();
+        (
+            time.frame(),
+            time.real_elapsed(),
+            f64::from(time.real_delta()),
+        )
+    };
+    let clock = world.resource_mut::<SimClock>();
+    if clock.frames.back().is_none_or(|&(last, ..)| last != frame) {
+        clock
+            .frames
+            .push_back((frame, real - real_delta, clock.steps));
+        while clock.frames.len() > SPEED_FRAMES + 1 {
+            clock.frames.pop_front();
+        }
+    }
+    clock.steps += 1;
+    clock.real = real;
+    clock.step_s = fixed as f32;
     if clock.started {
         clock.now = clock.now.saturating_add(clock.step_ms);
     } else {
@@ -681,6 +752,137 @@ pub(crate) fn sim_clock(world: &mut World) {
     }
     // The world tier: its weather drawn to now, its ambient light written.
     crate::sim::weather::world_tier(world);
+}
+
+/// The sim's script probes and actions (redo 8.9).
+const SIM_TIME: &str = "sim_time";
+const SIM_VALUE: &str = "sim_value";
+const EXPLAIN_RATE: &str = "explain_rate";
+const EXPLAIN_SKIP: &str = "explain_skip";
+const SIM_SKIP: &str = "sim_skip";
+const SIM_SPEED: &str = "sim_speed";
+
+/// The holder a script names: `"entity"` its slot, as the core's probes
+/// print it, or a tag, the first entity holding it.
+fn entity_arg(world: &World, args: &serde_json::Value) -> Result<tungsten_core::Entity, String> {
+    let named = &args["entity"];
+    if let Some(slot) = named.as_u64() {
+        return world
+            .query::<(tungsten_core::Entity, &crate::foundation::spans::SimState)>()
+            .map(|(entity, _)| entity)
+            .find(|entity| u64::from(entity.id()) == slot)
+            .ok_or_else(|| format!("no sim holder in slot {slot}"));
+    }
+    if let Some(tag) = named.as_str() {
+        return world
+            .query::<(tungsten_core::Entity, &crate::foundation::tags::Tags)>()
+            .filter(|(_, tags)| tags.has(tag))
+            .map(|(entity, _)| entity)
+            .min_by_key(|entity| entity.id())
+            .ok_or_else(|| format!("no entity holds `{tag}`"));
+    }
+    Err("`entity`: a slot number or a tag".to_owned())
+}
+
+/// Registers the sim's probes (`sim_time`, `sim_value`, `explain_rate`,
+/// `explain_skip`) and actions (`sim_skip`, `sim_speed`), once.
+pub(crate) fn register_hooks(world: &mut World) {
+    use serde_json::{Value, json};
+    use tungsten_core::script::ScriptHooks;
+    let has = |world: &World, name: &str| {
+        world
+            .get_resource::<ScriptHooks>()
+            .is_some_and(|hooks| hooks.has_probe(name) || hooks.has_action(name))
+    };
+    if !has(world, SIM_TIME) {
+        world.add_script_probe(
+            SIM_TIME,
+            "World time: `{now, year, season, day, hour, speed}`, `now` in world milliseconds, `speed` the speed reached; null before the clock starts.",
+            |world, _| {
+                let Some(clock) = world.get_resource::<SimClock>().filter(|clock| clock.started) else {
+                    return Ok(Value::Null);
+                };
+                let at = clock.calendar();
+                Ok(json!({
+                    "now": clock.now,
+                    "year": at.year,
+                    "season": clock.calendar.season_name(at.season),
+                    "day": at.day,
+                    "hour": at.hour,
+                    "speed": clock.speed_reached(),
+                }))
+            },
+        );
+    }
+    if !has(world, SIM_VALUE) {
+        world.add_script_probe(
+            SIM_VALUE,
+            "A holder's simulated stat now: `{\"entity\": slot or tag, \"stat\": name}`, null when it does not simulate it.",
+            |world, args| {
+                let entity = entity_arg(world, args)?;
+                let stat = args["stat"].as_str().ok_or("`stat`: a stat's name")?;
+                let now = world.get_resource::<SimClock>().map_or(0, SimClock::now);
+                Ok(world
+                    .get::<crate::foundation::spans::SimState>(entity)
+                    .and_then(|state| state.value(stat, now))
+                    .map_or(Value::Null, |value| json!(value)))
+            },
+        );
+    }
+    if !has(world, EXPLAIN_RATE) {
+        world.add_script_probe(
+            EXPLAIN_RATE,
+            "Why a holder's dynamic stat moves: `{\"entity\": slot or tag, \"stat\": name}`, the record's text; null when it does not simulate it.",
+            |world, args| {
+                let entity = entity_arg(world, args)?;
+                let stat = args["stat"].as_str().ok_or("`stat`: a stat's name")?;
+                Ok(crate::sim::explain::explain_rate(world, entity, stat)
+                    .map_or(Value::Null, |record| json!(record.to_string())))
+            },
+        );
+    }
+    if !has(world, EXPLAIN_SKIP) {
+        world.add_script_probe(
+            EXPLAIN_SKIP,
+            "Why the last skip ended where it did, the record's text; null without `KitExplain` or a skip.",
+            |world, _| {
+                Ok(crate::sim::explain::explain_skip(world)
+                    .map_or(Value::Null, |record| json!(record.to_string())))
+            },
+        );
+    }
+    if !has(world, SIM_SKIP) {
+        world.add_script_action(
+            SIM_SKIP,
+            "Skips world time: `{\"until\": world ms, \"watch\": [slots or tags]}`; fails as the skip refuses.",
+            |world, args| {
+                let until = args["until"].as_u64().ok_or("`until`: world milliseconds")?;
+                let mut watch = Vec::new();
+                if let Some(list) = args["watch"].as_array() {
+                    for named in list {
+                        watch.push(entity_arg(world, &json!({ "entity": named }))?);
+                    }
+                }
+                crate::sim::skip::skip(world, until, &watch)
+                    .map(|_| ())
+                    .map_err(|error| error.to_string())
+            },
+        );
+    }
+    if !has(world, SIM_SPEED) {
+        world.add_script_action(
+            SIM_SPEED,
+            "Plays at `{\"speed\": k}` times: the clock's scale and its steps a frame.",
+            |world, args| {
+                let speed = args["speed"].as_f64().ok_or("`speed`: a number")? as f32;
+                if !(speed.is_finite() && speed > 0.0) {
+                    return Err("`speed`: finite and above 0".to_owned());
+                }
+                SimClock::set_speed(world, speed);
+                Ok(())
+            },
+        );
+    }
 }
 
 /// A restore's work for the clock (redo 8.9): the calendar in use from the

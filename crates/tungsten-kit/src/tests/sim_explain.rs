@@ -129,3 +129,42 @@ fn explain_rate_lists_each_line_the_value_and_the_bands_ahead() {
     let other = world.spawn();
     assert!(explain_rate(&world, other, "food").is_none());
 }
+
+#[test]
+fn explain_skip_lists_the_watched_holders_events() {
+    let (mut world, mut schedule) = rig();
+    assert!(explain_skip(&world).is_none(), "no KitExplain");
+    world.insert_resource(KitExplain::new());
+    let stats = Stats::new()
+        .with("food", 1.0)
+        .with_bounds("food", 0.0, 1.0)
+        .with("food_rate", -0.25);
+    let entity = world.spawn_with((stats, Tags::new([] as [&str; 0]), SimState::new()));
+    step(&mut world, &mut schedule);
+    assert!(explain_skip(&world).is_none(), "no skip yet");
+    // Food from 1 at 0.25 an hour enters its band below 0.3 at 2:48.
+    crate::sim::skip(&mut world, 4 * HOUR, &[entity]).unwrap();
+    let record = explain_skip(&world).unwrap();
+    assert_eq!((record.from, record.reached), (0, 4 * HOUR));
+    assert_eq!(record.reason, crate::sim::SkipReason::Until);
+    assert_eq!(record.watched.len(), 1);
+    let holder = &record.watched[0];
+    assert_eq!(holder.entity, entity);
+    let cold: Vec<&crate::sim::SkipEvent> = holder
+        .events
+        .iter()
+        .filter(|event| event.entered.iter().any(|tag| tag == "status.cold"))
+        .collect();
+    assert_eq!(cold.len(), 1, "{holder:?}");
+    let at = (0.7_f64 / 0.25 * HOUR as f64).ceil() as u64;
+    assert!(cold[0].at.abs_diff(at) <= 1, "{} vs {at}", cold[0].at);
+    let text = ExplainRecord::Skip(record.clone()).to_string();
+    for part in [
+        "skip from d1 00:00:00 to d1 04:00:00",
+        "ended at its time, 1 watched",
+        "+status.cold",
+    ] {
+        assert!(text.contains(part), "{part:?} in\n{text}");
+    }
+    assert_eq!(world.resource::<KitExplain>().last_skip(), Some(record));
+}
