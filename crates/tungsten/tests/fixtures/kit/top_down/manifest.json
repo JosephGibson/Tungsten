@@ -242,6 +242,9 @@
     },
     "ember_stove": {
       "path": "prefabs/ember_stove.json"
+    },
+    "searchlight": {
+      "path": "prefabs/searchlight.json"
     }
   },
   "data": {

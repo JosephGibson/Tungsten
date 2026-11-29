@@ -1,7 +1,10 @@
-use crate::components::{Light, Transform};
+use crate::components::{Light, LightKind, Transform};
 use crate::ecs::World;
-use crate::lighting::{AmbientLight, LIGHT_CAP, MIN_LIGHT_RADIUS, light_at, light_level, luma};
+use crate::lighting::{
+    AmbientLight, LIGHT_CAP, MIN_LIGHT_RADIUS, light_at, light_from, light_level, luma,
+};
 use glam::{Vec2, Vec3};
+use std::f32::consts::{FRAC_PI_2, PI};
 
 const LIT_SPRITE: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -155,12 +158,176 @@ fn the_query_follows_the_lit_shaders_light_lines() {
         "if (attenuation > 0.0) {",
         "let l_dir = normalize(to_light_3d);",
         "let n_dot_l = max(0.0, dot(n, l_dir));",
-        "rgb = rgb + albedo.rgb * l.color_intensity.rgb * n_dot_l * attenuation * attenuation;",
+        // A cone: the point term times its beam, 1 for a point light.
+        "let beam = cone_beam(l, to_light_xy, dist_xy);",
+        "if (l.color_intensity.w != 2.0 || dist_xy < 0.0001) {",
+        "let code = u32(l.position_radius.w);",
+        "let facing = f32(code >> 8u) * (6.2831855 / 65536.0);",
+        "let half = f32(code & 255u) * (3.1415927 / 255.0) * 0.5;",
+        "let way = -to_light_xy / dist_xy;",
+        "let along = dot(way, vec2<f32>(cos(facing), sin(facing)));",
+        "return smoothstep(cos(half), cos(half * 0.75), along);",
     ] {
         assert!(
             lines.contains(&expected),
             "lit_sprite.wgsl no longer reads `{expected}`: update `light_from` to match"
         );
     }
+    // Both loops, the block's and the tiles', draw the point term with its
+    // beam, the beam last so that a point light's product is unchanged.
+    let term = "rgb = rgb + albedo.rgb * l.color_intensity.rgb * n_dot_l * attenuation * attenuation * beam;";
+    assert_eq!(
+        lines.iter().filter(|line| **line == term).count(),
+        2,
+        "lit_sprite.wgsl no longer reads `{term}` in both loops"
+    );
     assert_eq!(MIN_LIGHT_RADIUS, 0.0001);
+}
+
+#[test]
+fn the_light_kinds_keep_their_sizes() {
+    // The light extract copies a `(Vec2, Light)` a light each frame and the
+    // headless guards run the whole frame, so `Light`'s size sits in every
+    // guard with lights: a cone's small fields keep both (8.1's third plan).
+    assert_eq!(std::mem::size_of::<LightKind>(), 8);
+    assert_eq!(std::mem::size_of::<Light>(), 28);
+}
+
+/// A cone at the origin facing `facing`, 60° wide (a half-width of 30°),
+/// beside the point light of its radius and colour.
+fn cone_and_point(facing: f32) -> (Light, Light) {
+    let mut cone = Light::cone(
+        Vec3::new(1.0, 0.5, 0.25),
+        100.0,
+        facing,
+        60_f32.to_radians(),
+    );
+    cone.intensity = 2.0;
+    let mut point = Light::point(Vec3::new(1.0, 0.5, 0.25), 100.0);
+    point.intensity = 2.0;
+    (cone, point)
+}
+
+/// The point `distance` px from the origin at `degrees` from +x.
+fn at_degrees(distance: f32, degrees: f32) -> Vec2 {
+    Vec2::from_angle(degrees.to_radians()) * distance
+}
+
+#[test]
+fn a_cone_lights_inside_its_spread_as_its_point_light_does() {
+    let (cone, point) = cone_and_point(0.0);
+    // Within three quarters of its half-width the beam takes the whole
+    // point term.
+    for (distance, degrees) in [(50.0, 0.0), (50.0, 15.0), (80.0, -20.0), (10.0, 22.0)] {
+        let at = at_degrees(distance, degrees);
+        assert_near(
+            light_from(&cone, Vec2::ZERO, at),
+            light_from(&point, Vec2::ZERO, at),
+            &format!("{distance} px at {degrees}°"),
+        );
+    }
+    // Past its radius, nothing, as the point light.
+    assert_eq!(
+        light_from(&cone, Vec2::ZERO, Vec2::new(100.0, 0.0)),
+        Vec3::ZERO
+    );
+}
+
+#[test]
+fn a_cone_fades_across_its_edge() {
+    let (cone, point) = cone_and_point(0.0);
+    // From 22.5° to 30° the beam falls from 1 to 0 by the smoothstep of the
+    // way's cosine, monotonically.
+    let share = |degrees: f32| {
+        let at = at_degrees(50.0, degrees);
+        light_from(&cone, Vec2::ZERO, at).x / light_from(&point, Vec2::ZERO, at).x
+    };
+    let mut last = 1.0_f32;
+    for tenth in 0..=75 {
+        let degrees = 22.5 + tenth as f32 / 10.0;
+        let now = share(degrees);
+        assert!(now <= last + 1e-6, "{degrees}°: {now} after {last}");
+        last = now;
+    }
+    let (low, high) = (30_f32.to_radians().cos(), 22.5_f32.to_radians().cos());
+    let t = (26.25_f32.to_radians().cos() - low) / (high - low);
+    let expected = t * t * (3.0 - 2.0 * t);
+    assert!((share(26.25) - expected).abs() < 1e-3, "{}", share(26.25));
+    assert!(share(26.25) > 0.0 && share(26.25) < 1.0);
+}
+
+#[test]
+fn a_cone_lights_nothing_outside_its_spread() {
+    let (cone, point) = cone_and_point(0.0);
+    for degrees in [30.5, 45.0, 90.0, 180.0, -90.0, -31.0] {
+        let at = at_degrees(40.0, degrees);
+        assert!(
+            light_from(&point, Vec2::ZERO, at).x > 0.0,
+            "{degrees}°: the point lights it"
+        );
+        assert_eq!(light_from(&cone, Vec2::ZERO, at), Vec3::ZERO, "{degrees}°");
+    }
+}
+
+#[test]
+fn a_cone_lights_its_own_point() {
+    let (cone, point) = cone_and_point(FRAC_PI_2);
+    // At the light, and within 1e-4 px of it, the beam takes 1 whatever
+    // the way: no direction to read.
+    for at in [Vec2::ZERO, Vec2::new(-5e-5, 0.0), Vec2::new(0.0, -9e-5)] {
+        assert_near(
+            light_from(&cone, Vec2::ZERO, at),
+            light_from(&point, Vec2::ZERO, at),
+            &format!("{at}"),
+        );
+    }
+    assert_near(
+        light_from(&cone, Vec2::ZERO, Vec2::ZERO),
+        Vec3::new(2.0, 1.0, 0.5),
+        "whole",
+    );
+}
+
+#[test]
+fn a_cone_turns_with_its_entity() {
+    // Radians to steps: a quarter turn back is 49,152; a spread past π is
+    // π (255), one under a step is a step (1), a facing that is no number 0.
+    let quarter_back = Light::cone(Vec3::ONE, 50.0, -FRAC_PI_2, 7.0).kind;
+    assert_eq!(
+        quarter_back,
+        LightKind::Cone {
+            radius: 50.0,
+            facing: 49_152,
+            spread: 255
+        }
+    );
+    let narrow = Light::cone(Vec3::ONE, 50.0, f32::NAN, 1e-6).kind;
+    assert_eq!(
+        narrow,
+        LightKind::Cone {
+            radius: 50.0,
+            facing: 0,
+            spread: 1
+        }
+    );
+    let (facing, spread) = quarter_back.cone_angles().unwrap();
+    assert!((facing - 1.5 * PI).abs() < 1e-6 && (spread - PI).abs() < 1e-6);
+    assert_eq!(Light::point(Vec3::ONE, 5.0).kind.cone_angles(), None);
+    // `turned` adds the rotation's steps; other kinds stand.
+    let cone = Light::cone(Vec3::ONE, 50.0, 0.0, 1.0);
+    assert_eq!(
+        cone.turned(FRAC_PI_2).kind,
+        Light::cone(Vec3::ONE, 50.0, FRAC_PI_2, 1.0).kind
+    );
+    assert_eq!(cone.turned(f32::INFINITY), cone);
+    let point = Light::point(Vec3::ONE, 50.0);
+    assert_eq!(point.turned(1.0), point);
+    // `light_at` turns each light by its `Transform`'s rotation: facing +x,
+    // a quarter turn lights +y and leaves +x dark.
+    let mut world = World::new();
+    let mut transform = Transform::from_position(Vec2::new(10.0, 10.0));
+    transform.rotation = FRAC_PI_2;
+    world.spawn_with((transform, cone));
+    assert!(light_at(&world, Vec2::new(10.0, 40.0)).x > 0.0);
+    assert_eq!(light_at(&world, Vec2::new(40.0, 10.0)), Vec3::ZERO);
 }

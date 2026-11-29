@@ -1552,3 +1552,47 @@ fn a_linen_wrap_used_on_a_companions_arm_eases_its_cut() {
         assert!((after - 0.15).abs() < 1e-6, "dt {dt}: {after}");
     }
 }
+
+/// 8.1's third plan: a hooded lantern's cone lights what it faces and turns
+/// with its facing, which writes its rotation (`facing { turn: true }`).
+#[test]
+fn a_hooded_lanterns_beam_lights_what_it_faces() {
+    use tungsten_core::lighting::light_level;
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let lantern = spawn(&mut harness, "hooded_lantern", [100.0, 100.0]);
+        harness.step(1);
+        let level = |harness: &Harness, offset: Vec2| {
+            light_level(harness.world(), drawn_at(harness, lantern) + offset)
+        };
+        // Facing right from the start: 40 px ahead lit, behind and beside
+        // it dark.
+        assert!(
+            level(&harness, Vec2::new(40.0, 0.0)) > 0.0,
+            "dt {dt}: ahead"
+        );
+        for side in [
+            Vec2::new(-40.0, 0.0),
+            Vec2::new(0.0, 40.0),
+            Vec2::new(0.0, -40.0),
+        ] {
+            assert_eq!(level(&harness, side), 0.0, "dt {dt}: {side}");
+        }
+        // Turned down by its move, the beam turns with it.
+        harness.press_action("move_down");
+        harness.step(1);
+        harness.release_action("move_down");
+        harness.step(1);
+        assert!(
+            level(&harness, Vec2::new(0.0, 40.0)) > 0.0,
+            "dt {dt}: below"
+        );
+        for side in [
+            Vec2::new(40.0, 0.0),
+            Vec2::new(-40.0, 0.0),
+            Vec2::new(0.0, -40.0),
+        ] {
+            assert_eq!(level(&harness, side), 0.0, "dt {dt}: {side} once turned");
+        }
+    }
+}

@@ -3989,3 +3989,35 @@ fn a_scavenger_sleeps_out_a_cold_night_by_a_skip() {
         assert!((sim_value(&harness, exposed, "rest") - 0.2).abs() < 1e-6);
     }
 }
+
+/// 8.1's third plan: a searchlight's cone follows its entity's rotation,
+/// set here with no oscillator: the lit point 100 px along it, nothing a
+/// quarter turn off.
+#[test]
+fn a_searchlight_turns_by_its_rotation() {
+    use tungsten_core::lighting::light_level;
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let light = spawn(&mut harness, "searchlight", [0.0, 0.0]);
+        for step in 0..8 {
+            let rotation = step as f32 * std::f32::consts::FRAC_PI_4;
+            harness
+                .world_mut()
+                .get_mut::<Transform>(light)
+                .unwrap()
+                .rotation = rotation;
+            harness.step(1);
+            let at = drawn_at(&harness, light);
+            let along = |turn: f32| at + Vec2::from_angle(rotation + turn) * 100.0;
+            let world = harness.world();
+            assert!(light_level(world, along(0.0)) > 0.0, "dt {dt}: {rotation}");
+            for off in [std::f32::consts::FRAC_PI_2, -std::f32::consts::FRAC_PI_2] {
+                assert_eq!(
+                    light_level(world, along(off)),
+                    0.0,
+                    "dt {dt}: {rotation} {off}"
+                );
+            }
+        }
+    }
+}

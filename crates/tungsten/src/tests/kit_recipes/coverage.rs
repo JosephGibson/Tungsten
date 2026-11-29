@@ -15,8 +15,9 @@ use super::{DTS, GENRES, fixture_dir, recipe};
 use crate::kit::sim::SimPlugins;
 use crate::kit::{KitDescriptions, KitPlugins};
 
-/// The scene names a fixture may use that the kit does not register.
-const ENGINE_NAMES: [&str; 1] = ["rigid_body"];
+/// The scene names a fixture may use that the kit does not register: the
+/// engine's body, and its light (the cones of 8.1's third plan).
+const ENGINE_NAMES: [&str; 2] = ["rigid_body", "light"];
 
 /// The scene names a genre's prefabs use, and the data kinds its manifest
 /// lists, from the registries the fixture loads into.

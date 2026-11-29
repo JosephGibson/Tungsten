@@ -20,6 +20,39 @@ fn pack_lights_zeros_unused_tail() {
 }
 
 #[test]
+fn a_cone_packs_its_facing_and_spread_exactly() {
+    // The extreme steps: a facing a step short of a whole turn and the
+    // widest spread make the largest code, 2^24 − 1, which an f32 holds.
+    for (facing, spread) in [(0_u16, 1_u8), (12_345, 77), (u16::MAX, u8::MAX)] {
+        let mut cone = Light::point(Vec3::new(1.0, 0.5, 0.25), 90.0);
+        cone.kind = LightKind::Cone {
+            radius: 90.0,
+            facing,
+            spread,
+        };
+        cone.intensity = 2.0;
+        let packed = pack_one_light(Vec2::new(-3.0, 7.5), &cone);
+        let [x, y, radius, code] = packed.position_radius;
+        assert_eq!([x, y, radius], [-3.0, 7.5, 90.0]);
+        assert_eq!(code, (u32::from(facing) * 256 + u32::from(spread)) as f32);
+        // The shader's decode: the code's whole number back, then its two
+        // fields.
+        let whole = code as u32;
+        assert_eq!(f64::from(code), f64::from(whole), "exact in an f32");
+        assert_eq!(
+            (whole >> 8, whole & 255),
+            (u32::from(facing), u32::from(spread))
+        );
+        assert_eq!(packed.color_intensity, [2.0, 1.0, 0.5, 2.0]);
+    }
+    // A cone reaches the view as a point of its radius does.
+    let view = (Vec2::ZERO, Vec2::splat(10.0));
+    let cone = Light::cone(Vec3::ONE, 20.0, 0.0, 0.5);
+    assert!(lights_view(view, Vec2::new(25.0, 5.0), &cone));
+    assert!(!lights_view(view, Vec2::new(40.0, 5.0), &cone));
+}
+
+#[test]
 fn cull_to_cap_keeps_directional_first() {
     let aabb = (Vec2::ZERO, Vec2::splat(10.0));
     let entries = vec![
@@ -141,6 +174,15 @@ fn lit_sum(lights: &[GpuLight], point: Vec2) -> Vec3 {
         let colour = Vec3::new(red, green, blue);
         let light = if kind == 1.0 {
             Light::directional(colour, y.atan2(x))
+        } else if kind == 2.0 {
+            let code = packed.position_radius[3] as u32;
+            let mut cone = Light::point(colour, radius);
+            cone.kind = LightKind::Cone {
+                radius,
+                facing: (code >> 8) as u16,
+                spread: (code & 255) as u8,
+            };
+            cone
         } else {
             Light::point(colour, radius)
         };
@@ -159,7 +201,7 @@ fn draws_the_same(a: &[GpuLight], b: &[GpuLight], points: &[Vec2]) -> bool {
 
 /// A view and `count` lights about it: inside it, off its sides and corners
 /// with radii that end near its edge, and far from it; some dark, some
-/// dimming (a negative intensity), a few directional.
+/// dimming (a negative intensity), a few directional, a few cones.
 fn random_scene(rng: &mut Pcg32, count: usize) -> ((Vec2, Vec2), Vec<(Vec2, Light)>) {
     let min = Vec2::new(
         rng.next_range(-4000.0, 4000.0),
@@ -195,6 +237,12 @@ fn random_scene(rng: &mut Pcg32, count: usize) -> ((Vec2, Vec2), Vec<(Vec2, Ligh
                 0 => Light::directional(colour, rng.next_range(-3.0, 3.0)),
                 // A radius that ends within a tenth of the view's edge.
                 1..=8 if away > 0.0 => Light::point(colour, away * rng.next_range(0.9, 1.1)),
+                // A cone, its facing and spread from the draws already made,
+                // so the scenes before cones keep their every other light.
+                9 => {
+                    let radius = rng.next_range(1.0, 2000.0);
+                    Light::cone(colour, radius, position.x, 0.2 + radius % 2.8)
+                }
                 _ => Light::point(colour, rng.next_range(1.0, 2000.0)),
             };
             light.intensity = match rng.next_u32() % 16 {
@@ -1379,7 +1427,8 @@ fn the_two_light_loops_share_their_terms_lines() {
         "if (attenuation > 0.0) {",
         "let to_light_3d = vec3<f32>(to_light_xy, radius * 0.5);",
         "let l_dir = normalize(to_light_3d);",
-        "rgb = rgb + albedo.rgb * l.color_intensity.rgb * n_dot_l * attenuation * attenuation;",
+        "let beam = cone_beam(l, to_light_xy, dist_xy);",
+        "rgb = rgb + albedo.rgb * l.color_intensity.rgb * n_dot_l * attenuation * attenuation * beam;",
     ] {
         let fragment = &source[source.find("fn lit(").expect("the lit function")..];
         let count = fragment

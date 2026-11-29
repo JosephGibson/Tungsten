@@ -46,10 +46,15 @@ impl Default for AmbientLight {
 /// A point light gives `color · intensity · a² · h / √(d² + h²)`: `d` the
 /// distance from `position`, `r` its radius taken as at least
 /// [`MIN_LIGHT_RADIUS`], `a = clamp(1 − d / r, 0, 1)` and `h = r / 2`, the
-/// height the shader floats it at. A directional light gives
-/// `color · intensity / √2`, a flat normal's share of its `(cos, sin, 1)`
-/// direction. A contribution that is not finite, or a directional light
-/// whose angle is not, counts as none.
+/// height the shader floats it at. A cone gives its point term times
+/// `smoothstep(cos s, cos(0.75 s), u · (cos f, sin f))`: `u` the unit
+/// vector from `position` to `point`, `f` its facing and `s` half its
+/// spread, both decoded from their steps as the shader decodes them, and 1
+/// within [`MIN_LIGHT_RADIUS`] of its own point; a cone turns only through
+/// [`Light::turned`]. A directional light gives `color · intensity / √2`, a
+/// flat normal's share of its `(cos, sin, 1)` direction. A contribution
+/// that is not finite, or a directional light whose angle is not, counts
+/// as none.
 ///
 /// ```
 /// use glam::{Vec2, Vec3};
@@ -63,14 +68,12 @@ impl Default for AmbientLight {
 pub fn light_from(light: &Light, position: Vec2, point: Vec2) -> Vec3 {
     let rgb = light.color * light.intensity;
     let contribution = match light.kind {
-        LightKind::Point { radius } => {
-            let radius = radius.max(MIN_LIGHT_RADIUS);
-            let height = radius * 0.5;
-            let distance = (point - position).length();
-            let attenuation = (1.0 - distance / radius).clamp(0.0, 1.0);
-            let n_dot_l = height / (distance * distance + height * height).sqrt();
-            rgb * (attenuation * attenuation * n_dot_l)
-        }
+        LightKind::Point { radius } => point_term(rgb, radius, position, point),
+        LightKind::Cone {
+            radius,
+            facing,
+            spread,
+        } => point_term(rgb, radius, position, point) * beam(facing, spread, position, point),
         LightKind::Directional { angle } => {
             if !angle.is_finite() {
                 return Vec3::ZERO;
@@ -85,10 +88,46 @@ pub fn light_from(light: &Light, position: Vec2, point: Vec2) -> Vec3 {
     }
 }
 
+/// A point light's term at `point`, `rgb` its colour times its intensity.
+fn point_term(rgb: Vec3, radius: f32, position: Vec2, point: Vec2) -> Vec3 {
+    let radius = radius.max(MIN_LIGHT_RADIUS);
+    let height = radius * 0.5;
+    let distance = (point - position).length();
+    let attenuation = (1.0 - distance / radius).clamp(0.0, 1.0);
+    let n_dot_l = height / (distance * distance + height * height).sqrt();
+    rgb * (attenuation * attenuation * n_dot_l)
+}
+
+/// A cone's share of its point term at `point`, as the lit shader's
+/// `cone_beam` reads its packed steps: 1 within [`MIN_LIGHT_RADIUS`] of
+/// its own point, else the smoothstep across its edge from `cos s` to
+/// `cos(0.75 s)`, `s` half its spread, of the way to `point` along its
+/// facing.
+fn beam(facing: u16, spread: u8, position: Vec2, point: Vec2) -> f32 {
+    let to_light = position - point;
+    let distance = to_light.length();
+    if distance < MIN_LIGHT_RADIUS {
+        return 1.0;
+    }
+    let facing = f32::from(facing) * (std::f32::consts::TAU / 65_536.0);
+    let half = f32::from(spread) * (std::f32::consts::PI / 255.0) * 0.5;
+    let way = -to_light / distance;
+    let along = way.dot(Vec2::new(facing.cos(), facing.sin()));
+    smoothstep(half.cos(), (half * 0.75).cos(), along)
+}
+
+/// WGSL's `smoothstep`: `t² (3 − 2t)`, `t` the clamped share of the way
+/// from `low` to `high`.
+fn smoothstep(low: f32, high: f32, x: f32) -> f32 {
+    let t = ((x - low) / (high - low)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
 /// The light at `point`: the sum, over every entity with a `Transform` and a
 /// `Light` (as the light extract takes them), of [`light_from`] at the
-/// `Transform`'s position. No ambient (a game adds [`AmbientLight`] itself),
-/// no cap and no view.
+/// `Transform`'s position, each light [`turned`](Light::turned) by the
+/// `Transform`'s rotation. No ambient (a game adds [`AmbientLight`]
+/// itself), no cap and no view.
 ///
 /// ```
 /// use glam::{Vec2, Vec3};
@@ -102,7 +141,9 @@ pub fn light_from(light: &Light, position: Vec2, point: Vec2) -> Vec3 {
 pub fn light_at(world: &World, point: Vec2) -> Vec3 {
     world
         .query::<(&Transform, &Light)>()
-        .map(|(transform, light)| light_from(light, transform.position, point))
+        .map(|(transform, light)| {
+            light_from(&light.turned(transform.rotation), transform.position, point)
+        })
         .fold(Vec3::ZERO, |sum, rgb| sum + rgb)
 }
 

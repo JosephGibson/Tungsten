@@ -1,0 +1,32 @@
+{
+  "tag": "hooded_lantern",
+  "components": {
+    "top_down_mover": {
+      "speed": 64
+    },
+    "action_input": {
+      "move": [
+        "move_left",
+        "move_right",
+        "move_up",
+        "move_down"
+      ]
+    },
+    "facing": {
+      "from": "intent",
+      "snap": "four",
+      "turn": true
+    },
+    "light": {
+      "kind": "cone",
+      "radius": 120,
+      "facing": 0,
+      "spread": 1.2,
+      "color": [
+        1.0,
+        0.85,
+        0.6
+      ]
+    }
+  }
+}

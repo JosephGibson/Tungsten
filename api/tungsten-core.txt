@@ -7541,10 +7541,16 @@ impl core::marker::UnsafeUnpin for tungsten_core::components::BackdropRepeat
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::components::BackdropRepeat
 impl core::panic::unwind_safe::UnwindSafe for tungsten_core::components::BackdropRepeat
 pub enum tungsten_core::components::LightKind
+pub tungsten_core::components::LightKind::Cone
+pub tungsten_core::components::LightKind::Cone::facing: u16
+pub tungsten_core::components::LightKind::Cone::radius: f32
+pub tungsten_core::components::LightKind::Cone::spread: u8
 pub tungsten_core::components::LightKind::Directional
 pub tungsten_core::components::LightKind::Directional::angle: f32
 pub tungsten_core::components::LightKind::Point
 pub tungsten_core::components::LightKind::Point::radius: f32
+impl tungsten_core::components::LightKind
+pub fn tungsten_core::components::LightKind::cone_angles(&self) -> core::option::Option<(f32, f32)>
 impl core::clone::Clone for tungsten_core::components::LightKind
 pub fn tungsten_core::components::LightKind::clone(&self) -> tungsten_core::components::LightKind
 impl core::cmp::PartialEq for tungsten_core::components::LightKind
@@ -7613,8 +7619,10 @@ pub tungsten_core::components::Light::intensity: f32
 pub tungsten_core::components::Light::kind: tungsten_core::components::LightKind
 pub tungsten_core::components::Light::priority: u8
 impl tungsten_core::components::Light
+pub fn tungsten_core::components::Light::cone(glam::f32::vec3::Vec3, f32, f32, f32) -> Self
 pub fn tungsten_core::components::Light::directional(glam::f32::vec3::Vec3, f32) -> Self
 pub fn tungsten_core::components::Light::point(glam::f32::vec3::Vec3, f32) -> Self
+pub fn tungsten_core::components::Light::turned(self, f32) -> Self
 pub fn tungsten_core::components::Light::with_priority(self, u8) -> Self
 impl core::clone::Clone for tungsten_core::components::Light
 pub fn tungsten_core::components::Light::clone(&self) -> tungsten_core::components::Light
@@ -19993,10 +20001,16 @@ impl core::marker::UnsafeUnpin for tungsten_core::camera::LeadFrom
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::camera::LeadFrom
 impl core::panic::unwind_safe::UnwindSafe for tungsten_core::camera::LeadFrom
 pub enum tungsten_core::LightKind
+pub tungsten_core::LightKind::Cone
+pub tungsten_core::LightKind::Cone::facing: u16
+pub tungsten_core::LightKind::Cone::radius: f32
+pub tungsten_core::LightKind::Cone::spread: u8
 pub tungsten_core::LightKind::Directional
 pub tungsten_core::LightKind::Directional::angle: f32
 pub tungsten_core::LightKind::Point
 pub tungsten_core::LightKind::Point::radius: f32
+impl tungsten_core::components::LightKind
+pub fn tungsten_core::components::LightKind::cone_angles(&self) -> core::option::Option<(f32, f32)>
 impl core::clone::Clone for tungsten_core::components::LightKind
 pub fn tungsten_core::components::LightKind::clone(&self) -> tungsten_core::components::LightKind
 impl core::cmp::PartialEq for tungsten_core::components::LightKind
@@ -22904,8 +22918,10 @@ pub tungsten_core::Light::intensity: f32
 pub tungsten_core::Light::kind: tungsten_core::components::LightKind
 pub tungsten_core::Light::priority: u8
 impl tungsten_core::components::Light
+pub fn tungsten_core::components::Light::cone(glam::f32::vec3::Vec3, f32, f32, f32) -> Self
 pub fn tungsten_core::components::Light::directional(glam::f32::vec3::Vec3, f32) -> Self
 pub fn tungsten_core::components::Light::point(glam::f32::vec3::Vec3, f32) -> Self
+pub fn tungsten_core::components::Light::turned(self, f32) -> Self
 pub fn tungsten_core::components::Light::with_priority(self, u8) -> Self
 impl core::clone::Clone for tungsten_core::components::Light
 pub fn tungsten_core::components::Light::clone(&self) -> tungsten_core::components::Light

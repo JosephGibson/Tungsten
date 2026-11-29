@@ -308,11 +308,57 @@ pub struct Light {
 }
 
 /// Light shape (M29). `Point` carries world-space radius driving attenuation;
-/// `Directional` carries a 2D angle (radians from +x axis).
+/// `Directional` carries a 2D angle (radians from +x axis); `Cone` (8.1's
+/// third plan) a point light's radius and a beam within it.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum LightKind {
-    Point { radius: f32 },
-    Directional { angle: f32 },
+    Point {
+        radius: f32,
+    },
+    Directional {
+        angle: f32,
+    },
+    /// A beam: a point light of `radius`, lit within `spread` of `facing`.
+    /// `facing` in 1/65,536 of a turn from +x counter-clockwise, as a
+    /// directional light's angle runs, its entity's rotation added where
+    /// the light is read ([`Light::turned`]); `spread` the beam's full
+    /// width in 1/255 of a half turn, 255 being 180°. [`Light::cone`]
+    /// builds one from radians; the small fields keep `LightKind` at 8
+    /// bytes and `Light` at 28.
+    Cone {
+        /// World pixels, as a point light's radius.
+        radius: f32,
+        /// The beam's direction in 1/65,536 of a turn.
+        facing: u16,
+        /// The beam's full width in 1/255 of a half turn.
+        spread: u8,
+    },
+}
+
+impl LightKind {
+    /// A cone's facing and full spread in radians; `None` for the other
+    /// kinds.
+    #[must_use]
+    pub fn cone_angles(&self) -> Option<(f32, f32)> {
+        match *self {
+            Self::Cone { facing, spread, .. } => Some((
+                f32::from(facing) * (std::f32::consts::TAU / 65_536.0),
+                f32::from(spread) * (std::f32::consts::PI / 255.0),
+            )),
+            _ => None,
+        }
+    }
+}
+
+/// `angle` radians in 1/65,536 of a turn, the nearest step, wrapped to one
+/// turn; 0 for an angle that is not finite.
+fn turn_steps(angle: f32) -> u16 {
+    if !angle.is_finite() {
+        return 0;
+    }
+    let turns = angle.rem_euclid(std::f32::consts::TAU) / std::f32::consts::TAU;
+    // A remainder that rounds up to a whole turn wraps to 0.
+    ((turns * 65_536.0).round() as u32 % 65_536) as u16
 }
 
 impl Light {
@@ -338,10 +384,53 @@ impl Light {
         }
     }
 
+    /// A cone at unit intensity (8.1's third plan): a point light of
+    /// world-space `radius` lit within the beam of full width `spread`
+    /// about `facing`, both radians, `facing` counter-clockwise from +x.
+    /// Each rounds to its nearest step ([`LightKind::Cone`]), `facing`
+    /// wrapped to one turn (0 when not finite) and `spread` clamped to
+    /// `[π/255, π]` (π when not finite).
+    #[must_use]
+    pub fn cone(color: Vec3, radius: f32, facing: f32, spread: f32) -> Self {
+        let spread = if spread.is_finite() {
+            spread.clamp(std::f32::consts::PI / 255.0, std::f32::consts::PI)
+        } else {
+            std::f32::consts::PI
+        };
+        let spread = (spread / std::f32::consts::PI * 255.0)
+            .round()
+            .clamp(1.0, 255.0) as u8;
+        Self {
+            kind: LightKind::Cone {
+                radius,
+                facing: turn_steps(facing),
+                spread,
+            },
+            color,
+            intensity: 1.0,
+            priority: 0,
+        }
+    }
+
     /// This light at `priority`: its claim on a slot past the cap.
     #[must_use]
     pub fn with_priority(mut self, priority: u8) -> Self {
         self.priority = priority;
+        self
+    }
+
+    /// This light on an entity turned by `rotation` radians: a cone's
+    /// facing turned with it, to the nearest step; the other kinds, and a
+    /// rotation that is not finite, unchanged. The one place a cone turns:
+    /// the light extract and [`light_at`](crate::lighting::light_at) read
+    /// each light turned by its `Transform`'s rotation.
+    #[must_use]
+    pub fn turned(mut self, rotation: f32) -> Self {
+        if let LightKind::Cone { facing, .. } = &mut self.kind
+            && rotation.is_finite()
+        {
+            *facing = facing.wrapping_add(turn_steps(rotation));
+        }
         self
     }
 }

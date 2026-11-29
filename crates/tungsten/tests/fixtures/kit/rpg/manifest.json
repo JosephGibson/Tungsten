@@ -140,6 +140,9 @@
     },
     "bramble_snare": {
       "path": "prefabs/bramble_snare.json"
+    },
+    "hooded_lantern": {
+      "path": "prefabs/hooded_lantern.json"
     }
   },
   "data": {
