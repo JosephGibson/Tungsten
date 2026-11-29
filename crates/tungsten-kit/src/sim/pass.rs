@@ -7,8 +7,8 @@ use tungsten_core::{DataRef, Entity, Saved, World};
 
 use crate::chemistry::Output;
 use crate::damage::effects::{
-    Effect, EffectInstance, Effects, Refresh, definition, end_sim_status, holder_factor,
-    sim_mirror, sim_reach,
+    Effect, EffectInstance, Effects, FactorAt, Refresh, definition, end_sim_status,
+    holder_factor_at, sim_mirror, sim_reach,
 };
 use tungsten_core::DataRegistry;
 
@@ -79,6 +79,8 @@ impl CompiledMotion {
 struct CompiledSource {
     input: Input,
     curve: Option<DataRef<Curve>>,
+    /// A body's capacity it reads in place of the input (redo 8.9).
+    capacity: Option<Box<str>>,
 }
 
 /// A declared line, compiled: its kind, its amount's input and curve, its
@@ -214,6 +216,12 @@ fn compile(world: &World, name: &str, decl: &StatDecl) -> Compiled {
         Source::Stat { stat, curve } => CompiledSource {
             input: compile_stat(world, stat),
             curve: curve.clone(),
+            capacity: None,
+        },
+        Source::Capacity { capacity, curve } => CompiledSource {
+            input: Input::Number(1.0),
+            curve: curve.clone(),
+            capacity: Some(capacity.as_str().into()),
         },
     });
     let lines = decl
@@ -615,8 +623,10 @@ fn run_work(world: &mut World, entity: Entity, work: &[Work]) {
                         }))
                         .collect()
                 };
+                // A sited status's lists land at its site (redo 8.9).
+                let site = crate::sim::body::instance_site_index(world, entity, serial);
                 for list in &lists {
-                    crate::sim::outputs::run(world, entity, list);
+                    crate::sim::outputs::run(world, entity, site, list);
                 }
             }
         }
@@ -648,12 +658,13 @@ fn refresh_statuses(world: &mut World, entity: Entity, t: u64) {
         };
         let rate = f64::from(effect.sim_rate().unwrap_or(0.0));
         let max = f64::from(effect.intensity().map_or(1.0, |(max, _)| max));
-        let factor = holder_factor(
+        let factor = holder_factor_at(
             world,
             entity,
             StatId::STATUS_RATE,
             instance.effect().id(),
             instance.granted(),
+            FactorAt::Instance(serial),
         );
         let rate = factor.map_or(rate, |factor| rate * factor);
         if let Some(status) = world
@@ -854,7 +865,12 @@ fn derive(world: &mut World, entity: Entity, t: u64) {
             if stats.base_id(compiled.id).is_none() {
                 continue;
             }
-            let raw = read_input(stats, &read, &spans, source.input);
+            let raw = match &source.capacity {
+                Some(capacity) => crate::sim::body::capacity(world, entity, capacity, |serial| {
+                    crate::damage::effects::impairment(world, entity, serial)
+                }),
+                None => read_input(stats, &read, &spans, source.input),
+            };
             let value = source
                 .curve
                 .as_ref()
@@ -1070,7 +1086,7 @@ fn run_flips(world: &mut World, entity: Entity, t: u64, flips: &[Flip]) {
             }
         }
         let outputs = if flip.enter { &spec.enter } else { &spec.exit };
-        crate::sim::outputs::run(world, entity, outputs);
+        crate::sim::outputs::run(world, entity, 0, outputs);
         if flip.enter
             && spec.interrupt == Some(Interrupt::Wake)
             && let Some(runtime) = world.get_resource_mut::<SimRuntime>()

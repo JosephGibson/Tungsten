@@ -209,9 +209,9 @@
 //! - **Items.** [`ItemBase`], [`Affix`], [`Item`], [`built`] and
 //!   [`ItemsPlugin`]: the `item_bases` and `affixes` kinds and an item
 //!   instance checked at load, built into its name and lines. [`Inventory`],
-//!   [`give`], [`take`], [`move_item`], [`use_item`] and [`use_item_on`]:
-//!   a bag of cells and worn slots, each worn item one status apart from
-//!   every other. [`GroundItem`] and [`drop_item`]: an item lying on a
+//!   [`give`], [`take`], [`move_item`], [`use_item`], [`use_item_on`] and
+//!   [`use_item_at`]: a bag of cells and worn slots, each worn item one
+//!   status apart from every other. [`GroundItem`] and [`drop_item`]: an item lying on a
 //!   pickup, labelled by its rarity. [`Shop`], [`open_shop`], [`buy`],
 //!   [`sell`] and [`ShopsPlugin`]: the `shops` kind and one visit at a time,
 //!   opened in data by the `shop` cue action. The umbrella's
@@ -332,7 +332,7 @@ pub use items::base::{BuiltLine, ItemBase, WeaponBlock};
 pub use items::ground::{GROUND_ITEM_LABELS, GROUND_ITEM_TICK, GroundItem, drop_item};
 pub use items::inventory::{
     Inventory, ItemLedger, ItemPlace, ItemRefusal, WornSlot, count_of, give, give_item, inventory,
-    move_item, take, use_item, use_item_on,
+    move_item, take, use_item, use_item_at, use_item_on,
 };
 pub use items::item::{BuiltItem, Item, RolledAffix, built};
 pub use items::shop::{

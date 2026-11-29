@@ -316,7 +316,7 @@ impl Cues {
 /// | label | `{ "label": { "font": "sans" } }`, the event's amount as a [`LabelStyle`] label; on `damaged_part` and `immune_part`, `{ "label": {} }` floats it in its type's style, `merge`, `ticks` and `crit` grouping a target's numbers, `text` floating words in its place and `offset` moving it ([`type_label`](CueAction::type_label)) |
 /// | roll | `{ "roll": "slime_drops" }`, a `loot_tables` entry or the [`WeightedTable`] in place: each prefab drawn spawned at the event's position from the subject |
 /// | burst | `{ "burst": "sparks" }`, or `{ "burst": { "particles": "gore", "key": true } }`, a one-off particle burst ([`burst`](crate::burst)) under the [`BurstBudget`](crate::BurstBudget) |
-/// | effect | `{ "effect": "burning" }`, or `{ "effect": { "id": "burning", "target": "other" } }`, an `effects` entry or the [`Effect`] in place under `id`, queued on the subject from the event's other entity, or on the other from the subject |
+/// | effect | `{ "effect": "burning" }`, or `{ "effect": { "id": "burning", "target": "other", "amount": 0.5 } }`, an `effects` entry or the [`Effect`] in place under `id`, queued on the subject from the event's other entity, or on the other from the subject, a status built by `amount` (1 unless given); in a list run at a site, on the subject there |
 /// | ability | `{ "ability": "wand" }`, or `{ "ability": { "name": "wand", "op": "refill", "target": "other" } }`, the named ability of the subject or the other used now (`op` `use`), or made ready with every charge (`refill`) |
 /// | loop | `{ "loop": { "id": "crackle", "volume": 1.0, "fade": 0.1 } }`, the subject wants the sound looping: one voice per sound ID at its loudest want by the [`CueListener`] |
 /// | stop | `{ "stop": { "id": "crackle", "fade": 0.1 } }`, the subject's want of the loop ends; the last one's voice fades out |
@@ -399,6 +399,9 @@ pub(crate) enum ActionKind {
     Effect {
         effect: DataRef<Effect>,
         target: Target,
+        /// What a status's application builds by: 1 unless the data says
+        /// (redo 8.9).
+        amount: f32,
     },
     Ability {
         name: String,
@@ -1129,6 +1132,7 @@ impl CueAction {
         Self::of(ActionKind::Effect {
             effect,
             target: Target::Subject,
+            amount: 1.0,
         })
     }
 
@@ -1746,6 +1750,7 @@ impl From<Target> for DespawnTarget {
 pub(crate) struct EffectActionDef {
     id: DataRef<Effect>,
     target: DespawnTarget,
+    amount: f32,
 }
 
 /// The object form of an `effect` action.
@@ -1755,6 +1760,12 @@ struct EffectActionObject {
     id: DataRef<Effect>,
     #[serde(default)]
     target: DespawnTarget,
+    #[serde(
+        default,
+        deserialize_with = "crate::foundation::optional_positive",
+        skip_serializing_if = "Option::is_none"
+    )]
+    amount: Option<f32>,
 }
 
 impl From<EffectActionDef> for EffectActionObject {
@@ -1762,6 +1773,7 @@ impl From<EffectActionDef> for EffectActionObject {
         Self {
             id: def.id,
             target: def.target,
+            amount: (def.amount != 1.0).then_some(def.amount),
         }
     }
 }
@@ -1848,13 +1860,14 @@ impl<'de> Deserialize<'de> for EffectActionDef {
             type Value = EffectActionDef;
 
             fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-                f.write_str("an effect's ID, or an object of `id` and `target`")
+                f.write_str("an effect's ID, or an object of `id`, `target` and `amount`")
             }
 
             fn visit_str<E: de::Error>(self, id: &str) -> Result<Self::Value, E> {
                 Ok(EffectActionDef {
                     id: DataRef::by_id(id),
                     target: DespawnTarget::Subject,
+                    amount: 1.0,
                 })
             }
 
@@ -1864,6 +1877,7 @@ impl<'de> Deserialize<'de> for EffectActionDef {
                 Ok(EffectActionDef {
                     id: object.id,
                     target: object.target,
+                    amount: object.amount.unwrap_or(1.0),
                 })
             }
         }
@@ -2171,6 +2185,7 @@ impl TryFrom<CueActionDef> for CueAction {
             CueActionDef::Effect(def) => ActionKind::Effect {
                 effect: def.id,
                 target: def.target.into(),
+                amount: def.amount,
             },
             CueActionDef::Ability(def) => ActionKind::Ability {
                 name: def.name,
@@ -2276,9 +2291,14 @@ impl From<CueAction> for CueActionDef {
                 key,
                 place,
             }),
-            ActionKind::Effect { effect, target } => CueActionDef::Effect(EffectActionDef {
+            ActionKind::Effect {
+                effect,
+                target,
+                amount,
+            } => CueActionDef::Effect(EffectActionDef {
                 id: effect,
                 target: target.into(),
+                amount,
             }),
             ActionKind::Ability {
                 name,
@@ -3604,7 +3624,7 @@ fn check_actions(
                     ));
                 }
             }
-            ActionKind::Effect { effect, target } => {
+            ActionKind::Effect { effect, target, .. } => {
                 effect.check(world, &at)?;
                 if *target == Target::Other && !event.other {
                     return Err(MissingAsset::new(
@@ -3736,6 +3756,8 @@ struct QueuedList {
     at: Vec2,
     /// One more than the list whose action queued it.
     depth: u8,
+    /// The subject's body site its `effect` actions land at (redo 8.9).
+    site: u8,
 }
 
 /// The lists a running list started, which the outermost call drains in
@@ -3750,6 +3772,9 @@ pub(crate) struct ListQueue {
     depth: u8,
     /// Whether the call bound has warned.
     warned: bool,
+    /// The running list's site of its subject's body plan, by index, 0 for
+    /// none: where its `effect` actions on the subject land (redo 8.9).
+    site: u8,
 }
 
 /// How deep a story list may be for its `quest` actions to act: past it
@@ -3783,6 +3808,21 @@ pub(crate) fn run_list(
     other: Option<Entity>,
     at: Vec2,
 ) {
+    run_list_at(world, actions, subject, other, at, 0);
+}
+
+/// [`run_list`] at the site numbered `site` of the subject's body plan, 0
+/// for none (redo 8.9): its `effect` actions on the subject request at the
+/// site, so a bandage used on a foot lands on the foot. A list it starts
+/// runs at the same site.
+pub(crate) fn run_list_at(
+    world: &mut World,
+    actions: &[CueAction],
+    subject: Option<Entity>,
+    other: Option<Entity>,
+    at: Vec2,
+    site: u8,
+) {
     if actions.is_empty() {
         return;
     }
@@ -3792,17 +3832,20 @@ pub(crate) fn run_list(
     let queue = world.resource_mut::<ListQueue>();
     if queue.running {
         let depth = queue.depth.saturating_add(1);
+        let site = if site == 0 { queue.site } else { site };
         queue.lists.push_back(QueuedList {
             actions: actions.to_vec(),
             subject,
             other,
             at,
             depth,
+            site,
         });
         return;
     }
     queue.running = true;
     queue.depth = 0;
+    queue.site = site;
     let mut runner = world.remove_resource::<ListRunner>().unwrap_or_default();
     runner.0.run_story_list(world, actions, subject, other, at);
     let mut ran = 1;
@@ -3831,6 +3874,7 @@ pub(crate) fn run_list(
             break;
         }
         queue.depth = list.depth;
+        queue.site = list.site;
         runner
             .0
             .run_story_list(world, &list.actions, list.subject, list.other, list.at);
@@ -3839,6 +3883,7 @@ pub(crate) fn run_list(
     let queue = world.resource_mut::<ListQueue>();
     queue.running = false;
     queue.depth = 0;
+    queue.site = 0;
     world.insert_resource(runner);
 }
 
@@ -5004,7 +5049,11 @@ impl Reactor {
                 };
                 self.part_label(world, occurrence, label, style, amount);
             }
-            ActionKind::Effect { effect, target: to } => {
+            ActionKind::Effect {
+                effect,
+                target: to,
+                amount,
+            } => {
                 let Some(entity) = target(*to, world) else {
                     return skip(world, NO_OTHER);
                 };
@@ -5016,6 +5065,18 @@ impl Reactor {
                 let mut request = EffectRequest::new(entity, effect.clone());
                 if let Some(source) = source {
                     request = request.with_source(source);
+                }
+                if *amount != 1.0 {
+                    request = request.with_amount(*amount);
+                }
+                // A story list run at a site puts the subject's effects there
+                // (redo 8.9).
+                if *to == Target::Subject
+                    && let Some(queue) = world.get_resource::<ListQueue>()
+                    && queue.running
+                    && queue.site != 0
+                {
+                    request = request.at_site_index(queue.site);
                 }
                 if !request.queue(world) {
                     return skip(world, NO_EFFECTS);
@@ -5968,6 +6029,17 @@ fn describe_cues(world: &mut World) {
             "an `effects` entry or the effect in place; the load checks it",
         ))
         .field(target(&["self", "other"], "the subject or the other entity"))
+        .field(
+            FieldDescription::new(
+                "amount",
+                FieldType::F32 {
+                    min: Bound::Exclusive(0.0),
+                    max: Bound::Open,
+                },
+                "what a status's application builds by, before its status effect, 1 when left out: a fresh bandage's first dirt (redo 8.9)",
+            )
+            .default("null"),
+        )
         .sample(r#"{ "id": "burning" }"#)
         .roundtrip(round_trip::<EffectActionDef>),
         ComponentDescription::new(

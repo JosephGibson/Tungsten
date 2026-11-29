@@ -23,7 +23,7 @@ use crate::chemistry::outputs::check_outputs;
 use crate::chemistry::queue::{Receiver, StatusList};
 use crate::chemistry::rules::check_stimulus;
 use crate::chemistry::stimuli::{Named, emit_from};
-use crate::chemistry::{CHEMISTRY, Chemistry, Output, queue_status_list};
+use crate::chemistry::{CHEMISTRY, Chemistry, Output, queue_status_list_at};
 use crate::damage::defense::Resist;
 use crate::damage::health::Health;
 use crate::damage::pipeline::{DAMAGE_RESOLVE, DamagePart, DamageRequest, HealRequest};
@@ -47,6 +47,7 @@ use crate::present::looks::{
     EFFECT_LOOK, EFFECT_LOOK_LATE, Look, LookEntry, LookHolders, LookState, describe_looks,
 };
 use crate::react::cues::{CueLoops, LOOP_FADE, LoopWant, Wanter};
+use crate::sim::body::SavedSites;
 use crate::{TIME_EPSILON, count_down};
 
 /// [`EffectsPlugin`]'s system that counts effects down and lands their
@@ -391,10 +392,13 @@ enum RestoreSlot {
 }
 
 /// A sim status's parts beyond a status's (redo 8.9): each band's, by
-/// band.
+/// band, and its impairment of its site.
 #[derive(Debug, Clone, PartialEq, Default)]
 struct SimParts {
     bands: Vec<SimBand>,
+    /// What it takes off its site's capacities, in `[0, 1]`, times its
+    /// factor when its scale names the modifiers and its holder's strength.
+    impair: f32,
 }
 
 /// A sim status band's parts: its drawn level's greatest, its exit and
@@ -930,8 +934,43 @@ impl Effect {
         }
         self.restore = RestoreSlot::Sim(Box::new(SimParts {
             bands: vec![SimBand::default(); self.bands.len()],
+            impair: 0.0,
         }));
         self
+    }
+
+    /// The sim status, impairing its site by `impair` (redo 8.9): a sited
+    /// instance takes `impair`, times its factor when its scale names the
+    /// modifiers and its holder's `status_strength`, off each capacity its
+    /// site shares in, at most the site's whole share.
+    ///
+    /// # Panics
+    ///
+    /// When `impair` is not in `[0, 1]`, or the effect is no sim status.
+    #[must_use]
+    #[track_caller]
+    pub fn with_impair(mut self, impair: f32) -> Self {
+        assert!(
+            (0.0..=1.0).contains(&impair),
+            "Effect::with_impair: impair must be in [0, 1] (got {impair})"
+        );
+        let RestoreSlot::Sim(parts) = &mut self.restore else {
+            panic!(
+                "Effect::with_impair: impairment is a sim status's; call with_sim_intensity first"
+            );
+        };
+        parts.impair = impair;
+        self
+    }
+
+    /// What a sim status takes off its site's capacities, before its factor
+    /// and strength; 0 for any other effect.
+    #[must_use]
+    pub fn impair(&self) -> f32 {
+        match &self.restore {
+            RestoreSlot::Sim(parts) => parts.impair,
+            _ => 0.0,
+        }
     }
 
     /// The sim status, ending `hours` world hours after its application,
@@ -1610,6 +1649,12 @@ struct EffectDef {
         skip_serializing_if = "Option::is_none"
     )]
     hours: Option<f32>,
+    #[serde(
+        default,
+        deserialize_with = "optional_unit",
+        skip_serializing_if = "Option::is_none"
+    )]
+    impair: Option<f32>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     bands: Vec<BandDef>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1620,6 +1665,20 @@ struct EffectDef {
     emit: Option<EmitDef>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     look: Option<Look>,
+}
+
+/// An optional number in `[0, 1]`, for `deserialize_with`: a sim status's
+/// `impair`.
+fn optional_unit<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<f32>, D::Error> {
+    use serde::de::Error as _;
+    match Option::<f32>::deserialize(deserializer)? {
+        Some(value) if !(0.0..=1.0).contains(&value) => {
+            Err(D::Error::custom(format!("must be in [0, 1] (got {value})")))
+        }
+        value => Ok(value),
+    }
 }
 
 /// An emission as data writes it, every field required.
@@ -2218,6 +2277,17 @@ impl TryFrom<EffectDef> for Effect {
                 return Err(format!("hours: must be finite and > 0 (got {hours})"));
             }
         }
+        if let Some(impair) = def.impair {
+            if !sim {
+                return Err(
+                    "impair: a site's impairment is a sim status's, an intensity with a `rate`"
+                        .to_string(),
+                );
+            }
+            if !(0.0..=1.0).contains(&impair) {
+                return Err(format!("impair: must be in [0, 1] (got {impair})"));
+            }
+        }
         if !sim
             && let Some((i, field)) = def.bands.iter().enumerate().find_map(|(i, band)| {
                 if !band.exit.is_empty() {
@@ -2253,6 +2323,7 @@ impl TryFrom<EffectDef> for Effect {
                             .collect(),
                     })
                     .collect(),
+                impair: def.impair.unwrap_or(0.0),
             }))
         } else {
             def.restore.map_or(RestoreSlot::None, |restore| {
@@ -2374,6 +2445,10 @@ impl From<Effect> for EffectDef {
                 rate: intensity.sim.then_some(intensity.decay),
             }),
             hours: if sim { effect.duration } else { None },
+            impair: parts
+                .as_ref()
+                .map(|parts| parts.impair)
+                .filter(|&impair| impair > 0.0),
             bands: effect
                 .bands
                 .into_iter()
@@ -3077,6 +3152,9 @@ pub struct EffectRequest {
     rate: Option<f32>,
     /// How deep the outputs it sets off queue: a band's `enter`.
     depth: u8,
+    /// The site of its target's body plan it lands at, by index, 0 for
+    /// none (redo 8.9): it rides in the request's padding.
+    site: u8,
 }
 
 impl EffectRequest {
@@ -3094,7 +3172,15 @@ impl EffectRequest {
             lines: Vec::new(),
             rate: None,
             depth: 0,
+            site: 0,
         }
+    }
+
+    /// The request, landing at the site numbered `site` on its target's
+    /// body plan, 0 for none (redo 8.9).
+    pub(crate) fn at_site_index(mut self, site: u8) -> Self {
+        self.site = site;
+        self
     }
 
     /// The request, fixing its instance's damage over time at `per_second`:
@@ -3285,7 +3371,7 @@ impl EffectRequest {
 /// does not apply and its `on_end` outputs queue for chemistry. Whether
 /// there was one.
 pub fn end_effect(world: &mut World, entity: Entity, effect: &DataRef<Effect>) -> bool {
-    end_effect_at(world, entity, effect, 0)
+    end_effect_at(world, entity, effect, 0, 0)
 }
 
 /// Ends the instance numbered `serial` on `entity` early, as
@@ -3349,21 +3435,20 @@ fn end_by_serial(world: &mut World, entity: Entity, serial: u64, quiet: bool) ->
 }
 
 /// [`end_effect`], its `on_end` outputs queued `depth` reactions deep: a
-/// chemistry `remove` output's.
+/// chemistry `remove` output's; at the site numbered `site` on a holder
+/// with a body, the instance sited there, else (0) the first (redo 8.9).
 pub(crate) fn end_effect_at(
     world: &mut World,
     entity: Entity,
     effect: &DataRef<Effect>,
+    site: u8,
     depth: u8,
 ) -> bool {
     crate::sim::settle(world, entity);
-    let Some(slot) = world.get_mut::<Effects>(entity) else {
+    let Some(at) = find_keyed(world, entity, effect, site, site == 0) else {
         return false;
     };
-    let Some(at) = slot.find(effect) else {
-        return false;
-    };
-    let serial = slot.instances[at].serial;
+    let serial = world.get::<Effects>(entity).unwrap().instances[at].serial;
     if is_sim_instance(world, entity, effect) {
         return end_sim_status(world, entity, serial, false, false);
     }
@@ -3384,9 +3469,50 @@ fn is_sim_instance(world: &World, entity: Entity, effect: &DataRef<Effect>) -> b
         && crate::sim::pass::holds(world, entity)
 }
 
-/// The source a sim status's band lines go under.
-fn band_source(serial: u64) -> String {
-    format!("effect#{serial}.band")
+/// The source a sim status's band lines go under, sited as its instance
+/// is (redo 8.9).
+fn band_source(world: &World, entity: Entity, serial: u64) -> String {
+    match crate::sim::body::instance_site(world, entity, serial) {
+        Some(site) => format!("effect#{serial}.band@{site}"),
+        None => format!("effect#{serial}.band"),
+    }
+}
+
+/// The modifier source of `entity`'s instance numbered `serial`:
+/// `effect#{serial}`, or `effect#{serial}@{site}` while sited, which reads
+/// at another site skip (redo 8.9).
+fn source_at(world: &World, entity: Entity, serial: u64) -> String {
+    match crate::sim::body::instance_site(world, entity, serial) {
+        Some(site) => format!("effect#{serial}@{site}"),
+        None => EffectInstance::source_of(serial),
+    }
+}
+
+/// The position of `entity`'s instance of `effect` keyed by the site
+/// numbered `site` (redo 8.9): on a holder with a body, the one sited
+/// there, or unsited for 0 or a site its plan lacks; without a body, or
+/// for `any`, the first.
+fn find_keyed(
+    world: &World,
+    entity: Entity,
+    effect: &DataRef<Effect>,
+    site: u8,
+    any: bool,
+) -> Option<usize> {
+    let effects = world.get::<Effects>(entity)?;
+    let body = if any {
+        None
+    } else {
+        world.get::<crate::sim::body::Body>(entity)
+    };
+    let Some(body) = body else {
+        return effects.find(effect);
+    };
+    let name = crate::sim::body::site_name(world, entity, site);
+    effects
+        .instances
+        .iter()
+        .position(|instance| instance.effect == *effect && body.site_of(instance.serial) == name)
 }
 
 /// Takes the sim status instance numbered `serial` off `entity` (redo
@@ -3401,8 +3527,9 @@ pub(crate) fn sim_take(world: &mut World, entity: Entity, serial: u64) -> Option
     let mut effects = std::mem::take(slot);
     let instance = effects.instances.remove(at);
     release(world, entity, &mut effects, &instance);
+    let source = band_source(world, entity, serial);
     if let Some(stats) = world.get_mut::<Stats>(entity) {
-        stats.remove_modifiers(&band_source(serial));
+        stats.remove_modifiers(&source);
     }
     put_back(world, entity, effects);
     Some(instance)
@@ -3421,6 +3548,8 @@ pub(crate) fn end_sim_status(
     expired: bool,
     quiet: bool,
 ) -> bool {
+    // Its outputs land at its site, which outlives it (redo 8.9).
+    let site = crate::sim::body::instance_site_index(world, entity, serial);
     let Some(instance) = sim_take(world, entity, serial) else {
         return false;
     };
@@ -3438,13 +3567,13 @@ pub(crate) fn end_sim_status(
         .map(|effect| (effect.on_expire.clone(), effect.on_end.clone()))
         .unwrap_or_default();
     if expired && let Some(on_expire) = on_expire {
-        let mut next = EffectRequest::new(entity, on_expire);
+        let mut next = EffectRequest::new(entity, on_expire).at_site_index(site);
         if let Some(source) = instance.source {
             next = next.with_source(source);
         }
         next.apply(world);
     }
-    crate::sim::outputs::run(world, entity, &on_end);
+    crate::sim::outputs::run(world, entity, site, &on_end);
     true
 }
 
@@ -3472,12 +3601,13 @@ pub(crate) fn sim_mirror(world: &mut World, entity: Entity, serial: u64, x: f64)
         return;
     };
     let factor = factor_of(world, effect, mirror);
-    let strength = holder_factor(
+    let strength = holder_factor_at(
         world,
         entity,
         StatId::STATUS_STRENGTH,
         instance.effect.id(),
         &instance.granted,
+        FactorAt::Instance(serial),
     );
     let lined = effect.has_lines() || !instance.lines.is_empty();
     let place = lined
@@ -3548,7 +3678,7 @@ pub(crate) fn sim_reach(
         entered.push(band);
     }
     let held = instance.bands.len();
-    let source = band_source(serial);
+    let source = band_source(world, entity, serial);
     if let Some(stats) = world.get_mut::<Stats>(entity) {
         stats.remove_modifiers(&source);
         if let Some(band) = held.checked_sub(1) {
@@ -3561,10 +3691,8 @@ pub(crate) fn sim_reach(
     (left, entered)
 }
 
-/// Takes `amount` off the intensity of `effect`'s instance on `entity`, a
-/// status's: its bands, factor and modifiers follow, and at 0 it has run
-/// out, as a decay does, its `on_end` outputs queued `depth` reactions
-/// deep. False, changing nothing, without such a status.
+/// Tests' [`consume_at`] at no site.
+#[cfg(test)]
 pub(crate) fn consume(
     world: &mut World,
     entity: Entity,
@@ -3572,13 +3700,29 @@ pub(crate) fn consume(
     amount: f32,
     depth: u8,
 ) -> bool {
+    consume_at(world, entity, effect, amount, 0, depth)
+}
+
+/// Takes `amount` off the intensity of `effect`'s instance on `entity`, a
+/// status's: its bands, factor and modifiers follow, and at 0 it has run
+/// out, as a decay does, its `on_end` outputs queued `depth` reactions
+/// deep. At the site numbered `site` of the holder's body plan, the
+/// instance sited there; for 0, the first (redo 8.9). False, changing
+/// nothing, without such a status.
+pub(crate) fn consume_at(
+    world: &mut World,
+    entity: Entity,
+    effect: &DataRef<Effect>,
+    amount: f32,
+    site: u8,
+    depth: u8,
+) -> bool {
     crate::sim::settle(world, entity);
-    let Some(slot) = world.get_mut::<Effects>(entity) else {
+    // At a site, the instance sited there (redo 8.9).
+    let Some(at) = find_keyed(world, entity, effect, site, site == 0) else {
         return false;
     };
-    let Some(at) = slot.find(effect) else {
-        return false;
-    };
+    let slot = world.get_mut::<Effects>(entity).unwrap();
     let Some(was) = slot.instances[at].intensity else {
         return false;
     };
@@ -3626,7 +3770,10 @@ fn expire(world: &mut World, entity: Entity, instance: &EffectInstance, depth: u
     );
     let on_expire = definition(world, &instance.effect).and_then(|effect| effect.on_expire.clone());
     if let Some(on_expire) = on_expire {
-        let mut next = EffectRequest::new(entity, on_expire).at_depth(depth);
+        let site = crate::sim::body::instance_site_index(world, entity, instance.serial);
+        let mut next = EffectRequest::new(entity, on_expire)
+            .at_depth(depth)
+            .at_site_index(site);
         if let Some(source) = instance.source {
             next = next.with_source(source);
         }
@@ -3644,9 +3791,11 @@ fn queue_on_end(world: &mut World, entity: Entity, instance: &EffectInstance, de
             effect: instance.effect.clone(),
             band: None,
         };
-        queue_status_list(
+        let site = crate::sim::body::instance_site_index(world, entity, instance.serial);
+        queue_status_list_at(
             world,
             Receiver::Entity(entity),
+            site,
             list,
             depth,
             instance.source,
@@ -3744,10 +3893,23 @@ impl EffectExpired {
 
 /// The queued requests, a World resource the plugin inserts: the step's
 /// `on_expire` transitions, which resolve first, and the rest.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub(crate) struct EffectRequests {
     expiries: Vec<EffectRequest>,
     requests: Vec<EffectRequest>,
+    /// The sited requests' site names, the expiries first: a capture's
+    /// copy's, or a load's until its restore maps them back (redo 8.9).
+    sites: SavedSites,
+}
+
+impl EffectRequests {
+    /// Each request's target and site, the expiries first.
+    fn carriers(&self) -> impl Iterator<Item = (Entity, u8)> + '_ {
+        self.expiries
+            .iter()
+            .chain(&self.requests)
+            .map(|request| (request.target, request.site))
+    }
 }
 
 /// The name a save holds [`EffectRequests`] under.
@@ -3810,6 +3972,9 @@ struct EffectRequestSave {
     rate: Option<f32>,
     #[serde(default, skip_serializing_if = "is_zero")]
     depth: u8,
+    /// Its site's name: the queue's saved sites hold it (redo 8.9).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    site: Option<String>,
 }
 
 #[allow(clippy::trivially_copy_pass_by_ref)]
@@ -3831,6 +3996,7 @@ impl From<&EffectRequest> for EffectRequestSave {
                 .collect(),
             rate: request.rate,
             depth: request.depth,
+            site: None,
         }
     }
 }
@@ -3851,6 +4017,7 @@ impl From<EffectRequestSave> for EffectRequest {
                 .collect(),
             rate: saved.rate,
             depth: saved.depth,
+            site: 0,
         }
     }
 }
@@ -3867,18 +4034,100 @@ struct EffectRequestsSave {
 
 impl From<&EffectRequests> for EffectRequestsSave {
     fn from(requests: &EffectRequests) -> Self {
+        let named = |offset: usize| {
+            move |(index, request): (usize, &EffectRequest)| {
+                let mut saved = EffectRequestSave::from(request);
+                saved.site = requests.sites.name(offset + index).map(str::to_owned);
+                saved
+            }
+        };
         Self {
-            expiries: requests.expiries.iter().map(Into::into).collect(),
-            requests: requests.requests.iter().map(Into::into).collect(),
+            expiries: requests.expiries.iter().enumerate().map(named(0)).collect(),
+            requests: requests
+                .requests
+                .iter()
+                .enumerate()
+                .map(named(requests.expiries.len()))
+                .collect(),
         }
     }
 }
 
 impl From<EffectRequestsSave> for EffectRequests {
     fn from(saved: EffectRequestsSave) -> Self {
+        let mut sites = SavedSites::default();
+        let mut load = |list: Vec<EffectRequestSave>, offset: usize| -> Vec<EffectRequest> {
+            list.into_iter()
+                .enumerate()
+                .map(|(index, mut request)| {
+                    if let Some(site) = request.site.take() {
+                        sites.push(offset + index, site);
+                    }
+                    request.into()
+                })
+                .collect()
+        };
+        let expiries = load(saved.expiries, 0);
+        let requests = load(saved.requests, expiries.len());
         Self {
-            expiries: saved.expiries.into_iter().map(Into::into).collect(),
-            requests: saved.requests.into_iter().map(Into::into).collect(),
+            expiries,
+            requests,
+            sites,
+        }
+    }
+}
+
+/// The queued effect requests a save holds: a copy naming each sited
+/// request's site, or the queue itself while none is (redo 8.9).
+fn effect_requests_capture(
+    world: &World,
+    _: Option<Entity>,
+    requests: &EffectRequests,
+) -> Option<EffectRequests> {
+    if requests.sites.is_empty() && requests.carriers().all(|(_, site)| site == 0) {
+        return None;
+    }
+    let mut copy = requests.clone();
+    copy.sites = SavedSites::of(world, requests.carriers());
+    Some(copy)
+}
+
+/// Maps the loaded queue's saved site names back to each target's plan
+/// (redo 8.9).
+pub(crate) fn restore_sites(world: &mut World, warned: &mut bool) {
+    let Some(names) = world
+        .get_resource_mut::<EffectRequests>()
+        .map(|requests| requests.sites.take())
+    else {
+        return;
+    };
+    if names.is_empty() {
+        return;
+    }
+    let indices: Vec<(usize, u8)> = {
+        let requests = world.resource::<EffectRequests>();
+        names
+            .iter()
+            .filter_map(|(position, name)| {
+                let position = *position as usize;
+                let target = requests.carriers().nth(position)?.0;
+                Some((
+                    position,
+                    crate::sim::body::loaded_site(world, target, name, warned),
+                ))
+            })
+            .collect()
+    };
+    let requests = world.resource_mut::<EffectRequests>();
+    let expiries = requests.expiries.len();
+    for (position, index) in indices {
+        let request = if position < expiries {
+            requests.expiries.get_mut(position)
+        } else {
+            requests.requests.get_mut(position - expiries)
+        };
+        if let Some(request) = request {
+            request.site = index;
         }
     }
 }
@@ -3894,46 +4143,48 @@ fn effect_lists(requests: &EffectRequests) -> [(&'static str, &Vec<EffectRequest
 /// The queued effect requests, saved so a request queued after a step's
 /// resolve resolves once after a load; each target and source by save ID.
 fn effect_requests_saved() -> SaveOptions<EffectRequests> {
-    SaveOptions::<EffectRequests>::form::<EffectRequestsSave>().refs(RefCodec {
-        save: |requests, out: &mut RefWriter<'_>| {
-            for (list, queued) in effect_lists(requests) {
-                for (index, request) in queued.iter().enumerate() {
-                    out.put(&format!("{list}.{index}.target"), request.target);
-                    if let Some(source) = request.source {
-                        out.put(&format!("{list}.{index}.source"), source);
+    SaveOptions::<EffectRequests>::form::<EffectRequestsSave>()
+        .capture_as(effect_requests_capture)
+        .refs(RefCodec {
+            save: |requests, out: &mut RefWriter<'_>| {
+                for (list, queued) in effect_lists(requests) {
+                    for (index, request) in queued.iter().enumerate() {
+                        out.put(&format!("{list}.{index}.target"), request.target);
+                        if let Some(source) = request.source {
+                            out.put(&format!("{list}.{index}.source"), source);
+                        }
                     }
                 }
-            }
-        },
-        load: |requests, refs: &RefReader<'_>| {
-            for (list, queued) in [
-                ("expiry", &mut requests.expiries),
-                ("request", &mut requests.requests),
-            ] {
-                for (index, request) in queued.iter_mut().enumerate() {
-                    if let Some(target) = refs.first(&format!("{list}.{index}.target")) {
-                        request.target = target;
-                    }
-                    if let Some(source) = refs.first(&format!("{list}.{index}.source")) {
-                        request.source = Some(source);
+            },
+            load: |requests, refs: &RefReader<'_>| {
+                for (list, queued) in [
+                    ("expiry", &mut requests.expiries),
+                    ("request", &mut requests.requests),
+                ] {
+                    for (index, request) in queued.iter_mut().enumerate() {
+                        if let Some(target) = refs.first(&format!("{list}.{index}.target")) {
+                            request.target = target;
+                        }
+                        if let Some(source) = refs.first(&format!("{list}.{index}.source")) {
+                            request.source = Some(source);
+                        }
                     }
                 }
-            }
-        },
-        keys: |requests| {
-            effect_lists(requests)
-                .into_iter()
-                .flat_map(|(list, queued)| {
-                    (0..queued.len()).flat_map(move |index| {
-                        [
-                            format!("{list}.{index}.target"),
-                            format!("{list}.{index}.source"),
-                        ]
+            },
+            keys: |requests| {
+                effect_lists(requests)
+                    .into_iter()
+                    .flat_map(|(list, queued)| {
+                        (0..queued.len()).flat_map(move |index| {
+                            [
+                                format!("{list}.{index}.target"),
+                                format!("{list}.{index}.source"),
+                            ]
+                        })
                     })
-                })
-                .collect()
-        },
-    })
+                    .collect()
+            },
+        })
 }
 
 /// Queues `request`, in the expiries list when `expiry`; whether the World
@@ -4030,6 +4281,20 @@ pub(crate) fn holder_factor(
     id: Option<&str>,
     granted: &[String],
 ) -> Option<f64> {
+    holder_factor_at(world, holder, factor, id, granted, FactorAt::Holder)
+}
+
+/// [`holder_factor`] read `at` a site of the holder's body (redo 8.9): a
+/// sited instance's reads take the lines sited there and the unsited
+/// ones, with the site's tags in their context.
+pub(crate) fn holder_factor_at(
+    world: &World,
+    holder: Entity,
+    factor: StatId,
+    id: Option<&str>,
+    granted: &[String],
+    at: FactorAt<'_>,
+) -> Option<f64> {
     let stats = world.get::<Stats>(holder)?;
     if stats.get_id(factor).is_none() && !stats.has_lines_id(factor) {
         return None;
@@ -4040,15 +4305,76 @@ pub(crate) fn holder_factor(
         .map_or((0.0, f64::INFINITY), |(lo, hi)| {
             (f64::from(lo), f64::from(hi))
         });
+    // A sited instance reads at its site, with the site's tags (redo 8.9).
+    let site = match at {
+        FactorAt::Holder => None,
+        FactorAt::Site(site) => Some(site),
+        FactorAt::Instance(serial) => crate::sim::body::instance_site(world, holder, serial),
+    };
+    let site_tags = site.map_or(&[][..], |site| {
+        crate::sim::body::site_tags(world, holder, site)
+    });
     Some(with_status_name(id, |name| {
         let none: &[String] = &[];
         let context = [
             name.map_or(TagSet::Names(none), TagSet::Name),
             TagSet::Names(granted),
+            TagSet::Names(site_tags),
         ];
         let read = Read::new(&context).holder(tags);
+        let read = match site {
+            Some(site) => read.at_site(site),
+            None => read,
+        };
         value_f64(&stats.sums_id_or(factor, &read, 1.0), min, max)
     }))
+}
+
+/// Where a holder-side factor is read (redo 8.9): at the holder, at a site
+/// of its body, or at the site an instance sits at.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum FactorAt<'a> {
+    Holder,
+    Site(&'a str),
+    Instance(u64),
+}
+
+/// The impairment `entity`'s instance numbered `serial` puts on its site
+/// (redo 8.9): its effect's `impair`, times its factor at its intensity
+/// now when its scale names the modifiers and the holder's
+/// `status_strength` read at the site; 0 for an instance gone or one that
+/// impairs nothing.
+pub(crate) fn impairment(world: &World, entity: Entity, serial: u64) -> f64 {
+    let Some(instance) = world
+        .get::<Effects>(entity)
+        .and_then(|effects| effects.instances.iter().find(|i| i.serial == serial))
+    else {
+        return 0.0;
+    };
+    let Some(effect) = definition(world, &instance.effect) else {
+        return 0.0;
+    };
+    let impair = effect.impair();
+    if impair <= 0.0 {
+        return 0.0;
+    }
+    let factor = if effect.scales(Scaled::scales_modifiers) {
+        let x = crate::sim::pass::status_value(world, entity, serial)
+            .map_or(instance.intensity.unwrap_or(0.0), |x| x as f32);
+        f64::from(factor_of(world, effect, x))
+    } else {
+        1.0
+    };
+    let strength = holder_factor_at(
+        world,
+        entity,
+        StatId::STATUS_STRENGTH,
+        instance.effect.id(),
+        &instance.granted,
+        FactorAt::Instance(serial),
+    )
+    .unwrap_or(1.0);
+    f64::from(impair) * factor * strength
 }
 
 /// `value` times `factor`, kept in `f32` range; `value` itself without one.
@@ -4212,19 +4538,20 @@ fn place_modifiers(
     instance: &EffectInstance,
     fresh: bool,
 ) {
-    let source = EffectInstance::source_of(instance.serial);
+    let source = source_at(world, target, instance.serial);
     let factor = if effect.scales(Scaled::scales_modifiers) {
         f64::from(instance.factor)
     } else {
         1.0
     };
     // The holder's strength on its statuses, beside the factor (redo 8.9).
-    let factor = match holder_factor(
+    let factor = match holder_factor_at(
         world,
         target,
         StatId::STATUS_STRENGTH,
         instance.effect.id(),
         &instance.granted,
+        FactorAt::Instance(instance.serial),
     ) {
         Some(strength) => factor * strength,
         None => factor,
@@ -4285,7 +4612,7 @@ fn place_modifiers(
 
 /// Takes the instance numbered `serial`'s modifiers off `target`.
 fn remove_modifiers(world: &mut World, target: Entity, serial: u64) {
-    let source = EffectInstance::source_of(serial);
+    let source = source_at(world, target, serial);
     if let Some(stats) = world.get_mut::<Stats>(target) {
         stats.remove_modifiers(&source);
     }
@@ -4396,9 +4723,11 @@ fn reach_bands(
                 effect: instance.effect.clone(),
                 band: Some(at as u32),
             };
-            queue_status_list(
+            let site = crate::sim::body::instance_site_index(world, target, instance.serial);
+            queue_status_list_at(
                 world,
                 Receiver::Entity(target),
+                site,
                 list,
                 depth,
                 instance.source,
@@ -4481,12 +4810,17 @@ fn resolve_with(
         return (Applied::Blocked, None);
     }
     let status_effect = status_effect_of(world, request);
+    // A sited request on a holder with a body keeps an instance of its own
+    // at its site; on one without, it lands unsited (redo 8.9).
+    let site: Option<String> = if request.site == 0 {
+        None
+    } else {
+        crate::sim::body::site_name(world, target, request.site).map(str::to_owned)
+    };
     let existing = if mode.apart {
         None
     } else {
-        world
-            .get::<Effects>(target)
-            .and_then(|effects| effects.find(&request.effect))
+        find_keyed(world, target, &request.effect, request.site, false)
     };
     // A sim status on a holder lives in the holder's span, built in `f64`
     // from the span's value, never from its mirror (redo 8.9).
@@ -4496,19 +4830,22 @@ fn resolve_with(
         (Some(instance.serial), instance.granted.as_slice())
     });
     let effect_id = request.effect.id();
-    let build = holder_factor(
+    let at = site.as_deref().map_or(FactorAt::Holder, FactorAt::Site);
+    let build = holder_factor_at(
         world,
         target,
         StatId::STATUS_BUILD,
         effect_id,
         prior_granted,
+        at,
     );
-    let duration_factor = holder_factor(
+    let duration_factor = holder_factor_at(
         world,
         target,
         StatId::STATUS_DURATION,
         effect_id,
         prior_granted,
+        at,
     );
     let mut sim_intensity = None;
     // A status's curve reads its intensity after the build; any other
@@ -4581,9 +4918,11 @@ fn resolve_with(
                 effect: request.effect.clone(),
                 band: None,
             };
-            queue_status_list(
+            let site = if site.is_some() { request.site } else { 0 };
+            queue_status_list_at(
                 world,
                 Receiver::Entity(target),
+                site,
                 list,
                 request.depth,
                 request.source,
@@ -4623,6 +4962,11 @@ fn resolve_with(
                 emit_left: effect.emit.as_ref().map(|emit| emit.period),
                 slot: CountSlot::default(),
             };
+            if let Some(site) = &site {
+                crate::sim::body::place_site(world, target, serial, site, |held| {
+                    instances.iter().any(|instance| instance.serial == held)
+                });
+            }
             place_modifiers(world, target, &effect, &instance, !mode.quiet);
             grant(world, target, granted, &mut instance, &effect.grant);
             // A sim status's bands are the sim's, reached at its event.
@@ -5326,8 +5670,10 @@ fn tick_instance(
         rate,
         emit_left,
         granted,
+        serial,
         ..
     } = instance;
+    let at = FactorAt::Instance(*serial);
     let effect = definition(world, effect_ref);
     if effect.is_some_and(|effect| held(world, entity, effect)) {
         return None;
@@ -5361,12 +5707,13 @@ fn tick_instance(
             *period_left = Some(next);
             landed = elapses;
             let payload_factor = effect.payload_factor(*factor);
-            let payload_factor = match holder_factor(
+            let payload_factor = match holder_factor_at(
                 world,
                 entity,
                 StatId::STATUS_STRENGTH,
                 effect_ref.id(),
                 granted,
+                at,
             ) {
                 Some(strength) => payload_factor * strength,
                 None => payload_factor,
@@ -5435,7 +5782,14 @@ fn tick_instance(
     if let (Some(spec), Some(was)) = (effect.and_then(|effect| effect.intensity), *intensity) {
         let decay = times(
             spec.decay,
-            holder_factor(world, entity, StatId::STATUS_RATE, effect_ref.id(), granted),
+            holder_factor_at(
+                world,
+                entity,
+                StatId::STATUS_RATE,
+                effect_ref.id(),
+                granted,
+                at,
+            ),
         );
         let rest = count_down(was, decay * elapsed);
         worn = rest != was;
@@ -5796,6 +6150,17 @@ fn describe_effects(world: &mut World) {
                     max: Bound::Open,
                 },
                 "a sim status's world-time duration, times its holder's `status_duration`: it ends that many world hours after its application (redo 8.9)",
+            )
+            .default("null"),
+        )
+        .field(
+            FieldDescription::new(
+                "impair",
+                FieldType::F32 {
+                    min: Bound::Inclusive(0.0),
+                    max: Bound::Inclusive(1.0),
+                },
+                "a sim status's impairment of its site, times its factor when its scale names the modifiers and its holder's `status_strength`: the site's capacities lose their share times `min(1, impairment there)` (redo 8.9)",
             )
             .default("null"),
         )

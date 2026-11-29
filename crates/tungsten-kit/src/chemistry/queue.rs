@@ -168,6 +168,17 @@ pub(crate) struct Entry {
     /// receiver gone from the World. It sits in the entry's padding, so the
     /// queue's size holds.
     pub(crate) awaiting: bool,
+    /// The site of its receiver's body plan its hits landed at, by index,
+    /// 0 for none (redo 8.9): its builds and applies land there. In the
+    /// padding too.
+    pub(crate) site: u8,
+}
+
+/// An entity entry's index key: its stimulus's interned id, with the site
+/// in the top byte, so a site keys an entry of its own and a bucket stays
+/// 16 bytes (redo 8.9).
+pub(crate) fn keyed(stimulus: u32, site: u8) -> u32 {
+    stimulus | (u32::from(site) << 24)
 }
 
 /// One stimulus to queue, before its merge.
@@ -335,6 +346,10 @@ impl Chemistry {
         if let Some(at) = self.find(name) {
             return at;
         }
+        assert!(
+            self.names.len() < 1 << 24,
+            "a chemistry queue interns fewer than 2^24 names: a site keys the top byte"
+        );
         self.names.push(name.to_owned());
         let mut order: Vec<u32> = (0..self.names.len() as u32).collect();
         order.sort_by(|&a, &b| self.names[a as usize].cmp(&self.names[b as usize]));
@@ -364,6 +379,31 @@ impl Chemistry {
     ) -> bool {
         let id = self.intern(name);
         self.stimulate_slot(settings, receiver, id, stimulus, age)
+            .is_some()
+    }
+
+    /// [`stimulate`](Self::stimulate) of hits that landed at the site
+    /// numbered `site` of the receiver's body plan (redo 8.9): the
+    /// receiver, the site and the stimulus key the entry, so two sites
+    /// keep two.
+    pub(crate) fn stimulate_at(
+        &mut self,
+        settings: &Settings,
+        receiver: Receiver,
+        site: u8,
+        name: &str,
+        stimulus: Stimulus,
+        age: u64,
+    ) -> bool {
+        let id = self.intern(name);
+        if stimulus.depth > settings.depth {
+            self.cut += 1;
+            return false;
+        }
+        if self.is_held(&receiver) {
+            return false;
+        }
+        self.merge_or_insert(settings, receiver, site, id, stimulus, age)
             .is_some()
     }
 
@@ -399,7 +439,7 @@ impl Chemistry {
         if self.is_held(&receiver) {
             return None;
         }
-        self.merge_or_insert(settings, receiver, id, stimulus, age)
+        self.merge_or_insert(settings, receiver, 0, id, stimulus, age)
     }
 
     /// [`stimulate_slot`](Self::stimulate_slot) on an entity, with the slot
@@ -430,6 +470,7 @@ impl Chemistry {
             && let Some(Some(entry)) = self.slots.get(slot)
             && entry.stimulus == id
             && entry.status.is_none()
+            && entry.site == 0
             && entry.receiver == Receiver::Entity(entity)
         {
             self.merge(slot, stimulus);
@@ -439,15 +480,17 @@ impl Chemistry {
             }
             return Some(slot);
         }
-        self.merge_or_insert(settings, Receiver::Entity(entity), id, stimulus, age)
+        self.merge_or_insert(settings, Receiver::Entity(entity), 0, id, stimulus, age)
     }
 
-    /// Merges `stimulus` into the entry the index names for `receiver` and
-    /// `id`, or makes that entry; `None` for one dropped at the bound.
+    /// Merges `stimulus` into the entry the index names for `receiver`,
+    /// `site` and `id`, or makes that entry; `None` for one dropped at the
+    /// bound. A cell takes no site.
     fn merge_or_insert(
         &mut self,
         settings: &Settings,
         receiver: Receiver,
+        site: u8,
         id: u32,
         stimulus: Stimulus,
         age: u64,
@@ -464,15 +507,20 @@ impl Chemistry {
             credit: stimulus.credit,
             age,
             awaiting: false,
+            site: 0,
         };
         match receiver {
             Receiver::Entity(entity) => {
-                if let Some(&slot) = self.index.get(&(entity, id)) {
+                if let Some(&slot) = self.index.get(&(entity, keyed(id, site))) {
                     self.merge(slot as usize, stimulus);
                     return Some(slot as usize);
                 }
-                let slot = self.insert(settings.bound, entry(Receiver::Entity(entity)))?;
-                self.index_entity(entity, id, slot);
+                let made = Entry {
+                    site,
+                    ..entry(Receiver::Entity(entity))
+                };
+                let slot = self.insert(settings.bound, made)?;
+                self.index_entity(entity, keyed(id, site), slot);
                 Some(slot)
             }
             Receiver::Cell(cell) => {
@@ -488,7 +536,8 @@ impl Chemistry {
         }
     }
 
-    /// Names `slot` as the stimulus entry of `entity` and `id`.
+    /// Names `slot` as the stimulus entry of `entity` and the key `id`, its
+    /// stimulus and site ([`keyed`]).
     fn index_entity(&mut self, entity: Entity, id: u32, slot: usize) {
         let slot = u32::try_from(slot).expect("a queue holds fewer than 2^32 entries");
         self.index.insert((entity, id), slot);
@@ -553,10 +602,15 @@ impl Chemistry {
 
     /// Queues a status's own list on `receiver` for run `age`, unmerged,
     /// under the same depth limit, hold and bound.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "a status's list names its receiver, site, depth, credit and run apart"
+    )]
     pub(crate) fn queue_list(
         &mut self,
         settings: &Settings,
         receiver: Receiver,
+        site: u8,
         list: StatusList,
         depth: u8,
         credit: Option<Entity>,
@@ -588,6 +642,7 @@ impl Chemistry {
                 credit,
                 age,
                 awaiting: false,
+                site,
             },
         );
     }
@@ -638,7 +693,8 @@ impl Chemistry {
         if entry.status.is_none() {
             match &entry.receiver {
                 Receiver::Entity(entity) => {
-                    self.index.remove(&(*entity, entry.stimulus));
+                    self.index
+                        .remove(&(*entity, keyed(entry.stimulus, entry.site)));
                 }
                 Receiver::Cell(cell) => {
                     self.cell_index.remove(&(cell.clone(), entry.stimulus));
@@ -818,7 +874,7 @@ impl Chemistry {
             })
             .collect();
         keyed.sort_unstable_by(|a, b| a.0.cmp(&b.0));
-        Chemistry {
+        let mut copy = Chemistry {
             slots: keyed.into_iter().map(|(_, entry)| Some(entry)).collect(),
             names: self.names.clone(),
             ranks: self.ranks.clone(),
@@ -830,7 +886,39 @@ impl Chemistry {
             checked: self.checked,
             light_left: self.light_left,
             ..Chemistry::default()
+        };
+        // Each sited entry's site by name, joined to its label as
+        // `cut@foot.left`, so the queue keeps its size; a dead entry's
+        // receiver is gone, and its site with it (redo 8.9).
+        for slot in 0..copy.slots.len() {
+            let Some(entry) = &copy.slots[slot] else {
+                continue;
+            };
+            let Some(receiver) = entry.receiver.entity() else {
+                continue;
+            };
+            let Some(site) = crate::sim::body::site_name(world, receiver, entry.site) else {
+                continue;
+            };
+            let label = format!("{}{SITE_MARK}{site}", copy.name(entry.stimulus));
+            let id = copy.intern(&label);
+            let entry = copy.slots[slot].as_mut().expect("read above");
+            entry.stimulus = id;
+            entry.site = 0;
         }
+        copy
+    }
+}
+
+/// What joins a saved entry's label to its site's name, which no name of
+/// a stimulus, a status or a site holds.
+const SITE_MARK: char = '@';
+
+/// A label and the site name a capture's copy or a load joined to it.
+fn split_site(label: &str) -> (&str, Option<&str>) {
+    match label.rsplit_once(SITE_MARK) {
+        Some((label, site)) => (label, Some(site)),
+        None => (label, None),
     }
 }
 
@@ -865,6 +953,9 @@ struct EntrySave {
     /// uninterrupted run does.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     dead: bool,
+    /// The site its hits landed at, by name (redo 8.9).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    site: Option<String>,
 }
 
 fn one() -> f32 {
@@ -894,8 +985,9 @@ impl From<&Chemistry> for ChemistrySave {
                 .iter()
                 .flatten()
                 .map(|entry| {
+                    let (label, site) = split_site(chemistry.name(entry.stimulus));
                     let (stimulus, status, band) = match &entry.status {
-                        None => (Some(chemistry.name(entry.stimulus).to_owned()), None, None),
+                        None => (Some(label.to_owned()), None, None),
                         Some(list) => (None, Some(list.effect.clone()), list.band),
                     };
                     let cell = match &entry.receiver {
@@ -914,6 +1006,7 @@ impl From<&Chemistry> for ChemistrySave {
                         depth: entry.depth,
                         age: entry.age,
                         dead: entry.receiver == Receiver::Entity(Entity::PLACEHOLDER),
+                        site: site.map(str::to_owned),
                     }
                 })
                 .collect(),
@@ -963,6 +1056,12 @@ impl From<ChemistrySave> for Chemistry {
                     continue;
                 }
             };
+            // A site's name waits joined to the label for the restore,
+            // which maps it to the plan of the day (redo 8.9).
+            let label = match &entry.site {
+                Some(site) => format!("{label}{SITE_MARK}{site}"),
+                None => label,
+            };
             let stimulus = chemistry.intern(&label);
             let receiver = entry
                 .cell
@@ -983,6 +1082,7 @@ impl From<ChemistrySave> for Chemistry {
                 credit: None,
                 age: entry.age,
                 awaiting,
+                site: 0,
             }));
         }
         // Whole without a reference pass too: a restore runs one only for a
@@ -1019,11 +1119,12 @@ impl Chemistry {
                 self.pending += 1;
                 continue;
             }
+            let key = keyed(entry.stimulus, entry.site);
             let stimulus = entry.stimulus;
             let entity = entry.receiver.entity();
             if entry.status.is_none() {
                 match entry.receiver.clone() {
-                    Receiver::Entity(entity) => self.index_entity(entity, stimulus, slot),
+                    Receiver::Entity(entity) => self.index_entity(entity, key, slot),
                     Receiver::Cell(cell) => {
                         self.cell_index.insert((cell, stimulus), slot);
                     }
@@ -1035,6 +1136,44 @@ impl Chemistry {
             self.pending += 1;
         }
     }
+}
+
+/// Maps the loaded queue's saved site names back to each receiver's plan,
+/// each entry's label back to its own, and keys its sited entries again
+/// (redo 8.9); an entry whose receiver is gone loads unsited.
+pub(crate) fn restore_sites(world: &mut World, warned: &mut bool) {
+    let Some(chemistry) = world.get_resource::<Chemistry>() else {
+        return;
+    };
+    if !chemistry.names.iter().any(|name| name.contains(SITE_MARK)) {
+        return;
+    }
+    let sited: Vec<(usize, String, u8)> = chemistry
+        .slots
+        .iter()
+        .enumerate()
+        .filter_map(|(slot, entry)| {
+            let entry = entry.as_ref()?;
+            let (label, site) = split_site(chemistry.name(entry.stimulus));
+            let site = site?;
+            let index = match entry.receiver.entity() {
+                Some(receiver) if receiver != Entity::PLACEHOLDER => {
+                    crate::sim::body::loaded_site(world, receiver, site, warned)
+                }
+                _ => 0,
+            };
+            Some((slot, label.to_owned(), index))
+        })
+        .collect();
+    let chemistry = world.resource_mut::<Chemistry>();
+    for (slot, label, site) in sited {
+        let id = chemistry.intern(&label);
+        if let Some(Some(entry)) = chemistry.slots.get_mut(slot) {
+            entry.stimulus = id;
+            entry.site = site;
+        }
+    }
+    chemistry.rebuild(false);
 }
 
 /// Each saved entry's receiver, but a dead one's, and credit, by key, in

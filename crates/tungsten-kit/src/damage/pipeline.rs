@@ -29,6 +29,7 @@ use crate::intent::aim::Aim;
 use crate::intent::sheet::Delivery;
 use crate::lifecycle::ended::Despawning;
 use crate::motion::knockback::knock_back;
+use crate::sim::body::SavedSites;
 
 /// [`HealthPlugin`](crate::HealthPlugin)'s system that resolves the queued
 /// requests, in the resolve phase.
@@ -357,6 +358,9 @@ struct Extras {
     direction: Option<Vec2>,
     /// The skill's snapshot a delivery's hit resolves from.
     sheet: Option<Delivery>,
+    /// The site of the target's body plan it lands at, by index, 0 for
+    /// none (redo 8.9): in the extras' padding.
+    site: u8,
 }
 
 /// The side of a target a hit lands on, judged from the way the hit
@@ -498,6 +502,27 @@ impl DamageRequest {
             Some(Own::Extras(extras)) => Some(extras),
             _ => None,
         }
+    }
+
+    /// The request, landing at the site numbered `site` of its target's
+    /// body plan (redo 8.9); a request with no extras boxes them only for
+    /// a site.
+    pub(crate) fn at_site_index(mut self, site: u8) -> Self {
+        self.set_site_index(site);
+        self
+    }
+
+    /// Sets the site [`at_site_index`](Self::at_site_index) gives.
+    fn set_site_index(&mut self, site: u8) {
+        if site != 0 || self.extras().is_some() {
+            self.extras_mut().site = site;
+        }
+    }
+
+    /// The site of its target's body plan it lands at, by index, 0 for
+    /// none.
+    pub(crate) fn site_index(&self) -> u8 {
+        self.extras().map_or(0, |extras| extras.site)
     }
 
     /// A request of `delivery`'s snapshot on `target` (§6.4 of the ARPG
@@ -986,6 +1011,9 @@ impl Healed {
 pub(crate) struct Requests {
     damage: Vec<DamageRequest>,
     heals: Vec<HealRequest>,
+    /// The sited damage requests' site names: a capture's copy's, or a
+    /// load's until its restore maps them back (redo 8.9).
+    sites: SavedSites,
 }
 
 /// The name a save holds the queued damage and heal requests under.
@@ -1040,6 +1068,9 @@ struct DamageSave {
     depth: u8,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     typed: bool,
+    /// Its site's name: the queue's saved sites hold it (redo 8.9).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    site: Option<String>,
 }
 
 #[allow(clippy::trivially_copy_pass_by_ref)]
@@ -1075,6 +1106,7 @@ impl From<&DamageRequest> for DamageSave {
             sheet: request.sheet().cloned(),
             depth: request.depth,
             typed: request.is_typed(),
+            site: None,
         }
     }
 }
@@ -1156,7 +1188,16 @@ struct RequestsSave {
 impl From<&Requests> for RequestsSave {
     fn from(requests: &Requests) -> Self {
         Self {
-            damage: requests.damage.iter().map(Into::into).collect(),
+            damage: requests
+                .damage
+                .iter()
+                .enumerate()
+                .map(|(index, request)| {
+                    let mut saved = DamageSave::from(request);
+                    saved.site = requests.sites.name(index).map(str::to_owned);
+                    saved
+                })
+                .collect(),
             heals: requests
                 .heals
                 .iter()
@@ -1170,8 +1211,21 @@ impl From<&Requests> for RequestsSave {
 
 impl From<RequestsSave> for Requests {
     fn from(saved: RequestsSave) -> Self {
+        let mut sites = SavedSites::default();
+        let damage = saved
+            .damage
+            .into_iter()
+            .enumerate()
+            .map(|(index, mut request)| {
+                if let Some(site) = request.site.take() {
+                    sites.push(index, site);
+                }
+                request.into()
+            })
+            .collect();
         Self {
-            damage: saved.damage.into_iter().map(Into::into).collect(),
+            sites,
+            damage,
             heals: saved
                 .heals
                 .into_iter()
@@ -1216,36 +1270,96 @@ fn request_refs(requests: &Requests) -> impl Iterator<Item = (String, Entity)> +
     damage.chain(heals)
 }
 
+/// The queued requests a save holds: a copy naming each sited damage
+/// request's site, or the queue itself while none is (redo 8.9).
+fn requests_capture(world: &World, _: Option<Entity>, requests: &Requests) -> Option<Requests> {
+    if requests.sites.is_empty()
+        && requests
+            .damage
+            .iter()
+            .all(|request| request.site_index() == 0)
+    {
+        return None;
+    }
+    Some(Requests {
+        damage: requests.damage.clone(),
+        heals: requests.heals.clone(),
+        sites: SavedSites::of(
+            world,
+            requests
+                .damage
+                .iter()
+                .map(|request| (request.target, request.site_index())),
+        ),
+    })
+}
+
+/// Maps the loaded queue's saved site names back to each target's plan
+/// (redo 8.9).
+pub(crate) fn restore_sites(world: &mut World, warned: &mut bool) {
+    let Some(names) = world
+        .get_resource_mut::<Requests>()
+        .map(|requests| requests.sites.take())
+    else {
+        return;
+    };
+    if names.is_empty() {
+        return;
+    }
+    let indices: Vec<(usize, u8)> = {
+        let requests = world.resource::<Requests>();
+        names
+            .iter()
+            .filter_map(|(index, name)| {
+                let index = *index as usize;
+                let target = requests.damage.get(index)?.target;
+                Some((
+                    index,
+                    crate::sim::body::loaded_site(world, target, name, warned),
+                ))
+            })
+            .collect()
+    };
+    let requests = world.resource_mut::<Requests>();
+    for (index, site) in indices {
+        if let Some(request) = requests.damage.get_mut(index) {
+            request.set_site_index(site);
+        }
+    }
+}
+
 /// The queued damage and heal requests, saved so a request queued after a
 /// step's resolve resolves once after a load; each target and source by
 /// save ID.
 pub(crate) fn requests_saved() -> SaveOptions<Requests> {
-    SaveOptions::<Requests>::form::<RequestsSave>().refs(RefCodec {
-        save: |requests, out: &mut RefWriter<'_>| {
-            for (key, entity) in request_refs(requests) {
-                out.put(&key, entity);
-            }
-        },
-        load: |requests, refs: &RefReader<'_>| {
-            for (index, request) in requests.damage.iter_mut().enumerate() {
-                if let Some(target) = refs.first(&format!("damage.{index}.target")) {
-                    request.target = target;
+    SaveOptions::<Requests>::form::<RequestsSave>()
+        .capture_as(requests_capture)
+        .refs(RefCodec {
+            save: |requests, out: &mut RefWriter<'_>| {
+                for (key, entity) in request_refs(requests) {
+                    out.put(&key, entity);
                 }
-                if let Some(source) = refs.first(&format!("damage.{index}.source")) {
-                    request.source = Some(source);
+            },
+            load: |requests, refs: &RefReader<'_>| {
+                for (index, request) in requests.damage.iter_mut().enumerate() {
+                    if let Some(target) = refs.first(&format!("damage.{index}.target")) {
+                        request.target = target;
+                    }
+                    if let Some(source) = refs.first(&format!("damage.{index}.source")) {
+                        request.source = Some(source);
+                    }
                 }
-            }
-            for (index, request) in requests.heals.iter_mut().enumerate() {
-                if let Some(target) = refs.first(&format!("heal.{index}.target")) {
-                    request.target = target;
+                for (index, request) in requests.heals.iter_mut().enumerate() {
+                    if let Some(target) = refs.first(&format!("heal.{index}.target")) {
+                        request.target = target;
+                    }
+                    if let Some(source) = refs.first(&format!("heal.{index}.source")) {
+                        request.source = Some(source);
+                    }
                 }
-                if let Some(source) = refs.first(&format!("heal.{index}.source")) {
-                    request.source = Some(source);
-                }
-            }
-        },
-        keys: |requests| request_refs(requests).map(|(key, _)| key).collect(),
-    })
+            },
+            keys: |requests| request_refs(requests).map(|(key, _)| key).collect(),
+        })
 }
 
 #[cfg(test)]
@@ -2009,6 +2123,15 @@ fn resolve(
         start_flash_as(world, target, absorbed > 0.0 && rest <= 0.0);
     }
     if world.has_event::<DamagedPart>() {
+        // A hit on a body lands at its site, else at one its plan's covers
+        // draw after the hit's own draws; a periodic one, which chemistry
+        // never reads, draws none (redo 8.9).
+        let site = match request.site_index() {
+            0 if !request.is_periodic() && world.has::<crate::sim::body::Body>(target) => {
+                crate::sim::body::draw_site(world, target)
+            }
+            site => site,
+        };
         let queue = world.resource_mut::<EventQueue<DamagedPart>>();
         for part in landed.iter() {
             let mut event = DamagedPart::new(target, part.amount)
@@ -2017,7 +2140,8 @@ fn resolve(
                 .with_crit(crit)
                 .with_dot_base(part.dot_base)
                 .with_status_effect(status_effect)
-                .with_depth(request.depth);
+                .with_depth(request.depth)
+                .with_site(site);
             if let Some(source) = request.source {
                 event = event.with_source(source);
             }

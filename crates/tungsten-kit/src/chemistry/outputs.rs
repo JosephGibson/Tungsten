@@ -16,7 +16,7 @@ use crate::chemistry::rules::check_stimulus;
 use crate::chemistry::stats::RunWork;
 use crate::chemistry::stimuli::{Named, emit_from};
 use crate::chemistry::tiles::{self, Cell, NOT_A_TILE};
-use crate::damage::effects::{Effect, EffectRequest, StatModifierDef, consume, end_effect_at};
+use crate::damage::effects::{Effect, EffectRequest, StatModifierDef, consume_at, end_effect_at};
 use crate::damage::pipeline::DamageRequest;
 use crate::foundation::lines::Line;
 use crate::foundation::stats::{Stats, valid_stat};
@@ -614,14 +614,17 @@ pub(crate) fn point_of(world: &World, entity: Entity) -> Option<Vec2> {
 
 /// Runs `outputs` for `reaction` on its receiver, in order, each traced
 /// under `label.<index>` about the receiver (a cell's about its placement);
-/// on a `dead` receiver `build` and `apply` are refused. Each handler's
-/// reaction counts in `work`, with its time.
+/// on a `dead` receiver `build` and `apply` are refused. An entry sited at
+/// the site numbered `site` of its receiver's body plan builds and applies
+/// there and removes and consumes the status sited there (redo 8.9). Each
+/// handler's reaction counts in `work`, with its time.
 pub(crate) fn run_outputs(
     world: &mut World,
     reaction: &Reaction,
     outputs: &[Output],
     label: &str,
     dead: bool,
+    site: u8,
     work: &mut RunWork,
 ) {
     // What the outputs set off runs one reaction deeper.
@@ -644,7 +647,7 @@ pub(crate) fn run_outputs(
             }
             _ => match &reaction.receiver {
                 Receiver::Entity(receiver) => {
-                    on_entity(world, reaction, *receiver, output, deeper, dead)
+                    on_entity(world, reaction, *receiver, site, output, deeper, dead)
                 }
                 Receiver::Cell(cell) => on_cell(world, reaction, cell, output, deeper),
             },
@@ -706,11 +709,13 @@ fn per_receiver(
     }
 }
 
-/// One output, not a handler, on the entity `receiver`.
+/// One output, not a handler, on the entity `receiver`, at the site
+/// numbered `site` of its body plan (0 for none).
 fn on_entity(
     world: &mut World,
     reaction: &Reaction,
     receiver: Entity,
+    site: u8,
     output: &Output,
     deeper: u8,
     dead: bool,
@@ -722,14 +727,16 @@ fn on_entity(
             let amount = per_receiver(world, receiver, def.per.as_deref(), amount)?;
             let request = EffectRequest::new(receiver, def.status.clone())
                 .with_amount(amount)
-                .with_status_effect(status_effect);
+                .with_status_effect(status_effect)
+                .at_site_index(site);
             request_from(world, request, reaction.credit, deeper);
             Ok(())
         }
         Kind::Apply(def) => {
             let mut request = EffectRequest::new(receiver, def.status.clone())
                 .with_status_effect(reaction.status_effect)
-                .with_lines(def.lines.iter().map(StatModifierDef::line));
+                .with_lines(def.lines.iter().map(StatModifierDef::line))
+                .at_site_index(site);
             if let Some(dot) = def.dot {
                 let rate =
                     (f64::from(dot) * f64::from(reaction.dot_base)).min(f64::from(f32::MAX)) as f32;
@@ -739,14 +746,14 @@ fn on_entity(
             Ok(())
         }
         Kind::Remove(status) => {
-            if end_effect_at(world, receiver, status, deeper) {
+            if end_effect_at(world, receiver, status, site, deeper) {
                 Ok(())
             } else {
                 Err(NO_STATUS)
             }
         }
         Kind::Consume(def) => {
-            if consume(world, receiver, &def.status, def.amount, deeper) {
+            if consume_at(world, receiver, &def.status, def.amount, site, deeper) {
                 Ok(())
             } else {
                 Err(NO_STATUS)

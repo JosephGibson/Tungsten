@@ -9,7 +9,7 @@ use tungsten_core::{DataRef, Entity, MissingAsset, World};
 
 use crate::chemistry::Output;
 use crate::chemistry::outputs::{SimOutput, check_outputs, point_of, world_cue};
-use crate::damage::effects::{Effect, EffectRequest, consume, definition, end_effect_at};
+use crate::damage::effects::{Effect, EffectRequest, consume_at, definition, end_effect_at};
 use crate::foundation::stats::Stats;
 use crate::sim::pass::{SimRuntime, add_delta};
 
@@ -19,13 +19,17 @@ const PRESENTATION: &[&str] = &["sound", "shake", "burst", "label"];
 /// Runs `outputs` on `holder` as sim outputs, in order, each at once: a
 /// status applied or built starts or moves its span at the holder's event
 /// time, a removal or a consumption ends it there, a delta moves a dynamic
-/// stat there. A skip plays no cue.
-pub(crate) fn run(world: &mut World, holder: Entity, outputs: &[Output]) {
+/// stat there. A sited status's lists run at its site, numbered `site` on
+/// the holder's plan (0 for none): its applies and builds land there, its
+/// removals and consumptions take the status sited there. A skip plays no
+/// cue.
+pub(crate) fn run(world: &mut World, holder: Entity, site: u8, outputs: &[Output]) {
     for output in outputs {
         match output.sim() {
             SimOutput::Apply { status, lines, .. } => {
                 let request = EffectRequest::new(holder, status.clone())
-                    .with_lines(lines.iter().map(|line| line.clone().into_line()));
+                    .with_lines(lines.iter().map(|line| line.clone().into_line()))
+                    .at_site_index(site);
                 request.apply(world);
             }
             SimOutput::Build {
@@ -45,13 +49,14 @@ pub(crate) fn run(world: &mut World, holder: Entity, outputs: &[Output]) {
                 }
                 EffectRequest::new(holder, status.clone())
                     .with_amount(amount)
+                    .at_site_index(site)
                     .apply(world);
             }
             SimOutput::Consume { status, amount } => {
-                consume(world, holder, status, amount, 0);
+                consume_at(world, holder, status, amount, site, 0);
             }
             SimOutput::Remove(status) => {
-                end_effect_at(world, holder, status, 0);
+                end_effect_at(world, holder, status, site, 0);
             }
             SimOutput::Delta { stat, amount } => {
                 add_delta(world, holder, stat, f64::from(amount));

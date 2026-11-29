@@ -15,12 +15,14 @@ use crate::foundation::describe::{
 use crate::foundation::phases::{Phase, ensure_phases};
 use crate::foundation::stats::STATS_APPLY;
 
+pub(crate) mod body;
 pub(crate) mod clock;
 pub(crate) mod explain;
 pub(crate) mod outputs;
 pub(crate) mod pass;
 
 pub use crate::foundation::spans::SimState;
+pub use body::{Body, BodyPlan, BodyPlugin, HitSite};
 pub use clock::{Calendar, CalendarTime, SIM_CLOCK, SimClock};
 pub use explain::{BandAhead, InputRecord, RateRecord, explain_rate};
 pub use pass::{SIM_PASS, add_delta, changed, settle, settle_all};
@@ -65,7 +67,7 @@ impl SimPlugins {
     /// The sim's plugins, in order.
     #[must_use]
     pub fn set() -> PluginSet {
-        PluginSet::new().with(SimPlugin::new())
+        PluginSet::new().with(SimPlugin::new()).with(BodyPlugin)
     }
 }
 
@@ -249,3 +251,7 @@ impl Plugin for SimPlugin {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "../tests/sim_examples.rs"]
+mod examples;

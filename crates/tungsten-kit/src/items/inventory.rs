@@ -26,7 +26,7 @@ use crate::intent::ability::Abilities;
 use crate::items::base::{BuiltKind, ItemBase, MAX_STACK};
 use crate::items::item::{Item, built, check_item};
 use crate::motion::drive::centre_of;
-use crate::react::cues::{Target, run_list};
+use crate::react::cues::{Target, run_list_at};
 
 /// The scene component and its saved name.
 pub(crate) const INVENTORY: &str = "inventory";
@@ -669,7 +669,7 @@ pub fn move_item(
 /// path, the holder its subject, with no other, at the holder's centre.
 /// False, doing nothing, for an empty cell or a base with no `use`.
 pub fn use_item(world: &mut World, holder: Entity, cell: usize) -> bool {
-    use_on(world, holder, cell, holder)
+    use_on(world, holder, cell, holder, 0)
 }
 
 /// Uses the item in `holder`'s cell `cell` on `target` at once (PS-13): as
@@ -680,10 +680,42 @@ pub fn use_item_on(world: &mut World, holder: Entity, cell: usize, target: Entit
     if !world.is_alive(target) {
         return false;
     }
-    use_on(world, holder, cell, target)
+    use_on(world, holder, cell, target, 0)
 }
 
-fn use_on(world: &mut World, holder: Entity, cell: usize, subject: Entity) -> bool {
+/// Uses the item in `holder`'s cell `cell` on `target` at its body's site
+/// `site` (PS-13, redo 8.9): as [`use_item_on`], its list's `effect`
+/// actions on the target landing at the site, so a bandage used on a foot
+/// binds the foot; on a target without a body, or whose plan lacks the
+/// site, unsited. False, spending nothing, for a target that is not alive.
+///
+/// # Examples
+///
+/// ```
+/// use tungsten_core::{Plugin, Schedule, World};
+/// use tungsten_kit::{Inventory, ItemsPlugin, use_item_at};
+///
+/// let mut world = World::new();
+/// let mut schedule = Schedule::new();
+/// ItemsPlugin.build(&mut schedule, &mut world);
+/// let pell = world.spawn_with((Inventory::new(4),));
+/// assert!(!use_item_at(&mut world, pell, 0, pell, "foot.left"), "an empty cell uses nothing");
+/// ```
+pub fn use_item_at(
+    world: &mut World,
+    holder: Entity,
+    cell: usize,
+    target: Entity,
+    site: &str,
+) -> bool {
+    if !world.is_alive(target) {
+        return false;
+    }
+    let site = crate::sim::body::site_index(world, target, site);
+    use_on(world, holder, cell, target, site)
+}
+
+fn use_on(world: &mut World, holder: Entity, cell: usize, subject: Entity, site: u8) -> bool {
     let Some(item) = inventory(world, holder).and_then(|bag| bag.cell(cell)) else {
         return false;
     };
@@ -701,7 +733,7 @@ fn use_on(world: &mut World, holder: Entity, cell: usize, subject: Entity) -> bo
             .spend(cell, 1);
     }
     let at = centre_of(world, subject).unwrap_or(Vec2::ZERO);
-    run_list(world, &list, Some(subject), None, at);
+    run_list_at(world, &list, Some(subject), None, at, site);
     true
 }
 

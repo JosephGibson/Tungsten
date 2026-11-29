@@ -833,11 +833,16 @@ impl Stats {
         let entry = self.find(stat);
         let mut sums = Sums::new(entry.map_or(0.0, |entry| entry.base));
         if let Some(entry) = entry {
-            for &(_, modifier) in &entry.modifiers {
-                sums.fold(modifier);
+            for (source, modifier) in &entry.modifiers {
+                if read.takes_source(source) {
+                    sums.fold(*modifier);
+                }
             }
         }
         for kept in self.kept_on(stat) {
+            if !read.takes_source(&kept.source) {
+                continue;
+            }
             match read.reach(&kept.line) {
                 Reach::Applies => sums.fold(kept.line.modifier()),
                 Reach::Deferred => sums.defer(&kept.source, &kept.line),
@@ -868,11 +873,16 @@ impl Stats {
         let entry = self.find_id(id);
         let mut sums = Sums::new(entry.map_or(0.0, |entry| entry.base));
         if let Some(entry) = entry {
-            for &(_, modifier) in &entry.modifiers {
-                sums.fold(modifier);
+            for (source, modifier) in &entry.modifiers {
+                if read.takes_source(source) {
+                    sums.fold(*modifier);
+                }
             }
         }
         for kept in self.kept_on_id(id) {
+            if !read.takes_source(&kept.source) {
+                continue;
+            }
             match read.reach(&kept.line) {
                 Reach::Applies => sums.fold(kept.line.modifier()),
                 Reach::Deferred => sums.defer(&kept.source, &kept.line),
@@ -897,6 +907,9 @@ impl Stats {
         }
         let mut sums = Sums::new(absent);
         for kept in self.kept_on_id(id) {
+            if !read.takes_source(&kept.source) {
+                continue;
+            }
             match read.reach(&kept.line) {
                 Reach::Applies => sums.fold(kept.line.modifier()),
                 Reach::Deferred => sums.defer(&kept.source, &kept.line),
@@ -912,11 +925,16 @@ impl Stats {
     pub(crate) fn sums_id_over(&self, id: StatId, read: &Read<'_>, base: f64) -> Sums {
         let mut sums = Sums::from_numbers(base, 1.0, 1.0, false, None);
         if let Some(entry) = self.find_id(id) {
-            for &(_, modifier) in &entry.modifiers {
-                sums.fold(modifier);
+            for (source, modifier) in &entry.modifiers {
+                if read.takes_source(source) {
+                    sums.fold(*modifier);
+                }
             }
         }
         for kept in self.kept_on_id(id) {
+            if !read.takes_source(&kept.source) {
+                continue;
+            }
             match read.reach(&kept.line) {
                 Reach::Applies => sums.fold(kept.line.modifier()),
                 Reach::Deferred => sums.defer(&kept.source, &kept.line),
@@ -1133,12 +1151,19 @@ pub(crate) struct StatDecl {
 }
 
 /// Where a derived stat's base comes from (redo 8.9): another of the
-/// holder's stats read in its context, through a curve when it names one.
+/// holder's stats read in its context, or a capacity of its body, through
+/// a curve when it names one.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Source {
     /// Another of the holder's stats.
     Stat {
         stat: String,
+        curve: Option<DataRef<Curve>>,
+    },
+    /// A capacity of the holder's body: `1 − Σ weight × min(1, Σ impair)`
+    /// over its plan's sites.
+    Capacity {
+        capacity: String,
         curve: Option<DataRef<Curve>>,
     },
 }
@@ -1152,13 +1177,14 @@ impl Source {
     pub(crate) fn stat(&self) -> Option<&str> {
         match self {
             Source::Stat { stat, .. } => Some(stat),
+            Source::Capacity { .. } => None,
         }
     }
 
     /// The curve it reads through.
     pub(crate) fn curve(&self) -> Option<&DataRef<Curve>> {
         match self {
-            Source::Stat { curve, .. } => curve.as_ref(),
+            Source::Stat { curve, .. } | Source::Capacity { curve, .. } => curve.as_ref(),
         }
     }
 }
@@ -1479,6 +1505,8 @@ struct FromDef {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     stat: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    capacity: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     curve: Option<DataRef<Curve>>,
 }
 
@@ -1488,6 +1516,8 @@ struct FromFields {
     #[serde(default)]
     stat: Option<String>,
     #[serde(default)]
+    capacity: Option<String>,
+    #[serde(default)]
     curve: Option<DataRef<Curve>>,
 }
 
@@ -1495,17 +1525,28 @@ impl TryFrom<FromFields> for FromDef {
     type Error = String;
 
     fn try_from(fields: FromFields) -> Result<Self, Self::Error> {
-        match &fields.stat {
-            None => return Err("a `from` names the `stat` it reads".to_string()),
-            Some(stat) if !valid_stat(stat) => {
+        match (&fields.stat, &fields.capacity) {
+            (None, None) => {
+                return Err("a `from` names the `stat` or the `capacity` it reads".to_string());
+            }
+            (Some(_), Some(_)) => {
+                return Err("a `from` names one of `stat` and `capacity`".to_string());
+            }
+            (Some(name), None) | (None, Some(name)) if !valid_stat(name) => {
+                let field = if fields.stat.is_some() {
+                    "stat"
+                } else {
+                    "capacity"
+                };
                 return Err(format!(
-                    "stat: `{stat}` is not a stat name (`[a-z][a-z0-9_]*`)"
+                    "{field}: `{name}` is not a {field} name (`[a-z][a-z0-9_]*`)"
                 ));
             }
-            Some(_) => {}
+            _ => {}
         }
         Ok(Self {
             stat: fields.stat,
+            capacity: fields.capacity,
             curve: fields.curve,
         })
     }
@@ -1513,9 +1554,15 @@ impl TryFrom<FromFields> for FromDef {
 
 impl FromDef {
     fn source(&self) -> Source {
-        Source::Stat {
-            stat: self.stat.clone().unwrap_or_default(),
-            curve: self.curve.clone(),
+        match &self.capacity {
+            Some(capacity) => Source::Capacity {
+                capacity: capacity.clone(),
+                curve: self.curve.clone(),
+            },
+            None => Source::Stat {
+                stat: self.stat.clone().unwrap_or_default(),
+                curve: self.curve.clone(),
+            },
         }
     }
 }
@@ -2170,13 +2217,24 @@ impl Plugin for StatsPlugin {
             world,
             ComponentDescription::new(
                 STAT_FROM,
-                "A derived stat's source: another of the holder's stats read in its context, through a curve (redo 8.9).",
+                "A derived stat's source: another of the holder's stats read in its context, or a capacity of its body, through a curve (redo 8.9).",
             )
-            .field(FieldDescription::new(
-                "stat",
-                FieldType::Text,
-                "the stat it reads, well-known or declared, no source of its own leading back",
-            ))
+            .field(
+                FieldDescription::new(
+                    "stat",
+                    FieldType::Text,
+                    "the stat it reads, well-known or declared, no source of its own leading back; one of it and `capacity`",
+                )
+                .default("null"),
+            )
+            .field(
+                FieldDescription::new(
+                    "capacity",
+                    FieldType::Text,
+                    "a capacity of the holder's body: 1 less each site's share times `min(1, impairment there)`, 1 without a body; one of it and `stat`",
+                )
+                .default("null"),
+            )
             .field(
                 FieldDescription::new(
                     "curve",

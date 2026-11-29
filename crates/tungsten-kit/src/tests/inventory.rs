@@ -1,6 +1,8 @@
 use serde_json::{Value, json};
 use tungsten_core::save::{self as saves, capture_world, restore_world};
-use tungsten_core::{CommandBuffer, EventQueue, PluginSet, PrefabRegistry, Schedule, Stage, Time};
+use tungsten_core::{
+    CommandBuffer, EventQueue, Plugin, PluginSet, PrefabRegistry, Schedule, Stage, Time,
+};
 
 use super::*;
 use crate::damage::defense::Resist;
@@ -631,6 +633,85 @@ fn a_potion_used_on_an_ally_runs_its_list_with_the_ally_as_the_subject() {
     // Used on its holder, it is `use_item`.
     assert!(use_item_on(&mut world, warden, 0, warden));
     assert_eq!(world.get::<Counters>(warden).unwrap().get("healed"), 1);
+}
+
+#[test]
+fn a_use_on_a_target_at_a_site_puts_its_statuses_there() {
+    let (mut world, mut schedule) = rig();
+    let mut spare = Schedule::new();
+    crate::sim::BodyPlugin.build(&mut spare, &mut world);
+    let plan: crate::sim::BodyPlan = serde_json::from_value(json!({ "sites": {
+        "arm.left": { "cover": 1 }, "foot.left": { "cover": 1 }
+    } }))
+    .unwrap();
+    let bandage: crate::Effect =
+        serde_json::from_value(json!({ "intensity": { "max": 1, "decay": 0 } })).unwrap();
+    let wrap: ItemBase = serde_json::from_value(json!({
+        "name": "Linen Wrap", "icon": "wrap", "stack": 5,
+        "use": [{ "effect": { "id": "bandage", "amount": 0.25 } }]
+    }))
+    .unwrap();
+    let data = world.resource_mut::<DataRegistry>();
+    data.insert("humanoid", plan);
+    data.insert("bandage", bandage);
+    data.insert("linen_wrap", wrap);
+    let warden = holder(
+        &mut world,
+        bag(2).with_item(Item::new("linen_wrap").with_count(4)),
+    );
+    let pell = world.spawn_with((Stats::new(), crate::sim::Body::new("humanoid")));
+    let sites = |world: &World| -> Vec<(Option<String>, Option<f32>)> {
+        let body = world.get::<crate::sim::Body>(pell).unwrap();
+        world
+            .get::<Effects>(pell)
+            .map(|effects| {
+                effects
+                    .instances()
+                    .map(|i| (body.site_of(i.serial()).map(str::to_owned), i.intensity()))
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    // The wrap's list lands on the foot, built by its amount; again, the
+    // same instance; on the arm, another; at no site, a third.
+    assert!(use_item_at(&mut world, warden, 0, pell, "foot.left"));
+    step(&mut world, &mut schedule);
+    assert_eq!(sites(&world), [(Some("foot.left".to_owned()), Some(0.25))]);
+    assert!(use_item_at(&mut world, warden, 0, pell, "foot.left"));
+    assert!(use_item_at(&mut world, warden, 0, pell, "arm.left"));
+    assert!(use_item_on(&mut world, warden, 0, pell));
+    step(&mut world, &mut schedule);
+    assert_eq!(
+        sites(&world),
+        [
+            (Some("foot.left".to_owned()), Some(0.5)),
+            (Some("arm.left".to_owned()), Some(0.25)),
+            (None, Some(0.25)),
+        ]
+    );
+    assert_eq!(cells(&world, warden)[0], empty(), "four wraps spent");
+    // A site the plan lacks, or a target without a body, lands unsited.
+    let golem = world.spawn_with((Stats::new(),));
+    let more = holder(
+        &mut world,
+        bag(1).with_item(Item::new("linen_wrap").with_count(2)),
+    );
+    assert!(use_item_at(&mut world, more, 0, golem, "foot.left"));
+    assert!(use_item_at(&mut world, more, 0, pell, "tail"));
+    step(&mut world, &mut schedule);
+    assert_eq!(sites(&world)[2], (None, Some(0.5)));
+    let golem_effects = world.get::<Effects>(golem).unwrap();
+    assert_eq!(golem_effects.instances().count(), 1);
+    // A target not alive spends nothing.
+    world.despawn(golem);
+    assert!(!use_item_at(&mut world, more, 0, golem, "foot.left"));
+    // The amount is the data's: refused at 0.
+    assert!(
+        serde_json::from_value::<ItemBase>(json!({
+            "name": "Bad", "icon": "bad", "use": [{ "effect": { "id": "bandage", "amount": 0 } }]
+        }))
+        .is_err()
+    );
 }
 
 /// A rig with the prefab `holder`, its inventory from `inventory`, and a

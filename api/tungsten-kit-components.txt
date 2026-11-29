@@ -743,6 +743,7 @@ shape effect: A change an entity carries: timed, infinite or instant, with a pay
   field look: shape look = null — what an instance shows on its holder by its share: a tint, an overlay clip and a glow
   field intensity: shape effect_intensity = null — makes it a status: an intensity each application builds by its amount times its status effect, up to `max`, one stack, worn by `decay` a second until it runs out at 0; its `scale` curve reads the intensity
   field hours: f32 (> 0) = null — a sim status's world-time duration, times its holder's `status_duration`: it ends that many world hours after its application (redo 8.9)
+  field impair: f32 (>= 0, <= 1) = null — a sim status's impairment of its site, times its factor when its scale names the modifiers and its holder's `status_strength`: the site's capacities lose their share times `min(1, impairment there)` (redo 8.9)
   field bands: list of shape effect_band = null — a status's thresholds, `at` strictly ascending up to its `max`: each band's tags granted while the intensity is at least its `at`
   field fuel: shape effect_fuel = null — a stat of its holder's an instance burns while it runs; at 0, or on a holder without it, it has run out
   field on_end: list of shape interaction_output = null — chemistry outputs run on the holder when an instance ends: run out, worn out, its fuel spent, removed or ended; an instant one's queued as it lands, for the next step's chemistry
@@ -751,6 +752,7 @@ shape effect: A change an entity carries: timed, infinite or instant, with a pay
 shape effect_action: An effect applied at the next effect resolve, from the event's other entity on the subject or from the subject on the other.
   field id: effects ID or entry — an `effects` entry or the effect in place; the load checks it
   field target: one of self | other = "self" — the subject or the other entity
+  field amount: f32 (> 0) = null — what a status's application builds by, before its status effect, 1 when left out: a fresh bandage's first dirt (redo 8.9)
   sample: { "id": "burning" }
 shape effect_band: A status's band: tags granted while its intensity reaches it.
   field at: a number above 0, or a sim status's `drawn_at` — the intensity it starts at, above the band before and at most the status's `max`; a sim status's may be a range each instance draws its own level in once
@@ -1185,8 +1187,9 @@ shape stat_condition: A stat the target has, within inclusive finite bounds when
   field max: f32 = null — the greatest value that holds
   field target: one of self | other = "self" — the subject or the other entity
   sample: { "name": "vigour" }
-shape stat_from: A derived stat's source: another of the holder's stats read in its context, through a curve (redo 8.9).
-  field stat: text — the stat it reads, well-known or declared, no source of its own leading back
+shape stat_from: A derived stat's source: another of the holder's stats read in its context, or a capacity of its body, through a curve (redo 8.9).
+  field stat: text = null — the stat it reads, well-known or declared, no source of its own leading back; one of it and `capacity`
+  field capacity: text = null — a capacity of the holder's body: 1 less each site's share times `min(1, impairment there)`, 1 without a body; one of it and `stat`
   field curve: curves ID or entry = null — the curve the value goes through; the value itself when left out
   sample: { "stat": "felt_temp" }
 shape stat_line: A line a `stats` entry declares on every sim holder of its stat (redo 8.9).
