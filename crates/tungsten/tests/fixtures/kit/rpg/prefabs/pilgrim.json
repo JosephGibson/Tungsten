@@ -1,0 +1,33 @@
+{
+  "tag": "pilgrim",
+  "components": {
+    "tags": [
+      "body.flesh"
+    ],
+    "health": {
+      "max": 20
+    },
+    "hurtbox": {
+      "shape": {
+        "aabb": [
+          7,
+          7
+        ]
+      }
+    },
+    "stats": {
+      "food": 0.8,
+      "food_rate": -0.05,
+      "felt": 0
+    },
+    "sim": {
+      "phase": 0
+    },
+    "body": {
+      "plan": "humanoid"
+    },
+    "inventory": {
+      "cells": 2
+    }
+  }
+}

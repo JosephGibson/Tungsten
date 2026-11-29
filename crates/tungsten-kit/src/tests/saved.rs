@@ -27,7 +27,7 @@ const DT: f32 = 1.0 / 60.0;
 #[derive(Debug, Clone, Copy)]
 struct Probe;
 
-/// A World with every kit plugin built, the tags the samples name
+/// A World with every kit and sim plugin built, the tags the samples name
 /// declared, a clock, a command buffer, and the prefabs and data the
 /// samples name.
 fn rig() -> (World, Schedule) {
@@ -40,6 +40,7 @@ fn rig() -> (World, Schedule) {
         .without::<TagsPlugin>()
         .with(TagsPlugin::new().with_tags(["team.player", "damage.fire", "door.locked", "casting"]))
         .build(&mut schedule, &mut world);
+    crate::sim::SimPlugins::set().build(&mut schedule, &mut world);
     schedule.resolve().unwrap();
     for (id, value) in [
         ("slime", json!({ "tag": "slime" })),
@@ -52,6 +53,13 @@ fn rig() -> (World, Schedule) {
         world.insert_resource(DataRegistry::new());
     }
     let data = world.resource_mut::<DataRegistry>();
+    data.insert(
+        "humanoid",
+        serde_json::from_value::<crate::sim::BodyPlan>(
+            json!({ "sites": { "torso": { "cover": 1 } } }),
+        )
+        .unwrap(),
+    );
     data.insert("wand", Ability::new());
     data.insert("regen", Effect::new().with_duration(2.0));
     data.insert("hero_xp", Curve::new([(1.0, 0.0), (2.0, 10.0)]));
@@ -269,11 +277,46 @@ fn sixteen_spawns_of_a_probe_are_a_table_of_its_record() {
     save::expand_tables(&mut held).unwrap();
     let expanded = held["global"]["spawns"].as_array().unwrap();
     assert_eq!(expanded.len(), 16 * names.len());
+    // A sim holder's seed is its save ID, which its keyed draws read, so it
+    // is the one field a row and the lone spawn's record hold apart.
+    let keyed = |record: &Value| -> Value {
+        let mut components = record["components"].clone();
+        if let Some(sim) = components.get_mut("sim") {
+            assert_eq!(sim["seed"], record["id"], "a holder's seed is its save ID");
+            sim["seed"] = Value::Null;
+        }
+        components
+    };
+    // A reference to a run's spawn names its save ID, which the two worlds'
+    // spawn orders set apart (a sim holder's space, the outdoors spawned
+    // after the probes), so it reads as the prefab of the spawn it names.
+    let refs_of = |record: &Value, spawns: &[Value]| -> Value {
+        let mut refs = record.get("refs").cloned().unwrap_or(Value::Null);
+        for fields in refs
+            .as_object_mut()
+            .into_iter()
+            .flat_map(|map| map.values_mut())
+        {
+            for ids in fields.as_object_mut().unwrap().values_mut() {
+                for id in ids.as_array_mut().unwrap() {
+                    if let Some(spawn) = spawns.iter().find(|spawn| spawn["id"] == *id) {
+                        *id = json!({ "prefab": spawn["prefab"] });
+                    }
+                }
+            }
+        }
+        refs
+    };
+    let lone_spawns = one.as_array().unwrap().clone();
     for record in expanded {
         let prefab = record["prefab"].as_str().unwrap();
         let alone = record_of(prefab);
-        assert_eq!(record["components"], alone["components"], "{prefab}");
-        assert_eq!(record.get("refs"), alone.get("refs"), "{prefab}");
+        assert_eq!(keyed(record), keyed(alone), "{prefab}");
+        assert_eq!(
+            refs_of(record, expanded),
+            refs_of(alone, &lone_spawns),
+            "{prefab}"
+        );
     }
 
     // And the tables restore: a World with other allocations captures the

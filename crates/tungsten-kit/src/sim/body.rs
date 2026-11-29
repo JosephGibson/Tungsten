@@ -86,6 +86,42 @@ struct SiteDef {
     capacity: BTreeMap<String, f32>,
 }
 
+/// A site's own checks, whatever its plan: its cover finite and at least
+/// 0, its tags and capacity names, each share in `[0, 1]`; the message
+/// names the site's field.
+fn check_site(site: &SiteDef) -> Result<(), String> {
+    if !(site.cover.is_finite() && site.cover >= 0.0) {
+        return Err(format!(
+            "cover: must be finite and >= 0 (got {})",
+            site.cover
+        ));
+    }
+    if let Some(tag) = site.tags.iter().find(|tag| !valid_tag(tag)) {
+        return Err(format!("tags: `{tag}` is not a tag name"));
+    }
+    for (capacity, &weight) in &site.capacity {
+        if !valid_stat(capacity) {
+            return Err(format!(
+                "capacity: `{capacity}` is not a capacity name (`[a-z][a-z0-9_]*`)"
+            ));
+        }
+        if !(weight.is_finite() && (0.0..=1.0).contains(&weight)) {
+            return Err(format!(
+                "capacity.{capacity}: a share in [0, 1] (got {weight})"
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// The `body_site` description's round trip: a site alone, refusing what
+/// its plan's load refuses of it.
+fn round_trip_site(value: serde_json::Value) -> Result<serde_json::Value, String> {
+    let site: SiteDef = serde_json::from_value(value).map_err(|e| e.to_string())?;
+    check_site(&site)?;
+    serde_json::to_value(site).map_err(|e| e.to_string())
+}
+
 impl TryFrom<BodyPlanDef> for BodyPlan {
     type Error = String;
 
@@ -107,26 +143,8 @@ impl TryFrom<BodyPlanDef> for BodyPlan {
                     "sites: `{name}` is not a site name (`[a-z][a-z0-9_]*` segments joined by dots)"
                 ));
             }
-            if !(site.cover.is_finite() && site.cover >= 0.0) {
-                return Err(format!(
-                    "sites.{name}.cover: must be finite and >= 0 (got {})",
-                    site.cover
-                ));
-            }
-            if let Some(tag) = site.tags.iter().find(|tag| !valid_tag(tag)) {
-                return Err(format!("sites.{name}.tags: `{tag}` is not a tag name"));
-            }
+            check_site(&site).map_err(|e| format!("sites.{name}.{e}"))?;
             for (capacity, &weight) in &site.capacity {
-                if !valid_stat(capacity) {
-                    return Err(format!(
-                        "sites.{name}.capacity: `{capacity}` is not a capacity name (`[a-z][a-z0-9_]*`)"
-                    ));
-                }
-                if !(weight.is_finite() && (0.0..=1.0).contains(&weight)) {
-                    return Err(format!(
-                        "sites.{name}.capacity.{capacity}: a share in [0, 1] (got {weight})"
-                    ));
-                }
                 *capacities.entry(capacity.clone()).or_default() += f64::from(weight);
             }
             let mut tags = site.tags;
@@ -580,7 +598,7 @@ impl Plugin for BodyPlugin {
                 .default("null"),
             )
             .sample(r#"{ "cover": 0.1 }"#)
-            .roundtrip(round_trip::<SiteDef>),
+            .roundtrip(round_trip_site),
         );
         describe(
             world,
@@ -593,8 +611,8 @@ impl Plugin for BodyPlugin {
                 FieldType::Data(BODY_PLANS),
                 "the `body_plans` entry it follows; the load checks it",
             ))
-            .genre(RPG)
             .genre(TOP_DOWN)
+            .genre(RPG)
             .sample(r#"{ "plan": "humanoid" }"#)
             .roundtrip(round_trip::<BodyDef>),
         );
@@ -609,8 +627,8 @@ impl Plugin for BodyPlugin {
                 FieldType::Text,
                 "a site name; on a target whose plan lacks it, the hit lands at a site the covers draw",
             ))
-            .genre(RPG)
             .genre(TOP_DOWN)
+            .genre(RPG)
             .sample(r#"{ "site": "foot.left" }"#)
             .roundtrip(round_trip::<HitSite>),
         );

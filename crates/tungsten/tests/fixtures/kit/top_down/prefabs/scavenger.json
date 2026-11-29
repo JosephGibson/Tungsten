@@ -1,0 +1,53 @@
+{
+  "tag": "scavenger",
+  "components": {
+    "rigid_body": {
+      "kind": "kinematic",
+      "shape": {
+        "kind": "aabb",
+        "half_extents": [
+          6,
+          6
+        ]
+      }
+    },
+    "top_down_mover": {
+      "speed": 120
+    },
+    "action_input": {
+      "move": [
+        "move_left",
+        "move_right",
+        "move_up",
+        "move_down"
+      ]
+    },
+    "tags": [
+      "body.flesh"
+    ],
+    "health": {
+      "max": 20
+    },
+    "hurtbox": {
+      "shape": {
+        "aabb": [
+          6,
+          6
+        ]
+      }
+    },
+    "stats": {
+      "move_speed": 120,
+      "moving": 1,
+      "rest": 0.2,
+      "rest_rate": 0,
+      "felt": 0
+    },
+    "sim": {
+      "phase": 0
+    },
+    "body": {
+      "plan": "humanoid"
+    }
+  }
+}

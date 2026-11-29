@@ -35,6 +35,11 @@ const CONTRIBUTES: &str = "contributes";
 const SPACE_SHAPE: &str = "space_shape";
 const CONTRIBUTION: &str = "contribution";
 
+/// A space shape's `rect` and `polygon` forms, which the describe tests
+/// probe with arrays.
+pub(crate) const RECT_FORM: &str = "[x, y, width, height], its size above 0";
+pub(crate) const POLYGON_FORM: &str = "[[x, y], ..], three or more points";
+
 /// The stat the index keeps on every space: its occupants.
 pub(crate) const OCCUPANTS: &str = "occupants";
 
@@ -95,7 +100,8 @@ impl SpaceShape {
 /// space reads its parent's; the index keeps its `occupants`; its
 /// `occupant_statuses` are applied to a holder that enters and ended on
 /// one that leaves. The outdoors, which [`SpacesPlugin`] makes once a
-/// World, has no shape and holds every point no space holds.
+/// World, at the first pass that finds a holder, has no shape and holds
+/// every point no space holds.
 ///
 /// Scene name `space`: `{ "shape": { "rect": [0, 0, 64, 48] }, "tags":
 /// ["space.enclosed"], "stats": { "temperature": 6, "exchange": 0.5 },
@@ -501,12 +507,20 @@ pub(crate) fn contribute(world: &mut World, contributor: Entity) -> Option<Entit
     let space = world.get::<SimState>(contributor)?.space?;
     let tags = world.get::<Tags>(contributor);
     let source = contribution_source(contributor);
-    let active: Vec<(String, Modifier)> = contributes
+    let held = world.get::<Stats>(space)?;
+    // The passing lines on the stats the space has, in the order its own
+    // modifiers list them (its stats', then the lines'): a stat it lacks
+    // takes nothing, so a line on one, or the lines in another order, would
+    // read as a change at every pass, and the contributor and its space
+    // would mark each other at one world time forever.
+    let position = |stat: &str| held.iter().position(|(name, _)| name == stat);
+    let mut active: Vec<(String, Modifier)> = contributes
         .lines
         .iter()
-        .filter(|line| line.holder.matches(tags))
+        .filter(|line| line.holder.matches(tags) && position(&line.stat).is_some())
         .map(|line| (line.stat.clone(), line.modifier))
         .collect();
+    active.sort_by_key(|(stat, _)| position(stat));
     let stats = world.get_mut::<Stats>(space)?;
     let before: Vec<(String, Modifier)> = stats.modifiers_from(&source);
     if before == active {
@@ -616,13 +630,15 @@ fn position_of(world: &World, entity: Entity) -> Option<Vec2> {
         .or_else(|| world.get::<Transform>(entity).map(|t| t.position))
 }
 
-/// [`SPACE_MEMBERSHIP`]: the outdoors made at the first pass; the index
-/// rebuilt when the spaces changed; each holder whose position changed
-/// since its last check, every holder after a rebuild, looking its space
-/// up by its cell's candidates and their exact shapes, so a doorway crossed
-/// inside one cell counts.
+/// [`SPACE_MEMBERSHIP`]: nothing while no entity holds a [`SimState`]
+/// (`D-247`), so a World with the set and no holder spawns nothing; else
+/// the outdoors made at the first such pass; the index rebuilt when the
+/// spaces changed; each holder whose position changed since its last
+/// check, every holder after a rebuild, looking its space up by its cell's
+/// candidates and their exact shapes, so a doorway crossed inside one cell
+/// counts.
 fn membership(world: &mut World) {
-    if !world.has_resource::<SpaceIndex>() {
+    if !world.has_resource::<SpaceIndex>() || !world.has_any::<SimState>() {
         return;
     }
     if !world.query::<&Space>().any(Space::is_outdoors) {
@@ -890,8 +906,8 @@ fn describe_spaces(world: &mut World) {
             )
             .default("null"),
         )
-        .genre(RPG)
         .genre(TOP_DOWN)
+        .genre(RPG)
         .sample(r#"{ "shape": { "rect": [0, 0, 64, 48] } }"#)
         .roundtrip(round_trip::<SpaceDef>),
     );
@@ -908,12 +924,12 @@ fn describe_spaces(world: &mut World) {
         ))
         .field(FieldDescription::new(
             "rect",
-            FieldType::Object("[x, y, width, height], its size above 0"),
+            FieldType::Object(RECT_FORM),
             "a rect in world pixels",
         ))
         .field(FieldDescription::new(
             "polygon",
-            FieldType::Object("[[x, y], ..], three or more points"),
+            FieldType::Object(POLYGON_FORM),
             "a polygon in world pixels, by the even-odd rule",
         ))
         .one_of()
@@ -931,8 +947,8 @@ fn describe_spaces(world: &mut World) {
             FieldType::List(Box::new(FieldType::Shape(CONTRIBUTION))),
             "the lines, under the source `contrib:<entity>` on the space",
         ))
-        .genre(RPG)
         .genre(TOP_DOWN)
+        .genre(RPG)
         .sample(r#"{ "lines": [{ "stat": "temperature_target", "modifier": { "add": 14 } }] }"#)
         .roundtrip(round_trip::<Contributes>),
     );

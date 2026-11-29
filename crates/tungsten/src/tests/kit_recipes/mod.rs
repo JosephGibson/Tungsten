@@ -1,6 +1,6 @@
 //! The kit's recipes: each genre fixture under `tests/fixtures/kit/`, a
 //! folder of prefabs and data with no game Rust, run on the harness with
-//! `KitPlugins::set()`; the coverage test over every registered scene name
+//! `KitPlugins::set()` and `SimPlugins::set()`; the coverage test over every registered scene name
 //! and data kind; the kit determinism hash.
 
 use std::path::{Path, PathBuf};
@@ -13,6 +13,7 @@ use tungsten_core::{
 };
 
 use crate::App;
+use crate::kit::sim::SimPlugins;
 use crate::kit::{
     AbilitiesPlugin, ActionInputPlugin, AimPlugin, CharacterAnimatorPlugin, ChemistryPlugin,
     ContactDamagePlugin, CuesPlugin, DepthSortPlugin, EffectsPlugin, FacingPlugin, FollowPlugin,
@@ -83,11 +84,13 @@ fn intern_prefab_sprites(app: &mut App, manifest: &Path) {
         .intern_sprites(names.iter().map(String::as_str));
 }
 
-/// A harness with `plugins` built after the engine's, the fixture actions
-/// declared and the genre's manifest loaded, at dt `dt`.
+/// A harness with `plugins` built after the engine's, then
+/// `SimPlugins::set()`, so every fixture may name the sim's components, the
+/// fixture actions declared and the genre's manifest loaded, at dt `dt`.
 pub(crate) fn recipe(genre: &str, plugins: PluginSet, dt: f32) -> Harness {
     let mut app = App::new(Config::default()).expect("App::new failed");
     app.add_plugins(plugins);
+    app.add_plugins(SimPlugins::set());
     declare_actions(&mut app);
     let manifest = fixture_dir(genre).join("manifest.json");
     intern_prefab_sprites(&mut app, &manifest);

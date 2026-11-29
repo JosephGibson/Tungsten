@@ -1,0 +1,20 @@
+{
+  "ratio": 3600,
+  "start": {
+    "hour": 21
+  },
+  "seasons": [
+    {
+      "name": "winter",
+      "days": 30,
+      "mean": -2,
+      "swing": 3,
+      "day": "wastes_day",
+      "daylight": [
+        7,
+        17
+      ],
+      "weather": "wastes"
+    }
+  ]
+}

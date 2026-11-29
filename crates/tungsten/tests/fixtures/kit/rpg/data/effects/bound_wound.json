@@ -1,0 +1,19 @@
+{
+  "intensity": {
+    "max": 1,
+    "rate": 0.1
+  },
+  "modifiers": [
+    {
+      "stat": "status_rate",
+      "modifier": {
+        "mul": 3
+      },
+      "with": {
+        "all": [
+          "status.snare_cut"
+        ]
+      }
+    }
+  ]
+}

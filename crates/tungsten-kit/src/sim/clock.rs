@@ -95,9 +95,9 @@ pub(crate) struct Season {
     pub(crate) days: u32,
     /// Its outdoor temperature's mean and its swing over the day, which
     /// the `day` curve of the hour scales (redo 8.9).
-    #[serde(default, skip_serializing_if = "is_zero")]
+    #[serde(default)]
     pub(crate) mean: f32,
-    #[serde(default, skip_serializing_if = "is_zero")]
+    #[serde(default)]
     pub(crate) swing: f32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) day: Option<DataRef<Curve>>,
@@ -110,11 +110,6 @@ pub(crate) struct Season {
     /// `season.<name>`, the world tag while it runs; built at load.
     #[serde(skip)]
     pub(crate) tag: String,
-}
-
-#[allow(clippy::trivially_copy_pass_by_ref)]
-fn is_zero(value: &f32) -> bool {
-    *value == 0.0
 }
 
 impl Season {
@@ -169,6 +164,69 @@ fn default_start() -> CalendarStart {
     }
 }
 
+/// A season's own checks: its name, its days from 1, a finite mean and
+/// swing, its daylight a span of the day (of `hours` hours when known) and
+/// no empty weather ID; the message names the season's field.
+fn check_season(season: &Season, hours: Option<u32>) -> Result<(), String> {
+    if !valid_stat(&season.name) {
+        return Err(format!(
+            "name: `{}` is not a name (`[a-z][a-z0-9_]*`)",
+            season.name
+        ));
+    }
+    if season.days == 0 {
+        return Err("days: a season has at least one day".to_string());
+    }
+    for (field, value) in [("mean", season.mean), ("swing", season.swing)] {
+        if !value.is_finite() {
+            return Err(format!("{field}: must be finite (got {value})"));
+        }
+    }
+    if let Some([from, to]) = season.daylight
+        && !(from.is_finite()
+            && to.is_finite()
+            && 0.0 <= from
+            && from < to
+            && hours.is_none_or(|hours| f64::from(to) <= f64::from(hours)))
+    {
+        return Err(match hours {
+            Some(hours) => {
+                format!("daylight: [{from}, {to}] is no span of the day's 0 to {hours} hours")
+            }
+            None => format!("daylight: [{from}, {to}] is no span of a day"),
+        });
+    }
+    if season.weather.as_deref() == Some("") {
+        return Err("weather: an empty ID".to_string());
+    }
+    Ok(())
+}
+
+/// The `season` description's round trip: a season alone, refusing what
+/// its calendar's load refuses of it whatever the calendar.
+fn round_trip_season(value: serde_json::Value) -> Result<serde_json::Value, String> {
+    let season: Season = serde_json::from_value(value).map_err(|e| e.to_string())?;
+    check_season(&season, None)?;
+    serde_json::to_value(season).map_err(|e| e.to_string())
+}
+
+/// The `calendar_start` description's round trip: a start alone, refusing
+/// what its calendar's load refuses of it whatever the calendar: a day
+/// before 1, an hour not finite or below 0.
+fn round_trip_start(value: serde_json::Value) -> Result<serde_json::Value, String> {
+    let start: CalendarStart = serde_json::from_value(value).map_err(|e| e.to_string())?;
+    if start.day == 0 {
+        return Err("day: the days count from 1".to_string());
+    }
+    if !(start.hour.is_finite() && start.hour >= 0.0) {
+        return Err(format!(
+            "hour: must be finite and >= 0 (got {})",
+            start.hour
+        ));
+    }
+    serde_json::to_value(start).map_err(|e| e.to_string())
+}
+
 impl TryFrom<CalendarDef> for Calendar {
     type Error = String;
 
@@ -186,40 +244,13 @@ impl TryFrom<CalendarDef> for Calendar {
             return Err("seasons: a calendar has at least one season".to_string());
         }
         for (i, season) in def.seasons.iter().enumerate() {
-            if !valid_stat(&season.name) {
-                return Err(format!(
-                    "seasons.{i}.name: `{}` is not a name (`[a-z][a-z0-9_]*`)",
-                    season.name
-                ));
-            }
-            if season.days == 0 {
-                return Err(format!("seasons.{i}.days: a season has at least one day"));
-            }
+            check_season(season, Some(def.hours_per_day))
+                .map_err(|e| format!("seasons.{i}.{e}"))?;
             if def.seasons[..i]
                 .iter()
                 .any(|other| other.name == season.name)
             {
                 return Err(format!("seasons.{i}.name: `{}` comes twice", season.name));
-            }
-            for (field, value) in [("mean", season.mean), ("swing", season.swing)] {
-                if !value.is_finite() {
-                    return Err(format!("seasons.{i}.{field}: must be finite (got {value})"));
-                }
-            }
-            if let Some([from, to]) = season.daylight
-                && !(from.is_finite()
-                    && to.is_finite()
-                    && 0.0 <= from
-                    && from < to
-                    && f64::from(to) <= f64::from(def.hours_per_day))
-            {
-                return Err(format!(
-                    "seasons.{i}.daylight: [{from}, {to}] is no span of the day's 0 to {} hours",
-                    def.hours_per_day
-                ));
-            }
-            if season.weather.as_deref() == Some("") {
-                return Err(format!("seasons.{i}.weather: an empty ID"));
             }
         }
         if let Some(ambient) = def.ambient
@@ -976,7 +1007,7 @@ pub(crate) fn register_calendar(world: &mut World) {
                 "seed",
                 FieldType::I64 {
                     min: Some(0),
-                    max: None,
+                    max: Some(i64::MAX),
                 },
                 "the world's seed, which keyed draws such as the weather's read",
             )
@@ -1065,7 +1096,7 @@ pub(crate) fn register_calendar(world: &mut World) {
             .default("0"),
         )
         .sample("{}")
-        .roundtrip(round_trip::<CalendarStart>),
+        .roundtrip(round_trip_start),
     );
     describe_shape(
         world,
@@ -1130,7 +1161,7 @@ pub(crate) fn register_calendar(world: &mut World) {
                 .default("null"),
             )
             .sample(r#"{ "name": "thaw", "days": 15 }"#)
-            .roundtrip(round_trip::<Season>),
+            .roundtrip(round_trip_season),
     );
 }
 

@@ -13,7 +13,7 @@ use tungsten_core::{
 };
 
 use crate::foundation::describe::{
-    Bound, ComponentDescription, FieldDescription, FieldType, RPG, TOP_DOWN, describe, round_trip,
+    Bound, ComponentDescription, FieldDescription, FieldType, RPG, TOP_DOWN, describe,
 };
 use crate::foundation::phases::{Phase, ensure_phases};
 use crate::foundation::stats::STATS_APPLY;
@@ -201,6 +201,25 @@ struct SimDef {
     phase: Option<f32>,
 }
 
+/// The `sim` component's check: a phase finite and at least 0.
+fn check_sim(def: &SimDef) -> Result<(), MissingAsset> {
+    match def.phase {
+        Some(phase) if !(phase.is_finite() && phase >= 0.0) => Err(MissingAsset::new(
+            "phase",
+            "phase finite and at least 0",
+            phase.to_string(),
+        )),
+        _ => Ok(()),
+    }
+}
+
+/// The `sim` description's round trip, refusing what its load refuses.
+fn round_trip_sim(value: serde_json::Value) -> Result<serde_json::Value, String> {
+    let def: SimDef = serde_json::from_value(value).map_err(|e| e.to_string())?;
+    check_sim(&def).map_err(|e| format!("{}: {} (got {})", e.field, e.kind, e.id))?;
+    serde_json::to_value(def).map_err(|e| e.to_string())
+}
+
 impl Plugin for SimPlugin {
     fn build(&self, schedule: &mut Schedule, world: &mut World) {
         ensure_phases(schedule);
@@ -245,14 +264,7 @@ impl Plugin for SimPlugin {
         clock::register_hooks(world);
         world.register_component_with_assets(
             SIM,
-            |def: &SimDef, _: &World| match def.phase {
-                Some(phase) if !(phase.is_finite() && phase >= 0.0) => Err(MissingAsset::new(
-                    "phase",
-                    "phase finite and at least 0",
-                    phase.to_string(),
-                )),
-                _ => Ok(()),
-            },
+            |def: &SimDef, _: &World| check_sim(def),
             |def: SimDef, _: &SpawnContext<'_>| {
                 let state = SimState::new();
                 let state = match def.phase {
@@ -279,10 +291,10 @@ impl Plugin for SimPlugin {
                 )
                 .default("null"),
             )
-            .genre(RPG)
             .genre(TOP_DOWN)
+            .genre(RPG)
             .sample("{}")
-            .roundtrip(round_trip::<SimDef>),
+            .roundtrip(round_trip_sim),
         );
         schedule.add(
             Phase::Tick.stage(),

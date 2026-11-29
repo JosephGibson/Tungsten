@@ -6,11 +6,12 @@ use tungsten_core::{ComponentRegistry, DataRegistry, Schedule};
 
 use crate::KitPlugins;
 
-/// A World with every kit plugin built.
+/// A World with every kit and sim plugin built.
 fn world() -> World {
     let mut world = World::new();
     let mut schedule = Schedule::new();
     KitPlugins::set().build(&mut schedule, &mut world);
+    crate::sim::SimPlugins::set().build(&mut schedule, &mut world);
     schedule.resolve().unwrap();
     world
 }
@@ -111,6 +112,13 @@ fn valid_value(descriptions: &KitDescriptions, ty: &FieldType) -> Value {
         FieldType::Object(form) if *form == crate::present::character::CLIPS_FORM => {
             json!("puff")
         }
+        // A space's rect and polygon are arrays of numbers.
+        FieldType::Object(form) if *form == crate::sim::spaces::RECT_FORM => {
+            json!([0.0, 0.0, 8.0, 8.0])
+        }
+        FieldType::Object(form) if *form == crate::sim::spaces::POLYGON_FORM => {
+            json!([[0.0, 0.0], [8.0, 0.0], [0.0, 8.0]])
+        }
         FieldType::Object(_) => json!({}),
         FieldType::Shape(name) => sample_of(descriptions.get_shape(name).unwrap()),
         FieldType::Damage => json!(1.0),
@@ -132,11 +140,11 @@ fn every_registered_scene_name_and_kind_is_described_and_nothing_else() {
     let kinds: BTreeSet<&str> = descriptions.kinds().map(|(kind, _)| kind).collect();
     let registered_kinds: BTreeSet<&str> = world.resource::<DataRegistry>().kinds().collect();
     assert_eq!(kinds, registered_kinds);
-    assert_eq!(described.len(), 55);
-    assert_eq!(kinds.len(), 17);
+    assert_eq!(described.len(), 60);
+    assert_eq!(kinds.len(), 20);
     assert_eq!(
         descriptions.shapes().count(),
-        130,
+        140,
         "7.10c's lob, the prefab and roll actions' object forms, the cone, the conduction, \
          the projectile's end and the place; 7.10g's clip rule, blink, path rider and tag look; \
          7.18's camera box, lead, follow and fixed, and the camera action; 7.13c's impact extra \
@@ -147,7 +155,9 @@ fn every_registered_scene_name_and_kind_is_described_and_nothing_else() {
          tier and weight, the item and its rolled affix, the item action and condition, and the \
          shop, its entry and its price scale; 8.9's dynamic stat's toward and approach, a sim \
          status band's drawn level, and the delta and cue outputs; 8.9's derived stat's source, a \
-         declared line, its modifier and amount, and a stat band"
+         declared line, its modifier and amount, and a stat band; 8.9's space shape and \
+         contribution, the calendar, its start, season and ambient, the weather and its state, \
+         and the body plan and its site"
     );
 }
 
@@ -175,6 +185,8 @@ fn every_shape_a_field_names_is_described() {
                 || [
                     "ability",
                     "affix",
+                    "body_plan",
+                    "calendar",
                     "conversation",
                     "cue_rule",
                     "curve",
@@ -192,8 +204,13 @@ fn every_shape_a_field_names_is_described() {
                     "rolled_value",
                     // A number's stand-in in a sim status band's `at`.
                     "drawn_at",
+                    // A map's values, which an `Object` field names by its
+                    // form: a body plan's sites and a weather's states.
+                    "body_site",
+                    "weather_state",
                     "speaker",
                     "stat_bounds",
+                    "weather",
                     "weighted_table",
                 ]
                 .contains(&shape.name()),
@@ -277,11 +294,12 @@ fn a_one_of_shape_takes_each_field_alone_and_refuses_two() {
         );
     }
     assert_eq!(
-        probed, 80,
+        probed, 83,
         "the cue action's twenty-three forms, the target's three, the hit shape's two, the modifier's \
          four, the ability trigger's four, its target's four, its payload's seven, the offer's two, \
          a chemistry output's thirteen, a projectile end's one, a fixed camera's three, a camera \
-         action's two, a condition's nine and a declared line's modifier's three"
+         action's two, a condition's nine, a declared line's modifier's three and a space shape's \
+         three"
     );
 }
 
@@ -472,13 +490,13 @@ fn numeric_fields_take_their_extremes_and_refuse_beyond() {
         }
     }
     assert_eq!(
-        checked, 237,
+        checked, 249,
         "the kit's numeric fields, five of them a number-or-map damage, three a skill's bases, \
          four a cue rule's amount, interval and cap, six a shake's, a loop's and a stop's, the \
          hit flash's interval, a look's overlay speed and depth and glow radius, its light's \
          radius and intensity and sound's volume, a lob's speed, a cone's reach, half angle, \
          rays, damage, knockback, sweep, push and far share, a conduction's damage, \
-         reach, keep and jumps, a cap's max and a place's range, a blink's last seconds, a spawner's alive and first, a world rule's margin, a path's wait, a lift's board and back, a tag look's growth, an overlay bob's height and seconds, a health bar's rise and inset, and a camera rig's view height, zoom and priority and its lead's max, time and smoothing, a blast's far share, an impact's speed, per mass, most, floor, mass, amount, margin and scale, its extra's damage and its push's away, most and along, a pickup's fall, a steering's pace and a projectile's seconds, a counter condition's and a stat condition's bounds, an interactor's reach and size, an interactable's radius, a speaker's pace and a bark's seconds and size, an item base's stack and price, a weapon block's use time and crit chance, a rolled value's index and factor, an affix tier's level, weight and step, an affix weight's, an item's uid, level and count, a rolled affix's tier, an inventory's cells, an item action's count and an item condition's bounds, a ground item's count, a shop's sale share, a shop entry's count and price, and a price scale's per, min and max; 8.9's sim status's hours and rate, a drawn level's min and max, and the delta's and cue's amounts, a band's `at` a number or a drawn level now; a stat band's below, above and gap; a sim status's impair and an effect action's amount"
+         reach, keep and jumps, a cap's max and a place's range, a blink's last seconds, a spawner's alive and first, a world rule's margin, a path's wait, a lift's board and back, a tag look's growth, an overlay bob's height and seconds, a health bar's rise and inset, and a camera rig's view height, zoom and priority and its lead's max, time and smoothing, a blast's far share, an impact's speed, per mass, most, floor, mass, amount, margin and scale, its extra's damage and its push's away, most and along, a pickup's fall, a steering's pace and a projectile's seconds, a counter condition's and a stat condition's bounds, an interactor's reach and size, an interactable's radius, a speaker's pace and a bark's seconds and size, an item base's stack and price, a weapon block's use time and crit chance, a rolled value's index and factor, an affix tier's level, weight and step, an affix weight's, an item's uid, level and count, a rolled affix's tier, an inventory's cells, an item action's count and an item condition's bounds, a ground item's count, a shop's sale share, a shop entry's count and price, and a price scale's per, min and max; 8.9's sim status's hours and rate, a drawn level's min and max, and the delta's and cue's amounts, a band's `at` a number or a drawn level now; a stat band's below, above and gap; a sim status's impair and an effect action's amount; the sim's phase, a calendar's ratio, hours and seed, its start's season, day and hour, a season's days, mean and swing, a weather's period and a body site's cover"
     );
 }
 
@@ -487,9 +505,9 @@ fn the_snapshot_renders_one_line_per_component_shape_and_field() {
     let world = world();
     let text = world.resource::<KitDescriptions>().render();
     let count = |prefix: &str| text.lines().filter(|l| l.starts_with(prefix)).count();
-    assert_eq!(count("component "), 55);
-    assert_eq!(count("shape "), 130);
-    assert_eq!(count("kind "), 17);
+    assert_eq!(count("component "), 60);
+    assert_eq!(count("shape "), 140);
+    assert_eq!(count("kind "), 20);
     assert!(count("  field ") >= 40, "{}", count("  field "));
     assert!(text.contains("component health: "));
     assert!(text.contains("  field invulnerability: f32 (>= 0) = 0.0 "));

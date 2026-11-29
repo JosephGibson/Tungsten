@@ -1,0 +1,23 @@
+{
+  "tag": "lean_to",
+  "components": {
+    "space": {
+      "shape": {
+        "rect": [
+          0,
+          0,
+          96,
+          64
+        ]
+      },
+      "stats": {
+        "temperature": -4,
+        "temperature_target": 0,
+        "exchange": 1
+      },
+      "occupant_statuses": [
+        "sheltered"
+      ]
+    }
+  }
+}

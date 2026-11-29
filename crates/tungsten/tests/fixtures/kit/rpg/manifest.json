@@ -128,6 +128,18 @@
     },
     "chandler": {
       "path": "prefabs/chandler.json"
+    },
+    "pilgrim": {
+      "path": "prefabs/pilgrim.json"
+    },
+    "inn_hall": {
+      "path": "prefabs/inn_hall.json"
+    },
+    "inn_hearth": {
+      "path": "prefabs/inn_hearth.json"
+    },
+    "bramble_snare": {
+      "path": "prefabs/bramble_snare.json"
     }
   },
   "data": {
@@ -150,6 +162,9 @@
     "curves": {
       "delver_xp": {
         "path": "data/curves/delver_xp.json"
+      },
+      "rpg_day": {
+        "path": "data/curves/rpg_day.json"
       }
     },
     "offers": {
@@ -180,6 +195,15 @@
     "effects": {
       "running": {
         "path": "data/effects/running.json"
+      },
+      "snare_cut": {
+        "path": "data/effects/snare_cut.json"
+      },
+      "bound_wound": {
+        "path": "data/effects/bound_wound.json"
+      },
+      "in_hall": {
+        "path": "data/effects/in_hall.json"
       }
     },
     "cue_rules": {
@@ -214,6 +238,9 @@
       },
       "brass_charm": {
         "path": "data/item_bases/brass_charm.json"
+      },
+      "linen_wrap": {
+        "path": "data/item_bases/linen_wrap.json"
       }
     },
     "affixes": {
@@ -224,6 +251,36 @@
     "shops": {
       "chandlery": {
         "path": "data/shops/chandlery.json"
+      }
+    },
+    "stats": {
+      "sim": {
+        "path": "data/stats/sim.json"
+      }
+    },
+    "calendar": {
+      "default": {
+        "path": "data/calendar/default.json"
+      }
+    },
+    "weather": {
+      "vale": {
+        "path": "data/weather/vale.json"
+      }
+    },
+    "body_plans": {
+      "humanoid": {
+        "path": "data/body_plans/humanoid.json"
+      }
+    },
+    "damage_types": {
+      "thorns": {
+        "path": "data/damage_types/thorns.json"
+      }
+    },
+    "interactions": {
+      "snare_cuts_flesh": {
+        "path": "data/interactions/snare_cuts_flesh.json"
       }
     }
   },

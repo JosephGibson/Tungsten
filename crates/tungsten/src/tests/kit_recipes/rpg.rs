@@ -20,6 +20,9 @@
 //! wears the hood, whose flask refuels its lantern, and whose dropped flask
 //! lies until its bag has room; the chandler, whose `interacted` cue opens
 //! its chandlery, the hood stocked from day four at its trusted price.
+//! 8.1's third plan, the sim's: a pilgrim whose food falls in the vale's
+//! drizzle, warmed in an inn's hall by its hearth, and a bramble snare
+//! whose thorns cut a companion's arm, eased by a linen wrap used there.
 
 use glam::Vec2;
 use tungsten_core::RigidBody;
@@ -29,10 +32,12 @@ use super::{
     DTS, body_at, drawn_at, frames_for, point_of, recipe, register_sprite, spawn, tagged, teleport,
     traced_steps,
 };
+use crate::kit::sim::{Body, SimClock, SimState, space_of};
 use crate::kit::{
-    Abilities, Barks, Conversation, Cooldown, Counters, Dialogue, Effects, Flags, Health, Hit,
-    Interactor, Inventory, Item, ItemBase, ItemPlace, KitPlugins, KitRng, Level, RolledAffix,
-    Source, Speaker, Tags, TopDownMover, built, count_of, damage, move_item, use_item,
+    Abilities, Barks, Conversation, Cooldown, Counters, Dialogue, EffectInstance, Effects, Flags,
+    Health, Hit, Interactor, Inventory, Item, ItemBase, ItemPlace, KitPlugins, KitRng, Level,
+    RolledAffix, Source, Speaker, Stats, Tags, TopDownMover, built, count_of, damage, give,
+    move_item, use_item, use_item_at,
 };
 use crate::testing::Harness;
 
@@ -1414,5 +1419,136 @@ fn the_chandler_sells_the_hood_from_day_four_at_the_trusted_price() {
         buy(world, "oilskin_hood").unwrap();
         assert_eq!(world.resource::<Counters>().get("coins"), 42, "dt {dt}");
         assert_eq!(count_of(world, warden, "oilskin_hood"), 1, "dt {dt}");
+    }
+}
+
+// 8.1's third plan: the sim set's recipes (redo 8.9's first part).
+
+/// World milliseconds in a world hour.
+const HOUR: u64 = 3_600_000;
+
+/// The sim clock's world time now.
+fn sim_now(harness: &Harness) -> u64 {
+    harness.world().resource::<SimClock>().now()
+}
+
+/// `entity`'s `stat` at world time now, by its span.
+fn sim_value(harness: &Harness, entity: Entity, stat: &str) -> f64 {
+    harness
+        .world()
+        .get::<SimState>(entity)
+        .unwrap()
+        .value(stat, sim_now(harness))
+        .unwrap_or_else(|| panic!("no {stat}"))
+}
+
+/// Frames until the sim clock reads `t` or past it.
+fn until_world(harness: &mut Harness, t: u64) {
+    while sim_now(harness) < t {
+        harness.step(1);
+    }
+}
+
+/// The serial and site of `entity`'s instance of the effect `id`.
+fn sited(harness: &Harness, entity: Entity, id: &str) -> (u64, Option<String>) {
+    let world = harness.world();
+    let serial = world
+        .get::<Effects>(entity)
+        .and_then(|effects| {
+            effects
+                .instances()
+                .find(|instance| instance.effect().id() == Some(id))
+                .map(EffectInstance::serial)
+        })
+        .unwrap_or_else(|| panic!("no {id}"));
+    let site = world
+        .get::<Body>(entity)
+        .and_then(|body| body.site_of(serial))
+        .map(str::to_owned);
+    (serial, site)
+}
+
+/// How far the status `serial` of `entity` falls in the next world hour,
+/// by its span.
+fn falls_an_hour(harness: &Harness, entity: Entity, serial: u64) -> f64 {
+    let state = harness.world().get::<SimState>(entity).unwrap();
+    let now = sim_now(harness);
+    state.status_value(serial, now).unwrap() - state.status_value(serial, now + HOUR).unwrap()
+}
+
+#[test]
+fn a_pilgrims_needs_fall_and_the_inns_hearth_warms_the_hall() {
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let hall = spawn(&mut harness, "inn_hall", [0.0, 0.0]);
+        spawn(&mut harness, "inn_hearth", [64.0, 48.0]);
+        let pilgrim = spawn(&mut harness, "pilgrim", [-64.0, 48.0]);
+        harness.step(1);
+        let first = (sim_now(&harness), sim_value(&harness, pilgrim, "food"));
+        // 07:00 in the vale: food falls 0.05 a world hour; outdoors the
+        // drizzle takes 2 °C off the spring's 10 + 4 × the day's curve.
+        until_world(&mut harness, 7 * HOUR);
+        let world = harness.world();
+        assert_ne!(space_of(world, pilgrim), Some(hall), "dt {dt}: outdoors");
+        let hours = (sim_now(&harness) - first.0) as f64 / HOUR as f64;
+        let food = sim_value(&harness, pilgrim, "food");
+        assert!(
+            (first.1 - food - 0.05 * hours).abs() < 1e-6,
+            "dt {dt}: food {food} after {hours} h"
+        );
+        let felt = f64::from(world.get::<Stats>(pilgrim).unwrap().get("felt").unwrap());
+        assert!(
+            (8.0..9.0).contains(&felt),
+            "dt {dt}: the drizzle's felt {felt}"
+        );
+        // The hearth's 14 °C on the hall's target, the hall warming toward
+        // it from 8 °C at 2 an hour.
+        let target = world.get::<Stats>(hall).unwrap().get("temperature_target");
+        let target = f64::from(target.unwrap());
+        assert!(
+            (target - felt - 14.0).abs() < 0.5,
+            "dt {dt}: target {target}"
+        );
+        let warmth = sim_value(&harness, hall, "temperature");
+        assert!(warmth > felt + 6.0, "dt {dt}: the hall at {warmth}");
+        // Indoors: the hall's status on the pilgrim, its felt the hall's.
+        harness
+            .world_mut()
+            .get_mut::<tungsten_core::Transform>(pilgrim)
+            .unwrap()
+            .position = Vec2::new(64.0, 32.0);
+        harness.step(2);
+        let world = harness.world();
+        assert_eq!(space_of(world, pilgrim), Some(hall), "dt {dt}: indoors");
+        assert!(world.get::<Tags>(pilgrim).unwrap().has("status.in_hall"));
+        let felt = f64::from(world.get::<Stats>(pilgrim).unwrap().get("felt").unwrap());
+        assert!(felt > target - 6.0, "dt {dt}: warmed to {felt}");
+    }
+}
+
+#[test]
+fn a_linen_wrap_used_on_a_companions_arm_eases_its_cut() {
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        spawn(&mut harness, "bramble_snare", [0.0, 0.0]);
+        let companion = spawn(&mut harness, "pilgrim", [4.0, 0.0]);
+        let helper = spawn(&mut harness, "pilgrim", [200.0, 0.0]);
+        harness.step(2);
+        // The snare's thorns cut the companion's left arm through the
+        // chemistry rule; the cut heals 0.05 a world hour.
+        let (cut, site) = sited(&harness, companion, "snare_cut");
+        assert_eq!(site.as_deref(), Some("arm.left"), "dt {dt}");
+        let before = falls_an_hour(&harness, companion, cut);
+        assert!((before - 0.05).abs() < 1e-6, "dt {dt}: {before}");
+        // A linen wrap used on that arm: its status there triples the
+        // cut's rate.
+        let world = harness.world_mut();
+        assert_eq!(give(world, helper, "linen_wrap", 1), 1);
+        assert!(use_item_at(world, helper, 0, companion, "arm.left"));
+        harness.step(2);
+        let (_, site) = sited(&harness, companion, "bound_wound");
+        assert_eq!(site.as_deref(), Some("arm.left"), "dt {dt}");
+        let after = falls_an_hour(&harness, companion, cut);
+        assert!((after - 0.15).abs() < 1e-6, "dt {dt}: {after}");
     }
 }

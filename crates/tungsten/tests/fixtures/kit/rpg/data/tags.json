@@ -7,5 +7,14 @@
   "item.hood",
   "item.flask",
   "item.charm",
-  "status.hooded"
+  "status.hooded",
+  "body.flesh",
+  "need.hungry",
+  "status.in_hall",
+  "status.snare_cut",
+  "time.day",
+  "time.night",
+  "season.spring",
+  "weather.drizzle",
+  "thorn"
 ]

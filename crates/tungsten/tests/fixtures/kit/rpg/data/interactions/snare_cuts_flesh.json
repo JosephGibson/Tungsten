@@ -1,0 +1,16 @@
+{
+  "stimulus": "thorn",
+  "on": {
+    "all": [
+      "body.flesh"
+    ]
+  },
+  "outputs": [
+    {
+      "build": {
+        "status": "snare_cut",
+        "amount": 0.6
+      }
+    }
+  ]
+}

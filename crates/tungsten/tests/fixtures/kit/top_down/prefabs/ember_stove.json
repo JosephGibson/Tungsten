@@ -1,0 +1,18 @@
+{
+  "tag": "ember_stove",
+  "components": {
+    "contributes": {
+      "lines": [
+        {
+          "stat": "temperature_target",
+          "modifier": {
+            "add": 12
+          }
+        }
+      ]
+    },
+    "sim": {
+      "phase": 0
+    }
+  }
+}

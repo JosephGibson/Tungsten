@@ -203,8 +203,9 @@ fn the_space_component_checks_its_shape_stats_and_statuses() {
     }))
     .unwrap();
     assert_eq!(contributes.len(), 1);
-    // The outdoors comes at the first pass, once.
+    // The outdoors comes at the first pass that finds a holder, once.
     let (mut world, mut schedule) = rig();
+    walker(&mut world, Vec2::new(-20.0, 10.0));
     step(&mut world, &mut schedule);
     step(&mut world, &mut schedule);
     let outdoors: Vec<Entity> = world
@@ -305,6 +306,26 @@ fn membership_enters_and_leaves_without_a_body_and_applies_occupant_statuses() {
         space: shack
     }));
     assert!(!world.has::<tungsten_core::RigidBody>(oda), "no body");
+}
+
+#[test]
+fn the_outdoors_space_waits_for_a_holder() {
+    let mut world = World::new();
+    world.insert_resource(Time::new());
+    world.insert_resource(CommandBuffer::new());
+    let mut schedule = Schedule::new();
+    crate::KitPlugins::set().build(&mut schedule, &mut world);
+    crate::sim::SimPlugins::set().build(&mut schedule, &mut world);
+    schedule.resolve().unwrap();
+    for _ in 0..120 {
+        step(&mut world, &mut schedule);
+    }
+    assert_eq!(world.entity_count(), 0, "no holder, no outdoors");
+    assert!(world.resource::<SpaceIndex>().outdoors.is_none());
+    let oda = walker(&mut world, Vec2::new(-20.0, 10.0));
+    step(&mut world, &mut schedule);
+    assert_eq!(world.entity_count(), 2, "the holder and the outdoors");
+    assert_eq!(space_of(&world, oda), Some(outdoors(&world)));
 }
 
 #[test]
@@ -443,6 +464,48 @@ fn a_spaces_temperature_approaches_its_parents_with_contributions() {
         world.get::<Stats>(shack).unwrap().get("temperature_target"),
         Some(18.0)
     );
+}
+
+#[test]
+fn a_contributor_settles_on_a_stat_its_space_lacks_and_lines_in_another_order() {
+    let (mut world, mut schedule) = rig();
+    let shack = space(
+        &mut world,
+        [0.0, 0.0, 100.0, 100.0],
+        &[("exchange", 0.5), ("burn", 0.0)],
+    );
+    // Lines in the reverse of the shack's stat order, and a line on a stat
+    // the outdoors lacks: each read as a change at every pass, the holder
+    // and its space marking each other at one world time forever.
+    let inside: Contributes = serde_json::from_value(json!({ "lines": [
+        { "stat": "burn", "modifier": { "add": 2 } },
+        { "stat": "exchange", "modifier": { "add": 1 } }
+    ] }))
+    .unwrap();
+    let outside: Contributes = serde_json::from_value(json!({ "lines": [
+        { "stat": "burn", "modifier": { "add": 2 } }
+    ] }))
+    .unwrap();
+    for (contributes, at) in [
+        (inside, Vec2::new(50.0, 50.0)),
+        (outside, Vec2::new(-50.0, 50.0)),
+    ] {
+        world.spawn_with((
+            Transform::from_position(at),
+            contributes,
+            stats(&[]),
+            Tags::new([] as [&str; 0]),
+            SimState::new().with_phase(0.0),
+        ));
+    }
+    for _ in 0..3 {
+        step(&mut world, &mut schedule);
+    }
+    let held = world.get::<Stats>(shack).unwrap();
+    assert_eq!(held.get("burn"), Some(2.0));
+    assert_eq!(held.get("exchange"), Some(1.5));
+    let open = world.get::<Stats>(outdoors(&world)).unwrap();
+    assert_eq!(open.get("burn"), None, "nothing to take it");
 }
 
 #[test]

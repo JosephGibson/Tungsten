@@ -1,0 +1,46 @@
+{
+  "food": {
+    "min": 0,
+    "max": 1,
+    "rate": "food_rate",
+    "bands": [
+      {
+        "below": 0.25,
+        "gap": 0.02,
+        "grant": [
+          "need.hungry"
+        ]
+      }
+    ]
+  },
+  "food_rate": {
+    "min": -5,
+    "max": 5
+  },
+  "temperature": {
+    "min": -50,
+    "max": 80,
+    "approach": {
+      "target": "temperature_target",
+      "rate": "exchange"
+    }
+  },
+  "temperature_target": {
+    "min": -50,
+    "max": 80,
+    "from": {
+      "space": "temperature"
+    }
+  },
+  "exchange": {
+    "min": 0,
+    "max": 10
+  },
+  "felt": {
+    "min": -50,
+    "max": 80,
+    "from": {
+      "space": "temperature"
+    }
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "ratio": 3600,
+  "start": {
+    "hour": 6
+  },
+  "seasons": [
+    {
+      "name": "spring",
+      "days": 30,
+      "mean": 10,
+      "swing": 4,
+      "day": "rpg_day",
+      "daylight": [
+        6,
+        20
+      ],
+      "weather": "vale"
+    }
+  ]
+}

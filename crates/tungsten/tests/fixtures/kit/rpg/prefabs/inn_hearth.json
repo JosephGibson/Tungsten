@@ -1,0 +1,18 @@
+{
+  "tag": "inn_hearth",
+  "components": {
+    "contributes": {
+      "lines": [
+        {
+          "stat": "temperature_target",
+          "modifier": {
+            "add": 14
+          }
+        }
+      ]
+    },
+    "sim": {
+      "phase": 0
+    }
+  }
+}

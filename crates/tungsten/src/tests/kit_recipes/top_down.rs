@@ -37,6 +37,9 @@
 //! cosmetic slot; 8.1's reader, who takes the nearer of two notices, and
 //! the notice board's conversation, read and its errand taken, and its
 //! bark; the reader's pelt errand, paid once its count reaches three.
+//! 8.1's third plan, the sim's: a scavenger whose foot the glass cuts
+//! through chemistry, limping by its `moving`, and one who sleeps out a
+//! cold night under a lean-to warmed by its stove, to a skip's `wake`.
 
 use glam::Vec2;
 use tungsten_core::physics::{Collider, Position, PrevPosition, RigidBodyBundle, Velocity};
@@ -50,6 +53,7 @@ use super::{
     DTS, body_at, drawn_at, frames_for, overlap_reversed, point_of, recipe, spawn, tagged,
     teleport, traced_steps,
 };
+use crate::kit::sim::{Body, SimClock, SimState, SkipReason, skip, space_of};
 use crate::kit::{
     Abilities, Aim, CharacterAnimator, ContactDamage, ContactTouch, Conversation, Conversion,
     CooldownElapsed, Counters, DamagePart, DamageRequest, Damaged, DamagedPart, Dialogue,
@@ -3851,5 +3855,137 @@ fn an_errand_pays_once_its_count_reaches_three() {
         );
         harness.step(3);
         assert_eq!(coins(&harness), 10, "dt {dt}: paid once");
+    }
+}
+
+// 8.1's third plan: the sim set's recipes (redo 8.9's first part).
+
+/// World milliseconds in a world hour.
+const HOUR: u64 = 3_600_000;
+
+/// The sim clock's world time now.
+fn sim_now(harness: &Harness) -> u64 {
+    harness.world().resource::<SimClock>().now()
+}
+
+/// `entity`'s `stat` at world time now, by its span.
+fn sim_value(harness: &Harness, entity: Entity, stat: &str) -> f64 {
+    harness
+        .world()
+        .get::<SimState>(entity)
+        .unwrap()
+        .value(stat, sim_now(harness))
+        .unwrap_or_else(|| panic!("no {stat}"))
+}
+
+/// The site of `entity`'s instance of the effect `id`.
+fn site_of(harness: &Harness, entity: Entity, id: &str) -> Option<String> {
+    let world = harness.world();
+    let serial = world
+        .get::<Effects>(entity)?
+        .instances()
+        .find(|instance| instance.effect().id() == Some(id))
+        .map(EffectInstance::serial)?;
+    world
+        .get::<Body>(entity)?
+        .site_of(serial)
+        .map(str::to_owned)
+}
+
+#[test]
+fn a_scavenger_cut_by_glass_limps() {
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let hale = spawn(&mut harness, "scavenger", [0.0, 200.0]);
+        spawn(&mut harness, "glass_shards", [0.0, 0.0]);
+        let scavenger = spawn(&mut harness, "scavenger", [4.0, 0.0]);
+        harness.step(2);
+        // The glass's slash at the left foot: chemistry's cut and bleeding
+        // there, the cut impairing the foot by half while it lasts.
+        for id in ["shard_cut", "bleeding"] {
+            assert_eq!(
+                site_of(&harness, scavenger, id).as_deref(),
+                Some("foot.left"),
+                "dt {dt}: {id}"
+            );
+        }
+        let speed = |entity| {
+            harness
+                .world()
+                .get::<Stats>(entity)
+                .unwrap()
+                .get("move_speed")
+        };
+        // `moving` 1 − 0.25 × 0.5 = 0.875, and `limp_speed` takes
+        // 0.75 × 0.125 of the speed off: 120 × 0.906 25.
+        let world = harness.world();
+        assert_eq!(
+            world.get::<Stats>(scavenger).unwrap().get("moving"),
+            Some(0.875)
+        );
+        let limping = speed(scavenger).unwrap();
+        assert!((limping - 108.75).abs() < 1e-3, "dt {dt}: {limping}");
+        assert_eq!(speed(hale), Some(120.0), "dt {dt}");
+        let from = (body_at(&harness, hale), body_at(&harness, scavenger));
+        harness.press_action("move_right");
+        harness.step(frames_for(0.5, dt));
+        let hale_went = body_at(&harness, hale).x - from.0.x;
+        let went = body_at(&harness, scavenger).x - from.1.x;
+        assert!(
+            went < hale_went - 1.5 && went > hale_went * 0.85,
+            "dt {dt}: limped {went} against {hale_went}"
+        );
+    }
+}
+
+#[test]
+fn a_scavenger_sleeps_out_a_cold_night_by_a_skip() {
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let lean_to = spawn(&mut harness, "lean_to", [0.0, 0.0]);
+        spawn(&mut harness, "ember_stove", [80.0, 32.0]);
+        let sheltered = spawn(&mut harness, "scavenger", [40.0, 32.0]);
+        let exposed = spawn(&mut harness, "scavenger", [-200.0, 32.0]);
+        harness.step(2);
+        let world = harness.world();
+        assert_eq!(space_of(world, sheltered), Some(lean_to), "dt {dt}");
+        assert!(
+            world
+                .get::<Tags>(sheltered)
+                .unwrap()
+                .has("status.sheltered")
+        );
+        assert_ne!(space_of(world, exposed), Some(lean_to), "dt {dt}");
+        // Both lie down to rest; rest comes only under the lean-to.
+        let rested_from = sim_now(&harness);
+        for holder in [sheltered, exposed] {
+            EffectRequest::new(holder, DataRef::by_id("resting")).apply(harness.world_mut());
+        }
+        harness.step(2);
+        let felt = |entity| sim_value(&harness, entity, "felt");
+        assert!(
+            felt(sheltered) > felt(exposed) + 1.0,
+            "dt {dt}: the lean-to {} against the gale's {}",
+            felt(sheltered),
+            felt(exposed)
+        );
+        // A skip to the morning ends at the sheltered one's `wake`: rest
+        // from 0.2 to 1 at 0.2 a world hour, four hours on.
+        let skipped = skip(
+            harness.world_mut(),
+            rested_from + 12 * HOUR,
+            &[sheltered, exposed],
+        )
+        .unwrap();
+        assert_eq!(skipped.reason, SkipReason::Wake(sheltered), "dt {dt}");
+        let slept = skipped.reached - rested_from;
+        assert!(
+            slept.abs_diff(4 * HOUR) <= 2 * 60_000,
+            "dt {dt}: woke after {slept} ms"
+        );
+        let world = harness.world();
+        assert!(world.get::<Tags>(sheltered).unwrap().has("rested"));
+        assert!(!world.get::<Tags>(exposed).unwrap().has("rested"));
+        assert!((sim_value(&harness, exposed, "rest") - 0.2).abs() < 1e-6);
     }
 }
