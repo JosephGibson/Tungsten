@@ -90,7 +90,7 @@ impl KitExplain {
             .rev()
             .find_map(|record| match record {
                 ExplainRecord::Hit(hit) => Some(hit.clone()),
-                ExplainRecord::Sheet(_) => None,
+                ExplainRecord::Sheet(_) | ExplainRecord::Rate(_) => None,
             })
     }
 
@@ -103,7 +103,20 @@ impl KitExplain {
             .rev()
             .find_map(|record| match record {
                 ExplainRecord::Sheet(sheet) => Some(sheet.clone()),
-                ExplainRecord::Hit(_) => None,
+                ExplainRecord::Hit(_) | ExplainRecord::Rate(_) => None,
+            })
+    }
+
+    /// The latest rate's record (redo 8.9).
+    #[must_use]
+    pub fn last_rate(&self) -> Option<crate::sim::RateRecord> {
+        self.ring
+            .borrow()
+            .iter()
+            .rev()
+            .find_map(|record| match record {
+                ExplainRecord::Rate(rate) => Some(rate.clone()),
+                ExplainRecord::Sheet(_) | ExplainRecord::Hit(_) => None,
             })
     }
 
@@ -142,6 +155,9 @@ pub enum ExplainRecord {
     Sheet(SheetRecord),
     /// A hit the pipeline resolved past its target's checks.
     Hit(HitRecord),
+    /// Why a holder's dynamic stat moves as it does (redo 8.9), a record
+    /// [`explain_rate`](crate::sim::explain_rate) made.
+    Rate(crate::sim::RateRecord),
 }
 
 /// Where a line was read: into a sheet at its use, or at its hit.
@@ -151,6 +167,8 @@ pub enum ReadAt {
     Use,
     /// At the hit, a line the use left for it.
     Hit,
+    /// At a sim holder's event, an input of its spans (redo 8.9).
+    Event,
 }
 
 /// What a read did with a line.
@@ -558,7 +576,11 @@ fn short(kind: &str) -> &str {
 }
 
 /// One line of a listing: kind, value, source, filters and the read.
-fn write_line(f: &mut fmt::Formatter<'_>, indent: &str, line: &LineRecord) -> fmt::Result {
+pub(crate) fn write_line(
+    f: &mut fmt::Formatter<'_>,
+    indent: &str,
+    line: &LineRecord,
+) -> fmt::Result {
     let taken = !matches!(line.outcome, LineOutcome::Skipped(_));
     let (kind, value) = match line.modifier {
         _ if line.stat == "pen" => ("pen", format!("{:+.2}", modifier_value(line.modifier))),
@@ -571,6 +593,7 @@ fn write_line(f: &mut fmt::Formatter<'_>, indent: &str, line: &LineRecord) -> fm
     let read = match line.read {
         ReadAt::Use => "use",
         ReadAt::Hit => "hit",
+        ReadAt::Event => "event",
     };
     let read = match &line.outcome {
         LineOutcome::Applied => read.to_string(),
@@ -736,6 +759,7 @@ impl fmt::Display for ExplainRecord {
         match self {
             ExplainRecord::Sheet(sheet) => sheet.fmt(f),
             ExplainRecord::Hit(hit) => hit.fmt(f),
+            ExplainRecord::Rate(rate) => rate.fmt(f),
         }
     }
 }

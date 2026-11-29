@@ -4473,6 +4473,26 @@ pub fn tungsten_kit::prelude::steered_direction(&tungsten_core::ecs::world::Worl
 pub fn tungsten_kit::prelude::stimulate(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, &str, f32, core::option::Option<tungsten_core::ecs::entity::Entity>) -> bool
 pub fn tungsten_kit::prelude::use_ability(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, &str) -> tungsten_kit::Used
 pub mod tungsten_kit::sim
+#[non_exhaustive] pub struct tungsten_kit::sim::BandAhead
+pub tungsten_kit::sim::BandAhead::at: core::option::Option<u64>
+pub tungsten_kit::sim::BandAhead::band: usize
+pub tungsten_kit::sim::BandAhead::below: bool
+pub tungsten_kit::sim::BandAhead::held: bool
+pub tungsten_kit::sim::BandAhead::level: f64
+impl core::clone::Clone for tungsten_kit::sim::BandAhead
+pub fn tungsten_kit::sim::BandAhead::clone(&self) -> tungsten_kit::sim::BandAhead
+impl core::cmp::PartialEq for tungsten_kit::sim::BandAhead
+pub fn tungsten_kit::sim::BandAhead::eq(&self, &tungsten_kit::sim::BandAhead) -> bool
+impl core::fmt::Debug for tungsten_kit::sim::BandAhead
+pub fn tungsten_kit::sim::BandAhead::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tungsten_kit::sim::BandAhead
+impl core::marker::Freeze for tungsten_kit::sim::BandAhead
+impl core::marker::Send for tungsten_kit::sim::BandAhead
+impl core::marker::Sync for tungsten_kit::sim::BandAhead
+impl core::marker::Unpin for tungsten_kit::sim::BandAhead
+impl core::marker::UnsafeUnpin for tungsten_kit::sim::BandAhead
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::sim::BandAhead
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::sim::BandAhead
 pub struct tungsten_kit::sim::Calendar
 impl tungsten_kit::sim::Calendar
 pub fn tungsten_kit::sim::Calendar::day_ms(&self) -> u64
@@ -4527,6 +4547,52 @@ impl core::marker::Unpin for tungsten_kit::sim::CalendarTime
 impl core::marker::UnsafeUnpin for tungsten_kit::sim::CalendarTime
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::sim::CalendarTime
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::sim::CalendarTime
+#[non_exhaustive] pub struct tungsten_kit::sim::InputRecord
+pub tungsten_kit::sim::InputRecord::lines: alloc::vec::Vec<tungsten_kit::LineRecord>
+pub tungsten_kit::sim::InputRecord::role: &'static str
+pub tungsten_kit::sim::InputRecord::stat: alloc::string::String
+pub tungsten_kit::sim::InputRecord::value: f64
+impl core::clone::Clone for tungsten_kit::sim::InputRecord
+pub fn tungsten_kit::sim::InputRecord::clone(&self) -> tungsten_kit::sim::InputRecord
+impl core::cmp::PartialEq for tungsten_kit::sim::InputRecord
+pub fn tungsten_kit::sim::InputRecord::eq(&self, &tungsten_kit::sim::InputRecord) -> bool
+impl core::fmt::Debug for tungsten_kit::sim::InputRecord
+pub fn tungsten_kit::sim::InputRecord::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tungsten_kit::sim::InputRecord
+impl core::marker::Freeze for tungsten_kit::sim::InputRecord
+impl core::marker::Send for tungsten_kit::sim::InputRecord
+impl core::marker::Sync for tungsten_kit::sim::InputRecord
+impl core::marker::Unpin for tungsten_kit::sim::InputRecord
+impl core::marker::UnsafeUnpin for tungsten_kit::sim::InputRecord
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::sim::InputRecord
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::sim::InputRecord
+#[non_exhaustive] pub struct tungsten_kit::sim::RateRecord
+pub tungsten_kit::sim::RateRecord::at: u64
+pub tungsten_kit::sim::RateRecord::bands: alloc::vec::Vec<tungsten_kit::sim::BandAhead>
+pub tungsten_kit::sim::RateRecord::dynamic: alloc::string::String
+pub tungsten_kit::sim::RateRecord::entity: tungsten_core::ecs::entity::Entity
+pub tungsten_kit::sim::RateRecord::inputs: alloc::vec::Vec<tungsten_kit::sim::InputRecord>
+pub tungsten_kit::sim::RateRecord::motion: alloc::string::String
+pub tungsten_kit::sim::RateRecord::pending: bool
+pub tungsten_kit::sim::RateRecord::since: u64
+pub tungsten_kit::sim::RateRecord::stat: alloc::string::String
+pub tungsten_kit::sim::RateRecord::value: f64
+impl core::clone::Clone for tungsten_kit::sim::RateRecord
+pub fn tungsten_kit::sim::RateRecord::clone(&self) -> tungsten_kit::sim::RateRecord
+impl core::cmp::PartialEq for tungsten_kit::sim::RateRecord
+pub fn tungsten_kit::sim::RateRecord::eq(&self, &tungsten_kit::sim::RateRecord) -> bool
+impl core::fmt::Debug for tungsten_kit::sim::RateRecord
+pub fn tungsten_kit::sim::RateRecord::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for tungsten_kit::sim::RateRecord
+pub fn tungsten_kit::sim::RateRecord::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tungsten_kit::sim::RateRecord
+impl core::marker::Freeze for tungsten_kit::sim::RateRecord
+impl core::marker::Send for tungsten_kit::sim::RateRecord
+impl core::marker::Sync for tungsten_kit::sim::RateRecord
+impl core::marker::Unpin for tungsten_kit::sim::RateRecord
+impl core::marker::UnsafeUnpin for tungsten_kit::sim::RateRecord
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::sim::RateRecord
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::sim::RateRecord
 pub struct tungsten_kit::sim::SimClock
 impl tungsten_kit::sim::SimClock
 pub fn tungsten_kit::sim::SimClock::calendar(&self) -> tungsten_kit::sim::CalendarTime
@@ -4598,6 +4664,7 @@ impl tungsten_kit::sim::SimState
 pub fn tungsten_kit::sim::SimState::drawn(&self, u64) -> impl core::iter::traits::iterator::Iterator<Item = (u32, f64)> + '_
 pub fn tungsten_kit::sim::SimState::draws(&self) -> u64
 pub fn tungsten_kit::sim::SimState::due(&self) -> core::option::Option<u64>
+pub fn tungsten_kit::sim::SimState::holds_band(&self, &str, usize) -> bool
 pub fn tungsten_kit::sim::SimState::new() -> Self
 pub fn tungsten_kit::sim::SimState::next_event(&self) -> core::option::Option<u64>
 pub fn tungsten_kit::sim::SimState::pending(&self) -> core::option::Option<u64>
@@ -4634,6 +4701,7 @@ pub const tungsten_kit::sim::SIM_CLOCK: &str
 pub const tungsten_kit::sim::SIM_PASS: &str
 pub fn tungsten_kit::sim::add_delta(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, &str, f64) -> bool
 pub fn tungsten_kit::sim::changed(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity)
+pub fn tungsten_kit::sim::explain_rate(&tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, &str) -> core::option::Option<tungsten_kit::sim::RateRecord>
 pub fn tungsten_kit::sim::settle(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity)
 pub fn tungsten_kit::sim::settle_all(&mut tungsten_core::ecs::world::World)
 #[non_exhaustive] pub enum tungsten_kit::AbilityTarget
@@ -4794,6 +4862,7 @@ impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::Expire
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::Expire
 #[non_exhaustive] pub enum tungsten_kit::ExplainRecord
 pub tungsten_kit::ExplainRecord::Hit(tungsten_kit::HitRecord)
+pub tungsten_kit::ExplainRecord::Rate(tungsten_kit::sim::RateRecord)
 pub tungsten_kit::ExplainRecord::Sheet(tungsten_kit::SheetRecord)
 impl core::clone::Clone for tungsten_kit::ExplainRecord
 pub fn tungsten_kit::ExplainRecord::clone(&self) -> tungsten_kit::ExplainRecord
@@ -5131,6 +5200,7 @@ impl core::marker::UnsafeUnpin for tungsten_kit::QuestStatus
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::QuestStatus
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::QuestStatus
 pub enum tungsten_kit::ReadAt
+pub tungsten_kit::ReadAt::Event
 pub tungsten_kit::ReadAt::Hit
 pub tungsten_kit::ReadAt::Use
 impl core::clone::Clone for tungsten_kit::ReadAt
@@ -8364,6 +8434,7 @@ impl tungsten_kit::KitExplain
 pub fn tungsten_kit::KitExplain::clear(&mut self)
 pub fn tungsten_kit::KitExplain::is_empty(&self) -> bool
 pub fn tungsten_kit::KitExplain::last_hit(&self) -> core::option::Option<tungsten_kit::HitRecord>
+pub fn tungsten_kit::KitExplain::last_rate(&self) -> core::option::Option<tungsten_kit::sim::RateRecord>
 pub fn tungsten_kit::KitExplain::last_sheet(&self) -> core::option::Option<tungsten_kit::SheetRecord>
 pub fn tungsten_kit::KitExplain::len(&self) -> usize
 pub fn tungsten_kit::KitExplain::new() -> Self

@@ -916,6 +916,16 @@ shape label_ticks: A type label's periodic parts: summed on their own over its w
   field kind: tag filter = {} — the periodic parts it takes by their damage kinds, each a declared damage type or an ancestor of one
   field first: bool = null — `true` floats a window's first tick at once, as a plain part; it waits for the close when left out
   sample: { "size": 10 }
+shape line_amount: A declared line's amount from another stat, read in the holder's context at each event, through a curve (redo 8.9); a number in its place is the amount itself.
+  field from: text — the stat it reads, well-known or declared
+  field curve: curves ID or entry = null — the curve the value goes through; the value itself when left out
+  sample: { "from": "moving" }
+shape line_modifier: A declared line's modifier: one of `add`, `pct` and `mul`, each an amount (redo 8.9).
+  exactly one of its fields
+  field add: shape line_amount — added to the base: a number, or another stat's value
+  field pct: shape line_amount — added to the percentage factor: a number, or another stat's value
+  field mul: shape line_amount — multiplies the value: a number, or another stat's value
+  sample: { "add": 1 }
 shape lob: A spawn's launch onto the aim's point, by its prefab's body: a dynamic body's velocity under gravity times its `gravity_scale`, else its `linear_motion`'s under that motion's acceleration.
   field speed: f32 (> 0) — world pixels per second over the ground: the flight lasts the distance over it
   field time: [min, max] — the flight's least and greatest seconds, finite, 0 < min <= max; rounded to whole fixed steps
@@ -1149,12 +1159,25 @@ shape stat_approach: A dynamic stat's exponential approach to a target: `T + (x 
   field target: text — the stat whose value, read in the holder's context, it approaches
   field rate: a number at least 0, or a stat's name — `k`, a world hour
   sample: { "target": "body_target", "rate": 0.8 }
+shape stat_band: A band on a dynamic or derived stat: entered as the value passes its level, left past the level and its gap (redo 8.9).
+  field below: f32 = null — the level it holds at and below; one of `below` and `above`
+  field above: f32 = null — the level it holds at and above; one of `below` and `above`
+  field gap: f32 (>= 0) = 0.0 — the hysteresis: it leaves past the level by more than this, away from its side
+  field grant: list of tag = null — tags the holder carries while it holds; the load checks each
+  field lines: list of shape stat_modifier = null — lines on the holder's stats while it is the deepest band its chain holds
+  field enter: list of shape interaction_output = null — sim outputs run on the holder at the world time it enters
+  field exit: list of shape interaction_output = null — sim outputs run on the holder at the world time it leaves
+  field interrupt: one of choose | wake = null — what its entry asks: `wake` ends a skip watching the holder; `choose` asks its mind to choose again
+  sample: { "below": 0.3 }
 shape stat_bounds: A game stat's clamp.
   field min: f32 = null — the least value; none when left out
   field max: f32 = null — the greatest value, at least `min`; none when left out
   field rate: text = null — a dynamic (redo 8.9): the stat whose value, read in the holder's context, moves the base by that much a world hour, clamped by `min` and `max`; one of `rate`, `toward` and `approach`, and its inputs static or derived
   field toward: shape stat_toward = null — a dynamic: linearly toward a target stat at an up or a down rate a world hour, then held
   field approach: shape stat_approach = null — a dynamic: exponentially toward a target stat at a rate a world hour
+  field from: shape stat_from = null — makes it a derived stat (redo 8.9): its base computed at each of the holder's events from another of its stats, held between and mirrored; refused beside a dynamic
+  field lines: list of shape stat_line = null — lines on every sim holder of the stat under the source `stat`, their amounts read again at each event; a well-known stat's entry takes these alone (redo 8.9)
+  field bands: list of shape stat_band = null — a dynamic or derived stat's thresholds, at most eight: a chain of `below` bands each lower than the last and one of `above` bands each higher, their gaps clear of each other (redo 8.9)
   sample: {}
 shape stat_condition: A stat the target has, within inclusive finite bounds when given.
   field name: text — the stat: well known or declared; the load checks it
@@ -1162,6 +1185,15 @@ shape stat_condition: A stat the target has, within inclusive finite bounds when
   field max: f32 = null — the greatest value that holds
   field target: one of self | other = "self" — the subject or the other entity
   sample: { "name": "vigour" }
+shape stat_from: A derived stat's source: another of the holder's stats read in its context, through a curve (redo 8.9).
+  field stat: text — the stat it reads, well-known or declared, no source of its own leading back
+  field curve: curves ID or entry = null — the curve the value goes through; the value itself when left out
+  sample: { "stat": "felt_temp" }
+shape stat_line: A line a `stats` entry declares on every sim holder of its stat (redo 8.9).
+  field modifier: shape line_modifier — its kind and amount
+  field with: tag filter = null — the read's context it reaches
+  field while: tag filter = null — the holder's tags it reaches
+  sample: { "modifier": { "pct": 0.5 } }
 shape stat_modifier: A modifier on one of the target's stats.
   field stat: text — the stat, `[a-z][a-z0-9_]*`; a target without it takes nothing, unless the line is scoped
   field modifier: shape modifier — the change; `add` and `pct` scale with the effect's factor; a scoped line may not override

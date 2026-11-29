@@ -8,10 +8,13 @@ use std::fmt;
 use serde::de::{MapAccess, Visitor};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use tungsten_core::{
-    DataRegistry, Inspectable, MissingAsset, Plugin, Schedule, SpawnContext, World, system,
+    DataRef, DataRegistry, Inspectable, MissingAsset, Plugin, Schedule, SpawnContext, World, system,
 };
 
+use crate::chemistry::Output;
+use crate::damage::effects::StatModifierDef;
 use crate::damage::health::Health;
+use crate::foundation::curve::{CURVES, Curve};
 use crate::foundation::describe::{
     ARPG, Bound, ComponentDescription, FieldDescription, FieldType, PLATFORMER, SHOOTER, TOP_DOWN,
     describe, describe_kind, describe_shape, round_trip,
@@ -19,6 +22,7 @@ use crate::foundation::describe::{
 use crate::foundation::inspect::register_rows;
 use crate::foundation::lines::{Line, Reach, Read, Scope, Sums};
 use crate::foundation::phases::{Phase, ensure_phases};
+use crate::foundation::tags::{TagFilter, check_declared, valid_tag};
 use crate::foundation::world_sources::{WorldSources, bring_stale};
 use crate::lifecycle::cooldown::Cooldown;
 use crate::motion::platformer::PlatformerController;
@@ -37,6 +41,15 @@ const STAT_BOUNDS: &str = "stat_bounds";
 /// The shapes of a dynamic stat's `toward` and `approach` (redo 8.9).
 const STAT_TOWARD: &str = "stat_toward";
 const STAT_APPROACH: &str = "stat_approach";
+/// The shapes of a derived stat's source, a declared line, its modifier
+/// and its amount, and a stat band (redo 8.9).
+const STAT_FROM: &str = "stat_from";
+const STAT_LINE: &str = "stat_line";
+const LINE_MODIFIER: &str = "line_modifier";
+const LINE_AMOUNT: &str = "line_amount";
+const STAT_BAND: &str = "stat_band";
+/// The most bands a stat holds.
+pub(crate) const MOST_BANDS: usize = 8;
 
 /// Whether `name` is a stat name: `[a-z][a-z0-9_]*`.
 pub(crate) fn valid_stat(name: &str) -> bool {
@@ -893,6 +906,26 @@ impl Stats {
         sums
     }
 
+    /// [`sums_id`](Self::sums_id) over `base` in `f64` in place of the
+    /// stored base: a stat whose base the sim owns, read as an input
+    /// (redo 8.9), its `f32` mirror never read back.
+    pub(crate) fn sums_id_over(&self, id: StatId, read: &Read<'_>, base: f64) -> Sums {
+        let mut sums = Sums::from_numbers(base, 1.0, 1.0, false, None);
+        if let Some(entry) = self.find_id(id) {
+            for &(_, modifier) in &entry.modifiers {
+                sums.fold(modifier);
+            }
+        }
+        for kept in self.kept_on_id(id) {
+            match read.reach(&kept.line) {
+                Reach::Applies => sums.fold(kept.line.modifier()),
+                Reach::Deferred => sums.defer(&kept.source, &kept.line),
+                Reach::Skipped(_) => {}
+            }
+        }
+        sums
+    }
+
     /// The bounds of the stat whose ID is `id`, when it has the stat.
     pub(crate) fn bounds_id(&self, id: StatId) -> Option<(f32, f32)> {
         self.find_id(id).map(|stat| (stat.min, stat.max))
@@ -1087,12 +1120,125 @@ struct StatDeclarations(Vec<(String, f32, f32)>);
 pub(crate) struct StatBoundsList(BTreeMap<String, StatDecl>);
 
 /// One declared game stat: its clamp and, for a dynamic stat, its one
-/// dynamic (redo 8.9).
+/// dynamic; for a derived stat, its source; the lines it puts on every
+/// holder of the stat, and its bands (redo 8.9).
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct StatDecl {
     pub(crate) min: f32,
     pub(crate) max: f32,
     pub(crate) dynamic: Option<Dynamic>,
+    pub(crate) from: Option<Source>,
+    pub(crate) lines: Vec<DeclaredLine>,
+    pub(crate) bands: Vec<StatBand>,
+}
+
+/// Where a derived stat's base comes from (redo 8.9): another of the
+/// holder's stats read in its context, through a curve when it names one.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum Source {
+    /// Another of the holder's stats.
+    Stat {
+        stat: String,
+        curve: Option<DataRef<Curve>>,
+    },
+}
+
+impl Source {
+    /// The stat it reads, when it reads one.
+    #[allow(
+        clippy::unnecessary_wraps,
+        reason = "a body's, a world's or a space's source reads none"
+    )]
+    pub(crate) fn stat(&self) -> Option<&str> {
+        match self {
+            Source::Stat { stat, .. } => Some(stat),
+        }
+    }
+
+    /// The curve it reads through.
+    pub(crate) fn curve(&self) -> Option<&DataRef<Curve>> {
+        match self {
+            Source::Stat { curve, .. } => curve.as_ref(),
+        }
+    }
+}
+
+/// A declared line's kind: `add`, `pct` or `mul`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum LineKind {
+    Add,
+    Pct,
+    Mul,
+}
+
+impl LineKind {
+    /// The modifier of this kind at `value`.
+    pub(crate) fn modifier(self, value: f32) -> Modifier {
+        match self {
+            LineKind::Add => Modifier::Add(value),
+            LineKind::Pct => Modifier::Pct(value),
+            LineKind::Mul => Modifier::Mul(value),
+        }
+    }
+}
+
+/// A declared line's amount: a number, or another stat's value read in the
+/// holder's context, through a curve when it names one.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum LineAmount {
+    Number(f32),
+    From {
+        stat: String,
+        curve: Option<DataRef<Curve>>,
+    },
+}
+
+/// A line a `stats` entry puts on every sim holder of its stat under the
+/// source `stat`, its amount read again at each of the holder's events
+/// (redo 8.9).
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct DeclaredLine {
+    pub(crate) kind: LineKind,
+    pub(crate) amount: LineAmount,
+    pub(crate) scope: Scope,
+}
+
+/// What a band's entry asks (redo 8.9): `choose` asks the holder's mind to
+/// choose again (8.2's), `wake` ends a skip watching the holder.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum Interrupt {
+    Choose,
+    Wake,
+}
+
+/// A band on a dynamic or derived stat (redo 8.9): entered as the value
+/// passes its level, below it or above it, and left past the level and its
+/// gap; its tags granted while it holds, its lines while it is the deepest
+/// its chain holds, its outputs run as sim outputs at the crossing.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct StatBand {
+    pub(crate) below: bool,
+    pub(crate) level: f32,
+    pub(crate) gap: f32,
+    /// Sorted and deduplicated.
+    pub(crate) grant: Vec<String>,
+    pub(crate) lines: Vec<(String, Line)>,
+    pub(crate) enter: Vec<Output>,
+    pub(crate) exit: Vec<Output>,
+    pub(crate) interrupt: Option<Interrupt>,
+}
+
+impl StatBand {
+    /// The level the value leaves it past: its level and its gap, away from
+    /// the side it holds.
+    pub(crate) fn exit_level(&self) -> f32 {
+        if self.below {
+            self.level + self.gap
+        } else {
+            self.level - self.gap
+        }
+    }
 }
 
 /// How a dynamic stat's base moves, per world hour, its inputs read in
@@ -1137,8 +1283,16 @@ pub(crate) enum Amount {
 }
 
 impl Amount {
+    /// As data writes it.
+    pub(crate) fn text(&self) -> String {
+        match self {
+            Amount::Number(value) => value.to_string(),
+            Amount::Stat(stat) => stat.clone(),
+        }
+    }
+
     /// The stat it reads, when it reads one.
-    fn stat(&self) -> Option<&str> {
+    pub(crate) fn stat(&self) -> Option<&str> {
         match self {
             Amount::Number(_) => None,
             Amount::Stat(stat) => Some(stat),
@@ -1168,27 +1322,40 @@ impl TryFrom<BTreeMap<String, StatBoundsDef>> for StatBoundsList {
             if !valid_stat(&name) {
                 return Err(format!("`{name}` is not a stat name (`[a-z][a-z0-9_]*`)"));
             }
-            if well_known_bounds(&name).is_some() {
+            let known = well_known_bounds(&name);
+            if known.is_some() && !def.lines_alone() {
                 return Err(format!(
-                    "`{name}` is a well-known stat; its bounds are the kit's"
+                    "`{name}` is a well-known stat; its bounds are the kit's, and it takes declared `lines` alone"
                 ));
             }
             if let Some(other) = Stats::WELL_KNOWN
                 .iter()
                 .copied()
                 .chain(out.keys().map(String::as_str))
-                .find(|other| StatId::of(other) == StatId::of(&name))
+                .find(|other| *other != name && StatId::of(other) == StatId::of(&name))
             {
                 return Err(format!(
                     "`{name}` has the stat ID of `{other}`; rename one of them"
                 ));
             }
+            let lines = def
+                .lines
+                .iter()
+                .map(StatLineDef::declared)
+                .collect::<Result<Vec<_>, _>>()?;
+            let (min, max) = known.unwrap_or((
+                def.min.unwrap_or(f32::NEG_INFINITY),
+                def.max.unwrap_or(f32::INFINITY),
+            ));
             out.insert(
                 name,
                 StatDecl {
-                    min: def.min.unwrap_or(f32::NEG_INFINITY),
-                    max: def.max.unwrap_or(f32::INFINITY),
+                    min,
+                    max,
                     dynamic: def.dynamic(),
+                    from: def.from.as_ref().map(FromDef::source),
+                    lines,
+                    bands: def.bands.iter().map(StatBandDef::band).collect(),
                 },
             );
         }
@@ -1225,9 +1392,26 @@ struct StatBoundsDef {
     toward: Option<TowardDef>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     approach: Option<ApproachDef>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    from: Option<FromDef>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    lines: Vec<StatLineDef>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    bands: Vec<StatBandDef>,
 }
 
 impl StatBoundsDef {
+    /// Whether it declares lines and nothing else: what a well-known stat's
+    /// entry may.
+    fn lines_alone(&self) -> bool {
+        self.min.is_none()
+            && self.max.is_none()
+            && self.dynamic().is_none()
+            && self.from.is_none()
+            && self.bands.is_empty()
+            && !self.lines.is_empty()
+    }
+
     /// Its dynamic, when it declares one.
     fn dynamic(&self) -> Option<Dynamic> {
         if let Some(rate) = &self.rate {
@@ -1260,6 +1444,12 @@ struct StatBoundsFields {
     toward: Option<TowardDef>,
     #[serde(default)]
     approach: Option<ApproachDef>,
+    #[serde(default)]
+    from: Option<FromDef>,
+    #[serde(default)]
+    lines: Vec<StatLineDef>,
+    #[serde(default)]
+    bands: Vec<StatBandDef>,
 }
 
 /// A `toward` dynamic as data writes it: `{ "target": "mood_target",
@@ -1279,6 +1469,296 @@ struct TowardDef {
 struct ApproachDef {
     target: String,
     rate: Amount,
+}
+
+/// A derived stat's source as data writes it: `{ "stat": "felt_temp",
+/// "curve": "thermoregulation" }`, the curve optional.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, try_from = "FromFields")]
+struct FromDef {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    stat: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    curve: Option<DataRef<Curve>>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FromFields {
+    #[serde(default)]
+    stat: Option<String>,
+    #[serde(default)]
+    curve: Option<DataRef<Curve>>,
+}
+
+impl TryFrom<FromFields> for FromDef {
+    type Error = String;
+
+    fn try_from(fields: FromFields) -> Result<Self, Self::Error> {
+        match &fields.stat {
+            None => return Err("a `from` names the `stat` it reads".to_string()),
+            Some(stat) if !valid_stat(stat) => {
+                return Err(format!(
+                    "stat: `{stat}` is not a stat name (`[a-z][a-z0-9_]*`)"
+                ));
+            }
+            Some(_) => {}
+        }
+        Ok(Self {
+            stat: fields.stat,
+            curve: fields.curve,
+        })
+    }
+}
+
+impl FromDef {
+    fn source(&self) -> Source {
+        Source::Stat {
+            stat: self.stat.clone().unwrap_or_default(),
+            curve: self.curve.clone(),
+        }
+    }
+}
+
+/// A declared line as data writes it: `{ "modifier": { "pct": { "from":
+/// "moving", "curve": "moving_speed" } }, "with": .., "while": .. }`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StatLineDef {
+    modifier: LineModifierDef,
+    #[serde(default, skip_serializing_if = "TagFilter::is_everything")]
+    with: TagFilter,
+    #[serde(
+        default,
+        rename = "while",
+        skip_serializing_if = "TagFilter::is_everything"
+    )]
+    holder: TagFilter,
+}
+
+/// A declared line's modifier: one of `add`, `pct` and `mul`, each an
+/// amount.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+enum LineModifierDef {
+    Add(LineAmountDef),
+    Pct(LineAmountDef),
+    Mul(LineAmountDef),
+}
+
+/// A declared line's amount as data writes it: a number, or `{ "from":
+/// "moving", "curve": "moving_speed" }`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(untagged)]
+enum LineAmountDef {
+    Number(f32),
+    From(LineFromDef),
+}
+
+/// A declared line's amount from another stat.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, try_from = "LineFromFields")]
+struct LineFromDef {
+    from: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    curve: Option<DataRef<Curve>>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LineFromFields {
+    from: String,
+    #[serde(default)]
+    curve: Option<DataRef<Curve>>,
+}
+
+impl TryFrom<LineFromFields> for LineFromDef {
+    type Error = String;
+
+    fn try_from(fields: LineFromFields) -> Result<Self, Self::Error> {
+        if !valid_stat(&fields.from) {
+            return Err(format!(
+                "from: `{}` is not a stat name (`[a-z][a-z0-9_]*`)",
+                fields.from
+            ));
+        }
+        Ok(Self {
+            from: fields.from,
+            curve: fields.curve,
+        })
+    }
+}
+
+impl StatLineDef {
+    /// The line it declares.
+    fn declared(&self) -> Result<DeclaredLine, String> {
+        let (kind, amount) = match &self.modifier {
+            LineModifierDef::Add(amount) => (LineKind::Add, amount),
+            LineModifierDef::Pct(amount) => (LineKind::Pct, amount),
+            LineModifierDef::Mul(amount) => (LineKind::Mul, amount),
+        };
+        let amount = match amount {
+            LineAmountDef::Number(value) if !value.is_finite() => {
+                return Err(format!("modifier: must be finite (got {value})"));
+            }
+            LineAmountDef::Number(value) => LineAmount::Number(*value),
+            LineAmountDef::From(from) => LineAmount::From {
+                stat: from.from.clone(),
+                curve: from.curve.clone(),
+            },
+        };
+        Ok(DeclaredLine {
+            kind,
+            amount,
+            scope: Scope::new()
+                .with(self.with.clone())
+                .while_holder(self.holder.clone()),
+        })
+    }
+}
+
+/// A stat band as data writes it: `{ "below": 0.3, "gap": 0.02, "grant":
+/// [..], "lines": [..], "enter": [..], "exit": [..], "interrupt": "wake" }`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, try_from = "StatBandFields")]
+struct StatBandDef {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    below: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    above: Option<f32>,
+    #[serde(default)]
+    gap: f32,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    grant: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    lines: Vec<StatModifierDef>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    enter: Vec<Output>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    exit: Vec<Output>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    interrupt: Option<Interrupt>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StatBandFields {
+    #[serde(default)]
+    below: Option<f32>,
+    #[serde(default)]
+    above: Option<f32>,
+    #[serde(default)]
+    gap: f32,
+    #[serde(default)]
+    grant: Vec<String>,
+    #[serde(default)]
+    lines: Vec<StatModifierDef>,
+    #[serde(default)]
+    enter: Vec<Output>,
+    #[serde(default)]
+    exit: Vec<Output>,
+    #[serde(default)]
+    interrupt: Option<Interrupt>,
+}
+
+impl TryFrom<StatBandFields> for StatBandDef {
+    type Error = String;
+
+    fn try_from(fields: StatBandFields) -> Result<Self, Self::Error> {
+        let ((Some(level), None) | (None, Some(level))) = (fields.below, fields.above) else {
+            return Err("a band takes one of `below` and `above`".to_string());
+        };
+        if !level.is_finite() {
+            return Err(format!("its level must be finite (got {level})"));
+        }
+        if !(fields.gap.is_finite() && fields.gap >= 0.0) {
+            return Err(format!("gap: must be finite and >= 0 (got {})", fields.gap));
+        }
+        if let Some(tag) = fields.grant.iter().find(|tag| !valid_tag(tag)) {
+            return Err(format!(
+                "grant: `{tag}` is not a tag name (`[a-z][a-z0-9_]*` segments joined by dots)"
+            ));
+        }
+        let mut grant = fields.grant;
+        grant.sort();
+        grant.dedup();
+        Ok(Self {
+            below: fields.below,
+            above: fields.above,
+            gap: fields.gap,
+            grant,
+            lines: fields.lines,
+            enter: fields.enter,
+            exit: fields.exit,
+            interrupt: fields.interrupt,
+        })
+    }
+}
+
+impl StatBandDef {
+    fn band(&self) -> StatBand {
+        StatBand {
+            below: self.below.is_some(),
+            level: self.below.or(self.above).unwrap_or_default(),
+            gap: self.gap,
+            grant: self.grant.clone(),
+            lines: self
+                .lines
+                .iter()
+                .map(|line| line.clone().into_line())
+                .collect(),
+            enter: self.enter.clone(),
+            exit: self.exit.clone(),
+            interrupt: self.interrupt,
+        }
+    }
+}
+
+/// `bands`' chains checked (redo 8.9): at most eight, each chain's levels
+/// one way, below ones each lower and above ones each higher than the one
+/// before, their gaps clear of each other.
+fn check_chains(bands: &[StatBand]) -> Result<(), String> {
+    if bands.len() > MOST_BANDS {
+        return Err(format!(
+            "bands: a stat holds at most {MOST_BANDS} (got {})",
+            bands.len()
+        ));
+    }
+    for below in [true, false] {
+        let mut last: Option<&StatBand> = None;
+        for (i, band) in bands
+            .iter()
+            .enumerate()
+            .filter(|(_, band)| band.below == below)
+        {
+            if let Some(last) = last {
+                let ordered = if below {
+                    band.level < last.level
+                } else {
+                    band.level > last.level
+                };
+                if !ordered {
+                    return Err(format!(
+                        "bands.{i}: each {} band lies {} the one before",
+                        if below { "below" } else { "above" },
+                        if below { "below" } else { "above" }
+                    ));
+                }
+                let clear = if below {
+                    band.exit_level() <= last.level
+                } else {
+                    band.exit_level() >= last.level
+                };
+                if !clear {
+                    return Err(format!(
+                        "bands.{i}.gap: its gap reaches into the band before's"
+                    ));
+                }
+            }
+            last = Some(band);
+        }
+    }
+    Ok(())
 }
 
 impl TryFrom<StatBoundsFields> for StatBoundsDef {
@@ -1330,12 +1810,29 @@ impl TryFrom<StatBoundsFields> for StatBoundsDef {
             }
             approach.rate.check("approach.rate")?;
         }
+        if fields.from.is_some() && dynamics.iter().any(|&set| set) {
+            return Err("a stat takes one of `from`, `rate`, `toward` and `approach`".to_string());
+        }
+        if !fields.bands.is_empty() && fields.from.is_none() && !dynamics.iter().any(|&set| set) {
+            return Err(
+                "bands: a band sits on a dynamic or a derived stat (`rate`, `toward`, `approach` or `from`)"
+                    .to_string(),
+            );
+        }
+        for (i, line) in fields.lines.iter().enumerate() {
+            line.declared().map_err(|e| format!("lines.{i}.{e}"))?;
+        }
+        let bands: Vec<StatBand> = fields.bands.iter().map(StatBandDef::band).collect();
+        check_chains(&bands)?;
         Ok(Self {
             min: fields.min,
             max: fields.max,
             rate: fields.rate,
             toward: fields.toward,
             approach: fields.approach,
+            from: fields.from,
+            lines: fields.lines,
+            bands: fields.bands,
         })
     }
 }
@@ -1642,8 +2139,205 @@ impl Plugin for StatsPlugin {
                     )
                     .default("null"),
                 )
+                .field(
+                    FieldDescription::new(
+                        "from",
+                        FieldType::Shape(STAT_FROM),
+                        "makes it a derived stat (redo 8.9): its base computed at each of the holder's events from another of its stats, held between and mirrored; refused beside a dynamic",
+                    )
+                    .default("null"),
+                )
+                .field(
+                    FieldDescription::new(
+                        "lines",
+                        FieldType::List(Box::new(FieldType::Shape(STAT_LINE))),
+                        "lines on every sim holder of the stat under the source `stat`, their amounts read again at each event; a well-known stat's entry takes these alone (redo 8.9)",
+                    )
+                    .default("null"),
+                )
+                .field(
+                    FieldDescription::new(
+                        "bands",
+                        FieldType::List(Box::new(FieldType::Shape(STAT_BAND))),
+                        "a dynamic or derived stat's thresholds, at most eight: a chain of `below` bands each lower than the last and one of `above` bands each higher, their gaps clear of each other (redo 8.9)",
+                    )
+                    .default("null"),
+                )
                 .sample("{}")
                 .roundtrip(round_trip::<StatBoundsDef>),
+        );
+        describe_shape(
+            world,
+            ComponentDescription::new(
+                STAT_FROM,
+                "A derived stat's source: another of the holder's stats read in its context, through a curve (redo 8.9).",
+            )
+            .field(FieldDescription::new(
+                "stat",
+                FieldType::Text,
+                "the stat it reads, well-known or declared, no source of its own leading back",
+            ))
+            .field(
+                FieldDescription::new(
+                    "curve",
+                    FieldType::Data(CURVES),
+                    "the curve the value goes through; the value itself when left out",
+                )
+                .default("null"),
+            )
+            .sample(r#"{ "stat": "felt_temp" }"#)
+            .roundtrip(round_trip::<FromDef>),
+        );
+        describe_shape(
+            world,
+            ComponentDescription::new(
+                STAT_LINE,
+                "A line a `stats` entry declares on every sim holder of its stat (redo 8.9).",
+            )
+            .field(FieldDescription::new(
+                "modifier",
+                FieldType::Shape(LINE_MODIFIER),
+                "its kind and amount",
+            ))
+            .field(
+                FieldDescription::new("with", FieldType::Filter, "the read's context it reaches")
+                    .default("null"),
+            )
+            .field(
+                FieldDescription::new("while", FieldType::Filter, "the holder's tags it reaches")
+                    .default("null"),
+            )
+            .sample(r#"{ "modifier": { "pct": 0.5 } }"#)
+            .roundtrip(round_trip::<StatLineDef>),
+        );
+        describe_shape(
+            world,
+            ComponentDescription::new(
+                LINE_MODIFIER,
+                "A declared line's modifier: one of `add`, `pct` and `mul`, each an amount (redo 8.9).",
+            )
+            .one_of()
+            .field(FieldDescription::new(
+                "add",
+                FieldType::Shape(LINE_AMOUNT),
+                "added to the base: a number, or another stat's value",
+            ))
+            .field(FieldDescription::new(
+                "pct",
+                FieldType::Shape(LINE_AMOUNT),
+                "added to the percentage factor: a number, or another stat's value",
+            ))
+            .field(FieldDescription::new(
+                "mul",
+                FieldType::Shape(LINE_AMOUNT),
+                "multiplies the value: a number, or another stat's value",
+            ))
+            .sample(r#"{ "add": 1 }"#)
+            .roundtrip(round_trip::<LineModifierDef>),
+        );
+        describe_shape(
+            world,
+            ComponentDescription::new(
+                LINE_AMOUNT,
+                "A declared line's amount from another stat, read in the holder's context at each event, through a curve (redo 8.9); a number in its place is the amount itself.",
+            )
+            .field(FieldDescription::new(
+                "from",
+                FieldType::Text,
+                "the stat it reads, well-known or declared",
+            ))
+            .field(
+                FieldDescription::new(
+                    "curve",
+                    FieldType::Data(CURVES),
+                    "the curve the value goes through; the value itself when left out",
+                )
+                .default("null"),
+            )
+            .sample(r#"{ "from": "moving" }"#)
+            .roundtrip(round_trip::<LineFromDef>),
+        );
+        describe_shape(
+            world,
+            ComponentDescription::new(
+                STAT_BAND,
+                "A band on a dynamic or derived stat: entered as the value passes its level, left past the level and its gap (redo 8.9).",
+            )
+            .field(
+                FieldDescription::new(
+                    "below",
+                    FieldType::F32 {
+                        min: Bound::Open,
+                        max: Bound::Open,
+                    },
+                    "the level it holds at and below; one of `below` and `above`",
+                )
+                .default("null"),
+            )
+            .field(
+                FieldDescription::new(
+                    "above",
+                    FieldType::F32 {
+                        min: Bound::Open,
+                        max: Bound::Open,
+                    },
+                    "the level it holds at and above; one of `below` and `above`",
+                )
+                .default("null"),
+            )
+            .field(
+                FieldDescription::new(
+                    "gap",
+                    FieldType::F32 {
+                        min: Bound::Inclusive(0.0),
+                        max: Bound::Open,
+                    },
+                    "the hysteresis: it leaves past the level by more than this, away from its side",
+                )
+                .default("0.0"),
+            )
+            .field(
+                FieldDescription::new(
+                    "grant",
+                    FieldType::List(Box::new(FieldType::Tag)),
+                    "tags the holder carries while it holds; the load checks each",
+                )
+                .default("null"),
+            )
+            .field(
+                FieldDescription::new(
+                    "lines",
+                    FieldType::List(Box::new(FieldType::Shape("stat_modifier"))),
+                    "lines on the holder's stats while it is the deepest band its chain holds",
+                )
+                .default("null"),
+            )
+            .field(
+                FieldDescription::new(
+                    "enter",
+                    FieldType::List(Box::new(FieldType::Shape("interaction_output"))),
+                    "sim outputs run on the holder at the world time it enters",
+                )
+                .default("null"),
+            )
+            .field(
+                FieldDescription::new(
+                    "exit",
+                    FieldType::List(Box::new(FieldType::Shape("interaction_output"))),
+                    "sim outputs run on the holder at the world time it leaves",
+                )
+                .default("null"),
+            )
+            .field(
+                FieldDescription::new(
+                    "interrupt",
+                    FieldType::Enum(&["choose", "wake"]),
+                    "what its entry asks: `wake` ends a skip watching the holder; `choose` asks its mind to choose again",
+                )
+                .default("null"),
+            )
+            .sample(r#"{ "below": 0.3 }"#)
+            .roundtrip(round_trip::<StatBandDef>),
         );
         describe_shape(
             world,
@@ -1754,6 +2448,9 @@ const BASE_SOURCE: &str = "base";
 /// is read.
 fn check_declarations(list: &StatBoundsList, world: &World) -> Result<(), MissingAsset> {
     for (name, decl) in &list.0 {
+        check_sim_parts(world, name, decl)?;
+    }
+    for (name, decl) in &list.0 {
         let Some(dynamic) = &decl.dynamic else {
             continue;
         };
@@ -1771,6 +2468,69 @@ fn check_declarations(list: &StatBoundsList, world: &World) -> Result<(), Missin
         }
     }
     check_declared_ids(list, world)
+}
+
+/// A declaration's derived source, declared lines and bands (redo 8.9):
+/// each stat they read well-known or declared, a source no cycle, each
+/// curve and tag there, each band list a sim list.
+fn check_sim_parts(world: &World, name: &str, decl: &StatDecl) -> Result<(), MissingAsset> {
+    if let Some(source) = &decl.from {
+        if let Some(stat) = source.stat() {
+            if bounds_of(world, stat).is_none() {
+                return Err(MissingAsset::new(format!("{name}.from.stat"), "stat", stat));
+            }
+            // Follow the sources: a derived stat never reads itself.
+            let mut at = stat.to_owned();
+            for _ in 0..64 {
+                if at == name {
+                    return Err(MissingAsset::new(
+                        format!("{name}.from.stat"),
+                        "source that does not lead back to its stat",
+                        stat,
+                    ));
+                }
+                let Some(next) = declaration(world, &at)
+                    .and_then(|decl| decl.from.as_ref())
+                    .and_then(Source::stat)
+                else {
+                    break;
+                };
+                at = next.to_owned();
+            }
+        }
+        if let Some(curve) = source.curve() {
+            curve.check(world, &format!("{name}.from.curve"))?;
+        }
+    }
+    for (i, line) in decl.lines.iter().enumerate() {
+        let field = format!("{name}.lines.{i}");
+        if let LineAmount::From { stat, curve } = &line.amount {
+            if bounds_of(world, stat).is_none() {
+                return Err(MissingAsset::new(
+                    format!("{field}.from"),
+                    "stat",
+                    stat.as_str(),
+                ));
+            }
+            if let Some(curve) = curve {
+                curve.check(world, &format!("{field}.curve"))?;
+            }
+        }
+        line.scope.check(world, &field)?;
+    }
+    let mut seen = Vec::new();
+    for (i, band) in decl.bands.iter().enumerate() {
+        let field = format!("{name}.bands.{i}");
+        for (j, tag) in band.grant.iter().enumerate() {
+            check_declared(world, &format!("{field}.grant.{j}"), tag)?;
+        }
+        for (j, (_, line)) in band.lines.iter().enumerate() {
+            line.check(world, &format!("{field}.lines.{j}"))?;
+        }
+        crate::sim::outputs::check_list(world, &format!("{field}.enter"), &band.enter, &mut seen)?;
+        crate::sim::outputs::check_list(world, &format!("{field}.exit"), &band.exit, &mut seen)?;
+    }
+    Ok(())
 }
 
 /// No name `list` declares shares its [`StatId`] with another declared

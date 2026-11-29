@@ -725,3 +725,145 @@ fn the_stats_kind_takes_one_dynamic_and_refuses_a_dynamic_input() {
     assert!(!is_dynamic(&world, "food_rate") && !is_dynamic(&world, "armor"));
     assert_eq!(bounds_of(&world, "food"), Some((0.0, 1.0)));
 }
+
+#[test]
+fn the_stats_kind_takes_from_lines_and_bands_and_refuses_overlapping_gaps() {
+    let list: StatBoundsList = serde_json::from_value(json!({
+        "warm": { "min": 0, "max": 1, "rate": "warm_rate", "bands": [
+            { "below": 0.3, "gap": 0.05, "grant": ["status.cold"] },
+            { "below": 0.1, "gap": 0.05 },
+            { "above": 0.8, "gap": 0.1, "interrupt": "wake" }
+        ] },
+        "warm_rate": {},
+        "felt": { "from": { "stat": "warm", "curve": "feel" } },
+        "limp": { "lines": [{ "modifier": { "mul": { "from": "warm" } }, "while": { "all": ["status.cold"] } }] }
+    }))
+    .unwrap();
+    let warm = &list.0["warm"];
+    assert_eq!(warm.bands.len(), 3);
+    assert!(warm.bands[0].below && warm.bands[2].interrupt == Some(Interrupt::Wake));
+    assert_eq!(warm.bands[0].exit_level(), 0.3_f32 + 0.05_f32);
+    assert_eq!(warm.bands[2].exit_level(), 0.8_f32 - 0.1_f32);
+    assert!(matches!(
+        &list.0["felt"].from,
+        Some(Source::Stat { stat, curve: Some(_) }) if stat == "warm"
+    ));
+    let line = &list.0["limp"].lines[0];
+    assert_eq!(line.kind, LineKind::Mul);
+    assert!(matches!(&line.amount, LineAmount::From { stat, curve: None } if stat == "warm"));
+    for (bad, why) in [
+        (
+            json!({ "x": { "rate": "y", "bands": [{ "below": 0.3, "gap": 0.05 }, { "below": 0.25, "gap": 0.1 }] }, "y": {} }),
+            "gap",
+        ),
+        (
+            json!({ "x": { "rate": "y", "bands": [{ "below": 0.1 }, { "below": 0.3 }] }, "y": {} }),
+            "lies below",
+        ),
+        (
+            json!({ "x": { "rate": "y", "bands": [{ "above": 0.5 }, { "above": 0.4 }] }, "y": {} }),
+            "lies above",
+        ),
+        (
+            json!({ "x": { "rate": "y", "bands": (0..9).map(|i| json!({ "below": 9 - i })).collect::<Vec<_>>() }, "y": {} }),
+            "at most 8",
+        ),
+        (
+            json!({ "x": { "bands": [{ "below": 0.3 }] } }),
+            "dynamic or a derived",
+        ),
+        (
+            json!({ "x": { "rate": "y", "from": { "stat": "y" } }, "y": {} }),
+            "one of `from`",
+        ),
+        (
+            json!({ "x": { "rate": "y", "bands": [{ "below": 0.3, "above": 0.5 }] }, "y": {} }),
+            "one of `below` and `above`",
+        ),
+        (
+            json!({ "x": { "rate": "y", "bands": [{ "below": 0.3, "gap": -0.1 }] }, "y": {} }),
+            "gap",
+        ),
+        (
+            json!({ "x": { "rate": "y", "bands": [{ "below": 0.3, "interrupt": "doze" }] }, "y": {} }),
+            "unknown variant",
+        ),
+        (json!({ "x": { "from": {} } }), "names the `stat`"),
+        (
+            json!({ "x": { "lines": [{ "modifier": { "override": 1 } }] } }),
+            "unknown variant",
+        ),
+    ] {
+        let error = serde_json::from_value::<StatBoundsList>(bad.clone())
+            .err()
+            .unwrap_or_else(|| panic!("{bad} loaded"))
+            .to_string();
+        assert!(error.contains(why), "{bad}: {error}");
+    }
+    // At the load's commit: a source that does not exist, a cycle, a band's
+    // list outside the sim's contract.
+    let dir = std::env::temp_dir().join(format!("tungsten_stat_bands_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let load = |value: serde_json::Value| {
+        let (mut world, _) = rig();
+        let path = dir.join("bands.json");
+        std::fs::write(&path, value.to_string()).unwrap();
+        let mut staged = tungsten_core::StagedLoad::new();
+        staged.add_data(&world, STATS, "bands", &path).unwrap();
+        staged.commit(&mut world).map_err(|e| e.to_string())
+    };
+    let missing = load(json!({ "felt": { "from": { "stat": "warmth" } } })).unwrap_err();
+    assert!(missing.contains("warmth"), "{missing}");
+    let cycle = load(json!({ "a": { "from": { "stat": "b" } }, "b": { "from": { "stat": "a" } } }))
+        .unwrap_err();
+    assert!(cycle.contains("does not lead back"), "{cycle}");
+    let unsafe_list = load(json!({
+        "x": { "rate": "y", "bands": [{ "below": 0.3, "enter": [{ "damage": 2 }] }] }, "y": {}
+    }))
+    .unwrap_err();
+    assert!(unsafe_list.contains("sim output"), "{unsafe_list}");
+    assert!(
+        load(json!({ "x": { "rate": "y", "bands": [{ "below": 0.3, "exit": [] }] }, "y": {} }))
+            .is_ok()
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_well_known_stat_takes_declared_lines_and_no_bounds() {
+    let list: StatBoundsList = serde_json::from_value(json!({
+        "move_speed": { "lines": [{ "modifier": { "pct": { "from": "moving", "curve": "moving_speed" } } }] },
+        "moving": {}
+    }))
+    .unwrap();
+    let speed = &list.0["move_speed"];
+    assert_eq!(
+        (speed.min, speed.max),
+        (0.0, f32::INFINITY),
+        "the kit's bounds"
+    );
+    assert_eq!(speed.lines.len(), 1);
+    assert!(speed.dynamic.is_none() && speed.from.is_none() && speed.bands.is_empty());
+    for bad in [
+        json!({ "move_speed": { "min": 0, "lines": [{ "modifier": { "add": 1 } }] } }),
+        json!({ "move_speed": {} }),
+        json!({ "move_speed": { "rate": "moving" }, "moving": {} }),
+        json!({ "move_speed": { "from": { "stat": "moving" } }, "moving": {} }),
+    ] {
+        let error = serde_json::from_value::<StatBoundsList>(bad.clone())
+            .err()
+            .unwrap_or_else(|| panic!("{bad} loaded"))
+            .to_string();
+        assert!(error.contains("well-known"), "{bad}: {error}");
+    }
+    // Declared, it reads as any declaration: its bounds the kit's, no
+    // dynamic.
+    let (mut world, _) = rig();
+    world.resource_mut::<DataRegistry>().insert("speeds", list);
+    assert_eq!(bounds_of(&world, "move_speed"), Some((0.0, f32::INFINITY)));
+    assert!(!is_dynamic(&world, "move_speed"));
+    assert_eq!(
+        declaration(&world, "move_speed").map(|decl| decl.lines.len()),
+        Some(1)
+    );
+}

@@ -10,11 +10,17 @@ use crate::damage::effects::{
     Effect, EffectInstance, Effects, Refresh, definition, end_sim_status, holder_factor,
     sim_mirror, sim_reach,
 };
-use crate::foundation::lines::Read;
+use tungsten_core::DataRegistry;
+
+use crate::foundation::curve::Curve;
+use crate::foundation::lines::{Line, Read, Scope};
 use crate::foundation::rng::keyed_unit;
 use crate::foundation::saved::order_of;
-use crate::foundation::spans::{HeldSpan, Motion, NEVER, SimState, Span, StatusSpan};
-use crate::foundation::stats::{Amount, Dynamic, StatId, Stats, declarations, value_f64};
+use crate::foundation::spans::{GrantRow, HeldSpan, Motion, NEVER, SimState, Span, StatusSpan};
+use crate::foundation::stats::{
+    Amount, Dynamic, Interrupt, LineAmount, LineKind, Source, StatBand, StatDecl, StatId, Stats,
+    declarations, value_f64,
+};
 use crate::foundation::tags::Tags;
 use crate::sim::SimSettings;
 use crate::sim::clock::SimClock;
@@ -23,12 +29,23 @@ use crate::sim::clock::SimClock;
 /// and before [`STATS_APPLY`](crate::STATS_APPLY).
 pub const SIM_PASS: &str = "sim_pass";
 
-/// One input of a dynamic: a fixed number, or a stat read in the holder's
-/// context and clamped to its bounds (the holder's own, else the declared).
+/// One input of a dynamic, a derived stat's source or a declared line's
+/// amount: a fixed number, or a stat read in the holder's context and
+/// clamped to its bounds (the holder's own, else the declared).
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Input {
     Number(f64),
     Stat { id: StatId, min: f64, max: f64 },
+}
+
+impl Input {
+    /// The stat it reads, when it reads one.
+    fn stat(self) -> Option<StatId> {
+        match self {
+            Input::Stat { id, .. } => Some(id),
+            Input::Number(_) => None,
+        }
+    }
 }
 
 /// A dynamic stat's motion, its inputs compiled.
@@ -46,38 +63,74 @@ enum CompiledMotion {
     },
 }
 
-/// One declared dynamic stat, compiled.
+impl CompiledMotion {
+    /// The inputs it reads.
+    fn inputs(self) -> [Option<Input>; 3] {
+        match self {
+            CompiledMotion::Rate(rate) => [Some(rate), None, None],
+            CompiledMotion::Toward { target, up, down } => [Some(target), Some(up), Some(down)],
+            CompiledMotion::Approach { target, k } => [Some(target), Some(k), None],
+        }
+    }
+}
+
+/// A derived stat's source, compiled.
+#[derive(Debug, Clone, PartialEq)]
+struct CompiledSource {
+    input: Input,
+    curve: Option<DataRef<Curve>>,
+}
+
+/// A declared line, compiled: its kind, its amount's input and curve, its
+/// filters.
+#[derive(Debug, Clone, PartialEq)]
+struct CompiledLine {
+    kind: LineKind,
+    amount: Input,
+    curve: Option<DataRef<Curve>>,
+    scope: Scope,
+}
+
+/// One declared stat the sim runs, compiled: a dynamic's motion, a
+/// derived stat's source, its declared lines and its bands.
 #[derive(Debug, Clone, PartialEq)]
 struct Compiled {
     id: StatId,
     name: Box<str>,
-    motion: CompiledMotion,
+    motion: Option<CompiledMotion>,
+    from: Option<CompiledSource>,
+    lines: Vec<CompiledLine>,
+    bands: Vec<StatBand>,
 }
 
-/// The `stats` kind's dynamics compiled by ID, rebuilt when the
+/// The `stats` kind's sim parts compiled by ID, rebuilt when the
 /// declarations change: a World resource the pass and a settle read.
 #[derive(Debug, Default)]
 pub(crate) struct SimTable {
     /// A hash of the declarations it was built from.
     fingerprint: Option<u64>,
     /// By ID.
-    dynamics: Vec<Compiled>,
+    stats: Vec<Compiled>,
+    /// The derived stats, by index, each after a derived source it reads.
+    derived: Vec<usize>,
+    /// Whether any stat declares lines.
+    lined: bool,
 }
 
 impl SimTable {
-    /// The compiled dynamic of the stat whose ID is `id`.
+    /// The compiled parts of the stat whose ID is `id`.
     fn find(&self, id: StatId) -> Option<&Compiled> {
-        self.dynamics
+        self.stats
             .binary_search_by_key(&id, |compiled| compiled.id)
             .ok()
-            .map(|at| &self.dynamics[at])
+            .map(|at| &self.stats[at])
     }
 }
 
 /// The guard of a holder in process: the pass's own work on it settles and
 /// marks nothing, so live play re-anchors no span a skip would not, and its
 /// event's world time, which its outputs act at; whether a skip runs,
-/// which plays no cue.
+/// which plays no cue, and the holders a wake band woke.
 #[derive(Debug, Default)]
 pub(crate) struct SimRuntime {
     pub(crate) in_process: Option<Entity>,
@@ -85,11 +138,16 @@ pub(crate) struct SimRuntime {
     pub(crate) skipping: bool,
     /// Whether a chain past its rounds has been logged.
     pub(crate) warned: bool,
+    /// Each holder a `wake` band entered on, with the world time.
+    pub(crate) woke: Vec<(Entity, u64)>,
 }
 
 /// The most rounds of outputs one event runs at its own time (§5.3); the
 /// rest waits a world millisecond.
 const CHAIN: usize = 8;
+
+/// The source a stat's declared lines go under on its holders.
+const DECLARED: &str = "stat";
 
 /// An FNV-1a 64 fold, for the declarations' fingerprint.
 fn fold(hash: u64, bytes: &[u8]) -> u64 {
@@ -98,37 +156,25 @@ fn fold(hash: u64, bytes: &[u8]) -> u64 {
     })
 }
 
-/// The declarations' fingerprint: every declared name, clamp and dynamic.
-fn fingerprint(world: &World) -> u64 {
-    let mut hash = 0xcbf2_9ce4_8422_2325;
-    for (name, decl) in declarations(world) {
-        hash = fold(hash, name.as_bytes());
-        hash = fold(hash, &decl.min.to_bits().to_le_bytes());
-        hash = fold(hash, &decl.max.to_bits().to_le_bytes());
-        if let Some(dynamic) = &decl.dynamic {
-            let kind: &[u8] = match dynamic {
-                Dynamic::Rate(_) => b"r",
-                Dynamic::Toward { .. } => b"t",
-                Dynamic::Approach { .. } => b"a",
-            };
-            hash = fold(hash, kind);
-            let amounts: [Option<&Amount>; 2] = match dynamic {
-                Dynamic::Rate(_) => [None, None],
-                Dynamic::Toward { up, down, .. } => [Some(up), Some(down)],
-                Dynamic::Approach { rate, .. } => [Some(rate), None],
-            };
-            for input in dynamic.inputs() {
-                hash = fold(hash, input.as_bytes());
-            }
-            for amount in amounts.into_iter().flatten() {
-                if let Amount::Number(value) = amount {
-                    hash = fold(hash, &value.to_bits().to_le_bytes());
-                }
-            }
-        }
-        hash = fold(hash, b";");
+/// A fold written to as text, so a declaration's debug form hashes with
+/// no allocation.
+struct Fold(u64);
+
+impl std::fmt::Write for Fold {
+    fn write_str(&mut self, text: &str) -> std::fmt::Result {
+        self.0 = fold(self.0, text.as_bytes());
+        Ok(())
     }
-    hash
+}
+
+/// The declarations' fingerprint: every declared name and declaration.
+fn fingerprint(world: &World) -> u64 {
+    use std::fmt::Write as _;
+    let mut hash = Fold(0xcbf2_9ce4_8422_2325);
+    for (name, decl) in declarations(world) {
+        let _ = write!(hash, "{name}={decl:?};");
+    }
+    hash.0
 }
 
 /// `amount` compiled: a number, or the stat with its declared bounds.
@@ -150,6 +196,52 @@ fn compile_stat(world: &World, stat: &str) -> Input {
     }
 }
 
+/// `decl`'s parts compiled.
+fn compile(world: &World, name: &str, decl: &StatDecl) -> Compiled {
+    let motion = decl.dynamic.as_ref().map(|dynamic| match dynamic {
+        Dynamic::Rate(rate) => CompiledMotion::Rate(compile_stat(world, rate)),
+        Dynamic::Toward { target, up, down } => CompiledMotion::Toward {
+            target: compile_stat(world, target),
+            up: compile_amount(world, up),
+            down: compile_amount(world, down),
+        },
+        Dynamic::Approach { target, rate } => CompiledMotion::Approach {
+            target: compile_stat(world, target),
+            k: compile_amount(world, rate),
+        },
+    });
+    let from = decl.from.as_ref().map(|source| match source {
+        Source::Stat { stat, curve } => CompiledSource {
+            input: compile_stat(world, stat),
+            curve: curve.clone(),
+        },
+    });
+    let lines = decl
+        .lines
+        .iter()
+        .map(|line| {
+            let (amount, curve) = match &line.amount {
+                LineAmount::Number(value) => (Input::Number(f64::from(*value)), None),
+                LineAmount::From { stat, curve } => (compile_stat(world, stat), curve.clone()),
+            };
+            CompiledLine {
+                kind: line.kind,
+                amount,
+                curve,
+                scope: line.scope.clone(),
+            }
+        })
+        .collect();
+    Compiled {
+        id: StatId::of(name),
+        name: Box::from(name),
+        motion,
+        from,
+        lines,
+        bands: decl.bands.clone(),
+    }
+}
+
 /// Builds the table again when the declarations changed since it was
 /// built.
 pub(crate) fn ensure_table(world: &mut World) {
@@ -160,39 +252,52 @@ pub(crate) fn ensure_table(world: &mut World) {
     {
         return;
     }
-    let mut dynamics: Vec<Compiled> = Vec::new();
+    let mut stats: Vec<Compiled> = Vec::new();
     for (name, decl) in declarations(world) {
-        let Some(dynamic) = &decl.dynamic else {
-            continue;
-        };
+        let runs = decl.dynamic.is_some()
+            || decl.from.is_some()
+            || !decl.lines.is_empty()
+            || !decl.bands.is_empty();
         let id = StatId::of(name);
-        if dynamics.iter().any(|held| held.id == id) {
+        if !runs || stats.iter().any(|held| held.id == id) {
             continue;
         }
-        let motion = match dynamic {
-            Dynamic::Rate(rate) => CompiledMotion::Rate(compile_stat(world, rate)),
-            Dynamic::Toward { target, up, down } => CompiledMotion::Toward {
-                target: compile_stat(world, target),
-                up: compile_amount(world, up),
-                down: compile_amount(world, down),
-            },
-            Dynamic::Approach { target, rate } => CompiledMotion::Approach {
-                target: compile_stat(world, target),
-                k: compile_amount(world, rate),
-            },
-        };
-        dynamics.push(Compiled {
-            id,
-            name: Box::from(name),
-            motion,
-        });
+        stats.push(compile(world, name, decl));
     }
-    dynamics.sort_by_key(|compiled| compiled.id);
-    let table = SimTable {
+    stats.sort_by_key(|compiled| compiled.id);
+    // Each derived stat after a derived source it reads; a cycle the load
+    // refuses comes last as it stands.
+    let mut derived: Vec<usize> = Vec::new();
+    let mut waiting: Vec<usize> = (0..stats.len())
+        .filter(|&i| stats[i].from.is_some())
+        .collect();
+    while !waiting.is_empty() {
+        let before = waiting.len();
+        waiting.retain(|&i| {
+            let source = stats[i].from.as_ref().and_then(|from| from.input.stat());
+            let blocked = source.is_some_and(|id| {
+                stats.iter().enumerate().any(|(j, other)| {
+                    other.id == id && other.from.is_some() && !derived.contains(&j) && j != i
+                })
+            });
+            if blocked {
+                true
+            } else {
+                derived.push(i);
+                false
+            }
+        });
+        if waiting.len() == before {
+            derived.append(&mut waiting);
+        }
+    }
+    let lined = stats.iter().any(|compiled| !compiled.lines.is_empty());
+    world.insert_resource(SimTable {
         fingerprint: Some(print),
-        dynamics,
-    };
-    world.insert_resource(table);
+        stats,
+        derived,
+        lined,
+    });
 }
 
 /// World time now, when the World runs the sim clock.
@@ -207,25 +312,35 @@ fn in_process(world: &World, entity: Entity) -> bool {
         .is_some_and(|runtime| runtime.in_process == Some(entity))
 }
 
-/// `input`'s value for a holder: a number, or the stat's sums in `read`'s
-/// context finished in `f64` and clamped to the holder's bounds of it, else
-/// its declared ones.
-fn read_input(stats: &Stats, read: &Read<'_>, input: Input) -> f64 {
+/// `input`'s value for a holder whose spans are `spans`: a number, or the
+/// stat's sums in `read`'s context finished in `f64` and clamped to the
+/// holder's bounds of it, else its declared ones, over the sim's own base
+/// for a stat it simulates (a derived or a dynamic one), never its mirror.
+fn read_input(stats: &Stats, read: &Read<'_>, spans: &[HeldSpan], input: Input) -> f64 {
     match input {
         Input::Number(value) => value,
         Input::Stat { id, min, max } => {
             let (min, max) = stats
                 .bounds_id(id)
                 .map_or((min, max), |(lo, hi)| (f64::from(lo), f64::from(hi)));
-            value_f64(&stats.sums_id(id, read), min, max)
+            let sums = match spans.iter().find(|held| held.id == id) {
+                Some(held) => stats.sums_id_over(id, read, held.span.x0),
+                None => stats.sums_id(id, read),
+            };
+            value_f64(&sums, min, max)
         }
     }
 }
 
 /// `compiled`'s motion for a holder, its inputs read now and held: rates
 /// below 0 hold where a `toward` or an `approach` needs them at least 0.
-fn motion_of(stats: &Stats, read: &Read<'_>, compiled: CompiledMotion) -> Motion {
-    let value = |input| read_input(stats, read, input);
+fn motion_of(
+    stats: &Stats,
+    read: &Read<'_>,
+    spans: &[HeldSpan],
+    compiled: CompiledMotion,
+) -> Motion {
+    let value = |input| read_input(stats, read, spans, input);
     match compiled {
         CompiledMotion::Rate(rate) => Motion::Rate(value(rate)),
         CompiledMotion::Toward { target, up, down } => Motion::Toward {
@@ -238,6 +353,31 @@ fn motion_of(stats: &Stats, read: &Read<'_>, compiled: CompiledMotion) -> Motion
             k: value(k).max(0.0),
         },
     }
+}
+
+/// `curve` at `x` in `f64`, as [`Curve::at`] reads it: linear between the
+/// points around `x`, the end points' `y` outside them; `x` itself when
+/// the World's data has no such curve.
+fn curve_at(world: &World, curve: &DataRef<Curve>, x: f64) -> f64 {
+    let found = match world.get_resource::<DataRegistry>() {
+        Some(data) => curve.resolve(data),
+        None => curve.as_inline(),
+    };
+    let Some(curve) = found else {
+        return x;
+    };
+    let points = curve.points();
+    let (first, last) = (points[0], points[points.len() - 1]);
+    if x.is_nan() || x <= f64::from(first.0) {
+        return f64::from(first.1);
+    }
+    if x >= f64::from(last.0) {
+        return f64::from(last.1);
+    }
+    let after = points.partition_point(|point| f64::from(point.0) <= x);
+    let (a, b) = (points[after - 1], points[after]);
+    let t = (x - f64::from(a.0)) / (f64::from(b.0) - f64::from(a.0));
+    f64::from(a.1) + (f64::from(b.1) - f64::from(a.1)) * t
 }
 
 /// The seed a holder starts with: its save ID when the World names it,
@@ -289,11 +429,13 @@ fn run_event(world: &mut World, entity: Entity, t: u64, delta: Option<(StatId, f
         }
     }
     reconcile_statuses(world, entity, t);
+    derive(world, entity, t);
     let mut waits = false;
     let mut rounds = 0;
     loop {
         let work = status_work(world, entity, t);
-        if work.is_empty() {
+        let flips = band_flips(world, entity);
+        if work.is_empty() && flips.is_empty() {
             break;
         }
         if rounds == CHAIN {
@@ -301,10 +443,14 @@ fn run_event(world: &mut World, entity: Entity, t: u64, delta: Option<(StatId, f
             break;
         }
         run_work(world, entity, &work);
+        run_flips(world, entity, t, &flips);
         reconcile_statuses(world, entity, t);
+        derive(world, entity, t);
         rounds += 1;
     }
     refresh_statuses(world, entity, t);
+    place_declared(world, entity);
+    derive(world, entity, t);
     let mut state = std::mem::take(world.get_mut::<SimState>(entity).unwrap());
     refresh_spans(world, entity, &mut state, t);
     if let Some(stats) = world.get_mut::<Stats>(entity) {
@@ -531,6 +677,41 @@ fn next_event(world: &World, entity: Entity, state: &SimState, t: u64) -> u64 {
         .unwrap_or(NEVER);
     let effects = world.get::<Effects>(entity);
     let mut grid = false;
+    // A dynamic stat's bands flip where its span crosses their levels; a
+    // derived value moves only at events. A dynamic stat whose input moves
+    // between events is coupled and resamples on the grid.
+    if let Some(table) = world.get_resource::<SimTable>() {
+        for held in &state.spans {
+            let Some(compiled) = table.find(held.id) else {
+                continue;
+            };
+            let Some(motion) = compiled.motion else {
+                continue;
+            };
+            let mask = state.band_mask(held.id);
+            for (band, spec) in compiled.bands.iter().enumerate() {
+                let crossing = if mask & (1 << band) != 0 {
+                    held.span
+                        .crossing(f64::from(spec.exit_level()), spec.below, true)
+                } else {
+                    held.span
+                        .crossing(f64::from(spec.level), !spec.below, false)
+                };
+                if let Some(at) = crossing {
+                    next = next.min(at);
+                }
+            }
+            if motion
+                .inputs()
+                .into_iter()
+                .flatten()
+                .filter_map(Input::stat)
+                .any(|input| moves(table, state, input, 0))
+            {
+                grid = true;
+            }
+        }
+    }
     for status in &state.statuses {
         if let Some((at, _)) = status.span.limit() {
             next = next.min(at);
@@ -577,10 +758,11 @@ fn next_event(world: &World, entity: Entity, state: &SimState, t: u64) -> u64 {
     next
 }
 
-/// `state`'s spans brought to the table and the holder's [`Stats`] at `t`:
-/// each kept span's motion read again from its inputs, a span dropped whose
-/// stat or dynamic left, one started at the stat's base for each dynamic
-/// stat the holder has without one.
+/// `state`'s dynamic spans brought to the table and the holder's [`Stats`]
+/// at `t`: each kept span's motion read again from its inputs, derived
+/// values as they stand, a span dropped whose stat or parts left, one
+/// started at the stat's base for each dynamic stat the holder has without
+/// one.
 fn refresh_spans(world: &World, entity: Entity, state: &mut SimState, t: u64) {
     let (Some(table), Some(stats)) = (world.get_resource::<SimTable>(), world.get::<Stats>(entity))
     else {
@@ -596,6 +778,17 @@ fn refresh_spans(world: &World, entity: Entity, state: &mut SimState, t: u64) {
                 (f64::from(lo), f64::from(hi))
             })
     };
+    // Every motion read first, from the spans and derived values as they
+    // stand, so no span reads another's new anchor.
+    let motions: Vec<(StatId, Motion)> = table
+        .stats
+        .iter()
+        .filter(|compiled| stats.base_id(compiled.id).is_some())
+        .filter_map(|compiled| {
+            let motion = compiled.motion?;
+            Some((compiled.id, motion_of(stats, &read, &state.spans, motion)))
+        })
+        .collect();
     state.spans.retain_mut(|held| {
         let Some(compiled) = table.find(held.id) else {
             return false;
@@ -603,23 +796,27 @@ fn refresh_spans(world: &World, entity: Entity, state: &mut SimState, t: u64) {
         if stats.base_id(held.id).is_none() {
             return false;
         }
-        let (min, max) = bounds(held.id);
-        let motion = motion_of(stats, &read, compiled.motion);
-        held.span = Span::new(held.span.x0, t, motion, min, max);
-        true
+        match motions.iter().find(|(id, _)| *id == held.id) {
+            Some(&(_, motion)) => {
+                let (min, max) = bounds(held.id);
+                held.span = Span::new(held.span.x0, t, motion, min, max);
+                true
+            }
+            None => compiled.from.is_some(),
+        }
     });
     let mut started = false;
-    for compiled in &table.dynamics {
-        let Some(base) = stats.base_id(compiled.id) else {
-            continue;
-        };
-        if state.spans.iter().any(|held| held.id == compiled.id) {
+    for &(id, motion) in &motions {
+        if state.spans.iter().any(|held| held.id == id) {
             continue;
         }
-        let (min, max) = bounds(compiled.id);
-        let motion = motion_of(stats, &read, compiled.motion);
+        let Some(compiled) = table.find(id) else {
+            continue;
+        };
+        let base = stats.base_id(id).unwrap_or_default();
+        let (min, max) = bounds(id);
         state.spans.push(HeldSpan {
-            id: compiled.id,
+            id,
             name: compiled.name.clone(),
             span: Span::new(f64::from(base), t, motion, min, max),
         });
@@ -628,6 +825,389 @@ fn refresh_spans(world: &World, entity: Entity, state: &mut SimState, t: u64) {
     if started {
         state.spans.sort_by_key(|held| held.id);
     }
+}
+
+/// `entity`'s derived values at `t` (redo 8.9): each derived stat it has,
+/// in the table's order, its source read in its context now through its
+/// curve, held as a span that does not move until its next event.
+fn derive(world: &mut World, entity: Entity, t: u64) {
+    let derived: Vec<(StatId, Box<str>, f64, f64, f64)> = {
+        let (Some(table), Some(stats), Some(state)) = (
+            world.get_resource::<SimTable>(),
+            world.get::<Stats>(entity),
+            world.get::<SimState>(entity),
+        ) else {
+            return;
+        };
+        if table.derived.is_empty() {
+            return;
+        }
+        let tags = world.get::<Tags>(entity);
+        let read = Read::new(&[]).holder(tags);
+        let mut spans = state.spans.clone();
+        let mut out = Vec::new();
+        for &i in &table.derived {
+            let compiled = &table.stats[i];
+            let Some(source) = &compiled.from else {
+                continue;
+            };
+            if stats.base_id(compiled.id).is_none() {
+                continue;
+            }
+            let raw = read_input(stats, &read, &spans, source.input);
+            let value = source
+                .curve
+                .as_ref()
+                .map_or(raw, |curve| curve_at(world, curve, raw));
+            let (min, max) = stats
+                .bounds_id(compiled.id)
+                .map_or((f64::NEG_INFINITY, f64::INFINITY), |(lo, hi)| {
+                    (f64::from(lo), f64::from(hi))
+                });
+            let span = Span::new(value, t, Motion::Rate(0.0), min, max);
+            match spans.iter_mut().find(|held| held.id == compiled.id) {
+                Some(held) => held.span = span,
+                None => spans.push(HeldSpan {
+                    id: compiled.id,
+                    name: compiled.name.clone(),
+                    span,
+                }),
+            }
+            out.push((compiled.id, compiled.name.clone(), span.x0, min, max));
+        }
+        out
+    };
+    let Some(state) = world.get_mut::<SimState>(entity) else {
+        return;
+    };
+    let mut started = false;
+    for (id, name, x, min, max) in derived {
+        let span = Span::new(x, t, Motion::Rate(0.0), min, max);
+        if let Some(held) = state.spans.iter_mut().find(|held| held.id == id) {
+            held.span = span;
+        } else {
+            state.spans.push(HeldSpan { id, name, span });
+            started = true;
+        }
+    }
+    if started {
+        state.spans.sort_by_key(|held| held.id);
+    }
+}
+
+/// `entity`'s declared lines placed again (redo 8.9): each line a `stats`
+/// entry declares on a stat the holder has, under the source `stat`, its
+/// amount read now.
+fn place_declared(world: &mut World, entity: Entity) {
+    let lines: Vec<(Box<str>, Line)> = {
+        let (Some(table), Some(stats), Some(state)) = (
+            world.get_resource::<SimTable>(),
+            world.get::<Stats>(entity),
+            world.get::<SimState>(entity),
+        ) else {
+            return;
+        };
+        if !table.lined {
+            return;
+        }
+        let tags = world.get::<Tags>(entity);
+        let read = Read::new(&[]).holder(tags);
+        let mut out = Vec::new();
+        for compiled in table
+            .stats
+            .iter()
+            .filter(|compiled| !compiled.lines.is_empty())
+        {
+            if stats.base_id(compiled.id).is_none() {
+                continue;
+            }
+            for line in &compiled.lines {
+                let raw = read_input(stats, &read, &state.spans, line.amount);
+                let amount = line
+                    .curve
+                    .as_ref()
+                    .map_or(raw, |curve| curve_at(world, curve, raw));
+                let value = amount.clamp(-f64::from(f32::MAX), f64::from(f32::MAX)) as f32;
+                if let Ok(placed) = Line::scoped(line.kind.modifier(value), line.scope.clone()) {
+                    out.push((compiled.name.clone(), placed));
+                }
+            }
+        }
+        out
+    };
+    if let Some(stats) = world.get_mut::<Stats>(entity) {
+        stats.remove_modifiers(DECLARED);
+        for (stat, line) in lines {
+            stats.add_line(&stat, DECLARED, line);
+        }
+    }
+}
+
+/// A stat band's flip at an event: the stat, the band and whether it
+/// enters.
+#[derive(Debug, Clone, Copy)]
+struct Flip {
+    id: StatId,
+    band: usize,
+    enter: bool,
+}
+
+/// Whether `x` passes `band`'s level into it: at or past it, by a hair's
+/// tolerance for a crossing's rounding.
+fn enters(x: f64, band: &StatBand) -> bool {
+    let level = f64::from(band.level);
+    let hair = 1e-9 * level.abs().max(1.0);
+    if band.below {
+        x <= level + hair
+    } else {
+        x >= level - hair
+    }
+}
+
+/// Whether `x` lies past `band`'s level and gap, out of it.
+fn leaves(x: f64, band: &StatBand) -> bool {
+    let exit = f64::from(band.exit_level());
+    if band.below { x > exit } else { x < exit }
+}
+
+/// The stat bands `entity`'s values flip at its event: each band left, then
+/// each entered, by stat.
+fn band_flips(world: &World, entity: Entity) -> Vec<Flip> {
+    let (Some(table), Some(state)) = (
+        world.get_resource::<SimTable>(),
+        world.get::<SimState>(entity),
+    ) else {
+        return Vec::new();
+    };
+    let mut flips = Vec::new();
+    for held in &state.spans {
+        let Some(compiled) = table.find(held.id) else {
+            continue;
+        };
+        if compiled.bands.is_empty() {
+            continue;
+        }
+        let mask = state.band_mask(held.id);
+        let x = held.span.x0;
+        for (band, spec) in compiled.bands.iter().enumerate() {
+            if mask & (1 << band) != 0 && leaves(x, spec) {
+                flips.push(Flip {
+                    id: held.id,
+                    band,
+                    enter: false,
+                });
+            }
+        }
+        for (band, spec) in compiled.bands.iter().enumerate() {
+            if mask & (1 << band) == 0 && enters(x, spec) {
+                flips.push(Flip {
+                    id: held.id,
+                    band,
+                    enter: true,
+                });
+            }
+        }
+    }
+    flips
+}
+
+/// The source a stat's chain's deepest held band puts its lines under.
+fn chain_source(name: &str, below: bool) -> String {
+    format!("band:{name}:{}", if below { "below" } else { "above" })
+}
+
+/// Runs `flips` on `entity` at `t`: each band's membership, its tags, its
+/// chain's lines (the deepest held band's), its outputs as sim outputs and
+/// a `wake`'s record.
+fn run_flips(world: &mut World, entity: Entity, t: u64, flips: &[Flip]) {
+    for flip in flips {
+        let Some((name, bands)) = world
+            .get_resource::<SimTable>()
+            .and_then(|table| table.find(flip.id))
+            .map(|compiled| (compiled.name.clone(), compiled.bands.clone()))
+        else {
+            continue;
+        };
+        let spec = &bands[flip.band];
+        let mask = {
+            let Some(state) = world.get_mut::<SimState>(entity) else {
+                return;
+            };
+            let mask = state.band_mask(flip.id);
+            let mask = if flip.enter {
+                mask | (1 << flip.band)
+            } else {
+                mask & !(1 << flip.band)
+            };
+            state.set_band_mask(flip.id, mask);
+            mask
+        };
+        for tag in &spec.grant {
+            if flip.enter {
+                grant_tag(world, entity, tag);
+            } else {
+                release_tag(world, entity, tag);
+            }
+        }
+        // The chain's deepest held band: below, the lowest; above, the
+        // highest.
+        let deepest = bands
+            .iter()
+            .enumerate()
+            .filter(|(band, other)| other.below == spec.below && mask & (1 << band) != 0)
+            .min_by(|(_, a), (_, b)| {
+                let order = a.level.total_cmp(&b.level);
+                if spec.below { order } else { order.reverse() }
+            })
+            .map(|(band, _)| band);
+        let source = chain_source(&name, spec.below);
+        if let Some(stats) = world.get_mut::<Stats>(entity) {
+            stats.remove_modifiers(&source);
+            if let Some(band) = deepest {
+                for (stat, line) in &bands[band].lines {
+                    stats.add_line(stat, &source, line.clone());
+                }
+            }
+        }
+        let outputs = if flip.enter { &spec.enter } else { &spec.exit };
+        crate::sim::outputs::run(world, entity, outputs);
+        if flip.enter
+            && spec.interrupt == Some(Interrupt::Wake)
+            && let Some(runtime) = world.get_resource_mut::<SimRuntime>()
+        {
+            runtime.woke.push((entity, t));
+        }
+    }
+}
+
+/// Grants `tag` to `entity` for one of its stat bands: into its [`Tags`]
+/// when no band of its grants it yet and it did not carry it.
+fn grant_tag(world: &mut World, entity: Entity, tag: &str) {
+    let carried = world
+        .get::<Tags>(entity)
+        .is_some_and(|tags| tags.iter().any(|name| name == tag));
+    let Some(state) = world.get_mut::<SimState>(entity) else {
+        return;
+    };
+    match state
+        .granted
+        .binary_search_by(|row| row.tag.as_str().cmp(tag))
+    {
+        Ok(at) => state.granted[at].owners += 1,
+        Err(at) => state.granted.insert(
+            at,
+            GrantRow {
+                tag: tag.to_owned(),
+                owners: 1,
+                prior: carried,
+            },
+        ),
+    }
+    if !carried {
+        if !world.has::<Tags>(entity) {
+            world.insert(entity, Tags::default());
+        }
+        if let Some(tags) = world.get_mut::<Tags>(entity) {
+            tags.insert(tag.to_owned());
+        }
+    }
+}
+
+/// Gives back one stat band's grant of `tag`: it leaves when no band of
+/// `entity`'s grants it and it did not carry it before.
+fn release_tag(world: &mut World, entity: Entity, tag: &str) {
+    let Some(state) = world.get_mut::<SimState>(entity) else {
+        return;
+    };
+    let Ok(at) = state
+        .granted
+        .binary_search_by(|row| row.tag.as_str().cmp(tag))
+    else {
+        return;
+    };
+    let row = &mut state.granted[at];
+    row.owners = row.owners.saturating_sub(1);
+    if row.owners > 0 {
+        return;
+    }
+    let prior = row.prior;
+    state.granted.remove(at);
+    if !prior && let Some(tags) = world.get_mut::<Tags>(entity) {
+        tags.remove(tag);
+    }
+}
+
+/// Whether the value of the stat whose ID is `id` moves between `state`'s
+/// events: a dynamic span still moving, a derived value whose source moves,
+/// a stat whose declared lines read a moving value.
+fn moves(table: &SimTable, state: &SimState, id: StatId, depth: u8) -> bool {
+    if depth > 16 {
+        return false;
+    }
+    let Some(compiled) = table.find(id) else {
+        return false;
+    };
+    if compiled.motion.is_some() {
+        return state.span_of(id).is_some_and(Span::moving);
+    }
+    if let Some(source) = compiled.from.as_ref().and_then(|from| from.input.stat())
+        && moves(table, state, source, depth + 1)
+    {
+        return true;
+    }
+    compiled.lines.iter().any(|line| {
+        line.amount
+            .stat()
+            .is_some_and(|source| moves(table, state, source, depth + 1))
+    })
+}
+
+/// `name`'s value for `entity` as its events read it now, in its context:
+/// what `explain rate` lists.
+pub(crate) fn input_value(
+    world: &World,
+    entity: Entity,
+    state: &SimState,
+    stats: &Stats,
+    read: &Read<'_>,
+    name: &str,
+) -> f64 {
+    let _ = entity;
+    let input = compile_stat(world, name);
+    read_input(stats, read, &state.spans, input)
+}
+
+/// The bands of `state`'s stat whose ID is `id`: each band's index, level,
+/// side and membership, and the world time its span flips it ([`NEVER`]
+/// for a span that does not reach it).
+pub(crate) fn bands_ahead(
+    world: &World,
+    state: &SimState,
+    id: StatId,
+) -> Vec<(usize, f64, bool, bool, u64)> {
+    let (Some(table), Some(span)) = (world.get_resource::<SimTable>(), state.span_of(id)) else {
+        return Vec::new();
+    };
+    let Some(compiled) = table.find(id) else {
+        return Vec::new();
+    };
+    let mask = state.band_mask(id);
+    compiled
+        .bands
+        .iter()
+        .enumerate()
+        .map(|(band, spec)| {
+            let held = mask & (1 << band) != 0;
+            let (level, at) = if held {
+                let exit = f64::from(spec.exit_level());
+                (exit, span.crossing(exit, spec.below, true))
+            } else {
+                let level = f64::from(spec.level);
+                (level, span.crossing(level, !spec.below, false))
+            };
+            (band, level, spec.below, held, at.unwrap_or(NEVER))
+        })
+        .collect()
 }
 
 /// The world time the sim acts on `entity` at: its event's while it is in

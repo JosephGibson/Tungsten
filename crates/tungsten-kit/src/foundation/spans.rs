@@ -245,6 +245,16 @@ impl StatusSpan {
     }
 }
 
+/// A tag a holder's stat bands granted (redo 8.9): how many held bands
+/// grant it, and whether the holder carried it before the first did.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct GrantRow {
+    pub(crate) tag: String,
+    pub(crate) owners: u32,
+    pub(crate) prior: bool,
+}
+
 /// A simulated holder's state (redo 8.9): each dynamic stat's span, keyed
 /// by [`StatId`]; the world time of its next event and of its pending
 /// change, the input change the set's code marked and the pass has not
@@ -284,6 +294,11 @@ pub struct SimState {
     pub(crate) spans: Vec<HeldSpan>,
     /// Its sim statuses' spans, by serial.
     pub(crate) statuses: Vec<StatusSpan>,
+    /// Each banded stat's held bands, a bit by band, by ID: a value inside
+    /// a gap does not tell them.
+    pub(crate) bands: Vec<(StatId, u8)>,
+    /// The tags its stat bands granted, by tag.
+    pub(crate) granted: Vec<GrantRow>,
     /// The world time of its next event; [`NEVER`] for none.
     pub(crate) next: u64,
     /// The world time of its earliest input change not yet processed.
@@ -425,6 +440,31 @@ impl SimState {
             .map(|at| &mut self.statuses[at])
     }
 
+    /// Whether it holds band `band` of `stat`.
+    #[must_use]
+    pub fn holds_band(&self, stat: &str, band: usize) -> bool {
+        band < 8 && self.band_mask(StatId::of(stat)) & (1 << band) != 0
+    }
+
+    /// The held bands of the stat whose ID is `id`, a bit by band.
+    pub(crate) fn band_mask(&self, id: StatId) -> u8 {
+        self.bands
+            .binary_search_by_key(&id, |&(held, _)| held)
+            .map_or(0, |at| self.bands[at].1)
+    }
+
+    /// Sets the held bands of the stat whose ID is `id`.
+    pub(crate) fn set_band_mask(&mut self, id: StatId, mask: u8) {
+        match self.bands.binary_search_by_key(&id, |&(held, _)| held) {
+            Ok(at) if mask == 0 => {
+                self.bands.remove(at);
+            }
+            Ok(at) => self.bands[at].1 = mask,
+            Err(_) if mask == 0 => {}
+            Err(at) => self.bands.insert(at, (id, mask)),
+        }
+    }
+
     /// The span of the stat whose ID is `id`.
     pub(crate) fn span_of(&self, id: StatId) -> Option<&Span> {
         self.spans
@@ -564,6 +604,10 @@ struct SimStateSave {
     spans: Vec<SpanSave>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     statuses: Vec<StatusSave>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    bands: Vec<(String, u8)>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    granted: Vec<GrantRow>,
     #[serde(default)]
     next: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -577,7 +621,20 @@ struct SimStateSave {
 impl From<SimState> for SimStateSave {
     fn from(state: SimState) -> Self {
         let bound = |value: f64| value.is_finite().then_some(value);
+        let bands = state
+            .bands
+            .iter()
+            .filter_map(|&(id, mask)| {
+                state
+                    .spans
+                    .iter()
+                    .find(|held| held.id == id)
+                    .map(|held| (held.name.to_string(), mask))
+            })
+            .collect();
         Self {
+            bands,
+            granted: state.granted,
             phase: state.phase,
             started: state.started,
             spans: state
@@ -721,11 +778,24 @@ impl TryFrom<SimStateSave> for SimState {
         {
             return Err("statuses: an instance comes twice".to_string());
         }
+        let mut bands: Vec<(StatId, u8)> = Vec::with_capacity(save.bands.len());
+        for (stat, mask) in save.bands {
+            let id = StatId::of(&stat);
+            if !spans.iter().any(|held| held.id == id) {
+                return Err(format!("bands: `{stat}` has no span"));
+            }
+            bands.push((id, mask));
+        }
+        bands.sort_by_key(|&(id, _)| id);
+        let mut granted = save.granted;
+        granted.sort_by(|a, b| a.tag.cmp(&b.tag));
         Ok(Self {
             phase: save.phase,
             started: save.started,
             spans,
             statuses,
+            bands,
+            granted,
             next: save.next.unwrap_or(NEVER),
             pending: save.pending,
             seed: save.seed,

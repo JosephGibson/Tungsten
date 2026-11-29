@@ -582,7 +582,7 @@ fn a_world_without_holders_or_the_plugin_runs_nothing() {
     steps(&mut world, &mut schedule, 5);
     assert_eq!(now(&world), 4_000);
     assert_eq!(world.resource::<SimTable>().fingerprint, None);
-    assert!(world.resource::<SimTable>().dynamics.is_empty());
+    assert!(world.resource::<SimTable>().stats.is_empty());
     // A holder whose stats hold no dynamic stat: started, nothing ahead.
     let plain = holder(&mut world, &[("mana_max", 1.0)]);
     step(&mut world, &mut schedule);
@@ -1007,4 +1007,336 @@ fn an_end_effect_on_a_deferred_holder_keeps_the_outputs_its_settling_runs() {
     jump(&mut world, later);
     assert!(crate::end_effect_serial(&mut world, entity, mark));
     assert!(serial_of(&world, entity, "rising").is_some());
+}
+
+/// Inserts `declared` as the `stats` entry `id`, beside the tests' own.
+fn declare_more(world: &mut World, id: &str, declared: Value) {
+    let list: StatBoundsList = serde_json::from_value(declared).unwrap();
+    world.resource_mut::<DataRegistry>().insert(id, list);
+}
+
+/// Inserts a curve as the `curves` entry `id`.
+fn curve(world: &mut World, id: &str, points: &[(f32, f32)]) {
+    world
+        .resource_mut::<DataRegistry>()
+        .insert(id, Curve::new(points.iter().copied()));
+}
+
+fn base(world: &World, entity: Entity, stat: &str) -> Option<f32> {
+    world.get::<Stats>(entity).unwrap().base(stat)
+}
+
+#[test]
+fn a_derived_stat_follows_its_source_through_a_curve_at_each_event() {
+    let (mut world, mut schedule) = rig();
+    curve(&mut world, "feel", &[(0.0, 0.0), (1.0, 10.0)]);
+    declare_more(
+        &mut world,
+        "derived",
+        json!({
+            "felt": { "from": { "stat": "warmth", "curve": "feel" } },
+            "doubled": { "from": { "stat": "felt" } },
+            "warmth_up": {}
+        }),
+    );
+    let entity = holder(
+        &mut world,
+        &[
+            ("warmth", 0.0),
+            ("warmth_target", 1.0),
+            ("warmth_fall", 1.0),
+            ("felt", 0.0),
+            ("doubled", 0.0),
+        ],
+    );
+    step(&mut world, &mut schedule);
+    // At its start: the source's value through the curve, and a derived
+    // stat of a derived one after it.
+    assert_eq!(value(&world, entity, "felt"), 0.0);
+    // Held between events while its source moves: warmth rises 0.5 an hour.
+    until(&mut world, &mut schedule, HOUR);
+    assert_eq!(value(&world, entity, "felt"), 0.0, "held until an event");
+    // An event reads it again: here, a change the game marks.
+    changed(&mut world, entity);
+    step(&mut world, &mut schedule);
+    assert_eq!(value(&world, entity, "felt"), 5.0);
+    assert_eq!(value(&world, entity, "doubled"), 5.0);
+    assert_eq!(base(&world, entity, "felt"), Some(5.0), "mirrored");
+    // Warmth reaches its target at 2 h, an event of its own.
+    until(&mut world, &mut schedule, 2 * HOUR + 1_000);
+    assert_eq!(value(&world, entity, "felt"), 10.0);
+    assert_eq!(base(&world, entity, "doubled"), Some(10.0));
+}
+
+#[test]
+fn a_declared_lines_amount_reads_its_stat_through_a_curve() {
+    let (mut world, mut schedule) = rig();
+    curve(&mut world, "limp_speed", &[(0.0, -1.0), (1.0, 0.0)]);
+    declare_more(
+        &mut world,
+        "moving",
+        json!({
+            "move_speed": { "lines": [{ "modifier": { "pct": { "from": "moving", "curve": "limp_speed" } } }] },
+            "moving": {}
+        }),
+    );
+    let entity = holder(&mut world, &[("move_speed", 100.0), ("moving", 0.5)]);
+    let plain = world.spawn_with((stats(&[("move_speed", 100.0), ("moving", 0.5)]),));
+    step(&mut world, &mut schedule);
+    // Half able: -50 % through the curve, under the source `stat`.
+    let speed = |world: &World, entity| world.get::<Stats>(entity).unwrap().get("move_speed");
+    assert_eq!(speed(&world, entity), Some(50.0));
+    assert!(
+        world
+            .get::<Stats>(entity)
+            .unwrap()
+            .lines_on("move_speed")
+            .any(|line| line.source() == "stat")
+    );
+    assert_eq!(speed(&world, plain), Some(100.0), "a sim holder's alone");
+    // Its amount read again at the holder's next event.
+    world
+        .get_mut::<Stats>(entity)
+        .unwrap()
+        .set_base("moving", 1.0);
+    changed(&mut world, entity);
+    step(&mut world, &mut schedule);
+    assert_eq!(speed(&world, entity), Some(100.0));
+}
+
+#[test]
+fn a_coupled_stat_resamples_on_the_grid_at_its_holders_phase() {
+    let (mut world, mut schedule) = rig();
+    curve(&mut world, "room_to_body", &[(0.0, 30.0), (20.0, 40.0)]);
+    declare_more(
+        &mut world,
+        "coupled",
+        json!({
+            "room": { "min": -50, "max": 50, "rate": "room_rate" },
+            "room_rate": {}
+        }),
+    );
+    // body_target, the tests' own, derived here from the warming room.
+    declare_more(
+        &mut world,
+        "a_target",
+        json!({ "body_target": { "from": { "stat": "room", "curve": "room_to_body" } } }),
+    );
+    let pairs = [
+        ("body", 36.0),
+        ("body_target", 36.0),
+        ("room", 5.0),
+        ("room_rate", 2.0),
+    ];
+    let early = world.spawn_with((stats(&pairs), SimState::new().with_phase(0.0)));
+    let late = world.spawn_with((stats(&pairs), SimState::new().with_phase(7.0)));
+    step(&mut world, &mut schedule);
+    let minute = 60_000;
+    let mut seen = [Vec::new(), Vec::new()];
+    while now(&world) < 40 * minute {
+        for (i, entity) in [early, late].into_iter().enumerate() {
+            if let Some(next) = state(&world, entity).next_event()
+                && seen[i].last() != Some(&next)
+            {
+                seen[i].push(next);
+            }
+        }
+        step(&mut world, &mut schedule);
+    }
+    assert_eq!(seen[0], [15, 30, 45].map(|m| m * minute));
+    assert_eq!(seen[1], [7, 22, 37, 52].map(|m| m * minute));
+    // At each point the target reads the room then: 5 + 2 × 37/60.
+    let target = *state(&world, late)
+        .span_of(StatId::of("body_target"))
+        .unwrap();
+    let room = 5.0 + 2.0 * 37.0 / 60.0;
+    assert_eq!(target.t0, 37 * minute);
+    assert!(
+        (target.x0 - (30.0 + room / 2.0)).abs() < 1e-9,
+        "{}",
+        target.x0
+    );
+}
+
+#[test]
+fn a_band_enters_and_leaves_across_its_gap_and_grants_while_held() {
+    let (mut world, mut schedule) = rig();
+    declare_more(
+        &mut world,
+        "banded",
+        json!({ "food": { "min": 0, "max": 1, "rate": "food_rate", "bands": [
+            { "below": 0.3, "gap": 0.1, "grant": ["status.cold"] }
+        ] } }),
+    );
+    let entity = holder(&mut world, &[("food", 1.0), ("food_rate", -0.5)]);
+    step(&mut world, &mut schedule);
+    let cold = |world: &World| {
+        world
+            .get::<Tags>(entity)
+            .is_some_and(|tags| tags.has("status.cold"))
+    };
+    // 0.3 at 1.4 h: entered, granted.
+    let enter = 14 * HOUR / 10;
+    until(&mut world, &mut schedule, enter - 1_000);
+    assert!(!cold(&world));
+    step(&mut world, &mut schedule);
+    assert!(cold(&world) && state(&world, entity).holds_band("food", 0));
+    // Rising again: held through its gap to 0.4, left past it.
+    world
+        .get_mut::<Stats>(entity)
+        .unwrap()
+        .add_modifier("food_rate", "meal", Modifier::Add(1.0));
+    changed(&mut world, entity);
+    let turned = now(&world);
+    step(&mut world, &mut schedule);
+    let span = *state(&world, entity).span_of(StatId::of("food")).unwrap();
+    assert_eq!(span.motion, Motion::Rate(0.5));
+    // The band's level and gap in `f32`, as data gives them.
+    let leave = span
+        .crossing(f64::from(0.3_f32 + 0.1_f32), true, true)
+        .unwrap();
+    assert_eq!(state(&world, entity).next_event(), Some(leave));
+    until(&mut world, &mut schedule, leave - 1_000);
+    assert!(cold(&world), "inside its gap");
+    until(&mut world, &mut schedule, leave);
+    assert!(!cold(&world) && !state(&world, entity).holds_band("food", 0));
+    assert!(leave > turned + HOUR / 5 - 2_000);
+}
+
+#[test]
+fn only_the_deepest_held_band_of_a_chain_holds_its_lines() {
+    let (mut world, mut schedule) = rig();
+    declare_more(
+        &mut world,
+        "chained",
+        json!({
+            "food": { "min": 0, "max": 1, "rate": "food_rate", "bands": [
+                { "below": 0.5, "lines": [{ "stat": "mood", "modifier": { "add": -1 } }] },
+                { "below": 0.3, "lines": [{ "stat": "mood", "modifier": { "add": -2 } }] },
+                { "below": 0.1, "lines": [{ "stat": "mood", "modifier": { "add": -3 } }] }
+            ] },
+            "mood": {}
+        }),
+    );
+    let entity = holder(
+        &mut world,
+        &[("food", 1.0), ("food_rate", -1.0), ("mood", 0.0)],
+    );
+    step(&mut world, &mut schedule);
+    let mood = |world: &World| world.get::<Stats>(entity).unwrap().get("mood").unwrap();
+    until(&mut world, &mut schedule, 6 * HOUR / 10);
+    assert_eq!(mood(&world), -1.0);
+    until(&mut world, &mut schedule, 8 * HOUR / 10);
+    assert_eq!(mood(&world), -2.0, "the deeper band's, not both");
+    assert!(state(&world, entity).holds_band("food", 0));
+    until(&mut world, &mut schedule, 95 * HOUR / 100);
+    assert_eq!(mood(&world), -3.0);
+    // Back up past every level: no line left.
+    world
+        .get_mut::<Stats>(entity)
+        .unwrap()
+        .add_modifier("food_rate", "feast", Modifier::Add(11.0));
+    changed(&mut world, entity);
+    until(&mut world, &mut schedule, 95 * HOUR / 100 + HOUR / 10);
+    assert_eq!(mood(&world), 0.0);
+}
+
+#[test]
+fn band_outputs_chain_eight_deep_and_the_rest_wait_a_millisecond() {
+    let (mut world, mut schedule) = rig();
+    let ladder = |stat: &str, last: Value| -> Vec<Value> {
+        (0..8)
+            .map(|i| {
+                let mut enter = vec![json!({ "delta": { "stat": stat, "amount": -1 } })];
+                if i == 7 && !last.is_null() {
+                    enter.push(last.clone());
+                }
+                json!({ "below": 9 - i, "enter": enter })
+            })
+            .collect()
+    };
+    declare_more(
+        &mut world,
+        "ladders",
+        json!({
+            "x": { "min": -20, "max": 20, "rate": "x_rate",
+                   "bands": ladder("x", json!({ "delta": { "stat": "y", "amount": -1 } })) },
+            "x_rate": {},
+            "y": { "min": -20, "max": 20, "rate": "y_rate", "bands": ladder("y", Value::Null) },
+            "y_rate": {}
+        }),
+    );
+    let entity = holder(
+        &mut world,
+        &[("x", 9.5), ("x_rate", -1.0), ("y", 9.5), ("y_rate", 0.0)],
+    );
+    step(&mut world, &mut schedule);
+    // x reaches 9 at 0.5 h: eight rounds at that time, each band's delta
+    // taking it past the next, the last pushing y past its first.
+    let crossing = HOUR / 2;
+    until(&mut world, &mut schedule, crossing);
+    let held = |world: &World, stat: &str| {
+        (0..8)
+            .filter(|&band| state(world, entity).holds_band(stat, band))
+            .count()
+    };
+    assert_eq!(held(&world, "x"), 8, "eight rounds at the crossing");
+    assert_eq!(held(&world, "y"), 0, "the ninth waits");
+    assert_eq!(state(&world, entity).pending(), Some(crossing + 1));
+    assert!(world.resource::<SimRuntime>().warned, "logged once");
+    // A millisecond on, y's ladder runs its own eight.
+    step(&mut world, &mut schedule);
+    assert_eq!(held(&world, "y"), 8);
+    let y = state(&world, entity).value("y", now(&world)).unwrap();
+    assert_eq!(y, 0.5);
+}
+
+#[test]
+fn band_memberships_inside_a_gap_survive_a_save() {
+    let declared = json!({ "food": { "min": 0, "max": 1, "rate": "food_rate", "bands": [
+        { "below": 0.3, "gap": 0.2, "grant": ["status.cold"] }
+    ] } });
+    let (mut world, mut schedule) = rig();
+    declare_more(&mut world, "banded", declared.clone());
+    let entity = holder(&mut world, &[("food", 0.5), ("food_rate", -1.0)]);
+    step(&mut world, &mut schedule);
+    until(&mut world, &mut schedule, HOUR / 4);
+    assert!(state(&world, entity).holds_band("food", 0));
+    // Rising to 0.4 by 0.45 h: inside the gap, held.
+    world
+        .get_mut::<Stats>(entity)
+        .unwrap()
+        .add_modifier("food_rate", "meal", Modifier::Add(2.0));
+    changed(&mut world, entity);
+    until(&mut world, &mut schedule, 45 * HOUR / 100);
+    let x = state(&world, entity).value("food", now(&world)).unwrap();
+    assert!(x > 0.3 && x < 0.5, "{x}");
+    assert!(state(&world, entity).holds_band("food", 0));
+    // A save and a load: the membership and its grant kept, though the
+    // value alone would not tell them.
+    let clock = serde_json::to_string(world.resource::<SimClock>()).unwrap();
+    let held = serde_json::to_string(state(&world, entity)).unwrap();
+    let kept = serde_json::to_string(world.get::<Stats>(entity).unwrap()).unwrap();
+    let tags = world.get::<Tags>(entity).unwrap().clone();
+    let (mut loaded, mut loaded_schedule) = rig();
+    declare_more(&mut loaded, "banded", declared);
+    *loaded.resource_mut::<SimClock>() = serde_json::from_str(&clock).unwrap();
+    let back = loaded.spawn_with((
+        serde_json::from_str::<Stats>(&kept).unwrap(),
+        serde_json::from_str::<SimState>(&held).unwrap(),
+        tags,
+    ));
+    assert!(state(&loaded, back).holds_band("food", 0));
+    assert_eq!(state(&loaded, back), state(&world, entity));
+    // Both leave at 0.5, at one time.
+    for _ in 0..600 {
+        step(&mut world, &mut schedule);
+        step(&mut loaded, &mut loaded_schedule);
+        assert_eq!(
+            state(&loaded, back).holds_band("food", 0),
+            state(&world, entity).holds_band("food", 0)
+        );
+    }
+    assert!(!state(&world, entity).holds_band("food", 0));
+    assert!(!loaded.get::<Tags>(back).unwrap().has("status.cold"));
 }
