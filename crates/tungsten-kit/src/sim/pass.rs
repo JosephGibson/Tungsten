@@ -81,6 +81,8 @@ struct CompiledSource {
     curve: Option<DataRef<Curve>>,
     /// A body's capacity it reads in place of the input (redo 8.9).
     capacity: Option<Box<str>>,
+    /// A world stat it reads in place of the input.
+    world: Option<Box<str>>,
 }
 
 /// A declared line, compiled: its kind, its amount's input and curve, its
@@ -217,11 +219,19 @@ fn compile(world: &World, name: &str, decl: &StatDecl) -> Compiled {
             input: compile_stat(world, stat),
             curve: curve.clone(),
             capacity: None,
+            world: None,
         },
         Source::Capacity { capacity, curve } => CompiledSource {
             input: Input::Number(1.0),
             curve: curve.clone(),
             capacity: Some(capacity.as_str().into()),
+            world: None,
+        },
+        Source::World { stat, curve } => CompiledSource {
+            input: Input::Number(0.0),
+            curve: curve.clone(),
+            capacity: None,
+            world: Some(stat.as_str().into()),
         },
     });
     let lines = decl
@@ -366,7 +376,7 @@ fn motion_of(
 /// `curve` at `x` in `f64`, as [`Curve::at`] reads it: linear between the
 /// points around `x`, the end points' `y` outside them; `x` itself when
 /// the World's data has no such curve.
-fn curve_at(world: &World, curve: &DataRef<Curve>, x: f64) -> f64 {
+pub(crate) fn curve_at(world: &World, curve: &DataRef<Curve>, x: f64) -> f64 {
     let found = match world.get_resource::<DataRegistry>() {
         Some(data) => curve.resolve(data),
         None => curve.as_inline(),
@@ -457,7 +467,7 @@ fn run_event(world: &mut World, entity: Entity, t: u64, delta: Option<(StatId, f
         rounds += 1;
     }
     refresh_statuses(world, entity, t);
-    place_declared(world, entity);
+    place_declared(world, entity, t);
     derive(world, entity, t);
     let mut state = std::mem::take(world.get_mut::<SimState>(entity).unwrap());
     refresh_spans(world, entity, &mut state, t);
@@ -753,6 +763,10 @@ fn next_event(world: &World, entity: Entity, state: &SimState, t: u64) -> u64 {
             grid = true;
         }
     }
+    // Every holder takes the world's hours and weather periods (redo 8.9).
+    if let Some(at) = crate::sim::weather::next_world_event(world, t) {
+        next = next.min(at);
+    }
     if grid {
         let length = world
             .get_resource::<SimSettings>()
@@ -781,7 +795,10 @@ fn refresh_spans(world: &World, entity: Entity, state: &mut SimState, t: u64) {
         return;
     };
     let tags = world.get::<Tags>(entity);
-    let read = Read::new(&[]).holder(tags);
+    // A sim read takes the world's tags at its time (redo 8.9).
+    let world_tags = crate::sim::weather::world_tags(world, t);
+    let context = crate::sim::weather::context_of(&world_tags);
+    let read = Read::new(&context).holder(tags);
     let bounds = |id| {
         stats
             .bounds_id(id)
@@ -854,7 +871,9 @@ fn derive(world: &mut World, entity: Entity, t: u64) {
             return;
         }
         let tags = world.get::<Tags>(entity);
-        let read = Read::new(&[]).holder(tags);
+        let world_tags = crate::sim::weather::world_tags(world, t);
+        let context = crate::sim::weather::context_of(&world_tags);
+        let read = Read::new(&context).holder(tags);
         let mut spans = state.spans.clone();
         let mut out = Vec::new();
         for &i in &table.derived {
@@ -865,11 +884,16 @@ fn derive(world: &mut World, entity: Entity, t: u64) {
             if stats.base_id(compiled.id).is_none() {
                 continue;
             }
-            let raw = match &source.capacity {
-                Some(capacity) => crate::sim::body::capacity(world, entity, capacity, |serial| {
-                    crate::damage::effects::impairment(world, entity, serial)
-                }),
-                None => read_input(stats, &read, &spans, source.input),
+            let raw = match (&source.capacity, &source.world) {
+                (Some(capacity), _) => {
+                    crate::sim::body::capacity(world, entity, capacity, |serial| {
+                        crate::damage::effects::impairment(world, entity, serial)
+                    })
+                }
+                (None, Some(stat)) => {
+                    crate::sim::weather::world_stat(world, stat, t).unwrap_or(0.0)
+                }
+                (None, None) => read_input(stats, &read, &spans, source.input),
             };
             let value = source
                 .curve
@@ -914,7 +938,7 @@ fn derive(world: &mut World, entity: Entity, t: u64) {
 /// `entity`'s declared lines placed again (redo 8.9): each line a `stats`
 /// entry declares on a stat the holder has, under the source `stat`, its
 /// amount read now.
-fn place_declared(world: &mut World, entity: Entity) {
+fn place_declared(world: &mut World, entity: Entity, t: u64) {
     let lines: Vec<(Box<str>, Line)> = {
         let (Some(table), Some(stats), Some(state)) = (
             world.get_resource::<SimTable>(),
@@ -927,7 +951,9 @@ fn place_declared(world: &mut World, entity: Entity) {
             return;
         }
         let tags = world.get::<Tags>(entity);
-        let read = Read::new(&[]).holder(tags);
+        let world_tags = crate::sim::weather::world_tags(world, t);
+        let context = crate::sim::weather::context_of(&world_tags);
+        let read = Read::new(&context).holder(tags);
         let mut out = Vec::new();
         for compiled in table
             .stats

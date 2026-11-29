@@ -1166,6 +1166,12 @@ pub(crate) enum Source {
         capacity: String,
         curve: Option<DataRef<Curve>>,
     },
+    /// A world stat at the event's time: the outdoor temperature, the rain,
+    /// the wind, the light or any a weather line names.
+    World {
+        stat: String,
+        curve: Option<DataRef<Curve>>,
+    },
 }
 
 impl Source {
@@ -1177,14 +1183,16 @@ impl Source {
     pub(crate) fn stat(&self) -> Option<&str> {
         match self {
             Source::Stat { stat, .. } => Some(stat),
-            Source::Capacity { .. } => None,
+            Source::Capacity { .. } | Source::World { .. } => None,
         }
     }
 
     /// The curve it reads through.
     pub(crate) fn curve(&self) -> Option<&DataRef<Curve>> {
         match self {
-            Source::Stat { curve, .. } | Source::Capacity { curve, .. } => curve.as_ref(),
+            Source::Stat { curve, .. }
+            | Source::Capacity { curve, .. }
+            | Source::World { curve, .. } => curve.as_ref(),
         }
     }
 }
@@ -1507,6 +1515,8 @@ struct FromDef {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     capacity: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    world: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     curve: Option<DataRef<Curve>>,
 }
 
@@ -1518,6 +1528,8 @@ struct FromFields {
     #[serde(default)]
     capacity: Option<String>,
     #[serde(default)]
+    world: Option<String>,
+    #[serde(default)]
     curve: Option<DataRef<Curve>>,
 }
 
@@ -1525,28 +1537,35 @@ impl TryFrom<FromFields> for FromDef {
     type Error = String;
 
     fn try_from(fields: FromFields) -> Result<Self, Self::Error> {
-        match (&fields.stat, &fields.capacity) {
-            (None, None) => {
-                return Err("a `from` names the `stat` or the `capacity` it reads".to_string());
+        let named: Vec<(&str, &String)> = [
+            ("stat", &fields.stat),
+            ("capacity", &fields.capacity),
+            ("world", &fields.world),
+        ]
+        .into_iter()
+        .filter_map(|(field, name)| name.as_ref().map(|name| (field, name)))
+        .collect();
+        match named.as_slice() {
+            [] => {
+                return Err(
+                    "a `from` names the `stat`, the `capacity` or the `world` stat it reads"
+                        .to_string(),
+                );
             }
-            (Some(_), Some(_)) => {
-                return Err("a `from` names one of `stat` and `capacity`".to_string());
-            }
-            (Some(name), None) | (None, Some(name)) if !valid_stat(name) => {
-                let field = if fields.stat.is_some() {
-                    "stat"
-                } else {
-                    "capacity"
-                };
+            [(field, name)] if !valid_stat(name) => {
                 return Err(format!(
                     "{field}: `{name}` is not a {field} name (`[a-z][a-z0-9_]*`)"
                 ));
             }
-            _ => {}
+            [_] => {}
+            _ => {
+                return Err("a `from` names one of `stat`, `capacity` and `world`".to_string());
+            }
         }
         Ok(Self {
             stat: fields.stat,
             capacity: fields.capacity,
+            world: fields.world,
             curve: fields.curve,
         })
     }
@@ -1554,14 +1573,19 @@ impl TryFrom<FromFields> for FromDef {
 
 impl FromDef {
     fn source(&self) -> Source {
-        match &self.capacity {
-            Some(capacity) => Source::Capacity {
+        let curve = self.curve.clone();
+        match (&self.capacity, &self.world) {
+            (Some(capacity), _) => Source::Capacity {
                 capacity: capacity.clone(),
-                curve: self.curve.clone(),
+                curve,
             },
-            None => Source::Stat {
+            (None, Some(stat)) => Source::World {
+                stat: stat.clone(),
+                curve,
+            },
+            (None, None) => Source::Stat {
                 stat: self.stat.clone().unwrap_or_default(),
-                curve: self.curve.clone(),
+                curve,
             },
         }
     }
@@ -2217,13 +2241,13 @@ impl Plugin for StatsPlugin {
             world,
             ComponentDescription::new(
                 STAT_FROM,
-                "A derived stat's source: another of the holder's stats read in its context, or a capacity of its body, through a curve (redo 8.9).",
+                "A derived stat's source: another of the holder's stats read in its context, a capacity of its body or a world stat, through a curve (redo 8.9).",
             )
             .field(
                 FieldDescription::new(
                     "stat",
                     FieldType::Text,
-                    "the stat it reads, well-known or declared, no source of its own leading back; one of it and `capacity`",
+                    "the stat it reads, well-known or declared, no source of its own leading back; one of it, `capacity` and `world`",
                 )
                 .default("null"),
             )
@@ -2231,7 +2255,15 @@ impl Plugin for StatsPlugin {
                 FieldDescription::new(
                     "capacity",
                     FieldType::Text,
-                    "a capacity of the holder's body: 1 less each site's share times `min(1, impairment there)`, 1 without a body; one of it and `stat`",
+                    "a capacity of the holder's body: 1 less each site's share times `min(1, impairment there)`, 1 without a body; one of it, `stat` and `world`",
+                )
+                .default("null"),
+            )
+            .field(
+                FieldDescription::new(
+                    "world",
+                    FieldType::Text,
+                    "a world stat at each of the holder's events, which take every world hour: `temperature`, `rain`, `wind`, `light` or one a weather line names; one of it, `stat` and `capacity`",
                 )
                 .default("null"),
             )
@@ -2532,6 +2564,15 @@ fn check_declarations(list: &StatBoundsList, world: &World) -> Result<(), Missin
 /// each stat they read well-known or declared, a source no cycle, each
 /// curve and tag there, each band list a sim list.
 fn check_sim_parts(world: &World, name: &str, decl: &StatDecl) -> Result<(), MissingAsset> {
+    if let Some(Source::World { stat, .. }) = &decl.from
+        && !crate::sim::weather::is_world_stat(world, stat)
+    {
+        return Err(MissingAsset::new(
+            format!("{name}.from.world"),
+            "world stat (`temperature`, `rain`, `wind`, `light` or one a weather line names)",
+            stat.as_str(),
+        ));
+    }
     if let Some(source) = &decl.from {
         if let Some(stat) = source.stat() {
             if bounds_of(world, stat).is_none() {

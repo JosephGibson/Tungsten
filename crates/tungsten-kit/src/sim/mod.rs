@@ -20,15 +20,20 @@ pub(crate) mod clock;
 pub(crate) mod explain;
 pub(crate) mod outputs;
 pub(crate) mod pass;
+pub(crate) mod weather;
 
 pub use crate::foundation::spans::SimState;
 pub use body::{Body, BodyPlan, BodyPlugin, HitSite};
 pub use clock::{Calendar, CalendarTime, SIM_CLOCK, SimClock};
 pub use explain::{BandAhead, InputRecord, RateRecord, explain_rate};
 pub use pass::{SIM_PASS, add_delta, changed, settle, settle_all};
+pub use weather::Weather;
 
 /// The scene component a holder carries, and its save's name.
 const SIM: &str = "sim";
+
+/// The restore hook that gives a loaded clock its calendar again.
+const RESTORE_HOOK: &str = "kit.sim_clock";
 
 /// The pass's settings, a World resource [`SimPlugin`] inserts.
 #[derive(Debug, Clone)]
@@ -193,7 +198,10 @@ impl Plugin for SimPlugin {
         world.insert_resource(pass::SimTable::default());
         world.register_saved_resource::<SimClock>(clock::SIM_CLOCK_SAVE);
         world.register_saved::<SimState>(SIM);
+        crate::foundation::curve::register_curves(world);
+        weather::register_weather(world);
         clock::register_calendar(world);
+        tungsten_core::save::on_restore(world, RESTORE_HOOK, clock::reattach_calendar);
         world.register_component_with_assets(
             SIM,
             |def: &SimDef, _: &World| match def.phase {

@@ -1187,9 +1187,10 @@ shape stat_condition: A stat the target has, within inclusive finite bounds when
   field max: f32 = null — the greatest value that holds
   field target: one of self | other = "self" — the subject or the other entity
   sample: { "name": "vigour" }
-shape stat_from: A derived stat's source: another of the holder's stats read in its context, or a capacity of its body, through a curve (redo 8.9).
-  field stat: text = null — the stat it reads, well-known or declared, no source of its own leading back; one of it and `capacity`
-  field capacity: text = null — a capacity of the holder's body: 1 less each site's share times `min(1, impairment there)`, 1 without a body; one of it and `stat`
+shape stat_from: A derived stat's source: another of the holder's stats read in its context, a capacity of its body or a world stat, through a curve (redo 8.9).
+  field stat: text = null — the stat it reads, well-known or declared, no source of its own leading back; one of it, `capacity` and `world`
+  field capacity: text = null — a capacity of the holder's body: 1 less each site's share times `min(1, impairment there)`, 1 without a body; one of it, `stat` and `world`
+  field world: text = null — a world stat at each of the holder's events, which take every world hour: `temperature`, `rain`, `wind`, `light` or one a weather line names; one of it, `stat` and `capacity`
   field curve: curves ID or entry = null — the curve the value goes through; the value itself when left out
   sample: { "stat": "felt_temp" }
 shape stat_line: A line a `stats` entry declares on every sim holder of its stat (redo 8.9).

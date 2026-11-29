@@ -3,14 +3,16 @@
 //! reads it as hours, days, seasons and years.
 
 use serde::{Deserialize, Serialize};
-use tungsten_core::{DataRegistry, Time, World};
+use tungsten_core::{DataRef, DataRegistry, MissingAsset, Time, World};
 
+use crate::foundation::curve::{CURVES, Curve};
 use crate::foundation::describe::{
     Bound, ComponentDescription, FieldDescription, FieldType, describe_kind, describe_shape,
     round_trip,
 };
 use crate::foundation::spans::MS_PER_HOUR;
 use crate::foundation::stats::valid_stat;
+use crate::sim::weather::{WEATHER, Weather};
 
 /// [`SimPlugin`](super::SimPlugin)'s first system, which advances the
 /// clock, leading the tick phase.
@@ -20,6 +22,7 @@ pub const SIM_CLOCK: &str = "sim_clock";
 pub(crate) const CALENDAR: &str = "calendar";
 const CALENDAR_START: &str = "calendar_start";
 const SEASON: &str = "season";
+const CALENDAR_AMBIENT: &str = "calendar_ambient";
 
 /// The name a save holds [`SimClock`] under.
 pub(crate) const SIM_CLOCK_SAVE: &str = "sim_clock";
@@ -30,7 +33,11 @@ pub(crate) const SIM_CLOCK_SAVE: &str = "sim_clock";
 ///
 /// Data form: `{ "ratio": 60, "hours_per_day": 24, "seed": 7, "start": {
 /// "season": 0, "day": 1, "hour": 8 }, "seasons": [{ "name": "thaw",
-/// "days": 15 }] }`, every field but `seasons` optional.
+/// "days": 15, "mean": 11, "swing": 5, "day": "thaw_day", "daylight": [6,
+/// 20], "weather": "thaw_weather" }], "ambient": { "day": [1, 1, 1],
+/// "night": [0.2, 0.2, 0.35] } }`, every field but `seasons` and a
+/// season's `name` and `days` optional. A season's world fields give the
+/// world's stats and tags (redo 8.9's weather).
 ///
 /// # Examples
 ///
@@ -51,6 +58,16 @@ pub struct Calendar {
     seed: u64,
     start: CalendarStart,
     seasons: Vec<Season>,
+    ambient: Option<CalendarAmbient>,
+}
+
+/// The ambient light a calendar writes at its daylight's hours: its day's
+/// and its night's colour, linear.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct CalendarAmbient {
+    pub(crate) day: [f32; 3],
+    pub(crate) night: [f32; 3],
 }
 
 /// Where a calendar's world time starts: a season's index, a day of it
@@ -70,12 +87,53 @@ fn first_day() -> u32 {
     1
 }
 
-/// A season: its name and its days.
+/// A season: its name and its days, and the world it gives (redo 8.9).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Season {
-    name: String,
-    days: u32,
+pub(crate) struct Season {
+    pub(crate) name: String,
+    pub(crate) days: u32,
+    /// Its outdoor temperature's mean and its swing over the day, which
+    /// the `day` curve of the hour scales (redo 8.9).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub(crate) mean: f32,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub(crate) swing: f32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) day: Option<DataRef<Curve>>,
+    /// Its daylight's first and last hours, `[from, to)`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) daylight: Option<[f32; 2]>,
+    /// The `weather` entry its periods draw from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) weather: Option<String>,
+    /// `season.<name>`, the world tag while it runs; built at load.
+    #[serde(skip)]
+    pub(crate) tag: String,
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn is_zero(value: &f32) -> bool {
+    *value == 0.0
+}
+
+impl Season {
+    /// Whether it gives the world anything: a temperature, a day, a
+    /// daylight or a weather.
+    fn has_world(&self) -> bool {
+        self.mean != 0.0
+            || self.swing != 0.0
+            || self.day.is_some()
+            || self.daylight.is_some()
+            || self.weather.is_some()
+    }
+
+    /// Whether the whole hour `hour` lies in its daylight; `None` without
+    /// one.
+    pub(crate) fn lit(&self, hour: f64) -> Option<bool> {
+        self.daylight
+            .map(|[from, to]| f64::from(from) <= hour && hour < f64::from(to))
+    }
 }
 
 /// A calendar as data writes it.
@@ -91,6 +149,8 @@ struct CalendarDef {
     #[serde(default = "default_start")]
     start: CalendarStart,
     seasons: Vec<Season>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    ambient: Option<CalendarAmbient>,
 }
 
 fn default_ratio() -> f64 {
@@ -141,6 +201,37 @@ impl TryFrom<CalendarDef> for Calendar {
             {
                 return Err(format!("seasons.{i}.name: `{}` comes twice", season.name));
             }
+            for (field, value) in [("mean", season.mean), ("swing", season.swing)] {
+                if !value.is_finite() {
+                    return Err(format!("seasons.{i}.{field}: must be finite (got {value})"));
+                }
+            }
+            if let Some([from, to]) = season.daylight
+                && !(from.is_finite()
+                    && to.is_finite()
+                    && 0.0 <= from
+                    && from < to
+                    && f64::from(to) <= f64::from(def.hours_per_day))
+            {
+                return Err(format!(
+                    "seasons.{i}.daylight: [{from}, {to}] is no span of the day's 0 to {} hours",
+                    def.hours_per_day
+                ));
+            }
+            if season.weather.as_deref() == Some("") {
+                return Err(format!("seasons.{i}.weather: an empty ID"));
+            }
+        }
+        if let Some(ambient) = def.ambient
+            && let Some(bad) = ambient
+                .day
+                .iter()
+                .chain(&ambient.night)
+                .find(|value| !(value.is_finite() && **value >= 0.0))
+        {
+            return Err(format!(
+                "ambient: a colour's parts are finite and >= 0 (got {bad})"
+            ));
         }
         let start = def.start;
         let Some(season) = def.seasons.get(start.season as usize) else {
@@ -165,12 +256,17 @@ impl TryFrom<CalendarDef> for Calendar {
                 start.hour, def.hours_per_day
             ));
         }
+        let mut seasons = def.seasons;
+        for season in &mut seasons {
+            season.tag = format!("season.{}", season.name);
+        }
         Ok(Self {
             ratio: def.ratio,
             hours_per_day: def.hours_per_day,
             seed: def.seed,
             start,
-            seasons: def.seasons,
+            seasons,
+            ambient: def.ambient,
         })
     }
 }
@@ -183,6 +279,7 @@ impl From<Calendar> for CalendarDef {
             seed: calendar.seed,
             start: calendar.start,
             seasons: calendar.seasons,
+            ambient: calendar.ambient,
         }
     }
 }
@@ -200,7 +297,14 @@ impl Default for Calendar {
             seasons: vec![Season {
                 name: "year".to_string(),
                 days: 360,
+                mean: 0.0,
+                swing: 0.0,
+                day: None,
+                daylight: None,
+                weather: None,
+                tag: "season.year".to_string(),
             }],
+            ambient: None,
         }
     }
 }
@@ -288,6 +392,32 @@ impl Calendar {
     pub fn season_name(&self, season: usize) -> Option<&str> {
         self.seasons.get(season).map(|season| season.name.as_str())
     }
+
+    /// The season at index `season`, as [`read`](Self::read) names it.
+    pub(crate) fn season(&self, season: usize) -> &Season {
+        &self.seasons[season.min(self.seasons.len() - 1)]
+    }
+
+    /// Each season, in order.
+    pub(crate) fn each_season(&self) -> &[Season] {
+        &self.seasons
+    }
+
+    /// Its ambient light, when it writes one.
+    pub(crate) fn ambient(&self) -> Option<&CalendarAmbient> {
+        self.ambient.as_ref()
+    }
+
+    /// Whether it gives a world (redo 8.9): more than one season, or a
+    /// season's temperature, day, daylight or weather, or an ambient light.
+    /// Its holders then take every world hour and weather period as an
+    /// event; the default calendar gives none.
+    #[must_use]
+    pub fn has_world(&self) -> bool {
+        self.seasons.len() > 1
+            || self.ambient.is_some()
+            || self.seasons.iter().any(Season::has_world)
+    }
 }
 
 /// A world time read by a [`Calendar`]: its year from 0, its season's
@@ -350,13 +480,29 @@ pub struct SimClock {
     step_ms: u64,
     /// The calendar in use, from the World's data; not saved.
     calendar: Calendar,
+    /// The weather drawn for each period from the first, a state's index
+    /// a byte (redo 8.9), kept so every reader sees one weather.
+    weather: Vec<u8>,
+    /// Whether the ambient light last written was the day's; not saved.
+    pub(crate) lit: Option<bool>,
 }
 
 impl PartialEq for SimClock {
     /// What a save holds.
     fn eq(&self, other: &Self) -> bool {
-        (self.now, self.started, self.seed, self.counter)
-            == (other.now, other.started, other.seed, other.counter)
+        (
+            self.now,
+            self.started,
+            self.seed,
+            self.counter,
+            &self.weather,
+        ) == (
+            other.now,
+            other.started,
+            other.seed,
+            other.counter,
+            &other.weather,
+        )
     }
 }
 
@@ -371,6 +517,8 @@ struct ClockSave {
     seed: u64,
     #[serde(default)]
     counter: u64,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    weather: Vec<u8>,
 }
 
 impl From<SimClock> for ClockSave {
@@ -380,6 +528,7 @@ impl From<SimClock> for ClockSave {
             started: clock.started,
             seed: clock.seed,
             counter: clock.counter,
+            weather: clock.weather,
         }
     }
 }
@@ -393,6 +542,7 @@ impl TryFrom<ClockSave> for SimClock {
             started: save.started,
             seed: save.seed,
             counter: save.counter,
+            weather: save.weather,
             ..Self::new()
         })
     }
@@ -415,7 +565,20 @@ impl SimClock {
             counter: 0,
             step_ms: 0,
             calendar: Calendar::default(),
+            weather: Vec::new(),
+            lit: None,
         }
+    }
+
+    /// The weather drawn for each period so far, a state's index a period
+    /// (redo 8.9).
+    pub(crate) fn weather(&self) -> &[u8] {
+        &self.weather
+    }
+
+    /// The kept weather, for the timeline to draw on.
+    pub(crate) fn weather_mut(&mut self) -> &mut Vec<u8> {
+        &mut self.weather
     }
 
     /// World time now, in world milliseconds.
@@ -516,11 +679,63 @@ pub(crate) fn sim_clock(world: &mut World) {
         clock.seed = clock.calendar.seed;
         clock.started = true;
     }
+    // The world tier: its weather drawn to now, its ambient light written.
+    crate::sim::weather::world_tier(world);
+}
+
+/// A restore's work for the clock (redo 8.9): the calendar in use from the
+/// World's data again, which no save holds, so a reader before the next
+/// step reads the world the save left; the ambient light is written again
+/// at that step.
+pub(crate) fn reattach_calendar(world: &mut World) {
+    let named = world
+        .get_resource::<super::SimSettings>()
+        .and_then(|settings| settings.calendar.clone());
+    let calendar = calendar_of(world, named.as_deref())
+        .cloned()
+        .unwrap_or_default();
+    if let Some(clock) = world.get_resource_mut::<SimClock>() {
+        clock.calendar = calendar;
+        clock.lit = None;
+    }
+}
+
+/// A calendar's load check: each season's `day` curve and `weather` entry
+/// there, every season's weather of one period.
+fn check_calendar(calendar: &Calendar, world: &World) -> Result<(), MissingAsset> {
+    let mut period: Option<(usize, f32)> = None;
+    for (i, season) in calendar.seasons.iter().enumerate() {
+        if let Some(day) = &season.day {
+            day.check(world, &format!("seasons.{i}.day"))?;
+        }
+        let Some(id) = &season.weather else {
+            continue;
+        };
+        let field = format!("seasons.{i}.weather");
+        let Some(weather) = world
+            .get_resource::<DataRegistry>()
+            .and_then(|data| data.get::<Weather>(id))
+        else {
+            return Err(MissingAsset::new(field, WEATHER, id.as_str()));
+        };
+        match period {
+            Some((first, hours)) if hours != weather.period() => {
+                return Err(MissingAsset::new(
+                    field,
+                    "weather of the period every season's shares",
+                    format!("{id} ({} h, season {first}'s {hours} h)", weather.period()),
+                ));
+            }
+            Some(_) => {}
+            None => period = Some((i, weather.period())),
+        }
+    }
+    Ok(())
 }
 
 /// Registers the `calendar` kind and describes it.
 pub(crate) fn register_calendar(world: &mut World) {
-    world.register_data_kind::<Calendar>(CALENDAR);
+    world.register_data_kind_with_assets::<Calendar>(CALENDAR, check_calendar);
     describe_kind(
         world,
         CALENDAR,
@@ -576,10 +791,37 @@ pub(crate) fn register_calendar(world: &mut World) {
         .field(FieldDescription::new(
             "seasons",
             FieldType::List(Box::new(FieldType::Shape(SEASON))),
-            "the seasons of a year, in order, at least one",
+            "the seasons of a year, in order, at least one; their weathers share one period",
         ))
+        .field(
+            FieldDescription::new(
+                "ambient",
+                FieldType::Shape(CALENDAR_AMBIENT),
+                "the ambient light it writes at each world hour, by the season's daylight",
+            )
+            .default("null"),
+        )
         .sample(r#"{ "seasons": [{ "name": "thaw", "days": 15 }] }"#)
         .roundtrip(round_trip::<Calendar>),
+    );
+    describe_shape(
+        world,
+        ComponentDescription::new(
+            CALENDAR_AMBIENT,
+            "The ambient light a calendar writes: its day's colour inside a season's daylight, its night's outside (redo 8.9).",
+        )
+        .field(FieldDescription::new(
+            "day",
+            FieldType::Object("[r, g, b], linear, each >= 0"),
+            "the colour inside daylight hours",
+        ))
+        .field(FieldDescription::new(
+            "night",
+            FieldType::Object("[r, g, b], linear, each >= 0"),
+            "the colour outside them",
+        ))
+        .sample(r#"{ "day": [1, 1, 1], "night": [0.2, 0.2, 0.35] }"#)
+        .roundtrip(round_trip::<CalendarAmbient>),
     );
     describe_shape(
         world,
@@ -639,6 +881,52 @@ pub(crate) fn register_calendar(world: &mut World) {
                 },
                 "its days",
             ))
+            .field(
+                FieldDescription::new(
+                    "mean",
+                    FieldType::F32 {
+                        min: Bound::Open,
+                        max: Bound::Open,
+                    },
+                    "its outdoor temperature's mean, the world stat `temperature`'s base",
+                )
+                .default("0"),
+            )
+            .field(
+                FieldDescription::new(
+                    "swing",
+                    FieldType::F32 {
+                        min: Bound::Open,
+                        max: Bound::Open,
+                    },
+                    "what the `day` curve's value at the whole hour scales onto the mean",
+                )
+                .default("0"),
+            )
+            .field(
+                FieldDescription::new(
+                    "day",
+                    FieldType::Data(CURVES),
+                    "a curve over the hour of the day; the load checks it",
+                )
+                .default("null"),
+            )
+            .field(
+                FieldDescription::new(
+                    "daylight",
+                    FieldType::Vec2,
+                    "its daylight's first and last hours, `[from, to)`: the world stat `light` 1 inside, 0 outside, and the world tags `time.day` and `time.night`",
+                )
+                .default("null"),
+            )
+            .field(
+                FieldDescription::new(
+                    "weather",
+                    FieldType::Data(WEATHER),
+                    "the `weather` entry its periods draw from: the world tag `weather.<state>` and the state's lines on the world stats",
+                )
+                .default("null"),
+            )
             .sample(r#"{ "name": "thaw", "days": 15 }"#)
             .roundtrip(round_trip::<Season>),
     );

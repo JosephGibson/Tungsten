@@ -4561,6 +4561,7 @@ impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::sim::BodyPlugin
 pub struct tungsten_kit::sim::Calendar
 impl tungsten_kit::sim::Calendar
 pub fn tungsten_kit::sim::Calendar::day_ms(&self) -> u64
+pub fn tungsten_kit::sim::Calendar::has_world(&self) -> bool
 pub fn tungsten_kit::sim::Calendar::hours_per_day(&self) -> u32
 pub fn tungsten_kit::sim::Calendar::ratio(&self) -> f64
 pub fn tungsten_kit::sim::Calendar::read(&self, u64) -> tungsten_kit::sim::CalendarTime
@@ -4785,6 +4786,28 @@ impl core::marker::Unpin for tungsten_kit::sim::SimState
 impl core::marker::UnsafeUnpin for tungsten_kit::sim::SimState
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::sim::SimState
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::sim::SimState
+pub struct tungsten_kit::sim::Weather
+impl tungsten_kit::sim::Weather
+pub fn tungsten_kit::sim::Weather::period(&self) -> f32
+pub fn tungsten_kit::sim::Weather::states(&self) -> impl core::iter::traits::iterator::Iterator<Item = &str>
+impl core::clone::Clone for tungsten_kit::sim::Weather
+pub fn tungsten_kit::sim::Weather::clone(&self) -> tungsten_kit::sim::Weather
+impl core::cmp::PartialEq for tungsten_kit::sim::Weather
+pub fn tungsten_kit::sim::Weather::eq(&self, &tungsten_kit::sim::Weather) -> bool
+impl core::fmt::Debug for tungsten_kit::sim::Weather
+pub fn tungsten_kit::sim::Weather::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tungsten_kit::sim::Weather
+impl serde_core::ser::Serialize for tungsten_kit::sim::Weather
+pub fn tungsten_kit::sim::Weather::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for tungsten_kit::sim::Weather
+pub fn tungsten_kit::sim::Weather::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
+impl core::marker::Freeze for tungsten_kit::sim::Weather
+impl core::marker::Send for tungsten_kit::sim::Weather
+impl core::marker::Sync for tungsten_kit::sim::Weather
+impl core::marker::Unpin for tungsten_kit::sim::Weather
+impl core::marker::UnsafeUnpin for tungsten_kit::sim::Weather
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::sim::Weather
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::sim::Weather
 pub const tungsten_kit::sim::SIM_CLOCK: &str
 pub const tungsten_kit::sim::SIM_PASS: &str
 pub fn tungsten_kit::sim::add_delta(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, &str, f64) -> bool
