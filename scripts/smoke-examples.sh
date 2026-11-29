@@ -330,6 +330,15 @@ row "items" "$log_dir/${fixtures_pkg}-items.log" "$fixtures_pkg" \
   TUNGSTEN_FIXTURE=items TUNGSTEN_SMOKE_FRAMES=30
 end_section "Items passed" "Items failures" 1
 
+# Redo 8.9's first part: the `sim_night` scene, §10.4's night, on the kit
+# and the sim's set. Its 30 frames load the composed manifests, stage the
+# scene's inline data through every kind's load check, and start its
+# holders at 21:50 with the room lit by the calendar's ambient.
+begin_section "Redo 8.9 sim night row (pkg: $fixtures_pkg, scene=sim_night)"
+row "sim_night" "$log_dir/${fixtures_pkg}-sim_night.log" "$fixtures_pkg" \
+  TUNGSTEN_FIXTURE=sim_night TUNGSTEN_SMOKE_FRAMES=30
+end_section "Sim night passed" "Sim night failures" 1
+
 # Benchmarks: each example-02-bench row at smoke length. Default-scale rows
 # run at dev opt-level 0; the slowest, ecs at default, takes about 12 s. The
 # gpu default row also runs the per-pass timestamp queries (materials, lit

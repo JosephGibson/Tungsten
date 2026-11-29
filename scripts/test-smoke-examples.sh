@@ -139,6 +139,7 @@ example-03-fixtures msaa= sort= post= aa= bloom= feel= frames=150 timing= bench=
 example-03-fixtures msaa= sort= post= aa= bloom= feel= frames=120 timing= bench= preset= scene=ui ui=debug
 example-03-fixtures msaa= sort= post= aa= bloom= feel= frames=30 timing= bench= preset= scene=story
 example-03-fixtures msaa= sort= post= aa= bloom= feel= frames=30 timing= bench= preset= scene=items
+example-03-fixtures msaa= sort= post= aa= bloom= feel= frames=30 timing= bench= preset= scene=sim_night
 example-02-bench msaa= sort= post= aa= bloom= feel= frames=3 timing= bench=physics preset=min
 example-02-bench msaa= sort= post= aa= bloom= feel= frames=3 timing= bench=physics preset=default
 example-02-bench msaa= sort= post= aa= bloom= feel= frames=3 timing= bench=physics preset=sparse-min

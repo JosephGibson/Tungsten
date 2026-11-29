@@ -30,6 +30,9 @@
 //!   items labelled by rarity, the chandler's shop and the inventory, with
 //!   its tooltips, cell menu and drags; no variables of its own. On the kit
 //!   as `story` is.
+//! - `sim_night` ([`sim_night`]): redo 8.9's first part, §10.4's night:
+//!   Pell asleep in a cold shack, its stove running out, a skip to her
+//!   wake at 05:54; driven by script. On the kit and the sim's set.
 //!
 //! Like `02_bench`, every scene runs from the repository root on the root
 //! `tungsten.json` and `input.json`, and composes the root manifest with
@@ -39,12 +42,13 @@ pub mod items;
 pub mod lighting;
 pub mod post;
 pub mod seams;
+pub mod sim_night;
 pub mod story;
 pub mod transition;
 pub mod ui;
 
 /// The scenes `TUNGSTEN_FIXTURE` accepts.
-const SCENES: &str = "post, transition, ui, lighting, seams, story, items";
+const SCENES: &str = "post, transition, ui, lighting, seams, story, items, sim_night";
 
 /// Runs the scene `TUNGSTEN_FIXTURE` names, `ui` when it is unset; any other
 /// value fails with the list of scenes.
@@ -58,6 +62,7 @@ pub fn run() -> anyhow::Result<()> {
         "seams" => seams::run(),
         "story" => story::run(),
         "items" => items::run(),
+        "sim_night" => sim_night::run(),
         _ => anyhow::bail!("invalid TUNGSTEN_FIXTURE='{scene}': expected one of {SCENES}"),
     }
 }
