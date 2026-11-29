@@ -216,6 +216,20 @@
 //!   [`sell`] and [`ShopsPlugin`]: the `shops` kind and one visit at a time,
 //!   opened in data by the `shop` cue action. The umbrella's
 //!   `tungsten::items` draws the inventory and the shop.
+//! - **Sim.** [`sim::SimPlugins`]: the opt-in simulation domain, added
+//!   after the kit's set. [`sim::SimClock`] and [`sim::Calendar`]: world
+//!   time in integer milliseconds by the steps that run, with seasons, a
+//!   [`sim::Weather`] timeline and the ambient. [`sim::SimState`]: a
+//!   holder's dynamic stats as spans in closed form between events,
+//!   declared in the `stats` kind with bands and derived values, which
+//!   [`sim::settle`], [`sim::changed`] and [`sim::add_delta`] keep exact
+//!   through a game's own changes. Sim statuses with a signed rate, four
+//!   holder-side factor stats, [`sim::BodyPlan`]s whose sites a hit, a
+//!   status and [`use_item_at`] carry, and [`sim::Space`]s with
+//!   membership, occupant statuses and contributions; [`sim::skip`] runs
+//!   to a time or a watched holder's wake. [`StatId`] reads a stat by its
+//!   name's hash. The umbrella's `tungsten::sim::skip` refuses while a
+//!   screen change waits.
 //! - **Present.** [`AnimationPlugin`]: an animated sprite, whose
 //!   `AnimationState` writes its current frame into `Sprite.asset_id`.
 //!   [`CharacterAnimator`], [`Clips`], [`ClipRule`] and
