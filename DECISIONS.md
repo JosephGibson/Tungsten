@@ -5095,6 +5095,7 @@ Steps 8.1 and 8.2 build the items, clock, schedules, areas, navigation and AI st
 - Not landed: light occlusion; an area step in a cutscene; rooms side by side; schedules by weekday; walking between scheduled places (8.2); residents with simulated stats (8.9's second part).
 
 ## D-321 — Isometric view (8.12) and floors (8.13): action RPGs and simulation games drawn isometric from a flat ground plane, floors on physics layers
+**Amended by D-323:** the order only; 8.14, NPC behaviour, runs after 8.2 and before 8.9's second part, so 8.6, 8.10 and 8.11 take it; the rest stands.
 **Date:** 2026-11-30
 **Decision:** 1.0 promises that an action RPG or a simulation game can be drawn isometric (2:1), with storeys, as Diablo-like and Project Zomboid-like games are. Orthogonal stays the default, and a game drawn today draws as it does. Phase 8 gains two steps, numbered after 8.11 so the cited numbers hold, each a large plan with one critique round at xhigh:
 - **8.12, the isometric view.** The world stays a flat ground plane, so positions, physics, navigation, perception, AI, spaces and saves do not change; the default extracts convert to the view, and the render crate stays 2D but for the lit shader's falloff on the ground. Ground layers draw under the sprites; standing layers sort per cell among them by each tile's foot, art wider than a cell cut per cell rather than ordered by a dependency sort. The room format names its orientation; a `.tmj` that is not orthogonal is refused at load, Tiled's isometric import staying 8.3's (Q16).
@@ -5138,3 +5139,26 @@ Out: 3D models, staggered and hexagonal maps, height in physics, cached chunks a
 - Known issues: a map past 1,048,576 cells builds no grid (Q3); an unreachable goal stands at its path's end with no cue (Q8); navigators keep walking in a cutscene (Q10); perception is unsaved (Q11); hearing reads no walls (Q15); a promoted resident enters at its spot (Q20).
 - Later: chunked grids, muffled hearing, a door entry for promoted residents, debug drawing of paths and cones, a platform path graph.
 - Not landed: smart objects, utility scoring, behaviours, squads and the cover query (8.2's second plan); weapons, hit-stop and payloads (8.2's third).
+
+## D-323 — NPC behaviour (8.14): movement patterns and encounters, the player's with NPCs and NPCs' with each other, at scale; context steering, one neighbour index and a level of detail for any game's AI
+**Date:** 2026-11-30
+**Decision:** Phase 8 gains a step, numbered after 8.13 so the cited numbers hold, run after 8.2 and before 8.9's second part as two large plans, each written when the one before it closes, each with one critique round at xhigh:
+- **Crowds and patterns.** One neighbour index a step over every agent's `Position`, bodiless movers included, in a fixed order, which avoidance, flocking, surround, perception's sharing and hearing and partner searches read in place of their scans. A level of detail for any game's AI: think rate and steering detail by distance to the view, and choices, repaths and looks through one queue under a step cap, which 8.9's second part's tiers build on. Context steering, interest and danger over a fixed set of directions, is the one way movement composes, so a pattern (pursue and evade with a lead, wander, keep range, strafe, surround, flee, follow, flock, queue) is data; formations and surround slots are reserved about an anchor or a target; influence maps sit on 8.2's grids. Each agent's steer is computed from the step's snapshot and mapped on `D-311`'s workers, equal to the serial run bit for bit.
+- **Relations and encounters.** Factions with a stance matrix, sparse opinion between characters and the player's reputation by faction, behind one hostility query that perception, targets and considerations read; adverts on characters with reservations on both sides, so the player's interactor and an NPC's choice reach the same advert and an NPC's may aim at the player; attack tokens per target and attack kind; threat tables; acts witnessed as tagged stimuli, the reactions chosen by `D-316`'s scoring. Opinion and reputation are saved; tokens, slots, threat, influence and steering state are not, as reservations are not.
+
+Out: a second decision model (GOAP, HTN, behaviour trees); ORCA, unless a density test shows context steering with separation jamming; navigation meshes; learned behaviour; dialogue trees between NPCs; a paper design.
+
+**Why:** The owner's request of 2026-11-30 (the redo's §2): AI and movement patterns for NPCs, player to NPC and NPC to NPC, with larger behaviours in a simulation style and cost a concern. 8.2 and 8.9 decide what an NPC does; nothing decides how NPCs move among each other or how two characters meet. The survey that day found:
+- steering seeks, flees or arrives and nothing else (`crates/tungsten-kit/src/motion/steering.rs:33`);
+- nothing keeps agents apart: a navigator leaves the bodies in its way to its mover's slide, and far movers pass through each other (the simulation design's §6.1);
+- perception's sharing tests every perceiver against each sharer (`crates/tungsten-kit/src/ai/perception.rs:1196`), and physics queries see no bodiless mover;
+- throttling by distance is the sim's tiers' alone, while the ARPG design keeps 120 monsters in view and 300 awake (`docs/plans/arpg-design.md:521`);
+- LW7's trust and faction counters are stored and nothing reads them; adverts sit on objects, spaces and ground items, not on characters.
+
+Context steering suits 2D, composes patterns as data and stays exact on the workers, where ORCA solves a linear program an agent; attack tokens keep a pack readable, as Doom (2016)'s did; a level of detail and a capped queue keep many agents cheap (the redo's §5.13). No paper design: the techniques are known, and the ARPG, simulation and shooter designs already priced the scales.
+
+**Consequences:**
+- Amends `D-321` as its marker line says.
+- The redo's order from here: 8.2; 8.14; 8.9's second part; 8.7; 8.12; 8.13; then 8.3, 8.10, 8.11, 8.4, 8.5 and 8.6.
+- Its kit items enter §5.3's admission rule on this entry. 8.2's second plan's squads read hostility by tag filters until 8.14's stance; 8.9's second part's tiers stand on its level of detail and index; 8.6 adds a task on each of its sketches; 8.10 and 8.11 take its kit systems.
+- 1.0 moves later by the step.
