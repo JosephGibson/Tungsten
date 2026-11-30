@@ -13,6 +13,10 @@
     {
       "name": "walls",
       "kind": "collision"
+    },
+    {
+      "name": "floor",
+      "kind": "render"
     }
   ],
   "shapes": [
@@ -41,6 +45,19 @@
       "layers": [
         "walls"
       ]
+    },
+    {
+      "id": "carpet",
+      "rect": [
+        3,
+        0,
+        5,
+        4
+      ],
+      "tile": "vault_carpet",
+      "layers": [
+        "floor"
+      ]
     }
   ],
   "objects": [
@@ -50,6 +67,14 @@
       "at": [
         9,
         9
+      ]
+    },
+    {
+      "id": "lamp",
+      "prefab": "searchlight",
+      "at": [
+        1,
+        2
       ]
     }
   ],

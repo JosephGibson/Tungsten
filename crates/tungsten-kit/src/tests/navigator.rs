@@ -830,3 +830,50 @@ fn a_shut_door_on_the_door_place_gives_no_door_arrival() {
     .unwrap();
     assert_eq!(nav(&world, walker).door(), Some("smithy.door"));
 }
+
+#[test]
+fn a_remembered_goal_walks_to_the_freshest_point_then_falls_back() {
+    // The prowler's first goal is where it last saw the sneak, its second a
+    // post: it walks to the sighting, stands there arrived until the record
+    // goes at 1.5 s, then walks to its post.
+    use crate::ai::perception::{Perception, PerceptionPlugin, Sense};
+    let (mut world, mut schedule) = rig();
+    PerceptionPlugin.build(&mut schedule, &mut world);
+    schedule.resolve().unwrap();
+    walls(&mut world, &["...................."; 10]);
+    let sneak = world.spawn_with((Position(centre_of_cell(12, 2)), Tags::new(["team.player"])));
+    let post = centre_of_cell(18, 8);
+    let navigator =
+        Navigator::new(NavGoal::remembered(6.0, Some(Sense::Seen))).with_goal(NavGoal::point(post));
+    let prowler = walker(&mut world, centre_of_cell(2, 2), navigator);
+    world.insert(
+        prowler,
+        Perception::new()
+            .with_sight(400.0, TagFilter::new().any(["team.player"]))
+            .with_memory(1.5, 4),
+    );
+    steps(&mut world, &mut schedule, 3);
+    let seen_at = centre_of_cell(12, 2);
+    assert_eq!(nav(&world, prowler).goal_point(), Some(seen_at));
+    // Gone from sight: the record keeps where it was.
+    world.get_mut::<Position>(sneak).unwrap().0 = Vec2::new(4_000.0, 4_000.0);
+    until(&mut world, &mut schedule, 600, |world| {
+        nav(world, prowler).arrived()
+    })
+    .unwrap();
+    assert!(at(&world, prowler).distance(seen_at) <= 4.0);
+    assert_eq!(arrivals(&world, prowler), [seen_at]);
+    // It stands until the record goes, then its post resolves.
+    let stood = at(&world, prowler);
+    let waited = until(&mut world, &mut schedule, 120, |world| {
+        nav(world, prowler).goal_point() == Some(post)
+    })
+    .unwrap();
+    assert!(waited > 10, "it stood {waited} steps first");
+    assert!(at(&world, prowler).distance(stood) < 2.0);
+    until(&mut world, &mut schedule, 900, |world| {
+        nav(world, prowler).arrived()
+    })
+    .unwrap();
+    assert!(at(&world, prowler).distance(post) <= 4.0);
+}

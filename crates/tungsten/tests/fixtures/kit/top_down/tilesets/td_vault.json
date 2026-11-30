@@ -3,6 +3,10 @@
   "tiles": [
     {
       "sprite": "vault_wall"
+    },
+    {
+      "sprite": "vault_carpet",
+      "material": "carpet"
     }
   ]
 }

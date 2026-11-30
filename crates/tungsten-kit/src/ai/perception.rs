@@ -1,0 +1,1017 @@
+//! Perception (redo 8.2's first plan, §2.10, P8-9): sight, throttled and
+//! staggered, by one cast a candidate past walls, cover, smoke and the dark,
+//! and a memory of what it sensed that ages and forgets.
+
+use std::collections::HashSet;
+
+use glam::Vec2;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use tungsten_core::physics::{BodyKind, RigidBody, SpatialFilter, cast_ray_where};
+use tungsten_core::script::ScriptHooks;
+use tungsten_core::{
+    AmbientLight, Entity, Inspectable, Plugin, Schedule, SpawnContext, World, system,
+};
+
+use crate::TIME_EPSILON;
+use crate::chemistry::tiles::status_on;
+use crate::foundation::describe::{
+    Bound, ComponentDescription, FieldDescription, FieldType, SHOOTER, TOP_DOWN, describe,
+    describe_shape, round_trip,
+};
+use crate::foundation::inspect::{point, register_rows};
+use crate::foundation::phases::{Phase, ensure_phases};
+use crate::foundation::saved::order_of;
+use crate::foundation::tags::{TagFilter, Tags};
+use crate::foundation::{finite_vec2, positive};
+use crate::intent::aim::Aim;
+use crate::items::ground::GROUND_ITEM_TICK;
+use crate::motion::drive::centre_of;
+use crate::motion::slide::step_dt;
+use crate::present::facing::Facing;
+use crate::react::cues::{SPOTTED, SensedCue, cue_named, push_sensed_cue};
+
+/// [`PerceptionPlugin`]'s system, in the tick phase after the ground items'.
+pub const PERCEIVE: &str = "perceive";
+
+/// The scene component and the probe.
+const PERCEPTION: &str = "perception";
+
+/// The shapes a perception's fields name.
+const SIGHT_SHAPE: &str = "perception_sight";
+const DARK_SHAPE: &str = "perception_dark";
+const MEMORY_SHAPE: &str = "perception_memory";
+
+/// The most records a memory keeps.
+const MOST_SLOTS: u32 = 16;
+
+/// How a perceiver came to know of something.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Sense {
+    /// It saw it.
+    Seen,
+    /// It heard it.
+    Heard,
+    /// Another perceiver told it.
+    Told,
+}
+
+impl Sense {
+    /// The sense's data name.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Sense::Seen => "seen",
+            Sense::Heard => "heard",
+            Sense::Told => "told",
+        }
+    }
+}
+
+/// One thing a perceiver remembers: what it was, where, how it knew and how
+/// long ago.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Recall {
+    target: Option<Entity>,
+    point: Vec2,
+    sense: Sense,
+    age: f32,
+}
+
+impl Recall {
+    /// What it was, while known: a seen or told target, a heard noise's
+    /// source while it lives.
+    #[must_use]
+    pub fn target(&self) -> Option<Entity> {
+        self.target
+    }
+
+    /// Where it was, world px.
+    #[must_use]
+    pub fn point(&self) -> Vec2 {
+        self.point
+    }
+
+    /// How it knew.
+    #[must_use]
+    pub fn sense(&self) -> Sense {
+        self.sense
+    }
+
+    /// Seconds since it last sensed it.
+    #[must_use]
+    pub fn age(&self) -> f32 {
+        self.age
+    }
+}
+
+/// Sight's rules: how far and how wide it looks, how often, from where on
+/// the body, at what, and what hides a target.
+#[derive(Debug, Clone, PartialEq)]
+struct SightRules {
+    range: f32,
+    /// The cone's full width, degrees; 360 all round.
+    cone: f32,
+    every: f32,
+    eye: Vec2,
+    see: TagFilter,
+    hidden_by: Option<TagFilter>,
+    smoke: Option<TagFilter>,
+    dark: Option<DarkRules>,
+}
+
+/// The dark's rule: below `below` light a target is seen only within
+/// `range`.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DarkRules {
+    #[serde(deserialize_with = "crate::foundation::non_negative")]
+    below: f32,
+    #[serde(deserialize_with = "crate::foundation::non_negative")]
+    range: f32,
+}
+
+/// Memory's rules: the seconds a record lasts and the records it keeps.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct MemoryRules {
+    forget: f32,
+    slots: u32,
+}
+
+impl Default for MemoryRules {
+    fn default() -> Self {
+        Self {
+            forget: 6.0,
+            slots: 4,
+        }
+    }
+}
+
+/// What an entity senses (redo 8.2, P8-9): sight, which looks every `every`
+/// seconds of game time, the n-th perceiver to start waiting n steps,
+/// modulo the steps of its interval, before its first, so a crowd's looks
+/// spread over the interval; and a memory of what it sensed, each record
+/// aging by the step and going at `forget`, at most `slots` kept, the
+/// oldest replaced first.
+///
+/// A look sees each entity whose tags pass `see`, within `range` of its eye
+/// (its centre plus `eye`, x mirrored when its [`Facing`](crate::Facing)
+/// points left) and inside its `cone` about its facing, else its aim, all
+/// round with neither, past which one ray from the eye to the target's
+/// centre meets no tile, no static body and no body whose tags pass
+/// `hidden_by`; and crosses no cell whose tags pass `smoke`; and finds the
+/// target's light (the ambient's luma plus the lights') at least
+/// `dark.below`, or the target within `dark.range`. A sighting refreshes
+/// its target's record; a target its last look did not see pushes the cue
+/// event `spotted` (the target the other, at its point). A navigator's
+/// `remembered` goal walks to its freshest record.
+///
+/// Scene name `perception`: `{ "sight": { "range": 320, "cone": 100,
+/// "every": 0.2, "eye": [0, -6], "see": { "any": ["team.player"] },
+/// "hidden_by": { "any": ["cover"] }, "smoke": { "any": ["tile.smoke"] },
+/// "dark": { "below": 0.2, "range": 48 } }, "memory": { "forget": 6,
+/// "slots": 4 } }`. Not saved: rule data a prefab gives, its memory found
+/// again by its senses.
+///
+/// ```
+/// use tungsten_kit::{Perception, TagFilter};
+///
+/// let guard = Perception::new().with_sight(320.0, TagFilter::new().any(["team.player"]));
+/// assert!(guard.memory().is_empty() && guard.freshest().is_none());
+/// ```
+#[derive(Debug, Clone, PartialEq)]
+pub struct Perception {
+    sight: Option<SightRules>,
+    memory: MemoryRules,
+    /// What it remembers, oldest first.
+    records: Vec<Recall>,
+    /// The targets its last look saw.
+    saw: Vec<Entity>,
+    /// Seconds to its next look; `None` before its first pass.
+    next_look: Option<f32>,
+}
+
+impl Default for Perception {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Perception {
+    /// A perception with no senses and a memory of 4 records lasting 6 s.
+    #[must_use]
+    pub fn new() -> Self {
+        Self {
+            sight: None,
+            memory: MemoryRules::default(),
+            records: Vec::new(),
+            saw: Vec::new(),
+            next_look: None,
+        }
+    }
+
+    /// The perception seeing what passes `see` within `range` px, all
+    /// round, a look every 0.2 s, from its centre.
+    ///
+    /// # Panics
+    ///
+    /// When `range` is not finite and above 0.
+    #[must_use]
+    #[track_caller]
+    pub fn with_sight(mut self, range: f32, see: TagFilter) -> Self {
+        assert!(
+            range.is_finite() && range > 0.0,
+            "Perception::with_sight: range must be finite and > 0 (got {range})"
+        );
+        self.sight = Some(SightRules {
+            range,
+            cone: 360.0,
+            every: 0.2,
+            eye: Vec2::ZERO,
+            see,
+            hidden_by: None,
+            smoke: None,
+            dark: None,
+        });
+        self
+    }
+
+    /// Its sight's cone, `degrees` wide in all, about its facing.
+    ///
+    /// # Panics
+    ///
+    /// With no sight, or `degrees` not finite, above 0 and at most 360.
+    #[must_use]
+    #[track_caller]
+    pub fn with_cone(mut self, degrees: f32) -> Self {
+        assert!(
+            degrees.is_finite() && degrees > 0.0 && degrees <= 360.0,
+            "Perception::with_cone: degrees must be finite, > 0 and <= 360 (got {degrees})"
+        );
+        self.sight_mut("with_cone").cone = degrees;
+        self
+    }
+
+    /// Its sight looking every `seconds` of game time.
+    ///
+    /// # Panics
+    ///
+    /// With no sight, or `seconds` not finite and above 0.
+    #[must_use]
+    #[track_caller]
+    pub fn with_look_every(mut self, seconds: f32) -> Self {
+        assert!(
+            seconds.is_finite() && seconds > 0.0,
+            "Perception::with_look_every: seconds must be finite and > 0 (got {seconds})"
+        );
+        self.sight_mut("with_look_every").every = seconds;
+        self
+    }
+
+    /// Its sight's eye `offset` from its centre, x mirrored facing left.
+    ///
+    /// # Panics
+    ///
+    /// With no sight, or an offset that is not finite.
+    #[must_use]
+    #[track_caller]
+    pub fn with_eye(mut self, offset: Vec2) -> Self {
+        assert!(
+            offset.is_finite(),
+            "Perception::with_eye: the offset must be finite"
+        );
+        self.sight_mut("with_eye").eye = offset;
+        self
+    }
+
+    /// Its sight hidden from a target by bodies whose tags pass `filter`.
+    ///
+    /// # Panics
+    ///
+    /// With no sight.
+    #[must_use]
+    #[track_caller]
+    pub fn hidden_by(mut self, filter: TagFilter) -> Self {
+        self.sight_mut("hidden_by").hidden_by = Some(filter);
+        self
+    }
+
+    /// Its sight hidden by tile cells whose tags pass `filter`: smoke.
+    ///
+    /// # Panics
+    ///
+    /// With no sight.
+    #[must_use]
+    #[track_caller]
+    pub fn with_smoke(mut self, filter: TagFilter) -> Self {
+        self.sight_mut("with_smoke").smoke = Some(filter);
+        self
+    }
+
+    /// Its sight seeing a target in light below `below` only within
+    /// `range` px.
+    ///
+    /// # Panics
+    ///
+    /// With no sight, or either not finite and at least 0.
+    #[must_use]
+    #[track_caller]
+    pub fn with_dark(mut self, below: f32, range: f32) -> Self {
+        assert!(
+            below.is_finite() && below >= 0.0 && range.is_finite() && range >= 0.0,
+            "Perception::with_dark: below and range must be finite and >= 0"
+        );
+        self.sight_mut("with_dark").dark = Some(DarkRules { below, range });
+        self
+    }
+
+    /// Its memory keeping `slots` records, each lasting `forget` seconds.
+    ///
+    /// # Panics
+    ///
+    /// When `forget` is not finite and above 0, or `slots` not 1 to 16.
+    #[must_use]
+    #[track_caller]
+    pub fn with_memory(mut self, forget: f32, slots: u32) -> Self {
+        assert!(
+            forget.is_finite() && forget > 0.0 && (1..=MOST_SLOTS).contains(&slots),
+            "Perception::with_memory: forget must be finite and > 0, slots 1 to {MOST_SLOTS}"
+        );
+        self.memory = MemoryRules { forget, slots };
+        self
+    }
+
+    #[track_caller]
+    fn sight_mut(&mut self, method: &str) -> &mut SightRules {
+        match &mut self.sight {
+            Some(sight) => sight,
+            None => panic!("Perception::{method}: the perception has no sight"),
+        }
+    }
+
+    /// What it remembers, oldest first.
+    #[must_use]
+    pub fn memory(&self) -> &[Recall] {
+        &self.records
+    }
+
+    /// Whether its last look saw `entity`.
+    #[must_use]
+    pub fn sees(&self, entity: Entity) -> bool {
+        self.saw.contains(&entity)
+    }
+
+    /// Its freshest record: the one it sensed last.
+    #[must_use]
+    pub fn freshest(&self) -> Option<&Recall> {
+        self.records.iter().min_by(|a, b| a.age.total_cmp(&b.age))
+    }
+
+    /// The point of its freshest record younger than `within` seconds, of
+    /// `sense` when given: what a navigator's `remembered` goal walks to.
+    pub(crate) fn recall(&self, within: f32, sense: Option<Sense>) -> Option<Vec2> {
+        self.records
+            .iter()
+            .filter(|record| record.age < within && sense.is_none_or(|sense| record.sense == sense))
+            .min_by(|a, b| a.age.total_cmp(&b.age))
+            .map(|record| record.point)
+    }
+
+    /// Remembers `target` at `point` by `sense`, fresh: its record
+    /// refreshed, never a fresher record of another sense replaced by a
+    /// told one; past its slots the oldest replaced.
+    pub(crate) fn remember(&mut self, target: Option<Entity>, point: Vec2, sense: Sense, age: f32) {
+        if let Some(record) = self
+            .records
+            .iter_mut()
+            .find(|record| target.is_some() && record.target == target)
+        {
+            if age <= record.age {
+                *record = Recall {
+                    target,
+                    point,
+                    sense,
+                    age,
+                };
+            }
+            return;
+        }
+        if self.records.len() >= self.memory.slots as usize
+            && let Some(oldest) = self
+                .records
+                .iter()
+                .enumerate()
+                .max_by(|(_, a), (_, b)| a.age.total_cmp(&b.age))
+                .map(|(at, _)| at)
+        {
+            self.records.remove(oldest);
+        }
+        self.records.push(Recall {
+            target,
+            point,
+            sense,
+            age,
+        });
+    }
+}
+
+impl Inspectable for Perception {
+    fn inspect_rows(&self) -> Vec<(&'static str, String)> {
+        let freshest = self.freshest().map_or_else(
+            || "none".to_string(),
+            |record| {
+                format!(
+                    "{} {} {:.1}s",
+                    record.sense.name(),
+                    point(record.point),
+                    record.age
+                )
+            },
+        );
+        vec![
+            ("records", self.records.len().to_string()),
+            ("freshest", freshest),
+            ("sees", self.saw.len().to_string()),
+        ]
+    }
+}
+
+/// What the kit's perception did, counted since the resource was made: a
+/// resource [`PerceptionPlugin`] inserts, for a game's meters and the
+/// benches' guards.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct PerceptionCounts {
+    looks: u64,
+}
+
+impl PerceptionCounts {
+    /// The looks taken, cumulative.
+    #[must_use]
+    pub fn looks(&self) -> u64 {
+        self.looks
+    }
+}
+
+/// `components.perception` as a scene writes it.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PerceptionDef {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    sight: Option<SightDef>,
+    #[serde(default)]
+    memory: MemoryDef,
+}
+
+/// `perception.sight` as a scene writes it.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SightDef {
+    #[serde(deserialize_with = "positive")]
+    range: f32,
+    #[serde(default = "all_round", deserialize_with = "cone_field")]
+    cone: f32,
+    #[serde(default = "every_fifth", deserialize_with = "positive")]
+    every: f32,
+    #[serde(default, with = "finite_vec2")]
+    eye: Vec2,
+    see: TagFilter,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    hidden_by: Option<TagFilter>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    smoke: Option<TagFilter>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    dark: Option<DarkRules>,
+}
+
+fn all_round() -> f32 {
+    360.0
+}
+
+fn every_fifth() -> f32 {
+    0.2
+}
+
+/// A cone's width: finite, above 0 and at most 360.
+fn cone_field<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<f32, D::Error> {
+    let cone = f32::deserialize(deserializer)?;
+    if cone.is_finite() && cone > 0.0 && cone <= 360.0 {
+        Ok(cone)
+    } else {
+        Err(serde::de::Error::custom(format!(
+            "must be finite, > 0 and <= 360 (got {cone})"
+        )))
+    }
+}
+
+/// `perception.memory` as a scene writes it.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct MemoryDef {
+    #[serde(default = "forget_after", deserialize_with = "positive")]
+    forget: f32,
+    #[serde(default = "four_slots", deserialize_with = "slots_field")]
+    slots: u32,
+}
+
+impl Default for MemoryDef {
+    fn default() -> Self {
+        Self {
+            forget: forget_after(),
+            slots: four_slots(),
+        }
+    }
+}
+
+fn forget_after() -> f32 {
+    6.0
+}
+
+fn four_slots() -> u32 {
+    4
+}
+
+/// A memory's slots: 1 to 16.
+fn slots_field<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<u32, D::Error> {
+    let slots = u32::deserialize(deserializer)?;
+    if (1..=MOST_SLOTS).contains(&slots) {
+        Ok(slots)
+    } else {
+        Err(serde::de::Error::custom(format!(
+            "must be 1 to {MOST_SLOTS} (got {slots})"
+        )))
+    }
+}
+
+impl From<PerceptionDef> for Perception {
+    fn from(def: PerceptionDef) -> Self {
+        let mut perception = Perception::new();
+        perception.sight = def.sight.map(|sight| SightRules {
+            range: sight.range,
+            cone: sight.cone,
+            every: sight.every,
+            eye: sight.eye,
+            see: sight.see,
+            hidden_by: sight.hidden_by,
+            smoke: sight.smoke,
+            dark: sight.dark,
+        });
+        perception.memory = MemoryRules {
+            forget: def.memory.forget,
+            slots: def.memory.slots,
+        };
+        perception
+    }
+}
+
+/// Checks a perception's tag names against the declared tags.
+fn check_perception(def: &PerceptionDef, world: &World) -> Result<(), tungsten_core::MissingAsset> {
+    if let Some(sight) = &def.sight {
+        sight.see.check(world, "sight.see")?;
+        for (field, filter) in [
+            ("sight.hidden_by", &sight.hidden_by),
+            ("sight.smoke", &sight.smoke),
+        ] {
+            if let Some(filter) = filter {
+                filter.check(world, field)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Registers the `perception` scene component, its shapes, the
+/// [`PerceptionCounts`] resource, the `perception` script probe and
+/// [`PERCEIVE`] in the tick phase, after the ground items' tick, so the
+/// intent phase reads this step's memory. The system returns before any
+/// query in a World with no perceiver.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct PerceptionPlugin;
+
+impl Plugin for PerceptionPlugin {
+    fn build(&self, schedule: &mut Schedule, world: &mut World) {
+        ensure_phases(schedule);
+        register_rows::<Perception>(world, "Perception");
+        if !world.has_resource::<PerceptionCounts>() {
+            world.insert_resource(PerceptionCounts::default());
+        }
+        describe_perception(world);
+        world.register_component_with_assets(
+            PERCEPTION,
+            check_perception,
+            |def: PerceptionDef, _: &SpawnContext<'_>| (Perception::from(def),),
+        );
+        register_probe(world);
+        let mut runner = Runner::default();
+        schedule.add(
+            Phase::Tick.stage(),
+            Phase::Tick
+                .join(system(PERCEIVE, move |world: &mut World| runner.run(world)))
+                .after_if_present(GROUND_ITEM_TICK),
+        );
+    }
+}
+
+/// The component's and its shapes' descriptions.
+fn describe_perception(world: &mut World) {
+    let number = |name: &'static str, min: Bound, max: Bound, what: &'static str| {
+        FieldDescription::new(name, FieldType::F32 { min, max }, what)
+    };
+    describe(
+        world,
+        ComponentDescription::new(
+            PERCEPTION,
+            "What an entity senses: sight, throttled and staggered, past walls, cover, smoke and the dark, and a memory that ages and forgets; a sighting pushes `spotted`.",
+        )
+        .field(
+            FieldDescription::new(
+                "sight",
+                FieldType::Shape(SIGHT_SHAPE),
+                "how it sees; with none it sees nothing",
+            )
+            .default("null"),
+        )
+        .field(
+            FieldDescription::new(
+                "memory",
+                FieldType::Shape(MEMORY_SHAPE),
+                "how long and how much it remembers",
+            )
+            .default(r#"{ "forget": 6.0, "slots": 4 }"#),
+        )
+        .genre(TOP_DOWN)
+        .genre(SHOOTER)
+        .sample(r#"{ "sight": { "range": 320, "see": { "any": ["team.player"] } } }"#)
+        .roundtrip(round_trip::<PerceptionDef>),
+    );
+    describe_shape(
+        world,
+        ComponentDescription::new(
+            SIGHT_SHAPE,
+            "A perceiver's sight: its range and cone, how often it looks, its eye, what it looks at, and what hides a target.",
+        )
+        .field(number(
+            "range",
+            Bound::Exclusive(0.0),
+            Bound::Open,
+            "world pixels from its eye it sees to",
+        ))
+        .field(
+            number(
+                "cone",
+                Bound::Exclusive(0.0),
+                Bound::Inclusive(360.0),
+                "the cone's full width in degrees about its facing, else its aim; 360 all round",
+            )
+            .default("360.0"),
+        )
+        .field(
+            number(
+                "every",
+                Bound::Exclusive(0.0),
+                Bound::Open,
+                "seconds of game time between its looks, a crowd's staggered over them",
+            )
+            .default("0.2"),
+        )
+        .field(
+            FieldDescription::new(
+                "eye",
+                FieldType::Vec2,
+                "its eye's offset from its centre, x mirrored facing left",
+            )
+            .default("[0.0, 0.0]"),
+        )
+        .field(FieldDescription::new(
+            "see",
+            FieldType::Filter,
+            "the entities it looks at, by their tags; the load checks its tags",
+        ))
+        .field(
+            FieldDescription::new(
+                "hidden_by",
+                FieldType::Filter,
+                "the bodies that hide a target besides static ones, by their tags",
+            )
+            .default("null"),
+        )
+        .field(
+            FieldDescription::new(
+                "smoke",
+                FieldType::Filter,
+                "the tile cells that hide a target, by their tags: a material and its statuses' grants",
+            )
+            .default("null"),
+        )
+        .field(
+            FieldDescription::new(
+                "dark",
+                FieldType::Shape(DARK_SHAPE),
+                "how near a target in the dark must be",
+            )
+            .default("null"),
+        )
+        .sample(r#"{ "range": 320, "see": { "any": ["team.player"] } }"#)
+        .roundtrip(round_trip::<SightDef>),
+    );
+    describe_shape(
+        world,
+        ComponentDescription::new(
+            DARK_SHAPE,
+            "The dark: a target whose light is below `below` is seen only within `range`.",
+        )
+        .field(number(
+            "below",
+            Bound::Inclusive(0.0),
+            Bound::Open,
+            "the light, the ambient's luma plus the lights', below which a target stands in the dark",
+        ))
+        .field(number(
+            "range",
+            Bound::Inclusive(0.0),
+            Bound::Open,
+            "world pixels within which a target in the dark is seen",
+        ))
+        .sample(r#"{ "below": 0.2, "range": 48 }"#)
+        .roundtrip(round_trip::<DarkRules>),
+    );
+    describe_shape(
+        world,
+        ComponentDescription::new(
+            MEMORY_SHAPE,
+            "A perceiver's memory: how long a record lasts and how many it keeps, the oldest replaced first.",
+        )
+        .field(
+            number(
+                "forget",
+                Bound::Exclusive(0.0),
+                Bound::Open,
+                "seconds a record lasts unless sensed again",
+            )
+            .default("6.0"),
+        )
+        .field(
+            FieldDescription::new(
+                "slots",
+                FieldType::U32 {
+                    min: Some(1),
+                    max: Some(MOST_SLOTS),
+                },
+                "the records it keeps at most",
+            )
+            .default("4"),
+        )
+        .sample("{}")
+        .roundtrip(round_trip::<MemoryDef>),
+    );
+}
+
+/// The `perception` probe: the first entity holding a tag with a
+/// perception, and its records.
+fn register_probe(world: &mut World) {
+    if world
+        .get_resource::<ScriptHooks>()
+        .is_some_and(|hooks| hooks.has_probe(PERCEPTION))
+    {
+        return;
+    }
+    world.add_script_probe(
+        PERCEPTION,
+        "The first entity holding `{\"tag\": t}` with a perception: `{records: [{point: [x, y], sense, age}, ..]}`, oldest first; null for none.",
+        |world, args| {
+            let tag = args
+                .get("tag")
+                .and_then(Value::as_str)
+                .ok_or("`tag` is required")?;
+            let found = world
+                .query::<(Entity, &Tags, &Perception)>()
+                .filter(|(_, tags, _)| tags.has(tag))
+                .min_by_key(|(entity, _, _)| entity.id());
+            Ok(found.map_or(Value::Null, |(_, _, perception)| {
+                let records: Vec<Value> = perception
+                    .records
+                    .iter()
+                    .map(|record| {
+                        json!({
+                            "point": [record.point.x, record.point.y],
+                            "sense": record.sense.name(),
+                            "age": record.age,
+                        })
+                    })
+                    .collect();
+                json!({ "records": records })
+            }))
+        },
+    );
+}
+
+/// The system's state between steps.
+#[derive(Default)]
+struct Runner {
+    perceivers: Vec<Entity>,
+    /// The pass's distinct `see` filters and their candidates, sorted by the
+    /// World's order; past `used`, storage kept.
+    candidates: Vec<(TagFilter, Vec<(Entity, Vec2)>)>,
+    used: usize,
+    /// The perceivers started so far, for the stagger.
+    started: u64,
+    /// A look's sightings, reused.
+    saw: Vec<(Entity, Vec2)>,
+    warned: HashSet<Entity>,
+}
+
+impl Runner {
+    fn run(&mut self, world: &mut World) {
+        if !world.has_any::<Perception>() {
+            return;
+        }
+        let dt = step_dt(world);
+        if dt <= 0.0 {
+            return;
+        }
+        let order = order_of(world);
+        self.perceivers.clear();
+        self.perceivers.extend(
+            world
+                .query::<(Entity, &Perception)>()
+                .map(|(entity, _)| entity),
+        );
+        self.perceivers.sort_by_key(|&entity| order.key(entity));
+        self.used = 0;
+        for at in 0..self.perceivers.len() {
+            let entity = self.perceivers[at];
+            self.perceive(world, entity, dt);
+        }
+    }
+
+    /// One perceiver's step: its memory aged, and a look when one is due.
+    fn perceive(&mut self, world: &mut World, entity: Entity, dt: f32) {
+        let Some(perception) = world.get_mut::<Perception>(entity) else {
+            return;
+        };
+        let forget = perception.memory.forget;
+        for record in &mut perception.records {
+            record.age += dt;
+        }
+        perception.records.retain(|record| record.age < forget);
+        let Some(every) = perception.sight.as_ref().map(|sight| sight.every) else {
+            return;
+        };
+        let left = if let Some(left) = perception.next_look {
+            left
+        } else {
+            // The n-th to start waits n steps, modulo its interval's.
+            let steps = (every / dt).round().max(1.0) as u64;
+            let wait = (self.started % steps) as f32 * dt;
+            self.started += 1;
+            wait
+        };
+        let due = left <= TIME_EPSILON;
+        let next = if due { left + every } else { left };
+        perception.next_look = Some(next - dt);
+        if due {
+            self.look(world, entity);
+        }
+    }
+
+    /// One look: each candidate seen recorded, `spotted` pushed for each its
+    /// last look did not see.
+    fn look(&mut self, world: &mut World, entity: Entity) {
+        let Some(sight) = world
+            .get::<Perception>(entity)
+            .and_then(|perception| perception.sight.as_ref())
+        else {
+            return;
+        };
+        let Some(centre) = centre_of(world, entity) else {
+            if self.warned.insert(entity) {
+                log::warn!("Perception on {entity:?}: no point to look from; it sees nothing");
+            }
+            return;
+        };
+        let facing = world.get::<Facing>(entity).map(Facing::direction);
+        let left = facing.is_some_and(|direction| direction.x < 0.0);
+        let eye = centre + Vec2::new(if left { -sight.eye.x } else { sight.eye.x }, sight.eye.y);
+        let axis = facing
+            .or_else(|| world.get::<Aim>(entity).and_then(Aim::direction))
+            .filter(|axis| axis.length_squared() > 0.0);
+        let half_cone = (sight.cone * 0.5).to_radians();
+        let ambient = world.get_resource::<AmbientLight>().map_or(0.0, |ambient| {
+            ambient.0.dot(glam::Vec3::new(0.2126, 0.7152, 0.0722))
+        });
+        let slot = self.candidates_for(world, &sight.see);
+        self.saw.clear();
+        let filter = SpatialFilter::new().excluding(entity);
+        for at in 0..self.candidates[slot].1.len() {
+            let (target, point) = self.candidates[slot].1[at];
+            if target == entity {
+                continue;
+            }
+            let to = point - eye;
+            let distance = to.length();
+            if distance > sight.range {
+                continue;
+            }
+            if sight.cone < 360.0
+                && let Some(axis) = axis
+                && distance > 0.0
+                && axis.angle_to(to).abs() > half_cone
+            {
+                continue;
+            }
+            if distance > 0.0 {
+                let hidden = cast_ray_where(world, eye, to / distance, distance, &filter, |hit| {
+                    let Some(met) = hit.entity else {
+                        return true;
+                    };
+                    met != target
+                        && (world
+                            .get::<RigidBody>(met)
+                            .is_some_and(|body| body.kind == BodyKind::Static)
+                            || sight
+                                .hidden_by
+                                .as_ref()
+                                .is_some_and(|hiding| hiding.matches(world.get::<Tags>(met))))
+                });
+                if hidden.is_some() {
+                    continue;
+                }
+            }
+            if let Some(smoke) = &sight.smoke
+                && status_on(world, eye, point, smoke)
+            {
+                continue;
+            }
+            if let Some(dark) = sight.dark
+                && ambient + tungsten_core::light_level(world, point) < dark.below
+                && distance > dark.range
+            {
+                continue;
+            }
+            self.saw.push((target, point));
+        }
+        let Some(perception) = world.get_mut::<Perception>(entity) else {
+            return;
+        };
+        let mut fresh = Vec::new();
+        for &(target, point) in &self.saw {
+            if !perception.saw.contains(&target) {
+                fresh.push((target, point));
+            }
+            perception.remember(Some(target), point, Sense::Seen, 0.0);
+        }
+        perception.saw.clear();
+        perception
+            .saw
+            .extend(self.saw.iter().map(|&(target, _)| target));
+        if let Some(counts) = world.get_resource_mut::<PerceptionCounts>() {
+            counts.looks += 1;
+        }
+        if !fresh.is_empty() && cue_named(world, entity, SPOTTED) {
+            for (target, point) in fresh {
+                push_sensed_cue(
+                    world,
+                    SensedCue {
+                        event: SPOTTED,
+                        subject: entity,
+                        other: Some(target),
+                        at: point,
+                    },
+                );
+            }
+        }
+    }
+
+    /// The slot of `filter`'s candidates this pass: the entities whose tags
+    /// pass it, with their centres, sorted by the World's order, gathered at
+    /// the first look that names it.
+    fn candidates_for(&mut self, world: &World, filter: &TagFilter) -> usize {
+        if let Some(found) = self.candidates[..self.used]
+            .iter()
+            .position(|(known, _)| known == filter)
+        {
+            return found;
+        }
+        if self.used == self.candidates.len() {
+            self.candidates.push((filter.clone(), Vec::new()));
+        } else {
+            self.candidates[self.used].0.clone_from(filter);
+        }
+        let order = order_of(world);
+        let found = &mut self.candidates[self.used].1;
+        found.clear();
+        found.extend(
+            world
+                .query::<(Entity, &Tags)>()
+                .filter(|(_, tags)| filter.matches(Some(tags)))
+                .filter_map(|(entity, _)| Some((entity, centre_of(world, entity)?))),
+        );
+        found.sort_by_key(|&(entity, _)| order.key(entity));
+        self.used += 1;
+        self.used - 1
+    }
+}
+
+#[cfg(test)]
+#[path = "../tests/perception.rs"]
+mod tests;

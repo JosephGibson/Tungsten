@@ -272,6 +272,15 @@
     },
     "mote": {
       "path": "prefabs/mote.json"
+    },
+    "prowler": {
+      "path": "prefabs/prowler.json"
+    },
+    "sneak": {
+      "path": "prefabs/sneak.json"
+    },
+    "smoke_pot": {
+      "path": "prefabs/smoke_pot.json"
     }
   },
   "data": {
@@ -407,6 +416,12 @@
       },
       "sheltered": {
         "path": "data/effects/sheltered.json"
+      },
+      "smoke": {
+        "path": "data/effects/smoke.json"
+      },
+      "smouldering": {
+        "path": "data/effects/smouldering.json"
       }
     },
     "curves": {
@@ -481,6 +496,9 @@
       },
       "shards_cut_flesh": {
         "path": "data/interactions/shards_cut_flesh.json"
+      },
+      "smoke_settles": {
+        "path": "data/interactions/smoke_settles.json"
       }
     },
     "speakers": {

@@ -20,7 +20,7 @@ use crate::chemistry::queue::{Receiver, StatusList};
 use crate::chemistry::queue_status_list;
 use crate::chemistry::stimuli::{Emission, Named};
 use crate::damage::effects::{Effect, Refresh, built, definition, factor_of};
-use crate::foundation::tags::{Tags, valid_tag};
+use crate::foundation::tags::{TagFilter, Tags, valid_tag};
 use crate::foundation::trace::{TraceKind, trace};
 use crate::lifecycle::cooldown::Cooldown;
 use crate::{TIME_EPSILON, count_down};
@@ -232,6 +232,54 @@ pub(crate) fn tags_of(world: &World, cell: &Cell) -> Tags {
         }
     }
     Tags::new(names)
+}
+
+/// Whether a cell carrying a status lies on the segment from `from` to
+/// `to`, its tags ([`tags_of`]) passing `filter`: smoke a perceiver's ray
+/// crosses. It walks the cells that carry statuses, in their order, each
+/// placement's own.
+pub(crate) fn status_on(world: &World, from: Vec2, to: Vec2, filter: &TagFilter) -> bool {
+    let Some(statuses) = world.get_resource::<TileStatuses>() else {
+        return false;
+    };
+    statuses.cells.iter().any(|(cell, instances)| {
+        if instances.is_empty() {
+            return false;
+        }
+        let Some(data) = cell.data(world) else {
+            return false;
+        };
+        let size = Vec2::new(data.tile_width as f32, data.tile_height as f32);
+        let min = cell.origin() + Vec2::new(cell.col as f32, cell.row as f32) * size;
+        crosses(from, to, min, min + size) && filter.matches(Some(&tags_of(world, cell)))
+    })
+}
+
+/// Whether the segment from `from` to `to` meets the box `[min, max]`.
+fn crosses(from: Vec2, to: Vec2, min: Vec2, max: Vec2) -> bool {
+    let delta = to - from;
+    let (mut enter, mut leave) = (0.0_f32, 1.0_f32);
+    for (start, step, low, high) in [
+        (from.x, delta.x, min.x, max.x),
+        (from.y, delta.y, min.y, max.y),
+    ] {
+        if step == 0.0 {
+            if start < low || start > high {
+                return false;
+            }
+            continue;
+        }
+        let (mut t0, mut t1) = ((low - start) / step, (high - start) / step);
+        if t0 > t1 {
+            std::mem::swap(&mut t0, &mut t1);
+        }
+        enter = enter.max(t0);
+        leave = leave.min(t1);
+        if enter > leave {
+            return false;
+        }
+    }
+    true
 }
 
 /// Into `out`, in their order, every cell of every placement, on every

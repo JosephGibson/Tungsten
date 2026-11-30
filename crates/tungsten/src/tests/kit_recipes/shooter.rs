@@ -2197,3 +2197,21 @@ fn a_strider_hops_the_sandbag() {
         );
     }
 }
+
+/// 8.2's first plan, P8-9: the sentry post, a perceiver whose cues set the
+/// game's `alarm` flag on `spotted`, raises it once the breacher walks
+/// within its 400 px.
+#[test]
+fn a_sentry_spotting_the_breacher_raises_the_alarm() {
+    use crate::kit::Flags;
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        spawn(&mut harness, "sentry_post", [100.0, 100.0]);
+        let breacher = spawn(&mut harness, "breacher", [900.0, 100.0]);
+        harness.step(frames_for(0.5, dt));
+        assert!(!harness.world().resource::<Flags>().has("alarm"), "dt {dt}");
+        harness.world_mut().get_mut::<Position>(breacher).unwrap().0 = Vec2::new(300.0, 100.0);
+        harness.step(frames_for(0.3, dt));
+        assert!(harness.world().resource::<Flags>().has("alarm"), "dt {dt}");
+    }
+}

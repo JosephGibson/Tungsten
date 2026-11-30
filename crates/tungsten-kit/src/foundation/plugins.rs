@@ -2,6 +2,7 @@
 
 use tungsten_core::PluginSet;
 
+use crate::ai::perception::PerceptionPlugin;
 use crate::chemistry::ChemistryPlugin;
 use crate::damage::effects::EffectsPlugin;
 use crate::damage::health::HealthPlugin;
@@ -98,8 +99,8 @@ impl KitPlugins {
     /// the hit shapes, contact damage, projectiles, pickups, impact damage,
     /// effects, looks by tags, health bars, particle bursts, chemistry,
     /// abilities, levels, caps, the interactor, the dialogue kinds, barks,
-    /// quests, the item kinds, shops, cutscenes, navigation, the walker and
-    /// the debug drawing, in that order.
+    /// quests, the item kinds, shops, cutscenes, navigation, the walker,
+    /// perception and the debug drawing, in that order.
     #[must_use]
     pub fn set() -> PluginSet {
         PluginSet::new()
@@ -158,6 +159,7 @@ impl KitPlugins {
             .with(CutscenePlugin)
             .with(NavPlugin)
             .with(WalkerPlugin)
+            .with(PerceptionPlugin)
             .with(KitDebugPlugin)
     }
 }

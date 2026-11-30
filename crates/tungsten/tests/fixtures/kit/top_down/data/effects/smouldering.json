@@ -1,0 +1,8 @@
+{
+  "emit": {
+    "stimulus": "smoke",
+    "amount": 1,
+    "radius": 40,
+    "period": 0.25
+  }
+}

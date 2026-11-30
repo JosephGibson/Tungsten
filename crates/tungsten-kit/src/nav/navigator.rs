@@ -19,6 +19,7 @@ use super::door::{DOOR, Door, describe_door, pass_doors};
 use super::flow::{FieldKey, UNREACHED};
 use super::grid::{DoorBox, NavBudget, NavGrids, Sight, footprint};
 use super::search::{NavEnd, NavPath};
+use crate::ai::perception::{Perception, Sense};
 use crate::foundation::describe::{
     Bound, ComponentDescription, FieldDescription, FieldType, RPG, SHOOTER, TOP_DOWN, describe,
     describe_shape, round_trip,
@@ -47,6 +48,9 @@ const NAVIGATOR: &str = "navigator";
 
 /// The shape of a navigator's goal.
 const NAV_GOAL: &str = "nav_goal";
+
+/// The shape of a `remembered` goal.
+const REMEMBERED_GOAL: &str = "remembered_goal";
 
 /// The most goals a navigator holds.
 const MAX_GOALS: usize = 8;
@@ -97,6 +101,18 @@ enum GoalKind {
     Point(Vec2),
     Place(String),
     Target(Target),
+    Remembered(Remembered),
+}
+
+/// A `remembered` goal: the freshest record of the navigator's own
+/// perception younger than `within` seconds, of `sense` when given.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Remembered {
+    #[serde(deserialize_with = "positive")]
+    within: f32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    sense: Option<Sense>,
 }
 
 impl NavGoal {
@@ -133,12 +149,33 @@ impl NavGoal {
         }
     }
 
+    /// The point of the freshest record of the navigator's own
+    /// [`Perception`](crate::Perception) younger than `within` seconds, of
+    /// `sense` when given: where it last saw, heard or was told of its
+    /// quarry. It resolves while such a record lasts.
+    ///
+    /// # Panics
+    ///
+    /// When `within` is not finite and above 0.
+    #[must_use]
+    #[track_caller]
+    pub fn remembered(within: f32, sense: Option<Sense>) -> Self {
+        assert!(
+            within.is_finite() && within > 0.0,
+            "NavGoal::remembered: within must be finite and > 0 (got {within})"
+        );
+        Self {
+            kind: GoalKind::Remembered(Remembered { within, sense }),
+        }
+    }
+
     /// The goal in a line, for inspector rows.
     fn summary(&self) -> String {
         match &self.kind {
             GoalKind::Point(at) => format!("point {}", point(*at)),
             GoalKind::Place(at) => format!("place {at}"),
             GoalKind::Target(target) => format!("target {}", target.summary()),
+            GoalKind::Remembered(remembered) => format!("remembered {:.1}s", remembered.within),
         }
     }
 }
@@ -157,19 +194,24 @@ struct GoalData {
     place: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     target: Option<Target>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    remembered: Option<Remembered>,
 }
 
 impl TryFrom<GoalData> for NavGoal {
     type Error = String;
 
     fn try_from(data: GoalData) -> Result<Self, Self::Error> {
-        match (data.point, data.place, data.target) {
-            (Some(at), None, None) if at.is_finite() => Ok(Self::point(at)),
-            (Some(at), None, None) => Err(format!("point: must be finite (got {at})")),
-            (None, Some(at), None) if !at.is_empty() => Ok(Self::place(at)),
-            (None, Some(_), None) => Err("place: must not be empty".to_string()),
-            (None, None, Some(target)) => Ok(Self::target(target)),
-            _ => Err("exactly one of `point`, `place` and `target`".to_string()),
+        match (data.point, data.place, data.target, data.remembered) {
+            (Some(at), None, None, None) if at.is_finite() => Ok(Self::point(at)),
+            (Some(at), None, None, None) => Err(format!("point: must be finite (got {at})")),
+            (None, Some(at), None, None) if !at.is_empty() => Ok(Self::place(at)),
+            (None, Some(_), None, None) => Err("place: must not be empty".to_string()),
+            (None, None, Some(target), None) => Ok(Self::target(target)),
+            (None, None, None, Some(remembered)) => Ok(Self {
+                kind: GoalKind::Remembered(remembered),
+            }),
+            _ => Err("exactly one of `point`, `place`, `target` and `remembered`".to_string()),
         }
     }
 }
@@ -180,11 +222,13 @@ impl From<NavGoal> for GoalData {
             point: None,
             place: None,
             target: None,
+            remembered: None,
         };
         match goal.kind {
             GoalKind::Point(at) => data.point = Some(at),
             GoalKind::Place(at) => data.place = Some(at),
             GoalKind::Target(target) => data.target = Some(target),
+            GoalKind::Remembered(remembered) => data.remembered = Some(remembered),
         }
         data
     }
@@ -201,6 +245,8 @@ struct GoalDef {
     place: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     target: Option<TargetDef>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    remembered: Option<Remembered>,
 }
 
 /// A goal as data writes it, before exactly one form is checked.
@@ -213,6 +259,8 @@ struct GoalFields {
     place: Option<String>,
     #[serde(default)]
     target: Option<TargetDef>,
+    #[serde(default)]
+    remembered: Option<Remembered>,
 }
 
 impl TryFrom<GoalFields> for GoalDef {
@@ -221,9 +269,10 @@ impl TryFrom<GoalFields> for GoalDef {
     fn try_from(fields: GoalFields) -> Result<Self, Self::Error> {
         let forms = usize::from(fields.point.is_some())
             + usize::from(fields.place.is_some())
-            + usize::from(fields.target.is_some());
+            + usize::from(fields.target.is_some())
+            + usize::from(fields.remembered.is_some());
         if forms != 1 {
-            return Err("exactly one of `point`, `place` and `target`".to_string());
+            return Err("exactly one of `point`, `place`, `target` and `remembered`".to_string());
         }
         if let Some(at) = fields.point
             && !at.is_finite()
@@ -237,6 +286,7 @@ impl TryFrom<GoalFields> for GoalDef {
             point: fields.point,
             place: fields.place,
             target: fields.target,
+            remembered: fields.remembered,
         })
     }
 }
@@ -267,11 +317,14 @@ impl GoalDef {
 
 impl From<GoalDef> for NavGoal {
     fn from(def: GoalDef) -> Self {
-        match (def.point, def.place, def.target) {
-            (Some(at), _, _) => Self::point(at),
-            (None, Some(at), _) => Self::place(at),
-            (None, None, Some(target)) => Self::target(target.into()),
-            (None, None, None) => unreachable!("checked at deserialization"),
+        match (def.point, def.place, def.target, def.remembered) {
+            (Some(at), ..) => Self::point(at),
+            (None, Some(at), ..) => Self::place(at),
+            (None, None, Some(target), _) => Self::target(target.into()),
+            (None, None, None, Some(remembered)) => Self {
+                kind: GoalKind::Remembered(remembered),
+            },
+            (None, None, None, None) => unreachable!("checked at deserialization"),
         }
     }
 }
@@ -946,8 +999,38 @@ fn describe_navigator(world: &mut World) {
             FieldType::Shape(TARGET_SHAPE),
             "a target resolved each step from the navigator; the load checks its tags",
         ))
+        .field(FieldDescription::new(
+            "remembered",
+            FieldType::Shape(REMEMBERED_GOAL),
+            "the freshest record of its own `perception` younger than `within`: where it last sensed its quarry",
+        ))
         .sample(r#"{ "point": [64, 32] }"#)
         .roundtrip(round_trip::<GoalDef>),
+    );
+    describe_shape(
+        world,
+        ComponentDescription::new(
+            REMEMBERED_GOAL,
+            "A navigator's goal in its perception's memory: the freshest record younger than `within`, of `sense` when given.",
+        )
+        .field(FieldDescription::new(
+            "within",
+            FieldType::F32 {
+                min: Bound::Exclusive(0.0),
+                max: Bound::Open,
+            },
+            "seconds: a record older than this does not resolve",
+        ))
+        .field(
+            FieldDescription::new(
+                "sense",
+                FieldType::Enum(&["seen", "heard", "told"]),
+                "the sense its record came by; any when left out",
+            )
+            .default("null"),
+        )
+        .sample(r#"{ "within": 6 }"#)
+        .roundtrip(round_trip::<Remembered>),
     );
 }
 
@@ -1223,6 +1306,12 @@ impl Runner {
                         let (_, at) =
                             self.resolver
                                 .resolve(world, target, entity, centre, Measure::Now)?;
+                        (at, None)
+                    }
+                    GoalKind::Remembered(remembered) => {
+                        let at = world
+                            .get::<Perception>(entity)?
+                            .recall(remembered.within, remembered.sense)?;
                         (at, None)
                     }
                 };

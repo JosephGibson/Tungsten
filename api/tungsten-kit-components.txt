@@ -121,6 +121,7 @@ component cues: The entity's reactions: for each event about it, actions run in 
   field arrived: list of shape cue_action = [] — the actions for this kit event; a game's `CuesOnEvent` names more
   field departed: list of shape cue_action = [] — the actions for this kit event; a game's `CuesOnEvent` names more
   field interacted: list of shape cue_action = [] — the actions for this kit event; a game's `CuesOnEvent` names more
+  field spotted: list of shape cue_action = [] — the actions for this kit event; a game's `CuesOnEvent` names more
   events: ShakeEvent, SquashEvent
   genres: platformer, top_down, rpg, shooter
   sample: {}
@@ -331,6 +332,11 @@ component penetration: Points off a hit part's resistances by damage type, which
   field points: damage type → points in [0, 1] — the value itself: each a declared damage type or an ancestor of one, off each matching factor in (0, 1), capped at 1
   genres: top_down, shooter
   sample: { "damage.fire": 0.5 }
+component perception: What an entity senses: sight, throttled and staggered, past walls, cover, smoke and the dark, and a memory that ages and forgets; a sighting pushes `spotted`.
+  field sight: shape perception_sight = null — how it sees; with none it sees nothing
+  field memory: shape perception_memory = { "forget": 6.0, "slots": 4 } — how long and how much it remembers
+  genres: top_down, shooter
+  sample: { "sight": { "range": 320, "see": { "any": ["team.player"] } } }
 component pickup: Collected once by the first entity whose hurtbox it meets and whose tags pass its filter, drawn in by a magnet.
   field shape: shape hit_shape — its circle or box, which a collector's hurtbox meets
   field offset: [x, y] = [0.0, 0.0] — from the entity's point, each axis within ±16384
@@ -1126,6 +1132,7 @@ shape nav_goal: Where a navigator goes: a world point, a room's place or a targe
   field point: [x, y] — a world point
   field place: text — `<room>.<place>`: a point, an area's centre or a route's stops in turn; it resolves while the navigator stands in the room; the load checks it against the World's rooms when it holds any
   field target: shape target — a target resolved each step from the navigator; the load checks its tags
+  field remembered: shape remembered_goal — the freshest record of its own `perception` younger than `within`: where it last sensed its quarry
   sample: { "point": [64, 32] }
 shape nearest: The nearest other entity whose tags pass a filter that names an `all` or an `any` tag; ties go to the lower entity index.
   field all: list of tag = [] — tags it carries every one of
@@ -1152,6 +1159,24 @@ shape path_rider: A lift's rule: it boards once a rider has stood on it, and com
   field filter: tag filter = {} — the controllers that are its riders, by their tags, the others carried without boarding or holding it; the load checks its tags
   field two_way: bool = false — a fresh rider boards it at its last point too and rides back, the rider it carried to an end holding it there until it steps off
   sample: {}
+shape perception_dark: The dark: a target whose light is below `below` is seen only within `range`.
+  field below: f32 (>= 0) — the light, the ambient's luma plus the lights', below which a target stands in the dark
+  field range: f32 (>= 0) — world pixels within which a target in the dark is seen
+  sample: { "below": 0.2, "range": 48 }
+shape perception_memory: A perceiver's memory: how long a record lasts and how many it keeps, the oldest replaced first.
+  field forget: f32 (> 0) = 6.0 — seconds a record lasts unless sensed again
+  field slots: u32 (>= 1, <= 16) = 4 — the records it keeps at most
+  sample: {}
+shape perception_sight: A perceiver's sight: its range and cone, how often it looks, its eye, what it looks at, and what hides a target.
+  field range: f32 (> 0) — world pixels from its eye it sees to
+  field cone: f32 (> 0, <= 360) = 360.0 — the cone's full width in degrees about its facing, else its aim; 360 all round
+  field every: f32 (> 0) = 0.2 — seconds of game time between its looks, a crowd's staggered over them
+  field eye: [x, y] = [0.0, 0.0] — its eye's offset from its centre, x mirrored facing left
+  field see: tag filter — the entities it looks at, by their tags; the load checks its tags
+  field hidden_by: tag filter = null — the bodies that hide a target besides static ones, by their tags
+  field smoke: tag filter = null — the tile cells that hide a target, by their tags: a material and its statuses' grants
+  field dark: shape perception_dark = null — how near a target in the dark must be
+  sample: { "range": 320, "see": { "any": ["team.player"] } }
 shape place_payload: A prefab set down by its centre at the aim's point, a `nearest` or `random` target's centre or the entity's `aim` point, from the entity; refused before anything is spent with no point or one past the range (`no_target`), its body there meeting a solid tile or a body that is not dynamic, the entity's own aside (`no_room`), or its cap refusing it, the use's earlier spawns and places counted (`capped`).
   field prefab: prefab ID — the manifest prefab; the load checks the ID
   field range: f32 (> 0) = null — world pixels from the entity's centre; any distance when left out
@@ -1204,6 +1229,10 @@ shape quest_stage: A stage: completed once its objectives all hold, then its `ne
   field next: text = null — the stage after it; none: the quest is done
   field rewards: list of shape cue_action = [] — run on the holder, with no other, as the stage completes; no `ability`, `loop`, `stop`, `label` or `target: other`
   sample: { "journal": "Light it." }
+shape remembered_goal: A navigator's goal in its perception's memory: the freshest record younger than `within`, of `sense` when given.
+  field within: f32 (> 0) — seconds: a record older than this does not resolve
+  field sense: one of seen | heard | told = null — the sense its record came by; any when left out
+  sample: { "within": 6 }
 shape resident: A resident: its prefab, its schedule and its home.
   field prefab: prefab ID — its prefab; one that names `sim`, `space` or `contributes` is refused until 8.9's catch-up
   field schedule: schedules ID or entry — its day; the load checks it

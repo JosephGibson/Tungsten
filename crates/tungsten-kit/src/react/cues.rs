@@ -95,6 +95,7 @@ pub(crate) const ABILITY_HELD: &str = "ability_held";
 pub(crate) const ABILITY_RELEASED: &str = "ability_released";
 pub(crate) const CULLED: &str = "culled";
 pub(crate) const ARRIVED: &str = "arrived";
+pub(crate) const SPOTTED: &str = "spotted";
 pub(crate) const DEPARTED: &str = "departed";
 pub(crate) const INTERACTED: &str = "interacted";
 /// A [`WorldCue`]'s occurrence: no subject, so no entity or rule names it.
@@ -107,7 +108,7 @@ const ABILITY_EVENTS: [&str; 5] = [
     ABILITY_HELD,
     ABILITY_RELEASED,
 ];
-const KIT_EVENTS: [&str; 26] = [
+const KIT_EVENTS: [&str; 27] = [
     DAMAGED_PART,
     IMMUNE_PART,
     DAMAGED,
@@ -134,6 +135,7 @@ const KIT_EVENTS: [&str; 26] = [
     ARRIVED,
     DEPARTED,
     INTERACTED,
+    SPOTTED,
 ];
 
 /// The squash triggers' data names, as a scene's `squash_stretch` writes
@@ -173,7 +175,9 @@ fn valid_event(name: &str) -> bool {
 /// (about the instance it ended), a [`PathFollower`](crate::PathFollower)'s
 /// `arrived` and `departed` (as it reaches an end and leaves it), a
 /// [`Navigator`](crate::Navigator)'s `arrived` (at its goal, once a goal or
-/// a route's stop), an
+/// a route's stop), a [`Perception`](crate::Perception)'s `spotted` (a look
+/// that sees a target its last did not, the target the other, at its
+/// point), an
 /// [`Interactable`](crate::Interactable)'s `interacted` (the interactor the
 /// other, at the interactable's centre), and each name a game's
 /// [`CuesOnEvent`] registers.
@@ -2835,6 +2839,7 @@ impl Default for CueEventNames {
                 (ARRIVED, false, false, false),
                 (DEPARTED, false, false, false),
                 (INTERACTED, false, true, false),
+                (SPOTTED, false, true, false),
             ]
             .into_iter()
             .map(|(name, amount, other, kinds)| EventInfo {
@@ -2909,6 +2914,30 @@ pub(crate) struct KitCues(pub(crate) Vec<KitCue>);
 
 /// The ability and cap cue events a step holds before the list grows.
 const KIT_CUES: usize = 32;
+
+/// One of the step's perception cue events: its name, its subject (the
+/// perceiver), its other (what it sensed) and where.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct SensedCue {
+    pub(crate) event: &'static str,
+    pub(crate) subject: Entity,
+    pub(crate) other: Option<Entity>,
+    pub(crate) at: Vec2,
+}
+
+/// The step's perception cue events, a World resource [`CuesPlugin`]
+/// inserts, which the cue system drains after the kit cues, each with its
+/// other entity; no event queue. Its pushers ask [`cue_named`] first.
+#[derive(Debug, Default)]
+pub(crate) struct SensedCues(pub(crate) Vec<SensedCue>);
+
+/// Pushes `cue` for the cue system's next read, when the World has the
+/// list; its caller asked [`cue_named`] first.
+pub(crate) fn push_sensed_cue(world: &mut World, cue: SensedCue) {
+    if let Some(cues) = world.get_resource_mut::<SensedCues>() {
+        cues.0.push(cue);
+    }
+}
 
 /// Pushes `cue` for the cue system's next read, when the World has the
 /// list; its caller asked [`cue_named`] first.
@@ -4114,7 +4143,8 @@ fn event_info(world: &World, field: &str, name: &str) -> Result<EventInfo, Missi
 /// system fills, no event queue, then the abilities' `ability_refused`,
 /// `ability_ready`, `ability_held` and `ability_released`, the caps'
 /// `culled`, the paths' `arrived` and `departed` and the navigators'
-/// `arrived` from a list they fill,
+/// `arrived` from a list they fill, then the perceivers' `spotted` (the
+/// target the other) from theirs,
 /// each pushed only when named, then [`Interacted`]
 /// (`interacted`), then each [`CuesOnEvent`] in build order,
 /// each queue in send order, and last the step's [`WorldCue`]s. It runs
@@ -4212,6 +4242,9 @@ impl Plugin for CuesPlugin {
         }
         if !world.has_resource::<KitCues>() {
             world.insert_resource(KitCues(Vec::with_capacity(KIT_CUES)));
+        }
+        if !world.has_resource::<SensedCues>() {
+            world.insert_resource(SensedCues::default());
         }
         if !world.has_resource::<KitRng>() {
             world.insert_resource(KitRng::default());
@@ -5778,6 +5811,14 @@ impl Reactor {
             }));
         }
         read_kit_cues(world, effect_ids, effect_count, occurrences);
+        if let Some(sensed) = world.get_resource_mut::<SensedCues>()
+            && !sensed.0.is_empty()
+        {
+            occurrences.extend(sensed.0.drain(..).map(|cue| Occurrence {
+                other: cue.other,
+                ..Occurrence::new(cue.event, cue.subject, cue.at)
+            }));
+        }
         if let Some(queue) = world.get_resource::<EventQueue<Interacted>>() {
             occurrences.extend(interacted.read(queue).map(|event| Occurrence {
                 other: Some(event.interactor),

@@ -140,6 +140,9 @@
     },
     "strider": {
       "path": "prefabs/strider.json"
+    },
+    "sentry_post": {
+      "path": "prefabs/sentry_post.json"
     }
   },
   "data": {

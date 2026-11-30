@@ -4401,3 +4401,97 @@ fn a_swarm_of_bodiless_motes_flows_round_the_maze() {
         );
     }
 }
+
+/// The prowler's perception.
+fn perception_of(harness: &Harness, entity: Entity) -> &crate::kit::Perception {
+    harness
+        .world()
+        .get::<crate::kit::Perception>(entity)
+        .unwrap()
+}
+
+/// 8.2's first plan, P8-9: the prowler, standing, sees the sneak in the
+/// lamp's light by the vault door's wing, not in the dark corner below it,
+/// and not through the smoke a pot settles on the carpet.
+#[test]
+fn a_prowler_sees_the_sneak_in_the_lamplight_not_in_the_dark_or_the_smoke() {
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        harness
+            .world_mut()
+            .spawn_room("maze", Vec2::ZERO, &(InMaze,))
+            .unwrap();
+        let prowler = spawn(&mut harness, "prowler", [136.0, 104.0]);
+        harness
+            .world_mut()
+            .get_mut::<crate::kit::Navigator>(prowler)
+            .unwrap()
+            .set_on(false);
+        // The lamp's light here is about 0.47, past the dark's 0.2.
+        let sneak = spawn(&mut harness, "sneak", [88.0, 24.0]);
+        harness.step(frames_for(0.3, dt));
+        assert!(perception_of(&harness, prowler).sees(sneak), "dt {dt}: lit");
+        // The corner below the lamp's cone has no light, 117 px off.
+        teleport(&mut harness, sneak, Vec2::new(40.0, 170.0));
+        harness.step(frames_for(0.3, dt));
+        assert!(
+            !perception_of(&harness, prowler).sees(sneak),
+            "dt {dt}: dark"
+        );
+        // Back in the light, behind the smoke the pot settles there.
+        teleport(&mut harness, sneak, Vec2::new(88.0, 24.0));
+        spawn(&mut harness, "smoke_pot", [88.0, 24.0]);
+        harness.step(frames_for(1.0, dt));
+        assert!(
+            !perception_of(&harness, prowler).sees(sneak),
+            "dt {dt}: smoke"
+        );
+    }
+}
+
+/// 8.2's first plan, P8-9: the prowler sees the sneak in the lamplight;
+/// the sneak gone, its navigator's `remembered` goal walks it to where it
+/// last saw it, where it stands until its 3 s memory goes; then its beat.
+#[test]
+fn a_prowler_looks_where_it_saw_the_sneak_then_walks_its_beat() {
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        harness
+            .world_mut()
+            .spawn_room("maze", Vec2::ZERO, &(InMaze,))
+            .unwrap();
+        let prowler = spawn(&mut harness, "prowler", [136.0, 104.0]);
+        let sneak = spawn(&mut harness, "sneak", [88.0, 24.0]);
+        harness.step(frames_for(0.3, dt));
+        let seen_at = body_at(&harness, sneak);
+        assert_eq!(
+            navigator_of(&harness, prowler).goal_point(),
+            Some(seen_at),
+            "dt {dt}"
+        );
+        teleport(&mut harness, sneak, Vec2::new(4_000.0, 4_000.0));
+        let mut arrived_at = None;
+        let beat = Vec2::new(13.0, 2.0) * 16.0;
+        for _ in 0..frames_for(10.0, dt) {
+            harness.step(1);
+            let navigator = navigator_of(&harness, prowler);
+            if arrived_at.is_none() && navigator.arrived() {
+                arrived_at = Some(body_at(&harness, prowler));
+            }
+            if navigator.goal_point() == Some(beat) {
+                break;
+            }
+        }
+        let arrived_at = arrived_at.expect("it looked where it saw the sneak");
+        assert!(arrived_at.distance(seen_at) <= 6.0, "dt {dt}: {arrived_at}");
+        assert_eq!(
+            navigator_of(&harness, prowler).goal_point(),
+            Some(beat),
+            "dt {dt}"
+        );
+        assert!(
+            perception_of(&harness, prowler).memory().is_empty(),
+            "dt {dt}"
+        );
+    }
+}

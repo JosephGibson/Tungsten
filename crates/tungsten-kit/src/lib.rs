@@ -135,6 +135,11 @@
 //!   and filter and kept up to date by the map's journal, and the searches
 //!   waiting for them. [`NavBudget`]: a search's node bound and the searches
 //!   a step serves.
+//! - **AI.** [`Perception`], [`Recall`], [`Sense`], [`PerceptionCounts`]
+//!   and [`PerceptionPlugin`]: sight, throttled and staggered, past walls,
+//!   cover, smoke and the dark, and a memory that ages and forgets, a
+//!   sighting pushing the cue event `spotted`; a navigator's `remembered`
+//!   goal walks to its freshest record.
 //! - **Lifecycle.** [`Lifetime`] and [`LifetimePlugin`]: an entity
 //!   despawned once its time on the game clock has passed.
 //!   [`DespawnOutside`] and [`DespawnOutsidePlugin`]: one despawned once it
@@ -297,6 +302,7 @@
 
 #![deny(missing_docs)]
 
+mod ai;
 mod chemistry;
 mod damage;
 mod foundation;
@@ -319,6 +325,7 @@ pub mod cutscene {
 mod story;
 mod transform;
 
+pub use ai::perception::{PERCEIVE, Perception, PerceptionCounts, PerceptionPlugin, Recall, Sense};
 pub use chemistry::blast::{Blast, blast};
 pub use chemistry::{
     CHEMISTRY, CHEMISTRY_TICK, Chemistry, ChemistryPlugin, ChemistryStats, Interaction, Output,

@@ -1,0 +1,15 @@
+{
+  "stimulus": "smoke",
+  "on": {
+    "all": [
+      "carpet"
+    ]
+  },
+  "outputs": [
+    {
+      "apply": {
+        "status": "smoke"
+      }
+    }
+  ]
+}

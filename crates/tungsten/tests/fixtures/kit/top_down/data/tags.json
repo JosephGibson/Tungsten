@@ -40,5 +40,8 @@
   "time.day",
   "time.night",
   "season.winter",
-  "weather.gale"
+  "weather.gale",
+  "tile.smoke",
+  "carpet",
+  "smoke"
 ]
