@@ -2,7 +2,7 @@
 
 A gameplay framework for simulation games, survival and colony, designed on paper by the [roadmap redo](roadmap-redo.md)'s brief ([§7.4](roadmap-redo.md#74-simulation-paper-design-88), step 8.8, `D-316`): characters, players and NPCs alike, whose needs, mood, health on a body plan, exposure, traits and skills are data on one rule set; a world simulation those rules read; NPCs that choose from the same state by utility over smart objects and schedules; time that skips and areas that keep living while unloaded, at the owner's scale. It designs systems, not a game; every name and example here is original. Written against the API snapshots and the kit's source at `de2f6cc9` (0.121).
 
-- **status:** in progress (its steps are done, the triage on 2026-11-28; 8.1's second plan took PS-13 (`D-317`) and 8.9's first part PS-1–PS-12 (`D-319`, landed 2026-11-28); it stays as the design 8.1's third plan, 8.2 and 8.9's second part build from, deleted when 8.9 closes)
+- **status:** in progress (its steps are done, the triage on 2026-11-28; 8.1's second plan took PS-13 (`D-317`), 8.9's first part PS-1–PS-12 (`D-319`, landed 2026-11-28) and 8.1's third plan PS-19 and PS-20 (`D-320`, landed 2026-11-29); it stays as the design 8.2 and 8.9's second part build from, deleted when 8.9 closes)
 - **goal:** Find what a simulation game needs that the engine and kit lack, and design the framework that fills it, in the kit as opt-in plugins, as register rows the owner triages to 8.1's second and third plans, 8.2 and 8.9's two parts.
 - **non-goals:**
   - Code, and edits to any other file but `ROADMAP.md`'s `sim-design` line and, after the triage, the redo's §3 rows that take the rows by ID.
