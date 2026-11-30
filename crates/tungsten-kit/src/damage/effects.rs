@@ -47,6 +47,7 @@ use crate::present::looks::{
     EFFECT_LOOK, EFFECT_LOOK_LATE, Look, LookEntry, LookHolders, LookState, describe_looks,
 };
 use crate::react::cues::{CueLoops, LOOP_FADE, LoopWant, Wanter};
+use crate::sim::SimState;
 use crate::sim::body::SavedSites;
 use crate::{TIME_EPSILON, count_down};
 
@@ -5108,6 +5109,25 @@ enum Payload {
     },
 }
 
+/// Which components a World holds that a step reads only for a holder with
+/// one, found once a run: the tick inserts neither, so a World with no sim
+/// holder or no stats pays no lookup a holder or an instance (02's
+/// `spread`).
+#[derive(Clone, Copy)]
+struct Present {
+    sim: bool,
+    stats: bool,
+}
+
+impl Present {
+    fn of(world: &World) -> Self {
+        Self {
+            sim: world.has_any::<SimState>(),
+            stats: world.has_any::<Stats>(),
+        }
+    }
+}
+
 /// What the tick does with an instance after its step.
 enum Tick {
     Keep,
@@ -5346,8 +5366,9 @@ impl Ticker {
         let order = order_of(world);
         self.entities.sort_by_key(|&entity| order.key(entity));
         let entities = std::mem::take(&mut self.entities);
+        let present = Present::of(world);
         for &entity in &entities {
-            self.tick_entity(world, entity, dt);
+            self.tick_entity(world, entity, dt, present);
         }
         self.entities = entities;
         if !(self.lights.is_empty() && self.sounds.is_empty()) {
@@ -5498,8 +5519,10 @@ impl Ticker {
         self.suppressed_now.push((entity, serial));
     }
 
-    fn tick_entity(&mut self, world: &mut World, entity: Entity, dt: f32) {
-        crate::sim::settle(world, entity);
+    fn tick_entity(&mut self, world: &mut World, entity: Entity, dt: f32, present: Present) {
+        if present.sim {
+            crate::sim::settle(world, entity);
+        }
         let Some(slot) = world.get_mut::<Effects>(entity) else {
             return;
         };
@@ -5519,6 +5542,7 @@ impl Ticker {
                     dt,
                     &mut self.payloads,
                     &mut self.fuel,
+                    present,
                 ) else {
                     let serial = effects.instances[i].serial;
                     self.note_suppressed(world, entity, serial);
@@ -5658,6 +5682,7 @@ fn tick_instance(
     dt: f32,
     payloads: &mut Vec<Payload>,
     fuel: &mut String,
+    present: Present,
 ) -> Option<Ticked> {
     let EffectInstance {
         effect: effect_ref,
@@ -5707,14 +5732,17 @@ fn tick_instance(
             *period_left = Some(next);
             landed = elapses;
             let payload_factor = effect.payload_factor(*factor);
-            let payload_factor = match holder_factor_at(
-                world,
-                entity,
-                StatId::STATUS_STRENGTH,
-                effect_ref.id(),
-                granted,
-                at,
-            ) {
+            let strength = present.stats.then(|| {
+                holder_factor_at(
+                    world,
+                    entity,
+                    StatId::STATUS_STRENGTH,
+                    effect_ref.id(),
+                    granted,
+                    at,
+                )
+            });
+            let payload_factor = match strength.flatten() {
                 Some(strength) => payload_factor * strength,
                 None => payload_factor,
             };
@@ -5780,8 +5808,7 @@ fn tick_instance(
     });
     let (mut ran_out, mut worn) = (false, false);
     if let (Some(spec), Some(was)) = (effect.and_then(|effect| effect.intensity), *intensity) {
-        let decay = times(
-            spec.decay,
+        let factor = present.stats.then(|| {
             holder_factor_at(
                 world,
                 entity,
@@ -5789,8 +5816,9 @@ fn tick_instance(
                 effect_ref.id(),
                 granted,
                 at,
-            ),
-        );
+            )
+        });
+        let decay = times(spec.decay, factor.flatten());
         let rest = count_down(was, decay * elapsed);
         worn = rest != was;
         if rest > 0.0 {
