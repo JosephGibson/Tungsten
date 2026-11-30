@@ -137,6 +137,9 @@
     },
     "hound": {
       "path": "prefabs/hound.json"
+    },
+    "strider": {
+      "path": "prefabs/strider.json"
     }
   },
   "data": {

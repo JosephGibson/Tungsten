@@ -2779,3 +2779,86 @@ fn a_crates_hard_landing_sparks_and_a_soft_one_does_not() {
         }
     }
 }
+
+/// 8.2's first plan, S-6: the pacer, a walker heading left with a 64 px
+/// drop, walks off the raised ledge's 50 px drop, turns at the brick it
+/// cannot hop, and turns again at the ground's end over the pit, never
+/// falling in.
+#[test]
+fn a_pacer_turns_at_the_wall_and_the_ledge_and_steps_down() {
+    use crate::kit::Walker;
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        // The ground's top at 290 from x -700 to 100; the brick from x -210
+        // to -190; the raised ledge's top at 240 from x -80 to 40.
+        spawn(&mut harness, "ground", [-300.0, 300.0]);
+        spawn(&mut harness, "brick", [-200.0, 250.0]);
+        spawn(&mut harness, "ledge", [-20.0, 250.0]);
+        let pacer = spawn(&mut harness, "pacer", [0.0, 228.0]);
+        let heading = |harness: &crate::testing::Harness| {
+            harness.world().get::<Walker>(pacer).unwrap().heading()
+        };
+        let mut turns: Vec<(f32, f32)> = Vec::new();
+        let mut last = heading(&harness);
+        let mut stepped_down = false;
+        for _ in 0..frames_for(8.0, dt) {
+            harness.step(1);
+            let at = body_at(&harness, pacer);
+            stepped_down |= (at.y - 278.0).abs() < 1.0;
+            assert!(at.y < 280.0, "dt {dt}: never in the pit, {at}");
+            if heading(&harness) != last {
+                last = heading(&harness);
+                turns.push((last, at.x));
+            }
+            if turns.len() == 2 {
+                break;
+            }
+        }
+        assert!(stepped_down, "dt {dt}: down the raised ledge's drop");
+        assert_eq!(turns.len(), 2, "dt {dt}: {turns:?}");
+        assert!(
+            turns[0].0 > 0.0 && turns[0].1 <= -160.0,
+            "dt {dt}: at the brick, {turns:?}"
+        );
+        assert!(
+            turns[1].0 < 0.0 && turns[1].1 > 70.0,
+            "dt {dt}: at the pit, {turns:?}"
+        );
+    }
+}
+
+/// 8.2's first plan, S-6: the stalker, a walker toward the runner with a
+/// hop and a leap, hops the crate in its way, leaps the 80 px gap its reach
+/// spans and closes on the runner across it.
+#[test]
+fn a_stalker_hops_a_crate_and_leaps_a_gap_to_the_hero() {
+    use crate::kit::{Ahead, Walker};
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        // Ground from x -700 to 100 and from 180 to 980, tops at 290.
+        spawn(&mut harness, "ground", [-300.0, 300.0]);
+        spawn(&mut harness, "ground", [580.0, 300.0]);
+        spawn(&mut harness, "porter_crate", [-50.0, 282.0]);
+        let runner = spawn(&mut harness, "runner", [300.0, 270.0]);
+        let stalker = spawn(&mut harness, "stalker", [-200.0, 278.0]);
+        let mut judged = Vec::new();
+        for _ in 0..frames_for(8.0, dt) {
+            harness.step(1);
+            let ahead = harness.world().get::<Walker>(stalker).unwrap().ahead();
+            if let Some(ahead) = ahead
+                && judged.last() != Some(&ahead)
+            {
+                judged.push(ahead);
+            }
+        }
+        assert!(judged.contains(&Ahead::Hop), "dt {dt}: {judged:?}");
+        assert!(judged.contains(&Ahead::Leap), "dt {dt}: {judged:?}");
+        let at = body_at(&harness, stalker);
+        assert!(
+            at.x > 180.0 && (at.y - 278.0).abs() < 1.0,
+            "dt {dt}: across, {at}"
+        );
+        let apart = (at.x - body_at(&harness, runner).x).abs();
+        assert!(apart <= 24.0, "dt {dt}: at the runner, {apart}");
+    }
+}

@@ -2727,3 +2727,22 @@ fn controller_cues_push_only_what_is_named() {
     }
     assert_eq!(landings, 1, "the flag still set");
 }
+
+#[test]
+fn the_controller_reports_its_run_jump_step_and_gravity() {
+    // What a walker reads to judge a leap's reach: the settings it was
+    // built with, its run speed as a `move_speed` stat writes it, and no
+    // gravity of its own until one is given.
+    let plain = PlatformerController::new(150.0, 420.0);
+    assert_eq!((plain.run_speed(), plain.jump_speed()), (150.0, 420.0));
+    assert_eq!((plain.step_height(), plain.gravity()), (0.0, None));
+    let mut tuned = PlatformerController::new(150.0, 420.0)
+        .with_step_height(12.0)
+        .with_gravity(1_800.0);
+    assert_eq!(
+        (tuned.step_height(), tuned.gravity()),
+        (12.0, Some(1_800.0))
+    );
+    tuned.set_run_speed(90.0);
+    assert_eq!(tuned.run_speed(), 90.0);
+}

@@ -742,6 +742,31 @@ impl PlatformerController {
         self.grounded
     }
 
+    /// Its run speed, px/s: its own, or what a `move_speed` stat last wrote.
+    #[must_use]
+    pub fn run_speed(&self) -> f32 {
+        self.run_speed
+    }
+
+    /// Its jump's speed up, px/s.
+    #[must_use]
+    pub fn jump_speed(&self) -> f32 {
+        self.jump_speed
+    }
+
+    /// The highest step it walks up, px ([`with_step_height`](Self::with_step_height)).
+    #[must_use]
+    pub fn step_height(&self) -> f32 {
+        self.step_height
+    }
+
+    /// Its own gravity down, px/s² ([`with_gravity`](Self::with_gravity));
+    /// `None` when it falls by the world's `PhysicsConfig::gravity.y`.
+    #[must_use]
+    pub fn gravity(&self) -> Option<f32> {
+        self.gravity
+    }
+
     /// The body it ended its last step standing on, a moving deck, a slab
     /// or another body, as its ground probe or its landing met it; `None`
     /// on tiles, in the air, and after a load until a step past its still

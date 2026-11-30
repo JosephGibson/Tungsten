@@ -8,3 +8,4 @@ pub(crate) mod flow;
 pub(crate) mod grid;
 pub(crate) mod navigator;
 pub(crate) mod search;
+pub(crate) mod walker;

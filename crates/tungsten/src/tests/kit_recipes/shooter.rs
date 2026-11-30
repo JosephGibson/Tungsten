@@ -2163,3 +2163,37 @@ fn the_hounds_flow_round_the_bulkhead_to_the_breacher() {
         );
     }
 }
+
+/// 8.2's first plan, S-6: the strider, a walker with a hop on the floor,
+/// hops the sandbag in its way, a dynamic body, and walks on past it.
+#[test]
+fn a_strider_hops_the_sandbag() {
+    use crate::kit::{Ahead, Walker};
+    use tungsten_core::physics::{Collider, RigidBodyBundle};
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        // The floor's top at 292.
+        spawn(&mut harness, "floor", [0.0, 300.0]);
+        let bag = spawn(&mut harness, "sandbag", [200.0, 284.0]);
+        // The sandbag on a dynamic body, as a game's sandbags fall.
+        harness.world_mut().insert_bundle(
+            bag,
+            RigidBodyBundle::dynamic(
+                Position(Vec2::new(200.0, 284.0)),
+                Collider::aabb(Vec2::splat(8.0)),
+            ),
+        );
+        let strider = spawn(&mut harness, "strider", [50.0, 280.0]);
+        let mut hopped = false;
+        for _ in 0..frames_for(4.0, dt) {
+            harness.step(1);
+            hopped |= harness.world().get::<Walker>(strider).unwrap().ahead() == Some(Ahead::Hop);
+        }
+        assert!(hopped, "dt {dt}");
+        let at = body_at(&harness, strider);
+        assert!(
+            at.x > body_at(&harness, bag).x + 20.0,
+            "dt {dt}: past it, {at}"
+        );
+    }
+}

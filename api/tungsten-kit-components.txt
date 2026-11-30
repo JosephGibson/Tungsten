@@ -445,6 +445,17 @@ component top_down_mover: A top-down character: it moves at its speed in its int
   field deceleration: f32 (> 0) = null — world pixels per second squared toward rest once stopped; null stops at once
   genres: platformer, top_down, rpg, shooter
   sample: { "speed": 240 }
+component walker: Walks its `platformer_controller` by what its casts find ahead: it hops a body or a wall it has room over, walks off a drop within its depth, leaps a gap its reach spans, and turns or stops at its ends; with `toward` it turns to its target's side.
+  field heading: one of left | right = "right" — the way it heads at its spawn
+  field pace: f32 (> 0, <= 1) = 1.0 — the share of its controller's run speed it walks at
+  field hop: shape walker_hop = null — how it hops a body or a wall; with none it hops nothing
+  field drop: f32 (>= 0) = 0.0 — world pixels under its feet a drop it walks off reaches at most
+  field leap: shape walker_leap = null — how it leaps a gap; with none it leaps nothing
+  field ends: one of turn | stop = "turn" — at its end it turns back or stands
+  field toward: shape target = null — a target it turns to while it resolves; the load checks its tags
+  field on: bool = true — whether it walks; off, it writes a stop once and nothing more
+  genres: platformer, shooter
+  sample: { "heading": "left", "hop": { "rise": 600, "clear": 24 } }
 component wrap: Brings the entity back in from the far side once its box leaves an area; exactly one of `region` and `view`.
   field region: [[min_x, min_y], [max_x, max_y]] = null — the closed box, in world pixels
   field view: f32 (>= 0) = null — the margin outside the last frame's camera view, without its shake
@@ -1396,6 +1407,15 @@ shape travel_action: A travel between rooms, which the umbrella's areas driver c
   field to: text — `<room>.<place>`, each `[a-z][a-z0-9_]*`; the room and the place are the driver's to find
   field who: one of self | other = "other" — the subject or the other entity, global or unsaved
   sample: { "to": "cellar.stairs" }
+shape walker_hop: A walker's hop: its speed up and the height its way must stay clear over its feet.
+  field rise: f32 (> 0) — world pixels per second up
+  field clear: f32 (>= 0) = 0.0 — world pixels over its feet the way ahead must stay clear
+  sample: { "rise": 600 }
+shape walker_leap: A walker's leap over a gap: its speeds across and up and the seconds its input stays locked; its run carries it after.
+  field across: f32 (> 0) — world pixels per second across
+  field lift: f32 (> 0) — world pixels per second up
+  field lock: f32 (>= 0) = 0.0 — seconds its input stays locked
+  sample: { "across": 300, "lift": 500 }
 shape wave: A rotation or scale channel: amplitude · sin(2π(t / period + phase)) about the first frame's value.
   field amplitude: f32 — the peak: radians for `rotation`, a fraction in [0, 1) of the base for `scale`
   field period: f32 (> 0) — seconds of game time a swing takes

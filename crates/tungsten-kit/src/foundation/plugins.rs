@@ -33,6 +33,7 @@ use crate::motion::steering::SteeringPlugin;
 use crate::motion::top_down::TopDownMoverPlugin;
 use crate::motion::wrap::WrapPlugin;
 use crate::nav::navigator::NavPlugin;
+use crate::nav::walker::WalkerPlugin;
 use crate::overlap::contact::ContactDamagePlugin;
 use crate::overlap::hit::HitPlugin;
 use crate::overlap::impact::ImpactDamagePlugin;
@@ -97,8 +98,8 @@ impl KitPlugins {
     /// the hit shapes, contact damage, projectiles, pickups, impact damage,
     /// effects, looks by tags, health bars, particle bursts, chemistry,
     /// abilities, levels, caps, the interactor, the dialogue kinds, barks,
-    /// quests, the item kinds, shops, cutscenes, navigation and the debug
-    /// drawing, in that order.
+    /// quests, the item kinds, shops, cutscenes, navigation, the walker and
+    /// the debug drawing, in that order.
     #[must_use]
     pub fn set() -> PluginSet {
         PluginSet::new()
@@ -156,6 +157,7 @@ impl KitPlugins {
             .with(ShopsPlugin)
             .with(CutscenePlugin)
             .with(NavPlugin)
+            .with(WalkerPlugin)
             .with(KitDebugPlugin)
     }
 }

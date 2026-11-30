@@ -3376,8 +3376,10 @@ pub fn tungsten_kit::PlatformerController::can_jump(&self) -> bool
 pub fn tungsten_kit::PlatformerController::crushed(&self) -> bool
 pub fn tungsten_kit::PlatformerController::drop_through(&mut self)
 pub fn tungsten_kit::PlatformerController::floor_normal(&self) -> core::option::Option<glam::f32::vec2::Vec2>
+pub fn tungsten_kit::PlatformerController::gravity(&self) -> core::option::Option<f32>
 pub fn tungsten_kit::PlatformerController::ground(&self) -> core::option::Option<tungsten_core::ecs::entity::Entity>
 pub fn tungsten_kit::PlatformerController::grounded(&self) -> bool
+pub fn tungsten_kit::PlatformerController::jump_speed(&self) -> f32
 pub fn tungsten_kit::PlatformerController::jumped(&self) -> bool
 pub fn tungsten_kit::PlatformerController::landed(&self) -> bool
 pub fn tungsten_kit::PlatformerController::launch(&mut self, glam::f32::vec2::Vec2)
@@ -3387,9 +3389,11 @@ pub fn tungsten_kit::PlatformerController::paid_air_jumped(&self) -> bool
 pub fn tungsten_kit::PlatformerController::press_jump(&mut self)
 pub fn tungsten_kit::PlatformerController::push(&mut self, glam::f32::vec2::Vec2)
 pub fn tungsten_kit::PlatformerController::pushed(&self) -> glam::f32::vec2::Vec2
+pub fn tungsten_kit::PlatformerController::run_speed(&self) -> f32
 pub fn tungsten_kit::PlatformerController::set_air_jump_cost(&mut self, core::option::Option<(&str, f32)>)
 pub fn tungsten_kit::PlatformerController::set_jump_held(&mut self, bool)
 pub fn tungsten_kit::PlatformerController::set_run(&mut self, f32)
+pub fn tungsten_kit::PlatformerController::step_height(&self) -> f32
 pub fn tungsten_kit::PlatformerController::with_air_jump_cost(self, &str, f32) -> Self
 pub fn tungsten_kit::PlatformerController::with_air_jumps(self, u32) -> Self
 pub fn tungsten_kit::PlatformerController::with_coyote_time(self, f32) -> Self
@@ -4389,6 +4393,56 @@ impl<Z, T> core::marker::Unpin for tungsten_kit::TriggerZone<Z, T>
 impl<Z, T> core::marker::UnsafeUnpin for tungsten_kit::TriggerZone<Z, T>
 impl<Z, T> core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::TriggerZone<Z, T>
 impl<Z, T> core::panic::unwind_safe::UnwindSafe for tungsten_kit::TriggerZone<Z, T>
+pub struct tungsten_kit::prelude::Walker
+impl tungsten_kit::Walker
+pub fn tungsten_kit::Walker::ahead(&self) -> core::option::Option<tungsten_kit::Ahead>
+pub fn tungsten_kit::Walker::heading(&self) -> f32
+pub fn tungsten_kit::Walker::is_on(&self) -> bool
+pub fn tungsten_kit::Walker::new(f32) -> Self
+pub fn tungsten_kit::Walker::set_on(&mut self, bool)
+pub fn tungsten_kit::Walker::stopping(self) -> Self
+pub fn tungsten_kit::Walker::toward(self, tungsten_kit::Target) -> Self
+pub fn tungsten_kit::Walker::with_drop(self, f32) -> Self
+pub fn tungsten_kit::Walker::with_hop(self, f32, f32) -> Self
+pub fn tungsten_kit::Walker::with_leap(self, f32, f32, f32) -> Self
+pub fn tungsten_kit::Walker::with_pace(self, f32) -> Self
+impl core::clone::Clone for tungsten_kit::Walker
+pub fn tungsten_kit::Walker::clone(&self) -> tungsten_kit::Walker
+impl core::cmp::PartialEq for tungsten_kit::Walker
+pub fn tungsten_kit::Walker::eq(&self, &tungsten_kit::Walker) -> bool
+impl core::fmt::Debug for tungsten_kit::Walker
+pub fn tungsten_kit::Walker::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tungsten_kit::Walker
+impl serde_core::ser::Serialize for tungsten_kit::Walker
+pub fn tungsten_kit::Walker::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl tungsten_core::inspect::Inspectable for tungsten_kit::Walker
+pub fn tungsten_kit::Walker::inspect_rows(&self) -> alloc::vec::Vec<(&'static str, alloc::string::String)>
+impl<'de> serde_core::de::Deserialize<'de> for tungsten_kit::Walker
+pub fn tungsten_kit::Walker::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
+impl core::marker::Freeze for tungsten_kit::Walker
+impl core::marker::Send for tungsten_kit::Walker
+impl core::marker::Sync for tungsten_kit::Walker
+impl core::marker::Unpin for tungsten_kit::Walker
+impl core::marker::UnsafeUnpin for tungsten_kit::Walker
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::Walker
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::Walker
+pub struct tungsten_kit::prelude::WalkerPlugin
+impl core::clone::Clone for tungsten_kit::WalkerPlugin
+pub fn tungsten_kit::WalkerPlugin::clone(&self) -> tungsten_kit::WalkerPlugin
+impl core::default::Default for tungsten_kit::WalkerPlugin
+pub fn tungsten_kit::WalkerPlugin::default() -> tungsten_kit::WalkerPlugin
+impl core::fmt::Debug for tungsten_kit::WalkerPlugin
+pub fn tungsten_kit::WalkerPlugin::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for tungsten_kit::WalkerPlugin
+impl tungsten_core::schedule::Plugin for tungsten_kit::WalkerPlugin
+pub fn tungsten_kit::WalkerPlugin::build(&self, &mut tungsten_core::schedule::Schedule, &mut tungsten_core::ecs::world::World)
+impl core::marker::Freeze for tungsten_kit::WalkerPlugin
+impl core::marker::Send for tungsten_kit::WalkerPlugin
+impl core::marker::Sync for tungsten_kit::WalkerPlugin
+impl core::marker::Unpin for tungsten_kit::WalkerPlugin
+impl core::marker::UnsafeUnpin for tungsten_kit::WalkerPlugin
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::WalkerPlugin
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::WalkerPlugin
 #[non_exhaustive] pub struct tungsten_kit::prelude::WallContact
 pub tungsten_kit::prelude::WallContact::entity: core::option::Option<tungsten_core::ecs::entity::Entity>
 pub tungsten_kit::prelude::WallContact::layers: u32
@@ -5473,6 +5527,30 @@ impl core::marker::Unpin for tungsten_kit::AffixKind
 impl core::marker::UnsafeUnpin for tungsten_kit::AffixKind
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::AffixKind
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::AffixKind
+pub enum tungsten_kit::Ahead
+pub tungsten_kit::Ahead::Clear
+pub tungsten_kit::Ahead::End
+pub tungsten_kit::Ahead::Hop
+pub tungsten_kit::Ahead::Leap
+pub tungsten_kit::Ahead::Step
+impl core::clone::Clone for tungsten_kit::Ahead
+pub fn tungsten_kit::Ahead::clone(&self) -> tungsten_kit::Ahead
+impl core::cmp::Eq for tungsten_kit::Ahead
+impl core::cmp::PartialEq for tungsten_kit::Ahead
+pub fn tungsten_kit::Ahead::eq(&self, &tungsten_kit::Ahead) -> bool
+impl core::fmt::Debug for tungsten_kit::Ahead
+pub fn tungsten_kit::Ahead::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::hash::Hash for tungsten_kit::Ahead
+pub fn tungsten_kit::Ahead::hash<__H: core::hash::Hasher>(&self, &mut __H)
+impl core::marker::Copy for tungsten_kit::Ahead
+impl core::marker::StructuralPartialEq for tungsten_kit::Ahead
+impl core::marker::Freeze for tungsten_kit::Ahead
+impl core::marker::Send for tungsten_kit::Ahead
+impl core::marker::Sync for tungsten_kit::Ahead
+impl core::marker::Unpin for tungsten_kit::Ahead
+impl core::marker::UnsafeUnpin for tungsten_kit::Ahead
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::Ahead
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::Ahead
 #[non_exhaustive] pub enum tungsten_kit::Applied
 pub tungsten_kit::Applied::Applied
 pub tungsten_kit::Applied::Blocked
@@ -10378,8 +10456,10 @@ pub fn tungsten_kit::PlatformerController::can_jump(&self) -> bool
 pub fn tungsten_kit::PlatformerController::crushed(&self) -> bool
 pub fn tungsten_kit::PlatformerController::drop_through(&mut self)
 pub fn tungsten_kit::PlatformerController::floor_normal(&self) -> core::option::Option<glam::f32::vec2::Vec2>
+pub fn tungsten_kit::PlatformerController::gravity(&self) -> core::option::Option<f32>
 pub fn tungsten_kit::PlatformerController::ground(&self) -> core::option::Option<tungsten_core::ecs::entity::Entity>
 pub fn tungsten_kit::PlatformerController::grounded(&self) -> bool
+pub fn tungsten_kit::PlatformerController::jump_speed(&self) -> f32
 pub fn tungsten_kit::PlatformerController::jumped(&self) -> bool
 pub fn tungsten_kit::PlatformerController::landed(&self) -> bool
 pub fn tungsten_kit::PlatformerController::launch(&mut self, glam::f32::vec2::Vec2)
@@ -10389,9 +10469,11 @@ pub fn tungsten_kit::PlatformerController::paid_air_jumped(&self) -> bool
 pub fn tungsten_kit::PlatformerController::press_jump(&mut self)
 pub fn tungsten_kit::PlatformerController::push(&mut self, glam::f32::vec2::Vec2)
 pub fn tungsten_kit::PlatformerController::pushed(&self) -> glam::f32::vec2::Vec2
+pub fn tungsten_kit::PlatformerController::run_speed(&self) -> f32
 pub fn tungsten_kit::PlatformerController::set_air_jump_cost(&mut self, core::option::Option<(&str, f32)>)
 pub fn tungsten_kit::PlatformerController::set_jump_held(&mut self, bool)
 pub fn tungsten_kit::PlatformerController::set_run(&mut self, f32)
+pub fn tungsten_kit::PlatformerController::step_height(&self) -> f32
 pub fn tungsten_kit::PlatformerController::with_air_jump_cost(self, &str, f32) -> Self
 pub fn tungsten_kit::PlatformerController::with_air_jumps(self, u32) -> Self
 pub fn tungsten_kit::PlatformerController::with_coyote_time(self, f32) -> Self
@@ -12070,6 +12152,56 @@ impl<Z, T> core::marker::Unpin for tungsten_kit::TriggerZone<Z, T>
 impl<Z, T> core::marker::UnsafeUnpin for tungsten_kit::TriggerZone<Z, T>
 impl<Z, T> core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::TriggerZone<Z, T>
 impl<Z, T> core::panic::unwind_safe::UnwindSafe for tungsten_kit::TriggerZone<Z, T>
+pub struct tungsten_kit::Walker
+impl tungsten_kit::Walker
+pub fn tungsten_kit::Walker::ahead(&self) -> core::option::Option<tungsten_kit::Ahead>
+pub fn tungsten_kit::Walker::heading(&self) -> f32
+pub fn tungsten_kit::Walker::is_on(&self) -> bool
+pub fn tungsten_kit::Walker::new(f32) -> Self
+pub fn tungsten_kit::Walker::set_on(&mut self, bool)
+pub fn tungsten_kit::Walker::stopping(self) -> Self
+pub fn tungsten_kit::Walker::toward(self, tungsten_kit::Target) -> Self
+pub fn tungsten_kit::Walker::with_drop(self, f32) -> Self
+pub fn tungsten_kit::Walker::with_hop(self, f32, f32) -> Self
+pub fn tungsten_kit::Walker::with_leap(self, f32, f32, f32) -> Self
+pub fn tungsten_kit::Walker::with_pace(self, f32) -> Self
+impl core::clone::Clone for tungsten_kit::Walker
+pub fn tungsten_kit::Walker::clone(&self) -> tungsten_kit::Walker
+impl core::cmp::PartialEq for tungsten_kit::Walker
+pub fn tungsten_kit::Walker::eq(&self, &tungsten_kit::Walker) -> bool
+impl core::fmt::Debug for tungsten_kit::Walker
+pub fn tungsten_kit::Walker::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tungsten_kit::Walker
+impl serde_core::ser::Serialize for tungsten_kit::Walker
+pub fn tungsten_kit::Walker::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl tungsten_core::inspect::Inspectable for tungsten_kit::Walker
+pub fn tungsten_kit::Walker::inspect_rows(&self) -> alloc::vec::Vec<(&'static str, alloc::string::String)>
+impl<'de> serde_core::de::Deserialize<'de> for tungsten_kit::Walker
+pub fn tungsten_kit::Walker::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
+impl core::marker::Freeze for tungsten_kit::Walker
+impl core::marker::Send for tungsten_kit::Walker
+impl core::marker::Sync for tungsten_kit::Walker
+impl core::marker::Unpin for tungsten_kit::Walker
+impl core::marker::UnsafeUnpin for tungsten_kit::Walker
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::Walker
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::Walker
+pub struct tungsten_kit::WalkerPlugin
+impl core::clone::Clone for tungsten_kit::WalkerPlugin
+pub fn tungsten_kit::WalkerPlugin::clone(&self) -> tungsten_kit::WalkerPlugin
+impl core::default::Default for tungsten_kit::WalkerPlugin
+pub fn tungsten_kit::WalkerPlugin::default() -> tungsten_kit::WalkerPlugin
+impl core::fmt::Debug for tungsten_kit::WalkerPlugin
+pub fn tungsten_kit::WalkerPlugin::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for tungsten_kit::WalkerPlugin
+impl tungsten_core::schedule::Plugin for tungsten_kit::WalkerPlugin
+pub fn tungsten_kit::WalkerPlugin::build(&self, &mut tungsten_core::schedule::Schedule, &mut tungsten_core::ecs::world::World)
+impl core::marker::Freeze for tungsten_kit::WalkerPlugin
+impl core::marker::Send for tungsten_kit::WalkerPlugin
+impl core::marker::Sync for tungsten_kit::WalkerPlugin
+impl core::marker::Unpin for tungsten_kit::WalkerPlugin
+impl core::marker::UnsafeUnpin for tungsten_kit::WalkerPlugin
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::WalkerPlugin
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::WalkerPlugin
 #[non_exhaustive] pub struct tungsten_kit::WallContact
 pub tungsten_kit::WallContact::entity: core::option::Option<tungsten_core::ecs::entity::Entity>
 pub tungsten_kit::WallContact::layers: u32
@@ -12434,6 +12566,7 @@ pub const tungsten_kit::TOP_DOWN_MOVER: &str
 pub const tungsten_kit::TRANSFORM_PROPAGATE: &str
 pub const tungsten_kit::TRANSFORM_PROPAGATE_LATE: &str
 pub const tungsten_kit::UNSAVED_COMPONENTS: &[(&str, &str)]
+pub const tungsten_kit::WALKER: &str
 pub const tungsten_kit::WRAP: &str
 pub const tungsten_kit::ZONE_TICK: &str
 pub fn tungsten_kit::add_hit_prep(&mut tungsten_core::ecs::world::World, impl core::convert::Into<alloc::string::String>, tungsten_kit::HitPrep)

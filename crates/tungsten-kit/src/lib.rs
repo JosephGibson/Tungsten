@@ -123,7 +123,11 @@
 //!   searching again as its goal moves or the walls change, arriving once a
 //!   goal with the cue event `arrived`. [`Door`]: a static body that stands
 //!   open while a condition holds, meeting nothing, and shut, blocking the
-//!   grid cells it covers, otherwise. [`find_path`], [`NavPath`] and
+//!   grid cells it covers, otherwise. [`Walker`], [`Ahead`] and
+//!   [`WalkerPlugin`]: a `platformer_controller` walked by what its casts
+//!   find ahead, hopping a body or a wall, walking off a drop, leaping a
+//!   gap its reach spans and turning or stopping at its ends.
+//!   [`find_path`], [`NavPath`] and
 //!   [`NavEnd`]: an A\* path for a body over a grid of a map placement's
 //!   cells as its mover's own casts meet them, round walls with no corner
 //!   cut, pulled straight where its box passes, ending complete, near,
@@ -408,6 +412,7 @@ pub use nav::door::Door;
 pub use nav::grid::{NavBudget, NavGrids};
 pub use nav::navigator::{NAVIGATE, NavGoal, NavPlugin, Navigator, navigate};
 pub use nav::search::{NavEnd, NavPath, find_path};
+pub use nav::walker::{Ahead, WALKER, Walker, WalkerPlugin};
 pub use overlap::cone::Cone;
 pub use overlap::contact::{CONTACT_DAMAGE, ContactDamage, ContactDamagePlugin, ContactTouch};
 pub use overlap::hit::{HIT_GRID, HITBOX_TICK, HitPlugin, HitShape, Hitbox, Hurtbox, Struck};
@@ -496,11 +501,11 @@ pub mod prelude {
         SpawnerPlugin, SpeedLimit, SpeedLimitPlugin, StateMachine, StateMachinePlugin, Stats,
         StatsPlugin, StayInView, StayInViewPlugin, Steering, SteeringPlugin, Struck, TagFilter,
         TagLook, Tags, TagsPlugin, Target, TopDownMover, TopDownMoverPlugin, TraceEntry, TraceKind,
-        Trigger, TriggerEntered, TriggerZone, Used, WallContact, WeightedTable, WorldBounds,
-        WorldCue, Wrap, WrapPlugin, Zone, ZoneEntered, ZonePlugin, burst, carried_by, carrier_of,
-        carry, cursor_to_world, damage, despawn_recursive, end_effect, ensure_phases, face_toward,
-        find_path, float_label, heal, kill, knock_back, navigate, release, spawn_child,
-        steered_direction, stimulate, use_ability,
+        Trigger, TriggerEntered, TriggerZone, Used, Walker, WalkerPlugin, WallContact,
+        WeightedTable, WorldBounds, WorldCue, Wrap, WrapPlugin, Zone, ZoneEntered, ZonePlugin,
+        burst, carried_by, carrier_of, carry, cursor_to_world, damage, despawn_recursive,
+        end_effect, ensure_phases, face_toward, find_path, float_label, heal, kill, knock_back,
+        navigate, release, spawn_child, steered_direction, stimulate, use_ability,
     };
 }
 

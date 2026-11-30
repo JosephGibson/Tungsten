@@ -185,6 +185,12 @@
     },
     "sparking_crate": {
       "path": "prefabs/sparking_crate.json"
+    },
+    "pacer": {
+      "path": "prefabs/pacer.json"
+    },
+    "stalker": {
+      "path": "prefabs/stalker.json"
     }
   },
   "data": {

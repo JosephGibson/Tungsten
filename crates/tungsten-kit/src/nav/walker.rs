@@ -1,0 +1,957 @@
+//! The platform walker (redo 8.2's first plan, §2.9, S-6): a platformer
+//! controller walked by what its casts find ahead, 01's goblin's way over
+//! the ground made generic: it hops a body or a low wall, steps down a
+//! short drop, leaps a gap its reach spans and turns or stops at the rest.
+
+use std::collections::HashSet;
+
+use glam::Vec2;
+use serde::{Deserialize, Deserializer, Serialize};
+use tungsten_core::physics::{
+    BodyKind, Collider, PhysicsConfig, Position, RigidBody, Shape, SpatialFilter, SpatialHit,
+    cast_ray_where, overlap,
+};
+use tungsten_core::{Entity, Inspectable, Plugin, Schedule, SpawnContext, World, system};
+
+use super::navigator::NAVIGATE;
+use crate::foundation::describe::{
+    Bound, ComponentDescription, FieldDescription, FieldType, PLATFORMER, SHOOTER, describe,
+    describe_shape, round_trip,
+};
+use crate::foundation::inspect::register_rows;
+use crate::foundation::phases::{Phase, ensure_phases};
+use crate::foundation::saved::order_of;
+use crate::foundation::{non_negative, positive};
+use crate::intent::action_input::Intent;
+use crate::motion::path::PathFollower;
+use crate::motion::platformer::PlatformerController;
+use crate::motion::slide::step_dt;
+use crate::motion::target::{Measure, Resolver, TARGET_SHAPE, Target, TargetDef, describe_target};
+
+/// [`WalkerPlugin`]'s system, in the intent phase after [`NAVIGATE`], and
+/// its scene component.
+pub const WALKER: &str = "walker";
+
+/// The shapes of a walker's hop and leap.
+const WALKER_HOP: &str = "walker_hop";
+const WALKER_LEAP: &str = "walker_leap";
+
+/// The highest ground over its feet a leap lands on, px.
+const LEAP_UP: f32 = 24.0;
+/// The slack its reach keeps past where the far ground begins, px.
+const LEAP_SLACK: f32 = 16.0;
+/// The step between the columns a leap's look for ground tries, px.
+const LEAP_LOOK: f32 = 2.0;
+/// How far past the lowest ground it lands on a landing column's ray
+/// reaches, px: a walker rests a hair over its ground.
+const LAND_MARGIN: f32 = 2.0;
+/// The depth under its toes, past its body, that counts as ground still:
+/// below it is a ledge.
+const LEDGE_SLACK: f32 = 14.0;
+/// How far to its other side a target lies before a walker turns to it, px.
+const TURN_PAST: f32 = 8.0;
+/// The most bodies a body-ahead overlap lists before the list grows.
+const AHEAD_BODIES: usize = 8;
+
+/// What a [`Walker`] judged lay ahead at its last grounded step.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Ahead {
+    /// Nothing in its way: it walks on.
+    Clear,
+    /// A body or a wall it has room to hop.
+    Hop,
+    /// A gap its reach spans.
+    Leap,
+    /// A drop within its depth, which it walks off.
+    Step,
+    /// Its end: a wall, a body, a drop or a gap it cannot pass.
+    End,
+}
+
+/// A hop: its speed up, px/s, and the height over its feet the way it
+/// hops must stay clear above.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Hop {
+    #[serde(deserialize_with = "positive")]
+    rise: f32,
+    #[serde(default, deserialize_with = "non_negative")]
+    clear: f32,
+}
+
+/// A leap: its speed across and up, px/s, and the seconds its input stays
+/// locked, holding its speed across; its run carries it after.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Leap {
+    #[serde(deserialize_with = "positive")]
+    across: f32,
+    #[serde(deserialize_with = "positive")]
+    lift: f32,
+    #[serde(default, deserialize_with = "non_negative")]
+    lock: f32,
+}
+
+/// Which way a walker heads, as data writes it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Side {
+    Left,
+    #[default]
+    Right,
+}
+
+/// What a walker does at its end, as data writes it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Ends {
+    /// It turns back.
+    #[default]
+    Turn,
+    /// It stands.
+    Stop,
+}
+
+/// A platformer controller walked by what lies ahead (redo 8.2, S-6): each
+/// step it is grounded it judges, by casts, in 01's order: a dynamic body
+/// ahead it hops when it has room; else a clear way it walks on; a wall it
+/// hops when it has room, else its end; a drop within `drop` it walks off;
+/// a gap its leap's reach spans it leaps; else its end, where `ends` turns
+/// it back or stops it. Walls and ground are tiles, static bodies and the
+/// kinematic bodies a path follower drives; its casts pass dynamic bodies
+/// and other characters. It writes its [`Intent`]'s movement, its heading
+/// times its pace, which the controller runs by; a hop launches it up at
+/// its rise, a leap across and up and locks its input; it never presses
+/// jump. With `toward` it turns to its target's side while the target
+/// resolves, more than 8 px off, so it chases.
+///
+/// It needs a `platformer_controller` on a kinematic body; on another it is
+/// refused, warned once.
+///
+/// Scene name `walker`:
+/// `{ "heading": "right", "pace": 1, "hop": { "rise": 840, "clear": 64 }, "drop": 96,
+/// "leap": { "across": 420, "lift": 740, "lock": 0.35 }, "ends": "turn",
+/// "toward": { "nearest": { "any": ["team.player"], "range": 320 } }, "on": true }`;
+/// its data form spawns an `Intent` beside it. A save keeps its heading and
+/// settings; what it last judged ([`ahead`](Self::ahead)) is judged again.
+///
+/// ```
+/// use tungsten_kit::Walker;
+///
+/// let goblin = Walker::new(-1.0).with_hop(600.0, 24.0).with_leap(300.0, 500.0, 0.3);
+/// assert_eq!(goblin.heading(), -1.0);
+/// assert_eq!(goblin.ahead(), None, "it has judged nothing yet");
+/// ```
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(try_from = "WalkerSave", into = "WalkerSave")]
+pub struct Walker {
+    heading: f32,
+    pace: f32,
+    hop: Option<Hop>,
+    drop: f32,
+    leap: Option<Leap>,
+    ends: Ends,
+    toward: Option<Target>,
+    on: bool,
+    /// Not saved: what it judged at its last grounded step.
+    ahead: Option<Ahead>,
+    /// Not saved: it wrote its stop.
+    still: bool,
+}
+
+impl Walker {
+    /// A walker heading right for a `heading` above 0, left below, at full
+    /// pace, with no hop, no drop and no leap, turning at its ends.
+    ///
+    /// # Panics
+    ///
+    /// When `heading` is not finite or is 0.
+    #[must_use]
+    #[track_caller]
+    pub fn new(heading: f32) -> Self {
+        assert!(
+            heading.is_finite() && heading != 0.0,
+            "Walker::new: heading must be finite and not 0 (got {heading})"
+        );
+        Self {
+            heading: heading.signum(),
+            pace: 1.0,
+            hop: None,
+            drop: 0.0,
+            leap: None,
+            ends: Ends::Turn,
+            toward: None,
+            on: true,
+            ahead: None,
+            still: false,
+        }
+    }
+
+    /// The walker walking at `pace` of its controller's run speed.
+    ///
+    /// # Panics
+    ///
+    /// When `pace` is not finite, above 0 and at most 1.
+    #[must_use]
+    #[track_caller]
+    pub fn with_pace(mut self, pace: f32) -> Self {
+        assert!(
+            pace.is_finite() && pace > 0.0 && pace <= 1.0,
+            "Walker::with_pace: pace must be finite, > 0 and <= 1 (got {pace})"
+        );
+        self.pace = pace;
+        self
+    }
+
+    /// The walker hopping at `rise` px/s up, the way kept clear `clear` px
+    /// over its feet.
+    ///
+    /// # Panics
+    ///
+    /// When `rise` is not finite and above 0, or `clear` not finite and at
+    /// least 0.
+    #[must_use]
+    #[track_caller]
+    pub fn with_hop(mut self, rise: f32, clear: f32) -> Self {
+        assert!(
+            rise.is_finite() && rise > 0.0 && clear.is_finite() && clear >= 0.0,
+            "Walker::with_hop: rise must be finite and > 0, clear finite and >= 0"
+        );
+        self.hop = Some(Hop { rise, clear });
+        self
+    }
+
+    /// The walker walking off a drop down to `drop` px under its feet.
+    ///
+    /// # Panics
+    ///
+    /// When `drop` is not finite and at least 0.
+    #[must_use]
+    #[track_caller]
+    pub fn with_drop(mut self, drop: f32) -> Self {
+        assert!(
+            drop.is_finite() && drop >= 0.0,
+            "Walker::with_drop: drop must be finite and >= 0 (got {drop})"
+        );
+        self.drop = drop;
+        self
+    }
+
+    /// The walker leaping a gap at `across` and `lift` px/s, its input
+    /// locked `lock` seconds.
+    ///
+    /// # Panics
+    ///
+    /// When `across` or `lift` is not finite and above 0, or `lock` not
+    /// finite and at least 0.
+    #[must_use]
+    #[track_caller]
+    pub fn with_leap(mut self, across: f32, lift: f32, lock: f32) -> Self {
+        assert!(
+            across.is_finite()
+                && across > 0.0
+                && lift.is_finite()
+                && lift > 0.0
+                && lock.is_finite()
+                && lock >= 0.0,
+            "Walker::with_leap: across and lift must be finite and > 0, lock finite and >= 0"
+        );
+        self.leap = Some(Leap { across, lift, lock });
+        self
+    }
+
+    /// The walker standing at its ends instead of turning back.
+    #[must_use]
+    pub fn stopping(mut self) -> Self {
+        self.ends = Ends::Stop;
+        self
+    }
+
+    /// The walker turning to `target`'s side while it resolves.
+    #[must_use]
+    pub fn toward(mut self, target: Target) -> Self {
+        self.toward = Some(target);
+        self
+    }
+
+    /// Its heading: 1 right, -1 left.
+    #[must_use]
+    pub fn heading(&self) -> f32 {
+        self.heading
+    }
+
+    /// What it judged lay ahead at its last grounded step; `None` before
+    /// its first, and after a load.
+    #[must_use]
+    pub fn ahead(&self) -> Option<Ahead> {
+        self.ahead
+    }
+
+    /// Switches it on or off; off, it writes a stop once and nothing more.
+    pub fn set_on(&mut self, on: bool) {
+        if !on && self.on {
+            self.still = false;
+        }
+        self.on = on;
+    }
+
+    /// Whether it walks.
+    #[must_use]
+    pub fn is_on(&self) -> bool {
+        self.on
+    }
+}
+
+impl Inspectable for Walker {
+    fn inspect_rows(&self) -> Vec<(&'static str, String)> {
+        vec![
+            ("heading", format!("{:+.0}", self.heading)),
+            ("ahead", format!("{:?}", self.ahead)),
+            ("on", self.on.to_string()),
+        ]
+    }
+}
+
+/// A walker as a save writes it.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WalkerSave {
+    heading: Side,
+    pace: f32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    hop: Option<Hop>,
+    #[serde(default)]
+    drop: f32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    leap: Option<Leap>,
+    #[serde(default)]
+    ends: Ends,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    toward: Option<Target>,
+    #[serde(default = "yes")]
+    on: bool,
+}
+
+fn yes() -> bool {
+    true
+}
+
+fn full_pace() -> f32 {
+    1.0
+}
+
+impl TryFrom<WalkerSave> for Walker {
+    type Error = String;
+
+    fn try_from(save: WalkerSave) -> Result<Self, Self::Error> {
+        check_pace(save.pace)?;
+        if !(save.drop.is_finite() && save.drop >= 0.0) {
+            return Err(format!("drop: must be finite and >= 0 (got {})", save.drop));
+        }
+        Ok(Self {
+            heading: if save.heading == Side::Left {
+                -1.0
+            } else {
+                1.0
+            },
+            pace: save.pace,
+            hop: save.hop,
+            drop: save.drop,
+            leap: save.leap,
+            ends: save.ends,
+            toward: save.toward,
+            on: save.on,
+            ahead: None,
+            still: false,
+        })
+    }
+}
+
+impl From<Walker> for WalkerSave {
+    fn from(walker: Walker) -> Self {
+        Self {
+            heading: if walker.heading < 0.0 {
+                Side::Left
+            } else {
+                Side::Right
+            },
+            pace: walker.pace,
+            hop: walker.hop,
+            drop: walker.drop,
+            leap: walker.leap,
+            ends: walker.ends,
+            toward: walker.toward,
+            on: walker.on,
+        }
+    }
+}
+
+/// A pace's rule: finite, above 0 and at most 1.
+fn check_pace(pace: f32) -> Result<(), String> {
+    if pace.is_finite() && pace > 0.0 && pace <= 1.0 {
+        Ok(())
+    } else {
+        Err(format!("pace: must be finite, > 0 and <= 1 (got {pace})"))
+    }
+}
+
+/// `components.walker` as a scene writes it: its target's tag names kept
+/// as written, so a load's error names the field.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WalkerDef {
+    #[serde(default)]
+    heading: Side,
+    #[serde(default = "full_pace", deserialize_with = "pace_field")]
+    pace: f32,
+    #[serde(default)]
+    hop: Option<Hop>,
+    #[serde(default, deserialize_with = "non_negative")]
+    drop: f32,
+    #[serde(default)]
+    leap: Option<Leap>,
+    #[serde(default)]
+    ends: Ends,
+    #[serde(default)]
+    toward: Option<TargetDef>,
+    #[serde(default = "yes")]
+    on: bool,
+}
+
+/// A pace as data writes it: finite, above 0 and at most 1.
+fn pace_field<'de, D: Deserializer<'de>>(deserializer: D) -> Result<f32, D::Error> {
+    let pace = f32::deserialize(deserializer)?;
+    check_pace(pace)
+        .map(|()| pace)
+        .map_err(serde::de::Error::custom)
+}
+
+/// The walker a scene's [`WalkerDef`] gives.
+fn walker_of(def: WalkerDef) -> Walker {
+    Walker {
+        heading: if def.heading == Side::Left { -1.0 } else { 1.0 },
+        pace: def.pace,
+        hop: def.hop,
+        drop: def.drop,
+        leap: def.leap,
+        ends: def.ends,
+        toward: def.toward.map(Target::from),
+        on: def.on,
+        ahead: None,
+        still: false,
+    }
+}
+
+/// Registers the `walker` scene component, its hop and leap shapes and
+/// [`WALKER`] in the intent phase, after the navigators when they are
+/// registered. The system returns before any query in a World with no
+/// walker.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct WalkerPlugin;
+
+impl Plugin for WalkerPlugin {
+    fn build(&self, schedule: &mut Schedule, world: &mut World) {
+        ensure_phases(schedule);
+        register_rows::<Walker>(world, "Walker");
+        world.register_saved::<Walker>(WALKER);
+        describe_walker(world);
+        world.register_component_with_assets(
+            WALKER,
+            |def: &WalkerDef, world: &World| match &def.toward {
+                Some(target) => target.check(world, "toward"),
+                None => Ok(()),
+            },
+            |def: WalkerDef, _: &SpawnContext<'_>| (walker_of(def), Intent::default()),
+        );
+        let mut runner = Runner::default();
+        schedule.add(
+            Phase::Intent.stage(),
+            Phase::Intent
+                .join(system(WALKER, move |world: &mut World| runner.run(world)))
+                .after_if_present(NAVIGATE),
+        );
+    }
+}
+
+/// The component's and its shapes' descriptions.
+fn describe_walker(world: &mut World) {
+    describe_target(world);
+    let speed = |name: &'static str, what: &'static str| {
+        FieldDescription::new(
+            name,
+            FieldType::F32 {
+                min: Bound::Exclusive(0.0),
+                max: Bound::Open,
+            },
+            what,
+        )
+    };
+    let at_least_0 = |name: &'static str, what: &'static str| {
+        FieldDescription::new(
+            name,
+            FieldType::F32 {
+                min: Bound::Inclusive(0.0),
+                max: Bound::Open,
+            },
+            what,
+        )
+    };
+    describe(
+        world,
+        ComponentDescription::new(
+            WALKER,
+            "Walks its `platformer_controller` by what its casts find ahead: it hops a body or a wall it has room over, walks off a drop within its depth, leaps a gap its reach spans, and turns or stops at its ends; with `toward` it turns to its target's side.",
+        )
+        .field(
+            FieldDescription::new(
+                "heading",
+                FieldType::Enum(&["left", "right"]),
+                "the way it heads at its spawn",
+            )
+            .default("\"right\""),
+        )
+        .field(
+            FieldDescription::new(
+                "pace",
+                FieldType::F32 {
+                    min: Bound::Exclusive(0.0),
+                    max: Bound::Inclusive(1.0),
+                },
+                "the share of its controller's run speed it walks at",
+            )
+            .default("1.0"),
+        )
+        .field(
+            FieldDescription::new(
+                "hop",
+                FieldType::Shape(WALKER_HOP),
+                "how it hops a body or a wall; with none it hops nothing",
+            )
+            .default("null"),
+        )
+        .field(
+            at_least_0(
+                "drop",
+                "world pixels under its feet a drop it walks off reaches at most",
+            )
+            .default("0.0"),
+        )
+        .field(
+            FieldDescription::new(
+                "leap",
+                FieldType::Shape(WALKER_LEAP),
+                "how it leaps a gap; with none it leaps nothing",
+            )
+            .default("null"),
+        )
+        .field(
+            FieldDescription::new(
+                "ends",
+                FieldType::Enum(&["turn", "stop"]),
+                "at its end it turns back or stands",
+            )
+            .default("\"turn\""),
+        )
+        .field(
+            FieldDescription::new(
+                "toward",
+                FieldType::Shape(TARGET_SHAPE),
+                "a target it turns to while it resolves; the load checks its tags",
+            )
+            .default("null"),
+        )
+        .field(
+            FieldDescription::new(
+                "on",
+                FieldType::Bool,
+                "whether it walks; off, it writes a stop once and nothing more",
+            )
+            .default("true"),
+        )
+        .genre(PLATFORMER)
+        .genre(SHOOTER)
+        .sample(r#"{ "heading": "left", "hop": { "rise": 600, "clear": 24 } }"#)
+        .roundtrip(round_trip::<WalkerDef>),
+    );
+    describe_shape(
+        world,
+        ComponentDescription::new(
+            WALKER_HOP,
+            "A walker's hop: its speed up and the height its way must stay clear over its feet.",
+        )
+        .field(speed("rise", "world pixels per second up"))
+        .field(
+            at_least_0(
+                "clear",
+                "world pixels over its feet the way ahead must stay clear",
+            )
+            .default("0.0"),
+        )
+        .sample(r#"{ "rise": 600 }"#)
+        .roundtrip(round_trip::<Hop>),
+    );
+    describe_shape(
+        world,
+        ComponentDescription::new(
+            WALKER_LEAP,
+            "A walker's leap over a gap: its speeds across and up and the seconds its input stays locked; its run carries it after.",
+        )
+        .field(speed("across", "world pixels per second across"))
+        .field(speed("lift", "world pixels per second up"))
+        .field(at_least_0("lock", "seconds its input stays locked").default("0.0"))
+        .sample(r#"{ "across": 300, "lift": 500 }"#)
+        .roundtrip(round_trip::<Leap>),
+    );
+}
+
+/// Why a walker writes nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum Refusal {
+    /// No platformer controller on a kinematic body.
+    NoController,
+}
+
+/// The system's state between steps.
+#[derive(Default)]
+struct Runner {
+    entities: Vec<Entity>,
+    resolver: Resolver,
+    warned: HashSet<(Entity, Refusal)>,
+    /// A body-ahead overlap's list, reused.
+    met: Vec<Option<Entity>>,
+}
+
+/// A walker's rules a step reads, copied out of it.
+#[derive(Debug, Clone, Copy)]
+struct Rules {
+    pace: f32,
+    hop: Option<Hop>,
+    drop: f32,
+    leap: Option<Leap>,
+    ends: Ends,
+}
+
+/// What a walk judges from: its body's centre and half size, its gravity,
+/// its run speed at its pace.
+#[derive(Debug, Clone, Copy)]
+struct Body {
+    me: Entity,
+    at: Vec2,
+    half: Vec2,
+    gravity: f32,
+    run: f32,
+}
+
+impl Runner {
+    fn run(&mut self, world: &mut World) {
+        if !world.has_any::<Walker>() || step_dt(world) <= 0.0 {
+            return;
+        }
+        let order = order_of(world);
+        self.entities.clear();
+        self.entities
+            .extend(world.query::<(Entity, &Walker)>().map(|(entity, _)| entity));
+        self.entities.sort_by_key(|&entity| order.key(entity));
+        self.resolver.begin();
+        for at in 0..self.entities.len() {
+            let entity = self.entities[at];
+            self.walk(world, entity);
+        }
+    }
+
+    /// One walker's step.
+    fn walk(&mut self, world: &mut World, entity: Entity) {
+        let Some(walker) = world.get::<Walker>(entity) else {
+            return;
+        };
+        if !walker.on {
+            if !walker.still {
+                write(world, entity, 0.0);
+                world.get_mut::<Walker>(entity).unwrap().still = true;
+            }
+            return;
+        }
+        let Some(body) = walker_body(world, entity) else {
+            if self.warned.insert((entity, Refusal::NoController)) {
+                log::warn!(
+                    "Walker on {entity:?}: needs a platformer_controller on a kinematic body with a collider; refused"
+                );
+            }
+            return;
+        };
+        let walker = world.get::<Walker>(entity).unwrap();
+        let rules = Rules {
+            pace: walker.pace,
+            hop: walker.hop,
+            drop: walker.drop,
+            leap: walker.leap,
+            ends: walker.ends,
+        };
+        let mut heading = walker.heading;
+        let mut chasing = false;
+        if let Some(target) = &walker.toward
+            && let Some((_, at)) =
+                self.resolver
+                    .resolve(world, target, entity, body.at, Measure::Now)
+        {
+            chasing = true;
+            let off = at.x - body.at.x;
+            if off.abs() > TURN_PAST {
+                heading = off.signum();
+            }
+        }
+        let walker = rules;
+        let grounded = world
+            .get::<PlatformerController>(entity)
+            .is_some_and(PlatformerController::grounded);
+        let mut judged = None;
+        let mut walking = true;
+        if grounded {
+            let body = Body {
+                run: walker.pace * body.run,
+                ..body
+            };
+            let mut ahead = self.judge(world, &body, heading, &walker);
+            // A chaser waits at an end on its target's side.
+            if ahead == Ahead::End && walker.ends == Ends::Turn && !chasing {
+                heading = -heading;
+                ahead = self.judge(world, &body, heading, &walker);
+            }
+            judged = Some(ahead);
+            match ahead {
+                Ahead::Hop => {
+                    let rise = walker.hop.map_or(0.0, |hop| hop.rise);
+                    if let Some(controller) = world.get_mut::<PlatformerController>(entity) {
+                        controller.launch(Vec2::new(0.0, -rise));
+                    }
+                }
+                Ahead::Leap => {
+                    if let (Some(leap), Some(controller)) =
+                        (walker.leap, world.get_mut::<PlatformerController>(entity))
+                    {
+                        controller.launch(Vec2::new(heading * leap.across, -leap.lift));
+                        controller.lock_input(leap.lock);
+                    }
+                }
+                Ahead::End => walking = false,
+                Ahead::Clear | Ahead::Step => {}
+            }
+        }
+        let mine = world.get_mut::<Walker>(entity).unwrap();
+        mine.heading = heading;
+        if judged.is_some() {
+            mine.ahead = judged;
+        }
+        if walking {
+            mine.still = false;
+            write(world, entity, heading * walker.pace);
+        } else if !mine.still {
+            mine.still = true;
+            write(world, entity, 0.0);
+        }
+    }
+
+    /// What lies ahead of `body` along `heading`, in 01's order.
+    fn judge(&mut self, world: &World, body: &Body, heading: f32, walker: &Rules) -> Ahead {
+        if self.body_ahead(world, body, heading) {
+            return if walker
+                .hop
+                .is_some_and(|hop| room(world, body, heading, hop))
+            {
+                Ahead::Hop
+            } else {
+                Ahead::End
+            };
+        }
+        let (at, half) = (body.at, body.half);
+        let wall = solid(world, body, at, Vec2::new(heading, 0.0), half.x + 8.0);
+        let toes = Vec2::new(at.x + heading * (half.x + 6.0), at.y);
+        let ground = solid(world, body, toes, Vec2::Y, half.y + LEDGE_SLACK);
+        if !wall && ground {
+            return Ahead::Clear;
+        }
+        if wall {
+            return if walker
+                .hop
+                .is_some_and(|hop| room(world, body, heading, hop))
+            {
+                Ahead::Hop
+            } else {
+                Ahead::End
+            };
+        }
+        if walker.drop > 0.0 && solid(world, body, toes, Vec2::Y, half.y + walker.drop) {
+            return Ahead::Step;
+        }
+        match walker.leap {
+            Some(leap) if leaps(world, body, heading, walker.drop, leap) => Ahead::Leap,
+            _ => Ahead::End,
+        }
+    }
+
+    /// Whether a dynamic body lies just ahead at its height, probed from
+    /// inside its own edge, so one it presses against counts.
+    fn body_ahead(&mut self, world: &World, body: &Body, heading: f32) -> bool {
+        let probe = body.at + Vec2::new(heading * (body.half.x + 4.0), 0.0);
+        let shape = Shape::Aabb {
+            half_extents: Vec2::new(8.0, (body.half.y - 4.0).max(1.0)),
+        };
+        let filter = SpatialFilter::new().with_tiles(false).excluding(body.me);
+        if self.met.capacity() == 0 {
+            self.met.reserve(AHEAD_BODIES);
+        }
+        overlap(world, shape, probe, &filter, &mut self.met);
+        self.met.iter().flatten().any(|&entity| {
+            world
+                .get::<RigidBody>(entity)
+                .is_some_and(|met| met.kind == BodyKind::Dynamic)
+        })
+    }
+}
+
+/// What a walker judges by, when it has a controller on a kinematic
+/// body with a collider: its full run speed in `run`.
+fn walker_body(world: &World, entity: Entity) -> Option<Body> {
+    let controller = world.get::<PlatformerController>(entity)?;
+    let kind = world.get::<RigidBody>(entity)?.kind;
+    if kind != BodyKind::Kinematic {
+        return None;
+    }
+    let collider = world.get::<Collider>(entity)?;
+    let position = world.get::<Position>(entity)?.0;
+    let gravity = controller.gravity().unwrap_or_else(|| {
+        world
+            .get_resource::<PhysicsConfig>()
+            .copied()
+            .unwrap_or_default()
+            .gravity
+            .y
+    });
+    Some(Body {
+        me: entity,
+        at: collider.center(position),
+        half: collider.shape.half_extents(),
+        gravity,
+        run: controller.run_speed(),
+    })
+}
+
+/// Writes `entity`'s run: its intent's movement across.
+fn write(world: &mut World, entity: Entity, run: f32) {
+    if let Some(intent) = world.get_mut::<Intent>(entity) {
+        intent.set_movement(Vec2::new(run, 0.0));
+    }
+}
+
+/// Whether `hit` is ground or wall to a walker: a tile, a static body or a
+/// kinematic body a path follower drives.
+fn firm(world: &World, hit: &SpatialHit) -> bool {
+    let Some(entity) = hit.entity else {
+        return true;
+    };
+    match world.get::<RigidBody>(entity).map(|body| body.kind) {
+        Some(BodyKind::Static) => true,
+        Some(BodyKind::Kinematic) => world.has::<PathFollower>(entity),
+        _ => false,
+    }
+}
+
+/// Whether a ray from `from` along `direction` meets ground or wall within
+/// `distance`, passing every other body.
+fn solid(world: &World, body: &Body, from: Vec2, direction: Vec2, distance: f32) -> bool {
+    let filter = SpatialFilter::new().excluding(body.me);
+    cast_ray_where(world, from, direction, distance, &filter, |hit| {
+        firm(world, hit)
+    })
+    .is_some()
+}
+
+/// The first ground or wall a ray meets, its hit.
+fn first(
+    world: &World,
+    body: &Body,
+    from: Vec2,
+    direction: Vec2,
+    distance: f32,
+) -> Option<SpatialHit> {
+    let filter = SpatialFilter::new().excluding(body.me);
+    cast_ray_where(world, from, direction, distance, &filter, |hit| {
+        firm(world, hit)
+    })
+}
+
+/// Whether a hop along `heading` has room: nothing over its head for the
+/// hop's height, nothing ahead `clear` over its feet, and ground beyond.
+fn room(world: &World, body: &Body, heading: f32, hop: Hop) -> bool {
+    if body.gravity <= 0.0 {
+        return false;
+    }
+    let (at, half) = (body.at, body.half);
+    let rise = hop.rise * hop.rise / (2.0 * body.gravity);
+    let head = !solid(world, body, at, Vec2::NEG_Y, half.y + rise);
+    let over = Vec2::new(at.x, at.y + half.y - hop.clear - 6.0);
+    let clear = !solid(world, body, over, Vec2::new(heading, 0.0), half.x + 64.0);
+    let beyond = Vec2::new(at.x + heading * (half.x + 72.0), over.y);
+    let ground = solid(
+        world,
+        body,
+        beyond,
+        Vec2::Y,
+        hop.clear + half.y * 2.0 + 64.0,
+    );
+    head && clear && ground
+}
+
+/// How far across `leap` carries a walker falling by `gravity` at `run`
+/// px/s once its lock ends, before it comes down to `up` px over its feet;
+/// none when it never rises that high.
+fn reach(leap: Leap, up: f32, run: f32, gravity: f32) -> Option<f32> {
+    let left = leap.lift * leap.lift - 2.0 * gravity * up;
+    if left < 0.0 || gravity <= 0.0 {
+        return None;
+    }
+    let flight = (leap.lift + left.sqrt()) / gravity;
+    Some(leap.across * flight.min(leap.lock) + run * (flight - leap.lock).max(0.0))
+}
+
+/// Whether `leap` takes the walker over the gap along `heading`: room over
+/// its head for the leap's height, and ground across from [`LEAP_UP`] over
+/// its feet to `drop` under them, beginning within its reach there, less
+/// [`LEAP_SLACK`], of its leading edge; ground higher than that before it
+/// ends the look.
+fn leaps(world: &World, body: &Body, heading: f32, drop: f32, leap: Leap) -> bool {
+    let (at, half) = (body.at, body.half);
+    let apex = leap.lift * leap.lift / (2.0 * body.gravity.max(f32::EPSILON));
+    if solid(world, body, at, Vec2::NEG_Y, half.y + apex) {
+        return false;
+    }
+    let Some(farthest) = reach(leap, -drop, body.run, body.gravity) else {
+        return false;
+    };
+    let feet = at.y + half.y;
+    let front = at.x + heading * half.x;
+    let over = Vec2::new(front, feet - LEAP_UP - 1.0);
+    let wall = first(world, body, over, Vec2::new(heading, 0.0), farthest)
+        .map_or(farthest, |hit| hit.distance);
+    let mut look = 6.0;
+    while look <= wall {
+        let column = Vec2::new(front + heading * look, over.y);
+        if let Some(hit) = first(
+            world,
+            body,
+            column,
+            Vec2::Y,
+            LEAP_UP + 1.0 + drop + LAND_MARGIN,
+        ) {
+            let up = feet - hit.point.y;
+            return reach(leap, up, body.run, body.gravity)
+                .is_some_and(|reach| look <= reach - LEAP_SLACK);
+        }
+        look += LEAP_LOOK;
+    }
+    false
+}
+
+#[cfg(test)]
+#[path = "../tests/walker.rs"]
+mod tests;
