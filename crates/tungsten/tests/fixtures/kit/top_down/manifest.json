@@ -557,6 +557,11 @@
       "gate_opens": {
         "path": "data/cutscenes/gate_opens.json"
       }
+    },
+    "behaviours": {
+      "drink": {
+        "path": "data/behaviours/drink.json"
+      }
     }
   },
   "animations": {

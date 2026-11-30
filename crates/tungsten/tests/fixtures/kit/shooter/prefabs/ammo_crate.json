@@ -1,0 +1,35 @@
+{
+  "tag": "ammo_crate",
+  "components": {
+    "interactable": {
+      "verb": "Resupply",
+      "radius": 8
+    },
+    "smart_object": {
+      "adverts": [
+        {
+          "id": "resupply",
+          "tags": [
+            "advert.ammo"
+          ],
+          "behaviour": "resupply",
+          "capacity": 1,
+          "spot": [
+            0,
+            20
+          ]
+        }
+      ]
+    },
+    "cues": {
+      "interacted": [
+        {
+          "effect": {
+            "id": "resupplied",
+            "target": "other"
+          }
+        }
+      ]
+    }
+  }
+}

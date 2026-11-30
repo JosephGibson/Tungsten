@@ -638,6 +638,45 @@ impl Navigator {
     }
 }
 
+/// Whether `entity`'s navigator found its goal out of reach (redo 8.2's
+/// second plan, a behaviour's `go`): searching, a search served since its
+/// goal last changed that found no path or one ending unreachable;
+/// flowing, its centre on a cell its built field for the goal cannot
+/// reach. False while it waits for a search or a field, and without a
+/// navigator.
+pub(crate) fn goal_unreachable(world: &World, entity: Entity) -> bool {
+    let Some(navigator) = world.get::<Navigator>(entity) else {
+        return false;
+    };
+    let walk = &navigator.walk;
+    if !navigator.flow {
+        return walk.searched
+            && walk
+                .path
+                .as_ref()
+                .is_none_or(|path| path.end() == NavEnd::Unreachable);
+    }
+    if walk.wanted.is_some() {
+        return false;
+    }
+    let (Some(key), Some(grid_id), Some(at)) = (walk.field, walk.grid, centre(world, entity))
+    else {
+        return false;
+    };
+    let Some(grids) = world.get_resource::<NavGrids>() else {
+        return false;
+    };
+    let Some(grid) = grids.grids.iter().find(|grid| grid.id == grid_id) else {
+        return false;
+    };
+    grids
+        .flows
+        .fields
+        .iter()
+        .find(|field| field.key == key && field.valid)
+        .is_some_and(|field| field.cost(grid.footprint_at(at, field.key.k)) == UNREACHED)
+}
+
 /// Sends `entity`'s navigator after `goal` alone, its arrival cleared: the
 /// goal takes effect at its next step, as a state machine's `go` does.
 /// False when `entity` has no navigator.

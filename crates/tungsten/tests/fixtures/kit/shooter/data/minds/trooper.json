@@ -1,0 +1,37 @@
+{
+  "considerations": [
+    {
+      "input": {
+        "stat": "rounds"
+      },
+      "curve": [
+        [
+          0,
+          1
+        ],
+        [
+          0.5,
+          0
+        ]
+      ],
+      "with": {
+        "any": [
+          "advert.ammo"
+        ]
+      }
+    },
+    {
+      "input": "distance",
+      "curve": [
+        [
+          0,
+          1
+        ],
+        [
+          640,
+          0
+        ]
+      ]
+    }
+  ]
+}

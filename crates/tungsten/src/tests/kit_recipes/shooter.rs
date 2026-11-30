@@ -33,6 +33,7 @@ use crate::kit::{
     StateMachine, StateMachinePlugin, Steering, Struck, TagFilter, Tags, TopDownMover, TraceKind,
     damage, float_label,
 };
+use crate::kit::{Mind, Stats, reservation_of};
 use crate::testing::Harness;
 
 const GENRE: &str = "shooter";
@@ -2275,5 +2276,64 @@ fn a_rifleman_tells_the_squad_and_a_far_trooper_hears_the_shot() {
         let at = body_at(&harness, near);
         assert!(at.distance(seen_at) <= 12.0, "dt {dt}: near at {at}");
         assert_eq!(memory(&harness, near)[0].2, Sense::Seen, "dt {dt}");
+    }
+}
+
+/// 8.2's second plan: a trooper short on rounds weighs the ammo crate's
+/// advert by its `rounds` through a curve, walks to the crate's spot,
+/// uses it as a press would, and its `interacted` cue resupplies it; full
+/// again, the crate no longer draws it.
+#[test]
+fn a_trooper_short_on_rounds_resupplies_at_the_crate() {
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let crate_ = spawn(&mut harness, "ammo_crate", [300.0, 100.0]);
+        let trooper = spawn(&mut harness, "trooper", [100.0, 100.0]);
+        harness.step(1);
+        assert_eq!(
+            harness.world().get::<Mind>(trooper).unwrap().behaviour(),
+            None,
+            "dt {dt}: full on rounds, the crate draws nothing"
+        );
+        harness
+            .world_mut()
+            .get_mut::<Stats>(trooper)
+            .unwrap()
+            .set_base("rounds", 0.1);
+        crate::kit::rethink(harness.world_mut(), trooper);
+        harness.step(1);
+        let held = reservation_of(harness.world(), trooper).expect("the crate's place");
+        assert_eq!(
+            (held.object(), held.advert()),
+            (crate_, "resupply"),
+            "dt {dt}"
+        );
+        let mut resupplied = false;
+        for _ in 0..frames_for(3.0, dt) {
+            harness.step(1);
+            if harness
+                .world()
+                .get::<Effects>(trooper)
+                .is_some_and(|effects| effects.has("resupplied"))
+            {
+                resupplied = true;
+                break;
+            }
+        }
+        assert!(resupplied, "dt {dt}: used, its cue resupplies it");
+        assert!(
+            body_at(&harness, trooper).distance(Vec2::new(300.0, 120.0)) <= 8.0,
+            "dt {dt}: at the spot: {}",
+            body_at(&harness, trooper)
+        );
+        harness.step(2);
+        let rounds = harness.world().get::<Stats>(trooper).unwrap().get("rounds");
+        assert_eq!(rounds, Some(1.0), "dt {dt}: clamped full");
+        assert_eq!(
+            harness.world().get::<Mind>(trooper).unwrap().behaviour(),
+            None,
+            "dt {dt}: full, it stands"
+        );
+        assert_eq!(reservation_of(harness.world(), trooper), None, "dt {dt}");
     }
 }

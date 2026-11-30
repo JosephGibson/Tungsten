@@ -147,7 +147,14 @@
 //!   [`SmartObjectsPlugin`]: what an object offers, as adverts that name
 //!   the needs a use satisfies, its behaviour and its places, each place
 //!   held by one holder and each holder holding one, a player's use
-//!   holding the first advert with room while its focus stays.
+//!   holding the first advert with room while its focus stays. [`Mind`],
+//!   [`MindBudget`], [`MindCounts`], [`rethink`], [`behaviour_done`] and
+//!   [`MindPlugin`]: a holder that scores the adverts near it by its
+//!   `minds` entry's considerations, through curves and compensated for
+//!   their count, weighted by a stat's lines in the candidate's context,
+//!   with inertia and keyed ties, and runs the winner's `behaviours` entry:
+//!   `go`, `use`, `wait`, `cue` and `release` steps that abort and release
+//!   its place, or a game's state machine in their place.
 //! - **Lifecycle.** [`Lifetime`] and [`LifetimePlugin`]: an entity
 //!   despawned once its time on the game clock has passed.
 //!   [`DespawnOutside`] and [`DespawnOutsidePlugin`]: one despawned once it
@@ -333,6 +340,8 @@ pub mod cutscene {
 mod story;
 mod transform;
 
+pub use ai::behaviour::{BEHAVE, behaviour_done};
+pub use ai::mind::{Mind, MindBudget, MindCounts, MindPlugin, THINK, rethink};
 pub use ai::noise::{Noises, make_noise};
 pub use ai::perception::{PERCEIVE, Perception, PerceptionCounts, PerceptionPlugin, Recall, Sense};
 pub use ai::smart::{

@@ -1162,6 +1162,9 @@ pub(crate) struct StatDecl {
     pub(crate) from: Option<Source>,
     pub(crate) lines: Vec<DeclaredLine>,
     pub(crate) bands: Vec<StatBand>,
+    /// How pressing a need is at each level (redo 8.2's minds): a curve
+    /// from the holder's level of the stat to an urgency in `[0, 1]`.
+    pub(crate) urgency: Option<DataRef<Curve>>,
 }
 
 /// Where a derived stat's base comes from (redo 8.9): another of the
@@ -1422,6 +1425,7 @@ impl TryFrom<BTreeMap<String, StatBoundsDef>> for StatBoundsList {
                     from: def.from.as_ref().map(FromDef::source),
                     lines,
                     bands: def.bands.iter().map(StatBandDef::band).collect(),
+                    urgency: def.urgency.clone(),
                 },
             );
         }
@@ -1464,6 +1468,8 @@ struct StatBoundsDef {
     lines: Vec<StatLineDef>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     bands: Vec<StatBandDef>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    urgency: Option<DataRef<Curve>>,
 }
 
 impl StatBoundsDef {
@@ -1475,6 +1481,7 @@ impl StatBoundsDef {
             && self.dynamic().is_none()
             && self.from.is_none()
             && self.bands.is_empty()
+            && self.urgency.is_none()
             && !self.lines.is_empty()
     }
 
@@ -1516,6 +1523,8 @@ struct StatBoundsFields {
     lines: Vec<StatLineDef>,
     #[serde(default)]
     bands: Vec<StatBandDef>,
+    #[serde(default)]
+    urgency: Option<DataRef<Curve>>,
 }
 
 /// A `toward` dynamic as data writes it: `{ "target": "mood_target",
@@ -1945,6 +1954,7 @@ impl TryFrom<StatBoundsFields> for StatBoundsDef {
             from: fields.from,
             lines: fields.lines,
             bands: fields.bands,
+            urgency: fields.urgency,
         })
     }
 }
@@ -2079,6 +2089,13 @@ pub(crate) fn declaration<'w>(world: &'w World, stat: &str) -> Option<&'w StatDe
     let data = world.get_resource::<DataRegistry>()?;
     data.ids(STATS)
         .find_map(|id| data.get::<StatBoundsList>(id)?.0.get(stat))
+}
+
+/// `stat`'s urgency curve (redo 8.2's minds): its first declaration's
+/// `urgency`, resolved; `None` without one.
+pub(crate) fn urgency_of<'w>(world: &'w World, stat: &str) -> Option<&'w Curve> {
+    let data = world.get_resource::<DataRegistry>()?;
+    declaration(world, stat)?.urgency.as_ref()?.resolve(data)
 }
 
 /// Whether `stat` is a dynamic stat: its first declaration has a dynamic
@@ -2273,6 +2290,14 @@ impl Plugin for StatsPlugin {
                         "bands",
                         FieldType::List(Box::new(FieldType::Shape(STAT_BAND))),
                         "a dynamic or derived stat's thresholds, at most eight: a chain of `below` bands each lower than the last and one of `above` bands each higher, their gaps clear of each other (redo 8.9)",
+                    )
+                    .default("null"),
+                )
+                .field(
+                    FieldDescription::new(
+                        "urgency",
+                        FieldType::Data(CURVES),
+                        "a need's urgency (redo 8.2's minds): the curve from the holder's level of the stat to how pressing it is, 0 to 1, which a mind's `benefit` multiplies each advert's `satisfies` by",
                     )
                     .default("null"),
                 )
@@ -2586,7 +2611,7 @@ const BASE_SOURCE: &str = "base";
 /// input of a dynamic stat is a well-known or declared stat that is not
 /// dynamic. An entry's own names and the well-known ones are checked as it
 /// is read.
-fn check_declarations(list: &StatBoundsList, world: &World) -> Result<(), MissingAsset> {
+pub(crate) fn check_declarations(list: &StatBoundsList, world: &World) -> Result<(), MissingAsset> {
     for (name, decl) in &list.0 {
         check_sim_parts(world, name, decl)?;
     }
@@ -2666,6 +2691,9 @@ fn check_sim_parts(world: &World, name: &str, decl: &StatDecl) -> Result<(), Mis
             }
         }
         line.scope.check(world, &field)?;
+    }
+    if let Some(urgency) = &decl.urgency {
+        urgency.check(world, &format!("{name}.urgency"))?;
     }
     let mut seen = Vec::new();
     for (i, band) in decl.bands.iter().enumerate() {

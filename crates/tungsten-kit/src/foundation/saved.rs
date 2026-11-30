@@ -25,6 +25,8 @@ const PERCEPTION: &str = "rule data a prefab gives; its memory is found again by
 /// unsaved reservations, which a restore drops.
 const SMART_OBJECT: &str =
     "rule data a prefab gives; its places are reservations, which a restore drops";
+/// A mind's: its entry a prefab gives, its choice made again.
+const MIND: &str = "rule data a prefab gives; a restore ends its behaviour and it chooses again";
 /// The hierarchy's: its children come back from their parent's fresh spawn.
 const HIERARCHY: &str = "the hierarchy: children come back from their parent's fresh spawn";
 
@@ -50,6 +52,7 @@ pub const UNSAVED_COMPONENTS: &[(&str, &str)] = &[
     ("interactable", RULE),
     ("interactor", FOCUS),
     ("looks", PRESENTATION),
+    ("mind", MIND),
     ("penetration", RULE),
     ("perception", PERCEPTION),
     ("smart_object", SMART_OBJECT),

@@ -28,6 +28,7 @@ use tungsten_core::{
     TilemapInstance, World, system,
 };
 
+use crate::ai::mind::Mind;
 use crate::foundation::describe::{
     Bound, ComponentDescription, FieldDescription, FieldType, describe_kind, describe_shape,
 };
@@ -62,7 +63,9 @@ pub const RESIDENTS_TICK: &str = "residents_tick";
 /// A block of a resident's day (8.1's third plan): from `from` to `to`
 /// world hours, wrapping past midnight when `to` is below `from`, at
 /// `<room>.<place>`, doing an activity (`sleep`, `work`, `leisure` or
-/// `any`), which 8.2's choices and 8.9's abstract mode read.
+/// `any`), which 8.2's choices and 8.9's abstract mode read; a mind's
+/// `schedule` input reads `factor`, `[0, 1]`, for an advert outside the
+/// activity (redo 8.2's second plan).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ScheduleBlock {
@@ -71,10 +74,16 @@ pub struct ScheduleBlock {
     at: String,
     #[serde(default = "any")]
     activity: String,
+    #[serde(default = "quarter")]
+    factor: f32,
 }
 
 fn any() -> String {
     "any".to_owned()
+}
+
+fn quarter() -> f32 {
+    0.25
 }
 
 impl ScheduleBlock {
@@ -100,6 +109,13 @@ impl ScheduleBlock {
     #[must_use]
     pub fn activity(&self) -> &str {
         &self.activity
+    }
+
+    /// What a mind's `schedule` input reads for an advert outside its
+    /// activity, `[0, 1]`.
+    #[must_use]
+    pub fn factor(&self) -> f32 {
+        self.factor
     }
 
     /// Whether it holds hour `hour` of the day.
@@ -138,6 +154,9 @@ fn check_block(block: &ScheduleBlock) -> Result<(), String> {
             "activity: `{}` is not a name (`[a-z][a-z0-9_]*`)",
             block.activity
         ));
+    }
+    if !(0.0..=1.0).contains(&block.factor) {
+        return Err(format!("factor: must be 0 to 1 (got {})", block.factor));
     }
     Ok(())
 }
@@ -706,9 +725,13 @@ fn settle(world: &mut World, now: u64, only: Option<&str>) {
                 continue;
             }
             // One with a navigator walks: to its place in its room, or to
-            // the door toward its block's room, where the tick demotes it.
+            // the door toward its block's room, where the tick demotes it;
+            // one with a mind is its mind's to walk, its schedule a
+            // consideration (redo 8.2's second plan).
             if world.has::<Navigator>(entity) {
-                walk_to(world, entity, &belongs);
+                if !world.has::<Mind>(entity) {
+                    walk_to(world, entity, &belongs);
+                }
                 continue;
             }
             if room.as_deref() == Some(belongs.room.as_str()) {
@@ -1028,6 +1051,17 @@ fn describe_residents(world: &mut World) {
                 "`sleep`, `work`, `leisure` or `any`, which choices and abstract catch-up read",
             )
             .default(r#""any""#),
+        )
+        .field(
+            FieldDescription::new(
+                "factor",
+                FieldType::F32 {
+                    min: Bound::Inclusive(0.0),
+                    max: Bound::Inclusive(1.0),
+                },
+                "what a mind's `schedule` input reads for an advert outside the activity (redo 8.2)",
+            )
+            .default("0.25"),
         )
         .sample(r#"{ "from": 6, "to": 18, "at": "quay.nets", "activity": "work" }"#)
         .roundtrip(round_trip_block),

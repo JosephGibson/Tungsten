@@ -12,7 +12,8 @@ use tungsten_core::{
 };
 
 use crate::foundation::describe::{
-    Bound, ComponentDescription, FieldDescription, FieldType, RPG, TOP_DOWN, describe, round_trip,
+    Bound, ComponentDescription, FieldDescription, FieldType, RPG, SHOOTER, TOP_DOWN, describe,
+    round_trip,
 };
 use crate::foundation::inspect::register_rows;
 use crate::foundation::phases::{Phase, ensure_phases};
@@ -20,7 +21,7 @@ use crate::foundation::saved::order_of;
 use crate::foundation::tags::{TagFilter, TagFilterDef, Tags, check_declared};
 use crate::foundation::trace::{TraceKind, trace};
 use crate::intent::action_input::{ACTION_INPUT, ActionInput, Intent};
-use crate::lifecycle::ended::Despawning;
+use crate::lifecycle::ended::{Despawning, ending};
 use crate::motion::drive::centre_of;
 use crate::present::labels::srgb_byte;
 use crate::story::condition::{Condition, describe_conditions};
@@ -619,6 +620,50 @@ fn interact(world: &mut World, scan: &mut Scan) {
     }
 }
 
+/// `user` uses `object` itself (redo 8.2's second plan, a behaviour's
+/// `use`), whatever its focus: within its interactor's reach plus the
+/// object's radius when it has an [`Interactor`] (one without reaches
+/// anywhere), the object's `who` and `when` passing as a focus needs and
+/// the object not leaving play; the same [`Interacted`] is sent and
+/// traced as a press sends, so a player's press and a mind's use reach
+/// the same cues. Whether it was used.
+pub(crate) fn use_object(world: &mut World, user: Entity, object: Entity) -> bool {
+    if user == object
+        || !world.is_alive(object)
+        || world.has::<Despawning>(object)
+        || ending(world, object)
+    {
+        return false;
+    }
+    let Some(at) = centre_of(world, object) else {
+        return false;
+    };
+    let Some(interactable) = world.get::<Interactable>(object) else {
+        return false;
+    };
+    if let Some(interactor) = world.get::<Interactor>(user) {
+        let within = interactor.reach + interactable.radius;
+        let Some(centre) = centre_of(world, user) else {
+            return false;
+        };
+        if at.distance_squared(centre) > within * within {
+            return false;
+        }
+    }
+    if !interactable.offered(world, object, user) {
+        return false;
+    }
+    trace(world, object, || TraceKind::Event {
+        name: "interacted",
+        other: Some(user),
+        amount: None,
+    });
+    if let Some(queue) = world.get_resource_mut::<EventQueue<Interacted>>() {
+        queue.send(Interacted::new(object, user, at));
+    }
+    true
+}
+
 /// `me`'s focus among `targets`, sorted by order key: the nearest in reach
 /// that it may use, the earliest of equals; with its centre.
 fn focus_of(
@@ -820,6 +865,7 @@ fn describe_interact(world: &mut World) {
         .event("Interacted")
         .genre(TOP_DOWN)
         .genre(RPG)
+        .genre(SHOOTER)
         .sample(r#"{ "verb": "Talk" }"#)
         .roundtrip(round_trip::<Interactable>),
     );

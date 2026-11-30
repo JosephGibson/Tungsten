@@ -146,6 +146,12 @@
     },
     "gunner": {
       "path": "prefabs/gunner.json"
+    },
+    "ammo_crate": {
+      "path": "prefabs/ammo_crate.json"
+    },
+    "trooper": {
+      "path": "prefabs/trooper.json"
     }
   },
   "data": {
@@ -155,6 +161,9 @@
       },
       "state": {
         "path": "data/state_tags.json"
+      },
+      "minds": {
+        "path": "data/mind_tags.json"
       }
     },
     "cue_rules": {
@@ -197,6 +206,9 @@
       },
       "dissolved": {
         "path": "data/effects/dissolved.json"
+      },
+      "resupplied": {
+        "path": "data/effects/resupplied.json"
       }
     },
     "abilities": {
@@ -225,6 +237,9 @@
     "stats": {
       "game": {
         "path": "data/stats.json"
+      },
+      "minds": {
+        "path": "data/stats/minds.json"
       }
     },
     "interactions": {
@@ -236,6 +251,16 @@
       },
       "corrupt": {
         "path": "data/interactions/corrupt.json"
+      }
+    },
+    "minds": {
+      "trooper": {
+        "path": "data/minds/trooper.json"
+      }
+    },
+    "behaviours": {
+      "resupply": {
+        "path": "data/behaviours/resupply.json"
       }
     }
   },

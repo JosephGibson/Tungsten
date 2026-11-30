@@ -167,6 +167,12 @@
     },
     "bench": {
       "path": "prefabs/bench.json"
+    },
+    "villager": {
+      "path": "prefabs/villager.json"
+    },
+    "hearth_seat": {
+      "path": "prefabs/hearth_seat.json"
     }
   },
   "data": {
@@ -289,6 +295,9 @@
     "stats": {
       "sim": {
         "path": "data/stats/sim.json"
+      },
+      "needs": {
+        "path": "data/stats/needs.json"
       }
     },
     "calendar": {
@@ -327,6 +336,9 @@
       },
       "lamplighter": {
         "path": "data/schedules/lamplighter.json"
+      },
+      "villager": {
+        "path": "data/schedules/villager.json"
       }
     },
     "residents": {
@@ -340,6 +352,19 @@
     "cutscenes": {
       "keeper_turn": {
         "path": "data/cutscenes/keeper_turn.json"
+      }
+    },
+    "minds": {
+      "villager": {
+        "path": "data/minds/villager.json"
+      }
+    },
+    "behaviours": {
+      "warm": {
+        "path": "data/behaviours/warm.json"
+      },
+      "rest": {
+        "path": "data/behaviours/rest.json"
       }
     }
   },

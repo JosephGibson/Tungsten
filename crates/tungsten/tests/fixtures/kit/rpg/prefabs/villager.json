@@ -1,0 +1,40 @@
+{
+  "tag": "villager",
+  "components": {
+    "rigid_body": {
+      "kind": "kinematic",
+      "shape": {
+        "kind": "aabb",
+        "half_extents": [
+          6,
+          6
+        ]
+      }
+    },
+    "tags": [
+      "villager"
+    ],
+    "top_down_mover": {
+      "speed": 80
+    },
+    "navigator": {
+      "goals": [
+        {
+          "place": "lane.post"
+        }
+      ],
+      "on": false
+    },
+    "interactor": {
+      "reach": 24
+    },
+    "stats": {
+      "warmth": 0.5,
+      "rest": 0.5
+    },
+    "mind": {
+      "mind": "villager",
+      "schedule": "villager"
+    }
+  }
+}

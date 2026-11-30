@@ -1,0 +1,11 @@
+{
+  "duration": 30,
+  "modifiers": [
+    {
+      "stat": "rounds",
+      "modifier": {
+        "add": 1
+      }
+    }
+  ]
+}

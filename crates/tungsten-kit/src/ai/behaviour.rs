@@ -1,0 +1,754 @@
+//! Behaviours (redo 8.2's second plan, §2.5, PS-16): what a mind's choice
+//! runs, as a sequence of steps (`go`, `use`, `wait`, `cue`, `release`)
+//! that aborts and releases its place when a step fails or the holder,
+//! its object or its place leaves; or a game's state machine in its place.
+
+use glam::Vec2;
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use serde_json::Value;
+use tungsten_core::{DataRegistry, Entity, MissingAsset, SystemDesc, World, system};
+
+use super::mind::{Choice, Mind, MindCounts, StepRun, entry_of, holds, refused};
+use super::smart::{Reservations, SmartObject, anchor_of, leaving, release_place, spot_of};
+use crate::TIME_EPSILON;
+use crate::foundation::describe::{
+    ComponentDescription, FieldDescription, FieldType, describe_kind, describe_shape, round_trip,
+};
+use crate::foundation::saved::order_of;
+use crate::foundation::trace::{TraceKind, trace};
+use crate::intent::action_input::Intent;
+use crate::motion::slide::step_dt;
+use crate::motion::top_down::TopDownMover;
+use crate::nav::navigator::{NavGoal, Navigator, goal_unreachable, navigate};
+use crate::overlap::interact::{Interactable, use_object};
+use crate::react::cues::{CueAction, check_list, run_list};
+use crate::sim::clock::SimClock;
+use crate::story::travel::destination;
+
+/// [`MindPlugin`](crate::MindPlugin)'s stepping system, in the intent
+/// phase after `think` and before `interact`.
+pub const BEHAVE: &str = "behave";
+
+/// The data kind and its shapes.
+const BEHAVIOURS: &str = "behaviours";
+const BEHAVIOUR: &str = "behaviour";
+const BEHAVIOUR_STEP: &str = "behaviour_step";
+
+/// The most steps a behaviour runs.
+const MOST_STEPS: usize = 32;
+/// How long a `use` keeps trying, game seconds.
+const USE_PATIENCE: f32 = 0.5;
+/// Game seconds a world hour lasts without a sim clock.
+const HOUR_SECONDS: f32 = 3_600.0;
+
+/// A `go` step's form (the describe test's probe value).
+pub(crate) const GO_FORM: &str =
+    "`\"spot\"`, the held place's spot, or `{ \"place\": \"<room>.<place>\" }`";
+/// A `wait` step's form (the describe test's probe value).
+pub(crate) const WAIT_FORM: &str = "game seconds, `\"hours\"` (the advert's hours of world time) or `\"rethink\"` (until a recheck switches)";
+/// The form of a step that takes nothing.
+const NOTHING_FORM: &str = "`{}`";
+
+/// Where a `go` step walks.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum Go {
+    /// The held place's spot.
+    Spot,
+    /// A room's place, `<room>.<place>`.
+    Place(String),
+}
+
+impl Serialize for Go {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Go::Spot => serializer.serialize_str("spot"),
+            Go::Place(place) => serde_json::json!({ "place": place }).serialize(serializer),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for Go {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        use serde::de::Error;
+        match Value::deserialize(deserializer)? {
+            Value::String(text) if text == "spot" => Ok(Go::Spot),
+            Value::Object(fields) => match (fields.len(), fields.get("place")) {
+                (1, Some(Value::String(place))) if destination(place).is_some() => {
+                    Ok(Go::Place(place.clone()))
+                }
+                _ => Err(D::Error::custom(
+                    "`{ \"place\": \"<room>.<place>\" }`, each `[a-z][a-z0-9_]*`",
+                )),
+            },
+            other => Err(D::Error::custom(format!(
+                r#"{other} is neither "spot" nor {{ "place": .. }}"#
+            ))),
+        }
+    }
+}
+
+/// How long a `wait` step waits.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum Wait {
+    /// Game seconds.
+    Seconds(f32),
+    /// The advert's hours of world time.
+    Hours,
+    /// Until a recheck switches or an abort.
+    Rethink,
+}
+
+impl Serialize for Wait {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Wait::Seconds(seconds) => serializer.serialize_f32(*seconds),
+            Wait::Hours => serializer.serialize_str("hours"),
+            Wait::Rethink => serializer.serialize_str("rethink"),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for Wait {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        use serde::de::Error;
+        match Value::deserialize(deserializer)? {
+            Value::String(text) if text == "hours" => Ok(Wait::Hours),
+            Value::String(text) if text == "rethink" => Ok(Wait::Rethink),
+            Value::Number(number) => {
+                let seconds = number.as_f64().unwrap_or(f64::NAN) as f32;
+                if seconds.is_finite() && seconds >= 0.0 {
+                    Ok(Wait::Seconds(seconds))
+                } else {
+                    Err(D::Error::custom(format!(
+                        "{seconds} is negative or not finite"
+                    )))
+                }
+            }
+            other => Err(D::Error::custom(format!(
+                r#"{other} is neither game seconds, "hours" nor "rethink""#
+            ))),
+        }
+    }
+}
+
+/// A step that takes nothing: `{}`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Nothing {}
+
+/// One step of a behaviour, as data writes it: an object of exactly one
+/// field.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum Step {
+    Go(Go),
+    Use(Nothing),
+    Wait(Wait),
+    Cue(Vec<CueAction>),
+    Release(Nothing),
+}
+
+impl Step {
+    /// Its field's name.
+    fn name(&self) -> &'static str {
+        match self {
+            Step::Go(_) => "go",
+            Step::Use(_) => "use",
+            Step::Wait(_) => "wait",
+            Step::Cue(_) => "cue",
+            Step::Release(_) => "release",
+        }
+    }
+}
+
+/// A `behaviours` entry (redo 8.2's second plan): 1 to 32 steps, or a
+/// game's state machine in their place (`machine`), which reads
+/// [`Mind::behaviour`] and calls [`behaviour_done`] at its end.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(try_from = "BehaviourFields", into = "BehaviourFields")]
+pub(crate) struct Behaviour {
+    pub(crate) steps: Vec<Step>,
+    pub(crate) machine: bool,
+}
+
+/// A `behaviours` entry as data writes it.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BehaviourFields {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    steps: Vec<Step>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    machine: bool,
+}
+
+impl TryFrom<BehaviourFields> for Behaviour {
+    type Error = String;
+
+    fn try_from(fields: BehaviourFields) -> Result<Self, Self::Error> {
+        match (fields.steps.len(), fields.machine) {
+            (0, true) | (1..=MOST_STEPS, false) => {}
+            (0, false) => return Err("a behaviour has `steps` or `machine: true`".into()),
+            (_, true) => return Err("a behaviour has one of `steps` and `machine`".into()),
+            (count, false) => {
+                return Err(format!("steps: {count}, 1 to {MOST_STEPS}"));
+            }
+        }
+        Ok(Self {
+            steps: fields.steps,
+            machine: fields.machine,
+        })
+    }
+}
+
+impl From<Behaviour> for BehaviourFields {
+    fn from(behaviour: Behaviour) -> Self {
+        Self {
+            steps: behaviour.steps,
+            machine: behaviour.machine,
+        }
+    }
+}
+
+/// The `behaviours` kind's load check: each `cue` list as a story list
+/// with an other entity, the object.
+fn check_behaviour(behaviour: &Behaviour, world: &World) -> Result<(), MissingAsset> {
+    for (i, step) in behaviour.steps.iter().enumerate() {
+        if let Step::Cue(actions) = step {
+            check_list(world, &format!("steps.{i}.{}", step.name()), actions, true)?;
+        }
+    }
+    Ok(())
+}
+
+/// Registers the `behaviours` data kind.
+pub(crate) fn register_behaviours(world: &mut World) {
+    world.register_data_kind_with_assets::<Behaviour>(BEHAVIOURS, check_behaviour);
+}
+
+/// How a behaviour ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Ending {
+    /// Its last step done, or [`behaviour_done`].
+    Done,
+    /// The holder, its object or its place left, its `when` failed, its
+    /// entry went or a recheck switched.
+    Aborted,
+    /// A step failed: traced, and its advert not chosen again by the holder
+    /// for its far recheck.
+    Failed {
+        step: &'static str,
+        why: &'static str,
+    },
+}
+
+/// Ends `entity`'s behaviour: its place released, the mind due at its next
+/// pass.
+pub(crate) fn end(world: &mut World, entity: Entity, ending: Ending) {
+    release_place(world, entity);
+    let far = world
+        .get::<Mind>(entity)
+        .and_then(|mind| entry_of(world, mind))
+        .map_or(4.0, |entry| entry.recheck.far);
+    if let Ending::Failed { step, why } = ending {
+        trace(world, entity, || TraceKind::Skipped {
+            event: "behaviour",
+            action: step,
+            why,
+        });
+    }
+    if let Some(counts) = world.get_resource_mut::<MindCounts>() {
+        match ending {
+            Ending::Done => counts.ended += 1,
+            Ending::Aborted | Ending::Failed { .. } => counts.aborted += 1,
+        }
+    }
+    let Some(mind) = world.get_mut::<Mind>(entity) else {
+        return;
+    };
+    let run = &mut mind.run;
+    if let (Ending::Failed { .. }, Some(choice)) = (ending, run.choice) {
+        run.failed.push((choice, far));
+    }
+    run.behaviour = None;
+    run.step = 0;
+    run.stepped = StepRun::default();
+    run.choice = None;
+    run.released = false;
+    run.due = true;
+}
+
+/// Stands `entity` still: its navigator off and a zero movement written.
+pub(crate) fn stand(world: &mut World, entity: Entity) {
+    if let Some(navigator) = world.get_mut::<Navigator>(entity) {
+        navigator.set_on(false);
+    }
+    if let Some(intent) = world.get_mut::<Intent>(entity) {
+        intent.set_movement(Vec2::ZERO);
+    }
+}
+
+/// Ends `holder`'s running behaviour as done (redo 8.2's second plan): what
+/// a game's state machine calls at a `machine` behaviour's end. Its place
+/// is released and its mind chooses again at the next step. False when it
+/// runs none.
+pub fn behaviour_done(world: &mut World, holder: Entity) -> bool {
+    if world
+        .get::<Mind>(holder)
+        .is_none_or(|mind| mind.run.behaviour.is_none())
+    {
+        return false;
+    }
+    end(world, holder, Ending::Done);
+    true
+}
+
+/// [`BEHAVE`], for [`MindPlugin`](crate::MindPlugin) to order.
+pub(crate) fn behave_system() -> SystemDesc {
+    let mut behaver = Behaver::default();
+    system(BEHAVE, move |world: &mut World| behaver.run(world))
+}
+
+/// The behave system's scratch list.
+#[derive(Default)]
+struct Behaver {
+    minds: Vec<Entity>,
+}
+
+impl Behaver {
+    fn run(&mut self, world: &mut World) {
+        if !world.has_any::<Mind>() {
+            return;
+        }
+        let dt = step_dt(world);
+        if dt <= 0.0 {
+            return;
+        }
+        let order = order_of(world);
+        self.minds.clear();
+        self.minds
+            .extend(world.query::<(Entity, &Mind)>().map(|(entity, _)| entity));
+        self.minds.sort_by_key(|&entity| order.key(entity));
+        for at in 0..self.minds.len() {
+            behave(world, self.minds[at], dt);
+        }
+    }
+}
+
+/// What a step does this pass, its heap parts read again when it runs.
+#[derive(Debug, Clone, Copy)]
+enum Act {
+    GoSpot,
+    GoPlace,
+    Use,
+    Wait(Wait),
+    Cue,
+    Release,
+}
+
+impl Act {
+    fn of(step: &Step) -> Self {
+        match step {
+            Step::Go(Go::Spot) => Act::GoSpot,
+            Step::Go(Go::Place(_)) => Act::GoPlace,
+            Step::Use(_) => Act::Use,
+            Step::Wait(wait) => Act::Wait(*wait),
+            Step::Cue(_) => Act::Cue,
+            Step::Release(_) => Act::Release,
+        }
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            Act::GoSpot | Act::GoPlace => "go",
+            Act::Use => "use",
+            Act::Wait(_) => "wait",
+            Act::Cue => "cue",
+            Act::Release => "release",
+        }
+    }
+}
+
+/// Where a step stands.
+enum Progress {
+    Done,
+    Waiting,
+    Failed(&'static str),
+}
+
+/// The current step of `entity`'s behaviour, `None` past its last; the
+/// behaviour and its choice. An entry gone reads as no step.
+fn current(world: &World, entity: Entity) -> Option<(Option<Act>, bool, Option<Choice>)> {
+    let mind = world.get::<Mind>(entity)?;
+    let name = mind.run.behaviour.as_deref()?;
+    let behaviour = world
+        .get_resource::<DataRegistry>()
+        .and_then(|data| data.get::<Behaviour>(name));
+    let Some(behaviour) = behaviour else {
+        return Some((None, false, mind.run.choice));
+    };
+    Some((
+        behaviour.steps.get(mind.run.step).map(Act::of),
+        behaviour.machine,
+        mind.run.choice,
+    ))
+}
+
+/// One mind's step: its hold, its aborts and its behaviour's steps, as
+/// many as finish at once.
+fn behave(world: &mut World, entity: Entity, dt: f32) {
+    if refused(world, entity).is_some() {
+        return;
+    }
+    let Some(mind) = world.get::<Mind>(entity) else {
+        return;
+    };
+    let Some(entry) = entry_of(world, mind) else {
+        return;
+    };
+    let held = mind.run.held;
+    let running = mind.run.behaviour.is_some();
+    if holds(world, entity, entry) {
+        if held.is_none() {
+            start_hold(world, entity);
+        }
+        return;
+    }
+    if let Some(was_on) = held {
+        if was_on && let Some(navigator) = world.get_mut::<Navigator>(entity) {
+            navigator.set_on(true);
+        }
+        if let Some(mind) = world.get_mut::<Mind>(entity) {
+            mind.run.held = None;
+        }
+    }
+    if leaving(world, entity) {
+        if running {
+            end(world, entity, Ending::Aborted);
+            stand(world, entity);
+        }
+        return;
+    }
+    for _ in 0..=MOST_STEPS {
+        let Some((act, machine, choice)) = current(world, entity) else {
+            return;
+        };
+        if machine {
+            return;
+        }
+        if let Some(choice) = choice
+            && lost(world, entity, choice)
+        {
+            end(world, entity, Ending::Aborted);
+            return;
+        }
+        let Some(act) = act else {
+            end(world, entity, Ending::Done);
+            return;
+        };
+        match run_step(world, entity, act, choice, dt) {
+            Progress::Done => {
+                if let Some(mind) = world.get_mut::<Mind>(entity) {
+                    mind.run.step += 1;
+                    mind.run.stepped = StepRun::default();
+                }
+            }
+            Progress::Waiting => return,
+            Progress::Failed(why) => {
+                end(
+                    world,
+                    entity,
+                    Ending::Failed {
+                        step: act.name(),
+                        why,
+                    },
+                );
+                return;
+            }
+        }
+    }
+}
+
+/// Whether `entity`'s choice is lost: its object left play or lost the
+/// advert, the advert's `when` fails, or its place was dropped before its
+/// `release` step.
+fn lost(world: &World, entity: Entity, choice: Choice) -> bool {
+    let advert = world
+        .get::<SmartObject>(choice.object)
+        .and_then(|smart| smart.adverts().get(usize::from(choice.advert)));
+    let Some(advert) = advert else {
+        return true;
+    };
+    if leaving(world, choice.object) || !advert.offered(world, choice.object, entity) {
+        return true;
+    }
+    let released = world
+        .get::<Mind>(entity)
+        .is_some_and(|mind| mind.run.released);
+    let held = world
+        .get_resource::<Reservations>()
+        .and_then(|reservations| reservations.of(entity))
+        .is_some_and(|held| held.object == choice.object && held.advert == choice.advert);
+    !released && !held
+}
+
+/// Where `entity`'s choice stands: its held place's spot, else its first
+/// place's.
+fn spot(world: &World, entity: Entity, choice: Choice) -> Option<Vec2> {
+    let advert = world
+        .get::<SmartObject>(choice.object)?
+        .adverts()
+        .get(usize::from(choice.advert))?;
+    let place = world
+        .get_resource::<Reservations>()
+        .and_then(|reservations| reservations.of(entity))
+        .filter(|held| held.object == choice.object && held.advert == choice.advert)
+        .map_or(0, |held| held.place);
+    spot_of(world, choice.object, advert, place)
+}
+
+/// Runs one step of `entity`'s behaviour.
+fn run_step(
+    world: &mut World,
+    entity: Entity,
+    act: Act,
+    choice: Option<Choice>,
+    dt: f32,
+) -> Progress {
+    let stepped = world
+        .get::<Mind>(entity)
+        .map(|mind| mind.run.stepped)
+        .unwrap_or_default();
+    match act {
+        Act::GoSpot | Act::GoPlace => {
+            if !world.has::<Navigator>(entity) {
+                return Progress::Failed("no navigator");
+            }
+            if !stepped.begun {
+                let goal = if let Act::GoPlace = act {
+                    match place_of(world, entity) {
+                        Some(place) => NavGoal::place(place),
+                        None => return Progress::Failed("no place"),
+                    }
+                } else {
+                    match choice.and_then(|choice| spot(world, entity, choice)) {
+                        Some(at) => NavGoal::point(at),
+                        None => return Progress::Failed("no spot"),
+                    }
+                };
+                if let Some(navigator) = world.get_mut::<Navigator>(entity) {
+                    navigator.set_on(true);
+                }
+                navigate(world, entity, goal);
+                set_stepped(world, entity, |stepped| stepped.begun = true);
+                return Progress::Waiting;
+            }
+            let arrived = world
+                .get::<Navigator>(entity)
+                .is_some_and(Navigator::arrived);
+            if arrived {
+                Progress::Done
+            } else if goal_unreachable(world, entity) {
+                Progress::Failed("unreachable")
+            } else {
+                Progress::Waiting
+            }
+        }
+        Act::Use => {
+            let Some(object) = choice.map(|choice| choice.object) else {
+                return Progress::Done;
+            };
+            if !world.has::<Interactable>(object) || use_object(world, entity, object) {
+                return Progress::Done;
+            }
+            let elapsed = stepped.elapsed + dt;
+            set_stepped(world, entity, |stepped| stepped.elapsed = elapsed);
+            if elapsed >= USE_PATIENCE - TIME_EPSILON {
+                Progress::Failed("out of reach or refused")
+            } else {
+                Progress::Waiting
+            }
+        }
+        Act::Wait(Wait::Rethink) => Progress::Waiting,
+        Act::Wait(Wait::Seconds(seconds)) => {
+            let elapsed = stepped.elapsed + dt;
+            set_stepped(world, entity, |stepped| stepped.elapsed = elapsed);
+            if elapsed >= seconds - TIME_EPSILON {
+                Progress::Done
+            } else {
+                Progress::Waiting
+            }
+        }
+        Act::Wait(Wait::Hours) => {
+            let hours = choice
+                .and_then(|choice| {
+                    world
+                        .get::<SmartObject>(choice.object)?
+                        .adverts()
+                        .get(usize::from(choice.advert))
+                        .map(super::smart::Advert::hours)
+                })
+                .unwrap_or(0.0);
+            if let Some(clock) = world.get_resource::<SimClock>() {
+                let now = clock.now();
+                let until = stepped.until.unwrap_or_else(|| {
+                    let calendar = clock.calendar_in_use();
+                    let hour_ms = calendar.day_ms() / u64::from(calendar.hours_per_day().max(1));
+                    now + (f64::from(hours) * hour_ms as f64).round() as u64
+                });
+                set_stepped(world, entity, |stepped| {
+                    stepped.begun = true;
+                    stepped.until = Some(until);
+                });
+                if now >= until {
+                    Progress::Done
+                } else {
+                    Progress::Waiting
+                }
+            } else {
+                let elapsed = stepped.elapsed + dt;
+                set_stepped(world, entity, |stepped| stepped.elapsed = elapsed);
+                if elapsed >= hours * HOUR_SECONDS - TIME_EPSILON {
+                    Progress::Done
+                } else {
+                    Progress::Waiting
+                }
+            }
+        }
+        Act::Cue => {
+            let actions = cue_of(world, entity);
+            let object = choice.map(|choice| choice.object);
+            let at = choice
+                .and_then(|choice| spot(world, entity, choice))
+                .or_else(|| object.and_then(|object| anchor_of(world, object)))
+                .unwrap_or(Vec2::ZERO);
+            if let Some(actions) = actions {
+                run_list(world, &actions, Some(entity), object, at);
+            }
+            Progress::Done
+        }
+        Act::Release => {
+            release_place(world, entity);
+            if let Some(mind) = world.get_mut::<Mind>(entity) {
+                mind.run.released = true;
+            }
+            Progress::Done
+        }
+    }
+}
+
+/// Changes `entity`'s step state.
+fn set_stepped(world: &mut World, entity: Entity, change: impl FnOnce(&mut StepRun)) {
+    if let Some(mind) = world.get_mut::<Mind>(entity) {
+        change(&mut mind.run.stepped);
+    }
+}
+
+/// The current step's `go` place, read from its entry.
+fn place_of(world: &World, entity: Entity) -> Option<String> {
+    let mind = world.get::<Mind>(entity)?;
+    let behaviour = world
+        .get_resource::<DataRegistry>()?
+        .get::<Behaviour>(mind.run.behaviour.as_deref()?)?;
+    match behaviour.steps.get(mind.run.step)? {
+        Step::Go(Go::Place(place)) => Some(place.clone()),
+        _ => None,
+    }
+}
+
+/// The current step's `cue` list, read from its entry.
+fn cue_of(world: &World, entity: Entity) -> Option<Vec<CueAction>> {
+    let mind = world.get::<Mind>(entity)?;
+    let behaviour = world
+        .get_resource::<DataRegistry>()?
+        .get::<Behaviour>(mind.run.behaviour.as_deref()?)?;
+    match behaviour.steps.get(mind.run.step)? {
+        Step::Cue(actions) => Some(actions.clone()),
+        _ => None,
+    }
+}
+
+/// A hold's start: the navigator off, a zero movement written and the
+/// mover's kept velocity halted, so a decelerating mover stops at once.
+fn start_hold(world: &mut World, entity: Entity) {
+    let was_on = world.get::<Navigator>(entity).is_some_and(Navigator::is_on);
+    if let Some(navigator) = world.get_mut::<Navigator>(entity) {
+        navigator.set_on(false);
+    }
+    if let Some(intent) = world.get_mut::<Intent>(entity) {
+        intent.set_movement(Vec2::ZERO);
+    }
+    if let Some(mover) = world.get_mut::<TopDownMover>(entity) {
+        mover.halt();
+    }
+    if let Some(mind) = world.get_mut::<Mind>(entity) {
+        mind.run.held = Some(was_on);
+    }
+}
+
+/// The descriptions of the `behaviours` kind and its shapes.
+pub(crate) fn describe_behaviours(world: &mut World) {
+    describe_kind(
+        world,
+        BEHAVIOURS,
+        "A `behaviour`: the steps a mind's choice runs, or a game's state machine in their place.",
+    );
+    describe_shape(
+        world,
+        ComponentDescription::new(
+            BEHAVIOUR,
+            "What a choice runs: steps in order, aborting and releasing its place when a step fails or the holder, its object or its place leaves; or `machine`, a game's state machine reading the mind's behaviour and ending it.",
+        )
+        .one_of()
+        .field(FieldDescription::new(
+            "steps",
+            FieldType::List(Box::new(FieldType::Shape(BEHAVIOUR_STEP))),
+            "1 to 32 steps",
+        ))
+        .field(FieldDescription::new(
+            "machine",
+            FieldType::Bool,
+            "`true`: a game's state machine runs it and calls `behaviour_done` at its end",
+        ))
+        .sample(r#"{ "steps": [{ "go": "spot" }, { "wait": 2.0 }] }"#)
+        .roundtrip(round_trip::<Behaviour>),
+    );
+    describe_shape(
+        world,
+        ComponentDescription::new(
+            BEHAVIOUR_STEP,
+            "One step of a behaviour: exactly one of its fields.",
+        )
+        .one_of()
+        .field(FieldDescription::new(
+            "go",
+            FieldType::Object(GO_FORM),
+            "the navigator walked to the held place's spot or a room's place; done on arrival, failed when unreachable",
+        ))
+        .field(FieldDescription::new(
+            "use",
+            FieldType::Object(NOTHING_FORM),
+            "the object used as an interactor's press uses it, within reach; failed after 0.5 s out of reach or refused",
+        ))
+        .field(FieldDescription::new(
+            "wait",
+            FieldType::Object(WAIT_FORM),
+            "the next steps held for game seconds, the advert's hours of world time, or until a recheck switches",
+        ))
+        .field(FieldDescription::new(
+            "cue",
+            FieldType::List(Box::new(FieldType::Shape("cue_action"))),
+            "cue actions run at once with the holder as subject and the object as other, at the spot, as a story list",
+        ))
+        .field(FieldDescription::new(
+            "release",
+            FieldType::Object(NOTHING_FORM),
+            "the place released; the steps run on",
+        ))
+        .sample(r#"{ "go": "spot" }"#)
+        .roundtrip(round_trip::<Step>),
+    );
+}
+
+#[cfg(test)]
+#[path = "../tests/behaviours.rs"]
+mod tests;

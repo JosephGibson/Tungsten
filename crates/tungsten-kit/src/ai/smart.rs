@@ -9,13 +9,16 @@ use glam::Vec2;
 use serde::{Deserialize, Serialize};
 use tungsten_core::save;
 use tungsten_core::{
-    Entity, EventCursor, EventQueue, Inspectable, MissingAsset, Plugin, Schedule, SpawnContext,
-    World, system,
+    DataRegistry, Entity, EventCursor, EventQueue, Inspectable, MissingAsset, Plugin, Schedule,
+    SpawnContext, World, system,
 };
+
+use super::behaviour::Behaviour;
+use super::mind::Mind;
 
 use crate::damage::health::Health;
 use crate::foundation::describe::{
-    Bound, ComponentDescription, FieldDescription, FieldType, RPG, TOP_DOWN, describe,
+    Bound, ComponentDescription, FieldDescription, FieldType, RPG, SHOOTER, TOP_DOWN, describe,
     describe_shape, round_trip,
 };
 use crate::foundation::inspect::register_rows;
@@ -518,6 +521,17 @@ fn check_object(object: &SmartObject, world: &World) -> Result<(), MissingAsset>
         if let Some(when) = &advert.when {
             when.check(world, &format!("adverts[{at}].when"))?;
         }
+        // Each behaviour named, once the minds' kinds are registered.
+        if let Some(data) = world.get_resource::<DataRegistry>()
+            && data.contains_kind("behaviours")
+            && data.get::<Behaviour>(&advert.behaviour).is_none()
+        {
+            return Err(MissingAsset::new(
+                format!("adverts[{at}].behaviour"),
+                "behaviours entry",
+                advert.behaviour.as_str(),
+            ));
+        }
     }
     Ok(())
 }
@@ -610,7 +624,7 @@ impl Reservations {
 
     /// The lowest place of `object`'s advert `advert` free of others than
     /// `holder`, below `capacity`.
-    fn free_place(
+    pub(crate) fn free_place(
         &self,
         object: Entity,
         advert: u16,
@@ -837,7 +851,10 @@ impl Runner {
         }
         for at in 0..self.uses.len() {
             let used = self.uses[at];
-            player_use(world, used.interactable, used.interactor);
+            // A mind's use is its behaviour's, its place already held.
+            if !world.has::<Mind>(used.interactor) {
+                player_use(world, used.interactable, used.interactor);
+            }
         }
     }
 }
@@ -907,6 +924,7 @@ fn describe_smart_objects(world: &mut World) {
         ))
         .genre(TOP_DOWN)
         .genre(RPG)
+        .genre(SHOOTER)
         .sample(r#"{ "adverts": [{ "id": "rest", "behaviour": "rest" }] }"#)
         .roundtrip(round_trip::<SmartObject>),
     );

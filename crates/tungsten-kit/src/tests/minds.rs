@@ -1,0 +1,949 @@
+use super::*;
+use crate::ai::smart::{SmartObjectsPlugin, reservation_of, reserve, reserved};
+use crate::foundation::lines::Line;
+use crate::foundation::stats::{Modifier, StatBoundsList, StatsPlugin};
+use crate::foundation::tags::TagsPlugin;
+use crate::intent::action_input::Intent;
+use crate::motion::steering::Steering;
+use crate::motion::target::Target;
+use crate::motion::top_down::{TopDownMover, TopDownMoverPlugin};
+use crate::nav::navigator::{NavGoal, NavPlugin, Navigator};
+use crate::overlap::interact::InteractPlugin;
+use crate::react::counters::{Counters, CountersPlugin, Flags};
+use crate::react::cues::CuesPlugin;
+use crate::sim::{DaySchedule, SimPlugin};
+use serde_json::json;
+use tungsten_core::physics::{PhysicsPlugin, Position};
+use tungsten_core::{CommandBuffer, Stage, TilemapRegistry, Time};
+
+pub(crate) const DT: f32 = 1.0 / 60.0;
+
+/// The tags the tests declare.
+const TAGS: [&str; 12] = [
+    "team.player",
+    "advert.a",
+    "advert.b",
+    "advert.ammo",
+    "advert.post",
+    "status.jammed",
+    "status.calm",
+    "space.enclosed",
+    "obj.shrine",
+    "activity.work",
+    "activity.leisure",
+    "status.sleepy",
+];
+
+/// A World with physics, tags, stats, counters, cues, the top-down mover,
+/// interaction, navigation, smart objects and minds; `sim` adds the sim
+/// clock and span pass.
+pub(crate) fn rig_with(sim: bool) -> (World, Schedule) {
+    let mut world = World::new();
+    world.insert_resource(Time::new());
+    world.insert_resource(CommandBuffer::new());
+    world.insert_resource(TilemapRegistry::new());
+    world.insert_resource(Flags::default());
+    let mut schedule = Schedule::new();
+    PhysicsPlugin.build(&mut schedule, &mut world);
+    TagsPlugin::new()
+        .with_tags(TAGS)
+        .build(&mut schedule, &mut world);
+    StatsPlugin::new().build(&mut schedule, &mut world);
+    CountersPlugin.build(&mut schedule, &mut world);
+    CuesPlugin.build(&mut schedule, &mut world);
+    TopDownMoverPlugin.build(&mut schedule, &mut world);
+    InteractPlugin.build(&mut schedule, &mut world);
+    NavPlugin.build(&mut schedule, &mut world);
+    SmartObjectsPlugin.build(&mut schedule, &mut world);
+    MindPlugin.build(&mut schedule, &mut world);
+    if sim {
+        SimPlugin::new().build(&mut schedule, &mut world);
+    }
+    schedule.resolve().unwrap();
+    insert_curve(&mut world, "falloff", &[[0.0, 1.0], [1000.0, 0.0]]);
+    insert_behaviour(
+        &mut world,
+        "loiter",
+        json!({ "steps": [{ "wait": "rethink" }] }),
+    );
+    (world, schedule)
+}
+
+pub(crate) fn rig() -> (World, Schedule) {
+    rig_with(false)
+}
+
+/// One fixed step, its commands flushed; its events kept, so a test reads
+/// every one sent.
+pub(crate) fn step(world: &mut World, schedule: &mut Schedule) {
+    world.resource_mut::<Time>().advance_frame(DT);
+    schedule.run_stage(Stage::FixedUpdate, world, |_, _| {});
+    let mut commands = world.remove_resource::<CommandBuffer>().unwrap();
+    world.flush_reusing(&mut commands);
+    world.insert_resource(commands);
+}
+
+pub(crate) fn steps(world: &mut World, schedule: &mut Schedule, count: usize) {
+    for _ in 0..count {
+        step(world, schedule);
+    }
+}
+
+pub(crate) fn insert_curve(world: &mut World, id: &str, points: &[[f32; 2]]) {
+    let curve: Curve = serde_json::from_value(json!(points)).unwrap();
+    world.resource_mut::<DataRegistry>().insert(id, curve);
+}
+
+pub(crate) fn insert_mind(world: &mut World, id: &str, value: serde_json::Value) {
+    let entry: MindEntry = serde_json::from_value(value).unwrap();
+    world.resource_mut::<DataRegistry>().insert(id, entry);
+}
+
+pub(crate) fn insert_behaviour(world: &mut World, id: &str, value: serde_json::Value) {
+    let behaviour: Behaviour = serde_json::from_value(value).unwrap();
+    world.resource_mut::<DataRegistry>().insert(id, behaviour);
+}
+
+/// The `stats` entry `needs`.
+pub(crate) fn declare(world: &mut World, value: serde_json::Value) {
+    let list: StatBoundsList = serde_json::from_value(value).unwrap();
+    world.resource_mut::<DataRegistry>().insert("needs", list);
+}
+
+/// A smart object at `at` offering `adverts`.
+pub(crate) fn object(world: &mut World, at: Vec2, adverts: Vec<Advert>) -> Entity {
+    world.spawn_with((Position(at), SmartObject::new(adverts)))
+}
+
+/// A bodiless holder at `at` of `minds` entry `mind`.
+pub(crate) fn holder(world: &mut World, at: Vec2, mind: &str) -> Entity {
+    world.spawn_with((Position(at), Mind::new(mind)))
+}
+
+/// A bodiless 120 px/s mover at `at` with a navigator, off until a `go`.
+pub(crate) fn walker(world: &mut World, at: Vec2, mind: &str) -> Entity {
+    let mut navigator = Navigator::new(NavGoal::point(at));
+    navigator.set_on(false);
+    world.spawn_with((
+        Position(at),
+        TopDownMover::new(120.0),
+        navigator,
+        Intent::default(),
+        Mind::new(mind),
+    ))
+}
+
+pub(crate) fn mind(world: &World, entity: Entity) -> &Mind {
+    world.get::<Mind>(entity).unwrap()
+}
+
+pub(crate) fn counts(world: &World) -> MindCounts {
+    *world.resource::<MindCounts>()
+}
+
+/// A stats component of `pairs`.
+fn stats(pairs: &[(&str, f32)]) -> Stats {
+    pairs
+        .iter()
+        .fold(Stats::new(), |stats, &(name, base)| stats.with(name, base))
+}
+
+fn close(a: f64, b: f64) -> bool {
+    (a - b).abs() < 1e-6
+}
+
+#[test]
+fn the_highest_score_wins_and_reserves_before_its_behaviour_starts() {
+    let (mut world, mut schedule) = rig();
+    insert_mind(
+        &mut world,
+        "near",
+        json!({ "considerations": [{ "input": "distance", "curve": "falloff" }] }),
+    );
+    let far = object(
+        &mut world,
+        Vec2::new(300.0, 0.0),
+        vec![Advert::new("sit", "loiter")],
+    );
+    let near = object(
+        &mut world,
+        Vec2::new(100.0, 0.0),
+        vec![Advert::new("sit", "loiter")],
+    );
+    let tobin = holder(&mut world, Vec2::ZERO, "near");
+    assert_eq!(mind(&world, tobin).behaviour(), None);
+    step(&mut world, &mut schedule);
+    let held = reservation_of(&world, tobin).expect("the winner's place");
+    assert_eq!(held.object(), near);
+    let chosen = mind(&world, tobin);
+    assert_eq!(
+        (chosen.behaviour(), chosen.step(), chosen.object()),
+        (Some("loiter"), Some(0), Some(near))
+    );
+    assert!(close(chosen.score(), 0.9), "{}", chosen.score());
+    assert_eq!((counts(&world).choices(), counts(&world).started()), (1, 1));
+    assert_eq!(reserved(&world, far, "sit"), 0);
+}
+
+#[test]
+fn considerations_compensate_for_their_count_and_a_zero_disqualifies() {
+    let (mut world, mut schedule) = rig();
+    insert_mind(
+        &mut world,
+        "two",
+        json!({ "considerations": [
+            { "input": { "stat": "a" } },
+            { "input": { "stat": "b" } }
+        ] }),
+    );
+    object(
+        &mut world,
+        Vec2::new(50.0, 0.0),
+        vec![Advert::new("sit", "loiter")],
+    );
+    let tobin = holder(&mut world, Vec2::ZERO, "two");
+    world.insert(tobin, stats(&[("a", 0.5), ("b", 0.8)]));
+    step(&mut world, &mut schedule);
+    // Two considerations: each c + (1 − c)·(1 − 1/2)·c; 0.625 × 0.88.
+    assert!(close(mind(&world, tobin).score(), 0.625 * 0.88));
+    world.get_mut::<Stats>(tobin).unwrap().set_base("b", 0.0);
+    rethink(&mut world, tobin);
+    step(&mut world, &mut schedule);
+    assert_eq!(mind(&world, tobin).behaviour(), None, "a zero disqualifies");
+    assert_eq!(reservation_of(&world, tobin), None);
+}
+
+#[test]
+fn a_considerations_with_scopes_it_to_the_candidates_it_passes() {
+    let (mut world, mut schedule) = rig();
+    insert_curve(&mut world, "spent", &[[0.0, 1.0], [1.0, 0.0]]);
+    insert_mind(
+        &mut world,
+        "trooper",
+        json!({ "considerations": [
+            { "input": { "stat": "rounds" }, "curve": "spent", "with": { "any": ["advert.ammo"] } },
+            { "input": "distance", "curve": "falloff" }
+        ] }),
+    );
+    let crate_ = object(
+        &mut world,
+        Vec2::new(50.0, 0.0),
+        vec![Advert::new("resupply", "loiter").with_tags(["advert.ammo"])],
+    );
+    let post = object(
+        &mut world,
+        Vec2::new(200.0, 0.0),
+        vec![Advert::new("guard", "loiter").with_tags(["advert.post"])],
+    );
+    let full = holder(&mut world, Vec2::ZERO, "trooper");
+    world.insert(full, stats(&[("rounds", 1.0)]));
+    let short = holder(&mut world, Vec2::ZERO, "trooper");
+    world.insert(short, stats(&[("rounds", 0.0)]));
+    step(&mut world, &mut schedule);
+    // Full on rounds, the crate's stat zeroes it; the post weighs distance
+    // alone, uncompensated.
+    assert_eq!(mind(&world, full).object(), Some(post));
+    assert!(close(mind(&world, full).score(), 0.8));
+    // Short of rounds, the crate scores both, each compensated for two.
+    assert_eq!(mind(&world, short).object(), Some(crate_));
+    let distance = 0.95_f64;
+    let expected = distance + (1.0 - distance) * 0.5 * distance;
+    assert!(close(mind(&world, short).score(), expected));
+}
+
+#[test]
+fn an_advert_no_consideration_applies_to_is_no_candidate() {
+    let (mut world, mut schedule) = rig();
+    insert_mind(
+        &mut world,
+        "picky",
+        json!({ "considerations": [
+            { "input": { "stat": "rounds" }, "with": { "any": ["advert.ammo"] } }
+        ] }),
+    );
+    object(
+        &mut world,
+        Vec2::new(20.0, 0.0),
+        vec![Advert::new("guard", "loiter").with_tags(["advert.post"])],
+    );
+    let tobin = holder(&mut world, Vec2::ZERO, "picky");
+    world.insert(tobin, stats(&[("rounds", 0.5)]));
+    step(&mut world, &mut schedule);
+    assert_eq!(mind(&world, tobin).behaviour(), None, "no product of 1");
+    assert_eq!(counts(&world).choices(), 1);
+    let crate_ = object(
+        &mut world,
+        Vec2::new(40.0, 0.0),
+        vec![Advert::new("resupply", "loiter").with_tags(["advert.ammo"])],
+    );
+    rethink(&mut world, tobin);
+    step(&mut world, &mut schedule);
+    assert_eq!(mind(&world, tobin).object(), Some(crate_));
+    assert!(close(mind(&world, tobin).score(), 0.5));
+}
+
+/// A scorer for `holder` of a one-input `minds` entry `entry`.
+fn with_scorer<T>(
+    world: &World,
+    holder: Entity,
+    mind: &Mind,
+    entry: &MindEntry,
+    read: impl FnOnce(&Scorer<'_>) -> T,
+) -> T {
+    let centre = centre_of(world, holder).unwrap();
+    read(&Scorer::new(world, holder, mind, entry, centre).unwrap())
+}
+
+fn entry(value: serde_json::Value) -> MindEntry {
+    serde_json::from_value(value).unwrap()
+}
+
+#[test]
+fn benefit_sums_satisfies_by_urgency_capped_at_one() {
+    let (mut world, _) = rig();
+    insert_curve(&mut world, "want", &[[0.0, 1.0], [1.0, 0.0]]);
+    declare(
+        &mut world,
+        json!({
+            "food": { "min": 0, "max": 1, "urgency": "want" },
+            "social": { "min": 0, "max": 1, "urgency": "want" },
+            "rest": { "min": 0, "max": 1 }
+        }),
+    );
+    let tobin = world.spawn_with((
+        Position(Vec2::ZERO),
+        stats(&[("food", 0.2), ("social", 0.5), ("rest", 0.1)]),
+    ));
+    let rule = entry(json!({ "considerations": [{ "input": "benefit" }] }));
+    let mind = Mind::new("x");
+    let meal = Advert::new("eat", "loiter")
+        .satisfying("food", 0.6)
+        .satisfying("social", 0.4)
+        .satisfying("rest", 1.0);
+    let feast = Advert::new("feast", "loiter")
+        .satisfying("food", 1.0)
+        .satisfying("social", 1.0);
+    let drink = Advert::new("drink", "loiter").satisfying("thirst", 1.0);
+    with_scorer(&world, tobin, &mind, &rule, |scorer| {
+        // 0.6 × 0.8 + 0.4 × 0.5, and rest has no urgency.
+        assert!(
+            close(scorer.benefit(&meal), 0.68),
+            "{}",
+            scorer.benefit(&meal)
+        );
+        assert!(close(scorer.benefit(&feast), 1.0), "0.8 + 0.5, capped");
+        assert!(close(scorer.benefit(&drink), 0.0), "no thirst to read");
+    });
+}
+
+#[test]
+fn a_simulated_need_reads_its_span_at_the_steps_world_time() {
+    let (mut world, mut schedule) = rig_with(true);
+    let calendar: crate::sim::Calendar = serde_json::from_value(json!({
+        "ratio": 3600, "start": { "hour": 8 }, "seasons": [{ "name": "year", "days": 360 }]
+    }))
+    .unwrap();
+    world
+        .resource_mut::<DataRegistry>()
+        .insert("days", calendar);
+    insert_curve(&mut world, "want", &[[0.0, 1.0], [1.0, 0.0]]);
+    declare(
+        &mut world,
+        json!({
+            "food": { "min": 0, "max": 1, "rate": "food_rate", "urgency": "want" },
+            "food_rate": { "min": -10, "max": 10 }
+        }),
+    );
+    let needs = Stats::new()
+        .with("food", 0.8)
+        .with_bounds("food", 0.0, 1.0)
+        .with("food_rate", -0.6);
+    let tobin = world.spawn_with((Position(Vec2::ZERO), needs, SimState::new()));
+    steps(&mut world, &mut schedule, 30);
+    let now = world.resource::<SimClock>().now();
+    let span = world
+        .get::<SimState>(tobin)
+        .unwrap()
+        .value("food", now)
+        .unwrap();
+    let mirror = f64::from(world.get::<Stats>(tobin).unwrap().get("food").unwrap());
+    assert!(span < 0.8 - 0.1, "half an hour at −0.6 an hour: {span}");
+    assert!(
+        (span - mirror).abs() > 1e-3,
+        "the mirror waits for an event"
+    );
+    let rule = entry(json!({ "considerations": [{ "input": "benefit" }] }));
+    let mind = Mind::new("x");
+    let meal = Advert::new("eat", "loiter").satisfying("food", 1.0);
+    let benefit = with_scorer(&world, tobin, &mind, &rule, |scorer| scorer.benefit(&meal));
+    assert!(
+        close(benefit, 1.0 - f64::from(span as f32)),
+        "{benefit} by {span}"
+    );
+}
+
+#[test]
+fn the_weight_reads_its_lines_in_the_candidates_context() {
+    use crate::sim::spaces::{Space, SpaceShape, SpacesPlugin};
+    let (mut world, mut schedule) = rig();
+    SpacesPlugin.build(&mut schedule, &mut world);
+    schedule.resolve().unwrap();
+    let all = |tag: &str| TagFilter::new().all([tag.to_owned()]);
+    let mut weights = Stats::new();
+    for (source, factor, line) in [
+        ("trait:claustrophobic", 0.4, Line::new(Modifier::Mul(0.4))),
+        ("taste:ammo", 2.0, Line::new(Modifier::Mul(2.0))),
+        ("fear:shrine", 0.5, Line::new(Modifier::Mul(0.5))),
+        ("mood:calm", 3.0, Line::new(Modifier::Mul(3.0))),
+    ] {
+        let _ = factor;
+        let line = match source {
+            "trait:claustrophobic" => line.with(all("space.enclosed")),
+            "taste:ammo" => line.with(all("advert.ammo")),
+            "fear:shrine" => line.with(all("obj.shrine")),
+            _ => line.while_holder(all("status.calm")),
+        };
+        weights.add_line("weight", source, line);
+    }
+    let tobin = world.spawn_with((Position(Vec2::ZERO), weights));
+    let ammo = Advert::new("resupply", "loiter").with_tags(["advert.ammo"]);
+    let plain = Advert::new("sit", "loiter");
+    let crate_ = object(&mut world, Vec2::new(10.0, 0.0), vec![ammo.clone()]);
+    let shrine = object(&mut world, Vec2::new(20.0, 0.0), vec![plain.clone()]);
+    world.insert(shrine, Tags::new(["obj.shrine"]));
+    let hearth = object(&mut world, Vec2::new(500.0, 500.0), vec![plain.clone()]);
+    let tavern = world.spawn_with((
+        Space::new(SpaceShape::Rect([400.0, 400.0, 200.0, 200.0])),
+        Tags::new(["space.enclosed"]),
+    ));
+    let bench = object(&mut world, Vec2::new(30.0, 0.0), vec![plain.clone()]);
+    // The space index is built at the first pass that finds a sim holder.
+    world.spawn_with((Position(Vec2::ZERO), SimState::new()));
+    step(&mut world, &mut schedule);
+    assert_eq!(
+        crate::sim::spaces::space_at(&world, Vec2::new(500.0, 500.0)),
+        Some(tavern)
+    );
+    let rule = entry(json!({ "considerations": [{ "input": "benefit" }] }));
+    let mind = Mind::new("x");
+    let read = |world: &World, advert: &Advert, object: Entity| {
+        let spot = centre_of(world, object).unwrap();
+        with_scorer(world, tobin, &mind, &rule, |scorer| {
+            scorer.weight(advert, object, spot)
+        })
+    };
+    assert!(close(read(&world, &ammo, crate_), 2.0), "the advert's tags");
+    assert!(
+        close(read(&world, &plain, shrine), 0.5),
+        "the object's tags"
+    );
+    assert!(
+        close(read(&world, &plain, hearth), 0.4),
+        "the space's at its spot"
+    );
+    assert!(close(read(&world, &plain, bench), 1.0), "none passes");
+    world.insert(tobin, Tags::new(["status.calm"]));
+    assert!(
+        close(read(&world, &plain, hearth), 1.2),
+        "`while` the holder's"
+    );
+}
+
+#[test]
+fn a_holder_without_a_weight_stat_weighs_one() {
+    let (mut world, _) = rig();
+    let bare = world.spawn_with((Position(Vec2::ZERO),));
+    let lined = world.spawn_with((Position(Vec2::ZERO), Stats::new()));
+    world.get_mut::<Stats>(lined).unwrap().add_line(
+        "weight",
+        "taste:ammo",
+        Line::new(Modifier::Mul(0.5)).with(TagFilter::new().all(["advert.ammo"])),
+    );
+    let based = world.spawn_with((Position(Vec2::ZERO), stats(&[("priority", 2.0)])));
+    let ammo = Advert::new("resupply", "loiter").with_tags(["advert.ammo"]);
+    let crate_ = object(&mut world, Vec2::new(10.0, 0.0), vec![ammo.clone()]);
+    let rule = entry(json!({ "considerations": [{ "input": "benefit" }] }));
+    let by_priority = entry(json!({
+        "considerations": [{ "input": "benefit" }], "weight": "priority"
+    }));
+    let mind = Mind::new("x");
+    let spot = Vec2::new(10.0, 0.0);
+    let read = |holder: Entity, rule: &MindEntry| {
+        with_scorer(&world, holder, &mind, rule, |scorer| {
+            scorer.weight(&ammo, crate_, spot)
+        })
+    };
+    assert!(close(read(bare, &rule), 1.0), "no stats at all");
+    assert!(
+        close(read(lined, &rule), 0.5),
+        "a base of 1 under its lines"
+    );
+    assert!(close(read(based, &rule), 1.0), "no `weight` stat");
+    assert!(
+        close(read(based, &by_priority), 2.0),
+        "the entry's own stat"
+    );
+}
+
+#[test]
+fn the_schedule_reads_one_for_its_activity_and_the_blocks_factor_else() {
+    let (mut world, mut schedule) = rig_with(true);
+    world.register_data_kind::<DaySchedule>("schedules");
+    let calendar: crate::sim::Calendar = serde_json::from_value(json!({
+        "ratio": 3600, "start": { "hour": 17.9 }, "seasons": [{ "name": "year", "days": 360 }]
+    }))
+    .unwrap();
+    world
+        .resource_mut::<DataRegistry>()
+        .insert("days", calendar);
+    let day: DaySchedule = serde_json::from_value(json!({ "blocks": [
+        { "from": 6, "to": 18, "at": "town.square", "activity": "work" },
+        { "from": 18, "to": 22, "at": "town.green", "activity": "leisure", "factor": 0.6 },
+        { "from": 22, "to": 6, "at": "town.home", "activity": "any" }
+    ] }))
+    .unwrap();
+    world
+        .resource_mut::<DataRegistry>()
+        .insert("tobin_day", day);
+    let tobin = world.spawn_with((Position(Vec2::ZERO),));
+    step(&mut world, &mut schedule);
+    let rule = entry(json!({ "considerations": [{ "input": "schedule" }] }));
+    let work = Advert::new("haul", "loiter").with_tags(["activity.work"]);
+    let play = Advert::new("dance", "loiter").with_tags(["activity.leisure"]);
+    let plain = Advert::new("sit", "loiter");
+    let read = |world: &World, mind: &Mind, advert: &Advert| {
+        with_scorer(world, tobin, mind, &rule, |scorer| {
+            scorer.score(advert, None, true, Vec2::ZERO).unwrap().read[0]
+                .unwrap()
+                .raw
+        })
+    };
+    let scheduled = Mind::new("x").with_schedule("tobin_day");
+    let free = Mind::new("x");
+    assert!(close(read(&world, &scheduled, &work), 1.0), "17:5x: work");
+    assert!(
+        close(read(&world, &scheduled, &plain), 0.25),
+        "the default factor"
+    );
+    assert!(close(read(&world, &free, &plain), 1.0), "no schedule");
+    // Past 18:00 the leisure block, its own factor.
+    steps(&mut world, &mut schedule, 10);
+    assert!(close(read(&world, &scheduled, &play), 1.0));
+    assert!(close(read(&world, &scheduled, &work), 0.6));
+    // Past 22:00 an `any` block serves every advert.
+    steps(&mut world, &mut schedule, 4 * 60);
+    assert!(close(read(&world, &scheduled, &plain), 1.0));
+}
+
+#[test]
+fn available_shows_a_full_advert_only_to_a_mind_that_lists_it() {
+    let (mut world, _) = rig();
+    let bench = object(
+        &mut world,
+        Vec2::new(40.0, 0.0),
+        vec![Advert::new("sit", "loiter")],
+    );
+    let mira = holder(&mut world, Vec2::ZERO, "x");
+    reserve(&mut world, bench, "sit", mira).unwrap();
+    let tobin = world.spawn_with((Position(Vec2::ZERO),));
+    let skips = entry(json!({ "considerations": [{ "input": "distance", "curve": "falloff" }] }));
+    let shows = entry(json!({ "considerations": [
+        { "input": "available" },
+        { "input": "distance", "curve": "falloff" }
+    ] }));
+    let mut objects = Vec::new();
+    objects_in_order(&world, &mut objects);
+    let list = |rule: &MindEntry| {
+        let mind = Mind::new("x");
+        let mut out = Vec::new();
+        with_scorer(&world, tobin, &mind, rule, |scorer| {
+            candidates(scorer, &objects, None, &[], &mut out);
+        });
+        out
+    };
+    assert!(list(&skips).is_empty(), "a full advert, skipped");
+    let shown = list(&shows);
+    assert_eq!(shown.len(), 1);
+    assert!(
+        !shown[0].free && shown[0].score == 0.0,
+        "listed, disqualified"
+    );
+    // Its own place counts free to its holder.
+    let mine = {
+        let mind = Mind::new("x");
+        let mut out = Vec::new();
+        with_scorer(&world, mira, &mind, &skips, |scorer| {
+            candidates(scorer, &objects, None, &[], &mut out);
+        });
+        out
+    };
+    assert!(mine.len() == 1 && mine[0].free);
+}
+
+/// Two objects, `a` and `b`, each scored by the holder's `pull_a` or
+/// `pull_b` alone through its advert's tag.
+fn pulls(world: &mut World, inertia: f32) -> (Entity, Entity, Entity) {
+    insert_mind(
+        world,
+        "pulled",
+        json!({ "considerations": [
+            { "input": { "stat": "pull_a" }, "with": { "any": ["advert.a"] } },
+            { "input": { "stat": "pull_b" }, "with": { "any": ["advert.b"] } }
+        ], "inertia": inertia, "recheck": { "near": 60, "far": 60 } }),
+    );
+    let a = object(
+        world,
+        Vec2::new(10.0, 0.0),
+        vec![Advert::new("a", "loiter").with_tags(["advert.a"])],
+    );
+    let b = object(
+        world,
+        Vec2::new(20.0, 0.0),
+        vec![Advert::new("b", "loiter").with_tags(["advert.b"])],
+    );
+    let tobin = holder(world, Vec2::ZERO, "pulled");
+    world.insert(tobin, stats(&[("pull_a", 0.5), ("pull_b", 0.4)]));
+    (a, b, tobin)
+}
+
+fn pull(world: &mut World, holder: Entity, stat: &str, value: f32) {
+    world
+        .get_mut::<Stats>(holder)
+        .unwrap()
+        .set_base(stat, value);
+}
+
+#[test]
+fn inertia_keeps_the_current_advert_until_another_beats_it_by_more() {
+    let (mut world, mut schedule) = rig();
+    let (a, b, tobin) = pulls(&mut world, 0.1);
+    step(&mut world, &mut schedule);
+    assert_eq!(mind(&world, tobin).object(), Some(a));
+    pull(&mut world, tobin, "pull_b", 0.55);
+    rethink(&mut world, tobin);
+    step(&mut world, &mut schedule);
+    assert_eq!(
+        mind(&world, tobin).object(),
+        Some(a),
+        "0.55 is under 0.5 + 0.1"
+    );
+    assert_eq!(counts(&world).started(), 1);
+    pull(&mut world, tobin, "pull_b", 0.65);
+    rethink(&mut world, tobin);
+    step(&mut world, &mut schedule);
+    assert_eq!(mind(&world, tobin).object(), Some(b), "0.65 beats 0.6");
+    assert_eq!(reservation_of(&world, tobin).unwrap().object(), b);
+    assert_eq!((counts(&world).started(), counts(&world).aborted()), (2, 1));
+}
+
+#[test]
+fn exact_ties_draw_by_the_holders_key_and_repeat() {
+    let pick = || {
+        let (mut world, mut schedule) = rig();
+        world.insert_resource(KitRng::seeded(9));
+        insert_mind(
+            &mut world,
+            "even",
+            json!({ "considerations": [{ "input": { "stat": "pull" } }] }),
+        );
+        let first = object(
+            &mut world,
+            Vec2::new(10.0, 0.0),
+            vec![Advert::new("sit", "loiter")],
+        );
+        let second = object(
+            &mut world,
+            Vec2::new(-10.0, 0.0),
+            vec![Advert::new("sit", "loiter")],
+        );
+        let tobin = holder(&mut world, Vec2::ZERO, "even");
+        world.insert(tobin, stats(&[("pull", 0.5)]));
+        step(&mut world, &mut schedule);
+        assert_eq!(world.resource::<KitRng>().draws(), 0, "no stream moved");
+        let drawn = (keyed_unit(9, u64::from(tobin.id()), 0) * 2.0) as usize;
+        let expected = [first, second][drawn];
+        let chosen = mind(&world, tobin).object().unwrap();
+        assert_eq!(chosen, expected, "the keyed draw's pick");
+        chosen.id()
+    };
+    assert_eq!(pick(), pick(), "and it repeats");
+}
+
+#[test]
+fn choices_past_the_step_budget_wait_oldest_first() {
+    let (mut world, mut schedule) = rig();
+    world.insert_resource(MindBudget::new(2));
+    insert_mind(
+        &mut world,
+        "near",
+        json!({ "considerations": [{ "input": "distance", "curve": "falloff" }] }),
+    );
+    object(
+        &mut world,
+        Vec2::new(10.0, 0.0),
+        vec![Advert::new("sit", "loiter").with_capacity(8)],
+    );
+    let crowd: Vec<Entity> = (0..5)
+        .map(|_| holder(&mut world, Vec2::ZERO, "near"))
+        .collect();
+    let chosen = |world: &World| -> Vec<bool> {
+        crowd
+            .iter()
+            .map(|&entity| mind(world, entity).behaviour().is_some())
+            .collect()
+    };
+    step(&mut world, &mut schedule);
+    assert_eq!(chosen(&world), [true, true, false, false, false]);
+    step(&mut world, &mut schedule);
+    assert_eq!(chosen(&world), [true, true, true, true, false]);
+    step(&mut world, &mut schedule);
+    assert_eq!(chosen(&world), [true; 5]);
+    assert_eq!(counts(&world).choices(), 5);
+}
+
+#[test]
+fn a_rethink_chooses_at_the_next_step() {
+    let (mut world, mut schedule) = rig();
+    let (a, b, tobin) = pulls(&mut world, 0.1);
+    step(&mut world, &mut schedule);
+    assert_eq!(mind(&world, tobin).object(), Some(a));
+    pull(&mut world, tobin, "pull_b", 0.9);
+    steps(&mut world, &mut schedule, 5);
+    assert_eq!(
+        mind(&world, tobin).object(),
+        Some(a),
+        "its recheck is a minute off"
+    );
+    assert!(rethink(&mut world, tobin));
+    assert!(!rethink(&mut world, a), "no mind");
+    step(&mut world, &mut schedule);
+    assert_eq!(mind(&world, tobin).object(), Some(b));
+}
+
+#[test]
+fn a_held_mind_neither_chooses_nor_steps_and_its_decelerating_mover_stops_at_once() {
+    let (mut world, mut schedule) = rig();
+    insert_behaviour(
+        &mut world,
+        "stroll",
+        json!({ "steps": [{ "go": "spot" }, { "wait": "rethink" }] }),
+    );
+    insert_mind(
+        &mut world,
+        "jammable",
+        json!({ "considerations": [{ "input": "distance", "curve": "falloff" }],
+                "hold": { "any": ["status.jammed"] } }),
+    );
+    let post = object(
+        &mut world,
+        Vec2::new(300.0, 0.0),
+        vec![Advert::new("go", "stroll")],
+    );
+    let tobin = walker(&mut world, Vec2::ZERO, "jammable");
+    world.insert(tobin, TopDownMover::new(120.0).with_deceleration(30.0));
+    world.insert(tobin, Tags::new(["team.player"]));
+    steps(&mut world, &mut schedule, 20);
+    assert!(
+        world
+            .get::<TopDownMover>(tobin)
+            .unwrap()
+            .velocity()
+            .length()
+            > 100.0
+    );
+    let choices = counts(&world).choices();
+    world
+        .get_mut::<Tags>(tobin)
+        .unwrap()
+        .insert("status.jammed");
+    step(&mut world, &mut schedule);
+    let stopped = world.get::<Position>(tobin).unwrap().0;
+    assert_eq!(
+        world.get::<TopDownMover>(tobin).unwrap().velocity(),
+        Vec2::ZERO
+    );
+    assert!(mind(&world, tobin).is_held());
+    assert!(!world.get::<Navigator>(tobin).unwrap().is_on());
+    rethink(&mut world, tobin);
+    steps(&mut world, &mut schedule, 30);
+    assert_eq!(
+        world.get::<Position>(tobin).unwrap().0,
+        stopped,
+        "it stands"
+    );
+    assert_eq!(counts(&world).choices(), choices, "no choice while held");
+    assert_eq!(mind(&world, tobin).step(), Some(0), "no step either");
+    world
+        .get_mut::<Tags>(tobin)
+        .unwrap()
+        .remove("status.jammed");
+    steps(&mut world, &mut schedule, 10);
+    assert!(!mind(&world, tobin).is_held());
+    assert!(world.get::<Navigator>(tobin).unwrap().is_on());
+    assert!(
+        world.get::<Position>(tobin).unwrap().0.x > stopped.x,
+        "on its way again"
+    );
+    assert_eq!(mind(&world, tobin).object(), Some(post));
+}
+
+#[test]
+fn a_failed_advert_waits_out_the_far_recheck() {
+    let (mut world, mut schedule) = rig();
+    insert_behaviour(&mut world, "walk", json!({ "steps": [{ "go": "spot" }] }));
+    insert_mind(
+        &mut world,
+        "near",
+        json!({ "considerations": [{ "input": "distance", "curve": "falloff" }],
+                "recheck": { "near": 0.5, "far": 0.5 } }),
+    );
+    let near = object(
+        &mut world,
+        Vec2::new(10.0, 0.0),
+        vec![Advert::new("go", "walk")],
+    );
+    let far = object(
+        &mut world,
+        Vec2::new(300.0, 0.0),
+        vec![Advert::new("sit", "loiter")],
+    );
+    // No navigator: its `go` fails at once.
+    let tobin = holder(&mut world, Vec2::ZERO, "near");
+    step(&mut world, &mut schedule);
+    assert_eq!(mind(&world, tobin).behaviour(), None, "failed");
+    assert_eq!(counts(&world).aborted(), 1);
+    step(&mut world, &mut schedule);
+    assert_eq!(
+        mind(&world, tobin).object(),
+        Some(far),
+        "the failed advert waits"
+    );
+    // At the recheck after its half second, the near one is chosen again.
+    let started = counts(&world).started();
+    let mut again = None;
+    for frame in 0..40 {
+        step(&mut world, &mut schedule);
+        if counts(&world).started() > started {
+            again = Some(frame);
+            break;
+        }
+    }
+    assert!(again.is_some_and(|frame| frame >= 25), "{again:?}");
+    let _ = near;
+}
+
+#[test]
+fn a_mind_beside_action_input_or_an_on_steering_is_refused() {
+    use crate::intent::action_input::ActionInput;
+    let (mut world, mut schedule) = rig();
+    insert_mind(
+        &mut world,
+        "near",
+        json!({ "considerations": [{ "input": "distance", "curve": "falloff" }] }),
+    );
+    object(
+        &mut world,
+        Vec2::new(10.0, 0.0),
+        vec![Advert::new("sit", "loiter").with_capacity(4)],
+    );
+    let player = holder(&mut world, Vec2::ZERO, "near");
+    world.insert(player, ActionInput::new("move_left", "move_right"));
+    let steered = holder(&mut world, Vec2::ZERO, "near");
+    world.insert(steered, Steering::seek(Target::point(Vec2::ONE), 50.0));
+    let idle = holder(&mut world, Vec2::ZERO, "near");
+    let mut off = Steering::seek(Target::point(Vec2::ONE), 50.0);
+    off.set_on(false);
+    world.insert(idle, off);
+    steps(&mut world, &mut schedule, 3);
+    assert_eq!(mind(&world, player).behaviour(), None);
+    assert_eq!(mind(&world, steered).behaviour(), None);
+    assert_eq!(
+        mind(&world, idle).behaviour(),
+        Some("loiter"),
+        "a steering off"
+    );
+    assert_eq!(counts(&world).choices(), 1);
+}
+
+#[test]
+fn the_load_refuses_a_bad_mind_or_a_bad_urgency() {
+    let refuse = |value: serde_json::Value, says: &str| {
+        let error = serde_json::from_value::<MindEntry>(value.clone())
+            .expect_err(&value.to_string())
+            .to_string();
+        assert!(error.contains(says), "{value}: {error}");
+    };
+    let benefit = json!({ "input": "benefit" });
+    refuse(json!({ "considerations": [] }), "considerations: 0");
+    refuse(
+        json!({ "considerations": vec![benefit.clone(); 17] }),
+        "considerations: 17",
+    );
+    refuse(
+        json!({ "considerations": [{ "input": "distance" }] }),
+        "takes a curve",
+    );
+    refuse(
+        json!({ "considerations": [{ "input": "hunger" }] }),
+        "no input",
+    );
+    refuse(
+        json!({ "considerations": [{ "input": { "stat": "Bad" } }] }),
+        "`{ \"stat\": name }`",
+    );
+    refuse(
+        json!({ "considerations": [benefit.clone()], "inertia": -1 }),
+        "inertia",
+    );
+    refuse(
+        json!({ "considerations": [benefit.clone()], "search": 0 }),
+        "search",
+    );
+    refuse(
+        json!({ "considerations": [benefit.clone()], "weight": "W" }),
+        "weight",
+    );
+    refuse(
+        json!({ "considerations": [benefit.clone()], "recheck": { "near": 0 } }),
+        "must be finite and > 0",
+    );
+    // The load checks its names: curves, tags and the component's entry.
+    let (mut world, _) = rig();
+    let missing = check_entry(
+        &entry(json!({ "considerations": [
+            { "input": "distance", "curve": "nowhere" }
+        ] })),
+        &world,
+    )
+    .unwrap_err();
+    assert_eq!(missing.id, "nowhere");
+    let undeclared = check_entry(
+        &entry(json!({ "considerations": [benefit.clone()], "hold": { "any": ["status.zzz"] } })),
+        &world,
+    )
+    .unwrap_err();
+    assert_eq!(undeclared.id, "status.zzz");
+    assert_eq!(
+        check_mind(&Mind::new("nobody"), &world).unwrap_err().id,
+        "nobody"
+    );
+    insert_mind(
+        &mut world,
+        "near",
+        json!({ "considerations": [benefit.clone()] }),
+    );
+    assert!(check_mind(&Mind::new("near"), &world).is_ok());
+    // A stat's urgency names a curve the load checks.
+    let list: StatBoundsList =
+        serde_json::from_value(json!({ "food": { "min": 0, "max": 1, "urgency": "hunger" } }))
+            .unwrap();
+    let missing = crate::foundation::stats::check_declarations(&list, &world).unwrap_err();
+    assert_eq!(
+        (missing.field.as_str(), missing.id.as_str()),
+        ("food.urgency", "hunger")
+    );
+    let well_known =
+        serde_json::from_value::<StatBoundsList>(json!({ "max_health": { "urgency": "hunger" } }));
+    assert!(well_known.is_err(), "a well-known stat takes lines alone");
+    let _ = Counters::default();
+}

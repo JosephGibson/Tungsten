@@ -1,0 +1,17 @@
+{
+  "blocks": [
+    {
+      "from": 6,
+      "to": 22,
+      "at": "lane.post",
+      "activity": "any"
+    },
+    {
+      "from": 22,
+      "to": 6,
+      "at": "smithy.hearth",
+      "activity": "sleep",
+      "factor": 0.1
+    }
+  ]
+}

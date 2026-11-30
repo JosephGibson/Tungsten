@@ -1,0 +1,1551 @@
+//! Minds (redo 8.2's second plan, §2.4, PS-15): what a holder chooses
+//! among the adverts near it, by considerations read through curves and
+//! compensated for their count, weighted by a stat's lines in the
+//! candidate's context, with inertia, keyed ties and its schedule as a
+//! consideration; and when it chooses: at a behaviour's end, at a
+//! [`rethink`] and at its tier's recheck, a step's choices bounded.
+
+use std::collections::{HashSet, VecDeque};
+
+use glam::Vec2;
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use serde_json::{Value, json};
+use tungsten_core::physics::RigidBody;
+use tungsten_core::save;
+use tungsten_core::script::ScriptHooks;
+use tungsten_core::{
+    DataRef, DataRegistry, Entity, Inspectable, MissingAsset, Plugin, Schedule, SpawnContext,
+    World, system,
+};
+
+use super::behaviour::{
+    Behaviour, Ending, behave_system, describe_behaviours, end, register_behaviours, stand,
+};
+use super::smart::{
+    Advert, Reservations, SmartObject, anchor_of, leaving, release_place, reserve_at, spot_of,
+};
+use crate::foundation::curve::{CURVES, Curve, register_curves};
+use crate::foundation::describe::{
+    Bound, ComponentDescription, FieldDescription, FieldType, RPG, SHOOTER, describe,
+    describe_kind, describe_shape, round_trip,
+};
+use crate::foundation::inspect::register_rows;
+use crate::foundation::lines::{Read, TagSet};
+use crate::foundation::phases::{Phase, ensure_phases};
+use crate::foundation::rng::{KitRng, keyed_unit};
+use crate::foundation::saved::order_of;
+use crate::foundation::spans::SimState;
+use crate::foundation::stats::{StatId, Stats, bounds_of, urgency_of, valid_stat};
+use crate::foundation::tags::{TagFilter, Tags, covers};
+use crate::intent::action_input::{ACTION_INPUT, ActionInput};
+use crate::motion::drive::centre_of;
+use crate::motion::platformer::PlatformerController;
+use crate::motion::slide::step_dt;
+use crate::motion::steering::Steering;
+use crate::overlap::interact::INTERACT;
+use crate::sim::clock::SimClock;
+use crate::sim::residents::block_at;
+use crate::sim::spaces::space_at;
+
+/// [`MindPlugin`]'s choosing system, in the intent phase after
+/// `action_input` and before `behave` and `interact`.
+pub const THINK: &str = "think";
+
+/// The scene component and the probe.
+const MIND: &str = "mind";
+/// The data kind and its shapes.
+const MINDS: &str = "minds";
+const MIND_ENTRY: &str = "mind_entry";
+const CONSIDERATION: &str = "consideration";
+const MIND_RECHECK: &str = "mind_recheck";
+/// The restore hook's name.
+const RESTORE_HOOK: &str = "kit.minds";
+
+/// The most considerations a mind weighs.
+pub(crate) const MOST_CONSIDERATIONS: usize = 16;
+/// The choices a step serves by default.
+const DEFAULT_CHOICES: u32 = 32;
+
+/// A consideration's input form, as data writes it (the describe test's
+/// probe value).
+pub(crate) const INPUT_FORM: &str = "`benefit`, `distance`, `schedule` or `available`, or `{ \"stat\": name }`: what the consideration reads of a candidate";
+
+/// What a consideration reads of a candidate (redo 8.2's second plan,
+/// §2.4).
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum Input {
+    /// 1 when the advert has a free place for the holder, else 0.
+    Available,
+    /// The schedule's block: 1 for its activity, else its `factor`.
+    Schedule,
+    /// The holder's value of a stat, 0 without it.
+    Stat(String),
+    /// `min(1, Σ satisfies × urgency)`.
+    Benefit,
+    /// Pixels from the holder's centre to the advert's spot.
+    Distance,
+}
+
+impl Input {
+    /// Its name, as data and `explain` write it.
+    pub(crate) fn name(&self) -> &str {
+        match self {
+            Input::Available => "available",
+            Input::Schedule => "schedule",
+            Input::Stat(stat) => stat,
+            Input::Benefit => "benefit",
+            Input::Distance => "distance",
+        }
+    }
+
+    /// Its place in the cheap-first order a score reads in.
+    fn cost(&self) -> u8 {
+        match self {
+            Input::Available => 0,
+            Input::Schedule => 1,
+            Input::Stat(_) => 2,
+            Input::Benefit => 4,
+            Input::Distance => 5,
+        }
+    }
+
+    /// Whether its consideration must name a curve: a raw value past 1.
+    fn needs_curve(&self) -> bool {
+        matches!(self, Input::Distance)
+    }
+}
+
+impl Serialize for Input {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Input::Stat(stat) => json!({ "stat": stat }).serialize(serializer),
+            other => serializer.serialize_str(other.name()),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for Input {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        use serde::de::Error;
+        match Value::deserialize(deserializer)? {
+            Value::String(name) => match name.as_str() {
+                "available" => Ok(Input::Available),
+                "schedule" => Ok(Input::Schedule),
+                "benefit" => Ok(Input::Benefit),
+                "distance" => Ok(Input::Distance),
+                other => Err(D::Error::custom(format!(
+                    "`{other}` is no input: `benefit`, `distance`, `schedule`, `available` or `{{ \"stat\": name }}`"
+                ))),
+            },
+            Value::Object(fields) => match (fields.len(), fields.get("stat")) {
+                (1, Some(Value::String(stat))) if valid_stat(stat) => Ok(Input::Stat(stat.clone())),
+                _ => Err(D::Error::custom(
+                    "an object input is `{ \"stat\": name }`, the name `[a-z][a-z0-9_]*`",
+                )),
+            },
+            other => Err(D::Error::custom(format!("{other} is no input"))),
+        }
+    }
+}
+
+/// One consideration (redo 8.2's second plan): an input read of a
+/// candidate, through a curve or clamped to `[0, 1]`, for the candidates
+/// whose advert's and object's tags pass `with`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Consideration {
+    pub(crate) input: Input,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) curve: Option<DataRef<Curve>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) with: Option<TagFilter>,
+}
+
+/// How often a mind checks its choice while a behaviour runs: `near` game
+/// seconds for a holder with a body, `far` for one without.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Recheck {
+    #[serde(
+        default = "one_second",
+        deserialize_with = "crate::foundation::positive"
+    )]
+    pub(crate) near: f32,
+    #[serde(
+        default = "four_seconds",
+        deserialize_with = "crate::foundation::positive"
+    )]
+    pub(crate) far: f32,
+}
+
+fn one_second() -> f32 {
+    1.0
+}
+
+fn four_seconds() -> f32 {
+    4.0
+}
+
+impl Default for Recheck {
+    fn default() -> Self {
+        Self {
+            near: one_second(),
+            far: four_seconds(),
+        }
+    }
+}
+
+/// A `minds` entry (redo 8.2's second plan): its considerations, its
+/// recheck, inertia, search radius and weight stat, the targets it holds
+/// hostile and the tags that hold it still.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(try_from = "MindFields", into = "MindFields")]
+pub(crate) struct MindEntry {
+    pub(crate) considerations: Vec<Consideration>,
+    pub(crate) recheck: Recheck,
+    pub(crate) inertia: f32,
+    pub(crate) search: f32,
+    pub(crate) weight: String,
+    pub(crate) hostile: Option<TagFilter>,
+    pub(crate) hold: Option<TagFilter>,
+    /// The considerations' indices in the cheap-first order a score reads.
+    order: Vec<u8>,
+}
+
+/// A `minds` entry as data writes it.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct MindFields {
+    considerations: Vec<Consideration>,
+    #[serde(default)]
+    recheck: Recheck,
+    #[serde(default = "a_tenth")]
+    inertia: f32,
+    #[serde(default = "four_hundred")]
+    search: f32,
+    #[serde(default = "weight_stat")]
+    weight: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    hostile: Option<TagFilter>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    hold: Option<TagFilter>,
+}
+
+fn a_tenth() -> f32 {
+    0.1
+}
+
+fn four_hundred() -> f32 {
+    400.0
+}
+
+fn weight_stat() -> String {
+    "weight".to_owned()
+}
+
+impl TryFrom<MindFields> for MindEntry {
+    type Error = String;
+
+    fn try_from(fields: MindFields) -> Result<Self, Self::Error> {
+        let count = fields.considerations.len();
+        if count == 0 || count > MOST_CONSIDERATIONS {
+            return Err(format!(
+                "considerations: {count}, 1 to {MOST_CONSIDERATIONS}"
+            ));
+        }
+        for (i, consideration) in fields.considerations.iter().enumerate() {
+            if consideration.input.needs_curve() && consideration.curve.is_none() {
+                return Err(format!(
+                    "considerations.{i}: `{}` reads past 1 and takes a curve",
+                    consideration.input.name()
+                ));
+            }
+        }
+        if !(fields.inertia.is_finite() && fields.inertia >= 0.0) {
+            return Err(format!(
+                "inertia: must be finite and >= 0 (got {})",
+                fields.inertia
+            ));
+        }
+        if !(fields.search.is_finite() && fields.search > 0.0) {
+            return Err(format!(
+                "search: must be finite and > 0 (got {})",
+                fields.search
+            ));
+        }
+        if !valid_stat(&fields.weight) {
+            return Err(format!(
+                "weight: `{}` is not a stat name (`[a-z][a-z0-9_]*`)",
+                fields.weight
+            ));
+        }
+        let mut order: Vec<u8> = (0..count as u8).collect();
+        order.sort_by_key(|&i| fields.considerations[usize::from(i)].input.cost());
+        Ok(Self {
+            considerations: fields.considerations,
+            recheck: fields.recheck,
+            inertia: fields.inertia,
+            search: fields.search,
+            weight: fields.weight,
+            hostile: fields.hostile,
+            hold: fields.hold,
+            order,
+        })
+    }
+}
+
+impl From<MindEntry> for MindFields {
+    fn from(entry: MindEntry) -> Self {
+        Self {
+            considerations: entry.considerations,
+            recheck: entry.recheck,
+            inertia: entry.inertia,
+            search: entry.search,
+            weight: entry.weight,
+            hostile: entry.hostile,
+            hold: entry.hold,
+        }
+    }
+}
+
+/// The `minds` kind's load check: each curve there, each filter's tags
+/// declared.
+fn check_entry(entry: &MindEntry, world: &World) -> Result<(), MissingAsset> {
+    for (i, consideration) in entry.considerations.iter().enumerate() {
+        if let Some(curve) = &consideration.curve {
+            curve.check(world, &format!("considerations.{i}.curve"))?;
+        }
+        if let Some(with) = &consideration.with {
+            with.check(world, &format!("considerations.{i}.with"))?;
+        }
+    }
+    for (field, filter) in [("hostile", &entry.hostile), ("hold", &entry.hold)] {
+        if let Some(filter) = filter {
+            filter.check(world, field)?;
+        }
+    }
+    Ok(())
+}
+
+/// What a mind chose: an advert of an object.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Choice {
+    pub(crate) object: Entity,
+    pub(crate) advert: u16,
+}
+
+/// A running behaviour's step state.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub(crate) struct StepRun {
+    /// The step has begun.
+    pub(crate) begun: bool,
+    /// Game seconds it has run.
+    pub(crate) elapsed: f32,
+    /// The world time it waits for, in world milliseconds.
+    pub(crate) until: Option<u64>,
+}
+
+/// A mind's state between steps: none of it saved.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Run {
+    /// The running behaviour's name.
+    pub(crate) behaviour: Option<String>,
+    /// Its step.
+    pub(crate) step: usize,
+    pub(crate) stepped: StepRun,
+    /// What it chose.
+    pub(crate) choice: Option<Choice>,
+    /// The choice's score.
+    pub(crate) score: f64,
+    /// Game seconds to its next recheck.
+    pub(crate) recheck_in: f32,
+    /// It chooses at its next pass.
+    pub(crate) due: bool,
+    /// It waits in the queue.
+    pub(crate) queued: bool,
+    /// Its choices so far, which key its ties.
+    pub(crate) choices: u64,
+    /// The adverts whose behaviour failed, each with the game seconds left
+    /// before it may choose them again.
+    pub(crate) failed: Vec<(Choice, f32)>,
+    /// While held: whether its navigator was on at the hold's start.
+    pub(crate) held: Option<bool>,
+    /// Its behaviour's `release` step ran.
+    pub(crate) released: bool,
+}
+
+impl Default for Run {
+    fn default() -> Self {
+        Self {
+            behaviour: None,
+            step: 0,
+            stepped: StepRun::default(),
+            choice: None,
+            score: 0.0,
+            recheck_in: 0.0,
+            due: true,
+            queued: false,
+            choices: 0,
+            failed: Vec::new(),
+            held: None,
+            released: false,
+        }
+    }
+}
+
+/// A holder that chooses (redo 8.2's second plan, PS-15): its `minds`
+/// entry and, optionally, its `schedules` entry. [`MindPlugin`]'s
+/// [`THINK`] scores the adverts within its search by the entry's
+/// considerations and starts the winner's behaviour, which
+/// [`BEHAVE`](crate::BEHAVE) runs. A mind beside an `action_input`, a `platformer_controller` or a
+/// steering that is on is refused, warned once.
+///
+/// Scene name `mind`: `{ "mind": "villager", "schedule": "tobin_day" }`,
+/// `schedule` optional; the load checks both names. Not saved: a restore
+/// ends every behaviour and the mind chooses again.
+///
+/// # Examples
+///
+/// ```
+/// use tungsten_kit::Mind;
+///
+/// let tobin = Mind::new("villager").with_schedule("tobin_day");
+/// assert_eq!((tobin.mind(), tobin.schedule()), ("villager", Some("tobin_day")));
+/// assert_eq!(tobin.behaviour(), None, "it has chosen nothing yet");
+/// ```
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(try_from = "MindDef", into = "MindDef")]
+pub struct Mind {
+    entry: String,
+    schedule: Option<String>,
+    pub(crate) run: Run,
+}
+
+impl PartialEq for Mind {
+    /// Equal settings; the run is found again.
+    fn eq(&self, other: &Self) -> bool {
+        self.entry == other.entry && self.schedule == other.schedule
+    }
+}
+
+impl Mind {
+    /// A mind of `minds` entry `mind`, with no schedule.
+    #[must_use]
+    pub fn new(mind: impl Into<String>) -> Self {
+        Self {
+            entry: mind.into(),
+            schedule: None,
+            run: Run::default(),
+        }
+    }
+
+    /// The mind, its `schedule` input reading `schedules` entry
+    /// `schedule`.
+    #[must_use]
+    pub fn with_schedule(mut self, schedule: impl Into<String>) -> Self {
+        self.schedule = Some(schedule.into());
+        self
+    }
+
+    /// Its `minds` entry.
+    #[must_use]
+    pub fn mind(&self) -> &str {
+        &self.entry
+    }
+
+    /// Its `schedules` entry.
+    #[must_use]
+    pub fn schedule(&self) -> Option<&str> {
+        self.schedule.as_deref()
+    }
+
+    /// The behaviour it runs, a game's state machine reading it for a
+    /// `machine` behaviour; `None` while it stands.
+    #[must_use]
+    pub fn behaviour(&self) -> Option<&str> {
+        self.run.behaviour.as_deref()
+    }
+
+    /// The step its behaviour stands at, from 0.
+    #[must_use]
+    pub fn step(&self) -> Option<usize> {
+        self.run.behaviour.as_ref().map(|_| self.run.step)
+    }
+
+    /// The object whose advert it chose.
+    #[must_use]
+    pub fn object(&self) -> Option<Entity> {
+        self.run.choice.map(|choice| choice.object)
+    }
+
+    /// The score its choice won by.
+    #[must_use]
+    pub fn score(&self) -> f64 {
+        self.run.score
+    }
+
+    /// Whether its hold holds it still.
+    #[must_use]
+    pub fn is_held(&self) -> bool {
+        self.run.held.is_some()
+    }
+}
+
+/// `components.mind` as a scene writes it.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct MindDef {
+    mind: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    schedule: Option<String>,
+}
+
+impl TryFrom<MindDef> for Mind {
+    type Error = String;
+
+    fn try_from(def: MindDef) -> Result<Self, Self::Error> {
+        if def.mind.is_empty() {
+            return Err("mind: a `minds` entry's ID".into());
+        }
+        if def.schedule.as_ref().is_some_and(String::is_empty) {
+            return Err("schedule: a `schedules` entry's ID".into());
+        }
+        Ok(Self {
+            entry: def.mind,
+            schedule: def.schedule,
+            run: Run::default(),
+        })
+    }
+}
+
+impl From<Mind> for MindDef {
+    fn from(mind: Mind) -> Self {
+        Self {
+            mind: mind.entry,
+            schedule: mind.schedule,
+        }
+    }
+}
+
+impl Inspectable for Mind {
+    fn inspect_rows(&self) -> Vec<(&'static str, String)> {
+        vec![
+            ("mind", self.entry.clone()),
+            (
+                "behaviour",
+                self.run.behaviour.clone().unwrap_or_else(|| "none".into()),
+            ),
+            ("step", self.run.step.to_string()),
+            ("recheck", format!("{:.1}s", self.run.recheck_in.max(0.0))),
+        ]
+    }
+}
+
+/// The `mind` component's load check: its entry there, and its schedule
+/// when the World knows schedules.
+fn check_mind(mind: &Mind, world: &World) -> Result<(), MissingAsset> {
+    let Some(data) = world.get_resource::<DataRegistry>() else {
+        return Ok(());
+    };
+    if data.get::<MindEntry>(&mind.entry).is_none() {
+        return Err(MissingAsset::new(
+            "mind",
+            "minds entry",
+            mind.entry.as_str(),
+        ));
+    }
+    if let Some(schedule) = &mind.schedule
+        && data.contains_kind("schedules")
+        && data
+            .get::<crate::sim::residents::DaySchedule>(schedule)
+            .is_none()
+    {
+        return Err(MissingAsset::new(
+            "schedule",
+            "schedules entry",
+            schedule.as_str(),
+        ));
+    }
+    Ok(())
+}
+
+/// The choices the minds make a step at most (redo 8.2's second plan), a
+/// World resource [`MindPlugin`] inserts: the due beyond it wait, oldest
+/// first.
+///
+/// # Examples
+///
+/// ```
+/// use tungsten_kit::MindBudget;
+///
+/// assert_eq!(MindBudget::default().choices(), 32);
+/// assert_eq!(MindBudget::new(4).choices(), 4);
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MindBudget {
+    choices: u32,
+}
+
+impl MindBudget {
+    /// A budget of `choices` a step.
+    ///
+    /// # Panics
+    ///
+    /// When `choices` is 0.
+    #[must_use]
+    #[track_caller]
+    pub fn new(choices: u32) -> Self {
+        assert!(choices > 0, "MindBudget::new: choices must be above 0");
+        Self { choices }
+    }
+
+    /// The choices a step serves.
+    #[must_use]
+    pub fn choices(&self) -> u32 {
+        self.choices
+    }
+}
+
+impl Default for MindBudget {
+    fn default() -> Self {
+        Self {
+            choices: DEFAULT_CHOICES,
+        }
+    }
+}
+
+/// What the minds did, counted since the resource was made: a resource
+/// [`MindPlugin`] inserts, for a game's meters and the benches' guards.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct MindCounts {
+    pub(crate) choices: u64,
+    pub(crate) started: u64,
+    pub(crate) ended: u64,
+    pub(crate) aborted: u64,
+}
+
+impl MindCounts {
+    /// The choices made.
+    #[must_use]
+    pub fn choices(&self) -> u64 {
+        self.choices
+    }
+
+    /// The behaviours started.
+    #[must_use]
+    pub fn started(&self) -> u64 {
+        self.started
+    }
+
+    /// The behaviours run to their end.
+    #[must_use]
+    pub fn ended(&self) -> u64 {
+        self.ended
+    }
+
+    /// The behaviours aborted: a step failed, the holder or its place
+    /// left, its `when` failed, or a recheck switched.
+    #[must_use]
+    pub fn aborted(&self) -> u64 {
+        self.aborted
+    }
+}
+
+/// Makes `entity`'s mind choose at its next [`THINK`] pass (redo 8.2's
+/// second plan): a recheck when a behaviour runs, inertia kept, else a
+/// choice. False without a mind.
+pub fn rethink(world: &mut World, entity: Entity) -> bool {
+    let Some(mind) = world.get_mut::<Mind>(entity) else {
+        return false;
+    };
+    mind.run.due = true;
+    true
+}
+
+/// `entity`'s mind entry.
+pub(crate) fn entry_of<'w>(world: &'w World, mind: &Mind) -> Option<&'w MindEntry> {
+    world
+        .get_resource::<DataRegistry>()?
+        .get::<MindEntry>(&mind.entry)
+}
+
+/// Why a mind writes nothing: beside an action input, a platformer
+/// controller or a steering that is on.
+pub(crate) fn refused(world: &World, entity: Entity) -> Option<&'static str> {
+    if world.has::<ActionInput>(entity) {
+        Some("beside an action_input, which drives its intent; it chooses nothing")
+    } else if world.has::<PlatformerController>(entity) {
+        Some("beside a platformer_controller, which a walker drives; it chooses nothing")
+    } else if world.get::<Steering>(entity).is_some_and(Steering::is_on) {
+        Some("beside a steering that is on, which its mover follows; it chooses nothing")
+    } else {
+        None
+    }
+}
+
+/// Whether `entity`'s tags pass its entry's `hold`.
+pub(crate) fn holds(world: &World, entity: Entity, entry: &MindEntry) -> bool {
+    entry
+        .hold
+        .as_ref()
+        .is_some_and(|hold| hold.matches(world.get::<Tags>(entity)))
+}
+
+/// A recheck's interval for `entity`: `near` with a body, `far` without.
+pub(crate) fn tier(world: &World, entity: Entity, entry: &MindEntry) -> f32 {
+    if world.has::<RigidBody>(entity) {
+        entry.recheck.near
+    } else {
+        entry.recheck.far
+    }
+}
+
+/// One consideration's reading of a candidate.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Reading {
+    /// The input's raw value.
+    pub(crate) raw: f64,
+    /// Through the curve, or clamped, to `[0, 1]`.
+    pub(crate) curved: f64,
+    /// Compensated for the count that applies.
+    pub(crate) compensated: f64,
+}
+
+/// A candidate's scoring: each consideration's reading in the mind's
+/// order, none where its `with` failed the candidate or a zero before it
+/// ended the product.
+#[derive(Debug, Clone, Copy)]
+#[allow(
+    dead_code,
+    reason = "explain_choice reads it (8.2's second plan, Step 3)"
+)]
+pub(crate) struct Scored {
+    pub(crate) read: [Option<Reading>; MOST_CONSIDERATIONS],
+    /// The considerations whose `with` passes, by bit.
+    pub(crate) applies: u16,
+    pub(crate) product: f64,
+}
+
+/// One candidate of a choice.
+#[derive(Debug, Clone, Copy)]
+#[allow(
+    dead_code,
+    reason = "explain_choice reads it (8.2's second plan, Step 3)"
+)]
+pub(crate) struct Candidate {
+    pub(crate) choice: Choice,
+    /// The spot it scores: its held place's, else its lowest free one's.
+    pub(crate) spot: Vec2,
+    /// It has a place free for the holder.
+    pub(crate) free: bool,
+    pub(crate) scored: Scored,
+    pub(crate) weight: f64,
+    pub(crate) score: f64,
+    /// It is the holder's current choice.
+    pub(crate) current: bool,
+}
+
+/// What a choice reads of its holder, once a choice.
+pub(crate) struct Scorer<'w> {
+    pub(crate) world: &'w World,
+    pub(crate) holder: Entity,
+    pub(crate) entry: &'w MindEntry,
+    pub(crate) centre: Vec2,
+    data: &'w DataRegistry,
+    stats: Option<&'w Stats>,
+    sim: Option<&'w SimState>,
+    tags: Option<&'w Tags>,
+    /// The world time, with a clock.
+    now: Option<u64>,
+    /// The schedule's block now: its activity and factor.
+    block: Option<(&'w str, f32)>,
+}
+
+impl<'w> Scorer<'w> {
+    /// The scorer for `holder` at `centre`, or `None` without data.
+    pub(crate) fn new(
+        world: &'w World,
+        holder: Entity,
+        mind: &'w Mind,
+        entry: &'w MindEntry,
+        centre: Vec2,
+    ) -> Option<Self> {
+        let data = world.get_resource::<DataRegistry>()?;
+        let now = world.get_resource::<SimClock>().map(SimClock::now);
+        let block = match (&mind.schedule, now) {
+            (Some(schedule), Some(now)) => {
+                block_at(world, schedule, now).map(|block| (block.activity(), block.factor()))
+            }
+            _ => None,
+        };
+        Some(Self {
+            world,
+            holder,
+            entry,
+            centre,
+            data,
+            stats: world.get::<Stats>(holder),
+            sim: world.get::<SimState>(holder),
+            tags: world.get::<Tags>(holder),
+            now,
+            block,
+        })
+    }
+
+    /// Whether consideration `with` passes a candidate of `advert` on an
+    /// object tagged `object_tags`.
+    fn passes(with: Option<&TagFilter>, advert: &Advert, object_tags: Option<&Tags>) -> bool {
+        with.is_none_or(|filter| {
+            filter.matches_by(|tag| {
+                advert.tags().iter().any(|held| covers(held, tag))
+                    || object_tags.is_some_and(|tags| tags.has(tag))
+            })
+        })
+    }
+
+    /// The holder's level of need `need`: its span's at the world time
+    /// when its sim state simulates it, else its stats' value.
+    fn level(&self, need: &str) -> Option<f64> {
+        if let (Some(sim), Some(now)) = (self.sim, self.now)
+            && let Some(value) = sim.value(need, now)
+        {
+            return Some(value);
+        }
+        self.stats?.get(need).map(f64::from)
+    }
+
+    /// `min(1, Σ satisfies × urgency)` for `advert`.
+    pub(crate) fn benefit(&self, advert: &Advert) -> f64 {
+        let mut sum = 0.0;
+        for (need, amount) in advert.satisfies() {
+            let (Some(level), Some(urgency)) = (self.level(need), urgency_of(self.world, need))
+            else {
+                continue;
+            };
+            let urgency = f64::from(urgency.at(level as f32)).clamp(0.0, 1.0);
+            sum += f64::from(amount) * urgency;
+        }
+        sum.min(1.0)
+    }
+
+    /// The input `input`'s raw value for a candidate.
+    fn raw(&self, input: &Input, advert: &Advert, free: bool, spot: Vec2) -> f64 {
+        match input {
+            Input::Available => f64::from(u8::from(free)),
+            Input::Schedule => match self.block {
+                None => 1.0,
+                Some((activity, factor)) => {
+                    let serves = activity == "any"
+                        || advert.tags().iter().any(|tag| {
+                            tag.strip_prefix("activity.")
+                                .is_some_and(|name| name == activity)
+                        });
+                    if serves { 1.0 } else { f64::from(factor) }
+                }
+            },
+            Input::Stat(stat) => self
+                .stats
+                .and_then(|stats| stats.get(stat))
+                .map_or(0.0, f64::from),
+            Input::Benefit => self.benefit(advert),
+            Input::Distance => f64::from(self.centre.distance(spot)),
+        }
+    }
+
+    /// Scores `advert` on an object tagged `object_tags`: `None` when no
+    /// consideration applies to it.
+    pub(crate) fn score(
+        &self,
+        advert: &Advert,
+        object_tags: Option<&Tags>,
+        free: bool,
+        spot: Vec2,
+    ) -> Option<Scored> {
+        let considerations = &self.entry.considerations;
+        let mut applies = 0_u16;
+        for (i, consideration) in considerations.iter().enumerate() {
+            if Self::passes(consideration.with.as_ref(), advert, object_tags) {
+                applies |= 1 << i;
+            }
+        }
+        let count = applies.count_ones();
+        if count == 0 {
+            return None;
+        }
+        let share = 1.0 - 1.0 / f64::from(count);
+        let mut scored = Scored {
+            read: [None; MOST_CONSIDERATIONS],
+            applies,
+            product: 1.0,
+        };
+        for &i in &self.entry.order {
+            let i = usize::from(i);
+            if applies & (1 << i) == 0 {
+                continue;
+            }
+            let consideration = &considerations[i];
+            let raw = self.raw(&consideration.input, advert, free, spot);
+            let curved = match consideration
+                .curve
+                .as_ref()
+                .and_then(|curve| curve.resolve(self.data))
+            {
+                Some(curve) => f64::from(curve.at(raw as f32)),
+                None => raw,
+            }
+            .clamp(0.0, 1.0);
+            let compensated = curved + (1.0 - curved) * share * curved;
+            scored.read[i] = Some(Reading {
+                raw,
+                curved,
+                compensated,
+            });
+            scored.product *= compensated;
+            if compensated == 0.0 {
+                scored.product = 0.0;
+                break;
+            }
+        }
+        Some(scored)
+    }
+
+    /// The holder's weight for a candidate of `advert` on `object` at
+    /// `spot`: its weight stat read with the advert's tags, the object's
+    /// and the space's at the spot as the context and its own for `while`;
+    /// a base of 1 without the stat.
+    pub(crate) fn weight(&self, advert: &Advert, object: Entity, spot: Vec2) -> f64 {
+        let Some(stats) = self.stats else {
+            return 1.0;
+        };
+        let object_tags = self.world.get::<Tags>(object);
+        let space_tags = space_at(self.world, spot).and_then(|space| self.world.get::<Tags>(space));
+        let names = TagSet::Names(advert.tags());
+        let context: Vec<TagSet<'_>> = [Some(names)]
+            .into_iter()
+            .chain([object_tags.map(TagSet::Tags), space_tags.map(TagSet::Tags)])
+            .flatten()
+            .collect();
+        let read = Read::new(&context).holder(self.tags);
+        let id = StatId::of(&self.entry.weight);
+        let (min, max) = stats
+            .bounds_id(id)
+            .or_else(|| bounds_of(self.world, &self.entry.weight))
+            .unwrap_or((f32::NEG_INFINITY, f32::INFINITY));
+        f64::from(stats.sums_id_or(id, &read, 1.0).value(min, max))
+    }
+}
+
+/// The smart objects within reach of a choice, by the kit's step order:
+/// each object and its anchor.
+pub(crate) fn objects_in_order(world: &World, out: &mut Vec<(Entity, Vec2, (bool, u64))>) {
+    out.clear();
+    if !world.has_any::<SmartObject>() {
+        return;
+    }
+    let order = order_of(world);
+    out.extend(
+        world
+            .query::<(Entity, &SmartObject)>()
+            .filter(|&(object, _)| !leaving(world, object))
+            .filter_map(|(object, _)| Some((object, anchor_of(world, object)?, order.key(object)))),
+    );
+    out.sort_by_key(|&(.., key)| key);
+}
+
+/// Every candidate of `scorer`'s holder among `objects`, scored, its
+/// current choice `current` marked: each advert within the search whose
+/// behaviour is known, whose `when` holds and that has not failed it of
+/// late, a full one only when the mind lists `available`.
+pub(crate) fn candidates(
+    scorer: &Scorer<'_>,
+    objects: &[(Entity, Vec2, (bool, u64))],
+    current: Option<Choice>,
+    failed: &[(Choice, f32)],
+    out: &mut Vec<Candidate>,
+) {
+    out.clear();
+    let world = scorer.world;
+    let holder = scorer.holder;
+    let reservations = world.get_resource::<Reservations>();
+    let held = reservations.and_then(|reservations| reservations.of(holder).copied());
+    let lists_available = scorer
+        .entry
+        .considerations
+        .iter()
+        .any(|consideration| consideration.input == Input::Available);
+    let search = scorer.entry.search;
+    for &(object, anchor, _) in objects {
+        if object == holder || anchor.distance(scorer.centre) > search {
+            continue;
+        }
+        let Some(smart) = world.get::<SmartObject>(object) else {
+            continue;
+        };
+        let object_tags = world.get::<Tags>(object);
+        for (index, advert) in smart.adverts().iter().enumerate() {
+            let Ok(index) = u16::try_from(index) else {
+                break;
+            };
+            let choice = Choice {
+                object,
+                advert: index,
+            };
+            if failed.iter().any(|(gone, _)| *gone == choice)
+                || scorer.data.get::<Behaviour>(advert.behaviour()).is_none()
+                || !advert.offered(world, object, holder)
+            {
+                continue;
+            }
+            let mine = held.filter(|held| held.object == object && held.advert == index);
+            let place = match mine {
+                Some(held) => Some(held.place),
+                None => reservations.and_then(|reservations| {
+                    reservations.free_place(object, index, advert.capacity(), holder)
+                }),
+            };
+            let free = place.is_some();
+            if !free && !lists_available {
+                continue;
+            }
+            let Some(spot) = spot_of(world, object, advert, place.unwrap_or(0)) else {
+                continue;
+            };
+            let Some(scored) = scorer.score(advert, object_tags, free, spot) else {
+                continue;
+            };
+            let weight = if scored.product > 0.0 {
+                scorer.weight(advert, object, spot)
+            } else {
+                0.0
+            };
+            out.push(Candidate {
+                choice,
+                spot,
+                free,
+                scored,
+                weight,
+                score: weight * scored.product,
+                current: current == Some(choice),
+            });
+        }
+    }
+}
+
+/// The winner's order among `candidates`: by score with the current one's
+/// inertia added, highest first; exact ties ordered by the keyed draw of
+/// the holder's `key` and its choice count `count`, which moves no stream.
+pub(crate) fn ranked(
+    world: &World,
+    candidates: &[Candidate],
+    inertia: f32,
+    key: u64,
+    count: u64,
+    out: &mut Vec<(usize, f64)>,
+) -> Option<f64> {
+    out.clear();
+    out.extend(candidates.iter().enumerate().map(|(at, candidate)| {
+        let boost = if candidate.current && candidate.score > 0.0 {
+            f64::from(inertia)
+        } else {
+            0.0
+        };
+        (at, candidate.score + boost)
+    }));
+    // Highest first; equal scores keep the candidates' order.
+    out.sort_by(|a, b| b.1.total_cmp(&a.1));
+    let best = out.first()?.1;
+    let tied = out.iter().take_while(|(_, score)| *score == best).count();
+    if tied > 1 {
+        let seed = world
+            .get_resource::<KitRng>()
+            .map_or(KitRng::DEFAULT_SEED, KitRng::seed);
+        let drawn = (keyed_unit(seed, key, count) * tied as f64) as usize;
+        out[..tied].rotate_left(drawn.min(tied - 1));
+        return Some(best);
+    }
+    Some(best)
+}
+
+/// The think system's scratch lists, kept so a warm step allocates
+/// nothing.
+#[derive(Default)]
+struct Thinker {
+    minds: Vec<Entity>,
+    queue: VecDeque<Entity>,
+    objects: Vec<(Entity, Vec2, (bool, u64))>,
+    candidates: Vec<Candidate>,
+    ranked: Vec<(usize, f64)>,
+    warned: HashSet<Entity>,
+}
+
+impl Thinker {
+    fn run(&mut self, world: &mut World) {
+        if !world.has_any::<Mind>() {
+            return;
+        }
+        let dt = step_dt(world);
+        if dt <= 0.0 {
+            return;
+        }
+        let order = order_of(world);
+        self.minds.clear();
+        self.minds
+            .extend(world.query::<(Entity, &Mind)>().map(|(entity, _)| entity));
+        self.minds.sort_by_key(|&entity| order.key(entity));
+        for at in 0..self.minds.len() {
+            let entity = self.minds[at];
+            if let Some(why) = refused(world, entity) {
+                if self.warned.insert(entity) {
+                    log::warn!("Mind on {entity:?}: {why}");
+                }
+                continue;
+            }
+            let mind = world.get::<Mind>(entity).expect("queried");
+            let Some(entry) = entry_of(world, mind) else {
+                if self.warned.insert(entity) {
+                    log::warn!("Mind on {entity:?}: no `minds` entry `{}`", mind.entry);
+                }
+                continue;
+            };
+            if holds(world, entity, entry) || leaving(world, entity) {
+                continue;
+            }
+            let mind = world.get_mut::<Mind>(entity).expect("queried");
+            let run = &mut mind.run;
+            run.recheck_in -= dt;
+            run.failed.retain_mut(|(_, left)| {
+                *left -= dt;
+                *left > 0.0
+            });
+            if (run.due || run.recheck_in <= 0.0) && !run.queued {
+                run.queued = true;
+                self.queue.push_back(entity);
+            }
+        }
+        let budget = world
+            .get_resource::<MindBudget>()
+            .copied()
+            .unwrap_or_default()
+            .choices();
+        let mut served = 0;
+        let mut gathered = false;
+        while served < budget {
+            let Some(entity) = self.queue.pop_front() else {
+                break;
+            };
+            let Some(mind) = world.get::<Mind>(entity) else {
+                continue;
+            };
+            if !mind.run.queued {
+                continue;
+            }
+            if !gathered {
+                objects_in_order(world, &mut self.objects);
+                gathered = true;
+            }
+            world.get_mut::<Mind>(entity).expect("held").run.queued = false;
+            self.choose(world, entity);
+            served += 1;
+        }
+    }
+
+    /// `entity`'s choice: its candidates scored and the winner's behaviour
+    /// started, its current one kept when the winner, nothing chosen when
+    /// none scores above 0.
+    fn choose(&mut self, world: &mut World, entity: Entity) {
+        let mind = world.get::<Mind>(entity).expect("held");
+        let Some(entry) = entry_of(world, mind) else {
+            return;
+        };
+        let (current, count) = (mind.run.choice, mind.run.choices);
+        let current = current.filter(|_| mind.run.behaviour.is_some() && !mind.run.released);
+        let tier = tier(world, entity, entry);
+        let inertia = entry.inertia;
+        let key = order_of(world).key(entity).1;
+        let best = match centre_of(world, entity) {
+            Some(centre) => {
+                let scorer = Scorer::new(world, entity, mind, entry, centre);
+                match scorer {
+                    Some(scorer) => {
+                        candidates(
+                            &scorer,
+                            &self.objects,
+                            current,
+                            &mind.run.failed,
+                            &mut self.candidates,
+                        );
+                        ranked(
+                            world,
+                            &self.candidates,
+                            inertia,
+                            key,
+                            count,
+                            &mut self.ranked,
+                        )
+                    }
+                    None => None,
+                }
+            }
+            None => None,
+        };
+        if let Some(counts) = world.get_resource_mut::<MindCounts>() {
+            counts.choices += 1;
+        }
+        let run = &mut world.get_mut::<Mind>(entity).expect("held").run;
+        run.choices += 1;
+        run.due = false;
+        run.recheck_in = tier;
+        if best.is_none_or(|best| best <= 0.0) {
+            if run.behaviour.is_some() {
+                end(world, entity, Ending::Aborted);
+            }
+            stand(world, entity);
+            if let Some(mind) = world.get_mut::<Mind>(entity) {
+                mind.run.due = false;
+                mind.run.recheck_in = tier;
+            }
+            return;
+        }
+        for at in 0..self.ranked.len() {
+            let (index, score) = self.ranked[at];
+            if score <= 0.0 {
+                break;
+            }
+            let candidate = self.candidates[index];
+            if candidate.current {
+                // The current choice holds: its behaviour runs on.
+                world.get_mut::<Mind>(entity).expect("held").run.score = candidate.score;
+                return;
+            }
+            if !candidate.free {
+                continue;
+            }
+            if reserve_at(
+                world,
+                candidate.choice.object,
+                usize::from(candidate.choice.advert),
+                entity,
+                false,
+            )
+            .is_none()
+            {
+                continue;
+            }
+            start(world, entity, candidate.choice, candidate.score, tier);
+            return;
+        }
+        // Every place refused: it stands until its recheck.
+        if world
+            .get::<Mind>(entity)
+            .is_some_and(|mind| mind.run.behaviour.is_some())
+        {
+            end(world, entity, Ending::Aborted);
+        }
+        stand(world, entity);
+        if let Some(mind) = world.get_mut::<Mind>(entity) {
+            mind.run.due = false;
+            mind.run.recheck_in = tier;
+        }
+    }
+}
+
+/// Starts `choice`'s behaviour for `entity` at its first step, its place
+/// held: a running behaviour aborted first.
+fn start(world: &mut World, entity: Entity, choice: Choice, score: f64, tier: f32) {
+    let Some(behaviour) = world
+        .get::<SmartObject>(choice.object)
+        .and_then(|smart| smart.adverts().get(usize::from(choice.advert)))
+        .map(|advert| advert.behaviour().to_owned())
+    else {
+        return;
+    };
+    let switching = world
+        .get::<Mind>(entity)
+        .is_some_and(|mind| mind.run.behaviour.is_some());
+    if switching && let Some(counts) = world.get_resource_mut::<MindCounts>() {
+        counts.aborted += 1;
+    }
+    let Some(mind) = world.get_mut::<Mind>(entity) else {
+        return;
+    };
+    let run = &mut mind.run;
+    run.behaviour = Some(behaviour);
+    run.step = 0;
+    run.stepped = StepRun::default();
+    run.choice = Some(choice);
+    run.score = score;
+    run.recheck_in = tier;
+    run.due = false;
+    run.released = false;
+    if let Some(counts) = world.get_resource_mut::<MindCounts>() {
+        counts.started += 1;
+    }
+}
+
+/// The restore hook: every behaviour ended, every wait cleared and every
+/// mind due at its next pass.
+fn restore_minds(world: &mut World) {
+    if !world.has_any::<Mind>() {
+        return;
+    }
+    let minds: Vec<Entity> = world
+        .query::<(Entity, &Mind)>()
+        .map(|(entity, _)| entity)
+        .collect();
+    for entity in minds {
+        release_place(world, entity);
+        if let Some(mind) = world.get_mut::<Mind>(entity) {
+            let choices = mind.run.choices;
+            mind.run = Run {
+                choices,
+                ..Run::default()
+            };
+        }
+    }
+}
+
+/// Registers the `minds` and `behaviours` data kinds, the `mind` scene
+/// component and their shapes, the [`MindBudget`] and [`MindCounts`]
+/// resources, the `mind` script probe, a restore hook that ends every
+/// behaviour, and [`THINK`] then [`BEHAVE`](crate::BEHAVE) in the intent phase, after
+/// `action_input` and before `interact`, so a `use` lands in the step's
+/// `interact` and a `go` in its `navigate`. Both return before any query
+/// in a World with no mind.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct MindPlugin;
+
+impl Plugin for MindPlugin {
+    fn build(&self, schedule: &mut Schedule, world: &mut World) {
+        ensure_phases(schedule);
+        register_rows::<Mind>(world, "Mind");
+        register_curves(world);
+        if !world.has_resource::<MindBudget>() {
+            world.insert_resource(MindBudget::default());
+        }
+        if !world.has_resource::<MindCounts>() {
+            world.insert_resource(MindCounts::default());
+        }
+        world.register_data_kind_with_assets::<MindEntry>(MINDS, check_entry);
+        register_behaviours(world);
+        describe_minds(world);
+        describe_behaviours(world);
+        world.register_component_with_assets(
+            MIND,
+            check_mind,
+            |mind: Mind, _: &SpawnContext<'_>| (mind,),
+        );
+        register_probe(world);
+        save::on_restore(world, RESTORE_HOOK, restore_minds);
+        let mut thinker = Thinker::default();
+        schedule.add(
+            Phase::Intent.stage(),
+            Phase::Intent.join(
+                system(THINK, move |world: &mut World| thinker.run(world))
+                    .after_if_present(ACTION_INPUT)
+                    .before(INTERACT),
+            ),
+        );
+        schedule.add(
+            Phase::Intent.stage(),
+            Phase::Intent.join(behave_system().after(THINK).before(INTERACT)),
+        );
+    }
+}
+
+/// The `mind` probe: the first entity holding a tag with a mind, and its
+/// choice.
+fn register_probe(world: &mut World) {
+    if world
+        .get_resource::<ScriptHooks>()
+        .is_some_and(|hooks| hooks.has_probe(MIND))
+    {
+        return;
+    }
+    world.add_script_probe(
+        MIND,
+        "The first entity holding `{\"tag\": t}` with a mind: `{mind, behaviour, step, advert, object, place, spot: [x, y], recheck}`, the behaviour, advert, object and place null while it stands; null for none.",
+        |world, args| {
+            let tag = args
+                .get("tag")
+                .and_then(Value::as_str)
+                .ok_or("`tag` is required")?;
+            let order = order_of(world);
+            let found = world
+                .query::<(Entity, &Tags, &Mind)>()
+                .filter(|(_, tags, _)| tags.has(tag))
+                .min_by_key(|(entity, ..)| order.key(*entity));
+            Ok(found.map_or(Value::Null, |(entity, _, mind)| {
+                let reservation = super::smart::reservation_of(world, entity);
+                let advert = mind.run.choice.and_then(|choice| {
+                    world
+                        .get::<SmartObject>(choice.object)?
+                        .adverts()
+                        .get(usize::from(choice.advert))
+                        .map(|advert| advert.id().to_owned())
+                });
+                json!({
+                    "mind": mind.entry,
+                    "behaviour": mind.run.behaviour,
+                    "step": mind.step(),
+                    "advert": advert,
+                    "object": mind.object().map(Entity::id),
+                    "place": reservation.as_ref().map(super::smart::Reservation::place),
+                    "spot": reservation.as_ref().map(|held| [held.spot().x, held.spot().y]),
+                    "recheck": mind.run.recheck_in.max(0.0),
+                })
+            }))
+        },
+    );
+}
+
+/// The descriptions of `mind`, the `minds` kind and its shapes.
+fn describe_minds(world: &mut World) {
+    let number = |name: &'static str, min: Bound, what: &'static str| {
+        FieldDescription::new(
+            name,
+            FieldType::F32 {
+                min,
+                max: Bound::Open,
+            },
+            what,
+        )
+    };
+    describe(
+        world,
+        ComponentDescription::new(
+            MIND,
+            "A holder that chooses: its `minds` entry scores the adverts within its search and starts the winner's behaviour, its schedule a consideration.",
+        )
+        .field(FieldDescription::new(
+            "mind",
+            FieldType::Data(MINDS),
+            "its `minds` entry's ID",
+        ))
+        .field(
+            FieldDescription::new(
+                "schedule",
+                FieldType::Text,
+                "the `schedules` entry its `schedule` input reads",
+            )
+            .default("null"),
+        )
+        .genre(RPG)
+        .genre(SHOOTER)
+        .sample(r#"{ "mind": "villager" }"#)
+        .roundtrip(round_trip::<Mind>),
+    );
+    describe_kind(
+        world,
+        MINDS,
+        "A `mind_entry`: the considerations a mind scores adverts by, its recheck, inertia, search, weight stat, hostile targets and hold.",
+    );
+    describe_shape(
+        world,
+        ComponentDescription::new(
+            MIND_ENTRY,
+            "How a mind chooses: considerations read through curves and compensated for their count, the product weighted by a stat's lines in the candidate's context; inertia keeps the current choice and ties draw by the holder's key.",
+        )
+        .field(FieldDescription::new(
+            "considerations",
+            FieldType::List(Box::new(FieldType::Shape(CONSIDERATION))),
+            "1 to 16; an advert none applies to is no candidate",
+        ))
+        .field(
+            FieldDescription::new(
+                "recheck",
+                FieldType::Shape(MIND_RECHECK),
+                "how often it checks its choice while a behaviour runs",
+            )
+            .default(r#"{ "near": 1.0, "far": 4.0 }"#),
+        )
+        .field(
+            number(
+                "inertia",
+                Bound::Inclusive(0.0),
+                "added to the current choice's score at a recheck",
+            )
+            .default("0.1"),
+        )
+        .field(
+            number(
+                "search",
+                Bound::Exclusive(0.0),
+                "world pixels from the holder within which an object's adverts are candidates",
+            )
+            .default("400.0"),
+        )
+        .field(
+            FieldDescription::new(
+                "weight",
+                FieldType::Text,
+                "the stat a candidate's score is weighted by, read in its context: the advert's tags, the object's and the space's at its spot; 1 without it",
+            )
+            .default(r#""weight""#),
+        )
+        .field(
+            FieldDescription::new(
+                "hostile",
+                FieldType::Filter,
+                "the remembered targets it holds a threat, by their tags; every target without one",
+            )
+            .default("null"),
+        )
+        .field(
+            FieldDescription::new(
+                "hold",
+                FieldType::Filter,
+                "the holder's tags that hold it still: no choice, no step, its mover stopped",
+            )
+            .default("null"),
+        )
+        .sample(r#"{ "considerations": [{ "input": "benefit" }] }"#)
+        .roundtrip(round_trip::<MindEntry>),
+    );
+    describe_shape(
+        world,
+        ComponentDescription::new(
+            CONSIDERATION,
+            "One input read of a candidate, through a curve or clamped to 0 to 1, for the candidates whose advert's and object's tags pass `with`.",
+        )
+        .field(FieldDescription::new(
+            "input",
+            FieldType::Object(INPUT_FORM),
+            "what it reads: `benefit` (the advert's needs by their urgency), `distance` (px to its spot, a curve required), `schedule`, `available` or a stat",
+        ))
+        .field(
+            FieldDescription::new(
+                "curve",
+                FieldType::Data(CURVES),
+                "the curve the input goes through; clamped to 0 to 1 without one",
+            )
+            .default("null"),
+        )
+        .field(
+            FieldDescription::new(
+                "with",
+                FieldType::Filter,
+                "the candidates it applies to, by the advert's and the object's tags; every one without",
+            )
+            .default("null"),
+        )
+        .sample(r#"{ "input": "benefit" }"#)
+        .roundtrip(round_trip::<Consideration>),
+    );
+    describe_shape(
+        world,
+        ComponentDescription::new(
+            MIND_RECHECK,
+            "A mind's recheck while a behaviour runs: game seconds, `near` for a holder with a body, `far` for one without.",
+        )
+        .field(
+            number("near", Bound::Exclusive(0.0), "a bodied holder's interval").default("1.0"),
+        )
+        .field(number("far", Bound::Exclusive(0.0), "a bodiless holder's interval").default("4.0"))
+        .sample("{}")
+        .roundtrip(round_trip::<Recheck>),
+    );
+}
+
+#[cfg(test)]
+#[path = "../tests/minds.rs"]
+pub(crate) mod tests;

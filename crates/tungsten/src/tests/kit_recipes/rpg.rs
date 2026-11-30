@@ -41,6 +41,7 @@ use crate::kit::{
     RolledAffix, Source, Speaker, Stats, Tags, TopDownMover, built, count_of, damage, give,
     move_item, reservation_of, reserve, reserved, use_item, use_item_at,
 };
+use crate::kit::{Mind, Navigator};
 use crate::testing::Harness;
 
 const GENRE: &str = "rpg";
@@ -1164,6 +1165,69 @@ fn the_warden_on_the_bench_holds_its_one_place() {
             reserve(harness.world_mut(), bench, "rest", keeper),
             Some(0),
             "dt {dt}: free again"
+        );
+    }
+}
+
+/// 8.2's second plan: two villagers weigh the hearth seat and the bench by
+/// their needs' urgency: the cold one takes a seat by the hearth, the
+/// tired one the bench, each walking to its place's spot.
+#[test]
+fn villagers_warm_by_the_hearth_or_rest_on_the_bench_by_need() {
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let hearth = spawn(&mut harness, "hearth_seat", [260.0, 160.0]);
+        let bench = spawn(&mut harness, "bench", [160.0, 260.0]);
+        let cold = spawn(&mut harness, "villager", [160.0, 160.0]);
+        let tired = spawn(&mut harness, "villager", [160.0, 160.0]);
+        for (villager, warmth, rest) in [(cold, 0.1, 0.9), (tired, 0.9, 0.1)] {
+            let stats = harness.world_mut().get_mut::<Stats>(villager).unwrap();
+            stats.set_base("warmth", warmth);
+            stats.set_base("rest", rest);
+        }
+        harness.step(1);
+        let place = |harness: &Harness, villager| {
+            reservation_of(harness.world(), villager)
+                .map(|held| (held.object(), held.advert().to_owned()))
+        };
+        assert_eq!(
+            place(&harness, cold),
+            Some((hearth, "warm".to_owned())),
+            "dt {dt}"
+        );
+        assert_eq!(
+            place(&harness, tired),
+            Some((bench, "rest".to_owned())),
+            "dt {dt}"
+        );
+        // Each walks to its spot and waits out its hour there.
+        for _ in 0..frames_for(4.0, dt) {
+            harness.step(1);
+        }
+        for (villager, behaviour) in [(cold, "warm"), (tired, "rest")] {
+            let mind = harness.world().get::<Mind>(villager).unwrap();
+            assert_eq!(
+                (mind.behaviour(), mind.step()),
+                (Some(behaviour), Some(1)),
+                "dt {dt}: at its spot, waiting"
+            );
+            assert!(
+                harness
+                    .world()
+                    .get::<Navigator>(villager)
+                    .unwrap()
+                    .arrived()
+            );
+        }
+        assert!(
+            body_at(&harness, cold).distance(Vec2::new(248.0, 176.0)) <= 4.0,
+            "dt {dt}: the hearth's first seat: {}",
+            body_at(&harness, cold)
+        );
+        assert!(
+            body_at(&harness, tired).distance(Vec2::new(160.0, 260.0)) <= 4.0,
+            "dt {dt}: the bench: {}",
+            body_at(&harness, tired)
         );
     }
 }

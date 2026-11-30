@@ -5159,6 +5159,7 @@ pub struct tungsten_kit::sim::ScheduleBlock
 impl tungsten_kit::sim::ScheduleBlock
 pub fn tungsten_kit::sim::ScheduleBlock::activity(&self) -> &str
 pub fn tungsten_kit::sim::ScheduleBlock::at(&self) -> &str
+pub fn tungsten_kit::sim::ScheduleBlock::factor(&self) -> f32
 pub fn tungsten_kit::sim::ScheduleBlock::from(&self) -> f32
 pub fn tungsten_kit::sim::ScheduleBlock::to(&self) -> f32
 impl core::clone::Clone for tungsten_kit::sim::ScheduleBlock
@@ -9931,6 +9932,99 @@ impl core::marker::Unpin for tungsten_kit::LooksPlugin
 impl core::marker::UnsafeUnpin for tungsten_kit::LooksPlugin
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::LooksPlugin
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::LooksPlugin
+pub struct tungsten_kit::Mind
+impl tungsten_kit::Mind
+pub fn tungsten_kit::Mind::behaviour(&self) -> core::option::Option<&str>
+pub fn tungsten_kit::Mind::is_held(&self) -> bool
+pub fn tungsten_kit::Mind::mind(&self) -> &str
+pub fn tungsten_kit::Mind::new(impl core::convert::Into<alloc::string::String>) -> Self
+pub fn tungsten_kit::Mind::object(&self) -> core::option::Option<tungsten_core::ecs::entity::Entity>
+pub fn tungsten_kit::Mind::schedule(&self) -> core::option::Option<&str>
+pub fn tungsten_kit::Mind::score(&self) -> f64
+pub fn tungsten_kit::Mind::step(&self) -> core::option::Option<usize>
+pub fn tungsten_kit::Mind::with_schedule(self, impl core::convert::Into<alloc::string::String>) -> Self
+impl core::clone::Clone for tungsten_kit::Mind
+pub fn tungsten_kit::Mind::clone(&self) -> tungsten_kit::Mind
+impl core::cmp::PartialEq for tungsten_kit::Mind
+pub fn tungsten_kit::Mind::eq(&self, &Self) -> bool
+impl core::fmt::Debug for tungsten_kit::Mind
+pub fn tungsten_kit::Mind::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl serde_core::ser::Serialize for tungsten_kit::Mind
+pub fn tungsten_kit::Mind::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl tungsten_core::inspect::Inspectable for tungsten_kit::Mind
+pub fn tungsten_kit::Mind::inspect_rows(&self) -> alloc::vec::Vec<(&'static str, alloc::string::String)>
+impl<'de> serde_core::de::Deserialize<'de> for tungsten_kit::Mind
+pub fn tungsten_kit::Mind::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
+impl core::marker::Freeze for tungsten_kit::Mind
+impl core::marker::Send for tungsten_kit::Mind
+impl core::marker::Sync for tungsten_kit::Mind
+impl core::marker::Unpin for tungsten_kit::Mind
+impl core::marker::UnsafeUnpin for tungsten_kit::Mind
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::Mind
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::Mind
+pub struct tungsten_kit::MindBudget
+impl tungsten_kit::MindBudget
+pub fn tungsten_kit::MindBudget::choices(&self) -> u32
+pub fn tungsten_kit::MindBudget::new(u32) -> Self
+impl core::clone::Clone for tungsten_kit::MindBudget
+pub fn tungsten_kit::MindBudget::clone(&self) -> tungsten_kit::MindBudget
+impl core::cmp::Eq for tungsten_kit::MindBudget
+impl core::cmp::PartialEq for tungsten_kit::MindBudget
+pub fn tungsten_kit::MindBudget::eq(&self, &tungsten_kit::MindBudget) -> bool
+impl core::default::Default for tungsten_kit::MindBudget
+pub fn tungsten_kit::MindBudget::default() -> Self
+impl core::fmt::Debug for tungsten_kit::MindBudget
+pub fn tungsten_kit::MindBudget::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for tungsten_kit::MindBudget
+impl core::marker::StructuralPartialEq for tungsten_kit::MindBudget
+impl core::marker::Freeze for tungsten_kit::MindBudget
+impl core::marker::Send for tungsten_kit::MindBudget
+impl core::marker::Sync for tungsten_kit::MindBudget
+impl core::marker::Unpin for tungsten_kit::MindBudget
+impl core::marker::UnsafeUnpin for tungsten_kit::MindBudget
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::MindBudget
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::MindBudget
+pub struct tungsten_kit::MindCounts
+impl tungsten_kit::MindCounts
+pub fn tungsten_kit::MindCounts::aborted(&self) -> u64
+pub fn tungsten_kit::MindCounts::choices(&self) -> u64
+pub fn tungsten_kit::MindCounts::ended(&self) -> u64
+pub fn tungsten_kit::MindCounts::started(&self) -> u64
+impl core::clone::Clone for tungsten_kit::MindCounts
+pub fn tungsten_kit::MindCounts::clone(&self) -> tungsten_kit::MindCounts
+impl core::cmp::Eq for tungsten_kit::MindCounts
+impl core::cmp::PartialEq for tungsten_kit::MindCounts
+pub fn tungsten_kit::MindCounts::eq(&self, &tungsten_kit::MindCounts) -> bool
+impl core::default::Default for tungsten_kit::MindCounts
+pub fn tungsten_kit::MindCounts::default() -> tungsten_kit::MindCounts
+impl core::fmt::Debug for tungsten_kit::MindCounts
+pub fn tungsten_kit::MindCounts::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for tungsten_kit::MindCounts
+impl core::marker::StructuralPartialEq for tungsten_kit::MindCounts
+impl core::marker::Freeze for tungsten_kit::MindCounts
+impl core::marker::Send for tungsten_kit::MindCounts
+impl core::marker::Sync for tungsten_kit::MindCounts
+impl core::marker::Unpin for tungsten_kit::MindCounts
+impl core::marker::UnsafeUnpin for tungsten_kit::MindCounts
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::MindCounts
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::MindCounts
+pub struct tungsten_kit::MindPlugin
+impl core::clone::Clone for tungsten_kit::MindPlugin
+pub fn tungsten_kit::MindPlugin::clone(&self) -> tungsten_kit::MindPlugin
+impl core::default::Default for tungsten_kit::MindPlugin
+pub fn tungsten_kit::MindPlugin::default() -> tungsten_kit::MindPlugin
+impl core::fmt::Debug for tungsten_kit::MindPlugin
+pub fn tungsten_kit::MindPlugin::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for tungsten_kit::MindPlugin
+impl tungsten_core::schedule::Plugin for tungsten_kit::MindPlugin
+pub fn tungsten_kit::MindPlugin::build(&self, &mut tungsten_core::schedule::Schedule, &mut tungsten_core::ecs::world::World)
+impl core::marker::Freeze for tungsten_kit::MindPlugin
+impl core::marker::Send for tungsten_kit::MindPlugin
+impl core::marker::Sync for tungsten_kit::MindPlugin
+impl core::marker::Unpin for tungsten_kit::MindPlugin
+impl core::marker::UnsafeUnpin for tungsten_kit::MindPlugin
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::MindPlugin
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::MindPlugin
 pub struct tungsten_kit::NavBudget
 impl tungsten_kit::NavBudget
 pub fn tungsten_kit::NavBudget::fields(&self) -> u32
@@ -12749,6 +12843,7 @@ pub const tungsten_kit::ABILITY_TICK: &str
 pub const tungsten_kit::ACTION_INPUT: &str
 pub const tungsten_kit::AIM: &str
 pub const tungsten_kit::ANIMATION_TICK: &str
+pub const tungsten_kit::BEHAVE: &str
 pub const tungsten_kit::BURST_CLEANUP: &str
 pub const tungsten_kit::CAMERA_RIG: &str
 pub const tungsten_kit::CAMERA_TARGET: &str
@@ -12819,6 +12914,7 @@ pub const tungsten_kit::SPEED_LIMIT_SETTLE: &str
 pub const tungsten_kit::STATS_APPLY: &str
 pub const tungsten_kit::STAY_IN_VIEW: &str
 pub const tungsten_kit::STEERING: &str
+pub const tungsten_kit::THINK: &str
 pub const tungsten_kit::TOP_DOWN_MOVER: &str
 pub const tungsten_kit::TRANSFORM_PROPAGATE: &str
 pub const tungsten_kit::TRANSFORM_PROPAGATE_LATE: &str
@@ -12828,6 +12924,7 @@ pub const tungsten_kit::WRAP: &str
 pub const tungsten_kit::ZONE_TICK: &str
 pub fn tungsten_kit::add_hit_prep(&mut tungsten_core::ecs::world::World, impl core::convert::Into<alloc::string::String>, tungsten_kit::HitPrep)
 pub fn tungsten_kit::admit_spawn(&mut tungsten_core::ecs::world::World, tungsten_core::assets::prefab::PreparedPrefab, core::option::Option<tungsten_core::ecs::entity::Entity>) -> core::option::Option<tungsten_kit::Admission>
+pub fn tungsten_kit::behaviour_done(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity) -> bool
 pub fn tungsten_kit::blast(&mut tungsten_core::ecs::world::World, glam::f32::vec2::Vec2, &tungsten_kit::Blast, core::option::Option<tungsten_core::ecs::entity::Entity>, core::option::Option<tungsten_core::ecs::entity::Entity>)
 pub fn tungsten_kit::built(&tungsten_core::ecs::world::World, &tungsten_kit::Item) -> core::option::Option<tungsten_kit::BuiltItem>
 pub fn tungsten_kit::burst(&mut tungsten_core::ecs::world::World, &str, glam::f32::vec2::Vec2, bool) -> core::option::Option<tungsten_core::ecs::entity::Entity>
@@ -12874,6 +12971,7 @@ pub fn tungsten_kit::request_travel(&mut tungsten_core::ecs::world::World, tungs
 pub fn tungsten_kit::reservation_of(&tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity) -> core::option::Option<tungsten_kit::Reservation>
 pub fn tungsten_kit::reserve(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, &str, tungsten_core::ecs::entity::Entity) -> core::option::Option<u16>
 pub fn tungsten_kit::reserved(&tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, &str) -> usize
+pub fn tungsten_kit::rethink(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity) -> bool
 pub fn tungsten_kit::route_findings(&tungsten_core::ecs::world::World, &str) -> alloc::vec::Vec<tungsten_core::assets::room::rules::RoomFinding>
 pub fn tungsten_kit::sell(&mut tungsten_core::ecs::world::World, usize, u32) -> core::result::Result<u32, tungsten_kit::ShopRefusal>
 pub fn tungsten_kit::shop_stock(&tungsten_core::ecs::world::World) -> alloc::vec::Vec<(alloc::string::String, u32, core::option::Option<u32>)>

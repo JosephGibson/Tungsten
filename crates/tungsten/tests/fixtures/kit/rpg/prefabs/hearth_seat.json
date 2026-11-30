@@ -1,0 +1,31 @@
+{
+  "tag": "hearth_seat",
+  "components": {
+    "smart_object": {
+      "adverts": [
+        {
+          "id": "warm",
+          "tags": [
+            "advert.warm"
+          ],
+          "satisfies": {
+            "warmth": 0.8
+          },
+          "behaviour": "warm",
+          "capacity": 2,
+          "hours": 1,
+          "spot": [
+            [
+              -12,
+              16
+            ],
+            [
+              12,
+              16
+            ]
+          ]
+        }
+      ]
+    }
+  }
+}
