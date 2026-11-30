@@ -29,7 +29,7 @@ pub(crate) mod weather;
 
 pub use crate::foundation::spans::SimState;
 pub use body::{Body, BodyPlan, BodyPlugin, HitSite};
-pub use clock::{Calendar, CalendarTime, SIM_CLOCK, SimClock};
+pub use clock::{Calendar, CalendarTime, PhaseBegan, SIM_CLOCK, SimClock};
 pub use explain::{
     BandAhead, InputRecord, RateRecord, SkipEvent, SkipRecord, WatchedHolder, explain_rate,
     explain_skip,
@@ -261,6 +261,7 @@ impl Plugin for SimPlugin {
         clock::register_calendar(world);
         tungsten_core::save::on_restore(world, RESTORE_HOOK, clock::reattach_calendar);
         world.register_event::<Skipped>();
+        world.register_event::<PhaseBegan>();
         clock::register_hooks(world);
         world.register_component_with_assets(
             SIM,

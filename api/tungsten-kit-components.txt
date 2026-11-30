@@ -572,11 +572,17 @@ shape calendar: A calendar: world seconds a game second, the hours of a day, the
   field start: shape calendar_start = { "season": 0, "day": 1, "hour": 0 } — where world time starts
   field seasons: list of shape season — the seasons of a year, in order, at least one; their weathers share one period
   field ambient: shape calendar_ambient = null — the ambient light it writes at each world hour, by the season's daylight
+  field phases: list of shape calendar_phase = null — 1 to 16 phases of the day, the same every day, their hours rising: each begins a `PhaseBegan` event and its world cue at the cue listener (8.1's third plan); none when left out
   sample: { "seasons": [{ "name": "thaw", "days": 15 }] }
 shape calendar_ambient: The ambient light a calendar writes: its day's colour inside a season's daylight, its night's outside (redo 8.9).
   field day: [r, g, b], linear, each >= 0 — the colour inside daylight hours
   field night: [r, g, b], linear, each >= 0 — the colour outside them
   sample: { "day": [1, 1, 1], "night": [0.2, 0.2, 0.35] }
+shape calendar_phase: A phase of a calendar's day: its name, the hour it begins at and the world cue it plays then.
+  field name: text — `[a-z][a-z0-9_]*`, once a calendar
+  field at: f32 (>= 0) — the hour it begins, under the calendar's `hours_per_day`, after the phase before it
+  field cue: world_cues ID or entry = null — a `world_cues` entry played at the cue listener as it begins; the load checks it
+  sample: { "name": "night", "at": 20 }
 shape calendar_start: Where a calendar's world time starts: a season, a day of it and an hour.
   field season: u32 = 0 — the season's index
   field day: u32 (>= 1) = 1 — the day of the season, from 1

@@ -257,6 +257,9 @@
     "world_cues": {
       "thunder": {
         "path": "data/world_cues/thunder.json"
+      },
+      "wastes_dawn": {
+        "path": "data/world_cues/wastes_dawn.json"
       }
     },
     "tags": {

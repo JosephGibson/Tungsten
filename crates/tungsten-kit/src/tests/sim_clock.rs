@@ -311,3 +311,229 @@ fn the_sim_probes_and_actions_read_and_drive_it() {
     assert_eq!(world.resource::<Time>().scale(), 3.0);
     assert!(ScriptHooks::call_action(&mut world, "sim_speed", &json!({ "speed": -1 })).is_err());
 }
+
+// 8.1's third plan: phases of the day.
+
+const HOUR: u64 = 3_600_000;
+const MINUTE: u64 = 60_000;
+
+/// A calendar a world minute a step from `hour`, with `phases`.
+fn phased(hour: f32, phases: &serde_json::Value) -> Calendar {
+    calendar(serde_json::json!({
+        "ratio": 3600, "start": { "hour": hour },
+        "seasons": [{ "name": "year", "days": 360 }],
+        "phases": phases
+    }))
+}
+
+/// Dawn at 5, day at 6, dusk at 18 and night at 20.
+fn four_phases() -> serde_json::Value {
+    serde_json::json!([
+        { "name": "dawn", "at": 5 }, { "name": "day", "at": 6 },
+        { "name": "dusk", "at": 18 }, { "name": "night", "at": 20 }
+    ])
+}
+
+/// The phases begun since `cursor` last read, by name and day.
+fn begun(world: &World, cursor: &mut tungsten_core::EventCursor<PhaseBegan>) -> Vec<(String, u64)> {
+    let clock = world.resource::<SimClock>();
+    cursor
+        .read(world.resource::<tungsten_core::EventQueue<PhaseBegan>>())
+        .map(|began| {
+            let name = clock.calendar_in_use().phase_name(began.phase).unwrap();
+            (name.to_owned(), began.day)
+        })
+        .collect()
+}
+
+/// Steps until world time reads `t`, each step's phases read.
+fn run_to(
+    world: &mut World,
+    schedule: &mut Schedule,
+    cursor: &mut tungsten_core::EventCursor<PhaseBegan>,
+    t: u64,
+) -> Vec<(String, u64)> {
+    let mut seen = Vec::new();
+    while now(world) < t {
+        frame(world, schedule, 1.0 / 60.0);
+        seen.extend(begun(world, cursor));
+    }
+    seen
+}
+
+#[test]
+fn a_phase_begins_once_at_its_hour() {
+    let (mut world, mut schedule) = rig(Some(phased(4.95, &four_phases())));
+    let mut cursor = tungsten_core::EventCursor::default();
+    // The start sees night's occurrence, begun the day before: no event.
+    frame(&mut world, &mut schedule, 1.0 / 60.0);
+    assert_eq!(begun(&world, &mut cursor), []);
+    let seen = run_to(
+        &mut world,
+        &mut schedule,
+        &mut cursor,
+        5 * HOUR + 30 * MINUTE,
+    );
+    assert_eq!(seen, [("dawn".to_owned(), 0)], "once, at 05:00");
+    let seen = run_to(
+        &mut world,
+        &mut schedule,
+        &mut cursor,
+        6 * HOUR + 2 * MINUTE,
+    );
+    assert_eq!(seen, [("day".to_owned(), 0)]);
+}
+
+#[test]
+fn a_skip_across_phases_sends_the_phase_it_lands_in_once() {
+    let (mut world, mut schedule) = rig(Some(phased(4.0, &four_phases())));
+    let mut cursor = tungsten_core::EventCursor::default();
+    frame(&mut world, &mut schedule, 1.0 / 60.0);
+    crate::sim::skip(&mut world, 19 * HOUR, &[]).unwrap();
+    assert_eq!(begun(&world, &mut cursor), [], "the skip itself sends none");
+    // The next step sends dusk, the phase it landed in, and nothing it
+    // crossed.
+    frame(&mut world, &mut schedule, 1.0 / 60.0);
+    assert_eq!(begun(&world, &mut cursor), [("dusk".to_owned(), 0)]);
+    frame(&mut world, &mut schedule, 1.0 / 60.0);
+    assert_eq!(begun(&world, &mut cursor), []);
+}
+
+#[test]
+fn a_full_day_skip_sends_its_landing_phase_again() {
+    let (mut world, mut schedule) = rig(Some(phased(10.0, &four_phases())));
+    let mut cursor = tungsten_core::EventCursor::default();
+    frame(&mut world, &mut schedule, 1.0 / 60.0);
+    let at = now(&world);
+    // A day on lands in the same phase by index, a new occurrence of it.
+    crate::sim::skip(&mut world, at + 24 * HOUR, &[]).unwrap();
+    frame(&mut world, &mut schedule, 1.0 / 60.0);
+    assert_eq!(begun(&world, &mut cursor), [("day".to_owned(), 1)]);
+}
+
+#[test]
+fn a_one_phase_calendar_sends_its_phase_each_day() {
+    let (mut world, mut schedule) = rig(Some(phased(
+        23.95,
+        &serde_json::json!([{ "name": "midnight", "at": 0 }]),
+    )));
+    let mut cursor = tungsten_core::EventCursor::default();
+    frame(&mut world, &mut schedule, 1.0 / 60.0);
+    let seen = run_to(&mut world, &mut schedule, &mut cursor, 24 * HOUR + MINUTE);
+    assert_eq!(seen, [("midnight".to_owned(), 1)]);
+    crate::sim::skip(&mut world, 48 * HOUR - 2 * MINUTE, &[]).unwrap();
+    let seen = run_to(&mut world, &mut schedule, &mut cursor, 48 * HOUR + MINUTE);
+    assert_eq!(seen, [("midnight".to_owned(), 2)], "the next day's");
+}
+
+/// What a restore gives its spawns.
+#[derive(Debug, Clone, Copy)]
+struct Loaded;
+
+#[test]
+fn a_load_sends_no_phase() {
+    let (mut a, mut schedule_a) = rig(Some(phased(10.0, &four_phases())));
+    frame(&mut a, &mut schedule_a, 1.0 / 60.0);
+    let save = tungsten_core::save::capture_world(&a).unwrap();
+    // A new run, started at night, loads the save's morning.
+    let (mut b, mut schedule_b) = rig(Some(phased(10.0, &four_phases())));
+    let mut cursor = tungsten_core::EventCursor::default();
+    frame(&mut b, &mut schedule_b, 1.0 / 60.0);
+    tungsten_core::save::restore_world(&mut b, &save, &(Loaded,)).unwrap();
+    for _ in 0..3 {
+        frame(&mut b, &mut schedule_b, 1.0 / 60.0);
+    }
+    assert_eq!(begun(&b, &mut cursor), [], "the load's phase is seen");
+    let probe =
+        tungsten_core::script::ScriptHooks::read_probe(&b, "sim_time", &serde_json::Value::Null)
+            .unwrap();
+    assert_eq!(probe["phase"], serde_json::json!("day"));
+}
+
+#[test]
+fn a_phase_plays_its_world_cue_at_the_listener() {
+    use crate::{CueListener, WorldCue};
+    let (mut world, mut schedule) = rig(Some(phased(
+        19.95,
+        &serde_json::json!([
+            { "name": "day", "at": 6 },
+            { "name": "night", "at": 20, "cue": "bell" }
+        ]),
+    )));
+    world.insert_resource(CueListener::new(100.0, 400.0).at(glam::Vec2::new(64.0, 32.0)));
+    frame(&mut world, &mut schedule, 1.0 / 60.0);
+    for _ in 0..4 {
+        frame(&mut world, &mut schedule, 1.0 / 60.0);
+    }
+    let played: Vec<(String, glam::Vec2)> = world
+        .get_resource::<tungsten_core::EventQueue<WorldCue>>()
+        .into_iter()
+        .flat_map(|queue| {
+            tungsten_core::EventCursor::default()
+                .read(queue)
+                .cloned()
+                .collect::<Vec<_>>()
+        })
+        .map(|cue| (cue.name, cue.at))
+        .collect();
+    assert_eq!(played, [("bell".to_owned(), glam::Vec2::new(64.0, 32.0))]);
+}
+
+#[test]
+fn phases_out_of_order_or_past_the_day_are_refused() {
+    let bad = |phases: serde_json::Value| {
+        serde_json::from_value::<Calendar>(serde_json::json!({
+            "seasons": [{ "name": "year", "days": 360 }], "phases": phases
+        }))
+        .unwrap_err()
+        .to_string()
+    };
+    for (phases, why) in [
+        (
+            serde_json::json!([{ "name": "day", "at": 6 }, { "name": "dawn", "at": 5 }]),
+            "phases.1.at: 5 comes at or before `day`'s 6",
+        ),
+        (
+            serde_json::json!([{ "name": "night", "at": 24 }]),
+            "phases.0.at: 24 is outside the day's 0 to 24 hours",
+        ),
+        (
+            serde_json::json!([{ "name": "day", "at": 6 }, { "name": "day", "at": 8 }]),
+            "phases.1.name: `day` comes twice",
+        ),
+        (
+            serde_json::json!([{ "name": "Day", "at": 6 }]),
+            "phases.0.name",
+        ),
+        (
+            serde_json::json!([{ "name": "day", "at": -1 }]),
+            "phases.0.at",
+        ),
+        (
+            serde_json::json!([{ "name": "day", "at": 6, "cue": "" }]),
+            "phases.0.cue",
+        ),
+        (
+            serde_json::json!(
+                (0..17)
+                    .map(|i| serde_json::json!({ "name": format!("p{i}"), "at": i }))
+                    .collect::<Vec<_>>()
+            ),
+            "at most 16 phases",
+        ),
+    ] {
+        let error = bad(phases.clone());
+        assert!(error.contains(why), "{phases}: {error}");
+    }
+    // A phase's world cue the World lacks fails the load.
+    let (world, _) = rig(None);
+    let calendar = phased(
+        1.0,
+        &serde_json::json!([{ "name": "night", "at": 20, "cue": "bell" }]),
+    );
+    let missing = check_calendar(&calendar, &world).unwrap_err();
+    assert_eq!(
+        (missing.field.as_str(), missing.id.as_str()),
+        ("phases.0.cue", "bell")
+    );
+}

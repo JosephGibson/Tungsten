@@ -1,0 +1,9 @@
+[
+  {
+    "flag": {
+      "name": "night",
+      "set": false,
+      "target": "game"
+    }
+  }
+]

@@ -1691,3 +1691,33 @@ fn a_cellar_door_takes_the_walker_down_and_back() {
         assert_eq!(drawn_at(&harness, again), Vec2::new(120.0, 40.0), "dt {dt}");
     }
 }
+
+/// 8.1's third plan: the vale's night, a phase whose world cue rings the
+/// bell (a game counter) and sets the game's `night` flag, rings once at
+/// 20:00, once again after a skip across a day, and never at a load.
+#[test]
+fn the_vales_night_rings_the_bell_once_and_sets_its_flag() {
+    use crate::kit::sim::skip;
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        harness.step(1);
+        let bells = |harness: &Harness| harness.world().resource::<Counters>().get("bells");
+        skip(harness.world_mut(), 19 * HOUR + 58 * 60_000, &[]).unwrap();
+        until_world(&mut harness, 20 * HOUR + 30 * 60_000);
+        assert_eq!(bells(&harness), 1, "dt {dt}: once at 20:00");
+        assert!(harness.world().resource::<Flags>().has("night"), "dt {dt}");
+        // A skip to the next night sends the phase it lands in, once.
+        let now = sim_now(&harness);
+        skip(harness.world_mut(), now + 24 * HOUR, &[]).unwrap();
+        harness.step(3);
+        assert_eq!(bells(&harness), 2, "dt {dt}: the landing night's");
+        // A load sends none.
+        let save = tungsten_core::save::capture_world(harness.world()).unwrap();
+        let mut loaded = recipe(GENRE, KitPlugins::set(), dt);
+        loaded.step(1);
+        tungsten_core::save::restore_world(loaded.world_mut(), &save, &(InRoom,)).unwrap();
+        loaded.step(5);
+        assert_eq!(bells(&loaded), 2, "dt {dt}: the load's night is seen");
+        assert_eq!(sim_now(&loaded) / HOUR % 24, 20, "dt {dt}: still the night");
+    }
+}

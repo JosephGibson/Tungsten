@@ -16,5 +16,24 @@
       ],
       "weather": "vale"
     }
+  ],
+  "phases": [
+    {
+      "name": "dawn",
+      "at": 5
+    },
+    {
+      "name": "day",
+      "at": 6
+    },
+    {
+      "name": "dusk",
+      "at": 18
+    },
+    {
+      "name": "night",
+      "at": 20,
+      "cue": "vale_bell"
+    }
   ]
 }

@@ -294,6 +294,11 @@
       "snare_cuts_flesh": {
         "path": "data/interactions/snare_cuts_flesh.json"
       }
+    },
+    "world_cues": {
+      "vale_bell": {
+        "path": "data/world_cues/vale_bell.json"
+      }
     }
   },
   "animations": {

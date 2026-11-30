@@ -20,6 +20,10 @@ pub const SIM_CLOCK: &str = "sim_clock";
 
 /// The data kind and its entry's shape.
 pub(crate) const CALENDAR: &str = "calendar";
+/// A calendar's phase of the day, as a shape (8.1's third plan).
+const CALENDAR_PHASE: &str = "calendar_phase";
+/// The most phases a calendar's day holds.
+const MOST_PHASES: usize = 16;
 const CALENDAR_START: &str = "calendar_start";
 const SEASON: &str = "season";
 const CALENDAR_AMBIENT: &str = "calendar_ambient";
@@ -59,6 +63,64 @@ pub struct Calendar {
     start: CalendarStart,
     seasons: Vec<Season>,
     ambient: Option<CalendarAmbient>,
+    phases: Vec<DayPhase>,
+}
+
+/// A phase of a calendar's day (8.1's third plan): its name, the hour it
+/// begins at and the world cue it plays then, the same every day.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct DayPhase {
+    name: String,
+    at: f32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    cue: Option<String>,
+}
+
+/// A phase's own checks: its name and an hour finite and at least 0, of
+/// `hours` hours when known; the message names the phase's field.
+fn check_phase(phase: &DayPhase, hours: Option<u32>) -> Result<(), String> {
+    if !valid_stat(&phase.name) {
+        return Err(format!(
+            "name: `{}` is not a name (`[a-z][a-z0-9_]*`)",
+            phase.name
+        ));
+    }
+    if !(phase.at.is_finite()
+        && phase.at >= 0.0
+        && hours.is_none_or(|hours| f64::from(phase.at) < f64::from(hours)))
+    {
+        return Err(match hours {
+            Some(hours) => format!("at: {} is outside the day's 0 to {hours} hours", phase.at),
+            None => format!("at: must be finite and >= 0 (got {})", phase.at),
+        });
+    }
+    if phase.cue.as_deref() == Some("") {
+        return Err("cue: an empty ID".to_string());
+    }
+    Ok(())
+}
+
+/// The `calendar_phase` description's round trip: a phase alone, refusing
+/// what its calendar's load refuses of it whatever the calendar.
+fn round_trip_phase(value: serde_json::Value) -> Result<serde_json::Value, String> {
+    let phase: DayPhase = serde_json::from_value(value).map_err(|e| e.to_string())?;
+    check_phase(&phase, None)?;
+    serde_json::to_value(phase).map_err(|e| e.to_string())
+}
+
+/// A phase of the day began (8.1's third plan), the sim's event: sent once
+/// a step whose world time passed into a phase's occurrence the clock had
+/// not yet seen, after [`SIM_CLOCK`] advances it. A skip sends the phase
+/// it lands in, once, at the next step; a load and the clock's start send
+/// none.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct PhaseBegan {
+    /// The phase's index in its calendar ([`Calendar::phase_name`]).
+    pub phase: usize,
+    /// The day its occurrence began on, counted from world time 0.
+    pub day: u64,
 }
 
 /// The ambient light a calendar writes at its daylight's hours: its day's
@@ -146,6 +208,8 @@ struct CalendarDef {
     seasons: Vec<Season>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     ambient: Option<CalendarAmbient>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    phases: Vec<DayPhase>,
 }
 
 fn default_ratio() -> f64 {
@@ -287,6 +351,26 @@ impl TryFrom<CalendarDef> for Calendar {
                 start.hour, def.hours_per_day
             ));
         }
+        if def.phases.len() > MOST_PHASES {
+            return Err(format!(
+                "phases: a day holds at most {MOST_PHASES} phases (got {})",
+                def.phases.len()
+            ));
+        }
+        for (i, phase) in def.phases.iter().enumerate() {
+            check_phase(phase, Some(def.hours_per_day)).map_err(|e| format!("phases.{i}.{e}"))?;
+            if def.phases[..i].iter().any(|other| other.name == phase.name) {
+                return Err(format!("phases.{i}.name: `{}` comes twice", phase.name));
+            }
+            if let Some(before) = i.checked_sub(1).map(|j| &def.phases[j])
+                && phase.at <= before.at
+            {
+                return Err(format!(
+                    "phases.{i}.at: {} comes at or before `{}`'s {}; the phases rise through the day",
+                    phase.at, before.name, before.at
+                ));
+            }
+        }
         let mut seasons = def.seasons;
         for season in &mut seasons {
             season.tag = format!("season.{}", season.name);
@@ -298,6 +382,7 @@ impl TryFrom<CalendarDef> for Calendar {
             start,
             seasons,
             ambient: def.ambient,
+            phases: def.phases,
         })
     }
 }
@@ -311,6 +396,7 @@ impl From<Calendar> for CalendarDef {
             start: calendar.start,
             seasons: calendar.seasons,
             ambient: calendar.ambient,
+            phases: calendar.phases,
         }
     }
 }
@@ -336,6 +422,7 @@ impl Default for Calendar {
                 tag: "season.year".to_string(),
             }],
             ambient: None,
+            phases: Vec::new(),
         }
     }
 }
@@ -439,6 +526,50 @@ impl Calendar {
         self.ambient.as_ref()
     }
 
+    /// Each phase of its day, by its name and the hour it begins at, in
+    /// order (8.1's third plan).
+    pub fn phases(&self) -> impl Iterator<Item = (&str, f32)> {
+        self.phases
+            .iter()
+            .map(|phase| (phase.name.as_str(), phase.at))
+    }
+
+    /// The name of the phase at index `phase`.
+    #[must_use]
+    pub fn phase_name(&self, phase: usize) -> Option<&str> {
+        self.phases.get(phase).map(|phase| phase.name.as_str())
+    }
+
+    /// The phase at world time `at` (8.1's third plan) and the world time
+    /// its occurrence began: the last whose hour has passed that day, else
+    /// the day's last, begun the day before; `None` for a calendar with no
+    /// phases.
+    #[must_use]
+    pub fn phase_at(&self, at: u64) -> Option<(usize, u64)> {
+        let last = self.phases.len().checked_sub(1)?;
+        let day_ms = self.day_ms().max(1);
+        let day_start = at - at % day_ms;
+        let begins = |phase: &DayPhase| (f64::from(phase.at) * MS_PER_HOUR).round() as u64;
+        Some(
+            match self
+                .phases
+                .iter()
+                .rposition(|phase| begins(phase) <= at % day_ms)
+            {
+                Some(phase) => (phase, day_start + begins(&self.phases[phase])),
+                None => (
+                    last,
+                    (day_start + begins(&self.phases[last])).saturating_sub(day_ms),
+                ),
+            },
+        )
+    }
+
+    /// The world cue of the phase at index `phase`, when it plays one.
+    pub(crate) fn phase_cue(&self, phase: usize) -> Option<&str> {
+        self.phases.get(phase)?.cue.as_deref()
+    }
+
     /// Whether it gives a world (redo 8.9): more than one season, or a
     /// season's temperature, day, daylight or weather, or an ambient light.
     /// Its holders then take every world hour and weather period as an
@@ -516,6 +647,9 @@ pub struct SimClock {
     weather: Vec<u8>,
     /// Whether the ambient light last written was the day's; not saved.
     pub(crate) lit: Option<bool>,
+    /// The world time the phase the clock last saw began (8.1's third
+    /// plan); not saved: the start and a restore set it from now.
+    phase_seen: Option<u64>,
     /// Each of the last frames that ran a step: its number, the real time
     /// it began at and the steps run before it; not saved.
     frames: std::collections::VecDeque<(u64, f64, u64)>,
@@ -609,6 +743,7 @@ impl SimClock {
             calendar: Calendar::default(),
             weather: Vec::new(),
             lit: None,
+            phase_seen: None,
             frames: std::collections::VecDeque::new(),
             steps: 0,
             real: 0.0,
@@ -774,15 +909,47 @@ pub(crate) fn sim_clock(world: &mut World) {
     clock.steps += 1;
     clock.real = real;
     clock.step_s = fixed as f32;
-    if clock.started {
+    let began = if clock.started {
         clock.now = clock.now.saturating_add(clock.step_ms);
+        true
     } else {
         clock.now = clock.calendar.start_ms();
         clock.seed = clock.calendar.seed;
         clock.started = true;
-    }
+        clock.phase_seen = clock.calendar.phase_at(clock.now).map(|(_, at)| at);
+        false
+    };
     // The world tier: its weather drawn to now, its ambient light written.
     crate::sim::weather::world_tier(world);
+    if began {
+        phase_tick(world);
+    }
+}
+
+/// A phase whose occurrence the clock has not seen begins: [`PhaseBegan`]
+/// sent and its world cue played at the cue listener's point (8.1's third
+/// plan). Occurrences, not indices, are compared, so a one-phase day sends
+/// its phase each day and a whole day's skip its landing phase.
+fn phase_tick(world: &mut World) {
+    let clock = world.resource_mut::<SimClock>();
+    let Some((phase, at)) = clock.calendar.phase_at(clock.now) else {
+        return;
+    };
+    if clock.phase_seen == Some(at) {
+        return;
+    }
+    clock.phase_seen = Some(at);
+    let day = at / clock.calendar.day_ms().max(1);
+    let cue = clock.calendar.phase_cue(phase).map(str::to_owned);
+    if let Some(queue) = world.get_resource_mut::<tungsten_core::EventQueue<PhaseBegan>>() {
+        queue.send(PhaseBegan { phase, day });
+    }
+    if let Some(cue) = cue {
+        let point = world
+            .get_resource::<crate::CueListener>()
+            .map_or(glam::Vec2::ZERO, crate::CueListener::position);
+        crate::WorldCue::new(cue, point).play(world);
+    }
 }
 
 /// The sim's script probes and actions (redo 8.9).
@@ -828,7 +995,7 @@ pub(crate) fn register_hooks(world: &mut World) {
     if !has(world, SIM_TIME) {
         world.add_script_probe(
             SIM_TIME,
-            "World time: `{now, year, season, day, hour, speed}`, `now` in world milliseconds, `speed` the speed reached; null before the clock starts.",
+            "World time: `{now, year, season, day, hour, speed, phase}`, `now` in world milliseconds, `speed` the speed reached, `phase` the day's phase or null; null before the clock starts.",
             |world, _| {
                 let Some(clock) = world.get_resource::<SimClock>().filter(|clock| clock.started) else {
                     return Ok(Value::Null);
@@ -841,6 +1008,10 @@ pub(crate) fn register_hooks(world: &mut World) {
                     "day": at.day,
                     "hour": at.hour,
                     "speed": clock.speed_reached(),
+                    "phase": clock
+                        .calendar
+                        .phase_at(clock.now)
+                        .and_then(|(phase, _)| clock.calendar.phase_name(phase)),
                 }))
             },
         );
@@ -930,12 +1101,29 @@ pub(crate) fn reattach_calendar(world: &mut World) {
     if let Some(clock) = world.get_resource_mut::<SimClock>() {
         clock.calendar = calendar;
         clock.lit = None;
+        // A load sends no phase: the one at its time is seen.
+        clock.phase_seen = clock.calendar.phase_at(clock.now).map(|(_, at)| at);
     }
 }
 
 /// A calendar's load check: each season's `day` curve and `weather` entry
-/// there, every season's weather of one period.
+/// there, every season's weather of one period, each phase's world cue
+/// there.
 fn check_calendar(calendar: &Calendar, world: &World) -> Result<(), MissingAsset> {
+    for (i, phase) in calendar.phases.iter().enumerate() {
+        if let Some(cue) = &phase.cue
+            && !world.get_resource::<DataRegistry>().is_some_and(|data| {
+                data.get::<crate::react::world_cues::WorldCueActions>(cue)
+                    .is_some()
+            })
+        {
+            return Err(MissingAsset::new(
+                format!("phases.{i}.cue"),
+                crate::react::world_cues::WORLD_CUES,
+                cue.as_str(),
+            ));
+        }
+    }
     let mut period: Option<(usize, f32)> = None;
     for (i, season) in calendar.seasons.iter().enumerate() {
         if let Some(day) = &season.day {
@@ -1034,8 +1222,46 @@ pub(crate) fn register_calendar(world: &mut World) {
             )
             .default("null"),
         )
+        .field(
+            FieldDescription::new(
+                "phases",
+                FieldType::List(Box::new(FieldType::Shape(CALENDAR_PHASE))),
+                "1 to 16 phases of the day, the same every day, their hours rising: each begins a `PhaseBegan` event and its world cue at the cue listener (8.1's third plan); none when left out",
+            )
+            .default("null"),
+        )
         .sample(r#"{ "seasons": [{ "name": "thaw", "days": 15 }] }"#)
         .roundtrip(round_trip::<Calendar>),
+    );
+    describe_shape(
+        world,
+        ComponentDescription::new(
+            CALENDAR_PHASE,
+            "A phase of a calendar's day: its name, the hour it begins at and the world cue it plays then.",
+        )
+        .field(FieldDescription::new(
+            "name",
+            FieldType::Text,
+            "`[a-z][a-z0-9_]*`, once a calendar",
+        ))
+        .field(FieldDescription::new(
+            "at",
+            FieldType::F32 {
+                min: Bound::Inclusive(0.0),
+                max: Bound::Open,
+            },
+            "the hour it begins, under the calendar's `hours_per_day`, after the phase before it",
+        ))
+        .field(
+            FieldDescription::new(
+                "cue",
+                FieldType::Data(crate::react::world_cues::WORLD_CUES),
+                "a `world_cues` entry played at the cue listener as it begins; the load checks it",
+            )
+            .default("null"),
+        )
+        .sample(r#"{ "name": "night", "at": 20 }"#)
+        .roundtrip(round_trip_phase),
     );
     describe_shape(
         world,

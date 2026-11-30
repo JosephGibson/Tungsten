@@ -1,0 +1,15 @@
+[
+  {
+    "counter": {
+      "name": "bells",
+      "add": 1,
+      "target": "game"
+    }
+  },
+  {
+    "flag": {
+      "name": "night",
+      "target": "game"
+    }
+  }
+]

@@ -16,5 +16,16 @@
       ],
       "weather": "wastes"
     }
+  ],
+  "phases": [
+    {
+      "name": "dawn",
+      "at": 6,
+      "cue": "wastes_dawn"
+    },
+    {
+      "name": "dusk",
+      "at": 18
+    }
   ]
 }

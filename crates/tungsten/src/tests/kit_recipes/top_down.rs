@@ -4082,3 +4082,32 @@ fn a_hatch_drops_the_scout_into_the_bunker() {
         );
     }
 }
+
+/// 8.1's third plan: dawn in the wastes, a phase whose world cue clears
+/// the game's `night` flag, a skip to the morning landing in it.
+#[test]
+fn dawn_in_the_wastes_clears_the_night_flag() {
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        harness.step(1);
+        harness
+            .world_mut()
+            .resource_mut::<crate::kit::Flags>()
+            .set("night", true);
+        let now = sim_now(&harness);
+        // 21:00 to 05:50, then the steps across 06:00.
+        skip(harness.world_mut(), now + 8 * HOUR + 50 * 60_000, &[]).unwrap();
+        harness.step(2);
+        assert!(
+            harness.world().resource::<crate::kit::Flags>().has("night"),
+            "dt {dt}: still night at 05:5x"
+        );
+        while sim_now(&harness) < now + 9 * HOUR + 5 * 60_000 {
+            harness.step(1);
+        }
+        assert!(
+            !harness.world().resource::<crate::kit::Flags>().has("night"),
+            "dt {dt}: dawn cleared it"
+        );
+    }
+}

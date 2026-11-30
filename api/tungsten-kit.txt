@@ -4629,6 +4629,9 @@ impl tungsten_kit::sim::Calendar
 pub fn tungsten_kit::sim::Calendar::day_ms(&self) -> u64
 pub fn tungsten_kit::sim::Calendar::has_world(&self) -> bool
 pub fn tungsten_kit::sim::Calendar::hours_per_day(&self) -> u32
+pub fn tungsten_kit::sim::Calendar::phase_at(&self, u64) -> core::option::Option<(usize, u64)>
+pub fn tungsten_kit::sim::Calendar::phase_name(&self, usize) -> core::option::Option<&str>
+pub fn tungsten_kit::sim::Calendar::phases(&self) -> impl core::iter::traits::iterator::Iterator<Item = (&str, f32)>
 pub fn tungsten_kit::sim::Calendar::ratio(&self) -> f64
 pub fn tungsten_kit::sim::Calendar::read(&self, u64) -> tungsten_kit::sim::CalendarTime
 pub fn tungsten_kit::sim::Calendar::season_name(&self, usize) -> core::option::Option<&str>
@@ -4743,6 +4746,25 @@ impl core::marker::Unpin for tungsten_kit::sim::InputRecord
 impl core::marker::UnsafeUnpin for tungsten_kit::sim::InputRecord
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::sim::InputRecord
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::sim::InputRecord
+#[non_exhaustive] pub struct tungsten_kit::sim::PhaseBegan
+pub tungsten_kit::sim::PhaseBegan::day: u64
+pub tungsten_kit::sim::PhaseBegan::phase: usize
+impl core::clone::Clone for tungsten_kit::sim::PhaseBegan
+pub fn tungsten_kit::sim::PhaseBegan::clone(&self) -> tungsten_kit::sim::PhaseBegan
+impl core::cmp::Eq for tungsten_kit::sim::PhaseBegan
+impl core::cmp::PartialEq for tungsten_kit::sim::PhaseBegan
+pub fn tungsten_kit::sim::PhaseBegan::eq(&self, &tungsten_kit::sim::PhaseBegan) -> bool
+impl core::fmt::Debug for tungsten_kit::sim::PhaseBegan
+pub fn tungsten_kit::sim::PhaseBegan::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for tungsten_kit::sim::PhaseBegan
+impl core::marker::StructuralPartialEq for tungsten_kit::sim::PhaseBegan
+impl core::marker::Freeze for tungsten_kit::sim::PhaseBegan
+impl core::marker::Send for tungsten_kit::sim::PhaseBegan
+impl core::marker::Sync for tungsten_kit::sim::PhaseBegan
+impl core::marker::Unpin for tungsten_kit::sim::PhaseBegan
+impl core::marker::UnsafeUnpin for tungsten_kit::sim::PhaseBegan
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::sim::PhaseBegan
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::sim::PhaseBegan
 #[non_exhaustive] pub struct tungsten_kit::sim::RateRecord
 pub tungsten_kit::sim::RateRecord::at: u64
 pub tungsten_kit::sim::RateRecord::bands: alloc::vec::Vec<tungsten_kit::sim::BandAhead>
