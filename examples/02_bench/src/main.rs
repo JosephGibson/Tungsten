@@ -13,10 +13,12 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod areas;
 mod blast;
 mod boot;
 mod churn;
 mod counters;
+mod cutscene;
 mod ecs;
 mod r#gen;
 mod generate;
@@ -60,6 +62,8 @@ const BENCHES: &[&Bench] = &[
     &blast::BENCH,
     &story::BENCH,
     &items::BENCH,
+    &areas::BENCH,
+    &cutscene::BENCH,
 ];
 
 fn main() -> anyhow::Result<()> {
