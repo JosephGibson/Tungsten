@@ -645,8 +645,11 @@ pub fn promote(world: &mut World, key: &str, room: &str) -> Result<Entity, Resid
     if let Some(at) = at {
         teleport(world, entity, at);
     }
-    // Its navigator goes after its place, where it stands.
-    if let Some(belongs) = belongs(world, key, now).filter(|belongs| belongs.room == room) {
+    // Its navigator goes after its place, where it stands; one without a
+    // navigator reads no schedule here.
+    if world.has::<Navigator>(entity)
+        && let Some(belongs) = belongs(world, key, now).filter(|belongs| belongs.room == room)
+    {
         walk_to(world, entity, &belongs);
     }
     if let Some(hook) = world
