@@ -5141,6 +5141,7 @@ Out: 3D models, staggered and hexagonal maps, height in physics, cached chunks a
 - Not landed: smart objects, utility scoring, behaviours, squads and the cover query (8.2's second plan); weapons, hit-stop and payloads (8.2's third).
 
 ## D-323 — NPC behaviour (8.14): movement patterns and encounters, the player's with NPCs and NPCs' with each other, at scale; context steering, one neighbour index and a level of detail for any game's AI
+**Amended by D-324:** the order only; 8.15, the workflow health pass, runs before 8.2's second plan; the rest stands.
 **Date:** 2026-11-30
 **Decision:** Phase 8 gains a step, numbered after 8.13 so the cited numbers hold, run after 8.2 and before 8.9's second part as two large plans, each written when the one before it closes, each with one critique round at xhigh:
 - **Crowds and patterns.** One neighbour index a step over every agent's `Position`, bodiless movers included, in a fixed order, which avoidance, flocking, surround, perception's sharing and hearing and partner searches read in place of their scans. A level of detail for any game's AI: think rate and steering detail by distance to the view, and choices, repaths and looks through one queue under a step cap, which 8.9's second part's tiers build on. Context steering, interest and danger over a fixed set of directions, is the one way movement composes, so a pattern (pursue and evade with a lead, wander, keep range, strafe, surround, flee, follow, flock, queue) is data; formations and surround slots are reserved about an anchor or a target; influence maps sit on 8.2's grids. Each agent's steer is computed from the step's snapshot and mapped on `D-311`'s workers, equal to the serial run bit for bit.
@@ -5161,4 +5162,31 @@ Context steering suits 2D, composes patterns as data and stays exact on the work
 - Amends `D-321` as its marker line says.
 - The redo's order from here: 8.2; 8.14; 8.9's second part; 8.7; 8.12; 8.13; then 8.3, 8.10, 8.11, 8.4, 8.5 and 8.6.
 - Its kit items enter §5.3's admission rule on this entry. 8.2's second plan's squads read hostility by tag filters until 8.14's stance; 8.9's second part's tiers stand on its level of detail and index; 8.6 adds a task on each of its sketches; 8.10 and 8.11 take its kit systems.
+- 1.0 moves later by the step.
+
+## D-324 — Workflow health (8.15, H3): smaller session contexts, a faster edit-and-test loop and fresh-context checks, each change measured against a transcript baseline
+**Date:** 2026-11-30
+**Decision:** Phase 8 gains a step, numbered after 8.14 so the cited numbers hold, run next: after 8.2's first plan and before its second, as one large plan with one critique round at xhigh, within 8 % of the weekly meter. It is the redo's H3 (§4), on how sessions run, not on engine code:
+- **Baseline first.** From the transcripts, its scripts kept under `perf-runs/`: the first turn's context, the weighted token mix and the share spent on turns past 300k of context, output per plan and run session, H1's bookkeeping share; `just check`'s wall time and an edit-to-test loop's; `/usage`'s attribution and `/context`'s breakdown.
+- **The fixed context.** claude.ai connectors off for the repository (`disableClaudeAiConnectors`); skills no Tungsten session uses off or listed by name only (`skillOverrides`, `disableBundledSkills`, `/skill-doctor`'s report); `MEMORY.md` under a byte cap with its hubs pruned; the always-loaded files read for overlap.
+- **The growing context.** A compaction window set from the measured cost and a quality check (`autoCompactWindow`); a PreCompact hook that keeps the plan, the step and the failing tests; heavy reads, test runs and audits in subagents; a status line with the context and the weekly meter; `subagentPromptCacheTtl` tried on a long build.
+- **Speed.** `just check` and `just test` on cargo-nextest, doctests kept, on a measured win; cargo-hakari measured on back-to-back example builds; the `claude` on `PATH` updated to the extension's version.
+- **Quality.** The rust-analyzer LSP plugin, on its own target directory, measured on a run's edit loop; a hook formatting edited Rust files; a Stop hook or `/goal` with a fast check for headless chains; `/code-review` of each step's diff by a fresh-context reviewer before its close; the six project skills evaluated against a no-skill baseline; cargo-insta and cargo-mutants each tried on one kit module, kept only for a gap found.
+
+Each change lands with its number or is declined with its reason. Out: the tiers (`D-237`); engine and kit code; a new runtime dependency; CI beyond informational (`D-070`); the template's shipped guidance (`D-312`, 8.5); sccache, the Cranelift backend and the parallel front end (no gain on incremental builds, or nightly only).
+
+**Why:** The owner's request of 2026-11-30 (the redo's §2): a health pass on the Claude Code workflow for speed, smaller contexts and better work, with a research pass on practices and tools not yet used. H1 and H2 cut bookkeeping; nothing since has measured what a session's context costs. The survey that day found:
+- every session opens at about 58k tokens of context before its prompt does anything (the median first turn of the 39 newest sessions);
+- over the last seven days (150 transcripts, subagents included, at API price weights), cache reads were 78.5 % of the weighted cost, and reads on turns past 300k of context 58.6 %; 19 of the 39 sessions peaked past 300k and 12 past 600k;
+- the session prompt carries five research and document connectors and about 25 skills no Tungsten session uses, and `MEMORY.md`, loaded each session, is 16 KB over 268 notes;
+- `just check` and `just test` run `cargo test` though cargo-nextest is installed (`justfile:26`);
+- the `claude` on `PATH`, which the headless chains and `D-291`'s evaluations launch, is 2.1.110, while the extension is 2.1.332;
+- rust-analyzer is installed and not wired in, and the only hooks are PreToolUse (`rtk` and the push guard).
+
+The levers are settings and habits the current Claude Code documents (the redo's §4, H3), so the step checks them against the day's docs rather than researching further. It runs next because each later plan pays the cost it cuts.
+
+**Consequences:**
+- Amends `D-323` as its marker line says.
+- The redo's order from here: 8.15; 8.2's second and third plans; 8.14; 8.9's second part; 8.7; 8.12; 8.13; then 8.3, 8.10, 8.11, 8.4, 8.5 and 8.6.
+- Its baseline is retaken on 8.2's second plan, the first under it. `ROADMAP.md`'s Later row on agent memory outside H2's hubs joins it.
 - 1.0 moves later by the step.
