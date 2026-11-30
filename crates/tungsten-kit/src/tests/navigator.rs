@@ -681,3 +681,152 @@ fn a_loaded_navigator_keeps_its_goal_and_its_arrival() {
     assert_eq!(routed["stop"], json!(2));
     assert_eq!(serde_json::from_value::<Navigator>(routed).unwrap().stop, 2);
 }
+
+/// The lane and the smithy, apart: the lane's `gate` linked to the
+/// smithy's `door` and back, the smithy's `hearth`.
+fn lane_and_smithy(world: &mut World, lane: &[&str]) {
+    room(
+        world,
+        "lane",
+        lane,
+        &json!([
+            { "id": "lamp", "point": [2, 2] },
+            { "id": "gate", "point": [11, 3], "to": "smithy.door" }
+        ]),
+        Vec2::ZERO,
+    );
+    room(
+        world,
+        "smithy",
+        &["........"; 6],
+        &json!([
+            { "id": "door", "point": [0, 3], "to": "lane.gate" },
+            { "id": "hearth", "point": [5, 2] }
+        ]),
+        Vec2::new(400.0, 0.0),
+    );
+}
+
+#[test]
+fn a_place_in_another_room_walks_to_the_door_that_leads_there() {
+    // In the lane, the smithy's hearth resolves to the lane's gate: the
+    // walker arrives there, its door the smithy's, and goes no further;
+    // set in the smithy, it walks on to the hearth.
+    let (mut world, mut schedule) = rig();
+    lane_and_smithy(&mut world, &["............"; 6]);
+    let walker = walker(
+        &mut world,
+        Vec2::new(40.0, 40.0),
+        Navigator::new(NavGoal::place("smithy.hearth")),
+    );
+    until(&mut world, &mut schedule, 600, |world| {
+        nav(world, walker).arrived()
+    })
+    .unwrap();
+    let gate = Vec2::new(176.0, 48.0);
+    assert!(at(&world, walker).distance(gate) <= 4.0);
+    assert_eq!(nav(&world, walker).door(), Some("smithy.door"));
+    assert_eq!(arrivals(&world, walker), [gate]);
+    let stood = at(&world, walker);
+    steps(&mut world, &mut schedule, 60);
+    assert_eq!(at(&world, walker), stood, "crossing is the game's");
+    // The game crosses it: in the smithy, the hearth itself.
+    world.get_mut::<Position>(walker).unwrap().0 = Vec2::new(408.0, 56.0);
+    until(&mut world, &mut schedule, 600, |world| {
+        nav(world, walker).arrived() && nav(world, walker).door().is_none()
+    })
+    .unwrap();
+    let hearth = Vec2::new(480.0, 32.0);
+    assert!(at(&world, walker).distance(hearth) <= 4.0);
+    assert_eq!(arrivals(&world, walker), [gate, hearth]);
+}
+
+#[test]
+fn door_links_route_over_two_rooms() {
+    // The keep lies two rooms on, through the yard: the hall's first hop
+    // toward it, of its two gates into the yard the lower ID, `back_gate`.
+    let (mut world, mut schedule) = rig();
+    room(
+        &mut world,
+        "hall",
+        &["............"; 6],
+        &json!([
+            { "id": "east_gate", "point": [11, 3], "to": "yard.west" },
+            { "id": "back_gate", "point": [6, 5], "to": "yard.north" }
+        ]),
+        Vec2::ZERO,
+    );
+    room(
+        &mut world,
+        "yard",
+        &["........"; 6],
+        &json!([
+            { "id": "west", "point": [0, 3], "to": "hall.east_gate" },
+            { "id": "north", "point": [4, 0], "to": "hall.back_gate" },
+            { "id": "south", "point": [4, 5], "to": "keep.door" }
+        ]),
+        Vec2::new(400.0, 0.0),
+    );
+    room(
+        &mut world,
+        "keep",
+        &["........"; 6],
+        &json!([
+            { "id": "door", "point": [4, 0], "to": "yard.south" },
+            { "id": "throne", "point": [4, 4] }
+        ]),
+        Vec2::new(400.0, 200.0),
+    );
+    let walker = walker(
+        &mut world,
+        Vec2::new(40.0, 40.0),
+        Navigator::new(NavGoal::place("keep.throne")),
+    );
+    until(&mut world, &mut schedule, 600, |world| {
+        nav(world, walker).arrived()
+    })
+    .unwrap();
+    assert!(at(&world, walker).distance(Vec2::new(96.0, 80.0)) <= 4.0);
+    assert_eq!(nav(&world, walker).door(), Some("yard.north"));
+    // With no chain to it, a room's place does not resolve.
+    navigate(&mut world, walker, NavGoal::place("cellar.cask"));
+    steps(&mut world, &mut schedule, 3);
+    assert_eq!(nav(&world, walker).goal_point(), None);
+}
+
+#[test]
+fn a_shut_door_on_the_door_place_gives_no_door_arrival() {
+    // A shut door covers the lane's gate: the path ends beside it, near,
+    // with no arrival and no door; opened, the grid's change searches
+    // again and it arrives at the gate.
+    let (mut world, mut schedule) = rig();
+    lane_and_smithy(&mut world, &["............"; 6]);
+    let shutter = world.spawn_with(RigidBodyBundle::r#static(
+        Position(Vec2::new(176.0, 48.0)),
+        Collider::aabb(Vec2::splat(16.0)),
+    ));
+    world.insert(
+        shutter,
+        crate::nav::door::Door::new(crate::story::condition::Condition::flag("open")),
+    );
+    let walker = walker(
+        &mut world,
+        Vec2::new(40.0, 40.0),
+        Navigator::new(NavGoal::place("smithy.hearth")),
+    );
+    steps(&mut world, &mut schedule, 300);
+    let navigator = nav(&world, walker);
+    assert_eq!(navigator.walk.path.as_ref().unwrap().end(), NavEnd::Near);
+    assert!(!navigator.arrived() && !navigator.reachable());
+    assert_eq!(navigator.door(), None);
+    assert!(arrivals(&world, walker).is_empty());
+    let searched = searches(&world);
+    world.insert(shutter, crate::react::counters::Flags::new().with("open"));
+    steps(&mut world, &mut schedule, 2);
+    assert_eq!(searches(&world), searched + 1);
+    until(&mut world, &mut schedule, 600, |world| {
+        nav(world, walker).arrived()
+    })
+    .unwrap();
+    assert_eq!(nav(&world, walker).door(), Some("smithy.door"));
+}

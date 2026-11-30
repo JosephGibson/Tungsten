@@ -56,7 +56,7 @@ The conventions every surface shares:
 - A layer is drawn (`render`, the default) or collided with (`collision`); terrain that does both paints into one of each, as `floor` does above. A collision layer alone draws nothing.
 - Terrain is `shapes` painted in order into the layers each names, then each layer's `cells`, overrides keyed `"<col>,<row>"` that name a tile or `null` for empty.
 - An object's `set` overrides its prefab's components by dotted path: `"set": { "health.max": 50 }`.
-- A place is a `point`, a `rect` or a `route`; a point's or an area's `to` links it to `<room>.<place>`. A route's stops are points too: the level rules read a top-down mover's stop as the cell it falls in, and a platformer mover's as its body's centre, on the first row it can stand on within 2 cells under it.
+- A place is a `point`, a `rect` or a `route`; a point's or an area's `to` links it to `<room>.<place>`. A navigator after a place in another room reads the links: it walks to its own room's place linked toward that room (the shortest chain over at most 8 rooms), where `Navigator::door` names the `to` and a walking resident leaves. A route's stops are points too: the level rules read a top-down mover's stop as the cell it falls in, and a platformer mover's as its body's centre, on the first row it can stand on within 2 cells under it.
 
 `tungsten schema room` and `tungsten schema tileset` print each format's JSON Schema, every field with its description.
 

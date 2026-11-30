@@ -7,7 +7,7 @@ use std::collections::HashSet;
 use glam::Vec2;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Value, json};
-use tungsten_core::assets::room::{PlaceShape, RoomRegistry};
+use tungsten_core::assets::room::{CompiledPlace, PlaceShape, RoomRegistry};
 use tungsten_core::physics::{Collider, Position, RigidBody, SpatialFilter};
 use tungsten_core::script::ScriptHooks;
 use tungsten_core::{
@@ -19,7 +19,7 @@ use super::door::{DOOR, Door, describe_door, pass_doors};
 use super::grid::{DoorBox, NavBudget, NavGrids, Sight};
 use super::search::{NavEnd, NavPath};
 use crate::foundation::describe::{
-    Bound, ComponentDescription, FieldDescription, FieldType, SHOOTER, TOP_DOWN, describe,
+    Bound, ComponentDescription, FieldDescription, FieldType, RPG, SHOOTER, TOP_DOWN, describe,
     describe_shape, round_trip,
 };
 use crate::foundation::inspect::{point, register_rows};
@@ -373,6 +373,11 @@ struct Walk {
     stale: bool,
     /// The goal that resolved at its last step: its index and point.
     goal: Option<(usize, Vec2)>,
+    /// That goal is a door link's hop: a place of its own room whose `to`
+    /// leads toward the goal's room.
+    hop: bool,
+    /// The hop's `to`, kept while it stands.
+    hop_to: Option<String>,
     /// Its last search reached its goal, or beside it.
     reachable: bool,
     /// It wrote its stop.
@@ -516,6 +521,19 @@ impl Navigator {
     #[must_use]
     pub fn goal_point(&self) -> Option<Vec2> {
         self.walk.goal.map(|(_, at)| at)
+    }
+
+    /// The `to` of the door place it has arrived at, `"<room>.<place>"`,
+    /// while it stands there: a place goal in another room walks it to the
+    /// place of its own room linked toward that room, and crossing is the
+    /// game's or the residents'. `None` while it has not arrived at one.
+    #[must_use]
+    pub fn door(&self) -> Option<&str> {
+        if self.arrived && self.walk.hop {
+            self.walk.hop_to.as_deref()
+        } else {
+            None
+        }
     }
 
     /// Its goals replaced by `goal`, its arrival and its path cleared.
@@ -833,6 +851,7 @@ fn describe_navigator(world: &mut World) {
             .default("true"),
         )
         .genre(TOP_DOWN)
+        .genre(RPG)
         .genre(SHOOTER)
         .sample(r#"{ "goals": [{ "point": [64, 32] }] }"#)
         .roundtrip(round_trip::<NavigatorDef>),
@@ -1018,13 +1037,25 @@ impl Runner {
             return;
         };
         let resolved = self.resolve(world, navigator, entity, centre);
+        // The hop's `to`, copied only when it changes.
+        let hop_to = match resolved.and_then(|resolved| resolved.hop) {
+            Some(to) if navigator.walk.hop_to.as_deref() != Some(to) => Some(Some(to.to_owned())),
+            Some(_) => None,
+            None => Some(None),
+        };
+        let resolved =
+            resolved.map(|resolved| (resolved.index, resolved.point, resolved.hop.is_some()));
         let navigator = world.get_mut::<Navigator>(entity).unwrap();
         let stop = navigator.stop;
         let (repath, pass) = (navigator.repath, navigator.pass());
         let walk = &mut navigator.walk;
-        walk.goal = resolved;
+        if let Some(hop_to) = hop_to {
+            walk.hop_to = hop_to;
+        }
+        walk.goal = resolved.map(|(index, at, _)| (index, at));
+        walk.hop = resolved.is_some_and(|(_, _, hop)| hop);
         walk.since += dt;
-        let Some((index, at)) = resolved else {
+        let Some((index, at, _)) = resolved else {
             return;
         };
         let mut redo = walk.redo || !walk.searched;
@@ -1055,9 +1086,13 @@ impl Runner {
                         {
                             redo = true;
                             walk.stale = true;
-                        } else if path.end() == NavEnd::Unreachable
+                        } else if !arrives_by(path.end(), walk.hop)
+                            && path.end() != NavEnd::Bounded
                             && at_end(path, walk.next, centre, pass)
                         {
+                            // Standing at an end that does not arrive: an
+                            // unreachable one, or a hop's door place it
+                            // cannot stand on.
                             redo = true;
                         }
                     }
@@ -1081,28 +1116,31 @@ impl Runner {
     }
 
     /// The first of `navigator`'s goals that resolves for `entity` at
-    /// `centre`: its index and its point.
-    fn resolve(
+    /// `centre`: its index, its point and, for a place in another room, the
+    /// door link's `to` its point is the hop of.
+    fn resolve<'w>(
         &mut self,
-        world: &World,
+        world: &'w World,
         navigator: &Navigator,
         entity: Entity,
         centre: Vec2,
-    ) -> Option<(usize, Vec2)> {
+    ) -> Option<Resolved<'w>> {
         navigator
             .goals
             .iter()
             .enumerate()
             .find_map(|(index, goal)| {
-                let at = match &goal.kind {
-                    GoalKind::Point(at) => Some(*at),
-                    GoalKind::Place(at) => place_point(world, at, navigator.stop, centre),
-                    GoalKind::Target(target) => self
-                        .resolver
-                        .resolve(world, target, entity, centre, Measure::Now)
-                        .map(|(_, at)| at),
-                }?;
-                Some((index, at))
+                let (point, hop) = match &goal.kind {
+                    GoalKind::Point(at) => (*at, None),
+                    GoalKind::Place(at) => place_point(world, at, navigator.stop, centre)?,
+                    GoalKind::Target(target) => {
+                        let (_, at) =
+                            self.resolver
+                                .resolve(world, target, entity, centre, Measure::Now)?;
+                        (at, None)
+                    }
+                };
+                Some(Resolved { index, point, hop })
             })
     }
 
@@ -1150,10 +1188,15 @@ impl Runner {
         let target = points[next];
         let distance = centre.distance(target);
         let end = path.end();
-        let arrives = arrives_by(end);
+        let hop = navigator.walk.hop;
+        let arrives = arrives_by(end, hop);
         let (arrive, pace) = (navigator.arrive, navigator.pace);
         let moved_on = next != navigator.walk.next;
-        let route = place_route(world, navigator);
+        let route = if hop {
+            None
+        } else {
+            place_route(world, navigator)
+        };
         if next == last && arrives && distance <= arrive {
             let navigator = world.get_mut::<Navigator>(entity).unwrap();
             navigator.walk.next = next;
@@ -1172,10 +1215,9 @@ impl Runner {
             stand(world, entity, false);
             return;
         }
-        if next == last && distance <= pass && matches!(end, NavEnd::Bounded | NavEnd::Unreachable)
-        {
-            // The end of a bounded path searches on, an unreachable one's
-            // stands: either way it stops here.
+        if next == last && distance <= pass && !arrives {
+            // The end of a bounded path searches on, one that does not
+            // arrive stands: either way it stops here.
             let navigator = world.get_mut::<Navigator>(entity).unwrap();
             navigator.walk.next = next;
             if !navigator.walk.still {
@@ -1210,9 +1252,19 @@ impl Runner {
 }
 
 /// Whether a path ending `end` arrives: a complete one, or one beside a
-/// goal its box cannot stand on.
-fn arrives_by(end: NavEnd) -> bool {
-    matches!(end, NavEnd::Complete | NavEnd::Near)
+/// goal its box cannot stand on, but for a door link's hop, which arrives
+/// on its own cell alone.
+fn arrives_by(end: NavEnd, hop: bool) -> bool {
+    end == NavEnd::Complete || (end == NavEnd::Near && !hop)
+}
+
+/// A goal resolved: its index, its point and the `to` of the door link its
+/// point is the hop of.
+#[derive(Clone, Copy)]
+struct Resolved<'w> {
+    index: usize,
+    point: Vec2,
+    hop: Option<&'w str>,
 }
 
 /// Whether a navigator at `centre` on `path`, its next waypoint `next`,
@@ -1280,11 +1332,14 @@ fn serve(world: &mut World, grids: &mut NavGrids, budget: NavBudget) {
             }
         });
         let navigator = world.get_mut::<Navigator>(entity).unwrap();
-        let reachable = path.as_ref().is_some_and(|path| arrives_by(path.end()));
+        let hop = navigator.walk.hop;
+        let reachable = path
+            .as_ref()
+            .is_some_and(|path| arrives_by(path.end(), hop));
         // It stays arrived only where the new path would arrive it.
         navigator.arrived = navigator.arrived
             && path.as_ref().is_some_and(|path| {
-                arrives_by(path.end())
+                arrives_by(path.end(), hop)
                     && path.points().last().unwrap().distance(centre) <= navigator.arrive
             });
         let walk = &mut navigator.walk;
@@ -1342,22 +1397,92 @@ fn mover_filter(world: &World, entity: Entity) -> SpatialFilter {
         .map_or_else(SpatialFilter::new, TopDownMover::filter)
 }
 
-/// Place `at`'s point in world px, its route's stop `stop`, while the
-/// navigator at `centre` stands on its room's live placement.
-fn place_point(world: &World, at: &str, stop: u32, centre: Vec2) -> Option<Vec2> {
+/// Place `at`'s point in world px, its route's stop `stop`, for a
+/// navigator at `centre`: on the place's room's live placement, the place
+/// itself; on another room's, the hop toward it ([`first_hop`]) with its
+/// `to`; `None` off every live room or with no way linked.
+fn place_point<'w>(
+    world: &'w World,
+    at: &str,
+    stop: u32,
+    centre: Vec2,
+) -> Option<(Vec2, Option<&'w str>)> {
     let (room, place) = destination(at)?;
     let rooms = world.get_resource::<RoomRegistry>()?;
-    let instance = rooms.live(room).filter(|&live| world.is_alive(live))?;
-    let placed = world.get::<TilemapInstance>(instance)?;
-    let data = world.get_resource::<TilemapRegistry>()?.get(&placed.id)?;
-    data.cell_at(placed.origin, centre)?;
-    let local = match &rooms.place(room, place)?.shape {
+    let (here, origin) = room_under(world, rooms, centre)?;
+    if here == room {
+        let local = match &rooms.place(room, place)?.shape {
+            PlaceShape::Point(point) => *point,
+            PlaceShape::Rect { min, size } => *min + *size * 0.5,
+            PlaceShape::Route(stops) if !stops.is_empty() => stops[stop as usize % stops.len()],
+            _ => return None,
+        };
+        return Some((origin + local, None));
+    }
+    let hop = first_hop(rooms, here, room)?;
+    let local = match &hop.shape {
         PlaceShape::Point(point) => *point,
         PlaceShape::Rect { min, size } => *min + *size * 0.5,
-        PlaceShape::Route(stops) if !stops.is_empty() => stops[stop as usize % stops.len()],
+        PlaceShape::Route(stops) if !stops.is_empty() => stops[0],
         _ => return None,
     };
-    Some(placed.origin + local)
+    Some((origin + local, hop.to.as_deref()))
+}
+
+/// The room whose live placement holds `centre`, with its origin: the
+/// first by ID.
+fn room_under<'w>(world: &World, rooms: &'w RoomRegistry, centre: Vec2) -> Option<(&'w str, Vec2)> {
+    let maps = world.get_resource::<TilemapRegistry>()?;
+    rooms.ids().find_map(|id| {
+        let instance = rooms.live(id).filter(|&live| world.is_alive(live))?;
+        let placed = world.get::<TilemapInstance>(instance)?;
+        maps.get(&placed.id)?.cell_at(placed.origin, centre)?;
+        Some((id, placed.origin))
+    })
+}
+
+/// The rooms a door link's search reaches at most, its own among them.
+const LINKED_ROOMS: usize = 8;
+
+/// The place of room `from` whose `to` leads toward room `goal`: one
+/// naming a place of `goal`, else the first hop of the shortest chain of
+/// rooms linked by `to`, breadth first over at most 8 rooms, ties by place
+/// ID; `None` when no chain reaches it.
+fn first_hop<'w>(rooms: &'w RoomRegistry, from: &str, goal: &str) -> Option<&'w CompiledPlace> {
+    let linked = |place: &'w CompiledPlace| {
+        place
+            .to
+            .as_deref()
+            .and_then(destination)
+            .map(|(room, _)| room)
+    };
+    let mut seen: [&str; LINKED_ROOMS] = [""; LINKED_ROOMS];
+    let mut queue: [(&str, Option<&'w CompiledPlace>); LINKED_ROOMS] = [("", None); LINKED_ROOMS];
+    let (mut known, mut head) = (1, 0);
+    seen[0] = from;
+    queue[0] = (from, None);
+    while head < known {
+        let (room, first) = queue[head];
+        head += 1;
+        let Some(compiled) = rooms.compiled(room) else {
+            continue;
+        };
+        for place in compiled.places.values() {
+            let Some(next) = linked(place) else {
+                continue;
+            };
+            let hop = first.unwrap_or(place);
+            if next == goal {
+                return Some(hop);
+            }
+            if known < LINKED_ROOMS && !seen[..known].contains(&next) {
+                seen[known] = next;
+                queue[known] = (next, Some(hop));
+                known += 1;
+            }
+        }
+    }
+    None
 }
 
 /// The stops of the route `navigator` follows, when its goal at its last

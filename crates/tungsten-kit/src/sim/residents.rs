@@ -33,6 +33,7 @@ use crate::foundation::describe::{
 };
 use crate::foundation::spans::{MS_PER_HOUR, SimState};
 use crate::foundation::stats::valid_stat;
+use crate::nav::navigator::{NavGoal, Navigator, navigate};
 use crate::sim::clock::SimClock;
 use crate::story::travel::destination;
 
@@ -644,6 +645,10 @@ pub fn promote(world: &mut World, key: &str, room: &str) -> Result<Entity, Resid
     if let Some(at) = at {
         teleport(world, entity, at);
     }
+    // Its navigator goes after its place, where it stands.
+    if let Some(belongs) = belongs(world, key, now).filter(|belongs| belongs.room == room) {
+        walk_to(world, entity, &belongs);
+    }
     if let Some(hook) = world
         .get_resource::<ResidentSettings>()
         .and_then(|settings| settings.on_promote)
@@ -697,6 +702,12 @@ fn settle(world: &mut World, now: u64, only: Option<&str>) {
             if only.is_some_and(|only| room.as_deref() != Some(only)) {
                 continue;
             }
+            // One with a navigator walks: to its place in its room, or to
+            // the door toward its block's room, where the tick demotes it.
+            if world.has::<Navigator>(entity) {
+                walk_to(world, entity, &belongs);
+                continue;
+            }
             if room.as_deref() == Some(belongs.room.as_str()) {
                 if let Some(at) = belongs.spot {
                     teleport(world, entity, at);
@@ -735,6 +746,54 @@ fn settle(world: &mut World, now: u64, only: Option<&str>) {
     }
 }
 
+/// `entity`'s navigator sent after `belongs`'s place, unless it already
+/// goes there alone.
+fn walk_to(world: &mut World, entity: Entity, belongs: &Belongs) {
+    let goal = NavGoal::place(format!("{}.{}", belongs.room, belongs.place));
+    if world
+        .get::<Navigator>(entity)
+        .is_some_and(|navigator| navigator.goals() != [goal.clone()])
+    {
+        navigate(world, entity, goal);
+    }
+}
+
+/// Each live resident with a navigator that has arrived at a door while its
+/// block names another room, in key order, demoted there and promoted into
+/// that room when it is loaded: a walk out by the door. Only an arrival at
+/// a door gives one, which a complete path alone gives, so a resident short
+/// of a door it cannot reach stays live. Runs only while a resident and a
+/// navigator are present.
+fn leave_by_doors(world: &mut World, now: u64) {
+    if !(world.has_any::<Resident>() && world.has_any::<Navigator>()) {
+        return;
+    }
+    let mut leaving: Vec<(String, Entity)> = world
+        .query::<(Entity, &Resident, &Navigator)>()
+        .filter(|(_, _, navigator)| navigator.door().is_some())
+        .map(|(entity, resident, _)| (resident.key.clone(), entity))
+        .collect();
+    leaving.sort_by(|a, b| a.0.cmp(&b.0));
+    for (key, entity) in leaving {
+        let Some(belongs) = belongs(world, &key, now) else {
+            continue;
+        };
+        let room = world.get::<Saved>(entity).and_then(Saved::area);
+        if room == Some(belongs.room.as_str()) {
+            continue;
+        }
+        if let Err(err) = demote(world, entity) {
+            log::warn!("residents: `{key}` at its door: {err}");
+            continue;
+        }
+        if room_loaded(world, &belongs.room)
+            && let Err(err) = promote(world, &key, &belongs.room)
+        {
+            log::warn!("residents: `{key}`: {err}");
+        }
+    }
+}
+
 /// The world time the next block of any resident changes at, after `now`.
 fn next_change(world: &World, now: u64) -> u64 {
     let day = day_ms(world);
@@ -758,14 +817,16 @@ fn residents_tick(world: &mut World) {
     else {
         return;
     };
+    let quiet = world
+        .get_resource::<CommandBuffer>()
+        .is_none_or(CommandBuffer::is_empty);
+    if quiet {
+        leave_by_doors(world, now);
+    }
     let due = world
         .get_resource::<Residents>()
         .is_none_or(|residents| residents.next_change.is_none_or(|next| now >= next));
-    if !due
-        || world
-            .get_resource::<CommandBuffer>()
-            .is_some_and(|buffer| !buffer.is_empty())
-    {
+    if !due || !quiet {
         return;
     }
     settle(world, now, None);

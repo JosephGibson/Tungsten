@@ -300,7 +300,7 @@ component navigator: Walks its `top_down_mover` to the first of its goals that r
   field arrive: f32 (>= 0) = 4.0 — world pixels from its path's end within which it arrives; at least half its mover's step
   field repath: f32 (> 0) = 0.5 — seconds at least between searches for a goal that moves
   field on: bool = true — whether it walks; off, it writes a stop once and nothing more
-  genres: top_down, shooter
+  genres: top_down, rpg, shooter
   sample: { "goals": [{ "point": [64, 32] }] }
 component orbit: Places the entity on a circle about a centre, turning at a speed: blades about a wielder, a firebar's ball.
   field center: shape target = null — the circle's centre; the point it is at on its first step when left out

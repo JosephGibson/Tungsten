@@ -161,6 +161,9 @@
     },
     "turn_zone": {
       "path": "prefabs/turn_zone.json"
+    },
+    "lamplighter": {
+      "path": "prefabs/lamplighter.json"
     }
   },
   "data": {
@@ -315,11 +318,17 @@
     "schedules": {
       "ferryman": {
         "path": "data/schedules/ferryman.json"
+      },
+      "lamplighter": {
+        "path": "data/schedules/lamplighter.json"
       }
     },
     "residents": {
       "vale": {
         "path": "data/residents/vale.json"
+      },
+      "lamplit": {
+        "path": "data/residents/lamplit.json"
       }
     },
     "cutscenes": {
@@ -351,6 +360,12 @@
     },
     "inn": {
       "path": "rooms/inn.json"
+    },
+    "lane": {
+      "path": "rooms/lane.json"
+    },
+    "smithy": {
+      "path": "rooms/smithy.json"
     }
   },
   "tilesets": {

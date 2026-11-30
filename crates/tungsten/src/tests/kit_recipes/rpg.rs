@@ -1907,3 +1907,75 @@ fn the_keepers_turn_plays_from_its_zone_and_skips_on_cancel() {
         );
     }
 }
+
+/// 8.2's first plan: the lamplighter, a resident with a navigator, keeps
+/// the lane's lamp by morning; at 14:00 its block names the post across
+/// the pillar and it walks there, a step at a time; at 20:00 its block
+/// names the smithy's hearth, and it walks to the lane's gate, linked to
+/// the smithy's door, and leaves by it, a row while the smithy is unloaded.
+#[test]
+fn the_lamplighter_walks_the_lane_then_leaves_by_its_gate() {
+    use crate::areas::start;
+    use crate::kit::Navigator;
+    use crate::kit::sim::{Resident, Residents, skip};
+    const MINUTE: u64 = 60_000;
+    for dt in DTS {
+        let mut harness = with_areas(dt);
+        harness.step(1);
+        start(harness.world_mut(), "lane").unwrap();
+        let lamplighter = |harness: &Harness| {
+            harness
+                .world()
+                .query::<(Entity, &Resident)>()
+                .find(|(_, resident)| resident.key() == "lamplighter")
+                .map(|(entity, _)| entity)
+        };
+        skip(harness.world_mut(), 13 * HOUR + 50 * MINUTE, &[]).unwrap();
+        harness.step(2);
+        let keeper = lamplighter(&harness).expect("at the lane by day");
+        assert_eq!(
+            body_at(&harness, keeper),
+            Vec2::new(32.0, 32.0),
+            "dt {dt}: the lamp"
+        );
+        // A frame is one step at 1/60 s and two at 1/30, 2 px each.
+        let most = 2.0 * (dt * 60.0).round() + 1e-3;
+        let mut last = body_at(&harness, keeper);
+        let mut frames = 0;
+        loop {
+            harness.step(1);
+            frames += 1;
+            let now = body_at(&harness, keeper);
+            assert!(
+                now.distance(last) <= most,
+                "dt {dt}: walks, {last} to {now}"
+            );
+            last = now;
+            let navigator = harness.world().get::<Navigator>(keeper).unwrap();
+            if sim_now(&harness) > 14 * HOUR && navigator.arrived() {
+                break;
+            }
+            assert!(frames < 600, "dt {dt}: reaches the post");
+        }
+        assert!(
+            last.distance(Vec2::new(144.0, 32.0)) <= 4.0,
+            "dt {dt}: the post"
+        );
+        skip(harness.world_mut(), 19 * HOUR + 50 * MINUTE, &[]).unwrap();
+        harness.step(1);
+        let mut frames = 0;
+        while lamplighter(&harness).is_some() {
+            harness.step(1);
+            frames += 1;
+            assert!(frames < 600, "dt {dt}: leaves by the gate");
+        }
+        assert!(sim_now(&harness) > 20 * HOUR, "dt {dt}");
+        assert!(
+            harness
+                .world()
+                .resource::<Residents>()
+                .is_row("lamplighter"),
+            "dt {dt}: a row while the smithy is unloaded"
+        );
+    }
+}

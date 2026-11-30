@@ -2952,6 +2952,7 @@ impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::NavPlugin
 pub struct tungsten_kit::prelude::Navigator
 impl tungsten_kit::Navigator
 pub fn tungsten_kit::Navigator::arrived(&self) -> bool
+pub fn tungsten_kit::Navigator::door(&self) -> core::option::Option<&str>
 pub fn tungsten_kit::Navigator::goal_point(&self) -> core::option::Option<glam::f32::vec2::Vec2>
 pub fn tungsten_kit::Navigator::goals(&self) -> &[tungsten_kit::NavGoal]
 pub fn tungsten_kit::Navigator::is_on(&self) -> bool
@@ -9883,6 +9884,7 @@ impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::NavPlugin
 pub struct tungsten_kit::Navigator
 impl tungsten_kit::Navigator
 pub fn tungsten_kit::Navigator::arrived(&self) -> bool
+pub fn tungsten_kit::Navigator::door(&self) -> core::option::Option<&str>
 pub fn tungsten_kit::Navigator::goal_point(&self) -> core::option::Option<glam::f32::vec2::Vec2>
 pub fn tungsten_kit::Navigator::goals(&self) -> &[tungsten_kit::NavGoal]
 pub fn tungsten_kit::Navigator::is_on(&self) -> bool

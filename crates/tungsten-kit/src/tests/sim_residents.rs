@@ -420,3 +420,250 @@ fn rows_a_failed_unload_left_return_at_the_next_tick() {
     let (_, room) = ferryman(&world).expect("back at the nets");
     assert_eq!(room.as_deref(), Some("quay"));
 }
+
+/// The lamplighter's day: the yard's lamp 06:00 to 12:00, its post 12:00
+/// to 18:00, the hut's bench 18:00 to 06:00.
+fn lamplighter_day() -> Value {
+    json!({ "blocks": [
+        { "from": 6, "to": 12, "at": "yard.lamp" },
+        { "from": 12, "to": 18, "at": "yard.post" },
+        { "from": 18, "to": 6, "at": "hut.bench" }
+    ] })
+}
+
+/// The walking residents' World: physics, the top-down mover and the
+/// navigators beside the residents, the lamplighter (a kinematic mover
+/// with a navigator) and the keeper (no navigator) by the same day, rooms
+/// `yard` (its lamp, post and a gate linked to the hut's door, `walled`
+/// boxing the gate in) and `hut` (its door and bench).
+fn walk_rig(hour: f32, walled: bool) -> (World, Schedule) {
+    use crate::motion::top_down::TopDownMoverPlugin;
+    use crate::nav::navigator::NavPlugin;
+    use tungsten_core::TilemapRegistry;
+    use tungsten_core::assets::room::Tileset;
+    use tungsten_core::physics::PhysicsPlugin;
+    let mut world = World::new();
+    world.insert_resource(Time::new());
+    world.insert_resource(CommandBuffer::new());
+    world.insert_resource(TilemapRegistry::new());
+    let mut schedule = Schedule::new();
+    PhysicsPlugin.build(&mut schedule, &mut world);
+    TopDownMoverPlugin.build(&mut schedule, &mut world);
+    NavPlugin.build(&mut schedule, &mut world);
+    SimPlugin::new().build(&mut schedule, &mut world);
+    ResidentsPlugin::new().build(&mut schedule, &mut world);
+    schedule.resolve().unwrap();
+    let mut prefabs = PrefabRegistry::new();
+    for (id, value) in [
+        (
+            "lamplighter",
+            json!({ "tag": "lamplighter", "components": {
+                "rigid_body": { "kind": "kinematic", "shape": { "kind": "aabb", "half_extents": [6, 6] } },
+                "top_down_mover": { "speed": 120 },
+                "navigator": { "goals": [{ "place": "yard.lamp" }] } } }),
+        ),
+        ("keeper", json!({ "tag": "keeper" })),
+    ] {
+        prefabs.insert(
+            id.to_owned(),
+            serde_json::from_value::<PrefabData>(value).unwrap(),
+        );
+    }
+    world.insert_resource(prefabs);
+    if !world.has_resource::<RoomRegistry>() {
+        world.insert_resource(RoomRegistry::new());
+    }
+    world.resource_mut::<RoomRegistry>().insert_tileset(
+        "stone",
+        Tileset::from_json(r#"{ "version": 1, "tiles": [{ "sprite": "stone" }] }"#).unwrap(),
+    );
+    let mut cells = serde_json::Map::new();
+    if walled {
+        for (col, row) in [(9, 2), (9, 3), (9, 4), (10, 2), (11, 2), (10, 4), (11, 4)] {
+            cells.insert(format!("{col},{row}"), json!("stone"));
+        }
+    }
+    let yard = json!({ "version": 1, "cell": [16, 16], "size": [12, 6], "tileset": "stone",
+        "layers": [{ "name": "walls", "kind": "collision", "cells": cells }],
+        "places": [
+            { "id": "lamp", "point": [2, 2] },
+            { "id": "post", "point": [6, 4] },
+            { "id": "gate", "rect": [10, 3, 2, 1], "to": "hut.door" }
+        ] });
+    let hut = json!({ "version": 1, "cell": [16, 16], "size": [8, 4],
+        "places": [
+            { "id": "door", "point": [0, 2], "to": "yard.gate" },
+            { "id": "bench", "point": [5, 2] }
+        ] });
+    for (id, room) in [("yard", yard), ("hut", hut)] {
+        world
+            .insert_room(id, Room::from_json(&room.to_string()).unwrap())
+            .unwrap();
+    }
+    let calendar: crate::sim::Calendar = serde_json::from_value(json!({
+        "ratio": 3600, "start": { "hour": hour }, "seasons": [{ "name": "year", "days": 360 }]
+    }))
+    .unwrap();
+    let data = world.resource_mut::<DataRegistry>();
+    data.insert("days", calendar);
+    data.insert(
+        "lamplighter",
+        serde_json::from_value::<DaySchedule>(lamplighter_day()).unwrap(),
+    );
+    data.insert(
+        "lamplit",
+        serde_json::from_value::<ResidentList>(json!({
+            "lamplighter": { "prefab": "lamplighter", "schedule": "lamplighter" },
+            "keeper": { "prefab": "keeper", "schedule": "lamplighter" }
+        }))
+        .unwrap(),
+    );
+    (world, schedule)
+}
+
+fn body(world: &World, entity: Entity) -> Vec2 {
+    world
+        .get::<tungsten_core::physics::Position>(entity)
+        .unwrap()
+        .0
+}
+
+fn navigator(world: &World, entity: Entity) -> &crate::nav::navigator::Navigator {
+    world
+        .get::<crate::nav::navigator::Navigator>(entity)
+        .unwrap()
+}
+
+#[test]
+fn a_resident_walks_to_its_place_in_its_room() {
+    // At noon the lamplighter's block moves from the lamp to the post in
+    // the same yard: it walks there, a step at a time, and arrives.
+    let (mut world, mut schedule) = walk_rig(11.9, false);
+    enter(&mut world, "yard", Vec2::ZERO);
+    frame(&mut world, &mut schedule);
+    frame(&mut world, &mut schedule);
+    let (lamplighter, _) = live(&world, "lamplighter").unwrap();
+    assert_eq!(
+        body(&world, lamplighter),
+        Vec2::new(32.0, 32.0),
+        "at the lamp"
+    );
+    until(&mut world, &mut schedule, 12 * HOUR + MINUTE);
+    let mut last = body(&world, lamplighter);
+    for _ in 0..5 {
+        frame(&mut world, &mut schedule);
+        let now = body(&world, lamplighter);
+        assert!(
+            now.distance(last) <= 2.0 + 1e-3,
+            "walks, never teleports: {last} to {now}"
+        );
+        last = now;
+    }
+    for _ in 0..240 {
+        frame(&mut world, &mut schedule);
+        if navigator(&world, lamplighter).arrived() {
+            break;
+        }
+    }
+    assert!(navigator(&world, lamplighter).arrived());
+    assert!(body(&world, lamplighter).distance(Vec2::new(96.0, 64.0)) <= 4.0);
+    assert_eq!(live(&world, "lamplighter").unwrap().0, lamplighter);
+}
+
+#[test]
+fn a_leaving_resident_walks_to_the_door_and_is_demoted_there() {
+    // At 18:00 its block names the hut's bench: it walks to the yard's
+    // gate, live all the way, is demoted there, and the loaded hut takes
+    // it at the bench.
+    let (mut world, mut schedule) = walk_rig(17.9, false);
+    enter(&mut world, "yard", Vec2::ZERO);
+    enter(&mut world, "hut", Vec2::new(300.0, 0.0));
+    frame(&mut world, &mut schedule);
+    frame(&mut world, &mut schedule);
+    let (lamplighter, _) = live(&world, "lamplighter").unwrap();
+    until(&mut world, &mut schedule, 18 * HOUR + MINUTE);
+    frame(&mut world, &mut schedule);
+    let (walking, room) = live(&world, "lamplighter").expect("live while it walks");
+    assert_eq!((walking, room.as_deref()), (lamplighter, Some("yard")));
+    let mut steps = 0;
+    while live(&world, "lamplighter").is_some_and(|(_, room)| room.as_deref() == Some("yard")) {
+        frame(&mut world, &mut schedule);
+        steps += 1;
+        assert!(steps < 300, "it reaches the gate");
+    }
+    assert!(steps > 20, "it walked, {steps} frames");
+    let (entity, room) = live(&world, "lamplighter").expect("promoted into the hut");
+    assert_eq!(room.as_deref(), Some("hut"));
+    assert_eq!(body(&world, entity), Vec2::new(380.0, 32.0), "at the bench");
+}
+
+#[test]
+fn a_resident_short_of_a_door_it_cannot_reach_stays_live() {
+    // The gate walled in, its path ends unreachable short of it: no door
+    // arrival, and it stays live in the yard.
+    let (mut world, mut schedule) = walk_rig(17.9, true);
+    enter(&mut world, "yard", Vec2::ZERO);
+    frame(&mut world, &mut schedule);
+    frame(&mut world, &mut schedule);
+    until(&mut world, &mut schedule, 20 * HOUR);
+    let (lamplighter, room) = live(&world, "lamplighter").expect("still live");
+    assert_eq!(room.as_deref(), Some("yard"));
+    let navigator = navigator(&world, lamplighter);
+    assert!(!navigator.arrived() && !navigator.reachable());
+    assert_eq!(navigator.door(), None);
+}
+
+#[test]
+fn a_resident_without_a_navigator_is_placed_as_before() {
+    // The keeper keeps the same day with no navigator: placed at its spot
+    // at once at noon, and demoted at once at 18:00.
+    let (mut world, mut schedule) = walk_rig(11.9, false);
+    enter(&mut world, "yard", Vec2::ZERO);
+    frame(&mut world, &mut schedule);
+    frame(&mut world, &mut schedule);
+    let (keeper, _) = live(&world, "keeper").unwrap();
+    assert_eq!(position(&world, keeper), Vec2::new(32.0, 32.0));
+    until(&mut world, &mut schedule, 12 * HOUR + MINUTE);
+    assert_eq!(position(&world, keeper), Vec2::new(96.0, 64.0), "at once");
+    until(&mut world, &mut schedule, 18 * HOUR + MINUTE);
+    frame(&mut world, &mut schedule);
+    assert!(live(&world, "keeper").is_none(), "demoted at once");
+    assert!(
+        live(&world, "lamplighter").is_some(),
+        "the walker still walks"
+    );
+}
+
+#[test]
+fn a_walking_resident_round_trips_through_a_save() {
+    // Saved mid-walk to the gate and loaded: its navigator's saved goal
+    // walks it on, and it leaves by the gate as the uninterrupted one does.
+    let (mut a, mut schedule) = walk_rig(17.9, false);
+    enter(&mut a, "yard", Vec2::ZERO);
+    frame(&mut a, &mut schedule);
+    frame(&mut a, &mut schedule);
+    until(&mut a, &mut schedule, 18 * HOUR + 10 * MINUTE);
+    let (walking, _) = live(&a, "lamplighter").expect("walking");
+    assert_eq!(
+        navigator(&a, walking).goals(),
+        [crate::nav::navigator::NavGoal::place("hut.bench")]
+    );
+    let saved = capture_world(&a).unwrap();
+    let (mut b, mut schedule_b) = walk_rig(18.0 + 10.0 / 60.0, false);
+    enter(&mut b, "yard", Vec2::ZERO);
+    restore_world(&mut b, &saved, &(Spawned,)).unwrap();
+    let (loaded, _) = live(&b, "lamplighter").expect("live after the load");
+    assert_eq!(
+        navigator(&b, loaded).goals(),
+        navigator(&a, walking).goals()
+    );
+    assert_eq!(body(&b, loaded), body(&a, walking));
+    let mut frames = 0;
+    while live(&b, "lamplighter").is_some() {
+        frame(&mut b, &mut schedule_b);
+        frames += 1;
+        assert!(frames < 300, "it leaves by the gate");
+    }
+    let rows: Vec<(&str, bool)> = b.resource::<Residents>().rows().collect();
+    assert!(rows.contains(&("lamplighter", true)), "{rows:?}");
+}

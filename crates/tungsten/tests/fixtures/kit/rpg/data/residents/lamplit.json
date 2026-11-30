@@ -1,0 +1,7 @@
+{
+  "lamplighter": {
+    "prefab": "lamplighter",
+    "schedule": "lamplighter",
+    "home": "smithy.hearth"
+  }
+}
