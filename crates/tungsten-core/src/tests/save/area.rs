@@ -677,6 +677,12 @@ fn a_rooms_objects_restore_by_their_names() {
 /// bats `bat_1` and `bat_2`.
 fn with_rooms() -> World {
     let mut world = world();
+    add_rooms(&mut world);
+    world
+}
+
+/// Rooms `cave` and `den` in `world`, as [`with_rooms`] has them.
+fn add_rooms(world: &mut World) {
     for id in ["cave", "den"] {
         let room = json!({ "version": 1, "cell": [16, 16], "size": [4, 4],
             "objects": [{ "id": "bat_1", "prefab": "bat", "at": [1, 1] },
@@ -688,7 +694,6 @@ fn with_rooms() -> World {
             )
             .unwrap();
     }
-    world
 }
 
 /// The live entity named `name`, if any.
@@ -1044,4 +1049,169 @@ fn an_unload_that_fails_after_its_hooks_leaves_the_room_loaded() {
     crate::save::on_area_unload(&mut world, "queue", note_unload);
     assert_eq!(world.unload_room("cave").unwrap(), 3);
     assert_eq!(targets(&world, holder), []);
+}
+
+// 8.1's third plan: saved entities taken out whole and put back.
+
+#[test]
+fn a_taken_entity_put_in_another_area_keeps_its_id_and_components() {
+    use crate::save::{TakenEntity, put_entity, take_entity};
+    let mut world = with_rooms();
+    world.spawn_room("cave", [0.0, 0.0], &(Scene,)).unwrap();
+    world.spawn_room("den", [100.0, 0.0], &(Scene,)).unwrap();
+    let source = named(&world, "cave.bat_1");
+    let pup = spawn_from(&mut world, source);
+    world.get_mut::<Health>(pup).unwrap().current = 7.0;
+    let id = world.get::<Saved>(pup).unwrap().id();
+    let taken = take_entity(&mut world, pup).unwrap();
+    assert_eq!((taken.id(), taken.prefab()), (id, "bat"));
+    assert!(!world.is_alive(pup), "despawned at once");
+    let out = value(&capture_world(&world).unwrap());
+    assert_eq!(out["areas"]["cave"]["spawns"], json!([]), "out of the save");
+    // A game's own save holds it; put in the den it comes back whole.
+    let held: TakenEntity = serde_json::from_value(serde_json::to_value(&taken).unwrap()).unwrap();
+    assert_eq!(held, taken);
+    let back = put_entity(&mut world, Some("den"), &held, &(Scene,)).unwrap();
+    let saved = world.get::<Saved>(back).unwrap();
+    assert_eq!(
+        (saved.id(), saved.area(), saved.prefab()),
+        (id, Some("den"), Some("bat"))
+    );
+    assert_eq!(world.get::<Health>(back).unwrap().current, 7.0);
+    assert!(world.has::<Scene>(back), "with the spawn's bundle");
+    let again = value(&capture_world(&world).unwrap());
+    let spawns = again["areas"]["den"]["spawns"].as_array().unwrap();
+    assert_eq!(spawns.len(), 1);
+    assert_eq!(spawns[0]["id"], json!(id.0));
+    assert_eq!(spawns[0]["components"]["health"], json!({ "current": 7.0 }));
+}
+
+#[test]
+fn a_taken_entity_migrates_to_the_registrys_versions_when_put() {
+    use crate::save::{TakenEntity, put_entity, take_entity};
+    let mut a = with_rooms();
+    a.spawn_room("cave", [0.0, 0.0], &(Scene,)).unwrap();
+    let source = named(&a, "cave.bat_1");
+    let pup = spawn_from(&mut a, source);
+    a.get_mut::<Health>(pup).unwrap().current = 2.0;
+    let text = serde_json::to_string(&take_entity(&mut a, pup).unwrap()).unwrap();
+
+    // A newer build saves `health` at version 2, ten times the value.
+    let mut b = world_with(SaveOptions::new().version(2).step(1, times_ten));
+    add_rooms(&mut b);
+    b.spawn_room("den", [100.0, 0.0], &(Scene,)).unwrap();
+    let taken: TakenEntity = serde_json::from_str(&text).unwrap();
+    let back = put_entity(&mut b, Some("den"), &taken, &(Scene,)).unwrap();
+    assert_eq!(b.get::<Health>(back).unwrap().current, 20.0);
+}
+
+#[test]
+fn take_refuses_a_named_entity_a_kept_identity_and_a_queued_buffer() {
+    use crate::save::{RestoreError, TakeError, put_entity, take_entity};
+    let mut bare = World::new();
+    let loose = bare.spawn();
+    assert_eq!(take_entity(&mut bare, loose), Err(TakeError::NoSaveState));
+
+    let mut world = with_rooms();
+    world.spawn_room("cave", [0.0, 0.0], &(Scene,)).unwrap();
+    let bat = named(&world, "cave.bat_1");
+    assert_eq!(
+        take_entity(&mut world, bat),
+        Err(TakeError::Named {
+            name: "cave.bat_1".to_owned()
+        })
+    );
+    let kept = world.spawn();
+    let id = crate::save::take_id(&mut world).unwrap();
+    world.insert(kept, Saved::kept(id));
+    assert_eq!(take_entity(&mut world, kept), Err(TakeError::Kept { id }));
+    let unsaved = world.spawn();
+    assert_eq!(take_entity(&mut world, unsaved), Err(TakeError::Unsaved));
+    let pup = spawn_from(&mut world, bat);
+    let mut commands = crate::ecs::CommandBuffer::new();
+    commands.spawn();
+    world.insert_resource(commands);
+    assert_eq!(
+        take_entity(&mut world, pup),
+        Err(TakeError::Queued { commands: 1 })
+    );
+    assert!(world.is_alive(pup), "nothing changed");
+    world.insert_resource(crate::ecs::CommandBuffer::new());
+    let taken = take_entity(&mut world, pup).unwrap();
+    // Put refuses an area not loaded and a save ID a live entity holds.
+    assert_eq!(
+        put_entity(&mut world, Some("den"), &taken, &(Scene,)),
+        Err(RestoreError::NotLoaded {
+            area: "den".to_owned()
+        })
+    );
+    put_entity(&mut world, Some("cave"), &taken, &(Scene,)).unwrap();
+    assert_eq!(
+        put_entity(&mut world, None, &taken, &(Scene,)),
+        Err(RestoreError::Duplicate { id: taken.id() })
+    );
+}
+
+#[test]
+fn a_taken_entitys_references_resolve_when_it_is_put() {
+    use crate::save::{put_entity, take_entity};
+    let mut world = with_rooms();
+    world.spawn_room("cave", [0.0, 0.0], &(Scene,)).unwrap();
+    world.spawn_room("den", [100.0, 0.0], &(Scene,)).unwrap();
+    let source = named(&world, "cave.bat_1");
+    let pup = spawn_from(&mut world, source);
+    let (den_1, den_2) = (named(&world, "den.bat_1"), named(&world, "den.bat_2"));
+    world.insert(
+        pup,
+        Hits {
+            activation: 3,
+            targets: vec![den_1],
+        },
+    );
+    // Its reference to a live bat resolves in its second pass.
+    let taken = take_entity(&mut world, pup).unwrap();
+    let back = put_entity(&mut world, Some("cave"), &taken, &(Scene,)).unwrap();
+    assert_eq!(targets(&world, back), [den_1]);
+    // One into a room unloaded while it was out waits for that room.
+    world.get_mut::<Hits>(back).unwrap().targets = vec![den_2];
+    let taken = take_entity(&mut world, back).unwrap();
+    world.unload_room("den").unwrap();
+    let back = put_entity(&mut world, Some("cave"), &taken, &(Scene,)).unwrap();
+    assert_eq!(targets(&world, back), [], "waiting on the den");
+    world.spawn_room("den", [100.0, 0.0], &(Scene,)).unwrap();
+    enter_area(&mut world, "den", &(Scene,)).unwrap();
+    assert_eq!(targets(&world, back), [named(&world, "den.bat_2")]);
+}
+
+#[test]
+fn a_restore_then_a_move_into_the_kept_area_resolves_the_waiting_reference() {
+    // §5.5's acceptance: a global holder's reference to an entity named in
+    // a room visited and left, saved.
+    let mut a = with_rooms();
+    a.spawn_room("cave", [0.0, 0.0], &(Scene,)).unwrap();
+    a.spawn_room("den", [100.0, 0.0], &(Scene,)).unwrap();
+    let den_bat = named(&a, "den.bat_1");
+    hunter(&mut a, vec![den_bat]);
+    a.unload_room("den").unwrap();
+    let saved = capture_world(&a).unwrap();
+
+    // Restored into a World whose allocations differ, in the cave.
+    let mut b = with_rooms();
+    for _ in 0..7 {
+        let spare = b.spawn();
+        b.despawn(spare);
+    }
+    b.spawn();
+    b.spawn_room("cave", [0.0, 0.0], &(Scene,)).unwrap();
+    let holder = hunter(&mut b, Vec::new());
+    let report = restore_world(&mut b, &saved, &(Scene,)).unwrap();
+    assert!(report.is_clean(), "{report:?}");
+    assert!(b.resource::<SaveState>().is_kept("den"));
+    assert_eq!(targets(&b, holder), [], "it waits while the den is kept");
+    // The move: the cave unloaded, the den spawned and entered.
+    b.unload_room("cave").unwrap();
+    b.spawn_room("den", [0.0, 0.0], &(Scene,)).unwrap();
+    let report = enter_area(&mut b, "den", &(Scene,)).unwrap();
+    assert!(report.is_clean(), "{report:?}");
+    assert_eq!(targets(&b, holder), [named(&b, "den.bat_1")]);
 }

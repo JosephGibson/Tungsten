@@ -177,6 +177,250 @@ pub enum CaptureError {
     },
 }
 
+/// A saved run's spawn taken out of the World whole (8.1's third plan):
+/// its record as a capture writes one (its save ID, its prefab, each saved
+/// component, its references by save ID) and the version of each component
+/// it was taken at, so it outlives the World's registry moving on. A game
+/// keeps it in a saved resource of its own, and puts it back into any
+/// loaded area ([`put_entity`]): a resident leaving a room and arriving in
+/// another.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TakenEntity {
+    record: SpawnRecord,
+    versions: BTreeMap<String, u32>,
+}
+
+impl TakenEntity {
+    /// Its save ID, which it keeps.
+    #[must_use]
+    pub fn id(&self) -> SaveId {
+        self.record.id
+    }
+
+    /// The prefab it came from.
+    #[must_use]
+    pub fn prefab(&self) -> &str {
+        &self.record.prefab
+    }
+}
+
+/// Why [`take_entity`] took nothing; the World is as it was.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+#[non_exhaustive]
+pub enum TakeError {
+    /// The World has no save state: nothing in it is saved.
+    #[error("the World has no save state")]
+    NoSaveState,
+    /// The entity is not alive.
+    #[error("the entity is not alive")]
+    Dead,
+    /// The entity has no save identity.
+    #[error("the entity is not saved")]
+    Unsaved,
+    /// A named entity: its area's spawn owns it, and a save writes it as
+    /// changes over that spawn.
+    #[error("`{name}` is named; its area's spawn owns it")]
+    Named {
+        /// Its name.
+        name: String,
+    },
+    /// A kept identity ([`Saved::kept`]): the game saves it itself.
+    #[error("save ID {} is a kept identity, which the game saves itself", .id.0)]
+    Kept {
+        /// Its save ID.
+        id: SaveId,
+    },
+    /// The World's command buffer holds commands: a take runs at a frame
+    /// boundary, after the flush.
+    #[error("the command buffer holds {commands} commands; take after the flush")]
+    Queued {
+        /// The commands waiting.
+        commands: usize,
+    },
+    /// A component's own `Serialize` failed.
+    #[error("{what} failed to serialize: {message}")]
+    Serialize {
+        /// The component.
+        what: String,
+        /// Why.
+        message: String,
+    },
+}
+
+/// Takes the saved run's spawn `entity` out of the World whole (8.1's
+/// third plan): writes its record as a capture would, with the references
+/// waiting on it into a kept area, and despawns it at once. References to
+/// it drop at the next capture while it is out, as for any entity gone.
+///
+/// # Errors
+///
+/// [`TakeError`] for a World without save state, a dead or unsaved entity,
+/// a named entity, a kept identity, a command buffer holding commands, or a
+/// component that fails to serialize; nothing changes on an error.
+pub fn take_entity(world: &mut World, entity: Entity) -> Result<TakenEntity, TakeError> {
+    let Some(state) = world.get_resource::<SaveState>() else {
+        return Err(TakeError::NoSaveState);
+    };
+    if let Some(buffer) = world.get_resource::<CommandBuffer>()
+        && !buffer.is_empty()
+    {
+        return Err(TakeError::Queued {
+            commands: buffer.len(),
+        });
+    }
+    if !world.is_alive(entity) {
+        return Err(TakeError::Dead);
+    }
+    let Some(saved) = world.get::<Saved>(entity) else {
+        return Err(TakeError::Unsaved);
+    };
+    let id = saved.id;
+    let Some(prefab) = saved.prefab.clone() else {
+        return Err(match state.named.get(&id) {
+            Some(named) => TakeError::Named {
+                name: named.name.clone(),
+            },
+            None => TakeError::Kept { id },
+        });
+    };
+    let empty = SaveRegistry::new();
+    let registry = world.get_resource::<SaveRegistry>().unwrap_or(&empty);
+    let ids = |held: Entity| world.get::<Saved>(held).map(|saved| saved.id);
+    let at = Holder::Entity(entity);
+    let mut record = SpawnRecord {
+        id,
+        prefab,
+        components: BTreeMap::new(),
+        refs: BTreeMap::new(),
+    };
+    let mut versions = BTreeMap::new();
+    for (name, entry) in &registry.components.entries {
+        if let Some(value) = entry.saved.to_value(world, at) {
+            let value = value.map_err(|err| TakeError::Serialize {
+                what: format!("save ID {}'s `{name}`", id.0),
+                message: err.to_string(),
+            })?;
+            record.components.insert(name.clone(), value);
+            versions.insert(name.clone(), entry.version);
+        }
+        if let Some((refs, _)) = entry.saved.save_refs(world, at, &ids)
+            && !refs.is_empty()
+        {
+            record.refs.insert(name.clone(), refs);
+        }
+    }
+    let by_id = saved_entities(world);
+    let mut waiting = waiting_refs(world, registry, state, &by_id);
+    add_refs(&mut record.refs, waiting.remove(&Some(id)));
+
+    // Written: from here it is out.
+    world.despawn(entity);
+    world
+        .resource_mut::<SaveState>()
+        .pending
+        .retain(|pending| pending.holder != Some(id));
+    Ok(TakenEntity { record, versions })
+}
+
+/// Puts `taken` back into the World in `area` (`None` for a global entity)
+/// (8.1's third plan), as a restore puts a run's spawn: its components
+/// migrated from the versions it was taken at by the registry's steps, its
+/// prefab spawned unsaved with a clone of `with`, its components put whole
+/// and the rest of the registry's taken off, its save identity in `area`,
+/// then its references resolved in a second pass for it alone, those into
+/// a kept area waiting for its entry. A component the registry no longer
+/// saves is dropped with a warning. The caller places it, as with
+/// [`teleport`](crate::physics::teleport); it stands where its saved
+/// `transform` or `position` put it.
+///
+/// # Errors
+///
+/// [`RestoreError::NotLoaded`] for an area the World has not loaded;
+/// [`RestoreError::Duplicate`] while an entity holds its save ID; as
+/// [`restore_world`] for a migration, a value or a prefab that fails.
+/// Nothing changes on an error.
+pub fn put_entity<B: Bundle + Clone>(
+    world: &mut World,
+    area: Option<&str>,
+    taken: &TakenEntity,
+    with: &B,
+) -> Result<Entity, RestoreError> {
+    if let Some(area) = area
+        && !world
+            .get_resource::<SaveState>()
+            .is_some_and(|state| state.is_loaded(area))
+    {
+        return Err(RestoreError::NotLoaded {
+            area: area.to_owned(),
+        });
+    }
+    let record = &taken.record;
+    if saved_entities(world).contains_key(&record.id) {
+        return Err(RestoreError::Duplicate { id: record.id });
+    }
+    let registry = world
+        .get_resource::<SaveRegistry>()
+        .cloned()
+        .unwrap_or_default();
+    let what = format!("taken spawn {} (`{}`)", record.id.0, record.prefab);
+    let mut puts = Vec::new();
+    for (component, value) in &record.components {
+        let Some(entry) = registry.components.entries.get(component) else {
+            log::warn!("{what}'s `{component}`: not a saved component, dropped");
+            continue;
+        };
+        let what = format!("{what}'s `{component}`");
+        let value = migrate(
+            entry,
+            saved_version(&taken.versions, component),
+            value.clone(),
+            &what,
+        )?;
+        check(entry, &value, &what)?;
+        puts.push((entry.clone(), component.clone(), value));
+    }
+    let prefab = world
+        .prepare_prefab(&record.prefab, spawn_position(&puts))
+        .map_err(|err| RestoreError::Prefab {
+            what: what.clone(),
+            message: err.to_string(),
+        })?;
+
+    // Checked: from here every change applies.
+    if !world.has_resource::<SaveState>() {
+        world.insert_resource(SaveState::default());
+    }
+    let entity = prefab.unsaved().with(with.clone()).spawn(world);
+    let kept: Vec<String> = puts.iter().map(|(_, name, _)| name.clone()).collect();
+    put_all(world, entity, puts);
+    for (name, entry) in &registry.components.entries {
+        if !kept.contains(name) {
+            entry.saved.remove(world, Holder::Entity(entity));
+        }
+    }
+    world.insert(
+        entity,
+        Saved {
+            id: record.id,
+            area: area.map(str::to_owned),
+            prefab: Some(record.prefab.clone()),
+        },
+    );
+    super::id::pick_variant(world, entity, record.id);
+    let mut report = RestoreReport::default();
+    resolve_all(
+        world,
+        &registry,
+        vec![(entity, record.refs.clone())],
+        &BTreeMap::new(),
+        &mut report,
+    );
+    for line in &report.dropped {
+        log::warn!("{what}: {line}");
+    }
+    Ok(entity)
+}
+
 /// Why [`restore_world`] refused a save; the World is as it was.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 #[non_exhaustive]
@@ -228,6 +472,19 @@ pub enum RestoreError {
         what: String,
         /// Why.
         message: String,
+    },
+    /// [`put_entity`]'s area is not loaded (8.1's third plan).
+    #[error("area `{area}` is not loaded")]
+    NotLoaded {
+        /// The area.
+        area: String,
+    },
+    /// [`put_entity`]'s save ID is held by a live entity (8.1's third
+    /// plan).
+    #[error("save ID {} is held by a live entity", .id.0)]
+    Duplicate {
+        /// The save ID.
+        id: SaveId,
     },
     /// A generated area whose generation the World's room no longer has,
     /// which its generator did not migrate (or the World lacks it).
