@@ -152,6 +152,9 @@
     },
     "barrel": {
       "path": "prefabs/barrel.json"
+    },
+    "ferryman": {
+      "path": "prefabs/ferryman.json"
     }
   },
   "data": {
@@ -299,6 +302,16 @@
       "vale_bell": {
         "path": "data/world_cues/vale_bell.json"
       }
+    },
+    "schedules": {
+      "ferryman": {
+        "path": "data/schedules/ferryman.json"
+      }
+    },
+    "residents": {
+      "vale": {
+        "path": "data/residents/vale.json"
+      }
     }
   },
   "animations": {
@@ -318,6 +331,12 @@
     },
     "cellar": {
       "path": "rooms/cellar.json"
+    },
+    "quay": {
+      "path": "rooms/quay.json"
+    },
+    "inn": {
+      "path": "rooms/inn.json"
     }
   },
   "tilesets": {

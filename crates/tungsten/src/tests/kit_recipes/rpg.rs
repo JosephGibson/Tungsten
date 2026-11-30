@@ -1721,3 +1721,55 @@ fn the_vales_night_rings_the_bell_once_and_sets_its_flag() {
         assert_eq!(sim_now(&loaded) / HOUR % 24, 20, "dt {dt}: still the night");
     }
 }
+
+/// 8.1's third plan, the design's §17 check: the ferryman works the
+/// quay's nets by day, promoted at the quay's load; by 23:00 his block
+/// names the inn's bed and he is gone from the quay, a row while the inn
+/// is unloaded; entering the inn behind the areas driver promotes him at
+/// his bed.
+#[test]
+fn the_ferryman_works_the_quay_by_day_and_sleeps_at_the_inn() {
+    use crate::areas::{Areas, start, travel};
+    use crate::kit::sim::{Resident, Residents, skip};
+    for dt in DTS {
+        let mut harness = with_areas(dt);
+        harness.step(1);
+        start(harness.world_mut(), "quay").unwrap();
+        let ferryman = |harness: &Harness| {
+            let world = harness.world();
+            world
+                .query::<(Entity, &Resident)>()
+                .find(|(_, resident)| resident.key() == "ferryman")
+                .map(|(entity, _)| entity)
+        };
+        skip(harness.world_mut(), 10 * HOUR, &[]).unwrap();
+        harness.step(2);
+        let at_work = ferryman(&harness).expect("at the quay by day");
+        assert_eq!(
+            drawn_at(&harness, at_work),
+            Vec2::new(96.0, 48.0),
+            "dt {dt}: the nets"
+        );
+        skip(harness.world_mut(), 23 * HOUR, &[]).unwrap();
+        harness.step(2);
+        assert!(ferryman(&harness).is_none(), "dt {dt}: gone from the quay");
+        assert!(harness.world().resource::<Residents>().is_row("ferryman"));
+        // The walker, unsaved, to the inn: its load promotes him at his bed.
+        let walker = spawn(&mut harness, "night_warden", [16.0, 48.0]);
+        travel(harness.world_mut(), walker, "inn.door").unwrap();
+        until_arrived(&mut harness);
+        assert_eq!(
+            harness.world().resource::<Areas>().current(),
+            Some("inn"),
+            "dt {dt}"
+        );
+        let asleep = ferryman(&harness).expect("promoted at the inn's load");
+        // The bed's rect, cells 7 to 9 by 2 to 4: its centre.
+        assert_eq!(
+            drawn_at(&harness, asleep),
+            Vec2::new(128.0, 48.0),
+            "dt {dt}"
+        );
+        assert!(!harness.world().resource::<Residents>().is_row("ferryman"));
+    }
+}

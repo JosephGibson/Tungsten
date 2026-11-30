@@ -251,6 +251,9 @@
     },
     "ladder_up": {
       "path": "prefabs/ladder_up.json"
+    },
+    "scout": {
+      "path": "prefabs/scout.json"
     }
   },
   "data": {
@@ -491,6 +494,16 @@
       "humanoid": {
         "path": "data/body_plans/humanoid.json"
       }
+    },
+    "schedules": {
+      "scout": {
+        "path": "data/schedules/scout.json"
+      }
+    },
+    "residents": {
+      "wastes": {
+        "path": "data/residents/wastes.json"
+      }
     }
   },
   "animations": {
@@ -594,6 +607,9 @@
     },
     "bunker": {
       "path": "rooms/bunker.json"
+    },
+    "tower": {
+      "path": "rooms/tower.json"
     }
   },
   "tilesets": {

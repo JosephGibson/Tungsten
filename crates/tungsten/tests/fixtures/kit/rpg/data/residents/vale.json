@@ -1,0 +1,7 @@
+{
+  "ferryman": {
+    "prefab": "ferryman",
+    "schedule": "ferryman",
+    "home": "inn.bed"
+  }
+}

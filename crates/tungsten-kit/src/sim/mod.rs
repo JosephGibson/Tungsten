@@ -23,6 +23,7 @@ pub(crate) mod clock;
 pub(crate) mod explain;
 pub(crate) mod outputs;
 pub(crate) mod pass;
+pub(crate) mod residents;
 pub(crate) mod skip;
 pub(crate) mod spaces;
 pub(crate) mod weather;
@@ -35,6 +36,10 @@ pub use explain::{
     explain_skip,
 };
 pub use pass::{SIM_PASS, add_delta, changed, settle, settle_all};
+pub use residents::{
+    Belongs, DaySchedule, RESIDENTS_TICK, Resident, ResidentDecl, ResidentError, ResidentList,
+    Residents, ResidentsPlugin, ScheduleBlock, belongs, block_at, catch_up, demote, promote,
+};
 pub use skip::{SkipError, SkipReason, Skipped, skip};
 pub use spaces::{
     Contributes, SPACE_MEMBERSHIP, Space, SpaceEntered, SpaceExited, SpaceShape, SpacesPlugin,
@@ -92,6 +97,7 @@ impl SimPlugins {
             .with(SimPlugin::new())
             .with(BodyPlugin)
             .with(SpacesPlugin)
+            .with(ResidentsPlugin::new())
     }
 }
 

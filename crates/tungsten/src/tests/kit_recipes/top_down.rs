@@ -4111,3 +4111,47 @@ fn dawn_in_the_wastes_clears_the_night_flag() {
         );
     }
 }
+
+/// 8.1's third plan: the scout's watch moves to the tower at 22:00 while
+/// the player waits there: a row, his block naming the ridge, promoted
+/// into the loaded tower at the block's change.
+#[test]
+fn the_scouts_watch_moves_to_the_tower_while_the_player_waits_there() {
+    use crate::areas::{AreasPlugin, start};
+    use crate::kit::sim::{Resident, Residents};
+    for dt in DTS {
+        let mut harness = recipe(
+            GENRE,
+            KitPlugins::set().with(
+                AreasPlugin::new((InRoom,))
+                    .fade(0.0, 0.0, [0.0, 0.0, 0.0, 1.0])
+                    .slice_objects(8),
+            ),
+            dt,
+        );
+        harness.step(1);
+        start(harness.world_mut(), "tower").unwrap();
+        spawn(&mut harness, "reader", [80.0, 48.0]);
+        let scout = |harness: &Harness| {
+            harness
+                .world()
+                .query::<(Entity, &Resident)>()
+                .find(|(_, resident)| resident.key() == "scout")
+                .map(|(entity, _)| entity)
+        };
+        harness.step(2);
+        assert!(scout(&harness).is_none(), "dt {dt}: on the ridge, a row");
+        assert!(harness.world().resource::<Residents>().is_row("scout"));
+        let start_at = sim_now(&harness);
+        while sim_now(&harness) < start_at + HOUR {
+            harness.step(1);
+        }
+        harness.step(1);
+        let watching = scout(&harness).expect("promoted into the tower at 22:00");
+        assert_eq!(
+            drawn_at(&harness, watching),
+            Vec2::new(80.0, 16.0),
+            "dt {dt}: the watch"
+        );
+    }
+}

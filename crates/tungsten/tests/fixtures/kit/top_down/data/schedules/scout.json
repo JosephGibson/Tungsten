@@ -1,0 +1,16 @@
+{
+  "blocks": [
+    {
+      "from": 6,
+      "to": 22,
+      "at": "ridge.hatch_top",
+      "activity": "work"
+    },
+    {
+      "from": 22,
+      "to": 6,
+      "at": "tower.watch",
+      "activity": "work"
+    }
+  ]
+}

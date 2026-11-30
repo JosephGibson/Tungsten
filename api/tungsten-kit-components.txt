@@ -1122,6 +1122,11 @@ shape quest_stage: A stage: completed once its objectives all hold, then its `ne
   field next: text = null — the stage after it; none: the quest is done
   field rewards: list of shape cue_action = [] — run on the holder, with no other, as the stage completes; no `ability`, `loop`, `stop`, `label` or `target: other`
   sample: { "journal": "Light it." }
+shape resident: A resident: its prefab, its schedule and its home.
+  field prefab: prefab ID — its prefab; one that names `sim`, `space` or `contributes` is refused until 8.9's catch-up
+  field schedule: schedules ID or entry — its day; the load checks it
+  field home: text = null — `<room>.<place>` it stands at before any block has
+  sample: { "prefab": "maren", "schedule": "maren" }
 shape resist_modifier: A modifier on the target's resistance to one damage tag, and on its floor.
   field tag: tag — the damage tag; the load checks it
   field modifier: shape modifier = null — the change, over a base of 1 for a tag the target lists no factor for; a scoped one may not override; one of it and `floor` at least
@@ -1153,6 +1158,15 @@ shape say_action: A bark: a line over an entity's centre, aged by the game clock
   field offset: [x, y] = [0.0, -16.0] — its shift in UI units off the entity's centre, y down
   field target: one of self | other = "self" — the subject or the other entity
   sample: { "text": "Fog's coming in." }
+shape schedule: A resident's day: 1 to 24 blocks, none overlapping.
+  field blocks: list of shape schedule_block — the blocks; in a gap the last one stands
+  sample: { "blocks": [{ "from": 6, "to": 18, "at": "quay.nets" }] }
+shape schedule_block: A block of a resident's day: its hours, its place and its activity.
+  field from: f32 (>= 0) — the hour it begins, under the calendar's day; fractional allowed
+  field to: f32 (>= 0) — the hour it ends; below `from` for a block past midnight
+  field at: text — `<room>.<place>`; the load checks it against the World's rooms when it holds any
+  field activity: text = "any" — `sleep`, `work`, `leisure` or `any`, which choices and abstract catch-up read
+  sample: { "from": 6, "to": 18, "at": "quay.nets", "activity": "work" }
 shape season: A season of a calendar's year: its name and days.
   field name: text — `[a-z][a-z0-9_]*`, the world tag `season.<name>` while it runs
   field days: u32 (>= 1) — its days
@@ -1352,6 +1366,8 @@ kind item_bases: An `item_base`: what every item of it shares, its slot, stack, 
 kind loot_tables: A `weighted_table`: what a `roll` cue action draws and spawns.
 kind offers: An `offers`: what a `level` draws at each level up.
 kind quests: A `quest`: stages of a journal line, objectives on conditions and rewards a holder takes.
+kind residents: Residents by key, each a `resident`: placed by their schedules while their rooms are unloaded (8.1's third plan).
+kind schedules: A `schedule` by ID: a resident's day as blocks of places and activities (8.1's third plan).
 kind shops: A `shop`: its stock, scaled prices, what it buys and the share of its price a sale pays.
 kind speakers: A `speaker`: the name a conversation shows, its portraits by mood and its reveal pace.
 kind stats: An object of `stat_bounds` by stat name: each declares a game stat, its clamp and, for a dynamic stat, how it moves a world hour.

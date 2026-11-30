@@ -1,0 +1,6 @@
+{
+  "scout": {
+    "prefab": "scout",
+    "schedule": "scout"
+  }
+}
