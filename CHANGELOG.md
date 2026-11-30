@@ -6,6 +6,8 @@ Format reference: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.121.0] - 2026-11-30
+
 Summary: Phase 8's first steps. 8.1, story systems, closes in three plans (`D-315`, `D-317`, `D-320`): conversations, quests and an interactor; items, an inventory and shops; cutscenes, travel between rooms and residents on schedules. 8.8's paper design adds simulation games, survival and colony, to what 1.0 promises (`D-316`), and 8.9's first part lands their foundations as an opt-in set, stats that move in world time and can be skipped (`D-319`). The UI takes a text field, a grid, item drags, images, tooltips and popups, the renderer a cone light. Against 0.120.0 the release sitting reads every game row `ok` and the five new rows `new`; one row reads `regressed`, `spread`'s `effect_tick` p50 by 0.06 to 0.09 ms, a known issue. 01's save schema stays at 41 and the template's at 5. 8.2, shooter and AI systems, is next.
 
 ### Added
