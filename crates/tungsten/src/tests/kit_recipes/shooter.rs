@@ -2058,3 +2058,56 @@ fn a_rifleman_finds_a_way_round_a_new_wall() {
         assert!(apart <= 6.0, "dt {dt}: {apart}");
     }
 }
+
+/// 8.2's first plan: the rifleman heads for the breacher through the
+/// bulkhead's blast door; the door jams shut, its path through the door
+/// searches again, and it goes the long way, under the bulkhead's foot.
+#[test]
+fn a_jammed_blast_door_turns_the_rifleman_the_long_way() {
+    use crate::kit::{Flags, NavGrids, Navigator};
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        harness
+            .world_mut()
+            .spawn_room("deck", Vec2::ZERO, &(OnDeck,))
+            .unwrap();
+        let door = tagged(&harness, "blast_door")[0];
+        let breacher = spawn(&mut harness, "breacher", [464.0, 160.0]);
+        let rifleman = spawn(&mut harness, "rifleman", [48.0, 160.0]);
+        harness.step(frames_for(0.5, dt));
+        let searched = harness.world().resource::<NavGrids>().searches();
+        // Open unless its own flag `jammed` is set.
+        harness
+            .world_mut()
+            .insert(door, Flags::new().with("jammed"));
+        let mut lowest: f32 = 0.0;
+        for _ in 0..frames_for(10.0, dt) {
+            harness.step(1);
+            lowest = lowest.max(body_at(&harness, rifleman).y);
+            if harness
+                .world()
+                .get::<Navigator>(rifleman)
+                .unwrap()
+                .arrived()
+            {
+                break;
+            }
+        }
+        assert!(
+            harness
+                .world()
+                .get::<Navigator>(rifleman)
+                .unwrap()
+                .arrived(),
+            "dt {dt}"
+        );
+        assert!(
+            harness.world().resource::<NavGrids>().searches() > searched,
+            "dt {dt}"
+        );
+        // Row 9, under the bulkhead, starts at y 288.
+        assert!(lowest > 288.0, "dt {dt}: the long way, lowest {lowest}");
+        let apart = body_at(&harness, rifleman).distance(point_of(&harness, breacher));
+        assert!(apart <= 6.0, "dt {dt}: {apart}");
+    }
+}

@@ -266,6 +266,9 @@
     },
     "tracker": {
       "path": "prefabs/tracker.json"
+    },
+    "vault_door": {
+      "path": "prefabs/vault_door.json"
     }
   },
   "data": {

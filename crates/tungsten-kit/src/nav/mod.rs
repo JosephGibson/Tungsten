@@ -3,6 +3,7 @@
 //! an A* search over them whose path is pulled straight where the body's
 //! box passes.
 
+pub(crate) mod door;
 pub(crate) mod grid;
 pub(crate) mod navigator;
 pub(crate) mod search;

@@ -136,6 +136,10 @@ component despawn_outside: Despawns the entity, with its children, once it leave
   field kill: bool = false — past its bounds an entity with health is killed instead, once, its death policy taking it from there; one without health is despawned
   genres: platformer, top_down, shooter
   sample: { "view": 16 }
+component door: A static body that stands open while its condition holds, meeting nothing, and shut otherwise, in the layers it was spawned with, blocking the navigators' grid cells it covers.
+  field open: shape condition — it stands open while this holds, the door the subject
+  genres: top_down, shooter
+  sample: { "open": { "flag": "open" } }
 component effects: The effects the entity carries: entries applied at its first step, and the active instances.
   field list: list of effects ID or entry — the value itself: each an `effects` entry's ID or an effect in place, applied with no source; the load checks each
   events: EffectApplied, EffectExpired

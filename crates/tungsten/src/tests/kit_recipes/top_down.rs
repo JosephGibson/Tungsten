@@ -4304,3 +4304,49 @@ fn a_tracker_walks_its_beat() {
         assert_eq!(goals, stops, "dt {dt}");
     }
 }
+
+/// 8.2's first plan: the maze's vault door shut in its gap, the tracker
+/// after the hero just past it stands beside the door, its goal out of
+/// reach; opened, it walks through and arrives.
+#[test]
+fn a_tracker_waits_at_the_vault_door_until_it_opens() {
+    use crate::kit::Flags;
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        harness
+            .world_mut()
+            .spawn_room("maze", Vec2::ZERO, &(InMaze,))
+            .unwrap();
+        let vault = tagged(&harness, "vault_door")[0];
+        // Open unless its own flag `shut` is set.
+        harness.world_mut().insert(vault, Flags::new().with("shut"));
+        let hero = spawn(&mut harness, "hero", [120.0, 168.0]);
+        let tracker = spawn(&mut harness, "tracker", [264.0, 56.0]);
+        harness.step(frames_for(4.0, dt));
+        let navigator = navigator_of(&harness, tracker);
+        assert!(!navigator.arrived() && !navigator.reachable(), "dt {dt}");
+        // The door's right face is at x 160, its cells rows 9 and 10.
+        let waits = body_at(&harness, tracker);
+        assert!(
+            (160.0..=184.0).contains(&waits.x) && (144.0..=176.0).contains(&waits.y),
+            "dt {dt}: waits beside the door at {waits}"
+        );
+        harness
+            .world_mut()
+            .get_mut::<Flags>(vault)
+            .unwrap()
+            .set("shut", false);
+        let mut leftmost = f32::INFINITY;
+        for _ in 0..frames_for(6.0, dt) {
+            harness.step(1);
+            leftmost = leftmost.min(body_at(&harness, tracker).x);
+            if navigator_of(&harness, tracker).arrived() {
+                break;
+            }
+        }
+        assert!(navigator_of(&harness, tracker).arrived(), "dt {dt}");
+        assert!(leftmost < 144.0, "dt {dt}: through the door");
+        let apart = body_at(&harness, tracker).distance(body_at(&harness, hero));
+        assert!(apart <= 18.0, "dt {dt}: {apart}");
+    }
+}

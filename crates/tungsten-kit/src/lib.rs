@@ -121,7 +121,9 @@
 //!   [`NavPlugin`]: a `top_down_mover` walked to the first of its goals that
 //!   resolves (a point, a room's place or a [`Target`]) by paths on the grid,
 //!   searching again as its goal moves or the walls change, arriving once a
-//!   goal with the cue event `arrived`. [`find_path`], [`NavPath`] and
+//!   goal with the cue event `arrived`. [`Door`]: a static body that stands
+//!   open while a condition holds, meeting nothing, and shut, blocking the
+//!   grid cells it covers, otherwise. [`find_path`], [`NavPath`] and
 //!   [`NavEnd`]: an A\* path for a body over a grid of a map placement's
 //!   cells as its mover's own casts meet them, round walls with no corner
 //!   cut, pulled straight where its box passes, ending complete, near,
@@ -402,6 +404,7 @@ pub use motion::steering::{STEERING, Steering, SteeringPlugin};
 pub use motion::target::Target;
 pub use motion::top_down::{TOP_DOWN_MOVER, TopDownMover, TopDownMoverPlugin, steered_direction};
 pub use motion::wrap::{WRAP, Wrap, WrapPlugin};
+pub use nav::door::Door;
 pub use nav::grid::{NavBudget, NavGrids};
 pub use nav::navigator::{NAVIGATE, NavGoal, NavPlugin, Navigator, navigate};
 pub use nav::search::{NavEnd, NavPath, find_path};
@@ -477,16 +480,16 @@ pub mod prelude {
         CooldownElapsed, CooldownPlugin, Counters, CountersPlugin, CueAction, CueEvent,
         CueListener, Cues, CuesOnEvent, CuesPlugin, Curve, DamageKinds, DamagePart, DamageRequest,
         Damaged, DamagedPart, DepthSort, DepthSortPlugin, DespawnOutside, DespawnOutsidePlugin,
-        Direction, Effect, EffectApplied, EffectExpired, EffectInstance, EffectRequest, Effects,
-        EffectsPlugin, Expire, Facing, FacingPlugin, Flags, Follow, FollowPlugin, HealRequest,
-        Healed, Health, HealthBar, HealthBarPlugin, HealthPlugin, HierarchyPlugin, Hit, HitFlash,
-        HitPlugin, HitShape, Hitbox, Hold, Hurtbox, ImmunePart, Intent, Interaction, KitDebug,
-        KitDebugPlugin, KitPlugins, KitRng, KitTrace, Knockback, KnockbackPlugin, LabelStyle,
-        Level, LevelPlugin, LevelUp, Lifetime, LifetimePlugin, LinearMotion, LinearMotionPlugin,
-        Lob, LocalOffset, Looks, LooksPlugin, Modifier, NavBudget, NavGoal, NavPlugin, Navigator,
-        Offer, Offers, Orbit, OrbitPlugin, Oscillator, OscillatorPlugin, Output, Parent,
-        ParticleBurst, Past, PathEnd, PathFollower, PathFollowerPlugin, Payload, Penetration,
-        Phase, PickedUp, Pickup, PickupPlugin, Place, PlatformerController,
+        Direction, Door, Effect, EffectApplied, EffectExpired, EffectInstance, EffectRequest,
+        Effects, EffectsPlugin, Expire, Facing, FacingPlugin, Flags, Follow, FollowPlugin,
+        HealRequest, Healed, Health, HealthBar, HealthBarPlugin, HealthPlugin, HierarchyPlugin,
+        Hit, HitFlash, HitPlugin, HitShape, Hitbox, Hold, Hurtbox, ImmunePart, Intent, Interaction,
+        KitDebug, KitDebugPlugin, KitPlugins, KitRng, KitTrace, Knockback, KnockbackPlugin,
+        LabelStyle, Level, LevelPlugin, LevelUp, Lifetime, LifetimePlugin, LinearMotion,
+        LinearMotionPlugin, Lob, LocalOffset, Looks, LooksPlugin, Modifier, NavBudget, NavGoal,
+        NavPlugin, Navigator, Offer, Offers, Orbit, OrbitPlugin, Oscillator, OscillatorPlugin,
+        Output, Parent, ParticleBurst, Past, PathEnd, PathFollower, PathFollowerPlugin, Payload,
+        Penetration, Phase, PickedUp, Pickup, PickupPlugin, Place, PlatformerController,
         PlatformerControllerPlugin, Projectile, ProjectileBounced, ProjectileExpired,
         ProjectilePassed, ProjectilePlugin, Reaction, Refresh, Resist, Scaled, Shield,
         SoundOnEvent, Source, SourcePlugin, SpawnChildren, SpawnChildrenPlugin, SpawnWith, Spawner,

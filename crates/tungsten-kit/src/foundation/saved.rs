@@ -17,6 +17,8 @@ const RULE: &str = "rule data a prefab gives";
 const PRESENTATION: &str = "presentation, which a load restarts";
 /// An interactor's: its settings a prefab gives, its focus found again.
 const FOCUS: &str = "rule data a prefab gives; its focus is found again each step";
+/// A door's: its condition a prefab gives, its state read each step.
+const DOOR: &str = "rule data a prefab gives; its state is its condition's, read each step";
 /// The hierarchy's: its children come back from their parent's fresh spawn.
 const HIERARCHY: &str = "the hierarchy: children come back from their parent's fresh spawn";
 
@@ -35,6 +37,7 @@ pub const UNSAVED_COMPONENTS: &[(&str, &str)] = &[
     ("cues", RULE),
     ("depth_sort", PRESENTATION),
     ("despawn_outside", RULE),
+    ("door", DOOR),
     ("health_bar", PRESENTATION),
     ("hit_flash", PRESENTATION),
     ("hurtbox", RULE),

@@ -67,8 +67,43 @@
       "layers": [
         "walls"
       ]
+    },
+    {
+      "id": "bulkhead_north",
+      "rect": [
+        13,
+        0,
+        1,
+        4
+      ],
+      "tile": "deck_plate",
+      "layers": [
+        "walls"
+      ]
+    },
+    {
+      "id": "bulkhead_south",
+      "rect": [
+        13,
+        6,
+        1,
+        3
+      ],
+      "tile": "deck_plate",
+      "layers": [
+        "walls"
+      ]
     }
   ],
-  "objects": [],
+  "objects": [
+    {
+      "id": "blast_door",
+      "prefab": "blast_door",
+      "at": [
+        13,
+        4
+      ]
+    }
+  ],
   "places": []
 }

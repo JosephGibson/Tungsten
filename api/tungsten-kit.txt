@@ -1670,6 +1670,30 @@ impl core::marker::Unpin for tungsten_kit::DespawnOutsidePlugin
 impl core::marker::UnsafeUnpin for tungsten_kit::DespawnOutsidePlugin
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::DespawnOutsidePlugin
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::DespawnOutsidePlugin
+pub struct tungsten_kit::prelude::Door
+impl tungsten_kit::Door
+pub fn tungsten_kit::Door::is_open(&self) -> bool
+pub fn tungsten_kit::Door::new(tungsten_kit::Condition) -> Self
+impl core::clone::Clone for tungsten_kit::Door
+pub fn tungsten_kit::Door::clone(&self) -> tungsten_kit::Door
+impl core::cmp::PartialEq for tungsten_kit::Door
+pub fn tungsten_kit::Door::eq(&self, &tungsten_kit::Door) -> bool
+impl core::fmt::Debug for tungsten_kit::Door
+pub fn tungsten_kit::Door::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tungsten_kit::Door
+impl serde_core::ser::Serialize for tungsten_kit::Door
+pub fn tungsten_kit::Door::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl tungsten_core::inspect::Inspectable for tungsten_kit::Door
+pub fn tungsten_kit::Door::inspect_rows(&self) -> alloc::vec::Vec<(&'static str, alloc::string::String)>
+impl<'de> serde_core::de::Deserialize<'de> for tungsten_kit::Door
+pub fn tungsten_kit::Door::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
+impl core::marker::Freeze for tungsten_kit::Door
+impl core::marker::Send for tungsten_kit::Door
+impl core::marker::Sync for tungsten_kit::Door
+impl core::marker::Unpin for tungsten_kit::Door
+impl core::marker::UnsafeUnpin for tungsten_kit::Door
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::Door
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::Door
 pub struct tungsten_kit::prelude::Effect
 impl tungsten_kit::Effect
 pub fn tungsten_kit::Effect::bands(&self) -> impl core::iter::traits::iterator::Iterator<Item = (f32, &[alloc::string::String])>
@@ -7982,6 +8006,30 @@ impl core::marker::Unpin for tungsten_kit::DialogueStarted
 impl core::marker::UnsafeUnpin for tungsten_kit::DialogueStarted
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::DialogueStarted
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::DialogueStarted
+pub struct tungsten_kit::Door
+impl tungsten_kit::Door
+pub fn tungsten_kit::Door::is_open(&self) -> bool
+pub fn tungsten_kit::Door::new(tungsten_kit::Condition) -> Self
+impl core::clone::Clone for tungsten_kit::Door
+pub fn tungsten_kit::Door::clone(&self) -> tungsten_kit::Door
+impl core::cmp::PartialEq for tungsten_kit::Door
+pub fn tungsten_kit::Door::eq(&self, &tungsten_kit::Door) -> bool
+impl core::fmt::Debug for tungsten_kit::Door
+pub fn tungsten_kit::Door::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tungsten_kit::Door
+impl serde_core::ser::Serialize for tungsten_kit::Door
+pub fn tungsten_kit::Door::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl tungsten_core::inspect::Inspectable for tungsten_kit::Door
+pub fn tungsten_kit::Door::inspect_rows(&self) -> alloc::vec::Vec<(&'static str, alloc::string::String)>
+impl<'de> serde_core::de::Deserialize<'de> for tungsten_kit::Door
+pub fn tungsten_kit::Door::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
+impl core::marker::Freeze for tungsten_kit::Door
+impl core::marker::Send for tungsten_kit::Door
+impl core::marker::Sync for tungsten_kit::Door
+impl core::marker::Unpin for tungsten_kit::Door
+impl core::marker::UnsafeUnpin for tungsten_kit::Door
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::Door
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::Door
 pub struct tungsten_kit::Effect
 impl tungsten_kit::Effect
 pub fn tungsten_kit::Effect::bands(&self) -> impl core::iter::traits::iterator::Iterator<Item = (f32, &[alloc::string::String])>

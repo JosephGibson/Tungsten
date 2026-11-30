@@ -15,7 +15,8 @@ use tungsten_core::{
     TilemapRegistry, World, system,
 };
 
-use super::grid::{NavBudget, NavGrids, Sight};
+use super::door::{DOOR, Door, describe_door, pass_doors};
+use super::grid::{DoorBox, NavBudget, NavGrids, Sight};
 use super::search::{NavEnd, NavPath};
 use crate::foundation::describe::{
     Bound, ComponentDescription, FieldDescription, FieldType, SHOOTER, TOP_DOWN, describe,
@@ -719,10 +720,12 @@ impl TryFrom<NavigatorFields> for NavigatorDef {
     }
 }
 
-/// Registers the `navigator` scene component, its `nav_goal` shape, the
-/// [`NavGrids`] resource, the `navigator` script probe and [`NAVIGATE`] in
-/// the intent phase, after the interactor when it is registered. The
-/// system returns before any query in a World with no navigator.
+/// Registers the `navigator` and `door` scene components, the `nav_goal`
+/// shape, the [`NavGrids`] resource, the `navigator` script probe and
+/// [`NAVIGATE`] in the intent phase, after the interactor when it is
+/// registered: the doors' pass, then the navigators'. The system returns
+/// before any query in a World with no navigator, no door and no door it
+/// last read shut.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct NavPlugin;
 
@@ -730,6 +733,7 @@ impl Plugin for NavPlugin {
     fn build(&self, schedule: &mut Schedule, world: &mut World) {
         ensure_phases(schedule);
         register_rows::<Navigator>(world, "Navigator");
+        register_rows::<Door>(world, "Door");
         world.register_saved::<Navigator>(NAVIGATOR);
         if !world.has_resource::<NavGrids>() {
             world.insert_resource(NavGrids::default());
@@ -756,6 +760,11 @@ impl Plugin for NavPlugin {
                 (navigator, Intent::default())
             },
         );
+        world.register_component_with_assets(
+            DOOR,
+            |door: &Door, world: &World| door.open_condition().check(world, "open"),
+            |door: Door, _: &SpawnContext<'_>| (door,),
+        );
         register_probe(world);
         let mut runner = Runner::default();
         schedule.add(
@@ -767,9 +776,10 @@ impl Plugin for NavPlugin {
     }
 }
 
-/// The component's and its goal's descriptions.
+/// The components' and the goal's descriptions.
 fn describe_navigator(world: &mut World) {
     describe_target(world);
+    describe_door(world);
     describe(
         world,
         ComponentDescription::new(
@@ -920,11 +930,19 @@ struct Runner {
     entities: Vec<Entity>,
     resolver: Resolver,
     warned: HashSet<(Entity, Refusal)>,
+    /// The step's doors, in the World's order, and the shut ones' boxes.
+    doors: Vec<Entity>,
+    shut: Vec<DoorBox>,
+    /// The doors refused, each warned once.
+    refused_doors: HashSet<Entity>,
 }
 
 impl Runner {
     fn run(&mut self, world: &mut World) {
-        if !world.has_any::<Navigator>() {
+        let doors_shut = world
+            .get_resource::<NavGrids>()
+            .is_some_and(|grids| !grids.doors.is_empty());
+        if !(world.has_any::<Navigator>() || world.has_any::<Door>() || doors_shut) {
             return;
         }
         let dt = step_dt(world);
@@ -941,6 +959,13 @@ impl Runner {
             .unwrap_or_default();
         grids.refresh(world);
         grids.update_all(world);
+        pass_doors(
+            world,
+            &mut grids,
+            &mut self.doors,
+            &mut self.shut,
+            &mut self.refused_doors,
+        );
         let order = order_of(world);
         self.entities.clear();
         self.entities.extend(

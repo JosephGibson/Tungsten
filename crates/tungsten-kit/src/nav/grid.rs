@@ -34,6 +34,24 @@ pub(crate) const MAX_FOOTPRINT: u8 = 8;
 /// A cell's bit for the tiles that block it.
 pub(crate) const TILE_BLOCKED: u8 = 1;
 
+/// A cell's bit for a shut door that blocks it.
+pub(crate) const DOOR_BLOCKED: u8 = 2;
+
+/// How far, in px, a door's box may touch a cell without covering it.
+const DOOR_TOUCH: f32 = 1e-3;
+
+/// A shut door as the grids read it: its box in world px and the physics
+/// layers its body was spawned in.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct DoorBox {
+    /// Its box's top-left.
+    pub(crate) min: Vec2,
+    /// Its box's bottom-right.
+    pub(crate) max: Vec2,
+    /// The layers its body was spawned in.
+    pub(crate) layers: u32,
+}
+
 /// The changed cells a grid keeps for the navigators' pass: past them it
 /// counts as replaced.
 const CHANGED_BOUND: usize = 4_096;
@@ -180,6 +198,11 @@ pub struct NavGrids {
     pub(crate) searches: u64,
     /// The changed cells a journal read found, before they are merged.
     flipped: Vec<u32>,
+    /// The shut doors, in the World's order, as the doors' pass last read
+    /// them.
+    pub(crate) doors: Vec<DoorBox>,
+    /// A door pass's cells, reused.
+    door_scratch: Vec<u32>,
 }
 
 impl fmt::Debug for NavGrids {
@@ -228,12 +251,36 @@ impl NavGrids {
             grids,
             collect,
             flipped,
+            doors,
             ..
         } = self;
         for grid in grids.iter_mut() {
             if let Some(data) = registry.get(&grid.map) {
-                grid.update(registry, data, collect, flipped);
+                grid.update(registry, data, doors, collect, flipped);
             }
+        }
+    }
+
+    /// The shut doors set to `shut`: when they differ from the last pass's,
+    /// every grid's door cells are set again, each cell whose passability
+    /// flipped marked changed.
+    pub(crate) fn set_doors(&mut self, shut: &[DoorBox]) {
+        if self.doors == shut {
+            return;
+        }
+        self.doors.clear();
+        self.doors.extend_from_slice(shut);
+        let NavGrids {
+            grids,
+            doors,
+            door_scratch,
+            flipped,
+            collect,
+            ..
+        } = self;
+        for grid in grids.iter_mut() {
+            grid.reapply_doors(doors, door_scratch, collect);
+            grid.mark_changed(collect, flipped);
         }
     }
 
@@ -307,9 +354,10 @@ impl NavGrids {
                 grids,
                 collect,
                 flipped,
+                doors,
                 ..
             } = self;
-            grids[index].update(registry, data, collect, flipped);
+            grids[index].update(registry, data, doors, collect, flipped);
             return Some(index);
         }
         if u64::from(data.width) * u64::from(data.height) > MAX_CELLS {
@@ -328,8 +376,15 @@ impl NavGrids {
         let cursor = registry.cursor(&instance.id);
         let id = self.next_id;
         self.next_id += 1;
-        self.grids
-            .push(Grid::build(id, entity, instance, data, cursor, sight));
+        self.grids.push(Grid::build(
+            id,
+            entity,
+            instance,
+            data,
+            cursor,
+            sight,
+            &self.doors,
+        ));
         Some(self.grids.len() - 1)
     }
 }
@@ -382,6 +437,8 @@ pub(crate) struct Grid {
     pub(crate) changed: Vec<u32>,
     /// It was rebuilt whole since the navigators' pass took its changes.
     pub(crate) replaced: bool,
+    /// The cells a shut door blocks, sorted.
+    door_cells: Vec<u32>,
     /// Its searches' scratch, sized at the first search.
     pub(crate) scratch: Scratch,
 }
@@ -395,6 +452,7 @@ impl Grid {
         data: &TilemapData,
         cursor: Option<MapCursor>,
         sight: Sight,
+        doors: &[DoorBox],
     ) -> Self {
         let mut grid = Self {
             id,
@@ -411,14 +469,16 @@ impl Grid {
             clearance: Vec::new(),
             changed: Vec::new(),
             replaced: false,
+            door_cells: Vec::new(),
             scratch: Scratch::default(),
         };
-        grid.rebuild(data);
+        grid.rebuild(data, doors);
         grid
     }
 
-    /// Every cell classified again from `data`, the map as it stands.
-    fn rebuild(&mut self, data: &TilemapData) {
+    /// Every cell classified again from `data`, the map as it stands, and
+    /// `doors`, the shut ones.
+    fn rebuild(&mut self, data: &TilemapData, doors: &[DoorBox]) {
         self.width = data.width;
         self.height = data.height;
         self.cell = Vec2::new(data.tile_width as f32, data.tile_height as f32);
@@ -433,6 +493,15 @@ impl Grid {
                     let at = self.index(col, row);
                     self.blocked[at] = TILE_BLOCKED;
                 }
+            }
+        }
+        self.door_cells.clear();
+        for door in doors {
+            self.cover(door, |grid, at| grid.blocked[at] |= DOOR_BLOCKED);
+        }
+        for at in 0..self.blocked.len() {
+            if self.blocked[at] & DOOR_BLOCKED != 0 {
+                self.door_cells.push(at as u32);
             }
         }
         for row in (0..self.height).rev() {
@@ -450,11 +519,12 @@ impl Grid {
         &mut self,
         registry: &TilemapRegistry,
         data: &TilemapData,
+        doors: &[DoorBox],
         collect: &mut Vec<u32>,
         merged: &mut Vec<u32>,
     ) {
         let Some(cursor) = self.cursor else {
-            self.rebuild(data);
+            self.rebuild(data, doors);
             self.replace();
             self.cursor = registry.cursor(&self.map);
             return;
@@ -462,7 +532,7 @@ impl Grid {
         match registry.changes_since(&self.map, &cursor) {
             None | Some(TileChanges::Unchanged) => return,
             Some(TileChanges::Replaced) => {
-                self.rebuild(data);
+                self.rebuild(data, doors);
                 self.replace();
             }
             Some(TileChanges::Cells(cells)) => {
@@ -504,6 +574,72 @@ impl Grid {
             }
         }
         self.cursor = registry.cursor(&self.map);
+    }
+
+    /// Calls `mark` with each cell `door`'s box covers, a touch at a face
+    /// not covering, when its sight sees bodies in the door's layers.
+    fn cover(&mut self, door: &DoorBox, mut mark: impl FnMut(&mut Self, usize)) {
+        if !(self.sight.bodies && self.sight.meets(door.layers)) {
+            return;
+        }
+        let low = (door.min - self.origin) / self.cell;
+        let high = (door.max - self.origin) / self.cell;
+        let touch = Vec2::splat(DOOR_TOUCH) / self.cell;
+        let (c0, r0) = ((low.x + touch.x).floor(), (low.y + touch.y).floor());
+        let (c1, r1) = (
+            (high.x - touch.x).ceil() - 1.0,
+            (high.y - touch.y).ceil() - 1.0,
+        );
+        let (last_col, last_row) = (self.width as f32 - 1.0, self.height as f32 - 1.0);
+        if c1 < 0.0 || r1 < 0.0 || c0 > last_col || r0 > last_row || c0 > c1 || r0 > r1 {
+            return;
+        }
+        for row in r0.max(0.0) as u32..=r1.min(last_row) as u32 {
+            for col in c0.max(0.0) as u32..=c1.min(last_col) as u32 {
+                let at = self.index(col, row);
+                mark(self, at);
+            }
+        }
+    }
+
+    /// Its door cells set again from `doors`, the shut ones; the cells whose
+    /// passability flipped left in `flipped`, sorted, their clearance
+    /// recomputed.
+    fn reapply_doors(&mut self, doors: &[DoorBox], touched: &mut Vec<u32>, flipped: &mut Vec<u32>) {
+        // Every cell a door covered or covers, with whether it was blocked.
+        touched.clear();
+        touched.extend_from_slice(&self.door_cells);
+        for door in doors {
+            self.cover(door, |_, at| touched.push(at as u32));
+        }
+        touched.sort_unstable();
+        touched.dedup();
+        flipped.clear();
+        for &at in touched.iter() {
+            let was = self.blocked[at as usize] != 0;
+            self.blocked[at as usize] &= !DOOR_BLOCKED;
+            flipped.push(u32::from(was));
+        }
+        for door in doors {
+            self.cover(door, |grid, at| grid.blocked[at] |= DOOR_BLOCKED);
+        }
+        self.door_cells.clear();
+        let mut kept = 0;
+        for i in 0..touched.len() {
+            let at = touched[i] as usize;
+            if self.blocked[at] & DOOR_BLOCKED != 0 {
+                self.door_cells.push(at as u32);
+            }
+            if (flipped[i] == 1) != (self.blocked[at] != 0) {
+                flipped[kept] = at as u32;
+                kept += 1;
+            }
+        }
+        flipped.truncate(kept);
+        for &at in flipped.iter() {
+            let (col, row) = self.col_row(at as usize);
+            self.recompute_about(col, row);
+        }
     }
 
     /// Marked rebuilt whole: every path on it searches again.
