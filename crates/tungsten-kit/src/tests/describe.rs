@@ -384,7 +384,8 @@ fn each_described_enum_variant_deserializes() {
             + 3
             + 2
             + 2
-            + 3 * EASING_NAMES.len(),
+            + 3 * EASING_NAMES.len()
+            + 2,
         "the path follower's modes and easings, the squash triggers, the action targets, the \
          steering's modes, the aim's and the facing's sources, the facing's snaps, the wrap's \
          axes, the effect action's targets, the stack's refresh and expire policies, and the \
@@ -396,7 +397,7 @@ fn each_described_enum_variant_deserializes() {
          and targets and the quest condition's states and targets; an affix's kinds; the item action's \
          and the item condition's targets; a shop's payers and a price scale's targets; a stat \
          band's interrupts; a travel action's traveller; a cutscene's pan, move and light \
-         easings"
+         easings; 8.2's navigator's modes"
     );
 }
 

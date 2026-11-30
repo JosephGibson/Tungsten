@@ -134,6 +134,9 @@
     },
     "blast_door": {
       "path": "prefabs/blast_door.json"
+    },
+    "hound": {
+      "path": "prefabs/hound.json"
     }
   },
   "data": {

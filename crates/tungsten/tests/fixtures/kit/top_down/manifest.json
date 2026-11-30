@@ -269,6 +269,9 @@
     },
     "vault_door": {
       "path": "prefabs/vault_door.json"
+    },
+    "mote": {
+      "path": "prefabs/mote.json"
     }
   },
   "data": {

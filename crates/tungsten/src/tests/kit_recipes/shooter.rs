@@ -2111,3 +2111,55 @@ fn a_jammed_blast_door_turns_the_rifleman_the_long_way() {
         assert!(apart <= 6.0, "dt {dt}: {apart}");
     }
 }
+
+/// 8.2's first plan, PS-18's flow fields: three hounds, flowing navigators
+/// after the breacher, share one field round the bulkhead, the blast door
+/// jammed, through its foot, and close on the breacher, the first arriving
+/// and the others queued behind it.
+#[test]
+fn the_hounds_flow_round_the_bulkhead_to_the_breacher() {
+    use crate::kit::{Flags, NavGrids, Navigator};
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        harness
+            .world_mut()
+            .spawn_room("deck", Vec2::ZERO, &(OnDeck,))
+            .unwrap();
+        let door = tagged(&harness, "blast_door")[0];
+        harness
+            .world_mut()
+            .insert(door, Flags::new().with("jammed"));
+        let breacher = spawn(&mut harness, "breacher", [464.0, 160.0]);
+        let hounds: Vec<Entity> = [48.0, 112.0, 208.0]
+            .into_iter()
+            .map(|y| spawn(&mut harness, "hound", [48.0, y]))
+            .collect();
+        let mut lowest = [0.0_f32; 3];
+        for _ in 0..frames_for(10.0, dt) {
+            harness.step(1);
+            for (low, &hound) in lowest.iter_mut().zip(&hounds) {
+                *low = low.max(body_at(&harness, hound).y);
+            }
+        }
+        // Bodies, they queue up the last cells behind the first, which
+        // arrives; each within three body lengths.
+        let mut arrived = 0;
+        for (i, &hound) in hounds.iter().enumerate() {
+            let navigator = harness.world().get::<Navigator>(hound).unwrap();
+            arrived += usize::from(navigator.arrived());
+            assert!(
+                lowest[i] > 288.0,
+                "dt {dt}: hound {i} round the foot, {}",
+                lowest[i]
+            );
+            let apart = body_at(&harness, hound).distance(point_of(&harness, breacher));
+            assert!(apart <= 72.0, "dt {dt}: hound {i} {apart}");
+        }
+        assert!(arrived >= 1, "dt {dt}: the first arrives");
+        assert_eq!(
+            harness.world().resource::<NavGrids>().fields(),
+            1,
+            "dt {dt}"
+        );
+    }
+}

@@ -318,7 +318,7 @@ impl Grid {
 
     /// The top-left cell of the `k` × `k` footprint nearest to centring on
     /// `point`, held on the grid.
-    fn footprint_at(&self, point: Vec2, k: u8) -> usize {
+    pub(crate) fn footprint_at(&self, point: Vec2, k: u8) -> usize {
         let side = f32::from(k);
         let local = (point - self.origin) / self.cell - Vec2::splat(side * 0.5 - 0.5);
         let col = local
@@ -334,7 +334,7 @@ impl Grid {
 
     /// The centre in world px of the `k` × `k` footprint whose top-left is
     /// the cell at `index`.
-    fn footprint_centre(&self, index: usize, k: u8) -> Vec2 {
+    pub(crate) fn footprint_centre(&self, index: usize, k: u8) -> Vec2 {
         let (col, row) = self.col_row(index);
         let half = f32::from(k) * 0.5;
         self.origin + (Vec2::new(col as f32, row as f32) + Vec2::splat(half)) * self.cell
@@ -343,7 +343,7 @@ impl Grid {
     /// `index` when its footprint fits, else the nearest cell within
     /// [`SNAP_RINGS`] whose footprint does, ring by ring, by distance and
     /// then index; `None` when none does.
-    fn snap(&self, index: usize, k: u8) -> Option<usize> {
+    pub(crate) fn snap(&self, index: usize, k: u8) -> Option<usize> {
         if self.holds(index, k) {
             return Some(index);
         }
@@ -591,7 +591,13 @@ impl Grid {
     /// Whether a box of `half` extents swept from `a` to `b` covers no
     /// blocked cell, a box touching a cell's face not covering it; each cell
     /// it covers pushed onto `crossed` when given.
-    fn sweep(&self, a: Vec2, b: Vec2, half: Vec2, mut crossed: Option<&mut Vec<u32>>) -> bool {
+    pub(crate) fn sweep(
+        &self,
+        a: Vec2,
+        b: Vec2,
+        half: Vec2,
+        mut crossed: Option<&mut Vec<u32>>,
+    ) -> bool {
         let Some((cols, rows)) = self.span(a, b, half) else {
             return true;
         };

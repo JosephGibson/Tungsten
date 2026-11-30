@@ -2886,9 +2886,11 @@ impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::LooksPlugin
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::LooksPlugin
 pub struct tungsten_kit::prelude::NavBudget
 impl tungsten_kit::NavBudget
+pub fn tungsten_kit::NavBudget::fields(&self) -> u32
 pub fn tungsten_kit::NavBudget::new() -> Self
 pub fn tungsten_kit::NavBudget::nodes(&self) -> u32
 pub fn tungsten_kit::NavBudget::searches(&self) -> u32
+pub fn tungsten_kit::NavBudget::with_fields(self, u32) -> Self
 pub fn tungsten_kit::NavBudget::with_nodes(self, u32) -> Self
 pub fn tungsten_kit::NavBudget::with_searches(self, u32) -> Self
 impl core::clone::Clone for tungsten_kit::NavBudget
@@ -2955,12 +2957,14 @@ pub fn tungsten_kit::Navigator::arrived(&self) -> bool
 pub fn tungsten_kit::Navigator::door(&self) -> core::option::Option<&str>
 pub fn tungsten_kit::Navigator::goal_point(&self) -> core::option::Option<glam::f32::vec2::Vec2>
 pub fn tungsten_kit::Navigator::goals(&self) -> &[tungsten_kit::NavGoal]
+pub fn tungsten_kit::Navigator::is_flowing(&self) -> bool
 pub fn tungsten_kit::Navigator::is_on(&self) -> bool
 pub fn tungsten_kit::Navigator::new(tungsten_kit::NavGoal) -> Self
 pub fn tungsten_kit::Navigator::reachable(&self) -> bool
 pub fn tungsten_kit::Navigator::set_on(&mut self, bool)
 pub fn tungsten_kit::Navigator::waypoints(&self) -> &[glam::f32::vec2::Vec2]
 pub fn tungsten_kit::Navigator::with_arrive(self, f32) -> Self
+pub fn tungsten_kit::Navigator::with_flow(self) -> Self
 pub fn tungsten_kit::Navigator::with_goal(self, tungsten_kit::NavGoal) -> Self
 pub fn tungsten_kit::Navigator::with_pace(self, f32) -> Self
 pub fn tungsten_kit::Navigator::with_repath(self, f32) -> Self
@@ -9783,9 +9787,11 @@ impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::LooksPlugin
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::LooksPlugin
 pub struct tungsten_kit::NavBudget
 impl tungsten_kit::NavBudget
+pub fn tungsten_kit::NavBudget::fields(&self) -> u32
 pub fn tungsten_kit::NavBudget::new() -> Self
 pub fn tungsten_kit::NavBudget::nodes(&self) -> u32
 pub fn tungsten_kit::NavBudget::searches(&self) -> u32
+pub fn tungsten_kit::NavBudget::with_fields(self, u32) -> Self
 pub fn tungsten_kit::NavBudget::with_nodes(self, u32) -> Self
 pub fn tungsten_kit::NavBudget::with_searches(self, u32) -> Self
 impl core::clone::Clone for tungsten_kit::NavBudget
@@ -9830,6 +9836,8 @@ impl core::marker::UnsafeUnpin for tungsten_kit::NavGoal
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::NavGoal
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::NavGoal
 pub struct tungsten_kit::NavGrids
+impl tungsten_kit::NavGrids
+pub fn tungsten_kit::NavGrids::fields(&self) -> usize
 impl tungsten_kit::NavGrids
 pub fn tungsten_kit::NavGrids::is_empty(&self) -> bool
 pub fn tungsten_kit::NavGrids::len(&self) -> usize
@@ -9887,12 +9895,14 @@ pub fn tungsten_kit::Navigator::arrived(&self) -> bool
 pub fn tungsten_kit::Navigator::door(&self) -> core::option::Option<&str>
 pub fn tungsten_kit::Navigator::goal_point(&self) -> core::option::Option<glam::f32::vec2::Vec2>
 pub fn tungsten_kit::Navigator::goals(&self) -> &[tungsten_kit::NavGoal]
+pub fn tungsten_kit::Navigator::is_flowing(&self) -> bool
 pub fn tungsten_kit::Navigator::is_on(&self) -> bool
 pub fn tungsten_kit::Navigator::new(tungsten_kit::NavGoal) -> Self
 pub fn tungsten_kit::Navigator::reachable(&self) -> bool
 pub fn tungsten_kit::Navigator::set_on(&mut self, bool)
 pub fn tungsten_kit::Navigator::waypoints(&self) -> &[glam::f32::vec2::Vec2]
 pub fn tungsten_kit::Navigator::with_arrive(self, f32) -> Self
+pub fn tungsten_kit::Navigator::with_flow(self) -> Self
 pub fn tungsten_kit::Navigator::with_goal(self, tungsten_kit::NavGoal) -> Self
 pub fn tungsten_kit::Navigator::with_pace(self, f32) -> Self
 pub fn tungsten_kit::Navigator::with_repath(self, f32) -> Self

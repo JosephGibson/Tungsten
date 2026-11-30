@@ -58,14 +58,15 @@ const CHANGED_BOUND: usize = 4_096;
 
 /// How much path work the kit's navigation does (redo 8.2): a search
 /// expands at most [`nodes`](Self::nodes) cells, and the navigators' pass
-/// serves at most [`searches`](Self::searches) a step, the rest waiting
-/// their turn. A resource a game inserts to change it; without one the
+/// serves at most [`searches`](Self::searches) a step and builds at most
+/// [`fields`](Self::fields) flow fields, the rest waiting their turn. A resource a game inserts to change it; without one the
 /// defaults hold.
 ///
 /// ```
 /// use tungsten_kit::NavBudget;
 ///
 /// assert_eq!((NavBudget::new().nodes(), NavBudget::new().searches()), (4_096, 8));
+/// assert_eq!(NavBudget::new().fields(), 2);
 /// assert_eq!(NavBudget::new().with_nodes(512).nodes(), 512);
 /// assert_eq!(NavBudget::new().with_searches(2).searches(), 2);
 /// ```
@@ -73,6 +74,7 @@ const CHANGED_BOUND: usize = 4_096;
 pub struct NavBudget {
     nodes: u32,
     searches: u32,
+    fields: u32,
 }
 
 impl Default for NavBudget {
@@ -80,6 +82,7 @@ impl Default for NavBudget {
         Self {
             nodes: 4_096,
             searches: 8,
+            fields: 2,
         }
     }
 }
@@ -132,6 +135,26 @@ impl NavBudget {
     #[must_use]
     pub fn searches(&self) -> u32 {
         self.searches
+    }
+
+    /// The budget, the navigators' pass building at most `fields` flow
+    /// fields a step.
+    ///
+    /// # Panics
+    ///
+    /// When `fields` is 0.
+    #[must_use]
+    #[track_caller]
+    pub fn with_fields(mut self, fields: u32) -> Self {
+        assert!(fields > 0, "NavBudget::with_fields: fields must be above 0");
+        self.fields = fields;
+        self
+    }
+
+    /// The flow fields the navigators' pass builds a step at most.
+    #[must_use]
+    pub fn fields(&self) -> u32 {
+        self.fields
     }
 }
 
@@ -203,6 +226,8 @@ pub struct NavGrids {
     pub(crate) doors: Vec<DoorBox>,
     /// A door pass's cells, reused.
     door_scratch: Vec<u32>,
+    /// The flow fields and the requests for them.
+    pub(crate) flows: super::flow::Flows,
 }
 
 impl fmt::Debug for NavGrids {

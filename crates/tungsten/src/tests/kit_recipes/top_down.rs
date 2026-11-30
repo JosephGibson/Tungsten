@@ -4350,3 +4350,54 @@ fn a_tracker_waits_at_the_vault_door_until_it_opens() {
         assert!(apart <= 18.0, "dt {dt}: {apart}");
     }
 }
+
+/// 8.2's first plan, PS-18's bodiless movers: twenty motes, top-down movers
+/// with no body, flow on one field round the maze's wall, through its gap,
+/// to the hero, none ever in a wall cell.
+#[test]
+fn a_swarm_of_bodiless_motes_flows_round_the_maze() {
+    use crate::kit::NavGrids;
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        harness
+            .world_mut()
+            .spawn_room("maze", Vec2::ZERO, &(InMaze,))
+            .unwrap();
+        let hero = spawn(&mut harness, "hero", [56.0, 56.0]);
+        let motes: Vec<Entity> = (0..20)
+            .map(|i| {
+                let (col, row) = (11 + i % 8, 1 + i / 8 * 3);
+                spawn(
+                    &mut harness,
+                    "mote",
+                    [col as f32 * 16.0 + 8.0, row as f32 * 16.0 + 8.0],
+                )
+            })
+            .collect();
+        // The wall at column 9, x 144 to 160, but for rows 9 and 10.
+        let in_wall = |at: Vec2| (144.0..160.0).contains(&at.x) && !(144.0..176.0).contains(&at.y);
+        for _ in 0..frames_for(12.0, dt) {
+            harness.step(1);
+            for &mote in &motes {
+                let at = point_of(&harness, mote);
+                assert!(!in_wall(at), "dt {dt}: a mote in the wall at {at}");
+            }
+            if motes
+                .iter()
+                .all(|&mote| navigator_of(&harness, mote).arrived())
+            {
+                break;
+            }
+        }
+        let goal = body_at(&harness, hero);
+        for &mote in &motes {
+            assert!(navigator_of(&harness, mote).arrived(), "dt {dt}");
+            assert!(point_of(&harness, mote).distance(goal) <= 4.0, "dt {dt}");
+        }
+        assert_eq!(
+            harness.world().resource::<NavGrids>().fields(),
+            1,
+            "dt {dt}"
+        );
+    }
+}

@@ -16,7 +16,8 @@ use tungsten_core::{
 };
 
 use super::door::{DOOR, Door, describe_door, pass_doors};
-use super::grid::{DoorBox, NavBudget, NavGrids, Sight};
+use super::flow::{FieldKey, UNREACHED};
+use super::grid::{DoorBox, NavBudget, NavGrids, Sight, footprint};
 use super::search::{NavEnd, NavPath};
 use crate::foundation::describe::{
     Bound, ComponentDescription, FieldDescription, FieldType, RPG, SHOOTER, TOP_DOWN, describe,
@@ -330,6 +331,8 @@ pub struct Navigator {
     /// The next stop of the route it follows.
     stop: u32,
     arrived: bool,
+    /// It samples a shared flow field instead of searching a path.
+    flow: bool,
     /// Not saved: its path and what it searched for.
     walk: Walk,
 }
@@ -378,6 +381,10 @@ struct Walk {
     hop: bool,
     /// The hop's `to`, kept while it stands.
     hop_to: Option<String>,
+    /// Flowing: the field it samples, and the one its moved goal asked for,
+    /// sampled once built.
+    field: Option<FieldKey>,
+    wanted: Option<FieldKey>,
     /// Its last search reached its goal, or beside it.
     reachable: bool,
     /// It wrote its stop.
@@ -400,8 +407,25 @@ impl Navigator {
             on: true,
             stop: 0,
             arrived: false,
+            flow: false,
             walk: Walk::default(),
         }
+    }
+
+    /// The navigator sampling a flow field toward its goal's cell, one
+    /// field shared by every flowing navigator after the same cell, instead
+    /// of searching a path of its own: for crowds after a shared goal, and
+    /// bodiless movers, which the field alone keeps out of walls.
+    #[must_use]
+    pub fn with_flow(mut self) -> Self {
+        self.flow = true;
+        self
+    }
+
+    /// Whether it samples a flow field ([`with_flow`](Self::with_flow)).
+    #[must_use]
+    pub fn is_flowing(&self) -> bool {
+        self.flow
     }
 
     /// The navigator, `goal` followed when no earlier goal resolves.
@@ -536,6 +560,12 @@ impl Navigator {
         }
     }
 
+    /// The flow field it samples, flowing.
+    #[cfg(test)]
+    pub(crate) fn field(&self) -> Option<FieldKey> {
+        self.walk.field
+    }
+
     /// Its goals replaced by `goal`, its arrival and its path cleared.
     fn replace_goal(&mut self, goal: NavGoal) {
         self.goals.clear();
@@ -596,6 +626,27 @@ struct NavigatorSave {
     stop: u32,
     #[serde(default, skip_serializing_if = "is_no")]
     arrived: bool,
+    #[serde(default, skip_serializing_if = "Mode::is_path")]
+    mode: Mode,
+}
+
+/// How a navigator finds its way, as data writes it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Mode {
+    /// A path searched on the grid.
+    #[default]
+    Path,
+    /// A shared flow field sampled.
+    Flow,
+}
+
+impl Mode {
+    // The reference is serde's `skip_serializing_if` signature.
+    #[allow(clippy::trivially_copy_pass_by_ref)]
+    fn is_path(mode: &Mode) -> bool {
+        *mode == Mode::Path
+    }
 }
 
 fn yes() -> bool {
@@ -631,6 +682,7 @@ impl TryFrom<NavigatorSave> for Navigator {
             on: save.on,
             stop: save.stop,
             arrived: save.arrived,
+            flow: save.mode == Mode::Flow,
             walk: Walk::default(),
         })
     }
@@ -646,6 +698,11 @@ impl From<Navigator> for NavigatorSave {
             on: navigator.on,
             stop: navigator.stop,
             arrived: navigator.arrived,
+            mode: if navigator.flow {
+                Mode::Flow
+            } else {
+                Mode::Path
+            },
         }
     }
 }
@@ -673,6 +730,7 @@ fn check_settings(goals: usize, pace: f32, arrive: f32, repath: f32) -> Result<(
 #[serde(try_from = "NavigatorFields")]
 struct NavigatorDef {
     goals: Vec<GoalDef>,
+    mode: Mode,
     pace: f32,
     arrive: f32,
     repath: f32,
@@ -684,6 +742,8 @@ struct NavigatorDef {
 #[serde(deny_unknown_fields)]
 struct NavigatorFields {
     goals: Vec<GoalDef>,
+    #[serde(default)]
+    mode: Mode,
     #[serde(default = "full_pace", deserialize_with = "pace_field")]
     pace: f32,
     #[serde(default = "default_arrive", deserialize_with = "non_negative")]
@@ -730,6 +790,7 @@ impl TryFrom<NavigatorFields> for NavigatorDef {
         )?;
         Ok(Self {
             goals: fields.goals,
+            mode: fields.mode,
             pace: fields.pace,
             arrive: fields.arrive,
             repath: fields.repath,
@@ -774,6 +835,9 @@ impl Plugin for NavPlugin {
                 for goal in goals {
                     navigator = navigator.with_goal(goal);
                 }
+                if def.mode == Mode::Flow {
+                    navigator = navigator.with_flow();
+                }
                 navigator.set_on(def.on);
                 (navigator, Intent::default())
             },
@@ -809,6 +873,14 @@ fn describe_navigator(world: &mut World) {
             FieldType::List(Box::new(FieldType::Shape(NAV_GOAL))),
             "1 to 8 goals in order: each step the first that resolves is followed, and with none it stands",
         ))
+        .field(
+            FieldDescription::new(
+                "mode",
+                FieldType::Enum(&["path", "flow"]),
+                "a path searched on the grid, or a flow field toward its goal's cell sampled, one shared by every flowing navigator after that cell",
+            )
+            .default("\"path\""),
+        )
         .field(
             FieldDescription::new(
                 "pace",
@@ -985,6 +1057,8 @@ impl Runner {
             &mut self.shut,
             &mut self.refused_doors,
         );
+        grids.flows.clock += 1;
+        grids.invalidate_fields();
         let order = order_of(world);
         self.entities.clear();
         self.entities.extend(
@@ -999,9 +1073,17 @@ impl Runner {
             self.plan(world, &mut grids, entity, dt);
         }
         serve(world, &mut grids, budget);
+        grids.build_fields(budget.fields());
         for at in 0..self.entities.len() {
             let entity = self.entities[at];
-            self.walk(world, entity, dt);
+            if world
+                .get::<Navigator>(entity)
+                .is_some_and(|navigator| navigator.flow)
+            {
+                self.walk_flow(world, &mut grids, entity);
+            } else {
+                self.walk(world, entity, dt);
+            }
         }
         grids.end_pass();
         *world.resource_mut::<NavGrids>() = grids;
@@ -1031,6 +1113,10 @@ impl Runner {
             return;
         };
         if !navigator.on || self.refused(world, entity).is_some() {
+            return;
+        }
+        if navigator.flow {
+            self.plan_flow(world, grids, entity, dt);
             return;
         }
         let Some(centre) = centre(world, entity) else {
@@ -1142,6 +1228,206 @@ impl Runner {
                 };
                 Some(Resolved { index, point, hop })
             })
+    }
+
+    /// A flowing navigator's step: its goal resolved to a cell of the grid
+    /// under it, the field for that cell its key, asked for while it is not
+    /// built; a goal that moved cell asks for its new field at most every
+    /// `repath` seconds and keeps sampling the old until the new is built.
+    fn plan_flow(&mut self, world: &mut World, grids: &mut NavGrids, entity: Entity, dt: f32) {
+        let Some(centre) = centre(world, entity) else {
+            return;
+        };
+        let navigator = world.get::<Navigator>(entity).unwrap();
+        let resolved = self
+            .resolve(world, navigator, entity, centre)
+            .map(|resolved| (resolved.index, resolved.point, resolved.hop.is_some()));
+        let size = body_size(world, entity);
+        let sight = Sight::of(&mover_filter(world, entity));
+        // The grid under it, and the goal's cell on it.
+        let under = resolved.and_then(|(_, at, _)| {
+            let found = grids.grid_at(world, centre, sight)?;
+            let grid = &grids.grids[found];
+            let k = footprint(size, grid.cell);
+            let goal = grid
+                .cell_under(at)
+                .and_then(|_| grid.snap(grid.footprint_at(at, k), k))
+                .map(|goal| FieldKey {
+                    grid: grid.id,
+                    goal: goal as u32,
+                    k,
+                });
+            Some((grid.id, grid.cell.max_element(), goal))
+        });
+        let navigator = world.get_mut::<Navigator>(entity).unwrap();
+        let repath = navigator.repath;
+        let walk = &mut navigator.walk;
+        walk.goal = resolved.map(|(index, at, _)| (index, at));
+        walk.hop = resolved.is_some_and(|(_, _, hop)| hop);
+        walk.since += dt;
+        match under {
+            // Off every grid: straight at the goal.
+            None => {
+                walk.grid = None;
+                walk.field = None;
+                walk.wanted = None;
+            }
+            Some((grid, cell, key)) => {
+                walk.grid = Some(grid);
+                walk.cell = cell;
+                match (key, walk.field) {
+                    (None, _) => {
+                        walk.field = None;
+                        walk.wanted = None;
+                    }
+                    (Some(key), None) => {
+                        walk.field = Some(key);
+                        walk.wanted = None;
+                        walk.since = 0.0;
+                    }
+                    (Some(key), Some(current)) if key == current => walk.wanted = None,
+                    (Some(key), Some(current)) => {
+                        if current.grid != key.grid || current.k != key.k {
+                            walk.field = Some(key);
+                            walk.wanted = None;
+                            walk.since = 0.0;
+                        } else if walk.wanted != Some(key) && walk.since >= repath {
+                            walk.wanted = Some(key);
+                            walk.since = 0.0;
+                        }
+                    }
+                }
+            }
+        }
+        if let Some(wanted) = walk.wanted {
+            if grids.flows.ready(wanted) {
+                walk.field = Some(wanted);
+                walk.wanted = None;
+                navigator.arrived = false;
+            } else {
+                grids.flows.ask(wanted);
+            }
+        }
+        if let Some(key) = navigator.walk.field
+            && !grids.flows.ready(key)
+        {
+            grids.flows.ask(key);
+        }
+    }
+
+    /// A flowing navigator's move: down its field from the footprint's
+    /// cell, ties in a fixed order; on its goal's cell straight at the goal
+    /// when the field is its present goal's and the box fits there, else
+    /// it stands there; off every grid straight at the goal. It arrives
+    /// within `arrive` of the goal, straight and by the field. With its
+    /// field not built, or stale, or on an unreached cell, it stands,
+    /// halted.
+    fn walk_flow(&mut self, world: &mut World, grids: &mut NavGrids, entity: Entity) {
+        let Some(navigator) = world.get::<Navigator>(entity) else {
+            return;
+        };
+        if !navigator.on {
+            if !navigator.walk.still {
+                stand(world, entity, false);
+            }
+            return;
+        }
+        if self.refused(world, entity).is_some() {
+            return;
+        }
+        let Some(centre) = centre(world, entity) else {
+            return;
+        };
+        let navigator = world.get::<Navigator>(entity).unwrap();
+        let Some((_, goal)) = navigator.walk.goal else {
+            if !navigator.walk.still {
+                stand(world, entity, false);
+            }
+            return;
+        };
+        if navigator.arrived {
+            if !navigator.walk.still {
+                stand(world, entity, false);
+            }
+            return;
+        }
+        let (arrive, pace) = (navigator.arrive, navigator.pace);
+        let size = body_size(world, entity);
+        // Where it heads, `None` to stand halted, and whether it arrives.
+        let (toward, arrives, reachable) = match navigator.walk.grid {
+            None => {
+                let there = centre.distance(goal) <= arrive;
+                (Some(goal), there, true)
+            }
+            Some(grid_id) => {
+                let present = navigator.walk.wanted.is_none();
+                let NavGrids {
+                    grids: list, flows, ..
+                } = grids;
+                let grid = list.iter().find(|grid| grid.id == grid_id);
+                let sampled = navigator.walk.field.and_then(|key| {
+                    let grid = grid?;
+                    let field = flows.sample(key)?;
+                    field.valid.then_some((grid, field))
+                });
+                match sampled {
+                    None => (None, false, navigator.walk.reachable),
+                    Some((grid, field)) => {
+                        let k = field.key.k;
+                        let cell = grid.footprint_at(centre, k);
+                        // Within `arrive` of the goal, straight and by the
+                        // field, a cell's slack: a crowd of bodies round
+                        // one goal arrives, one across a wall does not.
+                        let side = grid.cell.max_element();
+                        let by_field = f32::from(field.cost(cell)) / 10.0 * side;
+                        let near = field.cost(cell) != UNREACHED
+                            && centre.distance(goal) <= arrive
+                            && by_field <= arrive + side;
+                        if near && present {
+                            (None, true, true)
+                        } else if cell == field.key.goal as usize {
+                            let half = size.min(grid.cell * f32::from(k)) * 0.5;
+                            if present && grid.sweep(goal, goal, half, None) {
+                                (Some(goal), centre.distance(goal) <= arrive, true)
+                            } else {
+                                (None, true, true)
+                            }
+                        } else if field.cost(cell) == UNREACHED {
+                            (None, false, false)
+                        } else {
+                            match field.next(grid, cell) {
+                                Some(next) => (Some(grid.footprint_centre(next, k)), false, true),
+                                None => (None, false, false),
+                            }
+                        }
+                    }
+                }
+            }
+        };
+        let navigator = world.get_mut::<Navigator>(entity).unwrap();
+        navigator.walk.reachable = reachable;
+        if arrives {
+            navigator.arrived = true;
+            if cue_named(world, entity, ARRIVED) {
+                push_kit_cue(world, KitCue::about(ARRIVED, entity, goal));
+            }
+            stand(world, entity, false);
+            return;
+        }
+        let Some(toward) = toward else {
+            stand(world, entity, true);
+            return;
+        };
+        navigator.walk.still = false;
+        let distance = centre.distance(toward);
+        let direction = if distance > 0.0 {
+            (toward - centre) / distance
+        } else {
+            Vec2::ZERO
+        };
+        if let Some(intent) = world.get_mut::<Intent>(entity) {
+            intent.set_movement(direction * pace);
+        }
     }
 
     /// The step's move: toward its waypoint, or a stop.

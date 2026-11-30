@@ -296,6 +296,7 @@ component looks: Looks the entity shows while its tags pass their filters: a tin
   sample: []
 component navigator: Walks its `top_down_mover` to the first of its goals that resolves, by paths on the grid of the tiles under it, round walls, searching again as its goal moves or the walls change; arrives once a goal, pushing `arrived`.
   field goals: list of shape nav_goal — 1 to 8 goals in order: each step the first that resolves is followed, and with none it stands
+  field mode: one of path | flow = "path" — a path searched on the grid, or a flow field toward its goal's cell sampled, one shared by every flowing navigator after that cell
   field pace: f32 (> 0, <= 1) = 1.0 — the share of its mover's speed it walks at
   field arrive: f32 (>= 0) = 4.0 — world pixels from its path's end within which it arrives; at least half its mover's step
   field repath: f32 (> 0) = 0.5 — seconds at least between searches for a goal that moves
