@@ -152,4 +152,9 @@ What is being worked on, what comes next and what waits, one line per item ([ope
 - Schedules by weekday (`D-320`).
 - A light a holder carries apart from its sprite, where `facing`'s `turn` rotates the whole `Transform` today (`D-320`'s `harbour` sketch).
 - The `cutscene` row's `system.cutscene_tick` reads 0.000 ms at p50 and p95 under the `systems:` line's 0.01 ms (`perf-runs/20261130T022424Z-cutscene/`): a heavier loop or a finer timing, before a release sitting judges it (`D-320`).
+- Chunked navigation grids, so a placement past 1,048,576 cells navigates rather than heading straight (`D-322`).
+- Muffled hearing: a noise's reach cut by the walls between it and a listener (`D-322`).
+- A promoted resident entering its room by the door toward the one it left, rather than at its spot (`D-322`).
+- Debug drawing of navigators' paths, flow fields and perception's cones and records (`D-322`).
+- A platform path graph over walkers' hops, drops and leaps, for a walker after a goal past its next ledge (`D-322`).
 - Phase 9, Release: benchmarks with budgets, performance, the stability policy, quality, docs and platforms, tests, release candidates, 1.0.
