@@ -27,6 +27,8 @@ use crate::r#gen::{self, TextureSink};
 use crate::generate::{self, GenerateCounts, GenerateState};
 use crate::items::{self, ItemsCounts};
 use crate::knobs::{self, BenchConfig};
+use crate::navigation::{self, NavState};
+use crate::perception::{self, PerceptionBenchCounts};
 use crate::physics::Ball;
 use crate::piles::{self, PileCounts};
 use crate::rooms::{self, RoomCounts};
@@ -102,6 +104,8 @@ fn harness(cfg: &BenchConfig) -> Harness {
         "rooms" => rooms::startup(harness.world_mut(), &mut textures, cfg),
         "generate" => generate::startup(harness.world_mut(), &mut textures),
         "areas" => areas::startup(harness.world_mut(), &mut textures, cfg),
+        "navigation" => navigation::startup(harness.world_mut(), &mut textures),
+        "perception" => perception::startup(harness.world_mut(), &mut textures, cfg),
         other => panic!("no guard startup for bench {other}"),
     }
     harness
@@ -1013,4 +1017,150 @@ fn guards_cutscene() {
         "cutscene: the guard drew nothing"
     );
     reading.check(manifest_path("src/tests/guards/cutscene.json"));
+}
+
+/// `navigation` at `min` (8.2's first plan): the line breaks across every
+/// path at frame 30, in the warm-up, so every navigator has searched again
+/// by the window; the queue holds at most the navigators, the movers share
+/// one field, and the line is set back and broken again in the window.
+#[test]
+fn guards_navigation() {
+    use tungsten::kit::{NavGrids, Navigator};
+    let bench = knobs::select(BENCHES, Some("navigation")).expect("a bench");
+    let cfg = knobs::resolve(bench, Some("min"), None, None).expect("a configuration");
+    assert_eq!(
+        cfg.row(),
+        "navigation",
+        "the configuration measures another row"
+    );
+    let mut harness = harness(&cfg);
+    let (navigators, movers) = (knob(&cfg, "navigators"), knob(&cfg, "movers"));
+    {
+        let world = harness.world();
+        let flowing = world
+            .query::<&Navigator>()
+            .filter(|navigator| navigator.is_flowing())
+            .count() as u64;
+        assert_eq!(count::<navigation::Lap>(world), navigators, "navigators");
+        assert_eq!(flowing, movers, "movers");
+        assert_eq!(count::<TilemapInstance>(world), 1, "the room");
+    }
+    let reading = measure_checking(
+        &mut harness,
+        cfg.bench.warmup,
+        tiled_drawable,
+        |world, frame| {
+            let grids = world.resource::<NavGrids>();
+            assert!(
+                grids.queued() as u64 <= navigators,
+                "window frame {frame}: {} queued",
+                grids.queued()
+            );
+            assert!(
+                (1..=8).contains(&grids.fields()),
+                "window frame {frame}: {} fields",
+                grids.fields()
+            );
+            let repaths = world.resource::<NavState>().repaths(grids);
+            assert!(
+                repaths >= navigators,
+                "window frame {frame}: {repaths} searches since the break"
+            );
+        },
+    );
+    let world = harness.world();
+    assert_eq!(
+        world.resource::<NavState>().changes,
+        3,
+        "broken, set back and broken again"
+    );
+    // The room is never divided: round the broken line, every path ends at
+    // its goal.
+    assert!(
+        world
+            .query::<(&Navigator, &navigation::Lap)>()
+            .all(|(navigator, _)| navigator.reachable()),
+        "every navigator has a way round"
+    );
+    assert!(
+        reading.max_sprite_instances > 0,
+        "navigation: the guard drew nothing"
+    );
+    reading.check(manifest_path("src/tests/guards/navigation.json"));
+}
+
+/// `perception` at `min` (8.2's first plan): the perceivers look at most
+/// four times a frame, two a step, every walker's noise is heard and none
+/// is dropped, and the pots keep every carpet cell smoky.
+#[test]
+fn guards_perception() {
+    use tungsten::core::Light;
+    use tungsten::kit::{Noises, Perception, PerceptionCounts, TileCell, TileStatuses};
+    let bench = knobs::select(BENCHES, Some("perception")).expect("a bench");
+    let cfg = knobs::resolve(bench, Some("min"), None, None).expect("a configuration");
+    assert_eq!(
+        cfg.row(),
+        "perception",
+        "the configuration measures another row"
+    );
+    let mut harness = harness(&cfg);
+    {
+        let world = harness.world();
+        assert_eq!(
+            count::<Perception>(world),
+            knob(&cfg, "perceivers"),
+            "perceivers"
+        );
+        assert_eq!(count::<Light>(world), knob(&cfg, "lights"), "lights");
+        assert_eq!(count::<TilemapInstance>(world), 1, "the room");
+    }
+    let reading = measure_checking(
+        &mut harness,
+        cfg.bench.warmup,
+        tiled_drawable,
+        |world, frame| {
+            let counts = &world
+                .resource::<BenchCounters<PerceptionBenchCounts>>()
+                .counts;
+            assert!(
+                counts.looks <= 4,
+                "window frame {frame}: {} looks",
+                counts.looks
+            );
+            assert_eq!(
+                world.resource::<Noises>().dropped(),
+                0,
+                "window frame {frame}: dropped"
+            );
+        },
+    );
+    let world = harness.world();
+    let noises = world
+        .resource::<BenchCounters<PerceptionBenchCounts>>()
+        .counts
+        .noises;
+    let heard = world.resource::<PerceptionCounts>().heard();
+    assert!(noises > 0 && heard >= noises, "heard {heard} of {noises}");
+    let statuses = world.resource::<TileStatuses>();
+    let rows = perception::carpet_rows(cfg.int("smoke"));
+    let top = perception::CARPET_TOP;
+    let smoky = (top..top + rows)
+        .flat_map(|row| perception::CARPET_COLUMNS.map(move |col| (col, row)))
+        .filter(|&(col, row)| {
+            let cell = TileCell {
+                map: perception::MAP,
+                origin: Vec2::ZERO,
+                layer: perception::CARPET_LAYER,
+                col,
+                row,
+            };
+            statuses.carries(cell, perception::SMOKE)
+        })
+        .count() as u64;
+    assert_eq!(smoky, knob(&cfg, "smoke"), "every carpet cell smoky");
+    assert!(
+        reading.max_sprite_instances > 0,
+        "perception: the guard drew nothing"
+    );
+    reading.check(manifest_path("src/tests/guards/perception.json"));
 }

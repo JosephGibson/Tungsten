@@ -1154,6 +1154,126 @@
       "workload_version": 1
     },
     {
+      "name": "navigation",
+      "package": "example-02-bench",
+      "folder": ".",
+      "launch": {
+        "bench": "navigation",
+        "preset": "default"
+      },
+      "resolution": [
+        1920,
+        1080
+      ],
+      "warmup": 60,
+      "frames": 300,
+      "repeat": 5,
+      "gpu": false,
+      "owned": [
+        {
+          "metric": "system.navigate",
+          "stats": [
+            "p50",
+            "p95",
+            "p99"
+          ]
+        },
+        {
+          "metric": "stage.update",
+          "stats": [
+            "p50",
+            "p95"
+          ]
+        }
+      ],
+      "guards": [
+        {
+          "counter": "navigators",
+          "kind": "counter_const"
+        },
+        {
+          "counter": "movers",
+          "kind": "counter_const"
+        },
+        {
+          "counter": "queued",
+          "kind": "counter_max",
+          "max": 24
+        },
+        {
+          "counter": "fields",
+          "kind": "counter_max",
+          "max": 8
+        },
+        {
+          "counter": "repaths",
+          "kind": "counter_min",
+          "min": 24
+        }
+      ],
+      "known_drift": [],
+      "budgets": [],
+      "workload_version": 1
+    },
+    {
+      "name": "perception",
+      "package": "example-02-bench",
+      "folder": ".",
+      "launch": {
+        "bench": "perception",
+        "preset": "default"
+      },
+      "resolution": [
+        1920,
+        1080
+      ],
+      "warmup": 60,
+      "frames": 300,
+      "repeat": 5,
+      "gpu": false,
+      "owned": [
+        {
+          "metric": "system.perceive",
+          "stats": [
+            "p50",
+            "p95",
+            "p99"
+          ]
+        },
+        {
+          "metric": "stage.update",
+          "stats": [
+            "p50",
+            "p95"
+          ]
+        }
+      ],
+      "guards": [
+        {
+          "counter": "perceivers",
+          "kind": "counter_const"
+        },
+        {
+          "counter": "looks",
+          "kind": "counter_max",
+          "max": 4
+        },
+        {
+          "counter": "heard",
+          "kind": "counter_min",
+          "min": 40
+        },
+        {
+          "counter": "dropped",
+          "kind": "counter_max",
+          "max": 0
+        }
+      ],
+      "known_drift": [],
+      "budgets": [],
+      "workload_version": 1
+    },
+    {
       "name": "gpu-cones",
       "package": "example-02-bench",
       "folder": ".",

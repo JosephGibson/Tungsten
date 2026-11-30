@@ -6,7 +6,7 @@ The rows `just perf` measures (`D-078` as redo 7.3 amends it), each owning one c
 just perf list                                   # every row, its kind and repeats
 just perf run ecs                                # one capture
 just perf sitting --quick                        # the working tree against the last tag, CPU rows, informational
-cargo run -p example-02-bench                    # physics at `default`, interactive; Tab cycles the seventeen benchmarks
+cargo run -p example-02-bench                    # physics at `default`, interactive; Tab cycles the nineteen benchmarks
 TUNGSTEN_BENCH=gpu TUNGSTEN_BENCH_PRESET=min cargo run -p example-02-bench
 ```
 
@@ -14,7 +14,7 @@ TUNGSTEN_BENCH=gpu TUNGSTEN_BENCH_PRESET=min cargo run -p example-02-bench
 
 ## Harness
 
-- **Two kinds of row.** The seventeen benchmarks of `examples/02_bench/` (package `example-02-bench`) run one per launch, selected by `TUNGSTEN_BENCH` and `TUNGSTEN_BENCH_PRESET` and captured under `TUNGSTEN_SMOKE_FRAMES`, which pins dt to 1/60 s. The game rows run a game's own build in script mode (`D-225`) on an inline script the registry holds: setup steps, then the warm-up and the window, ending on the row's asserts; script mode pins dt too.
+- **Two kinds of row.** The nineteen benchmarks of `examples/02_bench/` (package `example-02-bench`) run one per launch, selected by `TUNGSTEN_BENCH` and `TUNGSTEN_BENCH_PRESET` and captured under `TUNGSTEN_SMOKE_FRAMES`, which pins dt to 1/60 s. The game rows run a game's own build in script mode (`D-225`) on an inline script the registry holds: setup steps, then the warm-up and the window, ending on the row's asserts; script mode pins dt too.
 - **The bench binary.** `main.rs` resolves the configuration (`knobs.rs`: preset, then scale, then overrides, then validation) and builds the app through `bench_app`, which the counter guards build alike. `TUNGSTEN_BENCH_DESCRIBE=1` prints every benchmark's knobs and presets as JSON and `=config` the resolved configuration, before a window opens. `TUNGSTEN_OVERLAYS_ON=physics,systems,inspector` enables overlays. In an interactive run Tab relaunches the binary on the next benchmark, keeping the preset when it has it.
 - **Determinism.** Every random choice comes from `Pcg32::seeded(seed)` and dt is pinned, so one build replays one workload. No rendered text depends on wall-clock time. A capture's runs share a digest over the window's `physics:` and `bench:` lines.
 - **Assets.** `gen.rs` generates every bench texture under `bench_` IDs through a `TextureSink`: the renderer uploads them, and the counter guards' headless sink hands out the harness's handles and uploads nothing, so both register the same sprites, pages and batch keys. The bench's only asset files are `examples/02_bench/assets/manifest.json` and the `bench_heavy` shader and material it lists, which `gpu` loads after the root manifest; `boot` writes its own, seeded, under `target/bench-boot/`.
@@ -393,6 +393,44 @@ Owns a cutscene on the game clock (8.1's third plan): `cutscene_tick` applying i
 - **Owned:** `system.cutscene_tick` p50/p95 and `stage.update` p95, the fixed steps' frame among every stage's; its first capture is functional only (`D-226`).
 - **Guards:** `bench.steps constant` (a loop runs every frame).
 
+## `navigation`
+
+Owns grid navigation (8.2's first plan): `navigate` bringing the grids up to date by their maps' journals, serving the search queue, building and sampling the flow fields and moving every navigator. Warm-up 60 frames. Module: `navigation.rs`.
+
+- **Room.** One map built in code at startup, 64 × 40 cells of 32 px: 2 × 2 cover blocks on a lattice and a line of 120 cells across its middle, rows 16 to 23 of columns 25 to 39, open at the start. At frame 30 a blast breaks the line into rubble, walls across every path, and every `period` frames after it is set back or broken again, in the collision layer and the drawn one. A path searches again only when a changed cell lies across it (the navigator's repath rule), so every navigator, each after a goal past the line, searches again at frame 30, a later break catches the paths searched across the open line, and each change rebuilds the movers' field; the room is never divided, the way round the line's ends staying open.
+- **Walkers.** `navigators` bodiless path navigators at 192 px a second start on seeded cells above the line, within its columns, and walk a loop of three goals, the first below the line and the others above either end of it, the bench sending each that arrives after the next in `Phase::Intent` after `navigate`; by frame 300 of a `default` run each has finished a leg. `movers` bodiless flowing movers at 48 px a second start there too, after the loop's first goal on one shared field. The kit's top-down mover and navigator plugins run in the app's schedule with their phases (no `KitPlugins::set()`); the walls draw through the engine's tilemap extract, the walkers through the lean view.
+
+| Knob | Default | Range | Scales | Notes |
+| --- | --- | --- | --- | --- |
+| `navigators` | 24 | 1–256 | yes | Bodiless path navigators walking a loop of three goals |
+| `movers` | 2,000 | 0–20,000 | yes | Bodiless flowing movers after the loop's first goal, on one field |
+| `period` | 120 | 1–600 | | Frames between the line's changes after its break at frame 30 |
+
+- **Presets:** `min` (4 navigators, 200 movers, a change every 40 frames) and `default`.
+- **Counters:** `bench:` `navigators`, `movers`, `queued` (the search queue), `fields` (kept), `searches` (cumulative), `repaths` (searches since the line first broke, cumulative), `laps` (goals the loop gave), `arrived` (movers), `broken` and `changes`, read from the frame's final state.
+- **Owned:** `system.navigate` p50, p95 and p99 and `stage.update` p50/p95; its first capture is functional only (`D-226`).
+- **Guards:** `bench.navigators constant`, `bench.movers constant`, `bench.queued <= 24` (every navigator queued at most once), `bench.fields <= 8` (the fields kept) and `bench.repaths >= 24` (every navigator having searched again after frame 30's break).
+
+## `perception`
+
+Owns perception (8.2's first plan): `perceive` aging the memories, hearing the step's noises, and each due look's sight rays, smoke test and dark test and its telling. Warm-up 60 frames. Module: `perception.rs`.
+
+- **Room.** One map built in code at startup, 64 × 40 cells of 16 px: 2 × 2 pillars on a lattice in a collision layer the sight rays meet, and a carpet 50 cells wide whose tile's material is `carpet`, `smoke` cells in all. Pots on a lattice over the carpet emit `smoke` within 60 px every 0.25 s, which settles on a `carpet` cell as the status `smoke` (4 s, granting `tile.smoke`), so every carpet cell stays smoky, built from inline data as `spread` builds its chemistry. `lights` point lights of 120 px stand on a lattice over an ambient of 0.08, under the sight's dark threshold.
+- **Senses.** `perceivers` bodiless perceivers on a lattice, every point of the room within 120 px of one at `default`, each looking every 0.2 s, staggered, at the players within 320 px, past pillars, smoke (`tile.smoke`) and the dark (below 0.2, seen within 48 px), hearing the players' noises and telling what they sense to the others within 200 px. `walkers` players on seeded closed paths over the room each make `noises` noises a second, 320 px in reach, staggered, the bench moving them in `Phase::Tick` before `perceive`. The kit's tags, health, effects, chemistry and perception plugins and the physics, whose index the rays read, run in the app's schedule with their phases (no `KitPlugins::set()`); the carpet and pillars draw through the engine's tilemap extract, the rest through the lean view.
+
+| Knob | Default | Range | Scales | Notes |
+| --- | --- | --- | --- | --- |
+| `perceivers` | 24 | 1–256 | yes | Perceivers on a lattice, each looking every 0.2 s, hearing and sharing |
+| `walkers` | 4 | 1–64 | yes | Players on seeded closed paths, each making noises |
+| `noises` | 10 | 1–60 | | Noises a second each walker makes |
+| `smoke` | 1,500 | 50–1,500 | | Carpet cells the pots keep smoky, 50 a row |
+| `lights` | 28 | 0–256 | yes | Point lights over a dim ambient, on a lattice |
+
+- **Presets:** `min` (6 perceivers, 2 walkers, 100 smoky cells, 4 lights) and `default`.
+- **Counters:** `bench:` `perceivers`, `looks` (this frame), `noises` (made), `heard` (each noise by each perceiver that heard it), `dropped` (noises past the queue's bound), cumulative but `looks`, and `seeing` and `told` (the perceivers holding a sighting younger than a look's interval and a telling), read from the frame's final state.
+- **Owned:** `system.perceive` p50, p95 and p99 and `stage.update` p50/p95; its first capture is functional only (`D-226`).
+- **Guards:** `bench.perceivers constant`, `bench.looks <= 4` (two looks a step at `default`, two steps a frame at most), `bench.heard >= 40` (a second's noises by the window, each heard) and `bench.dropped <= 0`.
+
 ## `e01-pit`
 
 Example 01's heaviest frame: the full ball pit under the rope bridge with six enemies awake about the player (`features/run/pit.rs`). The script: `start_run` at frame 2, `fill_pit` to 12,000 balls at 30, `wake_foes` at 630, then 180 warm-up frames (warm-up 810 in all) and 300 measured; it ends asserting the `pit` probe (`balls` = 12,000, `foes_alive` = 6, `foes_awake` ≥ 5). 1920×1080, CPU, five repeats.
@@ -524,6 +562,8 @@ Ordinary tests that pin what a frame does, so a change that adds work fails `jus
 | `items` | `guards_items` | `items` at `min` | every slot worn, the ground and the counters; each window frame every slot still worn, every unit on the ground or in a collector's bag and as many labels as ground items; by the window's end swaps and units taken; view instances |
 | `areas` | `guards_areas` | `areas` at `min`, sliced by `slice_objects` | the two rooms registered; each window frame every resident live or a row and a change completed within 120 frames of the last; by the window's end two changes completed; view instances |
 | `cutscene` | `guards_cutscene` | `cutscene` at `min` | the actors spawned; each window frame the loop running; by the window's end a loop played again; view instances |
+| `navigation` | `guards_navigation` | `navigation` at `min` | the navigators, the movers and one map; each window frame at most `navigators` queued, one to eight fields and every navigator having searched again since the line's break at frame 30; by the window's end three changes of the line and every navigator with a way round; instances = walkers in view plus visible wall tiles |
+| `perception` | `guards_perception` | `perception` at `min` | the perceivers, the lights and one map; each window frame at most four looks and no noise dropped; by the window's end every noise heard and every carpet cell smoky; instances = walkers and perceivers in view plus visible tiles |
 | `gpu-cones` | `guards_gpu_cones` | `gpu` at `cones`, scale 0.05 | as `gpu`, every moving light a cone |
 | `rooms` | `guards_rooms` | `rooms` at `min` | `RigidBody` count = `bodies`, one map; each window frame `moves` bodies spawned again and `paints` cells written in place; instances = bodies in view plus visible art tiles |
 | `generate` | `guards_generate` | `generate` at `min` | the template and the generator registered; each window frame `rooms` rooms generated and spawned, `rooms` × (`objects` + 1) entities, `rooms` removed; instances = bodies in view plus visible art tiles; after the frames, `the_generate_row_keeps_only_the_live_runs_rooms_and_areas` finds the template and the live run's rooms alone, the other prefix's areas neither loaded nor kept |
