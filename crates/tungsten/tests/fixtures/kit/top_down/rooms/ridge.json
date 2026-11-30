@@ -1,0 +1,54 @@
+{
+  "version": 1,
+  "cell": [
+    16,
+    16
+  ],
+  "size": [
+    10,
+    6
+  ],
+  "tileset": "td_rock",
+  "layers": [
+    {
+      "name": "walls",
+      "kind": "collision"
+    }
+  ],
+  "shapes": [
+    {
+      "id": "floor",
+      "rect": [
+        0,
+        5,
+        10,
+        1
+      ],
+      "tile": "rock",
+      "layers": [
+        "walls"
+      ]
+    }
+  ],
+  "objects": [
+    {
+      "id": "hatch",
+      "prefab": "hatch",
+      "at": [
+        4,
+        2
+      ]
+    }
+  ],
+  "places": [
+    {
+      "id": "hatch_top",
+      "rect": [
+        4,
+        3,
+        2,
+        1
+      ]
+    }
+  ]
+}

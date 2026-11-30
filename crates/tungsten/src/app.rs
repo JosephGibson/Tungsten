@@ -2027,20 +2027,22 @@ impl App {
 }
 
 /// The post stack a frame draws with (M31, `D-093`, S-50): the user's
-/// stack itself while `tail` is empty, no transition runs and no Bloom pass
+/// stack itself while `tail` is empty, no pass follows it and no Bloom pass
 /// is to be dropped, so such a frame copies nothing; else `scratch` holding
-/// the user's passes, then `tail`'s, then the screen transition's pass, with
-/// every `PostPass::Bloom` left out while `bloom` is off.
+/// the user's passes, then `tail`'s, then `last`, the screen fade's and the
+/// screen transition's (8.1's third plan), with every `PostPass::Bloom`
+/// left out while `bloom` is off.
 fn compose_post_stack<'a>(
     user: &'a PostStack,
     tail: &[PostPass],
     bloom: bool,
-    transition_pass: Option<PostPass>,
+    last: impl IntoIterator<Item = PostPass>,
     scratch: &'a mut PostStack,
 ) -> &'a PostStack {
     let is_bloom = |pass: &PostPass| matches!(pass, PostPass::Bloom(_));
     let drops_bloom = !bloom && user.0.iter().any(is_bloom);
-    if tail.is_empty() && transition_pass.is_none() && !drops_bloom {
+    let mut last = last.into_iter().peekable();
+    if tail.is_empty() && last.peek().is_none() && !drops_bloom {
         return user;
     }
     scratch.0.clear();
@@ -2050,13 +2052,14 @@ fn compose_post_stack<'a>(
         .chain(tail)
         .filter(|pass| bloom || !is_bloom(pass));
     scratch.0.extend(kept.copied());
-    scratch.0.extend(transition_pass);
+    scratch.0.extend(last);
     scratch
 }
 
 /// The post stack `world`'s frame draws with: [`compose_post_stack`] over
 /// its `PostStack` (`empty` without one), `PostTail`, `Settings::bloom`
-/// (unset draws Bloom) and the state stack's transition pass.
+/// (unset draws Bloom), the `ScreenFade`'s pass while its progress is above
+/// 0 and the state stack's transition pass.
 fn frame_post_stack<'a>(
     world: &'a World,
     empty: &'a PostStack,
@@ -2067,10 +2070,19 @@ fn frame_post_stack<'a>(
         .get_resource::<PostTail>()
         .map_or(&[][..], |tail| tail.0.as_slice());
     let bloom = world.get_resource::<Settings>().and_then(Settings::bloom) != Some(false);
+    let screen_fade = world
+        .get_resource::<tungsten_core::post::ScreenFade>()
+        .and_then(tungsten_core::post::ScreenFade::pass);
     let transition_pass = world
         .get_resource::<StateStack>()
         .and_then(StateStack::transition_pass);
-    compose_post_stack(user, tail, bloom, transition_pass, scratch)
+    compose_post_stack(
+        user,
+        tail,
+        bloom,
+        screen_fade.into_iter().chain(transition_pass),
+        scratch,
+    )
 }
 
 /// Where a frame's real dt comes from: the dt [`Time`]'s real clock advances

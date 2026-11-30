@@ -1239,6 +1239,7 @@ pub fn tungsten_kit::CueAction::sound(impl core::convert::Into<alloc::string::St
 pub fn tungsten_kit::CueAction::squash(tungsten_core::components::SquashTrigger) -> Self
 pub fn tungsten_kit::CueAction::stop_loop(impl core::convert::Into<alloc::string::String>) -> Self
 pub fn tungsten_kit::CueAction::take(impl core::convert::Into<alloc::string::String>, u32) -> Self
+pub fn tungsten_kit::CueAction::travel(impl core::convert::Into<alloc::string::String>) -> Self
 pub fn tungsten_kit::CueAction::type_label() -> Self
 pub fn tungsten_kit::CueAction::with_fade(self, f32) -> Self
 pub fn tungsten_kit::CueAction::with_falloff(self, f32, f32) -> Self
@@ -5712,6 +5713,31 @@ impl core::marker::Unpin for tungsten_kit::TraceKind
 impl core::marker::UnsafeUnpin for tungsten_kit::TraceKind
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::TraceKind
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::TraceKind
+#[non_exhaustive] pub enum tungsten_kit::TravelError
+pub tungsten_kit::TravelError::Gone
+pub tungsten_kit::TravelError::Owned
+pub tungsten_kit::TravelError::Owned::room: alloc::string::String
+pub tungsten_kit::TravelError::Place
+pub tungsten_kit::TravelError::Place::to: alloc::string::String
+pub tungsten_kit::TravelError::Waiting
+impl core::clone::Clone for tungsten_kit::TravelError
+pub fn tungsten_kit::TravelError::clone(&self) -> tungsten_kit::TravelError
+impl core::cmp::Eq for tungsten_kit::TravelError
+impl core::cmp::PartialEq for tungsten_kit::TravelError
+pub fn tungsten_kit::TravelError::eq(&self, &tungsten_kit::TravelError) -> bool
+impl core::error::Error for tungsten_kit::TravelError
+impl core::fmt::Debug for tungsten_kit::TravelError
+pub fn tungsten_kit::TravelError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for tungsten_kit::TravelError
+pub fn tungsten_kit::TravelError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tungsten_kit::TravelError
+impl core::marker::Freeze for tungsten_kit::TravelError
+impl core::marker::Send for tungsten_kit::TravelError
+impl core::marker::Sync for tungsten_kit::TravelError
+impl core::marker::Unpin for tungsten_kit::TravelError
+impl core::marker::UnsafeUnpin for tungsten_kit::TravelError
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::TravelError
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::TravelError
 #[non_exhaustive] pub enum tungsten_kit::Trigger
 pub tungsten_kit::Trigger::Action(alloc::string::String)
 pub tungsten_kit::Trigger::Held(alloc::string::String)
@@ -7002,6 +7028,7 @@ pub fn tungsten_kit::CueAction::sound(impl core::convert::Into<alloc::string::St
 pub fn tungsten_kit::CueAction::squash(tungsten_core::components::SquashTrigger) -> Self
 pub fn tungsten_kit::CueAction::stop_loop(impl core::convert::Into<alloc::string::String>) -> Self
 pub fn tungsten_kit::CueAction::take(impl core::convert::Into<alloc::string::String>, u32) -> Self
+pub fn tungsten_kit::CueAction::travel(impl core::convert::Into<alloc::string::String>) -> Self
 pub fn tungsten_kit::CueAction::type_label() -> Self
 pub fn tungsten_kit::CueAction::with_fade(self, f32) -> Self
 pub fn tungsten_kit::CueAction::with_falloff(self, f32, f32) -> Self
@@ -11348,6 +11375,40 @@ impl core::marker::Unpin for tungsten_kit::TraceEntry
 impl core::marker::UnsafeUnpin for tungsten_kit::TraceEntry
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::TraceEntry
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::TraceEntry
+pub struct tungsten_kit::Travel
+pub tungsten_kit::Travel::place: alloc::string::String
+pub tungsten_kit::Travel::room: alloc::string::String
+pub tungsten_kit::Travel::who: tungsten_core::ecs::entity::Entity
+impl core::clone::Clone for tungsten_kit::Travel
+pub fn tungsten_kit::Travel::clone(&self) -> tungsten_kit::Travel
+impl core::cmp::Eq for tungsten_kit::Travel
+impl core::cmp::PartialEq for tungsten_kit::Travel
+pub fn tungsten_kit::Travel::eq(&self, &tungsten_kit::Travel) -> bool
+impl core::fmt::Debug for tungsten_kit::Travel
+pub fn tungsten_kit::Travel::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tungsten_kit::Travel
+impl core::marker::Freeze for tungsten_kit::Travel
+impl core::marker::Send for tungsten_kit::Travel
+impl core::marker::Sync for tungsten_kit::Travel
+impl core::marker::Unpin for tungsten_kit::Travel
+impl core::marker::UnsafeUnpin for tungsten_kit::Travel
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::Travel
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::Travel
+pub struct tungsten_kit::TravelRequest
+impl tungsten_kit::TravelRequest
+pub fn tungsten_kit::TravelRequest::take(&mut self) -> core::option::Option<tungsten_kit::Travel>
+pub fn tungsten_kit::TravelRequest::waiting(&self) -> core::option::Option<&tungsten_kit::Travel>
+impl core::default::Default for tungsten_kit::TravelRequest
+pub fn tungsten_kit::TravelRequest::default() -> tungsten_kit::TravelRequest
+impl core::fmt::Debug for tungsten_kit::TravelRequest
+pub fn tungsten_kit::TravelRequest::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Freeze for tungsten_kit::TravelRequest
+impl core::marker::Send for tungsten_kit::TravelRequest
+impl core::marker::Sync for tungsten_kit::TravelRequest
+impl core::marker::Unpin for tungsten_kit::TravelRequest
+impl core::marker::UnsafeUnpin for tungsten_kit::TravelRequest
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::TravelRequest
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::TravelRequest
 pub struct tungsten_kit::TriggerEntered<Z, T>
 pub tungsten_kit::TriggerEntered::other: tungsten_core::ecs::entity::Entity
 pub tungsten_kit::TriggerEntered::zone: tungsten_core::ecs::entity::Entity
@@ -11765,6 +11826,7 @@ pub fn tungsten_kit::count_of(&tungsten_core::ecs::world::World, tungsten_core::
 pub fn tungsten_kit::cursor_to_world(&tungsten_core::ecs::world::World) -> core::option::Option<glam::f32::vec2::Vec2>
 pub fn tungsten_kit::damage(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, f32) -> tungsten_kit::Hit
 pub fn tungsten_kit::despawn_recursive(&mut tungsten_core::ecs::command_buffer::CommandBuffer, tungsten_core::ecs::entity::Entity)
+pub fn tungsten_kit::destination(&str) -> core::option::Option<(&str, &str)>
 pub fn tungsten_kit::drop_item(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, usize, u32) -> core::option::Option<tungsten_core::ecs::entity::Entity>
 pub fn tungsten_kit::end_effect(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, &tungsten_core::assets::data::DataRef<tungsten_kit::Effect>) -> bool
 pub fn tungsten_kit::end_effect_serial(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, u64) -> bool
@@ -11781,10 +11843,12 @@ pub fn tungsten_kit::keyed_unit(u64, u64, u64) -> f64
 pub fn tungsten_kit::kill(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity) -> tungsten_kit::Hit
 pub fn tungsten_kit::knock_back(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, glam::f32::vec2::Vec2) -> bool
 pub fn tungsten_kit::lob_velocity(glam::f32::vec2::Vec2, glam::f32::vec2::Vec2, f32, glam::f32::vec2::Vec2) -> glam::f32::vec2::Vec2
+pub fn tungsten_kit::may_travel(&tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity) -> core::result::Result<(), tungsten_kit::TravelError>
 pub fn tungsten_kit::move_item(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, tungsten_kit::ItemPlace, tungsten_kit::ItemPlace) -> core::result::Result<(), tungsten_kit::ItemRefusal>
 pub fn tungsten_kit::open_shop(&mut tungsten_core::ecs::world::World, &str, tungsten_core::ecs::entity::Entity, tungsten_core::ecs::entity::Entity) -> bool
 pub fn tungsten_kit::price_of(&tungsten_core::ecs::world::World, &str) -> core::option::Option<u32>
 pub fn tungsten_kit::release(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, glam::f32::vec2::Vec2) -> core::option::Option<tungsten_core::ecs::entity::Entity>
+pub fn tungsten_kit::request_travel(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, &str) -> core::result::Result<(), tungsten_kit::TravelError>
 pub fn tungsten_kit::route_findings(&tungsten_core::ecs::world::World, &str) -> alloc::vec::Vec<tungsten_core::assets::room::rules::RoomFinding>
 pub fn tungsten_kit::sell(&mut tungsten_core::ecs::world::World, usize, u32) -> core::result::Result<u32, tungsten_kit::ShopRefusal>
 pub fn tungsten_kit::shop_stock(&tungsten_core::ecs::world::World) -> alloc::vec::Vec<(alloc::string::String, u32, core::option::Option<u32>)>

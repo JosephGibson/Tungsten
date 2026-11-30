@@ -144,7 +144,7 @@ fn every_registered_scene_name_and_kind_is_described_and_nothing_else() {
     assert_eq!(kinds.len(), 20);
     assert_eq!(
         descriptions.shapes().count(),
-        140,
+        141,
         "7.10c's lob, the prefab and roll actions' object forms, the cone, the conduction, \
          the projectile's end and the place; 7.10g's clip rule, blink, path rider and tag look; \
          7.18's camera box, lead, follow and fixed, and the camera action; 7.13c's impact extra \
@@ -157,7 +157,7 @@ fn every_registered_scene_name_and_kind_is_described_and_nothing_else() {
          status band's drawn level, and the delta and cue outputs; 8.9's derived stat's source, a \
          declared line, its modifier and amount, and a stat band; 8.9's space shape and \
          contribution, the calendar, its start, season and ambient, the weather and its state, \
-         and the body plan and its site"
+         and the body plan and its site; 8.1's travel action"
     );
 }
 
@@ -294,8 +294,8 @@ fn a_one_of_shape_takes_each_field_alone_and_refuses_two() {
         );
     }
     assert_eq!(
-        probed, 83,
-        "the cue action's twenty-three forms, the target's three, the hit shape's two, the modifier's \
+        probed, 84,
+        "the cue action's twenty-four forms, the target's three, the hit shape's two, the modifier's \
          four, the ability trigger's four, its target's four, its payload's seven, the offer's two, \
          a chemistry output's thirteen, a projectile end's one, a fixed camera's three, a camera \
          action's two, a condition's nine, a declared line's modifier's three and a space shape's \
@@ -366,6 +366,7 @@ fn each_described_enum_variant_deserializes() {
             + 2
             + 2
             + 3
+            + 2
             + 2,
         "the path follower's modes and easings, the squash triggers, the action targets, the \
          steering's modes, the aim's and the facing's sources, the facing's snaps, the wrap's \
@@ -377,7 +378,7 @@ fn each_described_enum_variant_deserializes() {
          counter, stat and tags conditions' targets and the say action's; the quest action's ops \
          and targets and the quest condition's states and targets; an affix's kinds; the item action's \
          and the item condition's targets; a shop's payers and a price scale's targets; a stat \
-         band's interrupts"
+         band's interrupts; a travel action's traveller"
     );
 }
 
@@ -506,7 +507,7 @@ fn the_snapshot_renders_one_line_per_component_shape_and_field() {
     let text = world.resource::<KitDescriptions>().render();
     let count = |prefix: &str| text.lines().filter(|l| l.starts_with(prefix)).count();
     assert_eq!(count("component "), 60);
-    assert_eq!(count("shape "), 140);
+    assert_eq!(count("shape "), 141);
     assert_eq!(count("kind "), 20);
     assert!(count("  field ") >= 40, "{}", count("  field "));
     assert!(text.contains("component health: "));

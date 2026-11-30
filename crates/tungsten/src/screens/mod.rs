@@ -105,10 +105,21 @@ pub fn transitioning(world: &World) -> bool {
             .is_some_and(StateStack::requests_waiting)
 }
 
-/// Whether a screen may act: no screen change waits or runs and no rebind
-/// is capturing.
+/// Whether a screen may act: no screen change waits or runs, no rebind
+/// is capturing and no room change is in flight (8.1's third plan).
 #[must_use]
 pub fn idle(world: &World) -> bool {
+    #[cfg(feature = "kit")]
+    if crate::areas::changing(world) {
+        return false;
+    }
+    settled(world)
+}
+
+/// [`idle`] but for a room change, which the areas driver itself waits on:
+/// no screen change waits or runs and no rebind is capturing.
+#[must_use]
+pub(crate) fn settled(world: &World) -> bool {
     let capturing = world
         .get_resource::<UiRouter>()
         .is_some_and(|router| router.capturing().is_some());

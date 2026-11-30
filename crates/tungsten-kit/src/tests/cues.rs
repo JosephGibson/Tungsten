@@ -3937,3 +3937,133 @@ fn a_world_cue_refuses_the_shop_action() {
         assert_eq!(error.field, field, "{value}");
     }
 }
+
+// 8.1's third plan: the travel action.
+
+/// The travels the trace saw skipped.
+fn travel_skips(world: &World) -> usize {
+    world
+        .resource::<crate::KitTrace>()
+        .iter()
+        .filter(|entry| matches!(entry.kind, TraceKind::Skipped { why, .. } if why == NO_TRAVEL))
+        .count()
+}
+
+#[test]
+fn the_travel_action_writes_one_request_for_its_traveller() {
+    use crate::story::travel::{Travel, TravelRequest};
+    let (mut world, _) = rig();
+    world.insert_resource(crate::KitTrace::default());
+    let door = world.spawn();
+    let walker = world.spawn();
+    // The data forms: a destination alone moves the other.
+    let alone: CueAction = serde_json::from_value(json!({ "travel": "cellar.stairs" })).unwrap();
+    assert_eq!(alone, CueAction::travel("cellar.stairs"));
+    let own: CueAction =
+        serde_json::from_value(json!({ "travel": { "to": "yard.door", "who": "self" } })).unwrap();
+    assert_eq!(
+        serde_json::to_value(&own).unwrap(),
+        json!({ "travel": { "to": "yard.door", "who": "self" } })
+    );
+    for bad in [
+        json!({ "travel": "cellar" }),
+        json!({ "travel": "Cellar.stairs" }),
+    ] {
+        assert!(
+            serde_json::from_value::<CueAction>(bad.clone()).is_err(),
+            "{bad}"
+        );
+    }
+    run_list(
+        &mut world,
+        std::slice::from_ref(&alone),
+        Some(door),
+        Some(walker),
+        Vec2::ZERO,
+    );
+    assert_eq!(
+        world.resource::<TravelRequest>().waiting(),
+        Some(&Travel {
+            who: walker,
+            room: "cellar".to_owned(),
+            place: "stairs".to_owned()
+        })
+    );
+    // One at a time: a second is a traced skip and the first stands.
+    run_list(&mut world, &[own], Some(door), Some(walker), Vec2::ZERO);
+    assert_eq!(travel_skips(&world), 1);
+    assert_eq!(
+        world.resource_mut::<TravelRequest>().take().unwrap().who,
+        walker
+    );
+    // `self` moves the subject.
+    let own: CueAction =
+        serde_json::from_value(json!({ "travel": { "to": "yard.door", "who": "self" } })).unwrap();
+    run_list(&mut world, &[own], Some(door), Some(walker), Vec2::ZERO);
+    assert_eq!(
+        world.resource::<TravelRequest>().waiting().unwrap().who,
+        door
+    );
+    // The load wants an other entity for a destination alone.
+    let missing = check_list(&world, "do", &[alone], false).unwrap_err();
+    assert_eq!(missing.field, "do.0.travel.who");
+}
+
+#[test]
+fn the_travel_action_is_refused_in_a_world_cue() {
+    let (world, _) = rig();
+    for (value, field) in [
+        (json!([{ "travel": "cellar.stairs" }]), "0.travel"),
+        (
+            json!([{ "shake": 0.2 }, { "travel": { "to": "yard.door", "who": "self" } }]),
+            "1.travel",
+        ),
+    ] {
+        let cue: WorldCueActions = serde_json::from_value(value.clone()).unwrap();
+        let error = check_world_cue(&cue, &world).unwrap_err();
+        assert_eq!(error.field, field, "{value}");
+    }
+}
+
+#[test]
+fn the_travel_action_refuses_a_traveller_its_room_owns() {
+    use crate::story::travel::{TravelError, TravelRequest, request_travel};
+    let (mut world, _) = rig();
+    world.insert_resource(crate::KitTrace::default());
+    let door = world.spawn();
+    let resident = world.spawn();
+    tungsten_core::save::name(&mut world, resident, Some("inn"), "inn.keeper").unwrap();
+    run_list(
+        &mut world,
+        &[CueAction::travel("cellar.stairs")],
+        Some(door),
+        Some(resident),
+        Vec2::ZERO,
+    );
+    assert_eq!(
+        travel_skips(&world),
+        1,
+        "the inn's own, which its unload despawns"
+    );
+    assert!(
+        world
+            .get_resource::<TravelRequest>()
+            .is_none_or(|request| request.waiting().is_none())
+    );
+    assert_eq!(
+        request_travel(&mut world, resident, "cellar.stairs"),
+        Err(TravelError::Owned {
+            room: "inn".to_owned()
+        })
+    );
+    // A global name may travel; a dead one may not.
+    let walker = world.spawn();
+    tungsten_core::save::name(&mut world, walker, None, "walker").unwrap();
+    assert_eq!(request_travel(&mut world, walker, "cellar.stairs"), Ok(()));
+    world.resource_mut::<TravelRequest>().take();
+    world.despawn(walker);
+    assert_eq!(
+        request_travel(&mut world, walker, "cellar.stairs"),
+        Err(TravelError::Gone)
+    );
+}

@@ -245,6 +245,12 @@
     },
     "searchlight": {
       "path": "prefabs/searchlight.json"
+    },
+    "hatch": {
+      "path": "prefabs/hatch.json"
+    },
+    "ladder_up": {
+      "path": "prefabs/ladder_up.json"
     }
   },
   "data": {
@@ -577,6 +583,19 @@
   "particles": {
     "kill_flash": {
       "path": "particles/kill_flash.json"
+    }
+  },
+  "rooms": {
+    "ridge": {
+      "path": "rooms/ridge.json"
+    },
+    "bunker": {
+      "path": "rooms/bunker.json"
+    }
+  },
+  "tilesets": {
+    "td_rock": {
+      "path": "tilesets/td_rock.json"
     }
   }
 }

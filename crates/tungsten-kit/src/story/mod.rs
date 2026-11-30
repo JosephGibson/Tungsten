@@ -7,3 +7,4 @@ pub(crate) mod dialogue;
 pub(crate) mod quests;
 pub(crate) mod runner;
 pub(crate) mod say;
+pub(crate) mod travel;

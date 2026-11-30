@@ -1,0 +1,15 @@
+{
+  "tag": "ladder_up",
+  "components": {
+    "interactable": {
+      "verb": "Climb up"
+    },
+    "cues": {
+      "interacted": [
+        {
+          "travel": "ridge.hatch_top"
+        }
+      ]
+    }
+  }
+}

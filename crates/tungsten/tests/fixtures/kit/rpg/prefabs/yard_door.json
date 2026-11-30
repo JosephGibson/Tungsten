@@ -1,0 +1,15 @@
+{
+  "tag": "yard_door",
+  "components": {
+    "interactable": {
+      "verb": "Up"
+    },
+    "cues": {
+      "interacted": [
+        {
+          "travel": "yard.door"
+        }
+      ]
+    }
+  }
+}

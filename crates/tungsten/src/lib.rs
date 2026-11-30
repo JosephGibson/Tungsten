@@ -1,6 +1,8 @@
 //! Tungsten umbrella crate: app loop, asset loading, input bridge.
 
 pub mod app;
+#[cfg(feature = "kit")]
+pub mod areas;
 pub mod asset_loader;
 pub mod audio;
 pub mod camera;

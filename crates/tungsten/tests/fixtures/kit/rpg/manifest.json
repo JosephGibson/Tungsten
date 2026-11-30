@@ -143,6 +143,15 @@
     },
     "hooded_lantern": {
       "path": "prefabs/hooded_lantern.json"
+    },
+    "cellar_door": {
+      "path": "prefabs/cellar_door.json"
+    },
+    "yard_door": {
+      "path": "prefabs/yard_door.json"
+    },
+    "barrel": {
+      "path": "prefabs/barrel.json"
     }
   },
   "data": {
@@ -296,6 +305,19 @@
     },
     "warden_throw": {
       "path": "animations/warden_throw.json"
+    }
+  },
+  "rooms": {
+    "yard": {
+      "path": "rooms/yard.json"
+    },
+    "cellar": {
+      "path": "rooms/cellar.json"
+    }
+  },
+  "tilesets": {
+    "rpg_stone": {
+      "path": "tilesets/rpg_stone.json"
     }
   }
 }

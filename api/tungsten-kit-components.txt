@@ -711,6 +711,7 @@ shape cue_action: One reaction to an event.
   field take: shape item_action — some of an item base taken from a bag's cells at once, never a worn one; fewer held, a traced skip; never in a world cue
   field shop: text — a `shops` entry's visit opened at once, the subject keeping it for the other; while one is open, a traced skip; never in a world cue
   field dialogue: dialogue ID or entry — a conversation started at once, the subject speaking and the other listening; without an other or while a talk runs, a traced skip; never in a world cue
+  field travel: shape travel_action — a travel to `<room>.<place>` asked of the areas driver, which changes rooms behind a fade; a destination alone moves the other; while one waits, or for a traveller gone or a room's own, a traced skip; never in a world cue
   sample: { "despawn": {} }
 shape cue_amount: A rule's range over an occurrence's amount, each end inclusive and optional.
   field min: f32 = null — the least amount that passes
@@ -1300,6 +1301,10 @@ shape target: What an item follows, circles, steers toward or aims at, resolved 
   field nearest: shape nearest — the nearest other entity whose tags pass the filter; the load checks its tags
   field point: [x, y] — a world point
   sample: { "source": {} }
+shape travel_action: A travel between rooms, which the umbrella's areas driver carries out behind a fade (8.1's third plan).
+  field to: text — `<room>.<place>`, each `[a-z][a-z0-9_]*`; the room and the place are the driver's to find
+  field who: one of self | other = "other" — the subject or the other entity, global or unsaved
+  sample: { "to": "cellar.stairs" }
 shape wave: A rotation or scale channel: amplitude · sin(2π(t / period + phase)) about the first frame's value.
   field amplitude: f32 — the peak: radians for `rotation`, a fraction in [0, 1) of the base for `scale`
   field period: f32 (> 0) — seconds of game time a swing takes

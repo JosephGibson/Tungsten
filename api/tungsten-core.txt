@@ -12198,6 +12198,26 @@ impl core::marker::Unpin for tungsten_core::post::PostTail
 impl core::marker::UnsafeUnpin for tungsten_core::post::PostTail
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::post::PostTail
 impl core::panic::unwind_safe::UnwindSafe for tungsten_core::post::PostTail
+pub struct tungsten_core::post::ScreenFade(pub tungsten_core::post::FadeParams)
+impl tungsten_core::post::ScreenFade
+pub fn tungsten_core::post::ScreenFade::pass(&self) -> core::option::Option<tungsten_core::post::PostPass>
+impl core::clone::Clone for tungsten_core::post::ScreenFade
+pub fn tungsten_core::post::ScreenFade::clone(&self) -> tungsten_core::post::ScreenFade
+impl core::cmp::PartialEq for tungsten_core::post::ScreenFade
+pub fn tungsten_core::post::ScreenFade::eq(&self, &tungsten_core::post::ScreenFade) -> bool
+impl core::default::Default for tungsten_core::post::ScreenFade
+pub fn tungsten_core::post::ScreenFade::default() -> tungsten_core::post::ScreenFade
+impl core::fmt::Debug for tungsten_core::post::ScreenFade
+pub fn tungsten_core::post::ScreenFade::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for tungsten_core::post::ScreenFade
+impl core::marker::StructuralPartialEq for tungsten_core::post::ScreenFade
+impl core::marker::Freeze for tungsten_core::post::ScreenFade
+impl core::marker::Send for tungsten_core::post::ScreenFade
+impl core::marker::Sync for tungsten_core::post::ScreenFade
+impl core::marker::Unpin for tungsten_core::post::ScreenFade
+impl core::marker::UnsafeUnpin for tungsten_core::post::ScreenFade
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::post::ScreenFade
+impl core::panic::unwind_safe::UnwindSafe for tungsten_core::post::ScreenFade
 pub struct tungsten_core::post::ToneMonoParams
 pub tungsten_core::post::ToneMonoParams::amount: f32
 pub tungsten_core::post::ToneMonoParams::mode: tungsten_core::post::ToneMonoMode
@@ -14389,6 +14409,7 @@ pub fn tungsten_core::time::Time::game_delta(&self) -> f32
 pub fn tungsten_core::time::Time::interpolate(&self) -> bool
 pub fn tungsten_core::time::Time::is_editing(&self) -> bool
 pub fn tungsten_core::time::Time::is_held(&self) -> bool
+pub fn tungsten_core::time::Time::is_loading(&self) -> bool
 pub fn tungsten_core::time::Time::is_paused(&self) -> bool
 pub fn tungsten_core::time::Time::leave_fixed_steps(&mut self)
 pub fn tungsten_core::time::Time::max_steps_per_frame(&self) -> u32
@@ -14402,6 +14423,7 @@ pub fn tungsten_core::time::Time::set_editing(&mut self, bool)
 pub fn tungsten_core::time::Time::set_fixed_step(&mut self, f32)
 pub fn tungsten_core::time::Time::set_held(&mut self, bool)
 pub fn tungsten_core::time::Time::set_interpolate(&mut self, bool)
+pub fn tungsten_core::time::Time::set_loading(&mut self, bool)
 pub fn tungsten_core::time::Time::set_max_steps_per_frame(&mut self, u32)
 pub fn tungsten_core::time::Time::set_paused(&mut self, bool)
 pub fn tungsten_core::time::Time::set_scale(&mut self, f32)
@@ -25790,6 +25812,7 @@ pub fn tungsten_core::time::Time::game_delta(&self) -> f32
 pub fn tungsten_core::time::Time::interpolate(&self) -> bool
 pub fn tungsten_core::time::Time::is_editing(&self) -> bool
 pub fn tungsten_core::time::Time::is_held(&self) -> bool
+pub fn tungsten_core::time::Time::is_loading(&self) -> bool
 pub fn tungsten_core::time::Time::is_paused(&self) -> bool
 pub fn tungsten_core::time::Time::leave_fixed_steps(&mut self)
 pub fn tungsten_core::time::Time::max_steps_per_frame(&self) -> u32
@@ -25803,6 +25826,7 @@ pub fn tungsten_core::time::Time::set_editing(&mut self, bool)
 pub fn tungsten_core::time::Time::set_fixed_step(&mut self, f32)
 pub fn tungsten_core::time::Time::set_held(&mut self, bool)
 pub fn tungsten_core::time::Time::set_interpolate(&mut self, bool)
+pub fn tungsten_core::time::Time::set_loading(&mut self, bool)
 pub fn tungsten_core::time::Time::set_max_steps_per_frame(&mut self, u32)
 pub fn tungsten_core::time::Time::set_paused(&mut self, bool)
 pub fn tungsten_core::time::Time::set_scale(&mut self, f32)

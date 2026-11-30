@@ -60,6 +60,7 @@ use crate::story::dialogue::{Conversation, DIALOGUE};
 use crate::story::quests::{QuestActionDef, QuestOp, act, check_quest_ref};
 use crate::story::runner::{start_talk, talking};
 use crate::story::say::{SayDef, SayStyle, bark, say_round_trip};
+use crate::story::travel::{TravelDef, request_travel, travel_round_trip};
 use crate::transform::hierarchy::despawn_recursive;
 
 /// [`CuesPlugin`]'s system, in the react phase, last of the kit's items.
@@ -448,6 +449,9 @@ pub(crate) enum ActionKind {
     /// A shop visit opened, the subject keeping it for the other: a
     /// `String`, `Dialogue`'s size.
     Shop(String),
+    /// A travel asked of the subject or the other (8.1's third plan),
+    /// boxed so the action keeps its size.
+    Travel(Box<TravelDef>),
 }
 
 /// A counter action's change.
@@ -1295,6 +1299,36 @@ impl CueAction {
         ))))
     }
 
+    /// Asks for the event's other entity, a door's interactor on
+    /// `interacted`, to travel to `to`, `<room>.<place>` (8.1's third
+    /// plan), as [`request_travel`](crate::request_travel) does; the
+    /// umbrella's areas driver changes rooms behind a fade. Data form
+    /// `{ "travel": "cellar.stairs" }`, or `{ "travel": { "to": ..,
+    /// "who": "self" } }` for the subject; never in a world cue.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use tungsten_kit::CueAction;
+    ///
+    /// let down = CueAction::travel("cellar.stairs");
+    /// assert_eq!(serde_json::to_value(&down).unwrap(), serde_json::json!({ "travel": "cellar.stairs" }));
+    /// ```
+    ///
+    /// # Panics
+    ///
+    /// When `to` is no `<room>.<place>`.
+    #[must_use]
+    #[track_caller]
+    pub fn travel(to: impl Into<String>) -> Self {
+        let to = to.into();
+        assert!(
+            crate::story::travel::destination(&to).is_some(),
+            "CueAction::travel: `{to}` is not `<room>.<place>`"
+        );
+        Self::of(ActionKind::Travel(Box::new(TravelDef { to, other: true })))
+    }
+
     /// Opens a visit of shop `id`, a `shops` entry, at once, the subject
     /// keeping it and the other entity its customer (redo 8.1), as
     /// [`open_shop`](crate::open_shop) does. Data form
@@ -1441,6 +1475,7 @@ impl CueAction {
             ActionKind::Give(_) => "give",
             ActionKind::Take(_) => "take",
             ActionKind::Shop(_) => "shop",
+            ActionKind::Travel(_) => "travel",
         }
     }
 }
@@ -1498,6 +1533,7 @@ pub(crate) enum CueActionDef {
     Give(ItemActionDef),
     Take(ItemActionDef),
     Shop(String),
+    Travel(TravelDef),
 }
 
 /// A `camera` action as data writes it: exactly one of `raise` and
@@ -2213,6 +2249,7 @@ impl TryFrom<CueActionDef> for CueAction {
             CueActionDef::Give(item) => ActionKind::Give(Box::new(item)),
             CueActionDef::Take(item) => ActionKind::Take(Box::new(item)),
             CueActionDef::Shop(id) => ActionKind::Shop(id),
+            CueActionDef::Travel(travel) => ActionKind::Travel(Box::new(travel)),
         };
         Ok(Self { kind })
     }
@@ -2328,6 +2365,7 @@ impl From<CueAction> for CueActionDef {
             ActionKind::Give(item) => CueActionDef::Give(*item),
             ActionKind::Take(item) => CueActionDef::Take(*item),
             ActionKind::Shop(id) => CueActionDef::Shop(id),
+            ActionKind::Travel(travel) => CueActionDef::Travel(*travel),
         }
     }
 }
@@ -3702,6 +3740,13 @@ fn check_actions(
                     event.name,
                 ));
             }
+            ActionKind::Travel(travel) if travel.other && !event.other => {
+                return Err(MissingAsset::new(
+                    format!("{at}.who"),
+                    "cue event with an other entity, the traveller",
+                    event.name,
+                ));
+            }
             ActionKind::PartLabel(part) => {
                 if let Some(ticks) = &part.ticks {
                     for (field, name) in ticks.kind.names() {
@@ -3909,6 +3954,7 @@ fn needs_subject(action: &CueAction) -> bool {
             | ActionKind::Dialogue(_)
             | ActionKind::Shop(_)
     ) || matches!(&action.kind, ActionKind::Say(say) if !say.other)
+        || matches!(&action.kind, ActionKind::Travel(travel) if !travel.other)
         || matches!(&action.kind, ActionKind::Quest(quest) if quest.target == Target::Subject)
         || matches!(&action.kind, ActionKind::Give(item) | ActionKind::Take(item) if item.target == Target::Subject)
 }
@@ -4228,6 +4274,8 @@ const NO_ROOM: &str = "the bag had no room for all of them, or no inventory";
 const TOO_FEW: &str = "the bag held fewer of them, or no inventory";
 /// Why a `shop` opened nothing.
 const NO_SHOP: &str = "a visit is open, or the shop is unknown";
+/// Why a `travel` asked nothing (8.1's third plan).
+const NO_TRAVEL: &str = "a travel waits, or the traveller is gone or belongs to a room";
 const NO_AMOUNT: &str = "the event has no amount";
 const NO_COMMANDS: &str = "the World has no CommandBuffer";
 const NO_QUEUE: &str = "the World has no queue for it";
@@ -5007,6 +5055,19 @@ impl Reactor {
                 };
                 if !open_shop(world, id, subject, customer) {
                     return skip(world, NO_SHOP);
+                }
+            }
+            ActionKind::Travel(travel) => {
+                let to = if travel.other {
+                    Target::Other
+                } else {
+                    Target::Subject
+                };
+                let Some(who) = target(to, world) else {
+                    return skip(world, NO_OTHER);
+                };
+                if request_travel(world, who, &travel.to).is_err() {
+                    return skip(world, NO_TRAVEL);
                 }
             }
             ActionKind::Give(item) => {
@@ -5899,6 +5960,11 @@ fn describe_cues(world: &mut World) {
                 FieldType::Data(DIALOGUE),
                 "a conversation started at once, the subject speaking and the other listening; without an other or while a talk runs, a traced skip; never in a world cue",
             ))
+            .field(FieldDescription::new(
+                "travel",
+                FieldType::Shape("travel_action"),
+                "a travel to `<room>.<place>` asked of the areas driver, which changes rooms behind a fade; a destination alone moves the other; while one waits, or for a traveller gone or a room's own, a traced skip; never in a world cue",
+            ))
             .sample(r#"{ "despawn": {} }"#)
             .roundtrip(round_trip::<CueActionDef>),
         ComponentDescription::new(
@@ -5951,6 +6017,25 @@ fn describe_cues(world: &mut World) {
         .field(target(&["self", "other"], "the subject or the other entity"))
         .sample(r#"{ "text": "Fog's coming in." }"#)
         .roundtrip(say_round_trip),
+        ComponentDescription::new(
+            "travel_action",
+            "A travel between rooms, which the umbrella's areas driver carries out behind a fade (8.1's third plan).",
+        )
+        .field(FieldDescription::new(
+            "to",
+            FieldType::Text,
+            "`<room>.<place>`, each `[a-z][a-z0-9_]*`; the room and the place are the driver's to find",
+        ))
+        .field(
+            FieldDescription::new(
+                "who",
+                FieldType::Enum(&["self", "other"]),
+                "the subject or the other entity, global or unsaved",
+            )
+            .default(r#""other""#),
+        )
+        .sample(r#"{ "to": "cellar.stairs" }"#)
+        .roundtrip(travel_round_trip),
         ComponentDescription::new("camera_action", "A camera rig raised or released by its ID.")
             .one_of()
             .field(FieldDescription::new(

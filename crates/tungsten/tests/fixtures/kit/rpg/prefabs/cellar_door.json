@@ -1,0 +1,15 @@
+{
+  "tag": "cellar_door",
+  "components": {
+    "interactable": {
+      "verb": "Down"
+    },
+    "cues": {
+      "interacted": [
+        {
+          "travel": "cellar.stairs"
+        }
+      ]
+    }
+  }
+}

@@ -425,6 +425,9 @@ pub use story::quests::{
 };
 pub use story::runner::{Dialogue, DialogueEnded, DialogueStarted, Talk, TalkLine, talk};
 pub use story::say::{Barks, SAY_TICK, SayPlugin};
+pub use story::travel::{
+    Travel, TravelError, TravelRequest, destination, may_travel, request_travel,
+};
 pub use transform::hierarchy::{
     Children, HierarchyPlugin, LocalOffset, Parent, TRANSFORM_PROPAGATE, TRANSFORM_PROPAGATE_LATE,
     despawn_recursive, spawn_child,

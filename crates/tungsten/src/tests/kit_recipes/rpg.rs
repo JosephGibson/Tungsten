@@ -1596,3 +1596,98 @@ fn a_hooded_lanterns_beam_lights_what_it_faces() {
         }
     }
 }
+
+/// What the areas driver gives each room's entities in the travel
+/// recipes.
+#[derive(Debug, Clone, Copy)]
+struct InRoom;
+
+/// The rpg harness with the areas driver: no fade, four objects a frame.
+fn with_areas(dt: f32) -> Harness {
+    use crate::areas::AreasPlugin;
+    recipe(
+        GENRE,
+        KitPlugins::set().with(
+            AreasPlugin::new((InRoom,))
+                .fade(0.0, 0.0, [0.0, 0.0, 0.0, 1.0])
+                .slice_objects(4),
+        ),
+        dt,
+    )
+}
+
+/// Steps until the change in flight ends, at most 60 frames.
+fn until_arrived(harness: &mut Harness) {
+    for _ in 0..60 {
+        harness.step(1);
+        if !crate::areas::changing(harness.world()) {
+            return;
+        }
+    }
+    panic!("the change never ended");
+}
+
+/// The live entity named `name`.
+fn room_object(harness: &Harness, name: &str) -> Entity {
+    let world = harness.world();
+    world
+        .resource::<tungsten_core::save::SaveState>()
+        .named_entity(tungsten_core::SaveId::authored(name))
+        .filter(|&entity| world.is_alive(entity))
+        .unwrap_or_else(|| panic!("no `{name}`"))
+}
+
+/// 8.1's third plan: the yard's cellar door, on `interacted`, takes the
+/// walker down to the cellar's stairs behind the areas driver's change;
+/// a barrel moved there before the walker climbs back stands where it was
+/// on the walker's return.
+#[test]
+fn a_cellar_door_takes_the_walker_down_and_back() {
+    use crate::areas::{Areas, start};
+    for dt in DTS {
+        let mut harness = with_areas(dt);
+        start(harness.world_mut(), "yard").unwrap();
+        let walker = spawn(&mut harness, "night_warden", [32.0, 48.0]);
+        harness.step(1);
+        harness.tap_action("interact");
+        until_arrived(&mut harness);
+        let room = |harness: &Harness| {
+            harness
+                .world()
+                .resource::<Areas>()
+                .current()
+                .map(str::to_owned)
+        };
+        assert_eq!(room(&harness).as_deref(), Some("cellar"), "dt {dt}");
+        assert_eq!(
+            drawn_at(&harness, walker),
+            Vec2::new(32.0, 16.0),
+            "dt {dt}: the stairs"
+        );
+        // A barrel moved in the cellar, then up the stairs and down again.
+        let barrel = room_object(&harness, "cellar.barrel");
+        harness
+            .world_mut()
+            .get_mut::<tungsten_core::Transform>(barrel)
+            .unwrap()
+            .position = Vec2::new(120.0, 40.0);
+        harness.step(1);
+        harness.tap_action("interact");
+        until_arrived(&mut harness);
+        assert_eq!(room(&harness).as_deref(), Some("yard"), "dt {dt}");
+        assert_eq!(
+            drawn_at(&harness, walker),
+            Vec2::new(32.0, 48.0),
+            "dt {dt}: the door"
+        );
+        assert!(
+            !harness.world().is_alive(barrel),
+            "dt {dt}: the cellar unloaded"
+        );
+        harness.step(1);
+        harness.tap_action("interact");
+        until_arrived(&mut harness);
+        let again = room_object(&harness, "cellar.barrel");
+        assert_eq!(drawn_at(&harness, again), Vec2::new(120.0, 40.0), "dt {dt}");
+    }
+}

@@ -4021,3 +4021,64 @@ fn a_searchlight_turns_by_its_rotation() {
         }
     }
 }
+
+/// What the areas driver gives each room's entities in the travel recipe.
+#[derive(Debug, Clone, Copy)]
+struct InRoom;
+
+/// 8.1's third plan: the ridge's hatch, on `interacted`, drops the scout
+/// (the fixture's reader) into the bunker's landing behind the areas
+/// driver's change, and the ladder brings it back up to the hatch's rect,
+/// landing at its centre.
+#[test]
+fn a_hatch_drops_the_scout_into_the_bunker() {
+    use crate::areas::{AreaChanged, Areas, AreasPlugin, changing, start};
+    for dt in DTS {
+        let mut harness = recipe(
+            GENRE,
+            KitPlugins::set().with(
+                AreasPlugin::new((InRoom,))
+                    .fade(0.0, 0.0, [0.0, 0.0, 0.0, 1.0])
+                    .slice_objects(8),
+            ),
+            dt,
+        );
+        start(harness.world_mut(), "ridge").unwrap();
+        let scout = spawn(&mut harness, "reader", [72.0, 40.0]);
+        let mut changes = Vec::new();
+        for leg in ["bunker", "ridge"] {
+            harness.step(1);
+            harness.tap_action("interact");
+            for _ in 0..60 {
+                harness.step(1);
+                changes.extend(harness.events::<AreaChanged>().cloned());
+                if !changing(harness.world()) {
+                    break;
+                }
+            }
+            assert_eq!(
+                harness.world().resource::<Areas>().current(),
+                Some(leg),
+                "dt {dt}"
+            );
+        }
+        // The landing's point, then the hatch's rect's centre.
+        assert_eq!(drawn_at(&harness, scout), Vec2::new(80.0, 56.0), "dt {dt}");
+        harness.step(1);
+        changes.extend(harness.events::<AreaChanged>().cloned());
+        assert_eq!(
+            changes,
+            [
+                AreaChanged {
+                    from: Some("ridge".to_owned()),
+                    to: "bunker".to_owned()
+                },
+                AreaChanged {
+                    from: Some("bunker".to_owned()),
+                    to: "ridge".to_owned()
+                }
+            ],
+            "dt {dt}"
+        );
+    }
+}
