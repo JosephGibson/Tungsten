@@ -228,6 +228,14 @@ fn each_action_reads_and_writes_its_data_form() {
 }
 
 #[test]
+fn the_noise_action_keeps_the_actions_size() {
+    // 56 bytes each before it, a scratch `size_of` probe at 23dbf453: no
+    // cue list grows a byte.
+    assert_eq!(std::mem::size_of::<ActionKind>(), 56);
+    assert_eq!(std::mem::size_of::<CueAction>(), 56);
+}
+
+#[test]
 fn a_clip_action_plays_on_the_subject() {
     use tungsten_core::assets::AnimationFrame;
     use tungsten_core::{AnimationData, AnimationRegistry, SpriteAssetId, Transform};
@@ -1011,6 +1019,43 @@ mod running {
         damage(&mut world, far, 1.0);
         step(&mut world, &mut schedule);
         assert_eq!(volumes(&mut world), [1.0], "50 px from the moved listener");
+    }
+
+    #[test]
+    fn a_noise_action_sounds_at_its_subject() {
+        use crate::Noises;
+        let (mut world, mut schedule) = rig();
+        world.insert_resource(Noises::default());
+        let bell = world.spawn_with((
+            Health::new(5.0),
+            Transform::from_position(Vec2::new(5.0, 6.0)),
+            Tags::new(["team.enemy"]),
+            Cues::new().on("damaged", [CueAction::noise(240.0)]),
+        ));
+        damage(&mut world, bell, 1.0);
+        step(&mut world, &mut schedule);
+        let noises = &world.resource::<Noises>().waiting;
+        assert_eq!(noises.len(), 1);
+        assert_eq!(
+            (noises[0].point, noises[0].radius, noises[0].source),
+            (Vec2::new(5.0, 6.0), 240.0, Some(bell)),
+            "at its centre, made by it"
+        );
+        assert_eq!(noises[0].tags, Some(Tags::new(["team.enemy"])));
+        // Its data form, which refuses no reach and an unknown field.
+        let action = CueAction::noise(240.0);
+        assert_eq!(action.name(), "noise");
+        let data = json!({ "noise": { "radius": 240.0 } });
+        assert_eq!(serde_json::to_value(&action).unwrap(), data);
+        assert_eq!(serde_json::from_value::<CueAction>(data).unwrap(), action);
+        for bad in [
+            json!({ "noise": { "radius": 0 } }),
+            json!({ "noise": { "radius": 240, "loud": true } }),
+        ] {
+            assert!(serde_json::from_value::<CueAction>(bad).is_err());
+        }
+        let refused = std::panic::catch_unwind(|| CueAction::noise(-1.0));
+        assert!(refused.is_err(), "the constructor refuses it too");
     }
 
     #[test]

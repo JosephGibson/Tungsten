@@ -143,6 +143,9 @@
     },
     "sentry_post": {
       "path": "prefabs/sentry_post.json"
+    },
+    "gunner": {
+      "path": "prefabs/gunner.json"
     }
   },
   "data": {

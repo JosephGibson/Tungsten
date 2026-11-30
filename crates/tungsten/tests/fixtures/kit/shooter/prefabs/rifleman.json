@@ -33,6 +33,40 @@
         }
       ],
       "arrive": 6
+    },
+    "perception": {
+      "sight": {
+        "range": 320,
+        "see": {
+          "any": [
+            "team.player"
+          ]
+        }
+      },
+      "hearing": {
+        "hear": {
+          "any": [
+            "team.player"
+          ]
+        }
+      },
+      "share": {
+        "radius": 320,
+        "with": {
+          "any": [
+            "team.enemy"
+          ]
+        }
+      }
+    },
+    "cues": {
+      "spotted": [
+        {
+          "noise": {
+            "radius": 600
+          }
+        }
+      ]
     }
   }
 }

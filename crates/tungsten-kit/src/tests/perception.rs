@@ -1,4 +1,5 @@
 use super::*;
+use crate::ai::noise::make_noise;
 use crate::chemistry::ChemistryPlugin;
 use crate::chemistry::tiles::{Cell, apply};
 use crate::damage::effects::{Effect, EffectsPlugin};
@@ -16,12 +17,17 @@ const DT: f32 = 1.0 / 60.0;
 #[derive(Default)]
 struct Spotted(Vec<(Entity, Option<Entity>, Vec2)>);
 
+/// The `heard` cues the cue system found: subject, other, point.
+#[derive(Default)]
+struct Heard(Vec<(Entity, Option<Entity>, Vec2)>);
+
 fn rig() -> (World, Schedule) {
     let mut world = World::new();
     world.insert_resource(Time::new());
     world.insert_resource(CommandBuffer::new());
     world.insert_resource(TilemapRegistry::new());
     world.insert_resource(Spotted::default());
+    world.insert_resource(Heard::default());
     let mut schedule = Schedule::new();
     PhysicsPlugin.build(&mut schedule, &mut world);
     EffectsPlugin.build(&mut schedule, &mut world);
@@ -32,14 +38,18 @@ fn rig() -> (World, Schedule) {
         Phase::React.stage(),
         Phase::React
             .join(system("spotted", |world: &mut World| {
-                let seen: Vec<(Entity, Option<Entity>, Vec2)> = world
-                    .resource::<SensedCues>()
-                    .0
-                    .iter()
-                    .filter(|cue| cue.event == SPOTTED)
-                    .map(|cue| (cue.subject, cue.other, cue.at))
-                    .collect();
+                let sensed = |event: &str| -> Vec<(Entity, Option<Entity>, Vec2)> {
+                    world
+                        .resource::<SensedCues>()
+                        .0
+                        .iter()
+                        .filter(|cue| cue.event == event)
+                        .map(|cue| (cue.subject, cue.other, cue.at))
+                        .collect()
+                };
+                let (seen, heard) = (sensed(SPOTTED), sensed(HEARD));
                 world.resource_mut::<Spotted>().0.extend(seen);
+                world.resource_mut::<Heard>().0.extend(heard);
             }))
             .before(CUES),
     );
@@ -94,6 +104,45 @@ fn watcher(world: &mut World, at: Vec2, perception: Perception) -> Entity {
             cues,
         )),
     )
+}
+
+/// A perceiver at `at` tagged `team.enemy` hearing what `hear` passes
+/// within `scale` times a noise's radius, with cues naming `heard`.
+fn listener(world: &mut World, at: Vec2, hear: Option<TagFilter>, scale: f32) -> Entity {
+    let cues = crate::Cues::new().on(
+        HEARD,
+        [crate::CueAction::counter_add("heard", 1).for_game()],
+    );
+    world.spawn_with(
+        RigidBodyBundle::kinematic(Position(at), Collider::aabb(Vec2::splat(6.0))).with((
+            Perception::new().with_hearing(hear, scale),
+            Tags::new(["team.enemy"]),
+            cues,
+        )),
+    )
+}
+
+/// A squad member at `at`, tagged `team.enemy`, with `perception`.
+fn ally(world: &mut World, at: Vec2, perception: Perception) -> Entity {
+    world.spawn_with(
+        RigidBodyBundle::kinematic(Position(at), Collider::aabb(Vec2::splat(6.0)))
+            .with((perception, Tags::new(["team.enemy"]))),
+    )
+}
+
+/// What `entity` remembers: target, point and sense, in its order.
+fn memory(world: &World, entity: Entity) -> Vec<(Option<Entity>, Vec2, Sense)> {
+    world
+        .get::<Perception>(entity)
+        .unwrap()
+        .memory()
+        .iter()
+        .map(|record| (record.target(), record.point(), record.sense()))
+        .collect()
+}
+
+fn enemies() -> TagFilter {
+    TagFilter::new().any(["team.enemy"])
 }
 
 fn sees(world: &World, watcher: Entity, target: Entity) -> bool {
@@ -418,4 +467,203 @@ fn a_load_forgets_what_a_perceiver_remembered() {
     let loaded = Perception::from(def);
     assert!(loaded.memory().is_empty() && loaded.freshest().is_none());
     assert_eq!(loaded.memory, world.get::<Perception>(eye).unwrap().memory);
+}
+
+#[test]
+fn a_noise_is_heard_within_its_radius_by_the_filter() {
+    let (mut world, mut schedule) = rig();
+    let ear = listener(&mut world, Vec2::ZERO, Some(players()), 1.0);
+    let keen = listener(&mut world, Vec2::ZERO, None, 2.0);
+    let sneak = target(&mut world, Vec2::new(500.0, 0.0));
+    let guard = world.spawn_with((Tags::new(["team.enemy"]),));
+    // A player's within 120 px; a sourceless one at 200 px, within only
+    // a doubled reach; a guard's, which the filter does not pass; one past
+    // both reaches; and the listener's own, which only the other hears.
+    make_noise(&mut world, Vec2::new(100.0, 0.0), 120.0, Some(sneak));
+    make_noise(&mut world, Vec2::new(0.0, 200.0), 120.0, None);
+    make_noise(&mut world, Vec2::new(50.0, 0.0), 120.0, Some(guard));
+    make_noise(&mut world, Vec2::new(0.0, -300.0), 120.0, Some(sneak));
+    make_noise(&mut world, Vec2::ZERO, 120.0, Some(ear));
+    step(&mut world, &mut schedule);
+    assert_eq!(
+        memory(&world, ear),
+        [(Some(sneak), Vec2::new(100.0, 0.0), Sense::Heard)]
+    );
+    assert_eq!(
+        memory(&world, keen),
+        [
+            (Some(sneak), Vec2::new(100.0, 0.0), Sense::Heard),
+            (None, Vec2::new(0.0, 200.0), Sense::Heard),
+            (Some(guard), Vec2::new(50.0, 0.0), Sense::Heard),
+            (Some(ear), Vec2::ZERO, Sense::Heard),
+        ]
+    );
+    assert_eq!(world.resource::<PerceptionCounts>().heard(), 5);
+    assert_eq!(world.resource::<Noises>().waiting(), 0, "heard once");
+    // Walls are not read: a noise behind one is heard as in the open.
+    map(&mut world, &["....", "....", "####"]);
+    make_noise(&mut world, Vec2::new(8.0, 72.0), 120.0, Some(sneak));
+    step(&mut world, &mut schedule);
+    assert_eq!(memory(&world, ear)[0].1, Vec2::new(8.0, 72.0));
+}
+
+#[test]
+fn a_despawned_sources_noise_is_heard_by_its_kept_tags() {
+    // A pebble's noise made as it expires; it is gone at the pass.
+    let (mut world, mut schedule) = rig();
+    let ear = listener(&mut world, Vec2::ZERO, Some(players()), 1.0);
+    let pebble = world.spawn_with((Tags::new(["team.player"]),));
+    make_noise(&mut world, Vec2::new(40.0, 0.0), 120.0, Some(pebble));
+    world.despawn(pebble);
+    step(&mut world, &mut schedule);
+    assert_eq!(
+        memory(&world, ear),
+        [(None, Vec2::new(40.0, 0.0), Sense::Heard)],
+        "by its kept tags, the source gone"
+    );
+    assert_eq!(
+        world.resource::<Heard>().0,
+        [(ear, None, Vec2::new(40.0, 0.0))]
+    );
+}
+
+#[test]
+fn noises_past_the_bound_drop_the_oldest() {
+    let (mut world, mut schedule) = rig();
+    for at in 0..260 {
+        make_noise(&mut world, Vec2::new(at as f32, 0.0), 10.0, None);
+    }
+    // None of no reach or at no finite point.
+    make_noise(&mut world, Vec2::ZERO, 0.0, None);
+    make_noise(&mut world, Vec2::NAN, 10.0, None);
+    let noises = world.resource::<Noises>();
+    assert_eq!((noises.waiting(), noises.dropped()), (256, 4));
+    assert_eq!(
+        noises.waiting[0].point,
+        Vec2::new(4.0, 0.0),
+        "the oldest gone"
+    );
+    // A pass with no one to hear them lets them go, uncounted.
+    step(&mut world, &mut schedule);
+    let noises = world.resource::<Noises>();
+    assert_eq!((noises.waiting(), noises.dropped()), (0, 4));
+    // With no `Noises`, a noise is nothing.
+    let mut bare = World::new();
+    make_noise(&mut bare, Vec2::ZERO, 10.0, None);
+    assert!(!bare.has_resource::<Noises>());
+}
+
+#[test]
+fn heard_is_pushed_once_a_noise() {
+    let (mut world, mut schedule) = rig();
+    let ear = listener(&mut world, Vec2::ZERO, None, 1.0);
+    let sneak = target(&mut world, Vec2::new(30.0, 0.0));
+    make_noise(&mut world, Vec2::new(30.0, 0.0), 60.0, Some(sneak));
+    steps(&mut world, &mut schedule, 10);
+    let heard = |world: &World| world.resource::<Heard>().0.clone();
+    assert_eq!(heard(&world), [(ear, Some(sneak), Vec2::new(30.0, 0.0))]);
+    make_noise(&mut world, Vec2::new(0.0, 40.0), 60.0, None);
+    step(&mut world, &mut schedule);
+    assert_eq!(
+        heard(&world),
+        [
+            (ear, Some(sneak), Vec2::new(30.0, 0.0)),
+            (ear, None, Vec2::new(0.0, 40.0)),
+        ]
+    );
+    assert_eq!(world.resource::<PerceptionCounts>().heard(), 2);
+    // A seen record as fresh is kept over a hearing of its target.
+    let eye = watcher(
+        &mut world,
+        Vec2::new(0.0, 300.0),
+        Perception::new()
+            .with_sight(100.0, players())
+            .with_hearing(None, 1.0),
+    );
+    world.get_mut::<Position>(sneak).unwrap().0 = Vec2::new(50.0, 300.0);
+    make_noise(&mut world, Vec2::new(90.0, 300.0), 120.0, Some(sneak));
+    step(&mut world, &mut schedule);
+    assert_eq!(
+        memory(&world, eye),
+        [(Some(sneak), Vec2::new(50.0, 300.0), Sense::Seen)]
+    );
+}
+
+#[test]
+fn a_sighting_is_told_to_allies_within_reach() {
+    let (mut world, mut schedule) = rig();
+    let eye = watcher(
+        &mut world,
+        Vec2::ZERO,
+        Perception::new()
+            .with_sight(100.0, players())
+            .with_share(120.0, enemies()),
+    );
+    let near = ally(&mut world, Vec2::new(-100.0, 0.0), Perception::new());
+    let far = ally(&mut world, Vec2::new(-200.0, 0.0), Perception::new());
+    let stranger = world.spawn_with(
+        RigidBodyBundle::kinematic(Position(Vec2::new(-50.0, 0.0)), Collider::aabb(Vec2::ONE))
+            .with((Perception::new(), Tags::new(["bystander"]))),
+    );
+    let quarry = target(&mut world, Vec2::new(50.0, 0.0));
+    step(&mut world, &mut schedule);
+    assert_eq!(
+        memory(&world, near),
+        [(Some(quarry), Vec2::new(50.0, 0.0), Sense::Told)]
+    );
+    assert_eq!(
+        world.get::<Perception>(near).unwrap().memory()[0].age(),
+        0.0,
+        "its age kept"
+    );
+    assert_eq!(memory(&world, eye)[0].2, Sense::Seen);
+    assert!(memory(&world, far).is_empty(), "past its reach");
+    assert!(memory(&world, stranger).is_empty(), "not its filter's");
+    // A telling never replaces a fresher record, nor a sighting as fresh;
+    // a fresher one replaces it.
+    let mut heard = Perception::new();
+    heard.remember(Some(quarry), Vec2::X, Sense::Heard, 0.1);
+    heard.remember(Some(quarry), Vec2::Y, Sense::Told, 0.2);
+    let mut seen = Perception::new();
+    seen.remember(Some(quarry), Vec2::X, Sense::Seen, 0.0);
+    seen.remember(Some(quarry), Vec2::Y, Sense::Told, 0.0);
+    for perception in [&heard, &seen] {
+        assert_eq!(perception.memory()[0].point(), Vec2::X);
+    }
+    heard.remember(Some(quarry), Vec2::Y, Sense::Told, 0.05);
+    assert_eq!(heard.memory()[0].sense(), Sense::Told);
+}
+
+#[test]
+fn told_memories_are_not_told_on() {
+    // The eye tells the near ally; the near ally, who sees and shares too,
+    // tells the far one only what it saw itself.
+    let (mut world, mut schedule) = rig();
+    let eye = ally(
+        &mut world,
+        Vec2::ZERO,
+        Perception::new()
+            .with_sight(100.0, players())
+            .with_share(120.0, enemies()),
+    );
+    let near = ally(
+        &mut world,
+        Vec2::new(-100.0, 0.0),
+        Perception::new()
+            .with_sight(50.0, players())
+            .with_share(120.0, enemies()),
+    );
+    let far = ally(&mut world, Vec2::new(-200.0, 0.0), Perception::new());
+    let quarry = target(&mut world, Vec2::new(50.0, 0.0));
+    steps(&mut world, &mut schedule, 60);
+    assert_eq!(memory(&world, near)[0].2, Sense::Told);
+    assert!(memory(&world, far).is_empty(), "one hop");
+    assert_eq!(memory(&world, eye)[0].2, Sense::Seen);
+    world.get_mut::<Position>(quarry).unwrap().0 = Vec2::new(-130.0, 0.0);
+    steps(&mut world, &mut schedule, 12);
+    assert_eq!(
+        memory(&world, far),
+        [(Some(quarry), Vec2::new(-130.0, 0.0), Sense::Told)],
+        "what the near ally saw"
+    );
 }

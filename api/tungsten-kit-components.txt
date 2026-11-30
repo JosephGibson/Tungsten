@@ -122,6 +122,7 @@ component cues: The entity's reactions: for each event about it, actions run in 
   field departed: list of shape cue_action = [] — the actions for this kit event; a game's `CuesOnEvent` names more
   field interacted: list of shape cue_action = [] — the actions for this kit event; a game's `CuesOnEvent` names more
   field spotted: list of shape cue_action = [] — the actions for this kit event; a game's `CuesOnEvent` names more
+  field heard: list of shape cue_action = [] — the actions for this kit event; a game's `CuesOnEvent` names more
   events: ShakeEvent, SquashEvent
   genres: platformer, top_down, rpg, shooter
   sample: {}
@@ -332,8 +333,10 @@ component penetration: Points off a hit part's resistances by damage type, which
   field points: damage type → points in [0, 1] — the value itself: each a declared damage type or an ancestor of one, off each matching factor in (0, 1), capped at 1
   genres: top_down, shooter
   sample: { "damage.fire": 0.5 }
-component perception: What an entity senses: sight, throttled and staggered, past walls, cover, smoke and the dark, and a memory that ages and forgets; a sighting pushes `spotted`.
+component perception: What an entity senses: sight, throttled and staggered, past walls, cover, smoke and the dark; hearing of noises within reach; a memory that ages and forgets; and sharing within reach; a sighting pushes `spotted`, a noise heard `heard`.
   field sight: shape perception_sight = null — how it sees; with none it sees nothing
+  field hearing: shape perception_hearing = null — how it hears noises; with none it hears nothing
+  field share: shape perception_share = null — how far its fresh sightings and hearings are told, and to whom
   field memory: shape perception_memory = { "forget": 6.0, "slots": 4 } — how long and how much it remembers
   genres: top_down, shooter
   sample: { "sight": { "range": 320, "see": { "any": ["team.player"] } } }
@@ -749,6 +752,7 @@ shape cue_action: One reaction to an event.
   field dialogue: dialogue ID or entry — a conversation started at once, the subject speaking and the other listening; without an other or while a talk runs, a traced skip; never in a world cue
   field travel: shape travel_action — a travel to `<room>.<place>` asked of the areas driver, which changes rooms behind a fade; a destination alone moves the other; while one waits, or for a traveller gone or a room's own, a traced skip; never in a world cue
   field cutscene: text — a `cutscenes` ID started with the subject and the other; while one runs, a travel waits or a room change loads, a traced skip
+  field noise: shape noise_action — a noise at the subject's centre, made by it, heard at the perceivers' next pass; in a world cue at its point, made by none
   sample: { "despawn": {} }
 shape cue_amount: A rule's range over an occurrence's amount, each end inclusive and optional.
   field min: f32 = null — the least amount that passes
@@ -1140,6 +1144,9 @@ shape nearest: The nearest other entity whose tags pass a filter that names an `
   field none: list of tag = [] — tags it carries none of
   field range: f32 (> 0) = null — world pixels from the seeker; any distance when left out
   sample: { "all": ["team.player"] }
+shape noise_action: A noise: how far it carries; walls are not read.
+  field radius: f32 (> 0) — world pixels it carries to
+  sample: { "radius": 240 }
 shape offer: One offer: what it gives and its weight.
   field weight: f32 (> 0) — its share of the draws
   field gives: shape offer_gives — an effect queued on the entity, or an ability added to it; the load checks it
@@ -1163,10 +1170,18 @@ shape perception_dark: The dark: a target whose light is below `below` is seen o
   field below: f32 (>= 0) — the light, the ambient's luma plus the lights', below which a target stands in the dark
   field range: f32 (>= 0) — world pixels within which a target in the dark is seen
   sample: { "below": 0.2, "range": 48 }
+shape perception_hearing: A perceiver's hearing: the noises it hears by their sources' tags and its ears' reach; walls are not read.
+  field hear: tag filter = null — the noises it hears, by their sources' tags as they were made; with none every noise, a sourceless one too
+  field scale: f32 (> 0) = 1.0 — its reach as a share of a noise's radius
+  sample: {}
 shape perception_memory: A perceiver's memory: how long a record lasts and how many it keeps, the oldest replaced first.
   field forget: f32 (> 0) = 6.0 — seconds a record lasts unless sensed again
   field slots: u32 (>= 1, <= 16) = 4 — the records it keeps at most
   sample: {}
+shape perception_share: A perceiver's sharing: at each look, its sightings and hearings younger than its interval told to the perceivers within reach whose tags pass; a told record is told on to no one.
+  field radius: f32 (> 0) — world pixels within which it tells
+  field with: tag filter — the perceivers it tells, by their tags; the load checks its tags
+  sample: { "radius": 320, "with": { "any": ["team.enemy"] } }
 shape perception_sight: A perceiver's sight: its range and cone, how often it looks, its eye, what it looks at, and what hides a target.
   field range: f32 (> 0) — world pixels from its eye it sees to
   field cone: f32 (> 0, <= 360) = 360.0 — the cone's full width in degrees about its facing, else its aim; 360 all round

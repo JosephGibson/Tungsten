@@ -1228,6 +1228,7 @@ pub fn tungsten_kit::CueAction::give(impl core::convert::Into<alloc::string::Str
 pub fn tungsten_kit::CueAction::label(tungsten_kit::LabelStyle) -> Self
 pub fn tungsten_kit::CueAction::looping(impl core::convert::Into<alloc::string::String>) -> Self
 pub fn tungsten_kit::CueAction::name(&self) -> &'static str
+pub fn tungsten_kit::CueAction::noise(f32) -> Self
 pub fn tungsten_kit::CueAction::prefab(impl core::convert::Into<alloc::string::String>) -> Self
 pub fn tungsten_kit::CueAction::quest_advance(impl core::convert::Into<alloc::string::String>) -> Self
 pub fn tungsten_kit::CueAction::quest_fail(impl core::convert::Into<alloc::string::String>) -> Self
@@ -7503,6 +7504,7 @@ pub fn tungsten_kit::CueAction::give(impl core::convert::Into<alloc::string::Str
 pub fn tungsten_kit::CueAction::label(tungsten_kit::LabelStyle) -> Self
 pub fn tungsten_kit::CueAction::looping(impl core::convert::Into<alloc::string::String>) -> Self
 pub fn tungsten_kit::CueAction::name(&self) -> &'static str
+pub fn tungsten_kit::CueAction::noise(f32) -> Self
 pub fn tungsten_kit::CueAction::prefab(impl core::convert::Into<alloc::string::String>) -> Self
 pub fn tungsten_kit::CueAction::quest_advance(impl core::convert::Into<alloc::string::String>) -> Self
 pub fn tungsten_kit::CueAction::quest_fail(impl core::convert::Into<alloc::string::String>) -> Self
@@ -10034,6 +10036,21 @@ impl core::marker::Unpin for tungsten_kit::Navigator
 impl core::marker::UnsafeUnpin for tungsten_kit::Navigator
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::Navigator
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::Navigator
+pub struct tungsten_kit::Noises
+impl tungsten_kit::Noises
+pub fn tungsten_kit::Noises::dropped(&self) -> u64
+pub fn tungsten_kit::Noises::waiting(&self) -> usize
+impl core::default::Default for tungsten_kit::Noises
+pub fn tungsten_kit::Noises::default() -> tungsten_kit::Noises
+impl core::fmt::Debug for tungsten_kit::Noises
+pub fn tungsten_kit::Noises::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Freeze for tungsten_kit::Noises
+impl core::marker::Send for tungsten_kit::Noises
+impl core::marker::Sync for tungsten_kit::Noises
+impl core::marker::Unpin for tungsten_kit::Noises
+impl core::marker::UnsafeUnpin for tungsten_kit::Noises
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::Noises
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::Noises
 pub struct tungsten_kit::Offer
 impl tungsten_kit::Offer
 pub fn tungsten_kit::Offer::ability(&self) -> core::option::Option<&tungsten_core::assets::data::DataRef<tungsten_kit::Ability>>
@@ -10393,8 +10410,10 @@ pub fn tungsten_kit::Perception::sees(&self, tungsten_core::ecs::entity::Entity)
 pub fn tungsten_kit::Perception::with_cone(self, f32) -> Self
 pub fn tungsten_kit::Perception::with_dark(self, f32, f32) -> Self
 pub fn tungsten_kit::Perception::with_eye(self, glam::f32::vec2::Vec2) -> Self
+pub fn tungsten_kit::Perception::with_hearing(self, core::option::Option<tungsten_kit::TagFilter>, f32) -> Self
 pub fn tungsten_kit::Perception::with_look_every(self, f32) -> Self
 pub fn tungsten_kit::Perception::with_memory(self, f32, u32) -> Self
+pub fn tungsten_kit::Perception::with_share(self, f32, tungsten_kit::TagFilter) -> Self
 pub fn tungsten_kit::Perception::with_sight(self, f32, tungsten_kit::TagFilter) -> Self
 pub fn tungsten_kit::Perception::with_smoke(self, tungsten_kit::TagFilter) -> Self
 impl core::clone::Clone for tungsten_kit::Perception
@@ -10417,6 +10436,7 @@ impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::Perception
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::Perception
 pub struct tungsten_kit::PerceptionCounts
 impl tungsten_kit::PerceptionCounts
+pub fn tungsten_kit::PerceptionCounts::heard(&self) -> u64
 pub fn tungsten_kit::PerceptionCounts::looks(&self) -> u64
 impl core::clone::Clone for tungsten_kit::PerceptionCounts
 pub fn tungsten_kit::PerceptionCounts::clone(&self) -> tungsten_kit::PerceptionCounts
@@ -12727,6 +12747,7 @@ pub fn tungsten_kit::keyed_unit(u64, u64, u64) -> f64
 pub fn tungsten_kit::kill(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity) -> tungsten_kit::Hit
 pub fn tungsten_kit::knock_back(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, glam::f32::vec2::Vec2) -> bool
 pub fn tungsten_kit::lob_velocity(glam::f32::vec2::Vec2, glam::f32::vec2::Vec2, f32, glam::f32::vec2::Vec2) -> glam::f32::vec2::Vec2
+pub fn tungsten_kit::make_noise(&mut tungsten_core::ecs::world::World, glam::f32::vec2::Vec2, f32, core::option::Option<tungsten_core::ecs::entity::Entity>)
 pub fn tungsten_kit::may_travel(&tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity) -> core::result::Result<(), tungsten_kit::TravelError>
 pub fn tungsten_kit::move_item(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, tungsten_kit::ItemPlace, tungsten_kit::ItemPlace) -> core::result::Result<(), tungsten_kit::ItemRefusal>
 pub fn tungsten_kit::navigate(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, tungsten_kit::NavGoal) -> bool

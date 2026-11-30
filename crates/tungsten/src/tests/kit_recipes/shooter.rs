@@ -2215,3 +2215,65 @@ fn a_sentry_spotting_the_breacher_raises_the_alarm() {
         assert!(harness.world().resource::<Flags>().has("alarm"), "dt {dt}");
     }
 }
+
+/// 8.2's first plan, P8-9's sharing and noise: the rifleman, at its post,
+/// spots the breacher and tells the gunner 200 px off, past its own 240 px sight,
+/// whose `told` goal walks it to where the breacher was seen, till it sees
+/// it itself; the rifleman's shout, a 600 px noise on `spotted`, reaches a
+/// gunner 540 px off, past the telling's 320, who walks toward it.
+#[test]
+fn a_rifleman_tells_the_squad_and_a_far_trooper_hears_the_shot() {
+    use crate::kit::{Navigator, Perception, Sense};
+    let goal = |harness: &Harness, entity: Entity| {
+        harness
+            .world()
+            .get::<Navigator>(entity)
+            .unwrap()
+            .goal_point()
+    };
+    let memory = |harness: &Harness, entity: Entity| -> Vec<(Option<Entity>, Vec2, Sense)> {
+        harness
+            .world()
+            .get::<Perception>(entity)
+            .unwrap()
+            .memory()
+            .iter()
+            .map(|record| (record.target(), record.point(), record.sense()))
+            .collect()
+    };
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let rifleman = spawn(&mut harness, "rifleman", [100.0, 100.0]);
+        // It holds its post.
+        harness
+            .world_mut()
+            .get_mut::<Navigator>(rifleman)
+            .unwrap()
+            .set_on(false);
+        let near = spawn(&mut harness, "gunner", [100.0, 300.0]);
+        let far = spawn(&mut harness, "gunner", [100.0, 640.0]);
+        let breacher = spawn(&mut harness, "breacher", [300.0, 100.0]);
+        harness.step(frames_for(0.1, dt));
+        let seen_at = Vec2::new(300.0, 100.0);
+        assert!(
+            memory(&harness, near).contains(&(Some(breacher), seen_at, Sense::Told)),
+            "dt {dt}: told, {:?}",
+            memory(&harness, near)
+        );
+        assert_eq!(goal(&harness, near), Some(seen_at), "dt {dt}");
+        let far_memory = memory(&harness, far);
+        assert_eq!(far_memory.len(), 1, "dt {dt}: {far_memory:?}");
+        let (source, shout, sense) = far_memory[0];
+        assert_eq!((source, sense), (Some(rifleman), Sense::Heard), "dt {dt}");
+        assert_eq!(shout, Vec2::new(100.0, 100.0), "dt {dt}");
+        assert_eq!(goal(&harness, far), Some(shout), "dt {dt}");
+        let start = body_at(&harness, far);
+        harness.step(frames_for(1.0, dt));
+        let walked = start.distance(shout) - body_at(&harness, far).distance(shout);
+        assert!(walked > 100.0, "dt {dt}: walked {walked} toward it");
+        harness.step(frames_for(1.0, dt));
+        let at = body_at(&harness, near);
+        assert!(at.distance(seen_at) <= 12.0, "dt {dt}: near at {at}");
+        assert_eq!(memory(&harness, near)[0].2, Sense::Seen, "dt {dt}");
+    }
+}

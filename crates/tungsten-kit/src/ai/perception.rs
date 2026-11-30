@@ -2,7 +2,7 @@
 //! staggered, by one cast a candidate past walls, cover, smoke and the dark,
 //! and a memory of what it sensed that ages and forgets.
 
-use std::collections::HashSet;
+use std::collections::{HashSet, VecDeque};
 
 use glam::Vec2;
 use serde::{Deserialize, Serialize};
@@ -13,6 +13,7 @@ use tungsten_core::{
     AmbientLight, Entity, Inspectable, Plugin, Schedule, SpawnContext, World, system,
 };
 
+use super::noise::{Noise, Noises};
 use crate::TIME_EPSILON;
 use crate::chemistry::tiles::status_on;
 use crate::foundation::describe::{
@@ -29,7 +30,7 @@ use crate::items::ground::GROUND_ITEM_TICK;
 use crate::motion::drive::centre_of;
 use crate::motion::slide::step_dt;
 use crate::present::facing::Facing;
-use crate::react::cues::{SPOTTED, SensedCue, cue_named, push_sensed_cue};
+use crate::react::cues::{HEARD, SPOTTED, SensedCue, cue_named, push_sensed_cue};
 
 /// [`PerceptionPlugin`]'s system, in the tick phase after the ground items'.
 pub const PERCEIVE: &str = "perceive";
@@ -41,6 +42,8 @@ const PERCEPTION: &str = "perception";
 const SIGHT_SHAPE: &str = "perception_sight";
 const DARK_SHAPE: &str = "perception_dark";
 const MEMORY_SHAPE: &str = "perception_memory";
+const HEARING_SHAPE: &str = "perception_hearing";
+const SHARE_SHAPE: &str = "perception_share";
 
 /// The most records a memory keeps.
 const MOST_SLOTS: u32 = 16;
@@ -132,6 +135,22 @@ struct DarkRules {
     range: f32,
 }
 
+/// Hearing's rules: the noises it hears, by their sources' tags (every one
+/// with none), and its ears' reach as a share of a noise's radius.
+#[derive(Debug, Clone, PartialEq)]
+struct HearingRules {
+    hear: Option<TagFilter>,
+    scale: f32,
+}
+
+/// Sharing's rules: how far its fresh sightings and hearings carry, and to
+/// whom.
+#[derive(Debug, Clone, PartialEq)]
+struct ShareRules {
+    radius: f32,
+    with: TagFilter,
+}
+
 /// Memory's rules: the seconds a record lasts and the records it keeps.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct MemoryRules {
@@ -183,6 +202,8 @@ impl Default for MemoryRules {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Perception {
     sight: Option<SightRules>,
+    hearing: Option<HearingRules>,
+    share: Option<ShareRules>,
     memory: MemoryRules,
     /// What it remembers, oldest first.
     records: Vec<Recall>,
@@ -204,6 +225,8 @@ impl Perception {
     pub fn new() -> Self {
         Self {
             sight: None,
+            hearing: None,
+            share: None,
             memory: MemoryRules::default(),
             records: Vec::new(),
             saw: Vec::new(),
@@ -326,6 +349,42 @@ impl Perception {
         self
     }
 
+    /// The perception hearing each noise within its radius times `scale` of
+    /// its centre whose source's tags pass `hear`; with no filter, every
+    /// noise, a sourceless one among them.
+    ///
+    /// # Panics
+    ///
+    /// When `scale` is not finite and above 0.
+    #[must_use]
+    #[track_caller]
+    pub fn with_hearing(mut self, hear: Option<TagFilter>, scale: f32) -> Self {
+        assert!(
+            scale.is_finite() && scale > 0.0,
+            "Perception::with_hearing: scale must be finite and > 0 (got {scale})"
+        );
+        self.hearing = Some(HearingRules { hear, scale });
+        self
+    }
+
+    /// The perception telling, at each look, its sightings and hearings
+    /// younger than its look's interval to each other perceiver within
+    /// `radius` px whose tags pass `with`.
+    ///
+    /// # Panics
+    ///
+    /// When `radius` is not finite and above 0.
+    #[must_use]
+    #[track_caller]
+    pub fn with_share(mut self, radius: f32, with: TagFilter) -> Self {
+        assert!(
+            radius.is_finite() && radius > 0.0,
+            "Perception::with_share: radius must be finite and > 0 (got {radius})"
+        );
+        self.share = Some(ShareRules { radius, with });
+        self
+    }
+
     /// Its memory keeping `slots` records, each lasting `forget` seconds.
     ///
     /// # Panics
@@ -378,16 +437,16 @@ impl Perception {
             .map(|record| record.point)
     }
 
-    /// Remembers `target` at `point` by `sense`, fresh: its record
-    /// refreshed, never a fresher record of another sense replaced by a
-    /// told one; past its slots the oldest replaced.
+    /// Remembers `target` at `point` by `sense`, `age` seconds old: its
+    /// record replaced, but never by an older one, and a sighting kept over
+    /// a hearing or a telling as fresh; past its slots the oldest replaced.
     pub(crate) fn remember(&mut self, target: Option<Entity>, point: Vec2, sense: Sense, age: f32) {
         if let Some(record) = self
             .records
             .iter_mut()
             .find(|record| target.is_some() && record.target == target)
         {
-            if age <= record.age {
+            if age < record.age || (age <= record.age && sense == Sense::Seen) {
                 *record = Recall {
                     target,
                     point,
@@ -443,6 +502,7 @@ impl Inspectable for Perception {
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct PerceptionCounts {
     looks: u64,
+    heard: u64,
 }
 
 impl PerceptionCounts {
@@ -450,6 +510,12 @@ impl PerceptionCounts {
     #[must_use]
     pub fn looks(&self) -> u64 {
         self.looks
+    }
+
+    /// The noises heard, each by each perceiver that heard it, cumulative.
+    #[must_use]
+    pub fn heard(&self) -> u64 {
+        self.heard
     }
 }
 
@@ -459,8 +525,35 @@ impl PerceptionCounts {
 struct PerceptionDef {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     sight: Option<SightDef>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    hearing: Option<HearingDef>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    share: Option<ShareDef>,
     #[serde(default)]
     memory: MemoryDef,
+}
+
+/// `perception.hearing` as a scene writes it.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct HearingDef {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    hear: Option<TagFilter>,
+    #[serde(default = "whole", deserialize_with = "positive")]
+    scale: f32,
+}
+
+fn whole() -> f32 {
+    1.0
+}
+
+/// `perception.share` as a scene writes it.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ShareDef {
+    #[serde(deserialize_with = "positive")]
+    radius: f32,
+    with: TagFilter,
 }
 
 /// `perception.sight` as a scene writes it.
@@ -556,6 +649,14 @@ impl From<PerceptionDef> for Perception {
             smoke: sight.smoke,
             dark: sight.dark,
         });
+        perception.hearing = def.hearing.map(|hearing| HearingRules {
+            hear: hearing.hear,
+            scale: hearing.scale,
+        });
+        perception.share = def.share.map(|share| ShareRules {
+            radius: share.radius,
+            with: share.with,
+        });
         perception.memory = MemoryRules {
             forget: def.memory.forget,
             slots: def.memory.slots,
@@ -577,6 +678,16 @@ fn check_perception(def: &PerceptionDef, world: &World) -> Result<(), tungsten_c
             }
         }
     }
+    if let Some(hear) = def
+        .hearing
+        .as_ref()
+        .and_then(|hearing| hearing.hear.as_ref())
+    {
+        hear.check(world, "hearing.hear")?;
+    }
+    if let Some(share) = &def.share {
+        share.with.check(world, "share.with")?;
+    }
     Ok(())
 }
 
@@ -594,6 +705,9 @@ impl Plugin for PerceptionPlugin {
         register_rows::<Perception>(world, "Perception");
         if !world.has_resource::<PerceptionCounts>() {
             world.insert_resource(PerceptionCounts::default());
+        }
+        if !world.has_resource::<Noises>() {
+            world.insert_resource(Noises::default());
         }
         describe_perception(world);
         world.register_component_with_assets(
@@ -621,13 +735,29 @@ fn describe_perception(world: &mut World) {
         world,
         ComponentDescription::new(
             PERCEPTION,
-            "What an entity senses: sight, throttled and staggered, past walls, cover, smoke and the dark, and a memory that ages and forgets; a sighting pushes `spotted`.",
+            "What an entity senses: sight, throttled and staggered, past walls, cover, smoke and the dark; hearing of noises within reach; a memory that ages and forgets; and sharing within reach; a sighting pushes `spotted`, a noise heard `heard`.",
         )
         .field(
             FieldDescription::new(
                 "sight",
                 FieldType::Shape(SIGHT_SHAPE),
                 "how it sees; with none it sees nothing",
+            )
+            .default("null"),
+        )
+        .field(
+            FieldDescription::new(
+                "hearing",
+                FieldType::Shape(HEARING_SHAPE),
+                "how it hears noises; with none it hears nothing",
+            )
+            .default("null"),
+        )
+        .field(
+            FieldDescription::new(
+                "share",
+                FieldType::Shape(SHARE_SHAPE),
+                "how far its fresh sightings and hearings are told, and to whom",
             )
             .default("null"),
         )
@@ -738,6 +868,52 @@ fn describe_perception(world: &mut World) {
     describe_shape(
         world,
         ComponentDescription::new(
+            HEARING_SHAPE,
+            "A perceiver's hearing: the noises it hears by their sources' tags and its ears' reach; walls are not read.",
+        )
+        .field(
+            FieldDescription::new(
+                "hear",
+                FieldType::Filter,
+                "the noises it hears, by their sources' tags as they were made; with none every noise, a sourceless one too",
+            )
+            .default("null"),
+        )
+        .field(
+            number(
+                "scale",
+                Bound::Exclusive(0.0),
+                Bound::Open,
+                "its reach as a share of a noise's radius",
+            )
+            .default("1.0"),
+        )
+        .sample("{}")
+        .roundtrip(round_trip::<HearingDef>),
+    );
+    describe_shape(
+        world,
+        ComponentDescription::new(
+            SHARE_SHAPE,
+            "A perceiver's sharing: at each look, its sightings and hearings younger than its interval told to the perceivers within reach whose tags pass; a told record is told on to no one.",
+        )
+        .field(number(
+            "radius",
+            Bound::Exclusive(0.0),
+            Bound::Open,
+            "world pixels within which it tells",
+        ))
+        .field(FieldDescription::new(
+            "with",
+            FieldType::Filter,
+            "the perceivers it tells, by their tags; the load checks its tags",
+        ))
+        .sample(r#"{ "radius": 320, "with": { "any": ["team.enemy"] } }"#)
+        .roundtrip(round_trip::<ShareDef>),
+    );
+    describe_shape(
+        world,
+        ComponentDescription::new(
             MEMORY_SHAPE,
             "A perceiver's memory: how long a record lasts and how many it keeps, the oldest replaced first.",
         )
@@ -817,12 +993,21 @@ struct Runner {
     started: u64,
     /// A look's sightings, reused.
     saw: Vec<(Entity, Vec2)>,
+    /// A telling's records and listeners, reused.
+    told: Vec<Recall>,
+    listeners: Vec<Entity>,
+    /// A hearing's noises, their living sources and points, reused.
+    heard: Vec<(Option<Entity>, Vec2)>,
     warned: HashSet<Entity>,
 }
 
 impl Runner {
     fn run(&mut self, world: &mut World) {
         if !world.has_any::<Perception>() {
+            // No one to hear them: the step's noises go unheard.
+            if let Some(noises) = world.get_resource_mut::<Noises>() {
+                noises.waiting.clear();
+            }
             return;
         }
         let dt = step_dt(world);
@@ -838,22 +1023,43 @@ impl Runner {
         );
         self.perceivers.sort_by_key(|&entity| order.key(entity));
         self.used = 0;
+        let mut noises = world
+            .get_resource_mut::<Noises>()
+            .map(|noises| std::mem::take(&mut noises.waiting))
+            .unwrap_or_default();
+        // Every memory aged first, so a record told this step keeps its
+        // teller's age whichever of the two comes first.
+        for &entity in &self.perceivers {
+            if let Some(perception) = world.get_mut::<Perception>(entity) {
+                let forget = perception.memory.forget;
+                for record in &mut perception.records {
+                    record.age += dt;
+                }
+                perception.records.retain(|record| record.age < forget);
+            }
+        }
         for at in 0..self.perceivers.len() {
             let entity = self.perceivers[at];
-            self.perceive(world, entity, dt);
+            self.perceive(world, entity, dt, &noises);
+        }
+        noises.clear();
+        if let Some(waiting) = world.get_resource_mut::<Noises>() {
+            // Noises made meanwhile wait on; the storage is kept.
+            noises.append(&mut waiting.waiting);
+            waiting.waiting = noises;
         }
     }
 
-    /// One perceiver's step: its memory aged, and a look when one is due.
-    fn perceive(&mut self, world: &mut World, entity: Entity, dt: f32) {
+    /// One perceiver's step, its memory aged: the step's noises heard, and
+    /// a look when one is due, so a look tells what was heard since the
+    /// last.
+    fn perceive(&mut self, world: &mut World, entity: Entity, dt: f32, noises: &VecDeque<Noise>) {
+        if !noises.is_empty() {
+            self.hear(world, entity, noises);
+        }
         let Some(perception) = world.get_mut::<Perception>(entity) else {
             return;
         };
-        let forget = perception.memory.forget;
-        for record in &mut perception.records {
-            record.age += dt;
-        }
-        perception.records.retain(|record| record.age < forget);
         let Some(every) = perception.sight.as_ref().map(|sight| sight.every) else {
             return;
         };
@@ -967,6 +1173,7 @@ impl Runner {
         if let Some(counts) = world.get_resource_mut::<PerceptionCounts>() {
             counts.looks += 1;
         }
+        self.tell(world, entity);
         if !fresh.is_empty() && cue_named(world, entity, SPOTTED) {
             for (target, point) in fresh {
                 push_sensed_cue(
@@ -975,6 +1182,112 @@ impl Runner {
                         event: SPOTTED,
                         subject: entity,
                         other: Some(target),
+                        at: point,
+                    },
+                );
+            }
+        }
+    }
+
+    /// Tells `entity`'s sightings and hearings younger than its look's
+    /// interval to each other perceiver within its share's radius whose
+    /// tags pass its filter, in the World's order, their ages kept: a told
+    /// record, never over a fresher one, and told on to no one.
+    fn tell(&mut self, world: &mut World, entity: Entity) {
+        let Some(perception) = world.get::<Perception>(entity) else {
+            return;
+        };
+        let (Some(share), Some(every)) = (
+            perception.share.as_ref(),
+            perception.sight.as_ref().map(|sight| sight.every),
+        ) else {
+            return;
+        };
+        self.told.clear();
+        self.told.extend(
+            perception
+                .records
+                .iter()
+                .filter(|record| record.sense != Sense::Told && record.age < every)
+                .copied(),
+        );
+        if self.told.is_empty() {
+            return;
+        }
+        let Some(centre) = centre_of(world, entity) else {
+            return;
+        };
+        self.listeners.clear();
+        for &other in &self.perceivers {
+            if other == entity
+                || !share.with.matches(world.get::<Tags>(other))
+                || centre_of(world, other).is_none_or(|at| at.distance(centre) > share.radius)
+            {
+                continue;
+            }
+            self.listeners.push(other);
+        }
+        for &other in &self.listeners {
+            if let Some(listener) = world.get_mut::<Perception>(other) {
+                for record in &self.told {
+                    listener.remember(record.target, record.point, Sense::Told, record.age);
+                }
+            }
+        }
+    }
+
+    /// `entity`'s hearing of the step's `noises`: each within its reach
+    /// whose source's kept tags pass its filter recorded, a sighting as
+    /// fresh kept over it, `heard` pushed with the living source as the
+    /// other.
+    fn hear(&mut self, world: &mut World, entity: Entity, noises: &VecDeque<Noise>) {
+        self.heard.clear();
+        let Some(hearing) = world
+            .get::<Perception>(entity)
+            .and_then(|perception| perception.hearing.as_ref())
+        else {
+            return;
+        };
+        let Some(centre) = centre_of(world, entity) else {
+            return;
+        };
+        for noise in noises {
+            if noise.source == Some(entity)
+                || noise.point.distance(centre) > noise.radius * hearing.scale
+            {
+                continue;
+            }
+            let heard = match &hearing.hear {
+                None => true,
+                Some(filter) => noise
+                    .tags
+                    .as_ref()
+                    .is_some_and(|tags| filter.matches(Some(tags))),
+            };
+            if heard {
+                let source = noise.source.filter(|&source| world.is_alive(source));
+                self.heard.push((source, noise.point));
+            }
+        }
+        if self.heard.is_empty() {
+            return;
+        }
+        if let Some(perception) = world.get_mut::<Perception>(entity) {
+            for &(source, point) in &self.heard {
+                perception.remember(source, point, Sense::Heard, 0.0);
+            }
+        }
+        if let Some(counts) = world.get_resource_mut::<PerceptionCounts>() {
+            counts.heard += self.heard.len() as u64;
+        }
+        if cue_named(world, entity, HEARD) {
+            for &(source, point) in &self.heard {
+                push_sensed_cue(
+                    world,
+                    SensedCue {
+                        event: HEARD,
+                        subject: entity,
+                        other: source,
                         at: point,
                     },
                 );

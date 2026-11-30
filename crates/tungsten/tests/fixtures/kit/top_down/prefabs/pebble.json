@@ -1,0 +1,29 @@
+{
+  "tag": "pebble",
+  "components": {
+    "linear_motion": {
+      "velocity": [
+        300,
+        0
+      ]
+    },
+    "projectile": {
+      "range": 96,
+      "shape": {
+        "circle": 2
+      }
+    },
+    "tags": [
+      "noise"
+    ],
+    "cues": {
+      "expired": [
+        {
+          "noise": {
+            "radius": 240
+          }
+        }
+      ]
+    }
+  }
+}

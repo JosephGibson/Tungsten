@@ -19,6 +19,23 @@
     },
     "tags": [
       "team.player"
+    ],
+    "action_input": {
+      "move": [
+        "move_left",
+        "move_right",
+        "move_up",
+        "move_down"
+      ],
+      "slots": {
+        "fire": "fire"
+      }
+    },
+    "aim": {
+      "from": "movement"
+    },
+    "abilities": [
+      "toss_pebble"
     ]
   }
 }

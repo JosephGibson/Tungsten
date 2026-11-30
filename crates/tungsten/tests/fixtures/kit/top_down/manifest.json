@@ -281,6 +281,9 @@
     },
     "smoke_pot": {
       "path": "prefabs/smoke_pot.json"
+    },
+    "pebble": {
+      "path": "prefabs/pebble.json"
     }
   },
   "data": {
@@ -456,6 +459,9 @@
       },
       "chain_bolt": {
         "path": "data/abilities/chain_bolt.json"
+      },
+      "toss_pebble": {
+        "path": "data/abilities/toss_pebble.json"
       }
     },
     "offers": {

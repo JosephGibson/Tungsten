@@ -4495,3 +4495,62 @@ fn a_prowler_looks_where_it_saw_the_sneak_then_walks_its_beat() {
         );
     }
 }
+
+/// 8.2's first plan, P8-9's noise: the sneak, out of the prowler's sight
+/// behind the maze's wall, tosses a pebble left; it lands 96 px off and its
+/// noise carries 240 px, through the wall, which hearing does not read; the
+/// sneak gone, the prowler's `remembered` goal walks it round through the
+/// gap to where the pebble landed.
+#[test]
+fn a_prowler_hears_the_pebble_land_and_walks_round_to_it() {
+    use crate::kit::{PerceptionCounts, Sense};
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        harness
+            .world_mut()
+            .spawn_room("maze", Vec2::ZERO, &(InMaze,))
+            .unwrap();
+        let prowler = spawn(&mut harness, "prowler", [200.0, 120.0]);
+        let sneak = spawn(&mut harness, "sneak", [120.0, 104.0]);
+        // A step left aims the sneak; then the toss.
+        harness.press_action("move_left");
+        harness.step(2);
+        harness.release_action("move_left");
+        harness.tap_action("fire");
+        assert_eq!(tagged(&harness, "pebble").len(), 1, "dt {dt}: tossed");
+        let mut heard = None;
+        for _ in 0..frames_for(1.0, dt) {
+            harness.step(1);
+            if let Some(record) = perception_of(&harness, prowler).freshest() {
+                heard = Some((record.sense(), record.point()));
+                break;
+            }
+        }
+        let (sense, landed) = heard.expect("the prowler heard the pebble");
+        assert_eq!(sense, Sense::Heard, "dt {dt}");
+        assert!(
+            (landed.x - 16.0).abs() <= 6.0 && (landed.y - 104.0).abs() <= 1.0,
+            "dt {dt}: it landed 96 px off, at {landed}"
+        );
+        assert!(tagged(&harness, "pebble").is_empty(), "dt {dt}: spent");
+        assert_eq!(
+            harness.world().resource::<PerceptionCounts>().heard(),
+            1,
+            "dt {dt}"
+        );
+        teleport(&mut harness, sneak, Vec2::new(4_000.0, 4_000.0));
+        let mut through = false;
+        for _ in 0..frames_for(6.0, dt) {
+            harness.step(1);
+            let at = body_at(&harness, prowler);
+            // The gap: column 9 (x 144 to 160), rows 9 and 10.
+            through |= (144.0..160.0).contains(&at.x) && at.y >= 144.0;
+            if navigator_of(&harness, prowler).arrived() {
+                break;
+            }
+        }
+        assert!(through, "dt {dt}: round through the gap");
+        let at = body_at(&harness, prowler);
+        assert!(at.distance(landed) <= 6.0, "dt {dt}: at {at}");
+    }
+}

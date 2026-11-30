@@ -1,0 +1,18 @@
+{
+  "trigger": {
+    "action": "fire"
+  },
+  "cooldown": 0.5,
+  "target": {
+    "aim": {}
+  },
+  "payload": [
+    {
+      "spawn": {
+        "prefab": "pebble",
+        "speed": 300,
+        "offset": 8
+      }
+    }
+  ]
+}

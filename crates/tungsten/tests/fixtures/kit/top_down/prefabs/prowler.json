@@ -24,8 +24,7 @@
       "goals": [
         {
           "remembered": {
-            "within": 6,
-            "sense": "seen"
+            "within": 6
           }
         },
         {
@@ -50,6 +49,14 @@
         "dark": {
           "below": 0.2,
           "range": 48
+        }
+      },
+      "hearing": {
+        "hear": {
+          "any": [
+            "team.player",
+            "noise"
+          ]
         }
       },
       "memory": {

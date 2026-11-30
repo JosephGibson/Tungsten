@@ -2,4 +2,5 @@
 //! names for 8.2's minds: perception's sight and memory, and its hearing
 //! and sharing.
 
+pub(crate) mod noise;
 pub(crate) mod perception;

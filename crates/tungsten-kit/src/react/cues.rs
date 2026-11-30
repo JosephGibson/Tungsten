@@ -17,6 +17,7 @@ use tungsten_core::{
     SoundRegistry, SpawnContext, SquashEvent, SquashTrigger, Time, Transform, Voice, World, system,
 };
 
+use crate::ai::noise::make_noise;
 use crate::damage::effects::{EFFECTS, Effect, EffectApplied, EffectExpired, EffectRequest};
 use crate::damage::health::{Damaged, DamagedPart, ImmunePart, start_flash};
 use crate::damage::kinds::{DamageKinds, DamageTypeTable, check_type, label_style, merge_types};
@@ -30,7 +31,7 @@ use crate::foundation::phases::{Phase, ensure_phases};
 use crate::foundation::rng::{KIT_RNG, KitRng};
 use crate::foundation::tags::{TagFilter, TagFilterDef, Tags, check_declared, valid_tag};
 use crate::foundation::trace::{TraceKind, trace};
-use crate::foundation::{non_negative, optional_positive};
+use crate::foundation::{non_negative, optional_positive, positive};
 use crate::intent::ability::{Abilities, AbilityUsed, Used, use_ability};
 use crate::intent::aim::Aim;
 use crate::items::inventory::{ItemActionDef, check_base_ref, give, take};
@@ -38,7 +39,7 @@ use crate::items::shop::{check_shop_ref, open_shop};
 use crate::lifecycle::cap::admit;
 use crate::lifecycle::cooldown::CooldownElapsed;
 use crate::lifecycle::ended::{Despawning, mark_despawning};
-use crate::motion::drive::prefab_centre;
+use crate::motion::drive::{centre_of, prefab_centre};
 use crate::overlap::hit::{Struck, optional_offset};
 use crate::overlap::interact::Interacted;
 use crate::overlap::pickup::PickedUp;
@@ -96,6 +97,7 @@ pub(crate) const ABILITY_RELEASED: &str = "ability_released";
 pub(crate) const CULLED: &str = "culled";
 pub(crate) const ARRIVED: &str = "arrived";
 pub(crate) const SPOTTED: &str = "spotted";
+pub(crate) const HEARD: &str = "heard";
 pub(crate) const DEPARTED: &str = "departed";
 pub(crate) const INTERACTED: &str = "interacted";
 /// A [`WorldCue`]'s occurrence: no subject, so no entity or rule names it.
@@ -108,7 +110,7 @@ const ABILITY_EVENTS: [&str; 5] = [
     ABILITY_HELD,
     ABILITY_RELEASED,
 ];
-const KIT_EVENTS: [&str; 27] = [
+const KIT_EVENTS: [&str; 28] = [
     DAMAGED_PART,
     IMMUNE_PART,
     DAMAGED,
@@ -136,6 +138,7 @@ const KIT_EVENTS: [&str; 27] = [
     DEPARTED,
     INTERACTED,
     SPOTTED,
+    HEARD,
 ];
 
 /// The squash triggers' data names, as a scene's `squash_stretch` writes
@@ -177,7 +180,8 @@ fn valid_event(name: &str) -> bool {
 /// [`Navigator`](crate::Navigator)'s `arrived` (at its goal, once a goal or
 /// a route's stop), a [`Perception`](crate::Perception)'s `spotted` (a look
 /// that sees a target its last did not, the target the other, at its
-/// point), an
+/// point) and `heard` (a noise heard, its source the other while it
+/// lives, at the noise's point), an
 /// [`Interactable`](crate::Interactable)'s `interacted` (the interactor the
 /// other, at the interactable's centre), and each name a game's
 /// [`CuesOnEvent`] registers.
@@ -330,6 +334,7 @@ impl Cues {
 /// | stop | `{ "stop": { "id": "crackle", "fade": 0.1 } }`, the subject's want of the loop ends; the last one's voice fades out |
 /// | clip | `{ "clip": "hero_land" }`, a [`Clips`] played once on the subject's [`CharacterAnimator`] over its state's ([`play`](CharacterAnimator::play)) |
 /// | camera | `{ "camera": { "raise": "vista.cliff" } }`, or `"release"`: every camera rig whose [`CameraRigId`](crate::CameraRigId) is the name raised, the latest raised winning a tie, or lowered |
+/// | noise | `{ "noise": { "radius": 240 } }`, a noise at the subject's centre, made by it, which every perceiver with hearing within reach hears at its next pass ([`make_noise`](crate::make_noise)); in a world cue at its point, made by none |
 ///
 /// # Examples
 ///
@@ -462,6 +467,11 @@ pub(crate) enum ActionKind {
     /// A cutscene started with the subject and the other (8.1's third
     /// plan): a `String`, `Shop`'s size.
     Cutscene(String),
+    /// A noise at the subject's centre, made by it, or a world cue's at its
+    /// point (8.2's first plan): its radius, px.
+    Noise {
+        radius: f32,
+    },
 }
 
 /// A counter action's change.
@@ -871,6 +881,23 @@ impl CueAction {
             _ => panic!("CueAction::with_min_interval: a `{name}` action plays no sound"),
         }
         self
+    }
+
+    /// Makes a noise at the subject's centre that carries `radius` px, made
+    /// by the subject; in a world cue, at its point, made by none
+    /// ([`make_noise`](crate::make_noise)).
+    ///
+    /// # Panics
+    ///
+    /// When `radius` is not finite and above 0.
+    #[must_use]
+    #[track_caller]
+    pub fn noise(radius: f32) -> Self {
+        assert!(
+            radius.is_finite() && radius > 0.0,
+            "CueAction::noise: radius must be finite and > 0 (got {radius})"
+        );
+        Self::of(ActionKind::Noise { radius })
     }
 
     /// Adds `trauma` to the camera's shake.
@@ -1517,6 +1544,7 @@ impl CueAction {
             ActionKind::Shop(_) => "shop",
             ActionKind::Travel(_) => "travel",
             ActionKind::Cutscene(_) => "cutscene",
+            ActionKind::Noise { .. } => "noise",
         }
     }
 }
@@ -1576,6 +1604,15 @@ pub(crate) enum CueActionDef {
     Shop(String),
     Travel(TravelDef),
     Cutscene(String),
+    Noise(NoiseDef),
+}
+
+/// A `noise` action as data writes it: its radius, above 0.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct NoiseDef {
+    #[serde(deserialize_with = "positive")]
+    radius: f32,
 }
 
 /// A `camera` action as data writes it: exactly one of `raise` and
@@ -2300,6 +2337,7 @@ impl TryFrom<CueActionDef> for CueAction {
                 }
                 ActionKind::Cutscene(id)
             }
+            CueActionDef::Noise(def) => ActionKind::Noise { radius: def.radius },
         };
         Ok(Self { kind })
     }
@@ -2417,6 +2455,7 @@ impl From<CueAction> for CueActionDef {
             ActionKind::Shop(id) => CueActionDef::Shop(id),
             ActionKind::Travel(travel) => CueActionDef::Travel(*travel),
             ActionKind::Cutscene(id) => CueActionDef::Cutscene(id),
+            ActionKind::Noise { radius } => CueActionDef::Noise(NoiseDef { radius }),
         }
     }
 }
@@ -2840,6 +2879,7 @@ impl Default for CueEventNames {
                 (DEPARTED, false, false, false),
                 (INTERACTED, false, true, false),
                 (SPOTTED, false, true, false),
+                (HEARD, false, true, false),
             ]
             .into_iter()
             .map(|(name, amount, other, kinds)| EventInfo {
@@ -3668,8 +3708,9 @@ fn check_rule_list(rules: &CueRules, world: &World) -> Result<(), MissingAsset> 
 }
 
 /// The `world_cues` kind's check: each action one a cue with no subject
-/// runs, `prefab`, `roll`, `sound`, `shake`, a `label` with a font, a
-/// `counter` or `flag` with `target: game` and a `cutscene`, and its IDs.
+/// runs, `prefab`, `roll`, `sound`, `shake`, `noise`, a `label` with a
+/// font, a `counter` or `flag` with `target: game` and a `cutscene`, and
+/// its IDs.
 pub(crate) fn check_world_cue(cue: &WorldCueActions, world: &World) -> Result<(), MissingAsset> {
     for (i, action) in cue.0.iter().enumerate() {
         let at = format!("{i}.{}", action.name());
@@ -3679,6 +3720,7 @@ pub(crate) fn check_world_cue(cue: &WorldCueActions, world: &World) -> Result<()
             | ActionKind::Burst { .. }
             | ActionKind::Sound { .. }
             | ActionKind::Shake { .. }
+            | ActionKind::Noise { .. }
             | ActionKind::Label(Some(_))
             | ActionKind::Cutscene(_)
             | ActionKind::Counter {
@@ -3695,7 +3737,7 @@ pub(crate) fn check_world_cue(cue: &WorldCueActions, world: &World) -> Result<()
         if let Some(field) = refused {
             return Err(MissingAsset::new(
                 field,
-                "world cue action (prefab, roll, burst, sound, shake, a styled label, a game counter or flag, a cutscene)",
+                "world cue action (prefab, roll, burst, sound, shake, noise, a styled label, a game counter or flag, a cutscene)",
                 action.name(),
             ));
         }
@@ -4144,7 +4186,8 @@ fn event_info(world: &World, field: &str, name: &str) -> Result<EventInfo, Missi
 /// `ability_ready`, `ability_held` and `ability_released`, the caps'
 /// `culled`, the paths' `arrived` and `departed` and the navigators'
 /// `arrived` from a list they fill, then the perceivers' `spotted` (the
-/// target the other) from theirs,
+/// target the other) and `heard` (the noise's source the other) from
+/// theirs,
 /// each pushed only when named, then [`Interacted`]
 /// (`interacted`), then each [`CuesOnEvent`] in build order,
 /// each queue in send order, and last the step's [`WorldCue`]s. It runs
@@ -5202,6 +5245,14 @@ impl Reactor {
                     return skip(world, NO_CUTSCENE);
                 }
             }
+            ActionKind::Noise { radius } => {
+                let source =
+                    (subject != Entity::PLACEHOLDER && world.is_alive(subject)).then_some(subject);
+                let at = source
+                    .and_then(|source| centre_of(world, source))
+                    .unwrap_or(occurrence.position);
+                make_noise(world, at, *radius, source);
+            }
             ActionKind::Give(item) => {
                 let Some(holder) = target(item.target, world) else {
                     return skip(world, NO_OTHER);
@@ -6110,8 +6161,27 @@ fn describe_cues(world: &mut World) {
                 FieldType::Text,
                 "a `cutscenes` ID started with the subject and the other; while one runs, a travel waits or a room change loads, a traced skip",
             ))
+            .field(FieldDescription::new(
+                "noise",
+                FieldType::Shape("noise_action"),
+                "a noise at the subject's centre, made by it, heard at the perceivers' next pass; in a world cue at its point, made by none",
+            ))
             .sample(r#"{ "despawn": {} }"#)
             .roundtrip(round_trip::<CueActionDef>),
+        ComponentDescription::new(
+            "noise_action",
+            "A noise: how far it carries; walls are not read.",
+        )
+        .field(FieldDescription::new(
+            "radius",
+            FieldType::F32 {
+                min: Bound::Exclusive(0.0),
+                max: Bound::Open,
+            },
+            "world pixels it carries to",
+        ))
+        .sample(r#"{ "radius": 240 }"#)
+        .roundtrip(round_trip::<NoiseDef>),
         ComponentDescription::new(
             "say_action",
             "A bark: a line over an entity's centre, aged by the game clock.",

@@ -137,9 +137,11 @@
 //!   a step serves.
 //! - **AI.** [`Perception`], [`Recall`], [`Sense`], [`PerceptionCounts`]
 //!   and [`PerceptionPlugin`]: sight, throttled and staggered, past walls,
-//!   cover, smoke and the dark, and a memory that ages and forgets, a
-//!   sighting pushing the cue event `spotted`; a navigator's `remembered`
-//!   goal walks to its freshest record.
+//!   cover, smoke and the dark, hearing of noises within reach, a memory
+//!   that ages and forgets, and sharing within reach, a sighting pushing
+//!   the cue event `spotted` and a noise heard `heard`; a navigator's
+//!   `remembered` goal walks to its freshest record. [`make_noise`] and
+//!   [`Noises`]: a noise at a point, the cue action `noise`'s too.
 //! - **Lifecycle.** [`Lifetime`] and [`LifetimePlugin`]: an entity
 //!   despawned once its time on the game clock has passed.
 //!   [`DespawnOutside`] and [`DespawnOutsidePlugin`]: one despawned once it
@@ -325,6 +327,7 @@ pub mod cutscene {
 mod story;
 mod transform;
 
+pub use ai::noise::{Noises, make_noise};
 pub use ai::perception::{PERCEIVE, Perception, PerceptionCounts, PerceptionPlugin, Recall, Sense};
 pub use chemistry::blast::{Blast, blast};
 pub use chemistry::{
