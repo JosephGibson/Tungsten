@@ -24,7 +24,7 @@ use super::node::{
 };
 use super::prompt::Prompt;
 use super::style::LayoutStyle;
-use super::style::{Anchor, Sizing};
+use super::style::{Anchor, Grid, Sizing};
 use super::theme::{self, ResolvedStyle, StyleOverrides, Theme, ThemeEpoch, WidgetState};
 
 /// The key of the root that draws the pointer sprite (redo 7.17).
@@ -418,6 +418,20 @@ impl UiTree {
         }
     }
 
+    /// The first image at or under `id`, depth first: its sprite, its
+    /// laid-out size (its natural size before a layout) and its tint, for a
+    /// drag's ghost (`D-317`).
+    pub(crate) fn first_image(&self, id: WidgetId) -> Option<(SpriteAssetId, Vec2, [u8; 4])> {
+        let node = self.node(id)?;
+        if let Some(image) = node.image {
+            let size = node.rect.map_or(image.natural_size, |rect| rect.size());
+            return Some((image.sprite, size, image.tint));
+        }
+        node.children
+            .iter()
+            .find_map(|child| self.first_image(*child))
+    }
+
     /// An image's sprite; `None` for a widget that is not an image.
     #[must_use]
     pub fn image_sprite(&self, id: WidgetId) -> Option<SpriteAssetId> {
@@ -531,6 +545,11 @@ impl UiTree {
                 if let Some(text_node) = node.text_id {
                     self.pending_text_release.push(text_node);
                 }
+                if let Some(super::control::Control::Field(field)) = &node.control
+                    && let Some(scratch) = field.scratch
+                {
+                    self.pending_text_release.push(scratch);
+                }
                 stack.extend(node.children);
             }
         }
@@ -603,7 +622,8 @@ impl UiTree {
             | WidgetKind::Image
             | WidgetKind::Toggle
             | WidgetKind::Slider
-            | WidgetKind::Mesh => None,
+            | WidgetKind::Mesh
+            | WidgetKind::TextField => None,
         }
     }
 
@@ -806,6 +826,37 @@ impl UiTree {
     #[must_use]
     pub fn layout_style(&self, id: WidgetId) -> Option<&LayoutStyle> {
         self.node(id).map(|node| &node.layout_style)
+    }
+
+    /// Lays `id`'s flowed children out in `grid`'s rows and columns, or
+    /// clears its grid with `None`; marks layout when it changes. False,
+    /// changing nothing, for an invalid ID, a leaf kind or a node holding a
+    /// toggle, slider or text field.
+    pub fn set_grid(&mut self, id: WidgetId, grid: Option<Grid>) -> bool {
+        let Some(node) = self.node_mut(id) else {
+            return false;
+        };
+        if node.kind.is_leaf()
+            || node
+                .control
+                .as_ref()
+                .is_some_and(|control| control.grid().is_none())
+        {
+            return false;
+        }
+        let next = grid.map(|grid| super::control::Control::Grid(Box::new(grid)));
+        if node.control == next {
+            return true;
+        }
+        node.control = next;
+        self.mark_layout_dirty(id);
+        true
+    }
+
+    /// The grid `id` lays its children out in, when it has one.
+    #[must_use]
+    pub fn grid(&self, id: WidgetId) -> Option<&Grid> {
+        self.node(id)?.control.as_ref()?.grid()
     }
 
     /// Edits the layout style in place: `edit` runs on a copy, which is set,

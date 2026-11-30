@@ -1,0 +1,60 @@
+{
+  "version": 1,
+  "cell": [
+    16,
+    16
+  ],
+  "size": [
+    10,
+    6
+  ],
+  "tileset": "rpg_stone",
+  "layers": [
+    {
+      "name": "walls",
+      "kind": "collision"
+    }
+  ],
+  "shapes": [
+    {
+      "id": "floor",
+      "rect": [
+        0,
+        5,
+        10,
+        1
+      ],
+      "tile": "stone",
+      "layers": [
+        "walls"
+      ]
+    }
+  ],
+  "objects": [
+    {
+      "id": "yard_door",
+      "prefab": "yard_door",
+      "at": [
+        1,
+        1
+      ]
+    },
+    {
+      "id": "barrel",
+      "prefab": "barrel",
+      "at": [
+        6,
+        3
+      ]
+    }
+  ],
+  "places": [
+    {
+      "id": "stairs",
+      "point": [
+        2,
+        1
+      ]
+    }
+  ]
+}

@@ -19,6 +19,10 @@ component animation: An animated sprite: its current frame written into the enti
   field id: text — a manifest animation ID
   genres: platformer, top_down
   sample: { "id": "blink" }
+component body: A holder's body: its plan, and the site each sited status instance sits at.
+  field plan: body_plans ID or entry — the `body_plans` entry it follows; the load checks it
+  genres: top_down, rpg
+  sample: { "plan": "humanoid" }
 component camera_rig: A camera rig on its entity; exactly one of `follow`, `fixed` and `scripted`. The highest live rig wins, a tie going to the latest raised, and a switch blends over the incoming rig's `blend`.
   field follow: shape camera_follow — follows the entity itself
   field fixed: shape camera_fixed — holds a centre, a corner or a box
@@ -71,6 +75,10 @@ component contact_damage: Hurts the hurtboxes its shape touches, at once and aga
   events: Struck
   genres: platformer, top_down, rpg
   sample: { "damage": 1 }
+component contributes: Lines an object puts on the space that holds it, each while its filter passes the object's tags.
+  field lines: list of shape contribution — the lines, under the source `contrib:<entity>` on the space
+  genres: top_down, rpg
+  sample: { "lines": [{ "stat": "temperature_target", "modifier": { "add": 14 } }] }
 component conversion: Shares of a hit part converted to other damage types before penetration and resistances, after the hit's own rules.
   field rules: list of shape conversion_rule — the value itself: the rules in order, in one pass with the hit's own, a share never converted again
   genres: top_down, shooter
@@ -112,6 +120,7 @@ component cues: The entity's reactions: for each event about it, actions run in 
   field culled: list of shape cue_action = [] — the actions for this kit event; a game's `CuesOnEvent` names more
   field arrived: list of shape cue_action = [] — the actions for this kit event; a game's `CuesOnEvent` names more
   field departed: list of shape cue_action = [] — the actions for this kit event; a game's `CuesOnEvent` names more
+  field interacted: list of shape cue_action = [] — the actions for this kit event; a game's `CuesOnEvent` names more
   events: ShakeEvent, SquashEvent
   genres: platformer, top_down, rpg, shooter
   sample: {}
@@ -153,6 +162,14 @@ component follow: Places the entity on a target's point plus an offset, closing 
   field max_speed: f32 (> 0) = null — world pixels per second at most; none when left out
   genres: platformer, top_down
   sample: { "target": { "source": {} } }
+component ground_item: An item lying on a pickup, collected whole into a bag and labelled in its rarity's text style.
+  field item: shape item — the item, or its base's ID for some of it; the load checks it
+  field count: u32 (>= 1, <= 9999) = 1 — beside a base's ID: how many lie there
+  field label: bool = true — whether its name shows over it, `×n` past one, in the theme's text style `rarity.<rarity>`
+  field offset: [x, y] = [0.0, 0.0] — its label's shift in UI units, y down
+  events: PickedUp
+  genres: rpg, arpg
+  sample: { "item": "oil_flask" }
 component health: Health with an invulnerability window after each hit, which `damage` lowers.
   field max: f32 (> 0) — the full health, which it starts at
   field invulnerability: f32 (>= 0) = 0.0 — seconds of game time a hit is ignored after one lands
@@ -178,6 +195,10 @@ component hit_flash: A flash of colour on the sprite when `damage` hits the enti
   field shield: [r, g, b, a] = null — the colour of a hit the entity's `shield` takes whole; `color` when left out
   genres: platformer, top_down, shooter
   sample: {}
+component hit_site: The site a hazard's hits land at, on the hitter beside its hitbox.
+  field site: text — a site name; on a target whose plan lacks it, the hit lands at a site the covers draw
+  genres: top_down, rpg
+  sample: { "site": "foot.left" }
 component hitbox: Hits the hurtboxes its shape meets over each step, each target once per activation, through the damage pipeline.
   field shape: shape hit_shape — its circle or box
   field offset: [x, y] = [0.0, 0.0] — from the entity's point, each axis within ±16384
@@ -217,6 +238,30 @@ component impact_damage: Hurts what its body ends a step touching by their closi
   events: Impacted
   genres: platformer, top_down
   sample: {}
+component interactable: Something an interactor in reach uses with a press, its prompt the verb after the binding.
+  field verb: text — the prompt's word after the binding: `Talk`, `Read`
+  field radius: f32 (>= 0) = 0.0 — px added to an interactor's reach
+  field offset: [x, y] = [0.0, -16.0] — the prompt's shift in UI units off its centre, y down
+  field who: tag filter = {} — the interactors whose tags pass; the load checks its tags
+  field when: shape condition = null — offered only while it holds, the interactable the subject, the interactor the other
+  events: Interacted
+  genres: top_down, rpg
+  sample: { "verb": "Talk" }
+component interactor: Whoever interacts: a press of its intent slot uses the nearest interactable in reach.
+  field slot: text = "interact" — the intent slot it presses
+  field reach: f32 (>= 0) = 48.0 — px from its centre to an interactable's, plus that one's radius
+  field font: text = "engine_mono" — the prompt's face or family ID
+  field size: f32 (> 0) = 14.0 — the prompt's size in UI units
+  field color: [r, g, b, a] = [1.0, 1.0, 1.0, 1.0] — the prompt's linear colour
+  events: Interacted
+  genres: top_down, rpg
+  sample: {}
+component inventory: A bag of stacked cells and worn slots: a worn item's lines on its wearer through one equipment status.
+  field cells: u32 (>= 1, <= 256) — how many cells the bag has
+  field slots: slot name → slot kind = {} — at most 32 worn slots, each `[a-z][a-z0-9_]*` and the slot kind an item's base names to be worn there
+  field items: list of shape item = [] — the bag's first cells at spawn: an item, or its base's ID for one of it; the load checks each
+  genres: rpg, arpg
+  sample: { "cells": 24 }
 component knockback: How the entity takes a push from `knock_back`: a push that falls to 0 over its seconds.
   field seconds: f32 (> 0) = 0.2 — seconds of game time a push lasts, and a platformer's input stays locked
   field resist: f32 (>= 0, <= 1) = 0.0 — the part of each push it ignores
@@ -281,7 +326,7 @@ component pickup: Collected once by the first entity whose hurtbox it meets and 
   field fall: f32 (>= 0) = 0.0 — world pixels per second a bodiless pickup falls at, while no magnet pulls it, onto the first tile or static body under it; 0 none
   field fall_layers: list of a physics layer: its number, 0 to 31, or its physics_layers name = null — the physics layers whose tiles and static bodies it lands on; every layer when left out
   events: PickedUp
-  genres: platformer, top_down, rpg
+  genres: platformer, top_down, rpg, arpg
   sample: { "shape": { "circle": 6 } }
 component platformer_controller: A side-view character on a kinematic body: it runs, jumps and falls, stops at walls, lands on floors and rides moving platforms.
   field run_speed: f32 (> 0) — world pixels per second at full run
@@ -314,6 +359,10 @@ component projectile: Ends at its hitbox's first hit, its first wall or its rang
   events: ProjectileExpired, ProjectileBounced, ProjectilePassed, Struck
   genres: platformer, top_down, shooter
   sample: {}
+component quests: The quests the entity has taken, by `quests` ID: each one's status and stage.
+  field progress: quest ID → { status, stage } — the value itself: each quest taken, `status` `active`, `done` or `failed` (active by default) and its `stage`; the load checks each
+  genres: top_down, rpg
+  sample: { "lamplight": { "stage": "light" } }
 component resist: Damage factors by damage tag: a hit part's matching factors multiply its amount, and a factor of 0 is immunity.
   field factors: damage tag → factor in [0, 1000], or { factor, floor } — the value itself: each tag declared, matching a part's type or its dotted descendants; a floor in [0, 1000] is the lowest a factor above 0 goes in a hit, before penetration; a save adds each factor's modifiers and scoped lines
   genres: platformer, top_down, shooter, arpg
@@ -324,6 +373,17 @@ component shield: Takes damage before health, and recharges after a delay withou
   field delay: f32 (>= 0) = 0.0 — game seconds without a hit before it recharges
   genres: top_down, shooter
   sample: { "max": 3 }
+component sim: A simulated holder: its dynamic stats' spans, advanced by the sim's pass in world time.
+  field phase: f32 (>= 0) = null — the world minutes into the resample grid its grid events fall at; its seed's when left out
+  genres: top_down, rpg
+  sample: {}
+component space: A space: a holder with its own tags, stats and statuses, holding the holders its shape holds.
+  field shape: shape space_shape — a spawned room's place's rect, or a rect or polygon in world pixels
+  field tags: list of tag = null — its own tags; the load checks each
+  field stats: stat name → base = null — its own stats, each bounded as the data declares it: `temperature` approaching `temperature_target` at `exchange` where the data says so; the index keeps `occupants`
+  field occupant_statuses: list of effects ID or entry = null — statuses applied to a holder that enters and ended on one that leaves
+  genres: top_down, rpg
+  sample: { "shape": { "rect": [0, 0, 64, 48] } }
 component spawn_children: Prefabs spawned once as the entity's children, at offsets from it.
   field children: list of shape child — the value itself: each child's prefab and offset, in order
   genres: platformer, shooter
@@ -344,7 +404,7 @@ component speed_limit: Caps the entity's speed, the length first, then each axis
   sample: { "speed": 600 }
 component stats: Named values with ordered modifiers, which the movers, health and cooldowns read.
   field bases: stat name → finite base, or { base, lines: [line] } — the value itself: each stat well-known or declared, its base within its bounds; a line is `{ modifier, with, while, against }`, the entity's own under the source `base`, its tags declared
-  genres: platformer, top_down, shooter, arpg
+  genres: platformer, top_down, rpg, shooter, arpg
   sample: { "move_speed": 160 }
 component stay_in_view: Clamps the entity's box inside an area and stops its outward speed; exactly one of `region` and `view`.
   field region: [[min_x, min_y], [max_x, max_y]] = null — the closed box, in world pixels
@@ -436,6 +496,23 @@ shape ability_trigger: What fires an ability.
   field interval: f32 (> 0) — seconds of game time between uses, at most once a step
   field manual: {} — `use_ability` and the `ability` cue action alone
   sample: { "manual": {} }
+shape affix: An `affixes` entry: a prefix or suffix of a group, its weights, tiers and lines.
+  field kind: one of prefix | suffix — where it goes on an item's name
+  field group: text — an item takes one affix of a group, `[a-z][a-z0-9_]*`
+  field weights: list of shape affix_weight = [] — at most 16; 8.7's roll takes the first whose tag a base carries, none or 0 leaving it out
+  field tiers: list of shape affix_tier — 1 to 16, ascending by level; tier 1 the first
+  field lines: list of shape item_line — 1 to 8 lines, each rolled value one every tier rolls; the load checks their names
+  sample: { "kind": "prefix", "group": "fire", "tiers": [{ "level": 1, "weight": 1000, "values": [[10, 16]] }], "lines": [{ "stat": "damage", "modifier": { "pct": { "value": 0, "times": 0.01 } } }] }
+shape affix_tier: An affix's tier: the least item level that rolls it, its weight, its ranges and step.
+  field level: u32 (>= 1, <= 100) — the least item level that rolls it
+  field weight: f32 (> 0) — its share among the affix's tiers at a roll
+  field values: list of [min, max] — 1 to 4 ranges, min <= max, one rolled value each
+  field step: f32 (> 0) = 1.0 — a rolled value lands on a range's least plus whole steps
+  sample: { "level": 1, "weight": 1000, "values": [[10, 16]] }
+shape affix_weight: An affix's weight for bases carrying a tag.
+  field tag: tag — the base tag; the load checks it
+  field weight: f32 (>= 0) — its weight; 0 leaves the affix out of such bases
+  sample: { "tag": "item.wand", "weight": 1000 }
 shape apply_output: A status applied, with a damage-over-time rate and lines.
   field status: effects ID or entry — the status; the load checks it
   field dot: f32 (>= 0) = null — its damage over time a second: this times the hit's base, the drawn amount before the factors times the `delivery.dot` sums and the status effect
@@ -468,6 +545,14 @@ shape blink: A lifetime's blink: hidden for the second half of each period over 
   field last: f32 (> 0) — the seconds before the end it blinks over
   field rate: [x, y] = [5.0, 5.0] — periods a second at the blink's start and at the end, each above 0, rising linearly between
   sample: { "last": 2 }
+shape body_plan: A body plan: its sites by name, at most 255.
+  field sites: site name → body_site — each site, a dotted name; one capacity's shares sum to at most 1, the covers above 0
+  sample: { "sites": { "torso": { "cover": 1 } } }
+shape body_site: A site of a body plan: its share of a hit's cover, its tags and its shares of capacities.
+  field cover: f32 (>= 0) — its weight when a hit with no site of its own draws one
+  field tags: list of tag = null — tags a sited instance's reads take in its context; the load checks each
+  field capacity: capacity name → share in [0, 1] = null — its share of each capacity: an impairment at it takes the share times `min(1, impairment)` off
+  sample: { "cover": 0.1 }
 shape build_output: A status built by a fixed amount or by the entry's hits, relative to a stat of the receiver's.
   field status: effects ID or entry — the status; the load checks it
   field amount: f32 (>= 0) = null — a fixed build, at the entry's largest status effect
@@ -480,6 +565,29 @@ shape burst_action: A one-off burst of a manifest particle config, spawned at on
   field at: one of event | centre | aim = null — the event's point, the subject's body centre, its `Position` plus its collider's offset, or the point the subject's `aim` aims at, else the event's; the event's point when left out
   field offset: [x, y] = null — moved from that point, its x mirrored while the subject faces left; unmoved when left out
   sample: { "particles": "sparks" }
+shape calendar: A calendar: world seconds a game second, the hours of a day, the seed, the start and the seasons of a year.
+  field ratio: f32 (> 0) = 60 — world seconds a game second; 60 makes a world hour a real minute at 1x
+  field hours_per_day: u32 (>= 1) = 24 — the hours of a day
+  field seed: i64 (>= 0, <= 9223372036854775807) = 0 — the world's seed, which keyed draws such as the weather's read
+  field start: shape calendar_start = { "season": 0, "day": 1, "hour": 0 } — where world time starts
+  field seasons: list of shape season — the seasons of a year, in order, at least one; their weathers share one period
+  field ambient: shape calendar_ambient = null — the ambient light it writes at each world hour, by the season's daylight
+  field phases: list of shape calendar_phase = null — 1 to 16 phases of the day, the same every day, their hours rising: each begins a `PhaseBegan` event and its world cue at the cue listener (8.1's third plan); none when left out
+  sample: { "seasons": [{ "name": "thaw", "days": 15 }] }
+shape calendar_ambient: The ambient light a calendar writes: its day's colour inside a season's daylight, its night's outside (redo 8.9).
+  field day: [r, g, b], linear, each >= 0 — the colour inside daylight hours
+  field night: [r, g, b], linear, each >= 0 — the colour outside them
+  sample: { "day": [1, 1, 1], "night": [0.2, 0.2, 0.35] }
+shape calendar_phase: A phase of a calendar's day: its name, the hour it begins at and the world cue it plays then.
+  field name: text — `[a-z][a-z0-9_]*`, once a calendar
+  field at: f32 (>= 0) — the hour it begins, under the calendar's `hours_per_day`, after the phase before it
+  field cue: world_cues ID or entry = null — a `world_cues` entry played at the cue listener as it begins; the load checks it
+  sample: { "name": "night", "at": 20 }
+shape calendar_start: Where a calendar's world time starts: a season, a day of it and an hour.
+  field season: u32 = 0 — the season's index
+  field day: u32 (>= 1) = 1 — the day of the season, from 1
+  field hour: f32 (>= 0) = 0 — the hour of the day, below `hours_per_day`
+  sample: {}
 shape camera_action: A camera rig raised or released by its ID.
   exactly one of its fields
   field raise: text — the dotted ID of the rigs raised
@@ -516,6 +624,18 @@ shape clip_rule: A clip shown over the motion state's while the entity's tags pa
   field motion: one of idle | move | rise | fall = null — the motion state it needs
   field clip: an animation ID; { left, right, up, down } of animation IDs by facing, `right` flipped when `left` is left out, or by the aim with `side: aim`, a one-shot keeping its first frame's aim; or { aim: [..] }, two or more drawn facing right from straight down to straight up; or { aim: { right, left, from } }, a strip a side whose frame nearest the aim holds, from straight down or with `from: up` from straight up, `right` flipped when `left` is left out — what it shows; the load checks each ID
   sample: { "motion": "move", "clip": "hero_run" }
+shape condition: A test of the World: one form, no expressions; a target absent or dead holds none.
+  exactly one of its fields
+  field flag: shape flag_condition — the target has the flag; a name alone reads as `{ "name": .. }`
+  field counter: shape counter_condition — the target's count, 0 when it holds none, lies in the bounds
+  field stat: shape stat_condition — the target has the stat and it lies in the bounds; the load checks the stat
+  field tags: shape tags_condition — the target's tags pass the filter; the load checks its tags
+  field all: list of shape condition — every one holds: 1 to 32, nested at most 8 deep
+  field any: list of shape condition — at least one holds: 1 to 32, nested at most 8 deep
+  field not: shape condition — the inner fails
+  field quest: shape quest_condition — the target's quest has the status, or the stage while active; the load checks both
+  field item: shape item_condition — the target holds that many of the base, bag and worn; the load checks the base
+  sample: { "flag": "door.open" }
 shape conduct_payload: A strike on the use's target that jumps on, one receiver a step, from its last receiver to the nearest live receiver within reach, not yet struck, weaker each jump, each jump sending `Conducted`; an immune or stopping receiver ends it unstruck, or struck with `stop_struck`; each strike a blast's hit, in its context, its preparation run before its crit.
   field damage: f32 (>= 0) — the first strike's damage, a request from the user at the receiver's centre, on a receiver with live health alone
   field tags: list of tag = [] — the damage's types; a receiver whose `resist` factor for them is 0 ends it; the load checks each
@@ -545,6 +665,16 @@ shape consume_output: Intensity taken off a status.
   field status: effects ID or entry — the status; the load checks it
   field amount: f32 (> 0) — taken off; at 0 it has run out
   sample: { "status": "burning", "amount": 1 }
+shape contribution: A contribution's line: a stat of the space, its modifier, and the filter on the object's tags.
+  field stat: text — a stat of the space
+  field modifier: { "add" | "pct" | "mul" | "set": number } — the line's modifier
+  field while: tag filter = null — the object's tags it holds while; every tag set when left out
+  sample: { "stat": "temperature_target", "modifier": { "add": 14 } }
+shape conversation: A `dialogue` entry: nodes by name, walked from `start`; lists run at once, story-safe actions only.
+  field speaker: text — the `speakers` entry of its lines that name none; the load checks it
+  field start: text — the node a talk enters first
+  field nodes: { node name: dialogue_node } — 1 to 256, `[a-z][a-z0-9_]*`, each reachable from `start`; the nodes that may show nothing chain at most 63 and never cycle
+  sample: { "speaker": "keeper", "start": "hi", "nodes": { "hi": { "lines": ["Evening."] } } }
 shape conversion_rule: A share of each part of one damage type converted to another; one part's shares past 1 normalize.
   field from: tag — the type a part carries, exactly or as a dotted ancestor: a declared damage type or an ancestor of one
   field to: tag — the share's one type: a declared damage type other than `from`
@@ -556,6 +686,12 @@ shape counter_action: A counter added to or set: exactly one of `add` and `set`.
   field set: i64 = null — the new count
   field target: one of self | other | game = "self" — the subject's counters, the other entity's or the game's
   sample: { "name": "kills", "add": 1 }
+shape counter_condition: A count within inclusive bounds: one or both of `min` and `max`.
+  field name: text — the counter: dotted, undeclared
+  field min: i64 = null — the least count that holds
+  field max: i64 = null — the greatest count that holds
+  field target: one of self | other | game = "self" — the subject's counters, the other entity's or the game's
+  sample: { "name": "trust", "min": 3 }
 shape cue_action: One reaction to an event.
   exactly one of its fields
   field prefab: shape prefab_action — spawned at the event's position from the subject, or its centre there; an ID alone reads as `{ "id": .. }`
@@ -575,11 +711,23 @@ shape cue_action: One reaction to an event.
   field stop: shape stop_action — the subject's want of a looping sound ends; the last one's voice fades out
   field clip: an animation ID; { left, right, up, down } of animation IDs by facing, `right` flipped when `left` is left out, or by the aim with `side: aim`, a one-shot keeping its first frame's aim; or { aim: [..] }, two or more drawn facing right from straight down to straight up; or { aim: { right, left, from } }, a strip a side whose frame nearest the aim holds, from straight down or with `from: up` from straight up, `right` flipped when `left` is left out — a clip played once on the subject's character animator over its state's and its rules', from its first frame; the load checks each ID
   field camera: shape camera_action — every camera rig whose `id` is the name raised, the latest raised winning a tie, or lowered; none holding it, a traced skip
+  field say: shape say_action — a bark over the subject or the other, replacing its last, fading at its end; a text alone reads as `{ "text": .. }`; never in a world cue
+  field quest: shape quest_action — a quest started, advanced with its stage's rewards, failed or moved to a stage, at once; 8 story lists deep, a traced skip
+  field give: shape item_action — some of an item base given to a bag at once, stacked then into empty cells; what does not fit, a traced skip; never in a world cue
+  field take: shape item_action — some of an item base taken from a bag's cells at once, never a worn one; fewer held, a traced skip; never in a world cue
+  field shop: text — a `shops` entry's visit opened at once, the subject keeping it for the other; while one is open, a traced skip; never in a world cue
+  field dialogue: dialogue ID or entry — a conversation started at once, the subject speaking and the other listening; without an other or while a talk runs, a traced skip; never in a world cue
+  field travel: shape travel_action — a travel to `<room>.<place>` asked of the areas driver, which changes rooms behind a fade; a destination alone moves the other; while one waits, or for a traveller gone or a room's own, a traced skip; never in a world cue
+  field cutscene: text — a `cutscenes` ID started with the subject and the other; while one runs, a travel waits or a room change loads, a traced skip
   sample: { "despawn": {} }
 shape cue_amount: A rule's range over an occurrence's amount, each end inclusive and optional.
   field min: f32 = null — the least amount that passes
   field max: f32 = null — the greatest amount that passes
   sample: {}
+shape cue_output: A `world_cues` entry played at the receiver's point (redo 8.9).
+  field name: text — the `world_cues` entry; the load checks it
+  field amount: f32 = null — what its label floats
+  sample: { "name": "thunder" }
 shape cue_rule: A shared reaction: on an event, for each subject whose tags pass the filter, the actions in order.
   field on: text — the cue event; the load checks it is registered
   field filter: tag filter = {} — the subjects it runs for; the load checks its tags
@@ -601,12 +749,95 @@ shape cue_rule: A shared reaction: on an event, for each subject whose tags pass
 shape curve: A piecewise-linear map: linear between its points and held at the ends.
   field points: list of [x, y] — the value itself: `[x, y]` points, at least one, every number finite, the `x`s strictly increasing
   sample: [[0, 0], [1, 1]]
+shape cutscene: A cutscene: its steps, the input's lock and the skip; one runs at a time, unsaved.
+  field steps: list of shape cutscene_step — 1 to 256 steps, applied in order until one waits
+  field lock: bool = true — whether the action input holds every holder's intent neutral while it runs
+  field skip: bool = true — whether Cancel skips it, applying every step left at once
+  sample: { "steps": [{ "wait": 1.0 }] }
+shape cutscene_camera: A camera step: exactly one of `at`, `follow` and `rig`.
+  field at: [x, y], or "<room>.<place>" while its room is loaded = null — the point the cutscene's scripted rig pans to from the view it starts at
+  field follow: "self", "other", or { "tag": name }: the first live entity whose prefab `tag` it is, by save order, then entity index = null — the actor the cutscene's follow rig follows
+  field rig: text = null — the ID of prefab rigs raised, as the `camera` cue action raises them
+  field time: f32 (>= 0) = 0.0 — game seconds the pan takes; 0 jumps
+  field ease: one of linear | quad_in | quad_out | quad_in_out | cubic_in | cubic_out | cubic_in_out | quart_in | quart_out | quart_in_out | sine_in | sine_out | sine_in_out | expo_in | expo_out | expo_in_out | back_in | back_out | back_in_out | bounce_in | bounce_out | bounce_in_out = "sine_in_out" — the pan's easing
+  field view_height: f32 (> 0) = null — the world units the view shows top to bottom, eased with the pan; the drawn view's by default
+  field blend: f32 (>= 0) = 0.0 — game seconds the view blends over from the last drawn view when the rig starts winning
+  sample: { "at": [0.0, 0.0] }
+shape cutscene_fade: The screen fade's progress eased on the game clock, linearly.
+  field to: f32 (>= 0, <= 1) — the progress it ends at: 0 clear, 1 covered
+  field time: f32 (>= 0) = 0.0 — game seconds it takes; 0 at once
+  field color: [r, g, b, a] = [0.0, 0.0, 0.0, 1.0] — the cover's colour
+  field wait: bool = true — whether the next steps wait for its end
+  sample: { "to": 1.0, "time": 0.5 }
+shape cutscene_light: An actor's light eased to an intensity, running on until a `wait`.
+  field who: "self", "other", or { "tag": name }: the first live entity whose prefab `tag` it is, by save order, then entity index — the actor whose light changes
+  field intensity: f32 (>= 0) — the intensity it ends at
+  field time: f32 (>= 0) = 0.0 — game seconds it takes; 0 at once
+  field ease: one of linear | quad_in | quad_out | quad_in_out | cubic_in | cubic_out | cubic_in_out | quart_in | quart_out | quart_in_out | sine_in | sine_out | sine_in_out | expo_in | expo_out | expo_in_out | back_in | back_out | back_in_out | bounce_in | bounce_out | bounce_in_out = "sine_in_out" — its easing
+  sample: { "who": "self", "intensity": 0.0 }
+shape cutscene_move: A puppet's move: an actor no kit mover drives, its body, if any, kinematic or a sensor; written each step before the movers.
+  field who: "self", "other", or { "tag": name }: the first live entity whose prefab `tag` it is, by save order, then entity index — the puppet
+  field to: [x, y], or "<room>.<place>" while its room is loaded = null — where it ends
+  field by: [x, y] = null — how far it moves from where it starts
+  field time: f32 (>= 0) = 0.0 — game seconds it takes; 0 jumps
+  field ease: one of linear | quad_in | quad_out | quad_in_out | cubic_in | cubic_out | cubic_in_out | quart_in | quart_out | quart_in_out | sine_in | sine_out | sine_in_out | expo_in | expo_out | expo_in_out | back_in | back_out | back_in_out | bounce_in | bounce_out | bounce_in_out = "sine_in_out" — its easing
+  sample: { "who": "self", "by": [8.0, 0.0], "time": 1.0 }
+shape cutscene_music: Music: exactly one of `play` and `stop: true`.
+  field play: text = null — a sound ID, played at its entry's volume after the last music stops
+  field stop: bool = false — stops the last music
+  field fade: f32 (>= 0) = 0.0 — seconds the change fades over
+  sample: { "play": "theme" }
+shape cutscene_step: One step of a cutscene.
+  exactly one of its fields
+  field camera: shape cutscene_camera — a pan of the cutscene's scripted rig, its follow rig raised, or prefab rigs raised; its rigs lowered at its end
+  field move: shape cutscene_move — a puppet moved on to the next steps; a mover's or a dynamic body's, a traced skip
+  field talk: { "dialogue": dialogue ID or entry, "speaker": who (self), "listener": who (other), "wait": bool (true) } — a conversation, waited for by default; while one runs, a traced skip
+  field say: a `say_action` form, `who` (self) naming its speaker in place of `target` — a bark over the actor
+  field fade: shape cutscene_fade — the screen fade on the game clock, waited for by default
+  field music: shape cutscene_music — a sound played, kept until a later music step, or the last stopped
+  field light: shape cutscene_light — an actor's light eased to an intensity, running on
+  field clock: { "to": an hour of the day } or { "by": hours }, each at least 0 — the sim clock skipped; without a started clock, a traced skip
+  field wait: game seconds, at least 0, or "all" — the next steps held for game seconds, or until every move, pan, light change and fade ends
+  field cue: list of shape cue_action — cue actions run at once with the cutscene's subject and other, as a story list; no ability, loop, stop, label or travel
+  sample: { "wait": 1.0 }
 shape damage_type: A game's damage type: each field inherited from its nearest declared ancestor that sets it.
   field label_style: shape label_style = null — how a `damaged_part` cue's `{ "label": {} }` floats a part of the type
   sample: {}
+shape delta_output: An amount added at once to a dynamic stat the receiver simulates, within its clamp (redo 8.9).
+  field stat: text — the stat, well-known or declared
+  field amount: f32 — added to its value now, signed
+  sample: { "stat": "warmth", "amount": 0.1 }
 shape despawn_action: An entity despawned with its children.
   field target: one of self | other = "self" — the subject or the other entity
   sample: {}
+shape dialogue_branch: A branch entry: the first that holds is entered.
+  field when: shape condition = null — taken when it holds; the last entry takes none
+  field next: text — the node entered
+  sample: { "next": "thanks" }
+shape dialogue_choice: A choice a node offers.
+  field text: text — at most 2,000 characters
+  field when: shape condition = null — offered only while it holds
+  field do: list of shape cue_action = [] — run as it is taken, before its `next`
+  field next: text = null — the node it enters; none ends
+  field back: bool = false — the choice Cancel takes; one a node
+  sample: { "text": "Not tonight." }
+shape dialogue_line: A line: its text alone, or this object.
+  field speaker: text = null — its `speakers` entry, else the conversation's
+  field text: text — at most 2,000 characters
+  field mood: text = null — the speaker's portrait for it; `neutral` when left out
+  field when: shape condition = null — shown only while it holds, the speaker the subject, the listener the other
+  sample: { "text": "Evening." }
+shape dialogue_node: A node: its lines, then at most one exit; none ends the talk.
+  field lines: list of shape dialogue_line = [] — at most 32, each shown in turn, skipped when its `when` fails
+  field do: list of shape cue_action = [] — run as the node is entered, the speaker the subject, the listener the other; no `ability`, `loop`, `stop` or `label`
+  field choices: list of shape dialogue_choice = [] — at most 8, offered after the lines while their `when` holds; one without a `when`
+  field next: text = null — the node entered after the lines
+  field branch: list of shape dialogue_branch = [] — after the lines, the first entry that holds; the last without a `when`
+  sample: {}
+shape drawn_at: A sim status band's drawn level: each instance draws its own once, by its holder's keyed stream, and keeps it (redo 8.9).
+  field min: f32 (> 0) — the least level, above the band before
+  field max: f32 (> 0) — the greatest level, at least `min` and at most the status's `max`
+  sample: { "min": 0.5, "max": 1 }
 shape effect: A change an entity carries: timed, infinite or instant, with a payload, modifiers and tags.
   field duration: f32 (>= 0) = null — seconds of game time it lasts; infinite when left out, instant at 0
   field period: f32 (> 0) = null — seconds between its payloads; once at the application when left out
@@ -623,6 +854,8 @@ shape effect: A change an entity carries: timed, infinite or instant, with a pay
   field on_expire: effects ID or entry = null — applied to the target from the same source at a timed end; the load checks it
   field look: shape look = null — what an instance shows on its holder by its share: a tint, an overlay clip and a glow
   field intensity: shape effect_intensity = null — makes it a status: an intensity each application builds by its amount times its status effect, up to `max`, one stack, worn by `decay` a second until it runs out at 0; its `scale` curve reads the intensity
+  field hours: f32 (> 0) = null — a sim status's world-time duration, times its holder's `status_duration`: it ends that many world hours after its application (redo 8.9)
+  field impair: f32 (>= 0, <= 1) = null — a sim status's impairment of its site, times its factor when its scale names the modifiers and its holder's `status_strength`: the site's capacities lose their share times `min(1, impairment there)` (redo 8.9)
   field bands: list of shape effect_band = null — a status's thresholds, `at` strictly ascending up to its `max`: each band's tags granted while the intensity is at least its `at`
   field fuel: shape effect_fuel = null — a stat of its holder's an instance burns while it runs; at 0, or on a holder without it, it has run out
   field on_end: list of shape interaction_output = null — chemistry outputs run on the holder when an instance ends: run out, worn out, its fuel spent, removed or ended; an instant one's queued as it lands, for the next step's chemistry
@@ -631,11 +864,14 @@ shape effect: A change an entity carries: timed, infinite or instant, with a pay
 shape effect_action: An effect applied at the next effect resolve, from the event's other entity on the subject or from the subject on the other.
   field id: effects ID or entry — an `effects` entry or the effect in place; the load checks it
   field target: one of self | other = "self" — the subject or the other entity
+  field amount: f32 (> 0) = null — what a status's application builds by, before its status effect, 1 when left out: a fresh bandage's first dirt (redo 8.9)
   sample: { "id": "burning" }
 shape effect_band: A status's band: tags granted while its intensity reaches it.
-  field at: f32 (> 0) — the intensity it starts at, above the band before and at most the status's `max`
+  field at: a number above 0, or a sim status's `drawn_at` — the intensity it starts at, above the band before and at most the status's `max`; a sim status's may be a range each instance draws its own level in once
   field grant: list of tag = [] — tags the holder carries while the intensity is at least `at`; the load checks each
   field enter: list of shape interaction_output = null — chemistry outputs run on the holder each time the intensity reaches `at` from below
+  field exit: list of shape interaction_output = null — a sim status's sim outputs, run on the holder at the world time its intensity falls below `at` (redo 8.9)
+  field lines: list of shape stat_modifier = null — a sim status's lines on the holder's stats while this band is the highest its intensity holds (redo 8.9)
   field look: shape look = null — what the holder shows in place of the status's look while this band is the highest its intensity holds
   sample: { "at": 1 }
 shape effect_emit: A chemistry stimulus an instance's holder sends every period of its life to each receiver within the radius but itself.
@@ -650,7 +886,8 @@ shape effect_fuel: A stat of its holder's that a running instance burns.
   sample: { "stat": "oil", "rate": 1 }
 shape effect_intensity: A status's intensity: how high an application builds it and how fast it wears.
   field max: f32 (> 0) — the most an instance holds; a build past it is capped
-  field decay: f32 (>= 0) = 0.0 — taken off a second, over the step's time inside the lifetime
+  field decay: f32 (>= 0) = 0.0 — taken off a second, over the step's time inside the lifetime, times the holder's `status_rate`; refused beside `rate`
+  field rate: f32 = null — makes it a sim status (redo 8.9): signed, a world hour, times the holder's `status_rate`, which the sim advances in world time, ending it at 0 and holding it at `max`; its bands' `exit`, `lines` and drawn `at` and its `hours` are a sim status's, and it takes no `duration`, `period`, `fuel`, `emit` or payload
   sample: { "max": 4 }
 shape effect_restore: A payload that raises one of the target's stat bases, capped by another stat.
   field stat: text — the stat whose base it raises, `[a-z][a-z0-9_]*`; a target without it takes nothing
@@ -676,6 +913,10 @@ shape flag_action: A flag set or cleared.
   field set: bool = true — set when true, cleared when false
   field target: one of self | other | game = "self" — the subject's flags, the other entity's or the game's
   sample: { "name": "has_key" }
+shape flag_condition: A flag the target has.
+  field name: text — the flag: dotted, undeclared
+  field target: one of self | other | game = "self" — the subject's flags, the other entity's or the game's
+  sample: { "name": "door.open" }
 shape flash_action: The subject's hit flash started, as a hit starts it.
   sample: {}
 shape hit_shape: A circle or a box, placed at its entity's point plus its item's offset.
@@ -711,7 +952,59 @@ shape interaction_output: One thing a rule, a status's end or a band's entry doe
   field become: shape become_output — the receiver replaced by a prefab at its point under its save identity, its statuses not carried
   field blast: shape blast_output — hurts, pushes and sets off what lies within a radius of the receiver's point, by a linear falloff, after the run's reactions
   field handler: text — a game's Rust handler by name; the load refuses one no plugin registered
+  field delta: shape delta_output — an amount added at once to a dynamic stat the receiver simulates (redo 8.9)
+  field cue: shape cue_output — a `world_cues` entry played at the receiver's point; a sim list's plays sounds, shakes, bursts and labels alone, and a skip none (redo 8.9)
   sample: { "remove": "burning" }
+shape item: An item instance: its base, level, rarity, seed, rolled affixes, name and count.
+  field uid: u32 = 0 — its uid, 0 until a bag first takes it
+  field base: text — its `item_bases` ID; the load checks it
+  field level: u32 (>= 1, <= 100) = 1 — its item level, at or above each affix tier's
+  field rarity: text = "normal" — its rarity's name, which the theme's `rarity.<name>` text style shows
+  field seed: text = "0x0" — a hex u64 kept for 8.7's reroll
+  field affixes: list of shape rolled_affix = [] — at most 12, no group twice; the load checks each against its affix
+  field name: list of text = [] — at most 4 words shown in place of its base's name
+  field count: u32 (>= 1, <= 9999) = 1 — how many it stands for, within its base's stack
+  sample: { "base": "ashwood_wand" }
+shape item_action: Some of a base given to, or taken from, the subject's or the other's bag.
+  field item: text — the `item_bases` entry; the load checks it
+  field count: u32 (>= 1, <= 9999) = 1 — how many: a give stacks then fills empty cells, a take counts from the bag's cells in order, never a worn one
+  field target: one of self | other = "self" — the subject's bag or the other entity's
+  sample: { "item": "oil_flask" }
+shape item_base: An `item_bases` entry: its name, icon, slot, stack, price, requirement, grants, implicit lines, weapon block, use and drop.
+  field name: text — shown for an item with no words of its own; 1 to 200 characters
+  field icon: text — a manifest sprite ID; the load checks it
+  field text: text = null — a line under its name; 1 to 200 characters
+  field tags: list of tag = [] — its tags, which affix weights read; the load checks each
+  field slot: text = null — the slot kind it is worn in, `[a-z][a-z0-9_]*`; none: never worn
+  field stack: u32 (>= 1, <= 9999) = 1 — how many stack in a cell; past 1 refuses `slot` and `weapon`
+  field price: u32 = 0 — whole coins a shop asks by default
+  field requires: shape condition = null — what its wearer meets to wear it, the wearer the subject with no other
+  field grant: list of tag = [] — at most 8 tags its wearer carries while it is worn; the load checks each
+  field implicit: list of shape item_line = [] — at most 8 lines every item of it gives, none reading a rolled value
+  field weapon: shape weapon_block = null — its block, which local lines fold into; read by no attack yet
+  field use: list of shape cue_action = [] — at most 16 actions run at a use, a story list on whoever it is used on, with no other; no `ability`, `loop`, `stop`, `label` or `target: other`
+  field consume: bool = null — whether a use spends one; true when it has a `use`
+  field ground: prefab ID = null — the prefab a drop of it spawns, carrying `ground_item` and `pickup`; none: it drops nothing
+  sample: { "name": "Oil flask", "icon": "flask" }
+shape item_condition: How many of a base the target holds, bag and worn, within inclusive bounds; with none, at least 1.
+  field id: text — the `item_bases` entry; the load checks it
+  field min: i64 = null — the least count that holds
+  field max: i64 = null — the greatest count that holds
+  field target: one of self | other = "self" — the subject's bag or the other entity's
+  sample: { "id": "net" }
+shape item_line: A line of an item: a stat's modifier, an `added` range, a `pen` or a `resist` modifier, on its wearer or, `local`, folded into its base's block.
+  field stat: text = null — the stat its `modifier` changes; the load checks it is declared; a local line's is the block's `damage`, `use_time` or `crit_chance`
+  field modifier: shape modifier = null — the change, with `stat` or `resist`; in an affix's line its number may be a rolled_value; a local or scoped line may not override
+  field added: one damage type → [min, max] = null — flat damage of that type on the wearer's skills, or, local, added to the block's part of it; may not wait for the hit
+  field pen: one damage type → points = null — penetration on the wearer's skills for that type's parts
+  field resist: tag = null — the damage tag whose resistance its `modifier` (an `add` of -0.19 is 19 % more resistance) or `floor` changes; the load checks it
+  field floor: shape modifier = null — with `resist`: a change to the tag's floor
+  field with: tag filter = null — read only where it passes the read's context; a local `damage` line folds into the parts it passes
+  field while: tag filter = null — read only while it passes the wearer's tags; refused on a local or `resist` line
+  field against: tag filter = null — read only at a hit whose other party passes it; refused on a local line
+  field local: bool = false — folded into the base's weapon block when the item is built, in the kit's modifier order; refused on a base without a block
+  field text: text = null — shown in place of the generic text, `{0}` to `{3}` the affix's rolled values; at most 200 characters
+  sample: { "stat": "damage", "modifier": { "pct": 0.1 } }
 shape label_action: A `label` action: a `label_style` that names its font, or on `damaged_part` and `immune_part` none, its part's type's style, which the grouping fields, `text` and `offset` take.
   field font: text = null — a manifest font face, and with it a `label_style`'s other fields; without it, a `damaged_part`'s or `immune_part`'s type's style
   field merge: f32 (> 0) = null — seconds a target's parts of a type sum over: the first plain part floats at once, the rest as one sum when the window closes; without it each part floats alone; a text label's window floats nothing at its close and each repeat holds it open
@@ -737,6 +1030,16 @@ shape label_ticks: A type label's periodic parts: summed on their own over its w
   field kind: tag filter = {} — the periodic parts it takes by their damage kinds, each a declared damage type or an ancestor of one
   field first: bool = null — `true` floats a window's first tick at once, as a plain part; it waits for the close when left out
   sample: { "size": 10 }
+shape line_amount: A declared line's amount from another stat, read in the holder's context at each event, through a curve (redo 8.9); a number in its place is the amount itself.
+  field from: text — the stat it reads, well-known or declared
+  field curve: curves ID or entry = null — the curve the value goes through; the value itself when left out
+  sample: { "from": "moving" }
+shape line_modifier: A declared line's modifier: one of `add`, `pct` and `mul`, each an amount (redo 8.9).
+  exactly one of its fields
+  field add: shape line_amount — added to the base: a number, or another stat's value
+  field pct: shape line_amount — added to the percentage factor: a number, or another stat's value
+  field mul: shape line_amount — multiplies the value: a number, or another stat's value
+  sample: { "add": 1 }
 shape lob: A spawn's launch onto the aim's point, by its prefab's body: a dynamic body's velocity under gravity times its `gravity_scale`, else its `linear_motion`'s under that motion's acceleration.
   field speed: f32 (> 0) — world pixels per second over the ground: the flight lasts the distance over it
   field time: [min, max] — the flight's least and greatest seconds, finite, 0 < min <= max; rounded to whole fixed steps
@@ -833,10 +1136,49 @@ shape prefab_action: A prefab spawned from the subject at the event's position, 
   field at: one of event | centre | aim = null — the event's point, the subject's body centre, its `Position` plus its collider's offset, or the point the subject's `aim` aims at, else the event's; the event's point when left out
   field offset: [x, y] = null — moved from that point, its x mirrored while the subject faces left; unmoved when left out
   sample: { "id": "puff" }
+shape price_scale: A shop's price factor: clamp(1 + per × count, min, max), the count a counter of the keeper's, the customer's or the game's.
+  field counter: text — the counter read, 0 when its holder holds none
+  field target: one of self | other | game = "self" — the keeper's, the customer's or the game's
+  field per: f32 — the factor's change for each count
+  field min: f32 (> 0, <= 10) — the least factor, at most `max`
+  field max: f32 (> 0, <= 10) — the greatest factor
+  sample: { "counter": "trust", "per": -0.05, "min": 0.5, "max": 10 }
 shape projectile_end: What a projectile sets off at its own end: a hit past its pierce, a wall it neither passes nor turns at, or its range.
   exactly one of its fields
   field blast: shape blast_output — a blast at its hitbox's centre there, from its source, else itself, which it neither hurts nor pushes, in chemistry's run that step
   sample: { "blast": { "radius": 64 } }
+shape quest: A `quests` entry: stages walked from `start`, none in a cycle.
+  field title: text — the title shown
+  field start: text — the stage a start begins at
+  field stages: { stage name: quest_stage } — each reachable from `start` through the `next`s, which form no cycle
+  sample: { "title": "Lamplight", "start": "light", "stages": { "light": { "journal": "Light it." } } }
+shape quest_action: A quest of the subject, the other or the game started, advanced, failed or moved.
+  field id: text — the `quests` entry; the load checks it
+  field op: one of start | advance | fail = "start" — started (a quest taken stays), its stage completed with its rewards, or failed
+  field stage: text = null — in `op`'s place: moved straight to this stage, no rewards; a quest not taken starts there
+  field target: one of self | other | game = "self" — the subject's quests, the other entity's or the game's
+  sample: { "id": "lamplight" }
+shape quest_condition: A quest's status, or its stage while active.
+  field id: text — the `quests` entry; the load checks it
+  field is: one of new | active | done | failed = "active" — not taken, under way, done or failed
+  field stage: text = null — active at this stage; the load checks it
+  field target: one of self | other | game = "self" — the subject's quests, the other entity's or the game's
+  sample: { "id": "lamplight" }
+shape quest_objective: An objective: its line and its condition.
+  field text: text — its line; a lone `counter` with a `min` shows its count against it
+  field when: shape condition — met while it holds, the holder the subject, with no other
+  sample: { "text": "Lamp lit", "when": { "flag": "lamp.lit" } }
+shape quest_stage: A stage: completed once its objectives all hold, then its `next` and its rewards.
+  field journal: text — its line in the journal
+  field objectives: list of shape quest_objective = [] — each holding completes the stage; none completes it only by `advance`
+  field next: text = null — the stage after it; none: the quest is done
+  field rewards: list of shape cue_action = [] — run on the holder, with no other, as the stage completes; no `ability`, `loop`, `stop`, `label` or `target: other`
+  sample: { "journal": "Light it." }
+shape resident: A resident: its prefab, its schedule and its home.
+  field prefab: prefab ID — its prefab; one that names `sim`, `space` or `contributes` is refused until 8.9's catch-up
+  field schedule: schedules ID or entry — its day; the load checks it
+  field home: text = null — `<room>.<place>` it stands at before any block has
+  sample: { "prefab": "maren", "schedule": "maren" }
 shape resist_modifier: A modifier on the target's resistance to one damage tag, and on its floor.
   field tag: tag — the damage tag; the load checks it
   field modifier: shape modifier = null — the change, over a base of 1 for a tag the target lists no factor for; a scoped one may not override; one of it and `floor` at least
@@ -850,6 +1192,42 @@ shape roll_action: A weighted table drawn, each prefab drawn spawned from the su
   field at: one of event | centre | aim = null — the event's point, the subject's body centre, its `Position` plus its collider's offset, or the point the subject's `aim` aims at, else the event's; the event's point when left out
   field offset: [x, y] = null — moved from that point, its x mirrored while the subject faces left; unmoved when left out
   sample: { "table": "drops" }
+shape rolled_affix: One affix of an item: its ID, tier and rolled values.
+  field id: text — the `affixes` entry; the load checks it
+  field tier: u32 (>= 1, <= 16) — its tier, 1 the lowest, at or below the item's level
+  field values: list of f32 — one a range of the tier, each inside it on its step
+  sample: { "id": "searing", "tier": 2, "values": [22] }
+shape rolled_value: A number an affix's line reads from its rolled values: the `value`-th times `times`.
+  field value: u32 (>= 0, <= 3) — which rolled value, 0 the first; every tier rolls it
+  field times: f32 = 1.0 — what the value is multiplied by: 0.01 turns 22 into 22 %
+  sample: { "value": 0, "times": 0.01 }
+shape say_action: A bark: a line over an entity's centre, aged by the game clock.
+  field text: text — 1 to 2,000 characters
+  field seconds: f32 (> 0) = 2.5 — game seconds it shows, the last 0.2 fading
+  field font: text = "engine_mono" — a face or family ID
+  field size: f32 (> 0) = 14.0 — in UI units
+  field color: [r, g, b, a] = [1.0, 1.0, 1.0, 1.0] — linear
+  field offset: [x, y] = [0.0, -16.0] — its shift in UI units off the entity's centre, y down
+  field target: one of self | other = "self" — the subject or the other entity
+  sample: { "text": "Fog's coming in." }
+shape schedule: A resident's day: 1 to 24 blocks, none overlapping.
+  field blocks: list of shape schedule_block — the blocks; in a gap the last one stands
+  sample: { "blocks": [{ "from": 6, "to": 18, "at": "quay.nets" }] }
+shape schedule_block: A block of a resident's day: its hours, its place and its activity.
+  field from: f32 (>= 0) — the hour it begins, under the calendar's day; fractional allowed
+  field to: f32 (>= 0) — the hour it ends; below `from` for a block past midnight
+  field at: text — `<room>.<place>`; the load checks it against the World's rooms when it holds any
+  field activity: text = "any" — `sleep`, `work`, `leisure` or `any`, which choices and abstract catch-up read
+  sample: { "from": 6, "to": 18, "at": "quay.nets", "activity": "work" }
+shape season: A season of a calendar's year: its name and days.
+  field name: text — `[a-z][a-z0-9_]*`, the world tag `season.<name>` while it runs
+  field days: u32 (>= 1) — its days
+  field mean: f32 = 0 — its outdoor temperature's mean, the world stat `temperature`'s base
+  field swing: f32 = 0 — what the `day` curve's value at the whole hour scales onto the mean
+  field day: curves ID or entry = null — a curve over the hour of the day; the load checks it
+  field daylight: [x, y] = null — its daylight's first and last hours, `[from, to)`: the world stat `light` 1 inside, 0 outside, and the world tags `time.day` and `time.night`
+  field weather: weather ID or entry = null — the `weather` entry its periods draw from: the world tag `weather.<state>` and the state's lines on the world stats
+  sample: { "name": "thaw", "days": 15 }
 shape set_tile_output: A tile cell written: the first tileset entry with a sprite, and the old tile back after a while.
   field tile: text — the sprite ID; a map whose tileset lacks it changes nothing
   field revert: f32 (> 0) = null — seconds until the old tile comes back, kept per map cell and saved; a later write on the cell since drops it
@@ -859,6 +1237,21 @@ shape shake_action: Camera trauma added: whole within `near` of the cue listener
   field near: f32 (>= 0) = 0.0 — world pixels from the listener within which it is whole
   field far: f32 (> 0) = null — world pixels from the listener at which it is none; above `near`
   sample: { "trauma": 0.3 }
+shape shop: A `shops` entry: stock, a currency counter, prices scaled by a counter, and what it buys back.
+  field name: text — its name, shown
+  field currency: text = "coins" — the counter its prices are paid in, dotted, undeclared
+  field pays: one of game | other = "game" — whose counters hold the currency: the game's or the customer's
+  field stock: list of shape shop_entry = [] — at most 256 entries, a base listed once; the load checks each
+  field buys: tag filter = null — a filter over a base's tags: what it buys; none buys nothing; the load checks its tags
+  field sell: f32 (>= 0, <= 1) = 0.5 — the share of its buy price now a sale pays a unit, floored
+  field scale: shape price_scale = null — a counter that scales every price; none: 1
+  sample: { "name": "Chandlery" }
+shape shop_entry: A base a shop sells: how many, its price, and when it shows, the keeper `self` and the customer `other`.
+  field item: text — the `item_bases` entry; the load checks it
+  field count: u32 (>= 1, <= 9999) = null — how many it holds, less what the ledger has sold; none: unlimited
+  field price: u32 = null — whole coins before the scale; none: the base's; 0 is free
+  field when: shape condition = null — it shows, and sells, only while this holds
+  sample: { "item": "oil_flask" }
 shape skill: An ability's skill sheet: its bases, the curves its level reads them through, and its skill-local lines.
   field bases: shape skill_bases = { "damage": {}, "crit_chance": null, "cost": null, "cooldown": null } — the sheet's own values before any line
   field levels: base (`damage`, `crit_chance`, `cost` or `cooldown`) → curves ID = {} — each read at the skill's level, its owner's entry's plus `add` lines on `skill_level`, 1 to 40; a damage range scaled about its midpoint to the curve's value
@@ -887,6 +1280,12 @@ shape sound_action: A manifest sound played at its volume, never looping.
   field at: one of event | centre | aim = null — the event's point, the subject's body centre, its `Position` plus its collider's offset, or the point the subject's `aim` aims at, else the event's; the event's point when left out
   field offset: [x, y] = null — moved from that point, its x mirrored while the subject faces left; unmoved when left out
   sample: { "id": "blip" }
+shape space_shape: A space's shape: one of a spawned room's place, a rect and a polygon.
+  exactly one of its fields
+  field place: text — `room.place`: the place's rect, moved to where the room spawned
+  field rect: [x, y, width, height], its size above 0 — a rect in world pixels
+  field polygon: [[x, y], ..], three or more points — a polygon in world pixels, by the even-odd rule
+  sample: { "rect": [0, 0, 64, 48] }
 shape spawn_payload: A prefab spawned from the entity at its point.
   field prefab: prefab ID — the manifest prefab; the load checks the ID, that it holds a `linear_motion` with a speed, and a dynamic `rigid_body` or a `linear_motion` with a lob
   field speed: f32 (>= 0) = 0.0 — world pixels per second along the direction, as its `linear_motion`'s velocity, its acceleration kept; 0 leaves the prefab's own
@@ -894,10 +1293,53 @@ shape spawn_payload: A prefab spawned from the entity at its point.
   field centred: bool = false — the prefab's centre, its `rigid_body`'s offset, else a bodiless one's hurtbox, hitbox, pickup or projectile shape offset, else its sprite's drawn centre, on the entity's centre plus the offset, rather than its point on the entity's point
   field lob: shape lob = null — in place of a `speed`: the launch that lands it on the aim's point, a `nearest` or `random` target's (its centre when centred), else the entity's `aim` point; a use with none is refused before anything is spent
   sample: { "prefab": "bolt" }
+shape speaker: Who speaks: a `speakers` entry.
+  field name: text — the name shown
+  field portrait: a sprite ID, or { mood: sprite ID } = null — the sprite a line in each mood shows, `neutral` for a line naming none; the load checks each
+  field pace: f32 (> 0) = 40.0 — characters a second a box reveals its lines at
+  sample: { "name": "Old Tamsin" }
+shape stat_approach: A dynamic stat's exponential approach to a target: `T + (x - T) e^(-k h)` (redo 8.9).
+  field target: text — the stat whose value, read in the holder's context, it approaches
+  field rate: a number at least 0, or a stat's name — `k`, a world hour
+  sample: { "target": "body_target", "rate": 0.8 }
+shape stat_band: A band on a dynamic or derived stat: entered as the value passes its level, left past the level and its gap (redo 8.9).
+  field below: f32 = null — the level it holds at and below; one of `below` and `above`
+  field above: f32 = null — the level it holds at and above; one of `below` and `above`
+  field gap: f32 (>= 0) = 0.0 — the hysteresis: it leaves past the level by more than this, away from its side
+  field grant: list of tag = null — tags the holder carries while it holds; the load checks each
+  field lines: list of shape stat_modifier = null — lines on the holder's stats while it is the deepest band its chain holds
+  field enter: list of shape interaction_output = null — sim outputs run on the holder at the world time it enters
+  field exit: list of shape interaction_output = null — sim outputs run on the holder at the world time it leaves
+  field interrupt: one of choose | wake = null — what its entry asks: `wake` ends a skip watching the holder; `choose` asks its mind to choose again
+  sample: { "below": 0.3 }
 shape stat_bounds: A game stat's clamp.
   field min: f32 = null — the least value; none when left out
   field max: f32 = null — the greatest value, at least `min`; none when left out
+  field rate: text = null — a dynamic (redo 8.9): the stat whose value, read in the holder's context, moves the base by that much a world hour, clamped by `min` and `max`; one of `rate`, `toward` and `approach`, and its inputs static or derived
+  field toward: shape stat_toward = null — a dynamic: linearly toward a target stat at an up or a down rate a world hour, then held
+  field approach: shape stat_approach = null — a dynamic: exponentially toward a target stat at a rate a world hour
+  field from: shape stat_from = null — makes it a derived stat (redo 8.9): its base computed at each of the holder's events from another of its stats, held between and mirrored; refused beside a dynamic
+  field lines: list of shape stat_line = null — lines on every sim holder of the stat under the source `stat`, their amounts read again at each event; a well-known stat's entry takes these alone (redo 8.9)
+  field bands: list of shape stat_band = null — a dynamic or derived stat's thresholds, at most eight: a chain of `below` bands each lower than the last and one of `above` bands each higher, their gaps clear of each other (redo 8.9)
   sample: {}
+shape stat_condition: A stat the target has, within inclusive finite bounds when given.
+  field name: text — the stat: well known or declared; the load checks it
+  field min: f32 = null — the least value that holds
+  field max: f32 = null — the greatest value that holds
+  field target: one of self | other = "self" — the subject or the other entity
+  sample: { "name": "vigour" }
+shape stat_from: A derived stat's source: another of the holder's stats read in its context, a capacity of its body, a world stat or a stat of its space, through a curve (redo 8.9).
+  field stat: text = null — the stat it reads, well-known or declared, no source of its own leading back; one of it, `capacity`, `world` and `space`
+  field capacity: text = null — a capacity of the holder's body: 1 less each site's share times `min(1, impairment there)`, 1 without a body; one of it, `stat`, `world` and `space`
+  field world: text = null — a world stat at each of the holder's events, which take every world hour: `temperature`, `rain`, `wind`, `light` or one a weather line names; one of it, `stat`, `capacity` and `space`
+  field space: text = null — a stat of the holder's space at each of its events: a space's parent's, the outdoors' the world's; a moving one sampled on the grid; one of it, `stat`, `capacity` and `world`
+  field curve: curves ID or entry = null — the curve the value goes through; the value itself when left out
+  sample: { "stat": "felt_temp" }
+shape stat_line: A line a `stats` entry declares on every sim holder of its stat (redo 8.9).
+  field modifier: shape line_modifier — its kind and amount
+  field with: tag filter = null — the read's context it reaches
+  field while: tag filter = null — the holder's tags it reaches
+  sample: { "modifier": { "pct": 0.5 } }
 shape stat_modifier: A modifier on one of the target's stats.
   field stat: text — the stat, `[a-z][a-z0-9_]*`; a target without it takes nothing, unless the line is scoped
   field modifier: shape modifier — the change; `add` and `pct` scale with the effect's factor; a scoped line may not override
@@ -905,6 +1347,11 @@ shape stat_modifier: A modifier on one of the target's stats.
   field while: tag filter = null — read only while it passes the target's own tags, in a read that takes a context; the load checks its tags
   field against: tag filter = null — read only at a hit whose other party's tags pass it; the load checks its tags
   sample: { "stat": "move_speed", "modifier": { "pct": -0.2 } }
+shape stat_toward: A dynamic stat's move toward a target, linear and then held (redo 8.9).
+  field target: text — the stat whose value, read in the holder's context, it moves toward
+  field up: a number at least 0, or a stat's name — how fast it rises while below the target, a world hour
+  field down: a number at least 0, or a stat's name — how fast it falls while above the target, a world hour
+  sample: { "target": "mood_target", "up": 0.12, "down": 0.08 }
 shape stop_action: The subject's want of a looping sound ended; the sound's last want fades its voice out.
   field id: text — the manifest sound; the load checks the ID
   field fade: f32 (>= 0) = 0.1 — seconds the voice fades out over when this was its last want
@@ -914,16 +1361,41 @@ shape tag_look: A look shown while the holder's tags pass `when`, whole or growi
   field look: shape look — its tint, overlay, glow and particles, at the look's share; a light or a sound is refused
   field grow: f32 (>= 0) = 0.0 — seconds of game time shown over which its share rises from 0 to 1; whole at once at 0
   sample: { "when": { "all": ["status.burning"] }, "look": {} }
+shape tags_condition: A tag filter the target's tags pass.
+  field all: list of tag = [] — every one of these
+  field any: list of tag = [] — at least one of these, when any are given
+  field none: list of tag = [] — none of these
+  field target: one of self | other = "self" — the subject or the other entity
+  sample: { "all": ["team.player"] }
 shape target: What an item follows, circles, steers toward or aims at, resolved again each step.
   exactly one of its fields
   field source: {} — the entity's `Source`: the origin of the spawn chain it came from
   field nearest: shape nearest — the nearest other entity whose tags pass the filter; the load checks its tags
   field point: [x, y] — a world point
   sample: { "source": {} }
+shape travel_action: A travel between rooms, which the umbrella's areas driver carries out behind a fade (8.1's third plan).
+  field to: text — `<room>.<place>`, each `[a-z][a-z0-9_]*`; the room and the place are the driver's to find
+  field who: one of self | other = "other" — the subject or the other entity, global or unsaved
+  sample: { "to": "cellar.stairs" }
 shape wave: A rotation or scale channel: amplitude · sin(2π(t / period + phase)) about the first frame's value.
   field amplitude: f32 — the peak: radians for `rotation`, a fraction in [0, 1) of the base for `scale`
   field period: f32 (> 0) — seconds of game time a swing takes
   sample: { "amplitude": 0.3, "period": 0.8 }
+shape weapon_block: A base's weapon block: its damage parts, use time and crit chance.
+  field damage: damage type → [min, max] — 1 to 8 parts, each a known damage type's range with 0 <= min <= max
+  field use_time: f32 (> 0) — seconds a use takes
+  field crit_chance: f32 (>= 0, <= 1) = 0.0 — its chance to crit
+  sample: { "damage": { "damage.fire": [4, 8] }, "use_time": 0.8 }
+shape weather: A weather: its period in world hours, the state its first period holds, and its states by name.
+  field period: f32 (> 0) — world hours a state holds; every season's weather shares one
+  field start: text — the state of the first period, and of the first after a season of another weather
+  field states: state name → weather_state — 1 to 254, each name a `[a-z][a-z0-9_]*`, the world tag `weather.<name>` while it holds
+  sample: { "period": 6, "start": "clear", "states": { "clear": {} } }
+shape weather_state: A weather's state: its lines on the world stats, its wind and the weights of the state after it.
+  field lines: [{ "stat": world stat, "modifier": add, pct or mul }] = null — lines on world stats (`temperature`, `rain`, `wind`, `light` or any other) while it holds
+  field wind: a speed >= 0, or [min, max] drawn per period = null — the world stat `wind`'s base while it holds; 0 left out
+  field next: state name → weight >= 0, their sum above 0 = null — the weights the next period's state is drawn by, keyed by the world's seed and the period; left out, it holds
+  sample: { "next": { "clear": 1 } }
 shape weighted_entry: A prefab, or nothing, and its weight.
   field prefab: prefab ID = null — spawned when drawn; the load checks the ID; nothing is drawn when left out
   field weight: f32 (> 0) — its share of the draws
@@ -933,13 +1405,25 @@ shape weighted_table: Rolls that each draw one entry by weight: a prefab, or not
   field entries: list of shape weighted_entry — what a draw may give, each by its weight over the total
   sample: { "entries": [] }
 kind abilities: An `ability`: what an entity's `abilities` list owns, a trigger or the `ability` cue action uses.
+kind affixes: An `affix`: a prefix or suffix, its weights by base tag, its tiers of ranges and its lines.
+kind body_plans: A `body_plan` by ID: the sites of a holder's body, their covers, tags and capacity shares (redo 8.9).
+kind calendar: A `calendar` entry: the world's time a game second, its days, seasons, start and seed (redo 8.9).
 kind cue_rules: A list of `cue_rule`: shared reactions to an event, run after the entity's own cues.
 kind curves: A `curve`: what an effect's `scale` reads and a `level` climbs.
+kind cutscenes: A `cutscene`: steps run in order on the game clock, skipped on Cancel.
 kind damage_types: An object of `damage_type` by damage type: each key a declared tag, defined by one entry; a World holds 64.
+kind dialogue: A `conversation`: nodes of lines, choices and branches that a talk walks.
 kind effects: An `effect`: what a cue's `effect` action, a chemistry rule, an ability or an offer applies.
 kind interactions: An `interaction`: a chemistry rule from a stimulus to outputs on what receives it.
+kind item_bases: An `item_base`: what every item of it shares, its slot, stack, price, lines, block and use.
 kind loot_tables: A `weighted_table`: what a `roll` cue action draws and spawns.
 kind offers: An `offers`: what a `level` draws at each level up.
-kind stats: An object of `stat_bounds` by stat name: each declares a game stat and its clamp.
+kind quests: A `quest`: stages of a journal line, objectives on conditions and rewards a holder takes.
+kind residents: Residents by key, each a `resident`: placed by their schedules while their rooms are unloaded (8.1's third plan).
+kind schedules: A `schedule` by ID: a resident's day as blocks of places and activities (8.1's third plan).
+kind shops: A `shop`: its stock, scaled prices, what it buys and the share of its price a sale pays.
+kind speakers: A `speaker`: the name a conversation shows, its portraits by mood and its reveal pace.
+kind stats: An object of `stat_bounds` by stat name: each declares a game stat, its clamp and, for a dynamic stat, how it moves a world hour.
 kind tags: A JSON array of tag names; each declares itself and its dotted ancestors.
+kind weather: A `weather` entry: a period and states a season's periods draw from (redo 8.9).
 kind world_cues: A list of `cue_action` a game plays by name at a point, with no subject: `prefab`, `roll`, `burst`, `sound`, `shake`, a `label` with a font, and a `counter` or `flag` with `target: game`.

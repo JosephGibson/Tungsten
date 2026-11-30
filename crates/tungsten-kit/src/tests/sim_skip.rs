@@ -1,0 +1,283 @@
+//! The skip as kit tests (redo 8.9).
+
+use super::*;
+use serde_json::{Value, json};
+use tungsten_core::{
+    CommandBuffer, DataRef, DataRegistry, Plugin, Schedule, Stage, Time, Transform, Vec2,
+};
+
+use crate::damage::effects::{Effect, EffectRequest, EffectsPlugin};
+use crate::foundation::spans::Motion;
+use crate::foundation::stats::{StatBoundsList, StatId, Stats, StatsPlugin};
+use crate::foundation::tags::TagsPlugin;
+use crate::sim::{Calendar, SimPlugin, Space, SpaceShape, SpacesPlugin};
+
+const STEP: f32 = 1.0 / 60.0;
+const HOUR: u64 = 3_600_000;
+const MINUTE: u64 = 60_000;
+
+/// A World with tags, stats, effects, the sim and the spaces, a world
+/// minute a step on a calendar of a constant 4 °C; needs that fall by a
+/// rate, rest rising to a `wake` band at 1, and a space's temperature
+/// approaching its target.
+fn rig() -> (World, Schedule) {
+    let mut world = World::new();
+    world.insert_resource(Time::new());
+    world.insert_resource(CommandBuffer::new());
+    let mut schedule = Schedule::new();
+    TagsPlugin::new()
+        .with_tags(["status.hungry", "status.rested", "status.fed", "fire.lit"])
+        .build(&mut schedule, &mut world);
+    StatsPlugin::new().build(&mut schedule, &mut world);
+    EffectsPlugin.build(&mut schedule, &mut world);
+    SimPlugin::new()
+        .with_calendar("days")
+        .build(&mut schedule, &mut world);
+    SpacesPlugin.build(&mut schedule, &mut world);
+    schedule.resolve().unwrap();
+    let calendar: Calendar = serde_json::from_value(json!({
+        "ratio": 3600, "seasons": [{ "name": "winter", "days": 30, "mean": 4 }]
+    }))
+    .unwrap();
+    let list: StatBoundsList = serde_json::from_value(json!({
+        "food": { "min": 0, "max": 1, "rate": "food_rate", "bands": [{ "below": 0.3, "grant": ["status.hungry"] }] },
+        "food_rate": { "min": -10, "max": 10 },
+        "rest": { "min": 0, "max": 1, "rate": "rest_rate", "bands": [{ "above": 1, "grant": ["status.rested"], "interrupt": "wake" }] },
+        "rest_rate": { "min": -10, "max": 10 },
+        "temperature": { "min": -50, "max": 80, "approach": { "target": "temperature_target", "rate": "exchange" } },
+        "temperature_target": { "min": -50, "max": 80, "from": { "space": "temperature" } },
+        "exchange": { "min": 0, "max": 10 },
+        "felt": { "min": -50, "max": 80, "from": { "space": "temperature" } }
+    }))
+    .unwrap();
+    let data = world.resource_mut::<DataRegistry>();
+    data.insert("days", calendar);
+    data.insert("needs", list);
+    let fed: Effect = serde_json::from_value(json!({ "grant": ["status.fed"], "modifiers": [{ "stat": "food_rate", "modifier": { "add": 1 } }] })).unwrap();
+    world.resource_mut::<DataRegistry>().insert("fed", fed);
+    (world, schedule)
+}
+
+fn step(world: &mut World, schedule: &mut Schedule) {
+    world.resource_mut::<Time>().advance_frame(STEP);
+    schedule.run_stage(Stage::FixedUpdate, world, |_, _| {});
+    let mut commands = world.remove_resource::<CommandBuffer>().unwrap();
+    world.flush_reusing(&mut commands);
+    world.insert_resource(commands);
+    world.flush_events();
+}
+
+fn now(world: &World) -> u64 {
+    world.resource::<SimClock>().now()
+}
+
+/// A holder of `pairs`, each bounded 0 to 1 but its rates.
+fn holder(world: &mut World, pairs: &[(&str, f32)]) -> Entity {
+    let mut stats = Stats::new();
+    for &(name, value) in pairs {
+        stats = stats.with(name, value);
+        stats = if name.ends_with("_rate") {
+            stats.with_bounds(name, -10.0, 10.0)
+        } else {
+            stats.with_bounds(name, 0.0, 1.0)
+        };
+    }
+    world.spawn_with((
+        stats,
+        Tags::new([] as [&str; 0]),
+        SimState::new().with_phase(0.0),
+    ))
+}
+
+fn value(world: &World, entity: Entity, stat: &str) -> f64 {
+    world
+        .get::<SimState>(entity)
+        .unwrap()
+        .value(stat, now(world))
+        .unwrap()
+}
+
+fn skipped(world: &World) -> Vec<Skipped> {
+    world
+        .resource::<EventQueue<Skipped>>()
+        .iter()
+        .copied()
+        .collect()
+}
+
+#[test]
+fn a_skip_advances_every_holder_to_its_end_and_reports_it() {
+    let (mut world, mut schedule) = rig();
+    let a = holder(&mut world, &[("food", 1.0), ("food_rate", -0.1)]);
+    let b = holder(&mut world, &[("rest", 0.0), ("rest_rate", 0.05)]);
+    step(&mut world, &mut schedule);
+    let start = now(&world);
+    let done = skip(&mut world, start + 3 * HOUR, &[]).unwrap();
+    assert_eq!(
+        done,
+        Skipped {
+            reached: start + 3 * HOUR,
+            reason: SkipReason::Until
+        }
+    );
+    assert_eq!(
+        now(&world),
+        start + 3 * HOUR,
+        "the clock reads the time reached"
+    );
+    // The rates are `f32`'s: 0.1 an hour off by about 1.5e-9.
+    assert!((value(&world, a, "food") - 0.7).abs() < 1e-6);
+    assert!((value(&world, b, "rest") - 0.15).abs() < 1e-6);
+    assert_eq!(skipped(&world), [done]);
+    // Each holder stands at the end: no event left before it.
+    for entity in [a, b] {
+        let state = world.get::<SimState>(entity).unwrap();
+        assert!(state.due().is_none_or(|due| due > now(&world)));
+    }
+    // Live play goes on from the time reached.
+    step(&mut world, &mut schedule);
+    assert_eq!(now(&world), start + 3 * HOUR + MINUTE);
+}
+
+#[test]
+fn a_watched_wake_ends_the_skip_at_its_time_for_every_holder() {
+    let (mut world, mut schedule) = rig();
+    // Rest at 0.5 rising 0.1 an hour wakes at 5:00; another, unwatched,
+    // at 2:00.
+    let sleeper = holder(&mut world, &[("rest", 0.5), ("rest_rate", 0.1)]);
+    let napper = holder(&mut world, &[("rest", 0.8), ("rest_rate", 0.1)]);
+    let eater = holder(&mut world, &[("food", 1.0), ("food_rate", -0.1)]);
+    step(&mut world, &mut schedule);
+    let done = skip(&mut world, 12 * HOUR, &[sleeper]).unwrap();
+    assert_eq!(done.reason, SkipReason::Wake(sleeper));
+    assert_eq!(done.reached, 5 * HOUR, "the watched wake, not the napper's");
+    assert_eq!(now(&world), 5 * HOUR);
+    assert!(world.get::<Tags>(sleeper).unwrap().has("status.rested"));
+    assert!(world.get::<Tags>(napper).unwrap().has("status.rested"));
+    // Every holder at the wake's time: the eater too.
+    assert!((value(&world, eater, "food") - 0.5).abs() < 1e-6);
+    assert_eq!(
+        world
+            .get::<SimState>(eater)
+            .unwrap()
+            .due()
+            .map(|due| due > 5 * HOUR),
+        Some(true)
+    );
+    // Watching no one runs to the end.
+    let done = skip(&mut world, 9 * HOUR, &[]).unwrap();
+    assert_eq!((done.reached, done.reason), (9 * HOUR, SkipReason::Until));
+}
+
+#[test]
+fn a_skip_processes_pending_changes_first_and_refuses_a_past_time() {
+    let (mut world, mut schedule) = rig();
+    assert_eq!(skip(&mut world, HOUR, &[]), Err(SkipError::NoClock));
+    let eater = holder(&mut world, &[("food", 0.5), ("food_rate", -0.1)]);
+    step(&mut world, &mut schedule);
+    step(&mut world, &mut schedule);
+    let start = now(&world);
+    assert_eq!(start, MINUTE);
+    // A change marked now applies now, before the skip's first event.
+    EffectRequest::new(eater, DataRef::by_id("fed")).apply(&mut world);
+    skip(&mut world, start + HOUR, &[]).unwrap();
+    let span = *world
+        .get::<SimState>(eater)
+        .unwrap()
+        .span_of(StatId::of("food"))
+        .unwrap();
+    let food_at_start: f64 = 0.5 - 0.1 / 60.0;
+    let expected = (food_at_start + 0.9).min(1.0);
+    assert!(
+        (span.value_at(start + HOUR) - expected).abs() < 1e-12,
+        "{span:?}"
+    );
+    // A time not after now is refused, changing nothing.
+    let at = now(&world);
+    assert_eq!(
+        skip(&mut world, at, &[]),
+        Err(SkipError::NotAhead { now: at, until: at })
+    );
+    assert_eq!(
+        skip(&mut world, at - 1, &[]),
+        Err(SkipError::NotAhead {
+            now: at,
+            until: at - 1
+        })
+    );
+    assert_eq!(now(&world), at);
+}
+
+/// A shack at 20 °C exchanging 2 an hour toward the outdoors' 4, with two
+/// occupants reading it, one of them waking at rest 1.
+fn shack_night(world: &mut World) -> (Entity, Entity, Entity) {
+    let shack = world.spawn_with((
+        Space::new(SpaceShape::Rect([0.0, 0.0, 100.0, 100.0])),
+        Stats::new()
+            .with("temperature", 20.0)
+            .with_bounds("temperature", -50.0, 80.0)
+            .with("temperature_target", 0.0)
+            .with_bounds("temperature_target", -50.0, 80.0)
+            .with("exchange", 2.0)
+            .with_bounds("exchange", 0.0, 10.0),
+        Tags::new([] as [&str; 0]),
+        SimState::new().with_phase(0.0),
+    ));
+    let occupant = |world: &mut World, x: f32, rest: f32| {
+        world.spawn_with((
+            Transform::from_position(Vec2::new(x, 10.0)),
+            Stats::new()
+                .with("felt", 0.0)
+                .with_bounds("felt", -50.0, 80.0)
+                .with("rest", rest)
+                .with_bounds("rest", 0.0, 1.0)
+                .with("rest_rate", 0.1)
+                .with_bounds("rest_rate", -10.0, 10.0),
+            Tags::new([] as [&str; 0]),
+            SimState::new().with_phase(0.0),
+        ))
+    };
+    let sleeper = occupant(world, 10.0, 0.5);
+    let reader = occupant(world, 20.0, 0.0);
+    (shack, sleeper, reader)
+}
+
+#[test]
+fn an_unwatched_occupant_of_a_watched_holders_space_ends_where_a_live_run_does() {
+    // The sleeper wakes at 5:00, a whole step: the live run stops there.
+    let (mut skipped_world, mut schedule) = rig();
+    let (shack, sleeper, reader) = shack_night(&mut skipped_world);
+    step(&mut skipped_world, &mut schedule);
+    step(&mut skipped_world, &mut schedule);
+    let done = skip(&mut skipped_world, 12 * HOUR, &[sleeper]).unwrap();
+    assert_eq!(done.reached, 5 * HOUR);
+    let (mut live, mut schedule) = rig();
+    let (live_shack, _, live_reader) = shack_night(&mut live);
+    while now(&live) < 5 * HOUR {
+        step(&mut live, &mut schedule);
+    }
+    let span = |world: &World, entity: Entity, stat: &str| {
+        *world
+            .get::<SimState>(entity)
+            .unwrap()
+            .span_of(StatId::of(stat))
+            .unwrap()
+    };
+    assert_eq!(
+        span(&skipped_world, reader, "felt"),
+        span(&live, live_reader, "felt")
+    );
+    assert_eq!(
+        span(&skipped_world, shack, "temperature"),
+        span(&live, live_shack, "temperature")
+    );
+    assert!(matches!(
+        span(&skipped_world, reader, "felt").motion,
+        Motion::Rate(_)
+    ));
+    assert_eq!(
+        skipped_world.get::<Stats>(reader).unwrap(),
+        live.get::<Stats>(live_reader).unwrap()
+    );
+    let _ = Value::Null;
+}

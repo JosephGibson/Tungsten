@@ -9,9 +9,10 @@
 use glam::Vec2;
 use tungsten_core::text::TextNodeStore as _;
 use tungsten_core::ui::{
-    FixedAdvanceMeasure, LayoutStats, PaintList, Rect, UiDebug, UiKey, UiTree, Visibility, WidgetId,
+    FixedAdvanceMeasure, LayoutStats, PaintList, Rect, UiDebug, UiKey, UiReveals, UiRouter, UiTree,
+    Visibility, WidgetId,
 };
-use tungsten_core::{AssetRegistry, KeyCode, MouseButton, ScaleFactor, World};
+use tungsten_core::{AssetRegistry, KeyCode, MouseButton, ScaleFactor, Time, World};
 
 use super::Harness;
 use crate::app::{App, WindowSize};
@@ -156,6 +157,46 @@ impl UiHarness {
         self.harness.input_mut().update_cursor_position(x, y);
     }
 
+    /// Moves the pointer to the centre of where `widget` last painted and is
+    /// hit, as [`Self::click`] does, pressing nothing; the next frame routes
+    /// it, and a tooltip's delay starts.
+    ///
+    /// # Panics
+    ///
+    /// When `widget` has no box: not laid out, collapsed or removed.
+    pub fn hover(&mut self, widget: WidgetId) {
+        let rect = self
+            .tree()
+            .visual_rect(widget)
+            .unwrap_or_else(|| panic!("UiHarness::hover: {widget:?} has no box"));
+        let centre = (rect.min + rect.max) * 0.5 * self.scale();
+        self.pointer_to(centre.x, centre.y);
+    }
+
+    /// Runs frames until `seconds` of the real clock have passed
+    /// ([`Time::real_delta`], the harness's dt), as a tooltip's delay
+    /// counts them (`D-317`), laying the tree out after each; returns the
+    /// frames run, stopping where [`Self::step`] stops or the clock does not
+    /// move.
+    pub fn wait(&mut self, seconds: f32) -> u32 {
+        let (mut passed, mut frames) = (0.0, 0);
+        while passed < seconds {
+            if self.step(1) == 0 {
+                break;
+            }
+            frames += 1;
+            let dt = self
+                .world()
+                .get_resource::<Time>()
+                .map_or(0.0, Time::real_delta);
+            if dt <= 0.0 {
+                break;
+            }
+            passed += dt;
+        }
+        frames
+    }
+
     /// Presses the primary button where the pointer is.
     pub fn pointer_down(&mut self) {
         self.harness.input_mut().mouse_down(MouseButton::Left);
@@ -192,9 +233,49 @@ impl UiHarness {
         self.pointer_up();
     }
 
+    /// Drags `from` onto `to` (`D-317`): the pointer to the centre of
+    /// where `from` last painted, down, a step; past the router's drag
+    /// threshold toward `to`, a step; to `to`'s centre, a step; up, left
+    /// for the next frame to route. A drag source starts its drag on the
+    /// second step and drops on a target with the release.
+    ///
+    /// # Panics
+    ///
+    /// When either widget has no box: not laid out, collapsed or removed.
+    pub fn drag(&mut self, from: WidgetId, to: WidgetId) {
+        let centre = |harness: &Self, widget: WidgetId| {
+            let rect = harness
+                .tree()
+                .visual_rect(widget)
+                .unwrap_or_else(|| panic!("UiHarness::drag: {widget:?} has no box"));
+            (rect.min + rect.max) * 0.5 * harness.scale()
+        };
+        let (start, end) = (centre(self, from), centre(self, to));
+        self.pointer_to(start.x, start.y);
+        self.pointer_down();
+        self.step(1);
+        let threshold = self
+            .harness
+            .world()
+            .get_resource::<UiRouter>()
+            .map_or(4.0, |router| router.settings().drag_threshold);
+        let toward = (end - start).normalize_or(Vec2::X);
+        let past = start + toward * (threshold + 1.0) * self.scale();
+        self.pointer_to(past.x, past.y);
+        self.step(1);
+        self.pointer_to(end.x, end.y);
+        self.step(1);
+        self.pointer_up();
+    }
+
     /// Presses `key`, as a key event would between redraws.
     pub fn key_down(&mut self, key: KeyCode) {
         self.harness.input_mut().key_down(key);
+    }
+
+    /// Types `text`, as [`Harness::type_text`] does.
+    pub fn type_text(&mut self, text: &str) {
+        self.harness.type_text(text);
     }
 
     /// Releases `key`.
@@ -445,8 +526,9 @@ impl UiHarness {
     }
 
     /// Paints the tree now, at scale 1 with the world's `UiDebug` flags and
-    /// sprite registry, as the app's extract paints it (M46). Clears the
-    /// tree's paint-dirty flag.
+    /// sprite registry, as the app's extract paints it (M46), the world's
+    /// `UiReveals` counts written after it (redo 8.1). Clears the tree's
+    /// paint-dirty flag.
     ///
     /// # Panics
     ///
@@ -461,6 +543,9 @@ impl UiHarness {
         let sprites = world.get_resource::<AssetRegistry>().unwrap_or(&empty);
         let mut list = PaintList::default();
         tree.paint(1.0, &debug, sprites, &mut list);
+        if let Some(reveals) = world.get_resource::<UiReveals>() {
+            reveals.write(&tree, &mut list);
+        }
         world.insert_resource(tree);
         list
     }

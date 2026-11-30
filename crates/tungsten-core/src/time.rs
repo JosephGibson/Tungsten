@@ -5,9 +5,10 @@
 //! clock takes the dt the loop gives it: elapsed wall time capped at 0.1 s
 //! (`D-088`), 1/60 s in smoke runs, or the test harness's dt as given
 //! (`D-110`). The game clock is the real dt times the [scale](Time::scale),
-//! zero while [paused](Time::is_paused), [held](Time::is_held) or
-//! [editing](Time::is_editing): the game's pause, the state stack's hold
-//! and the level editor's stop, kept apart so none undoes another. Systems
+//! zero while [paused](Time::is_paused), [held](Time::is_held),
+//! [editing](Time::is_editing) or [loading](Time::is_loading): the game's
+//! pause, the state stack's hold, the level editor's stop and a room
+//! change's load, kept apart so none undoes another. Systems
 //! read [`Time::delta`];
 //! anything that must run over a pause, such as a screen transition, reads
 //! [`Time::real_delta`].
@@ -30,19 +31,21 @@
 //! with whichever clock its owner picks; there is no timer system.
 
 /// What stops the game clock: the game's pause, the state stack's hold
-/// (redo 7.17) and the level editor's stop (redo 7.12), kept apart so none
-/// undoes another.
+/// (redo 7.17), the level editor's stop (redo 7.12) and a room change's
+/// load (8.1's third plan), kept apart so none undoes another.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[allow(clippy::struct_excessive_bools)] // Four independent stops, none a state machine.
 struct ClockStop {
     paused: bool,
     held: bool,
     editing: bool,
+    loading: bool,
 }
 
 impl ClockStop {
-    /// Whether any of the three stops the clock.
+    /// Whether any of the four stops the clock.
     fn any(self) -> bool {
-        self.paused || self.held || self.editing
+        self.paused || self.held || self.editing || self.loading
     }
 }
 
@@ -293,6 +296,20 @@ impl Time {
     #[must_use]
     pub fn is_editing(&self) -> bool {
         self.stop.editing
+    }
+
+    /// Stops the game clock, or lets it go, from the next frame on, while a
+    /// room change loads behind its fade (8.1's third plan): a stop of its
+    /// own beside the game's pause, the stack's hold and the editor's, so a
+    /// change neither undoes nor is undone by them.
+    pub fn set_loading(&mut self, loading: bool) {
+        self.stop.loading = loading;
+    }
+
+    /// Whether a room change's load stops the game clock.
+    #[must_use]
+    pub fn is_loading(&self) -> bool {
+        self.stop.loading
     }
 
     /// The fixed step in game seconds: 1/60 s, the smoke pin, unless set.

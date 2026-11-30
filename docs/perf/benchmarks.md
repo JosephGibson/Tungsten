@@ -6,7 +6,7 @@ The rows `just perf` measures (`D-078` as redo 7.3 amends it), each owning one c
 just perf list                                   # every row, its kind and repeats
 just perf run ecs                                # one capture
 just perf sitting --quick                        # the working tree against the last tag, CPU rows, informational
-cargo run -p example-02-bench                    # physics at `default`, interactive; Tab cycles the thirteen benchmarks
+cargo run -p example-02-bench                    # physics at `default`, interactive; Tab cycles the seventeen benchmarks
 TUNGSTEN_BENCH=gpu TUNGSTEN_BENCH_PRESET=min cargo run -p example-02-bench
 ```
 
@@ -14,7 +14,7 @@ TUNGSTEN_BENCH=gpu TUNGSTEN_BENCH_PRESET=min cargo run -p example-02-bench
 
 ## Harness
 
-- **Two kinds of row.** The thirteen benchmarks of `examples/02_bench/` (package `example-02-bench`) run one per launch, selected by `TUNGSTEN_BENCH` and `TUNGSTEN_BENCH_PRESET` and captured under `TUNGSTEN_SMOKE_FRAMES`, which pins dt to 1/60 s. The game rows run a game's own build in script mode (`D-225`) on an inline script the registry holds: setup steps, then the warm-up and the window, ending on the row's asserts; script mode pins dt too.
+- **Two kinds of row.** The seventeen benchmarks of `examples/02_bench/` (package `example-02-bench`) run one per launch, selected by `TUNGSTEN_BENCH` and `TUNGSTEN_BENCH_PRESET` and captured under `TUNGSTEN_SMOKE_FRAMES`, which pins dt to 1/60 s. The game rows run a game's own build in script mode (`D-225`) on an inline script the registry holds: setup steps, then the warm-up and the window, ending on the row's asserts; script mode pins dt too.
 - **The bench binary.** `main.rs` resolves the configuration (`knobs.rs`: preset, then scale, then overrides, then validation) and builds the app through `bench_app`, which the counter guards build alike. `TUNGSTEN_BENCH_DESCRIBE=1` prints every benchmark's knobs and presets as JSON and `=config` the resolved configuration, before a window opens. `TUNGSTEN_OVERLAYS_ON=physics,systems,inspector` enables overlays. In an interactive run Tab relaunches the binary on the next benchmark, keeping the preset when it has it.
 - **Determinism.** Every random choice comes from `Pcg32::seeded(seed)` and dt is pinned, so one build replays one workload. No rendered text depends on wall-clock time. A capture's runs share a digest over the window's `physics:` and `bench:` lines.
 - **Assets.** `gen.rs` generates every bench texture under `bench_` IDs through a `TextureSink`: the renderer uploads them, and the counter guards' headless sink hands out the harness's handles and uploads nothing, so both register the same sprites, pages and batch keys. The bench's only asset files are `examples/02_bench/assets/manifest.json` and the `bench_heavy` shader and material it lists, which `gpu` loads after the root manifest; `boot` writes its own, seeded, under `target/bench-boot/`.
@@ -122,8 +122,8 @@ Own the render path: the default extract, encode, text shaping and every GPU pas
 | `bloom_mips` | 6 | 1–8 | | |
 | `resolution` | 1920x1080 | up to 3840x2160 | | |
 
-- **Presets:** `min`; `default` (the `gpu` row); `throughput` (the `gpu-throughput` row: 400,000 unlit 8 px sprites in one batch, nothing else); `visual`, which `just visual` compares with `examples/02_bench/tests/fixtures/gpu-visual.png`.
-- **Owned:** `gpu`: the scene pass (`gpu.scene`) and `render_span` p50/p95; `post0_bloom_threshold`, `post0_bloom_composite`, `post1_vignette`, `smaa_edges`, `smaa_blend_weights`, `smaa_neighborhood` and `text` at p50; `extract` and `render_encode` p50/p95. `gpu-throughput`: `extract` and `render_encode` p50/p95.
+- **Presets:** `min`; `default` (the `gpu` row); `throughput` (the `gpu-throughput` row: 400,000 unlit 8 px sprites in one batch, nothing else); `visual`, which `just visual` compares with `examples/02_bench/tests/fixtures/gpu-visual.png`; `cones` (the `gpu-cones` row, 8.1's third plan): the default's knobs, its sixteen moving lights cones of the same radius and colour, each beam 1.2 rad wide, facing its own way and turning at its own rate through its `Transform`. The switch is the preset's, not a knob, so the other rows' knobs, which a capture's workload holds, stay as the last tag's.
+- **Owned:** `gpu`: the scene pass (`gpu.scene`) and `render_span` p50/p95; `post0_bloom_threshold`, `post0_bloom_composite`, `post1_vignette`, `smaa_edges`, `smaa_blend_weights`, `smaa_neighborhood` and `text` at p50; `extract` and `render_encode` p50/p95. `gpu-throughput`: `extract` and `render_encode` p50/p95. `gpu-cones`: `gpu.scene` and `gpu.render_span` p50/p95; its first capture is functional only (`D-226`).
 - **Guards:** none. A GPU run needs 95 % of its window sampled on an adapter with timestamp queries.
 - **GPU counters** (`just perf counters`): both rows pin `draw_calls`, `upload_bytes`, `text_renders` and `sprite_batches`.
 - **`gpu-throughput`'s `extract` is half stall** (7.14's gate, 2026-11-21). The stage reads about 12 ms a frame (mean 11.890, p50 11.984 of a 13.662 ms `total` over the 0.118 release sitting's ten runs, `perf-runs/20261121T011258Z-sitting/`), but a run's first frame, with no GPU frame in flight, reads 5.5–6.7 ms and the second 12.2–12.9, the GPU's scene pass being 9.45 ms p50. In 9 of those 3,000 window frames the stall sat on the encode's copy of the same 19,200,128 instance bytes instead (6.17–7.11 ms against its 1.33 p50) with the frame's `total` unchanged: it follows the integrated GPU's pass onto whichever stage writes memory under it. With the fill cut to a quarter (`sprite_px=4`, the same 400,000 sprites) the extract's p50 reads 6.67–6.71 ms against 11.86–11.96, 0.56–0.57 of the row's, in three pairs on a quiet machine (`fill_cut.py` in `perf-runs/20261121-cpu-pass-plan/tools/`, `perf-runs/714-cpu-pass/step-1/fill-cut.log`). The ratio shows the reading follows the fill, not where the extract's own floor is, so the stage's reading is not a quantity a CPU fix can halve: 7.14's C6 is judged on a reading taken with the GPU idle.
@@ -319,6 +319,80 @@ Owns `physics_step` over a dense pile's sleep, wake and blasts, with no game sys
 - **Guards:** `bench.bodies constant` and `bench.escaped <= 0`.
 - **Reference machine**, 2026-11-24, after the CPU threads pass (the same close sitting, `perf-runs/20261124T233225Z-sitting/`): `physics_step` p50 14.12 → 12.21 and 14.14 → 12.21 ms, p95 21.96 → 18.44 and 21.94 → 18.40, p99 25.23 → 21.01 and 25.07 → 20.99; `update` p95 22.03 → 18.51 and 22.01 → 18.49. By the pass's batches, each step against the last on kept binaries: the pair loop consuming the narrow phase as it runs −1.61 ms p50, a repair's walks and removal on the pool −0.39 p50 and −1.54 p95. At one worker every owned metric `unchanged` (`perf-runs/20261125T000810Z-sitting/`). A profile-guided build read `physics_step` 1.5 % slower (the levers' PGO line).
 
+## `story`
+
+Owns the story systems over a field of NPCs (8.1's first plan): `interact` (each walker's focus among the interactables in reach, and its presses), `interact_prompt` (a world label over each focus), `say_tick` (the live barks) and `quest_tick` (each holder's active stages, their objectives and their rewards). Warm-up 60 frames. Module: `story.rs`.
+
+- **Field.** `npcs` interactables on a square grid 48 px apart, each offered while `{ "all": [{ "not": { "flag": "hushed" } }, { "counter": { "name": "visits", "max": 1000000 } }] }` holds, its `interacted` cue barking "Evening." with `say`, adding a `visits` and adding to the game's `talks`. `walkers` interactors walk seeded closed paths, a sine on each axis, over the grid's full rows, so each always has an interactable within its 48 px reach and its focus moves every few frames; each presses its `interact` slot every `period` frames, staggered, the bench writing its `Intent` in `Phase::Intent` before `interact`. `holders` entities hold `quests` quests of sixteen stages each, stage `i` of quest `q` complete once `talks` reaches `quests × i + q + 1` and paying its holder one `earned`, the holders starting at stages 0 to 3 in turn; a default run's 360 frames reach about 96 talks, under the 128 that would finish every quest. The kit's counters, cues, interact, say and quests plugins run in the app's schedule with their phases (no `KitPlugins::set()`); the lean view draws the walkers and the interactables, and the prompts and barks draw as world labels.
+
+| Knob | Default | Range | Scales | Notes |
+| --- | --- | --- | --- | --- |
+| `walkers` | 8 | 1–64 | yes | Interactors on seeded closed paths through the field |
+| `npcs` | 400 | 1–20,000 | yes | Interactables on a square grid 48 px apart, each with a `when` |
+| `holders` | 64 | 1–4,096 | yes | Entities holding `quests` quests each |
+| `quests` | 8 | 1–32 | | Quests a holder holds, sixteen stages each |
+| `period` | 30 | 1–600 | | Frames between a walker's presses |
+
+- **Presets:** `min` (2 walkers, 40 interactables, 8 holders of 4 quests) and `default`.
+- **Counters:** `bench:` `walkers`, `focused` (the walkers with a focus), `npcs`, `holders`, `barks` (the live ones), `talks` (the game's) and `stages` (completed so far: every holder's `earned`), read from the frame's final state.
+- **Owned:** `system.interact`, `system.interact_prompt`, `system.say_tick`, `system.quest_tick` and `stage.update` p50/p95.
+- **Guards:** `bench.focused constant` (every walker focused), `bench.barks <= 64` (the barks' cap) and `bench.stages >= 300`, its first valid reading, 384, rounded down to a hundred.
+
+## `items`
+
+Owns the items over swapping holders and a field of ground items (8.1's second plan): `pickup_tick` (each collector's sweep over the ground items, each taken whole into its bag), `ground_item_labels` (a world label over each ground item in its rarity's style), `effect_tick` and `stats_apply` (the equipment statuses each swap ends and applies, and the stats their lines move). Warm-up 60 frames. Module: `items.rs`.
+
+- **Workload.** `holders` inventories of 24 cells and four worn slots (`hood`, `charm`, `ring`, `belt`), each wearing one of its slot kind's two bases with its spare in the bag; every `period` frames each holder, staggered, swaps its next slot's worn item for its spare through `move_item` in the bench's own system in `Phase::Intent`, one equipment status ended and one applied, their `warmth` and `luck` lines moving between them. `ground` labelled flasks lie on a square grid 24 px apart; `collectors` walk seeded closed paths over it, a sine on each axis, each with a bag of four cells, the pickup's tag and a hurtbox, and every unit a bag took is dropped back a unit at a time by `drop_item` at the next frame's start, in `PreUpdate` before the fixed steps, so the ground and the bags keep every unit and each frame labels as many ground items however many steps it runs (a collected flask lies, labelled, until the frame's command flush). The kit's tags, stats, counters, cues, effects, abilities, hit, pickup and items plugins run in the app's schedule with their phases (no `KitPlugins::set()`); the lean view draws the collectors and the grid's flasks, and the labels draw as world labels.
+
+| Knob | Default | Range | Scales | Notes |
+| --- | --- | --- | --- | --- |
+| `holders` | 64 | 1–4,096 | yes | Inventories of 24 cells and 4 worn slots, each slot's spare in the bag |
+| `ground` | 400 | 1–20,000 | yes | Labelled ground items on a square grid 24 px apart |
+| `collectors` | 8 | 1–64 | yes | Collectors on seeded closed paths over the ground |
+| `period` | 10 | 1–600 | | Frames between a holder's swaps |
+
+- **Presets:** `min` (2 holders, 20 ground items, 1 collector) and `default`.
+- **Counters:** `bench:` `holders`, `worn` (the items worn), `swaps` (so far), `ground` (the ground items), `labels` (pushed by the frame), `collectors`, `held` (the units the bags hold) and `taken` (the units dropped back so far), read from the frame's final state.
+- **Owned:** `system.pickup_tick`, `system.ground_item_labels`, `system.effect_tick`, `system.stats_apply` and `stage.update` p50/p95.
+- **Guards:** `bench.worn constant` (every slot worn), `bench.swaps >= 300` and `bench.taken >= 80`, their first valid readings, 384 and 81, rounded down, and `bench.labels constant` (every ground item labelled).
+
+## `areas`
+
+Owns room changes behind the areas driver (8.1's third plan): `areas_travel` unloading the room a traveller leaves into kept records, its residents taken out whole as rows, spawning the other in slices and entering it, its residents put back. Warm-up 60 frames. Module: `areas.rs`.
+
+- **Rooms.** Two built in code (`World::insert_room`), `east` and `west`, each `objects` objects 24 px apart on a grid of forty columns, a static body from a prefab registered in code, drawn by the lean view through the driver's bundle; each with a `door` and a `square`. `residents` residents of a code-built `residents` entry keep two day schedules, half in each room by day, so each room's load promotes half of them and its unload demotes them. A calendar at ratio 1 from 10:00 keeps every block for the run. The physics plugin builds into a schedule the app never runs, as `rooms`'s does.
+- **Travel.** The first frame enters `east` with `tungsten::areas::start`, once the clock has started, and spawns the traveller, global and unsaved; `period` frames after each change completes, it travels to the other room's door with fades of 0. A change slices by `slice_ms` wall-clock milliseconds, or by `slice_objects` objects when set, which the guard sets so its frames are the same on every machine.
+
+| Knob | Default | Range | Scales | Notes |
+| --- | --- | --- | --- | --- |
+| `objects` | 1,000 | 1–20,000 | yes | Objects in each room, a static body each |
+| `residents` | 12 | 0–64 | | Residents on schedules across the two rooms |
+| `period` | 30 | 1–600 | | Frames from a change's end to the next travel |
+| `slice_ms` | 4.0 | 0.1–100 | | Wall-clock ms of whole objects a change's frame spawns |
+| `slice_objects` | 0 | 0–100,000 | | Objects a change's frame spawns; 0 slices by `slice_ms` |
+
+- **Presets:** `min` (100 objects a room, sliced 25 objects a frame) and `default`.
+- **Counters:** `bench:` `since_change` (frames since the last change completed), `residents` (live plus rows), `changes` (completed so far) and `changing`, read from the frame's final state.
+- **Owned:** `system.areas_travel` p50, p95 and p99 and `stage.update` p99: a change's unload, slice and entry frames are about a tenth of the window, so its worst frames sit in the p99, and `update`, the `frame:` line's field for every schedule stage, holds the driver's `PreUpdate`; its first capture is functional only (`D-226`).
+- **Guards:** `bench.since_change <= 120` (well past a change's own frames on a slow machine, so it fails only once travel stops completing) and `bench.residents constant`.
+
+## `cutscene`
+
+Owns a cutscene on the game clock (8.1's third plan): `cutscene_tick` applying its steps and writing its pan, fades and changes, and `cutscene_move` writing its moves' points. Warm-up 60 frames. Module: `cutscene.rs`.
+
+- **Loop.** `actors` puppets on a grid 64 px apart, each tagged by its index. The cutscene `loop` pans its scripted rig across them, moves every actor out on an eased move of `move` seconds, fades the screen half way, runs a two-line talk the bench advances every `advance` frames, waits for every move, moves them back, fades in and pans home; the bench plays it again in the frame it ends, after the tick, so one always runs. The kit's dialogue and cutscene plugins run in the app's schedule with their phases (no `KitPlugins::set()`); the lean view draws the actors.
+
+| Knob | Default | Range | Scales | Notes |
+| --- | --- | --- | --- | --- |
+| `actors` | 64 | 1–120 | yes | Puppets the cutscene moves, out and back; a loop holds `2 × actors + 7` steps |
+| `move` | 1.0 | 0.1–10 | | Game seconds a move takes |
+| `advance` | 20 | 1–600 | | Frames between the bench's advances of the talk |
+
+- **Presets:** `min` (8 actors, 0.25 s moves, an advance every 10 frames) and `default`.
+- **Counters:** `bench:` `actors`, `steps` (the running cutscene's steps), `loops` (played so far) and `talking`.
+- **Owned:** `system.cutscene_tick` p50/p95 and `stage.update` p95, the fixed steps' frame among every stage's; its first capture is functional only (`D-226`).
+- **Guards:** `bench.steps constant` (a loop runs every frame).
+
 ## `e01-pit`
 
 Example 01's heaviest frame: the full ball pit under the rope bridge with six enemies awake about the player (`features/run/pit.rs`). The script: `start_run` at frame 2, `fill_pit` to 12,000 balls at 30, `wake_foes` at 630, then 180 warm-up frames (warm-up 810 in all) and 300 measured; it ends asserting the `pit` probe (`balls` = 12,000, `foes_alive` = 6, `foes_awake` ≥ 5). 1920×1080, CPU, five repeats.
@@ -446,6 +520,11 @@ Ordinary tests that pin what a frame does, so a change that adds work fails `jus
 | `blast` | `guards_blast` | `blast` at `min` | `Body` count = `bodies`, one map; before window frame 20 no body awake and no collision event; at 20 the blast reaching bodies and leaving no sleeper, then a blast every `period` frames; each window frame no body out of the bin; instances = bodies in view plus visible art tiles |
 | `saves` | `guards_saves` | `saves` at `min` | records = `objects` + 1 + `spawns`; view instances |
 | `spread` | `guards_spread` | `spread` at `min` | the receivers tagged and every one lit; each window frame every one burning, chemistry's queue at most one entry a receiver, nothing dropped; view instances |
+| `story` | `guards_story` | `story` at `min` | the walkers, interactables and holders spawned; each window frame every walker focused and at most 64 barks; by the window's end barks, talks and completed stages; view instances |
+| `items` | `guards_items` | `items` at `min` | every slot worn, the ground and the counters; each window frame every slot still worn, every unit on the ground or in a collector's bag and as many labels as ground items; by the window's end swaps and units taken; view instances |
+| `areas` | `guards_areas` | `areas` at `min`, sliced by `slice_objects` | the two rooms registered; each window frame every resident live or a row and a change completed within 120 frames of the last; by the window's end two changes completed; view instances |
+| `cutscene` | `guards_cutscene` | `cutscene` at `min` | the actors spawned; each window frame the loop running; by the window's end a loop played again; view instances |
+| `gpu-cones` | `guards_gpu_cones` | `gpu` at `cones`, scale 0.05 | as `gpu`, every moving light a cone |
 | `rooms` | `guards_rooms` | `rooms` at `min` | `RigidBody` count = `bodies`, one map; each window frame `moves` bodies spawned again and `paints` cells written in place; instances = bodies in view plus visible art tiles |
 | `generate` | `guards_generate` | `generate` at `min` | the template and the generator registered; each window frame `rooms` rooms generated and spawned, `rooms` × (`objects` + 1) entities, `rooms` removed; instances = bodies in view plus visible art tiles; after the frames, `the_generate_row_keeps_only_the_live_runs_rooms_and_areas` finds the template and the live run's rooms alone, the other prefix's areas neither loaded nor kept |
 | `boot` | `guards_boot` | `boot` at `min`, its assets' load run by `LoadPlan::run_headless`, no frame stepped | the plan's units = `bench.units`; every sound the manifests name loaded, no sprite packed (the reading is the load's: its sprite batches read 0, and its bytes, which carry the checkout's canonical path, are not pinned) |

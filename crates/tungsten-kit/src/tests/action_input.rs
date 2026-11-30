@@ -320,3 +320,67 @@ fn an_intent_read_from_data_is_clamped_and_its_slots_sorted() {
     .unwrap_err();
     assert!(error.to_string().contains("named twice"), "{error}");
 }
+
+// 8.1's third plan: a cutscene's lock.
+
+#[test]
+fn a_lock_entered_while_moving_and_holding_a_slot_stops_both() {
+    use crate::story::cutscene::{Cutscene, CutscenePlugin};
+    use tungsten_core::DataRegistry;
+
+    let mut world = World::new();
+    world.insert_resource(actions());
+    world.insert_resource(InputState::new());
+    world.insert_resource(Time::new());
+    let mut schedule = Schedule::new();
+    ActionInputPlugin.build(&mut schedule, &mut world);
+    CutscenePlugin.build(&mut schedule, &mut world);
+    schedule.resolve().unwrap();
+    let hold: Cutscene = serde_json::from_value(json!({ "steps": [{ "wait": 0.1 }] })).unwrap();
+    world.resource_mut::<DataRegistry>().insert("hold", hold);
+    let hero = world.spawn_with((full(), Intent::default()));
+    {
+        let input = world.resource_mut::<InputState>();
+        input.key_down(KeyCode::ArrowRight);
+        input.key_down(KeyCode::KeyW);
+        input.key_down(KeyCode::Space);
+    }
+    step(&mut world, &mut schedule);
+    assert!(world.get::<Intent>(hero).unwrap().pressed("jump"));
+    // The next frame: held, no longer just pressed.
+    world.resource_mut::<InputState>().begin_frame();
+    step(&mut world, &mut schedule);
+    let intent = world.get::<Intent>(hero).unwrap().clone();
+    assert_eq!(intent.movement(), Vec2::X);
+    assert_eq!(intent.aim(), Some(Vec2::NEG_Y));
+    assert!(
+        intent.held("jump") && !intent.pressed("jump"),
+        "held from the step before"
+    );
+
+    assert!(crate::cutscene::play(&mut world, "hold", None, None));
+    step(&mut world, &mut schedule);
+    let intent = world.get::<Intent>(hero).unwrap();
+    assert_eq!(intent.movement(), Vec2::ZERO, "the keys still down");
+    assert_eq!(intent.aim(), None);
+    assert!(
+        !intent.held("jump") && !intent.pressed("jump"),
+        "the slot released"
+    );
+    // Nothing after the lock's first step: an AI's write stands.
+    world.get_mut::<Intent>(hero).unwrap().set_movement(Vec2::Y);
+    for _ in 0..5 {
+        step(&mut world, &mut schedule);
+    }
+    assert_eq!(world.get::<Intent>(hero).unwrap().movement(), Vec2::Y);
+    assert_eq!(crate::cutscene::running(&world), Some("hold"));
+    step(&mut world, &mut schedule);
+    assert_eq!(crate::cutscene::running(&world), None, "0.1 s ran out");
+    step(&mut world, &mut schedule);
+    let intent = world.get::<Intent>(hero).unwrap();
+    assert_eq!(intent.movement(), Vec2::X, "the actions again");
+    assert!(
+        intent.held("jump") && !intent.pressed("jump"),
+        "held, no new press"
+    );
+}

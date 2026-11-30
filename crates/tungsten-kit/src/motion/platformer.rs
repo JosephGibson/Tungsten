@@ -929,10 +929,7 @@ impl PlatformerController {
                 self.cut_armed = true;
                 lifted = true;
             } else if pressed && let Some((stat, amount)) = &self.air_jump_cost {
-                let base = world
-                    .get::<Stats>(entity)
-                    .and_then(|stats| stats.base(stat));
-                if base.is_some_and(|base| base >= *amount) {
+                if crate::sim::pass::affords(world, entity, stat, *amount) {
                     self.velocity.y = -self.jump_speed;
                     self.buffer_left = 0.0;
                     self.jumped = true;
@@ -1931,6 +1928,10 @@ impl Runner {
             let cost = stored.air_jump_cost.take();
             let mut controller = stored.clone();
             controller.air_jump_cost = cost;
+            // A paid air jump reads a settled base (redo 8.9).
+            if controller.air_jump_cost.is_some() {
+                crate::sim::settle(world, entity);
+            }
             // What hits and impulses gave its body's mass joins it as a push.
             let taken = take_push(world, entity);
             if taken != Vec2::ZERO {
@@ -1962,6 +1963,7 @@ impl Runner {
             }
             if controller.paid_air_jumped
                 && let Some((stat, amount)) = &controller.air_jump_cost
+                && !crate::sim::add_delta(world, entity, stat, -f64::from(*amount))
                 && let Some(stats) = world.get_mut::<Stats>(entity)
                 && let Some(base) = stats.base(stat)
             {

@@ -1,10 +1,13 @@
 //! Rooms in the World (redo 7.12): the [`RoomRegistry`] of tilesets, room
 //! documents and their compiled forms; [`World::insert_room`], which
 //! compiles a room and registers its map; [`World::spawn_room`], which
-//! spawns it as an area with its objects named `<room>.<id>`;
-//! [`World::despawn_room`], which puts a spawned room away and keeps it
-//! registered; [`World::remove_room`], which takes it out with its map and
-//! its area.
+//! spawns it as an area with its objects named `<room>.<id>`, or
+//! [`World::begin_room`] and its [`RoomLoad`], which spawn it a slice of
+//! objects at a time (8.1's third plan); [`World::despawn_room`], which
+//! puts a spawned room away and keeps it registered;
+//! [`World::unload_room`], which puts it away into a kept record that its
+//! next entry applies (8.1's third plan); [`World::remove_room`], which
+//! takes it out with its map and its area.
 //!
 //! A room is live at most once: the registry records the instance
 //! `spawn_room` spawned, and a second spawn of the room while that entity
@@ -15,17 +18,17 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use glam::Vec2;
+use glam::{Vec2, Vec3};
 
 use super::{
     CompiledPlace, CompiledRoom, Generation, PlaceShape, Room, RoomError, RoomJournal, Tileset,
     hint,
 };
-use crate::assets::{TilemapInstance, TilemapRegistry};
+use crate::assets::{PreparedPrefab, TilemapInstance, TilemapRegistry};
 use crate::ecs::{Bundle, Entity, World};
 use crate::lighting::AmbientLight;
 use crate::physics::PhysicsLayers;
-use crate::post::PostStack;
+use crate::post::{PostPass, PostStack};
 use crate::save::{AreaError, SaveState, name};
 
 /// The rooms and tilesets a World holds, a resource: each room's document,
@@ -217,6 +220,158 @@ impl SpawnedRoom {
     }
 }
 
+/// A room's load in slices (8.1's third plan), which [`World::begin_room`]
+/// begins: its instance spawned and recorded as the room's live one, its
+/// objects prepared and their names checked, each spawned and named by
+/// [`spawn_next`](Self::spawn_next) a slice at a time in the room's order.
+/// [`finish`](Self::finish) ends it as [`World::spawn_room`] ends;
+/// [`abandon`](Self::abandon) despawns what it spawned. While it is open,
+/// a capture of the World refuses with
+/// [`CaptureError::Loading`](crate::save::CaptureError::Loading), since half
+/// a room would write as its fresh spawn, and a second `begin_room` of the
+/// room is refused as [`AreaError::Live`]; a `RoomLoad` dropped unfinished
+/// leaves the room loading until [`World::despawn_room`] puts it away.
+#[derive(Debug)]
+#[must_use = "a room's load finishes or is abandoned"]
+pub struct RoomLoad {
+    room: String,
+    instance: Entity,
+    origin: Vec2,
+    left: std::vec::IntoIter<(PreparedPrefab, String)>,
+    objects: BTreeMap<String, Entity>,
+    places: BTreeMap<String, CompiledPlace>,
+    post: Option<Vec<PostPass>>,
+    ambient: Option<Vec3>,
+}
+
+impl RoomLoad {
+    /// The room's ID.
+    #[must_use]
+    pub fn room(&self) -> &str {
+        &self.room
+    }
+
+    /// The room's map instance, spawned at the load's beginning.
+    #[must_use]
+    pub fn instance(&self) -> Entity {
+        self.instance
+    }
+
+    /// The objects left to spawn.
+    #[must_use]
+    pub fn left(&self) -> usize {
+        self.left.len()
+    }
+
+    /// Spawns and names up to `objects` more of the room's objects, in the
+    /// room's order, `with` added to each as it is prepared, in its one
+    /// archetype move; `true` once none is left.
+    ///
+    /// # Errors
+    ///
+    /// [`AreaError::Name`] when a registered component fails to serialize
+    /// at an object's naming: the objects up to it stay spawned, and the
+    /// load stays open for [`abandon`](Self::abandon).
+    pub fn spawn_next<B: Bundle + Clone>(
+        &mut self,
+        world: &mut World,
+        objects: usize,
+        with: &B,
+    ) -> Result<bool, AreaError> {
+        spawn_objects(
+            world,
+            &self.room,
+            self.left.by_ref().take(objects),
+            with,
+            &mut self.objects,
+        )?;
+        Ok(self.left.len() == 0)
+    }
+
+    /// Ends the load as [`World::spawn_room`] ends: sets the World's
+    /// `PostStack` and `AmbientLight` when the room gives them, and the
+    /// room no longer loads.
+    ///
+    /// # Errors
+    ///
+    /// [`AreaError::Unfinished`] while objects are left: the load stays
+    /// open, which [`World::despawn_room`] puts away.
+    pub fn finish(self, world: &mut World) -> Result<SpawnedRoom, AreaError> {
+        if self.left.len() > 0 {
+            return Err(AreaError::Unfinished {
+                room: self.room,
+                left: self.left.len(),
+            });
+        }
+        self.release(world);
+        set_room_world(world, self.post, self.ambient);
+        Ok(SpawnedRoom {
+            instance: self.instance,
+            origin: self.origin,
+            objects: self.objects,
+            places: self.places,
+        })
+    }
+
+    /// Gives the load up: despawns what it spawned and puts the room away,
+    /// as [`World::despawn_room`] does, for a load that failed midway or
+    /// that its caller gave up.
+    pub fn abandon(self, world: &mut World) {
+        let _ = world.despawn_room(&self.room);
+    }
+
+    /// The room no longer loads.
+    fn release(&self, world: &mut World) {
+        if let Some(state) = world.get_resource_mut::<SaveState>() {
+            state.loading.remove(&self.room);
+        }
+    }
+}
+
+/// A room's spawn begun: its instance spawned and recorded as live, its
+/// objects prepared and their names checked.
+struct Begun {
+    instance: Entity,
+    origin: Vec2,
+    prepared: Vec<(PreparedPrefab, String)>,
+    places: BTreeMap<String, CompiledPlace>,
+    post: Option<Vec<PostPass>>,
+    ambient: Option<Vec3>,
+}
+
+/// Spawns `objects` of room `room`, each with `with` and named
+/// `<room>.<id>` in its area, into `spawned` by its room ID.
+fn spawn_objects<B: Bundle + Clone>(
+    world: &mut World,
+    room: &str,
+    objects: impl Iterator<Item = (PreparedPrefab, String)>,
+    with: &B,
+    spawned: &mut BTreeMap<String, Entity>,
+) -> Result<(), AreaError> {
+    let prefix = format!("{room}.");
+    for (prefab, object) in objects {
+        let entity = prefab.with(with.clone()).spawn(world);
+        name(world, entity, Some(room), &object).map_err(|source| AreaError::Name {
+            map: room.to_owned(),
+            source,
+        })?;
+        let local = object.strip_prefix(&prefix).unwrap_or(&object).to_owned();
+        spawned.insert(local, entity);
+    }
+    Ok(())
+}
+
+/// A finished room's spawn: the World's `PostStack` and `AmbientLight`,
+/// each when the room gives it.
+fn set_room_world(world: &mut World, post: Option<Vec<PostPass>>, ambient: Option<Vec3>) {
+    if let Some(post) = post {
+        world.insert_resource(PostStack(post));
+    }
+    if let Some(ambient) = ambient {
+        world.insert_resource(AmbientLight(ambient));
+    }
+}
+
 /// `place` moved by `origin`.
 fn moved(place: &CompiledPlace, origin: Vec2) -> CompiledPlace {
     let shape = match &place.shape {
@@ -361,7 +516,29 @@ impl World {
         origin: impl Into<Vec2>,
         with: &B,
     ) -> Result<SpawnedRoom, AreaError> {
-        let origin = origin.into();
+        // One call, so no capture can meet it half spawned: no loading mark.
+        let begun = self.begin_spawn(id, origin.into(), with)?;
+        let mut objects = BTreeMap::new();
+        spawn_objects(self, id, begun.prepared.into_iter(), with, &mut objects)?;
+        set_room_world(self, begun.post, begun.ambient);
+        Ok(SpawnedRoom {
+            instance: begun.instance,
+            origin: begun.origin,
+            objects,
+            places: begun.places,
+        })
+    }
+
+    /// [`spawn_room`](Self::spawn_room)'s and
+    /// [`begin_room`](Self::begin_room)'s first part: the room's checks, its
+    /// objects prepared and their names checked, its map put back, its
+    /// instance spawned with `with` and recorded as the room's live one.
+    fn begin_spawn<B: Bundle + Clone>(
+        &mut self,
+        id: &str,
+        origin: Vec2,
+        with: &B,
+    ) -> Result<Begun, AreaError> {
         let unknown = || AreaError::UnknownRoom {
             room: id.to_owned(),
         };
@@ -386,39 +563,114 @@ impl World {
         self.check_area_names(id, &prepared)?;
         self.load_area_map(id);
         let instance = self.spawn_with((TilemapInstance::new(id, origin),).with(with.clone()));
-        let prefix = format!("{id}.");
-        let mut objects = BTreeMap::new();
-        for (prefab, object) in prepared {
-            let entity = prefab.with(with.clone()).spawn(self);
-            name(self, entity, Some(id), &object).map_err(|source| AreaError::Name {
-                map: id.to_owned(),
-                source,
-            })?;
-            let local = object.strip_prefix(&prefix).unwrap_or(&object).to_owned();
-            objects.insert(local, entity);
-        }
         if let Some(entry) = self.resource_mut::<RoomRegistry>().rooms.get_mut(id) {
             entry.live = Some(instance);
         }
-        if let Some(post) = post {
-            self.insert_resource(PostStack(post));
-        }
-        if let Some(ambient) = ambient {
-            self.insert_resource(AmbientLight(ambient));
-        }
-        Ok(SpawnedRoom {
+        Ok(Begun {
             instance,
             origin,
-            objects,
+            prepared,
             places,
+            post,
+            ambient,
         })
+    }
+
+    /// Begins room `id`'s load in slices at `origin` (8.1's third plan):
+    /// [`spawn_room`](Self::spawn_room)'s checks and every object's name
+    /// checked, its objects prepared, its map put back as inserted, its
+    /// instance spawned with `with` and recorded as the room's live one at
+    /// once, and the area loading until the [`RoomLoad`] finishes or is
+    /// abandoned; [`RoomLoad::spawn_next`] spawns the objects.
+    ///
+    /// # Errors
+    ///
+    /// As [`spawn_room`](Self::spawn_room); nothing changes on an error.
+    ///
+    /// # Panics
+    ///
+    /// As [`prepare_prefab`](Self::prepare_prefab).
+    pub fn begin_room<B: Bundle + Clone>(
+        &mut self,
+        id: &str,
+        origin: impl Into<Vec2>,
+        with: &B,
+    ) -> Result<RoomLoad, AreaError> {
+        let begun = self.begin_spawn(id, origin.into(), with)?;
+        self.resource_mut::<SaveState>()
+            .loading
+            .insert(id.to_owned());
+        Ok(RoomLoad {
+            room: id.to_owned(),
+            instance: begun.instance,
+            origin: begun.origin,
+            left: begun.prepared.into_iter(),
+            objects: BTreeMap::new(),
+            places: begun.places,
+            post: begun.post,
+            ambient: begun.ambient,
+        })
+    }
+
+    /// Puts live room `id` away into a kept record (8.1's third plan), so
+    /// that its next spawn, then [`enter_area`](crate::save::enter_area),
+    /// puts back every change the run made there: refused while the
+    /// World's command buffer holds commands, since a queued spawn takes its
+    /// save ID at the flush; then the area's unload hooks
+    /// ([`on_area_unload`](crate::save::on_area_unload)) in registration
+    /// order; then its record captured as
+    /// [`capture_world`](crate::save::capture_world) writes one (its named
+    /// entities' changes, the names gone, its run's spawns whole or as
+    /// tables, its maps' edits, the references waiting on its holders) and
+    /// kept, a generated room's generation with it; then every live
+    /// reference into the room held outside it, by a live saved entity's
+    /// component or a saved resource, detached: the holder's value put again
+    /// from its saved form, its references outside the room loaded again and
+    /// those into it left waiting by save ID, for the entry to resolve; then,
+    /// as [`despawn_room`](Self::despawn_room) does, the instance, every live
+    /// entity named in the area and every live saved entity the area owns
+    /// despawned, the room not live, its area out of the loaded ones and its
+    /// names forgotten. Returns how many entities it despawned; a room
+    /// neither live nor loaded unloads nothing and runs no hook. An unsaved
+    /// entity the room did not name stays.
+    ///
+    /// # Errors
+    ///
+    /// [`AreaError::UnknownRoom`] for a room the registry lacks;
+    /// [`AreaError::Loading`] while its load in slices is open;
+    /// [`AreaError::Queued`] while the command buffer holds commands, before
+    /// any hook runs, or after them when a hook queued one;
+    /// [`AreaError::Capture`] when a value fails to serialize. After the
+    /// hooks, the room stays loaded, nothing detached or despawned.
+    pub fn unload_room(&mut self, id: &str) -> Result<usize, AreaError> {
+        let entry = self
+            .get_resource::<RoomRegistry>()
+            .and_then(|rooms| rooms.rooms.get(id))
+            .ok_or_else(|| AreaError::UnknownRoom {
+                room: id.to_owned(),
+            })?;
+        let instance = entry.live.filter(|&instance| self.is_alive(instance));
+        let state = self.get_resource::<SaveState>();
+        if state.is_some_and(|state| state.is_loading(id)) {
+            return Err(AreaError::Loading {
+                room: id.to_owned(),
+            });
+        }
+        if instance.is_none() && !state.is_some_and(|state| state.is_loaded(id)) {
+            return Ok(0);
+        }
+        let despawned = crate::save::world::unload(self, id, instance)?;
+        if let Some(entry) = self.resource_mut::<RoomRegistry>().rooms.get_mut(id) {
+            entry.live = None;
+        }
+        Ok(despawned)
     }
 
     /// Puts room `id` away and keeps it registered, so
     /// [`spawn_room`](Self::spawn_room) spawns it again: despawns the
     /// instance of its last spawn and every live entity named in its area,
-    /// takes the area out of the World's loaded areas and forgets the names
-    /// given in it. The room's document, map, file, journal and generation
+    /// takes the area out of the World's loaded areas (and out of loading,
+    /// for a load in slices left open) and forgets the names given in it. The room's document, map, file, journal and generation
     /// stay. Returns how many entities it despawned; a room that is not
     /// live, with no name left in its area, despawns none.
     ///
@@ -469,6 +721,7 @@ impl World {
         }
         if let Some(state) = self.get_resource_mut::<SaveState>() {
             state.loaded.remove(id);
+            state.loading.remove(id);
             state
                 .named
                 .retain(|_, named| named.area.as_deref() != Some(id));
@@ -532,6 +785,7 @@ impl World {
         }
         if let Some(state) = self.get_resource_mut::<SaveState>() {
             state.loaded.remove(id);
+            state.loading.remove(id);
             state.kept.remove(id);
             state
                 .named

@@ -1,0 +1,15 @@
+{
+  "tag": "turn_lamp",
+  "components": {
+    "light": {
+      "kind": "point",
+      "radius": 96,
+      "color": [
+        1.0,
+        0.8,
+        0.5
+      ],
+      "intensity": 1.5
+    }
+  }
+}

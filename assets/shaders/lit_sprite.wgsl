@@ -187,6 +187,26 @@ fn fs_solid(in: VertexOutput) -> @location(0) vec4<f32> {
     return lit(in, texel, normal, glow);
 }
 
+// A point term's share in a cone's beam (8.1's third plan): exactly 1 for a
+// point light, whose term the product's last factor leaves as it was, and
+// at a cone's own point; else from 0 outside the beam to 1 within three
+// quarters of its half-width, by the way to the fragment along the facing.
+// A cone packs as a point (its radius bounds its beam, so the vertex
+// stage's skip and the tiles take it as one) with `color_intensity.w` 2 and
+// `position_radius.w` its facing, in 1/65536 of a turn, times 256 plus its
+// spread, in 1/255 of a half turn: a whole number below 2^24, exact in f32.
+fn cone_beam(l: GpuLight, to_light_xy: vec2<f32>, dist_xy: f32) -> f32 {
+    if (l.color_intensity.w != 2.0 || dist_xy < 0.0001) {
+        return 1.0;
+    }
+    let code = u32(l.position_radius.w);
+    let facing = f32(code >> 8u) * (6.2831855 / 65536.0);
+    let half = f32(code & 255u) * (3.1415927 / 255.0) * 0.5;
+    let way = -to_light_xy / dist_xy;
+    let along = dot(way, vec2<f32>(cos(facing), sin(facing)));
+    return smoothstep(cos(half), cos(half * 0.75), along);
+}
+
 // The lit colour of a fragment from its three samples.
 fn lit(in: VertexOutput, texel: vec4<f32>, normal: vec4<f32>, glow: vec4<f32>) -> vec4<f32> {
     let albedo = texel * in.tint;
@@ -233,7 +253,8 @@ fn lit(in: VertexOutput, texel: vec4<f32>, normal: vec4<f32>, glow: vec4<f32>) -
                         let to_light_3d = vec3<f32>(to_light_xy, radius * 0.5);
                         let l_dir = normalize(to_light_3d);
                         let n_dot_l = max(0.0, dot(n, l_dir));
-                        rgb = rgb + albedo.rgb * l.color_intensity.rgb * n_dot_l * attenuation * attenuation;
+                        let beam = cone_beam(l, to_light_xy, dist_xy);
+                        rgb = rgb + albedo.rgb * l.color_intensity.rgb * n_dot_l * attenuation * attenuation * beam;
                     }
                 }
             }
@@ -266,7 +287,8 @@ fn lit(in: VertexOutput, texel: vec4<f32>, normal: vec4<f32>, glow: vec4<f32>) -
                     let to_light_3d = vec3<f32>(to_light_xy, radius * 0.5);
                     let l_dir = normalize(to_light_3d);
                     let n_dot_l = max(0.0, dot(n, l_dir));
-                    rgb = rgb + albedo.rgb * l.color_intensity.rgb * n_dot_l * attenuation * attenuation;
+                    let beam = cone_beam(l, to_light_xy, dist_xy);
+                    rgb = rgb + albedo.rgb * l.color_intensity.rgb * n_dot_l * attenuation * attenuation * beam;
                 }
             }
         }

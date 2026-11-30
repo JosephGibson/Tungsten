@@ -121,6 +121,9 @@ pub struct SaveState {
     pub(crate) kept: BTreeMap<String, AreaSave>,
     /// References into a kept area, by the key their holder hangs them on.
     pub(crate) pending: Vec<PendingRef>,
+    /// The areas a room's load in slices has begun and not yet finished
+    /// (`World::begin_room`), which a capture refuses while they load.
+    pub(crate) loading: BTreeSet<String>,
 }
 
 /// A reference waiting for its area to load: its holder (`None` for a
@@ -153,10 +156,18 @@ impl SaveState {
         self.loaded.contains_key(area)
     }
 
-    /// Whether a restore kept `area`, which the World has not loaded.
+    /// Whether a restore kept `area`, which the World has not loaded, or an
+    /// unload (`World::unload_room`) wrote its record there.
     #[must_use]
     pub fn is_kept(&self, area: &str) -> bool {
         self.kept.contains_key(area)
+    }
+
+    /// Whether a room's load in slices has begun in `area` and not yet
+    /// finished or been abandoned (`World::begin_room`).
+    #[must_use]
+    pub fn is_loading(&self, area: &str) -> bool {
+        self.loading.contains(area)
     }
 
     /// The name `id` was given.

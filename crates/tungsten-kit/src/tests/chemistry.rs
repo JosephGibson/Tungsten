@@ -4339,3 +4339,226 @@ fn a_take_by_its_cut_off_age_takes_what_keying_every_entry_does() {
     }
     assert!(taken_some > 200 && left_some > 200 && old_ages == 75);
 }
+
+/// [`rig`]'s World with the sim (redo 8.9) and a dynamic `warmth`.
+fn sim_rig() -> (World, Schedule) {
+    let mut world = World::new();
+    world.insert_resource(Time::new());
+    world.insert_resource(CommandBuffer::new());
+    world.insert_resource(KitTrace::default());
+    let mut schedule = Schedule::new();
+    TagsPlugin::new()
+        .with_tags(TAGS)
+        .build(&mut schedule, &mut world);
+    StatsPlugin::new().build(&mut schedule, &mut world);
+    HealthPlugin.build(&mut schedule, &mut world);
+    EffectsPlugin.build(&mut schedule, &mut world);
+    ChemistryPlugin::new().build(&mut schedule, &mut world);
+    crate::react::counters::CountersPlugin.build(&mut schedule, &mut world);
+    crate::react::cues::CuesPlugin.build(&mut schedule, &mut world);
+    crate::sim::SimPlugin::new().build(&mut schedule, &mut world);
+    schedule.resolve().unwrap();
+    let declared: crate::foundation::stats::StatBoundsList = serde_json::from_value(json!({
+        "warmth": { "min": 0, "max": 1, "rate": "warmth_rate" },
+        "warmth_rate": {}
+    }))
+    .unwrap();
+    world.resource_mut::<DataRegistry>().insert("sim", declared);
+    (world, schedule)
+}
+
+fn cues(world: &World) -> Vec<(String, Vec2)> {
+    world
+        .get_resource::<tungsten_core::EventQueue<crate::WorldCue>>()
+        .map_or_else(Vec::new, |queue| {
+            queue.iter().map(|cue| (cue.name.clone(), cue.at)).collect()
+        })
+}
+
+#[test]
+fn delta_and_cue_outputs_run_on_the_receiver() {
+    let (mut world, mut schedule) = sim_rig();
+    rule(
+        &mut world,
+        "warms",
+        json!({ "stimulus": "heat", "outputs": [
+            { "delta": { "stat": "warmth", "amount": 0.25 } },
+            { "cue": { "name": "thunder", "amount": 2 } }
+        ] }),
+    );
+    let warm = world.spawn_with((
+        Stats::new()
+            .with("warmth", 0.5)
+            .with_bounds("warmth", 0.0, 1.0)
+            .with("warmth_rate", 0.0),
+        crate::sim::SimState::new(),
+        Transform::from_position(Vec2::new(40.0, 8.0)),
+        Tags::new(["material.wood"]),
+    ));
+    let plain = world.spawn_with((
+        Stats::new().with("warmth", 0.5),
+        Transform::from_position(Vec2::new(-4.0, 0.0)),
+    ));
+    step(&mut world, &mut schedule);
+    assert!(stimulate(&mut world, warm, "heat", 1.0, None));
+    assert!(stimulate(&mut world, plain, "heat", 1.0, None));
+    step(&mut world, &mut schedule);
+    // The delta moved the span the sim owns, at once, and its mirror.
+    let state = world.get::<crate::sim::SimState>(warm).unwrap();
+    let now = world.resource::<crate::sim::SimClock>().now();
+    assert_eq!(state.value("warmth", now), Some(0.75));
+    assert_eq!(world.get::<Stats>(warm).unwrap().base("warmth"), Some(0.75));
+    // A receiver that simulates no such stat keeps its base.
+    assert_eq!(world.get::<Stats>(plain).unwrap().base("warmth"), Some(0.5));
+    let skipped = world.resource::<KitTrace>().about(plain).any(|entry| {
+        matches!(
+            entry.kind,
+            crate::TraceKind::Skipped {
+                action: "delta",
+                ..
+            }
+        )
+    });
+    assert!(skipped);
+    // The cue played at each receiver's point.
+    assert_eq!(
+        cues(&world),
+        [
+            ("thunder".to_string(), Vec2::new(40.0, 8.0)),
+            ("thunder".to_string(), Vec2::new(-4.0, 0.0))
+        ]
+    );
+    // Both check at the load: a declared stat, a world cue that exists.
+    let outputs: Vec<Output> = serde_json::from_value(json!([
+        { "delta": { "stat": "warmth", "amount": -1 } },
+        { "cue": { "name": "thunder" } }
+    ]))
+    .unwrap();
+    let error = outputs::check_outputs(&world, "outputs", &outputs).unwrap_err();
+    assert_eq!((error.kind, error.id.as_str()), ("world cue", "thunder"));
+    let actions: crate::react::world_cues::WorldCueActions =
+        serde_json::from_value(json!([{ "sound": { "id": "boom" } }])).unwrap();
+    world
+        .resource_mut::<DataRegistry>()
+        .insert("thunder", actions);
+    assert!(outputs::check_outputs(&world, "outputs", &outputs).is_ok());
+    let unknown: Vec<Output> =
+        serde_json::from_value(json!([{ "delta": { "stat": "glow", "amount": 1 } }])).unwrap();
+    assert!(outputs::check_outputs(&world, "outputs", &unknown).is_err());
+    for bad in [
+        json!({ "delta": { "stat": "Warmth", "amount": 1 } }),
+        json!({ "delta": { "stat": "warmth" } }),
+        json!({ "cue": { "name": "thunder", "loud": true } }),
+    ] {
+        assert!(
+            serde_json::from_value::<Output>(bad.clone()).is_err(),
+            "{bad}"
+        );
+    }
+}
+
+#[test]
+fn a_sim_list_refuses_unsafe_outputs_a_cue_that_spawns_or_counts_and_any_status_it_reaches_outside_the_sim_contract()
+ {
+    let (mut world, _) = sim_rig();
+    let cue = |actions: Value| -> crate::react::world_cues::WorldCueActions {
+        serde_json::from_value(actions).unwrap()
+    };
+    {
+        let data = world.resource_mut::<DataRegistry>();
+        data.insert(
+            "chime",
+            cue(json!([{ "sound": { "id": "chime" } }, { "shake": { "trauma": 0.5, "near": 10, "far": 50 } }])),
+        );
+        data.insert("cracks", cue(json!([{ "prefab": "dust" }])));
+        data.insert(
+            "tallies",
+            cue(json!([{ "counter": { "name": "falls", "add": 1, "target": "game" } }])),
+        );
+    }
+    let status = |extra: Value| -> Effect {
+        let mut value = json!({ "intensity": { "max": 1, "rate": 0.1 } });
+        for (key, field) in extra.as_object().unwrap() {
+            value[key] = field.clone();
+        }
+        serde_json::from_value(value).unwrap()
+    };
+    let band = |enter: Value| json!({ "bands": [{ "at": 0.5, "enter": enter }] });
+    {
+        let data = world.resource_mut::<DataRegistry>();
+        data.insert("calm", status(json!({})));
+        data.insert("brittle", Effect::new().with_intensity(1.0, 0.5));
+        data.insert("smouldering", status(json!({ "on_end": [{ "emit": { "stimulus": "heat", "amount": 1, "radius": 10 } }] })));
+        data.insert("relapsing", status(json!({ "on_expire": "brittle" })));
+        data.insert("steady", status(json!({ "on_expire": "calm" })));
+    }
+    let check = |world: &World, effect: Effect| {
+        effect
+            .check(world)
+            .map_err(|e| format!("{} {} {}", e.field, e.kind, e.id))
+    };
+    // What a sim list may run.
+    let fine = status(json!({ "bands": [{ "at": 0.5,
+        "enter": [
+            { "apply": { "status": "calm" } }, { "build": { "status": "calm", "amount": 0.2 } },
+            { "consume": { "status": "calm", "amount": 0.1 } }, { "remove": "calm" },
+            { "delta": { "stat": "warmth", "amount": 0.1 } }, { "cue": { "name": "chime" } }
+        ],
+        "exit": [{ "apply": { "status": "steady" } }] }],
+        "on_end": [{ "cue": { "name": "chime" } }], "on_expire": "steady" }));
+    assert_eq!(check(&world, fine), Ok(()));
+    // What it may not: game-time work and damage, a cue that spawns or
+    // counts, a status outside the contract, at any depth.
+    for (extra, why) in [
+        (band(json!([{ "damage": 2 }])), "sim output"),
+        (band(json!([{ "spawn": "dust" }])), "sim output"),
+        (
+            band(json!([{ "emit": { "stimulus": "heat", "amount": 1, "radius": 8 } }])),
+            "sim output",
+        ),
+        (
+            band(json!([{ "apply": { "status": "calm", "dot": 1 } }])),
+            "damage rate",
+        ),
+        (
+            band(json!([{ "build": { "status": "calm", "scale": 1 } }])),
+            "amount",
+        ),
+        (
+            band(json!([{ "cue": { "name": "cracks" } }])),
+            "presentation",
+        ),
+        (
+            band(json!([{ "cue": { "name": "tallies" } }])),
+            "presentation",
+        ),
+        (
+            band(json!([{ "apply": { "status": "brittle" } }])),
+            "sim status",
+        ),
+        (
+            band(json!([{ "build": { "status": "smouldering", "amount": 1 } }])),
+            "sim output",
+        ),
+        (
+            band(json!([{ "apply": { "status": "relapsing" } }])),
+            "sim status",
+        ),
+        (json!({ "on_end": [{ "remove": "brittle" }] }), "sim status"),
+        (json!({ "on_expire": "brittle" }), "sim status"),
+        (
+            json!({ "bands": [{ "at": 0.5, "exit": [{ "handler": "nobody" }] }] }),
+            "sim output",
+        ),
+    ] {
+        let error = check(&world, status(extra.clone())).unwrap_err();
+        assert!(error.contains(why), "{extra}: {error}");
+    }
+    // A combat status's lists keep chemistry's contract.
+    let combat: Effect = serde_json::from_value(json!({
+        "intensity": { "max": 1, "decay": 0.1 },
+        "bands": [{ "at": 0.5, "enter": [{ "damage": 2 }, { "apply": { "status": "brittle" } }] }]
+    }))
+    .unwrap();
+    assert_eq!(check(&world, combat), Ok(()));
+}

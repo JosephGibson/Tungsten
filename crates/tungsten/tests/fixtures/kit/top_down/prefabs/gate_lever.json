@@ -1,0 +1,21 @@
+{
+  "tag": "gate_lever",
+  "components": {
+    "interactable": {
+      "verb": "Pull",
+      "radius": 8,
+      "who": {
+        "all": [
+          "team.player"
+        ]
+      }
+    },
+    "cues": {
+      "interacted": [
+        {
+          "cutscene": "gate_opens"
+        }
+      ]
+    }
+  }
+}

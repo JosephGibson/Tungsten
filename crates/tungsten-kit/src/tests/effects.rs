@@ -2157,7 +2157,7 @@ fn statuses_round_trip_their_data_and_save() {
         json!({ "intensity": { "max": 4 }, "bands": [{ "at": 0 }] }),
         json!({ "intensity": { "max": 0 } }),
         json!({ "intensity": { "max": 1, "decay": -1 } }),
-        json!({ "intensity": { "max": 1, "rate": 1 } }),
+        json!({ "intensity": { "max": 1, "rate": 1, "decay": 1 } }),
         json!({ "fuel": { "stat": "oil", "rate": 0 } }),
         json!({ "fuel": { "stat": "Oil", "rate": 1 } }),
         json!({ "fuel": { "stat": "oil" } }),
@@ -2236,4 +2236,324 @@ fn statuses_round_trip_their_data_and_save() {
     )))
     .unwrap();
     assert_eq!(plain, json!({ "effect": "smoulder", "scale": 1.0 }));
+}
+
+#[test]
+fn an_apart_request_never_merges_and_ends_by_serial() {
+    let (mut world, _) = rig();
+    let golem = world.spawn_with((Stats::new().with(Stats::MOVE_SPEED, 80.0),));
+    let ring = DataRef::inline(
+        Effect::new()
+            .with_modifier("move_speed", Modifier::Add(10.0))
+            .with_grant(["status.warm"]),
+    );
+    let (first, one) = EffectRequest::new(golem, ring.clone()).apply_apart(&mut world);
+    let (second, two) = EffectRequest::new(golem, ring.clone()).apply_apart(&mut world);
+    assert_eq!((first, second), (Applied::Applied, Applied::Applied));
+    let (one, two) = (one.unwrap(), two.unwrap());
+    assert_ne!(one, two);
+    let instances = |world: &World| world.get::<Effects>(golem).unwrap().instances().count();
+    assert_eq!(
+        instances(&world),
+        2,
+        "two equal inline effects, two instances"
+    );
+    assert_eq!(
+        world.get::<Stats>(golem).unwrap().get("move_speed"),
+        Some(100.0)
+    );
+    let applied = |world: &World| world.resource::<EventQueue<EffectApplied>>().iter().count();
+    let expired = |world: &World| world.resource::<EventQueue<EffectExpired>>().iter().count();
+    assert_eq!(applied(&world), 2);
+    assert!(end_effect_serial(&mut world, golem, one));
+    assert!(!end_effect_serial(&mut world, golem, one), "ended once");
+    assert_eq!(instances(&world), 1);
+    assert_eq!(
+        world.get::<Stats>(golem).unwrap().get("move_speed"),
+        Some(90.0)
+    );
+    assert!(
+        world.get::<Tags>(golem).unwrap().has("status.warm"),
+        "the other instance still grants it"
+    );
+    assert_eq!(expired(&world), 1);
+    // The quiet forms send nothing and trace nothing.
+    let traced = world.resource::<KitTrace>().iter().count();
+    let serial = apply_apart_quietly(&mut world, &EffectRequest::new(golem, ring.clone())).unwrap();
+    assert_eq!(instances(&world), 2);
+    assert!(end_effect_serial_quietly(&mut world, golem, serial));
+    assert_eq!((applied(&world), expired(&world)), (2, 1));
+    assert_eq!(world.resource::<KitTrace>().iter().count(), traced);
+    assert!(end_effect_serial(&mut world, golem, two));
+    assert!(!world.get::<Tags>(golem).unwrap().has("status.warm"));
+    assert_eq!(
+        world.get::<Stats>(golem).unwrap().get("move_speed"),
+        Some(80.0)
+    );
+}
+
+#[test]
+fn fuel_on_a_dynamic_stat_is_refused() {
+    let (mut world, _) = rig();
+    let list: crate::foundation::stats::StatBoundsList = serde_json::from_value(json!({
+        "oil": { "min": 0, "max": 10, "rate": "oil_rate" },
+        "oil_rate": {},
+        "wax": { "min": 0, "max": 10 }
+    }))
+    .unwrap();
+    world
+        .resource_mut::<tungsten_core::DataRegistry>()
+        .insert("game", list);
+    // A dynamic stat's base is its span's, which a fuel's burn would fight.
+    let lit = Effect::new().with_fuel("oil", 1.0);
+    let error = lit.check(&world).unwrap_err();
+    assert_eq!(error.field, "fuel.stat");
+    assert_eq!(error.kind, "stat that is not dynamic");
+    assert_eq!(error.id, "oil");
+    // A static stat burns as it always has.
+    assert!(Effect::new().with_fuel("wax", 1.0).check(&world).is_ok());
+}
+
+#[test]
+fn a_status_with_a_rate_refuses_decay_duration_periods_fuel_emits_and_damage() {
+    let sim: Effect = serde_json::from_value(json!({
+        "intensity": { "max": 1, "rate": -0.2 },
+        "hours": 3,
+        "bands": [{ "at": { "min": 0.5, "max": 0.9 }, "grant": ["status.marked"],
+                    "exit": [{ "remove": "thawed" }],
+                    "lines": [{ "stat": "armor", "modifier": { "add": 1 } }] }]
+    }))
+    .unwrap();
+    assert!(sim.is_sim_status());
+    assert_eq!((sim.sim_rate(), sim.hours()), (Some(-0.2), Some(3.0)));
+    assert_eq!(sim.band_level(0), (0.5, Some(0.9)));
+    let back = serde_json::to_value(&sim).unwrap();
+    assert_eq!(back["intensity"]["rate"], json!(-0.2_f32));
+    assert_eq!(
+        back["bands"][0]["at"],
+        json!({ "min": 0.5, "max": 0.9_f32 })
+    );
+    assert_eq!(serde_json::from_value::<Effect>(back).unwrap(), sim);
+    // A combat status writes the bytes it always has.
+    let combat = Effect::new().with_intensity(2.0, 0.5);
+    assert_eq!(
+        serde_json::to_value(&combat).unwrap()["intensity"],
+        json!({ "max": 2.0, "decay": 0.5 })
+    );
+    let rate = json!({ "max": 1, "rate": 0.1 });
+    for (bad, why) in [
+        (
+            json!({ "intensity": { "max": 1, "rate": 0.1, "decay": 0.5 } }),
+            "decay",
+        ),
+        (json!({ "intensity": rate, "duration": 2 }), "duration"),
+        (json!({ "intensity": rate, "period": 1 }), "period"),
+        (
+            json!({ "intensity": rate, "fuel": { "stat": "oil", "rate": 1 } }),
+            "fuel",
+        ),
+        (
+            json!({ "intensity": rate, "emit": { "stimulus": "heat", "amount": 1, "radius": 4, "period": 1 } }),
+            "emit",
+        ),
+        (json!({ "intensity": rate, "damage": 3 }), "damage"),
+        (json!({ "intensity": rate, "heal": 1 }), "heal"),
+        (
+            json!({ "intensity": rate, "restore": { "stat": "mana", "amount": 1, "max": "mana_max" } }),
+            "restore",
+        ),
+        (json!({ "hours": 2 }), "hours"),
+        (json!({ "intensity": rate, "hours": 0 }), "> 0"),
+        (
+            json!({ "intensity": { "max": 1, "decay": 0.5 }, "bands": [{ "at": 0.5, "exit": [{ "remove": "thawed" }] }] }),
+            "exit",
+        ),
+        (
+            json!({ "intensity": { "max": 1, "decay": 0.5 }, "bands": [{ "at": { "min": 0.5, "max": 0.6 } }] }),
+            "drawn",
+        ),
+        (
+            json!({ "intensity": { "max": 1, "decay": 0.5 }, "bands": [{ "at": 0.5, "lines": [{ "stat": "armor", "modifier": { "add": 1 } }] }] }),
+            "lines",
+        ),
+        (
+            json!({ "intensity": rate, "bands": [{ "at": { "min": 0.5, "max": 0.4 } }] }),
+            "at.max",
+        ),
+        (
+            json!({ "intensity": rate, "bands": [{ "at": { "min": 0.2, "max": 0.6 } }, { "at": 0.5 }] }),
+            "bands.1.at",
+        ),
+    ] {
+        let error = serde_json::from_value::<Effect>(bad.clone())
+            .err()
+            .unwrap_or_else(|| panic!("{bad} loaded"))
+            .to_string();
+        assert!(error.contains(why), "{bad}: {error}");
+    }
+}
+
+/// Stats on a holder of a status's effects for the factor tests: `armor`
+/// and every line `lines` names.
+fn factored(lines: &[(&str, Line)]) -> Stats {
+    let mut stats = Stats::new().with("armor", 10.0);
+    for (stat, line) in lines {
+        stats.add_line(stat, "trait:test", line.clone());
+    }
+    stats
+}
+
+#[test]
+fn holder_factors_scale_build_rate_duration_and_strength_in_the_instances_context() {
+    let (mut world, mut schedule) = rig();
+    {
+        let data = world.resource_mut::<DataRegistry>();
+        data.insert(
+            "bleeding",
+            Effect::new().with_modifier("armor", Modifier::Add(-2.0)),
+        );
+        data.insert(
+            "bruised",
+            Effect::new().with_modifier("armor", Modifier::Add(-2.0)),
+        );
+        data.insert("burning", Effect::new().with_duration(2.0));
+        data.insert("frost", Effect::new().with_intensity(10.0, 1.0));
+    }
+    let bleeding = TagFilter::new().all(["status.bleeding"]);
+    let coated = TagFilter::new().all(["tar.coated"]);
+    let holder = world.spawn_with((
+        factored(&[
+            // A bandage: a bleeding's lines at a tenth.
+            (
+                Stats::STATUS_STRENGTH,
+                Line::new(Modifier::Mul(0.1)).with(bleeding),
+            ),
+            // Hardy: every decay a quarter slower.
+            (Stats::STATUS_RATE, Line::new(Modifier::Pct(-0.25))),
+            // EV-21: tar doubles a burn while it coats.
+            (
+                Stats::STATUS_DURATION,
+                Line::new(Modifier::Mul(2.0)).while_holder(coated),
+            ),
+            // Builds twice over.
+            (Stats::STATUS_BUILD, Line::new(Modifier::Mul(2.0))),
+        ]),
+        Tags::new(["tar.coated"]),
+    ));
+    let apply = |world: &mut World, id: &str, amount: f32| {
+        EffectRequest::new(holder, DataRef::by_id(id))
+            .with_amount(amount)
+            .apply(world)
+    };
+    // Strength in the instance's context: the bleeding's -2 at a tenth, the
+    // bruise's whole.
+    apply(&mut world, "bleeding", 1.0);
+    let armor = world.get::<Stats>(holder).unwrap().get("armor").unwrap();
+    assert!((armor - 9.8).abs() < 1e-6, "{armor}");
+    apply(&mut world, "bruised", 1.0);
+    let armor = world.get::<Stats>(holder).unwrap().get("armor").unwrap();
+    assert!((armor - 7.8).abs() < 1e-6, "{armor}");
+    // Duration while the holder carries the tag.
+    apply(&mut world, "burning", 1.0);
+    let left = |world: &World, id: &str| {
+        world
+            .get::<Effects>(holder)
+            .unwrap()
+            .instances()
+            .find(|instance| instance.effect().id() == Some(id))
+            .and_then(EffectInstance::left)
+    };
+    assert_eq!(left(&world, "burning"), Some(4.0));
+    // Build twice over, then a decay of 1 a second at three quarters.
+    apply(&mut world, "frost", 1.0);
+    assert_eq!(
+        world.get::<Effects>(holder).unwrap().intensity("frost"),
+        Some(2.0)
+    );
+    for _ in 0..60 {
+        step(&mut world, &mut schedule, STEP);
+    }
+    let frost = world
+        .get::<Effects>(holder)
+        .unwrap()
+        .intensity("frost")
+        .unwrap();
+    assert!((frost - 1.25).abs() < 1e-4, "{frost}");
+    // Without the tag, the burn's own two seconds.
+    let bare = world.spawn_with((factored(&[(
+        Stats::STATUS_DURATION,
+        Line::new(Modifier::Mul(2.0)).while_holder(TagFilter::new().all(["tar.coated"])),
+    )]),));
+    EffectRequest::new(bare, DataRef::by_id("burning")).apply(&mut world);
+    let left = world
+        .get::<Effects>(bare)
+        .unwrap()
+        .instances()
+        .next()
+        .unwrap()
+        .left();
+    assert_eq!(left, Some(2.0));
+}
+
+#[test]
+fn a_factor_reads_a_base_alone_and_lines_over_one_without_the_stat() {
+    let (mut world, _) = rig();
+    world.resource_mut::<DataRegistry>().insert(
+        "weak",
+        Effect::new().with_modifier("armor", Modifier::Add(-4.0)),
+    );
+    let strength = StatId::STATUS_STRENGTH;
+    // A base alone: the stat with no line.
+    let based = world.spawn_with((Stats::new()
+        .with("armor", 10.0)
+        .with(Stats::STATUS_STRENGTH, 0.5),));
+    // A line over 1: no stat, an unscoped line kept for the context reads.
+    let lined = world.spawn_with((factored(&[(
+        Stats::STATUS_STRENGTH,
+        Line::new(Modifier::Add(0.5)),
+    )]),));
+    // Neither: no factor, the effect as it always was.
+    let plain = world.spawn_with((Stats::new().with("armor", 10.0),));
+    assert_eq!(
+        holder_factor(&world, based, strength, Some("weak"), &[]),
+        Some(0.5)
+    );
+    assert_eq!(
+        holder_factor(&world, lined, strength, Some("weak"), &[]),
+        Some(1.5)
+    );
+    assert_eq!(
+        holder_factor(&world, plain, strength, Some("weak"), &[]),
+        None
+    );
+    for (entity, expected) in [(based, 8.0), (lined, 4.0), (plain, 6.0)] {
+        EffectRequest::new(entity, DataRef::by_id("weak")).apply(&mut world);
+        assert_eq!(
+            world.get::<Stats>(entity).unwrap().get("armor"),
+            Some(expected),
+            "{entity:?}"
+        );
+    }
+    // A scoped line names the instance's `status.<id>`, built on the stack.
+    let scoped = world.spawn_with((factored(&[(
+        Stats::STATUS_STRENGTH,
+        Line::new(Modifier::Mul(0.25)).with(TagFilter::new().all(["status.weak"])),
+    )]),));
+    assert_eq!(
+        holder_factor(&world, scoped, strength, Some("weak"), &[]),
+        Some(0.25)
+    );
+    assert_eq!(
+        holder_factor(&world, scoped, strength, Some("other"), &[]),
+        Some(1.0)
+    );
+    assert_eq!(
+        holder_factor(&world, scoped, strength, None, &[]),
+        Some(1.0)
+    );
+    let long = "x".repeat(200);
+    assert_eq!(
+        holder_factor(&world, scoped, strength, Some(&long), &[]),
+        Some(1.0)
+    );
 }

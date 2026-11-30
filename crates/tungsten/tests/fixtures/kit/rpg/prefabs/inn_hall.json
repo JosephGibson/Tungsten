@@ -1,0 +1,23 @@
+{
+  "tag": "inn_hall",
+  "components": {
+    "space": {
+      "shape": {
+        "rect": [
+          0,
+          0,
+          128,
+          96
+        ]
+      },
+      "stats": {
+        "temperature": 8,
+        "temperature_target": 0,
+        "exchange": 2
+      },
+      "occupant_statuses": [
+        "in_hall"
+      ]
+    }
+  }
+}

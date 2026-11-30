@@ -1,0 +1,65 @@
+{
+  "moving": {
+    "min": 0,
+    "max": 1,
+    "from": {
+      "capacity": "moving"
+    }
+  },
+  "move_speed": {
+    "lines": [
+      {
+        "modifier": {
+          "pct": {
+            "from": "moving",
+            "curve": "limp_speed"
+          }
+        }
+      }
+    ]
+  },
+  "rest": {
+    "min": 0,
+    "max": 1,
+    "rate": "rest_rate",
+    "bands": [
+      {
+        "above": 1,
+        "grant": [
+          "rested"
+        ],
+        "interrupt": "wake"
+      }
+    ]
+  },
+  "rest_rate": {
+    "min": -5,
+    "max": 5
+  },
+  "temperature": {
+    "min": -50,
+    "max": 80,
+    "approach": {
+      "target": "temperature_target",
+      "rate": "exchange"
+    }
+  },
+  "temperature_target": {
+    "min": -50,
+    "max": 80,
+    "from": {
+      "space": "temperature"
+    }
+  },
+  "exchange": {
+    "min": 0,
+    "max": 10
+  },
+  "felt": {
+    "min": -50,
+    "max": 80,
+    "from": {
+      "space": "temperature"
+    }
+  }
+}

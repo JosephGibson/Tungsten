@@ -532,7 +532,12 @@ impl Runner {
             let chemistry = world.resource_mut::<Chemistry>();
             for name in &self.leaves {
                 let receiver = Receiver::Entity(part.entity);
-                chemistry.stimulate(&settings, receiver, name, stimulus, run);
+                // A hit at a body's site keys its own entry (redo 8.9).
+                if part.site == 0 {
+                    chemistry.stimulate(&settings, receiver, name, stimulus, run);
+                } else {
+                    chemistry.stimulate_at(&settings, receiver, part.site, name, stimulus, run);
+                }
             }
         }
         self.parts = parts;
@@ -709,7 +714,15 @@ impl Runner {
             reaction.rule.clone_from(&reaction.stimulus);
             let label = reaction.rule.clone();
             let ran = std::time::Instant::now();
-            run_outputs(world, &reaction, &outputs, &label, dead, &mut self.work);
+            run_outputs(
+                world,
+                &reaction,
+                &outputs,
+                &label,
+                dead,
+                entry.site,
+                &mut self.work,
+            );
             self.work.outputs_ms += ran.elapsed().as_secs_f64() * 1e3;
             return;
         }
@@ -733,7 +746,15 @@ impl Runner {
         };
         reaction.rule.clone_from(id);
         let ran = std::time::Instant::now();
-        run_outputs(world, &reaction, rule.outputs(), id, dead, &mut self.work);
+        run_outputs(
+            world,
+            &reaction,
+            rule.outputs(),
+            id,
+            dead,
+            entry.site,
+            &mut self.work,
+        );
         self.work.outputs_ms += ran.elapsed().as_secs_f64() * 1e3;
     }
 }
@@ -760,10 +781,24 @@ pub(crate) fn queue_status_list(
     depth: u8,
     credit: Option<Entity>,
 ) {
+    queue_status_list_at(world, receiver, 0, list, depth, credit);
+}
+
+/// [`queue_status_list`] of a status sited at the site numbered `site` of
+/// the receiver's body plan, 0 for none: its outputs' builds and applies
+/// land there (redo 8.9).
+pub(crate) fn queue_status_list_at(
+    world: &mut World,
+    receiver: Receiver,
+    site: u8,
+    list: StatusList,
+    depth: u8,
+    credit: Option<Entity>,
+) {
     let settings = Settings::of(world);
     if let Some(chemistry) = world.get_resource_mut::<Chemistry>() {
         let run = chemistry.run;
-        chemistry.queue_list(&settings, receiver, list, depth, credit, run);
+        chemistry.queue_list(&settings, receiver, site, list, depth, credit, run);
     }
 }
 
@@ -866,8 +901,59 @@ fn describe_chemistry(world: &mut World) {
             FieldType::Text,
             "a game's Rust handler by name; the load refuses one no plugin registered",
         ))
+        .field(FieldDescription::new(
+            "delta",
+            FieldType::Shape("delta_output"),
+            "an amount added at once to a dynamic stat the receiver simulates (redo 8.9)",
+        ))
+        .field(FieldDescription::new(
+            "cue",
+            FieldType::Shape("cue_output"),
+            "a `world_cues` entry played at the receiver's point; a sim list's plays sounds, shakes, bursts and labels alone, and a skip none (redo 8.9)",
+        ))
         .sample(r#"{ "remove": "burning" }"#)
         .roundtrip(round_trip::<Output>),
+        ComponentDescription::new(
+            "delta_output",
+            "An amount added at once to a dynamic stat the receiver simulates, within its clamp (redo 8.9).",
+        )
+        .field(FieldDescription::new(
+            "stat",
+            FieldType::Text,
+            "the stat, well-known or declared",
+        ))
+        .field(FieldDescription::new(
+            "amount",
+            FieldType::F32 {
+                min: Bound::Open,
+                max: Bound::Open,
+            },
+            "added to its value now, signed",
+        ))
+        .sample(r#"{ "stat": "warmth", "amount": 0.1 }"#)
+        .roundtrip(round_trip::<outputs::DeltaDef>),
+        ComponentDescription::new(
+            "cue_output",
+            "A `world_cues` entry played at the receiver's point (redo 8.9).",
+        )
+        .field(FieldDescription::new(
+            "name",
+            FieldType::Text,
+            "the `world_cues` entry; the load checks it",
+        ))
+        .field(
+            FieldDescription::new(
+                "amount",
+                FieldType::F32 {
+                    min: Bound::Open,
+                    max: Bound::Open,
+                },
+                "what its label floats",
+            )
+            .default("null"),
+        )
+        .sample(r#"{ "name": "thunder" }"#)
+        .roundtrip(round_trip::<outputs::CueOutputDef>),
         ComponentDescription::new("build_output", "A status built by a fixed amount or by the entry's hits, relative to a stat of the receiver's.")
             .field(FieldDescription::new(
                 "status",

@@ -1,0 +1,22 @@
+{
+  "stimulus": "physical.slash",
+  "on": {
+    "all": [
+      "body.flesh"
+    ]
+  },
+  "outputs": [
+    {
+      "build": {
+        "status": "shard_cut",
+        "amount": 0.6
+      }
+    },
+    {
+      "build": {
+        "status": "bleeding",
+        "amount": 0.4
+      }
+    }
+  ]
+}

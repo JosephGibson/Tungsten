@@ -1106,6 +1106,74 @@ fn the_umbrella_components_spawn_with_their_values() {
 }
 
 #[test]
+fn a_cone_light_parses_its_beam_and_refuses_bad_values() {
+    use tungsten_core::{Light, LightKind};
+    let mut world = umbrella_components_world();
+    let data = scene_from(
+        &world,
+        r#"{ "entities": [
+            { "transform": { "position": [3.0, 4.0] }, "components": {
+                "light": { "kind": "cone", "radius": 80.0, "facing": 1.5707964, "spread": 0.8,
+                           "color": [1.0, 0.8, 0.5], "intensity": 1.5, "priority": 2 }
+            } }
+        ] }"#,
+    );
+    spawn_scene(&mut world, &data, "gameplay");
+    flush(&mut world);
+    let lights: Vec<Light> = world.query::<&Light>().copied().collect();
+    let mut cone = Light::cone(glam::Vec3::new(1.0, 0.8, 0.5), 80.0, 1.570_796_4, 0.8);
+    cone.intensity = 1.5;
+    cone.priority = 2;
+    assert_eq!(lights, [cone]);
+    // A quarter turn is 16,384 steps; 0.8 rad is 64.9 of the half turn's
+    // 255, rounded to 65.
+    assert_eq!(
+        cone.kind,
+        LightKind::Cone {
+            radius: 80.0,
+            facing: 16_384,
+            spread: 65
+        }
+    );
+    for (value, expected) in [
+        (
+            r#"{ "kind": "cone", "radius": 0.0, "facing": 0.0, "spread": 1.0, "color": [1.0, 1.0, 1.0] }"#,
+            "`radius` must be finite and > 0 (got 0)",
+        ),
+        (
+            r#"{ "kind": "cone", "radius": 9.0, "facing": 1e40, "spread": 1.0, "color": [1.0, 1.0, 1.0] }"#,
+            "`facing` must be finite (got inf)",
+        ),
+        (
+            r#"{ "kind": "cone", "radius": 9.0, "facing": 0.0, "spread": 0.0, "color": [1.0, 1.0, 1.0] }"#,
+            "`spread` must be finite, > 0 and <= π (got 0)",
+        ),
+        (
+            r#"{ "kind": "cone", "radius": 9.0, "facing": 0.0, "spread": 3.5, "color": [1.0, 1.0, 1.0] }"#,
+            "`spread` must be finite, > 0 and <= π (got 3.5)",
+        ),
+        (
+            r#"{ "kind": "cone", "radius": 9.0, "spread": 1.0, "color": [1.0, 1.0, 1.0] }"#,
+            "missing field `facing`",
+        ),
+        (
+            r#"{ "kind": "cone", "radius": 9.0, "facing": 0.0, "spread": 1.0, "color": [1.0, 1.0, 1.0], "angle": 1 }"#,
+            "unknown field `angle`",
+        ),
+    ] {
+        let src = format!(
+            r#"{{ "entities": [ {{ "transform": {{ "position": [0.0, 0.0] }}, "components": {{ "light": {value} }} }} ] }}"#
+        );
+        let dir = tempdir();
+        let path = dir.join("scene.json");
+        write(&path, &src);
+        let err = load_scene(&world, &path).unwrap_err().to_string();
+        fs::remove_dir_all(&dir).unwrap();
+        assert!(err.contains(expected), "{value}: {err}");
+    }
+}
+
+#[test]
 fn the_umbrella_components_reject_bad_values() {
     let world = umbrella_components_world();
     let cases = [

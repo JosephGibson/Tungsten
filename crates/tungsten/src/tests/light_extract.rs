@@ -166,3 +166,42 @@ fn extract_lights_gives_a_dark_light_no_slot() {
     assert_eq!(ubo.count_pad[0], 1, "under the cap too");
     assert_eq!(ubo.lights[0].position_radius[..2], [100.0, 100.0]);
 }
+
+#[test]
+fn a_cone_light_turns_with_its_transform_at_extract() {
+    use tungsten_core::LightKind;
+    let (mut world, camera) = world_with_camera();
+    // A cone facing +x on an entity turned a quarter turn: packed facing
+    // +y, 16,384 steps; a point light beside it keeps its packing.
+    let mut turned = Transform::from_position(Vec2::new(100.0, 100.0));
+    turned.rotation = std::f32::consts::FRAC_PI_2;
+    world.spawn_with((turned, Light::cone(Vec3::ONE, 60.0, 0.0, 1.0)));
+    let mut spun = Transform::from_position(Vec2::new(120.0, 100.0));
+    spun.rotation = 1.0;
+    world.spawn_with((spun, Light::point(Vec3::ONE, 60.0)));
+    let lights = extract_lights(&world, &camera, 800.0, 600.0, LIGHT_CAP).ubo;
+    assert_eq!(lights.count_pad[0], 2);
+    let cone = lights.lights[..2]
+        .iter()
+        .find(|light| light.color_intensity[3] == 2.0)
+        .unwrap();
+    let Some((_, spread)) = Light::cone(Vec3::ONE, 60.0, 0.0, 1.0).kind.cone_angles() else {
+        panic!("a cone's angles");
+    };
+    let steps = (spread / std::f32::consts::PI * 255.0).round() as u32;
+    assert_eq!(
+        cone.position_radius,
+        [100.0, 100.0, 60.0, (16_384 * 256 + steps) as f32]
+    );
+    let point = lights.lights[..2]
+        .iter()
+        .find(|light| light.color_intensity[3] == 0.0)
+        .unwrap();
+    assert_eq!(point.position_radius, [120.0, 100.0, 60.0, 0.0]);
+    // The world's light is unturned: the extract turns its copy.
+    assert!(
+        world
+            .query::<&Light>()
+            .any(|light| matches!(light.kind, LightKind::Cone { facing: 0, .. }))
+    );
+}

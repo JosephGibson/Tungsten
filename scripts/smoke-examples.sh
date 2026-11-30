@@ -312,6 +312,42 @@ row "fixture=debug" "$log_dir/${fixtures_pkg}-debug.log" "$fixtures_pkg" \
 log_forbids=""
 end_section "Debug views passed" "Debug views failures" 1
 
+# Redo 8.1: the `story` scene, the sketch of the kit's story systems, a
+# fixtures scene on the kit. Its 30 frames load the composed manifests
+# beside the kit, build the room from the scene's inline JSON and open the
+# name card over play.
+begin_section "Redo 8.1 story row (pkg: $fixtures_pkg, scene=story)"
+row "story" "$log_dir/${fixtures_pkg}-story.log" "$fixtures_pkg" \
+  TUNGSTEN_FIXTURE=story TUNGSTEN_SMOKE_FRAMES=30
+end_section "Story passed" "Story failures" 1
+
+# Redo 8.1's second plan: the `items` scene, the sketch of the kit's items
+# and the item screens, on the kit as `story` is. Its 30 frames load the
+# composed manifests beside the kit, build the room from the scene's inline
+# JSON and label its ground items in the rarities' styles.
+begin_section "Redo 8.1 items row (pkg: $fixtures_pkg, scene=items)"
+row "items" "$log_dir/${fixtures_pkg}-items.log" "$fixtures_pkg" \
+  TUNGSTEN_FIXTURE=items TUNGSTEN_SMOKE_FRAMES=30
+end_section "Items passed" "Items failures" 1
+
+# Redo 8.9's first part: the `sim_night` scene, §10.4's night, on the kit
+# and the sim's set. Its 30 frames load the composed manifests, stage the
+# scene's inline data through every kind's load check, and start its
+# holders at 21:50 with the room lit by the calendar's ambient.
+begin_section "Redo 8.9 sim night row (pkg: $fixtures_pkg, scene=sim_night)"
+row "sim_night" "$log_dir/${fixtures_pkg}-sim_night.log" "$fixtures_pkg" \
+  TUNGSTEN_FIXTURE=sim_night TUNGSTEN_SMOKE_FRAMES=30
+end_section "Sim night passed" "Sim night failures" 1
+
+# 8.1's third plan: the `harbour` scene, the cutscene, the clock and areas
+# on the kit, the sim's set and the areas driver. Its 30 frames load the
+# composed manifests, stage the scene's inline data through every kind's
+# load check, enter the quay and draw the warden's and the lamp's cones.
+begin_section "8.1 harbour row (pkg: $fixtures_pkg, scene=harbour)"
+row "harbour" "$log_dir/${fixtures_pkg}-harbour.log" "$fixtures_pkg" \
+  TUNGSTEN_FIXTURE=harbour TUNGSTEN_SMOKE_FRAMES=30
+end_section "Harbour passed" "Harbour failures" 1
+
 # Benchmarks: each example-02-bench row at smoke length. Default-scale rows
 # run at dev opt-level 0; the slowest, ecs at default, takes about 12 s. The
 # gpu default row also runs the per-pass timestamp queries (materials, lit
@@ -322,7 +358,8 @@ for bench_row in physics:min physics:default physics:sparse-min physics:sparse \
   ecs:min ecs:default churn:min churn:default gpu:min gpu:default gpu:throughput \
   particles:min particles:default piles:friction-min piles:friction piles:slopes-min \
   piles:slopes saves:min saves:default boot:min boot:default spread:min spread:default \
-  blast:min blast:default; do
+  blast:min blast:default story:min story:default items:min items:default \
+  areas:min areas:default cutscene:min cutscene:default gpu:cones; do
   bench="${bench_row%%:*}"
   preset="${bench_row#*:}"
   timing=()
@@ -332,7 +369,7 @@ for bench_row in physics:min physics:default physics:sparse-min physics:sparse \
   row "${bench} preset=${preset}${timing:+ timing=on}" "$log_dir/${bench_pkg}-${bench}-${preset}.log" "$bench_pkg" \
     TUNGSTEN_BENCH="$bench" TUNGSTEN_BENCH_PRESET="$preset" "${timing[@]}"
 done
-end_section "Benchmarks passed" "Benchmark failures" 25
+end_section "Benchmarks passed" "Benchmark failures" 34
 
 # Frame cap: 20 frames at display.frame_rate_cap = 20 must take at least 90%
 # of frames / cap (0.9 s). Uncapped, the `transition` scene's plain run takes

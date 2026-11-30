@@ -131,3 +131,92 @@ fn a_room_spawns_again_after_despawn_room() {
     assert!(world.resource::<SaveState>().is_loaded("cave"));
     assert_eq!(world.get::<Marker>(again.instance()), Some(&Marker));
 }
+
+// 8.1's third plan: rooms spawned in slices.
+
+#[test]
+fn a_room_spawned_in_slices_matches_one_spawned_at_once() {
+    let mut whole = world();
+    let at_once = whole.spawn_room("cave", [8.0, 0.0], &(Marker,)).unwrap();
+    let mut sliced = world();
+    let mut load = sliced.begin_room("cave", [8.0, 0.0], &(Marker,)).unwrap();
+    assert_eq!((load.room(), load.left()), ("cave", 2));
+    assert_eq!(
+        sliced.resource::<RoomRegistry>().live("cave"),
+        Some(load.instance()),
+        "live from its beginning"
+    );
+    assert!(!load.spawn_next(&mut sliced, 1, &(Marker,)).unwrap());
+    assert!(load.spawn_next(&mut sliced, 1, &(Marker,)).unwrap());
+    assert!(
+        load.spawn_next(&mut sliced, 4, &(Marker,)).unwrap(),
+        "none left"
+    );
+    let in_slices = load.finish(&mut sliced).unwrap();
+    assert_eq!(in_slices, at_once);
+    assert_eq!(
+        serde_json::to_string(&capture_world(&sliced).unwrap()).unwrap(),
+        serde_json::to_string(&capture_world(&whole).unwrap()).unwrap()
+    );
+    for (_, object) in in_slices.objects() {
+        assert_eq!(sliced.get::<Marker>(object), Some(&Marker));
+    }
+    assert!(!sliced.resource::<SaveState>().is_loading("cave"));
+}
+
+#[test]
+fn a_capture_refuses_while_a_room_loads_in_slices() {
+    use crate::save::CaptureError;
+    let mut world = world();
+    let mut load = world.begin_room("cave", [0.0, 0.0], &(Marker,)).unwrap();
+    load.spawn_next(&mut world, 1, &(Marker,)).unwrap();
+    assert!(world.resource::<SaveState>().is_loading("cave"));
+    assert_eq!(
+        capture_world(&world).unwrap_err(),
+        CaptureError::Loading {
+            area: "cave".to_owned()
+        }
+    );
+    assert!(matches!(
+        world.begin_room("cave", [0.0, 0.0], &(Marker,)),
+        Err(AreaError::Live { .. })
+    ));
+    assert!(matches!(
+        world.unload_room("cave"),
+        Err(AreaError::Loading { .. })
+    ));
+    load.spawn_next(&mut world, 1, &(Marker,)).unwrap();
+    load.finish(&mut world).unwrap();
+    assert!(capture_world(&world).is_ok());
+    // A load finished with objects left is refused and stays open until
+    // the room is put away.
+    let load = world.begin_room("den", [64.0, 0.0], &(Marker,)).unwrap();
+    assert!(matches!(
+        load.finish(&mut world),
+        Err(AreaError::Unfinished { left: 2, .. })
+    ));
+    assert!(capture_world(&world).is_err());
+    world.despawn_room("den").unwrap();
+    assert!(capture_world(&world).is_ok());
+}
+
+#[test]
+fn an_abandoned_load_leaves_no_entity_name_or_mark() {
+    let mut world = world();
+    let before = world.entity_count();
+    let mut load = world.begin_room("cave", [0.0, 0.0], &(Marker,)).unwrap();
+    load.spawn_next(&mut world, 1, &(Marker,)).unwrap();
+    let instance = load.instance();
+    load.abandon(&mut world);
+    assert!(!world.is_alive(instance));
+    assert_eq!(world.entity_count(), before);
+    assert_eq!(named(&world, "cave.crate_1"), None);
+    assert_eq!(world.resource::<RoomRegistry>().live("cave"), None);
+    let state = world.resource::<SaveState>();
+    assert!(!state.is_loading("cave") && !state.is_loaded("cave"));
+    assert_eq!(state.name_of(SaveId::authored("cave.crate_1")), None);
+    assert!(areas(&world).is_empty());
+    // The room spawns again whole.
+    let again = world.spawn_room("cave", [0.0, 0.0], &(Marker,)).unwrap();
+    assert_eq!(again.objects().count(), 2);
+}

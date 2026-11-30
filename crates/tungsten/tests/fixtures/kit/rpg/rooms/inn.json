@@ -1,0 +1,52 @@
+{
+  "version": 1,
+  "cell": [
+    16,
+    16
+  ],
+  "size": [
+    10,
+    6
+  ],
+  "tileset": "rpg_stone",
+  "layers": [
+    {
+      "name": "walls",
+      "kind": "collision"
+    }
+  ],
+  "shapes": [
+    {
+      "id": "floor",
+      "rect": [
+        0,
+        5,
+        10,
+        1
+      ],
+      "tile": "stone",
+      "layers": [
+        "walls"
+      ]
+    }
+  ],
+  "objects": [],
+  "places": [
+    {
+      "id": "bed",
+      "rect": [
+        7,
+        2,
+        2,
+        2
+      ]
+    },
+    {
+      "id": "door",
+      "point": [
+        1,
+        3
+      ]
+    }
+  ]
+}

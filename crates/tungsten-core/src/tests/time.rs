@@ -485,3 +485,45 @@ fn the_editing_stop_zeroes_dt_beside_the_pause_and_the_hold() {
     time.advance_frame(0.1);
     assert_eq!(time.delta(), 0.1);
 }
+
+#[test]
+fn a_loading_stop_zeroes_dt_and_runs_no_step_while_real_time_runs() {
+    let mut time = Time::new();
+    time.set_loading(true);
+    time.advance_frame(0.1);
+    assert!(time.is_loading() && !time.is_paused() && !time.is_held() && !time.is_editing());
+    assert_eq!((time.delta(), time.real_delta()), (0.0, 0.1));
+    assert_eq!(
+        time.fixed_steps_this_frame(),
+        0,
+        "a loading frame runs no step"
+    );
+    assert!(time.real_elapsed() > time.elapsed(), "real time runs");
+    time.set_loading(false);
+    time.advance_frame(0.1);
+    assert_eq!(time.delta(), 0.1);
+}
+
+#[test]
+fn a_loading_stop_stands_apart_from_the_pause_the_hold_and_the_editor() {
+    let mut time = Time::new();
+    // A pause made under a load is the game's once the load ends.
+    time.set_loading(true);
+    time.pause();
+    time.set_loading(false);
+    time.advance_frame(0.1);
+    assert!(time.is_paused());
+    assert_eq!(time.delta(), 0.0);
+    time.resume();
+    // Each of the others let go leaves the load's stop standing.
+    for release in [Time::set_held, Time::set_editing] {
+        release(&mut time, true);
+        time.set_loading(true);
+        release(&mut time, false);
+        time.advance_frame(0.1);
+        assert_eq!(time.delta(), 0.0, "still loading");
+        time.set_loading(false);
+        time.advance_frame(0.1);
+        assert_eq!(time.delta(), 0.1);
+    }
+}

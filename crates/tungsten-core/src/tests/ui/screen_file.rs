@@ -605,3 +605,285 @@ fn the_screen_schema_lists_every_field_the_model_reads() {
         assert_eq!(required.len(), 1 + kind.required().len(), "{}", kind.name());
     }
 }
+
+#[test]
+fn a_text_field_node_parses_and_refuses_an_unknown_field() {
+    let file = read(&screen(
+        r#"{"kind": "text_field", "key": "name", "text": "Ada", "placeholder": "Your name", "max": 12, "on": {"action": "named"}},
+           {"kind": "text_field", "key": "note", "bind": {"text": "note"}}"#,
+    ));
+    let names = ScreenNames::default();
+    assert!(
+        file.check(&names)
+            .iter()
+            .any(|error| error.message.contains("note")),
+        "names checked"
+    );
+    for (json, field) in [
+        (
+            r#"{"kind": "text_field", "caption": "Name"}"#,
+            "root.children[0].caption",
+        ),
+        (
+            r#"{"kind": "text_field", "text": "a", "bind": {"text": "b"}}"#,
+            "root.children[0].text",
+        ),
+        (
+            r#"{"kind": "text_field", "max": 0}"#,
+            "root.children[0].max",
+        ),
+        (
+            r#"{"kind": "text_field", "bind": {"value": "v"}}"#,
+            "root.children[0].bind.value",
+        ),
+        (
+            r#"{"kind": "text_field", "max": -1}"#,
+            "root.children[0].max",
+        ),
+    ] {
+        let error = error(&screen(json));
+        assert!(
+            error.field.starts_with(field),
+            "{json}: {} {}",
+            error.field,
+            error.message
+        );
+    }
+}
+
+#[test]
+fn columns_and_rows_parse_and_refuse_a_bad_track() {
+    let json = screen(
+        r#"{"kind": "group", "layout": {"columns": ["auto", "1fr", 24, "spacing.sm", "cell_w", "2.5fr"], "rows": ["auto", 30]}}"#,
+    );
+    let file = read(&json);
+    let canonical = file.to_canonical();
+    assert_eq!(
+        read(&canonical).to_canonical(),
+        canonical,
+        "it reads back as itself"
+    );
+    assert!(canonical.contains(r#""columns": ["#), "{canonical}");
+    assert!(
+        canonical.contains(r#""2.5fr""#) && canonical.contains(r#""cell_w""#),
+        "{canonical}"
+    );
+    for (layout, why) in [
+        (r#"{"columns": []}"#, "1 to 32 columns, not 0"),
+        (r#"{"columns": ["0fr"]}"#, "'0fr' is not a share above 0"),
+        (r#"{"columns": ["-1fr"]}"#, "'-1fr' is not a share above 0"),
+        (r#"{"columns": ["fr"]}"#, "'fr' is not a share above 0"),
+        (r#"{"columns": [-5]}"#, "-5 is not a size at least 0"),
+        (
+            r#"{"columns": ["auto"], "rows": ["1fr"]}"#,
+            "row 0: a row takes `auto` or a length, not a share",
+        ),
+        (r#"{"columns": [true]}"#, "a length, auto or a share"),
+    ] {
+        let message = error(&screen(&format!(
+            r#"{{"kind": "group", "layout": {layout}}}"#
+        )))
+        .to_string();
+        assert!(message.contains(why), "{layout}: {message}");
+    }
+    let many = vec!["\"auto\""; 33].join(", ");
+    let message = error(&screen(&format!(
+        r#"{{"kind": "group", "layout": {{"columns": [{many}]}}}}"#
+    )))
+    .to_string();
+    assert!(message.contains("1 to 32 columns, not 33"), "{message}");
+}
+
+#[test]
+fn drag_and_drop_flags_parse_on_every_kind() {
+    // Each kind's least fields beside the flags.
+    let least = |kind: Kind| match kind {
+        Kind::Label | Kind::Heading | Kind::Note | Kind::Small | Kind::Button => r#""text": "A""#,
+        Kind::Display => r#""text": "A", "style": "died""#,
+        Kind::Prompt => r#""template": "{action:state_pause} Pause""#,
+        Kind::ChoiceRow => r#""caption": "Mode", "bind": { "text": "mode" }"#,
+        Kind::ToggleRow => r#""caption": "VSync", "bind": { "value": "vsync" }"#,
+        Kind::SliderRow => r#""caption": "Master", "range": { "min": 0, "max": 1, "step": 0.1 }"#,
+        Kind::TabRail => r#""tabs": [{ "key": "a", "caption": "A" }]"#,
+        Kind::Meter => r#""width": 120, "height": 8"#,
+        Kind::Mount => r#""mount": "cards""#,
+        Kind::Repeat => {
+            r#""key": "slots", "rows": "slots", "row": { "kind": "button", "field": "name", "drag": true }"#
+        }
+        Kind::TextField => r#""text": """#,
+        Kind::Image => r#""sprite": "gem""#,
+        _ => r#""children": []"#,
+    };
+    let mut kinds = 0;
+    for kind in Kind::ALL.into_iter().filter(|kind| !kind.is_root()) {
+        let node = format!(
+            r#"{{"kind": "{}", {}, "drag": true, "drop": true}}"#,
+            kind.name(),
+            least(kind)
+        );
+        let file = ScreenFile::from_json(&screen(&node))
+            .unwrap_or_else(|e| panic!("{}: {e}", kind.name()));
+        let canonical = file.to_canonical();
+        assert!(
+            canonical.contains(r#""drag": true"#) && canonical.contains(r#""drop": true"#),
+            "{}: {canonical}",
+            kind.name()
+        );
+        kinds += 1;
+    }
+    assert_eq!(kinds, 20, "every kind a card holds");
+    // The root kinds take them too.
+    let root = r#"{"version": 1, "root": {"kind": "screen", "width": 260, "drop": true}}"#;
+    assert!(read(root).to_canonical().contains(r#""drop": true"#));
+    let message = error(&screen(r#"{"kind": "label", "drag": "yes"}"#)).to_string();
+    assert!(message.contains("drag"), "{message}");
+}
+
+#[test]
+fn an_image_takes_a_sprite_a_field_or_a_binding() {
+    let file = read(&screen(
+        r##"{"kind": "image", "sprite": "gem", "tint": "#ff000080", "layout": {"width": 32, "height": 32}},
+           {"kind": "image", "key": "face", "bind": {"image": "portrait"}, "tint": "accent"},
+           {"kind": "repeat", "key": "cells", "rows": "cells",
+            "row": {"kind": "image", "field": "icon"}}"##,
+    ));
+    let canonical = file.to_canonical();
+    assert_eq!(read(&canonical).to_canonical(), canonical, "it reads back");
+    assert_eq!(
+        file.sprites(),
+        [("root.children[0].sprite".to_owned(), "gem".to_owned())],
+        "only a literal sprite is the check's"
+    );
+    let uses = file.uses();
+    assert!(uses.image.contains("portrait"), "{uses:?}");
+    assert!(file.check(&uses).is_empty());
+    for (json, field, why) in [
+        (
+            r#"{"kind": "image"}"#,
+            "root.children[0].sprite",
+            "an image takes exactly one of sprite, field and bind.image",
+        ),
+        (
+            r#"{"kind": "image", "sprite": "gem", "bind": {"image": "portrait"}}"#,
+            "root.children[0].sprite",
+            "an image takes exactly one of sprite, field and bind.image",
+        ),
+        (
+            r#"{"kind": "image", "field": "icon"}"#,
+            "root.children[0].field",
+            "a field is read only inside a repeat's row",
+        ),
+        (
+            r#"{"kind": "image", "sprite": "gem", "tint": "glow"}"#,
+            "root.children[0].tint",
+            "colour 'glow' is not",
+        ),
+        (
+            r#"{"kind": "image", "sprite": "gem", "text": "A"}"#,
+            "root.children[0].text",
+            "an image takes no text",
+        ),
+        (
+            r#"{"kind": "label", "text": "A", "bind": {"image": "portrait"}}"#,
+            "root.children[0].bind.image",
+            "a label takes no image binding",
+        ),
+    ] {
+        let error = error(&screen(json));
+        assert_eq!(error.field, field, "{json}: {error}");
+        assert!(error.message.contains(why), "{json}: {error}");
+    }
+}
+
+#[test]
+fn a_tooltip_and_a_popup_action_parse() {
+    let file = read(&screen(
+        r#"{"kind": "button", "key": "use", "text": "Use", "tooltip": "Drink it", "on": {"popup": "cell_menu"}},
+           {"kind": "label", "text": "Gem", "tooltip": {"screen": "item_tooltip"}}"#,
+    ));
+    let canonical = file.to_canonical();
+    assert_eq!(read(&canonical).to_canonical(), canonical, "it reads back");
+    let (button, label) = (&file.root.children[0], &file.root.children[1]);
+    assert_eq!(button.on, Some(ScreenAction::Popup("cell_menu".to_owned())));
+    assert_eq!(
+        button.tooltip,
+        Some(TooltipFile::Text("Drink it".to_owned()))
+    );
+    assert_eq!(
+        label.tooltip,
+        Some(TooltipFile::Screen {
+            screen: "item_tooltip".to_owned()
+        })
+    );
+    let uses = file.uses();
+    let set = |names: &[&str]| names.iter().map(|name| (*name).to_owned()).collect();
+    assert_eq!(uses.screens, set(&["cell_menu", "item_tooltip"]));
+    assert_eq!(uses.popups, set(&["cell_menu"]));
+    assert_eq!(uses.tooltips, set(&["item_tooltip"]));
+    assert!(file.check(&uses).is_empty());
+
+    // A file that does not fit fails at its field; an unknown one too.
+    let mut known = uses.clone();
+    known.popups.clear();
+    let issues = file.check(&known);
+    assert_eq!(issues.len(), 1, "{issues:?}");
+    assert_eq!(issues[0].field, "root.children[0].on.popup");
+    assert!(
+        issues[0].message.contains("does not show as a popup"),
+        "{}",
+        issues[0]
+    );
+    let issues = file.check(&ScreenNames::default());
+    let fields: Vec<_> = issues.iter().map(|issue| issue.field.as_str()).collect();
+    assert_eq!(
+        fields,
+        [
+            "root.children[0].on.popup",
+            "root.children[1].tooltip.screen"
+        ]
+    );
+    assert!(
+        issues[0].message.contains("no screen file 'cell_menu'"),
+        "{}",
+        issues[0]
+    );
+
+    // Which roots fit: a popup's a modal bare root, a tooltip's not.
+    let popup =
+        read(r#"{"version": 1, "root": {"kind": "root", "layer": "game_popup", "modal": true}}"#);
+    assert_eq!(popup.popup_refusal(), None);
+    assert!(popup.tooltip_refusal().is_some());
+    let tip = read(r#"{"version": 1, "root": {"kind": "root", "layer": "game_popup"}}"#);
+    assert_eq!(tip.tooltip_refusal(), None);
+    assert!(tip.popup_refusal().is_some());
+    let card = read(&screen(""));
+    assert!(card.popup_refusal().is_some() && card.tooltip_refusal().is_some());
+    let hud = read(r#"{"version": 1, "root": {"kind": "root", "layer": "game", "modal": true}}"#);
+    assert!(hud.popup_refusal().is_some());
+
+    for (json, field) in [
+        (
+            r#"{"kind": "label", "text": "A", "tooltip": ""}"#,
+            "root.children[0].tooltip",
+        ),
+        (
+            r#"{"kind": "label", "text": "A", "tooltip": {"screen": ""}}"#,
+            "root.children[0].tooltip.screen",
+        ),
+        (
+            r#"{"kind": "label", "text": "A", "tooltip": {"scren": "tip"}}"#,
+            "root.children[0].tooltip",
+        ),
+        (
+            r#"{"kind": "label", "text": "A", "tooltip": {"screen": "tip", "delay": 1}}"#,
+            "root.children[0].tooltip",
+        ),
+        (
+            r#"{"kind": "button", "text": "A", "on": {"popup": 3}}"#,
+            "root.children[0].on",
+        ),
+    ] {
+        let error = error(&screen(json));
+        assert!(error.field.starts_with(field), "{json}: {error}");
+    }
+}

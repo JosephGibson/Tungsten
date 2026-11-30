@@ -1,0 +1,16 @@
+{
+  "blocks": [
+    {
+      "from": 6,
+      "to": 18,
+      "at": "quay.nets",
+      "activity": "work"
+    },
+    {
+      "from": 18,
+      "to": 6,
+      "at": "inn.bed",
+      "activity": "sleep"
+    }
+  ]
+}

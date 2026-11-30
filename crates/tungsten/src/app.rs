@@ -42,7 +42,7 @@ use tungsten_core::physics::{PhysicsBuffers, PhysicsConfig, PhysicsWorkers, Posi
 use tungsten_core::post::{PostPass, PostStack, PostTail};
 use tungsten_core::save::SaveOptions;
 use tungsten_core::ui::{
-    CursorIcon, PaintList, UiDebug, UiRouter, UiThemeRegistry, UiTree, WindowPlacements,
+    CursorIcon, PaintList, UiDebug, UiReveals, UiRouter, UiThemeRegistry, UiTree, WindowPlacements,
 };
 use tungsten_core::workers::SystemWorkers;
 use tungsten_core::{
@@ -485,6 +485,9 @@ pub struct App {
     ui_paint: PaintList,
     /// What the retained list was painted with; `None` before the first.
     painted_at: Option<PaintedAt>,
+    /// The `UiReveals` revision the retained list's reveals were written
+    /// at (redo 8.1); `None` before the first or without the resource.
+    revealed_at: Option<u64>,
     /// An exclusive fullscreen request's downgrade to borderless, logged
     /// once a run (M59), not at every apply.
     exclusive_warning: std::sync::Once,
@@ -863,6 +866,7 @@ impl App {
             transition_post_stack: PostStack::new(),
             ui_paint: PaintList::default(),
             painted_at: None,
+            revealed_at: None,
             exclusive_warning: std::sync::Once::new(),
             cursor: WindowCursor::default(),
             routed_events: 0,
@@ -2023,20 +2027,22 @@ impl App {
 }
 
 /// The post stack a frame draws with (M31, `D-093`, S-50): the user's
-/// stack itself while `tail` is empty, no transition runs and no Bloom pass
+/// stack itself while `tail` is empty, no pass follows it and no Bloom pass
 /// is to be dropped, so such a frame copies nothing; else `scratch` holding
-/// the user's passes, then `tail`'s, then the screen transition's pass, with
-/// every `PostPass::Bloom` left out while `bloom` is off.
+/// the user's passes, then `tail`'s, then `last`, the screen fade's and the
+/// screen transition's (8.1's third plan), with every `PostPass::Bloom`
+/// left out while `bloom` is off.
 fn compose_post_stack<'a>(
     user: &'a PostStack,
     tail: &[PostPass],
     bloom: bool,
-    transition_pass: Option<PostPass>,
+    last: impl IntoIterator<Item = PostPass>,
     scratch: &'a mut PostStack,
 ) -> &'a PostStack {
     let is_bloom = |pass: &PostPass| matches!(pass, PostPass::Bloom(_));
     let drops_bloom = !bloom && user.0.iter().any(is_bloom);
-    if tail.is_empty() && transition_pass.is_none() && !drops_bloom {
+    let mut last = last.into_iter().peekable();
+    if tail.is_empty() && last.peek().is_none() && !drops_bloom {
         return user;
     }
     scratch.0.clear();
@@ -2046,13 +2052,14 @@ fn compose_post_stack<'a>(
         .chain(tail)
         .filter(|pass| bloom || !is_bloom(pass));
     scratch.0.extend(kept.copied());
-    scratch.0.extend(transition_pass);
+    scratch.0.extend(last);
     scratch
 }
 
 /// The post stack `world`'s frame draws with: [`compose_post_stack`] over
 /// its `PostStack` (`empty` without one), `PostTail`, `Settings::bloom`
-/// (unset draws Bloom) and the state stack's transition pass.
+/// (unset draws Bloom), the `ScreenFade`'s pass while its progress is above
+/// 0 and the state stack's transition pass.
 fn frame_post_stack<'a>(
     world: &'a World,
     empty: &'a PostStack,
@@ -2063,10 +2070,19 @@ fn frame_post_stack<'a>(
         .get_resource::<PostTail>()
         .map_or(&[][..], |tail| tail.0.as_slice());
     let bloom = world.get_resource::<Settings>().and_then(Settings::bloom) != Some(false);
+    let screen_fade = world
+        .get_resource::<tungsten_core::post::ScreenFade>()
+        .and_then(tungsten_core::post::ScreenFade::pass);
     let transition_pass = world
         .get_resource::<StateStack>()
         .and_then(StateStack::transition_pass);
-    compose_post_stack(user, tail, bloom, transition_pass, scratch)
+    compose_post_stack(
+        user,
+        tail,
+        bloom,
+        screen_fade.into_iter().chain(transition_pass),
+        scratch,
+    )
 }
 
 /// Where a frame's real dt comes from: the dt [`Time`]'s real clock advances
@@ -2529,18 +2545,41 @@ impl App {
             .world
             .get_resource::<UiTree>()
             .is_some_and(UiTree::is_paint_dirty);
-        if !dirty && self.painted_at == Some(at) {
+        let repaint = dirty || self.painted_at != Some(at);
+        if repaint {
+            // Borrow split: the tree paints with `&World`'s registry.
+            let Some(mut tree) = self.world.remove_resource::<UiTree>() else {
+                return;
+            };
+            let empty = AssetRegistry::new();
+            let sprites = self.world.get_resource::<AssetRegistry>().unwrap_or(&empty);
+            tree.paint(scale, &debug, sprites, &mut self.ui_paint);
+            self.world.insert_resource(tree);
+            self.painted_at = Some(at);
+        }
+        self.write_reveals(repaint);
+    }
+
+    /// Writes the `UiReveals` counts into the retained paint list (redo
+    /// 8.1) after a repaint, which clears them, or when their revision
+    /// moved; a frame with neither does nothing.
+    #[inline(always)]
+    fn write_reveals(&mut self, repainted: bool) {
+        let revision = self
+            .world
+            .get_resource::<UiReveals>()
+            .map(UiReveals::revision);
+        if !repainted && revision == self.revealed_at {
             return;
         }
-        // Borrow split: the tree paints with `&World`'s registry.
-        let Some(mut tree) = self.world.remove_resource::<UiTree>() else {
-            return;
-        };
-        let empty = AssetRegistry::new();
-        let sprites = self.world.get_resource::<AssetRegistry>().unwrap_or(&empty);
-        tree.paint(scale, &debug, sprites, &mut self.ui_paint);
-        self.world.insert_resource(tree);
-        self.painted_at = Some(at);
+        self.revealed_at = revision;
+        match (
+            self.world.get_resource::<UiReveals>(),
+            self.world.get_resource::<UiTree>(),
+        ) {
+            (Some(reveals), Some(tree)) => reveals.write(tree, &mut self.ui_paint),
+            _ => self.ui_paint.reveals.clear(),
+        }
     }
 
     /// Paints the text runs of the roots a prewarm asked for (M56); `None`
@@ -2940,6 +2979,7 @@ impl App {
         {
             self.ui_paint = PaintList::default();
             self.painted_at = None;
+            self.revealed_at = None;
         }
         // M46: the UI layout, counted in `extract` (Q11).
         let ui_layout_ms = self.stage_ui_layout();
@@ -3796,13 +3836,20 @@ impl ApplicationHandler for App {
                 event,
                 is_synthetic,
                 ..
-            } => input_bridge::apply_key(
-                &mut self.world,
-                event.physical_key,
-                event.state,
-                event.repeat,
-                is_synthetic,
-            ),
+            } => {
+                // The text a press typed follows it only when the press
+                // reached the input (redo 8.1).
+                let pressed = input_bridge::apply_key(
+                    &mut self.world,
+                    event.physical_key,
+                    event.state,
+                    event.repeat,
+                    is_synthetic,
+                );
+                if pressed && let Some(text) = event.text.as_deref() {
+                    input_bridge::apply_text(&mut self.world, text);
+                }
+            }
             WindowEvent::Focused(focused) => input_bridge::apply_focus(&mut self.world, focused),
             WindowEvent::ModifiersChanged(modifiers) => {
                 input_bridge::apply_modifiers(&mut self.world, modifiers.state());

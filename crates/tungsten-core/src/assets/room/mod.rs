@@ -72,7 +72,7 @@ pub use patch::{MapPatch, RoomPatch, RoomPatchError};
 pub use rules::{
     CellKind, PrefabBody, RoomFinding, Support, Terrain, prefab_body, slope_normal, slope_top,
 };
-pub use spawn::{RoomRegistry, SpawnedRoom};
+pub use spawn::{RoomLoad, RoomRegistry, SpawnedRoom};
 pub use tileset::{TILESET_VERSION, Tileset, TilesetTile};
 
 /// The room format's version: a room file names it first.

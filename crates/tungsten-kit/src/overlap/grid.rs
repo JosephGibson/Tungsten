@@ -530,6 +530,11 @@ pub(crate) fn strike_from(
     if push_always {
         request = request.pushing_always();
     }
+    // A hazard aimed at a site hits its target's body there (redo 8.9).
+    if let Some(site) = world.get::<crate::sim::body::HitSite>(blow.hitter) {
+        let index = crate::sim::body::site_index(world, blow.target, site.site());
+        request = request.at_site_index(index);
+    }
     request.queue(world);
 }
 

@@ -245,3 +245,27 @@ fn the_registry_builds_a_pass_with_the_manifests_defaults() {
     names.sort_unstable();
     assert_eq!(names, ["heat", "ripple"]);
 }
+
+#[test]
+fn a_screen_fade_gives_its_pass_only_above_zero() {
+    let mut fade = ScreenFade::default();
+    assert_eq!(fade.pass(), None, "a frame without one copies nothing");
+    fade.0.color = [0.1, 0.2, 0.3, 1.0];
+    for progress in [-1.0, 0.0] {
+        fade.0.progress = progress;
+        assert_eq!(fade.pass(), None, "{progress}");
+    }
+    for progress in [1e-6, 0.5, 1.0] {
+        fade.0.progress = progress;
+        assert_eq!(
+            fade.pass(),
+            Some(PostPass::Fade(FadeParams {
+                progress,
+                color: [0.1, 0.2, 0.3, 1.0]
+            })),
+            "{progress}"
+        );
+    }
+    // A pass is its params by value: the stack's slot stays its size.
+    assert_eq!(std::mem::size_of::<PostPass>(), 104);
+}

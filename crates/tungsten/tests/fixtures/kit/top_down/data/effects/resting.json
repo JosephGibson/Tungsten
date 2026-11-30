@@ -1,0 +1,18 @@
+{
+  "grant": [
+    "status.resting"
+  ],
+  "modifiers": [
+    {
+      "stat": "rest_rate",
+      "modifier": {
+        "add": 0.2
+      },
+      "while": {
+        "all": [
+          "status.sheltered"
+        ]
+      }
+    }
+  ]
+}

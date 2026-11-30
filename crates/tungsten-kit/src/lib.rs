@@ -70,7 +70,8 @@
 //!   chain's origin, derived at the flush. [`Stats`], [`Modifier`] and
 //!   [`StatsPlugin`]: named values with ordered modifiers, which the
 //!   movers, health, cooldowns and hit items read, and the `stats` data
-//!   kind that declares a game's. [`Curve`]: a piecewise-linear map, the
+//!   kind that declares a game's; [`StatId`]: a stat name's hash, which the
+//!   by-ID reads compare. [`Curve`]: a piecewise-linear map, the
 //!   `curves` kind that effects scale by and levels climb. [`KitRng`]: the
 //!   kit's seeded random stream.
 //!   [`KitTrace`], [`TraceEntry`] and [`TraceKind`]: what the items did,
@@ -141,7 +142,10 @@
 //!   hit, its first wall or its range, unless it pierces, turns at a wall in
 //!   its bounce layers or passes one in its pass layers.
 //!   [`Pickup`], [`PickedUp`] and [`PickupPlugin`]: collected once, drawn in
-//!   by a magnet.
+//!   by a magnet. [`Interactor`], [`Interactable`], [`Interacted`] and
+//!   [`InteractPlugin`]: the nearest interactable in reach whose filters
+//!   pass takes an interactor's focus, a press of its slot sends
+//!   `interacted`, and a prompt over the focus names the binding to press.
 //! - **Damage.** [`Health`], [`damage`], [`heal`], [`Hit`], [`Damaged`],
 //!   [`Healed`], [`HitFlash`] and [`HealthPlugin`]: health with an
 //!   invulnerability window, a death policy and a hit flash on the
@@ -190,6 +194,46 @@
 //!   each level up an event and a draw of offers, an effect or an ability
 //!   the game's choice applies; the `offers` data kind and the `level`
 //!   scene component.
+//! - **Story.** [`Condition`]: a closed condition in data, read on the
+//!   subject, the other entity or the game, which the story's `when`s take.
+//!   [`Speaker`], [`Conversation`] and [`DialoguePlugin`]: the `speakers`
+//!   and `dialogue` kinds, checked to their field paths. [`talk`],
+//!   [`Dialogue`], [`Talk`] and [`TalkLine`]: a conversation run by calls,
+//!   its lists applied at the call, started in data by the `dialogue` cue
+//!   action. [`Barks`] and [`SayPlugin`]: a line the `say` action barks
+//!   over an entity. [`Quest`], [`Quests`], [`QuestStatus`],
+//!   [`QuestChanged`] and [`QuestsPlugin`]: quests on a holder or the
+//!   game, their stages completed by objectives or the `quest` action, their
+//!   rewards run in order. [`Cutscene`], [`Cutscenes`], [`CutsceneEnded`]
+//!   and [`CutscenePlugin`]: the `cutscenes` kind, its steps run in order on
+//!   the game clock, started by [`cutscene::play`] or the `cutscene` cue
+//!   action and ended at once by [`cutscene::skip`]. The umbrella's
+//!   `tungsten::story` draws the box and the journal and skips a cutscene
+//!   on Cancel.
+//! - **Items.** [`ItemBase`], [`Affix`], [`Item`], [`built`] and
+//!   [`ItemsPlugin`]: the `item_bases` and `affixes` kinds and an item
+//!   instance checked at load, built into its name and lines. [`Inventory`],
+//!   [`give`], [`take`], [`move_item`], [`use_item`], [`use_item_on`] and
+//!   [`use_item_at`]: a bag of cells and worn slots, each worn item one
+//!   status apart from every other. [`GroundItem`] and [`drop_item`]: an item lying on a
+//!   pickup, labelled by its rarity. [`Shop`], [`open_shop`], [`buy`],
+//!   [`sell`] and [`ShopsPlugin`]: the `shops` kind and one visit at a time,
+//!   opened in data by the `shop` cue action. The umbrella's
+//!   `tungsten::items` draws the inventory and the shop.
+//! - **Sim.** [`sim::SimPlugins`]: the opt-in simulation domain, added
+//!   after the kit's set. [`sim::SimClock`] and [`sim::Calendar`]: world
+//!   time in integer milliseconds by the steps that run, with seasons, a
+//!   [`sim::Weather`] timeline and the ambient. [`sim::SimState`]: a
+//!   holder's dynamic stats as spans in closed form between events,
+//!   declared in the `stats` kind with bands and derived values, which
+//!   [`sim::settle`], [`sim::changed`] and [`sim::add_delta`] keep exact
+//!   through a game's own changes. Sim statuses with a signed rate, four
+//!   holder-side factor stats, [`sim::BodyPlan`]s whose sites a hit, a
+//!   status and [`use_item_at`] carry, and [`sim::Space`]s with
+//!   membership, occupant statuses and contributions; [`sim::skip`] runs
+//!   to a time or a watched holder's wake. [`StatId`] reads a stat by its
+//!   name's hash. The umbrella's `tungsten::sim::skip` refuses while a
+//!   screen change waits.
 //! - **Present.** [`AnimationPlugin`]: an animated sprite, whose
 //!   `AnimationState` writes its current frame into `Sprite.asset_id`.
 //!   [`CharacterAnimator`], [`Clips`], [`ClipRule`] and
@@ -239,11 +283,21 @@ mod chemistry;
 mod damage;
 mod foundation;
 mod intent;
+mod items;
 mod lifecycle;
 mod motion;
 mod overlap;
 mod present;
 mod react;
+pub mod sim;
+
+/// Cutscenes' calls (8.1's third plan): [`play`](cutscene::play) one,
+/// [`skip`](cutscene::skip) the running one, read which one
+/// [`running`](cutscene::running).
+pub mod cutscene {
+    pub use crate::story::cutscene::{play, running, skip};
+}
+mod story;
 mod transform;
 
 pub use chemistry::blast::{Blast, blast};
@@ -254,7 +308,7 @@ pub use chemistry::{
 pub use damage::defense::{Resist, SHIELD_TICK, Shield};
 pub use damage::effects::{
     Applied, EFFECT_RESOLVE, EFFECT_TICK, Effect, EffectApplied, EffectExpired, EffectInstance,
-    EffectRequest, Effects, EffectsPlugin, Expire, Refresh, Scaled, end_effect,
+    EffectRequest, Effects, EffectsPlugin, Expire, Refresh, Scaled, end_effect, end_effect_serial,
 };
 pub use damage::health::{
     Damaged, DamagedPart, HEALTH_TICK, HIT_FLASH_MATERIAL, HIT_FLASH_TICK, Health, HealthPlugin,
@@ -280,10 +334,10 @@ pub use foundation::phases::{
     ensure_phases,
 };
 pub use foundation::plugins::KitPlugins;
-pub use foundation::rng::KitRng;
+pub use foundation::rng::{KitRng, keyed_draw, keyed_unit};
 pub use foundation::saved::UNSAVED_COMPONENTS;
 pub use foundation::source::{Source, SourcePlugin};
-pub use foundation::stats::{Modifier, STATS_APPLY, Stats, StatsPlugin};
+pub use foundation::stats::{Modifier, STATS_APPLY, StatId, Stats, StatsPlugin};
 pub use foundation::tags::{TagFilter, Tags, TagsPlugin};
 pub use foundation::trace::{KIT_TRACE_STEP, KitTrace, TraceEntry, TraceKind};
 pub use foundation::world_sources::{WorldSource, WorldSources};
@@ -297,6 +351,19 @@ pub use intent::aim::{AIM, Aim, AimPlugin};
 pub use intent::cursor::cursor_to_world;
 pub use intent::sheet::{Delivery, Skill, SkillLine};
 pub use intent::state_machine::{StateMachine, StateMachinePlugin};
+pub use items::ItemsPlugin;
+pub use items::affix::{Affix, AffixKind, AffixTier, AffixWeight};
+pub use items::base::{BuiltLine, ItemBase, WeaponBlock};
+pub use items::ground::{GROUND_ITEM_LABELS, GROUND_ITEM_TICK, GroundItem, drop_item};
+pub use items::inventory::{
+    Inventory, ItemLedger, ItemPlace, ItemRefusal, WornSlot, count_of, give, give_item, inventory,
+    move_item, take, use_item, use_item_at, use_item_on,
+};
+pub use items::item::{BuiltItem, Item, RolledAffix, built};
+pub use items::shop::{
+    Pays, PriceScale, Shop, ShopClosed, ShopEntry, ShopOpened, ShopRefusal, ShopVisit, ShopsPlugin,
+    buy, end_shop, open_shop, price_of, sell, shop_stock, visit,
+};
 pub use lifecycle::cap::{Admission, Cap, CapPlugin, Past, admit_spawn, cap_refuses};
 pub use lifecycle::children::{SPAWN_CHILDREN, SpawnChildren, SpawnChildrenPlugin};
 pub use lifecycle::cooldown::{COOLDOWN_TICK, Cooldown, CooldownElapsed, CooldownPlugin};
@@ -327,6 +394,9 @@ pub use overlap::contact::{CONTACT_DAMAGE, ContactDamage, ContactDamagePlugin, C
 pub use overlap::hit::{HIT_GRID, HITBOX_TICK, HitPlugin, HitShape, Hitbox, Hurtbox, Struck};
 pub use overlap::impact::{
     IMPACT_DAMAGE, IMPACT_RECORD, ImpactDamage, ImpactDamagePlugin, Impacted, step_velocity,
+};
+pub use overlap::interact::{
+    INTERACT, INTERACT_PROMPT, InteractPlugin, Interactable, Interacted, Interactor,
 };
 pub use overlap::pickup::{PICKUP_MAGNET, PICKUP_TICK, PickedUp, Pickup, PickupPlugin};
 pub use overlap::projectile::{
@@ -359,6 +429,20 @@ pub use react::cues::{CUES, CueAction, CueEvent, CueListener, Cues, CuesOnEvent,
 pub use react::level::{LEVEL_TICK, Level, LevelPlugin, LevelUp, Offer, Offers};
 pub use react::loot::WeightedTable;
 pub use react::world_cues::WorldCue;
+pub use story::condition::Condition;
+pub use story::cutscene::{
+    CUTSCENE_MOVE, CUTSCENE_PRIORITY, CUTSCENE_TICK, Cutscene, CutsceneEnded, CutscenePlugin,
+    Cutscenes,
+};
+pub use story::dialogue::{Conversation, DialoguePlugin, Speaker};
+pub use story::quests::{
+    QUEST_TICK, Quest, QuestChanged, QuestState, QuestStatus, Quests, QuestsPlugin,
+};
+pub use story::runner::{Dialogue, DialogueEnded, DialogueStarted, Talk, TalkLine, talk};
+pub use story::say::{Barks, SAY_TICK, SayPlugin};
+pub use story::travel::{
+    Travel, TravelError, TravelRequest, destination, may_travel, request_travel,
+};
 pub use transform::hierarchy::{
     Children, HierarchyPlugin, LocalOffset, Parent, TRANSFORM_PROPAGATE, TRANSFORM_PROPAGATE_LATE,
     despawn_recursive, spawn_child,

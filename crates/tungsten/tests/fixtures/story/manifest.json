@@ -1,0 +1,27 @@
+{
+  "ui_screens": {
+    "dialogue": {
+      "path": "ui/screens/dialogue.json"
+    },
+    "journal": {
+      "path": "ui/screens/journal.json"
+    }
+  },
+  "data": {
+    "speakers": {
+      "keeper": {
+        "path": "data/speakers/keeper.json"
+      }
+    },
+    "dialogue": {
+      "keeper.evening": {
+        "path": "data/dialogue/keeper_evening.json"
+      }
+    },
+    "quests": {
+      "lamplight": {
+        "path": "data/quests/lamplight.json"
+      }
+    }
+  }
+}

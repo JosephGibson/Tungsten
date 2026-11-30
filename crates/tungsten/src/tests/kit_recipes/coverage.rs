@@ -12,10 +12,12 @@ use std::path::Path;
 use tungsten_core::{ComponentRegistry, DataRegistry, PrefabRegistry, Schedule, World};
 
 use super::{DTS, GENRES, fixture_dir, recipe};
+use crate::kit::sim::SimPlugins;
 use crate::kit::{KitDescriptions, KitPlugins};
 
-/// The scene names a fixture may use that the kit does not register.
-const ENGINE_NAMES: [&str; 1] = ["rigid_body"];
+/// The scene names a fixture may use that the kit does not register: the
+/// engine's body, and its light (the cones of 8.1's third plan).
+const ENGINE_NAMES: [&str; 2] = ["rigid_body", "light"];
 
 /// The scene names a genre's prefabs use, and the data kinds its manifest
 /// lists, from the registries the fixture loads into.
@@ -41,6 +43,7 @@ fn every_registered_scene_name_and_kind_appears_in_two_genres() {
     let mut world = World::new();
     let mut schedule = Schedule::new();
     KitPlugins::set().build(&mut schedule, &mut world);
+    SimPlugins::set().build(&mut schedule, &mut world);
     let registered: BTreeSet<String> = world
         .resource::<ComponentRegistry>()
         .names()
@@ -82,8 +85,8 @@ fn every_registered_scene_name_and_kind_appears_in_two_genres() {
         }
     }
     assert!(short.is_empty(), "under two genres: {}", short.join(", "));
-    assert_eq!(registered.len(), 50);
-    assert_eq!(kinds.len(), 11);
+    assert_eq!(registered.len(), 60);
+    assert_eq!(kinds.len(), 23);
 }
 
 #[test]
@@ -91,6 +94,7 @@ fn every_component_claims_the_genres_whose_fixtures_name_it() {
     let mut world = World::new();
     let mut schedule = Schedule::new();
     KitPlugins::set().build(&mut schedule, &mut world);
+    SimPlugins::set().build(&mut schedule, &mut world);
     let mut named: BTreeMap<String, Vec<&str>> = BTreeMap::new();
     for genre in GENRES {
         for name in genre_names(genre).0 {
@@ -110,7 +114,7 @@ fn every_component_claims_the_genres_whose_fixtures_name_it() {
         }
     }
     assert!(wrong.is_empty(), "claims: {}", wrong.join("; "));
-    assert_eq!(descriptions.iter().count(), 50);
+    assert_eq!(descriptions.iter().count(), 60);
 }
 
 /// The damage types every fixture's `damage_types` entries declare.
@@ -205,7 +209,11 @@ fn kit_sources(dir: &Path, out: &mut Vec<std::path::PathBuf>) {
 #[test]
 fn no_kit_source_names_a_fixture_damage_type() {
     let names = fixture_damage_types();
-    assert_eq!(names.len(), 19, "the fantasy and sci-fi sets: {names:?}");
+    assert_eq!(
+        names.len(),
+        20,
+        "the fantasy and sci-fi sets and rpg's thorn: {names:?}"
+    );
     let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tungsten-kit/src");
     let mut files = Vec::new();
     kit_sources(&src, &mut files);

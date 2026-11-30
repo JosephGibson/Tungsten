@@ -528,6 +528,32 @@ impl PostStack {
 #[derive(Debug, Clone, Default)]
 pub struct PostTail(pub Vec<PostPass>);
 
+/// A fade over the whole frame that no state change owns (8.1's third
+/// plan): a room change's cover and a cutscene's fade, one owner at a
+/// time. A `World` resource its first user inserts; the frame draws its
+/// [`PostPass::Fade`] after [`PostTail`] and before a screen transition's
+/// pass while its progress is above 0, so a frame without one copies
+/// nothing for it.
+///
+/// ```
+/// use tungsten_core::post::{FadeParams, PostPass, ScreenFade};
+///
+/// let mut fade = ScreenFade::default();
+/// assert_eq!(fade.pass(), None);
+/// fade.0.progress = 0.5;
+/// assert_eq!(fade.pass(), Some(PostPass::Fade(FadeParams { progress: 0.5, ..FadeParams::default() })));
+/// ```
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct ScreenFade(pub FadeParams);
+
+impl ScreenFade {
+    /// Its pass, while its progress is above 0.
+    #[must_use]
+    pub fn pass(&self) -> Option<PostPass> {
+        (self.0.progress > 0.0).then_some(PostPass::Fade(self.0))
+    }
+}
+
 #[cfg(test)]
 #[path = "tests/post.rs"]
 mod tests;

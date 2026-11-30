@@ -28,11 +28,13 @@ use crate::time::Time;
 
 use super::control;
 use super::event::{UiEvent, UiValue};
+use super::field::FieldKey;
 use super::focus::NavDirection;
 use super::id::{UiKey, WidgetId};
-use super::node::{CursorIcon, Role};
+use super::node::{CursorIcon, Role, UiLayer, WidgetKind};
 use super::paint::UiDebug;
 use super::prompt;
+use super::style::{Anchor, LayoutStyle, Sizing};
 use super::tree::UiTree;
 
 /// Activates the focused widget; Enter and Space by default.
@@ -197,6 +199,23 @@ struct Drag {
     moving: bool,
 }
 
+/// A primary press on a drag source (`D-317`): the source and its key,
+/// the press's point and the pointer's offset from the source's top-left
+/// in UI units, whether the pointer has passed the threshold, and the
+/// ghost root that follows the pointer once it has.
+#[derive(Debug, Clone, Copy)]
+struct ItemDrag {
+    source: WidgetId,
+    key: Option<UiKey>,
+    from: Vec2,
+    grab: Vec2,
+    moving: bool,
+    ghost: Option<WidgetId>,
+}
+
+/// The ghost's opacity.
+const GHOST_OPACITY: f32 = 0.75;
+
 /// A held direction and when it next moves focus.
 #[derive(Debug, Clone, Copy)]
 struct Repeat {
@@ -238,6 +257,8 @@ pub struct UiRouter {
     captured: Option<WidgetId>,
     /// The captured widget's drag, when it is a drag handle (M57).
     drag: Option<Drag>,
+    /// The captured widget's drag, when it is a drag source (`D-317`).
+    item: Option<ItemDrag>,
     /// Other buttons' presses on targets, until their releases.
     presses: Vec<(MouseButton, WidgetId)>,
     /// Keys, pad buttons, stick directions and mouse buttons whose presses
@@ -291,6 +312,14 @@ impl UiRouter {
     #[must_use]
     pub fn captured(&self) -> Option<WidgetId> {
         self.captured
+    }
+
+    /// The source a drag is carrying, from its `DragStarted` to its
+    /// `Dropped` or `DragCancelled` (`D-317`); `None` before the press
+    /// passes the threshold.
+    #[must_use]
+    pub fn dragging(&self) -> Option<WidgetId> {
+        self.item.filter(|item| item.moving).map(|item| item.source)
     }
 
     /// The device of the last key, button, stick or wheel input routed;
@@ -588,6 +617,7 @@ fn ui_actions(map: &ActionMap, binding: Binding) -> u8 {
 /// OS repeat reaches it only for a key it holds.
 fn feed(routed: &mut InputState, input: RawInput) {
     match input {
+        RawInput::Text { ch } => routed.type_text(ch.encode_utf8(&mut [0; 4])),
         RawInput::Key {
             code,
             pressed: true,
@@ -691,12 +721,18 @@ impl Routing<'_> {
     }
 
     fn event(&mut self, input: RawInput) {
+        if let Some(field) = self.field_in_play()
+            && self.field_input(field, input)
+        {
+            return;
+        }
         match input {
             RawInput::PointerMoved { x, y } => {
                 self.router.pointer = Some(Vec2::new(x, y));
                 self.update_hover();
                 if let Some(captured) = self.router.captured {
                     self.drag_to_pointer();
+                    self.item_to_pointer();
                     self.slide_to_pointer(captured);
                 }
                 self.router.routed.push(input);
@@ -815,7 +851,8 @@ impl Routing<'_> {
                 }
                 self.router.routed.push(input);
             }
-            RawInput::Modifiers(_) => self.router.routed.push(input),
+            // Typed text with no field to take it is the game's.
+            RawInput::Modifiers(_) | RawInput::Text { .. } => self.router.routed.push(input),
             RawInput::Focus(focused) => {
                 if !focused {
                     self.focus_lost();
@@ -848,7 +885,7 @@ impl Routing<'_> {
         }
         let mut target = hit;
         while let Some(id) = target {
-            if (self.tree.interactive(id) || self.tree.drag_handle(id))
+            if (self.tree.interactive(id) || self.tree.drag_handle(id) || self.tree.draggable(id))
                 && self.tree.is_enabled_in_tree(id)
             {
                 break;
@@ -858,18 +895,47 @@ impl Routing<'_> {
         (hit, target)
     }
 
+    /// The front-most visible, enabled drop target under the pointer, the
+    /// dragged source apart: the nearest at or above the widget hit, in a
+    /// root that is not frozen, inside the shown modal root when there is
+    /// one, as the hit test keeps.
+    fn drop_target(&self) -> Option<WidgetId> {
+        let source = self.router.item?.source;
+        let hit = self.tree.hit_test_layers(self.point()?, self.hide)?;
+        if self
+            .tree
+            .root_of(hit)
+            .is_some_and(|root| self.tree.frozen(root))
+        {
+            return None;
+        }
+        let mut at = Some(hit);
+        while let Some(id) = at {
+            if id != source && self.tree.drop_target(id) && self.tree.is_enabled_in_tree(id) {
+                return Some(id);
+            }
+            at = self.tree.parent(id);
+        }
+        None
+    }
+
     /// Whether a press or the wheel now is the UI's.
     fn pointer_takes(&self) -> bool {
         self.modal.is_some() || self.hit().0.is_some()
     }
 
     /// Hovers the target under the pointer, or only the captured widget
-    /// while there is one, and shows that one pressed while it hovers.
+    /// while there is one, and shows that one pressed while it hovers;
+    /// while a source's drag lasts, the drop target under the pointer.
     fn update_hover(&mut self) {
-        let target = self.hit().1;
-        let hovered = match self.router.captured {
-            Some(captured) => target.filter(|target| *target == captured),
-            None => target,
+        let hovered = if self.router.item.is_some_and(|item| item.moving) {
+            self.drop_target()
+        } else {
+            let target = self.hit().1;
+            match self.router.captured {
+                Some(captured) => target.filter(|target| *target == captured),
+                None => target,
+            }
         };
         if hovered != self.router.hovered {
             if let Some(widget) = self.router.hovered {
@@ -937,7 +1003,8 @@ impl Routing<'_> {
                     .events
                     .push(UiEvent::Released { widget, button });
                 self.commit_drag(widget);
-                if !self.end_drag() && self.router.hovered == Some(widget) {
+                let carried = self.end_item(true);
+                if !self.end_drag() && !carried && self.router.hovered == Some(widget) {
                     self.activate(widget);
                     self.double_click(widget);
                 }
@@ -1002,9 +1069,28 @@ impl Routing<'_> {
     }
 
     /// A primary press on `widget`: a drag handle starts a drag of its
-    /// root, from the pointer and the root's top-left at the last layout.
+    /// root, from the pointer and the root's top-left at the last layout; a
+    /// drag source a drag of itself, from the pointer and its offset from
+    /// the source's top-left.
     fn start_drag(&mut self, widget: WidgetId) {
         self.router.drag = None;
+        self.end_item(false);
+        if self.tree.draggable(widget)
+            && let Some(from) = self.point()
+        {
+            let grab = self
+                .tree
+                .rect(widget)
+                .map_or(Vec2::ZERO, |rect| from - rect.min);
+            self.router.item = Some(ItemDrag {
+                source: widget,
+                key: self.tree.key(widget),
+                from,
+                grab,
+                moving: false,
+                ghost: None,
+            });
+        }
         if !self.tree.drag_handle(widget) {
             return;
         }
@@ -1038,6 +1124,80 @@ impl Routing<'_> {
         let motion = (point - drag.from) / self.root_scale(drag.root);
         self.tree
             .set_window_position(drag.root, drag.start + motion);
+    }
+
+    /// Carries a source's drag with the pointer: past the threshold it
+    /// starts, `DragStarted`, its ghost built at the pointer less the grab;
+    /// then the ghost follows and the hover follows the drop targets.
+    fn item_to_pointer(&mut self) {
+        let (Some(mut item), Some(point)) = (self.router.item, self.point()) else {
+            return;
+        };
+        if !item.moving {
+            if point.distance(item.from) <= self.router.settings.threshold() {
+                return;
+            }
+            item.moving = true;
+            item.ghost = self.ghost(item.source, point - item.grab);
+            self.router.events.push(UiEvent::DragStarted {
+                widget: item.source,
+                key: item.key,
+            });
+        }
+        if let Some(ghost) = item.ghost {
+            self.tree.set_window_position(ghost, point - item.grab);
+        }
+        self.router.item = Some(item);
+        self.update_hover();
+    }
+
+    /// The ghost of `source` at `at`: a bare root on the game popup layer,
+    /// anchored at its top-left and not hit-testable, holding a copy of the
+    /// source's first image (its sprite, laid-out size and tint) at 75 %
+    /// opacity; none for a source with no image.
+    fn ghost(&mut self, source: WidgetId, at: Vec2) -> Option<WidgetId> {
+        let (sprite, size, tint) = self.tree.first_image(source)?;
+        let style = LayoutStyle::default().anchored(Anchor::TopStart, at);
+        let root = self.tree.add_root(UiLayer::GamePopup, style);
+        self.tree.set_bare(root, true);
+        self.tree.set_hit_testable(root, false);
+        let fixed = LayoutStyle::default().with_size(Sizing::Px(size.x), Sizing::Px(size.y));
+        let image = self.tree.image(root, sprite, size, fixed);
+        self.tree.set_hit_testable(image, false);
+        self.tree.set_image_tint(image, tint);
+        self.tree.set_opacity(root, GHOST_OPACITY);
+        Some(root)
+    }
+
+    /// Ends a source's drag, its ghost removed: when it had passed the
+    /// threshold, `Dropped` on the hovered drop target when `drop` and one
+    /// is hovered, else `DragCancelled`. Returns whether it had passed.
+    fn end_item(&mut self, drop: bool) -> bool {
+        let Some(item) = self.router.item.take() else {
+            return false;
+        };
+        if let Some(ghost) = item.ghost {
+            self.tree.remove(ghost);
+        }
+        if !item.moving {
+            return false;
+        }
+        let target = self
+            .router
+            .hovered
+            .filter(|target| drop && *target != item.source && self.tree.drop_target(*target));
+        self.router.events.push(match target {
+            Some(target) => UiEvent::Dropped {
+                widget: item.source,
+                key: item.key,
+                target,
+            },
+            None => UiEvent::DragCancelled {
+                widget: item.source,
+                key: item.key,
+            },
+        });
+        true
     }
 
     /// Ends the drag of a press that ended: a root it moved, still in the
@@ -1098,6 +1258,7 @@ impl Routing<'_> {
             self.router.events.push(UiEvent::PressCancelled { widget });
             self.commit_drag(widget);
             self.end_drag();
+            self.end_item(false);
         }
         for &(_, widget) in &self.router.presses {
             self.router.events.push(UiEvent::PressCancelled { widget });
@@ -1116,6 +1277,7 @@ impl Routing<'_> {
             self.router.events.push(UiEvent::PressCancelled { widget });
             self.commit_drag(widget);
             self.end_drag();
+            self.end_item(false);
             self.tree.set_pressed(None);
         }
         let mut i = 0;
@@ -1183,6 +1345,85 @@ impl Routing<'_> {
         Some(focused)
     }
 
+    /// The text field holding focus in play, while no capture runs.
+    fn field_in_play(&self) -> Option<WidgetId> {
+        if self.router.capture.is_some() {
+            return None;
+        }
+        self.focus_in_play()
+            .filter(|&focused| self.tree.kind(focused) == Some(WidgetKind::TextField))
+    }
+
+    /// A focused field's input (redo 8.1): typed text inserts at its caret;
+    /// Backspace, Delete, Left, Right, Home and End edit and move; Enter
+    /// commits; Escape restores its value on focus and lets focus go. Tab
+    /// and Shift+Tab, Up and Down go on as focus moves; every other key is
+    /// the field's, kept from the game and the `ui_*` actions. Returns
+    /// whether the field took `input`.
+    fn field_input(&mut self, field: WidgetId, input: RawInput) -> bool {
+        let key = self.tree.key(field);
+        let code = match input {
+            RawInput::Text { ch } => {
+                if self.tree.field_insert(field, ch) {
+                    self.router
+                        .events
+                        .push(UiEvent::FieldChanged { widget: field, key });
+                }
+                return true;
+            }
+            RawInput::Key {
+                code,
+                pressed: true,
+                ..
+            } => code,
+            _ => return false,
+        };
+        let repeat = matches!(input, RawInput::Key { repeat: true, .. });
+        let edit = match code {
+            KeyCode::Tab | KeyCode::ArrowUp | KeyCode::ArrowDown => return false,
+            KeyCode::Backspace => Some(FieldKey::Backspace),
+            KeyCode::Delete => Some(FieldKey::Delete),
+            KeyCode::ArrowLeft => Some(FieldKey::Left),
+            KeyCode::ArrowRight => Some(FieldKey::Right),
+            KeyCode::Home => Some(FieldKey::Home),
+            KeyCode::End => Some(FieldKey::End),
+            _ => None,
+        };
+        self.set_device(InputDevice::Keyboard);
+        if !repeat {
+            self.router.ui_held.push(NavInput::Key(code));
+        }
+        match (edit, code) {
+            (Some(edit), _) => {
+                if self.tree.field_key(field, edit) {
+                    self.router
+                        .events
+                        .push(UiEvent::FieldChanged { widget: field, key });
+                }
+            }
+            (None, KeyCode::Enter) if !repeat => {
+                self.tree.field_commit(field);
+                self.router
+                    .events
+                    .push(UiEvent::FieldCommitted { widget: field, key });
+                self.router
+                    .events
+                    .push(UiEvent::Activated { widget: field, key });
+            }
+            (None, KeyCode::Escape) if !repeat => {
+                if self.tree.field_restore(field) {
+                    self.router
+                        .events
+                        .push(UiEvent::FieldChanged { widget: field, key });
+                }
+                self.tree.blur();
+                self.sync_focus();
+            }
+            _ => {}
+        }
+        true
+    }
+
     /// A shown modal root that is not frozen, with no focus in it or above
     /// it, focuses its first focusable widget.
     fn focus_into_modal(&mut self) {
@@ -1220,7 +1461,9 @@ impl Routing<'_> {
             .iter()
             .find(|(seen, _)| *seen == binding)
             .map_or(0, |(_, actions)| *actions);
+        let dragging = self.router.item.is_some_and(|item| item.moving);
         let takes = self.modal.is_some()
+            || (dragging && actions & CANCEL != 0)
             || (actions != 0 && self.focus_in_play().is_some() && self.tree.focus_visible());
         self.set_device(device);
         if !takes {
@@ -1252,6 +1495,12 @@ impl Routing<'_> {
             && let Some(widget) = self.focus_in_play()
         {
             self.activate(widget);
+        }
+        if actions & CANCEL != 0 && dragging {
+            // The drag ends there; the cancel reaches no screen.
+            self.cancel_presses();
+            self.update_hover();
+            return true;
         }
         if actions & CANCEL != 0 {
             let scope = self
@@ -1372,6 +1621,13 @@ impl Routing<'_> {
     /// commits its new state; a back button ([`BACK_KEY`]) then backs out of
     /// its root with `Cancel`.
     fn activate(&mut self, widget: WidgetId) {
+        // A text field's use is its commit; a click or an accept only
+        // focuses it.
+        if self.tree.kind(widget) == Some(WidgetKind::TextField) {
+            self.tree.focus(widget);
+            self.sync_focus();
+            return;
+        }
         let key = self.tree.key(widget);
         self.router.events.push(UiEvent::Activated { widget, key });
         if let Some(on) = self.tree.toggled(widget) {
@@ -1447,9 +1703,11 @@ impl Routing<'_> {
             return;
         }
         if let Some(widget) = self.router.reported_focus {
+            self.tree.field_focus(widget, false);
             self.router.events.push(UiEvent::FocusLost { widget });
         }
         if let Some(widget) = focused {
+            self.tree.field_focus(widget, true);
             let key = self.tree.key(widget);
             self.router
                 .events

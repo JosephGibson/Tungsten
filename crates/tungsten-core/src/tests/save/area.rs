@@ -670,3 +670,548 @@ fn a_rooms_objects_restore_by_their_names() {
     assert_eq!(named(&b, "cave.bat_2"), spawned.object("bat_2").unwrap());
     assert_eq!(text(&capture_world(&b).unwrap()), text(&saved));
 }
+
+// 8.1's third plan: rooms unloaded into kept records.
+
+/// `world()` with rooms `cave` and `den`, each 4 by 4 cells holding the
+/// bats `bat_1` and `bat_2`.
+fn with_rooms() -> World {
+    let mut world = world();
+    add_rooms(&mut world);
+    world
+}
+
+/// Rooms `cave` and `den` in `world`, as [`with_rooms`] has them.
+fn add_rooms(world: &mut World) {
+    for id in ["cave", "den"] {
+        let room = json!({ "version": 1, "cell": [16, 16], "size": [4, 4],
+            "objects": [{ "id": "bat_1", "prefab": "bat", "at": [1, 1] },
+                        { "id": "bat_2", "prefab": "bat", "at": [2, 1] }] });
+        world
+            .insert_room(
+                id,
+                crate::assets::Room::from_json(&room.to_string()).unwrap(),
+            )
+            .unwrap();
+    }
+}
+
+/// The live entity named `name`, if any.
+fn live(world: &World, name: &str) -> Option<Entity> {
+    world
+        .get_resource::<SaveState>()?
+        .named_entity(SaveId::authored(name))
+        .filter(|&entity| world.is_alive(entity))
+}
+
+/// A run's spawn of `bat` from `source`, through the command buffer, as a
+/// game's system spawns one: saved in `source`'s area under the run's next
+/// ID.
+fn spawn_from(world: &mut World, source: Entity) -> Entity {
+    let prepared = world.prepare_prefab("bat", [40.0, 40.0]).unwrap();
+    let mut commands = crate::ecs::CommandBuffer::new();
+    commands.spawn_prefab_from(source, prepared);
+    let before: Vec<Entity> = world.query::<(Entity, &Saved)>().map(|(e, _)| e).collect();
+    world.flush(commands);
+    world
+        .query::<(Entity, &Saved)>()
+        .map(|(entity, _)| entity)
+        .find(|entity| !before.contains(entity))
+        .unwrap()
+}
+
+/// What the area hooks heard, a resource the tests' hooks write.
+#[derive(Debug, Default)]
+struct Heard(Vec<String>);
+
+fn heard(world: &World) -> Vec<String> {
+    world.resource::<Heard>().0.clone()
+}
+
+/// An unload hook: notes the area, then sets its `bat_1`'s health to 5,
+/// which the record captured after it must hold.
+fn note_unload(world: &mut World, area: &str) {
+    world
+        .resource_mut::<Heard>()
+        .0
+        .push(format!("unload {area}"));
+    if let Some(bat) = live(world, &format!("{area}.bat_1")) {
+        world.get_mut::<Health>(bat).unwrap().current = 5.0;
+    }
+}
+
+/// A load hook: notes the area and its `bat_1`'s health as it finds it.
+fn note_load(world: &mut World, area: &str) {
+    let health = live(world, &format!("{area}.bat_1"))
+        .and_then(|bat| world.get::<Health>(bat))
+        .map(|health| health.current);
+    world
+        .resource_mut::<Heard>()
+        .0
+        .push(format!("load {area} {health:?}"));
+}
+
+/// An unload hook that queues a command, which fails the unload.
+fn queue_a_spawn(world: &mut World, area: &str) {
+    world
+        .resource_mut::<Heard>()
+        .0
+        .push(format!("queue {area}"));
+    world.resource_mut::<crate::ecs::CommandBuffer>().spawn();
+}
+
+/// A global holder named `hunter` whose hits hold `targets`.
+fn hunter(world: &mut World, targets: Vec<Entity>) -> Entity {
+    let hunter = world.spawn();
+    name(world, hunter, None, "hunter").unwrap();
+    world.insert(
+        hunter,
+        Hits {
+            activation: 1,
+            targets,
+        },
+    );
+    hunter
+}
+
+fn targets(world: &World, holder: Entity) -> Vec<Entity> {
+    world.get::<Hits>(holder).unwrap().targets.clone()
+}
+
+#[test]
+fn an_unloaded_room_keeps_its_changes_for_its_next_entry() {
+    let mut world = with_rooms();
+    world.spawn_room("cave", [0.0, 0.0], &(Scene,)).unwrap();
+    world.spawn_room("den", [100.0, 0.0], &(Scene,)).unwrap();
+    // The run's changes in the cave: a bat hurt, a bat gone, a spawn.
+    set_health(&mut world, "cave.bat_1", 3.0);
+    let gone = named(&world, "cave.bat_2");
+    world.despawn(gone);
+    let source = named(&world, "cave.bat_1");
+    let pup = spawn_from(&mut world, source);
+    world.get_mut::<Health>(pup).unwrap().current = 7.0;
+    let pup_id = world.get::<Saved>(pup).unwrap().id();
+    assert_eq!(world.get::<Saved>(pup).unwrap().area(), Some("cave"));
+
+    // The instance, the hurt bat and the spawn go; the den stays.
+    assert_eq!(world.unload_room("cave").unwrap(), 3);
+    assert!(!world.is_alive(pup));
+    assert_eq!(live(&world, "cave.bat_1"), None);
+    let state = world.resource::<SaveState>();
+    assert!(!state.is_loaded("cave") && state.is_kept("cave"));
+    assert!(state.is_loaded("den") && !state.is_kept("den"));
+    assert_eq!(health(&world, "den.bat_2"), 10.0);
+    assert_eq!(
+        world.resource::<crate::assets::RoomRegistry>().live("cave"),
+        None
+    );
+
+    // Spawned again it is fresh; entered, every change is back.
+    world.spawn_room("cave", [0.0, 0.0], &(Scene,)).unwrap();
+    assert_eq!(health(&world, "cave.bat_1"), 10.0, "fresh until entered");
+    let report = enter_area(&mut world, "cave", &(Scene,)).unwrap();
+    assert!(report.is_clean(), "{report:?}");
+    assert_eq!(health(&world, "cave.bat_1"), 3.0);
+    assert_eq!(live(&world, "cave.bat_2"), None, "gone again");
+    let back: Vec<(SaveId, f32)> = world
+        .query::<(&Saved, &Health)>()
+        .filter(|(saved, _)| saved.prefab() == Some("bat"))
+        .map(|(saved, health)| (saved.id(), health.current))
+        .collect();
+    assert_eq!(back, [(pup_id, 7.0)], "the run's spawn, whole");
+    assert!(!world.resource::<SaveState>().is_kept("cave"));
+}
+
+#[test]
+fn an_unload_waits_for_an_empty_command_buffer() {
+    let mut world = with_rooms();
+    world.insert_resource(Heard::default());
+    crate::save::on_area_unload(&mut world, "note", note_unload);
+    world.spawn_room("cave", [0.0, 0.0], &(Scene,)).unwrap();
+    let mut commands = crate::ecs::CommandBuffer::new();
+    commands.spawn();
+    world.insert_resource(commands);
+    assert!(matches!(
+        world.unload_room("cave"),
+        Err(AreaError::Queued { commands: 1 })
+    ));
+    assert!(heard(&world).is_empty(), "no hook ran");
+    assert!(live(&world, "cave.bat_1").is_some());
+    assert!(world.resource::<SaveState>().is_loaded("cave"));
+    // Flushed, it unloads.
+    let commands = world
+        .remove_resource::<crate::ecs::CommandBuffer>()
+        .unwrap();
+    world.flush(commands);
+    world.insert_resource(crate::ecs::CommandBuffer::new());
+    assert_eq!(world.unload_room("cave").unwrap(), 3);
+    assert_eq!(heard(&world), ["unload cave"]);
+}
+
+#[test]
+fn an_unloaded_room_is_captured_as_kept_and_restored_as_kept() {
+    let mut a = with_rooms();
+    a.spawn_room("cave", [0.0, 0.0], &(Scene,)).unwrap();
+    a.spawn_room("den", [100.0, 0.0], &(Scene,)).unwrap();
+    set_health(&mut a, "cave.bat_1", 3.0);
+    let loaded = value(&capture_world(&a).unwrap());
+    a.unload_room("cave").unwrap();
+    let saved = capture_world(&a).unwrap();
+    // The kept record is the one a capture wrote while the room was loaded.
+    assert_eq!(value(&saved)["areas"]["cave"], loaded["areas"]["cave"]);
+    assert_eq!(
+        value(&saved)["areas"]["cave"]["named"]["cave.bat_1"]["components"]["health"],
+        json!({ "current": 3.0 })
+    );
+
+    // Restored into a run that spawned the den alone, the cave is kept.
+    let mut b = with_rooms();
+    b.spawn_room("den", [100.0, 0.0], &(Scene,)).unwrap();
+    let report = restore_world(&mut b, &saved, &(Scene,)).unwrap();
+    assert!(report.is_clean(), "{report:?}");
+    assert!(b.resource::<SaveState>().is_kept("cave"));
+    assert_eq!(text(&capture_world(&b).unwrap()), text(&saved));
+    b.spawn_room("cave", [0.0, 0.0], &(Scene,)).unwrap();
+    enter_area(&mut b, "cave", &(Scene,)).unwrap();
+    assert_eq!(health(&b, "cave.bat_1"), 3.0);
+}
+
+#[test]
+fn the_area_hooks_run_around_an_unload_and_an_entry() {
+    let mut world = with_rooms();
+    world.insert_resource(Heard::default());
+    // A second registration under a name replaces the first in its place.
+    crate::save::on_area_unload(&mut world, "note", queue_a_spawn);
+    crate::save::on_area_unload(&mut world, "note", note_unload);
+    crate::save::on_area_load(&mut world, "note", note_load);
+    world.spawn_room("cave", [0.0, 0.0], &(Scene,)).unwrap();
+    world.spawn_room("den", [100.0, 0.0], &(Scene,)).unwrap();
+    // The unload hook runs before the capture: the record holds its 5.
+    world.unload_room("cave").unwrap();
+    assert_eq!(heard(&world), ["unload cave"]);
+    assert_eq!(
+        value(&capture_world(&world).unwrap())["areas"]["cave"]["named"]["cave.bat_1"]["components"]
+            ["health"],
+        json!({ "current": 5.0 })
+    );
+    // The load hook runs after the record applied, with a record or none.
+    world.spawn_room("cave", [0.0, 0.0], &(Scene,)).unwrap();
+    enter_area(&mut world, "cave", &(Scene,)).unwrap();
+    enter_area(&mut world, "den", &(Scene,)).unwrap();
+    assert_eq!(
+        heard(&world),
+        ["unload cave", "load cave Some(5.0)", "load den Some(10.0)"]
+    );
+    // Not after a restore, whose own hooks serve.
+    let saved = capture_world(&world).unwrap();
+    restore_world(&mut world, &saved, &(Scene,)).unwrap();
+    assert_eq!(heard(&world).len(), 3);
+}
+
+#[test]
+fn a_live_reference_into_an_unloaded_room_waits_and_resolves_at_its_entry() {
+    let mut a = with_rooms();
+    a.spawn_room("cave", [0.0, 0.0], &(Scene,)).unwrap();
+    let bat = named(&a, "cave.bat_1");
+    let holder = hunter(&mut a, vec![bat]);
+    a.unload_room("cave").unwrap();
+    // Detached: no dead handle in the holder, the reference waiting.
+    assert_eq!(targets(&a, holder), []);
+    let saved = capture_world(&a).unwrap();
+    assert_eq!(
+        value(&saved)["global"]["named"]["hunter"]["refs"],
+        json!({ "hits": { "1": [SaveId::authored("cave.bat_1").0] } }),
+        "written as it waits"
+    );
+
+    // Restored into a World whose allocations differ, it waits for the
+    // cave, and its entry resolves it to the cave's bat.
+    let mut b = with_rooms();
+    for _ in 0..5 {
+        let spare = b.spawn();
+        b.despawn(spare);
+    }
+    b.spawn();
+    let other = hunter(&mut b, Vec::new());
+    let report = restore_world(&mut b, &saved, &(Scene,)).unwrap();
+    assert!(report.is_clean(), "{report:?}");
+    assert_eq!(targets(&b, other), [], "waiting");
+    b.spawn_room("cave", [0.0, 0.0], &(Scene,)).unwrap();
+    enter_area(&mut b, "cave", &(Scene,)).unwrap();
+    assert_eq!(targets(&b, other), [named(&b, "cave.bat_1")]);
+
+    // And with no save between: the unload, then the entry.
+    a.spawn_room("cave", [0.0, 0.0], &(Scene,)).unwrap();
+    enter_area(&mut a, "cave", &(Scene,)).unwrap();
+    let again = named(&a, "cave.bat_1");
+    assert_ne!(again, bat);
+    assert_eq!(targets(&a, holder), [again]);
+}
+
+/// A saved resource holding a list of entities, which its codec's `load`
+/// appends to.
+#[derive(Debug, Clone, Default, PartialEq)]
+struct Quarry {
+    targets: Vec<Entity>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct QuarryForm {}
+
+impl From<&Quarry> for QuarryForm {
+    fn from(_: &Quarry) -> Self {
+        Self {}
+    }
+}
+
+impl From<QuarryForm> for Quarry {
+    fn from(_: QuarryForm) -> Self {
+        Self::default()
+    }
+}
+
+fn save_quarry(quarry: &Quarry, out: &mut RefWriter<'_>) {
+    for &target in &quarry.targets {
+        out.put("q", target);
+    }
+}
+
+fn load_quarry(quarry: &mut Quarry, refs: &RefReader<'_>) {
+    quarry.targets.extend(refs.get("q"));
+}
+
+fn quarry_keys(_: &Quarry) -> Vec<String> {
+    vec!["q".to_owned()]
+}
+
+#[test]
+fn repeated_unloads_and_entries_keep_one_handle_per_reference() {
+    let mut world = with_rooms();
+    world.register_saved_resource_with(
+        "quarry",
+        SaveOptions::<Quarry>::form::<QuarryForm>().refs(RefCodec {
+            save: save_quarry,
+            load: load_quarry,
+            keys: quarry_keys,
+        }),
+    );
+    world.spawn_room("cave", [0.0, 0.0], &(Scene,)).unwrap();
+    world.spawn_room("den", [100.0, 0.0], &(Scene,)).unwrap();
+    let bat = named(&world, "cave.bat_1");
+    let den_bat = named(&world, "den.bat_1");
+    // A list holding a bat in each room, and the resource the cave's.
+    let holder = hunter(&mut world, vec![den_bat, bat]);
+    world.insert_resource(Quarry { targets: vec![bat] });
+    for cycle in 0..3 {
+        world.unload_room("cave").unwrap();
+        assert_eq!(targets(&world, holder), [den_bat], "cycle {cycle}");
+        assert_eq!(world.resource::<Quarry>().targets, [], "cycle {cycle}");
+        world.spawn_room("cave", [0.0, 0.0], &(Scene,)).unwrap();
+        enter_area(&mut world, "cave", &(Scene,)).unwrap();
+        let bat = named(&world, "cave.bat_1");
+        // One live handle a reference: the outside one loaded again first,
+        // the cave's after it at the entry.
+        assert_eq!(targets(&world, holder), [den_bat, bat], "cycle {cycle}");
+        assert_eq!(world.resource::<Quarry>().targets, [bat], "cycle {cycle}");
+    }
+}
+
+#[test]
+fn an_unload_that_fails_after_its_hooks_leaves_the_room_loaded() {
+    let mut world = with_rooms();
+    world.insert_resource(Heard::default());
+    world.insert_resource(crate::ecs::CommandBuffer::new());
+    crate::save::on_area_unload(&mut world, "queue", queue_a_spawn);
+    world.spawn_room("cave", [0.0, 0.0], &(Scene,)).unwrap();
+    let bat = named(&world, "cave.bat_1");
+    let holder = hunter(&mut world, vec![bat]);
+    let instance = world
+        .resource::<crate::assets::RoomRegistry>()
+        .live("cave")
+        .unwrap();
+    // The hook queues a command, so the capture refuses: the room stays.
+    assert!(matches!(
+        world.unload_room("cave"),
+        Err(AreaError::Queued { commands: 1 })
+    ));
+    assert_eq!(heard(&world), ["queue cave"]);
+    assert!(world.is_alive(instance) && world.is_alive(bat));
+    assert!(live(&world, "cave.bat_2").is_some());
+    assert_eq!(targets(&world, holder), [bat], "nothing detached");
+    let state = world.resource::<SaveState>();
+    assert!(state.is_loaded("cave") && !state.is_kept("cave"));
+    // The command flushed and the hook replaced, it unloads.
+    let commands = world
+        .remove_resource::<crate::ecs::CommandBuffer>()
+        .unwrap();
+    world.flush(commands);
+    world.insert_resource(crate::ecs::CommandBuffer::new());
+    crate::save::on_area_unload(&mut world, "queue", note_unload);
+    assert_eq!(world.unload_room("cave").unwrap(), 3);
+    assert_eq!(targets(&world, holder), []);
+}
+
+// 8.1's third plan: saved entities taken out whole and put back.
+
+#[test]
+fn a_taken_entity_put_in_another_area_keeps_its_id_and_components() {
+    use crate::save::{TakenEntity, put_entity, take_entity};
+    let mut world = with_rooms();
+    world.spawn_room("cave", [0.0, 0.0], &(Scene,)).unwrap();
+    world.spawn_room("den", [100.0, 0.0], &(Scene,)).unwrap();
+    let source = named(&world, "cave.bat_1");
+    let pup = spawn_from(&mut world, source);
+    world.get_mut::<Health>(pup).unwrap().current = 7.0;
+    let id = world.get::<Saved>(pup).unwrap().id();
+    let taken = take_entity(&mut world, pup).unwrap();
+    assert_eq!((taken.id(), taken.prefab()), (id, "bat"));
+    assert!(!world.is_alive(pup), "despawned at once");
+    let out = value(&capture_world(&world).unwrap());
+    assert_eq!(out["areas"]["cave"]["spawns"], json!([]), "out of the save");
+    // A game's own save holds it; put in the den it comes back whole.
+    let held: TakenEntity = serde_json::from_value(serde_json::to_value(&taken).unwrap()).unwrap();
+    assert_eq!(held, taken);
+    let back = put_entity(&mut world, Some("den"), &held, &(Scene,)).unwrap();
+    let saved = world.get::<Saved>(back).unwrap();
+    assert_eq!(
+        (saved.id(), saved.area(), saved.prefab()),
+        (id, Some("den"), Some("bat"))
+    );
+    assert_eq!(world.get::<Health>(back).unwrap().current, 7.0);
+    assert!(world.has::<Scene>(back), "with the spawn's bundle");
+    let again = value(&capture_world(&world).unwrap());
+    let spawns = again["areas"]["den"]["spawns"].as_array().unwrap();
+    assert_eq!(spawns.len(), 1);
+    assert_eq!(spawns[0]["id"], json!(id.0));
+    assert_eq!(spawns[0]["components"]["health"], json!({ "current": 7.0 }));
+}
+
+#[test]
+fn a_taken_entity_migrates_to_the_registrys_versions_when_put() {
+    use crate::save::{TakenEntity, put_entity, take_entity};
+    let mut a = with_rooms();
+    a.spawn_room("cave", [0.0, 0.0], &(Scene,)).unwrap();
+    let source = named(&a, "cave.bat_1");
+    let pup = spawn_from(&mut a, source);
+    a.get_mut::<Health>(pup).unwrap().current = 2.0;
+    let text = serde_json::to_string(&take_entity(&mut a, pup).unwrap()).unwrap();
+
+    // A newer build saves `health` at version 2, ten times the value.
+    let mut b = world_with(SaveOptions::new().version(2).step(1, times_ten));
+    add_rooms(&mut b);
+    b.spawn_room("den", [100.0, 0.0], &(Scene,)).unwrap();
+    let taken: TakenEntity = serde_json::from_str(&text).unwrap();
+    let back = put_entity(&mut b, Some("den"), &taken, &(Scene,)).unwrap();
+    assert_eq!(b.get::<Health>(back).unwrap().current, 20.0);
+}
+
+#[test]
+fn take_refuses_a_named_entity_a_kept_identity_and_a_queued_buffer() {
+    use crate::save::{RestoreError, TakeError, put_entity, take_entity};
+    let mut bare = World::new();
+    let loose = bare.spawn();
+    assert_eq!(take_entity(&mut bare, loose), Err(TakeError::NoSaveState));
+
+    let mut world = with_rooms();
+    world.spawn_room("cave", [0.0, 0.0], &(Scene,)).unwrap();
+    let bat = named(&world, "cave.bat_1");
+    assert_eq!(
+        take_entity(&mut world, bat),
+        Err(TakeError::Named {
+            name: "cave.bat_1".to_owned()
+        })
+    );
+    let kept = world.spawn();
+    let id = crate::save::take_id(&mut world).unwrap();
+    world.insert(kept, Saved::kept(id));
+    assert_eq!(take_entity(&mut world, kept), Err(TakeError::Kept { id }));
+    let unsaved = world.spawn();
+    assert_eq!(take_entity(&mut world, unsaved), Err(TakeError::Unsaved));
+    let pup = spawn_from(&mut world, bat);
+    let mut commands = crate::ecs::CommandBuffer::new();
+    commands.spawn();
+    world.insert_resource(commands);
+    assert_eq!(
+        take_entity(&mut world, pup),
+        Err(TakeError::Queued { commands: 1 })
+    );
+    assert!(world.is_alive(pup), "nothing changed");
+    world.insert_resource(crate::ecs::CommandBuffer::new());
+    let taken = take_entity(&mut world, pup).unwrap();
+    // Put refuses an area not loaded and a save ID a live entity holds.
+    assert_eq!(
+        put_entity(&mut world, Some("den"), &taken, &(Scene,)),
+        Err(RestoreError::NotLoaded {
+            area: "den".to_owned()
+        })
+    );
+    put_entity(&mut world, Some("cave"), &taken, &(Scene,)).unwrap();
+    assert_eq!(
+        put_entity(&mut world, None, &taken, &(Scene,)),
+        Err(RestoreError::Duplicate { id: taken.id() })
+    );
+}
+
+#[test]
+fn a_taken_entitys_references_resolve_when_it_is_put() {
+    use crate::save::{put_entity, take_entity};
+    let mut world = with_rooms();
+    world.spawn_room("cave", [0.0, 0.0], &(Scene,)).unwrap();
+    world.spawn_room("den", [100.0, 0.0], &(Scene,)).unwrap();
+    let source = named(&world, "cave.bat_1");
+    let pup = spawn_from(&mut world, source);
+    let (den_1, den_2) = (named(&world, "den.bat_1"), named(&world, "den.bat_2"));
+    world.insert(
+        pup,
+        Hits {
+            activation: 3,
+            targets: vec![den_1],
+        },
+    );
+    // Its reference to a live bat resolves in its second pass.
+    let taken = take_entity(&mut world, pup).unwrap();
+    let back = put_entity(&mut world, Some("cave"), &taken, &(Scene,)).unwrap();
+    assert_eq!(targets(&world, back), [den_1]);
+    // One into a room unloaded while it was out waits for that room.
+    world.get_mut::<Hits>(back).unwrap().targets = vec![den_2];
+    let taken = take_entity(&mut world, back).unwrap();
+    world.unload_room("den").unwrap();
+    let back = put_entity(&mut world, Some("cave"), &taken, &(Scene,)).unwrap();
+    assert_eq!(targets(&world, back), [], "waiting on the den");
+    world.spawn_room("den", [100.0, 0.0], &(Scene,)).unwrap();
+    enter_area(&mut world, "den", &(Scene,)).unwrap();
+    assert_eq!(targets(&world, back), [named(&world, "den.bat_2")]);
+}
+
+#[test]
+fn a_restore_then_a_move_into_the_kept_area_resolves_the_waiting_reference() {
+    // §5.5's acceptance: a global holder's reference to an entity named in
+    // a room visited and left, saved.
+    let mut a = with_rooms();
+    a.spawn_room("cave", [0.0, 0.0], &(Scene,)).unwrap();
+    a.spawn_room("den", [100.0, 0.0], &(Scene,)).unwrap();
+    let den_bat = named(&a, "den.bat_1");
+    hunter(&mut a, vec![den_bat]);
+    a.unload_room("den").unwrap();
+    let saved = capture_world(&a).unwrap();
+
+    // Restored into a World whose allocations differ, in the cave.
+    let mut b = with_rooms();
+    for _ in 0..7 {
+        let spare = b.spawn();
+        b.despawn(spare);
+    }
+    b.spawn();
+    b.spawn_room("cave", [0.0, 0.0], &(Scene,)).unwrap();
+    let holder = hunter(&mut b, Vec::new());
+    let report = restore_world(&mut b, &saved, &(Scene,)).unwrap();
+    assert!(report.is_clean(), "{report:?}");
+    assert!(b.resource::<SaveState>().is_kept("den"));
+    assert_eq!(targets(&b, holder), [], "it waits while the den is kept");
+    // The move: the cave unloaded, the den spawned and entered.
+    b.unload_room("cave").unwrap();
+    b.spawn_room("den", [0.0, 0.0], &(Scene,)).unwrap();
+    let report = enter_area(&mut b, "den", &(Scene,)).unwrap();
+    assert!(report.is_clean(), "{report:?}");
+    assert_eq!(targets(&b, holder), [named(&b, "den.bat_1")]);
+}

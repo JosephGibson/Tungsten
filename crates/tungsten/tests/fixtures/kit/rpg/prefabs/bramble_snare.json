@@ -1,0 +1,25 @@
+{
+  "tag": "bramble_snare",
+  "components": {
+    "contact_damage": {
+      "damage": {
+        "thorn": 2
+      },
+      "interval": 60,
+      "shape": {
+        "aabb": [
+          8,
+          8
+        ]
+      },
+      "filter": {
+        "all": [
+          "body.flesh"
+        ]
+      }
+    },
+    "hit_site": {
+      "site": "arm.left"
+    }
+  }
+}

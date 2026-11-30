@@ -101,7 +101,8 @@ if run_case "all pass" 0; then
   for line in "Passed: 3/3" "Template passed: 1/1" "Matrix passed: 4/4" "Post-stack passed: 4/4" \
     "Post-AA passed: 1/1" "Bloom passed: 1/1" "HDR passed: 5/5" "Lighting passed: 2/2" "Seams passed: 1/1" \
     "Game-feel passed: 1/1" "Mesh/transition passed: 5/5" "UI screens passed: 1/1" \
-    "Debug views passed: 1/1" "Benchmarks passed: 25/25" \
+    "Debug views passed: 1/1" "Story passed: 1/1" "Items passed: 1/1" "Harbour passed: 1/1" \
+    "Benchmarks passed: 34/34" \
     "Frame cap passed: 1/1"; do
     expect_output "all pass" "$line"
   done
@@ -137,6 +138,10 @@ example-03-fixtures msaa= sort= post= aa= bloom= feel= frames=16 timing= bench= 
 example-03-fixtures msaa= sort= post= aa= bloom= feel= frames=16 timing= bench= preset= scene=transition transition=pixelate
 example-03-fixtures msaa= sort= post= aa= bloom= feel= frames=150 timing= bench= preset= scene=ui ui=menus
 example-03-fixtures msaa= sort= post= aa= bloom= feel= frames=120 timing= bench= preset= scene=ui ui=debug
+example-03-fixtures msaa= sort= post= aa= bloom= feel= frames=30 timing= bench= preset= scene=story
+example-03-fixtures msaa= sort= post= aa= bloom= feel= frames=30 timing= bench= preset= scene=items
+example-03-fixtures msaa= sort= post= aa= bloom= feel= frames=30 timing= bench= preset= scene=sim_night
+example-03-fixtures msaa= sort= post= aa= bloom= feel= frames=30 timing= bench= preset= scene=harbour
 example-02-bench msaa= sort= post= aa= bloom= feel= frames=3 timing= bench=physics preset=min
 example-02-bench msaa= sort= post= aa= bloom= feel= frames=3 timing= bench=physics preset=default
 example-02-bench msaa= sort= post= aa= bloom= feel= frames=3 timing= bench=physics preset=sparse-min
@@ -162,6 +167,15 @@ example-02-bench msaa= sort= post= aa= bloom= feel= frames=3 timing= bench=sprea
 example-02-bench msaa= sort= post= aa= bloom= feel= frames=3 timing= bench=spread preset=default
 example-02-bench msaa= sort= post= aa= bloom= feel= frames=3 timing= bench=blast preset=min
 example-02-bench msaa= sort= post= aa= bloom= feel= frames=3 timing= bench=blast preset=default
+example-02-bench msaa= sort= post= aa= bloom= feel= frames=3 timing= bench=story preset=min
+example-02-bench msaa= sort= post= aa= bloom= feel= frames=3 timing= bench=story preset=default
+example-02-bench msaa= sort= post= aa= bloom= feel= frames=3 timing= bench=items preset=min
+example-02-bench msaa= sort= post= aa= bloom= feel= frames=3 timing= bench=items preset=default
+example-02-bench msaa= sort= post= aa= bloom= feel= frames=3 timing= bench=areas preset=min
+example-02-bench msaa= sort= post= aa= bloom= feel= frames=3 timing= bench=areas preset=default
+example-02-bench msaa= sort= post= aa= bloom= feel= frames=3 timing= bench=cutscene preset=min
+example-02-bench msaa= sort= post= aa= bloom= feel= frames=3 timing= bench=cutscene preset=default
+example-02-bench msaa= sort= post= aa= bloom= feel= frames=3 timing= bench=gpu preset=cones
 example-03-fixtures msaa= sort= post= aa= bloom= feel= frames=20 timing= bench= preset= scene=transition cap=20
 EOF
   if ! diff -u "$expected_runs" "$work/runs.txt"; then
@@ -209,7 +223,7 @@ fi
 
 if run_case "frame cap ignored" nonzero STUB_UNCAPPED=1; then
   expect_output "frame cap ignored" "expected at least 900 ms"
-  expect_output "frame cap ignored" "Benchmarks passed: 25/25"
+  expect_output "frame cap ignored" "Benchmarks passed: 34/34"
   expect_output "frame cap ignored" "Frame cap passed: 0/1"
 fi
 

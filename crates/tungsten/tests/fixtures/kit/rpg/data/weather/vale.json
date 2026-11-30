@@ -1,0 +1,19 @@
+{
+  "period": 6,
+  "start": "drizzle",
+  "states": {
+    "drizzle": {
+      "lines": [
+        {
+          "stat": "temperature",
+          "modifier": {
+            "add": -2
+          }
+        }
+      ],
+      "next": {
+        "drizzle": 1
+      }
+    }
+  }
+}

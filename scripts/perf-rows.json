@@ -916,6 +916,281 @@
       "workload_version": 1
     },
     {
+      "name": "story",
+      "package": "example-02-bench",
+      "folder": ".",
+      "launch": {
+        "bench": "story",
+        "preset": "default"
+      },
+      "resolution": [
+        1920,
+        1080
+      ],
+      "warmup": 60,
+      "frames": 300,
+      "repeat": 5,
+      "gpu": false,
+      "owned": [
+        {
+          "metric": "system.interact",
+          "stats": [
+            "p50",
+            "p95"
+          ]
+        },
+        {
+          "metric": "system.interact_prompt",
+          "stats": [
+            "p50",
+            "p95"
+          ]
+        },
+        {
+          "metric": "system.say_tick",
+          "stats": [
+            "p50",
+            "p95"
+          ]
+        },
+        {
+          "metric": "system.quest_tick",
+          "stats": [
+            "p50",
+            "p95"
+          ]
+        },
+        {
+          "metric": "stage.update",
+          "stats": [
+            "p50",
+            "p95"
+          ]
+        }
+      ],
+      "guards": [
+        {
+          "counter": "focused",
+          "kind": "counter_const"
+        },
+        {
+          "counter": "barks",
+          "kind": "counter_max",
+          "max": 64
+        },
+        {
+          "counter": "stages",
+          "kind": "counter_min",
+          "min": 300
+        }
+      ],
+      "known_drift": [],
+      "budgets": [],
+      "workload_version": 1
+    },
+    {
+      "name": "items",
+      "package": "example-02-bench",
+      "folder": ".",
+      "launch": {
+        "bench": "items",
+        "preset": "default"
+      },
+      "resolution": [
+        1920,
+        1080
+      ],
+      "warmup": 60,
+      "frames": 300,
+      "repeat": 5,
+      "gpu": false,
+      "owned": [
+        {
+          "metric": "system.pickup_tick",
+          "stats": [
+            "p50",
+            "p95"
+          ]
+        },
+        {
+          "metric": "system.ground_item_labels",
+          "stats": [
+            "p50",
+            "p95"
+          ]
+        },
+        {
+          "metric": "system.effect_tick",
+          "stats": [
+            "p50",
+            "p95"
+          ]
+        },
+        {
+          "metric": "system.stats_apply",
+          "stats": [
+            "p50",
+            "p95"
+          ]
+        },
+        {
+          "metric": "stage.update",
+          "stats": [
+            "p50",
+            "p95"
+          ]
+        }
+      ],
+      "guards": [
+        {
+          "counter": "worn",
+          "kind": "counter_const"
+        },
+        {
+          "counter": "swaps",
+          "kind": "counter_min",
+          "min": 300
+        },
+        {
+          "counter": "labels",
+          "kind": "counter_const"
+        },
+        {
+          "counter": "taken",
+          "kind": "counter_min",
+          "min": 80
+        }
+      ],
+      "known_drift": [],
+      "budgets": [],
+      "workload_version": 1
+    },
+    {
+      "name": "areas",
+      "package": "example-02-bench",
+      "folder": ".",
+      "launch": {
+        "bench": "areas",
+        "preset": "default"
+      },
+      "resolution": [
+        1920,
+        1080
+      ],
+      "warmup": 60,
+      "frames": 300,
+      "repeat": 5,
+      "gpu": false,
+      "owned": [
+        {
+          "metric": "system.areas_travel",
+          "stats": [
+            "p50",
+            "p95",
+            "p99"
+          ]
+        },
+        {
+          "metric": "stage.update",
+          "stats": [
+            "p99"
+          ]
+        }
+      ],
+      "guards": [
+        {
+          "counter": "since_change",
+          "kind": "counter_max",
+          "max": 120
+        },
+        {
+          "counter": "residents",
+          "kind": "counter_const"
+        }
+      ],
+      "known_drift": [],
+      "budgets": [],
+      "workload_version": 1
+    },
+    {
+      "name": "cutscene",
+      "package": "example-02-bench",
+      "folder": ".",
+      "launch": {
+        "bench": "cutscene",
+        "preset": "default"
+      },
+      "resolution": [
+        1920,
+        1080
+      ],
+      "warmup": 60,
+      "frames": 300,
+      "repeat": 5,
+      "gpu": false,
+      "owned": [
+        {
+          "metric": "system.cutscene_tick",
+          "stats": [
+            "p50",
+            "p95"
+          ]
+        },
+        {
+          "metric": "stage.update",
+          "stats": [
+            "p95"
+          ]
+        }
+      ],
+      "guards": [
+        {
+          "counter": "steps",
+          "kind": "counter_const"
+        }
+      ],
+      "known_drift": [],
+      "budgets": [],
+      "workload_version": 1
+    },
+    {
+      "name": "gpu-cones",
+      "package": "example-02-bench",
+      "folder": ".",
+      "launch": {
+        "bench": "gpu",
+        "preset": "cones"
+      },
+      "resolution": [
+        1920,
+        1080
+      ],
+      "warmup": 60,
+      "frames": 300,
+      "repeat": 5,
+      "gpu": true,
+      "owned": [
+        {
+          "metric": "gpu.scene",
+          "stats": [
+            "p50",
+            "p95"
+          ]
+        },
+        {
+          "metric": "gpu.render_span",
+          "stats": [
+            "p50",
+            "p95"
+          ]
+        }
+      ],
+      "guards": [],
+      "known_drift": [],
+      "budgets": [],
+      "workload_version": 1
+    },
+    {
       "name": "e01-pit",
       "package": "example-01-platformer",
       "folder": "examples/01_platformer",

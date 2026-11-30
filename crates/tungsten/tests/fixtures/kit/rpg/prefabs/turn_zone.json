@@ -1,0 +1,29 @@
+{
+  "tag": "turn_zone",
+  "components": {
+    "rigid_body": {
+      "kind": "sensor",
+      "shape": {
+        "kind": "aabb",
+        "half_extents": [
+          16,
+          16
+        ]
+      }
+    },
+    "zone": {
+      "filter": {
+        "all": [
+          "team.player"
+        ]
+      }
+    },
+    "cues": {
+      "zone_entered": [
+        {
+          "cutscene": "keeper_turn"
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "tag": "notice",
+  "components": {
+    "interactable": {
+      "verb": "Read",
+      "radius": 8
+    },
+    "cues": {
+      "interacted": [
+        {
+          "dialogue": "notice_board"
+        },
+        {
+          "say": "Read me twice."
+        }
+      ]
+    }
+  }
+}

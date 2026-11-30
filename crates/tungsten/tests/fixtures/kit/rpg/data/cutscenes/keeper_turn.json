@@ -1,0 +1,73 @@
+{
+  "steps": [
+    {
+      "camera": {
+        "at": [
+          200,
+          64
+        ],
+        "time": 0.5,
+        "blend": 0.25
+      }
+    },
+    {
+      "wait": "all"
+    },
+    {
+      "talk": {
+        "dialogue": "keeper.lamp",
+        "speaker": {
+          "tag": "keeper"
+        },
+        "listener": "other"
+      }
+    },
+    {
+      "say": {
+        "text": "There.",
+        "who": {
+          "tag": "keeper"
+        }
+      }
+    },
+    {
+      "light": {
+        "who": {
+          "tag": "turn_lamp"
+        },
+        "intensity": 0,
+        "time": 0.5
+      }
+    },
+    {
+      "wait": "all"
+    },
+    {
+      "fade": {
+        "to": 1,
+        "time": 0.5
+      }
+    },
+    {
+      "clock": {
+        "to": 20
+      }
+    },
+    {
+      "cue": [
+        {
+          "flag": {
+            "name": "keeper.turned",
+            "target": "game"
+          }
+        }
+      ]
+    },
+    {
+      "fade": {
+        "to": 0,
+        "time": 0.5
+      }
+    }
+  ]
+}

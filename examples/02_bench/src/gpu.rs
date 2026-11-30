@@ -10,7 +10,9 @@
 //!
 //! Row `gpu` is judged on the GPU diagnostic run's `gpu`, `render_span` and
 //! per-pass rows plus `extract` and `render_encode`; row `gpu-throughput`
-//! (preset `throughput`) on `extract` and `render_encode` alone.
+//! (preset `throughput`) on `extract` and `render_encode` alone; row
+//! `gpu-cones` (preset `cones`, 8.1's third plan) on `gpu` and
+//! `render_span`, its moving lights cones whose beams turn.
 //!
 //! The sprite field and glow layer carry `ParallaxLayer` factor 0, so they
 //! stay on screen while the camera scrolls, and nothing moves them after
@@ -22,7 +24,10 @@ use std::fmt::Write as _;
 
 use glam::{Vec2, Vec3};
 use serde_json::{Value as Json, json};
-use tungsten::core::{AmbientLight, CameraState, Config, PostAaMode, Resolution, Time, World};
+use tungsten::core::{
+    AmbientLight, CameraState, Config, Entity, Light, LightKind, PostAaMode, Resolution, Time,
+    Transform, World,
+};
 use tungsten::render::TextSection;
 use tungsten::{App, extract_sprites_default, extract_tilemaps};
 
@@ -139,7 +144,17 @@ const PRESETS: &[Preset] = &[
             ("resolution", Value::Choice("1280x720")),
         ],
     },
+    // The default's knobs, its moving lights cones: the preset's own switch,
+    // not a knob, so the other rows' knobs, which a capture's workload
+    // holds, stay as the last tag's.
+    Preset {
+        name: "cones",
+        set: &[],
+    },
 ];
+
+/// A cone's full beam width, radians.
+const CONE_SPREAD: f32 = 1.2;
 
 /// Characters per text section; the last section holds the remainder.
 const SECTION_CHARS: u32 = 40;
@@ -180,6 +195,7 @@ struct Params {
     z_layers: u32,
     lit: f64,
     lights: u32,
+    cones: bool,
     glow: u32,
     glow_px: f32,
     shader_share: f64,
@@ -207,6 +223,7 @@ impl Params {
             z_layers: int("z_layers"),
             lit: cfg.float("lit"),
             lights: int("lights"),
+            cones: cfg.preset == "cones",
             glow: int("glow"),
             glow_px: cfg.int("glow_px") as f32,
             shader_share: cfg.float("shader_share"),
@@ -285,10 +302,10 @@ fn parse_resolution(text: &str) -> (u32, u32) {
 }
 
 fn row(cfg: &BenchConfig) -> &'static str {
-    if cfg.preset == "throughput" {
-        "gpu-throughput"
-    } else {
-        "gpu"
+    match cfg.preset {
+        "throughput" => "gpu-throughput",
+        "cones" => "gpu-cones",
+        _ => "gpu",
     }
 }
 
@@ -377,6 +394,9 @@ fn configure(app: &mut App, cfg: &BenchConfig) {
         world.insert_resource(AmbientLight(Vec3::splat(0.3)));
         world.insert_resource(scene::post_stack(params.post));
         scene::spawn_lights(world, &params);
+        if params.cones {
+            cone_lights(world);
+        }
         if let Some(camera) = world.get_resource_mut::<CameraState>() {
             *camera = CameraState {
                 position: Vec2::new(0.0, state.camera_y),
@@ -399,6 +419,9 @@ fn configure(app: &mut App, cfg: &BenchConfig) {
     app.add_system_named("bench_counters", bench_counters_system::<GpuCounts>);
     app.add_system_named("gpu_camera", gpu_camera);
     app.add_system_named("gpu_lights", scene::move_lights);
+    if params.cones {
+        app.add_system_named("gpu_cones", turn_cones);
+    }
     app.add_system_named("gpu_text", gpu_text);
     app.set_extract_sprites(|world| {
         let mut batches = extract_tilemaps(world);
@@ -434,6 +457,49 @@ struct GpuState {
     /// Horizontal camera travel before it turns back.
     span_x: f32,
     camera_y: f32,
+}
+
+/// A cone light's turn, radians a second.
+#[derive(Debug, Clone, Copy)]
+struct Beam(f32);
+
+/// The moving point lights made cones of the same radius and colour, each
+/// facing its own way and turning at its own rate.
+fn cone_lights(world: &mut World) {
+    let moving: Vec<Entity> = world
+        .query::<(Entity, &Light, &scene::LightPath)>()
+        .map(|(entity, _, _)| entity)
+        .collect();
+    let count = moving.len().max(1) as f32;
+    for (index, entity) in moving.into_iter().enumerate() {
+        let Some(light) = world.get::<Light>(entity).copied() else {
+            continue;
+        };
+        let LightKind::Point { radius } = light.kind else {
+            continue;
+        };
+        let facing = index as f32 / count * std::f32::consts::TAU;
+        let cone = Light::cone(light.color, radius, facing, CONE_SPREAD);
+        world.insert(
+            entity,
+            Light {
+                kind: cone.kind,
+                ..light
+            },
+        );
+        let turn = if index % 2 == 0 { 0.6 } else { -0.9 };
+        world.insert(entity, Beam(turn * (1.0 + (index % 3) as f32 * 0.25)));
+    }
+}
+
+/// System: turns each cone's beam by its rate, on the bench's clock.
+fn turn_cones(world: &mut World) {
+    let Some(elapsed) = world.get_resource::<GpuState>().map(|state| state.elapsed) else {
+        return;
+    };
+    for (transform, beam) in world.query_mut::<(&mut Transform, &Beam)>() {
+        transform.rotation = elapsed * beam.0;
+    }
 }
 
 /// Scripted camera: ping-pongs along the tilemap at `scroll` px/s.

@@ -1,0 +1,15 @@
+{
+  "tag": "hatch",
+  "components": {
+    "interactable": {
+      "verb": "Climb down"
+    },
+    "cues": {
+      "interacted": [
+        {
+          "travel": "bunker.landing"
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,34 @@
+{
+  "sites": {
+    "head": {
+      "cover": 0.1
+    },
+    "torso": {
+      "cover": 0.4
+    },
+    "arm.left": {
+      "cover": 0.15,
+      "capacity": {
+        "working": 0.5
+      }
+    },
+    "arm.right": {
+      "cover": 0.15,
+      "capacity": {
+        "working": 0.5
+      }
+    },
+    "leg.left": {
+      "cover": 0.1,
+      "capacity": {
+        "moving": 0.5
+      }
+    },
+    "leg.right": {
+      "cover": 0.1,
+      "capacity": {
+        "moving": 0.5
+      }
+    }
+  }
+}

@@ -500,6 +500,28 @@ fn an_idle_screen_lays_out_no_root() {
     );
 }
 
+/// The reveal guard (redo 8.1): a label shown a character more each frame
+/// lays nothing out, and each frame's paint list carries its count.
+#[test]
+fn a_revealing_label_lays_out_no_root() {
+    let (mut harness, heard) = harness();
+    opened(&mut harness, Menu::new("menu", PLAIN, &heard));
+    let label = harness.find("Other").expect("a button");
+    let before = harness.layout_totals();
+    for count in 0..60 {
+        tungsten_core::ui::UiReveals::of(harness.world_mut()).set(label, Some(count));
+        harness.step(1);
+        let ui = &harness.harness().draw().expect("a frame ran").ui;
+        assert_eq!(ui.reveals.len(), 1, "frame {count}");
+        assert_eq!(ui.reveals[0].1, count, "frame {count}");
+    }
+    assert_eq!(harness.layout_totals(), before, "60 counts lay nothing out");
+    tungsten_core::ui::UiReveals::of(harness.world_mut()).set(label, None);
+    harness.step(1);
+    let ui = &harness.harness().draw().expect("a frame ran").ui;
+    assert!(ui.reveals.is_empty(), "every character again");
+}
+
 // ---- data screens (redo 7.20) ----
 
 /// What the data screens' bindings read, and the actions they heard.
@@ -803,6 +825,58 @@ fn a_named_action_gets_its_key_and_value() {
     );
 }
 
+/// A screen file's text field (redo 8.1): its text binding read once, at
+/// build, so typing is never written over; its `on` runs at its commit.
+#[test]
+fn a_screen_file_field_binds_and_runs_its_action_at_commit() {
+    let menu = file(
+        r#"{"kind": "text_field", "key": "name", "bind": {"text": "text"}, "placeholder": "Your name",
+            "max": 8, "on": {"action": "record"}},
+           {"kind": "button", "key": "ok", "text": "OK"}"#,
+    );
+    let mut harness = data_harness(&[("menu", &menu)], true);
+    harness.world_mut().resource_mut::<Board>().text = "Ada".into();
+    opened_file(&mut harness, "menu");
+    let name = keyed(&harness, "name");
+    assert_eq!(
+        harness.tree().field_value(name),
+        Some("Ada"),
+        "read at build"
+    );
+    assert!(harness.focus(name));
+    harness.step(1);
+    harness.type_text("mson-Byron");
+    harness.step(1);
+    assert_eq!(
+        harness.tree().field_value(name),
+        Some("Adamson-"),
+        "held to 8"
+    );
+    harness.world_mut().resource_mut::<Board>().text = "Eve".into();
+    harness.step(3);
+    assert_eq!(
+        harness.tree().field_value(name),
+        Some("Adamson-"),
+        "a refresh never writes over it"
+    );
+    assert!(heard(&harness).is_empty(), "nothing before the commit");
+    tap(&mut harness, KeyCode::Enter);
+    assert_eq!(
+        heard(&harness),
+        [UiAction {
+            key: Some("name".into()),
+            row: None,
+            value: None,
+        }],
+        "the action at the commit"
+    );
+    assert_eq!(
+        stack(&harness).active_id(),
+        Some("menu"),
+        "the screen stays up"
+    );
+}
+
 #[test]
 fn a_row_action_names_its_row() {
     let menu = file(
@@ -1067,4 +1141,53 @@ fn a_covered_screens_reload_keeps_focus_and_its_opener() {
         "the opener found again by its key"
     );
     assert_eq!(harness.tree().plain_text(new_opener), "Open it");
+}
+
+#[test]
+fn a_screen_files_cells_drag_and_drop_by_key() {
+    use tungsten_core::EventQueue;
+    use tungsten_core::ui::UiEvent;
+    let bag = file(
+        r#"{"kind": "repeat", "key": "cells", "rows": "rows", "layout": {"columns": ["auto", "auto"]},
+            "row": {"kind": "button", "text": "cell", "drag": true, "drop": true}},
+           {"kind": "button", "key": "ground", "text": "Drop here", "drop": true}"#,
+    );
+    let mut harness = data_harness(&[("bag", &bag)], true);
+    opened_file(&mut harness, "bag");
+    let (a, b, ground) = (
+        keyed(&harness, "cells/a"),
+        keyed(&harness, "cells/b"),
+        keyed(&harness, "ground"),
+    );
+    let tree = harness.tree();
+    assert!(
+        tree.draggable(a) && tree.drop_target(a),
+        "rows take the flags"
+    );
+    assert!(tree.drop_target(ground) && !tree.draggable(ground));
+    let dropped = |harness: &UiHarness| -> Vec<(Option<UiKey>, Option<UiKey>)> {
+        harness
+            .world()
+            .resource::<EventQueue<UiEvent>>()
+            .iter()
+            .filter_map(|event| match *event {
+                UiEvent::Dropped { key, target, .. } => Some((key, harness.tree().key(target))),
+                _ => None,
+            })
+            .collect()
+    };
+    harness.drag(a, b);
+    harness.step(1);
+    assert_eq!(
+        dropped(&harness),
+        [(Some(UiKey::new("cells/a")), Some(UiKey::new("cells/b")))]
+    );
+    harness.step(2);
+    harness.drag(b, ground);
+    harness.step(1);
+    assert_eq!(
+        dropped(&harness),
+        [(Some(UiKey::new("cells/b")), Some(UiKey::new("ground")))]
+    );
+    assert!(heard(&harness).is_empty(), "a drag activates nothing");
 }

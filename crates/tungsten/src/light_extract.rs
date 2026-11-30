@@ -2,7 +2,8 @@
 //!
 //! Pulls the `(Transform, Light)` pairs that can light the view out of the
 //! world (`tungsten_render::lights_view`: a dark light, and a point light
-//! whose radius ends short of the view, light no pixel of it), culls by
+//! or a cone whose radius ends short of the view, light no pixel of it),
+//! each turned by the `Transform`'s rotation (`Light::turned`), culls by
 //! camera-AABB distance with directional-first retention, caps at
 //! `render.light_cap` (`LIGHT_CAP`'s 16 by default, `D-310`), and packs
 //! into a `FrameLights`, the block of the first 16 and the lights past it,
@@ -22,11 +23,12 @@ pub fn extract_lights(
     cap: usize,
 ) -> FrameLights {
     let aabb = camera.visible_world_aabb(viewport_w, viewport_h);
-    // Only the lights that can light the view are copied out.
+    // Only the lights that can light the view are copied out, each turned
+    // by its entity's rotation: the one place a cone's beam turns.
     let entries: Vec<(glam::Vec2, Light)> = world
         .query::<(Entity, &Transform, &Light)>()
         .filter(|(_, t, l)| lights_view(aabb, t.position, l))
-        .map(|(_, t, l)| (t.position, *l))
+        .map(|(_, t, l)| (t.position, l.turned(t.rotation)))
         .collect();
     let ambient = world
         .get_resource::<AmbientLight>()

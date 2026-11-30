@@ -1,0 +1,50 @@
+{
+  "version": 1,
+  "cell": [
+    16,
+    16
+  ],
+  "size": [
+    10,
+    6
+  ],
+  "tileset": "td_rock",
+  "layers": [
+    {
+      "name": "walls",
+      "kind": "collision"
+    }
+  ],
+  "shapes": [
+    {
+      "id": "floor",
+      "rect": [
+        0,
+        5,
+        10,
+        1
+      ],
+      "tile": "rock",
+      "layers": [
+        "walls"
+      ]
+    }
+  ],
+  "objects": [],
+  "places": [
+    {
+      "id": "watch",
+      "point": [
+        5,
+        1
+      ]
+    },
+    {
+      "id": "stair",
+      "point": [
+        1,
+        3
+      ]
+    }
+  ]
+}

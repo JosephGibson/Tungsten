@@ -4,7 +4,7 @@ What is being worked on, what comes next and what waits, one line per item ([ope
 
 ## Now
 
-- `phase-8`: Phase 8, Genres, a step at a time on one track in [the roadmap redo](docs/plans/roadmap-redo.md)'s §3 order: 8.1 story systems, 8.2 shooter and AI systems, 8.3 tooling for hand-made content, 8.7 ARPG systems (after 8.1 and 8.2, beside 8.3 and 8.4), 8.4 01 refreshed, 8.5 the template's final pass, 8.6 proof; each step's row names the register rows it takes by ID, carried there when Phase 7 closed (2026-11-26) with every row of its own landed, closed or parked; 8.1's plan is next.
+- `phase-8`: Phase 8, Genres, a step at a time on one track in [the roadmap redo](docs/plans/roadmap-redo.md)'s §3 order, which `D-316` re-cut on 2026-11-27 and `D-318` on 2026-11-28: 8.1's first plan, story systems; 8.8 the simulation paper design (done 2026-11-28, [design](docs/plans/sim-design.md): its 27 `PS-` rows sit by ID in the redo's 8.1, 8.2 and 8.9 rows, construction and a storyteller admitted); 8.1's second plan, with the row 8.8 sends it (PS-13); 8.9's first part, the simulation foundations; 8.1's third plan; 8.2 shooter and AI systems; 8.9's second part; 8.7 ARPG systems; 8.3 tooling for hand-made content; 8.10 a targeted kit debug pass and 8.11 a capped kit perf pass, on the kit's Phase 8 systems, each its own plan; 8.4 01 refreshed; 8.5 the template's final pass; 8.6 proof, with 8.8's weekly tasks; each step's row names the register rows it takes by ID, carried there when Phase 7 closed (2026-11-26) with every row of its own landed, closed or parked; 8.1 runs as three plans, each written when the one before it closes: `story-systems` (P7-3, P8-1, P8-2, P8-5), then items and shops (P8-3, PA-12, PA-13, S-162, PS-13, with tooltips, popups and images in screen files), then cutscenes, the clock and areas (P8-4, P8-6, P8-7, P8-17, PS-19, PS-20) after 8.9's first part; `story-systems` landed (`D-315`: P7-3, P8-1, P8-2, P8-5), then `items-and-shops` (`D-317`: P8-3, PA-12, PA-13, S-162, PS-13), then `sim-foundations`, 8.9's first part (`D-319`: PS-1–PS-12), then `cutscenes-clock-and-areas`, 8.1's third plan (`D-320`: P8-4, P8-6, P8-7, P8-17, PS-19, PS-20, with the sim set's carried recipes and census), closing 8.1; 8.2, shooter and AI systems, is next.
 
 ## Next
 
@@ -51,7 +51,6 @@ What is being worked on, what comes next and what waits, one line per item ([ope
 - A timed end's own outputs, run where `on_end`'s are, so a fuse tells its end from a removal without a douse check (`D-271`, 7.13a's F15).
 - A kit charge beside the movers: wait until a target is in range, dash toward where it was at a speed for a time, rest and repeat, with start and end cues, so a template game's charger is data and 01's beetle charge its platformer recipe (`D-291`, 7.13g's evaluation's EV-19).
 - A status intensity that waits a delay after its last build before it wears, and a band that wears at its own rate over the unit under its `at`, so a suppression's hold and its faster top band are data, not the game's own saved clock (`D-291`, EV-20).
-- A holder-side factor on an effect's duration by the holder's tags, or a scale on chemistry's `apply` gated by the receiver's tags, so a burn that lasts longer on a tarred body is data, not 01's own `ignite` handler (`D-291`, EV-21).
 - Constructors for a room's entries (`RoomShape`, `RoomObject`, `RoomPlace`) and place helpers on `RoomCommand`, so a generator adds an entry without writing it as JSON or cloning a template's (`D-291`, EV-22).
 - A public call that takes intensity off a status (`Effects::consume`, or a `consume_status` beside `end_effect`), so a game drains a stack without a stimulus and an `interactions` rule of its own (`D-291`, EV-23).
 - An effect field that ends named effects as it lands (`removes`), so a puddle's `wet` puts a burn out without an instant effect whose `on_end` removes it (`D-291`, EV-24).
@@ -66,7 +65,8 @@ What is being worked on, what comes next and what waits, one line per item ([ope
 - Multi-select, box select, copy between rooms and a searchable palette in the level editor (`D-267`, level-editor's Q10; the cell grid landed in `D-268`).
 - Shapes, layers, routes and a room's own settings (size, tileset, post, ambient, budget) in the level editor; `tungsten level apply` edits them today (`D-268`).
 - An overlay for `tungsten level render`, the grid, IDs and places the editor draws; `level map` and `query` name them today, and a script that opens the editor captures its overlay (`D-268`).
-- The level editor's prompt on core's text input once 8.1 lands it (P8-5): any layout, a caret that moves, a paste (`D-268`).
+- The level editor's prompt on core's text field, which 8.1 landed (P8-5, `D-315`): any layout and a caret that moves, a paste once a clipboard lands (`D-268`).
+- Text input past typed characters: IME composition, paste and a clipboard, selection, a blinking caret, and a caret placed from the shaped text for joined and right-to-left runs (P8-5's rest, `D-315`).
 - The manifest's own check refusing two room IDs on one file, as it refuses prefabs and data entries; `level generate` and the editor refuse to write such a file today (`D-267`, level-editor's Q13).
 - The platformer controller's free air-jump count set at run time, and an unlimited free count (K25's rest): a game that wants them.
 - Example 01's route test: eight `LAUNCHES` rows start with the body over the next step's face; restart them clear of the rock, as the tomes' rows are.
@@ -139,4 +139,16 @@ What is being worked on, what comes next and what waits, one line per item ([ope
 - Example 01's backdrop cull moved onto the engine's measure of a sprite's alpha, or retired: it reads the generator's list of opaque sprites, and is still worth 0.07–0.14 ms a frame at 2160p under the depth test (S-14's rest, `D-297`).
 - `SpriteInstance::z_norm` out of the instance once no material shader reads it: no stock pipeline's depth has read it since `D-297`, and it is a field of a public 48-byte layout that extracts and tests pin.
 - A second QA slice for what the QA pass of 2026-11-26 left unaudited at its 9 % spend line (its plan at `4972ea86`): `docs/perf/benchmarks.md` (the latest reading per row and the levers for 9.2) and `docs/perf/profiling-workflow.md` (its bench list misses `tuple_query_bench` and `ui_route_bench`), the CLI, crash probe and launcher, 40 of example 01's files (its level, lightning, player, props, run, spells, tomes and toys features), the template's `src/` and eleven `scripts/*.py`.
+- A `when` condition on cue rules, read on the cue system's hot path, which 01's pit pins (`D-315`).
+- A speaker's name set at run time, so a line names what the player typed (`D-315`).
+- Example 01's tomes on the kit's `interactable`, `interactor` and prompt, in place of their own reach, press and hint panel, at 8.4 (`D-315`).
+- An attack that reads its wielder's main-hand block (`weapon_share`, the base's tags in its context; the ARPG design's §4.2), on `D-317`'s built block, with 8.7's roll.
+- Items of more than one cell, worn slots placed one by one, and containers and trades between two holders (`D-317`).
+- Tooltips outside modal screens, the HUD's, and display names for tags in item text, with string tables (`D-317`).
+- Light occlusion, a cone or a point stopped by walls, at a game that needs it (P8-17's optional half, `D-320`).
+- An area step inside a cutscene; travel is refused while one runs (`D-320`).
+- Rooms loaded side by side, each at its own origin, and rooms streamed (`D-320`).
+- Schedules by weekday (`D-320`).
+- A light a holder carries apart from its sprite, where `facing`'s `turn` rotates the whole `Transform` today (`D-320`'s `harbour` sketch).
+- The `cutscene` row's `system.cutscene_tick` reads 0.000 ms at p50 and p95 under the `systems:` line's 0.01 ms (`perf-runs/20261130T022424Z-cutscene/`): a heavier loop or a finer timing, before a release sitting judges it (`D-320`).
 - Phase 9, Release: benchmarks with budgets, performance, the stability policy, quality, docs and platforms, tests, release candidates, 1.0.

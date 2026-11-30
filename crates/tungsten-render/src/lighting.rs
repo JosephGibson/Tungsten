@@ -26,6 +26,11 @@
 //! For `Point`: `position_radius = (px, py, radius, 0)`; `color_intensity.w = 0`.
 //! For `Directional`: `position_radius = (cos(angle), sin(angle), 0, 0)`;
 //! `color_intensity.w = 1`.
+//! For `Cone` (8.1's third plan): `position_radius = (px, py, radius,
+//! facing · 256 + spread)`, the steps a whole number below 2^24, exact in an
+//! `f32`; `color_intensity.w = 2`. Every light whose `w` is not 1 is a
+//! point by its radius to the vertex stage's skip and the tiles, which
+//! bounds a cone's beam too; the lit shader's `cone_beam` reads the rest.
 
 use std::cmp::Ordering;
 
@@ -148,6 +153,24 @@ pub fn pack_one_light(position: Vec2, light: &Light) -> GpuLight {
                 1.0,
             ],
         },
+        LightKind::Cone {
+            radius,
+            facing,
+            spread,
+        } => GpuLight {
+            position_radius: [
+                position.x,
+                position.y,
+                radius,
+                (u32::from(facing) * 256 + u32::from(spread)) as f32,
+            ],
+            color_intensity: [
+                light.color.x * light.intensity,
+                light.color.y * light.intensity,
+                light.color.z * light.intensity,
+                2.0,
+            ],
+        },
     }
 }
 
@@ -178,10 +201,10 @@ const REACH_MARGIN: f32 = 1.0001;
 
 /// Whether `light` at `position` can change a pixel of the view
 /// `camera_aabb`, as the lit shader draws it: a dark light (intensity 0)
-/// adds nothing anywhere, and a point light adds nothing to a fragment its
-/// radius, taken as at least `MIN_LIGHT_RADIUS`, does not reach, so one
-/// whose radius ends short of the view lights no fragment in it. A
-/// directional light that is not dark always can.
+/// adds nothing anywhere, and a point light, or a cone, adds nothing to a
+/// fragment its radius, taken as at least `MIN_LIGHT_RADIUS`, does not
+/// reach, so one whose radius ends short of the view lights no fragment in
+/// it. A directional light that is not dark always can.
 ///
 /// What is not a number is kept: a light whose colour times its intensity
 /// is not finite, since the shader's product with it is no zero, and a
@@ -197,7 +220,8 @@ pub fn lights_view(camera_aabb: (Vec2, Vec2), position: Vec2, light: &Light) -> 
     }
     match light.kind {
         LightKind::Directional { .. } => true,
-        LightKind::Point { radius } => {
+        // A cone's beam lies within its radius: a point's reach.
+        LightKind::Point { radius } | LightKind::Cone { radius, .. } => {
             let (min, max) = camera_aabb;
             // Not `f32::max`, which would take a NaN radius for the minimum.
             let radius = if radius < MIN_LIGHT_RADIUS {

@@ -1,0 +1,52 @@
+{
+  "version": 1,
+  "cell": [
+    16,
+    16
+  ],
+  "size": [
+    10,
+    6
+  ],
+  "tileset": "rpg_stone",
+  "layers": [
+    {
+      "name": "walls",
+      "kind": "collision"
+    }
+  ],
+  "shapes": [
+    {
+      "id": "floor",
+      "rect": [
+        0,
+        5,
+        10,
+        1
+      ],
+      "tile": "stone",
+      "layers": [
+        "walls"
+      ]
+    }
+  ],
+  "objects": [
+    {
+      "id": "cellar_door",
+      "prefab": "cellar_door",
+      "at": [
+        2,
+        2
+      ]
+    }
+  ],
+  "places": [
+    {
+      "id": "door",
+      "point": [
+        2,
+        3
+      ]
+    }
+  ]
+}

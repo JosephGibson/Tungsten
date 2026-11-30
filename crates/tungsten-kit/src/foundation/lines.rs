@@ -406,6 +406,8 @@ pub struct Read<'a> {
     other: Option<&'a Tags>,
     at_hit: bool,
     at_use: bool,
+    /// The body site it reads at (redo 8.9).
+    site: Option<&'a str>,
 }
 
 /// Why a line's filter kept it from a read.
@@ -464,6 +466,25 @@ impl<'a> Read<'a> {
     pub fn at_use(mut self) -> Self {
         self.at_use = true;
         self
+    }
+
+    /// The read at a body's site `site` (redo 8.9): it takes the lines and
+    /// modifiers sited there and the unsited ones, never one sited at
+    /// another site; a read without a site takes every site's.
+    #[must_use]
+    pub fn at_site(mut self, site: &'a str) -> Self {
+        self.site = Some(site);
+        self
+    }
+
+    /// Whether the read takes a line or modifier under `source`: one sited
+    /// at another site (`effect#3@foot.left`) only a read at that site or
+    /// at none takes.
+    pub(crate) fn takes_source(&self, source: &str) -> bool {
+        match self.site {
+            None => true,
+            Some(site) => source.rsplit_once('@').is_none_or(|(_, at)| at == site),
+        }
     }
 
     /// Whether the context carries `tag`.

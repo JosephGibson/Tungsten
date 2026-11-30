@@ -614,3 +614,325 @@ fn check_reports_a_post_effect_whose_shader_is_missing() {
         .resource::<tungsten_core::assets::PostEffectRegistry>();
     assert!(effects.pass("heat").is_some());
 }
+
+#[cfg(feature = "kit")]
+#[test]
+fn a_broken_item_base_or_affix_fails_the_check_with_its_field_path() {
+    let rod = serde_json::json!({
+        "name": "Rod", "icon": "rod", "tags": ["item.rod"], "slot": "main_hand",
+        "implicit": [{ "stat": "damage", "modifier": { "pct": 0.1 } }],
+        "weapon": { "damage": { "damage.fire": [1, 2] }, "use_time": 1 }
+    });
+    let bright = serde_json::json!({
+        "kind": "prefix", "group": "bright", "weights": [{ "tag": "item.rod", "weight": 10 }],
+        "tiers": [{ "level": 1, "weight": 1, "values": [[1, 3]] }],
+        "lines": [{ "stat": "damage", "modifier": { "add": { "value": 0 } } }]
+    });
+    let edited = |good: &serde_json::Value, edit: &dyn Fn(&mut serde_json::Value)| {
+        let mut value = good.clone();
+        edit(&mut value);
+        value
+    };
+    let cases = [
+        (rod.clone(), bright.clone(), None),
+        (
+            edited(&rod, &|v| v["icon"] = "wand".into()),
+            bright.clone(),
+            Some(("rod", "field `icon`: unknown sprite `wand`")),
+        ),
+        (
+            edited(&rod, &|v| v["tags"][0] = "item.staff".into()),
+            bright.clone(),
+            Some(("rod", "field `tags.0`: unknown tag `item.staff`")),
+        ),
+        (
+            edited(&rod, &|v| v["implicit"][0]["stat"] = "glow".into()),
+            bright.clone(),
+            Some(("rod", "field `implicit.0.stat`: unknown stat `glow`")),
+        ),
+        (
+            edited(&rod, &|v| {
+                v["weapon"]["damage"] = serde_json::json!({ "damage.cold": [1, 2] });
+            }),
+            bright.clone(),
+            Some((
+                "rod",
+                "field `weapon.damage.damage.cold`: unknown damage type `damage.cold`",
+            )),
+        ),
+        (
+            edited(&rod, &|v| {
+                v.as_object_mut().unwrap().remove("weapon");
+                v["implicit"][0]["local"] = true.into();
+            }),
+            bright.clone(),
+            Some((
+                "rod",
+                "implicit.0: a local line folds into a `weapon` block",
+            )),
+        ),
+        (
+            edited(&rod, &|v| v["stack"] = 5.into()),
+            bright.clone(),
+            Some((
+                "rod",
+                "stack: an item worn or with a weapon block stacks to 1",
+            )),
+        ),
+        (
+            rod.clone(),
+            edited(&bright, &|v| {
+                v["tiers"] = serde_json::json!([
+                    { "level": 5, "weight": 1, "values": [[1, 3]] },
+                    { "level": 1, "weight": 1, "values": [[4, 6]] }
+                ]);
+            }),
+            Some(("bright", "tiers.1.level: 1 after 5; tiers ascend by level")),
+        ),
+        (
+            rod.clone(),
+            edited(&bright, &|v| v["weights"][0]["tag"] = "item.staff".into()),
+            Some(("bright", "field `weights.0.tag`: unknown tag `item.staff`")),
+        ),
+        (
+            rod.clone(),
+            edited(&bright, &|v| {
+                v["lines"][0]["modifier"]["add"]["value"] = 1.into();
+            }),
+            Some((
+                "bright",
+                "lines.0: reads rolled value 1, past the 1 every tier rolls",
+            )),
+        ),
+    ];
+    for (base, affix, expected) in cases {
+        let game = Folder::new();
+        game.png("assets/sprites/rod.png", 16);
+        game.write("assets/data/tags.json", r#"["item.rod", "damage.fire"]"#);
+        game.write("assets/data/types.json", r#"{ "damage.fire": {} }"#);
+        game.write("assets/data/rod.json", &base.to_string());
+        game.write("assets/data/bright.json", &affix.to_string());
+        let root = game.write(
+            "assets/manifest.json",
+            r#"{ "sprites": { "rod": { "path": "sprites/rod.png" } },
+                 "data": { "tags": { "game": { "path": "data/tags.json" } },
+                           "damage_types": { "fire": { "path": "data/types.json" } },
+                           "item_bases": { "rod": { "path": "data/rod.json" } },
+                           "affixes": { "bright": { "path": "data/bright.json" } } } }"#,
+        );
+        let mut app = game_world();
+        let errors = check_files(app.world_mut(), &[root], &game.0);
+        match expected {
+            None => assert!(errors.is_empty(), "{errors:#?}"),
+            Some((file, message)) => {
+                assert_eq!(errors.len(), 1, "{message}: {errors:#?}");
+                assert_eq!(
+                    errors[0].file,
+                    Path::new(&format!("assets/data/{file}.json")),
+                    "{message}"
+                );
+                assert!(
+                    errors[0].message.contains(message),
+                    "{message}: {}",
+                    errors[0].message
+                );
+            }
+        }
+    }
+}
+
+#[cfg(feature = "kit")]
+#[test]
+fn a_broken_shop_fails_the_check_with_its_field_path() {
+    let good = serde_json::json!({
+        "name": "Chandlery",
+        "stock": [
+            { "item": "rod" },
+            { "item": "flask", "count": 2, "when": { "counter": { "name": "day", "min": 4, "target": "game" } } }
+        ],
+        "buys": { "any": ["item.rod"] },
+        "scale": { "counter": "trust", "per": -0.1, "min": 0.5, "max": 1 }
+    });
+    let edited = |edit: &dyn Fn(&mut serde_json::Value)| {
+        let mut value = good.clone();
+        edit(&mut value);
+        value
+    };
+    let cases = [
+        (good.clone(), None),
+        (
+            edited(&|v| v["stock"][0]["item"] = "lantern".into()),
+            Some("field `stock.0.item`: unknown item base `lantern`"),
+        ),
+        (
+            edited(&|v| v["stock"][1]["when"] = serde_json::json!({ "stat": { "name": "glow" } })),
+            Some("field `stock.1.when.stat.name`: unknown stat `glow`"),
+        ),
+        (
+            edited(&|v| v["buys"] = serde_json::json!({ "any": ["item.staff"] })),
+            Some("field `buys.any.0`: unknown tag `item.staff`"),
+        ),
+        (
+            edited(&|v| v["stock"][1]["item"] = "rod".into()),
+            Some("stock.1: `rod` listed twice"),
+        ),
+        (
+            edited(&|v| v["currency"] = "Coins!".into()),
+            Some("currency: `Coins!` is not a counter name"),
+        ),
+        (
+            edited(&|v| v["scale"]["min"] = 2.into()),
+            Some("min: 2 exceeds `max` 1"),
+        ),
+    ];
+    for (shop, expected) in cases {
+        let game = Folder::new();
+        game.png("assets/sprites/rod.png", 16);
+        game.write("assets/data/tags.json", r#"["item.rod"]"#);
+        game.write(
+            "assets/data/rod.json",
+            r#"{ "name": "Rod", "icon": "rod", "tags": ["item.rod"] }"#,
+        );
+        game.write(
+            "assets/data/flask.json",
+            r#"{ "name": "Flask", "icon": "rod", "stack": 5 }"#,
+        );
+        game.write("assets/data/chandlery.json", &shop.to_string());
+        let root = game.write(
+            "assets/manifest.json",
+            r#"{ "sprites": { "rod": { "path": "sprites/rod.png" } },
+                 "data": { "tags": { "game": { "path": "data/tags.json" } },
+                           "item_bases": { "rod": { "path": "data/rod.json" }, "flask": { "path": "data/flask.json" } },
+                           "shops": { "chandlery": { "path": "data/chandlery.json" } } } }"#,
+        );
+        let mut app = game_world();
+        let errors = check_files(app.world_mut(), &[root], &game.0);
+        match expected {
+            None => assert!(errors.is_empty(), "{errors:#?}"),
+            Some(message) => {
+                assert_eq!(errors.len(), 1, "{message}: {errors:#?}");
+                assert_eq!(
+                    errors[0].file,
+                    Path::new("assets/data/chandlery.json"),
+                    "{message}"
+                );
+                assert!(
+                    errors[0].message.contains(message),
+                    "{message}: {}",
+                    errors[0].message
+                );
+            }
+        }
+    }
+}
+
+#[cfg(feature = "kit")]
+#[test]
+fn a_broken_conversation_fails_the_check_with_its_field_path() {
+    let good = serde_json::json!({
+        "speaker": "keeper",
+        "start": "greet",
+        "nodes": {
+            "greet": { "lines": ["Evening."], "next": "offer" },
+            "offer": { "choices": [{ "text": "Bye.", "back": true }, { "text": "More?", "next": "greet" }] }
+        }
+    });
+    let broken = |edit: &dyn Fn(&mut serde_json::Value)| {
+        let mut value = good.clone();
+        edit(&mut value);
+        value
+    };
+    let cases = [
+        (good.clone(), None),
+        (
+            broken(&|v| v["nodes"]["greet"]["next"] = "farewell".into()),
+            Some("nodes.greet.next: unknown node `farewell`"),
+        ),
+        (
+            broken(&|v| v["nodes"]["lost"] = serde_json::json!({ "lines": ["?"] })),
+            Some("nodes.lost: unreachable from `start`"),
+        ),
+        (
+            broken(&|v| {
+                v["nodes"]["offer"]["choices"][1]["when"] = serde_json::json!({ "flag": "f" });
+                v["nodes"]["offer"]["choices"][0]["when"] = serde_json::json!({ "flag": "g" });
+            }),
+            Some("nodes.offer.choices: every choice has a `when`"),
+        ),
+        (
+            broken(&|v| {
+                v["nodes"]["greet"] = serde_json::json!({ "next": "loop" });
+                v["nodes"]["loop"] = serde_json::json!({
+                    "branch": [{ "when": { "flag": "f" }, "next": "greet" }, { "next": "offer" }]
+                });
+            }),
+            Some("a cycle of nodes that may show nothing"),
+        ),
+        (
+            broken(&|v| v["nodes"]["greet"]["lines"][0] = "x".repeat(2001).into()),
+            Some("nodes.greet.lines.0.text: 2001 characters, past 2000"),
+        ),
+        (
+            broken(&|v| {
+                v["nodes"]["greet"]["lines"][0] =
+                    serde_json::json!({ "speaker": "gull", "text": "Caw." });
+            }),
+            Some("field `nodes.greet.lines.0.speaker`: unknown speaker `gull`"),
+        ),
+    ];
+    for (conversation, expected) in cases {
+        let game = Folder::new();
+        game.write("assets/data/keeper.json", r#"{ "name": "Old Tamsin" }"#);
+        game.write("assets/data/evening.json", &conversation.to_string());
+        let root = game.write(
+            "assets/manifest.json",
+            r#"{ "data": { "speakers": { "keeper": { "path": "data/keeper.json" } },
+                          "dialogue": { "keeper.evening": { "path": "data/evening.json" } } } }"#,
+        );
+        let mut app = game_world();
+        let errors = check_files(app.world_mut(), &[root], &game.0);
+        match expected {
+            None => assert!(errors.is_empty(), "{errors:#?}"),
+            Some(message) => {
+                assert_eq!(errors.len(), 1, "{message}: {errors:#?}");
+                assert_eq!(
+                    errors[0].file,
+                    Path::new("assets/data/evening.json"),
+                    "{message}"
+                );
+                assert!(
+                    errors[0].message.contains(message),
+                    "{message}: {}",
+                    errors[0].message
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn an_unknown_sprite_in_a_screen_fails_the_check() {
+    let game = Folder::new();
+    game.png("assets/gem.png", 16);
+    game.write(
+        "assets/ui/screens/bag.json",
+        r#"{"version": 1, "root": {"kind": "screen", "width": 200, "children": [
+            {"kind": "image", "sprite": "gem"},
+            {"kind": "image", "sprite": "engine_white"},
+            {"kind": "image", "sprite": "ruby"}]}}"#,
+    );
+    let root = game.write(
+        "assets/manifest.json",
+        r#"{"sprites": {"gem": {"path": "gem.png"}},
+            "ui_screens": {"bag": {"path": "ui/screens/bag.json"}}}"#,
+    );
+    let mut app = game_world();
+    let errors = check_files(app.world_mut(), &[root], &game.0);
+    assert_eq!(errors.len(), 1, "{errors:#?}");
+    assert_eq!(errors[0].file, Path::new("assets/ui/screens/bag.json"));
+    let message = &errors[0].message;
+    assert!(
+        message.contains("root.children[2].sprite") && message.contains("no sprite 'ruby'"),
+        "{message}"
+    );
+}

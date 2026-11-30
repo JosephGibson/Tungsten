@@ -32,5 +32,13 @@
   "light.doused",
   "tallied",
   "warded",
-  "susceptible"
+  "susceptible",
+  "body.flesh",
+  "rested",
+  "status.resting",
+  "status.sheltered",
+  "time.day",
+  "time.night",
+  "season.winter",
+  "weather.gale"
 ]

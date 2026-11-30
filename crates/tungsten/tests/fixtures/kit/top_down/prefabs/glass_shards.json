@@ -1,0 +1,25 @@
+{
+  "tag": "glass_shards",
+  "components": {
+    "contact_damage": {
+      "damage": {
+        "physical.slash": 2
+      },
+      "interval": 60,
+      "shape": {
+        "aabb": [
+          8,
+          8
+        ]
+      },
+      "filter": {
+        "all": [
+          "body.flesh"
+        ]
+      }
+    },
+    "hit_site": {
+      "site": "foot.left"
+    }
+  }
+}

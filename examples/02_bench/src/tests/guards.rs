@@ -17,18 +17,22 @@ use tungsten::core::{
 use tungsten::testing::{CounterGuard, Harness, allocations};
 use tungsten::{FrameTimings, WindowSize};
 
+use crate::areas::{self, Drive};
 use crate::blast::{self, BlastCounts};
 use crate::boot;
 use crate::churn::Life;
 use crate::counters::BenchCounters;
+use crate::cutscene::{self, Replay};
 use crate::r#gen::{self, TextureSink};
 use crate::generate::{self, GenerateCounts, GenerateState};
+use crate::items::{self, ItemsCounts};
 use crate::knobs::{self, BenchConfig};
 use crate::physics::Ball;
 use crate::piles::{self, PileCounts};
 use crate::rooms::{self, RoomCounts};
 use crate::saves::SaveCounts;
 use crate::spread::{self, SpreadCounts};
+use crate::story::{self, StoryCounts};
 use crate::terrain::{self, TerrainCounts};
 use crate::view::{self, ViewSprite};
 use crate::{BENCHES, bench_app, gpu, particles};
@@ -79,7 +83,7 @@ fn harness(cfg: &BenchConfig) -> Harness {
         .collect();
     let mut textures = HeadlessTextures(handles.into_iter());
     match cfg.bench.name {
-        "physics" | "ecs" | "churn" | "saves" | "spread" => {
+        "physics" | "ecs" | "churn" | "saves" | "spread" | "story" | "items" | "cutscene" => {
             r#gen::register_view_textures(harness.world_mut(), &mut textures);
         }
         "particles" => {
@@ -97,6 +101,7 @@ fn harness(cfg: &BenchConfig) -> Harness {
         "blast" => blast::startup(harness.world_mut(), &mut textures, cfg),
         "rooms" => rooms::startup(harness.world_mut(), &mut textures, cfg),
         "generate" => generate::startup(harness.world_mut(), &mut textures),
+        "areas" => areas::startup(harness.world_mut(), &mut textures, cfg),
         other => panic!("no guard startup for bench {other}"),
     }
     harness
@@ -301,6 +306,25 @@ fn gpu_populations(world: &World, cfg: &BenchConfig) {
 #[test]
 fn guards_gpu() {
     guard("gpu", ("gpu", "min", None), gpu_populations, gpu_drawable);
+}
+
+/// `gpu` at `cones` (8.1's third plan), its scaled knobs at 0.05: the
+/// moving lights cones, every one of them turning, before the pin.
+#[test]
+fn guards_gpu_cones() {
+    guard(
+        "gpu-cones",
+        ("gpu", "cones", Some("0.05")),
+        |world, cfg| {
+            gpu_populations(world, cfg);
+            let cones = world
+                .query::<&Light>()
+                .filter(|light| matches!(light.kind, tungsten::core::LightKind::Cone { .. }))
+                .count() as u64;
+            assert_eq!(cones, knob(cfg, "lights"), "every moving light a cone");
+        },
+        gpu_drawable,
+    );
 }
 
 #[test]
@@ -737,6 +761,110 @@ fn guards_spread() {
     reading.check(manifest_path("src/tests/guards/spread.json"));
 }
 
+/// `story` at `min` (8.1's first plan): the walkers, interactables and
+/// holders spawned, then, each window frame, every walker focused and the
+/// barks within their cap; by the window's end the walkers have barked,
+/// talked and completed stages.
+#[test]
+fn guards_story() {
+    use tungsten::kit::{Barks, Counters, Interactable, Interactor, Quests};
+    let bench = knobs::select(BENCHES, Some("story")).expect("a bench");
+    let cfg = knobs::resolve(bench, Some("min"), None, None).expect("a configuration");
+    assert_eq!(cfg.row(), "story");
+    let mut harness = harness(&cfg);
+    let walkers = knob(&cfg, "walkers");
+    {
+        let world = harness.world();
+        assert_eq!(count::<Interactor>(world), walkers, "walkers");
+        assert_eq!(count::<Interactable>(world), knob(&cfg, "npcs"), "npcs");
+        assert_eq!(count::<Quests>(world), knob(&cfg, "holders"), "holders");
+        assert!(
+            world.has_resource::<BenchCounters<StoryCounts>>(),
+            "the counters"
+        );
+    }
+    let barks = |world: &World| world.get_resource::<Barks>().map_or(0, Barks::len);
+    let reading = measure_checking(
+        &mut harness,
+        cfg.bench.warmup,
+        view_drawable,
+        |world, frame| {
+            assert_eq!(
+                story::focused(world) as u64,
+                walkers,
+                "window frame {frame}: every walker focused"
+            );
+            assert!(barks(world) <= 64, "window frame {frame}");
+        },
+    );
+    let world = harness.world();
+    assert!(barks(world) > 0, "the walkers barked");
+    assert!(
+        world.resource::<Counters>().get(story::TALKS) > 0,
+        "the walkers talked"
+    );
+    assert!(story::stages(world) > 0, "stages completed");
+    assert!(
+        reading.max_sprite_instances > 0,
+        "story: the guard drew nothing"
+    );
+    reading.check(manifest_path("src/tests/guards/story.json"));
+}
+
+/// `items` at `min` (8.1's second plan): the holders wearing every slot,
+/// the ground and the counters; each window frame every slot still worn,
+/// every unit on the ground or in a collector's bag, and as many labels as
+/// ground items; by the window's end swaps and units taken.
+#[test]
+fn guards_items() {
+    use tungsten::kit::GroundItem;
+    let bench = knobs::select(BENCHES, Some("items")).expect("a bench");
+    let cfg = knobs::resolve(bench, Some("min"), None, None).expect("a configuration");
+    assert_eq!(cfg.row(), "items");
+    let mut harness = harness(&cfg);
+    let slots = knob(&cfg, "holders") as usize * 4;
+    let ground = knob(&cfg, "ground");
+    {
+        let world = harness.world();
+        assert_eq!(items::worn(world), slots, "every slot worn");
+        assert_eq!(count::<GroundItem>(world), ground, "the ground");
+        assert!(
+            world.has_resource::<BenchCounters<ItemsCounts>>(),
+            "the counters"
+        );
+    }
+    let reading = measure_checking(
+        &mut harness,
+        cfg.bench.warmup,
+        view_drawable,
+        |world, frame| {
+            assert_eq!(
+                items::worn(world),
+                slots,
+                "window frame {frame}: every slot worn"
+            );
+            assert_eq!(
+                count::<GroundItem>(world) + u64::from(items::held(world)),
+                ground,
+                "window frame {frame}: every unit on the ground or in a bag"
+            );
+            assert_eq!(
+                items::labels(world) as u64,
+                ground,
+                "window frame {frame}: every ground item labelled"
+            );
+        },
+    );
+    let world = harness.world();
+    assert!(items::swaps(world) > 0, "the holders swapped");
+    assert!(items::taken(world) > 0, "the collectors took");
+    assert!(
+        reading.max_sprite_instances > 0,
+        "items: the guard drew nothing"
+    );
+    reading.check(manifest_path("src/tests/guards/items.json"));
+}
+
 /// `boot` at `min` (redo 7.9): the row's assets written as it writes them,
 /// the root manifest merged with theirs and run through the load plan with
 /// no renderer (`LoadPlan::run_headless`), once as a warm-up and once
@@ -799,4 +927,90 @@ fn guards_boot() {
         max_sprite_instances: 0,
     };
     reading.check(manifest_path("src/tests/guards/boot.json"));
+}
+
+/// `areas` at `min` (8.1's third plan): the two rooms registered, the
+/// first entered at the first frame, then each window frame the residents
+/// all accounted for, live or as rows, and a change completing within 120
+/// frames of the last, sliced by `slice_objects`, so its frames are the
+/// same on every machine; by the window's end changes completed, before
+/// the pin.
+#[test]
+fn guards_areas() {
+    use tungsten::core::RoomRegistry;
+    let bench = knobs::select(BENCHES, Some("areas")).expect("a bench");
+    let cfg = knobs::resolve(bench, Some("min"), None, None).expect("a configuration");
+    assert_eq!(cfg.row(), "areas", "the configuration measures another row");
+    assert!(knob(&cfg, "slice_objects") > 0, "the guard slices by count");
+    let mut harness = harness(&cfg);
+    {
+        let rooms = harness.world().resource::<RoomRegistry>();
+        assert!(
+            rooms.room("east").is_some() && rooms.room("west").is_some(),
+            "the rooms"
+        );
+    }
+    let residents = knob(&cfg, "residents");
+    let changes = |world: &World| world.resource::<Drive>().changes;
+    let reading = measure_checking(
+        &mut harness,
+        cfg.bench.warmup,
+        view_drawable,
+        |world, frame| {
+            assert_eq!(
+                areas::residents(world) as u64,
+                residents,
+                "window frame {frame}: every resident live or a row"
+            );
+            assert!(
+                world.resource::<Drive>().since_change <= 120,
+                "window frame {frame}: a change completes"
+            );
+        },
+    );
+    assert!(changes(harness.world()) >= 2, "changes completed");
+    assert!(
+        reading.max_sprite_instances > 0,
+        "areas: the guard drew nothing"
+    );
+    reading.check(manifest_path("src/tests/guards/areas.json"));
+}
+
+/// `cutscene` at `min` (8.1's third plan): the actors spawned, then each
+/// window frame the loop running, played again in the frame it ends; by
+/// the window's end a loop completed, before the pin.
+#[test]
+fn guards_cutscene() {
+    let bench = knobs::select(BENCHES, Some("cutscene")).expect("a bench");
+    let cfg = knobs::resolve(bench, Some("min"), None, None).expect("a configuration");
+    assert_eq!(
+        cfg.row(),
+        "cutscene",
+        "the configuration measures another row"
+    );
+    let mut harness = harness(&cfg);
+    let actors = knob(&cfg, "actors");
+    assert_eq!(count::<ViewSprite>(harness.world()), actors, "actors");
+    let steps = actors * 2 + 7;
+    let reading = measure_checking(
+        &mut harness,
+        cfg.bench.warmup,
+        view_drawable,
+        |world, frame| {
+            assert_eq!(
+                cutscene::running_steps(world) as u64,
+                steps,
+                "window frame {frame}: the loop runs"
+            );
+        },
+    );
+    assert!(
+        harness.world().resource::<Replay>().loops >= 2,
+        "a loop completed and played again"
+    );
+    assert!(
+        reading.max_sprite_instances > 0,
+        "cutscene: the guard drew nothing"
+    );
+    reading.check(manifest_path("src/tests/guards/cutscene.json"));
 }

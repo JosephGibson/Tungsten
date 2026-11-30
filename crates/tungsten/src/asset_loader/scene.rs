@@ -247,6 +247,16 @@ enum LightFields {
         #[serde(default)]
         priority: u8,
     },
+    Cone {
+        radius: f32,
+        facing: f32,
+        spread: f32,
+        color: [f32; 3],
+        #[serde(default = "unit")]
+        intensity: f32,
+        #[serde(default)]
+        priority: u8,
+    },
 }
 
 /// `components.light`, checked.
@@ -280,6 +290,28 @@ impl TryFrom<LightFields> for LightDef {
                     return Err(format!("`angle` must be finite (got {angle})"));
                 }
                 (LightKind::Directional { angle }, color, intensity, priority)
+            }
+            LightFields::Cone {
+                radius,
+                facing,
+                spread,
+                color,
+                intensity,
+                priority,
+            } => {
+                if !(radius.is_finite() && radius > 0.0) {
+                    return Err(format!("`radius` must be finite and > 0 (got {radius})"));
+                }
+                if !facing.is_finite() {
+                    return Err(format!("`facing` must be finite (got {facing})"));
+                }
+                if !(spread.is_finite() && spread > 0.0 && spread <= std::f32::consts::PI) {
+                    return Err(format!(
+                        "`spread` must be finite, > 0 and <= π (got {spread})"
+                    ));
+                }
+                let cone = Light::cone(Vec3::ONE, radius, facing, spread);
+                (cone.kind, color, intensity, priority)
             }
         };
         if !color.iter().all(|c| c.is_finite() && *c >= 0.0) {

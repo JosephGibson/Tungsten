@@ -9,7 +9,8 @@
 //! [`toast`] shows a short message above every screen, and [`register`]
 //! and [`open`] name screens for scripts and data; [`open`] also pushes a
 //! `ui_screens` file as a [`DataScreen`] (redo 7.20), which runs the file's
-//! actions.
+//! actions. [`popup`] shows tooltips on every modal screen and opens screen
+//! files beside a control (`D-317`).
 //!
 //! Opt in with [`ScreensPlugin`], which inserts the resources and adds no
 //! system: each screen's own `update` drives its slide out and its
@@ -17,6 +18,7 @@
 
 mod confirm;
 mod data;
+pub mod popup;
 mod toast;
 
 use tungsten_core::ui::{UiEvent, UiKey, UiScreenRegistry, UiTrack, UiTree, WidgetId, widgets};
@@ -103,10 +105,21 @@ pub fn transitioning(world: &World) -> bool {
             .is_some_and(StateStack::requests_waiting)
 }
 
-/// Whether a screen may act: no screen change waits or runs and no rebind
-/// is capturing.
+/// Whether a screen may act: no screen change waits or runs, no rebind
+/// is capturing and no room change is in flight (8.1's third plan).
 #[must_use]
 pub fn idle(world: &World) -> bool {
+    #[cfg(feature = "kit")]
+    if crate::areas::changing(world) {
+        return false;
+    }
+    settled(world)
+}
+
+/// [`idle`] but for a room change, which the areas driver itself waits on:
+/// no screen change waits or runs and no rebind is capturing.
+#[must_use]
+pub(crate) fn settled(world: &World) -> bool {
     let capturing = world
         .get_resource::<UiRouter>()
         .is_some_and(|router| router.capturing().is_some());
@@ -306,12 +319,13 @@ impl ModalScreen {
         }
     }
 
-    /// The screen's turn, from its state's `update`: pops the state once
-    /// its slide out ends; `None` while the screens are not [`idle`]; pops
-    /// on its root's `Cancel`, so a back button pops it; else the key of
-    /// the control on it activated at this routing, which becomes the
-    /// opener.
+    /// The screen's turn, from its state's `update`: its tooltips' turn
+    /// ([`popup::tick`]); pops the state once its slide out ends; `None`
+    /// while the screens are not [`idle`]; pops on its root's `Cancel`, so
+    /// a back button pops it; else the key of the control on it activated
+    /// at this routing, which becomes the opener.
     pub fn update(&mut self, world: &mut World) -> Option<UiKey> {
+        popup::tick(world, self.root);
         if !self.ready(world) {
             return None;
         }

@@ -27,6 +27,7 @@ pub mod tween;
 pub mod ui;
 pub mod workers;
 
+pub use assets::room::RoomLoad;
 pub use assets::{
     AnimationData, AnimationRegistry, AnimationState, AssetId, AssetRegistry, AudioHandle,
     BlendMode, CellChange, ChangedCells, Curve, DataEntry, DataError, DataRef, DataRegistry,

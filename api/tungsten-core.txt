@@ -2905,6 +2905,23 @@ impl core::marker::Unpin for tungsten_core::assets::room::RoomLayer
 impl core::marker::UnsafeUnpin for tungsten_core::assets::room::RoomLayer
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::assets::room::RoomLayer
 impl core::panic::unwind_safe::UnwindSafe for tungsten_core::assets::room::RoomLayer
+pub struct tungsten_core::assets::room::RoomLoad
+impl tungsten_core::RoomLoad
+pub fn tungsten_core::RoomLoad::abandon(self, &mut tungsten_core::World)
+pub fn tungsten_core::RoomLoad::finish(self, &mut tungsten_core::World) -> core::result::Result<tungsten_core::SpawnedRoom, tungsten_core::save::AreaError>
+pub fn tungsten_core::RoomLoad::instance(&self) -> tungsten_core::Entity
+pub fn tungsten_core::RoomLoad::left(&self) -> usize
+pub fn tungsten_core::RoomLoad::room(&self) -> &str
+pub fn tungsten_core::RoomLoad::spawn_next<B: tungsten_core::ecs::bundle::Bundle + core::clone::Clone>(&mut self, &mut tungsten_core::World, usize, &B) -> core::result::Result<bool, tungsten_core::save::AreaError>
+impl core::fmt::Debug for tungsten_core::RoomLoad
+pub fn tungsten_core::RoomLoad::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Freeze for tungsten_core::RoomLoad
+impl !core::marker::Send for tungsten_core::RoomLoad
+impl !core::marker::Sync for tungsten_core::RoomLoad
+impl core::marker::Unpin for tungsten_core::RoomLoad
+impl core::marker::UnsafeUnpin for tungsten_core::RoomLoad
+impl !core::panic::unwind_safe::RefUnwindSafe for tungsten_core::RoomLoad
+impl !core::panic::unwind_safe::UnwindSafe for tungsten_core::RoomLoad
 #[non_exhaustive] pub struct tungsten_core::assets::room::RoomObject
 pub tungsten_core::assets::room::RoomObject::at: [f32; 2]
 pub tungsten_core::assets::room::RoomObject::generator: core::option::Option<alloc::string::String>
@@ -7541,10 +7558,16 @@ impl core::marker::UnsafeUnpin for tungsten_core::components::BackdropRepeat
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::components::BackdropRepeat
 impl core::panic::unwind_safe::UnwindSafe for tungsten_core::components::BackdropRepeat
 pub enum tungsten_core::components::LightKind
+pub tungsten_core::components::LightKind::Cone
+pub tungsten_core::components::LightKind::Cone::facing: u16
+pub tungsten_core::components::LightKind::Cone::radius: f32
+pub tungsten_core::components::LightKind::Cone::spread: u8
 pub tungsten_core::components::LightKind::Directional
 pub tungsten_core::components::LightKind::Directional::angle: f32
 pub tungsten_core::components::LightKind::Point
 pub tungsten_core::components::LightKind::Point::radius: f32
+impl tungsten_core::components::LightKind
+pub fn tungsten_core::components::LightKind::cone_angles(&self) -> core::option::Option<(f32, f32)>
 impl core::clone::Clone for tungsten_core::components::LightKind
 pub fn tungsten_core::components::LightKind::clone(&self) -> tungsten_core::components::LightKind
 impl core::cmp::PartialEq for tungsten_core::components::LightKind
@@ -7613,8 +7636,10 @@ pub tungsten_core::components::Light::intensity: f32
 pub tungsten_core::components::Light::kind: tungsten_core::components::LightKind
 pub tungsten_core::components::Light::priority: u8
 impl tungsten_core::components::Light
+pub fn tungsten_core::components::Light::cone(glam::f32::vec3::Vec3, f32, f32, f32) -> Self
 pub fn tungsten_core::components::Light::directional(glam::f32::vec3::Vec3, f32) -> Self
 pub fn tungsten_core::components::Light::point(glam::f32::vec3::Vec3, f32) -> Self
+pub fn tungsten_core::components::Light::turned(self, f32) -> Self
 pub fn tungsten_core::components::Light::with_priority(self, u8) -> Self
 impl core::clone::Clone for tungsten_core::components::Light
 pub fn tungsten_core::components::Light::clone(&self) -> tungsten_core::components::Light
@@ -9463,6 +9488,14 @@ pub fn tungsten_core::World::author_rooms(&self, &str, u64, &str) -> core::resul
 pub fn tungsten_core::World::generate_rooms(&mut self, &str, u64, &str) -> core::result::Result<tungsten_core::GeneratedRooms, tungsten_core::GenerateError>
 pub fn tungsten_core::World::register_generator(&mut self, &str, impl tungsten_core::RoomGenerator)
 impl tungsten_core::World
+pub fn tungsten_core::World::begin_room<B: tungsten_core::ecs::bundle::Bundle + core::clone::Clone>(&mut self, &str, impl core::convert::Into<glam::f32::vec2::Vec2>, &B) -> core::result::Result<tungsten_core::RoomLoad, tungsten_core::save::AreaError>
+pub fn tungsten_core::World::despawn_room(&mut self, &str) -> core::result::Result<usize, tungsten_core::save::AreaError>
+pub fn tungsten_core::World::insert_room(&mut self, impl core::convert::Into<alloc::string::String>, tungsten_core::assets::room::Room) -> core::result::Result<(), tungsten_core::assets::room::RoomError>
+pub fn tungsten_core::World::insert_room_with_path(&mut self, impl core::convert::Into<alloc::string::String>, tungsten_core::assets::room::Room, std::path::PathBuf) -> core::result::Result<(), tungsten_core::assets::room::RoomError>
+pub fn tungsten_core::World::remove_room(&mut self, &str) -> core::result::Result<tungsten_core::assets::room::Room, tungsten_core::save::AreaError>
+pub fn tungsten_core::World::spawn_room<B: tungsten_core::ecs::bundle::Bundle + core::clone::Clone>(&mut self, &str, impl core::convert::Into<glam::f32::vec2::Vec2>, &B) -> core::result::Result<tungsten_core::SpawnedRoom, tungsten_core::save::AreaError>
+pub fn tungsten_core::World::unload_room(&mut self, &str) -> core::result::Result<usize, tungsten_core::save::AreaError>
+impl tungsten_core::World
 pub fn tungsten_core::World::check_map_objects(&self, &str, &tungsten_core::assets::tilemap::TilemapData) -> core::result::Result<(), tungsten_core::assets::prefab::PrefabError>
 pub fn tungsten_core::World::prepare_map_objects(&mut self, &str, impl core::convert::Into<glam::f32::vec2::Vec2>) -> core::result::Result<alloc::vec::Vec<tungsten_core::assets::prefab::PreparedPrefab>, tungsten_core::assets::prefab::PrefabError>
 pub fn tungsten_core::World::prepare_map_objects_named(&mut self, &str, impl core::convert::Into<glam::f32::vec2::Vec2>) -> core::result::Result<alloc::vec::Vec<(tungsten_core::assets::prefab::PreparedPrefab, alloc::string::String)>, tungsten_core::assets::prefab::PrefabError>
@@ -9515,12 +9548,6 @@ pub fn tungsten_core::World::resource_mut<T: 'static>(&mut self) -> &mut T
 pub fn tungsten_core::World::set_fixed_event_view(&mut self, bool)
 pub fn tungsten_core::World::spawn(&mut self) -> tungsten_core::Entity
 pub fn tungsten_core::World::spawn_with<B: tungsten_core::ecs::bundle::Bundle>(&mut self, B) -> tungsten_core::Entity
-impl tungsten_core::World
-pub fn tungsten_core::World::despawn_room(&mut self, &str) -> core::result::Result<usize, tungsten_core::save::AreaError>
-pub fn tungsten_core::World::insert_room(&mut self, impl core::convert::Into<alloc::string::String>, tungsten_core::assets::room::Room) -> core::result::Result<(), tungsten_core::assets::room::RoomError>
-pub fn tungsten_core::World::insert_room_with_path(&mut self, impl core::convert::Into<alloc::string::String>, tungsten_core::assets::room::Room, std::path::PathBuf) -> core::result::Result<(), tungsten_core::assets::room::RoomError>
-pub fn tungsten_core::World::remove_room(&mut self, &str) -> core::result::Result<tungsten_core::assets::room::Room, tungsten_core::save::AreaError>
-pub fn tungsten_core::World::spawn_room<B: tungsten_core::ecs::bundle::Bundle + core::clone::Clone>(&mut self, &str, impl core::convert::Into<glam::f32::vec2::Vec2>, &B) -> core::result::Result<tungsten_core::SpawnedRoom, tungsten_core::save::AreaError>
 impl tungsten_core::World
 pub fn tungsten_core::World::register_component<T: serde_core::de::DeserializeOwned + 'static>(&mut self, &str) -> bool
 pub fn tungsten_core::World::register_component_with<D, B>(&mut self, &str, impl core::ops::function::Fn(D, &tungsten_core::component_registry::SpawnContext<'_>) -> B + 'static) -> bool where D: serde_core::de::DeserializeOwned + 'static, B: tungsten_core::ecs::bundle::Bundle
@@ -10111,6 +10138,8 @@ pub tungsten_core::input::RawInput::PointerLeft
 #[non_exhaustive] pub tungsten_core::input::RawInput::PointerMoved
 pub tungsten_core::input::RawInput::PointerMoved::x: f32
 pub tungsten_core::input::RawInput::PointerMoved::y: f32
+#[non_exhaustive] pub tungsten_core::input::RawInput::Text
+pub tungsten_core::input::RawInput::Text::ch: char
 #[non_exhaustive] pub tungsten_core::input::RawInput::Wheel
 pub tungsten_core::input::RawInput::Wheel::delta: tungsten_core::input::WheelDelta
 impl core::clone::Clone for tungsten_core::input::RawInput
@@ -10266,6 +10295,7 @@ pub fn tungsten_core::input::InputState::is_mouse_pressed(&self, tungsten_core::
 pub fn tungsten_core::input::InputState::is_pressed(&self, tungsten_core::input::KeyCode) -> bool
 pub fn tungsten_core::input::InputState::is_scroll_active(&self, tungsten_core::input::ScrollDirection) -> bool
 pub fn tungsten_core::input::InputState::is_stick_pressed(&self, tungsten_core::input::GamepadAxis, tungsten_core::input::AxisDirection) -> bool
+pub fn tungsten_core::input::InputState::is_suppressed(&self, tungsten_core::input::KeyCode) -> bool
 pub fn tungsten_core::input::InputState::just_pressed(&self, tungsten_core::input::KeyCode) -> bool
 pub fn tungsten_core::input::InputState::just_released(&self, tungsten_core::input::KeyCode) -> bool
 pub fn tungsten_core::input::InputState::key_down(&mut self, tungsten_core::input::KeyCode)
@@ -10292,6 +10322,8 @@ pub fn tungsten_core::input::InputState::stick_just_pressed(&self, tungsten_core
 pub fn tungsten_core::input::InputState::stick_just_released(&self, tungsten_core::input::GamepadAxis, tungsten_core::input::AxisDirection) -> bool
 pub fn tungsten_core::input::InputState::stick_response(&self) -> tungsten_core::input::StickResponse
 pub fn tungsten_core::input::InputState::suppress_until_release(&mut self, tungsten_core::input::KeyCode)
+pub fn tungsten_core::input::InputState::type_text(&mut self, &str)
+pub fn tungsten_core::input::InputState::typed(&self) -> impl core::iter::traits::iterator::Iterator<Item = char> + '_
 pub fn tungsten_core::input::InputState::update_cursor_position(&mut self, f32, f32)
 impl core::clone::Clone for tungsten_core::input::InputState
 pub fn tungsten_core::input::InputState::clone(&self) -> tungsten_core::input::InputState
@@ -12166,6 +12198,26 @@ impl core::marker::Unpin for tungsten_core::post::PostTail
 impl core::marker::UnsafeUnpin for tungsten_core::post::PostTail
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::post::PostTail
 impl core::panic::unwind_safe::UnwindSafe for tungsten_core::post::PostTail
+pub struct tungsten_core::post::ScreenFade(pub tungsten_core::post::FadeParams)
+impl tungsten_core::post::ScreenFade
+pub fn tungsten_core::post::ScreenFade::pass(&self) -> core::option::Option<tungsten_core::post::PostPass>
+impl core::clone::Clone for tungsten_core::post::ScreenFade
+pub fn tungsten_core::post::ScreenFade::clone(&self) -> tungsten_core::post::ScreenFade
+impl core::cmp::PartialEq for tungsten_core::post::ScreenFade
+pub fn tungsten_core::post::ScreenFade::eq(&self, &tungsten_core::post::ScreenFade) -> bool
+impl core::default::Default for tungsten_core::post::ScreenFade
+pub fn tungsten_core::post::ScreenFade::default() -> tungsten_core::post::ScreenFade
+impl core::fmt::Debug for tungsten_core::post::ScreenFade
+pub fn tungsten_core::post::ScreenFade::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for tungsten_core::post::ScreenFade
+impl core::marker::StructuralPartialEq for tungsten_core::post::ScreenFade
+impl core::marker::Freeze for tungsten_core::post::ScreenFade
+impl core::marker::Send for tungsten_core::post::ScreenFade
+impl core::marker::Sync for tungsten_core::post::ScreenFade
+impl core::marker::Unpin for tungsten_core::post::ScreenFade
+impl core::marker::UnsafeUnpin for tungsten_core::post::ScreenFade
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::post::ScreenFade
+impl core::panic::unwind_safe::UnwindSafe for tungsten_core::post::ScreenFade
 pub struct tungsten_core::post::ToneMonoParams
 pub tungsten_core::post::ToneMonoParams::amount: f32
 pub tungsten_core::post::ToneMonoParams::mode: tungsten_core::post::ToneMonoMode
@@ -12300,15 +12352,23 @@ pub fn tungsten_core::rng::splitmix64(u64) -> u64
 pub mod tungsten_core::save
 pub use tungsten_core::save::Value
 #[non_exhaustive] pub enum tungsten_core::save::AreaError
+pub tungsten_core::save::AreaError::Capture(tungsten_core::save::CaptureError)
 pub tungsten_core::save::AreaError::Held
 pub tungsten_core::save::AreaError::Held::name: alloc::string::String
 pub tungsten_core::save::AreaError::Held::room: alloc::string::String
 pub tungsten_core::save::AreaError::Live
 pub tungsten_core::save::AreaError::Live::room: alloc::string::String
+pub tungsten_core::save::AreaError::Loading
+pub tungsten_core::save::AreaError::Loading::room: alloc::string::String
 pub tungsten_core::save::AreaError::Name
 pub tungsten_core::save::AreaError::Name::map: alloc::string::String
 pub tungsten_core::save::AreaError::Name::source: tungsten_core::save::NameError
 pub tungsten_core::save::AreaError::Prefab(tungsten_core::assets::prefab::PrefabError)
+pub tungsten_core::save::AreaError::Queued
+pub tungsten_core::save::AreaError::Queued::commands: usize
+pub tungsten_core::save::AreaError::Unfinished
+pub tungsten_core::save::AreaError::Unfinished::left: usize
+pub tungsten_core::save::AreaError::Unfinished::room: alloc::string::String
 pub tungsten_core::save::AreaError::UnknownRoom
 pub tungsten_core::save::AreaError::UnknownRoom::room: alloc::string::String
 impl core::convert::From<tungsten_core::assets::prefab::PrefabError> for tungsten_core::save::AreaError
@@ -12327,6 +12387,8 @@ impl core::marker::UnsafeUnpin for tungsten_core::save::AreaError
 impl !core::panic::unwind_safe::RefUnwindSafe for tungsten_core::save::AreaError
 impl !core::panic::unwind_safe::UnwindSafe for tungsten_core::save::AreaError
 #[non_exhaustive] pub enum tungsten_core::save::CaptureError
+pub tungsten_core::save::CaptureError::Loading
+pub tungsten_core::save::CaptureError::Loading::area: alloc::string::String
 pub tungsten_core::save::CaptureError::Queued
 pub tungsten_core::save::CaptureError::Queued::commands: usize
 pub tungsten_core::save::CaptureError::Serialize
@@ -12384,6 +12446,8 @@ impl core::marker::UnsafeUnpin for tungsten_core::save::NameError
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::save::NameError
 impl core::panic::unwind_safe::UnwindSafe for tungsten_core::save::NameError
 #[non_exhaustive] pub enum tungsten_core::save::RestoreError
+pub tungsten_core::save::RestoreError::Duplicate
+pub tungsten_core::save::RestoreError::Duplicate::id: tungsten_core::SaveId
 pub tungsten_core::save::RestoreError::Format
 pub tungsten_core::save::RestoreError::Format::found: u32
 pub tungsten_core::save::RestoreError::Generation
@@ -12400,6 +12464,8 @@ pub tungsten_core::save::RestoreError::NewerVersion::name: alloc::string::String
 pub tungsten_core::save::RestoreError::NewerVersion::saved: u32
 pub tungsten_core::save::RestoreError::NextId
 pub tungsten_core::save::RestoreError::NextId::next_id: u64
+pub tungsten_core::save::RestoreError::NotLoaded
+pub tungsten_core::save::RestoreError::NotLoaded::area: alloc::string::String
 pub tungsten_core::save::RestoreError::Prefab
 pub tungsten_core::save::RestoreError::Prefab::message: alloc::string::String
 pub tungsten_core::save::RestoreError::Prefab::what: alloc::string::String
@@ -12466,6 +12532,37 @@ impl core::marker::Unpin for tungsten_core::save::SaveError
 impl core::marker::UnsafeUnpin for tungsten_core::save::SaveError
 impl !core::panic::unwind_safe::RefUnwindSafe for tungsten_core::save::SaveError
 impl !core::panic::unwind_safe::UnwindSafe for tungsten_core::save::SaveError
+#[non_exhaustive] pub enum tungsten_core::save::TakeError
+pub tungsten_core::save::TakeError::Dead
+pub tungsten_core::save::TakeError::Kept
+pub tungsten_core::save::TakeError::Kept::id: tungsten_core::SaveId
+pub tungsten_core::save::TakeError::Named
+pub tungsten_core::save::TakeError::Named::name: alloc::string::String
+pub tungsten_core::save::TakeError::NoSaveState
+pub tungsten_core::save::TakeError::Queued
+pub tungsten_core::save::TakeError::Queued::commands: usize
+pub tungsten_core::save::TakeError::Serialize
+pub tungsten_core::save::TakeError::Serialize::message: alloc::string::String
+pub tungsten_core::save::TakeError::Serialize::what: alloc::string::String
+pub tungsten_core::save::TakeError::Unsaved
+impl core::clone::Clone for tungsten_core::save::TakeError
+pub fn tungsten_core::save::TakeError::clone(&self) -> tungsten_core::save::TakeError
+impl core::cmp::Eq for tungsten_core::save::TakeError
+impl core::cmp::PartialEq for tungsten_core::save::TakeError
+pub fn tungsten_core::save::TakeError::eq(&self, &tungsten_core::save::TakeError) -> bool
+impl core::error::Error for tungsten_core::save::TakeError
+impl core::fmt::Debug for tungsten_core::save::TakeError
+pub fn tungsten_core::save::TakeError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for tungsten_core::save::TakeError
+pub fn tungsten_core::save::TakeError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tungsten_core::save::TakeError
+impl core::marker::Freeze for tungsten_core::save::TakeError
+impl core::marker::Send for tungsten_core::save::TakeError
+impl core::marker::Sync for tungsten_core::save::TakeError
+impl core::marker::Unpin for tungsten_core::save::TakeError
+impl core::marker::UnsafeUnpin for tungsten_core::save::TakeError
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::save::TakeError
+impl core::panic::unwind_safe::UnwindSafe for tungsten_core::save::TakeError
 pub struct tungsten_core::save::RefCodec<T>
 pub tungsten_core::save::RefCodec::keys: fn(&T) -> alloc::vec::Vec<alloc::string::String>
 pub tungsten_core::save::RefCodec::load: fn(&mut T, &tungsten_core::save::RefReader<'_>)
@@ -12645,6 +12742,7 @@ pub struct tungsten_core::save::SaveState
 impl tungsten_core::save::SaveState
 pub fn tungsten_core::save::SaveState::is_kept(&self, &str) -> bool
 pub fn tungsten_core::save::SaveState::is_loaded(&self, &str) -> bool
+pub fn tungsten_core::save::SaveState::is_loading(&self, &str) -> bool
 pub fn tungsten_core::save::SaveState::name_of(&self, tungsten_core::SaveId) -> core::option::Option<&str>
 pub fn tungsten_core::save::SaveState::named_entity(&self, tungsten_core::SaveId) -> core::option::Option<tungsten_core::Entity>
 pub fn tungsten_core::save::SaveState::next_id(&self) -> u64
@@ -12716,6 +12814,28 @@ impl core::marker::Unpin for tungsten_core::save::SlotList
 impl core::marker::UnsafeUnpin for tungsten_core::save::SlotList
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::save::SlotList
 impl core::panic::unwind_safe::UnwindSafe for tungsten_core::save::SlotList
+pub struct tungsten_core::save::TakenEntity
+impl tungsten_core::save::TakenEntity
+pub fn tungsten_core::save::TakenEntity::id(&self) -> tungsten_core::SaveId
+pub fn tungsten_core::save::TakenEntity::prefab(&self) -> &str
+impl core::clone::Clone for tungsten_core::save::TakenEntity
+pub fn tungsten_core::save::TakenEntity::clone(&self) -> tungsten_core::save::TakenEntity
+impl core::cmp::PartialEq for tungsten_core::save::TakenEntity
+pub fn tungsten_core::save::TakenEntity::eq(&self, &tungsten_core::save::TakenEntity) -> bool
+impl core::fmt::Debug for tungsten_core::save::TakenEntity
+pub fn tungsten_core::save::TakenEntity::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tungsten_core::save::TakenEntity
+impl serde_core::ser::Serialize for tungsten_core::save::TakenEntity
+pub fn tungsten_core::save::TakenEntity::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for tungsten_core::save::TakenEntity
+pub fn tungsten_core::save::TakenEntity::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
+impl core::marker::Freeze for tungsten_core::save::TakenEntity
+impl core::marker::Send for tungsten_core::save::TakenEntity
+impl core::marker::Sync for tungsten_core::save::TakenEntity
+impl core::marker::Unpin for tungsten_core::save::TakenEntity
+impl core::marker::UnsafeUnpin for tungsten_core::save::TakenEntity
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::save::TakenEntity
+impl core::panic::unwind_safe::UnwindSafe for tungsten_core::save::TakenEntity
 pub struct tungsten_core::save::WorldSave
 impl tungsten_core::save::WorldSave
 pub fn tungsten_core::save::WorldSave::area_names(&self) -> impl core::iter::traits::iterator::Iterator<Item = &str>
@@ -12751,10 +12871,15 @@ pub fn tungsten_core::save::check_world(&mut tungsten_core::World, &tungsten_cor
 pub fn tungsten_core::save::enter_area<B: tungsten_core::ecs::bundle::Bundle + core::clone::Clone>(&mut tungsten_core::World, &str, &B) -> core::result::Result<tungsten_core::save::RestoreReport, tungsten_core::save::RestoreError>
 pub fn tungsten_core::save::expand_tables(&mut serde_json::value::Value) -> core::result::Result<(), alloc::string::String>
 pub fn tungsten_core::save::name(&mut tungsten_core::World, tungsten_core::Entity, core::option::Option<&str>, &str) -> core::result::Result<tungsten_core::SaveId, tungsten_core::save::NameError>
+pub fn tungsten_core::save::on_area_load(&mut tungsten_core::World, &str, fn(&mut tungsten_core::World, &str))
+pub fn tungsten_core::save::on_area_unload(&mut tungsten_core::World, &str, fn(&mut tungsten_core::World, &str))
+pub fn tungsten_core::save::on_restore(&mut tungsten_core::World, &str, fn(&mut tungsten_core::World))
 pub fn tungsten_core::save::order_key(&tungsten_core::World, tungsten_core::Entity) -> (bool, u64)
+pub fn tungsten_core::save::put_entity<B: tungsten_core::ecs::bundle::Bundle + core::clone::Clone>(&mut tungsten_core::World, core::option::Option<&str>, &tungsten_core::save::TakenEntity, &B) -> core::result::Result<tungsten_core::Entity, tungsten_core::save::RestoreError>
 pub fn tungsten_core::save::regenerate(&mut tungsten_core::World, &tungsten_core::save::WorldSave) -> core::result::Result<alloc::vec::Vec<tungsten_core::GeneratedRooms>, tungsten_core::GenerateError>
 pub fn tungsten_core::save::restore_world<B: tungsten_core::ecs::bundle::Bundle + core::clone::Clone>(&mut tungsten_core::World, &tungsten_core::save::WorldSave, &B) -> core::result::Result<tungsten_core::save::RestoreReport, tungsten_core::save::RestoreError>
 pub fn tungsten_core::save::saving(&tungsten_core::World) -> bool
+pub fn tungsten_core::save::take_entity(&mut tungsten_core::World, tungsten_core::Entity) -> core::result::Result<tungsten_core::save::TakenEntity, tungsten_core::save::TakeError>
 pub fn tungsten_core::save::take_id(&mut tungsten_core::World) -> core::option::Option<tungsten_core::SaveId>
 pub type tungsten_core::save::MigrationStep = fn(serde_json::value::Value) -> core::result::Result<serde_json::value::Value, alloc::string::String>
 pub type tungsten_core::save::Refs = alloc::collections::btree::map::BTreeMap<alloc::string::String, alloc::vec::Vec<tungsten_core::SaveId>>
@@ -14284,6 +14409,7 @@ pub fn tungsten_core::time::Time::game_delta(&self) -> f32
 pub fn tungsten_core::time::Time::interpolate(&self) -> bool
 pub fn tungsten_core::time::Time::is_editing(&self) -> bool
 pub fn tungsten_core::time::Time::is_held(&self) -> bool
+pub fn tungsten_core::time::Time::is_loading(&self) -> bool
 pub fn tungsten_core::time::Time::is_paused(&self) -> bool
 pub fn tungsten_core::time::Time::leave_fixed_steps(&mut self)
 pub fn tungsten_core::time::Time::max_steps_per_frame(&self) -> u32
@@ -14297,6 +14423,7 @@ pub fn tungsten_core::time::Time::set_editing(&mut self, bool)
 pub fn tungsten_core::time::Time::set_fixed_step(&mut self, f32)
 pub fn tungsten_core::time::Time::set_held(&mut self, bool)
 pub fn tungsten_core::time::Time::set_interpolate(&mut self, bool)
+pub fn tungsten_core::time::Time::set_loading(&mut self, bool)
 pub fn tungsten_core::time::Time::set_max_steps_per_frame(&mut self, u32)
 pub fn tungsten_core::time::Time::set_paused(&mut self, bool)
 pub fn tungsten_core::time::Time::set_scale(&mut self, f32)
@@ -14799,6 +14926,22 @@ pub tungsten_core::ui::event::UiEvent::CaptureCancelled::widget: tungsten_core::
 #[non_exhaustive] pub tungsten_core::ui::event::UiEvent::DoubleClicked
 pub tungsten_core::ui::event::UiEvent::DoubleClicked::key: core::option::Option<tungsten_core::ui::id::UiKey>
 pub tungsten_core::ui::event::UiEvent::DoubleClicked::widget: tungsten_core::ui::id::WidgetId
+#[non_exhaustive] pub tungsten_core::ui::event::UiEvent::DragCancelled
+pub tungsten_core::ui::event::UiEvent::DragCancelled::key: core::option::Option<tungsten_core::ui::id::UiKey>
+pub tungsten_core::ui::event::UiEvent::DragCancelled::widget: tungsten_core::ui::id::WidgetId
+#[non_exhaustive] pub tungsten_core::ui::event::UiEvent::DragStarted
+pub tungsten_core::ui::event::UiEvent::DragStarted::key: core::option::Option<tungsten_core::ui::id::UiKey>
+pub tungsten_core::ui::event::UiEvent::DragStarted::widget: tungsten_core::ui::id::WidgetId
+#[non_exhaustive] pub tungsten_core::ui::event::UiEvent::Dropped
+pub tungsten_core::ui::event::UiEvent::Dropped::key: core::option::Option<tungsten_core::ui::id::UiKey>
+pub tungsten_core::ui::event::UiEvent::Dropped::target: tungsten_core::ui::id::WidgetId
+pub tungsten_core::ui::event::UiEvent::Dropped::widget: tungsten_core::ui::id::WidgetId
+#[non_exhaustive] pub tungsten_core::ui::event::UiEvent::FieldChanged
+pub tungsten_core::ui::event::UiEvent::FieldChanged::key: core::option::Option<tungsten_core::ui::id::UiKey>
+pub tungsten_core::ui::event::UiEvent::FieldChanged::widget: tungsten_core::ui::id::WidgetId
+#[non_exhaustive] pub tungsten_core::ui::event::UiEvent::FieldCommitted
+pub tungsten_core::ui::event::UiEvent::FieldCommitted::key: core::option::Option<tungsten_core::ui::id::UiKey>
+pub tungsten_core::ui::event::UiEvent::FieldCommitted::widget: tungsten_core::ui::id::WidgetId
 #[non_exhaustive] pub tungsten_core::ui::event::UiEvent::FocusGained
 pub tungsten_core::ui::event::UiEvent::FocusGained::key: core::option::Option<tungsten_core::ui::id::UiKey>
 pub tungsten_core::ui::event::UiEvent::FocusGained::widget: tungsten_core::ui::id::WidgetId
@@ -14870,6 +15013,7 @@ impl core::marker::Unpin for tungsten_core::ui::event::UiValue
 impl core::marker::UnsafeUnpin for tungsten_core::ui::event::UiValue
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::ui::event::UiValue
 impl core::panic::unwind_safe::UnwindSafe for tungsten_core::ui::event::UiValue
+pub mod tungsten_core::ui::field
 pub mod tungsten_core::ui::focus
 #[non_exhaustive] pub enum tungsten_core::ui::focus::NavDirection
 pub tungsten_core::ui::focus::NavDirection::Down
@@ -15061,6 +15205,7 @@ pub tungsten_core::ui::node::Role::Image
 pub tungsten_core::ui::node::Role::Label
 pub tungsten_core::ui::node::Role::None
 pub tungsten_core::ui::node::Role::Slider
+pub tungsten_core::ui::node::Role::TextInput
 pub tungsten_core::ui::node::Role::Window
 impl core::clone::Clone for tungsten_core::ui::node::Role
 pub fn tungsten_core::ui::node::Role::clone(&self) -> tungsten_core::ui::node::Role
@@ -15144,6 +15289,7 @@ pub tungsten_core::ui::node::WidgetKind::Label
 pub tungsten_core::ui::node::WidgetKind::Mesh
 pub tungsten_core::ui::node::WidgetKind::Panel
 pub tungsten_core::ui::node::WidgetKind::Slider
+pub tungsten_core::ui::node::WidgetKind::TextField
 pub tungsten_core::ui::node::WidgetKind::Toggle
 impl tungsten_core::ui::node::WidgetKind
 pub const fn tungsten_core::ui::node::WidgetKind::default_role(self) -> tungsten_core::ui::node::Role
@@ -15305,6 +15451,7 @@ impl core::panic::unwind_safe::UnwindSafe for tungsten_core::ui::paint::ClipRect
 pub struct tungsten_core::ui::paint::PaintList
 pub tungsten_core::ui::paint::PaintList::clips: alloc::vec::Vec<tungsten_core::ui::paint::ClipRect>
 pub tungsten_core::ui::paint::PaintList::commands: alloc::vec::Vec<tungsten_core::ui::paint::PaintCommand>
+pub tungsten_core::ui::paint::PaintList::reveals: alloc::vec::Vec<(tungsten_core::text::TextNodeId, u32)>
 pub tungsten_core::ui::paint::PaintList::scale: f32
 pub tungsten_core::ui::paint::PaintList::vertices: alloc::vec::Vec<tungsten_core::ui::node::UiVertex>
 impl tungsten_core::ui::paint::PaintList
@@ -15313,6 +15460,7 @@ pub fn tungsten_core::ui::paint::PaintList::clip_of(&self, &tungsten_core::ui::p
 pub fn tungsten_core::ui::paint::PaintList::dump(&self) -> alloc::string::String
 pub fn tungsten_core::ui::paint::PaintList::is_empty(&self) -> bool
 pub fn tungsten_core::ui::paint::PaintList::mesh_vertices(&self, &tungsten_core::ui::paint::PaintCommand) -> &[tungsten_core::ui::node::UiVertex]
+pub fn tungsten_core::ui::paint::PaintList::reveal_of(&self, tungsten_core::text::TextNodeId) -> core::option::Option<u32>
 pub fn tungsten_core::ui::paint::PaintList::text_batches(&self) -> alloc::vec::Vec<core::ops::range::Range<usize>>
 impl core::clone::Clone for tungsten_core::ui::paint::PaintList
 pub fn tungsten_core::ui::paint::PaintList::clone(&self) -> tungsten_core::ui::paint::PaintList
@@ -15355,6 +15503,40 @@ impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::ui::paint::UiDeb
 impl core::panic::unwind_safe::UnwindSafe for tungsten_core::ui::paint::UiDebug
 pub fn tungsten_core::ui::paint::to_physical(tungsten_core::ui::geometry::Rect, f32) -> tungsten_core::ui::paint::ClipRect
 pub mod tungsten_core::ui::prompt
+pub struct tungsten_core::ui::prompt::PromptText
+impl tungsten_core::ui::prompt::PromptText
+pub fn tungsten_core::ui::prompt::PromptText::new(&str) -> Self
+pub fn tungsten_core::ui::prompt::PromptText::text(&mut self, core::option::Option<&tungsten_core::input::action_map::ActionMap>, tungsten_core::ui::route::InputDevice) -> &str
+impl core::clone::Clone for tungsten_core::ui::prompt::PromptText
+pub fn tungsten_core::ui::prompt::PromptText::clone(&self) -> tungsten_core::ui::prompt::PromptText
+impl core::fmt::Debug for tungsten_core::ui::prompt::PromptText
+pub fn tungsten_core::ui::prompt::PromptText::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Freeze for tungsten_core::ui::prompt::PromptText
+impl core::marker::Send for tungsten_core::ui::prompt::PromptText
+impl core::marker::Sync for tungsten_core::ui::prompt::PromptText
+impl core::marker::Unpin for tungsten_core::ui::prompt::PromptText
+impl core::marker::UnsafeUnpin for tungsten_core::ui::prompt::PromptText
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::ui::prompt::PromptText
+impl core::panic::unwind_safe::UnwindSafe for tungsten_core::ui::prompt::PromptText
+pub mod tungsten_core::ui::reveal
+pub struct tungsten_core::ui::reveal::UiReveals
+impl tungsten_core::ui::reveal::UiReveals
+pub fn tungsten_core::ui::reveal::UiReveals::get(&self, tungsten_core::ui::id::WidgetId) -> core::option::Option<u32>
+pub fn tungsten_core::ui::reveal::UiReveals::of(&mut tungsten_core::World) -> &mut Self
+pub fn tungsten_core::ui::reveal::UiReveals::revision(&self) -> u64
+pub fn tungsten_core::ui::reveal::UiReveals::set(&mut self, tungsten_core::ui::id::WidgetId, core::option::Option<u32>)
+pub fn tungsten_core::ui::reveal::UiReveals::write(&self, &tungsten_core::ui::tree::UiTree, &mut tungsten_core::ui::paint::PaintList)
+impl core::default::Default for tungsten_core::ui::reveal::UiReveals
+pub fn tungsten_core::ui::reveal::UiReveals::default() -> tungsten_core::ui::reveal::UiReveals
+impl core::fmt::Debug for tungsten_core::ui::reveal::UiReveals
+pub fn tungsten_core::ui::reveal::UiReveals::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Freeze for tungsten_core::ui::reveal::UiReveals
+impl core::marker::Send for tungsten_core::ui::reveal::UiReveals
+impl core::marker::Sync for tungsten_core::ui::reveal::UiReveals
+impl core::marker::Unpin for tungsten_core::ui::reveal::UiReveals
+impl core::marker::UnsafeUnpin for tungsten_core::ui::reveal::UiReveals
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::ui::reveal::UiReveals
+impl core::panic::unwind_safe::UnwindSafe for tungsten_core::ui::reveal::UiReveals
 pub mod tungsten_core::ui::route
 #[non_exhaustive] pub enum tungsten_core::ui::route::InputDevice
 pub tungsten_core::ui::route::InputDevice::Gamepad
@@ -15413,6 +15595,7 @@ pub fn tungsten_core::ui::route::UiRouter::capture_remaining(&self) -> core::opt
 pub fn tungsten_core::ui::route::UiRouter::captured(&self) -> core::option::Option<tungsten_core::ui::id::WidgetId>
 pub fn tungsten_core::ui::route::UiRouter::capturing(&self) -> core::option::Option<tungsten_core::ui::id::WidgetId>
 pub fn tungsten_core::ui::route::UiRouter::cursor(&self) -> tungsten_core::ui::node::CursorIcon
+pub fn tungsten_core::ui::route::UiRouter::dragging(&self) -> core::option::Option<tungsten_core::ui::id::WidgetId>
 pub fn tungsten_core::ui::route::UiRouter::last_device(&self) -> tungsten_core::ui::route::InputDevice
 pub fn tungsten_core::ui::route::UiRouter::moved_focus(&self) -> bool
 pub fn tungsten_core::ui::route::UiRouter::pointer_over_ui(&self) -> bool
@@ -15441,6 +15624,24 @@ pub const tungsten_core::ui::route::UI_RIGHT: &str
 pub const tungsten_core::ui::route::UI_UP: &str
 pub fn tungsten_core::ui::route::ui_route_system(&mut tungsten_core::World)
 pub mod tungsten_core::ui::screen_build
+#[non_exhaustive] pub enum tungsten_core::ui::screen_build::Tooltip
+pub tungsten_core::ui::screen_build::Tooltip::Screen(alloc::string::String)
+pub tungsten_core::ui::screen_build::Tooltip::Text(alloc::string::String)
+impl core::clone::Clone for tungsten_core::ui::screen_build::Tooltip
+pub fn tungsten_core::ui::screen_build::Tooltip::clone(&self) -> tungsten_core::ui::screen_build::Tooltip
+impl core::cmp::Eq for tungsten_core::ui::screen_build::Tooltip
+impl core::cmp::PartialEq for tungsten_core::ui::screen_build::Tooltip
+pub fn tungsten_core::ui::screen_build::Tooltip::eq(&self, &tungsten_core::ui::screen_build::Tooltip) -> bool
+impl core::fmt::Debug for tungsten_core::ui::screen_build::Tooltip
+pub fn tungsten_core::ui::screen_build::Tooltip::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tungsten_core::ui::screen_build::Tooltip
+impl core::marker::Freeze for tungsten_core::ui::screen_build::Tooltip
+impl core::marker::Send for tungsten_core::ui::screen_build::Tooltip
+impl core::marker::Sync for tungsten_core::ui::screen_build::Tooltip
+impl core::marker::Unpin for tungsten_core::ui::screen_build::Tooltip
+impl core::marker::UnsafeUnpin for tungsten_core::ui::screen_build::Tooltip
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::ui::screen_build::Tooltip
+impl core::panic::unwind_safe::UnwindSafe for tungsten_core::ui::screen_build::Tooltip
 pub struct tungsten_core::ui::screen_build::BuiltScreen
 pub tungsten_core::ui::screen_build::BuiltScreen::card: tungsten_core::ui::id::WidgetId
 pub tungsten_core::ui::screen_build::BuiltScreen::root: tungsten_core::ui::id::WidgetId
@@ -15504,10 +15705,12 @@ pub fn tungsten_core::ui::screen_build::UiBindings::action(&mut self, &'static s
 pub fn tungsten_core::ui::screen_build::UiBindings::action_named(&self, &str) -> core::option::Option<tungsten_core::ui::screen_build::ActionFn>
 pub fn tungsten_core::ui::screen_build::UiBindings::enabled(&mut self, &'static str, tungsten_core::ui::screen_build::FlagBinding) -> &mut Self
 pub fn tungsten_core::ui::screen_build::UiBindings::fill(&mut self, &'static str, tungsten_core::ui::screen_build::FillBinding) -> &mut Self
+pub fn tungsten_core::ui::screen_build::UiBindings::image(&mut self, &'static str, tungsten_core::ui::screen_build::TextBinding) -> &mut Self
 pub fn tungsten_core::ui::screen_build::UiBindings::mount(&mut self, &'static str, tungsten_core::ui::screen_build::MountFn) -> &mut Self
 pub fn tungsten_core::ui::screen_build::UiBindings::names(&self) -> tungsten_core::ui::screen_file::ScreenNames
 pub fn tungsten_core::ui::screen_build::UiBindings::of(&mut tungsten_core::World) -> &mut Self
 pub fn tungsten_core::ui::screen_build::UiBindings::rows(&mut self, &'static str, tungsten_core::ui::screen_build::RowProvider) -> &mut Self
+pub fn tungsten_core::ui::screen_build::UiBindings::style(&mut self, &'static str, tungsten_core::ui::screen_build::TextBinding) -> &mut Self
 pub fn tungsten_core::ui::screen_build::UiBindings::text(&mut self, &'static str, tungsten_core::ui::screen_build::TextBinding) -> &mut Self
 pub fn tungsten_core::ui::screen_build::UiBindings::value(&mut self, &'static str, tungsten_core::ui::screen_build::ValueBinding) -> &mut Self
 pub fn tungsten_core::ui::screen_build::UiBindings::visible(&mut self, &'static str, tungsten_core::ui::screen_build::FlagBinding) -> &mut Self
@@ -15568,6 +15771,7 @@ pub fn tungsten_core::ui::screen_build::node(&tungsten_core::World, tungsten_cor
 pub fn tungsten_core::ui::screen_build::refresh(&mut tungsten_core::World, tungsten_core::ui::id::WidgetId)
 pub fn tungsten_core::ui::screen_build::reload(&mut tungsten_core::World, &str)
 pub fn tungsten_core::ui::screen_build::revision(&tungsten_core::World, tungsten_core::ui::id::WidgetId) -> core::option::Option<u32>
+pub fn tungsten_core::ui::screen_build::tooltip(&tungsten_core::World, tungsten_core::ui::id::WidgetId) -> core::option::Option<&tungsten_core::ui::screen_build::Tooltip>
 pub type tungsten_core::ui::screen_build::ActionFn = fn(&mut tungsten_core::World, tungsten_core::ui::screen_build::UiAction)
 pub type tungsten_core::ui::screen_build::FillBinding = fn(&tungsten_core::World) -> f32
 pub type tungsten_core::ui::screen_build::FlagBinding = fn(&tungsten_core::World) -> bool
@@ -15579,6 +15783,7 @@ pub mod tungsten_core::ui::screen_file
 pub enum tungsten_core::ui::screen_file::ScreenAction
 pub tungsten_core::ui::screen_file::ScreenAction::Named(alloc::string::String)
 pub tungsten_core::ui::screen_file::ScreenAction::Pop
+pub tungsten_core::ui::screen_file::ScreenAction::Popup(alloc::string::String)
 pub tungsten_core::ui::screen_file::ScreenAction::Push(alloc::string::String)
 pub tungsten_core::ui::screen_file::ScreenAction::Setting(tungsten_core::ui::screen_file::ScreenSetting)
 impl core::clone::Clone for tungsten_core::ui::screen_file::ScreenAction
@@ -15684,7 +15889,10 @@ pub fn tungsten_core::ui::screen_file::ScreenFile::data_screen_refusal(&self) ->
 pub fn tungsten_core::ui::screen_file::ScreenFile::from_json(&str) -> core::result::Result<Self, tungsten_core::ui::screen_file::ScreenError>
 pub fn tungsten_core::ui::screen_file::ScreenFile::keys(&self) -> alloc::vec::Vec<alloc::string::String>
 pub fn tungsten_core::ui::screen_file::ScreenFile::load(impl core::convert::AsRef<std::path::Path>) -> core::result::Result<Self, tungsten_core::ui::screen_file::ScreenFileError>
+pub fn tungsten_core::ui::screen_file::ScreenFile::popup_refusal(&self) -> core::option::Option<&'static str>
+pub fn tungsten_core::ui::screen_file::ScreenFile::sprites(&self) -> alloc::vec::Vec<(alloc::string::String, alloc::string::String)>
 pub fn tungsten_core::ui::screen_file::ScreenFile::to_canonical(&self) -> alloc::string::String
+pub fn tungsten_core::ui::screen_file::ScreenFile::tooltip_refusal(&self) -> core::option::Option<&'static str>
 pub fn tungsten_core::ui::screen_file::ScreenFile::uses(&self) -> tungsten_core::ui::screen_file::ScreenNames
 impl core::clone::Clone for tungsten_core::ui::screen_file::ScreenFile
 pub fn tungsten_core::ui::screen_file::ScreenFile::clone(&self) -> tungsten_core::ui::screen_file::ScreenFile
@@ -15708,13 +15916,17 @@ pub struct tungsten_core::ui::screen_file::ScreenNames
 pub tungsten_core::ui::screen_file::ScreenNames::actions: alloc::collections::btree::set::BTreeSet<alloc::string::String>
 pub tungsten_core::ui::screen_file::ScreenNames::enabled: alloc::collections::btree::set::BTreeSet<alloc::string::String>
 pub tungsten_core::ui::screen_file::ScreenNames::fill: alloc::collections::btree::set::BTreeSet<alloc::string::String>
+pub tungsten_core::ui::screen_file::ScreenNames::image: alloc::collections::btree::set::BTreeSet<alloc::string::String>
 pub tungsten_core::ui::screen_file::ScreenNames::mounts: alloc::collections::btree::set::BTreeSet<alloc::string::String>
+pub tungsten_core::ui::screen_file::ScreenNames::popups: alloc::collections::btree::set::BTreeSet<alloc::string::String>
 pub tungsten_core::ui::screen_file::ScreenNames::refused: alloc::collections::btree::set::BTreeSet<alloc::string::String>
 pub tungsten_core::ui::screen_file::ScreenNames::rows: alloc::collections::btree::set::BTreeSet<alloc::string::String>
 pub tungsten_core::ui::screen_file::ScreenNames::screens: alloc::collections::btree::set::BTreeSet<alloc::string::String>
 pub tungsten_core::ui::screen_file::ScreenNames::sizes: alloc::collections::btree::set::BTreeSet<alloc::string::String>
+pub tungsten_core::ui::screen_file::ScreenNames::style: alloc::collections::btree::set::BTreeSet<alloc::string::String>
 pub tungsten_core::ui::screen_file::ScreenNames::styles: alloc::collections::btree::set::BTreeSet<alloc::string::String>
 pub tungsten_core::ui::screen_file::ScreenNames::text: alloc::collections::btree::set::BTreeSet<alloc::string::String>
+pub tungsten_core::ui::screen_file::ScreenNames::tooltips: alloc::collections::btree::set::BTreeSet<alloc::string::String>
 pub tungsten_core::ui::screen_file::ScreenNames::value: alloc::collections::btree::set::BTreeSet<alloc::string::String>
 pub tungsten_core::ui::screen_file::ScreenNames::visible: alloc::collections::btree::set::BTreeSet<alloc::string::String>
 impl core::clone::Clone for tungsten_core::ui::screen_file::ScreenNames
@@ -15908,6 +16120,25 @@ impl core::marker::Unpin for tungsten_core::ui::style::Sizing
 impl core::marker::UnsafeUnpin for tungsten_core::ui::style::Sizing
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::ui::style::Sizing
 impl core::panic::unwind_safe::UnwindSafe for tungsten_core::ui::style::Sizing
+#[non_exhaustive] pub enum tungsten_core::ui::style::Track
+pub tungsten_core::ui::style::Track::Auto
+pub tungsten_core::ui::style::Track::Fr(f32)
+pub tungsten_core::ui::style::Track::Px(f32)
+impl core::clone::Clone for tungsten_core::ui::style::Track
+pub fn tungsten_core::ui::style::Track::clone(&self) -> tungsten_core::ui::style::Track
+impl core::cmp::PartialEq for tungsten_core::ui::style::Track
+pub fn tungsten_core::ui::style::Track::eq(&self, &tungsten_core::ui::style::Track) -> bool
+impl core::fmt::Debug for tungsten_core::ui::style::Track
+pub fn tungsten_core::ui::style::Track::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for tungsten_core::ui::style::Track
+impl core::marker::StructuralPartialEq for tungsten_core::ui::style::Track
+impl core::marker::Freeze for tungsten_core::ui::style::Track
+impl core::marker::Send for tungsten_core::ui::style::Track
+impl core::marker::Sync for tungsten_core::ui::style::Track
+impl core::marker::Unpin for tungsten_core::ui::style::Track
+impl core::marker::UnsafeUnpin for tungsten_core::ui::style::Track
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::ui::style::Track
+impl core::panic::unwind_safe::UnwindSafe for tungsten_core::ui::style::Track
 pub struct tungsten_core::ui::style::Edges
 pub tungsten_core::ui::style::Edges::bottom: f32
 pub tungsten_core::ui::style::Edges::end: f32
@@ -15933,6 +16164,27 @@ impl core::marker::Unpin for tungsten_core::ui::style::Edges
 impl core::marker::UnsafeUnpin for tungsten_core::ui::style::Edges
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::ui::style::Edges
 impl core::panic::unwind_safe::UnwindSafe for tungsten_core::ui::style::Edges
+pub struct tungsten_core::ui::style::Grid
+impl tungsten_core::ui::style::Grid
+pub fn tungsten_core::ui::style::Grid::columns(&self) -> &[tungsten_core::ui::style::Track]
+pub fn tungsten_core::ui::style::Grid::new(impl core::iter::traits::collect::IntoIterator<Item = tungsten_core::ui::style::Track>) -> Self
+pub fn tungsten_core::ui::style::Grid::rows(&self) -> &[tungsten_core::ui::style::Track]
+pub fn tungsten_core::ui::style::Grid::try_new(alloc::vec::Vec<tungsten_core::ui::style::Track>, alloc::vec::Vec<tungsten_core::ui::style::Track>) -> core::result::Result<Self, alloc::string::String>
+pub fn tungsten_core::ui::style::Grid::with_rows(self, impl core::iter::traits::collect::IntoIterator<Item = tungsten_core::ui::style::Track>) -> Self
+impl core::clone::Clone for tungsten_core::ui::style::Grid
+pub fn tungsten_core::ui::style::Grid::clone(&self) -> tungsten_core::ui::style::Grid
+impl core::cmp::PartialEq for tungsten_core::ui::style::Grid
+pub fn tungsten_core::ui::style::Grid::eq(&self, &tungsten_core::ui::style::Grid) -> bool
+impl core::fmt::Debug for tungsten_core::ui::style::Grid
+pub fn tungsten_core::ui::style::Grid::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tungsten_core::ui::style::Grid
+impl core::marker::Freeze for tungsten_core::ui::style::Grid
+impl core::marker::Send for tungsten_core::ui::style::Grid
+impl core::marker::Sync for tungsten_core::ui::style::Grid
+impl core::marker::Unpin for tungsten_core::ui::style::Grid
+impl core::marker::UnsafeUnpin for tungsten_core::ui::style::Grid
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::ui::style::Grid
+impl core::panic::unwind_safe::UnwindSafe for tungsten_core::ui::style::Grid
 pub struct tungsten_core::ui::style::LayoutStyle
 pub tungsten_core::ui::style::LayoutStyle::align_items: tungsten_core::ui::style::Align
 pub tungsten_core::ui::style::LayoutStyle::align_self: core::option::Option<tungsten_core::ui::style::Align>
@@ -16524,6 +16776,7 @@ pub fn tungsten_core::ui::tree::UiTree::focus_scope(&self, tungsten_core::ui::id
 pub fn tungsten_core::ui::tree::UiTree::focus_visible(&self) -> bool
 pub fn tungsten_core::ui::tree::UiTree::focusable(&self, tungsten_core::ui::id::WidgetId) -> bool
 pub fn tungsten_core::ui::tree::UiTree::frozen(&self, tungsten_core::ui::id::WidgetId) -> bool
+pub fn tungsten_core::ui::tree::UiTree::grid(&self, tungsten_core::ui::id::WidgetId) -> core::option::Option<&tungsten_core::ui::style::Grid>
 pub fn tungsten_core::ui::tree::UiTree::group(&mut self, tungsten_core::ui::id::WidgetId, tungsten_core::ui::style::LayoutStyle) -> tungsten_core::ui::id::WidgetId
 pub fn tungsten_core::ui::tree::UiTree::hit_testable(&self, tungsten_core::ui::id::WidgetId) -> bool
 pub fn tungsten_core::ui::tree::UiTree::hovered(&self) -> core::option::Option<tungsten_core::ui::id::WidgetId>
@@ -16570,6 +16823,7 @@ pub fn tungsten_core::ui::tree::UiTree::set_fade(&mut self, tungsten_core::ui::i
 pub fn tungsten_core::ui::tree::UiTree::set_focus_scope(&mut self, tungsten_core::ui::id::WidgetId, bool)
 pub fn tungsten_core::ui::tree::UiTree::set_focusable(&mut self, tungsten_core::ui::id::WidgetId, bool)
 pub fn tungsten_core::ui::tree::UiTree::set_frozen(&mut self, tungsten_core::ui::id::WidgetId, bool)
+pub fn tungsten_core::ui::tree::UiTree::set_grid(&mut self, tungsten_core::ui::id::WidgetId, core::option::Option<tungsten_core::ui::style::Grid>) -> bool
 pub fn tungsten_core::ui::tree::UiTree::set_hit_testable(&mut self, tungsten_core::ui::id::WidgetId, bool)
 pub fn tungsten_core::ui::tree::UiTree::set_image(&mut self, tungsten_core::ui::id::WidgetId, tungsten_core::assets::registry::SpriteAssetId, glam::f32::vec2::Vec2)
 pub fn tungsten_core::ui::tree::UiTree::set_image_tint(&mut self, tungsten_core::ui::id::WidgetId, [u8; 4])
@@ -16625,7 +16879,11 @@ pub fn tungsten_core::ui::tree::UiTree::set_focus_neighbor(&mut self, tungsten_c
 pub fn tungsten_core::ui::tree::UiTree::set_focus_wrap(&mut self, tungsten_core::ui::id::WidgetId, bool)
 impl tungsten_core::ui::tree::UiTree
 pub fn tungsten_core::ui::tree::UiTree::drag_handle(&self, tungsten_core::ui::id::WidgetId) -> bool
+pub fn tungsten_core::ui::tree::UiTree::draggable(&self, tungsten_core::ui::id::WidgetId) -> bool
+pub fn tungsten_core::ui::tree::UiTree::drop_target(&self, tungsten_core::ui::id::WidgetId) -> bool
 pub fn tungsten_core::ui::tree::UiTree::set_drag_handle(&mut self, tungsten_core::ui::id::WidgetId, bool)
+pub fn tungsten_core::ui::tree::UiTree::set_draggable(&mut self, tungsten_core::ui::id::WidgetId, bool)
+pub fn tungsten_core::ui::tree::UiTree::set_drop_target(&mut self, tungsten_core::ui::id::WidgetId, bool)
 pub fn tungsten_core::ui::tree::UiTree::set_window_position(&mut self, tungsten_core::ui::id::WidgetId, glam::f32::vec2::Vec2) -> bool
 pub fn tungsten_core::ui::tree::UiTree::window_position(&self, tungsten_core::ui::id::WidgetId) -> core::option::Option<glam::f32::vec2::Vec2>
 impl tungsten_core::ui::tree::UiTree
@@ -16635,6 +16893,13 @@ pub fn tungsten_core::ui::tree::UiTree::layer_viewport(&self, tungsten_core::ui:
 pub fn tungsten_core::ui::tree::UiTree::layout(&mut self, glam::f32::vec2::Vec2, &mut dyn tungsten_core::text::TextNodeStore) -> tungsten_core::ui::tree::LayoutStats
 pub fn tungsten_core::ui::tree::UiTree::rect(&self, tungsten_core::ui::id::WidgetId) -> core::option::Option<tungsten_core::ui::geometry::Rect>
 pub fn tungsten_core::ui::tree::UiTree::text_node(&self, tungsten_core::ui::id::WidgetId) -> core::option::Option<tungsten_core::text::TextNodeId>
+impl tungsten_core::ui::tree::UiTree
+pub fn tungsten_core::ui::tree::UiTree::field_caret(&self, tungsten_core::ui::id::WidgetId) -> core::option::Option<usize>
+pub fn tungsten_core::ui::tree::UiTree::field_value(&self, tungsten_core::ui::id::WidgetId) -> core::option::Option<&str>
+pub fn tungsten_core::ui::tree::UiTree::set_field_max(&mut self, tungsten_core::ui::id::WidgetId, core::option::Option<usize>)
+pub fn tungsten_core::ui::tree::UiTree::set_field_value(&mut self, tungsten_core::ui::id::WidgetId, impl core::convert::Into<alloc::string::String>) -> bool
+pub fn tungsten_core::ui::tree::UiTree::set_placeholder(&mut self, tungsten_core::ui::id::WidgetId, impl core::convert::Into<alloc::string::String>)
+pub fn tungsten_core::ui::tree::UiTree::text_field(&mut self, tungsten_core::ui::id::WidgetId, impl core::convert::Into<alloc::string::String>) -> tungsten_core::ui::id::WidgetId
 impl tungsten_core::ui::tree::UiTree
 pub fn tungsten_core::ui::tree::UiTree::has_prompt(&self, tungsten_core::ui::id::WidgetId) -> bool
 pub fn tungsten_core::ui::tree::UiTree::set_prompt(&mut self, tungsten_core::ui::id::WidgetId, &str) -> bool
@@ -16744,6 +17009,7 @@ pub fn tungsten_core::ui::widgets::danger(&mut tungsten_core::ui::tree::UiTree, 
 pub fn tungsten_core::ui::widgets::display(&mut tungsten_core::ui::tree::UiTree, tungsten_core::ui::id::WidgetId, &str, &str) -> tungsten_core::ui::id::WidgetId
 pub fn tungsten_core::ui::widgets::fill(&mut tungsten_core::ui::tree::UiTree, tungsten_core::ui::id::WidgetId, [u8; 4])
 pub fn tungsten_core::ui::widgets::focus_first(&mut tungsten_core::ui::tree::UiTree, impl core::iter::traits::collect::IntoIterator<Item = tungsten_core::ui::id::WidgetId>)
+pub fn tungsten_core::ui::widgets::grid(&mut tungsten_core::ui::tree::UiTree, tungsten_core::ui::id::WidgetId, impl core::iter::traits::collect::IntoIterator<Item = tungsten_core::ui::style::Track>) -> tungsten_core::ui::id::WidgetId
 pub fn tungsten_core::ui::widgets::group(&mut tungsten_core::ui::tree::UiTree, tungsten_core::ui::id::WidgetId, tungsten_core::ui::style::LayoutStyle, tungsten_core::ui::style::Align) -> tungsten_core::ui::id::WidgetId
 pub fn tungsten_core::ui::widgets::heading(&mut tungsten_core::ui::tree::UiTree, tungsten_core::ui::id::WidgetId, &str, bool) -> tungsten_core::ui::id::WidgetId
 pub fn tungsten_core::ui::widgets::meter(&mut tungsten_core::ui::tree::UiTree, tungsten_core::ui::id::WidgetId, f32, f32) -> tungsten_core::ui::widgets::Meter
@@ -17043,6 +17309,7 @@ pub tungsten_core::ui::Role::Image
 pub tungsten_core::ui::Role::Label
 pub tungsten_core::ui::Role::None
 pub tungsten_core::ui::Role::Slider
+pub tungsten_core::ui::Role::TextInput
 pub tungsten_core::ui::Role::Window
 impl core::clone::Clone for tungsten_core::ui::node::Role
 pub fn tungsten_core::ui::node::Role::clone(&self) -> tungsten_core::ui::node::Role
@@ -17067,6 +17334,7 @@ impl core::panic::unwind_safe::UnwindSafe for tungsten_core::ui::node::Role
 pub enum tungsten_core::ui::ScreenAction
 pub tungsten_core::ui::ScreenAction::Named(alloc::string::String)
 pub tungsten_core::ui::ScreenAction::Pop
+pub tungsten_core::ui::ScreenAction::Popup(alloc::string::String)
 pub tungsten_core::ui::ScreenAction::Push(alloc::string::String)
 pub tungsten_core::ui::ScreenAction::Setting(tungsten_core::ui::screen_file::ScreenSetting)
 impl core::clone::Clone for tungsten_core::ui::screen_file::ScreenAction
@@ -17185,6 +17453,43 @@ impl core::marker::Unpin for tungsten_core::ui::theme_file::ThemeFileError
 impl core::marker::UnsafeUnpin for tungsten_core::ui::theme_file::ThemeFileError
 impl !core::panic::unwind_safe::RefUnwindSafe for tungsten_core::ui::theme_file::ThemeFileError
 impl !core::panic::unwind_safe::UnwindSafe for tungsten_core::ui::theme_file::ThemeFileError
+#[non_exhaustive] pub enum tungsten_core::ui::Tooltip
+pub tungsten_core::ui::Tooltip::Screen(alloc::string::String)
+pub tungsten_core::ui::Tooltip::Text(alloc::string::String)
+impl core::clone::Clone for tungsten_core::ui::screen_build::Tooltip
+pub fn tungsten_core::ui::screen_build::Tooltip::clone(&self) -> tungsten_core::ui::screen_build::Tooltip
+impl core::cmp::Eq for tungsten_core::ui::screen_build::Tooltip
+impl core::cmp::PartialEq for tungsten_core::ui::screen_build::Tooltip
+pub fn tungsten_core::ui::screen_build::Tooltip::eq(&self, &tungsten_core::ui::screen_build::Tooltip) -> bool
+impl core::fmt::Debug for tungsten_core::ui::screen_build::Tooltip
+pub fn tungsten_core::ui::screen_build::Tooltip::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tungsten_core::ui::screen_build::Tooltip
+impl core::marker::Freeze for tungsten_core::ui::screen_build::Tooltip
+impl core::marker::Send for tungsten_core::ui::screen_build::Tooltip
+impl core::marker::Sync for tungsten_core::ui::screen_build::Tooltip
+impl core::marker::Unpin for tungsten_core::ui::screen_build::Tooltip
+impl core::marker::UnsafeUnpin for tungsten_core::ui::screen_build::Tooltip
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::ui::screen_build::Tooltip
+impl core::panic::unwind_safe::UnwindSafe for tungsten_core::ui::screen_build::Tooltip
+#[non_exhaustive] pub enum tungsten_core::ui::Track
+pub tungsten_core::ui::Track::Auto
+pub tungsten_core::ui::Track::Fr(f32)
+pub tungsten_core::ui::Track::Px(f32)
+impl core::clone::Clone for tungsten_core::ui::style::Track
+pub fn tungsten_core::ui::style::Track::clone(&self) -> tungsten_core::ui::style::Track
+impl core::cmp::PartialEq for tungsten_core::ui::style::Track
+pub fn tungsten_core::ui::style::Track::eq(&self, &tungsten_core::ui::style::Track) -> bool
+impl core::fmt::Debug for tungsten_core::ui::style::Track
+pub fn tungsten_core::ui::style::Track::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for tungsten_core::ui::style::Track
+impl core::marker::StructuralPartialEq for tungsten_core::ui::style::Track
+impl core::marker::Freeze for tungsten_core::ui::style::Track
+impl core::marker::Send for tungsten_core::ui::style::Track
+impl core::marker::Sync for tungsten_core::ui::style::Track
+impl core::marker::Unpin for tungsten_core::ui::style::Track
+impl core::marker::UnsafeUnpin for tungsten_core::ui::style::Track
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::ui::style::Track
+impl core::panic::unwind_safe::UnwindSafe for tungsten_core::ui::style::Track
 #[non_exhaustive] pub enum tungsten_core::ui::UiEvent
 #[non_exhaustive] pub tungsten_core::ui::UiEvent::Activated
 pub tungsten_core::ui::UiEvent::Activated::key: core::option::Option<tungsten_core::ui::id::UiKey>
@@ -17200,6 +17505,22 @@ pub tungsten_core::ui::UiEvent::CaptureCancelled::widget: tungsten_core::ui::id:
 #[non_exhaustive] pub tungsten_core::ui::UiEvent::DoubleClicked
 pub tungsten_core::ui::UiEvent::DoubleClicked::key: core::option::Option<tungsten_core::ui::id::UiKey>
 pub tungsten_core::ui::UiEvent::DoubleClicked::widget: tungsten_core::ui::id::WidgetId
+#[non_exhaustive] pub tungsten_core::ui::UiEvent::DragCancelled
+pub tungsten_core::ui::UiEvent::DragCancelled::key: core::option::Option<tungsten_core::ui::id::UiKey>
+pub tungsten_core::ui::UiEvent::DragCancelled::widget: tungsten_core::ui::id::WidgetId
+#[non_exhaustive] pub tungsten_core::ui::UiEvent::DragStarted
+pub tungsten_core::ui::UiEvent::DragStarted::key: core::option::Option<tungsten_core::ui::id::UiKey>
+pub tungsten_core::ui::UiEvent::DragStarted::widget: tungsten_core::ui::id::WidgetId
+#[non_exhaustive] pub tungsten_core::ui::UiEvent::Dropped
+pub tungsten_core::ui::UiEvent::Dropped::key: core::option::Option<tungsten_core::ui::id::UiKey>
+pub tungsten_core::ui::UiEvent::Dropped::target: tungsten_core::ui::id::WidgetId
+pub tungsten_core::ui::UiEvent::Dropped::widget: tungsten_core::ui::id::WidgetId
+#[non_exhaustive] pub tungsten_core::ui::UiEvent::FieldChanged
+pub tungsten_core::ui::UiEvent::FieldChanged::key: core::option::Option<tungsten_core::ui::id::UiKey>
+pub tungsten_core::ui::UiEvent::FieldChanged::widget: tungsten_core::ui::id::WidgetId
+#[non_exhaustive] pub tungsten_core::ui::UiEvent::FieldCommitted
+pub tungsten_core::ui::UiEvent::FieldCommitted::key: core::option::Option<tungsten_core::ui::id::UiKey>
+pub tungsten_core::ui::UiEvent::FieldCommitted::widget: tungsten_core::ui::id::WidgetId
 #[non_exhaustive] pub tungsten_core::ui::UiEvent::FocusGained
 pub tungsten_core::ui::UiEvent::FocusGained::key: core::option::Option<tungsten_core::ui::id::UiKey>
 pub tungsten_core::ui::UiEvent::FocusGained::widget: tungsten_core::ui::id::WidgetId
@@ -17358,6 +17679,7 @@ pub tungsten_core::ui::WidgetKind::Label
 pub tungsten_core::ui::WidgetKind::Mesh
 pub tungsten_core::ui::WidgetKind::Panel
 pub tungsten_core::ui::WidgetKind::Slider
+pub tungsten_core::ui::WidgetKind::TextField
 pub tungsten_core::ui::WidgetKind::Toggle
 impl tungsten_core::ui::node::WidgetKind
 pub const fn tungsten_core::ui::node::WidgetKind::default_role(self) -> tungsten_core::ui::node::Role
@@ -17561,6 +17883,27 @@ impl core::marker::Unpin for tungsten_core::ui::theme::FontTokens
 impl core::marker::UnsafeUnpin for tungsten_core::ui::theme::FontTokens
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::ui::theme::FontTokens
 impl core::panic::unwind_safe::UnwindSafe for tungsten_core::ui::theme::FontTokens
+pub struct tungsten_core::ui::Grid
+impl tungsten_core::ui::style::Grid
+pub fn tungsten_core::ui::style::Grid::columns(&self) -> &[tungsten_core::ui::style::Track]
+pub fn tungsten_core::ui::style::Grid::new(impl core::iter::traits::collect::IntoIterator<Item = tungsten_core::ui::style::Track>) -> Self
+pub fn tungsten_core::ui::style::Grid::rows(&self) -> &[tungsten_core::ui::style::Track]
+pub fn tungsten_core::ui::style::Grid::try_new(alloc::vec::Vec<tungsten_core::ui::style::Track>, alloc::vec::Vec<tungsten_core::ui::style::Track>) -> core::result::Result<Self, alloc::string::String>
+pub fn tungsten_core::ui::style::Grid::with_rows(self, impl core::iter::traits::collect::IntoIterator<Item = tungsten_core::ui::style::Track>) -> Self
+impl core::clone::Clone for tungsten_core::ui::style::Grid
+pub fn tungsten_core::ui::style::Grid::clone(&self) -> tungsten_core::ui::style::Grid
+impl core::cmp::PartialEq for tungsten_core::ui::style::Grid
+pub fn tungsten_core::ui::style::Grid::eq(&self, &tungsten_core::ui::style::Grid) -> bool
+impl core::fmt::Debug for tungsten_core::ui::style::Grid
+pub fn tungsten_core::ui::style::Grid::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tungsten_core::ui::style::Grid
+impl core::marker::Freeze for tungsten_core::ui::style::Grid
+impl core::marker::Send for tungsten_core::ui::style::Grid
+impl core::marker::Sync for tungsten_core::ui::style::Grid
+impl core::marker::Unpin for tungsten_core::ui::style::Grid
+impl core::marker::UnsafeUnpin for tungsten_core::ui::style::Grid
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::ui::style::Grid
+impl core::panic::unwind_safe::UnwindSafe for tungsten_core::ui::style::Grid
 pub struct tungsten_core::ui::KeyedAction
 pub tungsten_core::ui::KeyedAction::action: tungsten_core::ui::screen_file::ScreenAction
 pub tungsten_core::ui::KeyedAction::key: core::option::Option<alloc::string::String>
@@ -17743,6 +18086,7 @@ impl core::panic::unwind_safe::UnwindSafe for tungsten_core::ui::theme::NamedSty
 pub struct tungsten_core::ui::PaintList
 pub tungsten_core::ui::PaintList::clips: alloc::vec::Vec<tungsten_core::ui::paint::ClipRect>
 pub tungsten_core::ui::PaintList::commands: alloc::vec::Vec<tungsten_core::ui::paint::PaintCommand>
+pub tungsten_core::ui::PaintList::reveals: alloc::vec::Vec<(tungsten_core::text::TextNodeId, u32)>
 pub tungsten_core::ui::PaintList::scale: f32
 pub tungsten_core::ui::PaintList::vertices: alloc::vec::Vec<tungsten_core::ui::node::UiVertex>
 impl tungsten_core::ui::paint::PaintList
@@ -17751,6 +18095,7 @@ pub fn tungsten_core::ui::paint::PaintList::clip_of(&self, &tungsten_core::ui::p
 pub fn tungsten_core::ui::paint::PaintList::dump(&self) -> alloc::string::String
 pub fn tungsten_core::ui::paint::PaintList::is_empty(&self) -> bool
 pub fn tungsten_core::ui::paint::PaintList::mesh_vertices(&self, &tungsten_core::ui::paint::PaintCommand) -> &[tungsten_core::ui::node::UiVertex]
+pub fn tungsten_core::ui::paint::PaintList::reveal_of(&self, tungsten_core::text::TextNodeId) -> core::option::Option<u32>
 pub fn tungsten_core::ui::paint::PaintList::text_batches(&self) -> alloc::vec::Vec<core::ops::range::Range<usize>>
 impl core::clone::Clone for tungsten_core::ui::paint::PaintList
 pub fn tungsten_core::ui::paint::PaintList::clone(&self) -> tungsten_core::ui::paint::PaintList
@@ -17789,6 +18134,21 @@ impl core::marker::Unpin for tungsten_core::ui::node::PointerSprite
 impl core::marker::UnsafeUnpin for tungsten_core::ui::node::PointerSprite
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::ui::node::PointerSprite
 impl core::panic::unwind_safe::UnwindSafe for tungsten_core::ui::node::PointerSprite
+pub struct tungsten_core::ui::PromptText
+impl tungsten_core::ui::prompt::PromptText
+pub fn tungsten_core::ui::prompt::PromptText::new(&str) -> Self
+pub fn tungsten_core::ui::prompt::PromptText::text(&mut self, core::option::Option<&tungsten_core::input::action_map::ActionMap>, tungsten_core::ui::route::InputDevice) -> &str
+impl core::clone::Clone for tungsten_core::ui::prompt::PromptText
+pub fn tungsten_core::ui::prompt::PromptText::clone(&self) -> tungsten_core::ui::prompt::PromptText
+impl core::fmt::Debug for tungsten_core::ui::prompt::PromptText
+pub fn tungsten_core::ui::prompt::PromptText::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Freeze for tungsten_core::ui::prompt::PromptText
+impl core::marker::Send for tungsten_core::ui::prompt::PromptText
+impl core::marker::Sync for tungsten_core::ui::prompt::PromptText
+impl core::marker::Unpin for tungsten_core::ui::prompt::PromptText
+impl core::marker::UnsafeUnpin for tungsten_core::ui::prompt::PromptText
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::ui::prompt::PromptText
+impl core::panic::unwind_safe::UnwindSafe for tungsten_core::ui::prompt::PromptText
 pub struct tungsten_core::ui::RadiusTokens
 pub tungsten_core::ui::RadiusTokens::lg: f32
 pub tungsten_core::ui::RadiusTokens::md: f32
@@ -17887,7 +18247,10 @@ pub fn tungsten_core::ui::screen_file::ScreenFile::data_screen_refusal(&self) ->
 pub fn tungsten_core::ui::screen_file::ScreenFile::from_json(&str) -> core::result::Result<Self, tungsten_core::ui::screen_file::ScreenError>
 pub fn tungsten_core::ui::screen_file::ScreenFile::keys(&self) -> alloc::vec::Vec<alloc::string::String>
 pub fn tungsten_core::ui::screen_file::ScreenFile::load(impl core::convert::AsRef<std::path::Path>) -> core::result::Result<Self, tungsten_core::ui::screen_file::ScreenFileError>
+pub fn tungsten_core::ui::screen_file::ScreenFile::popup_refusal(&self) -> core::option::Option<&'static str>
+pub fn tungsten_core::ui::screen_file::ScreenFile::sprites(&self) -> alloc::vec::Vec<(alloc::string::String, alloc::string::String)>
 pub fn tungsten_core::ui::screen_file::ScreenFile::to_canonical(&self) -> alloc::string::String
+pub fn tungsten_core::ui::screen_file::ScreenFile::tooltip_refusal(&self) -> core::option::Option<&'static str>
 pub fn tungsten_core::ui::screen_file::ScreenFile::uses(&self) -> tungsten_core::ui::screen_file::ScreenNames
 impl core::clone::Clone for tungsten_core::ui::screen_file::ScreenFile
 pub fn tungsten_core::ui::screen_file::ScreenFile::clone(&self) -> tungsten_core::ui::screen_file::ScreenFile
@@ -17911,13 +18274,17 @@ pub struct tungsten_core::ui::ScreenNames
 pub tungsten_core::ui::ScreenNames::actions: alloc::collections::btree::set::BTreeSet<alloc::string::String>
 pub tungsten_core::ui::ScreenNames::enabled: alloc::collections::btree::set::BTreeSet<alloc::string::String>
 pub tungsten_core::ui::ScreenNames::fill: alloc::collections::btree::set::BTreeSet<alloc::string::String>
+pub tungsten_core::ui::ScreenNames::image: alloc::collections::btree::set::BTreeSet<alloc::string::String>
 pub tungsten_core::ui::ScreenNames::mounts: alloc::collections::btree::set::BTreeSet<alloc::string::String>
+pub tungsten_core::ui::ScreenNames::popups: alloc::collections::btree::set::BTreeSet<alloc::string::String>
 pub tungsten_core::ui::ScreenNames::refused: alloc::collections::btree::set::BTreeSet<alloc::string::String>
 pub tungsten_core::ui::ScreenNames::rows: alloc::collections::btree::set::BTreeSet<alloc::string::String>
 pub tungsten_core::ui::ScreenNames::screens: alloc::collections::btree::set::BTreeSet<alloc::string::String>
 pub tungsten_core::ui::ScreenNames::sizes: alloc::collections::btree::set::BTreeSet<alloc::string::String>
+pub tungsten_core::ui::ScreenNames::style: alloc::collections::btree::set::BTreeSet<alloc::string::String>
 pub tungsten_core::ui::ScreenNames::styles: alloc::collections::btree::set::BTreeSet<alloc::string::String>
 pub tungsten_core::ui::ScreenNames::text: alloc::collections::btree::set::BTreeSet<alloc::string::String>
+pub tungsten_core::ui::ScreenNames::tooltips: alloc::collections::btree::set::BTreeSet<alloc::string::String>
 pub tungsten_core::ui::ScreenNames::value: alloc::collections::btree::set::BTreeSet<alloc::string::String>
 pub tungsten_core::ui::ScreenNames::visible: alloc::collections::btree::set::BTreeSet<alloc::string::String>
 impl core::clone::Clone for tungsten_core::ui::screen_file::ScreenNames
@@ -18222,10 +18589,12 @@ pub fn tungsten_core::ui::screen_build::UiBindings::action(&mut self, &'static s
 pub fn tungsten_core::ui::screen_build::UiBindings::action_named(&self, &str) -> core::option::Option<tungsten_core::ui::screen_build::ActionFn>
 pub fn tungsten_core::ui::screen_build::UiBindings::enabled(&mut self, &'static str, tungsten_core::ui::screen_build::FlagBinding) -> &mut Self
 pub fn tungsten_core::ui::screen_build::UiBindings::fill(&mut self, &'static str, tungsten_core::ui::screen_build::FillBinding) -> &mut Self
+pub fn tungsten_core::ui::screen_build::UiBindings::image(&mut self, &'static str, tungsten_core::ui::screen_build::TextBinding) -> &mut Self
 pub fn tungsten_core::ui::screen_build::UiBindings::mount(&mut self, &'static str, tungsten_core::ui::screen_build::MountFn) -> &mut Self
 pub fn tungsten_core::ui::screen_build::UiBindings::names(&self) -> tungsten_core::ui::screen_file::ScreenNames
 pub fn tungsten_core::ui::screen_build::UiBindings::of(&mut tungsten_core::World) -> &mut Self
 pub fn tungsten_core::ui::screen_build::UiBindings::rows(&mut self, &'static str, tungsten_core::ui::screen_build::RowProvider) -> &mut Self
+pub fn tungsten_core::ui::screen_build::UiBindings::style(&mut self, &'static str, tungsten_core::ui::screen_build::TextBinding) -> &mut Self
 pub fn tungsten_core::ui::screen_build::UiBindings::text(&mut self, &'static str, tungsten_core::ui::screen_build::TextBinding) -> &mut Self
 pub fn tungsten_core::ui::screen_build::UiBindings::value(&mut self, &'static str, tungsten_core::ui::screen_build::ValueBinding) -> &mut Self
 pub fn tungsten_core::ui::screen_build::UiBindings::visible(&mut self, &'static str, tungsten_core::ui::screen_build::FlagBinding) -> &mut Self
@@ -18309,6 +18678,24 @@ impl core::marker::Unpin for tungsten_core::ui::id::UiKey
 impl core::marker::UnsafeUnpin for tungsten_core::ui::id::UiKey
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::ui::id::UiKey
 impl core::panic::unwind_safe::UnwindSafe for tungsten_core::ui::id::UiKey
+pub struct tungsten_core::ui::UiReveals
+impl tungsten_core::ui::reveal::UiReveals
+pub fn tungsten_core::ui::reveal::UiReveals::get(&self, tungsten_core::ui::id::WidgetId) -> core::option::Option<u32>
+pub fn tungsten_core::ui::reveal::UiReveals::of(&mut tungsten_core::World) -> &mut Self
+pub fn tungsten_core::ui::reveal::UiReveals::revision(&self) -> u64
+pub fn tungsten_core::ui::reveal::UiReveals::set(&mut self, tungsten_core::ui::id::WidgetId, core::option::Option<u32>)
+pub fn tungsten_core::ui::reveal::UiReveals::write(&self, &tungsten_core::ui::tree::UiTree, &mut tungsten_core::ui::paint::PaintList)
+impl core::default::Default for tungsten_core::ui::reveal::UiReveals
+pub fn tungsten_core::ui::reveal::UiReveals::default() -> tungsten_core::ui::reveal::UiReveals
+impl core::fmt::Debug for tungsten_core::ui::reveal::UiReveals
+pub fn tungsten_core::ui::reveal::UiReveals::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Freeze for tungsten_core::ui::reveal::UiReveals
+impl core::marker::Send for tungsten_core::ui::reveal::UiReveals
+impl core::marker::Sync for tungsten_core::ui::reveal::UiReveals
+impl core::marker::Unpin for tungsten_core::ui::reveal::UiReveals
+impl core::marker::UnsafeUnpin for tungsten_core::ui::reveal::UiReveals
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::ui::reveal::UiReveals
+impl core::panic::unwind_safe::UnwindSafe for tungsten_core::ui::reveal::UiReveals
 #[non_exhaustive] pub struct tungsten_core::ui::UiRouteSettings
 pub tungsten_core::ui::UiRouteSettings::double_click_distance: f32
 pub tungsten_core::ui::UiRouteSettings::double_click_time: f32
@@ -18342,6 +18729,7 @@ pub fn tungsten_core::ui::route::UiRouter::capture_remaining(&self) -> core::opt
 pub fn tungsten_core::ui::route::UiRouter::captured(&self) -> core::option::Option<tungsten_core::ui::id::WidgetId>
 pub fn tungsten_core::ui::route::UiRouter::capturing(&self) -> core::option::Option<tungsten_core::ui::id::WidgetId>
 pub fn tungsten_core::ui::route::UiRouter::cursor(&self) -> tungsten_core::ui::node::CursorIcon
+pub fn tungsten_core::ui::route::UiRouter::dragging(&self) -> core::option::Option<tungsten_core::ui::id::WidgetId>
 pub fn tungsten_core::ui::route::UiRouter::last_device(&self) -> tungsten_core::ui::route::InputDevice
 pub fn tungsten_core::ui::route::UiRouter::moved_focus(&self) -> bool
 pub fn tungsten_core::ui::route::UiRouter::pointer_over_ui(&self) -> bool
@@ -18514,6 +18902,7 @@ pub fn tungsten_core::ui::tree::UiTree::focus_scope(&self, tungsten_core::ui::id
 pub fn tungsten_core::ui::tree::UiTree::focus_visible(&self) -> bool
 pub fn tungsten_core::ui::tree::UiTree::focusable(&self, tungsten_core::ui::id::WidgetId) -> bool
 pub fn tungsten_core::ui::tree::UiTree::frozen(&self, tungsten_core::ui::id::WidgetId) -> bool
+pub fn tungsten_core::ui::tree::UiTree::grid(&self, tungsten_core::ui::id::WidgetId) -> core::option::Option<&tungsten_core::ui::style::Grid>
 pub fn tungsten_core::ui::tree::UiTree::group(&mut self, tungsten_core::ui::id::WidgetId, tungsten_core::ui::style::LayoutStyle) -> tungsten_core::ui::id::WidgetId
 pub fn tungsten_core::ui::tree::UiTree::hit_testable(&self, tungsten_core::ui::id::WidgetId) -> bool
 pub fn tungsten_core::ui::tree::UiTree::hovered(&self) -> core::option::Option<tungsten_core::ui::id::WidgetId>
@@ -18560,6 +18949,7 @@ pub fn tungsten_core::ui::tree::UiTree::set_fade(&mut self, tungsten_core::ui::i
 pub fn tungsten_core::ui::tree::UiTree::set_focus_scope(&mut self, tungsten_core::ui::id::WidgetId, bool)
 pub fn tungsten_core::ui::tree::UiTree::set_focusable(&mut self, tungsten_core::ui::id::WidgetId, bool)
 pub fn tungsten_core::ui::tree::UiTree::set_frozen(&mut self, tungsten_core::ui::id::WidgetId, bool)
+pub fn tungsten_core::ui::tree::UiTree::set_grid(&mut self, tungsten_core::ui::id::WidgetId, core::option::Option<tungsten_core::ui::style::Grid>) -> bool
 pub fn tungsten_core::ui::tree::UiTree::set_hit_testable(&mut self, tungsten_core::ui::id::WidgetId, bool)
 pub fn tungsten_core::ui::tree::UiTree::set_image(&mut self, tungsten_core::ui::id::WidgetId, tungsten_core::assets::registry::SpriteAssetId, glam::f32::vec2::Vec2)
 pub fn tungsten_core::ui::tree::UiTree::set_image_tint(&mut self, tungsten_core::ui::id::WidgetId, [u8; 4])
@@ -18615,7 +19005,11 @@ pub fn tungsten_core::ui::tree::UiTree::set_focus_neighbor(&mut self, tungsten_c
 pub fn tungsten_core::ui::tree::UiTree::set_focus_wrap(&mut self, tungsten_core::ui::id::WidgetId, bool)
 impl tungsten_core::ui::tree::UiTree
 pub fn tungsten_core::ui::tree::UiTree::drag_handle(&self, tungsten_core::ui::id::WidgetId) -> bool
+pub fn tungsten_core::ui::tree::UiTree::draggable(&self, tungsten_core::ui::id::WidgetId) -> bool
+pub fn tungsten_core::ui::tree::UiTree::drop_target(&self, tungsten_core::ui::id::WidgetId) -> bool
 pub fn tungsten_core::ui::tree::UiTree::set_drag_handle(&mut self, tungsten_core::ui::id::WidgetId, bool)
+pub fn tungsten_core::ui::tree::UiTree::set_draggable(&mut self, tungsten_core::ui::id::WidgetId, bool)
+pub fn tungsten_core::ui::tree::UiTree::set_drop_target(&mut self, tungsten_core::ui::id::WidgetId, bool)
 pub fn tungsten_core::ui::tree::UiTree::set_window_position(&mut self, tungsten_core::ui::id::WidgetId, glam::f32::vec2::Vec2) -> bool
 pub fn tungsten_core::ui::tree::UiTree::window_position(&self, tungsten_core::ui::id::WidgetId) -> core::option::Option<glam::f32::vec2::Vec2>
 impl tungsten_core::ui::tree::UiTree
@@ -18625,6 +19019,13 @@ pub fn tungsten_core::ui::tree::UiTree::layer_viewport(&self, tungsten_core::ui:
 pub fn tungsten_core::ui::tree::UiTree::layout(&mut self, glam::f32::vec2::Vec2, &mut dyn tungsten_core::text::TextNodeStore) -> tungsten_core::ui::tree::LayoutStats
 pub fn tungsten_core::ui::tree::UiTree::rect(&self, tungsten_core::ui::id::WidgetId) -> core::option::Option<tungsten_core::ui::geometry::Rect>
 pub fn tungsten_core::ui::tree::UiTree::text_node(&self, tungsten_core::ui::id::WidgetId) -> core::option::Option<tungsten_core::text::TextNodeId>
+impl tungsten_core::ui::tree::UiTree
+pub fn tungsten_core::ui::tree::UiTree::field_caret(&self, tungsten_core::ui::id::WidgetId) -> core::option::Option<usize>
+pub fn tungsten_core::ui::tree::UiTree::field_value(&self, tungsten_core::ui::id::WidgetId) -> core::option::Option<&str>
+pub fn tungsten_core::ui::tree::UiTree::set_field_max(&mut self, tungsten_core::ui::id::WidgetId, core::option::Option<usize>)
+pub fn tungsten_core::ui::tree::UiTree::set_field_value(&mut self, tungsten_core::ui::id::WidgetId, impl core::convert::Into<alloc::string::String>) -> bool
+pub fn tungsten_core::ui::tree::UiTree::set_placeholder(&mut self, tungsten_core::ui::id::WidgetId, impl core::convert::Into<alloc::string::String>)
+pub fn tungsten_core::ui::tree::UiTree::text_field(&mut self, tungsten_core::ui::id::WidgetId, impl core::convert::Into<alloc::string::String>) -> tungsten_core::ui::id::WidgetId
 impl tungsten_core::ui::tree::UiTree
 pub fn tungsten_core::ui::tree::UiTree::has_prompt(&self, tungsten_core::ui::id::WidgetId) -> bool
 pub fn tungsten_core::ui::tree::UiTree::set_prompt(&mut self, tungsten_core::ui::id::WidgetId, &str) -> bool
@@ -19713,10 +20114,16 @@ impl core::marker::UnsafeUnpin for tungsten_core::camera::LeadFrom
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::camera::LeadFrom
 impl core::panic::unwind_safe::UnwindSafe for tungsten_core::camera::LeadFrom
 pub enum tungsten_core::LightKind
+pub tungsten_core::LightKind::Cone
+pub tungsten_core::LightKind::Cone::facing: u16
+pub tungsten_core::LightKind::Cone::radius: f32
+pub tungsten_core::LightKind::Cone::spread: u8
 pub tungsten_core::LightKind::Directional
 pub tungsten_core::LightKind::Directional::angle: f32
 pub tungsten_core::LightKind::Point
 pub tungsten_core::LightKind::Point::radius: f32
+impl tungsten_core::components::LightKind
+pub fn tungsten_core::components::LightKind::cone_angles(&self) -> core::option::Option<(f32, f32)>
 impl core::clone::Clone for tungsten_core::components::LightKind
 pub fn tungsten_core::components::LightKind::clone(&self) -> tungsten_core::components::LightKind
 impl core::cmp::PartialEq for tungsten_core::components::LightKind
@@ -20085,6 +20492,8 @@ pub tungsten_core::RawInput::PointerLeft
 #[non_exhaustive] pub tungsten_core::RawInput::PointerMoved
 pub tungsten_core::RawInput::PointerMoved::x: f32
 pub tungsten_core::RawInput::PointerMoved::y: f32
+#[non_exhaustive] pub tungsten_core::RawInput::Text
+pub tungsten_core::RawInput::Text::ch: char
 #[non_exhaustive] pub tungsten_core::RawInput::Wheel
 pub tungsten_core::RawInput::Wheel::delta: tungsten_core::input::WheelDelta
 impl core::clone::Clone for tungsten_core::input::RawInput
@@ -20847,6 +21256,22 @@ pub tungsten_core::UiEvent::CaptureCancelled::widget: tungsten_core::ui::id::Wid
 #[non_exhaustive] pub tungsten_core::UiEvent::DoubleClicked
 pub tungsten_core::UiEvent::DoubleClicked::key: core::option::Option<tungsten_core::ui::id::UiKey>
 pub tungsten_core::UiEvent::DoubleClicked::widget: tungsten_core::ui::id::WidgetId
+#[non_exhaustive] pub tungsten_core::UiEvent::DragCancelled
+pub tungsten_core::UiEvent::DragCancelled::key: core::option::Option<tungsten_core::ui::id::UiKey>
+pub tungsten_core::UiEvent::DragCancelled::widget: tungsten_core::ui::id::WidgetId
+#[non_exhaustive] pub tungsten_core::UiEvent::DragStarted
+pub tungsten_core::UiEvent::DragStarted::key: core::option::Option<tungsten_core::ui::id::UiKey>
+pub tungsten_core::UiEvent::DragStarted::widget: tungsten_core::ui::id::WidgetId
+#[non_exhaustive] pub tungsten_core::UiEvent::Dropped
+pub tungsten_core::UiEvent::Dropped::key: core::option::Option<tungsten_core::ui::id::UiKey>
+pub tungsten_core::UiEvent::Dropped::target: tungsten_core::ui::id::WidgetId
+pub tungsten_core::UiEvent::Dropped::widget: tungsten_core::ui::id::WidgetId
+#[non_exhaustive] pub tungsten_core::UiEvent::FieldChanged
+pub tungsten_core::UiEvent::FieldChanged::key: core::option::Option<tungsten_core::ui::id::UiKey>
+pub tungsten_core::UiEvent::FieldChanged::widget: tungsten_core::ui::id::WidgetId
+#[non_exhaustive] pub tungsten_core::UiEvent::FieldCommitted
+pub tungsten_core::UiEvent::FieldCommitted::key: core::option::Option<tungsten_core::ui::id::UiKey>
+pub tungsten_core::UiEvent::FieldCommitted::widget: tungsten_core::ui::id::WidgetId
 #[non_exhaustive] pub tungsten_core::UiEvent::FocusGained
 pub tungsten_core::UiEvent::FocusGained::key: core::option::Option<tungsten_core::ui::id::UiKey>
 pub tungsten_core::UiEvent::FocusGained::widget: tungsten_core::ui::id::WidgetId
@@ -22517,6 +22942,7 @@ pub fn tungsten_core::input::InputState::is_mouse_pressed(&self, tungsten_core::
 pub fn tungsten_core::input::InputState::is_pressed(&self, tungsten_core::input::KeyCode) -> bool
 pub fn tungsten_core::input::InputState::is_scroll_active(&self, tungsten_core::input::ScrollDirection) -> bool
 pub fn tungsten_core::input::InputState::is_stick_pressed(&self, tungsten_core::input::GamepadAxis, tungsten_core::input::AxisDirection) -> bool
+pub fn tungsten_core::input::InputState::is_suppressed(&self, tungsten_core::input::KeyCode) -> bool
 pub fn tungsten_core::input::InputState::just_pressed(&self, tungsten_core::input::KeyCode) -> bool
 pub fn tungsten_core::input::InputState::just_released(&self, tungsten_core::input::KeyCode) -> bool
 pub fn tungsten_core::input::InputState::key_down(&mut self, tungsten_core::input::KeyCode)
@@ -22543,6 +22969,8 @@ pub fn tungsten_core::input::InputState::stick_just_pressed(&self, tungsten_core
 pub fn tungsten_core::input::InputState::stick_just_released(&self, tungsten_core::input::GamepadAxis, tungsten_core::input::AxisDirection) -> bool
 pub fn tungsten_core::input::InputState::stick_response(&self) -> tungsten_core::input::StickResponse
 pub fn tungsten_core::input::InputState::suppress_until_release(&mut self, tungsten_core::input::KeyCode)
+pub fn tungsten_core::input::InputState::type_text(&mut self, &str)
+pub fn tungsten_core::input::InputState::typed(&self) -> impl core::iter::traits::iterator::Iterator<Item = char> + '_
 pub fn tungsten_core::input::InputState::update_cursor_position(&mut self, f32, f32)
 impl core::clone::Clone for tungsten_core::input::InputState
 pub fn tungsten_core::input::InputState::clone(&self) -> tungsten_core::input::InputState
@@ -22603,8 +23031,10 @@ pub tungsten_core::Light::intensity: f32
 pub tungsten_core::Light::kind: tungsten_core::components::LightKind
 pub tungsten_core::Light::priority: u8
 impl tungsten_core::components::Light
+pub fn tungsten_core::components::Light::cone(glam::f32::vec3::Vec3, f32, f32, f32) -> Self
 pub fn tungsten_core::components::Light::directional(glam::f32::vec3::Vec3, f32) -> Self
 pub fn tungsten_core::components::Light::point(glam::f32::vec3::Vec3, f32) -> Self
+pub fn tungsten_core::components::Light::turned(self, f32) -> Self
 pub fn tungsten_core::components::Light::with_priority(self, u8) -> Self
 impl core::clone::Clone for tungsten_core::components::Light
 pub fn tungsten_core::components::Light::clone(&self) -> tungsten_core::components::Light
@@ -22891,6 +23321,7 @@ impl<I> core::panic::unwind_safe::UnwindSafe for tungsten_core::ecs::query::Opti
 pub struct tungsten_core::PaintList
 pub tungsten_core::PaintList::clips: alloc::vec::Vec<tungsten_core::ui::paint::ClipRect>
 pub tungsten_core::PaintList::commands: alloc::vec::Vec<tungsten_core::ui::paint::PaintCommand>
+pub tungsten_core::PaintList::reveals: alloc::vec::Vec<(tungsten_core::text::TextNodeId, u32)>
 pub tungsten_core::PaintList::scale: f32
 pub tungsten_core::PaintList::vertices: alloc::vec::Vec<tungsten_core::ui::node::UiVertex>
 impl tungsten_core::ui::paint::PaintList
@@ -22899,6 +23330,7 @@ pub fn tungsten_core::ui::paint::PaintList::clip_of(&self, &tungsten_core::ui::p
 pub fn tungsten_core::ui::paint::PaintList::dump(&self) -> alloc::string::String
 pub fn tungsten_core::ui::paint::PaintList::is_empty(&self) -> bool
 pub fn tungsten_core::ui::paint::PaintList::mesh_vertices(&self, &tungsten_core::ui::paint::PaintCommand) -> &[tungsten_core::ui::node::UiVertex]
+pub fn tungsten_core::ui::paint::PaintList::reveal_of(&self, tungsten_core::text::TextNodeId) -> core::option::Option<u32>
 pub fn tungsten_core::ui::paint::PaintList::text_batches(&self) -> alloc::vec::Vec<core::ops::range::Range<usize>>
 impl core::clone::Clone for tungsten_core::ui::paint::PaintList
 pub fn tungsten_core::ui::paint::PaintList::clone(&self) -> tungsten_core::ui::paint::PaintList
@@ -24105,6 +24537,23 @@ impl core::marker::Unpin for tungsten_core::RoomJournal
 impl core::marker::UnsafeUnpin for tungsten_core::RoomJournal
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::RoomJournal
 impl core::panic::unwind_safe::UnwindSafe for tungsten_core::RoomJournal
+pub struct tungsten_core::RoomLoad
+impl tungsten_core::RoomLoad
+pub fn tungsten_core::RoomLoad::abandon(self, &mut tungsten_core::World)
+pub fn tungsten_core::RoomLoad::finish(self, &mut tungsten_core::World) -> core::result::Result<tungsten_core::SpawnedRoom, tungsten_core::save::AreaError>
+pub fn tungsten_core::RoomLoad::instance(&self) -> tungsten_core::Entity
+pub fn tungsten_core::RoomLoad::left(&self) -> usize
+pub fn tungsten_core::RoomLoad::room(&self) -> &str
+pub fn tungsten_core::RoomLoad::spawn_next<B: tungsten_core::ecs::bundle::Bundle + core::clone::Clone>(&mut self, &mut tungsten_core::World, usize, &B) -> core::result::Result<bool, tungsten_core::save::AreaError>
+impl core::fmt::Debug for tungsten_core::RoomLoad
+pub fn tungsten_core::RoomLoad::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Freeze for tungsten_core::RoomLoad
+impl !core::marker::Send for tungsten_core::RoomLoad
+impl !core::marker::Sync for tungsten_core::RoomLoad
+impl core::marker::Unpin for tungsten_core::RoomLoad
+impl core::marker::UnsafeUnpin for tungsten_core::RoomLoad
+impl !core::panic::unwind_safe::RefUnwindSafe for tungsten_core::RoomLoad
+impl !core::panic::unwind_safe::UnwindSafe for tungsten_core::RoomLoad
 pub struct tungsten_core::RoomRegistry
 impl tungsten_core::RoomRegistry
 pub fn tungsten_core::RoomRegistry::compiled(&self, &str) -> core::option::Option<&tungsten_core::assets::CompiledRoom>
@@ -25363,6 +25812,7 @@ pub fn tungsten_core::time::Time::game_delta(&self) -> f32
 pub fn tungsten_core::time::Time::interpolate(&self) -> bool
 pub fn tungsten_core::time::Time::is_editing(&self) -> bool
 pub fn tungsten_core::time::Time::is_held(&self) -> bool
+pub fn tungsten_core::time::Time::is_loading(&self) -> bool
 pub fn tungsten_core::time::Time::is_paused(&self) -> bool
 pub fn tungsten_core::time::Time::leave_fixed_steps(&mut self)
 pub fn tungsten_core::time::Time::max_steps_per_frame(&self) -> u32
@@ -25376,6 +25826,7 @@ pub fn tungsten_core::time::Time::set_editing(&mut self, bool)
 pub fn tungsten_core::time::Time::set_fixed_step(&mut self, f32)
 pub fn tungsten_core::time::Time::set_held(&mut self, bool)
 pub fn tungsten_core::time::Time::set_interpolate(&mut self, bool)
+pub fn tungsten_core::time::Time::set_loading(&mut self, bool)
 pub fn tungsten_core::time::Time::set_max_steps_per_frame(&mut self, u32)
 pub fn tungsten_core::time::Time::set_paused(&mut self, bool)
 pub fn tungsten_core::time::Time::set_scale(&mut self, f32)
@@ -25599,6 +26050,7 @@ pub fn tungsten_core::ui::route::UiRouter::capture_remaining(&self) -> core::opt
 pub fn tungsten_core::ui::route::UiRouter::captured(&self) -> core::option::Option<tungsten_core::ui::id::WidgetId>
 pub fn tungsten_core::ui::route::UiRouter::capturing(&self) -> core::option::Option<tungsten_core::ui::id::WidgetId>
 pub fn tungsten_core::ui::route::UiRouter::cursor(&self) -> tungsten_core::ui::node::CursorIcon
+pub fn tungsten_core::ui::route::UiRouter::dragging(&self) -> core::option::Option<tungsten_core::ui::id::WidgetId>
 pub fn tungsten_core::ui::route::UiRouter::last_device(&self) -> tungsten_core::ui::route::InputDevice
 pub fn tungsten_core::ui::route::UiRouter::moved_focus(&self) -> bool
 pub fn tungsten_core::ui::route::UiRouter::pointer_over_ui(&self) -> bool
@@ -25707,6 +26159,7 @@ pub fn tungsten_core::ui::tree::UiTree::focus_scope(&self, tungsten_core::ui::id
 pub fn tungsten_core::ui::tree::UiTree::focus_visible(&self) -> bool
 pub fn tungsten_core::ui::tree::UiTree::focusable(&self, tungsten_core::ui::id::WidgetId) -> bool
 pub fn tungsten_core::ui::tree::UiTree::frozen(&self, tungsten_core::ui::id::WidgetId) -> bool
+pub fn tungsten_core::ui::tree::UiTree::grid(&self, tungsten_core::ui::id::WidgetId) -> core::option::Option<&tungsten_core::ui::style::Grid>
 pub fn tungsten_core::ui::tree::UiTree::group(&mut self, tungsten_core::ui::id::WidgetId, tungsten_core::ui::style::LayoutStyle) -> tungsten_core::ui::id::WidgetId
 pub fn tungsten_core::ui::tree::UiTree::hit_testable(&self, tungsten_core::ui::id::WidgetId) -> bool
 pub fn tungsten_core::ui::tree::UiTree::hovered(&self) -> core::option::Option<tungsten_core::ui::id::WidgetId>
@@ -25753,6 +26206,7 @@ pub fn tungsten_core::ui::tree::UiTree::set_fade(&mut self, tungsten_core::ui::i
 pub fn tungsten_core::ui::tree::UiTree::set_focus_scope(&mut self, tungsten_core::ui::id::WidgetId, bool)
 pub fn tungsten_core::ui::tree::UiTree::set_focusable(&mut self, tungsten_core::ui::id::WidgetId, bool)
 pub fn tungsten_core::ui::tree::UiTree::set_frozen(&mut self, tungsten_core::ui::id::WidgetId, bool)
+pub fn tungsten_core::ui::tree::UiTree::set_grid(&mut self, tungsten_core::ui::id::WidgetId, core::option::Option<tungsten_core::ui::style::Grid>) -> bool
 pub fn tungsten_core::ui::tree::UiTree::set_hit_testable(&mut self, tungsten_core::ui::id::WidgetId, bool)
 pub fn tungsten_core::ui::tree::UiTree::set_image(&mut self, tungsten_core::ui::id::WidgetId, tungsten_core::assets::registry::SpriteAssetId, glam::f32::vec2::Vec2)
 pub fn tungsten_core::ui::tree::UiTree::set_image_tint(&mut self, tungsten_core::ui::id::WidgetId, [u8; 4])
@@ -25808,7 +26262,11 @@ pub fn tungsten_core::ui::tree::UiTree::set_focus_neighbor(&mut self, tungsten_c
 pub fn tungsten_core::ui::tree::UiTree::set_focus_wrap(&mut self, tungsten_core::ui::id::WidgetId, bool)
 impl tungsten_core::ui::tree::UiTree
 pub fn tungsten_core::ui::tree::UiTree::drag_handle(&self, tungsten_core::ui::id::WidgetId) -> bool
+pub fn tungsten_core::ui::tree::UiTree::draggable(&self, tungsten_core::ui::id::WidgetId) -> bool
+pub fn tungsten_core::ui::tree::UiTree::drop_target(&self, tungsten_core::ui::id::WidgetId) -> bool
 pub fn tungsten_core::ui::tree::UiTree::set_drag_handle(&mut self, tungsten_core::ui::id::WidgetId, bool)
+pub fn tungsten_core::ui::tree::UiTree::set_draggable(&mut self, tungsten_core::ui::id::WidgetId, bool)
+pub fn tungsten_core::ui::tree::UiTree::set_drop_target(&mut self, tungsten_core::ui::id::WidgetId, bool)
 pub fn tungsten_core::ui::tree::UiTree::set_window_position(&mut self, tungsten_core::ui::id::WidgetId, glam::f32::vec2::Vec2) -> bool
 pub fn tungsten_core::ui::tree::UiTree::window_position(&self, tungsten_core::ui::id::WidgetId) -> core::option::Option<glam::f32::vec2::Vec2>
 impl tungsten_core::ui::tree::UiTree
@@ -25818,6 +26276,13 @@ pub fn tungsten_core::ui::tree::UiTree::layer_viewport(&self, tungsten_core::ui:
 pub fn tungsten_core::ui::tree::UiTree::layout(&mut self, glam::f32::vec2::Vec2, &mut dyn tungsten_core::text::TextNodeStore) -> tungsten_core::ui::tree::LayoutStats
 pub fn tungsten_core::ui::tree::UiTree::rect(&self, tungsten_core::ui::id::WidgetId) -> core::option::Option<tungsten_core::ui::geometry::Rect>
 pub fn tungsten_core::ui::tree::UiTree::text_node(&self, tungsten_core::ui::id::WidgetId) -> core::option::Option<tungsten_core::text::TextNodeId>
+impl tungsten_core::ui::tree::UiTree
+pub fn tungsten_core::ui::tree::UiTree::field_caret(&self, tungsten_core::ui::id::WidgetId) -> core::option::Option<usize>
+pub fn tungsten_core::ui::tree::UiTree::field_value(&self, tungsten_core::ui::id::WidgetId) -> core::option::Option<&str>
+pub fn tungsten_core::ui::tree::UiTree::set_field_max(&mut self, tungsten_core::ui::id::WidgetId, core::option::Option<usize>)
+pub fn tungsten_core::ui::tree::UiTree::set_field_value(&mut self, tungsten_core::ui::id::WidgetId, impl core::convert::Into<alloc::string::String>) -> bool
+pub fn tungsten_core::ui::tree::UiTree::set_placeholder(&mut self, tungsten_core::ui::id::WidgetId, impl core::convert::Into<alloc::string::String>)
+pub fn tungsten_core::ui::tree::UiTree::text_field(&mut self, tungsten_core::ui::id::WidgetId, impl core::convert::Into<alloc::string::String>) -> tungsten_core::ui::id::WidgetId
 impl tungsten_core::ui::tree::UiTree
 pub fn tungsten_core::ui::tree::UiTree::has_prompt(&self, tungsten_core::ui::id::WidgetId) -> bool
 pub fn tungsten_core::ui::tree::UiTree::set_prompt(&mut self, tungsten_core::ui::id::WidgetId, &str) -> bool
@@ -26088,6 +26553,14 @@ pub fn tungsten_core::World::author_rooms(&self, &str, u64, &str) -> core::resul
 pub fn tungsten_core::World::generate_rooms(&mut self, &str, u64, &str) -> core::result::Result<tungsten_core::GeneratedRooms, tungsten_core::GenerateError>
 pub fn tungsten_core::World::register_generator(&mut self, &str, impl tungsten_core::RoomGenerator)
 impl tungsten_core::World
+pub fn tungsten_core::World::begin_room<B: tungsten_core::ecs::bundle::Bundle + core::clone::Clone>(&mut self, &str, impl core::convert::Into<glam::f32::vec2::Vec2>, &B) -> core::result::Result<tungsten_core::RoomLoad, tungsten_core::save::AreaError>
+pub fn tungsten_core::World::despawn_room(&mut self, &str) -> core::result::Result<usize, tungsten_core::save::AreaError>
+pub fn tungsten_core::World::insert_room(&mut self, impl core::convert::Into<alloc::string::String>, tungsten_core::assets::room::Room) -> core::result::Result<(), tungsten_core::assets::room::RoomError>
+pub fn tungsten_core::World::insert_room_with_path(&mut self, impl core::convert::Into<alloc::string::String>, tungsten_core::assets::room::Room, std::path::PathBuf) -> core::result::Result<(), tungsten_core::assets::room::RoomError>
+pub fn tungsten_core::World::remove_room(&mut self, &str) -> core::result::Result<tungsten_core::assets::room::Room, tungsten_core::save::AreaError>
+pub fn tungsten_core::World::spawn_room<B: tungsten_core::ecs::bundle::Bundle + core::clone::Clone>(&mut self, &str, impl core::convert::Into<glam::f32::vec2::Vec2>, &B) -> core::result::Result<tungsten_core::SpawnedRoom, tungsten_core::save::AreaError>
+pub fn tungsten_core::World::unload_room(&mut self, &str) -> core::result::Result<usize, tungsten_core::save::AreaError>
+impl tungsten_core::World
 pub fn tungsten_core::World::check_map_objects(&self, &str, &tungsten_core::assets::tilemap::TilemapData) -> core::result::Result<(), tungsten_core::assets::prefab::PrefabError>
 pub fn tungsten_core::World::prepare_map_objects(&mut self, &str, impl core::convert::Into<glam::f32::vec2::Vec2>) -> core::result::Result<alloc::vec::Vec<tungsten_core::assets::prefab::PreparedPrefab>, tungsten_core::assets::prefab::PrefabError>
 pub fn tungsten_core::World::prepare_map_objects_named(&mut self, &str, impl core::convert::Into<glam::f32::vec2::Vec2>) -> core::result::Result<alloc::vec::Vec<(tungsten_core::assets::prefab::PreparedPrefab, alloc::string::String)>, tungsten_core::assets::prefab::PrefabError>
@@ -26140,12 +26613,6 @@ pub fn tungsten_core::World::resource_mut<T: 'static>(&mut self) -> &mut T
 pub fn tungsten_core::World::set_fixed_event_view(&mut self, bool)
 pub fn tungsten_core::World::spawn(&mut self) -> tungsten_core::Entity
 pub fn tungsten_core::World::spawn_with<B: tungsten_core::ecs::bundle::Bundle>(&mut self, B) -> tungsten_core::Entity
-impl tungsten_core::World
-pub fn tungsten_core::World::despawn_room(&mut self, &str) -> core::result::Result<usize, tungsten_core::save::AreaError>
-pub fn tungsten_core::World::insert_room(&mut self, impl core::convert::Into<alloc::string::String>, tungsten_core::assets::room::Room) -> core::result::Result<(), tungsten_core::assets::room::RoomError>
-pub fn tungsten_core::World::insert_room_with_path(&mut self, impl core::convert::Into<alloc::string::String>, tungsten_core::assets::room::Room, std::path::PathBuf) -> core::result::Result<(), tungsten_core::assets::room::RoomError>
-pub fn tungsten_core::World::remove_room(&mut self, &str) -> core::result::Result<tungsten_core::assets::room::Room, tungsten_core::save::AreaError>
-pub fn tungsten_core::World::spawn_room<B: tungsten_core::ecs::bundle::Bundle + core::clone::Clone>(&mut self, &str, impl core::convert::Into<glam::f32::vec2::Vec2>, &B) -> core::result::Result<tungsten_core::SpawnedRoom, tungsten_core::save::AreaError>
 impl tungsten_core::World
 pub fn tungsten_core::World::register_component<T: serde_core::de::DeserializeOwned + 'static>(&mut self, &str) -> bool
 pub fn tungsten_core::World::register_component_with<D, B>(&mut self, &str, impl core::ops::function::Fn(D, &tungsten_core::component_registry::SpawnContext<'_>) -> B + 'static) -> bool where D: serde_core::de::DeserializeOwned + 'static, B: tungsten_core::ecs::bundle::Bundle

@@ -11,19 +11,35 @@
 //! switched off and on, gold that blinks faster as it goes, a rat den
 //! whose first rat comes at once, a crate warden, who carries a ward crate
 //! at its side as it turns and lobs it onto a mark, and a fogling whose
-//! health bar waits for a hurt.
+//! health bar waits for a hurt; 8.1's night warden, who talks to the
+//! keeper in reach and lights the lamp post once, and the keeper's evening
+//! conversation with its speakers, which the keeper's `interacted` cue
+//! starts; the lit lamp's bark; the warden's lamplight quest, done once the
+//! lamp is lit. 8.1's second plan: the oilskin hood, the oil flask and the
+//! brass charm, with the `fine` affix; the satchel warden, hooded while it
+//! wears the hood, whose flask refuels its lantern, and whose dropped flask
+//! lies until its bag has room; the chandler, whose `interacted` cue opens
+//! its chandlery, the hood stocked from day four at its trusted price.
+//! 8.1's third plan, the sim's: a pilgrim whose food falls in the vale's
+//! drizzle, warmed in an inn's hall by its hearth, and a bramble snare
+//! whose thorns cut a companion's arm, eased by a linen wrap used there.
+//! 8.1's third plan's cutscene: the keeper's turn, started from its zone,
+//! played through and skipped on Cancel to the same end.
 
 use glam::Vec2;
 use tungsten_core::RigidBody;
 use tungsten_core::{CameraController, CameraState, Entity, Sprite};
 
 use super::{
-    DTS, body_at, drawn_at, frames_for, point_of, recipe, register_sprite, spawn, tagged,
+    DTS, body_at, drawn_at, frames_for, point_of, recipe, register_sprite, spawn, tagged, teleport,
     traced_steps,
 };
+use crate::kit::sim::{Body, SimClock, SimState, space_of};
 use crate::kit::{
-    Abilities, Cooldown, Counters, Effects, Flags, Health, Hit, KitPlugins, KitRng, Level, Source,
-    Tags, TopDownMover, damage,
+    Abilities, Barks, Conversation, Cooldown, Counters, Dialogue, EffectInstance, Effects, Flags,
+    Health, Hit, Interactor, Inventory, Item, ItemBase, ItemPlace, KitPlugins, KitRng, Level,
+    RolledAffix, Source, Speaker, Stats, Tags, TopDownMover, built, count_of, damage, give,
+    move_item, use_item, use_item_at,
 };
 use crate::testing::Harness;
 
@@ -1030,5 +1046,864 @@ fn the_lookout_raises_the_vista_and_a_kill_releases_it() {
         harness.step(2);
         assert!(!live(&harness), "dt {dt}: released");
         assert_eq!(winner(&harness), Some(wayfarer), "dt {dt}: back");
+    }
+}
+
+/// The interactable `interactor` would use now.
+fn focus_of(harness: &Harness, interactor: Entity) -> Option<Entity> {
+    harness
+        .world()
+        .get::<Interactor>(interactor)
+        .unwrap()
+        .focus()
+}
+
+#[test]
+fn the_night_warden_talks_to_the_keeper_only_in_reach() {
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let warden = spawn(&mut harness, "night_warden", [64.0, 64.0]);
+        let keeper = spawn(&mut harness, "keeper", [160.0, 64.0]);
+        harness.tap_action("interact");
+        assert_eq!(
+            focus_of(&harness, warden),
+            None,
+            "dt {dt}: 96 px off, reach 40"
+        );
+        assert!(traced_steps(&harness, keeper, "interacted").is_empty());
+
+        teleport(&mut harness, warden, Vec2::new(128.0, 64.0));
+        harness.step(1);
+        assert_eq!(
+            focus_of(&harness, warden),
+            Some(keeper),
+            "dt {dt}: 32 px off"
+        );
+        harness.tap_action("interact");
+        assert_eq!(
+            traced_steps(&harness, keeper, "interacted").len(),
+            1,
+            "dt {dt}: once a press"
+        );
+        harness.step(2);
+        assert_eq!(traced_steps(&harness, keeper, "interacted").len(), 1);
+    }
+}
+
+#[test]
+fn the_lamp_post_offers_light_until_its_flag_is_set() {
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let warden = spawn(&mut harness, "night_warden", [64.0, 64.0]);
+        let post = spawn(&mut harness, "lamp_post", [84.0, 64.0]);
+        harness.step(1);
+        assert_eq!(focus_of(&harness, warden), Some(post), "dt {dt}");
+        harness.tap_action("interact");
+        assert!(
+            harness.world().resource::<Flags>().has("lamp.lit"),
+            "dt {dt}"
+        );
+        assert_eq!(
+            focus_of(&harness, warden),
+            None,
+            "dt {dt}: lit, no longer offered"
+        );
+        harness.tap_action("interact");
+        assert_eq!(
+            traced_steps(&harness, post, "interacted").len(),
+            1,
+            "dt {dt}"
+        );
+    }
+}
+
+#[test]
+fn the_keepers_conversation_loads_with_its_speakers() {
+    let harness = recipe(GENRE, KitPlugins::set(), DTS[0]);
+    let data = harness.world().resource::<tungsten_core::DataRegistry>();
+    let evening = data.get::<Conversation>("keeper.evening").unwrap();
+    assert_eq!((evening.speaker(), evening.start()), ("keeper", "greet"));
+    assert_eq!(
+        evening.node_names().collect::<Vec<_>>(),
+        ["greet", "keepers", "offer", "thanks"]
+    );
+    let keeper = data.get::<Speaker>("keeper").unwrap();
+    assert_eq!(
+        (keeper.name(), keeper.pace(), keeper.portrait(None)),
+        ("Old Tamsin", 40.0, None)
+    );
+    assert_eq!(data.get::<Speaker>("warden").unwrap().name(), "Warden");
+}
+
+#[test]
+fn the_keepers_interacted_cue_starts_its_conversation() {
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let warden = spawn(&mut harness, "night_warden", [64.0, 64.0]);
+        let keeper = spawn(&mut harness, "keeper", [96.0, 64.0]);
+        harness.step(1);
+        harness.tap_action("interact");
+        let world = harness.world_mut();
+        let line = |world: &tungsten_core::World| {
+            let talk = world.resource::<Dialogue>().current()?;
+            let line = talk.line()?;
+            Some((line.name().to_owned(), line.text().to_owned()))
+        };
+        let talk = world
+            .resource::<Dialogue>()
+            .current()
+            .expect("the cue started it");
+        assert_eq!(
+            (
+                talk.conversation(),
+                talk.node(),
+                talk.speaker(),
+                talk.listener()
+            ),
+            ("keeper.evening", "greet", keeper, warden),
+            "dt {dt}"
+        );
+        assert_eq!(
+            line(world),
+            Some(("Old Tamsin".into(), "Evening, warden.".into()))
+        );
+        assert!(Dialogue::advance(world));
+        assert_eq!(line(world), Some(("Warden".into(), "Evening.".into())));
+        assert!(Dialogue::advance(world));
+        assert!(Dialogue::advance(world));
+        let offered: Vec<usize> = world
+            .resource::<Dialogue>()
+            .current()
+            .unwrap()
+            .choices()
+            .map(|(index, _)| index)
+            .collect();
+        assert_eq!(offered, [0, 1, 2], "dt {dt}");
+        assert!(Dialogue::choose(world, 0));
+        assert!(world.resource::<Flags>().has("lamp.promised"), "dt {dt}");
+        assert_eq!(line(world).unwrap().1, "Bless you.");
+        assert!(Dialogue::advance(world));
+        assert!(world.resource::<Dialogue>().current().is_none(), "dt {dt}");
+    }
+}
+
+#[test]
+fn the_lit_lamp_barks_over_its_post() {
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        spawn(&mut harness, "night_warden", [64.0, 64.0]);
+        let post = spawn(&mut harness, "lamp_post", [84.0, 64.0]);
+        harness.step(1);
+        assert!(
+            !harness.world().has_resource::<Barks>(),
+            "dt {dt}: no bark yet"
+        );
+        harness.tap_action("interact");
+        let barks = harness.world().resource::<Barks>();
+        assert_eq!(barks.text_of(post), Some("It catches."), "dt {dt}");
+        harness.step(frames_for(3.0, dt));
+        assert!(
+            harness.world().resource::<Barks>().is_empty(),
+            "dt {dt}: gone after 2.5 s"
+        );
+    }
+}
+
+#[test]
+fn the_wardens_lamplight_quest_completes_when_the_lamp_is_lit() {
+    use crate::kit::{QuestStatus, Quests};
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let warden = spawn(&mut harness, "night_warden", [64.0, 64.0]);
+        spawn(&mut harness, "lamp_post", [84.0, 64.0]);
+        harness.step(1);
+        let status = |harness: &Harness| {
+            harness
+                .world()
+                .get::<Quests>(warden)
+                .unwrap()
+                .get("lamplight")
+                .unwrap()
+                .status()
+        };
+        assert_eq!(status(&harness), QuestStatus::Active, "dt {dt}");
+        harness.tap_action("interact");
+        harness.step(1);
+        assert_eq!(status(&harness), QuestStatus::Done, "dt {dt}: the lamp lit");
+        assert_eq!(
+            harness.world().resource::<Counters>().get("coins"),
+            5,
+            "dt {dt}: its reward"
+        );
+        harness.step(3);
+        assert_eq!(
+            harness.world().resource::<Counters>().get("coins"),
+            5,
+            "dt {dt}: once"
+        );
+    }
+}
+
+#[test]
+fn the_hood_the_flask_and_the_charm_load() {
+    let harness = recipe(GENRE, KitPlugins::set(), DTS[0]);
+    let world = harness.world();
+    let data = world.resource::<tungsten_core::DataRegistry>();
+    let hood = data.get::<ItemBase>("oilskin_hood").unwrap();
+    assert_eq!(
+        (hood.slot(), hood.stack(), hood.price()),
+        (Some("hood"), 1, 12)
+    );
+    assert_eq!(hood.grant().collect::<Vec<_>>(), ["status.hooded"]);
+    let flask = data.get::<ItemBase>("oil_flask").unwrap();
+    assert_eq!((flask.slot(), flask.stack()), (None, 5));
+    let lines = |item: &Item| -> Vec<String> {
+        built(world, item)
+            .unwrap()
+            .lines()
+            .iter()
+            .map(|line| line.text().to_owned())
+            .collect()
+    };
+    assert_eq!(
+        lines(&Item::new("oilskin_hood")),
+        ["damage.blade resist +10%"]
+    );
+    let charm = Item::new("brass_charm")
+        .with_rarity("magic")
+        .with_affix(RolledAffix::new("fine", 1, [7.0]));
+    assert_eq!(lines(&charm), ["+8 pickup_radius", "+7% move_speed"]);
+    assert_eq!(built(world, &charm).unwrap().rarity(), "magic");
+}
+
+#[test]
+fn the_warden_wears_the_hood_and_is_hooded_until_it_comes_off() {
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let warden = spawn(&mut harness, "satchel_warden", [64.0, 64.0]);
+        let hooded = |harness: &Harness| {
+            harness
+                .world()
+                .get::<Tags>(warden)
+                .unwrap()
+                .has("status.hooded")
+        };
+        assert!(!hooded(&harness));
+        move_item(
+            harness.world_mut(),
+            warden,
+            ItemPlace::Cell(1),
+            ItemPlace::worn("hood"),
+        )
+        .unwrap();
+        for _ in 0..3 {
+            harness.step(frames_for(1.0, dt));
+            assert!(hooded(&harness), "dt {dt}: hooded while worn");
+        }
+        let bag = harness.world().get::<Inventory>(warden).unwrap();
+        assert!(bag.cell(1).is_none() && bag.worn("hood").is_some());
+        move_item(
+            harness.world_mut(),
+            warden,
+            ItemPlace::worn("hood"),
+            ItemPlace::Cell(5),
+        )
+        .unwrap();
+        harness.step(1);
+        assert!(!hooded(&harness), "dt {dt}: off with the hood");
+        assert_eq!(
+            count_of(harness.world(), warden, "oilskin_hood"),
+            1,
+            "back in the bag"
+        );
+    }
+}
+
+#[test]
+fn a_flask_from_the_bag_refuels_the_lantern() {
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let warden = spawn(&mut harness, "satchel_warden", [64.0, 64.0]);
+        let oil = |harness: &Harness| harness.world().get::<Counters>(warden).unwrap().get("oil");
+        harness.step(1);
+        assert_eq!(oil(&harness), 0);
+        assert!(use_item(harness.world_mut(), warden, 0), "dt {dt}");
+        assert_eq!(oil(&harness), 10, "dt {dt}: at the call");
+        assert_eq!(
+            count_of(harness.world(), warden, "oil_flask"),
+            0,
+            "dt {dt}: the flask spent"
+        );
+        assert!(
+            !use_item(harness.world_mut(), warden, 0),
+            "dt {dt}: nothing left there"
+        );
+        harness.step(1);
+        assert_eq!(oil(&harness), 10);
+    }
+}
+
+#[test]
+fn a_dropped_flask_lies_until_the_bag_has_room() {
+    use crate::kit::{GroundItem, HitShape, Hurtbox, drop_item, give};
+
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let warden = spawn(&mut harness, "satchel_warden", [64.0, 64.0]);
+        // A bag of three: the flask, the hood and the charm; and a hurtbox
+        // to collect with, which the prefab carries none of.
+        let bag = Inventory::new(3)
+            .with_item(Item::new("oil_flask"))
+            .with_item(Item::new("oilskin_hood"))
+            .with_item(Item::new("brass_charm"));
+        let world = harness.world_mut();
+        world.insert(warden, bag);
+        world.insert(warden, Hurtbox::new(HitShape::circle(8.0)));
+        let dropped = drop_item(world, warden, 0, 1).expect("the flask's `ground`");
+        assert_eq!(
+            give(world, warden, "oil_flask", 5),
+            5,
+            "dt {dt}: a full stack in its cell"
+        );
+        harness.step(frames_for(2.0, dt));
+        assert!(
+            harness.world().get::<GroundItem>(dropped).is_some(),
+            "dt {dt}: no room, so it lies there"
+        );
+        assert!(
+            use_item(harness.world_mut(), warden, 0),
+            "dt {dt}: a flask burned"
+        );
+        harness.step(1);
+        assert!(
+            !harness.world().is_alive(dropped)
+                || harness.world().get::<GroundItem>(dropped).is_none()
+        );
+        assert_eq!(
+            count_of(harness.world(), warden, "oil_flask"),
+            5,
+            "dt {dt}: back in the bag"
+        );
+    }
+}
+
+#[test]
+fn the_chandler_sells_the_hood_from_day_four_at_the_trusted_price() {
+    use crate::kit::{buy, price_of, visit};
+
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let warden = spawn(&mut harness, "night_warden", [64.0, 64.0]);
+        let chandler = spawn(&mut harness, "chandler", [96.0, 64.0]);
+        let world = harness.world_mut();
+        world.insert(warden, Inventory::new(4));
+        world.insert_resource(Counters::new().with("coins", 50).with("day", 3));
+        harness.step(1);
+        harness.tap_action("interact");
+        let open = visit(harness.world()).expect("the cue opened it");
+        assert_eq!(
+            (open.shop(), open.keeper(), open.customer()),
+            ("chandlery", chandler, warden),
+            "dt {dt}"
+        );
+        let world = harness.world_mut();
+        assert_eq!(
+            price_of(world, "oilskin_hood"),
+            None,
+            "dt {dt}: not before day four"
+        );
+        world.resource_mut::<Counters>().set("day", 4);
+        assert_eq!(
+            price_of(world, "oilskin_hood"),
+            Some(8),
+            "dt {dt}: 12 × (1 − 0.1 × 3 trust), rounded"
+        );
+        buy(world, "oilskin_hood").unwrap();
+        assert_eq!(world.resource::<Counters>().get("coins"), 42, "dt {dt}");
+        assert_eq!(count_of(world, warden, "oilskin_hood"), 1, "dt {dt}");
+    }
+}
+
+// 8.1's third plan: the sim set's recipes (redo 8.9's first part).
+
+/// World milliseconds in a world hour.
+const HOUR: u64 = 3_600_000;
+
+/// The sim clock's world time now.
+fn sim_now(harness: &Harness) -> u64 {
+    harness.world().resource::<SimClock>().now()
+}
+
+/// `entity`'s `stat` at world time now, by its span.
+fn sim_value(harness: &Harness, entity: Entity, stat: &str) -> f64 {
+    harness
+        .world()
+        .get::<SimState>(entity)
+        .unwrap()
+        .value(stat, sim_now(harness))
+        .unwrap_or_else(|| panic!("no {stat}"))
+}
+
+/// Frames until the sim clock reads `t` or past it.
+fn until_world(harness: &mut Harness, t: u64) {
+    while sim_now(harness) < t {
+        harness.step(1);
+    }
+}
+
+/// The serial and site of `entity`'s instance of the effect `id`.
+fn sited(harness: &Harness, entity: Entity, id: &str) -> (u64, Option<String>) {
+    let world = harness.world();
+    let serial = world
+        .get::<Effects>(entity)
+        .and_then(|effects| {
+            effects
+                .instances()
+                .find(|instance| instance.effect().id() == Some(id))
+                .map(EffectInstance::serial)
+        })
+        .unwrap_or_else(|| panic!("no {id}"));
+    let site = world
+        .get::<Body>(entity)
+        .and_then(|body| body.site_of(serial))
+        .map(str::to_owned);
+    (serial, site)
+}
+
+/// How far the status `serial` of `entity` falls in the next world hour,
+/// by its span.
+fn falls_an_hour(harness: &Harness, entity: Entity, serial: u64) -> f64 {
+    let state = harness.world().get::<SimState>(entity).unwrap();
+    let now = sim_now(harness);
+    state.status_value(serial, now).unwrap() - state.status_value(serial, now + HOUR).unwrap()
+}
+
+#[test]
+fn a_pilgrims_needs_fall_and_the_inns_hearth_warms_the_hall() {
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let hall = spawn(&mut harness, "inn_hall", [0.0, 0.0]);
+        spawn(&mut harness, "inn_hearth", [64.0, 48.0]);
+        let pilgrim = spawn(&mut harness, "pilgrim", [-64.0, 48.0]);
+        harness.step(1);
+        let first = (sim_now(&harness), sim_value(&harness, pilgrim, "food"));
+        // 07:00 in the vale: food falls 0.05 a world hour; outdoors the
+        // drizzle takes 2 °C off the spring's 10 + 4 × the day's curve.
+        until_world(&mut harness, 7 * HOUR);
+        let world = harness.world();
+        assert_ne!(space_of(world, pilgrim), Some(hall), "dt {dt}: outdoors");
+        let hours = (sim_now(&harness) - first.0) as f64 / HOUR as f64;
+        let food = sim_value(&harness, pilgrim, "food");
+        assert!(
+            (first.1 - food - 0.05 * hours).abs() < 1e-6,
+            "dt {dt}: food {food} after {hours} h"
+        );
+        let felt = f64::from(world.get::<Stats>(pilgrim).unwrap().get("felt").unwrap());
+        assert!(
+            (8.0..9.0).contains(&felt),
+            "dt {dt}: the drizzle's felt {felt}"
+        );
+        // The hearth's 14 °C on the hall's target, the hall warming toward
+        // it from 8 °C at 2 an hour.
+        let target = world.get::<Stats>(hall).unwrap().get("temperature_target");
+        let target = f64::from(target.unwrap());
+        assert!(
+            (target - felt - 14.0).abs() < 0.5,
+            "dt {dt}: target {target}"
+        );
+        let warmth = sim_value(&harness, hall, "temperature");
+        assert!(warmth > felt + 6.0, "dt {dt}: the hall at {warmth}");
+        // Indoors: the hall's status on the pilgrim, its felt the hall's.
+        harness
+            .world_mut()
+            .get_mut::<tungsten_core::Transform>(pilgrim)
+            .unwrap()
+            .position = Vec2::new(64.0, 32.0);
+        harness.step(2);
+        let world = harness.world();
+        assert_eq!(space_of(world, pilgrim), Some(hall), "dt {dt}: indoors");
+        assert!(world.get::<Tags>(pilgrim).unwrap().has("status.in_hall"));
+        let felt = f64::from(world.get::<Stats>(pilgrim).unwrap().get("felt").unwrap());
+        assert!(felt > target - 6.0, "dt {dt}: warmed to {felt}");
+    }
+}
+
+#[test]
+fn a_linen_wrap_used_on_a_companions_arm_eases_its_cut() {
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        spawn(&mut harness, "bramble_snare", [0.0, 0.0]);
+        let companion = spawn(&mut harness, "pilgrim", [4.0, 0.0]);
+        let helper = spawn(&mut harness, "pilgrim", [200.0, 0.0]);
+        harness.step(2);
+        // The snare's thorns cut the companion's left arm through the
+        // chemistry rule; the cut heals 0.05 a world hour.
+        let (cut, site) = sited(&harness, companion, "snare_cut");
+        assert_eq!(site.as_deref(), Some("arm.left"), "dt {dt}");
+        let before = falls_an_hour(&harness, companion, cut);
+        assert!((before - 0.05).abs() < 1e-6, "dt {dt}: {before}");
+        // A linen wrap used on that arm: its status there triples the
+        // cut's rate.
+        let world = harness.world_mut();
+        assert_eq!(give(world, helper, "linen_wrap", 1), 1);
+        assert!(use_item_at(world, helper, 0, companion, "arm.left"));
+        harness.step(2);
+        let (_, site) = sited(&harness, companion, "bound_wound");
+        assert_eq!(site.as_deref(), Some("arm.left"), "dt {dt}");
+        let after = falls_an_hour(&harness, companion, cut);
+        assert!((after - 0.15).abs() < 1e-6, "dt {dt}: {after}");
+    }
+}
+
+/// 8.1's third plan: a hooded lantern's cone lights what it faces and turns
+/// with its facing, which writes its rotation (`facing { turn: true }`).
+#[test]
+fn a_hooded_lanterns_beam_lights_what_it_faces() {
+    use tungsten_core::lighting::light_level;
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let lantern = spawn(&mut harness, "hooded_lantern", [100.0, 100.0]);
+        harness.step(1);
+        let level = |harness: &Harness, offset: Vec2| {
+            light_level(harness.world(), drawn_at(harness, lantern) + offset)
+        };
+        // Facing right from the start: 40 px ahead lit, behind and beside
+        // it dark.
+        assert!(
+            level(&harness, Vec2::new(40.0, 0.0)) > 0.0,
+            "dt {dt}: ahead"
+        );
+        for side in [
+            Vec2::new(-40.0, 0.0),
+            Vec2::new(0.0, 40.0),
+            Vec2::new(0.0, -40.0),
+        ] {
+            assert_eq!(level(&harness, side), 0.0, "dt {dt}: {side}");
+        }
+        // Turned down by its move, the beam turns with it.
+        harness.press_action("move_down");
+        harness.step(1);
+        harness.release_action("move_down");
+        harness.step(1);
+        assert!(
+            level(&harness, Vec2::new(0.0, 40.0)) > 0.0,
+            "dt {dt}: below"
+        );
+        for side in [
+            Vec2::new(40.0, 0.0),
+            Vec2::new(-40.0, 0.0),
+            Vec2::new(0.0, -40.0),
+        ] {
+            assert_eq!(level(&harness, side), 0.0, "dt {dt}: {side} once turned");
+        }
+    }
+}
+
+/// What the areas driver gives each room's entities in the travel
+/// recipes.
+#[derive(Debug, Clone, Copy)]
+struct InRoom;
+
+/// The rpg harness with the areas driver: no fade, four objects a frame.
+fn with_areas(dt: f32) -> Harness {
+    use crate::areas::AreasPlugin;
+    recipe(
+        GENRE,
+        KitPlugins::set().with(
+            AreasPlugin::new((InRoom,))
+                .fade(0.0, 0.0, [0.0, 0.0, 0.0, 1.0])
+                .slice_objects(4),
+        ),
+        dt,
+    )
+}
+
+/// Steps until the change in flight ends, at most 60 frames.
+fn until_arrived(harness: &mut Harness) {
+    for _ in 0..60 {
+        harness.step(1);
+        if !crate::areas::changing(harness.world()) {
+            return;
+        }
+    }
+    panic!("the change never ended");
+}
+
+/// The live entity named `name`.
+fn room_object(harness: &Harness, name: &str) -> Entity {
+    let world = harness.world();
+    world
+        .resource::<tungsten_core::save::SaveState>()
+        .named_entity(tungsten_core::SaveId::authored(name))
+        .filter(|&entity| world.is_alive(entity))
+        .unwrap_or_else(|| panic!("no `{name}`"))
+}
+
+/// 8.1's third plan: the yard's cellar door, on `interacted`, takes the
+/// walker down to the cellar's stairs behind the areas driver's change;
+/// a barrel moved there before the walker climbs back stands where it was
+/// on the walker's return.
+#[test]
+fn a_cellar_door_takes_the_walker_down_and_back() {
+    use crate::areas::{Areas, start};
+    for dt in DTS {
+        let mut harness = with_areas(dt);
+        start(harness.world_mut(), "yard").unwrap();
+        let walker = spawn(&mut harness, "night_warden", [32.0, 48.0]);
+        harness.step(1);
+        harness.tap_action("interact");
+        until_arrived(&mut harness);
+        let room = |harness: &Harness| {
+            harness
+                .world()
+                .resource::<Areas>()
+                .current()
+                .map(str::to_owned)
+        };
+        assert_eq!(room(&harness).as_deref(), Some("cellar"), "dt {dt}");
+        assert_eq!(
+            drawn_at(&harness, walker),
+            Vec2::new(32.0, 16.0),
+            "dt {dt}: the stairs"
+        );
+        // A barrel moved in the cellar, then up the stairs and down again.
+        let barrel = room_object(&harness, "cellar.barrel");
+        harness
+            .world_mut()
+            .get_mut::<tungsten_core::Transform>(barrel)
+            .unwrap()
+            .position = Vec2::new(120.0, 40.0);
+        harness.step(1);
+        harness.tap_action("interact");
+        until_arrived(&mut harness);
+        assert_eq!(room(&harness).as_deref(), Some("yard"), "dt {dt}");
+        assert_eq!(
+            drawn_at(&harness, walker),
+            Vec2::new(32.0, 48.0),
+            "dt {dt}: the door"
+        );
+        assert!(
+            !harness.world().is_alive(barrel),
+            "dt {dt}: the cellar unloaded"
+        );
+        harness.step(1);
+        harness.tap_action("interact");
+        until_arrived(&mut harness);
+        let again = room_object(&harness, "cellar.barrel");
+        assert_eq!(drawn_at(&harness, again), Vec2::new(120.0, 40.0), "dt {dt}");
+    }
+}
+
+/// 8.1's third plan: the vale's night, a phase whose world cue rings the
+/// bell (a game counter) and sets the game's `night` flag, rings once at
+/// 20:00, once again after a skip across a day, and never at a load.
+#[test]
+fn the_vales_night_rings_the_bell_once_and_sets_its_flag() {
+    use crate::kit::sim::skip;
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        harness.step(1);
+        let bells = |harness: &Harness| harness.world().resource::<Counters>().get("bells");
+        skip(harness.world_mut(), 19 * HOUR + 58 * 60_000, &[]).unwrap();
+        until_world(&mut harness, 20 * HOUR + 30 * 60_000);
+        assert_eq!(bells(&harness), 1, "dt {dt}: once at 20:00");
+        assert!(harness.world().resource::<Flags>().has("night"), "dt {dt}");
+        // A skip to the next night sends the phase it lands in, once.
+        let now = sim_now(&harness);
+        skip(harness.world_mut(), now + 24 * HOUR, &[]).unwrap();
+        harness.step(3);
+        assert_eq!(bells(&harness), 2, "dt {dt}: the landing night's");
+        // A load sends none.
+        let save = tungsten_core::save::capture_world(harness.world()).unwrap();
+        let mut loaded = recipe(GENRE, KitPlugins::set(), dt);
+        loaded.step(1);
+        tungsten_core::save::restore_world(loaded.world_mut(), &save, &(InRoom,)).unwrap();
+        loaded.step(5);
+        assert_eq!(bells(&loaded), 2, "dt {dt}: the load's night is seen");
+        assert_eq!(sim_now(&loaded) / HOUR % 24, 20, "dt {dt}: still the night");
+    }
+}
+
+/// 8.1's third plan, the design's §17 check: the ferryman works the
+/// quay's nets by day, promoted at the quay's load; by 23:00 his block
+/// names the inn's bed and he is gone from the quay, a row while the inn
+/// is unloaded; entering the inn behind the areas driver promotes him at
+/// his bed.
+#[test]
+fn the_ferryman_works_the_quay_by_day_and_sleeps_at_the_inn() {
+    use crate::areas::{Areas, start, travel};
+    use crate::kit::sim::{Resident, Residents, skip};
+    for dt in DTS {
+        let mut harness = with_areas(dt);
+        harness.step(1);
+        start(harness.world_mut(), "quay").unwrap();
+        let ferryman = |harness: &Harness| {
+            let world = harness.world();
+            world
+                .query::<(Entity, &Resident)>()
+                .find(|(_, resident)| resident.key() == "ferryman")
+                .map(|(entity, _)| entity)
+        };
+        skip(harness.world_mut(), 10 * HOUR, &[]).unwrap();
+        harness.step(2);
+        let at_work = ferryman(&harness).expect("at the quay by day");
+        assert_eq!(
+            drawn_at(&harness, at_work),
+            Vec2::new(96.0, 48.0),
+            "dt {dt}: the nets"
+        );
+        skip(harness.world_mut(), 23 * HOUR, &[]).unwrap();
+        harness.step(2);
+        assert!(ferryman(&harness).is_none(), "dt {dt}: gone from the quay");
+        assert!(harness.world().resource::<Residents>().is_row("ferryman"));
+        // The walker, unsaved, to the inn: its load promotes him at his bed.
+        let walker = spawn(&mut harness, "night_warden", [16.0, 48.0]);
+        travel(harness.world_mut(), walker, "inn.door").unwrap();
+        until_arrived(&mut harness);
+        assert_eq!(
+            harness.world().resource::<Areas>().current(),
+            Some("inn"),
+            "dt {dt}"
+        );
+        let asleep = ferryman(&harness).expect("promoted at the inn's load");
+        // The bed's rect, cells 7 to 9 by 2 to 4: its centre.
+        assert_eq!(
+            drawn_at(&harness, asleep),
+            Vec2::new(128.0, 48.0),
+            "dt {dt}"
+        );
+        assert!(!harness.world().resource::<Residents>().is_row("ferryman"));
+    }
+}
+
+/// The end of a run of the keeper's turn: the lamp's intensity, the fade's
+/// progress, the turn's flag, the clock's day and whole hour, the camera's
+/// winner and the wayfarer's point.
+#[derive(Debug, PartialEq)]
+struct TurnEnd {
+    lamp: f32,
+    fade: f32,
+    turned: bool,
+    day: u32,
+    hour: u32,
+    winner: Option<Entity>,
+    wayfarer: Vec2,
+}
+
+/// The keeper's turn, started by the wayfarer entering its zone: played
+/// through, its two lines advanced, or skipped on Cancel a quarter second
+/// in. Its end, and whether the keeper's bark showed.
+fn keepers_turn(dt: f32, cancel: bool) -> (TurnEnd, bool) {
+    use crate::kit::cutscene;
+    use crate::story::StoryUiPlugin;
+    use tungsten_core::post::ScreenFade;
+    use tungsten_core::{ActionMap, Light};
+
+    let mut harness = recipe(GENRE, KitPlugins::set().with(StoryUiPlugin), dt);
+    // Escape is Cancel alone, as in a game that skips on it.
+    harness
+        .world_mut()
+        .resource_mut::<ActionMap>()
+        .replace_bindings("engine_exit", Vec::new());
+    let keeper = spawn(&mut harness, "keeper", [200.0, 40.0]);
+    let lamp = spawn(&mut harness, "turn_lamp", [200.0, 64.0]);
+    spawn(&mut harness, "turn_zone", [96.0, 64.0]);
+    let wayfarer = spawn(&mut harness, "wayfarer", [32.0, 64.0]);
+    let winner = |harness: &Harness| harness.world().resource::<CameraController>().winner();
+    harness.step(2);
+    assert_eq!(
+        winner(&harness),
+        Some(wayfarer),
+        "dt {dt}: the wayfarer's rig"
+    );
+    assert_eq!(cutscene::running(harness.world()), None);
+    teleport(&mut harness, wayfarer, Vec2::new(96.0, 64.0));
+    harness.step(2);
+    assert_eq!(
+        cutscene::running(harness.world()),
+        Some("keeper_turn"),
+        "dt {dt}: the zone's cue started it"
+    );
+    assert_ne!(
+        winner(&harness),
+        Some(wayfarer),
+        "dt {dt}: its rig took the camera"
+    );
+    let mut barked = false;
+    if cancel {
+        harness.step(frames_for(0.25, dt));
+        harness.tap_action("ui_cancel");
+    } else {
+        let talk = |harness: &Harness| {
+            harness
+                .world()
+                .get_resource::<Dialogue>()
+                .and_then(Dialogue::current)
+                .map(|talk| (talk.speaker(), talk.listener()))
+        };
+        for _ in 0..120 {
+            if talk(&harness).is_some() {
+                break;
+            }
+            harness.step(1);
+        }
+        assert_eq!(
+            talk(&harness),
+            Some((keeper, wayfarer)),
+            "dt {dt}: after the pan"
+        );
+        assert!(Dialogue::advance(harness.world_mut()));
+        assert!(
+            Dialogue::advance(harness.world_mut()),
+            "its second line, then the end"
+        );
+        harness.step(1);
+        barked = harness.world().resource::<Barks>().text_of(keeper) == Some("There.");
+        for _ in 0..240 {
+            if cutscene::running(harness.world()).is_none() {
+                break;
+            }
+            harness.step(1);
+        }
+    }
+    assert_eq!(cutscene::running(harness.world()), None, "dt {dt}: ended");
+    let world = harness.world();
+    let clock = world.resource::<SimClock>().calendar();
+    let end = TurnEnd {
+        lamp: world.get::<Light>(lamp).unwrap().intensity,
+        fade: world
+            .get_resource::<ScreenFade>()
+            .map_or(0.0, |fade| fade.0.progress),
+        turned: world.resource::<Flags>().has("keeper.turned"),
+        day: clock.day,
+        hour: clock.whole_hour(),
+        winner: winner(&harness),
+        wayfarer: body_at(&harness, wayfarer),
+    };
+    let barks = harness.world().get_resource::<Barks>();
+    if cancel {
+        assert!(
+            barks.is_none_or(|barks| barks.text_of(keeper).is_none()),
+            "dt {dt}: the skip drops the bark"
+        );
+    }
+    (end, barked)
+}
+
+#[test]
+fn the_keepers_turn_plays_from_its_zone_and_skips_on_cancel() {
+    for dt in DTS {
+        let (played, barked) = keepers_turn(dt, false);
+        assert!(barked, "dt {dt}: the keeper's bark after the talk");
+        assert_eq!(
+            (played.lamp, played.fade, played.turned, played.hour),
+            (0.0, 0.0, true, 20),
+            "dt {dt}: the lamp out, the screen clear, 20:00"
+        );
+        let (skipped, _) = keepers_turn(dt, true);
+        assert_eq!(
+            skipped, played,
+            "dt {dt}: the skip ends where the play does"
+        );
     }
 }

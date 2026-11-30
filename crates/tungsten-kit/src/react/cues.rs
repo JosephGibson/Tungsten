@@ -33,11 +33,14 @@ use crate::foundation::trace::{TraceKind, trace};
 use crate::foundation::{non_negative, optional_positive};
 use crate::intent::ability::{Abilities, AbilityUsed, Used, use_ability};
 use crate::intent::aim::Aim;
+use crate::items::inventory::{ItemActionDef, check_base_ref, give, take};
+use crate::items::shop::{check_shop_ref, open_shop};
 use crate::lifecycle::cap::admit;
 use crate::lifecycle::cooldown::CooldownElapsed;
 use crate::lifecycle::ended::{Despawning, mark_despawning};
 use crate::motion::drive::prefab_centre;
 use crate::overlap::hit::{Struck, optional_offset};
+use crate::overlap::interact::Interacted;
 use crate::overlap::pickup::PickedUp;
 use crate::overlap::projectile::ProjectileExpired;
 use crate::overlap::zone::ZoneEntered;
@@ -53,6 +56,12 @@ use crate::react::counters::{Counters, Flags};
 use crate::react::level::LevelUp;
 use crate::react::loot::{LOOT_TABLES, WeightedTable, register_loot_tables};
 use crate::react::world_cues::{WORLD_CUES, WorldCue, WorldCueActions};
+use crate::story::cutscene::{check_cutscene_ref, play as play_cutscene};
+use crate::story::dialogue::{Conversation, DIALOGUE};
+use crate::story::quests::{QuestActionDef, QuestOp, act, check_quest_ref};
+use crate::story::runner::{start_talk, talking};
+use crate::story::say::{SayDef, SayStyle, bark, say_round_trip};
+use crate::story::travel::{TravelDef, request_travel, travel_round_trip};
 use crate::transform::hierarchy::despawn_recursive;
 
 /// [`CuesPlugin`]'s system, in the react phase, last of the kit's items.
@@ -87,6 +96,7 @@ pub(crate) const ABILITY_RELEASED: &str = "ability_released";
 pub(crate) const CULLED: &str = "culled";
 pub(crate) const ARRIVED: &str = "arrived";
 pub(crate) const DEPARTED: &str = "departed";
+pub(crate) const INTERACTED: &str = "interacted";
 /// A [`WorldCue`]'s occurrence: no subject, so no entity or rule names it.
 const WORLD_CUE: &str = "world_cue";
 /// The cue events about an ability, whose occurrences carry its name.
@@ -97,7 +107,7 @@ const ABILITY_EVENTS: [&str; 5] = [
     ABILITY_HELD,
     ABILITY_RELEASED,
 ];
-const KIT_EVENTS: [&str; 25] = [
+const KIT_EVENTS: [&str; 26] = [
     DAMAGED_PART,
     IMMUNE_PART,
     DAMAGED,
@@ -123,6 +133,7 @@ const KIT_EVENTS: [&str; 25] = [
     CULLED,
     ARRIVED,
     DEPARTED,
+    INTERACTED,
 ];
 
 /// The squash triggers' data names, as a scene's `squash_stretch` writes
@@ -160,8 +171,10 @@ fn valid_event(name: &str) -> bool {
 /// it ready), `ability_held` and `ability_released` (a held trigger's slot
 /// going down and up), each about its user, a [`Cap`](crate::Cap)'s `culled`
 /// (about the instance it ended), a [`PathFollower`](crate::PathFollower)'s
-/// `arrived` and `departed` (as it reaches an end and leaves it), and each
-/// name a game's [`CuesOnEvent`] registers.
+/// `arrived` and `departed` (as it reaches an end and leaves it), an
+/// [`Interactable`](crate::Interactable)'s `interacted` (the interactor the
+/// other, at the interactable's centre), and each name a game's
+/// [`CuesOnEvent`] registers.
 ///
 /// Scene name `cues`:
 /// `{ "damaged": [{ "flash": {} }], "killed": [{ "prefab": "puff" }, { "despawn": {} }] }`;
@@ -305,7 +318,7 @@ impl Cues {
 /// | label | `{ "label": { "font": "sans" } }`, the event's amount as a [`LabelStyle`] label; on `damaged_part` and `immune_part`, `{ "label": {} }` floats it in its type's style, `merge`, `ticks` and `crit` grouping a target's numbers, `text` floating words in its place and `offset` moving it ([`type_label`](CueAction::type_label)) |
 /// | roll | `{ "roll": "slime_drops" }`, a `loot_tables` entry or the [`WeightedTable`] in place: each prefab drawn spawned at the event's position from the subject |
 /// | burst | `{ "burst": "sparks" }`, or `{ "burst": { "particles": "gore", "key": true } }`, a one-off particle burst ([`burst`](crate::burst)) under the [`BurstBudget`](crate::BurstBudget) |
-/// | effect | `{ "effect": "burning" }`, or `{ "effect": { "id": "burning", "target": "other" } }`, an `effects` entry or the [`Effect`] in place under `id`, queued on the subject from the event's other entity, or on the other from the subject |
+/// | effect | `{ "effect": "burning" }`, or `{ "effect": { "id": "burning", "target": "other", "amount": 0.5 } }`, an `effects` entry or the [`Effect`] in place under `id`, queued on the subject from the event's other entity, or on the other from the subject, a status built by `amount` (1 unless given); in a list run at a site, on the subject there |
 /// | ability | `{ "ability": "wand" }`, or `{ "ability": { "name": "wand", "op": "refill", "target": "other" } }`, the named ability of the subject or the other used now (`op` `use`), or made ready with every charge (`refill`) |
 /// | loop | `{ "loop": { "id": "crackle", "volume": 1.0, "fade": 0.1 } }`, the subject wants the sound looping: one voice per sound ID at its loudest want by the [`CueListener`] |
 /// | stop | `{ "stop": { "id": "crackle", "fade": 0.1 } }`, the subject's want of the loop ends; the last one's voice fades out |
@@ -388,6 +401,9 @@ pub(crate) enum ActionKind {
     Effect {
         effect: DataRef<Effect>,
         target: Target,
+        /// What a status's application builds by: 1 unless the data says
+        /// (redo 8.9).
+        amount: f32,
     },
     Ability {
         name: String,
@@ -416,6 +432,30 @@ pub(crate) enum ActionKind {
         id: String,
         raise: bool,
     },
+    /// A conversation started, the subject speaking to the other: a
+    /// `DataRef`, a `String`'s size.
+    Dialogue(DataRef<Conversation>),
+    /// A bark over the subject or the other, boxed so the action keeps its
+    /// size.
+    Say(Box<SayDef>),
+    /// A quest of the subject, the other or the game started, advanced,
+    /// failed or moved, boxed so the action keeps its size.
+    Quest(Box<QuestActionDef>),
+    /// Some of an item base given to the subject's or the other's bag,
+    /// boxed so the action keeps its size.
+    Give(Box<ItemActionDef>),
+    /// Some of an item base taken from the subject's or the other's bag,
+    /// boxed as `Give` is.
+    Take(Box<ItemActionDef>),
+    /// A shop visit opened, the subject keeping it for the other: a
+    /// `String`, `Dialogue`'s size.
+    Shop(String),
+    /// A travel asked of the subject or the other (8.1's third plan),
+    /// boxed so the action keeps its size.
+    Travel(Box<TravelDef>),
+    /// A cutscene started with the subject and the other (8.1's third
+    /// plan): a `String`, `Shop`'s size.
+    Cutscene(String),
 }
 
 /// A counter action's change.
@@ -785,6 +825,11 @@ impl CueAction {
             {
                 *target = to;
             }
+            ActionKind::Say(say) if to == Target::Other => say.other = true,
+            ActionKind::Quest(quest) => quest.target = to,
+            ActionKind::Give(item) | ActionKind::Take(item) if to == Target::Other => {
+                item.target = to;
+            }
             _ => panic!("CueAction::{method}: a `{name}` action takes no target"),
         }
         self
@@ -1095,7 +1140,258 @@ impl CueAction {
         Self::of(ActionKind::Effect {
             effect,
             target: Target::Subject,
+            amount: 1.0,
         })
+    }
+
+    /// Starts `conversation`, a `dialogue` entry or one in place, with the
+    /// subject speaking and the event's other entity listening (redo 8.1),
+    /// as [`talk`](crate::talk) starts one; skipped and traced without an
+    /// other or while a talk runs. Data form `{ "dialogue": "keeper.evening" }`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use tungsten_core::DataRef;
+    /// use tungsten_kit::CueAction;
+    ///
+    /// let greet = CueAction::dialogue(DataRef::by_id("keeper.evening"));
+    /// assert_eq!(
+    ///     serde_json::to_value(&greet).unwrap(),
+    ///     serde_json::json!({ "dialogue": "keeper.evening" })
+    /// );
+    /// ```
+    #[must_use]
+    pub fn dialogue(conversation: DataRef<Conversation>) -> Self {
+        Self::of(ActionKind::Dialogue(conversation))
+    }
+
+    /// The subject says `text` over its head for 2.5 game seconds, in white
+    /// `engine_mono` at 14 UI units, replacing its last bark (redo 8.1);
+    /// [`for_other`](Self::for_other) has the other entity say it. Data
+    /// form `{ "say": "Fog's coming in." }`, or the object of `text`,
+    /// `seconds`, `font`, `size`, `color` (linear), `offset` and `target`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use tungsten_kit::CueAction;
+    ///
+    /// let fog = CueAction::say("Fog's coming in.");
+    /// assert_eq!(serde_json::to_value(&fog).unwrap(), serde_json::json!({ "say": "Fog's coming in." }));
+    /// let back: CueAction =
+    ///     serde_json::from_str(r#"{ "say": { "text": "Aye.", "target": "other" } }"#).unwrap();
+    /// assert_eq!(back, CueAction::say("Aye.").for_other());
+    /// ```
+    ///
+    /// # Panics
+    ///
+    /// When `text` is empty or past 2,000 characters.
+    #[must_use]
+    #[track_caller]
+    pub fn say(text: impl Into<String>) -> Self {
+        let text = text.into();
+        let count = text.chars().count();
+        assert!(
+            (1..=2000).contains(&count),
+            "CueAction::say: 1 to 2000 characters, not {count}"
+        );
+        Self::of(ActionKind::Say(Box::new(SayDef {
+            style: SayStyle::new(text),
+            other: false,
+        })))
+    }
+
+    /// Starts the subject's quest `id` at its start, a `quests` entry (redo
+    /// 8.1); a quest taken once stays as it is.
+    /// [`for_other`](Self::for_other) and [`for_game`](Self::for_game) take
+    /// the other entity's or the game's. Data form
+    /// `{ "quest": { "id": "lamplight", "op": "start" } }`, `op` also
+    /// `advance` (the stage completes with its rewards) or `fail`, or
+    /// `"stage": "report"` in its place (straight there, no rewards).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use tungsten_kit::CueAction;
+    ///
+    /// let start = CueAction::quest_start("lamplight").for_game();
+    /// assert_eq!(
+    ///     serde_json::to_value(&start).unwrap(),
+    ///     serde_json::json!({ "quest": { "id": "lamplight", "op": "start", "target": "game" } })
+    /// );
+    /// let back: CueAction =
+    ///     serde_json::from_str(r#"{ "quest": { "id": "lamplight", "op": "advance" } }"#).unwrap();
+    /// assert_eq!(back, CueAction::quest_advance("lamplight"));
+    /// ```
+    #[must_use]
+    pub fn quest_start(id: impl Into<String>) -> Self {
+        Self::quest(id.into(), QuestOp::Start)
+    }
+
+    /// Completes the subject's quest `id`'s stage, its rewards run, as
+    /// [`quest_start`](Self::quest_start) names its forms.
+    #[must_use]
+    pub fn quest_advance(id: impl Into<String>) -> Self {
+        Self::quest(id.into(), QuestOp::Advance)
+    }
+
+    /// Fails the subject's quest `id`, as [`quest_start`](Self::quest_start)
+    /// names its forms.
+    #[must_use]
+    pub fn quest_fail(id: impl Into<String>) -> Self {
+        Self::quest(id.into(), QuestOp::Fail)
+    }
+
+    /// Moves the subject's quest `id` straight to `stage` with no rewards,
+    /// as [`quest_start`](Self::quest_start) names its forms.
+    #[must_use]
+    pub fn quest_stage(id: impl Into<String>, stage: impl Into<String>) -> Self {
+        Self::quest(id.into(), QuestOp::Stage(stage.into()))
+    }
+
+    fn quest(id: String, op: QuestOp) -> Self {
+        Self::of(ActionKind::Quest(Box::new(QuestActionDef {
+            id,
+            op,
+            target: Target::Subject,
+        })))
+    }
+
+    /// Gives the subject `count` of item base `item` at once, as
+    /// [`give`](crate::give) does (redo 8.1); [`for_other`](Self::for_other)
+    /// gives the other entity. Data form
+    /// `{ "give": { "item": "oil_flask", "count": 2, "target": "other" } }`,
+    /// `count` 1 by default; never in a world cue.
+    ///
+    /// # Panics
+    ///
+    /// When `count` is outside 1 to 9,999.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use tungsten_kit::CueAction;
+    ///
+    /// let gift = CueAction::give("oil_flask", 2).for_other();
+    /// assert_eq!(
+    ///     serde_json::to_value(&gift).unwrap(),
+    ///     serde_json::json!({ "give": { "item": "oil_flask", "count": 2, "target": "other" } })
+    /// );
+    /// let back: CueAction = serde_json::from_str(r#"{ "take": { "item": "net" } }"#).unwrap();
+    /// assert_eq!(back, CueAction::take("net", 1));
+    /// ```
+    #[must_use]
+    #[track_caller]
+    pub fn give(item: impl Into<String>, count: u32) -> Self {
+        Self::of(ActionKind::Give(Box::new(Self::item_action(
+            "give", item, count,
+        ))))
+    }
+
+    /// Takes `count` of item base `item` from the subject's bag at once, as
+    /// [`take`](crate::take) does, as [`give`](Self::give) names its forms.
+    ///
+    /// # Panics
+    ///
+    /// When `count` is outside 1 to 9,999.
+    #[must_use]
+    #[track_caller]
+    pub fn take(item: impl Into<String>, count: u32) -> Self {
+        Self::of(ActionKind::Take(Box::new(Self::item_action(
+            "take", item, count,
+        ))))
+    }
+
+    /// Asks for the event's other entity, a door's interactor on
+    /// `interacted`, to travel to `to`, `<room>.<place>` (8.1's third
+    /// plan), as [`request_travel`](crate::request_travel) does; the
+    /// umbrella's areas driver changes rooms behind a fade. Data form
+    /// `{ "travel": "cellar.stairs" }`, or `{ "travel": { "to": ..,
+    /// "who": "self" } }` for the subject; never in a world cue.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use tungsten_kit::CueAction;
+    ///
+    /// let down = CueAction::travel("cellar.stairs");
+    /// assert_eq!(serde_json::to_value(&down).unwrap(), serde_json::json!({ "travel": "cellar.stairs" }));
+    /// ```
+    ///
+    /// # Panics
+    ///
+    /// When `to` is no `<room>.<place>`.
+    #[must_use]
+    #[track_caller]
+    pub fn travel(to: impl Into<String>) -> Self {
+        let to = to.into();
+        assert!(
+            crate::story::travel::destination(&to).is_some(),
+            "CueAction::travel: `{to}` is not `<room>.<place>`"
+        );
+        Self::of(ActionKind::Travel(Box::new(TravelDef { to, other: true })))
+    }
+
+    /// Starts cutscene `id`, a `cutscenes` entry, with the subject and the
+    /// other entity as its `self` and `other` (8.1's third plan), as
+    /// [`cutscene::play`](crate::cutscene::play) does. Data form
+    /// `{ "cutscene": "keeper_turn" }`; in a world cue its steps naming
+    /// `self` or `other` are traced skips. While one runs, while a travel
+    /// waits or while a room change loads, a traced skip.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use tungsten_kit::CueAction;
+    ///
+    /// let turn = CueAction::cutscene("keeper_turn");
+    /// assert_eq!(serde_json::to_value(&turn).unwrap(), serde_json::json!({ "cutscene": "keeper_turn" }));
+    /// ```
+    ///
+    /// # Panics
+    ///
+    /// When `id` is not a dotted name.
+    #[must_use]
+    #[track_caller]
+    pub fn cutscene(id: impl Into<String>) -> Self {
+        let id = id.into();
+        assert!(
+            valid_tag(&id),
+            "CueAction::cutscene: `{id}` is not a `cutscenes` ID"
+        );
+        Self::of(ActionKind::Cutscene(id))
+    }
+
+    /// Opens a visit of shop `id`, a `shops` entry, at once, the subject
+    /// keeping it and the other entity its customer (redo 8.1), as
+    /// [`open_shop`](crate::open_shop) does. Data form
+    /// `{ "shop": "chandlery" }`; never in a world cue.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use tungsten_kit::CueAction;
+    ///
+    /// let trade = CueAction::shop("chandlery");
+    /// assert_eq!(serde_json::to_value(&trade).unwrap(), serde_json::json!({ "shop": "chandlery" }));
+    /// ```
+    #[must_use]
+    pub fn shop(id: impl Into<String>) -> Self {
+        Self::of(ActionKind::Shop(id.into()))
+    }
+
+    #[track_caller]
+    fn item_action(method: &str, item: impl Into<String>, count: u32) -> ItemActionDef {
+        assert!(
+            (1..=9_999).contains(&count),
+            "CueAction::{method}: 1 to 9,999, not {count}"
+        );
+        ItemActionDef {
+            item: item.into(),
+            count,
+            target: Target::Subject,
+        }
     }
 
     /// Uses the subject's ability `name` now, as [`use_ability`] uses it;
@@ -1207,6 +1503,14 @@ impl CueAction {
             ActionKind::Stop { .. } => "stop",
             ActionKind::Clip(_) => "clip",
             ActionKind::Camera { .. } => "camera",
+            ActionKind::Dialogue(_) => "dialogue",
+            ActionKind::Say(_) => "say",
+            ActionKind::Quest(_) => "quest",
+            ActionKind::Give(_) => "give",
+            ActionKind::Take(_) => "take",
+            ActionKind::Shop(_) => "shop",
+            ActionKind::Travel(_) => "travel",
+            ActionKind::Cutscene(_) => "cutscene",
         }
     }
 }
@@ -1258,6 +1562,14 @@ pub(crate) enum CueActionDef {
     Stop(StopDef),
     Clip(Clips),
     Camera(CameraActionDef),
+    Dialogue(DataRef<Conversation>),
+    Say(SayDef),
+    Quest(QuestActionDef),
+    Give(ItemActionDef),
+    Take(ItemActionDef),
+    Shop(String),
+    Travel(TravelDef),
+    Cutscene(String),
 }
 
 /// A `camera` action as data writes it: exactly one of `raise` and
@@ -1510,6 +1822,7 @@ impl From<Target> for DespawnTarget {
 pub(crate) struct EffectActionDef {
     id: DataRef<Effect>,
     target: DespawnTarget,
+    amount: f32,
 }
 
 /// The object form of an `effect` action.
@@ -1519,6 +1832,12 @@ struct EffectActionObject {
     id: DataRef<Effect>,
     #[serde(default)]
     target: DespawnTarget,
+    #[serde(
+        default,
+        deserialize_with = "crate::foundation::optional_positive",
+        skip_serializing_if = "Option::is_none"
+    )]
+    amount: Option<f32>,
 }
 
 impl From<EffectActionDef> for EffectActionObject {
@@ -1526,6 +1845,7 @@ impl From<EffectActionDef> for EffectActionObject {
         Self {
             id: def.id,
             target: def.target,
+            amount: (def.amount != 1.0).then_some(def.amount),
         }
     }
 }
@@ -1612,13 +1932,14 @@ impl<'de> Deserialize<'de> for EffectActionDef {
             type Value = EffectActionDef;
 
             fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-                f.write_str("an effect's ID, or an object of `id` and `target`")
+                f.write_str("an effect's ID, or an object of `id`, `target` and `amount`")
             }
 
             fn visit_str<E: de::Error>(self, id: &str) -> Result<Self::Value, E> {
                 Ok(EffectActionDef {
                     id: DataRef::by_id(id),
                     target: DespawnTarget::Subject,
+                    amount: 1.0,
                 })
             }
 
@@ -1628,6 +1949,7 @@ impl<'de> Deserialize<'de> for EffectActionDef {
                 Ok(EffectActionDef {
                     id: object.id,
                     target: object.target,
+                    amount: object.amount.unwrap_or(1.0),
                 })
             }
         }
@@ -1935,6 +2257,7 @@ impl TryFrom<CueActionDef> for CueAction {
             CueActionDef::Effect(def) => ActionKind::Effect {
                 effect: def.id,
                 target: def.target.into(),
+                amount: def.amount,
             },
             CueActionDef::Ability(def) => ActionKind::Ability {
                 name: def.name,
@@ -1956,6 +2279,21 @@ impl TryFrom<CueActionDef> for CueAction {
                 (None, Some(id)) => ActionKind::Camera { id, raise: false },
                 (None, None) => unreachable!("checked at deserialization"),
             },
+            CueActionDef::Dialogue(conversation) => ActionKind::Dialogue(conversation),
+            CueActionDef::Say(say) => ActionKind::Say(Box::new(say)),
+            CueActionDef::Quest(quest) => ActionKind::Quest(Box::new(quest)),
+            CueActionDef::Give(item) => ActionKind::Give(Box::new(item)),
+            CueActionDef::Take(item) => ActionKind::Take(Box::new(item)),
+            CueActionDef::Shop(id) => ActionKind::Shop(id),
+            CueActionDef::Travel(travel) => ActionKind::Travel(Box::new(travel)),
+            CueActionDef::Cutscene(id) => {
+                if !valid_tag(&id) {
+                    return Err(format!(
+                        "cutscene: `{id}` is not a `cutscenes` ID (`[a-z][a-z0-9_]*` segments joined by dots)"
+                    ));
+                }
+                ActionKind::Cutscene(id)
+            }
         };
         Ok(Self { kind })
     }
@@ -2034,9 +2372,14 @@ impl From<CueAction> for CueActionDef {
                 key,
                 place,
             }),
-            ActionKind::Effect { effect, target } => CueActionDef::Effect(EffectActionDef {
+            ActionKind::Effect {
+                effect,
+                target,
+                amount,
+            } => CueActionDef::Effect(EffectActionDef {
                 id: effect,
                 target: target.into(),
+                amount,
             }),
             ActionKind::Ability {
                 name,
@@ -2060,6 +2403,14 @@ impl From<CueAction> for CueActionDef {
                 raise: raise.then(|| id.clone()),
                 release: (!raise).then_some(id),
             }),
+            ActionKind::Dialogue(conversation) => CueActionDef::Dialogue(conversation),
+            ActionKind::Say(say) => CueActionDef::Say(*say),
+            ActionKind::Quest(quest) => CueActionDef::Quest(*quest),
+            ActionKind::Give(item) => CueActionDef::Give(*item),
+            ActionKind::Take(item) => CueActionDef::Take(*item),
+            ActionKind::Shop(id) => CueActionDef::Shop(id),
+            ActionKind::Travel(travel) => CueActionDef::Travel(*travel),
+            ActionKind::Cutscene(id) => CueActionDef::Cutscene(id),
         }
     }
 }
@@ -2481,6 +2832,7 @@ impl Default for CueEventNames {
                 (CULLED, false, false, false),
                 (ARRIVED, false, false, false),
                 (DEPARTED, false, false, false),
+                (INTERACTED, false, true, false),
             ]
             .into_iter()
             .map(|(name, amount, other, kinds)| EventInfo {
@@ -3285,8 +3637,8 @@ fn check_rule_list(rules: &CueRules, world: &World) -> Result<(), MissingAsset> 
 }
 
 /// The `world_cues` kind's check: each action one a cue with no subject
-/// runs, `prefab`, `roll`, `sound`, `shake`, a `label` with a font, and a
-/// `counter` or `flag` with `target: game`, and its IDs.
+/// runs, `prefab`, `roll`, `sound`, `shake`, a `label` with a font, a
+/// `counter` or `flag` with `target: game` and a `cutscene`, and its IDs.
 pub(crate) fn check_world_cue(cue: &WorldCueActions, world: &World) -> Result<(), MissingAsset> {
     for (i, action) in cue.0.iter().enumerate() {
         let at = format!("{i}.{}", action.name());
@@ -3297,6 +3649,7 @@ pub(crate) fn check_world_cue(cue: &WorldCueActions, world: &World) -> Result<()
             | ActionKind::Sound { .. }
             | ActionKind::Shake { .. }
             | ActionKind::Label(Some(_))
+            | ActionKind::Cutscene(_)
             | ActionKind::Counter {
                 target: Target::Game,
                 ..
@@ -3311,7 +3664,7 @@ pub(crate) fn check_world_cue(cue: &WorldCueActions, world: &World) -> Result<()
         if let Some(field) = refused {
             return Err(MissingAsset::new(
                 field,
-                "world cue action (prefab, roll, burst, sound, shake, a styled label, a game counter or flag)",
+                "world cue action (prefab, roll, burst, sound, shake, a styled label, a game counter or flag, a cutscene)",
                 action.name(),
             ));
         }
@@ -3355,7 +3708,7 @@ fn check_actions(
                     ));
                 }
             }
-            ActionKind::Effect { effect, target } => {
+            ActionKind::Effect { effect, target, .. } => {
                 effect.check(world, &at)?;
                 if *target == Target::Other && !event.other {
                     return Err(MissingAsset::new(
@@ -3391,6 +3744,56 @@ fn check_actions(
                 ));
             }
             ActionKind::Clip(clips) => check_clips(world, &at, clips)?,
+            ActionKind::Dialogue(conversation) => conversation.check(world, &at)?,
+            ActionKind::Shop(id) => {
+                check_shop_ref(world, &at, id)?;
+                if !event.other {
+                    return Err(MissingAsset::new(
+                        at,
+                        "cue event with an other entity, the customer",
+                        event.name,
+                    ));
+                }
+            }
+            ActionKind::Give(item) | ActionKind::Take(item) => {
+                check_base_ref(world, &format!("{at}.item"), &item.item)?;
+                if item.target == Target::Other && !event.other {
+                    return Err(MissingAsset::new(
+                        format!("{at}.target"),
+                        "cue event with an other entity",
+                        event.name,
+                    ));
+                }
+            }
+            ActionKind::Quest(quest) => {
+                let stage = match &quest.op {
+                    QuestOp::Stage(stage) => Some(stage.as_str()),
+                    _ => None,
+                };
+                check_quest_ref(world, &at, &quest.id, stage)?;
+                if quest.target == Target::Other && !event.other {
+                    return Err(MissingAsset::new(
+                        format!("{at}.target"),
+                        "cue event with an other entity",
+                        event.name,
+                    ));
+                }
+            }
+            ActionKind::Say(say) if say.other && !event.other => {
+                return Err(MissingAsset::new(
+                    format!("{at}.target"),
+                    "cue event with an other entity",
+                    event.name,
+                ));
+            }
+            ActionKind::Travel(travel) if travel.other && !event.other => {
+                return Err(MissingAsset::new(
+                    format!("{at}.who"),
+                    "cue event with an other entity, the traveller",
+                    event.name,
+                ));
+            }
+            ActionKind::Cutscene(id) => check_cutscene_ref(world, &at, id)?,
             ActionKind::PartLabel(part) => {
                 if let Some(ticks) = &part.ticks {
                     for (field, name) in ticks.kind.names() {
@@ -3423,6 +3826,262 @@ fn check_actions(
     Ok(())
 }
 
+/// The event name a story list's actions run on, in its checks and its
+/// traces.
+const STORY_LIST: &str = "story_list";
+/// The most lists one call of [`run_list`] runs, its own and those its
+/// actions start.
+pub(crate) const MAX_LISTS: usize = 64;
+
+/// The reactor the lists story items run at once use, apart from the cue
+/// system's, so a list runs outside the fixed step (redo 8.1). A World
+/// resource the first [`run_list`] inserts, out of the World while a list
+/// runs.
+#[derive(Default)]
+pub(crate) struct ListRunner(Reactor);
+
+/// One list waiting for the outermost [`run_list`] call.
+struct QueuedList {
+    actions: Vec<CueAction>,
+    subject: Option<Entity>,
+    other: Option<Entity>,
+    at: Vec2,
+    /// One more than the list whose action queued it.
+    depth: u8,
+    /// The subject's body site its `effect` actions land at (redo 8.9).
+    site: u8,
+}
+
+/// The lists a running list started, which the outermost call drains in
+/// order before it returns; a World resource that stays while the runner
+/// is out.
+#[derive(Default)]
+pub(crate) struct ListQueue {
+    lists: std::collections::VecDeque<QueuedList>,
+    /// Whether a call is running lists.
+    running: bool,
+    /// The running list's depth: 0 for a call's own.
+    depth: u8,
+    /// Whether the call bound has warned.
+    warned: bool,
+    /// The running list's site of its subject's body plan, by index, 0 for
+    /// none: where its `effect` actions on the subject land (redo 8.9).
+    site: u8,
+}
+
+/// How deep a story list may be for its `quest` actions to act: past it
+/// they are skipped and traced, so rewards that advance each other stop.
+pub(crate) const MAX_QUEST_DEPTH: u8 = 8;
+
+impl ListQueue {
+    /// The depth of the list running now: 0 for a call's own, or none.
+    pub(crate) fn depth(world: &World) -> u8 {
+        world
+            .get_resource::<ListQueue>()
+            .filter(|queue| queue.running)
+            .map_or(0, |queue| queue.depth)
+    }
+}
+
+/// Runs `actions` now, outside the cue system (redo 8.1): a conversation's
+/// node or choice, a quest's rewards. Each action takes the cue system's
+/// own path with `subject` as the subject (none: the actions that need one
+/// are skipped and traced), `other` as the other entity and `at` as the
+/// event's point, then the list finishes as the cue system's pass does,
+/// its despawns into the command buffer. Its sound intervals read the real
+/// clock, since a conversation holds the game's. A list an action starts
+/// while one runs waits in [`ListQueue`] and runs, in order, before the
+/// outermost call returns; one call runs at most [`MAX_LISTS`], dropping
+/// and tracing the rest and warning once.
+pub(crate) fn run_list(
+    world: &mut World,
+    actions: &[CueAction],
+    subject: Option<Entity>,
+    other: Option<Entity>,
+    at: Vec2,
+) {
+    run_list_at(world, actions, subject, other, at, 0);
+}
+
+/// [`run_list`] at the site numbered `site` of the subject's body plan, 0
+/// for none (redo 8.9): its `effect` actions on the subject request at the
+/// site, so a bandage used on a foot lands on the foot. A list it starts
+/// runs at the same site.
+pub(crate) fn run_list_at(
+    world: &mut World,
+    actions: &[CueAction],
+    subject: Option<Entity>,
+    other: Option<Entity>,
+    at: Vec2,
+    site: u8,
+) {
+    if actions.is_empty() {
+        return;
+    }
+    if !world.has_resource::<ListQueue>() {
+        world.insert_resource(ListQueue::default());
+    }
+    let queue = world.resource_mut::<ListQueue>();
+    if queue.running {
+        let depth = queue.depth.saturating_add(1);
+        let site = if site == 0 { queue.site } else { site };
+        queue.lists.push_back(QueuedList {
+            actions: actions.to_vec(),
+            subject,
+            other,
+            at,
+            depth,
+            site,
+        });
+        return;
+    }
+    queue.running = true;
+    queue.depth = 0;
+    queue.site = site;
+    let mut runner = world.remove_resource::<ListRunner>().unwrap_or_default();
+    runner.0.run_story_list(world, actions, subject, other, at);
+    let mut ran = 1;
+    loop {
+        let queue = world.resource_mut::<ListQueue>();
+        let Some(list) = queue.lists.pop_front() else {
+            break;
+        };
+        if ran == MAX_LISTS {
+            let dropped = 1 + queue.lists.len();
+            queue.lists.clear();
+            let warn = !std::mem::replace(&mut queue.warned, true);
+            if warn {
+                log::warn!(
+                    "story lists: one call ran {MAX_LISTS} lists; {dropped} more dropped, as each \
+                     past the bound is"
+                );
+            }
+            trace(world, list.subject.unwrap_or(Entity::PLACEHOLDER), || {
+                TraceKind::Skipped {
+                    event: STORY_LIST,
+                    action: "all",
+                    why: TOO_MANY_LISTS,
+                }
+            });
+            break;
+        }
+        queue.depth = list.depth;
+        queue.site = list.site;
+        runner
+            .0
+            .run_story_list(world, &list.actions, list.subject, list.other, list.at);
+        ran += 1;
+    }
+    let queue = world.resource_mut::<ListQueue>();
+    queue.running = false;
+    queue.depth = 0;
+    queue.site = 0;
+    world.insert_resource(runner);
+}
+
+/// Whether `action` acts on or from the subject, so a list with none skips
+/// it.
+fn needs_subject(action: &CueAction) -> bool {
+    matches!(
+        action.kind,
+        ActionKind::Counter {
+            target: Target::Subject,
+            ..
+        } | ActionKind::Flag {
+            target: Target::Subject,
+            ..
+        } | ActionKind::Despawn(Target::Subject)
+            | ActionKind::Squash(_)
+            | ActionKind::Flash
+            | ActionKind::Clip(_)
+            | ActionKind::Effect { .. }
+            | ActionKind::Ability { .. }
+            | ActionKind::Loop { .. }
+            | ActionKind::Stop { .. }
+            | ActionKind::Dialogue(_)
+            | ActionKind::Shop(_)
+    ) || matches!(&action.kind, ActionKind::Say(say) if !say.other)
+        || matches!(&action.kind, ActionKind::Travel(travel) if !travel.other)
+        || matches!(&action.kind, ActionKind::Quest(quest) if quest.target == Target::Subject)
+        || matches!(&action.kind, ActionKind::Give(item) | ActionKind::Take(item) if item.target == Target::Subject)
+}
+
+/// Whether a cutscene's skip runs `action` (8.1's third plan): a state
+/// action, `flag`, `counter`, `quest`, `give`, `take`, `effect`, `prefab`,
+/// `roll` or `despawn`; the presentation (`sound`, `say`, `shake`,
+/// `burst`, `flash`, `squash`, `clip`, `camera`) and the rest it drops.
+pub(crate) fn changes_state(action: &CueAction) -> bool {
+    matches!(
+        action.kind,
+        ActionKind::Flag { .. }
+            | ActionKind::Counter { .. }
+            | ActionKind::Quest(_)
+            | ActionKind::Give(_)
+            | ActionKind::Take(_)
+            | ActionKind::Effect { .. }
+            | ActionKind::Prefab { .. }
+            | ActionKind::Roll { .. }
+            | ActionKind::Despawn(_)
+    )
+}
+
+/// Checks a cutscene's `cue` list (8.1's third plan): no `travel`, then as
+/// [`check_list`] checks a story list with an other entity.
+pub(crate) fn check_cutscene_list(
+    world: &World,
+    field: &str,
+    actions: &[CueAction],
+) -> Result<(), MissingAsset> {
+    for (i, action) in actions.iter().enumerate() {
+        if matches!(action.kind, ActionKind::Travel(_)) {
+            return Err(MissingAsset::new(
+                format!("{field}.{i}.travel"),
+                "cutscene cue action (no ability, loop, stop, label or travel)",
+                "travel",
+            ));
+        }
+    }
+    check_list(world, field, actions, true)
+}
+
+/// Checks a list a story item runs at once, outside the cue system (redo
+/// 8.1): a conversation's node or choice, a quest's rewards. It refuses
+/// `ability`, whose cues ride an event a held clock drops, `loop` and
+/// `stop`, whose wants only the cue system's own pass keeps, and `label`,
+/// which needs an amount no list carries; then checks the rest as
+/// [`check_actions`] does for an event with no amount and, when `other`,
+/// another entity. `field` names the list.
+pub(crate) fn check_list(
+    world: &World,
+    field: &str,
+    actions: &[CueAction],
+    other: bool,
+) -> Result<(), MissingAsset> {
+    for (i, action) in actions.iter().enumerate() {
+        if matches!(
+            action.kind,
+            ActionKind::Ability { .. }
+                | ActionKind::Loop { .. }
+                | ActionKind::Stop { .. }
+                | ActionKind::Label(_)
+                | ActionKind::PartLabel(_)
+        ) {
+            return Err(MissingAsset::new(
+                format!("{field}.{i}.{}", action.name()),
+                "story list action (no ability, loop, stop or label)",
+                action.name(),
+            ));
+        }
+    }
+    let event = EventInfo {
+        name: STORY_LIST,
+        amount: false,
+        other,
+        kinds: false,
+    };
+    check_actions(world, field, event, actions)
+}
+
 /// The registered cue event `name`, else the [`MissingAsset`] at `field`.
 fn event_info(world: &World, field: &str, name: &str) -> Result<EventInfo, MissingAsset> {
     world
@@ -3453,7 +4112,8 @@ fn event_info(world: &World, field: &str, name: &str) -> Result<EventInfo, Missi
 /// system fills, no event queue, then the abilities' `ability_refused`,
 /// `ability_ready`, `ability_held` and `ability_released`, the caps'
 /// `culled` and the paths' `arrived` and `departed` from a list they fill,
-/// each pushed only when named, then each [`CuesOnEvent`] in build order,
+/// each pushed only when named, then [`Interacted`]
+/// (`interacted`), then each [`CuesOnEvent`] in build order,
 /// each queue in send order, and last the step's [`WorldCue`]s. It runs
 /// every
 /// occurrence's entity cues, then every occurrence's matching rules (rules
@@ -3687,6 +4347,24 @@ const LOOP_RAMP: f32 = 0.05;
 const GONE: &str = "the subject is gone";
 const DESPAWNING: &str = "the subject is despawning";
 const NO_OTHER: &str = "the event has no other entity, or it is gone";
+const TALKING: &str = "a conversation runs";
+const NO_CONVERSATION: &str = "no `dialogue` entry holds the ID";
+const NO_SUBJECT: &str = "the list runs with no subject";
+const TOO_MANY_LISTS: &str = "one call ran its 64 lists";
+const TOO_DEEP: &str = "a quest action 8 lists deep";
+const NO_QUEST: &str = "the quest changed nothing";
+/// Why a `give` left some out.
+const NO_ROOM: &str = "the bag had no room for all of them, or no inventory";
+/// Why a `take` took fewer.
+const TOO_FEW: &str = "the bag held fewer of them, or no inventory";
+/// Why a `shop` opened nothing.
+const NO_SHOP: &str = "a visit is open, or the shop is unknown";
+/// Why a `travel` asked nothing (8.1's third plan).
+const NO_TRAVEL: &str =
+    "a travel waits, a cutscene runs, or the traveller is gone or belongs to a room";
+/// Why a `cutscene` started nothing (8.1's third plan).
+const NO_CUTSCENE: &str =
+    "a cutscene runs, a travel waits, a room change loads, or no `cutscenes` entry holds the ID";
 const NO_AMOUNT: &str = "the event has no amount";
 const NO_COMMANDS: &str = "the World has no CommandBuffer";
 const NO_QUEUE: &str = "the World has no queue for it";
@@ -3729,6 +4407,7 @@ struct Reactor {
     effects_expired: EventCursor<EffectExpired>,
     abilities_used: EventCursor<AbilityUsed>,
     level_ups: EventCursor<LevelUp>,
+    interacted: EventCursor<Interacted>,
     occurrences: Vec<Occurrence>,
     /// The rules that match one occurrence, with their names.
     matched: Vec<(String, Arc<[CueAction]>)>,
@@ -3814,6 +4493,40 @@ struct OpenSum {
 const SUM_SLACK: f32 = 1e-4;
 
 impl Reactor {
+    /// Runs one story list as [`run_list`] describes: each action for an
+    /// occurrence of [`STORY_LIST`], then the list's despawns.
+    fn run_story_list(
+        &mut self,
+        world: &mut World,
+        actions: &[CueAction],
+        subject: Option<Entity>,
+        other: Option<Entity>,
+        at: Vec2,
+    ) {
+        self.clock = world.get_resource::<Time>().map_or(0.0, Time::real_elapsed);
+        let occurrence = Occurrence {
+            other,
+            ..Occurrence::new(STORY_LIST, subject.unwrap_or(Entity::PLACEHOLDER), at)
+        };
+        for action in actions {
+            if subject.is_none() && needs_subject(action) {
+                trace(world, Entity::PLACEHOLDER, || TraceKind::Skipped {
+                    event: STORY_LIST,
+                    action: action.name(),
+                    why: NO_SUBJECT,
+                });
+                continue;
+            }
+            self.apply(world, &occurrence, action, None);
+        }
+        for entity in self.despawns.drain(..) {
+            if let Some(commands) = world.get_resource_mut::<CommandBuffer>() {
+                despawn_recursive(commands, entity);
+            }
+            trace(world, entity, || TraceKind::Despawn { by: CUES });
+        }
+    }
+
     fn run(&mut self, world: &mut World) {
         follow_listener(world);
         self.react(world);
@@ -4380,6 +5093,95 @@ impl Reactor {
                 };
                 animator.play((**clips).clone());
             }
+            ActionKind::Dialogue(conversation) => {
+                let Some(listener) = target(Target::Other, world) else {
+                    return skip(world, NO_OTHER);
+                };
+                if talking(world) {
+                    return skip(world, TALKING);
+                }
+                let found = match conversation.as_inline() {
+                    Some(inline) => Some(("inline", inline.clone())),
+                    None => conversation.id().and_then(|id| {
+                        let data = world.get_resource::<DataRegistry>()?;
+                        Some((id, data.get::<Conversation>(id)?.clone()))
+                    }),
+                };
+                let Some((id, found)) = found else {
+                    return skip(world, NO_CONVERSATION);
+                };
+                start_talk(world, id.to_owned(), found, subject, listener);
+            }
+            ActionKind::Say(say) => {
+                let to = if say.other {
+                    Target::Other
+                } else {
+                    Target::Subject
+                };
+                let Some(speaker) = target(to, world) else {
+                    return skip(world, NO_OTHER);
+                };
+                bark(world, speaker, &say.style);
+            }
+            ActionKind::Quest(quest) => {
+                let holder = match quest.target {
+                    Target::Game => None,
+                    to => match target(to, world) {
+                        Some(entity) => Some(entity),
+                        None => return skip(world, NO_OTHER),
+                    },
+                };
+                if ListQueue::depth(world) >= MAX_QUEST_DEPTH {
+                    return skip(world, TOO_DEEP);
+                }
+                if !act(world, holder, &quest.id, &quest.op) {
+                    return skip(world, NO_QUEST);
+                }
+            }
+            ActionKind::Shop(id) => {
+                let Some(customer) = target(Target::Other, world) else {
+                    return skip(world, NO_OTHER);
+                };
+                if !open_shop(world, id, subject, customer) {
+                    return skip(world, NO_SHOP);
+                }
+            }
+            ActionKind::Travel(travel) => {
+                let to = if travel.other {
+                    Target::Other
+                } else {
+                    Target::Subject
+                };
+                let Some(who) = target(to, world) else {
+                    return skip(world, NO_OTHER);
+                };
+                if request_travel(world, who, &travel.to).is_err() {
+                    return skip(world, NO_TRAVEL);
+                }
+            }
+            ActionKind::Cutscene(id) => {
+                let from = (subject != Entity::PLACEHOLDER).then_some(subject);
+                let other = target(Target::Other, world);
+                if !play_cutscene(world, id, from, other) {
+                    return skip(world, NO_CUTSCENE);
+                }
+            }
+            ActionKind::Give(item) => {
+                let Some(holder) = target(item.target, world) else {
+                    return skip(world, NO_OTHER);
+                };
+                if give(world, holder, &item.item, item.count) < item.count {
+                    return skip(world, NO_ROOM);
+                }
+            }
+            ActionKind::Take(item) => {
+                let Some(holder) = target(item.target, world) else {
+                    return skip(world, NO_OTHER);
+                };
+                if take(world, holder, &item.item, item.count) < item.count {
+                    return skip(world, TOO_FEW);
+                }
+            }
             ActionKind::Label(Some(style)) => {
                 let Some(amount) = occurrence.amount else {
                     return skip(world, NO_AMOUNT);
@@ -4404,7 +5206,11 @@ impl Reactor {
                 };
                 self.part_label(world, occurrence, label, style, amount);
             }
-            ActionKind::Effect { effect, target: to } => {
+            ActionKind::Effect {
+                effect,
+                target: to,
+                amount,
+            } => {
                 let Some(entity) = target(*to, world) else {
                     return skip(world, NO_OTHER);
                 };
@@ -4416,6 +5222,18 @@ impl Reactor {
                 let mut request = EffectRequest::new(entity, effect.clone());
                 if let Some(source) = source {
                     request = request.with_source(source);
+                }
+                if *amount != 1.0 {
+                    request = request.with_amount(*amount);
+                }
+                // A story list run at a site puts the subject's effects there
+                // (redo 8.9).
+                if *to == Target::Subject
+                    && let Some(queue) = world.get_resource::<ListQueue>()
+                    && queue.running
+                    && queue.site != 0
+                {
+                    request = request.at_site_index(queue.site);
                 }
                 if !request.queue(world) {
                     return skip(world, NO_EFFECTS);
@@ -4801,6 +5619,7 @@ impl Reactor {
             effects_expired,
             abilities_used,
             level_ups,
+            interacted,
             occurrences,
             effect_ids,
             effect_count,
@@ -4956,6 +5775,12 @@ impl Reactor {
             }));
         }
         read_kit_cues(world, effect_ids, effect_count, occurrences);
+        if let Some(queue) = world.get_resource::<EventQueue<Interacted>>() {
+            occurrences.extend(interacted.read(queue).map(|event| Occurrence {
+                other: Some(event.interactor),
+                ..Occurrence::new(INTERACTED, event.interactable, event.position)
+            }));
+        }
         if let Some(mut sources) = world.remove_resource::<CueSources>() {
             for source in &mut sources.0 {
                 source.read(world, occurrences);
@@ -5201,8 +6026,117 @@ fn describe_cues(world: &mut World) {
                 FieldType::Shape("camera_action"),
                 "every camera rig whose `id` is the name raised, the latest raised winning a tie, or lowered; none holding it, a traced skip",
             ))
+            .field(FieldDescription::new(
+                "say",
+                FieldType::Shape("say_action"),
+                "a bark over the subject or the other, replacing its last, fading at its end; a text alone reads as `{ \"text\": .. }`; never in a world cue",
+            ))
+            .field(FieldDescription::new(
+                "quest",
+                FieldType::Shape("quest_action"),
+                "a quest started, advanced with its stage's rewards, failed or moved to a stage, at once; 8 story lists deep, a traced skip",
+            ))
+            .field(FieldDescription::new(
+                "give",
+                FieldType::Shape("item_action"),
+                "some of an item base given to a bag at once, stacked then into empty cells; what does not fit, a traced skip; never in a world cue",
+            ))
+            .field(FieldDescription::new(
+                "take",
+                FieldType::Shape("item_action"),
+                "some of an item base taken from a bag's cells at once, never a worn one; fewer held, a traced skip; never in a world cue",
+            ))
+            .field(FieldDescription::new(
+                "shop",
+                FieldType::Text,
+                "a `shops` entry's visit opened at once, the subject keeping it for the other; while one is open, a traced skip; never in a world cue",
+            ))
+            .field(FieldDescription::new(
+                "dialogue",
+                FieldType::Data(DIALOGUE),
+                "a conversation started at once, the subject speaking and the other listening; without an other or while a talk runs, a traced skip; never in a world cue",
+            ))
+            .field(FieldDescription::new(
+                "travel",
+                FieldType::Shape("travel_action"),
+                "a travel to `<room>.<place>` asked of the areas driver, which changes rooms behind a fade; a destination alone moves the other; while one waits, or for a traveller gone or a room's own, a traced skip; never in a world cue",
+            ))
+            .field(FieldDescription::new(
+                "cutscene",
+                FieldType::Text,
+                "a `cutscenes` ID started with the subject and the other; while one runs, a travel waits or a room change loads, a traced skip",
+            ))
             .sample(r#"{ "despawn": {} }"#)
             .roundtrip(round_trip::<CueActionDef>),
+        ComponentDescription::new(
+            "say_action",
+            "A bark: a line over an entity's centre, aged by the game clock.",
+        )
+        .field(FieldDescription::new(
+            "text",
+            FieldType::Text,
+            "1 to 2,000 characters",
+        ))
+        .field(
+            FieldDescription::new(
+                "seconds",
+                FieldType::F32 {
+                    min: Bound::Exclusive(0.0),
+                    max: Bound::Open,
+                },
+                "game seconds it shows, the last 0.2 fading",
+            )
+            .default("2.5"),
+        )
+        .field(
+            FieldDescription::new("font", FieldType::Text, "a face or family ID")
+                .default(r#""engine_mono""#),
+        )
+        .field(
+            FieldDescription::new(
+                "size",
+                FieldType::F32 {
+                    min: Bound::Exclusive(0.0),
+                    max: Bound::Open,
+                },
+                "in UI units",
+            )
+            .default("14.0"),
+        )
+        .field(
+            FieldDescription::new("color", FieldType::Color, "linear")
+                .default("[1.0, 1.0, 1.0, 1.0]"),
+        )
+        .field(
+            FieldDescription::new(
+                "offset",
+                FieldType::Vec2,
+                "its shift in UI units off the entity's centre, y down",
+            )
+            .default("[0.0, -16.0]"),
+        )
+        .field(target(&["self", "other"], "the subject or the other entity"))
+        .sample(r#"{ "text": "Fog's coming in." }"#)
+        .roundtrip(say_round_trip),
+        ComponentDescription::new(
+            "travel_action",
+            "A travel between rooms, which the umbrella's areas driver carries out behind a fade (8.1's third plan).",
+        )
+        .field(FieldDescription::new(
+            "to",
+            FieldType::Text,
+            "`<room>.<place>`, each `[a-z][a-z0-9_]*`; the room and the place are the driver's to find",
+        ))
+        .field(
+            FieldDescription::new(
+                "who",
+                FieldType::Enum(&["self", "other"]),
+                "the subject or the other entity, global or unsaved",
+            )
+            .default(r#""other""#),
+        )
+        .sample(r#"{ "to": "cellar.stairs" }"#)
+        .roundtrip(travel_round_trip),
         ComponentDescription::new("camera_action", "A camera rig raised or released by its ID.")
             .one_of()
             .field(FieldDescription::new(
@@ -5281,6 +6215,17 @@ fn describe_cues(world: &mut World) {
             "an `effects` entry or the effect in place; the load checks it",
         ))
         .field(target(&["self", "other"], "the subject or the other entity"))
+        .field(
+            FieldDescription::new(
+                "amount",
+                FieldType::F32 {
+                    min: Bound::Exclusive(0.0),
+                    max: Bound::Open,
+                },
+                "what a status's application builds by, before its status effect, 1 when left out: a fresh bandage's first dirt (redo 8.9)",
+            )
+            .default("null"),
+        )
         .sample(r#"{ "id": "burning" }"#)
         .roundtrip(round_trip::<EffectActionDef>),
         ComponentDescription::new(

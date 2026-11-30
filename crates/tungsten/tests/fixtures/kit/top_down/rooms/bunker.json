@@ -1,0 +1,52 @@
+{
+  "version": 1,
+  "cell": [
+    16,
+    16
+  ],
+  "size": [
+    10,
+    6
+  ],
+  "tileset": "td_rock",
+  "layers": [
+    {
+      "name": "walls",
+      "kind": "collision"
+    }
+  ],
+  "shapes": [
+    {
+      "id": "floor",
+      "rect": [
+        0,
+        5,
+        10,
+        1
+      ],
+      "tile": "rock",
+      "layers": [
+        "walls"
+      ]
+    }
+  ],
+  "objects": [
+    {
+      "id": "ladder_up",
+      "prefab": "ladder_up",
+      "at": [
+        1,
+        2
+      ]
+    }
+  ],
+  "places": [
+    {
+      "id": "landing",
+      "point": [
+        2,
+        2
+      ]
+    }
+  ]
+}

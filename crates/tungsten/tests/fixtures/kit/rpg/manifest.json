@@ -110,6 +110,57 @@
     },
     "vista": {
       "path": "prefabs/vista.json"
+    },
+    "keeper": {
+      "path": "prefabs/keeper.json"
+    },
+    "lamp_post": {
+      "path": "prefabs/lamp_post.json"
+    },
+    "night_warden": {
+      "path": "prefabs/night_warden.json"
+    },
+    "satchel_warden": {
+      "path": "prefabs/satchel_warden.json"
+    },
+    "flask_drop": {
+      "path": "prefabs/flask_drop.json"
+    },
+    "chandler": {
+      "path": "prefabs/chandler.json"
+    },
+    "pilgrim": {
+      "path": "prefabs/pilgrim.json"
+    },
+    "inn_hall": {
+      "path": "prefabs/inn_hall.json"
+    },
+    "inn_hearth": {
+      "path": "prefabs/inn_hearth.json"
+    },
+    "bramble_snare": {
+      "path": "prefabs/bramble_snare.json"
+    },
+    "hooded_lantern": {
+      "path": "prefabs/hooded_lantern.json"
+    },
+    "cellar_door": {
+      "path": "prefabs/cellar_door.json"
+    },
+    "yard_door": {
+      "path": "prefabs/yard_door.json"
+    },
+    "barrel": {
+      "path": "prefabs/barrel.json"
+    },
+    "ferryman": {
+      "path": "prefabs/ferryman.json"
+    },
+    "turn_lamp": {
+      "path": "prefabs/turn_lamp.json"
+    },
+    "turn_zone": {
+      "path": "prefabs/turn_zone.json"
     }
   },
   "data": {
@@ -132,6 +183,9 @@
     "curves": {
       "delver_xp": {
         "path": "data/curves/delver_xp.json"
+      },
+      "rpg_day": {
+        "path": "data/curves/rpg_day.json"
       }
     },
     "offers": {
@@ -162,11 +216,115 @@
     "effects": {
       "running": {
         "path": "data/effects/running.json"
+      },
+      "snare_cut": {
+        "path": "data/effects/snare_cut.json"
+      },
+      "bound_wound": {
+        "path": "data/effects/bound_wound.json"
+      },
+      "in_hall": {
+        "path": "data/effects/in_hall.json"
       }
     },
     "cue_rules": {
       "ward": {
         "path": "data/cue_rules/ward.json"
+      }
+    },
+    "speakers": {
+      "keeper": {
+        "path": "data/speakers/keeper.json"
+      },
+      "warden": {
+        "path": "data/speakers/warden.json"
+      }
+    },
+    "dialogue": {
+      "keeper.evening": {
+        "path": "data/dialogue/keeper_evening.json"
+      },
+      "keeper.lamp": {
+        "path": "data/dialogue/keeper_lamp.json"
+      }
+    },
+    "quests": {
+      "lamplight": {
+        "path": "data/quests/lamplight.json"
+      }
+    },
+    "item_bases": {
+      "oilskin_hood": {
+        "path": "data/item_bases/oilskin_hood.json"
+      },
+      "oil_flask": {
+        "path": "data/item_bases/oil_flask.json"
+      },
+      "brass_charm": {
+        "path": "data/item_bases/brass_charm.json"
+      },
+      "linen_wrap": {
+        "path": "data/item_bases/linen_wrap.json"
+      }
+    },
+    "affixes": {
+      "fine": {
+        "path": "data/affixes/fine.json"
+      }
+    },
+    "shops": {
+      "chandlery": {
+        "path": "data/shops/chandlery.json"
+      }
+    },
+    "stats": {
+      "sim": {
+        "path": "data/stats/sim.json"
+      }
+    },
+    "calendar": {
+      "default": {
+        "path": "data/calendar/default.json"
+      }
+    },
+    "weather": {
+      "vale": {
+        "path": "data/weather/vale.json"
+      }
+    },
+    "body_plans": {
+      "humanoid": {
+        "path": "data/body_plans/humanoid.json"
+      }
+    },
+    "damage_types": {
+      "thorns": {
+        "path": "data/damage_types/thorns.json"
+      }
+    },
+    "interactions": {
+      "snare_cuts_flesh": {
+        "path": "data/interactions/snare_cuts_flesh.json"
+      }
+    },
+    "world_cues": {
+      "vale_bell": {
+        "path": "data/world_cues/vale_bell.json"
+      }
+    },
+    "schedules": {
+      "ferryman": {
+        "path": "data/schedules/ferryman.json"
+      }
+    },
+    "residents": {
+      "vale": {
+        "path": "data/residents/vale.json"
+      }
+    },
+    "cutscenes": {
+      "keeper_turn": {
+        "path": "data/cutscenes/keeper_turn.json"
       }
     }
   },
@@ -179,6 +337,25 @@
     },
     "warden_throw": {
       "path": "animations/warden_throw.json"
+    }
+  },
+  "rooms": {
+    "yard": {
+      "path": "rooms/yard.json"
+    },
+    "cellar": {
+      "path": "rooms/cellar.json"
+    },
+    "quay": {
+      "path": "rooms/quay.json"
+    },
+    "inn": {
+      "path": "rooms/inn.json"
+    }
+  },
+  "tilesets": {
+    "rpg_stone": {
+      "path": "tilesets/rpg_stone.json"
     }
   }
 }

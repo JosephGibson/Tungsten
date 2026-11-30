@@ -1,0 +1,20 @@
+{
+  "period": 6,
+  "start": "gale",
+  "states": {
+    "gale": {
+      "lines": [
+        {
+          "stat": "temperature",
+          "modifier": {
+            "add": -3
+          }
+        }
+      ],
+      "wind": 12,
+      "next": {
+        "gale": 1
+      }
+    }
+  }
+}

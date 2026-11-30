@@ -3822,3 +3822,276 @@ mod centred_spawns {
         assert!(refused.is_err(), "a flash spawns nothing");
     }
 }
+
+#[test]
+fn give_and_take_run_from_a_cue_and_a_story_list() {
+    use crate::{Health, Inventory, ItemBase, KitPlugins, count_of, damage};
+    let mut world = World::new();
+    world.insert_resource(tungsten_core::Time::new());
+    world.insert_resource(tungsten_core::CommandBuffer::new());
+    world.insert_resource(crate::KitTrace::default());
+    let mut schedule = Schedule::new();
+    KitPlugins::set().build(&mut schedule, &mut world);
+    schedule.resolve().unwrap();
+    let flask: ItemBase =
+        serde_json::from_value(json!({ "name": "Oil Flask", "icon": "flask", "stack": 5 }))
+            .unwrap();
+    world
+        .resource_mut::<DataRegistry>()
+        .insert("oil_flask", flask);
+    let warden = world.spawn_with((
+        Inventory::new(2),
+        Health::new(10.0),
+        Cues::new().on("damaged", [CueAction::give("oil_flask", 2)]),
+    ));
+    damage(&mut world, warden, 1.0);
+    world
+        .resource_mut::<tungsten_core::Time>()
+        .advance_frame(1.0 / 60.0);
+    schedule.run_stage(tungsten_core::Stage::FixedUpdate, &mut world, |_, _| {});
+    world.flush_events();
+    assert_eq!(count_of(&world, warden, "oil_flask"), 2, "the cue gave two");
+    run_list(
+        &mut world,
+        &[CueAction::take("oil_flask", 1)],
+        Some(warden),
+        None,
+        Vec2::ZERO,
+    );
+    assert_eq!(
+        count_of(&world, warden, "oil_flask"),
+        1,
+        "the list took one, at the call"
+    );
+    let keeper = world.spawn_with((Inventory::new(1),));
+    run_list(
+        &mut world,
+        &[CueAction::give("oil_flask", 7).for_other()],
+        Some(warden),
+        Some(keeper),
+        Vec2::ZERO,
+    );
+    assert_eq!(
+        count_of(&world, keeper, "oil_flask"),
+        5,
+        "the other's bag, up to its room"
+    );
+    let skipped = world
+        .resource::<crate::KitTrace>()
+        .iter()
+        .filter(|entry| matches!(entry.kind, TraceKind::Skipped { why, .. } if why == NO_ROOM))
+        .count();
+    assert_eq!(skipped, 1, "what did not fit, a traced skip");
+    // The load checks the base and an other entity's presence.
+    let missing = check_list(&world, "do", &[CueAction::give("nets", 1)], false).unwrap_err();
+    assert_eq!(missing.field, "do.0.give.item");
+    let missing = check_list(
+        &world,
+        "do",
+        &[CueAction::take("oil_flask", 1).for_other()],
+        false,
+    )
+    .unwrap_err();
+    assert_eq!(missing.field, "do.0.take.target");
+    check_list(
+        &world,
+        "do",
+        &[CueAction::take("oil_flask", 1).for_other()],
+        true,
+    )
+    .unwrap();
+}
+
+#[test]
+fn a_world_cue_refuses_give_and_take() {
+    let (world, _) = rig();
+    for (value, field) in [
+        (json!([{ "give": { "item": "oil_flask" } }]), "0.give"),
+        (
+            json!([{ "shake": 0.2 }, { "take": { "item": "oil_flask", "count": 2 } }]),
+            "1.take",
+        ),
+    ] {
+        let cue: WorldCueActions = serde_json::from_value(value.clone()).unwrap();
+        let error = check_world_cue(&cue, &world).unwrap_err();
+        assert_eq!(error.field, field, "{value}");
+    }
+    let game: Result<CueAction, _> =
+        serde_json::from_value(json!({ "give": { "item": "oil_flask", "target": "game" } }));
+    assert!(
+        game.unwrap_err()
+            .to_string()
+            .contains("a bag is an entity's")
+    );
+}
+
+#[test]
+fn a_world_cue_refuses_the_shop_action() {
+    let (world, _) = rig();
+    for (value, field) in [
+        (json!([{ "shop": "chandlery" }]), "0.shop"),
+        (json!([{ "shake": 0.2 }, { "shop": "vendor" }]), "1.shop"),
+    ] {
+        let cue: WorldCueActions = serde_json::from_value(value.clone()).unwrap();
+        let error = check_world_cue(&cue, &world).unwrap_err();
+        assert_eq!(error.field, field, "{value}");
+    }
+}
+
+// 8.1's third plan: the travel action.
+
+/// The travels the trace saw skipped.
+fn travel_skips(world: &World) -> usize {
+    world
+        .resource::<crate::KitTrace>()
+        .iter()
+        .filter(|entry| matches!(entry.kind, TraceKind::Skipped { why, .. } if why == NO_TRAVEL))
+        .count()
+}
+
+#[test]
+fn the_travel_action_writes_one_request_for_its_traveller() {
+    use crate::story::travel::{Travel, TravelRequest};
+    let (mut world, _) = rig();
+    world.insert_resource(crate::KitTrace::default());
+    let door = world.spawn();
+    let walker = world.spawn();
+    // The data forms: a destination alone moves the other.
+    let alone: CueAction = serde_json::from_value(json!({ "travel": "cellar.stairs" })).unwrap();
+    assert_eq!(alone, CueAction::travel("cellar.stairs"));
+    let own: CueAction =
+        serde_json::from_value(json!({ "travel": { "to": "yard.door", "who": "self" } })).unwrap();
+    assert_eq!(
+        serde_json::to_value(&own).unwrap(),
+        json!({ "travel": { "to": "yard.door", "who": "self" } })
+    );
+    for bad in [
+        json!({ "travel": "cellar" }),
+        json!({ "travel": "Cellar.stairs" }),
+    ] {
+        assert!(
+            serde_json::from_value::<CueAction>(bad.clone()).is_err(),
+            "{bad}"
+        );
+    }
+    run_list(
+        &mut world,
+        std::slice::from_ref(&alone),
+        Some(door),
+        Some(walker),
+        Vec2::ZERO,
+    );
+    assert_eq!(
+        world.resource::<TravelRequest>().waiting(),
+        Some(&Travel {
+            who: walker,
+            room: "cellar".to_owned(),
+            place: "stairs".to_owned()
+        })
+    );
+    // One at a time: a second is a traced skip and the first stands.
+    run_list(&mut world, &[own], Some(door), Some(walker), Vec2::ZERO);
+    assert_eq!(travel_skips(&world), 1);
+    assert_eq!(
+        world.resource_mut::<TravelRequest>().take().unwrap().who,
+        walker
+    );
+    // `self` moves the subject.
+    let own: CueAction =
+        serde_json::from_value(json!({ "travel": { "to": "yard.door", "who": "self" } })).unwrap();
+    run_list(&mut world, &[own], Some(door), Some(walker), Vec2::ZERO);
+    assert_eq!(
+        world.resource::<TravelRequest>().waiting().unwrap().who,
+        door
+    );
+    // The load wants an other entity for a destination alone.
+    let missing = check_list(&world, "do", &[alone], false).unwrap_err();
+    assert_eq!(missing.field, "do.0.travel.who");
+}
+
+#[test]
+fn the_travel_action_is_refused_in_a_world_cue() {
+    let (world, _) = rig();
+    for (value, field) in [
+        (json!([{ "travel": "cellar.stairs" }]), "0.travel"),
+        (
+            json!([{ "shake": 0.2 }, { "travel": { "to": "yard.door", "who": "self" } }]),
+            "1.travel",
+        ),
+    ] {
+        let cue: WorldCueActions = serde_json::from_value(value.clone()).unwrap();
+        let error = check_world_cue(&cue, &world).unwrap_err();
+        assert_eq!(error.field, field, "{value}");
+    }
+}
+
+#[test]
+fn the_travel_action_refuses_a_traveller_its_room_owns() {
+    use crate::story::travel::{TravelError, TravelRequest, request_travel};
+    let (mut world, _) = rig();
+    world.insert_resource(crate::KitTrace::default());
+    let door = world.spawn();
+    let resident = world.spawn();
+    tungsten_core::save::name(&mut world, resident, Some("inn"), "inn.keeper").unwrap();
+    run_list(
+        &mut world,
+        &[CueAction::travel("cellar.stairs")],
+        Some(door),
+        Some(resident),
+        Vec2::ZERO,
+    );
+    assert_eq!(
+        travel_skips(&world),
+        1,
+        "the inn's own, which its unload despawns"
+    );
+    assert!(
+        world
+            .get_resource::<TravelRequest>()
+            .is_none_or(|request| request.waiting().is_none())
+    );
+    assert_eq!(
+        request_travel(&mut world, resident, "cellar.stairs"),
+        Err(TravelError::Owned {
+            room: "inn".to_owned()
+        })
+    );
+    // A global name may travel; a dead one may not.
+    let walker = world.spawn();
+    tungsten_core::save::name(&mut world, walker, None, "walker").unwrap();
+    assert_eq!(request_travel(&mut world, walker, "cellar.stairs"), Ok(()));
+    world.resource_mut::<TravelRequest>().take();
+    world.despawn(walker);
+    assert_eq!(
+        request_travel(&mut world, walker, "cellar.stairs"),
+        Err(TravelError::Gone)
+    );
+}
+
+// 8.1's third plan: the cutscene action.
+
+#[test]
+fn the_cutscene_action_names_an_entry_and_plays_in_a_world_cue() {
+    use crate::story::cutscene::{Cutscene, CutscenePlugin};
+    let (mut world, mut schedule) = rig();
+    CutscenePlugin.build(&mut schedule, &mut world);
+    let action: CueAction = serde_json::from_value(json!({ "cutscene": "keeper_turn" })).unwrap();
+    assert_eq!(action, CueAction::cutscene("keeper_turn"));
+    assert!(serde_json::from_value::<CueAction>(json!({ "cutscene": "Keeper" })).is_err());
+    let cue: WorldCueActions =
+        serde_json::from_value(json!([{ "cutscene": "keeper_turn" }])).unwrap();
+    let error = check_world_cue(&cue, &world).unwrap_err();
+    assert_eq!(
+        (error.field.as_str(), error.kind, error.id.as_str()),
+        ("0.cutscene", "cutscene", "keeper_turn"),
+        "an unknown entry"
+    );
+    let turn: Cutscene = serde_json::from_value(json!({ "steps": [{ "wait": 1 }] })).unwrap();
+    world
+        .resource_mut::<DataRegistry>()
+        .insert("keeper_turn", turn);
+    assert!(
+        check_world_cue(&cue, &world).is_ok(),
+        "a world cue may start one"
+    );
+}

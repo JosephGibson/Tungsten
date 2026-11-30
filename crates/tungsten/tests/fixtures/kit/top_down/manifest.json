@@ -224,12 +224,54 @@
     },
     "flashing_ogre": {
       "path": "prefabs/flashing_ogre.json"
+    },
+    "notice": {
+      "path": "prefabs/notice.json"
+    },
+    "reader": {
+      "path": "prefabs/reader.json"
+    },
+    "scavenger": {
+      "path": "prefabs/scavenger.json"
+    },
+    "glass_shards": {
+      "path": "prefabs/glass_shards.json"
+    },
+    "lean_to": {
+      "path": "prefabs/lean_to.json"
+    },
+    "ember_stove": {
+      "path": "prefabs/ember_stove.json"
+    },
+    "searchlight": {
+      "path": "prefabs/searchlight.json"
+    },
+    "hatch": {
+      "path": "prefabs/hatch.json"
+    },
+    "ladder_up": {
+      "path": "prefabs/ladder_up.json"
+    },
+    "scout": {
+      "path": "prefabs/scout.json"
+    },
+    "gate": {
+      "path": "prefabs/gate.json"
+    },
+    "gate_lever": {
+      "path": "prefabs/gate_lever.json"
+    },
+    "porter": {
+      "path": "prefabs/porter.json"
     }
   },
   "data": {
     "world_cues": {
       "thunder": {
         "path": "data/world_cues/thunder.json"
+      },
+      "wastes_dawn": {
+        "path": "data/world_cues/wastes_dawn.json"
       }
     },
     "tags": {
@@ -246,6 +288,9 @@
     "stats": {
       "game": {
         "path": "data/stats.json"
+      },
+      "sim": {
+        "path": "data/stats/sim.json"
       }
     },
     "cue_rules": {
@@ -341,6 +386,18 @@
       },
       "burn_build": {
         "path": "data/effects/burn_build.json"
+      },
+      "shard_cut": {
+        "path": "data/effects/shard_cut.json"
+      },
+      "bleeding": {
+        "path": "data/effects/bleeding.json"
+      },
+      "resting": {
+        "path": "data/effects/resting.json"
+      },
+      "sheltered": {
+        "path": "data/effects/sheltered.json"
       }
     },
     "curves": {
@@ -349,6 +406,12 @@
       },
       "hero_xp": {
         "path": "data/curves/hero_xp.json"
+      },
+      "wastes_day": {
+        "path": "data/curves/wastes_day.json"
+      },
+      "limp_speed": {
+        "path": "data/curves/limp_speed.json"
       }
     },
     "abilities": {
@@ -406,6 +469,54 @@
       },
       "poison": {
         "path": "data/interactions/poison.json"
+      },
+      "shards_cut_flesh": {
+        "path": "data/interactions/shards_cut_flesh.json"
+      }
+    },
+    "speakers": {
+      "notice": {
+        "path": "data/speakers/notice.json"
+      }
+    },
+    "dialogue": {
+      "notice_board": {
+        "path": "data/dialogue/notice_board.json"
+      }
+    },
+    "quests": {
+      "errand": {
+        "path": "data/quests/errand.json"
+      }
+    },
+    "calendar": {
+      "default": {
+        "path": "data/calendar/default.json"
+      }
+    },
+    "weather": {
+      "wastes": {
+        "path": "data/weather/wastes.json"
+      }
+    },
+    "body_plans": {
+      "humanoid": {
+        "path": "data/body_plans/humanoid.json"
+      }
+    },
+    "schedules": {
+      "scout": {
+        "path": "data/schedules/scout.json"
+      }
+    },
+    "residents": {
+      "wastes": {
+        "path": "data/residents/wastes.json"
+      }
+    },
+    "cutscenes": {
+      "gate_opens": {
+        "path": "data/cutscenes/gate_opens.json"
       }
     }
   },
@@ -502,6 +613,22 @@
   "particles": {
     "kill_flash": {
       "path": "particles/kill_flash.json"
+    }
+  },
+  "rooms": {
+    "ridge": {
+      "path": "rooms/ridge.json"
+    },
+    "bunker": {
+      "path": "rooms/bunker.json"
+    },
+    "tower": {
+      "path": "rooms/tower.json"
+    }
+  },
+  "tilesets": {
+    "td_rock": {
+      "path": "tilesets/td_rock.json"
     }
   }
 }

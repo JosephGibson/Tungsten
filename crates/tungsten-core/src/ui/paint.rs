@@ -398,6 +398,12 @@ pub struct PaintList {
     /// The vertices [`PaintCommand::Mesh`] commands index, in physical
     /// pixels (M57).
     pub vertices: Vec<UiVertex>,
+    /// The text nodes that show only their first characters, each its base
+    /// ID and its count (redo 8.1); empty unless a label reveals.
+    /// [`UiReveals::write`](super::UiReveals::write) fills it after a paint,
+    /// and a command finds its count by its node's base, so a label's
+    /// outline and shadow copies reveal with it.
+    pub reveals: Vec<(TextNodeId, u32)>,
 }
 
 impl Default for PaintList {
@@ -408,17 +414,30 @@ impl Default for PaintList {
             clips: Vec::new(),
             commands: Vec::new(),
             vertices: Vec::new(),
+            reveals: Vec::new(),
         }
     }
 }
 
 impl PaintList {
-    /// Drops the clips, commands and vertices, keeping their capacity and
-    /// the scale.
+    /// Drops the clips, commands, vertices and reveals, keeping their
+    /// capacity and the scale.
     pub fn clear(&mut self) {
         self.clips.clear();
         self.commands.clear();
         self.vertices.clear();
+        self.reveals.clear();
+    }
+
+    /// The count of characters `node`'s command shows, by its base ID;
+    /// `None` when it shows every one.
+    #[must_use]
+    pub fn reveal_of(&self, node: TextNodeId) -> Option<u32> {
+        let base = node.base();
+        self.reveals
+            .iter()
+            .find(|&&(id, _)| id == base)
+            .map(|&(_, count)| count)
     }
 
     /// The vertices a [`PaintCommand::Mesh`] draws; empty for any other
@@ -1065,6 +1084,35 @@ impl UiTree {
             }
             WidgetKind::Mesh => {
                 push_mesh(out, &node.mesh, rect, transform, unit, alpha, clip);
+            }
+            WidgetKind::TextField => {
+                // The caret, while it holds focus: a 1-unit bar the line's
+                // height, after the value before it, in the text's colour
+                // (redo 8.1). No blink.
+                if self.focused() == Some(id)
+                    && let Some(Control::Field(field)) = &node.control
+                    && let Some(label) = node.children.first().and_then(|&child| self.node(child))
+                    && let Some(label_rect) = label.content.or(label.rect)
+                {
+                    let line = label
+                        .resolved
+                        .as_ref()
+                        .map_or(resolved.text.line_height, |style| style.text.line_height);
+                    let x = label_rect.min.x + field.caret_x;
+                    let caret = Rect::new(
+                        Vec2::new(x, label_rect.min.y),
+                        Vec2::new(x + 1.0, label_rect.min.y + line),
+                    );
+                    push_box(
+                        out,
+                        paint_rect(caret),
+                        faded(resolved.text.color, alpha),
+                        TRANSPARENT,
+                        0.0,
+                        0.0,
+                        clip,
+                    );
+                }
             }
             WidgetKind::Panel | WidgetKind::Button => {}
         }

@@ -509,6 +509,9 @@ pub struct DamagedPart {
     pub status_effect: f32,
     /// How many chemistry reactions led to the hit, from 0.
     pub depth: u8,
+    /// The site of the target's body plan the hit landed at, by index, 0
+    /// for none (redo 8.9): chemistry's entry keys it.
+    pub(crate) site: u8,
 }
 
 impl DamagedPart {
@@ -528,7 +531,16 @@ impl DamagedPart {
             dot_base: amount,
             status_effect: 1.0,
             depth: 0,
+            site: 0,
         }
+    }
+
+    /// The event, landing at the site numbered `site` of the target's body
+    /// plan (redo 8.9).
+    #[must_use]
+    pub(crate) fn with_site(mut self, site: u8) -> Self {
+        self.site = site;
+        self
     }
 
     /// The event, its damage-over-time base `dot_base`.

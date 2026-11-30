@@ -59,7 +59,9 @@ fn restore(harness: &mut Harness, saved: &WorldSave) {
 #[test]
 fn every_described_kit_component_is_saved_or_named_unsaved() {
     let mut world = World::new();
-    KitPlugins::set().build(&mut Schedule::new(), &mut world);
+    let mut schedule = Schedule::new();
+    KitPlugins::set().build(&mut schedule, &mut world);
+    crate::kit::sim::SimPlugins::set().build(&mut schedule, &mut world);
     let described: BTreeSet<&str> = world
         .resource::<KitDescriptions>()
         .iter()

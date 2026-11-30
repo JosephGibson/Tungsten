@@ -1,0 +1,17 @@
+{
+  "name": "Linen Wrap",
+  "icon": "oil_flask",
+  "tags": [
+    "item"
+  ],
+  "stack": 5,
+  "price": 2,
+  "use": [
+    {
+      "effect": {
+        "id": "bound_wound",
+        "amount": 0.01
+      }
+    }
+  ]
+}

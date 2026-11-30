@@ -34,7 +34,14 @@
 //! credited to its brawler, a stone bolt ending at a rolling ball, and a
 //! crystal on a dynamic body drawn in by the ranger's magnet; 7.13c's foes
 //! and cues' ogre, whose kill's key burst takes a full budget's oldest
-//! cosmetic slot.
+//! cosmetic slot; 8.1's reader, who takes the nearer of two notices, and
+//! the notice board's conversation, read and its errand taken, and its
+//! bark; the reader's pelt errand, paid once its count reaches three.
+//! 8.1's third plan, the sim's: a scavenger whose foot the glass cuts
+//! through chemistry, limping by its `moving`, and one who sleeps out a
+//! cold night under a lean-to warmed by its stove, to a skip's `wake`.
+//! 8.1's third plan's cutscene: a lever's gate opening, the camera panned
+//! to it and handed back to the porter by its rig's blend.
 
 use glam::Vec2;
 use tungsten_core::physics::{Collider, Position, PrevPosition, RigidBodyBundle, Velocity};
@@ -48,14 +55,15 @@ use super::{
     DTS, body_at, drawn_at, frames_for, overlap_reversed, point_of, recipe, spawn, tagged,
     teleport, traced_steps,
 };
+use crate::kit::sim::{Body, SimClock, SimState, SkipReason, skip, space_of};
 use crate::kit::{
-    Abilities, Aim, CharacterAnimator, ContactDamage, ContactTouch, Conversion, CooldownElapsed,
-    Counters, DamagePart, DamageRequest, Damaged, DamagedPart, EffectInstance, EffectRequest,
-    Effects, Facing, Health, Hit, HitFlash, HitShape, Hitbox, Hurtbox, KitPlugins, KitRng,
-    Knockback, LabelStyle, Level, Line, LinearMotion, Modifier, Penetration, Phase,
-    ProjectileExpired, Read, Shield, Source, StateMachine, StateMachinePlugin, Stats, Steering,
-    Struck, TagFilter, TagSet, Tags, TopDownMover, TraceKind, WorldSource, WorldSources,
-    ZoneEntered, damage, float_label, knock_back,
+    Abilities, Aim, CharacterAnimator, ContactDamage, ContactTouch, Conversation, Conversion,
+    CooldownElapsed, Counters, DamagePart, DamageRequest, Damaged, DamagedPart, Dialogue,
+    EffectInstance, EffectRequest, Effects, Facing, Health, Hit, HitFlash, HitShape, Hitbox,
+    Hurtbox, Interactor, KitPlugins, KitRng, Knockback, LabelStyle, Level, Line, LinearMotion,
+    Modifier, Penetration, Phase, ProjectileExpired, Read, Shield, Source, Speaker, StateMachine,
+    StateMachinePlugin, Stats, Steering, Struck, TagFilter, TagSet, Tags, TopDownMover, TraceKind,
+    WorldSource, WorldSources, ZoneEntered, damage, float_label, knock_back,
 };
 use crate::testing::Harness;
 use tungsten_core::PluginSet;
@@ -3678,5 +3686,544 @@ fn a_kill_past_a_full_budget_takes_the_oldest_cosmetic_slot() {
             .filter(|burst| burst.counted)
             .count();
         assert_eq!(counted, 2, "dt {dt}: the budget's two");
+    }
+}
+
+#[test]
+fn a_reader_takes_the_nearer_of_two_notices() {
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let reader = spawn(&mut harness, "reader", [100.0, 100.0]);
+        let far = spawn(&mut harness, "notice", [150.0, 100.0]);
+        let near = spawn(&mut harness, "notice", [100.0, 70.0]);
+        let focus = |harness: &Harness| harness.world().get::<Interactor>(reader).unwrap().focus();
+        harness.step(1);
+        assert_eq!(
+            focus(&harness),
+            Some(near),
+            "dt {dt}: 30 px against 50, each within 48 + 8"
+        );
+        harness.tap_action("interact");
+        assert_eq!(
+            traced_steps(&harness, near, "interacted").len(),
+            1,
+            "dt {dt}"
+        );
+        assert!(
+            traced_steps(&harness, far, "interacted").is_empty(),
+            "dt {dt}"
+        );
+
+        teleport(&mut harness, reader, Vec2::new(140.0, 100.0));
+        harness.step(1);
+        assert_eq!(
+            focus(&harness),
+            Some(far),
+            "dt {dt}: the far one now nearer"
+        );
+    }
+}
+
+#[test]
+fn the_notice_boards_conversation_loads() {
+    let harness = recipe(GENRE, KitPlugins::set(), DTS[0]);
+    let data = harness.world().resource::<tungsten_core::DataRegistry>();
+    let board = data.get::<Conversation>("notice_board").unwrap();
+    assert_eq!((board.speaker(), board.start()), ("notice", "read"));
+    assert_eq!(
+        board.node_names().collect::<Vec<_>>(),
+        ["read", "signed", "taken"]
+    );
+    assert_eq!(data.get::<Speaker>("notice").unwrap().pace(), 60.0);
+}
+
+#[test]
+fn reading_the_notice_and_choosing_sets_its_flag() {
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let reader = spawn(&mut harness, "reader", [100.0, 100.0]);
+        let notice = spawn(&mut harness, "notice", [100.0, 70.0]);
+        harness.step(1);
+        harness.tap_action("interact");
+        let world = harness.world_mut();
+        let text = |world: &World| {
+            let talk = world.resource::<Dialogue>().current()?;
+            Some(talk.line()?.text().to_owned())
+        };
+        let talk = world
+            .resource::<Dialogue>()
+            .current()
+            .expect("the cue started it");
+        assert_eq!(
+            (talk.speaker(), talk.listener()),
+            (notice, reader),
+            "dt {dt}"
+        );
+        assert_eq!(text(world).as_deref(), Some("Wanted: three wolf pelts."));
+        assert!(Dialogue::advance(world));
+        let offered: Vec<(usize, String)> = world
+            .resource::<Dialogue>()
+            .current()
+            .unwrap()
+            .choices()
+            .map(|(index, text)| (index, text.to_owned()))
+            .collect();
+        assert_eq!(
+            offered,
+            [(0, "Take the errand.".into()), (1, "Leave it.".into())]
+        );
+        assert!(Dialogue::choose(world, 0));
+        assert!(
+            world
+                .get::<crate::kit::Flags>(reader)
+                .unwrap()
+                .has("errand.taken"),
+            "dt {dt}"
+        );
+        assert_eq!(
+            text(world).as_deref(),
+            Some("Your name is on the board."),
+            "the branch"
+        );
+        assert!(Dialogue::advance(world));
+        assert!(world.resource::<Dialogue>().current().is_none());
+    }
+}
+
+#[test]
+fn a_read_notice_barks_once() {
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        spawn(&mut harness, "reader", [100.0, 100.0]);
+        let notice = spawn(&mut harness, "notice", [100.0, 70.0]);
+        harness.step(1);
+        harness.tap_action("interact");
+        let barks = harness.world().resource::<crate::kit::Barks>();
+        assert_eq!(
+            (barks.len(), barks.text_of(notice)),
+            (1, Some("Read me twice.")),
+            "dt {dt}"
+        );
+        crate::kit::Dialogue::end(harness.world_mut());
+        harness.tap_action("interact");
+        assert_eq!(
+            harness.world().resource::<crate::kit::Barks>().len(),
+            1,
+            "dt {dt}: the second read replaces the first"
+        );
+    }
+}
+
+#[test]
+fn an_errand_pays_once_its_count_reaches_three() {
+    use crate::kit::{QuestStatus, Quests};
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let reader = spawn(&mut harness, "reader", [100.0, 100.0]);
+        let errand = |harness: &Harness| {
+            harness
+                .world()
+                .get::<Quests>(reader)
+                .unwrap()
+                .get("errand")
+                .unwrap()
+                .status()
+        };
+        let coins = |harness: &Harness| {
+            harness
+                .world()
+                .get::<Counters>(reader)
+                .map_or(0, |counters| counters.get("coins"))
+        };
+        harness
+            .world_mut()
+            .insert(reader, Counters::new().with("pelts", 2));
+        harness.step(2);
+        assert_eq!(
+            (errand(&harness), coins(&harness)),
+            (QuestStatus::Active, 0),
+            "dt {dt}"
+        );
+        harness
+            .world_mut()
+            .get_mut::<Counters>(reader)
+            .unwrap()
+            .add("pelts", 1);
+        harness.step(1);
+        assert_eq!(
+            (errand(&harness), coins(&harness)),
+            (QuestStatus::Done, 10),
+            "dt {dt}"
+        );
+        harness.step(3);
+        assert_eq!(coins(&harness), 10, "dt {dt}: paid once");
+    }
+}
+
+// 8.1's third plan: the sim set's recipes (redo 8.9's first part).
+
+/// World milliseconds in a world hour.
+const HOUR: u64 = 3_600_000;
+
+/// The sim clock's world time now.
+fn sim_now(harness: &Harness) -> u64 {
+    harness.world().resource::<SimClock>().now()
+}
+
+/// `entity`'s `stat` at world time now, by its span.
+fn sim_value(harness: &Harness, entity: Entity, stat: &str) -> f64 {
+    harness
+        .world()
+        .get::<SimState>(entity)
+        .unwrap()
+        .value(stat, sim_now(harness))
+        .unwrap_or_else(|| panic!("no {stat}"))
+}
+
+/// The site of `entity`'s instance of the effect `id`.
+fn site_of(harness: &Harness, entity: Entity, id: &str) -> Option<String> {
+    let world = harness.world();
+    let serial = world
+        .get::<Effects>(entity)?
+        .instances()
+        .find(|instance| instance.effect().id() == Some(id))
+        .map(EffectInstance::serial)?;
+    world
+        .get::<Body>(entity)?
+        .site_of(serial)
+        .map(str::to_owned)
+}
+
+#[test]
+fn a_scavenger_cut_by_glass_limps() {
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let hale = spawn(&mut harness, "scavenger", [0.0, 200.0]);
+        spawn(&mut harness, "glass_shards", [0.0, 0.0]);
+        let scavenger = spawn(&mut harness, "scavenger", [4.0, 0.0]);
+        harness.step(2);
+        // The glass's slash at the left foot: chemistry's cut and bleeding
+        // there, the cut impairing the foot by half while it lasts.
+        for id in ["shard_cut", "bleeding"] {
+            assert_eq!(
+                site_of(&harness, scavenger, id).as_deref(),
+                Some("foot.left"),
+                "dt {dt}: {id}"
+            );
+        }
+        let speed = |entity| {
+            harness
+                .world()
+                .get::<Stats>(entity)
+                .unwrap()
+                .get("move_speed")
+        };
+        // `moving` 1 − 0.25 × 0.5 = 0.875, and `limp_speed` takes
+        // 0.75 × 0.125 of the speed off: 120 × 0.906 25.
+        let world = harness.world();
+        assert_eq!(
+            world.get::<Stats>(scavenger).unwrap().get("moving"),
+            Some(0.875)
+        );
+        let limping = speed(scavenger).unwrap();
+        assert!((limping - 108.75).abs() < 1e-3, "dt {dt}: {limping}");
+        assert_eq!(speed(hale), Some(120.0), "dt {dt}");
+        let from = (body_at(&harness, hale), body_at(&harness, scavenger));
+        harness.press_action("move_right");
+        harness.step(frames_for(0.5, dt));
+        let hale_went = body_at(&harness, hale).x - from.0.x;
+        let went = body_at(&harness, scavenger).x - from.1.x;
+        assert!(
+            went < hale_went - 1.5 && went > hale_went * 0.85,
+            "dt {dt}: limped {went} against {hale_went}"
+        );
+    }
+}
+
+#[test]
+fn a_scavenger_sleeps_out_a_cold_night_by_a_skip() {
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let lean_to = spawn(&mut harness, "lean_to", [0.0, 0.0]);
+        spawn(&mut harness, "ember_stove", [80.0, 32.0]);
+        let sheltered = spawn(&mut harness, "scavenger", [40.0, 32.0]);
+        let exposed = spawn(&mut harness, "scavenger", [-200.0, 32.0]);
+        harness.step(2);
+        let world = harness.world();
+        assert_eq!(space_of(world, sheltered), Some(lean_to), "dt {dt}");
+        assert!(
+            world
+                .get::<Tags>(sheltered)
+                .unwrap()
+                .has("status.sheltered")
+        );
+        assert_ne!(space_of(world, exposed), Some(lean_to), "dt {dt}");
+        // Both lie down to rest; rest comes only under the lean-to.
+        let rested_from = sim_now(&harness);
+        for holder in [sheltered, exposed] {
+            EffectRequest::new(holder, DataRef::by_id("resting")).apply(harness.world_mut());
+        }
+        harness.step(2);
+        let felt = |entity| sim_value(&harness, entity, "felt");
+        assert!(
+            felt(sheltered) > felt(exposed) + 1.0,
+            "dt {dt}: the lean-to {} against the gale's {}",
+            felt(sheltered),
+            felt(exposed)
+        );
+        // A skip to the morning ends at the sheltered one's `wake`: rest
+        // from 0.2 to 1 at 0.2 a world hour, four hours on.
+        let skipped = skip(
+            harness.world_mut(),
+            rested_from + 12 * HOUR,
+            &[sheltered, exposed],
+        )
+        .unwrap();
+        assert_eq!(skipped.reason, SkipReason::Wake(sheltered), "dt {dt}");
+        let slept = skipped.reached - rested_from;
+        assert!(
+            slept.abs_diff(4 * HOUR) <= 2 * 60_000,
+            "dt {dt}: woke after {slept} ms"
+        );
+        let world = harness.world();
+        assert!(world.get::<Tags>(sheltered).unwrap().has("rested"));
+        assert!(!world.get::<Tags>(exposed).unwrap().has("rested"));
+        assert!((sim_value(&harness, exposed, "rest") - 0.2).abs() < 1e-6);
+    }
+}
+
+/// 8.1's third plan: a searchlight's cone follows its entity's rotation,
+/// set here with no oscillator: the lit point 100 px along it, nothing a
+/// quarter turn off.
+#[test]
+fn a_searchlight_turns_by_its_rotation() {
+    use tungsten_core::lighting::light_level;
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let light = spawn(&mut harness, "searchlight", [0.0, 0.0]);
+        for step in 0..8 {
+            let rotation = step as f32 * std::f32::consts::FRAC_PI_4;
+            harness
+                .world_mut()
+                .get_mut::<Transform>(light)
+                .unwrap()
+                .rotation = rotation;
+            harness.step(1);
+            let at = drawn_at(&harness, light);
+            let along = |turn: f32| at + Vec2::from_angle(rotation + turn) * 100.0;
+            let world = harness.world();
+            assert!(light_level(world, along(0.0)) > 0.0, "dt {dt}: {rotation}");
+            for off in [std::f32::consts::FRAC_PI_2, -std::f32::consts::FRAC_PI_2] {
+                assert_eq!(
+                    light_level(world, along(off)),
+                    0.0,
+                    "dt {dt}: {rotation} {off}"
+                );
+            }
+        }
+    }
+}
+
+/// What the areas driver gives each room's entities in the travel recipe.
+#[derive(Debug, Clone, Copy)]
+struct InRoom;
+
+/// 8.1's third plan: the ridge's hatch, on `interacted`, drops the scout
+/// (the fixture's reader) into the bunker's landing behind the areas
+/// driver's change, and the ladder brings it back up to the hatch's rect,
+/// landing at its centre.
+#[test]
+fn a_hatch_drops_the_scout_into_the_bunker() {
+    use crate::areas::{AreaChanged, Areas, AreasPlugin, changing, start};
+    for dt in DTS {
+        let mut harness = recipe(
+            GENRE,
+            KitPlugins::set().with(
+                AreasPlugin::new((InRoom,))
+                    .fade(0.0, 0.0, [0.0, 0.0, 0.0, 1.0])
+                    .slice_objects(8),
+            ),
+            dt,
+        );
+        start(harness.world_mut(), "ridge").unwrap();
+        let scout = spawn(&mut harness, "reader", [72.0, 40.0]);
+        let mut changes = Vec::new();
+        for leg in ["bunker", "ridge"] {
+            harness.step(1);
+            harness.tap_action("interact");
+            for _ in 0..60 {
+                harness.step(1);
+                changes.extend(harness.events::<AreaChanged>().cloned());
+                if !changing(harness.world()) {
+                    break;
+                }
+            }
+            assert_eq!(
+                harness.world().resource::<Areas>().current(),
+                Some(leg),
+                "dt {dt}"
+            );
+        }
+        // The landing's point, then the hatch's rect's centre.
+        assert_eq!(drawn_at(&harness, scout), Vec2::new(80.0, 56.0), "dt {dt}");
+        harness.step(1);
+        changes.extend(harness.events::<AreaChanged>().cloned());
+        assert_eq!(
+            changes,
+            [
+                AreaChanged {
+                    from: Some("ridge".to_owned()),
+                    to: "bunker".to_owned()
+                },
+                AreaChanged {
+                    from: Some("bunker".to_owned()),
+                    to: "ridge".to_owned()
+                }
+            ],
+            "dt {dt}"
+        );
+    }
+}
+
+/// 8.1's third plan: dawn in the wastes, a phase whose world cue clears
+/// the game's `night` flag, a skip to the morning landing in it.
+#[test]
+fn dawn_in_the_wastes_clears_the_night_flag() {
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        harness.step(1);
+        harness
+            .world_mut()
+            .resource_mut::<crate::kit::Flags>()
+            .set("night", true);
+        let now = sim_now(&harness);
+        // 21:00 to 05:50, then the steps across 06:00.
+        skip(harness.world_mut(), now + 8 * HOUR + 50 * 60_000, &[]).unwrap();
+        harness.step(2);
+        assert!(
+            harness.world().resource::<crate::kit::Flags>().has("night"),
+            "dt {dt}: still night at 05:5x"
+        );
+        while sim_now(&harness) < now + 9 * HOUR + 5 * 60_000 {
+            harness.step(1);
+        }
+        assert!(
+            !harness.world().resource::<crate::kit::Flags>().has("night"),
+            "dt {dt}: dawn cleared it"
+        );
+    }
+}
+
+/// 8.1's third plan: the scout's watch moves to the tower at 22:00 while
+/// the player waits there: a row, his block naming the ridge, promoted
+/// into the loaded tower at the block's change.
+#[test]
+fn the_scouts_watch_moves_to_the_tower_while_the_player_waits_there() {
+    use crate::areas::{AreasPlugin, start};
+    use crate::kit::sim::{Resident, Residents};
+    for dt in DTS {
+        let mut harness = recipe(
+            GENRE,
+            KitPlugins::set().with(
+                AreasPlugin::new((InRoom,))
+                    .fade(0.0, 0.0, [0.0, 0.0, 0.0, 1.0])
+                    .slice_objects(8),
+            ),
+            dt,
+        );
+        harness.step(1);
+        start(harness.world_mut(), "tower").unwrap();
+        spawn(&mut harness, "reader", [80.0, 48.0]);
+        let scout = |harness: &Harness| {
+            harness
+                .world()
+                .query::<(Entity, &Resident)>()
+                .find(|(_, resident)| resident.key() == "scout")
+                .map(|(entity, _)| entity)
+        };
+        harness.step(2);
+        assert!(scout(&harness).is_none(), "dt {dt}: on the ridge, a row");
+        assert!(harness.world().resource::<Residents>().is_row("scout"));
+        let start_at = sim_now(&harness);
+        while sim_now(&harness) < start_at + HOUR {
+            harness.step(1);
+        }
+        harness.step(1);
+        let watching = scout(&harness).expect("promoted into the tower at 22:00");
+        assert_eq!(
+            drawn_at(&harness, watching),
+            Vec2::new(80.0, 16.0),
+            "dt {dt}: the watch"
+        );
+    }
+}
+
+/// 8.1's third plan: the porter pulls the lever, the cutscene pans its rig
+/// to the gate while the gate opens, the porter locked, then hands the
+/// camera back to the porter's rig by its 0.3 s blend.
+#[test]
+fn a_gate_opening_pans_the_camera_and_hands_it_back() {
+    use crate::kit::cutscene;
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let porter = spawn(&mut harness, "porter", [96.0, 96.0]);
+        spawn(&mut harness, "gate_lever", [96.0, 80.0]);
+        let gate = spawn(&mut harness, "gate", [320.0, 96.0]);
+        let view = |harness: &Harness| {
+            let controller = harness.world().resource::<CameraController>();
+            let frame = controller.frame();
+            (
+                controller.winner(),
+                frame.corner + frame.size * 0.5,
+                frame.blend,
+            )
+        };
+        harness.step(1);
+        assert_eq!(view(&harness).0, Some(porter), "dt {dt}");
+        harness.tap_action("interact");
+        assert_eq!(
+            cutscene::running(harness.world()),
+            Some("gate_opens"),
+            "dt {dt}: the lever's cue started it"
+        );
+        assert!(
+            view(&harness).0.is_some_and(|rig| rig != porter),
+            "dt {dt}: its rig took the camera"
+        );
+        harness.press_action("move_right");
+        harness.step(frames_for(0.5, dt));
+        let (_, centre, _) = view(&harness);
+        assert!(
+            centre.distance(Vec2::new(320.0, 96.0)) < 1e-3,
+            "dt {dt}: panned to the gate: {centre}"
+        );
+        assert_eq!(
+            body_at(&harness, porter),
+            Vec2::new(96.0, 96.0),
+            "dt {dt}: the lock holds the porter"
+        );
+        harness.release_action("move_right");
+        for _ in 0..120 {
+            if cutscene::running(harness.world()).is_none() {
+                break;
+            }
+            harness.step(1);
+        }
+        assert_eq!(cutscene::running(harness.world()), None, "dt {dt}");
+        assert_eq!(
+            body_at(&harness, gate),
+            Vec2::new(320.0, 64.0),
+            "dt {dt}: open, exactly on its point"
+        );
+        let (winner, _, blend) = view(&harness);
+        assert_eq!(winner, Some(porter), "dt {dt}: handed back");
+        assert!(blend.is_some(), "dt {dt}: by the porter's rig's blend");
+        harness.step(frames_for(0.5, dt));
+        let (_, centre, blend) = view(&harness);
+        assert_eq!(blend, None, "dt {dt}");
+        assert!(
+            centre.distance(Vec2::new(96.0, 96.0)) < 1e-3,
+            "dt {dt}: back on the porter: {centre}"
+        );
     }
 }

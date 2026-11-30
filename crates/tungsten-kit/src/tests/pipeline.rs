@@ -1092,6 +1092,33 @@ fn a_request_keeps_its_size() {
     assert_eq!(std::mem::size_of::<DamageRequest>(), 152);
 }
 
+#[test]
+fn extras_keep_their_size_with_a_site() {
+    // The site rides in the extras' padding (redo 8.9).
+    assert_eq!(std::mem::size_of::<Extras>(), 344);
+    let target = Entity::PLACEHOLDER;
+    let plain = DamageRequest::new(target, 4.0);
+    assert!(
+        !plain.clone().at_site_index(0).has_extras(),
+        "no site, no box"
+    );
+    let sited = plain.at_site_index(2);
+    assert!(
+        sited.has_extras(),
+        "a site boxes the extras a request lacks"
+    );
+    assert_eq!(sited.site_index(), 2);
+    // A request with extras keeps them beside its site, and its site
+    // beside a later context.
+    let tags = Tags::new(["hit.blast"]);
+    let both = DamageRequest::new(target, 4.0)
+        .with_context(tags.clone())
+        .at_site_index(3)
+        .with_state(Tags::new(["delivery.chained"]));
+    assert_eq!((both.site_index(), both.context()), (3, &tags));
+    assert_eq!(DamageRequest::new(target, 1.0).site_index(), 0);
+}
+
 /// An aim fixed along `direction`, as a step of `from: intent` leaves it.
 fn aiming(direction: [f32; 2]) -> crate::Aim {
     serde_json::from_value(serde_json::json!({ "direction": direction })).unwrap()

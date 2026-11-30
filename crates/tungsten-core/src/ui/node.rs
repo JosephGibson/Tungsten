@@ -60,6 +60,10 @@ pub enum WidgetKind {
     /// of its box (M57). It takes the panel's kind style for its own box and
     /// has no natural size.
     Mesh,
+    /// A focusable, interactive box holding one `Label`, its value or its
+    /// placeholder, edited while it holds focus (redo 8.1). It takes the
+    /// button's kind style.
+    TextField,
 }
 
 impl WidgetKind {
@@ -73,6 +77,7 @@ impl WidgetKind {
             Self::Image | Self::Mesh => Role::Image,
             Self::Toggle => Role::CheckBox,
             Self::Slider => Role::Slider,
+            Self::TextField => Role::TextInput,
         }
     }
 
@@ -87,9 +92,12 @@ impl WidgetKind {
     }
 
     /// Whether widgets of this kind start focusable and interactive:
-    /// buttons, toggles and sliders.
+    /// buttons, toggles, sliders and text fields.
     const fn is_control(self) -> bool {
-        matches!(self, Self::Button | Self::Toggle | Self::Slider)
+        matches!(
+            self,
+            Self::Button | Self::Toggle | Self::Slider | Self::TextField
+        )
     }
 }
 
@@ -117,6 +125,8 @@ pub enum Role {
     CheckBox,
     /// A control that picks a value in a range.
     Slider,
+    /// A control that takes typed text.
+    TextInput,
 }
 
 /// Whether a widget takes part in layout, paint and hit testing.
@@ -307,9 +317,10 @@ pub(crate) struct Node {
     pub(crate) hit_testable: bool,
     /// Roots: whether this root, while shown, blocks the roots below it.
     pub(crate) modal: bool,
-    /// Whether a primary press dragging past the threshold moves the root
-    /// (M57).
-    pub(crate) drag_handle: bool,
+    /// Its drag roles, one bit each (M57, `D-317`): a handle whose drag
+    /// moves its root, a source whose drag carries it to a drop target, and
+    /// a drop target. A handle is no source; the later setter wins.
+    pub(crate) drag: u8,
     /// The cursor shown over this widget and the children that set none.
     pub(crate) cursor: Option<CursorIcon>,
     /// Directional focus's explicit neighbours, by `NavDirection`; `None`
@@ -397,7 +408,7 @@ impl Node {
             focus_scope: false,
             hit_testable: true,
             modal: false,
-            drag_handle: false,
+            drag: 0,
             cursor: None,
             focus_neighbors: None,
             focus_wrap: false,
