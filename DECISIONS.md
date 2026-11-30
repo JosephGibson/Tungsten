@@ -3416,6 +3416,7 @@ In all, 14 smoke rows beside the plain run every example gets, and three of `jus
 **Amended by D-227:** the Git bullet's "until H2" clause only; a pushed tag publishes, and the release pull request, merged without squashing, publishes nothing; the rest stands.
 **Amended by D-237:** the Tiers bullet only; 9.1's budgets and 9.3's stability policy also run at max, and §8's evaluation agents at xhigh at every checkpoint; the rest stands.
 **Amended by D-316:** the genre promise only; 1.0 also promises simulation games (survival and colony), a sixth genre beside platformer, top-down, story-driven RPG, shooter and action RPG games; the rest stands.
+**Amended by D-321:** the genre promise only; action RPGs and simulation games may also be drawn isometric, with floors, from a flat ground plane; the rest stands.
 **Date:** 2026-10-25
 **Decision:** [docs/plans/roadmap-redo.md](docs/plans/roadmap-redo.md) is the plan of record from Phase 6's tail to 1.0: Phase 7 Seams, Phase 8 Genres and Phase 9 Release (its §3), with health in two parts, H1 now and H2 at step 7.4. 1.0 promises a fully featured engine, tooling and kit for platformer, top-down, story-driven RPG and shooter games, with no API stability promise at 1.0 (§5.7; the policy after it is step 9.3). Example 01 is the acceptance game, accepted when the owner says it is. H1 lands in this change, with its rules in [docs/operating-rules.md](docs/operating-rules.md), each naming the failure it prevents:
 
@@ -5032,6 +5033,7 @@ Steps 8.1 and 8.2 build the items, clock, schedules, areas, navigation and AI st
 - Not landed: the roll, rarities and uniques, and an attack reading its main-hand block (8.7); items of more than one cell, worn slots placed one by one, containers and trades; tooltips outside modal screens; tag display names in item text; art and sounds (8.4, 8.5).
 
 ## D-318 — Two kit passes before 01's refresh: a targeted debug pass (8.10) and a capped perf pass (8.11) on Phase 8's systems
+**Amended by D-321:** the order only; 8.12, the isometric view, and 8.13, floors, run after 8.7 and before 8.3, so both passes take their kit systems; the rest stands.
 **Date:** 2026-11-28
 **Decision:** Phase 8 gains two steps, numbered after 8.9 so the cited numbers hold, both after 8.3 and before 8.4. Each is a plan of its own with one critique round at xhigh, 8.11's written once 8.10 closes, and each states its share of the weekly meter and a stop line.
 - **8.10, a kit debug pass:** a targeted correctness audit of the kit's Phase 8 systems (8.1's, 8.2's, 8.7's and 8.9's) and the older kit code they call, sliced by system, with one slice for the seams between systems. Fixes land test-first, a fresh-context verifier checks each finding, and a finding no test reproduces is parked in Later. The differential tests it writes stay: a skip against the ticks it skips, a save's round trip against a straight run, the worker pool against serial, each Phase 8 recipe run headless with its digest.
@@ -5087,3 +5089,25 @@ Steps 8.1 and 8.2 build the items, clock, schedules, areas, navigation and AI st
 - The benchmark rows `areas`, `cutscene` and `gpu-cones` with their counter guards, first readings functional only (`D-226`); the fixtures' `harbour` sketch, its smoke row and its scripted demo.
 - Known issues: references to a resident dropped while it is a row; an unloaded room's unsaved entities left; chemistry's tile statuses on an unloaded room dropped; a room's ambient against the calendar's; saves mid-cutscene; the template's pause sharing Cancel; no letterbox.
 - Not landed: light occlusion; an area step in a cutscene; rooms side by side; schedules by weekday; walking between scheduled places (8.2); residents with simulated stats (8.9's second part).
+
+## D-321 — Isometric view (8.12) and floors (8.13): action RPGs and simulation games drawn isometric from a flat ground plane, floors on physics layers
+**Date:** 2026-11-30
+**Decision:** 1.0 promises that an action RPG or a simulation game can be drawn isometric (2:1), with storeys, as Diablo-like and Project Zomboid-like games are. Orthogonal stays the default, and a game drawn today draws as it does. Phase 8 gains two steps, numbered after 8.11 so the cited numbers hold, each a large plan with one critique round at xhigh:
+- **8.12, the isometric view.** The world stays a flat ground plane, so positions, physics, navigation, perception, AI, spaces and saves do not change; the default extracts convert to the view, and the render crate stays 2D but for the lit shader's falloff on the ground. Ground layers draw under the sprites; standing layers sort per cell among them by each tile's foot, art wider than a cell cut per cell rather than ordered by a dependency sort. The room format names its orientation; a `.tmj` that is not orthogonal is refused at load, Tiled's isometric import staying 8.3's (Q16).
+- **8.13, floors.** A floor is a set of physics layers, so the step, 8.2's grids and perception's casts keep to a floor through the filters they already take; stairs and ladders are navigation links that change a body's floor; floors above the focus, and a space's roof over it, hide while the focus is under them.
+
+Out: 3D models, staggered and hexagonal maps, height in physics, cached chunks and streaming past 8.1's areas.
+
+**Why:** The owner's answers of 2026-11-30 (the redo's §2), after research into Diablo II's tiles, Project Zomboid's Build 42 floors and cutaways, Unity's and Godot's isometric tilemaps and isometric depth sorting (the redo's §5.12). A view at extract leaves the systems Phases 7 and 8 built as they are and costs an orthogonal game nothing; floors as physics layers reuse filters that physics, navigation and perception already take, where a height axis would touch each of them. The survey that day found:
+- the `.tmj` loader reads no `orientation` (`crates/tungsten-core/src/assets/tilemap.rs:54`), so an isometric map loads without an error as an orthogonal grid of its tile size;
+- the tile extract places a cell at its origin plus column and row times the tile size (`crates/tungsten/src/tilemap_extract.rs:271`), and a raised layer sorts among the sprites as one block;
+- the default extract opens a batch for each class in each z run (`crates/tungsten/src/sprite_extract.rs:1284`), so a sort by y costs about a batch a row;
+- the lit shader measures a light's reach in world XY (`assets/shaders/lit_sprite.wgsl:249`), a circle where the ground's is an ellipse;
+- the kit's grids already filter tiles by physics layer (`crates/tungsten-kit/src/nav/grid.rs:8`), and `Facing` already snaps to eight directions.
+
+**Consequences:**
+- Amends `D-215` and `D-318` as their marker lines say.
+- The redo's order from here: 8.2; 8.9's second part; 8.7; 8.12; 8.13; then 8.3, 8.10, 8.11, 8.4, 8.5 and 8.6.
+- Their kit items enter §5.3's admission rule on this entry. 8.3 takes isometric authoring (Tiled's import under Q16, the editor's picking, sheets of eight facings); 8.6 adds a task on each step's sketch; 8.10 and 8.11 take their kit systems; 8.12 runs one asset session at max (§6).
+- 8.13 is the first cut if Phase 8 runs long, to Later whole.
+- 1.0 moves later by the two steps.
