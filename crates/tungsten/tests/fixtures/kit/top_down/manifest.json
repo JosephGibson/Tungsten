@@ -284,6 +284,9 @@
     },
     "pebble": {
       "path": "prefabs/pebble.json"
+    },
+    "well": {
+      "path": "prefabs/well.json"
     }
   },
   "data": {
@@ -304,6 +307,9 @@
       },
       "state": {
         "path": "data/state_tags.json"
+      },
+      "minds": {
+        "path": "data/mind_tags.json"
       }
     },
     "stats": {

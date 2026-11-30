@@ -1,0 +1,991 @@
+//! Smart objects (redo 8.2's second plan, §2.3, PS-14): what an object
+//! offers, as adverts that name the needs a use satisfies, the behaviour
+//! that runs it and how many may use it at once, and the reservations that
+//! hold those places, a player's use among them.
+
+use std::collections::BTreeMap;
+
+use glam::Vec2;
+use serde::{Deserialize, Serialize};
+use tungsten_core::save;
+use tungsten_core::{
+    Entity, EventCursor, EventQueue, Inspectable, MissingAsset, Plugin, Schedule, SpawnContext,
+    World, system,
+};
+
+use crate::damage::health::Health;
+use crate::foundation::describe::{
+    Bound, ComponentDescription, FieldDescription, FieldType, RPG, TOP_DOWN, describe,
+    describe_shape, round_trip,
+};
+use crate::foundation::inspect::register_rows;
+use crate::foundation::phases::{Phase, ensure_phases};
+use crate::foundation::tags::check_declared;
+use crate::lifecycle::ended::{Despawning, ending};
+use crate::motion::drive::centre_of;
+use crate::overlap::interact::{INTERACT, Interacted, Interactor};
+use crate::sim::spaces::space_centre;
+use crate::story::condition::{Condition, describe_conditions};
+
+/// [`SmartObjectsPlugin`]'s system, in the intent phase after `interact`.
+pub const SMART_OBJECTS: &str = "smart_objects";
+
+/// The scene component.
+const SMART_OBJECT: &str = "smart_object";
+/// The shape an advert takes.
+const ADVERT_SHAPE: &str = "advert";
+/// The restore hook's name.
+const RESTORE_HOOK: &str = "kit.smart_objects";
+
+/// The most adverts an object holds.
+const MOST_ADVERTS: usize = 16;
+/// The most places an advert holds.
+const MOST_PLACES: u32 = 64;
+
+/// One use an object offers (redo 8.2): its `id`, unique on the object;
+/// its declared `tags` (`activity.<name>` names the schedule activity it
+/// serves); the need stats it `satisfies`, each by an amount in `[0, 1]`;
+/// the `behaviour` that runs it; how many may hold it at once
+/// (`capacity`, 1 to 64); how long a use lasts in world `hours`; a `when`
+/// that must hold, the object the subject and the would-be user the
+/// other; and where each place stands, one `spot` off the object's anchor
+/// that every place shares, or a list, one a place.
+///
+/// # Examples
+///
+/// ```
+/// use glam::Vec2;
+/// use tungsten_kit::Advert;
+///
+/// let ring = Advert::new("warm", "warm")
+///     .with_tags(["advert.warm"])
+///     .satisfying("warmth", 0.6)
+///     .with_capacity(2)
+///     .with_spots([Vec2::new(-16.0, 0.0), Vec2::new(16.0, 0.0)]);
+/// assert_eq!((ring.id(), ring.capacity()), ("warm", 2));
+/// assert_eq!(ring.spot(1), Vec2::new(16.0, 0.0));
+/// assert_eq!(ring.satisfies().collect::<Vec<_>>(), [("warmth", 0.6)]);
+/// ```
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(try_from = "AdvertDef", into = "AdvertDef")]
+pub struct Advert {
+    id: String,
+    tags: Vec<String>,
+    /// By need name.
+    satisfies: Vec<(String, f32)>,
+    behaviour: String,
+    capacity: u16,
+    hours: f32,
+    when: Option<Condition>,
+    /// One offset every place shares, or one a place.
+    spots: Vec<Vec2>,
+    /// Whether the spots were written as a list.
+    listed: bool,
+}
+
+impl Advert {
+    /// An advert `id` run by behaviour `behaviour`: no tags, satisfying
+    /// nothing, one place at the anchor, a use of no hours, no condition.
+    #[must_use]
+    pub fn new(id: impl Into<String>, behaviour: impl Into<String>) -> Self {
+        Self {
+            id: id.into(),
+            tags: Vec::new(),
+            satisfies: Vec::new(),
+            behaviour: behaviour.into(),
+            capacity: 1,
+            hours: 0.0,
+            when: None,
+            spots: vec![Vec2::ZERO],
+            listed: false,
+        }
+    }
+
+    /// The advert, carrying these tags.
+    #[must_use]
+    pub fn with_tags<I, S>(mut self, tags: I) -> Self
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<String>,
+    {
+        self.tags = tags.into_iter().map(Into::into).collect();
+        self
+    }
+
+    /// The advert, satisfying need `need` by `amount`.
+    ///
+    /// # Panics
+    ///
+    /// When `amount` is outside `[0, 1]`.
+    #[must_use]
+    #[track_caller]
+    pub fn satisfying(mut self, need: impl Into<String>, amount: f32) -> Self {
+        assert!(
+            (0.0..=1.0).contains(&amount),
+            "Advert::satisfying: {amount} is outside 0 to 1"
+        );
+        let need = need.into();
+        match self.satisfies.binary_search_by(|(name, _)| name.cmp(&need)) {
+            Ok(at) => self.satisfies[at].1 = amount,
+            Err(at) => self.satisfies.insert(at, (need, amount)),
+        }
+        self
+    }
+
+    /// The advert, holding `capacity` places.
+    ///
+    /// # Panics
+    ///
+    /// When `capacity` is outside 1 to 64, or above the count of a spot
+    /// list.
+    #[must_use]
+    #[track_caller]
+    pub fn with_capacity(mut self, capacity: u16) -> Self {
+        assert!(
+            (1..=MOST_PLACES).contains(&u32::from(capacity)),
+            "Advert::with_capacity: {capacity} is outside 1 to {MOST_PLACES}"
+        );
+        assert!(
+            !self.listed || usize::from(capacity) <= self.spots.len(),
+            "Advert::with_capacity: {capacity} places past {} spots",
+            self.spots.len()
+        );
+        self.capacity = capacity;
+        self
+    }
+
+    /// The advert, a use lasting `hours` of world time.
+    ///
+    /// # Panics
+    ///
+    /// When `hours` is not finite and at least 0.
+    #[must_use]
+    #[track_caller]
+    pub fn with_hours(mut self, hours: f32) -> Self {
+        assert!(
+            hours.is_finite() && hours >= 0.0,
+            "Advert::with_hours: {hours} is not finite and at least 0"
+        );
+        self.hours = hours;
+        self
+    }
+
+    /// The advert, offered only while `when` holds.
+    #[must_use]
+    pub fn with_when(mut self, when: Condition) -> Self {
+        self.when = Some(when);
+        self
+    }
+
+    /// The advert, every place standing at `offset` off the anchor.
+    #[must_use]
+    pub fn with_spot(mut self, offset: Vec2) -> Self {
+        self.spots = vec![offset];
+        self.listed = false;
+        self
+    }
+
+    /// The advert, each place standing at its own offset off the anchor,
+    /// its capacity at most their count.
+    ///
+    /// # Panics
+    ///
+    /// When `offsets` is empty or shorter than the capacity.
+    #[must_use]
+    #[track_caller]
+    pub fn with_spots(mut self, offsets: impl IntoIterator<Item = Vec2>) -> Self {
+        self.spots = offsets.into_iter().collect();
+        assert!(
+            !self.spots.is_empty() && usize::from(self.capacity) <= self.spots.len(),
+            "Advert::with_spots: {} spots for {} places",
+            self.spots.len(),
+            self.capacity
+        );
+        self.listed = true;
+        self
+    }
+
+    /// Its ID, unique on its object.
+    #[must_use]
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+
+    /// Its tags.
+    #[must_use]
+    pub fn tags(&self) -> &[String] {
+        &self.tags
+    }
+
+    /// Whether it carries tag `tag`.
+    #[must_use]
+    pub fn has_tag(&self, tag: &str) -> bool {
+        self.tags.iter().any(|held| held == tag)
+    }
+
+    /// The needs it satisfies and by how much, by name.
+    pub fn satisfies(&self) -> impl Iterator<Item = (&str, f32)> {
+        self.satisfies
+            .iter()
+            .map(|(need, amount)| (need.as_str(), *amount))
+    }
+
+    /// The behaviour that runs a use.
+    #[must_use]
+    pub fn behaviour(&self) -> &str {
+        &self.behaviour
+    }
+
+    /// How many may hold it at once.
+    #[must_use]
+    pub fn capacity(&self) -> u16 {
+        self.capacity
+    }
+
+    /// A use's length in world hours.
+    #[must_use]
+    pub fn hours(&self) -> f32 {
+        self.hours
+    }
+
+    /// The condition it is offered under.
+    #[must_use]
+    pub fn when(&self) -> Option<&Condition> {
+        self.when.as_ref()
+    }
+
+    /// Place `place`'s offset off the object's anchor.
+    #[must_use]
+    pub fn spot(&self, place: u16) -> Vec2 {
+        if self.listed {
+            self.spots
+                .get(usize::from(place))
+                .copied()
+                .unwrap_or(Vec2::ZERO)
+        } else {
+            self.spots[0]
+        }
+    }
+
+    /// Whether its `when` holds for `user` on `object`.
+    pub(crate) fn offered(&self, world: &World, object: Entity, user: Entity) -> bool {
+        self.when
+            .as_ref()
+            .is_none_or(|when| when.holds(world, Some(object), Some(user)))
+    }
+}
+
+/// An advert as its data form writes it.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AdvertDef {
+    id: String,
+    #[serde(default)]
+    tags: Vec<String>,
+    #[serde(default)]
+    satisfies: BTreeMap<String, f32>,
+    behaviour: String,
+    #[serde(default = "one_place")]
+    capacity: u32,
+    #[serde(default)]
+    hours: f32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    when: Option<Condition>,
+    #[serde(default)]
+    spot: SpotDef,
+}
+
+fn one_place() -> u32 {
+    1
+}
+
+/// An advert's `spot`: one offset, or a list of them.
+#[derive(Serialize, Deserialize)]
+#[serde(untagged)]
+enum SpotDef {
+    One([f32; 2]),
+    Many(Vec<[f32; 2]>),
+}
+
+impl Default for SpotDef {
+    fn default() -> Self {
+        SpotDef::One([0.0, 0.0])
+    }
+}
+
+impl TryFrom<AdvertDef> for Advert {
+    type Error = String;
+
+    fn try_from(def: AdvertDef) -> Result<Self, Self::Error> {
+        if def.id.is_empty() {
+            return Err("id: an advert's name".into());
+        }
+        if def.behaviour.is_empty() {
+            return Err(format!("{}: behaviour: a behaviour's name", def.id));
+        }
+        if !(1..=MOST_PLACES).contains(&def.capacity) {
+            return Err(format!(
+                "{}: capacity: {} is outside 1 to {MOST_PLACES}",
+                def.id, def.capacity
+            ));
+        }
+        if !(def.hours.is_finite() && def.hours >= 0.0) {
+            return Err(format!(
+                "{}: hours: {} is not finite and at least 0",
+                def.id, def.hours
+            ));
+        }
+        if let Some((need, amount)) = def
+            .satisfies
+            .iter()
+            .find(|(need, amount)| need.is_empty() || !(0.0..=1.0).contains(*amount))
+        {
+            return Err(format!(
+                "{}: satisfies: `{need}` by {amount}: a need's name, by 0 to 1",
+                def.id
+            ));
+        }
+        let (spots, listed) = match def.spot {
+            SpotDef::One(offset) => (vec![Vec2::from(offset)], false),
+            SpotDef::Many(offsets) => (offsets.into_iter().map(Vec2::from).collect(), true),
+        };
+        if spots.iter().any(|spot| !spot.is_finite()) {
+            return Err(format!("{}: spot: not finite", def.id));
+        }
+        if listed && (spots.is_empty() || spots.len() < def.capacity as usize) {
+            return Err(format!(
+                "{}: spot: {} spots for {} places",
+                def.id,
+                spots.len(),
+                def.capacity
+            ));
+        }
+        Ok(Self {
+            id: def.id,
+            tags: def.tags,
+            satisfies: def.satisfies.into_iter().collect(),
+            behaviour: def.behaviour,
+            capacity: u16::try_from(def.capacity).expect("checked"),
+            hours: def.hours,
+            when: def.when,
+            spots,
+            listed,
+        })
+    }
+}
+
+impl From<Advert> for AdvertDef {
+    fn from(advert: Advert) -> Self {
+        let spot = if advert.listed {
+            SpotDef::Many(advert.spots.iter().map(Vec2::to_array).collect())
+        } else {
+            SpotDef::One(advert.spots[0].to_array())
+        };
+        Self {
+            id: advert.id,
+            tags: advert.tags,
+            satisfies: advert.satisfies.into_iter().collect(),
+            behaviour: advert.behaviour,
+            capacity: u32::from(advert.capacity),
+            hours: advert.hours,
+            when: advert.when,
+            spot,
+        }
+    }
+}
+
+/// What an object offers (redo 8.2's second plan, PS-14): one to sixteen
+/// [`Advert`]s, each a use with the places it holds, anchored at the
+/// object's centre ([`centre_of`]) or, for a space with none, its shape's
+/// centre; an object with no anchor offers nothing. A mind
+/// [`reserve`]s a place before its behaviour starts; a player's use of an
+/// interactable holding one reserves the first advert with room while the
+/// player's focus stays on it, and a full object refuses no use.
+///
+/// Scene name `smart_object`: `{ "adverts": [{ "id": "rest", "behaviour":
+/// "rest", "tags": ["advert.rest"], "satisfies": { "rest": 0.8 },
+/// "capacity": 1, "hours": 1, "when": { "flag": "open" }, "spot": [0, 8] }] }`;
+/// the load checks the tags and the conditions' names.
+///
+/// # Examples
+///
+/// ```
+/// use tungsten_kit::{Advert, SmartObject};
+///
+/// let bench = SmartObject::new([Advert::new("rest", "rest").with_capacity(2)]);
+/// assert_eq!(bench.advert("rest").map(Advert::capacity), Some(2));
+/// assert!(bench.advert("sit").is_none());
+/// ```
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(try_from = "SmartObjectDef", into = "SmartObjectDef")]
+pub struct SmartObject {
+    adverts: Vec<Advert>,
+}
+
+impl SmartObject {
+    /// An object offering `adverts`.
+    ///
+    /// # Panics
+    ///
+    /// When `adverts` holds none, more than sixteen, or two of one ID.
+    #[must_use]
+    #[track_caller]
+    pub fn new(adverts: impl IntoIterator<Item = Advert>) -> Self {
+        let adverts: Vec<Advert> = adverts.into_iter().collect();
+        if let Err(e) = check_adverts(&adverts) {
+            panic!("SmartObject::new: {e}");
+        }
+        Self { adverts }
+    }
+
+    /// Its adverts, in order.
+    #[must_use]
+    pub fn adverts(&self) -> &[Advert] {
+        &self.adverts
+    }
+
+    /// Its advert `id`.
+    #[must_use]
+    pub fn advert(&self, id: &str) -> Option<&Advert> {
+        self.adverts.iter().find(|advert| advert.id == id)
+    }
+
+    /// The index of its advert `id`.
+    pub(crate) fn index_of(&self, id: &str) -> Option<usize> {
+        self.adverts.iter().position(|advert| advert.id == id)
+    }
+}
+
+/// One to sixteen adverts, no two of one ID.
+fn check_adverts(adverts: &[Advert]) -> Result<(), String> {
+    if adverts.is_empty() || adverts.len() > MOST_ADVERTS {
+        return Err(format!(
+            "adverts: {} adverts, 1 to {MOST_ADVERTS}",
+            adverts.len()
+        ));
+    }
+    for (at, advert) in adverts.iter().enumerate() {
+        if adverts[..at].iter().any(|before| before.id == advert.id) {
+            return Err(format!("adverts: `{}` twice", advert.id));
+        }
+    }
+    Ok(())
+}
+
+/// `components.smart_object` as a scene writes it.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SmartObjectDef {
+    adverts: Vec<Advert>,
+}
+
+impl TryFrom<SmartObjectDef> for SmartObject {
+    type Error = String;
+
+    fn try_from(def: SmartObjectDef) -> Result<Self, Self::Error> {
+        check_adverts(&def.adverts)?;
+        Ok(Self {
+            adverts: def.adverts,
+        })
+    }
+}
+
+impl From<SmartObject> for SmartObjectDef {
+    fn from(object: SmartObject) -> Self {
+        Self {
+            adverts: object.adverts,
+        }
+    }
+}
+
+impl Inspectable for SmartObject {
+    fn inspect_rows(&self) -> Vec<(&'static str, String)> {
+        let adverts: Vec<String> = self
+            .adverts
+            .iter()
+            .map(|advert| format!("{} x{}", advert.id, advert.capacity))
+            .collect();
+        vec![("adverts", adverts.join(", "))]
+    }
+}
+
+/// Checks an object's tags and conditions against the declared names.
+fn check_object(object: &SmartObject, world: &World) -> Result<(), MissingAsset> {
+    for (at, advert) in object.adverts.iter().enumerate() {
+        for tag in &advert.tags {
+            check_declared(world, &format!("adverts[{at}].tags"), tag)?;
+        }
+        if let Some(when) = &advert.when {
+            when.check(world, &format!("adverts[{at}].when"))?;
+        }
+    }
+    Ok(())
+}
+
+/// A held place (redo 8.2): the object, the advert's ID, the place and
+/// where it stands in world pixels, as [`reservation_of`] reads it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Reservation {
+    object: Entity,
+    advert: String,
+    place: u16,
+    spot: Vec2,
+}
+
+impl Reservation {
+    /// The object whose advert it holds.
+    #[must_use]
+    pub fn object(&self) -> Entity {
+        self.object
+    }
+
+    /// The advert's ID.
+    #[must_use]
+    pub fn advert(&self) -> &str {
+        &self.advert
+    }
+
+    /// The place, from 0.
+    #[must_use]
+    pub fn place(&self) -> u16 {
+        self.place
+    }
+
+    /// Where the place stands, in world pixels.
+    #[must_use]
+    pub fn spot(&self) -> Vec2 {
+        self.spot
+    }
+}
+
+/// One held place.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Held {
+    pub(crate) holder: Entity,
+    pub(crate) object: Entity,
+    /// The advert's index on its object.
+    pub(crate) advert: u16,
+    pub(crate) place: u16,
+    /// A player's use, held while its interactor's focus stays.
+    pub(crate) by_use: bool,
+}
+
+/// Who holds which places (redo 8.2's second plan), a World resource
+/// [`SmartObjectsPlugin`] inserts: each holder holds at most one place, and
+/// each place one holder. Not saved: a restore drops every place, and the
+/// holders choose again.
+#[derive(Debug, Default)]
+pub struct Reservations {
+    held: Vec<Held>,
+}
+
+impl Reservations {
+    /// The places held.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.held.len()
+    }
+
+    /// Whether none is held.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.held.is_empty()
+    }
+
+    /// `holder`'s place.
+    pub(crate) fn of(&self, holder: Entity) -> Option<&Held> {
+        self.held.iter().find(|held| held.holder == holder)
+    }
+
+    /// The places of `object`'s advert `advert` held by others than
+    /// `except`.
+    pub(crate) fn count(&self, object: Entity, advert: u16, except: Option<Entity>) -> usize {
+        self.held
+            .iter()
+            .filter(|held| {
+                held.object == object && held.advert == advert && Some(held.holder) != except
+            })
+            .count()
+    }
+
+    /// The lowest place of `object`'s advert `advert` free of others than
+    /// `holder`, below `capacity`.
+    fn free_place(
+        &self,
+        object: Entity,
+        advert: u16,
+        capacity: u16,
+        holder: Entity,
+    ) -> Option<u16> {
+        (0..capacity).find(|&place| {
+            !self.held.iter().any(|held| {
+                held.object == object
+                    && held.advert == advert
+                    && held.place == place
+                    && held.holder != holder
+            })
+        })
+    }
+
+    /// Drops `holder`'s place; whether it held one.
+    pub(crate) fn drop_holder(&mut self, holder: Entity) -> bool {
+        let before = self.held.len();
+        self.held.retain(|held| held.holder != holder);
+        self.held.len() != before
+    }
+
+    /// Holds a place for `held.holder`, replacing its old one.
+    fn hold(&mut self, held: Held) {
+        self.drop_holder(held.holder);
+        self.held.push(held);
+    }
+}
+
+/// An object's anchor: its centre, or for a space with none its shape's.
+pub(crate) fn anchor_of(world: &World, object: Entity) -> Option<Vec2> {
+    centre_of(world, object).or_else(|| space_centre(world, object))
+}
+
+/// Whether `entity` has left play or is leaving it: gone, despawning,
+/// listed for the step's despawn, or dead.
+pub(crate) fn leaving(world: &World, entity: Entity) -> bool {
+    !world.is_alive(entity)
+        || world.has::<Despawning>(entity)
+        || ending(world, entity)
+        || world.get::<Health>(entity).is_some_and(Health::is_dead)
+}
+
+/// Whether `holder` may take a place of `object`'s advert at `index` now:
+/// both in play, the object anchored and the advert's `when` holding.
+pub(crate) fn may_hold(world: &World, object: Entity, index: usize, holder: Entity) -> bool {
+    if leaving(world, holder) || leaving(world, object) || anchor_of(world, object).is_none() {
+        return false;
+    }
+    world
+        .get::<SmartObject>(object)
+        .and_then(|smart| smart.adverts.get(index))
+        .is_some_and(|advert| advert.offered(world, object, holder))
+}
+
+/// Reserves for `holder` the lowest free place of `object`'s advert
+/// `advert` (redo 8.2's second plan): its place, or `None` when the object
+/// or the advert is unknown, either is leaving play, the object has no
+/// anchor, the advert's `when` fails for `holder` or every place is held.
+/// Reserving anew releases the holder's old place, as each holder holds
+/// one place at most.
+///
+/// # Examples
+///
+/// ```
+/// use glam::Vec2;
+/// use tungsten_core::{Plugin, Schedule, Transform, World};
+/// use tungsten_kit::{Advert, SmartObject, SmartObjectsPlugin, reserve, reserved, reservation_of};
+///
+/// let mut world = World::new();
+/// let mut schedule = Schedule::new();
+/// SmartObjectsPlugin.build(&mut schedule, &mut world);
+/// let at = |x: f32| Transform::from_position(Vec2::new(x, 0.0));
+/// let bench = world.spawn_with((at(40.0), SmartObject::new([Advert::new("rest", "rest")])));
+/// let (tobin, mira) = (world.spawn_with((at(0.0),)), world.spawn_with((at(0.0),)));
+/// assert_eq!(reserve(&mut world, bench, "rest", tobin), Some(0));
+/// assert_eq!(reserve(&mut world, bench, "rest", mira), None, "one place");
+/// assert_eq!(reserved(&world, bench, "rest"), 1);
+/// assert_eq!(reservation_of(&world, tobin).unwrap().spot(), Vec2::new(40.0, 0.0));
+/// ```
+pub fn reserve(world: &mut World, object: Entity, advert: &str, holder: Entity) -> Option<u16> {
+    let index = world.get::<SmartObject>(object)?.index_of(advert)?;
+    reserve_at(world, object, index, holder, false)
+}
+
+/// [`reserve`] by the advert's index, a player's use when `by_use`.
+pub(crate) fn reserve_at(
+    world: &mut World,
+    object: Entity,
+    index: usize,
+    holder: Entity,
+    by_use: bool,
+) -> Option<u16> {
+    if !may_hold(world, object, index, holder) {
+        return None;
+    }
+    let capacity = world.get::<SmartObject>(object)?.adverts[index].capacity;
+    let advert = u16::try_from(index).ok()?;
+    let reservations = world.get_resource_mut::<Reservations>()?;
+    let place = reservations.free_place(object, advert, capacity, holder)?;
+    reservations.hold(Held {
+        holder,
+        object,
+        advert,
+        place,
+        by_use,
+    });
+    Some(place)
+}
+
+/// Releases `holder`'s place (redo 8.2); whether it held one.
+pub fn release_place(world: &mut World, holder: Entity) -> bool {
+    world
+        .get_resource_mut::<Reservations>()
+        .is_some_and(|reservations| reservations.drop_holder(holder))
+}
+
+/// How many places of `object`'s advert `advert` are held (redo 8.2).
+#[must_use]
+pub fn reserved(world: &World, object: Entity, advert: &str) -> usize {
+    let (Some(reservations), Some(index)) = (
+        world.get_resource::<Reservations>(),
+        world
+            .get::<SmartObject>(object)
+            .and_then(|smart| smart.index_of(advert)),
+    ) else {
+        return 0;
+    };
+    u16::try_from(index).map_or(0, |index| reservations.count(object, index, None))
+}
+
+/// `holder`'s place (redo 8.2): the object, the advert, the place and its
+/// spot in world pixels; `None` when it holds none.
+#[must_use]
+pub fn reservation_of(world: &World, holder: Entity) -> Option<Reservation> {
+    let held = *world.get_resource::<Reservations>()?.of(holder)?;
+    let advert = world
+        .get::<SmartObject>(held.object)?
+        .adverts
+        .get(usize::from(held.advert))?;
+    Some(Reservation {
+        object: held.object,
+        advert: advert.id.clone(),
+        place: held.place,
+        spot: spot_of(world, held.object, advert, held.place)?,
+    })
+}
+
+/// Place `place` of `advert` on `object`, in world pixels.
+pub(crate) fn spot_of(world: &World, object: Entity, advert: &Advert, place: u16) -> Option<Vec2> {
+    Some(anchor_of(world, object)? + advert.spot(place))
+}
+
+/// Registers the `smart_object` scene component and its `advert` shape,
+/// the [`Reservations`] resource, a restore hook that drops every place,
+/// and [`SMART_OBJECTS`] in the intent phase after `interact`: each step it
+/// drops the places whose holder or object left play, whose holder died
+/// or whose advert's `when` fails, and a player's use that its focus left;
+/// then for each `Interacted` on an object it reserves the first advert
+/// with room for the interactor, held while its focus stays. It does
+/// nothing in a World with no smart object and no place held.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct SmartObjectsPlugin;
+
+impl Plugin for SmartObjectsPlugin {
+    fn build(&self, schedule: &mut Schedule, world: &mut World) {
+        ensure_phases(schedule);
+        register_rows::<SmartObject>(world, "SmartObject");
+        if !world.has_resource::<Reservations>() {
+            world.insert_resource(Reservations::default());
+        }
+        describe_smart_objects(world);
+        world.register_component_with_assets(
+            SMART_OBJECT,
+            check_object,
+            |object: SmartObject, _: &SpawnContext<'_>| (object,),
+        );
+        save::on_restore(world, RESTORE_HOOK, drop_every_place);
+        let mut runner = Runner::default();
+        schedule.add(
+            Phase::Intent.stage(),
+            Phase::Intent.join(
+                system(SMART_OBJECTS, move |world: &mut World| runner.run(world))
+                    .after_if_present(INTERACT),
+            ),
+        );
+    }
+}
+
+/// The restore hook: every place dropped.
+fn drop_every_place(world: &mut World) {
+    if let Some(reservations) = world.get_resource_mut::<Reservations>() {
+        reservations.held.clear();
+    }
+}
+
+/// The system's state between steps.
+#[derive(Default)]
+struct Runner {
+    cursor: EventCursor<Interacted>,
+    /// The step's uses, reused.
+    uses: Vec<Interacted>,
+    /// Which places stay, reused.
+    keep: Vec<bool>,
+}
+
+impl Runner {
+    fn run(&mut self, world: &mut World) {
+        let idle = world
+            .get_resource::<Reservations>()
+            .is_none_or(Reservations::is_empty);
+        if idle && !world.has_any::<SmartObject>() {
+            // Read past the step's uses, so a later object reads none.
+            if let Some(queue) = world.get_resource::<EventQueue<Interacted>>() {
+                let _ = self.cursor.read(queue);
+            }
+            return;
+        }
+        drop_stale(world, &mut self.keep);
+        self.uses.clear();
+        if let Some(queue) = world.get_resource::<EventQueue<Interacted>>() {
+            self.uses.extend(self.cursor.read(queue).copied());
+        }
+        for at in 0..self.uses.len() {
+            let used = self.uses[at];
+            player_use(world, used.interactable, used.interactor);
+        }
+    }
+}
+
+/// Drops the places whose holder or object left play, whose holder died,
+/// whose advert is gone or whose `when` fails, and a player's use its
+/// focus left; `keep` is the scratch list of verdicts.
+fn drop_stale(world: &mut World, keep: &mut Vec<bool>) {
+    let Some(reservations) = world.get_resource::<Reservations>() else {
+        return;
+    };
+    keep.clear();
+    keep.extend(reservations.held.iter().map(|held| {
+        may_hold(world, held.object, usize::from(held.advert), held.holder)
+            && (!held.by_use
+                || world
+                    .get::<Interactor>(held.holder)
+                    .and_then(Interactor::focus)
+                    == Some(held.object))
+    }));
+    if keep.iter().all(|&kept| kept) {
+        return;
+    }
+    let mut at = 0;
+    world.resource_mut::<Reservations>().held.retain(|_| {
+        at += 1;
+        keep[at - 1]
+    });
+}
+
+/// A player's use of `object` by `interactor`: the first advert with room
+/// reserved for it, unless it holds a place on the object already; a full
+/// object reserves nothing.
+fn player_use(world: &mut World, object: Entity, interactor: Entity) {
+    let Some(count) = world
+        .get::<SmartObject>(object)
+        .map(|smart| smart.adverts.len())
+    else {
+        return;
+    };
+    let holds_here = world
+        .get_resource::<Reservations>()
+        .and_then(|reservations| reservations.of(interactor))
+        .is_some_and(|held| held.object == object);
+    if holds_here {
+        return;
+    }
+    for index in 0..count {
+        if reserve_at(world, object, index, interactor, true).is_some() {
+            return;
+        }
+    }
+}
+
+/// The descriptions of `smart_object` and its `advert` shape.
+fn describe_smart_objects(world: &mut World) {
+    describe(
+        world,
+        ComponentDescription::new(
+            SMART_OBJECT,
+            "What an object offers minds and players: adverts, each a use with its tags, the needs it satisfies, the behaviour that runs it and the places it holds; a mind reserves a place before its behaviour starts, a player's use while its focus stays.",
+        )
+        .field(FieldDescription::new(
+            "adverts",
+            FieldType::List(Box::new(FieldType::Shape(ADVERT_SHAPE))),
+            "its adverts, 1 to 16, no two of one ID",
+        ))
+        .genre(TOP_DOWN)
+        .genre(RPG)
+        .sample(r#"{ "adverts": [{ "id": "rest", "behaviour": "rest" }] }"#)
+        .roundtrip(round_trip::<SmartObject>),
+    );
+    describe_shape(
+        world,
+        ComponentDescription::new(
+            ADVERT_SHAPE,
+            "One use an object offers: its tags, the needs it satisfies, its behaviour, its places and where they stand.",
+        )
+        .field(FieldDescription::new(
+            "id",
+            FieldType::Text,
+            "its name, unique on its object",
+        ))
+        .field(
+            FieldDescription::new(
+                "tags",
+                FieldType::List(Box::new(FieldType::Tag)),
+                "its declared tags; `activity.<name>` names the schedule activity it serves",
+            )
+            .default("[]"),
+        )
+        .field(
+            FieldDescription::new(
+                "satisfies",
+                FieldType::Object("need stat names to the amounts a use satisfies, each 0 to 1"),
+                "the needs a use satisfies",
+            )
+            .default("{}"),
+        )
+        .field(FieldDescription::new(
+            "behaviour",
+            FieldType::Text,
+            "the `behaviours` entry that runs a use",
+        ))
+        .field(
+            FieldDescription::new(
+                "capacity",
+                FieldType::U32 {
+                    min: Some(1),
+                    max: Some(MOST_PLACES),
+                },
+                "how many may hold it at once",
+            )
+            .default("1"),
+        )
+        .field(
+            FieldDescription::new(
+                "hours",
+                FieldType::F32 {
+                    min: Bound::Inclusive(0.0),
+                    max: Bound::Open,
+                },
+                "a use's length in world hours",
+            )
+            .default("0.0"),
+        )
+        .field(
+            FieldDescription::new(
+                "when",
+                FieldType::Shape("condition"),
+                "offered only while it holds, the object the subject and the user the other",
+            )
+            .default("null"),
+        )
+        .field(
+            FieldDescription::new(
+                "spot",
+                FieldType::Object("an offset [x, y] off the object's anchor every place shares, or a list of them, one a place"),
+                "where its places stand",
+            )
+            .default("[0.0, 0.0]"),
+        )
+        .sample(r#"{ "id": "rest", "behaviour": "rest" }"#)
+        .roundtrip(round_trip::<Advert>),
+    );
+    describe_conditions(world);
+}
+
+#[cfg(test)]
+#[path = "../tests/smart.rs"]
+mod tests;

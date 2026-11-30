@@ -399,6 +399,10 @@ component sim: A simulated holder: its dynamic stats' spans, advanced by the sim
   field phase: f32 (>= 0) = null — the world minutes into the resample grid its grid events fall at; its seed's when left out
   genres: top_down, rpg
   sample: {}
+component smart_object: What an object offers minds and players: adverts, each a use with its tags, the needs it satisfies, the behaviour that runs it and the places it holds; a mind reserves a place before its behaviour starts, a player's use while its focus stays.
+  field adverts: list of shape advert — its adverts, 1 to 16, no two of one ID
+  genres: top_down, rpg
+  sample: { "adverts": [{ "id": "rest", "behaviour": "rest" }] }
 component space: A space: a holder with its own tags, stats and statuses, holding the holders its shape holds.
   field shape: shape space_shape — a spawned room's place's rect, or a rect or polygon in world pixels
   field tags: list of tag = null — its own tags; the load checks each
@@ -529,6 +533,16 @@ shape ability_trigger: What fires an ability.
   field interval: f32 (> 0) — seconds of game time between uses, at most once a step
   field manual: {} — `use_ability` and the `ability` cue action alone
   sample: { "manual": {} }
+shape advert: One use an object offers: its tags, the needs it satisfies, its behaviour, its places and where they stand.
+  field id: text — its name, unique on its object
+  field tags: list of tag = [] — its declared tags; `activity.<name>` names the schedule activity it serves
+  field satisfies: need stat names to the amounts a use satisfies, each 0 to 1 = {} — the needs a use satisfies
+  field behaviour: text — the `behaviours` entry that runs a use
+  field capacity: u32 (>= 1, <= 64) = 1 — how many may hold it at once
+  field hours: f32 (>= 0) = 0.0 — a use's length in world hours
+  field when: shape condition = null — offered only while it holds, the object the subject and the user the other
+  field spot: an offset [x, y] off the object's anchor every place shares, or a list of them, one a place = [0.0, 0.0] — where its places stand
+  sample: { "id": "rest", "behaviour": "rest" }
 shape affix: An `affixes` entry: a prefix or suffix of a group, its weights, tiers and lines.
   field kind: one of prefix | suffix — where it goes on an item's name
   field group: text — an item takes one affix of a group, `[a-z][a-z0-9_]*`

@@ -39,7 +39,7 @@ use crate::kit::{
     Abilities, Barks, Conversation, Cooldown, Counters, Dialogue, EffectInstance, Effects, Flags,
     Health, Hit, Interactor, Inventory, Item, ItemBase, ItemPlace, KitPlugins, KitRng, Level,
     RolledAffix, Source, Speaker, Stats, Tags, TopDownMover, built, count_of, damage, give,
-    move_item, use_item, use_item_at,
+    move_item, reservation_of, reserve, reserved, use_item, use_item_at,
 };
 use crate::testing::Harness;
 
@@ -1113,6 +1113,57 @@ fn the_lamp_post_offers_light_until_its_flag_is_set() {
             traced_steps(&harness, post, "interacted").len(),
             1,
             "dt {dt}"
+        );
+    }
+}
+
+/// 8.2's second plan: the night warden's use of the bench holds its one
+/// place while its focus stays on it, so another user is refused until
+/// the warden walks off.
+#[test]
+fn the_warden_on_the_bench_holds_its_one_place() {
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let warden = spawn(&mut harness, "night_warden", [64.0, 64.0]);
+        let bench = spawn(&mut harness, "bench", [84.0, 64.0]);
+        let keeper = spawn(&mut harness, "keeper", [400.0, 400.0]);
+        harness.step(1);
+        assert_eq!(focus_of(&harness, warden), Some(bench), "dt {dt}");
+        assert_eq!(reserved(harness.world(), bench, "rest"), 0, "dt {dt}");
+        harness.tap_action("interact");
+        let held = reservation_of(harness.world(), warden).expect("the use holds a place");
+        assert_eq!(
+            (held.object(), held.advert(), held.place()),
+            (bench, "rest", 0),
+            "dt {dt}"
+        );
+        assert_eq!(
+            held.spot(),
+            Vec2::new(84.0, 64.0),
+            "dt {dt}: the bench's centre"
+        );
+        assert_eq!(
+            reserve(harness.world_mut(), bench, "rest", keeper),
+            None,
+            "dt {dt}: its one place is held"
+        );
+        harness.step(frames_for(0.5, dt));
+        assert_eq!(
+            reserved(harness.world(), bench, "rest"),
+            1,
+            "dt {dt}: held on"
+        );
+        teleport(&mut harness, warden, Vec2::new(200.0, 64.0));
+        harness.step(1);
+        assert_eq!(
+            reservation_of(harness.world(), warden),
+            None,
+            "dt {dt}: walked off"
+        );
+        assert_eq!(
+            reserve(harness.world_mut(), bench, "rest", keeper),
+            Some(0),
+            "dt {dt}: free again"
         );
     }
 }

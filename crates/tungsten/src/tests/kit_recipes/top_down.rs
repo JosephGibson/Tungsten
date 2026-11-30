@@ -63,7 +63,7 @@ use crate::kit::{
     Hurtbox, Interactor, KitPlugins, KitRng, Knockback, LabelStyle, Level, Line, LinearMotion,
     Modifier, Penetration, Phase, ProjectileExpired, Read, Shield, Source, Speaker, StateMachine,
     StateMachinePlugin, Stats, Steering, Struck, TagFilter, TagSet, Tags, TopDownMover, TraceKind,
-    WorldSource, WorldSources, ZoneEntered, damage, float_label, knock_back,
+    WorldSource, WorldSources, ZoneEntered, damage, float_label, knock_back, reservation_of,
 };
 use crate::testing::Harness;
 use tungsten_core::PluginSet;
@@ -4552,5 +4552,41 @@ fn a_prowler_hears_the_pebble_land_and_walks_round_to_it() {
         assert!(through, "dt {dt}: round through the gap");
         let at = body_at(&harness, prowler);
         assert!(at.distance(landed) <= 6.0, "dt {dt}: at {at}");
+    }
+}
+
+/// 8.2's second plan: the porter's draw at the well holds the well's one
+/// place while the porter stands at it, and walking away frees it.
+#[test]
+fn the_porter_at_the_well_holds_its_place_until_it_walks_away() {
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let porter = spawn(&mut harness, "porter", [96.0, 96.0]);
+        let well = spawn(&mut harness, "well", [124.0, 96.0]);
+        harness.step(1);
+        harness.tap_action("interact");
+        let held = reservation_of(harness.world(), porter).expect("the draw holds a place");
+        assert_eq!(
+            (held.object(), held.advert(), held.place()),
+            (well, "drink", 0),
+            "dt {dt}"
+        );
+        assert_eq!(held.spot(), Vec2::new(124.0, 108.0), "dt {dt}: 12 px below");
+        harness.step(frames_for(0.5, dt));
+        assert!(reservation_of(harness.world(), porter).is_some(), "dt {dt}");
+        harness.press_action("move_left");
+        harness.step(frames_for(0.5, dt));
+        harness.release_action("move_left");
+        harness.step(1);
+        assert!(
+            body_at(&harness, porter).x < 60.0,
+            "dt {dt}: {}",
+            body_at(&harness, porter)
+        );
+        assert_eq!(
+            reservation_of(harness.world(), porter),
+            None,
+            "dt {dt}: walked away"
+        );
     }
 }

@@ -21,6 +21,10 @@ const FOCUS: &str = "rule data a prefab gives; its focus is found again each ste
 const DOOR: &str = "rule data a prefab gives; its state is its condition's, read each step";
 /// A perception's: its senses a prefab gives, its memory found again.
 const PERCEPTION: &str = "rule data a prefab gives; its memory is found again by its senses";
+/// A smart object's: its adverts a prefab gives, its places held by the
+/// unsaved reservations, which a restore drops.
+const SMART_OBJECT: &str =
+    "rule data a prefab gives; its places are reservations, which a restore drops";
 /// The hierarchy's: its children come back from their parent's fresh spawn.
 const HIERARCHY: &str = "the hierarchy: children come back from their parent's fresh spawn";
 
@@ -48,6 +52,7 @@ pub const UNSAVED_COMPONENTS: &[(&str, &str)] = &[
     ("looks", PRESENTATION),
     ("penetration", RULE),
     ("perception", PERCEPTION),
+    ("smart_object", SMART_OBJECT),
     ("spawn_children", HIERARCHY),
     ("speed_limit", RULE),
     ("stay_in_view", RULE),

@@ -1,6 +1,7 @@
-//! AI (redo 8.2): what characters sense, the domain the sim design's PS-Q2
-//! names for 8.2's minds: perception's sight and memory, and its hearing
-//! and sharing.
+//! AI (redo 8.2): what characters sense and choose, the domain the sim
+//! design's PS-Q2 names for 8.2's minds: perception's sight and memory,
+//! and its hearing and sharing; smart objects and their reservations.
 
 pub(crate) mod noise;
 pub(crate) mod perception;
+pub(crate) mod smart;

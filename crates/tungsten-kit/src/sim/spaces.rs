@@ -437,6 +437,14 @@ pub fn space_at(world: &World, point: Vec2) -> Option<Entity> {
     world.get_resource::<SpaceIndex>()?.at(point)
 }
 
+/// The centre of `space`'s shape in world pixels (redo 8.2's smart
+/// objects' anchor): `None` for no space, the outdoors or a place whose
+/// room is not spawned.
+pub(crate) fn space_centre(world: &World, space: Entity) -> Option<Vec2> {
+    let shape = world.get::<Space>(space)?.shape()?;
+    world_shape(world, shape).map(|shape| shape.centre())
+}
+
 /// The space `entity` is in (redo 8.9): its [`SimState`]'s, the outdoors
 /// for a holder in none.
 #[must_use]

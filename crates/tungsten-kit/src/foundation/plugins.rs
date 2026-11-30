@@ -3,6 +3,7 @@
 use tungsten_core::PluginSet;
 
 use crate::ai::perception::PerceptionPlugin;
+use crate::ai::smart::SmartObjectsPlugin;
 use crate::chemistry::ChemistryPlugin;
 use crate::damage::effects::EffectsPlugin;
 use crate::damage::health::HealthPlugin;
@@ -100,7 +101,7 @@ impl KitPlugins {
     /// effects, looks by tags, health bars, particle bursts, chemistry,
     /// abilities, levels, caps, the interactor, the dialogue kinds, barks,
     /// quests, the item kinds, shops, cutscenes, navigation, the walker,
-    /// perception and the debug drawing, in that order.
+    /// perception, smart objects and the debug drawing, in that order.
     #[must_use]
     pub fn set() -> PluginSet {
         PluginSet::new()
@@ -160,6 +161,7 @@ impl KitPlugins {
             .with(NavPlugin)
             .with(WalkerPlugin)
             .with(PerceptionPlugin)
+            .with(SmartObjectsPlugin)
             .with(KitDebugPlugin)
     }
 }

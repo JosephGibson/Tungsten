@@ -142,6 +142,12 @@
 //!   the cue event `spotted` and a noise heard `heard`; a navigator's
 //!   `remembered` goal walks to its freshest record. [`make_noise`] and
 //!   [`Noises`]: a noise at a point, the cue action `noise`'s too.
+//!   [`SmartObject`], [`Advert`], [`Reservations`], [`Reservation`],
+//!   [`reserve`], [`release_place`], [`reserved`], [`reservation_of`] and
+//!   [`SmartObjectsPlugin`]: what an object offers, as adverts that name
+//!   the needs a use satisfies, its behaviour and its places, each place
+//!   held by one holder and each holder holding one, a player's use
+//!   holding the first advert with room while its focus stays.
 //! - **Lifecycle.** [`Lifetime`] and [`LifetimePlugin`]: an entity
 //!   despawned once its time on the game clock has passed.
 //!   [`DespawnOutside`] and [`DespawnOutsidePlugin`]: one despawned once it
@@ -329,6 +335,10 @@ mod transform;
 
 pub use ai::noise::{Noises, make_noise};
 pub use ai::perception::{PERCEIVE, Perception, PerceptionCounts, PerceptionPlugin, Recall, Sense};
+pub use ai::smart::{
+    Advert, Reservation, Reservations, SMART_OBJECTS, SmartObject, SmartObjectsPlugin,
+    release_place, reservation_of, reserve, reserved,
+};
 pub use chemistry::blast::{Blast, blast};
 pub use chemistry::{
     CHEMISTRY, CHEMISTRY_TICK, Chemistry, ChemistryPlugin, ChemistryStats, Interaction, Output,

@@ -164,6 +164,9 @@
     },
     "lamplighter": {
       "path": "prefabs/lamplighter.json"
+    },
+    "bench": {
+      "path": "prefabs/bench.json"
     }
   },
   "data": {
@@ -176,6 +179,9 @@
       },
       "marks": {
         "path": "data/mark_tags.json"
+      },
+      "minds": {
+        "path": "data/mind_tags.json"
       }
     },
     "loot_tables": {
