@@ -357,6 +357,14 @@ row "watch" "$log_dir/${fixtures_pkg}-watch.log" "$fixtures_pkg" \
   TUNGSTEN_FIXTURE=watch TUNGSTEN_SMOKE_FRAMES=30
 end_section "Watch passed" "Watch failures" 1
 
+# 8.2's first plan: the `ledges` scene, the platform walker on the kit. Its
+# 30 frames load the composed manifests, stage the scene's tags, spawn its
+# static blocks and start the pacer's and the stalker's walks.
+begin_section "8.2 ledges row (pkg: $fixtures_pkg, scene=ledges)"
+row "ledges" "$log_dir/${fixtures_pkg}-ledges.log" "$fixtures_pkg" \
+  TUNGSTEN_FIXTURE=ledges TUNGSTEN_SMOKE_FRAMES=30
+end_section "Ledges passed" "Ledges failures" 1
+
 # Benchmarks: each example-02-bench row at smoke length. Default-scale rows
 # run at dev opt-level 0; the slowest, ecs at default, takes about 12 s. The
 # gpu default row also runs the per-pass timestamp queries (materials, lit

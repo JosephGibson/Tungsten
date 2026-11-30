@@ -42,6 +42,10 @@
 //!   perception: a vault, two prowlers that see, hear and tell, hounds and
 //!   motes on flow fields, a pebble's noise, a wall the B key breaks and a
 //!   door a lever opens; no variables of its own. On the kit.
+//! - `ledges` ([`ledges`]): 8.2's first plan's sketch of the platform
+//!   walker: a pacer turning at a crate and a ledge and stepping down, a
+//!   stalker hopping the crate, leaping a narrow gap and stopping at a wide
+//!   one, and the runner; no variables of its own. On the kit.
 //!
 //! Like `02_bench`, every scene runs from the repository root on the root
 //! `tungsten.json` and `input.json`, and composes the root manifest with
@@ -49,6 +53,7 @@
 
 pub mod harbour;
 pub mod items;
+pub mod ledges;
 pub mod lighting;
 pub mod post;
 pub mod seams;
@@ -60,7 +65,7 @@ pub mod watch;
 
 /// The scenes `TUNGSTEN_FIXTURE` accepts.
 const SCENES: &str =
-    "post, transition, ui, lighting, seams, story, items, sim_night, harbour, watch";
+    "post, transition, ui, lighting, seams, story, items, sim_night, harbour, watch, ledges";
 
 /// Runs the scene `TUNGSTEN_FIXTURE` names, `ui` when it is unset; any other
 /// value fails with the list of scenes.
@@ -77,6 +82,7 @@ pub fn run() -> anyhow::Result<()> {
         "sim_night" => sim_night::run(),
         "harbour" => harbour::run(),
         "watch" => watch::run(),
+        "ledges" => ledges::run(),
         _ => anyhow::bail!("invalid TUNGSTEN_FIXTURE='{scene}': expected one of {SCENES}"),
     }
 }
