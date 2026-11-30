@@ -146,4 +146,9 @@ What is being worked on, what comes next and what waits, one line per item ([ope
 - An attack that reads its wielder's main-hand block (`weapon_share`, the base's tags in its context; the ARPG design's §4.2), on `D-317`'s built block, with 8.7's roll.
 - Items of more than one cell, worn slots placed one by one, and containers and trades between two holders (`D-317`).
 - Tooltips outside modal screens, the HUD's, and display names for tags in item text, with string tables (`D-317`).
+- Light occlusion, a cone or a point stopped by walls, at a game that needs it (P8-17's optional half, `D-320`).
+- An area step inside a cutscene; travel is refused while one runs (`D-320`).
+- Rooms loaded side by side, each at its own origin, and rooms streamed (`D-320`).
+- Schedules by weekday (`D-320`).
+- A light a holder carries apart from its sprite, where `facing`'s `turn` rotates the whole `Transform` today (`D-320`'s `harbour` sketch).
 - Phase 9, Release: benchmarks with budgets, performance, the stability policy, quality, docs and platforms, tests, release candidates, 1.0.
