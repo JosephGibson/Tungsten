@@ -1999,3 +1999,62 @@ fn a_frag_grenade_spares_its_thrower_and_keeps_half_at_its_edge() {
         );
     }
 }
+
+/// What the deck's spawn gives its instance in the navigation recipe.
+#[derive(Debug, Clone, Copy)]
+struct OnDeck;
+
+/// 8.2's first plan: the rifleman walks the deck's open middle toward the
+/// breacher; a blast rebuilds two plates across its way, its navigator
+/// searches again and it goes round the cover to arrive.
+#[test]
+fn a_rifleman_finds_a_way_round_a_new_wall() {
+    use crate::kit::{NavGrids, Navigator};
+    use tungsten_core::TilemapRegistry;
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        harness
+            .world_mut()
+            .spawn_room("deck", Vec2::ZERO, &(OnDeck,))
+            .unwrap();
+        let breacher = spawn(&mut harness, "breacher", [464.0, 160.0]);
+        let rifleman = spawn(&mut harness, "rifleman", [48.0, 160.0]);
+        harness.step(frames_for(0.5, dt));
+        assert_eq!(
+            body_at(&harness, rifleman).y,
+            160.0,
+            "dt {dt}: down the middle"
+        );
+        let searched = harness.world().resource::<NavGrids>().searches();
+        // The blast: plates rebuilt at column 8, rows 4 and 5.
+        let registry = harness.world_mut().resource_mut::<TilemapRegistry>();
+        for row in [4, 5] {
+            assert!(registry.set_tile("deck", 0, 8, row, 0), "dt {dt}");
+        }
+        let mut off_middle: f32 = 0.0;
+        for _ in 0..frames_for(10.0, dt) {
+            harness.step(1);
+            off_middle = off_middle.max((body_at(&harness, rifleman).y - 160.0).abs());
+            if harness
+                .world()
+                .get::<Navigator>(rifleman)
+                .unwrap()
+                .arrived()
+            {
+                break;
+            }
+        }
+        let navigator = harness.world().get::<Navigator>(rifleman).unwrap();
+        assert!(navigator.arrived(), "dt {dt}");
+        assert!(
+            harness.world().resource::<NavGrids>().searches() > searched,
+            "dt {dt}: searched again"
+        );
+        assert!(
+            off_middle > 32.0,
+            "dt {dt}: round the new wall, {off_middle}"
+        );
+        let apart = body_at(&harness, rifleman).distance(point_of(&harness, breacher));
+        assert!(apart <= 6.0, "dt {dt}: {apart}");
+    }
+}

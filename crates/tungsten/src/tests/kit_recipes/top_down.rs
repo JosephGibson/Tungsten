@@ -4227,3 +4227,80 @@ fn a_gate_opening_pans_the_camera_and_hands_it_back() {
         );
     }
 }
+
+/// What the maze's spawn gives its instance in the navigation recipes.
+#[derive(Debug, Clone, Copy)]
+struct InMaze;
+
+/// `entity`'s navigator.
+fn navigator_of(harness: &Harness, entity: Entity) -> &crate::kit::Navigator {
+    harness
+        .world()
+        .get::<crate::kit::Navigator>(entity)
+        .unwrap()
+}
+
+/// 8.2's first plan: the tracker, its navigator after the nearest
+/// `team.player` within 480 px, walks round the maze's wall, through the
+/// gap at its foot, and arrives touching the hero on the far side.
+#[test]
+fn a_tracker_walks_round_the_maze_to_the_hero() {
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        harness
+            .world_mut()
+            .spawn_room("maze", Vec2::ZERO, &(InMaze,))
+            .unwrap();
+        let hero = spawn(&mut harness, "hero", [56.0, 56.0]);
+        let tracker = spawn(&mut harness, "tracker", [264.0, 56.0]);
+        let mut lowest: f32 = 0.0;
+        for _ in 0..frames_for(10.0, dt) {
+            harness.step(1);
+            lowest = lowest.max(body_at(&harness, tracker).y);
+            if navigator_of(&harness, tracker).arrived() {
+                break;
+            }
+        }
+        assert!(navigator_of(&harness, tracker).arrived(), "dt {dt}");
+        let apart = body_at(&harness, tracker).distance(body_at(&harness, hero));
+        assert!(apart <= 18.0, "dt {dt}: {apart} px apart");
+        // The gap is rows 9 and 10, below y 144.
+        assert!(lowest > 144.0, "dt {dt}: through the gap, lowest {lowest}");
+    }
+}
+
+/// 8.2's first plan: with no hero in range the tracker's second goal, the
+/// maze's `beat` route, takes it round the route's four stops in turn and
+/// back to the first.
+#[test]
+fn a_tracker_walks_its_beat() {
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        harness
+            .world_mut()
+            .spawn_room("maze", Vec2::ZERO, &(InMaze,))
+            .unwrap();
+        let tracker = spawn(&mut harness, "tracker", [232.0, 88.0]);
+        let mut goals: Vec<Vec2> = Vec::new();
+        for _ in 0..frames_for(30.0, dt) {
+            harness.step(1);
+            if let Some(goal) = navigator_of(&harness, tracker).goal_point()
+                && goals.last() != Some(&goal)
+            {
+                goals.push(goal);
+            }
+            if goals.len() == 5 {
+                break;
+            }
+        }
+        let stops = [
+            (13.0, 2.0),
+            (17.0, 2.0),
+            (17.0, 9.0),
+            (13.0, 9.0),
+            (13.0, 2.0),
+        ]
+        .map(|(col, row)| Vec2::new(col, row) * 16.0);
+        assert_eq!(goals, stops, "dt {dt}");
+    }
+}

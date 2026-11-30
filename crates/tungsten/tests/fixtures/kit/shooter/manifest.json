@@ -128,6 +128,9 @@
     },
     "pointman": {
       "path": "prefabs/pointman.json"
+    },
+    "rifleman": {
+      "path": "prefabs/rifleman.json"
     }
   },
   "data": {
@@ -279,6 +282,16 @@
   "animations": {
     "charge_ring": {
       "path": "animations/charge_ring.json"
+    }
+  },
+  "tilesets": {
+    "sf_plate": {
+      "path": "tilesets/sf_plate.json"
+    }
+  },
+  "rooms": {
+    "deck": {
+      "path": "rooms/deck.json"
     }
   }
 }

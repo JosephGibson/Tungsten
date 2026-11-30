@@ -4,4 +4,5 @@
 //! box passes.
 
 pub(crate) mod grid;
+pub(crate) mod navigator;
 pub(crate) mod search;

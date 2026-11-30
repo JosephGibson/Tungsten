@@ -263,6 +263,9 @@
     },
     "porter": {
       "path": "prefabs/porter.json"
+    },
+    "tracker": {
+      "path": "prefabs/tracker.json"
     }
   },
   "data": {
@@ -624,11 +627,17 @@
     },
     "tower": {
       "path": "rooms/tower.json"
+    },
+    "maze": {
+      "path": "rooms/maze.json"
     }
   },
   "tilesets": {
     "td_rock": {
       "path": "tilesets/td_rock.json"
+    },
+    "td_vault": {
+      "path": "tilesets/td_vault.json"
     }
   }
 }

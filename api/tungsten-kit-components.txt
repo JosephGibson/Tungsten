@@ -290,6 +290,14 @@ component looks: Looks the entity shows while its tags pass their filters: a tin
   field list: list of shape tag_look — the value itself: each a look and the tag filter it shows while; the load checks each
   genres: platformer, top_down, shooter
   sample: []
+component navigator: Walks its `top_down_mover` to the first of its goals that resolves, by paths on the grid of the tiles under it, round walls, searching again as its goal moves or the walls change; arrives once a goal, pushing `arrived`.
+  field goals: list of shape nav_goal — 1 to 8 goals in order: each step the first that resolves is followed, and with none it stands
+  field pace: f32 (> 0, <= 1) = 1.0 — the share of its mover's speed it walks at
+  field arrive: f32 (>= 0) = 4.0 — world pixels from its path's end within which it arrives; at least half its mover's step
+  field repath: f32 (> 0) = 0.5 — seconds at least between searches for a goal that moves
+  field on: bool = true — whether it walks; off, it writes a stop once and nothing more
+  genres: top_down, shooter
+  sample: { "goals": [{ "point": [64, 32] }] }
 component orbit: Places the entity on a circle about a centre, turning at a speed: blades about a wielder, a firebar's ball.
   field center: shape target = null — the circle's centre; the point it is at on its first step when left out
   field radius: f32 (>= 0) — world pixels from the centre
@@ -1097,6 +1105,12 @@ shape modifier: A change to a value: added to the base, added to the percentage 
   field mul: f32 — multiplies the result
   field override: f32 — replaces the result; the last-added override wins
   sample: { "add": 1 }
+shape nav_goal: Where a navigator goes: a world point, a room's place or a target.
+  exactly one of its fields
+  field point: [x, y] — a world point
+  field place: text — `<room>.<place>`: a point, an area's centre or a route's stops in turn; it resolves while the navigator stands in the room; the load checks it against the World's rooms when it holds any
+  field target: shape target — a target resolved each step from the navigator; the load checks its tags
+  sample: { "point": [64, 32] }
 shape nearest: The nearest other entity whose tags pass a filter that names an `all` or an `any` tag; ties go to the lower entity index.
   field all: list of tag = [] — tags it carries every one of
   field any: list of tag = [] — tags it carries at least one of

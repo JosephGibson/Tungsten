@@ -117,12 +117,18 @@
 //!   before the physics step, a kinematic body has one kit driver, the
 //!   constraints correct after the step, and presentation writes once a
 //!   frame, one kit writer per channel.
-//! - **Navigation.** [`find_path`], [`NavPath`] and [`NavEnd`]: an A\*
-//!   path for a body over a grid of a map placement's cells as its mover's
-//!   own casts meet them, round walls with no corner cut, pulled straight
-//!   where its box passes, ending complete, near, bounded or unreachable.
-//!   [`NavGrids`]: the grids, built per placement and filter and kept up to
-//!   date by the map's journal. [`NavBudget`]: a search's node bound.
+//! - **Navigation.** [`Navigator`], [`NavGoal`], [`navigate`] and
+//!   [`NavPlugin`]: a `top_down_mover` walked to the first of its goals that
+//!   resolves (a point, a room's place or a [`Target`]) by paths on the grid,
+//!   searching again as its goal moves or the walls change, arriving once a
+//!   goal with the cue event `arrived`. [`find_path`], [`NavPath`] and
+//!   [`NavEnd`]: an A\* path for a body over a grid of a map placement's
+//!   cells as its mover's own casts meet them, round walls with no corner
+//!   cut, pulled straight where its box passes, ending complete, near,
+//!   bounded or unreachable. [`NavGrids`]: the grids, built per placement
+//!   and filter and kept up to date by the map's journal, and the searches
+//!   waiting for them. [`NavBudget`]: a search's node bound and the searches
+//!   a step serves.
 //! - **Lifecycle.** [`Lifetime`] and [`LifetimePlugin`]: an entity
 //!   despawned once its time on the game clock has passed.
 //!   [`DespawnOutside`] and [`DespawnOutsidePlugin`]: one despawned once it
@@ -397,6 +403,7 @@ pub use motion::target::Target;
 pub use motion::top_down::{TOP_DOWN_MOVER, TopDownMover, TopDownMoverPlugin, steered_direction};
 pub use motion::wrap::{WRAP, Wrap, WrapPlugin};
 pub use nav::grid::{NavBudget, NavGrids};
+pub use nav::navigator::{NAVIGATE, NavGoal, NavPlugin, Navigator, navigate};
 pub use nav::search::{NavEnd, NavPath, find_path};
 pub use overlap::cone::Cone;
 pub use overlap::contact::{CONTACT_DAMAGE, ContactDamage, ContactDamagePlugin, ContactTouch};
@@ -476,20 +483,21 @@ pub mod prelude {
         HitPlugin, HitShape, Hitbox, Hold, Hurtbox, ImmunePart, Intent, Interaction, KitDebug,
         KitDebugPlugin, KitPlugins, KitRng, KitTrace, Knockback, KnockbackPlugin, LabelStyle,
         Level, LevelPlugin, LevelUp, Lifetime, LifetimePlugin, LinearMotion, LinearMotionPlugin,
-        Lob, LocalOffset, Looks, LooksPlugin, Modifier, Offer, Offers, Orbit, OrbitPlugin,
-        Oscillator, OscillatorPlugin, Output, Parent, ParticleBurst, Past, PathEnd, PathFollower,
-        PathFollowerPlugin, Payload, Penetration, Phase, PickedUp, Pickup, PickupPlugin, Place,
-        PlatformerController, PlatformerControllerPlugin, Projectile, ProjectileBounced,
-        ProjectileExpired, ProjectilePassed, ProjectilePlugin, Reaction, Refresh, Resist, Scaled,
-        Shield, SoundOnEvent, Source, SourcePlugin, SpawnChildren, SpawnChildrenPlugin, SpawnWith,
-        Spawner, SpawnerPlugin, SpeedLimit, SpeedLimitPlugin, StateMachine, StateMachinePlugin,
-        Stats, StatsPlugin, StayInView, StayInViewPlugin, Steering, SteeringPlugin, Struck,
-        TagFilter, TagLook, Tags, TagsPlugin, Target, TopDownMover, TopDownMoverPlugin, TraceEntry,
-        TraceKind, Trigger, TriggerEntered, TriggerZone, Used, WallContact, WeightedTable,
-        WorldBounds, WorldCue, Wrap, WrapPlugin, Zone, ZoneEntered, ZonePlugin, burst, carried_by,
-        carrier_of, carry, cursor_to_world, damage, despawn_recursive, end_effect, ensure_phases,
-        face_toward, float_label, heal, kill, knock_back, release, spawn_child, steered_direction,
-        stimulate, use_ability,
+        Lob, LocalOffset, Looks, LooksPlugin, Modifier, NavBudget, NavGoal, NavPlugin, Navigator,
+        Offer, Offers, Orbit, OrbitPlugin, Oscillator, OscillatorPlugin, Output, Parent,
+        ParticleBurst, Past, PathEnd, PathFollower, PathFollowerPlugin, Payload, Penetration,
+        Phase, PickedUp, Pickup, PickupPlugin, Place, PlatformerController,
+        PlatformerControllerPlugin, Projectile, ProjectileBounced, ProjectileExpired,
+        ProjectilePassed, ProjectilePlugin, Reaction, Refresh, Resist, Scaled, Shield,
+        SoundOnEvent, Source, SourcePlugin, SpawnChildren, SpawnChildrenPlugin, SpawnWith, Spawner,
+        SpawnerPlugin, SpeedLimit, SpeedLimitPlugin, StateMachine, StateMachinePlugin, Stats,
+        StatsPlugin, StayInView, StayInViewPlugin, Steering, SteeringPlugin, Struck, TagFilter,
+        TagLook, Tags, TagsPlugin, Target, TopDownMover, TopDownMoverPlugin, TraceEntry, TraceKind,
+        Trigger, TriggerEntered, TriggerZone, Used, WallContact, WeightedTable, WorldBounds,
+        WorldCue, Wrap, WrapPlugin, Zone, ZoneEntered, ZonePlugin, burst, carried_by, carrier_of,
+        carry, cursor_to_world, damage, despawn_recursive, end_effect, ensure_phases, face_toward,
+        find_path, float_label, heal, kill, knock_back, navigate, release, spawn_child,
+        steered_direction, stimulate, use_ability,
     };
 }
 

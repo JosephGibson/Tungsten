@@ -228,6 +228,18 @@ impl TopDownMover {
         self
     }
 
+    /// The filter its casts see, its own body's exclusion aside: what a
+    /// navigator's grid is built for.
+    pub(crate) fn filter(&self) -> SpatialFilter {
+        self.filter
+    }
+
+    /// Its kept velocity zeroed, so it stops at once whatever its
+    /// deceleration: a navigator standing for safety halts it.
+    pub(crate) fn halt(&mut self) {
+        self.velocity = Vec2::ZERO;
+    }
+
     /// Sets the direction it moves in, held until changed: its length is
     /// the fraction of its speed, so a direction longer than 1 is
     /// normalized, and one that is not finite stops it.

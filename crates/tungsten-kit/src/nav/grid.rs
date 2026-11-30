@@ -11,6 +11,7 @@
 //! its top; the grid, with no direction per step, takes such a cell as a
 //! wall.
 
+use std::collections::VecDeque;
 use std::fmt;
 
 use glam::Vec2;
@@ -33,29 +34,40 @@ pub(crate) const MAX_FOOTPRINT: u8 = 8;
 /// A cell's bit for the tiles that block it.
 pub(crate) const TILE_BLOCKED: u8 = 1;
 
+/// The changed cells a grid keeps for the navigators' pass: past them it
+/// counts as replaced.
+const CHANGED_BOUND: usize = 4_096;
+
 /// How much path work the kit's navigation does (redo 8.2): a search
-/// expands at most [`nodes`](Self::nodes) cells. A resource a game inserts
-/// to change it; without one the defaults hold.
+/// expands at most [`nodes`](Self::nodes) cells, and the navigators' pass
+/// serves at most [`searches`](Self::searches) a step, the rest waiting
+/// their turn. A resource a game inserts to change it; without one the
+/// defaults hold.
 ///
 /// ```
 /// use tungsten_kit::NavBudget;
 ///
-/// assert_eq!(NavBudget::new().nodes(), 4_096);
+/// assert_eq!((NavBudget::new().nodes(), NavBudget::new().searches()), (4_096, 8));
 /// assert_eq!(NavBudget::new().with_nodes(512).nodes(), 512);
+/// assert_eq!(NavBudget::new().with_searches(2).searches(), 2);
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct NavBudget {
     nodes: u32,
+    searches: u32,
 }
 
 impl Default for NavBudget {
     fn default() -> Self {
-        Self { nodes: 4_096 }
+        Self {
+            nodes: 4_096,
+            searches: 8,
+        }
     }
 }
 
 impl NavBudget {
-    /// The defaults: 4,096 cells a search.
+    /// The defaults: 4,096 cells a search, 8 searches a step.
     #[must_use]
     pub fn new() -> Self {
         Self::default()
@@ -80,6 +92,28 @@ impl NavBudget {
     #[must_use]
     pub fn nodes(&self) -> u32 {
         self.nodes
+    }
+
+    /// The budget, the navigators' pass serving at most `searches` a step.
+    ///
+    /// # Panics
+    ///
+    /// When `searches` is 0.
+    #[must_use]
+    #[track_caller]
+    pub fn with_searches(mut self, searches: u32) -> Self {
+        assert!(
+            searches > 0,
+            "NavBudget::with_searches: searches must be above 0"
+        );
+        self.searches = searches;
+        self
+    }
+
+    /// The searches the navigators' pass serves a step at most.
+    #[must_use]
+    pub fn searches(&self) -> u32 {
+        self.searches
     }
 }
 
@@ -138,12 +172,22 @@ pub struct NavGrids {
     warned: Vec<String>,
     /// A journal read's cells, reused.
     collect: Vec<u32>,
+    /// The next grid's ID.
+    next_id: u64,
+    /// The navigators waiting for a search, first in first out.
+    pub(crate) queue: VecDeque<Entity>,
+    /// The searches the navigators' pass has run.
+    pub(crate) searches: u64,
+    /// The changed cells a journal read found, before they are merged.
+    flipped: Vec<u32>,
 }
 
 impl fmt::Debug for NavGrids {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("NavGrids")
             .field("grids", &self.grids.len())
+            .field("queued", &self.queue.len())
+            .field("searches", &self.searches)
             .finish_non_exhaustive()
     }
 }
@@ -159,6 +203,52 @@ impl NavGrids {
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.grids.is_empty()
+    }
+
+    /// The navigators waiting for a search.
+    #[must_use]
+    pub fn queued(&self) -> usize {
+        self.queue.len()
+    }
+
+    /// The searches the navigators' pass has run since the resource was
+    /// made, cumulative.
+    #[must_use]
+    pub fn searches(&self) -> u64 {
+        self.searches
+    }
+
+    /// Every grid brought up to date by its map's journal, each one's
+    /// changed cells and whether it was replaced kept for the pass.
+    pub(crate) fn update_all(&mut self, world: &World) {
+        let Some(registry) = world.get_resource::<TilemapRegistry>() else {
+            return;
+        };
+        let NavGrids {
+            grids,
+            collect,
+            flipped,
+            ..
+        } = self;
+        for grid in grids.iter_mut() {
+            if let Some(data) = registry.get(&grid.map) {
+                grid.update(registry, data, collect, flipped);
+            }
+        }
+    }
+
+    /// The pass's changes taken: every grid's changed cells and its
+    /// replacement cleared.
+    pub(crate) fn end_pass(&mut self) {
+        for grid in &mut self.grids {
+            grid.changed.clear();
+            grid.replaced = false;
+        }
+    }
+
+    /// The grid whose ID is `id`, while it stands.
+    pub(crate) fn grid(&self, id: u64) -> Option<&Grid> {
+        self.grids.iter().find(|grid| grid.id == id)
     }
 
     /// Reads the World's placements in its order and drops each grid whose
@@ -213,8 +303,13 @@ impl NavGrids {
                 && grid.map == instance.id
         });
         if let Some(index) = found {
-            let NavGrids { grids, collect, .. } = self;
-            grids[index].update(registry, data, collect);
+            let NavGrids {
+                grids,
+                collect,
+                flipped,
+                ..
+            } = self;
+            grids[index].update(registry, data, collect, flipped);
             return Some(index);
         }
         if u64::from(data.width) * u64::from(data.height) > MAX_CELLS {
@@ -231,8 +326,10 @@ impl NavGrids {
             return None;
         }
         let cursor = registry.cursor(&instance.id);
+        let id = self.next_id;
+        self.next_id += 1;
         self.grids
-            .push(Grid::build(entity, instance, data, cursor, sight));
+            .push(Grid::build(id, entity, instance, data, cursor, sight));
         Some(self.grids.len() - 1)
     }
 }
@@ -255,6 +352,8 @@ pub(crate) fn footprint(size: Vec2, cell: Vec2) -> u8 {
 
 /// One placement's grid for one sight.
 pub(crate) struct Grid {
+    /// Its ID, unique among the resource's grids.
+    pub(crate) id: u64,
     /// The placement's entity.
     pub(crate) placement: Entity,
     /// Its map's ID.
@@ -278,6 +377,11 @@ pub(crate) struct Grid {
     /// Per cell: the side of the largest free square whose top-left it is,
     /// at most [`MAX_FOOTPRINT`], 0 when blocked.
     pub(crate) clearance: Vec<u8>,
+    /// The cells whose passability changed since the navigators' pass took
+    /// its changes, sorted.
+    pub(crate) changed: Vec<u32>,
+    /// It was rebuilt whole since the navigators' pass took its changes.
+    pub(crate) replaced: bool,
     /// Its searches' scratch, sized at the first search.
     pub(crate) scratch: Scratch,
 }
@@ -285,6 +389,7 @@ pub(crate) struct Grid {
 impl Grid {
     /// The grid of `instance`, `entity`'s placement of `data`, for `sight`.
     fn build(
+        id: u64,
         entity: Entity,
         instance: &TilemapInstance,
         data: &TilemapData,
@@ -292,6 +397,7 @@ impl Grid {
         sight: Sight,
     ) -> Self {
         let mut grid = Self {
+            id,
             placement: entity,
             map: instance.id.clone(),
             origin_bits: origin_bits(instance.origin),
@@ -303,6 +409,8 @@ impl Grid {
             cursor,
             blocked: Vec::new(),
             clearance: Vec::new(),
+            changed: Vec::new(),
+            replaced: false,
             scratch: Scratch::default(),
         };
         grid.rebuild(data);
@@ -338,15 +446,25 @@ impl Grid {
     /// The map's journal read since the grid's last read: written collision
     /// cells classified again and the clearance about each that flipped
     /// recomputed; a replaced map rebuilt whole.
-    fn update(&mut self, registry: &TilemapRegistry, data: &TilemapData, collect: &mut Vec<u32>) {
+    fn update(
+        &mut self,
+        registry: &TilemapRegistry,
+        data: &TilemapData,
+        collect: &mut Vec<u32>,
+        merged: &mut Vec<u32>,
+    ) {
         let Some(cursor) = self.cursor else {
             self.rebuild(data);
+            self.replace();
             self.cursor = registry.cursor(&self.map);
             return;
         };
         match registry.changes_since(&self.map, &cursor) {
             None | Some(TileChanges::Unchanged) => return,
-            Some(TileChanges::Replaced) => self.rebuild(data),
+            Some(TileChanges::Replaced) => {
+                self.rebuild(data);
+                self.replace();
+            }
             Some(TileChanges::Cells(cells)) => {
                 collect.clear();
                 for change in cells {
@@ -382,9 +500,34 @@ impl Grid {
                     let (col, row) = self.col_row(at as usize);
                     self.recompute_about(col, row);
                 }
+                self.mark_changed(collect, merged);
             }
         }
         self.cursor = registry.cursor(&self.map);
+    }
+
+    /// Marked rebuilt whole: every path on it searches again.
+    fn replace(&mut self) {
+        self.replaced = true;
+        self.changed.clear();
+    }
+
+    /// `cells`, sorted, joined to the changed cells the pass will take;
+    /// past [`CHANGED_BOUND`] the grid counts as replaced.
+    pub(crate) fn mark_changed(&mut self, cells: &[u32], merged: &mut Vec<u32>) {
+        if self.replaced || cells.is_empty() {
+            return;
+        }
+        merged.clear();
+        merged.extend_from_slice(&self.changed);
+        merged.extend_from_slice(cells);
+        merged.sort_unstable();
+        merged.dedup();
+        if merged.len() > CHANGED_BOUND {
+            self.replace();
+            return;
+        }
+        std::mem::swap(&mut self.changed, merged);
     }
 
     /// The clearance of the cells whose free square can reach `(col, row)`,

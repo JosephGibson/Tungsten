@@ -62,6 +62,11 @@ pub struct NavPath {
     /// sorted.
     cells: Vec<u32>,
     end: NavEnd,
+    /// The grid it was searched on; `None` for a straight walk off every
+    /// grid.
+    pub(crate) grid: Option<u64>,
+    /// The half extents of the box it was pulled for.
+    pub(crate) half: Vec2,
 }
 
 impl NavPath {
@@ -78,6 +83,37 @@ impl NavPath {
     #[must_use]
     pub fn end(&self) -> NavEnd {
         self.end
+    }
+
+    /// The straight walk to `point` of a navigator with no grid under it.
+    pub(crate) fn straight(point: Vec2) -> Self {
+        Self {
+            points: vec![point],
+            cells: Vec::new(),
+            end: NavEnd::Complete,
+            grid: None,
+            half: Vec2::ZERO,
+        }
+    }
+
+    /// The path, ending `end` instead.
+    pub(crate) fn ending(mut self, end: NavEnd) -> Self {
+        self.end = end;
+        self
+    }
+
+    /// Whether any of `changed`, sorted, is among the cells the path's box
+    /// crosses.
+    pub(crate) fn meets(&self, changed: &[u32]) -> bool {
+        let (mut a, mut b) = (0, 0);
+        while a < self.cells.len() && b < changed.len() {
+            match self.cells[a].cmp(&changed[b]) {
+                Ordering::Less => a += 1,
+                Ordering::Greater => b += 1,
+                Ordering::Equal => return true,
+            }
+        }
+        false
     }
 }
 
@@ -492,34 +528,77 @@ impl Grid {
             points: points.clone(),
             cells: crossed.clone(),
             end,
+            grid: Some(self.id),
+            half,
         }
+    }
+
+    /// Whether a box of `half` extents walking from `from` through `points`
+    /// covers any of `changed`, sorted.
+    pub(crate) fn crosses(&self, from: Vec2, points: &[Vec2], half: Vec2, changed: &[u32]) -> bool {
+        let mut at = from;
+        points.iter().any(|&point| {
+            let met = self.covers(at, point, half, changed);
+            at = point;
+            met
+        })
+    }
+
+    /// Whether a box of `half` extents swept from `a` to `b` covers any of
+    /// `cells`, sorted.
+    fn covers(&self, a: Vec2, b: Vec2, half: Vec2, cells: &[u32]) -> bool {
+        let Some((cols, rows)) = self.span(a, b, half) else {
+            return false;
+        };
+        rows.into_iter().any(|row| {
+            cols.clone().any(|col| {
+                let at = self.index(col, row);
+                cells.binary_search(&(at as u32)).is_ok() && self.meets_cell(a, b, half, col, row)
+            })
+        })
+    }
+
+    /// The columns and rows of the cells a box of `half` extents swept
+    /// from `a` to `b` may cover; `None` off the grid.
+    fn span(
+        &self,
+        a: Vec2,
+        b: Vec2,
+        half: Vec2,
+    ) -> Option<(std::ops::RangeInclusive<u32>, std::ops::RangeInclusive<u32>)> {
+        let low = (a.min(b) - half - self.origin) / self.cell;
+        let high = (a.max(b) + half - self.origin) / self.cell;
+        let last_col = self.width as f32 - 1.0;
+        let last_row = self.height as f32 - 1.0;
+        if high.x < 0.0 || high.y < 0.0 || low.x > last_col + 1.0 || low.y > last_row + 1.0 {
+            return None;
+        }
+        let cols =
+            low.x.floor().clamp(0.0, last_col) as u32..=high.x.floor().clamp(0.0, last_col) as u32;
+        let rows =
+            low.y.floor().clamp(0.0, last_row) as u32..=high.y.floor().clamp(0.0, last_row) as u32;
+        Some((cols, rows))
+    }
+
+    /// Whether a box of `half` extents swept from `a` to `b` covers cell
+    /// `(col, row)`, touching its face not counting.
+    fn meets_cell(&self, a: Vec2, b: Vec2, half: Vec2, col: u32, row: u32) -> bool {
+        let min = self.origin + Vec2::new(col as f32, row as f32) * self.cell - half;
+        let max = min + self.cell + half * 2.0;
+        segment_meets(a, b, min + TOUCH, max - TOUCH)
     }
 
     /// Whether a box of `half` extents swept from `a` to `b` covers no
     /// blocked cell, a box touching a cell's face not covering it; each cell
     /// it covers pushed onto `crossed` when given.
     fn sweep(&self, a: Vec2, b: Vec2, half: Vec2, mut crossed: Option<&mut Vec<u32>>) -> bool {
-        let low = (a.min(b) - half - self.origin) / self.cell;
-        let high = (a.max(b) + half - self.origin) / self.cell;
-        let last_col = self.width as f32 - 1.0;
-        let last_row = self.height as f32 - 1.0;
-        if high.x < 0.0 || high.y < 0.0 || low.x > last_col + 1.0 || low.y > last_row + 1.0 {
+        let Some((cols, rows)) = self.span(a, b, half) else {
             return true;
-        }
-        let (c0, c1) = (
-            low.x.floor().clamp(0.0, last_col) as u32,
-            high.x.floor().clamp(0.0, last_col) as u32,
-        );
-        let (r0, r1) = (
-            low.y.floor().clamp(0.0, last_row) as u32,
-            high.y.floor().clamp(0.0, last_row) as u32,
-        );
+        };
         let mut clear = true;
-        for row in r0..=r1 {
-            for col in c0..=c1 {
-                let min = self.origin + Vec2::new(col as f32, row as f32) * self.cell - half;
-                let max = min + self.cell + half * 2.0;
-                if !segment_meets(a, b, min + TOUCH, max - TOUCH) {
+        for row in rows {
+            for col in cols.clone() {
+                if !self.meets_cell(a, b, half, col, row) {
                     continue;
                 }
                 let at = self.index(col, row);

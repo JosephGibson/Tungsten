@@ -2860,6 +2860,105 @@ impl core::marker::Unpin for tungsten_kit::LooksPlugin
 impl core::marker::UnsafeUnpin for tungsten_kit::LooksPlugin
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::LooksPlugin
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::LooksPlugin
+pub struct tungsten_kit::prelude::NavBudget
+impl tungsten_kit::NavBudget
+pub fn tungsten_kit::NavBudget::new() -> Self
+pub fn tungsten_kit::NavBudget::nodes(&self) -> u32
+pub fn tungsten_kit::NavBudget::searches(&self) -> u32
+pub fn tungsten_kit::NavBudget::with_nodes(self, u32) -> Self
+pub fn tungsten_kit::NavBudget::with_searches(self, u32) -> Self
+impl core::clone::Clone for tungsten_kit::NavBudget
+pub fn tungsten_kit::NavBudget::clone(&self) -> tungsten_kit::NavBudget
+impl core::cmp::Eq for tungsten_kit::NavBudget
+impl core::cmp::PartialEq for tungsten_kit::NavBudget
+pub fn tungsten_kit::NavBudget::eq(&self, &tungsten_kit::NavBudget) -> bool
+impl core::default::Default for tungsten_kit::NavBudget
+pub fn tungsten_kit::NavBudget::default() -> Self
+impl core::fmt::Debug for tungsten_kit::NavBudget
+pub fn tungsten_kit::NavBudget::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for tungsten_kit::NavBudget
+impl core::marker::StructuralPartialEq for tungsten_kit::NavBudget
+impl core::marker::Freeze for tungsten_kit::NavBudget
+impl core::marker::Send for tungsten_kit::NavBudget
+impl core::marker::Sync for tungsten_kit::NavBudget
+impl core::marker::Unpin for tungsten_kit::NavBudget
+impl core::marker::UnsafeUnpin for tungsten_kit::NavBudget
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::NavBudget
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::NavBudget
+pub struct tungsten_kit::prelude::NavGoal
+impl tungsten_kit::NavGoal
+pub fn tungsten_kit::NavGoal::place(impl core::convert::Into<alloc::string::String>) -> Self
+pub fn tungsten_kit::NavGoal::point(glam::f32::vec2::Vec2) -> Self
+pub fn tungsten_kit::NavGoal::target(tungsten_kit::Target) -> Self
+impl core::clone::Clone for tungsten_kit::NavGoal
+pub fn tungsten_kit::NavGoal::clone(&self) -> tungsten_kit::NavGoal
+impl core::cmp::PartialEq for tungsten_kit::NavGoal
+pub fn tungsten_kit::NavGoal::eq(&self, &tungsten_kit::NavGoal) -> bool
+impl core::fmt::Debug for tungsten_kit::NavGoal
+pub fn tungsten_kit::NavGoal::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tungsten_kit::NavGoal
+impl serde_core::ser::Serialize for tungsten_kit::NavGoal
+pub fn tungsten_kit::NavGoal::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for tungsten_kit::NavGoal
+pub fn tungsten_kit::NavGoal::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
+impl core::marker::Freeze for tungsten_kit::NavGoal
+impl core::marker::Send for tungsten_kit::NavGoal
+impl core::marker::Sync for tungsten_kit::NavGoal
+impl core::marker::Unpin for tungsten_kit::NavGoal
+impl core::marker::UnsafeUnpin for tungsten_kit::NavGoal
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::NavGoal
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::NavGoal
+pub struct tungsten_kit::prelude::NavPlugin
+impl core::clone::Clone for tungsten_kit::NavPlugin
+pub fn tungsten_kit::NavPlugin::clone(&self) -> tungsten_kit::NavPlugin
+impl core::default::Default for tungsten_kit::NavPlugin
+pub fn tungsten_kit::NavPlugin::default() -> tungsten_kit::NavPlugin
+impl core::fmt::Debug for tungsten_kit::NavPlugin
+pub fn tungsten_kit::NavPlugin::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for tungsten_kit::NavPlugin
+impl tungsten_core::schedule::Plugin for tungsten_kit::NavPlugin
+pub fn tungsten_kit::NavPlugin::build(&self, &mut tungsten_core::schedule::Schedule, &mut tungsten_core::ecs::world::World)
+impl core::marker::Freeze for tungsten_kit::NavPlugin
+impl core::marker::Send for tungsten_kit::NavPlugin
+impl core::marker::Sync for tungsten_kit::NavPlugin
+impl core::marker::Unpin for tungsten_kit::NavPlugin
+impl core::marker::UnsafeUnpin for tungsten_kit::NavPlugin
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::NavPlugin
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::NavPlugin
+pub struct tungsten_kit::prelude::Navigator
+impl tungsten_kit::Navigator
+pub fn tungsten_kit::Navigator::arrived(&self) -> bool
+pub fn tungsten_kit::Navigator::goal_point(&self) -> core::option::Option<glam::f32::vec2::Vec2>
+pub fn tungsten_kit::Navigator::goals(&self) -> &[tungsten_kit::NavGoal]
+pub fn tungsten_kit::Navigator::is_on(&self) -> bool
+pub fn tungsten_kit::Navigator::new(tungsten_kit::NavGoal) -> Self
+pub fn tungsten_kit::Navigator::reachable(&self) -> bool
+pub fn tungsten_kit::Navigator::set_on(&mut self, bool)
+pub fn tungsten_kit::Navigator::waypoints(&self) -> &[glam::f32::vec2::Vec2]
+pub fn tungsten_kit::Navigator::with_arrive(self, f32) -> Self
+pub fn tungsten_kit::Navigator::with_goal(self, tungsten_kit::NavGoal) -> Self
+pub fn tungsten_kit::Navigator::with_pace(self, f32) -> Self
+pub fn tungsten_kit::Navigator::with_repath(self, f32) -> Self
+impl core::clone::Clone for tungsten_kit::Navigator
+pub fn tungsten_kit::Navigator::clone(&self) -> tungsten_kit::Navigator
+impl core::cmp::PartialEq for tungsten_kit::Navigator
+pub fn tungsten_kit::Navigator::eq(&self, &tungsten_kit::Navigator) -> bool
+impl core::fmt::Debug for tungsten_kit::Navigator
+pub fn tungsten_kit::Navigator::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tungsten_kit::Navigator
+impl serde_core::ser::Serialize for tungsten_kit::Navigator
+pub fn tungsten_kit::Navigator::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl tungsten_core::inspect::Inspectable for tungsten_kit::Navigator
+pub fn tungsten_kit::Navigator::inspect_rows(&self) -> alloc::vec::Vec<(&'static str, alloc::string::String)>
+impl<'de> serde_core::de::Deserialize<'de> for tungsten_kit::Navigator
+pub fn tungsten_kit::Navigator::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
+impl core::marker::Freeze for tungsten_kit::Navigator
+impl core::marker::Send for tungsten_kit::Navigator
+impl core::marker::Sync for tungsten_kit::Navigator
+impl core::marker::Unpin for tungsten_kit::Navigator
+impl core::marker::UnsafeUnpin for tungsten_kit::Navigator
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::Navigator
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::Navigator
 pub struct tungsten_kit::prelude::Offer
 impl tungsten_kit::Offer
 pub fn tungsten_kit::Offer::ability(&self) -> core::option::Option<&tungsten_core::assets::data::DataRef<tungsten_kit::Ability>>
@@ -4471,10 +4570,12 @@ pub fn tungsten_kit::prelude::despawn_recursive(&mut tungsten_core::ecs::command
 pub fn tungsten_kit::prelude::end_effect(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, &tungsten_core::assets::data::DataRef<tungsten_kit::Effect>) -> bool
 pub fn tungsten_kit::prelude::ensure_phases(&mut tungsten_core::schedule::Schedule)
 pub fn tungsten_kit::prelude::face_toward(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, glam::f32::vec2::Vec2) -> bool
+pub fn tungsten_kit::prelude::find_path(&mut tungsten_core::ecs::world::World, glam::f32::vec2::Vec2, glam::f32::vec2::Vec2, glam::f32::vec2::Vec2, &tungsten_core::physics::query::SpatialFilter) -> core::option::Option<tungsten_kit::NavPath>
 pub fn tungsten_kit::prelude::float_label(&mut tungsten_core::ecs::world::World, &tungsten_kit::LabelStyle, glam::f32::vec2::Vec2, f32)
 pub fn tungsten_kit::prelude::heal(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, f32) -> f32
 pub fn tungsten_kit::prelude::kill(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity) -> tungsten_kit::Hit
 pub fn tungsten_kit::prelude::knock_back(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, glam::f32::vec2::Vec2) -> bool
+pub fn tungsten_kit::prelude::navigate(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, tungsten_kit::NavGoal) -> bool
 pub fn tungsten_kit::prelude::release(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, glam::f32::vec2::Vec2) -> core::option::Option<tungsten_core::ecs::entity::Entity>
 pub fn tungsten_kit::prelude::spawn_child<B: tungsten_core::ecs::bundle::Bundle>(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, glam::f32::vec2::Vec2, B) -> tungsten_core::ecs::entity::Entity
 pub fn tungsten_kit::prelude::steered_direction(&tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, f32) -> core::option::Option<glam::f32::vec2::Vec2>
@@ -9635,7 +9736,9 @@ pub struct tungsten_kit::NavBudget
 impl tungsten_kit::NavBudget
 pub fn tungsten_kit::NavBudget::new() -> Self
 pub fn tungsten_kit::NavBudget::nodes(&self) -> u32
+pub fn tungsten_kit::NavBudget::searches(&self) -> u32
 pub fn tungsten_kit::NavBudget::with_nodes(self, u32) -> Self
+pub fn tungsten_kit::NavBudget::with_searches(self, u32) -> Self
 impl core::clone::Clone for tungsten_kit::NavBudget
 pub fn tungsten_kit::NavBudget::clone(&self) -> tungsten_kit::NavBudget
 impl core::cmp::Eq for tungsten_kit::NavBudget
@@ -9654,10 +9757,35 @@ impl core::marker::Unpin for tungsten_kit::NavBudget
 impl core::marker::UnsafeUnpin for tungsten_kit::NavBudget
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::NavBudget
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::NavBudget
+pub struct tungsten_kit::NavGoal
+impl tungsten_kit::NavGoal
+pub fn tungsten_kit::NavGoal::place(impl core::convert::Into<alloc::string::String>) -> Self
+pub fn tungsten_kit::NavGoal::point(glam::f32::vec2::Vec2) -> Self
+pub fn tungsten_kit::NavGoal::target(tungsten_kit::Target) -> Self
+impl core::clone::Clone for tungsten_kit::NavGoal
+pub fn tungsten_kit::NavGoal::clone(&self) -> tungsten_kit::NavGoal
+impl core::cmp::PartialEq for tungsten_kit::NavGoal
+pub fn tungsten_kit::NavGoal::eq(&self, &tungsten_kit::NavGoal) -> bool
+impl core::fmt::Debug for tungsten_kit::NavGoal
+pub fn tungsten_kit::NavGoal::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tungsten_kit::NavGoal
+impl serde_core::ser::Serialize for tungsten_kit::NavGoal
+pub fn tungsten_kit::NavGoal::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for tungsten_kit::NavGoal
+pub fn tungsten_kit::NavGoal::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
+impl core::marker::Freeze for tungsten_kit::NavGoal
+impl core::marker::Send for tungsten_kit::NavGoal
+impl core::marker::Sync for tungsten_kit::NavGoal
+impl core::marker::Unpin for tungsten_kit::NavGoal
+impl core::marker::UnsafeUnpin for tungsten_kit::NavGoal
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::NavGoal
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::NavGoal
 pub struct tungsten_kit::NavGrids
 impl tungsten_kit::NavGrids
 pub fn tungsten_kit::NavGrids::is_empty(&self) -> bool
 pub fn tungsten_kit::NavGrids::len(&self) -> usize
+pub fn tungsten_kit::NavGrids::queued(&self) -> usize
+pub fn tungsten_kit::NavGrids::searches(&self) -> u64
 impl core::default::Default for tungsten_kit::NavGrids
 pub fn tungsten_kit::NavGrids::default() -> tungsten_kit::NavGrids
 impl core::fmt::Debug for tungsten_kit::NavGrids
@@ -9687,6 +9815,57 @@ impl core::marker::Unpin for tungsten_kit::NavPath
 impl core::marker::UnsafeUnpin for tungsten_kit::NavPath
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::NavPath
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::NavPath
+pub struct tungsten_kit::NavPlugin
+impl core::clone::Clone for tungsten_kit::NavPlugin
+pub fn tungsten_kit::NavPlugin::clone(&self) -> tungsten_kit::NavPlugin
+impl core::default::Default for tungsten_kit::NavPlugin
+pub fn tungsten_kit::NavPlugin::default() -> tungsten_kit::NavPlugin
+impl core::fmt::Debug for tungsten_kit::NavPlugin
+pub fn tungsten_kit::NavPlugin::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for tungsten_kit::NavPlugin
+impl tungsten_core::schedule::Plugin for tungsten_kit::NavPlugin
+pub fn tungsten_kit::NavPlugin::build(&self, &mut tungsten_core::schedule::Schedule, &mut tungsten_core::ecs::world::World)
+impl core::marker::Freeze for tungsten_kit::NavPlugin
+impl core::marker::Send for tungsten_kit::NavPlugin
+impl core::marker::Sync for tungsten_kit::NavPlugin
+impl core::marker::Unpin for tungsten_kit::NavPlugin
+impl core::marker::UnsafeUnpin for tungsten_kit::NavPlugin
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::NavPlugin
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::NavPlugin
+pub struct tungsten_kit::Navigator
+impl tungsten_kit::Navigator
+pub fn tungsten_kit::Navigator::arrived(&self) -> bool
+pub fn tungsten_kit::Navigator::goal_point(&self) -> core::option::Option<glam::f32::vec2::Vec2>
+pub fn tungsten_kit::Navigator::goals(&self) -> &[tungsten_kit::NavGoal]
+pub fn tungsten_kit::Navigator::is_on(&self) -> bool
+pub fn tungsten_kit::Navigator::new(tungsten_kit::NavGoal) -> Self
+pub fn tungsten_kit::Navigator::reachable(&self) -> bool
+pub fn tungsten_kit::Navigator::set_on(&mut self, bool)
+pub fn tungsten_kit::Navigator::waypoints(&self) -> &[glam::f32::vec2::Vec2]
+pub fn tungsten_kit::Navigator::with_arrive(self, f32) -> Self
+pub fn tungsten_kit::Navigator::with_goal(self, tungsten_kit::NavGoal) -> Self
+pub fn tungsten_kit::Navigator::with_pace(self, f32) -> Self
+pub fn tungsten_kit::Navigator::with_repath(self, f32) -> Self
+impl core::clone::Clone for tungsten_kit::Navigator
+pub fn tungsten_kit::Navigator::clone(&self) -> tungsten_kit::Navigator
+impl core::cmp::PartialEq for tungsten_kit::Navigator
+pub fn tungsten_kit::Navigator::eq(&self, &tungsten_kit::Navigator) -> bool
+impl core::fmt::Debug for tungsten_kit::Navigator
+pub fn tungsten_kit::Navigator::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tungsten_kit::Navigator
+impl serde_core::ser::Serialize for tungsten_kit::Navigator
+pub fn tungsten_kit::Navigator::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl tungsten_core::inspect::Inspectable for tungsten_kit::Navigator
+pub fn tungsten_kit::Navigator::inspect_rows(&self) -> alloc::vec::Vec<(&'static str, alloc::string::String)>
+impl<'de> serde_core::de::Deserialize<'de> for tungsten_kit::Navigator
+pub fn tungsten_kit::Navigator::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
+impl core::marker::Freeze for tungsten_kit::Navigator
+impl core::marker::Send for tungsten_kit::Navigator
+impl core::marker::Sync for tungsten_kit::Navigator
+impl core::marker::Unpin for tungsten_kit::Navigator
+impl core::marker::UnsafeUnpin for tungsten_kit::Navigator
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::Navigator
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::Navigator
 pub struct tungsten_kit::Offer
 impl tungsten_kit::Offer
 pub fn tungsten_kit::Offer::ability(&self) -> core::option::Option<&tungsten_core::assets::data::DataRef<tungsten_kit::Ability>>
@@ -12172,6 +12351,7 @@ pub const tungsten_kit::LABEL_TICK: &str
 pub const tungsten_kit::LEVEL_TICK: &str
 pub const tungsten_kit::LIFETIME_TICK: &str
 pub const tungsten_kit::LINEAR_MOTION: &str
+pub const tungsten_kit::NAVIGATE: &str
 pub const tungsten_kit::ORBIT: &str
 pub const tungsten_kit::OSCILLATOR: &str
 pub const tungsten_kit::OSCILLATOR_PRESENT: &str
@@ -12234,6 +12414,7 @@ pub fn tungsten_kit::knock_back(&mut tungsten_core::ecs::world::World, tungsten_
 pub fn tungsten_kit::lob_velocity(glam::f32::vec2::Vec2, glam::f32::vec2::Vec2, f32, glam::f32::vec2::Vec2) -> glam::f32::vec2::Vec2
 pub fn tungsten_kit::may_travel(&tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity) -> core::result::Result<(), tungsten_kit::TravelError>
 pub fn tungsten_kit::move_item(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, tungsten_kit::ItemPlace, tungsten_kit::ItemPlace) -> core::result::Result<(), tungsten_kit::ItemRefusal>
+pub fn tungsten_kit::navigate(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, tungsten_kit::NavGoal) -> bool
 pub fn tungsten_kit::open_shop(&mut tungsten_core::ecs::world::World, &str, tungsten_core::ecs::entity::Entity, tungsten_core::ecs::entity::Entity) -> bool
 pub fn tungsten_kit::price_of(&tungsten_core::ecs::world::World, &str) -> core::option::Option<u32>
 pub fn tungsten_kit::release(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, glam::f32::vec2::Vec2) -> core::option::Option<tungsten_core::ecs::entity::Entity>

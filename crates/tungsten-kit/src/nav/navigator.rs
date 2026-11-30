@@ -1,0 +1,1358 @@
+//! The navigator (redo 8.2's first plan, §2.5): a mover walked to the first
+//! of its goals that resolves, by paths searched on the grid of the tiles
+//! it stands on, searching again as its goal moves or the walls change.
+
+use std::collections::HashSet;
+
+use glam::Vec2;
+use serde::{Deserialize, Deserializer, Serialize};
+use serde_json::{Value, json};
+use tungsten_core::assets::room::{PlaceShape, RoomRegistry};
+use tungsten_core::physics::{Collider, Position, RigidBody, SpatialFilter};
+use tungsten_core::script::ScriptHooks;
+use tungsten_core::{
+    Entity, Inspectable, MissingAsset, Plugin, Schedule, SpawnContext, TilemapInstance,
+    TilemapRegistry, World, system,
+};
+
+use super::grid::{NavBudget, NavGrids, Sight};
+use super::search::{NavEnd, NavPath};
+use crate::foundation::describe::{
+    Bound, ComponentDescription, FieldDescription, FieldType, SHOOTER, TOP_DOWN, describe,
+    describe_shape, round_trip,
+};
+use crate::foundation::inspect::{point, register_rows};
+use crate::foundation::phases::{Phase, ensure_phases};
+use crate::foundation::saved::order_of;
+use crate::foundation::tags::Tags;
+use crate::foundation::{non_negative, optional_vec2, positive};
+use crate::intent::action_input::Intent;
+use crate::motion::drive::point_of;
+use crate::motion::platformer::PlatformerController;
+use crate::motion::slide::step_dt;
+use crate::motion::steering::Steering;
+use crate::motion::target::{Measure, Resolver, TARGET_SHAPE, Target, TargetDef, describe_target};
+use crate::motion::top_down::TopDownMover;
+use crate::overlap::interact::INTERACT;
+use crate::react::cues::{ARRIVED, KitCue, cue_named, push_kit_cue};
+use crate::story::travel::destination;
+
+/// [`NavPlugin`]'s system, in the intent phase after `interact`.
+pub const NAVIGATE: &str = "navigate";
+
+/// The scene component and the probe the plugin registers.
+const NAVIGATOR: &str = "navigator";
+
+/// The shape of a navigator's goal.
+const NAV_GOAL: &str = "nav_goal";
+
+/// The most goals a navigator holds.
+const MAX_GOALS: usize = 8;
+
+/// The cell side a navigator with no grid under it measures by, px.
+const NO_GRID_CELL: f32 = 16.0;
+
+/// The progress, px, a moving navigator makes toward its waypoint each
+/// [`STUCK`] seconds before it searches again.
+const PROGRESS: f32 = 2.0;
+
+/// The seconds a navigator may make no progress before it searches again.
+const STUCK: f32 = 1.0;
+
+/// How far its goal moves, in cells, before a navigator searches again.
+const MOVED_CELLS: f32 = 2.0;
+
+/// Where a navigator goes (redo 8.2): a world point; a room's place,
+/// `"<room>.<place>"`, a point being itself, an area its centre and a route
+/// its stops in turn, back to the first after the last; or a [`Target`],
+/// resolved each step. A place resolves while the navigator stands on its
+/// room's live placement.
+///
+/// Data form, exactly one of `{ "point": [x, y] }`,
+/// `{ "place": "maze.beat" }` and `{ "target": { "nearest": { "any":
+/// ["team.player"], "range": 480 } } }`.
+///
+/// ```
+/// use glam::Vec2;
+/// use serde_json::json;
+/// use tungsten_kit::NavGoal;
+///
+/// let beat: NavGoal = serde_json::from_value(json!({ "place": "maze.beat" })).unwrap();
+/// assert_eq!(beat, NavGoal::place("maze.beat"));
+/// let there = NavGoal::point(Vec2::new(64.0, 32.0));
+/// assert_eq!(serde_json::to_value(&there).unwrap(), json!({ "point": [64.0, 32.0] }));
+/// assert!(serde_json::from_value::<NavGoal>(json!({ "point": [1, 2], "place": "a.b" })).is_err());
+/// ```
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(try_from = "GoalData", into = "GoalData")]
+pub struct NavGoal {
+    kind: GoalKind,
+}
+
+/// The goal's forms.
+#[derive(Debug, Clone, PartialEq)]
+enum GoalKind {
+    Point(Vec2),
+    Place(String),
+    Target(Target),
+}
+
+impl NavGoal {
+    /// The world point `point`.
+    ///
+    /// # Panics
+    ///
+    /// When `point` is not finite.
+    #[must_use]
+    #[track_caller]
+    pub fn point(point: Vec2) -> Self {
+        assert!(
+            point.is_finite(),
+            "NavGoal::point: the point must be finite (got {point})"
+        );
+        Self {
+            kind: GoalKind::Point(point),
+        }
+    }
+
+    /// The place `at`, `"<room>.<place>"`.
+    #[must_use]
+    pub fn place(at: impl Into<String>) -> Self {
+        Self {
+            kind: GoalKind::Place(at.into()),
+        }
+    }
+
+    /// The target `target`, resolved each step from the navigator.
+    #[must_use]
+    pub fn target(target: Target) -> Self {
+        Self {
+            kind: GoalKind::Target(target),
+        }
+    }
+
+    /// The goal in a line, for inspector rows.
+    fn summary(&self) -> String {
+        match &self.kind {
+            GoalKind::Point(at) => format!("point {}", point(*at)),
+            GoalKind::Place(at) => format!("place {at}"),
+            GoalKind::Target(target) => format!("target {}", target.summary()),
+        }
+    }
+}
+
+/// A goal as a save writes it.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct GoalData {
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        with = "optional_vec2"
+    )]
+    point: Option<Vec2>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    place: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    target: Option<Target>,
+}
+
+impl TryFrom<GoalData> for NavGoal {
+    type Error = String;
+
+    fn try_from(data: GoalData) -> Result<Self, Self::Error> {
+        match (data.point, data.place, data.target) {
+            (Some(at), None, None) if at.is_finite() => Ok(Self::point(at)),
+            (Some(at), None, None) => Err(format!("point: must be finite (got {at})")),
+            (None, Some(at), None) if !at.is_empty() => Ok(Self::place(at)),
+            (None, Some(_), None) => Err("place: must not be empty".to_string()),
+            (None, None, Some(target)) => Ok(Self::target(target)),
+            _ => Err("exactly one of `point`, `place` and `target`".to_string()),
+        }
+    }
+}
+
+impl From<NavGoal> for GoalData {
+    fn from(goal: NavGoal) -> Self {
+        let mut data = Self {
+            point: None,
+            place: None,
+            target: None,
+        };
+        match goal.kind {
+            GoalKind::Point(at) => data.point = Some(at),
+            GoalKind::Place(at) => data.place = Some(at),
+            GoalKind::Target(target) => data.target = Some(target),
+        }
+        data
+    }
+}
+
+/// A goal as a scene writes it: its target's tag names kept as written, so
+/// a load's error names the field.
+#[derive(Serialize, Deserialize)]
+#[serde(try_from = "GoalFields")]
+struct GoalDef {
+    #[serde(skip_serializing_if = "Option::is_none", with = "optional_vec2")]
+    point: Option<Vec2>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    place: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    target: Option<TargetDef>,
+}
+
+/// A goal as data writes it, before exactly one form is checked.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct GoalFields {
+    #[serde(default, with = "optional_vec2")]
+    point: Option<Vec2>,
+    #[serde(default)]
+    place: Option<String>,
+    #[serde(default)]
+    target: Option<TargetDef>,
+}
+
+impl TryFrom<GoalFields> for GoalDef {
+    type Error = String;
+
+    fn try_from(fields: GoalFields) -> Result<Self, Self::Error> {
+        let forms = usize::from(fields.point.is_some())
+            + usize::from(fields.place.is_some())
+            + usize::from(fields.target.is_some());
+        if forms != 1 {
+            return Err("exactly one of `point`, `place` and `target`".to_string());
+        }
+        if let Some(at) = fields.point
+            && !at.is_finite()
+        {
+            return Err(format!("point: must be finite (got {at})"));
+        }
+        if fields.place.as_ref().is_some_and(String::is_empty) {
+            return Err("place: must not be empty".to_string());
+        }
+        Ok(Self {
+            point: fields.point,
+            place: fields.place,
+            target: fields.target,
+        })
+    }
+}
+
+impl GoalDef {
+    /// Checks the goal's names against the World: its target's tags, and
+    /// its place against the rooms when the World holds any.
+    fn check(&self, world: &World, field: &str) -> Result<(), MissingAsset> {
+        if let Some(target) = &self.target {
+            target.check(world, &format!("{field}.target"))?;
+        }
+        if let Some(at) = &self.place
+            && let Some(rooms) = world
+                .get_resource::<RoomRegistry>()
+                .filter(|rooms| rooms.ids().next().is_some())
+        {
+            let field = format!("{field}.place");
+            let Some((room, place)) = destination(at) else {
+                return Err(MissingAsset::new(&field, "`<room>.<place>`", at));
+            };
+            if rooms.place(room, place).is_none() {
+                return Err(MissingAsset::new(&field, "room's place", at));
+            }
+        }
+        Ok(())
+    }
+}
+
+impl From<GoalDef> for NavGoal {
+    fn from(def: GoalDef) -> Self {
+        match (def.point, def.place, def.target) {
+            (Some(at), _, _) => Self::point(at),
+            (None, Some(at), _) => Self::place(at),
+            (None, None, Some(target)) => Self::target(target.into()),
+            (None, None, None) => unreachable!("checked at deserialization"),
+        }
+    }
+}
+
+/// A mover walked to the first of its goals that resolves (redo 8.2): each
+/// step it resolves its goals in order, follows the first that resolves and
+/// stands when none does. A path to it is searched on the grid of the tiles
+/// under the body ([`find_path`](crate::find_path)'s rules, by its
+/// `top_down_mover`'s own filter and its body's box), the searches waiting
+/// in a queue served first in, first out, at most
+/// [`NavBudget::searches`] a step. It searches again when its goal changes
+/// or moves more than two cells, at most every `repath` seconds, when its
+/// remaining path crosses a cell whose passability changed (standing,
+/// halted, until the search is served), at the end of a
+/// [`Bounded`](crate::NavEnd::Bounded) path, at the end of an
+/// [`Unreachable`](crate::NavEnd::Unreachable) one once a cell of its grid
+/// changed, and when it makes no 2 px of progress toward its waypoint in a
+/// second. With no grid under it, its path is the straight line.
+///
+/// Each step it moves it writes its [`Intent`]'s movement, the direction to
+/// its waypoint times its pace, which its `top_down_mover` takes; off,
+/// standing or arrived it writes a stop once. It arrives within `arrive` of
+/// the end of a complete path, or of one ending beside a goal its box
+/// cannot stand on: it stops, [`arrived`](Self::arrived) reads true and the
+/// cue event `arrived` is pushed at the goal, once a goal or a route's stop.
+/// One on a `platformer_controller`, or beside a `steering` that is on,
+/// writes nothing, warned once.
+///
+/// Scene name `navigator`:
+/// `{ "goals": [{ "target": { "nearest": { "any": ["team.player"], "range": 480 } } },
+/// { "place": "maze.beat" }], "pace": 1, "arrive": 4, "repath": 0.5, "on": true }`;
+/// its data form spawns an `Intent` beside it. A save keeps its goals and
+/// settings, a route's next stop and whether it has arrived; not its path,
+/// so a loaded navigator searches at its first step, and one that had
+/// arrived stays arrived with no cue sent again.
+///
+/// ```
+/// use glam::Vec2;
+/// use tungsten_kit::{NavGoal, Navigator};
+///
+/// let mut guard = Navigator::new(NavGoal::point(Vec2::new(64.0, 32.0)))
+///     .with_goal(NavGoal::place("maze.beat"))
+///     .with_pace(0.5);
+/// assert_eq!(guard.goals().len(), 2);
+/// assert!(!guard.arrived() && guard.is_on());
+/// guard.set_on(false);
+/// assert!(!guard.is_on());
+/// ```
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(try_from = "NavigatorSave", into = "NavigatorSave")]
+pub struct Navigator {
+    goals: Vec<NavGoal>,
+    pace: f32,
+    arrive: f32,
+    repath: f32,
+    on: bool,
+    /// The next stop of the route it follows.
+    stop: u32,
+    arrived: bool,
+    /// Not saved: its path and what it searched for.
+    walk: Walk,
+}
+
+/// What its last search was for.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Sought {
+    /// The goal's index.
+    index: usize,
+    /// The route's stop then.
+    stop: u32,
+    /// The goal's point then.
+    point: Vec2,
+}
+
+/// A navigator's walk between steps: none of it saved.
+#[derive(Debug, Clone, Default, PartialEq)]
+// Independent marks of the walk's state, each set and cleared on its own.
+#[allow(clippy::struct_excessive_bools)]
+struct Walk {
+    /// The path it follows.
+    path: Option<NavPath>,
+    /// A search was served since its goal last changed.
+    searched: bool,
+    /// The grid its last search ran on.
+    grid: Option<u64>,
+    /// That grid's cell side, px.
+    cell: f32,
+    /// The next waypoint.
+    next: usize,
+    /// What its last search was for.
+    sought: Option<Sought>,
+    /// Seconds since its last search.
+    since: f32,
+    /// It waits in the queue.
+    queued: bool,
+    /// A search is wanted.
+    redo: bool,
+    /// Its path crosses a cell that changed, or its grid went: it stands,
+    /// halted, until its search is served.
+    stale: bool,
+    /// The goal that resolved at its last step: its index and point.
+    goal: Option<(usize, Vec2)>,
+    /// Its last search reached its goal, or beside it.
+    reachable: bool,
+    /// It wrote its stop.
+    still: bool,
+    /// The nearest it came to its waypoint, and the seconds since.
+    best: f32,
+    stuck: f32,
+}
+
+impl Navigator {
+    /// A navigator after `goal`, at full pace, arriving within 4 px and
+    /// searching for a moving goal at most every 0.5 s.
+    #[must_use]
+    pub fn new(goal: NavGoal) -> Self {
+        Self {
+            goals: vec![goal],
+            pace: 1.0,
+            arrive: 4.0,
+            repath: 0.5,
+            on: true,
+            stop: 0,
+            arrived: false,
+            walk: Walk::default(),
+        }
+    }
+
+    /// The navigator, `goal` followed when no earlier goal resolves.
+    ///
+    /// # Panics
+    ///
+    /// When it already holds 8 goals.
+    #[must_use]
+    #[track_caller]
+    pub fn with_goal(mut self, goal: NavGoal) -> Self {
+        assert!(
+            self.goals.len() < MAX_GOALS,
+            "Navigator::with_goal: at most {MAX_GOALS} goals"
+        );
+        self.goals.push(goal);
+        self
+    }
+
+    /// The navigator walking at `pace`, the share of its mover's speed.
+    ///
+    /// # Panics
+    ///
+    /// When `pace` is not finite, above 0 and at most 1.
+    #[must_use]
+    #[track_caller]
+    pub fn with_pace(mut self, pace: f32) -> Self {
+        assert!(
+            pace.is_finite() && pace > 0.0 && pace <= 1.0,
+            "Navigator::with_pace: pace must be finite, > 0 and <= 1 (got {pace})"
+        );
+        self.pace = pace;
+        self
+    }
+
+    /// The navigator arriving within `arrive` px of its goal; at least half
+    /// its mover's step, so the step does not leap past it.
+    ///
+    /// # Panics
+    ///
+    /// When `arrive` is not finite and at least 0.
+    #[must_use]
+    #[track_caller]
+    pub fn with_arrive(mut self, arrive: f32) -> Self {
+        assert!(
+            arrive.is_finite() && arrive >= 0.0,
+            "Navigator::with_arrive: arrive must be finite and >= 0 (got {arrive})"
+        );
+        self.arrive = arrive;
+        self
+    }
+
+    /// The navigator searching for a moving goal at most every `repath`
+    /// seconds.
+    ///
+    /// # Panics
+    ///
+    /// When `repath` is not finite and above 0.
+    #[must_use]
+    #[track_caller]
+    pub fn with_repath(mut self, repath: f32) -> Self {
+        assert!(
+            repath.is_finite() && repath > 0.0,
+            "Navigator::with_repath: repath must be finite and > 0 (got {repath})"
+        );
+        self.repath = repath;
+        self
+    }
+
+    /// Its goals, in order.
+    #[must_use]
+    pub fn goals(&self) -> &[NavGoal] {
+        &self.goals
+    }
+
+    /// Switches it on or off; off, it writes a stop once and nothing more,
+    /// and back on it searches afresh.
+    pub fn set_on(&mut self, on: bool) {
+        if on && !self.on {
+            self.walk = Walk::default();
+        }
+        if !on && self.on {
+            self.walk.still = false;
+        }
+        self.on = on;
+    }
+
+    /// Whether it walks.
+    #[must_use]
+    pub fn is_on(&self) -> bool {
+        self.on
+    }
+
+    /// Whether it has arrived at its goal: true from its arrival until its
+    /// goal changes or moves on.
+    #[must_use]
+    pub fn arrived(&self) -> bool {
+        self.arrived
+    }
+
+    /// Whether its last search reached its goal, or the cell beside a goal
+    /// its box cannot stand on.
+    #[must_use]
+    pub fn reachable(&self) -> bool {
+        self.walk.reachable
+    }
+
+    /// The waypoints left on its path, world px; empty with none.
+    #[must_use]
+    pub fn waypoints(&self) -> &[Vec2] {
+        self.walk.path.as_ref().map_or(&[], |path| {
+            &path.points()[self.walk.next.min(path.points().len())..]
+        })
+    }
+
+    /// The point of the goal it followed at its last step; `None` when none
+    /// resolved.
+    #[must_use]
+    pub fn goal_point(&self) -> Option<Vec2> {
+        self.walk.goal.map(|(_, at)| at)
+    }
+
+    /// Its goals replaced by `goal`, its arrival and its path cleared.
+    fn replace_goal(&mut self, goal: NavGoal) {
+        self.goals.clear();
+        self.goals.push(goal);
+        self.stop = 0;
+        self.arrived = false;
+        let queued = self.walk.queued;
+        self.walk = Walk {
+            queued,
+            ..Walk::default()
+        };
+    }
+
+    /// The pass radius of a waypoint, px.
+    fn pass(&self) -> f32 {
+        self.arrive.max(self.walk.cell * 0.25)
+    }
+}
+
+/// Sends `entity`'s navigator after `goal` alone, its arrival cleared: the
+/// goal takes effect at its next step, as a state machine's `go` does.
+/// False when `entity` has no navigator.
+pub fn navigate(world: &mut World, entity: Entity, goal: NavGoal) -> bool {
+    let Some(navigator) = world.get_mut::<Navigator>(entity) else {
+        return false;
+    };
+    navigator.replace_goal(goal);
+    true
+}
+
+impl Inspectable for Navigator {
+    fn inspect_rows(&self) -> Vec<(&'static str, String)> {
+        let goal = self.walk.goal.map_or_else(
+            || "none".to_string(),
+            |(index, _)| self.goals[index].summary(),
+        );
+        vec![
+            ("goal", goal),
+            ("on", self.on.to_string()),
+            ("arrived", self.arrived.to_string()),
+            ("reachable", self.walk.reachable.to_string()),
+            ("waypoints", self.waypoints().len().to_string()),
+        ]
+    }
+}
+
+/// A navigator as a save writes it, before its values are checked.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NavigatorSave {
+    goals: Vec<NavGoal>,
+    pace: f32,
+    arrive: f32,
+    repath: f32,
+    #[serde(default = "yes", skip_serializing_if = "is_yes")]
+    on: bool,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    stop: u32,
+    #[serde(default, skip_serializing_if = "is_no")]
+    arrived: bool,
+}
+
+fn yes() -> bool {
+    true
+}
+
+// The references are serde's `skip_serializing_if` signature.
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn is_yes(on: &bool) -> bool {
+    *on
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn is_no(on: &bool) -> bool {
+    !*on
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn is_zero(stop: &u32) -> bool {
+    *stop == 0
+}
+
+impl TryFrom<NavigatorSave> for Navigator {
+    type Error = String;
+
+    fn try_from(save: NavigatorSave) -> Result<Self, Self::Error> {
+        check_settings(save.goals.len(), save.pace, save.arrive, save.repath)?;
+        Ok(Self {
+            goals: save.goals,
+            pace: save.pace,
+            arrive: save.arrive,
+            repath: save.repath,
+            on: save.on,
+            stop: save.stop,
+            arrived: save.arrived,
+            walk: Walk::default(),
+        })
+    }
+}
+
+impl From<Navigator> for NavigatorSave {
+    fn from(navigator: Navigator) -> Self {
+        Self {
+            goals: navigator.goals,
+            pace: navigator.pace,
+            arrive: navigator.arrive,
+            repath: navigator.repath,
+            on: navigator.on,
+            stop: navigator.stop,
+            arrived: navigator.arrived,
+        }
+    }
+}
+
+/// The settings' rules: 1 to 8 goals, a pace in (0, 1], an arrival of at
+/// least 0 and a repath above 0, each finite.
+fn check_settings(goals: usize, pace: f32, arrive: f32, repath: f32) -> Result<(), String> {
+    if goals == 0 || goals > MAX_GOALS {
+        return Err(format!("goals: 1 to {MAX_GOALS} (got {goals})"));
+    }
+    if !(pace.is_finite() && pace > 0.0 && pace <= 1.0) {
+        return Err(format!("pace: must be finite, > 0 and <= 1 (got {pace})"));
+    }
+    if !(arrive.is_finite() && arrive >= 0.0) {
+        return Err(format!("arrive: must be finite and >= 0 (got {arrive})"));
+    }
+    if !(repath.is_finite() && repath > 0.0) {
+        return Err(format!("repath: must be finite and > 0 (got {repath})"));
+    }
+    Ok(())
+}
+
+/// `components.navigator` as a scene writes it.
+#[derive(Serialize, Deserialize)]
+#[serde(try_from = "NavigatorFields")]
+struct NavigatorDef {
+    goals: Vec<GoalDef>,
+    pace: f32,
+    arrive: f32,
+    repath: f32,
+    on: bool,
+}
+
+/// `components.navigator` before its rules are checked.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NavigatorFields {
+    goals: Vec<GoalDef>,
+    #[serde(default = "full_pace", deserialize_with = "pace_field")]
+    pace: f32,
+    #[serde(default = "default_arrive", deserialize_with = "non_negative")]
+    arrive: f32,
+    #[serde(default = "default_repath", deserialize_with = "positive")]
+    repath: f32,
+    #[serde(default = "yes")]
+    on: bool,
+}
+
+fn full_pace() -> f32 {
+    1.0
+}
+
+fn default_arrive() -> f32 {
+    4.0
+}
+
+fn default_repath() -> f32 {
+    0.5
+}
+
+/// A pace: finite, above 0 and at most 1.
+fn pace_field<'de, D: Deserializer<'de>>(deserializer: D) -> Result<f32, D::Error> {
+    let pace = f32::deserialize(deserializer)?;
+    if pace.is_finite() && pace > 0.0 && pace <= 1.0 {
+        Ok(pace)
+    } else {
+        Err(serde::de::Error::custom(format!(
+            "must be finite, > 0 and <= 1 (got {pace})"
+        )))
+    }
+}
+
+impl TryFrom<NavigatorFields> for NavigatorDef {
+    type Error = String;
+
+    fn try_from(fields: NavigatorFields) -> Result<Self, Self::Error> {
+        check_settings(
+            fields.goals.len(),
+            fields.pace,
+            fields.arrive,
+            fields.repath,
+        )?;
+        Ok(Self {
+            goals: fields.goals,
+            pace: fields.pace,
+            arrive: fields.arrive,
+            repath: fields.repath,
+            on: fields.on,
+        })
+    }
+}
+
+/// Registers the `navigator` scene component, its `nav_goal` shape, the
+/// [`NavGrids`] resource, the `navigator` script probe and [`NAVIGATE`] in
+/// the intent phase, after the interactor when it is registered. The
+/// system returns before any query in a World with no navigator.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct NavPlugin;
+
+impl Plugin for NavPlugin {
+    fn build(&self, schedule: &mut Schedule, world: &mut World) {
+        ensure_phases(schedule);
+        register_rows::<Navigator>(world, "Navigator");
+        world.register_saved::<Navigator>(NAVIGATOR);
+        if !world.has_resource::<NavGrids>() {
+            world.insert_resource(NavGrids::default());
+        }
+        describe_navigator(world);
+        world.register_component_with_assets(
+            NAVIGATOR,
+            |def: &NavigatorDef, world: &World| {
+                for (i, goal) in def.goals.iter().enumerate() {
+                    goal.check(world, &format!("goals.{i}"))?;
+                }
+                Ok(())
+            },
+            |def: NavigatorDef, _: &SpawnContext<'_>| {
+                let mut goals = def.goals.into_iter().map(NavGoal::from);
+                let mut navigator = Navigator::new(goals.next().expect("checked: a goal"))
+                    .with_pace(def.pace)
+                    .with_arrive(def.arrive)
+                    .with_repath(def.repath);
+                for goal in goals {
+                    navigator = navigator.with_goal(goal);
+                }
+                navigator.set_on(def.on);
+                (navigator, Intent::default())
+            },
+        );
+        register_probe(world);
+        let mut runner = Runner::default();
+        schedule.add(
+            Phase::Intent.stage(),
+            Phase::Intent
+                .join(system(NAVIGATE, move |world: &mut World| runner.run(world)))
+                .after_if_present(INTERACT),
+        );
+    }
+}
+
+/// The component's and its goal's descriptions.
+fn describe_navigator(world: &mut World) {
+    describe_target(world);
+    describe(
+        world,
+        ComponentDescription::new(
+            NAVIGATOR,
+            "Walks its `top_down_mover` to the first of its goals that resolves, by paths on the grid of the tiles under it, round walls, searching again as its goal moves or the walls change; arrives once a goal, pushing `arrived`.",
+        )
+        .field(FieldDescription::new(
+            "goals",
+            FieldType::List(Box::new(FieldType::Shape(NAV_GOAL))),
+            "1 to 8 goals in order: each step the first that resolves is followed, and with none it stands",
+        ))
+        .field(
+            FieldDescription::new(
+                "pace",
+                FieldType::F32 {
+                    min: Bound::Exclusive(0.0),
+                    max: Bound::Inclusive(1.0),
+                },
+                "the share of its mover's speed it walks at",
+            )
+            .default("1.0"),
+        )
+        .field(
+            FieldDescription::new(
+                "arrive",
+                FieldType::F32 {
+                    min: Bound::Inclusive(0.0),
+                    max: Bound::Open,
+                },
+                "world pixels from its path's end within which it arrives; at least half its mover's step",
+            )
+            .default("4.0"),
+        )
+        .field(
+            FieldDescription::new(
+                "repath",
+                FieldType::F32 {
+                    min: Bound::Exclusive(0.0),
+                    max: Bound::Open,
+                },
+                "seconds at least between searches for a goal that moves",
+            )
+            .default("0.5"),
+        )
+        .field(
+            FieldDescription::new(
+                "on",
+                FieldType::Bool,
+                "whether it walks; off, it writes a stop once and nothing more",
+            )
+            .default("true"),
+        )
+        .genre(TOP_DOWN)
+        .genre(SHOOTER)
+        .sample(r#"{ "goals": [{ "point": [64, 32] }] }"#)
+        .roundtrip(round_trip::<NavigatorDef>),
+    );
+    describe_shape(
+        world,
+        ComponentDescription::new(
+            NAV_GOAL,
+            "Where a navigator goes: a world point, a room's place or a target.",
+        )
+        .one_of()
+        .field(FieldDescription::new("point", FieldType::Vec2, "a world point"))
+        .field(FieldDescription::new(
+            "place",
+            FieldType::Text,
+            "`<room>.<place>`: a point, an area's centre or a route's stops in turn; it resolves while the navigator stands in the room; the load checks it against the World's rooms when it holds any",
+        ))
+        .field(FieldDescription::new(
+            "target",
+            FieldType::Shape(TARGET_SHAPE),
+            "a target resolved each step from the navigator; the load checks its tags",
+        ))
+        .sample(r#"{ "point": [64, 32] }"#)
+        .roundtrip(round_trip::<GoalDef>),
+    );
+}
+
+/// The `navigator` probe: the first entity holding a tag, with its
+/// navigator's goal, arrival, reach and waypoints.
+fn register_probe(world: &mut World) {
+    if world
+        .get_resource::<ScriptHooks>()
+        .is_some_and(|hooks| hooks.has_probe(NAVIGATOR))
+    {
+        return;
+    }
+    world.add_script_probe(
+        NAVIGATOR,
+        "The first entity holding `{\"tag\": t}` with a navigator: `{goal: [x, y], arrived, reachable, waypoints: [[x, y], ..]}`, `goal` null when none resolves; null for none.",
+        |world, args| {
+            let tag = args
+                .get("tag")
+                .and_then(Value::as_str)
+                .ok_or("`tag` is required")?;
+            let found = world
+                .query::<(Entity, &Tags, &Navigator)>()
+                .filter(|(_, tags, _)| tags.has(tag))
+                .min_by_key(|(entity, _, _)| entity.id());
+            Ok(found.map_or(Value::Null, |(_, _, navigator)| {
+                let waypoints: Vec<[f32; 2]> = navigator
+                    .waypoints()
+                    .iter()
+                    .map(|at| [at.x, at.y])
+                    .collect();
+                json!({
+                    "goal": navigator.goal_point().map(|at| [at.x, at.y]),
+                    "arrived": navigator.arrived(),
+                    "reachable": navigator.reachable(),
+                    "waypoints": waypoints,
+                })
+            }))
+        },
+    );
+}
+
+/// Why a navigator writes nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum Refusal {
+    /// It stands on a platformer controller: the walker is the platform way.
+    Platformer,
+    /// A steering that is on drives its mover.
+    Steered,
+    /// It has no `Intent` to write.
+    NoIntent,
+}
+
+impl Refusal {
+    fn why(self) -> &'static str {
+        match self {
+            Refusal::Platformer => {
+                "on a platformer_controller, which a walker drives instead; it writes nothing"
+            }
+            Refusal::Steered => {
+                "beside a steering that is on, which its mover follows; it writes nothing"
+            }
+            Refusal::NoIntent => "no Intent beside it to write; it writes nothing",
+        }
+    }
+}
+
+/// The system's state between steps.
+#[derive(Default)]
+struct Runner {
+    /// The step's navigators, in the World's order.
+    entities: Vec<Entity>,
+    resolver: Resolver,
+    warned: HashSet<(Entity, Refusal)>,
+}
+
+impl Runner {
+    fn run(&mut self, world: &mut World) {
+        if !world.has_any::<Navigator>() {
+            return;
+        }
+        let dt = step_dt(world);
+        if dt <= 0.0 {
+            return;
+        }
+        let Some(grids) = world.get_resource_mut::<NavGrids>() else {
+            return;
+        };
+        let mut grids = std::mem::take(grids);
+        let budget = world
+            .get_resource::<NavBudget>()
+            .copied()
+            .unwrap_or_default();
+        grids.refresh(world);
+        grids.update_all(world);
+        let order = order_of(world);
+        self.entities.clear();
+        self.entities.extend(
+            world
+                .query::<(Entity, &Navigator)>()
+                .map(|(entity, _)| entity),
+        );
+        self.entities.sort_by_key(|&entity| order.key(entity));
+        self.resolver.begin();
+        for at in 0..self.entities.len() {
+            let entity = self.entities[at];
+            self.plan(world, &mut grids, entity, dt);
+        }
+        serve(world, &mut grids, budget);
+        for at in 0..self.entities.len() {
+            let entity = self.entities[at];
+            self.walk(world, entity, dt);
+        }
+        grids.end_pass();
+        *world.resource_mut::<NavGrids>() = grids;
+    }
+
+    /// Why `entity`'s navigator writes nothing, warned once; `None` when it
+    /// may.
+    fn refused(&mut self, world: &World, entity: Entity) -> Option<Refusal> {
+        let refusal = if world.has::<PlatformerController>(entity) {
+            Refusal::Platformer
+        } else if world.get::<Steering>(entity).is_some_and(Steering::is_on) {
+            Refusal::Steered
+        } else if !world.has::<Intent>(entity) {
+            Refusal::NoIntent
+        } else {
+            return None;
+        };
+        if self.warned.insert((entity, refusal)) {
+            log::warn!("Navigator on {entity:?}: {}", refusal.why());
+        }
+        Some(refusal)
+    }
+
+    /// The step's goal resolved, and a search queued when one is wanted.
+    fn plan(&mut self, world: &mut World, grids: &mut NavGrids, entity: Entity, dt: f32) {
+        let Some(navigator) = world.get::<Navigator>(entity) else {
+            return;
+        };
+        if !navigator.on || self.refused(world, entity).is_some() {
+            return;
+        }
+        let Some(centre) = centre(world, entity) else {
+            return;
+        };
+        let resolved = self.resolve(world, navigator, entity, centre);
+        let navigator = world.get_mut::<Navigator>(entity).unwrap();
+        let stop = navigator.stop;
+        let (repath, pass) = (navigator.repath, navigator.pass());
+        let walk = &mut navigator.walk;
+        walk.goal = resolved;
+        walk.since += dt;
+        let Some((index, at)) = resolved else {
+            return;
+        };
+        let mut redo = walk.redo || !walk.searched;
+        if let Some(sought) = walk.sought {
+            if sought.index != index || sought.stop != stop {
+                redo = true;
+            }
+            if sought.point.distance(at) > MOVED_CELLS * walk.cell && walk.since >= repath {
+                redo = true;
+            }
+        }
+        if walk.searched {
+            match walk.grid.map(|id| grids.grid(id)) {
+                // Its grid went: the terrain under it is another's.
+                Some(None) => {
+                    redo = true;
+                    walk.stale = walk.path.is_some();
+                }
+                Some(Some(grid)) if grid.replaced => {
+                    redo = true;
+                    walk.stale = walk.path.is_some();
+                }
+                Some(Some(grid)) if !grid.changed.is_empty() => match &walk.path {
+                    Some(path) => {
+                        let rest = &path.points()[walk.next.min(path.points().len())..];
+                        if path.meets(&grid.changed)
+                            && grid.crosses(centre, rest, path.half, &grid.changed)
+                        {
+                            redo = true;
+                            walk.stale = true;
+                        } else if path.end() == NavEnd::Unreachable
+                            && at_end(path, walk.next, centre, pass)
+                        {
+                            redo = true;
+                        }
+                    }
+                    // A search that found no path tries again.
+                    None => redo = true,
+                },
+                _ => {}
+            }
+        }
+        if let Some(path) = &walk.path
+            && path.end() == NavEnd::Bounded
+            && at_end(path, walk.next, centre, pass)
+        {
+            redo = true;
+        }
+        walk.redo = redo;
+        if redo && !walk.queued {
+            walk.queued = true;
+            grids.queue.push_back(entity);
+        }
+    }
+
+    /// The first of `navigator`'s goals that resolves for `entity` at
+    /// `centre`: its index and its point.
+    fn resolve(
+        &mut self,
+        world: &World,
+        navigator: &Navigator,
+        entity: Entity,
+        centre: Vec2,
+    ) -> Option<(usize, Vec2)> {
+        navigator
+            .goals
+            .iter()
+            .enumerate()
+            .find_map(|(index, goal)| {
+                let at = match &goal.kind {
+                    GoalKind::Point(at) => Some(*at),
+                    GoalKind::Place(at) => place_point(world, at, navigator.stop, centre),
+                    GoalKind::Target(target) => self
+                        .resolver
+                        .resolve(world, target, entity, centre, Measure::Now)
+                        .map(|(_, at)| at),
+                }?;
+                Some((index, at))
+            })
+    }
+
+    /// The step's move: toward its waypoint, or a stop.
+    fn walk(&mut self, world: &mut World, entity: Entity, dt: f32) {
+        let Some(navigator) = world.get::<Navigator>(entity) else {
+            return;
+        };
+        if !navigator.on {
+            if !navigator.walk.still {
+                stand(world, entity, false);
+            }
+            return;
+        }
+        if self.refused(world, entity).is_some() {
+            return;
+        }
+        let Some(centre) = centre(world, entity) else {
+            return;
+        };
+        let navigator = world.get::<Navigator>(entity).unwrap();
+        if navigator.walk.stale {
+            stand(world, entity, true);
+            return;
+        }
+        let (Some(path), Some((_, goal))) = (&navigator.walk.path, navigator.walk.goal) else {
+            if !navigator.walk.still {
+                stand(world, entity, false);
+            }
+            return;
+        };
+        if navigator.arrived {
+            if !navigator.walk.still {
+                stand(world, entity, false);
+            }
+            return;
+        }
+        let points = path.points();
+        let last = points.len() - 1;
+        let pass = navigator.pass();
+        let mut next = navigator.walk.next.min(last);
+        while next < last && centre.distance(points[next]) <= pass {
+            next += 1;
+        }
+        let target = points[next];
+        let distance = centre.distance(target);
+        let end = path.end();
+        let arrives = arrives_by(end);
+        let (arrive, pace) = (navigator.arrive, navigator.pace);
+        let moved_on = next != navigator.walk.next;
+        let route = place_route(world, navigator);
+        if next == last && arrives && distance <= arrive {
+            let navigator = world.get_mut::<Navigator>(entity).unwrap();
+            navigator.walk.next = next;
+            match route {
+                // On to the next stop, standing until its search is served.
+                Some(stops) => {
+                    navigator.stop = (navigator.stop + 1) % stops;
+                    navigator.walk.path = None;
+                    navigator.walk.searched = false;
+                }
+                None => navigator.arrived = true,
+            }
+            if cue_named(world, entity, ARRIVED) {
+                push_kit_cue(world, KitCue::about(ARRIVED, entity, goal));
+            }
+            stand(world, entity, false);
+            return;
+        }
+        if next == last && distance <= pass && matches!(end, NavEnd::Bounded | NavEnd::Unreachable)
+        {
+            // The end of a bounded path searches on, an unreachable one's
+            // stands: either way it stops here.
+            let navigator = world.get_mut::<Navigator>(entity).unwrap();
+            navigator.walk.next = next;
+            if !navigator.walk.still {
+                stand(world, entity, false);
+            }
+            return;
+        }
+        let navigator = world.get_mut::<Navigator>(entity).unwrap();
+        let walk = &mut navigator.walk;
+        walk.next = next;
+        walk.still = false;
+        if moved_on || walk.best <= 0.0 || distance < walk.best - PROGRESS {
+            walk.best = distance;
+            walk.stuck = 0.0;
+        } else {
+            walk.stuck += dt;
+            if walk.stuck >= STUCK {
+                walk.redo = true;
+                walk.stuck = 0.0;
+                walk.best = distance;
+            }
+        }
+        let direction = if distance > 0.0 {
+            (target - centre) / distance
+        } else {
+            Vec2::ZERO
+        };
+        if let Some(intent) = world.get_mut::<Intent>(entity) {
+            intent.set_movement(direction * pace);
+        }
+    }
+}
+
+/// Whether a path ending `end` arrives: a complete one, or one beside a
+/// goal its box cannot stand on.
+fn arrives_by(end: NavEnd) -> bool {
+    matches!(end, NavEnd::Complete | NavEnd::Near)
+}
+
+/// Whether a navigator at `centre` on `path`, its next waypoint `next`,
+/// stands at the path's end.
+fn at_end(path: &NavPath, next: usize, centre: Vec2, pass: f32) -> bool {
+    let points = path.points();
+    next + 1 >= points.len() && centre.distance(points[points.len() - 1]) <= pass
+}
+
+/// Writes `entity`'s stop: a zero movement, and with `halt` its mover's
+/// kept velocity zeroed too, so it stops at once.
+fn stand(world: &mut World, entity: Entity, halt: bool) {
+    if let Some(intent) = world.get_mut::<Intent>(entity) {
+        intent.set_movement(Vec2::ZERO);
+    }
+    if halt && let Some(mover) = world.get_mut::<TopDownMover>(entity) {
+        mover.halt();
+    }
+    if let Some(navigator) = world.get_mut::<Navigator>(entity) {
+        navigator.walk.still = true;
+    }
+}
+
+/// Serves the queue first in first out, at most the budget's searches.
+fn serve(world: &mut World, grids: &mut NavGrids, budget: NavBudget) {
+    let mut served = 0;
+    while served < budget.searches() {
+        let Some(entity) = grids.queue.pop_front() else {
+            break;
+        };
+        let Some(navigator) = world.get::<Navigator>(entity) else {
+            continue;
+        };
+        let goal = navigator.walk.goal;
+        let (on, stop) = (navigator.on, navigator.stop);
+        let (Some((index, at)), true, Some(centre)) = (goal, on, centre(world, entity)) else {
+            if let Some(navigator) = world.get_mut::<Navigator>(entity) {
+                navigator.walk.queued = false;
+            }
+            continue;
+        };
+        let size = body_size(world, entity);
+        let sight = Sight::of(&mover_filter(world, entity));
+        let (path, grid, cell) = match grids.grid_at(world, centre, sight) {
+            Some(found) => {
+                let grid = &mut grids.grids[found];
+                (
+                    grid.search(centre, at, size, budget.nodes()),
+                    Some(grid.id),
+                    grid.cell.max_element(),
+                )
+            }
+            None => (Some(NavPath::straight(at)), None, NO_GRID_CELL),
+        };
+        grids.searches += 1;
+        served += 1;
+        // A bounded search that ends within two cells of its start made no
+        // progress: as good as unreachable.
+        let path = path.map(|path| {
+            let last = *path.points().last().unwrap();
+            if path.end() == NavEnd::Bounded && last.distance(centre) <= MOVED_CELLS * cell {
+                path.ending(NavEnd::Unreachable)
+            } else {
+                path
+            }
+        });
+        let navigator = world.get_mut::<Navigator>(entity).unwrap();
+        let reachable = path.as_ref().is_some_and(|path| arrives_by(path.end()));
+        // It stays arrived only where the new path would arrive it.
+        navigator.arrived = navigator.arrived
+            && path.as_ref().is_some_and(|path| {
+                arrives_by(path.end())
+                    && path.points().last().unwrap().distance(centre) <= navigator.arrive
+            });
+        let walk = &mut navigator.walk;
+        walk.path = path;
+        walk.searched = true;
+        walk.grid = grid;
+        walk.cell = cell;
+        walk.next = 0;
+        walk.sought = Some(Sought {
+            index,
+            stop,
+            point: at,
+        });
+        walk.since = 0.0;
+        walk.queued = false;
+        walk.redo = false;
+        walk.stale = false;
+        walk.reachable = reachable;
+        walk.best = 0.0;
+        walk.stuck = 0.0;
+    }
+}
+
+/// The centre a navigator walks by: its collider's on its body, else its
+/// point.
+fn centre(world: &World, entity: Entity) -> Option<Vec2> {
+    if let (Some(position), Some(collider)) =
+        (world.get::<Position>(entity), world.get::<Collider>(entity))
+        && world.has::<RigidBody>(entity)
+    {
+        return Some(collider.center(position.0));
+    }
+    point_of(world, entity)
+}
+
+/// The box a navigator's body fills: its collider's on its body, none
+/// without one.
+fn body_size(world: &World, entity: Entity) -> Vec2 {
+    if !world.has::<RigidBody>(entity) {
+        return Vec2::ZERO;
+    }
+    world
+        .get::<Collider>(entity)
+        .map_or(Vec2::ZERO, |collider| collider.shape.half_extents() * 2.0)
+}
+
+/// What a navigator's mover casts against: its top-down mover's filter on
+/// a body, the default for a bodiless mover, which casts nothing.
+fn mover_filter(world: &World, entity: Entity) -> SpatialFilter {
+    if !world.has::<RigidBody>(entity) {
+        return SpatialFilter::new();
+    }
+    world
+        .get::<TopDownMover>(entity)
+        .map_or_else(SpatialFilter::new, TopDownMover::filter)
+}
+
+/// Place `at`'s point in world px, its route's stop `stop`, while the
+/// navigator at `centre` stands on its room's live placement.
+fn place_point(world: &World, at: &str, stop: u32, centre: Vec2) -> Option<Vec2> {
+    let (room, place) = destination(at)?;
+    let rooms = world.get_resource::<RoomRegistry>()?;
+    let instance = rooms.live(room).filter(|&live| world.is_alive(live))?;
+    let placed = world.get::<TilemapInstance>(instance)?;
+    let data = world.get_resource::<TilemapRegistry>()?.get(&placed.id)?;
+    data.cell_at(placed.origin, centre)?;
+    let local = match &rooms.place(room, place)?.shape {
+        PlaceShape::Point(point) => *point,
+        PlaceShape::Rect { min, size } => *min + *size * 0.5,
+        PlaceShape::Route(stops) if !stops.is_empty() => stops[stop as usize % stops.len()],
+        _ => return None,
+    };
+    Some(placed.origin + local)
+}
+
+/// The stops of the route `navigator` follows, when its goal at its last
+/// step was a route place.
+fn place_route(world: &World, navigator: &Navigator) -> Option<u32> {
+    let (index, _) = navigator.walk.goal?;
+    let GoalKind::Place(at) = &navigator.goals[index].kind else {
+        return None;
+    };
+    let (room, place) = destination(at)?;
+    match &world
+        .get_resource::<RoomRegistry>()?
+        .place(room, place)?
+        .shape
+    {
+        PlaceShape::Route(stops) if !stops.is_empty() => Some(stops.len() as u32),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+#[path = "../tests/navigator.rs"]
+mod tests;
