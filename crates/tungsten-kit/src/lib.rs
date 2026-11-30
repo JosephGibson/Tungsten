@@ -155,6 +155,10 @@
 //!   with inertia and keyed ties, and runs the winner's `behaviours` entry:
 //!   `go`, `use`, `wait`, `cue` and `release` steps that abort and release
 //!   its place, or a game's state machine in their place.
+//!   [`explain_choice`], [`ChoiceRecord`], [`CandidateRecord`] and
+//!   [`ConsiderationRecord`]: a mind's choice as it scores it, each
+//!   consideration's reading, the weight's lines and the winner, printed as
+//!   the simulation design's §10.3 table and kept in [`KitExplain`].
 //! - **Lifecycle.** [`Lifetime`] and [`LifetimePlugin`]: an entity
 //!   despawned once its time on the game clock has passed.
 //!   [`DespawnOutside`] and [`DespawnOutsidePlugin`]: one despawned once it
@@ -341,6 +345,9 @@ mod story;
 mod transform;
 
 pub use ai::behaviour::{BEHAVE, behaviour_done};
+pub use ai::choice::{
+    CandidateRecord, ChoiceRecord, ConsiderationRecord, EXPLAIN_CHOICE, explain_choice,
+};
 pub use ai::mind::{Mind, MindBudget, MindCounts, MindPlugin, THINK, rethink};
 pub use ai::noise::{Noises, make_noise};
 pub use ai::perception::{PERCEIVE, Perception, PerceptionCounts, PerceptionPlugin, Recall, Sense};

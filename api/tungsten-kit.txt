@@ -5665,6 +5665,7 @@ impl core::marker::UnsafeUnpin for tungsten_kit::Expire
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::Expire
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::Expire
 #[non_exhaustive] pub enum tungsten_kit::ExplainRecord
+pub tungsten_kit::ExplainRecord::Choice(tungsten_kit::ChoiceRecord)
 pub tungsten_kit::ExplainRecord::Hit(tungsten_kit::HitRecord)
 pub tungsten_kit::ExplainRecord::Rate(tungsten_kit::sim::RateRecord)
 pub tungsten_kit::ExplainRecord::Sheet(tungsten_kit::SheetRecord)
@@ -6881,6 +6882,34 @@ impl core::marker::Unpin for tungsten_kit::CameraZone
 impl core::marker::UnsafeUnpin for tungsten_kit::CameraZone
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::CameraZone
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::CameraZone
+#[non_exhaustive] pub struct tungsten_kit::CandidateRecord
+pub tungsten_kit::CandidateRecord::advert: alloc::string::String
+pub tungsten_kit::CandidateRecord::capacity: u16
+pub tungsten_kit::CandidateRecord::considerations: alloc::vec::Vec<tungsten_kit::ConsiderationRecord>
+pub tungsten_kit::CandidateRecord::free: bool
+pub tungsten_kit::CandidateRecord::held: usize
+pub tungsten_kit::CandidateRecord::inertia: f64
+pub tungsten_kit::CandidateRecord::lines: alloc::vec::Vec<tungsten_kit::LineRecord>
+pub tungsten_kit::CandidateRecord::name: alloc::string::String
+pub tungsten_kit::CandidateRecord::object: tungsten_core::ecs::entity::Entity
+pub tungsten_kit::CandidateRecord::product: f64
+pub tungsten_kit::CandidateRecord::satisfies: alloc::vec::Vec<(alloc::string::String, f32)>
+pub tungsten_kit::CandidateRecord::score: f64
+pub tungsten_kit::CandidateRecord::weight: f64
+impl core::clone::Clone for tungsten_kit::CandidateRecord
+pub fn tungsten_kit::CandidateRecord::clone(&self) -> tungsten_kit::CandidateRecord
+impl core::cmp::PartialEq for tungsten_kit::CandidateRecord
+pub fn tungsten_kit::CandidateRecord::eq(&self, &tungsten_kit::CandidateRecord) -> bool
+impl core::fmt::Debug for tungsten_kit::CandidateRecord
+pub fn tungsten_kit::CandidateRecord::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tungsten_kit::CandidateRecord
+impl core::marker::Freeze for tungsten_kit::CandidateRecord
+impl core::marker::Send for tungsten_kit::CandidateRecord
+impl core::marker::Sync for tungsten_kit::CandidateRecord
+impl core::marker::Unpin for tungsten_kit::CandidateRecord
+impl core::marker::UnsafeUnpin for tungsten_kit::CandidateRecord
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::CandidateRecord
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::CandidateRecord
 pub struct tungsten_kit::Cap
 impl tungsten_kit::Cap
 pub fn tungsten_kit::Cap::counts_dead(&self) -> bool
@@ -7049,6 +7078,34 @@ impl core::marker::Unpin for tungsten_kit::Children
 impl core::marker::UnsafeUnpin for tungsten_kit::Children
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::Children
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::Children
+#[non_exhaustive] pub struct tungsten_kit::ChoiceRecord
+pub tungsten_kit::ChoiceRecord::candidates: alloc::vec::Vec<tungsten_kit::CandidateRecord>
+pub tungsten_kit::ChoiceRecord::draw: core::option::Option<f64>
+pub tungsten_kit::ChoiceRecord::entity: tungsten_core::ecs::entity::Entity
+pub tungsten_kit::ChoiceRecord::game: f64
+pub tungsten_kit::ChoiceRecord::mind: alloc::string::String
+pub tungsten_kit::ChoiceRecord::reserved: core::option::Option<u16>
+pub tungsten_kit::ChoiceRecord::winner: core::option::Option<usize>
+pub tungsten_kit::ChoiceRecord::world: core::option::Option<u64>
+impl tungsten_kit::ChoiceRecord
+pub fn tungsten_kit::ChoiceRecord::candidate(&self, tungsten_core::ecs::entity::Entity, &str) -> core::option::Option<&tungsten_kit::CandidateRecord>
+pub fn tungsten_kit::ChoiceRecord::won(&self) -> core::option::Option<&tungsten_kit::CandidateRecord>
+impl core::clone::Clone for tungsten_kit::ChoiceRecord
+pub fn tungsten_kit::ChoiceRecord::clone(&self) -> tungsten_kit::ChoiceRecord
+impl core::cmp::PartialEq for tungsten_kit::ChoiceRecord
+pub fn tungsten_kit::ChoiceRecord::eq(&self, &tungsten_kit::ChoiceRecord) -> bool
+impl core::fmt::Debug for tungsten_kit::ChoiceRecord
+pub fn tungsten_kit::ChoiceRecord::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for tungsten_kit::ChoiceRecord
+pub fn tungsten_kit::ChoiceRecord::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tungsten_kit::ChoiceRecord
+impl core::marker::Freeze for tungsten_kit::ChoiceRecord
+impl core::marker::Send for tungsten_kit::ChoiceRecord
+impl core::marker::Sync for tungsten_kit::ChoiceRecord
+impl core::marker::Unpin for tungsten_kit::ChoiceRecord
+impl core::marker::UnsafeUnpin for tungsten_kit::ChoiceRecord
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::ChoiceRecord
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::ChoiceRecord
 pub struct tungsten_kit::ClipRule
 impl tungsten_kit::ClipRule
 pub fn tungsten_kit::ClipRule::motion(&str, impl core::convert::Into<tungsten_kit::Clips>) -> Self
@@ -7263,6 +7320,24 @@ impl core::marker::Unpin for tungsten_kit::Cone
 impl core::marker::UnsafeUnpin for tungsten_kit::Cone
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::Cone
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::Cone
+#[non_exhaustive] pub struct tungsten_kit::ConsiderationRecord
+pub tungsten_kit::ConsiderationRecord::input: alloc::string::String
+pub tungsten_kit::ConsiderationRecord::reading: core::option::Option<[f64; 3]>
+pub tungsten_kit::ConsiderationRecord::skipped: core::option::Option<&'static str>
+impl core::clone::Clone for tungsten_kit::ConsiderationRecord
+pub fn tungsten_kit::ConsiderationRecord::clone(&self) -> tungsten_kit::ConsiderationRecord
+impl core::cmp::PartialEq for tungsten_kit::ConsiderationRecord
+pub fn tungsten_kit::ConsiderationRecord::eq(&self, &tungsten_kit::ConsiderationRecord) -> bool
+impl core::fmt::Debug for tungsten_kit::ConsiderationRecord
+pub fn tungsten_kit::ConsiderationRecord::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tungsten_kit::ConsiderationRecord
+impl core::marker::Freeze for tungsten_kit::ConsiderationRecord
+impl core::marker::Send for tungsten_kit::ConsiderationRecord
+impl core::marker::Sync for tungsten_kit::ConsiderationRecord
+impl core::marker::Unpin for tungsten_kit::ConsiderationRecord
+impl core::marker::UnsafeUnpin for tungsten_kit::ConsiderationRecord
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::ConsiderationRecord
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::ConsiderationRecord
 pub struct tungsten_kit::ContactDamage
 impl tungsten_kit::ContactDamage
 pub fn tungsten_kit::ContactDamage::conversion(&self) -> core::option::Option<&tungsten_kit::Conversion>
@@ -9456,6 +9531,7 @@ pub struct tungsten_kit::KitExplain
 impl tungsten_kit::KitExplain
 pub fn tungsten_kit::KitExplain::clear(&mut self)
 pub fn tungsten_kit::KitExplain::is_empty(&self) -> bool
+pub fn tungsten_kit::KitExplain::last_choice(&self) -> core::option::Option<tungsten_kit::ChoiceRecord>
 pub fn tungsten_kit::KitExplain::last_hit(&self) -> core::option::Option<tungsten_kit::HitRecord>
 pub fn tungsten_kit::KitExplain::last_rate(&self) -> core::option::Option<tungsten_kit::sim::RateRecord>
 pub fn tungsten_kit::KitExplain::last_sheet(&self) -> core::option::Option<tungsten_kit::SheetRecord>
@@ -12864,6 +12940,7 @@ pub const tungsten_kit::EFFECT_LOOK: &str
 pub const tungsten_kit::EFFECT_LOOK_LATE: &str
 pub const tungsten_kit::EFFECT_RESOLVE: &str
 pub const tungsten_kit::EFFECT_TICK: &str
+pub const tungsten_kit::EXPLAIN_CHOICE: &str
 pub const tungsten_kit::EXPLAIN_RECORDS: usize
 pub const tungsten_kit::FACING: &str
 pub const tungsten_kit::FOLLOW: &str
@@ -12947,6 +13024,7 @@ pub fn tungsten_kit::end_effect(&mut tungsten_core::ecs::world::World, tungsten_
 pub fn tungsten_kit::end_effect_serial(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, u64) -> bool
 pub fn tungsten_kit::end_shop(&mut tungsten_core::ecs::world::World) -> bool
 pub fn tungsten_kit::ensure_phases(&mut tungsten_core::schedule::Schedule)
+pub fn tungsten_kit::explain_choice(&tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity) -> core::option::Option<tungsten_kit::ChoiceRecord>
 pub fn tungsten_kit::face_toward(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, glam::f32::vec2::Vec2) -> bool
 pub fn tungsten_kit::find_path(&mut tungsten_core::ecs::world::World, glam::f32::vec2::Vec2, glam::f32::vec2::Vec2, glam::f32::vec2::Vec2, &tungsten_core::physics::query::SpatialFilter) -> core::option::Option<tungsten_kit::NavPath>
 pub fn tungsten_kit::float_label(&mut tungsten_core::ecs::world::World, &tungsten_kit::LabelStyle, glam::f32::vec2::Vec2, f32)

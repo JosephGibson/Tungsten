@@ -153,7 +153,12 @@ pub fn explain_rate(world: &World, entity: Entity, stat: &str) -> Option<RateRec
 }
 
 /// Each line on `stat` as an event's read meets it.
-fn lines_of(stats: &Stats, read: &Read<'_>, tags: Option<&Tags>, stat: &str) -> Vec<LineRecord> {
+pub(crate) fn lines_of(
+    stats: &Stats,
+    read: &Read<'_>,
+    tags: Option<&Tags>,
+    stat: &str,
+) -> Vec<LineRecord> {
     stats
         .lines_on(stat)
         .map(|line| {
@@ -201,7 +206,7 @@ fn motion_text(motion: Motion) -> String {
 }
 
 /// `at` world milliseconds as day and time, `d1 06:00:00`.
-fn clock_text(at: u64) -> String {
+pub(crate) fn clock_text(at: u64) -> String {
     let seconds = at / 1000;
     let (day, rest) = (seconds / 86_400, seconds % 86_400);
     format!(

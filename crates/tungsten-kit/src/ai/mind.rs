@@ -21,6 +21,7 @@ use tungsten_core::{
 use super::behaviour::{
     Behaviour, Ending, behave_system, describe_behaviours, end, register_behaviours, stand,
 };
+use super::choice::{keep, record};
 use super::smart::{
     Advert, Reservations, SmartObject, anchor_of, leaving, release_place, reserve_at, spot_of,
 };
@@ -29,6 +30,7 @@ use crate::foundation::describe::{
     Bound, ComponentDescription, FieldDescription, FieldType, RPG, SHOOTER, describe,
     describe_kind, describe_shape, round_trip,
 };
+use crate::foundation::explain::{KitExplain, LineRecord};
 use crate::foundation::inspect::register_rows;
 use crate::foundation::lines::{Read, TagSet};
 use crate::foundation::phases::{Phase, ensure_phases};
@@ -44,6 +46,7 @@ use crate::motion::slide::step_dt;
 use crate::motion::steering::Steering;
 use crate::overlap::interact::INTERACT;
 use crate::sim::clock::SimClock;
+use crate::sim::explain::lines_of;
 use crate::sim::residents::block_at;
 use crate::sim::spaces::space_at;
 
@@ -715,10 +718,6 @@ pub(crate) struct Reading {
 /// order, none where its `with` failed the candidate or a zero before it
 /// ended the product.
 #[derive(Debug, Clone, Copy)]
-#[allow(
-    dead_code,
-    reason = "explain_choice reads it (8.2's second plan, Step 3)"
-)]
 pub(crate) struct Scored {
     pub(crate) read: [Option<Reading>; MOST_CONSIDERATIONS],
     /// The considerations whose `with` passes, by bit.
@@ -728,10 +727,6 @@ pub(crate) struct Scored {
 
 /// One candidate of a choice.
 #[derive(Debug, Clone, Copy)]
-#[allow(
-    dead_code,
-    reason = "explain_choice reads it (8.2's second plan, Step 3)"
-)]
 pub(crate) struct Candidate {
     pub(crate) choice: Choice,
     /// The spot it scores: its held place's, else its lowest free one's.
@@ -917,21 +912,50 @@ impl<'w> Scorer<'w> {
         let Some(stats) = self.stats else {
             return 1.0;
         };
-        let object_tags = self.world.get::<Tags>(object);
-        let space_tags = space_at(self.world, spot).and_then(|space| self.world.get::<Tags>(space));
-        let names = TagSet::Names(advert.tags());
-        let context: Vec<TagSet<'_>> = [Some(names)]
-            .into_iter()
-            .chain([object_tags.map(TagSet::Tags), space_tags.map(TagSet::Tags)])
-            .flatten()
-            .collect();
-        let read = Read::new(&context).holder(self.tags);
         let id = StatId::of(&self.entry.weight);
         let (min, max) = stats
             .bounds_id(id)
             .or_else(|| bounds_of(self.world, &self.entry.weight))
             .unwrap_or((f32::NEG_INFINITY, f32::INFINITY));
-        f64::from(stats.sums_id_or(id, &read, 1.0).value(min, max))
+        self.in_context(advert, object, spot, |read| {
+            f64::from(stats.sums_id_or(id, read, 1.0).value(min, max))
+        })
+    }
+
+    /// The weight stat's lines as a candidate's read meets them, for
+    /// `explain`.
+    pub(crate) fn weight_lines(
+        &self,
+        advert: &Advert,
+        object: Entity,
+        spot: Vec2,
+    ) -> Vec<LineRecord> {
+        let Some(stats) = self.stats else {
+            return Vec::new();
+        };
+        self.in_context(advert, object, spot, |read| {
+            lines_of(stats, read, self.tags, &self.entry.weight)
+        })
+    }
+
+    /// `read` of a candidate's context: the advert's tags, the object's and
+    /// the space's at the spot, the holder's own for `while`.
+    fn in_context<T>(
+        &self,
+        advert: &Advert,
+        object: Entity,
+        spot: Vec2,
+        read: impl FnOnce(&Read<'_>) -> T,
+    ) -> T {
+        let object_tags = self.world.get::<Tags>(object);
+        let space_tags = space_at(self.world, spot).and_then(|space| self.world.get::<Tags>(space));
+        let mut context = [TagSet::Names(advert.tags()); 3];
+        let mut sets = 1;
+        for tags in [object_tags, space_tags].into_iter().flatten() {
+            context[sets] = TagSet::Tags(tags);
+            sets += 1;
+        }
+        read(&Read::new(&context[..sets]).holder(self.tags))
     }
 }
 
@@ -1041,7 +1065,7 @@ pub(crate) fn ranked(
     key: u64,
     count: u64,
     out: &mut Vec<(usize, f64)>,
-) -> Option<f64> {
+) -> Option<(f64, Option<f64>)> {
     out.clear();
     out.extend(candidates.iter().enumerate().map(|(at, candidate)| {
         let boost = if candidate.current && candidate.score > 0.0 {
@@ -1059,11 +1083,12 @@ pub(crate) fn ranked(
         let seed = world
             .get_resource::<KitRng>()
             .map_or(KitRng::DEFAULT_SEED, KitRng::seed);
-        let drawn = (keyed_unit(seed, key, count) * tied as f64) as usize;
+        let draw = keyed_unit(seed, key, count);
+        let drawn = (draw * tied as f64) as usize;
         out[..tied].rotate_left(drawn.min(tied - 1));
-        return Some(best);
+        return Some((best, Some(draw)));
     }
-    Some(best)
+    Some((best, None))
 }
 
 /// The think system's scratch lists, kept so a warm step allocates
@@ -1151,7 +1176,7 @@ impl Thinker {
 
     /// `entity`'s choice: its candidates scored and the winner's behaviour
     /// started, its current one kept when the winner, nothing chosen when
-    /// none scores above 0.
+    /// none scores above 0; kept in [`KitExplain`] when the World holds it.
     fn choose(&mut self, world: &mut World, entity: Entity) {
         let mind = world.get::<Mind>(entity).expect("held");
         let Some(entry) = entry_of(world, mind) else {
@@ -1162,32 +1187,31 @@ impl Thinker {
         let tier = tier(world, entity, entry);
         let inertia = entry.inertia;
         let key = order_of(world).key(entity).1;
-        let best = match centre_of(world, entity) {
-            Some(centre) => {
-                let scorer = Scorer::new(world, entity, mind, entry, centre);
-                match scorer {
-                    Some(scorer) => {
-                        candidates(
-                            &scorer,
-                            &self.objects,
-                            current,
-                            &mind.run.failed,
-                            &mut self.candidates,
-                        );
-                        ranked(
-                            world,
-                            &self.candidates,
-                            inertia,
-                            key,
-                            count,
-                            &mut self.ranked,
-                        )
-                    }
-                    None => None,
+        let centre = centre_of(world, entity);
+        let ranking = match centre {
+            Some(centre) => match Scorer::new(world, entity, mind, entry, centre) {
+                Some(scorer) => {
+                    candidates(
+                        &scorer,
+                        &self.objects,
+                        current,
+                        &mind.run.failed,
+                        &mut self.candidates,
+                    );
+                    ranked(
+                        world,
+                        &self.candidates,
+                        inertia,
+                        key,
+                        count,
+                        &mut self.ranked,
+                    )
                 }
-            }
+                None => None,
+            },
             None => None,
         };
+        let draw = ranking.and_then(|(_, draw)| draw);
         if let Some(counts) = world.get_resource_mut::<MindCounts>() {
             counts.choices += 1;
         }
@@ -1195,8 +1219,44 @@ impl Thinker {
         run.choices += 1;
         run.due = false;
         run.recheck_in = tier;
-        if best.is_none_or(|best| best <= 0.0) {
-            if run.behaviour.is_some() {
+        let (mut winner, mut reserved) = (None, None);
+        if ranking.is_some_and(|(best, _)| best > 0.0) {
+            for at in 0..self.ranked.len() {
+                let (index, score) = self.ranked[at];
+                if score <= 0.0 {
+                    break;
+                }
+                let candidate = self.candidates[index];
+                if candidate.current {
+                    // The current choice holds: its behaviour runs on.
+                    world.get_mut::<Mind>(entity).expect("held").run.score = candidate.score;
+                    winner = Some(index);
+                    break;
+                }
+                if !candidate.free {
+                    continue;
+                }
+                let Some(place) = reserve_at(
+                    world,
+                    candidate.choice.object,
+                    usize::from(candidate.choice.advert),
+                    entity,
+                    false,
+                ) else {
+                    continue;
+                };
+                start(world, entity, candidate.choice, candidate.score, tier);
+                (winner, reserved) = (Some(index), Some(place));
+                break;
+            }
+        }
+        if winner.is_none() {
+            // Nothing above 0, or every place refused: it stands until its
+            // recheck.
+            if world
+                .get::<Mind>(entity)
+                .is_some_and(|mind| mind.run.behaviour.is_some())
+            {
                 end(world, entity, Ending::Aborted);
             }
             stand(world, entity);
@@ -1204,47 +1264,14 @@ impl Thinker {
                 mind.run.due = false;
                 mind.run.recheck_in = tier;
             }
-            return;
         }
-        for at in 0..self.ranked.len() {
-            let (index, score) = self.ranked[at];
-            if score <= 0.0 {
-                break;
-            }
-            let candidate = self.candidates[index];
-            if candidate.current {
-                // The current choice holds: its behaviour runs on.
-                world.get_mut::<Mind>(entity).expect("held").run.score = candidate.score;
-                return;
-            }
-            if !candidate.free {
-                continue;
-            }
-            if reserve_at(
-                world,
-                candidate.choice.object,
-                usize::from(candidate.choice.advert),
-                entity,
-                false,
-            )
-            .is_none()
-            {
-                continue;
-            }
-            start(world, entity, candidate.choice, candidate.score, tier);
-            return;
-        }
-        // Every place refused: it stands until its recheck.
-        if world
-            .get::<Mind>(entity)
-            .is_some_and(|mind| mind.run.behaviour.is_some())
+        if world.has_resource::<KitExplain>()
+            && let (Some(centre), Some(mind)) = (centre, world.get::<Mind>(entity))
+            && let Some(entry) = entry_of(world, mind)
+            && let Some(scorer) = Scorer::new(world, entity, mind, entry, centre)
         {
-            end(world, entity, Ending::Aborted);
-        }
-        stand(world, entity);
-        if let Some(mind) = world.get_mut::<Mind>(entity) {
-            mind.run.due = false;
-            mind.run.recheck_in = tier;
+            let record = record(&scorer, &self.candidates, winner, reserved, draw);
+            keep(world, &record);
         }
     }
 }
@@ -1335,6 +1362,7 @@ impl Plugin for MindPlugin {
             |mind: Mind, _: &SpawnContext<'_>| (mind,),
         );
         register_probe(world);
+        super::choice::register_probe(world);
         save::on_restore(world, RESTORE_HOOK, restore_minds);
         let mut thinker = Thinker::default();
         schedule.add(

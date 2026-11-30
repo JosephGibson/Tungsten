@@ -90,7 +90,10 @@ impl KitExplain {
             .rev()
             .find_map(|record| match record {
                 ExplainRecord::Hit(hit) => Some(hit.clone()),
-                ExplainRecord::Sheet(_) | ExplainRecord::Rate(_) | ExplainRecord::Skip(_) => None,
+                ExplainRecord::Sheet(_)
+                | ExplainRecord::Rate(_)
+                | ExplainRecord::Skip(_)
+                | ExplainRecord::Choice(_) => None,
             })
     }
 
@@ -103,7 +106,10 @@ impl KitExplain {
             .rev()
             .find_map(|record| match record {
                 ExplainRecord::Sheet(sheet) => Some(sheet.clone()),
-                ExplainRecord::Hit(_) | ExplainRecord::Rate(_) | ExplainRecord::Skip(_) => None,
+                ExplainRecord::Hit(_)
+                | ExplainRecord::Rate(_)
+                | ExplainRecord::Skip(_)
+                | ExplainRecord::Choice(_) => None,
             })
     }
 
@@ -116,7 +122,23 @@ impl KitExplain {
             .rev()
             .find_map(|record| match record {
                 ExplainRecord::Rate(rate) => Some(rate.clone()),
-                ExplainRecord::Sheet(_) | ExplainRecord::Hit(_) | ExplainRecord::Skip(_) => None,
+                ExplainRecord::Sheet(_)
+                | ExplainRecord::Hit(_)
+                | ExplainRecord::Skip(_)
+                | ExplainRecord::Choice(_) => None,
+            })
+    }
+
+    /// The latest choice's record (redo 8.2's second plan).
+    #[must_use]
+    pub fn last_choice(&self) -> Option<crate::ai::choice::ChoiceRecord> {
+        self.ring
+            .borrow()
+            .iter()
+            .rev()
+            .find_map(|record| match record {
+                ExplainRecord::Choice(choice) => Some(choice.clone()),
+                _ => None,
             })
     }
 
@@ -174,6 +196,9 @@ pub enum ExplainRecord {
     /// Where a skip ended and why, with its watched holders' events (redo
     /// 8.9), a record [`skip`](crate::sim::skip) made.
     Skip(crate::sim::SkipRecord),
+    /// A mind's choice (redo 8.2's second plan), a record each choice makes
+    /// while the World holds the ring, and [`explain_choice`](crate::explain_choice)'s.
+    Choice(crate::ai::choice::ChoiceRecord),
 }
 
 /// Where a line was read: into a sheet at its use, or at its hit.
@@ -566,7 +591,7 @@ fn lists(filter: &TagFilter) -> [Vec<String>; 3] {
 
 /// A scope's filters as the listing writes them: `with skill.spell`,
 /// `while status.focused`, `against status.chilled`.
-fn filter_text(scope: &Scope) -> String {
+pub(crate) fn filter_text(scope: &Scope) -> String {
     let mut out = Vec::new();
     for (word, filter) in [
         ("with", scope.context_filter()),
@@ -777,6 +802,7 @@ impl fmt::Display for ExplainRecord {
             ExplainRecord::Hit(hit) => hit.fmt(f),
             ExplainRecord::Rate(rate) => rate.fmt(f),
             ExplainRecord::Skip(skip) => skip.fmt(f),
+            ExplainRecord::Choice(choice) => choice.fmt(f),
         }
     }
 }

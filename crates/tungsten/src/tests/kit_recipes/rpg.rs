@@ -41,7 +41,7 @@ use crate::kit::{
     RolledAffix, Source, Speaker, Stats, Tags, TopDownMover, built, count_of, damage, give,
     move_item, reservation_of, reserve, reserved, use_item, use_item_at,
 };
-use crate::kit::{Mind, Navigator};
+use crate::kit::{KitExplain, Line, Mind, Modifier, Navigator, TagFilter};
 use crate::testing::Harness;
 
 const GENRE: &str = "rpg";
@@ -1228,6 +1228,62 @@ fn villagers_warm_by_the_hearth_or_rest_on_the_bench_by_need() {
             body_at(&harness, tired).distance(Vec2::new(160.0, 260.0)) <= 4.0,
             "dt {dt}: the bench: {}",
             body_at(&harness, tired)
+        );
+    }
+}
+
+/// 8.2's second plan: under `KitExplain`, a villager's choice keeps its
+/// record: each candidate's considerations and weight lines, the winner
+/// and the place it reserved, printed as the simulation design's table.
+#[test]
+fn a_villagers_choice_explains_its_winner_and_lines() {
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        harness.world_mut().insert_resource(KitExplain::new());
+        let hearth = spawn(&mut harness, "hearth_seat", [260.0, 160.0]);
+        let bench = spawn(&mut harness, "bench", [160.0, 260.0]);
+        let villager = spawn(&mut harness, "villager", [160.0, 160.0]);
+        let stats = harness.world_mut().get_mut::<Stats>(villager).unwrap();
+        stats.set_base("warmth", 0.2);
+        stats.add_line(
+            "weight",
+            "trait:homebody",
+            Line::new(Modifier::Mul(1.5)).with(TagFilter::new().all(["advert.warm"])),
+        );
+        harness.step(1);
+        let record = harness
+            .world()
+            .resource::<KitExplain>()
+            .last_choice()
+            .expect("the choice's record");
+        assert_eq!(record.entity, villager, "dt {dt}");
+        let won = record.won().expect("a winner");
+        assert_eq!(
+            (won.object, won.advert.as_str()),
+            (hearth, "warm"),
+            "dt {dt}"
+        );
+        assert_eq!(record.reserved, Some(0), "dt {dt}");
+        let inputs: Vec<&str> = won
+            .considerations
+            .iter()
+            .map(|consideration| consideration.input.as_str())
+            .collect();
+        assert_eq!(inputs, ["benefit", "distance", "schedule"], "dt {dt}");
+        assert!((won.weight - 1.5).abs() < 1e-6, "dt {dt}: {}", won.weight);
+        let rest = record.candidate(bench, "rest").expect("the bench, scored");
+        assert!(
+            (rest.weight - 1.0).abs() < 1e-6,
+            "dt {dt}: its line skipped"
+        );
+        let text = record.to_string();
+        assert!(
+            text.contains("weight  trait:homebody  mul 1.50  with advert.warm  applied"),
+            "dt {dt}: {text}"
+        );
+        assert!(
+            text.contains("winner hearth_seat warm, place 1 of 2"),
+            "dt {dt}: {text}"
         );
     }
 }
