@@ -50,6 +50,7 @@ use crate::present::looks::LooksPlugin;
 use crate::react::counters::CountersPlugin;
 use crate::react::cues::CuesPlugin;
 use crate::react::level::LevelPlugin;
+use crate::story::cutscene::CutscenePlugin;
 use crate::story::dialogue::DialoguePlugin;
 use crate::story::quests::QuestsPlugin;
 use crate::story::say::SayPlugin;
@@ -95,7 +96,8 @@ impl KitPlugins {
     /// the hit shapes, contact damage, projectiles, pickups, impact damage,
     /// effects, looks by tags, health bars, particle bursts, chemistry,
     /// abilities, levels, caps, the interactor, the dialogue kinds, barks,
-    /// quests, the item kinds, shops and the debug drawing, in that order.
+    /// quests, the item kinds, shops, cutscenes and the debug drawing, in
+    /// that order.
     #[must_use]
     pub fn set() -> PluginSet {
         PluginSet::new()
@@ -151,6 +153,7 @@ impl KitPlugins {
             .with(QuestsPlugin)
             .with(ItemsPlugin)
             .with(ShopsPlugin)
+            .with(CutscenePlugin)
             .with(KitDebugPlugin)
     }
 }

@@ -94,17 +94,19 @@ fn a_description_lists_components_with_kit_fields_hooks_and_manifest_ids() {
             .iter()
             .all(|p| !p["doc"].as_str().unwrap().is_empty())
     );
-    // The engine's own action, the level editor's, then the game's.
+    // The engine's own action, the level editor's, the kit's and the game's,
+    // by name.
     let actions = description["script"]["actions"].as_array().unwrap();
-    assert_eq!(actions[0]["name"], "editor");
+    assert_eq!(actions[0]["name"], "cutscene_skip");
+    assert_eq!(actions[1]["name"], "editor");
     assert!(
-        actions[0]["doc"]
+        actions[1]["doc"]
             .as_str()
             .unwrap()
             .starts_with("Drives the level editor as its keys and buttons do")
     );
     assert_eq!(
-        actions[1..],
+        actions[2..],
         *json!([
             {
                 "name": "place",

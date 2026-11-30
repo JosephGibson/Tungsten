@@ -45,8 +45,9 @@ const KIT_POST_UPDATE: &str = "post_update: physics_sync, transform_propagate, e
 /// `physics_step`, each member in its registration order but where an edge
 /// orders it: the impact record before the movers, the hit items and the
 /// impacts before the corrections, the magnet before the speed limit, the
-/// kit's despawn after the cues.
-const KIT_FIXED_UPDATE: &str = "fixed_update: physics_prev_snapshot, kit_tick, lifetime_tick, health_tick, shield_tick, stats_apply, cooldown_tick, effect_tick, chemistry_tick, ground_item_tick, kit_intent, action_input, aim, ability_tick, interact, phases, kit_move, impact_record, path_follow, linear_motion, oscillator, platformer_controller, top_down_mover, steering, follow, orbit, knockback, pickup_magnet, speed_limit, physics_step, kit_overlap, zone_tick, speed_limit_settle, hit_grid, hitbox_tick, contact_damage, projectile_tick, pickup_tick, impact_damage, despawn_outside, wrap, stay_in_view, zone_entered, kit_resolve, damage_resolve, chemistry, effect_resolve, kit_react, spawner_tick, spawn_children, level_tick, cues, quest_tick, kit_despawn, kit_trace_step";
+/// cutscene's move before the input and its tick between the cues and the
+/// quests, the kit's despawn after the cues.
+const KIT_FIXED_UPDATE: &str = "fixed_update: physics_prev_snapshot, kit_tick, lifetime_tick, health_tick, shield_tick, stats_apply, cooldown_tick, effect_tick, chemistry_tick, ground_item_tick, kit_intent, cutscene_move, action_input, aim, ability_tick, interact, phases, kit_move, impact_record, path_follow, linear_motion, oscillator, platformer_controller, top_down_mover, steering, follow, orbit, knockback, pickup_magnet, speed_limit, physics_step, kit_overlap, zone_tick, speed_limit_settle, hit_grid, hitbox_tick, contact_damage, projectile_tick, pickup_tick, impact_damage, despawn_outside, wrap, stay_in_view, zone_entered, kit_resolve, damage_resolve, chemistry, effect_resolve, kit_react, spawner_tick, spawn_children, level_tick, cues, cutscene_tick, quest_tick, kit_despawn, kit_trace_step";
 
 /// The event the sound plugin plays.
 struct Hit;

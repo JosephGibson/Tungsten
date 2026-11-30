@@ -4067,3 +4067,31 @@ fn the_travel_action_refuses_a_traveller_its_room_owns() {
         Err(TravelError::Gone)
     );
 }
+
+// 8.1's third plan: the cutscene action.
+
+#[test]
+fn the_cutscene_action_names_an_entry_and_plays_in_a_world_cue() {
+    use crate::story::cutscene::{Cutscene, CutscenePlugin};
+    let (mut world, mut schedule) = rig();
+    CutscenePlugin.build(&mut schedule, &mut world);
+    let action: CueAction = serde_json::from_value(json!({ "cutscene": "keeper_turn" })).unwrap();
+    assert_eq!(action, CueAction::cutscene("keeper_turn"));
+    assert!(serde_json::from_value::<CueAction>(json!({ "cutscene": "Keeper" })).is_err());
+    let cue: WorldCueActions =
+        serde_json::from_value(json!([{ "cutscene": "keeper_turn" }])).unwrap();
+    let error = check_world_cue(&cue, &world).unwrap_err();
+    assert_eq!(
+        (error.field.as_str(), error.kind, error.id.as_str()),
+        ("0.cutscene", "cutscene", "keeper_turn"),
+        "an unknown entry"
+    );
+    let turn: Cutscene = serde_json::from_value(json!({ "steps": [{ "wait": 1 }] })).unwrap();
+    world
+        .resource_mut::<DataRegistry>()
+        .insert("keeper_turn", turn);
+    assert!(
+        check_world_cue(&cue, &world).is_ok(),
+        "a world cue may start one"
+    );
+}

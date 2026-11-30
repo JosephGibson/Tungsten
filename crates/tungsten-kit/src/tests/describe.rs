@@ -119,6 +119,16 @@ fn valid_value(descriptions: &KitDescriptions, ty: &FieldType) -> Value {
         FieldType::Object(form) if *form == crate::sim::spaces::POLYGON_FORM => {
             json!([[0.0, 0.0], [8.0, 0.0], [0.0, 8.0]])
         }
+        // A cutscene's talk names its conversation, a bark is its text, a
+        // clock step skips by hours and a wait is seconds.
+        FieldType::Object(form) if *form == crate::story::cutscene::TALK_FORM => {
+            json!({ "dialogue": "puff" })
+        }
+        FieldType::Object(form) if *form == crate::story::cutscene::SAY_FORM => json!("puff"),
+        FieldType::Object(form) if *form == crate::story::cutscene::CLOCK_FORM => {
+            json!({ "by": 1.0 })
+        }
+        FieldType::Object(form) if *form == crate::story::cutscene::WAIT_FORM => json!(1.0),
         FieldType::Object(_) => json!({}),
         FieldType::Shape(name) => sample_of(descriptions.get_shape(name).unwrap()),
         FieldType::Damage => json!(1.0),
@@ -141,10 +151,10 @@ fn every_registered_scene_name_and_kind_is_described_and_nothing_else() {
     let registered_kinds: BTreeSet<&str> = world.resource::<DataRegistry>().kinds().collect();
     assert_eq!(kinds, registered_kinds);
     assert_eq!(described.len(), 60);
-    assert_eq!(kinds.len(), 22);
+    assert_eq!(kinds.len(), 23);
     assert_eq!(
         descriptions.shapes().count(),
-        145,
+        152,
         "7.10c's lob, the prefab and roll actions' object forms, the cone, the conduction, \
          the projectile's end and the place; 7.10g's clip rule, blink, path rider and tag look; \
          7.18's camera box, lead, follow and fixed, and the camera action; 7.13c's impact extra \
@@ -158,7 +168,8 @@ fn every_registered_scene_name_and_kind_is_described_and_nothing_else() {
          declared line, its modifier and amount, and a stat band; 8.9's space shape and \
          contribution, the calendar, its start, season and ambient, the weather and its state, \
          and the body plan and its site; 8.1's travel action, a calendar's phase, a schedule, its \
-         block and a resident"
+         block and a resident; 8.1's cutscene, its step, and its camera, move, fade, music \
+         and light steps"
     );
 }
 
@@ -190,6 +201,7 @@ fn every_shape_a_field_names_is_described() {
                     "calendar",
                     "conversation",
                     "cue_rule",
+                    "cutscene",
                     "curve",
                     "damage_type",
                     "dialogue_node",
@@ -298,12 +310,12 @@ fn a_one_of_shape_takes_each_field_alone_and_refuses_two() {
         );
     }
     assert_eq!(
-        probed, 84,
-        "the cue action's twenty-four forms, the target's three, the hit shape's two, the modifier's \
+        probed, 95,
+        "the cue action's twenty-five forms, the target's three, the hit shape's two, the modifier's \
          four, the ability trigger's four, its target's four, its payload's seven, the offer's two, \
          a chemistry output's thirteen, a projectile end's one, a fixed camera's three, a camera \
-         action's two, a condition's nine, a declared line's modifier's three and a space shape's \
-         three"
+         action's two, a condition's nine, a declared line's modifier's three, a space shape's \
+         three and a cutscene step's ten"
     );
 }
 
@@ -371,7 +383,8 @@ fn each_described_enum_variant_deserializes() {
             + 2
             + 3
             + 2
-            + 2,
+            + 2
+            + 3 * EASING_NAMES.len(),
         "the path follower's modes and easings, the squash triggers, the action targets, the \
          steering's modes, the aim's and the facing's sources, the facing's snaps, the wrap's \
          axes, the effect action's targets, the stack's refresh and expire policies, and the \
@@ -382,7 +395,8 @@ fn each_described_enum_variant_deserializes() {
          counter, stat and tags conditions' targets and the say action's; the quest action's ops \
          and targets and the quest condition's states and targets; an affix's kinds; the item action's \
          and the item condition's targets; a shop's payers and a price scale's targets; a stat \
-         band's interrupts; a travel action's traveller"
+         band's interrupts; a travel action's traveller; a cutscene's pan, move and light \
+         easings"
     );
 }
 
@@ -495,13 +509,13 @@ fn numeric_fields_take_their_extremes_and_refuse_beyond() {
         }
     }
     assert_eq!(
-        checked, 252,
+        checked, 261,
         "the kit's numeric fields, five of them a number-or-map damage, three a skill's bases, \
          four a cue rule's amount, interval and cap, six a shake's, a loop's and a stop's, the \
          hit flash's interval, a look's overlay speed and depth and glow radius, its light's \
          radius and intensity and sound's volume, a lob's speed, a cone's reach, half angle, \
          rays, damage, knockback, sweep, push and far share, a conduction's damage, \
-         reach, keep and jumps, a cap's max and a place's range, a blink's last seconds, a spawner's alive and first, a world rule's margin, a path's wait, a lift's board and back, a tag look's growth, an overlay bob's height and seconds, a health bar's rise and inset, and a camera rig's view height, zoom and priority and its lead's max, time and smoothing, a blast's far share, an impact's speed, per mass, most, floor, mass, amount, margin and scale, its extra's damage and its push's away, most and along, a pickup's fall, a steering's pace and a projectile's seconds, a counter condition's and a stat condition's bounds, an interactor's reach and size, an interactable's radius, a speaker's pace and a bark's seconds and size, an item base's stack and price, a weapon block's use time and crit chance, a rolled value's index and factor, an affix tier's level, weight and step, an affix weight's, an item's uid, level and count, a rolled affix's tier, an inventory's cells, an item action's count and an item condition's bounds, a ground item's count, a shop's sale share, a shop entry's count and price, and a price scale's per, min and max; 8.9's sim status's hours and rate, a drawn level's min and max, and the delta's and cue's amounts, a band's `at` a number or a drawn level now; a stat band's below, above and gap; a sim status's impair and an effect action's amount; the sim's phase, a calendar's ratio, hours and seed, its start's season, day and hour, a season's days, mean and swing, a weather's period and a body site's cover; a calendar phase's hour; a schedule block's from and to"
+         reach, keep and jumps, a cap's max and a place's range, a blink's last seconds, a spawner's alive and first, a world rule's margin, a path's wait, a lift's board and back, a tag look's growth, an overlay bob's height and seconds, a health bar's rise and inset, and a camera rig's view height, zoom and priority and its lead's max, time and smoothing, a blast's far share, an impact's speed, per mass, most, floor, mass, amount, margin and scale, its extra's damage and its push's away, most and along, a pickup's fall, a steering's pace and a projectile's seconds, a counter condition's and a stat condition's bounds, an interactor's reach and size, an interactable's radius, a speaker's pace and a bark's seconds and size, an item base's stack and price, a weapon block's use time and crit chance, a rolled value's index and factor, an affix tier's level, weight and step, an affix weight's, an item's uid, level and count, a rolled affix's tier, an inventory's cells, an item action's count and an item condition's bounds, a ground item's count, a shop's sale share, a shop entry's count and price, and a price scale's per, min and max; 8.9's sim status's hours and rate, a drawn level's min and max, and the delta's and cue's amounts, a band's `at` a number or a drawn level now; a stat band's below, above and gap; a sim status's impair and an effect action's amount; the sim's phase, a calendar's ratio, hours and seed, its start's season, day and hour, a season's days, mean and swing, a weather's period and a body site's cover; a calendar phase's hour; a schedule block's from and to; a cutscene camera's time, view height and blend, a move's time, a fade's progress and time, music's fade, and a light's intensity and time"
     );
 }
 
@@ -511,8 +525,8 @@ fn the_snapshot_renders_one_line_per_component_shape_and_field() {
     let text = world.resource::<KitDescriptions>().render();
     let count = |prefix: &str| text.lines().filter(|l| l.starts_with(prefix)).count();
     assert_eq!(count("component "), 60);
-    assert_eq!(count("shape "), 145);
-    assert_eq!(count("kind "), 22);
+    assert_eq!(count("shape "), 152);
+    assert_eq!(count("kind "), 23);
     assert!(count("  field ") >= 40, "{}", count("  field "));
     assert!(text.contains("component health: "));
     assert!(text.contains("  field invulnerability: f32 (>= 0) = 0.0 "));

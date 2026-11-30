@@ -56,6 +56,7 @@ use crate::react::counters::{Counters, Flags};
 use crate::react::level::LevelUp;
 use crate::react::loot::{LOOT_TABLES, WeightedTable, register_loot_tables};
 use crate::react::world_cues::{WORLD_CUES, WorldCue, WorldCueActions};
+use crate::story::cutscene::{check_cutscene_ref, play as play_cutscene};
 use crate::story::dialogue::{Conversation, DIALOGUE};
 use crate::story::quests::{QuestActionDef, QuestOp, act, check_quest_ref};
 use crate::story::runner::{start_talk, talking};
@@ -452,6 +453,9 @@ pub(crate) enum ActionKind {
     /// A travel asked of the subject or the other (8.1's third plan),
     /// boxed so the action keeps its size.
     Travel(Box<TravelDef>),
+    /// A cutscene started with the subject and the other (8.1's third
+    /// plan): a `String`, `Shop`'s size.
+    Cutscene(String),
 }
 
 /// A counter action's change.
@@ -1329,6 +1333,36 @@ impl CueAction {
         Self::of(ActionKind::Travel(Box::new(TravelDef { to, other: true })))
     }
 
+    /// Starts cutscene `id`, a `cutscenes` entry, with the subject and the
+    /// other entity as its `self` and `other` (8.1's third plan), as
+    /// [`cutscene::play`](crate::cutscene::play) does. Data form
+    /// `{ "cutscene": "keeper_turn" }`; in a world cue its steps naming
+    /// `self` or `other` are traced skips. While one runs, while a travel
+    /// waits or while a room change loads, a traced skip.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use tungsten_kit::CueAction;
+    ///
+    /// let turn = CueAction::cutscene("keeper_turn");
+    /// assert_eq!(serde_json::to_value(&turn).unwrap(), serde_json::json!({ "cutscene": "keeper_turn" }));
+    /// ```
+    ///
+    /// # Panics
+    ///
+    /// When `id` is not a dotted name.
+    #[must_use]
+    #[track_caller]
+    pub fn cutscene(id: impl Into<String>) -> Self {
+        let id = id.into();
+        assert!(
+            valid_tag(&id),
+            "CueAction::cutscene: `{id}` is not a `cutscenes` ID"
+        );
+        Self::of(ActionKind::Cutscene(id))
+    }
+
     /// Opens a visit of shop `id`, a `shops` entry, at once, the subject
     /// keeping it and the other entity its customer (redo 8.1), as
     /// [`open_shop`](crate::open_shop) does. Data form
@@ -1476,6 +1510,7 @@ impl CueAction {
             ActionKind::Take(_) => "take",
             ActionKind::Shop(_) => "shop",
             ActionKind::Travel(_) => "travel",
+            ActionKind::Cutscene(_) => "cutscene",
         }
     }
 }
@@ -1534,6 +1569,7 @@ pub(crate) enum CueActionDef {
     Take(ItemActionDef),
     Shop(String),
     Travel(TravelDef),
+    Cutscene(String),
 }
 
 /// A `camera` action as data writes it: exactly one of `raise` and
@@ -2250,6 +2286,14 @@ impl TryFrom<CueActionDef> for CueAction {
             CueActionDef::Take(item) => ActionKind::Take(Box::new(item)),
             CueActionDef::Shop(id) => ActionKind::Shop(id),
             CueActionDef::Travel(travel) => ActionKind::Travel(Box::new(travel)),
+            CueActionDef::Cutscene(id) => {
+                if !valid_tag(&id) {
+                    return Err(format!(
+                        "cutscene: `{id}` is not a `cutscenes` ID (`[a-z][a-z0-9_]*` segments joined by dots)"
+                    ));
+                }
+                ActionKind::Cutscene(id)
+            }
         };
         Ok(Self { kind })
     }
@@ -2366,6 +2410,7 @@ impl From<CueAction> for CueActionDef {
             ActionKind::Take(item) => CueActionDef::Take(*item),
             ActionKind::Shop(id) => CueActionDef::Shop(id),
             ActionKind::Travel(travel) => CueActionDef::Travel(*travel),
+            ActionKind::Cutscene(id) => CueActionDef::Cutscene(id),
         }
     }
 }
@@ -3592,8 +3637,8 @@ fn check_rule_list(rules: &CueRules, world: &World) -> Result<(), MissingAsset> 
 }
 
 /// The `world_cues` kind's check: each action one a cue with no subject
-/// runs, `prefab`, `roll`, `sound`, `shake`, a `label` with a font, and a
-/// `counter` or `flag` with `target: game`, and its IDs.
+/// runs, `prefab`, `roll`, `sound`, `shake`, a `label` with a font, a
+/// `counter` or `flag` with `target: game` and a `cutscene`, and its IDs.
 pub(crate) fn check_world_cue(cue: &WorldCueActions, world: &World) -> Result<(), MissingAsset> {
     for (i, action) in cue.0.iter().enumerate() {
         let at = format!("{i}.{}", action.name());
@@ -3604,6 +3649,7 @@ pub(crate) fn check_world_cue(cue: &WorldCueActions, world: &World) -> Result<()
             | ActionKind::Sound { .. }
             | ActionKind::Shake { .. }
             | ActionKind::Label(Some(_))
+            | ActionKind::Cutscene(_)
             | ActionKind::Counter {
                 target: Target::Game,
                 ..
@@ -3618,7 +3664,7 @@ pub(crate) fn check_world_cue(cue: &WorldCueActions, world: &World) -> Result<()
         if let Some(field) = refused {
             return Err(MissingAsset::new(
                 field,
-                "world cue action (prefab, roll, burst, sound, shake, a styled label, a game counter or flag)",
+                "world cue action (prefab, roll, burst, sound, shake, a styled label, a game counter or flag, a cutscene)",
                 action.name(),
             ));
         }
@@ -3747,6 +3793,7 @@ fn check_actions(
                     event.name,
                 ));
             }
+            ActionKind::Cutscene(id) => check_cutscene_ref(world, &at, id)?,
             ActionKind::PartLabel(part) => {
                 if let Some(ticks) = &part.ticks {
                     for (field, name) in ticks.kind.names() {
@@ -3957,6 +4004,44 @@ fn needs_subject(action: &CueAction) -> bool {
         || matches!(&action.kind, ActionKind::Travel(travel) if !travel.other)
         || matches!(&action.kind, ActionKind::Quest(quest) if quest.target == Target::Subject)
         || matches!(&action.kind, ActionKind::Give(item) | ActionKind::Take(item) if item.target == Target::Subject)
+}
+
+/// Whether a cutscene's skip runs `action` (8.1's third plan): a state
+/// action, `flag`, `counter`, `quest`, `give`, `take`, `effect`, `prefab`,
+/// `roll` or `despawn`; the presentation (`sound`, `say`, `shake`,
+/// `burst`, `flash`, `squash`, `clip`, `camera`) and the rest it drops.
+pub(crate) fn changes_state(action: &CueAction) -> bool {
+    matches!(
+        action.kind,
+        ActionKind::Flag { .. }
+            | ActionKind::Counter { .. }
+            | ActionKind::Quest(_)
+            | ActionKind::Give(_)
+            | ActionKind::Take(_)
+            | ActionKind::Effect { .. }
+            | ActionKind::Prefab { .. }
+            | ActionKind::Roll { .. }
+            | ActionKind::Despawn(_)
+    )
+}
+
+/// Checks a cutscene's `cue` list (8.1's third plan): no `travel`, then as
+/// [`check_list`] checks a story list with an other entity.
+pub(crate) fn check_cutscene_list(
+    world: &World,
+    field: &str,
+    actions: &[CueAction],
+) -> Result<(), MissingAsset> {
+    for (i, action) in actions.iter().enumerate() {
+        if matches!(action.kind, ActionKind::Travel(_)) {
+            return Err(MissingAsset::new(
+                format!("{field}.{i}.travel"),
+                "cutscene cue action (no ability, loop, stop, label or travel)",
+                "travel",
+            ));
+        }
+    }
+    check_list(world, field, actions, true)
 }
 
 /// Checks a list a story item runs at once, outside the cue system (redo
@@ -4275,7 +4360,11 @@ const TOO_FEW: &str = "the bag held fewer of them, or no inventory";
 /// Why a `shop` opened nothing.
 const NO_SHOP: &str = "a visit is open, or the shop is unknown";
 /// Why a `travel` asked nothing (8.1's third plan).
-const NO_TRAVEL: &str = "a travel waits, or the traveller is gone or belongs to a room";
+const NO_TRAVEL: &str =
+    "a travel waits, a cutscene runs, or the traveller is gone or belongs to a room";
+/// Why a `cutscene` started nothing (8.1's third plan).
+const NO_CUTSCENE: &str =
+    "a cutscene runs, a travel waits, a room change loads, or no `cutscenes` entry holds the ID";
 const NO_AMOUNT: &str = "the event has no amount";
 const NO_COMMANDS: &str = "the World has no CommandBuffer";
 const NO_QUEUE: &str = "the World has no queue for it";
@@ -5068,6 +5157,13 @@ impl Reactor {
                 };
                 if request_travel(world, who, &travel.to).is_err() {
                     return skip(world, NO_TRAVEL);
+                }
+            }
+            ActionKind::Cutscene(id) => {
+                let from = (subject != Entity::PLACEHOLDER).then_some(subject);
+                let other = target(Target::Other, world);
+                if !play_cutscene(world, id, from, other) {
+                    return skip(world, NO_CUTSCENE);
                 }
             }
             ActionKind::Give(item) => {
@@ -5964,6 +6060,11 @@ fn describe_cues(world: &mut World) {
                 "travel",
                 FieldType::Shape("travel_action"),
                 "a travel to `<room>.<place>` asked of the areas driver, which changes rooms behind a fade; a destination alone moves the other; while one waits, or for a traveller gone or a room's own, a traced skip; never in a world cue",
+            ))
+            .field(FieldDescription::new(
+                "cutscene",
+                FieldType::Text,
+                "a `cutscenes` ID started with the subject and the other; while one runs, a travel waits or a room change loads, a traced skip",
             ))
             .sample(r#"{ "despawn": {} }"#)
             .roundtrip(round_trip::<CueActionDef>),

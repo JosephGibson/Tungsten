@@ -155,6 +155,12 @@
     },
     "ferryman": {
       "path": "prefabs/ferryman.json"
+    },
+    "turn_lamp": {
+      "path": "prefabs/turn_lamp.json"
+    },
+    "turn_zone": {
+      "path": "prefabs/turn_zone.json"
     }
   },
   "data": {
@@ -237,6 +243,9 @@
     "dialogue": {
       "keeper.evening": {
         "path": "data/dialogue/keeper_evening.json"
+      },
+      "keeper.lamp": {
+        "path": "data/dialogue/keeper_lamp.json"
       }
     },
     "quests": {
@@ -311,6 +320,11 @@
     "residents": {
       "vale": {
         "path": "data/residents/vale.json"
+      }
+    },
+    "cutscenes": {
+      "keeper_turn": {
+        "path": "data/cutscenes/keeper_turn.json"
       }
     }
   },

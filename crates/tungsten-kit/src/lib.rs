@@ -204,8 +204,12 @@
 //!   over an entity. [`Quest`], [`Quests`], [`QuestStatus`],
 //!   [`QuestChanged`] and [`QuestsPlugin`]: quests on a holder or the
 //!   game, their stages completed by objectives or the `quest` action, their
-//!   rewards run in order. The umbrella's `tungsten::story` draws the box
-//!   and the journal.
+//!   rewards run in order. [`Cutscene`], [`Cutscenes`], [`CutsceneEnded`]
+//!   and [`CutscenePlugin`]: the `cutscenes` kind, its steps run in order on
+//!   the game clock, started by [`cutscene::play`] or the `cutscene` cue
+//!   action and ended at once by [`cutscene::skip`]. The umbrella's
+//!   `tungsten::story` draws the box and the journal and skips a cutscene
+//!   on Cancel.
 //! - **Items.** [`ItemBase`], [`Affix`], [`Item`], [`built`] and
 //!   [`ItemsPlugin`]: the `item_bases` and `affixes` kinds and an item
 //!   instance checked at load, built into its name and lines. [`Inventory`],
@@ -286,6 +290,13 @@ mod overlap;
 mod present;
 mod react;
 pub mod sim;
+
+/// Cutscenes' calls (8.1's third plan): [`play`](cutscene::play) one,
+/// [`skip`](cutscene::skip) the running one, read which one
+/// [`running`](cutscene::running).
+pub mod cutscene {
+    pub use crate::story::cutscene::{play, running, skip};
+}
 mod story;
 mod transform;
 
@@ -419,6 +430,10 @@ pub use react::level::{LEVEL_TICK, Level, LevelPlugin, LevelUp, Offer, Offers};
 pub use react::loot::WeightedTable;
 pub use react::world_cues::WorldCue;
 pub use story::condition::Condition;
+pub use story::cutscene::{
+    CUTSCENE_MOVE, CUTSCENE_PRIORITY, CUTSCENE_TICK, Cutscene, CutsceneEnded, CutscenePlugin,
+    Cutscenes,
+};
 pub use story::dialogue::{Conversation, DialoguePlugin, Speaker};
 pub use story::quests::{
     QUEST_TICK, Quest, QuestChanged, QuestState, QuestStatus, Quests, QuestsPlugin,

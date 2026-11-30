@@ -17,6 +17,7 @@ use crate::foundation::describe::{
 use crate::foundation::inspect::{point, register_rows};
 use crate::foundation::phases::{Phase, ensure_phases};
 use crate::foundation::{optional_vec2, vec2};
+use crate::story::cutscene::LockStep;
 
 /// [`ActionInputPlugin`]'s system, in the intent phase.
 pub const ACTION_INPUT: &str = "action_input";
@@ -328,6 +329,17 @@ impl Intent {
         }
     }
 
+    /// No movement, no aim and every slot released, its names kept: a
+    /// cutscene's lock.
+    fn neutral(&mut self) {
+        self.movement = Vec2::ZERO;
+        self.aim = None;
+        for slot in &mut self.slots {
+            slot.held = false;
+            slot.pressed = false;
+        }
+    }
+
     fn slot(&self, slot: &str) -> Option<&Slot> {
         self.slots
             .binary_search_by(|s| s.name.as_str().cmp(slot))
@@ -353,7 +365,11 @@ fn clamp_direction(direction: Vec2) -> Vec2 {
 /// [`ActionInput`] through the `ActionMap`, reading the `RoutedInput` when
 /// the resource exists and the `InputState` otherwise; a slot's `pressed`
 /// is the step's `just_pressed`. Without the map or any input it writes
-/// nothing.
+/// nothing. While a `lock: true` cutscene runs (8.1's third plan), it
+/// writes each holder's neutral intent at the lock's first step (movement
+/// zero, no aim, every slot released) and nothing after it, so movement,
+/// abilities and interaction stop; the step after the lock writes from the
+/// actions again.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct ActionInputPlugin;
 
@@ -424,8 +440,19 @@ fn check_actions(input: &ActionInput, world: &World) -> Result<(), MissingAsset>
 }
 
 /// Writes every `Intent` from its `ActionInput`. The map and the input
-/// leave the World for the pass and go back after it, never cloned.
+/// leave the World for the pass and go back after it, never cloned. Under
+/// a cutscene's lock, the neutral intent once, then nothing.
 fn action_input(world: &mut World) {
+    match crate::story::cutscene::lock_step(world) {
+        LockStep::Free => {}
+        LockStep::Neutral => {
+            for (_, intent) in world.query_mut::<(&ActionInput, &mut Intent)>() {
+                intent.neutral();
+            }
+            return;
+        }
+        LockStep::Held => return,
+    }
     let Some(actions) = world.remove_resource::<ActionMap>() else {
         return;
     };

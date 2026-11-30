@@ -48,6 +48,8 @@ impl TravelRequest {
 pub enum TravelError {
     /// A travel already waits: one at a time.
     Waiting,
+    /// A cutscene runs: travel waits for its end.
+    Cutscene,
     /// The traveller is not alive.
     Gone,
     /// The traveller belongs to a room (a name given in it, or a saved
@@ -68,6 +70,7 @@ impl std::fmt::Display for TravelError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             TravelError::Waiting => f.write_str("a travel already waits"),
+            TravelError::Cutscene => f.write_str("a cutscene runs"),
             TravelError::Gone => f.write_str("the traveller is not alive"),
             TravelError::Owned { room } => write!(
                 f,
@@ -113,10 +116,13 @@ pub fn may_travel(world: &World, who: Entity) -> Result<(), TravelError> {
 ///
 /// # Errors
 ///
-/// [`TravelError::Waiting`] while a travel waits, [`TravelError::Place`] for
-/// a destination that is no `<room>.<place>`, and as [`may_travel`];
-/// nothing changes on an error.
+/// [`TravelError::Waiting`] while a travel waits, [`TravelError::Cutscene`]
+/// while a cutscene runs, [`TravelError::Place`] for a destination that is
+/// no `<room>.<place>`, and as [`may_travel`]; nothing changes on an error.
 pub fn request_travel(world: &mut World, who: Entity, to: &str) -> Result<(), TravelError> {
+    if crate::story::cutscene::running(world).is_some() {
+        return Err(TravelError::Cutscene);
+    }
     if world
         .get_resource::<TravelRequest>()
         .is_some_and(|request| request.waiting.is_some())

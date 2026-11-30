@@ -718,6 +718,7 @@ shape cue_action: One reaction to an event.
   field shop: text — a `shops` entry's visit opened at once, the subject keeping it for the other; while one is open, a traced skip; never in a world cue
   field dialogue: dialogue ID or entry — a conversation started at once, the subject speaking and the other listening; without an other or while a talk runs, a traced skip; never in a world cue
   field travel: shape travel_action — a travel to `<room>.<place>` asked of the areas driver, which changes rooms behind a fade; a destination alone moves the other; while one waits, or for a traveller gone or a room's own, a traced skip; never in a world cue
+  field cutscene: text — a `cutscenes` ID started with the subject and the other; while one runs, a travel waits or a room change loads, a traced skip
   sample: { "despawn": {} }
 shape cue_amount: A rule's range over an occurrence's amount, each end inclusive and optional.
   field min: f32 = null — the least amount that passes
@@ -748,6 +749,57 @@ shape cue_rule: A shared reaction: on an event, for each subject whose tags pass
 shape curve: A piecewise-linear map: linear between its points and held at the ends.
   field points: list of [x, y] — the value itself: `[x, y]` points, at least one, every number finite, the `x`s strictly increasing
   sample: [[0, 0], [1, 1]]
+shape cutscene: A cutscene: its steps, the input's lock and the skip; one runs at a time, unsaved.
+  field steps: list of shape cutscene_step — 1 to 256 steps, applied in order until one waits
+  field lock: bool = true — whether the action input holds every holder's intent neutral while it runs
+  field skip: bool = true — whether Cancel skips it, applying every step left at once
+  sample: { "steps": [{ "wait": 1.0 }] }
+shape cutscene_camera: A camera step: exactly one of `at`, `follow` and `rig`.
+  field at: [x, y], or "<room>.<place>" while its room is loaded = null — the point the cutscene's scripted rig pans to from the view it starts at
+  field follow: "self", "other", or { "tag": name }: the first live entity whose prefab `tag` it is, by save order, then entity index = null — the actor the cutscene's follow rig follows
+  field rig: text = null — the ID of prefab rigs raised, as the `camera` cue action raises them
+  field time: f32 (>= 0) = 0.0 — game seconds the pan takes; 0 jumps
+  field ease: one of linear | quad_in | quad_out | quad_in_out | cubic_in | cubic_out | cubic_in_out | quart_in | quart_out | quart_in_out | sine_in | sine_out | sine_in_out | expo_in | expo_out | expo_in_out | back_in | back_out | back_in_out | bounce_in | bounce_out | bounce_in_out = "sine_in_out" — the pan's easing
+  field view_height: f32 (> 0) = null — the world units the view shows top to bottom, eased with the pan; the drawn view's by default
+  field blend: f32 (>= 0) = 0.0 — game seconds the view blends over from the last drawn view when the rig starts winning
+  sample: { "at": [0.0, 0.0] }
+shape cutscene_fade: The screen fade's progress eased on the game clock, linearly.
+  field to: f32 (>= 0, <= 1) — the progress it ends at: 0 clear, 1 covered
+  field time: f32 (>= 0) = 0.0 — game seconds it takes; 0 at once
+  field color: [r, g, b, a] = [0.0, 0.0, 0.0, 1.0] — the cover's colour
+  field wait: bool = true — whether the next steps wait for its end
+  sample: { "to": 1.0, "time": 0.5 }
+shape cutscene_light: An actor's light eased to an intensity, running on until a `wait`.
+  field who: "self", "other", or { "tag": name }: the first live entity whose prefab `tag` it is, by save order, then entity index — the actor whose light changes
+  field intensity: f32 (>= 0) — the intensity it ends at
+  field time: f32 (>= 0) = 0.0 — game seconds it takes; 0 at once
+  field ease: one of linear | quad_in | quad_out | quad_in_out | cubic_in | cubic_out | cubic_in_out | quart_in | quart_out | quart_in_out | sine_in | sine_out | sine_in_out | expo_in | expo_out | expo_in_out | back_in | back_out | back_in_out | bounce_in | bounce_out | bounce_in_out = "sine_in_out" — its easing
+  sample: { "who": "self", "intensity": 0.0 }
+shape cutscene_move: A puppet's move: an actor no kit mover drives, its body, if any, kinematic or a sensor; written each step before the movers.
+  field who: "self", "other", or { "tag": name }: the first live entity whose prefab `tag` it is, by save order, then entity index — the puppet
+  field to: [x, y], or "<room>.<place>" while its room is loaded = null — where it ends
+  field by: [x, y] = null — how far it moves from where it starts
+  field time: f32 (>= 0) = 0.0 — game seconds it takes; 0 jumps
+  field ease: one of linear | quad_in | quad_out | quad_in_out | cubic_in | cubic_out | cubic_in_out | quart_in | quart_out | quart_in_out | sine_in | sine_out | sine_in_out | expo_in | expo_out | expo_in_out | back_in | back_out | back_in_out | bounce_in | bounce_out | bounce_in_out = "sine_in_out" — its easing
+  sample: { "who": "self", "by": [8.0, 0.0], "time": 1.0 }
+shape cutscene_music: Music: exactly one of `play` and `stop: true`.
+  field play: text = null — a sound ID, played at its entry's volume after the last music stops
+  field stop: bool = false — stops the last music
+  field fade: f32 (>= 0) = 0.0 — seconds the change fades over
+  sample: { "play": "theme" }
+shape cutscene_step: One step of a cutscene.
+  exactly one of its fields
+  field camera: shape cutscene_camera — a pan of the cutscene's scripted rig, its follow rig raised, or prefab rigs raised; its rigs lowered at its end
+  field move: shape cutscene_move — a puppet moved on to the next steps; a mover's or a dynamic body's, a traced skip
+  field talk: { "dialogue": dialogue ID or entry, "speaker": who (self), "listener": who (other), "wait": bool (true) } — a conversation, waited for by default; while one runs, a traced skip
+  field say: a `say_action` form, `who` (self) naming its speaker in place of `target` — a bark over the actor
+  field fade: shape cutscene_fade — the screen fade on the game clock, waited for by default
+  field music: shape cutscene_music — a sound played, kept until a later music step, or the last stopped
+  field light: shape cutscene_light — an actor's light eased to an intensity, running on
+  field clock: { "to": an hour of the day } or { "by": hours }, each at least 0 — the sim clock skipped; without a started clock, a traced skip
+  field wait: game seconds, at least 0, or "all" — the next steps held for game seconds, or until every move, pan, light change and fade ends
+  field cue: list of shape cue_action — cue actions run at once with the cutscene's subject and other, as a story list; no ability, loop, stop, label or travel
+  sample: { "wait": 1.0 }
 shape damage_type: A game's damage type: each field inherited from its nearest declared ancestor that sets it.
   field label_style: shape label_style = null — how a `damaged_part` cue's `{ "label": {} }` floats a part of the type
   sample: {}
@@ -1358,6 +1410,7 @@ kind body_plans: A `body_plan` by ID: the sites of a holder's body, their covers
 kind calendar: A `calendar` entry: the world's time a game second, its days, seasons, start and seed (redo 8.9).
 kind cue_rules: A list of `cue_rule`: shared reactions to an event, run after the entity's own cues.
 kind curves: A `curve`: what an effect's `scale` reads and a `level` climbs.
+kind cutscenes: A `cutscene`: steps run in order on the game clock, skipped on Cancel.
 kind damage_types: An object of `damage_type` by damage type: each key a declared tag, defined by one entry; a World holds 64.
 kind dialogue: A `conversation`: nodes of lines, choices and branches that a talk walks.
 kind effects: An `effect`: what a cue's `effect` action, a chemistry rule, an ability or an offer applies.

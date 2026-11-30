@@ -254,6 +254,15 @@
     },
     "scout": {
       "path": "prefabs/scout.json"
+    },
+    "gate": {
+      "path": "prefabs/gate.json"
+    },
+    "gate_lever": {
+      "path": "prefabs/gate_lever.json"
+    },
+    "porter": {
+      "path": "prefabs/porter.json"
     }
   },
   "data": {
@@ -503,6 +512,11 @@
     "residents": {
       "wastes": {
         "path": "data/residents/wastes.json"
+      }
+    },
+    "cutscenes": {
+      "gate_opens": {
+        "path": "data/cutscenes/gate_opens.json"
       }
     }
   },

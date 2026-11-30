@@ -6,7 +6,9 @@ use tungsten_core::{Config, Entity, KeyCode};
 
 use super::*;
 use crate::App;
-use crate::kit::{Counters, Flags, KitPlugins, Quest, Quests, talk as start_talk};
+use crate::kit::{
+    Barks, Counters, Cutscene, Flags, KitPlugins, Quest, Quests, cutscene, talk as start_talk,
+};
 use crate::screens::ScreensPlugin;
 use crate::state::StateStack;
 use crate::testing::UiHarness;
@@ -225,6 +227,125 @@ fn cancel_takes_the_back_choice_or_nothing() {
     );
     harness.step(12);
     assert_ne!(top(&harness), Some(DIALOGUE_SCREEN));
+}
+
+// 8.1's third plan: Cancel skips a cutscene.
+
+/// The cutscene `turn`: the keeper's evening, then a flag and the
+/// keeper's bark, which a skip drops; started with the keeper and the
+/// warden and the box's slide in finished.
+fn turning(harness: &mut UiHarness, keeper: Entity, warden: Entity) {
+    let turn: Cutscene = serde_json::from_value(serde_json::json!({ "steps": [
+        { "talk": { "dialogue": "keeper.evening" } },
+        { "cue": [{ "flag": { "name": "turned", "target": "game" } }] },
+        { "say": "Off you go." }
+    ] }))
+    .unwrap();
+    harness
+        .world_mut()
+        .resource_mut::<DataRegistry>()
+        .insert("turn", turn);
+    assert!(cutscene::play(
+        harness.world_mut(),
+        "turn",
+        Some(keeper),
+        Some(warden)
+    ));
+    harness.step(12);
+}
+
+fn turned(harness: &UiHarness) -> bool {
+    harness.world().resource::<Flags>().has("turned")
+}
+
+fn barked(harness: &UiHarness, keeper: Entity) -> bool {
+    harness
+        .world()
+        .get_resource::<Barks>()
+        .is_some_and(|barks| barks.text_of(keeper).is_some())
+}
+
+#[test]
+fn cancel_skips_a_cutscene_with_no_box_up() {
+    let (mut harness, keeper, warden) = rig(true);
+    let wait: Cutscene = serde_json::from_value(serde_json::json!({ "steps": [
+        { "wait": 30.0 },
+        { "cue": [{ "flag": { "name": "turned", "target": "game" } }] }
+    ] }))
+    .unwrap();
+    harness
+        .world_mut()
+        .resource_mut::<DataRegistry>()
+        .insert("wait", wait);
+    assert!(cutscene::play(
+        harness.world_mut(),
+        "wait",
+        Some(keeper),
+        Some(warden)
+    ));
+    harness.step(2);
+    assert_ne!(top(&harness), Some(DIALOGUE_SCREEN), "no box");
+    assert_eq!(cutscene::running(harness.world()), Some("wait"));
+    tap(&mut harness, KeyCode::Escape);
+    assert_eq!(
+        cutscene::running(harness.world()),
+        None,
+        "the raw press skipped it"
+    );
+    assert!(turned(&harness), "its state steps ran");
+}
+
+#[test]
+fn cancel_skips_a_cutscene_from_the_box_when_its_node_offers_no_back() {
+    let (mut harness, keeper, warden) = rig(true);
+    turning(&mut harness, keeper, warden);
+    assert_eq!(top(&harness), Some(DIALOGUE_SCREEN));
+    assert_eq!(
+        line(&harness).as_deref(),
+        Some("Evening, warden."),
+        "no back here"
+    );
+    tap(&mut harness, KeyCode::Escape);
+    assert_eq!(cutscene::running(harness.world()), None);
+    assert!(
+        harness.world().resource::<Dialogue>().current().is_none(),
+        "the talk ended"
+    );
+    assert!(
+        turned(&harness) && !barked(&harness, keeper),
+        "state run, the bark dropped"
+    );
+    harness.step(12);
+    assert_ne!(top(&harness), Some(DIALOGUE_SCREEN), "the box closed");
+}
+
+#[test]
+fn cancel_skips_a_cutscene_only_after_the_boxs_back() {
+    let (mut harness, keeper, warden) = rig(true);
+    turning(&mut harness, keeper, warden);
+    for _ in 0..3 {
+        reveal_whole(&mut harness);
+        tap(&mut harness, KeyCode::Enter);
+    }
+    assert!(
+        harness
+            .world()
+            .resource::<Dialogue>()
+            .current()
+            .unwrap()
+            .choosing()
+    );
+    tap(&mut harness, KeyCode::Escape);
+    assert!(
+        harness.world().resource::<Dialogue>().current().is_none(),
+        "the back choice ended the talk"
+    );
+    harness.step(12);
+    assert_eq!(cutscene::running(harness.world()), None);
+    assert!(
+        turned(&harness) && barked(&harness, keeper),
+        "it ran on, unskipped"
+    );
 }
 
 #[test]

@@ -40,6 +40,8 @@
 //! 8.1's third plan, the sim's: a scavenger whose foot the glass cuts
 //! through chemistry, limping by its `moving`, and one who sleeps out a
 //! cold night under a lean-to warmed by its stove, to a skip's `wake`.
+//! 8.1's third plan's cutscene: a lever's gate opening, the camera panned
+//! to it and handed back to the porter by its rig's blend.
 
 use glam::Vec2;
 use tungsten_core::physics::{Collider, Position, PrevPosition, RigidBodyBundle, Velocity};
@@ -4152,6 +4154,76 @@ fn the_scouts_watch_moves_to_the_tower_while_the_player_waits_there() {
             drawn_at(&harness, watching),
             Vec2::new(80.0, 16.0),
             "dt {dt}: the watch"
+        );
+    }
+}
+
+/// 8.1's third plan: the porter pulls the lever, the cutscene pans its rig
+/// to the gate while the gate opens, the porter locked, then hands the
+/// camera back to the porter's rig by its 0.3 s blend.
+#[test]
+fn a_gate_opening_pans_the_camera_and_hands_it_back() {
+    use crate::kit::cutscene;
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let porter = spawn(&mut harness, "porter", [96.0, 96.0]);
+        spawn(&mut harness, "gate_lever", [96.0, 80.0]);
+        let gate = spawn(&mut harness, "gate", [320.0, 96.0]);
+        let view = |harness: &Harness| {
+            let controller = harness.world().resource::<CameraController>();
+            let frame = controller.frame();
+            (
+                controller.winner(),
+                frame.corner + frame.size * 0.5,
+                frame.blend,
+            )
+        };
+        harness.step(1);
+        assert_eq!(view(&harness).0, Some(porter), "dt {dt}");
+        harness.tap_action("interact");
+        assert_eq!(
+            cutscene::running(harness.world()),
+            Some("gate_opens"),
+            "dt {dt}: the lever's cue started it"
+        );
+        assert!(
+            view(&harness).0.is_some_and(|rig| rig != porter),
+            "dt {dt}: its rig took the camera"
+        );
+        harness.press_action("move_right");
+        harness.step(frames_for(0.5, dt));
+        let (_, centre, _) = view(&harness);
+        assert!(
+            centre.distance(Vec2::new(320.0, 96.0)) < 1e-3,
+            "dt {dt}: panned to the gate: {centre}"
+        );
+        assert_eq!(
+            body_at(&harness, porter),
+            Vec2::new(96.0, 96.0),
+            "dt {dt}: the lock holds the porter"
+        );
+        harness.release_action("move_right");
+        for _ in 0..120 {
+            if cutscene::running(harness.world()).is_none() {
+                break;
+            }
+            harness.step(1);
+        }
+        assert_eq!(cutscene::running(harness.world()), None, "dt {dt}");
+        assert_eq!(
+            body_at(&harness, gate),
+            Vec2::new(320.0, 64.0),
+            "dt {dt}: open, exactly on its point"
+        );
+        let (winner, _, blend) = view(&harness);
+        assert_eq!(winner, Some(porter), "dt {dt}: handed back");
+        assert!(blend.is_some(), "dt {dt}: by the porter's rig's blend");
+        harness.step(frames_for(0.5, dt));
+        let (_, centre, blend) = view(&harness);
+        assert_eq!(blend, None, "dt {dt}");
+        assert!(
+            centre.distance(Vec2::new(96.0, 96.0)) < 1e-3,
+            "dt {dt}: back on the porter: {centre}"
         );
     }
 }

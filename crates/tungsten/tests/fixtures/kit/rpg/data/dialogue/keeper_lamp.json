@@ -1,0 +1,12 @@
+{
+  "speaker": "keeper",
+  "start": "turn",
+  "nodes": {
+    "turn": {
+      "lines": [
+        "Mind the lamp, warden.",
+        "I'll turn it down for the night."
+      ]
+    }
+  }
+}

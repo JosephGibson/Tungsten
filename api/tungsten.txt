@@ -1295,6 +1295,7 @@ impl core::marker::Unpin for tungsten::story::StoryUiPlugin
 impl core::marker::UnsafeUnpin for tungsten::story::StoryUiPlugin
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten::story::StoryUiPlugin
 impl core::panic::unwind_safe::UnwindSafe for tungsten::story::StoryUiPlugin
+pub const tungsten::story::CUTSCENE_CANCEL: &str
 pub const tungsten::story::DIALOGUE_OPEN: &str
 pub const tungsten::story::DIALOGUE_SCREEN: tungsten::state::StateId
 pub const tungsten::story::JOURNAL_SCREEN: &str

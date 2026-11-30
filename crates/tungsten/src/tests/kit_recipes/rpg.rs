@@ -23,6 +23,8 @@
 //! 8.1's third plan, the sim's: a pilgrim whose food falls in the vale's
 //! drizzle, warmed in an inn's hall by its hearth, and a bramble snare
 //! whose thorns cut a companion's arm, eased by a linen wrap used there.
+//! 8.1's third plan's cutscene: the keeper's turn, started from its zone,
+//! played through and skipped on Cancel to the same end.
 
 use glam::Vec2;
 use tungsten_core::RigidBody;
@@ -1771,5 +1773,137 @@ fn the_ferryman_works_the_quay_by_day_and_sleeps_at_the_inn() {
             "dt {dt}"
         );
         assert!(!harness.world().resource::<Residents>().is_row("ferryman"));
+    }
+}
+
+/// The end of a run of the keeper's turn: the lamp's intensity, the fade's
+/// progress, the turn's flag, the clock's day and whole hour, the camera's
+/// winner and the wayfarer's point.
+#[derive(Debug, PartialEq)]
+struct TurnEnd {
+    lamp: f32,
+    fade: f32,
+    turned: bool,
+    day: u32,
+    hour: u32,
+    winner: Option<Entity>,
+    wayfarer: Vec2,
+}
+
+/// The keeper's turn, started by the wayfarer entering its zone: played
+/// through, its two lines advanced, or skipped on Cancel a quarter second
+/// in. Its end, and whether the keeper's bark showed.
+fn keepers_turn(dt: f32, cancel: bool) -> (TurnEnd, bool) {
+    use crate::kit::cutscene;
+    use crate::story::StoryUiPlugin;
+    use tungsten_core::post::ScreenFade;
+    use tungsten_core::{ActionMap, Light};
+
+    let mut harness = recipe(GENRE, KitPlugins::set().with(StoryUiPlugin), dt);
+    // Escape is Cancel alone, as in a game that skips on it.
+    harness
+        .world_mut()
+        .resource_mut::<ActionMap>()
+        .replace_bindings("engine_exit", Vec::new());
+    let keeper = spawn(&mut harness, "keeper", [200.0, 40.0]);
+    let lamp = spawn(&mut harness, "turn_lamp", [200.0, 64.0]);
+    spawn(&mut harness, "turn_zone", [96.0, 64.0]);
+    let wayfarer = spawn(&mut harness, "wayfarer", [32.0, 64.0]);
+    let winner = |harness: &Harness| harness.world().resource::<CameraController>().winner();
+    harness.step(2);
+    assert_eq!(
+        winner(&harness),
+        Some(wayfarer),
+        "dt {dt}: the wayfarer's rig"
+    );
+    assert_eq!(cutscene::running(harness.world()), None);
+    teleport(&mut harness, wayfarer, Vec2::new(96.0, 64.0));
+    harness.step(2);
+    assert_eq!(
+        cutscene::running(harness.world()),
+        Some("keeper_turn"),
+        "dt {dt}: the zone's cue started it"
+    );
+    assert_ne!(
+        winner(&harness),
+        Some(wayfarer),
+        "dt {dt}: its rig took the camera"
+    );
+    let mut barked = false;
+    if cancel {
+        harness.step(frames_for(0.25, dt));
+        harness.tap_action("ui_cancel");
+    } else {
+        let talk = |harness: &Harness| {
+            harness
+                .world()
+                .get_resource::<Dialogue>()
+                .and_then(Dialogue::current)
+                .map(|talk| (talk.speaker(), talk.listener()))
+        };
+        for _ in 0..120 {
+            if talk(&harness).is_some() {
+                break;
+            }
+            harness.step(1);
+        }
+        assert_eq!(
+            talk(&harness),
+            Some((keeper, wayfarer)),
+            "dt {dt}: after the pan"
+        );
+        assert!(Dialogue::advance(harness.world_mut()));
+        assert!(
+            Dialogue::advance(harness.world_mut()),
+            "its second line, then the end"
+        );
+        harness.step(1);
+        barked = harness.world().resource::<Barks>().text_of(keeper) == Some("There.");
+        for _ in 0..240 {
+            if cutscene::running(harness.world()).is_none() {
+                break;
+            }
+            harness.step(1);
+        }
+    }
+    assert_eq!(cutscene::running(harness.world()), None, "dt {dt}: ended");
+    let world = harness.world();
+    let clock = world.resource::<SimClock>().calendar();
+    let end = TurnEnd {
+        lamp: world.get::<Light>(lamp).unwrap().intensity,
+        fade: world
+            .get_resource::<ScreenFade>()
+            .map_or(0.0, |fade| fade.0.progress),
+        turned: world.resource::<Flags>().has("keeper.turned"),
+        day: clock.day,
+        hour: clock.whole_hour(),
+        winner: winner(&harness),
+        wayfarer: body_at(&harness, wayfarer),
+    };
+    let barks = harness.world().get_resource::<Barks>();
+    if cancel {
+        assert!(
+            barks.is_none_or(|barks| barks.text_of(keeper).is_none()),
+            "dt {dt}: the skip drops the bark"
+        );
+    }
+    (end, barked)
+}
+
+#[test]
+fn the_keepers_turn_plays_from_its_zone_and_skips_on_cancel() {
+    for dt in DTS {
+        let (played, barked) = keepers_turn(dt, false);
+        assert!(barked, "dt {dt}: the keeper's bark after the talk");
+        assert_eq!(
+            (played.lamp, played.fade, played.turned, played.hour),
+            (0.0, 0.0, true, 20),
+            "dt {dt}: the lamp out, the screen clear, 20:00"
+        );
+        let (skipped, _) = keepers_turn(dt, true);
+        assert_eq!(
+            skipped, played,
+            "dt {dt}: the skip ends where the play does"
+        );
     }
 }

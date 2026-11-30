@@ -1,0 +1,15 @@
+{
+  "tag": "gate",
+  "components": {
+    "rigid_body": {
+      "kind": "kinematic",
+      "shape": {
+        "kind": "aabb",
+        "half_extents": [
+          16,
+          4
+        ]
+      }
+    }
+  }
+}

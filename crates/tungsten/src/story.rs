@@ -4,15 +4,15 @@
 
 use glam::Vec2;
 use tungsten_core::ui::{
-    LayoutStyle, UiAction, UiBindings, UiEvent, UiReveals, UiRow, UiScreenRegistry, UiTree,
-    Visibility, WidgetId, screen_build,
+    LayoutStyle, UI_CANCEL, UiAction, UiBindings, UiEvent, UiReveals, UiRow, UiScreenRegistry,
+    UiTree, Visibility, WidgetId, screen_build,
 };
 use tungsten_core::{
-    AssetRegistry, DataRegistry, Entity, EventQueue, Plugin, Schedule, SpriteAssetId, Stage, Time,
-    World, system,
+    ActionMap, AssetRegistry, DataRegistry, Entity, EventQueue, InputState, Plugin, RoutedInput,
+    Schedule, SpriteAssetId, Stage, Time, World, system,
 };
 
-use crate::kit::{Dialogue, Quest, QuestStatus, Quests, Talk};
+use crate::kit::{Dialogue, Quest, QuestStatus, Quests, Talk, cutscene};
 use crate::screens::{self, ModalScreen};
 use crate::state::{GameState, StateContext, StateId};
 
@@ -20,6 +20,9 @@ use crate::state::{GameState, StateContext, StateId};
 pub const DIALOGUE_SCREEN: StateId = "dialogue";
 /// [`StoryUiPlugin`]'s system, in `update`: opens the box over a talk.
 pub const DIALOGUE_OPEN: &str = "dialogue_open";
+/// [`StoryUiPlugin`]'s system, in `update`: skips a cutscene on the raw
+/// Cancel (8.1's third plan).
+pub const CUTSCENE_CANCEL: &str = "cutscene_cancel";
 
 /// The journal's screen ID and the `ui_screens` file [`open_journal`]
 /// opens.
@@ -49,8 +52,15 @@ const PORTRAIT_SIZE: Vec2 = Vec2::new(64.0, 64.0);
 /// else advances) and `dialogue.choose` (on a choice row in the repeat:
 /// takes the row's choice). Each line reveals from its first character at
 /// its speaker's pace on the real clock; Cancel takes the node's `back`
-/// choice when it is offered, else does nothing; the talk's end closes the
+/// choice when it is offered, else skips a running cutscene that allows a
+/// skip (8.1's third plan), else does nothing; the talk's end closes the
 /// box. Whether play stops under it is the covered state's `holds_clock`.
+///
+/// [`CUTSCENE_CANCEL`] in `update` skips a running cutscene on the raw
+/// `ui_cancel` press while no modal root is up, read in the routed view as
+/// `engine_exit` reads its press, so a press the UI took skips nothing; a
+/// game whose pause shares the key gates its pause on
+/// [`cutscene::running`].
 ///
 /// The journal (redo 8.1, P8-2), a `ui_screens` file `journal` that
 /// [`open_journal`] opens as a data screen, reads rows `quests.active`
@@ -81,6 +91,7 @@ impl Plugin for StoryUiPlugin {
         }
         screens::register(world, DIALOGUE_SCREEN, make_box);
         schedule.add(Stage::Update, system(DIALOGUE_OPEN, dialogue_open));
+        schedule.add(Stage::Update, system(CUTSCENE_CANCEL, cutscene_cancel));
     }
 }
 
@@ -340,7 +351,8 @@ fn run_actions(world: &mut World, root: WidgetId) {
     }
 }
 
-/// A `Cancel` on `root` takes the node's `back` choice when it is offered.
+/// A `Cancel` on `root` takes the node's `back` choice when it is offered,
+/// else skips a running cutscene.
 fn cancel(world: &mut World, root: WidgetId) {
     let cancelled = world
         .resource::<EventQueue<UiEvent>>()
@@ -352,6 +364,28 @@ fn cancel(world: &mut World, root: WidgetId) {
     if let Some(back) = talk(world).and_then(Talk::back) {
         world.resource_mut::<DialogueBoxView>().line = None;
         Dialogue::choose(world, back);
+    } else if cutscene::skip(world) {
+        world.resource_mut::<DialogueBoxView>().line = None;
+    }
+}
+
+/// Skips a running cutscene on a `ui_cancel` press the UI did not take: in
+/// the routed view while the UI routes, else in the raw input.
+fn cutscene_cancel(world: &mut World) {
+    if cutscene::running(world).is_none() {
+        return;
+    }
+    let Some(actions) = world.get_resource::<ActionMap>() else {
+        return;
+    };
+    let pressed = match world.get_resource::<RoutedInput>() {
+        Some(routed) => actions.just_pressed(routed, UI_CANCEL),
+        None => world
+            .get_resource::<InputState>()
+            .is_some_and(|input| actions.just_pressed(input, UI_CANCEL)),
+    };
+    if pressed {
+        cutscene::skip(world);
     }
 }
 

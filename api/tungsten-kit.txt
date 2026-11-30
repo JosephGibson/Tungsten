@@ -1,4 +1,8 @@
 pub mod tungsten_kit
+pub mod tungsten_kit::cutscene
+pub fn tungsten_kit::cutscene::play(&mut tungsten_core::ecs::world::World, &str, core::option::Option<tungsten_core::ecs::entity::Entity>, core::option::Option<tungsten_core::ecs::entity::Entity>) -> bool
+pub fn tungsten_kit::cutscene::running(&tungsten_core::ecs::world::World) -> core::option::Option<&str>
+pub fn tungsten_kit::cutscene::skip(&mut tungsten_core::ecs::world::World) -> bool
 pub mod tungsten_kit::prelude
 pub mod tungsten_kit::prelude::damage
 #[non_exhaustive] pub enum tungsten_kit::prelude::AbilityTarget
@@ -1212,6 +1216,7 @@ pub fn tungsten_kit::CueAction::centred(self) -> Self
 pub fn tungsten_kit::CueAction::clip(impl core::convert::Into<tungsten_kit::Clips>) -> Self
 pub fn tungsten_kit::CueAction::counter_add(&str, i64) -> Self
 pub fn tungsten_kit::CueAction::counter_set(&str, i64) -> Self
+pub fn tungsten_kit::CueAction::cutscene(impl core::convert::Into<alloc::string::String>) -> Self
 pub fn tungsten_kit::CueAction::despawn() -> Self
 pub fn tungsten_kit::CueAction::dialogue(tungsten_core::assets::data::DataRef<tungsten_kit::Conversation>) -> Self
 pub fn tungsten_kit::CueAction::effect(tungsten_core::assets::data::DataRef<tungsten_kit::Effect>) -> Self
@@ -5938,6 +5943,7 @@ impl core::marker::UnsafeUnpin for tungsten_kit::TraceKind
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::TraceKind
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::TraceKind
 #[non_exhaustive] pub enum tungsten_kit::TravelError
+pub tungsten_kit::TravelError::Cutscene
 pub tungsten_kit::TravelError::Gone
 pub tungsten_kit::TravelError::Owned
 pub tungsten_kit::TravelError::Owned::room: alloc::string::String
@@ -7225,6 +7231,7 @@ pub fn tungsten_kit::CueAction::centred(self) -> Self
 pub fn tungsten_kit::CueAction::clip(impl core::convert::Into<tungsten_kit::Clips>) -> Self
 pub fn tungsten_kit::CueAction::counter_add(&str, i64) -> Self
 pub fn tungsten_kit::CueAction::counter_set(&str, i64) -> Self
+pub fn tungsten_kit::CueAction::cutscene(impl core::convert::Into<alloc::string::String>) -> Self
 pub fn tungsten_kit::CueAction::despawn() -> Self
 pub fn tungsten_kit::CueAction::dialogue(tungsten_core::assets::data::DataRef<tungsten_kit::Conversation>) -> Self
 pub fn tungsten_kit::CueAction::effect(tungsten_core::assets::data::DataRef<tungsten_kit::Effect>) -> Self
@@ -7429,6 +7436,81 @@ impl core::marker::Unpin for tungsten_kit::Curve
 impl core::marker::UnsafeUnpin for tungsten_kit::Curve
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::Curve
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::Curve
+pub struct tungsten_kit::Cutscene
+impl tungsten_kit::Cutscene
+pub fn tungsten_kit::Cutscene::is_empty(&self) -> bool
+pub fn tungsten_kit::Cutscene::len(&self) -> usize
+pub fn tungsten_kit::Cutscene::locks(&self) -> bool
+pub fn tungsten_kit::Cutscene::skippable(&self) -> bool
+impl core::clone::Clone for tungsten_kit::Cutscene
+pub fn tungsten_kit::Cutscene::clone(&self) -> tungsten_kit::Cutscene
+impl core::cmp::PartialEq for tungsten_kit::Cutscene
+pub fn tungsten_kit::Cutscene::eq(&self, &tungsten_kit::Cutscene) -> bool
+impl core::fmt::Debug for tungsten_kit::Cutscene
+pub fn tungsten_kit::Cutscene::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tungsten_kit::Cutscene
+impl serde_core::ser::Serialize for tungsten_kit::Cutscene
+pub fn tungsten_kit::Cutscene::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for tungsten_kit::Cutscene
+pub fn tungsten_kit::Cutscene::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
+impl core::marker::Freeze for tungsten_kit::Cutscene
+impl core::marker::Send for tungsten_kit::Cutscene
+impl core::marker::Sync for tungsten_kit::Cutscene
+impl core::marker::Unpin for tungsten_kit::Cutscene
+impl core::marker::UnsafeUnpin for tungsten_kit::Cutscene
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::Cutscene
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::Cutscene
+#[non_exhaustive] pub struct tungsten_kit::CutsceneEnded
+pub tungsten_kit::CutsceneEnded::id: alloc::string::String
+pub tungsten_kit::CutsceneEnded::skipped: bool
+impl core::clone::Clone for tungsten_kit::CutsceneEnded
+pub fn tungsten_kit::CutsceneEnded::clone(&self) -> tungsten_kit::CutsceneEnded
+impl core::cmp::Eq for tungsten_kit::CutsceneEnded
+impl core::cmp::PartialEq for tungsten_kit::CutsceneEnded
+pub fn tungsten_kit::CutsceneEnded::eq(&self, &tungsten_kit::CutsceneEnded) -> bool
+impl core::fmt::Debug for tungsten_kit::CutsceneEnded
+pub fn tungsten_kit::CutsceneEnded::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tungsten_kit::CutsceneEnded
+impl core::marker::Freeze for tungsten_kit::CutsceneEnded
+impl core::marker::Send for tungsten_kit::CutsceneEnded
+impl core::marker::Sync for tungsten_kit::CutsceneEnded
+impl core::marker::Unpin for tungsten_kit::CutsceneEnded
+impl core::marker::UnsafeUnpin for tungsten_kit::CutsceneEnded
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::CutsceneEnded
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::CutsceneEnded
+pub struct tungsten_kit::CutscenePlugin
+impl core::clone::Clone for tungsten_kit::CutscenePlugin
+pub fn tungsten_kit::CutscenePlugin::clone(&self) -> tungsten_kit::CutscenePlugin
+impl core::default::Default for tungsten_kit::CutscenePlugin
+pub fn tungsten_kit::CutscenePlugin::default() -> tungsten_kit::CutscenePlugin
+impl core::fmt::Debug for tungsten_kit::CutscenePlugin
+pub fn tungsten_kit::CutscenePlugin::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for tungsten_kit::CutscenePlugin
+impl tungsten_core::schedule::Plugin for tungsten_kit::CutscenePlugin
+pub fn tungsten_kit::CutscenePlugin::build(&self, &mut tungsten_core::schedule::Schedule, &mut tungsten_core::ecs::world::World)
+impl core::marker::Freeze for tungsten_kit::CutscenePlugin
+impl core::marker::Send for tungsten_kit::CutscenePlugin
+impl core::marker::Sync for tungsten_kit::CutscenePlugin
+impl core::marker::Unpin for tungsten_kit::CutscenePlugin
+impl core::marker::UnsafeUnpin for tungsten_kit::CutscenePlugin
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::CutscenePlugin
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::CutscenePlugin
+pub struct tungsten_kit::Cutscenes
+impl tungsten_kit::Cutscenes
+pub fn tungsten_kit::Cutscenes::elapsed(&self) -> core::option::Option<f64>
+pub fn tungsten_kit::Cutscenes::running(&self) -> core::option::Option<&str>
+pub fn tungsten_kit::Cutscenes::step(&self) -> core::option::Option<usize>
+impl core::default::Default for tungsten_kit::Cutscenes
+pub fn tungsten_kit::Cutscenes::default() -> tungsten_kit::Cutscenes
+impl core::fmt::Debug for tungsten_kit::Cutscenes
+pub fn tungsten_kit::Cutscenes::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Freeze for tungsten_kit::Cutscenes
+impl core::marker::Send for tungsten_kit::Cutscenes
+impl core::marker::Sync for tungsten_kit::Cutscenes
+impl core::marker::Unpin for tungsten_kit::Cutscenes
+impl core::marker::UnsafeUnpin for tungsten_kit::Cutscenes
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::Cutscenes
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::Cutscenes
 pub struct tungsten_kit::DamageKinds
 impl tungsten_kit::DamageKinds
 pub const tungsten_kit::DamageKinds::NONE: Self
@@ -11972,6 +12054,9 @@ pub const tungsten_kit::CHEMISTRY_TICK: &str
 pub const tungsten_kit::CONTACT_DAMAGE: &str
 pub const tungsten_kit::COOLDOWN_TICK: &str
 pub const tungsten_kit::CUES: &str
+pub const tungsten_kit::CUTSCENE_MOVE: &str
+pub const tungsten_kit::CUTSCENE_PRIORITY: i32
+pub const tungsten_kit::CUTSCENE_TICK: &str
 pub const tungsten_kit::DAMAGE_RESOLVE: &str
 pub const tungsten_kit::DEPTH_SORT: &str
 pub const tungsten_kit::DESPAWN_OUTSIDE: &str
