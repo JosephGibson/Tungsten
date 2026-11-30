@@ -339,6 +339,15 @@ row "sim_night" "$log_dir/${fixtures_pkg}-sim_night.log" "$fixtures_pkg" \
   TUNGSTEN_FIXTURE=sim_night TUNGSTEN_SMOKE_FRAMES=30
 end_section "Sim night passed" "Sim night failures" 1
 
+# 8.1's third plan: the `harbour` scene, the cutscene, the clock and areas
+# on the kit, the sim's set and the areas driver. Its 30 frames load the
+# composed manifests, stage the scene's inline data through every kind's
+# load check, enter the quay and draw the warden's and the lamp's cones.
+begin_section "8.1 harbour row (pkg: $fixtures_pkg, scene=harbour)"
+row "harbour" "$log_dir/${fixtures_pkg}-harbour.log" "$fixtures_pkg" \
+  TUNGSTEN_FIXTURE=harbour TUNGSTEN_SMOKE_FRAMES=30
+end_section "Harbour passed" "Harbour failures" 1
+
 # Benchmarks: each example-02-bench row at smoke length. Default-scale rows
 # run at dev opt-level 0; the slowest, ecs at default, takes about 12 s. The
 # gpu default row also runs the per-pass timestamp queries (materials, lit

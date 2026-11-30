@@ -1,13 +1,15 @@
 //! The fixtures crate's integration tests in one binary (redo 7.1), one
 //! module per former binary: `screens` the `ui` scene on the headless
 //! harness, `story` and `items` redo 8.1's two scenes on it, `sim_night`
-//! redo 8.9's night on it, and the opt-in GPU
+//! redo 8.9's night on it, `harbour` 8.1's third plan's sketch on it, and
+//! the opt-in GPU
 //! regressions `post_regression`,
 //! `transition_regression` and `ui_regression`, with redo 7.9's
 //! `seams_regression`, gated on `TUNGSTEN_VISUAL_REGRESSION=1`. Each
 //! regression module runs its captures in parallel with no lock, so
 //! `just visual` runs one module at a time.
 
+mod harbour;
 mod items;
 mod post_regression;
 mod screens;
