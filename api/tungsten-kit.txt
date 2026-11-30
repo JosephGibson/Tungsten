@@ -5619,6 +5619,29 @@ impl core::marker::Unpin for tungsten_kit::Modifier
 impl core::marker::UnsafeUnpin for tungsten_kit::Modifier
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::Modifier
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::Modifier
+pub enum tungsten_kit::NavEnd
+pub tungsten_kit::NavEnd::Bounded
+pub tungsten_kit::NavEnd::Complete
+pub tungsten_kit::NavEnd::Near
+pub tungsten_kit::NavEnd::Unreachable
+impl core::clone::Clone for tungsten_kit::NavEnd
+pub fn tungsten_kit::NavEnd::clone(&self) -> tungsten_kit::NavEnd
+impl core::cmp::Eq for tungsten_kit::NavEnd
+impl core::cmp::PartialEq for tungsten_kit::NavEnd
+pub fn tungsten_kit::NavEnd::eq(&self, &tungsten_kit::NavEnd) -> bool
+impl core::fmt::Debug for tungsten_kit::NavEnd
+pub fn tungsten_kit::NavEnd::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::hash::Hash for tungsten_kit::NavEnd
+pub fn tungsten_kit::NavEnd::hash<__H: core::hash::Hasher>(&self, &mut __H)
+impl core::marker::Copy for tungsten_kit::NavEnd
+impl core::marker::StructuralPartialEq for tungsten_kit::NavEnd
+impl core::marker::Freeze for tungsten_kit::NavEnd
+impl core::marker::Send for tungsten_kit::NavEnd
+impl core::marker::Sync for tungsten_kit::NavEnd
+impl core::marker::Unpin for tungsten_kit::NavEnd
+impl core::marker::UnsafeUnpin for tungsten_kit::NavEnd
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::NavEnd
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::NavEnd
 #[non_exhaustive] pub enum tungsten_kit::OriginStep
 pub tungsten_kit::OriginStep::Converted
 pub tungsten_kit::OriginStep::Converted::share: f32
@@ -9608,6 +9631,62 @@ impl core::marker::Unpin for tungsten_kit::LooksPlugin
 impl core::marker::UnsafeUnpin for tungsten_kit::LooksPlugin
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::LooksPlugin
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::LooksPlugin
+pub struct tungsten_kit::NavBudget
+impl tungsten_kit::NavBudget
+pub fn tungsten_kit::NavBudget::new() -> Self
+pub fn tungsten_kit::NavBudget::nodes(&self) -> u32
+pub fn tungsten_kit::NavBudget::with_nodes(self, u32) -> Self
+impl core::clone::Clone for tungsten_kit::NavBudget
+pub fn tungsten_kit::NavBudget::clone(&self) -> tungsten_kit::NavBudget
+impl core::cmp::Eq for tungsten_kit::NavBudget
+impl core::cmp::PartialEq for tungsten_kit::NavBudget
+pub fn tungsten_kit::NavBudget::eq(&self, &tungsten_kit::NavBudget) -> bool
+impl core::default::Default for tungsten_kit::NavBudget
+pub fn tungsten_kit::NavBudget::default() -> Self
+impl core::fmt::Debug for tungsten_kit::NavBudget
+pub fn tungsten_kit::NavBudget::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for tungsten_kit::NavBudget
+impl core::marker::StructuralPartialEq for tungsten_kit::NavBudget
+impl core::marker::Freeze for tungsten_kit::NavBudget
+impl core::marker::Send for tungsten_kit::NavBudget
+impl core::marker::Sync for tungsten_kit::NavBudget
+impl core::marker::Unpin for tungsten_kit::NavBudget
+impl core::marker::UnsafeUnpin for tungsten_kit::NavBudget
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::NavBudget
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::NavBudget
+pub struct tungsten_kit::NavGrids
+impl tungsten_kit::NavGrids
+pub fn tungsten_kit::NavGrids::is_empty(&self) -> bool
+pub fn tungsten_kit::NavGrids::len(&self) -> usize
+impl core::default::Default for tungsten_kit::NavGrids
+pub fn tungsten_kit::NavGrids::default() -> tungsten_kit::NavGrids
+impl core::fmt::Debug for tungsten_kit::NavGrids
+pub fn tungsten_kit::NavGrids::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Freeze for tungsten_kit::NavGrids
+impl core::marker::Send for tungsten_kit::NavGrids
+impl core::marker::Sync for tungsten_kit::NavGrids
+impl core::marker::Unpin for tungsten_kit::NavGrids
+impl core::marker::UnsafeUnpin for tungsten_kit::NavGrids
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::NavGrids
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::NavGrids
+pub struct tungsten_kit::NavPath
+impl tungsten_kit::NavPath
+pub fn tungsten_kit::NavPath::end(&self) -> tungsten_kit::NavEnd
+pub fn tungsten_kit::NavPath::points(&self) -> &[glam::f32::vec2::Vec2]
+impl core::clone::Clone for tungsten_kit::NavPath
+pub fn tungsten_kit::NavPath::clone(&self) -> tungsten_kit::NavPath
+impl core::cmp::PartialEq for tungsten_kit::NavPath
+pub fn tungsten_kit::NavPath::eq(&self, &tungsten_kit::NavPath) -> bool
+impl core::fmt::Debug for tungsten_kit::NavPath
+pub fn tungsten_kit::NavPath::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tungsten_kit::NavPath
+impl core::marker::Freeze for tungsten_kit::NavPath
+impl core::marker::Send for tungsten_kit::NavPath
+impl core::marker::Sync for tungsten_kit::NavPath
+impl core::marker::Unpin for tungsten_kit::NavPath
+impl core::marker::UnsafeUnpin for tungsten_kit::NavPath
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::NavPath
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::NavPath
 pub struct tungsten_kit::Offer
 impl tungsten_kit::Offer
 pub fn tungsten_kit::Offer::ability(&self) -> core::option::Option<&tungsten_core::assets::data::DataRef<tungsten_kit::Ability>>
@@ -12142,6 +12221,7 @@ pub fn tungsten_kit::end_effect_serial(&mut tungsten_core::ecs::world::World, tu
 pub fn tungsten_kit::end_shop(&mut tungsten_core::ecs::world::World) -> bool
 pub fn tungsten_kit::ensure_phases(&mut tungsten_core::schedule::Schedule)
 pub fn tungsten_kit::face_toward(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, glam::f32::vec2::Vec2) -> bool
+pub fn tungsten_kit::find_path(&mut tungsten_core::ecs::world::World, glam::f32::vec2::Vec2, glam::f32::vec2::Vec2, glam::f32::vec2::Vec2, &tungsten_core::physics::query::SpatialFilter) -> core::option::Option<tungsten_kit::NavPath>
 pub fn tungsten_kit::float_label(&mut tungsten_core::ecs::world::World, &tungsten_kit::LabelStyle, glam::f32::vec2::Vec2, f32)
 pub fn tungsten_kit::give(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, &str, u32) -> u32
 pub fn tungsten_kit::give_item(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, tungsten_kit::Item) -> core::result::Result<(), tungsten_kit::Item>

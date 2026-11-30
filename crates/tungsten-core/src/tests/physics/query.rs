@@ -2370,3 +2370,25 @@ fn a_cast_past_a_dropped_box_meets_the_box_touching_it() {
     world.despawn(left);
     assert_eq!(cast(&world, &all()), past_left, "despawned after the step");
 }
+
+#[test]
+fn a_filter_says_what_it_sees() {
+    // The default sees bodies, tiles and one-way tiles; each switch reads
+    // back as its builder set it, beside the mask and the skipped layers.
+    let all = SpatialFilter::new();
+    assert!(all.sees_tiles() && all.sees_one_way() && all.sees_bodies());
+    let switched = all
+        .with_tiles(false)
+        .with_one_way(false)
+        .with_bodies(false)
+        .with_sensors(true);
+    assert!(!switched.sees_tiles() && !switched.sees_one_way() && !switched.sees_bodies());
+    assert!(all.with_tiles(false).sees_one_way() && all.with_tiles(false).sees_bodies());
+    assert!(all.with_one_way(false).sees_tiles() && all.with_one_way(false).sees_bodies());
+    assert!(all.with_bodies(false).sees_tiles() && all.with_bodies(false).sees_one_way());
+    // An exclusion or a mask changes none of them.
+    let mut world = World::new();
+    let body = world.spawn();
+    let masked = all.with_mask(0b10).without_layers(0b1).excluding(body);
+    assert!(masked.sees_tiles() && masked.sees_one_way() && masked.sees_bodies());
+}

@@ -1212,3 +1212,37 @@ fn a_style_holds_one_brush_and_its_slope_tiles() {
     assert!(loaded.tile_props(0).is_brush());
     assert!(!loaded.tile_props(1).is_brush() && !loaded.tile_props(2).is_brush());
 }
+
+#[test]
+fn a_point_maps_to_its_cell_and_back() {
+    // A map of 16 × 8 px cells, 5 × 4 of them, placed with its top-left
+    // at (-40, 24): physics' and chemistry's own arithmetic, now public.
+    let map = TilemapData::new(16, 8, 5, 4);
+    let origin = Vec2::new(-40.0, 24.0);
+    assert_eq!(map.cell_at(origin, origin), Some((0, 0)));
+    assert_eq!(map.cell_at(origin, Vec2::new(-24.0, 31.9)), Some((1, 0)));
+    assert_eq!(map.cell_at(origin, Vec2::new(-24.0, 32.0)), Some((1, 1)));
+    assert_eq!(map.cell_at(origin, Vec2::new(39.9, 55.9)), Some((4, 3)));
+    // Past each edge, and not finite, no cell.
+    for outside in [
+        Vec2::new(-40.1, 30.0),
+        Vec2::new(-30.0, 23.9),
+        Vec2::new(40.0, 30.0),
+        Vec2::new(-30.0, 56.0),
+        Vec2::new(f32::NAN, 30.0),
+        Vec2::new(-30.0, f32::INFINITY),
+    ] {
+        assert_eq!(map.cell_at(origin, outside), None, "{outside}");
+    }
+    // Every cell's centre maps back to the cell.
+    for row in 0..4 {
+        for col in 0..5 {
+            let centre = map.cell_centre(origin, col, row);
+            assert_eq!(
+                centre,
+                origin + Vec2::new(col as f32 * 16.0 + 8.0, row as f32 * 8.0 + 4.0)
+            );
+            assert_eq!(map.cell_at(origin, centre), Some((col, row)));
+        }
+    }
+}

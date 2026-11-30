@@ -117,6 +117,12 @@
 //!   before the physics step, a kinematic body has one kit driver, the
 //!   constraints correct after the step, and presentation writes once a
 //!   frame, one kit writer per channel.
+//! - **Navigation.** [`find_path`], [`NavPath`] and [`NavEnd`]: an A\*
+//!   path for a body over a grid of a map placement's cells as its mover's
+//!   own casts meet them, round walls with no corner cut, pulled straight
+//!   where its box passes, ending complete, near, bounded or unreachable.
+//!   [`NavGrids`]: the grids, built per placement and filter and kept up to
+//!   date by the map's journal. [`NavBudget`]: a search's node bound.
 //! - **Lifecycle.** [`Lifetime`] and [`LifetimePlugin`]: an entity
 //!   despawned once its time on the game clock has passed.
 //!   [`DespawnOutside`] and [`DespawnOutsidePlugin`]: one despawned once it
@@ -286,6 +292,7 @@ mod intent;
 mod items;
 mod lifecycle;
 mod motion;
+mod nav;
 mod overlap;
 mod present;
 mod react;
@@ -389,6 +396,8 @@ pub use motion::steering::{STEERING, Steering, SteeringPlugin};
 pub use motion::target::Target;
 pub use motion::top_down::{TOP_DOWN_MOVER, TopDownMover, TopDownMoverPlugin, steered_direction};
 pub use motion::wrap::{WRAP, Wrap, WrapPlugin};
+pub use nav::grid::{NavBudget, NavGrids};
+pub use nav::search::{NavEnd, NavPath, find_path};
 pub use overlap::cone::Cone;
 pub use overlap::contact::{CONTACT_DAMAGE, ContactDamage, ContactDamagePlugin, ContactTouch};
 pub use overlap::hit::{HIT_GRID, HITBOX_TICK, HitPlugin, HitShape, Hitbox, Hurtbox, Struck};

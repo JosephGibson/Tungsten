@@ -1062,6 +1062,45 @@ impl TilemapData {
             self.height as f32 * self.tile_height as f32,
         )
     }
+
+    /// The column and row of the cell under `point` for the map placed with
+    /// its top-left at `origin` ([`TilemapInstance::origin`]):
+    /// `floor((point − origin) / tile)`, rows counting from the map's top,
+    /// world y down. `None` outside the map or for a point that is not
+    /// finite.
+    ///
+    /// ```
+    /// use glam::Vec2;
+    /// use tungsten_core::TilemapData;
+    ///
+    /// let map = TilemapData::new(16, 16, 4, 3);
+    /// let origin = Vec2::new(100.0, 50.0);
+    /// assert_eq!(map.cell_at(origin, Vec2::new(117.0, 50.0)), Some((1, 0)));
+    /// assert_eq!(map.cell_centre(origin, 1, 0), Vec2::new(124.0, 58.0));
+    /// assert_eq!(map.cell_at(origin, Vec2::new(99.0, 60.0)), None);
+    /// ```
+    #[must_use]
+    pub fn cell_at(&self, origin: Vec2, point: Vec2) -> Option<(u32, u32)> {
+        let local = point - origin;
+        let col = (local.x / self.tile_width as f32).floor();
+        let row = (local.y / self.tile_height as f32).floor();
+        let inside =
+            col >= 0.0 && row >= 0.0 && col < self.width as f32 && row < self.height as f32;
+        inside.then_some((col as u32, row as u32))
+    }
+
+    /// The world centre of cell `(col, row)` for the map placed with its
+    /// top-left at `origin`: `origin + (col + ½, row + ½) · tile`, the
+    /// inverse of [`cell_at`](Self::cell_at). A cell outside the map gives
+    /// the centre it would have.
+    #[must_use]
+    pub fn cell_centre(&self, origin: Vec2, col: u32, row: u32) -> Vec2 {
+        origin
+            + Vec2::new(
+                (col as f32 + 0.5) * self.tile_width as f32,
+                (row as f32 + 0.5) * self.tile_height as f32,
+            )
+    }
 }
 
 /// A tileset tile's properties beside `sprite_id`, each given once, of its

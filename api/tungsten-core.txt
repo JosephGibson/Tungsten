@@ -3820,6 +3820,8 @@ pub tungsten_core::assets::tilemap::TilemapData::width: u32
 impl tungsten_core::assets::tilemap::TilemapData
 pub fn tungsten_core::assets::tilemap::TilemapData::add_layer(&mut self, impl core::convert::Into<alloc::string::String>, tungsten_core::assets::tilemap::LayerKind) -> usize
 pub fn tungsten_core::assets::tilemap::TilemapData::add_tile(&mut self, impl core::convert::Into<alloc::string::String>) -> tungsten_core::assets::tilemap::TileIndex
+pub fn tungsten_core::assets::tilemap::TilemapData::cell_at(&self, glam::f32::vec2::Vec2, glam::f32::vec2::Vec2) -> core::option::Option<(u32, u32)>
+pub fn tungsten_core::assets::tilemap::TilemapData::cell_centre(&self, glam::f32::vec2::Vec2, u32, u32) -> glam::f32::vec2::Vec2
 pub fn tungsten_core::assets::tilemap::TilemapData::fill(&mut self, usize, tungsten_core::assets::tilemap::TileIndex)
 pub fn tungsten_core::assets::tilemap::TilemapData::layer_draw(&self, usize) -> tungsten_core::assets::tilemap::LayerDraw
 pub fn tungsten_core::assets::tilemap::TilemapData::layer_physics(&self, usize) -> tungsten_core::assets::tilemap::LayerPhysics
@@ -6729,6 +6731,8 @@ pub tungsten_core::assets::TilemapData::width: u32
 impl tungsten_core::assets::tilemap::TilemapData
 pub fn tungsten_core::assets::tilemap::TilemapData::add_layer(&mut self, impl core::convert::Into<alloc::string::String>, tungsten_core::assets::tilemap::LayerKind) -> usize
 pub fn tungsten_core::assets::tilemap::TilemapData::add_tile(&mut self, impl core::convert::Into<alloc::string::String>) -> tungsten_core::assets::tilemap::TileIndex
+pub fn tungsten_core::assets::tilemap::TilemapData::cell_at(&self, glam::f32::vec2::Vec2, glam::f32::vec2::Vec2) -> core::option::Option<(u32, u32)>
+pub fn tungsten_core::assets::tilemap::TilemapData::cell_centre(&self, glam::f32::vec2::Vec2, u32, u32) -> glam::f32::vec2::Vec2
 pub fn tungsten_core::assets::tilemap::TilemapData::fill(&mut self, usize, tungsten_core::assets::tilemap::TileIndex)
 pub fn tungsten_core::assets::tilemap::TilemapData::layer_draw(&self, usize) -> tungsten_core::assets::tilemap::LayerDraw
 pub fn tungsten_core::assets::tilemap::TilemapData::layer_physics(&self, usize) -> tungsten_core::assets::tilemap::LayerPhysics
@@ -11506,6 +11510,9 @@ impl tungsten_core::SpatialFilter
 pub fn tungsten_core::SpatialFilter::excluding(self, tungsten_core::Entity) -> Self
 pub fn tungsten_core::SpatialFilter::mask(&self) -> u32
 pub fn tungsten_core::SpatialFilter::new() -> Self
+pub fn tungsten_core::SpatialFilter::sees_bodies(&self) -> bool
+pub fn tungsten_core::SpatialFilter::sees_one_way(&self) -> bool
+pub fn tungsten_core::SpatialFilter::sees_tiles(&self) -> bool
 pub fn tungsten_core::SpatialFilter::with_bodies(self, bool) -> Self
 pub fn tungsten_core::SpatialFilter::with_mask(self, u32) -> Self
 pub fn tungsten_core::SpatialFilter::with_one_way(self, bool) -> Self
@@ -25103,6 +25110,9 @@ impl tungsten_core::SpatialFilter
 pub fn tungsten_core::SpatialFilter::excluding(self, tungsten_core::Entity) -> Self
 pub fn tungsten_core::SpatialFilter::mask(&self) -> u32
 pub fn tungsten_core::SpatialFilter::new() -> Self
+pub fn tungsten_core::SpatialFilter::sees_bodies(&self) -> bool
+pub fn tungsten_core::SpatialFilter::sees_one_way(&self) -> bool
+pub fn tungsten_core::SpatialFilter::sees_tiles(&self) -> bool
 pub fn tungsten_core::SpatialFilter::with_bodies(self, bool) -> Self
 pub fn tungsten_core::SpatialFilter::with_mask(self, u32) -> Self
 pub fn tungsten_core::SpatialFilter::with_one_way(self, bool) -> Self
@@ -25669,6 +25679,8 @@ pub tungsten_core::TilemapData::width: u32
 impl tungsten_core::assets::tilemap::TilemapData
 pub fn tungsten_core::assets::tilemap::TilemapData::add_layer(&mut self, impl core::convert::Into<alloc::string::String>, tungsten_core::assets::tilemap::LayerKind) -> usize
 pub fn tungsten_core::assets::tilemap::TilemapData::add_tile(&mut self, impl core::convert::Into<alloc::string::String>) -> tungsten_core::assets::tilemap::TileIndex
+pub fn tungsten_core::assets::tilemap::TilemapData::cell_at(&self, glam::f32::vec2::Vec2, glam::f32::vec2::Vec2) -> core::option::Option<(u32, u32)>
+pub fn tungsten_core::assets::tilemap::TilemapData::cell_centre(&self, glam::f32::vec2::Vec2, u32, u32) -> glam::f32::vec2::Vec2
 pub fn tungsten_core::assets::tilemap::TilemapData::fill(&mut self, usize, tungsten_core::assets::tilemap::TileIndex)
 pub fn tungsten_core::assets::tilemap::TilemapData::layer_draw(&self, usize) -> tungsten_core::assets::tilemap::LayerDraw
 pub fn tungsten_core::assets::tilemap::TilemapData::layer_physics(&self, usize) -> tungsten_core::assets::tilemap::LayerPhysics

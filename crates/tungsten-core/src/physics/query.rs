@@ -152,6 +152,27 @@ impl SpatialFilter {
         self.mask
     }
 
+    /// Whether it sees the solid tiles of collision layers
+    /// ([`with_tiles`](Self::with_tiles)).
+    #[must_use]
+    pub fn sees_tiles(&self) -> bool {
+        self.tiles
+    }
+
+    /// Whether its casts meet one-way tiles
+    /// ([`with_one_way`](Self::with_one_way)).
+    #[must_use]
+    pub fn sees_one_way(&self) -> bool {
+        self.one_way
+    }
+
+    /// Whether it sees bodies and colliders without a body
+    /// ([`with_bodies`](Self::with_bodies)).
+    #[must_use]
+    pub fn sees_bodies(&self) -> bool {
+        self.bodies
+    }
+
     /// The layers it skips, one bit per layer
     /// ([`without_layers`](Self::without_layers)).
     #[must_use]

@@ -1,6 +1,6 @@
-# Navigation and perception (8.2's first plan, `navigation-and-perception`) — draft
+# Navigation and perception (8.2's first plan, `navigation-and-perception`) — in progress
 
-- **status:** draft
+- **status:** in progress
 - **goal:** Land 8.2's first plan from the [roadmap redo](roadmap-redo.md)'s 8.2 row: grid A\* and flow fields with door links and local repaths on 7.8's terrain, and residents that walk between their places (P8-8, with LW11's paths); navigation on platforms, a walker's hops, drops and leaps by casts (S-6); bodiless movers on flow fields for far characters (PS-18); perception with throttled sight, hearing as noise stimuli, memory that decays, sharing within reach, and reading smoke and light (P8-9). Recipes for each, a benchmark row for navigation and one for perception, a sketch for each where feel matters.
 - **non-goals:**
   - 8.2's other rows, which its two later plans take (§2.1): smart objects, utility scoring, behaviours and `explain choice` (PS-14–PS-17); squads, a blackboard, morale and the cover query (P8-10); weapons as data (P8-11), hit-stop (P8-12), the pattern payload and waves (P8-13), the ARPG design's projectile rows (PA-14–PA-16). Rumble stays out (P8-14, G5) and aim assist stays the game's (P8-16).
@@ -401,5 +401,6 @@ Round 2: gpt-6-astra, xhigh, 2026-11-30, on the plan without §7 and the log (`-
 
 | Step | Date | Verdict | Key numbers | Paths |
 | --- | --- | --- | --- | --- |
+| 1 | 2026-11-30 | landed | `rtk proxy cargo test -p tungsten-core --lib --locked -- a_point_maps_to_its_cell_and_back a_filter_says_what_it_sees` → exit 0, `2 passed`; the kit's sixteen → exit 0, `16 passed`; `cargo test -p tungsten-kit --lib --locked -- nav::` → exit 0 (the kit's lib whole: `1319 passed`); the `cell_at`, `find_path` and `NavBudget` doc tests pass; `just docs-ratchet` → exit 0 (`tungsten-core 864, tungsten-render 164, tungsten 65; no rise`); `just repo-check` → exit 0; `cargo fmt --all -- --check` and `just lint` → exit 0; `cargo test -p example-01-platformer --locked -- guards::` → exit 0 (`2 passed`); the pins at `42ab81b2` (01's `pit.json`, the umbrella's guards, 02's 21 guard files) → exit 0; `play.json` against HEAD → exit 0. The clip test casts each pulled segment with the body's own box (8–30 px, four pairs each, all complete), a touch at a segment's full length allowed. The kit's test binary counts allocations per thread (`tests/nav_search.rs`) | core `assets/tilemap.rs`, `physics/query.rs` and their tests; kit `nav/{mod,grid,search}.rs`, `tests/nav_{grid,search}.rs`, `lib.rs`; `api/tungsten-{core,kit}.txt` |
 
 ## Follow-ups
