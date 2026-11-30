@@ -2905,6 +2905,23 @@ impl core::marker::Unpin for tungsten_core::assets::room::RoomLayer
 impl core::marker::UnsafeUnpin for tungsten_core::assets::room::RoomLayer
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::assets::room::RoomLayer
 impl core::panic::unwind_safe::UnwindSafe for tungsten_core::assets::room::RoomLayer
+pub struct tungsten_core::assets::room::RoomLoad
+impl tungsten_core::RoomLoad
+pub fn tungsten_core::RoomLoad::abandon(self, &mut tungsten_core::World)
+pub fn tungsten_core::RoomLoad::finish(self, &mut tungsten_core::World) -> core::result::Result<tungsten_core::SpawnedRoom, tungsten_core::save::AreaError>
+pub fn tungsten_core::RoomLoad::instance(&self) -> tungsten_core::Entity
+pub fn tungsten_core::RoomLoad::left(&self) -> usize
+pub fn tungsten_core::RoomLoad::room(&self) -> &str
+pub fn tungsten_core::RoomLoad::spawn_next<B: tungsten_core::ecs::bundle::Bundle + core::clone::Clone>(&mut self, &mut tungsten_core::World, usize, &B) -> core::result::Result<bool, tungsten_core::save::AreaError>
+impl core::fmt::Debug for tungsten_core::RoomLoad
+pub fn tungsten_core::RoomLoad::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Freeze for tungsten_core::RoomLoad
+impl !core::marker::Send for tungsten_core::RoomLoad
+impl !core::marker::Sync for tungsten_core::RoomLoad
+impl core::marker::Unpin for tungsten_core::RoomLoad
+impl core::marker::UnsafeUnpin for tungsten_core::RoomLoad
+impl !core::panic::unwind_safe::RefUnwindSafe for tungsten_core::RoomLoad
+impl !core::panic::unwind_safe::UnwindSafe for tungsten_core::RoomLoad
 #[non_exhaustive] pub struct tungsten_core::assets::room::RoomObject
 pub tungsten_core::assets::room::RoomObject::at: [f32; 2]
 pub tungsten_core::assets::room::RoomObject::generator: core::option::Option<alloc::string::String>
@@ -9471,6 +9488,14 @@ pub fn tungsten_core::World::author_rooms(&self, &str, u64, &str) -> core::resul
 pub fn tungsten_core::World::generate_rooms(&mut self, &str, u64, &str) -> core::result::Result<tungsten_core::GeneratedRooms, tungsten_core::GenerateError>
 pub fn tungsten_core::World::register_generator(&mut self, &str, impl tungsten_core::RoomGenerator)
 impl tungsten_core::World
+pub fn tungsten_core::World::begin_room<B: tungsten_core::ecs::bundle::Bundle + core::clone::Clone>(&mut self, &str, impl core::convert::Into<glam::f32::vec2::Vec2>, &B) -> core::result::Result<tungsten_core::RoomLoad, tungsten_core::save::AreaError>
+pub fn tungsten_core::World::despawn_room(&mut self, &str) -> core::result::Result<usize, tungsten_core::save::AreaError>
+pub fn tungsten_core::World::insert_room(&mut self, impl core::convert::Into<alloc::string::String>, tungsten_core::assets::room::Room) -> core::result::Result<(), tungsten_core::assets::room::RoomError>
+pub fn tungsten_core::World::insert_room_with_path(&mut self, impl core::convert::Into<alloc::string::String>, tungsten_core::assets::room::Room, std::path::PathBuf) -> core::result::Result<(), tungsten_core::assets::room::RoomError>
+pub fn tungsten_core::World::remove_room(&mut self, &str) -> core::result::Result<tungsten_core::assets::room::Room, tungsten_core::save::AreaError>
+pub fn tungsten_core::World::spawn_room<B: tungsten_core::ecs::bundle::Bundle + core::clone::Clone>(&mut self, &str, impl core::convert::Into<glam::f32::vec2::Vec2>, &B) -> core::result::Result<tungsten_core::SpawnedRoom, tungsten_core::save::AreaError>
+pub fn tungsten_core::World::unload_room(&mut self, &str) -> core::result::Result<usize, tungsten_core::save::AreaError>
+impl tungsten_core::World
 pub fn tungsten_core::World::check_map_objects(&self, &str, &tungsten_core::assets::tilemap::TilemapData) -> core::result::Result<(), tungsten_core::assets::prefab::PrefabError>
 pub fn tungsten_core::World::prepare_map_objects(&mut self, &str, impl core::convert::Into<glam::f32::vec2::Vec2>) -> core::result::Result<alloc::vec::Vec<tungsten_core::assets::prefab::PreparedPrefab>, tungsten_core::assets::prefab::PrefabError>
 pub fn tungsten_core::World::prepare_map_objects_named(&mut self, &str, impl core::convert::Into<glam::f32::vec2::Vec2>) -> core::result::Result<alloc::vec::Vec<(tungsten_core::assets::prefab::PreparedPrefab, alloc::string::String)>, tungsten_core::assets::prefab::PrefabError>
@@ -9523,12 +9548,6 @@ pub fn tungsten_core::World::resource_mut<T: 'static>(&mut self) -> &mut T
 pub fn tungsten_core::World::set_fixed_event_view(&mut self, bool)
 pub fn tungsten_core::World::spawn(&mut self) -> tungsten_core::Entity
 pub fn tungsten_core::World::spawn_with<B: tungsten_core::ecs::bundle::Bundle>(&mut self, B) -> tungsten_core::Entity
-impl tungsten_core::World
-pub fn tungsten_core::World::despawn_room(&mut self, &str) -> core::result::Result<usize, tungsten_core::save::AreaError>
-pub fn tungsten_core::World::insert_room(&mut self, impl core::convert::Into<alloc::string::String>, tungsten_core::assets::room::Room) -> core::result::Result<(), tungsten_core::assets::room::RoomError>
-pub fn tungsten_core::World::insert_room_with_path(&mut self, impl core::convert::Into<alloc::string::String>, tungsten_core::assets::room::Room, std::path::PathBuf) -> core::result::Result<(), tungsten_core::assets::room::RoomError>
-pub fn tungsten_core::World::remove_room(&mut self, &str) -> core::result::Result<tungsten_core::assets::room::Room, tungsten_core::save::AreaError>
-pub fn tungsten_core::World::spawn_room<B: tungsten_core::ecs::bundle::Bundle + core::clone::Clone>(&mut self, &str, impl core::convert::Into<glam::f32::vec2::Vec2>, &B) -> core::result::Result<tungsten_core::SpawnedRoom, tungsten_core::save::AreaError>
 impl tungsten_core::World
 pub fn tungsten_core::World::register_component<T: serde_core::de::DeserializeOwned + 'static>(&mut self, &str) -> bool
 pub fn tungsten_core::World::register_component_with<D, B>(&mut self, &str, impl core::ops::function::Fn(D, &tungsten_core::component_registry::SpawnContext<'_>) -> B + 'static) -> bool where D: serde_core::de::DeserializeOwned + 'static, B: tungsten_core::ecs::bundle::Bundle
@@ -12313,15 +12332,23 @@ pub fn tungsten_core::rng::splitmix64(u64) -> u64
 pub mod tungsten_core::save
 pub use tungsten_core::save::Value
 #[non_exhaustive] pub enum tungsten_core::save::AreaError
+pub tungsten_core::save::AreaError::Capture(tungsten_core::save::CaptureError)
 pub tungsten_core::save::AreaError::Held
 pub tungsten_core::save::AreaError::Held::name: alloc::string::String
 pub tungsten_core::save::AreaError::Held::room: alloc::string::String
 pub tungsten_core::save::AreaError::Live
 pub tungsten_core::save::AreaError::Live::room: alloc::string::String
+pub tungsten_core::save::AreaError::Loading
+pub tungsten_core::save::AreaError::Loading::room: alloc::string::String
 pub tungsten_core::save::AreaError::Name
 pub tungsten_core::save::AreaError::Name::map: alloc::string::String
 pub tungsten_core::save::AreaError::Name::source: tungsten_core::save::NameError
 pub tungsten_core::save::AreaError::Prefab(tungsten_core::assets::prefab::PrefabError)
+pub tungsten_core::save::AreaError::Queued
+pub tungsten_core::save::AreaError::Queued::commands: usize
+pub tungsten_core::save::AreaError::Unfinished
+pub tungsten_core::save::AreaError::Unfinished::left: usize
+pub tungsten_core::save::AreaError::Unfinished::room: alloc::string::String
 pub tungsten_core::save::AreaError::UnknownRoom
 pub tungsten_core::save::AreaError::UnknownRoom::room: alloc::string::String
 impl core::convert::From<tungsten_core::assets::prefab::PrefabError> for tungsten_core::save::AreaError
@@ -12340,6 +12367,8 @@ impl core::marker::UnsafeUnpin for tungsten_core::save::AreaError
 impl !core::panic::unwind_safe::RefUnwindSafe for tungsten_core::save::AreaError
 impl !core::panic::unwind_safe::UnwindSafe for tungsten_core::save::AreaError
 #[non_exhaustive] pub enum tungsten_core::save::CaptureError
+pub tungsten_core::save::CaptureError::Loading
+pub tungsten_core::save::CaptureError::Loading::area: alloc::string::String
 pub tungsten_core::save::CaptureError::Queued
 pub tungsten_core::save::CaptureError::Queued::commands: usize
 pub tungsten_core::save::CaptureError::Serialize
@@ -12658,6 +12687,7 @@ pub struct tungsten_core::save::SaveState
 impl tungsten_core::save::SaveState
 pub fn tungsten_core::save::SaveState::is_kept(&self, &str) -> bool
 pub fn tungsten_core::save::SaveState::is_loaded(&self, &str) -> bool
+pub fn tungsten_core::save::SaveState::is_loading(&self, &str) -> bool
 pub fn tungsten_core::save::SaveState::name_of(&self, tungsten_core::SaveId) -> core::option::Option<&str>
 pub fn tungsten_core::save::SaveState::named_entity(&self, tungsten_core::SaveId) -> core::option::Option<tungsten_core::Entity>
 pub fn tungsten_core::save::SaveState::next_id(&self) -> u64
@@ -12764,6 +12794,8 @@ pub fn tungsten_core::save::check_world(&mut tungsten_core::World, &tungsten_cor
 pub fn tungsten_core::save::enter_area<B: tungsten_core::ecs::bundle::Bundle + core::clone::Clone>(&mut tungsten_core::World, &str, &B) -> core::result::Result<tungsten_core::save::RestoreReport, tungsten_core::save::RestoreError>
 pub fn tungsten_core::save::expand_tables(&mut serde_json::value::Value) -> core::result::Result<(), alloc::string::String>
 pub fn tungsten_core::save::name(&mut tungsten_core::World, tungsten_core::Entity, core::option::Option<&str>, &str) -> core::result::Result<tungsten_core::SaveId, tungsten_core::save::NameError>
+pub fn tungsten_core::save::on_area_load(&mut tungsten_core::World, &str, fn(&mut tungsten_core::World, &str))
+pub fn tungsten_core::save::on_area_unload(&mut tungsten_core::World, &str, fn(&mut tungsten_core::World, &str))
 pub fn tungsten_core::save::on_restore(&mut tungsten_core::World, &str, fn(&mut tungsten_core::World))
 pub fn tungsten_core::save::order_key(&tungsten_core::World, tungsten_core::Entity) -> (bool, u64)
 pub fn tungsten_core::save::regenerate(&mut tungsten_core::World, &tungsten_core::save::WorldSave) -> core::result::Result<alloc::vec::Vec<tungsten_core::GeneratedRooms>, tungsten_core::GenerateError>
@@ -24424,6 +24456,23 @@ impl core::marker::Unpin for tungsten_core::RoomJournal
 impl core::marker::UnsafeUnpin for tungsten_core::RoomJournal
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::RoomJournal
 impl core::panic::unwind_safe::UnwindSafe for tungsten_core::RoomJournal
+pub struct tungsten_core::RoomLoad
+impl tungsten_core::RoomLoad
+pub fn tungsten_core::RoomLoad::abandon(self, &mut tungsten_core::World)
+pub fn tungsten_core::RoomLoad::finish(self, &mut tungsten_core::World) -> core::result::Result<tungsten_core::SpawnedRoom, tungsten_core::save::AreaError>
+pub fn tungsten_core::RoomLoad::instance(&self) -> tungsten_core::Entity
+pub fn tungsten_core::RoomLoad::left(&self) -> usize
+pub fn tungsten_core::RoomLoad::room(&self) -> &str
+pub fn tungsten_core::RoomLoad::spawn_next<B: tungsten_core::ecs::bundle::Bundle + core::clone::Clone>(&mut self, &mut tungsten_core::World, usize, &B) -> core::result::Result<bool, tungsten_core::save::AreaError>
+impl core::fmt::Debug for tungsten_core::RoomLoad
+pub fn tungsten_core::RoomLoad::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Freeze for tungsten_core::RoomLoad
+impl !core::marker::Send for tungsten_core::RoomLoad
+impl !core::marker::Sync for tungsten_core::RoomLoad
+impl core::marker::Unpin for tungsten_core::RoomLoad
+impl core::marker::UnsafeUnpin for tungsten_core::RoomLoad
+impl !core::panic::unwind_safe::RefUnwindSafe for tungsten_core::RoomLoad
+impl !core::panic::unwind_safe::UnwindSafe for tungsten_core::RoomLoad
 pub struct tungsten_core::RoomRegistry
 impl tungsten_core::RoomRegistry
 pub fn tungsten_core::RoomRegistry::compiled(&self, &str) -> core::option::Option<&tungsten_core::assets::CompiledRoom>
@@ -26421,6 +26470,14 @@ pub fn tungsten_core::World::author_rooms(&self, &str, u64, &str) -> core::resul
 pub fn tungsten_core::World::generate_rooms(&mut self, &str, u64, &str) -> core::result::Result<tungsten_core::GeneratedRooms, tungsten_core::GenerateError>
 pub fn tungsten_core::World::register_generator(&mut self, &str, impl tungsten_core::RoomGenerator)
 impl tungsten_core::World
+pub fn tungsten_core::World::begin_room<B: tungsten_core::ecs::bundle::Bundle + core::clone::Clone>(&mut self, &str, impl core::convert::Into<glam::f32::vec2::Vec2>, &B) -> core::result::Result<tungsten_core::RoomLoad, tungsten_core::save::AreaError>
+pub fn tungsten_core::World::despawn_room(&mut self, &str) -> core::result::Result<usize, tungsten_core::save::AreaError>
+pub fn tungsten_core::World::insert_room(&mut self, impl core::convert::Into<alloc::string::String>, tungsten_core::assets::room::Room) -> core::result::Result<(), tungsten_core::assets::room::RoomError>
+pub fn tungsten_core::World::insert_room_with_path(&mut self, impl core::convert::Into<alloc::string::String>, tungsten_core::assets::room::Room, std::path::PathBuf) -> core::result::Result<(), tungsten_core::assets::room::RoomError>
+pub fn tungsten_core::World::remove_room(&mut self, &str) -> core::result::Result<tungsten_core::assets::room::Room, tungsten_core::save::AreaError>
+pub fn tungsten_core::World::spawn_room<B: tungsten_core::ecs::bundle::Bundle + core::clone::Clone>(&mut self, &str, impl core::convert::Into<glam::f32::vec2::Vec2>, &B) -> core::result::Result<tungsten_core::SpawnedRoom, tungsten_core::save::AreaError>
+pub fn tungsten_core::World::unload_room(&mut self, &str) -> core::result::Result<usize, tungsten_core::save::AreaError>
+impl tungsten_core::World
 pub fn tungsten_core::World::check_map_objects(&self, &str, &tungsten_core::assets::tilemap::TilemapData) -> core::result::Result<(), tungsten_core::assets::prefab::PrefabError>
 pub fn tungsten_core::World::prepare_map_objects(&mut self, &str, impl core::convert::Into<glam::f32::vec2::Vec2>) -> core::result::Result<alloc::vec::Vec<tungsten_core::assets::prefab::PreparedPrefab>, tungsten_core::assets::prefab::PrefabError>
 pub fn tungsten_core::World::prepare_map_objects_named(&mut self, &str, impl core::convert::Into<glam::f32::vec2::Vec2>) -> core::result::Result<alloc::vec::Vec<(tungsten_core::assets::prefab::PreparedPrefab, alloc::string::String)>, tungsten_core::assets::prefab::PrefabError>
@@ -26473,12 +26530,6 @@ pub fn tungsten_core::World::resource_mut<T: 'static>(&mut self) -> &mut T
 pub fn tungsten_core::World::set_fixed_event_view(&mut self, bool)
 pub fn tungsten_core::World::spawn(&mut self) -> tungsten_core::Entity
 pub fn tungsten_core::World::spawn_with<B: tungsten_core::ecs::bundle::Bundle>(&mut self, B) -> tungsten_core::Entity
-impl tungsten_core::World
-pub fn tungsten_core::World::despawn_room(&mut self, &str) -> core::result::Result<usize, tungsten_core::save::AreaError>
-pub fn tungsten_core::World::insert_room(&mut self, impl core::convert::Into<alloc::string::String>, tungsten_core::assets::room::Room) -> core::result::Result<(), tungsten_core::assets::room::RoomError>
-pub fn tungsten_core::World::insert_room_with_path(&mut self, impl core::convert::Into<alloc::string::String>, tungsten_core::assets::room::Room, std::path::PathBuf) -> core::result::Result<(), tungsten_core::assets::room::RoomError>
-pub fn tungsten_core::World::remove_room(&mut self, &str) -> core::result::Result<tungsten_core::assets::room::Room, tungsten_core::save::AreaError>
-pub fn tungsten_core::World::spawn_room<B: tungsten_core::ecs::bundle::Bundle + core::clone::Clone>(&mut self, &str, impl core::convert::Into<glam::f32::vec2::Vec2>, &B) -> core::result::Result<tungsten_core::SpawnedRoom, tungsten_core::save::AreaError>
 impl tungsten_core::World
 pub fn tungsten_core::World::register_component<T: serde_core::de::DeserializeOwned + 'static>(&mut self, &str) -> bool
 pub fn tungsten_core::World::register_component_with<D, B>(&mut self, &str, impl core::ops::function::Fn(D, &tungsten_core::component_registry::SpawnContext<'_>) -> B + 'static) -> bool where D: serde_core::de::DeserializeOwned + 'static, B: tungsten_core::ecs::bundle::Bundle

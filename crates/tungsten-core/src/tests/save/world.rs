@@ -1676,6 +1676,46 @@ mod generated {
     }
 
     #[test]
+    fn a_generated_room_keeps_its_generation_when_unloaded() {
+        let mut world = world_of(chain(1));
+        let rooms = run(&mut world);
+        play(&mut world);
+        let before = capture_world(&world).unwrap();
+        assert_eq!(
+            world.unload_room("chain_r1").unwrap(),
+            2,
+            "its instance and crate"
+        );
+        // Kept, its record still goes with its generation.
+        let save = capture_world(&world).unwrap();
+        let areas: Vec<&str> = save.generations().map(|(area, _)| area).collect();
+        assert_eq!(areas, ["chain_r0", "chain_r1", "chain_r2"]);
+        let (_, generation) = save
+            .generations()
+            .find(|&(area, _)| area == "chain_r1")
+            .unwrap();
+        assert_eq!(generation, rooms.generation());
+        assert_eq!(text(&save), text(&before), "the run's save as it was");
+        // Entered again, the line leaves the kept ones and the run captures
+        // as before.
+        let origin = rooms
+            .rooms()
+            .find(|&(id, _)| id == "chain_r1")
+            .map(|(_, origin)| origin)
+            .unwrap();
+        world.spawn_room("chain_r1", origin, &(Scene,)).unwrap();
+        let report = enter_area(&mut world, "chain_r1", &(Scene,)).unwrap();
+        assert!(report.is_clean(), "{report:?}");
+        assert_eq!(named(&world, "chain_r1.crate_2"), None, "broken in the run");
+        assert_eq!(text(&capture_world(&world).unwrap()), text(&before));
+        assert!(
+            world
+                .get_resource::<KeptGenerations>()
+                .is_none_or(|kept| kept.0.is_empty())
+        );
+    }
+
+    #[test]
     fn a_generated_run_restores_from_its_seed_and_its_changes() {
         let save = v1_save();
         let (world, restored) = restore(chain(1), &save);

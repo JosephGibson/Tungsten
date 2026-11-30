@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use thiserror::Error;
 
-use super::area::{TilePlan, TileRecord, apply_tiles, capture_tiles, plan_tiles};
+use super::area::{AreaError, TilePlan, TileRecord, apply_tiles, capture_tiles, plan_tiles};
 use super::id::{AUTHORED, PendingRef, SaveId, SaveState, Saved};
 use super::patch::{diff, merge};
 use super::registry::{Entry, Holder, Refs, SaveRegistry};
@@ -167,6 +167,14 @@ pub enum CaptureError {
         /// Why.
         message: String,
     },
+    /// A room is loading in slices (`World::begin_room`): half its objects
+    /// would write as its fresh spawn over its kept record, so a capture
+    /// waits for its load to finish (8.1's third plan).
+    #[error("area `{area}` is loading in slices; capture after its load finishes")]
+    Loading {
+        /// The first such area, by name.
+        area: String,
+    },
 }
 
 /// Why [`restore_world`] refused a save; the World is as it was.
@@ -281,9 +289,10 @@ impl RestoreReport {
 ///
 /// [`CaptureError::Queued`] while the World's command buffer holds
 /// commands, since a queued spawn's cost is already paid;
+/// [`CaptureError::Loading`] while a room loads in slices;
 /// [`CaptureError::Serialize`] when a value's own `Serialize` fails.
 pub fn capture_world(world: &World) -> Result<WorldSave, CaptureError> {
-    capture(world, SpawnWalk::ByArchetype)
+    capture(world, SpawnWalk::ByArchetype, None)
 }
 
 /// How a capture reads the run's spawns.
@@ -303,10 +312,18 @@ enum SpawnWalk {
 pub(crate) fn capture_world_asking_every_component(
     world: &World,
 ) -> Result<WorldSave, CaptureError> {
-    capture(world, SpawnWalk::EveryComponent)
+    capture(world, SpawnWalk::EveryComponent, None)
 }
 
-fn capture(world: &World, spawns: SpawnWalk) -> Result<WorldSave, CaptureError> {
+/// A capture; with `only`, of that one area alone (an unload's record): its
+/// named entities, its run's spawns and its tiles, and no other area, no
+/// kept record and no resource, so `only: None` writes `capture_world`'s
+/// bytes.
+fn capture(
+    world: &World,
+    spawns: SpawnWalk,
+    only: Option<&str>,
+) -> Result<WorldSave, CaptureError> {
     if let Some(buffer) = world.get_resource::<CommandBuffer>()
         && !buffer.is_empty()
     {
@@ -318,6 +335,14 @@ fn capture(world: &World, spawns: SpawnWalk) -> Result<WorldSave, CaptureError> 
     let registry = world.get_resource::<SaveRegistry>().unwrap_or(&empty);
     let no_state = SaveState::default();
     let state = world.get_resource::<SaveState>().unwrap_or(&no_state);
+    let loading = match only {
+        None => state.loading.iter().next(),
+        Some(area) => state.loading.get(area),
+    };
+    if let Some(area) = loading {
+        return Err(CaptureError::Loading { area: area.clone() });
+    }
+    let wanted = |area: Option<&str>| only.is_none_or(|only| area == Some(only));
     let ids = |entity: Entity| world.get::<Saved>(entity).map(|saved| saved.id);
     let by_id = saved_entities(world);
     let mut waiting = waiting_refs(world, registry, state, &by_id);
@@ -330,12 +355,18 @@ fn capture(world: &World, spawns: SpawnWalk) -> Result<WorldSave, CaptureError> 
     let rooms = world.get_resource::<RoomRegistry>();
     let mut generated = BTreeMap::new();
     for (area, maps) in &state.loaded {
+        if !wanted(Some(area)) {
+            continue;
+        }
         capture.areas.entry(area.clone()).or_default().tiles = capture_tiles(world, maps.iter());
         if let Some(generation) = rooms.and_then(|rooms| rooms.generation(area)) {
             generated.insert(area.clone(), generation.clone());
         }
     }
     for (&id, named) in &state.named {
+        if !wanted(named.area.as_deref()) {
+            continue;
+        }
         let alive = by_id.get(&id) == Some(&named.entity);
         let area = capture.area(named.area.as_deref());
         if !alive {
@@ -378,7 +409,7 @@ fn capture(world: &World, spawns: SpawnWalk) -> Result<WorldSave, CaptureError> 
 
     match spawns {
         SpawnWalk::ByArchetype => {
-            capture_spawns(world, registry, &ids, &mut waiting, &mut capture)?;
+            capture_spawns(world, registry, &ids, &wanted, &mut waiting, &mut capture)?;
         }
         #[cfg(test)]
         SpawnWalk::EveryComponent => capture_spawns_asking_every_component(
@@ -392,6 +423,19 @@ fn capture(world: &World, spawns: SpawnWalk) -> Result<WorldSave, CaptureError> 
     capture.global.spawns.sort_by(SpawnEntry::order);
     for area in capture.areas.values_mut() {
         area.spawns.sort_by(SpawnEntry::order);
+    }
+    if only.is_some() {
+        return Ok(WorldSave {
+            format: FORMAT,
+            next_id: state.next_id,
+            versions: Versions::default(),
+            global: capture.global,
+            areas: capture.areas,
+            resources: BTreeMap::new(),
+            resource_refs: BTreeMap::new(),
+            generated,
+            dropped_refs: capture.dropped,
+        });
     }
     let kept_generations = world.get_resource::<KeptGenerations>();
     for (name, area) in &state.kept {
@@ -586,6 +630,7 @@ fn capture_spawns(
     world: &World,
     registry: &SaveRegistry,
     ids: &dyn Fn(Entity) -> Option<SaveId>,
+    wanted: &dyn Fn(Option<&str>) -> bool,
     waiting: &mut Waiting,
     capture: &mut Capture,
 ) -> Result<(), CaptureError> {
@@ -629,6 +674,9 @@ fn capture_spawns(
                 continue;
             };
             let area = saved.area.as_deref();
+            if !wanted(area) {
+                continue;
+            }
             let group = match last {
                 Some(group) if groups[group].prefab == prefab && groups[group].area == area => {
                     group
@@ -712,6 +760,9 @@ fn capture_spawns(
             let Some(prefab) = &saved.prefab else {
                 continue;
             };
+            if !wanted(saved.area.as_deref()) {
+                continue;
+            }
             let group = spawn_groups.next().expect("the first walk met each spawn");
             let at = Holder::Entity(entity);
             let mut refs = None;
@@ -1017,6 +1068,275 @@ pub fn on_restore(world: &mut World, name: &str, hook: fn(&mut World)) {
     }
 }
 
+/// The hooks an area's unload and its entry run (8.1's third plan), a
+/// World resource [`on_area_unload`] and [`on_area_load`] insert: each
+/// name's hook, in registration order.
+#[derive(Debug, Default)]
+pub(crate) struct AreaHooks {
+    unload: Vec<(String, AreaHook)>,
+    load: Vec<(String, AreaHook)>,
+}
+
+/// A hook [`on_area_unload`] or [`on_area_load`] registers: the World and
+/// the area's name.
+type AreaHook = fn(&mut World, &str);
+
+/// `hook` under `name` in `hooks`, replacing a hook of that name in its
+/// place.
+fn register_area_hook(hooks: &mut Vec<(String, AreaHook)>, name: &str, hook: AreaHook) {
+    match hooks.iter_mut().find(|(known, _)| known == name) {
+        Some((_, held)) => *held = hook,
+        None => hooks.push((name.to_owned(), hook)),
+    }
+}
+
+/// Registers `hook` to run at each area's unload
+/// ([`World::unload_room`](crate::World::unload_room)), before its record
+/// is captured, in registration order, with the area's name (8.1's third
+/// plan). A second registration under `name` replaces the first in its
+/// place. A hook may take entities out of the area or change them, since
+/// the capture writes what it leaves; it may not queue commands, which
+/// fails the unload with the room still loaded.
+pub fn on_area_unload(world: &mut World, name: &str, hook: fn(&mut World, &str)) {
+    if !world.has_resource::<AreaHooks>() {
+        world.insert_resource(AreaHooks::default());
+    }
+    register_area_hook(&mut world.resource_mut::<AreaHooks>().unload, name, hook);
+}
+
+/// Registers `hook` to run at the end of each [`enter_area`](super::enter_area),
+/// once the area's kept record has applied and the references waiting on
+/// it resolved, with or without a record, in registration order, with the
+/// area's name (8.1's third plan). Not after [`restore_world`], whose
+/// [`on_restore`] hooks serve. A second registration under `name` replaces
+/// the first in its place.
+pub fn on_area_load(world: &mut World, name: &str, hook: fn(&mut World, &str)) {
+    if !world.has_resource::<AreaHooks>() {
+        world.insert_resource(AreaHooks::default());
+    }
+    register_area_hook(&mut world.resource_mut::<AreaHooks>().load, name, hook);
+}
+
+/// Runs the World's unload hooks, or its load hooks, on `area`, in order.
+fn run_area_hooks(world: &mut World, unload: bool, area: &str) {
+    let Some(hooks) = world.get_resource::<AreaHooks>() else {
+        return;
+    };
+    let list = if unload { &hooks.unload } else { &hooks.load };
+    let list: Vec<AreaHook> = list.iter().map(|&(_, hook)| hook).collect();
+    for hook in list {
+        hook(world, area);
+    }
+}
+
+/// A live reference held outside an unloading area that names one of its
+/// entities: the holder's value put again from its saved form, then its
+/// references outside the area loaded again and those into it left waiting
+/// by save ID.
+struct Detach {
+    holder: Holder,
+    id: Option<SaveId>,
+    entry: Entry,
+    component: String,
+    form: Value,
+    outside: Refs,
+    inside: Refs,
+}
+
+/// Unloads area `area`, its room's checks passed (`World::unload_room`):
+/// refused while the command buffer holds commands; its unload hooks; its
+/// record captured as [`capture_world`] writes one and kept, with its
+/// generation; every live reference held outside it that names one of its
+/// entities detached to wait for its entry; then `instance`, every live
+/// entity named in it and every live saved entity it owns despawned, the
+/// area out of the loaded ones and its names forgotten. Returns how many
+/// entities it despawned. A capture or a detach that fails, after the hooks
+/// ran, returns its error with the area still loaded and nothing detached
+/// or despawned.
+pub(crate) fn unload(
+    world: &mut World,
+    area: &str,
+    instance: Option<Entity>,
+) -> Result<usize, AreaError> {
+    if let Some(buffer) = world.get_resource::<CommandBuffer>()
+        && !buffer.is_empty()
+    {
+        return Err(AreaError::Queued {
+            commands: buffer.len(),
+        });
+    }
+    run_area_hooks(world, true, area);
+    let mut save = capture(world, SpawnWalk::ByArchetype, Some(area)).map_err(|err| match err {
+        CaptureError::Queued { commands } => AreaError::Queued { commands },
+        other => AreaError::Capture(other),
+    })?;
+    let record = save.areas.remove(area).unwrap_or_default();
+    let generation = save.generated.remove(area);
+    let detaching = detach_plan(world, area).map_err(AreaError::Capture)?;
+
+    // Checked: from here every change applies.
+    let inside: HashSet<SaveId> = world
+        .query::<&Saved>()
+        .filter(|saved| saved.area.as_deref() == Some(area))
+        .map(|saved| saved.id)
+        .collect();
+    let by_id = saved_entities(world);
+    let mut waiting = Vec::new();
+    for detach in detaching {
+        let loaded = detach.entry.saved.put(world, detach.holder, detach.form);
+        debug_assert!(loaded.is_ok(), "a captured form failed to load");
+        let resolved: BTreeMap<String, Vec<Entity>> = detach
+            .outside
+            .into_iter()
+            .map(|(key, ids)| {
+                let entities = ids.iter().filter_map(|id| by_id.get(id).copied());
+                (key, entities.collect())
+            })
+            .collect();
+        detach
+            .entry
+            .saved
+            .load_refs(world, detach.holder, &resolved);
+        for (key, ids) in detach.inside {
+            waiting.push(PendingRef {
+                holder: detach.id,
+                component: detach.component.clone(),
+                key,
+                ids,
+            });
+        }
+    }
+    let mut doomed: Vec<Entity> = instance.into_iter().collect();
+    doomed.extend(
+        world
+            .query::<(Entity, &Saved)>()
+            .filter(|(_, saved)| saved.area.as_deref() == Some(area))
+            .map(|(entity, _)| entity),
+    );
+    if let Some(state) = world.get_resource::<SaveState>() {
+        doomed.extend(
+            state
+                .named
+                .values()
+                .filter(|named| named.area.as_deref() == Some(area))
+                .map(|named| named.entity),
+        );
+    }
+    // A despawned entity is no longer alive, so one met twice counts once.
+    let mut despawned = 0;
+    for entity in doomed {
+        if world.is_alive(entity) {
+            world.despawn(entity);
+            despawned += 1;
+        }
+    }
+    if let Some(state) = world.get_resource_mut::<SaveState>() {
+        state.loaded.remove(area);
+        state
+            .named
+            .retain(|_, named| named.area.as_deref() != Some(area));
+        // What waited on the area's own holders went into its record.
+        state
+            .pending
+            .retain(|pending| pending.holder.is_none_or(|id| !inside.contains(&id)));
+        state.pending.extend(waiting);
+        state.kept.insert(area.to_owned(), record);
+    }
+    if let Some(generation) = generation {
+        if !world.has_resource::<KeptGenerations>() {
+            world.insert_resource(KeptGenerations::default());
+        }
+        world
+            .resource_mut::<KeptGenerations>()
+            .0
+            .insert(area.to_owned(), generation);
+    }
+    Ok(despawned)
+}
+
+/// Each live reference held outside `area`, by a live saved entity's
+/// registered component or a saved resource, that names one of `area`'s
+/// saved entities, as [`unload`] detaches it.
+fn detach_plan(world: &World, area: &str) -> Result<Vec<Detach>, CaptureError> {
+    let inside: HashSet<SaveId> = world
+        .query::<&Saved>()
+        .filter(|saved| saved.area.as_deref() == Some(area))
+        .map(|saved| saved.id)
+        .collect();
+    let mut plans = Vec::new();
+    let Some(registry) = world.get_resource::<SaveRegistry>() else {
+        return Ok(plans);
+    };
+    if inside.is_empty() {
+        return Ok(plans);
+    }
+    let ids = |entity: Entity| world.get::<Saved>(entity).map(|saved| saved.id);
+    let mut holders: Vec<(Holder, Option<SaveId>, &BTreeMap<String, Entry>)> = world
+        .query::<(Entity, &Saved)>()
+        .filter(|(_, saved)| saved.area.as_deref() != Some(area))
+        .map(|(entity, saved)| {
+            (
+                Holder::Entity(entity),
+                Some(saved.id),
+                &registry.components.entries,
+            )
+        })
+        .collect();
+    holders.push((Holder::Resource, None, &registry.resources.entries));
+    for (holder, id, entries) in holders {
+        for (name, entry) in entries {
+            if !entry.saved.has_refs() {
+                continue;
+            }
+            let Some((refs, _)) = entry.saved.save_refs(world, holder, &ids) else {
+                continue;
+            };
+            if !refs
+                .values()
+                .flatten()
+                .any(|target| inside.contains(target))
+            {
+                continue;
+            }
+            let what = match id {
+                Some(id) => format!("save ID {}'s `{name}`", id.0),
+                None => format!("resource `{name}`"),
+            };
+            let form = match entry.saved.to_value(world, holder) {
+                Some(Ok(form)) => form,
+                Some(Err(err)) => {
+                    return Err(CaptureError::Serialize {
+                        what,
+                        message: err.to_string(),
+                    });
+                }
+                None => continue,
+            };
+            let (mut outside, mut into) = (Refs::new(), Refs::new());
+            for (key, targets) in refs {
+                for target in targets {
+                    let side = if inside.contains(&target) {
+                        &mut into
+                    } else {
+                        &mut outside
+                    };
+                    side.entry(key.clone()).or_default().push(target);
+                }
+            }
+            plans.push(Detach {
+                holder,
+                id,
+                entry: entry.clone(),
+                component: name.clone(),
+                form,
+                outside,
+                inside: into,
+            });
+        }
+    }
+    Ok(plans)
+}
+
 /// Runs the World's [`RestoreHooks`] in order.
 fn run_restore_hooks(world: &mut World) {
     let Some(hooks) = world.get_resource::<RestoreHooks>() else {
@@ -1273,8 +1593,20 @@ pub fn regenerate(
 }
 
 /// Applies area `level`'s kept record, once the game has spawned it, then
-/// resolves the references waiting on an area ([`super::enter_area`]).
+/// resolves the references waiting on an area, then runs the load hooks
+/// ([`super::enter_area`]); a failed entry runs none.
 pub(crate) fn enter<B: Bundle + Clone>(
+    world: &mut World,
+    level: &str,
+    with: &B,
+) -> Result<RestoreReport, RestoreError> {
+    let report = enter_record(world, level, with)?;
+    run_area_hooks(world, false, level);
+    Ok(report)
+}
+
+/// [`enter`]'s record and references.
+fn enter_record<B: Bundle + Clone>(
     world: &mut World,
     level: &str,
     with: &B,

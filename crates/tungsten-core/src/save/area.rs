@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use super::id::{NameError, SaveId, SaveState, name};
-use super::world::{RestoreError, RestoreReport};
+use super::world::{CaptureError, RestoreError, RestoreReport};
 use crate::assets::{
     EMPTY_TILE, PrefabError, PreparedPrefab, TileIndex, TilemapInstance, TilemapRegistry,
 };
@@ -176,8 +176,9 @@ pub(crate) fn apply_tiles(world: &mut World, plans: Vec<TilePlan>) {
     }
 }
 
-/// Why [`World::spawn_area`] or [`World::spawn_room`] spawned nothing, or
-/// [`World::remove_room`] removed nothing.
+/// Why [`World::spawn_area`] or [`World::spawn_room`] spawned nothing,
+/// [`World::remove_room`] removed nothing, or [`World::unload_room`]
+/// unloaded nothing.
 #[derive(Debug, Error)]
 #[non_exhaustive]
 pub enum AreaError {
@@ -216,6 +217,33 @@ pub enum AreaError {
         /// The first such entity's name, by name.
         name: String,
     },
+    /// The World's command buffer holds commands: an unload captures its
+    /// area, and a queued spawn takes its save ID at the flush (8.1's third
+    /// plan).
+    #[error("the command buffer holds {commands} commands; unload after the flush")]
+    Queued {
+        /// The commands waiting.
+        commands: usize,
+    },
+    /// The room's load in slices has begun and not finished: finish or
+    /// abandon it first (8.1's third plan).
+    #[error("room `{room}` is loading in slices; finish or abandon its load first")]
+    Loading {
+        /// The room's ID.
+        room: String,
+    },
+    /// The load in slices has objects left to spawn (8.1's third plan).
+    #[error("room `{room}` has {left} objects left to spawn")]
+    Unfinished {
+        /// The room's ID.
+        room: String,
+        /// The objects left.
+        left: usize,
+    },
+    /// The unload's capture of the area failed after its hooks ran: the
+    /// room stays loaded, nothing detached or despawned (8.1's third plan).
+    #[error(transparent)]
+    Capture(CaptureError),
 }
 
 impl World {
