@@ -1,8 +1,8 @@
 //! The fixtures crate's integration tests in one binary (redo 7.1), one
 //! module per former binary: `screens` the `ui` scene on the headless
 //! harness, `story` and `items` redo 8.1's two scenes on it, `sim_night`
-//! redo 8.9's night on it, `harbour` 8.1's third plan's sketch on it, and
-//! the opt-in GPU
+//! redo 8.9's night on it, `harbour` 8.1's third plan's sketch on it,
+//! `watch` 8.2's first plan's sketch on it, and the opt-in GPU
 //! regressions `post_regression`,
 //! `transition_regression` and `ui_regression`, with redo 7.9's
 //! `seams_regression`, gated on `TUNGSTEN_VISUAL_REGRESSION=1`. Each
@@ -18,3 +18,4 @@ mod sim_night;
 mod story;
 mod transition_regression;
 mod ui_regression;
+mod watch;

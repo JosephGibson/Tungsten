@@ -348,6 +348,15 @@ row "harbour" "$log_dir/${fixtures_pkg}-harbour.log" "$fixtures_pkg" \
   TUNGSTEN_FIXTURE=harbour TUNGSTEN_SMOKE_FRAMES=30
 end_section "Harbour passed" "Harbour failures" 1
 
+# 8.2's first plan: the `watch` scene, navigation and perception on the
+# kit. Its 30 frames load the composed manifests, stage the scene's inline
+# data through every kind's load check, spawn the vault and start the
+# prowlers' beat, the hounds' and the motes' fields and the smoke.
+begin_section "8.2 watch row (pkg: $fixtures_pkg, scene=watch)"
+row "watch" "$log_dir/${fixtures_pkg}-watch.log" "$fixtures_pkg" \
+  TUNGSTEN_FIXTURE=watch TUNGSTEN_SMOKE_FRAMES=30
+end_section "Watch passed" "Watch failures" 1
+
 # Benchmarks: each example-02-bench row at smoke length. Default-scale rows
 # run at dev opt-level 0; the slowest, ecs at default, takes about 12 s. The
 # gpu default row also runs the per-pass timestamp queries (materials, lit
