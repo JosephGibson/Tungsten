@@ -10,7 +10,8 @@
 //! the exile, and keeps it through a save (§16's check); a rare wand lying
 //! labelled, picked up whole; the vendor, who buys the wand back.
 //! 8.2's third plan: Cinder Volley's volley, one ember, and three with a
-//! `projectile_count` line placed on it.
+//! `projectile_count` line placed on it; a `repeats` line casting it
+//! twice, the second run's hit read as `delivery.repeated`.
 
 use tungsten_core::Entity;
 
@@ -514,5 +515,66 @@ fn threefold_cinder_volley_flies_three_embers_from_the_sheet() {
         use_ability(harness.world_mut(), caster, "cinder_volley");
         harness.step(1);
         assert_eq!(tagged(&harness, "ember").len(), 1, "dt {dt}");
+    }
+}
+
+// Redo 8.2's third plan, Step 2: a `repeats` line casts Cinder Volley
+// twice, and the second run's hit reads `delivery.repeated`.
+
+#[test]
+fn a_repeats_line_casts_the_volley_twice_the_second_repeated() {
+    use crate::kit::{Delivery, Line, SkillLine, TagFilter, Used, use_ability};
+
+    use super::{frames_for, point_of, tagged};
+
+    // Repeats' +1; and a line only a repeated hit's state reaches, its
+    // damage 50 times.
+    let lines = || {
+        vec![
+            SkillLine::stat(Stats::REPEATS, Line::new(Modifier::Add(1.0))),
+            SkillLine::stat(
+                Stats::DAMAGE,
+                Line::new(Modifier::Mul(50.0)).with(TagFilter::new().all(["delivery.repeated"])),
+            ),
+        ]
+    };
+    for dt in DTS {
+        let (mut harness, caster) = volley_caster(dt, lines());
+        assert_eq!(
+            use_ability(harness.world_mut(), caster, "cinder_volley"),
+            Used::Used
+        );
+        harness.step(1);
+        assert_eq!(tagged(&harness, "ember").len(), 1, "dt {dt}: the use's run");
+        // The repeat 0.1 s on, its snapshot marked.
+        harness.step(frames_for(0.1, dt));
+        let mut embers: Vec<(f32, bool)> = tagged(&harness, "ember")
+            .iter()
+            .map(|&ember| {
+                let delivery = harness.world().get::<Delivery>(ember).unwrap();
+                (
+                    point_of(&harness, ember).x,
+                    delivery.state().has("delivery.repeated"),
+                )
+            })
+            .collect();
+        embers.sort_by(|a, b| b.0.total_cmp(&a.0));
+        let marked: Vec<bool> = embers.iter().map(|&(_, marked)| marked).collect();
+        assert_eq!(marked, [false, true], "dt {dt}: the farther first");
+        // Both strike the brute; the line reaches the repeated hit alone.
+        let mut hits = Vec::new();
+        for _ in 0..frames_for(1.0, dt) {
+            harness.step(1);
+            hits.extend(
+                harness
+                    .events::<Damaged>()
+                    .filter(|hit| hit.source == Some(caster))
+                    .map(|hit| hit.amount),
+            );
+        }
+        assert!(
+            hits.len() == 2 && hits[1] > 10.0 * hits[0],
+            "dt {dt}: {hits:?}"
+        );
     }
 }

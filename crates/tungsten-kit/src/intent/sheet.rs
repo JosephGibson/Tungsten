@@ -1418,7 +1418,7 @@ pub(crate) fn delivery_saved() -> SaveOptions<Delivery> {
 /// What a use of a skilled ability resolved: its cost and cooldown,
 /// which replace the ability's, the delivery its payloads carry, and the
 /// lines on its count stats.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Sheet {
     pub(crate) cost: Option<f32>,
     pub(crate) cooldown: f32,
@@ -1430,9 +1430,13 @@ pub(crate) struct Sheet {
 
 /// The count stats a use reads (§4.3 of the ARPG design), each with its
 /// bounds, floored after its lines.
-const COUNT_STATS: [(&str, f32, f32); 2] = [
+/// The state tag a burst's later runs' hits carry.
+const REPEATED: &str = "delivery.repeated";
+
+const COUNT_STATS: [(&str, f32, f32); 3] = [
     (Stats::PROJECTILE_COUNT, 1.0, 32.0),
     (Stats::PIERCE, 0.0, 16.0),
+    (Stats::REPEATS, 0.0, 8.0),
 ];
 
 impl Sheet {
@@ -1453,6 +1457,13 @@ impl Sheet {
             lines.over,
         );
         sums.value(min, max).floor() as u32
+    }
+
+    /// It for a burst's later runs: its delivery's hits marked
+    /// `delivery.repeated`.
+    pub(crate) fn repeated(mut self) -> Self {
+        self.delivery.state.insert(REPEATED);
+        self
     }
 }
 

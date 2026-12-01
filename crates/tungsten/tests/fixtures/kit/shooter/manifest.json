@@ -170,6 +170,15 @@
     },
     "pellet": {
       "path": "prefabs/pellet.json"
+    },
+    "carbineer": {
+      "path": "prefabs/carbineer.json"
+    },
+    "pulse_round": {
+      "path": "prefabs/pulse_round.json"
+    },
+    "minigunner": {
+      "path": "prefabs/minigunner.json"
     }
   },
   "data": {
@@ -259,6 +268,12 @@
       },
       "scattergun": {
         "path": "data/abilities/scattergun.json"
+      },
+      "pulse_carbine": {
+        "path": "data/abilities/pulse_carbine.json"
+      },
+      "minigun": {
+        "path": "data/abilities/minigun.json"
       }
     },
     "stats": {

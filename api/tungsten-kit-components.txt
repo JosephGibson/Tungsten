@@ -499,21 +499,23 @@ shape ability: What an entity can do: fired by a trigger, at a cost, with a cool
   field charges: shape ability_charges = null — uses in hand, refilled by time
   field target: shape ability_target = { "self": {} } — what it aims at; the load checks a filter's tags
   field direction: one of aim | movement | away = null — the direction a use takes: `aim`, the default, left out, its aim's, else its intent's aim, and `movement` its intent's movement, else the aim's, for a `self` or `aim` target, a `nearest` or `random` target's use pointing at its target; `away` turns it round, from a `nearest` or `random` target's point to the entity or against an `aim` target's aim; the load refuses `away` with a `self` target, which has no point
-  field payload: list of shape ability_payload — what a use does, in order; at least one
+  field payload: list of shape ability_payload = null — what a use does, in order; at least one, or none beside a weapon's charge, whose levels hold the payloads
   field tags: list of tag = null — its context, `skill.*` by convention, which its sheet's lines and its hits read; the load checks each
   field skill: shape skill = null — a skill sheet, resolved at a use before the cost: its cost and cooldown replace the ability's, and each payload carries its snapshot to the hits
+  field weapon: shape ability_weapon = null — a bloom, a burst, a spin-up and charge levels, its state the entry's and unsaved
   field icon: text = null — a manifest sprite ID a bar shows (`Abilities::icon`); the load checks it
   field clip: an animation ID; { left, right, up, down } of animation IDs by facing, `right` flipped when `left` is left out, or by the aim with `side: aim`, a one-shot keeping its first frame's aim; or { aim: [..] }, two or more drawn facing right from straight down to straight up; or { aim: { right, left, from } }, a strip a side whose frame nearest the aim holds, from straight down or with `from: up` from straight up, `right` flipped when `left` is left out = null — a clip played once on the user's character animator after a use's payloads; the load checks each ID
   sample: { "target": { "aim": {} }, "payload": [{ "effect": "swift" }] }
 shape ability_action: An ability of the subject or the other entity used now, as `use_ability` uses it, or made ready with every charge.
   field name: text — the ability's name in the entity's `abilities`: an entry's ID or `#<index>`
-  field op: one of use | refill = "use" — used now, or every charge back and the cooldown cleared
+  field op: one of use | refill | reload = "use" — used now, every charge back and the cooldown cleared, or the magazine emptied and its refill started at its next tick, as when its last charge is spent (a full or reloading one ignores it)
   field target: one of self | other = "self" — the subject or the other entity
   sample: { "name": "wand" }
 shape ability_charges: Uses in hand, a use taking one, time giving them back.
   field max: u32 (>= 1) — the charges in hand at the start and at most
   field refill: f32 (> 0) — seconds of game time per charge back, or until all come back with `all`
   field all: bool = false — every charge comes back together, `refill` seconds after the last runs out
+  field reload: text = null — an intent slot whose press empties the magazine and starts its refill, as when its last charge is spent; a full or reloading magazine ignores it; the load needs `all`
   sample: { "max": 3, "refill": 1.5 }
 shape ability_cost: A stat's base spent per use.
   field stat: text — the stat, `[a-z][a-z0-9_]*`; an entity without it cannot use the ability
@@ -541,10 +543,16 @@ shape ability_target: What an ability aims at.
 shape ability_trigger: What fires an ability.
   exactly one of its fields
   field action: text — an intent slot, used when pressed
-  field held: text — an intent slot, tried each step it is held: its cooldown and charges gate the uses
+  field held: text — an intent slot, tried each step it is held: its cooldown and charges gate the uses; a weapon's spin-up holds its first use, and a charge waits for the release
   field interval: f32 (> 0) — seconds of game time between uses, at most once a step
   field manual: {} — `use_ability` and the `ability` cue action alone
   sample: { "manual": {} }
+shape ability_weapon: An ability's weapon: a bloom, a burst, a spin-up and charge levels, each optional. Its state, the bloom, the spin's count, the hold and a burst in flight, is the entry's, never saved.
+  field bloom: shape weapon_bloom = null — each run widens the ability's volleys' spread, recovering between; the load needs a `volley` payload
+  field burst: shape weapon_burst = null — a use runs its payload list again at an interval; a skill's `repeats` starts from its count less 1
+  field spin_up: f32 (>= 0) = 0.0 — seconds a `held` trigger's slot stays down before its first use; a release starts it over; the load needs a `held` trigger
+  field charge: list of shape charge_level = null — 1 to 8 levels by the seconds a `held` trigger's slot was down, `after` strictly ascending: the release uses the highest level's payload the hold reached, a release before the first nothing; the ability's own `payload` stays empty and the load needs a `held` trigger
+  sample: { "bloom": { "add": 1.5, "max": 9, "recover": 12 }, "burst": { "count": 3, "interval": 0.125 } }
 shape advert: One use an object offers: its tags, the needs it satisfies, its behaviour, its places and where they stand.
   field id: text — its name, unique on its object
   field tags: list of tag = [] — its declared tags; `activity.<name>` names the schedule activity it serves
@@ -687,6 +695,10 @@ shape camera_lead: A follow's lead: the view runs ahead of its target along its 
   field time: f32 (>= 0) = 0.0 — seconds of velocity ahead
   field smoothing: f32 (>= 0, <= 1) = 0.1 — the share of the way the lead covers per 1/60 s at any frame rate: 0 never moves, 1 snaps
   sample: { "from": "velocity", "max": 96 }
+shape charge_level: A charge level: the payload a release held long enough uses.
+  field after: f32 (>= 0) — seconds the slot was down from which the level fires, above the last level's
+  field payload: list of shape ability_payload — what the release does, in order; at least one
+  sample: { "after": 0.5, "payload": [{ "impulse": 120 }] }
 shape child: One child: its prefab and its offset from the parent.
   field prefab: prefab ID — what it spawns; the load checks the ID and refuses a prefab with a `rigid_body`
   field offset: [x, y] = [0.0, 0.0] — world pixels from the parent's position
@@ -1550,6 +1562,15 @@ shape weapon_block: A base's weapon block: its damage parts, use time and crit c
   field use_time: f32 (> 0) — seconds a use takes
   field crit_chance: f32 (>= 0, <= 1) = 0.0 — its chance to crit
   sample: { "damage": { "damage.fire": [4, 8] }, "use_time": 0.8 }
+shape weapon_bloom: A weapon's bloom: its volleys' spread widened run by run, falling back between.
+  field add: f32 (>= 0) — degrees each run widens the spread by
+  field max: f32 (>= 0) — degrees the widening stops at
+  field recover: f32 (>= 0) — degrees a second the widening falls on the entry's steps with no run
+  sample: { "add": 1.5, "max": 9, "recover": 12 }
+shape weapon_burst: A weapon's burst: a use's payload list run again, its later runs at the ability tick.
+  field count: u32 (>= 1, <= 16) — the runs a use makes, the first at the use; each later one resolves its target and direction again, checks its point as a use does, spends a charge when the ability has charges and carries a skill's snapshot of the use, marked `delivery.repeated`; the entry refuses a use until they end
+  field interval: f32 (> 0) = 0.1 — seconds of game time between runs, at most one a step
+  sample: { "count": 3, "interval": 0.125 }
 shape weather: A weather: its period in world hours, the state its first period holds, and its states by name.
   field period: f32 (> 0) — world hours a state holds; every season's weather shares one
   field start: text — the state of the first period, and of the first after a season of another weather

@@ -305,6 +305,12 @@
     },
     "stalker_dummy": {
       "path": "prefabs/stalker_dummy.json"
+    },
+    "archer": {
+      "path": "prefabs/archer.json"
+    },
+    "charge_arrow": {
+      "path": "prefabs/charge_arrow.json"
     }
   },
   "data": {
@@ -495,6 +501,9 @@
       },
       "flee_shot": {
         "path": "data/abilities/flee_shot.json"
+      },
+      "charge_bow": {
+        "path": "data/abilities/charge_bow.json"
       }
     },
     "offers": {

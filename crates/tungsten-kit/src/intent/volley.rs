@@ -542,6 +542,8 @@ pub(crate) struct Run<'a> {
     pub(crate) sheet: Option<&'a Sheet>,
     /// The runs of the entry's payload list before this one.
     pub(crate) runs: u32,
+    /// Degrees its weapon's bloom widens the spread by.
+    pub(crate) bloom: f32,
 }
 
 /// The rounds a run of `volley` spawns: its count, or with a sheet its
@@ -620,7 +622,7 @@ pub(crate) fn fire(world: &mut World, volley: &Volley, run: &Run<'_>) {
         .unwrap_or(Vec2::X);
     let count = rounds(volley, run.sheet);
     let turn = spin_turn(volley.spin, run.runs);
-    let spread = volley.spread;
+    let spread = volley.spread + run.bloom;
     if spread > 0.0 && !world.has_resource::<KitRng>() {
         world.insert_resource(KitRng::default());
     }

@@ -303,7 +303,7 @@ impl Cues {
 }
 
 /// One reaction to an event: spawn a prefab, roll a loot table, change a
-/// counter or a flag, despawn, apply an effect, use or refill an ability,
+/// counter or a flag, despawn, apply an effect, use, refill or reload an ability,
 /// or present (a sound, a shake, a squash, a flash, a label, a clip, a
 /// camera rig raised or released).
 /// `counter`, `flag`, `despawn`, `effect` and `ability` act on the event's
@@ -329,7 +329,7 @@ impl Cues {
 /// | roll | `{ "roll": "slime_drops" }`, a `loot_tables` entry or the [`WeightedTable`] in place: each prefab drawn spawned at the event's position from the subject |
 /// | burst | `{ "burst": "sparks" }`, or `{ "burst": { "particles": "gore", "key": true } }`, a one-off particle burst ([`burst`](crate::burst)) under the [`BurstBudget`](crate::BurstBudget) |
 /// | effect | `{ "effect": "burning" }`, or `{ "effect": { "id": "burning", "target": "other", "amount": 0.5 } }`, an `effects` entry or the [`Effect`] in place under `id`, queued on the subject from the event's other entity, or on the other from the subject, a status built by `amount` (1 unless given); in a list run at a site, on the subject there |
-/// | ability | `{ "ability": "wand" }`, or `{ "ability": { "name": "wand", "op": "refill", "target": "other" } }`, the named ability of the subject or the other used now (`op` `use`), or made ready with every charge (`refill`) |
+/// | ability | `{ "ability": "wand" }`, or `{ "ability": { "name": "wand", "op": "refill", "target": "other" } }`, the named ability of the subject or the other used now (`op` `use`), made ready with every charge (`refill`), or its magazine reloaded at its next tick (`reload`, [`Abilities::reload`]) |
 /// | loop | `{ "loop": { "id": "crackle", "volume": 1.0, "fade": 0.1 } }`, the subject wants the sound looping: one voice per sound ID at its loudest want by the [`CueListener`] |
 /// | stop | `{ "stop": { "id": "crackle", "fade": 0.1 } }`, the subject's want of the loop ends; the last one's voice fades out |
 /// | clip | `{ "clip": "hero_land" }`, a [`Clips`] played once on the subject's [`CharacterAnimator`] over its state's ([`play`](CharacterAnimator::play)) |
@@ -418,7 +418,7 @@ pub(crate) enum ActionKind {
     },
     Ability {
         name: String,
-        refill: bool,
+        op: AbilityOp,
         target: Target,
     },
     /// The subject wants sound `id` looping at `volume`, its voice rising
@@ -1451,7 +1451,7 @@ impl CueAction {
     pub fn ability(name: impl Into<String>) -> Self {
         Self::of(ActionKind::Ability {
             name: name.into(),
-            refill: false,
+            op: AbilityOp::Use,
             target: Target::Subject,
         })
     }
@@ -1465,7 +1465,32 @@ impl CueAction {
     pub fn refill_ability(name: impl Into<String>) -> Self {
         Self::of(ActionKind::Ability {
             name: name.into(),
-            refill: true,
+            op: AbilityOp::Refill,
+            target: Target::Subject,
+        })
+    }
+
+    /// Reloads the subject's ability `name`'s magazine at its next tick
+    /// ([`Abilities::reload`]): emptied and its refill started, as when its
+    /// last charge is spent; a full or reloading magazine ignores it. Data
+    /// form `{ "ability": { "name": "carbine", "op": "reload" } }`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use tungsten_kit::CueAction;
+    ///
+    /// let reload = CueAction::reload_ability("carbine");
+    /// assert_eq!(
+    ///     serde_json::to_value(&reload).unwrap(),
+    ///     serde_json::json!({ "ability": { "name": "carbine", "op": "reload", "target": "self" } })
+    /// );
+    /// ```
+    #[must_use]
+    pub fn reload_ability(name: impl Into<String>) -> Self {
+        Self::of(ActionKind::Ability {
+            name: name.into(),
+            op: AbilityOp::Reload,
             target: Target::Subject,
         })
     }
@@ -1896,10 +1921,14 @@ impl From<EffectActionDef> for EffectActionObject {
 /// An `ability` action's operation.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-enum AbilityOp {
+pub(crate) enum AbilityOp {
+    /// Used now.
     #[default]
     Use,
+    /// Every charge back and the cooldown cleared.
     Refill,
+    /// The magazine emptied and its refill started at its next tick.
+    Reload,
 }
 
 /// An `ability` action as data writes it: the ability's name alone, or an
@@ -2304,7 +2333,7 @@ impl TryFrom<CueActionDef> for CueAction {
             },
             CueActionDef::Ability(def) => ActionKind::Ability {
                 name: def.name,
-                refill: def.op == AbilityOp::Refill,
+                op: def.op,
                 target: def.target.into(),
             },
             CueActionDef::Loop(def) => ActionKind::Loop {
@@ -2425,17 +2454,9 @@ impl From<CueAction> for CueActionDef {
                 target: target.into(),
                 amount,
             }),
-            ActionKind::Ability {
+            ActionKind::Ability { name, op, target } => CueActionDef::Ability(AbilityActionDef {
                 name,
-                refill,
-                target,
-            } => CueActionDef::Ability(AbilityActionDef {
-                name,
-                op: if refill {
-                    AbilityOp::Refill
-                } else {
-                    AbilityOp::Use
-                },
+                op,
                 target: target.into(),
             }),
             ActionKind::Loop { id, volume, fade } => {
@@ -4200,7 +4221,8 @@ fn event_info(world: &World, field: &str, name: &str) -> Result<EventInfo, Missi
 /// [`DamageKinds`](crate::DamageKinds). `counter` and `flag` apply at once, `prefab` and
 /// `roll` spawns queue as they are met, a `roll` drawing from the
 /// [`KitRng`](crate::KitRng) in this order, an `effect` queues for the
-/// next step's effect resolve, an `ability` uses or refills at once, and
+/// next step's effect resolve, an `ability` uses or refills at once or
+/// asks for a reload, and
 /// the step's despawns queue after its spawns, each target marked with its descendants so a frame's
 /// second step reacts to them no more; an occurrence whose subject is dead
 /// or so marked is skipped.
@@ -5328,24 +5350,29 @@ impl Reactor {
             }
             ActionKind::Ability {
                 name,
-                refill,
+                op,
                 target: to,
             } => {
                 let Some(entity) = target(*to, world) else {
                     return skip(world, NO_OTHER);
                 };
-                if *refill {
-                    let refilled = world
-                        .get_mut::<Abilities>(entity)
-                        .is_some_and(|abilities| abilities.refill(name));
-                    if !refilled {
-                        return skip(world, NO_ABILITY);
-                    }
-                } else {
-                    match use_ability(world, entity, name) {
+                match op {
+                    AbilityOp::Use => match use_ability(world, entity, name) {
                         Used::Used => {}
                         Used::NoAbility => return skip(world, NO_ABILITY),
                         _ => return skip(world, NOT_USED),
+                    },
+                    AbilityOp::Refill | AbilityOp::Reload => {
+                        let done = world.get_mut::<Abilities>(entity).is_some_and(|abilities| {
+                            if *op == AbilityOp::Refill {
+                                abilities.refill(name)
+                            } else {
+                                abilities.reload(name)
+                            }
+                        });
+                        if !done {
+                            return skip(world, NO_ABILITY);
+                        }
                     }
                 }
             }
@@ -6354,8 +6381,8 @@ fn describe_cues(world: &mut World) {
         .field(
             FieldDescription::new(
                 "op",
-                FieldType::Enum(&["use", "refill"]),
-                "used now, or every charge back and the cooldown cleared",
+                FieldType::Enum(&["use", "refill", "reload"]),
+                "used now, every charge back and the cooldown cleared, or the magazine emptied and its refill started at its next tick, as when its last charge is spent (a full or reloading one ignores it)",
             )
             .default(r#""use""#),
         )

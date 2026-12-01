@@ -1,0 +1,14 @@
+{
+  "tag": "charge_arrow",
+  "components": {
+    "linear_motion": {
+      "velocity": [
+        0,
+        0
+      ]
+    },
+    "lifetime": {
+      "seconds": 1.5
+    }
+  }
+}

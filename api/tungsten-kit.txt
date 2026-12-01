@@ -356,12 +356,14 @@ pub fn tungsten_kit::Abilities::add_lines(&mut self, &str, impl core::iter::trai
 pub fn tungsten_kit::Abilities::add_skill_lines(&mut self, &str, &str, impl core::iter::traits::collect::IntoIterator<Item = tungsten_kit::SkillLine>)
 pub fn tungsten_kit::Abilities::charges(&self, &str) -> core::option::Option<u32>
 pub fn tungsten_kit::Abilities::cooldown_left(&self, &str) -> core::option::Option<f32>
+pub fn tungsten_kit::Abilities::held_for(&self, &str) -> core::option::Option<f32>
 pub fn tungsten_kit::Abilities::level(&self, &str) -> core::option::Option<u32>
 pub fn tungsten_kit::Abilities::names(&self) -> impl core::iter::traits::iterator::Iterator<Item = &str>
 pub fn tungsten_kit::Abilities::new() -> Self
 pub fn tungsten_kit::Abilities::ready(&self, &str) -> bool
 pub fn tungsten_kit::Abilities::refill(&mut self, &str) -> bool
 pub fn tungsten_kit::Abilities::refill_left(&self, &str) -> core::option::Option<f32>
+pub fn tungsten_kit::Abilities::reload(&mut self, &str) -> bool
 pub fn tungsten_kit::Abilities::remove_lines(&mut self, &str) -> usize
 pub fn tungsten_kit::Abilities::remove_skill_lines(&mut self, &str, &str) -> usize
 pub fn tungsten_kit::Abilities::set_level(&mut self, &str, u32)
@@ -421,10 +423,12 @@ pub fn tungsten_kit::Ability::direction(&self) -> tungsten_kit::Direction
 pub fn tungsten_kit::Ability::icon(&self) -> core::option::Option<&str>
 pub fn tungsten_kit::Ability::new() -> Self
 pub fn tungsten_kit::Ability::payload(&self) -> &[tungsten_kit::Payload]
+pub fn tungsten_kit::Ability::reload_slot(&self) -> core::option::Option<&str>
 pub fn tungsten_kit::Ability::skill(&self) -> core::option::Option<&tungsten_kit::Skill>
 pub fn tungsten_kit::Ability::tags(&self) -> &[alloc::string::String]
 pub fn tungsten_kit::Ability::target(&self) -> &tungsten_kit::AbilityTarget
 pub fn tungsten_kit::Ability::trigger(&self) -> &tungsten_kit::Trigger
+pub fn tungsten_kit::Ability::weapon(&self) -> core::option::Option<&tungsten_kit::Weapon>
 pub fn tungsten_kit::Ability::with_charges(self, u32, f32, bool) -> Self
 pub fn tungsten_kit::Ability::with_clip(self, impl core::convert::Into<tungsten_kit::Clips>) -> Self
 pub fn tungsten_kit::Ability::with_cooldown(self, f32) -> Self
@@ -433,10 +437,12 @@ pub fn tungsten_kit::Ability::with_cost_scale(self, &str) -> Self
 pub fn tungsten_kit::Ability::with_direction(self, tungsten_kit::Direction) -> Self
 pub fn tungsten_kit::Ability::with_icon(self, impl core::convert::Into<alloc::string::String>) -> Self
 pub fn tungsten_kit::Ability::with_payload(self, tungsten_kit::Payload) -> Self
+pub fn tungsten_kit::Ability::with_reload(self, impl core::convert::Into<alloc::string::String>) -> Self
 pub fn tungsten_kit::Ability::with_skill(self, tungsten_kit::Skill) -> Self
 pub fn tungsten_kit::Ability::with_tags(self, impl core::iter::traits::collect::IntoIterator<Item = impl core::convert::Into<alloc::string::String>>) -> Self
 pub fn tungsten_kit::Ability::with_target(self, tungsten_kit::AbilityTarget) -> Self
 pub fn tungsten_kit::Ability::with_trigger(self, tungsten_kit::Trigger) -> Self
+pub fn tungsten_kit::Ability::with_weapon(self, tungsten_kit::Weapon) -> Self
 impl core::clone::Clone for tungsten_kit::Ability
 pub fn tungsten_kit::Ability::clone(&self) -> tungsten_kit::Ability
 impl core::cmp::PartialEq for tungsten_kit::Ability
@@ -1239,6 +1245,7 @@ pub fn tungsten_kit::CueAction::quest_start(impl core::convert::Into<alloc::stri
 pub fn tungsten_kit::CueAction::raise_camera(impl core::convert::Into<alloc::string::String>) -> Self
 pub fn tungsten_kit::CueAction::refill_ability(impl core::convert::Into<alloc::string::String>) -> Self
 pub fn tungsten_kit::CueAction::release_camera(impl core::convert::Into<alloc::string::String>) -> Self
+pub fn tungsten_kit::CueAction::reload_ability(impl core::convert::Into<alloc::string::String>) -> Self
 pub fn tungsten_kit::CueAction::roll(tungsten_core::assets::data::DataRef<tungsten_kit::WeightedTable>) -> Self
 pub fn tungsten_kit::CueAction::say(impl core::convert::Into<alloc::string::String>) -> Self
 pub fn tungsten_kit::CueAction::shake(f32) -> Self
@@ -3979,6 +3986,7 @@ pub const tungsten_kit::Stats::PICKUP_RADIUS: &'static str
 pub const tungsten_kit::Stats::PIERCE: &'static str
 pub const tungsten_kit::Stats::PROJECTILE_COUNT: &'static str
 pub const tungsten_kit::Stats::PROJECTILE_SPEED: &'static str
+pub const tungsten_kit::Stats::REPEATS: &'static str
 pub const tungsten_kit::Stats::SKILL_LEVEL: &'static str
 pub const tungsten_kit::Stats::STATUS_BUILD: &'static str
 pub const tungsten_kit::Stats::STATUS_DURATION: &'static str
@@ -6288,12 +6296,14 @@ pub fn tungsten_kit::Abilities::add_lines(&mut self, &str, impl core::iter::trai
 pub fn tungsten_kit::Abilities::add_skill_lines(&mut self, &str, &str, impl core::iter::traits::collect::IntoIterator<Item = tungsten_kit::SkillLine>)
 pub fn tungsten_kit::Abilities::charges(&self, &str) -> core::option::Option<u32>
 pub fn tungsten_kit::Abilities::cooldown_left(&self, &str) -> core::option::Option<f32>
+pub fn tungsten_kit::Abilities::held_for(&self, &str) -> core::option::Option<f32>
 pub fn tungsten_kit::Abilities::level(&self, &str) -> core::option::Option<u32>
 pub fn tungsten_kit::Abilities::names(&self) -> impl core::iter::traits::iterator::Iterator<Item = &str>
 pub fn tungsten_kit::Abilities::new() -> Self
 pub fn tungsten_kit::Abilities::ready(&self, &str) -> bool
 pub fn tungsten_kit::Abilities::refill(&mut self, &str) -> bool
 pub fn tungsten_kit::Abilities::refill_left(&self, &str) -> core::option::Option<f32>
+pub fn tungsten_kit::Abilities::reload(&mut self, &str) -> bool
 pub fn tungsten_kit::Abilities::remove_lines(&mut self, &str) -> usize
 pub fn tungsten_kit::Abilities::remove_skill_lines(&mut self, &str, &str) -> usize
 pub fn tungsten_kit::Abilities::set_level(&mut self, &str, u32)
@@ -6353,10 +6363,12 @@ pub fn tungsten_kit::Ability::direction(&self) -> tungsten_kit::Direction
 pub fn tungsten_kit::Ability::icon(&self) -> core::option::Option<&str>
 pub fn tungsten_kit::Ability::new() -> Self
 pub fn tungsten_kit::Ability::payload(&self) -> &[tungsten_kit::Payload]
+pub fn tungsten_kit::Ability::reload_slot(&self) -> core::option::Option<&str>
 pub fn tungsten_kit::Ability::skill(&self) -> core::option::Option<&tungsten_kit::Skill>
 pub fn tungsten_kit::Ability::tags(&self) -> &[alloc::string::String]
 pub fn tungsten_kit::Ability::target(&self) -> &tungsten_kit::AbilityTarget
 pub fn tungsten_kit::Ability::trigger(&self) -> &tungsten_kit::Trigger
+pub fn tungsten_kit::Ability::weapon(&self) -> core::option::Option<&tungsten_kit::Weapon>
 pub fn tungsten_kit::Ability::with_charges(self, u32, f32, bool) -> Self
 pub fn tungsten_kit::Ability::with_clip(self, impl core::convert::Into<tungsten_kit::Clips>) -> Self
 pub fn tungsten_kit::Ability::with_cooldown(self, f32) -> Self
@@ -6365,10 +6377,12 @@ pub fn tungsten_kit::Ability::with_cost_scale(self, &str) -> Self
 pub fn tungsten_kit::Ability::with_direction(self, tungsten_kit::Direction) -> Self
 pub fn tungsten_kit::Ability::with_icon(self, impl core::convert::Into<alloc::string::String>) -> Self
 pub fn tungsten_kit::Ability::with_payload(self, tungsten_kit::Payload) -> Self
+pub fn tungsten_kit::Ability::with_reload(self, impl core::convert::Into<alloc::string::String>) -> Self
 pub fn tungsten_kit::Ability::with_skill(self, tungsten_kit::Skill) -> Self
 pub fn tungsten_kit::Ability::with_tags(self, impl core::iter::traits::collect::IntoIterator<Item = impl core::convert::Into<alloc::string::String>>) -> Self
 pub fn tungsten_kit::Ability::with_target(self, tungsten_kit::AbilityTarget) -> Self
 pub fn tungsten_kit::Ability::with_trigger(self, tungsten_kit::Trigger) -> Self
+pub fn tungsten_kit::Ability::with_weapon(self, tungsten_kit::Weapon) -> Self
 impl core::clone::Clone for tungsten_kit::Ability
 pub fn tungsten_kit::Ability::clone(&self) -> tungsten_kit::Ability
 impl core::cmp::PartialEq for tungsten_kit::Ability
@@ -7632,6 +7646,7 @@ pub fn tungsten_kit::CueAction::quest_start(impl core::convert::Into<alloc::stri
 pub fn tungsten_kit::CueAction::raise_camera(impl core::convert::Into<alloc::string::String>) -> Self
 pub fn tungsten_kit::CueAction::refill_ability(impl core::convert::Into<alloc::string::String>) -> Self
 pub fn tungsten_kit::CueAction::release_camera(impl core::convert::Into<alloc::string::String>) -> Self
+pub fn tungsten_kit::CueAction::reload_ability(impl core::convert::Into<alloc::string::String>) -> Self
 pub fn tungsten_kit::CueAction::roll(tungsten_core::assets::data::DataRef<tungsten_kit::WeightedTable>) -> Self
 pub fn tungsten_kit::CueAction::say(impl core::convert::Into<alloc::string::String>) -> Self
 pub fn tungsten_kit::CueAction::shake(f32) -> Self
@@ -12128,6 +12143,7 @@ pub const tungsten_kit::Stats::PICKUP_RADIUS: &'static str
 pub const tungsten_kit::Stats::PIERCE: &'static str
 pub const tungsten_kit::Stats::PROJECTILE_COUNT: &'static str
 pub const tungsten_kit::Stats::PROJECTILE_SPEED: &'static str
+pub const tungsten_kit::Stats::REPEATS: &'static str
 pub const tungsten_kit::Stats::SKILL_LEVEL: &'static str
 pub const tungsten_kit::Stats::STATUS_BUILD: &'static str
 pub const tungsten_kit::Stats::STATUS_DURATION: &'static str
@@ -12789,6 +12805,33 @@ impl core::marker::Unpin for tungsten_kit::WallContact
 impl core::marker::UnsafeUnpin for tungsten_kit::WallContact
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::WallContact
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::WallContact
+pub struct tungsten_kit::Weapon
+impl tungsten_kit::Weapon
+pub fn tungsten_kit::Weapon::bloom(&self) -> core::option::Option<(f32, f32, f32)>
+pub fn tungsten_kit::Weapon::burst(&self) -> core::option::Option<(u32, f32)>
+pub fn tungsten_kit::Weapon::charge_levels(&self) -> impl core::iter::traits::iterator::Iterator<Item = (f32, &[tungsten_kit::Payload])>
+pub fn tungsten_kit::Weapon::new() -> Self
+pub fn tungsten_kit::Weapon::spin_up(&self) -> f32
+pub fn tungsten_kit::Weapon::with_bloom(self, f32, f32, f32) -> Self
+pub fn tungsten_kit::Weapon::with_burst(self, u32, f32) -> Self
+pub fn tungsten_kit::Weapon::with_charge_level(self, f32, impl core::iter::traits::collect::IntoIterator<Item = tungsten_kit::Payload>) -> Self
+pub fn tungsten_kit::Weapon::with_spin_up(self, f32) -> Self
+impl core::clone::Clone for tungsten_kit::Weapon
+pub fn tungsten_kit::Weapon::clone(&self) -> tungsten_kit::Weapon
+impl core::cmp::PartialEq for tungsten_kit::Weapon
+pub fn tungsten_kit::Weapon::eq(&self, &tungsten_kit::Weapon) -> bool
+impl core::default::Default for tungsten_kit::Weapon
+pub fn tungsten_kit::Weapon::default() -> tungsten_kit::Weapon
+impl core::fmt::Debug for tungsten_kit::Weapon
+pub fn tungsten_kit::Weapon::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tungsten_kit::Weapon
+impl core::marker::Freeze for tungsten_kit::Weapon
+impl core::marker::Send for tungsten_kit::Weapon
+impl core::marker::Sync for tungsten_kit::Weapon
+impl core::marker::Unpin for tungsten_kit::Weapon
+impl core::marker::UnsafeUnpin for tungsten_kit::Weapon
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::Weapon
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::Weapon
 pub struct tungsten_kit::WeaponBlock
 impl tungsten_kit::WeaponBlock
 pub fn tungsten_kit::WeaponBlock::crit_chance(&self) -> f32

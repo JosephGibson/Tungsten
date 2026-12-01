@@ -1,0 +1,50 @@
+{
+  "trigger": {
+    "held": "fire"
+  },
+  "target": {
+    "aim": {}
+  },
+  "weapon": {
+    "charge": [
+      {
+        "after": 0.2,
+        "payload": [
+          {
+            "volley": {
+              "prefab": "charge_arrow",
+              "speed": 300,
+              "offset": 8
+            }
+          }
+        ]
+      },
+      {
+        "after": 0.6,
+        "payload": [
+          {
+            "volley": {
+              "prefab": "charge_arrow",
+              "speed": 500,
+              "offset": 8
+            }
+          }
+        ]
+      },
+      {
+        "after": 1.2,
+        "payload": [
+          {
+            "volley": {
+              "prefab": "charge_arrow",
+              "speed": 700,
+              "offset": 8,
+              "count": 3,
+              "arc": 12
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

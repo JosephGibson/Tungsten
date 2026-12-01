@@ -91,8 +91,10 @@
 //!   centre with [`centre_of`], its motion kept, or a [`Lob`] onto the
 //!   aim's point by [`lob_velocity`]), a [`Volley`] of rounds fanned,
 //!   ringed or spun, its count and pierce from a skill's sheet, an
-//!   effect, an impulse (a negative one a recoil) or a hitbox window; the
-//!   `abilities` data kind and scene component.
+//!   effect, an impulse (a negative one a recoil) or a hitbox window; a
+//!   [`Weapon`]'s bloom, bursts and a skill's repeats, spin-up and charge
+//!   levels, and a magazine's reload; the `abilities` data kind and scene
+//!   component.
 //! - **Motion.** [`PlatformerController`] and
 //!   [`PlatformerControllerPlugin`]: a platformer character on a kinematic
 //!   body, with a ground check, coyote time, a jump buffer and variable
@@ -419,6 +421,7 @@ pub use intent::cursor::cursor_to_world;
 pub use intent::sheet::{Delivery, Skill, SkillLine};
 pub use intent::state_machine::{StateMachine, StateMachinePlugin};
 pub use intent::volley::Volley;
+pub use intent::weapon::Weapon;
 pub use items::ItemsPlugin;
 pub use items::affix::{Affix, AffixKind, AffixTier, AffixWeight};
 pub use items::base::{BuiltLine, ItemBase, WeaponBlock};

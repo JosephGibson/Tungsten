@@ -16,7 +16,9 @@
 //! whose ring grows over its tell, and a frigate's health bar; 7.13c's
 //! frag grenade, sparing its thrower, about half its damage at its edge.
 //! 8.2's third plan: the scattergun's eight pellets fanned across 20°,
-//! each turned by its draw, and its recoil's kick.
+//! each turned by its draw, and its recoil's kick; the pulse carbine's
+//! three-run burst, its bloom, kick and reload, and the minigun's
+//! spin-up.
 
 use glam::Vec2;
 use tungsten_core::RigidBody;
@@ -2714,5 +2716,133 @@ fn the_scattergun_fans_eight_pellets_and_kicks_its_holder_back() {
         harness.step(frames_for(0.2, dt));
         let x = point_of(&harness, scatterer).x;
         assert!(x < -5.0, "dt {dt}: kicked back to {x}");
+    }
+}
+
+// Redo 8.2's third plan, Step 2: the pulse carbine's burst, bloom, kick
+// and reload, and the minigun's spin-up.
+
+/// The rounds tagged `tag`, the farthest along first: each one's heading in
+/// degrees.
+fn headings_by_reach(harness: &Harness, tag: &str) -> Vec<f32> {
+    let mut rounds: Vec<(f32, f32)> = tagged(harness, tag)
+        .iter()
+        .map(|&round| {
+            let velocity = harness
+                .world()
+                .get::<LinearMotion>(round)
+                .unwrap()
+                .velocity();
+            (
+                point_of(harness, round).x,
+                velocity.y.atan2(velocity.x).to_degrees(),
+            )
+        })
+        .collect();
+    rounds.sort_by(|a, b| b.0.total_cmp(&a.0));
+    rounds.into_iter().map(|(_, heading)| heading).collect()
+}
+
+#[test]
+fn the_pulse_carbine_bursts_three_and_reloads_its_magazine() {
+    use crate::kit::Abilities;
+
+    let charges = |harness: &Harness, carbineer: Entity| {
+        harness
+            .world()
+            .get::<Abilities>(carbineer)
+            .unwrap()
+            .charges("pulse_carbine")
+    };
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let carbineer = spawn(&mut harness, "carbineer", [0.0, 0.0]);
+        spawn(&mut harness, "wing", [300.0, 0.0]);
+        harness.step(1);
+        harness.press_action("fire");
+        harness.step(1);
+        harness.release_action("fire");
+        // One use: three runs 0.08 s apart, a charge each.
+        harness.step(frames_for(0.25, dt));
+        let fan = headings_by_reach(&harness, "pulse_round");
+        assert_eq!(fan.len(), 3, "dt {dt}: {fan:?}");
+        assert_eq!(charges(&harness, carbineer), Some(21), "dt {dt}");
+        // The bloom: the first run along the aim at the wing, each later
+        // one widened by 1.5° a run, less what it recovered.
+        assert!(
+            fan[0].abs() < 1e-3
+                && fan[1].abs() <= 1.5 + 1e-3
+                && fan[2].abs() <= 3.0 + 1e-3
+                && fan[1..].iter().any(|heading| heading.abs() > 1e-4),
+            "dt {dt}: {fan:?}"
+        );
+        // Each run's −40 impulse kicked it back.
+        let x = point_of(&harness, carbineer).x;
+        assert!(x < -1.0, "dt {dt}: kicked back to {x}");
+        // Its `reload` slot, on `interact`, empties the magazine; 1.6 s on,
+        // it is full.
+        harness.press_action("interact");
+        harness.step(1);
+        harness.release_action("interact");
+        assert_eq!(charges(&harness, carbineer), Some(0), "dt {dt}: emptied");
+        harness.press_action("fire");
+        harness.step(1);
+        harness.release_action("fire");
+        assert_eq!(
+            used(&harness, carbineer, "pulse_carbine"),
+            0,
+            "dt {dt}: refused while reloading"
+        );
+        harness.step(frames_for(1.4, dt));
+        assert_eq!(charges(&harness, carbineer), Some(0), "dt {dt}: reloading");
+        harness.step(frames_for(0.3, dt));
+        assert_eq!(charges(&harness, carbineer), Some(24), "dt {dt}: full");
+    }
+}
+
+#[test]
+fn the_minigun_spins_up_before_its_first_round() {
+    use crate::kit::Abilities;
+
+    let held = |harness: &Harness, gunner: Entity| {
+        harness
+            .world()
+            .get::<Abilities>(gunner)
+            .unwrap()
+            .held_for("minigun")
+            .unwrap()
+    };
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let gunner = spawn(&mut harness, "minigunner", [0.0, 0.0]);
+        spawn(&mut harness, "wing", [300.0, 0.0]);
+        harness.step(1);
+        harness.press_action("fire");
+        let mut first = None;
+        for frame in 1..=frames_for(1.0, dt) {
+            harness.step(1);
+            if first.is_none() && used(&harness, gunner, "minigun") > 0 {
+                first = Some(frame);
+            }
+        }
+        // Its first round once the slot has been down 0.6 s, to a frame.
+        let first = first.expect("it fired");
+        let due = frames_for(0.6, dt);
+        assert!(first.abs_diff(due) <= 1, "dt {dt}: frame {first} for {due}");
+        let spun = held(&harness, gunner);
+        assert!((spun - 1.0).abs() <= dt + 1e-3, "dt {dt}: held {spun}");
+        // A release starts it over: half a second held again fires nothing.
+        harness.release_action("fire");
+        harness.step(1);
+        assert_eq!(held(&harness, gunner), 0.0, "dt {dt}");
+        harness.press_action("fire");
+        let mut again = 0;
+        for _ in 0..frames_for(0.5, dt) {
+            harness.step(1);
+            again += used(&harness, gunner, "minigun");
+        }
+        assert_eq!(again, 0, "dt {dt}: spinning up again");
+        harness.step(frames_for(0.2, dt));
+        assert!(!velocities(&harness, "pulse_round").is_empty(), "dt {dt}");
     }
 }

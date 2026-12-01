@@ -543,6 +543,7 @@ pub(crate) fn spent_at_use(stat: &str) -> bool {
         Stats::COOLDOWN,
         Stats::PROJECTILE_COUNT,
         Stats::PIERCE,
+        Stats::REPEATS,
     ]
     .contains(&stat)
 }
@@ -619,6 +620,11 @@ impl Stats {
     /// ends them, from the volley's `pierce`, else 0, 0 to 16, floored (a
     /// sheet's stat, read at the use).
     pub const PIERCE: &'static str = "pierce";
+    /// The runs a skill's use makes past its first, from its weapon's
+    /// burst `count` less 1, else 0, 0 to 8, floored (a sheet's stat, read
+    /// at the use): each later run at the ability tick, its hits marked
+    /// `delivery.repeated`.
+    pub const REPEATS: &'static str = "repeats";
     /// What a source's statuses are built and scaled by, from 0, read as 1
     /// where absent: an [`EffectRequest`](crate::EffectRequest) from it
     /// multiplies its amount and its scale by its source's value at the
@@ -789,8 +795,8 @@ impl Stats {
     ///
     /// A sheet spends [`SKILL_LEVEL`](Self::SKILL_LEVEL),
     /// [`COST`](Self::COST), [`COOLDOWN`](Self::COOLDOWN),
-    /// [`PROJECTILE_COUNT`](Self::PROJECTILE_COUNT) and
-    /// [`PIERCE`](Self::PIERCE) at its use, so a line on one may not wait
+    /// [`PROJECTILE_COUNT`](Self::PROJECTILE_COUNT), [`PIERCE`](Self::PIERCE)
+    /// and [`REPEATS`](Self::REPEATS) at its use, so a line on one may not wait
     /// for the hit (`against`, or a state tag in `with`).
     ///
     /// # Panics

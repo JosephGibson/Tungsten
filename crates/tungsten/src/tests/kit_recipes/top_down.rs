@@ -43,7 +43,8 @@
 //! 8.1's third plan's cutscene: a lever's gate opening, the camera panned
 //! to it and handed back to the porter by its rig's blend.
 //! 8.2's third plan: a ring turret's twelve shards, each ring turned by
-//! its spin, and a skitter firing three away from the nearer stalker.
+//! its spin, and a skitter firing three away from the nearer stalker;
+//! the charge bow's three levels, by the seconds held.
 
 use glam::Vec2;
 use tungsten_core::physics::{Collider, Position, PrevPosition, RigidBodyBundle, Velocity};
@@ -4771,6 +4772,61 @@ fn a_skitter_fires_away_from_the_nearest_stalker() {
                     .zip([0.0, 15.0, 30.0])
                     .all(|(turn, want)| (turn - want).abs() < 1e-2),
             "dt {dt}: 165, 180 and 195: {flight:?}"
+        );
+    }
+}
+
+// Redo 8.2's third plan, Step 2: the charge bow's levels.
+
+#[test]
+fn the_charge_bow_fires_the_level_its_hold_reached() {
+    use crate::kit::Abilities;
+
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let archer = spawn(&mut harness, "archer", [0.0, 0.0]);
+        spawn(&mut harness, "stalker_dummy", [400.0, 0.0]);
+        harness.step(1);
+        // Each hold, released: the speeds of the arrows it looses.
+        let mut volleys: Vec<Vec<f32>> = Vec::new();
+        for seconds in [0.1, 0.4, 0.8, 1.5] {
+            harness.press_action("fire");
+            harness.step(frames_for(seconds, dt));
+            let held = harness
+                .world()
+                .get::<Abilities>(archer)
+                .unwrap()
+                .held_for("charge_bow")
+                .unwrap();
+            assert!(
+                (held - seconds).abs() <= dt + 1e-3,
+                "dt {dt}: held {held} for {seconds}"
+            );
+            harness.release_action("fire");
+            let before = tagged(&harness, "charge_arrow");
+            harness.step(1);
+            let mut speeds: Vec<f32> = tagged(&harness, "charge_arrow")
+                .into_iter()
+                .filter(|arrow| !before.contains(arrow))
+                .map(|arrow| {
+                    harness
+                        .world()
+                        .get::<LinearMotion>(arrow)
+                        .unwrap()
+                        .velocity()
+                        .length()
+                        .round()
+                })
+                .collect();
+            speeds.sort_by(f32::total_cmp);
+            volleys.push(speeds);
+            harness.step(frames_for(0.5, dt));
+        }
+        // Short of 0.2 s nothing; then 0.2's, 0.6's and 1.2's three.
+        assert_eq!(
+            volleys,
+            [vec![], vec![300.0], vec![500.0], vec![700.0, 700.0, 700.0]],
+            "dt {dt}"
         );
     }
 }
