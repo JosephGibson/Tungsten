@@ -2464,3 +2464,205 @@ fn a_broken_cover_cell_sends_its_trooper_to_another() {
         );
     }
 }
+
+/// Squad `id`'s board.
+fn board_of<'h>(harness: &'h Harness, id: &str) -> &'h crate::kit::SquadBoard {
+    harness
+        .world()
+        .resource::<crate::kit::Squads>()
+        .board(id)
+        .expect("a board")
+}
+
+/// Steps until every one of `troopers` holds a cover point, at most
+/// `seconds`: their spots.
+fn into_cover(harness: &mut Harness, troopers: &[Entity], seconds: f32, dt: f32) -> Vec<Vec2> {
+    let mut held = Vec::new();
+    for _ in 0..frames_for(seconds, dt) {
+        harness.step(1);
+        held = cover_held(harness, troopers);
+        if held.iter().all(Option::is_some) {
+            break;
+        }
+    }
+    held.into_iter()
+        .map(|spot| spot.expect("a point each"))
+        .collect()
+}
+
+/// 8.2's second plan, the simulation design's §17 check: squad A sees the
+/// breacher and takes cover through adverts of one place: three distinct
+/// places, each its point's only reservation, each blocking the line.
+#[test]
+fn the_squad_takes_cover_through_adverts_of_capacity_one() {
+    use crate::kit::{Reservations, cover_points};
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        harness
+            .world_mut()
+            .spawn_room("deck", Vec2::ZERO, &(OnDeck,))
+            .unwrap();
+        let breacher = spawn(&mut harness, "breacher", [16.0, 176.0]);
+        let squad: Vec<Entity> = [[272.0, 112.0], [272.0, 144.0], [272.0, 176.0]]
+            .into_iter()
+            .map(|at| spawn(&mut harness, "trooper_a", at))
+            .collect();
+        let spots = into_cover(&mut harness, &squad, 3.0, dt);
+        let board = board_of(&harness, "a");
+        assert_eq!(board.members(), squad.as_slice(), "dt {dt}");
+        assert_eq!(
+            board.threat().and_then(|threat| threat.target()),
+            Some(breacher),
+            "dt {dt}"
+        );
+        for (i, a) in spots.iter().enumerate() {
+            for b in &spots[i + 1..] {
+                assert_ne!(a, b, "dt {dt}: three distinct places");
+            }
+        }
+        assert_eq!(
+            harness.world().resource::<Reservations>().len(),
+            3,
+            "dt {dt}: one holder a point"
+        );
+        let at = point_of(&harness, breacher);
+        for (&trooper, spot) in squad.iter().zip(&spots) {
+            assert!(
+                cover_points(harness.world(), trooper, at, 256.0).contains(spot),
+                "dt {dt}: {spot} blocks the line"
+            );
+        }
+    }
+}
+
+/// The angle in degrees at `at` between the lines to `from` and `to`.
+fn angle_at(at: Vec2, from: Vec2, to: Vec2) -> f32 {
+    (from - at).angle_to(to - at).abs().to_degrees()
+}
+
+/// 8.2's second plan: squad A's flanker weighs only points past 60° off
+/// the line from the breacher to the squad's centre, and takes one.
+#[test]
+fn a_flanker_takes_a_point_past_sixty_degrees_off_the_squads_line() {
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        harness
+            .world_mut()
+            .spawn_room("deck", Vec2::ZERO, &(OnDeck,))
+            .unwrap();
+        let breacher = spawn(&mut harness, "breacher", [240.0, 144.0]);
+        spawn(&mut harness, "trooper_a", [368.0, 144.0]);
+        spawn(&mut harness, "trooper_a", [368.0, 176.0]);
+        let flanker = spawn(&mut harness, "flanker", [400.0, 176.0]);
+        let spot = into_cover(&mut harness, &[flanker], 3.0, dt)[0];
+        let at = point_of(&harness, breacher);
+        let centre = board_of(&harness, "a").centre();
+        let off = angle_at(at, centre, spot);
+        assert!(off > 60.0, "dt {dt}: {spot} is {off}° off the squad's line");
+    }
+}
+
+/// 8.2's second plan: squad B loses two of three: its morale falls to 0.2,
+/// under its 0.3, it breaks, and its survivor, routed, falls back to the
+/// rally post.
+#[test]
+fn squad_b_breaks_after_two_losses_and_falls_back_to_its_rally() {
+    use crate::kit::{Effects, kill};
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        harness
+            .world_mut()
+            .spawn_room("deck", Vec2::ZERO, &(OnDeck,))
+            .unwrap();
+        let rally = spawn(&mut harness, "rally_post", [400.0, 304.0]);
+        spawn(&mut harness, "breacher", [16.0, 176.0]);
+        let squad: Vec<Entity> = [[272.0, 112.0], [272.0, 144.0], [272.0, 176.0]]
+            .into_iter()
+            .map(|at| spawn(&mut harness, "trooper_b", at))
+            .collect();
+        into_cover(&mut harness, &squad, 3.0, dt);
+        kill(harness.world_mut(), squad[0]);
+        kill(harness.world_mut(), squad[1]);
+        harness.step(2);
+        let board = board_of(&harness, "b");
+        assert_eq!((board.losses(), board.broken()), (2, true), "dt {dt}");
+        assert!(
+            (board.morale() - 0.2).abs() < 1e-6,
+            "dt {dt}: {}",
+            board.morale()
+        );
+        let survivor = squad[2];
+        let mut fell_back = false;
+        for _ in 0..frames_for(6.0, dt) {
+            harness.step(1);
+            let held = reservation_of(harness.world(), survivor);
+            if held.as_ref().is_some_and(|held| held.object() == rally)
+                && body_at(&harness, survivor).distance(point_of(&harness, rally)) <= 8.0
+            {
+                fell_back = true;
+                break;
+            }
+        }
+        assert!(fell_back, "dt {dt}: at the rally post");
+        let world = harness.world();
+        assert!(world.get::<Effects>(survivor).unwrap().has("routed"));
+        assert!(world.get::<Tags>(survivor).unwrap().has("squad.routed"));
+    }
+}
+
+/// 8.2's second plan: an EMP jams squad A for 3 s: its minds hold, its
+/// troopers stand where they were, and they go on once it wears off.
+#[test]
+fn a_jammed_squad_holds_until_the_jam_wears_off() {
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        harness
+            .world_mut()
+            .spawn_room("deck", Vec2::ZERO, &(OnDeck,))
+            .unwrap();
+        spawn(&mut harness, "breacher", [16.0, 176.0]);
+        let squad: Vec<Entity> = [[272.0, 112.0], [272.0, 144.0], [272.0, 176.0]]
+            .into_iter()
+            .map(|at| spawn(&mut harness, "trooper_a", at))
+            .collect();
+        // Once they are on their way to cover, the jam.
+        for _ in 0..frames_for(3.0, dt) {
+            harness.step(1);
+            if squad.iter().all(|&trooper| {
+                harness.world().get::<Mind>(trooper).unwrap().behaviour() == Some("take_cover")
+            }) {
+                break;
+            }
+        }
+        for &trooper in &squad {
+            EffectRequest::new(trooper, DataRef::by_id("jammed")).queue(harness.world_mut());
+        }
+        harness.step(2);
+        let held: Vec<Vec2> = squad
+            .iter()
+            .map(|&trooper| body_at(&harness, trooper))
+            .collect();
+        assert!(
+            squad
+                .iter()
+                .all(|&trooper| harness.world().get::<Mind>(trooper).unwrap().is_held()),
+            "dt {dt}: held"
+        );
+        harness.step(frames_for(2.5, dt));
+        for (&trooper, at) in squad.iter().zip(&held) {
+            assert_eq!(body_at(&harness, trooper), *at, "dt {dt}: it stands");
+        }
+        harness.step(frames_for(2.0, dt));
+        assert!(
+            squad
+                .iter()
+                .any(|&trooper| !harness.world().get::<Mind>(trooper).unwrap().is_held()),
+            "dt {dt}: the jam wore off"
+        );
+        let moved = squad
+            .iter()
+            .zip(&held)
+            .any(|(&trooper, at)| body_at(&harness, trooper).distance(*at) > 4.0);
+        assert!(moved, "dt {dt}: on to cover again");
+    }
+}

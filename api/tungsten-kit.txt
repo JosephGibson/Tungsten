@@ -11895,6 +11895,104 @@ impl core::marker::Unpin for tungsten_kit::SpeedLimitPlugin
 impl core::marker::UnsafeUnpin for tungsten_kit::SpeedLimitPlugin
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::SpeedLimitPlugin
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::SpeedLimitPlugin
+pub struct tungsten_kit::Squad
+impl tungsten_kit::Squad
+pub fn tungsten_kit::Squad::id(&self) -> &str
+impl core::clone::Clone for tungsten_kit::Squad
+pub fn tungsten_kit::Squad::clone(&self) -> tungsten_kit::Squad
+impl core::cmp::PartialEq for tungsten_kit::Squad
+pub fn tungsten_kit::Squad::eq(&self, &tungsten_kit::Squad) -> bool
+impl core::fmt::Debug for tungsten_kit::Squad
+pub fn tungsten_kit::Squad::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tungsten_kit::Squad
+impl serde_core::ser::Serialize for tungsten_kit::Squad
+pub fn tungsten_kit::Squad::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl tungsten_core::inspect::Inspectable for tungsten_kit::Squad
+pub fn tungsten_kit::Squad::inspect_rows(&self) -> alloc::vec::Vec<(&'static str, alloc::string::String)>
+impl<'de> serde_core::de::Deserialize<'de> for tungsten_kit::Squad
+pub fn tungsten_kit::Squad::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
+impl core::marker::Freeze for tungsten_kit::Squad
+impl core::marker::Send for tungsten_kit::Squad
+impl core::marker::Sync for tungsten_kit::Squad
+impl core::marker::Unpin for tungsten_kit::Squad
+impl core::marker::UnsafeUnpin for tungsten_kit::Squad
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::Squad
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::Squad
+pub struct tungsten_kit::SquadBoard
+impl tungsten_kit::SquadBoard
+pub fn tungsten_kit::SquadBoard::broken(&self) -> bool
+pub fn tungsten_kit::SquadBoard::centre(&self) -> glam::f32::vec2::Vec2
+pub fn tungsten_kit::SquadBoard::id(&self) -> &str
+pub fn tungsten_kit::SquadBoard::losses(&self) -> u32
+pub fn tungsten_kit::SquadBoard::members(&self) -> &[tungsten_core::ecs::entity::Entity]
+pub fn tungsten_kit::SquadBoard::morale(&self) -> f32
+pub fn tungsten_kit::SquadBoard::threat(&self) -> core::option::Option<tungsten_kit::SquadThreat>
+impl core::clone::Clone for tungsten_kit::SquadBoard
+pub fn tungsten_kit::SquadBoard::clone(&self) -> tungsten_kit::SquadBoard
+impl core::cmp::PartialEq for tungsten_kit::SquadBoard
+pub fn tungsten_kit::SquadBoard::eq(&self, &tungsten_kit::SquadBoard) -> bool
+impl core::fmt::Debug for tungsten_kit::SquadBoard
+pub fn tungsten_kit::SquadBoard::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tungsten_kit::SquadBoard
+impl core::marker::Freeze for tungsten_kit::SquadBoard
+impl core::marker::Send for tungsten_kit::SquadBoard
+impl core::marker::Sync for tungsten_kit::SquadBoard
+impl core::marker::Unpin for tungsten_kit::SquadBoard
+impl core::marker::UnsafeUnpin for tungsten_kit::SquadBoard
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::SquadBoard
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::SquadBoard
+pub struct tungsten_kit::SquadPlugin
+impl core::clone::Clone for tungsten_kit::SquadPlugin
+pub fn tungsten_kit::SquadPlugin::clone(&self) -> tungsten_kit::SquadPlugin
+impl core::default::Default for tungsten_kit::SquadPlugin
+pub fn tungsten_kit::SquadPlugin::default() -> tungsten_kit::SquadPlugin
+impl core::fmt::Debug for tungsten_kit::SquadPlugin
+pub fn tungsten_kit::SquadPlugin::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for tungsten_kit::SquadPlugin
+impl tungsten_core::schedule::Plugin for tungsten_kit::SquadPlugin
+pub fn tungsten_kit::SquadPlugin::build(&self, &mut tungsten_core::schedule::Schedule, &mut tungsten_core::ecs::world::World)
+impl core::marker::Freeze for tungsten_kit::SquadPlugin
+impl core::marker::Send for tungsten_kit::SquadPlugin
+impl core::marker::Sync for tungsten_kit::SquadPlugin
+impl core::marker::Unpin for tungsten_kit::SquadPlugin
+impl core::marker::UnsafeUnpin for tungsten_kit::SquadPlugin
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::SquadPlugin
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::SquadPlugin
+pub struct tungsten_kit::SquadThreat
+impl tungsten_kit::SquadThreat
+pub fn tungsten_kit::SquadThreat::age(&self) -> f32
+pub fn tungsten_kit::SquadThreat::point(&self) -> glam::f32::vec2::Vec2
+pub fn tungsten_kit::SquadThreat::target(&self) -> core::option::Option<tungsten_core::ecs::entity::Entity>
+impl core::clone::Clone for tungsten_kit::SquadThreat
+pub fn tungsten_kit::SquadThreat::clone(&self) -> tungsten_kit::SquadThreat
+impl core::cmp::PartialEq for tungsten_kit::SquadThreat
+pub fn tungsten_kit::SquadThreat::eq(&self, &tungsten_kit::SquadThreat) -> bool
+impl core::fmt::Debug for tungsten_kit::SquadThreat
+pub fn tungsten_kit::SquadThreat::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for tungsten_kit::SquadThreat
+impl core::marker::StructuralPartialEq for tungsten_kit::SquadThreat
+impl core::marker::Freeze for tungsten_kit::SquadThreat
+impl core::marker::Send for tungsten_kit::SquadThreat
+impl core::marker::Sync for tungsten_kit::SquadThreat
+impl core::marker::Unpin for tungsten_kit::SquadThreat
+impl core::marker::UnsafeUnpin for tungsten_kit::SquadThreat
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::SquadThreat
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::SquadThreat
+pub struct tungsten_kit::Squads
+impl tungsten_kit::Squads
+pub fn tungsten_kit::Squads::board(&self, &str) -> core::option::Option<&tungsten_kit::SquadBoard>
+pub fn tungsten_kit::Squads::boards(&self) -> impl core::iter::traits::iterator::Iterator<Item = &tungsten_kit::SquadBoard>
+impl core::default::Default for tungsten_kit::Squads
+pub fn tungsten_kit::Squads::default() -> tungsten_kit::Squads
+impl core::fmt::Debug for tungsten_kit::Squads
+pub fn tungsten_kit::Squads::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Freeze for tungsten_kit::Squads
+impl core::marker::Send for tungsten_kit::Squads
+impl core::marker::Sync for tungsten_kit::Squads
+impl core::marker::Unpin for tungsten_kit::Squads
+impl core::marker::UnsafeUnpin for tungsten_kit::Squads
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::Squads
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::Squads
 pub struct tungsten_kit::StatId(_)
 impl tungsten_kit::StatId
 pub const tungsten_kit::StatId::AREA: Self
@@ -12989,6 +13087,7 @@ pub const tungsten_kit::SPAWNER_TICK: &str
 pub const tungsten_kit::SPAWN_CHILDREN: &str
 pub const tungsten_kit::SPEED_LIMIT: &str
 pub const tungsten_kit::SPEED_LIMIT_SETTLE: &str
+pub const tungsten_kit::SQUADS: &str
 pub const tungsten_kit::STATS_APPLY: &str
 pub const tungsten_kit::STAY_IN_VIEW: &str
 pub const tungsten_kit::STEERING: &str
@@ -13056,6 +13155,7 @@ pub fn tungsten_kit::route_findings(&tungsten_core::ecs::world::World, &str) -> 
 pub fn tungsten_kit::sell(&mut tungsten_core::ecs::world::World, usize, u32) -> core::result::Result<u32, tungsten_kit::ShopRefusal>
 pub fn tungsten_kit::shop_stock(&tungsten_core::ecs::world::World) -> alloc::vec::Vec<(alloc::string::String, u32, core::option::Option<u32>)>
 pub fn tungsten_kit::spawn_child<B: tungsten_core::ecs::bundle::Bundle>(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, glam::f32::vec2::Vec2, B) -> tungsten_core::ecs::entity::Entity
+pub fn tungsten_kit::squad_of(&tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity) -> core::option::Option<&tungsten_kit::SquadBoard>
 pub fn tungsten_kit::steered_direction(&tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, f32) -> core::option::Option<glam::f32::vec2::Vec2>
 pub fn tungsten_kit::step_velocity(&tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity) -> core::option::Option<glam::f32::vec2::Vec2>
 pub fn tungsten_kit::stimulate(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, &str, f32, core::option::Option<tungsten_core::ecs::entity::Entity>) -> bool

@@ -1,5 +1,7 @@
 [
   "advert.ammo",
   "advert.cover",
-  "status.jammed"
+  "status.jammed",
+  "squad.routed",
+  "advert.rally"
 ]

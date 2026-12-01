@@ -152,6 +152,18 @@
     },
     "trooper": {
       "path": "prefabs/trooper.json"
+    },
+    "trooper_a": {
+      "path": "prefabs/trooper_a.json"
+    },
+    "trooper_b": {
+      "path": "prefabs/trooper_b.json"
+    },
+    "flanker": {
+      "path": "prefabs/flanker.json"
+    },
+    "rally_post": {
+      "path": "prefabs/rally_post.json"
     }
   },
   "data": {
@@ -209,6 +221,12 @@
       },
       "resupplied": {
         "path": "data/effects/resupplied.json"
+      },
+      "routed": {
+        "path": "data/effects/routed.json"
+      },
+      "jammed": {
+        "path": "data/effects/jammed.json"
       }
     },
     "abilities": {
@@ -256,6 +274,9 @@
     "minds": {
       "trooper": {
         "path": "data/minds/trooper.json"
+      },
+      "flanker": {
+        "path": "data/minds/flanker.json"
       }
     },
     "behaviours": {
@@ -264,6 +285,9 @@
       },
       "take_cover": {
         "path": "data/behaviours/take_cover.json"
+      },
+      "fall_back": {
+        "path": "data/behaviours/fall_back.json"
       }
     }
   },

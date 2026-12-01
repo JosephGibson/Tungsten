@@ -4632,3 +4632,52 @@ fn a_warder_takes_cover_behind_the_maze_wall_from_the_hero() {
         );
     }
 }
+
+/// 8.2's second plan: one warder hears the hero; their squad's board tells
+/// the other; the first falls, the squad of two breaks at 0.5 under its
+/// 0.6, and the survivor, routed, falls back to its post.
+#[test]
+fn a_warders_sighting_reaches_its_squad_and_a_loss_routs_it() {
+    use crate::kit::{Perception, Sense, Squads, kill, make_noise};
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        harness
+            .world_mut()
+            .spawn_room("maze", Vec2::ZERO, &(InMaze,))
+            .unwrap();
+        let post = spawn(&mut harness, "warder_post", [280.0, 168.0]);
+        let hero = spawn(&mut harness, "hero", [72.0, 72.0]);
+        let near = spawn(&mut harness, "warder", [232.0, 72.0]);
+        let far = spawn(&mut harness, "warder", [296.0, 120.0]);
+        harness.step(1);
+        let at = point_of(&harness, hero);
+        make_noise(harness.world_mut(), at, 170.0, Some(hero));
+        harness.step(2);
+        let told: Vec<(Option<Entity>, Sense)> = harness
+            .world()
+            .get::<Perception>(far)
+            .unwrap()
+            .memory()
+            .iter()
+            .map(|record| (record.target(), record.sense()))
+            .collect();
+        assert_eq!(
+            told,
+            [(Some(hero), Sense::Told)],
+            "dt {dt}: out of earshot, told"
+        );
+        kill(harness.world_mut(), near);
+        harness.step(2);
+        let board = harness.world().resource::<Squads>().board("watch").unwrap();
+        assert_eq!((board.losses(), board.broken()), (1, true), "dt {dt}");
+        let mut fell_back = false;
+        for _ in 0..frames_for(4.0, dt) {
+            harness.step(1);
+            if reservation_of(harness.world(), far).is_some_and(|held| held.object() == post) {
+                fell_back = true;
+                break;
+            }
+        }
+        assert!(fell_back, "dt {dt}: routed, to its post");
+    }
+}

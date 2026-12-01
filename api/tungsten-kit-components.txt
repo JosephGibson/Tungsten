@@ -433,6 +433,12 @@ component speed_limit: Caps the entity's speed, the length first, then each axis
   field y: f32 (> 0) = null — world pixels per second the vertical speed stays at or under
   genres: platformer, shooter
   sample: { "speed": 600 }
+component squad: A squad's member: members of one id share a board, its freshest hostile sighting told to each, its morale falling by each death and breaking once under its line.
+  field id: text — the squad's name, shared across the World
+  field hostile: tag filter = null — the remembered targets the board tells, by their tags; every target without one
+  field morale: shape squad_morale = null — how deaths break it; it never breaks without one
+  genres: top_down, shooter
+  sample: { "id": "a" }
 component stats: Named values with ordered modifiers, which the movers, health and cooldowns read.
   field bases: stat name → finite base, or { base, lines: [line] } — the value itself: each stat well-known or declared, its base within its bounds; a line is `{ modifier, with, while, against }`, the entity's own under the source `base`, its tags declared
   genres: platformer, top_down, rpg, shooter, arpg
@@ -1429,6 +1435,11 @@ shape speaker: Who speaks: a `speakers` entry.
   field portrait: a sprite ID, or { mood: sprite ID } = null — the sprite a line in each mood shows, `neutral` for a line naming none; the load checks each
   field pace: f32 (> 0) = 40.0 — characters a second a box reveals its lines at
   sample: { "name": "Old Tamsin" }
+shape squad_morale: A squad's morale: `1 − loss × losses`; strictly under `below` it breaks once, `effect` applied to each living member and each made to choose again.
+  field loss: f32 (>= 0, <= 1) — what each member that dies takes from it
+  field below: f32 (>= 0, <= 1) — the line strictly under which it breaks
+  field effect: effects ID or entry — the effect each living member takes at the break
+  sample: { "loss": 0.4, "below": 0.3, "effect": "routed" }
 shape stat_approach: A dynamic stat's exponential approach to a target: `T + (x - T) e^(-k h)` (redo 8.9).
   field target: text — the stat whose value, read in the holder's context, it approaches
   field rate: a number at least 0, or a stat's name — `k`, a world hour

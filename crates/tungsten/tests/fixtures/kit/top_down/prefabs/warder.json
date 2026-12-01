@@ -47,6 +47,23 @@
     },
     "mind": {
       "mind": "warder"
+    },
+    "health": {
+      "max": 10
+    },
+    "stats": {},
+    "squad": {
+      "id": "watch",
+      "hostile": {
+        "any": [
+          "team.player"
+        ]
+      },
+      "morale": {
+        "loss": 0.5,
+        "below": 0.6,
+        "effect": "routed"
+      }
     }
   }
 }

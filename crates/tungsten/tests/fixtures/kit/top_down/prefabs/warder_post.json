@@ -1,0 +1,25 @@
+{
+  "tag": "warder_post",
+  "components": {
+    "smart_object": {
+      "adverts": [
+        {
+          "id": "fall_back",
+          "tags": [
+            "advert.rally"
+          ],
+          "behaviour": "fall_back",
+          "capacity": 4,
+          "when": {
+            "tags": {
+              "all": [
+                "squad.routed"
+              ],
+              "target": "other"
+            }
+          }
+        }
+      ]
+    }
+  }
+}

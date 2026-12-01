@@ -1,0 +1,19 @@
+{
+  "duration": 60,
+  "grant": [
+    "squad.routed"
+  ],
+  "modifiers": [
+    {
+      "stat": "weight",
+      "modifier": {
+        "mul": 0.1
+      },
+      "with": {
+        "all": [
+          "advert.cover"
+        ]
+      }
+    }
+  ]
+}

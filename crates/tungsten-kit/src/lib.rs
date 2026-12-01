@@ -163,6 +163,10 @@
 //!   navigator's grid beside a blocked cell that blocks its line to a
 //!   threat, which a mind's `cover` offers as adverts of one place, its
 //!   `threat`, `cover`, `flank` and `range` inputs reading them.
+//!   [`Squad`], [`Squads`], [`SquadBoard`], [`SquadThreat`], [`squad_of`]
+//!   and [`SquadPlugin`]: members of one id share a board, its freshest
+//!   hostile sighting told to each and its centre the flank's line, its
+//!   morale falling by each death and breaking once under its line.
 //! - **Lifecycle.** [`Lifetime`] and [`LifetimePlugin`]: an entity
 //!   despawned once its time on the game clock has passed.
 //!   [`DespawnOutside`] and [`DespawnOutsidePlugin`]: one despawned once it
@@ -360,6 +364,7 @@ pub use ai::smart::{
     Advert, Reservation, Reservations, SMART_OBJECTS, SmartObject, SmartObjectsPlugin,
     release_place, reservation_of, reserve, reserved,
 };
+pub use ai::squad::{SQUADS, Squad, SquadBoard, SquadPlugin, SquadThreat, Squads, squad_of};
 pub use chemistry::blast::{Blast, blast};
 pub use chemistry::{
     CHEMISTRY, CHEMISTRY_TICK, Chemistry, ChemistryPlugin, ChemistryStats, Interaction, Output,

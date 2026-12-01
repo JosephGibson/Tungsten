@@ -841,7 +841,8 @@ pub(crate) struct Scorer<'w> {
     block: Option<(&'w str, f32)>,
     /// Its threat (redo 8.2's §2.7).
     pub(crate) threat: Option<Threat>,
-    /// Where its flank's line starts: the holder's centre.
+    /// Where its flank's line starts: its squad's centre, else the
+    /// holder's.
     pub(crate) line: Vec2,
     /// Its grid as last built and its footprint there, for a mind that
     /// reads cover.
@@ -877,7 +878,8 @@ impl<'w> Scorer<'w> {
             now,
             block,
             threat: threat_of(world, holder, entry),
-            line: centre,
+            line: super::squad::squad_of(world, holder)
+                .map_or(centre, super::squad::SquadBoard::centre),
             grid: reads_cover(entry)
                 .then(|| grid_of(world, holder, centre))
                 .flatten(),

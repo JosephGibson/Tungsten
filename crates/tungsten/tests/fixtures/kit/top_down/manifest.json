@@ -290,6 +290,9 @@
     },
     "warder": {
       "path": "prefabs/warder.json"
+    },
+    "warder_post": {
+      "path": "prefabs/warder_post.json"
     }
   },
   "data": {
@@ -434,6 +437,9 @@
       },
       "smouldering": {
         "path": "data/effects/smouldering.json"
+      },
+      "routed": {
+        "path": "data/effects/routed.json"
       }
     },
     "curves": {
@@ -567,6 +573,9 @@
       },
       "take_cover": {
         "path": "data/behaviours/take_cover.json"
+      },
+      "fall_back": {
+        "path": "data/behaviours/fall_back.json"
       }
     },
     "minds": {
