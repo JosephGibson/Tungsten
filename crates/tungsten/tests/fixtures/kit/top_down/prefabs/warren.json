@@ -1,0 +1,27 @@
+{
+  "tag": "warren",
+  "components": {
+    "waves": {
+      "waves": [
+        {
+          "groups": [
+            {
+              "prefab": "warren_rat",
+              "count": 3,
+              "interval": 0.25
+            }
+          ]
+        },
+        {
+          "groups": [
+            {
+              "prefab": "warren_rat",
+              "count": 2
+            }
+          ],
+          "after": 2.0
+        }
+      ]
+    }
+  }
+}

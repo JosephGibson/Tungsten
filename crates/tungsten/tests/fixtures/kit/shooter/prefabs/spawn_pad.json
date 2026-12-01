@@ -1,0 +1,8 @@
+{
+  "tag": "spawn_pad",
+  "components": {
+    "tags": [
+      "spawn.pad"
+    ]
+  }
+}

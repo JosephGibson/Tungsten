@@ -1,0 +1,87 @@
+{
+  "tag": "vault",
+  "components": {
+    "rigid_body": {
+      "kind": "sensor",
+      "shape": {
+        "kind": "aabb",
+        "half_extents": [
+          48,
+          48
+        ]
+      }
+    },
+    "zone": {
+      "filter": {
+        "all": [
+          "team.player"
+        ]
+      }
+    },
+    "waves": {
+      "start": "cue",
+      "at": {
+        "all": [
+          "spawn.pad"
+        ]
+      },
+      "rest": 0.5,
+      "waves": [
+        {
+          "groups": [
+            {
+              "prefab": "vault_drone",
+              "count": 2
+            }
+          ]
+        },
+        {
+          "groups": [
+            {
+              "prefab": "vault_drone",
+              "count": 3,
+              "interval": 0.25
+            }
+          ]
+        },
+        {
+          "groups": [
+            {
+              "prefab": "vault_drone",
+              "count": 2
+            },
+            {
+              "prefab": "vault_drone",
+              "delay": 0.5
+            }
+          ]
+        }
+      ]
+    },
+    "cues": {
+      "zone_entered": [
+        {
+          "waves": "start"
+        },
+        {
+          "flag": {
+            "name": "vault.locked",
+            "target": "game"
+          }
+        }
+      ],
+      "waves_cleared": [
+        {
+          "flag": {
+            "name": "vault.locked",
+            "set": false,
+            "target": "game"
+          }
+        },
+        {
+          "despawn": {}
+        }
+      ]
+    }
+  }
+}

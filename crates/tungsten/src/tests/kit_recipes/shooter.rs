@@ -19,7 +19,9 @@
 //! each turned by its draw, and its recoil's kick; the pulse carbine's
 //! three-run burst, its bloom, kick and reload, and the minigun's
 //! spin-up; the ricochet round, chaining through three drones and
-//! sparing the fourth; the heavy round, whose hit stops a plated drone.
+//! sparing the fourth; the heavy round, whose hit stops a plated drone;
+//! the vault, whose zone locks its door and runs three waves from its pads
+//! in turn, the door opening once they clear.
 
 use glam::Vec2;
 use tungsten_core::RigidBody;
@@ -2956,5 +2958,85 @@ fn a_heavy_round_stops_a_plated_drone_and_its_window_keeps_its_length() {
             twin_closed + 1 >= frames_for(0.25, dt),
             "dt {dt}: the twin's whole window, {twin_closed}"
         );
+    }
+}
+
+/// 8.2's third plan: the player in the vault's zone starts its waves and
+/// sets the game's `vault.locked`, which shuts the blast door; three waves
+/// of drones come from the two pads in turn, each half a second after the
+/// last is gone; `waves_cleared` clears the flag, the door opens, and the
+/// vault's zone goes.
+#[test]
+fn a_vault_locks_runs_three_waves_and_opens_on_waves_cleared() {
+    use super::teleport;
+    use crate::kit::{Condition, Door, Flags};
+    use tungsten_core::physics::{Collider, RigidBodyBundle};
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let pads = [
+            spawn(&mut harness, "spawn_pad", [400.0, 100.0]),
+            spawn(&mut harness, "spawn_pad", [500.0, 100.0]),
+        ]
+        .map(|pad| point_of(&harness, pad));
+        let vault = spawn(&mut harness, "vault", [300.0, 300.0]);
+        // The blast door, here shut while the game's `vault.locked` is set.
+        let door = spawn(&mut harness, "blast_door", [600.0, 268.0]);
+        harness.world_mut().insert(
+            door,
+            Door::new(Condition::not(Condition::flag("vault.locked").for_game())),
+        );
+        let player = harness
+            .world_mut()
+            .spawn_with((Tags::new(["team.player"]),));
+        harness.world_mut().insert_bundle(
+            player,
+            RigidBodyBundle::kinematic(
+                Position(Vec2::new(100.0, 300.0)),
+                Collider::aabb(Vec2::splat(8.0)),
+            ),
+        );
+        let open = |harness: &Harness| harness.world().get::<Door>(door).unwrap().is_open();
+        let locked = |harness: &Harness| harness.world().resource::<Flags>().has("vault.locked");
+        harness.step(frames_for(0.5, dt));
+        assert!(tagged(&harness, "vault_drone").is_empty(), "dt {dt}");
+        assert!(open(&harness) && !locked(&harness), "dt {dt}");
+
+        teleport(&mut harness, player, Vec2::new(300.0, 300.0));
+        // The player kills each drone the frame it is seen; the door stays
+        // shut while any lives.
+        let mut at_pads = [0; 2];
+        for _ in 0..frames_for(4.0, dt) {
+            harness.step(1);
+            for drone in tagged(&harness, "vault_drone") {
+                if harness.world().get::<Health>(drone).unwrap().is_dead() {
+                    continue;
+                }
+                assert!(!open(&harness) && locked(&harness), "dt {dt}: locked");
+                let at = point_of(&harness, drone);
+                let pad = pads.iter().position(|&pad| pad == at);
+                at_pads[pad.unwrap_or_else(|| panic!("dt {dt}: off the pads at {at}"))] += 1;
+                assert_eq!(damage(harness.world_mut(), drone, 100.0), Hit::Killed);
+            }
+        }
+        assert_eq!(at_pads, [4, 4], "dt {dt}: eight drones, the pads in turn");
+        let started = traced_steps(&harness, vault, "wave_started");
+        let cleared = traced_steps(&harness, vault, "wave_cleared");
+        assert_eq!((started.len(), cleared.len()), (3, 3), "dt {dt}");
+        // Each wave half a second, thirty fixed steps, after the last's
+        // clear.
+        for k in 0..2 {
+            assert_eq!(
+                started[k + 1] - cleared[k],
+                30,
+                "dt {dt}: {started:?} {cleared:?}"
+            );
+        }
+        assert_eq!(
+            traced_steps(&harness, vault, "waves_cleared"),
+            [cleared[2]],
+            "dt {dt}"
+        );
+        assert!(open(&harness) && !locked(&harness), "dt {dt}: open again");
+        assert!(!harness.world().is_alive(vault), "dt {dt}: its zone gone");
     }
 }

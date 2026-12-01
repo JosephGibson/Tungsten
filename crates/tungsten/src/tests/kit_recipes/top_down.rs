@@ -44,7 +44,8 @@
 //! to it and handed back to the porter by its rig's blend.
 //! 8.2's third plan: a ring turret's twelve shards, each ring turned by
 //! its spin, and a skitter firing three away from the nearer stalker;
-//! the charge bow's three levels, by the seconds held.
+//! the charge bow's three levels, by the seconds held; a warren whose timed
+//! second wave comes while its first still lives.
 
 use glam::Vec2;
 use tungsten_core::physics::{Collider, Position, PrevPosition, RigidBodyBundle, Velocity};
@@ -4827,6 +4828,60 @@ fn the_charge_bow_fires_the_level_its_hold_reached() {
             volleys,
             [vec![], vec![300.0], vec![500.0], vec![700.0, 700.0, 700.0]],
             "dt {dt}"
+        );
+    }
+}
+
+/// 8.2's third plan: the warren's first wave, three rats a quarter second
+/// apart, still lives when its second comes, timed two seconds from the
+/// first's start; `waves_cleared` waits for both to clear, the second
+/// first, and comes once.
+#[test]
+fn a_warrens_timed_wave_starts_before_the_last_is_cleared() {
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let warren = spawn(&mut harness, "warren", [200.0, 200.0]);
+        harness.step(frames_for(1.0, dt));
+        let first = tagged(&harness, "warren_rat");
+        assert_eq!(first.len(), 3, "dt {dt}");
+        harness.step(frames_for(1.5, dt));
+        let started = traced_steps(&harness, warren, "wave_started");
+        assert_eq!(started.len(), 2, "dt {dt}: {started:?}");
+        assert_eq!(
+            started[1] - started[0],
+            120,
+            "dt {dt}: two seconds of fixed steps"
+        );
+        let rats = tagged(&harness, "warren_rat");
+        assert_eq!(rats.len(), 5, "dt {dt}: the first's three still live");
+        assert!(
+            traced_steps(&harness, warren, "wave_cleared").is_empty(),
+            "dt {dt}"
+        );
+
+        for &rat in rats.iter().filter(|rat| !first.contains(rat)) {
+            assert_eq!(damage(harness.world_mut(), rat, 10.0), Hit::Killed);
+        }
+        harness.step(frames_for(0.25, dt));
+        assert_eq!(
+            traced_steps(&harness, warren, "wave_cleared").len(),
+            1,
+            "dt {dt}"
+        );
+        assert!(
+            traced_steps(&harness, warren, "waves_cleared").is_empty(),
+            "dt {dt}"
+        );
+        for &rat in &first {
+            assert_eq!(damage(harness.world_mut(), rat, 10.0), Hit::Killed);
+        }
+        harness.step(frames_for(2.0, dt));
+        let cleared = traced_steps(&harness, warren, "wave_cleared");
+        assert_eq!(cleared.len(), 2, "dt {dt}");
+        assert_eq!(
+            traced_steps(&harness, warren, "waves_cleared"),
+            [cleared[1]],
+            "dt {dt}: once, with the last to clear"
         );
     }
 }

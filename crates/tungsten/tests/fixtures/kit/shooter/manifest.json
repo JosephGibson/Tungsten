@@ -194,6 +194,15 @@
     },
     "heavy_round": {
       "path": "prefabs/heavy_round.json"
+    },
+    "vault": {
+      "path": "prefabs/vault.json"
+    },
+    "spawn_pad": {
+      "path": "prefabs/spawn_pad.json"
+    },
+    "vault_drone": {
+      "path": "prefabs/vault_drone.json"
     }
   },
   "data": {
@@ -206,6 +215,9 @@
       },
       "minds": {
         "path": "data/mind_tags.json"
+      },
+      "waves": {
+        "path": "data/wave_tags.json"
       }
     },
     "cue_rules": {

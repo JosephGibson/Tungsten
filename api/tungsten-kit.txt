@@ -1253,6 +1253,7 @@ pub fn tungsten_kit::CueAction::shake(f32) -> Self
 pub fn tungsten_kit::CueAction::shop(impl core::convert::Into<alloc::string::String>) -> Self
 pub fn tungsten_kit::CueAction::sound(impl core::convert::Into<alloc::string::String>) -> Self
 pub fn tungsten_kit::CueAction::squash(tungsten_core::components::SquashTrigger) -> Self
+pub fn tungsten_kit::CueAction::start_waves() -> Self
 pub fn tungsten_kit::CueAction::stop_loop(impl core::convert::Into<alloc::string::String>) -> Self
 pub fn tungsten_kit::CueAction::take(impl core::convert::Into<alloc::string::String>, u32) -> Self
 pub fn tungsten_kit::CueAction::travel(impl core::convert::Into<alloc::string::String>) -> Self
@@ -4514,6 +4515,47 @@ impl core::marker::Unpin for tungsten_kit::WallContact
 impl core::marker::UnsafeUnpin for tungsten_kit::WallContact
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::WallContact
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::WallContact
+pub struct tungsten_kit::prelude::Waves
+impl tungsten_kit::Waves
+pub fn tungsten_kit::Waves::alive(&self) -> u32
+pub fn tungsten_kit::Waves::is_cleared(&self) -> bool
+pub fn tungsten_kit::Waves::is_started(&self) -> bool
+pub fn tungsten_kit::Waves::wave(&self) -> usize
+pub fn tungsten_kit::Waves::wave_count(&self) -> usize
+impl core::clone::Clone for tungsten_kit::Waves
+pub fn tungsten_kit::Waves::clone(&self) -> tungsten_kit::Waves
+impl core::fmt::Debug for tungsten_kit::Waves
+pub fn tungsten_kit::Waves::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl serde_core::ser::Serialize for tungsten_kit::Waves
+pub fn tungsten_kit::Waves::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl tungsten_core::inspect::Inspectable for tungsten_kit::Waves
+pub fn tungsten_kit::Waves::inspect_rows(&self) -> alloc::vec::Vec<(&'static str, alloc::string::String)>
+impl<'de> serde_core::de::Deserialize<'de> for tungsten_kit::Waves
+pub fn tungsten_kit::Waves::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
+impl core::marker::Freeze for tungsten_kit::Waves
+impl core::marker::Send for tungsten_kit::Waves
+impl core::marker::Sync for tungsten_kit::Waves
+impl core::marker::Unpin for tungsten_kit::Waves
+impl core::marker::UnsafeUnpin for tungsten_kit::Waves
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::Waves
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::Waves
+pub struct tungsten_kit::prelude::WavesPlugin
+impl core::clone::Clone for tungsten_kit::WavesPlugin
+pub fn tungsten_kit::WavesPlugin::clone(&self) -> tungsten_kit::WavesPlugin
+impl core::default::Default for tungsten_kit::WavesPlugin
+pub fn tungsten_kit::WavesPlugin::default() -> tungsten_kit::WavesPlugin
+impl core::fmt::Debug for tungsten_kit::WavesPlugin
+pub fn tungsten_kit::WavesPlugin::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for tungsten_kit::WavesPlugin
+impl tungsten_core::schedule::Plugin for tungsten_kit::WavesPlugin
+pub fn tungsten_kit::WavesPlugin::build(&self, &mut tungsten_core::schedule::Schedule, &mut tungsten_core::ecs::world::World)
+impl core::marker::Freeze for tungsten_kit::WavesPlugin
+impl core::marker::Send for tungsten_kit::WavesPlugin
+impl core::marker::Sync for tungsten_kit::WavesPlugin
+impl core::marker::Unpin for tungsten_kit::WavesPlugin
+impl core::marker::UnsafeUnpin for tungsten_kit::WavesPlugin
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::WavesPlugin
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::WavesPlugin
 pub struct tungsten_kit::prelude::WeightedTable
 impl tungsten_kit::WeightedTable
 pub fn tungsten_kit::WeightedTable::draw(&self, &mut tungsten_kit::KitRng) -> core::option::Option<&str>
@@ -4712,6 +4754,7 @@ pub fn tungsten_kit::prelude::knock_back(&mut tungsten_core::ecs::world::World, 
 pub fn tungsten_kit::prelude::navigate(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, tungsten_kit::NavGoal) -> bool
 pub fn tungsten_kit::prelude::release(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, glam::f32::vec2::Vec2) -> core::option::Option<tungsten_core::ecs::entity::Entity>
 pub fn tungsten_kit::prelude::spawn_child<B: tungsten_core::ecs::bundle::Bundle>(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, glam::f32::vec2::Vec2, B) -> tungsten_core::ecs::entity::Entity
+pub fn tungsten_kit::prelude::start_waves(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity) -> bool
 pub fn tungsten_kit::prelude::steered_direction(&tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, f32) -> core::option::Option<glam::f32::vec2::Vec2>
 pub fn tungsten_kit::prelude::stimulate(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, &str, f32, core::option::Option<tungsten_core::ecs::entity::Entity>) -> bool
 pub fn tungsten_kit::prelude::stopped(&tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity) -> bool
@@ -7692,6 +7735,7 @@ pub fn tungsten_kit::CueAction::shake(f32) -> Self
 pub fn tungsten_kit::CueAction::shop(impl core::convert::Into<alloc::string::String>) -> Self
 pub fn tungsten_kit::CueAction::sound(impl core::convert::Into<alloc::string::String>) -> Self
 pub fn tungsten_kit::CueAction::squash(tungsten_core::components::SquashTrigger) -> Self
+pub fn tungsten_kit::CueAction::start_waves() -> Self
 pub fn tungsten_kit::CueAction::stop_loop(impl core::convert::Into<alloc::string::String>) -> Self
 pub fn tungsten_kit::CueAction::take(impl core::convert::Into<alloc::string::String>, u32) -> Self
 pub fn tungsten_kit::CueAction::travel(impl core::convert::Into<alloc::string::String>) -> Self
@@ -12887,6 +12931,47 @@ impl core::marker::Unpin for tungsten_kit::WallContact
 impl core::marker::UnsafeUnpin for tungsten_kit::WallContact
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::WallContact
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::WallContact
+pub struct tungsten_kit::Waves
+impl tungsten_kit::Waves
+pub fn tungsten_kit::Waves::alive(&self) -> u32
+pub fn tungsten_kit::Waves::is_cleared(&self) -> bool
+pub fn tungsten_kit::Waves::is_started(&self) -> bool
+pub fn tungsten_kit::Waves::wave(&self) -> usize
+pub fn tungsten_kit::Waves::wave_count(&self) -> usize
+impl core::clone::Clone for tungsten_kit::Waves
+pub fn tungsten_kit::Waves::clone(&self) -> tungsten_kit::Waves
+impl core::fmt::Debug for tungsten_kit::Waves
+pub fn tungsten_kit::Waves::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl serde_core::ser::Serialize for tungsten_kit::Waves
+pub fn tungsten_kit::Waves::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl tungsten_core::inspect::Inspectable for tungsten_kit::Waves
+pub fn tungsten_kit::Waves::inspect_rows(&self) -> alloc::vec::Vec<(&'static str, alloc::string::String)>
+impl<'de> serde_core::de::Deserialize<'de> for tungsten_kit::Waves
+pub fn tungsten_kit::Waves::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
+impl core::marker::Freeze for tungsten_kit::Waves
+impl core::marker::Send for tungsten_kit::Waves
+impl core::marker::Sync for tungsten_kit::Waves
+impl core::marker::Unpin for tungsten_kit::Waves
+impl core::marker::UnsafeUnpin for tungsten_kit::Waves
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::Waves
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::Waves
+pub struct tungsten_kit::WavesPlugin
+impl core::clone::Clone for tungsten_kit::WavesPlugin
+pub fn tungsten_kit::WavesPlugin::clone(&self) -> tungsten_kit::WavesPlugin
+impl core::default::Default for tungsten_kit::WavesPlugin
+pub fn tungsten_kit::WavesPlugin::default() -> tungsten_kit::WavesPlugin
+impl core::fmt::Debug for tungsten_kit::WavesPlugin
+pub fn tungsten_kit::WavesPlugin::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for tungsten_kit::WavesPlugin
+impl tungsten_core::schedule::Plugin for tungsten_kit::WavesPlugin
+pub fn tungsten_kit::WavesPlugin::build(&self, &mut tungsten_core::schedule::Schedule, &mut tungsten_core::ecs::world::World)
+impl core::marker::Freeze for tungsten_kit::WavesPlugin
+impl core::marker::Send for tungsten_kit::WavesPlugin
+impl core::marker::Sync for tungsten_kit::WavesPlugin
+impl core::marker::Unpin for tungsten_kit::WavesPlugin
+impl core::marker::UnsafeUnpin for tungsten_kit::WavesPlugin
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::WavesPlugin
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::WavesPlugin
 pub struct tungsten_kit::Weapon
 impl tungsten_kit::Weapon
 pub fn tungsten_kit::Weapon::bloom(&self) -> core::option::Option<(f32, f32, f32)>
@@ -13268,6 +13353,7 @@ pub const tungsten_kit::TRANSFORM_PROPAGATE: &str
 pub const tungsten_kit::TRANSFORM_PROPAGATE_LATE: &str
 pub const tungsten_kit::UNSAVED_COMPONENTS: &[(&str, &str)]
 pub const tungsten_kit::WALKER: &str
+pub const tungsten_kit::WAVES: &str
 pub const tungsten_kit::WRAP: &str
 pub const tungsten_kit::ZONE_TICK: &str
 pub fn tungsten_kit::add_hit_prep(&mut tungsten_core::ecs::world::World, impl core::convert::Into<alloc::string::String>, tungsten_kit::HitPrep)
@@ -13328,6 +13414,7 @@ pub fn tungsten_kit::sell(&mut tungsten_core::ecs::world::World, usize, u32) -> 
 pub fn tungsten_kit::shop_stock(&tungsten_core::ecs::world::World) -> alloc::vec::Vec<(alloc::string::String, u32, core::option::Option<u32>)>
 pub fn tungsten_kit::spawn_child<B: tungsten_core::ecs::bundle::Bundle>(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, glam::f32::vec2::Vec2, B) -> tungsten_core::ecs::entity::Entity
 pub fn tungsten_kit::squad_of(&tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity) -> core::option::Option<&tungsten_kit::SquadBoard>
+pub fn tungsten_kit::start_waves(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity) -> bool
 pub fn tungsten_kit::steered_direction(&tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, f32) -> core::option::Option<glam::f32::vec2::Vec2>
 pub fn tungsten_kit::step_velocity(&tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity) -> core::option::Option<glam::f32::vec2::Vec2>
 pub fn tungsten_kit::stimulate(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, &str, f32, core::option::Option<tungsten_core::ecs::entity::Entity>) -> bool

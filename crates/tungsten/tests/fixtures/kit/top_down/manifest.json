@@ -311,6 +311,12 @@
     },
     "charge_arrow": {
       "path": "prefabs/charge_arrow.json"
+    },
+    "warren": {
+      "path": "prefabs/warren.json"
+    },
+    "warren_rat": {
+      "path": "prefabs/warren_rat.json"
     }
   },
   "data": {

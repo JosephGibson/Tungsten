@@ -1,0 +1,17 @@
+{
+  "tag": "vault_drone",
+  "components": {
+    "tags": [
+      "team.enemy"
+    ],
+    "health": {
+      "max": 10,
+      "despawn_on_death": 0
+    },
+    "hurtbox": {
+      "shape": {
+        "circle": 8
+      }
+    }
+  }
+}

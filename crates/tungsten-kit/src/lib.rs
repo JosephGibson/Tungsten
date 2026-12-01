@@ -180,7 +180,10 @@
 //!   [`DespawnOutside`] and [`DespawnOutsidePlugin`]: one despawned once it
 //!   leaves a world-space box or the camera's view. [`Spawner`] and
 //!   [`SpawnerPlugin`]: a prefab spawned at an entity's position once per
-//!   interval of game time. [`Cooldown`], [`CooldownElapsed`] and
+//!   interval of game time. [`Waves`], [`start_waves`] and [`WavesPlugin`]:
+//!   a schedule of waves, each wave's groups spawned at points in turn, the
+//!   next starting after the last clears and rests or at its own time.
+//!   [`Cooldown`], [`CooldownElapsed`] and
 //!   [`CooldownPlugin`]: a repeating countdown with an optional jitter.
 //!   [`SpawnChildren`] and [`SpawnChildrenPlugin`]: prefabs spawned once
 //!   as an entity's children. [`KIT_DESPAWN`]: the kit's end-of-step
@@ -452,6 +455,7 @@ pub use lifecycle::hit_stop::{
 };
 pub use lifecycle::lifetime::{LIFETIME_TICK, Lifetime, LifetimePlugin};
 pub use lifecycle::spawner::{SPAWNER_TICK, Spawner, SpawnerPlugin};
+pub use lifecycle::waves::{WAVES, Waves, WavesPlugin, start_waves};
 pub use motion::carry::{Hold, carried_by, carrier_of, carry, release};
 pub use motion::drive::centre_of;
 pub use motion::follow::{FOLLOW, Follow, FollowPlugin};
@@ -564,11 +568,11 @@ pub mod prelude {
         Stats, StatsPlugin, StayInView, StayInViewPlugin, Steering, SteeringPlugin, Struck,
         TagFilter, TagLook, Tags, TagsPlugin, Target, TopDownMover, TopDownMoverPlugin, TraceEntry,
         TraceKind, Trigger, TriggerEntered, TriggerZone, Used, Walker, WalkerPlugin, WallContact,
-        WeightedTable, WorldBounds, WorldCue, Wrap, WrapPlugin, Zone, ZoneEntered, ZonePlugin,
-        burst, carried_by, carrier_of, carry, cursor_to_world, damage, despawn_recursive,
-        end_effect, ensure_phases, face_toward, find_path, float_label, heal, hit_stop, kill,
-        knock_back, navigate, release, spawn_child, steered_direction, stimulate, stopped,
-        use_ability,
+        Waves, WavesPlugin, WeightedTable, WorldBounds, WorldCue, Wrap, WrapPlugin, Zone,
+        ZoneEntered, ZonePlugin, burst, carried_by, carrier_of, carry, cursor_to_world, damage,
+        despawn_recursive, end_effect, ensure_phases, face_toward, find_path, float_label, heal,
+        hit_stop, kill, knock_back, navigate, release, spawn_child, start_waves, steered_direction,
+        stimulate, stopped, use_ability,
     };
 }
 

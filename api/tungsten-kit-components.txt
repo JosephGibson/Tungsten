@@ -123,6 +123,9 @@ component cues: The entity's reactions: for each event about it, actions run in 
   field interacted: list of shape cue_action = [] — the actions for this kit event; a game's `CuesOnEvent` names more
   field spotted: list of shape cue_action = [] — the actions for this kit event; a game's `CuesOnEvent` names more
   field heard: list of shape cue_action = [] — the actions for this kit event; a game's `CuesOnEvent` names more
+  field wave_started: list of shape cue_action = [] — the actions for this kit event; a game's `CuesOnEvent` names more
+  field wave_cleared: list of shape cue_action = [] — the actions for this kit event; a game's `CuesOnEvent` names more
+  field waves_cleared: list of shape cue_action = [] — the actions for this kit event; a game's `CuesOnEvent` names more
   events: ShakeEvent, SquashEvent
   genres: platformer, top_down, rpg, shooter
   sample: {}
@@ -480,6 +483,13 @@ component walker: Walks its `platformer_controller` by what its casts find ahead
   field on: bool = true — whether it walks; off, it writes a stop once and nothing more
   genres: platformer, shooter
   sample: { "heading": "left", "hop": { "rise": 600, "clear": 24 } }
+component waves: A schedule of waves: each wave's groups spawn their prefabs at the points `at` passes, in turn; a wave clears once its members are gone, and the next starts `rest` after the last clears or at its own `after`; unsaved, a restore starts it over.
+  field start: one of spawn | cue = "spawn" — `spawn` starts the first wave at once; `cue` at the step after a `{ "waves": "start" }` cue action
+  field at: tag filter = null — the points members spawn at, by their tags, in entity order and in turn; the entity's own point when left out or when none passes
+  field rest: f32 (>= 0) = 1.0 — seconds from the last wave's clear to the next wave's start
+  field waves: list of shape spawn_wave — the waves in order, at least one; `wave_started` and `wave_cleared` carry a wave's number from 1, and `waves_cleared` comes once every wave has cleared
+  genres: top_down, shooter
+  sample: { "waves": [{ "groups": [{ "prefab": "slime", "count": 3, "interval": 0.5 }] }] }
 component wrap: Brings the entity back in from the far side once its box leaves an area; exactly one of `region` and `view`.
   field region: [[min_x, min_y], [max_x, max_y]] = null — the closed box, in world pixels
   field view: f32 (>= 0) = null — the margin outside the last frame's camera view, without its shake
@@ -490,7 +500,7 @@ component wrap: Brings the entity back in from the far side once its box leaves 
 component zone: A sensor entered by the entities whose tags pass its filter.
   field filter: tag filter = {} — what enters; the load checks its tags
   events: ZoneEntered
-  genres: platformer, top_down, rpg
+  genres: platformer, top_down, rpg, shooter
   sample: {}
 shape ability: What an entity can do: fired by a trigger, at a cost, with a cooldown and charges, at a target.
   field trigger: shape ability_trigger = { "manual": {} } — what fires it
@@ -810,6 +820,7 @@ shape cue_action: One reaction to an event.
   field cutscene: text — a `cutscenes` ID started with the subject and the other; while one runs, a travel waits or a room change loads, a traced skip
   field noise: shape noise_action — a noise at the subject's centre, made by it, heard at the perceivers' next pass; in a world cue at its point, made by none
   field hit_stop: shape hit_stop_action — the subject's or the other's own time stopped from the next step while the World runs on; a number alone reads as `{ "seconds": .. }`
+  field waves: one of start — the subject's `waves` started, its first wave at the waves' next run; one started or finished ignores it, a traced skip; never in a world cue
   sample: { "despawn": {} }
 shape cue_amount: A rule's range over an occurrence's amount, each end inclusive and optional.
   field min: f32 = null — the least amount that passes
@@ -1448,6 +1459,10 @@ shape spawn_payload: A prefab spawned from the entity at its point.
   field centred: bool = false — the prefab's centre, its `rigid_body`'s offset, else a bodiless one's hurtbox, hitbox, pickup or projectile shape offset, else its sprite's drawn centre, on the entity's centre plus the offset, rather than its point on the entity's point
   field lob: shape lob = null — in place of a `speed`: the launch that lands it on the aim's point, a `nearest` or `random` target's (its centre when centred), else the entity's `aim` point; a use with none is refused before anything is spent
   sample: { "prefab": "bolt" }
+shape spawn_wave: A wave: its groups, which count from its start.
+  field groups: list of shape wave_group — at least one
+  field after: f32 (> 0) = null — seconds from the last wave's start at which it starts if the last's clear and rest have not started it first, so it may overlap the last; never on the first wave
+  sample: { "groups": [{ "prefab": "slime" }], "after": 20 }
 shape speaker: Who speaks: a `speakers` entry.
   field name: text — the name shown
   field portrait: a sprite ID, or { mood: sprite ID } = null — the sprite a line in each mood shows, `neutral` for a line naming none; the load checks each
@@ -1566,6 +1581,12 @@ shape wave: A rotation or scale channel: amplitude · sin(2π(t / period + phase
   field amplitude: f32 — the peak: radians for `rotation`, a fraction in [0, 1) of the base for `scale`
   field period: f32 (> 0) — seconds of game time a swing takes
   sample: { "amplitude": 0.3, "period": 0.8 }
+shape wave_group: A wave's group: a prefab spawned `count` times, one each `interval` after its `delay`.
+  field prefab: prefab ID — what it spawns; the load checks the ID
+  field count: u32 (>= 1, <= 256) = 1 — how many members it spawns
+  field interval: f32 (>= 0) = 0.0 — seconds between its members; 0 spawns them together
+  field delay: f32 (>= 0) = 0.0 — seconds from the wave's start to its first member
+  sample: { "prefab": "slime", "count": 3, "interval": 0.5 }
 shape weapon_block: A base's weapon block: its damage parts, use time and crit chance.
   field damage: damage type → [min, max] — 1 to 8 parts, each a known damage type's range with 0 <= min <= max
   field use_time: f32 (> 0) — seconds a use takes

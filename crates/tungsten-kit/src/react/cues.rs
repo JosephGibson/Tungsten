@@ -40,6 +40,7 @@ use crate::lifecycle::cap::admit;
 use crate::lifecycle::cooldown::CooldownElapsed;
 use crate::lifecycle::ended::{Despawning, mark_despawning};
 use crate::lifecycle::hit_stop::{HitStops, hit_stop};
+use crate::lifecycle::waves::start_waves;
 use crate::motion::drive::{centre_of, prefab_centre};
 use crate::overlap::hit::{Struck, optional_offset};
 use crate::overlap::interact::Interacted;
@@ -101,6 +102,9 @@ pub(crate) const SPOTTED: &str = "spotted";
 pub(crate) const HEARD: &str = "heard";
 pub(crate) const DEPARTED: &str = "departed";
 pub(crate) const INTERACTED: &str = "interacted";
+pub(crate) const WAVE_STARTED: &str = "wave_started";
+pub(crate) const WAVE_CLEARED: &str = "wave_cleared";
+pub(crate) const WAVES_CLEARED: &str = "waves_cleared";
 /// A [`WorldCue`]'s occurrence: no subject, so no entity or rule names it.
 const WORLD_CUE: &str = "world_cue";
 /// The cue events about an ability, whose occurrences carry its name.
@@ -111,7 +115,7 @@ const ABILITY_EVENTS: [&str; 5] = [
     ABILITY_HELD,
     ABILITY_RELEASED,
 ];
-const KIT_EVENTS: [&str; 28] = [
+const KIT_EVENTS: [&str; 31] = [
     DAMAGED_PART,
     IMMUNE_PART,
     DAMAGED,
@@ -140,6 +144,9 @@ const KIT_EVENTS: [&str; 28] = [
     INTERACTED,
     SPOTTED,
     HEARD,
+    WAVE_STARTED,
+    WAVE_CLEARED,
+    WAVES_CLEARED,
 ];
 
 /// The squash triggers' data names, as a scene's `squash_stretch` writes
@@ -184,8 +191,10 @@ fn valid_event(name: &str) -> bool {
 /// point) and `heard` (a noise heard, its source the other while it
 /// lives, at the noise's point), an
 /// [`Interactable`](crate::Interactable)'s `interacted` (the interactor the
-/// other, at the interactable's centre), and each name a game's
-/// [`CuesOnEvent`] registers.
+/// other, at the interactable's centre), a [`Waves`](crate::Waves)'
+/// `wave_started` and `wave_cleared` (the wave's number from 1 the amount)
+/// and `waves_cleared` (once every wave has cleared), each at its point,
+/// and each name a game's [`CuesOnEvent`] registers.
 ///
 /// Scene name `cues`:
 /// `{ "damaged": [{ "flash": {} }], "killed": [{ "prefab": "puff" }, { "despawn": {} }] }`;
@@ -305,7 +314,7 @@ impl Cues {
 
 /// One reaction to an event: spawn a prefab, roll a loot table, change a
 /// counter or a flag, despawn, apply an effect, use, refill or reload an ability,
-/// stop an entity's own time,
+/// stop an entity's own time, start a schedule of waves,
 /// or present (a sound, a shake, a squash, a flash, a label, a clip, a
 /// camera rig raised or released).
 /// `counter`, `flag`, `despawn`, `effect`, `ability` and `hit_stop` act on the event's
@@ -338,6 +347,7 @@ impl Cues {
 /// | camera | `{ "camera": { "raise": "vista.cliff" } }`, or `"release"`: every camera rig whose [`CameraRigId`](crate::CameraRigId) is the name raised, the latest raised winning a tie, or lowered |
 /// | noise | `{ "noise": { "radius": 240 } }`, a noise at the subject's centre, made by it, which every perceiver with hearing within reach hears at its next pass ([`make_noise`](crate::make_noise)); in a world cue at its point, made by none |
 /// | hit_stop | `{ "hit_stop": 0.06 }`, the subject's own time stopped from the next step for the seconds while the World runs on ([`hit_stop`](crate::hit_stop)), or `{ "hit_stop": { "seconds": 0.06, "target": "other" } }` the other's |
+/// | waves | `{ "waves": "start" }`, the subject's [`Waves`](crate::Waves) started, its first wave at the waves' next run ([`start_waves`](crate::start_waves)); a schedule started or finished ignores it, a traced skip |
 ///
 /// # Examples
 ///
@@ -481,6 +491,8 @@ pub(crate) enum ActionKind {
         seconds: f32,
         target: Target,
     },
+    /// The subject's schedule of waves started (8.2's third plan).
+    Waves,
 }
 
 /// A counter action's change.
@@ -929,6 +941,14 @@ impl CueAction {
             seconds,
             target: Target::Subject,
         })
+    }
+
+    /// Starts the subject's [`Waves`](crate::Waves), its first wave at the
+    /// waves' next run ([`start_waves`](crate::start_waves)); a schedule
+    /// started or finished ignores it. Data form `{ "waves": "start" }`.
+    #[must_use]
+    pub fn start_waves() -> Self {
+        Self::of(ActionKind::Waves)
     }
 
     /// Adds `trauma` to the camera's shake.
@@ -1602,6 +1622,7 @@ impl CueAction {
             ActionKind::Cutscene(_) => "cutscene",
             ActionKind::Noise { .. } => "noise",
             ActionKind::HitStop { .. } => "hit_stop",
+            ActionKind::Waves => "waves",
         }
     }
 }
@@ -1663,6 +1684,14 @@ pub(crate) enum CueActionDef {
     Cutscene(String),
     Noise(NoiseDef),
     HitStop(HitStopDef),
+    Waves(WavesActionDef),
+}
+
+/// A `waves` action as data writes it: its one op.
+#[derive(Clone, Copy, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum WavesActionDef {
+    Start,
 }
 
 /// A `hit_stop` action as data writes it: the seconds alone, or an object
@@ -2427,6 +2456,7 @@ impl TryFrom<CueActionDef> for CueAction {
                 seconds: stop.seconds,
                 target: stop.target.into(),
             },
+            CueActionDef::Waves(WavesActionDef::Start) => ActionKind::Waves,
         };
         Ok(Self { kind })
     }
@@ -2547,6 +2577,7 @@ impl From<CueAction> for CueActionDef {
                     target: target.into(),
                 }))
             }
+            ActionKind::Waves => CueActionDef::Waves(WavesActionDef::Start),
         }
     }
 }
@@ -2971,6 +3002,9 @@ impl Default for CueEventNames {
                 (INTERACTED, false, true, false),
                 (SPOTTED, false, true, false),
                 (HEARD, false, true, false),
+                (WAVE_STARTED, true, false, false),
+                (WAVE_CLEARED, true, false, false),
+                (WAVES_CLEARED, false, false, false),
             ]
             .into_iter()
             .map(|(name, amount, other, kinds)| EventInfo {
@@ -2990,8 +3024,9 @@ impl CueEventNames {
     }
 }
 
-/// One of a platformer controller's cue events, as its system pushes it:
-/// the event, the controller's entity, its feet and the amount.
+/// One of a platformer controller's cue events, as its system pushes it,
+/// or one of a schedule of waves': the event, the entity, its feet or its
+/// point and the amount.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct ControllerCue {
     pub(crate) event: &'static str,
@@ -3000,9 +3035,10 @@ pub(crate) struct ControllerCue {
     pub(crate) amount: Option<f32>,
 }
 
-/// The step's controller cue events, a World resource [`CuesPlugin`]
-/// inserts with its capacity reserved, which the cue system drains each
-/// step: no event queue, so a controller's jumps send no event.
+/// The step's controller and waves cue events, a World resource
+/// [`CuesPlugin`] inserts with its capacity reserved, which the cue system
+/// drains each step: no event queue, so a controller's jumps and the
+/// waves' starts and clears send no event.
 #[derive(Debug)]
 pub(crate) struct ControllerCues(pub(crate) Vec<ControllerCue>);
 
@@ -4163,6 +4199,7 @@ fn needs_subject(action: &CueAction) -> bool {
                 target: Target::Subject,
                 ..
             }
+            | ActionKind::Waves
             | ActionKind::Squash(_)
             | ActionKind::Flash
             | ActionKind::Clip(_)
@@ -4180,7 +4217,7 @@ fn needs_subject(action: &CueAction) -> bool {
 
 /// Whether a cutscene's skip runs `action` (8.1's third plan): a state
 /// action, `flag`, `counter`, `quest`, `give`, `take`, `effect`, `prefab`,
-/// `roll` or `despawn`; the presentation (`sound`, `say`, `shake`,
+/// `roll`, `despawn` or `waves`; the presentation (`sound`, `say`, `shake`,
 /// `burst`, `flash`, `squash`, `clip`, `camera`) and the rest it drops.
 pub(crate) fn changes_state(action: &CueAction) -> bool {
     matches!(
@@ -4194,6 +4231,7 @@ pub(crate) fn changes_state(action: &CueAction) -> bool {
             | ActionKind::Prefab { .. }
             | ActionKind::Roll { .. }
             | ActionKind::Despawn(_)
+            | ActionKind::Waves
     )
 }
 
@@ -4280,8 +4318,9 @@ fn event_info(world: &World, field: &str, name: &str) -> Result<EventInfo, Missi
 /// [`AbilityUsed`](crate::AbilityUsed) (`ability_used`),
 /// [`LevelUp`](crate::LevelUp) (`level_up`), then the
 /// [`PlatformerController`](crate::PlatformerController)s' `jumped`,
-/// `air_jumped`, `jump_refused` and `landed` from a list the controller's
-/// system fills, no event queue, then the abilities' `ability_refused`,
+/// `air_jumped`, `jump_refused` and `landed` and the waves' `wave_started`,
+/// `wave_cleared` and `waves_cleared` from a list the controllers' and the
+/// waves' systems fill, no event queue, then the abilities' `ability_refused`,
 /// `ability_ready`, `ability_held` and `ability_released`, the caps'
 /// `culled`, the paths' `arrived` and `departed` and the navigators'
 /// `arrived` from a list they fill, then the perceivers' `spotted` (the
@@ -4548,6 +4587,8 @@ const NO_AMOUNT: &str = "the event has no amount";
 const NO_COMMANDS: &str = "the World has no CommandBuffer";
 const NO_QUEUE: &str = "the World has no queue for it";
 const NO_HIT_STOPS: &str = "the World has no HitStops";
+/// Why a `waves` action started nothing (8.2's third plan).
+const NO_WAVES: &str = "the subject has no waves, or they started or finished";
 const NO_SOUND: &str = "the World has no sound or audio for it";
 const TOO_SOON: &str = "the sound played within its min_interval";
 const UNHEARD: &str = "the cue's position is past the listener's hearing";
@@ -5257,6 +5298,11 @@ impl Reactor {
                     return skip(world, NO_HIT_STOPS);
                 }
                 hit_stop(world, entity, *seconds);
+            }
+            ActionKind::Waves => {
+                if !start_waves(world, subject) {
+                    return skip(world, NO_WAVES);
+                }
             }
             ActionKind::Camera { id, raise } => {
                 let rigs: Vec<Entity> = if world.has_any::<CameraRigId>() {
@@ -6288,6 +6334,11 @@ fn describe_cues(world: &mut World) {
                 "hit_stop",
                 FieldType::Shape("hit_stop_action"),
                 "the subject's or the other's own time stopped from the next step while the World runs on; a number alone reads as `{ \"seconds\": .. }`",
+            ))
+            .field(FieldDescription::new(
+                "waves",
+                FieldType::Enum(&["start"]),
+                "the subject's `waves` started, its first wave at the waves' next run; one started or finished ignores it, a traced skip; never in a world cue",
             ))
             .sample(r#"{ "despawn": {} }"#)
             .roundtrip(round_trip::<CueActionDef>),

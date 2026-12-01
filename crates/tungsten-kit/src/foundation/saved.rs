@@ -29,6 +29,9 @@ const SMART_OBJECT: &str =
 const MIND: &str = "rule data a prefab gives; a restore ends its behaviour and it chooses again";
 /// A squad member's: its id a prefab gives, its board found again.
 const SQUAD: &str = "rule data a prefab gives; a restore drops its board, found again";
+/// A schedule of waves': its waves a prefab gives, its run started over.
+const WAVES: &str =
+    "rule data a prefab gives; a restore starts its run over, its kept members in no wave";
 /// The hierarchy's: its children come back from their parent's fresh spawn.
 const HIERARCHY: &str = "the hierarchy: children come back from their parent's fresh spawn";
 
@@ -62,6 +65,7 @@ pub const UNSAVED_COMPONENTS: &[(&str, &str)] = &[
     ("speed_limit", RULE),
     ("squad", SQUAD),
     ("stay_in_view", RULE),
+    ("waves", WAVES),
     ("wrap", RULE),
     ("zone", RULE),
 ];

@@ -1,0 +1,17 @@
+{
+  "tag": "warren_rat",
+  "components": {
+    "tags": [
+      "team.enemy"
+    ],
+    "health": {
+      "max": 5,
+      "despawn_on_death": 0
+    },
+    "hurtbox": {
+      "shape": {
+        "circle": 6
+      }
+    }
+  }
+}
