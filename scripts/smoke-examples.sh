@@ -365,6 +365,15 @@ row "ledges" "$log_dir/${fixtures_pkg}-ledges.log" "$fixtures_pkg" \
   TUNGSTEN_FIXTURE=ledges TUNGSTEN_SMOKE_FRAMES=30
 end_section "Ledges passed" "Ledges failures" 1
 
+# 8.2's second plan: the `square` scene, minds choosing adverts on the
+# kit. Its 30 frames load the composed manifests, stage the scene's inline
+# data through every kind's load check, spawn the square and its sim
+# holder, and the villagers' first choices at dusk.
+begin_section "8.2 square row (pkg: $fixtures_pkg, scene=square)"
+row "square" "$log_dir/${fixtures_pkg}-square.log" "$fixtures_pkg" \
+  TUNGSTEN_FIXTURE=square TUNGSTEN_SMOKE_FRAMES=30
+end_section "Square passed" "Square failures" 1
+
 # Benchmarks: each example-02-bench row at smoke length. Default-scale rows
 # run at dev opt-level 0; the slowest, ecs at default, takes about 12 s. The
 # gpu default row also runs the per-pass timestamp queries (materials, lit

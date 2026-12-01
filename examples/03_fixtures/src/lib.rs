@@ -46,6 +46,12 @@
 //!   walker: a pacer turning at a crate and a ledge and stepping down, a
 //!   stalker hopping the crate, leaping a narrow gap and stopping at a wide
 //!   one, and the runner; no variables of its own. On the kit.
+//! - `square` ([`square`]): 8.2's second plan's sketch of smart objects,
+//!   minds and `explain`: a village square at 19:10, the tavern's hearth,
+//!   the home's stove and bed, a fire pit and a bench, six villagers
+//!   choosing among them, Tobin claustrophobic (T toggles it), the night at
+//!   22:00 (N), the player sitting on the bench (E); no variables of its
+//!   own. On the kit and the sim's set.
 //!
 //! Like `02_bench`, every scene runs from the repository root on the root
 //! `tungsten.json` and `input.json`, and composes the root manifest with
@@ -58,14 +64,14 @@ pub mod lighting;
 pub mod post;
 pub mod seams;
 pub mod sim_night;
+pub mod square;
 pub mod story;
 pub mod transition;
 pub mod ui;
 pub mod watch;
 
 /// The scenes `TUNGSTEN_FIXTURE` accepts.
-const SCENES: &str =
-    "post, transition, ui, lighting, seams, story, items, sim_night, harbour, watch, ledges";
+const SCENES: &str = "post, transition, ui, lighting, seams, story, items, sim_night, harbour, watch, ledges, square";
 
 /// Runs the scene `TUNGSTEN_FIXTURE` names, `ui` when it is unset; any other
 /// value fails with the list of scenes.
@@ -83,6 +89,7 @@ pub fn run() -> anyhow::Result<()> {
         "harbour" => harbour::run(),
         "watch" => watch::run(),
         "ledges" => ledges::run(),
+        "square" => square::run(),
         _ => anyhow::bail!("invalid TUNGSTEN_FIXTURE='{scene}': expected one of {SCENES}"),
     }
 }
