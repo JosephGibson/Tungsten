@@ -73,5 +73,24 @@
       "Bash(fd --type f . crates examples scripts)",
       "Bash(ast-grep --version)"
     ]
+  },
+  "autoCompactWindow": 400000,
+  "hooks": {
+    "PreCompact": [
+      {
+        "matcher": "",
+        "hooks": [
+          {
+            "type": "command",
+            "timeout": 30,
+            "command": "python3 -I -B \"$CLAUDE_PROJECT_DIR\"/scripts/claude/precompact.py"
+          }
+        ]
+      }
+    ]
+  },
+  "statusLine": {
+    "type": "command",
+    "command": "python3 -I -B \"$CLAUDE_PROJECT_DIR\"/scripts/claude/statusline.py"
   }
 }

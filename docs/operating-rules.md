@@ -18,6 +18,7 @@ The owner's answer of 2026-10-23: toward agile by a gradient, the 1.0 batch plan
 - The owner plays before the next thing is planned. Each playtest since 0.97 added or re-cut example stops planned before it.
 - An agent names scope creep when it sees it and proposes the smallest version. A silent "no scope creep" rule lets a task grow unseen.
 - The redo's order is intent, re-cut after each game finding. A fixed order kept Phase 7 unrevised while example 01 measured the seams.
+- Heavy work goes to a subagent that returns the conclusion: reads over about 300 lines, full test runs and audits. A dump read in the main thread is read again on every later turn (a 30k-token log costs 3,000 weighted units a turn), and long sessions, not the fixed prompt, were most of 8.15's survey's cost: cache reads were 78 % of the week's weighted cost, 58 % on turns past 300k of context. A subagent that runs tests quotes each failing test's line as the runner printed it (`test … FAILED`, `FAIL [`), so the main thread and the PreCompact hook see it; edits and the evidence stay in the main thread.
 
 ## Git
 

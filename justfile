@@ -76,7 +76,7 @@ perf-test:
 clean-target *args:
     python3 -B scripts/clean-target.py "$@"
 
-# Shell, hook and workflow lint plus smoke-script, perf-helper, repo-checker, commit-hook, release-script, status and preflight tests (no GPU).
+# Shell, hook and workflow lint plus smoke-script, perf-helper, repo-checker, commit-hook, release-script, status, preflight and Claude-hook tests (no GPU).
 script-test: perf-test
     shellcheck scripts/*.sh .githooks/commit-msg
     actionlint
@@ -89,6 +89,7 @@ script-test: perf-test
     python3 -B scripts/test-release-preflight.py
     python3 -B scripts/test-status.py
     python3 -B scripts/test-preflight.py
+    python3 -B scripts/test-claude-hooks.py
     python3 -B templates/basic/tools/sounds.py --check
     python3 -B templates/basic/tools/sprites.py --check
     python3 -B templates/basic/tools/icon.py --check

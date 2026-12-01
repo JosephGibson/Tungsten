@@ -8,6 +8,7 @@ Native Rust 2D game engine: `winit` + `wgpu` + `glam` + hand-rolled ECS + manife
 
 ## Reading
 
+- Reads over ~300 lines, full test runs and audits go to a subagent ([habits](docs/operating-rules.md#habits)).
 - Start here; open only the files the task touches. [`docs/LLM_INDEX.md`](docs/LLM_INDEX.md) maps tasks to files; open it before a broad search.
 - Rationale: matching rows in [`docs/DECISION_INDEX.md`](docs/DECISION_INDEX.md), then `rg -n 'D-0NN' DECISIONS.md`. Never read `DECISIONS.md`, `DESIGN.md` or `CHANGELOG.md` whole: `rg -n '^#' <file>`, then read one section.
 - Status: [`ROADMAP.md`](ROADMAP.md); the plan to 1.0: [the roadmap redo](docs/plans/roadmap-redo.md); how work runs: [operating rules](docs/operating-rules.md) (`D-215`). The 1.0 records and the plans archive are deleted (`D-314`); `just history <path>` reads one.
