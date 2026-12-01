@@ -172,7 +172,11 @@
 //!   hostile sighting told to each and its centre the flank's line, its
 //!   morale falling by each death and breaking once under its line.
 //! - **Lifecycle.** [`Lifetime`] and [`LifetimePlugin`]: an entity
-//!   despawned once its time on the game clock has passed.
+//!   despawned once its time on the game clock has passed. [`hit_stop`],
+//!   [`stopped`], [`HitStops`] and [`HitStopPlugin`]: an entity's own time
+//!   stopped for a few steps from the next while the World runs on, its
+//!   movement, windows and timers waiting, its intent holding with its
+//!   presses kept for its first free step, and its clips holding.
 //!   [`DespawnOutside`] and [`DespawnOutsidePlugin`]: one despawned once it
 //!   leaves a world-space box or the camera's view. [`Spawner`] and
 //!   [`SpawnerPlugin`]: a prefab spawned at an entity's position once per
@@ -442,6 +446,10 @@ pub use lifecycle::children::{SPAWN_CHILDREN, SpawnChildren, SpawnChildrenPlugin
 pub use lifecycle::cooldown::{COOLDOWN_TICK, Cooldown, CooldownElapsed, CooldownPlugin};
 pub use lifecycle::despawn::{DESPAWN_OUTSIDE, DespawnOutside, DespawnOutsidePlugin, WorldBounds};
 pub use lifecycle::ended::KIT_DESPAWN;
+pub use lifecycle::hit_stop::{
+    HIT_STOP_HOLD, HIT_STOP_PRESENT, HIT_STOP_RELEASE, HIT_STOP_TICK, HitStopPlugin, HitStops,
+    hit_stop, stopped,
+};
 pub use lifecycle::lifetime::{LIFETIME_TICK, Lifetime, LifetimePlugin};
 pub use lifecycle::spawner::{SPAWNER_TICK, Spawner, SpawnerPlugin};
 pub use motion::carry::{Hold, carried_by, carrier_of, carry, release};
@@ -542,24 +550,25 @@ pub mod prelude {
         Direction, Door, Effect, EffectApplied, EffectExpired, EffectInstance, EffectRequest,
         Effects, EffectsPlugin, Expire, Facing, FacingPlugin, Flags, Follow, FollowPlugin,
         HealRequest, Healed, Health, HealthBar, HealthBarPlugin, HealthPlugin, HierarchyPlugin,
-        Hit, HitFlash, HitPlugin, HitShape, Hitbox, Hold, Hurtbox, ImmunePart, Intent, Interaction,
-        KitDebug, KitDebugPlugin, KitPlugins, KitRng, KitTrace, Knockback, KnockbackPlugin,
-        LabelStyle, Level, LevelPlugin, LevelUp, Lifetime, LifetimePlugin, LinearMotion,
-        LinearMotionPlugin, Lob, LocalOffset, Looks, LooksPlugin, Modifier, NavBudget, NavGoal,
-        NavPlugin, Navigator, Offer, Offers, Orbit, OrbitPlugin, Oscillator, OscillatorPlugin,
-        Output, Parent, ParticleBurst, Past, PathEnd, PathFollower, PathFollowerPlugin, Payload,
-        Penetration, Phase, PickedUp, Pickup, PickupPlugin, Place, PlatformerController,
-        PlatformerControllerPlugin, Projectile, ProjectileBounced, ProjectileExpired,
-        ProjectilePassed, ProjectilePlugin, Reaction, Refresh, Resist, Scaled, Shield,
-        SoundOnEvent, Source, SourcePlugin, SpawnChildren, SpawnChildrenPlugin, SpawnWith, Spawner,
-        SpawnerPlugin, SpeedLimit, SpeedLimitPlugin, StateMachine, StateMachinePlugin, Stats,
-        StatsPlugin, StayInView, StayInViewPlugin, Steering, SteeringPlugin, Struck, TagFilter,
-        TagLook, Tags, TagsPlugin, Target, TopDownMover, TopDownMoverPlugin, TraceEntry, TraceKind,
-        Trigger, TriggerEntered, TriggerZone, Used, Walker, WalkerPlugin, WallContact,
+        Hit, HitFlash, HitPlugin, HitShape, HitStopPlugin, HitStops, Hitbox, Hold, Hurtbox,
+        ImmunePart, Intent, Interaction, KitDebug, KitDebugPlugin, KitPlugins, KitRng, KitTrace,
+        Knockback, KnockbackPlugin, LabelStyle, Level, LevelPlugin, LevelUp, Lifetime,
+        LifetimePlugin, LinearMotion, LinearMotionPlugin, Lob, LocalOffset, Looks, LooksPlugin,
+        Modifier, NavBudget, NavGoal, NavPlugin, Navigator, Offer, Offers, Orbit, OrbitPlugin,
+        Oscillator, OscillatorPlugin, Output, Parent, ParticleBurst, Past, PathEnd, PathFollower,
+        PathFollowerPlugin, Payload, Penetration, Phase, PickedUp, Pickup, PickupPlugin, Place,
+        PlatformerController, PlatformerControllerPlugin, Projectile, ProjectileBounced,
+        ProjectileExpired, ProjectilePassed, ProjectilePlugin, Reaction, Refresh, Resist, Scaled,
+        Shield, SoundOnEvent, Source, SourcePlugin, SpawnChildren, SpawnChildrenPlugin, SpawnWith,
+        Spawner, SpawnerPlugin, SpeedLimit, SpeedLimitPlugin, StateMachine, StateMachinePlugin,
+        Stats, StatsPlugin, StayInView, StayInViewPlugin, Steering, SteeringPlugin, Struck,
+        TagFilter, TagLook, Tags, TagsPlugin, Target, TopDownMover, TopDownMoverPlugin, TraceEntry,
+        TraceKind, Trigger, TriggerEntered, TriggerZone, Used, Walker, WalkerPlugin, WallContact,
         WeightedTable, WorldBounds, WorldCue, Wrap, WrapPlugin, Zone, ZoneEntered, ZonePlugin,
         burst, carried_by, carrier_of, carry, cursor_to_world, damage, despawn_recursive,
-        end_effect, ensure_phases, face_toward, find_path, float_label, heal, kill, knock_back,
-        navigate, release, spawn_child, steered_direction, stimulate, use_ability,
+        end_effect, ensure_phases, face_toward, find_path, float_label, heal, hit_stop, kill,
+        knock_back, navigate, release, spawn_child, steered_direction, stimulate, stopped,
+        use_ability,
     };
 }
 

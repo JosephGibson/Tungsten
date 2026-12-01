@@ -17,6 +17,7 @@ use crate::foundation::describe::{
 use crate::foundation::inspect::{point, register_rows};
 use crate::foundation::phases::{Phase, ensure_phases};
 use crate::foundation::{fraction, positive, vec2};
+use crate::lifecycle::hit_stop::Stopped;
 use crate::motion::drive::{
     Body, Skip, Warned, Write, body_of, driven, step_position, write_velocity,
 };
@@ -426,6 +427,7 @@ impl Runner {
                 .query::<(Entity, &Knockback)>()
                 .map(|(entity, _)| entity),
         );
+        Stopped::of(world).drop_from(&mut self.entities);
         for &entity in &self.entities {
             let (moved, settling) = {
                 let knockback = world.get_mut::<Knockback>(entity).unwrap();

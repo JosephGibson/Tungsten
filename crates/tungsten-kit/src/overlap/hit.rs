@@ -31,6 +31,7 @@ use crate::foundation::tags::{TagFilter, TagFilterDef, Tags, check_declared, val
 use crate::foundation::{non_negative, optional_positive};
 use crate::lifecycle::despawn::DESPAWN_OUTSIDE;
 use crate::lifecycle::ended::Despawning;
+use crate::lifecycle::hit_stop::Stopped;
 use crate::motion::stay_in_view::STAY_IN_VIEW;
 use crate::motion::wrap::WRAP;
 use crate::overlap::contact::{is_on, switched_on};
@@ -1758,7 +1759,8 @@ struct HitboxRunner {
 
 impl HitboxRunner {
     /// Runs every armed hitbox but a projectile's, in entity order, against
-    /// the step's grid, then counts each window down by the step.
+    /// the step's grid, then counts each window down by the step; a stopped
+    /// entity's waits, striking nothing.
     fn run(&mut self, world: &mut World) {
         let Some(grid) = world.remove_resource::<HitGrid>() else {
             return;
@@ -1768,6 +1770,7 @@ impl HitboxRunner {
             .extend(world.query_filtered::<Entity, (With<Hitbox>, Without<Projectile>)>());
         let order = order_of(world);
         self.hitters.sort_by_key(|&entity| order.key(entity));
+        Stopped::of(world).drop_from(&mut self.hitters);
         for i in 0..self.hitters.len() {
             let hitter = self.hitters[i];
             if let Some(sweep) = self.collect(world, &grid, hitter) {

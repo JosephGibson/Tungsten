@@ -42,6 +42,7 @@ use crate::foundation::spans::SimState;
 use crate::foundation::stats::{StatId, Stats, bounds_of, urgency_of, valid_stat};
 use crate::foundation::tags::{TagFilter, Tags, check_declared, covers};
 use crate::intent::action_input::{ACTION_INPUT, ActionInput};
+use crate::lifecycle::hit_stop::Stopped;
 use crate::motion::drive::centre_of;
 use crate::motion::platformer::PlatformerController;
 use crate::motion::slide::step_dt;
@@ -1327,6 +1328,7 @@ impl Thinker {
         self.minds
             .extend(world.query::<(Entity, &Mind)>().map(|(entity, _)| entity));
         self.minds.sort_by_key(|&entity| order.key(entity));
+        Stopped::of(world).drop_from(&mut self.minds);
         for at in 0..self.minds.len() {
             let entity = self.minds[at];
             if let Some(why) = refused(world, entity) {

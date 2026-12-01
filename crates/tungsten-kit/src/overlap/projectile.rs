@@ -26,6 +26,7 @@ use crate::foundation::source::Source;
 use crate::foundation::tags::Tags;
 use crate::foundation::trace::{TraceKind, trace};
 use crate::lifecycle::ended::{Despawning, end, ensure_kit_despawn};
+use crate::lifecycle::hit_stop::Stopped;
 use crate::motion::drive::{Body, Skip, Warned, body_of};
 use crate::motion::linear::LinearMotion;
 use crate::motion::slide::step_dt;
@@ -960,9 +961,10 @@ struct ProjectileRunner {
 }
 
 impl ProjectileRunner {
-    /// Runs every live projectile, in entity order, then sets off the
-    /// step's end blasts in the order their projectiles ended; while a
-    /// family is live (`D-247`), its recount first.
+    /// Runs every live projectile but a stopped one, which waits, in
+    /// entity order, then sets off the step's end blasts in the order their
+    /// projectiles ended; while a family is live (`D-247`), its recount
+    /// first.
     fn run(&mut self, world: &mut World) {
         let Some(grid) = world.remove_resource::<HitGrid>() else {
             return;
@@ -988,6 +990,7 @@ impl ProjectileRunner {
         );
         let order = order_of(world);
         self.projectiles.sort_by_key(|&entity| order.key(entity));
+        Stopped::of(world).drop_from(&mut self.projectiles);
         for i in 0..self.projectiles.len() {
             let entity = self.projectiles[i];
             if world.has::<Despawning>(entity) {

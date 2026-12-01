@@ -49,6 +49,7 @@ use crate::intent::weapon::{
 };
 use crate::lifecycle::cap::{Tally, admit, refuses};
 use crate::lifecycle::ended::Despawning;
+use crate::lifecycle::hit_stop::Stopped;
 use crate::motion::drive::{PrefabMotion, centre_of, point_of, prefab_centre, prefab_motion};
 use crate::motion::knockback::knock_back;
 use crate::motion::linear::LinearMotion;
@@ -4210,7 +4211,7 @@ struct Ticker {
 impl Ticker {
     /// Per entity in index order: each entry's cooldown at the entity's
     /// `cooldown_rate`, its refill and its interval on the game clock,
-    /// then the uses its triggers ask for.
+    /// then the uses its triggers ask for; a stopped entity's wait.
     fn run(&mut self, world: &mut World) {
         let dt = world
             .get_resource::<Time>()
@@ -4231,6 +4232,7 @@ impl Ticker {
         self.scratch
             .entities
             .sort_by_key(|&entity| order.key(entity));
+        Stopped::of(world).drop_from(&mut self.scratch.entities);
         let entities = std::mem::take(&mut self.scratch.entities);
         for &entity in &entities {
             self.tick_entity(world, entity, dt);

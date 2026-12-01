@@ -185,6 +185,15 @@
     },
     "ricochet_round": {
       "path": "prefabs/ricochet_round.json"
+    },
+    "plated_drone": {
+      "path": "prefabs/plated_drone.json"
+    },
+    "heavy_gunner": {
+      "path": "prefabs/heavy_gunner.json"
+    },
+    "heavy_round": {
+      "path": "prefabs/heavy_round.json"
     }
   },
   "data": {
@@ -283,6 +292,9 @@
       },
       "ricochet": {
         "path": "data/abilities/ricochet.json"
+      },
+      "heavy_shot": {
+        "path": "data/abilities/heavy_shot.json"
       }
     },
     "stats": {

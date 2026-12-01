@@ -30,6 +30,8 @@
 //! 01's troll; 7.13c's boulder rolled into a goblin, credited to its
 //! roller, and a nugget that falls to the ground for the climber; 7.13c's
 //! foes and cues' crate, whose hard landing sparks under a rule's amount.
+//! 8.2's third plan: a stop dummy whose `damaged` cue stops it and the
+//! swordsman that struck it, and a jump pressed in the stop.
 
 use glam::Vec2;
 use tungsten_core::physics::Velocity;
@@ -2860,5 +2862,54 @@ fn a_stalker_hops_a_crate_and_leaps_a_gap_to_the_hero() {
         );
         let apart = (at.x - body_at(&harness, runner).x).abs();
         assert!(apart <= 24.0, "dt {dt}: at the runner, {apart}");
+    }
+}
+
+// Redo 8.2's third plan, Step 4: a hit-stop on both sides of a strike.
+
+/// The stop dummy's `damaged` cue stops it and its striker, the
+/// swordsman, from the next step for 0.1 s of their own time; a jump
+/// pressed and let go in the stop jumps on the dummy's first free step,
+/// its buffer whole from there though the stop outlasted it.
+#[test]
+fn a_struck_dummy_and_its_striker_stop_and_a_buffered_jump_waits() {
+    use crate::kit::stopped;
+
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        spawn(&mut harness, "ground", [0.0, 300.0]);
+        let swordsman = spawn(&mut harness, "swordsman", [0.0, 270.0]);
+        let dummy = spawn(&mut harness, "stop_dummy", [24.0, 270.0]);
+        harness.step(2);
+        let rest = body_at(&harness, dummy);
+        harness.press_action("attack");
+        let mut frames = 0;
+        while !stopped(harness.world(), dummy) {
+            harness.step(1);
+            harness.release_action("attack");
+            frames += 1;
+            assert!(frames < 30, "dt {dt}: the swing struck");
+        }
+        let health = harness.world().get::<Health>(dummy).unwrap().current();
+        assert_eq!(health, 9.0, "dt {dt}: struck once");
+        // Pressed in the stop's first frame, let go in its next.
+        harness.press_action("jump");
+        let mut stopped_frames = 0;
+        while stopped(harness.world(), dummy) {
+            assert!(
+                stopped(harness.world(), swordsman),
+                "dt {dt}: its striker stops with it"
+            );
+            assert_eq!(body_at(&harness, dummy), rest, "dt {dt}: held");
+            stopped_frames += 1;
+            harness.step(1);
+            harness.release_action("jump");
+        }
+        assert_eq!(stopped_frames, frames_for(0.1, dt), "dt {dt}");
+        assert!(!stopped(harness.world(), swordsman), "dt {dt}");
+        let rose = rest.y - body_at(&harness, dummy).y;
+        assert!(rose > 0.0, "dt {dt}: it jumped as the stop ended");
+        let rising = harness.world().get::<Velocity>(dummy).unwrap().0.y;
+        assert!(rising < -500.0, "dt {dt}: a whole jump, {rising}");
     }
 }

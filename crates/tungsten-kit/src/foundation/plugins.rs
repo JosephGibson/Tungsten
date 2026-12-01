@@ -22,6 +22,7 @@ use crate::lifecycle::cap::CapPlugin;
 use crate::lifecycle::children::SpawnChildrenPlugin;
 use crate::lifecycle::cooldown::CooldownPlugin;
 use crate::lifecycle::despawn::DespawnOutsidePlugin;
+use crate::lifecycle::hit_stop::HitStopPlugin;
 use crate::lifecycle::lifetime::LifetimePlugin;
 use crate::lifecycle::spawner::SpawnerPlugin;
 use crate::motion::follow::FollowPlugin;
@@ -93,9 +94,9 @@ use crate::transform::hierarchy::HierarchyPlugin;
 pub struct KitPlugins;
 
 impl KitPlugins {
-    /// Tags, source, hierarchy, animation, lifetime, despawn outside,
-    /// spawner, health, path follower, the platformer controller, the
-    /// top-down mover, zone, action input, the camera target, the camera
+    /// Tags, source, hierarchy, animation, lifetime, hit-stop, despawn
+    /// outside, spawner, health, path follower, the platformer controller,
+    /// the top-down mover, zone, action input, the camera target, the camera
     /// rigs, stats, counters, cooldown, spawn children, cues, linear motion,
     /// the oscillator, steering, follow, orbit, knockback, the speed limit,
     /// wrap, stay in view, aim, facing, the character animator, depth sort,
@@ -113,6 +114,7 @@ impl KitPlugins {
             .with(HierarchyPlugin)
             .with(AnimationPlugin)
             .with(LifetimePlugin)
+            .with(HitStopPlugin)
             .with(DespawnOutsidePlugin)
             .with(SpawnerPlugin)
             .with(HealthPlugin)

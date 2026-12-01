@@ -6,8 +6,8 @@ use std::collections::BTreeMap;
 use glam::Vec2;
 use serde::{Deserialize, Serialize};
 use tungsten_core::{
-    ActionMap, InputState, Inspectable, MissingAsset, Plugin, RoutedInput, Schedule, SpawnContext,
-    World, system,
+    ActionMap, Entity, InputState, Inspectable, MissingAsset, Plugin, RoutedInput, Schedule,
+    SpawnContext, World, system,
 };
 
 use crate::foundation::describe::{
@@ -17,6 +17,7 @@ use crate::foundation::describe::{
 use crate::foundation::inspect::{point, register_rows};
 use crate::foundation::phases::{Phase, ensure_phases};
 use crate::foundation::{optional_vec2, vec2};
+use crate::lifecycle::hit_stop::HitStops;
 use crate::story::cutscene::LockStep;
 
 /// [`ActionInputPlugin`]'s system, in the intent phase.
@@ -310,6 +311,14 @@ impl Intent {
         self.slot(slot).is_some_and(|s| s.pressed)
     }
 
+    /// Lets go of every slot's press, each held as it was: a stopped
+    /// entity's presses wait for its first free step.
+    pub(crate) fn drop_presses(&mut self) {
+        for slot in &mut self.slots {
+            slot.pressed = false;
+        }
+    }
+
     /// Sets `slot`'s state, adding the slot when new.
     pub fn set_slot(&mut self, slot: impl Into<String>, held: bool, pressed: bool) {
         let name = slot.into();
@@ -364,7 +373,9 @@ fn clamp_direction(direction: Vec2) -> Vec2 {
 /// phase: each fixed step it writes every entity's [`Intent`] from its
 /// [`ActionInput`] through the `ActionMap`, reading the `RoutedInput` when
 /// the resource exists and the `InputState` otherwise; a slot's `pressed`
-/// is the step's `just_pressed`. Without the map or any input it writes
+/// is the step's `just_pressed`. A hit-stopped entity's intent holds, its
+/// presses let go; a slot pressed in the stop reads pressed on the
+/// entity's first free step, so the press lands once, when the stop ends. Without the map or any input it writes
 /// nothing. While a `lock: true` cutscene runs (8.1's third plan), it
 /// writes each holder's neutral intent at the lock's first step (movement
 /// zero, no aim, every slot released) and nothing after it, so movement,
@@ -439,6 +450,27 @@ fn check_actions(input: &ActionInput, world: &World) -> Result<(), MissingAsset>
     Ok(())
 }
 
+/// Writes `intent` from `source`'s actions in `input`, each slot's step
+/// press through `press`, given the slot's place in `source`.
+fn read_into(
+    actions: &ActionMap,
+    input: &InputState,
+    source: &ActionInput,
+    intent: &mut Intent,
+    mut press: impl FnMut(usize, bool) -> bool,
+) {
+    intent.movement = ActionInput::axis_value(actions, input, &source.move_axes);
+    intent.aim = source
+        .aim_axes
+        .as_ref()
+        .map(|axes| ActionInput::axis_value(actions, input, axes));
+    for (at, (slot, action)) in source.slots.iter().enumerate() {
+        let held = actions.is_pressed(input, action);
+        let pressed = press(at, actions.just_pressed(input, action));
+        intent.set_slot(slot.as_str(), held, pressed);
+    }
+}
+
 /// Writes every `Intent` from its `ActionInput`. The map and the input
 /// leave the World for the pass and go back after it, never cloned. Under
 /// a cutscene's lock, the neutral intent once, then nothing.
@@ -463,16 +495,39 @@ fn action_input(world: &mut World) {
         None
     };
     if let Some(input) = routed.as_deref().or(raw.as_ref()) {
-        for (source, intent) in world.query_mut::<(&ActionInput, &mut Intent)>() {
-            intent.movement = ActionInput::axis_value(&actions, input, &source.move_axes);
-            intent.aim = source
-                .aim_axes
-                .as_ref()
-                .map(|axes| ActionInput::axis_value(&actions, input, axes));
-            for (slot, action) in &source.slots {
-                let held = actions.is_pressed(input, action);
-                let pressed = actions.just_pressed(input, action);
-                intent.set_slot(slot.as_str(), held, pressed);
+        // A stop's presses wait for its first free step; while no stop
+        // holds or lets go of one, the pass stays two columns wide.
+        let latching = world
+            .get_resource::<HitStops>()
+            .is_some_and(HitStops::latching);
+        match latching
+            .then(|| world.remove_resource::<HitStops>())
+            .flatten()
+        {
+            Some(mut stops) => {
+                for (entity, source, intent) in
+                    world.query_mut::<(Entity, &ActionInput, &mut Intent)>()
+                {
+                    if stops.is_stopped(entity) {
+                        // Its intent holds through the stop, its presses
+                        // kept for its first free step.
+                        for (slot, (_, action)) in source.slots.iter().enumerate() {
+                            stops.latch(entity, slot, actions.just_pressed(input, action));
+                        }
+                        intent.drop_presses();
+                        continue;
+                    }
+                    read_into(&actions, input, source, intent, |slot, pressed| {
+                        stops.latch(entity, slot, pressed)
+                    });
+                }
+                stops.latched();
+                world.insert_resource(stops);
+            }
+            None => {
+                for (source, intent) in world.query_mut::<(&ActionInput, &mut Intent)>() {
+                    read_into(&actions, input, source, intent, |_, pressed| pressed);
+                }
             }
         }
     }

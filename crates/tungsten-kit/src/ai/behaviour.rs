@@ -18,6 +18,7 @@ use crate::foundation::describe::{
 use crate::foundation::saved::order_of;
 use crate::foundation::trace::{TraceKind, trace};
 use crate::intent::action_input::Intent;
+use crate::lifecycle::hit_stop::Stopped;
 use crate::motion::drive::centre_of;
 use crate::motion::slide::step_dt;
 use crate::motion::top_down::TopDownMover;
@@ -330,6 +331,7 @@ impl Behaver {
         self.minds
             .extend(world.query::<(Entity, &Mind)>().map(|(entity, _)| entity));
         self.minds.sort_by_key(|&entity| order.key(entity));
+        Stopped::of(world).drop_from(&mut self.minds);
         for at in 0..self.minds.len() {
             behave(world, self.minds[at], dt);
         }

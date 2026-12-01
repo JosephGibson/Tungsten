@@ -30,6 +30,7 @@ use crate::foundation::saved::order_of;
 use crate::foundation::tags::Tags;
 use crate::foundation::{non_negative, optional_vec2, positive};
 use crate::intent::action_input::Intent;
+use crate::lifecycle::hit_stop::Stopped;
 use crate::motion::drive::point_of;
 use crate::motion::platformer::PlatformerController;
 use crate::motion::slide::step_dt;
@@ -1189,6 +1190,7 @@ impl Runner {
                 .map(|(entity, _)| entity),
         );
         self.entities.sort_by_key(|&entity| order.key(entity));
+        Stopped::of(world).drop_from(&mut self.entities);
         self.resolver.begin();
         for at in 0..self.entities.len() {
             let entity = self.entities[at];

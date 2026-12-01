@@ -7,7 +7,7 @@ use std::fmt;
 
 use serde::de::{self, MapAccess, Visitor};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
-use tungsten_core::{Inspectable, Time, World};
+use tungsten_core::{Entity, Inspectable, Time, World};
 
 use crate::foundation::describe::{
     ARPG, Bound, ComponentDescription, FieldDescription, FieldType, PLATFORMER, SHOOTER, TOP_DOWN,
@@ -16,6 +16,7 @@ use crate::foundation::describe::{
 use crate::foundation::lines::{Line, Reach, Read};
 use crate::foundation::stats::{Modifier, modified};
 use crate::foundation::tags::{Tags, valid_tag};
+use crate::lifecycle::hit_stop::Stopped;
 
 /// [`HealthPlugin`](crate::HealthPlugin)'s system that recharges shields, in
 /// the tick phase.
@@ -1014,10 +1015,21 @@ impl Shield {
     }
 }
 
-/// [`SHIELD_TICK`]'s work: every shield counts the step.
+/// [`SHIELD_TICK`]'s work: every shield counts the step, but a stopped
+/// entity's, which waits. The plain pass stays one column wide while
+/// nothing is stopped.
 pub(crate) fn shield_tick(world: &mut World) {
     let dt = world.get_resource::<Time>().map_or(0.0, Time::delta);
     if dt <= 0.0 {
+        return;
+    }
+    let stopped = Stopped::of(world);
+    if stopped.any() {
+        for (entity, shield) in world.query_mut::<(Entity, &mut Shield)>() {
+            if !stopped.has(entity) {
+                shield.tick(dt);
+            }
+        }
         return;
     }
     for shield in world.query_mut::<&mut Shield>() {

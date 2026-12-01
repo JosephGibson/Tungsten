@@ -15,6 +15,7 @@ use crate::foundation::inspect::register_rows;
 use crate::foundation::phases::{Phase, ensure_phases};
 use crate::foundation::{non_negative, positive};
 use crate::lifecycle::ended::{end, ensure_kit_despawn};
+use crate::lifecycle::hit_stop::Stopped;
 
 /// [`LifetimePlugin`]'s system, in the tick phase.
 pub const LIFETIME_TICK: &str = "lifetime_tick";
@@ -346,7 +347,12 @@ fn lifetime_tick(world: &mut World) {
     // Blinkers listed beside the finished, so the pass's query stays the
     // two columns it reads.
     let mut blinking: Vec<(Entity, bool)> = Vec::new();
+    // A stopped entity's time and blink wait.
+    let stopped = Stopped::of(world);
     for (entity, lifetime) in world.query_mut::<(Entity, &mut Lifetime)>() {
+        if stopped.has(entity) {
+            continue;
+        }
         lifetime.timer.tick(dt);
         if lifetime.timer.finished() {
             finished.push(entity);

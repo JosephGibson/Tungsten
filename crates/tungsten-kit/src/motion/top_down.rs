@@ -16,6 +16,7 @@ use crate::foundation::inspect::{point, register_rows};
 use crate::foundation::phases::{Phase, ensure_phases};
 use crate::foundation::{optional_positive, positive, vec2};
 use crate::intent::action_input::Intent;
+use crate::lifecycle::hit_stop::Stopped;
 use crate::motion::path::PATH_FOLLOW;
 use crate::motion::platformer::kinematic_body;
 use crate::motion::slide::{move_and_slide, step_dt};
@@ -508,6 +509,7 @@ impl Runner {
                 .query::<(Entity, &TopDownMover)>()
                 .map(|(entity, _)| entity),
         );
+        Stopped::of(world).drop_from(&mut self.entities);
         self.resolver.begin();
         let Self {
             entities,

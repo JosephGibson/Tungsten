@@ -1233,6 +1233,7 @@ pub fn tungsten_kit::CueAction::flash() -> Self
 pub fn tungsten_kit::CueAction::for_game(self) -> Self
 pub fn tungsten_kit::CueAction::for_other(self) -> Self
 pub fn tungsten_kit::CueAction::give(impl core::convert::Into<alloc::string::String>, u32) -> Self
+pub fn tungsten_kit::CueAction::hit_stop(f32) -> Self
 pub fn tungsten_kit::CueAction::label(tungsten_kit::LabelStyle) -> Self
 pub fn tungsten_kit::CueAction::looping(impl core::convert::Into<alloc::string::String>) -> Self
 pub fn tungsten_kit::CueAction::name(&self) -> &'static str
@@ -2292,6 +2293,39 @@ impl core::marker::Unpin for tungsten_kit::HitShape
 impl core::marker::UnsafeUnpin for tungsten_kit::HitShape
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::HitShape
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::HitShape
+pub struct tungsten_kit::prelude::HitStopPlugin
+impl core::clone::Clone for tungsten_kit::HitStopPlugin
+pub fn tungsten_kit::HitStopPlugin::clone(&self) -> tungsten_kit::HitStopPlugin
+impl core::default::Default for tungsten_kit::HitStopPlugin
+pub fn tungsten_kit::HitStopPlugin::default() -> tungsten_kit::HitStopPlugin
+impl core::fmt::Debug for tungsten_kit::HitStopPlugin
+pub fn tungsten_kit::HitStopPlugin::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for tungsten_kit::HitStopPlugin
+impl tungsten_core::schedule::Plugin for tungsten_kit::HitStopPlugin
+pub fn tungsten_kit::HitStopPlugin::build(&self, &mut tungsten_core::schedule::Schedule, &mut tungsten_core::ecs::world::World)
+impl core::marker::Freeze for tungsten_kit::HitStopPlugin
+impl core::marker::Send for tungsten_kit::HitStopPlugin
+impl core::marker::Sync for tungsten_kit::HitStopPlugin
+impl core::marker::Unpin for tungsten_kit::HitStopPlugin
+impl core::marker::UnsafeUnpin for tungsten_kit::HitStopPlugin
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::HitStopPlugin
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::HitStopPlugin
+pub struct tungsten_kit::prelude::HitStops
+impl tungsten_kit::HitStops
+pub fn tungsten_kit::HitStops::is_empty(&self) -> bool
+pub fn tungsten_kit::HitStops::is_stopped(&self, tungsten_core::ecs::entity::Entity) -> bool
+pub fn tungsten_kit::HitStops::steps_left(&self, tungsten_core::ecs::entity::Entity) -> u32
+impl core::default::Default for tungsten_kit::HitStops
+pub fn tungsten_kit::HitStops::default() -> tungsten_kit::HitStops
+impl core::fmt::Debug for tungsten_kit::HitStops
+pub fn tungsten_kit::HitStops::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Freeze for tungsten_kit::HitStops
+impl core::marker::Send for tungsten_kit::HitStops
+impl core::marker::Sync for tungsten_kit::HitStops
+impl core::marker::Unpin for tungsten_kit::HitStops
+impl core::marker::UnsafeUnpin for tungsten_kit::HitStops
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::HitStops
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::HitStops
 pub struct tungsten_kit::prelude::Hitbox
 impl tungsten_kit::Hitbox
 pub fn tungsten_kit::Hitbox::activation(&self) -> u32
@@ -4672,6 +4706,7 @@ pub fn tungsten_kit::prelude::face_toward(&mut tungsten_core::ecs::world::World,
 pub fn tungsten_kit::prelude::find_path(&mut tungsten_core::ecs::world::World, glam::f32::vec2::Vec2, glam::f32::vec2::Vec2, glam::f32::vec2::Vec2, &tungsten_core::physics::query::SpatialFilter) -> core::option::Option<tungsten_kit::NavPath>
 pub fn tungsten_kit::prelude::float_label(&mut tungsten_core::ecs::world::World, &tungsten_kit::LabelStyle, glam::f32::vec2::Vec2, f32)
 pub fn tungsten_kit::prelude::heal(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, f32) -> f32
+pub fn tungsten_kit::prelude::hit_stop(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, f32)
 pub fn tungsten_kit::prelude::kill(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity) -> tungsten_kit::Hit
 pub fn tungsten_kit::prelude::knock_back(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, glam::f32::vec2::Vec2) -> bool
 pub fn tungsten_kit::prelude::navigate(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, tungsten_kit::NavGoal) -> bool
@@ -4679,6 +4714,7 @@ pub fn tungsten_kit::prelude::release(&mut tungsten_core::ecs::world::World, tun
 pub fn tungsten_kit::prelude::spawn_child<B: tungsten_core::ecs::bundle::Bundle>(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, glam::f32::vec2::Vec2, B) -> tungsten_core::ecs::entity::Entity
 pub fn tungsten_kit::prelude::steered_direction(&tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, f32) -> core::option::Option<glam::f32::vec2::Vec2>
 pub fn tungsten_kit::prelude::stimulate(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, &str, f32, core::option::Option<tungsten_core::ecs::entity::Entity>) -> bool
+pub fn tungsten_kit::prelude::stopped(&tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity) -> bool
 pub fn tungsten_kit::prelude::use_ability(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, &str) -> tungsten_kit::Used
 pub mod tungsten_kit::sim
 #[non_exhaustive] pub enum tungsten_kit::sim::ResidentError
@@ -7636,6 +7672,7 @@ pub fn tungsten_kit::CueAction::flash() -> Self
 pub fn tungsten_kit::CueAction::for_game(self) -> Self
 pub fn tungsten_kit::CueAction::for_other(self) -> Self
 pub fn tungsten_kit::CueAction::give(impl core::convert::Into<alloc::string::String>, u32) -> Self
+pub fn tungsten_kit::CueAction::hit_stop(f32) -> Self
 pub fn tungsten_kit::CueAction::label(tungsten_kit::LabelStyle) -> Self
 pub fn tungsten_kit::CueAction::looping(impl core::convert::Into<alloc::string::String>) -> Self
 pub fn tungsten_kit::CueAction::name(&self) -> &'static str
@@ -8971,6 +9008,39 @@ impl core::marker::Unpin for tungsten_kit::HitShape
 impl core::marker::UnsafeUnpin for tungsten_kit::HitShape
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::HitShape
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::HitShape
+pub struct tungsten_kit::HitStopPlugin
+impl core::clone::Clone for tungsten_kit::HitStopPlugin
+pub fn tungsten_kit::HitStopPlugin::clone(&self) -> tungsten_kit::HitStopPlugin
+impl core::default::Default for tungsten_kit::HitStopPlugin
+pub fn tungsten_kit::HitStopPlugin::default() -> tungsten_kit::HitStopPlugin
+impl core::fmt::Debug for tungsten_kit::HitStopPlugin
+pub fn tungsten_kit::HitStopPlugin::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for tungsten_kit::HitStopPlugin
+impl tungsten_core::schedule::Plugin for tungsten_kit::HitStopPlugin
+pub fn tungsten_kit::HitStopPlugin::build(&self, &mut tungsten_core::schedule::Schedule, &mut tungsten_core::ecs::world::World)
+impl core::marker::Freeze for tungsten_kit::HitStopPlugin
+impl core::marker::Send for tungsten_kit::HitStopPlugin
+impl core::marker::Sync for tungsten_kit::HitStopPlugin
+impl core::marker::Unpin for tungsten_kit::HitStopPlugin
+impl core::marker::UnsafeUnpin for tungsten_kit::HitStopPlugin
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::HitStopPlugin
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::HitStopPlugin
+pub struct tungsten_kit::HitStops
+impl tungsten_kit::HitStops
+pub fn tungsten_kit::HitStops::is_empty(&self) -> bool
+pub fn tungsten_kit::HitStops::is_stopped(&self, tungsten_core::ecs::entity::Entity) -> bool
+pub fn tungsten_kit::HitStops::steps_left(&self, tungsten_core::ecs::entity::Entity) -> u32
+impl core::default::Default for tungsten_kit::HitStops
+pub fn tungsten_kit::HitStops::default() -> tungsten_kit::HitStops
+impl core::fmt::Debug for tungsten_kit::HitStops
+pub fn tungsten_kit::HitStops::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Freeze for tungsten_kit::HitStops
+impl core::marker::Send for tungsten_kit::HitStops
+impl core::marker::Sync for tungsten_kit::HitStops
+impl core::marker::Unpin for tungsten_kit::HitStops
+impl core::marker::UnsafeUnpin for tungsten_kit::HitStops
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::HitStops
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::HitStops
 pub struct tungsten_kit::Hitbox
 impl tungsten_kit::Hitbox
 pub fn tungsten_kit::Hitbox::activation(&self) -> u32
@@ -13147,6 +13217,10 @@ pub const tungsten_kit::HITBOX_TICK: &str
 pub const tungsten_kit::HIT_FLASH_MATERIAL: &str
 pub const tungsten_kit::HIT_FLASH_TICK: &str
 pub const tungsten_kit::HIT_GRID: &str
+pub const tungsten_kit::HIT_STOP_HOLD: &str
+pub const tungsten_kit::HIT_STOP_PRESENT: &str
+pub const tungsten_kit::HIT_STOP_RELEASE: &str
+pub const tungsten_kit::HIT_STOP_TICK: &str
 pub const tungsten_kit::IMPACT_DAMAGE: &str
 pub const tungsten_kit::IMPACT_RECORD: &str
 pub const tungsten_kit::INTERACT: &str
@@ -13229,6 +13303,7 @@ pub fn tungsten_kit::float_label(&mut tungsten_core::ecs::world::World, &tungste
 pub fn tungsten_kit::give(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, &str, u32) -> u32
 pub fn tungsten_kit::give_item(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, tungsten_kit::Item) -> core::result::Result<(), tungsten_kit::Item>
 pub fn tungsten_kit::heal(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, f32) -> f32
+pub fn tungsten_kit::hit_stop(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, f32)
 pub fn tungsten_kit::inventory(&tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity) -> core::option::Option<&tungsten_kit::Inventory>
 pub fn tungsten_kit::keyed_draw(u64, u64, u64) -> u64
 pub fn tungsten_kit::keyed_unit(u64, u64, u64) -> f64
@@ -13256,6 +13331,7 @@ pub fn tungsten_kit::squad_of(&tungsten_core::ecs::world::World, tungsten_core::
 pub fn tungsten_kit::steered_direction(&tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, f32) -> core::option::Option<glam::f32::vec2::Vec2>
 pub fn tungsten_kit::step_velocity(&tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity) -> core::option::Option<glam::f32::vec2::Vec2>
 pub fn tungsten_kit::stimulate(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, &str, f32, core::option::Option<tungsten_core::ecs::entity::Entity>) -> bool
+pub fn tungsten_kit::stopped(&tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity) -> bool
 pub fn tungsten_kit::take(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, &str, u32) -> u32
 pub fn tungsten_kit::talk(&mut tungsten_core::ecs::world::World, &str, tungsten_core::ecs::entity::Entity, tungsten_core::ecs::entity::Entity) -> bool
 pub fn tungsten_kit::use_ability(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, &str) -> tungsten_kit::Used

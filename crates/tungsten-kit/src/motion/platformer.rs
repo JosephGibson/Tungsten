@@ -30,6 +30,7 @@ use crate::foundation::{
     fraction, non_negative, optional_non_negative, optional_positive, optional_vec2, positive, vec2,
 };
 use crate::intent::action_input::Intent;
+use crate::lifecycle::hit_stop::Stopped;
 use crate::motion::path::{PATH_FOLLOW, PathFollower};
 use crate::motion::slide::{
     FLOOR_NORMAL_Y, GROUND_PROBE, SKIN, Slide, carry, climb, is_kinematic, move_and_slide_on,
@@ -1937,6 +1938,7 @@ impl Runner {
                 .query::<(Entity, &PlatformerController)>()
                 .map(|(entity, _)| entity),
         );
+        Stopped::of(world).drop_from(&mut self.entities);
         for &entity in &self.entities {
             let Some((position, collider)) = kinematic_body(world, entity) else {
                 if self.warned.insert(entity) {

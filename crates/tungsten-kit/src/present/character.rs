@@ -23,6 +23,7 @@ use crate::foundation::non_negative;
 use crate::foundation::phases::{Phase, ensure_phases};
 use crate::foundation::tags::{TagFilter, TagFilterDef, Tags, check_declared};
 use crate::intent::aim::Aim;
+use crate::lifecycle::hit_stop::HitStops;
 use crate::motion::platformer::PlatformerController;
 use crate::present::animation::ANIMATION_TICK;
 use crate::present::facing::{FACING, Facing, write_flip};
@@ -1361,7 +1362,8 @@ fn clip_ms(registry: &AnimationRegistry, id: &str) -> f32 {
 
 /// Picks every animator's clip for its entity's state and facing, a rule's
 /// over it and a one-shot's over both; on a change, replaces its
-/// `AnimationState` and shows the new clip's first frame. `entities` is the
+/// `AnimationState` and shows the new clip's first frame; a stopped entity's
+/// one-shot shows by the share of the frame it ran free. `entities` is the
 /// frame's scratch list. Without an `AnimationRegistry` it does nothing.
 fn character_animator(world: &mut World, entities: &mut Vec<Entity>) {
     let Some(registry) = world.remove_resource::<AnimationRegistry>() else {
@@ -1370,6 +1372,9 @@ fn character_animator(world: &mut World, entities: &mut Vec<Entity>) {
     let (step, delta) = world
         .get_resource::<Time>()
         .map_or((0.0, 0.0), |time| (time.fixed_step(), time.delta()));
+    let stopping = world
+        .get_resource::<HitStops>()
+        .is_some_and(|stops| !stops.is_empty());
     entities.clear();
     entities.extend(
         world
@@ -1394,6 +1399,11 @@ fn character_animator(world: &mut World, entities: &mut Vec<Entity>) {
         let speed = world
             .get::<AnimationState>(entity)
             .map_or(1.0, AnimationState::speed);
+        let share = if stopping {
+            world.resource::<HitStops>().free_share(entity)
+        } else {
+            1.0
+        };
         let (state, rule, held) = {
             let animator = world.get::<CharacterAnimator>(entity).unwrap();
             let state = if airborne {
@@ -1437,7 +1447,7 @@ fn character_animator(world: &mut World, entities: &mut Vec<Entity>) {
             let frame = shot.clips.strip_frame(aim, frames_of(&registry, id));
             let id = id.to_owned();
             if shot.started && held != Some(true) {
-                shot.shown_ms += delta.max(0.0) * 1000.0 * speed;
+                shot.shown_ms += delta.max(0.0) * 1000.0 * speed * share;
                 ended = shot.shown_ms + ONE_SHOT_EPSILON_MS >= length;
             }
             shot.started = true;

@@ -39,6 +39,7 @@ use crate::items::shop::{check_shop_ref, open_shop};
 use crate::lifecycle::cap::admit;
 use crate::lifecycle::cooldown::CooldownElapsed;
 use crate::lifecycle::ended::{Despawning, mark_despawning};
+use crate::lifecycle::hit_stop::{HitStops, hit_stop};
 use crate::motion::drive::{centre_of, prefab_centre};
 use crate::overlap::hit::{Struck, optional_offset};
 use crate::overlap::interact::Interacted;
@@ -304,9 +305,10 @@ impl Cues {
 
 /// One reaction to an event: spawn a prefab, roll a loot table, change a
 /// counter or a flag, despawn, apply an effect, use, refill or reload an ability,
+/// stop an entity's own time,
 /// or present (a sound, a shake, a squash, a flash, a label, a clip, a
 /// camera rig raised or released).
-/// `counter`, `flag`, `despawn`, `effect` and `ability` act on the event's
+/// `counter`, `flag`, `despawn`, `effect`, `ability` and `hit_stop` act on the event's
 /// subject by default; [`for_other`](Self::for_other) points them at the event's
 /// other entity and [`for_game`](Self::for_game) the first two at the
 /// World's own [`Counters`](crate::Counters) and [`Flags`](crate::Flags).
@@ -335,6 +337,7 @@ impl Cues {
 /// | clip | `{ "clip": "hero_land" }`, a [`Clips`] played once on the subject's [`CharacterAnimator`] over its state's ([`play`](CharacterAnimator::play)) |
 /// | camera | `{ "camera": { "raise": "vista.cliff" } }`, or `"release"`: every camera rig whose [`CameraRigId`](crate::CameraRigId) is the name raised, the latest raised winning a tie, or lowered |
 /// | noise | `{ "noise": { "radius": 240 } }`, a noise at the subject's centre, made by it, which every perceiver with hearing within reach hears at its next pass ([`make_noise`](crate::make_noise)); in a world cue at its point, made by none |
+/// | hit_stop | `{ "hit_stop": 0.06 }`, the subject's own time stopped from the next step for the seconds while the World runs on ([`hit_stop`](crate::hit_stop)), or `{ "hit_stop": { "seconds": 0.06, "target": "other" } }` the other's |
 ///
 /// # Examples
 ///
@@ -471,6 +474,12 @@ pub(crate) enum ActionKind {
     /// point (8.2's first plan): its radius, px.
     Noise {
         radius: f32,
+    },
+    /// The subject's or the other's own time stopped for `seconds` from
+    /// the next step (8.2's third plan).
+    HitStop {
+        seconds: f32,
+        target: Target,
     },
 }
 
@@ -810,8 +819,8 @@ impl CueAction {
     ///
     /// # Panics
     ///
-    /// When the action is not a `counter`, `flag`, `despawn`, `effect` or
-    /// `ability`.
+    /// When the action is not a `counter`, `flag`, `despawn`, `effect`,
+    /// `ability` or `hit_stop`.
     #[must_use]
     #[track_caller]
     pub fn for_other(self) -> Self {
@@ -837,6 +846,7 @@ impl CueAction {
             ActionKind::Despawn(target)
             | ActionKind::Effect { target, .. }
             | ActionKind::Ability { target, .. }
+            | ActionKind::HitStop { target, .. }
                 if to == Target::Other =>
             {
                 *target = to;
@@ -898,6 +908,27 @@ impl CueAction {
             "CueAction::noise: radius must be finite and > 0 (got {radius})"
         );
         Self::of(ActionKind::Noise { radius })
+    }
+
+    /// Stops the subject's own time from the next step for `seconds` of
+    /// game time, rounded up to whole steps, while the World runs on
+    /// ([`hit_stop`](crate::hit_stop)); [`for_other`](Self::for_other)
+    /// stops the other's. Data form `{ "hit_stop": 0.06 }`.
+    ///
+    /// # Panics
+    ///
+    /// When `seconds` is not finite and above 0.
+    #[must_use]
+    #[track_caller]
+    pub fn hit_stop(seconds: f32) -> Self {
+        assert!(
+            seconds.is_finite() && seconds > 0.0,
+            "CueAction::hit_stop: seconds must be finite and > 0 (got {seconds})"
+        );
+        Self::of(ActionKind::HitStop {
+            seconds,
+            target: Target::Subject,
+        })
     }
 
     /// Adds `trauma` to the camera's shake.
@@ -1540,7 +1571,7 @@ impl CueAction {
 
     /// The action's data name: `prefab`, `counter`, `flag`, `despawn`,
     /// `sound`, `shake`, `squash`, `flash`, `label`, `roll`, `burst`,
-    /// `effect`, `ability`, `loop`, `stop`, `clip` or `camera`.
+    /// `effect`, `ability`, `loop`, `stop`, `clip`, `camera` or `hit_stop`.
     #[must_use]
     pub fn name(&self) -> &'static str {
         match self.kind {
@@ -1570,6 +1601,7 @@ impl CueAction {
             ActionKind::Travel(_) => "travel",
             ActionKind::Cutscene(_) => "cutscene",
             ActionKind::Noise { .. } => "noise",
+            ActionKind::HitStop { .. } => "hit_stop",
         }
     }
 }
@@ -1630,6 +1662,26 @@ pub(crate) enum CueActionDef {
     Travel(TravelDef),
     Cutscene(String),
     Noise(NoiseDef),
+    HitStop(HitStopDef),
+}
+
+/// A `hit_stop` action as data writes it: the seconds alone, or an object
+/// of `seconds` and `target`; written back as the number on the subject.
+#[derive(Clone, Copy, Serialize, Deserialize)]
+#[serde(untagged)]
+pub(crate) enum HitStopDef {
+    Seconds(#[serde(deserialize_with = "positive")] f32),
+    Object(HitStopObject),
+}
+
+/// The object form of a `hit_stop` action: on the subject by default.
+#[derive(Clone, Copy, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct HitStopObject {
+    #[serde(deserialize_with = "positive")]
+    seconds: f32,
+    #[serde(default)]
+    target: DespawnTarget,
 }
 
 /// A `noise` action as data writes it: its radius, above 0.
@@ -2367,6 +2419,14 @@ impl TryFrom<CueActionDef> for CueAction {
                 ActionKind::Cutscene(id)
             }
             CueActionDef::Noise(def) => ActionKind::Noise { radius: def.radius },
+            CueActionDef::HitStop(HitStopDef::Seconds(seconds)) => ActionKind::HitStop {
+                seconds,
+                target: Target::Subject,
+            },
+            CueActionDef::HitStop(HitStopDef::Object(stop)) => ActionKind::HitStop {
+                seconds: stop.seconds,
+                target: stop.target.into(),
+            },
         };
         Ok(Self { kind })
     }
@@ -2477,6 +2537,16 @@ impl From<CueAction> for CueActionDef {
             ActionKind::Travel(travel) => CueActionDef::Travel(*travel),
             ActionKind::Cutscene(id) => CueActionDef::Cutscene(id),
             ActionKind::Noise { radius } => CueActionDef::Noise(NoiseDef { radius }),
+            ActionKind::HitStop {
+                seconds,
+                target: Target::Subject,
+            } => CueActionDef::HitStop(HitStopDef::Seconds(seconds)),
+            ActionKind::HitStop { seconds, target } => {
+                CueActionDef::HitStop(HitStopDef::Object(HitStopObject {
+                    seconds,
+                    target: target.into(),
+                }))
+            }
         }
     }
 }
@@ -3907,6 +3977,10 @@ fn check_actions(
             | ActionKind::Ability {
                 target: Target::Other,
                 ..
+            }
+            | ActionKind::HitStop {
+                target: Target::Other,
+                ..
             } if !event.other => {
                 return Err(MissingAsset::new(
                     format!("{at}.target"),
@@ -4085,6 +4159,10 @@ fn needs_subject(action: &CueAction) -> bool {
             target: Target::Subject,
             ..
         } | ActionKind::Despawn(Target::Subject)
+            | ActionKind::HitStop {
+                target: Target::Subject,
+                ..
+            }
             | ActionKind::Squash(_)
             | ActionKind::Flash
             | ActionKind::Clip(_)
@@ -4469,6 +4547,7 @@ const NO_CUTSCENE: &str =
 const NO_AMOUNT: &str = "the event has no amount";
 const NO_COMMANDS: &str = "the World has no CommandBuffer";
 const NO_QUEUE: &str = "the World has no queue for it";
+const NO_HIT_STOPS: &str = "the World has no HitStops";
 const NO_SOUND: &str = "the World has no sound or audio for it";
 const TOO_SOON: &str = "the sound played within its min_interval";
 const UNHEARD: &str = "the cue's position is past the listener's hearing";
@@ -5167,6 +5246,18 @@ impl Reactor {
                 });
             }
             ActionKind::Flash => start_flash(world, subject),
+            ActionKind::HitStop {
+                seconds,
+                target: to,
+            } => {
+                let Some(entity) = target(*to, world) else {
+                    return skip(world, NO_OTHER);
+                };
+                if !world.has_resource::<HitStops>() {
+                    return skip(world, NO_HIT_STOPS);
+                }
+                hit_stop(world, entity, *seconds);
+            }
             ActionKind::Camera { id, raise } => {
                 let rigs: Vec<Entity> = if world.has_any::<CameraRigId>() {
                     world
@@ -6193,6 +6284,11 @@ fn describe_cues(world: &mut World) {
                 FieldType::Shape("noise_action"),
                 "a noise at the subject's centre, made by it, heard at the perceivers' next pass; in a world cue at its point, made by none",
             ))
+            .field(FieldDescription::new(
+                "hit_stop",
+                FieldType::Shape("hit_stop_action"),
+                "the subject's or the other's own time stopped from the next step while the World runs on; a number alone reads as `{ \"seconds\": .. }`",
+            ))
             .sample(r#"{ "despawn": {} }"#)
             .roundtrip(round_trip::<CueActionDef>),
         ComponentDescription::new(
@@ -6209,6 +6305,21 @@ fn describe_cues(world: &mut World) {
         ))
         .sample(r#"{ "radius": 240 }"#)
         .roundtrip(round_trip::<NoiseDef>),
+        ComponentDescription::new(
+            "hit_stop_action",
+            "An entity's own time stopped from the next step for whole fixed steps while the World runs on: its movement, timers, windows and presses wait and its looks hold; a longer stop extends one, a shorter leaves it; unsaved.",
+        )
+        .field(FieldDescription::new(
+            "seconds",
+            FieldType::F32 {
+                min: Bound::Exclusive(0.0),
+                max: Bound::Open,
+            },
+            "game seconds, rounded up to whole fixed steps",
+        ))
+        .field(target(&["self", "other"], "the subject or the other entity"))
+        .sample(r#"{ "seconds": 0.06 }"#)
+        .roundtrip(round_trip::<HitStopObject>),
         ComponentDescription::new(
             "say_action",
             "A bark: a line over an entity's centre, aged by the game clock.",

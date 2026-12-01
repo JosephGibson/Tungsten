@@ -191,6 +191,9 @@
     },
     "stalker": {
       "path": "prefabs/stalker.json"
+    },
+    "stop_dummy": {
+      "path": "prefabs/stop_dummy.json"
     }
   },
   "data": {

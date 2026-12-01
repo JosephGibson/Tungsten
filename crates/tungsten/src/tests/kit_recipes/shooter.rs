@@ -19,7 +19,7 @@
 //! each turned by its draw, and its recoil's kick; the pulse carbine's
 //! three-run burst, its bloom, kick and reload, and the minigun's
 //! spin-up; the ricochet round, chaining through three drones and
-//! sparing the fourth.
+//! sparing the fourth; the heavy round, whose hit stops a plated drone.
 
 use glam::Vec2;
 use tungsten_core::RigidBody;
@@ -2885,5 +2885,76 @@ fn a_ricochet_round_chains_through_three_drones() {
             "dt {dt}: one round"
         );
         assert!(tagged(&harness, "ricochet_round").is_empty(), "dt {dt}");
+    }
+}
+
+// Redo 8.2's third plan, Step 4: a round's hit that stops its target.
+
+/// The heavy round's `hit` cue stops the plated drone it pierces for 0.1 s
+/// from the next step while the round flies on; the drone's invulnerability
+/// window waits out the stop and keeps its 0.25 s, ending 0.1 s after the
+/// window of a twin hit by hand in the same frame.
+#[test]
+fn a_heavy_round_stops_a_plated_drone_and_its_window_keeps_its_length() {
+    use crate::kit::{Used, stopped, use_ability};
+
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let gunner = spawn(&mut harness, "heavy_gunner", [0.0, 0.0]);
+        let drone = spawn(&mut harness, "plated_drone", [150.0, 0.0]);
+        let twin = spawn(&mut harness, "plated_drone", [-300.0, 200.0]);
+        harness.step(1);
+        assert_eq!(
+            use_ability(harness.world_mut(), gunner, "heavy_shot"),
+            Used::Used
+        );
+        let mut frames = 0;
+        while !harness.events::<Damaged>().any(|hit| hit.entity == drone) {
+            harness.step(1);
+            frames += 1;
+            assert!(frames < 60, "dt {dt}: the round struck");
+        }
+        damage(harness.world_mut(), twin, 5.0);
+        let round = tagged(&harness, "heavy_round");
+        assert_eq!(round.len(), 1, "dt {dt}: it pierced on");
+        let open = |harness: &Harness, entity: Entity| {
+            harness
+                .world()
+                .get::<Health>(entity)
+                .unwrap()
+                .is_invulnerable()
+        };
+        // At two steps a frame, the hit's frame can run the stop's first.
+        let mut stopped_frames = u32::from(stopped(harness.world(), drone));
+        let mut closed = [None, None];
+        for frame in 0..frames_for(1.0, dt) {
+            harness.step(1);
+            if stopped(harness.world(), drone) {
+                stopped_frames += 1;
+                assert!(open(&harness, drone), "dt {dt}: open through the stop");
+                assert!(!stopped(harness.world(), round[0]), "dt {dt}");
+            }
+            for (closed, entity) in closed.iter_mut().zip([drone, twin]) {
+                if closed.is_none() && !open(&harness, entity) {
+                    *closed = Some(frame);
+                }
+            }
+        }
+        assert_eq!(stopped_frames, frames_for(0.1, dt), "dt {dt}");
+        let [Some(drone_closed), Some(twin_closed)] = closed else {
+            panic!("dt {dt}: both windows close: {closed:?}");
+        };
+        // At two steps a frame, the twin's hit by hand can land a step
+        // after the round's.
+        let lag = drone_closed - twin_closed;
+        let stop = frames_for(0.1, dt);
+        assert!(
+            lag == stop || (dt > 1.0 / 60.0 && lag + 1 == stop),
+            "dt {dt}: closed {lag} frames after the twin's"
+        );
+        assert!(
+            twin_closed + 1 >= frames_for(0.25, dt),
+            "dt {dt}: the twin's whole window, {twin_closed}"
+        );
     }
 }

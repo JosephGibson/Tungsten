@@ -13,6 +13,7 @@ use crate::foundation::describe::{
 use crate::foundation::inspect::{point, register_rows};
 use crate::foundation::phases::{Phase, ensure_phases};
 use crate::foundation::{finite_vec2, vec2};
+use crate::lifecycle::hit_stop::Stopped;
 use crate::motion::drive::{Body, Skip, Warned, Write, body_of, step_position, write_velocity};
 use crate::motion::platformer::PLATFORMER_CONTROLLER;
 use crate::motion::slide::step_dt;
@@ -270,6 +271,7 @@ impl Runner {
                 .query::<(Entity, &LinearMotion)>()
                 .map(|(entity, _)| entity),
         );
+        Stopped::of(world).drop_from(&mut self.entities);
         for &entity in &self.entities {
             let (velocity, acceleration) = {
                 let motion = world.get::<LinearMotion>(entity).unwrap();
