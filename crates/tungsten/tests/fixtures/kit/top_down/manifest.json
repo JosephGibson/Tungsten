@@ -293,6 +293,18 @@
     },
     "warder_post": {
       "path": "prefabs/warder_post.json"
+    },
+    "ring_turret": {
+      "path": "prefabs/ring_turret.json"
+    },
+    "ring_shard": {
+      "path": "prefabs/ring_shard.json"
+    },
+    "skitter": {
+      "path": "prefabs/skitter.json"
+    },
+    "stalker_dummy": {
+      "path": "prefabs/stalker_dummy.json"
     }
   },
   "data": {
@@ -477,6 +489,12 @@
       },
       "toss_pebble": {
         "path": "data/abilities/toss_pebble.json"
+      },
+      "ring": {
+        "path": "data/abilities/ring.json"
+      },
+      "flee_shot": {
+        "path": "data/abilities/flee_shot.json"
       }
     },
     "offers": {

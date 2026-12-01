@@ -42,6 +42,8 @@
 //! cold night under a lean-to warmed by its stove, to a skip's `wake`.
 //! 8.1's third plan's cutscene: a lever's gate opening, the camera panned
 //! to it and handed back to the porter by its rig's blend.
+//! 8.2's third plan: a ring turret's twelve shards, each ring turned by
+//! its spin, and a skitter firing three away from the nearer stalker.
 
 use glam::Vec2;
 use tungsten_core::physics::{Collider, Position, PrevPosition, RigidBodyBundle, Velocity};
@@ -4679,5 +4681,96 @@ fn a_warders_sighting_reaches_its_squad_and_a_loss_routs_it() {
             }
         }
         assert!(fell_back, "dt {dt}: routed, to its post");
+    }
+}
+
+// Redo 8.2's third plan, Step 1: a ring turret's spin and a skitter's
+// flight.
+
+/// The heading in degrees of `entity`'s linear velocity.
+fn heading(harness: &Harness, entity: Entity) -> f32 {
+    let velocity = harness
+        .world()
+        .get::<LinearMotion>(entity)
+        .unwrap()
+        .velocity();
+    velocity.y.atan2(velocity.x).to_degrees()
+}
+
+/// Each heading's turn past `from`, in `[0, 360)`, sorted.
+fn turns_past(headings: &[f32], from: f32) -> Vec<f32> {
+    let mut turns: Vec<f32> = headings
+        .iter()
+        .map(|heading| (heading - from).rem_euclid(360.0))
+        .map(|turn| if 360.0 - turn < 1e-3 { 0.0 } else { turn })
+        .collect();
+    turns.sort_by(f32::total_cmp);
+    turns
+}
+
+#[test]
+fn a_ring_turret_turns_its_ring_by_its_spin() {
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        spawn(&mut harness, "ring_turret", [0.0, 0.0]);
+        // Its interval fires each 0.5 s: a ring at 0.5 s and one at 1 s.
+        let mut seen: Vec<Entity> = Vec::new();
+        let mut rings: Vec<Vec<f32>> = Vec::new();
+        for _ in 0..frames_for(1.25, dt) {
+            harness.step(1);
+            let fresh: Vec<Entity> = tagged(&harness, "ring_shard")
+                .into_iter()
+                .filter(|shard| !seen.contains(shard))
+                .collect();
+            if !fresh.is_empty() {
+                rings.push(
+                    fresh
+                        .iter()
+                        .map(|&shard| heading(&harness, shard))
+                        .collect(),
+                );
+                seen.extend(fresh);
+            }
+        }
+        assert_eq!(rings.len(), 2, "dt {dt}: {rings:?}");
+        // Twelve 30° apart from the world's right, the second turned 15°.
+        for (ring, spin) in rings.iter().zip([0.0, 15.0]) {
+            let turns = turns_past(ring, spin);
+            assert!(
+                turns.len() == 12
+                    && turns
+                        .iter()
+                        .enumerate()
+                        .all(|(i, turn)| (turn - 30.0 * i as f32).abs() < 1e-2),
+                "dt {dt}: spin {spin}: {turns:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_skitter_fires_away_from_the_nearest_stalker() {
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        spawn(&mut harness, "skitter", [0.0, 0.0]);
+        spawn(&mut harness, "stalker_dummy", [120.0, 0.0]);
+        spawn(&mut harness, "stalker_dummy", [-200.0, 0.0]);
+        // Its interval fires at 0.25 s: three shards across 30°, from the
+        // nearer stalker on its right to the skitter, so leftward.
+        harness.step(frames_for(0.3, dt));
+        let shards = tagged(&harness, "ring_shard");
+        let flight: Vec<f32> = shards
+            .iter()
+            .map(|&shard| heading(&harness, shard))
+            .collect();
+        let turns = turns_past(&flight, 165.0);
+        assert!(
+            turns.len() == 3
+                && turns
+                    .iter()
+                    .zip([0.0, 15.0, 30.0])
+                    .all(|(turn, want)| (turn - want).abs() < 1e-2),
+            "dt {dt}: 165, 180 and 195: {flight:?}"
+        );
     }
 }

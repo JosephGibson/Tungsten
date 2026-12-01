@@ -15,6 +15,8 @@
 //! waits at each end, two turrets cycling half a second apart, a charger
 //! whose ring grows over its tell, and a frigate's health bar; 7.13c's
 //! frag grenade, sparing its thrower, about half its damage at its edge.
+//! 8.2's third plan: the scattergun's eight pellets fanned across 20°,
+//! each turned by its draw, and its recoil's kick.
 
 use glam::Vec2;
 use tungsten_core::RigidBody;
@@ -2664,5 +2666,53 @@ fn a_jammed_squad_holds_until_the_jam_wears_off() {
             .zip(&held)
             .any(|(&trooper, at)| body_at(&harness, trooper).distance(*at) > 4.0);
         assert!(moved, "dt {dt}: on to cover again");
+    }
+}
+
+// Redo 8.2's third plan, Step 1: the scattergun's fan and its kick.
+
+/// The heading in degrees of each velocity in `velocities`, sorted.
+fn headings(velocities: &[Vec2]) -> Vec<f32> {
+    let mut headings: Vec<f32> = velocities
+        .iter()
+        .map(|velocity| velocity.y.atan2(velocity.x).to_degrees())
+        .collect();
+    headings.sort_by(f32::total_cmp);
+    headings
+}
+
+#[test]
+fn the_scattergun_fans_eight_pellets_and_kicks_its_holder_back() {
+    use crate::kit::KitRng;
+
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        harness.world_mut().insert_resource(KitRng::seeded(5));
+        let scatterer = spawn(&mut harness, "scatterer", [0.0, 0.0]);
+        spawn(&mut harness, "wing", [200.0, 0.0]);
+        harness.step(1);
+        harness.press_action("fire");
+        harness.step(1);
+        harness.release_action("fire");
+        assert_eq!(used(&harness, scatterer, "scattergun"), 1, "dt {dt}");
+        let pellets = velocities(&harness, "pellet");
+        assert_eq!(pellets.len(), 8, "dt {dt}: {pellets:?}");
+        assert!(
+            pellets
+                .iter()
+                .all(|velocity| (velocity.length() - 700.0).abs() < 1e-2),
+            "dt {dt}: {pellets:?}"
+        );
+        // Eight across 20° about the aim at the wing, each turned by its
+        // draw within 4° either side.
+        let fan = headings(&pellets);
+        assert!(
+            fan.iter().all(|heading| heading.abs() <= 14.0 + 1e-3) && fan[7] - fan[0] > 12.0,
+            "dt {dt}: {fan:?}"
+        );
+        // The −120 impulse pushes it back against its aim.
+        harness.step(frames_for(0.2, dt));
+        let x = point_of(&harness, scatterer).x;
+        assert!(x < -5.0, "dt {dt}: kicked back to {x}");
     }
 }

@@ -87,9 +87,11 @@
 //!   and [`AbilitiesPlugin`]: what an entity can do on a trigger (an
 //!   action pressed or held, an interval, or the `ability` cue action), at
 //!   a cost, with a cooldown and charges, at a target, along the aim or the
-//!   movement ([`Direction`]): a spawn (from its centre with
-//!   [`centre_of`], its motion kept, or a [`Lob`] onto the aim's point by
-//!   [`lob_velocity`]), an effect, an impulse or a hitbox window; the
+//!   movement or away from the target ([`Direction`]): a spawn (from its
+//!   centre with [`centre_of`], its motion kept, or a [`Lob`] onto the
+//!   aim's point by [`lob_velocity`]), a [`Volley`] of rounds fanned,
+//!   ringed or spun, its count and pierce from a skill's sheet, an
+//!   effect, an impulse (a negative one a recoil) or a hitbox window; the
 //!   `abilities` data kind and scene component.
 //! - **Motion.** [`PlatformerController`] and
 //!   [`PlatformerControllerPlugin`]: a platformer character on a kinematic
@@ -416,6 +418,7 @@ pub use intent::aim::{AIM, Aim, AimPlugin};
 pub use intent::cursor::cursor_to_world;
 pub use intent::sheet::{Delivery, Skill, SkillLine};
 pub use intent::state_machine::{StateMachine, StateMachinePlugin};
+pub use intent::volley::Volley;
 pub use items::ItemsPlugin;
 pub use items::affix::{Affix, AffixKind, AffixTier, AffixWeight};
 pub use items::base::{BuiltLine, ItemBase, WeaponBlock};

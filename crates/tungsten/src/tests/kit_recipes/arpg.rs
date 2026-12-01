@@ -9,6 +9,8 @@
 //! affixes, `honed` local; the exile, who wears §4.6's wand, its lines on
 //! the exile, and keeps it through a save (§16's check); a rare wand lying
 //! labelled, picked up whole; the vendor, who buys the wand back.
+//! 8.2's third plan: Cinder Volley's volley, one ember, and three with a
+//! `projectile_count` line placed on it.
 
 use tungsten_core::Entity;
 
@@ -439,5 +441,78 @@ fn the_vendor_buys_the_wand_back() {
             Err(ShopRefusal::NotBought),
             "dt {dt}: nothing there"
         );
+    }
+}
+
+// Redo 8.2's third plan, Step 1: Cinder Volley's count from its sheet.
+
+/// The caster beside a still brute to its right, owning `cinder_volley` at
+/// level 10 with `lines` placed on it.
+fn volley_caster(dt: f32, lines: Vec<crate::kit::SkillLine>) -> (Harness, Entity) {
+    use tungsten_core::DataRef;
+
+    use crate::kit::Abilities;
+
+    let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+    let caster = spawn(&mut harness, "caster", [0.0, 0.0]);
+    spawn(&mut harness, "brute", [300.0, 0.0]);
+    harness.step(1);
+    let abilities = harness.world_mut().get_mut::<Abilities>(caster).unwrap();
+    abilities.add(DataRef::by_id("cinder_volley"));
+    abilities.set_level("cinder_volley", 10);
+    abilities.add_skill_lines("cinder_volley", "support:threefold", lines);
+    (harness, caster)
+}
+
+#[test]
+fn threefold_cinder_volley_flies_three_embers_from_the_sheet() {
+    use crate::kit::{Delivery, Line, LinearMotion, SkillLine, Used, use_ability};
+
+    use super::tagged;
+
+    let threefold = || {
+        vec![SkillLine::stat(
+            Stats::PROJECTILE_COUNT,
+            Line::new(Modifier::Add(2.0)),
+        )]
+    };
+    for dt in DTS {
+        let (mut harness, caster) = volley_caster(dt, threefold());
+        assert_eq!(
+            use_ability(harness.world_mut(), caster, "cinder_volley"),
+            Used::Used
+        );
+        harness.step(1);
+        let world = harness.world();
+        let embers = tagged(&harness, "ember");
+        let mut headings: Vec<f32> = embers
+            .iter()
+            .map(|&ember| {
+                let velocity = world.get::<LinearMotion>(ember).unwrap().velocity();
+                assert!((velocity.length() - 600.0).abs() < 1e-2, "dt {dt}");
+                velocity.y.atan2(velocity.x).to_degrees()
+            })
+            .collect();
+        headings.sort_by(f32::total_cmp);
+        // One and threefold's two, across the volley's 20° at the brute.
+        assert!(
+            headings.len() == 3
+                && headings
+                    .iter()
+                    .zip([-10.0, 0.0, 10.0])
+                    .all(|(got, want)| (got - want).abs() < 1e-3),
+            "dt {dt}: {headings:?}"
+        );
+        assert!(
+            embers.iter().all(
+                |&ember| world.get::<Delivery>(ember).and_then(Delivery::holder) == Some(caster)
+            ),
+            "dt {dt}: each carries the cast's snapshot"
+        );
+        // Without the line, the volley's one.
+        let (mut harness, caster) = volley_caster(dt, Vec::new());
+        use_ability(harness.world_mut(), caster, "cinder_volley");
+        harness.step(1);
+        assert_eq!(tagged(&harness, "ember").len(), 1, "dt {dt}");
     }
 }

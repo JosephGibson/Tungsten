@@ -55,8 +55,8 @@ enum LineKind {
 /// as another (`extra`), each with a [`Scope`]. Only the lines on `damage`,
 /// `crit_chance` and `crit_multiplier`, and `pen` lines, may wait for the
 /// hit (an `against` filter, or a state tag in `with`): one on
-/// `skill_level`, `cost` or `cooldown`, or an `added`, `convert` or `extra`
-/// line, is refused, since a use spends them.
+/// `skill_level`, `cost`, `cooldown`, `projectile_count` or `pierce`, or an
+/// `added`, `convert` or `extra` line, is refused, since a use spends them.
 ///
 /// Data form, one kind with its filters beside it:
 /// `{ "stat": "damage", "modifier": { "pct": 0.4 }, "with": { "all": ["skill.spell"] } }`,
@@ -1416,12 +1416,44 @@ pub(crate) fn delivery_saved() -> SaveOptions<Delivery> {
 }
 
 /// What a use of a skilled ability resolved: its cost and cooldown,
-/// which replace the ability's, and the delivery its payloads carry.
+/// which replace the ability's, the delivery its payloads carry, and the
+/// lines on its count stats.
 #[derive(Debug, Clone)]
 pub(crate) struct Sheet {
     pub(crate) cost: Option<f32>,
     pub(crate) cooldown: f32,
     pub(crate) delivery: Delivery,
+    /// The lines on each of [`COUNT_STATS`] at the use, folded from 0, so
+    /// each payload starts them from its own value.
+    counts: [Partial; COUNT_STATS.len()],
+}
+
+/// The count stats a use reads (§4.3 of the ARPG design), each with its
+/// bounds, floored after its lines.
+const COUNT_STATS: [(&str, f32, f32); 2] = [
+    (Stats::PROJECTILE_COUNT, 1.0, 32.0),
+    (Stats::PIERCE, 0.0, 16.0),
+];
+
+impl Sheet {
+    /// Count stat `stat` for a payload whose own value is `base`: `base`
+    /// with the stat's lines at the use, clamped to the stat's bounds,
+    /// then floored; `base` for a stat that is not a count.
+    pub(crate) fn count(&self, stat: &str, base: u32) -> u32 {
+        let Some(i) = COUNT_STATS.iter().position(|&(name, ..)| name == stat) else {
+            return base;
+        };
+        let (_, min, max) = COUNT_STATS[i];
+        let lines = self.counts[i];
+        let sums = Sums::from_numbers(
+            lines.add + f64::from(base),
+            lines.factor,
+            lines.product,
+            lines.zero,
+            lines.over,
+        );
+        sums.value(min, max).floor() as u32
+    }
 }
 
 /// A line a sheet reads, with its source: one of the holder's stat lines,
@@ -1754,6 +1786,7 @@ pub(crate) fn resolve(
         .and_then(|s| s.base(Stats::STATUS_EFFECT))
         .unwrap_or(1.0);
     let status_effect = sums_of(Stats::STATUS_EFFECT, status_effect_base).value(0.0, f32::INFINITY);
+    let counts = COUNT_STATS.map(|(stat, ..)| Partial::of(&sums_of(stat, 0.0)));
 
     // The lines kept for the hit.
     let mut deferred: Vec<(String, SkillLine)> = Vec::new();
@@ -2031,6 +2064,7 @@ pub(crate) fn resolve(
     Sheet {
         cost,
         cooldown,
+        counts,
         delivery: Delivery {
             holder: Some(holder),
             level,

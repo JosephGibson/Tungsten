@@ -272,7 +272,7 @@ component knockback: How the entity takes a push from `knock_back`: a push that 
   field seconds: f32 (> 0) = 0.2 — seconds of game time a push lasts, and a platformer's input stays locked
   field resist: f32 (>= 0, <= 1) = 0.0 — the part of each push it ignores
   field stacks: bool = false — a push adds to the one still running, where the knockback runs it, instead of replacing it
-  genres: platformer, top_down
+  genres: platformer, top_down, shooter
   sample: {}
 component level: A level climbed along a curve by a counter, each level up sending an event and drawing offers.
   field counter: text — the counter it reads: dotted, undeclared
@@ -290,7 +290,7 @@ component lifetime: Despawns the entity, with its children, once its time on the
 component linear_motion: Moves the entity by a velocity that an acceleration changes, bodiless or as a kinematic body's driver.
   field velocity: [x, y] — world pixels per second at its first step
   field acceleration: [x, y] = [0.0, 0.0] — world pixels per second squared, changing the velocity
-  genres: platformer, top_down, shooter
+  genres: platformer, top_down, shooter, arpg
   sample: { "velocity": [0, 120] }
 component looks: Looks the entity shows while its tags pass their filters: a tint, an overlay, a glow and particles, as a status shows them.
   field list: list of shape tag_look — the value itself: each a look and the tag filter it shows while; the load checks each
@@ -384,7 +384,7 @@ component projectile: Ends at its hitbox's first hit, its first wall or its rang
   field offset: [x, y] = null — its own shape's offset from its point, with `shape` only; [0, 0] when left out
   field end: shape projectile_end = null — what it sets off at each of its own ends, a hit past its pierce, a wall, its range or its seconds, not at a lifetime's; none when left out
   events: ProjectileExpired, ProjectileBounced, ProjectilePassed, Struck
-  genres: platformer, top_down, shooter
+  genres: platformer, top_down, shooter, arpg
   sample: {}
 component quests: The quests the entity has taken, by `quests` ID: each one's status and stage.
   field progress: quest ID → { status, stage } — the value itself: each quest taken, `status` `active`, `done` or `failed` (active by default) and its `stage`; the load checks each
@@ -498,13 +498,13 @@ shape ability: What an entity can do: fired by a trigger, at a cost, with a cool
   field cooldown: f32 (>= 0) = 0.0 — seconds between uses, counted at the entity's `cooldown_rate`
   field charges: shape ability_charges = null — uses in hand, refilled by time
   field target: shape ability_target = { "self": {} } — what it aims at; the load checks a filter's tags
-  field direction: one of aim | movement = null — the direction a `self` or `aim` target's use takes: `aim`, the default, left out, its aim's, else its intent's aim; `movement` its intent's movement, else the aim's; a `nearest` or `random` target's use points at its target
+  field direction: one of aim | movement | away = null — the direction a use takes: `aim`, the default, left out, its aim's, else its intent's aim, and `movement` its intent's movement, else the aim's, for a `self` or `aim` target, a `nearest` or `random` target's use pointing at its target; `away` turns it round, from a `nearest` or `random` target's point to the entity or against an `aim` target's aim; the load refuses `away` with a `self` target, which has no point
   field payload: list of shape ability_payload — what a use does, in order; at least one
   field tags: list of tag = null — its context, `skill.*` by convention, which its sheet's lines and its hits read; the load checks each
   field skill: shape skill = null — a skill sheet, resolved at a use before the cost: its cost and cooldown replace the ability's, and each payload carries its snapshot to the hits
   field icon: text = null — a manifest sprite ID a bar shows (`Abilities::icon`); the load checks it
   field clip: an animation ID; { left, right, up, down } of animation IDs by facing, `right` flipped when `left` is left out, or by the aim with `side: aim`, a one-shot keeping its first frame's aim; or { aim: [..] }, two or more drawn facing right from straight down to straight up; or { aim: { right, left, from } }, a strip a side whose frame nearest the aim holds, from straight down or with `from: up` from straight up, `right` flipped when `left` is left out = null — a clip played once on the user's character animator after a use's payloads; the load checks each ID
-  sample: { "payload": [{ "effect": "swift" }] }
+  sample: { "target": { "aim": {} }, "payload": [{ "effect": "swift" }] }
 shape ability_action: An ability of the subject or the other entity used now, as `use_ability` uses it, or made ready with every charge.
   field name: text — the ability's name in the entity's `abilities`: an entry's ID or `#<index>`
   field op: one of use | refill = "use" — used now, or every charge back and the cooldown cleared
@@ -523,8 +523,9 @@ shape ability_cost: A stat's base spent per use.
 shape ability_payload: One thing a use does.
   exactly one of its fields
   field spawn: shape spawn_payload — a prefab spawned from the entity
+  field volley: shape volley_payload — a pattern of rounds spawned in one run, fanned across an arc or ringed, spun each run or fixed at a world angle
   field effect: effects ID or entry — an effect queued on the target from the entity; the load checks it
-  field impulse: f32 (>= 0) — world pixels per second the entity is pushed along the direction, through its knockback
+  field impulse: f32 — world pixels per second the entity is pushed along the direction, through its knockback; a negative value pushes it against the direction, a recoil
   field hitbox: f32 (> 0) — seconds the entity's own hitbox is armed for
   field cone: shape cone_payload — rays fanned about the direction from the entity's centre, hitting and pushing what they meet, at once or as a widening front
   field conduct: shape conduct_payload — a strike on the target jumping on one receiver a step, weaker each jump; for a `nearest` or `random` target, which the load checks
@@ -1520,6 +1521,17 @@ shape travel_action: A travel between rooms, which the umbrella's areas driver c
   field to: text — `<room>.<place>`, each `[a-z][a-z0-9_]*`; the room and the place are the driver's to find
   field who: one of self | other = "other" — the subject or the other entity, global or unsaved
   sample: { "to": "cellar.stairs" }
+shape volley_payload: A pattern of rounds a run of a use spawns, each with its centre on the user's centre plus the offset along its own direction: evenly across the arc about the direction, or ringed at 360; turned each run by the spin, or centred at a fixed world angle; each turned by a draw within the spread; each taking its cap's leave and carrying the use's delivery. A skill's sheet sets the count from `projectile_count` (1 to 32) and every round's pierce from `pierce` (0 to 16), each from the volley's value with its lines, floored.
+  field prefab: prefab ID — the manifest prefab of each round; the load checks the ID, a `linear_motion` on it with a speed and a `projectile` with a pierce
+  field speed: f32 (>= 0) = 0.0 — world pixels per second along each round's direction, as its `linear_motion`'s velocity, its acceleration kept; 0 leaves the prefab's own
+  field offset: f32 = 0.0 — world pixels from the user's centre along each round's direction
+  field count: u32 (>= 1, <= 256) = 1 — the rounds a run spawns; a sheet's `projectile_count` starts from it
+  field arc: f32 (>= 0, <= 360) = 0.0 — degrees the rounds sit evenly across, centred on the direction, the `i`-th at `−arc/2 + i·arc/(count−1)`; at 360 they ring `360/count` apart, the first on the direction
+  field spread: f32 (>= 0) = 0.0 — degrees either side each round turns by one draw from the kit's random stream; none at 0
+  field spin: f32 = 0.0 — degrees the pattern turns further each run: the entry's runs so far times it, counted unsaved
+  field fixed: f32 = null — the world angle in degrees the pattern is centred at, 0 right and 90 down, so the use needs no direction; the use's direction when left out
+  field pierce: u32 (<= 255) = null — the targets each round passes, over its prefab's `projectile`'s; a sheet's `pierce` starts from it, else from 0; the prefab's when left out
+  sample: { "prefab": "bolt", "count": 3, "arc": 30 }
 shape walker_hop: A walker's hop: its speed up and the height its way must stay clear over its feet.
   field rise: f32 (> 0) — world pixels per second up
   field clear: f32 (>= 0) = 0.0 — world pixels over its feet the way ahead must stay clear

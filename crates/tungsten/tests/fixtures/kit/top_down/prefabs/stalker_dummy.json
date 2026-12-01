@@ -1,0 +1,8 @@
+{
+  "tag": "stalker_dummy",
+  "components": {
+    "tags": [
+      "team.enemy"
+    ]
+  }
+}

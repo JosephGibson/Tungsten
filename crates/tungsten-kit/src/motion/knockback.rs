@@ -11,8 +11,8 @@ use tungsten_core::{Entity, Inspectable, Plugin, Schedule, SpawnContext, World, 
 use crate::count_down;
 use crate::damage::health::Health;
 use crate::foundation::describe::{
-    Bound, ComponentDescription, FieldDescription, FieldType, PLATFORMER, TOP_DOWN, describe,
-    round_trip,
+    Bound, ComponentDescription, FieldDescription, FieldType, PLATFORMER, SHOOTER, TOP_DOWN,
+    describe, round_trip,
 };
 use crate::foundation::inspect::{point, register_rows};
 use crate::foundation::phases::{Phase, ensure_phases};
@@ -357,6 +357,7 @@ impl Plugin for KnockbackPlugin {
             )
             .genre(PLATFORMER)
             .genre(TOP_DOWN)
+            .genre(SHOOTER)
             .sample("{}")
             .roundtrip(round_trip::<KnockbackDef>),
         );

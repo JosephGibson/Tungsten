@@ -14,7 +14,7 @@ use tungsten_core::{
 
 use crate::chemistry::blast::{Blast, Blasts, blast, credits};
 use crate::foundation::describe::{
-    Bound, ComponentDescription, FieldDescription, FieldType, PLATFORMER, SHOOTER, TOP_DOWN,
+    ARPG, Bound, ComponentDescription, FieldDescription, FieldType, PLATFORMER, SHOOTER, TOP_DOWN,
     describe, describe_shape, round_trip,
 };
 use crate::foundation::inspect::register_rows;
@@ -879,6 +879,7 @@ impl Plugin for ProjectilePlugin {
             .genre(PLATFORMER)
             .genre(TOP_DOWN)
             .genre(SHOOTER)
+            .genre(ARPG)
             .sample("{}")
             .roundtrip(round_trip::<ProjectileDef>),
         );

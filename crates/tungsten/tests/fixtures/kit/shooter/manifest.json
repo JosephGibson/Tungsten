@@ -164,6 +164,12 @@
     },
     "rally_post": {
       "path": "prefabs/rally_post.json"
+    },
+    "scatterer": {
+      "path": "prefabs/scatterer.json"
+    },
+    "pellet": {
+      "path": "prefabs/pellet.json"
     }
   },
   "data": {
@@ -250,6 +256,9 @@
       },
       "lay_mine": {
         "path": "data/abilities/lay_mine.json"
+      },
+      "scattergun": {
+        "path": "data/abilities/scattergun.json"
       }
     },
     "stats": {

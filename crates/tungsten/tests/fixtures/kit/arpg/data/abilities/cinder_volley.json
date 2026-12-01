@@ -1,0 +1,44 @@
+{
+  "trigger": {
+    "manual": {}
+  },
+  "cost": {
+    "stat": "mana",
+    "amount": 1
+  },
+  "target": {
+    "nearest": {
+      "all": [
+        "team.enemy"
+      ],
+      "range": 640
+    }
+  },
+  "tags": [
+    "skill.spell",
+    "skill.projectile",
+    "skill.fire"
+  ],
+  "skill": {
+    "bases": {
+      "damage": {
+        "elemental.fire": [
+          16,
+          24
+        ]
+      },
+      "crit_chance": 0.06,
+      "cost": 12
+    }
+  },
+  "payload": [
+    {
+      "volley": {
+        "prefab": "ember",
+        "speed": 600,
+        "offset": 8,
+        "arc": 20
+      }
+    }
+  ]
+}

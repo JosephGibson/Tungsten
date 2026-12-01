@@ -1,0 +1,17 @@
+{
+  "trigger": {
+    "interval": 0.5
+  },
+  "payload": [
+    {
+      "volley": {
+        "prefab": "ring_shard",
+        "speed": 240,
+        "count": 12,
+        "arc": 360,
+        "fixed": 0,
+        "spin": 15
+      }
+    }
+  ]
+}

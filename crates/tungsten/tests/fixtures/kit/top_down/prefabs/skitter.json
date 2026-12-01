@@ -1,0 +1,11 @@
+{
+  "tag": "skitter",
+  "components": {
+    "tags": [
+      "team.player"
+    ],
+    "abilities": [
+      "flee_shot"
+    ]
+  }
+}

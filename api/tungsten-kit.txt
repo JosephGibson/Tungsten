@@ -51,6 +51,7 @@ impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::Applied
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::Applied
 #[non_exhaustive] pub enum tungsten_kit::prelude::Direction
 pub tungsten_kit::prelude::Direction::Aim
+pub tungsten_kit::prelude::Direction::Away
 pub tungsten_kit::prelude::Direction::Movement
 impl core::clone::Clone for tungsten_kit::Direction
 pub fn tungsten_kit::Direction::clone(&self) -> tungsten_kit::Direction
@@ -194,6 +195,7 @@ pub tungsten_kit::prelude::Payload::Spawn::offset: f32
 pub tungsten_kit::prelude::Payload::Spawn::prefab: alloc::string::String
 pub tungsten_kit::prelude::Payload::Spawn::speed: f32
 pub tungsten_kit::prelude::Payload::SpawnWith(alloc::boxed::Box<tungsten_kit::SpawnWith>)
+pub tungsten_kit::prelude::Payload::Volley(alloc::boxed::Box<tungsten_kit::Volley>)
 impl core::clone::Clone for tungsten_kit::Payload
 pub fn tungsten_kit::Payload::clone(&self) -> tungsten_kit::Payload
 impl core::cmp::PartialEq for tungsten_kit::Payload
@@ -3974,6 +3976,8 @@ pub const tungsten_kit::Stats::DAMAGE_TAKEN: &'static str
 pub const tungsten_kit::Stats::MAX_HEALTH: &'static str
 pub const tungsten_kit::Stats::MOVE_SPEED: &'static str
 pub const tungsten_kit::Stats::PICKUP_RADIUS: &'static str
+pub const tungsten_kit::Stats::PIERCE: &'static str
+pub const tungsten_kit::Stats::PROJECTILE_COUNT: &'static str
 pub const tungsten_kit::Stats::PROJECTILE_SPEED: &'static str
 pub const tungsten_kit::Stats::SKILL_LEVEL: &'static str
 pub const tungsten_kit::Stats::STATUS_BUILD: &'static str
@@ -5618,6 +5622,7 @@ impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::CritRecord
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::CritRecord
 #[non_exhaustive] pub enum tungsten_kit::Direction
 pub tungsten_kit::Direction::Aim
+pub tungsten_kit::Direction::Away
 pub tungsten_kit::Direction::Movement
 impl core::clone::Clone for tungsten_kit::Direction
 pub fn tungsten_kit::Direction::clone(&self) -> tungsten_kit::Direction
@@ -5930,6 +5935,7 @@ pub tungsten_kit::Payload::Spawn::offset: f32
 pub tungsten_kit::Payload::Spawn::prefab: alloc::string::String
 pub tungsten_kit::Payload::Spawn::speed: f32
 pub tungsten_kit::Payload::SpawnWith(alloc::boxed::Box<tungsten_kit::SpawnWith>)
+pub tungsten_kit::Payload::Volley(alloc::boxed::Box<tungsten_kit::Volley>)
 impl core::clone::Clone for tungsten_kit::Payload
 pub fn tungsten_kit::Payload::clone(&self) -> tungsten_kit::Payload
 impl core::cmp::PartialEq for tungsten_kit::Payload
@@ -12119,6 +12125,8 @@ pub const tungsten_kit::Stats::DAMAGE_TAKEN: &'static str
 pub const tungsten_kit::Stats::MAX_HEALTH: &'static str
 pub const tungsten_kit::Stats::MOVE_SPEED: &'static str
 pub const tungsten_kit::Stats::PICKUP_RADIUS: &'static str
+pub const tungsten_kit::Stats::PIERCE: &'static str
+pub const tungsten_kit::Stats::PROJECTILE_COUNT: &'static str
 pub const tungsten_kit::Stats::PROJECTILE_SPEED: &'static str
 pub const tungsten_kit::Stats::SKILL_LEVEL: &'static str
 pub const tungsten_kit::Stats::STATUS_BUILD: &'static str
@@ -12676,6 +12684,40 @@ impl<Z, T> core::marker::Unpin for tungsten_kit::TriggerZone<Z, T>
 impl<Z, T> core::marker::UnsafeUnpin for tungsten_kit::TriggerZone<Z, T>
 impl<Z, T> core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::TriggerZone<Z, T>
 impl<Z, T> core::panic::unwind_safe::UnwindSafe for tungsten_kit::TriggerZone<Z, T>
+pub struct tungsten_kit::Volley
+impl tungsten_kit::Volley
+pub fn tungsten_kit::Volley::arc(&self) -> f32
+pub fn tungsten_kit::Volley::count(&self) -> u32
+pub fn tungsten_kit::Volley::fixed(&self) -> core::option::Option<f32>
+pub fn tungsten_kit::Volley::fixed_at(self, f32) -> Self
+pub fn tungsten_kit::Volley::new(impl core::convert::Into<alloc::string::String>) -> Self
+pub fn tungsten_kit::Volley::offset(&self) -> f32
+pub fn tungsten_kit::Volley::pierce(&self) -> core::option::Option<u32>
+pub fn tungsten_kit::Volley::prefab(&self) -> &str
+pub fn tungsten_kit::Volley::speed(&self) -> f32
+pub fn tungsten_kit::Volley::spin(&self) -> f32
+pub fn tungsten_kit::Volley::spread(&self) -> f32
+pub fn tungsten_kit::Volley::with_arc(self, f32) -> Self
+pub fn tungsten_kit::Volley::with_count(self, u32) -> Self
+pub fn tungsten_kit::Volley::with_offset(self, f32) -> Self
+pub fn tungsten_kit::Volley::with_pierce(self, u32) -> Self
+pub fn tungsten_kit::Volley::with_speed(self, f32) -> Self
+pub fn tungsten_kit::Volley::with_spin(self, f32) -> Self
+pub fn tungsten_kit::Volley::with_spread(self, f32) -> Self
+impl core::clone::Clone for tungsten_kit::Volley
+pub fn tungsten_kit::Volley::clone(&self) -> tungsten_kit::Volley
+impl core::cmp::PartialEq for tungsten_kit::Volley
+pub fn tungsten_kit::Volley::eq(&self, &tungsten_kit::Volley) -> bool
+impl core::fmt::Debug for tungsten_kit::Volley
+pub fn tungsten_kit::Volley::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tungsten_kit::Volley
+impl core::marker::Freeze for tungsten_kit::Volley
+impl core::marker::Send for tungsten_kit::Volley
+impl core::marker::Sync for tungsten_kit::Volley
+impl core::marker::Unpin for tungsten_kit::Volley
+impl core::marker::UnsafeUnpin for tungsten_kit::Volley
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::Volley
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::Volley
 pub struct tungsten_kit::Walker
 impl tungsten_kit::Walker
 pub fn tungsten_kit::Walker::ahead(&self) -> core::option::Option<tungsten_kit::Ahead>

@@ -41,6 +41,9 @@ use crate::intent::aim::{AIM, Aim};
 use crate::intent::sheet::{
     DELIVERY, Skill, SkillLine, delivery_saved, describe_skills, resolve as resolve_sheet,
 };
+use crate::intent::volley::{
+    Run, VOLLEY_PAYLOAD, Volley, VolleyDef, describe_volley, fire as fire_volley, rounds,
+};
 use crate::lifecycle::cap::{Tally, admit, refuses};
 use crate::lifecycle::ended::Despawning;
 use crate::motion::drive::{PrefabMotion, centre_of, point_of, prefab_centre, prefab_motion};
@@ -64,7 +67,7 @@ pub const ABILITY_TICK: &str = "ability_tick";
 /// The data kind of abilities, and the scene component.
 pub(crate) const ABILITIES: &str = "abilities";
 /// The shapes an ability's fields refer to.
-const ABILITY: &str = "ability";
+pub(crate) const ABILITY: &str = "ability";
 const ABILITY_TRIGGER: &str = "ability_trigger";
 const ABILITY_COST: &str = "ability_cost";
 const ABILITY_CHARGES: &str = "ability_charges";
@@ -84,7 +87,7 @@ const SKILL_LINE: &str = "skill_line";
 /// The target's `nearest` shape, which [`describe_target`] describes.
 const NEAREST_SHAPE: &str = "nearest";
 /// The scene component the spawn payload's prefab must hold with a speed.
-const LINEAR_MOTION: &str = "linear_motion";
+pub(crate) const LINEAR_MOTION: &str = "linear_motion";
 
 /// Whether `name` is a stat name, as `Stats` reads one.
 fn valid_stat(name: &str) -> bool {
@@ -115,11 +118,14 @@ pub enum Trigger {
     Held(String),
 }
 
-/// Which direction a `self` or `aim` target's use takes. A match outside
-/// this crate needs a wildcard arm, since later forms are additions.
+/// Which direction a use takes. A match outside this crate needs a
+/// wildcard arm, since later forms are additions.
 ///
-/// Data form: `"direction": "movement"`; `aim`, the default, is left out.
-/// A `nearest` or `random` target's use points at its target either way.
+/// Data form: `"direction": "movement"` or `"direction": "away"`; `aim`,
+/// the default, is left out. `aim` and `movement` steer a `self` or `aim`
+/// target's use, and a `nearest` or `random` target's use points at its
+/// target with either; `away` turns an `aim`, `nearest` or `random`
+/// target's use round.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Direction {
@@ -129,6 +135,11 @@ pub enum Direction {
     /// The [`Intent`]'s movement, else the aim's: a dodge along the move
     /// stick while the entity aims elsewhere.
     Movement,
+    /// Away from the target: a `nearest` or `random` target's use from its
+    /// target's point to the entity, an `aim` target's against the aim. A
+    /// `self` target has no point to turn from: its use has no direction,
+    /// and the load refuses the pair.
+    Away,
 }
 
 /// What an ability aims at. A match outside this crate needs a wildcard
@@ -168,6 +179,7 @@ pub enum AbilityTarget {
 /// since later payloads are additions.
 ///
 /// Data form, one field: `{ "spawn": { "prefab": "bolt", "speed": 420, "offset": 12 } }`,
+/// `{ "volley": { "prefab": "pellet", "speed": 520, "count": 8, "arc": 20 } }`,
 /// `{ "effect": "swift" }`, `{ "impulse": 600 }` or `{ "hitbox": 0.2 }`. A
 /// spawn with `"centred": true` or a `"lob": { "speed": 600, "time": [0.3,
 /// 1.2] }` in place of a `speed` reads as a [`SpawnWith`], boxed so every
@@ -190,6 +202,8 @@ pub enum Payload {
     },
     /// A spawn placed by its centre or lobbed onto the aim's point.
     SpawnWith(Box<SpawnWith>),
+    /// A pattern of rounds spawned in one run ([`Volley`]).
+    Volley(Box<Volley>),
     /// Rays fanned about the direction, hitting and pushing what they meet,
     /// at once or as a widening front ([`Cone`]).
     Cone(Box<Cone>),
@@ -203,7 +217,8 @@ pub enum Payload {
     /// An effect queued on the target entity, from the entity.
     Effect(DataRef<Effect>),
     /// The entity pushed along the direction at this speed, through its
-    /// [`Knockback`](crate::Knockback).
+    /// [`Knockback`](crate::Knockback); a negative speed pushes it against
+    /// the direction, a recoil.
     Impulse(f32),
     /// The entity's own [`Hitbox`] armed for this many seconds.
     Hitbox(f32),
@@ -215,6 +230,7 @@ impl Payload {
         match self {
             Payload::Spawn { speed, .. } => *speed > 0.0,
             Payload::SpawnWith(spawn) => spawn.speed > 0.0,
+            Payload::Volley(volley) => volley.needs_direction(),
             Payload::Impulse(_) | Payload::Cone(_) => true,
             Payload::Effect(_) | Payload::Hitbox(_) | Payload::Conduct(_) | Payload::Place(_) => {
                 false
@@ -636,7 +652,8 @@ struct Charges {
 /// `trigger` `manual`, `cost` none, `cooldown` 0, `charges` none,
 /// `target` `self` and `direction` `aim` by default (`"direction":
 /// "movement"` points a `self` or `aim` target's use along the intent's
-/// movement, else the aim); `payload` at least one, run in order. A
+/// movement, else the aim, and `"away"` turns an `aim`, `nearest` or
+/// `random` target's use round); `payload` at least one, run in order. A
 /// cost's optional `scale` names a stat whose value for the user multiplies
 /// the amount ([`cost_for`](Self::cost_for)). The load checks each prefab (with a `linear_motion` when it spawns with a
 /// speed, a dynamic body or a `linear_motion` when it lobs), each effect and each target's tags.
@@ -923,8 +940,11 @@ impl Ability {
         self
     }
 
-    /// The ability, its `self` or `aim` target's use taking `direction`:
-    /// the aim's by default, or the intent's movement, else the aim's.
+    /// The ability, its use taking `direction`: for a `self` or `aim`
+    /// target the aim's by default, or the intent's movement, else the
+    /// aim's; or [`Direction::Away`], turned round from its target. Like a
+    /// conduction's target, the pair the load refuses, `away` with a `self`
+    /// target, is not checked here: that use has no direction.
     #[must_use]
     pub fn with_direction(mut self, direction: Direction) -> Self {
         self.direction = direction;
@@ -936,8 +956,8 @@ impl Ability {
     /// # Panics
     ///
     /// When a spawn's speed or offset is not finite, its speed is below 0,
-    /// an impulse is not finite and at least 0, or a hitbox window is not
-    /// finite and above 0.
+    /// an impulse is not finite, or a hitbox window is not finite and
+    /// above 0.
     #[must_use]
     #[track_caller]
     pub fn with_payload(mut self, payload: Payload) -> Self {
@@ -947,16 +967,17 @@ impl Ability {
                 "Ability::with_payload: a spawn's speed must be finite and >= 0 and its offset finite (got {speed}, {offset})"
             ),
             Payload::Impulse(speed) => assert!(
-                speed.is_finite() && *speed >= 0.0,
-                "Ability::with_payload: an impulse must be finite and >= 0 (got {speed})"
+                speed.is_finite(),
+                "Ability::with_payload: an impulse must be finite (got {speed})"
             ),
             Payload::Hitbox(seconds) => assert!(
                 seconds.is_finite() && *seconds > 0.0,
                 "Ability::with_payload: a hitbox window must be finite and > 0 (got {seconds})"
             ),
-            // A spawn with options, a cone, a conduction and a place were
-            // checked by their builders.
+            // A spawn with options, a volley, a cone, a conduction and a
+            // place were checked by their builders.
             Payload::SpawnWith(_)
+            | Payload::Volley(_)
             | Payload::Cone(_)
             | Payload::Conduct(_)
             | Payload::Place(_)
@@ -1080,6 +1101,7 @@ impl Ability {
                         ));
                     }
                 }
+                Payload::Volley(volley) => volley.check(world, &format!("payload.{i}.volley"))?,
                 Payload::Effect(effect) => effect.check(world, &format!("payload.{i}.effect"))?,
                 Payload::Cone(cone) => cone.check(world, &format!("payload.{i}.cone"))?,
                 Payload::Conduct(conduct) => {
@@ -1240,6 +1262,7 @@ enum DirectionDef {
     #[default]
     Aim,
     Movement,
+    Away,
 }
 
 impl DirectionDef {
@@ -1422,11 +1445,12 @@ impl Default for TargetDef {
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 enum PayloadDef {
     Spawn(SpawnDef),
+    Volley(VolleyDef),
     Cone(ConeDef),
     Conduct(ConductDef),
     Place(PlaceDef),
     Effect(DataRef<Effect>),
-    Impulse(#[serde(deserialize_with = "non_negative")] f32),
+    Impulse(#[serde(deserialize_with = "crate::foundation::finite")] f32),
     Hitbox(#[serde(deserialize_with = "positive")] f32),
 }
 
@@ -1534,6 +1558,12 @@ impl TryFrom<AbilityDef> for Ability {
                 "payload.{i}.spawn: a `lob` takes the `speed`'s place, so a speed above 0 beside it is refused"
             ));
         }
+        if def.direction == DirectionDef::Away && matches!(def.target, TargetDef::Itself(_)) {
+            return Err(
+                "direction: `away` turns from the target's point, which a `self` target has not"
+                    .to_string(),
+            );
+        }
         let mut tags = def.tags;
         tags.sort();
         tags.dedup();
@@ -1556,6 +1586,7 @@ impl TryFrom<AbilityDef> for Ability {
             direction: match def.direction {
                 DirectionDef::Aim => Direction::Aim,
                 DirectionDef::Movement => Direction::Movement,
+                DirectionDef::Away => Direction::Away,
             },
             cost_scale: def.cost.as_ref().and_then(|cost| cost.scale.clone()),
             cost: def.cost.map(|cost| (cost.stat, cost.amount)),
@@ -1598,6 +1629,7 @@ impl TryFrom<AbilityDef> for Ability {
                         speed: spawn.speed,
                         offset: spawn.offset,
                     },
+                    PayloadDef::Volley(volley) => Payload::Volley(Box::new(Volley::from(volley))),
                     PayloadDef::Cone(cone) => Payload::Cone(Box::new(Cone::from(cone))),
                     PayloadDef::Conduct(conduct) => {
                         Payload::Conduct(Box::new(Conduct::from(conduct)))
@@ -1627,6 +1659,7 @@ impl From<Ability> for AbilityDef {
             direction: match ability.direction {
                 Direction::Aim => DirectionDef::Aim,
                 Direction::Movement => DirectionDef::Movement,
+                Direction::Away => DirectionDef::Away,
             },
             cost: ability.cost.map(|(stat, amount)| CostDef {
                 stat,
@@ -1664,6 +1697,7 @@ impl From<Ability> for AbilityDef {
                         centred: false,
                         lob: None,
                     }),
+                    Payload::Volley(volley) => PayloadDef::Volley(VolleyDef::from(*volley)),
                     Payload::Cone(cone) => PayloadDef::Cone(ConeDef::from(*cone)),
                     Payload::Conduct(conduct) => PayloadDef::Conduct(ConductDef::from(*conduct)),
                     Payload::Place(place) => PayloadDef::Place(PlaceDef {
@@ -1812,7 +1846,8 @@ pub struct Abilities {
     skills: Option<Box<SkillState>>,
 }
 
-/// The entries' levels and the lines placed on skills.
+/// The entries' levels and the lines placed on skills, and the runs a
+/// spinning volley's entry has made.
 #[derive(Debug, Clone, Default, PartialEq)]
 struct SkillState {
     /// An entry's level, by name, where it is not 1.
@@ -1821,11 +1856,17 @@ struct SkillState {
     lines: Vec<(String, String, SkillLine)>,
     /// Lines that reach every skill the holder uses, by source.
     holder: Vec<(String, SkillLine)>,
+    /// The runs of an entry whose volley spins, by name; unsaved, so a
+    /// load starts its pattern over.
+    runs: Vec<(String, u32)>,
 }
 
 impl SkillState {
     fn is_empty(&self) -> bool {
-        self.levels.is_empty() && self.lines.is_empty() && self.holder.is_empty()
+        self.levels.is_empty()
+            && self.lines.is_empty()
+            && self.holder.is_empty()
+            && self.runs.is_empty()
     }
 }
 
@@ -1885,6 +1926,7 @@ impl TryFrom<AbilitiesSave> for Abilities {
             levels: save.levels,
             lines: save.skill_lines,
             holder: save.lines,
+            runs: Vec::new(),
         };
         Ok(Self {
             entries: save.entries,
@@ -1921,7 +1963,7 @@ impl Abilities {
 
     /// Adds `ability` under its entry's ID, or `#<index>` for one written
     /// in place, ready to use with every charge; an owned name's entry is
-    /// replaced.
+    /// replaced, its spin's runs starting over.
     pub fn add(&mut self, ability: DataRef<Ability>) {
         let name = ability
             .id()
@@ -1935,6 +1977,12 @@ impl Abilities {
             interval_left: 0.0,
             held: false,
         };
+        if let Some(skills) = self.skills.as_mut() {
+            skills.runs.retain(|(name, _)| *name != entry.name);
+            if skills.is_empty() {
+                self.skills = None;
+            }
+        }
         match self.entries.iter().position(|e| e.name == entry.name) {
             Some(at) => self.entries[at] = entry,
             None => self.entries.push(entry),
@@ -2116,6 +2164,24 @@ impl Abilities {
             .iter()
             .flat_map(|skills| &skills.holder)
             .map(|(source, line)| (source.as_str(), line))
+    }
+
+    /// The runs of `name`'s payload list so far, while its volley spins.
+    pub(crate) fn runs(&self, name: &str) -> u32 {
+        self.skills
+            .iter()
+            .flat_map(|skills| &skills.runs)
+            .find(|(entry, _)| entry == name)
+            .map_or(0, |&(_, runs)| runs)
+    }
+
+    /// Counts one more run of `name`'s payload list.
+    fn count_run(&mut self, name: &str) {
+        let skills = self.skills.get_or_insert_with(Box::default);
+        match skills.runs.iter_mut().find(|(entry, _)| entry == name) {
+            Some((_, runs)) => *runs = runs.wrapping_add(1),
+            None => skills.runs.push((name.to_owned(), 1)),
+        }
     }
 
     fn drop_empty_skills(&mut self) {
@@ -3126,18 +3192,18 @@ fn jump_chain(world: &mut World, chain: &mut Chain) -> bool {
 }
 
 /// Why a use or a payload did not run, for the trace.
-const NO_COMMANDS: &str = "the World has no CommandBuffer";
+pub(crate) const NO_COMMANDS: &str = "the World has no CommandBuffer";
 const NO_KNOCKBACK: &str = "the entity has no Knockback, or is dead";
 const NO_HITBOX: &str = "the entity has no Hitbox";
 const NO_ANIMATOR: &str = "the entity has no CharacterAnimator";
 const NO_EFFECTS: &str = "the World has no EffectsPlugin queue";
-const NO_PREFAB: &str = "the prefab does not prepare";
+pub(crate) const NO_PREFAB: &str = "the prefab does not prepare";
 const NO_RECEIVER: &str = "a conduction needs a target other than its user";
 const TOO_MANY_CHAINS: &str = "64 chains run; this one strikes its target alone";
 const NO_CHAIN_STARTED: &str = "64 chains run; this one does not start";
 
 /// Traces why `action` of the ability did not run on `entity`.
-fn skip(world: &mut World, entity: Entity, action: &'static str, why: &'static str) {
+pub(crate) fn skip(world: &mut World, entity: Entity, action: &'static str, why: &'static str) {
     trace(world, entity, || TraceKind::Skipped {
         event: "ability",
         action,
@@ -3248,11 +3314,22 @@ fn moving(world: &World, entity: Entity) -> Option<Vec2> {
 }
 
 /// The direction a `self` or `aim` target's use takes: the aim's, or with
-/// [`Direction::Movement`] the movement's, else the aim's.
+/// [`Direction::Movement`] the movement's, else the aim's, or with
+/// [`Direction::Away`] against the aim.
 fn pointed(world: &World, entity: Entity, direction: Direction) -> Option<Vec2> {
     match direction {
         Direction::Aim => aimed(world, entity),
         Direction::Movement => moving(world, entity).or_else(|| aimed(world, entity)),
+        Direction::Away => aimed(world, entity).map(|direction| -direction),
+    }
+}
+
+/// The direction from `at` to a target at `point`, or with
+/// [`Direction::Away`] from it to `at`.
+fn toward(at: Vec2, point: Vec2, direction: Direction) -> Option<Vec2> {
+    match direction {
+        Direction::Away => (at - point).try_normalize(),
+        _ => (point - at).try_normalize(),
     }
 }
 
@@ -3266,6 +3343,8 @@ fn resolve_target(
     scratch: &mut Scratch,
 ) -> Option<(Entity, Option<Vec2>)> {
     match &ability.target {
+        // A `self` target has no point to turn away from.
+        AbilityTarget::Itself if ability.direction == Direction::Away => Some((entity, None)),
         AbilityTarget::Itself => Some((entity, pointed(world, entity, ability.direction))),
         AbilityTarget::Aim => {
             pointed(world, entity, ability.direction).map(|direction| (entity, Some(direction)))
@@ -3283,7 +3362,7 @@ fn resolve_target(
                 }
             }
             let (other, point, _) = nearest?;
-            Some((other, (point - at).try_normalize()))
+            Some((other, toward(at, point, ability.direction)))
         }
         AbilityTarget::Random { filter, range } => {
             let limit = range.map_or(f32::INFINITY, |range| range * range);
@@ -3305,7 +3384,7 @@ fn resolve_target(
             };
             world.insert_resource(rng);
             let (other, point) = picked?;
-            Some((other, (point - at).try_normalize()))
+            Some((other, toward(at, point, ability.direction)))
         }
     }
 }
@@ -3500,6 +3579,11 @@ fn try_use(world: &mut World, entity: Entity, name: &str, scratch: &mut Scratch)
                     let (prefab, ..) = payload.spawn().unwrap();
                     refuses(world, prefab, entity, &mut tally);
                 }
+                Payload::Volley(volley) => {
+                    for _ in 0..rounds(volley, sheet.as_ref()) {
+                        refuses(world, &volley.prefab, entity, &mut tally);
+                    }
+                }
                 _ => {}
             }
         }
@@ -3532,7 +3616,10 @@ fn try_use(world: &mut World, entity: Entity, name: &str, scratch: &mut Scratch)
             }
         }
     }
-    // The payloads, in order.
+    // The payloads, in order; a volley turns by the runs before this one.
+    let runs = world
+        .get::<Abilities>(entity)
+        .map_or(0, |abilities| abilities.runs(name));
     for payload in &ability.payload {
         match payload {
             Payload::Spawn { .. } | Payload::SpawnWith(_) => {
@@ -3605,6 +3692,16 @@ fn try_use(world: &mut World, entity: Entity, name: &str, scratch: &mut Scratch)
                         skip(world, entity, "spawn", NO_PREFAB);
                     }
                 }
+            }
+            Payload::Volley(volley) => {
+                let run = Run {
+                    user: entity,
+                    at,
+                    direction,
+                    sheet: sheet.as_ref(),
+                    runs,
+                };
+                fire_volley(world, volley, &run);
             }
             Payload::Effect(effect) => {
                 let request = EffectRequest::new(target, effect.clone()).with_source(entity);
@@ -3696,6 +3793,15 @@ fn try_use(world: &mut World, entity: Entity, name: &str, scratch: &mut Scratch)
                 None => skip(world, entity, "hitbox", NO_HITBOX),
             },
         }
+    }
+    // A spinning volley's next run turns one step further.
+    if ability
+        .payload
+        .iter()
+        .any(|payload| matches!(payload, Payload::Volley(volley) if volley.spin != 0.0))
+        && let Some(abilities) = world.get_mut::<Abilities>(entity)
+    {
+        abilities.count_run(name);
     }
     if let Some(clips) = ability.clip() {
         match world.get_mut::<CharacterAnimator>(entity) {
@@ -4025,8 +4131,8 @@ fn describe_abilities(world: &mut World) {
         .field(
             FieldDescription::new(
                 "direction",
-                FieldType::Enum(&["aim", "movement"]),
-                "the direction a `self` or `aim` target's use takes: `aim`, the default, left out, its aim's, else its intent's aim; `movement` its intent's movement, else the aim's; a `nearest` or `random` target's use points at its target",
+                FieldType::Enum(&["aim", "movement", "away"]),
+                "the direction a use takes: `aim`, the default, left out, its aim's, else its intent's aim, and `movement` its intent's movement, else the aim's, for a `self` or `aim` target, a `nearest` or `random` target's use pointing at its target; `away` turns it round, from a `nearest` or `random` target's point to the entity or against an `aim` target's aim; the load refuses `away` with a `self` target, which has no point",
             )
             .default("null"),
         )
@@ -4067,7 +4173,7 @@ fn describe_abilities(world: &mut World) {
             )
             .default("null"),
         )
-        .sample(r#"{ "payload": [{ "effect": "swift" }] }"#)
+        .sample(r#"{ "target": { "aim": {} }, "payload": [{ "effect": "swift" }] }"#)
         .roundtrip(round_trip::<AbilityDef>),
         ComponentDescription::new(ABILITY_TRIGGER, "What fires an ability.")
             .one_of()
@@ -4179,6 +4285,11 @@ fn describe_abilities(world: &mut World) {
                 "a prefab spawned from the entity",
             ))
             .field(FieldDescription::new(
+                "volley",
+                FieldType::Shape(VOLLEY_PAYLOAD),
+                "a pattern of rounds spawned in one run, fanned across an arc or ringed, spun each run or fixed at a world angle",
+            ))
+            .field(FieldDescription::new(
                 "effect",
                 FieldType::Data(EFFECTS),
                 "an effect queued on the target from the entity; the load checks it",
@@ -4186,10 +4297,10 @@ fn describe_abilities(world: &mut World) {
             .field(FieldDescription::new(
                 "impulse",
                 FieldType::F32 {
-                    min: Bound::Inclusive(0.0),
+                    min: Bound::Open,
                     max: Bound::Open,
                 },
-                "world pixels per second the entity is pushed along the direction, through its knockback",
+                "world pixels per second the entity is pushed along the direction, through its knockback; a negative value pushes it against the direction, a recoil",
             ))
             .field(FieldDescription::new(
                 "hitbox",
@@ -4284,6 +4395,7 @@ fn describe_abilities(world: &mut World) {
             )
             .sample(r#"{ "prefab": "bolt" }"#)
             .roundtrip(spawn_round_trip),
+        describe_volley(),
         ComponentDescription::new(
             LOB,
             "A spawn's launch onto the aim's point, by its prefab's body: a dynamic body's velocity under gravity times its `gravity_scale`, else its `linear_motion`'s under that motion's acceleration.",

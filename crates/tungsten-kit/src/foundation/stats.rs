@@ -537,7 +537,14 @@ impl<'a> StatLine<'a> {
 
 /// Whether `stat` is one a sheet spends at its use.
 pub(crate) fn spent_at_use(stat: &str) -> bool {
-    [Stats::SKILL_LEVEL, Stats::COST, Stats::COOLDOWN].contains(&stat)
+    [
+        Stats::SKILL_LEVEL,
+        Stats::COST,
+        Stats::COOLDOWN,
+        Stats::PROJECTILE_COUNT,
+        Stats::PIERCE,
+    ]
+    .contains(&stat)
 }
 
 /// A line on a stat spent at a use may not wait for the hit.
@@ -605,6 +612,13 @@ impl Stats {
     pub const COST: &'static str = "cost";
     /// A skill's cooldown at a use, in seconds (a sheet's stat).
     pub const COOLDOWN: &'static str = "cooldown";
+    /// The rounds a skill's `volley` payload spawns in a run, from the
+    /// volley's `count`, 1 to 32, floored (a sheet's stat, read at the use).
+    pub const PROJECTILE_COUNT: &'static str = "projectile_count";
+    /// The targets a skill's volley rounds pass before their next hit
+    /// ends them, from the volley's `pierce`, else 0, 0 to 16, floored (a
+    /// sheet's stat, read at the use).
+    pub const PIERCE: &'static str = "pierce";
     /// What a source's statuses are built and scaled by, from 0, read as 1
     /// where absent: an [`EffectRequest`](crate::EffectRequest) from it
     /// multiplies its amount and its scale by its source's value at the
@@ -774,9 +788,10 @@ impl Stats {
     /// loads refuse.
     ///
     /// A sheet spends [`SKILL_LEVEL`](Self::SKILL_LEVEL),
-    /// [`COST`](Self::COST) and [`COOLDOWN`](Self::COOLDOWN) at its use, so
-    /// a line on one may not wait for the hit (`against`, or a state tag in
-    /// `with`).
+    /// [`COST`](Self::COST), [`COOLDOWN`](Self::COOLDOWN),
+    /// [`PROJECTILE_COUNT`](Self::PROJECTILE_COUNT) and
+    /// [`PIERCE`](Self::PIERCE) at its use, so a line on one may not wait
+    /// for the hit (`against`, or a state tag in `with`).
     ///
     /// # Panics
     ///

@@ -785,7 +785,7 @@ fn the_load_refuses_a_name_twice_a_speedy_spawn_without_motion_and_bad_values() 
         json!({ "charges": { "max": 1, "refill": 0 }, "payload": [{ "impulse": 1 }] }),
         json!({ "target": { "nearest": { "none": ["boss"] } }, "payload": [{ "impulse": 1 }] }),
         json!({ "target": { "nearest": { "all": ["a"], "range": 0 } }, "payload": [{ "impulse": 1 }] }),
-        json!({ "payload": [{ "impulse": -1 }] }),
+        json!({ "payload": [{ "impulse": "far" }] }),
         json!({ "payload": [{ "hitbox": 0 }] }),
         json!({ "payload": [{ "spawn": { "prefab": "bolt", "speed": -1 } }] }),
         json!({ "payload": [{ "spawn": "bolt" }] }),
@@ -796,6 +796,10 @@ fn the_load_refuses_a_name_twice_a_speedy_spawn_without_motion_and_bad_values() 
             "{bad}"
         );
     }
+    // A negative impulse is a recoil, pushed against the direction.
+    let recoil: Ability =
+        serde_json::from_value(json!({ "payload": [{ "impulse": -1 }] })).unwrap();
+    assert_eq!(recoil.payload(), [Payload::Impulse(-1.0)]);
     let full: Ability = serde_json::from_value(json!({
         "trigger": { "action": "attack" },
         "cost": { "stat": "mana", "amount": 10 },

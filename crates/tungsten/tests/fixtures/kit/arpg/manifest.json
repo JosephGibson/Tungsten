@@ -17,6 +17,9 @@
     },
     "vendor": {
       "path": "prefabs/vendor.json"
+    },
+    "ember": {
+      "path": "prefabs/ember.json"
     }
   },
   "data": {
@@ -38,6 +41,9 @@
     "abilities": {
       "cinder": {
         "path": "data/abilities/cinder.json"
+      },
+      "cinder_volley": {
+        "path": "data/abilities/cinder_volley.json"
       }
     },
     "item_bases": {

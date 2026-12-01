@@ -1,0 +1,24 @@
+{
+  "trigger": {
+    "action": "fire"
+  },
+  "cooldown": 0.6,
+  "target": {
+    "aim": {}
+  },
+  "payload": [
+    {
+      "volley": {
+        "prefab": "pellet",
+        "speed": 700,
+        "offset": 12,
+        "count": 8,
+        "arc": 20,
+        "spread": 4
+      }
+    },
+    {
+      "impulse": -120
+    }
+  ]
+}
