@@ -172,3 +172,4 @@ What is being worked on, what comes next and what waits, one line per item ([ope
 - Harder evaluation tasks for tungsten-decision, tungsten-perf, tungsten-release and tungsten-wgpu, which gained nothing over a no-skill baseline on 8.15's tasks (`D-326`, `perf-runs/815-health/skills/`): kept until a task shows a gain or a cost.
 - Tests whose `log` output escapes `cargo test`'s capture (INFO prefab loads, 2–130 MB a `just check` on the cargo path, 8.15): a test logger that captures, for 8.10; nextest hides it per test.
 - context7's MCP server, which no Tungsten session has called (8.15's survey), turned off for the repository if it stays unused.
+- The compaction window at 300k, below `D-326`'s 400k, retaken on a later plan: 8.2's third plan's run cost 30.2k weighted units a turn against the baseline run's 54.1k, but over 1,454 turns to its 575 with eight compactions near 367k, so neither of its sessions cost less (`perf-runs/815-health/retake.json`).
