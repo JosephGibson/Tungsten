@@ -6,7 +6,7 @@ The rows `just perf` measures (`D-078` as redo 7.3 amends it), each owning one c
 just perf list                                   # every row, its kind and repeats
 just perf run ecs                                # one capture
 just perf sitting --quick                        # the working tree against the last tag, CPU rows, informational
-cargo run -p example-02-bench                    # physics at `default`, interactive; Tab cycles the nineteen benchmarks
+cargo run -p example-02-bench                    # physics at `default`, interactive; Tab cycles the twenty-one benchmarks
 TUNGSTEN_BENCH=gpu TUNGSTEN_BENCH_PRESET=min cargo run -p example-02-bench
 ```
 
@@ -14,7 +14,7 @@ TUNGSTEN_BENCH=gpu TUNGSTEN_BENCH_PRESET=min cargo run -p example-02-bench
 
 ## Harness
 
-- **Two kinds of row.** The nineteen benchmarks of `examples/02_bench/` (package `example-02-bench`) run one per launch, selected by `TUNGSTEN_BENCH` and `TUNGSTEN_BENCH_PRESET` and captured under `TUNGSTEN_SMOKE_FRAMES`, which pins dt to 1/60 s. The game rows run a game's own build in script mode (`D-225`) on an inline script the registry holds: setup steps, then the warm-up and the window, ending on the row's asserts; script mode pins dt too.
+- **Two kinds of row.** The twenty-one benchmarks of `examples/02_bench/` (package `example-02-bench`) run one per launch, selected by `TUNGSTEN_BENCH` and `TUNGSTEN_BENCH_PRESET` and captured under `TUNGSTEN_SMOKE_FRAMES`, which pins dt to 1/60 s. The game rows run a game's own build in script mode (`D-225`) on an inline script the registry holds: setup steps, then the warm-up and the window, ending on the row's asserts; script mode pins dt too.
 - **The bench binary.** `main.rs` resolves the configuration (`knobs.rs`: preset, then scale, then overrides, then validation) and builds the app through `bench_app`, which the counter guards build alike. `TUNGSTEN_BENCH_DESCRIBE=1` prints every benchmark's knobs and presets as JSON and `=config` the resolved configuration, before a window opens. `TUNGSTEN_OVERLAYS_ON=physics,systems,inspector` enables overlays. In an interactive run Tab relaunches the binary on the next benchmark, keeping the preset when it has it.
 - **Determinism.** Every random choice comes from `Pcg32::seeded(seed)` and dt is pinned, so one build replays one workload. No rendered text depends on wall-clock time. A capture's runs share a digest over the window's `physics:` and `bench:` lines.
 - **Assets.** `gen.rs` generates every bench texture under `bench_` IDs through a `TextureSink`: the renderer uploads them, and the counter guards' headless sink hands out the harness's handles and uploads nothing, so both register the same sprites, pages and batch keys. The bench's only asset files are `examples/02_bench/assets/manifest.json` and the `bench_heavy` shader and material it lists, which `gpu` loads after the root manifest; `boot` writes its own, seeded, under `target/bench-boot/`.
@@ -430,6 +430,41 @@ Owns perception (8.2's first plan): `perceive` aging the memories, hearing the s
 - **Counters:** `bench:` `perceivers`, `looks` (this frame), `noises` (made), `heard` (each noise by each perceiver that heard it), `dropped` (noises past the queue's bound), cumulative but `looks`, and `seeing` and `told` (the perceivers holding a sighting younger than a look's interval and a telling), read from the frame's final state.
 - **Owned:** `system.perceive` p50, p95 and p99 and `stage.update` p50/p95; its first capture is functional only (`D-226`).
 - **Guards:** `bench.perceivers constant`, `bench.looks <= 4` (two looks a step at `default`, two steps a frame at most), `bench.heard >= 40` (a second's noises by the window, each heard) and `bench.dropped <= 0`.
+
+## `minds`
+
+Owns the minds (8.2's second plan): `think` gathering each due mind's adverts within its search and scoring them, at most 32 choices a step, and `behave` running each behaviour's steps; the simulation's live choices on bodiless movers (`sim.live_5000`'s). Warm-up 60 frames. Module: `minds.rs`.
+
+- **Field.** One map built in code at startup, 100 × 100 cells of 32 px, every cell free, so the minds' navigators search paths on its grid. `objects` smart objects on seeded cells, meals, beds, benches and wells in turn: a meal's `eat` (4 places, food) and `chat` (2, social), a bed's `sleep` (1, rest), a bench's `rest` (2, rest) and `chat` (2, social), a well's `drink` (6, food and social); 450 adverts at `default`.
+- **Minds.** `minds` bodiless top-down movers at 96 px a second on seeded cells, each with a path navigator and the mind `bench_villager`: `benefit` (each advert's needs by their urgency, `food`, `rest` and `social` declared with urgency `[[0, 1], [1, 0]]`) and `distance` (`[[0, 1], [4600, 0]]`), within its search, 4,600 px, the field's diagonal, so a choice scans every advert (Q13's scan). Each advert's behaviour walks to its spot and waits 2 to 5 s. Every 60 frames the bench lowers each mind's needs by seeded draws, a need past 0 met again. The minds' data is staged at startup from files in the OS's temp folder, through each kind's load check.
+
+| Knob | Default | Range | Scales | Notes |
+| --- | --- | --- | --- | --- |
+| `minds` | 600 | 1–5,000 | yes | Bodiless minds on path navigators, each choosing among the adverts near it |
+| `objects` | 300 | 4–2,000 | yes | Smart objects: meals, beds, benches and wells in turn, 1.5 adverts each |
+
+- **Presets:** `min` (60 minds, 30 objects) and `default`.
+- **Counters:** `bench:` `minds`, `adverts`, `choices` (this frame), `over` (places held past their advert's capacity) and `started` (behaviours, cumulative), read from the frame's final state.
+- **Owned:** `system.think` p50, p95 and p99, `system.behave` p50 and p95 and `stage.update` p50/p95; its first capture is functional only (`D-226`).
+- **Guards:** `bench.minds constant`, `bench.adverts constant`, `bench.choices <= 64` (32 a step, two steps a frame at most), `bench.over <= 0` and `bench.started >= 600` (every mind started a behaviour before the window).
+
+## `squads`
+
+Owns squads in cover (8.2's second plan): `think` gathering each due trooper's cover points from its navigator's grid and scoring them with its threat, `squads` telling each board's freshest hostile sighting to its members, and `behave` checking each held cover place; Static Front's `sf.squads_awake` and the cover `sf.blast_chain` breaks. Warm-up 60 frames. Module: `squads.rs`.
+
+- **Room.** One map built in code at startup, 64 × 40 cells of 32 px, 2 × 2 cover blocks on an 8-cell lattice in the collision layer and the drawn one. At frame 30, and every `period` frames after, the bench sets the last broken block back and breaks the block beside the first held cover place in entity order, so its trooper loses its cover and chooses again.
+- **Troopers.** `units` kinematic troopers at 160 px a second on seeded free cells, dealt into `squads` squads in turn, morale off, so the room keeps its numbers: each with a perception (sight 320 px, every 0.2 s, staggered), a path navigator and the mind `bench_trooper`, whose cover points within 256 px are adverts of one place, scored by `cover`, `threat`, `range` and `distance`. A breacher, a kinematic body tagged `team.player`, walks a loop round the room's middle at 96 px a second. The mind's data is staged at startup from files in the OS's temp folder.
+
+| Knob | Default | Range | Scales | Notes |
+| --- | --- | --- | --- | --- |
+| `units` | 24 | 1–512 | yes | Troopers, each perceiving, navigating and choosing cover |
+| `squads` | 6 | 1–128 | | Squads the troopers are dealt into in turn |
+| `period` | 120 | 1–600 | | Frames between the blasts after the first at frame 30 |
+
+- **Presets:** `min` (8 troopers in 2 squads) and `default`.
+- **Counters:** `bench:` `units`, `squads` (the boards), `choices` (this frame) and `lost` (cover places lost, cumulative), read from the frame's final state.
+- **Owned:** `system.think` p50, p95 and p99, `system.squads` p50 and p95, `system.behave` p50 and `stage.update` p50/p95; its first capture is functional only (`D-226`).
+- **Guards:** `bench.units constant`, `bench.squads constant`, `bench.choices <= 64` and `bench.lost >= 1` (frame 30's blast took a held place).
 
 ## `e01-pit`
 

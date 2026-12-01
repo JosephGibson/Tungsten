@@ -25,6 +25,7 @@ mod generate;
 mod gpu;
 mod items;
 mod knobs;
+mod minds;
 mod navigation;
 mod particles;
 mod perception;
@@ -33,6 +34,7 @@ mod piles;
 mod rooms;
 mod saves;
 mod spread;
+mod squads;
 mod story;
 mod terrain;
 #[cfg(test)]
@@ -68,6 +70,8 @@ const BENCHES: &[&Bench] = &[
     &cutscene::BENCH,
     &navigation::BENCH,
     &perception::BENCH,
+    &minds::BENCH,
+    &squads::BENCH,
 ];
 
 fn main() -> anyhow::Result<()> {

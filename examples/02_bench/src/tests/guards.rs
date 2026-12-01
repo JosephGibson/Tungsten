@@ -38,6 +38,7 @@ use crate::story::{self, StoryCounts};
 use crate::terrain::{self, TerrainCounts};
 use crate::view::{self, ViewSprite};
 use crate::{BENCHES, bench_app, gpu, particles};
+use crate::{minds, squads};
 
 /// Frames each guard counts after its row's warm-up.
 const WINDOW: u32 = 60;
@@ -106,6 +107,8 @@ fn harness(cfg: &BenchConfig) -> Harness {
         "areas" => areas::startup(harness.world_mut(), &mut textures, cfg),
         "navigation" => navigation::startup(harness.world_mut(), &mut textures),
         "perception" => perception::startup(harness.world_mut(), &mut textures, cfg),
+        "minds" => minds::startup(harness.world_mut(), &mut textures),
+        "squads" => squads::startup(harness.world_mut(), &mut textures),
         other => panic!("no guard startup for bench {other}"),
     }
     harness
@@ -1163,4 +1166,101 @@ fn guards_perception() {
         "perception: the guard drew nothing"
     );
     reading.check(manifest_path("src/tests/guards/perception.json"));
+}
+
+/// `minds` at `min` (8.2's second plan): every mind has started a behaviour
+/// before the window, 32 choices a step and two steps a frame at most, and
+/// no advert's places held past its capacity.
+#[test]
+fn guards_minds() {
+    use tungsten::kit::{Mind, MindCounts, SmartObject};
+    let bench = knobs::select(BENCHES, Some("minds")).expect("a bench");
+    let cfg = knobs::resolve(bench, Some("min"), None, None).expect("a configuration");
+    assert_eq!(cfg.row(), "minds", "the configuration measures another row");
+    let mut harness = harness(&cfg);
+    let (minds_count, objects) = (knob(&cfg, "minds"), knob(&cfg, "objects"));
+    {
+        let world = harness.world();
+        assert_eq!(count::<Mind>(world), minds_count, "minds");
+        assert_eq!(count::<SmartObject>(world), objects, "objects");
+    }
+    let mut last: Option<u64> = None;
+    let reading = measure_checking(
+        &mut harness,
+        cfg.bench.warmup,
+        tiled_drawable,
+        |world, frame| {
+            let counts = world.resource::<MindCounts>();
+            assert!(
+                counts.started() >= minds_count,
+                "window frame {frame}: {} behaviours started",
+                counts.started()
+            );
+            if let Some(last) = last {
+                assert!(
+                    counts.choices() - last <= 64,
+                    "window frame {frame}: {} choices",
+                    counts.choices() - last
+                );
+            }
+            last = Some(counts.choices());
+            assert_eq!(minds::over_capacity(world), 0, "window frame {frame}");
+        },
+    );
+    assert!(
+        reading.max_sprite_instances > 0,
+        "minds: the guard drew nothing"
+    );
+    reading.check(manifest_path("src/tests/guards/minds.json"));
+}
+
+/// `squads` at `min` (8.2's second plan): the troopers in their two squads
+/// throughout, 32 choices a step and two steps a frame at most, and frame
+/// 30's blast, in the warm-up, having taken a held cover place.
+#[test]
+fn guards_squads() {
+    use tungsten::kit::{Mind, MindCounts, Squads};
+    let bench = knobs::select(BENCHES, Some("squads")).expect("a bench");
+    let cfg = knobs::resolve(bench, Some("min"), None, None).expect("a configuration");
+    assert_eq!(
+        cfg.row(),
+        "squads",
+        "the configuration measures another row"
+    );
+    let mut harness = harness(&cfg);
+    let (units, squads_count) = (knob(&cfg, "units"), knob(&cfg, "squads"));
+    assert_eq!(count::<Mind>(harness.world()), units, "units");
+    let mut last: Option<u64> = None;
+    let reading = measure_checking(
+        &mut harness,
+        cfg.bench.warmup,
+        tiled_drawable,
+        |world, frame| {
+            let boards = world.resource::<Squads>().boards().count() as u64;
+            assert_eq!(boards, squads_count, "window frame {frame}: boards");
+            let counts = world.resource::<MindCounts>();
+            assert!(
+                counts.lost() >= 1,
+                "window frame {frame}: no cover lost to frame 30's blast"
+            );
+            if let Some(last) = last {
+                assert!(
+                    counts.choices() - last <= 64,
+                    "window frame {frame}: {} choices",
+                    counts.choices() - last
+                );
+            }
+            last = Some(counts.choices());
+        },
+    );
+    assert!(world_blasts(harness.world()) >= 1, "frame 30's blast");
+    assert!(
+        reading.max_sprite_instances > 0,
+        "squads: the guard drew nothing"
+    );
+    reading.check(manifest_path("src/tests/guards/squads.json"));
+}
+
+fn world_blasts(world: &World) -> u64 {
+    world.resource::<squads::SquadsState>().blasts
 }

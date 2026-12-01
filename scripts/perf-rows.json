@@ -1274,6 +1274,145 @@
       "workload_version": 1
     },
     {
+      "name": "minds",
+      "package": "example-02-bench",
+      "folder": ".",
+      "launch": {
+        "bench": "minds",
+        "preset": "default"
+      },
+      "resolution": [
+        1920,
+        1080
+      ],
+      "warmup": 60,
+      "frames": 300,
+      "repeat": 5,
+      "gpu": false,
+      "owned": [
+        {
+          "metric": "system.think",
+          "stats": [
+            "p50",
+            "p95",
+            "p99"
+          ]
+        },
+        {
+          "metric": "system.behave",
+          "stats": [
+            "p50",
+            "p95"
+          ]
+        },
+        {
+          "metric": "stage.update",
+          "stats": [
+            "p50",
+            "p95"
+          ]
+        }
+      ],
+      "guards": [
+        {
+          "counter": "minds",
+          "kind": "counter_const"
+        },
+        {
+          "counter": "adverts",
+          "kind": "counter_const"
+        },
+        {
+          "counter": "choices",
+          "kind": "counter_max",
+          "max": 64
+        },
+        {
+          "counter": "over",
+          "kind": "counter_max",
+          "max": 0
+        },
+        {
+          "counter": "started",
+          "kind": "counter_min",
+          "min": 600
+        }
+      ],
+      "known_drift": [],
+      "budgets": [],
+      "workload_version": 1
+    },
+    {
+      "name": "squads",
+      "package": "example-02-bench",
+      "folder": ".",
+      "launch": {
+        "bench": "squads",
+        "preset": "default"
+      },
+      "resolution": [
+        1920,
+        1080
+      ],
+      "warmup": 60,
+      "frames": 300,
+      "repeat": 5,
+      "gpu": false,
+      "owned": [
+        {
+          "metric": "system.think",
+          "stats": [
+            "p50",
+            "p95",
+            "p99"
+          ]
+        },
+        {
+          "metric": "system.squads",
+          "stats": [
+            "p50",
+            "p95"
+          ]
+        },
+        {
+          "metric": "system.behave",
+          "stats": [
+            "p50"
+          ]
+        },
+        {
+          "metric": "stage.update",
+          "stats": [
+            "p50",
+            "p95"
+          ]
+        }
+      ],
+      "guards": [
+        {
+          "counter": "units",
+          "kind": "counter_const"
+        },
+        {
+          "counter": "squads",
+          "kind": "counter_const"
+        },
+        {
+          "counter": "choices",
+          "kind": "counter_max",
+          "max": 64
+        },
+        {
+          "counter": "lost",
+          "kind": "counter_min",
+          "min": 1
+        }
+      ],
+      "known_drift": [],
+      "budgets": [],
+      "workload_version": 1
+    },
+    {
       "name": "gpu-cones",
       "package": "example-02-bench",
       "folder": ".",

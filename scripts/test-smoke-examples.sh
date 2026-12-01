@@ -102,7 +102,7 @@ if run_case "all pass" 0; then
     "Post-AA passed: 1/1" "Bloom passed: 1/1" "HDR passed: 5/5" "Lighting passed: 2/2" "Seams passed: 1/1" \
     "Game-feel passed: 1/1" "Mesh/transition passed: 5/5" "UI screens passed: 1/1" \
     "Debug views passed: 1/1" "Story passed: 1/1" "Items passed: 1/1" "Harbour passed: 1/1" "Watch passed: 1/1" "Ledges passed: 1/1" \
-    "Benchmarks passed: 38/38" \
+    "Benchmarks passed: 42/42" \
     "Frame cap passed: 1/1"; do
     expect_output "all pass" "$line"
   done
@@ -181,6 +181,10 @@ example-02-bench msaa= sort= post= aa= bloom= feel= frames=3 timing= bench=navig
 example-02-bench msaa= sort= post= aa= bloom= feel= frames=3 timing= bench=navigation preset=default
 example-02-bench msaa= sort= post= aa= bloom= feel= frames=3 timing= bench=perception preset=min
 example-02-bench msaa= sort= post= aa= bloom= feel= frames=3 timing= bench=perception preset=default
+example-02-bench msaa= sort= post= aa= bloom= feel= frames=3 timing= bench=minds preset=min
+example-02-bench msaa= sort= post= aa= bloom= feel= frames=3 timing= bench=minds preset=default
+example-02-bench msaa= sort= post= aa= bloom= feel= frames=3 timing= bench=squads preset=min
+example-02-bench msaa= sort= post= aa= bloom= feel= frames=3 timing= bench=squads preset=default
 example-02-bench msaa= sort= post= aa= bloom= feel= frames=3 timing= bench=gpu preset=cones
 example-03-fixtures msaa= sort= post= aa= bloom= feel= frames=20 timing= bench= preset= scene=transition cap=20
 EOF
@@ -229,7 +233,7 @@ fi
 
 if run_case "frame cap ignored" nonzero STUB_UNCAPPED=1; then
   expect_output "frame cap ignored" "expected at least 900 ms"
-  expect_output "frame cap ignored" "Benchmarks passed: 38/38"
+  expect_output "frame cap ignored" "Benchmarks passed: 42/42"
   expect_output "frame cap ignored" "Frame cap passed: 0/1"
 fi
 
