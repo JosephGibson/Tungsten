@@ -13,6 +13,7 @@ use tungsten_core::{
     AmbientLight, Entity, Inspectable, Plugin, Schedule, SpawnContext, World, system,
 };
 
+use super::neighbours::{HEARER, Neighbours, PERCEIVER, ensure_crowd};
 use super::noise::{Noise, Noises};
 use crate::TIME_EPSILON;
 use crate::chemistry::tiles::status_on;
@@ -437,6 +438,11 @@ impl Perception {
             .map(|record| record.point)
     }
 
+    /// Whether it hears noises.
+    pub(crate) fn hears(&self) -> bool {
+        self.hearing.is_some()
+    }
+
     /// Remembers `target` at `point` by `sense`, `age` seconds old: its
     /// record replaced, but never by an older one, and a sighting kept over
     /// a hearing or a telling as fresh; past its slots the oldest replaced.
@@ -710,6 +716,7 @@ impl Plugin for PerceptionPlugin {
             world.insert_resource(Noises::default());
         }
         describe_perception(world);
+        ensure_crowd(schedule, world);
         world.register_component_with_assets(
             PERCEPTION,
             check_perception,
@@ -996,9 +1003,15 @@ struct Runner {
     /// A telling's records and listeners, reused.
     told: Vec<Recall>,
     listeners: Vec<Entity>,
+    /// The step's hearings from the neighbour index: each hearer's index,
+    /// the noise's place in the step's noises and the hearer, sorted by
+    /// hearer and then noise.
+    pairs: Vec<(u32, usize, Entity)>,
     /// A hearing's noises, their living sources and points, reused.
     heard: Vec<(Option<Entity>, Vec2)>,
     warned: HashSet<Entity>,
+    /// Whether the missing index was warned of.
+    warned_index: bool,
 }
 
 impl Runner {
@@ -1027,6 +1040,7 @@ impl Runner {
             .get_resource_mut::<Noises>()
             .map(|noises| std::mem::take(&mut noises.waiting))
             .unwrap_or_default();
+        self.listen(world, &noises);
         // Every memory aged first, so a record told this step keeps its
         // teller's age whichever of the two comes first.
         for &entity in &self.perceivers {
@@ -1217,16 +1231,7 @@ impl Runner {
         let Some(centre) = centre_of(world, entity) else {
             return;
         };
-        self.listeners.clear();
-        for &other in &self.perceivers {
-            if other == entity
-                || !share.with.matches(world.get::<Tags>(other))
-                || centre_of(world, other).is_none_or(|at| at.distance(centre) > share.radius)
-            {
-                continue;
-            }
-            self.listeners.push(other);
-        }
+        self.listeners_of(world, entity, centre, share);
         for &other in &self.listeners {
             if let Some(listener) = world.get_mut::<Perception>(other) {
                 for record in &self.told {
@@ -1242,33 +1247,7 @@ impl Runner {
     /// other.
     fn hear(&mut self, world: &mut World, entity: Entity, noises: &VecDeque<Noise>) {
         self.heard.clear();
-        let Some(hearing) = world
-            .get::<Perception>(entity)
-            .and_then(|perception| perception.hearing.as_ref())
-        else {
-            return;
-        };
-        let Some(centre) = centre_of(world, entity) else {
-            return;
-        };
-        for noise in noises {
-            if noise.source == Some(entity)
-                || noise.point.distance(centre) > noise.radius * hearing.scale
-            {
-                continue;
-            }
-            let heard = match &hearing.hear {
-                None => true,
-                Some(filter) => noise
-                    .tags
-                    .as_ref()
-                    .is_some_and(|tags| filter.matches(Some(tags))),
-            };
-            if heard {
-                let source = noise.source.filter(|&source| world.is_alive(source));
-                self.heard.push((source, noise.point));
-            }
-        }
+        self.listed(world, entity, noises);
         if self.heard.is_empty() {
             return;
         }
@@ -1293,6 +1272,114 @@ impl Runner {
                 );
             }
         }
+    }
+
+    /// The other perceivers within `share`'s radius of `centre` whose tags
+    /// pass its filter, from the neighbour index, in the World's order, in
+    /// `listeners`.
+    fn listeners_of(&mut self, world: &World, entity: Entity, centre: Vec2, share: &ShareRules) {
+        self.listeners.clear();
+        #[cfg(test)]
+        if world.has_resource::<tests::ByScan>() {
+            tests::listeners_by_scan(self, world, entity, centre, share);
+            return;
+        }
+        let Some(index) = self.index(world) else {
+            return;
+        };
+        index.within(centre, share.radius, |member| {
+            if member.flags & PERCEIVER != 0
+                && member.entity != entity
+                && share.with.matches(world.get::<Tags>(member.entity))
+            {
+                self.listeners.push(member.entity);
+            }
+        });
+        let order = order_of(world);
+        self.listeners
+            .sort_unstable_by_key(|&other| order.key(other));
+    }
+
+    /// The step's hearings, before any perceiver's: each noise's hearers
+    /// within its radius at the largest hearing scale from the neighbour
+    /// index, each by its own scale and filter, sorted by hearer and then
+    /// the noise's place, so each hears its noises oldest first at its
+    /// place in the pass.
+    fn listen(&mut self, world: &World, noises: &VecDeque<Noise>) {
+        self.pairs.clear();
+        if noises.is_empty() {
+            return;
+        }
+        let most = self
+            .perceivers
+            .iter()
+            .filter_map(|&entity| world.get::<Perception>(entity)?.hearing.as_ref())
+            .map(|hearing| hearing.scale)
+            .fold(0.0_f32, f32::max);
+        if most <= 0.0 {
+            return;
+        }
+        let Some(index) = self.index(world) else {
+            return;
+        };
+        for (at, noise) in noises.iter().enumerate() {
+            index.within(noise.point, noise.radius * most, |member| {
+                let entity = member.entity;
+                if member.flags & HEARER == 0 || noise.source == Some(entity) {
+                    return;
+                }
+                let Some(hearing) = world
+                    .get::<Perception>(entity)
+                    .and_then(|perception| perception.hearing.as_ref())
+                else {
+                    return;
+                };
+                if noise.point.distance(member.centre) > noise.radius * hearing.scale {
+                    return;
+                }
+                let heard = match &hearing.hear {
+                    None => true,
+                    Some(filter) => noise
+                        .tags
+                        .as_ref()
+                        .is_some_and(|tags| filter.matches(Some(tags))),
+                };
+                if heard {
+                    self.pairs.push((entity.id(), at, entity));
+                }
+            });
+        }
+        // A live entity's index is its own, so the pairs' order is one.
+        self.pairs.sort_unstable_by_key(|&(id, at, _)| (id, at));
+    }
+
+    /// `entity`'s noises this step, its pairs from [`Runner::listen`], their
+    /// living sources and points, in `heard`.
+    fn listed(&mut self, world: &World, entity: Entity, noises: &VecDeque<Noise>) {
+        #[cfg(test)]
+        if world.has_resource::<tests::ByScan>() {
+            tests::hear_by_scan(self, world, entity, noises);
+            return;
+        }
+        let first = self.pairs.partition_point(|&(id, _, _)| id < entity.id());
+        for &(_, at, hearer) in &self.pairs[first..] {
+            if hearer != entity {
+                break;
+            }
+            let noise = &noises[at];
+            let source = noise.source.filter(|&source| world.is_alive(source));
+            self.heard.push((source, noise.point));
+        }
+    }
+
+    /// The step's [`Neighbours`]; its absence warned of once.
+    fn index<'w>(&mut self, world: &'w World) -> Option<&'w Neighbours> {
+        let index = world.get_resource::<Neighbours>();
+        if index.is_none() && !self.warned_index {
+            self.warned_index = true;
+            log::warn!("Perception: no Neighbours index; sharing and hearing reach no one");
+        }
+        index
     }
 
     /// The slot of `filter`'s candidates this pass: the entities whose tags

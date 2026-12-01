@@ -171,6 +171,10 @@
 //!   and [`SquadPlugin`]: members of one id share a board, its freshest
 //!   hostile sighting told to each and its centre the flank's line, its
 //!   morale falling by each death and breaking once under its line.
+//!   [`Neighbours`] and [`neighbours_within`]: one index a step over every
+//!   mover's, perceiver's and mind's point, bodiless ones included, by
+//!   square cells in a fixed order, which perception's sharing and hearing
+//!   read in place of their scans.
 //! - **Lifecycle.** [`Lifetime`] and [`LifetimePlugin`]: an entity
 //!   despawned once its time on the game clock has passed. [`hit_stop`],
 //!   [`stopped`], [`HitStops`] and [`HitStopPlugin`]: an entity's own time
@@ -371,6 +375,7 @@ pub use ai::choice::{
 };
 pub use ai::cover::cover_points;
 pub use ai::mind::{Mind, MindBudget, MindCounts, MindPlugin, THINK, rethink};
+pub use ai::neighbours::{NEIGHBOURS, Neighbours, neighbours_within};
 pub use ai::noise::{Noises, make_noise};
 pub use ai::perception::{PERCEIVE, Perception, PerceptionCounts, PerceptionPlugin, Recall, Sense};
 pub use ai::smart::{

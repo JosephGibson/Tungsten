@@ -3,12 +3,14 @@
 //! and its hearing and sharing; smart objects and their reservations;
 //! minds that score adverts and the behaviours they run, and why a mind
 //! chose as it did; a mind's threat and cover points on the terrain;
-//! squads that share a threat and break.
+//! squads that share a threat and break. Crowds (redo 8.14's first plan):
+//! one neighbour index a step over every agent's point.
 
 pub(crate) mod behaviour;
 pub(crate) mod choice;
 pub(crate) mod cover;
 pub(crate) mod mind;
+pub(crate) mod neighbours;
 pub(crate) mod noise;
 pub(crate) mod perception;
 pub(crate) mod smart;

@@ -667,3 +667,268 @@ fn told_memories_are_not_told_on() {
         "what the near ally saw"
     );
 }
+
+/// Marks a World whose perception lists sharing's listeners and hearing's
+/// noises by the scans the neighbour index replaced (8.14's first plan,
+/// Step 1), the reference its test compares against.
+pub(super) struct ByScan;
+
+/// The reference for sharing's listeners: every other perceiver, in the
+/// World's order, whose tags pass the share's filter and whose centre lies
+/// within its radius, as `tell` scanned them before the index.
+pub(super) fn listeners_by_scan(
+    runner: &mut Runner,
+    world: &World,
+    entity: Entity,
+    centre: Vec2,
+    share: &ShareRules,
+) {
+    for &other in &runner.perceivers {
+        if other == entity
+            || !share.with.matches(world.get::<Tags>(other))
+            || centre_of(world, other).is_none_or(|at| at.distance(centre) > share.radius)
+        {
+            continue;
+        }
+        runner.listeners.push(other);
+    }
+}
+
+/// The reference for hearing: every noise tested against `entity`, as
+/// `hear` scanned them before the index.
+pub(super) fn hear_by_scan(
+    runner: &mut Runner,
+    world: &World,
+    entity: Entity,
+    noises: &VecDeque<Noise>,
+) {
+    let Some(hearing) = world
+        .get::<Perception>(entity)
+        .and_then(|perception| perception.hearing.as_ref())
+    else {
+        return;
+    };
+    let Some(centre) = centre_of(world, entity) else {
+        return;
+    };
+    for noise in noises {
+        if noise.source == Some(entity)
+            || noise.point.distance(centre) > noise.radius * hearing.scale
+        {
+            continue;
+        }
+        let heard = match &hearing.hear {
+            None => true,
+            Some(filter) => noise
+                .tags
+                .as_ref()
+                .is_some_and(|tags| filter.matches(Some(tags))),
+        };
+        if heard {
+            let source = noise.source.filter(|&source| world.is_alive(source));
+            runner.heard.push((source, noise.point));
+        }
+    }
+}
+
+/// A test's seeded draws (xorshift64*).
+struct Draws(u64);
+
+impl Draws {
+    fn next(&mut self) -> u64 {
+        self.0 ^= self.0 >> 12;
+        self.0 ^= self.0 << 25;
+        self.0 ^= self.0 >> 27;
+        self.0.wrapping_mul(0x2545_f491_4f6c_dd1d)
+    }
+
+    /// A draw in `0..below`.
+    fn below(&mut self, below: u64) -> u64 {
+        self.next() % below
+    }
+
+    /// A draw in `low..high`, in steps of 1/64.
+    fn within(&mut self, low: f32, high: f32) -> f32 {
+        low + (high - low) * (self.below(4096) as f32 / 4096.0)
+    }
+
+    fn point(&mut self) -> Vec2 {
+        Vec2::new(self.within(-320.0, 320.0), self.within(-240.0, 240.0))
+    }
+}
+
+/// One crowd member as drawn: where, with a body or only a `Transform`,
+/// its tags and, for a perceiver, its perception.
+struct Drawn {
+    at: Vec2,
+    body: bool,
+    team: &'static str,
+    perception: Option<Perception>,
+}
+
+fn draw_crowd(draws: &mut Draws, perceivers: usize) -> Vec<Drawn> {
+    const TEAMS: [&str; 3] = ["team.enemy", "team.player", "team.beast"];
+    let filter = |draws: &mut Draws| match draws.below(3) {
+        0 => enemies(),
+        1 => players(),
+        _ => TagFilter::new().any(["team.enemy", "team.beast"]),
+    };
+    let mut crowd = Vec::new();
+    for _ in 0..perceivers {
+        let mut perception = Perception::new()
+            .with_sight(draws.within(60.0, 260.0), filter(draws))
+            .with_look_every(0.05 * (1 + draws.below(3)) as f32);
+        if draws.below(4) != 0 {
+            perception = perception.with_share(draws.within(30.0, 220.0), filter(draws));
+        }
+        if draws.below(4) != 0 {
+            let hear = (draws.below(3) == 0).then(|| filter(draws));
+            perception = perception.with_hearing(hear, draws.within(0.25, 2.0));
+        }
+        crowd.push(Drawn {
+            at: draws.point(),
+            body: draws.below(3) != 0,
+            team: TEAMS[draws.below(3) as usize],
+            perception: Some(perception),
+        });
+    }
+    for _ in 0..=perceivers / 2 {
+        crowd.push(Drawn {
+            at: draws.point(),
+            body: true,
+            team: TEAMS[draws.below(3) as usize],
+            perception: None,
+        });
+    }
+    crowd
+}
+
+fn spawn_crowd(world: &mut World, crowd: &[Drawn]) -> Vec<Entity> {
+    crowd
+        .iter()
+        .map(|drawn| {
+            let cues = crate::Cues::new()
+                .on(
+                    SPOTTED,
+                    [crate::CueAction::counter_add("spots", 1).for_game()],
+                )
+                .on(
+                    HEARD,
+                    [crate::CueAction::counter_add("heard", 1).for_game()],
+                );
+            let tags = Tags::new([drawn.team]);
+            let entity = if drawn.body {
+                world.spawn_with(
+                    RigidBodyBundle::kinematic(
+                        Position(drawn.at),
+                        Collider::aabb(Vec2::splat(5.0)),
+                    )
+                    .with((tags, cues)),
+                )
+            } else {
+                world.spawn_with((Transform::from_position(drawn.at), tags, cues))
+            };
+            if let Some(perception) = &drawn.perception {
+                world.insert(entity, perception.clone());
+            }
+            entity
+        })
+        .collect()
+}
+
+/// Everything perception wrote that the index could change: each
+/// perceiver's records in order, by their bits, its last look's sightings,
+/// the counts and the cues pushed.
+fn perceived(world: &World, crowd: &[Entity]) -> Vec<String> {
+    let mut out: Vec<String> = crowd
+        .iter()
+        .filter_map(|&entity| Some((entity, world.get::<Perception>(entity)?)))
+        .map(|(entity, perception)| {
+            let records: Vec<_> = perception
+                .memory()
+                .iter()
+                .map(|record| {
+                    (
+                        record.target(),
+                        record.point().to_array().map(f32::to_bits),
+                        record.sense(),
+                        record.age().to_bits(),
+                    )
+                })
+                .collect();
+            format!("{entity:?} {records:?} {:?}", perception.saw)
+        })
+        .collect();
+    let counts = world.resource::<PerceptionCounts>();
+    out.push(format!("looks {} heard {}", counts.looks(), counts.heard()));
+    out.push(format!("{:?}", world.resource::<Spotted>().0));
+    out.push(format!("{:?}", world.resource::<Heard>().0));
+    out
+}
+
+#[test]
+fn sharing_and_hearing_on_the_index_match_the_scans_they_replace() {
+    let (mut told, mut heard) = (0, 0);
+    for seed in 0..8_u64 {
+        let perceivers = 2 + (seed as usize * 62) / 7;
+        let mut draws = Draws(0x9e37_79b9_7f4a_7c15 ^ (seed + 1));
+        let crowd = draw_crowd(&mut draws, perceivers);
+        let (mut by_index, mut index_schedule) = rig();
+        let (mut by_scan, mut scan_schedule) = rig();
+        by_scan.insert_resource(ByScan);
+        let entities = spawn_crowd(&mut by_index, &crowd);
+        assert_eq!(spawn_crowd(&mut by_scan, &crowd), entities);
+        for at in 0..200 {
+            // A few move, some across cells; noises from members and from
+            // nowhere; one source despawned with its noise waiting.
+            let mut moves = Vec::new();
+            for _ in 0..=entities.len() / 4 {
+                let who = draws.below(entities.len() as u64) as usize;
+                let step = Vec2::new(draws.within(-40.0, 40.0), draws.within(-40.0, 40.0));
+                moves.push((who, step));
+            }
+            let mut noises = Vec::new();
+            for _ in 0..draws.below(4) {
+                let source = (draws.below(3) != 0)
+                    .then(|| entities[draws.below(entities.len() as u64) as usize]);
+                noises.push((draws.point(), draws.within(20.0, 240.0), source));
+            }
+            for world in [&mut by_index, &mut by_scan] {
+                for &(who, step) in &moves {
+                    let entity = entities[who];
+                    if let Some(position) = world.get_mut::<Position>(entity) {
+                        position.0 += step;
+                    } else if let Some(transform) = world.get_mut::<Transform>(entity) {
+                        transform.position += step;
+                    }
+                }
+                for &(point, radius, source) in &noises {
+                    make_noise(world, point, radius, source);
+                }
+                if at == 100 {
+                    let last = *entities.last().unwrap();
+                    make_noise(world, Vec2::ZERO, 400.0, Some(last));
+                    world.despawn(last);
+                }
+            }
+            step(&mut by_index, &mut index_schedule);
+            step(&mut by_scan, &mut scan_schedule);
+            assert_eq!(
+                perceived(&by_index, &entities),
+                perceived(&by_scan, &entities),
+                "seed {seed}, {perceivers} perceivers, step {at}"
+            );
+        }
+        heard += by_index.resource::<PerceptionCounts>().heard();
+        told += entities
+            .iter()
+            .filter_map(|&entity| by_index.get::<Perception>(entity))
+            .flat_map(Perception::memory)
+            .filter(|record| record.sense() == Sense::Told)
+            .count();
+    }
+    assert!(
+        heard > 1000 && told > 50,
+        "heard {heard}, told {told} remembered"
+    );
+}

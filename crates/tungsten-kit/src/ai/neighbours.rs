@@ -1,0 +1,292 @@
+//! The neighbour index (redo 8.14's first plan, §2.3): one index a step over
+//! every agent's point, bodiless movers included, in a fixed order, built in
+//! the tick phase before perception, whose sharing and hearing read it in
+//! place of their scans.
+
+use glam::Vec2;
+use tungsten_core::physics::{Collider, Velocity};
+use tungsten_core::{Entity, Schedule, World, system};
+
+use super::mind::Mind;
+use super::perception::{PERCEIVE, Perception};
+use crate::foundation::phases::{Phase, ensure_phases};
+use crate::foundation::saved::order_of;
+use crate::motion::drive::centre_of;
+use crate::motion::top_down::TopDownMover;
+
+/// The index's system, in the tick phase before [`PERCEIVE`].
+pub const NEIGHBOURS: &str = "neighbours";
+
+/// A cell's side by default, in pixels.
+const CELL: f32 = 64.0;
+
+/// A member that perceives.
+pub(crate) const PERCEIVER: u8 = 1;
+/// A member that hears.
+pub(crate) const HEARER: u8 = 1 << 1;
+
+/// One member's entry, as the step's build read it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Member {
+    pub(crate) entity: Entity,
+    /// Its place in the World's order, as perception sorts by it.
+    pub(crate) key: (bool, u64),
+    row: i32,
+    col: i32,
+    /// The point perception measures: [`centre_of`].
+    pub(crate) centre: Vec2,
+    /// Its `Velocity`, else zero.
+    pub(crate) velocity: Vec2,
+    /// Its collider's largest half extent, else 0.
+    pub(crate) radius: f32,
+    /// [`PERCEIVER`] and [`HEARER`].
+    pub(crate) flags: u8,
+}
+
+/// The neighbour index: every holder of a `top_down_mover`, a `perception`
+/// or a `mind` whose [`centre_of`] gives a point, once each, by square cells
+/// of [`Neighbours::cell`] pixels, rebuilt once a step in the tick phase
+/// while something reads it. Its order is fixed: rows top to bottom,
+/// columns left to right and a cell's members by the World's order.
+///
+/// ```
+/// use tungsten_kit::Neighbours;
+///
+/// let index = Neighbours::with_cell(32.0);
+/// assert_eq!((index.len(), index.cell()), (0, 32.0));
+/// assert_eq!(Neighbours::default().cell(), 64.0);
+/// ```
+#[derive(Debug, Clone)]
+pub struct Neighbours {
+    cell: f32,
+    /// The members, sorted by row, column and order key.
+    members: Vec<Member>,
+    /// The holders, by index, as gathered at the World's structural
+    /// totals in `gathered_at`; storage reused.
+    gathered: Vec<Entity>,
+    /// The World's archetype moves, spawns and despawns at the last gather:
+    /// the holders change only with one of them, and a query allocates its
+    /// match list, so a steady World is gathered once.
+    gathered_at: Option<(u64, u64, u64)>,
+}
+
+impl Default for Neighbours {
+    fn default() -> Self {
+        Self::with_cell(CELL)
+    }
+}
+
+impl Neighbours {
+    /// An empty index of square cells `cell` pixels on a side.
+    ///
+    /// # Panics
+    ///
+    /// When `cell` is not positive and finite.
+    #[must_use]
+    pub fn with_cell(cell: f32) -> Self {
+        assert!(
+            cell.is_finite() && cell > 0.0,
+            "Neighbours::with_cell: a cell of {cell} px"
+        );
+        Self {
+            cell,
+            members: Vec::new(),
+            gathered: Vec::new(),
+            gathered_at: None,
+        }
+    }
+
+    /// The members the last build found.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.members.len()
+    }
+
+    /// Whether the last build found no member, or none was built.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.members.is_empty()
+    }
+
+    /// A cell's side, in pixels.
+    #[must_use]
+    pub fn cell(&self) -> f32 {
+        self.cell
+    }
+
+    /// Visits each member whose centre lies within `radius` of `point`, in
+    /// the index's order: the rows the radius covers top to bottom, each
+    /// row's cells left to right, a cell's members by their order key.
+    pub(crate) fn within(&self, point: Vec2, radius: f32, mut visit: impl FnMut(&Member)) {
+        if self.members.is_empty() || radius.is_nan() || radius < 0.0 {
+            return;
+        }
+        // A margin past the rounding of `point ± radius`, so a member at
+        // the radius on a cell's edge is never in a cell the box misses.
+        let margin = (point.abs().max_element() + radius) * 1.0e-6 + 1.0e-6;
+        let reach = radius + margin;
+        let (top, bottom) = (self.cell_of(point.y - reach), self.cell_of(point.y + reach));
+        let (left, right) = (self.cell_of(point.x - reach), self.cell_of(point.x + reach));
+        let mut at = self.members.partition_point(|member| member.row < top);
+        while let Some(first) = self.members.get(at) {
+            let row = first.row;
+            if row > bottom {
+                break;
+            }
+            let end = at + self.members[at..].partition_point(|member| member.row == row);
+            let start = at + self.members[at..end].partition_point(|member| member.col < left);
+            for member in &self.members[start..end] {
+                if member.col > right {
+                    break;
+                }
+                if member.centre.distance(point) <= radius {
+                    visit(member);
+                }
+            }
+            at = end;
+        }
+    }
+
+    /// The cell holding `at` along one axis.
+    fn cell_of(&self, at: f32) -> i32 {
+        // Saturating: a point past i32's cells shares the last.
+        (at / self.cell).floor() as i32
+    }
+
+    /// Gathers the holders of a `top_down_mover`, a `perception` or a
+    /// `mind`, once each, by index.
+    fn gather(&mut self, world: &World) {
+        self.gathered.clear();
+        self.gathered.extend(
+            world
+                .query::<(Entity, &TopDownMover)>()
+                .map(|(entity, _)| entity),
+        );
+        self.gathered.extend(
+            world
+                .query::<(Entity, &Perception)>()
+                .map(|(entity, _)| entity),
+        );
+        self.gathered
+            .extend(world.query::<(Entity, &Mind)>().map(|(entity, _)| entity));
+        // Once each: a live entity's index is its own.
+        self.gathered.sort_unstable_by_key(|entity| entity.id());
+        self.gathered.dedup();
+    }
+
+    /// Rebuilds the index from where every member stands now, the holders
+    /// gathered again only after a structural change.
+    fn build(&mut self, world: &World) {
+        let counters = world.counters();
+        let at = (
+            counters.archetype_moves,
+            counters.spawned,
+            counters.despawned,
+        );
+        if self.gathered_at != Some(at) {
+            self.gather(world);
+            self.gathered_at = Some(at);
+        }
+        let order = order_of(world);
+        self.members.clear();
+        for &entity in &self.gathered {
+            let Some(centre) = centre_of(world, entity) else {
+                continue;
+            };
+            let flags = world.get::<Perception>(entity).map_or(0, |perception| {
+                if perception.hears() {
+                    PERCEIVER | HEARER
+                } else {
+                    PERCEIVER
+                }
+            });
+            self.members.push(Member {
+                entity,
+                key: order.key(entity),
+                row: self.cell_of(centre.y),
+                col: self.cell_of(centre.x),
+                centre,
+                velocity: world
+                    .get::<Velocity>(entity)
+                    .map_or(Vec2::ZERO, |velocity| velocity.0),
+                radius: world
+                    .get::<Collider>(entity)
+                    .map_or(0.0, |collider| collider.shape.half_extents().max_element()),
+                flags,
+            });
+        }
+        // Keys are distinct (live save IDs are, naming refusing a clash or
+        // a taken name), so the unstable sort's order is the one order.
+        self.members
+            .sort_unstable_by_key(|member| (member.row, member.col, member.key));
+    }
+}
+
+/// Fills `out` with the members of the step's [`Neighbours`] whose centres
+/// lay within `radius` of `point` when the tick phase built it, before the
+/// step's movement, in the index's order (rows top to bottom, columns left
+/// to right, a cell's members by the World's order); empty without the
+/// index or while nothing reads it.
+///
+/// ```
+/// use glam::Vec2;
+/// use tungsten_core::World;
+/// use tungsten_kit::{Neighbours, neighbours_within};
+///
+/// let mut world = World::new();
+/// world.insert_resource(Neighbours::default());
+/// let mut near = vec![];
+/// neighbours_within(&world, Vec2::ZERO, 64.0, &mut near);
+/// assert!(near.is_empty(), "no build yet");
+/// ```
+pub fn neighbours_within(world: &World, point: Vec2, radius: f32, out: &mut Vec<Entity>) {
+    out.clear();
+    if let Some(index) = world.get_resource::<Neighbours>() {
+        index.within(point, radius, |member| out.push(member.entity));
+    }
+}
+
+/// Inserts [`Neighbours`] when missing and adds [`NEIGHBOURS`] in the tick
+/// phase before [`PERCEIVE`] when the schedule lacks it, so each AI plugin
+/// that reads the index calls it and a game adding any of them gets it
+/// once.
+pub(crate) fn ensure_crowd(schedule: &mut Schedule, world: &mut World) {
+    ensure_phases(schedule);
+    if !world.has_resource::<Neighbours>() {
+        world.insert_resource(Neighbours::default());
+    }
+    if !schedule.contains(NEIGHBOURS) {
+        schedule.add(
+            Phase::Tick.stage(),
+            Phase::Tick
+                .join(system(NEIGHBOURS, neighbours))
+                .before_if_present(PERCEIVE),
+        );
+    }
+}
+
+/// Whether anything reads the index this step: a perceiver.
+fn read(world: &World) -> bool {
+    world.has_any::<Perception>()
+}
+
+/// The [`NEIGHBOURS`] system: the index rebuilt while something reads it,
+/// else emptied, its storage kept either way.
+fn neighbours(world: &mut World) {
+    let reading = read(world);
+    let Some(index) = world.get_resource_mut::<Neighbours>() else {
+        return;
+    };
+    if !reading {
+        index.members.clear();
+        return;
+    }
+    let cell = index.cell;
+    let mut index = std::mem::replace(index, Neighbours::with_cell(cell));
+    index.build(world);
+    *world.resource_mut::<Neighbours>() = index;
+}
+
+#[cfg(test)]
+#[path = "../tests/neighbours.rs"]
+mod tests;
