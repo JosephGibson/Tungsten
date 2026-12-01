@@ -161,6 +161,12 @@ What is being worked on, what comes next and what waits, one line per item ([ope
 - Debug drawing of minds' choices, reservations and cover points, beside the paths and cones (`D-325`).
 - Cover from bodies: sandbags and crates a cover point reads beside the grid's cells (`D-325`).
 - A resident with a mind walking out by its door to its block's room (`D-325`).
+- Aim kick: a weapon's recoil turning its holder's aim, beside the negative impulse that pushes it back (`D-327`).
+- A spin-up's ramp: a held weapon's rate climbing over its hold, where `spin_up` delays only its first use (`D-327`).
+- A charge's damage: a hold's length scaling what a charge level fires, where its levels pick payloads alone (`D-327`).
+- Homing chains: a chained round steering after a moving target, where a chain turns once, at its strike (`D-327`).
+- Saved weapon state and waves: a burst in flight, the bloom, a spin's count, a hold and a wave schedule's run kept across a save (`D-327`).
+- A dynamic body's stop: a hit-stop holding a dynamic body's velocity and gravity, where it holds kinematic bodies and bodiless movers alone (`D-327`).
 - Phase 9, Release: benchmarks with budgets, performance, the stability policy, quality, docs and platforms, tests, release candidates, 1.0.
 - cargo-mutants and cargo-insta tried on one kit module (`ai/cover.rs`), which 8.15's spend line shed (`D-326`): a tool kept only for a gap it finds, each gap a line for 8.10.
 - Harder evaluation tasks for tungsten-decision, tungsten-perf, tungsten-release and tungsten-wgpu, which gained nothing over a no-skill baseline on 8.15's tasks (`D-326`, `perf-runs/815-health/skills/`): kept until a task shows a gain or a cost.
