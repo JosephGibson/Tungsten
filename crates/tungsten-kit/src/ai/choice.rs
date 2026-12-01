@@ -10,9 +10,9 @@ use tungsten_core::script::ScriptHooks;
 use tungsten_core::{Entity, Tag, Time, World};
 
 use super::mind::{
-    Candidate, Mind, MindEntry, Scorer, candidates, entry_of, objects_in_order, ranked,
+    Candidate, Mind, MindEntry, Scorer, advert_of, candidates, entry_of, objects_in_order, ranked,
 };
-use super::smart::{Reservations, SmartObject};
+use super::smart::Reservations;
 use crate::foundation::explain::{ExplainRecord, KitExplain, LineOutcome, LineRecord, filter_text};
 use crate::foundation::saved::order_of;
 use crate::foundation::stats::Modifier;
@@ -134,8 +134,7 @@ pub(crate) fn record(
     let candidates = list
         .iter()
         .filter_map(|candidate| {
-            let smart = world.get::<SmartObject>(candidate.choice.object)?;
-            let advert = smart.adverts().get(usize::from(candidate.choice.advert))?;
+            let advert = advert_of(world, entry, candidate.choice)?;
             let considerations = entry
                 .considerations
                 .iter()
@@ -161,10 +160,13 @@ pub(crate) fn record(
             } else {
                 Vec::new()
             };
-            let name = world.get::<Tag>(candidate.choice.object).map_or_else(
-                || format!("{:?}", candidate.choice.object),
-                |tag| tag.name.clone(),
-            );
+            let name = match candidate.choice.square {
+                Some(square) => format!("cover {},{}", square.col, square.row),
+                None => world.get::<Tag>(candidate.choice.object).map_or_else(
+                    || format!("{:?}", candidate.choice.object),
+                    |tag| tag.name.clone(),
+                ),
+            };
             Some(CandidateRecord {
                 object: candidate.choice.object,
                 name,

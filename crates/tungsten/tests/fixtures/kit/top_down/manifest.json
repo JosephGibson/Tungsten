@@ -287,6 +287,9 @@
     },
     "well": {
       "path": "prefabs/well.json"
+    },
+    "warder": {
+      "path": "prefabs/warder.json"
     }
   },
   "data": {
@@ -561,6 +564,14 @@
     "behaviours": {
       "drink": {
         "path": "data/behaviours/drink.json"
+      },
+      "take_cover": {
+        "path": "data/behaviours/take_cover.json"
+      }
+    },
+    "minds": {
+      "warder": {
+        "path": "data/minds/warder.json"
       }
     }
   },

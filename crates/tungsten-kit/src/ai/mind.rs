@@ -22,12 +22,14 @@ use super::behaviour::{
     Behaviour, Ending, behave_system, describe_behaviours, end, register_behaviours, stand,
 };
 use super::choice::{keep, record};
+use super::cover::{CoverRule, Square, Threat, build_grid, covered, grid_of, points, threat_of};
 use super::smart::{
-    Advert, Reservations, SmartObject, anchor_of, leaving, release_place, reserve_at, spot_of,
+    Advert, COVER, Reservations, SmartObject, anchor_of, leaving, release_place, reserve_at,
+    reserve_cover, spot_of,
 };
 use crate::foundation::curve::{CURVES, Curve, register_curves};
 use crate::foundation::describe::{
-    Bound, ComponentDescription, FieldDescription, FieldType, RPG, SHOOTER, describe,
+    Bound, ComponentDescription, FieldDescription, FieldType, RPG, SHOOTER, TOP_DOWN, describe,
     describe_kind, describe_shape, round_trip,
 };
 use crate::foundation::explain::{KitExplain, LineRecord};
@@ -38,12 +40,13 @@ use crate::foundation::rng::{KitRng, keyed_unit};
 use crate::foundation::saved::order_of;
 use crate::foundation::spans::SimState;
 use crate::foundation::stats::{StatId, Stats, bounds_of, urgency_of, valid_stat};
-use crate::foundation::tags::{TagFilter, Tags, covers};
+use crate::foundation::tags::{TagFilter, Tags, check_declared, covers};
 use crate::intent::action_input::{ACTION_INPUT, ActionInput};
 use crate::motion::drive::centre_of;
 use crate::motion::platformer::PlatformerController;
 use crate::motion::slide::step_dt;
 use crate::motion::steering::Steering;
+use crate::nav::grid::Grid;
 use crate::overlap::interact::INTERACT;
 use crate::sim::clock::SimClock;
 use crate::sim::explain::lines_of;
@@ -61,6 +64,9 @@ const MINDS: &str = "minds";
 const MIND_ENTRY: &str = "mind_entry";
 const CONSIDERATION: &str = "consideration";
 const MIND_RECHECK: &str = "mind_recheck";
+const MIND_COVER: &str = "mind_cover";
+/// A cover template's form (the describe test's probe value).
+const COVER_ADVERT_FORM: &str = "`{ \"id\": .., \"tags\": [..], \"behaviour\": .., \"hours\": 0 }`";
 /// The restore hook's name.
 const RESTORE_HOOK: &str = "kit.minds";
 
@@ -71,7 +77,7 @@ const DEFAULT_CHOICES: u32 = 32;
 
 /// A consideration's input form, as data writes it (the describe test's
 /// probe value).
-pub(crate) const INPUT_FORM: &str = "`benefit`, `distance`, `schedule` or `available`, or `{ \"stat\": name }`: what the consideration reads of a candidate";
+pub(crate) const INPUT_FORM: &str = "`benefit`, `distance`, `schedule`, `available`, `threat`, `cover`, `flank` or `range`, or `{ \"stat\": name }`: what the consideration reads of a candidate";
 
 /// What a consideration reads of a candidate (redo 8.2's second plan,
 /// §2.4).
@@ -87,6 +93,14 @@ pub(crate) enum Input {
     Benefit,
     /// Pixels from the holder's centre to the advert's spot.
     Distance,
+    /// The threat's age in seconds; past every point with none.
+    Threat,
+    /// 1 when the spot's footprint is covered from the threat, else 0.
+    Cover,
+    /// Degrees at the threat between the squad's line and the spot.
+    Flank,
+    /// Pixels from the spot to the threat; past every point with none.
+    Range,
 }
 
 impl Input {
@@ -98,6 +112,10 @@ impl Input {
             Input::Stat(stat) => stat,
             Input::Benefit => "benefit",
             Input::Distance => "distance",
+            Input::Threat => "threat",
+            Input::Cover => "cover",
+            Input::Flank => "flank",
+            Input::Range => "range",
         }
     }
 
@@ -107,14 +125,21 @@ impl Input {
             Input::Available => 0,
             Input::Schedule => 1,
             Input::Stat(_) => 2,
+            Input::Threat => 3,
             Input::Benefit => 4,
             Input::Distance => 5,
+            Input::Range => 6,
+            Input::Flank => 7,
+            Input::Cover => 8,
         }
     }
 
     /// Whether its consideration must name a curve: a raw value past 1.
     fn needs_curve(&self) -> bool {
-        matches!(self, Input::Distance)
+        matches!(
+            self,
+            Input::Distance | Input::Threat | Input::Flank | Input::Range
+        )
     }
 }
 
@@ -136,8 +161,12 @@ impl<'de> Deserialize<'de> for Input {
                 "schedule" => Ok(Input::Schedule),
                 "benefit" => Ok(Input::Benefit),
                 "distance" => Ok(Input::Distance),
+                "threat" => Ok(Input::Threat),
+                "cover" => Ok(Input::Cover),
+                "flank" => Ok(Input::Flank),
+                "range" => Ok(Input::Range),
                 other => Err(D::Error::custom(format!(
-                    "`{other}` is no input: `benefit`, `distance`, `schedule`, `available` or `{{ \"stat\": name }}`"
+                    "`{other}` is no input: `benefit`, `distance`, `schedule`, `available`, `threat`, `cover`, `flank`, `range` or `{{ \"stat\": name }}`"
                 ))),
             },
             Value::Object(fields) => match (fields.len(), fields.get("stat")) {
@@ -211,6 +240,8 @@ pub(crate) struct MindEntry {
     pub(crate) weight: String,
     pub(crate) hostile: Option<TagFilter>,
     pub(crate) hold: Option<TagFilter>,
+    /// Its cover points as adverts of one place (redo 8.2, §2.7).
+    pub(crate) cover: Option<CoverRule>,
     /// The considerations' indices in the cheap-first order a score reads.
     order: Vec<u8>,
 }
@@ -232,6 +263,8 @@ struct MindFields {
     hostile: Option<TagFilter>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     hold: Option<TagFilter>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    cover: Option<CoverRule>,
 }
 
 fn a_tenth() -> f32 {
@@ -292,6 +325,7 @@ impl TryFrom<MindFields> for MindEntry {
             weight: fields.weight,
             hostile: fields.hostile,
             hold: fields.hold,
+            cover: fields.cover,
             order,
         })
     }
@@ -307,13 +341,14 @@ impl From<MindEntry> for MindFields {
             weight: entry.weight,
             hostile: entry.hostile,
             hold: entry.hold,
+            cover: entry.cover,
         }
     }
 }
 
 /// The `minds` kind's load check: each curve there, each filter's tags
 /// declared.
-fn check_entry(entry: &MindEntry, world: &World) -> Result<(), MissingAsset> {
+pub(crate) fn check_entry(entry: &MindEntry, world: &World) -> Result<(), MissingAsset> {
     for (i, consideration) in entry.considerations.iter().enumerate() {
         if let Some(curve) = &consideration.curve {
             curve.check(world, &format!("considerations.{i}.curve"))?;
@@ -327,14 +362,56 @@ fn check_entry(entry: &MindEntry, world: &World) -> Result<(), MissingAsset> {
             filter.check(world, field)?;
         }
     }
+    if let Some(cover) = &entry.cover {
+        for tag in cover.advert.tags() {
+            check_declared(world, "cover.advert.tags", tag)?;
+        }
+        if let Some(data) = world.get_resource::<DataRegistry>()
+            && data.get::<Behaviour>(cover.advert.behaviour()).is_none()
+        {
+            return Err(MissingAsset::new(
+                "cover.advert.behaviour",
+                "behaviours entry",
+                cover.advert.behaviour(),
+            ));
+        }
+    }
     Ok(())
 }
 
-/// What a mind chose: an advert of an object.
+/// What a mind chose: an advert of an object, or a cover point: the grid's
+/// placement, [`COVER`] and its square.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Choice {
     pub(crate) object: Entity,
     pub(crate) advert: u16,
+    pub(crate) square: Option<Square>,
+}
+
+impl Choice {
+    /// An advert of an object.
+    pub(crate) fn advert(object: Entity, advert: u16) -> Self {
+        Self {
+            object,
+            advert,
+            square: None,
+        }
+    }
+}
+
+/// The advert `choice` names: its object's, or the mind's cover template.
+pub(crate) fn advert_of<'w>(
+    world: &'w World,
+    entry: &'w MindEntry,
+    choice: Choice,
+) -> Option<&'w Advert> {
+    if choice.advert == COVER {
+        return entry.cover.as_ref().map(|cover| &cover.advert);
+    }
+    world
+        .get::<SmartObject>(choice.object)?
+        .adverts()
+        .get(usize::from(choice.advert))
 }
 
 /// A running behaviour's step state.
@@ -625,6 +702,7 @@ pub struct MindCounts {
     pub(crate) started: u64,
     pub(crate) ended: u64,
     pub(crate) aborted: u64,
+    pub(crate) lost: u64,
 }
 
 impl MindCounts {
@@ -651,6 +729,13 @@ impl MindCounts {
     #[must_use]
     pub fn aborted(&self) -> u64 {
         self.aborted
+    }
+
+    /// The cover places lost: their footprint blocked or their cover
+    /// broken or walked round (redo 8.2's §2.7), each also an abort.
+    #[must_use]
+    pub fn lost(&self) -> u64 {
+        self.lost
     }
 }
 
@@ -754,6 +839,13 @@ pub(crate) struct Scorer<'w> {
     now: Option<u64>,
     /// The schedule's block now: its activity and factor.
     block: Option<(&'w str, f32)>,
+    /// Its threat (redo 8.2's §2.7).
+    pub(crate) threat: Option<Threat>,
+    /// Where its flank's line starts: the holder's centre.
+    pub(crate) line: Vec2,
+    /// Its grid as last built and its footprint there, for a mind that
+    /// reads cover.
+    grid: Option<(&'w Grid, u8)>,
 }
 
 impl<'w> Scorer<'w> {
@@ -784,6 +876,11 @@ impl<'w> Scorer<'w> {
             tags: world.get::<Tags>(holder),
             now,
             block,
+            threat: threat_of(world, holder, entry),
+            line: centre,
+            grid: reads_cover(entry)
+                .then(|| grid_of(world, holder, centre))
+                .flatten(),
         })
     }
 
@@ -844,6 +941,27 @@ impl<'w> Scorer<'w> {
                 .map_or(0.0, f64::from),
             Input::Benefit => self.benefit(advert),
             Input::Distance => f64::from(self.centre.distance(spot)),
+            Input::Threat => self
+                .threat
+                .map_or(f64::INFINITY, |threat| f64::from(threat.age)),
+            Input::Cover => match (self.threat, self.grid) {
+                (Some(threat), Some((grid, k))) => {
+                    let (col, row) = grid.col_row(grid.footprint_at(spot, k));
+                    let square = Square {
+                        col: u16::try_from(col).unwrap_or(u16::MAX),
+                        row: u16::try_from(row).unwrap_or(u16::MAX),
+                        k,
+                    };
+                    f64::from(u8::from(covered(grid, square, threat.point)))
+                }
+                _ => 0.0,
+            },
+            Input::Flank => self
+                .threat
+                .map_or(0.0, |threat| angle_at(threat.point, self.line, spot)),
+            Input::Range => self.threat.map_or(f64::INFINITY, |threat| {
+                f64::from(spot.distance(threat.point))
+            }),
         }
     }
 
@@ -1010,10 +1128,7 @@ pub(crate) fn candidates(
             let Ok(index) = u16::try_from(index) else {
                 break;
             };
-            let choice = Choice {
-                object,
-                advert: index,
-            };
+            let choice = Choice::advert(object, index);
             if failed.iter().any(|(gone, _)| *gone == choice)
                 || scorer.data.get::<Behaviour>(advert.behaviour()).is_none()
                 || !advert.offered(world, object, holder)
@@ -1053,6 +1168,99 @@ pub(crate) fn candidates(
             });
         }
     }
+    cover_candidates(scorer, current, failed, out);
+}
+
+/// The holder's cover points as candidates, each an advert of the mind's
+/// template with one place: with a threat and a grid, the points within its
+/// radius, nearest first, at most its `max`, past those whose square
+/// another holder's held square shares a cell with.
+fn cover_candidates(
+    scorer: &Scorer<'_>,
+    current: Option<Choice>,
+    failed: &[(Choice, f32)],
+    out: &mut Vec<Candidate>,
+) {
+    let (Some(cover), Some(threat), Some((grid, k))) =
+        (&scorer.entry.cover, scorer.threat, scorer.grid)
+    else {
+        return;
+    };
+    let world = scorer.world;
+    if scorer
+        .data
+        .get::<Behaviour>(cover.advert.behaviour())
+        .is_none()
+    {
+        return;
+    }
+    let reservations = world.get_resource::<Reservations>();
+    let mut found = Vec::new();
+    points(
+        grid,
+        k,
+        scorer.centre,
+        threat.point,
+        cover.radius,
+        &mut found,
+    );
+    let mut taken = 0;
+    for (_, square, spot) in found {
+        if taken == cover.max {
+            break;
+        }
+        if reservations.is_some_and(|reservations| {
+            reservations.cover_taken(grid.placement, square, scorer.holder)
+        }) {
+            continue;
+        }
+        let choice = Choice {
+            object: grid.placement,
+            advert: COVER,
+            square: Some(square),
+        };
+        if failed.iter().any(|(gone, _)| *gone == choice) {
+            continue;
+        }
+        taken += 1;
+        let Some(scored) = scorer.score(&cover.advert, None, true, spot) else {
+            continue;
+        };
+        let weight = if scored.product > 0.0 {
+            scorer.weight(&cover.advert, grid.placement, spot)
+        } else {
+            0.0
+        };
+        out.push(Candidate {
+            choice,
+            spot,
+            free: true,
+            scored,
+            weight,
+            score: weight * scored.product,
+            current: current == Some(choice),
+        });
+    }
+}
+
+/// Whether `entry` reads the terrain's cover: a `cover` rule or a `cover`
+/// input.
+fn reads_cover(entry: &MindEntry) -> bool {
+    entry.cover.is_some()
+        || entry
+            .considerations
+            .iter()
+            .any(|consideration| consideration.input == Input::Cover)
+}
+
+/// The angle in degrees at `at` between the lines to `from` and to `to`; 0
+/// when either is a point.
+pub(crate) fn angle_at(at: Vec2, from: Vec2, to: Vec2) -> f64 {
+    let (a, b) = (from - at, to - at);
+    if a.length_squared() <= f32::EPSILON || b.length_squared() <= f32::EPSILON {
+        return 0.0;
+    }
+    f64::from(a.angle_to(b).abs().to_degrees())
 }
 
 /// The winner's order among `candidates`: by score with the current one's
@@ -1178,6 +1386,18 @@ impl Thinker {
     /// started, its current one kept when the winner, nothing chosen when
     /// none scores above 0; kept in [`KitExplain`] when the World holds it.
     fn choose(&mut self, world: &mut World, entity: Entity) {
+        // A mind that reads cover needs its grid: built as its navigator's
+        // first search would build it.
+        let wants_grid = world
+            .get::<Mind>(entity)
+            .and_then(|mind| entry_of(world, mind))
+            .is_some_and(|entry| reads_cover(entry) && threat_of(world, entity, entry).is_some());
+        if wants_grid
+            && let Some(centre) = centre_of(world, entity)
+            && grid_of(world, entity, centre).is_none()
+        {
+            build_grid(world, entity, centre);
+        }
         let mind = world.get::<Mind>(entity).expect("held");
         let Some(entry) = entry_of(world, mind) else {
             return;
@@ -1236,13 +1456,24 @@ impl Thinker {
                 if !candidate.free {
                     continue;
                 }
-                let Some(place) = reserve_at(
-                    world,
-                    candidate.choice.object,
-                    usize::from(candidate.choice.advert),
-                    entity,
-                    false,
-                ) else {
+                let place = match candidate.choice.square {
+                    Some(square) => reserve_cover(
+                        world,
+                        candidate.choice.object,
+                        square,
+                        candidate.spot,
+                        entity,
+                    )
+                    .then_some(0),
+                    None => reserve_at(
+                        world,
+                        candidate.choice.object,
+                        usize::from(candidate.choice.advert),
+                        entity,
+                        false,
+                    ),
+                };
+                let Some(place) = place else {
                     continue;
                 };
                 start(world, entity, candidate.choice, candidate.score, tier);
@@ -1280,8 +1511,9 @@ impl Thinker {
 /// held: a running behaviour aborted first.
 fn start(world: &mut World, entity: Entity, choice: Choice, score: f64, tier: f32) {
     let Some(behaviour) = world
-        .get::<SmartObject>(choice.object)
-        .and_then(|smart| smart.adverts().get(usize::from(choice.advert)))
+        .get::<Mind>(entity)
+        .and_then(|mind| entry_of(world, mind))
+        .and_then(|entry| advert_of(world, entry, choice))
         .map(|advert| advert.behaviour().to_owned())
     else {
         return;
@@ -1405,10 +1637,7 @@ fn register_probe(world: &mut World) {
             Ok(found.map_or(Value::Null, |(entity, _, mind)| {
                 let reservation = super::smart::reservation_of(world, entity);
                 let advert = mind.run.choice.and_then(|choice| {
-                    world
-                        .get::<SmartObject>(choice.object)?
-                        .adverts()
-                        .get(usize::from(choice.advert))
+                    advert_of(world, entry_of(world, mind)?, choice)
                         .map(|advert| advert.id().to_owned())
                 });
                 json!({
@@ -1457,6 +1686,7 @@ fn describe_minds(world: &mut World) {
             )
             .default("null"),
         )
+        .genre(TOP_DOWN)
         .genre(RPG)
         .genre(SHOOTER)
         .sample(r#"{ "mind": "villager" }"#)
@@ -1526,6 +1756,14 @@ fn describe_minds(world: &mut World) {
             )
             .default("null"),
         )
+        .field(
+            FieldDescription::new(
+                "cover",
+                FieldType::Shape(MIND_COVER),
+                "with a threat, the cover points on its navigator's grid near it, each an advert of one place",
+            )
+            .default("null"),
+        )
         .sample(r#"{ "considerations": [{ "input": "benefit" }] }"#)
         .roundtrip(round_trip::<MindEntry>),
     );
@@ -1558,6 +1796,39 @@ fn describe_minds(world: &mut World) {
         )
         .sample(r#"{ "input": "benefit" }"#)
         .roundtrip(round_trip::<Consideration>),
+    );
+    describe_shape(
+        world,
+        ComponentDescription::new(
+            MIND_COVER,
+            "A mind's cover points as adverts: with a threat, the free footprints of its box beside a blocked cell that blocks the walk toward the threat within two cells, within `radius`, nearest first, at most `max`, each one place of the template `advert`.",
+        )
+        .field(FieldDescription::new(
+            "advert",
+            FieldType::Object(COVER_ADVERT_FORM),
+            "the template each point offers: its `id`, `tags`, `behaviour` and `hours`",
+        ))
+        .field(
+            number(
+                "radius",
+                Bound::Exclusive(0.0),
+                "world pixels from the holder within which its points lie",
+            )
+            .default("256.0"),
+        )
+        .field(
+            FieldDescription::new(
+                "max",
+                FieldType::U32 {
+                    min: Some(1),
+                    max: Some(64),
+                },
+                "the most points a choice gathers",
+            )
+            .default("16"),
+        )
+        .sample(r#"{ "advert": { "id": "cover", "behaviour": "take_cover" } }"#)
+        .roundtrip(round_trip::<CoverRule>),
     );
     describe_shape(
         world,

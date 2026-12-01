@@ -1,7 +1,7 @@
 use super::*;
 use crate::ai::mind::MindPlugin;
 use crate::ai::mind::tests::{insert_behaviour, insert_curve, insert_mind, step};
-use crate::ai::smart::{Advert, SmartObjectsPlugin, reservation_of};
+use crate::ai::smart::{Advert, SmartObject, SmartObjectsPlugin, reservation_of};
 use crate::foundation::lines::Line;
 use crate::foundation::rng::KitRng;
 use crate::foundation::spans::SimState;

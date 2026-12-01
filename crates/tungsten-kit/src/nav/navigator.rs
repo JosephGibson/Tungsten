@@ -1791,7 +1791,7 @@ fn centre(world: &World, entity: Entity) -> Option<Vec2> {
 
 /// The box a navigator's body fills: its collider's on its body, none
 /// without one.
-fn body_size(world: &World, entity: Entity) -> Vec2 {
+pub(crate) fn body_size(world: &World, entity: Entity) -> Vec2 {
     if !world.has::<RigidBody>(entity) {
         return Vec2::ZERO;
     }
@@ -1802,7 +1802,7 @@ fn body_size(world: &World, entity: Entity) -> Vec2 {
 
 /// What a navigator's mover casts against: its top-down mover's filter on
 /// a body, the default for a bodiless mover, which casts nothing.
-fn mover_filter(world: &World, entity: Entity) -> SpatialFilter {
+pub(crate) fn mover_filter(world: &World, entity: Entity) -> SpatialFilter {
     if !world.has::<RigidBody>(entity) {
         return SpatialFilter::new();
     }

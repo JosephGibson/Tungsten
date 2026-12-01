@@ -261,6 +261,9 @@
     "behaviours": {
       "resupply": {
         "path": "data/behaviours/resupply.json"
+      },
+      "take_cover": {
+        "path": "data/behaviours/take_cover.json"
       }
     }
   },

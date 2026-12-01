@@ -14,6 +14,7 @@ use tungsten_core::{
 };
 
 use super::behaviour::Behaviour;
+use super::cover::Square;
 use super::mind::Mind;
 
 use crate::damage::health::Health;
@@ -572,16 +573,23 @@ impl Reservation {
     }
 }
 
+/// The advert index a cover point's place holds (redo 8.2's second plan,
+/// §2.7): its object is the grid's placement, its square the footprint.
+pub(crate) const COVER: u16 = u16::MAX;
+
 /// One held place.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Held {
     pub(crate) holder: Entity,
+    /// The advert's object, or a cover point's placement.
     pub(crate) object: Entity,
-    /// The advert's index on its object.
+    /// The advert's index on its object; [`COVER`] for a cover point.
     pub(crate) advert: u16,
     pub(crate) place: u16,
     /// A player's use, held while its interactor's focus stays.
     pub(crate) by_use: bool,
+    /// A cover point's square and spot.
+    pub(crate) cover: Option<(Square, Vec2)>,
 }
 
 /// Who holds which places (redo 8.2's second plan), a World resource
@@ -652,6 +660,17 @@ impl Reservations {
     fn hold(&mut self, held: Held) {
         self.drop_holder(held.holder);
         self.held.push(held);
+    }
+
+    /// Whether a holder other than `holder` holds a cover square on
+    /// `placement` that shares a cell with `square`.
+    pub(crate) fn cover_taken(&self, placement: Entity, square: Square, holder: Entity) -> bool {
+        self.held.iter().any(|held| {
+            held.holder != holder
+                && held.object == placement
+                && held.advert == COVER
+                && held.cover.is_some_and(|(taken, _)| taken.overlaps(square))
+        })
     }
 }
 
@@ -732,8 +751,39 @@ pub(crate) fn reserve_at(
         advert,
         place,
         by_use,
+        cover: None,
     });
     Some(place)
+}
+
+/// Reserves for `holder` the cover point of `square` on `placement`, its
+/// spot `spot` (redo 8.2's second plan, §2.7): refused while another
+/// holder holds a square on the placement that shares a cell with it.
+pub(crate) fn reserve_cover(
+    world: &mut World,
+    placement: Entity,
+    square: Square,
+    spot: Vec2,
+    holder: Entity,
+) -> bool {
+    if leaving(world, holder) || !world.is_alive(placement) {
+        return false;
+    }
+    let Some(reservations) = world.get_resource_mut::<Reservations>() else {
+        return false;
+    };
+    if reservations.cover_taken(placement, square, holder) {
+        return false;
+    }
+    reservations.hold(Held {
+        holder,
+        object: placement,
+        advert: COVER,
+        place: 0,
+        by_use: false,
+        cover: Some((square, spot)),
+    });
+    true
 }
 
 /// Releases `holder`'s place (redo 8.2); whether it held one.
@@ -762,6 +812,19 @@ pub fn reserved(world: &World, object: Entity, advert: &str) -> usize {
 #[must_use]
 pub fn reservation_of(world: &World, holder: Entity) -> Option<Reservation> {
     let held = *world.get_resource::<Reservations>()?.of(holder)?;
+    if let Some((_, spot)) = held.cover {
+        let advert = world
+            .get::<Mind>(holder)
+            .and_then(|mind| super::mind::entry_of(world, mind))
+            .and_then(|entry| entry.cover.as_ref())
+            .map_or_else(|| "cover".to_owned(), |cover| cover.advert.id.clone());
+        return Some(Reservation {
+            object: held.object,
+            advert,
+            place: 0,
+            spot,
+        });
+    }
     let advert = world
         .get::<SmartObject>(held.object)?
         .adverts
@@ -868,6 +931,10 @@ fn drop_stale(world: &mut World, keep: &mut Vec<bool>) {
     };
     keep.clear();
     keep.extend(reservations.held.iter().map(|held| {
+        if held.advert == COVER {
+            // A cover place's own check is its behaviour's, each step.
+            return !leaving(world, held.holder) && world.is_alive(held.object);
+        }
         may_hold(world, held.object, usize::from(held.advert), held.holder)
             && (!held.by_use
                 || world

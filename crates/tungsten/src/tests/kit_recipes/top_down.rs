@@ -4590,3 +4590,45 @@ fn the_porter_at_the_well_holds_its_place_until_it_walks_away() {
         );
     }
 }
+
+/// 8.2's second plan: a warder hears the hero through the maze's wall and
+/// takes cover beside its east face, the wall between them.
+#[test]
+fn a_warder_takes_cover_behind_the_maze_wall_from_the_hero() {
+    use crate::kit::{cover_points, make_noise};
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        harness
+            .world_mut()
+            .spawn_room("maze", Vec2::ZERO, &(InMaze,))
+            .unwrap();
+        let hero = spawn(&mut harness, "hero", [72.0, 72.0]);
+        let warder = spawn(&mut harness, "warder", [232.0, 72.0]);
+        harness.step(1);
+        let at = point_of(&harness, hero);
+        make_noise(harness.world_mut(), at, 400.0, Some(hero));
+        let mut spot = None;
+        for _ in 0..frames_for(3.0, dt) {
+            harness.step(1);
+            spot = reservation_of(harness.world(), warder)
+                .filter(|held| held.advert() == "cover")
+                .map(|held| held.spot());
+            if spot.is_some() {
+                break;
+            }
+        }
+        let spot = spot.expect("a cover point");
+        assert_eq!(
+            spot,
+            Vec2::new(168.0, 72.0),
+            "dt {dt}: beside the wall's east face"
+        );
+        assert!(cover_points(harness.world(), warder, at, 160.0).contains(&spot));
+        harness.step(frames_for(2.0, dt));
+        assert!(
+            body_at(&harness, warder).distance(spot) <= 4.0,
+            "dt {dt}: {}",
+            body_at(&harness, warder)
+        );
+    }
+}

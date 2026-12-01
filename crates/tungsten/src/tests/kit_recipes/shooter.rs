@@ -2337,3 +2337,130 @@ fn a_trooper_short_on_rounds_resupplies_at_the_crate() {
         assert_eq!(reservation_of(harness.world(), trooper), None, "dt {dt}");
     }
 }
+
+/// The cover points the troopers hold, by trooper.
+fn cover_held(harness: &Harness, troopers: &[Entity]) -> Vec<Option<Vec2>> {
+    troopers
+        .iter()
+        .map(|&trooper| {
+            reservation_of(harness.world(), trooper)
+                .filter(|held| held.advert() == "cover")
+                .map(|held| held.spot())
+        })
+        .collect()
+}
+
+/// 8.2's second plan: three troopers on the deck see the breacher and
+/// each takes its own cover point, a place beside a plate that blocks the
+/// line to it.
+#[test]
+fn three_troopers_take_three_cover_points_from_the_breacher() {
+    use crate::kit::cover_points;
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        harness
+            .world_mut()
+            .spawn_room("deck", Vec2::ZERO, &(OnDeck,))
+            .unwrap();
+        let breacher = spawn(&mut harness, "breacher", [16.0, 176.0]);
+        let troopers: Vec<Entity> = [[272.0, 112.0], [272.0, 144.0], [272.0, 176.0]]
+            .into_iter()
+            .map(|at| spawn(&mut harness, "trooper", at))
+            .collect();
+        let mut held = Vec::new();
+        for _ in 0..frames_for(3.0, dt) {
+            harness.step(1);
+            held = cover_held(&harness, &troopers);
+            if held.iter().all(Option::is_some) {
+                break;
+            }
+        }
+        let spots: Vec<Vec2> = held
+            .iter()
+            .map(|spot| spot.expect("a point each"))
+            .collect();
+        for (i, a) in spots.iter().enumerate() {
+            for b in &spots[i + 1..] {
+                assert_ne!(a, b, "dt {dt}: three distinct points");
+            }
+        }
+        let at = point_of(&harness, breacher);
+        for (&trooper, spot) in troopers.iter().zip(&spots) {
+            assert!(
+                cover_points(harness.world(), trooper, at, 256.0).contains(spot),
+                "dt {dt}: {spot} blocks the line to the breacher"
+            );
+        }
+    }
+}
+
+/// 8.2's second plan: a trooper in cover loses it when a blast clears the
+/// plate beside it, and takes another point.
+#[test]
+fn a_broken_cover_cell_sends_its_trooper_to_another() {
+    use crate::kit::MindCounts;
+    use tungsten_core::{EMPTY_TILE, TilemapRegistry};
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        harness
+            .world_mut()
+            .spawn_room("deck", Vec2::ZERO, &(OnDeck,))
+            .unwrap();
+        spawn(&mut harness, "breacher", [16.0, 176.0]);
+        let trooper = spawn(&mut harness, "trooper", [272.0, 176.0]);
+        let mut first = None;
+        for _ in 0..frames_for(4.0, dt) {
+            harness.step(1);
+            let mind = harness.world().get::<Mind>(trooper).unwrap();
+            if mind.behaviour() == Some("take_cover") && mind.step() == Some(1) {
+                first = cover_held(&harness, &[trooper])[0];
+                break;
+            }
+        }
+        let first = first.expect("in cover");
+        // The blast clears the block beside its cell: each plate joined to
+        // one beside it.
+        let (col, row) = ((first.x / 32.0) as i64, (first.y / 32.0) as i64);
+        let registry = harness.world_mut().resource_mut::<TilemapRegistry>();
+        let plate = |registry: &TilemapRegistry, (c, r): (i64, i64)| {
+            let (Ok(c), Ok(r)) = (u32::try_from(c), u32::try_from(r)) else {
+                return false;
+            };
+            registry
+                .get("deck")
+                .and_then(|map| map.tile_at(0, c, r))
+                .is_some_and(|tile| tile >= 0)
+        };
+        let beside = |(c, r): (i64, i64)| [(c - 1, r), (c + 1, r), (c, r - 1), (c, r + 1)];
+        let mut block: Vec<(i64, i64)> = beside((col, row))
+            .into_iter()
+            .filter(|&cell| plate(registry, cell))
+            .collect();
+        let mut at = 0;
+        while at < block.len() && block.len() < 16 {
+            for next in beside(block[at]) {
+                if !block.contains(&next) && plate(registry, next) {
+                    block.push(next);
+                }
+            }
+            at += 1;
+        }
+        assert!(!block.is_empty(), "dt {dt}: a plate beside {first}");
+        for &(c, r) in &block {
+            assert!(registry.set_tile("deck", 0, c as u32, r as u32, EMPTY_TILE));
+        }
+        let mut second = None;
+        for _ in 0..frames_for(3.0, dt) {
+            harness.step(1);
+            second = cover_held(&harness, &[trooper])[0].filter(|spot| *spot != first);
+            if second.is_some() {
+                break;
+            }
+        }
+        assert!(second.is_some(), "dt {dt}: another point");
+        assert!(
+            harness.world().resource::<MindCounts>().lost() >= 1,
+            "dt {dt}: its cover lost"
+        );
+    }
+}

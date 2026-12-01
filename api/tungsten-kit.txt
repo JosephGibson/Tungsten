@@ -10065,6 +10065,7 @@ impl tungsten_kit::MindCounts
 pub fn tungsten_kit::MindCounts::aborted(&self) -> u64
 pub fn tungsten_kit::MindCounts::choices(&self) -> u64
 pub fn tungsten_kit::MindCounts::ended(&self) -> u64
+pub fn tungsten_kit::MindCounts::lost(&self) -> u64
 pub fn tungsten_kit::MindCounts::started(&self) -> u64
 impl core::clone::Clone for tungsten_kit::MindCounts
 pub fn tungsten_kit::MindCounts::clone(&self) -> tungsten_kit::MindCounts
@@ -13015,6 +13016,7 @@ pub fn tungsten_kit::centre_of(&tungsten_core::ecs::world::World, tungsten_core:
 pub fn tungsten_kit::conduct_from(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, tungsten_core::ecs::entity::Entity, &tungsten_kit::Conduct, &[tungsten_core::ecs::entity::Entity]) -> bool
 pub fn tungsten_kit::conductions(&tungsten_core::ecs::world::World) -> alloc::vec::Vec<tungsten_kit::Conduction>
 pub fn tungsten_kit::count_of(&tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, &str) -> u32
+pub fn tungsten_kit::cover_points(&tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, glam::f32::vec2::Vec2, f32) -> alloc::vec::Vec<glam::f32::vec2::Vec2>
 pub fn tungsten_kit::cursor_to_world(&tungsten_core::ecs::world::World) -> core::option::Option<glam::f32::vec2::Vec2>
 pub fn tungsten_kit::damage(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, f32) -> tungsten_kit::Hit
 pub fn tungsten_kit::despawn_recursive(&mut tungsten_core::ecs::command_buffer::CommandBuffer, tungsten_core::ecs::entity::Entity)

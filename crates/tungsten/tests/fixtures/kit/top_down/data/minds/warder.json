@@ -1,0 +1,58 @@
+{
+  "considerations": [
+    {
+      "input": "cover",
+      "with": {
+        "any": [
+          "advert.cover"
+        ]
+      }
+    },
+    {
+      "input": "threat",
+      "curve": [
+        [
+          0,
+          1
+        ],
+        [
+          8,
+          0
+        ]
+      ],
+      "with": {
+        "any": [
+          "advert.cover"
+        ]
+      }
+    },
+    {
+      "input": "distance",
+      "curve": [
+        [
+          0,
+          1
+        ],
+        [
+          320,
+          0
+        ]
+      ]
+    }
+  ],
+  "hostile": {
+    "any": [
+      "team.player"
+    ]
+  },
+  "cover": {
+    "advert": {
+      "id": "cover",
+      "tags": [
+        "advert.cover"
+      ],
+      "behaviour": "take_cover"
+    },
+    "radius": 160
+  }
+}

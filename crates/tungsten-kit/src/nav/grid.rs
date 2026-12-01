@@ -323,6 +323,14 @@ impl NavGrids {
         self.grids.iter().find(|grid| grid.id == id)
     }
 
+    /// The first grid built for `sight` that holds `point`, as last built
+    /// (redo 8.2's cover points): a read for `&World`, building nothing.
+    pub(crate) fn built_at(&self, point: Vec2, sight: Sight) -> Option<&Grid> {
+        self.grids
+            .iter()
+            .find(|grid| grid.sight == sight && grid.cell_under(point).is_some())
+    }
+
     /// Reads the World's placements in its order and drops each grid whose
     /// placement despawned or moved, or whose map is gone.
     pub(crate) fn refresh(&mut self, world: &World) {

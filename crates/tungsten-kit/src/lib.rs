@@ -159,6 +159,10 @@
 //!   [`ConsiderationRecord`]: a mind's choice as it scores it, each
 //!   consideration's reading, the weight's lines and the winner, printed as
 //!   the simulation design's §10.3 table and kept in [`KitExplain`].
+//!   [`cover_points`]: the places a holder's footprint stands on its
+//!   navigator's grid beside a blocked cell that blocks its line to a
+//!   threat, which a mind's `cover` offers as adverts of one place, its
+//!   `threat`, `cover`, `flank` and `range` inputs reading them.
 //! - **Lifecycle.** [`Lifetime`] and [`LifetimePlugin`]: an entity
 //!   despawned once its time on the game clock has passed.
 //!   [`DespawnOutside`] and [`DespawnOutsidePlugin`]: one despawned once it
@@ -348,6 +352,7 @@ pub use ai::behaviour::{BEHAVE, behaviour_done};
 pub use ai::choice::{
     CandidateRecord, ChoiceRecord, ConsiderationRecord, EXPLAIN_CHOICE, explain_choice,
 };
+pub use ai::cover::cover_points;
 pub use ai::mind::{Mind, MindBudget, MindCounts, MindPlugin, THINK, rethink};
 pub use ai::noise::{Noises, make_noise};
 pub use ai::perception::{PERCEIVE, Perception, PerceptionCounts, PerceptionPlugin, Recall, Sense};

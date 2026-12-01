@@ -8,8 +8,9 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::Value;
 use tungsten_core::{DataRegistry, Entity, MissingAsset, SystemDesc, World, system};
 
-use super::mind::{Choice, Mind, MindCounts, StepRun, entry_of, holds, refused};
-use super::smart::{Reservations, SmartObject, anchor_of, leaving, release_place, spot_of};
+use super::cover::{covered, grid_of, threat_of};
+use super::mind::{Choice, Mind, MindCounts, StepRun, advert_of, entry_of, holds, refused};
+use super::smart::{COVER, Reservations, SmartObject, anchor_of, leaving, release_place, spot_of};
 use crate::TIME_EPSILON;
 use crate::foundation::describe::{
     ComponentDescription, FieldDescription, FieldType, describe_kind, describe_shape, round_trip,
@@ -17,6 +18,7 @@ use crate::foundation::describe::{
 use crate::foundation::saved::order_of;
 use crate::foundation::trace::{TraceKind, trace};
 use crate::intent::action_input::Intent;
+use crate::motion::drive::centre_of;
 use crate::motion::slide::step_dt;
 use crate::motion::top_down::TopDownMover;
 use crate::nav::navigator::{NavGoal, Navigator, goal_unreachable, navigate};
@@ -441,6 +443,20 @@ fn behave(world: &mut World, entity: Entity, dt: f32) {
             end(world, entity, Ending::Aborted);
             return;
         }
+        if let Some(choice) = choice
+            && !cover_holds(world, entity, choice)
+        {
+            trace(world, entity, || TraceKind::Skipped {
+                event: "behaviour",
+                action: "cover",
+                why: "cover lost",
+            });
+            if let Some(counts) = world.get_resource_mut::<MindCounts>() {
+                counts.lost += 1;
+            }
+            end(world, entity, Ending::Aborted);
+            return;
+        }
         let Some(act) = act else {
             end(world, entity, Ending::Done);
             return;
@@ -470,8 +486,22 @@ fn behave(world: &mut World, entity: Entity, dt: f32) {
 
 /// Whether `entity`'s choice is lost: its object left play or lost the
 /// advert, the advert's `when` fails, or its place was dropped before its
-/// `release` step.
+/// `release` step; a cover point's placement gone, or its place dropped.
 fn lost(world: &World, entity: Entity, choice: Choice) -> bool {
+    let released = world
+        .get::<Mind>(entity)
+        .is_some_and(|mind| mind.run.released);
+    if choice.square.is_some() {
+        let held = world
+            .get_resource::<Reservations>()
+            .and_then(|reservations| reservations.of(entity))
+            .is_some_and(|held| {
+                held.object == choice.object
+                    && held.advert == COVER
+                    && held.cover.map(|(square, _)| square) == choice.square
+            });
+        return !world.is_alive(choice.object) || (!released && !held);
+    }
     let advert = world
         .get::<SmartObject>(choice.object)
         .and_then(|smart| smart.adverts().get(usize::from(choice.advert)));
@@ -481,9 +511,6 @@ fn lost(world: &World, entity: Entity, choice: Choice) -> bool {
     if leaving(world, choice.object) || !advert.offered(world, choice.object, entity) {
         return true;
     }
-    let released = world
-        .get::<Mind>(entity)
-        .is_some_and(|mind| mind.run.released);
     let held = world
         .get_resource::<Reservations>()
         .and_then(|reservations| reservations.of(entity))
@@ -492,8 +519,22 @@ fn lost(world: &World, entity: Entity, choice: Choice) -> bool {
 }
 
 /// Where `entity`'s choice stands: its held place's spot, else its first
-/// place's.
+/// place's; a cover point's footprint centre.
 fn spot(world: &World, entity: Entity, choice: Choice) -> Option<Vec2> {
+    if let Some(square) = choice.square {
+        let held = world
+            .get_resource::<Reservations>()
+            .and_then(|reservations| reservations.of(entity))
+            .and_then(|held| held.cover)
+            .filter(|(held, _)| *held == square)
+            .map(|(_, spot)| spot);
+        return held.or_else(|| {
+            let centre = centre_of(world, entity)?;
+            let (grid, _) = grid_of(world, entity, centre)?;
+            let index = grid.index(u32::from(square.col), u32::from(square.row));
+            Some(grid.footprint_centre(index, square.k))
+        });
+    }
     let advert = world
         .get::<SmartObject>(choice.object)?
         .adverts()
@@ -504,6 +545,30 @@ fn spot(world: &World, entity: Entity, choice: Choice) -> Option<Vec2> {
         .filter(|held| held.object == choice.object && held.advert == choice.advert)
         .map_or(0, |held| held.place);
     spot_of(world, choice.object, advert, place)
+}
+
+/// Whether `entity`'s held cover point still covers it (redo 8.2's §2.7):
+/// its footprint free on its grid as last built and, while it has a
+/// threat, the walk toward it still meeting a blocked cell. Any other
+/// choice holds.
+fn cover_holds(world: &World, entity: Entity, choice: Choice) -> bool {
+    let Some(square) = choice.square else {
+        return true;
+    };
+    let (Some(mind), Some(centre)) = (world.get::<Mind>(entity), centre_of(world, entity)) else {
+        return true;
+    };
+    let Some(entry) = entry_of(world, mind) else {
+        return true;
+    };
+    let Some((grid, _)) =
+        grid_of(world, entity, centre).filter(|(grid, _)| grid.placement == choice.object)
+    else {
+        return true;
+    };
+    let index = grid.index(u32::from(square.col), u32::from(square.row));
+    grid.holds(index, square.k)
+        && threat_of(world, entity, entry).is_none_or(|threat| covered(grid, square, threat.point))
 }
 
 /// Runs one step of `entity`'s behaviour.
@@ -581,11 +646,8 @@ fn run_step(
         Act::Wait(Wait::Hours) => {
             let hours = choice
                 .and_then(|choice| {
-                    world
-                        .get::<SmartObject>(choice.object)?
-                        .adverts()
-                        .get(usize::from(choice.advert))
-                        .map(super::smart::Advert::hours)
+                    let entry = entry_of(world, world.get::<Mind>(entity)?)?;
+                    advert_of(world, entry, choice).map(super::smart::Advert::hours)
                 })
                 .unwrap_or(0.0);
             if let Some(clock) = world.get_resource::<SimClock>() {

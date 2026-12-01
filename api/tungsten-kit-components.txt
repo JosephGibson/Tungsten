@@ -299,7 +299,7 @@ component looks: Looks the entity shows while its tags pass their filters: a tin
 component mind: A holder that chooses: its `minds` entry scores the adverts within its search and starts the winner's behaviour, its schedule a consideration.
   field mind: minds ID or entry — its `minds` entry's ID
   field schedule: text = null — the `schedules` entry its `schedule` input reads
-  genres: rpg, shooter
+  genres: top_down, rpg, shooter
   sample: { "mind": "villager" }
 component navigator: Walks its `top_down_mover` to the first of its goals that resolves, by paths on the grid of the tiles under it, round walls, searching again as its goal moves or the walls change; arrives once a goal, pushing `arrived`.
   field goals: list of shape nav_goal — 1 to 8 goals in order: each step the first that resolves is followed, and with none it stands
@@ -727,7 +727,7 @@ shape cone_payload: Rays fanned about the use's direction from the user's centre
   field far: f32 (>= 0, <= 1) = 1.0 — the strengths' share at the reach, falling linearly from whole at the user
   sample: { "reach": 380, "half_angle": 14 }
 shape consideration: One input read of a candidate, through a curve or clamped to 0 to 1, for the candidates whose advert's and object's tags pass `with`.
-  field input: `benefit`, `distance`, `schedule` or `available`, or `{ "stat": name }`: what the consideration reads of a candidate — what it reads: `benefit` (the advert's needs by their urgency), `distance` (px to its spot, a curve required), `schedule`, `available` or a stat
+  field input: `benefit`, `distance`, `schedule`, `available`, `threat`, `cover`, `flank` or `range`, or `{ "stat": name }`: what the consideration reads of a candidate — what it reads: `benefit` (the advert's needs by their urgency), `distance` (px to its spot, a curve required), `schedule`, `available` or a stat
   field curve: curves ID or entry = null — the curve the input goes through; clamped to 0 to 1 without one
   field with: tag filter = null — the candidates it applies to, by the advert's and the object's tags; every one without
   sample: { "input": "benefit" }
@@ -1161,6 +1161,11 @@ shape loop_action: A manifest sound the subject wants looping: one voice per sou
   field volume: f32 (>= 0) = 1.0 — the want's share of the sound's volume
   field fade: f32 (>= 0) = 0.1 — seconds the voice rises over when this want starts it
   sample: { "id": "crackle" }
+shape mind_cover: A mind's cover points as adverts: with a threat, the free footprints of its box beside a blocked cell that blocks the walk toward the threat within two cells, within `radius`, nearest first, at most `max`, each one place of the template `advert`.
+  field advert: `{ "id": .., "tags": [..], "behaviour": .., "hours": 0 }` — the template each point offers: its `id`, `tags`, `behaviour` and `hours`
+  field radius: f32 (> 0) = 256.0 — world pixels from the holder within which its points lie
+  field max: u32 (>= 1, <= 64) = 16 — the most points a choice gathers
+  sample: { "advert": { "id": "cover", "behaviour": "take_cover" } }
 shape mind_entry: How a mind chooses: considerations read through curves and compensated for their count, the product weighted by a stat's lines in the candidate's context; inertia keeps the current choice and ties draw by the holder's key.
   field considerations: list of shape consideration — 1 to 16; an advert none applies to is no candidate
   field recheck: shape mind_recheck = { "near": 1.0, "far": 4.0 } — how often it checks its choice while a behaviour runs
@@ -1169,6 +1174,7 @@ shape mind_entry: How a mind chooses: considerations read through curves and com
   field weight: text = "weight" — the stat a candidate's score is weighted by, read in its context: the advert's tags, the object's and the space's at its spot; 1 without it
   field hostile: tag filter = null — the remembered targets it holds a threat, by their tags; every target without one
   field hold: tag filter = null — the holder's tags that hold it still: no choice, no step, its mover stopped
+  field cover: shape mind_cover = null — with a threat, the cover points on its navigator's grid near it, each an advert of one place
   sample: { "considerations": [{ "input": "benefit" }] }
 shape mind_recheck: A mind's recheck while a behaviour runs: game seconds, `near` for a holder with a body, `far` for one without.
   field near: f32 (> 0) = 1.0 — a bodied holder's interval
