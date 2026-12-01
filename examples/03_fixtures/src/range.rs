@@ -471,7 +471,7 @@ fn insert_prefabs(world: &mut World) {
                         "move": ["move_left", "move_right", "move_up", "move_down"],
                         "slots": { "fire": FIRE, "reload": RELOAD }
                     },
-                    "aim": { "from": "cursor" },
+                    "aim": { "from": "cursor", "offset": [12, 12] },
                     // Nothing refills mana: a pool for about 4,800 of the
                     // wand's casts at 20.6 each.
                     "stats": { "mana": 100_000 },
