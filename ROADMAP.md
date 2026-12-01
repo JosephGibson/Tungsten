@@ -92,7 +92,6 @@ What is being worked on, what comes next and what waits, one line per item ([ope
 - Named rectangles in a sprite sheet for irregular atlases, beside its `<sheet>_<n>` frames, when a game brings one (`D-231`, boot-and-seams' Q8).
 - A status look's particle direction turned with its holder (7.10p's Q10); the config's own direction today.
 - `just perf`'s GPU run merged into its timing run, now that the timestamp ring costs `gpu` 1.01× (redo 7.3's Q5): at 9.1, once the merged run's cost is measured.
-- Agent memory outside H2's three hubs: `git_fetch_denied` still quotes `scripts/roadmap.py`'s last fetch, which `just status` now prints, and `agent_tooling_run_traps`' perf-gate bullet and `milestone_step_refactor_outside_list` describe retired flows; prune them at the next memory pass.
 - The per-version branches retired (H1's Git row): agents would then push `main`, which needs `main`'s pull-request rule lifted and the push guard (`D-216`) widened, both the owner's settings.
 - The step's tile proxies without the interior cells, which make no contact: 01's level keeps 1,551 of its 10,093, and one-cell boxes without them matched every pit case (`perf-runs/20261030-runtime-terrain/`), so a frame copies and an edit restages a sixth of them; only which sleepers an edit wakes moves (`D-156`). A measured perf item for 9.2, read on `terrain` (`D-228`).
 - Faces between two collision layers' cells exposed only to bodies that do not meet the other layer, seamless joins across layers (`D-228`, runtime-terrain's Q2).

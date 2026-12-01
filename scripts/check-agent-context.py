@@ -2,8 +2,10 @@
 """Check agent instruction budgets, navigation links and shared-skill symlinks.
 
 Prints repo-byte totals for the root and render instruction sets. They are file
-sizes, not token counts and not total session context (client system prompts,
-user settings and memory are excluded). Links into the deleted records'
+sizes, not token counts and not total session context (client system prompts
+and user settings are excluded). Claude Code's memory index for this checkout,
+~/.claude/projects/<slug>/memory/MEMORY.md, is held to its cap when it exists
+and reads "none" when it does not, as in CI. Links into the deleted records'
 folders (docs/plans/archive/, docs/plans/1.0/; D-314) are left unresolved. Standard library only.
 
 Usage: check-agent-context.py [--root DIR] [--self-test]
@@ -50,6 +52,8 @@ SKILLS = ".claude/skills"
 SHARED_SKILLS = ".agents/skills"
 SKILL_DESCRIPTION_MAX = 300
 SKILL_BODY_MAX = 8192
+# Claude Code's memory index loads into every session's first turn (8.15).
+MEMORY_INDEX_MAX = 8192
 
 LINK_RE = re.compile(r"\]\(([^)\s#]+)(?:#[^)]*)?\)")
 CODE_RE = re.compile(r"`([^`\s]+)`")
@@ -165,8 +169,26 @@ def check_skills(root: Path, errors: list) -> None:
                 errors.append(f"{SHARED_SKILLS}/{entry.name}: no matching {SKILLS}/{entry.name}")
 
 
-def check(root: Path) -> list:
+def memory_index(root: Path, home: Path) -> Path:
+    """Claude Code's memory index for a checkout: the project folder is the
+    checkout's resolved path with each character outside [A-Za-z0-9] as '-'."""
+    slug = re.sub(r"[^A-Za-z0-9]", "-", str(root.resolve()))
+    return home / ".claude" / "projects" / slug / "memory" / "MEMORY.md"
+
+
+def memory_line(root: Path, home: Path, errors: list) -> str:
+    path = memory_index(root, home)
+    if not path.is_file():
+        return "memory index: none"
+    size = path.stat().st_size
+    if size > MEMORY_INDEX_MAX:
+        errors.append(f"memory index {path}: {size} B exceeds {MEMORY_INDEX_MAX} B")
+    return f"memory index: {size} B (max {MEMORY_INDEX_MAX} B)"
+
+
+def check(root: Path, home: Path | None = None) -> list:
     errors = []
+    memory_line(root, Path.home() if home is None else home, errors)
     for rel, (max_bytes, max_lines) in BUDGETS.items():
         path = root / rel
         if not path.is_file():
@@ -201,6 +223,7 @@ def size(root: Path, *rels: str) -> int:
 
 def report(root: Path) -> None:
     render = "crates/tungsten-render"
+    print(memory_line(root, Path.home(), []))
     rows = [
         ("Claude, repo root", size(root, "CLAUDE.md", "AGENTS.md")),
         ("Codex, repo root", size(root, "AGENTS.md")),
@@ -250,7 +273,10 @@ def self_test() -> int:
         "broken skill link": lambda r: (r / f"{SKILLS}/demo/SKILL.md").write_text(
             "---\nname: demo\ndescription: Demo.\n---\n[x](../../AGENTS.md)\n"),
         "missing symlink": lambda r: (r / SHARED_SKILLS / "demo").unlink(),
+        "oversize memory index": lambda r: memory_index(r, r / ".home").write_text("x" * (MEMORY_INDEX_MAX + 1)),
+        "no memory index": lambda r: memory_index(r, r / ".home").unlink(),
     }
+    passing = {"valid", "no memory index"}
     failures = 0
     for name, corrupt in cases.items():
         with tempfile.TemporaryDirectory() as tmp:
@@ -260,9 +286,12 @@ def self_test() -> int:
                 (root / rel).write_text(text)
             (root / SHARED_SKILLS).mkdir(parents=True)
             os.symlink(f"../../{SKILLS}/demo", root / SHARED_SKILLS / "demo")
+            index = memory_index(root, root / ".home")
+            index.parent.mkdir(parents=True)
+            index.write_text("# Memory Index\n")
             corrupt(root)
-            errors = check(root)
-            passed = not errors if name == "valid" else bool(errors)
+            errors = check(root, root / ".home")
+            passed = not errors if name in passing else bool(errors)
             print(f"  {'ok  ' if passed else 'FAIL'} {name}: {len(errors)} error(s)")
             if not passed:
                 failures += 1
