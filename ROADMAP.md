@@ -157,4 +157,9 @@ What is being worked on, what comes next and what waits, one line per item ([ope
 - A promoted resident entering its room by the door toward the one it left, rather than at its spot (`D-322`).
 - Debug drawing of navigators' paths, flow fields and perception's cones and records (`D-322`).
 - A platform path graph over walkers' hops, drops and leaps, for a walker after a goal past its next ledge (`D-322`).
+- Handlers on adverts and inputs: a game's Rust as a consideration's input or an advert's use, where a `machine` behaviour or a `stat` input stands in (`D-325`).
+- An advert index, so a choice gathers the smart objects near it rather than scanning every one within its `search` (`D-325`).
+- Debug drawing of minds' choices, reservations and cover points, beside the paths and cones (`D-325`).
+- Cover from bodies: sandbags and crates a cover point reads beside the grid's cells (`D-325`).
+- A resident with a mind walking out by its door to its block's room (`D-325`).
 - Phase 9, Release: benchmarks with budgets, performance, the stability policy, quality, docs and platforms, tests, release candidates, 1.0.
