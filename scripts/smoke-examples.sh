@@ -383,6 +383,15 @@ row "squads" "$log_dir/${fixtures_pkg}-squads.log" "$fixtures_pkg" \
   TUNGSTEN_FIXTURE=squads TUNGSTEN_SMOKE_FRAMES=30
 end_section "Squads passed" "Squads failures" 1
 
+# 8.2's third plan: the `range` scene, weapons and hit-stop on the kit. Its
+# 30 frames load the composed manifests, stage the scene's inline data
+# through every kind's load check, spawn the lane's dummies, the pack and
+# the player with the carbine.
+begin_section "8.2 range row (pkg: $fixtures_pkg, scene=range)"
+row "range" "$log_dir/${fixtures_pkg}-range.log" "$fixtures_pkg" \
+  TUNGSTEN_FIXTURE=range TUNGSTEN_SMOKE_FRAMES=30
+end_section "Range passed" "Range failures" 1
+
 # Benchmarks: each example-02-bench row at smoke length. Default-scale rows
 # run at dev opt-level 0; the slowest, ecs at default, takes about 12 s. The
 # gpu default row also runs the per-pass timestamp queries (materials, lit

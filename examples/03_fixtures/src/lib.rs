@@ -58,6 +58,13 @@
 //!   from the breacher (WASD), B breaking the block nearest the cursor, J
 //!   jamming squad A for 3 s, K killing squad B's nearest member till it
 //!   breaks for its rally post; no variables of its own. On the kit.
+//! - `range` ([`range`]): 8.2's third plan's sketch of weapons and
+//!   hit-stop: a firing range, the player (WASD, the mouse to aim and fire,
+//!   R to reload) with five weapons on 1 to 5 (the pulse carbine, the
+//!   scattergun, the minigun, the charge bow and the cinder wand), a lane
+//!   of five dummies that stop 0.06 s when struck, a pack of twelve brutes
+//!   the wand's embers chain through, T toggling the band's chain line;
+//!   no variables of its own. On the kit.
 //!
 //! Like `02_bench`, every scene runs from the repository root on the root
 //! `tungsten.json` and `input.json`, and composes the root manifest with
@@ -68,6 +75,7 @@ pub mod items;
 pub mod ledges;
 pub mod lighting;
 pub mod post;
+pub mod range;
 pub mod seams;
 pub mod sim_night;
 pub mod squads;
@@ -78,7 +86,7 @@ pub mod ui;
 pub mod watch;
 
 /// The scenes `TUNGSTEN_FIXTURE` accepts.
-const SCENES: &str = "post, transition, ui, lighting, seams, story, items, sim_night, harbour, watch, ledges, square, squads";
+const SCENES: &str = "post, transition, ui, lighting, seams, story, items, sim_night, harbour, watch, ledges, square, squads, range";
 
 /// Runs the scene `TUNGSTEN_FIXTURE` names, `ui` when it is unset; any other
 /// value fails with the list of scenes.
@@ -98,6 +106,7 @@ pub fn run() -> anyhow::Result<()> {
         "ledges" => ledges::run(),
         "square" => square::run(),
         "squads" => squads::run(),
+        "range" => range::run(),
         _ => anyhow::bail!("invalid TUNGSTEN_FIXTURE='{scene}': expected one of {SCENES}"),
     }
 }
