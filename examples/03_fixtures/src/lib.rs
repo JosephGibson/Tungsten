@@ -65,11 +65,20 @@
 //!   of five dummies that stop 0.06 s when struck, a pack of twelve brutes
 //!   the wand's embers chain through, T toggling the band's chain line;
 //!   no variables of its own. On the kit.
+//! - `cores` ([`cores`]): 8.2's third plan's sketch of patterns and waves:
+//!   a core orbiting its spawn point cycling a ring that turns 7° a run, a
+//!   fan aimed at the player and a fan fired away from a lure; a walled
+//!   vault whose zone shuts its doors by a game flag and starts three waves
+//!   of drones at four pads, the doors opening on `waves_cleared`; the
+//!   player (WASD, the mouse to aim, the scattergun) stopped 0.08 s when
+//!   struck, K killing the living drones; no variables of its own. On the
+//!   kit.
 //!
 //! Like `02_bench`, every scene runs from the repository root on the root
 //! `tungsten.json` and `input.json`, and composes the root manifest with
 //! `examples/03_fixtures/assets/manifest.json`.
 
+pub mod cores;
 pub mod harbour;
 pub mod items;
 pub mod ledges;
@@ -86,7 +95,7 @@ pub mod ui;
 pub mod watch;
 
 /// The scenes `TUNGSTEN_FIXTURE` accepts.
-const SCENES: &str = "post, transition, ui, lighting, seams, story, items, sim_night, harbour, watch, ledges, square, squads, range";
+const SCENES: &str = "post, transition, ui, lighting, seams, story, items, sim_night, harbour, watch, ledges, square, squads, range, cores";
 
 /// Runs the scene `TUNGSTEN_FIXTURE` names, `ui` when it is unset; any other
 /// value fails with the list of scenes.
@@ -107,6 +116,7 @@ pub fn run() -> anyhow::Result<()> {
         "square" => square::run(),
         "squads" => squads::run(),
         "range" => range::run(),
+        "cores" => cores::run(),
         _ => anyhow::bail!("invalid TUNGSTEN_FIXTURE='{scene}': expected one of {SCENES}"),
     }
 }

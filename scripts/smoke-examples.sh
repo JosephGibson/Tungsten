@@ -392,6 +392,16 @@ row "range" "$log_dir/${fixtures_pkg}-range.log" "$fixtures_pkg" \
   TUNGSTEN_FIXTURE=range TUNGSTEN_SMOKE_FRAMES=30
 end_section "Range passed" "Range failures" 1
 
+# 8.2's third plan: the `cores` scene, patterns and waves on the kit. Its 30
+# frames load the composed manifests, stage the scene's inline data through
+# every kind's load check, spawn the core and its lure, the vault with its
+# walls, doors and pads, and the player; the core's first pattern comes at
+# 0.5 s, about the row's end.
+begin_section "8.2 cores row (pkg: $fixtures_pkg, scene=cores)"
+row "cores" "$log_dir/${fixtures_pkg}-cores.log" "$fixtures_pkg" \
+  TUNGSTEN_FIXTURE=cores TUNGSTEN_SMOKE_FRAMES=30
+end_section "Cores passed" "Cores failures" 1
+
 # Benchmarks: each example-02-bench row at smoke length. Default-scale rows
 # run at dev opt-level 0; the slowest, ecs at default, takes about 12 s. The
 # gpu default row also runs the per-pass timestamp queries (materials, lit
