@@ -21,13 +21,27 @@ fmt-check:
 lint:
     cargo clippy --workspace --all-targets --locked -- -D warnings
 
-# Workspace tests, no GPU needed. Extra arguments go to cargo test.
+# Workspace tests, no GPU needed: cargo-nextest when installed, then the doctests; `TUNGSTEN_TEST_RUNNER=cargo` (or no nextest) runs cargo test alone. Extra arguments go to the runner.
 test *args:
-    cargo test --workspace --locked "$@"
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if [ "${TUNGSTEN_TEST_RUNNER:-}" != cargo ] && cargo nextest --version >/dev/null 2>&1; then
+        cargo nextest run --workspace --locked "$@"
+        cargo test --workspace --doc --locked -q "$@"
+    else
+        cargo test --workspace --locked "$@"
+    fi
 
-# CPU gate: format check, strict clippy, then every test including doctests.
+# CPU gate: format check, strict clippy, then every test including doctests (cargo-nextest when installed; `TUNGSTEN_TEST_RUNNER=cargo` or no nextest runs cargo test).
 check: fmt-check lint
-    cargo test --workspace --locked -q
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if [ "${TUNGSTEN_TEST_RUNNER:-}" != cargo ] && cargo nextest --version >/dev/null 2>&1; then
+        cargo nextest run --workspace --locked
+        cargo test --workspace --doc --locked -q
+    else
+        cargo test --workspace --locked -q
+    fi
 
 # Release physics tests: determinism and containment (ignored in debug, so not in `check`) plus tunneling, with the perf runner's build flags.
 physics-release *args:

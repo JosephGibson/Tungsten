@@ -3,7 +3,8 @@
 
 Read-only and offline: origin/* are local refs as of the last fetch. Standard library only.
 Five sections: git, tree, sessions, ROADMAP.md's Now and Next, active plans.
-Sessions read Linux's /proc and print `unavailable` without it.
+Sessions read Linux's /proc and print `unavailable` without it, then name the `claude` on PATH
+against the VS Code extension's and the npm command that closes a gap between them.
 """
 
 import os
@@ -126,11 +127,43 @@ def read(path):
         return None
 
 
+def path_claude_version():
+    """The version of the `claude` on PATH, or None."""
+    try:
+        result = subprocess.run(["claude", "--version"], capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    found = re.match(r"\s*(\d+\.\d+\.\d+)", result.stdout)
+    return found.group(1) if result.returncode == 0 and found else None
+
+
+def extension_claude_version():
+    """The newest installed VS Code extension's Claude Code version, or None."""
+    versions = []
+    for path in (Path.home() / ".vscode" / "extensions").glob("anthropic.claude-code-*"):
+        found = re.match(r"anthropic\.claude-code-(\d+)\.(\d+)\.(\d+)", path.name)
+        if found:
+            versions.append(tuple(map(int, found.groups())))
+    return ".".join(map(str, max(versions))) if versions else None
+
+
+def claude_line():
+    """The PATH client against the extension's: headless runs use the PATH one (8.15). From 2.1.332
+    the package installs a native binary in its postinstall script, which npm runs only when allowed."""
+    path, extension = path_claude_version(), extension_claude_version()
+    if path is None or extension is None:
+        return f"claude: unavailable (PATH {path or 'missing'}, extension {extension or 'missing'})"
+    line = f"claude: PATH {path}, extension {extension}"
+    if path != extension:
+        line += f" · gap: npm install -g --allow-scripts=@anthropic-ai/claude-code @anthropic-ai/claude-code@{extension}"
+    return line
+
+
 def sessions_section(root):
     out = ["== sessions"]
     if not (PROC / "self").exists():
         return out + ["other agent sessions in this tree: unavailable (no /proc)",
-                      "perf capture running: unavailable (no /proc)"]
+                      "perf capture running: unavailable (no /proc)", claude_line()]
     mine, pid = set(), os.getpid()
     while pid and pid > 1 and pid not in mine:
         mine.add(pid)
@@ -168,6 +201,7 @@ def sessions_section(root):
         others.append(f"{name} pid {entry.name} (up {up})")
     out.append(f"other agent sessions in this tree: {'; '.join(others) or 'none'}")
     out.append(f"perf capture running: {'; '.join(captures) or 'none'}")
+    out.append(claude_line())
     return out
 
 

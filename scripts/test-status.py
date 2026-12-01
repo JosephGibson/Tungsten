@@ -147,10 +147,30 @@ class Status(unittest.TestCase):
         self.assertEqual(self.section("tree"), ["clean", "edited in the last 3m: none"])
 
     def test_a_missing_proc_prints_unavailable(self):
-        with patch.object(status, "PROC", self.root / "no-proc"):
+        with patch.object(status, "PROC", self.root / "no-proc"), \
+                patch.object(status, "path_claude_version", return_value="2.1.332"), \
+                patch.object(status, "extension_claude_version", return_value="2.1.332"):
             sessions = self.section("sessions")
         self.assertEqual(sessions, ["other agent sessions in this tree: unavailable (no /proc)",
-                                    "perf capture running: unavailable (no /proc)"])
+                                    "perf capture running: unavailable (no /proc)",
+                                    "claude: PATH 2.1.332, extension 2.1.332"])
+
+    def claude(self, path, extension):
+        with patch.object(status, "path_claude_version", return_value=path), \
+                patch.object(status, "extension_claude_version", return_value=extension):
+            return self.section("sessions")[-1]
+
+    def test_a_claude_gap_names_the_npm_command(self):
+        self.assertEqual(self.claude("2.1.110", "2.1.332"),
+                         "claude: PATH 2.1.110, extension 2.1.332 · gap: npm install -g "
+                         "--allow-scripts=@anthropic-ai/claude-code @anthropic-ai/claude-code@2.1.332")
+
+    def test_matching_clients_name_no_gap(self):
+        self.assertEqual(self.claude("2.1.332", "2.1.332"), "claude: PATH 2.1.332, extension 2.1.332")
+
+    def test_a_missing_client_reads_unavailable(self):
+        self.assertEqual(self.claude(None, "2.1.332"), "claude: unavailable (PATH missing, extension 2.1.332)")
+        self.assertEqual(self.claude("2.1.332", None), "claude: unavailable (PATH 2.1.332, extension missing)")
 
     def test_cli_runs_inside_the_repository(self):
         result = subprocess.run(["python3", "-B", str(Path(__file__).with_name("status.py"))], cwd=self.root,

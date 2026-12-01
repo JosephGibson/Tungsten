@@ -6,7 +6,7 @@ This guide owns the detailed change-to-check matrix (`D-140`). [AGENTS](../AGENT
 
 During an edit, run the smallest relevant crate, integration test or script regression below. Use `cargo test -p <package> --locked <test-filter>` for a unit-test filter, or `cargo test -p <package> --test <test-name> --locked` for an integration test. `cargo check -p <package> --all-targets --locked` is a type check only. `just quick` includes workspace type checking and repository/instruction QA; it is broader than these targeted commands.
 
-Finish substantial work with `just check` (formatting, strict workspace clippy, tests and doctests) and `git diff --check`. Add the applicable rows below. A plan keeps its done-when checks and invariant evidence, and a release every release check on the cut tree; targeted checks do not replace these final gates. No result cache is introduced.
+Finish substantial work with `just check` (formatting, strict workspace clippy, tests and doctests; the tests on cargo-nextest when it is installed, which runs each test in its own process and prints only failures, then the doctests by `cargo test --doc`, else on `cargo test` as CI runs them, and `TUNGSTEN_TEST_RUNNER=cargo` forces `cargo test`) and `git diff --check`. Add the applicable rows below. A plan keeps its done-when checks and invariant evidence, and a release every release check on the cut tree; targeted checks do not replace these final gates. No result cache is introduced.
 
 ## Change-to-check matrix
 
