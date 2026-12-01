@@ -179,6 +179,12 @@
     },
     "minigunner": {
       "path": "prefabs/minigunner.json"
+    },
+    "ricocheter": {
+      "path": "prefabs/ricocheter.json"
+    },
+    "ricochet_round": {
+      "path": "prefabs/ricochet_round.json"
     }
   },
   "data": {
@@ -274,6 +280,9 @@
       },
       "minigun": {
         "path": "data/abilities/minigun.json"
+      },
+      "ricochet": {
+        "path": "data/abilities/ricochet.json"
       }
     },
     "stats": {

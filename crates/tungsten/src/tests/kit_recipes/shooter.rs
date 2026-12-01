@@ -18,7 +18,8 @@
 //! 8.2's third plan: the scattergun's eight pellets fanned across 20°,
 //! each turned by its draw, and its recoil's kick; the pulse carbine's
 //! three-run burst, its bloom, kick and reload, and the minigun's
-//! spin-up.
+//! spin-up; the ricochet round, chaining through three drones and
+//! sparing the fourth.
 
 use glam::Vec2;
 use tungsten_core::RigidBody;
@@ -2844,5 +2845,45 @@ fn the_minigun_spins_up_before_its_first_round() {
         assert_eq!(again, 0, "dt {dt}: spinning up again");
         harness.step(frames_for(0.2, dt));
         assert!(!velocities(&harness, "pulse_round").is_empty(), "dt {dt}");
+    }
+}
+
+// Redo 8.2's third plan, Step 3: the ricochet round's chain.
+
+#[test]
+fn a_ricochet_round_chains_through_three_drones() {
+    use crate::kit::{Used, use_ability};
+
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let ricocheter = spawn(&mut harness, "ricocheter", [0.0, 0.0]);
+        let drones: Vec<Entity> = [[150.0, 0.0], [230.0, 60.0], [310.0, 0.0], [390.0, 60.0]]
+            .into_iter()
+            .map(|at| spawn(&mut harness, "drone", at))
+            .collect();
+        harness.step(1);
+        assert_eq!(
+            use_ability(harness.world_mut(), ricocheter, "ricochet"),
+            Used::Used
+        );
+        let mut struck = Vec::new();
+        for _ in 0..frames_for(1.5, dt) {
+            harness.step(1);
+            struck.extend(
+                harness
+                    .events::<Struck>()
+                    .map(|hit| (hit.entity, hit.target)),
+            );
+        }
+        // One round: the nearest drone, then its two chains, each to the
+        // nearest drone left within 160 px; with none left it ends, and
+        // the fourth drone is never struck.
+        let targets: Vec<Entity> = struck.iter().map(|&(_, target)| target).collect();
+        assert_eq!(targets, drones[..3], "dt {dt}: {struck:?}");
+        assert!(
+            struck.iter().all(|&(round, _)| round == struck[0].0),
+            "dt {dt}: one round"
+        );
+        assert!(tagged(&harness, "ricochet_round").is_empty(), "dt {dt}");
     }
 }

@@ -90,11 +90,11 @@
 //!   movement or away from the target ([`Direction`]): a spawn (from its
 //!   centre with [`centre_of`], its motion kept, or a [`Lob`] onto the
 //!   aim's point by [`lob_velocity`]), a [`Volley`] of rounds fanned,
-//!   ringed or spun, its count and pierce from a skill's sheet, an
-//!   effect, an impulse (a negative one a recoil) or a hitbox window; a
-//!   [`Weapon`]'s bloom, bursts and a skill's repeats, spin-up and charge
-//!   levels, and a magazine's reload; the `abilities` data kind and scene
-//!   component.
+//!   ringed or spun, its count, pierce, chain and fork from a skill's
+//!   sheet, an effect, an impulse (a negative one a recoil) or a hitbox
+//!   window; a [`Weapon`]'s bloom, bursts and a skill's repeats, spin-up
+//!   and charge levels, and a magazine's reload; the `abilities` data kind
+//!   and scene component.
 //! - **Motion.** [`PlatformerController`] and
 //!   [`PlatformerControllerPlugin`]: a platformer character on a kinematic
 //!   body, with a ground check, coyote time, a jump buffer and variable
@@ -194,7 +194,9 @@
 //!   [`ProjectileExpired`], [`ProjectileBounced`], [`ProjectilePassed`],
 //!   [`WallContact`] and [`ProjectilePlugin`]: a bolt that ends at its first
 //!   hit, its first wall or its range, unless it pierces, turns at a wall in
-//!   its bounce layers or passes one in its pass layers.
+//!   its bounce layers or passes one in its pass layers; a volley's rounds
+//!   and their children strike a target once, fork in two and chain to the
+//!   nearest target left, at most 64 alive.
 //!   [`Pickup`], [`PickedUp`] and [`PickupPlugin`]: collected once, drawn in
 //!   by a magnet. [`Interactor`], [`Interactable`], [`Interacted`] and
 //!   [`InteractPlugin`]: the nearest interactable in reach whose filters

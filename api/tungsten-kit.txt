@@ -3972,6 +3972,7 @@ impl<S> core::panic::unwind_safe::UnwindSafe for tungsten_kit::StateMachinePlugi
 pub struct tungsten_kit::prelude::Stats
 impl tungsten_kit::Stats
 pub const tungsten_kit::Stats::AREA: &'static str
+pub const tungsten_kit::Stats::CHAIN: &'static str
 pub const tungsten_kit::Stats::COOLDOWN: &'static str
 pub const tungsten_kit::Stats::COOLDOWN_RATE: &'static str
 pub const tungsten_kit::Stats::COST: &'static str
@@ -3980,6 +3981,7 @@ pub const tungsten_kit::Stats::CRIT_MULTIPLIER: &'static str
 pub const tungsten_kit::Stats::DAMAGE: &'static str
 pub const tungsten_kit::Stats::DAMAGE_DEALT: &'static str
 pub const tungsten_kit::Stats::DAMAGE_TAKEN: &'static str
+pub const tungsten_kit::Stats::FORK: &'static str
 pub const tungsten_kit::Stats::MAX_HEALTH: &'static str
 pub const tungsten_kit::Stats::MOVE_SPEED: &'static str
 pub const tungsten_kit::Stats::PICKUP_RADIUS: &'static str
@@ -12129,6 +12131,7 @@ impl<S> core::panic::unwind_safe::UnwindSafe for tungsten_kit::StateMachinePlugi
 pub struct tungsten_kit::Stats
 impl tungsten_kit::Stats
 pub const tungsten_kit::Stats::AREA: &'static str
+pub const tungsten_kit::Stats::CHAIN: &'static str
 pub const tungsten_kit::Stats::COOLDOWN: &'static str
 pub const tungsten_kit::Stats::COOLDOWN_RATE: &'static str
 pub const tungsten_kit::Stats::COST: &'static str
@@ -12137,6 +12140,7 @@ pub const tungsten_kit::Stats::CRIT_MULTIPLIER: &'static str
 pub const tungsten_kit::Stats::DAMAGE: &'static str
 pub const tungsten_kit::Stats::DAMAGE_DEALT: &'static str
 pub const tungsten_kit::Stats::DAMAGE_TAKEN: &'static str
+pub const tungsten_kit::Stats::FORK: &'static str
 pub const tungsten_kit::Stats::MAX_HEALTH: &'static str
 pub const tungsten_kit::Stats::MOVE_SPEED: &'static str
 pub const tungsten_kit::Stats::PICKUP_RADIUS: &'static str
@@ -12703,9 +12707,13 @@ impl<Z, T> core::panic::unwind_safe::UnwindSafe for tungsten_kit::TriggerZone<Z,
 pub struct tungsten_kit::Volley
 impl tungsten_kit::Volley
 pub fn tungsten_kit::Volley::arc(&self) -> f32
+pub fn tungsten_kit::Volley::chain(&self) -> u32
+pub fn tungsten_kit::Volley::chain_range(&self) -> f32
 pub fn tungsten_kit::Volley::count(&self) -> u32
 pub fn tungsten_kit::Volley::fixed(&self) -> core::option::Option<f32>
 pub fn tungsten_kit::Volley::fixed_at(self, f32) -> Self
+pub fn tungsten_kit::Volley::fork(&self) -> u32
+pub fn tungsten_kit::Volley::fork_angle(&self) -> f32
 pub fn tungsten_kit::Volley::new(impl core::convert::Into<alloc::string::String>) -> Self
 pub fn tungsten_kit::Volley::offset(&self) -> f32
 pub fn tungsten_kit::Volley::pierce(&self) -> core::option::Option<u32>
@@ -12714,7 +12722,11 @@ pub fn tungsten_kit::Volley::speed(&self) -> f32
 pub fn tungsten_kit::Volley::spin(&self) -> f32
 pub fn tungsten_kit::Volley::spread(&self) -> f32
 pub fn tungsten_kit::Volley::with_arc(self, f32) -> Self
+pub fn tungsten_kit::Volley::with_chain(self, u32) -> Self
+pub fn tungsten_kit::Volley::with_chain_range(self, f32) -> Self
 pub fn tungsten_kit::Volley::with_count(self, u32) -> Self
+pub fn tungsten_kit::Volley::with_fork(self, u32) -> Self
+pub fn tungsten_kit::Volley::with_fork_angle(self, f32) -> Self
 pub fn tungsten_kit::Volley::with_offset(self, f32) -> Self
 pub fn tungsten_kit::Volley::with_pierce(self, u32) -> Self
 pub fn tungsten_kit::Volley::with_speed(self, f32) -> Self

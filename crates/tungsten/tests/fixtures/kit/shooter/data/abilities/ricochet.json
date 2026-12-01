@@ -1,0 +1,25 @@
+{
+  "trigger": {
+    "manual": {}
+  },
+  "cooldown": 0.5,
+  "target": {
+    "nearest": {
+      "all": [
+        "team.enemy"
+      ],
+      "range": 400
+    }
+  },
+  "payload": [
+    {
+      "volley": {
+        "prefab": "ricochet_round",
+        "speed": 700,
+        "offset": 10,
+        "chain": 2,
+        "chain_range": 160
+      }
+    }
+  ]
+}

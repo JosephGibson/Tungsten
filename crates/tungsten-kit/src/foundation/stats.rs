@@ -544,6 +544,8 @@ pub(crate) fn spent_at_use(stat: &str) -> bool {
         Stats::PROJECTILE_COUNT,
         Stats::PIERCE,
         Stats::REPEATS,
+        Stats::CHAIN,
+        Stats::FORK,
     ]
     .contains(&stat)
 }
@@ -625,6 +627,16 @@ impl Stats {
     /// at the use): each later run at the ability tick, its hits marked
     /// `delivery.repeated`.
     pub const REPEATS: &'static str = "repeats";
+    /// The new targets each of a skill's volley rounds turns to, one after
+    /// each strike past its pierce and its forks, from the volley's
+    /// `chain`, 0 to 16, floored (a sheet's stat, read at the use): its hits
+    /// from its first turn on marked `delivery.chained`.
+    pub const CHAIN: &'static str = "chain";
+    /// The times a skill's volley rounds split in two, once a strike is
+    /// past their pierce, from the volley's `fork`, 0 to 3, floored (a
+    /// sheet's stat, read at the use): the children's hits marked
+    /// `delivery.forked`.
+    pub const FORK: &'static str = "fork";
     /// What a source's statuses are built and scaled by, from 0, read as 1
     /// where absent: an [`EffectRequest`](crate::EffectRequest) from it
     /// multiplies its amount and its scale by its source's value at the
@@ -795,9 +807,10 @@ impl Stats {
     ///
     /// A sheet spends [`SKILL_LEVEL`](Self::SKILL_LEVEL),
     /// [`COST`](Self::COST), [`COOLDOWN`](Self::COOLDOWN),
-    /// [`PROJECTILE_COUNT`](Self::PROJECTILE_COUNT), [`PIERCE`](Self::PIERCE)
-    /// and [`REPEATS`](Self::REPEATS) at its use, so a line on one may not wait
-    /// for the hit (`against`, or a state tag in `with`).
+    /// [`PROJECTILE_COUNT`](Self::PROJECTILE_COUNT), [`PIERCE`](Self::PIERCE),
+    /// [`REPEATS`](Self::REPEATS), [`CHAIN`](Self::CHAIN) and
+    /// [`FORK`](Self::FORK) at its use, so a line on one may not wait for the
+    /// hit (`against`, or a state tag in `with`).
     ///
     /// # Panics
     ///

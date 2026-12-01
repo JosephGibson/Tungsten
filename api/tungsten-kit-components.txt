@@ -372,7 +372,7 @@ component platformer_controller: A side-view character on a kinematic body: it r
   field without: list of a physics layer: its number, 0 to 31, or its physics_layers name = [] — the layers whose bodies and tiles it passes, beside mask
   genres: platformer, shooter
   sample: { "run_speed": 200, "jump_speed": 600 }
-component projectile: Ends at its hitbox's first hit, its first wall or its range, unless it pierces, bounces or passes the wall.
+component projectile: Ends at its hitbox's first hit, its first wall or its range, unless it pierces, bounces or passes the wall, or, a volley's family round, forks or chains.
   field pierce: u32 = 0 — targets it passes before the next ends it
   field range: f32 (> 0) = null — world pixels it travels before it ends; none when left out
   field seconds: f32 (> 0) = null — seconds it flies before it ends at its step's end, as at its range; none when left out
@@ -1533,7 +1533,7 @@ shape travel_action: A travel between rooms, which the umbrella's areas driver c
   field to: text — `<room>.<place>`, each `[a-z][a-z0-9_]*`; the room and the place are the driver's to find
   field who: one of self | other = "other" — the subject or the other entity, global or unsaved
   sample: { "to": "cellar.stairs" }
-shape volley_payload: A pattern of rounds a run of a use spawns, each with its centre on the user's centre plus the offset along its own direction: evenly across the arc about the direction, or ringed at 360; turned each run by the spin, or centred at a fixed world angle; each turned by a draw within the spread; each taking its cap's leave and carrying the use's delivery. A skill's sheet sets the count from `projectile_count` (1 to 32) and every round's pierce from `pierce` (0 to 16), each from the volley's value with its lines, floored.
+shape volley_payload: A pattern of rounds a run of a use spawns, each with its centre on the user's centre plus the offset along its own direction: evenly across the arc about the direction, or ringed at 360; turned each run by the spin, or centred at a fixed world angle; each turned by a draw within the spread; each taking its cap's leave and carrying the use's delivery. A skill's sheet sets the count from `projectile_count` (1 to 32), every round's pierce from `pierce` (0 to 16), its chain from `chain` (0 to 16) and its fork from `fork` (0 to 3), each from the volley's value with its lines, floored. A skill's rounds, or a chaining or forking volley's, fly as a family that strikes a target once, at most 64 alive: past each strike a round passes while it has pierce, else forks while it has forks, else chains while it has chains and a target in range, else ends.
   field prefab: prefab ID — the manifest prefab of each round; the load checks the ID, a `linear_motion` on it with a speed and a `projectile` with a pierce
   field speed: f32 (>= 0) = 0.0 — world pixels per second along each round's direction, as its `linear_motion`'s velocity, its acceleration kept; 0 leaves the prefab's own
   field offset: f32 = 0.0 — world pixels from the user's centre along each round's direction
@@ -1543,6 +1543,10 @@ shape volley_payload: A pattern of rounds a run of a use spawns, each with its c
   field spin: f32 = 0.0 — degrees the pattern turns further each run: the entry's runs so far times it, counted unsaved
   field fixed: f32 = null — the world angle in degrees the pattern is centred at, 0 right and 90 down, so the use needs no direction; the use's direction when left out
   field pierce: u32 (<= 255) = null — the targets each round passes, over its prefab's `projectile`'s; a sheet's `pierce` starts from it, else from 0; the prefab's when left out
+  field chain: u32 (<= 16) = 0 — the new targets each round turns to in turn, one after each strike past its pierce and its forks: the nearest within `chain_range` its hitbox would strike that its family has not struck and no other round of it claimed, its hits `delivery.chained` from then on; a sheet's `chain` starts from it; with a fork, at most 64 rounds
+  field fork: u32 (<= 3) = 0 — the times each round splits once a strike is past its pierce: it ends there and two children of its prefab fly from it `fork_angle` either side of its heading at its speed, a fork fewer, its chains kept, no pierce, its state tags kept and `delivery.forked`; a fork past the family's 64 rounds alive ends it without children; a sheet's `fork` starts from it
+  field chain_range: f32 (> 0) = 240.0 — world pixels from a chaining round a target may be
+  field fork_angle: f32 (> 0, <= 90) = 30.0 — degrees either side of a forking round's heading its children fly
   sample: { "prefab": "bolt", "count": 3, "arc": 30 }
 shape walker_hop: A walker's hop: its speed up and the height its way must stay clear over its feet.
   field rise: f32 (> 0) — world pixels per second up

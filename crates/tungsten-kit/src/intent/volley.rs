@@ -1,8 +1,10 @@
 //! Volleys: the `volley` payload, a pattern of rounds one run of a use
 //! spawns from its user, fanned across an arc or ringed, turned each run by
-//! a spin or centred at a fixed world angle, with a random spread and a
-//! pierce; and the counts a skill's sheet sets for it (redo 8.2's third
-//! plan: P8-13's pattern payload and the ARPG design's PA-14).
+//! a spin or centred at a fixed world angle, with a random spread, a
+//! pierce, a chain and a fork; and the counts a skill's sheet sets for it
+//! (redo 8.2's third plan: P8-13's pattern payload and the ARPG design's
+//! PA-14 and PA-15). A run's rounds fly as a family
+//! ([`overlap::family`](crate::overlap::family)).
 
 use glam::Vec2;
 use serde::{Deserialize, Serialize};
@@ -18,12 +20,13 @@ use crate::foundation::describe::{
 use crate::foundation::rng::KitRng;
 use crate::foundation::stats::Stats;
 use crate::foundation::trace::{TraceKind, trace};
-use crate::foundation::{finite, non_negative};
+use crate::foundation::{finite, non_negative, positive};
 use crate::intent::ability::{ABILITY, LINEAR_MOTION, NO_COMMANDS, NO_PREFAB, skip};
 use crate::intent::sheet::{Delivery, Sheet};
 use crate::lifecycle::cap::admit;
 use crate::motion::drive::{centre_of, prefab_centre, prefab_motion};
 use crate::motion::linear::LinearMotion;
+use crate::overlap::family::{self, FAMILY_BOUND, Lineage};
 
 /// The `volley` payload's shape.
 pub(crate) const VOLLEY_PAYLOAD: &str = "volley_payload";
@@ -33,6 +36,15 @@ const PROJECTILE: &str = "projectile";
 const MAX_COUNT: u32 = 256;
 /// The greatest pierce a volley gives its rounds.
 const MAX_PIERCE: u32 = 255;
+/// The most new targets a volley's rounds chain to.
+const MAX_CHAIN: u32 = 16;
+/// The most times a volley's rounds fork.
+const MAX_FORK: u32 = 3;
+/// World pixels a chain looks for its next target within, by default.
+const CHAIN_RANGE: f32 = 240.0;
+/// Degrees either side of a forking round's heading its children fly, by
+/// default.
+const FORK_ANGLE: f32 = 30.0;
 
 /// A volley payload (P8-13's pattern payload): `count` rounds of a prefab
 /// spawned in one run of a use, each with its centre on the user's centre
@@ -48,17 +60,38 @@ const MAX_PIERCE: u32 = 255;
 /// round by one draw from the kit's random stream within that many degrees
 /// either side, none at 0; and `pierce` replaces the rounds' projectile's.
 /// Each round takes its cap's leave, a refused round skipped, and carries
-/// the use's [`Delivery`](crate::Delivery). A skill's sheet sets the count
-/// and the pierce: [`Stats::PROJECTILE_COUNT`] from `count` and
-/// [`Stats::PIERCE`] from `pierce`, else 0, each with its lines at the use,
-/// clamped to 1–32 and 0–16 and floored, the pierce then every round's.
+/// the use's [`Delivery`](crate::Delivery). A skill's sheet sets the counts:
+/// [`Stats::PROJECTILE_COUNT`] from `count`, [`Stats::PIERCE`] from
+/// `pierce`, else 0, [`Stats::CHAIN`] from `chain` and [`Stats::FORK`] from
+/// `fork`, each with its lines at the use, clamped to 1–32, 0–16, 0–16 and
+/// 0–3 and floored, the pierce then every round's.
+///
+/// A run's rounds of a skill, or of a volley that chains or forks, fly as a
+/// family: between them, with the children they fork, they strike a target
+/// once. Past each strike a family round with pierce left passes, its hits
+/// marked `delivery.pierced` from then on; else with a fork left it ends
+/// there and two children of its prefab fly from its point `fork_angle`
+/// either side of its heading at its speed, a fork fewer, its chains kept
+/// and no pierce, its state tags kept and marked `delivery.forked`; else
+/// with a chain left it turns to the nearest target within `chain_range`
+/// its hitbox would strike that the family has not struck and no other
+/// round of it has claimed (ties by entity ID), a chain fewer, marked
+/// `delivery.chained`; else, or with nothing in range, it ends. A family
+/// holds at most 64 rounds alive, those queued counted, and a fork past
+/// that ends its parent without children, traced; families are unsaved, so
+/// a restored round hits as a plain one. Rounds of a plain volley each
+/// strike.
 ///
 /// Data form, the `volley` payload: `{ "prefab": "pellet", "speed": 520,
 /// "offset": 10, "count": 8, "arc": 20, "spread": 4, "spin": 0, "fixed":
-/// 90, "pierce": 1 }`, `prefab` needed: `count` 1 to 256 (1 by default),
-/// `arc` 0 to 360, `spread` at least 0, `speed`, `offset`, `spin` 0 and
-/// `fixed` and `pierce` none by default; the load checks the prefab, its
-/// `linear_motion` with a speed and its `projectile` with a pierce.
+/// 90, "pierce": 1, "chain": 2, "fork": 0, "chain_range": 240,
+/// "fork_angle": 30 }`, `prefab` needed: `count` 1 to 256 (1 by default),
+/// at most 64 with a chain or a fork, `arc` 0 to 360, `spread` at least 0,
+/// `chain` 0 to 16, `fork` 0 to 3, `chain_range` above 0 (240 by default),
+/// `fork_angle` above 0 to 90 (30 by default), `speed`, `offset`, `spin`,
+/// `chain` and `fork` 0 and `fixed` and `pierce` none by default; the load
+/// checks the prefab, its `linear_motion` with a speed and its
+/// `projectile` with a pierce.
 ///
 /// # Examples
 ///
@@ -84,6 +117,10 @@ pub struct Volley {
     pub(crate) spin: f32,
     pub(crate) fixed: Option<f32>,
     pub(crate) pierce: Option<u32>,
+    pub(crate) chain: u32,
+    pub(crate) fork: u32,
+    pub(crate) chain_range: f32,
+    pub(crate) fork_angle: f32,
 }
 
 impl Volley {
@@ -101,6 +138,10 @@ impl Volley {
             spin: 0.0,
             fixed: None,
             pierce: None,
+            chain: 0,
+            fork: 0,
+            chain_range: CHAIN_RANGE,
+            fork_angle: FORK_ANGLE,
         }
     }
 
@@ -142,7 +183,8 @@ impl Volley {
     ///
     /// # Panics
     ///
-    /// When `count` is outside `1..=256`.
+    /// When `count` is outside `1..=256`, or above 64 for a volley that
+    /// chains or forks.
     #[must_use]
     #[track_caller]
     pub fn with_count(mut self, count: u32) -> Self {
@@ -151,6 +193,7 @@ impl Volley {
             "Volley::with_count: {count} is not in 1..=256"
         );
         self.count = count;
+        self.assert_family("Volley::with_count");
         self
     }
 
@@ -238,6 +281,74 @@ impl Volley {
         self
     }
 
+    /// The volley, each round turning to `targets` new targets in turn, one
+    /// after each strike past its pierce and its forks.
+    ///
+    /// # Panics
+    ///
+    /// When `targets` is above 16, or the volley's count above 64 with a
+    /// chain.
+    #[must_use]
+    #[track_caller]
+    pub fn with_chain(mut self, targets: u32) -> Self {
+        assert!(
+            targets <= MAX_CHAIN,
+            "Volley::with_chain: {targets} is above 16"
+        );
+        self.chain = targets;
+        self.assert_family("Volley::with_chain");
+        self
+    }
+
+    /// The volley, each round splitting in two up to `times` times, once a
+    /// strike is past its pierce.
+    ///
+    /// # Panics
+    ///
+    /// When `times` is above 3, or the volley's count above 64 with a fork.
+    #[must_use]
+    #[track_caller]
+    pub fn with_fork(mut self, times: u32) -> Self {
+        assert!(times <= MAX_FORK, "Volley::with_fork: {times} is above 3");
+        self.fork = times;
+        self.assert_family("Volley::with_fork");
+        self
+    }
+
+    /// The volley, its chains looking for their next target within `pixels`
+    /// world pixels.
+    ///
+    /// # Panics
+    ///
+    /// When `pixels` is not finite and above 0.
+    #[must_use]
+    #[track_caller]
+    pub fn with_chain_range(mut self, pixels: f32) -> Self {
+        assert!(
+            pixels.is_finite() && pixels > 0.0,
+            "Volley::with_chain_range: must be finite and > 0 (got {pixels})"
+        );
+        self.chain_range = pixels;
+        self
+    }
+
+    /// The volley, a forking round's children flying `degrees` either side
+    /// of its heading.
+    ///
+    /// # Panics
+    ///
+    /// When `degrees` is not in `(0, 90]`.
+    #[must_use]
+    #[track_caller]
+    pub fn with_fork_angle(mut self, degrees: f32) -> Self {
+        assert!(
+            degrees > 0.0 && degrees <= 90.0,
+            "Volley::with_fork_angle: {degrees} is not in (0, 90]"
+        );
+        self.fork_angle = degrees;
+        self
+    }
+
     /// The manifest prefab ID of its rounds.
     #[must_use]
     pub fn prefab(&self) -> &str {
@@ -293,6 +404,47 @@ impl Volley {
         self.pierce
     }
 
+    /// The new targets each round chains to, without a sheet.
+    #[must_use]
+    pub fn chain(&self) -> u32 {
+        self.chain
+    }
+
+    /// The times each round forks, without a sheet.
+    #[must_use]
+    pub fn fork(&self) -> u32 {
+        self.fork
+    }
+
+    /// World pixels a chain looks for its next target within.
+    #[must_use]
+    pub fn chain_range(&self) -> f32 {
+        self.chain_range
+    }
+
+    /// Degrees either side of a forking round's heading its children fly.
+    #[must_use]
+    pub fn fork_angle(&self) -> f32 {
+        self.fork_angle
+    }
+
+    /// Whether its rounds fly as a family without a sheet: it chains or
+    /// forks.
+    pub(crate) fn lineal(&self) -> bool {
+        self.chain > 0 || self.fork > 0
+    }
+
+    /// Panics, as `by`, when it chains or forks with more than a family's
+    /// 64 rounds.
+    #[track_caller]
+    fn assert_family(&self, by: &str) {
+        assert!(
+            !self.lineal() || self.count <= FAMILY_BOUND,
+            "{by}: a volley that chains or forks spawns at most 64 rounds (got {})",
+            self.count
+        );
+    }
+
     /// Whether a use needs a direction for it: unless fixed.
     pub(crate) fn needs_direction(&self) -> bool {
         self.fixed.is_none()
@@ -343,6 +495,10 @@ pub(crate) struct VolleyDef {
     fixed: Option<f32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pierce: Option<u32>,
+    chain: u32,
+    fork: u32,
+    chain_range: f32,
+    fork_angle: f32,
 }
 
 /// A volley's fields, before they are checked.
@@ -366,10 +522,26 @@ struct VolleyFields {
     fixed: Option<f32>,
     #[serde(default)]
     pierce: Option<u32>,
+    #[serde(default)]
+    chain: u32,
+    #[serde(default)]
+    fork: u32,
+    #[serde(default = "chain_range", deserialize_with = "positive")]
+    chain_range: f32,
+    #[serde(default = "fork_angle", deserialize_with = "finite")]
+    fork_angle: f32,
 }
 
 fn one() -> u32 {
     1
+}
+
+fn chain_range() -> f32 {
+    CHAIN_RANGE
+}
+
+fn fork_angle() -> f32 {
+    FORK_ANGLE
 }
 
 impl TryFrom<VolleyFields> for VolleyDef {
@@ -392,6 +564,24 @@ impl TryFrom<VolleyFields> for VolleyDef {
         {
             return Err(format!("pierce: {pierce} is above 255"));
         }
+        if fields.chain > MAX_CHAIN {
+            return Err(format!("chain: {} is above 16", fields.chain));
+        }
+        if fields.fork > MAX_FORK {
+            return Err(format!("fork: {} is above 3", fields.fork));
+        }
+        if !(fields.fork_angle > 0.0 && fields.fork_angle <= 90.0) {
+            return Err(format!(
+                "fork_angle: {} is not in (0, 90]",
+                fields.fork_angle
+            ));
+        }
+        if (fields.chain > 0 || fields.fork > 0) && fields.count > FAMILY_BOUND {
+            return Err(format!(
+                "count: a volley that chains or forks spawns at most 64 rounds, its family's bound (got {})",
+                fields.count
+            ));
+        }
         Ok(Self {
             prefab: fields.prefab,
             speed: fields.speed,
@@ -402,6 +592,10 @@ impl TryFrom<VolleyFields> for VolleyDef {
             spin: fields.spin,
             fixed: fields.fixed,
             pierce: fields.pierce,
+            chain: fields.chain,
+            fork: fields.fork,
+            chain_range: fields.chain_range,
+            fork_angle: fields.fork_angle,
         })
     }
 }
@@ -418,6 +612,10 @@ impl From<VolleyDef> for Volley {
             spin: def.spin,
             fixed: def.fixed,
             pierce: def.pierce,
+            chain: def.chain,
+            fork: def.fork,
+            chain_range: def.chain_range,
+            fork_angle: def.fork_angle,
         }
     }
 }
@@ -434,6 +632,10 @@ impl From<Volley> for VolleyDef {
             spin: volley.spin,
             fixed: volley.fixed,
             pierce: volley.pierce,
+            chain: volley.chain,
+            fork: volley.fork,
+            chain_range: volley.chain_range,
+            fork_angle: volley.fork_angle,
         }
     }
 }
@@ -443,7 +645,7 @@ pub(crate) fn describe_volley() -> ComponentDescription {
     let degrees = |min: Bound, max: Bound| FieldType::F32 { min, max };
     ComponentDescription::new(
         VOLLEY_PAYLOAD,
-        "A pattern of rounds a run of a use spawns, each with its centre on the user's centre plus the offset along its own direction: evenly across the arc about the direction, or ringed at 360; turned each run by the spin, or centred at a fixed world angle; each turned by a draw within the spread; each taking its cap's leave and carrying the use's delivery. A skill's sheet sets the count from `projectile_count` (1 to 32) and every round's pierce from `pierce` (0 to 16), each from the volley's value with its lines, floored.",
+        "A pattern of rounds a run of a use spawns, each with its centre on the user's centre plus the offset along its own direction: evenly across the arc about the direction, or ringed at 360; turned each run by the spin, or centred at a fixed world angle; each turned by a draw within the spread; each taking its cap's leave and carrying the use's delivery. A skill's sheet sets the count from `projectile_count` (1 to 32), every round's pierce from `pierce` (0 to 16), its chain from `chain` (0 to 16) and its fork from `fork` (0 to 3), each from the volley's value with its lines, floored. A skill's rounds, or a chaining or forking volley's, fly as a family that strikes a target once, at most 64 alive: past each strike a round passes while it has pierce, else forks while it has forks, else chains while it has chains and a target in range, else ends.",
     )
     .field(FieldDescription::new(
         "prefab",
@@ -526,6 +728,47 @@ pub(crate) fn describe_volley() -> ComponentDescription {
         )
         .default("null"),
     )
+    .field(
+        FieldDescription::new(
+            "chain",
+            FieldType::U32 {
+                min: None,
+                max: Some(MAX_CHAIN),
+            },
+            "the new targets each round turns to in turn, one after each strike past its pierce and its forks: the nearest within `chain_range` its hitbox would strike that its family has not struck and no other round of it claimed, its hits `delivery.chained` from then on; a sheet's `chain` starts from it; with a fork, at most 64 rounds",
+        )
+        .default("0"),
+    )
+    .field(
+        FieldDescription::new(
+            "fork",
+            FieldType::U32 {
+                min: None,
+                max: Some(MAX_FORK),
+            },
+            "the times each round splits once a strike is past its pierce: it ends there and two children of its prefab fly from it `fork_angle` either side of its heading at its speed, a fork fewer, its chains kept, no pierce, its state tags kept and `delivery.forked`; a fork past the family's 64 rounds alive ends it without children; a sheet's `fork` starts from it",
+        )
+        .default("0"),
+    )
+    .field(
+        FieldDescription::new(
+            "chain_range",
+            FieldType::F32 {
+                min: Bound::Exclusive(0.0),
+                max: Bound::Open,
+            },
+            "world pixels from a chaining round a target may be",
+        )
+        .default("240.0"),
+    )
+    .field(
+        FieldDescription::new(
+            "fork_angle",
+            degrees(Bound::Exclusive(0.0), Bound::Inclusive(90.0)),
+            "degrees either side of a forking round's heading its children fly",
+        )
+        .default("30.0"),
+    )
     .sample(r#"{ "prefab": "bolt", "count": 3, "arc": 30 }"#)
     .roundtrip(round_trip::<VolleyDef>)
 }
@@ -586,7 +829,7 @@ pub(crate) fn spin_turn(spin: f32, runs: u32) -> f32 {
 }
 
 /// `direction` turned by `degrees`, y down: exact at 0.
-fn turned(direction: Vec2, degrees: f32) -> Vec2 {
+pub(crate) fn turned(direction: Vec2, degrees: f32) -> Vec2 {
     if degrees == 0.0 {
         direction
     } else {
@@ -596,7 +839,7 @@ fn turned(direction: Vec2, degrees: f32) -> Vec2 {
 
 /// Prefab `prefab`'s `projectile` as its data writes it, its pierce
 /// replaced by `pierce`; `None` for a prefab without one.
-fn pierced(world: &World, prefab: &str, pierce: u32) -> Option<Value> {
+pub(crate) fn pierced(world: &World, prefab: &str, pierce: u32) -> Option<Value> {
     let mut projectile = world
         .get_resource::<PrefabRegistry>()?
         .get(prefab)?
@@ -609,7 +852,8 @@ fn pierced(world: &World, prefab: &str, pierce: u32) -> Option<Value> {
     Some(projectile)
 }
 
-/// Spawns the rounds of one run of `volley`, as [`Volley`] says.
+/// Spawns the rounds of one run of `volley`, as [`Volley`] says, each with
+/// its family's lineage when the run flies as one.
 pub(crate) fn fire(world: &mut World, volley: &Volley, run: &Run<'_>) {
     if !world.has_resource::<CommandBuffer>() {
         skip(world, run.user, "spawn", NO_COMMANDS);
@@ -634,6 +878,7 @@ pub(crate) fn fire(world: &mut World, volley: &Volley, run: &Run<'_>) {
     let projectile =
         pierce_of(volley, run.sheet).and_then(|pierce| pierced(world, &volley.prefab, pierce));
     let delivery = run.sheet.map(|sheet| &sheet.delivery);
+    let lineage = family::start(world, volley, run.sheet);
     for i in 0..count {
         let mut degrees = round_turn(volley.arc, count, i) + turn;
         if spread > 0.0 {
@@ -644,40 +889,63 @@ pub(crate) fn fire(world: &mut World, volley: &Volley, run: &Run<'_>) {
         let position = from - shift + along * volley.offset;
         let motion = (volley.speed > 0.0)
             .then(|| LinearMotion::new(along * volley.speed).with_acceleration(acceleration));
-        spawn_round(
+        let queued = spawn_round(
             world,
-            run.user,
-            &volley.prefab,
-            position,
-            motion,
-            delivery,
-            projectile.as_ref(),
+            Round {
+                user: run.user,
+                prefab: &volley.prefab,
+                position,
+                motion,
+                delivery,
+                projectile: projectile.as_ref(),
+                lineage,
+                by: ABILITY,
+            },
         );
+        if queued && let Some(lineage) = lineage {
+            family::queued(world, lineage.family);
+        }
     }
 }
 
-/// Spawns one round of `prefab` at `position` from `user`: its motion, the
-/// delivery, its cap's leave, and its pierced projectile in place of the
-/// prefab's.
-fn spawn_round(
-    world: &mut World,
-    user: Entity,
-    prefab: &str,
-    position: Vec2,
-    motion: Option<LinearMotion>,
-    delivery: Option<&Delivery>,
-    projectile: Option<&Value>,
-) {
+/// One round to spawn: its user, prefab and point, its motion, the
+/// delivery, a projectile in place of the prefab's, its family's lineage,
+/// and what spawns it, for the trace.
+pub(crate) struct Round<'a> {
+    pub(crate) user: Entity,
+    pub(crate) prefab: &'a str,
+    pub(crate) position: Vec2,
+    pub(crate) motion: Option<LinearMotion>,
+    pub(crate) delivery: Option<&'a Delivery>,
+    pub(crate) projectile: Option<&'a Value>,
+    pub(crate) lineage: Option<Lineage>,
+    pub(crate) by: &'static str,
+}
+
+/// Spawns `round`'s prefab at its point from its user: its motion, the
+/// delivery, its lineage, its cap's leave, and its projectile in place of
+/// the prefab's; whether it was queued.
+pub(crate) fn spawn_round(world: &mut World, round: Round<'_>) -> bool {
+    let Round {
+        user,
+        prefab,
+        position,
+        motion,
+        delivery,
+        projectile,
+        lineage,
+        by,
+    } = round;
     let prepared = match world.prepare_prefab(prefab, [position.x, position.y]) {
         Ok(prepared) => prepared,
         Err(err) => {
             trace(world, user, || TraceKind::SpawnFailed {
                 prefab: prefab.to_owned(),
-                by: ABILITY,
+                by,
                 error: err.to_string(),
             });
             skip(world, user, "spawn", NO_PREFAB);
-            return;
+            return false;
         }
     };
     let prepared = match motion {
@@ -688,16 +956,20 @@ fn spawn_round(
         Some(delivery) => prepared.with((delivery.clone(),)),
         None => prepared,
     };
+    let prepared = match lineage {
+        Some(lineage) => prepared.with((lineage,)),
+        None => prepared,
+    };
     let pierced = match projectile.map(|value| prepare_pierced(world, value, position)) {
         Some(Ok(pierced)) => Some(pierced),
         Some(Err(error)) => {
             trace(world, user, || TraceKind::SpawnFailed {
                 prefab: prefab.to_owned(),
-                by: ABILITY,
+                by,
                 error,
             });
             skip(world, user, "spawn", NO_PREFAB);
-            return;
+            return false;
         }
         None => None,
     };
@@ -705,7 +977,7 @@ fn spawn_round(
         Ok(prepared) => prepared,
         Err(why) => {
             skip(world, user, "spawn", why);
-            return;
+            return false;
         }
     };
     let commands = world.resource_mut::<CommandBuffer>();
@@ -715,8 +987,9 @@ fn spawn_round(
     }
     trace(world, user, || TraceKind::Spawn {
         prefab: prefab.to_owned(),
-        by: ABILITY,
+        by,
     });
+    true
 }
 
 /// `projectile`, a prefab's own with a run's pierce, prepared at

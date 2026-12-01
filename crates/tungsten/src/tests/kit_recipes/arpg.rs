@@ -11,7 +11,10 @@
 //! labelled, picked up whole; the vendor, who buys the wand back.
 //! 8.2's third plan: Cinder Volley's volley, one ember, and three with a
 //! `projectile_count` line placed on it; a `repeats` line casting it
-//! twice, the second run's hit read as `delivery.repeated`.
+//! twice, the second run's hit read as `delivery.repeated`; §16's check,
+//! its three embers chaining through a pack of twelve, nine strikes and
+//! twelve with the band's `chain` line, each chained strike read as
+//! `delivery.chained`; and a fork storm held to its family's 64 rounds.
 
 use tungsten_core::Entity;
 
@@ -576,5 +579,227 @@ fn a_repeats_line_casts_the_volley_twice_the_second_repeated() {
             hits.len() == 2 && hits[1] > 10.0 * hits[0],
             "dt {dt}: {hits:?}"
         );
+    }
+}
+
+// Redo 8.2's third plan, Step 3: §16's check for 8.2, Cinder Volley's
+// embers chaining through a pack, and a fork storm held to its family's
+// bound.
+
+/// The caster owning `cinder_volley` at level 10 with §9.1's three
+/// supports as skill-local lines (threefold's, ricochet's and
+/// rimecraft's), and the band's `chain` line on its stats when `band`;
+/// before it a pack of twelve still brutes, four columns of three 50 px
+/// apart, the nearest 240 px to its right. An explain ring keeps the
+/// hits.
+fn pack_caster(dt: f32, band: bool) -> (Harness, Entity, Vec<Entity>) {
+    use tungsten_core::DataRef;
+
+    use crate::kit::{Abilities, KitExplain, Line, SkillLine, TagFilter};
+
+    let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+    harness
+        .world_mut()
+        .insert_resource(KitExplain::with_capacity(64));
+    let caster = spawn(&mut harness, "caster", [0.0, 0.0]);
+    let mut pack = Vec::new();
+    for x in [240.0, 290.0, 340.0, 390.0] {
+        for y in [-50.0, 0.0, 50.0] {
+            pack.push(spawn(&mut harness, "brute", [x, y]));
+        }
+    }
+    harness.step(1);
+    let world = harness.world_mut();
+    if band {
+        world.get_mut::<Stats>(caster).unwrap().add_line(
+            Stats::CHAIN,
+            "item:band",
+            Line::new(Modifier::Add(1.0)).with(TagFilter::new().all(["skill.projectile"])),
+        );
+    }
+    let stat = |stat: &str, modifier| SkillLine::stat(stat, Line::new(modifier));
+    let abilities = world.get_mut::<Abilities>(caster).unwrap();
+    abilities.add(DataRef::by_id("cinder_volley"));
+    abilities.set_level("cinder_volley", 10);
+    abilities.add_skill_lines(
+        "cinder_volley",
+        "support:threefold",
+        vec![
+            stat(Stats::PROJECTILE_COUNT, Modifier::Add(2.0)),
+            stat(Stats::DAMAGE, Modifier::Mul(0.8)),
+            stat(Stats::COST, Modifier::Mul(1.3)),
+        ],
+    );
+    abilities.add_skill_lines(
+        "cinder_volley",
+        "support:ricochet",
+        vec![
+            stat(Stats::CHAIN, Modifier::Add(2.0)),
+            SkillLine::stat(
+                Stats::DAMAGE,
+                Line::new(Modifier::Mul(0.85)).with(TagFilter::new().all(["delivery.chained"])),
+            ),
+            stat(Stats::COST, Modifier::Mul(1.2)),
+        ],
+    );
+    abilities.add_skill_lines(
+        "cinder_volley",
+        "support:rimecraft",
+        vec![
+            SkillLine::convert("elemental.fire", "elemental.cold", 0.5),
+            stat(Stats::COST, Modifier::Mul(1.1)),
+        ],
+    );
+    (harness, caster, pack)
+}
+
+#[test]
+fn the_cinder_volley_lands_nine_hits_on_a_pack_and_twelve_with_the_band() {
+    use crate::kit::{ExplainRecord, KitExplain, LineOutcome, ReadAt, Struck, Used, use_ability};
+
+    use super::frames_for;
+
+    for dt in DTS {
+        for (band, want) in [(false, 9), (true, 12)] {
+            let (mut harness, caster, pack) = pack_caster(dt, band);
+            assert_eq!(
+                use_ability(harness.world_mut(), caster, "cinder_volley"),
+                Used::Used
+            );
+            let mut struck = Vec::new();
+            for _ in 0..frames_for(1.0, dt) {
+                harness.step(1);
+                struck.extend(
+                    harness
+                        .events::<Struck>()
+                        .filter(|hit| pack.contains(&hit.target))
+                        .map(|hit| (hit.entity, hit.target)),
+                );
+            }
+            // Three embers, each striking once and again for each chain,
+            // ricochet's two and the band's one: no brute twice.
+            let mut targets: Vec<Entity> = struck.iter().map(|&(_, target)| target).collect();
+            targets.sort_by_key(|target| target.id());
+            targets.dedup();
+            let mut embers: Vec<Entity> = struck.iter().map(|&(ember, _)| ember).collect();
+            embers.sort_by_key(|ember| ember.id());
+            embers.dedup();
+            println!(
+                "dt {dt}, band {band}: {} strikes on {} distinct brutes by {} embers",
+                struck.len(),
+                targets.len(),
+                embers.len()
+            );
+            assert!(
+                struck.len() == want && targets.len() == want && embers.len() == 3,
+                "dt {dt}, band {band}: {struck:?}"
+            );
+            // Each strike's request: an ember's first unchained, ricochet's
+            // `delivery.chained` line skipped; each later one chained, the
+            // line taken at the hit.
+            let records = harness.world().resource::<KitExplain>().records();
+            let chained = |target: Entity| {
+                let hit = records
+                    .iter()
+                    .find_map(|record| match record {
+                        ExplainRecord::Hit(hit) if hit.target == target => Some(hit),
+                        _ => None,
+                    })
+                    .expect("its hit's record");
+                let lines: Vec<_> = hit
+                    .parts
+                    .iter()
+                    .flat_map(|part| &part.lines)
+                    .filter(|line| line.source == "support:ricochet" && line.stat == "damage")
+                    .collect();
+                assert!(!lines.is_empty() && lines.iter().all(|line| line.read == ReadAt::Hit));
+                let taken = lines
+                    .iter()
+                    .all(|line| line.outcome == LineOutcome::Applied);
+                let skipped = lines
+                    .iter()
+                    .all(|line| matches!(&line.outcome, LineOutcome::Skipped(_)));
+                assert!(taken || skipped, "dt {dt}: {lines:?}");
+                taken
+            };
+            for (i, &(ember, target)) in struck.iter().enumerate() {
+                let again = struck[..i].iter().any(|&(earlier, _)| earlier == ember);
+                assert_eq!(chained(target), again, "dt {dt}, band {band}: strike {i}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_fork_storm_stays_under_its_family_bound() {
+    use tungsten_core::DataRef;
+
+    use crate::kit::{
+        Abilities, Ability, AbilityTarget, KitTrace, Payload, TagFilter, TraceKind, Used, Volley,
+        use_ability,
+    };
+
+    use super::{frames_for, tagged};
+
+    // 32 embers across 60°, each forking three times: 256 rounds unbound.
+    let storm = || {
+        Ability::new()
+            .with_target(AbilityTarget::Nearest {
+                filter: TagFilter::new().all(["team.enemy"]),
+                range: Some(640.0),
+            })
+            .with_payload(Payload::Volley(Box::new(
+                Volley::new("ember")
+                    .with_speed(600.0)
+                    .with_offset(8.0)
+                    .with_count(32)
+                    .with_arc(60.0)
+                    .with_fork(3),
+            )))
+    };
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        harness.world_mut().insert_resource(KitTrace::new(1 << 14));
+        let caster = spawn(&mut harness, "caster", [0.0, 0.0]);
+        // A dense pack: seven columns of seven brutes, 36 px apart.
+        for column in 0..7 {
+            for row in 0..7 {
+                let (x, y) = (150.0 + 36.0 * column as f32, -108.0 + 36.0 * row as f32);
+                spawn(&mut harness, "brute", [x, y]);
+            }
+        }
+        harness.step(1);
+        harness
+            .world_mut()
+            .get_mut::<Abilities>(caster)
+            .unwrap()
+            .add(DataRef::inline(storm()));
+        assert_eq!(use_ability(harness.world_mut(), caster, "#1"), Used::Used);
+        // Long enough for the last child's 480 px at 600 px/s.
+        let mut most = 0;
+        for _ in 0..frames_for(1.6, dt) {
+            harness.step(1);
+            let alive = tagged(&harness, "ember").len();
+            assert!(alive <= 64, "dt {dt}: {alive} alive");
+            most = most.max(alive);
+        }
+        let skipped = harness
+            .world()
+            .resource::<KitTrace>()
+            .iter()
+            .filter(|entry| {
+                matches!(
+                    entry.kind,
+                    TraceKind::Skipped {
+                        event: "projectile",
+                        action: "fork",
+                        why: "its family is at its bound of 64 rounds"
+                    }
+                )
+            })
+            .count();
+        println!("dt {dt}: at most {most} embers alive, {skipped} forks skipped");
+        assert!(most > 32 && skipped > 0, "dt {dt}: {most}, {skipped}");
+        assert!(tagged(&harness, "ember").is_empty(), "dt {dt}: spent");
     }
 }

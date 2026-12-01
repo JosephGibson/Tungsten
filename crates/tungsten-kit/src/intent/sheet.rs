@@ -940,6 +940,12 @@ impl Delivery {
         self
     }
 
+    /// Adds state tag `tag` (`delivery.pierced`, `delivery.forked` or
+    /// `delivery.chained`) to its hits from now on.
+    pub(crate) fn add_state(&mut self, tag: &str) {
+        self.state.insert(tag);
+    }
+
     /// It, arming the hitbox activation `activation`.
     pub(crate) fn armed(mut self, activation: u32) -> Self {
         self.activation = Some(activation);
@@ -1428,15 +1434,17 @@ pub(crate) struct Sheet {
     counts: [Partial; COUNT_STATS.len()],
 }
 
-/// The count stats a use reads (§4.3 of the ARPG design), each with its
-/// bounds, floored after its lines.
 /// The state tag a burst's later runs' hits carry.
 const REPEATED: &str = "delivery.repeated";
 
-const COUNT_STATS: [(&str, f32, f32); 3] = [
+/// The count stats a use reads (§4.3 of the ARPG design), each with its
+/// bounds, floored after its lines.
+const COUNT_STATS: [(&str, f32, f32); 5] = [
     (Stats::PROJECTILE_COUNT, 1.0, 32.0),
     (Stats::PIERCE, 0.0, 16.0),
     (Stats::REPEATS, 0.0, 8.0),
+    (Stats::CHAIN, 0.0, 16.0),
+    (Stats::FORK, 0.0, 3.0),
 ];
 
 impl Sheet {
