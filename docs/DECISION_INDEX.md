@@ -99,7 +99,7 @@ Navigation keys and short takeaways for every decision heading in [`DECISIONS.md
 | `D-037` | `criterion` is used for render-side micro-benchmarks. |
 | `D-038` | Frame timing uses inline `Instant` instrumentation in `app.rs`; no extra profiling crate for core telemetry. |
 | `D-041` | Release/profile tuning is the baseline. Amended by `D-096`: core dev opt-level 1; `D-111`: unpacked debuginfo. |
-| `D-068` | One shared instruction body, scoped render rules and symlinked skills; `just ctx`. Amended by `D-106`: 12 KiB index. |
+| `D-068` | One shared instruction body, scoped render rules and symlinked skills; `just ctx`. Amended by `D-106`: 12 KiB index; `D-326`: an 8 KiB memory index. |
 | `D-069` | Pinned Rust, edition 2024, strict CPU and dependency gates. Amended by `D-103`: 1.x MSRV bumps only in minors. |
 | `D-070` | Informational CPU CI; GPU/audio/perf local. Narrows `D-002`. Amended by `D-112`: dev-profile benches; `D-121`: Windows tests. Releases: `D-071`. Amended by `D-226`: counter guards run in `just check`. Amended by `D-232`: a minor release waits for CI's run on HEAD and refuses a red one. Amended by `D-248`: the Linux job on `ubuntu-24.04`. |
 | `D-071` | Version/changelog cut and release archives. CPU levels: `D-072`. README/handoff superseded by `D-074`; tag-push trigger by `D-079`. Amended by `D-120`: debug/probe; `D-122`: notices; `D-196`: one zip per platform under a plain name. |
@@ -142,6 +142,7 @@ Navigation keys and short takeaways for every decision heading in [`DECISIONS.md
 | `D-232` | `just release minor` opens with a read-only look at `ci.yml`'s newest run on HEAD, the pushed branch tip: it waits while the run goes and refuses one that didn't pass; rehearsals, the release commit's own run and every other push and merge stay unblocked. Amends `D-070`, `D-227`. |
 | `D-248` | CI's Linux job on `ubuntu-24.04`, the release build's image, not `ubuntu-latest`, whose 26.04 uutils `date` broke the script tests; an image move is its own commit; the smoke script times rows by `EPOCHREALTIME`, its tests refusing `date`. Amends `D-070`. |
 | `D-312` | What a `tungsten new` game ships for agents (7.16): `AGENTS.md` alone, always loaded, its rules, the kit catalogue and `## The engine's files`, an index of the engine's repository in Cargo's checkout at the pinned revision (`cargo metadata`'s `manifest_path`), held to 13,312 B and its paths by `just ctx`; no skills, task guides, copied docs or client configuration; a guidance fix lands where the agent was looking (`docs/agent-setup.md`); 8.5 checks it as the demo did; EV-40 and EV-63 closed as research records. Amends `D-183`. |
+| `D-326` | Workflow health landed (8.15, H3): connectors and 32 unused skills off, `MEMORY.md` capped at 8 KiB (amends `D-068`), a 400k compaction window, PreCompact, format and Stop hooks in `scripts/claude/`, tests on nextest with a `cargo test` fallback, `/code-review` before each code step; the LSP plugin, hakari, the hour's subagent cache and the `PATH` update declined; retaken on 8.2's third plan. |
 
 ## ECS / Runtime Flow
 

@@ -162,3 +162,7 @@ What is being worked on, what comes next and what waits, one line per item ([ope
 - Cover from bodies: sandbags and crates a cover point reads beside the grid's cells (`D-325`).
 - A resident with a mind walking out by its door to its block's room (`D-325`).
 - Phase 9, Release: benchmarks with budgets, performance, the stability policy, quality, docs and platforms, tests, release candidates, 1.0.
+- cargo-mutants and cargo-insta tried on one kit module (`ai/cover.rs`), which 8.15's spend line shed (`D-326`): a tool kept only for a gap it finds, each gap a line for 8.10.
+- Harder evaluation tasks for tungsten-decision, tungsten-perf, tungsten-release and tungsten-wgpu, which gained nothing over a no-skill baseline on 8.15's tasks (`D-326`, `perf-runs/815-health/skills/`): kept until a task shows a gain or a cost.
+- Tests whose `log` output escapes `cargo test`'s capture (INFO prefab loads, 2–130 MB a `just check` on the cargo path, 8.15): a test logger that captures, for 8.10; nextest hides it per test.
+- context7's MCP server, which no Tungsten session has called (8.15's survey), turned off for the repository if it stays unused.
