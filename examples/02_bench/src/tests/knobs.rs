@@ -81,7 +81,7 @@ fn every_registry_row_resolves_to_its_row() {
         assert_eq!(cfg.row(), row["name"].as_str().unwrap());
         checked += 1;
     }
-    assert_eq!(checked, 25, "the twenty-five bench rows");
+    assert_eq!(checked, 27, "the twenty-seven bench rows");
 }
 
 #[test]

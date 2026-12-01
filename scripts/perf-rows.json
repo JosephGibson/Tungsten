@@ -1413,6 +1413,141 @@
       "workload_version": 1
     },
     {
+      "name": "bullets",
+      "package": "example-02-bench",
+      "folder": ".",
+      "launch": {
+        "bench": "bullets",
+        "preset": "default"
+      },
+      "resolution": [
+        1920,
+        1080
+      ],
+      "warmup": 120,
+      "frames": 300,
+      "repeat": 5,
+      "gpu": false,
+      "owned": [
+        {
+          "metric": "system.projectile_tick",
+          "stats": [
+            "p50",
+            "p95",
+            "p99"
+          ]
+        },
+        {
+          "metric": "system.ability_tick",
+          "stats": [
+            "p50",
+            "p95"
+          ]
+        },
+        {
+          "metric": "stage.update",
+          "stats": [
+            "p50",
+            "p95"
+          ]
+        }
+      ],
+      "guards": [
+        {
+          "counter": "emitters",
+          "kind": "counter_const"
+        },
+        {
+          "counter": "targets",
+          "kind": "counter_const"
+        },
+        {
+          "counter": "rounds",
+          "kind": "counter_min",
+          "min": 1008
+        },
+        {
+          "counter": "rounds",
+          "kind": "counter_max",
+          "max": 2016
+        }
+      ],
+      "known_drift": [],
+      "budgets": [],
+      "workload_version": 1
+    },
+    {
+      "name": "volleys",
+      "package": "example-02-bench",
+      "folder": ".",
+      "launch": {
+        "bench": "volleys",
+        "preset": "default"
+      },
+      "resolution": [
+        1920,
+        1080
+      ],
+      "warmup": 120,
+      "frames": 300,
+      "repeat": 5,
+      "gpu": false,
+      "owned": [
+        {
+          "metric": "system.projectile_tick",
+          "stats": [
+            "p50",
+            "p95",
+            "p99"
+          ]
+        },
+        {
+          "metric": "system.ability_tick",
+          "stats": [
+            "p50",
+            "p95"
+          ]
+        },
+        {
+          "metric": "system.damage_resolve",
+          "stats": [
+            "p50",
+            "p95"
+          ]
+        },
+        {
+          "metric": "stage.update",
+          "stats": [
+            "p50",
+            "p95"
+          ]
+        }
+      ],
+      "guards": [
+        {
+          "counter": "casters",
+          "kind": "counter_const"
+        },
+        {
+          "counter": "targets",
+          "kind": "counter_const"
+        },
+        {
+          "counter": "rounds",
+          "kind": "counter_max",
+          "max": 4608
+        },
+        {
+          "counter": "struck",
+          "kind": "counter_min",
+          "min": 1
+        }
+      ],
+      "known_drift": [],
+      "budgets": [],
+      "workload_version": 1
+    },
+    {
       "name": "gpu-cones",
       "package": "example-02-bench",
       "folder": ".",

@@ -16,6 +16,7 @@
 mod areas;
 mod blast;
 mod boot;
+mod bullets;
 mod churn;
 mod counters;
 mod cutscene;
@@ -40,6 +41,7 @@ mod terrain;
 #[cfg(test)]
 mod tests;
 mod view;
+mod volleys;
 
 use tungsten::core::{Config, InputState, KeyCode, PluginSet, Resolution, World};
 use tungsten::{
@@ -72,6 +74,8 @@ const BENCHES: &[&Bench] = &[
     &perception::BENCH,
     &minds::BENCH,
     &squads::BENCH,
+    &bullets::BENCH,
+    &volleys::BENCH,
 ];
 
 fn main() -> anyhow::Result<()> {

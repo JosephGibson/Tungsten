@@ -20,6 +20,7 @@ use tungsten::{FrameTimings, WindowSize};
 use crate::areas::{self, Drive};
 use crate::blast::{self, BlastCounts};
 use crate::boot;
+use crate::bullets::{self, BulletsCounts};
 use crate::churn::Life;
 use crate::counters::BenchCounters;
 use crate::cutscene::{self, Replay};
@@ -37,6 +38,7 @@ use crate::spread::{self, SpreadCounts};
 use crate::story::{self, StoryCounts};
 use crate::terrain::{self, TerrainCounts};
 use crate::view::{self, ViewSprite};
+use crate::volleys::{self, VolleysCounts};
 use crate::{BENCHES, bench_app, gpu, particles};
 use crate::{minds, squads};
 
@@ -86,7 +88,8 @@ fn harness(cfg: &BenchConfig) -> Harness {
         .collect();
     let mut textures = HeadlessTextures(handles.into_iter());
     match cfg.bench.name {
-        "physics" | "ecs" | "churn" | "saves" | "spread" | "story" | "items" | "cutscene" => {
+        "physics" | "ecs" | "churn" | "saves" | "spread" | "story" | "items" | "cutscene"
+        | "bullets" | "volleys" => {
             r#gen::register_view_textures(harness.world_mut(), &mut textures);
         }
         "particles" => {
@@ -1263,4 +1266,124 @@ fn guards_squads() {
 
 fn world_blasts(world: &World) -> u64 {
     world.resource::<squads::SquadsState>().blasts
+}
+
+#[test]
+fn guards_bullets() {
+    use tungsten::kit::{Abilities, Hurtbox};
+    let bench = knobs::select(BENCHES, Some("bullets")).expect("a bench");
+    let cfg = knobs::resolve(bench, Some("min"), None, None).expect("a configuration");
+    assert_eq!(
+        cfg.row(),
+        "bullets",
+        "the configuration measures another row"
+    );
+    let mut harness = harness(&cfg);
+    let emitters = knob(&cfg, "emitters");
+    let bound = bullets::rounds_bound(&cfg);
+    {
+        let world = harness.world();
+        assert_eq!(count::<Abilities>(world), emitters, "emitters");
+        assert_eq!(count::<Hurtbox>(world), bullets::TARGETS, "targets");
+        assert!(
+            world.has_resource::<BenchCounters<BulletsCounts>>(),
+            "the counters"
+        );
+    }
+    let reading = measure_checking(
+        &mut harness,
+        cfg.bench.warmup,
+        view_drawable,
+        |world, frame| {
+            assert_eq!(
+                count::<Abilities>(world),
+                emitters,
+                "window frame {frame}: emitters"
+            );
+            assert_eq!(
+                count::<Hurtbox>(world),
+                bullets::TARGETS,
+                "window frame {frame}: targets"
+            );
+            let rounds = bullets::rounds(world);
+            assert!(
+                (bound / 2..=bound).contains(&rounds),
+                "window frame {frame}: {rounds} shards alive, not within half of {bound} and {bound}"
+            );
+        },
+    );
+    assert!(
+        reading.max_sprite_instances > 0,
+        "bullets: the guard drew nothing"
+    );
+    reading.check(manifest_path("src/tests/guards/bullets.json"));
+}
+
+#[test]
+fn guards_volleys() {
+    use tungsten::kit::{Abilities, Health, Hurtbox};
+    let bench = knobs::select(BENCHES, Some("volleys")).expect("a bench");
+    let cfg = knobs::resolve(bench, Some("min"), None, None).expect("a configuration");
+    assert_eq!(
+        cfg.row(),
+        "volleys",
+        "the configuration measures another row"
+    );
+    let mut harness = harness(&cfg);
+    let (casters, targets) = (knob(&cfg, "casters"), knob(&cfg, "targets"));
+    let bound = volleys::rounds_bound(&cfg);
+    // A cast lands each 0.33 s, 20 frames: the row's `default` strikes every
+    // frame, `min`'s two casters at least once an interval.
+    let mut since_strike = 0;
+    {
+        let world = harness.world();
+        assert_eq!(count::<Abilities>(world), casters, "casters");
+        assert_eq!(count::<Hurtbox>(world), targets, "targets");
+        assert!(
+            world.has_resource::<BenchCounters<VolleysCounts>>(),
+            "the counters"
+        );
+    }
+    let reading = measure_checking(
+        &mut harness,
+        cfg.bench.warmup,
+        view_drawable,
+        |world, frame| {
+            assert_eq!(
+                count::<Abilities>(world),
+                casters,
+                "window frame {frame}: casters"
+            );
+            assert_eq!(
+                count::<Hurtbox>(world),
+                targets,
+                "window frame {frame}: targets"
+            );
+            let rounds = volleys::rounds(world);
+            assert!(
+                rounds <= bound,
+                "window frame {frame}: {rounds} rounds alive, past {bound}"
+            );
+            since_strike = if volleys::struck(world) > 0 {
+                0
+            } else {
+                since_strike + 1
+            };
+            assert!(
+                since_strike < 20,
+                "window frame {frame}: no strike in an interval"
+            );
+        },
+    );
+    let hurt = harness
+        .world()
+        .query::<&Health>()
+        .filter(|health| health.current() < health.max())
+        .count();
+    assert!(hurt > 0, "volleys: no target took damage");
+    assert!(
+        reading.max_sprite_instances > 0,
+        "volleys: the guard drew nothing"
+    );
+    reading.check(manifest_path("src/tests/guards/volleys.json"));
 }

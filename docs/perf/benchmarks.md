@@ -6,7 +6,7 @@ The rows `just perf` measures (`D-078` as redo 7.3 amends it), each owning one c
 just perf list                                   # every row, its kind and repeats
 just perf run ecs                                # one capture
 just perf sitting --quick                        # the working tree against the last tag, CPU rows, informational
-cargo run -p example-02-bench                    # physics at `default`, interactive; Tab cycles the twenty-one benchmarks
+cargo run -p example-02-bench                    # physics at `default`, interactive; Tab cycles the twenty-three benchmarks
 TUNGSTEN_BENCH=gpu TUNGSTEN_BENCH_PRESET=min cargo run -p example-02-bench
 ```
 
@@ -14,7 +14,7 @@ TUNGSTEN_BENCH=gpu TUNGSTEN_BENCH_PRESET=min cargo run -p example-02-bench
 
 ## Harness
 
-- **Two kinds of row.** The twenty-one benchmarks of `examples/02_bench/` (package `example-02-bench`) run one per launch, selected by `TUNGSTEN_BENCH` and `TUNGSTEN_BENCH_PRESET` and captured under `TUNGSTEN_SMOKE_FRAMES`, which pins dt to 1/60 s. The game rows run a game's own build in script mode (`D-225`) on an inline script the registry holds: setup steps, then the warm-up and the window, ending on the row's asserts; script mode pins dt too.
+- **Two kinds of row.** The twenty-three benchmarks of `examples/02_bench/` (package `example-02-bench`) run one per launch, selected by `TUNGSTEN_BENCH` and `TUNGSTEN_BENCH_PRESET` and captured under `TUNGSTEN_SMOKE_FRAMES`, which pins dt to 1/60 s. The game rows run a game's own build in script mode (`D-225`) on an inline script the registry holds: setup steps, then the warm-up and the window, ending on the row's asserts; script mode pins dt too.
 - **The bench binary.** `main.rs` resolves the configuration (`knobs.rs`: preset, then scale, then overrides, then validation) and builds the app through `bench_app`, which the counter guards build alike. `TUNGSTEN_BENCH_DESCRIBE=1` prints every benchmark's knobs and presets as JSON and `=config` the resolved configuration, before a window opens. `TUNGSTEN_OVERLAYS_ON=physics,systems,inspector` enables overlays. In an interactive run Tab relaunches the binary on the next benchmark, keeping the preset when it has it.
 - **Determinism.** Every random choice comes from `Pcg32::seeded(seed)` and dt is pinned, so one build replays one workload. No rendered text depends on wall-clock time. A capture's runs share a digest over the window's `physics:` and `bench:` lines.
 - **Assets.** `gen.rs` generates every bench texture under `bench_` IDs through a `TextureSink`: the renderer uploads them, and the counter guards' headless sink hands out the harness's handles and uploads nothing, so both register the same sprites, pages and batch keys. The bench's only asset files are `examples/02_bench/assets/manifest.json` and the `bench_heavy` shader and material it lists, which `gpu` loads after the root manifest; `boot` writes its own, seeded, under `target/bench-boot/`.
@@ -466,6 +466,40 @@ Owns squads in cover (8.2's second plan): `think` gathering each due trooper's c
 - **Owned:** `system.think` p50, p95 and p99, `system.squads` p50 and p95, `system.behave` p50 and `stage.update` p50/p95; its first capture is functional only (`D-226`).
 - **Guards:** `bench.units constant`, `bench.squads constant`, `bench.choices <= 64` and `bench.lost >= 1` (frame 30's blast took a held place).
 
+## `bullets`
+
+Owns the projectiles at a bullet field's density (8.2's third plan, SF23's): `ability_tick` firing each emitter's ring on its interval and `projectile_tick` sweeping every shard against the targets' hurtboxes. Warm-up 120 frames, by which the field is full: the first rings fly at 0.25 s and six runs are alive from 1.75 s. Module: `bullets.rs`.
+
+- **Field.** 1,920 × 1,080 px, built in code, the camera showing it whole. 128 targets on a 16 × 8 lattice, each moved from its cell's centre by a seeded draw of up to 24 px on each axis: bodiless, each with a hurtbox (circle 8) and 1,000,000 health, so none dies.
+- **Emitters.** `emitters` emitters spawned at the centre and orbiting it 240 px out at half a radian a second, evenly round it, each owning the ability `bench_ring`: an `interval` trigger of 0.25 s and a volley of `count` shards ringing it, fixed at 0° and turned 7° a run, each at 240 px a second with a range of 360 px, linear motion and a hitbox (circle 3, damage 1, on `bench.target`). A shard ends at its first hit or its range, which it reaches on its 90th step or, under the f32 drift of its steps' lengths, its 91st, so at most seven runs fly at once (a field without hits holds up to 1,943). Core's physics plugin snapshots each step's `PrevPosition`, which a shard's sweep starts from.
+
+| Knob | Default | Range | Scales | Notes |
+| --- | --- | --- | --- | --- |
+| `emitters` | 12 | 1–512 | yes | Emitters orbiting the field's centre, each ringing a volley every 0.25 s |
+| `count` | 24 | 1–256 | | Shards a volley rings |
+
+- **Presets:** `min` (4 emitters of 12 shards) and `default`.
+- **Counters:** `bench:` `emitters`, `targets`, `rounds` (shards alive) and `struck` (the frame's hits), read from the frame's final state.
+- **Owned:** `system.projectile_tick` p50, p95 and p99, `system.ability_tick` p50 and p95 and `stage.update` p50/p95; its first capture is functional only (`D-226`).
+- **Guards:** `bench.emitters constant`, `bench.targets constant`, `bench.rounds >= 1008` (half the bound, so an empty field fails) and `bench.rounds <= 2016` (`emitters` × `count` × the seven runs alive at once).
+
+## `volleys`
+
+Owns a skill's rounds forking and chaining through a pack (8.2's third plan, AR9's): `ability_tick` casting each caster's skill on its interval, `projectile_tick` striking, forking and chaining each family's rounds, and `damage_resolve` resolving their sheet's damage. Warm-up 120 frames, by which every caster's volleys land. Module: `volleys.rs`.
+
+- **Field.** 1,920 × 1,080 px, built in code, the camera showing it whole. `targets` targets on a lattice 36 px apart, four columns to three rows (20 × 15 at `default`), its first column at x = 1,080 and its rows centred: bodiless, each with a hurtbox (circle 10) and 1,000,000 health, so none dies.
+- **Casters.** `casters` casters down the lattice's west side in cycles of up to eight, the nearest 300 px from it and each next one of a cycle further by an equal share of the 158.4 px a bolt flies in an interval, so a cycle's volleys land through the interval. Each owns an inline skill: an `interval` trigger of 0.33 s at the nearest target within 640 px, its sheet's damage 4–6 `physical`, and a volley of 5 bolts across 40° at 480 px a second (a range of 600 px, linear motion, a hitbox of circle 4 on `bench.target`), each forking once at its first strike and its two children chaining three times within 240 px; a run's rounds are a family that strikes a target once. The kit's random stream is seeded from `seed`.
+
+| Knob | Default | Range | Scales | Notes |
+| --- | --- | --- | --- | --- |
+| `casters` | 8 | 1–512 | yes | Casters west of the lattice, each casting a forking, chaining volley every 0.33 s |
+| `targets` | 300 | 1–100,000 | yes | Targets on a lattice 36 px apart, four columns to three rows |
+
+- **Presets:** `min` (2 casters, 60 targets) and `default`.
+- **Counters:** `bench:` `casters`, `targets`, `rounds` (alive) and `struck` (the frame's hits), read from the frame's final state.
+- **Owned:** `system.projectile_tick` p50, p95 and p99, `system.ability_tick` p50 and p95, `system.damage_resolve` p50 and p95 and `stage.update` p50/p95; its first capture is functional only (`D-226`).
+- **Guards:** `bench.casters constant`, `bench.targets constant`, `bench.rounds <= 4608` (`casters` × the family bound of 64 × the nine families a caster has in flight: a family lives at most two flights of 1.25 s, its first bolts' and then their children's, since a chain renews no range, and a cast starts one each 0.33 s, so ⌈2.5 / 0.33⌉ + 1) and `bench.struck >= 1`.
+
 ## `e01-pit`
 
 Example 01's heaviest frame: the full ball pit under the rope bridge with six enemies awake about the player (`features/run/pit.rs`). The script: `start_run` at frame 2, `fill_pit` to 12,000 balls at 30, `wake_foes` at 630, then 180 warm-up frames (warm-up 810 in all) and 300 measured; it ends asserting the `pit` probe (`balls` = 12,000, `foes_alive` = 6, `foes_awake` ≥ 5). 1920×1080, CPU, five repeats.
@@ -603,6 +637,8 @@ Ordinary tests that pin what a frame does, so a change that adds work fails `jus
 | `rooms` | `guards_rooms` | `rooms` at `min` | `RigidBody` count = `bodies`, one map; each window frame `moves` bodies spawned again and `paints` cells written in place; instances = bodies in view plus visible art tiles |
 | `generate` | `guards_generate` | `generate` at `min` | the template and the generator registered; each window frame `rooms` rooms generated and spawned, `rooms` × (`objects` + 1) entities, `rooms` removed; instances = bodies in view plus visible art tiles; after the frames, `the_generate_row_keeps_only_the_live_runs_rooms_and_areas` finds the template and the live run's rooms alone, the other prefix's areas neither loaded nor kept |
 | `boot` | `guards_boot` | `boot` at `min`, its assets' load run by `LoadPlan::run_headless`, no frame stepped | the plan's units = `bench.units`; every sound the manifests name loaded, no sprite packed (the reading is the load's: its sprite batches read 0, and its bytes, which carry the checkout's canonical path, are not pinned) |
+| `bullets` | `guards_bullets` | `bullets` at `min` | the emitters, the targets and the counters; each window frame the emitters and targets kept and the shards alive within half the bound and the bound (`emitters` × `count` × 7); view instances |
+| `volleys` | `guards_volleys` | `volleys` at `min` | the casters, the targets and the counters; each window frame the casters and targets kept and the rounds alive within the bound, and a strike in every 20 frames (one cast's interval); by the window's end a target damaged; view instances |
 | `pit` | `example-01-platformer` `guards::the_full_pit_holds_its_counts` | `start_run`, 2,000 balls, 120 settle frames, `wake_foes`, a 60-frame window | the `pit` counts (headless 01 loads no sprite assets, so its batches read 0) |
 | `play` | `example-01-platformer` `guards::the_tour_holds_its_counts` | `e01-play`'s script read from the registry and composed as the runner composes it, run from the title with the user folder off, so an entry's autosave builds its save and writes no file; its 1,200 window frames counted by `measure_script` | the script's report passes (headless 01 loads no sprite assets, so its batches read 0) |
 | `idle-screen` | `tungsten` `screens::tests::an_idle_screen_lays_out_no_root` | a `Menu` screen pushed and past its entrance, then 60 frames without input | `UiHarness::layout_totals` unchanged over the 60, with no pin file: the zero is the assertion; a focus move then lays out no root and one label's new text exactly one, so the guard sees work (redo 7.17) |
