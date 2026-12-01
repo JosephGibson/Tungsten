@@ -18,6 +18,7 @@ A large change gets one plan file, `docs/plans/<topic>.md`, from [skeleton.md](s
 ## Running
 
 - Set `status: in progress` in the first step's commit, so `just status` reads the run. Run the steps in order, each a Conventional commit of its own paths, pushed (`git push origin 0.NNN`, the whole command).
+- Before each code step's commit, `/code-review medium` reviews its diff: check each finding against the code, then fix it or record why it stands in the step's evidence row. Docs-only steps skip it.
 - A failed check, a stop condition or a file outside the step's list stops the step. Restore each changed file with `git show HEAD:<path> > <path>`; `git restore`, `checkout`, `stash`, `reset` and `rm` are denied. Delete each file the step added (`python3 -c "import os; os.remove('<path>')"`, then `git add <path>` when it was tracked). Mark the step skipped with its reason in the evidence log, commit and push that alone, carry on with the steps that don't depend on it, name the ones that do, and report it at the end.
 - Evidence: one row per step, each done-when check's output quoted and a check that did not run marked not run, so the close can be rechecked.
 
