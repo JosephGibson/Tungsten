@@ -702,6 +702,36 @@ fn choices_past_the_step_budget_wait_oldest_first() {
 }
 
 #[test]
+fn without_the_ai_queue_due_minds_wait_in_one_of_their_own() {
+    let (mut world, mut schedule) = rig();
+    world.insert_resource(MindBudget::new(2));
+    insert_mind(
+        &mut world,
+        "near",
+        json!({ "considerations": [{ "input": "distance", "curve": "falloff" }] }),
+    );
+    object(
+        &mut world,
+        Vec2::new(10.0, 0.0),
+        vec![Advert::new("sit", "loiter").with_capacity(8)],
+    );
+    let crowd: Vec<Entity> = (0..3)
+        .map(|_| holder(&mut world, Vec2::ZERO, "near"))
+        .collect();
+    world.remove_resource::<AiQueue>();
+    let chosen = |world: &World| -> Vec<bool> {
+        crowd
+            .iter()
+            .map(|&entity| mind(world, entity).behaviour().is_some())
+            .collect()
+    };
+    step(&mut world, &mut schedule);
+    assert_eq!(chosen(&world), [true, true, false]);
+    step(&mut world, &mut schedule);
+    assert_eq!(chosen(&world), [true; 3]);
+}
+
+#[test]
 fn a_rethink_chooses_at_the_next_step() {
     let (mut world, mut schedule) = rig();
     let (a, b, tobin) = pulls(&mut world, 0.1);

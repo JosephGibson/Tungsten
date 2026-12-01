@@ -5,7 +5,7 @@
 //! consideration; and when it chooses: at a behaviour's end, at a
 //! [`rethink`] and at its tier's recheck, a step's choices bounded.
 
-use std::collections::{HashSet, VecDeque};
+use std::collections::HashSet;
 
 use glam::Vec2;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -23,6 +23,8 @@ use super::behaviour::{
 };
 use super::choice::{keep, record};
 use super::cover::{CoverRule, Square, Threat, build_grid, covered, grid_of, points, threat_of};
+use super::detail::{AiBand, AiQueue, AiWork, ai_band, order_lane};
+use super::neighbours::ensure_crowd;
 use super::smart::{
     Advert, COVER, Reservations, SmartObject, anchor_of, leaving, release_place, reserve_at,
     reserve_cover, spot_of,
@@ -780,9 +782,10 @@ pub(crate) fn holds(world: &World, entity: Entity, entry: &MindEntry) -> bool {
         .is_some_and(|hold| hold.matches(world.get::<Tags>(entity)))
 }
 
-/// A recheck's interval for `entity`: `near` with a body, `far` without.
+/// A recheck's interval for `entity`: `near` with a body in the near band,
+/// `far` without a body or in the far band (8.14's level of detail).
 pub(crate) fn tier(world: &World, entity: Entity, entry: &MindEntry) -> f32 {
-    if world.has::<RigidBody>(entity) {
+    if world.has::<RigidBody>(entity) && ai_band(world, entity) == AiBand::Near {
         entry.recheck.near
     } else {
         entry.recheck.far
@@ -1307,7 +1310,6 @@ pub(crate) fn ranked(
 #[derive(Default)]
 struct Thinker {
     minds: Vec<Entity>,
-    queue: VecDeque<Entity>,
     objects: Vec<(Entity, Vec2, (bool, u64))>,
     candidates: Vec<Candidate>,
     ranked: Vec<(usize, f64)>,
@@ -1322,6 +1324,10 @@ impl Thinker {
         let dt = step_dt(world);
         if dt <= 0.0 {
             return;
+        }
+        if !world.has_resource::<AiQueue>() {
+            // Its plugin's queue gone: one of its own, so due minds wait.
+            world.insert_resource(AiQueue::default());
         }
         let order = order_of(world);
         self.minds.clear();
@@ -1356,7 +1362,10 @@ impl Thinker {
             });
             if (run.due || run.recheck_in <= 0.0) && !run.queued {
                 run.queued = true;
-                self.queue.push_back(entity);
+                let key = order_of(world).key(entity);
+                if let Some(queue) = world.get_resource_mut::<AiQueue>() {
+                    queue.push(AiWork::Choice, entity, key);
+                }
             }
         }
         let budget = world
@@ -1364,10 +1373,18 @@ impl Thinker {
             .copied()
             .unwrap_or_default()
             .choices();
+        let Some(allowance) = world.get_resource::<AiQueue>().map(|queue| {
+            queue
+                .allowance(AiWork::Choice, Some(budget))
+                .unwrap_or(budget)
+        }) else {
+            return;
+        };
+        order_lane(world, AiWork::Choice);
         let mut served = 0;
         let mut gathered = false;
-        while served < budget {
-            let Some(entity) = self.queue.pop_front() else {
+        while served < allowance {
+            let Some(entity) = world.resource_mut::<AiQueue>().pop(AiWork::Choice) else {
                 break;
             };
             let Some(mind) = world.get::<Mind>(entity) else {
@@ -1383,6 +1400,11 @@ impl Thinker {
             world.get_mut::<Mind>(entity).expect("held").run.queued = false;
             self.choose(world, entity);
             served += 1;
+        }
+        if served > 0 {
+            world
+                .resource_mut::<AiQueue>()
+                .count(AiWork::Choice, served);
         }
     }
 
@@ -1547,6 +1569,17 @@ fn start(world: &mut World, entity: Entity, choice: Choice, score: f64, tier: f3
 
 /// The restore hook: every behaviour ended, every wait cleared and every
 /// mind due at its next pass.
+/// Frees every mind's waiting choice, the choice lane emptied by a
+/// restore: each falls due again at its next pass.
+pub(crate) fn unqueue_choices(world: &mut World) {
+    if !world.has_any::<Mind>() {
+        return;
+    }
+    for mind in world.query_mut::<&mut Mind>() {
+        mind.run.queued = false;
+    }
+}
+
 fn restore_minds(world: &mut World) {
     if !world.has_any::<Mind>() {
         return;
@@ -1580,6 +1613,7 @@ pub struct MindPlugin;
 impl Plugin for MindPlugin {
     fn build(&self, schedule: &mut Schedule, world: &mut World) {
         ensure_phases(schedule);
+        ensure_crowd(schedule, world);
         register_rows::<Mind>(world, "Mind");
         register_curves(world);
         if !world.has_resource::<MindBudget>() {

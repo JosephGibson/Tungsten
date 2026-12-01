@@ -1031,7 +1031,7 @@ fn guards_cutscene() {
 /// one field, and the line is set back and broken again in the window.
 #[test]
 fn guards_navigation() {
-    use tungsten::kit::{NavGrids, Navigator};
+    use tungsten::kit::{AiQueue, AiWork, NavGrids, Navigator};
     let bench = knobs::select(BENCHES, Some("navigation")).expect("a bench");
     let cfg = knobs::resolve(bench, Some("min"), None, None).expect("a configuration");
     assert_eq!(
@@ -1057,10 +1057,10 @@ fn guards_navigation() {
         tiled_drawable,
         |world, frame| {
             let grids = world.resource::<NavGrids>();
+            let queued = world.resource::<AiQueue>().waiting(AiWork::Search);
             assert!(
-                grids.queued() as u64 <= navigators,
-                "window frame {frame}: {} queued",
-                grids.queued()
+                queued as u64 <= navigators,
+                "window frame {frame}: {queued} queued",
             );
             assert!(
                 (1..=8).contains(&grids.fields()),

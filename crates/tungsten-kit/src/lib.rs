@@ -174,7 +174,12 @@
 //!   [`Neighbours`] and [`neighbours_within`]: one index a step over every
 //!   mover's, perceiver's and mind's point, bodiless ones included, by
 //!   square cells in a fixed order, which perception's sharing and hearing
-//!   read in place of their scans.
+//!   read in place of their scans. [`AiDetail`], [`AiBand`] and [`ai_band`]:
+//!   each member near or far by its distance to the view, a far one's
+//!   looks, rechecks and searches for a moving goal rarer. [`AiQueue`],
+//!   [`AiWork`] and [`AiBudget`]: one queue of the AI's deferred work, its
+//!   looks, choices, searches and refreshes, each lane served near before
+//!   far and oldest first under its budget or a step cap's share.
 //! - **Lifecycle.** [`Lifetime`] and [`LifetimePlugin`]: an entity
 //!   despawned once its time on the game clock has passed. [`hit_stop`],
 //!   [`stopped`], [`HitStops`] and [`HitStopPlugin`]: an entity's own time
@@ -374,6 +379,7 @@ pub use ai::choice::{
     CandidateRecord, ChoiceRecord, ConsiderationRecord, EXPLAIN_CHOICE, explain_choice,
 };
 pub use ai::cover::cover_points;
+pub use ai::detail::{AI_QUEUE, AiBand, AiBudget, AiDetail, AiQueue, AiWork, ai_band};
 pub use ai::mind::{Mind, MindBudget, MindCounts, MindPlugin, THINK, rethink};
 pub use ai::neighbours::{NEIGHBOURS, Neighbours, neighbours_within};
 pub use ai::noise::{Noises, make_noise};

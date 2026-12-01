@@ -5647,6 +5647,58 @@ impl core::marker::Unpin for tungsten_kit::Ahead
 impl core::marker::UnsafeUnpin for tungsten_kit::Ahead
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::Ahead
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::Ahead
+pub enum tungsten_kit::AiBand
+pub tungsten_kit::AiBand::Far
+pub tungsten_kit::AiBand::Near
+impl core::clone::Clone for tungsten_kit::AiBand
+pub fn tungsten_kit::AiBand::clone(&self) -> tungsten_kit::AiBand
+impl core::cmp::Eq for tungsten_kit::AiBand
+impl core::cmp::Ord for tungsten_kit::AiBand
+pub fn tungsten_kit::AiBand::cmp(&self, &tungsten_kit::AiBand) -> core::cmp::Ordering
+impl core::cmp::PartialEq for tungsten_kit::AiBand
+pub fn tungsten_kit::AiBand::eq(&self, &tungsten_kit::AiBand) -> bool
+impl core::cmp::PartialOrd for tungsten_kit::AiBand
+pub fn tungsten_kit::AiBand::partial_cmp(&self, &tungsten_kit::AiBand) -> core::option::Option<core::cmp::Ordering>
+impl core::default::Default for tungsten_kit::AiBand
+pub fn tungsten_kit::AiBand::default() -> tungsten_kit::AiBand
+impl core::fmt::Debug for tungsten_kit::AiBand
+pub fn tungsten_kit::AiBand::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::hash::Hash for tungsten_kit::AiBand
+pub fn tungsten_kit::AiBand::hash<__H: core::hash::Hasher>(&self, &mut __H)
+impl core::marker::Copy for tungsten_kit::AiBand
+impl core::marker::StructuralPartialEq for tungsten_kit::AiBand
+impl core::marker::Freeze for tungsten_kit::AiBand
+impl core::marker::Send for tungsten_kit::AiBand
+impl core::marker::Sync for tungsten_kit::AiBand
+impl core::marker::Unpin for tungsten_kit::AiBand
+impl core::marker::UnsafeUnpin for tungsten_kit::AiBand
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::AiBand
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::AiBand
+pub enum tungsten_kit::AiWork
+pub tungsten_kit::AiWork::Choice
+pub tungsten_kit::AiWork::Look
+pub tungsten_kit::AiWork::Refresh
+pub tungsten_kit::AiWork::Search
+impl tungsten_kit::AiWork
+pub const tungsten_kit::AiWork::ALL: [tungsten_kit::AiWork; 4]
+impl core::clone::Clone for tungsten_kit::AiWork
+pub fn tungsten_kit::AiWork::clone(&self) -> tungsten_kit::AiWork
+impl core::cmp::Eq for tungsten_kit::AiWork
+impl core::cmp::PartialEq for tungsten_kit::AiWork
+pub fn tungsten_kit::AiWork::eq(&self, &tungsten_kit::AiWork) -> bool
+impl core::fmt::Debug for tungsten_kit::AiWork
+pub fn tungsten_kit::AiWork::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::hash::Hash for tungsten_kit::AiWork
+pub fn tungsten_kit::AiWork::hash<__H: core::hash::Hasher>(&self, &mut __H)
+impl core::marker::Copy for tungsten_kit::AiWork
+impl core::marker::StructuralPartialEq for tungsten_kit::AiWork
+impl core::marker::Freeze for tungsten_kit::AiWork
+impl core::marker::Send for tungsten_kit::AiWork
+impl core::marker::Sync for tungsten_kit::AiWork
+impl core::marker::Unpin for tungsten_kit::AiWork
+impl core::marker::UnsafeUnpin for tungsten_kit::AiWork
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::AiWork
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::AiWork
 #[non_exhaustive] pub enum tungsten_kit::Applied
 pub tungsten_kit::Applied::Applied
 pub tungsten_kit::Applied::Blocked
@@ -6686,6 +6738,74 @@ impl core::marker::Unpin for tungsten_kit::AffixWeight
 impl core::marker::UnsafeUnpin for tungsten_kit::AffixWeight
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::AffixWeight
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::AffixWeight
+pub struct tungsten_kit::AiBudget
+impl tungsten_kit::AiBudget
+pub fn tungsten_kit::AiBudget::cap(&self) -> core::option::Option<u32>
+pub fn tungsten_kit::AiBudget::looks(&self) -> core::option::Option<u32>
+pub fn tungsten_kit::AiBudget::new() -> Self
+pub fn tungsten_kit::AiBudget::refreshes(&self) -> core::option::Option<u32>
+pub fn tungsten_kit::AiBudget::with_cap(self, u32) -> Self
+pub fn tungsten_kit::AiBudget::with_looks(self, u32) -> Self
+pub fn tungsten_kit::AiBudget::with_refreshes(self, u32) -> Self
+impl core::clone::Clone for tungsten_kit::AiBudget
+pub fn tungsten_kit::AiBudget::clone(&self) -> tungsten_kit::AiBudget
+impl core::cmp::Eq for tungsten_kit::AiBudget
+impl core::cmp::PartialEq for tungsten_kit::AiBudget
+pub fn tungsten_kit::AiBudget::eq(&self, &tungsten_kit::AiBudget) -> bool
+impl core::default::Default for tungsten_kit::AiBudget
+pub fn tungsten_kit::AiBudget::default() -> tungsten_kit::AiBudget
+impl core::fmt::Debug for tungsten_kit::AiBudget
+pub fn tungsten_kit::AiBudget::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for tungsten_kit::AiBudget
+impl core::marker::StructuralPartialEq for tungsten_kit::AiBudget
+impl core::marker::Freeze for tungsten_kit::AiBudget
+impl core::marker::Send for tungsten_kit::AiBudget
+impl core::marker::Sync for tungsten_kit::AiBudget
+impl core::marker::Unpin for tungsten_kit::AiBudget
+impl core::marker::UnsafeUnpin for tungsten_kit::AiBudget
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::AiBudget
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::AiBudget
+pub struct tungsten_kit::AiDetail
+impl tungsten_kit::AiDetail
+pub fn tungsten_kit::AiDetail::hold(&self) -> f32
+pub fn tungsten_kit::AiDetail::near(&self) -> f32
+pub fn tungsten_kit::AiDetail::new() -> Self
+pub fn tungsten_kit::AiDetail::slow(&self) -> u32
+pub fn tungsten_kit::AiDetail::with_hold(self, f32) -> Self
+pub fn tungsten_kit::AiDetail::with_near(self, f32) -> Self
+pub fn tungsten_kit::AiDetail::with_slow(self, u32) -> Self
+impl core::clone::Clone for tungsten_kit::AiDetail
+pub fn tungsten_kit::AiDetail::clone(&self) -> tungsten_kit::AiDetail
+impl core::cmp::PartialEq for tungsten_kit::AiDetail
+pub fn tungsten_kit::AiDetail::eq(&self, &tungsten_kit::AiDetail) -> bool
+impl core::default::Default for tungsten_kit::AiDetail
+pub fn tungsten_kit::AiDetail::default() -> Self
+impl core::fmt::Debug for tungsten_kit::AiDetail
+pub fn tungsten_kit::AiDetail::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for tungsten_kit::AiDetail
+impl core::marker::StructuralPartialEq for tungsten_kit::AiDetail
+impl core::marker::Freeze for tungsten_kit::AiDetail
+impl core::marker::Send for tungsten_kit::AiDetail
+impl core::marker::Sync for tungsten_kit::AiDetail
+impl core::marker::Unpin for tungsten_kit::AiDetail
+impl core::marker::UnsafeUnpin for tungsten_kit::AiDetail
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::AiDetail
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::AiDetail
+pub struct tungsten_kit::AiQueue
+impl tungsten_kit::AiQueue
+pub fn tungsten_kit::AiQueue::served(&self, tungsten_kit::AiWork) -> u64
+pub fn tungsten_kit::AiQueue::waiting(&self, tungsten_kit::AiWork) -> usize
+impl core::default::Default for tungsten_kit::AiQueue
+pub fn tungsten_kit::AiQueue::default() -> tungsten_kit::AiQueue
+impl core::fmt::Debug for tungsten_kit::AiQueue
+pub fn tungsten_kit::AiQueue::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Freeze for tungsten_kit::AiQueue
+impl core::marker::Send for tungsten_kit::AiQueue
+impl core::marker::Sync for tungsten_kit::AiQueue
+impl core::marker::Unpin for tungsten_kit::AiQueue
+impl core::marker::UnsafeUnpin for tungsten_kit::AiQueue
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::AiQueue
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::AiQueue
 pub struct tungsten_kit::Aim
 impl tungsten_kit::Aim
 pub fn tungsten_kit::Aim::at(tungsten_kit::Target) -> Self
@@ -10296,7 +10416,6 @@ pub fn tungsten_kit::NavGrids::fields(&self) -> usize
 impl tungsten_kit::NavGrids
 pub fn tungsten_kit::NavGrids::is_empty(&self) -> bool
 pub fn tungsten_kit::NavGrids::len(&self) -> usize
-pub fn tungsten_kit::NavGrids::queued(&self) -> usize
 pub fn tungsten_kit::NavGrids::searches(&self) -> u64
 impl core::default::Default for tungsten_kit::NavGrids
 pub fn tungsten_kit::NavGrids::default() -> tungsten_kit::NavGrids
@@ -13288,6 +13407,7 @@ impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::ZonePlugin
 pub const tungsten_kit::ABILITY_TICK: &str
 pub const tungsten_kit::ACTION_INPUT: &str
 pub const tungsten_kit::AIM: &str
+pub const tungsten_kit::AI_QUEUE: &str
 pub const tungsten_kit::ANIMATION_TICK: &str
 pub const tungsten_kit::BEHAVE: &str
 pub const tungsten_kit::BURST_CLEANUP: &str
@@ -13378,6 +13498,7 @@ pub const tungsten_kit::WRAP: &str
 pub const tungsten_kit::ZONE_TICK: &str
 pub fn tungsten_kit::add_hit_prep(&mut tungsten_core::ecs::world::World, impl core::convert::Into<alloc::string::String>, tungsten_kit::HitPrep)
 pub fn tungsten_kit::admit_spawn(&mut tungsten_core::ecs::world::World, tungsten_core::assets::prefab::PreparedPrefab, core::option::Option<tungsten_core::ecs::entity::Entity>) -> core::option::Option<tungsten_kit::Admission>
+pub fn tungsten_kit::ai_band(&tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity) -> tungsten_kit::AiBand
 pub fn tungsten_kit::behaviour_done(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity) -> bool
 pub fn tungsten_kit::blast(&mut tungsten_core::ecs::world::World, glam::f32::vec2::Vec2, &tungsten_kit::Blast, core::option::Option<tungsten_core::ecs::entity::Entity>, core::option::Option<tungsten_core::ecs::entity::Entity>)
 pub fn tungsten_kit::built(&tungsten_core::ecs::world::World, &tungsten_kit::Item) -> core::option::Option<tungsten_kit::BuiltItem>

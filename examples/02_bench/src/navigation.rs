@@ -24,8 +24,8 @@ use tungsten::core::{
     TileIndex, TilemapData, TilemapInstance, TilemapRegistry, Velocity, World, splitmix64, system,
 };
 use tungsten::kit::{
-    Intent, NAVIGATE, NavGoal, NavGrids, NavPlugin, Navigator, Phase, TopDownMover,
-    TopDownMoverPlugin, navigate,
+    AiQueue, AiWork, Intent, NAVIGATE, NavGoal, NavGrids, NavPlugin, Navigator, Phase,
+    TopDownMover, TopDownMoverPlugin, navigate,
 };
 use tungsten::{App, extract_tilemaps};
 
@@ -213,10 +213,12 @@ impl FrameCounters for NavigationCounts {
                 navigators += 1;
             }
         }
-        let (queued, fields, searches) =
-            world.get_resource::<NavGrids>().map_or((0, 0, 0), |grids| {
-                (grids.queued(), grids.fields(), grids.searches())
-            });
+        let queued = world
+            .get_resource::<AiQueue>()
+            .map_or(0, |queue| queue.waiting(AiWork::Search));
+        let (fields, searches) = world
+            .get_resource::<NavGrids>()
+            .map_or((0, 0), |grids| (grids.fields(), grids.searches()));
         let (repaths, laps, broken, changes) =
             world
                 .get_resource::<NavState>()

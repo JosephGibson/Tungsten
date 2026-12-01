@@ -4,11 +4,13 @@
 //! minds that score adverts and the behaviours they run, and why a mind
 //! chose as it did; a mind's threat and cover points on the terrain;
 //! squads that share a threat and break. Crowds (redo 8.14's first plan):
-//! one neighbour index a step over every agent's point.
+//! one neighbour index a step over every agent's point, each agent's band
+//! by the view and one queue of the AI's deferred work under a step cap.
 
 pub(crate) mod behaviour;
 pub(crate) mod choice;
 pub(crate) mod cover;
+pub(crate) mod detail;
 pub(crate) mod mind;
 pub(crate) mod neighbours;
 pub(crate) mod noise;

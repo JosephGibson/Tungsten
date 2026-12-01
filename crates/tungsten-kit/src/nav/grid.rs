@@ -11,7 +11,6 @@
 //! its top; the grid, with no direction per step, takes such a cell as a
 //! wall.
 
-use std::collections::VecDeque;
 use std::fmt;
 
 use glam::Vec2;
@@ -215,8 +214,6 @@ pub struct NavGrids {
     collect: Vec<u32>,
     /// The next grid's ID.
     next_id: u64,
-    /// The navigators waiting for a search, first in first out.
-    pub(crate) queue: VecDeque<Entity>,
     /// The searches the navigators' pass has run.
     pub(crate) searches: u64,
     /// The changed cells a journal read found, before they are merged.
@@ -234,7 +231,6 @@ impl fmt::Debug for NavGrids {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("NavGrids")
             .field("grids", &self.grids.len())
-            .field("queued", &self.queue.len())
             .field("searches", &self.searches)
             .finish_non_exhaustive()
     }
@@ -251,12 +247,6 @@ impl NavGrids {
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.grids.is_empty()
-    }
-
-    /// The navigators waiting for a search.
-    #[must_use]
-    pub fn queued(&self) -> usize {
-        self.queue.len()
     }
 
     /// The searches the navigators' pass has run since the resource was

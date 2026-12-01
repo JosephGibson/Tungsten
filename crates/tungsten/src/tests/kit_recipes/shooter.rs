@@ -21,7 +21,8 @@
 //! spin-up; the ricochet round, chaining through three drones and
 //! sparing the fourth; the heavy round, whose hit stops a plated drone;
 //! the vault, whose zone locks its door and runs three waves from its pads
-//! in turn, the door opening once they clear.
+//! in turn, the door opening once they clear. 8.14's first plan: under a
+//! step cap, the troopers in view choosing before those far past it.
 
 use glam::Vec2;
 use tungsten_core::RigidBody;
@@ -3038,5 +3039,51 @@ fn a_vault_locks_runs_three_waves_and_opens_on_waves_cleared() {
         );
         assert!(open(&harness) && !locked(&harness), "dt {dt}: open again");
         assert!(!harness.world().is_alive(vault), "dt {dt}: its zone gone");
+    }
+}
+
+/// 8.14's first plan: under a step cap of two, the AI's level of detail
+/// on, the three troopers in view take their first choices before the
+/// three far past its edge, though the far ones lead the world's order.
+#[test]
+fn under_a_step_cap_near_troopers_choose_before_far_ones() {
+    use crate::kit::{AiBand, AiBudget, AiDetail, ExplainRecord, KitExplain, ai_band};
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let world = harness.world_mut();
+        world.insert_resource(AiDetail::new());
+        world.insert_resource(AiBudget::new().with_cap(2));
+        world.insert_resource(KitExplain::with_capacity(1024));
+        let mut troopers = |x: f32| -> Vec<Entity> {
+            [100.0, 160.0, 220.0]
+                .into_iter()
+                .map(|y| spawn(&mut harness, "trooper", [x, y]))
+                .collect()
+        };
+        // Spawned first, 1,720 px past the view's right edge.
+        let far = troopers(3000.0);
+        let near = troopers(200.0);
+        harness.step(frames_for(1.0, dt));
+        let mut first = Vec::new();
+        for record in harness.world().resource::<KitExplain>().records() {
+            if let ExplainRecord::Choice(choice) = record
+                && !first.contains(&choice.entity)
+            {
+                first.push(choice.entity);
+            }
+        }
+        let expected: Vec<Entity> = near.iter().chain(&far).copied().collect();
+        assert_eq!(
+            first, expected,
+            "dt {dt}: near first, each in the world's order"
+        );
+        assert_eq!(
+            (
+                ai_band(harness.world(), near[0]),
+                ai_band(harness.world(), far[0])
+            ),
+            (AiBand::Near, AiBand::Far),
+            "dt {dt}"
+        );
     }
 }

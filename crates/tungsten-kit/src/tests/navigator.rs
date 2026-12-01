@@ -527,13 +527,13 @@ fn searches_past_the_step_budget_wait_in_order() {
     };
     step(&mut world, &mut schedule);
     assert_eq!(searched(&world), [true, true, false, false, false]);
-    assert_eq!(world.resource::<NavGrids>().queued(), 3);
+    assert_eq!(world.resource::<AiQueue>().waiting(AiWork::Search), 3);
     step(&mut world, &mut schedule);
     assert_eq!(searched(&world), [true, true, true, true, false]);
-    assert_eq!(world.resource::<NavGrids>().queued(), 1);
+    assert_eq!(world.resource::<AiQueue>().waiting(AiWork::Search), 1);
     step(&mut world, &mut schedule);
     assert_eq!(searched(&world), [true; 5]);
-    assert_eq!(world.resource::<NavGrids>().queued(), 0);
+    assert_eq!(world.resource::<AiQueue>().waiting(AiWork::Search), 0);
     assert_eq!(searches(&world), 5);
 }
 

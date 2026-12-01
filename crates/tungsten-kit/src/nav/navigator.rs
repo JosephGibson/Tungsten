@@ -19,6 +19,8 @@ use super::door::{DOOR, Door, describe_door, pass_doors};
 use super::flow::{FieldKey, UNREACHED};
 use super::grid::{DoorBox, NavBudget, NavGrids, Sight, footprint};
 use super::search::{NavEnd, NavPath};
+use crate::ai::detail::{AiQueue, AiWork, order_lane, slowed};
+use crate::ai::neighbours::ensure_crowd;
 use crate::ai::perception::{Perception, Sense};
 use crate::foundation::describe::{
     Bound, ComponentDescription, FieldDescription, FieldType, RPG, SHOOTER, TOP_DOWN, describe,
@@ -904,6 +906,7 @@ pub struct NavPlugin;
 impl Plugin for NavPlugin {
     fn build(&self, schedule: &mut Schedule, world: &mut World) {
         ensure_phases(schedule);
+        ensure_crowd(schedule, world);
         register_rows::<Navigator>(world, "Navigator");
         register_rows::<Door>(world, "Door");
         world.register_saved::<Navigator>(NAVIGATOR);
@@ -1163,6 +1166,10 @@ impl Runner {
         if dt <= 0.0 {
             return;
         }
+        if !world.has_resource::<AiQueue>() {
+            // Its plugin's queue gone: one of its own, so searches wait.
+            world.insert_resource(AiQueue::default());
+        }
         let Some(grids) = world.get_resource_mut::<NavGrids>() else {
             return;
         };
@@ -1255,9 +1262,12 @@ impl Runner {
         };
         let resolved =
             resolved.map(|resolved| (resolved.index, resolved.point, resolved.hop.is_some()));
+        // A far navigator's moving goal waits `slow` times longer.
+        let slow = slowed(world, entity);
+        let key = order_of(world).key(entity);
         let navigator = world.get_mut::<Navigator>(entity).unwrap();
         let stop = navigator.stop;
-        let (repath, pass) = (navigator.repath, navigator.pass());
+        let (repath, pass) = (navigator.repath * slow, navigator.pass());
         let walk = &mut navigator.walk;
         if let Some(hop_to) = hop_to {
             walk.hop_to = hop_to;
@@ -1321,7 +1331,9 @@ impl Runner {
         walk.redo = redo;
         if redo && !walk.queued {
             walk.queued = true;
-            grids.queue.push_back(entity);
+            if let Some(queue) = world.get_resource_mut::<AiQueue>() {
+                queue.push(AiWork::Search, entity, key);
+            }
         }
     }
 
@@ -1389,8 +1401,9 @@ impl Runner {
                 });
             Some((grid.id, grid.cell.max_element(), goal))
         });
+        let slow = slowed(world, entity);
         let navigator = world.get_mut::<Navigator>(entity).unwrap();
-        let repath = navigator.repath;
+        let repath = navigator.repath * slow;
         let walk = &mut navigator.walk;
         walk.goal = resolved.map(|(index, at, _)| (index, at));
         walk.hop = resolved.is_some_and(|(_, _, hop)| hop);
@@ -1704,16 +1717,29 @@ fn stand(world: &mut World, entity: Entity, halt: bool) {
     }
 }
 
-/// Serves the queue first in first out, at most the budget's searches.
+/// Serves the search lane of the AI's queue in its order, at most the
+/// budget's searches or, under a step cap, the lane's share.
 fn serve(world: &mut World, grids: &mut NavGrids, budget: NavBudget) {
+    let Some(allowance) = world.get_resource::<AiQueue>().map(|queue| {
+        queue
+            .allowance(AiWork::Search, Some(budget.searches()))
+            .unwrap_or(budget.searches())
+    }) else {
+        return;
+    };
+    order_lane(world, AiWork::Search);
     let mut served = 0;
-    while served < budget.searches() {
-        let Some(entity) = grids.queue.pop_front() else {
+    while served < allowance {
+        let Some(entity) = world.resource_mut::<AiQueue>().pop(AiWork::Search) else {
             break;
         };
         let Some(navigator) = world.get::<Navigator>(entity) else {
             continue;
         };
+        if !navigator.walk.queued {
+            // Stale: its navigator replaced or switched back on since.
+            continue;
+        }
         let goal = navigator.walk.goal;
         let (on, stop) = (navigator.on, navigator.stop);
         let (Some((index, at)), true, Some(centre)) = (goal, on, centre(world, entity)) else {
@@ -1776,6 +1802,22 @@ fn serve(world: &mut World, grids: &mut NavGrids, budget: NavBudget) {
         walk.reachable = reachable;
         walk.best = 0.0;
         walk.stuck = 0.0;
+    }
+    if served > 0 {
+        world
+            .resource_mut::<AiQueue>()
+            .count(AiWork::Search, served);
+    }
+}
+
+/// Frees every navigator's waiting search, the search lane emptied by a
+/// restore: each queues again at its next pass.
+pub(crate) fn unqueue_searches(world: &mut World) {
+    if !world.has_any::<Navigator>() {
+        return;
+    }
+    for navigator in world.query_mut::<&mut Navigator>() {
+        navigator.walk.queued = false;
     }
 }
 

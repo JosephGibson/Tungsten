@@ -1,16 +1,22 @@
 //! The neighbour index (redo 8.14's first plan, §2.3): one index a step over
 //! every agent's point, bodiless movers included, in a fixed order, built in
 //! the tick phase before perception, whose sharing and hearing read it in
-//! place of their scans.
+//! place of their scans, each member's band by the view (§2.4) read at its
+//! build.
 
 use glam::Vec2;
 use tungsten_core::physics::{Collider, Velocity};
+use tungsten_core::save;
 use tungsten_core::{Entity, Schedule, World, system};
 
+use super::detail::{
+    AI_QUEUE, AiBand, AiBudget, AiDetail, AiQueue, RESTORE_HOOK, ai_queue, restore_queue,
+};
 use super::mind::Mind;
 use super::perception::{PERCEIVE, Perception};
 use crate::foundation::phases::{Phase, ensure_phases};
 use crate::foundation::saved::order_of;
+use crate::motion::area::unshaken_view;
 use crate::motion::drive::centre_of;
 use crate::motion::top_down::TopDownMover;
 
@@ -41,13 +47,17 @@ pub(crate) struct Member {
     pub(crate) radius: f32,
     /// [`PERCEIVER`] and [`HEARER`].
     pub(crate) flags: u8,
+    /// Its band by the view, near without [`AiDetail`].
+    pub(crate) band: AiBand,
 }
 
 /// The neighbour index: every holder of a `top_down_mover`, a `perception`
 /// or a `mind` whose [`centre_of`] gives a point, once each, by square cells
 /// of [`Neighbours::cell`] pixels, rebuilt once a step in the tick phase
 /// while something reads it. Its order is fixed: rows top to bottom,
-/// columns left to right and a cell's members by the World's order.
+/// columns left to right and a cell's members by the World's order. With
+/// [`AiDetail`] each build reads a member's band by its distance to the
+/// view ([`ai_band`](crate::ai_band)).
 ///
 /// ```
 /// use tungsten_kit::Neighbours;
@@ -68,6 +78,9 @@ pub struct Neighbours {
     /// the holders change only with one of them, and a query allocates its
     /// match list, so a steady World is gathered once.
     gathered_at: Option<(u64, u64, u64)>,
+    /// Each member's band, by index; the last build's kept for the hold.
+    bands: Vec<(Entity, AiBand)>,
+    last_bands: Vec<(Entity, AiBand)>,
 }
 
 impl Default for Neighbours {
@@ -93,6 +106,8 @@ impl Neighbours {
             members: Vec::new(),
             gathered: Vec::new(),
             gathered_at: None,
+            bands: Vec::new(),
+            last_bands: Vec::new(),
         }
     }
 
@@ -147,6 +162,17 @@ impl Neighbours {
         }
     }
 
+    /// `entity`'s band at the last build: near for a non-member.
+    pub(crate) fn band_of(&self, entity: Entity) -> AiBand {
+        match self
+            .bands
+            .binary_search_by_key(&entity.id(), |(member, _)| member.id())
+        {
+            Ok(at) if self.bands[at].0 == entity => self.bands[at].1,
+            _ => AiBand::Near,
+        }
+    }
+
     /// The cell holding `at` along one axis.
     fn cell_of(&self, at: f32) -> i32 {
         // Saturating: a point past i32's cells shares the last.
@@ -188,11 +214,34 @@ impl Neighbours {
             self.gathered_at = Some(at);
         }
         let order = order_of(world);
+        let detail = world.get_resource::<AiDetail>().copied();
+        let view = detail.and_then(|_| unshaken_view(world));
+        std::mem::swap(&mut self.bands, &mut self.last_bands);
+        self.bands.clear();
+        let mut last = 0;
         self.members.clear();
         for &entity in &self.gathered {
             let Some(centre) = centre_of(world, entity) else {
                 continue;
             };
+            // The last build's band, the two lists both by index.
+            while self
+                .last_bands
+                .get(last)
+                .is_some_and(|(member, _)| member.id() < entity.id())
+            {
+                last += 1;
+            }
+            let was = self
+                .last_bands
+                .get(last)
+                .filter(|(member, _)| *member == entity)
+                .map(|&(_, band)| band);
+            let band = match (detail, view) {
+                (Some(detail), Some(view)) => detail.band(outside(centre, view), was),
+                _ => AiBand::Near,
+            };
+            self.bands.push((entity, band));
             let flags = world.get::<Perception>(entity).map_or(0, |perception| {
                 if perception.hears() {
                     PERCEIVER | HEARER
@@ -213,6 +262,7 @@ impl Neighbours {
                     .get::<Collider>(entity)
                     .map_or(0.0, |collider| collider.shape.half_extents().max_element()),
                 flags,
+                band,
             });
         }
         // Keys are distinct (live save IDs are, naming refusing a clash or
@@ -246,14 +296,39 @@ pub fn neighbours_within(world: &World, point: Vec2, radius: f32, out: &mut Vec<
     }
 }
 
-/// Inserts [`Neighbours`] when missing and adds [`NEIGHBOURS`] in the tick
-/// phase before [`PERCEIVE`] when the schedule lacks it, so each AI plugin
-/// that reads the index calls it and a game adding any of them gets it
-/// once.
+/// How far `point` lies outside the box `view` (its least and greatest
+/// corners): 0 inside it.
+fn outside(point: Vec2, (least, most): (Vec2, Vec2)) -> f32 {
+    let x = (least.x - point.x).max(point.x - most.x).max(0.0);
+    let y = (least.y - point.y).max(point.y - most.y).max(0.0);
+    Vec2::new(x, y).length()
+}
+
+/// Inserts [`Neighbours`], [`AiQueue`] and [`AiBudget`] when missing,
+/// registers the queue's restore hook and adds [`AI_QUEUE`] then
+/// [`NEIGHBOURS`] in the tick phase before [`PERCEIVE`] when the schedule
+/// lacks them, so each AI plugin that reads the index or the queue calls it
+/// and a game adding any of them gets it once.
 pub(crate) fn ensure_crowd(schedule: &mut Schedule, world: &mut World) {
     ensure_phases(schedule);
     if !world.has_resource::<Neighbours>() {
         world.insert_resource(Neighbours::default());
+    }
+    if !world.has_resource::<AiQueue>() {
+        world.insert_resource(AiQueue::default());
+    }
+    if !world.has_resource::<AiBudget>() {
+        world.insert_resource(AiBudget::default());
+    }
+    save::on_restore(world, RESTORE_HOOK, restore_queue);
+    if !schedule.contains(AI_QUEUE) {
+        schedule.add(
+            Phase::Tick.stage(),
+            Phase::Tick
+                .join(system(AI_QUEUE, ai_queue))
+                .before(NEIGHBOURS)
+                .before_if_present(PERCEIVE),
+        );
     }
     if !schedule.contains(NEIGHBOURS) {
         schedule.add(
@@ -265,20 +340,24 @@ pub(crate) fn ensure_crowd(schedule: &mut Schedule, world: &mut World) {
     }
 }
 
-/// Whether anything reads the index this step: a perceiver.
+/// Whether anything reads the index this step: a perceiver, or
+/// [`AiDetail`] with a mover or a mind to band.
 fn read(world: &World) -> bool {
     world.has_any::<Perception>()
+        || (world.has_resource::<AiDetail>()
+            && (world.has_any::<TopDownMover>() || world.has_any::<Mind>()))
 }
 
 /// The [`NEIGHBOURS`] system: the index rebuilt while something reads it,
 /// else emptied, its storage kept either way.
-fn neighbours(world: &mut World) {
+pub(crate) fn neighbours(world: &mut World) {
     let reading = read(world);
     let Some(index) = world.get_resource_mut::<Neighbours>() else {
         return;
     };
     if !reading {
         index.members.clear();
+        index.bands.clear();
         return;
     }
     let cell = index.cell;

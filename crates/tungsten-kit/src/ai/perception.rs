@@ -13,6 +13,7 @@ use tungsten_core::{
     AmbientLight, Entity, Inspectable, Plugin, Schedule, SpawnContext, World, system,
 };
 
+use super::detail::{AiBudget, AiQueue, AiWork, order_lane, slowed};
 use super::neighbours::{HEARER, Neighbours, PERCEIVER, ensure_crowd};
 use super::noise::{Noise, Noises};
 use crate::TIME_EPSILON;
@@ -212,6 +213,10 @@ pub struct Perception {
     saw: Vec<Entity>,
     /// Seconds to its next look; `None` before its first pass.
     next_look: Option<f32>,
+    /// Its due look waits in the queue's look lane.
+    pub(crate) waiting: bool,
+    /// Its waiting look was served this pass: it looks at its place.
+    cleared: bool,
 }
 
 impl Default for Perception {
@@ -232,6 +237,8 @@ impl Perception {
             records: Vec::new(),
             saw: Vec::new(),
             next_look: None,
+            waiting: false,
+            cleared: false,
         }
     }
 
@@ -988,6 +995,35 @@ fn register_probe(world: &mut World) {
     );
 }
 
+/// The look lane's room in one pass: what is left of its allowance
+/// (`None`: unbounded) and the looks served.
+struct Room {
+    left: Option<u32>,
+    served: u32,
+}
+
+impl Room {
+    /// One look served.
+    fn take(&mut self) {
+        if let Some(left) = &mut self.left {
+            *left -= 1;
+        }
+        self.served += 1;
+    }
+}
+
+/// Frees every perceiver's waiting look, the look lane emptied by a
+/// restore: each falls due again at its next pass.
+pub(crate) fn unqueue_looks(world: &mut World) {
+    if !world.has_any::<Perception>() {
+        return;
+    }
+    for perception in world.query_mut::<&mut Perception>() {
+        perception.waiting = false;
+        perception.cleared = false;
+    }
+}
+
 /// The system's state between steps.
 #[derive(Default)]
 struct Runner {
@@ -1052,9 +1088,15 @@ impl Runner {
                 perception.records.retain(|record| record.age < forget);
             }
         }
+        let mut room = Self::serve_waiting(world);
         for at in 0..self.perceivers.len() {
             let entity = self.perceivers[at];
-            self.perceive(world, entity, dt, &noises);
+            self.perceive(world, entity, dt, &noises, &mut room);
+        }
+        if room.served > 0
+            && let Some(queue) = world.get_resource_mut::<AiQueue>()
+        {
+            queue.count(AiWork::Look, room.served);
         }
         noises.clear();
         if let Some(waiting) = world.get_resource_mut::<Noises>() {
@@ -1064,17 +1106,71 @@ impl Runner {
         }
     }
 
+    /// The look lane's room this pass, the waiting looks served first in
+    /// the lane's order and cleared to look at their places in the pass.
+    fn serve_waiting(world: &mut World) -> Room {
+        let looks = world
+            .get_resource::<AiBudget>()
+            .copied()
+            .unwrap_or_default()
+            .looks();
+        let Some(queue) = world.get_resource::<AiQueue>() else {
+            // No queue to wait in: every due look runs.
+            return Room {
+                left: None,
+                served: 0,
+            };
+        };
+        let mut room = Room {
+            left: queue.allowance(AiWork::Look, looks),
+            served: 0,
+        };
+        if queue.waiting(AiWork::Look) == 0 {
+            return room;
+        }
+        order_lane(world, AiWork::Look);
+        while room.left.is_none_or(|left| left > 0) {
+            let Some(entity) = world.resource_mut::<AiQueue>().pop(AiWork::Look) else {
+                break;
+            };
+            let Some(perception) = world.get_mut::<Perception>(entity) else {
+                continue;
+            };
+            if !perception.waiting {
+                continue;
+            }
+            perception.waiting = false;
+            // A perceiver whose sight went meanwhile takes no room.
+            if perception.sight.is_some() {
+                perception.cleared = true;
+                room.take();
+            }
+        }
+        room
+    }
+
     /// One perceiver's step, its memory aged: the step's noises heard, and
-    /// a look when one is due, so a look tells what was heard since the
-    /// last.
-    fn perceive(&mut self, world: &mut World, entity: Entity, dt: f32, noises: &VecDeque<Noise>) {
+    /// a look when one is due and the look lane has room, else its look
+    /// waiting in the lane, so a look tells what was heard since the last.
+    /// A far perceiver looks [`AiDetail::slow`](crate::AiDetail::slow)
+    /// times rarer.
+    fn perceive(
+        &mut self,
+        world: &mut World,
+        entity: Entity,
+        dt: f32,
+        noises: &VecDeque<Noise>,
+        room: &mut Room,
+    ) {
         if !noises.is_empty() {
             self.hear(world, entity, noises);
         }
+        let slow = slowed(world, entity);
+        let key = order_of(world).key(entity);
         let Some(perception) = world.get_mut::<Perception>(entity) else {
             return;
         };
-        let Some(every) = perception.sight.as_ref().map(|sight| sight.every) else {
+        let Some(every) = perception.sight.as_ref().map(|sight| sight.every * slow) else {
             return;
         };
         let left = if let Some(left) = perception.next_look {
@@ -1089,7 +1185,21 @@ impl Runner {
         let due = left <= TIME_EPSILON;
         let next = if due { left + every } else { left };
         perception.next_look = Some(next - dt);
-        if due {
+        let look = if std::mem::take(&mut perception.cleared) {
+            true
+        } else if !due || perception.waiting {
+            false
+        } else if room.left.is_none_or(|left| left > 0) {
+            room.take();
+            true
+        } else {
+            perception.waiting = true;
+            if let Some(queue) = world.get_resource_mut::<AiQueue>() {
+                queue.push(AiWork::Look, entity, key);
+            }
+            false
+        };
+        if look {
             self.look(world, entity);
         }
     }

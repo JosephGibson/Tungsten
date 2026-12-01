@@ -45,7 +45,8 @@
 //! 8.2's third plan: a ring turret's twelve shards, each ring turned by
 //! its spin, and a skitter firing three away from the nearer stalker;
 //! the charge bow's three levels, by the seconds held; a warren whose timed
-//! second wave comes while its first still lives.
+//! second wave comes while its first still lives. 8.14's first plan: a
+//! prowler far past the view looking a quarter as often as one in it.
 
 use glam::Vec2;
 use tungsten_core::physics::{Collider, Position, PrevPosition, RigidBodyBundle, Velocity};
@@ -4883,5 +4884,42 @@ fn a_warrens_timed_wave_starts_before_the_last_is_cleared() {
             [cleared[1]],
             "dt {dt}: once, with the last to clear"
         );
+    }
+}
+
+/// 8.14's first plan: the AI's level of detail on, a prowler in view looks
+/// every 0.2 s and one far past the view's edge four times as seldom, each
+/// at a sneak standing in its reach in the dark: 20 looks to 5 in 4 s.
+#[test]
+fn a_far_perceiver_looks_a_quarter_as_often_as_a_near_one() {
+    use crate::kit::{AiBand, AiDetail, Navigator, Sense, ai_band};
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        harness.world_mut().insert_resource(AiDetail::new());
+        // The far one 1,720 px past the view's right edge.
+        let prowlers = [[136.0, 104.0], [3000.0, 104.0]].map(|at| {
+            let prowler = spawn(&mut harness, "prowler", at);
+            let world = harness.world_mut();
+            world.get_mut::<Navigator>(prowler).unwrap().set_on(false);
+            // Within the dark's 48 px, so seen at each look.
+            spawn(&mut harness, "sneak", [at[0] + 32.0, at[1]]);
+            prowler
+        });
+        let mut looks = [0_u32; 2];
+        for _ in 0..frames_for(4.0, dt) {
+            harness.step(1);
+            for (count, &prowler) in looks.iter_mut().zip(&prowlers) {
+                // Seen in this frame's fixed steps: two of 1/60 s at 1/30.
+                let seen_now = perception_of(&harness, prowler)
+                    .freshest()
+                    .is_some_and(|record| {
+                        record.sense() == Sense::Seen && record.age() < dt * 0.75
+                    });
+                *count += u32::from(seen_now);
+            }
+        }
+        let bands = prowlers.map(|prowler| ai_band(harness.world(), prowler));
+        assert_eq!(bands, [AiBand::Near, AiBand::Far], "dt {dt}");
+        assert_eq!(looks, [20, 5], "dt {dt}: a look every 0.2 s, then 0.8 s");
     }
 }
