@@ -87,6 +87,30 @@
           }
         ]
       }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "timeout": 15,
+            "command": "python3 -I -B \"$CLAUDE_PROJECT_DIR\"/scripts/claude/format-rust.py"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "matcher": "",
+        "hooks": [
+          {
+            "type": "command",
+            "timeout": 150,
+            "command": "python3 -I -B \"$CLAUDE_PROJECT_DIR\"/scripts/claude/stop-check.py"
+          }
+        ]
+      }
     ]
   },
   "statusLine": {

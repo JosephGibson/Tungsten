@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """The shared Claude Code hooks in scripts/claude/, run as Claude Code runs them, on fixtures in
-temporary folders: no network, cargo or client. Standard library only."""
+temporary folders: no network, cargo or client. The format hook's cases need the pinned toolchain's
+rustfmt and are skipped without it. Standard library only."""
 
 import json
 import os
@@ -149,6 +150,113 @@ class StatusLine(unittest.TestCase):
             result = run("statusline.py", "not json", env=dict(os.environ, HOME=home))
         self.assertEqual(result.returncode, 0)
         self.assertEqual(result.stdout, "ctx ? · week ?\n")
+
+
+class FormatRust(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.root = self.tmp / "repo"
+        (self.root / "src").mkdir(parents=True)
+        # rustup finds rustfmt through the pinned toolchain; a machine may have no default.
+        for name in ("rust-toolchain.toml", "rustfmt.toml"):
+            shutil.copy(ROOT / name, self.root / name)
+        try:
+            found = subprocess.run(["rustfmt", "--version"], cwd=self.root, capture_output=True, timeout=60)
+        except (OSError, subprocess.SubprocessError):
+            found = None
+        if found is None or found.returncode != 0:
+            shutil.rmtree(self.tmp)
+            self.skipTest("no rustfmt for the pinned toolchain")
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp)
+
+    def hook(self, path):
+        data = json.dumps({"hook_event_name": "PostToolUse", "tool_name": "Edit", "tool_input": {"file_path": str(path)}})
+        result = run("format-rust.py", data, env=dict(os.environ, CLAUDE_PROJECT_DIR=str(self.root)))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, "")
+
+    def test_a_misformatted_rust_file_is_formatted(self):
+        path = self.root / "src" / "lib.rs"
+        path.write_text("pub fn  one( )->i32{1}\n")
+        self.hook(path)
+        self.assertEqual(path.read_text(), "pub fn one() -> i32 {\n    1\n}\n")
+
+    def test_other_files_are_left_alone(self):
+        notes = self.root / "notes.txt"
+        notes.write_text("pub fn  one( )->i32{1}\n")
+        outside = self.tmp / "outside.rs"
+        outside.write_text("pub fn  one( )->i32{1}\n")
+        for path in (notes, outside):
+            self.hook(path)
+            self.assertEqual(path.read_text(), "pub fn  one( )->i32{1}\n")
+
+    def test_a_child_module_and_an_unchanged_file_are_not_rewritten(self):
+        lib = self.root / "src" / "lib.rs"
+        lib.write_text("mod child;\n\npub fn one() -> i32 {\n    1\n}\n")
+        child = self.root / "src" / "child.rs"
+        child.write_text("pub fn  two( )->i32{2}\n")
+        before = lib.stat().st_mtime_ns
+        self.hook(lib)
+        self.assertEqual(child.read_text(), "pub fn  two( )->i32{2}\n")
+        self.assertEqual(lib.stat().st_mtime_ns, before)
+
+    def test_a_syntax_error_is_left_as_it_is(self):
+        path = self.root / "src" / "bad.rs"
+        path.write_text("pub fn ( {\n")
+        self.hook(path)
+        self.assertEqual(path.read_text(), "pub fn ( {\n")
+
+    def test_broken_input_exits_zero(self):
+        for stdin in ("not json", "[]", json.dumps({"tool_input": {"file_path": 7}})):
+            self.assertEqual(run("format-rust.py", stdin).returncode, 0)
+
+
+class StopCheck(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false",
+                    "-c", "core.hooksPath=/dev/null"]
+        subprocess.run(["git", "init", "-q", str(self.tmp)], check=True)
+        (self.tmp / "notes.txt").write_text("one\n")
+        (self.tmp / "my notes.txt").write_text("one\n")
+        subprocess.run(self.git + ["add", "notes.txt", "my notes.txt"], cwd=self.tmp, check=True)
+        subprocess.run(self.git + ["commit", "-q", "-m", "seed"], cwd=self.tmp, check=True)
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp)
+
+    def hook(self, unattended=True, active=False):
+        env = dict(os.environ, CLAUDE_PROJECT_DIR=str(self.tmp))
+        env.pop("TUNGSTEN_UNATTENDED", None)
+        if unattended:
+            env["TUNGSTEN_UNATTENDED"] = "1"
+        return run("stop-check.py", json.dumps({"hook_event_name": "Stop", "stop_hook_active": active}), env=env)
+
+    def test_inert_without_the_variable(self):
+        (self.tmp / "notes.txt").write_text("two\n")
+        self.assertEqual(self.hook(unattended=False).returncode, 0)
+
+    def test_a_modified_tracked_file_blocks_once(self):
+        (self.tmp / "my notes.txt").write_text("two\n")
+        result = self.hook()
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("modified or deleted: my notes.txt", result.stderr)
+        self.assertIn("git show HEAD:<path> > <path>", result.stderr)
+        self.assertEqual(self.hook(active=True).returncode, 0)
+
+    def test_staged_and_untracked_new_files_block(self):
+        (self.tmp / "staged.rs").write_text("new\n")
+        subprocess.run(self.git + ["add", "staged.rs"], cwd=self.tmp, check=True)
+        (self.tmp / "loose.rs").write_text("new\n")
+        result = self.hook()
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("added: staged.rs", result.stderr)
+        self.assertIn("untracked: loose.rs", result.stderr)
+
+    def test_a_clean_tree_passes(self):
+        self.assertEqual(self.hook().returncode, 0)
 
 
 if __name__ == "__main__":
