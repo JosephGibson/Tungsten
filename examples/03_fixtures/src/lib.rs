@@ -52,6 +52,12 @@
 //!   choosing among them, Tobin claustrophobic (T toggles it), the night at
 //!   22:00 (N), the player sitting on the bench (E); no variables of its
 //!   own. On the kit and the sim's set.
+//! - `squads` ([`squads`]): 8.2's second plan's sketch of threat, cover and
+//!   squads: Static Front's room with cover blocks, squad A (three troopers
+//!   and a flanker) and squad B (two troopers and a bulwark) taking cover
+//!   from the breacher (WASD), B breaking the block nearest the cursor, J
+//!   jamming squad A for 3 s, K killing squad B's nearest member till it
+//!   breaks for its rally post; no variables of its own. On the kit.
 //!
 //! Like `02_bench`, every scene runs from the repository root on the root
 //! `tungsten.json` and `input.json`, and composes the root manifest with
@@ -64,6 +70,7 @@ pub mod lighting;
 pub mod post;
 pub mod seams;
 pub mod sim_night;
+pub mod squads;
 pub mod square;
 pub mod story;
 pub mod transition;
@@ -71,7 +78,7 @@ pub mod ui;
 pub mod watch;
 
 /// The scenes `TUNGSTEN_FIXTURE` accepts.
-const SCENES: &str = "post, transition, ui, lighting, seams, story, items, sim_night, harbour, watch, ledges, square";
+const SCENES: &str = "post, transition, ui, lighting, seams, story, items, sim_night, harbour, watch, ledges, square, squads";
 
 /// Runs the scene `TUNGSTEN_FIXTURE` names, `ui` when it is unset; any other
 /// value fails with the list of scenes.
@@ -90,6 +97,7 @@ pub fn run() -> anyhow::Result<()> {
         "watch" => watch::run(),
         "ledges" => ledges::run(),
         "square" => square::run(),
+        "squads" => squads::run(),
         _ => anyhow::bail!("invalid TUNGSTEN_FIXTURE='{scene}': expected one of {SCENES}"),
     }
 }

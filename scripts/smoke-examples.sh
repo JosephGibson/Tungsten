@@ -374,6 +374,15 @@ row "square" "$log_dir/${fixtures_pkg}-square.log" "$fixtures_pkg" \
   TUNGSTEN_FIXTURE=square TUNGSTEN_SMOKE_FRAMES=30
 end_section "Square passed" "Square failures" 1
 
+# 8.2's second plan: the `squads` scene, cover and squads on the kit. Its
+# 30 frames load the composed manifests, stage the scene's inline data
+# through every kind's load check, spawn the room's cover blocks, both
+# squads, their rally posts and the breacher.
+begin_section "8.2 squads row (pkg: $fixtures_pkg, scene=squads)"
+row "squads" "$log_dir/${fixtures_pkg}-squads.log" "$fixtures_pkg" \
+  TUNGSTEN_FIXTURE=squads TUNGSTEN_SMOKE_FRAMES=30
+end_section "Squads passed" "Squads failures" 1
+
 # Benchmarks: each example-02-bench row at smoke length. Default-scale rows
 # run at dev opt-level 0; the slowest, ecs at default, takes about 12 s. The
 # gpu default row also runs the per-pass timestamp queries (materials, lit
