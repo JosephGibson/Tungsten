@@ -2,7 +2,7 @@
 
 A gameplay framework for action RPGs, designed on paper by the [roadmap redo](roadmap-redo.md)'s brief ([§7.3](roadmap-redo.md#73-arpg-paper-design-719), step 7.19, `D-218`): skills whose properties tag-scoped modifiers change, equipment from procedurally generated items on the same modifiers, and one rule set for players and enemies. It designs systems, not a game; every name and example here is original. Written against the API snapshots at `2f30d65`, rechecked at `3bc28c7` (`qa6`'s refresh changed no cited span), and the kit's source at `042bcab`.
 
-- **status:** in progress (its steps are done; it stays as the design 7.10, 8.1, 8.2 and 8.7 build from, archived when 8.7 closes)
+- **status:** in progress (its steps are done; it stays as the design 7.10, 8.1, 8.2 and 8.7 build from, archived when 8.7 closes; 8.2's rows, PA-14–PA-16, landed with `D-327`)
 - **goal:** Find what an action RPG needs that the engine and kit lack, and design the framework that fills it in the kit as opt-in plugins in its domains (Q19), as register rows the owner triages to 7.10, 8.1, 8.2 and 8.7 before 7.7 plans Phase 7.
 - **non-goals:**
   - Code, and edits to any other file but `ROADMAP.md`'s `arpg-design` line.
