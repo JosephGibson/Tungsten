@@ -6,7 +6,7 @@ The rows `just perf` measures (`D-078` as redo 7.3 amends it), each owning one c
 just perf list                                   # every row, its kind and repeats
 just perf run ecs                                # one capture
 just perf sitting --quick                        # the working tree against the last tag, CPU rows, informational
-cargo run -p example-02-bench                    # physics at `default`, interactive; Tab cycles the twenty-four benchmarks
+cargo run -p example-02-bench                    # physics at `default`, interactive; Tab cycles the twenty-five benchmarks
 TUNGSTEN_BENCH=gpu TUNGSTEN_BENCH_PRESET=min cargo run -p example-02-bench
 ```
 
@@ -14,7 +14,7 @@ TUNGSTEN_BENCH=gpu TUNGSTEN_BENCH_PRESET=min cargo run -p example-02-bench
 
 ## Harness
 
-- **Two kinds of row.** The twenty-four benchmarks of `examples/02_bench/` (package `example-02-bench`) run one per launch, selected by `TUNGSTEN_BENCH` and `TUNGSTEN_BENCH_PRESET` and captured under `TUNGSTEN_SMOKE_FRAMES`, which pins dt to 1/60 s. The game rows run a game's own build in script mode (`D-225`) on an inline script the registry holds: setup steps, then the warm-up and the window, ending on the row's asserts; script mode pins dt too.
+- **Two kinds of row.** The twenty-five benchmarks of `examples/02_bench/` (package `example-02-bench`) run one per launch, selected by `TUNGSTEN_BENCH` and `TUNGSTEN_BENCH_PRESET` and captured under `TUNGSTEN_SMOKE_FRAMES`, which pins dt to 1/60 s. The game rows run a game's own build in script mode (`D-225`) on an inline script the registry holds: setup steps, then the warm-up and the window, ending on the row's asserts; script mode pins dt too.
 - **The bench binary.** `main.rs` resolves the configuration (`knobs.rs`: preset, then scale, then overrides, then validation) and builds the app through `bench_app`, which the counter guards build alike. `TUNGSTEN_BENCH_DESCRIBE=1` prints every benchmark's knobs and presets as JSON and `=config` the resolved configuration, before a window opens. `TUNGSTEN_OVERLAYS_ON=physics,systems,inspector` enables overlays. In an interactive run Tab relaunches the binary on the next benchmark, keeping the preset when it has it.
 - **Determinism.** Every random choice comes from `Pcg32::seeded(seed)` and dt is pinned, so one build replays one workload. No rendered text depends on wall-clock time. A capture's runs share a digest over the window's `physics:` and `bench:` lines.
 - **Assets.** `gen.rs` generates every bench texture under `bench_` IDs through a `TextureSink`: the renderer uploads them, and the counter guards' headless sink hands out the harness's handles and uploads nothing, so both register the same sprites, pages and batch keys. The bench's only asset files are `examples/02_bench/assets/manifest.json` and the `bench_heavy` shader and material it lists, which `gpu` loads after the root manifest; `boot` writes its own, seeded, under `target/bench-boot/`.
@@ -516,6 +516,23 @@ Owns a pack surrounding one target (8.14's first plan, A25): `steer` mapping eac
 - **Owned:** `system.steer` p50, p95 and p99, `system.neighbours` p50 and p95, `system.top_down_mover` p50 and p95 and `stage.update` p50/p95; its first capture is functional only (`D-226`).
 - **Guards:** `bench.attackers constant` and `bench.slotted >= 48` (120 attackers take the 48 slots at their first steer).
 
+## `crowd`
+
+Owns two crowds crossing through one gate (8.14's first plan): `steer` mapping each agent's context, `neighbours` building the index its separation, queue and passing side read, `influence` refreshing the layer its danger reads, and `navigate` sampling the two flow fields. Warm-up 120 frames. Module: `crowd.rs`.
+
+- **Field.** One map built in code at startup, 240 × 135 cells of 16 px (3,840 × 2,160 px), walled round its border and down its middle two cells thick, in the collision layer and the drawn one, with a gate of `gate` cells at its middle rows (from row (135 − `gate`) / 2). The camera is centred on the gate and `AiDetail` inserted, so agents more than 224 px outside the view are far.
+- **Agents.** `agents` kinematic circles (radius 5) at 60 px a second, tagged `bench.agent`, half each side: each side's first eight in a column at the gate's mouth, the rest on seeded points over its half. Each follows a flow navigator toward a point a quarter of the field in from the far end and steers by the pattern `bench_crowd`: `path`, `separation` at 12 px, `walls`, `queue`, `pass` and `influence` on the layer `crowding` (from every agent, 48 px) at weight 0.5, at tolerance 0.25. At the contributor's full weight the layer, which counts each agent's own disc, fills at the gate's mouth and the columns stand there. A bench system, once a step after the motion, counts an agent crossed once its disc clears the wall's far face, so one wavering in the gate counts nothing, and turns an agent back 320 px past the middle, so the gate carries traffic both ways. The layer's and the pattern's data are staged at startup from files in the OS's temp folder.
+
+| Knob | Default | Range | Scales | Notes |
+| --- | --- | --- | --- | --- |
+| `agents` | 400 | 2–5,000 | yes | Agents, half each side of the wall, each crossing to the far side and back |
+| `gate` | 6 | 0–20 | | The gate's cells in the wall; 0 shuts it |
+
+- **Presets:** `min` (60 agents, a gate of 4) and `default`.
+- **Counters:** `bench:` `agents`, `far` (the index's far members at its last build), `crossed` (the crossings so far), `stalled` (the steps since the last crossing, or since the start) and `steered` (this frame's steers that moved an agent), read from the frame's final state.
+- **Owned:** `system.steer` p50, p95 and p99, `system.neighbours` p50 and p95, `system.influence` p50 and p95, `system.navigate` p50 and `stage.update` p50/p95; its first capture is functional only (`D-226`).
+- **Guards:** `bench.agents constant`, `bench.stalled <= 120` (a crossing at least every 2 s at the pinned 60 Hz, so a gate that jams before the measured run's last 2 s fails; `the_crowd_row_stalls_with_its_gate_shut` reads it past 120 with the gate shut) and `bench.far >= 1`.
+
 ## `e01-pit`
 
 Example 01's heaviest frame: the full ball pit under the rope bridge with six enemies awake about the player (`features/run/pit.rs`). The script: `start_run` at frame 2, `fill_pit` to 12,000 balls at 30, `wake_foes` at 630, then 180 warm-up frames (warm-up 810 in all) and 300 measured; it ends asserting the `pit` probe (`balls` = 12,000, `foes_alive` = 6, `foes_awake` ≥ 5). 1920×1080, CPU, five repeats.
@@ -658,6 +675,7 @@ Ordinary tests that pin what a frame does, so a change that adds work fails `jus
 | `bullets` | `guards_bullets` | `bullets` at `min` | the emitters, the targets and the counters; each window frame the emitters and targets kept and the shards alive within half the bound and the bound (`emitters` × `count` × 7); view instances |
 | `volleys` | `guards_volleys` | `volleys` at `min` | the casters, the targets and the counters; each window frame the casters and targets kept and the rounds alive within the bound, and a strike in every 20 frames (one cast's interval); by the window's end a target damaged; view instances |
 | `surround` | `guards_surround` | `surround` at `min` | the attackers and the counters; each window frame the attackers kept, as many slots held as attackers up to the rings' 48, and an attacker steered since the last frame; instances = attackers and the target in view plus visible wall tiles |
+| `crowd` | `guards_crowd` | `crowd` at `min` | the agents and the counters; each window frame the agents kept and at least one far; an agent crossed by the window's first frame, another after it, and `stalled` at most 120 in every window frame; instances = agents in view plus visible wall tiles |
 | `pit` | `example-01-platformer` `guards::the_full_pit_holds_its_counts` | `start_run`, 2,000 balls, 120 settle frames, `wake_foes`, a 60-frame window | the `pit` counts (headless 01 loads no sprite assets, so its batches read 0) |
 | `play` | `example-01-platformer` `guards::the_tour_holds_its_counts` | `e01-play`'s script read from the registry and composed as the runner composes it, run from the title with the user folder off, so an entry's autosave builds its save and writes no file; its 1,200 window frames counted by `measure_script` | the script's report passes (headless 01 loads no sprite assets, so its batches read 0) |
 | `idle-screen` | `tungsten` `screens::tests::an_idle_screen_lays_out_no_root` | a `Menu` screen pushed and past its entrance, then 60 frames without input | `UiHarness::layout_totals` unchanged over the 60, with no pin file: the zero is the assertion; a focus move then lays out no root and one label's new text exactly one, so the guard sees work (redo 7.17) |

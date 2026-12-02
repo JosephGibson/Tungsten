@@ -23,6 +23,7 @@ use crate::boot;
 use crate::bullets::{self, BulletsCounts};
 use crate::churn::Life;
 use crate::counters::BenchCounters;
+use crate::crowd::{self, CrowdBenchCounts, CrowdState};
 use crate::cutscene::{self, Replay};
 use crate::r#gen::{self, TextureSink};
 use crate::generate::{self, GenerateCounts, GenerateState};
@@ -114,6 +115,7 @@ fn harness(cfg: &BenchConfig) -> Harness {
         "minds" => minds::startup(harness.world_mut(), &mut textures),
         "squads" => squads::startup(harness.world_mut(), &mut textures),
         "surround" => surround::startup(harness.world_mut(), &mut textures),
+        "crowd" => crowd::startup(harness.world_mut(), &mut textures, cfg),
         other => panic!("no guard startup for bench {other}"),
     }
     harness
@@ -1441,4 +1443,88 @@ fn guards_surround() {
         "surround: the guard drew nothing"
     );
     reading.check(manifest_path("src/tests/guards/surround.json"));
+}
+
+/// `crowd` at `min` (8.14's first plan): the 60 agents kept and some far,
+/// every frame, with the camera on the gate; an agent crossed by the
+/// window's first frame, another after it and none of its frames more than
+/// the row's 120 steps from the last crossing.
+#[test]
+fn guards_crowd() {
+    use tungsten::kit::{CrowdCounts, Pattern};
+    let bench = knobs::select(BENCHES, Some("crowd")).expect("a bench");
+    let cfg = knobs::resolve(bench, Some("min"), None, None).expect("a configuration");
+    assert_eq!(cfg.row(), "crowd", "the configuration measures another row");
+    let mut harness = harness(&cfg);
+    let agents = knob(&cfg, "agents");
+    {
+        let world = harness.world();
+        assert_eq!(count::<Pattern>(world), agents, "agents");
+        assert!(
+            world.has_resource::<BenchCounters<CrowdBenchCounts>>(),
+            "the counters"
+        );
+    }
+    let mut most = 0;
+    let mut warmed: Option<u64> = None;
+    let reading = measure_checking(
+        &mut harness,
+        cfg.bench.warmup,
+        tiled_drawable,
+        |world, frame| {
+            assert_eq!(
+                count::<Pattern>(world),
+                agents,
+                "window frame {frame}: agents"
+            );
+            assert!(
+                world.resource::<CrowdCounts>().far() >= 1,
+                "window frame {frame}: no agent far"
+            );
+            let state = world.resource::<CrowdState>();
+            warmed.get_or_insert(state.crossed);
+            most = most.max(state.stalled);
+        },
+    );
+    let warmed = warmed.expect("a window frame");
+    let state = harness.world().resource::<CrowdState>();
+    println!(
+        "crowd at min: {warmed} crossed by the window's first frame, {} by its last, at most {most} steps without one",
+        state.crossed
+    );
+    assert!(warmed > 0, "no agent crossed by the window's first frame");
+    assert!(
+        state.crossed > warmed,
+        "no agent crossed after the window's first frame"
+    );
+    assert!(most <= 120, "{most} steps without a crossing");
+    assert!(
+        reading.max_sprite_instances > 0,
+        "crowd: the guard drew nothing"
+    );
+    reading.check(manifest_path("src/tests/guards/crowd.json"));
+}
+
+/// `crowd`'s `stalled` guard reads a jam: at `min` with the gate shut, no
+/// agent crosses and `stalled` passes the row's 120 within 200 frames.
+#[test]
+fn the_crowd_row_stalls_with_its_gate_shut() {
+    let bench = knobs::select(BENCHES, Some("crowd")).expect("a bench");
+    let cfg = knobs::resolve(bench, Some("min"), None, Some("gate=0")).expect("a configuration");
+    let mut harness = harness(&cfg);
+    let mut passed = None;
+    for frame in 1..=200 {
+        assert_eq!(harness.step(1), 1, "frame {frame} ran");
+        if harness.world().resource::<CrowdState>().stalled > 120 {
+            passed = Some(frame);
+            break;
+        }
+    }
+    let state = harness.world().resource::<CrowdState>();
+    assert_eq!(state.crossed, 0, "an agent crossed a shut wall");
+    assert!(
+        passed.is_some(),
+        "stalled read {} after 200 frames",
+        state.stalled
+    );
 }
