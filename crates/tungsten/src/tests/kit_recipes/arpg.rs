@@ -16,7 +16,9 @@
 //! twelve with the band's `chain` line, each chained strike read as
 //! `delivery.chained`; and a fork storm held to its family's 64 rounds.
 //! 8.14's second plan: six brawlers on a champion's two melee tokens, two
-//! striking at a time while the rest menace in a ring.
+//! striking at a time while the rest menace in a ring; a warden turning on
+//! its top threat, of two champions the one that dealt it more, then a
+//! goader that taunts.
 
 use glam::Vec2;
 use tungsten_core::Entity;
@@ -983,6 +985,57 @@ fn two_brawlers_strike_and_the_rest_menace() {
             struck,
             vec![true; pack.len()],
             "dt {dt}: each strikes in 20 s"
+        );
+    }
+}
+
+/// 8.14's second plan, threat: the warden's mind reads `threat_level`, so
+/// it turns on whichever of two champions dealt it more, and on a goader
+/// once its strike's `ability_used` cue taunts.
+#[test]
+fn the_warden_turns_on_its_top_threat() {
+    use crate::kit::{DamageRequest, Mind, ThreatTable, Used, use_ability};
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let warden = spawn(&mut harness, "warden", [320.0, 240.0]);
+        let first = spawn(&mut harness, "champion", [200.0, 240.0]);
+        let second = spawn(&mut harness, "champion", [440.0, 240.0]);
+        let goader = spawn(&mut harness, "goader", [320.0, 300.0]);
+        let object = |harness: &Harness| harness.world().get::<Mind>(warden).unwrap().object();
+        let strike = |harness: &mut Harness, from: Entity, amount: f32| {
+            assert!(
+                DamageRequest::new(warden, amount)
+                    .with_source(from)
+                    .queue(harness.world_mut())
+            );
+        };
+        strike(&mut harness, first, 10.0);
+        strike(&mut harness, second, 25.0);
+        harness.step(frames_for(1.5, dt));
+        assert_eq!(
+            object(&harness),
+            Some(second),
+            "dt {dt}: the second dealt more"
+        );
+        strike(&mut harness, first, 40.0);
+        harness.step(frames_for(1.5, dt));
+        assert_eq!(object(&harness), Some(first), "dt {dt}: the first now");
+        assert_eq!(
+            use_ability(harness.world_mut(), goader, "strike"),
+            Used::Used
+        );
+        harness.step(1);
+        let table = harness.world().get::<ThreatTable>(warden).unwrap();
+        assert_eq!(
+            table.top().map(|(top, _)| top),
+            Some(goader),
+            "dt {dt}: taunted on top"
+        );
+        harness.step(frames_for(1.5, dt));
+        assert_eq!(
+            object(&harness),
+            Some(goader),
+            "dt {dt}: it turns on the goader"
         );
     }
 }

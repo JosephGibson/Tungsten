@@ -38,6 +38,12 @@
     },
     "champion": {
       "path": "prefabs/champion.json"
+    },
+    "warden": {
+      "path": "prefabs/warden.json"
+    },
+    "goader": {
+      "path": "prefabs/goader.json"
     }
   },
   "data": {
@@ -119,6 +125,9 @@
     "minds": {
       "brawler": {
         "path": "data/minds/brawler.json"
+      },
+      "warden": {
+        "path": "data/minds/warden.json"
       }
     }
   },

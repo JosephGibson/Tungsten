@@ -331,6 +331,75 @@ fn the_opinion_action_adds_and_sets() {
 }
 
 #[test]
+fn the_taunt_action_tops_tables_in_range() {
+    use crate::ai::threat::{ThreatTable, taunt};
+    use crate::foundation::trace::KitTrace;
+    use tungsten_core::physics::Position;
+    let (mut world, mut schedule) = running::rig();
+    CuesOnEvent::<Snubbed>::new("snubbed", snubbed).build(&mut schedule, &mut world);
+    schedule.resolve().unwrap();
+    let cues = || Cues::new().on("snubbed", [CueAction::taunt(100.0)]);
+    let goader = world.spawn_with((Position(Vec2::ZERO), cues()));
+    let near = world.spawn_with((Position(Vec2::new(60.0, 0.0)), ThreatTable::new()));
+    let far = world.spawn_with((Position(Vec2::new(300.0, 0.0)), ThreatTable::new()));
+    let rogue = world.spawn_with((Position(Vec2::new(70.0, 0.0)),));
+    assert_eq!(taunt(&mut world, rogue, 20.0), 1, "the rogue first, at 1");
+    let mut snub = |world: &mut World, subject: Entity| {
+        world
+            .resource_mut::<EventQueue<Snubbed>>()
+            .send(Snubbed(subject, rogue));
+        running::step(world, &mut schedule);
+        world.flush_events();
+    };
+    snub(&mut world, goader);
+    assert_eq!(
+        world.get::<ThreatTable>(near).unwrap().top(),
+        Some((goader, 2.0)),
+        "the top's 1 + 1"
+    );
+    assert_eq!(
+        world.get::<ThreatTable>(far).unwrap().top(),
+        None,
+        "beyond the radius"
+    );
+    // A subject with no table in reach: a traced skip.
+    let lone = world.spawn_with((Position(Vec2::new(1000.0, 1000.0)), cues()));
+    snub(&mut world, lone);
+    let lines: Vec<String> = world
+        .resource::<KitTrace>()
+        .about(lone)
+        .map(ToString::to_string)
+        .collect();
+    assert!(
+        lines
+            .iter()
+            .any(|line| line.contains("snubbed: taunt skipped, no threat table within its radius")),
+        "{lines:?}"
+    );
+    let action = CueAction::taunt(100.0);
+    assert!(changes_state(&action), "a cutscene's skip runs it");
+    assert_eq!(
+        serde_json::to_value(&action).unwrap(),
+        json!({ "taunt": { "radius": 100.0 } })
+    );
+    assert_eq!(
+        serde_json::from_value::<CueAction>(json!({ "taunt": { "radius": 100 } })).unwrap(),
+        action
+    );
+    for refused in [
+        json!({ "taunt": {} }),
+        json!({ "taunt": { "radius": 0 } }),
+        json!({ "taunt": { "radius": 1, "far": 2 } }),
+    ] {
+        assert!(
+            serde_json::from_value::<CueAction>(refused.clone()).is_err(),
+            "{refused}"
+        );
+    }
+    assert!(std::panic::catch_unwind(|| CueAction::taunt(-1.0)).is_err());
+}
+
+#[test]
 fn a_clip_action_plays_on_the_subject() {
     use tungsten_core::assets::AnimationFrame;
     use tungsten_core::{AnimationData, AnimationRegistry, SpriteAssetId, Transform};

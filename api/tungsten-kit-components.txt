@@ -132,7 +132,7 @@ component cues: The entity's reactions: for each event about it, actions run in 
   field wave_cleared: list of shape cue_action = [] — the actions for this kit event; a game's `CuesOnEvent` names more
   field waves_cleared: list of shape cue_action = [] — the actions for this kit event; a game's `CuesOnEvent` names more
   events: ShakeEvent, SquashEvent
-  genres: platformer, top_down, rpg, shooter
+  genres: platformer, top_down, rpg, shooter, arpg
   sample: {}
 component depth_sort: Sorts the entity's sprite by how low it stands: z_order = base + round(y + offset), so what stands lower draws in front.
   field offset: f32 = 0.0 — world pixels from the drawn point down to the feet, such as the sprite's height
@@ -489,6 +489,15 @@ component tags: The entity's tags: dotted names the items filter on.
   field names: list of tag — the value itself: the names, each declared by `tags` data or a `TagsPlugin`
   genres: platformer, top_down, rpg, shooter, arpg
   sample: ["team.player"]
+component threat_table: A holder's threats by entity: the damage each deals it, its closeness within `radius` while `near` is on, and taunts, which put a subject passing `with` on top; entries halve every `half_life` seconds, and a full table's new entry replaces its lowest when higher. The mind input `threat_level` reads it. Not saved: a load gives it back empty.
+  field damage: f32 (>= 0) = 1.0 — the threat a point of damage taken adds for its source
+  field near: f32 (>= 0) = 0.0 — the threat a second an index member (a holder of `top_down_mover`, `perception`, `mind` or `pattern`) passing `with` adds at the holder's centre, falling to 0 at `radius`; 0 turns closeness off
+  field radius: f32 (> 0) = 96.0 — the world pixels closeness reaches
+  field half_life: f32 (> 0) = 4.0 — the game seconds in which an entry halves
+  field most: u32 (>= 1, <= 64) = 8 — the entries it keeps at most
+  field with: shape who = null — whom closeness and taunts count, by tags and the holder's stance; none set, anyone
+  genres: shooter, arpg
+  sample: { "near": 1, "radius": 160, "with": { "stance": "hostile" } }
 component top_down_mover: A top-down character: it moves at its speed in its intent's direction, sliding along walls on a kinematic body, or freely without one.
   field speed: f32 (> 0) — world pixels per second at full tilt
   field acceleration: f32 (> 0) = null — world pixels per second squared toward full tilt while moving; null reaches it at once
@@ -809,7 +818,7 @@ shape cone_payload: Rays fanned about the use's direction from the user's centre
   field far: f32 (>= 0, <= 1) = 1.0 — the strengths' share at the reach, falling linearly from whole at the user
   sample: { "reach": 380, "half_angle": 14 }
 shape consideration: One input read of a candidate, through a curve or clamped to 0 to 1, for the candidates whose advert's and object's tags pass `with`.
-  field input: `benefit`, `distance`, `schedule`, `available`, `threat`, `cover`, `flank`, `range` or `opinion`, `{ "stat": name }`, `{ "influence": layer }` or `{ "stance": [stances] }`: what the consideration reads of a candidate — what it reads: `benefit` (the advert's needs by their urgency), `distance` (px to its spot, a curve required), `schedule`, `available` or a stat
+  field input: `benefit`, `distance`, `schedule`, `available`, `threat`, `threat_level`, `cover`, `flank`, `range` or `opinion`, `{ "stat": name }`, `{ "influence": layer }` or `{ "stance": [stances] }`: what the consideration reads of a candidate — what it reads: `benefit` (the advert's needs by their urgency), `distance` (px to its spot, a curve required), `schedule`, `available` or a stat
   field curve: curves ID or entry = null — the curve the input goes through; clamped to 0 to 1 without one
   field with: tag filter = null — the candidates it applies to, by the advert's and the object's tags; every one without
   sample: { "input": "benefit" }
@@ -896,6 +905,7 @@ shape cue_action: One reaction to an event.
   field hit_stop: shape hit_stop_action — the subject's or the other's own time stopped from the next step while the World runs on; a number alone reads as `{ "seconds": .. }`
   field waves: one of start — the subject's `waves` started, its first wave at the waves' next run; one started or finished ignores it, a traced skip; never in a world cue
   field opinion: shape opinion_action — the subject's opinion of the other entity, or the other's of the subject, added to or set; a holder without relations, a traced skip; never in a world cue
+  field taunt: shape taunt_action — the subject put on top of each threat table within the radius but its own, its threat there the top's + 1; none in reach, a traced skip; never in a world cue
   sample: { "despawn": {} }
 shape cue_amount: A rule's range over an occurrence's amount, each end inclusive and optional.
   field min: f32 = null — the least amount that passes
@@ -1752,6 +1762,9 @@ shape target: What an item follows, circles, steers toward or aims at, resolved 
   field point: [x, y] — a world point
   field object: {} — the object of the holder's running behaviour, a meeting's host its user
   sample: { "source": {} }
+shape taunt_action: A taunt: how far it reaches, from the subject's centre to each threat table's holder's.
+  field radius: f32 (> 0) — world pixels it reaches
+  sample: { "radius": 160 }
 shape travel_action: A travel between rooms, which the umbrella's areas driver carries out behind a fade (8.1's third plan).
   field to: text — `<room>.<place>`, each `[a-z][a-z0-9_]*`; the room and the place are the driver's to find
   field who: one of self | other = "other" — the subject or the other entity, global or unsaved

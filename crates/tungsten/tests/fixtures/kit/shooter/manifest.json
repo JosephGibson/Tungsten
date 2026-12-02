@@ -221,6 +221,9 @@
     },
     "red_runner": {
       "path": "prefabs/red_runner.json"
+    },
+    "spotter": {
+      "path": "prefabs/spotter.json"
     }
   },
   "data": {

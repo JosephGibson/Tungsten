@@ -1,0 +1,29 @@
+{
+  "tag": "spotter",
+  "components": {
+    "rigid_body": {
+      "kind": "kinematic",
+      "shape": {
+        "kind": "aabb",
+        "half_extents": [
+          8,
+          8
+        ]
+      }
+    },
+    "tags": [
+      "team.enemy"
+    ],
+    "relations": {
+      "faction": "red"
+    },
+    "threat_table": {
+      "near": 1,
+      "radius": 160,
+      "half_life": 1,
+      "with": {
+        "stance": "hostile"
+      }
+    }
+  }
+}

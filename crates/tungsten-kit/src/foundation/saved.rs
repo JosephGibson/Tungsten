@@ -31,6 +31,10 @@ const MIND: &str = "rule data a prefab gives; a restore ends its behaviour and i
 /// attackers' behaviours, which a restore ends.
 const TOKENS: &str =
     "rule data a prefab gives; its tokens are held by attackers' behaviours, which a restore ends";
+/// A holder's threat table: its rule a prefab gives, its entries a
+/// fight's, which a restore starts anew.
+const THREAT: &str =
+    "rule data a prefab gives; its entries are a fight's, which a restore starts anew";
 /// A squad member's: its id a prefab gives, its board found again.
 const SQUAD: &str = "rule data a prefab gives; a restore drops its board, found again";
 /// A pattern's: its entry a prefab gives or a behaviour sets again, its
@@ -80,6 +84,7 @@ pub const UNSAVED_COMPONENTS: &[(&str, &str)] = &[
     ("squad", SQUAD),
     ("stay_in_view", RULE),
     ("surround", SLOTS),
+    ("threat_table", THREAT),
     ("waves", WAVES),
     ("wrap", RULE),
     ("zone", RULE),

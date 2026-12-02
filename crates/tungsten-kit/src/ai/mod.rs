@@ -11,7 +11,8 @@
 //! Relations and meetings (redo 8.14's second plan): factions, opinions
 //! and reputation behind one stance; meetings on character adverts,
 //! reserved on both sides, their partners found on the neighbour index;
-//! attack tokens that bound a target's strikers by kind.
+//! attack tokens that bound a target's strikers by kind; threat tables
+//! from damage, closeness and taunts.
 
 pub(crate) mod behaviour;
 pub(crate) mod choice;
@@ -29,4 +30,5 @@ pub(crate) mod relations;
 pub(crate) mod slots;
 pub(crate) mod smart;
 pub(crate) mod squad;
+pub(crate) mod threat;
 pub(crate) mod tokens;

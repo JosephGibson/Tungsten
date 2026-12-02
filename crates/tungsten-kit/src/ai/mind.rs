@@ -32,6 +32,7 @@ use super::smart::{
     Advert, COVER, Reservations, SmartObject, anchor_of, leaving, release_place, reserve_at,
     reserve_cover, spot_of,
 };
+use super::threat::ThreatTable;
 use crate::foundation::curve::{CURVES, Curve, register_curves};
 use crate::foundation::describe::{
     ARPG, Bound, ComponentDescription, FieldDescription, FieldType, RPG, SHOOTER, TOP_DOWN,
@@ -83,7 +84,7 @@ const DEFAULT_CHOICES: u32 = 32;
 
 /// A consideration's input form, as data writes it (the describe test's
 /// probe value).
-pub(crate) const INPUT_FORM: &str = "`benefit`, `distance`, `schedule`, `available`, `threat`, `cover`, `flank`, `range` or `opinion`, `{ \"stat\": name }`, `{ \"influence\": layer }` or `{ \"stance\": [stances] }`: what the consideration reads of a candidate";
+pub(crate) const INPUT_FORM: &str = "`benefit`, `distance`, `schedule`, `available`, `threat`, `threat_level`, `cover`, `flank`, `range` or `opinion`, `{ \"stat\": name }`, `{ \"influence\": layer }` or `{ \"stance\": [stances] }`: what the consideration reads of a candidate";
 
 /// What a consideration reads of a candidate (redo 8.2's second plan,
 /// §2.4).
@@ -118,6 +119,10 @@ pub(crate) enum Input {
     /// The holder's opinion of the candidate's object, -100 to 100, 0
     /// when it holds none (8.14's second plan).
     Opinion,
+    /// The candidate's object's threat in the holder's `threat_table`
+    /// over its top's, 0 to 1; 0 without a table or an entry (8.14's
+    /// second plan).
+    ThreatLevel,
 }
 
 impl Input {
@@ -136,6 +141,7 @@ impl Input {
             Input::Influence(layer) => layer,
             Input::Stance(_) => "stance",
             Input::Opinion => "opinion",
+            Input::ThreatLevel => "threat_level",
         }
     }
 
@@ -144,7 +150,7 @@ impl Input {
         match self {
             Input::Available => 0,
             Input::Schedule => 1,
-            Input::Stat(_) | Input::Stance(_) | Input::Opinion => 2,
+            Input::Stat(_) | Input::Stance(_) | Input::Opinion | Input::ThreatLevel => 2,
             Input::Threat => 3,
             Input::Benefit => 4,
             Input::Distance => 5,
@@ -189,8 +195,9 @@ impl<'de> Deserialize<'de> for Input {
                 "flank" => Ok(Input::Flank),
                 "range" => Ok(Input::Range),
                 "opinion" => Ok(Input::Opinion),
+                "threat_level" => Ok(Input::ThreatLevel),
                 other => Err(D::Error::custom(format!(
-                    "`{other}` is no input: `benefit`, `distance`, `schedule`, `available`, `threat`, `cover`, `flank`, `range`, `opinion`, `{{ \"stat\": name }}`, `{{ \"influence\": layer }}` or `{{ \"stance\": [stances] }}`"
+                    "`{other}` is no input: `benefit`, `distance`, `schedule`, `available`, `threat`, `threat_level`, `cover`, `flank`, `range`, `opinion`, `{{ \"stat\": name }}`, `{{ \"influence\": layer }}` or `{{ \"stance\": [stances] }}`"
                 ))),
             },
             Value::Object(fields) => {
@@ -895,6 +902,8 @@ pub(crate) struct Scorer<'w> {
     block: Option<(&'w str, f32)>,
     /// Its threat (redo 8.2's §2.7).
     pub(crate) threat: Option<Threat>,
+    /// Its threat table, for `threat_level` (8.14's second plan).
+    table: Option<&'w ThreatTable>,
     /// Where its flank's line starts: its squad's centre, else the
     /// holder's.
     pub(crate) line: Vec2,
@@ -932,6 +941,7 @@ impl<'w> Scorer<'w> {
             now,
             block,
             threat: threat_of(world, holder, entry),
+            table: world.get::<ThreatTable>(holder),
             line: super::squad::squad_of(world, holder)
                 .map_or(centre, super::squad::SquadBoard::centre),
             grid: reads_cover(entry)
@@ -1026,6 +1036,9 @@ impl<'w> Scorer<'w> {
                 object,
             )))),
             Input::Opinion => f64::from(opinion(self.world, self.holder, object)),
+            Input::ThreatLevel => self
+                .table
+                .map_or(0.0, |table| f64::from(table.share(object))),
         }
     }
 

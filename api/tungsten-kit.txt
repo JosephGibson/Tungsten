@@ -1258,6 +1258,7 @@ pub fn tungsten_kit::CueAction::squash(tungsten_core::components::SquashTrigger)
 pub fn tungsten_kit::CueAction::start_waves() -> Self
 pub fn tungsten_kit::CueAction::stop_loop(impl core::convert::Into<alloc::string::String>) -> Self
 pub fn tungsten_kit::CueAction::take(impl core::convert::Into<alloc::string::String>, u32) -> Self
+pub fn tungsten_kit::CueAction::taunt(f32) -> Self
 pub fn tungsten_kit::CueAction::travel(impl core::convert::Into<alloc::string::String>) -> Self
 pub fn tungsten_kit::CueAction::type_label() -> Self
 pub fn tungsten_kit::CueAction::with_fade(self, f32) -> Self
@@ -7976,6 +7977,7 @@ pub fn tungsten_kit::CueAction::squash(tungsten_core::components::SquashTrigger)
 pub fn tungsten_kit::CueAction::start_waves() -> Self
 pub fn tungsten_kit::CueAction::stop_loop(impl core::convert::Into<alloc::string::String>) -> Self
 pub fn tungsten_kit::CueAction::take(impl core::convert::Into<alloc::string::String>, u32) -> Self
+pub fn tungsten_kit::CueAction::taunt(f32) -> Self
 pub fn tungsten_kit::CueAction::travel(impl core::convert::Into<alloc::string::String>) -> Self
 pub fn tungsten_kit::CueAction::type_label() -> Self
 pub fn tungsten_kit::CueAction::with_fade(self, f32) -> Self
@@ -13235,6 +13237,64 @@ impl core::marker::Unpin for tungsten_kit::Target
 impl core::marker::UnsafeUnpin for tungsten_kit::Target
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::Target
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::Target
+pub struct tungsten_kit::ThreatPlugin
+impl core::clone::Clone for tungsten_kit::ThreatPlugin
+pub fn tungsten_kit::ThreatPlugin::clone(&self) -> tungsten_kit::ThreatPlugin
+impl core::default::Default for tungsten_kit::ThreatPlugin
+pub fn tungsten_kit::ThreatPlugin::default() -> tungsten_kit::ThreatPlugin
+impl core::fmt::Debug for tungsten_kit::ThreatPlugin
+pub fn tungsten_kit::ThreatPlugin::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for tungsten_kit::ThreatPlugin
+impl tungsten_core::schedule::Plugin for tungsten_kit::ThreatPlugin
+pub fn tungsten_kit::ThreatPlugin::build(&self, &mut tungsten_core::schedule::Schedule, &mut tungsten_core::ecs::world::World)
+impl core::marker::Freeze for tungsten_kit::ThreatPlugin
+impl core::marker::Send for tungsten_kit::ThreatPlugin
+impl core::marker::Sync for tungsten_kit::ThreatPlugin
+impl core::marker::Unpin for tungsten_kit::ThreatPlugin
+impl core::marker::UnsafeUnpin for tungsten_kit::ThreatPlugin
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::ThreatPlugin
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::ThreatPlugin
+pub struct tungsten_kit::ThreatTable
+impl tungsten_kit::ThreatTable
+pub fn tungsten_kit::ThreatTable::damage(&self) -> f32
+pub fn tungsten_kit::ThreatTable::entries(&self) -> impl core::iter::traits::iterator::Iterator<Item = (tungsten_core::ecs::entity::Entity, f32)> + '_
+pub fn tungsten_kit::ThreatTable::half_life(&self) -> f32
+pub fn tungsten_kit::ThreatTable::level(&self, tungsten_core::ecs::entity::Entity) -> f32
+pub fn tungsten_kit::ThreatTable::most(&self) -> u8
+pub fn tungsten_kit::ThreatTable::near(&self) -> f32
+pub fn tungsten_kit::ThreatTable::new() -> Self
+pub fn tungsten_kit::ThreatTable::radius(&self) -> f32
+pub fn tungsten_kit::ThreatTable::share(&self, tungsten_core::ecs::entity::Entity) -> f32
+pub fn tungsten_kit::ThreatTable::top(&self) -> core::option::Option<(tungsten_core::ecs::entity::Entity, f32)>
+pub fn tungsten_kit::ThreatTable::who(&self) -> core::option::Option<&tungsten_kit::Who>
+pub fn tungsten_kit::ThreatTable::with_damage(self, f32) -> Self
+pub fn tungsten_kit::ThreatTable::with_half_life(self, f32) -> Self
+pub fn tungsten_kit::ThreatTable::with_most(self, u8) -> Self
+pub fn tungsten_kit::ThreatTable::with_near(self, f32) -> Self
+pub fn tungsten_kit::ThreatTable::with_radius(self, f32) -> Self
+pub fn tungsten_kit::ThreatTable::with_who(self, tungsten_kit::Who) -> Self
+impl core::clone::Clone for tungsten_kit::ThreatTable
+pub fn tungsten_kit::ThreatTable::clone(&self) -> tungsten_kit::ThreatTable
+impl core::cmp::PartialEq for tungsten_kit::ThreatTable
+pub fn tungsten_kit::ThreatTable::eq(&self, &tungsten_kit::ThreatTable) -> bool
+impl core::default::Default for tungsten_kit::ThreatTable
+pub fn tungsten_kit::ThreatTable::default() -> Self
+impl core::fmt::Debug for tungsten_kit::ThreatTable
+pub fn tungsten_kit::ThreatTable::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tungsten_kit::ThreatTable
+impl serde_core::ser::Serialize for tungsten_kit::ThreatTable
+pub fn tungsten_kit::ThreatTable::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl tungsten_core::inspect::Inspectable for tungsten_kit::ThreatTable
+pub fn tungsten_kit::ThreatTable::inspect_rows(&self) -> alloc::vec::Vec<(&'static str, alloc::string::String)>
+impl<'de> serde_core::de::Deserialize<'de> for tungsten_kit::ThreatTable
+pub fn tungsten_kit::ThreatTable::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
+impl core::marker::Freeze for tungsten_kit::ThreatTable
+impl core::marker::Send for tungsten_kit::ThreatTable
+impl core::marker::Sync for tungsten_kit::ThreatTable
+impl core::marker::Unpin for tungsten_kit::ThreatTable
+impl core::marker::UnsafeUnpin for tungsten_kit::ThreatTable
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::ThreatTable
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::ThreatTable
 pub struct tungsten_kit::TileCell<'a>
 pub tungsten_kit::TileCell::col: u32
 pub tungsten_kit::TileCell::layer: usize
@@ -13992,6 +14052,7 @@ pub const tungsten_kit::STAY_IN_VIEW: &str
 pub const tungsten_kit::STEER: &str
 pub const tungsten_kit::STEERING: &str
 pub const tungsten_kit::THINK: &str
+pub const tungsten_kit::THREAT: &str
 pub const tungsten_kit::TOP_DOWN_MOVER: &str
 pub const tungsten_kit::TRANSFORM_PROPAGATE: &str
 pub const tungsten_kit::TRANSFORM_PROPAGATE_LATE: &str

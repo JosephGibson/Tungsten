@@ -90,6 +90,10 @@ pub struct Neighbours {
     /// Whether a smart object sat on a member at `think`'s last gather:
     /// the index builds for minds' partner searches (A16).
     pub(crate) adverts: bool,
+    /// Whether a threat table with `near` on stood at the `threat`
+    /// system's last step: the index builds for its closeness (8.14's
+    /// second plan).
+    pub(crate) threats: bool,
     /// Whether the step's tick phase built it.
     built: bool,
 }
@@ -120,6 +124,7 @@ impl Neighbours {
             bands: Vec::new(),
             last_bands: Vec::new(),
             adverts: false,
+            threats: false,
             built: false,
         }
     }
@@ -403,7 +408,8 @@ pub(crate) fn ensure_crowd(schedule: &mut Schedule, world: &mut World) {
 
 /// Whether anything reads the index this step: a perceiver, a pattern
 /// holder, an influence layer, [`AiDetail`] with a mover or a mind to
-/// band, or a smart object on a member for minds' partner searches.
+/// band, a smart object on a member for minds' partner searches, or a
+/// threat table with `near` on.
 fn read(world: &World) -> bool {
     world.has_any::<Perception>()
         || world.has_any::<Pattern>()
@@ -412,7 +418,7 @@ fn read(world: &World) -> bool {
             && (world.has_any::<TopDownMover>() || world.has_any::<Mind>()))
         || world
             .get_resource::<Neighbours>()
-            .is_some_and(|index| index.adverts)
+            .is_some_and(|index| index.adverts || index.threats)
 }
 
 /// Whether the index takes `entity` as a member: a holder of a

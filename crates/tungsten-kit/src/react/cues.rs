@@ -19,13 +19,14 @@ use tungsten_core::{
 
 use crate::ai::noise::make_noise;
 use crate::ai::relations::{OPINION_LIMIT, add_opinion, set_opinion};
+use crate::ai::threat::taunt;
 use crate::damage::effects::{EFFECTS, Effect, EffectApplied, EffectExpired, EffectRequest};
 use crate::damage::health::{Damaged, DamagedPart, ImmunePart, start_flash};
 use crate::damage::kinds::{DamageKinds, DamageTypeTable, check_type, label_style, merge_types};
 use crate::damage::pipeline::Healed;
 use crate::foundation::describe::{
-    Bound, ComponentDescription, FieldDescription, FieldType, PLATFORMER, RPG, SHOOTER, TOP_DOWN,
-    describe, describe_kind, describe_shape, round_trip,
+    ARPG, Bound, ComponentDescription, FieldDescription, FieldType, PLATFORMER, RPG, SHOOTER,
+    TOP_DOWN, describe, describe_kind, describe_shape, round_trip,
 };
 use crate::foundation::inspect::register_rows;
 use crate::foundation::phases::{Phase, ensure_phases};
@@ -350,6 +351,7 @@ impl Cues {
 /// | hit_stop | `{ "hit_stop": 0.06 }`, the subject's own time stopped from the next step for the seconds while the World runs on ([`hit_stop`](crate::hit_stop)), or `{ "hit_stop": { "seconds": 0.06, "target": "other" } }` the other's |
 /// | waves | `{ "waves": "start" }`, the subject's [`Waves`](crate::Waves) started, its first wave at the waves' next run ([`start_waves`](crate::start_waves)); a schedule started or finished ignores it, a traced skip |
 /// | opinion | `{ "opinion": { "add": -30 } }`, or `"set": 0`, the subject's opinion of the event's other entity added to or set, clamped to ±100 ([`add_opinion`](crate::add_opinion)), or with `"holder": "other"` the other's of the subject; toward a rated character, the counter the holder's faction links when it holds it |
+/// | taunt | `{ "taunt": { "radius": 160 } }`, the subject put on top of each [`ThreatTable`](crate::ThreatTable) within reach but its own whose `with` it passes, its threat there the other entries' top + 1 or its own when higher; none, a traced skip |
 ///
 /// # Examples
 ///
@@ -501,6 +503,11 @@ pub(crate) enum ActionKind {
     Opinion {
         op: CounterOp,
         holder: Target,
+    },
+    /// The subject put on top of each threat table within `radius` px
+    /// (8.14's second plan): its threat there the top's + 1.
+    Taunt {
+        radius: f32,
     },
 }
 
@@ -930,6 +937,23 @@ impl CueAction {
             "CueAction::noise: radius must be finite and > 0 (got {radius})"
         );
         Self::of(ActionKind::Noise { radius })
+    }
+
+    /// Puts the subject on top of each [`ThreatTable`](crate::ThreatTable)
+    /// within `radius` px of its centre but its own: its threat there the
+    /// top's + 1.
+    ///
+    /// # Panics
+    ///
+    /// When `radius` is not finite and above 0.
+    #[must_use]
+    #[track_caller]
+    pub fn taunt(radius: f32) -> Self {
+        assert!(
+            radius.is_finite() && radius > 0.0,
+            "CueAction::taunt: radius must be finite and > 0 (got {radius})"
+        );
+        Self::of(ActionKind::Taunt { radius })
     }
 
     /// Stops the subject's own time from the next step for `seconds` of
@@ -1676,6 +1700,7 @@ impl CueAction {
             ActionKind::HitStop { .. } => "hit_stop",
             ActionKind::Waves => "waves",
             ActionKind::Opinion { .. } => "opinion",
+            ActionKind::Taunt { .. } => "taunt",
         }
     }
 }
@@ -1739,6 +1764,7 @@ pub(crate) enum CueActionDef {
     HitStop(HitStopDef),
     Waves(WavesActionDef),
     Opinion(OpinionActionDef),
+    Taunt(TauntDef),
 }
 
 /// The largest `add` an `opinion` action takes either way: enough to turn
@@ -1819,6 +1845,14 @@ pub(crate) struct HitStopObject {
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct NoiseDef {
+    #[serde(deserialize_with = "positive")]
+    radius: f32,
+}
+
+/// A `taunt` action as data writes it: its radius, above 0.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct TauntDef {
     #[serde(deserialize_with = "positive")]
     radius: f32,
 }
@@ -2566,6 +2600,7 @@ impl TryFrom<CueActionDef> for CueAction {
                 },
                 holder: def.holder.into(),
             },
+            CueActionDef::Taunt(def) => ActionKind::Taunt { radius: def.radius },
         };
         Ok(Self { kind })
     }
@@ -2698,6 +2733,7 @@ impl From<CueAction> for CueActionDef {
                 },
                 holder: holder.into(),
             }),
+            ActionKind::Taunt { radius } => CueActionDef::Taunt(TauntDef { radius }),
         }
     }
 }
@@ -4328,6 +4364,7 @@ fn needs_subject(action: &CueAction) -> bool {
             }
             | ActionKind::Waves
             | ActionKind::Opinion { .. }
+            | ActionKind::Taunt { .. }
             | ActionKind::Squash(_)
             | ActionKind::Flash
             | ActionKind::Clip(_)
@@ -4345,8 +4382,8 @@ fn needs_subject(action: &CueAction) -> bool {
 
 /// Whether a cutscene's skip runs `action` (8.1's third plan): a state
 /// action, `flag`, `counter`, `quest`, `give`, `take`, `effect`, `prefab`,
-/// `roll`, `despawn`, `waves` or `opinion`; the presentation (`sound`, `say`, `shake`,
-/// `burst`, `flash`, `squash`, `clip`, `camera`) and the rest it drops.
+/// `roll`, `despawn`, `waves`, `opinion` or `taunt`; the presentation (`sound`, `say`,
+/// `shake`, `burst`, `flash`, `squash`, `clip`, `camera`) and the rest it drops.
 pub(crate) fn changes_state(action: &CueAction) -> bool {
     matches!(
         action.kind,
@@ -4361,6 +4398,7 @@ pub(crate) fn changes_state(action: &CueAction) -> bool {
             | ActionKind::Despawn(_)
             | ActionKind::Waves
             | ActionKind::Opinion { .. }
+            | ActionKind::Taunt { .. }
     )
 }
 
@@ -4721,6 +4759,8 @@ const NO_OPINION: &str =
     "the holder has no relations or is the other entity, or its opinions are full of stronger ones";
 /// Why a `waves` action started nothing (8.2's third plan).
 const NO_WAVES: &str = "the subject has no waves, or they started or finished";
+const NO_THREAT: &str =
+    "no threat table within its radius whose `with` it passes, or the subject has no centre";
 const NO_SOUND: &str = "the World has no sound or audio for it";
 const TOO_SOON: &str = "the sound played within its min_interval";
 const UNHEARD: &str = "the cue's position is past the listener's hearing";
@@ -5451,6 +5491,11 @@ impl Reactor {
                 };
                 if !written {
                     return skip(world, NO_OPINION);
+                }
+            }
+            ActionKind::Taunt { radius } => {
+                if taunt(world, subject, *radius) == 0 {
+                    return skip(world, NO_THREAT);
                 }
             }
             ActionKind::Camera { id, raise } => {
@@ -6343,6 +6388,7 @@ fn describe_cues(world: &mut World) {
             .genre(TOP_DOWN)
             .genre(RPG)
             .genre(SHOOTER)
+            .genre(ARPG)
             .sample("{}")
             .roundtrip(cues_round_trip),
     );
@@ -6494,6 +6540,11 @@ fn describe_cues(world: &mut World) {
                 FieldType::Shape("opinion_action"),
                 "the subject's opinion of the other entity, or the other's of the subject, added to or set; a holder without relations, a traced skip; never in a world cue",
             ))
+            .field(FieldDescription::new(
+                "taunt",
+                FieldType::Shape("taunt_action"),
+                "the subject put on top of each threat table within the radius but its own, its threat there the top's + 1; none in reach, a traced skip; never in a world cue",
+            ))
             .sample(r#"{ "despawn": {} }"#)
             .roundtrip(round_trip::<CueActionDef>),
         ComponentDescription::new(
@@ -6510,6 +6561,20 @@ fn describe_cues(world: &mut World) {
         ))
         .sample(r#"{ "radius": 240 }"#)
         .roundtrip(round_trip::<NoiseDef>),
+        ComponentDescription::new(
+            "taunt_action",
+            "A taunt: how far it reaches, from the subject's centre to each threat table's holder's.",
+        )
+        .field(FieldDescription::new(
+            "radius",
+            FieldType::F32 {
+                min: Bound::Exclusive(0.0),
+                max: Bound::Open,
+            },
+            "world pixels it reaches",
+        ))
+        .sample(r#"{ "radius": 160 }"#)
+        .roundtrip(round_trip::<TauntDef>),
         ComponentDescription::new(
             "hit_stop_action",
             "An entity's own time stopped from the next step for whole fixed steps while the World runs on: its movement, timers, windows and presses wait and its looks hold; a longer stop extends one, a shorter leaves it; unsaved.",

@@ -23,6 +23,8 @@
 //! the vault, whose zone locks its door and runs three waves from its pads
 //! in turn, the door opening once they clear. 8.14's first plan: under a
 //! step cap, the troopers in view choosing before those far past it.
+//! 8.14's second plan: a spotter's threat table ranking the nearest of
+//! three runners first, its entries fading as they leave.
 
 use glam::Vec2;
 use tungsten_core::RigidBody;
@@ -3212,5 +3214,69 @@ fn a_picket_sees_only_the_hostile() {
             Some(red),
             "dt {dt}: past the nearer blue runner"
         );
+    }
+}
+
+/// 8.14's second plan, threat: the red spotter's table, closeness on for
+/// those it holds hostile, ranks the nearest of three blue runners first
+/// while they stand within its reach, and its entries halve each second
+/// once they leave, until none is left.
+#[test]
+fn a_spotter_ranks_the_nearest_runner() {
+    use crate::kit::{ThreatTable, TopDownMover};
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let spotter = spawn(&mut harness, "spotter", [320.0, 240.0]);
+        let runners: Vec<Entity> = [[320.0, 0.0], [600.0, 240.0], [40.0, 240.0]]
+            .iter()
+            .map(|&at| spawn(&mut harness, "blue_runner", at))
+            .collect();
+        // Movers here, so the index takes the runners as its members.
+        for &runner in &runners {
+            harness.world_mut().insert(runner, TopDownMover::new(150.0));
+        }
+        harness.step(frames_for(0.5, dt));
+        let levels = |harness: &Harness| -> Vec<f32> {
+            let table = harness.world().get::<ThreatTable>(spotter).unwrap();
+            runners.iter().map(|&runner| table.level(runner)).collect()
+        };
+        assert_eq!(levels(&harness), vec![0.0; 3], "dt {dt}: beyond its reach");
+        // They enter together, 140, 40 and 90 px out.
+        for (&runner, at) in runners
+            .iter()
+            .zip([[320.0, 100.0], [360.0, 240.0], [230.0, 240.0]])
+        {
+            super::teleport(&mut harness, runner, Vec2::from(at));
+        }
+        harness.step(frames_for(1.0, dt));
+        let held = levels(&harness);
+        let table = harness.world().get::<ThreatTable>(spotter).unwrap();
+        assert_eq!(
+            table.top().map(|(top, _)| top),
+            Some(runners[1]),
+            "dt {dt}: the nearest first, {held:?}"
+        );
+        assert!(
+            held[1] > held[2] && held[2] > held[0] && held[0] > 0.0,
+            "dt {dt}: {held:?}"
+        );
+        // They leave: each entry halves in a second, then goes.
+        for (&runner, at) in runners
+            .iter()
+            .zip([[320.0, -400.0], [900.0, 240.0], [-300.0, 240.0]])
+        {
+            super::teleport(&mut harness, runner, Vec2::from(at));
+        }
+        harness.step(frames_for(1.0, dt));
+        let fading = levels(&harness);
+        for (now, before) in fading.iter().zip(&held) {
+            assert!(
+                (now - before * 0.5).abs() < 0.02 * before,
+                "dt {dt}: {fading:?} from {held:?}"
+            );
+        }
+        harness.step(frames_for(8.0, dt));
+        let table = harness.world().get::<ThreatTable>(spotter).unwrap();
+        assert_eq!(table.entries().count(), 0, "dt {dt}: all gone");
     }
 }

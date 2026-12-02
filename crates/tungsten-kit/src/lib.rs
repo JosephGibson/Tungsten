@@ -213,7 +213,9 @@
 //!   [`AttackTokens`] and [`TokensPlugin`]: a target's attack tokens by
 //!   kind, which a behaviour's `attack` step takes before it closes and
 //!   gives back after its strike, a nearer waiter taking an unstruck
-//!   holder's.
+//!   holder's. [`ThreatTable`] and [`ThreatPlugin`]: a holder's threats
+//!   by entity, from the damage each deals it, its closeness and taunts,
+//!   halving each half-life, which the mind input `threat_level` reads.
 //! - **Lifecycle.** [`Lifetime`] and [`LifetimePlugin`]: an entity
 //!   despawned once its time on the game clock has passed. [`hit_stop`],
 //!   [`stopped`], [`HitStops`] and [`HitStopPlugin`]: an entity's own time
@@ -433,6 +435,7 @@ pub use ai::smart::{
     release_place, reservation_of, reserve, reserved,
 };
 pub use ai::squad::{SQUADS, Squad, SquadBoard, SquadPlugin, SquadThreat, Squads, squad_of};
+pub use ai::threat::{THREAT, ThreatPlugin, ThreatTable};
 pub use ai::tokens::{AttackTokens, TokensPlugin};
 pub use chemistry::blast::{Blast, blast};
 pub use chemistry::{

@@ -1,0 +1,9 @@
+{
+  "considerations": [
+    {
+      "input": "threat_level"
+    }
+  ],
+  "inertia": 0,
+  "search": 400
+}
