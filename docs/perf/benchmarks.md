@@ -6,7 +6,7 @@ The rows `just perf` measures (`D-078` as redo 7.3 amends it), each owning one c
 just perf list                                   # every row, its kind and repeats
 just perf run ecs                                # one capture
 just perf sitting --quick                        # the working tree against the last tag, CPU rows, informational
-cargo run -p example-02-bench                    # physics at `default`, interactive; Tab cycles the twenty-three benchmarks
+cargo run -p example-02-bench                    # physics at `default`, interactive; Tab cycles the twenty-four benchmarks
 TUNGSTEN_BENCH=gpu TUNGSTEN_BENCH_PRESET=min cargo run -p example-02-bench
 ```
 
@@ -14,7 +14,7 @@ TUNGSTEN_BENCH=gpu TUNGSTEN_BENCH_PRESET=min cargo run -p example-02-bench
 
 ## Harness
 
-- **Two kinds of row.** The twenty-three benchmarks of `examples/02_bench/` (package `example-02-bench`) run one per launch, selected by `TUNGSTEN_BENCH` and `TUNGSTEN_BENCH_PRESET` and captured under `TUNGSTEN_SMOKE_FRAMES`, which pins dt to 1/60 s. The game rows run a game's own build in script mode (`D-225`) on an inline script the registry holds: setup steps, then the warm-up and the window, ending on the row's asserts; script mode pins dt too.
+- **Two kinds of row.** The twenty-four benchmarks of `examples/02_bench/` (package `example-02-bench`) run one per launch, selected by `TUNGSTEN_BENCH` and `TUNGSTEN_BENCH_PRESET` and captured under `TUNGSTEN_SMOKE_FRAMES`, which pins dt to 1/60 s. The game rows run a game's own build in script mode (`D-225`) on an inline script the registry holds: setup steps, then the warm-up and the window, ending on the row's asserts; script mode pins dt too.
 - **The bench binary.** `main.rs` resolves the configuration (`knobs.rs`: preset, then scale, then overrides, then validation) and builds the app through `bench_app`, which the counter guards build alike. `TUNGSTEN_BENCH_DESCRIBE=1` prints every benchmark's knobs and presets as JSON and `=config` the resolved configuration, before a window opens. `TUNGSTEN_OVERLAYS_ON=physics,systems,inspector` enables overlays. In an interactive run Tab relaunches the binary on the next benchmark, keeping the preset when it has it.
 - **Determinism.** Every random choice comes from `Pcg32::seeded(seed)` and dt is pinned, so one build replays one workload. No rendered text depends on wall-clock time. A capture's runs share a digest over the window's `physics:` and `bench:` lines.
 - **Assets.** `gen.rs` generates every bench texture under `bench_` IDs through a `TextureSink`: the renderer uploads them, and the counter guards' headless sink hands out the harness's handles and uploads nothing, so both register the same sprites, pages and batch keys. The bench's only asset files are `examples/02_bench/assets/manifest.json` and the `bench_heavy` shader and material it lists, which `gpu` loads after the root manifest; `boot` writes its own, seeded, under `target/bench-boot/`.
@@ -500,6 +500,22 @@ Owns a skill's rounds forking and chaining through a pack (8.2's third plan, AR9
 - **Owned:** `system.projectile_tick` p50, p95 and p99, `system.ability_tick` p50 and p95, `system.damage_resolve` p50 and p95 and `stage.update` p50/p95; its first capture is functional only (`D-226`).
 - **Guards:** `bench.casters constant`, `bench.targets constant`, `bench.rounds <= 4608` (`casters` × the family bound of 64 × the nine families a caster has in flight: a family lives at most two flights of 1.25 s, its first bolts' and then their children's, since a chain renews no range, and a cast starts one each 0.33 s, so ⌈2.5 / 0.33⌉ + 1) and `bench.struck >= 1`.
 
+## `surround`
+
+Owns a pack surrounding one target (8.14's first plan, A25): `steer` mapping each attacker's context, its `surround` keeping, taking or waiting for a slot about the target, `neighbours` building the index its separation reads, and `top_down_mover` moving the pack. Warm-up 120 frames. Module: `surround.rs`.
+
+- **Field.** One map built in code at startup, 80 × 45 cells of 24 px, the viewport exactly, a wall round its border in the collision layer and the drawn one, the camera showing it whole. A bodiless target, tagged `bench.target`, orbits the field's centre at 160 px and 0.4 rad a second, its `surround` rings of 8 slots at 40 px, 16 at 80 px and 24 at 120 px: 48 slots.
+- **Attackers.** `attackers` kinematic circles (radius 6) at 90 px a second on seeded points inside the wall, clear of the target's outer ring at its start, each with the pattern `bench_pack`: `surround` of the nearest target, waiting 200 px off with no free slot, `separation` at 14 px and `walls`. No `AiDetail`: every attacker is near, the ARPG's in-view case. The pattern's data is staged at startup from a file in the OS's temp folder.
+
+| Knob | Default | Range | Scales | Notes |
+| --- | --- | --- | --- | --- |
+| `attackers` | 120 | 1–1,000 | yes | Attackers on seeded points, each taking a slot about the target or waiting |
+
+- **Presets:** `min` (24 attackers) and `default`.
+- **Counters:** `bench:` `attackers`, `slotted` (the slots held) and `steered` (this frame's steers that moved an attacker), read from the frame's final state.
+- **Owned:** `system.steer` p50, p95 and p99, `system.neighbours` p50 and p95, `system.top_down_mover` p50 and p95 and `stage.update` p50/p95; its first capture is functional only (`D-226`).
+- **Guards:** `bench.attackers constant` and `bench.slotted >= 48` (120 attackers take the 48 slots at their first steer).
+
 ## `e01-pit`
 
 Example 01's heaviest frame: the full ball pit under the rope bridge with six enemies awake about the player (`features/run/pit.rs`). The script: `start_run` at frame 2, `fill_pit` to 12,000 balls at 30, `wake_foes` at 630, then 180 warm-up frames (warm-up 810 in all) and 300 measured; it ends asserting the `pit` probe (`balls` = 12,000, `foes_alive` = 6, `foes_awake` ≥ 5). 1920×1080, CPU, five repeats.
@@ -637,8 +653,11 @@ Ordinary tests that pin what a frame does, so a change that adds work fails `jus
 | `rooms` | `guards_rooms` | `rooms` at `min` | `RigidBody` count = `bodies`, one map; each window frame `moves` bodies spawned again and `paints` cells written in place; instances = bodies in view plus visible art tiles |
 | `generate` | `guards_generate` | `generate` at `min` | the template and the generator registered; each window frame `rooms` rooms generated and spawned, `rooms` × (`objects` + 1) entities, `rooms` removed; instances = bodies in view plus visible art tiles; after the frames, `the_generate_row_keeps_only_the_live_runs_rooms_and_areas` finds the template and the live run's rooms alone, the other prefix's areas neither loaded nor kept |
 | `boot` | `guards_boot` | `boot` at `min`, its assets' load run by `LoadPlan::run_headless`, no frame stepped | the plan's units = `bench.units`; every sound the manifests name loaded, no sprite packed (the reading is the load's: its sprite batches read 0, and its bytes, which carry the checkout's canonical path, are not pinned) |
+| `minds` | `guards_minds` | `minds` at `min` | the minds and the smart objects; each window frame every mind having started a behaviour, at most 64 choices (32 a step, two steps a frame) and no advert's places held past its capacity; view instances |
+| `squads` | `guards_squads` | `squads` at `min` | the troopers; each window frame the two squads' boards, a cover place lost to frame 30's blast in the warm-up and at most 64 choices; instances = troopers and the breacher in view plus visible art tiles |
 | `bullets` | `guards_bullets` | `bullets` at `min` | the emitters, the targets and the counters; each window frame the emitters and targets kept and the shards alive within half the bound and the bound (`emitters` × `count` × 7); view instances |
 | `volleys` | `guards_volleys` | `volleys` at `min` | the casters, the targets and the counters; each window frame the casters and targets kept and the rounds alive within the bound, and a strike in every 20 frames (one cast's interval); by the window's end a target damaged; view instances |
+| `surround` | `guards_surround` | `surround` at `min` | the attackers and the counters; each window frame the attackers kept, as many slots held as attackers up to the rings' 48, and an attacker steered since the last frame; instances = attackers and the target in view plus visible wall tiles |
 | `pit` | `example-01-platformer` `guards::the_full_pit_holds_its_counts` | `start_run`, 2,000 balls, 120 settle frames, `wake_foes`, a 60-frame window | the `pit` counts (headless 01 loads no sprite assets, so its batches read 0) |
 | `play` | `example-01-platformer` `guards::the_tour_holds_its_counts` | `e01-play`'s script read from the registry and composed as the runner composes it, run from the title with the user folder off, so an entry's autosave builds its save and writes no file; its 1,200 window frames counted by `measure_script` | the script's report passes (headless 01 loads no sprite assets, so its batches read 0) |
 | `idle-screen` | `tungsten` `screens::tests::an_idle_screen_lays_out_no_root` | a `Menu` screen pushed and past its entrance, then 60 frames without input | `UiHarness::layout_totals` unchanged over the 60, with no pin file: the zero is the assertion; a focus move then lays out no root and one label's new text exactly one, so the guard sees work (redo 7.17) |

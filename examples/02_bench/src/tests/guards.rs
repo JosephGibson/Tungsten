@@ -36,6 +36,7 @@ use crate::rooms::{self, RoomCounts};
 use crate::saves::SaveCounts;
 use crate::spread::{self, SpreadCounts};
 use crate::story::{self, StoryCounts};
+use crate::surround::{self, SurroundCounts};
 use crate::terrain::{self, TerrainCounts};
 use crate::view::{self, ViewSprite};
 use crate::volleys::{self, VolleysCounts};
@@ -112,6 +113,7 @@ fn harness(cfg: &BenchConfig) -> Harness {
         "perception" => perception::startup(harness.world_mut(), &mut textures, cfg),
         "minds" => minds::startup(harness.world_mut(), &mut textures),
         "squads" => squads::startup(harness.world_mut(), &mut textures),
+        "surround" => surround::startup(harness.world_mut(), &mut textures),
         other => panic!("no guard startup for bench {other}"),
     }
     harness
@@ -1386,4 +1388,57 @@ fn guards_volleys() {
         "volleys: the guard drew nothing"
     );
     reading.check(manifest_path("src/tests/guards/volleys.json"));
+}
+
+/// `surround` at `min` (8.14's first plan): the 24 attackers holding 24 of
+/// the target's 48 slots from their first steer, every frame steering, as
+/// the slots move with the target round its orbit.
+#[test]
+fn guards_surround() {
+    use tungsten::kit::{CrowdCounts, Pattern};
+    let bench = knobs::select(BENCHES, Some("surround")).expect("a bench");
+    let cfg = knobs::resolve(bench, Some("min"), None, None).expect("a configuration");
+    assert_eq!(
+        cfg.row(),
+        "surround",
+        "the configuration measures another row"
+    );
+    let mut harness = harness(&cfg);
+    let attackers = knob(&cfg, "attackers");
+    {
+        let world = harness.world();
+        assert_eq!(count::<Pattern>(world), attackers, "attackers");
+        assert!(
+            world.has_resource::<BenchCounters<SurroundCounts>>(),
+            "the counters"
+        );
+    }
+    let held = attackers.min(surround::slots());
+    let mut last: Option<u64> = None;
+    let reading = measure_checking(
+        &mut harness,
+        cfg.bench.warmup,
+        tiled_drawable,
+        |world, frame| {
+            assert_eq!(
+                count::<Pattern>(world),
+                attackers,
+                "window frame {frame}: attackers"
+            );
+            let counts = world.resource::<CrowdCounts>();
+            assert_eq!(counts.slotted(), held, "window frame {frame}: slots held");
+            if let Some(last) = last {
+                assert!(
+                    counts.steered() > last,
+                    "window frame {frame}: no attacker moved"
+                );
+            }
+            last = Some(counts.steered());
+        },
+    );
+    assert!(
+        reading.max_sprite_instances > 0,
+        "surround: the guard drew nothing"
+    );
+    reading.check(manifest_path("src/tests/guards/surround.json"));
 }

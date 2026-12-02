@@ -37,6 +37,7 @@ mod saves;
 mod spread;
 mod squads;
 mod story;
+mod surround;
 mod terrain;
 #[cfg(test)]
 mod tests;
@@ -76,6 +77,7 @@ const BENCHES: &[&Bench] = &[
     &squads::BENCH,
     &bullets::BENCH,
     &volleys::BENCH,
+    &surround::BENCH,
 ];
 
 fn main() -> anyhow::Result<()> {
