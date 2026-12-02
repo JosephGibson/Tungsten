@@ -1683,6 +1683,79 @@
       "workload_version": 1
     },
     {
+      "name": "encounters",
+      "package": "example-02-bench",
+      "folder": ".",
+      "launch": {
+        "bench": "encounters",
+        "preset": "default"
+      },
+      "resolution": [
+        1920,
+        1080
+      ],
+      "warmup": 120,
+      "frames": 300,
+      "repeat": 5,
+      "gpu": false,
+      "owned": [
+        {
+          "metric": "system.relations",
+          "stats": [
+            "p50",
+            "p95"
+          ]
+        },
+        {
+          "metric": "system.perceive",
+          "stats": [
+            "p50",
+            "p95"
+          ]
+        },
+        {
+          "metric": "system.think",
+          "stats": [
+            "p50",
+            "p95",
+            "p99"
+          ]
+        },
+        {
+          "metric": "system.neighbours",
+          "stats": [
+            "p50"
+          ]
+        },
+        {
+          "metric": "stage.update",
+          "stats": [
+            "p50",
+            "p95"
+          ]
+        }
+      ],
+      "guards": [
+        {
+          "counter": "villagers",
+          "kind": "counter_const"
+        },
+        {
+          "counter": "quiet",
+          "kind": "counter_max",
+          "max": 120
+        },
+        {
+          "counter": "unseen",
+          "kind": "counter_max",
+          "max": 240
+        }
+      ],
+      "known_drift": [],
+      "budgets": [],
+      "workload_version": 1
+    },
+    {
       "name": "gpu-cones",
       "package": "example-02-bench",
       "folder": ".",

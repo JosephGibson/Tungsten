@@ -25,6 +25,7 @@ use crate::churn::Life;
 use crate::counters::BenchCounters;
 use crate::crowd::{self, CrowdBenchCounts, CrowdState};
 use crate::cutscene::{self, Replay};
+use crate::encounters::{self, EncountersCounts, EncountersState, Villager};
 use crate::r#gen::{self, TextureSink};
 use crate::generate::{self, GenerateCounts, GenerateState};
 use crate::items::{self, ItemsCounts};
@@ -116,6 +117,7 @@ fn harness(cfg: &BenchConfig) -> Harness {
         "squads" => squads::startup(harness.world_mut(), &mut textures),
         "surround" => surround::startup(harness.world_mut(), &mut textures),
         "crowd" => crowd::startup(harness.world_mut(), &mut textures, cfg),
+        "encounters" => encounters::startup(harness.world_mut(), &mut textures, cfg),
         other => panic!("no guard startup for bench {other}"),
     }
     harness
@@ -1526,5 +1528,103 @@ fn the_crowd_row_stalls_with_its_gate_shut() {
         passed.is_some(),
         "stalled read {} after 200 frames",
         state.stalled
+    );
+}
+
+/// `encounters` at `min` (redo 8.14's second plan): the 60 villagers kept
+/// every frame; a meeting started and a theft witnessed by another than
+/// its victim by the window's first frame, more of each after it, and none
+/// of its frames more than the row's 120 steps from the last start or 240
+/// from the last witnessed theft.
+#[test]
+fn guards_encounters() {
+    let bench = knobs::select(BENCHES, Some("encounters")).expect("a bench");
+    let cfg = knobs::resolve(bench, Some("min"), None, None).expect("a configuration");
+    assert_eq!(
+        cfg.row(),
+        "encounters",
+        "the configuration measures another row"
+    );
+    let mut harness = harness(&cfg);
+    let villagers = knob(&cfg, "villagers");
+    {
+        let world = harness.world();
+        assert_eq!(count::<Villager>(world), villagers, "villagers");
+        assert!(
+            world.has_resource::<BenchCounters<EncountersCounts>>(),
+            "the counters"
+        );
+    }
+    let (mut quiet, mut unseen) = (0, 0);
+    let mut warmed: Option<(u64, u64)> = None;
+    let reading = measure_checking(
+        &mut harness,
+        cfg.bench.warmup,
+        tiled_drawable,
+        |world, frame| {
+            assert_eq!(
+                count::<Villager>(world),
+                villagers,
+                "window frame {frame}: villagers"
+            );
+            let state = world.resource::<EncountersState>();
+            warmed.get_or_insert((state.meetings, state.witnessed));
+            quiet = quiet.max(state.quiet);
+            unseen = unseen.max(state.unseen);
+        },
+    );
+    let (meetings, witnessed) = warmed.expect("a window frame");
+    let state = harness.world().resource::<EncountersState>();
+    println!(
+        "encounters at min: {meetings} meetings and {witnessed} thefts witnessed by the window's first frame, {} and {} by its last, at most {quiet} steps quiet and {unseen} unseen",
+        state.meetings, state.witnessed
+    );
+    assert!(
+        meetings > 0,
+        "no meeting started by the window's first frame"
+    );
+    assert!(
+        witnessed > 0,
+        "no theft witnessed by the window's first frame"
+    );
+    assert!(
+        state.meetings > meetings,
+        "no meeting started after the window's first frame"
+    );
+    assert!(
+        state.witnessed > witnessed,
+        "no theft witnessed after the window's first frame"
+    );
+    assert!(quiet <= 120, "{quiet} steps without a meeting started");
+    assert!(unseen <= 240, "{unseen} steps without a theft witnessed");
+    assert!(
+        reading.max_sprite_instances > 0,
+        "encounters: the guard drew nothing"
+    );
+    reading.check(manifest_path("src/tests/guards/encounters.json"));
+}
+
+/// `encounters`' `unseen` guard reads a square without thefts: at `min`
+/// with `thefts=0`, none is witnessed and `unseen` passes the row's 240
+/// within 300 frames.
+#[test]
+fn the_encounters_row_goes_unseen_without_thefts() {
+    let bench = knobs::select(BENCHES, Some("encounters")).expect("a bench");
+    let cfg = knobs::resolve(bench, Some("min"), None, Some("thefts=0")).expect("a configuration");
+    let mut harness = harness(&cfg);
+    let mut passed = None;
+    for frame in 1..=300 {
+        assert_eq!(harness.step(1), 1, "frame {frame} ran");
+        if harness.world().resource::<EncountersState>().unseen > 240 {
+            passed = Some(frame);
+            break;
+        }
+    }
+    let state = harness.world().resource::<EncountersState>();
+    assert_eq!(state.witnessed, 0, "a theft witnessed with none made");
+    assert!(
+        passed.is_some(),
+        "unseen read {} after 300 frames",
+        state.unseen
     );
 }

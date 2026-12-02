@@ -6,7 +6,7 @@ The rows `just perf` measures (`D-078` as redo 7.3 amends it), each owning one c
 just perf list                                   # every row, its kind and repeats
 just perf run ecs                                # one capture
 just perf sitting --quick                        # the working tree against the last tag, CPU rows, informational
-cargo run -p example-02-bench                    # physics at `default`, interactive; Tab cycles the twenty-five benchmarks
+cargo run -p example-02-bench                    # physics at `default`, interactive; Tab cycles the twenty-six benchmarks
 TUNGSTEN_BENCH=gpu TUNGSTEN_BENCH_PRESET=min cargo run -p example-02-bench
 ```
 
@@ -14,7 +14,7 @@ TUNGSTEN_BENCH=gpu TUNGSTEN_BENCH_PRESET=min cargo run -p example-02-bench
 
 ## Harness
 
-- **Two kinds of row.** The twenty-five benchmarks of `examples/02_bench/` (package `example-02-bench`) run one per launch, selected by `TUNGSTEN_BENCH` and `TUNGSTEN_BENCH_PRESET` and captured under `TUNGSTEN_SMOKE_FRAMES`, which pins dt to 1/60 s. The game rows run a game's own build in script mode (`D-225`) on an inline script the registry holds: setup steps, then the warm-up and the window, ending on the row's asserts; script mode pins dt too.
+- **Two kinds of row.** The twenty-six benchmarks of `examples/02_bench/` (package `example-02-bench`) run one per launch, selected by `TUNGSTEN_BENCH` and `TUNGSTEN_BENCH_PRESET` and captured under `TUNGSTEN_SMOKE_FRAMES`, which pins dt to 1/60 s. The game rows run a game's own build in script mode (`D-225`) on an inline script the registry holds: setup steps, then the warm-up and the window, ending on the row's asserts; script mode pins dt too.
 - **The bench binary.** `main.rs` resolves the configuration (`knobs.rs`: preset, then scale, then overrides, then validation) and builds the app through `bench_app`, which the counter guards build alike. `TUNGSTEN_BENCH_DESCRIBE=1` prints every benchmark's knobs and presets as JSON and `=config` the resolved configuration, before a window opens. `TUNGSTEN_OVERLAYS_ON=physics,systems,inspector` enables overlays. In an interactive run Tab relaunches the binary on the next benchmark, keeping the preset when it has it.
 - **Determinism.** Every random choice comes from `Pcg32::seeded(seed)` and dt is pinned, so one build replays one workload. No rendered text depends on wall-clock time. A capture's runs share a digest over the window's `physics:` and `bench:` lines.
 - **Assets.** `gen.rs` generates every bench texture under `bench_` IDs through a `TextureSink`: the renderer uploads them, and the counter guards' headless sink hands out the harness's handles and uploads nothing, so both register the same sprites, pages and batch keys. The bench's only asset files are `examples/02_bench/assets/manifest.json` and the `bench_heavy` shader and material it lists, which `gpu` loads after the root manifest; `boot` writes its own, seeded, under `target/bench-boot/`.
@@ -533,6 +533,24 @@ Owns two crowds crossing through one gate (8.14's first plan): `steer` mapping e
 - **Owned:** `system.steer` p50, p95 and p99, `system.neighbours` p50 and p95, `system.influence` p50 and p95, `system.navigate` p50 and `stage.update` p50/p95; its first capture is functional only (`D-226`).
 - **Guards:** `bench.agents constant`, `bench.stalled <= 120` (a crossing at least every 2 s at the pinned 60 Hz, so a gate that jams before the measured run's last 2 s fails; `the_crowd_row_stalls_with_its_gate_shut` reads it past 120 with the gate shut) and `bench.far >= 1`.
 
+## `encounters`
+
+Owns villagers meeting and a watch seeing thefts in one square (8.14's second plan): `relations` keeping the factions' table and the opinions, `perceive` the looks and each act's witnesses, `think` the minds' choices and the partner searches they read, and `neighbours` building the index those searches walk. Warm-up 120 frames. Module: `encounters.rs`.
+
+- **Field.** One map built in code at startup, a square of 32 px cells, two a character a side and 16 at the least (46 × 46 at `default`, 16 × 16 at `min`), walled round its border in a collision layer, not drawn. The camera is on the square's centre and `AiDetail` inserted.
+- **Characters.** `villagers` bodiless villagers of the faction `villagers` (tagged `bench.villager`) at 48 px a second and `guards` guards of the faction `watch` (`bench.guard`) at 64, on seeded cells inside the border, and a well for every 20 villagers (3 at the least) offering a `stroll` of 32 places. A villager sees the villagers within 160 px all round, shares what it sees with its friends within 120 px and offers a `chat` meeting and a `confront`; its mind, searching 480 px, chooses another's `chat` by distance (1 at 0 px to 0 at 320) or a well's `stroll` (0.4 to 0.2 over 1,600 px), and walks a stroll by the pattern `bench_wander` before it waits by `bench_amble`. A guard sees the villagers within 240 px and its mind chooses a thief's `confront` by `witnessed`. Every `thefts` frames a seeded villager makes a `theft` act (opinion −20, kept 30 s) on its nearest other villager. The data is staged at startup from files in the OS's temp folder.
+
+| Knob | Default | Range | Scales | Notes |
+| --- | --- | --- | --- | --- |
+| `villagers` | 500 | 2–5,000 | yes | Villagers, each meeting another to chat or strolling to a well |
+| `guards` | 20 | 0–500 | yes | Guards of the watch, each confronting a thief it saw |
+| `thefts` | 60 | 0–240 | | Frames between thefts, each a seeded villager's on its nearest neighbour; 0 for none |
+
+- **Presets:** `min` (60 villagers, 4 guards) and `default`.
+- **Counters:** `bench:` `villagers`, `meetings` (the meetings started so far, each a villager's hosting begun), `quiet` (the steps since the last start, or since the start), `witnessed` (the thefts a character other than the victim keeps a record of, read once the acts' pass has run) and `unseen` (the steps since the last), read from the frame's final state.
+- **Owned:** `system.relations` p50 and p95, `system.perceive` p50 and p95, `system.think` p50, p95 and p99, `system.neighbours` p50 and `stage.update` p50/p95; its first capture is functional only (`D-226`).
+- **Guards:** `bench.villagers constant`, `bench.quiet <= 120` (a meeting started at least every 2 s at the pinned 60 Hz) and `bench.unseen <= 240` (a theft witnessed at least every 4 s, four thefts at the default 60 frames; `the_encounters_row_goes_unseen_without_thefts` reads it past 240 with `thefts=0`).
+
 ## `e01-pit`
 
 Example 01's heaviest frame: the full ball pit under the rope bridge with six enemies awake about the player (`features/run/pit.rs`). The script: `start_run` at frame 2, `fill_pit` to 12,000 balls at 30, `wake_foes` at 630, then 180 warm-up frames (warm-up 810 in all) and 300 measured; it ends asserting the `pit` probe (`balls` = 12,000, `foes_alive` = 6, `foes_awake` ≥ 5). 1920×1080, CPU, five repeats.
@@ -676,6 +694,7 @@ Ordinary tests that pin what a frame does, so a change that adds work fails `jus
 | `volleys` | `guards_volleys` | `volleys` at `min` | the casters, the targets and the counters; each window frame the casters and targets kept and the rounds alive within the bound, and a strike in every 20 frames (one cast's interval); by the window's end a target damaged; view instances |
 | `surround` | `guards_surround` | `surround` at `min` | the attackers and the counters; each window frame the attackers kept, as many slots held as attackers up to the rings' 48, and an attacker steered since the last frame; instances = attackers and the target in view plus visible wall tiles |
 | `crowd` | `guards_crowd` | `crowd` at `min` | the agents and the counters; each window frame the agents kept and at least one far; an agent crossed by the window's first frame, another after it, and `stalled` at most 120 in every window frame; instances = agents in view plus visible wall tiles |
+| `encounters` | `guards_encounters` | `encounters` at `min` | the villagers and the counters; each window frame the villagers kept; a meeting started and a theft witnessed by the window's first frame, more of each after it, and `quiet` at most 120 and `unseen` at most 240 in every window frame; instances = villagers, guards and wells in view (the walls are not drawn) |
 | `pit` | `example-01-platformer` `guards::the_full_pit_holds_its_counts` | `start_run`, 2,000 balls, 120 settle frames, `wake_foes`, a 60-frame window | the `pit` counts (headless 01 loads no sprite assets, so its batches read 0) |
 | `play` | `example-01-platformer` `guards::the_tour_holds_its_counts` | `e01-play`'s script read from the registry and composed as the runner composes it, run from the title with the user folder off, so an entry's autosave builds its save and writes no file; its 1,200 window frames counted by `measure_script` | the script's report passes (headless 01 loads no sprite assets, so its batches read 0) |
 | `idle-screen` | `tungsten` `screens::tests::an_idle_screen_lays_out_no_root` | a `Menu` screen pushed and past its entrance, then 60 frames without input | `UiHarness::layout_totals` unchanged over the 60, with no pin file: the zero is the assertion; a focus move then lays out no root and one label's new text exactly one, so the guard sees work (redo 7.17) |

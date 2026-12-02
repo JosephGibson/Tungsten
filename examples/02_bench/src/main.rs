@@ -22,6 +22,7 @@ mod counters;
 mod crowd;
 mod cutscene;
 mod ecs;
+mod encounters;
 mod r#gen;
 mod generate;
 mod gpu;
@@ -80,6 +81,7 @@ const BENCHES: &[&Bench] = &[
     &volleys::BENCH,
     &surround::BENCH,
     &crowd::BENCH,
+    &encounters::BENCH,
 ];
 
 fn main() -> anyhow::Result<()> {
