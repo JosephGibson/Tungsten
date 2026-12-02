@@ -157,7 +157,7 @@ What is being worked on, what comes next and what waits, one line per item ([ope
 - Debug drawing of navigators' paths, flow fields and perception's cones and records (`D-322`).
 - A platform path graph over walkers' hops, drops and leaps, for a walker after a goal past its next ledge (`D-322`).
 - Handlers on adverts and inputs: a game's Rust as a consideration's input or an advert's use, where a `machine` behaviour or a `stat` input stands in (`D-325`).
-- An advert index, so a choice gathers the smart objects near it rather than scanning every one within its `search` (`D-325`).
+- An index of static smart objects, so a choice gathers those near it rather than scanning every one within its `search`; those on characters come from the neighbour index (`D-325`, `D-329`).
 - Debug drawing of minds' choices, reservations and cover points, beside the paths and cones (`D-325`).
 - Cover from bodies: sandbags and crates a cover point reads beside the grid's cells (`D-325`).
 - A resident with a mind walking out by its door to its block's room (`D-325`).
@@ -172,6 +172,12 @@ What is being worked on, what comes next and what waits, one line per item ([ope
 - `Target`'s `nearest` on the neighbour index for filters only its members pass, where it scans every tagged entity (`D-328`).
 - Contributors gated by a condition, as an advert's `when` gates it, so one `patterns` entry turns a contributor on and off where a behaviour's `pattern` step switches the whole entry (`D-328`).
 - A `side` field on `pass` for left-hand traffic, where it bears right, fixed (`D-328`).
+- Stance in ability targets, hit filters and a pattern's member bits, which read tags alone: hit filters save their form, and the bits are 64 on the workers (`D-329`).
+- Group meetings: a `meet` advert held by more than one user, a circle of talkers about a host, where a meeting is of two (`D-329`).
+- Opinion decay: an opinion easing toward zero with time, so a grudge fades without an act, where acts and actions alone move it (`D-329`).
+- A choice among a host's adverts for the player's use, which takes the first with room whose host agrees (`D-329`).
+- News past one telling: a told record told on with its weight falling, so word of a theft crosses a town, where a record is told once (`D-329`).
+- One `first_tagged` in the kit: `ai/agent.rs`'s copy repeats `foundation/tags.rs`'s private one (`D-329`).
 - Phase 9, Release: benchmarks with budgets, performance, the stability policy, quality, docs and platforms, tests, release candidates, 1.0.
 - cargo-mutants and cargo-insta tried on one kit module (`ai/cover.rs`), which 8.15's spend line shed (`D-326`): a tool kept only for a gap it finds, each gap a line for 8.10.
 - Harder evaluation tasks for tungsten-decision, tungsten-perf, tungsten-release and tungsten-wgpu, which gained nothing over a no-skill baseline on 8.15's tasks (`D-326`, `perf-runs/815-health/skills/`): kept until a task shows a gain or a cost.
