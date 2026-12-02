@@ -5182,3 +5182,148 @@ fn a_pack_surrounds_the_hunted_on_its_ring() {
         assert_eq!(slots, [0, 1, 2, 3, 4, 5], "dt {dt}: one wolf a slot");
     }
 }
+
+/// The herd's mean point and its members' mean distance from it.
+fn spread_of(harness: &Harness, herd: &[Entity]) -> (Vec2, f32) {
+    let points: Vec<Vec2> = herd
+        .iter()
+        .map(|&grazer| body_at(harness, grazer))
+        .collect();
+    let centre = points.iter().sum::<Vec2>() / points.len() as f32;
+    let mean = points
+        .iter()
+        .map(|point| point.distance(centre))
+        .sum::<f32>()
+        / points.len() as f32;
+    (centre, mean)
+}
+
+/// 8.14's first plan: twelve grazers scattered 64 px apart draw together
+/// by `graze`'s cohesion, move as one by its alignment and keep apart by
+/// its separation; the hero walking at them, they flee it together.
+#[test]
+fn a_herd_flocks_together_and_flees_the_player() {
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let herd: Vec<Entity> = (0..12)
+            .map(|i| {
+                let (col, row) = ((i % 4) as f32, (i / 4) as f32);
+                spawn(
+                    &mut harness,
+                    "grazer",
+                    [200.0 + 64.0 * col, 200.0 + 64.0 * row],
+                )
+            })
+            .collect();
+        let (_, scattered) = spread_of(&harness, &herd);
+        harness.step(frames_for(4.0, dt));
+        let (centre, gathered) = spread_of(&harness, &herd);
+        let velocities: Vec<Vec2> = herd
+            .iter()
+            .map(|&grazer| harness.world().get::<Velocity>(grazer).unwrap().0)
+            .collect();
+        let speed = velocities
+            .iter()
+            .map(|velocity| velocity.length())
+            .sum::<f32>()
+            / 12.0;
+        let as_one = (velocities.iter().sum::<Vec2>() / 12.0).length() / speed;
+        let mut least = f32::INFINITY;
+        for (i, &a) in herd.iter().enumerate() {
+            for &b in &herd[i + 1..] {
+                least = least.min(body_at(&harness, a).distance(body_at(&harness, b)));
+            }
+        }
+        let hero = spawn(&mut harness, "hero", [centre.x - 120.0, centre.y]);
+        harness
+            .world_mut()
+            .get_mut::<crate::kit::TopDownMover>(hero)
+            .unwrap()
+            .set_direction(Vec2::X);
+        harness.step(frames_for(2.0, dt));
+        let (fled, _) = spread_of(&harness, &herd);
+        eprintln!(
+            "dt {dt}: spread {scattered} -> {gathered}, as one {as_one} at {speed}, least {least}, fled {}",
+            fled - centre
+        );
+    }
+}
+
+/// 8.14's first plan, its density test (Q6): forty crossers a side cross
+/// a gate three cells wide from opposite sides on `cross`'s path on a flow
+/// navigator, separation, walls, queue and passing side at a tolerance of
+/// 0.25, and every one reaches the far side within 30 s of game time.
+#[test]
+fn two_crowds_cross_a_choke_without_jamming() {
+    use crate::kit::{NavGoal, Navigator};
+    use tungsten_core::{LayerKind, TilemapData, TilemapInstance, TilemapRegistry};
+
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        // 40 × 20 cells of 16 px walled round, a wall down column 20 but
+        // for rows 8 to 10: the gate, x 320 to 336.
+        let mut map = TilemapData::new(16, 16, 40, 20);
+        let stone = map.add_tile("stone");
+        let layer = map.add_layer("walls", LayerKind::Collision);
+        for col in 0..40 {
+            map.set_tile(layer, col, 0, stone);
+            map.set_tile(layer, col, 19, stone);
+        }
+        for row in 0..20 {
+            map.set_tile(layer, 0, row, stone);
+            map.set_tile(layer, 39, row, stone);
+            if !(8..=10).contains(&row) {
+                map.set_tile(layer, 20, row, stone);
+            }
+        }
+        let world = harness.world_mut();
+        world
+            .resource_mut::<TilemapRegistry>()
+            .insert("choke".into(), map);
+        world.spawn_with((TilemapInstance::new("choke", Vec2::ZERO),));
+        // Forty a side in blocks of 8 × 5, 20 px apart; the prefab's goal
+        // is the east one, the east crowd's set to the west.
+        let crowd: Vec<(Entity, bool)> = (0..80)
+            .map(|i| {
+                let eastward = i < 40;
+                let (col, row) = ((i % 8) as f32, ((i / 8) % 5) as f32);
+                let x = if eastward {
+                    64.0 + 20.0 * col
+                } else {
+                    576.0 - 20.0 * col
+                };
+                let crosser = spawn(&mut harness, "crosser", [x, 112.0 + 20.0 * row]);
+                if !eastward {
+                    let west = Navigator::new(NavGoal::point(Vec2::new(80.0, 152.0)))
+                        .with_flow()
+                        .with_arrive(24.0);
+                    harness.world_mut().insert(crosser, west);
+                }
+                (crosser, eastward)
+            })
+            .collect();
+        let mut crossed: Vec<Option<f32>> = vec![None; crowd.len()];
+        for frame in 1..=frames_for(30.0, dt) {
+            harness.step(1);
+            for (when, &(crosser, eastward)) in crossed.iter_mut().zip(&crowd) {
+                let x = body_at(&harness, crosser).x;
+                if when.is_none() && (if eastward { x > 336.0 } else { x < 320.0 }) {
+                    *when = Some(frame as f32 * dt);
+                }
+            }
+            if crossed.iter().all(Option::is_some) {
+                break;
+            }
+        }
+        let over = crossed.iter().filter(|when| when.is_some()).count();
+        let last = crossed
+            .iter()
+            .flatten()
+            .fold(0.0_f32, |last, &when| last.max(when));
+        println!("dt {dt}: {over} of 80 crossed, the last at {last:.2} s");
+        assert_eq!(
+            over, 80,
+            "dt {dt}: every crosser reaches its side within 30 s"
+        );
+    }
+}

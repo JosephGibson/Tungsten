@@ -191,6 +191,9 @@
     },
     "outrider": {
       "path": "prefabs/outrider.json"
+    },
+    "queuer": {
+      "path": "prefabs/queuer.json"
     }
   },
   "data": {
@@ -238,6 +241,9 @@
       },
       "outride": {
         "path": "data/patterns/outride.json"
+      },
+      "queue_in": {
+        "path": "data/patterns/queue_in.json"
       }
     },
     "abilities": {

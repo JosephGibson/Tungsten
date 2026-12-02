@@ -3,7 +3,7 @@
 //! Pure functions over plain data with no World, so `steer` maps them on
 //! the workers and `explain_steer` reads the same ones.
 
-use std::f32::consts::{PI, TAU};
+use std::f32::consts::{FRAC_1_SQRT_2, PI, TAU};
 
 use glam::Vec2;
 
@@ -115,6 +115,24 @@ impl ContextMap {
             }
         }
     }
+
+    /// The direction of its summed interest, Σ interestᵢ × directionᵢ over
+    /// `units`, its first `n`: what it wants. `None` when that sum's length
+    /// is within 1e-4 of the interest it sums, as opposed lobes cancel to a
+    /// rounding's length.
+    pub(crate) fn wanted(&self, units: &[Vec2]) -> Option<Vec2> {
+        let (sum, total) = self.interest[..self.n]
+            .iter()
+            .zip(units)
+            .fold((Vec2::ZERO, 0.0_f32), |(sum, total), (&interest, &unit)| {
+                (sum + unit * interest, total + interest)
+            });
+        if sum.length() > total * 1.0e-4 {
+            sum.try_normalize()
+        } else {
+            None
+        }
+    }
 }
 
 /// What a map chose.
@@ -127,7 +145,7 @@ pub(crate) struct Choice {
     /// The heading chosen, a unit vector; zero when it stands.
     pub(crate) heading: Vec2,
     /// The winner's own interest, at most 1, times 1 − its danger, times
-    /// the queue's factor: 0 to 1.
+    /// the queue's factor once [`queued`](Self::queued): 0 to 1.
     pub(crate) speed: f32,
 }
 
@@ -135,6 +153,14 @@ impl Choice {
     /// The movement it writes: heading × speed.
     pub(crate) fn movement(&self) -> Vec2 {
         self.heading * self.speed
+    }
+
+    /// Its speed times the queue's `factor` (0 to 1), which reads the
+    /// heading chosen.
+    #[must_use]
+    pub(crate) fn queued(mut self, factor: f32) -> Self {
+        self.speed = (self.speed * factor.clamp(0.0, 1.0)).max(0.0);
+        self
     }
 }
 
@@ -154,20 +180,21 @@ fn nearest(units: &[Vec2], n: usize, heading: Vec2) -> Option<usize> {
 }
 
 /// The choice (§2.5): a direction whose danger exceeds the lowest by more
-/// than `tolerance` masked; with no unmasked direction's own interest
-/// above 0, a stand; else the unmasked direction of greatest interest,
+/// than `tolerance` masked; the unmasked direction of greatest interest,
 /// ties to the lower index, the one nearest `last` counted with `inertia`
-/// for the choice alone when its own interest is above 0. A parabola
-/// through the winner's and its unmasked neighbours' own interest turns
-/// the heading by at most half a direction; `queue` (0 to 1) scales the
-/// speed.
+/// for the choice alone when its own interest is above 0. With no
+/// unmasked direction's own interest above 0, the direction of least
+/// danger among those whose own interest is above 0 and danger below 1,
+/// ties to the greater interest and then the lower index (§2.6's
+/// fallback); with none, a stand. A parabola through the winner's and its unmasked neighbours' own
+/// interest turns the heading by at most half a direction; the queue scales
+/// the speed after ([`Choice::queued`]).
 pub(crate) fn choose(
     map: &ContextMap,
     units: &[Vec2],
     tolerance: f32,
     inertia: f32,
     last: Option<Vec2>,
-    queue: f32,
 ) -> Choice {
     let n = map.n;
     let lowest = map.danger[..n]
@@ -193,6 +220,24 @@ pub(crate) fn choose(
             winner = Some((i, score));
         }
     }
+    let winner = winner.or_else(|| {
+        // The mask leaves no direction with interest: the direction with
+        // interest of least danger, ties to the greater interest, then the
+        // lower index; one at danger 1 moves nothing, so it stands.
+        let mut best: Option<(usize, f32, f32)> = None;
+        for i in 0..n {
+            let (own, danger) = (map.interest[i], map.danger[i]);
+            if own > 0.0
+                && danger < 1.0
+                && best.is_none_or(|(_, least, most)| {
+                    danger < least || (danger == least && own > most)
+                })
+            {
+                best = Some((i, danger, own));
+            }
+        }
+        best.map(|(i, _, own)| (i, own))
+    });
     let Some((w, _)) = winner else {
         return Choice {
             winner: None,
@@ -211,7 +256,7 @@ pub(crate) fn choose(
     };
     let angle = TAU * (w as f32 + offset) / n as f32;
     let heading = Vec2::new(angle.cos(), angle.sin());
-    let speed = (centre.min(1.0) * (1.0 - map.danger[w]) * queue.clamp(0.0, 1.0)).max(0.0);
+    let speed = (centre.min(1.0) * (1.0 - map.danger[w])).max(0.0);
     Choice {
         winner: Some(w),
         masked,
@@ -575,6 +620,76 @@ pub(crate) fn influence(
             *danger = past.min(1.0);
         }
     }
+}
+
+/// `alignment`: interest along `mean`, the mean velocity of the neighbours
+/// it reads, its strength that mean's length over the holder's `speed`
+/// (its mover's last, read as at least 1 px/s), at most 1: a standing
+/// holder takes a moving herd's whole, and a mean that cancels to a
+/// rounding's length nothing.
+pub(crate) fn align(writes: &mut Writes, units: &[Vec2], mean: Vec2, speed: f32) {
+    let length = mean.length();
+    if !(length > 0.0 && length.is_finite()) {
+        return;
+    }
+    let strength = (length / speed.max(1.0)).min(1.0);
+    writes.lobe(units, mean / length, strength);
+}
+
+/// `cohesion`: interest toward `mean`, the mean centre of the neighbours
+/// it reads, its strength the distance to it over `radius`, at most 1.
+pub(crate) fn cohere(writes: &mut Writes, units: &[Vec2], centre: Vec2, mean: Vec2, radius: f32) {
+    if let Some((unit, distance)) = toward(centre, mean) {
+        writes.lobe(units, unit, (distance / radius).min(1.0));
+    }
+}
+
+/// `queue`'s factor from one neighbour `ahead` of the holder (its centre
+/// less the holder's): within 45° of `heading` and its gap (the distance
+/// less `radii`, both radii) under `gap`, max(0, its gap / `gap`); else 1.
+/// Whatever its speed: one pulling away opens the gap and the cut fades
+/// with it, and one coming on is held off for `pass` or separation to turn
+/// aside.
+pub(crate) fn queue_factor(heading: Vec2, ahead: Vec2, radii: f32, gap: f32) -> f32 {
+    let distance = ahead.length();
+    if !(distance > 0.0 && distance.is_finite()) || ahead.dot(heading) < distance * FRAC_1_SQRT_2 {
+        return 1.0;
+    }
+    let between = distance - radii;
+    if between >= gap {
+        return 1.0;
+    }
+    (between / gap).max(0.0)
+}
+
+/// `pass`'s strength from one neighbour `ahead` of the holder (its centre
+/// less the holder's): ahead of `reference` (the cosine of its bearing
+/// above 0) and coming against it (its `velocity` along `reference` below
+/// 0), its gap (the distance less `radii`, both radii) under `reach`:
+/// (1 − gap / `reach`) × that cosine; else 0.
+pub(crate) fn pass_strength(
+    reference: Vec2,
+    ahead: Vec2,
+    radii: f32,
+    velocity: Vec2,
+    reach: f32,
+) -> f32 {
+    let distance = ahead.length();
+    if !(distance > 0.0 && distance.is_finite()) || velocity.dot(reference) >= 0.0 {
+        return 0.0;
+    }
+    let bearing = ahead.dot(reference) / distance;
+    let gap = (distance - radii).max(0.0);
+    if bearing <= 0.0 || gap >= reach {
+        return 0.0;
+    }
+    (1.0 - gap / reach) * bearing
+}
+
+/// `unit` turned 90° to the right on a y-down screen: east's right is
+/// south.
+pub(crate) fn right_of(unit: Vec2) -> Vec2 {
+    Vec2::new(-unit.y, unit.x)
 }
 
 /// A smooth step from 0 to 1 over `t` in 0 to 1.

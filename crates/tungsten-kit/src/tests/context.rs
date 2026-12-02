@@ -120,9 +120,9 @@ fn interest_sums_over_contributors_and_names_the_largest() {
 fn the_mask_keeps_directions_within_its_tolerance_of_the_lowest() {
     let units = directions(4);
     let map = map_of(4, &[1.0; 4], &[0.1, 0.14, 0.2, 0.1]);
-    let choice = choose(&map, &units[..4], 0.05, 0.0, None, 1.0);
+    let choice = choose(&map, &units[..4], 0.05, 0.0, None);
     assert_eq!(choice.masked, 0b0100);
-    let tight = choose(&map, &units[..4], 0.0, 0.0, None, 1.0);
+    let tight = choose(&map, &units[..4], 0.0, 0.0, None);
     assert_eq!(tight.masked, 0b0110);
 }
 
@@ -130,7 +130,7 @@ fn the_mask_keeps_directions_within_its_tolerance_of_the_lowest() {
 fn a_masked_direction_never_wins_whatever_its_interest() {
     let units = directions(4);
     let map = map_of(4, &[0.2, 5.0, 0.3, 0.0], &[0.0, 0.9, 0.0, 0.0]);
-    let choice = choose(&map, &units[..4], 0.05, 0.0, None, 1.0);
+    let choice = choose(&map, &units[..4], 0.05, 0.0, None);
     assert_eq!(choice.masked, 0b0010);
     assert_eq!(choice.winner, Some(2));
 }
@@ -139,11 +139,8 @@ fn a_masked_direction_never_wins_whatever_its_interest() {
 fn inertia_chooses_but_never_speeds() {
     let units = directions(8);
     let map = map_of(8, &[0.5, 0.0, 0.0, 0.0, 0.52], &[]);
-    assert_eq!(
-        choose(&map, &units[..8], 0.05, 0.1, None, 1.0).winner,
-        Some(4)
-    );
-    let kept = choose(&map, &units[..8], 0.05, 0.1, Some(Vec2::new(3.0, 0.2)), 1.0);
+    assert_eq!(choose(&map, &units[..8], 0.05, 0.1, None).winner, Some(4));
+    let kept = choose(&map, &units[..8], 0.05, 0.1, Some(Vec2::new(3.0, 0.2)));
     assert_eq!(kept.winner, Some(0), "the last heading's direction kept");
     assert!(
         close(kept.speed, 0.5),
@@ -156,7 +153,7 @@ fn inertia_chooses_but_never_speeds() {
 fn inertia_never_revives_a_direction_without_interest() {
     let units = directions(8);
     let map = map_of(8, &[0.0, 0.0, 0.3], &[]);
-    let choice = choose(&map, &units[..8], 0.05, 10.0, Some(Vec2::X), 1.0);
+    let choice = choose(&map, &units[..8], 0.05, 10.0, Some(Vec2::X));
     assert_eq!(choice.winner, Some(2));
 }
 
@@ -164,7 +161,7 @@ fn inertia_never_revives_a_direction_without_interest() {
 fn a_holder_stands_once_interest_is_gone_with_a_last_heading_set() {
     let units = directions(8);
     let gone = map_of(8, &[], &[0.3; 8]);
-    let choice = choose(&gone, &units[..8], 0.05, 1.0, Some(Vec2::Y), 1.0);
+    let choice = choose(&gone, &units[..8], 0.05, 1.0, Some(Vec2::Y));
     assert_eq!(
         choice,
         Choice {
@@ -176,40 +173,80 @@ fn a_holder_stands_once_interest_is_gone_with_a_last_heading_set() {
     );
     assert_eq!(choice.movement(), Vec2::ZERO);
     let walled = map_of(8, &[0.0, 0.0, 1.0], &[0.0, 0.0, 1.0]);
-    let choice = choose(&walled, &units[..8], 0.05, 1.0, Some(Vec2::Y), 1.0);
-    assert_eq!(choice.winner, None, "interest only where it is masked");
+    let choice = choose(&walled, &units[..8], 0.05, 1.0, Some(Vec2::Y));
+    assert_eq!(
+        choice.winner, None,
+        "interest only where the danger is 1: the fallback moves nothing"
+    );
     assert_eq!(choice.masked, 0b100);
+    let crowded = map_of(8, &[0.0, 0.0, 1.0], &[0.0, 0.0, 0.6]);
+    let choice = choose(&crowded, &units[..8], 0.05, 1.0, Some(Vec2::Y));
+    assert_eq!(choice.winner, Some(2), "under 1 the fallback takes it");
+    assert!(close(choice.speed, 0.4), "{}", choice.speed);
+}
+
+#[test]
+fn with_no_open_direction_of_interest_the_least_dangerous_of_interest_wins() {
+    // East's lobe over four directions; west alone open, with no interest.
+    let units = directions(4);
+    let map = map_of(4, &[1.0, 0.5, 0.0, 0.5], &[0.6, 0.3, 0.0, 0.4]);
+    let choice = choose(&map, &units[..4], 0.05, 0.0, None);
+    assert_eq!(choice.masked, 0b1011);
+    assert_eq!(choice.winner, Some(1), "south: interest, the least danger");
+    assert!(
+        choice.heading.abs_diff_eq(Vec2::Y, EPS),
+        "{}",
+        choice.heading
+    );
+    assert!(close(choice.speed, 0.5 * (1.0 - 0.3)), "{}", choice.speed);
+    let tied = map_of(4, &[1.0, 0.5, 0.0, 0.6], &[0.6, 0.3, 0.0, 0.3]);
+    assert_eq!(
+        choose(&tied, &units[..4], 0.05, 0.0, None).winner,
+        Some(3),
+        "equal danger: the greater interest"
+    );
+    let level = map_of(4, &[1.0, 0.5, 0.0, 0.5], &[0.6, 0.3, 0.0, 0.3]);
+    assert_eq!(
+        choose(&level, &units[..4], 0.05, 0.0, None).winner,
+        Some(1),
+        "equal both: the lower index"
+    );
+    let kept = choose(&map, &units[..4], 0.05, 1.0, Some(-Vec2::X));
+    assert_eq!(kept.winner, Some(1), "inertia never revives the open west");
+    let gone = map_of(4, &[], &[0.9, 0.2, 0.0, 0.5]);
+    assert_eq!(
+        choose(&gone, &units[..4], 0.05, 1.0, Some(Vec2::X)).winner,
+        None,
+        "no interest anywhere: a stand"
+    );
 }
 
 #[test]
 fn ties_go_to_the_lower_index() {
     let units = directions(8);
     let map = map_of(8, &[0.0, 0.0, 0.0, 0.6, 0.0, 0.6], &[]);
-    assert_eq!(
-        choose(&map, &units[..8], 0.05, 0.0, None, 1.0).winner,
-        Some(3)
-    );
+    assert_eq!(choose(&map, &units[..8], 0.05, 0.0, None).winner, Some(3));
 }
 
 #[test]
 fn the_parabola_turns_the_heading_at_most_half_a_direction() {
     let units = directions(8);
     let leaning = map_of(8, &[0.0, 1.0, 0.9], &[]);
-    let choice = choose(&leaning, &units[..8], 0.05, 0.0, None, 1.0);
+    let choice = choose(&leaning, &units[..8], 0.05, 0.0, None);
     assert_eq!(choice.winner, Some(1));
     assert!(close(turned(choice.heading, 8) - 1.0, 0.9 / 2.2));
     // Inertia keeps a winner its neighbour beats: the turn stops at half.
     let beaten = map_of(8, &[0.0, 0.5, 0.55], &[]);
     let last = direction(1, 8);
-    let choice = choose(&beaten, &units[..8], 0.05, 0.1, Some(last), 1.0);
+    let choice = choose(&beaten, &units[..8], 0.05, 0.1, Some(last));
     assert_eq!(choice.winner, Some(1));
     assert!(close(turned(choice.heading, 8), 1.5));
     // A masked neighbour counts as none, and a flat map turns nothing.
     let masked = map_of(8, &[0.0, 1.0, 0.9], &[0.0, 0.0, 0.9]);
-    let choice = choose(&masked, &units[..8], 0.05, 0.0, None, 1.0);
+    let choice = choose(&masked, &units[..8], 0.05, 0.0, None);
     assert!(choice.heading.abs_diff_eq(last, EPS));
     let flat = map_of(8, &[0.5; 8], &[]);
-    let choice = choose(&flat, &units[..8], 0.05, 0.0, None, 1.0);
+    let choice = choose(&flat, &units[..8], 0.05, 0.0, None);
     assert_eq!((choice.winner, choice.heading), (Some(0), Vec2::X));
 }
 
@@ -217,12 +254,12 @@ fn the_parabola_turns_the_heading_at_most_half_a_direction() {
 fn a_speed_is_never_negative_and_never_past_one() {
     let units = directions(4);
     let map = map_of(4, &[3.0], &[0.4; 4]);
-    let fast = choose(&map, &units[..4], 0.05, 0.0, None, 2.0);
+    let fast = choose(&map, &units[..4], 0.05, 0.0, None).queued(2.0);
     assert!(close(fast.speed, 0.6), "min(3, 1) × (1 − 0.4) × min(2, 1)");
-    let queued = choose(&map, &units[..4], 0.05, 0.0, None, -1.0);
+    let queued = choose(&map, &units[..4], 0.05, 0.0, None).queued(-1.0);
     assert_eq!(queued.speed, 0.0);
     let deadly = map_of(4, &[1.0], &[1.0; 4]);
-    let choice = choose(&deadly, &units[..4], 0.05, 0.0, None, 1.0);
+    let choice = choose(&deadly, &units[..4], 0.05, 0.0, None);
     assert_eq!((choice.winner, choice.speed), (Some(0), 0.0));
     assert!(!choice.speed.is_sign_negative());
 }
@@ -510,6 +547,85 @@ fn separation_rises_as_the_gap_closes_and_stops_at_one() {
 }
 
 #[test]
+fn alignment_leans_along_the_mean_velocity_at_its_length_over_the_speed() {
+    let units = directions(8);
+    let aligned = |mean: Vec2, speed: f32| {
+        let mut writes = Writes::default();
+        align(&mut writes, &units[..8], mean, speed);
+        writes
+    };
+    let half = aligned(Vec2::new(60.0, 0.0), 120.0);
+    assert!(
+        same(&half, &lobe_of(&units[..8], Vec2::X, 0.5)),
+        "60 over 120"
+    );
+    let whole = aligned(Vec2::new(0.0, 30.0), 0.0);
+    assert!(
+        same(&whole, &lobe_of(&units[..8], Vec2::Y, 1.0)),
+        "a standing holder takes it whole"
+    );
+    assert!(
+        same(
+            &aligned(Vec2::new(200.0, 0.0), 120.0),
+            &lobe_of(&units[..8], Vec2::X, 1.0)
+        ),
+        "at most 1"
+    );
+    assert!(
+        same(&aligned(Vec2::ZERO, 120.0), &Writes::default()),
+        "none moving"
+    );
+    assert!(
+        same(&aligned(Vec2::new(1.0e-5, 0.0), 0.0), &Writes::default()),
+        "a mean cancelled to a rounding's length, standing: next to nothing"
+    );
+    assert!(
+        same(
+            &aligned(Vec2::new(0.0, 0.5), 0.0),
+            &lobe_of(&units[..8], Vec2::Y, 0.5)
+        ),
+        "a standing holder's speed read as 1 px/s"
+    );
+}
+
+#[test]
+fn cohesion_draws_toward_the_mean_centre_by_its_distance_over_the_radius() {
+    let units = directions(8);
+    let drawn = |mean: Vec2| {
+        let mut writes = Writes::default();
+        cohere(&mut writes, &units[..8], Vec2::ZERO, mean, 96.0);
+        writes
+    };
+    assert!(same(
+        &drawn(Vec2::new(48.0, 0.0)),
+        &lobe_of(&units[..8], Vec2::X, 0.5)
+    ));
+    assert!(
+        same(
+            &drawn(Vec2::new(0.0, -200.0)),
+            &lobe_of(&units[..8], -Vec2::Y, 1.0)
+        ),
+        "at most 1"
+    );
+    assert!(same(&drawn(Vec2::ZERO), &Writes::default()), "on it");
+}
+
+#[test]
+fn a_queue_cuts_behind_a_neighbour_ahead_within_forty_five_degrees() {
+    // Heading east; radii 12, so a centre 20 px ahead is a gap of 8, half
+    // the gap of 16. Its speed is not read: one pulling away opens the gap.
+    let factor = |ahead: Vec2| queue_factor(Vec2::X, ahead, 12.0, 16.0);
+    assert!(close(factor(Vec2::new(20.0, 0.0)), 0.5));
+    let at = |degrees: f32| Vec2::from_angle(degrees.to_radians()) * 20.0;
+    assert!(factor(at(44.0)) < 1.0, "inside 45°");
+    assert_eq!(factor(at(46.0)), 1.0, "outside 45°");
+    assert_eq!(factor(Vec2::new(28.0, 0.0)), 1.0, "a gap of `gap`");
+    assert_eq!(factor(Vec2::new(10.0, 0.0)), 0.0, "overlapping");
+    assert_eq!(factor(Vec2::ZERO), 1.0, "on it, no way ahead");
+    assert_eq!(factor(Vec2::new(-20.0, 0.0)), 1.0, "behind");
+}
+
+#[test]
 fn walls_read_the_first_blocked_cell_past_the_start() {
     let units = directions(4);
     let mut blocked = vec![0_u8; 8 * 3];
@@ -586,7 +702,7 @@ fn a_holder_deep_in_a_large_box_leaves_by_the_shortest_way_at_its_pace() {
     let mut map = ContextMap::new(4);
     map.add(0, 1.0, &writes);
     map.interest[..4].fill(1.0);
-    let choice = choose(&map, &units[..4], 0.05, 0.0, None, 1.0);
+    let choice = choose(&map, &units[..4], 0.05, 0.0, None);
     assert_eq!(choice.winner, Some(0));
     assert_eq!(choice.speed, 1.0, "at its pace: {choice:?}");
 }
@@ -597,4 +713,65 @@ fn ease_is_a_smooth_step_held_in_its_range() {
     assert!(close(ease(0.5), 0.5));
     assert_eq!((ease(-1.0), ease(2.0)), (0.0, 1.0));
     assert!(ease(0.25) < 0.25 && ease(0.75) > 0.75);
+}
+
+#[test]
+fn pass_reads_a_neighbour_ahead_coming_against_its_reference() {
+    // Reference east; radii 12, so a centre 24 px ahead is a gap of 12 in a
+    // reach of 48.
+    let strength =
+        |ahead: Vec2, velocity: Vec2| pass_strength(Vec2::X, ahead, 12.0, velocity, 48.0);
+    let against = Vec2::new(-60.0, 0.0);
+    assert!(close(strength(Vec2::new(24.0, 0.0), against), 0.75));
+    let at = |degrees: f32| Vec2::from_angle(degrees.to_radians()) * 24.0;
+    assert!(
+        close(strength(at(60.0), against), 0.75 * 0.5),
+        "its bearing's cosine"
+    );
+    assert_eq!(strength(at(90.0), against), 0.0, "abreast");
+    assert_eq!(strength(Vec2::new(-24.0, 0.0), against), 0.0, "behind");
+    assert_eq!(strength(Vec2::new(24.0, 0.0), Vec2::ZERO), 0.0, "standing");
+    assert_eq!(
+        strength(Vec2::new(24.0, 0.0), Vec2::new(60.0, 0.0)),
+        0.0,
+        "going its way"
+    );
+    assert!(
+        strength(Vec2::new(24.0, 0.0), Vec2::new(-1.0, 50.0)) > 0.0,
+        "any part against it"
+    );
+    assert_eq!(
+        strength(Vec2::new(60.0, 0.0), against),
+        0.0,
+        "a gap of `reach`"
+    );
+    assert!(
+        close(strength(Vec2::new(6.0, 0.0), against), 1.0),
+        "overlapping"
+    );
+    assert_eq!(strength(Vec2::ZERO, against), 0.0, "on it");
+}
+
+#[test]
+fn pass_turns_what_the_map_wants_to_the_right_on_a_y_down_screen() {
+    assert!(
+        right_of(Vec2::X).abs_diff_eq(Vec2::Y, EPS),
+        "east's right is south"
+    );
+    assert!(
+        right_of(-Vec2::Y).abs_diff_eq(Vec2::X, EPS),
+        "north's right is east"
+    );
+    let units = directions(16);
+    let mut map = ContextMap::new(16);
+    assert_eq!(map.wanted(&units[..16]), None, "no interest, no reference");
+    let toward = Vec2::new(3.0, -1.0).normalize();
+    map.add(0, 1.0, &lobe_of(&units[..16], toward, 0.8));
+    let wanted = map.wanted(&units[..16]).unwrap();
+    assert!(
+        wanted.abs_diff_eq(toward, EPS),
+        "a lobe's own direction: {wanted}"
+    );
+    map.add(1, 1.0, &lobe_of(&units[..16], -toward, 0.8));
+    assert_eq!(map.wanted(&units[..16]), None, "two opposed lobes cancel");
 }

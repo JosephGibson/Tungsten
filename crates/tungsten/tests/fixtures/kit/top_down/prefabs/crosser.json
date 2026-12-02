@@ -1,0 +1,33 @@
+{
+  "tag": "crosser",
+  "components": {
+    "rigid_body": {
+      "kind": "kinematic",
+      "shape": {
+        "kind": "aabb",
+        "half_extents": [
+          6,
+          6
+        ]
+      }
+    },
+    "top_down_mover": {
+      "speed": 80
+    },
+    "navigator": {
+      "goals": [
+        {
+          "point": [
+            560,
+            152
+          ]
+        }
+      ],
+      "mode": "flow",
+      "arrive": 24
+    },
+    "pattern": {
+      "pattern": "cross"
+    }
+  }
+}

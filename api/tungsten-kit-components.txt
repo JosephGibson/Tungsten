@@ -603,6 +603,11 @@ shape affix_weight: An affix's weight for bases carrying a tag.
   field tag: tag — the base tag; the load checks it
   field weight: f32 (>= 0) — its weight; 0 leaves the affix out of such bases
   sample: { "tag": "item.wand", "weight": 1000 }
+shape alignment_contributor: `alignment`: interest along the mean velocity of the neighbours passing `with` within `radius`, its strength that mean's length over the holder's speed, at most 1.
+  field with: tag filter = null — the neighbours it aligns with; every one without it
+  field radius: f32 (> 0) = 64.0 — px it reads neighbours within
+  field weight: f32 (>= 0, <= 8) = 1.0 — its writes' weight; danger stops at 1 after it
+  sample: {}
 shape apply_output: A status applied, with a damage-over-time rate and lines.
   field status: effects ID or entry — the status; the load checks it
   field dot: f32 (>= 0) = null — its damage over time a second: this times the hit's base, the drawn amount before the factors times the `delivery.dot` sums and the status effect
@@ -737,6 +742,11 @@ shape clip_rule: A clip shown over the motion state's while the entity's tags pa
   field motion: one of idle | move | rise | fall = null — the motion state it needs
   field clip: an animation ID; { left, right, up, down } of animation IDs by facing, `right` flipped when `left` is left out, or by the aim with `side: aim`, a one-shot keeping its first frame's aim; or { aim: [..] }, two or more drawn facing right from straight down to straight up; or { aim: { right, left, from } }, a strip a side whose frame nearest the aim holds, from straight down or with `from: up` from straight up, `right` flipped when `left` is left out — what it shows; the load checks each ID
   sample: { "motion": "move", "clip": "hero_run" }
+shape cohesion_contributor: `cohesion`: interest toward the mean centre of the neighbours passing `with` within `radius`, its strength the distance to it over `radius`.
+  field with: tag filter = null — the neighbours it keeps with; every one without it
+  field radius: f32 (> 0) = 96.0 — px it reads neighbours within
+  field weight: f32 (>= 0, <= 8) = 1.0 — its writes' weight; danger stops at 1 after it
+  sample: {}
 shape condition: A test of the World: one form, no expressions; a target absent or dead holds none.
   exactly one of its fields
   field flag: shape flag_condition — the target has the flag; a name alone reads as `{ "name": .. }`
@@ -798,6 +808,10 @@ shape contributor: One contributor of a pattern: exactly one of its forms, each 
   field strafe: shape strafe_contributor — interest along a tangent about a target, drawn each `switch`
   field follow: shape follow_contributor — interest toward the point `distance` behind a target
   field separation: shape separation_contributor — danger toward each neighbour closer than `radius`
+  field alignment: shape alignment_contributor — interest along the mean velocity of its neighbours within `radius`
+  field cohesion: shape cohesion_contributor — interest toward the mean centre of its neighbours within `radius`
+  field queue: shape queue_contributor — its speed cut behind a neighbour ahead closer than `gap`
+  field pass: shape pass_contributor — interest to the right of what its other contributors want while a neighbour ahead within `reach` comes against it
   field walls: shape walls_contributor — danger toward the blocked cells of its grid within `reach`
   field hazards: shape hazards_contributor — danger toward the cells whose statuses pass `with` within `reach`
   field areas: shape areas_contributor — danger toward the colliders whose tags pass `with` within `reach`
@@ -1329,6 +1343,11 @@ shape offers: What a level up offers: distinct entries drawn by weight without r
   field count: u32 (>= 1) — how many entries a level up draws; every one when there are no more
   field entries: list of shape offer = [] — what a draw may give, each by its weight over the rest
   sample: { "count": 1 }
+shape pass_contributor: `pass`: interest in a lobe to the right (y down) of its reference, the direction of the other contributors' summed interest, as strong as the strongest of the neighbours passing `with` ahead of the reference and coming against it, each 1 − gap / `reach` times the cosine of its bearing.
+  field with: tag filter = null — the neighbours it passes; every one without it
+  field reach: f32 (> 0) = 48.0 — px past both radii it reads oncoming neighbours within
+  field weight: f32 (>= 0, <= 8) = 1.0 — its writes' weight; danger stops at 1 after it
+  sample: {}
 shape path_contributor: `path`: its weight alone.
   field weight: f32 (>= 0, <= 8) = 1.0 — its writes' weight; danger stops at 1 after it
   sample: {}
@@ -1423,6 +1442,11 @@ shape quest_stage: A stage: completed once its objectives all hold, then its `ne
   field next: text = null — the stage after it; none: the quest is done
   field rewards: list of shape cue_action = [] — run on the holder, with no other, as the stage completes; no `ability`, `loop`, `stop`, `label` or `target: other`
   sample: { "journal": "Light it." }
+shape queue_contributor: `queue`: a neighbour passing `with` within 45° of the heading and closer than `gap` past both radii cuts the speed to its gap over `gap`, whatever its own speed; the weight scales the cut.
+  field with: tag filter = null — the neighbours it queues behind; every one without it
+  field gap: f32 (> 0) = 16.0 — px it keeps behind the one ahead
+  field weight: f32 (>= 0, <= 8) = 1.0 — its writes' weight; danger stops at 1 after it
+  sample: {}
 shape remembered_goal: A navigator's goal in its perception's memory: the freshest record younger than `within`, of `sense` when given.
   field within: f32 (> 0) — seconds: a record older than this does not resolve
   field sense: one of seen | heard | told = null — the sense its record came by; any when left out

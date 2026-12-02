@@ -539,6 +539,112 @@ fn separation_keeps_two_holders_apart_where_seek_alone_meets() {
     assert!(apart >= 12.0, "separation keeps them apart: {apart}");
 }
 
+/// Two bodiless holders with no `Velocity` on one line, each seeking the
+/// other's start, steps until both have arrived or `limit`: the eastbound's
+/// and westbound's points at the step they drew level, if they did, their
+/// least distance and their last points.
+fn head_on(with_pass: bool, limit: usize) -> (Option<(Vec2, Vec2)>, f32, Vec2, Vec2) {
+    let (mut world, mut schedule) = rig();
+    let mut contributors = vec![
+        json!({ "seek": { "of": { "point": [500, 100] }, "arrive": 8 } }),
+        json!({ "separation": { "radius": 8 } }),
+    ];
+    if with_pass {
+        contributors.push(json!({ "pass": {} }));
+    }
+    entry(&mut world, "east", json!({ "contributors": contributors }));
+    contributors[0] = json!({ "seek": { "of": { "point": [100, 100] }, "arrive": 8 } });
+    entry(&mut world, "west", json!({ "contributors": contributors }));
+    let east = holder(&mut world, Vec2::new(100.0, 100.0), "east");
+    let west = holder(&mut world, Vec2::new(500.0, 100.0), "west");
+    let (mut level, mut least) = (None, f32::INFINITY);
+    for _ in 0..limit {
+        step(&mut world, &mut schedule);
+        let (e, w) = (at(&world, east), at(&world, west));
+        least = least.min(e.distance(w));
+        if level.is_none() && e.x >= w.x {
+            level = Some((e, w));
+        }
+        if e.x > 490.0 && w.x < 110.0 {
+            break;
+        }
+    }
+    (level, least, at(&world, east), at(&world, west))
+}
+
+#[test]
+fn two_holders_head_on_pass_on_their_right() {
+    let (level, least, east, west) = head_on(true, 600);
+    let (e, w) = level.expect("they draw level");
+    assert!(
+        e.y > 100.0 && w.y < 100.0,
+        "each bears to its right: {e} {w}"
+    );
+    assert!(least >= 16.0, "their gap never below 0 (radii 8): {least}");
+    assert!(east.distance(Vec2::new(500.0, 100.0)) <= 12.0, "{east}");
+    assert!(west.distance(Vec2::new(100.0, 100.0)) <= 12.0, "{west}");
+    let (e, w) = head_on(false, 600).0.expect("they draw level");
+    assert!(
+        e.y < w.y,
+        "without `pass` the side is the map's tie, here each to its left: {e} {w}"
+    );
+}
+
+#[test]
+fn a_bodiless_holders_velocity_reaches_the_index_from_its_mover() {
+    let (mut world, mut schedule) = rig();
+    entry(
+        &mut world,
+        "far",
+        json!({ "contributors": [{ "seek": { "of": { "point": [1000, 100] } } }] }),
+    );
+    let ghost = holder(&mut world, Vec2::new(100.0, 100.0), "far");
+    assert!(world.get::<Velocity>(ghost).is_none());
+    steps(&mut world, &mut schedule, 30);
+    let member = world
+        .resource::<Neighbours>()
+        .members()
+        .iter()
+        .find(|member| member.entity == ghost)
+        .copied()
+        .unwrap();
+    assert!(member.velocity.x > 100.0, "{}", member.velocity);
+    assert!(
+        member
+            .velocity
+            .abs_diff_eq(world.get::<TopDownMover>(ghost).unwrap().velocity(), 1e-3),
+        "its mover's last: {}",
+        member.velocity
+    );
+}
+
+#[test]
+fn a_queue_holds_a_holder_behind_a_standing_one_ahead_at_its_gap() {
+    let (mut world, mut schedule) = rig();
+    entry(
+        &mut world,
+        "line",
+        json!({ "contributors": [
+            { "seek": { "of": { "point": [1000, 100] } } },
+            { "queue": { "with": { "any": ["herd"] }, "gap": 16 } },
+        ] }),
+    );
+    let ahead = world.spawn_with(
+        RigidBodyBundle::kinematic(
+            Position(Vec2::new(200.0, 100.0)),
+            Collider::aabb(Vec2::splat(6.0)),
+        )
+        .with((TopDownMover::new(60.0), Tags::new(["herd"]))),
+    );
+    let behind = body(&mut world, Vec2::new(100.0, 100.0), "line");
+    steps(&mut world, &mut schedule, 180);
+    let gap = at(&world, ahead).x - at(&world, behind).x - 12.0;
+    assert!((0.0..=16.0).contains(&gap), "held at the gap: {gap}");
+    assert!(movement(&world, behind).length() < 0.05, "it waits");
+    let record = explain_steer(&world, behind).expect("a record");
+    assert_eq!(record.winner, Some(0), "it still heads east: {record}");
+}
+
 #[test]
 fn walls_mask_the_way_into_a_wall() {
     let (mut world, mut schedule) = rig();
@@ -894,6 +1000,11 @@ fn influence_writes_danger_where_a_layers_level_passes_above() {
 /// prey among them each with a surround that a ring of hunters takes, run
 /// 300 steps on `workers`: each holder's position, intent and heading bits.
 fn crowd(workers: Option<SystemWorkers>) -> Vec<[u32; 6]> {
+    crowd_of(workers, true)
+}
+
+/// [`crowd`], its hunters' `pass` left out without `passing`.
+fn crowd_of(workers: Option<SystemWorkers>, passing: bool) -> Vec<[u32; 6]> {
     let (mut world, mut schedule) = rig();
     InfluencePlugin.build(&mut schedule, &mut world);
     schedule.resolve().unwrap();
@@ -926,17 +1037,18 @@ fn crowd(workers: Option<SystemWorkers>) -> Vec<[u32; 6]> {
         Collider::aabb(Vec2::new(24.0, 16.0)),
         Tags::new(["telegraph"]),
     ));
-    entry(
-        &mut world,
-        "hunt",
-        json!({ "contributors": [
-            { "seek": { "of": { "nearest": { "any": ["prey"], "range": 200 } }, "lead": 0.5 } },
-            { "separation": { "radius": 12 } },
-            { "walls": {} },
-            { "hazards": { "with": { "any": ["burning"] } } },
-            { "areas": { "with": { "any": ["telegraph"] } } },
-        ] }),
-    );
+    let mut hunt = vec![
+        json!({ "seek": { "of": { "nearest": { "any": ["prey"], "range": 200 } }, "lead": 0.5 } }),
+        json!({ "separation": { "radius": 12 } }),
+        json!({ "walls": {} }),
+        json!({ "hazards": { "with": { "any": ["burning"] } } }),
+        json!({ "areas": { "with": { "any": ["telegraph"] } } }),
+        json!({ "queue": { "with": { "any": ["hunter"] }, "gap": 8 } }),
+    ];
+    if passing {
+        hunt.push(json!({ "pass": { "with": { "any": ["hunter"] } } }));
+    }
+    entry(&mut world, "hunt", json!({ "contributors": hunt }));
     entry(
         &mut world,
         "graze",
@@ -947,6 +1059,8 @@ fn crowd(workers: Option<SystemWorkers>) -> Vec<[u32; 6]> {
             { "hazards": { "with": { "any": ["burning"] } } },
             { "flee": { "of": { "nearest": { "any": ["hunter"], "range": 80 } } } },
             { "influence": { "layer": "hunted", "reach": 24 } },
+            { "alignment": { "with": { "any": ["herd"] }, "radius": 48, "weight": 0.5 } },
+            { "cohesion": { "with": { "any": ["herd"] }, "radius": 64, "weight": 0.5 } },
         ] }),
     );
     let hunted: InfluenceEntry =
@@ -989,12 +1103,17 @@ fn crowd(workers: Option<SystemWorkers>) -> Vec<[u32; 6]> {
             if i % 8 == 1 {
                 tags.push("prey");
             }
-            let holder = world.spawn_with((
-                Position(at),
-                TopDownMover::new(80.0 + (i % 5) as f32 * 10.0),
-                Pattern::new(id).with_radius(5.0),
-                Tags::new(tags),
-            ));
+            let mover = TopDownMover::new(80.0 + (i % 5) as f32 * 10.0);
+            let pattern = Pattern::new(id).with_radius(5.0);
+            let holder = if i % 4 == 1 {
+                // A body, so its velocity reaches the index for alignment.
+                world.spawn_with(
+                    RigidBodyBundle::kinematic(Position(at), Collider::aabb(Vec2::splat(5.0)))
+                        .with((mover, pattern, Tags::new(tags))),
+                )
+            } else {
+                world.spawn_with((Position(at), mover, pattern, Tags::new(tags)))
+            };
             if i % 8 == 1 {
                 world.insert(
                     holder,
@@ -1037,6 +1156,11 @@ fn a_run_on_the_workers_equals_the_serial_one_bit_for_bit() {
         .filter(|bits| bits[2] != 0 || bits[3] != 0)
         .count();
     assert!(moving > 20, "the crowd moves: {moving}");
+    assert_ne!(
+        serial,
+        crowd_of(None, false),
+        "the hunters' `pass` acts on the run"
+    );
     for participants in [2, 3, 6] {
         for chunk in [1, 7] {
             let forked = crowd(Some(SystemWorkers::forced(participants, chunk)));

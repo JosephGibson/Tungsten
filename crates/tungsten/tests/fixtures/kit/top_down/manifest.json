@@ -335,6 +335,12 @@
     },
     "wary_grazer": {
       "path": "prefabs/wary_grazer.json"
+    },
+    "grazer": {
+      "path": "prefabs/grazer.json"
+    },
+    "crosser": {
+      "path": "prefabs/crosser.json"
     }
   },
   "data": {
@@ -555,6 +561,12 @@
       },
       "wary_graze": {
         "path": "data/patterns/wary_graze.json"
+      },
+      "graze": {
+        "path": "data/patterns/graze.json"
+      },
+      "cross": {
+        "path": "data/patterns/cross.json"
       }
     },
     "interactions": {

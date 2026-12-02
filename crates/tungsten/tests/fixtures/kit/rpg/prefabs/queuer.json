@@ -1,0 +1,34 @@
+{
+  "tag": "queuer",
+  "components": {
+    "rigid_body": {
+      "kind": "kinematic",
+      "shape": {
+        "kind": "aabb",
+        "half_extents": [
+          6,
+          6
+        ]
+      }
+    },
+    "top_down_mover": {
+      "speed": 60
+    },
+    "tags": [
+      "villager"
+    ],
+    "navigator": {
+      "goals": [
+        {
+          "point": [
+            200,
+            40
+          ]
+        }
+      ]
+    },
+    "pattern": {
+      "pattern": "queue_in"
+    }
+  }
+}

@@ -183,19 +183,20 @@
 //!   [`Pattern`], [`PatternPlugin`], [`explain_steer`], [`SteerRecord`],
 //!   [`SteerDirection`] and [`CrowdCounts`]: a top-down mover steered by
 //!   context, its `patterns` entry's contributors (its navigator's path,
-//!   seek, flee, wander, keep range, strafe, follow, separation, walls,
-//!   hazards and areas) writing interest and danger over its directions,
-//!   each holder mapped alone on the workers from the step's snapshot and
-//!   applied in the World's order. [`Surround`], [`SurroundRing`],
-//!   [`Formation`], [`Slots`], [`HeldSlot`], [`SlotKind`] and [`slot_of`]:
-//!   rings of slots about a target and offsets in an anchor's frame, each
-//!   held by one holder whose `surround` or `formation` contributor aims
-//!   there, taken nearest first in the World's order and kept until a drop.
-//!   [`Influence`], [`InfluencePlugin`] and [`influence_at`]: each
-//!   `influence` layer's value over the cells of the placements its sources
-//!   stand on, refreshed in the queue's lane and decaying between, which a
-//!   pattern's `influence` contributor reads as danger and a mind's
-//!   `influence` input as a candidate's level.
+//!   seek, flee, wander, keep range, strafe, follow, separation, alignment,
+//!   cohesion, a passing side, walls, hazards and areas) writing interest
+//!   and danger over its directions and a queue cutting its speed behind a
+//!   neighbour ahead, each holder mapped alone on the workers from the
+//!   step's snapshot and applied in the World's order. [`Surround`],
+//!   [`SurroundRing`], [`Formation`], [`Slots`], [`HeldSlot`], [`SlotKind`]
+//!   and [`slot_of`]: rings of slots about a target and offsets in an
+//!   anchor's frame, each held by one holder whose `surround` or
+//!   `formation` contributor aims there, taken nearest first in the World's
+//!   order and kept until a drop. [`Influence`], [`InfluencePlugin`] and
+//!   [`influence_at`]: each `influence` layer's value over the cells of the
+//!   placements its sources stand on, refreshed in the queue's lane and
+//!   decaying between, which a pattern's `influence` contributor reads as
+//!   danger and a mind's `influence` input as a candidate's level.
 //! - **Lifecycle.** [`Lifetime`] and [`LifetimePlugin`]: an entity
 //!   despawned once its time on the game clock has passed. [`hit_stop`],
 //!   [`stopped`], [`HitStops`] and [`HitStopPlugin`]: an entity's own time

@@ -1,0 +1,32 @@
+{
+  "contributors": [
+    {
+      "path": {}
+    },
+    {
+      "separation": {
+        "with": {
+          "any": [
+            "villager"
+          ]
+        },
+        "radius": 6
+      }
+    },
+    {
+      "queue": {
+        "with": {
+          "any": [
+            "villager"
+          ]
+        },
+        "gap": 10
+      }
+    },
+    {
+      "walls": {
+        "reach": 20
+      }
+    }
+  ]
+}

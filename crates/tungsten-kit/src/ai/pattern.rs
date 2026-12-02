@@ -251,6 +251,70 @@ pub(crate) struct Separation {
     weight: f32,
 }
 
+fn alignment_radius() -> f32 {
+    64.0
+}
+
+/// `alignment`'s fields.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Alignment {
+    #[serde(default, skip_serializing_if = "matches_all")]
+    with: TagFilter,
+    #[serde(default = "alignment_radius", deserialize_with = "positive")]
+    radius: f32,
+    #[serde(default = "one", deserialize_with = "weight_field")]
+    weight: f32,
+}
+
+fn cohesion_radius() -> f32 {
+    96.0
+}
+
+/// `cohesion`'s fields.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Cohesion {
+    #[serde(default, skip_serializing_if = "matches_all")]
+    with: TagFilter,
+    #[serde(default = "cohesion_radius", deserialize_with = "positive")]
+    radius: f32,
+    #[serde(default = "one", deserialize_with = "weight_field")]
+    weight: f32,
+}
+
+fn queue_gap() -> f32 {
+    16.0
+}
+
+/// `queue`'s fields.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Queue {
+    #[serde(default, skip_serializing_if = "matches_all")]
+    with: TagFilter,
+    #[serde(default = "queue_gap", deserialize_with = "positive")]
+    gap: f32,
+    #[serde(default = "one", deserialize_with = "weight_field")]
+    weight: f32,
+}
+
+fn pass_reach() -> f32 {
+    48.0
+}
+
+/// `pass`'s fields.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Pass {
+    #[serde(default, skip_serializing_if = "matches_all")]
+    with: TagFilter,
+    #[serde(default = "pass_reach", deserialize_with = "positive")]
+    reach: f32,
+    #[serde(default = "one", deserialize_with = "weight_field")]
+    weight: f32,
+}
+
 fn wall_reach() -> f32 {
     32.0
 }
@@ -360,6 +424,10 @@ pub(crate) enum Contributor {
     Strafe(Strafe),
     Follow(Trail),
     Separation(Separation),
+    Alignment(Alignment),
+    Cohesion(Cohesion),
+    Queue(Queue),
+    Pass(Pass),
     Walls(Walls),
     Hazards(Hazards),
     Areas(Areas),
@@ -380,6 +448,10 @@ impl Contributor {
             Self::Strafe(_) => "strafe",
             Self::Follow(_) => "follow",
             Self::Separation(_) => "separation",
+            Self::Alignment(_) => "alignment",
+            Self::Cohesion(_) => "cohesion",
+            Self::Queue(_) => "queue",
+            Self::Pass(_) => "pass",
             Self::Walls(_) => "walls",
             Self::Hazards(_) => "hazards",
             Self::Areas(_) => "areas",
@@ -400,6 +472,10 @@ impl Contributor {
             Self::Strafe(c) => c.weight,
             Self::Follow(c) => c.weight,
             Self::Separation(c) => c.weight,
+            Self::Alignment(c) => c.weight,
+            Self::Cohesion(c) => c.weight,
+            Self::Queue(c) => c.weight,
+            Self::Pass(c) => c.weight,
             Self::Walls(c) => c.weight,
             Self::Hazards(c) => c.weight,
             Self::Areas(c) => c.weight,
@@ -437,6 +513,10 @@ impl Contributor {
     fn member_filter(&self) -> Option<&TagFilter> {
         match self {
             Self::Separation(c) => Some(&c.with),
+            Self::Alignment(c) => Some(&c.with),
+            Self::Cohesion(c) => Some(&c.with),
+            Self::Queue(c) => Some(&c.with),
+            Self::Pass(c) => Some(&c.with),
             _ => None,
         }
     }
@@ -1146,11 +1226,7 @@ fn steer_one(view: &View<'_>, holder: &HolderIn) -> (ContextMap, Choice) {
                 let bit = read.slots[c].bit;
                 let reach = separation.radius + holder.radius + view.most_radius;
                 view.index.within_at(centre, reach, |at, member| {
-                    let passes = bit.is_none_or(|bit| {
-                        let mask = 1_u64.checked_shl(u32::from(bit)).unwrap_or(0);
-                        view.bits.get(at).is_some_and(|bits| bits & mask != 0)
-                    });
-                    if member.entity != holder.entity && passes {
+                    if member.entity != holder.entity && passes(view, bit, at) {
                         context::separate(
                             &mut writes,
                             units,
@@ -1163,6 +1239,34 @@ fn steer_one(view: &View<'_>, holder: &HolderIn) -> (ContextMap, Choice) {
                     }
                 });
             }
+            Contributor::Alignment(Alignment { radius, .. })
+            | Contributor::Cohesion(Cohesion { radius, .. }) => {
+                // The neighbours' mean velocity, or their mean centre.
+                let bit = read.slots[c].bit;
+                let velocities = matches!(contributor, Contributor::Alignment(_));
+                let (mut sum, mut count) = (Vec2::ZERO, 0_u32);
+                view.index.within_at(centre, *radius, |at, member| {
+                    if member.entity != holder.entity && passes(view, bit, at) {
+                        sum += if velocities {
+                            member.velocity
+                        } else {
+                            member.centre
+                        };
+                        count += 1;
+                    }
+                });
+                if count > 0 {
+                    let mean = sum / count as f32;
+                    if velocities {
+                        context::align(&mut writes, units, mean, holder.speed);
+                    } else {
+                        context::cohere(&mut writes, units, centre, mean, *radius);
+                    }
+                }
+            }
+            // `queue` scales the speed the choice makes and `pass` reads the
+            // others' interest: both below.
+            Contributor::Queue(_) | Contributor::Pass(_) => continue,
             Contributor::Walls(walls) => {
                 if let Some(grid) = holder.grid.and_then(|grid| view.grids.grids.get(grid)) {
                     let cells = Cells {
@@ -1245,15 +1349,88 @@ fn steer_one(view: &View<'_>, holder: &HolderIn) -> (ContextMap, Choice) {
         }
         map.add(c as u8, contributor.weight(), &writes);
     }
-    let choice = context::choose(
-        &map,
-        units,
-        entry.tolerance,
-        entry.inertia,
-        holder.last,
-        1.0,
-    );
-    (map, choice)
+    pass_side(view, holder, read, &mut map, &mut writes);
+    let choice = context::choose(&map, units, entry.tolerance, entry.inertia, holder.last);
+    let factor = if choice.winner.is_some() {
+        queue_factor(view, holder, read, choice.heading)
+    } else {
+        1.0
+    };
+    (map, choice.queued(factor))
+}
+
+/// Each `pass` contributor's interest, once the others have written: a
+/// lobe about the reference, the direction of their summed interest, turned
+/// to the right, as strong as the strongest head-on neighbour ahead of it
+/// ([`context::pass_strength`]'s greatest).
+fn pass_side(
+    view: &View<'_>,
+    holder: &HolderIn,
+    read: &EntryRead,
+    map: &mut ContextMap,
+    writes: &mut Writes,
+) {
+    let units = &read.units[..map.n];
+    let Some(reference) = map.wanted(units) else {
+        return;
+    };
+    for (c, contributor) in read.entry.contributors.iter().enumerate() {
+        let Contributor::Pass(pass) = contributor else {
+            continue;
+        };
+        let bit = read.slots[c].bit;
+        let reach = pass.reach + holder.radius + view.most_radius;
+        let mut strength = 0.0_f32;
+        view.index.within_at(holder.centre, reach, |at, member| {
+            if member.entity != holder.entity && passes(view, bit, at) {
+                strength = strength.max(context::pass_strength(
+                    reference,
+                    member.centre - holder.centre,
+                    holder.radius + member.radius,
+                    member.velocity,
+                    pass.reach,
+                ));
+            }
+        });
+        writes.clear();
+        writes.lobe(units, context::right_of(reference), strength);
+        map.add(c as u8, contributor.weight(), writes);
+    }
+}
+
+/// Whether the member at `at` in the index passes the filter whose bit is
+/// `bit`; every member without one.
+fn passes(view: &View<'_>, bit: Option<u8>, at: usize) -> bool {
+    bit.is_none_or(|bit| {
+        let mask = 1_u64.checked_shl(u32::from(bit)).unwrap_or(0);
+        view.bits.get(at).is_some_and(|bits| bits & mask != 0)
+    })
+}
+
+/// The queue's factor on `holder`'s speed along `heading`: over each
+/// `queue` contributor's neighbours, the least of 1 − its weight × (1 − the
+/// neighbour's factor), so at weight 1 a neighbour's own; 1 without one.
+fn queue_factor(view: &View<'_>, holder: &HolderIn, read: &EntryRead, heading: Vec2) -> f32 {
+    let mut factor = 1.0_f32;
+    for (c, contributor) in read.entry.contributors.iter().enumerate() {
+        let Contributor::Queue(queue) = contributor else {
+            continue;
+        };
+        let bit = read.slots[c].bit;
+        let reach = queue.gap + holder.radius + view.most_radius;
+        view.index.within_at(holder.centre, reach, |at, member| {
+            if member.entity != holder.entity && passes(view, bit, at) {
+                let own = context::queue_factor(
+                    heading,
+                    member.centre - holder.centre,
+                    holder.radius + member.radius,
+                    queue.gap,
+                );
+                factor = factor.min(1.0 - queue.weight * (1.0 - own));
+            }
+        });
+    }
+    factor.clamp(0.0, 1.0)
 }
 
 /// The workers' map: each holder of `range` steered alone.
@@ -2286,6 +2463,22 @@ fn describe_patterns(world: &mut World) {
             "danger toward each neighbour closer than `radius`",
         ))
         .field(form(
+            "alignment",
+            "interest along the mean velocity of its neighbours within `radius`",
+        ))
+        .field(form(
+            "cohesion",
+            "interest toward the mean centre of its neighbours within `radius`",
+        ))
+        .field(form(
+            "queue",
+            "its speed cut behind a neighbour ahead closer than `gap`",
+        ))
+        .field(form(
+            "pass",
+            "interest to the right of what its other contributors want while a neighbour ahead within `reach` comes against it",
+        ))
+        .field(form(
             "walls",
             "danger toward the blocked cells of its grid within `reach`",
         ))
@@ -2423,6 +2616,66 @@ fn describe_patterns(world: &mut World) {
     describe_shape(
         world,
         ComponentDescription::new(
+            form_shape("alignment"),
+            "`alignment`: interest along the mean velocity of the neighbours passing `with` within `radius`, its strength that mean's length over the holder's speed, at most 1.",
+        )
+        .field(
+            FieldDescription::new("with", FieldType::Filter, "the neighbours it aligns with; every one without it")
+                .default("null"),
+        )
+        .field(number("radius", Bound::Exclusive(0.0), "px it reads neighbours within").default("64.0"))
+        .field(weight())
+        .sample("{}")
+        .roundtrip(round_trip::<Alignment>),
+    );
+    describe_shape(
+        world,
+        ComponentDescription::new(
+            form_shape("cohesion"),
+            "`cohesion`: interest toward the mean centre of the neighbours passing `with` within `radius`, its strength the distance to it over `radius`.",
+        )
+        .field(
+            FieldDescription::new("with", FieldType::Filter, "the neighbours it keeps with; every one without it")
+                .default("null"),
+        )
+        .field(number("radius", Bound::Exclusive(0.0), "px it reads neighbours within").default("96.0"))
+        .field(weight())
+        .sample("{}")
+        .roundtrip(round_trip::<Cohesion>),
+    );
+    describe_shape(
+        world,
+        ComponentDescription::new(
+            form_shape("queue"),
+            "`queue`: a neighbour passing `with` within 45° of the heading and closer than `gap` past both radii cuts the speed to its gap over `gap`, whatever its own speed; the weight scales the cut.",
+        )
+        .field(
+            FieldDescription::new("with", FieldType::Filter, "the neighbours it queues behind; every one without it")
+                .default("null"),
+        )
+        .field(number("gap", Bound::Exclusive(0.0), "px it keeps behind the one ahead").default("16.0"))
+        .field(weight())
+        .sample("{}")
+        .roundtrip(round_trip::<Queue>),
+    );
+    describe_shape(
+        world,
+        ComponentDescription::new(
+            form_shape("pass"),
+            "`pass`: interest in a lobe to the right (y down) of its reference, the direction of the other contributors' summed interest, as strong as the strongest of the neighbours passing `with` ahead of the reference and coming against it, each 1 − gap / `reach` times the cosine of its bearing.",
+        )
+        .field(
+            FieldDescription::new("with", FieldType::Filter, "the neighbours it passes; every one without it")
+                .default("null"),
+        )
+        .field(number("reach", Bound::Exclusive(0.0), "px past both radii it reads oncoming neighbours within").default("48.0"))
+        .field(weight())
+        .sample("{}")
+        .roundtrip(round_trip::<Pass>),
+    );
+    describe_shape(
+        world,
+        ComponentDescription::new(
             form_shape("walls"),
             "`walls`: along each direction, 1 − distance / reach to the first blocked cell of its grid.",
         )
@@ -2516,6 +2769,10 @@ fn form_shape(form: &'static str) -> &'static str {
         "strafe" => "strafe_contributor",
         "follow" => "follow_contributor",
         "separation" => "separation_contributor",
+        "alignment" => "alignment_contributor",
+        "cohesion" => "cohesion_contributor",
+        "queue" => "queue_contributor",
+        "pass" => "pass_contributor",
         "walls" => "walls_contributor",
         "hazards" => "hazards_contributor",
         "surround" => "surround_contributor",

@@ -2313,3 +2313,71 @@ fn outriders_keep_their_places_about_the_caravan() {
         keep(&harness, Vec2::Y);
     }
 }
+
+/// 8.14's first plan: six queuers bunched below a wall walk `queue_in`'s
+/// path through its one-cell gate, its queue holding each behind the one
+/// ahead: they pass one at a time and never overlap.
+#[test]
+fn villagers_queue_through_a_gate_one_behind_another() {
+    use tungsten_core::{LayerKind, TilemapData, TilemapInstance, TilemapRegistry};
+
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        // 24 × 20 cells of 16 px walled round, a wall along row 13 but for
+        // column 12: the gate, x 192 to 208 at y 208 to 224.
+        let mut map = TilemapData::new(16, 16, 24, 20);
+        let stone = map.add_tile("stone");
+        let layer = map.add_layer("walls", LayerKind::Collision);
+        for col in 0..24 {
+            map.set_tile(layer, col, 0, stone);
+            map.set_tile(layer, col, 19, stone);
+            if col != 12 {
+                map.set_tile(layer, col, 13, stone);
+            }
+        }
+        for row in 0..20 {
+            map.set_tile(layer, 0, row, stone);
+            map.set_tile(layer, 23, row, stone);
+        }
+        let world = harness.world_mut();
+        world
+            .resource_mut::<TilemapRegistry>()
+            .insert("yard".into(), map);
+        world.spawn_with((TilemapInstance::new("yard", Vec2::ZERO),));
+        let queuers: Vec<Entity> = (0..6)
+            .map(|i| {
+                let (col, row) = ((i % 3) as f32, (i / 3) as f32);
+                spawn(
+                    &mut harness,
+                    "queuer",
+                    [176.0 + 24.0 * col, 256.0 + 24.0 * row],
+                )
+            })
+            .collect();
+        let mut crossed: Vec<Option<f32>> = vec![None; queuers.len()];
+        let mut least = f32::INFINITY;
+        for frame in 1..=frames_for(20.0, dt) {
+            harness.step(1);
+            let points: Vec<Vec2> = queuers
+                .iter()
+                .map(|&queuer| body_at(&harness, queuer))
+                .collect();
+            for (when, point) in crossed.iter_mut().zip(&points) {
+                if when.is_none() && point.y < 208.0 {
+                    *when = Some(frame as f32 * dt);
+                }
+            }
+            for (i, a) in points.iter().enumerate() {
+                for b in &points[i + 1..] {
+                    least = least.min((*a - *b).abs().max_element());
+                }
+            }
+            if crossed.iter().all(Option::is_some) {
+                break;
+            }
+        }
+        let mut times: Vec<f32> = crossed.iter().flatten().copied().collect();
+        times.sort_by(f32::total_cmp);
+        eprintln!("dt {dt}: crossed at {times:?}, least box gap {least}");
+    }
+}

@@ -284,9 +284,14 @@ impl Neighbours {
                 row: self.cell_of(centre.y),
                 col: self.cell_of(centre.x),
                 centre,
-                velocity: world
-                    .get::<Velocity>(entity)
-                    .map_or(Vec2::ZERO, |velocity| velocity.0),
+                velocity: world.get::<Velocity>(entity).map_or_else(
+                    || {
+                        world
+                            .get::<TopDownMover>(entity)
+                            .map_or(Vec2::ZERO, TopDownMover::velocity)
+                    },
+                    |velocity| velocity.0,
+                ),
                 radius: world.get::<Collider>(entity).map_or_else(
                     || pattern.map_or(0.0, Pattern::radius),
                     |collider| collider.shape.half_extents().max_element(),
