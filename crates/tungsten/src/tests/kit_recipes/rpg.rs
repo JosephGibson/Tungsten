@@ -2150,3 +2150,105 @@ fn the_lamplighter_walks_the_lane_then_leaves_by_its_gate() {
         );
     }
 }
+
+/// `entity`'s pattern.
+fn pattern_of(harness: &Harness, entity: Entity) -> &crate::kit::Pattern {
+    harness.world().get::<crate::kit::Pattern>(entity).unwrap()
+}
+
+/// 8.14's first plan: the follower's `follow` trails the adventurer, the
+/// point 48 px behind it along its heading, as it walks east; the
+/// wanderer's `wander` in a pen walled round in code turns from the walls
+/// within their reach before it touches them.
+#[test]
+fn a_follower_trails_the_adventurer_and_a_wanderer_turns_at_walls() {
+    use tungsten_core::{LayerKind, TilemapData, TilemapInstance, TilemapRegistry};
+
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let adventurer = spawn(&mut harness, "adventurer", [100.0, 100.0]);
+        let follower = spawn(&mut harness, "follower", [60.0, 140.0]);
+        harness
+            .world_mut()
+            .get_mut::<TopDownMover>(adventurer)
+            .unwrap()
+            .set_direction(Vec2::X);
+        harness.step(frames_for(3.0, dt));
+        let (lead, trail) = (point_of(&harness, adventurer), body_at(&harness, follower));
+        assert!(
+            trail.x < lead.x - 24.0,
+            "dt {dt}: behind, {trail} after {lead}"
+        );
+        let gap = trail.distance(lead);
+        assert!((24.0..=96.0).contains(&gap), "dt {dt}: {gap} px back");
+
+        // A 12 × 9 pen of 16 px cells walled round, from (0, 400).
+        let mut map = TilemapData::new(16, 16, 12, 9);
+        let stone = map.add_tile("stone");
+        let layer = map.add_layer("walls", LayerKind::Collision);
+        for col in 0..12 {
+            map.set_tile(layer, col, 0, stone);
+            map.set_tile(layer, col, 8, stone);
+        }
+        for row in 0..9 {
+            map.set_tile(layer, 0, row, stone);
+            map.set_tile(layer, 11, row, stone);
+        }
+        let origin = Vec2::new(0.0, 400.0);
+        let world = harness.world_mut();
+        world
+            .resource_mut::<TilemapRegistry>()
+            .insert("pen".into(), map);
+        world.spawn_with((TilemapInstance::new("pen", origin),));
+        let wanderer = spawn(&mut harness, "wanderer", [96.0, 472.0]);
+        // The wanderer's body edge to the walls' inner faces.
+        let low = origin + Vec2::splat(16.0 + 6.0);
+        let high = origin + Vec2::new(11.0 * 16.0 - 6.0, 8.0 * 16.0 - 6.0);
+        let mut least = f32::INFINITY;
+        for _ in 0..frames_for(12.0, dt) {
+            harness.step(1);
+            let at = body_at(&harness, wanderer);
+            least = least.min((at - low).min(high - at).min_element());
+        }
+        assert!(
+            least < 26.0,
+            "dt {dt}: it came within the walls' reach, {least} px"
+        );
+        assert!(
+            least > 1.0,
+            "dt {dt}: and turned before touching, {least} px"
+        );
+    }
+}
+
+/// 8.14's first plan: the ambler's mind takes the meadow spot's `amble`,
+/// whose `pattern` step switches it to `stroll`, whose `path` walks its
+/// navigator's `go` to the spot, and then back to `wander`.
+#[test]
+fn an_amblers_behaviour_sets_its_pattern() {
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let spot = spawn(&mut harness, "meadow_spot", [240.0, 100.0]);
+        let ambler = spawn(&mut harness, "ambler", [60.0, 100.0]);
+        let entry = |harness: &Harness| pattern_of(harness, ambler).entry().to_owned();
+        let mut seen = vec![entry(&harness)];
+        let mut nearest = f32::INFINITY;
+        for _ in 0..frames_for(8.0, dt) {
+            harness.step(1);
+            let now = entry(&harness);
+            if seen.last() != Some(&now) {
+                seen.push(now);
+            }
+            let at = body_at(&harness, ambler);
+            nearest = nearest.min(at.distance(point_of(&harness, spot)));
+            if seen.len() == 3 {
+                break;
+            }
+        }
+        assert_eq!(seen, ["wander", "stroll", "wander"], "dt {dt}");
+        assert!(
+            nearest <= 18.0,
+            "dt {dt}: it walked to the spot, {nearest} px"
+        );
+    }
+}

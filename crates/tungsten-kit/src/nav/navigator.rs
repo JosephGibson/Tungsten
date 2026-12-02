@@ -21,6 +21,7 @@ use super::grid::{DoorBox, NavBudget, NavGrids, Sight, footprint};
 use super::search::{NavEnd, NavPath};
 use crate::ai::detail::{AiQueue, AiWork, order_lane, slowed};
 use crate::ai::neighbours::ensure_crowd;
+use crate::ai::pattern::steers;
 use crate::ai::perception::{Perception, Sense};
 use crate::foundation::describe::{
     Bound, ComponentDescription, FieldDescription, FieldType, RPG, SHOOTER, TOP_DOWN, describe,
@@ -448,6 +449,9 @@ struct Walk {
     /// The nearest it came to its waypoint, and the seconds since.
     best: f32,
     stuck: f32,
+    /// Beside a pattern (8.14): the heading and pace its last step would
+    /// have written, `None` while it stands; the pattern's `path` reads it.
+    heading: Option<(Vec2, f32)>,
 }
 
 impl Navigator {
@@ -601,6 +605,12 @@ impl Navigator {
     #[must_use]
     pub fn goal_point(&self) -> Option<Vec2> {
         self.walk.goal.map(|(_, at)| at)
+    }
+
+    /// Beside a pattern: the heading and pace its last step recorded in
+    /// place of its intent, `None` while it stands (8.14's `path`).
+    pub(crate) fn heading(&self) -> Option<(Vec2, f32)> {
+        self.walk.heading
     }
 
     /// The `to` of the door place it has arrived at, `"<room>.<place>"`,
@@ -1568,9 +1578,7 @@ impl Runner {
         } else {
             Vec2::ZERO
         };
-        if let Some(intent) = world.get_mut::<Intent>(entity) {
-            intent.set_movement(direction * pace);
-        }
+        head(world, entity, direction, pace);
     }
 
     /// The step's move: toward its waypoint, or a stop.
@@ -1674,9 +1682,20 @@ impl Runner {
         } else {
             Vec2::ZERO
         };
-        if let Some(intent) = world.get_mut::<Intent>(entity) {
-            intent.set_movement(direction * pace);
+        head(world, entity, direction, pace);
+    }
+}
+
+/// Writes `entity`'s move toward `direction` at `pace`: its intent, or
+/// beside a pattern that steers the heading the pattern's `path` reads
+/// (8.14).
+fn head(world: &mut World, entity: Entity, direction: Vec2, pace: f32) {
+    if steers(world, entity) {
+        if let Some(navigator) = world.get_mut::<Navigator>(entity) {
+            navigator.walk.heading = Some((direction, pace));
         }
+    } else if let Some(intent) = world.get_mut::<Intent>(entity) {
+        intent.set_movement(direction * pace);
     }
 }
 
@@ -1706,14 +1725,20 @@ fn at_end(path: &NavPath, next: usize, centre: Vec2, pass: f32) -> bool {
 /// Writes `entity`'s stop: a zero movement, and with `halt` its mover's
 /// kept velocity zeroed too, so it stops at once.
 fn stand(world: &mut World, entity: Entity, halt: bool) {
-    if let Some(intent) = world.get_mut::<Intent>(entity) {
-        intent.set_movement(Vec2::ZERO);
-    }
-    if halt && let Some(mover) = world.get_mut::<TopDownMover>(entity) {
-        mover.halt();
+    // Beside a pattern that steers it records no heading and writes
+    // nothing: the pattern steers.
+    let patterned = steers(world, entity);
+    if !patterned {
+        if let Some(intent) = world.get_mut::<Intent>(entity) {
+            intent.set_movement(Vec2::ZERO);
+        }
+        if halt && let Some(mover) = world.get_mut::<TopDownMover>(entity) {
+            mover.halt();
+        }
     }
     if let Some(navigator) = world.get_mut::<Navigator>(entity) {
         navigator.walk.still = true;
+        navigator.walk.heading = None;
     }
 }
 

@@ -2,7 +2,7 @@
 //! every agent's point, bodiless movers included, in a fixed order, built in
 //! the tick phase before perception, whose sharing and hearing read it in
 //! place of their scans, each member's band by the view (§2.4) read at its
-//! build.
+//! build, and which `steer`'s patterns read (§2.5).
 
 use glam::Vec2;
 use tungsten_core::physics::{Collider, Velocity};
@@ -13,6 +13,7 @@ use super::detail::{
     AI_QUEUE, AiBand, AiBudget, AiDetail, AiQueue, RESTORE_HOOK, ai_queue, restore_queue,
 };
 use super::mind::Mind;
+use super::pattern::{CrowdCounts, Pattern};
 use super::perception::{PERCEIVE, Perception};
 use crate::foundation::phases::{Phase, ensure_phases};
 use crate::foundation::saved::order_of;
@@ -30,6 +31,8 @@ const CELL: f32 = 64.0;
 pub(crate) const PERCEIVER: u8 = 1;
 /// A member that hears.
 pub(crate) const HEARER: u8 = 1 << 1;
+/// A member that holds a pattern (Step 3).
+pub(crate) const PATTERNED: u8 = 1 << 2;
 
 /// One member's entry, as the step's build read it.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -43,16 +46,17 @@ pub(crate) struct Member {
     pub(crate) centre: Vec2,
     /// Its `Velocity`, else zero.
     pub(crate) velocity: Vec2,
-    /// Its collider's largest half extent, else 0.
+    /// Its collider's largest half extent, else a bodiless pattern
+    /// holder's radius, else 0.
     pub(crate) radius: f32,
-    /// [`PERCEIVER`] and [`HEARER`].
+    /// [`PERCEIVER`], [`HEARER`] and [`PATTERNED`].
     pub(crate) flags: u8,
     /// Its band by the view, near without [`AiDetail`].
     pub(crate) band: AiBand,
 }
 
-/// The neighbour index: every holder of a `top_down_mover`, a `perception`
-/// or a `mind` whose [`centre_of`] gives a point, once each, by square cells
+/// The neighbour index: every holder of a `top_down_mover`, a `perception`,
+/// a `mind` or a `pattern` whose [`centre_of`] gives a point, once each, by square cells
 /// of [`Neighbours::cell`] pixels, rebuilt once a step in the tick phase
 /// while something reads it. Its order is fixed: rows top to bottom,
 /// columns left to right and a cell's members by the World's order. With
@@ -129,10 +133,26 @@ impl Neighbours {
         self.cell
     }
 
+    /// The members, in the index's order.
+    pub(crate) fn members(&self) -> &[Member] {
+        &self.members
+    }
+
     /// Visits each member whose centre lies within `radius` of `point`, in
     /// the index's order: the rows the radius covers top to bottom, each
     /// row's cells left to right, a cell's members by their order key.
     pub(crate) fn within(&self, point: Vec2, radius: f32, mut visit: impl FnMut(&Member)) {
+        self.within_at(point, radius, |_, member| visit(member));
+    }
+
+    /// As [`within`](Self::within), each member visited with its place in
+    /// [`members`](Self::members).
+    pub(crate) fn within_at(
+        &self,
+        point: Vec2,
+        radius: f32,
+        mut visit: impl FnMut(usize, &Member),
+    ) {
         if self.members.is_empty() || radius.is_nan() || radius < 0.0 {
             return;
         }
@@ -150,12 +170,12 @@ impl Neighbours {
             }
             let end = at + self.members[at..].partition_point(|member| member.row == row);
             let start = at + self.members[at..end].partition_point(|member| member.col < left);
-            for member in &self.members[start..end] {
+            for (offset, member) in self.members[start..end].iter().enumerate() {
                 if member.col > right {
                     break;
                 }
                 if member.centre.distance(point) <= radius {
-                    visit(member);
+                    visit(start + offset, member);
                 }
             }
             at = end;
@@ -179,8 +199,8 @@ impl Neighbours {
         (at / self.cell).floor() as i32
     }
 
-    /// Gathers the holders of a `top_down_mover`, a `perception` or a
-    /// `mind`, once each, by index.
+    /// Gathers the holders of a `top_down_mover`, a `perception`, a `mind`
+    /// or a `pattern`, once each, by index.
     fn gather(&mut self, world: &World) {
         self.gathered.clear();
         self.gathered.extend(
@@ -195,6 +215,13 @@ impl Neighbours {
         );
         self.gathered
             .extend(world.query::<(Entity, &Mind)>().map(|(entity, _)| entity));
+        if world.has_any::<Pattern>() {
+            self.gathered.extend(
+                world
+                    .query::<(Entity, &Pattern)>()
+                    .map(|(entity, _)| entity),
+            );
+        }
         // Once each: a live entity's index is its own.
         self.gathered.sort_unstable_by_key(|entity| entity.id());
         self.gathered.dedup();
@@ -242,13 +269,14 @@ impl Neighbours {
                 _ => AiBand::Near,
             };
             self.bands.push((entity, band));
+            let pattern = world.get::<Pattern>(entity);
             let flags = world.get::<Perception>(entity).map_or(0, |perception| {
                 if perception.hears() {
                     PERCEIVER | HEARER
                 } else {
                     PERCEIVER
                 }
-            });
+            }) | if pattern.is_some() { PATTERNED } else { 0 };
             self.members.push(Member {
                 entity,
                 key: order.key(entity),
@@ -258,9 +286,10 @@ impl Neighbours {
                 velocity: world
                     .get::<Velocity>(entity)
                     .map_or(Vec2::ZERO, |velocity| velocity.0),
-                radius: world
-                    .get::<Collider>(entity)
-                    .map_or(0.0, |collider| collider.shape.half_extents().max_element()),
+                radius: world.get::<Collider>(entity).map_or_else(
+                    || pattern.map_or(0.0, Pattern::radius),
+                    |collider| collider.shape.half_extents().max_element(),
+                ),
                 flags,
                 band,
             });
@@ -304,8 +333,8 @@ fn outside(point: Vec2, (least, most): (Vec2, Vec2)) -> f32 {
     Vec2::new(x, y).length()
 }
 
-/// Inserts [`Neighbours`], [`AiQueue`] and [`AiBudget`] when missing,
-/// registers the queue's restore hook and adds [`AI_QUEUE`] then
+/// Inserts [`Neighbours`], [`AiQueue`], [`AiBudget`] and [`CrowdCounts`]
+/// when missing, registers the queue's restore hook and adds [`AI_QUEUE`] then
 /// [`NEIGHBOURS`] in the tick phase before [`PERCEIVE`] when the schedule
 /// lacks them, so each AI plugin that reads the index or the queue calls it
 /// and a game adding any of them gets it once.
@@ -319,6 +348,9 @@ pub(crate) fn ensure_crowd(schedule: &mut Schedule, world: &mut World) {
     }
     if !world.has_resource::<AiBudget>() {
         world.insert_resource(AiBudget::default());
+    }
+    if !world.has_resource::<CrowdCounts>() {
+        world.insert_resource(CrowdCounts::default());
     }
     save::on_restore(world, RESTORE_HOOK, restore_queue);
     if !schedule.contains(AI_QUEUE) {
@@ -340,10 +372,11 @@ pub(crate) fn ensure_crowd(schedule: &mut Schedule, world: &mut World) {
     }
 }
 
-/// Whether anything reads the index this step: a perceiver, or
-/// [`AiDetail`] with a mover or a mind to band.
+/// Whether anything reads the index this step: a perceiver, a pattern
+/// holder, or [`AiDetail`] with a mover or a mind to band.
 fn read(world: &World) -> bool {
     world.has_any::<Perception>()
+        || world.has_any::<Pattern>()
         || (world.has_resource::<AiDetail>()
             && (world.has_any::<TopDownMover>() || world.has_any::<Mind>()))
 }
@@ -358,12 +391,26 @@ pub(crate) fn neighbours(world: &mut World) {
     if !reading {
         index.members.clear();
         index.bands.clear();
+        if let Some(counts) = world.get_resource_mut::<CrowdCounts>() {
+            counts.members = 0;
+            counts.far = 0;
+        }
         return;
     }
     let cell = index.cell;
     let mut index = std::mem::replace(index, Neighbours::with_cell(cell));
     index.build(world);
+    let far = index
+        .bands
+        .iter()
+        .filter(|(_, band)| *band == AiBand::Far)
+        .count();
+    let members = index.members.len();
     *world.resource_mut::<Neighbours>() = index;
+    if let Some(counts) = world.get_resource_mut::<CrowdCounts>() {
+        counts.members = members as u64;
+        counts.far = far as u64;
+    }
 }
 
 #[cfg(test)]

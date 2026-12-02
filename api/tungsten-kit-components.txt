@@ -337,6 +337,11 @@ component path_follower: Moves a kinematic body along points at a speed: a movin
   field rider: shape path_rider = null — a ping-pong lift: it boards after a rider has stood on it, and comes back after its last rider left; refused beside a `wait`
   genres: platformer, top_down, shooter
   sample: { "points": [[0, 0], [0, -100]], "speed": 100, "mode": "ping_pong" }
+component pattern: A top-down mover steered by context: its `patterns` entry's contributors write interest and danger over its directions and it moves along the unmasked direction of most interest.
+  field pattern: patterns ID or entry — its `patterns` entry's ID
+  field radius: f32 (>= 0) = 8.0 — px, its size without a body: its gap to neighbours
+  genres: top_down, rpg, arpg
+  sample: { "pattern": "pursue" }
 component penetration: Points off a hit part's resistances by damage type, which every hit from the entity takes after the hit's own.
   field points: damage type → points in [0, 1] — the value itself: each a declared damage type or an ancestor of one, off each matching factor in (0, 1), capped at 1
   genres: top_down, shooter
@@ -470,7 +475,7 @@ component top_down_mover: A top-down character: it moves at its speed in its int
   field speed: f32 (> 0) — world pixels per second at full tilt
   field acceleration: f32 (> 0) = null — world pixels per second squared toward full tilt while moving; null reaches it at once
   field deceleration: f32 (> 0) = null — world pixels per second squared toward rest once stopped; null stops at once
-  genres: platformer, top_down, rpg, shooter
+  genres: platformer, top_down, rpg, shooter, arpg
   sample: { "speed": 240 }
 component walker: Walks its `platformer_controller` by what its casts find ahead: it hops a body or a wall it has room over, walks off a drop within its depth, leaps a gap its reach spans, and turns or stops at its ends; with `toward` it turns to its target's side.
   field heading: one of left | right = "right" — the way it heads at its spawn
@@ -595,6 +600,11 @@ shape apply_output: A status applied, with a damage-over-time rate and lines.
   field dot: f32 (>= 0) = null — its damage over time a second: this times the hit's base, the drawn amount before the factors times the `delivery.dot` sums and the status effect
   field lines: list of shape stat_modifier = null — lines on the instance, beside the status's own
   sample: { "status": "burning" }
+shape areas_contributor: `areas`: as `walls`, over the colliders of the entities whose tags pass `with` (a telegraphed area, a trap's zone); from inside one, the way out the least dangerous.
+  field with: tag filter — the areas' tags it avoids
+  field reach: f32 (> 0) = 32.0 — px it looks along each direction
+  field weight: f32 (>= 0, <= 8) = 1.0 — its writes' weight; danger stops at 1 after it
+  sample: { "with": { "any": ["telegraph"] } }
 shape become_output: The receiver replaced by another prefab under its save identity, and turned back after a while.
   field prefab: prefab ID — what it becomes, at its point; it keeps the receiver's source
   field revert: shape become_revert = null — turns it into `to` after `after` seconds, under the same identity; saved
@@ -615,6 +625,7 @@ shape behaviour_step: One step of a behaviour: exactly one of its fields.
   field wait: game seconds, `"hours"` (the advert's hours of world time) or `"rethink"` (until a recheck switches) — the next steps held for game seconds, the advert's hours of world time, or until a recheck switches
   field cue: list of shape cue_action — cue actions run at once with the holder as subject and the object as other, at the spot, as a story list
   field release: `{}` — the place released; the steps run on
+  field pattern: patterns ID or entry — the holder's pattern switched to this `patterns` entry from its next steer; failed without a pattern
   sample: { "go": "spot" }
 shape blast_output: A blast at the receiver's point or a cell's centre, its damage falling off linearly to its far share at its radius, its push, impulse and stimulus to 0.
   field radius: f32 (> 0) — px to a target's surface, or to its point without a body
@@ -769,6 +780,20 @@ shape contribution: A contribution's line: a stat of the space, its modifier, an
   field modifier: { "add" | "pct" | "mul" | "set": number } — the line's modifier
   field while: tag filter = null — the object's tags it holds while; every tag set when left out
   sample: { "stat": "temperature_target", "modifier": { "add": 14 } }
+shape contributor: One contributor of a pattern: exactly one of its forms, each with a weight.
+  exactly one of its fields
+  field path: shape path_contributor — interest toward its navigator's heading at its pace
+  field seek: shape seek_contributor — interest toward a target, led by its velocity, easing within `arrive`
+  field flee: shape flee_contributor — within `range` of a target, interest away and danger toward
+  field wander: shape wander_contributor — interest toward a heading drawn each period, eased
+  field keep_range: shape keep_range_contributor — interest toward a target past `far`, away inside `near`, along its tangents between
+  field strafe: shape strafe_contributor — interest along a tangent about a target, drawn each `switch`
+  field follow: shape follow_contributor — interest toward the point `distance` behind a target
+  field separation: shape separation_contributor — danger toward each neighbour closer than `radius`
+  field walls: shape walls_contributor — danger toward the blocked cells of its grid within `reach`
+  field hazards: shape hazards_contributor — danger toward the cells whose statuses pass `with` within `reach`
+  field areas: shape areas_contributor — danger toward the colliders whose tags pass `with` within `reach`
+  sample: { "walls": {} }
 shape conversation: A `dialogue` entry: nodes by name, walked from `start`; lists run at once, story-safe actions only.
   field speaker: text — the `speakers` entry of its lines that name none; the load checks it
   field start: text — the node a talk enters first
@@ -1021,6 +1046,23 @@ shape flag_condition: A flag the target has.
   sample: { "name": "door.open" }
 shape flash_action: The subject's hit flash started, as a hit starts it.
   sample: {}
+shape flee_contributor: `flee`: within its range of the target's led point, interest away and danger toward, both 1 − distance / range.
+  field of: shape target — what it aims at: the source, the nearest by tags within a range, or a point
+  field range: f32 (> 0) = 160.0 — px it flees within
+  field lead: f32 (>= 0) = 0.0 — seconds of the target's velocity led
+  field weight: f32 (>= 0, <= 8) = 1.0 — its writes' weight; danger stops at 1 after it
+  sample: { "of": { "source": {} } }
+shape follow_contributor: `follow`: interest toward the point `distance` behind the target along its heading (velocity, else facing), easing within `arrive`.
+  field of: shape target — what it aims at: the source, the nearest by tags within a range, or a point
+  field distance: f32 (>= 0) = 48.0 — px behind the target
+  field arrive: f32 (>= 0) = 24.0 — px within which interest eases to 0
+  field weight: f32 (>= 0, <= 8) = 1.0 — its writes' weight; danger stops at 1 after it
+  sample: { "of": { "source": {} } }
+shape hazards_contributor: `hazards`: as `walls`, over the cells whose statuses pass `with`; from inside one, the way out the least dangerous.
+  field with: tag filter — the cells' status tags it avoids
+  field reach: f32 (> 0) = 48.0 — px it looks along each direction
+  field weight: f32 (>= 0, <= 8) = 1.0 — its writes' weight; danger stops at 1 after it
+  sample: { "with": { "any": ["burning"] } }
 shape hit_shape: A circle or a box, placed at its entity's point plus its item's offset.
   exactly one of its fields
   field circle: f32 (> 0, <= 16384) — the radius, in world pixels
@@ -1111,6 +1153,12 @@ shape item_line: A line of an item: a stat's modifier, an `added` range, a `pen`
   field local: bool = false — folded into the base's weapon block when the item is built, in the kit's modifier order; refused on a base without a block
   field text: text = null — shown in place of the generic text, `{0}` to `{3}` the affix's rolled values; at most 200 characters
   sample: { "stat": "damage", "modifier": { "pct": 0.1 } }
+shape keep_range_contributor: `keep_range`: interest toward the target past `far`, away inside `near`, along both tangents at half strength between.
+  field of: shape target — what it aims at: the source, the nearest by tags within a range, or a point
+  field near: f32 (>= 0) = 96.0 — px inside which it backs away
+  field far: f32 (>= 0) = 160.0 — px past which it closes
+  field weight: f32 (>= 0, <= 8) = 1.0 — its writes' weight; danger stops at 1 after it
+  sample: { "of": { "source": {} } }
 shape label_action: A `label` action: a `label_style` that names its font, or on `damaged_part` and `immune_part` none, its part's type's style, which the grouping fields, `text` and `offset` take.
   field font: text = null — a manifest font face, and with it a `label_style`'s other fields; without it, a `damaged_part`'s or `immune_part`'s type's style
   field merge: f32 (> 0) = null — seconds a target's parts of a type sum over: the first plain part floats at once, the rest as one sum when the window closes; without it each part floats alone; a text label's window floats nothing at its close and each repeat holds it open
@@ -1251,12 +1299,22 @@ shape offers: What a level up offers: distinct entries drawn by weight without r
   field count: u32 (>= 1) — how many entries a level up draws; every one when there are no more
   field entries: list of shape offer = [] — what a draw may give, each by its weight over the rest
   sample: { "count": 1 }
+shape path_contributor: `path`: its weight alone.
+  field weight: f32 (>= 0, <= 8) = 1.0 — its writes' weight; danger stops at 1 after it
+  sample: {}
 shape path_rider: A lift's rule: it boards once a rider has stood on it, and comes back once its last rider has gone.
   field board: f32 (>= 0) = 0.3 — seconds a rider stands on it at its first point before it goes
   field back: f32 (>= 0) = 4.0 — seconds after its last rider left its last point before it comes back
   field filter: tag filter = {} — the controllers that are its riders, by their tags, the others carried without boarding or holding it; the load checks its tags
   field two_way: bool = false — a fresh rider boards it at its last point too and rides back, the rider it carried to an end holding it there until it steps off
   sample: {}
+shape pattern_entry: How a pattern steers: interest summed and danger at its largest over the contributors, a direction past the lowest danger by more than the tolerance masked, the unmasked direction of most interest chosen with inertia toward the last heading.
+  field directions: u32 (>= 4, <= 32) = 16 — the directions it weighs, evenly about it from east
+  field tolerance: f32 (>= 0) = 0.05 — danger past the lowest a direction may carry and stay open
+  field inertia: f32 (>= 0) = 0.1 — interest added, for the choice alone, to the direction nearest its last heading
+  field far: patterns ID or entry = null — the entry a far holder steers by under the level of detail; not its own
+  field contributors: list of shape contributor — 1 to 16
+  sample: { "contributors": [{ "path": {} }, { "walls": {} }] }
 shape perception_dark: The dark: a target whose light is below `below` is seen only within `range`.
   field below: f32 (>= 0) — the light, the ambient's luma plus the lights', below which a target stands in the dark
   field range: f32 (>= 0) — world pixels within which a target in the dark is seen
@@ -1394,6 +1452,17 @@ shape season: A season of a calendar's year: its name and days.
   field daylight: [x, y] = null — its daylight's first and last hours, `[from, to)`: the world stat `light` 1 inside, 0 outside, and the world tags `time.day` and `time.night`
   field weather: weather ID or entry = null — the `weather` entry its periods draw from: the world tag `weather.<state>` and the state's lines on the world stats
   sample: { "name": "thaw", "days": 15 }
+shape seek_contributor: `seek`: interest toward the target's point plus its velocity times the lead or the time to reach it, whichever is less.
+  field of: shape target — what it aims at: the source, the nearest by tags within a range, or a point
+  field lead: f32 (>= 0) = 0.0 — seconds of the target's velocity led at most
+  field arrive: f32 (>= 0) = 0.0 — px within which interest eases to 0
+  field weight: f32 (>= 0, <= 8) = 1.0 — its writes' weight; danger stops at 1 after it
+  sample: { "of": { "source": {} } }
+shape separation_contributor: `separation`: danger toward each neighbour passing `with` whose gap, its distance less both radii, is under `radius`: 1 − gap / radius.
+  field with: tag filter = null — the neighbours it keeps apart from; every one without it
+  field radius: f32 (> 0) = 24.0 — px of gap it keeps
+  field weight: f32 (>= 0, <= 8) = 1.0 — its writes' weight; danger stops at 1 after it
+  sample: {}
 shape set_tile_output: A tile cell written: the first tileset entry with a sprite, and the old tile back after a while.
   field tile: text — the sprite ID; a map whose tileset lacks it changes nothing
   field revert: f32 (> 0) = null — seconds until the old tile comes back, kept per map cell and saved; a later write on the cell since drops it
@@ -1532,6 +1601,11 @@ shape stop_action: The subject's want of a looping sound ended; the sound's last
   field id: text — the manifest sound; the load checks the ID
   field fade: f32 (>= 0) = 0.1 — seconds the voice fades out over when this was its last want
   sample: { "id": "crackle" }
+shape strafe_contributor: `strafe`: interest along the tangent about the target that a draw by the holder's key picks each `switch` seconds.
+  field of: shape target — what it aims at: the source, the nearest by tags within a range, or a point
+  field switch: f32 (> 0) = 2.0 — seconds between draws
+  field weight: f32 (>= 0, <= 8) = 1.0 — its writes' weight; danger stops at 1 after it
+  sample: { "of": { "source": {} } }
 shape tag_look: A look shown while the holder's tags pass `when`, whole or growing from nothing.
   field when: tag filter — the holder's tags, `state.*` by convention for a state the game sets; the load checks each
   field look: shape look — its tint, overlay, glow and particles, at the look's share; a light or a sound is refused
@@ -1577,6 +1651,15 @@ shape walker_leap: A walker's leap over a gap: its speeds across and up and the 
   field lift: f32 (> 0) — world pixels per second up
   field lock: f32 (>= 0) = 0.0 — seconds its input stays locked
   sample: { "across": 300, "lift": 500 }
+shape walls_contributor: `walls`: along each direction, 1 − distance / reach to the first blocked cell of its grid.
+  field reach: f32 (> 0) = 32.0 — px it looks along each direction
+  field weight: f32 (>= 0, <= 8) = 1.0 — its writes' weight; danger stops at 1 after it
+  sample: {}
+shape wander_contributor: `wander`: interest toward a heading drawn each period within its spread of east by the holder's key, eased from one to the next.
+  field every: f32 (> 0) = 1.5 — seconds a period
+  field spread: f32 (>= 0, <= 360) = 360.0 — degrees about east the heading is drawn within
+  field weight: f32 (>= 0, <= 8) = 1.0 — its writes' weight; danger stops at 1 after it
+  sample: {}
 shape wave: A rotation or scale channel: amplitude · sin(2π(t / period + phase)) about the first frame's value.
   field amplitude: f32 — the peak: radians for `rotation`, a fraction in [0, 1) of the base for `scale`
   field period: f32 (> 0) — seconds of game time a swing takes
@@ -1635,6 +1718,7 @@ kind item_bases: An `item_base`: what every item of it shares, its slot, stack, 
 kind loot_tables: A `weighted_table`: what a `roll` cue action draws and spawns.
 kind minds: A `mind_entry`: the considerations a mind scores adverts by, its recheck, inertia, search, weight stat, hostile targets and hold.
 kind offers: An `offers`: what a `level` draws at each level up.
+kind patterns: A `pattern_entry`: a pattern's directions, tolerance, inertia, far entry and contributors.
 kind quests: A `quest`: stages of a journal line, objectives on conditions and rewards a holder takes.
 kind residents: Residents by key, each a `resident`: placed by their schedules while their rooms are unloaded (8.1's third plan).
 kind schedules: A `schedule` by ID: a resident's day as blocks of places and activities (8.1's third plan).

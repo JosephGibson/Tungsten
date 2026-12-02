@@ -877,3 +877,39 @@ fn a_remembered_goal_walks_to_the_freshest_point_then_falls_back() {
     .unwrap();
     assert!(at(&world, prowler).distance(post) <= 4.0);
 }
+
+#[test]
+fn a_navigator_beside_a_pattern_records_its_heading_and_writes_no_intent() {
+    let (mut world, mut schedule) = rig();
+    walls(&mut world, &["........", "........", "........"]);
+    let start = centre_of_cell(1, 1);
+    let drover = walker(&mut world, start, goal(centre_of_cell(6, 1)));
+    world.insert(drover, crate::ai::pattern::Pattern::new("drive"));
+    steps(&mut world, &mut schedule, 5);
+    let (heading, pace) = nav(&world, drover).heading().expect("a heading");
+    assert!(heading.x > 0.99 && pace > 0.0, "{heading} at {pace}");
+    let intent = world.get::<Intent>(drover).unwrap().movement();
+    assert_eq!(intent, Vec2::ZERO, "the pattern writes its intent");
+    assert!(
+        at(&world, drover).distance(start) < 0.01,
+        "nothing moves it"
+    );
+    world.remove_component::<crate::ai::pattern::Pattern>(drover);
+    steps(&mut world, &mut schedule, 5);
+    assert!(world.get::<Intent>(drover).unwrap().movement().x > 0.0);
+    assert!(at(&world, drover).x > start.x, "without it, it walks");
+}
+
+#[test]
+fn a_navigator_beside_a_refused_pattern_writes_its_intent() {
+    // Beside a linear motion the pattern is refused, so the navigator
+    // writes as it would without one.
+    let (mut world, mut schedule) = rig();
+    walls(&mut world, &["........", "........", "........"]);
+    let drover = walker(&mut world, centre_of_cell(1, 1), goal(centre_of_cell(6, 1)));
+    world.insert(drover, crate::ai::pattern::Pattern::new("drive"));
+    world.insert(drover, crate::motion::linear::LinearMotion::new(Vec2::Y));
+    steps(&mut world, &mut schedule, 5);
+    assert_eq!(nav(&world, drover).heading(), None, "no heading recorded");
+    assert!(world.get::<Intent>(drover).unwrap().movement().x > 0.0);
+}

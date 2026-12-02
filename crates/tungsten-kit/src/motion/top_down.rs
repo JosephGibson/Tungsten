@@ -9,8 +9,8 @@ use tungsten_core::physics::{Position, PrevPosition, RigidBody, SpatialFilter, V
 use tungsten_core::{Entity, Inspectable, Plugin, Schedule, SpawnContext, World, system};
 
 use crate::foundation::describe::{
-    Bound, ComponentDescription, FieldDescription, FieldType, PLATFORMER, RPG, SHOOTER, TOP_DOWN,
-    describe, round_trip,
+    ARPG, Bound, ComponentDescription, FieldDescription, FieldType, PLATFORMER, RPG, SHOOTER,
+    TOP_DOWN, describe, round_trip,
 };
 use crate::foundation::inspect::{point, register_rows};
 use crate::foundation::phases::{Phase, ensure_phases};
@@ -356,6 +356,7 @@ impl Plugin for TopDownMoverPlugin {
             .genre(TOP_DOWN)
             .genre(RPG)
             .genre(SHOOTER)
+            .genre(ARPG)
             .sample(r#"{ "speed": 240 }"#)
             .roundtrip(round_trip::<TopDownMoverDef>),
         );

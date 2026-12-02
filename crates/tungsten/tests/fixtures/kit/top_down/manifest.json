@@ -317,6 +317,15 @@
     },
     "warren_rat": {
       "path": "prefabs/warren_rat.json"
+    },
+    "lurcher": {
+      "path": "prefabs/lurcher.json"
+    },
+    "hare": {
+      "path": "prefabs/hare.json"
+    },
+    "drover": {
+      "path": "prefabs/drover.json"
     }
   },
   "data": {
@@ -515,6 +524,17 @@
     "offers": {
       "hero_offers": {
         "path": "data/offers/hero_offers.json"
+      }
+    },
+    "patterns": {
+      "pursue": {
+        "path": "data/patterns/pursue.json"
+      },
+      "evade": {
+        "path": "data/patterns/evade.json"
+      },
+      "drive": {
+        "path": "data/patterns/drive.json"
       }
     },
     "interactions": {

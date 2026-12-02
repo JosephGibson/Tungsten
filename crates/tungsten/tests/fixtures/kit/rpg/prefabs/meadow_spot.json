@@ -1,0 +1,17 @@
+{
+  "tag": "meadow_spot",
+  "components": {
+    "smart_object": {
+      "adverts": [
+        {
+          "id": "amble",
+          "behaviour": "amble",
+          "spot": [
+            0,
+            0
+          ]
+        }
+      ]
+    }
+  }
+}

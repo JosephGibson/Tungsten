@@ -10,6 +10,7 @@ use tungsten_core::{DataRegistry, Entity, MissingAsset, SystemDesc, World, syste
 
 use super::cover::{covered, grid_of, threat_of};
 use super::mind::{Choice, Mind, MindCounts, StepRun, advert_of, entry_of, holds, refused};
+use super::pattern::{PATTERNS, PatternEntry, set_pattern};
 use super::smart::{COVER, Reservations, SmartObject, anchor_of, leaving, release_place, spot_of};
 use crate::TIME_EPSILON;
 use crate::foundation::describe::{
@@ -149,6 +150,7 @@ pub(crate) enum Step {
     Wait(Wait),
     Cue(Vec<CueAction>),
     Release(Nothing),
+    Pattern(String),
 }
 
 impl Step {
@@ -160,6 +162,7 @@ impl Step {
             Step::Wait(_) => "wait",
             Step::Cue(_) => "cue",
             Step::Release(_) => "release",
+            Step::Pattern(_) => "pattern",
         }
     }
 }
@@ -216,8 +219,22 @@ impl From<Behaviour> for BehaviourFields {
 /// with an other entity, the object.
 fn check_behaviour(behaviour: &Behaviour, world: &World) -> Result<(), MissingAsset> {
     for (i, step) in behaviour.steps.iter().enumerate() {
-        if let Step::Cue(actions) = step {
-            check_list(world, &format!("steps.{i}.{}", step.name()), actions, true)?;
+        match step {
+            Step::Cue(actions) => {
+                check_list(world, &format!("steps.{i}.{}", step.name()), actions, true)?;
+            }
+            Step::Pattern(entry)
+                if world
+                    .get_resource::<DataRegistry>()
+                    .is_none_or(|data| data.get::<PatternEntry>(entry).is_none()) =>
+            {
+                return Err(MissingAsset::new(
+                    format!("steps.{i}.{}", step.name()),
+                    "patterns entry",
+                    entry.as_str(),
+                ));
+            }
+            _ => {}
         }
     }
     Ok(())
@@ -347,6 +364,7 @@ enum Act {
     Wait(Wait),
     Cue,
     Release,
+    Pattern,
 }
 
 impl Act {
@@ -358,6 +376,7 @@ impl Act {
             Step::Wait(wait) => Act::Wait(*wait),
             Step::Cue(_) => Act::Cue,
             Step::Release(_) => Act::Release,
+            Step::Pattern(_) => Act::Pattern,
         }
     }
 
@@ -368,6 +387,7 @@ impl Act {
             Act::Wait(_) => "wait",
             Act::Cue => "cue",
             Act::Release => "release",
+            Act::Pattern => "pattern",
         }
     }
 }
@@ -697,6 +717,10 @@ fn run_step(
             }
             Progress::Done
         }
+        Act::Pattern => match pattern_step_of(world, entity) {
+            Some(entry) if set_pattern(world, entity, &entry) => Progress::Done,
+            _ => Progress::Failed("no pattern"),
+        },
     }
 }
 
@@ -704,6 +728,18 @@ fn run_step(
 fn set_stepped(world: &mut World, entity: Entity, change: impl FnOnce(&mut StepRun)) {
     if let Some(mind) = world.get_mut::<Mind>(entity) {
         change(&mut mind.run.stepped);
+    }
+}
+
+/// The current step's `pattern` entry, read from its entry.
+fn pattern_step_of(world: &World, entity: Entity) -> Option<String> {
+    let mind = world.get::<Mind>(entity)?;
+    let behaviour = world
+        .get_resource::<DataRegistry>()?
+        .get::<Behaviour>(mind.run.behaviour.as_deref()?)?;
+    match behaviour.steps.get(mind.run.step)? {
+        Step::Pattern(entry) => Some(entry.clone()),
+        _ => None,
     }
 }
 
@@ -807,6 +843,11 @@ pub(crate) fn describe_behaviours(world: &mut World) {
             "release",
             FieldType::Object(NOTHING_FORM),
             "the place released; the steps run on",
+        ))
+        .field(FieldDescription::new(
+            "pattern",
+            FieldType::Data(PATTERNS),
+            "the holder's pattern switched to this `patterns` entry from its next steer; failed without a pattern",
         ))
         .sample(r#"{ "go": "spot" }"#)
         .roundtrip(round_trip::<Step>),

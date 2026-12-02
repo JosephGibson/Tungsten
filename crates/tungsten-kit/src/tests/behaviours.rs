@@ -632,3 +632,33 @@ fn a_restore_ends_every_behaviour_and_makes_its_mind_due() {
         "its waits cleared: {failed:?}"
     );
 }
+
+#[test]
+fn a_pattern_step_switches_the_holders_pattern_and_fails_without_one() {
+    let (mut world, mut schedule) = rig();
+    world.insert_resource(KitTrace::new(64));
+    near_mind(&mut world);
+    insert_behaviour(
+        &mut world,
+        "amble",
+        json!({ "steps": [{ "pattern": "wander" }, { "wait": 0.5 }] }),
+    );
+    object(
+        &mut world,
+        Vec2::new(10.0, 0.0),
+        vec![Advert::new("stroll", "amble")],
+    );
+    object(
+        &mut world,
+        Vec2::new(10.0, 200.0),
+        vec![Advert::new("stroll", "amble")],
+    );
+    let ambler = holder(&mut world, Vec2::ZERO, "near");
+    world.insert(ambler, crate::ai::pattern::Pattern::new("seek"));
+    let bare = holder(&mut world, Vec2::new(0.0, 200.0), "near");
+    step(&mut world, &mut schedule);
+    let pattern = world.get::<crate::ai::pattern::Pattern>(ambler).unwrap();
+    assert_eq!(pattern.entry(), "wander");
+    assert_eq!(mind(&world, ambler).step(), Some(1), "on to its wait");
+    assert_eq!(failures(&world, bare), [("pattern", "no pattern")]);
+}

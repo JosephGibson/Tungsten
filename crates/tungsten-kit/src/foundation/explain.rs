@@ -93,7 +93,8 @@ impl KitExplain {
                 ExplainRecord::Sheet(_)
                 | ExplainRecord::Rate(_)
                 | ExplainRecord::Skip(_)
-                | ExplainRecord::Choice(_) => None,
+                | ExplainRecord::Choice(_)
+                | ExplainRecord::Steer(_) => None,
             })
     }
 
@@ -109,7 +110,8 @@ impl KitExplain {
                 ExplainRecord::Hit(_)
                 | ExplainRecord::Rate(_)
                 | ExplainRecord::Skip(_)
-                | ExplainRecord::Choice(_) => None,
+                | ExplainRecord::Choice(_)
+                | ExplainRecord::Steer(_) => None,
             })
     }
 
@@ -125,7 +127,8 @@ impl KitExplain {
                 ExplainRecord::Sheet(_)
                 | ExplainRecord::Hit(_)
                 | ExplainRecord::Skip(_)
-                | ExplainRecord::Choice(_) => None,
+                | ExplainRecord::Choice(_)
+                | ExplainRecord::Steer(_) => None,
             })
     }
 
@@ -151,6 +154,19 @@ impl KitExplain {
             .rev()
             .find_map(|record| match record {
                 ExplainRecord::Skip(skip) => Some(skip.clone()),
+                _ => None,
+            })
+    }
+
+    /// The latest steer's record (8.14's first plan).
+    #[must_use]
+    pub fn last_steer(&self) -> Option<crate::ai::pattern::SteerRecord> {
+        self.ring
+            .borrow()
+            .iter()
+            .rev()
+            .find_map(|record| match record {
+                ExplainRecord::Steer(steer) => Some(steer.clone()),
                 _ => None,
             })
     }
@@ -199,6 +215,9 @@ pub enum ExplainRecord {
     /// A mind's choice (redo 8.2's second plan), a record each choice makes
     /// while the World holds the ring, and [`explain_choice`](crate::explain_choice)'s.
     Choice(crate::ai::choice::ChoiceRecord),
+    /// Why a pattern holder steers as it does (8.14's first plan), a record
+    /// [`explain_steer`](crate::explain_steer) made.
+    Steer(crate::ai::pattern::SteerRecord),
 }
 
 /// Where a line was read: into a sheet at its use, or at its hit.
@@ -803,6 +822,7 @@ impl fmt::Display for ExplainRecord {
             ExplainRecord::Rate(rate) => rate.fmt(f),
             ExplainRecord::Skip(skip) => skip.fmt(f),
             ExplainRecord::Choice(choice) => choice.fmt(f),
+            ExplainRecord::Steer(steer) => steer.fmt(f),
         }
     }
 }

@@ -5816,6 +5816,7 @@ pub tungsten_kit::ExplainRecord::Hit(tungsten_kit::HitRecord)
 pub tungsten_kit::ExplainRecord::Rate(tungsten_kit::sim::RateRecord)
 pub tungsten_kit::ExplainRecord::Sheet(tungsten_kit::SheetRecord)
 pub tungsten_kit::ExplainRecord::Skip(tungsten_kit::sim::SkipRecord)
+pub tungsten_kit::ExplainRecord::Steer(tungsten_kit::SteerRecord)
 impl core::clone::Clone for tungsten_kit::ExplainRecord
 pub fn tungsten_kit::ExplainRecord::clone(&self) -> tungsten_kit::ExplainRecord
 impl core::cmp::PartialEq for tungsten_kit::ExplainRecord
@@ -7815,6 +7816,33 @@ impl core::marker::Unpin for tungsten_kit::CountersPlugin
 impl core::marker::UnsafeUnpin for tungsten_kit::CountersPlugin
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::CountersPlugin
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::CountersPlugin
+pub struct tungsten_kit::CrowdCounts
+impl tungsten_kit::CrowdCounts
+pub fn tungsten_kit::CrowdCounts::deferred(&self) -> u64
+pub fn tungsten_kit::CrowdCounts::far(&self) -> u64
+pub fn tungsten_kit::CrowdCounts::members(&self) -> u64
+pub fn tungsten_kit::CrowdCounts::refreshed(&self) -> u64
+pub fn tungsten_kit::CrowdCounts::slotted(&self) -> u64
+pub fn tungsten_kit::CrowdCounts::steered(&self) -> u64
+pub fn tungsten_kit::CrowdCounts::stood(&self) -> u64
+impl core::clone::Clone for tungsten_kit::CrowdCounts
+pub fn tungsten_kit::CrowdCounts::clone(&self) -> tungsten_kit::CrowdCounts
+impl core::cmp::Eq for tungsten_kit::CrowdCounts
+impl core::cmp::PartialEq for tungsten_kit::CrowdCounts
+pub fn tungsten_kit::CrowdCounts::eq(&self, &tungsten_kit::CrowdCounts) -> bool
+impl core::default::Default for tungsten_kit::CrowdCounts
+pub fn tungsten_kit::CrowdCounts::default() -> tungsten_kit::CrowdCounts
+impl core::fmt::Debug for tungsten_kit::CrowdCounts
+pub fn tungsten_kit::CrowdCounts::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for tungsten_kit::CrowdCounts
+impl core::marker::StructuralPartialEq for tungsten_kit::CrowdCounts
+impl core::marker::Freeze for tungsten_kit::CrowdCounts
+impl core::marker::Send for tungsten_kit::CrowdCounts
+impl core::marker::Sync for tungsten_kit::CrowdCounts
+impl core::marker::Unpin for tungsten_kit::CrowdCounts
+impl core::marker::UnsafeUnpin for tungsten_kit::CrowdCounts
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::CrowdCounts
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::CrowdCounts
 pub struct tungsten_kit::CueAction
 impl tungsten_kit::CueAction
 pub fn tungsten_kit::CueAction::ability(impl core::convert::Into<alloc::string::String>) -> Self
@@ -9793,6 +9821,7 @@ pub fn tungsten_kit::KitExplain::last_hit(&self) -> core::option::Option<tungste
 pub fn tungsten_kit::KitExplain::last_rate(&self) -> core::option::Option<tungsten_kit::sim::RateRecord>
 pub fn tungsten_kit::KitExplain::last_sheet(&self) -> core::option::Option<tungsten_kit::SheetRecord>
 pub fn tungsten_kit::KitExplain::last_skip(&self) -> core::option::Option<tungsten_kit::sim::SkipRecord>
+pub fn tungsten_kit::KitExplain::last_steer(&self) -> core::option::Option<tungsten_kit::SteerRecord>
 pub fn tungsten_kit::KitExplain::len(&self) -> usize
 pub fn tungsten_kit::KitExplain::new() -> Self
 pub fn tungsten_kit::KitExplain::records(&self) -> alloc::vec::Vec<tungsten_kit::ExplainRecord>
@@ -10856,6 +10885,45 @@ impl core::marker::Unpin for tungsten_kit::PathFollowerPlugin
 impl core::marker::UnsafeUnpin for tungsten_kit::PathFollowerPlugin
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::PathFollowerPlugin
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::PathFollowerPlugin
+pub struct tungsten_kit::Pattern
+impl tungsten_kit::Pattern
+pub fn tungsten_kit::Pattern::entry(&self) -> &str
+pub fn tungsten_kit::Pattern::heading(&self) -> core::option::Option<glam::f32::vec2::Vec2>
+pub fn tungsten_kit::Pattern::new(impl core::convert::Into<alloc::string::String>) -> Self
+pub fn tungsten_kit::Pattern::radius(&self) -> f32
+pub fn tungsten_kit::Pattern::set_entry(&mut self, impl core::convert::Into<alloc::string::String>)
+pub fn tungsten_kit::Pattern::speed(&self) -> f32
+pub fn tungsten_kit::Pattern::with_radius(self, f32) -> Self
+impl core::clone::Clone for tungsten_kit::Pattern
+pub fn tungsten_kit::Pattern::clone(&self) -> tungsten_kit::Pattern
+impl core::cmp::PartialEq for tungsten_kit::Pattern
+pub fn tungsten_kit::Pattern::eq(&self, &tungsten_kit::Pattern) -> bool
+impl core::fmt::Debug for tungsten_kit::Pattern
+pub fn tungsten_kit::Pattern::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tungsten_kit::Pattern
+impl serde_core::ser::Serialize for tungsten_kit::Pattern
+pub fn tungsten_kit::Pattern::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl tungsten_core::inspect::Inspectable for tungsten_kit::Pattern
+pub fn tungsten_kit::Pattern::inspect_rows(&self) -> alloc::vec::Vec<(&'static str, alloc::string::String)>
+impl<'de> serde_core::de::Deserialize<'de> for tungsten_kit::Pattern
+pub fn tungsten_kit::Pattern::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
+impl core::marker::Freeze for tungsten_kit::Pattern
+impl core::marker::Send for tungsten_kit::Pattern
+impl core::marker::Sync for tungsten_kit::Pattern
+impl core::marker::Unpin for tungsten_kit::Pattern
+impl core::marker::UnsafeUnpin for tungsten_kit::Pattern
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::Pattern
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::Pattern
+pub struct tungsten_kit::PatternPlugin
+impl tungsten_core::schedule::Plugin for tungsten_kit::PatternPlugin
+pub fn tungsten_kit::PatternPlugin::build(&self, &mut tungsten_core::schedule::Schedule, &mut tungsten_core::ecs::world::World)
+impl core::marker::Freeze for tungsten_kit::PatternPlugin
+impl core::marker::Send for tungsten_kit::PatternPlugin
+impl core::marker::Sync for tungsten_kit::PatternPlugin
+impl core::marker::Unpin for tungsten_kit::PatternPlugin
+impl core::marker::UnsafeUnpin for tungsten_kit::PatternPlugin
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::PatternPlugin
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::PatternPlugin
 pub struct tungsten_kit::Penetration
 impl tungsten_kit::Penetration
 pub fn tungsten_kit::Penetration::new() -> Self
@@ -12512,6 +12580,51 @@ impl core::marker::Unpin for tungsten_kit::StayInViewPlugin
 impl core::marker::UnsafeUnpin for tungsten_kit::StayInViewPlugin
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::StayInViewPlugin
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::StayInViewPlugin
+pub struct tungsten_kit::SteerDirection
+pub tungsten_kit::SteerDirection::danger: f32
+pub tungsten_kit::SteerDirection::danger_by: core::option::Option<&'static str>
+pub tungsten_kit::SteerDirection::direction: glam::f32::vec2::Vec2
+pub tungsten_kit::SteerDirection::interest: f32
+pub tungsten_kit::SteerDirection::interest_by: core::option::Option<&'static str>
+pub tungsten_kit::SteerDirection::masked: bool
+impl core::clone::Clone for tungsten_kit::SteerDirection
+pub fn tungsten_kit::SteerDirection::clone(&self) -> tungsten_kit::SteerDirection
+impl core::cmp::PartialEq for tungsten_kit::SteerDirection
+pub fn tungsten_kit::SteerDirection::eq(&self, &tungsten_kit::SteerDirection) -> bool
+impl core::fmt::Debug for tungsten_kit::SteerDirection
+pub fn tungsten_kit::SteerDirection::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tungsten_kit::SteerDirection
+impl core::marker::Freeze for tungsten_kit::SteerDirection
+impl core::marker::Send for tungsten_kit::SteerDirection
+impl core::marker::Sync for tungsten_kit::SteerDirection
+impl core::marker::Unpin for tungsten_kit::SteerDirection
+impl core::marker::UnsafeUnpin for tungsten_kit::SteerDirection
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::SteerDirection
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::SteerDirection
+pub struct tungsten_kit::SteerRecord
+pub tungsten_kit::SteerRecord::directions: alloc::vec::Vec<tungsten_kit::SteerDirection>
+pub tungsten_kit::SteerRecord::entity: tungsten_core::ecs::entity::Entity
+pub tungsten_kit::SteerRecord::game: f64
+pub tungsten_kit::SteerRecord::heading: glam::f32::vec2::Vec2
+pub tungsten_kit::SteerRecord::pattern: alloc::string::String
+pub tungsten_kit::SteerRecord::speed: f32
+pub tungsten_kit::SteerRecord::winner: core::option::Option<usize>
+impl core::clone::Clone for tungsten_kit::SteerRecord
+pub fn tungsten_kit::SteerRecord::clone(&self) -> tungsten_kit::SteerRecord
+impl core::cmp::PartialEq for tungsten_kit::SteerRecord
+pub fn tungsten_kit::SteerRecord::eq(&self, &tungsten_kit::SteerRecord) -> bool
+impl core::fmt::Debug for tungsten_kit::SteerRecord
+pub fn tungsten_kit::SteerRecord::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for tungsten_kit::SteerRecord
+pub fn tungsten_kit::SteerRecord::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tungsten_kit::SteerRecord
+impl core::marker::Freeze for tungsten_kit::SteerRecord
+impl core::marker::Send for tungsten_kit::SteerRecord
+impl core::marker::Sync for tungsten_kit::SteerRecord
+impl core::marker::Unpin for tungsten_kit::SteerRecord
+impl core::marker::UnsafeUnpin for tungsten_kit::SteerRecord
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::SteerRecord
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::SteerRecord
 pub struct tungsten_kit::Steering
 impl tungsten_kit::Steering
 pub fn tungsten_kit::Steering::arrive(tungsten_kit::Target, f32) -> Self
@@ -13486,6 +13599,7 @@ pub const tungsten_kit::SPEED_LIMIT_SETTLE: &str
 pub const tungsten_kit::SQUADS: &str
 pub const tungsten_kit::STATS_APPLY: &str
 pub const tungsten_kit::STAY_IN_VIEW: &str
+pub const tungsten_kit::STEER: &str
 pub const tungsten_kit::STEERING: &str
 pub const tungsten_kit::THINK: &str
 pub const tungsten_kit::TOP_DOWN_MOVER: &str
@@ -13524,6 +13638,7 @@ pub fn tungsten_kit::end_effect_serial(&mut tungsten_core::ecs::world::World, tu
 pub fn tungsten_kit::end_shop(&mut tungsten_core::ecs::world::World) -> bool
 pub fn tungsten_kit::ensure_phases(&mut tungsten_core::schedule::Schedule)
 pub fn tungsten_kit::explain_choice(&tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity) -> core::option::Option<tungsten_kit::ChoiceRecord>
+pub fn tungsten_kit::explain_steer(&tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity) -> core::option::Option<tungsten_kit::SteerRecord>
 pub fn tungsten_kit::face_toward(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, glam::f32::vec2::Vec2) -> bool
 pub fn tungsten_kit::find_path(&mut tungsten_core::ecs::world::World, glam::f32::vec2::Vec2, glam::f32::vec2::Vec2, glam::f32::vec2::Vec2, &tungsten_core::physics::query::SpatialFilter) -> core::option::Option<tungsten_kit::NavPath>
 pub fn tungsten_kit::float_label(&mut tungsten_core::ecs::world::World, &tungsten_kit::LabelStyle, glam::f32::vec2::Vec2, f32)

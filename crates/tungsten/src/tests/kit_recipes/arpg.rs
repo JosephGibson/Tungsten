@@ -16,9 +16,10 @@
 //! twelve with the band's `chain` line, each chained strike read as
 //! `delivery.chained`; and a fork storm held to its family's 64 rounds.
 
+use glam::Vec2;
 use tungsten_core::Entity;
 
-use super::{DTS, recipe, spawn};
+use super::{DTS, body_at, frames_for, point_of, recipe, spawn};
 use crate::kit::{
     Affix, Damaged, DamagedPart, Inventory, Item, ItemBase, ItemPlace, KitPlugins, KitRng,
     Modifier, Read, Resist, Stats, TagSet, Tags, built, give_item, move_item,
@@ -801,5 +802,58 @@ fn a_fork_storm_stays_under_its_family_bound() {
         println!("dt {dt}: at most {most} embers alive, {skipped} forks skipped");
         assert!(most > 32 && skipped > 0, "dt {dt}: {most}, {skipped}");
         assert!(tagged(&harness, "ember").is_empty(), "dt {dt}: spent");
+    }
+}
+
+/// The angle from `from` to `to` about the origin, degrees, -180 to 180.
+fn turn(from: Vec2, to: Vec2) -> f32 {
+    let turned = to.y.atan2(to.x) - from.y.atan2(from.x);
+    (turned + std::f32::consts::PI)
+        .rem_euclid(std::f32::consts::TAU)
+        .to_degrees()
+        - 180.0
+}
+
+/// 8.14's first plan: the skirmisher's `skirmish` closes on the exile to
+/// between `near` 96 and `far` 160 px, strafes about it there, and steps
+/// out of a slam's mark, a `skill.melee` area laid on it.
+#[test]
+fn a_skirmisher_keeps_its_range_strafes_and_steps_out_of_a_slam_mark() {
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let exile = spawn(&mut harness, "exile", [400.0, 300.0]);
+        let skirmisher = spawn(&mut harness, "skirmisher", [150.0, 300.0]);
+        let centre = point_of(&harness, exile);
+        let offset = |harness: &Harness| body_at(harness, skirmisher) - centre;
+        harness.step(frames_for(3.0, dt));
+        let before = offset(&harness);
+        let range = 80.0..=176.0;
+        assert!(
+            range.contains(&before.length()),
+            "dt {dt}: in range at {before}"
+        );
+        // Its side is drawn again every `switch`, so the turn is summed
+        // frame by frame: a switch would cancel a net one.
+        let (mut last, mut turned) = (before, 0.0);
+        for _ in 0..frames_for(2.0, dt) {
+            harness.step(1);
+            let now = offset(&harness);
+            turned += turn(last, now).abs();
+            last = now;
+        }
+        assert!(range.contains(&last.length()), "dt {dt}: kept at {last}");
+        assert!(turned > 30.0, "dt {dt}: strafes about it, {turned} degrees");
+        let laid = body_at(&harness, skirmisher);
+        spawn(&mut harness, "slam_mark", [laid.x, laid.y]);
+        let out = (0..frames_for(1.5, dt)).any(|_| {
+            harness.step(1);
+            let gap = (body_at(&harness, skirmisher) - laid).abs();
+            gap.x > 32.0 || gap.y > 32.0
+        });
+        assert!(
+            out,
+            "dt {dt}: out of the mark, at {}",
+            body_at(&harness, skirmisher)
+        );
     }
 }

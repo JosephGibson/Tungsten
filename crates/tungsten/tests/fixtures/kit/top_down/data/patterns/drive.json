@@ -1,0 +1,30 @@
+{
+  "contributors": [
+    {
+      "path": {}
+    },
+    {
+      "walls": {
+        "reach": 24
+      }
+    },
+    {
+      "hazards": {
+        "with": {
+          "any": [
+            "status.burning"
+          ]
+        }
+      }
+    },
+    {
+      "separation": {
+        "with": {
+          "any": [
+            "team.enemy"
+          ]
+        }
+      }
+    }
+  ]
+}

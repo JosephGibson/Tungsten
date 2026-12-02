@@ -29,6 +29,10 @@ const SMART_OBJECT: &str =
 const MIND: &str = "rule data a prefab gives; a restore ends its behaviour and it chooses again";
 /// A squad member's: its id a prefab gives, its board found again.
 const SQUAD: &str = "rule data a prefab gives; a restore drops its board, found again";
+/// A pattern's: its entry a prefab gives or a behaviour sets again, its
+/// heading chosen again.
+const PATTERN: &str =
+    "rule data a prefab gives; a behaviour sets its entry again and its heading is chosen again";
 /// A schedule of waves': its waves a prefab gives, its run started over.
 const WAVES: &str =
     "rule data a prefab gives; a restore starts its run over, its kept members in no wave";
@@ -58,6 +62,7 @@ pub const UNSAVED_COMPONENTS: &[(&str, &str)] = &[
     ("interactor", FOCUS),
     ("looks", PRESENTATION),
     ("mind", MIND),
+    ("pattern", PATTERN),
     ("penetration", RULE),
     ("perception", PERCEPTION),
     ("smart_object", SMART_OBJECT),

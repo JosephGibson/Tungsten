@@ -20,6 +20,12 @@
     },
     "ember": {
       "path": "prefabs/ember.json"
+    },
+    "skirmisher": {
+      "path": "prefabs/skirmisher.json"
+    },
+    "slam_mark": {
+      "path": "prefabs/slam_mark.json"
     }
   },
   "data": {
@@ -52,6 +58,11 @@
       },
       "iron_band": {
         "path": "data/item_bases/iron_band.json"
+      }
+    },
+    "patterns": {
+      "skirmish": {
+        "path": "data/patterns/skirmish.json"
       }
     },
     "affixes": {

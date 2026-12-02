@@ -173,6 +173,18 @@
     },
     "hearth_seat": {
       "path": "prefabs/hearth_seat.json"
+    },
+    "follower": {
+      "path": "prefabs/follower.json"
+    },
+    "wanderer": {
+      "path": "prefabs/wanderer.json"
+    },
+    "ambler": {
+      "path": "prefabs/ambler.json"
+    },
+    "meadow_spot": {
+      "path": "prefabs/meadow_spot.json"
     }
   },
   "data": {
@@ -206,6 +218,17 @@
     "offers": {
       "delver_offers": {
         "path": "data/offers/delver_offers.json"
+      }
+    },
+    "patterns": {
+      "follow": {
+        "path": "data/patterns/follow.json"
+      },
+      "wander": {
+        "path": "data/patterns/wander.json"
+      },
+      "stroll": {
+        "path": "data/patterns/stroll.json"
       }
     },
     "abilities": {
@@ -357,6 +380,9 @@
     "minds": {
       "villager": {
         "path": "data/minds/villager.json"
+      },
+      "ambler": {
+        "path": "data/minds/ambler.json"
       }
     },
     "behaviours": {
@@ -365,6 +391,9 @@
       },
       "rest": {
         "path": "data/behaviours/rest.json"
+      },
+      "amble": {
+        "path": "data/behaviours/amble.json"
       }
     }
   },

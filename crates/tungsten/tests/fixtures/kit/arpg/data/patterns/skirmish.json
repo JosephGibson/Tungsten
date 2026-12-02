@@ -1,0 +1,41 @@
+{
+  "contributors": [
+    {
+      "keep_range": {
+        "of": {
+          "nearest": {
+            "any": [
+              "team.player"
+            ]
+          }
+        },
+        "near": 96,
+        "far": 160
+      }
+    },
+    {
+      "strafe": {
+        "of": {
+          "nearest": {
+            "any": [
+              "team.player"
+            ]
+          }
+        },
+        "switch": 2,
+        "weight": 0.75
+      }
+    },
+    {
+      "areas": {
+        "with": {
+          "any": [
+            "skill.melee"
+          ]
+        },
+        "reach": 32,
+        "weight": 2
+      }
+    }
+  ]
+}

@@ -180,6 +180,13 @@
 //!   [`AiWork`] and [`AiBudget`]: one queue of the AI's deferred work, its
 //!   looks, choices, searches and refreshes, each lane served near before
 //!   far and oldest first under its budget or a step cap's share.
+//!   [`Pattern`], [`PatternPlugin`], [`explain_steer`], [`SteerRecord`],
+//!   [`SteerDirection`] and [`CrowdCounts`]: a top-down mover steered by
+//!   context, its `patterns` entry's contributors (its navigator's path,
+//!   seek, flee, wander, keep range, strafe, follow, separation, walls,
+//!   hazards and areas) writing interest and danger over its directions,
+//!   each holder mapped alone on the workers from the step's snapshot and
+//!   applied in the World's order.
 //! - **Lifecycle.** [`Lifetime`] and [`LifetimePlugin`]: an entity
 //!   despawned once its time on the game clock has passed. [`hit_stop`],
 //!   [`stopped`], [`HitStops`] and [`HitStopPlugin`]: an entity's own time
@@ -383,6 +390,9 @@ pub use ai::detail::{AI_QUEUE, AiBand, AiBudget, AiDetail, AiQueue, AiWork, ai_b
 pub use ai::mind::{Mind, MindBudget, MindCounts, MindPlugin, THINK, rethink};
 pub use ai::neighbours::{NEIGHBOURS, Neighbours, neighbours_within};
 pub use ai::noise::{Noises, make_noise};
+pub use ai::pattern::{
+    CrowdCounts, Pattern, PatternPlugin, STEER, SteerDirection, SteerRecord, explain_steer,
+};
 pub use ai::perception::{PERCEIVE, Perception, PerceptionCounts, PerceptionPlugin, Recall, Sense};
 pub use ai::smart::{
     Advert, Reservation, Reservations, SMART_OBJECTS, SmartObject, SmartObjectsPlugin,

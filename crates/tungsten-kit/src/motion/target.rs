@@ -227,6 +227,73 @@ impl Resolver {
         Some((Some(entity), at))
     }
 
+    /// As [`resolve`](Self::resolve), every point read by `lookup`: a
+    /// nearest's candidates, its range check and the point returned (8.14's
+    /// `steer`, whose lookup reads a member's index centre, else its live
+    /// centre). A run uses one of the two.
+    pub(crate) fn resolve_by(
+        &mut self,
+        world: &World,
+        target: &Target,
+        seeker: Entity,
+        from: Vec2,
+        lookup: &dyn Fn(Entity) -> Option<Vec2>,
+    ) -> Option<(Option<Entity>, Vec2)> {
+        let entity = match &target.kind {
+            Kind::Point(point) => return Some((None, *point)),
+            Kind::Source => world.get::<Source>(seeker)?.entity(),
+            Kind::Nearest { filter, range } => {
+                let limit = range.map_or(f32::INFINITY, |range| range * range);
+                let mut nearest: Option<(Entity, f32)> = None;
+                for &(entity, at) in self.matches_by(world, filter, lookup) {
+                    let distance = at.distance_squared(from);
+                    if entity != seeker
+                        && distance <= limit
+                        && nearest.is_none_or(|(_, best)| distance < best)
+                    {
+                        nearest = Some((entity, distance));
+                    }
+                }
+                nearest?.0
+            }
+        };
+        Some((Some(entity), lookup(entity)?))
+    }
+
+    /// As [`matches`](Self::matches), each point read by `lookup`.
+    fn matches_by(
+        &mut self,
+        world: &World,
+        filter: &TagFilter,
+        lookup: &dyn Fn(Entity) -> Option<Vec2>,
+    ) -> &[(Entity, Vec2)] {
+        let index = if let Some(index) = self.filters[..self.used]
+            .iter()
+            .position(|(known, _)| known == filter)
+        {
+            index
+        } else {
+            if self.used == self.filters.len() {
+                self.filters.push((filter.clone(), Vec::new()));
+            } else {
+                self.filters[self.used].0.clone_from(filter);
+            }
+            let found = &mut self.filters[self.used].1;
+            found.clear();
+            found.extend(
+                world
+                    .query::<(Entity, &Tags)>()
+                    .filter(|(_, tags)| filter.matches(Some(tags)))
+                    .filter_map(|(entity, _)| Some((entity, lookup(entity)?))),
+            );
+            let order = order_of(world);
+            found.sort_by_key(|&(entity, _)| order.key(entity));
+            self.used += 1;
+            self.used - 1
+        };
+        &self.filters[index].1
+    }
+
     /// The entities whose tags pass `filter`, with their points, sorted by
     /// entity index: gathered at the run's first call for that filter.
     fn matches(&mut self, world: &World, filter: &TagFilter) -> &[(Entity, Vec2)] {

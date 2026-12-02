@@ -9,11 +9,13 @@
 
 pub(crate) mod behaviour;
 pub(crate) mod choice;
+pub(crate) mod context;
 pub(crate) mod cover;
 pub(crate) mod detail;
 pub(crate) mod mind;
 pub(crate) mod neighbours;
 pub(crate) mod noise;
+pub(crate) mod pattern;
 pub(crate) mod perception;
 pub(crate) mod smart;
 pub(crate) mod squad;

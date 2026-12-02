@@ -4923,3 +4923,168 @@ fn a_far_perceiver_looks_a_quarter_as_often_as_a_near_one() {
         assert_eq!(looks, [20, 5], "dt {dt}: a look every 0.2 s, then 0.8 s");
     }
 }
+
+/// `entity`'s pattern.
+fn pattern_of(harness: &Harness, entity: Entity) -> &crate::kit::Pattern {
+    harness.world().get::<crate::kit::Pattern>(entity).unwrap()
+}
+
+/// 8.14's first plan: the lurcher's `pursue` seeks the nearest
+/// `team.player` half a second ahead of it, so while the hare grazes east
+/// it aims east of the hare; once the lurcher comes within 120 px the
+/// hare's `evade` flees it.
+#[test]
+fn a_lurcher_pursues_with_a_lead_and_a_hare_evades_it() {
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let lurcher = spawn(&mut harness, "lurcher", [100.0, 400.0]);
+        let hare = spawn(&mut harness, "hare", [100.0, 200.0]);
+        harness.step(frames_for(0.5, dt));
+        let direct = (body_at(&harness, hare) - body_at(&harness, lurcher)).normalize();
+        let heading = pattern_of(&harness, lurcher).heading().expect("steered");
+        assert!(
+            heading.x - direct.x > 0.05,
+            "dt {dt}: aims ahead, east: {heading} against {direct}"
+        );
+        let mut fled = false;
+        for _ in 0..frames_for(4.0, dt) {
+            harness.step(1);
+            let away = body_at(&harness, hare) - body_at(&harness, lurcher);
+            let going = harness.world().get::<Velocity>(hare).unwrap().0;
+            if away.length() < 110.0
+                && going.length() > 1.0
+                && going.normalize().dot(away.normalize()) > 0.5
+            {
+                fled = true;
+                break;
+            }
+        }
+        assert!(fled, "dt {dt}: the hare flees once it is near");
+    }
+}
+
+/// 8.14's first plan: the drover's `drive` takes its navigator's path to
+/// the hero as interest and the burning grass's cells as danger: its path
+/// runs through a patch of grass a lit crate set burning, and it walks
+/// round the patch and arrives, its centre never on a burning cell.
+#[test]
+fn a_drover_walks_its_path_around_burning_grass() {
+    use crate::kit::{TileCell, TileStatuses};
+    use tungsten_core::{LayerKind, TileProps, TilemapData, TilemapInstance, TilemapRegistry};
+
+    let patch: Vec<(u32, u32)> = (10..12)
+        .flat_map(|col| (3..7).map(move |row| (col, row)))
+        .collect();
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        // A 24 × 10 pasture of 16 px cells at the origin, bare but for a
+        // patch of grass in columns 10 and 11, rows 3 to 6.
+        let mut map = TilemapData::new(16, 16, 24, 10);
+        let bare = map.add_tile("dirt");
+        let grass = map.add_tile("grass");
+        let mut props = TileProps::default();
+        props.material = Some("grass".into());
+        map.set_tile_props(grass, props);
+        let layer = map.add_layer("pasture", LayerKind::Render);
+        map.fill(layer, bare);
+        for &(col, row) in &patch {
+            map.set_tile(layer, col, row, grass);
+        }
+        let world = harness.world_mut();
+        world
+            .resource_mut::<TilemapRegistry>()
+            .insert("pasture".into(), map);
+        world.spawn_with((TilemapInstance::new("pasture", Vec2::ZERO),));
+        // A crate below the patch, lit: `ablaze` heats the grass within
+        // 48 px, and the patch catches cell by cell.
+        let crate_ = spawn(&mut harness, "wooden_crate", [176.0, 150.0]);
+        harness.step(1);
+        DamageRequest::from_parts(
+            crate_,
+            [DamagePart::new(3.0).with_tags(Tags::new(["elemental.fire"]))],
+        )
+        .apply(harness.world_mut());
+        let burning = |harness: &Harness, col: u32, row: u32| {
+            let cell = TileCell {
+                map: "pasture",
+                origin: Vec2::ZERO,
+                layer: 0,
+                col,
+                row,
+            };
+            harness
+                .world()
+                .resource::<TileStatuses>()
+                .carries(cell, "ablaze")
+        };
+        let lit = (0..frames_for(6.0, dt)).any(|_| {
+            harness.step(1);
+            patch.iter().all(|&(col, row)| burning(&harness, col, row))
+        });
+        assert!(lit, "dt {dt}: the patch burns");
+        spawn(&mut harness, "hero", [340.0, 80.0]);
+        let drover = spawn(&mut harness, "drover", [40.0, 80.0]);
+        let (mut arrived, mut widest) = (false, 0.0_f32);
+        for _ in 0..frames_for(12.0, dt) {
+            harness.step(1);
+            let at = body_at(&harness, drover);
+            let (col, row) = ((at.x / 16.0).floor() as u32, (at.y / 16.0).floor() as u32);
+            assert!(
+                !burning(&harness, col, row),
+                "dt {dt}: on a burning cell at {at}"
+            );
+            if (160.0..192.0).contains(&at.x) {
+                widest = widest.max((at.y - 80.0).abs());
+            }
+            if navigator_of(&harness, drover).arrived() {
+                arrived = true;
+                break;
+            }
+        }
+        assert!(
+            arrived,
+            "dt {dt}: arrives, at {}",
+            body_at(&harness, drover)
+        );
+        // The patch spans y 48 to 112: off it, the centre passes 32 px or
+        // more from the straight line.
+        assert!(
+            widest >= 32.0,
+            "dt {dt}: walked round the patch, {widest} px off"
+        );
+    }
+}
+
+/// 8.14's first plan: beside a pattern the navigator records its heading
+/// and writes no intent, and `drive`'s `path` reads it: the drover walks
+/// round the maze's wall, through the gap at its foot, to the hero as the
+/// tracker does.
+#[test]
+fn a_drover_beside_a_pattern_keeps_its_navigators_path() {
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        harness
+            .world_mut()
+            .spawn_room("maze", Vec2::ZERO, &(InMaze,))
+            .unwrap();
+        let hero = spawn(&mut harness, "hero", [56.0, 56.0]);
+        let drover = spawn(&mut harness, "drover", [264.0, 56.0]);
+        let mut lowest: f32 = 0.0;
+        let mut steered = false;
+        for _ in 0..frames_for(12.0, dt) {
+            harness.step(1);
+            lowest = lowest.max(body_at(&harness, drover).y);
+            steered |= pattern_of(&harness, drover).speed() > 0.0;
+            if navigator_of(&harness, drover).arrived() {
+                break;
+            }
+        }
+        let at = body_at(&harness, drover);
+        assert!(navigator_of(&harness, drover).arrived(), "dt {dt}: at {at}");
+        let apart = at.distance(body_at(&harness, hero));
+        assert!(apart <= 18.0, "dt {dt}: {apart} px apart");
+        // The gap is rows 9 and 10, below y 144.
+        assert!(lowest > 144.0, "dt {dt}: through the gap, lowest {lowest}");
+        assert!(steered, "dt {dt}: its pattern moved it");
+    }
+}
