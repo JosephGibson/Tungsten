@@ -167,6 +167,11 @@ What is being worked on, what comes next and what waits, one line per item ([ope
 - Homing chains: a chained round steering after a moving target, where a chain turns once, at its strike (`D-327`).
 - Saved weapon state and waves: a burst in flight, the bloom, a spin's count, a hold and a wave schedule's run kept across a save (`D-327`).
 - A dynamic body's stop: a hit-stop holding a dynamic body's velocity and gravity, where it holds kinematic bodies and bodiless movers alone (`D-327`).
+- Debug drawing of patterns' maps, slots and influence layers, beside the navigators' paths and the minds' choices (`D-328`).
+- Slot swaps: two holders trading slots when each lies nearer the other's, so a ring forms without holders crossing on their way (`D-328`).
+- `Target`'s `nearest` on the neighbour index for filters only its members pass, where it scans every tagged entity (`D-328`).
+- Contributors gated by a condition, as an advert's `when` gates it, so one `patterns` entry turns a contributor on and off where a behaviour's `pattern` step switches the whole entry (`D-328`).
+- A `side` field on `pass` for left-hand traffic, where it bears right, fixed (`D-328`).
 - Phase 9, Release: benchmarks with budgets, performance, the stability policy, quality, docs and platforms, tests, release candidates, 1.0.
 - cargo-mutants and cargo-insta tried on one kit module (`ai/cover.rs`), which 8.15's spend line shed (`D-326`): a tool kept only for a gap it finds, each gap a line for 8.10.
 - Harder evaluation tasks for tungsten-decision, tungsten-perf, tungsten-release and tungsten-wgpu, which gained nothing over a no-skill baseline on 8.15's tasks (`D-326`, `perf-runs/815-health/skills/`): kept until a task shows a gain or a cost.
