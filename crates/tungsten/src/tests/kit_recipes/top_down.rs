@@ -4963,6 +4963,57 @@ fn a_lurcher_pursues_with_a_lead_and_a_hare_evades_it() {
     }
 }
 
+/// 8.14's first plan: the `lurchers` layer spreads 96 px of influence
+/// about each `team.enemy`, and the wary grazer, wandering due east, reads
+/// it 32 px ahead as danger: it bends round the lurcher standing on its
+/// line, never nearer than 40 px, and goes on east.
+#[test]
+fn grazers_steer_clear_of_the_lurchers_influence() {
+    use crate::kit::influence_at;
+    use tungsten_core::{LayerKind, TilemapData, TilemapInstance, TilemapRegistry};
+
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        // A 48 × 24 pasture of 16 px cells at the origin: the cells the
+        // layer's map covers.
+        let mut map = TilemapData::new(16, 16, 48, 24);
+        let bare = map.add_tile("dirt");
+        let layer = map.add_layer("pasture", LayerKind::Render);
+        map.fill(layer, bare);
+        let world = harness.world_mut();
+        world
+            .resource_mut::<TilemapRegistry>()
+            .insert("pasture".into(), map);
+        world.spawn_with((TilemapInstance::new("pasture", Vec2::ZERO),));
+        let lurcher = spawn(&mut harness, "lurcher", [320.0, 200.0]);
+        let grazer = spawn(&mut harness, "wary_grazer", [40.0, 200.0]);
+        let (mut closest, mut widest, mut past) = (f32::MAX, 0.0_f32, false);
+        for _ in 0..frames_for(10.0, dt) {
+            harness.step(1);
+            let at = body_at(&harness, grazer);
+            closest = closest.min(at.distance(body_at(&harness, lurcher)));
+            widest = widest.max((at.y - 200.0).abs());
+            if at.x > 440.0 {
+                past = true;
+                break;
+            }
+        }
+        let at = body_at(&harness, grazer);
+        assert!(past, "dt {dt}: on east past the lurcher, at {at}");
+        assert!(
+            closest > 40.0,
+            "dt {dt}: kept clear, {closest} px at its nearest"
+        );
+        assert!(
+            widest >= 24.0,
+            "dt {dt}: bent round it, {widest} px off its line"
+        );
+        // Its cell's centre 8 px off it, decayed up to a refresh's 0.25 s.
+        let under = influence_at(harness.world(), "lurchers", body_at(&harness, lurcher));
+        assert!(under > 0.8, "dt {dt}: the lurcher's own cell, {under}");
+    }
+}
+
 /// 8.14's first plan: the drover's `drive` takes its navigator's path to
 /// the hero as interest and the burning grass's cells as danger: its path
 /// runs through a patch of grass a lit crate set burning, and it walks

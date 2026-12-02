@@ -25,6 +25,7 @@ use super::context::{
     self, Cells, Choice, ContextMap, LEAST_DIRECTIONS, MOST_DIRECTIONS, Rect, Writes, directions,
 };
 use super::detail::{AiBand, AiDetail};
+use super::influence::{INFLUENCE_KIND, Influence, InfluenceEntry};
 use super::mind::{Mind, entry_of, holds};
 use super::neighbours::{Neighbours, ensure_crowd};
 use super::slots::{Anchor, FORMATION, SURROUND, SlotKind, Slots, register_slots, slot_of};
@@ -39,7 +40,7 @@ use crate::foundation::phases::{Phase, ensure_phases};
 use crate::foundation::rng::{KitRng, keyed_unit};
 use crate::foundation::saved::order_of;
 use crate::foundation::tags::{TagFilter, Tags};
-use crate::foundation::{non_negative, positive};
+use crate::foundation::{below_one, non_negative, positive};
 use crate::intent::action_input::Intent;
 use crate::lifecycle::hit_stop::Stopped;
 use crate::motion::drive::centre_of;
@@ -325,6 +326,27 @@ pub(crate) struct FormationFields {
     weight: f32,
 }
 
+fn influence_reach() -> f32 {
+    32.0
+}
+
+fn influence_above() -> f32 {
+    0.25
+}
+
+/// `influence`'s fields.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct InfluenceFields {
+    layer: String,
+    #[serde(default = "influence_reach", deserialize_with = "positive")]
+    reach: f32,
+    #[serde(default = "influence_above", deserialize_with = "below_one")]
+    above: f32,
+    #[serde(default = "one", deserialize_with = "weight_field")]
+    weight: f32,
+}
+
 /// One contributor, as data writes it: an object of one key naming its
 /// form.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -343,6 +365,7 @@ pub(crate) enum Contributor {
     Areas(Areas),
     Surround(SurroundFields),
     Formation(FormationFields),
+    Influence(InfluenceFields),
 }
 
 impl Contributor {
@@ -362,6 +385,7 @@ impl Contributor {
             Self::Areas(_) => "areas",
             Self::Surround(_) => "surround",
             Self::Formation(_) => "formation",
+            Self::Influence(_) => "influence",
         }
     }
 
@@ -381,6 +405,7 @@ impl Contributor {
             Self::Areas(c) => c.weight,
             Self::Surround(c) => c.weight,
             Self::Formation(c) => c.weight,
+            Self::Influence(c) => c.weight,
         }
     }
 
@@ -546,8 +571,9 @@ impl From<PatternEntry> for PatternFields {
 }
 
 /// The `patterns` kind's load check: its `far` another entry, its targets'
-/// and filters' tags declared, and the distinct filters its neighbours'
-/// contributors name over every entry at most 64.
+/// and filters' tags declared, its layers `influence` entries, and the
+/// distinct filters its neighbours' contributors name over every entry at
+/// most 64.
 fn check_entry(entry: &PatternEntry, world: &World) -> Result<(), MissingAsset> {
     let data = world.get_resource::<DataRegistry>();
     if let Some(far) = &entry.far {
@@ -573,6 +599,17 @@ fn check_entry(entry: &PatternEntry, world: &World) -> Result<(), MissingAsset> 
             .or_else(|| contributor.rect_filter().map(|(_, filter)| filter))
         {
             filter.check(world, &format!("{field}.with"))?;
+        }
+        if let Contributor::Influence(influence) = contributor
+            && data
+                .and_then(|data| data.get::<InfluenceEntry>(&influence.layer))
+                .is_none()
+        {
+            return Err(MissingAsset::new(
+                format!("{field}.layer"),
+                "influence entry",
+                influence.layer.as_str(),
+            ));
         }
     }
     if let Some(data) = data {
@@ -809,8 +846,9 @@ impl CrowdCounts {
         self.refreshed
     }
 
-    /// The influence refreshes deferred by the step cap, cumulative (Step
-    /// 6).
+    /// The influence refreshes left waiting at a step's end by the step
+    /// cap's share or the refreshes' budget, a waiting refresh counted each
+    /// step it waits, cumulative (Step 6).
     #[must_use]
     pub fn deferred(&self) -> u64 {
         self.deferred
@@ -924,11 +962,13 @@ struct TargetIn {
 
 /// A contributor's place in the step's tables: its neighbours' filter
 /// bit (none for no filter; past the 64, which only an entry put in past
-/// the load check reaches, a bit no member holds), or its boxes' set.
+/// the load check reaches, a bit no member holds), its boxes' set, or its
+/// layer's place in the [`Influence`].
 #[derive(Debug, Clone, Copy, Default)]
 struct Slot {
     bit: Option<u8>,
     rects: Option<usize>,
+    layer: Option<usize>,
 }
 
 /// An entry as the steps read it, kept between steps.
@@ -940,6 +980,19 @@ struct EntryRead {
     slots: Vec<Slot>,
 }
 
+impl EntryRead {
+    /// The place in `influence` of the layer each `influence` contributor
+    /// reads: on the entry's first read, and again each gather, as the
+    /// layers may have changed.
+    fn read_layers(&mut self, influence: Option<&Influence>) {
+        for (slot, contributor) in self.slots.iter_mut().zip(&self.entry.contributors) {
+            if let Contributor::Influence(fields) = contributor {
+                slot.layer = influence.and_then(|influence| influence.layer_of(&fields.layer));
+            }
+        }
+    }
+}
+
 /// A hazards or areas filter's boxes this step, each with the entity it
 /// belongs to (none for a cell).
 #[derive(Debug, Clone)]
@@ -949,12 +1002,13 @@ struct RectSet {
     rects: Vec<(Option<Entity>, Rect)>,
 }
 
-/// The step's snapshot: moved into the workers' map with the index and the
-/// grids, and back.
+/// The step's snapshot: moved into the workers' map with the index, the
+/// grids and the influence maps, and back.
 #[derive(Default)]
 struct Snapshot {
     index: Neighbours,
     grids: NavGrids,
+    influence: Influence,
     entries: Vec<EntryRead>,
     holders: Vec<HolderIn>,
     targets: Vec<Option<TargetIn>>,
@@ -974,6 +1028,7 @@ impl Snapshot {
         View {
             index: &self.index,
             grids: &self.grids,
+            influence: &self.influence,
             entries: &self.entries,
             targets: &self.targets,
             bits: &self.bits,
@@ -986,11 +1041,12 @@ impl Snapshot {
 }
 
 /// What a steer reads: the snapshot, or for [`explain_steer`] the World's
-/// index and grids beside one holder's tables.
+/// index, grids and influence maps beside one holder's tables.
 #[derive(Clone, Copy)]
 struct View<'a> {
     index: &'a Neighbours,
     grids: &'a NavGrids,
+    influence: &'a Influence,
     entries: &'a [EntryRead],
     targets: &'a [Option<TargetIn>],
     bits: &'a [u64],
@@ -1174,6 +1230,18 @@ fn steer_one(view: &View<'_>, holder: &HolderIn) -> (ContextMap, Choice) {
                     );
                 }
             }
+            Contributor::Influence(influence) => {
+                if let Some(layer) = read.slots[c].layer {
+                    context::influence(
+                        &mut writes,
+                        units,
+                        centre,
+                        influence.reach,
+                        influence.above,
+                        |point| view.influence.level(layer, point, view.game),
+                    );
+                }
+            }
         }
         map.add(c as u8, contributor.weight(), &writes);
     }
@@ -1282,7 +1350,8 @@ fn velocity_of(world: &World, entity: Entity) -> Vec2 {
 }
 
 /// The tables one gather fills: the step's, or [`explain_steer`]'s for one
-/// holder, the slots its holders take a copy's.
+/// holder, the slots its holders take a copy's, a new entry's layers read
+/// from `influence`.
 struct Tables<'a> {
     entries: &'a mut Vec<EntryRead>,
     holders: &'a mut Vec<HolderIn>,
@@ -1290,6 +1359,7 @@ struct Tables<'a> {
     filters: &'a mut Vec<TagFilter>,
     sets: &'a mut Vec<RectSet>,
     slots: &'a mut Slots,
+    influence: Option<&'a Influence>,
 }
 
 impl Tables<'_> {
@@ -1316,14 +1386,17 @@ impl Tables<'_> {
                     u8::try_from(bit).unwrap_or(u8::MAX)
                 }),
                 rects: None,
+                layer: None,
             })
             .collect();
-        self.entries.push(EntryRead {
+        let mut read = EntryRead {
             id: id.to_owned(),
             entry: entry.clone(),
             units: directions(entry.n()),
             slots,
-        });
+        };
+        read.read_layers(self.influence);
+        self.entries.push(read);
         self.entries.len() - 1
     }
 
@@ -1641,9 +1714,12 @@ impl Steerer {
         let mut snapshot = std::mem::take(&mut self.snapshot);
         let index = world.get_resource_mut::<Neighbours>().map(std::mem::take);
         let grids = world.get_resource_mut::<NavGrids>().map(std::mem::take);
-        let (had_index, had_grids) = (index.is_some(), grids.is_some());
+        let influence = world.get_resource_mut::<Influence>().map(std::mem::take);
+        let (had_index, had_grids, had_influence) =
+            (index.is_some(), grids.is_some(), influence.is_some());
         snapshot.index = index.unwrap_or_default();
         snapshot.grids = grids.unwrap_or_default();
+        snapshot.influence = influence.unwrap_or_default();
         self.out.clear();
         let len = snapshot.holders.len();
         let mut snapshot = tungsten_core::workers::map(
@@ -1660,6 +1736,9 @@ impl Steerer {
         }
         if had_grids {
             *world.resource_mut::<NavGrids>() = std::mem::take(&mut snapshot.grids);
+        }
+        if had_influence {
+            *world.resource_mut::<Influence>() = std::mem::take(&mut snapshot.influence);
         }
         self.snapshot = snapshot;
         self.apply(world);
@@ -1690,6 +1769,10 @@ impl Steerer {
             snapshot.entries.clear();
             snapshot.filters.clear();
             snapshot.sets.clear();
+        }
+        let influence = world.get_resource::<Influence>();
+        for read in &mut snapshot.entries {
+            read.read_layers(influence);
         }
         snapshot.game = world.get_resource::<Time>().map_or(0.0, Time::elapsed);
         snapshot.seed = world
@@ -1727,6 +1810,7 @@ impl Steerer {
             filters: &mut snapshot.filters,
             sets: &mut snapshot.sets,
             slots,
+            influence,
         };
         for &entity in holders.iter() {
             let band = index.band_of(entity);
@@ -1850,6 +1934,7 @@ pub fn explain_steer(world: &World, entity: Entity) -> Option<SteerRecord> {
     };
     let no_grids = NavGrids::default();
     let grids = world.get_resource::<NavGrids>();
+    let no_influence = Influence::default();
     let (mut entries, mut holders, mut targets, mut filters, mut sets) =
         (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
     // A copy's slots, dropped as a gather drops them: the record takes the
@@ -1863,6 +1948,7 @@ pub fn explain_steer(world: &World, entity: Entity) -> Option<SteerRecord> {
         filters: &mut filters,
         sets: &mut sets,
         slots: &mut slots,
+        influence: world.get_resource::<Influence>(),
     };
     let mut resolver = Resolver::default();
     resolver.begin();
@@ -1883,6 +1969,7 @@ pub fn explain_steer(world: &World, entity: Entity) -> Option<SteerRecord> {
     let view = View {
         index,
         grids: grids.unwrap_or(&no_grids),
+        influence: world.get_resource::<Influence>().unwrap_or(&no_influence),
         entries: &entries,
         targets: &targets,
         bits: &bits,
@@ -2218,6 +2305,10 @@ fn describe_patterns(world: &mut World) {
             "formation",
             "interest toward the slot it holds in an anchor's `formation`",
         ))
+        .field(form(
+            "influence",
+            "danger along each direction where an `influence` layer's level passes `above`",
+        ))
         .sample(r#"{ "walls": {} }"#)
         .roundtrip(round_trip::<Contributor>),
     );
@@ -2389,6 +2480,29 @@ fn describe_patterns(world: &mut World) {
         .sample(r#"{ "of": { "source": {} } }"#)
         .roundtrip(round_trip::<FormationFields>),
     );
+    describe_shape(
+        world,
+        ComponentDescription::new(
+            form_shape("influence"),
+            "`influence`: along each direction, the `influence` layer's level (its value over its `most`) `reach` px ahead, past `above`, as (level − above) / (1 − above).",
+        )
+        .field(FieldDescription::new("layer", FieldType::Data(INFLUENCE_KIND), "the `influence` entry it reads"))
+        .field(number("reach", Bound::Exclusive(0.0), "px ahead it reads the layer along each direction").default("32.0"))
+        .field(
+            FieldDescription::new(
+                "above",
+                FieldType::F32 {
+                    min: Bound::Inclusive(0.0),
+                    max: Bound::Exclusive(1.0),
+                },
+                "the level under which it writes no danger",
+            )
+            .default("0.25"),
+        )
+        .field(weight())
+        .sample(r#"{ "layer": "threat" }"#)
+        .roundtrip(round_trip::<InfluenceFields>),
+    );
 }
 
 /// A contributor form's shape name.
@@ -2406,6 +2520,7 @@ fn form_shape(form: &'static str) -> &'static str {
         "hazards" => "hazards_contributor",
         "surround" => "surround_contributor",
         "formation" => "formation_contributor",
+        "influence" => "influence_contributor",
         _ => "areas_contributor",
     }
 }

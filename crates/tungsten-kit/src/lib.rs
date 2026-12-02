@@ -191,6 +191,11 @@
 //!   rings of slots about a target and offsets in an anchor's frame, each
 //!   held by one holder whose `surround` or `formation` contributor aims
 //!   there, taken nearest first in the World's order and kept until a drop.
+//!   [`Influence`], [`InfluencePlugin`] and [`influence_at`]: each
+//!   `influence` layer's value over the cells of the placements its sources
+//!   stand on, refreshed in the queue's lane and decaying between, which a
+//!   pattern's `influence` contributor reads as danger and a mind's
+//!   `influence` input as a candidate's level.
 //! - **Lifecycle.** [`Lifetime`] and [`LifetimePlugin`]: an entity
 //!   despawned once its time on the game clock has passed. [`hit_stop`],
 //!   [`stopped`], [`HitStops`] and [`HitStopPlugin`]: an entity's own time
@@ -391,6 +396,7 @@ pub use ai::choice::{
 };
 pub use ai::cover::cover_points;
 pub use ai::detail::{AI_QUEUE, AiBand, AiBudget, AiDetail, AiQueue, AiWork, ai_band};
+pub use ai::influence::{INFLUENCE, Influence, InfluencePlugin, influence_at};
 pub use ai::mind::{Mind, MindBudget, MindCounts, MindPlugin, THINK, rethink};
 pub use ai::neighbours::{NEIGHBOURS, Neighbours, neighbours_within};
 pub use ai::noise::{Noises, make_noise};

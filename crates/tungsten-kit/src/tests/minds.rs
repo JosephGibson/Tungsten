@@ -977,3 +977,103 @@ fn the_load_refuses_a_bad_mind_or_a_bad_urgency() {
     assert!(well_known.is_err(), "a well-known stat takes lines alone");
     let _ = Counters::default();
 }
+
+#[test]
+fn an_influence_input_parses_reads_after_distance_and_names_a_checked_layer() {
+    use crate::ai::influence::{InfluenceEntry, InfluencePlugin};
+
+    let consideration: Consideration =
+        serde_json::from_value(json!({ "input": { "influence": "threat" } })).unwrap();
+    assert_eq!(consideration.input, Input::Influence("threat".to_owned()));
+    assert_eq!(consideration.input.name(), "threat");
+    assert_eq!(
+        serde_json::to_value(&consideration.input).unwrap(),
+        json!({ "influence": "threat" })
+    );
+    for bad in [
+        json!({ "influence": "" }),
+        json!({ "influence": 3 }),
+        json!({ "influence": "threat", "stat": "rounds" }),
+    ] {
+        let error = serde_json::from_value::<Input>(bad.clone())
+            .unwrap_err()
+            .to_string();
+        assert!(
+            error.contains("`{ \"influence\": layer }`"),
+            "{bad}: {error}"
+        );
+    }
+    // A level, 0 to 1, takes no curve; it reads after `distance`.
+    let entry = entry(json!({ "considerations": [
+        { "input": "range", "curve": "falloff" },
+        { "input": { "influence": "threat" } },
+        { "input": "distance", "curve": "falloff" }
+    ] }));
+    assert_eq!(entry.order, vec![2, 1, 0]);
+    // The load refuses a layer no `influence` entry names.
+    let (mut world, mut schedule) = rig();
+    let missing = check_entry(&entry, &world).unwrap_err();
+    assert_eq!(
+        (missing.field.as_str(), missing.id.as_str()),
+        ("considerations.1.input.influence", "threat")
+    );
+    InfluencePlugin.build(&mut schedule, &mut world);
+    let layer: InfluenceEntry =
+        serde_json::from_value(json!({ "from": { "any": ["team.player"] } })).unwrap();
+    world.resource_mut::<DataRegistry>().insert("threat", layer);
+    assert!(check_entry(&entry, &world).is_ok());
+}
+
+#[test]
+fn an_influence_input_reads_the_layers_level_at_each_spot() {
+    use crate::ai::influence::{InfluenceEntry, InfluencePlugin};
+
+    let (mut world, mut schedule) = rig();
+    InfluencePlugin.build(&mut schedule, &mut world);
+    schedule.resolve().unwrap();
+    world.resource_mut::<TilemapRegistry>().insert(
+        "floor".into(),
+        tungsten_core::TilemapData::new(16, 16, 32, 8),
+    );
+    let placed = world.spawn();
+    world.insert(
+        placed,
+        tungsten_core::TilemapInstance::new("floor", Vec2::ZERO),
+    );
+    let layer: InfluenceEntry =
+        serde_json::from_value(json!({ "from": { "any": ["team.player"] }, "radius": 64 }))
+            .unwrap();
+    world.resource_mut::<DataRegistry>().insert("threat", layer);
+    insert_mind(
+        &mut world,
+        "wary",
+        json!({ "considerations": [
+            { "input": { "influence": "threat" }, "curve": [[0, 1], [1, 0]] }
+        ] }),
+    );
+    // The nearer seat lies under the player's influence, 16 px off it.
+    let near = object(
+        &mut world,
+        Vec2::new(104.0, 40.0),
+        vec![Advert::new("sit", "loiter")],
+    );
+    let clear = object(
+        &mut world,
+        Vec2::new(392.0, 40.0),
+        vec![Advert::new("sit", "loiter")],
+    );
+    world.spawn_with((
+        Position(Vec2::new(120.0, 40.0)),
+        TopDownMover::new(60.0),
+        crate::foundation::tags::Tags::new(["team.player"]),
+    ));
+    step(&mut world, &mut schedule);
+    let level = crate::ai::influence::level_at(&world, "threat", Vec2::new(104.0, 40.0));
+    assert!((level - 0.75).abs() < 1e-6, "{level}");
+    let wary = holder(&mut world, Vec2::new(40.0, 40.0), "wary");
+    step(&mut world, &mut schedule);
+    let chosen = mind(&world, wary);
+    assert_eq!(chosen.object(), Some(clear));
+    assert!(close(chosen.score(), 1.0), "{}", chosen.score());
+    assert_eq!(reserved(&world, near, "sit"), 0);
+}

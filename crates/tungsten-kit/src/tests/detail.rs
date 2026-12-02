@@ -39,7 +39,10 @@ fn key(entity: Entity) -> (bool, u64) {
 fn lane(world: &World, work: AiWork) -> Vec<Entity> {
     world.resource::<AiQueue>().lanes[work.lane()]
         .iter()
-        .map(|piece| piece.entity)
+        .filter_map(|piece| match piece.subject {
+            Subject::Entity(entity) => Some(entity),
+            Subject::Layer(_) => None,
+        })
         .collect()
 }
 

@@ -9519,6 +9519,34 @@ impl core::marker::Unpin for tungsten_kit::Impacted
 impl core::marker::UnsafeUnpin for tungsten_kit::Impacted
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::Impacted
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::Impacted
+pub struct tungsten_kit::Influence
+impl tungsten_kit::Influence
+pub fn tungsten_kit::Influence::is_empty(&self) -> bool
+pub fn tungsten_kit::Influence::len(&self) -> usize
+pub fn tungsten_kit::Influence::maps(&self, &str) -> usize
+impl core::clone::Clone for tungsten_kit::Influence
+pub fn tungsten_kit::Influence::clone(&self) -> tungsten_kit::Influence
+impl core::default::Default for tungsten_kit::Influence
+pub fn tungsten_kit::Influence::default() -> tungsten_kit::Influence
+impl core::fmt::Debug for tungsten_kit::Influence
+pub fn tungsten_kit::Influence::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Freeze for tungsten_kit::Influence
+impl core::marker::Send for tungsten_kit::Influence
+impl core::marker::Sync for tungsten_kit::Influence
+impl core::marker::Unpin for tungsten_kit::Influence
+impl core::marker::UnsafeUnpin for tungsten_kit::Influence
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::Influence
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::Influence
+pub struct tungsten_kit::InfluencePlugin
+impl tungsten_core::schedule::Plugin for tungsten_kit::InfluencePlugin
+pub fn tungsten_kit::InfluencePlugin::build(&self, &mut tungsten_core::schedule::Schedule, &mut tungsten_core::ecs::world::World)
+impl core::marker::Freeze for tungsten_kit::InfluencePlugin
+impl core::marker::Send for tungsten_kit::InfluencePlugin
+impl core::marker::Sync for tungsten_kit::InfluencePlugin
+impl core::marker::Unpin for tungsten_kit::InfluencePlugin
+impl core::marker::UnsafeUnpin for tungsten_kit::InfluencePlugin
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::InfluencePlugin
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::InfluencePlugin
 pub struct tungsten_kit::Intent
 impl tungsten_kit::Intent
 pub fn tungsten_kit::Intent::aim(&self) -> core::option::Option<glam::f32::vec2::Vec2>
@@ -13696,6 +13724,7 @@ pub const tungsten_kit::HIT_STOP_RELEASE: &str
 pub const tungsten_kit::HIT_STOP_TICK: &str
 pub const tungsten_kit::IMPACT_DAMAGE: &str
 pub const tungsten_kit::IMPACT_RECORD: &str
+pub const tungsten_kit::INFLUENCE: &str
 pub const tungsten_kit::INTERACT: &str
 pub const tungsten_kit::INTERACT_PROMPT: &str
 pub const tungsten_kit::KIT_DEBUG_DRAW: &str
@@ -13782,6 +13811,7 @@ pub fn tungsten_kit::give(&mut tungsten_core::ecs::world::World, tungsten_core::
 pub fn tungsten_kit::give_item(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, tungsten_kit::Item) -> core::result::Result<(), tungsten_kit::Item>
 pub fn tungsten_kit::heal(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, f32) -> f32
 pub fn tungsten_kit::hit_stop(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, f32)
+pub fn tungsten_kit::influence_at(&tungsten_core::ecs::world::World, &str, glam::f32::vec2::Vec2) -> f32
 pub fn tungsten_kit::inventory(&tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity) -> core::option::Option<&tungsten_kit::Inventory>
 pub fn tungsten_kit::keyed_draw(u64, u64, u64) -> u64
 pub fn tungsten_kit::keyed_unit(u64, u64, u64) -> f64

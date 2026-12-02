@@ -12,6 +12,7 @@ use tungsten_core::{Entity, Schedule, World, system};
 use super::detail::{
     AI_QUEUE, AiBand, AiBudget, AiDetail, AiQueue, RESTORE_HOOK, ai_queue, restore_queue,
 };
+use super::influence::has_layers;
 use super::mind::Mind;
 use super::pattern::{CrowdCounts, Pattern};
 use super::perception::{PERCEIVE, Perception};
@@ -373,10 +374,12 @@ pub(crate) fn ensure_crowd(schedule: &mut Schedule, world: &mut World) {
 }
 
 /// Whether anything reads the index this step: a perceiver, a pattern
-/// holder, or [`AiDetail`] with a mover or a mind to band.
+/// holder, an influence layer, or [`AiDetail`] with a mover or a mind to
+/// band.
 fn read(world: &World) -> bool {
     world.has_any::<Perception>()
         || world.has_any::<Pattern>()
+        || has_layers(world)
         || (world.has_resource::<AiDetail>()
             && (world.has_any::<TopDownMover>() || world.has_any::<Mind>()))
 }

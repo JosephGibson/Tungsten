@@ -1,5 +1,6 @@
 use super::*;
 use crate::ai::detail::ai_band;
+use crate::ai::influence::{InfluenceEntry, InfluencePlugin};
 use crate::ai::neighbours::NEIGHBOURS;
 use crate::ai::slots::{Surround, SurroundRing};
 use crate::chemistry::tiles::{self, Cell};
@@ -197,12 +198,25 @@ fn an_entry_takes_its_defaults_and_refuses_past_its_bounds() {
         json!({ "far": "", "contributors": [path()] }),
         json!({ "contributors": [path()], "speed": 1 }),
         json!({ "contributors": [{ "keep_range": { "of": { "point": [0, 0] }, "near": 200, "far": 100 } }] }),
+        json!({ "contributors": [{ "influence": {} }] }),
+        json!({ "contributors": [{ "influence": { "layer": "threat", "above": 1 } }] }),
+        json!({ "contributors": [{ "influence": { "layer": "threat", "reach": 0 } }] }),
     ] {
         assert!(
             serde_json::from_value::<PatternEntry>(refused.clone()).is_err(),
             "{refused}"
         );
     }
+    let wary: PatternEntry =
+        serde_json::from_value(json!({ "contributors": [{ "influence": { "layer": "threat" } }] }))
+            .unwrap();
+    let Contributor::Influence(influence) = &wary.contributors[0] else {
+        panic!("an influence contributor");
+    };
+    assert_eq!(
+        (influence.layer.as_str(), influence.reach, influence.above),
+        ("threat", 32.0, 0.25)
+    );
     assert!(serde_json::from_value::<Pattern>(json!({ "pattern": "" })).is_err());
     assert!(serde_json::from_value::<Pattern>(json!({ "pattern": "a", "radius": -1 })).is_err());
     let pattern: Pattern = serde_json::from_value(json!({ "pattern": "a" })).unwrap();
@@ -235,6 +249,13 @@ fn the_kinds_check_refuses_an_unknown_far_its_own_and_undeclared_tags() {
                 json!({ "contributors": [{ "separation": { "with": { "any": ["spectre"] } } }] }),
             )],
             "spectre",
+        ),
+        (
+            vec![(
+                "near",
+                json!({ "contributors": [{ "influence": { "layer": "nowhere" } }] }),
+            )],
+            "nowhere",
         ),
     ];
     for (files, named) in cases {
@@ -824,11 +845,58 @@ fn the_probes_read_a_holders_steer_and_pattern() {
     assert!(ScriptHooks::read_probe(&world, "pattern", &json!({ "entity": "nobody" })).is_err());
 }
 
+#[test]
+fn influence_writes_danger_where_a_layers_level_passes_above() {
+    let (mut world, mut schedule) = rig();
+    InfluencePlugin.build(&mut schedule, &mut world);
+    schedule.resolve().unwrap();
+    arena(&mut world, &["........"; 8]);
+    let threat: InfluenceEntry =
+        serde_json::from_value(json!({ "from": { "any": ["hunter"] }, "radius": 48 })).unwrap();
+    world
+        .resource_mut::<DataRegistry>()
+        .insert("threat", threat);
+    entry(
+        &mut world,
+        "wary",
+        json!({ "directions": 4, "contributors": [
+            { "seek": { "of": { "point": [120, 40] } } },
+            { "influence": { "layer": "threat" } },
+        ] }),
+    );
+    world.spawn_with((
+        Position(Vec2::new(88.0, 40.0)),
+        TopDownMover::new(60.0),
+        Tags::new(["hunter"]),
+    ));
+    step(&mut world, &mut schedule);
+    let wary = holder(&mut world, Vec2::new(40.0, 40.0), "wary");
+    let record = explain_steer(&world, wary).unwrap();
+    // East reads (72, 40), 16 px off the hunter: a level of 1 − 16/48,
+    // past `above` 0.25; the other three read nothing.
+    let level = 1.0 - 16.0 / 48.0;
+    let east = &record.directions[0];
+    assert_eq!(east.direction, Vec2::X);
+    assert!(
+        (east.danger - (level - 0.25) / 0.75).abs() < 1e-6,
+        "{east:?}"
+    );
+    assert_eq!(east.danger_by, Some("influence"));
+    assert!(east.masked);
+    assert!(
+        record.directions[1..]
+            .iter()
+            .all(|direction| direction.danger == 0.0)
+    );
+}
+
 /// 200 holders in an arena of walls, burning cells and a telegraph, the
 /// prey among them each with a surround that a ring of hunters takes, run
 /// 300 steps on `workers`: each holder's position, intent and heading bits.
 fn crowd(workers: Option<SystemWorkers>) -> Vec<[u32; 6]> {
     let (mut world, mut schedule) = rig();
+    InfluencePlugin.build(&mut schedule, &mut world);
+    schedule.resolve().unwrap();
     if let Some(workers) = workers {
         world.insert_resource(workers);
     }
@@ -878,8 +946,14 @@ fn crowd(workers: Option<SystemWorkers>) -> Vec<[u32; 6]> {
             { "walls": { "reach": 24 } },
             { "hazards": { "with": { "any": ["burning"] } } },
             { "flee": { "of": { "nearest": { "any": ["hunter"], "range": 80 } } } },
+            { "influence": { "layer": "hunted", "reach": 24 } },
         ] }),
     );
+    let hunted: InfluenceEntry =
+        serde_json::from_value(json!({ "from": { "any": ["hunter"] }, "radius": 48 })).unwrap();
+    world
+        .resource_mut::<DataRegistry>()
+        .insert("hunted", hunted);
     entry(
         &mut world,
         "circle",
@@ -933,6 +1007,7 @@ fn crowd(workers: Option<SystemWorkers>) -> Vec<[u32; 6]> {
     steps(&mut world, &mut schedule, 300);
     assert!(counts(&world).steered() > 0);
     assert!(counts(&world).slotted() > 0, "the rings take slots");
+    assert!(counts(&world).refreshed() > 0, "the layer refreshes");
     holders
         .iter()
         .map(|&entity| {

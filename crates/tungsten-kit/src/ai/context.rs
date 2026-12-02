@@ -559,6 +559,24 @@ pub(crate) fn separate(
     }
 }
 
+/// `influence`'s danger: along each direction, a layer's `level` `reach`
+/// ahead of `centre`, past `above`, as (level − `above`) / (1 − `above`).
+pub(crate) fn influence(
+    writes: &mut Writes,
+    units: &[Vec2],
+    centre: Vec2,
+    reach: f32,
+    above: f32,
+    level: impl Fn(Vec2) -> f32,
+) {
+    for (danger, &unit) in writes.danger.iter_mut().zip(units) {
+        let past = (level(centre + unit * reach) - above) / (1.0 - above);
+        if past > 0.0 {
+            *danger = past.min(1.0);
+        }
+    }
+}
+
 /// A smooth step from 0 to 1 over `t` in 0 to 1.
 pub(crate) fn ease(t: f32) -> f32 {
     let t = t.clamp(0.0, 1.0);

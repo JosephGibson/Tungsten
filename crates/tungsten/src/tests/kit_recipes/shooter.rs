@@ -2482,6 +2482,43 @@ fn board_of<'h>(harness: &'h Harness, id: &str) -> &'h crate::kit::SquadBoard {
         .expect("a board")
 }
 
+/// 8.14's first plan: the `hostile` layer spreads 160 px of influence
+/// about the breacher, and the wary trooper's mind scores each cover point
+/// by 1 less the layer's level there. From the same post the trooper takes
+/// the nearest cover, 143 px from the breacher and under its influence, and
+/// the wary trooper the next, 160 px off and out of it.
+#[test]
+fn a_trooper_scores_cover_out_of_hostile_influence() {
+    use crate::kit::{cover_points, influence_at};
+    for dt in DTS {
+        let [(plain, under), (wary, out)] = ["trooper", "wary_trooper"].map(|prefab| {
+            let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+            harness
+                .world_mut()
+                .spawn_room("deck", Vec2::ZERO, &(OnDeck,))
+                .unwrap();
+            let breacher = spawn(&mut harness, "breacher", [16.0, 176.0]);
+            let trooper = spawn(&mut harness, prefab, [176.0, 112.0]);
+            let spot = into_cover(&mut harness, &[trooper], 3.0, dt)[0];
+            let at = point_of(&harness, breacher);
+            assert!(
+                cover_points(harness.world(), trooper, at, 256.0).contains(&spot),
+                "dt {dt}: the {prefab}'s {spot} blocks the line"
+            );
+            (spot, influence_at(harness.world(), "hostile", spot))
+        });
+        assert!(
+            under > 0.0,
+            "dt {dt}: the trooper's {plain} lies under the breacher's influence"
+        );
+        assert_ne!(plain, wary, "dt {dt}");
+        assert_eq!(
+            out, 0.0,
+            "dt {dt}: the wary trooper's {wary} lies out of it"
+        );
+    }
+}
+
 /// Steps until every one of `troopers` holds a cover point, at most
 /// `seconds`: their spots.
 fn into_cover(harness: &mut Harness, troopers: &[Entity], seconds: f32, dt: f32) -> Vec<Vec2> {

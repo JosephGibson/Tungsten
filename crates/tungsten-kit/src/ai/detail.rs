@@ -277,11 +277,29 @@ impl AiBudget {
     }
 }
 
+/// Whose a piece of work is: an entity's, or an influence layer's
+/// refresh by the layer's serial.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Subject {
+    Entity(Entity),
+    Layer(u32),
+}
+
+impl Subject {
+    /// Its tiebreak after the key: an entity's index, a layer's serial.
+    fn id(self) -> u32 {
+        match self {
+            Subject::Entity(entity) => entity.id(),
+            Subject::Layer(serial) => serial,
+        }
+    }
+}
+
 /// One piece of waiting work: whose, the step it began waiting and its
 /// place in the World's order, its band read when its lane is served.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Work {
-    entity: Entity,
+    subject: Subject,
     since: u64,
     key: (bool, u64),
     band: AiBand,
@@ -322,7 +340,7 @@ impl AiQueue {
     pub(crate) fn push(&mut self, work: AiWork, entity: Entity, key: (bool, u64)) {
         let since = self.step;
         self.lanes[work.lane()].push_back(Work {
-            entity,
+            subject: Subject::Entity(entity),
             since,
             key,
             band: AiBand::Near,
@@ -331,7 +349,45 @@ impl AiQueue {
 
     /// The next of `work`'s waiting, in the lane's order.
     pub(crate) fn pop(&mut self, work: AiWork) -> Option<Entity> {
-        self.lanes[work.lane()].pop_front().map(|work| work.entity)
+        let lane = &mut self.lanes[work.lane()];
+        while let Some(piece) = lane.pop_front() {
+            if let Subject::Entity(entity) = piece.subject {
+                return Some(entity);
+            }
+        }
+        None
+    }
+
+    /// The refresh of the influence layer of serial `serial` waits from
+    /// this step, in the [`AiWork::Refresh`] lane, near, keyed by `place`.
+    pub(crate) fn push_layer(&mut self, serial: u32, place: u64) {
+        let since = self.step;
+        self.lanes[AiWork::Refresh.lane()].push_back(Work {
+            subject: Subject::Layer(serial),
+            since,
+            key: (false, place),
+            band: AiBand::Near,
+        });
+    }
+
+    /// The waiting refreshes kept to the layers whose serials `live`
+    /// passes: a layer made again or gone has none waiting.
+    pub(crate) fn keep_layers(&mut self, live: impl Fn(u32) -> bool) {
+        self.lanes[AiWork::Refresh.lane()].retain(|piece| match piece.subject {
+            Subject::Layer(serial) => live(serial),
+            Subject::Entity(_) => true,
+        });
+    }
+
+    /// The serial of the next layer whose refresh waits.
+    pub(crate) fn pop_layer(&mut self) -> Option<u32> {
+        let lane = &mut self.lanes[AiWork::Refresh.lane()];
+        while let Some(piece) = lane.pop_front() {
+            if let Subject::Layer(serial) = piece.subject {
+                return Some(serial);
+            }
+        }
+        None
     }
 
     /// `count` pieces of `work` served.
@@ -364,10 +420,13 @@ pub(crate) fn order_lane(world: &mut World, work: AiWork) {
     }
     let mut lane = std::mem::take(&mut queue.lanes[work.lane()]);
     for piece in &mut lane {
-        piece.band = ai_band(world, piece.entity);
+        piece.band = match piece.subject {
+            Subject::Entity(entity) => ai_band(world, entity),
+            Subject::Layer(_) => AiBand::Near,
+        };
     }
     lane.make_contiguous()
-        .sort_unstable_by_key(|piece| (piece.band, piece.since, piece.key, piece.entity.id()));
+        .sort_unstable_by_key(|piece| (piece.band, piece.since, piece.key, piece.subject.id()));
     world.resource_mut::<AiQueue>().lanes[work.lane()] = lane;
 }
 
@@ -469,6 +528,7 @@ pub(crate) fn restore_queue(world: &mut World) {
     super::perception::unqueue_looks(world);
     super::mind::unqueue_choices(world);
     crate::nav::navigator::unqueue_searches(world);
+    super::influence::unqueue_refreshes(world);
 }
 
 #[cfg(test)]

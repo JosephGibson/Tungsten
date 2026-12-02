@@ -209,6 +209,9 @@
     },
     "wedge_trooper": {
       "path": "prefabs/wedge_trooper.json"
+    },
+    "wary_trooper": {
+      "path": "prefabs/wary_trooper.json"
     }
   },
   "data": {
@@ -334,12 +337,20 @@
         "path": "data/interactions/corrupt.json"
       }
     },
+    "influence": {
+      "hostile": {
+        "path": "data/influence/hostile.json"
+      }
+    },
     "minds": {
       "trooper": {
         "path": "data/minds/trooper.json"
       },
       "flanker": {
         "path": "data/minds/flanker.json"
+      },
+      "wary_trooper": {
+        "path": "data/minds/wary_trooper.json"
       }
     },
     "patterns": {

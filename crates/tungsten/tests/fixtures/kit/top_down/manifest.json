@@ -332,6 +332,9 @@
     },
     "wolf": {
       "path": "prefabs/wolf.json"
+    },
+    "wary_grazer": {
+      "path": "prefabs/wary_grazer.json"
     }
   },
   "data": {
@@ -532,6 +535,11 @@
         "path": "data/offers/hero_offers.json"
       }
     },
+    "influence": {
+      "lurchers": {
+        "path": "data/influence/lurchers.json"
+      }
+    },
     "patterns": {
       "pursue": {
         "path": "data/patterns/pursue.json"
@@ -544,6 +552,9 @@
       },
       "pack": {
         "path": "data/patterns/pack.json"
+      },
+      "wary_graze": {
+        "path": "data/patterns/wary_graze.json"
       }
     },
     "interactions": {

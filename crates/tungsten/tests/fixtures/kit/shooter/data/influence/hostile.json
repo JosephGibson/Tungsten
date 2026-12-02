@@ -1,0 +1,8 @@
+{
+  "from": {
+    "any": [
+      "team.player"
+    ]
+  },
+  "radius": 160
+}

@@ -7,13 +7,14 @@
 //! one neighbour index a step over every agent's point, each agent's band
 //! by the view and one queue of the AI's deferred work under a step cap;
 //! patterns steered by context, and the surround and formation slots their
-//! holders reserve.
+//! holders reserve; influence maps that steering and scoring read.
 
 pub(crate) mod behaviour;
 pub(crate) mod choice;
 pub(crate) mod context;
 pub(crate) mod cover;
 pub(crate) mod detail;
+pub(crate) mod influence;
 pub(crate) mod mind;
 pub(crate) mod neighbours;
 pub(crate) mod noise;

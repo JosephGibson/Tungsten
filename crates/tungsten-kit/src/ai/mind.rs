@@ -24,6 +24,7 @@ use super::behaviour::{
 use super::choice::{keep, record};
 use super::cover::{CoverRule, Square, Threat, build_grid, covered, grid_of, points, threat_of};
 use super::detail::{AiBand, AiQueue, AiWork, ai_band, order_lane};
+use super::influence::{InfluenceEntry, level_at};
 use super::neighbours::ensure_crowd;
 use super::smart::{
     Advert, COVER, Reservations, SmartObject, anchor_of, leaving, release_place, reserve_at,
@@ -80,7 +81,7 @@ const DEFAULT_CHOICES: u32 = 32;
 
 /// A consideration's input form, as data writes it (the describe test's
 /// probe value).
-pub(crate) const INPUT_FORM: &str = "`benefit`, `distance`, `schedule`, `available`, `threat`, `cover`, `flank` or `range`, or `{ \"stat\": name }`: what the consideration reads of a candidate";
+pub(crate) const INPUT_FORM: &str = "`benefit`, `distance`, `schedule`, `available`, `threat`, `cover`, `flank` or `range`, `{ \"stat\": name }` or `{ \"influence\": layer }`: what the consideration reads of a candidate";
 
 /// What a consideration reads of a candidate (redo 8.2's second plan,
 /// §2.4).
@@ -104,6 +105,9 @@ pub(crate) enum Input {
     Flank,
     /// Pixels from the spot to the threat; past every point with none.
     Range,
+    /// An `influence` layer's level at the spot: its value over its
+    /// `most`, 0 to 1 (8.14's first plan).
+    Influence(String),
 }
 
 impl Input {
@@ -119,6 +123,7 @@ impl Input {
             Input::Cover => "cover",
             Input::Flank => "flank",
             Input::Range => "range",
+            Input::Influence(layer) => layer,
         }
     }
 
@@ -131,9 +136,10 @@ impl Input {
             Input::Threat => 3,
             Input::Benefit => 4,
             Input::Distance => 5,
-            Input::Range => 6,
-            Input::Flank => 7,
-            Input::Cover => 8,
+            Input::Influence(_) => 6,
+            Input::Range => 7,
+            Input::Flank => 8,
+            Input::Cover => 9,
         }
     }
 
@@ -150,6 +156,7 @@ impl Serialize for Input {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         match self {
             Input::Stat(stat) => json!({ "stat": stat }).serialize(serializer),
+            Input::Influence(layer) => json!({ "influence": layer }).serialize(serializer),
             other => serializer.serialize_str(other.name()),
         }
     }
@@ -169,15 +176,22 @@ impl<'de> Deserialize<'de> for Input {
                 "flank" => Ok(Input::Flank),
                 "range" => Ok(Input::Range),
                 other => Err(D::Error::custom(format!(
-                    "`{other}` is no input: `benefit`, `distance`, `schedule`, `available`, `threat`, `cover`, `flank`, `range` or `{{ \"stat\": name }}`"
+                    "`{other}` is no input: `benefit`, `distance`, `schedule`, `available`, `threat`, `cover`, `flank`, `range`, `{{ \"stat\": name }}` or `{{ \"influence\": layer }}`"
                 ))),
             },
-            Value::Object(fields) => match (fields.len(), fields.get("stat")) {
-                (1, Some(Value::String(stat))) if valid_stat(stat) => Ok(Input::Stat(stat.clone())),
-                _ => Err(D::Error::custom(
-                    "an object input is `{ \"stat\": name }`, the name `[a-z][a-z0-9_]*`",
-                )),
-            },
+            Value::Object(fields) => {
+                match (fields.len(), fields.get("stat"), fields.get("influence")) {
+                    (1, Some(Value::String(stat)), _) if valid_stat(stat) => {
+                        Ok(Input::Stat(stat.clone()))
+                    }
+                    (1, _, Some(Value::String(layer))) if !layer.is_empty() => {
+                        Ok(Input::Influence(layer.clone()))
+                    }
+                    _ => Err(D::Error::custom(
+                        "an object input is `{ \"stat\": name }`, the name `[a-z][a-z0-9_]*`, or `{ \"influence\": layer }`",
+                    )),
+                }
+            }
             other => Err(D::Error::custom(format!("{other} is no input"))),
         }
     }
@@ -349,12 +363,24 @@ impl From<MindEntry> for MindFields {
     }
 }
 
-/// The `minds` kind's load check: each curve there, each filter's tags
-/// declared.
+/// The `minds` kind's load check: each curve and `influence` layer there,
+/// each filter's tags declared.
 pub(crate) fn check_entry(entry: &MindEntry, world: &World) -> Result<(), MissingAsset> {
     for (i, consideration) in entry.considerations.iter().enumerate() {
         if let Some(curve) = &consideration.curve {
             curve.check(world, &format!("considerations.{i}.curve"))?;
+        }
+        if let Input::Influence(layer) = &consideration.input
+            && world
+                .get_resource::<DataRegistry>()
+                .and_then(|data| data.get::<InfluenceEntry>(layer))
+                .is_none()
+        {
+            return Err(MissingAsset::new(
+                format!("considerations.{i}.input.influence"),
+                "influence entry",
+                layer.as_str(),
+            ));
         }
         if let Some(with) = &consideration.with {
             with.check(world, &format!("considerations.{i}.with"))?;
@@ -968,6 +994,7 @@ impl<'w> Scorer<'w> {
             Input::Range => self.threat.map_or(f64::INFINITY, |threat| {
                 f64::from(spot.distance(threat.point))
             }),
+            Input::Influence(layer) => f64::from(level_at(self.world, layer, spot)),
         }
     }
 
