@@ -79,6 +79,13 @@
 //!   wolves that each take a slot of the player's ring of six, the player
 //!   (WASD) walking the pack at the herd, which flees through the gate; no
 //!   variables of its own. On the kit.
+//! - `market` ([`market`]): 8.14's second plan's sketch of meetings, a
+//!   theft and its witnesses: a walled market square, a merchant offering
+//!   a `trade` meeting to whoever it is not hostile toward, a fruit stall
+//!   whose "Take" makes a `theft`, a guard that confronts a thief it saw,
+//!   eight villagers who stroll to the fountain and meet to chat, the
+//!   player (WASD, E) trading, taking and refused; no variables of its
+//!   own. On the kit.
 //!
 //! Like `02_bench`, every scene runs from the repository root on the root
 //! `tungsten.json` and `input.json`, and composes the root manifest with
@@ -90,6 +97,7 @@ pub mod herd;
 pub mod items;
 pub mod ledges;
 pub mod lighting;
+pub mod market;
 pub mod post;
 pub mod range;
 pub mod seams;
@@ -102,7 +110,7 @@ pub mod ui;
 pub mod watch;
 
 /// The scenes `TUNGSTEN_FIXTURE` accepts.
-const SCENES: &str = "post, transition, ui, lighting, seams, story, items, sim_night, harbour, watch, ledges, square, squads, range, cores, herd";
+const SCENES: &str = "post, transition, ui, lighting, seams, story, items, sim_night, harbour, watch, ledges, square, squads, range, cores, herd, market";
 
 /// Runs the scene `TUNGSTEN_FIXTURE` names, `ui` when it is unset; any other
 /// value fails with the list of scenes.
@@ -125,6 +133,7 @@ pub fn run() -> anyhow::Result<()> {
         "range" => range::run(),
         "cores" => cores::run(),
         "herd" => herd::run(),
+        "market" => market::run(),
         _ => anyhow::bail!("invalid TUNGSTEN_FIXTURE='{scene}': expected one of {SCENES}"),
     }
 }

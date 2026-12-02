@@ -411,6 +411,16 @@ row "herd" "$log_dir/${fixtures_pkg}-herd.log" "$fixtures_pkg" \
   TUNGSTEN_FIXTURE=herd TUNGSTEN_SMOKE_FRAMES=30
 end_section "Herd passed" "Herd failures" 1
 
+# 8.14's second plan: the `market` scene, meetings, a theft and its
+# witnesses on the kit. Its 30 frames load the composed manifests, stage
+# the scene's inline data through every kind's load check, spawn the square
+# with the merchant, its stall, the fountain, the villagers, the guard and
+# the player.
+begin_section "8.14 market row (pkg: $fixtures_pkg, scene=market)"
+row "market" "$log_dir/${fixtures_pkg}-market.log" "$fixtures_pkg" \
+  TUNGSTEN_FIXTURE=market TUNGSTEN_SMOKE_FRAMES=30
+end_section "Market passed" "Market failures" 1
+
 # Benchmarks: each example-02-bench row at smoke length. Default-scale rows
 # run at dev opt-level 0; the slowest, ecs at default, takes about 12 s. The
 # gpu default row also runs the per-pass timestamp queries (materials, lit
