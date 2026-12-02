@@ -73,6 +73,12 @@
 //!   player (WASD, the mouse to aim, the scattergun) stopped 0.08 s when
 //!   struck, K killing the living drones; no variables of its own. On the
 //!   kit.
+//! - `herd` ([`herd`]): 8.14's first plan's sketch of flocks and a
+//!   surrounding pack: a walled meadow with a fence and a gate of three
+//!   cells, twenty-four grazers that keep together, align and flee, six
+//!   wolves that each take a slot of the player's ring of six, the player
+//!   (WASD) walking the pack at the herd, which flees through the gate; no
+//!   variables of its own. On the kit.
 //!
 //! Like `02_bench`, every scene runs from the repository root on the root
 //! `tungsten.json` and `input.json`, and composes the root manifest with
@@ -80,6 +86,7 @@
 
 pub mod cores;
 pub mod harbour;
+pub mod herd;
 pub mod items;
 pub mod ledges;
 pub mod lighting;
@@ -95,7 +102,7 @@ pub mod ui;
 pub mod watch;
 
 /// The scenes `TUNGSTEN_FIXTURE` accepts.
-const SCENES: &str = "post, transition, ui, lighting, seams, story, items, sim_night, harbour, watch, ledges, square, squads, range, cores";
+const SCENES: &str = "post, transition, ui, lighting, seams, story, items, sim_night, harbour, watch, ledges, square, squads, range, cores, herd";
 
 /// Runs the scene `TUNGSTEN_FIXTURE` names, `ui` when it is unset; any other
 /// value fails with the list of scenes.
@@ -117,6 +124,7 @@ pub fn run() -> anyhow::Result<()> {
         "squads" => squads::run(),
         "range" => range::run(),
         "cores" => cores::run(),
+        "herd" => herd::run(),
         _ => anyhow::bail!("invalid TUNGSTEN_FIXTURE='{scene}': expected one of {SCENES}"),
     }
 }

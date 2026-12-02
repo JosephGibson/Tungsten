@@ -402,6 +402,15 @@ row "cores" "$log_dir/${fixtures_pkg}-cores.log" "$fixtures_pkg" \
   TUNGSTEN_FIXTURE=cores TUNGSTEN_SMOKE_FRAMES=30
 end_section "Cores passed" "Cores failures" 1
 
+# 8.14's first plan: the `herd` scene, flocks and a surrounding pack on the
+# kit. Its 30 frames load the composed manifests, stage the scene's inline
+# data through every kind's load check, spawn the meadow with its fence and
+# gate, the herd, the player and the six wolves taking its ring's slots.
+begin_section "8.14 herd row (pkg: $fixtures_pkg, scene=herd)"
+row "herd" "$log_dir/${fixtures_pkg}-herd.log" "$fixtures_pkg" \
+  TUNGSTEN_FIXTURE=herd TUNGSTEN_SMOKE_FRAMES=30
+end_section "Herd passed" "Herd failures" 1
+
 # Benchmarks: each example-02-bench row at smoke length. Default-scale rows
 # run at dev opt-level 0; the slowest, ecs at default, takes about 12 s. The
 # gpu default row also runs the per-pass timestamp queries (materials, lit
