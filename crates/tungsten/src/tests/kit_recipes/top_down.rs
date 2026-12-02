@@ -5504,3 +5504,49 @@ fn jackals_take_turns_on_the_ox() {
         assert!(turns >= pack.len(), "dt {dt}: {turns} turns");
     }
 }
+
+/// 8.14's second plan, witnessed acts: the keeper, facing right, sees the
+/// poacher's `poach` in its cone and barks by its `witnessed` cue; behind
+/// it, or past the wall in its cone and range, it witnesses nothing.
+#[test]
+fn a_keeper_sees_a_poach_in_its_cone() {
+    use crate::kit::{Barks, describe_agent, make_act, opinion};
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let keeper = spawn(&mut harness, "keeper", [100.0, 100.0]);
+        let poacher = spawn(&mut harness, "poacher", [40.0, 100.0]);
+        spawn(&mut harness, "wall", [300.0, 0.0]);
+        harness.step(1);
+        let poach = |harness: &mut Harness, at: Vec2| {
+            teleport(harness, poacher, at);
+            assert!(make_act(harness.world_mut(), "poach", poacher, None));
+            harness.step(frames_for(0.1, dt));
+        };
+        for (at, unseen) in [
+            (Vec2::new(40.0, 100.0), "behind it"),
+            (Vec2::new(330.0, 100.0), "past the wall"),
+        ] {
+            poach(&mut harness, at);
+            let world = harness.world();
+            assert_eq!(opinion(world, keeper, poacher), 0, "dt {dt}: {unseen}");
+            assert!(
+                describe_agent(world, keeper).records.is_empty(),
+                "dt {dt}: {unseen}"
+            );
+            assert!(
+                world.get_resource::<Barks>().is_none_or(Barks::is_empty),
+                "dt {dt}: {unseen}"
+            );
+        }
+        poach(&mut harness, Vec2::new(200.0, 100.0));
+        let world = harness.world();
+        assert_eq!(opinion(world, keeper, poacher), -40, "dt {dt}: in its cone");
+        assert_eq!(describe_agent(world, keeper).records.len(), 1, "dt {dt}");
+        let barks = world.resource::<Barks>();
+        assert_eq!(
+            (barks.len(), barks.text_of(keeper)),
+            (1, Some("Poacher!")),
+            "dt {dt}"
+        );
+    }
+}

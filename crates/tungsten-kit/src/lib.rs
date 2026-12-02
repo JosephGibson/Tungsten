@@ -216,6 +216,13 @@
 //!   holder's. [`ThreatTable`] and [`ThreatPlugin`]: a holder's threats
 //!   by entity, from the damage each deals it, its closeness and taunts,
 //!   halving each half-life, which the mind input `threat_level` reads.
+//!   [`make_act`] and [`Acts`]: an act of the `acts` kind, which its
+//!   victim and the perceivers with relations that see its actor witness,
+//!   keeping a record, moving their opinion of the actor and a rated
+//!   actor's reputation, and which sharing tells once; the cue action
+//!   `act`, the cue event `witnessed` and the mind input `witnessed`.
+//!   [`describe_agent`]: one character's faction, opinions, records,
+//!   tokens, slot, meeting and threats, which the `agent` probe reads.
 //! - **Lifecycle.** [`Lifetime`] and [`LifetimePlugin`]: an entity
 //!   despawned once its time on the game clock has passed. [`hit_stop`],
 //!   [`stopped`], [`HitStops`] and [`HitStopPlugin`]: an entity's own time
@@ -410,6 +417,8 @@ pub mod cutscene {
 mod story;
 mod transform;
 
+pub use ai::acts::{Acts, make_act};
+pub use ai::agent::{AgentAct, AgentMeeting, AgentRecord, describe_agent};
 pub use ai::behaviour::{BEHAVE, behaviour_done};
 pub use ai::choice::{
     CandidateRecord, ChoiceRecord, ConsiderationRecord, EXPLAIN_CHOICE, explain_choice,

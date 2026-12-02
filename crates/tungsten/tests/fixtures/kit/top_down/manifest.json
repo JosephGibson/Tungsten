@@ -362,6 +362,12 @@
     },
     "bullock": {
       "path": "prefabs/bullock.json"
+    },
+    "poacher": {
+      "path": "prefabs/poacher.json"
+    },
+    "keeper": {
+      "path": "prefabs/keeper.json"
     }
   },
   "data": {
@@ -719,6 +725,11 @@
       },
       "jackal": {
         "path": "data/minds/jackal.json"
+      }
+    },
+    "acts": {
+      "poach": {
+        "path": "data/acts/poach.json"
       }
     }
   },

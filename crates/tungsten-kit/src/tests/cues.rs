@@ -400,6 +400,123 @@ fn the_taunt_action_tops_tables_in_range() {
 }
 
 #[test]
+fn the_act_action_queues_an_act_by_its_sides() {
+    use crate::ai::acts::{ActEntry, Acts};
+    use crate::ai::relations::tests::add_relations;
+    use crate::ai::relations::{Relations, opinion};
+    use crate::foundation::trace::KitTrace;
+    use tungsten_core::DataRegistry;
+    let (mut world, mut schedule) = running::rig();
+    add_relations(&mut world, &mut schedule);
+    CuesOnEvent::<Snubbed>::new("snubbed", snubbed).build(&mut schedule, &mut world);
+    schedule.resolve().unwrap();
+    let entry: ActEntry = serde_json::from_value(json!({ "victim": -50 })).unwrap();
+    world.resource_mut::<DataRegistry>().insert("theft", entry);
+    // The other steals from the subject.
+    let cues =
+        |name: &str| Cues::new().on("snubbed", [CueAction::act(name).for_other().with_victim()]);
+    let watchman = world.spawn_with((Relations::new("watch"), cues("theft")));
+    let brigand = world.spawn_with((Relations::new("brigands"),));
+    let mut snub = |world: &mut World, subject: Entity| {
+        world
+            .resource_mut::<EventQueue<Snubbed>>()
+            .send(Snubbed(subject, brigand));
+        running::step(world, &mut schedule);
+        world.flush_events();
+    };
+    snub(&mut world, watchman);
+    assert_eq!(
+        world.resource::<Acts>().len(),
+        1,
+        "queued for the next pass"
+    );
+    // The next step's pass: the victim witnesses, the actor the brigand.
+    let post = world.spawn_with((cues("arson"),));
+    snub(&mut world, post);
+    assert!(world.resource::<Acts>().is_empty());
+    assert_eq!(opinion(&world, watchman, brigand), -50, "by `victim`");
+    let kept = &world.get::<Relations>(watchman).unwrap().records;
+    assert_eq!(
+        (kept.len(), kept[0].act.as_str(), kept[0].actor),
+        (1, "theft", brigand)
+    );
+    // No `acts` entry of its name: a traced skip.
+    let lines: Vec<String> = world
+        .resource::<KitTrace>()
+        .about(post)
+        .map(ToString::to_string)
+        .collect();
+    assert!(
+        lines
+            .iter()
+            .any(|line| line.contains("snubbed: act skipped, no acts queue")),
+        "{lines:?}"
+    );
+    for (action, data) in [
+        (
+            CueAction::act("theft"),
+            json!({ "act": { "name": "theft", "actor": "self" } }),
+        ),
+        (
+            CueAction::act("theft").with_victim(),
+            json!({ "act": { "name": "theft", "actor": "self", "victim": "other" } }),
+        ),
+        (
+            CueAction::act("theft").for_other(),
+            json!({ "act": { "name": "theft", "actor": "other" } }),
+        ),
+        (
+            CueAction::act("theft").for_other().with_victim(),
+            json!({ "act": { "name": "theft", "actor": "other", "victim": "self" } }),
+        ),
+    ] {
+        assert!(changes_state(&action), "{action:?}");
+        assert_eq!(serde_json::to_value(&action).unwrap(), data, "{action:?}");
+        assert_eq!(serde_json::from_value::<CueAction>(data).unwrap(), action);
+    }
+    let short: CueAction = serde_json::from_value(json!({ "act": { "name": "theft" } })).unwrap();
+    assert_eq!((short.name(), short), ("act", CueAction::act("theft")));
+    for refused in [
+        json!({ "act": {} }),
+        json!({ "act": { "name": "" } }),
+        json!({ "act": { "name": "theft", "victim": "self" } }),
+        json!({ "act": { "name": "theft", "actor": "other", "victim": "other" } }),
+        json!({ "act": { "name": "theft", "actor": "game" } }),
+        json!({ "act": { "name": "theft", "by": "other" } }),
+    ] {
+        assert!(
+            serde_json::from_value::<CueAction>(refused.clone()).is_err(),
+            "{refused}"
+        );
+    }
+    assert_eq!(
+        check(
+            &world,
+            &json!({ "snubbed": [{ "act": { "name": "arson" } }] })
+        )
+        .unwrap_err(),
+        "component `cues`, field `snubbed.0.act.name`: unknown acts entry `arson`"
+    );
+    assert_eq!(
+        check(
+            &world,
+            &json!({ "cooldown_elapsed": [{ "act": { "name": "theft", "victim": "other" } }] })
+        )
+        .unwrap_err(),
+        "component `cues`, field `cooldown_elapsed.0.act`: unknown cue event with an other entity `cooldown_elapsed`"
+    );
+    assert!(
+        check(
+            &world,
+            &json!({ "cooldown_elapsed": [{ "act": { "name": "theft" } }] })
+        )
+        .is_ok()
+    );
+    assert!(std::panic::catch_unwind(|| CueAction::act("")).is_err());
+    assert!(std::panic::catch_unwind(|| CueAction::taunt(1.0).with_victim()).is_err());
+}
+
+#[test]
 fn a_clip_action_plays_on_the_subject() {
     use tungsten_core::assets::AnimationFrame;
     use tungsten_core::{AnimationData, AnimationRegistry, SpriteAssetId, Transform};

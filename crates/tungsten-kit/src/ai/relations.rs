@@ -4,7 +4,8 @@
 //! hostility query, [`stance`]. Perception's sight and sharing, minds' and
 //! squads' `hostile`, `Target`'s `nearest`, the conditions' `stance` form,
 //! a mind's `stance` input and influence's `faction` read it; [`Who`] is
-//! the tag filter with an optional stance those sites write.
+//! the tag filter with an optional stance those sites write. Its system
+//! also runs the witness pass of acts (§2.8).
 
 use std::collections::BTreeMap;
 
@@ -14,7 +15,10 @@ use tungsten_core::{
     DataRegistry, Entity, Inspectable, MissingAsset, Plugin, Schedule, SpawnContext, World, system,
 };
 
+use super::acts::{ActRecord, Acts, register_acts, witness};
+use super::agent::register_agent_probe;
 use super::influence::INFLUENCE;
+use super::neighbours::NEIGHBOURS;
 use super::perception::PERCEIVE;
 use crate::foundation::describe::{
     ComponentDescription, FieldDescription, FieldType, RPG, SHOOTER, TOP_DOWN, describe,
@@ -702,6 +706,18 @@ fn linked_counter<'w>(
     (rated && counters.iter().any(|(held, _)| held == name)).then_some(name)
 }
 
+/// `viewer`'s faction's place and the game counter its `reputation` reads,
+/// when `of` is rated (§2.4): where an act's reputation moves (§2.8).
+pub(crate) fn reputation_of(world: &World, viewer: Entity, of: Entity) -> Option<(u16, &str)> {
+    let table = world.get_resource::<FactionTable>()?;
+    let place = table.place_of(world.get::<Relations>(viewer)?)?;
+    let rated = table
+        .entry(table.place_of(world.get::<Relations>(of)?)?)
+        .rated;
+    let reputation = table.entry(place).reputation.as_ref()?;
+    rated.then_some((place, reputation.counter.as_str()))
+}
+
 /// `holder`'s opinion of `of` (§2.4), −100 to 100: the counter its
 /// faction's `opinion` links, for a rated `of`, when it holds that counter;
 /// else its sparse entry; 0 when none.
@@ -846,7 +862,8 @@ pub(crate) struct Opinion {
 /// optional, `most` 1 to 64. A faction no entry defines reads as none,
 /// logged once. Saved: its faction by name, each opinion under its own key
 /// with its entity by reference; an opinion whose entity a restore does not
-/// bring back drops with it.
+/// bring back drops with it. The acts it witnessed or was told of, at most
+/// 4, are not saved (§2.8).
 ///
 /// ```
 /// use tungsten_kit::Relations;
@@ -864,6 +881,8 @@ pub struct Relations {
     generation: u32,
     /// Its opinions, at most `most`.
     pub(crate) opinions: Vec<Opinion>,
+    /// The acts it witnessed or was told of, at most 4 (§2.8); unsaved.
+    pub(crate) records: Vec<ActRecord>,
 }
 
 impl Default for Relations {
@@ -875,6 +894,7 @@ impl Default for Relations {
             // No table's yet, so a new one is placed at its first step.
             generation: u32::MAX,
             opinions: Vec::new(),
+            records: Vec::new(),
         }
     }
 }
@@ -1049,9 +1069,14 @@ fn drop_unresolved(world: &mut World) {
 
 /// The [`RELATIONS`] system: the [`FactionTable`] kept to the `factions`
 /// entries and each character's faction found in it again once the table
-/// was made again or the character is new. Idle without a `Relations`.
+/// was made again or the character is new, then the witness pass of the
+/// acts waiting (§2.8). Idle without a `Relations` and with no act
+/// waiting; without a `Relations` the waiting go unwitnessed.
 fn run(world: &mut World) {
     if !world.has_any::<Relations>() {
+        if let Some(acts) = world.get_resource_mut::<Acts>() {
+            acts.clear();
+        }
         return;
     }
     let Some(mut table) = world.get_resource_mut::<FactionTable>().map(std::mem::take) else {
@@ -1077,12 +1102,14 @@ fn run(world: &mut World) {
         };
     }
     *world.resource_mut::<FactionTable>() = table;
+    witness(world);
 }
 
-/// The relations' plugin (redo 8.14's second plan): the `factions` kind,
-/// the `relations` scene component, saved, the [`FactionTable`] and
-/// [`RELATIONS`] in the tick phase after `influence` and before `perceive`,
-/// idle without a `Relations`.
+/// The relations' plugin (redo 8.14's second plan): the `factions` and
+/// `acts` kinds, the `relations` scene component, saved, the
+/// [`FactionTable`], [`Acts`], the `agent` probe and [`RELATIONS`] in the
+/// tick phase after `influence` and before `perceive`, idle without a
+/// `Relations` and with no act waiting.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct RelationsPlugin;
 
@@ -1095,6 +1122,8 @@ impl Plugin for RelationsPlugin {
         }
         world.register_data_kind::<FactionEntry>(FACTIONS);
         describe_relations(world);
+        register_acts(world);
+        register_agent_probe(world);
         world.register_component_with_assets(
             RELATIONS_COMPONENT,
             |_: &RelationsDef, _: &World| Ok(()),
@@ -1106,6 +1135,7 @@ impl Plugin for RelationsPlugin {
             Phase::Tick.stage(),
             Phase::Tick
                 .join(system(RELATIONS, run))
+                .after_if_present(NEIGHBOURS)
                 .after_if_present(INFLUENCE)
                 .before_if_present(PERCEIVE),
         );

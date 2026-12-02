@@ -13,6 +13,7 @@ use tungsten_core::{
     AmbientLight, Entity, Inspectable, Plugin, Schedule, SpawnContext, World, system,
 };
 
+use super::acts::{has_untold, tell_acts};
 use super::detail::{AiBudget, AiQueue, AiWork, order_lane, slowed};
 use super::neighbours::{HEARER, Neighbours, PERCEIVER, ensure_crowd};
 use super::noise::{Noise, Noises};
@@ -232,6 +233,14 @@ impl Default for Perception {
 }
 
 impl Perception {
+    /// Its sight's range and its eye's offset from its centre, px; `None`
+    /// without sight: how far past its centre a witness can see (§2.8).
+    pub(crate) fn sight_reach(&self) -> Option<(f32, f32)> {
+        self.sight
+            .as_ref()
+            .map(|sight| (sight.range, sight.eye.length()))
+    }
+
     /// A perception with no senses and a memory of 4 records lasting 6 s.
     #[must_use]
     pub fn new() -> Self {
@@ -1080,6 +1089,121 @@ pub(crate) fn unqueue_looks(world: &mut World) {
     }
 }
 
+/// A perceiver's view for one look (A3): its eye, the centre plus `eye`
+/// mirrored by its facing; its axis, its facing's or else its aim's; the
+/// cone's half in radians; and the ambient light.
+struct View {
+    eye: Vec2,
+    axis: Option<Vec2>,
+    half_cone: f32,
+    ambient: f32,
+}
+
+impl View {
+    /// `entity`'s view through `sight` from `centre`.
+    fn of(world: &World, entity: Entity, sight: &SightRules, centre: Vec2) -> Self {
+        let facing = world.get::<Facing>(entity).map(Facing::direction);
+        let left = facing.is_some_and(|direction| direction.x < 0.0);
+        let eye = centre + Vec2::new(if left { -sight.eye.x } else { sight.eye.x }, sight.eye.y);
+        let axis = facing
+            .or_else(|| world.get::<Aim>(entity).and_then(Aim::direction))
+            .filter(|axis| axis.length_squared() > 0.0);
+        let ambient = world.get_resource::<AmbientLight>().map_or(0.0, |ambient| {
+            ambient.0.dot(glam::Vec3::new(0.2126, 0.7152, 0.0722))
+        });
+        Self {
+            eye,
+            axis,
+            half_cone: (sight.cone * 0.5).to_radians(),
+            ambient,
+        }
+    }
+
+    /// The ray from the eye to `point` and its length, when `point` lies
+    /// within `sight`'s range and cone.
+    fn reaches(&self, sight: &SightRules, point: Vec2) -> Option<(Vec2, f32)> {
+        let to = point - self.eye;
+        let distance = to.length();
+        if distance > sight.range {
+            return None;
+        }
+        if sight.cone < 360.0
+            && let Some(axis) = self.axis
+            && distance > 0.0
+            && axis.angle_to(to).abs() > self.half_cone
+        {
+            return None;
+        }
+        Some((to, distance))
+    }
+
+    /// Whether nothing hides `target` at `point` along `ray`, the eye's
+    /// ray to it and its length: no static body or body `hidden_by` names
+    /// on it but the target, no `smoke` between, no dark past its range.
+    fn clear(
+        &self,
+        world: &World,
+        sight: &SightRules,
+        filter: &SpatialFilter,
+        (target, point): (Entity, Vec2),
+        (to, distance): (Vec2, f32),
+    ) -> bool {
+        if distance > 0.0 {
+            let hidden = cast_ray_where(world, self.eye, to / distance, distance, filter, |hit| {
+                let Some(met) = hit.entity else {
+                    return true;
+                };
+                met != target
+                    && (world
+                        .get::<RigidBody>(met)
+                        .is_some_and(|body| body.kind == BodyKind::Static)
+                        || sight
+                            .hidden_by
+                            .as_ref()
+                            .is_some_and(|hiding| hiding.matches(world.get::<Tags>(met))))
+            });
+            if hidden.is_some() {
+                return false;
+            }
+        }
+        if let Some(smoke) = &sight.smoke
+            && status_on(world, self.eye, point, smoke)
+        {
+            return false;
+        }
+        !sight.dark.is_some_and(|dark| {
+            self.ambient + tungsten_core::light_level(world, point) < dark.below
+                && distance > dark.range
+        })
+    }
+}
+
+/// Whether `entity`'s sight sees `target` at `point` (redo 8.14's second
+/// plan, §2.8): its look's own test, range, cone, walls and hiding bodies,
+/// smoke and the dark, without its `see` filter or stance. False without
+/// sight or a centre.
+pub(crate) fn sees(world: &World, entity: Entity, target: Entity, point: Vec2) -> bool {
+    let Some(sight) = world
+        .get::<Perception>(entity)
+        .and_then(|perception| perception.sight.as_ref())
+    else {
+        return false;
+    };
+    let Some(centre) = centre_of(world, entity) else {
+        return false;
+    };
+    let view = View::of(world, entity, sight, centre);
+    view.reaches(sight, point).is_some_and(|ray| {
+        view.clear(
+            world,
+            sight,
+            &SpatialFilter::new().excluding(entity),
+            (target, point),
+            ray,
+        )
+    })
+}
+
 /// The system's state between steps.
 #[derive(Default)]
 struct Runner {
@@ -1275,16 +1399,7 @@ impl Runner {
             }
             return;
         };
-        let facing = world.get::<Facing>(entity).map(Facing::direction);
-        let left = facing.is_some_and(|direction| direction.x < 0.0);
-        let eye = centre + Vec2::new(if left { -sight.eye.x } else { sight.eye.x }, sight.eye.y);
-        let axis = facing
-            .or_else(|| world.get::<Aim>(entity).and_then(Aim::direction))
-            .filter(|axis| axis.length_squared() > 0.0);
-        let half_cone = (sight.cone * 0.5).to_radians();
-        let ambient = world.get_resource::<AmbientLight>().map_or(0.0, |ambient| {
-            ambient.0.dot(glam::Vec3::new(0.2126, 0.7152, 0.0722))
-        });
+        let view = View::of(world, entity, sight, centre);
         let slot = self.candidates_for(world, &sight.see);
         self.saw.clear();
         let filter = SpatialFilter::new().excluding(entity);
@@ -1293,47 +1408,11 @@ impl Runner {
             if target == entity {
                 continue;
             }
-            let to = point - eye;
-            let distance = to.length();
-            if distance > sight.range {
+            let Some(ray) = view.reaches(sight, point) else {
                 continue;
-            }
-            if sight.cone < 360.0
-                && let Some(axis) = axis
-                && distance > 0.0
-                && axis.angle_to(to).abs() > half_cone
-            {
-                continue;
-            }
-            if !see_stance.passes(world, entity, target) {
-                continue;
-            }
-            if distance > 0.0 {
-                let hidden = cast_ray_where(world, eye, to / distance, distance, &filter, |hit| {
-                    let Some(met) = hit.entity else {
-                        return true;
-                    };
-                    met != target
-                        && (world
-                            .get::<RigidBody>(met)
-                            .is_some_and(|body| body.kind == BodyKind::Static)
-                            || sight
-                                .hidden_by
-                                .as_ref()
-                                .is_some_and(|hiding| hiding.matches(world.get::<Tags>(met))))
-                });
-                if hidden.is_some() {
-                    continue;
-                }
-            }
-            if let Some(smoke) = &sight.smoke
-                && status_on(world, eye, point, smoke)
-            {
-                continue;
-            }
-            if let Some(dark) = sight.dark
-                && ambient + tungsten_core::light_level(world, point) < dark.below
-                && distance > dark.range
+            };
+            if !see_stance.passes(world, entity, target)
+                || !view.clear(world, sight, &filter, (target, point), ray)
             {
                 continue;
             }
@@ -1375,7 +1454,9 @@ impl Runner {
     /// Tells `entity`'s sightings and hearings younger than its look's
     /// interval to each other perceiver within its share's radius whose
     /// tags pass its filter, in the World's order, their ages kept: a told
-    /// record, never over a fresher one, and told on to no one.
+    /// record, never over a fresher one, and told on to no one; and the
+    /// acts it witnessed and has not told on, once, each to a listener
+    /// that keeps none (§2.8, Q24).
     fn tell(&mut self, world: &mut World, entity: Entity) {
         let Some(perception) = world.get::<Perception>(entity) else {
             return;
@@ -1394,7 +1475,8 @@ impl Runner {
                 .filter(|record| record.sense != Sense::Told && record.age < every)
                 .copied(),
         );
-        if self.told.is_empty() {
+        let acts = has_untold(world, entity);
+        if self.told.is_empty() && !acts {
             return;
         }
         let Some(centre) = centre_of(world, entity) else {
@@ -1407,6 +1489,9 @@ impl Runner {
                     listener.remember(record.target, record.point, Sense::Told, record.age);
                 }
             }
+        }
+        if acts {
+            tell_acts(world, entity, &self.listeners);
         }
     }
 

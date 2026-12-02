@@ -215,6 +215,18 @@
     },
     "gossip": {
       "path": "prefabs/gossip.json"
+    },
+    "pilferer": {
+      "path": "prefabs/pilferer.json"
+    },
+    "stallholder": {
+      "path": "prefabs/stallholder.json"
+    },
+    "onlooker": {
+      "path": "prefabs/onlooker.json"
+    },
+    "constable": {
+      "path": "prefabs/constable.json"
     }
   },
   "data": {
@@ -425,6 +437,9 @@
       },
       "gossip": {
         "path": "data/minds/gossip.json"
+      },
+      "constable": {
+        "path": "data/minds/constable.json"
       }
     },
     "behaviours": {
@@ -442,6 +457,9 @@
       },
       "host_chat": {
         "path": "data/behaviours/host_chat.json"
+      },
+      "confront": {
+        "path": "data/behaviours/confront.json"
       }
     },
     "factions": {
@@ -459,6 +477,11 @@
       },
       "traders": {
         "path": "data/factions/traders.json"
+      }
+    },
+    "acts": {
+      "theft": {
+        "path": "data/acts/theft.json"
       }
     }
   },

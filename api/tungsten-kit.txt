@@ -1216,6 +1216,7 @@ impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::CountersPlugin
 pub struct tungsten_kit::prelude::CueAction
 impl tungsten_kit::CueAction
 pub fn tungsten_kit::CueAction::ability(impl core::convert::Into<alloc::string::String>) -> Self
+pub fn tungsten_kit::CueAction::act(impl core::convert::Into<alloc::string::String>) -> Self
 pub fn tungsten_kit::CueAction::as_key(self) -> Self
 pub fn tungsten_kit::CueAction::at_aim(self) -> Self
 pub fn tungsten_kit::CueAction::at_centre(self) -> Self
@@ -1265,6 +1266,7 @@ pub fn tungsten_kit::CueAction::with_fade(self, f32) -> Self
 pub fn tungsten_kit::CueAction::with_falloff(self, f32, f32) -> Self
 pub fn tungsten_kit::CueAction::with_min_interval(self, f32) -> Self
 pub fn tungsten_kit::CueAction::with_offset(self, glam::f32::vec2::Vec2) -> Self
+pub fn tungsten_kit::CueAction::with_victim(self) -> Self
 pub fn tungsten_kit::CueAction::with_volume(self, f32) -> Self
 impl core::clone::Clone for tungsten_kit::CueAction
 pub fn tungsten_kit::CueAction::clone(&self) -> tungsten_kit::CueAction
@@ -6674,6 +6676,22 @@ impl core::marker::Unpin for tungsten_kit::ActionInputPlugin
 impl core::marker::UnsafeUnpin for tungsten_kit::ActionInputPlugin
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::ActionInputPlugin
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::ActionInputPlugin
+pub struct tungsten_kit::Acts
+impl tungsten_kit::Acts
+pub fn tungsten_kit::Acts::dropped(&self) -> u64
+pub fn tungsten_kit::Acts::is_empty(&self) -> bool
+pub fn tungsten_kit::Acts::len(&self) -> usize
+impl core::default::Default for tungsten_kit::Acts
+pub fn tungsten_kit::Acts::default() -> tungsten_kit::Acts
+impl core::fmt::Debug for tungsten_kit::Acts
+pub fn tungsten_kit::Acts::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Freeze for tungsten_kit::Acts
+impl core::marker::Send for tungsten_kit::Acts
+impl core::marker::Sync for tungsten_kit::Acts
+impl core::marker::Unpin for tungsten_kit::Acts
+impl core::marker::UnsafeUnpin for tungsten_kit::Acts
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::Acts
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::Acts
 #[non_exhaustive] pub struct tungsten_kit::Admission
 pub tungsten_kit::Admission::culled: alloc::vec::Vec<tungsten_core::ecs::entity::Entity>
 pub tungsten_kit::Admission::prepared: tungsten_core::assets::prefab::PreparedPrefab
@@ -6795,6 +6813,68 @@ impl core::marker::Unpin for tungsten_kit::AffixWeight
 impl core::marker::UnsafeUnpin for tungsten_kit::AffixWeight
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::AffixWeight
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::AffixWeight
+#[non_exhaustive] pub struct tungsten_kit::AgentAct
+pub tungsten_kit::AgentAct::act: alloc::string::String
+pub tungsten_kit::AgentAct::actor: tungsten_core::ecs::entity::Entity
+pub tungsten_kit::AgentAct::at: f64
+pub tungsten_kit::AgentAct::told: bool
+impl core::clone::Clone for tungsten_kit::AgentAct
+pub fn tungsten_kit::AgentAct::clone(&self) -> tungsten_kit::AgentAct
+impl core::cmp::PartialEq for tungsten_kit::AgentAct
+pub fn tungsten_kit::AgentAct::eq(&self, &tungsten_kit::AgentAct) -> bool
+impl core::fmt::Debug for tungsten_kit::AgentAct
+pub fn tungsten_kit::AgentAct::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tungsten_kit::AgentAct
+impl core::marker::Freeze for tungsten_kit::AgentAct
+impl core::marker::Send for tungsten_kit::AgentAct
+impl core::marker::Sync for tungsten_kit::AgentAct
+impl core::marker::Unpin for tungsten_kit::AgentAct
+impl core::marker::UnsafeUnpin for tungsten_kit::AgentAct
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::AgentAct
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::AgentAct
+#[non_exhaustive] pub struct tungsten_kit::AgentMeeting
+pub tungsten_kit::AgentMeeting::hosting: bool
+pub tungsten_kit::AgentMeeting::partner: tungsten_core::ecs::entity::Entity
+pub tungsten_kit::AgentMeeting::started: bool
+impl core::clone::Clone for tungsten_kit::AgentMeeting
+pub fn tungsten_kit::AgentMeeting::clone(&self) -> tungsten_kit::AgentMeeting
+impl core::cmp::Eq for tungsten_kit::AgentMeeting
+impl core::cmp::PartialEq for tungsten_kit::AgentMeeting
+pub fn tungsten_kit::AgentMeeting::eq(&self, &tungsten_kit::AgentMeeting) -> bool
+impl core::fmt::Debug for tungsten_kit::AgentMeeting
+pub fn tungsten_kit::AgentMeeting::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for tungsten_kit::AgentMeeting
+impl core::marker::StructuralPartialEq for tungsten_kit::AgentMeeting
+impl core::marker::Freeze for tungsten_kit::AgentMeeting
+impl core::marker::Send for tungsten_kit::AgentMeeting
+impl core::marker::Sync for tungsten_kit::AgentMeeting
+impl core::marker::Unpin for tungsten_kit::AgentMeeting
+impl core::marker::UnsafeUnpin for tungsten_kit::AgentMeeting
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::AgentMeeting
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::AgentMeeting
+#[non_exhaustive] pub struct tungsten_kit::AgentRecord
+pub tungsten_kit::AgentRecord::faction: core::option::Option<alloc::string::String>
+pub tungsten_kit::AgentRecord::holders: alloc::vec::Vec<(tungsten_core::ecs::entity::Entity, alloc::string::String)>
+pub tungsten_kit::AgentRecord::meeting: core::option::Option<tungsten_kit::AgentMeeting>
+pub tungsten_kit::AgentRecord::opinions: alloc::vec::Vec<(tungsten_core::ecs::entity::Entity, i8)>
+pub tungsten_kit::AgentRecord::records: alloc::vec::Vec<tungsten_kit::AgentAct>
+pub tungsten_kit::AgentRecord::slot: core::option::Option<tungsten_kit::HeldSlot>
+pub tungsten_kit::AgentRecord::threats: alloc::vec::Vec<(tungsten_core::ecs::entity::Entity, f32)>
+pub tungsten_kit::AgentRecord::tokens: alloc::vec::Vec<(tungsten_core::ecs::entity::Entity, alloc::string::String)>
+impl core::clone::Clone for tungsten_kit::AgentRecord
+pub fn tungsten_kit::AgentRecord::clone(&self) -> tungsten_kit::AgentRecord
+impl core::cmp::PartialEq for tungsten_kit::AgentRecord
+pub fn tungsten_kit::AgentRecord::eq(&self, &tungsten_kit::AgentRecord) -> bool
+impl core::fmt::Debug for tungsten_kit::AgentRecord
+pub fn tungsten_kit::AgentRecord::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tungsten_kit::AgentRecord
+impl core::marker::Freeze for tungsten_kit::AgentRecord
+impl core::marker::Send for tungsten_kit::AgentRecord
+impl core::marker::Sync for tungsten_kit::AgentRecord
+impl core::marker::Unpin for tungsten_kit::AgentRecord
+impl core::marker::UnsafeUnpin for tungsten_kit::AgentRecord
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::AgentRecord
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::AgentRecord
 pub struct tungsten_kit::AiBudget
 impl tungsten_kit::AiBudget
 pub fn tungsten_kit::AiBudget::cap(&self) -> core::option::Option<u32>
@@ -7935,6 +8015,7 @@ impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::CrowdCounts
 pub struct tungsten_kit::CueAction
 impl tungsten_kit::CueAction
 pub fn tungsten_kit::CueAction::ability(impl core::convert::Into<alloc::string::String>) -> Self
+pub fn tungsten_kit::CueAction::act(impl core::convert::Into<alloc::string::String>) -> Self
 pub fn tungsten_kit::CueAction::as_key(self) -> Self
 pub fn tungsten_kit::CueAction::at_aim(self) -> Self
 pub fn tungsten_kit::CueAction::at_centre(self) -> Self
@@ -7984,6 +8065,7 @@ pub fn tungsten_kit::CueAction::with_fade(self, f32) -> Self
 pub fn tungsten_kit::CueAction::with_falloff(self, f32, f32) -> Self
 pub fn tungsten_kit::CueAction::with_min_interval(self, f32) -> Self
 pub fn tungsten_kit::CueAction::with_offset(self, glam::f32::vec2::Vec2) -> Self
+pub fn tungsten_kit::CueAction::with_victim(self) -> Self
 pub fn tungsten_kit::CueAction::with_volume(self, f32) -> Self
 impl core::clone::Clone for tungsten_kit::CueAction
 pub fn tungsten_kit::CueAction::clone(&self) -> tungsten_kit::CueAction
@@ -14082,6 +14164,7 @@ pub fn tungsten_kit::count_of(&tungsten_core::ecs::world::World, tungsten_core::
 pub fn tungsten_kit::cover_points(&tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, glam::f32::vec2::Vec2, f32) -> alloc::vec::Vec<glam::f32::vec2::Vec2>
 pub fn tungsten_kit::cursor_to_world(&tungsten_core::ecs::world::World) -> core::option::Option<glam::f32::vec2::Vec2>
 pub fn tungsten_kit::damage(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, f32) -> tungsten_kit::Hit
+pub fn tungsten_kit::describe_agent(&tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity) -> tungsten_kit::AgentRecord
 pub fn tungsten_kit::despawn_recursive(&mut tungsten_core::ecs::command_buffer::CommandBuffer, tungsten_core::ecs::entity::Entity)
 pub fn tungsten_kit::destination(&str) -> core::option::Option<(&str, &str)>
 pub fn tungsten_kit::drop_item(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, usize, u32) -> core::option::Option<tungsten_core::ecs::entity::Entity>
@@ -14106,6 +14189,7 @@ pub fn tungsten_kit::keyed_unit(u64, u64, u64) -> f64
 pub fn tungsten_kit::kill(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity) -> tungsten_kit::Hit
 pub fn tungsten_kit::knock_back(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, glam::f32::vec2::Vec2) -> bool
 pub fn tungsten_kit::lob_velocity(glam::f32::vec2::Vec2, glam::f32::vec2::Vec2, f32, glam::f32::vec2::Vec2) -> glam::f32::vec2::Vec2
+pub fn tungsten_kit::make_act(&mut tungsten_core::ecs::world::World, &str, tungsten_core::ecs::entity::Entity, core::option::Option<tungsten_core::ecs::entity::Entity>) -> bool
 pub fn tungsten_kit::make_noise(&mut tungsten_core::ecs::world::World, glam::f32::vec2::Vec2, f32, core::option::Option<tungsten_core::ecs::entity::Entity>)
 pub fn tungsten_kit::may_travel(&tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity) -> core::result::Result<(), tungsten_kit::TravelError>
 pub fn tungsten_kit::meeting_of(&tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity) -> core::option::Option<tungsten_kit::Meeting>

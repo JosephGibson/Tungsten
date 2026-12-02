@@ -1,0 +1,10 @@
+{
+  "tags": [
+    "act.theft"
+  ],
+  "opinion": -30,
+  "victim": -60,
+  "reputation": -10,
+  "told": 0.5,
+  "forget": 30
+}

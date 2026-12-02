@@ -128,6 +128,7 @@ component cues: The entity's reactions: for each event about it, actions run in 
   field interacted: list of shape cue_action = [] — the actions for this kit event; a game's `CuesOnEvent` names more
   field spotted: list of shape cue_action = [] — the actions for this kit event; a game's `CuesOnEvent` names more
   field heard: list of shape cue_action = [] — the actions for this kit event; a game's `CuesOnEvent` names more
+  field witnessed: list of shape cue_action = [] — the actions for this kit event; a game's `CuesOnEvent` names more
   field wave_started: list of shape cue_action = [] — the actions for this kit event; a game's `CuesOnEvent` names more
   field wave_cleared: list of shape cue_action = [] — the actions for this kit event; a game's `CuesOnEvent` names more
   field waves_cleared: list of shape cue_action = [] — the actions for this kit event; a game's `CuesOnEvent` names more
@@ -595,6 +596,19 @@ shape ability_weapon: An ability's weapon: a bloom, a burst, a spin-up and charg
   field spin_up: f32 (>= 0) = 0.0 — seconds a `held` trigger's slot stays down before its first use; a release starts it over; the load needs a `held` trigger
   field charge: list of shape charge_level = null — 1 to 8 levels by the seconds a `held` trigger's slot was down, `after` strictly ascending: the release uses the highest level's payload the hold reached, a release before the first nothing; the ability's own `payload` stays empty and the load needs a `held` trigger
   sample: { "bloom": { "add": 1.5, "max": 9, "recover": 12 }, "burst": { "count": 3, "interval": 0.125 } }
+shape act: An act a cue's `act` action or `make_act` makes: the perceivers with relations that see its actor, and its victim, keep a record of it for `forget` seconds and think the worse or better of its actor; a witness's sharing tells it on once, at its next look, to each listener then in reach that keeps none.
+  field tags: list of text = [] — its tag names, which the mind input `witnessed` filters on; they declare themselves
+  field opinion: i64 (>= -200, <= 200) = 0 — how far a witness's opinion of its actor moves
+  field victim: i64 (>= -200, <= 200) = null — how far its victim's opinion of its actor moves, in place of `opinion`; none, by `opinion`
+  field reputation: i64 = 0 — how far a rated actor's reputation moves with each faction that witnesses it, once an act, by the faction's `reputation` counter
+  field told: f32 (>= 0, <= 1) = 0.5 — a told record's share of `opinion`; a told record moves no reputation
+  field forget: f32 (> 0) = 30.0 — the game seconds a record is kept
+  sample: { "tags": ["act.theft"], "opinion": -30, "victim": -60, "reputation": -10, "told": 0.5, "forget": 30 }
+shape act_action: An act made: its `acts` ID, its actor and, when given, its victim, the side the actor is not; its witnesses are found at the relations' next pass.
+  field name: text — an `acts` ID
+  field actor: one of self | other = "self" — who does it: the subject or the other entity
+  field victim: one of self | other = null — whom it is against, the side the actor is not; none, no victim
+  sample: { "name": "theft", "actor": "other", "victim": "self" }
 shape advert: One use an object offers: its tags, the needs it satisfies, its behaviour, its places and where they stand.
   field id: text — its name, unique on its object
   field tags: list of tag = [] — its declared tags; `activity.<name>` names the schedule activity it serves
@@ -818,7 +832,7 @@ shape cone_payload: Rays fanned about the use's direction from the user's centre
   field far: f32 (>= 0, <= 1) = 1.0 — the strengths' share at the reach, falling linearly from whole at the user
   sample: { "reach": 380, "half_angle": 14 }
 shape consideration: One input read of a candidate, through a curve or clamped to 0 to 1, for the candidates whose advert's and object's tags pass `with`.
-  field input: `benefit`, `distance`, `schedule`, `available`, `threat`, `threat_level`, `cover`, `flank`, `range` or `opinion`, `{ "stat": name }`, `{ "influence": layer }` or `{ "stance": [stances] }`: what the consideration reads of a candidate — what it reads: `benefit` (the advert's needs by their urgency), `distance` (px to its spot, a curve required), `schedule`, `available` or a stat
+  field input: `benefit`, `distance`, `schedule`, `available`, `threat`, `threat_level`, `cover`, `flank`, `range` or `opinion`, `{ "stat": name }`, `{ "influence": layer }`, `{ "stance": [stances] }` or `{ "witnessed": filter }`: what the consideration reads of a candidate — what it reads: `benefit` (the advert's needs by their urgency), `distance` (px to its spot, a curve required), `schedule`, `available` or a stat
   field curve: curves ID or entry = null — the curve the input goes through; clamped to 0 to 1 without one
   field with: tag filter = null — the candidates it applies to, by the advert's and the object's tags; every one without
   sample: { "input": "benefit" }
@@ -905,7 +919,8 @@ shape cue_action: One reaction to an event.
   field hit_stop: shape hit_stop_action — the subject's or the other's own time stopped from the next step while the World runs on; a number alone reads as `{ "seconds": .. }`
   field waves: one of start — the subject's `waves` started, its first wave at the waves' next run; one started or finished ignores it, a traced skip; never in a world cue
   field opinion: shape opinion_action — the subject's opinion of the other entity, or the other's of the subject, added to or set; a holder without relations, a traced skip; never in a world cue
-  field taunt: shape taunt_action — the subject put on top of each threat table within the radius but its own, its threat there the top's + 1; none in reach, a traced skip; never in a world cue
+  field taunt: shape taunt_action — the subject put on top of each threat table within the radius but its own whose `with` it passes, its threat there the other entries' top + 1 or its own when higher; none, a traced skip; never in a world cue
+  field act: shape act_action — an `acts` entry's act made by the subject or the other entity, against the other side when `victim` names it, its witnesses found at the relations' next pass; no queue or 256 waiting, a traced skip; never in a world cue
   sample: { "despawn": {} }
 shape cue_amount: A rule's range over an occurrence's amount, each end inclusive and optional.
   field min: f32 = null — the least amount that passes
@@ -1851,6 +1866,7 @@ shape who: A tag filter with an optional stance: the other's tags pass `all`, `a
   field stance: one of hostile | neutral | friendly = null — the viewer's stance toward it, or a list of stances; any stance when left out
   sample: { "any": ["team.player"], "stance": "hostile" }
 kind abilities: An `ability`: what an entity's `abilities` list owns, a trigger or the `ability` cue action uses.
+kind acts: An `act`: what its witnesses come to think of its actor, by its tags, and how a rated actor's reputation moves.
 kind affixes: An `affix`: a prefix or suffix, its weights by base tag, its tiers of ranges and its lines.
 kind behaviours: A `behaviour`: the steps a mind's choice runs, or a game's state machine in their place.
 kind body_plans: A `body_plan` by ID: the sites of a holder's body, their covers, tags and capacity shares (redo 8.9).

@@ -17,6 +17,7 @@ use tungsten_core::{
     SoundRegistry, SpawnContext, SquashEvent, SquashTrigger, Time, Transform, Voice, World, system,
 };
 
+use crate::ai::acts::{check_act_ref, make_act};
 use crate::ai::noise::make_noise;
 use crate::ai::relations::{OPINION_LIMIT, add_opinion, set_opinion};
 use crate::ai::threat::taunt;
@@ -102,6 +103,7 @@ pub(crate) const CULLED: &str = "culled";
 pub(crate) const ARRIVED: &str = "arrived";
 pub(crate) const SPOTTED: &str = "spotted";
 pub(crate) const HEARD: &str = "heard";
+pub(crate) const WITNESSED: &str = "witnessed";
 pub(crate) const DEPARTED: &str = "departed";
 pub(crate) const INTERACTED: &str = "interacted";
 pub(crate) const WAVE_STARTED: &str = "wave_started";
@@ -117,7 +119,7 @@ const ABILITY_EVENTS: [&str; 5] = [
     ABILITY_HELD,
     ABILITY_RELEASED,
 ];
-const KIT_EVENTS: [&str; 31] = [
+const KIT_EVENTS: [&str; 32] = [
     DAMAGED_PART,
     IMMUNE_PART,
     DAMAGED,
@@ -146,6 +148,7 @@ const KIT_EVENTS: [&str; 31] = [
     INTERACTED,
     SPOTTED,
     HEARD,
+    WITNESSED,
     WAVE_STARTED,
     WAVE_CLEARED,
     WAVES_CLEARED,
@@ -352,6 +355,7 @@ impl Cues {
 /// | waves | `{ "waves": "start" }`, the subject's [`Waves`](crate::Waves) started, its first wave at the waves' next run ([`start_waves`](crate::start_waves)); a schedule started or finished ignores it, a traced skip |
 /// | opinion | `{ "opinion": { "add": -30 } }`, or `"set": 0`, the subject's opinion of the event's other entity added to or set, clamped to ±100 ([`add_opinion`](crate::add_opinion)), or with `"holder": "other"` the other's of the subject; toward a rated character, the counter the holder's faction links when it holds it |
 /// | taunt | `{ "taunt": { "radius": 160 } }`, the subject put on top of each [`ThreatTable`](crate::ThreatTable) within reach but its own whose `with` it passes, its threat there the other entries' top + 1 or its own when higher; none, a traced skip |
+/// | act | `{ "act": { "name": "theft", "actor": "other", "victim": "self" } }`, an `acts` entry's act made ([`make_act`](crate::make_act)) by the subject, the default, or the other entity, against the other side when `victim` names it; its witnesses are found at the relations' next pass; no queue or 256 waiting, a traced skip |
 ///
 /// # Examples
 ///
@@ -505,9 +509,18 @@ pub(crate) enum ActionKind {
         holder: Target,
     },
     /// The subject put on top of each threat table within `radius` px
-    /// (8.14's second plan): its threat there the top's + 1.
+    /// whose `with` it passes (8.14's second plan): its threat there the
+    /// other entries' top + 1, or its own when higher.
     Taunt {
         radius: f32,
+    },
+    /// An act made (8.14's second plan): its `acts` ID, its actor, the
+    /// subject or the other entity, and whether the other side is its
+    /// victim.
+    Act {
+        name: String,
+        actor: Target,
+        victim: bool,
     },
 }
 
@@ -848,7 +861,7 @@ impl CueAction {
     /// # Panics
     ///
     /// When the action is not a `counter`, `flag`, `despawn`, `effect`,
-    /// `ability`, `hit_stop` or `opinion`.
+    /// `ability`, `hit_stop`, `opinion` or `act`.
     #[must_use]
     #[track_caller]
     pub fn for_other(self) -> Self {
@@ -876,6 +889,7 @@ impl CueAction {
             | ActionKind::Ability { target, .. }
             | ActionKind::HitStop { target, .. }
             | ActionKind::Opinion { holder: target, .. }
+            | ActionKind::Act { actor: target, .. }
                 if to == Target::Other =>
             {
                 *target = to;
@@ -940,8 +954,9 @@ impl CueAction {
     }
 
     /// Puts the subject on top of each [`ThreatTable`](crate::ThreatTable)
-    /// within `radius` px of its centre but its own: its threat there the
-    /// top's + 1.
+    /// within `radius` px of its centre but its own whose `with` it
+    /// passes: its threat there the other entries' top + 1, or its own
+    /// when higher.
     ///
     /// # Panics
     ///
@@ -954,6 +969,44 @@ impl CueAction {
             "CueAction::taunt: radius must be finite and > 0 (got {radius})"
         );
         Self::of(ActionKind::Taunt { radius })
+    }
+
+    /// Makes the act `name`, an `acts` ID ([`make_act`](crate::make_act)),
+    /// with the subject its actor and no victim; [`for_other`](Self::for_other)
+    /// makes the event's other entity its actor and
+    /// [`with_victim`](Self::with_victim) the other side its victim. Data
+    /// form `{ "act": { "name": "theft", "actor": "other", "victim": "self" } }`.
+    ///
+    /// # Panics
+    ///
+    /// When `name` is empty.
+    #[must_use]
+    #[track_caller]
+    pub fn act(name: impl Into<String>) -> Self {
+        let name = name.into();
+        assert!(!name.is_empty(), "CueAction::act: name is empty");
+        Self::of(ActionKind::Act {
+            name,
+            actor: Target::Subject,
+            victim: false,
+        })
+    }
+
+    /// The act, against the side its actor is not: the event's other
+    /// entity for an act by the subject, the subject for one by the other.
+    ///
+    /// # Panics
+    ///
+    /// When the action is not an `act`.
+    #[must_use]
+    #[track_caller]
+    pub fn with_victim(mut self) -> Self {
+        let name = self.name();
+        match &mut self.kind {
+            ActionKind::Act { victim, .. } => *victim = true,
+            _ => panic!("CueAction::with_victim: a `{name}` action is no act"),
+        }
+        self
     }
 
     /// Stops the subject's own time from the next step for `seconds` of
@@ -1701,6 +1754,7 @@ impl CueAction {
             ActionKind::Waves => "waves",
             ActionKind::Opinion { .. } => "opinion",
             ActionKind::Taunt { .. } => "taunt",
+            ActionKind::Act { .. } => "act",
         }
     }
 }
@@ -1765,6 +1819,7 @@ pub(crate) enum CueActionDef {
     Waves(WavesActionDef),
     Opinion(OpinionActionDef),
     Taunt(TauntDef),
+    Act(ActActionDef),
 }
 
 /// The largest `add` an `opinion` action takes either way: enough to turn
@@ -1855,6 +1910,46 @@ pub(crate) struct NoiseDef {
 pub(crate) struct TauntDef {
     #[serde(deserialize_with = "positive")]
     radius: f32,
+}
+
+/// An `act` action as data writes it: its `acts` ID, its actor, the
+/// subject by default, and its victim when given, the side the actor is
+/// not.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, try_from = "ActActionFields")]
+pub(crate) struct ActActionDef {
+    name: String,
+    actor: DespawnTarget,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    victim: Option<DespawnTarget>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ActActionFields {
+    name: String,
+    #[serde(default)]
+    actor: DespawnTarget,
+    #[serde(default)]
+    victim: Option<DespawnTarget>,
+}
+
+impl TryFrom<ActActionFields> for ActActionDef {
+    type Error = String;
+
+    fn try_from(fields: ActActionFields) -> Result<Self, Self::Error> {
+        if fields.name.is_empty() {
+            return Err("name: an `acts` ID, not empty".to_owned());
+        }
+        if fields.victim == Some(fields.actor) {
+            return Err("victim: must be the side the actor is not".to_owned());
+        }
+        Ok(Self {
+            name: fields.name,
+            actor: fields.actor,
+            victim: fields.victim,
+        })
+    }
 }
 
 /// A `camera` action as data writes it: exactly one of `raise` and
@@ -2601,6 +2696,11 @@ impl TryFrom<CueActionDef> for CueAction {
                 holder: def.holder.into(),
             },
             CueActionDef::Taunt(def) => ActionKind::Taunt { radius: def.radius },
+            CueActionDef::Act(def) => ActionKind::Act {
+                name: def.name,
+                actor: def.actor.into(),
+                victim: def.victim.is_some(),
+            },
         };
         Ok(Self { kind })
     }
@@ -2734,6 +2834,19 @@ impl From<CueAction> for CueActionDef {
                 holder: holder.into(),
             }),
             ActionKind::Taunt { radius } => CueActionDef::Taunt(TauntDef { radius }),
+            ActionKind::Act {
+                name,
+                actor,
+                victim,
+            } => CueActionDef::Act(ActActionDef {
+                name,
+                actor: actor.into(),
+                victim: victim.then_some(if actor == Target::Other {
+                    DespawnTarget::Subject
+                } else {
+                    DespawnTarget::Other
+                }),
+            }),
         }
     }
 }
@@ -3158,6 +3271,7 @@ impl Default for CueEventNames {
                 (INTERACTED, false, true, false),
                 (SPOTTED, false, true, false),
                 (HEARD, false, true, false),
+                (WITNESSED, false, true, false),
                 (WAVE_STARTED, true, false, false),
                 (WAVE_CLEARED, true, false, false),
                 (WAVES_CLEARED, false, false, false),
@@ -4101,6 +4215,20 @@ fn check_actions(
             }
             ActionKind::Clip(clips) => check_clips(world, &at, clips)?,
             ActionKind::Dialogue(conversation) => conversation.check(world, &at)?,
+            ActionKind::Act {
+                name,
+                actor,
+                victim,
+            } => {
+                check_act_ref(world, &format!("{at}.name"), name)?;
+                if (*actor == Target::Other || *victim) && !event.other {
+                    return Err(MissingAsset::new(
+                        at,
+                        "cue event with an other entity",
+                        event.name,
+                    ));
+                }
+            }
             ActionKind::Shop(id) => {
                 check_shop_ref(world, &at, id)?;
                 if !event.other {
@@ -4365,6 +4493,11 @@ fn needs_subject(action: &CueAction) -> bool {
             | ActionKind::Waves
             | ActionKind::Opinion { .. }
             | ActionKind::Taunt { .. }
+            | ActionKind::Act {
+                actor: Target::Subject,
+                ..
+            }
+            | ActionKind::Act { victim: true, .. }
             | ActionKind::Squash(_)
             | ActionKind::Flash
             | ActionKind::Clip(_)
@@ -4382,8 +4515,8 @@ fn needs_subject(action: &CueAction) -> bool {
 
 /// Whether a cutscene's skip runs `action` (8.1's third plan): a state
 /// action, `flag`, `counter`, `quest`, `give`, `take`, `effect`, `prefab`,
-/// `roll`, `despawn`, `waves`, `opinion` or `taunt`; the presentation (`sound`, `say`,
-/// `shake`, `burst`, `flash`, `squash`, `clip`, `camera`) and the rest it drops.
+/// `roll`, `despawn`, `waves`, `opinion`, `taunt` or `act`; the presentation (`sound`,
+/// `say`, `shake`, `burst`, `flash`, `squash`, `clip`, `camera`) and the rest it drops.
 pub(crate) fn changes_state(action: &CueAction) -> bool {
     matches!(
         action.kind,
@@ -4399,6 +4532,7 @@ pub(crate) fn changes_state(action: &CueAction) -> bool {
             | ActionKind::Waves
             | ActionKind::Opinion { .. }
             | ActionKind::Taunt { .. }
+            | ActionKind::Act { .. }
     )
 }
 
@@ -4759,6 +4893,7 @@ const NO_OPINION: &str =
     "the holder has no relations or is the other entity, or its opinions are full of stronger ones";
 /// Why a `waves` action started nothing (8.2's third plan).
 const NO_WAVES: &str = "the subject has no waves, or they started or finished";
+const NO_ACT: &str = "no acts queue, no `acts` entry of its name, or 256 acts waiting";
 const NO_THREAT: &str =
     "no threat table within its radius whose `with` it passes, or the subject has no centre";
 const NO_SOUND: &str = "the World has no sound or audio for it";
@@ -5496,6 +5631,27 @@ impl Reactor {
             ActionKind::Taunt { radius } => {
                 if taunt(world, subject, *radius) == 0 {
                     return skip(world, NO_THREAT);
+                }
+            }
+            ActionKind::Act {
+                name,
+                actor,
+                victim,
+            } => {
+                let (doer, against) = if *actor == Target::Other || *victim {
+                    let Some(other) = target(Target::Other, world) else {
+                        return skip(world, NO_OTHER);
+                    };
+                    if *actor == Target::Other {
+                        (other, victim.then_some(subject))
+                    } else {
+                        (subject, Some(other))
+                    }
+                } else {
+                    (subject, None)
+                };
+                if !make_act(world, name, doer, against) {
+                    return skip(world, NO_ACT);
                 }
             }
             ActionKind::Camera { id, raise } => {
@@ -6543,7 +6699,12 @@ fn describe_cues(world: &mut World) {
             .field(FieldDescription::new(
                 "taunt",
                 FieldType::Shape("taunt_action"),
-                "the subject put on top of each threat table within the radius but its own, its threat there the top's + 1; none in reach, a traced skip; never in a world cue",
+                "the subject put on top of each threat table within the radius but its own whose `with` it passes, its threat there the other entries' top + 1 or its own when higher; none, a traced skip; never in a world cue",
+            ))
+            .field(FieldDescription::new(
+                "act",
+                FieldType::Shape("act_action"),
+                "an `acts` entry's act made by the subject or the other entity, against the other side when `victim` names it, its witnesses found at the relations' next pass; no queue or 256 waiting, a traced skip; never in a world cue",
             ))
             .sample(r#"{ "despawn": {} }"#)
             .roundtrip(round_trip::<CueActionDef>),
@@ -6575,6 +6736,29 @@ fn describe_cues(world: &mut World) {
         ))
         .sample(r#"{ "radius": 160 }"#)
         .roundtrip(round_trip::<TauntDef>),
+        ComponentDescription::new(
+            "act_action",
+            "An act made: its `acts` ID, its actor and, when given, its victim, the side the actor is not; its witnesses are found at the relations' next pass.",
+        )
+        .field(FieldDescription::new("name", FieldType::Text, "an `acts` ID"))
+        .field(
+            FieldDescription::new(
+                "actor",
+                FieldType::Enum(&["self", "other"]),
+                "who does it: the subject or the other entity",
+            )
+            .default("\"self\""),
+        )
+        .field(
+            FieldDescription::new(
+                "victim",
+                FieldType::Enum(&["self", "other"]),
+                "whom it is against, the side the actor is not; none, no victim",
+            )
+            .default("null"),
+        )
+        .sample(r#"{ "name": "theft", "actor": "other", "victim": "self" }"#)
+        .roundtrip(round_trip::<ActActionDef>),
         ComponentDescription::new(
             "hit_stop_action",
             "An entity's own time stopped from the next step for whole fixed steps while the World runs on: its movement, timers, windows and presses wait and its looks hold; a longer stop extends one, a shorter leaves it; unsaved.",

@@ -12,8 +12,11 @@
 //! and reputation behind one stance; meetings on character adverts,
 //! reserved on both sides, their partners found on the neighbour index;
 //! attack tokens that bound a target's strikers by kind; threat tables
-//! from damage, closeness and taunts.
+//! from damage, closeness and taunts; acts that witnesses see, remember
+//! and tell once, and one character's state read at once.
 
+pub(crate) mod acts;
+pub(crate) mod agent;
 pub(crate) mod behaviour;
 pub(crate) mod choice;
 pub(crate) mod context;

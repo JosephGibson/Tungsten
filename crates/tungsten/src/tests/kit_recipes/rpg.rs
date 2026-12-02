@@ -2573,3 +2573,72 @@ fn two_gossips_meet_and_part() {
         );
     }
 }
+
+/// 8.14's second plan, witnessed acts: the pilferer takes from the stall
+/// in sight of an onlooker and the constable, while a second onlooker
+/// faces away. Their opinions of the pilferer drop by the theft's
+/// `opinion`, the stallholder's by its `victim`; the watch's reputation of
+/// the rated pilferer drops once; the constable's mind chooses the
+/// pilferer's `confront` advert by `witnessed`; and the onlooker tells the
+/// one facing away, once.
+#[test]
+fn a_seen_theft_turns_the_constable() {
+    use crate::kit::{Counters, describe_agent, opinion};
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let stall = spawn(&mut harness, "stallholder", [180.0, 100.0]);
+        let pilferer = spawn(&mut harness, "pilferer", [160.0, 100.0]);
+        let onlooker = spawn(&mut harness, "onlooker", [100.0, 100.0]);
+        // Facing right, the pilferer at its upper left.
+        let friend = spawn(&mut harness, "onlooker", [200.0, 140.0]);
+        let constable = spawn(&mut harness, "constable", [100.0, 40.0]);
+        harness.step(frames_for(0.25, dt));
+        assert_eq!(
+            harness.world().get::<Mind>(constable).unwrap().behaviour(),
+            None,
+            "dt {dt}: nothing witnessed"
+        );
+        harness.tap_action("interact");
+        harness.step(frames_for(0.25, dt));
+        let world = harness.world();
+        assert_eq!(
+            [onlooker, constable, stall, friend].map(|holder| opinion(world, holder, pilferer)),
+            [-30, -30, -60, -15],
+            "dt {dt}: the friend told, by `told`"
+        );
+        let kept = |holder| -> Vec<(String, Entity, bool)> {
+            describe_agent(world, holder)
+                .records
+                .into_iter()
+                .map(|act| (act.act, act.actor, act.told))
+                .collect()
+        };
+        assert_eq!(
+            kept(onlooker),
+            [("theft".to_owned(), pilferer, false)],
+            "dt {dt}"
+        );
+        assert_eq!(
+            kept(friend),
+            [("theft".to_owned(), pilferer, true)],
+            "dt {dt}: told, not seen"
+        );
+        assert_eq!(
+            world.resource::<Counters>().get("rep_watch"),
+            -10,
+            "dt {dt}: the watch's, once"
+        );
+        let mind = world.get::<Mind>(constable).unwrap();
+        assert_eq!(
+            (mind.behaviour(), mind.object()),
+            (Some("confront"), Some(pilferer)),
+            "dt {dt}"
+        );
+        harness.step(frames_for(1.0, dt));
+        assert_eq!(
+            opinion(harness.world(), friend, pilferer),
+            -15,
+            "dt {dt}: told once"
+        );
+    }
+}

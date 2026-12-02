@@ -1,9 +1,12 @@
 use super::*;
+use crate::ai::acts::{ActEntry, make_act};
 use crate::ai::noise::make_noise;
+use crate::ai::relations::{Relations, RelationsPlugin, opinion};
 use crate::chemistry::ChemistryPlugin;
 use crate::chemistry::tiles::{Cell, apply};
 use crate::damage::effects::{Effect, EffectsPlugin};
 use crate::react::cues::{CUES, CuesPlugin, SensedCues};
+use serde_json::json;
 use std::rc::Rc;
 use tungsten_core::physics::{Collider, PhysicsPlugin, Position, RigidBodyBundle, physics_step};
 use tungsten_core::{
@@ -666,6 +669,63 @@ fn told_memories_are_not_told_on() {
         [(Some(quarry), Vec2::new(-130.0, 0.0), Sense::Told)],
         "what the near ally saw"
     );
+}
+
+#[test]
+fn an_act_is_told_once_with_the_sightings_and_never_told_on() {
+    // The eye witnesses a theft and tells the near ally within its reach;
+    // the near ally, sharing too, never tells the far one its told record.
+    let (mut world, mut schedule) = rig();
+    RelationsPlugin.build(&mut schedule, &mut world);
+    schedule.resolve().unwrap();
+    let entry: ActEntry = serde_json::from_value(json!({ "opinion": -40, "told": 0.5 })).unwrap();
+    world.resource_mut::<DataRegistry>().insert("theft", entry);
+    let eye = ally(
+        &mut world,
+        Vec2::ZERO,
+        Perception::new()
+            .with_sight(100.0, players())
+            .with_share(120.0, enemies()),
+    );
+    let near = ally(
+        &mut world,
+        Vec2::new(-100.0, 0.0),
+        Perception::new().with_share(120.0, enemies()),
+    );
+    let far = ally(&mut world, Vec2::new(-200.0, 0.0), Perception::new());
+    for entity in [eye, near, far] {
+        world.insert(entity, Relations::default());
+    }
+    let thief = target(&mut world, Vec2::new(50.0, 0.0));
+    index(&mut world);
+    assert!(make_act(&mut world, "theft", thief, None));
+    step(&mut world, &mut schedule);
+    let kept = |world: &World, holder: Entity| -> Vec<(Entity, bool)> {
+        world
+            .get::<Relations>(holder)
+            .unwrap()
+            .records
+            .iter()
+            .map(|record| (record.actor, record.told))
+            .collect()
+    };
+    assert_eq!(kept(&world, eye), [(thief, false)]);
+    assert_eq!(kept(&world, near), [(thief, true)], "told the same step");
+    assert_eq!(
+        (opinion(&world, eye, thief), opinion(&world, near, thief)),
+        (-40, -20),
+        "the told one by `told`"
+    );
+    steps(&mut world, &mut schedule, 60);
+    assert_eq!(kept(&world, near), [(thief, true)], "once");
+    assert_eq!(opinion(&world, near, thief), -20, "moved once");
+    assert!(
+        kept(&world, far).is_empty(),
+        "a told record is never told on"
+    );
+    // Its sightings still told: the near ally remembers the thief as told.
+    assert_eq!(memory(&world, near)[0].2, Sense::Told);
+    assert!(memory(&world, far).is_empty());
 }
 
 /// Marks a World whose perception lists sharing's listeners and hearing's

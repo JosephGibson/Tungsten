@@ -18,6 +18,7 @@ use tungsten_core::{
     World, system,
 };
 
+use super::acts::{check_act_tags, witnessed};
 use super::behaviour::{
     Behaviour, Ending, behave_system, describe_behaviours, end, register_behaviours, stand,
 };
@@ -84,7 +85,7 @@ const DEFAULT_CHOICES: u32 = 32;
 
 /// A consideration's input form, as data writes it (the describe test's
 /// probe value).
-pub(crate) const INPUT_FORM: &str = "`benefit`, `distance`, `schedule`, `available`, `threat`, `threat_level`, `cover`, `flank`, `range` or `opinion`, `{ \"stat\": name }`, `{ \"influence\": layer }` or `{ \"stance\": [stances] }`: what the consideration reads of a candidate";
+pub(crate) const INPUT_FORM: &str = "`benefit`, `distance`, `schedule`, `available`, `threat`, `threat_level`, `cover`, `flank`, `range` or `opinion`, `{ \"stat\": name }`, `{ \"influence\": layer }`, `{ \"stance\": [stances] }` or `{ \"witnessed\": filter }`: what the consideration reads of a candidate";
 
 /// What a consideration reads of a candidate (redo 8.2's second plan,
 /// §2.4).
@@ -123,6 +124,10 @@ pub(crate) enum Input {
     /// over its top's, 0 to 1; 0 without a table or an entry (8.14's
     /// second plan).
     ThreatLevel,
+    /// 1 when the holder keeps a record, not forgotten, of an act whose
+    /// tags pass the filter with the candidate's object its actor, else 0
+    /// (8.14's second plan).
+    Witnessed(TagFilter),
 }
 
 impl Input {
@@ -142,6 +147,7 @@ impl Input {
             Input::Stance(_) => "stance",
             Input::Opinion => "opinion",
             Input::ThreatLevel => "threat_level",
+            Input::Witnessed(_) => "witnessed",
         }
     }
 
@@ -150,7 +156,11 @@ impl Input {
         match self {
             Input::Available => 0,
             Input::Schedule => 1,
-            Input::Stat(_) | Input::Stance(_) | Input::Opinion | Input::ThreatLevel => 2,
+            Input::Stat(_)
+            | Input::Stance(_)
+            | Input::Opinion
+            | Input::ThreatLevel
+            | Input::Witnessed(_) => 2,
             Input::Threat => 3,
             Input::Benefit => 4,
             Input::Distance => 5,
@@ -176,6 +186,7 @@ impl Serialize for Input {
             Input::Stat(stat) => json!({ "stat": stat }).serialize(serializer),
             Input::Influence(layer) => json!({ "influence": layer }).serialize(serializer),
             Input::Stance(stances) => json!({ "stance": stances }).serialize(serializer),
+            Input::Witnessed(filter) => json!({ "witnessed": filter }).serialize(serializer),
             other => serializer.serialize_str(other.name()),
         }
     }
@@ -197,7 +208,7 @@ impl<'de> Deserialize<'de> for Input {
                 "opinion" => Ok(Input::Opinion),
                 "threat_level" => Ok(Input::ThreatLevel),
                 other => Err(D::Error::custom(format!(
-                    "`{other}` is no input: `benefit`, `distance`, `schedule`, `available`, `threat`, `threat_level`, `cover`, `flank`, `range`, `opinion`, `{{ \"stat\": name }}`, `{{ \"influence\": layer }}` or `{{ \"stance\": [stances] }}`"
+                    "`{other}` is no input: `benefit`, `distance`, `schedule`, `available`, `threat`, `threat_level`, `cover`, `flank`, `range`, `opinion`, `{{ \"stat\": name }}`, `{{ \"influence\": layer }}`, `{{ \"stance\": [stances] }}` or `{{ \"witnessed\": filter }}`"
                 ))),
             },
             Value::Object(fields) => {
@@ -206,18 +217,22 @@ impl<'de> Deserialize<'de> for Input {
                     fields.get("stat"),
                     fields.get("influence"),
                     fields.get("stance"),
+                    fields.get("witnessed"),
                 ) {
-                    (1, Some(Value::String(stat)), _, _) if valid_stat(stat) => {
+                    (1, Some(Value::String(stat)), _, _, _) if valid_stat(stat) => {
                         Ok(Input::Stat(stat.clone()))
                     }
-                    (1, _, Some(Value::String(layer)), _) if !layer.is_empty() => {
+                    (1, _, Some(Value::String(layer)), _, _) if !layer.is_empty() => {
                         Ok(Input::Influence(layer.clone()))
                     }
-                    (1, _, _, Some(stances)) => Stances::deserialize(stances)
+                    (1, _, _, Some(stances), _) => Stances::deserialize(stances)
                         .map(Input::Stance)
                         .map_err(|error| D::Error::custom(format!("stance: {error}"))),
+                    (1, _, _, _, Some(filter)) => TagFilter::deserialize(filter)
+                        .map(Input::Witnessed)
+                        .map_err(|error| D::Error::custom(format!("witnessed: {error}"))),
                     _ => Err(D::Error::custom(
-                        "an object input is `{ \"stat\": name }`, the name `[a-z][a-z0-9_]*`, `{ \"influence\": layer }` or `{ \"stance\": [stances] }`",
+                        "an object input is `{ \"stat\": name }`, the name `[a-z][a-z0-9_]*`, `{ \"influence\": layer }`, `{ \"stance\": [stances] }` or `{ \"witnessed\": filter }`",
                     )),
                 }
             }
@@ -410,6 +425,13 @@ pub(crate) fn check_entry(entry: &MindEntry, world: &World) -> Result<(), Missin
                 "influence entry",
                 layer.as_str(),
             ));
+        }
+        if let Input::Witnessed(filter) = &consideration.input {
+            check_act_tags(
+                world,
+                &format!("considerations.{i}.input.witnessed"),
+                filter,
+            )?;
         }
         if let Some(with) = &consideration.with {
             with.check(world, &format!("considerations.{i}.with"))?;
@@ -1039,6 +1061,9 @@ impl<'w> Scorer<'w> {
             Input::ThreatLevel => self
                 .table
                 .map_or(0.0, |table| f64::from(table.share(object))),
+            Input::Witnessed(filter) => {
+                f64::from(u8::from(witnessed(self.world, self.holder, object, filter)))
+            }
         }
     }
 
