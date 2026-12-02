@@ -26,6 +26,12 @@
     },
     "slam_mark": {
       "path": "prefabs/slam_mark.json"
+    },
+    "marked_exile": {
+      "path": "prefabs/marked_exile.json"
+    },
+    "ravener": {
+      "path": "prefabs/ravener.json"
     }
   },
   "data": {
@@ -63,6 +69,9 @@
     "patterns": {
       "skirmish": {
         "path": "data/patterns/skirmish.json"
+      },
+      "swarm": {
+        "path": "data/patterns/swarm.json"
       }
     },
     "affixes": {

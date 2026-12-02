@@ -857,3 +857,53 @@ fn a_skirmisher_keeps_its_range_strafes_and_steps_out_of_a_slam_mark() {
         );
     }
 }
+
+/// 8.14's first plan: twelve raveners rush the marked exile, whose ring
+/// holds eight. The first eight in the World's order each take a slot and
+/// close to its point 40 px out; the last four, finding none free, keep
+/// their range about `wait`'s 120 px.
+#[test]
+fn twelve_raveners_take_eight_slots_and_four_wait_outside() {
+    use crate::kit::{Slots, slot_of};
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let exile = spawn(&mut harness, "marked_exile", [400.0, 400.0]);
+        let raveners: Vec<Entity> = (0..12)
+            .map(|i| {
+                let angle = i as f32 * std::f32::consts::TAU / 12.0;
+                let at = Vec2::new(400.0, 400.0) + Vec2::from_angle(angle) * 260.0;
+                spawn(&mut harness, "ravener", at.to_array())
+            })
+            .collect();
+        harness.step(frames_for(5.0, dt));
+        let centre = body_at(&harness, exile);
+        assert_eq!(
+            harness.world().resource::<Slots>().about(exile),
+            8,
+            "dt {dt}"
+        );
+        for (i, &ravener) in raveners.iter().enumerate() {
+            let at = body_at(&harness, ravener);
+            if let Some(held) = slot_of(harness.world(), ravener) {
+                assert!(i < 8, "dt {dt}: ravener {i} holds a slot");
+                assert!(
+                    at.distance(held.point()) < 4.0,
+                    "dt {dt}: ravener {i} at {at}, its slot {}",
+                    held.point()
+                );
+                let out = at.distance(centre);
+                assert!(
+                    (out - 40.0).abs() < 4.0,
+                    "dt {dt}: ravener {i} {out} px out"
+                );
+            } else {
+                assert!(i >= 8, "dt {dt}: ravener {i} holds none");
+                let away = at.distance(centre);
+                assert!(
+                    (96.0..=144.0).contains(&away),
+                    "dt {dt}: ravener {i} waits {away} px off"
+                );
+            }
+        }
+    }
+}

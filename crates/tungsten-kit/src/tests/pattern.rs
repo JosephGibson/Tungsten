@@ -1,6 +1,7 @@
 use super::*;
 use crate::ai::detail::ai_band;
 use crate::ai::neighbours::NEIGHBOURS;
+use crate::ai::slots::{Surround, SurroundRing};
 use crate::chemistry::tiles::{self, Cell};
 use crate::damage::effects::{EFFECTS, Effect};
 use crate::foundation::tags::TagsPlugin;
@@ -823,7 +824,8 @@ fn the_probes_read_a_holders_steer_and_pattern() {
     assert!(ScriptHooks::read_probe(&world, "pattern", &json!({ "entity": "nobody" })).is_err());
 }
 
-/// 200 holders in an arena of walls, burning cells and a telegraph, run
+/// 200 holders in an arena of walls, burning cells and a telegraph, the
+/// prey among them each with a surround that a ring of hunters takes, run
 /// 300 steps on `workers`: each holder's position, intent and heading bits.
 fn crowd(workers: Option<SystemWorkers>) -> Vec<[u32; 6]> {
     let (mut world, mut schedule) = rig();
@@ -888,6 +890,15 @@ fn crowd(workers: Option<SystemWorkers>) -> Vec<[u32; 6]> {
             { "walls": {} },
         ] }),
     );
+    entry(
+        &mut world,
+        "ring",
+        json!({ "contributors": [
+            { "surround": { "of": { "nearest": { "any": ["prey"], "range": 160 } }, "wait": 48 } },
+            { "separation": { "radius": 8 } },
+            { "walls": {} },
+        ] }),
+    );
     let holders: Vec<Entity> = (0..200_u32)
         .map(|i| {
             let (col, row) = (2 + i % 20, 2 + i / 20);
@@ -895,24 +906,33 @@ fn crowd(workers: Option<SystemWorkers>) -> Vec<[u32; 6]> {
                 col as f32 * 16.0 + 8.0 + (i % 3) as f32,
                 row as f32 * 16.0 + 8.0,
             );
-            let (id, mut tags) = match i % 4 {
-                0 => ("hunt", vec!["hunter"]),
-                3 => ("circle", vec!["hunter"]),
+            let (id, mut tags) = match i % 8 {
+                0 | 4 => ("hunt", vec!["hunter"]),
+                3 | 7 => ("circle", vec!["hunter"]),
+                2 => ("ring", vec!["hunter"]),
                 _ => ("graze", vec!["herd"]),
             };
             if i % 8 == 1 {
                 tags.push("prey");
             }
-            world.spawn_with((
+            let holder = world.spawn_with((
                 Position(at),
                 TopDownMover::new(80.0 + (i % 5) as f32 * 10.0),
                 Pattern::new(id).with_radius(5.0),
                 Tags::new(tags),
-            ))
+            ));
+            if i % 8 == 1 {
+                world.insert(
+                    holder,
+                    Surround::new([SurroundRing::new(3, 20.0), SurroundRing::new(6, 36.0)]),
+                );
+            }
+            holder
         })
         .collect();
     steps(&mut world, &mut schedule, 300);
     assert!(counts(&world).steered() > 0);
+    assert!(counts(&world).slotted() > 0, "the rings take slots");
     holders
         .iter()
         .map(|&entity| {

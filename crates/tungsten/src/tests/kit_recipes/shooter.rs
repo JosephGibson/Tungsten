@@ -3087,3 +3087,65 @@ fn under_a_step_cap_near_troopers_choose_before_far_ones() {
         );
     }
 }
+
+/// 8.14's first plan: four troopers whose `wedge` takes a slot in their
+/// source's formation fall in behind their leader as it marches east, and
+/// hold the wedge through its turn south: one trooper a slot, each by its
+/// slot's point and behind the leader along its heading.
+#[test]
+fn a_squad_holds_its_wedge_behind_its_leader() {
+    use crate::kit::slot_of;
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let lead = spawn(&mut harness, "wedge_lead", [300.0, 300.0]);
+        let troopers: Vec<Entity> = [
+            [200.0, 200.0],
+            [220.0, 420.0],
+            [120.0, 260.0],
+            [140.0, 380.0],
+        ]
+        .into_iter()
+        .map(|at| {
+            let trooper = spawn(&mut harness, "wedge_trooper", at);
+            harness.world_mut().insert(trooper, Source::new(lead));
+            trooper
+        })
+        .collect();
+        let hold = |harness: &Harness, heading: Vec2| {
+            let ahead = body_at(harness, lead);
+            let mut slots = Vec::new();
+            for &trooper in &troopers {
+                let held = slot_of(harness.world(), trooper)
+                    .unwrap_or_else(|| panic!("dt {dt}: {trooper:?} holds no slot"));
+                assert_eq!(held.anchor(), lead, "dt {dt}");
+                slots.push(held.slot());
+                let at = body_at(harness, trooper);
+                assert!(
+                    at.distance(held.point()) < 12.0,
+                    "dt {dt}: {at} off its slot {} heading {heading}",
+                    held.point()
+                );
+                assert!(
+                    (at - ahead).dot(heading) < -24.0,
+                    "dt {dt}: {at} behind {ahead} heading {heading}"
+                );
+            }
+            slots.sort_unstable();
+            assert_eq!(slots, [0, 1, 2, 3], "dt {dt}: one trooper a slot");
+        };
+        harness
+            .world_mut()
+            .get_mut::<TopDownMover>(lead)
+            .unwrap()
+            .set_direction(Vec2::X);
+        harness.step(frames_for(3.0, dt));
+        hold(&harness, Vec2::X);
+        harness
+            .world_mut()
+            .get_mut::<TopDownMover>(lead)
+            .unwrap()
+            .set_direction(Vec2::Y);
+        harness.step(frames_for(2.5, dt));
+        hold(&harness, Vec2::Y);
+    }
+}

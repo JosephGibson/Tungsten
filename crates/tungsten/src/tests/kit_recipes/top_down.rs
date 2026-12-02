@@ -5088,3 +5088,46 @@ fn a_drover_beside_a_pattern_keeps_its_navigators_path() {
         assert!(steered, "dt {dt}: its pattern moved it");
     }
 }
+
+/// 8.14's first plan: six wolves whose `pack` surrounds the nearest
+/// `team.player` each take one of the hunted's six slots, the free one
+/// nearest each in the World's order, and close on it: one wolf a slot,
+/// each at its slot's point on the 48 px ring.
+#[test]
+fn a_pack_surrounds_the_hunted_on_its_ring() {
+    use crate::kit::slot_of;
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let hunted = spawn(&mut harness, "hunted", [400.0, 300.0]);
+        let wolves: Vec<Entity> = [
+            [150.0, 120.0],
+            [650.0, 140.0],
+            [180.0, 480.0],
+            [620.0, 470.0],
+            [400.0, 60.0],
+            [400.0, 560.0],
+        ]
+        .into_iter()
+        .map(|at| spawn(&mut harness, "wolf", at))
+        .collect();
+        harness.step(frames_for(4.0, dt));
+        let centre = body_at(&harness, hunted);
+        let mut slots = Vec::new();
+        for &wolf in &wolves {
+            let held = slot_of(harness.world(), wolf)
+                .unwrap_or_else(|| panic!("dt {dt}: {wolf:?} holds no slot"));
+            assert_eq!(held.anchor(), hunted, "dt {dt}");
+            slots.push(held.slot());
+            let at = body_at(&harness, wolf);
+            assert!(
+                at.distance(held.point()) < 4.0,
+                "dt {dt}: {at} off its slot {}",
+                held.point()
+            );
+            let out = at.distance(centre);
+            assert!((out - 48.0).abs() < 4.0, "dt {dt}: {out} px out");
+        }
+        slots.sort_unstable();
+        assert_eq!(slots, [0, 1, 2, 3, 4, 5], "dt {dt}: one wolf a slot");
+    }
+}

@@ -171,6 +171,10 @@ component follow: Places the entity on a target's point plus an offset, closing 
   field max_speed: f32 (> 0) = null — world pixels per second at most; none when left out
   genres: platformer, top_down
   sample: { "target": { "source": {} } }
+component formation: An anchor's slots in its frame, +x its heading (its velocity, else its facing, else its last), each held by one follower whose pattern's `formation` aims at it.
+  field slots: list of [x, y] — 1 to 32 offsets, px, +x ahead
+  genres: rpg, shooter
+  sample: { "slots": [[-24, -16], [-24, 16]] }
 component ground_item: An item lying on a pickup, collected whole into a bag and labelled in its rarity's text style.
   field item: shape item — the item, or its base's ID for some of it; the load checks it
   field count: u32 (>= 1, <= 9999) = 1 — beside a base's ID: how many lie there
@@ -340,7 +344,7 @@ component path_follower: Moves a kinematic body along points at a speed: a movin
 component pattern: A top-down mover steered by context: its `patterns` entry's contributors write interest and danger over its directions and it moves along the unmasked direction of most interest.
   field pattern: patterns ID or entry — its `patterns` entry's ID
   field radius: f32 (>= 0) = 8.0 — px, its size without a body: its gap to neighbours
-  genres: top_down, rpg, arpg
+  genres: top_down, rpg, shooter, arpg
   sample: { "pattern": "pursue" }
 component penetration: Points off a hit part's resistances by damage type, which every hit from the entity takes after the hit's own.
   field points: damage type → points in [0, 1] — the value itself: each a declared damage type or an ancestor of one, off each matching factor in (0, 1), capped at 1
@@ -467,6 +471,10 @@ component steering: Seeks, flees or arrives at a target, its velocity turned tow
   field on: bool = true — whether it steers; off, it moves and writes nothing and drives no body
   genres: platformer, top_down, shooter
   sample: { "target": { "nearest": { "all": ["team.player"] } }, "max_speed": 90 }
+component surround: A target's rings of slots, each held by one attacker whose pattern's `surround` aims at it; an attacker with no free slot keeps its range.
+  field rings: list of shape surround_ring — 1 to 4
+  genres: top_down, arpg
+  sample: { "rings": [{ "slots": 8, "radius": 40 }] }
 component tags: The entity's tags: dotted names the items filter on.
   field names: list of tag — the value itself: the names, each declared by `tags` data or a `TagsPlugin`
   genres: platformer, top_down, rpg, shooter, arpg
@@ -793,6 +801,8 @@ shape contributor: One contributor of a pattern: exactly one of its forms, each 
   field walls: shape walls_contributor — danger toward the blocked cells of its grid within `reach`
   field hazards: shape hazards_contributor — danger toward the cells whose statuses pass `with` within `reach`
   field areas: shape areas_contributor — danger toward the colliders whose tags pass `with` within `reach`
+  field surround: shape surround_contributor — interest toward the slot it holds about a target's `surround`, else its range kept at `wait`
+  field formation: shape formation_contributor — interest toward the slot it holds in an anchor's `formation`
   sample: { "walls": {} }
 shape conversation: A `dialogue` entry: nodes by name, walked from `start`; lists run at once, story-safe actions only.
   field speaker: text — the `speakers` entry of its lines that name none; the load checks it
@@ -1056,6 +1066,11 @@ shape follow_contributor: `follow`: interest toward the point `distance` behind 
   field of: shape target — what it aims at: the source, the nearest by tags within a range, or a point
   field distance: f32 (>= 0) = 48.0 — px behind the target
   field arrive: f32 (>= 0) = 24.0 — px within which interest eases to 0
+  field weight: f32 (>= 0, <= 8) = 1.0 — its writes' weight; danger stops at 1 after it
+  sample: { "of": { "source": {} } }
+shape formation_contributor: `formation`: the slot its holder holds in the target's `formation`, else the free one nearest it, ties to the lower index; interest toward its point, easing within `arrive`; nothing without one.
+  field of: shape target — what it aims at: the source, the nearest by tags within a range, or a point
+  field arrive: f32 (>= 0) = 16.0 — px within which interest eases to 0
   field weight: f32 (>= 0, <= 8) = 1.0 — its writes' weight; danger stops at 1 after it
   sample: { "of": { "source": {} } }
 shape hazards_contributor: `hazards`: as `walls`, over the cells whose statuses pass `with`; from inside one, the way out the least dangerous.
@@ -1606,6 +1621,17 @@ shape strafe_contributor: `strafe`: interest along the tangent about the target 
   field switch: f32 (> 0) = 2.0 — seconds between draws
   field weight: f32 (>= 0, <= 8) = 1.0 — its writes' weight; danger stops at 1 after it
   sample: { "of": { "source": {} } }
+shape surround_contributor: `surround`: the slot its holder holds about the target's `surround`, else the free one nearest it, ties to the inner ring and then the lower index; interest toward its point, easing within `arrive`. With no free slot or no `surround`, its range kept within 16 px of `wait`, as `keep_range`.
+  field of: shape target — what it aims at: the source, the nearest by tags within a range, or a point
+  field wait: f32 (> 0) = 200.0 — px it keeps from the target with no slot
+  field arrive: f32 (>= 0) = 16.0 — px within which interest eases to 0
+  field weight: f32 (>= 0, <= 8) = 1.0 — its writes' weight; danger stops at 1 after it
+  sample: { "of": { "source": {} } }
+shape surround_ring: One ring of a surround: its slots evenly about the target's centre, the first `turn` degrees from east.
+  field slots: u32 (>= 1, <= 64) — the slots on it
+  field radius: f32 (> 0) — px from the target's centre
+  field turn: f32 = 0.0 — degrees from east to its first slot
+  sample: { "slots": 8, "radius": 40 }
 shape tag_look: A look shown while the holder's tags pass `when`, whole or growing from nothing.
   field when: tag filter — the holder's tags, `state.*` by convention for a state the game sets; the load checks each
   field look: shape look — its tint, overlay, glow and particles, at the look's share; a light or a sound is refused

@@ -6301,6 +6301,25 @@ impl core::marker::Unpin for tungsten_kit::Side
 impl core::marker::UnsafeUnpin for tungsten_kit::Side
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::Side
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::Side
+pub enum tungsten_kit::SlotKind
+pub tungsten_kit::SlotKind::Formation
+pub tungsten_kit::SlotKind::Surround
+impl core::clone::Clone for tungsten_kit::SlotKind
+pub fn tungsten_kit::SlotKind::clone(&self) -> tungsten_kit::SlotKind
+impl core::cmp::Eq for tungsten_kit::SlotKind
+impl core::cmp::PartialEq for tungsten_kit::SlotKind
+pub fn tungsten_kit::SlotKind::eq(&self, &tungsten_kit::SlotKind) -> bool
+impl core::fmt::Debug for tungsten_kit::SlotKind
+pub fn tungsten_kit::SlotKind::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for tungsten_kit::SlotKind
+impl core::marker::StructuralPartialEq for tungsten_kit::SlotKind
+impl core::marker::Freeze for tungsten_kit::SlotKind
+impl core::marker::Send for tungsten_kit::SlotKind
+impl core::marker::Sync for tungsten_kit::SlotKind
+impl core::marker::Unpin for tungsten_kit::SlotKind
+impl core::marker::UnsafeUnpin for tungsten_kit::SlotKind
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::SlotKind
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::SlotKind
 #[non_exhaustive] pub enum tungsten_kit::TagSet<'a>
 pub tungsten_kit::TagSet::Name(&'a str)
 pub tungsten_kit::TagSet::Names(&'a [alloc::string::String])
@@ -8897,6 +8916,31 @@ impl core::marker::Unpin for tungsten_kit::FollowPlugin
 impl core::marker::UnsafeUnpin for tungsten_kit::FollowPlugin
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::FollowPlugin
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::FollowPlugin
+pub struct tungsten_kit::Formation
+impl tungsten_kit::Formation
+pub fn tungsten_kit::Formation::new(impl core::iter::traits::collect::IntoIterator<Item = glam::f32::vec2::Vec2>) -> Self
+pub fn tungsten_kit::Formation::point(&self, glam::f32::vec2::Vec2, glam::f32::vec2::Vec2, usize) -> core::option::Option<glam::f32::vec2::Vec2>
+pub fn tungsten_kit::Formation::slots(&self) -> &[glam::f32::vec2::Vec2]
+impl core::clone::Clone for tungsten_kit::Formation
+pub fn tungsten_kit::Formation::clone(&self) -> tungsten_kit::Formation
+impl core::cmp::PartialEq for tungsten_kit::Formation
+pub fn tungsten_kit::Formation::eq(&self, &tungsten_kit::Formation) -> bool
+impl core::fmt::Debug for tungsten_kit::Formation
+pub fn tungsten_kit::Formation::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tungsten_kit::Formation
+impl serde_core::ser::Serialize for tungsten_kit::Formation
+pub fn tungsten_kit::Formation::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl tungsten_core::inspect::Inspectable for tungsten_kit::Formation
+pub fn tungsten_kit::Formation::inspect_rows(&self) -> alloc::vec::Vec<(&'static str, alloc::string::String)>
+impl<'de> serde_core::de::Deserialize<'de> for tungsten_kit::Formation
+pub fn tungsten_kit::Formation::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
+impl core::marker::Freeze for tungsten_kit::Formation
+impl core::marker::Send for tungsten_kit::Formation
+impl core::marker::Sync for tungsten_kit::Formation
+impl core::marker::Unpin for tungsten_kit::Formation
+impl core::marker::UnsafeUnpin for tungsten_kit::Formation
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::Formation
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::Formation
 pub struct tungsten_kit::GroundItem
 impl tungsten_kit::GroundItem
 pub fn tungsten_kit::GroundItem::item(&self) -> &tungsten_kit::Item
@@ -9065,6 +9109,28 @@ impl core::marker::Unpin for tungsten_kit::HealthPlugin
 impl core::marker::UnsafeUnpin for tungsten_kit::HealthPlugin
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::HealthPlugin
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::HealthPlugin
+pub struct tungsten_kit::HeldSlot
+impl tungsten_kit::HeldSlot
+pub fn tungsten_kit::HeldSlot::anchor(&self) -> tungsten_core::ecs::entity::Entity
+pub fn tungsten_kit::HeldSlot::kind(&self) -> tungsten_kit::SlotKind
+pub fn tungsten_kit::HeldSlot::point(&self) -> glam::f32::vec2::Vec2
+pub fn tungsten_kit::HeldSlot::ring(&self) -> u8
+pub fn tungsten_kit::HeldSlot::slot(&self) -> u16
+impl core::clone::Clone for tungsten_kit::HeldSlot
+pub fn tungsten_kit::HeldSlot::clone(&self) -> tungsten_kit::HeldSlot
+impl core::cmp::PartialEq for tungsten_kit::HeldSlot
+pub fn tungsten_kit::HeldSlot::eq(&self, &tungsten_kit::HeldSlot) -> bool
+impl core::fmt::Debug for tungsten_kit::HeldSlot
+pub fn tungsten_kit::HeldSlot::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for tungsten_kit::HeldSlot
+impl core::marker::StructuralPartialEq for tungsten_kit::HeldSlot
+impl core::marker::Freeze for tungsten_kit::HeldSlot
+impl core::marker::Send for tungsten_kit::HeldSlot
+impl core::marker::Sync for tungsten_kit::HeldSlot
+impl core::marker::Unpin for tungsten_kit::HeldSlot
+impl core::marker::UnsafeUnpin for tungsten_kit::HeldSlot
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::HeldSlot
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::HeldSlot
 pub struct tungsten_kit::HierarchyPlugin
 impl core::clone::Clone for tungsten_kit::HierarchyPlugin
 pub fn tungsten_kit::HierarchyPlugin::clone(&self) -> tungsten_kit::HierarchyPlugin
@@ -11949,6 +12015,25 @@ impl core::marker::Unpin for tungsten_kit::SkillLine
 impl core::marker::UnsafeUnpin for tungsten_kit::SkillLine
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::SkillLine
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::SkillLine
+pub struct tungsten_kit::Slots
+impl tungsten_kit::Slots
+pub fn tungsten_kit::Slots::about(&self, tungsten_core::ecs::entity::Entity) -> usize
+pub fn tungsten_kit::Slots::is_empty(&self) -> bool
+pub fn tungsten_kit::Slots::len(&self) -> usize
+pub fn tungsten_kit::Slots::of(&self, tungsten_core::ecs::entity::Entity) -> core::option::Option<&tungsten_kit::HeldSlot>
+impl core::clone::Clone for tungsten_kit::Slots
+pub fn tungsten_kit::Slots::clone(&self) -> tungsten_kit::Slots
+impl core::default::Default for tungsten_kit::Slots
+pub fn tungsten_kit::Slots::default() -> tungsten_kit::Slots
+impl core::fmt::Debug for tungsten_kit::Slots
+pub fn tungsten_kit::Slots::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Freeze for tungsten_kit::Slots
+impl core::marker::Send for tungsten_kit::Slots
+impl core::marker::Sync for tungsten_kit::Slots
+impl core::marker::Unpin for tungsten_kit::Slots
+impl core::marker::UnsafeUnpin for tungsten_kit::Slots
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::Slots
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::Slots
 pub struct tungsten_kit::SmartObject
 impl tungsten_kit::SmartObject
 pub fn tungsten_kit::SmartObject::advert(&self, &str) -> core::option::Option<&tungsten_kit::Advert>
@@ -12722,6 +12807,57 @@ impl core::marker::Unpin for tungsten_kit::Sums
 impl core::marker::UnsafeUnpin for tungsten_kit::Sums
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::Sums
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::Sums
+pub struct tungsten_kit::Surround
+impl tungsten_kit::Surround
+pub fn tungsten_kit::Surround::new(impl core::iter::traits::collect::IntoIterator<Item = tungsten_kit::SurroundRing>) -> Self
+pub fn tungsten_kit::Surround::point(&self, glam::f32::vec2::Vec2, usize, u16) -> core::option::Option<glam::f32::vec2::Vec2>
+pub fn tungsten_kit::Surround::rings(&self) -> &[tungsten_kit::SurroundRing]
+impl core::clone::Clone for tungsten_kit::Surround
+pub fn tungsten_kit::Surround::clone(&self) -> tungsten_kit::Surround
+impl core::cmp::PartialEq for tungsten_kit::Surround
+pub fn tungsten_kit::Surround::eq(&self, &tungsten_kit::Surround) -> bool
+impl core::fmt::Debug for tungsten_kit::Surround
+pub fn tungsten_kit::Surround::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tungsten_kit::Surround
+impl serde_core::ser::Serialize for tungsten_kit::Surround
+pub fn tungsten_kit::Surround::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl tungsten_core::inspect::Inspectable for tungsten_kit::Surround
+pub fn tungsten_kit::Surround::inspect_rows(&self) -> alloc::vec::Vec<(&'static str, alloc::string::String)>
+impl<'de> serde_core::de::Deserialize<'de> for tungsten_kit::Surround
+pub fn tungsten_kit::Surround::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
+impl core::marker::Freeze for tungsten_kit::Surround
+impl core::marker::Send for tungsten_kit::Surround
+impl core::marker::Sync for tungsten_kit::Surround
+impl core::marker::Unpin for tungsten_kit::Surround
+impl core::marker::UnsafeUnpin for tungsten_kit::Surround
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::Surround
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::Surround
+pub struct tungsten_kit::SurroundRing
+impl tungsten_kit::SurroundRing
+pub fn tungsten_kit::SurroundRing::new(u16, f32) -> Self
+pub fn tungsten_kit::SurroundRing::radius(&self) -> f32
+pub fn tungsten_kit::SurroundRing::slots(&self) -> u16
+pub fn tungsten_kit::SurroundRing::turn(&self) -> f32
+pub fn tungsten_kit::SurroundRing::turned(self, f32) -> Self
+impl core::clone::Clone for tungsten_kit::SurroundRing
+pub fn tungsten_kit::SurroundRing::clone(&self) -> tungsten_kit::SurroundRing
+impl core::cmp::PartialEq for tungsten_kit::SurroundRing
+pub fn tungsten_kit::SurroundRing::eq(&self, &tungsten_kit::SurroundRing) -> bool
+impl core::fmt::Debug for tungsten_kit::SurroundRing
+pub fn tungsten_kit::SurroundRing::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for tungsten_kit::SurroundRing
+impl core::marker::StructuralPartialEq for tungsten_kit::SurroundRing
+impl serde_core::ser::Serialize for tungsten_kit::SurroundRing
+pub fn tungsten_kit::SurroundRing::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for tungsten_kit::SurroundRing
+pub fn tungsten_kit::SurroundRing::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
+impl core::marker::Freeze for tungsten_kit::SurroundRing
+impl core::marker::Send for tungsten_kit::SurroundRing
+impl core::marker::Sync for tungsten_kit::SurroundRing
+impl core::marker::Unpin for tungsten_kit::SurroundRing
+impl core::marker::UnsafeUnpin for tungsten_kit::SurroundRing
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::SurroundRing
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::SurroundRing
 pub struct tungsten_kit::TagFilter
 impl tungsten_kit::TagFilter
 pub fn tungsten_kit::TagFilter::all(self, impl core::iter::traits::collect::IntoIterator<Item = impl core::convert::Into<alloc::string::String>>) -> Self
@@ -13669,6 +13805,7 @@ pub fn tungsten_kit::rethink(&mut tungsten_core::ecs::world::World, tungsten_cor
 pub fn tungsten_kit::route_findings(&tungsten_core::ecs::world::World, &str) -> alloc::vec::Vec<tungsten_core::assets::room::rules::RoomFinding>
 pub fn tungsten_kit::sell(&mut tungsten_core::ecs::world::World, usize, u32) -> core::result::Result<u32, tungsten_kit::ShopRefusal>
 pub fn tungsten_kit::shop_stock(&tungsten_core::ecs::world::World) -> alloc::vec::Vec<(alloc::string::String, u32, core::option::Option<u32>)>
+pub fn tungsten_kit::slot_of(&tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity) -> core::option::Option<tungsten_kit::HeldSlot>
 pub fn tungsten_kit::spawn_child<B: tungsten_core::ecs::bundle::Bundle>(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, glam::f32::vec2::Vec2, B) -> tungsten_core::ecs::entity::Entity
 pub fn tungsten_kit::squad_of(&tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity) -> core::option::Option<&tungsten_kit::SquadBoard>
 pub fn tungsten_kit::start_waves(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity) -> bool

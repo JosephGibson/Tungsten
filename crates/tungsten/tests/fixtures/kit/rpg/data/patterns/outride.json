@@ -1,0 +1,24 @@
+{
+  "contributors": [
+    {
+      "formation": {
+        "of": {
+          "nearest": {
+            "any": [
+              "team.player"
+            ],
+            "range": 400
+          }
+        }
+      }
+    },
+    {
+      "separation": {
+        "radius": 8
+      }
+    },
+    {
+      "walls": {}
+    }
+  ]
+}

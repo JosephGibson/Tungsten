@@ -203,6 +203,12 @@
     },
     "vault_drone": {
       "path": "prefabs/vault_drone.json"
+    },
+    "wedge_lead": {
+      "path": "prefabs/wedge_lead.json"
+    },
+    "wedge_trooper": {
+      "path": "prefabs/wedge_trooper.json"
     }
   },
   "data": {
@@ -334,6 +340,11 @@
       },
       "flanker": {
         "path": "data/minds/flanker.json"
+      }
+    },
+    "patterns": {
+      "wedge": {
+        "path": "data/patterns/wedge.json"
       }
     },
     "behaviours": {

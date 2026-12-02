@@ -5,7 +5,9 @@
 //! chose as it did; a mind's threat and cover points on the terrain;
 //! squads that share a threat and break. Crowds (redo 8.14's first plan):
 //! one neighbour index a step over every agent's point, each agent's band
-//! by the view and one queue of the AI's deferred work under a step cap.
+//! by the view and one queue of the AI's deferred work under a step cap;
+//! patterns steered by context, and the surround and formation slots their
+//! holders reserve.
 
 pub(crate) mod behaviour;
 pub(crate) mod choice;
@@ -17,5 +19,6 @@ pub(crate) mod neighbours;
 pub(crate) mod noise;
 pub(crate) mod pattern;
 pub(crate) mod perception;
+pub(crate) mod slots;
 pub(crate) mod smart;
 pub(crate) mod squad;

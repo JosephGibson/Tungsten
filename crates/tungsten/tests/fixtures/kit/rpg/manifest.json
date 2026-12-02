@@ -185,6 +185,12 @@
     },
     "meadow_spot": {
       "path": "prefabs/meadow_spot.json"
+    },
+    "caravan": {
+      "path": "prefabs/caravan.json"
+    },
+    "outrider": {
+      "path": "prefabs/outrider.json"
     }
   },
   "data": {
@@ -229,6 +235,9 @@
       },
       "stroll": {
         "path": "data/patterns/stroll.json"
+      },
+      "outride": {
+        "path": "data/patterns/outride.json"
       }
     },
     "abilities": {

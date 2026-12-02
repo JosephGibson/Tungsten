@@ -186,7 +186,11 @@
 //!   seek, flee, wander, keep range, strafe, follow, separation, walls,
 //!   hazards and areas) writing interest and danger over its directions,
 //!   each holder mapped alone on the workers from the step's snapshot and
-//!   applied in the World's order.
+//!   applied in the World's order. [`Surround`], [`SurroundRing`],
+//!   [`Formation`], [`Slots`], [`HeldSlot`], [`SlotKind`] and [`slot_of`]:
+//!   rings of slots about a target and offsets in an anchor's frame, each
+//!   held by one holder whose `surround` or `formation` contributor aims
+//!   there, taken nearest first in the World's order and kept until a drop.
 //! - **Lifecycle.** [`Lifetime`] and [`LifetimePlugin`]: an entity
 //!   despawned once its time on the game clock has passed. [`hit_stop`],
 //!   [`stopped`], [`HitStops`] and [`HitStopPlugin`]: an entity's own time
@@ -394,6 +398,7 @@ pub use ai::pattern::{
     CrowdCounts, Pattern, PatternPlugin, STEER, SteerDirection, SteerRecord, explain_steer,
 };
 pub use ai::perception::{PERCEIVE, Perception, PerceptionCounts, PerceptionPlugin, Recall, Sense};
+pub use ai::slots::{Formation, HeldSlot, SlotKind, Slots, Surround, SurroundRing, slot_of};
 pub use ai::smart::{
     Advert, Reservation, Reservations, SMART_OBJECTS, SmartObject, SmartObjectsPlugin,
     release_place, reservation_of, reserve, reserved,

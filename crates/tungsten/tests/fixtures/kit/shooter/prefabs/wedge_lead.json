@@ -1,0 +1,41 @@
+{
+  "tag": "wedge_lead",
+  "components": {
+    "rigid_body": {
+      "kind": "kinematic",
+      "shape": {
+        "kind": "aabb",
+        "half_extents": [
+          10,
+          10
+        ]
+      }
+    },
+    "top_down_mover": {
+      "speed": 60
+    },
+    "tags": [
+      "team.enemy"
+    ],
+    "formation": {
+      "slots": [
+        [
+          -40,
+          -32
+        ],
+        [
+          -40,
+          32
+        ],
+        [
+          -80,
+          -64
+        ],
+        [
+          -80,
+          64
+        ]
+      ]
+    }
+  }
+}

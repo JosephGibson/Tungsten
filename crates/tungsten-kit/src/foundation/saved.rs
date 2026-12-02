@@ -33,6 +33,9 @@ const SQUAD: &str = "rule data a prefab gives; a restore drops its board, found 
 /// heading chosen again.
 const PATTERN: &str =
     "rule data a prefab gives; a behaviour sets its entry again and its heading is chosen again";
+/// A surround's or a formation's: its slots a prefab gives, held in the
+/// unsaved slots, which a restore drops.
+const SLOTS: &str = "rule data a prefab gives; its slots are held in slots, which a restore drops";
 /// A schedule of waves': its waves a prefab gives, its run started over.
 const WAVES: &str =
     "rule data a prefab gives; a restore starts its run over, its kept members in no wave";
@@ -55,6 +58,7 @@ pub const UNSAVED_COMPONENTS: &[(&str, &str)] = &[
     ("depth_sort", PRESENTATION),
     ("despawn_outside", RULE),
     ("door", DOOR),
+    ("formation", SLOTS),
     ("health_bar", PRESENTATION),
     ("hit_flash", PRESENTATION),
     ("hurtbox", RULE),
@@ -70,6 +74,7 @@ pub const UNSAVED_COMPONENTS: &[(&str, &str)] = &[
     ("speed_limit", RULE),
     ("squad", SQUAD),
     ("stay_in_view", RULE),
+    ("surround", SLOTS),
     ("waves", WAVES),
     ("wrap", RULE),
     ("zone", RULE),

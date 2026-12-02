@@ -94,6 +94,8 @@ fn a_world_from_the_kit_plugins_has_rows_for_each_described_component() {
         ("smart_object", "SmartObject"),
         ("mind", "Mind"),
         ("squad", "Squad"),
+        ("surround", "Surround"),
+        ("formation", "Formation"),
         ("waves", "Waves"),
     ] {
         assert!(described.get(scene).is_some(), "{scene} is described");
@@ -102,7 +104,7 @@ fn a_world_from_the_kit_plugins_has_rows_for_each_described_component() {
     for label in ["Intent", "Source", "Parent", "Children", "LocalOffset"] {
         assert!(labels.contains(&label), "{label}");
     }
-    assert_eq!(described.iter().count(), 64);
+    assert_eq!(described.iter().count(), 66);
 }
 
 #[test]

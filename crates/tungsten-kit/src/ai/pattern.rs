@@ -4,7 +4,8 @@
 //! ([`context`](super::context)); [`STEER`] gathers each holder's inputs
 //! from the step's snapshot in the World's order, maps each holder alone on
 //! the workers (`D-311`) and applies the outputs in that order, so a run on
-//! the workers equals the serial one bit for bit.
+//! the workers equals the serial one bit for bit. The gather keeps, takes
+//! and drops the holders' slots ([`slots`](super::slots)) in that order.
 
 use std::collections::HashSet;
 use std::fmt;
@@ -26,10 +27,11 @@ use super::context::{
 use super::detail::{AiBand, AiDetail};
 use super::mind::{Mind, entry_of, holds};
 use super::neighbours::{Neighbours, ensure_crowd};
+use super::slots::{Anchor, FORMATION, SURROUND, SlotKind, Slots, register_slots, slot_of};
 use crate::chemistry::tiles::{TileStatuses, tags_of};
 use crate::foundation::describe::{
-    ARPG, Bound, ComponentDescription, FieldDescription, FieldType, RPG, TOP_DOWN, describe,
-    describe_kind, describe_shape, round_trip,
+    ARPG, Bound, ComponentDescription, FieldDescription, FieldType, RPG, SHOOTER, TOP_DOWN,
+    describe, describe_kind, describe_shape, round_trip,
 };
 use crate::foundation::explain::{ExplainRecord, KitExplain};
 use crate::foundation::inspect::{point, register_rows};
@@ -288,6 +290,41 @@ pub(crate) struct Areas {
     weight: f32,
 }
 
+fn surround_wait() -> f32 {
+    200.0
+}
+
+fn slot_arrive() -> f32 {
+    16.0
+}
+
+/// How far either way of `wait` a holder with no slot keeps its range, px.
+const WAIT_BAND: f32 = 16.0;
+
+/// `surround`'s fields.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct SurroundFields {
+    of: Target,
+    #[serde(default = "surround_wait", deserialize_with = "positive")]
+    wait: f32,
+    #[serde(default = "slot_arrive", deserialize_with = "non_negative")]
+    arrive: f32,
+    #[serde(default = "one", deserialize_with = "weight_field")]
+    weight: f32,
+}
+
+/// `formation`'s fields.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct FormationFields {
+    of: Target,
+    #[serde(default = "slot_arrive", deserialize_with = "non_negative")]
+    arrive: f32,
+    #[serde(default = "one", deserialize_with = "weight_field")]
+    weight: f32,
+}
+
 /// One contributor, as data writes it: an object of one key naming its
 /// form.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -304,6 +341,8 @@ pub(crate) enum Contributor {
     Walls(Walls),
     Hazards(Hazards),
     Areas(Areas),
+    Surround(SurroundFields),
+    Formation(FormationFields),
 }
 
 impl Contributor {
@@ -321,6 +360,8 @@ impl Contributor {
             Self::Walls(_) => "walls",
             Self::Hazards(_) => "hazards",
             Self::Areas(_) => "areas",
+            Self::Surround(_) => "surround",
+            Self::Formation(_) => "formation",
         }
     }
 
@@ -338,6 +379,8 @@ impl Contributor {
             Self::Walls(c) => c.weight,
             Self::Hazards(c) => c.weight,
             Self::Areas(c) => c.weight,
+            Self::Surround(c) => c.weight,
+            Self::Formation(c) => c.weight,
         }
     }
 
@@ -349,6 +392,18 @@ impl Contributor {
             Self::KeepRange(c) => Some(&c.of),
             Self::Strafe(c) => Some(&c.of),
             Self::Follow(c) => Some(&c.of),
+            Self::Surround(c) => Some(&c.of),
+            Self::Formation(c) => Some(&c.of),
+            _ => None,
+        }
+    }
+
+    /// The slots it reserves (§2.7): an entry's first such contributor
+    /// holds its holder's one slot.
+    fn slot_kind(&self) -> Option<SlotKind> {
+        match self {
+            Self::Surround(_) => Some(SlotKind::Surround),
+            Self::Formation(_) => Some(SlotKind::Formation),
             _ => None,
         }
     }
@@ -698,7 +753,7 @@ fn check_pattern(pattern: &Pattern, world: &World) -> Result<(), MissingAsset> {
 
 /// The crowd's counts (8.14's first plan), a World resource the AI plugins
 /// insert: the index's members and far members at its last build, the
-/// steers and stands so far, and Steps 5–6's slots and refreshes.
+/// steers and stands so far, the slots held, and Step 6's refreshes.
 ///
 /// ```
 /// use tungsten_kit::CrowdCounts;
@@ -742,7 +797,7 @@ impl CrowdCounts {
         self.stood
     }
 
-    /// The slots held now (Step 5).
+    /// The slots held at the last steer.
     #[must_use]
     pub fn slotted(&self) -> u64 {
         self.slotted
@@ -862,6 +917,9 @@ struct TargetIn {
     point: Vec2,
     velocity: Vec2,
     facing: Option<Vec2>,
+    /// The point of the slot its holder holds about it, for the entry's
+    /// first `surround` or `formation`.
+    slot: Option<Vec2>,
 }
 
 /// A contributor's place in the step's tables: its neighbours' filter
@@ -1078,6 +1136,44 @@ fn steer_one(view: &View<'_>, holder: &HolderIn) -> (ContextMap, Choice) {
                     context::ray_rects(&mut writes, units, centre, reach, rects);
                 }
             }
+            Contributor::Surround(surround) => {
+                if let Some(target) = target {
+                    match target.slot {
+                        Some(slot) => context::seek(
+                            &mut writes,
+                            units,
+                            centre,
+                            holder.speed,
+                            slot,
+                            Vec2::ZERO,
+                            0.0,
+                            surround.arrive,
+                        ),
+                        None => context::keep_range(
+                            &mut writes,
+                            units,
+                            centre,
+                            target.point,
+                            (surround.wait - WAIT_BAND).max(0.0),
+                            surround.wait + WAIT_BAND,
+                        ),
+                    }
+                }
+            }
+            Contributor::Formation(formation) => {
+                if let Some(slot) = target.and_then(|target| target.slot) {
+                    context::seek(
+                        &mut writes,
+                        units,
+                        centre,
+                        holder.speed,
+                        slot,
+                        Vec2::ZERO,
+                        0.0,
+                        formation.arrive,
+                    );
+                }
+            }
         }
         map.add(c as u8, contributor.weight(), &writes);
     }
@@ -1186,13 +1282,14 @@ fn velocity_of(world: &World, entity: Entity) -> Vec2 {
 }
 
 /// The tables one gather fills: the step's, or [`explain_steer`]'s for one
-/// holder.
+/// holder, the slots its holders take a copy's.
 struct Tables<'a> {
     entries: &'a mut Vec<EntryRead>,
     holders: &'a mut Vec<HolderIn>,
     targets: &'a mut Vec<Option<TargetIn>>,
     filters: &'a mut Vec<TagFilter>,
     sets: &'a mut Vec<RectSet>,
+    slots: &'a mut Slots,
 }
 
 impl Tables<'_> {
@@ -1336,19 +1433,41 @@ fn gather_one(
             collider.shape.half_extents().max_element()
         });
     let targets = tables.targets.len();
+    // The entry's first `surround` or `formation` keeps, takes or drops
+    // the holder's one slot, in the gather's order (§2.7).
+    let mut reserving = true;
+    let mut took = false;
     for contributor in &tables.entries[at].entry.contributors {
+        let kind = contributor.slot_kind().filter(|_| reserving);
+        reserving &= kind.is_none();
         let resolved = contributor.target().and_then(|target| {
             let (aimed, point) = resolver.resolve_by(world, target, entity, centre, lookup)?;
+            let velocity = aimed.map_or(Vec2::ZERO, |aimed| velocity_of(world, aimed));
+            let facing = aimed
+                .and_then(|aimed| world.get::<Facing>(aimed))
+                .map(Facing::direction)
+                .filter(|facing| *facing != Vec2::ZERO);
+            let slot = kind.zip(aimed).and_then(|(kind, aimed)| {
+                took = true;
+                let anchor = Anchor {
+                    entity: aimed,
+                    centre: point,
+                    velocity,
+                    facing,
+                };
+                tables.slots.take(world, entity, centre, kind, &anchor)
+            });
             Some(TargetIn {
                 point,
-                velocity: aimed.map_or(Vec2::ZERO, |aimed| velocity_of(world, aimed)),
-                facing: aimed
-                    .and_then(|aimed| world.get::<Facing>(aimed))
-                    .map(Facing::direction)
-                    .filter(|facing| *facing != Vec2::ZERO),
+                velocity,
+                facing,
+                slot,
             })
         });
         tables.targets.push(resolved);
+    }
+    if !took {
+        tables.slots.release(entity);
     }
     let walls = tables.entries[at]
         .entry
@@ -1422,6 +1541,15 @@ struct Steerer {
 impl Steerer {
     fn run(&mut self, world: &mut World) {
         if !world.has_any::<Pattern>() {
+            // No holder names a slot's contributor: every slot drops.
+            if let Some(slots) = world.get_resource_mut::<Slots>()
+                && !slots.is_empty()
+            {
+                *slots = Slots::default();
+                if let Some(counts) = world.get_resource_mut::<CrowdCounts>() {
+                    counts.slotted = 0;
+                }
+            }
             return;
         }
         let dt = step_dt(world);
@@ -1496,7 +1624,16 @@ impl Steerer {
         if let Some(grids) = taken {
             *world.resource_mut::<NavGrids>() = grids;
         }
-        self.gather(world);
+        let taken_slots = world.get_resource_mut::<Slots>().map(std::mem::take);
+        let had_slots = taken_slots.is_some();
+        let mut slots = taken_slots.unwrap_or_default();
+        self.gather(world, &mut slots);
+        if let Some(counts) = world.get_resource_mut::<CrowdCounts>() {
+            counts.slotted = slots.len() as u64;
+        }
+        if had_slots {
+            *world.resource_mut::<Slots>() = slots;
+        }
         self.stand_dropped(world);
         if self.snapshot.holders.is_empty() {
             return;
@@ -1528,8 +1665,9 @@ impl Steerer {
         self.apply(world);
     }
 
-    /// Gathers the kept holders' inputs into the snapshot, in key order.
-    fn gather(&mut self, world: &World) {
+    /// Gathers the kept holders' inputs into the snapshot, in key order,
+    /// their slots kept, taken and dropped in `slots`.
+    fn gather(&mut self, world: &World, slots: &mut Slots) {
         let Self {
             holders,
             resolver,
@@ -1576,6 +1714,10 @@ impl Steerer {
                 .map(|member| member.centre)
                 .or_else(|| centre_of(world, entity))
         };
+        // Every held slot's drops first, the stopped and held holders'
+        // included (§2.7); a holder steered this step keeps, takes or
+        // drops its own below.
+        slots.drop_stale(world, |holder| slot_kind_of(world, index, holder));
         let grids = world.get_resource::<NavGrids>();
         resolver.begin();
         let mut tables = Tables {
@@ -1584,10 +1726,11 @@ impl Steerer {
             targets: &mut snapshot.targets,
             filters: &mut snapshot.filters,
             sets: &mut snapshot.sets,
+            slots,
         };
         for &entity in holders.iter() {
             let band = index.band_of(entity);
-            match gather_one(
+            let gathered = gather_one(
                 world,
                 entity,
                 band,
@@ -1596,9 +1739,13 @@ impl Steerer {
                 &lookup,
                 &mut tables,
                 used,
-            ) {
-                Some(holder) => tables.holders.push(holder),
-                None => dropped.push(entity),
+            );
+            if let Some(holder) = gathered {
+                tables.holders.push(holder);
+            } else {
+                // It stands: a slot it holds goes to another.
+                tables.slots.release(entity);
+                dropped.push(entity);
             }
         }
         member_bits(world, index, &snapshot.filters, &mut snapshot.bits);
@@ -1663,6 +1810,14 @@ impl Steerer {
     }
 }
 
+/// The slots `holder`'s entry reserves now, by its band: its first
+/// `surround` or `formation`; `None` without a pattern, its entry or one.
+fn slot_kind_of(world: &World, index: &Neighbours, holder: Entity) -> Option<SlotKind> {
+    let pattern = world.get::<Pattern>(holder)?;
+    let (_, entry) = entry_for(world, pattern, index.band_of(holder))?;
+    entry.contributors.iter().find_map(Contributor::slot_kind)
+}
+
 /// `entity`'s band at the index's last build: near without it.
 fn band_of(world: &World, entity: Entity) -> AiBand {
     world
@@ -1697,12 +1852,17 @@ pub fn explain_steer(world: &World, entity: Entity) -> Option<SteerRecord> {
     let grids = world.get_resource::<NavGrids>();
     let (mut entries, mut holders, mut targets, mut filters, mut sets) =
         (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    // A copy's slots, dropped as a gather drops them: the record takes the
+    // slot its steer would and the World's stay as they are.
+    let mut slots = world.get_resource::<Slots>().cloned().unwrap_or_default();
+    slots.drop_stale(world, |holder| slot_kind_of(world, index, holder));
     let mut tables = Tables {
         entries: &mut entries,
         holders: &mut holders,
         targets: &mut targets,
         filters: &mut filters,
         sets: &mut sets,
+        slots: &mut slots,
     };
     let mut resolver = Resolver::default();
     resolver.begin();
@@ -1832,21 +1992,34 @@ fn register_probes(world: &mut World) {
                 AiBand::Near => "near",
                 AiBand::Far => "far",
             };
+            let slot = slot_of(world, entity).map_or(Value::Null, |held| {
+                json!({
+                    "anchor": held.anchor().id(),
+                    "of": match held.kind() {
+                        SlotKind::Surround => SURROUND,
+                        SlotKind::Formation => FORMATION,
+                    },
+                    "ring": held.ring(),
+                    "slot": held.slot(),
+                    "point": [held.point().x, held.point().y],
+                })
+            });
             Ok(json!({
                 "pattern": pattern.entry,
                 "band": band,
                 "heading": pattern.heading.map(|heading| [heading.x, heading.y]),
                 "speed": pattern.speed,
-                "slot": Value::Null,
+                "slot": slot,
             }))
         },
     );
 }
 
-/// The pattern's plugin (8.14's first plan): the `pattern` component, the
-/// `patterns` kind, [`CrowdCounts`], the probes and [`STEER`] in the intent
-/// phase after the navigators, idle without a pattern. It calls the index
-/// and queue's setup once.
+/// The pattern's plugin (8.14's first plan): the `pattern`, `surround` and
+/// `formation` components, the `patterns` kind, [`CrowdCounts`],
+/// [`Slots`], the probes and [`STEER`] in the intent phase after the
+/// navigators, idle without a pattern. It calls the index and queue's
+/// setup once.
 pub struct PatternPlugin;
 
 impl Plugin for PatternPlugin {
@@ -1854,6 +2027,7 @@ impl Plugin for PatternPlugin {
         ensure_phases(schedule);
         ensure_crowd(schedule, world);
         register_rows::<Pattern>(world, "Pattern");
+        register_slots(world);
         world.register_data_kind_with_assets::<PatternEntry>(PATTERNS, check_entry);
         describe_patterns(world);
         world.register_component_with_assets(
@@ -1923,6 +2097,7 @@ fn describe_patterns(world: &mut World) {
         )
         .genre(TOP_DOWN)
         .genre(RPG)
+        .genre(SHOOTER)
         .genre(ARPG)
         .sample(r#"{ "pattern": "pursue" }"#)
         .roundtrip(round_trip::<Pattern>),
@@ -2034,6 +2209,14 @@ fn describe_patterns(world: &mut World) {
         .field(form(
             "areas",
             "danger toward the colliders whose tags pass `with` within `reach`",
+        ))
+        .field(form(
+            "surround",
+            "interest toward the slot it holds about a target's `surround`, else its range kept at `wait`",
+        ))
+        .field(form(
+            "formation",
+            "interest toward the slot it holds in an anchor's `formation`",
         ))
         .sample(r#"{ "walls": {} }"#)
         .roundtrip(round_trip::<Contributor>),
@@ -2181,6 +2364,31 @@ fn describe_patterns(world: &mut World) {
         .sample(r#"{ "with": { "any": ["telegraph"] } }"#)
         .roundtrip(round_trip::<Areas>),
     );
+    describe_shape(
+        world,
+        ComponentDescription::new(
+            form_shape("surround"),
+            "`surround`: the slot its holder holds about the target's `surround`, else the free one nearest it, ties to the inner ring and then the lower index; interest toward its point, easing within `arrive`. With no free slot or no `surround`, its range kept within 16 px of `wait`, as `keep_range`.",
+        )
+        .field(of())
+        .field(number("wait", Bound::Exclusive(0.0), "px it keeps from the target with no slot").default("200.0"))
+        .field(number("arrive", Bound::Inclusive(0.0), "px within which interest eases to 0").default("16.0"))
+        .field(weight())
+        .sample(r#"{ "of": { "source": {} } }"#)
+        .roundtrip(round_trip::<SurroundFields>),
+    );
+    describe_shape(
+        world,
+        ComponentDescription::new(
+            form_shape("formation"),
+            "`formation`: the slot its holder holds in the target's `formation`, else the free one nearest it, ties to the lower index; interest toward its point, easing within `arrive`; nothing without one.",
+        )
+        .field(of())
+        .field(number("arrive", Bound::Inclusive(0.0), "px within which interest eases to 0").default("16.0"))
+        .field(weight())
+        .sample(r#"{ "of": { "source": {} } }"#)
+        .roundtrip(round_trip::<FormationFields>),
+    );
 }
 
 /// A contributor form's shape name.
@@ -2196,6 +2404,8 @@ fn form_shape(form: &'static str) -> &'static str {
         "separation" => "separation_contributor",
         "walls" => "walls_contributor",
         "hazards" => "hazards_contributor",
+        "surround" => "surround_contributor",
+        "formation" => "formation_contributor",
         _ => "areas_contributor",
     }
 }

@@ -1,0 +1,26 @@
+{
+  "tag": "marked_exile",
+  "components": {
+    "rigid_body": {
+      "kind": "kinematic",
+      "shape": {
+        "kind": "aabb",
+        "half_extents": [
+          8,
+          8
+        ]
+      }
+    },
+    "tags": [
+      "team.player"
+    ],
+    "surround": {
+      "rings": [
+        {
+          "slots": 8,
+          "radius": 40
+        }
+      ]
+    }
+  }
+}

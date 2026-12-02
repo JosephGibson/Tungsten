@@ -2252,3 +2252,64 @@ fn an_amblers_behaviour_sets_its_pattern() {
         );
     }
 }
+
+/// 8.14's first plan: four outriders whose `outride` takes a slot in the
+/// nearest `team.player`'s formation ride at the caravan's four corners as
+/// it travels east, and keep them, turned with it, as it bears south.
+#[test]
+fn outriders_keep_their_places_about_the_caravan() {
+    use crate::kit::{Formation, slot_of};
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let caravan = spawn(&mut harness, "caravan", [300.0, 300.0]);
+        let outriders: Vec<Entity> = [
+            [200.0, 180.0],
+            [420.0, 200.0],
+            [180.0, 420.0],
+            [400.0, 440.0],
+        ]
+        .into_iter()
+        .map(|at| spawn(&mut harness, "outrider", at))
+        .collect();
+        let keep = |harness: &Harness, heading: Vec2| {
+            let world = harness.world();
+            let at = body_at(harness, caravan);
+            let offsets = world.get::<Formation>(caravan).unwrap().slots().to_vec();
+            let mut slots = Vec::new();
+            for &outrider in &outriders {
+                let held = slot_of(world, outrider)
+                    .unwrap_or_else(|| panic!("dt {dt}: {outrider:?} holds no slot"));
+                assert_eq!(held.anchor(), caravan, "dt {dt}");
+                slots.push(held.slot());
+                let offset = heading.rotate(offsets[usize::from(held.slot())]);
+                assert!(
+                    (held.point() - at).distance(offset) < 4.0,
+                    "dt {dt}: its slot {} about {at} heading {heading}",
+                    held.point()
+                );
+                let rider = body_at(harness, outrider);
+                assert!(
+                    rider.distance(held.point()) < 12.0,
+                    "dt {dt}: {rider} off its slot {}",
+                    held.point()
+                );
+            }
+            slots.sort_unstable();
+            assert_eq!(slots, [0, 1, 2, 3], "dt {dt}: one outrider a slot");
+        };
+        harness
+            .world_mut()
+            .get_mut::<TopDownMover>(caravan)
+            .unwrap()
+            .set_direction(Vec2::X);
+        harness.step(frames_for(3.0, dt));
+        keep(&harness, Vec2::X);
+        harness
+            .world_mut()
+            .get_mut::<TopDownMover>(caravan)
+            .unwrap()
+            .set_direction(Vec2::Y);
+        harness.step(frames_for(2.5, dt));
+        keep(&harness, Vec2::Y);
+    }
+}

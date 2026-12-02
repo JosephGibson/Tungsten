@@ -1,0 +1,24 @@
+{
+  "tag": "wedge_trooper",
+  "components": {
+    "rigid_body": {
+      "kind": "kinematic",
+      "shape": {
+        "kind": "aabb",
+        "half_extents": [
+          10,
+          10
+        ]
+      }
+    },
+    "top_down_mover": {
+      "speed": 160
+    },
+    "tags": [
+      "team.enemy"
+    ],
+    "pattern": {
+      "pattern": "wedge"
+    }
+  }
+}

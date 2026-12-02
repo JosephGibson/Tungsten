@@ -326,6 +326,12 @@
     },
     "drover": {
       "path": "prefabs/drover.json"
+    },
+    "hunted": {
+      "path": "prefabs/hunted.json"
+    },
+    "wolf": {
+      "path": "prefabs/wolf.json"
     }
   },
   "data": {
@@ -535,6 +541,9 @@
       },
       "drive": {
         "path": "data/patterns/drive.json"
+      },
+      "pack": {
+        "path": "data/patterns/pack.json"
       }
     },
     "interactions": {
