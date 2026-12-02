@@ -5,6 +5,7 @@
 use serde::{Deserialize, Serialize};
 use tungsten_core::{Entity, MissingAsset, World};
 
+use crate::ai::relations::{STANCE_NAMES, Stance, Stances, stance};
 use crate::foundation::describe::{
     ComponentDescription, FieldDescription, FieldType, describe_shape, round_trip,
 };
@@ -33,11 +34,13 @@ pub(crate) const MAX_LIST: usize = 32;
 /// | not | `{ "not": { .. } }` | the inner fails |
 /// | quest | `{ "quest": { "id": "lamplight", "is": "active", "stage": "light" } }` | the target's quest is new (not taken), active (at `stage` when given), done or failed |
 /// | item | `{ "item": { "id": "net", "min": 3, "max": 9 } }`, none, one or both, inclusive | the target holds that many of the base, bag and worn; with neither bound, at least 1 |
+/// | stance | `{ "stance": { "is": "hostile", "from": "self" } }`, `is` a name or a list | the `from` side's [`stance`](crate::stance) toward the other side is one of `is`; false without both |
 ///
-/// Each form but the lists takes a `target`: `self` (the default), `other`
-/// or `game`, the words of the cue actions beside it; `game` reads the
-/// World's own counters and flags, so a `stat`, `tags` or `item` form
-/// refuses it.
+/// Each form but the lists and `stance` takes a `target`: `self` (the
+/// default), `other` or `game`, the words of the cue actions beside it;
+/// `game` reads the World's own counters and flags, so a `stat`, `tags` or
+/// `item` form refuses it. A `stance` form reads both sides, `from` the
+/// one whose stance it reads, `self` (the default) or `other`.
 /// A target that is absent or dead holds no form, so a `not` of it holds.
 /// Conditions nest at most 8 deep and a list holds at most 32, refused at
 /// parse past either. The load checks a `stat` form's stat and a `tags`
@@ -103,6 +106,12 @@ enum Form {
     /// How many of an item base the target holds: boxed, as the quest
     /// form is.
     Item(Box<ItemConditionDef>),
+    /// One side's stance toward the other (redo 8.14's second plan): `from`
+    /// the subject or the other.
+    Stance {
+        is: Stances,
+        from: Target,
+    },
 }
 
 impl Condition {
@@ -191,6 +200,35 @@ impl Condition {
         })
     }
 
+    /// Holds when the subject's [`stance`](crate::stance) toward the other
+    /// entity is `is` (redo 8.14's second plan); false without both. A
+    /// second call's `is` is added by [`or_stance`](Self::or_stance).
+    #[must_use]
+    pub fn stance(is: Stance) -> Self {
+        Self::of(Form::Stance {
+            is: Stances::ANY.with(is),
+            from: Target::Subject,
+        })
+    }
+
+    /// A `stance` condition that also holds at `is`.
+    ///
+    /// # Panics
+    ///
+    /// When it is not a `stance` condition.
+    #[must_use]
+    #[track_caller]
+    pub fn or_stance(mut self, also: Stance) -> Self {
+        match &mut self.form {
+            Form::Stance { is, .. } => *is = is.with(also),
+            form => panic!(
+                "Condition::or_stance: a `{}` condition has no stance",
+                form.name()
+            ),
+        }
+        self
+    }
+
     /// Holds when every one of `conditions` does.
     ///
     /// # Panics
@@ -264,6 +302,7 @@ impl Condition {
             Form::Stat { target, .. } | Form::Tags { target, .. } if to == Target::Other => {
                 *target = to;
             }
+            Form::Stance { from, .. } if to == Target::Other => *from = to,
             Form::Quest(quest) => quest.target = to,
             Form::Item(item) if to == Target::Other => item.target = to,
             form => panic!(
@@ -369,6 +408,17 @@ impl Condition {
                     }
                 }
             }),
+            Form::Stance { is, from } => {
+                let (viewer, toward) = if *from == Target::Other {
+                    (Target::Other, Target::Subject)
+                } else {
+                    (Target::Subject, Target::Other)
+                };
+                match (entity(viewer), entity(toward)) {
+                    (Some(viewer), Some(toward)) => is.has(stance(world, viewer, toward)),
+                    _ => false,
+                }
+            }
         }
     }
 
@@ -377,7 +427,7 @@ impl Condition {
     /// tags declared.
     pub(crate) fn check(&self, world: &World, field: &str) -> Result<(), MissingAsset> {
         match &self.form {
-            Form::Flag { .. } | Form::Counter { .. } => Ok(()),
+            Form::Flag { .. } | Form::Counter { .. } | Form::Stance { .. } => Ok(()),
             Form::Stat { name, .. } => check_stat(world, &format!("{field}.stat.name"), name),
             Form::Tags { filter, .. } => filter.check(world, &format!("{field}.tags")),
             Form::All(list) | Form::Any(list) => {
@@ -408,6 +458,7 @@ impl Condition {
             | Form::Tags { target, .. } => *target == Target::Other,
             Form::Quest(quest) => quest.target == Target::Other,
             Form::Item(item) => item.target == Target::Other,
+            Form::Stance { .. } => true,
             Form::All(list) | Form::Any(list) => list.iter().any(Condition::reads_other),
             Form::Not(inner) => inner.reads_other(),
         }
@@ -475,6 +526,7 @@ impl Form {
             Form::Not(_) => "not",
             Form::Quest(_) => "quest",
             Form::Item(_) => "item",
+            Form::Stance { .. } => "stance",
         }
     }
 }
@@ -514,6 +566,16 @@ pub(crate) enum ConditionDef {
     Not(Box<Condition>),
     Quest(QuestConditionDef),
     Item(ItemConditionDef),
+    Stance(StanceConditionDef),
+}
+
+/// A stance form's object: the stances that hold and whose stance it reads.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct StanceConditionDef {
+    is: Stances,
+    #[serde(default)]
+    from: EntityTarget,
 }
 
 /// An item form's object: a base, inclusive bounds and an entity's bag.
@@ -773,6 +835,10 @@ impl TryFrom<ConditionDef> for Condition {
                 Form::Quest(Box::new(quest))
             }
             ConditionDef::Item(item) => Form::Item(Box::new(item)),
+            ConditionDef::Stance(def) => Form::Stance {
+                is: def.is,
+                from: def.from.into(),
+            },
         };
         if let Form::Flag { name, .. } | Form::Counter { name, .. } = &form
             && !valid_tag(name)
@@ -833,6 +899,10 @@ impl From<Condition> for ConditionDef {
             Form::Not(inner) => ConditionDef::Not(inner),
             Form::Quest(quest) => ConditionDef::Quest(*quest),
             Form::Item(item) => ConditionDef::Item(*item),
+            Form::Stance { is, from } => ConditionDef::Stance(StanceConditionDef {
+                is,
+                from: from.into(),
+            }),
         }
     }
 }
@@ -894,6 +964,11 @@ pub(crate) fn describe_conditions(world: &mut World) {
             "item",
             FieldType::Shape("item_condition"),
             "the target holds that many of the base, bag and worn; the load checks the base",
+        ))
+        .field(FieldDescription::new(
+            "stance",
+            FieldType::Shape("stance_condition"),
+            "one side's stance toward the other is one of these; false without both",
         ))
         .sample(r#"{ "flag": "door.open" }"#)
         .roundtrip(round_trip::<Condition>),
@@ -1014,6 +1089,25 @@ pub(crate) fn describe_conditions(world: &mut World) {
             ))
             .sample(r#"{ "all": ["team.player"] }"#)
             .roundtrip(tags_round_trip),
+        ComponentDescription::new(
+            "stance_condition",
+            "One side's stance toward the other: the subject's toward the other entity, or the other's toward the subject.",
+        )
+        .field(FieldDescription::new(
+            "is",
+            FieldType::Enum(STANCE_NAMES),
+            "the stance that holds, or a list of stances",
+        ))
+        .field(
+            FieldDescription::new(
+                "from",
+                FieldType::Enum(&["self", "other"]),
+                "whose stance it reads: the subject's toward the other, or the other's toward the subject",
+            )
+            .default(r#""self""#),
+        )
+        .sample(r#"{ "is": "hostile" }"#)
+        .roundtrip(round_trip::<StanceConditionDef>),
     ];
     for shape in shapes {
         describe_shape(world, shape);

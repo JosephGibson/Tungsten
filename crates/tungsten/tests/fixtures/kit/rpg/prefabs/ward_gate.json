@@ -1,0 +1,26 @@
+{
+  "tag": "ward_gate",
+  "components": {
+    "relations": {
+      "faction": "watch"
+    },
+    "interactable": {
+      "verb": "Open",
+      "when": {
+        "stance": {
+          "is": "friendly"
+        }
+      }
+    },
+    "smart_object": {
+      "adverts": [
+        {
+          "id": "post",
+          "behaviour": "rest",
+          "capacity": 1,
+          "hours": 1
+        }
+      ]
+    }
+  }
+}

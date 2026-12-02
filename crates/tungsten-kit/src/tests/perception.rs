@@ -686,6 +686,7 @@ pub(super) fn listeners_by_scan(
     for &other in &runner.perceivers {
         if other == entity
             || !share.with.matches(world.get::<Tags>(other))
+            || !share.stance.passes(world, entity, other)
             || centre_of(world, other).is_none_or(|at| at.distance(centre) > share.radius)
         {
             continue;
@@ -930,5 +931,51 @@ fn sharing_and_hearing_on_the_index_match_the_scans_they_replace() {
     assert!(
         heard > 1000 && told > 50,
         "heard {heard}, told {told} remembered"
+    );
+}
+
+#[test]
+fn sight_and_sharing_take_a_stance() {
+    use crate::ai::relations::Relations;
+    let (mut world, mut schedule) = rig();
+    crate::ai::relations::tests::add_relations(&mut world, &mut schedule);
+    let eye = watcher(
+        &mut world,
+        Vec2::ZERO,
+        Perception::new()
+            .with_sight(100.0, players())
+            .with_sight_stance(Stance::Hostile)
+            .with_share(120.0, enemies())
+            .with_share_stance(Stance::Friendly),
+    );
+    world.insert(eye, Relations::new("watch"));
+    let brigand = target(&mut world, Vec2::new(50.0, 0.0));
+    world.insert(brigand, Relations::new("brigands"));
+    let townsman = target(&mut world, Vec2::new(60.0, 10.0));
+    let comrade = ally(&mut world, Vec2::new(-60.0, 0.0), Perception::new());
+    world.insert(comrade, Relations::new("watch"));
+    let turncoat = ally(&mut world, Vec2::new(-80.0, 0.0), Perception::new());
+    world.insert(turncoat, Relations::new("brigands"));
+    step(&mut world, &mut schedule);
+    assert!(sees(&world, eye, brigand), "hostile, its tags passing");
+    assert!(
+        !sees(&world, eye, townsman),
+        "neutral: its tags pass, its stance does not"
+    );
+    assert_eq!(
+        memory(&world, comrade),
+        [(Some(brigand), Vec2::new(50.0, 0.0), Sense::Told)]
+    );
+    assert!(
+        memory(&world, turncoat).is_empty(),
+        "held hostile, not friendly"
+    );
+    // A new sight takes no stance from the one it replaces.
+    assert_eq!(
+        Perception::new()
+            .with_sight(100.0, players())
+            .with_sight_stance(Stance::Hostile)
+            .with_sight(100.0, players()),
+        Perception::new().with_sight(100.0, players())
     );
 }

@@ -3186,3 +3186,31 @@ fn a_squad_holds_its_wedge_behind_its_leader() {
         hold(&harness, Vec2::Y);
     }
 }
+
+/// 8.14's second plan, factions: the blue picket's sight sees and its aim
+/// takes only what it holds hostile, so it remembers the red runner and not
+/// the blue one, and aims past the nearer blue runner at the red.
+#[test]
+fn a_picket_sees_only_the_hostile() {
+    use crate::kit::{Perception, Stance, hostile, stance};
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let picket = spawn(&mut harness, "picket", [100.0, 100.0]);
+        let blue = spawn(&mut harness, "blue_runner", [140.0, 130.0]);
+        let red = spawn(&mut harness, "red_runner", [220.0, 100.0]);
+        harness.step(frames_for(0.5, dt));
+        let world = harness.world();
+        assert_eq!(stance(world, picket, blue), Stance::Friendly, "dt {dt}");
+        assert!(hostile(world, picket, red), "dt {dt}");
+        let perception = world.get::<Perception>(picket).unwrap();
+        assert!(perception.sees(red), "dt {dt}: hostile");
+        assert!(!perception.sees(blue), "dt {dt}: its own faction");
+        assert_eq!(perception.memory().len(), 1, "dt {dt}");
+        let aim = world.get::<Aim>(picket).unwrap();
+        assert_eq!(
+            aim.target_entity(),
+            Some(red),
+            "dt {dt}: past the nearer blue runner"
+        );
+    }
+}

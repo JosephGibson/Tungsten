@@ -391,3 +391,43 @@ fn a_layer_gone_leaves_no_refresh_waiting_in_the_lane() {
     assert!(world.resource::<Influence>().is_empty());
     assert_eq!(world.resource::<AiQueue>().waiting(AiWork::Refresh), 0);
 }
+
+#[test]
+fn a_faction_layer_counts_its_members() {
+    use crate::ai::relations::Relations;
+    let (mut world, mut schedule) = rig();
+    floor(&mut world, "floor", Vec2::ZERO, 8, 8);
+    layer(
+        &mut world,
+        "threat",
+        json!({ "from": { "any": ["enemy"] }, "faction": "brigands", "radius": 32 }),
+    );
+    let brigand = source(&mut world, Vec2::new(40.0, 40.0), "enemy");
+    world.insert(brigand, Relations::new("brigands"));
+    let watchman = source(&mut world, Vec2::new(104.0, 104.0), "enemy");
+    world.insert(watchman, Relations::new("watch"));
+    source(&mut world, Vec2::new(40.0, 104.0), "enemy");
+    let friend = source(&mut world, Vec2::new(104.0, 40.0), "friend");
+    world.insert(friend, Relations::new("brigands"));
+    step(&mut world, &mut schedule);
+    assert_eq!(read(&world, 40.0, 40.0), 1.0, "the faction's member");
+    assert_eq!(read(&world, 104.0, 104.0), 0.0, "another faction's");
+    assert_eq!(read(&world, 40.0, 104.0), 0.0, "no faction");
+    assert_eq!(read(&world, 104.0, 40.0), 0.0, "its tags refused");
+    let entry: InfluenceEntry =
+        serde_json::from_value(json!({ "from": { "any": ["enemy"] }, "faction": "brigands" }))
+            .unwrap();
+    assert_eq!(entry.faction.as_deref(), Some("brigands"));
+    // The load checks it names a `factions` entry, once relations are built.
+    let misspelt: InfluenceEntry =
+        serde_json::from_value(json!({ "from": { "any": ["enemy"] }, "faction": "brigand" }))
+            .unwrap();
+    assert!(check_layer(&misspelt, &world).is_ok(), "no relations built");
+    crate::ai::relations::tests::bare_relations(&mut world);
+    assert!(check_layer(&entry, &world).is_ok());
+    let missing = check_layer(&misspelt, &world).unwrap_err();
+    assert_eq!(
+        (missing.field.as_str(), missing.kind, missing.id.as_str()),
+        ("faction", "factions", "brigand")
+    );
+}

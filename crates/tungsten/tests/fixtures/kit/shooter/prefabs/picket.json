@@ -1,0 +1,43 @@
+{
+  "tag": "picket",
+  "components": {
+    "rigid_body": {
+      "kind": "kinematic",
+      "shape": {
+        "kind": "aabb",
+        "half_extents": [
+          10,
+          10
+        ]
+      }
+    },
+    "tags": [
+      "team.enemy"
+    ],
+    "relations": {
+      "faction": "blue"
+    },
+    "perception": {
+      "sight": {
+        "range": 320,
+        "see": {
+          "any": [
+            "team.player"
+          ],
+          "stance": "hostile"
+        }
+      }
+    },
+    "aim": {
+      "from": "target",
+      "target": {
+        "nearest": {
+          "any": [
+            "team.player"
+          ],
+          "stance": "hostile"
+        }
+      }
+    }
+  }
+}

@@ -4319,6 +4319,7 @@ pub fn tungsten_kit::Target::nearest(tungsten_kit::TagFilter) -> Self
 pub fn tungsten_kit::Target::point(glam::f32::vec2::Vec2) -> Self
 pub fn tungsten_kit::Target::source() -> Self
 pub fn tungsten_kit::Target::with_range(self, f32) -> Self
+pub fn tungsten_kit::Target::with_stance(self, tungsten_kit::Stance) -> Self
 impl core::clone::Clone for tungsten_kit::Target
 pub fn tungsten_kit::Target::clone(&self) -> tungsten_kit::Target
 impl core::cmp::PartialEq for tungsten_kit::Target
@@ -6320,6 +6321,36 @@ impl core::marker::Unpin for tungsten_kit::SlotKind
 impl core::marker::UnsafeUnpin for tungsten_kit::SlotKind
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::SlotKind
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::SlotKind
+pub enum tungsten_kit::Stance
+pub tungsten_kit::Stance::Friendly
+pub tungsten_kit::Stance::Hostile
+pub tungsten_kit::Stance::Neutral
+impl tungsten_kit::Stance
+pub fn tungsten_kit::Stance::name(self) -> &'static str
+impl core::clone::Clone for tungsten_kit::Stance
+pub fn tungsten_kit::Stance::clone(&self) -> tungsten_kit::Stance
+impl core::cmp::Eq for tungsten_kit::Stance
+impl core::cmp::PartialEq for tungsten_kit::Stance
+pub fn tungsten_kit::Stance::eq(&self, &tungsten_kit::Stance) -> bool
+impl core::default::Default for tungsten_kit::Stance
+pub fn tungsten_kit::Stance::default() -> tungsten_kit::Stance
+impl core::fmt::Debug for tungsten_kit::Stance
+pub fn tungsten_kit::Stance::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::hash::Hash for tungsten_kit::Stance
+pub fn tungsten_kit::Stance::hash<__H: core::hash::Hasher>(&self, &mut __H)
+impl core::marker::Copy for tungsten_kit::Stance
+impl core::marker::StructuralPartialEq for tungsten_kit::Stance
+impl serde_core::ser::Serialize for tungsten_kit::Stance
+pub fn tungsten_kit::Stance::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for tungsten_kit::Stance
+pub fn tungsten_kit::Stance::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
+impl core::marker::Freeze for tungsten_kit::Stance
+impl core::marker::Send for tungsten_kit::Stance
+impl core::marker::Sync for tungsten_kit::Stance
+impl core::marker::Unpin for tungsten_kit::Stance
+impl core::marker::UnsafeUnpin for tungsten_kit::Stance
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::Stance
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::Stance
 #[non_exhaustive] pub enum tungsten_kit::TagSet<'a>
 pub tungsten_kit::TagSet::Name(&'a str)
 pub tungsten_kit::TagSet::Names(&'a [alloc::string::String])
@@ -7443,6 +7474,8 @@ pub fn tungsten_kit::Condition::for_other(self) -> Self
 pub fn tungsten_kit::Condition::holds(&self, &tungsten_core::ecs::world::World, core::option::Option<tungsten_core::ecs::entity::Entity>, core::option::Option<tungsten_core::ecs::entity::Entity>) -> bool
 pub fn tungsten_kit::Condition::item(impl core::convert::Into<alloc::string::String>, core::option::Option<i64>, core::option::Option<i64>) -> Self
 pub fn tungsten_kit::Condition::not(tungsten_kit::Condition) -> Self
+pub fn tungsten_kit::Condition::or_stance(self, tungsten_kit::Stance) -> Self
+pub fn tungsten_kit::Condition::stance(tungsten_kit::Stance) -> Self
 pub fn tungsten_kit::Condition::stat(impl core::convert::Into<alloc::string::String>, core::option::Option<f32>, core::option::Option<f32>) -> Self
 pub fn tungsten_kit::Condition::tags(tungsten_kit::TagFilter) -> Self
 impl core::clone::Clone for tungsten_kit::Condition
@@ -8818,6 +8851,23 @@ impl core::marker::Unpin for tungsten_kit::FacingPlugin
 impl core::marker::UnsafeUnpin for tungsten_kit::FacingPlugin
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::FacingPlugin
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::FacingPlugin
+pub struct tungsten_kit::FactionTable
+impl tungsten_kit::FactionTable
+pub fn tungsten_kit::FactionTable::between(&self, &str, &str) -> core::option::Option<tungsten_kit::Stance>
+pub fn tungsten_kit::FactionTable::id(&self, &str) -> core::option::Option<u16>
+pub fn tungsten_kit::FactionTable::is_empty(&self) -> bool
+pub fn tungsten_kit::FactionTable::len(&self) -> usize
+impl core::default::Default for tungsten_kit::FactionTable
+pub fn tungsten_kit::FactionTable::default() -> tungsten_kit::FactionTable
+impl core::fmt::Debug for tungsten_kit::FactionTable
+pub fn tungsten_kit::FactionTable::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Freeze for tungsten_kit::FactionTable
+impl core::marker::Send for tungsten_kit::FactionTable
+impl core::marker::Sync for tungsten_kit::FactionTable
+impl core::marker::Unpin for tungsten_kit::FactionTable
+impl core::marker::UnsafeUnpin for tungsten_kit::FactionTable
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::FactionTable
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::FactionTable
 pub struct tungsten_kit::FieldDescription
 impl tungsten_kit::FieldDescription
 pub fn tungsten_kit::FieldDescription::default(self, &'static str) -> Self
@@ -11059,7 +11109,9 @@ pub fn tungsten_kit::Perception::with_hearing(self, core::option::Option<tungste
 pub fn tungsten_kit::Perception::with_look_every(self, f32) -> Self
 pub fn tungsten_kit::Perception::with_memory(self, f32, u32) -> Self
 pub fn tungsten_kit::Perception::with_share(self, f32, tungsten_kit::TagFilter) -> Self
+pub fn tungsten_kit::Perception::with_share_stance(self, tungsten_kit::Stance) -> Self
 pub fn tungsten_kit::Perception::with_sight(self, f32, tungsten_kit::TagFilter) -> Self
+pub fn tungsten_kit::Perception::with_sight_stance(self, tungsten_kit::Stance) -> Self
 pub fn tungsten_kit::Perception::with_smoke(self, tungsten_kit::TagFilter) -> Self
 impl core::clone::Clone for tungsten_kit::Perception
 pub fn tungsten_kit::Perception::clone(&self) -> tungsten_kit::Perception
@@ -11613,6 +11665,47 @@ impl core::marker::Unpin for tungsten_kit::Recall
 impl core::marker::UnsafeUnpin for tungsten_kit::Recall
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::Recall
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::Recall
+pub struct tungsten_kit::Relations
+impl tungsten_kit::Relations
+pub fn tungsten_kit::Relations::faction(&self) -> core::option::Option<&str>
+pub fn tungsten_kit::Relations::most(&self) -> u8
+pub fn tungsten_kit::Relations::new(impl core::convert::Into<alloc::string::String>) -> Self
+pub fn tungsten_kit::Relations::with_most(self, u8) -> Self
+impl core::clone::Clone for tungsten_kit::Relations
+pub fn tungsten_kit::Relations::clone(&self) -> tungsten_kit::Relations
+impl core::cmp::PartialEq for tungsten_kit::Relations
+pub fn tungsten_kit::Relations::eq(&self, &tungsten_kit::Relations) -> bool
+impl core::default::Default for tungsten_kit::Relations
+pub fn tungsten_kit::Relations::default() -> Self
+impl core::fmt::Debug for tungsten_kit::Relations
+pub fn tungsten_kit::Relations::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tungsten_kit::Relations
+impl tungsten_core::inspect::Inspectable for tungsten_kit::Relations
+pub fn tungsten_kit::Relations::inspect_rows(&self) -> alloc::vec::Vec<(&'static str, alloc::string::String)>
+impl core::marker::Freeze for tungsten_kit::Relations
+impl core::marker::Send for tungsten_kit::Relations
+impl core::marker::Sync for tungsten_kit::Relations
+impl core::marker::Unpin for tungsten_kit::Relations
+impl core::marker::UnsafeUnpin for tungsten_kit::Relations
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::Relations
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::Relations
+pub struct tungsten_kit::RelationsPlugin
+impl core::clone::Clone for tungsten_kit::RelationsPlugin
+pub fn tungsten_kit::RelationsPlugin::clone(&self) -> tungsten_kit::RelationsPlugin
+impl core::default::Default for tungsten_kit::RelationsPlugin
+pub fn tungsten_kit::RelationsPlugin::default() -> tungsten_kit::RelationsPlugin
+impl core::fmt::Debug for tungsten_kit::RelationsPlugin
+pub fn tungsten_kit::RelationsPlugin::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for tungsten_kit::RelationsPlugin
+impl tungsten_core::schedule::Plugin for tungsten_kit::RelationsPlugin
+pub fn tungsten_kit::RelationsPlugin::build(&self, &mut tungsten_core::schedule::Schedule, &mut tungsten_core::ecs::world::World)
+impl core::marker::Freeze for tungsten_kit::RelationsPlugin
+impl core::marker::Send for tungsten_kit::RelationsPlugin
+impl core::marker::Sync for tungsten_kit::RelationsPlugin
+impl core::marker::Unpin for tungsten_kit::RelationsPlugin
+impl core::marker::UnsafeUnpin for tungsten_kit::RelationsPlugin
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::RelationsPlugin
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::RelationsPlugin
 pub struct tungsten_kit::Reservation
 impl tungsten_kit::Reservation
 pub fn tungsten_kit::Reservation::advert(&self) -> &str
@@ -13038,6 +13131,7 @@ pub fn tungsten_kit::Target::nearest(tungsten_kit::TagFilter) -> Self
 pub fn tungsten_kit::Target::point(glam::f32::vec2::Vec2) -> Self
 pub fn tungsten_kit::Target::source() -> Self
 pub fn tungsten_kit::Target::with_range(self, f32) -> Self
+pub fn tungsten_kit::Target::with_stance(self, tungsten_kit::Stance) -> Self
 impl core::clone::Clone for tungsten_kit::Target
 pub fn tungsten_kit::Target::clone(&self) -> tungsten_kit::Target
 impl core::cmp::PartialEq for tungsten_kit::Target
@@ -13466,6 +13560,33 @@ impl core::marker::Unpin for tungsten_kit::WeightedTable
 impl core::marker::UnsafeUnpin for tungsten_kit::WeightedTable
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::WeightedTable
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::WeightedTable
+pub struct tungsten_kit::Who
+impl tungsten_kit::Who
+pub fn tungsten_kit::Who::filter(&self) -> &tungsten_kit::TagFilter
+pub fn tungsten_kit::Who::matches(&self, &tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, tungsten_core::ecs::entity::Entity) -> bool
+pub fn tungsten_kit::Who::new(tungsten_kit::TagFilter) -> Self
+pub fn tungsten_kit::Who::with_stance(self, tungsten_kit::Stance) -> Self
+impl core::clone::Clone for tungsten_kit::Who
+pub fn tungsten_kit::Who::clone(&self) -> tungsten_kit::Who
+impl core::cmp::Eq for tungsten_kit::Who
+impl core::cmp::PartialEq for tungsten_kit::Who
+pub fn tungsten_kit::Who::eq(&self, &tungsten_kit::Who) -> bool
+impl core::default::Default for tungsten_kit::Who
+pub fn tungsten_kit::Who::default() -> tungsten_kit::Who
+impl core::fmt::Debug for tungsten_kit::Who
+pub fn tungsten_kit::Who::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tungsten_kit::Who
+impl serde_core::ser::Serialize for tungsten_kit::Who
+pub fn tungsten_kit::Who::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for tungsten_kit::Who
+pub fn tungsten_kit::Who::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
+impl core::marker::Freeze for tungsten_kit::Who
+impl core::marker::Send for tungsten_kit::Who
+impl core::marker::Sync for tungsten_kit::Who
+impl core::marker::Unpin for tungsten_kit::Who
+impl core::marker::UnsafeUnpin for tungsten_kit::Who
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::Who
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::Who
 pub struct tungsten_kit::WorldBounds
 impl tungsten_kit::WorldBounds
 pub fn tungsten_kit::WorldBounds::max(&self) -> glam::f32::vec2::Vec2
@@ -13754,6 +13875,7 @@ pub const tungsten_kit::PICKUP_TICK: &str
 pub const tungsten_kit::PLATFORMER_CONTROLLER: &str
 pub const tungsten_kit::PROJECTILE_TICK: &str
 pub const tungsten_kit::QUEST_TICK: &str
+pub const tungsten_kit::RELATIONS: &str
 pub const tungsten_kit::SAY_TICK: &str
 pub const tungsten_kit::SHIELD_TICK: &str
 pub const tungsten_kit::SMART_OBJECTS: &str
@@ -13811,6 +13933,7 @@ pub fn tungsten_kit::give(&mut tungsten_core::ecs::world::World, tungsten_core::
 pub fn tungsten_kit::give_item(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, tungsten_kit::Item) -> core::result::Result<(), tungsten_kit::Item>
 pub fn tungsten_kit::heal(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, f32) -> f32
 pub fn tungsten_kit::hit_stop(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, f32)
+pub fn tungsten_kit::hostile(&tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, tungsten_core::ecs::entity::Entity) -> bool
 pub fn tungsten_kit::influence_at(&tungsten_core::ecs::world::World, &str, glam::f32::vec2::Vec2) -> f32
 pub fn tungsten_kit::inventory(&tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity) -> core::option::Option<&tungsten_kit::Inventory>
 pub fn tungsten_kit::keyed_draw(u64, u64, u64) -> u64
@@ -13838,6 +13961,7 @@ pub fn tungsten_kit::shop_stock(&tungsten_core::ecs::world::World) -> alloc::vec
 pub fn tungsten_kit::slot_of(&tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity) -> core::option::Option<tungsten_kit::HeldSlot>
 pub fn tungsten_kit::spawn_child<B: tungsten_core::ecs::bundle::Bundle>(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, glam::f32::vec2::Vec2, B) -> tungsten_core::ecs::entity::Entity
 pub fn tungsten_kit::squad_of(&tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity) -> core::option::Option<&tungsten_kit::SquadBoard>
+pub fn tungsten_kit::stance(&tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, tungsten_core::ecs::entity::Entity) -> tungsten_kit::Stance
 pub fn tungsten_kit::start_waves(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity) -> bool
 pub fn tungsten_kit::steered_direction(&tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, f32) -> core::option::Option<glam::f32::vec2::Vec2>
 pub fn tungsten_kit::step_velocity(&tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity) -> core::option::Option<glam::f32::vec2::Vec2>

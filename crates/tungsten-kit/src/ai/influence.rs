@@ -22,6 +22,7 @@ use super::detail::{AiBudget, AiQueue, AiWork, order_lane};
 use super::neighbours::{NEIGHBOURS, Neighbours, ensure_crowd};
 use super::pattern::CrowdCounts;
 use super::perception::PERCEIVE;
+use super::relations::{FACTIONS, FactionEntry, faction_of};
 use crate::foundation::describe::{
     Bound, ComponentDescription, FieldDescription, FieldType, describe_kind, describe_shape,
     round_trip,
@@ -61,13 +62,17 @@ fn layer_every() -> f32 {
 }
 
 /// An `influence` entry (8.14's first plan, §2.8): one layer, from the
-/// index members whose tags pass `from`, each adding `strength` falling to
-/// 0 at `radius` px, a cell's sum stopping at `most`, halving each
-/// `half_life` seconds unrefreshed and refreshed every `every` seconds.
+/// index members whose tags pass `from` and, when `faction` is given, who
+/// are that faction's members (8.14's second plan), each adding `strength`
+/// falling to 0 at `radius` px, a cell's sum stopping at `most`, halving
+/// each `half_life` seconds unrefreshed and refreshed every `every`
+/// seconds.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct InfluenceEntry {
     pub(crate) from: TagFilter,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) faction: Option<String>,
     #[serde(default = "layer_radius", deserialize_with = "positive")]
     pub(crate) radius: f32,
     #[serde(default = "one", deserialize_with = "positive")]
@@ -82,7 +87,16 @@ pub(crate) struct InfluenceEntry {
 
 /// The `influence` kind's load check: its filter's tags declared.
 fn check_layer(entry: &InfluenceEntry, world: &World) -> Result<(), MissingAsset> {
-    entry.from.check(world, "from")
+    entry.from.check(world, "from")?;
+    // A `faction` names a `factions` entry, once the relations are built.
+    match (&entry.faction, world.get_resource::<DataRegistry>()) {
+        (Some(faction), Some(data))
+            if data.contains_kind(FACTIONS) && data.get::<FactionEntry>(faction).is_none() =>
+        {
+            Err(MissingAsset::new("faction", FACTIONS, faction))
+        }
+        _ => Ok(()),
+    }
 }
 
 /// `value` decayed over `age` seconds by `half_life`.
@@ -362,7 +376,13 @@ impl Influence {
         });
         let (radius, strength) = (layer.entry.radius, layer.entry.strength);
         for member in index.members() {
-            if !layer.entry.from.matches(world.get::<Tags>(member.entity)) {
+            if !layer.entry.from.matches(world.get::<Tags>(member.entity))
+                || layer
+                    .entry
+                    .faction
+                    .as_deref()
+                    .is_some_and(|faction| faction_of(world, member.entity) != Some(faction))
+            {
                 continue;
             }
             let Some((key, placement, instance, data)) =
@@ -597,7 +617,7 @@ fn describe_influence(world: &mut World) {
     describe_kind(
         world,
         INFLUENCE_KIND,
-        "An `influence_layer`: a layer of influence from the index members whose tags pass `from`, over the cells of each placement they stand on.",
+        "An `influence_layer`: a layer of influence from the index members whose tags pass `from`, of `faction` when given, over the cells of each placement they stand on.",
     );
     describe_shape(
         world,
@@ -610,6 +630,14 @@ fn describe_influence(world: &mut World) {
             FieldType::Filter,
             "the index members it is from, by their tags",
         ))
+        .field(
+            FieldDescription::new(
+                "faction",
+                FieldType::Text,
+                "the `factions` ID whose members alone it is from, beside `from`; every faction's without one",
+            )
+            .default("null"),
+        )
         .field(number("radius", "px about a source its influence reaches", "96.0"))
         .field(number("strength", "a source's influence at its centre", "1.0"))
         .field(number("most", "the most a cell holds", "1.0"))

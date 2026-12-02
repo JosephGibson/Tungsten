@@ -26,6 +26,7 @@ use super::cover::{CoverRule, Square, Threat, build_grid, covered, grid_of, poin
 use super::detail::{AiBand, AiQueue, AiWork, ai_band, order_lane};
 use super::influence::{InfluenceEntry, level_at};
 use super::neighbours::ensure_crowd;
+use super::relations::{Stances, WHO_SHAPE, Who, describe_who, stance};
 use super::smart::{
     Advert, COVER, Reservations, SmartObject, anchor_of, leaving, release_place, reserve_at,
     reserve_cover, spot_of,
@@ -81,7 +82,7 @@ const DEFAULT_CHOICES: u32 = 32;
 
 /// A consideration's input form, as data writes it (the describe test's
 /// probe value).
-pub(crate) const INPUT_FORM: &str = "`benefit`, `distance`, `schedule`, `available`, `threat`, `cover`, `flank` or `range`, `{ \"stat\": name }` or `{ \"influence\": layer }`: what the consideration reads of a candidate";
+pub(crate) const INPUT_FORM: &str = "`benefit`, `distance`, `schedule`, `available`, `threat`, `cover`, `flank` or `range`, `{ \"stat\": name }`, `{ \"influence\": layer }` or `{ \"stance\": [stances] }`: what the consideration reads of a candidate";
 
 /// What a consideration reads of a candidate (redo 8.2's second plan,
 /// §2.4).
@@ -108,6 +109,11 @@ pub(crate) enum Input {
     /// An `influence` layer's level at the spot: its value over its
     /// `most`, 0 to 1 (8.14's first plan).
     Influence(String),
+    /// 1 when the holder's stance toward the candidate's object is one of
+    /// these, else 0 (8.14's second plan); an object without `relations`,
+    /// a place's cover among them, reads neutral, so a consideration meant
+    /// for characters takes a `with`.
+    Stance(Stances),
 }
 
 impl Input {
@@ -124,6 +130,7 @@ impl Input {
             Input::Flank => "flank",
             Input::Range => "range",
             Input::Influence(layer) => layer,
+            Input::Stance(_) => "stance",
         }
     }
 
@@ -132,7 +139,7 @@ impl Input {
         match self {
             Input::Available => 0,
             Input::Schedule => 1,
-            Input::Stat(_) => 2,
+            Input::Stat(_) | Input::Stance(_) => 2,
             Input::Threat => 3,
             Input::Benefit => 4,
             Input::Distance => 5,
@@ -157,6 +164,7 @@ impl Serialize for Input {
         match self {
             Input::Stat(stat) => json!({ "stat": stat }).serialize(serializer),
             Input::Influence(layer) => json!({ "influence": layer }).serialize(serializer),
+            Input::Stance(stances) => json!({ "stance": stances }).serialize(serializer),
             other => serializer.serialize_str(other.name()),
         }
     }
@@ -176,19 +184,27 @@ impl<'de> Deserialize<'de> for Input {
                 "flank" => Ok(Input::Flank),
                 "range" => Ok(Input::Range),
                 other => Err(D::Error::custom(format!(
-                    "`{other}` is no input: `benefit`, `distance`, `schedule`, `available`, `threat`, `cover`, `flank`, `range`, `{{ \"stat\": name }}` or `{{ \"influence\": layer }}`"
+                    "`{other}` is no input: `benefit`, `distance`, `schedule`, `available`, `threat`, `cover`, `flank`, `range`, `{{ \"stat\": name }}`, `{{ \"influence\": layer }}` or `{{ \"stance\": [stances] }}`"
                 ))),
             },
             Value::Object(fields) => {
-                match (fields.len(), fields.get("stat"), fields.get("influence")) {
-                    (1, Some(Value::String(stat)), _) if valid_stat(stat) => {
+                match (
+                    fields.len(),
+                    fields.get("stat"),
+                    fields.get("influence"),
+                    fields.get("stance"),
+                ) {
+                    (1, Some(Value::String(stat)), _, _) if valid_stat(stat) => {
                         Ok(Input::Stat(stat.clone()))
                     }
-                    (1, _, Some(Value::String(layer))) if !layer.is_empty() => {
+                    (1, _, Some(Value::String(layer)), _) if !layer.is_empty() => {
                         Ok(Input::Influence(layer.clone()))
                     }
+                    (1, _, _, Some(stances)) => Stances::deserialize(stances)
+                        .map(Input::Stance)
+                        .map_err(|error| D::Error::custom(format!("stance: {error}"))),
                     _ => Err(D::Error::custom(
-                        "an object input is `{ \"stat\": name }`, the name `[a-z][a-z0-9_]*`, or `{ \"influence\": layer }`",
+                        "an object input is `{ \"stat\": name }`, the name `[a-z][a-z0-9_]*`, `{ \"influence\": layer }` or `{ \"stance\": [stances] }`",
                     )),
                 }
             }
@@ -255,7 +271,7 @@ pub(crate) struct MindEntry {
     pub(crate) inertia: f32,
     pub(crate) search: f32,
     pub(crate) weight: String,
-    pub(crate) hostile: Option<TagFilter>,
+    pub(crate) hostile: Option<Who>,
     pub(crate) hold: Option<TagFilter>,
     /// Its cover points as adverts of one place (redo 8.2, §2.7).
     pub(crate) cover: Option<CoverRule>,
@@ -277,7 +293,7 @@ struct MindFields {
     #[serde(default = "weight_stat")]
     weight: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    hostile: Option<TagFilter>,
+    hostile: Option<Who>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     hold: Option<TagFilter>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -386,10 +402,11 @@ pub(crate) fn check_entry(entry: &MindEntry, world: &World) -> Result<(), Missin
             with.check(world, &format!("considerations.{i}.with"))?;
         }
     }
-    for (field, filter) in [("hostile", &entry.hostile), ("hold", &entry.hold)] {
-        if let Some(filter) = filter {
-            filter.check(world, field)?;
-        }
+    if let Some(hostile) = &entry.hostile {
+        hostile.check(world, "hostile")?;
+    }
+    if let Some(hold) = &entry.hold {
+        hold.check(world, "hold")?;
     }
     if let Some(cover) = &entry.cover {
         for tag in cover.advert.tags() {
@@ -952,8 +969,9 @@ impl<'w> Scorer<'w> {
         sum.min(1.0)
     }
 
-    /// The input `input`'s raw value for a candidate.
-    fn raw(&self, input: &Input, advert: &Advert, free: bool, spot: Vec2) -> f64 {
+    /// The input `input`'s raw value for a candidate of `advert` on
+    /// `object`.
+    fn raw(&self, input: &Input, advert: &Advert, object: Entity, free: bool, spot: Vec2) -> f64 {
         match input {
             Input::Available => f64::from(u8::from(free)),
             Input::Schedule => match self.block {
@@ -995,14 +1013,20 @@ impl<'w> Scorer<'w> {
                 f64::from(spot.distance(threat.point))
             }),
             Input::Influence(layer) => f64::from(level_at(self.world, layer, spot)),
+            Input::Stance(stances) => f64::from(u8::from(stances.has(stance(
+                self.world,
+                self.holder,
+                object,
+            )))),
         }
     }
 
-    /// Scores `advert` on an object tagged `object_tags`: `None` when no
+    /// Scores `advert` on `object`, tagged `object_tags`: `None` when no
     /// consideration applies to it.
     pub(crate) fn score(
         &self,
         advert: &Advert,
+        object: Entity,
         object_tags: Option<&Tags>,
         free: bool,
         spot: Vec2,
@@ -1030,7 +1054,7 @@ impl<'w> Scorer<'w> {
                 continue;
             }
             let consideration = &considerations[i];
-            let raw = self.raw(&consideration.input, advert, free, spot);
+            let raw = self.raw(&consideration.input, advert, object, free, spot);
             let curved = match consideration
                 .curve
                 .as_ref()
@@ -1182,7 +1206,7 @@ pub(crate) fn candidates(
             let Some(spot) = spot_of(world, object, advert, place.unwrap_or(0)) else {
                 continue;
             };
-            let Some(scored) = scorer.score(advert, object_tags, free, spot) else {
+            let Some(scored) = scorer.score(advert, object, object_tags, free, spot) else {
                 continue;
             };
             let weight = if scored.product > 0.0 {
@@ -1256,7 +1280,7 @@ fn cover_candidates(
             continue;
         }
         taken += 1;
-        let Some(scored) = scorer.score(&cover.advert, None, true, spot) else {
+        let Some(scored) = scorer.score(&cover.advert, grid.placement, None, true, spot) else {
             continue;
         };
         let weight = if scored.product > 0.0 {
@@ -1722,6 +1746,7 @@ fn register_probe(world: &mut World) {
 
 /// The descriptions of `mind`, the `minds` kind and its shapes.
 fn describe_minds(world: &mut World) {
+    describe_who(world);
     let number = |name: &'static str, min: Bound, what: &'static str| {
         FieldDescription::new(
             name,
@@ -1808,8 +1833,8 @@ fn describe_minds(world: &mut World) {
         .field(
             FieldDescription::new(
                 "hostile",
-                FieldType::Filter,
-                "the remembered targets it holds a threat, by their tags; every target without one",
+                FieldType::Shape(WHO_SHAPE),
+                "the remembered targets it holds a threat, by their tags and, when given, its stance toward them; every target without one",
             )
             .default("null"),
         )

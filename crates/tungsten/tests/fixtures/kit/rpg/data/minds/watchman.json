@@ -1,0 +1,24 @@
+{
+  "considerations": [
+    {
+      "input": "threat",
+      "curve": [
+        [
+          0,
+          1
+        ],
+        [
+          10,
+          0
+        ]
+      ]
+    }
+  ],
+  "hostile": {
+    "any": [
+      "villager"
+    ],
+    "stance": "hostile"
+  },
+  "search": 480
+}

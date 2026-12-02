@@ -355,7 +355,7 @@ component perception: What an entity senses: sight, throttled and staggered, pas
   field hearing: shape perception_hearing = null — how it hears noises; with none it hears nothing
   field share: shape perception_share = null — how far its fresh sightings and hearings are told, and to whom
   field memory: shape perception_memory = { "forget": 6.0, "slots": 4 } — how long and how much it remembers
-  genres: top_down, shooter
+  genres: top_down, rpg, shooter
   sample: { "sight": { "range": 320, "see": { "any": ["team.player"] } } }
 component pickup: Collected once by the first entity whose hurtbox it meets and whose tags pass its filter, drawn in by a magnet.
   field shape: shape hit_shape — its circle or box, which a collector's hurtbox meets
@@ -402,6 +402,11 @@ component quests: The quests the entity has taken, by `quests` ID: each one's st
   field progress: quest ID → { status, stage } — the value itself: each quest taken, `status` `active`, `done` or `failed` (active by default) and its `stage`; the load checks each
   genres: top_down, rpg
   sample: { "lamplight": { "stage": "light" } }
+component relations: A character's relations: its faction, whose `factions` entry gives its stance toward each other faction, and the opinions it keeps of others.
+  field faction: text = null — its faction's `factions` ID; one no entry defines reads as none
+  field most: u32 (>= 1, <= 64) = 16 — the opinions it keeps at most
+  genres: rpg, shooter
+  sample: { "faction": "watch" }
 component resist: Damage factors by damage tag: a hit part's matching factors multiply its amount, and a factor of 0 is immunity.
   field factors: damage tag → factor in [0, 1000], or { factor, floor } — the value itself: each tag declared, matching a part's type or its dotted descendants; a floor in [0, 1000] is the lowest a factor above 0 goes in a hit, before penetration; a save adds each factor's modifiers and scoped lines
   genres: platformer, top_down, shooter, arpg
@@ -447,7 +452,7 @@ component speed_limit: Caps the entity's speed, the length first, then each axis
   sample: { "speed": 600 }
 component squad: A squad's member: members of one id share a board, its freshest hostile sighting told to each, its morale falling by each death and breaking once under its line.
   field id: text — the squad's name, shared across the World
-  field hostile: tag filter = null — the remembered targets the board tells, by their tags; every target without one
+  field hostile: shape who = null — the remembered targets the board tells, by their tags and, when given, the stance toward them of the member that remembers each; every target without one
   field morale: shape squad_morale = null — how deaths break it; it never breaks without one
   genres: top_down, shooter
   sample: { "id": "a" }
@@ -758,6 +763,7 @@ shape condition: A test of the World: one form, no expressions; a target absent 
   field not: shape condition — the inner fails
   field quest: shape quest_condition — the target's quest has the status, or the stage while active; the load checks both
   field item: shape item_condition — the target holds that many of the base, bag and worn; the load checks the base
+  field stance: shape stance_condition — one side's stance toward the other is one of these; false without both
   sample: { "flag": "door.open" }
 shape conduct_payload: A strike on the use's target that jumps on, one receiver a step, from its last receiver to the nearest live receiver within reach, not yet struck, weaker each jump, each jump sending `Conducted`; an immune or stopping receiver ends it unstruck, or struck with `stop_struck`; each strike a blast's hit, in its context, its preparation run before its crit.
   field damage: f32 (>= 0) — the first strike's damage, a request from the user at the receiver's centre, on a receiver with live health alone
@@ -785,7 +791,7 @@ shape cone_payload: Rays fanned about the use's direction from the user's centre
   field far: f32 (>= 0, <= 1) = 1.0 — the strengths' share at the reach, falling linearly from whole at the user
   sample: { "reach": 380, "half_angle": 14 }
 shape consideration: One input read of a candidate, through a curve or clamped to 0 to 1, for the candidates whose advert's and object's tags pass `with`.
-  field input: `benefit`, `distance`, `schedule`, `available`, `threat`, `cover`, `flank` or `range`, `{ "stat": name }` or `{ "influence": layer }`: what the consideration reads of a candidate — what it reads: `benefit` (the advert's needs by their urgency), `distance` (px to its spot, a curve required), `schedule`, `available` or a stat
+  field input: `benefit`, `distance`, `schedule`, `available`, `threat`, `cover`, `flank` or `range`, `{ "stat": name }`, `{ "influence": layer }` or `{ "stance": [stances] }`: what the consideration reads of a candidate — what it reads: `benefit` (the advert's needs by their urgency), `distance` (px to its spot, a curve required), `schedule`, `available` or a stat
   field curve: curves ID or entry = null — the curve the input goes through; clamped to 0 to 1 without one
   field with: tag filter = null — the candidates it applies to, by the advert's and the object's tags; every one without
   sample: { "input": "benefit" }
@@ -1060,6 +1066,10 @@ shape emit_output: A stimulus sent once to every receiver within a radius of the
   field amount: f32 (> 0) — the stimulus's amount
   field radius: f32 (> 0) — px from the receiver's point to another's surface, or to its point without a body
   sample: { "stimulus": "heat", "amount": 1, "radius": 40 }
+shape faction: A faction: its members' stance toward each faction `stance` names, by ID, and `default` toward the rest; its own members are friendly unless it names itself.
+  field stance: an object of `factions` IDs to `hostile`, `neutral` or `friendly` = {} — its members' stance toward each faction it names
+  field default: one of hostile | neutral | friendly = "neutral" — its members' stance toward a faction it does not name
+  sample: { "stance": { "brigands": "hostile" } }
 shape flag_action: A flag set or cleared.
   field name: text — the flag: dotted, undeclared
   field set: bool = true — set when true, cleared when false
@@ -1119,6 +1129,7 @@ shape influence_contributor: `influence`: along each direction, the `influence` 
   sample: { "layer": "threat" }
 shape influence_layer: An influence layer: each refresh, each source adds `strength` × (1 − distance / `radius`) to each cell within `radius`, the sum stopping at `most`, and a cell keeps the larger of that and its old value halved each `half_life` since.
   field from: tag filter — the index members it is from, by their tags
+  field faction: text = null — the `factions` ID whose members alone it is from, beside `from`; every faction's without one
   field radius: f32 (> 0) = 96.0 — px about a source its influence reaches
   field strength: f32 (> 0) = 1.0 — a source's influence at its centre
   field most: f32 (> 0) = 1.0 — the most a cell holds
@@ -1299,7 +1310,7 @@ shape mind_entry: How a mind chooses: considerations read through curves and com
   field inertia: f32 (>= 0) = 0.1 — added to the current choice's score at a recheck
   field search: f32 (> 0) = 400.0 — world pixels from the holder within which an object's adverts are candidates
   field weight: text = "weight" — the stat a candidate's score is weighted by, read in its context: the advert's tags, the object's and the space's at its spot; 1 without it
-  field hostile: tag filter = null — the remembered targets it holds a threat, by their tags; every target without one
+  field hostile: shape who = null — the remembered targets it holds a threat, by their tags and, when given, its stance toward them; every target without one
   field hold: tag filter = null — the holder's tags that hold it still: no choice, no step, its mover stopped
   field cover: shape mind_cover = null — with a threat, the cover points on its navigator's grid near it, each an advert of one place
   sample: { "considerations": [{ "input": "benefit" }] }
@@ -1326,6 +1337,7 @@ shape nearest: The nearest other entity whose tags pass a filter that names an `
   field any: list of tag = [] — tags it carries at least one of
   field none: list of tag = [] — tags it carries none of
   field range: f32 (> 0) = null — world pixels from the seeker; any distance when left out
+  field stance: one of hostile | neutral | friendly = null — the seeker's stance toward it, or a list of stances, checked per seeker after the tags; any stance when left out
   sample: { "all": ["team.player"] }
 shape noise_action: A noise: how far it carries; walls are not read.
   field radius: f32 (> 0) — world pixels it carries to
@@ -1378,14 +1390,14 @@ shape perception_memory: A perceiver's memory: how long a record lasts and how m
   sample: {}
 shape perception_share: A perceiver's sharing: at each look, its sightings and hearings younger than its interval told to the perceivers within reach whose tags pass; a told record is told on to no one.
   field radius: f32 (> 0) — world pixels within which it tells
-  field with: tag filter — the perceivers it tells, by their tags; the load checks its tags
+  field with: shape who — the perceivers it tells, by their tags and, when given, its stance toward them; the load checks its tags
   sample: { "radius": 320, "with": { "any": ["team.enemy"] } }
 shape perception_sight: A perceiver's sight: its range and cone, how often it looks, its eye, what it looks at, and what hides a target.
   field range: f32 (> 0) — world pixels from its eye it sees to
   field cone: f32 (> 0, <= 360) = 360.0 — the cone's full width in degrees about its facing, else its aim; 360 all round
   field every: f32 (> 0) = 0.2 — seconds of game time between its looks, a crowd's staggered over them
   field eye: [x, y] = [0.0, 0.0] — its eye's offset from its centre, x mirrored facing left
-  field see: tag filter — the entities it looks at, by their tags; the load checks its tags
+  field see: shape who — the entities it looks at, by their tags and, when given, its stance toward them; the load checks its tags
   field hidden_by: tag filter = null — the bodies that hide a target besides static ones, by their tags
   field smoke: tag filter = null — the tile cells that hide a target, by their tags: a material and its statuses' grants
   field dark: shape perception_dark = null — how near a target in the dark must be
@@ -1596,6 +1608,10 @@ shape squad_morale: A squad's morale: `1 − loss × losses`; strictly under `be
   field below: f32 (>= 0, <= 1) — the line strictly under which it breaks
   field effect: effects ID or entry — the effect each living member takes at the break
   sample: { "loss": 0.4, "below": 0.3, "effect": "routed" }
+shape stance_condition: One side's stance toward the other: the subject's toward the other entity, or the other's toward the subject.
+  field is: one of hostile | neutral | friendly — the stance that holds, or a list of stances
+  field from: one of self | other = "self" — whose stance it reads: the subject's toward the other, or the other's toward the subject
+  sample: { "is": "hostile" }
 shape stat_approach: A dynamic stat's exponential approach to a target: `T + (x - T) e^(-k h)` (redo 8.9).
   field target: text — the stat whose value, read in the holder's context, it approaches
   field rate: a number at least 0, or a stat's name — `k`, a world hour
@@ -1767,6 +1783,12 @@ shape weighted_table: Rolls that each draw one entry by weight: a prefab, or not
   field rolls: u32 (>= 1, <= 64) = 1 — the entries one roll of the table draws
   field entries: list of shape weighted_entry — what a draw may give, each by its weight over the total
   sample: { "entries": [] }
+shape who: A tag filter with an optional stance: the other's tags pass `all`, `any` and `none`, then the viewer's stance toward it is one of `stance`'s, when given.
+  field all: list of tag = [] — tags it carries every one of
+  field any: list of tag = [] — tags it carries at least one of
+  field none: list of tag = [] — tags it carries none of
+  field stance: one of hostile | neutral | friendly = null — the viewer's stance toward it, or a list of stances; any stance when left out
+  sample: { "any": ["team.player"], "stance": "hostile" }
 kind abilities: An `ability`: what an entity's `abilities` list owns, a trigger or the `ability` cue action uses.
 kind affixes: An `affix`: a prefix or suffix, its weights by base tag, its tiers of ranges and its lines.
 kind behaviours: A `behaviour`: the steps a mind's choice runs, or a game's state machine in their place.
@@ -1778,7 +1800,8 @@ kind cutscenes: A `cutscene`: steps run in order on the game clock, skipped on C
 kind damage_types: An object of `damage_type` by damage type: each key a declared tag, defined by one entry; a World holds 64.
 kind dialogue: A `conversation`: nodes of lines, choices and branches that a talk walks.
 kind effects: An `effect`: what a cue's `effect` action, a chemistry rule, an ability or an offer applies.
-kind influence: An `influence_layer`: a layer of influence from the index members whose tags pass `from`, over the cells of each placement they stand on.
+kind factions: A `faction`: how its members regard each other faction, one-sided.
+kind influence: An `influence_layer`: a layer of influence from the index members whose tags pass `from`, of `faction` when given, over the cells of each placement they stand on.
 kind interactions: An `interaction`: a chemistry rule from a stimulus to outputs on what receives it.
 kind item_bases: An `item_base`: what every item of it shares, its slot, stack, price, lines, block and use.
 kind loot_tables: A `weighted_table`: what a `roll` cue action draws and spawns.

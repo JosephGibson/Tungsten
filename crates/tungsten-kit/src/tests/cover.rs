@@ -337,7 +337,11 @@ fn threat_reads_the_freshest_hostile_record_by_age() {
     let mind = Mind::new("x");
     let scorer = Scorer::new(&world, holder, &mind, &rule, Vec2::ZERO).unwrap();
     let advert = Advert::new("x", "loiter");
-    let read = scorer.score(&advert, None, true, Vec2::ZERO).unwrap().read[0].unwrap();
+    let read = scorer
+        .score(&advert, Entity::PLACEHOLDER, None, true, Vec2::ZERO)
+        .unwrap()
+        .read[0]
+        .unwrap();
     assert_eq!(read.raw, 1.5, "its age");
     assert!((read.curved - 0.85).abs() < 1e-6, "{}", read.curved);
 }
@@ -352,7 +356,10 @@ fn raw(world: &World, holder: Entity, input: &str, spot: Vec2) -> f64 {
     let centre = crate::motion::drive::centre_of(world, holder).unwrap();
     let scorer = Scorer::new(world, holder, &mind, &rule, centre).unwrap();
     let advert = Advert::new("x", "loiter");
-    scorer.score(&advert, None, true, spot).unwrap().read[0]
+    scorer
+        .score(&advert, Entity::PLACEHOLDER, None, true, spot)
+        .unwrap()
+        .read[0]
         .unwrap()
         .raw
 }

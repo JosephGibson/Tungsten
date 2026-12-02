@@ -197,6 +197,13 @@
 //!   placements its sources stand on, refreshed in the queue's lane and
 //!   decaying between, which a pattern's `influence` contributor reads as
 //!   danger and a mind's `influence` input as a candidate's level.
+//!   Relations (redo 8.14's second plan): [`Relations`], [`FactionTable`],
+//!   [`Stance`], [`stance`], [`hostile`], [`Who`] and [`RelationsPlugin`]:
+//!   a character's faction, whose `factions` entry gives its members'
+//!   stance toward each other faction, one-sided, behind one hostility
+//!   query that sight, sharing, minds' and squads' `hostile`, a `nearest`
+//!   target, conditions, a mind's `stance` input and an influence layer's
+//!   `faction` read; a `Who` is a tag filter with an optional stance.
 //! - **Lifecycle.** [`Lifetime`] and [`LifetimePlugin`]: an entity
 //!   despawned once its time on the game clock has passed. [`hit_stop`],
 //!   [`stopped`], [`HitStops`] and [`HitStopPlugin`]: an entity's own time
@@ -405,6 +412,9 @@ pub use ai::pattern::{
     CrowdCounts, Pattern, PatternPlugin, STEER, SteerDirection, SteerRecord, explain_steer,
 };
 pub use ai::perception::{PERCEIVE, Perception, PerceptionCounts, PerceptionPlugin, Recall, Sense};
+pub use ai::relations::{
+    FactionTable, RELATIONS, Relations, RelationsPlugin, Stance, Who, hostile, stance,
+};
 pub use ai::slots::{Formation, HeldSlot, SlotKind, Slots, Surround, SurroundRing, slot_of};
 pub use ai::smart::{
     Advert, Reservation, Reservations, SMART_OBJECTS, SmartObject, SmartObjectsPlugin,

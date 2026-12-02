@@ -293,3 +293,49 @@ fn the_item_form_counts_the_bag_and_the_worn() {
     assert_eq!(missing.field, "when.all.0.item.id");
     assert!(condition(json!({ "item": { "id": "net", "target": "other" } })).reads_other());
 }
+
+#[test]
+fn the_stance_form_reads_from_either_side() {
+    use crate::ai::relations::tests::{bare_relations, place};
+    use crate::ai::relations::{Relations, Stance};
+    let mut world = World::new();
+    bare_relations(&mut world);
+    let watchman = world.spawn_with((Relations::new("watch"),));
+    let brigand = world.spawn_with((Relations::new("brigands"),));
+    let gone = world.spawn_with((Relations::new("brigands"),));
+    world.despawn(gone);
+    place(&mut world);
+    let mine = condition(json!({ "stance": { "is": "hostile" } }));
+    assert_eq!(mine, Condition::stance(Stance::Hostile));
+    assert!(mine.holds(&world, Some(watchman), Some(brigand)));
+    assert!(
+        !mine.holds(&world, Some(brigand), Some(watchman)),
+        "one-sided"
+    );
+    let theirs = condition(json!({ "stance": { "is": "hostile", "from": "other" } }));
+    assert_eq!(theirs, Condition::stance(Stance::Hostile).for_other());
+    assert!(theirs.holds(&world, Some(brigand), Some(watchman)));
+    assert!(!theirs.holds(&world, Some(watchman), Some(brigand)));
+    let calm = condition(json!({ "stance": { "is": ["neutral", "friendly"], "from": "self" } }));
+    assert_eq!(
+        calm,
+        Condition::stance(Stance::Neutral).or_stance(Stance::Friendly)
+    );
+    assert!(calm.holds(&world, Some(brigand), Some(watchman)));
+    assert!(!calm.holds(&world, Some(watchman), Some(brigand)));
+    for (subject, other) in [
+        (Some(watchman), None),
+        (None, Some(brigand)),
+        (Some(watchman), Some(gone)),
+    ] {
+        assert!(!mine.holds(&world, subject, other), "false without both");
+        assert!(!calm.holds(&world, subject, other), "false without both");
+    }
+    for refused in [
+        json!({ "stance": { "is": [] } }),
+        json!({ "stance": { "is": "hostile", "from": "game" } }),
+        json!({ "stance": { "is": "hostile", "target": "other" } }),
+    ] {
+        assert!(parse(refused.clone()).is_err(), "{refused}");
+    }
+}

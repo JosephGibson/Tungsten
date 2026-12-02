@@ -1,0 +1,6 @@
+{
+  "stance": {
+    "brigands": "hostile",
+    "townsfolk": "friendly"
+  }
+}

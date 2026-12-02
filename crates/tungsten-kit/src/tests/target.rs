@@ -210,3 +210,71 @@ fn the_load_checks_each_tag_naming_its_field() {
     let def: TargetDef = serde_json::from_value(json!({ "point": [1, 2] })).unwrap();
     assert!(def.check(&world, "target").is_ok());
 }
+
+#[test]
+fn nearest_takes_a_stance_per_seeker() {
+    use crate::ai::relations::tests::{bare_relations, place};
+    use crate::ai::relations::{Relations, Stance};
+    let mut world = World::new();
+    bare_relations(&mut world);
+    let watchman = world.spawn_with((Position(Vec2::ZERO), Relations::new("watch")));
+    let brigand = world.spawn_with((Position(Vec2::ZERO), Relations::new("brigands")));
+    let townsman = tagged(&mut world, Vec2::new(10.0, 0.0));
+    let raider = tagged(&mut world, Vec2::new(30.0, 0.0));
+    world.insert(raider, Relations::new("brigands"));
+    place(&mut world);
+    let hostile = Target::nearest(hero_filter()).with_stance(Stance::Hostile);
+    let friendly = Target::nearest(hero_filter()).with_stance(Stance::Friendly);
+    let any = Target::nearest(hero_filter());
+    let lookup = |entity: Entity| world.get::<Position>(entity).map(|at| at.0);
+    // One cache of the filter's matches a run, by either door; the stance
+    // checked per seeker.
+    for by in [false, true] {
+        let mut resolver = Resolver::default();
+        resolver.begin();
+        let mut resolve = |target: &Target, seeker: Entity| {
+            if by {
+                resolver.resolve_by(&world, target, seeker, Vec2::ZERO, &lookup)
+            } else {
+                resolver.resolve(&world, target, seeker, Vec2::ZERO, Measure::Now)
+            }
+            .and_then(|(entity, _)| entity)
+        };
+        assert_eq!(
+            resolve(&hostile, watchman),
+            Some(raider),
+            "past the townsman"
+        );
+        assert_eq!(
+            resolve(&hostile, brigand),
+            None,
+            "the brigands hold none hostile"
+        );
+        assert_eq!(resolve(&friendly, brigand), Some(raider), "its own");
+        assert_eq!(
+            resolve(&any, watchman),
+            Some(townsman),
+            "no stance: the nearest"
+        );
+        assert_eq!(resolve(&any, brigand), Some(townsman));
+    }
+    let parsed: Target = serde_json::from_value(
+        json!({ "nearest": { "all": ["team.player"], "stance": "hostile" } }),
+    )
+    .unwrap();
+    assert_eq!(parsed, hostile);
+    let saved = serde_json::to_value(&friendly).unwrap();
+    assert_eq!(serde_json::from_value::<Target>(saved).unwrap(), friendly);
+    assert!(
+        serde_json::from_value::<Target>(
+            json!({ "nearest": { "all": ["team.player"], "stance": [] } })
+        )
+        .is_err()
+    );
+}
+
+#[test]
+#[should_panic(expected = "only a `nearest` target has a stance")]
+fn a_stance_on_a_point_panics() {
+    let _ = Target::point(Vec2::ZERO).with_stance(crate::ai::relations::Stance::Hostile);
+}

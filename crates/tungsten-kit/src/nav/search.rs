@@ -653,4 +653,4 @@ fn segment_meets(a: Vec2, b: Vec2, min: Vec2, max: Vec2) -> bool {
 
 #[cfg(test)]
 #[path = "../tests/nav_search.rs"]
-mod tests;
+pub(crate) mod tests;

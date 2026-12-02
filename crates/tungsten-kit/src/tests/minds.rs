@@ -513,7 +513,10 @@ fn the_schedule_reads_one_for_its_activity_and_the_blocks_factor_else() {
     let plain = Advert::new("sit", "loiter");
     let read = |world: &World, mind: &Mind, advert: &Advert| {
         with_scorer(world, tobin, mind, &rule, |scorer| {
-            scorer.score(advert, None, true, Vec2::ZERO).unwrap().read[0]
+            scorer
+                .score(advert, Entity::PLACEHOLDER, None, true, Vec2::ZERO)
+                .unwrap()
+                .read[0]
                 .unwrap()
                 .raw
         })
@@ -1076,4 +1079,69 @@ fn an_influence_input_reads_the_layers_level_at_each_spot() {
     assert_eq!(chosen.object(), Some(clear));
     assert!(close(chosen.score(), 1.0), "{}", chosen.score());
     assert_eq!(reserved(&world, near, "sit"), 0);
+}
+
+#[test]
+fn hostile_and_the_stance_input_take_a_stance() {
+    use crate::ai::perception::{Perception, Sense};
+    use crate::ai::relations::Relations;
+    let (mut world, mut schedule) = rig();
+    crate::ai::relations::tests::add_relations(&mut world, &mut schedule);
+    let watchman = world.spawn_with((
+        Position(Vec2::ZERO),
+        Relations::new("watch"),
+        Perception::new().with_memory(10.0, 4),
+    ));
+    let brigand = world.spawn_with((
+        Position(Vec2::new(40.0, 0.0)),
+        Tags::new(["team.player"]),
+        Relations::new("brigands"),
+    ));
+    let townsman = world.spawn_with((Position(Vec2::new(20.0, 0.0)), Tags::new(["team.player"])));
+    step(&mut world, &mut schedule);
+    // The brigand seen a while ago, the townsman just now.
+    let perception = world.get_mut::<Perception>(watchman).unwrap();
+    perception.remember(Some(brigand), Vec2::new(40.0, 0.0), Sense::Seen, 0.5);
+    perception.remember(Some(townsman), Vec2::new(20.0, 0.0), Sense::Seen, 0.0);
+    let by_tags = entry(json!({
+        "considerations": [{ "input": "threat", "curve": "falloff" }],
+        "hostile": { "any": ["team.player"] }
+    }));
+    let by_stance = entry(json!({
+        "considerations": [{ "input": "threat", "curve": "falloff" }],
+        "hostile": { "any": ["team.player"], "stance": "hostile" }
+    }));
+    let threat = |entry: &MindEntry| threat_of(&world, watchman, entry).map(|threat| threat.target);
+    assert_eq!(
+        threat(&by_tags),
+        Some(Some(townsman)),
+        "the freshest its tags pass"
+    );
+    assert_eq!(
+        threat(&by_stance),
+        Some(Some(brigand)),
+        "the freshest it holds hostile"
+    );
+    // The input: 1 when the holder's stance toward the candidate's object
+    // is listed, else 0.
+    let hostile = entry(json!({ "considerations": [{ "input": { "stance": ["hostile"] } }] }));
+    let either = entry(json!({
+        "considerations": [{ "input": { "stance": ["neutral", "hostile"] } }]
+    }));
+    let advert = Advert::new("arrest", "loiter");
+    let mind = Mind::new("x");
+    let read = |entry: &MindEntry, object: Entity| {
+        with_scorer(&world, watchman, &mind, entry, |scorer| {
+            scorer
+                .score(&advert, object, None, true, Vec2::ZERO)
+                .unwrap()
+                .read[0]
+                .unwrap()
+                .raw
+        })
+    };
+    assert!(close(read(&hostile, brigand), 1.0));
+    assert!(close(read(&hostile, townsman), 0.0), "neutral");
+    assert!(close(read(&either, townsman), 1.0));
+    assert!(close(read(&hostile, watchman), 0.0), "itself, friendly");
 }

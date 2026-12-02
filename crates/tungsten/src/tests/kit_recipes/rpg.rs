@@ -2381,3 +2381,54 @@ fn villagers_queue_through_a_gate_one_behind_another() {
         eprintln!("dt {dt}: crossed at {times:?}, least box gap {least}");
     }
 }
+
+/// 8.14's second plan, factions: the watchman's mind holds hostile by
+/// stance, so a townsman in sight gives it no threat and it stays idle,
+/// and a brigand does, so it takes the ward gate's post; the gate, of the
+/// watch, offers its use to a friendly user alone, the watchman and not the
+/// brigand.
+#[test]
+fn the_watch_holds_brigands_hostile() {
+    use crate::kit::{Perception, Stance, stance};
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let watchman = spawn(&mut harness, "watchman", [100.0, 100.0]);
+        let gate = spawn(&mut harness, "ward_gate", [140.0, 100.0]);
+        let townsman = spawn(&mut harness, "townsman", [200.0, 100.0]);
+        harness.step(frames_for(2.0, dt));
+        let world = harness.world();
+        assert!(
+            world.get::<Perception>(watchman).unwrap().sees(townsman),
+            "dt {dt}"
+        );
+        assert_eq!(
+            stance(world, watchman, townsman),
+            Stance::Friendly,
+            "dt {dt}"
+        );
+        assert_eq!(
+            world.get::<Mind>(watchman).unwrap().behaviour(),
+            None,
+            "dt {dt}: no threat"
+        );
+        let brigand = spawn(&mut harness, "brigand", [220.0, 140.0]);
+        harness.step(frames_for(2.0, dt));
+        let world = harness.world();
+        assert_eq!(stance(world, watchman, brigand), Stance::Hostile, "dt {dt}");
+        let mind = world.get::<Mind>(watchman).unwrap();
+        assert_eq!(
+            (mind.behaviour(), mind.object()),
+            (Some("rest"), Some(gate)),
+            "dt {dt}: the brigand is its threat"
+        );
+
+        // The gate's `when`: its stance toward the user is friendly.
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let gate = spawn(&mut harness, "ward_gate", [100.0, 100.0]);
+        let watchman = spawn(&mut harness, "watchman", [80.0, 100.0]);
+        let brigand = spawn(&mut harness, "brigand", [120.0, 100.0]);
+        harness.step(1);
+        assert_eq!(focus_of(&harness, watchman), Some(gate), "dt {dt}");
+        assert_eq!(focus_of(&harness, brigand), None, "dt {dt}: held hostile");
+    }
+}

@@ -1,0 +1,21 @@
+{
+  "tag": "townsman",
+  "components": {
+    "rigid_body": {
+      "kind": "kinematic",
+      "shape": {
+        "kind": "aabb",
+        "half_extents": [
+          6,
+          6
+        ]
+      }
+    },
+    "tags": [
+      "villager"
+    ],
+    "relations": {
+      "faction": "townsfolk"
+    }
+  }
+}

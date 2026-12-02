@@ -11,7 +11,6 @@ use tungsten_core::{Entity, World};
 use super::mind::MindEntry;
 use super::perception::Perception;
 use super::smart::Advert;
-use crate::foundation::tags::Tags;
 use crate::motion::drive::centre_of;
 use crate::nav::grid::{Grid, NavGrids, Sight, footprint};
 use crate::nav::navigator::{body_size, mover_filter};
@@ -31,8 +30,8 @@ pub(crate) struct Threat {
 }
 
 /// `holder`'s threat: the freshest record of its perception's memory whose
-/// target lives and passes its entry's `hostile`; a noise with no living
-/// source counts none.
+/// target lives and passes its entry's `hostile`, by the target's tags and
+/// `holder`'s stance toward it; a noise with no living source counts none.
 pub(crate) fn threat_of(world: &World, holder: Entity, entry: &MindEntry) -> Option<Threat> {
     let perception = world.get::<Perception>(holder)?;
     perception
@@ -44,7 +43,7 @@ pub(crate) fn threat_of(world: &World, holder: Entity, entry: &MindEntry) -> Opt
                     && entry
                         .hostile
                         .as_ref()
-                        .is_none_or(|hostile| hostile.matches(world.get::<Tags>(target)))
+                        .is_none_or(|hostile| hostile.matches(world, holder, target))
             })
         })
         .min_by(|a, b| a.age().total_cmp(&b.age()))

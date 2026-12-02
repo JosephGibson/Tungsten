@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use tungsten_core::physics::Position;
 use tungsten_core::{Entity, MissingAsset, Transform, World};
 
+use crate::ai::relations::{STANCE_NAMES, Stance, Stances, no_stance, summary_of};
 use crate::foundation::describe::{
     Bound, ComponentDescription, FieldDescription, FieldType, describe_shape, round_trip,
 };
@@ -36,7 +37,9 @@ const NEAREST_SHAPE: &str = "nearest";
 ///
 /// Data form, exactly one of `{ "source": {} }`,
 /// `{ "nearest": { "all": ["team.player"], "range": 320 } }` (with `any`
-/// and `none` as a [`TagFilter`] takes them) and `{ "point": [640, 360] }`;
+/// and `none` as a [`TagFilter`] takes them, and `stance`, a name or a
+/// list, for the seeker's [`stance`](crate::stance) toward a candidate,
+/// checked per seeker after its tags) and `{ "point": [640, 360] }`;
 /// a scene's load checks each tag it names. There is no form for one
 /// entity, since an entity ID is not data: a game that targets one entity
 /// tags it, or sets the seeker's `Source`.
@@ -66,13 +69,16 @@ pub struct Target {
     kind: Kind,
 }
 
-/// The three forms.
+/// The three forms. A `nearest`'s range is infinite without a bound, and
+/// its stance sits in the byte that folding the range's option spares, so
+/// the form keeps its size (redo 8.14's second plan).
 #[derive(Debug, Clone, PartialEq)]
 enum Kind {
     Source,
     Nearest {
         filter: TagFilter,
-        range: Option<f32>,
+        range: f32,
+        stance: Stances,
     },
     Point(Vec2),
 }
@@ -102,7 +108,8 @@ impl Target {
         Self {
             kind: Kind::Nearest {
                 filter,
-                range: None,
+                range: f32::INFINITY,
+                stance: Stances::ANY,
             },
         }
     }
@@ -122,9 +129,30 @@ impl Target {
             "Target::with_range: range must be finite and > 0 (got {range})"
         );
         match &mut self.kind {
-            Kind::Nearest { range: within, .. } => *within = Some(range),
+            Kind::Nearest { range: within, .. } => *within = range,
             Kind::Source | Kind::Point(_) => {
                 panic!("Target::with_range: only a `nearest` target has a range")
+            }
+        }
+        self
+    }
+
+    /// The `nearest` target, taking only entities the seeker stands at
+    /// `stance` toward (redo 8.14's second plan), or at a stance added
+    /// before, checked per seeker after the tags.
+    ///
+    /// # Panics
+    ///
+    /// When the target is not a `nearest` one.
+    #[must_use]
+    #[track_caller]
+    pub fn with_stance(mut self, stance: Stance) -> Self {
+        match &mut self.kind {
+            Kind::Nearest {
+                stance: stances, ..
+            } => *stances = stances.with(stance),
+            Kind::Source | Kind::Point(_) => {
+                panic!("Target::with_stance: only a `nearest` target has a stance")
             }
         }
         self
@@ -151,10 +179,18 @@ impl Target {
     pub(crate) fn summary(&self) -> String {
         match &self.kind {
             Kind::Source => "source".to_string(),
-            Kind::Nearest { filter, range } => match range {
-                Some(range) => format!("nearest {} within {range}", filter.summary()),
-                None => format!("nearest {}", filter.summary()),
-            },
+            Kind::Nearest {
+                filter,
+                range,
+                stance,
+            } => {
+                let who = summary_of(filter, *stance);
+                if range.is_finite() {
+                    format!("nearest {who} within {range}")
+                } else {
+                    format!("nearest {who}")
+                }
+            }
             Kind::Point(point) => format!("point ({:.2}, {:.2})", point.x, point.y),
         }
     }
@@ -205,14 +241,19 @@ impl Resolver {
         let entity = match &target.kind {
             Kind::Point(point) => return Some((None, *point)),
             Kind::Source => world.get::<Source>(seeker)?.entity(),
-            Kind::Nearest { filter, range } => {
-                let limit = range.map_or(f32::INFINITY, |range| range * range);
+            Kind::Nearest {
+                filter,
+                range,
+                stance,
+            } => {
+                let (limit, stance) = (range * range, *stance);
                 let mut nearest: Option<(Entity, f32)> = None;
                 for &(entity, at) in self.matches(world, filter) {
                     let distance = at.distance_squared(from);
                     if entity != seeker
                         && distance <= limit
                         && nearest.is_none_or(|(_, best)| distance < best)
+                        && stance.passes(world, seeker, entity)
                     {
                         nearest = Some((entity, distance));
                     }
@@ -242,14 +283,19 @@ impl Resolver {
         let entity = match &target.kind {
             Kind::Point(point) => return Some((None, *point)),
             Kind::Source => world.get::<Source>(seeker)?.entity(),
-            Kind::Nearest { filter, range } => {
-                let limit = range.map_or(f32::INFINITY, |range| range * range);
+            Kind::Nearest {
+                filter,
+                range,
+                stance,
+            } => {
+                let (limit, stance) = (range * range, *stance);
                 let mut nearest: Option<(Entity, f32)> = None;
                 for &(entity, at) in self.matches_by(world, filter, lookup) {
                     let distance = at.distance_squared(from);
                     if entity != seeker
                         && distance <= limit
                         && nearest.is_none_or(|(_, best)| distance < best)
+                        && stance.passes(world, seeker, entity)
                     {
                         nearest = Some((entity, distance));
                     }
@@ -411,7 +457,8 @@ impl From<TargetDef> for Target {
                     .all(nearest.all)
                     .any(nearest.any)
                     .none(nearest.none),
-                range: nearest.range,
+                range: nearest.range.unwrap_or(f32::INFINITY),
+                stance: nearest.stance.unwrap_or(Stances::ANY),
             },
             (None, None, Some(point)) => Kind::Point(point),
             (None, None, None) => unreachable!("checked at deserialization"),
@@ -433,6 +480,8 @@ struct NearestFields {
     none: Vec<String>,
     #[serde(default)]
     range: Option<f32>,
+    #[serde(default)]
+    stance: Option<Stances>,
 }
 
 /// `target.nearest`, checked: tag names, an `all` or an `any` tag, and a
@@ -444,6 +493,8 @@ struct NearestDef {
     any: Vec<String>,
     none: Vec<String>,
     range: Option<f32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    stance: Option<Stances>,
 }
 
 impl TryFrom<NearestFields> for NearestDef {
@@ -476,6 +527,7 @@ impl TryFrom<NearestFields> for NearestDef {
             any: fields.any,
             none: fields.none,
             range: fields.range,
+            stance: fields.stance,
         })
     }
 }
@@ -498,6 +550,8 @@ struct NearestData {
     filter: TagFilter,
     #[serde(skip_serializing_if = "Option::is_none")]
     range: Option<f32>,
+    #[serde(skip_serializing_if = "no_stance")]
+    stance: Stances,
 }
 
 impl From<Target> for TargetData {
@@ -509,7 +563,17 @@ impl From<Target> for TargetData {
         };
         match target.kind {
             Kind::Source => data.source = Some(Empty {}),
-            Kind::Nearest { filter, range } => data.nearest = Some(NearestData { filter, range }),
+            Kind::Nearest {
+                filter,
+                range,
+                stance,
+            } => {
+                data.nearest = Some(NearestData {
+                    filter,
+                    range: range.is_finite().then_some(range),
+                    stance,
+                });
+            }
             Kind::Point(point) => data.point = Some(point),
         }
         data
@@ -565,6 +629,14 @@ pub(crate) fn describe_target(world: &mut World) {
                     max: Bound::Open,
                 },
                 "world pixels from the seeker; any distance when left out",
+            )
+            .default("null"),
+        )
+        .field(
+            FieldDescription::new(
+                "stance",
+                FieldType::Enum(STANCE_NAMES),
+                "the seeker's stance toward it, or a list of stances, checked per seeker after the tags; any stance when left out",
             )
             .default("null"),
         )

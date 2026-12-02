@@ -422,8 +422,8 @@ fn registered(world: &World) -> BTreeSet<&'static str> {
     use tungsten::kit::{
         Aim, Cooldown, Counters, Delivery, Facing, Flags, Follow, GroundItem, Hurtbox,
         ImpactDamage, Inventory, Knockback, Level, Lifetime, LinearMotion, Navigator, Orbit,
-        Pickup, PlatformerController, Projectile, Quests, Resist, Source, Spawner, Steering,
-        TopDownMover, Walker,
+        Pickup, PlatformerController, Projectile, Quests, Relations, Resist, Source, Spawner,
+        Steering, TopDownMover, Walker,
     };
     let registry = world.resource::<SaveRegistry>();
     let (mut types, mut names) = registered!(registry;
@@ -431,7 +431,7 @@ fn registered(world: &World) -> BTreeSet<&'static str> {
         Abilities, Aim, ContactDamage, Cooldown, Counters, Delivery, Effects, Facing, Flags,
         Follow, GroundItem, Health, Hitbox, Hurtbox, ImpactDamage, Inventory, Knockback, Level, Lifetime,
         LinearMotion, Navigator, Orbit,
-        Oscillator, PathFollower, Pickup, PlatformerController, Projectile, Quests, Resist, Shield,
+        Oscillator, PathFollower, Pickup, PlatformerController, Projectile, Quests, Relations, Resist, Shield,
         Source, Spawner, Stats, Steering, Tags, TopDownMover, Walker, Tomes, Geyser, Lava,
         Spellbook, Lantern, Bullet, Reload, Enemy, Brain, Sight, StateMachine<EnemyState>,
         StateMachine<GeyserPhase>, Displaced, Orb, Holding, BlackHole, IronScrap, MapProp, Plank,

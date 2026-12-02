@@ -1,0 +1,48 @@
+{
+  "tag": "watchman",
+  "components": {
+    "rigid_body": {
+      "kind": "kinematic",
+      "shape": {
+        "kind": "aabb",
+        "half_extents": [
+          6,
+          6
+        ]
+      }
+    },
+    "tags": [
+      "villager"
+    ],
+    "top_down_mover": {
+      "speed": 80
+    },
+    "navigator": {
+      "goals": [
+        {
+          "place": "lane.post"
+        }
+      ],
+      "on": false
+    },
+    "interactor": {
+      "reach": 40
+    },
+    "relations": {
+      "faction": "watch"
+    },
+    "perception": {
+      "sight": {
+        "range": 240,
+        "see": {
+          "any": [
+            "villager"
+          ]
+        }
+      }
+    },
+    "mind": {
+      "mind": "watchman"
+    }
+  }
+}

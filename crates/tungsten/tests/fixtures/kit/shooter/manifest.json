@@ -212,6 +212,15 @@
     },
     "wary_trooper": {
       "path": "prefabs/wary_trooper.json"
+    },
+    "picket": {
+      "path": "prefabs/picket.json"
+    },
+    "blue_runner": {
+      "path": "prefabs/blue_runner.json"
+    },
+    "red_runner": {
+      "path": "prefabs/red_runner.json"
     }
   },
   "data": {
@@ -367,6 +376,14 @@
       },
       "fall_back": {
         "path": "data/behaviours/fall_back.json"
+      }
+    },
+    "factions": {
+      "blue": {
+        "path": "data/factions/blue.json"
+      },
+      "red": {
+        "path": "data/factions/red.json"
       }
     }
   },

@@ -6,6 +6,7 @@ use crate::ai::influence::InfluencePlugin;
 use crate::ai::mind::MindPlugin;
 use crate::ai::pattern::PatternPlugin;
 use crate::ai::perception::PerceptionPlugin;
+use crate::ai::relations::RelationsPlugin;
 use crate::ai::smart::SmartObjectsPlugin;
 use crate::ai::squad::SquadPlugin;
 use crate::chemistry::ChemistryPlugin;
@@ -107,8 +108,8 @@ impl KitPlugins {
     /// effects, looks by tags, health bars, particle bursts, chemistry,
     /// abilities, levels, caps, the interactor, the dialogue kinds, barks,
     /// quests, the item kinds, shops, cutscenes, navigation, the walker,
-    /// perception, smart objects, minds, squads, patterns, influence and the
-    /// debug drawing, in that order.
+    /// perception, smart objects, minds, squads, patterns, influence,
+    /// relations and the debug drawing, in that order.
     #[must_use]
     pub fn set() -> PluginSet {
         PluginSet::new()
@@ -175,6 +176,7 @@ impl KitPlugins {
             .with(SquadPlugin)
             .with(PatternPlugin)
             .with(InfluencePlugin)
+            .with(RelationsPlugin)
             .with(KitDebugPlugin)
     }
 }

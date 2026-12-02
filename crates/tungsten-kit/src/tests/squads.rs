@@ -318,7 +318,10 @@ fn flank_reads_the_squads_centre() {
     let scorer = Scorer::new(&world, left, &mind, &rule, Vec2::ZERO).unwrap();
     let advert = Advert::new("x", "loiter");
     let read = |spot: Vec2| {
-        scorer.score(&advert, None, true, spot).unwrap().read[0]
+        scorer
+            .score(&advert, Entity::PLACEHOLDER, None, true, spot)
+            .unwrap()
+            .read[0]
             .unwrap()
             .raw
     };
@@ -411,4 +414,63 @@ fn a_restore_into_the_same_world_drops_the_broken_board() {
         (false, 0, 1.0)
     );
     assert_eq!(whole.members(), [squad[3]]);
+}
+
+#[test]
+fn a_board_holds_hostile_by_each_members_stance() {
+    use crate::ai::relations::Relations;
+    let (mut world, mut schedule) = squads_rig();
+    crate::ai::relations::tests::add_relations(&mut world, &mut schedule);
+    // Squad `a` holds hostile by stance, `b` by tags alone; each has a
+    // watchman and a brigand.
+    let by_stance =
+        json!({ "id": "a", "hostile": { "any": ["team.player"], "stance": "hostile" } });
+    let by_tags = json!({ "id": "b", "hostile": { "any": ["team.player"] } });
+    let members: Vec<Entity> = [
+        (by_stance.clone(), "watch"),
+        (by_stance, "brigands"),
+        (by_tags.clone(), "watch"),
+        (by_tags, "brigands"),
+    ]
+    .into_iter()
+    .enumerate()
+    .map(|(at, (value, faction))| {
+        let entity = member(&mut world, Vec2::new(at as f32 * 100.0, 0.0), value);
+        world.insert(entity, Relations::new(faction));
+        entity
+    })
+    .collect();
+    let raider = foe(&mut world, Vec2::new(-50.0, 0.0));
+    world.insert(raider, Relations::new("brigands"));
+    let townsman = foe(&mut world, Vec2::new(-80.0, 0.0));
+    step(&mut world, &mut schedule);
+    // Each watchman saw the raider long ago and the townsman just now; each
+    // brigand, the raider a while ago.
+    for pair in members.chunks(2) {
+        let perception = world.get_mut::<Perception>(pair[0]).unwrap();
+        perception.remember(Some(raider), Vec2::new(-50.0, 0.0), Sense::Seen, 2.0);
+        perception.remember(Some(townsman), Vec2::new(-80.0, 0.0), Sense::Seen, 0.1);
+        world.get_mut::<Perception>(pair[1]).unwrap().remember(
+            Some(raider),
+            Vec2::new(-60.0, 0.0),
+            Sense::Seen,
+            0.5,
+        );
+    }
+    step(&mut world, &mut schedule);
+    let threat = |id: &str| {
+        board(&world, id)
+            .threat()
+            .map(|threat| (threat.target(), threat.point()))
+    };
+    assert_eq!(
+        threat("a"),
+        Some((Some(raider), Vec2::new(-50.0, 0.0))),
+        "the watchman's: its brigand holds the raider friendly, it the townsman neutral"
+    );
+    assert_eq!(
+        threat("b"),
+        Some((Some(townsman), Vec2::new(-80.0, 0.0))),
+        "by tags alone, the freshest"
+    );
 }

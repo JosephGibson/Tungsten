@@ -194,6 +194,18 @@
     },
     "queuer": {
       "path": "prefabs/queuer.json"
+    },
+    "watchman": {
+      "path": "prefabs/watchman.json"
+    },
+    "brigand": {
+      "path": "prefabs/brigand.json"
+    },
+    "townsman": {
+      "path": "prefabs/townsman.json"
+    },
+    "ward_gate": {
+      "path": "prefabs/ward_gate.json"
     }
   },
   "data": {
@@ -398,6 +410,9 @@
       },
       "ambler": {
         "path": "data/minds/ambler.json"
+      },
+      "watchman": {
+        "path": "data/minds/watchman.json"
       }
     },
     "behaviours": {
@@ -409,6 +424,17 @@
       },
       "amble": {
         "path": "data/behaviours/amble.json"
+      }
+    },
+    "factions": {
+      "townsfolk": {
+        "path": "data/factions/townsfolk.json"
+      },
+      "watch": {
+        "path": "data/factions/watch.json"
+      },
+      "brigands": {
+        "path": "data/factions/brigands.json"
       }
     }
   },

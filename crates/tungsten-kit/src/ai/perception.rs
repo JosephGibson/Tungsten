@@ -16,10 +16,11 @@ use tungsten_core::{
 use super::detail::{AiBudget, AiQueue, AiWork, order_lane, slowed};
 use super::neighbours::{HEARER, Neighbours, PERCEIVER, ensure_crowd};
 use super::noise::{Noise, Noises};
+use super::relations::{Stance, Stances, WHO_SHAPE, Who, describe_who};
 use crate::TIME_EPSILON;
 use crate::chemistry::tiles::status_on;
 use crate::foundation::describe::{
-    Bound, ComponentDescription, FieldDescription, FieldType, SHOOTER, TOP_DOWN, describe,
+    Bound, ComponentDescription, FieldDescription, FieldType, RPG, SHOOTER, TOP_DOWN, describe,
     describe_shape, round_trip,
 };
 use crate::foundation::inspect::{point, register_rows};
@@ -146,11 +147,13 @@ struct HearingRules {
 }
 
 /// Sharing's rules: how far its fresh sightings and hearings carry, and to
-/// whom.
+/// whom: by their tags and, when given, its stance toward them (redo 8.14's
+/// second plan), the stance in the byte the radius leaves spare.
 #[derive(Debug, Clone, PartialEq)]
 struct ShareRules {
     radius: f32,
     with: TagFilter,
+    stance: Stances,
 }
 
 /// Memory's rules: the seconds a record lasts and the records it keeps.
@@ -207,6 +210,9 @@ pub struct Perception {
     hearing: Option<HearingRules>,
     share: Option<ShareRules>,
     memory: MemoryRules,
+    /// Its sight's stance beside `see` (redo 8.14's second plan): kept here,
+    /// in a byte the component leaves spare, so the stance costs no room.
+    see_stance: Stances,
     /// What it remembers, oldest first.
     records: Vec<Recall>,
     /// The targets its last look saw.
@@ -234,6 +240,7 @@ impl Perception {
             hearing: None,
             share: None,
             memory: MemoryRules::default(),
+            see_stance: Stances::ANY,
             records: Vec::new(),
             saw: Vec::new(),
             next_look: None,
@@ -243,7 +250,7 @@ impl Perception {
     }
 
     /// The perception seeing what passes `see` within `range` px, all
-    /// round, a look every 0.2 s, from its centre.
+    /// round, a look every 0.2 s, from its centre, at any stance.
     ///
     /// # Panics
     ///
@@ -265,6 +272,7 @@ impl Perception {
             smoke: None,
             dark: None,
         });
+        self.see_stance = Stances::ANY;
         self
     }
 
@@ -389,7 +397,45 @@ impl Perception {
             radius.is_finite() && radius > 0.0,
             "Perception::with_share: radius must be finite and > 0 (got {radius})"
         );
-        self.share = Some(ShareRules { radius, with });
+        self.share = Some(ShareRules {
+            radius,
+            with,
+            stance: Stances::ANY,
+        });
+        self
+    }
+
+    /// Its sight seeing, beside `see`'s tags, only what it stands at
+    /// `stance` toward (redo 8.14's second plan), or at a stance added
+    /// before.
+    ///
+    /// # Panics
+    ///
+    /// With no sight.
+    #[must_use]
+    #[track_caller]
+    pub fn with_sight_stance(mut self, stance: Stance) -> Self {
+        assert!(
+            self.sight.is_some(),
+            "Perception::with_sight_stance: it has no sight"
+        );
+        self.see_stance = self.see_stance.with(stance);
+        self
+    }
+
+    /// Its sharing telling, beside `with`'s tags, only those it stands at
+    /// `stance` toward, or at a stance added before.
+    ///
+    /// # Panics
+    ///
+    /// With no sharing.
+    #[must_use]
+    #[track_caller]
+    pub fn with_share_stance(mut self, stance: Stance) -> Self {
+        let Some(share) = self.share.as_mut() else {
+            panic!("Perception::with_share_stance: it has no sharing");
+        };
+        share.stance = share.stance.with(stance);
         self
     }
 
@@ -566,7 +612,7 @@ fn whole() -> f32 {
 struct ShareDef {
     #[serde(deserialize_with = "positive")]
     radius: f32,
-    with: TagFilter,
+    with: Who,
 }
 
 /// `perception.sight` as a scene writes it.
@@ -581,7 +627,7 @@ struct SightDef {
     every: f32,
     #[serde(default, with = "finite_vec2")]
     eye: Vec2,
-    see: TagFilter,
+    see: Who,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     hidden_by: Option<TagFilter>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -652,23 +698,31 @@ fn slots_field<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<u32,
 impl From<PerceptionDef> for Perception {
     fn from(def: PerceptionDef) -> Self {
         let mut perception = Perception::new();
-        perception.sight = def.sight.map(|sight| SightRules {
-            range: sight.range,
-            cone: sight.cone,
-            every: sight.every,
-            eye: sight.eye,
-            see: sight.see,
-            hidden_by: sight.hidden_by,
-            smoke: sight.smoke,
-            dark: sight.dark,
+        perception.sight = def.sight.map(|sight| {
+            let (see, stance) = sight.see.into_parts();
+            perception.see_stance = stance;
+            SightRules {
+                range: sight.range,
+                cone: sight.cone,
+                every: sight.every,
+                eye: sight.eye,
+                see,
+                hidden_by: sight.hidden_by,
+                smoke: sight.smoke,
+                dark: sight.dark,
+            }
         });
         perception.hearing = def.hearing.map(|hearing| HearingRules {
             hear: hearing.hear,
             scale: hearing.scale,
         });
-        perception.share = def.share.map(|share| ShareRules {
-            radius: share.radius,
-            with: share.with,
+        perception.share = def.share.map(|share| {
+            let (with, stance) = share.with.into_parts();
+            ShareRules {
+                radius: share.radius,
+                with,
+                stance,
+            }
         });
         perception.memory = MemoryRules {
             forget: def.memory.forget,
@@ -742,6 +796,7 @@ impl Plugin for PerceptionPlugin {
 
 /// The component's and its shapes' descriptions.
 fn describe_perception(world: &mut World) {
+    describe_who(world);
     let number = |name: &'static str, min: Bound, max: Bound, what: &'static str| {
         FieldDescription::new(name, FieldType::F32 { min, max }, what)
     };
@@ -784,6 +839,7 @@ fn describe_perception(world: &mut World) {
             .default(r#"{ "forget": 6.0, "slots": 4 }"#),
         )
         .genre(TOP_DOWN)
+        .genre(RPG)
         .genre(SHOOTER)
         .sample(r#"{ "sight": { "range": 320, "see": { "any": ["team.player"] } } }"#)
         .roundtrip(round_trip::<PerceptionDef>),
@@ -828,8 +884,8 @@ fn describe_perception(world: &mut World) {
         )
         .field(FieldDescription::new(
             "see",
-            FieldType::Filter,
-            "the entities it looks at, by their tags; the load checks its tags",
+            FieldType::Shape(WHO_SHAPE),
+            "the entities it looks at, by their tags and, when given, its stance toward them; the load checks its tags",
         ))
         .field(
             FieldDescription::new(
@@ -919,8 +975,8 @@ fn describe_perception(world: &mut World) {
         ))
         .field(FieldDescription::new(
             "with",
-            FieldType::Filter,
-            "the perceivers it tells, by their tags; the load checks its tags",
+            FieldType::Shape(WHO_SHAPE),
+            "the perceivers it tells, by their tags and, when given, its stance toward them; the load checks its tags",
         ))
         .sample(r#"{ "radius": 320, "with": { "any": ["team.enemy"] } }"#)
         .roundtrip(round_trip::<ShareDef>),
@@ -1207,9 +1263,9 @@ impl Runner {
     /// One look: each candidate seen recorded, `spotted` pushed for each its
     /// last look did not see.
     fn look(&mut self, world: &mut World, entity: Entity) {
-        let Some(sight) = world
+        let Some((sight, see_stance)) = world
             .get::<Perception>(entity)
-            .and_then(|perception| perception.sight.as_ref())
+            .and_then(|perception| Some((perception.sight.as_ref()?, perception.see_stance)))
         else {
             return;
         };
@@ -1247,6 +1303,9 @@ impl Runner {
                 && distance > 0.0
                 && axis.angle_to(to).abs() > half_cone
             {
+                continue;
+            }
+            if !see_stance.passes(world, entity, target) {
                 continue;
             }
             if distance > 0.0 {
@@ -1401,6 +1460,7 @@ impl Runner {
             if member.flags & PERCEIVER != 0
                 && member.entity != entity
                 && share.with.matches(world.get::<Tags>(member.entity))
+                && share.stance.passes(world, entity, member.entity)
             {
                 self.listeners.push(member.entity);
             }

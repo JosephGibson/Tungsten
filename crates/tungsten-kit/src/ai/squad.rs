@@ -17,6 +17,9 @@ use tungsten_core::{
 
 use super::mind::rethink;
 use super::perception::{PERCEIVE, Perception, Sense};
+#[cfg(test)]
+use super::relations::TagsOnly;
+use super::relations::{Stances, WHO_SHAPE, Who, describe_who};
 use crate::damage::effects::{Effect, EffectRequest};
 use crate::damage::health::{Damaged, Health};
 use crate::foundation::describe::{
@@ -110,7 +113,7 @@ impl From<Morale> for MoraleFields {
 #[serde(deny_unknown_fields, try_from = "SquadFields", into = "SquadFields")]
 pub struct Squad {
     id: String,
-    hostile: Option<TagFilter>,
+    hostile: Option<Who>,
     morale: Option<Morale>,
 }
 
@@ -119,7 +122,7 @@ pub struct Squad {
 struct SquadFields {
     id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    hostile: Option<TagFilter>,
+    hostile: Option<Who>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     morale: Option<Morale>,
 }
@@ -165,7 +168,7 @@ impl Inspectable for Squad {
                 "hostile",
                 self.hostile
                     .as_ref()
-                    .map_or_else(|| "every target".to_owned(), TagFilter::summary),
+                    .map_or_else(|| "every target".to_owned(), Who::summary),
             ),
             (
                 "morale",
@@ -231,8 +234,10 @@ pub struct SquadBoard {
     broken: bool,
     threat: Option<SquadThreat>,
     centre: Vec2,
-    /// Its first member's settings.
+    /// Its first member's settings: the filter, and the stance in a byte
+    /// the board leaves spare (redo 8.14's second plan).
     hostile: Option<TagFilter>,
+    hostile_stance: Stances,
     rule: Option<Morale>,
     /// Seen at this pass.
     seen: bool,
@@ -318,6 +323,69 @@ fn drop_boards(world: &mut World) {
 }
 
 /// The system's state between steps.
+/// `board`'s freshest hostile record among its members: each member's
+/// memory walked in place, in the board's order, a record kept when its
+/// target lives and passes the board's `hostile` for the member that holds
+/// it, by the target's tags and that member's stance toward it; the first
+/// of the freshest wins, as a scan of the members' records in order finds
+/// it. It allocates nothing.
+fn freshest(world: &World, board: &SquadBoard) -> Option<SquadThreat> {
+    let mut best: Option<SquadThreat> = None;
+    for &member in &board.members {
+        let Some(perception) = world.get::<Perception>(member) else {
+            continue;
+        };
+        for record in perception.memory() {
+            let Some(target) = record.target() else {
+                continue;
+            };
+            if best.is_some_and(|best| record.age().total_cmp(&best.age).is_ge())
+                || !world.is_alive(target)
+                || board
+                    .hostile
+                    .as_ref()
+                    .is_some_and(|hostile| !hostile.matches(world.get::<Tags>(target)))
+                || !board.hostile_stance.passes(world, member, target)
+            {
+                continue;
+            }
+            best = Some(SquadThreat {
+                target: Some(target),
+                point: record.point(),
+                age: record.age(),
+            });
+        }
+    }
+    best
+}
+
+/// The merge [`freshest`] replaced (redo 8.14's second plan, Step 1): the
+/// members' records flattened and filtered by the board's tags alone, the
+/// reference its equivalence test compares against.
+#[cfg(test)]
+fn freshest_by_tags(world: &World, board: &SquadBoard) -> Option<SquadThreat> {
+    board
+        .members
+        .iter()
+        .filter_map(|&member| world.get::<Perception>(member))
+        .flat_map(Perception::memory)
+        .filter(|record| {
+            record.target().is_some_and(|target| {
+                world.is_alive(target)
+                    && board
+                        .hostile
+                        .as_ref()
+                        .is_none_or(|hostile| hostile.matches(world.get::<Tags>(target)))
+            })
+        })
+        .min_by(|a, b| a.age().total_cmp(&b.age()))
+        .map(|record| SquadThreat {
+            target: record.target(),
+            point: record.point(),
+            age: record.age(),
+        })
+}
+
 #[derive(Default)]
 struct Runner {
     cursor: EventCursor<Damaged>,
@@ -428,6 +496,7 @@ impl Runner {
                     threat: None,
                     centre: Vec2::ZERO,
                     hostile: None,
+                    hostile_stance: Stances::ANY,
                     rule: None,
                     seen: false,
                 });
@@ -435,9 +504,16 @@ impl Runner {
             };
             let board = &mut squads.boards[at];
             if board.seen {
-                if (board.hostile.as_ref(), board.rule.as_ref())
-                    != (squad.hostile.as_ref(), squad.morale.as_ref())
-                    && self.warned.insert(entity)
+                let hostile = squad.hostile.as_ref();
+                if (
+                    board.hostile.as_ref(),
+                    board.hostile_stance,
+                    board.rule.as_ref(),
+                ) != (
+                    hostile.map(Who::filter),
+                    hostile.map_or(Stances::ANY, Who::stances),
+                    squad.morale.as_ref(),
+                ) && self.warned.insert(entity)
                 {
                     log::warn!(
                         "Squad on {entity:?}: its settings differ from squad `{}`'s first member's; the first's hold",
@@ -446,7 +522,13 @@ impl Runner {
                 }
             } else {
                 board.seen = true;
-                board.hostile.clone_from(&squad.hostile);
+                if let Some(hostile) = &squad.hostile {
+                    board.hostile = Some(hostile.filter().clone());
+                    board.hostile_stance = hostile.stances();
+                } else {
+                    board.hostile = None;
+                    board.hostile_stance = Stances::ANY;
+                }
                 board.rule.clone_from(&squad.morale);
             }
             board.members.push(entity);
@@ -468,32 +550,20 @@ impl Runner {
         }
     }
 
-    /// Each board's freshest hostile record among its members, told to
-    /// every member; the members of a board whose threat's target is new,
-    /// to choose again.
+    /// Each board's freshest hostile record among its members (each held
+    /// hostile by the member that keeps it), told to every member; the
+    /// members of a board whose threat's target is new, to choose again.
     fn tell(&mut self, world: &mut World, squads: &mut Squads) -> Vec<Entity> {
         let mut rethinks = Vec::new();
         for board in &mut squads.boards {
-            let freshest = board
-                .members
-                .iter()
-                .filter_map(|&member| world.get::<Perception>(member))
-                .flat_map(Perception::memory)
-                .filter(|record| {
-                    record.target().is_some_and(|target| {
-                        world.is_alive(target)
-                            && board
-                                .hostile
-                                .as_ref()
-                                .is_none_or(|hostile| hostile.matches(world.get::<Tags>(target)))
-                    })
-                })
-                .min_by(|a, b| a.age().total_cmp(&b.age()))
-                .map(|record| SquadThreat {
-                    target: record.target(),
-                    point: record.point(),
-                    age: record.age(),
-                });
+            #[cfg(test)]
+            let freshest = if world.has_resource::<TagsOnly>() {
+                freshest_by_tags(world, board)
+            } else {
+                freshest(world, board)
+            };
+            #[cfg(not(test))]
+            let freshest = freshest(world, board);
             let new_target = freshest
                 .is_some_and(|threat| board.threat.is_none_or(|old| old.target != threat.target));
             board.threat = freshest;
@@ -586,6 +656,7 @@ fn register_probe(world: &mut World) {
 
 /// The descriptions of `squad` and its morale.
 fn describe_squads(world: &mut World) {
+    describe_who(world);
     let share = |name: &'static str, what: &'static str| {
         FieldDescription::new(
             name,
@@ -610,8 +681,8 @@ fn describe_squads(world: &mut World) {
         .field(
             FieldDescription::new(
                 "hostile",
-                FieldType::Filter,
-                "the remembered targets the board tells, by their tags; every target without one",
+                FieldType::Shape(WHO_SHAPE),
+                "the remembered targets the board tells, by their tags and, when given, the stance toward them of the member that remembers each; every target without one",
             )
             .default("null"),
         )

@@ -20,6 +20,7 @@ pub(crate) mod neighbours;
 pub(crate) mod noise;
 pub(crate) mod pattern;
 pub(crate) mod perception;
+pub(crate) mod relations;
 pub(crate) mod slots;
 pub(crate) mod smart;
 pub(crate) mod squad;

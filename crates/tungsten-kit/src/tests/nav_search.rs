@@ -49,8 +49,9 @@ fn count() {
     let _ = ALLOCATIONS.try_with(|count| count.set(count.get() + 1));
 }
 
-/// The calling thread's allocations so far.
-fn allocations() -> u64 {
+/// The calling thread's allocations so far; other modules' tests read it
+/// too (redo 8.14's second plan).
+pub(crate) fn allocations() -> u64 {
     ALLOCATIONS.with(Cell::get)
 }
 
