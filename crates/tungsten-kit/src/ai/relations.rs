@@ -17,12 +17,14 @@ use tungsten_core::{
 use super::influence::INFLUENCE;
 use super::perception::PERCEIVE;
 use crate::foundation::describe::{
-    ComponentDescription, FieldDescription, FieldType, RPG, SHOOTER, describe, describe_kind,
-    describe_shape, round_trip,
+    ComponentDescription, FieldDescription, FieldType, RPG, SHOOTER, TOP_DOWN, describe,
+    describe_kind, describe_shape, round_trip,
 };
 use crate::foundation::inspect::register_rows;
 use crate::foundation::phases::{Phase, ensure_phases};
-use crate::foundation::tags::{TagFilter, Tags};
+use crate::foundation::saved::order_of;
+use crate::foundation::tags::{TagFilter, Tags, valid_tag};
+use crate::react::counters::Counters;
 
 /// The relations system, in the tick phase after `influence` and before
 /// `perceive`.
@@ -41,6 +43,20 @@ const RESTORE_HOOK: &str = "kit.relations";
 
 /// The opinions a holder keeps by default.
 const DEFAULT_MOST: u8 = 16;
+
+/// The strongest opinion either way.
+pub const OPINION_LIMIT: i8 = 100;
+
+/// The shapes of a faction's `reputation` and `opinion` blocks.
+const REPUTATION_SHAPE: &str = "reputation_band";
+const OPINION_SHAPE: &str = "opinion_band";
+
+/// A faction's opinion bands without an `opinion` block (§2.4).
+const DEFAULT_OPINION: OpinionBand = OpinionBand {
+    counter: None,
+    hostile_below: -25,
+    friendly_from: 25,
+};
 /// The most opinions a holder keeps.
 const MOST_OPINIONS: u8 = 64;
 /// A faction's place before the table names it.
@@ -309,9 +325,13 @@ pub(crate) fn summary_of(filter: &TagFilter, stance: Stances) -> String {
     }
 }
 
-/// A `factions` entry (§2.3): its members' stance toward each other
+/// A `factions` entry (§2.3, §2.4): its members' stance toward each other
 /// faction by ID, one-sided, `default` for a faction it does not name; its
-/// own members are friendly unless it names itself.
+/// own members are friendly unless it names itself. `rated`: its members
+/// carry reputation (the player's faction); `reputation`: how its members
+/// regard a rated character, by a game counter; `opinion`: its members'
+/// opinion bands and, with `counter`, the member counter that is a member's
+/// opinion of rated characters.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct FactionEntry {
@@ -319,6 +339,133 @@ pub(crate) struct FactionEntry {
     stance: BTreeMap<String, Stance>,
     #[serde(default)]
     default: Stance,
+    #[serde(default)]
+    rated: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    reputation: Option<ReputationBand>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    opinion: Option<OpinionBand>,
+}
+
+/// A value's stance by a band: hostile below `hostile_below`, friendly from
+/// `friendly_from`, neutral between.
+fn band(value: i64, hostile_below: i64, friendly_from: i64) -> Stance {
+    if value < hostile_below {
+        Stance::Hostile
+    } else if value >= friendly_from {
+        Stance::Friendly
+    } else {
+        Stance::Neutral
+    }
+}
+
+/// A band's bounds checked: `hostile_below` at most `friendly_from`, and
+/// its counter's name a counter name.
+fn check_band(counter: Option<&str>, hostile_below: i64, friendly_from: i64) -> Result<(), String> {
+    if let Some(name) = counter
+        && !valid_tag(name)
+    {
+        return Err(format!(
+            "counter: `{name}` is not a counter name (`[a-z][a-z0-9_]*` segments joined by dots)"
+        ));
+    }
+    if hostile_below > friendly_from {
+        return Err(format!(
+            "hostile_below ({hostile_below}) must be at most friendly_from ({friendly_from})"
+        ));
+    }
+    Ok(())
+}
+
+fn hostile_below() -> i64 {
+    i64::from(DEFAULT_OPINION.hostile_below)
+}
+
+fn friendly_from() -> i64 {
+    i64::from(DEFAULT_OPINION.friendly_from)
+}
+
+/// A faction's `reputation` (§2.4, LW7): how its members regard a rated
+/// character, read from the game's counter `counter`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, try_from = "ReputationFields")]
+pub(crate) struct ReputationBand {
+    counter: String,
+    hostile_below: i64,
+    friendly_from: i64,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ReputationFields {
+    counter: String,
+    #[serde(default = "hostile_below")]
+    hostile_below: i64,
+    #[serde(default = "friendly_from")]
+    friendly_from: i64,
+}
+
+impl TryFrom<ReputationFields> for ReputationBand {
+    type Error = String;
+
+    fn try_from(fields: ReputationFields) -> Result<Self, Self::Error> {
+        check_band(
+            Some(&fields.counter),
+            fields.hostile_below,
+            fields.friendly_from,
+        )?;
+        Ok(Self {
+            counter: fields.counter,
+            hostile_below: fields.hostile_below,
+            friendly_from: fields.friendly_from,
+        })
+    }
+}
+
+/// A faction's `opinion` block (§2.4, LW7): its members' opinion bands
+/// and, with `counter`, the member counter read as a member's opinion of
+/// rated characters, its sparse opinions being of the rest.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, try_from = "OpinionFields")]
+pub(crate) struct OpinionBand {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    counter: Option<String>,
+    hostile_below: i8,
+    friendly_from: i8,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct OpinionFields {
+    #[serde(default)]
+    counter: Option<String>,
+    #[serde(default = "hostile_below")]
+    hostile_below: i64,
+    #[serde(default = "friendly_from")]
+    friendly_from: i64,
+}
+
+impl TryFrom<OpinionFields> for OpinionBand {
+    type Error = String;
+
+    fn try_from(fields: OpinionFields) -> Result<Self, Self::Error> {
+        check_band(
+            fields.counter.as_deref(),
+            fields.hostile_below,
+            fields.friendly_from,
+        )?;
+        let bound = |field: &str, value: i64| {
+            i8::try_from(value)
+                .ok()
+                .filter(|value| value.abs() <= OPINION_LIMIT)
+                .ok_or_else(|| format!("{field}: must be -100 to 100 (got {value})"))
+        };
+        Ok(Self {
+            hostile_below: bound("hostile_below", fields.hostile_below)?,
+            friendly_from: bound("friendly_from", fields.friendly_from)?,
+            counter: fields.counter,
+        })
+    }
 }
 
 /// The factions as one table (§2.3), a resource [`RelationsPlugin`]
@@ -373,6 +520,11 @@ impl FactionTable {
     #[must_use]
     pub fn between(&self, viewer: &str, other: &str) -> Option<Stance> {
         Some(self.at(self.id(viewer)?, self.id(other)?))
+    }
+
+    /// The entry at `place`.
+    fn entry(&self, place: u16) -> &FactionEntry {
+        &self.entries[usize::from(place)]
     }
 
     /// The stance at `viewer`'s row and `other`'s column.
@@ -445,11 +597,15 @@ impl FactionTable {
     }
 }
 
-/// `viewer`'s stance toward `other` (§2.3), the one hostility query: the
-/// same entity is friendly; a viewer or an other without a faction is
-/// neutral; else the [`FactionTable`]'s matrix, `viewer`'s faction's row at
-/// `other`'s column. It allocates nothing: two component reads and a table
-/// index.
+/// `viewer`'s stance toward `other` (§2.3, §2.4), the one hostility
+/// query, the first decisive reading in order: (1) the same entity is
+/// friendly; (2) a viewer without a faction is neutral; (3) the viewer's
+/// opinion of the other ([`opinion`]) by its faction's opinion bands, when
+/// it holds one and they read hostile or friendly; (4) for a rated other,
+/// the viewer's faction's `reputation` band of the game's counter, when it
+/// reads hostile or friendly; (5) the [`FactionTable`]'s matrix, the
+/// viewer's faction's row at the other's column, an other without a
+/// faction neutral. A neutral band falls through. It allocates nothing.
 ///
 /// ```
 /// use tungsten_core::World;
@@ -469,15 +625,197 @@ pub fn stance(world: &World, viewer: Entity, other: Entity) -> Stance {
     let Some(table) = world.get_resource::<FactionTable>() else {
         return Stance::Neutral;
     };
-    let place = |entity: Entity| {
-        world
-            .get::<Relations>(entity)
-            .and_then(|relations| table.place_of(relations))
+    let Some(relations) = world.get::<Relations>(viewer) else {
+        return Stance::Neutral;
     };
-    match (place(viewer), place(other)) {
-        (Some(viewer), Some(other)) => table.at(viewer, other),
-        _ => Stance::Neutral,
+    let Some(place) = table.place_of(relations) else {
+        return Stance::Neutral;
+    };
+    let entry = table.entry(place);
+    let other_place = world
+        .get::<Relations>(other)
+        .and_then(|relations| table.place_of(relations));
+    let rated = other_place.is_some_and(|other| table.entry(other).rated);
+    let bands = entry.opinion.as_ref().unwrap_or(&DEFAULT_OPINION);
+    let counter = bands.counter.as_deref();
+    if let Some(value) = held(world, viewer, relations, counter, other, rated) {
+        let read = band(
+            value,
+            i64::from(bands.hostile_below),
+            i64::from(bands.friendly_from),
+        );
+        if read != Stance::Neutral {
+            return read;
+        }
     }
+    if rated && let Some(reputation) = &entry.reputation {
+        let value = world
+            .get_resource::<Counters>()
+            .map_or(0, |counters| counters.get(&reputation.counter));
+        let read = band(value, reputation.hostile_below, reputation.friendly_from);
+        if read != Stance::Neutral {
+            return read;
+        }
+    }
+    other_place.map_or(Stance::Neutral, |other| table.at(place, other))
+}
+
+/// `holder`'s held opinion of `of`, clamped to ±100: the counter `counter`
+/// (its faction's link), for a rated `of`, when `holder` holds it; else its
+/// sparse entry; `None` when it holds neither.
+fn held(
+    world: &World,
+    holder: Entity,
+    relations: &Relations,
+    counter: Option<&str>,
+    of: Entity,
+    rated: bool,
+) -> Option<i64> {
+    if rated
+        && let Some(name) = counter
+        && let Some(counters) = world.get::<Counters>(holder)
+        && let Some((_, value)) = counters.iter().find(|(held, _)| *held == name)
+    {
+        return Some(value.clamp(-i64::from(OPINION_LIMIT), i64::from(OPINION_LIMIT)));
+    }
+    relations
+        .opinions
+        .iter()
+        .find(|opinion| opinion.of == of)
+        .map(|opinion| i64::from(opinion.value))
+}
+
+/// The counter `holder`'s faction's `opinion` links, for a rated `of`,
+/// when `counters` (the holder's) holds it: where its opinion of `of` lives.
+fn linked_counter<'w>(
+    world: &'w World,
+    holder: Entity,
+    of: Entity,
+    counters: &Counters,
+) -> Option<&'w str> {
+    let table = world.get_resource::<FactionTable>()?;
+    let place = table.place_of(world.get::<Relations>(holder)?)?;
+    let name = table.entry(place).opinion.as_ref()?.counter.as_deref()?;
+    let rated = table
+        .entry(table.place_of(world.get::<Relations>(of)?)?)
+        .rated;
+    (rated && counters.iter().any(|(held, _)| held == name)).then_some(name)
+}
+
+/// `holder`'s opinion of `of` (§2.4), −100 to 100: the counter its
+/// faction's `opinion` links, for a rated `of`, when it holds that counter;
+/// else its sparse entry; 0 when none.
+///
+/// ```
+/// use tungsten_core::World;
+/// use tungsten_kit::{Relations, add_opinion, opinion};
+///
+/// let mut world = World::new();
+/// let watchman = world.spawn_with((Relations::new("watch"),));
+/// let stranger = world.spawn();
+/// assert_eq!(opinion(&world, watchman, stranger), 0);
+/// assert!(add_opinion(&mut world, watchman, stranger, -130));
+/// assert_eq!(opinion(&world, watchman, stranger), -100, "clamped");
+/// ```
+#[must_use]
+pub fn opinion(world: &World, holder: Entity, of: Entity) -> i8 {
+    let Some(relations) = world.get::<Relations>(holder) else {
+        return 0;
+    };
+    let (counter, rated) = world
+        .get_resource::<FactionTable>()
+        .map_or((None, false), |table| {
+            let counter = table
+                .place_of(relations)
+                .and_then(|place| table.entry(place).opinion.as_ref())
+                .and_then(|bands| bands.counter.as_deref());
+            let rated = world
+                .get::<Relations>(of)
+                .and_then(|other| table.place_of(other))
+                .is_some_and(|other| table.entry(other).rated);
+            (counter, rated)
+        });
+    // Within ±100: a sparse entry is kept so and a counter's is clamped.
+    held(world, holder, relations, counter, of, rated).map_or(0, |value| value as i8)
+}
+
+/// Adds `by` to `holder`'s opinion of `of`, clamped to ±100 (§2.4): its
+/// faction's linked counter for a rated `of` it holds that counter for,
+/// else its sparse entry. Whether it holds the sum now: not without
+/// `holder`'s `Relations`, of itself, or when [`set_opinion`] drops it.
+pub fn add_opinion(world: &mut World, holder: Entity, of: Entity, by: i64) -> bool {
+    let now = i64::from(opinion(world, holder, of));
+    set_opinion(world, holder, of, now.saturating_add(by))
+}
+
+/// Sets `holder`'s opinion of `of` to `value`, clamped to ±100 (§2.4), as
+/// [`add_opinion`] writes it; whether it holds `value` now. A sparse entry
+/// at 0 is removed; a new one, when `holder` holds `most`, replaces one of
+/// an entity that is gone, else the weakest held (nearest zero, ties the
+/// lowest saved order key) when it is at least as strong, else it is
+/// dropped. False without `holder`'s `Relations`, of itself, or dropped.
+pub fn set_opinion(world: &mut World, holder: Entity, of: Entity, value: i64) -> bool {
+    if holder == of || !world.has::<Relations>(holder) {
+        return false;
+    }
+    let value = value.clamp(-i64::from(OPINION_LIMIT), i64::from(OPINION_LIMIT));
+    let linked = world
+        .get::<Counters>(holder)
+        .is_some_and(|counters| linked_counter(world, holder, of, counters).is_some());
+    if linked {
+        // Taken out while the counter's name borrows the World: no copy.
+        let mut counters = world
+            .get_mut::<Counters>(holder)
+            .map(std::mem::take)
+            .expect("checked");
+        if let Some(name) = linked_counter(world, holder, of, &counters) {
+            counters.set(name, value);
+        }
+        *world.get_mut::<Counters>(holder).expect("checked") = counters;
+        return true;
+    }
+    let value = value as i8;
+    let relations = world.get::<Relations>(holder).expect("checked");
+    let held = relations
+        .opinions
+        .iter()
+        .position(|opinion| opinion.of == of);
+    // When full, one of an entity that is gone, else the weakest held, its
+    // strength `None` when gone; found before the write borrows the World.
+    let weakest =
+        (held.is_none() && value != 0 && relations.opinions.len() >= usize::from(relations.most))
+            .then(|| {
+                let order = order_of(world);
+                relations
+                    .opinions
+                    .iter()
+                    .enumerate()
+                    .map(|(at, opinion)| {
+                        let strength = world
+                            .is_alive(opinion.of)
+                            .then_some(opinion.value.unsigned_abs());
+                        (at, strength, order.key(opinion.of))
+                    })
+                    .min_by_key(|&(_, strength, key)| (strength, key))
+                    .map(|(at, strength, _)| (at, strength))
+            })
+            .flatten();
+    let relations = world.get_mut::<Relations>(holder).expect("checked");
+    match (held, weakest) {
+        (Some(at), _) if value == 0 => {
+            relations.opinions.remove(at);
+        }
+        (Some(at), _) => relations.opinions[at].value = value,
+        (None, _) if value == 0 => {}
+        (None, Some((at, strength))) => {
+            if strength.is_some_and(|strength| value.unsigned_abs() < strength) {
+                return false;
+            }
+            relations.opinions[at] = Opinion { of, value };
+        }
+        (None, None) => relations.opinions.push(Opinion { of, value }),
+    }
+    true
 }
 
 /// `entity`'s faction's ID, as its `relations` names it; `None` without
@@ -728,6 +1066,8 @@ fn run(world: &mut World) {
             continue;
         }
         relations.generation = generation;
+        let room = usize::from(relations.most).saturating_sub(relations.opinions.len());
+        relations.opinions.reserve_exact(room);
         relations.id = match relations.faction.as_deref() {
             None => NO_FACTION,
             Some(name) => table.id(name).unwrap_or_else(|| {
@@ -841,6 +1181,7 @@ fn describe_relations(world: &mut World) {
             )
             .default("16"),
         )
+        .genre(TOP_DOWN)
         .genre(RPG)
         .genre(SHOOTER)
         .sample(r#"{ "faction": "watch" }"#)
@@ -855,7 +1196,7 @@ fn describe_relations(world: &mut World) {
         world,
         ComponentDescription::new(
             FACTION_SHAPE,
-            "A faction: its members' stance toward each faction `stance` names, by ID, and `default` toward the rest; its own members are friendly unless it names itself.",
+            "A faction: its members' stance toward each faction `stance` names, by ID, and `default` toward the rest; its own members are friendly unless it names itself. A member's opinion of another, then a rated character's reputation, come first when their bands read hostile or friendly.",
         )
         .field(
             FieldDescription::new(
@@ -873,8 +1214,102 @@ fn describe_relations(world: &mut World) {
             )
             .default("\"neutral\""),
         )
+        .field(
+            FieldDescription::new(
+                "rated",
+                FieldType::Bool,
+                "its members carry reputation with the factions whose `reputation` reads it: the player's faction",
+            )
+            .default("false"),
+        )
+        .field(
+            FieldDescription::new(
+                "reputation",
+                FieldType::Shape(REPUTATION_SHAPE),
+                "how its members regard a rated character, by a game counter; none reads no reputation",
+            )
+            .default("null"),
+        )
+        .field(
+            FieldDescription::new(
+                "opinion",
+                FieldType::Shape(OPINION_SHAPE),
+                "its members' opinion bands and the member counter that is a member's opinion of rated characters; -25 and 25 without one",
+            )
+            .default("null"),
+        )
         .sample(r#"{ "stance": { "brigands": "hostile" } }"#)
         .roundtrip(round_trip::<FactionEntry>),
+    );
+    let bound = |name: &'static str, doc: &'static str, default: &'static str| {
+        FieldDescription::new(
+            name,
+            FieldType::I64 {
+                min: Some(-i64::from(OPINION_LIMIT)),
+                max: Some(i64::from(OPINION_LIMIT)),
+            },
+            doc,
+        )
+        .default(default)
+    };
+    describe_shape(
+        world,
+        ComponentDescription::new(
+            REPUTATION_SHAPE,
+            "A faction's regard for a rated character, by a game counter: hostile below `hostile_below`, friendly from `friendly_from`, neutral between, which falls through to the matrix.",
+        )
+        .field(FieldDescription::new(
+            "counter",
+            FieldType::Text,
+            "the game counter it reads, dotted; a counter never set reads 0",
+        ))
+        .field(
+            FieldDescription::new(
+                "hostile_below",
+                FieldType::I64 {
+                    min: None,
+                    max: None,
+                },
+                "hostile below this count; at most `friendly_from`",
+            )
+            .default("-25"),
+        )
+        .field(
+            FieldDescription::new(
+                "friendly_from",
+                FieldType::I64 {
+                    min: None,
+                    max: None,
+                },
+                "friendly from this count",
+            )
+            .default("25"),
+        )
+        .sample(r#"{ "counter": "rep_watch", "hostile_below": -20, "friendly_from": 20 }"#)
+        .roundtrip(round_trip::<ReputationBand>),
+    );
+    describe_shape(
+        world,
+        ComponentDescription::new(
+            OPINION_SHAPE,
+            "A faction's opinion bands: a member's opinion of another reads hostile below `hostile_below`, friendly from `friendly_from`, neutral between, which falls through; with `counter`, a member's counter of that name is its opinion of rated characters.",
+        )
+        .field(
+            FieldDescription::new(
+                "counter",
+                FieldType::Text,
+                "the member counter that is a member's opinion of rated characters, when the member holds it; none keeps every opinion sparse",
+            )
+            .default("null"),
+        )
+        .field(bound(
+            "hostile_below",
+            "hostile below this opinion; at most `friendly_from`",
+            "-25",
+        ))
+        .field(bound("friendly_from", "friendly from this opinion", "25"))
+        .sample(r#"{ "counter": "trust", "hostile_below": -25, "friendly_from": 25 }"#)
+        .roundtrip(round_trip::<OpinionBand>),
     );
 }
 

@@ -2432,3 +2432,80 @@ fn the_watch_holds_brigands_hostile() {
         assert_eq!(focus_of(&harness, brigand), None, "dt {dt}: held hostile");
     }
 }
+
+#[test]
+fn reputation_turns_the_watch() {
+    use crate::kit::{Counters, Stance, stance};
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let watchman = spawn(&mut harness, "watchman", [100.0, 100.0]);
+        let trader = spawn(&mut harness, "trader", [300.0, 100.0]);
+        let traveller = spawn(&mut harness, "traveller", [280.0, 100.0]);
+        harness.step(1);
+        let read = |harness: &Harness| stance(harness.world(), watchman, traveller);
+        assert_eq!(read(&harness), Stance::Neutral, "dt {dt}: a stranger");
+        // The haggle's cue takes 30 from the game's `rep_watch`: below -20.
+        harness.tap_action("interact");
+        let world = harness.world();
+        assert_eq!(
+            world.resource::<Counters>().get("rep_watch"),
+            -30,
+            "dt {dt}"
+        );
+        assert_eq!(read(&harness), Stance::Hostile, "dt {dt}: the watch turns");
+        assert_eq!(
+            stance(world, watchman, trader),
+            Stance::Neutral,
+            "dt {dt}: only a rated character"
+        );
+        // Back as a reward lifts it: neutral at 19, friendly from 20.
+        for (value, expected) in [(19, Stance::Neutral), (20, Stance::Friendly)] {
+            let counters = harness.world_mut().resource_mut::<Counters>();
+            counters.set("rep_watch", value);
+            assert_eq!(read(&harness), expected, "dt {dt}: {value}");
+        }
+    }
+}
+
+#[test]
+fn low_trust_refuses_the_trader() {
+    use crate::kit::{Counters, Stance, opinion, stance};
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let trader = spawn(&mut harness, "trader", [100.0, 100.0]);
+        let traveller = spawn(&mut harness, "traveller", [80.0, 100.0]);
+        let brigand = spawn(&mut harness, "brigand", [120.0, 100.0]);
+        harness.step(1);
+        assert_eq!(
+            focus_of(&harness, traveller),
+            Some(trader),
+            "dt {dt}: a trust of 0 reads neutral"
+        );
+        harness.tap_action("interact");
+        let world = harness.world();
+        let trust =
+            |world: &tungsten_core::World| world.get::<Counters>(trader).unwrap().get("trust");
+        assert_eq!(
+            (trust(world), opinion(world, trader, traveller)),
+            (-30, -30),
+            "dt {dt}: its trust is its opinion of the rated traveller"
+        );
+        assert_eq!(stance(world, trader, traveller), Stance::Hostile, "dt {dt}");
+        assert_eq!(
+            focus_of(&harness, traveller),
+            None,
+            "dt {dt}: refused below -25"
+        );
+        assert_eq!(
+            focus_of(&harness, brigand),
+            Some(trader),
+            "dt {dt}: one holder's opinion of one character"
+        );
+        harness.tap_action("interact");
+        assert_eq!(
+            trust(harness.world()),
+            -30,
+            "dt {dt}: no haggle while refused"
+        );
+    }
+}

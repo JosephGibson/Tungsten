@@ -1,0 +1,7 @@
+{
+  "opinion": {
+    "counter": "trust",
+    "hostile_below": -25,
+    "friendly_from": 25
+  }
+}

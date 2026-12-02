@@ -206,6 +206,12 @@
     },
     "ward_gate": {
       "path": "prefabs/ward_gate.json"
+    },
+    "traveller": {
+      "path": "prefabs/traveller.json"
+    },
+    "trader": {
+      "path": "prefabs/trader.json"
     }
   },
   "data": {
@@ -435,6 +441,12 @@
       },
       "brigands": {
         "path": "data/factions/brigands.json"
+      },
+      "wayfarers": {
+        "path": "data/factions/wayfarers.json"
+      },
+      "traders": {
+        "path": "data/factions/traders.json"
       }
     }
   },

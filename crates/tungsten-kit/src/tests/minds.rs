@@ -1145,3 +1145,43 @@ fn hostile_and_the_stance_input_take_a_stance() {
     assert!(close(read(&either, townsman), 1.0));
     assert!(close(read(&hostile, watchman), 0.0), "itself, friendly");
 }
+
+#[test]
+fn the_opinion_input_reads_the_candidate() {
+    use crate::ai::relations::{Relations, set_opinion};
+    let (mut world, mut schedule) = rig();
+    crate::ai::relations::tests::add_relations(&mut world, &mut schedule);
+    let watchman = world.spawn_with((Position(Vec2::ZERO), Relations::new("watch")));
+    let [friend, foe, stranger] = std::array::from_fn(|_| {
+        world.spawn_with((Position(Vec2::ZERO), Relations::new("brigands")))
+    });
+    step(&mut world, &mut schedule);
+    set_opinion(&mut world, watchman, friend, 60);
+    set_opinion(&mut world, watchman, foe, -80);
+    let fond = entry(json!({
+        "considerations": [{ "input": "opinion", "curve": [[-100, 0], [100, 1]] }]
+    }));
+    let advert = Advert::new("greet", "loiter");
+    let mind = Mind::new("x");
+    let read = |object: Entity| {
+        with_scorer(&world, watchman, &mind, &fond, |scorer| {
+            let reading = scorer
+                .score(&advert, object, None, true, Vec2::ZERO)
+                .unwrap()
+                .read[0]
+                .unwrap();
+            (reading.raw, reading.curved)
+        })
+    };
+    let (raw, curved) = read(friend);
+    assert!(close(raw, 60.0) && close(curved, 0.8), "{raw} {curved}");
+    let (raw, curved) = read(foe);
+    assert!(close(raw, -80.0) && close(curved, 0.1), "{raw} {curved}");
+    let (raw, curved) = read(stranger);
+    assert!(close(raw, 0.0) && close(curved, 0.5), "none held reads 0");
+    let bare = json!({ "considerations": [{ "input": "opinion" }] });
+    assert!(
+        serde_json::from_value::<MindEntry>(bare).is_err(),
+        "it takes a curve"
+    );
+}

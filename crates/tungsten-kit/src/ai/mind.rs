@@ -26,7 +26,7 @@ use super::cover::{CoverRule, Square, Threat, build_grid, covered, grid_of, poin
 use super::detail::{AiBand, AiQueue, AiWork, ai_band, order_lane};
 use super::influence::{InfluenceEntry, level_at};
 use super::neighbours::ensure_crowd;
-use super::relations::{Stances, WHO_SHAPE, Who, describe_who, stance};
+use super::relations::{Stances, WHO_SHAPE, Who, describe_who, opinion, stance};
 use super::smart::{
     Advert, COVER, Reservations, SmartObject, anchor_of, leaving, release_place, reserve_at,
     reserve_cover, spot_of,
@@ -82,7 +82,7 @@ const DEFAULT_CHOICES: u32 = 32;
 
 /// A consideration's input form, as data writes it (the describe test's
 /// probe value).
-pub(crate) const INPUT_FORM: &str = "`benefit`, `distance`, `schedule`, `available`, `threat`, `cover`, `flank` or `range`, `{ \"stat\": name }`, `{ \"influence\": layer }` or `{ \"stance\": [stances] }`: what the consideration reads of a candidate";
+pub(crate) const INPUT_FORM: &str = "`benefit`, `distance`, `schedule`, `available`, `threat`, `cover`, `flank`, `range` or `opinion`, `{ \"stat\": name }`, `{ \"influence\": layer }` or `{ \"stance\": [stances] }`: what the consideration reads of a candidate";
 
 /// What a consideration reads of a candidate (redo 8.2's second plan,
 /// §2.4).
@@ -114,6 +114,9 @@ pub(crate) enum Input {
     /// a place's cover among them, reads neutral, so a consideration meant
     /// for characters takes a `with`.
     Stance(Stances),
+    /// The holder's opinion of the candidate's object, -100 to 100, 0
+    /// when it holds none (8.14's second plan).
+    Opinion,
 }
 
 impl Input {
@@ -131,6 +134,7 @@ impl Input {
             Input::Range => "range",
             Input::Influence(layer) => layer,
             Input::Stance(_) => "stance",
+            Input::Opinion => "opinion",
         }
     }
 
@@ -139,7 +143,7 @@ impl Input {
         match self {
             Input::Available => 0,
             Input::Schedule => 1,
-            Input::Stat(_) | Input::Stance(_) => 2,
+            Input::Stat(_) | Input::Stance(_) | Input::Opinion => 2,
             Input::Threat => 3,
             Input::Benefit => 4,
             Input::Distance => 5,
@@ -154,7 +158,7 @@ impl Input {
     fn needs_curve(&self) -> bool {
         matches!(
             self,
-            Input::Distance | Input::Threat | Input::Flank | Input::Range
+            Input::Distance | Input::Threat | Input::Flank | Input::Range | Input::Opinion
         )
     }
 }
@@ -183,8 +187,9 @@ impl<'de> Deserialize<'de> for Input {
                 "cover" => Ok(Input::Cover),
                 "flank" => Ok(Input::Flank),
                 "range" => Ok(Input::Range),
+                "opinion" => Ok(Input::Opinion),
                 other => Err(D::Error::custom(format!(
-                    "`{other}` is no input: `benefit`, `distance`, `schedule`, `available`, `threat`, `cover`, `flank`, `range`, `{{ \"stat\": name }}`, `{{ \"influence\": layer }}` or `{{ \"stance\": [stances] }}`"
+                    "`{other}` is no input: `benefit`, `distance`, `schedule`, `available`, `threat`, `cover`, `flank`, `range`, `opinion`, `{{ \"stat\": name }}`, `{{ \"influence\": layer }}` or `{{ \"stance\": [stances] }}`"
                 ))),
             },
             Value::Object(fields) => {
@@ -1018,6 +1023,7 @@ impl<'w> Scorer<'w> {
                 self.holder,
                 object,
             )))),
+            Input::Opinion => f64::from(opinion(self.world, self.holder, object)),
         }
     }
 

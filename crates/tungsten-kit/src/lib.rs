@@ -204,6 +204,12 @@
 //!   query that sight, sharing, minds' and squads' `hostile`, a `nearest`
 //!   target, conditions, a mind's `stance` input and an influence layer's
 //!   `faction` read; a `Who` is a tag filter with an optional stance.
+//!   [`opinion`], [`add_opinion`] and [`set_opinion`]: a character's
+//!   opinion of another, −100 to 100, sparse and bounded, or a member
+//!   counter its faction links for rated characters; a rated character's
+//!   reputation is a game counter. `stance` reads opinion, then
+//!   reputation, then the matrix, the first band that is not neutral; the
+//!   cue action, condition form and mind input `opinion` write and read it.
 //! - **Lifecycle.** [`Lifetime`] and [`LifetimePlugin`]: an entity
 //!   despawned once its time on the game clock has passed. [`hit_stop`],
 //!   [`stopped`], [`HitStops`] and [`HitStopPlugin`]: an entity's own time
@@ -413,7 +419,8 @@ pub use ai::pattern::{
 };
 pub use ai::perception::{PERCEIVE, Perception, PerceptionCounts, PerceptionPlugin, Recall, Sense};
 pub use ai::relations::{
-    FactionTable, RELATIONS, Relations, RelationsPlugin, Stance, Who, hostile, stance,
+    FactionTable, OPINION_LIMIT, RELATIONS, Relations, RelationsPlugin, Stance, Who, add_opinion,
+    hostile, opinion, set_opinion, stance,
 };
 pub use ai::slots::{Formation, HeldSlot, SlotKind, Slots, Surround, SurroundRing, slot_of};
 pub use ai::smart::{

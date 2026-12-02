@@ -235,6 +235,101 @@ fn the_noise_action_keeps_the_actions_size() {
     assert_eq!(std::mem::size_of::<CueAction>(), 56);
 }
 
+/// A game event with an other entity: `.0` snubbed by `.1`.
+struct Snubbed(Entity, Entity);
+
+#[allow(clippy::unnecessary_wraps)]
+fn snubbed(event: &Snubbed) -> Option<CueEvent> {
+    Some(CueEvent::new(event.0, Vec2::ZERO).with_other(event.1))
+}
+
+#[test]
+fn the_opinion_action_adds_and_sets() {
+    use crate::ai::relations::tests::add_relations;
+    use crate::ai::relations::{Relations, opinion};
+    use crate::foundation::trace::KitTrace;
+    let (mut world, mut schedule) = running::rig();
+    add_relations(&mut world, &mut schedule);
+    CuesOnEvent::<Snubbed>::new("snubbed", snubbed).build(&mut schedule, &mut world);
+    schedule.resolve().unwrap();
+    let cues = || {
+        Cues::new().on(
+            "snubbed",
+            [
+                CueAction::opinion_add(-30),
+                CueAction::opinion_set(50).for_other(),
+            ],
+        )
+    };
+    let watchman = world.spawn_with((Relations::new("watch"), cues()));
+    let brigand = world.spawn_with((Relations::new("brigands"),));
+    let post = world.spawn_with((cues(),));
+    let mut snub = |world: &mut World, subject: Entity| {
+        world
+            .resource_mut::<EventQueue<Snubbed>>()
+            .send(Snubbed(subject, brigand));
+        running::step(world, &mut schedule);
+        world.flush_events();
+    };
+    snub(&mut world, watchman);
+    snub(&mut world, watchman);
+    assert_eq!(opinion(&world, watchman, brigand), -60, "added twice");
+    assert_eq!(opinion(&world, brigand, watchman), 50, "the other's, set");
+    // A subject without relations: its own skipped and traced, the other's
+    // still set.
+    snub(&mut world, post);
+    assert_eq!(opinion(&world, brigand, post), 50);
+    let lines: Vec<String> = world
+        .resource::<KitTrace>()
+        .about(post)
+        .map(ToString::to_string)
+        .collect();
+    assert!(
+        lines
+            .iter()
+            .any(|line| line.contains("snubbed: opinion skipped, the holder has no relations")),
+        "{lines:?}"
+    );
+    for (action, data) in [
+        (
+            CueAction::opinion_add(-30),
+            json!({ "opinion": { "add": -30, "holder": "self" } }),
+        ),
+        (
+            CueAction::opinion_set(50).for_other(),
+            json!({ "opinion": { "set": 50, "holder": "other" } }),
+        ),
+    ] {
+        assert_eq!(serde_json::to_value(&action).unwrap(), data, "{action:?}");
+        assert_eq!(serde_json::from_value::<CueAction>(data).unwrap(), action);
+    }
+    let short: CueAction = serde_json::from_value(json!({ "opinion": { "add": -30 } })).unwrap();
+    assert_eq!(
+        (short.name(), short),
+        ("opinion", CueAction::opinion_add(-30))
+    );
+    for refused in [
+        json!({ "opinion": {} }),
+        json!({ "opinion": { "add": 1, "set": 2 } }),
+        json!({ "opinion": { "add": 201 } }),
+        json!({ "opinion": { "set": -101 } }),
+        json!({ "opinion": { "add": 1, "holder": "game" } }),
+    ] {
+        assert!(
+            serde_json::from_value::<CueAction>(refused.clone()).is_err(),
+            "{refused}"
+        );
+    }
+    assert_eq!(
+        check(
+            &world,
+            &json!({ "cooldown_elapsed": [{ "opinion": { "add": 1 } }] })
+        )
+        .unwrap_err(),
+        "component `cues`, field `cooldown_elapsed.0.opinion`: unknown cue event with an other entity `cooldown_elapsed`"
+    );
+}
+
 #[test]
 fn a_clip_action_plays_on_the_subject() {
     use tungsten_core::assets::AnimationFrame;

@@ -339,3 +339,57 @@ fn the_stance_form_reads_from_either_side() {
         assert!(parse(refused.clone()).is_err(), "{refused}");
     }
 }
+
+#[test]
+fn the_opinion_form_bands() {
+    use crate::ai::relations::tests::{bare_relations, place};
+    use crate::ai::relations::{Relations, set_opinion};
+    let mut world = World::new();
+    bare_relations(&mut world);
+    let watchman = world.spawn_with((Relations::new("watch"),));
+    let brigand = world.spawn_with((Relations::new("brigands"),));
+    let stranger = world.spawn();
+    let gone = world.spawn_with((Relations::new("brigands"),));
+    world.despawn(gone);
+    place(&mut world);
+    set_opinion(&mut world, watchman, brigand, 40);
+    set_opinion(&mut world, brigand, watchman, -40);
+    let fond = condition(json!({ "opinion": { "min": 20, "max": 60 } }));
+    assert_eq!(fond, Condition::opinion(Some(20), Some(60)));
+    assert!(fond.holds(&world, Some(watchman), Some(brigand)));
+    assert!(
+        !fond.holds(&world, Some(brigand), Some(watchman)),
+        "the subject's own"
+    );
+    let theirs = condition(json!({ "opinion": { "max": -20, "from": "other" } }));
+    assert_eq!(theirs, Condition::opinion(None, Some(-20)).for_other());
+    assert!(theirs.holds(&world, Some(watchman), Some(brigand)));
+    assert!(!theirs.holds(&world, Some(brigand), Some(watchman)));
+    let exact = condition(json!({ "opinion": { "min": 40, "max": 40, "from": "self" } }));
+    assert!(
+        exact.holds(&world, Some(watchman), Some(brigand)),
+        "inclusive"
+    );
+    let none = condition(json!({ "opinion": { "min": 0, "max": 0 } }));
+    assert!(
+        none.holds(&world, Some(watchman), Some(stranger)),
+        "none held reads 0"
+    );
+    for (subject, other) in [
+        (Some(watchman), None),
+        (None, Some(brigand)),
+        (Some(watchman), Some(gone)),
+    ] {
+        assert!(!none.holds(&world, subject, other), "false without both");
+    }
+    for refused in [
+        json!({ "opinion": {} }),
+        json!({ "opinion": { "min": 30, "max": 20 } }),
+        json!({ "opinion": { "min": -101 } }),
+        json!({ "opinion": { "max": 101 } }),
+        json!({ "opinion": { "min": 0, "from": "game" } }),
+        json!({ "opinion": { "min": 0, "target": "other" } }),
+    ] {
+        assert!(parse(refused.clone()).is_err(), "{refused}");
+    }
+}

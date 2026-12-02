@@ -405,7 +405,7 @@ component quests: The quests the entity has taken, by `quests` ID: each one's st
 component relations: A character's relations: its faction, whose `factions` entry gives its stance toward each other faction, and the opinions it keeps of others.
   field faction: text = null — its faction's `factions` ID; one no entry defines reads as none
   field most: u32 (>= 1, <= 64) = 16 — the opinions it keeps at most
-  genres: rpg, shooter
+  genres: top_down, rpg, shooter
   sample: { "faction": "watch" }
 component resist: Damage factors by damage tag: a hit part's matching factors multiply its amount, and a factor of 0 is immunity.
   field factors: damage tag → factor in [0, 1000], or { factor, floor } — the value itself: each tag declared, matching a part's type or its dotted descendants; a floor in [0, 1000] is the lowest a factor above 0 goes in a hit, before penetration; a save adds each factor's modifiers and scoped lines
@@ -764,6 +764,7 @@ shape condition: A test of the World: one form, no expressions; a target absent 
   field quest: shape quest_condition — the target's quest has the status, or the stage while active; the load checks both
   field item: shape item_condition — the target holds that many of the base, bag and worn; the load checks the base
   field stance: shape stance_condition — one side's stance toward the other is one of these; false without both
+  field opinion: shape opinion_condition — one side's opinion of the other lies in the bounds; false without both
   sample: { "flag": "door.open" }
 shape conduct_payload: A strike on the use's target that jumps on, one receiver a step, from its last receiver to the nearest live receiver within reach, not yet struck, weaker each jump, each jump sending `Conducted`; an immune or stopping receiver ends it unstruck, or struck with `stop_struck`; each strike a blast's hit, in its context, its preparation run before its crit.
   field damage: f32 (>= 0) — the first strike's damage, a request from the user at the receiver's centre, on a receiver with live health alone
@@ -791,7 +792,7 @@ shape cone_payload: Rays fanned about the use's direction from the user's centre
   field far: f32 (>= 0, <= 1) = 1.0 — the strengths' share at the reach, falling linearly from whole at the user
   sample: { "reach": 380, "half_angle": 14 }
 shape consideration: One input read of a candidate, through a curve or clamped to 0 to 1, for the candidates whose advert's and object's tags pass `with`.
-  field input: `benefit`, `distance`, `schedule`, `available`, `threat`, `cover`, `flank` or `range`, `{ "stat": name }`, `{ "influence": layer }` or `{ "stance": [stances] }`: what the consideration reads of a candidate — what it reads: `benefit` (the advert's needs by their urgency), `distance` (px to its spot, a curve required), `schedule`, `available` or a stat
+  field input: `benefit`, `distance`, `schedule`, `available`, `threat`, `cover`, `flank`, `range` or `opinion`, `{ "stat": name }`, `{ "influence": layer }` or `{ "stance": [stances] }`: what the consideration reads of a candidate — what it reads: `benefit` (the advert's needs by their urgency), `distance` (px to its spot, a curve required), `schedule`, `available` or a stat
   field curve: curves ID or entry = null — the curve the input goes through; clamped to 0 to 1 without one
   field with: tag filter = null — the candidates it applies to, by the advert's and the object's tags; every one without
   sample: { "input": "benefit" }
@@ -877,6 +878,7 @@ shape cue_action: One reaction to an event.
   field noise: shape noise_action — a noise at the subject's centre, made by it, heard at the perceivers' next pass; in a world cue at its point, made by none
   field hit_stop: shape hit_stop_action — the subject's or the other's own time stopped from the next step while the World runs on; a number alone reads as `{ "seconds": .. }`
   field waves: one of start — the subject's `waves` started, its first wave at the waves' next run; one started or finished ignores it, a traced skip; never in a world cue
+  field opinion: shape opinion_action — the subject's opinion of the other entity, or the other's of the subject, added to or set; a holder without relations, a traced skip; never in a world cue
   sample: { "despawn": {} }
 shape cue_amount: A rule's range over an occurrence's amount, each end inclusive and optional.
   field min: f32 = null — the least amount that passes
@@ -1066,9 +1068,12 @@ shape emit_output: A stimulus sent once to every receiver within a radius of the
   field amount: f32 (> 0) — the stimulus's amount
   field radius: f32 (> 0) — px from the receiver's point to another's surface, or to its point without a body
   sample: { "stimulus": "heat", "amount": 1, "radius": 40 }
-shape faction: A faction: its members' stance toward each faction `stance` names, by ID, and `default` toward the rest; its own members are friendly unless it names itself.
+shape faction: A faction: its members' stance toward each faction `stance` names, by ID, and `default` toward the rest; its own members are friendly unless it names itself. A member's opinion of another, then a rated character's reputation, come first when their bands read hostile or friendly.
   field stance: an object of `factions` IDs to `hostile`, `neutral` or `friendly` = {} — its members' stance toward each faction it names
   field default: one of hostile | neutral | friendly = "neutral" — its members' stance toward a faction it does not name
+  field rated: bool = false — its members carry reputation with the factions whose `reputation` reads it: the player's faction
+  field reputation: shape reputation_band = null — how its members regard a rated character, by a game counter; none reads no reputation
+  field opinion: shape opinion_band = null — its members' opinion bands and the member counter that is a member's opinion of rated characters; -25 and 25 without one
   sample: { "stance": { "brigands": "hostile" } }
 shape flag_action: A flag set or cleared.
   field name: text — the flag: dotted, undeclared
@@ -1355,6 +1360,21 @@ shape offers: What a level up offers: distinct entries drawn by weight without r
   field count: u32 (>= 1) — how many entries a level up draws; every one when there are no more
   field entries: list of shape offer = [] — what a draw may give, each by its weight over the rest
   sample: { "count": 1 }
+shape opinion_action: A holder's opinion of the other side added to or set, clamped to -100 to 100: exactly one of `add` and `set`; toward a rated character, the counter the holder's faction links when the holder holds it, else a sparse opinion, at most the holder's `most`.
+  field add: i64 (>= -200, <= 200) = null — added, clamped to -100 to 100
+  field set: i64 (>= -100, <= 100) = null — the new opinion; 0 forgets a sparse one
+  field holder: one of self | other = "self" — whose opinion: the subject's of the other entity, or the other's of the subject
+  sample: { "add": -30 }
+shape opinion_band: A faction's opinion bands: a member's opinion of another reads hostile below `hostile_below`, friendly from `friendly_from`, neutral between, which falls through; with `counter`, a member's counter of that name is its opinion of rated characters.
+  field counter: text = null — the member counter that is a member's opinion of rated characters, when the member holds it; none keeps every opinion sparse
+  field hostile_below: i64 (>= -100, <= 100) = -25 — hostile below this opinion; at most `friendly_from`
+  field friendly_from: i64 (>= -100, <= 100) = 25 — friendly from this opinion
+  sample: { "counter": "trust", "hostile_below": -25, "friendly_from": 25 }
+shape opinion_condition: One side's opinion of the other, 0 when it holds none, within inclusive bounds: `min`, `max` or both.
+  field min: i64 (>= -100, <= 100) = null — the least opinion that holds
+  field max: i64 (>= -100, <= 100) = null — the greatest opinion that holds
+  field from: one of self | other = "self" — whose opinion it reads: the subject's of the other, or the other's of the subject
+  sample: { "min": 20 }
 shape pass_contributor: `pass`: interest in a lobe to the right (y down) of its reference, the direction of the other contributors' summed interest, as strong as the strongest of the neighbours passing `with` ahead of the reference and coming against it, each 1 − gap / `reach` times the cosine of its bearing.
   field with: tag filter = null — the neighbours it passes; every one without it
   field reach: f32 (> 0) = 48.0 — px past both radii it reads oncoming neighbours within
@@ -1463,6 +1483,11 @@ shape remembered_goal: A navigator's goal in its perception's memory: the freshe
   field within: f32 (> 0) — seconds: a record older than this does not resolve
   field sense: one of seen | heard | told = null — the sense its record came by; any when left out
   sample: { "within": 6 }
+shape reputation_band: A faction's regard for a rated character, by a game counter: hostile below `hostile_below`, friendly from `friendly_from`, neutral between, which falls through to the matrix.
+  field counter: text — the game counter it reads, dotted; a counter never set reads 0
+  field hostile_below: i64 = -25 — hostile below this count; at most `friendly_from`
+  field friendly_from: i64 = 25 — friendly from this count
+  sample: { "counter": "rep_watch", "hostile_below": -20, "friendly_from": 20 }
 shape resident: A resident: its prefab, its schedule and its home.
   field prefab: prefab ID — its prefab; one that names `sim`, `space` or `contributes` is refused until 8.9's catch-up
   field schedule: schedules ID or entry — its day; the load checks it

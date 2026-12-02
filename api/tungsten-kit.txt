@@ -1238,6 +1238,8 @@ pub fn tungsten_kit::CueAction::label(tungsten_kit::LabelStyle) -> Self
 pub fn tungsten_kit::CueAction::looping(impl core::convert::Into<alloc::string::String>) -> Self
 pub fn tungsten_kit::CueAction::name(&self) -> &'static str
 pub fn tungsten_kit::CueAction::noise(f32) -> Self
+pub fn tungsten_kit::CueAction::opinion_add(i64) -> Self
+pub fn tungsten_kit::CueAction::opinion_set(i64) -> Self
 pub fn tungsten_kit::CueAction::prefab(impl core::convert::Into<alloc::string::String>) -> Self
 pub fn tungsten_kit::CueAction::quest_advance(impl core::convert::Into<alloc::string::String>) -> Self
 pub fn tungsten_kit::CueAction::quest_fail(impl core::convert::Into<alloc::string::String>) -> Self
@@ -7474,6 +7476,7 @@ pub fn tungsten_kit::Condition::for_other(self) -> Self
 pub fn tungsten_kit::Condition::holds(&self, &tungsten_core::ecs::world::World, core::option::Option<tungsten_core::ecs::entity::Entity>, core::option::Option<tungsten_core::ecs::entity::Entity>) -> bool
 pub fn tungsten_kit::Condition::item(impl core::convert::Into<alloc::string::String>, core::option::Option<i64>, core::option::Option<i64>) -> Self
 pub fn tungsten_kit::Condition::not(tungsten_kit::Condition) -> Self
+pub fn tungsten_kit::Condition::opinion(core::option::Option<i64>, core::option::Option<i64>) -> Self
 pub fn tungsten_kit::Condition::or_stance(self, tungsten_kit::Stance) -> Self
 pub fn tungsten_kit::Condition::stance(tungsten_kit::Stance) -> Self
 pub fn tungsten_kit::Condition::stat(impl core::convert::Into<alloc::string::String>, core::option::Option<f32>, core::option::Option<f32>) -> Self
@@ -7920,6 +7923,8 @@ pub fn tungsten_kit::CueAction::label(tungsten_kit::LabelStyle) -> Self
 pub fn tungsten_kit::CueAction::looping(impl core::convert::Into<alloc::string::String>) -> Self
 pub fn tungsten_kit::CueAction::name(&self) -> &'static str
 pub fn tungsten_kit::CueAction::noise(f32) -> Self
+pub fn tungsten_kit::CueAction::opinion_add(i64) -> Self
+pub fn tungsten_kit::CueAction::opinion_set(i64) -> Self
 pub fn tungsten_kit::CueAction::prefab(impl core::convert::Into<alloc::string::String>) -> Self
 pub fn tungsten_kit::CueAction::quest_advance(impl core::convert::Into<alloc::string::String>) -> Self
 pub fn tungsten_kit::CueAction::quest_fail(impl core::convert::Into<alloc::string::String>) -> Self
@@ -13865,6 +13870,7 @@ pub const tungsten_kit::LIFETIME_TICK: &str
 pub const tungsten_kit::LINEAR_MOTION: &str
 pub const tungsten_kit::NAVIGATE: &str
 pub const tungsten_kit::NEIGHBOURS: &str
+pub const tungsten_kit::OPINION_LIMIT: i8
 pub const tungsten_kit::ORBIT: &str
 pub const tungsten_kit::OSCILLATOR: &str
 pub const tungsten_kit::OSCILLATOR_PRESENT: &str
@@ -13898,6 +13904,7 @@ pub const tungsten_kit::WAVES: &str
 pub const tungsten_kit::WRAP: &str
 pub const tungsten_kit::ZONE_TICK: &str
 pub fn tungsten_kit::add_hit_prep(&mut tungsten_core::ecs::world::World, impl core::convert::Into<alloc::string::String>, tungsten_kit::HitPrep)
+pub fn tungsten_kit::add_opinion(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, tungsten_core::ecs::entity::Entity, i64) -> bool
 pub fn tungsten_kit::admit_spawn(&mut tungsten_core::ecs::world::World, tungsten_core::assets::prefab::PreparedPrefab, core::option::Option<tungsten_core::ecs::entity::Entity>) -> core::option::Option<tungsten_kit::Admission>
 pub fn tungsten_kit::ai_band(&tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity) -> tungsten_kit::AiBand
 pub fn tungsten_kit::behaviour_done(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity) -> bool
@@ -13947,6 +13954,7 @@ pub fn tungsten_kit::move_item(&mut tungsten_core::ecs::world::World, tungsten_c
 pub fn tungsten_kit::navigate(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, tungsten_kit::NavGoal) -> bool
 pub fn tungsten_kit::neighbours_within(&tungsten_core::ecs::world::World, glam::f32::vec2::Vec2, f32, &mut alloc::vec::Vec<tungsten_core::ecs::entity::Entity>)
 pub fn tungsten_kit::open_shop(&mut tungsten_core::ecs::world::World, &str, tungsten_core::ecs::entity::Entity, tungsten_core::ecs::entity::Entity) -> bool
+pub fn tungsten_kit::opinion(&tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, tungsten_core::ecs::entity::Entity) -> i8
 pub fn tungsten_kit::price_of(&tungsten_core::ecs::world::World, &str) -> core::option::Option<u32>
 pub fn tungsten_kit::release(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, glam::f32::vec2::Vec2) -> core::option::Option<tungsten_core::ecs::entity::Entity>
 pub fn tungsten_kit::release_place(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity) -> bool
@@ -13957,6 +13965,7 @@ pub fn tungsten_kit::reserved(&tungsten_core::ecs::world::World, tungsten_core::
 pub fn tungsten_kit::rethink(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity) -> bool
 pub fn tungsten_kit::route_findings(&tungsten_core::ecs::world::World, &str) -> alloc::vec::Vec<tungsten_core::assets::room::rules::RoomFinding>
 pub fn tungsten_kit::sell(&mut tungsten_core::ecs::world::World, usize, u32) -> core::result::Result<u32, tungsten_kit::ShopRefusal>
+pub fn tungsten_kit::set_opinion(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, tungsten_core::ecs::entity::Entity, i64) -> bool
 pub fn tungsten_kit::shop_stock(&tungsten_core::ecs::world::World) -> alloc::vec::Vec<(alloc::string::String, u32, core::option::Option<u32>)>
 pub fn tungsten_kit::slot_of(&tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity) -> core::option::Option<tungsten_kit::HeldSlot>
 pub fn tungsten_kit::spawn_child<B: tungsten_core::ecs::bundle::Bundle>(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, glam::f32::vec2::Vec2, B) -> tungsten_core::ecs::entity::Entity

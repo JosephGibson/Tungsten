@@ -393,6 +393,422 @@ fn the_sites_keep_their_sizes() {
     assert_eq!(std::mem::size_of::<SquadBoard>(), 224);
 }
 
+/// The watch, regarding a rated wayfarer by the game counter `rep_watch`;
+/// the brigands; the wayfarers, rated; the traders, whose `trust` is a
+/// member's opinion of a rated character.
+fn rated_factions(world: &mut World) {
+    faction(
+        world,
+        "watch",
+        json!({
+            "stance": { "brigands": "hostile" },
+            "reputation": { "counter": "rep_watch", "hostile_below": -20, "friendly_from": 20 }
+        }),
+    );
+    faction(world, "brigands", json!({}));
+    faction(world, "wayfarers", json!({ "rated": true }));
+    faction(
+        world,
+        "traders",
+        json!({ "opinion": { "counter": "trust", "hostile_below": -25, "friendly_from": 25 } }),
+    );
+}
+
+/// `holder`'s sparse opinions' values, in their order.
+fn held_values(world: &World, holder: Entity) -> Vec<i8> {
+    let relations = world.get::<Relations>(holder).unwrap();
+    relations
+        .opinions
+        .iter()
+        .map(|opinion| opinion.value)
+        .collect()
+}
+
+#[test]
+fn opinions_are_bounded_one_an_entity() {
+    let (mut world, mut schedule) = rig();
+    watch_and_brigands(&mut world);
+    let watchman = world.spawn_with((Relations::new("watch").with_most(2),));
+    let [a, b, c] = std::array::from_fn(|_| member(&mut world, "brigands"));
+    step(&mut world, &mut schedule);
+    assert!(set_opinion(&mut world, watchman, a, 250));
+    assert_eq!(opinion(&world, watchman, a), 100, "clamped high");
+    for _ in 0..2 {
+        assert!(add_opinion(&mut world, watchman, b, -90));
+    }
+    assert_eq!(opinion(&world, watchman, b), -100, "clamped low");
+    assert_eq!(held_values(&world, watchman), [100, -100], "one an entity");
+    assert_eq!(opinion(&world, watchman, c), 0, "none held reads 0");
+    assert!(
+        !set_opinion(&mut world, watchman, c, -10),
+        "weaker, so dropped"
+    );
+    assert_eq!(held_values(&world, watchman), [100, -100], "at most `most`");
+    assert!(
+        !set_opinion(&mut world, watchman, watchman, 50),
+        "none of itself"
+    );
+    let bare = world.spawn();
+    assert!(
+        !add_opinion(&mut world, bare, watchman, 50),
+        "none without relations"
+    );
+    assert_eq!(opinion(&world, bare, watchman), 0);
+}
+
+#[test]
+fn a_full_holder_replaces_its_weakest_when_as_strong() {
+    let (mut world, mut schedule) = rig();
+    watch_and_brigands(&mut world);
+    let watchman = world.spawn_with((Relations::new("watch").with_most(3),));
+    let [ally, rogue, guide, rival, stray] =
+        std::array::from_fn(|_| member(&mut world, "brigands"));
+    step(&mut world, &mut schedule);
+    for (of, value) in [(ally, 50), (rogue, -10), (guide, 30)] {
+        set_opinion(&mut world, watchman, of, value);
+    }
+    let read = |world: &World, of: [Entity; 2]| of.map(|of| opinion(world, watchman, of));
+    // -20 is stronger than the rogue's -10, the weakest: it takes its place.
+    set_opinion(&mut world, watchman, rival, -20);
+    assert_eq!(read(&world, [rogue, rival]), [0, -20]);
+    // 15 is weaker than the weakest, the rival's -20: dropped.
+    set_opinion(&mut world, watchman, stray, 15);
+    assert_eq!(
+        opinion(&world, watchman, stray),
+        0,
+        "a weaker one is dropped"
+    );
+    // 20 is as strong: it takes the rival's place.
+    set_opinion(&mut world, watchman, stray, 20);
+    assert_eq!(read(&world, [rival, stray]), [0, 20]);
+    // One held moves in place, however weak.
+    set_opinion(&mut world, watchman, ally, 1);
+    assert_eq!(held_values(&world, watchman), [1, 20, 30]);
+}
+
+#[test]
+fn a_full_holder_replaces_one_of_the_gone_first() {
+    let (mut world, mut schedule) = rig();
+    watch_and_brigands(&mut world);
+    let watchman = world.spawn_with((Relations::new("watch").with_most(2),));
+    let [slain, rival, stray] = std::array::from_fn(|_| member(&mut world, "brigands"));
+    step(&mut world, &mut schedule);
+    set_opinion(&mut world, watchman, slain, -100);
+    set_opinion(&mut world, watchman, rival, 90);
+    world.despawn(slain);
+    // 10 is weaker than both, but the slain brigand's -100 holds no one.
+    assert!(set_opinion(&mut world, watchman, stray, 10));
+    assert_eq!(held_values(&world, watchman), [10, 90]);
+    assert_eq!(opinion(&world, watchman, stray), 10);
+}
+
+#[test]
+fn a_tie_replaces_the_lowest_order_key() {
+    let (mut world, mut schedule) = rig();
+    watch_and_brigands(&mut world);
+    let watchman = world.spawn_with((Relations::new("watch").with_most(2),));
+    let [a, b, c, d] = std::array::from_fn(|_| member(&mut world, "brigands"));
+    step(&mut world, &mut schedule);
+    set_opinion(&mut world, watchman, b, 40);
+    set_opinion(&mut world, watchman, a, -40);
+    // Not saving: the lowest entity index, a, though b came first.
+    set_opinion(&mut world, watchman, c, 40);
+    let read = |world: &World, of: [Entity; 3]| of.map(|of| opinion(world, watchman, of));
+    assert_eq!(read(&world, [a, b, c]), [0, 40, 40]);
+    // Saving: saved entities first, by save ID, so the named c before b.
+    save::name(&mut world, c, None, "c").unwrap();
+    set_opinion(&mut world, watchman, d, -40);
+    assert_eq!(read(&world, [b, c, d]), [40, 0, -40]);
+}
+
+#[test]
+fn zero_removes_an_opinion() {
+    let (mut world, mut schedule) = rig();
+    watch_and_brigands(&mut world);
+    let watchman = member(&mut world, "watch");
+    let [a, b] = std::array::from_fn(|_| member(&mut world, "brigands"));
+    step(&mut world, &mut schedule);
+    set_opinion(&mut world, watchman, a, 30);
+    set_opinion(&mut world, watchman, b, -30);
+    assert!(add_opinion(&mut world, watchman, a, -30), "added to zero");
+    assert_eq!(held_values(&world, watchman), [-30]);
+    assert!(set_opinion(&mut world, watchman, b, 0), "set to zero");
+    assert!(held_values(&world, watchman).is_empty());
+    assert!(set_opinion(&mut world, watchman, a, 0), "a zero not held");
+    assert!(held_values(&world, watchman).is_empty());
+}
+
+#[test]
+fn a_linked_counter_is_the_opinion_of_a_rated_other() {
+    let (mut world, mut schedule) = rig();
+    rated_factions(&mut world);
+    let trader = world.spawn_with((Relations::new("traders"), Counters::new().with("trust", 0)));
+    let unlinked = member(&mut world, "traders");
+    let wayfarer = member(&mut world, "wayfarers");
+    let brigand = member(&mut world, "brigands");
+    step(&mut world, &mut schedule);
+    let trust = |world: &World| world.get::<Counters>(trader).unwrap().get("trust");
+    assert!(add_opinion(&mut world, trader, wayfarer, -30));
+    assert_eq!(trust(&world), -30, "the counter moved");
+    assert!(held_values(&world, trader).is_empty(), "no sparse entry");
+    assert_eq!(opinion(&world, trader, wayfarer), -30);
+    assert_eq!(stance(&world, trader, wayfarer), Stance::Hostile);
+    // The counter moved by anything else is the same opinion, clamped.
+    world.get_mut::<Counters>(trader).unwrap().set("trust", 400);
+    assert_eq!(opinion(&world, trader, wayfarer), 100);
+    assert_eq!(stance(&world, trader, wayfarer), Stance::Friendly);
+    // An other not rated keeps a sparse entry.
+    assert!(add_opinion(&mut world, trader, brigand, -30));
+    assert_eq!(
+        (trust(&world), opinion(&world, trader, brigand)),
+        (400, -30)
+    );
+    // So does a holder without the counter, for a rated other too.
+    assert!(add_opinion(&mut world, unlinked, wayfarer, 40));
+    assert_eq!(opinion(&world, unlinked, wayfarer), 40);
+    assert!(world.get::<Counters>(unlinked).is_none());
+}
+
+#[test]
+fn reputation_bands_read_the_game_counter() {
+    let (mut world, mut schedule) = rig();
+    rated_factions(&mut world);
+    let watchman = member(&mut world, "watch");
+    let wayfarer = member(&mut world, "wayfarers");
+    let brigand = member(&mut world, "brigands");
+    step(&mut world, &mut schedule);
+    assert_eq!(
+        stance(&world, watchman, wayfarer),
+        Stance::Neutral,
+        "no game counters read 0"
+    );
+    world.insert_resource(Counters::new());
+    let read = |world: &mut World, value: i64| {
+        world.resource_mut::<Counters>().set("rep_watch", value);
+        stance(world, watchman, wayfarer)
+    };
+    assert_eq!(
+        [-21, -20, 19, 20].map(|value| read(&mut world, value)),
+        [
+            Stance::Hostile,
+            Stance::Neutral,
+            Stance::Neutral,
+            Stance::Friendly
+        ]
+    );
+    assert_eq!(
+        stance(&world, watchman, brigand),
+        Stance::Hostile,
+        "only a rated other"
+    );
+    assert_eq!(
+        stance(&world, wayfarer, watchman),
+        Stance::Neutral,
+        "a rated character's own view is its faction's"
+    );
+}
+
+#[test]
+fn stance_takes_the_first_decisive_reading() {
+    let (mut world, mut schedule) = rig();
+    rated_factions(&mut world);
+    faction(
+        &mut world,
+        "patrol",
+        json!({
+            "stance": { "brigands": "hostile", "wayfarers": "hostile" },
+            "reputation": { "counter": "rep_watch" }
+        }),
+    );
+    world.insert_resource(Counters::new().with("rep_watch", 50));
+    let patrol = member(&mut world, "patrol");
+    let drifter = world.spawn_with((Relations::default(),));
+    let wayfarer = member(&mut world, "wayfarers");
+    let brigand = member(&mut world, "brigands");
+    step(&mut world, &mut schedule);
+    // (1) The same entity.
+    assert_eq!(stance(&world, patrol, patrol), Stance::Friendly);
+    // (2) A viewer without a faction, whatever it holds.
+    assert!(set_opinion(&mut world, drifter, brigand, -100));
+    assert_eq!(stance(&world, drifter, brigand), Stance::Neutral);
+    // (4) The reputation over the matrix's hostile.
+    assert_eq!(stance(&world, patrol, wayfarer), Stance::Friendly);
+    // (3) The opinion over the reputation.
+    set_opinion(&mut world, patrol, wayfarer, -60);
+    assert_eq!(stance(&world, patrol, wayfarer), Stance::Hostile);
+    // (3) Over the matrix too: a friend among the brigands.
+    set_opinion(&mut world, patrol, brigand, 60);
+    assert_eq!(stance(&world, patrol, brigand), Stance::Friendly);
+    // (5) The matrix, read last.
+    set_opinion(&mut world, patrol, brigand, 0);
+    assert_eq!(stance(&world, patrol, brigand), Stance::Hostile);
+}
+
+#[test]
+fn a_neutral_band_falls_through() {
+    let (mut world, mut schedule) = rig();
+    rated_factions(&mut world);
+    world.insert_resource(Counters::new().with("rep_watch", 0));
+    let watchman = member(&mut world, "watch");
+    let wayfarer = member(&mut world, "wayfarers");
+    let brigand = member(&mut world, "brigands");
+    faction(
+        &mut world,
+        "wayfarers",
+        json!({ "rated": true, "stance": { "watch": "hostile" } }),
+    );
+    step(&mut world, &mut schedule);
+    // A neutral opinion leaves the matrix: never merely neutral.
+    set_opinion(&mut world, watchman, brigand, 10);
+    assert_eq!(stance(&world, watchman, brigand), Stance::Hostile);
+    // A neutral opinion and a neutral reputation leave the matrix's.
+    set_opinion(&mut world, watchman, wayfarer, -10);
+    assert_eq!(stance(&world, watchman, wayfarer), Stance::Neutral);
+    assert_eq!(stance(&world, wayfarer, watchman), Stance::Hostile);
+    set_opinion(&mut world, wayfarer, watchman, 24);
+    assert_eq!(stance(&world, wayfarer, watchman), Stance::Hostile);
+    set_opinion(&mut world, wayfarer, watchman, 25);
+    assert_eq!(stance(&world, wayfarer, watchman), Stance::Friendly);
+}
+
+#[test]
+fn a_faction_without_bands_reads_at_25() {
+    let (mut world, mut schedule) = rig();
+    watch_and_brigands(&mut world);
+    faction(
+        &mut world,
+        "wary",
+        json!({ "opinion": { "hostile_below": -5, "friendly_from": 60 } }),
+    );
+    faction(&mut world, "townsfolk", json!({}));
+    let watchman = member(&mut world, "watch");
+    let wary = member(&mut world, "wary");
+    let townsman = member(&mut world, "townsfolk");
+    step(&mut world, &mut schedule);
+    let read = |world: &mut World, holder: Entity, value: i64| {
+        set_opinion(world, holder, townsman, value);
+        stance(world, holder, townsman)
+    };
+    let bands = [
+        Stance::Hostile,
+        Stance::Neutral,
+        Stance::Neutral,
+        Stance::Friendly,
+    ];
+    assert_eq!(
+        [-26, -25, 24, 25].map(|value| read(&mut world, watchman, value)),
+        bands
+    );
+    assert_eq!(
+        [-6, -5, 59, 60].map(|value| read(&mut world, wary, value)),
+        bands
+    );
+    let entry: FactionEntry = serde_json::from_value(json!({ "opinion": {} })).unwrap();
+    assert_eq!(entry.opinion, Some(DEFAULT_OPINION));
+    for refused in [
+        json!({ "opinion": { "hostile_below": 30, "friendly_from": 20 } }),
+        json!({ "opinion": { "hostile_below": -101 } }),
+        json!({ "opinion": { "counter": "Trust" } }),
+        json!({ "reputation": {} }),
+        json!({ "reputation": { "counter": "rep", "friendly_from": -30 } }),
+        json!({ "rated": "yes" }),
+    ] {
+        assert!(
+            serde_json::from_value::<FactionEntry>(refused.clone()).is_err(),
+            "{refused}"
+        );
+    }
+}
+
+#[test]
+fn opinions_round_trip_and_an_unsaved_object_drops() {
+    #[derive(Debug, Clone, Copy)]
+    struct Restored;
+
+    let named = |world: &mut World, name: &str, relations: Relations| {
+        let entity = world.spawn_with((relations,));
+        save::name(world, entity, None, name).unwrap();
+        entity
+    };
+    let (mut world, mut schedule) = rig();
+    watch_and_brigands(&mut world);
+    let watchman = named(&mut world, "watchman", Relations::new("watch"));
+    let brigand = named(&mut world, "brigand", Relations::new("brigands"));
+    let stranger = member(&mut world, "brigands");
+    step(&mut world, &mut schedule);
+    set_opinion(&mut world, watchman, stranger, -50);
+    set_opinion(&mut world, watchman, brigand, 70);
+    let saved = capture_world(&world).unwrap();
+    assert_eq!(saved.dropped_refs(), 1, "the stranger's reference, counted");
+
+    let (mut loaded, mut loaded_schedule) = rig();
+    watch_and_brigands(&mut loaded);
+    let watchman = named(&mut loaded, "watchman", Relations::new("watch"));
+    let brigand = named(&mut loaded, "brigand", Relations::new("brigands"));
+    step(&mut loaded, &mut loaded_schedule);
+    restore_world(&mut loaded, &saved, &(Restored,)).unwrap();
+    assert_eq!(opinion(&loaded, watchman, brigand), 70);
+    assert_eq!(
+        held_values(&loaded, watchman),
+        [70],
+        "the stranger's dropped"
+    );
+    assert_eq!(
+        stance(&loaded, watchman, brigand),
+        Stance::Friendly,
+        "the opinion over the matrix"
+    );
+    let form = serde_json::to_value(RelationsSave::from(
+        loaded.get::<Relations>(watchman).unwrap(),
+    ))
+    .unwrap();
+    assert_eq!(
+        form,
+        json!({ "faction": "watch", "most": 16, "opinions": [70] })
+    );
+}
+
+#[test]
+fn opinions_allocate_nothing_once_placed() {
+    let (mut world, mut schedule) = rig();
+    rated_factions(&mut world);
+    world.insert_resource(Counters::new().with("rep_watch", -30));
+    let watchmen: Vec<Entity> = (0..8)
+        .map(|_| world.spawn_with((Relations::new("watch").with_most(4),)))
+        .collect();
+    let traders: Vec<Entity> = (0..8)
+        .map(|_| world.spawn_with((Relations::new("traders"), Counters::new().with("trust", 0))))
+        .collect();
+    let others: Vec<Entity> = (0..8)
+        .map(|i| {
+            member(
+                &mut world,
+                if i % 2 == 0 { "wayfarers" } else { "brigands" },
+            )
+        })
+        .collect();
+    for _ in 0..3 {
+        step(&mut world, &mut schedule);
+    }
+    let before = allocations();
+    let mut hostiles = 0;
+    for round in 0..6_i64 {
+        for &holder in watchmen.iter().chain(&traders) {
+            for (at, &other) in (0_i64..).zip(&others) {
+                // -40 to 40 by 20, zero among them: pushes, replaces, removes.
+                set_opinion(&mut world, holder, other, (round + at) % 5 * 20 - 40);
+                add_opinion(&mut world, holder, other, 5);
+                hostiles += usize::from(hostile(&world, holder, other));
+            }
+        }
+    }
+    assert_eq!(allocations() - before, 0, "opinions allocate nothing");
+    assert!(hostiles > 0);
+    for &watchman in &watchmen {
+        assert!(held_values(&world, watchman).len() <= 4);
+    }
+}
+
 /// A deterministic stream for the seeded worlds.
 struct Seeded(u64);
 

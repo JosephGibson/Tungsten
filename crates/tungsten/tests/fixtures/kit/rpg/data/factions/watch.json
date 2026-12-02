@@ -2,5 +2,10 @@
   "stance": {
     "brigands": "hostile",
     "townsfolk": "friendly"
+  },
+  "reputation": {
+    "counter": "rep_watch",
+    "hostile_below": -20,
+    "friendly_from": 20
   }
 }

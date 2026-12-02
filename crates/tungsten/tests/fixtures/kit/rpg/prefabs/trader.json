@@ -1,0 +1,37 @@
+{
+  "tag": "trader",
+  "components": {
+    "relations": {
+      "faction": "traders"
+    },
+    "counters": {
+      "trust": 0
+    },
+    "interactable": {
+      "verb": "Haggle",
+      "when": {
+        "not": {
+          "stance": {
+            "is": "hostile"
+          }
+        }
+      }
+    },
+    "cues": {
+      "interacted": [
+        {
+          "opinion": {
+            "add": -30
+          }
+        },
+        {
+          "counter": {
+            "name": "rep_watch",
+            "add": -30,
+            "target": "game"
+          }
+        }
+      ]
+    }
+  }
+}

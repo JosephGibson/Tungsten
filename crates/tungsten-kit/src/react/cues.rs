@@ -18,6 +18,7 @@ use tungsten_core::{
 };
 
 use crate::ai::noise::make_noise;
+use crate::ai::relations::{OPINION_LIMIT, add_opinion, set_opinion};
 use crate::damage::effects::{EFFECTS, Effect, EffectApplied, EffectExpired, EffectRequest};
 use crate::damage::health::{Damaged, DamagedPart, ImmunePart, start_flash};
 use crate::damage::kinds::{DamageKinds, DamageTypeTable, check_type, label_style, merge_types};
@@ -317,7 +318,7 @@ impl Cues {
 /// stop an entity's own time, start a schedule of waves,
 /// or present (a sound, a shake, a squash, a flash, a label, a clip, a
 /// camera rig raised or released).
-/// `counter`, `flag`, `despawn`, `effect`, `ability` and `hit_stop` act on the event's
+/// `counter`, `flag`, `despawn`, `effect`, `ability`, `hit_stop` and `opinion` act on the event's
 /// subject by default; [`for_other`](Self::for_other) points them at the event's
 /// other entity and [`for_game`](Self::for_game) the first two at the
 /// World's own [`Counters`](crate::Counters) and [`Flags`](crate::Flags).
@@ -348,6 +349,7 @@ impl Cues {
 /// | noise | `{ "noise": { "radius": 240 } }`, a noise at the subject's centre, made by it, which every perceiver with hearing within reach hears at its next pass ([`make_noise`](crate::make_noise)); in a world cue at its point, made by none |
 /// | hit_stop | `{ "hit_stop": 0.06 }`, the subject's own time stopped from the next step for the seconds while the World runs on ([`hit_stop`](crate::hit_stop)), or `{ "hit_stop": { "seconds": 0.06, "target": "other" } }` the other's |
 /// | waves | `{ "waves": "start" }`, the subject's [`Waves`](crate::Waves) started, its first wave at the waves' next run ([`start_waves`](crate::start_waves)); a schedule started or finished ignores it, a traced skip |
+/// | opinion | `{ "opinion": { "add": -30 } }`, or `"set": 0`, the subject's opinion of the event's other entity added to or set, clamped to ±100 ([`add_opinion`](crate::add_opinion)), or with `"holder": "other"` the other's of the subject; toward a rated character, the counter the holder's faction links when it holds it |
 ///
 /// # Examples
 ///
@@ -493,6 +495,13 @@ pub(crate) enum ActionKind {
     },
     /// The subject's schedule of waves started (8.2's third plan).
     Waves,
+    /// The holder's opinion of the other side added to or set (8.14's
+    /// second plan): the subject's of the other, or the other's of the
+    /// subject.
+    Opinion {
+        op: CounterOp,
+        holder: Target,
+    },
 }
 
 /// A counter action's change.
@@ -832,7 +841,7 @@ impl CueAction {
     /// # Panics
     ///
     /// When the action is not a `counter`, `flag`, `despawn`, `effect`,
-    /// `ability` or `hit_stop`.
+    /// `ability`, `hit_stop` or `opinion`.
     #[must_use]
     #[track_caller]
     pub fn for_other(self) -> Self {
@@ -859,6 +868,7 @@ impl CueAction {
             | ActionKind::Effect { target, .. }
             | ActionKind::Ability { target, .. }
             | ActionKind::HitStop { target, .. }
+            | ActionKind::Opinion { holder: target, .. }
                 if to == Target::Other =>
             {
                 *target = to;
@@ -940,6 +950,47 @@ impl CueAction {
         Self::of(ActionKind::HitStop {
             seconds,
             target: Target::Subject,
+        })
+    }
+
+    /// Adds `by` to the subject's opinion of the event's other entity,
+    /// clamped to ±100 ([`add_opinion`](crate::add_opinion));
+    /// [`for_other`](Self::for_other) moves the other's of the subject.
+    /// Data form `{ "opinion": { "add": -30 } }`.
+    ///
+    /// # Panics
+    ///
+    /// When `by` is not −200 to 200.
+    #[must_use]
+    #[track_caller]
+    pub fn opinion_add(by: i64) -> Self {
+        assert!(
+            by.abs() <= OPINION_ADD_LIMIT,
+            "CueAction::opinion_add: by must be -200 to 200 (got {by})"
+        );
+        Self::of(ActionKind::Opinion {
+            op: CounterOp::Add(by),
+            holder: Target::Subject,
+        })
+    }
+
+    /// Sets the subject's opinion of the event's other entity to `value`
+    /// ([`set_opinion`](crate::set_opinion)), 0 forgetting it;
+    /// [`for_other`](Self::for_other) sets the other's of the subject.
+    ///
+    /// # Panics
+    ///
+    /// When `value` is not −100 to 100.
+    #[must_use]
+    #[track_caller]
+    pub fn opinion_set(value: i64) -> Self {
+        assert!(
+            value.abs() <= i64::from(OPINION_LIMIT),
+            "CueAction::opinion_set: value must be -100 to 100 (got {value})"
+        );
+        Self::of(ActionKind::Opinion {
+            op: CounterOp::Set(value),
+            holder: Target::Subject,
         })
     }
 
@@ -1591,7 +1642,8 @@ impl CueAction {
 
     /// The action's data name: `prefab`, `counter`, `flag`, `despawn`,
     /// `sound`, `shake`, `squash`, `flash`, `label`, `roll`, `burst`,
-    /// `effect`, `ability`, `loop`, `stop`, `clip`, `camera` or `hit_stop`.
+    /// `effect`, `ability`, `loop`, `stop`, `clip`, `camera`, `hit_stop` or
+    /// `opinion`.
     #[must_use]
     pub fn name(&self) -> &'static str {
         match self.kind {
@@ -1623,6 +1675,7 @@ impl CueAction {
             ActionKind::Noise { .. } => "noise",
             ActionKind::HitStop { .. } => "hit_stop",
             ActionKind::Waves => "waves",
+            ActionKind::Opinion { .. } => "opinion",
         }
     }
 }
@@ -1685,6 +1738,55 @@ pub(crate) enum CueActionDef {
     Noise(NoiseDef),
     HitStop(HitStopDef),
     Waves(WavesActionDef),
+    Opinion(OpinionActionDef),
+}
+
+/// The largest `add` an `opinion` action takes either way: enough to turn
+/// the strongest opinion to the strongest other.
+const OPINION_ADD_LIMIT: i64 = 200;
+
+/// An `opinion` action as data writes it: exactly one of `add` (−200 to
+/// 200) and `set` (−100 to 100), and the holder, the subject by default.
+#[derive(Clone, Copy, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, try_from = "OpinionActionFields")]
+pub(crate) struct OpinionActionDef {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    add: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    set: Option<i64>,
+    holder: DespawnTarget,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct OpinionActionFields {
+    #[serde(default)]
+    add: Option<i64>,
+    #[serde(default)]
+    set: Option<i64>,
+    #[serde(default)]
+    holder: DespawnTarget,
+}
+
+impl TryFrom<OpinionActionFields> for OpinionActionDef {
+    type Error = String;
+
+    fn try_from(fields: OpinionActionFields) -> Result<Self, Self::Error> {
+        match (fields.add, fields.set) {
+            (Some(by), None) if by.abs() > OPINION_ADD_LIMIT => {
+                Err(format!("add: must be -200 to 200 (got {by})"))
+            }
+            (None, Some(value)) if value.abs() > i64::from(OPINION_LIMIT) => {
+                Err(format!("set: must be -100 to 100 (got {value})"))
+            }
+            (Some(_), None) | (None, Some(_)) => Ok(Self {
+                add: fields.add,
+                set: fields.set,
+                holder: fields.holder,
+            }),
+            _ => Err("exactly one of `add` and `set`".to_string()),
+        }
+    }
 }
 
 /// A `waves` action as data writes it: its one op.
@@ -2457,6 +2559,13 @@ impl TryFrom<CueActionDef> for CueAction {
                 target: stop.target.into(),
             },
             CueActionDef::Waves(WavesActionDef::Start) => ActionKind::Waves,
+            CueActionDef::Opinion(def) => ActionKind::Opinion {
+                op: match (def.add, def.set) {
+                    (Some(by), _) => CounterOp::Add(by),
+                    (None, value) => CounterOp::Set(value.unwrap_or_default()),
+                },
+                holder: def.holder.into(),
+            },
         };
         Ok(Self { kind })
     }
@@ -2578,6 +2687,17 @@ impl From<CueAction> for CueActionDef {
                 }))
             }
             ActionKind::Waves => CueActionDef::Waves(WavesActionDef::Start),
+            ActionKind::Opinion { op, holder } => CueActionDef::Opinion(OpinionActionDef {
+                add: match op {
+                    CounterOp::Add(by) => Some(by),
+                    CounterOp::Set(_) => None,
+                },
+                set: match op {
+                    CounterOp::Set(value) => Some(value),
+                    CounterOp::Add(_) => None,
+                },
+                holder: holder.into(),
+            }),
         }
     }
 }
@@ -3979,6 +4099,13 @@ fn check_actions(
                     ));
                 }
             }
+            ActionKind::Opinion { .. } if !event.other => {
+                return Err(MissingAsset::new(
+                    at,
+                    "cue event with an other entity",
+                    event.name,
+                ));
+            }
             ActionKind::Say(say) if say.other && !event.other => {
                 return Err(MissingAsset::new(
                     format!("{at}.target"),
@@ -4200,6 +4327,7 @@ fn needs_subject(action: &CueAction) -> bool {
                 ..
             }
             | ActionKind::Waves
+            | ActionKind::Opinion { .. }
             | ActionKind::Squash(_)
             | ActionKind::Flash
             | ActionKind::Clip(_)
@@ -4217,7 +4345,7 @@ fn needs_subject(action: &CueAction) -> bool {
 
 /// Whether a cutscene's skip runs `action` (8.1's third plan): a state
 /// action, `flag`, `counter`, `quest`, `give`, `take`, `effect`, `prefab`,
-/// `roll`, `despawn` or `waves`; the presentation (`sound`, `say`, `shake`,
+/// `roll`, `despawn`, `waves` or `opinion`; the presentation (`sound`, `say`, `shake`,
 /// `burst`, `flash`, `squash`, `clip`, `camera`) and the rest it drops.
 pub(crate) fn changes_state(action: &CueAction) -> bool {
     matches!(
@@ -4232,6 +4360,7 @@ pub(crate) fn changes_state(action: &CueAction) -> bool {
             | ActionKind::Roll { .. }
             | ActionKind::Despawn(_)
             | ActionKind::Waves
+            | ActionKind::Opinion { .. }
     )
 }
 
@@ -4587,6 +4716,9 @@ const NO_AMOUNT: &str = "the event has no amount";
 const NO_COMMANDS: &str = "the World has no CommandBuffer";
 const NO_QUEUE: &str = "the World has no queue for it";
 const NO_HIT_STOPS: &str = "the World has no HitStops";
+/// Why an `opinion` action wrote nothing (8.14's second plan).
+const NO_OPINION: &str =
+    "the holder has no relations or is the other entity, or its opinions are full of stronger ones";
 /// Why a `waves` action started nothing (8.2's third plan).
 const NO_WAVES: &str = "the subject has no waves, or they started or finished";
 const NO_SOUND: &str = "the World has no sound or audio for it";
@@ -5302,6 +5434,23 @@ impl Reactor {
             ActionKind::Waves => {
                 if !start_waves(world, subject) {
                     return skip(world, NO_WAVES);
+                }
+            }
+            ActionKind::Opinion { op, holder } => {
+                let Some(other) = target(Target::Other, world) else {
+                    return skip(world, NO_OTHER);
+                };
+                let (holder, of) = if *holder == Target::Other {
+                    (other, subject)
+                } else {
+                    (subject, other)
+                };
+                let written = match *op {
+                    CounterOp::Add(by) => add_opinion(world, holder, of, by),
+                    CounterOp::Set(value) => set_opinion(world, holder, of, value),
+                };
+                if !written {
+                    return skip(world, NO_OPINION);
                 }
             }
             ActionKind::Camera { id, raise } => {
@@ -6340,6 +6489,11 @@ fn describe_cues(world: &mut World) {
                 FieldType::Enum(&["start"]),
                 "the subject's `waves` started, its first wave at the waves' next run; one started or finished ignores it, a traced skip; never in a world cue",
             ))
+            .field(FieldDescription::new(
+                "opinion",
+                FieldType::Shape("opinion_action"),
+                "the subject's opinion of the other entity, or the other's of the subject, added to or set; a holder without relations, a traced skip; never in a world cue",
+            ))
             .sample(r#"{ "despawn": {} }"#)
             .roundtrip(round_trip::<CueActionDef>),
         ComponentDescription::new(
@@ -6371,6 +6525,42 @@ fn describe_cues(world: &mut World) {
         .field(target(&["self", "other"], "the subject or the other entity"))
         .sample(r#"{ "seconds": 0.06 }"#)
         .roundtrip(round_trip::<HitStopObject>),
+        ComponentDescription::new(
+            "opinion_action",
+            "A holder's opinion of the other side added to or set, clamped to -100 to 100: exactly one of `add` and `set`; toward a rated character, the counter the holder's faction links when the holder holds it, else a sparse opinion, at most the holder's `most`.",
+        )
+        .field(
+            FieldDescription::new(
+                "add",
+                FieldType::I64 {
+                    min: Some(-OPINION_ADD_LIMIT),
+                    max: Some(OPINION_ADD_LIMIT),
+                },
+                "added, clamped to -100 to 100",
+            )
+            .default("null"),
+        )
+        .field(
+            FieldDescription::new(
+                "set",
+                FieldType::I64 {
+                    min: Some(-i64::from(OPINION_LIMIT)),
+                    max: Some(i64::from(OPINION_LIMIT)),
+                },
+                "the new opinion; 0 forgets a sparse one",
+            )
+            .default("null"),
+        )
+        .field(
+            FieldDescription::new(
+                "holder",
+                FieldType::Enum(&["self", "other"]),
+                "whose opinion: the subject's of the other entity, or the other's of the subject",
+            )
+            .default("\"self\""),
+        )
+        .sample(r#"{ "add": -30 }"#)
+        .roundtrip(round_trip::<OpinionActionDef>),
         ComponentDescription::new(
             "say_action",
             "A bark: a line over an entity's centre, aged by the game clock.",

@@ -341,6 +341,12 @@
     },
     "crosser": {
       "path": "prefabs/crosser.json"
+    },
+    "watchdog": {
+      "path": "prefabs/watchdog.json"
+    },
+    "rambler": {
+      "path": "prefabs/rambler.json"
     }
   },
   "data": {
@@ -488,6 +494,14 @@
       },
       "routed": {
         "path": "data/effects/routed.json"
+      }
+    },
+    "factions": {
+      "hounds": {
+        "path": "data/factions/hounds.json"
+      },
+      "ramblers": {
+        "path": "data/factions/ramblers.json"
       }
     },
     "curves": {

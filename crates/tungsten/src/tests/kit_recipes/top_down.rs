@@ -5327,3 +5327,39 @@ fn two_crowds_cross_a_choke_without_jamming() {
         );
     }
 }
+
+#[test]
+fn a_struck_watchdog_turns_and_chases() {
+    use crate::kit::{Perception, Stance, opinion, stance};
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let watchdog = spawn(&mut harness, "watchdog", [100.0, 300.0]);
+        let rambler = spawn(&mut harness, "rambler", [200.0, 300.0]);
+        harness.step(frames_for(0.5, dt));
+        let world = harness.world();
+        assert_eq!(stance(world, watchdog, rambler), Stance::Neutral, "dt {dt}");
+        assert!(
+            !world.get::<Perception>(watchdog).unwrap().sees(rambler),
+            "dt {dt}: not hostile, so not seen"
+        );
+        assert!(
+            body_at(&harness, watchdog).distance(Vec2::new(100.0, 300.0)) < 1e-3,
+            "dt {dt}: it stays"
+        );
+        // Struck: its `damaged` cue takes 60 from its opinion of the source.
+        assert!(
+            DamageRequest::new(watchdog, 1.0)
+                .with_source(rambler)
+                .queue(harness.world_mut())
+        );
+        harness.step(frames_for(1.0, dt));
+        let world = harness.world();
+        assert_eq!(opinion(world, watchdog, rambler), -60, "dt {dt}");
+        assert_eq!(stance(world, watchdog, rambler), Stance::Hostile, "dt {dt}");
+        assert!(
+            world.get::<Perception>(watchdog).unwrap().sees(rambler),
+            "dt {dt}: its sight remembers it"
+        );
+        assert!(body_at(&harness, watchdog).x > 130.0, "dt {dt}: it chases");
+    }
+}

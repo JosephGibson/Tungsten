@@ -1,0 +1,38 @@
+{
+  "tag": "traveller",
+  "components": {
+    "rigid_body": {
+      "kind": "kinematic",
+      "shape": {
+        "kind": "aabb",
+        "half_extents": [
+          6,
+          6
+        ]
+      }
+    },
+    "tags": [
+      "villager"
+    ],
+    "top_down_mover": {
+      "speed": 64
+    },
+    "action_input": {
+      "move": [
+        "move_left",
+        "move_right",
+        "move_up",
+        "move_down"
+      ],
+      "slots": {
+        "interact": "interact"
+      }
+    },
+    "interactor": {
+      "reach": 40
+    },
+    "relations": {
+      "faction": "wayfarers"
+    }
+  }
+}

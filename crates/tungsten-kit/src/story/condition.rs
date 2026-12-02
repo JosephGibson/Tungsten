@@ -5,7 +5,7 @@
 use serde::{Deserialize, Serialize};
 use tungsten_core::{Entity, MissingAsset, World};
 
-use crate::ai::relations::{STANCE_NAMES, Stance, Stances, stance};
+use crate::ai::relations::{OPINION_LIMIT, STANCE_NAMES, Stance, Stances, opinion, stance};
 use crate::foundation::describe::{
     ComponentDescription, FieldDescription, FieldType, describe_shape, round_trip,
 };
@@ -35,12 +35,14 @@ pub(crate) const MAX_LIST: usize = 32;
 /// | quest | `{ "quest": { "id": "lamplight", "is": "active", "stage": "light" } }` | the target's quest is new (not taken), active (at `stage` when given), done or failed |
 /// | item | `{ "item": { "id": "net", "min": 3, "max": 9 } }`, none, one or both, inclusive | the target holds that many of the base, bag and worn; with neither bound, at least 1 |
 /// | stance | `{ "stance": { "is": "hostile", "from": "self" } }`, `is` a name or a list | the `from` side's [`stance`](crate::stance) toward the other side is one of `is`; false without both |
+/// | opinion | `{ "opinion": { "min": 20, "max": 60, "from": "self" } }`, one or both bounds, inclusive, -100 to 100 | the `from` side's [`opinion`](crate::opinion) of the other side, 0 when it holds none, lies in them; false without both |
 ///
-/// Each form but the lists and `stance` takes a `target`: `self` (the
-/// default), `other` or `game`, the words of the cue actions beside it;
-/// `game` reads the World's own counters and flags, so a `stat`, `tags` or
-/// `item` form refuses it. A `stance` form reads both sides, `from` the
-/// one whose stance it reads, `self` (the default) or `other`.
+/// Each form but the lists, `stance` and `opinion` takes a `target`:
+/// `self` (the default), `other` or `game`, the words of the cue actions
+/// beside it; `game` reads the World's own counters and flags, so a
+/// `stat`, `tags` or `item` form refuses it. A `stance` or `opinion` form
+/// reads both sides, `from` the one whose stance or opinion it reads,
+/// `self` (the default) or `other`.
 /// A target that is absent or dead holds no form, so a `not` of it holds.
 /// Conditions nest at most 8 deep and a list holds at most 32, refused at
 /// parse past either. The load checks a `stat` form's stat and a `tags`
@@ -110,6 +112,13 @@ enum Form {
     /// the subject or the other.
     Stance {
         is: Stances,
+        from: Target,
+    },
+    /// One side's opinion of the other within inclusive bounds (redo
+    /// 8.14's second plan): `from` the subject or the other.
+    Opinion {
+        min: Option<i64>,
+        max: Option<i64>,
         from: Target,
     },
 }
@@ -211,6 +220,26 @@ impl Condition {
         })
     }
 
+    /// Holds when the subject's [`opinion`](crate::opinion) of the other
+    /// entity lies within `min` and `max`, inclusive, either open (redo
+    /// 8.14's second plan); false without both.
+    ///
+    /// # Panics
+    ///
+    /// With neither bound, a bound past ±100, or `min` above `max`.
+    #[must_use]
+    #[track_caller]
+    pub fn opinion(min: Option<i64>, max: Option<i64>) -> Self {
+        if let Err(error) = opinion_bounds(min, max) {
+            panic!("Condition::opinion: {error}");
+        }
+        Self::of(Form::Opinion {
+            min,
+            max,
+            from: Target::Subject,
+        })
+    }
+
     /// A `stance` condition that also holds at `is`.
     ///
     /// # Panics
@@ -302,7 +331,9 @@ impl Condition {
             Form::Stat { target, .. } | Form::Tags { target, .. } if to == Target::Other => {
                 *target = to;
             }
-            Form::Stance { from, .. } if to == Target::Other => *from = to,
+            Form::Stance { from, .. } | Form::Opinion { from, .. } if to == Target::Other => {
+                *from = to;
+            }
             Form::Quest(quest) => quest.target = to,
             Form::Item(item) if to == Target::Other => item.target = to,
             form => panic!(
@@ -419,6 +450,20 @@ impl Condition {
                     _ => false,
                 }
             }
+            Form::Opinion { min, max, from } => {
+                let (holder, of) = if *from == Target::Other {
+                    (Target::Other, Target::Subject)
+                } else {
+                    (Target::Subject, Target::Other)
+                };
+                match (entity(holder), entity(of)) {
+                    (Some(holder), Some(of)) => {
+                        let value = i64::from(opinion(world, holder, of));
+                        min.is_none_or(|min| value >= min) && max.is_none_or(|max| value <= max)
+                    }
+                    _ => false,
+                }
+            }
         }
     }
 
@@ -427,7 +472,10 @@ impl Condition {
     /// tags declared.
     pub(crate) fn check(&self, world: &World, field: &str) -> Result<(), MissingAsset> {
         match &self.form {
-            Form::Flag { .. } | Form::Counter { .. } | Form::Stance { .. } => Ok(()),
+            Form::Flag { .. }
+            | Form::Counter { .. }
+            | Form::Stance { .. }
+            | Form::Opinion { .. } => Ok(()),
             Form::Stat { name, .. } => check_stat(world, &format!("{field}.stat.name"), name),
             Form::Tags { filter, .. } => filter.check(world, &format!("{field}.tags")),
             Form::All(list) | Form::Any(list) => {
@@ -458,7 +506,7 @@ impl Condition {
             | Form::Tags { target, .. } => *target == Target::Other,
             Form::Quest(quest) => quest.target == Target::Other,
             Form::Item(item) => item.target == Target::Other,
-            Form::Stance { .. } => true,
+            Form::Stance { .. } | Form::Opinion { .. } => true,
             Form::All(list) | Form::Any(list) => list.iter().any(Condition::reads_other),
             Form::Not(inner) => inner.reads_other(),
         }
@@ -527,7 +575,24 @@ impl Form {
             Form::Quest(_) => "quest",
             Form::Item(_) => "item",
             Form::Stance { .. } => "stance",
+            Form::Opinion { .. } => "opinion",
         }
+    }
+}
+
+/// An opinion form's bounds: one or both, each -100 to 100, `min` no
+/// more than `max`.
+fn opinion_bounds(min: Option<i64>, max: Option<i64>) -> Result<(), String> {
+    let limit = i64::from(OPINION_LIMIT);
+    for (field, bound) in [("min", min), ("max", max)] {
+        if bound.is_some_and(|bound| bound.abs() > limit) {
+            return Err(format!("`{field}` must be -100 to 100"));
+        }
+    }
+    match (min, max) {
+        (None, None) => Err("an opinion condition takes `min`, `max` or both".into()),
+        (Some(min), Some(max)) if min > max => Err(format!("`min` {min} exceeds `max` {max}")),
+        _ => Ok(()),
     }
 }
 
@@ -567,6 +632,43 @@ pub(crate) enum ConditionDef {
     Quest(QuestConditionDef),
     Item(ItemConditionDef),
     Stance(StanceConditionDef),
+    Opinion(OpinionConditionDef),
+}
+
+/// An opinion form's object: inclusive bounds, one or both, and whose
+/// opinion it reads.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields, try_from = "OpinionConditionFields")]
+pub(crate) struct OpinionConditionDef {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    min: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    max: Option<i64>,
+    from: EntityTarget,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct OpinionConditionFields {
+    #[serde(default)]
+    min: Option<i64>,
+    #[serde(default)]
+    max: Option<i64>,
+    #[serde(default)]
+    from: EntityTarget,
+}
+
+impl TryFrom<OpinionConditionFields> for OpinionConditionDef {
+    type Error = String;
+
+    fn try_from(fields: OpinionConditionFields) -> Result<Self, Self::Error> {
+        opinion_bounds(fields.min, fields.max)?;
+        Ok(Self {
+            min: fields.min,
+            max: fields.max,
+            from: fields.from,
+        })
+    }
 }
 
 /// A stance form's object: the stances that hold and whose stance it reads.
@@ -839,6 +941,11 @@ impl TryFrom<ConditionDef> for Condition {
                 is: def.is,
                 from: def.from.into(),
             },
+            ConditionDef::Opinion(def) => Form::Opinion {
+                min: def.min,
+                max: def.max,
+                from: def.from.into(),
+            },
         };
         if let Form::Flag { name, .. } | Form::Counter { name, .. } = &form
             && !valid_tag(name)
@@ -901,6 +1008,11 @@ impl From<Condition> for ConditionDef {
             Form::Item(item) => ConditionDef::Item(*item),
             Form::Stance { is, from } => ConditionDef::Stance(StanceConditionDef {
                 is,
+                from: from.into(),
+            }),
+            Form::Opinion { min, max, from } => ConditionDef::Opinion(OpinionConditionDef {
+                min,
+                max,
                 from: from.into(),
             }),
         }
@@ -969,6 +1081,11 @@ pub(crate) fn describe_conditions(world: &mut World) {
             "stance",
             FieldType::Shape("stance_condition"),
             "one side's stance toward the other is one of these; false without both",
+        ))
+        .field(FieldDescription::new(
+            "opinion",
+            FieldType::Shape("opinion_condition"),
+            "one side's opinion of the other lies in the bounds; false without both",
         ))
         .sample(r#"{ "flag": "door.open" }"#)
         .roundtrip(round_trip::<Condition>),
@@ -1108,6 +1225,42 @@ pub(crate) fn describe_conditions(world: &mut World) {
         )
         .sample(r#"{ "is": "hostile" }"#)
         .roundtrip(round_trip::<StanceConditionDef>),
+        ComponentDescription::new(
+            "opinion_condition",
+            "One side's opinion of the other, 0 when it holds none, within inclusive bounds: `min`, `max` or both.",
+        )
+        .field(
+            FieldDescription::new(
+                "min",
+                FieldType::I64 {
+                    min: Some(-i64::from(OPINION_LIMIT)),
+                    max: Some(i64::from(OPINION_LIMIT)),
+                },
+                "the least opinion that holds",
+            )
+            .default("null"),
+        )
+        .field(
+            FieldDescription::new(
+                "max",
+                FieldType::I64 {
+                    min: Some(-i64::from(OPINION_LIMIT)),
+                    max: Some(i64::from(OPINION_LIMIT)),
+                },
+                "the greatest opinion that holds",
+            )
+            .default("null"),
+        )
+        .field(
+            FieldDescription::new(
+                "from",
+                FieldType::Enum(&["self", "other"]),
+                "whose opinion it reads: the subject's of the other, or the other's of the subject",
+            )
+            .default(r#""self""#),
+        )
+        .sample(r#"{ "min": 20 }"#)
+        .roundtrip(round_trip::<OpinionConditionDef>),
     ];
     for shape in shapes {
         describe_shape(world, shape);
