@@ -14,11 +14,12 @@ fn tagged(world: &mut World, at: Vec2) -> Entity {
 }
 
 #[test]
-fn the_three_forms_round_trip_and_anything_else_is_refused() {
+fn the_four_forms_round_trip_and_anything_else_is_refused() {
     for target in [
         Target::source(),
         Target::nearest(hero_filter().none(["boss"])).with_range(64.0),
         Target::point(Vec2::new(640.0, 360.0)),
+        Target::object(),
     ] {
         let saved = serde_json::to_value(&target).unwrap();
         assert_eq!(serde_json::from_value::<Target>(saved).unwrap(), target);
@@ -30,6 +31,8 @@ fn the_three_forms_round_trip_and_anything_else_is_refused() {
     for refused in [
         json!({}),
         json!({ "source": {}, "point": [0, 0] }),
+        json!({ "object": {}, "source": {} }),
+        json!({ "object": { "of": "user" } }),
         json!({ "source": null }),
         json!({ "source": { "depth": 1 } }),
         json!({ "nearest": {} }),
@@ -49,6 +52,57 @@ fn the_three_forms_round_trip_and_anything_else_is_refused() {
             "{refused}"
         );
     }
+}
+
+#[test]
+fn object_is_the_behaviours_object_or_the_hosts_user() {
+    use crate::ai::meetings::{Meet, start};
+    use crate::ai::mind::tests::{holder, insert_mind, object, rig, step};
+    use crate::ai::smart::{Advert, SmartObject, reserve};
+    let (mut world, mut schedule) = rig();
+    insert_mind(
+        &mut world,
+        "near",
+        json!({ "considerations": [{ "input": "distance", "curve": "falloff" }] }),
+    );
+    let bench = object(
+        &mut world,
+        Vec2::new(100.0, 0.0),
+        vec![Advert::new("sit", "loiter")],
+    );
+    let tobin = holder(&mut world, Vec2::ZERO, "near");
+    let target = Target::object();
+    let mut resolver = Resolver::default();
+    let mut resolve =
+        |world: &World, seeker| resolver.resolve(world, &target, seeker, Vec2::ZERO, Measure::Now);
+    assert_eq!(resolve(&world, tobin), None, "no behaviour yet");
+    step(&mut world, &mut schedule);
+    assert_eq!(
+        resolve(&world, tobin),
+        Some((Some(bench), Vec2::new(100.0, 0.0))),
+        "its behaviour's object"
+    );
+    let chat = || Advert::new("chat", "chat").with_meet(Meet::new("host_chat"));
+    // A host without a mind: its meeting's user.
+    let stone = world.spawn_with((Position(Vec2::new(0.0, 200.0)), SmartObject::new([chat()])));
+    let mira = world.spawn_with((Position(Vec2::new(0.0, 150.0)),));
+    assert_eq!(resolve(&world, stone), None);
+    reserve(&mut world, stone, "chat", mira).unwrap();
+    assert_eq!(
+        resolve(&world, stone),
+        Some((Some(mira), Vec2::new(0.0, 150.0)))
+    );
+    // A host with a mind, hosting: its run's object is its user.
+    let host = holder(&mut world, Vec2::new(0.0, -200.0), "near");
+    world.insert(host, SmartObject::new([chat()]));
+    let nell = world.spawn_with((Position(Vec2::new(0.0, -150.0)),));
+    reserve(&mut world, host, "chat", nell).unwrap();
+    assert!(start(&mut world, nell, host));
+    assert_eq!(
+        resolve(&world, host),
+        Some((Some(nell), Vec2::new(0.0, -150.0)))
+    );
+    assert_eq!(Target::object().summary(), "object");
 }
 
 #[test]

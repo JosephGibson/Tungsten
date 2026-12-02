@@ -47,6 +47,8 @@
 //! the charge bow's three levels, by the seconds held; a warren whose timed
 //! second wave comes while its first still lives. 8.14's first plan: a
 //! prowler far past the view looking a quarter as often as one in it.
+//! 8.14's second plan: a herald that hails a traveller, and a greeter the
+//! traveller's use meets.
 
 use glam::Vec2;
 use tungsten_core::physics::{Collider, Position, PrevPosition, RigidBodyBundle, Velocity};
@@ -5361,5 +5363,84 @@ fn a_struck_watchdog_turns_and_chases() {
             "dt {dt}: its sight remembers it"
         );
         assert!(body_at(&harness, watchdog).x > 130.0, "dt {dt}: it chases");
+    }
+}
+
+/// 8.14's second plan, meetings: a herald's mind finds the traveller's
+/// advert, walks up and meets it; the traveller, without a mind, agrees and
+/// runs nothing, and the meeting ends past its reach as it walks off. The
+/// traveller's use of a greeter starts a meeting at once, the greeter
+/// running `greet`, ended when its focus leaves.
+#[test]
+fn a_herald_hails_a_traveller() {
+    use crate::kit::{Mind, meeting_of};
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let traveller = spawn(&mut harness, "traveller", [100.0, 100.0]);
+        let herald = spawn(&mut harness, "herald", [100.0, 220.0]);
+        let started = |harness: &Harness| {
+            meeting_of(harness.world(), traveller).is_some_and(|meeting| meeting.started())
+        };
+        let mut steps = 0;
+        while !started(&harness) {
+            harness.step(1);
+            steps += 1;
+            assert!(steps <= frames_for(3.0, dt), "dt {dt}: the herald meets it");
+        }
+        let world = harness.world();
+        let meeting = meeting_of(world, traveller).unwrap();
+        assert_eq!(
+            (meeting.host(), meeting.user()),
+            (traveller, herald),
+            "dt {dt}"
+        );
+        assert!(!world.has::<Mind>(traveller), "dt {dt}: it runs nothing");
+        assert!(
+            world.get::<Facing>(traveller).unwrap().direction().y > 0.5,
+            "dt {dt}: it faces its herald"
+        );
+        // Past twice 24 px and 16 px: the meeting ends, the hail with it.
+        let at = body_at(&harness, herald);
+        teleport(&mut harness, traveller, at - Vec2::new(0.0, 80.0));
+        harness.step(1);
+        assert!(!started(&harness), "dt {dt}: out of reach");
+        let hail = harness.world().get::<Mind>(herald).unwrap().step();
+        assert!(
+            hail.is_none_or(|step| step == 0),
+            "dt {dt}: its hail ended, a new one at most begun"
+        );
+
+        // The traveller's use of a greeter: started at once.
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let greeter = spawn(&mut harness, "greeter", [130.0, 100.0]);
+        let traveller = spawn(&mut harness, "traveller", [100.0, 100.0]);
+        harness.step(1);
+        harness.tap_action("interact");
+        let world = harness.world();
+        let meeting = meeting_of(world, greeter).expect("its use meets it");
+        assert_eq!(
+            (meeting.user(), meeting.started()),
+            (traveller, true),
+            "dt {dt}"
+        );
+        assert_eq!(
+            world.get::<Mind>(greeter).unwrap().behaviour(),
+            Some("greet"),
+            "dt {dt}"
+        );
+        harness.step(1);
+        assert!(
+            meeting_of(harness.world(), greeter).is_some(),
+            "dt {dt}: its focus stays"
+        );
+        teleport(&mut harness, traveller, Vec2::new(400.0, 100.0));
+        harness.step(1);
+        let world = harness.world();
+        assert_eq!(meeting_of(world, greeter), None, "dt {dt}: its focus left");
+        assert_eq!(
+            world.get::<Mind>(greeter).unwrap().behaviour(),
+            None,
+            "dt {dt}"
+        );
     }
 }

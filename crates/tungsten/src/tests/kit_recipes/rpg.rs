@@ -24,7 +24,8 @@
 //! drizzle, warmed in an inn's hall by its hearth, and a bramble snare
 //! whose thorns cut a companion's arm, eased by a linen wrap used there.
 //! 8.1's third plan's cutscene: the keeper's turn, started from its zone,
-//! played through and skipped on Cancel to the same end.
+//! played through and skipped on Cancel to the same end. 8.14's second
+//! plan: gossips who find each other on the neighbour index and meet.
 
 use glam::Vec2;
 use tungsten_core::RigidBody;
@@ -2506,6 +2507,69 @@ fn low_trust_refuses_the_trader() {
             trust(harness.world()),
             -30,
             "dt {dt}: no haggle while refused"
+        );
+    }
+}
+
+/// 8.14's second plan, meetings: two gossips find each other on the
+/// neighbour index and meet, face to face, the host's mind running
+/// `host_chat` on its user; a third finds both adverts full meanwhile and
+/// stands; the talk ends, the two part and choose again.
+#[test]
+fn two_gossips_meet_and_part() {
+    use crate::kit::{Facing, MindCounts, Neighbours, meeting_of};
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let tobin = spawn(&mut harness, "gossip", [100.0, 100.0]);
+        let mira = spawn(&mut harness, "gossip", [100.0, 200.0]);
+        let nell = spawn(&mut harness, "gossip", [260.0, 150.0]);
+        let started = |harness: &Harness| {
+            meeting_of(harness.world(), mira).is_some_and(|meeting| meeting.started())
+        };
+        let mut steps = 0;
+        while !started(&harness) {
+            harness.step(1);
+            steps += 1;
+            assert!(steps <= frames_for(3.0, dt), "dt {dt}: they meet");
+        }
+        let world = harness.world();
+        let meeting = meeting_of(world, mira).unwrap();
+        assert_eq!((meeting.host(), meeting.user()), (mira, tobin), "dt {dt}");
+        assert!(
+            world.resource::<Neighbours>().len() >= 3,
+            "dt {dt}: found on the index"
+        );
+        let host = world.get::<Mind>(mira).unwrap();
+        assert_eq!(
+            (host.behaviour(), host.object()),
+            (Some("host_chat"), Some(tobin)),
+            "dt {dt}"
+        );
+        let facing = |entity| world.get::<Facing>(entity).unwrap().direction();
+        assert!(
+            facing(tobin).y > 0.5 && facing(mira).y < -0.5,
+            "dt {dt}: face to face"
+        );
+        assert_eq!(
+            world.get::<Mind>(nell).unwrap().behaviour(),
+            None,
+            "dt {dt}: both full"
+        );
+        // The talk and the hosting end together; at two fixed steps a
+        // frame the pair may agree again before the frame is out.
+        let counts = *world.resource::<MindCounts>();
+        let mut steps = 0;
+        while harness.world().resource::<MindCounts>().ended() < counts.ended() + 2 {
+            harness.step(1);
+            steps += 1;
+            assert!(steps <= frames_for(3.0, dt), "dt {dt}: the talk ends");
+        }
+        assert!(!started(&harness), "dt {dt}: parted");
+        let choices = counts.choices();
+        harness.step(1);
+        assert!(
+            harness.world().resource::<MindCounts>().choices() >= choices + 2,
+            "dt {dt}: both choose again"
         );
     }
 }

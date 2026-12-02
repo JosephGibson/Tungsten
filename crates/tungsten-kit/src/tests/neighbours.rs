@@ -220,6 +220,30 @@ fn the_index_idles_without_a_reader() {
 }
 
 #[test]
+fn the_index_reads_for_adverts_on_members() {
+    let mut world = world();
+    let walker = mover(&mut world, Vec2::ZERO);
+    let guard = world.spawn_with((Position(Vec2::ONE), Mind::new("guard")));
+    neighbours(&mut world);
+    assert!(!world.resource::<Neighbours>().built(), "no reader");
+    // `think` flags a smart object on a member: the next build reads.
+    world.resource_mut::<Neighbours>().adverts = true;
+    neighbours(&mut world);
+    let index = world.resource::<Neighbours>();
+    assert!(index.built());
+    assert_eq!(index.len(), 2);
+    world.resource_mut::<Neighbours>().adverts = false;
+    neighbours(&mut world);
+    let index = world.resource::<Neighbours>();
+    assert!(index.is_empty() && !index.built(), "idle again");
+    // Members as the build takes them: a holder with a point.
+    let stone = world.spawn_with((Position(Vec2::ZERO),));
+    let pointless = world.spawn_with((Mind::new("guard"),));
+    assert!(is_member(&world, walker) && is_member(&world, guard));
+    assert!(!is_member(&world, stone) && !is_member(&world, pointless));
+}
+
+#[test]
 fn ensure_crowd_adds_the_index_and_its_system_once_before_perception() {
     let mut world = World::new();
     world.insert_resource(Neighbours::with_cell(32.0));

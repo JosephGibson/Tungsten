@@ -15,6 +15,7 @@ use tungsten_core::{
 
 use super::behaviour::Behaviour;
 use super::cover::Square;
+use super::meetings::{self, Meet, Meeting};
 use super::mind::Mind;
 
 use crate::damage::health::Health;
@@ -27,6 +28,7 @@ use crate::foundation::phases::{Phase, ensure_phases};
 use crate::foundation::tags::check_declared;
 use crate::lifecycle::ended::{Despawning, ending};
 use crate::motion::drive::centre_of;
+use crate::motion::slide::step_dt;
 use crate::overlap::interact::{INTERACT, Interacted, Interactor};
 use crate::sim::spaces::space_centre;
 use crate::story::condition::{Condition, describe_conditions};
@@ -85,6 +87,8 @@ pub struct Advert {
     spots: Vec<Vec2>,
     /// Whether the spots were written as a list.
     listed: bool,
+    /// A meeting with the character carrying it.
+    meet: Option<Meet>,
 }
 
 impl Advert {
@@ -102,6 +106,7 @@ impl Advert {
             when: None,
             spots: vec![Vec2::ZERO],
             listed: false,
+            meet: None,
         }
     }
 
@@ -140,14 +145,18 @@ impl Advert {
     ///
     /// # Panics
     ///
-    /// When `capacity` is outside 1 to 64, or above the count of a spot
-    /// list.
+    /// When `capacity` is outside 1 to 64, above the count of a spot list,
+    /// or above 1 on a meeting.
     #[must_use]
     #[track_caller]
     pub fn with_capacity(mut self, capacity: u16) -> Self {
         assert!(
             (1..=MOST_PLACES).contains(&u32::from(capacity)),
             "Advert::with_capacity: {capacity} is outside 1 to {MOST_PLACES}"
+        );
+        assert!(
+            self.meet.is_none() || capacity == 1,
+            "Advert::with_capacity: a meeting holds one place"
         );
         assert!(
             !self.listed || usize::from(capacity) <= self.spots.len(),
@@ -182,8 +191,17 @@ impl Advert {
     }
 
     /// The advert, every place standing at `offset` off the anchor.
+    ///
+    /// # Panics
+    ///
+    /// On a meeting, whose place stands off its user.
     #[must_use]
+    #[track_caller]
     pub fn with_spot(mut self, offset: Vec2) -> Self {
+        assert!(
+            self.meet.is_none(),
+            "Advert::with_spot: a meeting names no spot"
+        );
         self.spots = vec![offset];
         self.listed = false;
         self
@@ -194,10 +212,15 @@ impl Advert {
     ///
     /// # Panics
     ///
-    /// When `offsets` is empty or shorter than the capacity.
+    /// When `offsets` is empty or shorter than the capacity, or on a
+    /// meeting.
     #[must_use]
     #[track_caller]
     pub fn with_spots(mut self, offsets: impl IntoIterator<Item = Vec2>) -> Self {
+        assert!(
+            self.meet.is_none(),
+            "Advert::with_spots: a meeting names no spot"
+        );
         self.spots = offsets.into_iter().collect();
         assert!(
             !self.spots.is_empty() && usize::from(self.capacity) <= self.spots.len(),
@@ -206,6 +229,24 @@ impl Advert {
             self.capacity
         );
         self.listed = true;
+        self
+    }
+
+    /// The advert, a meeting with the character carrying it (redo 8.14's
+    /// second plan, §2.5): its one place stands `meet.distance()` from that
+    /// host on the line to its user, and the user's `meet` step starts it.
+    ///
+    /// # Panics
+    ///
+    /// When it holds more than one place or names a spot.
+    #[must_use]
+    #[track_caller]
+    pub fn with_meet(mut self, meet: Meet) -> Self {
+        assert!(
+            self.capacity == 1 && !self.listed && self.spots[0] == Vec2::ZERO,
+            "Advert::with_meet: a meeting holds one place and names no spot"
+        );
+        self.meet = Some(meet);
         self
     }
 
@@ -258,7 +299,14 @@ impl Advert {
         self.when.as_ref()
     }
 
-    /// Place `place`'s offset off the object's anchor.
+    /// Its `meet` block, on a meeting with the character carrying it.
+    #[must_use]
+    pub fn meet(&self) -> Option<&Meet> {
+        self.meet.as_ref()
+    }
+
+    /// Place `place`'s offset off the object's anchor; a meeting's place
+    /// stands off its user ([`Meet`]).
     #[must_use]
     pub fn spot(&self, place: u16) -> Vec2 {
         if self.listed {
@@ -295,8 +343,10 @@ struct AdvertDef {
     hours: f32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     when: Option<Condition>,
-    #[serde(default)]
-    spot: SpotDef,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    meet: Option<Meet>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    spot: Option<SpotDef>,
 }
 
 fn one_place() -> u32 {
@@ -349,7 +399,19 @@ impl TryFrom<AdvertDef> for Advert {
                 def.id
             ));
         }
-        let (spots, listed) = match def.spot {
+        if def.meet.is_some() && def.capacity != 1 {
+            return Err(format!(
+                "{}: meet: a meeting holds one place, not {}",
+                def.id, def.capacity
+            ));
+        }
+        if def.meet.is_some() && def.spot.is_some() {
+            return Err(format!(
+                "{}: meet: a meeting names no spot, its place stands off its user",
+                def.id
+            ));
+        }
+        let (spots, listed) = match def.spot.unwrap_or_default() {
             SpotDef::One(offset) => (vec![Vec2::from(offset)], false),
             SpotDef::Many(offsets) => (offsets.into_iter().map(Vec2::from).collect(), true),
         };
@@ -374,16 +436,21 @@ impl TryFrom<AdvertDef> for Advert {
             when: def.when,
             spots,
             listed,
+            meet: def.meet,
         })
     }
 }
 
 impl From<Advert> for AdvertDef {
     fn from(advert: Advert) -> Self {
-        let spot = if advert.listed {
-            SpotDef::Many(advert.spots.iter().map(Vec2::to_array).collect())
+        let spot = if advert.meet.is_some() {
+            None
+        } else if advert.listed {
+            Some(SpotDef::Many(
+                advert.spots.iter().map(Vec2::to_array).collect(),
+            ))
         } else {
-            SpotDef::One(advert.spots[0].to_array())
+            Some(SpotDef::One(advert.spots[0].to_array()))
         };
         Self {
             id: advert.id,
@@ -393,6 +460,7 @@ impl From<Advert> for AdvertDef {
             capacity: u32::from(advert.capacity),
             hours: advert.hours,
             when: advert.when,
+            meet: advert.meet,
             spot,
         }
     }
@@ -533,6 +601,17 @@ fn check_object(object: &SmartObject, world: &World) -> Result<(), MissingAsset>
                 advert.behaviour.as_str(),
             ));
         }
+        if let Some(meet) = &advert.meet
+            && let Some(data) = world.get_resource::<DataRegistry>()
+            && data.contains_kind("behaviours")
+            && data.get::<Behaviour>(meet.host()).is_none()
+        {
+            return Err(MissingAsset::new(
+                format!("adverts[{at}].meet.host"),
+                "behaviours entry",
+                meet.host(),
+            ));
+        }
     }
     Ok(())
 }
@@ -594,11 +673,15 @@ pub(crate) struct Held {
 
 /// Who holds which places (redo 8.2's second plan), a World resource
 /// [`SmartObjectsPlugin`] inserts: each holder holds at most one place, and
-/// each place one holder. Not saved: a restore drops every place, and the
+/// each place one holder; and the meetings on character adverts (redo
+/// 8.14's second plan, §2.5), each character in one at most, as host or
+/// user. Not saved: a restore drops every place and meeting, and the
 /// holders choose again.
 #[derive(Debug, Default)]
 pub struct Reservations {
     held: Vec<Held>,
+    /// Agreed or started, each kept while its user holds its place.
+    pub(crate) meetings: Vec<Meeting>,
 }
 
 impl Reservations {
@@ -702,10 +785,12 @@ pub(crate) fn may_hold(world: &World, object: Entity, index: usize, holder: Enti
 
 /// Reserves for `holder` the lowest free place of `object`'s advert
 /// `advert` (redo 8.2's second plan): its place, or `None` when the object
-/// or the advert is unknown, either is leaving play, the object has no
-/// anchor, the advert's `when` fails for `holder` or every place is held.
-/// Reserving anew releases the holder's old place, as each holder holds
-/// one place at most.
+/// or the advert is unknown, `holder` is the object, either is leaving
+/// play, the object has no anchor, the advert's `when` fails for `holder`
+/// or every place is held. A meeting's advert (redo 8.14's second plan) is
+/// full too while its host or `holder` is in another meeting or the host
+/// refuses (Q10). Reserving anew releases the holder's old place, as each
+/// holder holds one place at most.
 ///
 /// # Examples
 ///
@@ -738,11 +823,25 @@ pub(crate) fn reserve_at(
     holder: Entity,
     by_use: bool,
 ) -> Option<u16> {
-    if !may_hold(world, object, index, holder) {
+    if holder == object || !may_hold(world, object, index, holder) {
         return None;
     }
-    let capacity = world.get::<SmartObject>(object)?.adverts[index].capacity;
+    let chosen = &world.get::<SmartObject>(object)?.adverts[index];
+    let capacity = chosen.capacity;
     let advert = u16::try_from(index).ok()?;
+    let meet = chosen.meet.is_some();
+    // A meeting's agreement, unless `holder` stands in it already.
+    let agreed = meet && {
+        let reservations = world.get_resource::<Reservations>()?;
+        if !meetings::open(reservations, object, advert, holder) {
+            return None;
+        }
+        let between = meetings::between(reservations, object, advert, holder);
+        if !between && !meetings::agrees(world, object, chosen, holder) {
+            return None;
+        }
+        !between
+    };
     let reservations = world.get_resource_mut::<Reservations>()?;
     let place = reservations.free_place(object, advert, capacity, holder)?;
     reservations.hold(Held {
@@ -753,6 +852,9 @@ pub(crate) fn reserve_at(
         by_use,
         cover: None,
     });
+    if agreed {
+        meetings::agree(reservations, object, advert, holder);
+    }
     Some(place)
 }
 
@@ -833,23 +935,36 @@ pub fn reservation_of(world: &World, holder: Entity) -> Option<Reservation> {
         object: held.object,
         advert: advert.id.clone(),
         place: held.place,
-        spot: spot_of(world, held.object, advert, held.place)?,
+        spot: spot_of(world, held.object, advert, held.place, holder)?,
     })
 }
 
-/// Place `place` of `advert` on `object`, in world pixels.
-pub(crate) fn spot_of(world: &World, object: Entity, advert: &Advert, place: u16) -> Option<Vec2> {
-    Some(anchor_of(world, object)? + advert.spot(place))
+/// Place `place` of `advert` on `object` for `user`, in world pixels: a
+/// meeting's on the line from its host to `user`.
+pub(crate) fn spot_of(
+    world: &World,
+    object: Entity,
+    advert: &Advert,
+    place: u16,
+    user: Entity,
+) -> Option<Vec2> {
+    let anchor = anchor_of(world, object)?;
+    Some(match &advert.meet {
+        Some(meet) => meetings::place(world, anchor, meet, user),
+        None => anchor + advert.spot(place),
+    })
 }
 
 /// Registers the `smart_object` scene component and its `advert` shape,
 /// the [`Reservations`] resource, a restore hook that drops every place,
 /// and [`SMART_OBJECTS`] in the intent phase after `interact`: each step it
 /// drops the places whose holder or object left play, whose holder died
-/// or whose advert's `when` fails, and a player's use that its focus left;
-/// then for each `Interacted` on an object it reserves the first advert
-/// with room for the interactor, held while its focus stays. It does
-/// nothing in a World with no smart object and no place held.
+/// or whose advert's `when` fails, and a player's use that its focus left,
+/// and ends the meetings that end (redo 8.14's second plan, §2.5); then
+/// for each `Interacted` on an object it reserves the first advert with
+/// room for the interactor, held while its focus stays, a meeting's
+/// started at once. It does nothing in a World with no smart object and
+/// no place held.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct SmartObjectsPlugin;
 
@@ -882,6 +997,7 @@ impl Plugin for SmartObjectsPlugin {
 fn drop_every_place(world: &mut World) {
     if let Some(reservations) = world.get_resource_mut::<Reservations>() {
         reservations.held.clear();
+        reservations.meetings.clear();
     }
 }
 
@@ -899,7 +1015,7 @@ impl Runner {
     fn run(&mut self, world: &mut World) {
         let idle = world
             .get_resource::<Reservations>()
-            .is_none_or(Reservations::is_empty);
+            .is_none_or(|reservations| reservations.is_empty() && reservations.meetings.is_empty());
         if idle && !world.has_any::<SmartObject>() {
             // Read past the step's uses, so a later object reads none.
             if let Some(queue) = world.get_resource::<EventQueue<Interacted>>() {
@@ -908,6 +1024,7 @@ impl Runner {
             return;
         }
         drop_stale(world, &mut self.keep);
+        meetings::keep(world, step_dt(world));
         self.uses.clear();
         if let Some(queue) = world.get_resource::<EventQueue<Interacted>>() {
             self.uses.extend(self.cursor.read(queue).copied());
@@ -953,7 +1070,8 @@ fn drop_stale(world: &mut World, keep: &mut Vec<bool>) {
 }
 
 /// A player's use of `object` by `interactor`: the first advert with room
-/// reserved for it, unless it holds a place on the object already; a full
+/// reserved for it, unless it holds a place on the object already, a
+/// meeting's host agreeing and the meeting started at once (Q14); a full
 /// object reserves nothing.
 fn player_use(world: &mut World, object: Entity, interactor: Entity) {
     let Some(count) = world
@@ -971,6 +1089,12 @@ fn player_use(world: &mut World, object: Entity, interactor: Entity) {
     }
     for index in 0..count {
         if reserve_at(world, object, index, interactor, true).is_some() {
+            if world
+                .get::<SmartObject>(object)
+                .is_some_and(|smart| smart.adverts[index].meet.is_some())
+            {
+                meetings::start(world, interactor, object);
+            }
             return;
         }
     }
@@ -1059,9 +1183,17 @@ fn describe_smart_objects(world: &mut World) {
         )
         .field(
             FieldDescription::new(
+                "meet",
+                FieldType::Shape(meetings::MEET_SHAPE),
+                "a meeting with the character carrying it: one place, standing off its user, and no `spot`",
+            )
+            .default("null"),
+        )
+        .field(
+            FieldDescription::new(
                 "spot",
                 FieldType::Object("an offset [x, y] off the object's anchor every place shares, or a list of them, one a place"),
-                "where its places stand",
+                "where its places stand; none on a meeting",
             )
             .default("[0.0, 0.0]"),
         )
@@ -1069,6 +1201,7 @@ fn describe_smart_objects(world: &mut World) {
         .roundtrip(round_trip::<Advert>),
     );
     describe_conditions(world);
+    meetings::describe_meet(world);
 }
 
 #[cfg(test)]

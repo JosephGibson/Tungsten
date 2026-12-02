@@ -2,7 +2,8 @@
 //! every agent's point, bodiless movers included, in a fixed order, built in
 //! the tick phase before perception, whose sharing and hearing read it in
 //! place of their scans, each member's band by the view (§2.4) read at its
-//! build, and which `steer`'s patterns read (§2.5).
+//! build, and which `steer`'s patterns read (§2.5); minds' partner searches
+//! read it for the smart objects on members (redo 8.14's second plan).
 
 use glam::Vec2;
 use tungsten_core::physics::{Collider, Velocity};
@@ -86,6 +87,11 @@ pub struct Neighbours {
     /// Each member's band, by index; the last build's kept for the hold.
     bands: Vec<(Entity, AiBand)>,
     last_bands: Vec<(Entity, AiBand)>,
+    /// Whether a smart object sat on a member at `think`'s last gather:
+    /// the index builds for minds' partner searches (A16).
+    pub(crate) adverts: bool,
+    /// Whether the step's tick phase built it.
+    built: bool,
 }
 
 impl Default for Neighbours {
@@ -113,6 +119,8 @@ impl Neighbours {
             gathered_at: None,
             bands: Vec::new(),
             last_bands: Vec::new(),
+            adverts: false,
+            built: false,
         }
     }
 
@@ -137,6 +145,12 @@ impl Neighbours {
     /// The members, in the index's order.
     pub(crate) fn members(&self) -> &[Member] {
         &self.members
+    }
+
+    /// Whether the step's tick phase built it: false while nothing reads
+    /// it, or before its first build.
+    pub(crate) fn built(&self) -> bool {
+        self.built
     }
 
     /// Visits each member whose centre lies within `radius` of `point`, in
@@ -181,6 +195,15 @@ impl Neighbours {
             }
             at = end;
         }
+    }
+
+    /// Whether the last build took `entity` as a member.
+    pub(crate) fn holds(&self, entity: Entity) -> bool {
+        matches!(
+            self.bands
+                .binary_search_by_key(&entity.id(), |(member, _)| member.id()),
+            Ok(at) if self.bands[at].0 == entity
+        )
     }
 
     /// `entity`'s band at the last build: near for a non-member.
@@ -379,14 +402,28 @@ pub(crate) fn ensure_crowd(schedule: &mut Schedule, world: &mut World) {
 }
 
 /// Whether anything reads the index this step: a perceiver, a pattern
-/// holder, an influence layer, or [`AiDetail`] with a mover or a mind to
-/// band.
+/// holder, an influence layer, [`AiDetail`] with a mover or a mind to
+/// band, or a smart object on a member for minds' partner searches.
 fn read(world: &World) -> bool {
     world.has_any::<Perception>()
         || world.has_any::<Pattern>()
         || has_layers(world)
         || (world.has_resource::<AiDetail>()
             && (world.has_any::<TopDownMover>() || world.has_any::<Mind>()))
+        || world
+            .get_resource::<Neighbours>()
+            .is_some_and(|index| index.adverts)
+}
+
+/// Whether the index takes `entity` as a member: a holder of a
+/// `top_down_mover`, a `perception`, a `mind` or a `pattern` with a
+/// [`centre_of`].
+pub(crate) fn is_member(world: &World, entity: Entity) -> bool {
+    (world.has::<TopDownMover>(entity)
+        || world.has::<Perception>(entity)
+        || world.has::<Mind>(entity)
+        || world.has::<Pattern>(entity))
+        && centre_of(world, entity).is_some()
 }
 
 /// The [`NEIGHBOURS`] system: the index rebuilt while something reads it,
@@ -399,6 +436,7 @@ pub(crate) fn neighbours(world: &mut World) {
     if !reading {
         index.members.clear();
         index.bands.clear();
+        index.built = false;
         if let Some(counts) = world.get_resource_mut::<CrowdCounts>() {
             counts.members = 0;
             counts.far = 0;
@@ -408,6 +446,7 @@ pub(crate) fn neighbours(world: &mut World) {
     let cell = index.cell;
     let mut index = std::mem::replace(index, Neighbours::with_cell(cell));
     index.build(world);
+    index.built = true;
     let far = index
         .bands
         .iter()

@@ -1,12 +1,14 @@
 //! Targets: what an item follows, circles, steers toward or aims at, named
-//! in data as the spawn chain's origin, the nearest tagged entity or a
-//! world point.
+//! in data as the spawn chain's origin, the nearest tagged entity, a world
+//! point or the holder's behaviour object.
 
 use glam::Vec2;
 use serde::{Deserialize, Serialize};
 use tungsten_core::physics::Position;
 use tungsten_core::{Entity, MissingAsset, Transform, World};
 
+use crate::ai::meetings::user_of;
+use crate::ai::mind::Mind;
 use crate::ai::relations::{STANCE_NAMES, Stance, Stances, no_stance, summary_of};
 use crate::foundation::describe::{
     Bound, ComponentDescription, FieldDescription, FieldType, describe_shape, round_trip,
@@ -27,9 +29,11 @@ const NEAREST_SHAPE: &str = "nearest";
 /// [`Source`](crate::Source), the spawn chain's origin, so a blade circles
 /// the wielder whose spawner made it; the nearest other entity whose
 /// [`Tags`](crate::Tags) pass a [`TagFilter`], within a range when given,
-/// ties going to the lower entity index; or a world point. An item resolves
-/// its target again each step, so a target that despawns or leaves the
-/// range is let go and the next nearest taken.
+/// ties going to the lower entity index; a world point; or the object of
+/// the holder's running behaviour, which for a meeting's host is its user,
+/// as is a mindless host's (redo 8.14's second plan). An item resolves its
+/// target again each step, so a target that despawns or leaves the range
+/// is let go and the next nearest taken.
 ///
 /// A `nearest` filter names an `all` or an `any` tag: an entity without
 /// tags passes a filter of `none` alone, which would take particles and
@@ -39,10 +43,10 @@ const NEAREST_SHAPE: &str = "nearest";
 /// `{ "nearest": { "all": ["team.player"], "range": 320 } }` (with `any`
 /// and `none` as a [`TagFilter`] takes them, and `stance`, a name or a
 /// list, for the seeker's [`stance`](crate::stance) toward a candidate,
-/// checked per seeker after its tags) and `{ "point": [640, 360] }`;
-/// a scene's load checks each tag it names. There is no form for one
-/// entity, since an entity ID is not data: a game that targets one entity
-/// tags it, or sets the seeker's `Source`.
+/// checked per seeker after its tags), `{ "point": [640, 360] }` and
+/// `{ "object": {} }`; a scene's load checks each tag it names. There is
+/// no form for one entity, since an entity ID is not data: a game that
+/// targets one entity tags it, or sets the seeker's `Source`.
 ///
 /// # Examples
 ///
@@ -69,7 +73,7 @@ pub struct Target {
     kind: Kind,
 }
 
-/// The three forms. A `nearest`'s range is infinite without a bound, and
+/// The four forms. A `nearest`'s range is infinite without a bound, and
 /// its stance sits in the byte that folding the range's option spares, so
 /// the form keeps its size (redo 8.14's second plan).
 #[derive(Debug, Clone, PartialEq)]
@@ -81,6 +85,7 @@ enum Kind {
         stance: Stances,
     },
     Point(Vec2),
+    Object,
 }
 
 impl Target {
@@ -130,7 +135,7 @@ impl Target {
         );
         match &mut self.kind {
             Kind::Nearest { range: within, .. } => *within = range,
-            Kind::Source | Kind::Point(_) => {
+            Kind::Source | Kind::Point(_) | Kind::Object => {
                 panic!("Target::with_range: only a `nearest` target has a range")
             }
         }
@@ -151,7 +156,7 @@ impl Target {
             Kind::Nearest {
                 stance: stances, ..
             } => *stances = stances.with(stance),
-            Kind::Source | Kind::Point(_) => {
+            Kind::Source | Kind::Point(_) | Kind::Object => {
                 panic!("Target::with_stance: only a `nearest` target has a stance")
             }
         }
@@ -175,6 +180,15 @@ impl Target {
         }
     }
 
+    /// The object of the seeker's running behaviour (redo 8.14's second
+    /// plan): the object of the advert its mind chose, a meeting's host
+    /// its user; a host without a mind, its meeting's user. Nothing while
+    /// it runs none, or holds a cover point.
+    #[must_use]
+    pub fn object() -> Self {
+        Self { kind: Kind::Object }
+    }
+
     /// The target in a line, for inspector rows.
     pub(crate) fn summary(&self) -> String {
         match &self.kind {
@@ -192,8 +206,21 @@ impl Target {
                 }
             }
             Kind::Point(point) => format!("point ({:.2}, {:.2})", point.x, point.y),
+            Kind::Object => "object".to_string(),
         }
     }
+}
+
+/// What `seeker`'s `object` target names: its mind's running behaviour's
+/// object, a cover point's none; else, hosting a meeting, its user.
+fn object_of(world: &World, seeker: Entity) -> Option<Entity> {
+    let chosen = world.get::<Mind>(seeker).and_then(|mind| {
+        mind.run
+            .choice
+            .filter(|choice| mind.run.behaviour.is_some() && choice.square.is_none())
+            .map(|choice| choice.object)
+    });
+    chosen.or_else(|| user_of(world, seeker))
 }
 
 /// How an item measures its target's point.
@@ -241,6 +268,7 @@ impl Resolver {
         let entity = match &target.kind {
             Kind::Point(point) => return Some((None, *point)),
             Kind::Source => world.get::<Source>(seeker)?.entity(),
+            Kind::Object => object_of(world, seeker)?,
             Kind::Nearest {
                 filter,
                 range,
@@ -283,6 +311,7 @@ impl Resolver {
         let entity = match &target.kind {
             Kind::Point(point) => return Some((None, *point)),
             Kind::Source => world.get::<Source>(seeker)?.entity(),
+            Kind::Object => object_of(world, seeker)?,
             Kind::Nearest {
                 filter,
                 range,
@@ -389,6 +418,8 @@ struct TargetFields {
     nearest: Option<NearestDef>,
     #[serde(default, with = "optional_vec2")]
     point: Option<Vec2>,
+    #[serde(default)]
+    object: Option<Empty>,
 }
 
 /// A target as a scene writes it: exactly one form, its tag names kept as
@@ -403,6 +434,8 @@ pub(crate) struct TargetDef {
     nearest: Option<NearestDef>,
     #[serde(skip_serializing_if = "Option::is_none", with = "optional_vec2")]
     point: Option<Vec2>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    object: Option<Empty>,
 }
 
 impl TryFrom<TargetFields> for TargetDef {
@@ -411,9 +444,10 @@ impl TryFrom<TargetFields> for TargetDef {
     fn try_from(fields: TargetFields) -> Result<Self, Self::Error> {
         let forms = usize::from(fields.source.is_some())
             + usize::from(fields.nearest.is_some())
-            + usize::from(fields.point.is_some());
+            + usize::from(fields.point.is_some())
+            + usize::from(fields.object.is_some());
         if forms != 1 {
-            return Err("exactly one of `source`, `nearest` and `point`".to_string());
+            return Err("exactly one of `source`, `nearest`, `point` and `object`".to_string());
         }
         if let Some(point) = fields.point
             && !point.is_finite()
@@ -424,6 +458,7 @@ impl TryFrom<TargetFields> for TargetDef {
             source: fields.source,
             nearest: fields.nearest,
             point: fields.point,
+            object: fields.object,
         })
     }
 }
@@ -450,9 +485,9 @@ impl TargetDef {
 
 impl From<TargetDef> for Target {
     fn from(def: TargetDef) -> Self {
-        let kind = match (def.source, def.nearest, def.point) {
-            (Some(_), _, _) => Kind::Source,
-            (None, Some(nearest), _) => Kind::Nearest {
+        let kind = match (def.source, def.nearest, def.point, def.object) {
+            (Some(_), ..) => Kind::Source,
+            (None, Some(nearest), ..) => Kind::Nearest {
                 filter: TagFilter::new()
                     .all(nearest.all)
                     .any(nearest.any)
@@ -460,8 +495,9 @@ impl From<TargetDef> for Target {
                 range: nearest.range.unwrap_or(f32::INFINITY),
                 stance: nearest.stance.unwrap_or(Stances::ANY),
             },
-            (None, None, Some(point)) => Kind::Point(point),
-            (None, None, None) => unreachable!("checked at deserialization"),
+            (None, None, Some(point), _) => Kind::Point(point),
+            (None, None, None, Some(_)) => Kind::Object,
+            (None, None, None, None) => unreachable!("checked at deserialization"),
         };
         Self { kind }
     }
@@ -541,6 +577,8 @@ struct TargetData {
     nearest: Option<NearestData>,
     #[serde(skip_serializing_if = "Option::is_none", with = "optional_vec2")]
     point: Option<Vec2>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    object: Option<Empty>,
 }
 
 /// A `nearest` form as it serializes.
@@ -560,6 +598,7 @@ impl From<Target> for TargetData {
             source: None,
             nearest: None,
             point: None,
+            object: None,
         };
         match target.kind {
             Kind::Source => data.source = Some(Empty {}),
@@ -575,6 +614,7 @@ impl From<Target> for TargetData {
                 });
             }
             Kind::Point(point) => data.point = Some(point),
+            Kind::Object => data.object = Some(Empty {}),
         }
         data
     }
@@ -603,6 +643,11 @@ pub(crate) fn describe_target(world: &mut World) {
             "point",
             FieldType::Vec2,
             "a world point",
+        ))
+        .field(FieldDescription::new(
+            "object",
+            FieldType::Object("{}"),
+            "the object of the holder's running behaviour, a meeting's host its user",
         ))
         .sample(r#"{ "source": {} }"#)
         .roundtrip(round_trip::<TargetDef>),

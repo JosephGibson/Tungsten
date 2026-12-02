@@ -1185,3 +1185,185 @@ fn the_opinion_input_reads_the_candidate() {
         "it takes a curve"
     );
 }
+
+/// A meeting advert, hosted by `host_chat` and scored by `advert.a`.
+fn meeting() -> Advert {
+    Advert::new("chat", "chat")
+        .with_tags(["advert.a"])
+        .with_meet(meetings::Meet::new("host_chat"))
+}
+
+/// The `chatty` mind and its behaviours: a meeting scored by the holder's
+/// `chat` stat and its nearness within `search`, a seat by its `rest`.
+fn chatty(world: &mut World, search: f32) {
+    insert_mind(
+        world,
+        "chatty",
+        json!({ "considerations": [
+            { "input": { "stat": "chat" }, "with": { "any": ["advert.a"] } },
+            { "input": "distance", "curve": "falloff", "with": { "any": ["advert.a"] } },
+            { "input": { "stat": "rest" }, "with": { "any": ["advert.b"] } }
+        ], "search": search, "recheck": { "near": 1, "far": 1 } }),
+    );
+    insert_behaviour(
+        world,
+        "chat",
+        json!({ "steps": [{ "go": "spot" }, { "meet": {} }, { "wait": 0.5 }] }),
+    );
+    insert_behaviour(
+        world,
+        "host_chat",
+        json!({ "steps": [{ "wait": "rethink" }] }),
+    );
+}
+
+/// A seeded World of `count` walkers of mind `chatty`, each offering a
+/// meeting and wanting one by its own draw, and four seats of two places;
+/// partner searches scan every object when `scan`.
+fn gossips(seed: u64, count: usize, scan: bool) -> (World, Schedule, Vec<Entity>) {
+    let (mut world, schedule) = rig();
+    if scan {
+        world.insert_resource(ScanPartners);
+    }
+    chatty(&mut world, 160.0);
+    let mut state = seed;
+    let mut draw = move || {
+        state = state
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        (state >> 40) as f32 / (1_u64 << 24) as f32
+    };
+    let side = 120.0 + 40.0 * (count as f32).sqrt();
+    let mut people = Vec::with_capacity(count);
+    for _ in 0..count {
+        let at = Vec2::new(draw() * side, draw() * side);
+        let person = walker(&mut world, at, "chatty");
+        world.insert(person, stats(&[("chat", draw()), ("rest", draw() * 0.5)]));
+        world.insert(person, SmartObject::new([meeting()]));
+        people.push(person);
+    }
+    for _ in 0..4 {
+        let at = Vec2::new(draw() * side, draw() * side);
+        let seat = Advert::new("sit", "loiter")
+            .with_tags(["advert.b"])
+            .with_capacity(2);
+        object(&mut world, at, vec![seat]);
+    }
+    (world, schedule, people)
+}
+
+#[test]
+fn partner_searches_on_the_index_match_the_scan() {
+    let mut met = 0;
+    for (seed, count) in [(1, 2), (2, 5), (3, 13), (4, 32), (5, 64)] {
+        let (mut indexed, mut schedule, people) = gossips(seed, count, false);
+        let (mut scanned, mut scan_schedule, _) = gossips(seed, count, true);
+        for frame in 0..200 {
+            step(&mut indexed, &mut schedule);
+            step(&mut scanned, &mut scan_schedule);
+            for &person in &people {
+                let (a, b) = (mind(&indexed, person), mind(&scanned, person));
+                let at = |world: &World| world.get::<Position>(person).map(|at| at.0);
+                assert_eq!(
+                    (a.behaviour(), a.step(), a.object(), at(&indexed)),
+                    (b.behaviour(), b.step(), b.object(), at(&scanned)),
+                    "seed {seed}, {count} gossips, step {frame}"
+                );
+                let meeting = meetings::meeting_of(&indexed, person);
+                assert_eq!(meeting, meetings::meeting_of(&scanned, person));
+                met += usize::from(meeting.is_some_and(|m| m.started() && m.user() == person));
+            }
+        }
+        assert!(indexed.resource::<Neighbours>().built(), "the index read");
+        assert_eq!(counts(&indexed), counts(&scanned));
+    }
+    assert!(met > 0, "gossips met");
+}
+
+/// What a test system in the intent phase does before `think`, after the
+/// index's build, once each: listed entities moved to their points, and a
+/// member offering a meeting spawned at `spawn`.
+#[derive(Default)]
+struct Teleports(Vec<(Entity, Vec2)>, Option<Vec2>);
+
+/// [`rig`], with [`Teleports`] in the intent phase before `think`.
+fn teleporting() -> (World, Schedule) {
+    let (mut world, mut schedule) = rig();
+    world.insert_resource(Teleports::default());
+    schedule.add(
+        Phase::Intent.stage(),
+        Phase::Intent
+            .join(system("teleport", |world: &mut World| {
+                let teleports = world.resource_mut::<Teleports>();
+                let (moves, spawn) = (std::mem::take(&mut teleports.0), teleports.1.take());
+                for (entity, at) in moves {
+                    world.get_mut::<Position>(entity).unwrap().0 = at;
+                }
+                if let Some(at) = spawn {
+                    world.spawn_with((
+                        Position(at),
+                        TopDownMover::new(60.0),
+                        SmartObject::new([meeting()]),
+                    ));
+                }
+            }))
+            .before(THINK),
+    );
+    schedule.resolve().unwrap();
+    (world, schedule)
+}
+
+#[test]
+fn a_member_spawned_after_the_build_is_found_at_once() {
+    let (mut world, mut schedule) = teleporting();
+    chatty(&mut world, 100.0);
+    let far = world.spawn_with((
+        Position(Vec2::new(300.0, 0.0)),
+        TopDownMover::new(60.0),
+        SmartObject::new([meeting()]),
+    ));
+    let seeker = walker(&mut world, Vec2::ZERO, "chatty");
+    world.insert(seeker, stats(&[("chat", 0.9)]));
+    steps(&mut world, &mut schedule, 2);
+    assert!(world.resource::<Neighbours>().built());
+    assert_eq!(mind(&world, seeker).object(), None, "{far:?} out of reach");
+    world.resource_mut::<Teleports>().1 = Some(Vec2::new(50.0, 0.0));
+    rethink(&mut world, seeker);
+    step(&mut world, &mut schedule);
+    assert!(
+        mind(&world, seeker)
+            .object()
+            .is_some_and(|object| object != far),
+        "the build missed it: scanned"
+    );
+}
+
+#[test]
+fn a_member_moved_before_think_is_found_a_step_late() {
+    let (mut world, mut schedule) = teleporting();
+    chatty(&mut world, 100.0);
+    // A member without a mind, so it agrees, 300 px off.
+    let host = world.spawn_with((
+        Position(Vec2::new(300.0, 0.0)),
+        TopDownMover::new(60.0),
+        SmartObject::new([meeting()]),
+    ));
+    let seeker = walker(&mut world, Vec2::ZERO, "chatty");
+    world.insert(seeker, stats(&[("chat", 0.9)]));
+    step(&mut world, &mut schedule);
+    assert!(world.resource::<Neighbours>().adverts, "think flagged it");
+    step(&mut world, &mut schedule);
+    assert!(world.resource::<Neighbours>().built());
+    assert_eq!(mind(&world, seeker).object(), None, "out of its search");
+    // Moved within its search after the build: found at its built point.
+    world
+        .resource_mut::<Teleports>()
+        .0
+        .push((host, Vec2::new(50.0, 0.0)));
+    rethink(&mut world, seeker);
+    step(&mut world, &mut schedule);
+    assert_eq!(mind(&world, seeker).object(), None, "a step late");
+    rethink(&mut world, seeker);
+    step(&mut world, &mut schedule);
+    assert_eq!(mind(&world, seeker).object(), Some(host), "found");
+}

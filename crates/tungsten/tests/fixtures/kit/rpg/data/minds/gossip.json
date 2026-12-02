@@ -1,0 +1,18 @@
+{
+  "considerations": [
+    {
+      "input": "distance",
+      "curve": [
+        [
+          0,
+          1
+        ],
+        [
+          240,
+          0
+        ]
+      ]
+    }
+  ],
+  "search": 240
+}

@@ -589,7 +589,8 @@ shape advert: One use an object offers: its tags, the needs it satisfies, its be
   field capacity: u32 (>= 1, <= 64) = 1 — how many may hold it at once
   field hours: f32 (>= 0) = 0.0 — a use's length in world hours
   field when: shape condition = null — offered only while it holds, the object the subject and the user the other
-  field spot: an offset [x, y] off the object's anchor every place shares, or a list of them, one a place = [0.0, 0.0] — where its places stand
+  field meet: shape meet = null — a meeting with the character carrying it: one place, standing off its user, and no `spot`
+  field spot: an offset [x, y] off the object's anchor every place shares, or a list of them, one a place = [0.0, 0.0] — where its places stand; none on a meeting
   sample: { "id": "rest", "behaviour": "rest" }
 shape affix: An `affixes` entry: a prefix or suffix of a group, its weights, tiers and lines.
   field kind: one of prefix | suffix — where it goes on an item's name
@@ -644,6 +645,7 @@ shape behaviour_step: One step of a behaviour: exactly one of its fields.
   field cue: list of shape cue_action — cue actions run at once with the holder as subject and the object as other, at the spot, as a story list
   field release: `{}` — the place released; the steps run on
   field pattern: patterns ID or entry — the holder's pattern switched to this `patterns` entry from its next steer; failed without a pattern
+  field meet: `{}` — the held meeting started: both sides face each other and a host with a mind runs its `meet.host`; failed without an agreed meeting
   sample: { "go": "spot" }
 shape blast_output: A blast at the receiver's point or a cell's centre, its damage falling off linearly to its far share at its radius, its push, impulse and stimulus to 0.
   field radius: f32 (> 0) — px to a target's surface, or to its point without a body
@@ -1304,6 +1306,11 @@ shape loop_action: A manifest sound the subject wants looping: one voice per sou
   field volume: f32 (>= 0) = 1.0 — the want's share of the sound's volume
   field fade: f32 (>= 0) = 0.1 — seconds the voice rises over when this want starts it
   sample: { "id": "crackle" }
+shape meet: An advert as a meeting with the character carrying it: its one place stands `distance` from the host on the line to the user; the user's `meet` step starts it and a host with a mind runs `host` on its user.
+  field distance: f32 (> 0) = 24.0 — the pixels between the sides, the user's place on the line from the host
+  field host: text — the `behaviours` entry a host with a mind runs on its user once started
+  field within: f32 (> 0) = 10.0 — game seconds an agreed meeting waits for its start before it ends
+  sample: { "distance": 24, "host": "host_chat", "within": 10 }
 shape mind_cover: A mind's cover points as adverts: with a threat, the free footprints of its box beside a blocked cell that blocks the walk toward the threat within two cells, within `radius`, nearest first, at most `max`, each one place of the template `advert`.
   field advert: `{ "id": .., "tags": [..], "behaviour": .., "hours": 0 }` — the template each point offers: its `id`, `tags`, `behaviour` and `hours`
   field radius: f32 (> 0) = 256.0 — world pixels from the holder within which its points lie
@@ -1728,6 +1735,7 @@ shape target: What an item follows, circles, steers toward or aims at, resolved 
   field source: {} — the entity's `Source`: the origin of the spawn chain it came from
   field nearest: shape nearest — the nearest other entity whose tags pass the filter; the load checks its tags
   field point: [x, y] — a world point
+  field object: {} — the object of the holder's running behaviour, a meeting's host its user
   sample: { "source": {} }
 shape travel_action: A travel between rooms, which the umbrella's areas driver carries out behind a fade (8.1's third plan).
   field to: text — `<room>.<place>`, each `[a-z][a-z0-9_]*`; the room and the place are the driver's to find

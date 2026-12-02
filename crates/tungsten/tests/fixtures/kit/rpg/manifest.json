@@ -212,6 +212,9 @@
     },
     "trader": {
       "path": "prefabs/trader.json"
+    },
+    "gossip": {
+      "path": "prefabs/gossip.json"
     }
   },
   "data": {
@@ -419,6 +422,9 @@
       },
       "watchman": {
         "path": "data/minds/watchman.json"
+      },
+      "gossip": {
+        "path": "data/minds/gossip.json"
       }
     },
     "behaviours": {
@@ -430,6 +436,12 @@
       },
       "amble": {
         "path": "data/behaviours/amble.json"
+      },
+      "chat": {
+        "path": "data/behaviours/chat.json"
+      },
+      "host_chat": {
+        "path": "data/behaviours/host_chat.json"
       }
     },
     "factions": {

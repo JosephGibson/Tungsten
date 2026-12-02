@@ -1,0 +1,33 @@
+{
+  "tag": "greeter",
+  "components": {
+    "rigid_body": {
+      "kind": "kinematic",
+      "shape": {
+        "kind": "aabb",
+        "half_extents": [
+          6,
+          6
+        ]
+      }
+    },
+    "facing": {},
+    "interactable": {
+      "verb": "Greet"
+    },
+    "smart_object": {
+      "adverts": [
+        {
+          "id": "greet",
+          "behaviour": "hail",
+          "meet": {
+            "host": "greet"
+          }
+        }
+      ]
+    },
+    "mind": {
+      "mind": "greeter"
+    }
+  }
+}

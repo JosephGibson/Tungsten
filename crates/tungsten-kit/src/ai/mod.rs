@@ -8,6 +8,9 @@
 //! by the view and one queue of the AI's deferred work under a step cap;
 //! patterns steered by context, and the surround and formation slots their
 //! holders reserve; influence maps that steering and scoring read.
+//! Relations and meetings (redo 8.14's second plan): factions, opinions
+//! and reputation behind one stance; meetings on character adverts,
+//! reserved on both sides, their partners found on the neighbour index.
 
 pub(crate) mod behaviour;
 pub(crate) mod choice;
@@ -15,6 +18,7 @@ pub(crate) mod context;
 pub(crate) mod cover;
 pub(crate) mod detail;
 pub(crate) mod influence;
+pub(crate) mod meetings;
 pub(crate) mod mind;
 pub(crate) mod neighbours;
 pub(crate) mod noise;

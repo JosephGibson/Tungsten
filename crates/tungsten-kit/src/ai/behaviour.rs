@@ -1,7 +1,9 @@
 //! Behaviours (redo 8.2's second plan, §2.5, PS-16): what a mind's choice
-//! runs, as a sequence of steps (`go`, `use`, `wait`, `cue`, `release`)
-//! that aborts and releases its place when a step fails or the holder,
-//! its object or its place leaves; or a game's state machine in its place.
+//! runs, as a sequence of steps (`go`, `use`, `wait`, `cue`, `release`,
+//! `pattern`, `meet`) that aborts and releases its place when a step fails
+//! or the holder, its object or its place leaves; or a game's state
+//! machine in its place. A `go` to a meeting's place re-aims as its host
+//! moves, and `meet` starts the meeting (redo 8.14's second plan, §2.5).
 
 use glam::Vec2;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -9,6 +11,7 @@ use serde_json::Value;
 use tungsten_core::{DataRegistry, Entity, MissingAsset, SystemDesc, World, system};
 
 use super::cover::{covered, grid_of, threat_of};
+use super::meetings::{self, MEET};
 use super::mind::{Choice, Mind, MindCounts, StepRun, advert_of, entry_of, holds, refused};
 use super::pattern::{PATTERNS, PatternEntry, set_pattern};
 use super::smart::{COVER, Reservations, SmartObject, anchor_of, leaving, release_place, spot_of};
@@ -44,6 +47,9 @@ const MOST_STEPS: usize = 32;
 const USE_PATIENCE: f32 = 0.5;
 /// Game seconds a world hour lasts without a sim clock.
 const HOUR_SECONDS: f32 = 3_600.0;
+/// How far a meeting's place drifts from a `go`'s goal before it re-aims,
+/// in pixels.
+const REAIM: f32 = 8.0;
 
 /// A `go` step's form (the describe test's probe value).
 pub(crate) const GO_FORM: &str =
@@ -151,6 +157,7 @@ pub(crate) enum Step {
     Cue(Vec<CueAction>),
     Release(Nothing),
     Pattern(String),
+    Meet(Nothing),
 }
 
 impl Step {
@@ -163,6 +170,7 @@ impl Step {
             Step::Cue(_) => "cue",
             Step::Release(_) => "release",
             Step::Pattern(_) => "pattern",
+            Step::Meet(_) => "meet",
         }
     }
 }
@@ -365,6 +373,7 @@ enum Act {
     Cue,
     Release,
     Pattern,
+    Meet,
 }
 
 impl Act {
@@ -377,6 +386,7 @@ impl Act {
             Step::Cue(_) => Act::Cue,
             Step::Release(_) => Act::Release,
             Step::Pattern(_) => Act::Pattern,
+            Step::Meet(_) => Act::Meet,
         }
     }
 
@@ -388,6 +398,7 @@ impl Act {
             Act::Cue => "cue",
             Act::Release => "release",
             Act::Pattern => "pattern",
+            Act::Meet => "meet",
         }
     }
 }
@@ -462,7 +473,14 @@ fn behave(world: &mut World, entity: Entity, dt: f32) {
         if let Some(choice) = choice
             && lost(world, entity, choice)
         {
-            end(world, entity, Ending::Aborted);
+            // A host's run ends with its meeting, as the meeting's end
+            // ends it whichever comes first.
+            let ending = if choice.advert == MEET && choice.square.is_none() {
+                Ending::Done
+            } else {
+                Ending::Aborted
+            };
+            end(world, entity, ending);
             return;
         }
         if let Some(choice) = choice
@@ -508,8 +526,12 @@ fn behave(world: &mut World, entity: Entity, dt: f32) {
 
 /// Whether `entity`'s choice is lost: its object left play or lost the
 /// advert, the advert's `when` fails, or its place was dropped before its
-/// `release` step; a cover point's placement gone, or its place dropped.
+/// `release` step; a cover point's placement gone, or its place dropped; a
+/// host's meeting ended.
 fn lost(world: &World, entity: Entity, choice: Choice) -> bool {
+    if choice.advert == MEET && choice.square.is_none() {
+        return !meetings::hosts(world, entity, choice.object);
+    }
     let released = world
         .get::<Mind>(entity)
         .is_some_and(|mind| mind.run.released);
@@ -566,7 +588,7 @@ fn spot(world: &World, entity: Entity, choice: Choice) -> Option<Vec2> {
         .and_then(|reservations| reservations.of(entity))
         .filter(|held| held.object == choice.object && held.advert == choice.advert)
         .map_or(0, |held| held.place);
-    spot_of(world, choice.object, advert, place)
+    spot_of(world, choice.object, advert, place, entity)
 }
 
 /// Whether `entity`'s held cover point still covers it (redo 8.2's §2.7):
@@ -627,6 +649,18 @@ fn run_step(
                 }
                 navigate(world, entity, goal);
                 set_stepped(world, entity, |stepped| stepped.begun = true);
+                return Progress::Waiting;
+            }
+            // A meeting's place moves with its host: the walk re-aims (A17).
+            if let (Act::GoSpot, Some(choice)) = (act, choice)
+                && meetings::is_meeting(world, choice)
+                && let Some(live) = spot(world, entity, choice)
+                && world
+                    .get::<Navigator>(entity)
+                    .and_then(Navigator::goal_point)
+                    .is_some_and(|goal| goal.distance(live) > REAIM)
+            {
+                navigate(world, entity, NavGoal::point(live));
                 return Progress::Waiting;
             }
             let arrived = world
@@ -720,6 +754,10 @@ fn run_step(
         Act::Pattern => match pattern_step_of(world, entity) {
             Some(entry) if set_pattern(world, entity, &entry) => Progress::Done,
             _ => Progress::Failed("no pattern"),
+        },
+        Act::Meet => match choice {
+            Some(choice) if meetings::start(world, entity, choice.object) => Progress::Done,
+            _ => Progress::Failed("no meeting"),
         },
     }
 }
@@ -848,6 +886,11 @@ pub(crate) fn describe_behaviours(world: &mut World) {
             "pattern",
             FieldType::Data(PATTERNS),
             "the holder's pattern switched to this `patterns` entry from its next steer; failed without a pattern",
+        ))
+        .field(FieldDescription::new(
+            "meet",
+            FieldType::Object(NOTHING_FORM),
+            "the held meeting started: both sides face each other and a host with a mind runs its `meet.host`; failed without an agreed meeting",
         ))
         .sample(r#"{ "go": "spot" }"#)
         .roundtrip(round_trip::<Step>),

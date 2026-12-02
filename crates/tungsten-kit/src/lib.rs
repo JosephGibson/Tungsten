@@ -411,6 +411,7 @@ pub use ai::choice::{
 pub use ai::cover::cover_points;
 pub use ai::detail::{AI_QUEUE, AiBand, AiBudget, AiDetail, AiQueue, AiWork, ai_band};
 pub use ai::influence::{INFLUENCE, Influence, InfluencePlugin, influence_at};
+pub use ai::meetings::{Meet, Meeting, meeting_of};
 pub use ai::mind::{Mind, MindBudget, MindCounts, MindPlugin, THINK, rethink};
 pub use ai::neighbours::{NEIGHBOURS, Neighbours, neighbours_within};
 pub use ai::noise::{Noises, make_noise};

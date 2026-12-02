@@ -25,7 +25,8 @@ use super::choice::{keep, record};
 use super::cover::{CoverRule, Square, Threat, build_grid, covered, grid_of, points, threat_of};
 use super::detail::{AiBand, AiQueue, AiWork, ai_band, order_lane};
 use super::influence::{InfluenceEntry, level_at};
-use super::neighbours::ensure_crowd;
+use super::meetings::{self, MEET};
+use super::neighbours::{Neighbours, ensure_crowd, is_member};
 use super::relations::{Stances, WHO_SHAPE, Who, describe_who, opinion, stance};
 use super::smart::{
     Advert, COVER, Reservations, SmartObject, anchor_of, leaving, release_place, reserve_at,
@@ -792,7 +793,8 @@ impl MindCounts {
 
 /// Makes `entity`'s mind choose at its next [`THINK`] pass (redo 8.2's
 /// second plan): a recheck when a behaviour runs, inertia kept, else a
-/// choice. False without a mind.
+/// choice; a meeting's host, which skips its timed rechecks, chooses
+/// anew and so ends its hosting. False without a mind.
 pub fn rethink(world: &mut World, entity: Entity) -> bool {
     let Some(mind) = world.get_mut::<Mind>(entity) else {
         return false;
@@ -1205,11 +1207,17 @@ pub(crate) fn candidates(
                     reservations.free_place(object, index, advert.capacity(), holder)
                 }),
             };
-            let free = place.is_some();
+            // A meeting's advert reads as full while either side is in
+            // another (redo 8.14's second plan, §2.5).
+            let free = place.is_some()
+                && (advert.meet().is_none()
+                    || reservations.is_some_and(|reservations| {
+                        meetings::open(reservations, object, index, holder)
+                    }));
             if !free && !lists_available {
                 continue;
             }
-            let Some(spot) = spot_of(world, object, advert, place.unwrap_or(0)) else {
+            let Some(spot) = spot_of(world, object, advert, place.unwrap_or(0), holder) else {
                 continue;
             };
             let Some(scored) = scorer.score(advert, object, object_tags, free, spot) else {
@@ -1362,12 +1370,38 @@ pub(crate) fn ranked(
     Some((best, None))
 }
 
+/// A test's switch (redo 8.14's second plan): partner searches scan every
+/// object, the index unread, as the equivalence test compares.
+#[cfg(test)]
+pub(crate) struct ScanPartners;
+
+/// Whether a test switched partner searches to the scan.
+fn scanning(world: &World) -> bool {
+    #[cfg(test)]
+    {
+        world.has_resource::<ScanPartners>()
+    }
+    #[cfg(not(test))]
+    {
+        let _ = world;
+        false
+    }
+}
+
 /// The think system's scratch lists, kept so a warm step allocates
 /// nothing.
 #[derive(Default)]
 struct Thinker {
     minds: Vec<Entity>,
+    /// The step's smart objects: the static ones while partner searches
+    /// read the index, else every one.
     objects: Vec<(Entity, Vec2, (bool, u64))>,
+    /// One choice's objects on members, found on the index, and its whole
+    /// list merged by order key.
+    members: Vec<(Entity, Vec2, (bool, u64))>,
+    merged: Vec<(Entity, Vec2, (bool, u64))>,
+    /// Whether the step's partner searches read the index.
+    indexed: bool,
     candidates: Vec<Candidate>,
     ranked: Vec<(usize, f64)>,
     warned: HashSet<Entity>,
@@ -1417,7 +1451,13 @@ impl Thinker {
                 *left -= dt;
                 *left > 0.0
             });
-            if (run.due || run.recheck_in <= 0.0) && !run.queued {
+            // A host keeps its meeting: no timed recheck while it hosts
+            // (§2.5); a `rethink` still chooses, ending it.
+            let hosting = run.behaviour.is_some()
+                && run
+                    .choice
+                    .is_some_and(|choice| choice.advert == MEET && choice.square.is_none());
+            if (run.due || (!hosting && run.recheck_in <= 0.0)) && !run.queued {
                 run.queued = true;
                 let key = order_of(world).key(entity);
                 if let Some(queue) = world.get_resource_mut::<AiQueue>() {
@@ -1451,7 +1491,7 @@ impl Thinker {
                 continue;
             }
             if !gathered {
-                objects_in_order(world, &mut self.objects);
+                self.gather(world);
                 gathered = true;
             }
             world.get_mut::<Mind>(entity).expect("held").run.queued = false;
@@ -1462,6 +1502,68 @@ impl Thinker {
             world
                 .resource_mut::<AiQueue>()
                 .count(AiWork::Choice, served);
+        }
+    }
+
+    /// The step's smart objects (redo 8.14's second plan, §2.5): with an
+    /// object on a member and the index built this step, those its build
+    /// holds left to each choice's search of the index and the rest kept,
+    /// a member the build missed (spawned or made one since) among them;
+    /// else every one, scanned. The index is flagged to build for the next
+    /// step while an object sits on a member (A16).
+    fn gather(&mut self, world: &mut World) {
+        objects_in_order(world, &mut self.objects);
+        let on_members = self
+            .objects
+            .iter()
+            .any(|&(object, ..)| is_member(world, object));
+        self.indexed = on_members
+            && world
+                .get_resource::<Neighbours>()
+                .is_some_and(Neighbours::built)
+            && !scanning(world);
+        if self.indexed
+            && let Some(index) = world.get_resource::<Neighbours>()
+        {
+            self.objects.retain(|&(object, ..)| !index.holds(object));
+        }
+        if let Some(index) = world.get_resource_mut::<Neighbours>() {
+            index.adverts = on_members;
+        }
+    }
+
+    /// One choice's objects within `search` of `centre`: the static ones
+    /// and the members the index holds there with an object, by the order
+    /// key, as the scan lists them. A member moved since the build is found
+    /// at its built point (Q28).
+    fn partners(&mut self, world: &World, holder: Entity, centre: Vec2, search: f32) {
+        self.members.clear();
+        if let Some(index) = world.get_resource::<Neighbours>() {
+            index.within(centre, search, |member| {
+                if member.entity != holder
+                    && world.has::<SmartObject>(member.entity)
+                    && !leaving(world, member.entity)
+                {
+                    self.members
+                        .push((member.entity, member.centre, member.key));
+                }
+            });
+        }
+        self.members.sort_unstable_by_key(|&(.., key)| key);
+        self.merged.clear();
+        let (mut statics, mut members) = (0, 0);
+        while statics < self.objects.len() || members < self.members.len() {
+            let static_first = match (self.objects.get(statics), self.members.get(members)) {
+                (Some(a), Some(b)) => a.2 <= b.2,
+                (some, _) => some.is_some(),
+            };
+            if static_first {
+                self.merged.push(self.objects[statics]);
+                statics += 1;
+            } else {
+                self.merged.push(self.members[members]);
+                members += 1;
+            }
         }
     }
 
@@ -1491,12 +1593,22 @@ impl Thinker {
         let inertia = entry.inertia;
         let key = order_of(world).key(entity).1;
         let centre = centre_of(world, entity);
+        if self.indexed
+            && let Some(centre) = centre
+        {
+            self.partners(world, entity, centre, entry.search);
+        }
+        let objects = if self.indexed {
+            &self.merged
+        } else {
+            &self.objects
+        };
         let ranking = match centre {
             Some(centre) => match Scorer::new(world, entity, mind, entry, centre) {
                 Some(scorer) => {
                     candidates(
                         &scorer,
-                        &self.objects,
+                        objects,
                         current,
                         &mind.run.failed,
                         &mut self.candidates,

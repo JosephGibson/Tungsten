@@ -4318,6 +4318,7 @@ impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::TagsPlugin
 pub struct tungsten_kit::prelude::Target
 impl tungsten_kit::Target
 pub fn tungsten_kit::Target::nearest(tungsten_kit::TagFilter) -> Self
+pub fn tungsten_kit::Target::object() -> Self
 pub fn tungsten_kit::Target::point(glam::f32::vec2::Vec2) -> Self
 pub fn tungsten_kit::Target::source() -> Self
 pub fn tungsten_kit::Target::with_range(self, f32) -> Self
@@ -6691,6 +6692,7 @@ pub fn tungsten_kit::Advert::capacity(&self) -> u16
 pub fn tungsten_kit::Advert::has_tag(&self, &str) -> bool
 pub fn tungsten_kit::Advert::hours(&self) -> f32
 pub fn tungsten_kit::Advert::id(&self) -> &str
+pub fn tungsten_kit::Advert::meet(&self) -> core::option::Option<&tungsten_kit::Meet>
 pub fn tungsten_kit::Advert::new(impl core::convert::Into<alloc::string::String>, impl core::convert::Into<alloc::string::String>) -> Self
 pub fn tungsten_kit::Advert::satisfies(&self) -> impl core::iter::traits::iterator::Iterator<Item = (&str, f32)>
 pub fn tungsten_kit::Advert::satisfying(self, impl core::convert::Into<alloc::string::String>, f32) -> Self
@@ -6699,6 +6701,7 @@ pub fn tungsten_kit::Advert::tags(&self) -> &[alloc::string::String]
 pub fn tungsten_kit::Advert::when(&self) -> core::option::Option<&tungsten_kit::Condition>
 pub fn tungsten_kit::Advert::with_capacity(self, u16) -> Self
 pub fn tungsten_kit::Advert::with_hours(self, f32) -> Self
+pub fn tungsten_kit::Advert::with_meet(self, tungsten_kit::Meet) -> Self
 pub fn tungsten_kit::Advert::with_spot(self, glam::f32::vec2::Vec2) -> Self
 pub fn tungsten_kit::Advert::with_spots(self, impl core::iter::traits::collect::IntoIterator<Item = glam::f32::vec2::Vec2>) -> Self
 pub fn tungsten_kit::Advert::with_tags<I, S>(self, I) -> Self where I: core::iter::traits::collect::IntoIterator<Item = S>, S: core::convert::Into<alloc::string::String>
@@ -10443,6 +10446,52 @@ impl core::marker::Unpin for tungsten_kit::LooksPlugin
 impl core::marker::UnsafeUnpin for tungsten_kit::LooksPlugin
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::LooksPlugin
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::LooksPlugin
+pub struct tungsten_kit::Meet
+impl tungsten_kit::Meet
+pub fn tungsten_kit::Meet::distance(&self) -> f32
+pub fn tungsten_kit::Meet::host(&self) -> &str
+pub fn tungsten_kit::Meet::new(impl core::convert::Into<alloc::string::String>) -> Self
+pub fn tungsten_kit::Meet::with_distance(self, f32) -> Self
+pub fn tungsten_kit::Meet::with_within(self, f32) -> Self
+pub fn tungsten_kit::Meet::within(&self) -> f32
+impl core::clone::Clone for tungsten_kit::Meet
+pub fn tungsten_kit::Meet::clone(&self) -> tungsten_kit::Meet
+impl core::cmp::PartialEq for tungsten_kit::Meet
+pub fn tungsten_kit::Meet::eq(&self, &tungsten_kit::Meet) -> bool
+impl core::fmt::Debug for tungsten_kit::Meet
+pub fn tungsten_kit::Meet::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tungsten_kit::Meet
+impl serde_core::ser::Serialize for tungsten_kit::Meet
+pub fn tungsten_kit::Meet::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for tungsten_kit::Meet
+pub fn tungsten_kit::Meet::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
+impl core::marker::Freeze for tungsten_kit::Meet
+impl core::marker::Send for tungsten_kit::Meet
+impl core::marker::Sync for tungsten_kit::Meet
+impl core::marker::Unpin for tungsten_kit::Meet
+impl core::marker::UnsafeUnpin for tungsten_kit::Meet
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::Meet
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::Meet
+pub struct tungsten_kit::Meeting
+impl tungsten_kit::Meeting
+pub fn tungsten_kit::Meeting::host(&self) -> tungsten_core::ecs::entity::Entity
+pub fn tungsten_kit::Meeting::started(&self) -> bool
+pub fn tungsten_kit::Meeting::user(&self) -> tungsten_core::ecs::entity::Entity
+impl core::clone::Clone for tungsten_kit::Meeting
+pub fn tungsten_kit::Meeting::clone(&self) -> tungsten_kit::Meeting
+impl core::cmp::PartialEq for tungsten_kit::Meeting
+pub fn tungsten_kit::Meeting::eq(&self, &tungsten_kit::Meeting) -> bool
+impl core::fmt::Debug for tungsten_kit::Meeting
+pub fn tungsten_kit::Meeting::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for tungsten_kit::Meeting
+impl core::marker::StructuralPartialEq for tungsten_kit::Meeting
+impl core::marker::Freeze for tungsten_kit::Meeting
+impl core::marker::Send for tungsten_kit::Meeting
+impl core::marker::Sync for tungsten_kit::Meeting
+impl core::marker::Unpin for tungsten_kit::Meeting
+impl core::marker::UnsafeUnpin for tungsten_kit::Meeting
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::Meeting
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::Meeting
 pub struct tungsten_kit::Mind
 impl tungsten_kit::Mind
 pub fn tungsten_kit::Mind::behaviour(&self) -> core::option::Option<&str>
@@ -13133,6 +13182,7 @@ impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::TalkLine
 pub struct tungsten_kit::Target
 impl tungsten_kit::Target
 pub fn tungsten_kit::Target::nearest(tungsten_kit::TagFilter) -> Self
+pub fn tungsten_kit::Target::object() -> Self
 pub fn tungsten_kit::Target::point(glam::f32::vec2::Vec2) -> Self
 pub fn tungsten_kit::Target::source() -> Self
 pub fn tungsten_kit::Target::with_range(self, f32) -> Self
@@ -13950,6 +14000,7 @@ pub fn tungsten_kit::knock_back(&mut tungsten_core::ecs::world::World, tungsten_
 pub fn tungsten_kit::lob_velocity(glam::f32::vec2::Vec2, glam::f32::vec2::Vec2, f32, glam::f32::vec2::Vec2) -> glam::f32::vec2::Vec2
 pub fn tungsten_kit::make_noise(&mut tungsten_core::ecs::world::World, glam::f32::vec2::Vec2, f32, core::option::Option<tungsten_core::ecs::entity::Entity>)
 pub fn tungsten_kit::may_travel(&tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity) -> core::result::Result<(), tungsten_kit::TravelError>
+pub fn tungsten_kit::meeting_of(&tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity) -> core::option::Option<tungsten_kit::Meeting>
 pub fn tungsten_kit::move_item(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, tungsten_kit::ItemPlace, tungsten_kit::ItemPlace) -> core::result::Result<(), tungsten_kit::ItemRefusal>
 pub fn tungsten_kit::navigate(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, tungsten_kit::NavGoal) -> bool
 pub fn tungsten_kit::neighbours_within(&tungsten_core::ecs::world::World, glam::f32::vec2::Vec2, f32, &mut alloc::vec::Vec<tungsten_core::ecs::entity::Entity>)

@@ -347,6 +347,15 @@
     },
     "rambler": {
       "path": "prefabs/rambler.json"
+    },
+    "herald": {
+      "path": "prefabs/herald.json"
+    },
+    "traveller": {
+      "path": "prefabs/traveller.json"
+    },
+    "greeter": {
+      "path": "prefabs/greeter.json"
     }
   },
   "data": {
@@ -675,11 +684,23 @@
       },
       "fall_back": {
         "path": "data/behaviours/fall_back.json"
+      },
+      "hail": {
+        "path": "data/behaviours/hail.json"
+      },
+      "greet": {
+        "path": "data/behaviours/greet.json"
       }
     },
     "minds": {
       "warder": {
         "path": "data/minds/warder.json"
+      },
+      "herald": {
+        "path": "data/minds/herald.json"
+      },
+      "greeter": {
+        "path": "data/minds/greeter.json"
       }
     }
   },
