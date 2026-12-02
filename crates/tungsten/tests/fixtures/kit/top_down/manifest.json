@@ -356,6 +356,12 @@
     },
     "greeter": {
       "path": "prefabs/greeter.json"
+    },
+    "jackal": {
+      "path": "prefabs/jackal.json"
+    },
+    "bullock": {
+      "path": "prefabs/bullock.json"
     }
   },
   "data": {
@@ -590,6 +596,12 @@
       },
       "cross": {
         "path": "data/patterns/cross.json"
+      },
+      "circle": {
+        "path": "data/patterns/circle.json"
+      },
+      "dart": {
+        "path": "data/patterns/dart.json"
       }
     },
     "interactions": {
@@ -690,6 +702,9 @@
       },
       "greet": {
         "path": "data/behaviours/greet.json"
+      },
+      "worry": {
+        "path": "data/behaviours/worry.json"
       }
     },
     "minds": {
@@ -701,6 +716,9 @@
       },
       "greeter": {
         "path": "data/minds/greeter.json"
+      },
+      "jackal": {
+        "path": "data/minds/jackal.json"
       }
     }
   },

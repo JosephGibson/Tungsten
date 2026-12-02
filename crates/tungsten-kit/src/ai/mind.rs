@@ -34,8 +34,8 @@ use super::smart::{
 };
 use crate::foundation::curve::{CURVES, Curve, register_curves};
 use crate::foundation::describe::{
-    Bound, ComponentDescription, FieldDescription, FieldType, RPG, SHOOTER, TOP_DOWN, describe,
-    describe_kind, describe_shape, round_trip,
+    ARPG, Bound, ComponentDescription, FieldDescription, FieldType, RPG, SHOOTER, TOP_DOWN,
+    describe, describe_kind, describe_shape, round_trip,
 };
 use crate::foundation::explain::{KitExplain, LineRecord};
 use crate::foundation::inspect::register_rows;
@@ -1897,6 +1897,7 @@ fn describe_minds(world: &mut World) {
         .genre(TOP_DOWN)
         .genre(RPG)
         .genre(SHOOTER)
+        .genre(ARPG)
         .sample(r#"{ "mind": "villager" }"#)
         .roundtrip(round_trip::<Mind>),
     );

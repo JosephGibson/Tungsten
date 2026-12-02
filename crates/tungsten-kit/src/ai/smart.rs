@@ -20,8 +20,8 @@ use super::mind::Mind;
 
 use crate::damage::health::Health;
 use crate::foundation::describe::{
-    Bound, ComponentDescription, FieldDescription, FieldType, RPG, SHOOTER, TOP_DOWN, describe,
-    describe_shape, round_trip,
+    ARPG, Bound, ComponentDescription, FieldDescription, FieldType, RPG, SHOOTER, TOP_DOWN,
+    describe, describe_shape, round_trip,
 };
 use crate::foundation::inspect::register_rows;
 use crate::foundation::phases::{Phase, ensure_phases};
@@ -1116,6 +1116,7 @@ fn describe_smart_objects(world: &mut World) {
         .genre(TOP_DOWN)
         .genre(RPG)
         .genre(SHOOTER)
+        .genre(ARPG)
         .sample(r#"{ "adverts": [{ "id": "rest", "behaviour": "rest" }] }"#)
         .roundtrip(round_trip::<SmartObject>),
     );

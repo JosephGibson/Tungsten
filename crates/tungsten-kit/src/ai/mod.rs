@@ -10,7 +10,8 @@
 //! holders reserve; influence maps that steering and scoring read.
 //! Relations and meetings (redo 8.14's second plan): factions, opinions
 //! and reputation behind one stance; meetings on character adverts,
-//! reserved on both sides, their partners found on the neighbour index.
+//! reserved on both sides, their partners found on the neighbour index;
+//! attack tokens that bound a target's strikers by kind.
 
 pub(crate) mod behaviour;
 pub(crate) mod choice;
@@ -28,3 +29,4 @@ pub(crate) mod relations;
 pub(crate) mod slots;
 pub(crate) mod smart;
 pub(crate) mod squad;
+pub(crate) mod tokens;

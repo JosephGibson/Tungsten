@@ -6926,6 +6926,36 @@ impl core::marker::Unpin for tungsten_kit::AnimationPlugin
 impl core::marker::UnsafeUnpin for tungsten_kit::AnimationPlugin
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::AnimationPlugin
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::AnimationPlugin
+pub struct tungsten_kit::AttackTokens
+impl tungsten_kit::AttackTokens
+pub fn tungsten_kit::AttackTokens::held(&self) -> impl core::iter::traits::iterator::Iterator<Item = (tungsten_core::ecs::entity::Entity, &str, bool)> + '_
+pub fn tungsten_kit::AttackTokens::limit(&self, &str) -> core::option::Option<u8>
+pub fn tungsten_kit::AttackTokens::new() -> Self
+pub fn tungsten_kit::AttackTokens::steal(&self) -> f32
+pub fn tungsten_kit::AttackTokens::with_kind(self, impl core::convert::Into<alloc::string::String>, u8) -> Self
+pub fn tungsten_kit::AttackTokens::with_steal(self, f32) -> Self
+impl core::clone::Clone for tungsten_kit::AttackTokens
+pub fn tungsten_kit::AttackTokens::clone(&self) -> tungsten_kit::AttackTokens
+impl core::cmp::PartialEq for tungsten_kit::AttackTokens
+pub fn tungsten_kit::AttackTokens::eq(&self, &tungsten_kit::AttackTokens) -> bool
+impl core::default::Default for tungsten_kit::AttackTokens
+pub fn tungsten_kit::AttackTokens::default() -> Self
+impl core::fmt::Debug for tungsten_kit::AttackTokens
+pub fn tungsten_kit::AttackTokens::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tungsten_kit::AttackTokens
+impl serde_core::ser::Serialize for tungsten_kit::AttackTokens
+pub fn tungsten_kit::AttackTokens::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl tungsten_core::inspect::Inspectable for tungsten_kit::AttackTokens
+pub fn tungsten_kit::AttackTokens::inspect_rows(&self) -> alloc::vec::Vec<(&'static str, alloc::string::String)>
+impl<'de> serde_core::de::Deserialize<'de> for tungsten_kit::AttackTokens
+pub fn tungsten_kit::AttackTokens::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
+impl core::marker::Freeze for tungsten_kit::AttackTokens
+impl core::marker::Send for tungsten_kit::AttackTokens
+impl core::marker::Sync for tungsten_kit::AttackTokens
+impl core::marker::Unpin for tungsten_kit::AttackTokens
+impl core::marker::UnsafeUnpin for tungsten_kit::AttackTokens
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::AttackTokens
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::AttackTokens
 pub struct tungsten_kit::Barks
 impl tungsten_kit::Barks
 pub fn tungsten_kit::Barks::is_empty(&self) -> bool
@@ -13241,6 +13271,23 @@ impl core::marker::Unpin for tungsten_kit::TileStatuses
 impl core::marker::UnsafeUnpin for tungsten_kit::TileStatuses
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::TileStatuses
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::TileStatuses
+pub struct tungsten_kit::TokensPlugin
+impl core::clone::Clone for tungsten_kit::TokensPlugin
+pub fn tungsten_kit::TokensPlugin::clone(&self) -> tungsten_kit::TokensPlugin
+impl core::default::Default for tungsten_kit::TokensPlugin
+pub fn tungsten_kit::TokensPlugin::default() -> tungsten_kit::TokensPlugin
+impl core::fmt::Debug for tungsten_kit::TokensPlugin
+pub fn tungsten_kit::TokensPlugin::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for tungsten_kit::TokensPlugin
+impl tungsten_core::schedule::Plugin for tungsten_kit::TokensPlugin
+pub fn tungsten_kit::TokensPlugin::build(&self, &mut tungsten_core::schedule::Schedule, &mut tungsten_core::ecs::world::World)
+impl core::marker::Freeze for tungsten_kit::TokensPlugin
+impl core::marker::Send for tungsten_kit::TokensPlugin
+impl core::marker::Sync for tungsten_kit::TokensPlugin
+impl core::marker::Unpin for tungsten_kit::TokensPlugin
+impl core::marker::UnsafeUnpin for tungsten_kit::TokensPlugin
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::TokensPlugin
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::TokensPlugin
 pub struct tungsten_kit::TopDownMover
 impl tungsten_kit::TopDownMover
 pub fn tungsten_kit::TopDownMover::direction(&self) -> glam::f32::vec2::Vec2

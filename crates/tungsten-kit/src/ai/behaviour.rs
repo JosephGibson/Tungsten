@@ -1,9 +1,10 @@
 //! Behaviours (redo 8.2's second plan, §2.5, PS-16): what a mind's choice
 //! runs, as a sequence of steps (`go`, `use`, `wait`, `cue`, `release`,
-//! `pattern`, `meet`) that aborts and releases its place when a step fails
-//! or the holder, its object or its place leaves; or a game's state
-//! machine in its place. A `go` to a meeting's place re-aims as its host
-//! moves, and `meet` starts the meeting (redo 8.14's second plan, §2.5).
+//! `pattern`, `meet`, `attack`) that aborts and releases its place when a
+//! step fails or the holder, its object or its place leaves; or a game's
+//! state machine in its place. A `go` to a meeting's place re-aims as its
+//! host moves, `meet` starts the meeting (redo 8.14's second plan, §2.5),
+//! and `attack` strikes its object under its attack tokens (§2.6).
 
 use glam::Vec2;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -15,6 +16,7 @@ use super::meetings::{self, MEET};
 use super::mind::{Choice, Mind, MindCounts, StepRun, advert_of, entry_of, holds, refused};
 use super::pattern::{PATTERNS, PatternEntry, set_pattern};
 use super::smart::{COVER, Reservations, SmartObject, anchor_of, leaving, release_place, spot_of};
+use super::tokens::{self, ATTACK_SHAPE, Attack};
 use crate::TIME_EPSILON;
 use crate::foundation::describe::{
     ComponentDescription, FieldDescription, FieldType, describe_kind, describe_shape, round_trip,
@@ -158,6 +160,7 @@ pub(crate) enum Step {
     Release(Nothing),
     Pattern(String),
     Meet(Nothing),
+    Attack(Attack),
 }
 
 impl Step {
@@ -171,6 +174,7 @@ impl Step {
             Step::Release(_) => "release",
             Step::Pattern(_) => "pattern",
             Step::Meet(_) => "meet",
+            Step::Attack(_) => "attack",
         }
     }
 }
@@ -224,7 +228,8 @@ impl From<Behaviour> for BehaviourFields {
 }
 
 /// The `behaviours` kind's load check: each `cue` list as a story list
-/// with an other entity, the object.
+/// with an other entity, the object; each `pattern` step's entry; each
+/// `attack` step's entries and ability.
 fn check_behaviour(behaviour: &Behaviour, world: &World) -> Result<(), MissingAsset> {
     for (i, step) in behaviour.steps.iter().enumerate() {
         match step {
@@ -242,15 +247,19 @@ fn check_behaviour(behaviour: &Behaviour, world: &World) -> Result<(), MissingAs
                     entry.as_str(),
                 ));
             }
+            Step::Attack(attack) => {
+                tokens::check_attack(world, &format!("steps.{i}.{}", step.name()), attack)?;
+            }
             _ => {}
         }
     }
     Ok(())
 }
 
-/// Registers the `behaviours` data kind.
+/// Registers the `behaviours` data kind and the running `attack` steps.
 pub(crate) fn register_behaviours(world: &mut World) {
     world.register_data_kind_with_assets::<Behaviour>(BEHAVIOURS, check_behaviour);
+    tokens::register_attacks(world);
 }
 
 /// How a behaviour ended.
@@ -269,9 +278,10 @@ pub(crate) enum Ending {
     },
 }
 
-/// Ends `entity`'s behaviour: its place released, the mind due at its next
-/// pass.
+/// Ends `entity`'s behaviour: a running `attack` step finished, its place
+/// released, the mind due at its next pass.
 pub(crate) fn end(world: &mut World, entity: Entity, ending: Ending) {
+    tokens::finish(world, entity);
     release_place(world, entity);
     let far = world
         .get::<Mind>(entity)
@@ -374,6 +384,7 @@ enum Act {
     Release,
     Pattern,
     Meet,
+    Attack,
 }
 
 impl Act {
@@ -387,6 +398,7 @@ impl Act {
             Step::Release(_) => Act::Release,
             Step::Pattern(_) => Act::Pattern,
             Step::Meet(_) => Act::Meet,
+            Step::Attack(_) => Act::Attack,
         }
     }
 
@@ -399,12 +411,13 @@ impl Act {
             Act::Release => "release",
             Act::Pattern => "pattern",
             Act::Meet => "meet",
+            Act::Attack => "attack",
         }
     }
 }
 
 /// Where a step stands.
-enum Progress {
+pub(crate) enum Progress {
     Done,
     Waiting,
     Failed(&'static str),
@@ -431,6 +444,7 @@ fn current(world: &World, entity: Entity) -> Option<(Option<Act>, bool, Option<C
 /// One mind's step: its hold, its aborts and its behaviour's steps, as
 /// many as finish at once.
 fn behave(world: &mut World, entity: Entity, dt: f32) {
+    tokens::settle(world, entity);
     if refused(world, entity).is_some() {
         return;
     }
@@ -759,6 +773,7 @@ fn run_step(
             Some(choice) if meetings::start(world, entity, choice.object) => Progress::Done,
             _ => Progress::Failed("no meeting"),
         },
+        Act::Attack => tokens::attack(world, entity, choice, dt),
     }
 }
 
@@ -892,9 +907,15 @@ pub(crate) fn describe_behaviours(world: &mut World) {
             FieldType::Object(NOTHING_FORM),
             "the held meeting started: both sides face each other and a host with a mind runs its `meet.host`; failed without an agreed meeting",
         ))
+        .field(FieldDescription::new(
+            "attack",
+            FieldType::Shape(ATTACK_SHAPE),
+            "the object attacked under its attack tokens: pressing without a token, closing with one and striking within reach; done after its strike's recovery",
+        ))
         .sample(r#"{ "go": "spot" }"#)
         .roundtrip(round_trip::<Step>),
     );
+    tokens::describe_attack(world);
 }
 
 #[cfg(test)]

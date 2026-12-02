@@ -1,0 +1,21 @@
+{
+  "steps": [
+    {
+      "attack": {
+        "ability": "dash",
+        "kind": "bite",
+        "reach": 28,
+        "pressure": "circle",
+        "close": "dart",
+        "recover": 0.5,
+        "hold": 3
+      }
+    },
+    {
+      "pattern": "circle"
+    },
+    {
+      "wait": 0.8
+    }
+  ]
+}

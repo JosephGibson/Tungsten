@@ -210,6 +210,10 @@
 //!   reputation is a game counter. `stance` reads opinion, then
 //!   reputation, then the matrix, the first band that is not neutral; the
 //!   cue action, condition form and mind input `opinion` write and read it.
+//!   [`AttackTokens`] and [`TokensPlugin`]: a target's attack tokens by
+//!   kind, which a behaviour's `attack` step takes before it closes and
+//!   gives back after its strike, a nearer waiter taking an unstruck
+//!   holder's.
 //! - **Lifecycle.** [`Lifetime`] and [`LifetimePlugin`]: an entity
 //!   despawned once its time on the game clock has passed. [`hit_stop`],
 //!   [`stopped`], [`HitStops`] and [`HitStopPlugin`]: an entity's own time
@@ -429,6 +433,7 @@ pub use ai::smart::{
     release_place, reservation_of, reserve, reserved,
 };
 pub use ai::squad::{SQUADS, Squad, SquadBoard, SquadPlugin, SquadThreat, Squads, squad_of};
+pub use ai::tokens::{AttackTokens, TokensPlugin};
 pub use chemistry::blast::{Blast, blast};
 pub use chemistry::{
     CHEMISTRY, CHEMISTRY_TICK, Chemistry, ChemistryPlugin, ChemistryStats, Interaction, Output,

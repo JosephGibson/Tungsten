@@ -19,6 +19,11 @@ component animation: An animated sprite: its current frame written into the enti
   field id: text — a manifest animation ID
   genres: platformer, top_down
   sample: { "id": "blink" }
+component attack_tokens: A target's attack tokens: how many attackers of each kind may hold one at once, an `attack` step taking one before it closes and giving it back after its strike; a kind it does not name limits nothing. Not saved: a load gives it back with none held.
+  field kinds: `{ "<kind>": <tokens> }`, each 0 to 255 = {} — each token kind and how many attackers of it may hold one at once; at most 16 kinds
+  field steal: f32 (>= 0) = 48.0 — the pixels by which a waiter nearer the target than the farthest unstruck holder of its kind takes that holder's token
+  genres: top_down, arpg
+  sample: { "kinds": { "melee": 2, "ranged": 3 }, "steal": 48 }
 component body: A holder's body: its plan, and the site each sited status instance sits at.
   field plan: body_plans ID or entry — the `body_plans` entry it follows; the load checks it
   genres: top_down, rpg
@@ -306,7 +311,7 @@ component looks: Looks the entity shows while its tags pass their filters: a tin
 component mind: A holder that chooses: its `minds` entry scores the adverts within its search and starts the winner's behaviour, its schedule a consideration.
   field mind: minds ID or entry — its `minds` entry's ID
   field schedule: text = null — the `schedules` entry its `schedule` input reads
-  genres: top_down, rpg, shooter
+  genres: top_down, rpg, shooter, arpg
   sample: { "mind": "villager" }
 component navigator: Walks its `top_down_mover` to the first of its goals that resolves, by paths on the grid of the tiles under it, round walls, searching again as its goal moves or the walls change; arrives once a goal, pushing `arrived`.
   field goals: list of shape nav_goal — 1 to 8 goals in order: each step the first that resolves is followed, and with none it stands
@@ -423,7 +428,7 @@ component sim: A simulated holder: its dynamic stats' spans, advanced by the sim
   sample: {}
 component smart_object: What an object offers minds and players: adverts, each a use with its tags, the needs it satisfies, the behaviour that runs it and the places it holds; a mind reserves a place before its behaviour starts, a player's use while its focus stays.
   field adverts: list of shape advert — its adverts, 1 to 16, no two of one ID
-  genres: top_down, rpg, shooter
+  genres: top_down, rpg, shooter, arpg
   sample: { "adverts": [{ "id": "rest", "behaviour": "rest" }] }
 component space: A space: a holder with its own tags, stats and statuses, holding the holders its shape holds.
   field shape: shape space_shape — a spawned room's place's rect, or a rect or polygon in world pixels
@@ -624,6 +629,15 @@ shape areas_contributor: `areas`: as `walls`, over the colliders of the entities
   field reach: f32 (> 0) = 32.0 — px it looks along each direction
   field weight: f32 (>= 0, <= 8) = 1.0 — its writes' weight; danger stops at 1 after it
   sample: { "with": { "any": ["telegraph"] } }
+shape attack: An attack on the behaviour's object: without a token of `kind` the holder presses on `pressure`, taking a free one or an unstruck farther holder's by the object's `steal`; holding one it closes on `close`, and within `reach` faces the object, aims at it and uses `ability`; struck, it keeps the token `recover` seconds and until the use's burst has run. A token kept `hold` seconds without a strike goes back. Its pattern entry before the step comes back at its end; it fails without a `pattern`, without an intent or an aim, or with an aim on another target than `object`.
+  field ability: text — the `abilities` ID of the holder's ability used within reach: its target `aim` or `self`, its direction `aim`
+  field kind: text — the kind of token it takes from its object's `attack_tokens`
+  field reach: f32 (> 0) = 20.0 — the pixels between centres within which it uses its ability
+  field pressure: text — the `patterns` ID it presses on without a token
+  field close: text — the `patterns` ID it closes on with a token
+  field recover: f32 (>= 0) = 0.6 — game seconds a strike keeps its token, and until its use's burst has run
+  field hold: f32 (> 0) = 3.0 — game seconds a token is kept without a strike before it goes back
+  sample: { "ability": "bite", "kind": "melee", "reach": 20, "pressure": "menace", "close": "lunge", "recover": 0.6, "hold": 3 }
 shape become_output: The receiver replaced by another prefab under its save identity, and turned back after a while.
   field prefab: prefab ID — what it becomes, at its point; it keeps the receiver's source
   field revert: shape become_revert = null — turns it into `to` after `after` seconds, under the same identity; saved
@@ -646,6 +660,7 @@ shape behaviour_step: One step of a behaviour: exactly one of its fields.
   field release: `{}` — the place released; the steps run on
   field pattern: patterns ID or entry — the holder's pattern switched to this `patterns` entry from its next steer; failed without a pattern
   field meet: `{}` — the held meeting started: both sides face each other and a host with a mind runs its `meet.host`; failed without an agreed meeting
+  field attack: shape attack — the object attacked under its attack tokens: pressing without a token, closing with one and striking within reach; done after its strike's recovery
   sample: { "go": "spot" }
 shape blast_output: A blast at the receiver's point or a cell's centre, its damage falling off linearly to its far share at its radius, its push, impulse and stimulus to 0.
   field radius: f32 (> 0) — px to a target's surface, or to its point without a body

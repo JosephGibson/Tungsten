@@ -27,6 +27,10 @@ const SMART_OBJECT: &str =
     "rule data a prefab gives; its places are reservations, which a restore drops";
 /// A mind's: its entry a prefab gives, its choice made again.
 const MIND: &str = "rule data a prefab gives; a restore ends its behaviour and it chooses again";
+/// A target's attack tokens: its kinds a prefab gives, its tokens held by
+/// attackers' behaviours, which a restore ends.
+const TOKENS: &str =
+    "rule data a prefab gives; its tokens are held by attackers' behaviours, which a restore ends";
 /// A squad member's: its id a prefab gives, its board found again.
 const SQUAD: &str = "rule data a prefab gives; a restore drops its board, found again";
 /// A pattern's: its entry a prefab gives or a behaviour sets again, its
@@ -48,6 +52,7 @@ const HIERARCHY: &str = "the hierarchy: children come back from their parent's f
 pub const UNSAVED_COMPONENTS: &[(&str, &str)] = &[
     ("action_input", RULE),
     ("animation", PRESENTATION),
+    ("attack_tokens", TOKENS),
     ("camera_rig", PRESENTATION),
     ("camera_target", RULE),
     ("camera_zone", PRESENTATION),

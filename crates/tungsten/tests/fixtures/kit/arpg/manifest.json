@@ -32,6 +32,12 @@
     },
     "ravener": {
       "path": "prefabs/ravener.json"
+    },
+    "brawler": {
+      "path": "prefabs/brawler.json"
+    },
+    "champion": {
+      "path": "prefabs/champion.json"
     }
   },
   "data": {
@@ -56,6 +62,9 @@
       },
       "cinder_volley": {
         "path": "data/abilities/cinder_volley.json"
+      },
+      "strike": {
+        "path": "data/abilities/strike.json"
       }
     },
     "item_bases": {
@@ -72,6 +81,12 @@
       },
       "swarm": {
         "path": "data/patterns/swarm.json"
+      },
+      "menace": {
+        "path": "data/patterns/menace.json"
+      },
+      "lunge": {
+        "path": "data/patterns/lunge.json"
       }
     },
     "affixes": {
@@ -94,6 +109,16 @@
     "shops": {
       "vendor": {
         "path": "data/shops/vendor.json"
+      }
+    },
+    "behaviours": {
+      "brawl": {
+        "path": "data/behaviours/brawl.json"
+      }
+    },
+    "minds": {
+      "brawler": {
+        "path": "data/minds/brawler.json"
       }
     }
   },

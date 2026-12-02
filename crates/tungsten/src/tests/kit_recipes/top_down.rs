@@ -48,7 +48,7 @@
 //! second wave comes while its first still lives. 8.14's first plan: a
 //! prowler far past the view looking a quarter as often as one in it.
 //! 8.14's second plan: a herald that hails a traveller, and a greeter the
-//! traveller's use meets.
+//! traveller's use meets; jackals worrying a bullock, one darting at a time.
 
 use glam::Vec2;
 use tungsten_core::physics::{Collider, Position, PrevPosition, RigidBodyBundle, Velocity};
@@ -5442,5 +5442,65 @@ fn a_herald_hails_a_traveller() {
             None,
             "dt {dt}"
         );
+    }
+}
+
+/// 8.14's second plan (§2.6): three jackals on a bullock of one bite token
+/// (the plan's `ox`, a name the fixture holds already). One darts in at a
+/// time, its `dash` aimed by its `aim` on its object, while the others
+/// circle; each bites within 12 s.
+#[test]
+fn jackals_take_turns_on_the_ox() {
+    use crate::kit::{AbilityUsed, Aim, AttackTokens, Pattern};
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let bullock = spawn(&mut harness, "bullock", [320.0, 240.0]);
+        let pack: Vec<Entity> = [[200.0, 240.0], [440.0, 240.0], [320.0, 120.0]]
+            .iter()
+            .map(|&at| spawn(&mut harness, "jackal", at))
+            .collect();
+        let mut bitten = vec![false; pack.len()];
+        let mut turns = 0;
+        let mut last = None;
+        for _ in 0..frames_for(12.0, dt) {
+            harness.step(1);
+            let world = harness.world();
+            let held: Vec<Entity> = world
+                .get::<AttackTokens>(bullock)
+                .unwrap()
+                .held()
+                .map(|(attacker, _, _)| attacker)
+                .collect();
+            assert!(held.len() <= 1, "dt {dt}: one token");
+            let darting: Vec<Entity> = pack
+                .iter()
+                .copied()
+                .filter(|&jackal| world.get::<Pattern>(jackal).unwrap().entry() == "dart")
+                .collect();
+            assert!(darting.len() <= 1, "dt {dt}: one darts at a time");
+            if let Some(&holder) = held.first()
+                && last != Some(holder)
+            {
+                turns += 1;
+                last = Some(holder);
+            }
+            for used in harness.events::<AbilityUsed>() {
+                if let Some(at) = pack.iter().position(|&jackal| jackal == used.entity) {
+                    assert_eq!(used.name, "dash", "dt {dt}");
+                    let aim = harness.world().get::<Aim>(used.entity).unwrap();
+                    assert_eq!(aim.target_entity(), Some(bullock), "dt {dt}: aimed at it");
+                    bitten[at] = true;
+                }
+            }
+            if bitten.iter().all(|&bitten| bitten) {
+                break;
+            }
+        }
+        assert_eq!(
+            bitten,
+            vec![true; pack.len()],
+            "dt {dt}: each bites in 12 s"
+        );
+        assert!(turns >= pack.len(), "dt {dt}: {turns} turns");
     }
 }

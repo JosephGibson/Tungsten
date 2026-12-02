@@ -662,3 +662,17 @@ fn a_pattern_step_switches_the_holders_pattern_and_fails_without_one() {
     assert_eq!(mind(&world, ambler).step(), Some(1), "on to its wait");
     assert_eq!(failures(&world, bare), [("pattern", "no pattern")]);
 }
+
+#[test]
+fn an_attack_step_is_checked_at_load() {
+    let (world, _) = rig();
+    let behaviour: Behaviour = serde_json::from_value(json!({ "steps": [{ "attack": {
+        "ability": "bite", "kind": "melee", "pressure": "menace", "close": "lunge"
+    } }] }))
+    .unwrap();
+    let missing = check_behaviour(&behaviour, &world).unwrap_err();
+    assert_eq!(
+        (missing.field.as_str(), missing.kind, missing.id.as_str()),
+        ("steps.0.attack.pressure", "patterns entry", "menace")
+    );
+}

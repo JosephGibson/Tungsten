@@ -1,0 +1,27 @@
+{
+  "contributors": [
+    {
+      "keep_range": {
+        "of": {
+          "object": {}
+        },
+        "near": 48,
+        "far": 64
+      }
+    },
+    {
+      "strafe": {
+        "of": {
+          "object": {}
+        },
+        "switch": 2,
+        "weight": 0.75
+      }
+    },
+    {
+      "separation": {
+        "radius": 16
+      }
+    }
+  ]
+}

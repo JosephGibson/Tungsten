@@ -15,6 +15,8 @@
 //! its three embers chaining through a pack of twelve, nine strikes and
 //! twelve with the band's `chain` line, each chained strike read as
 //! `delivery.chained`; and a fork storm held to its family's 64 rounds.
+//! 8.14's second plan: six brawlers on a champion's two melee tokens, two
+//! striking at a time while the rest menace in a ring.
 
 use glam::Vec2;
 use tungsten_core::Entity;
@@ -905,5 +907,82 @@ fn twelve_raveners_take_eight_slots_and_four_wait_outside() {
                 );
             }
         }
+    }
+}
+
+/// 8.14's second plan (§2.6): six brawlers on a champion of two melee
+/// tokens. The two far ones, first in the World's order, take the tokens
+/// and the two nearer by more than its 48 px steal take them over; then two
+/// strike at a time while the rest menace in a ring, each striking within
+/// 20 s.
+#[test]
+fn two_brawlers_strike_and_the_rest_menace() {
+    use crate::kit::{AbilityUsed, AttackTokens, Mind, Pattern};
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let champion = spawn(&mut harness, "champion", [320.0, 240.0]);
+        let spots = [
+            [320.0, 40.0],
+            [520.0, 240.0],
+            [320.0, 330.0],
+            [230.0, 240.0],
+            [400.0, 300.0],
+            [250.0, 170.0],
+        ];
+        let pack: Vec<Entity> = spots
+            .iter()
+            .map(|&at| spawn(&mut harness, "brawler", at))
+            .collect();
+        let holders = |harness: &Harness| -> Vec<Entity> {
+            let tokens = harness.world().get::<AttackTokens>(champion).unwrap();
+            tokens.held().map(|(attacker, _, _)| attacker).collect()
+        };
+        let entry = |harness: &Harness, brawler: Entity| -> String {
+            let pattern = harness.world().get::<Pattern>(brawler).unwrap();
+            pattern.entry().to_owned()
+        };
+        harness.step(1);
+        let chosen = pack.iter().all(|&brawler| {
+            harness.world().get::<Mind>(brawler).unwrap().behaviour() == Some("brawl")
+        });
+        assert!(chosen, "dt {dt}: each chooses the fight at once");
+        assert_eq!(holders(&harness), vec![pack[2], pack[3]], "dt {dt}: stolen");
+        for &far in &pack[..2] {
+            assert_eq!(entry(&harness, far), "menace", "dt {dt}: robbed, it waits");
+        }
+        let mut struck = vec![false; pack.len()];
+        let mut ring = false;
+        let centre = body_at(&harness, champion);
+        for _ in 0..frames_for(20.0, dt) {
+            harness.step(1);
+            assert!(holders(&harness).len() <= 2, "dt {dt}: two tokens");
+            let closing = pack
+                .iter()
+                .filter(|&&brawler| entry(&harness, brawler) == "lunge")
+                .count();
+            assert!(closing <= 2, "dt {dt}: {closing} close at once");
+            for used in harness.events::<AbilityUsed>() {
+                if let Some(at) = pack.iter().position(|&brawler| brawler == used.entity) {
+                    struck[at] = true;
+                }
+            }
+            let menacing = pack
+                .iter()
+                .filter(|&&brawler| {
+                    let away = body_at(&harness, brawler).distance(centre);
+                    entry(&harness, brawler) == "menace" && (32.0..=80.0).contains(&away)
+                })
+                .count();
+            ring |= menacing >= 4;
+            if ring && struck.iter().all(|&struck| struck) {
+                break;
+            }
+        }
+        assert!(ring, "dt {dt}: the rest menace in a ring");
+        assert_eq!(
+            struck,
+            vec![true; pack.len()],
+            "dt {dt}: each strikes in 20 s"
+        );
     }
 }
