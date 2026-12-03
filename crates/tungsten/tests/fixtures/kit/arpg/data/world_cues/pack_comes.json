@@ -1,0 +1,4 @@
+[
+  { "prefab": "brute" },
+  { "counter": { "name": "packs", "add": 1, "target": "game" } }
+]

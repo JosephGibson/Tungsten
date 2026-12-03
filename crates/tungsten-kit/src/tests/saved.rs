@@ -1305,3 +1305,56 @@ fn a_split_hit_list_never_hits_its_loaded_target_again_before_the_entry() {
         "hit detection runs in the window"
     );
 }
+
+#[test]
+fn a_storyteller_restores_whole_and_draws_on_as_its_capture() {
+    use crate::react::world_cues::WorldCueActions;
+    use crate::sim::storyteller::run_check;
+    use crate::sim::{Storyteller, StorytellerEntry, start_storyteller};
+
+    // A point a check, `raid` at 2 and `calm` free, each counting alarms.
+    let data = |world: &mut World| {
+        let entry: StorytellerEntry = serde_json::from_value(json!({
+            "every": 1,
+            "points": { "per_day": 24 },
+            "events": [
+                { "id": "raid", "cost": 2, "weight": 3, "cue": "alarm" },
+                { "id": "calm", "cost": 0, "cue": "alarm" }
+            ]
+        }))
+        .unwrap();
+        let cue: WorldCueActions = serde_json::from_value(
+            json!([{ "counter": { "name": "alarms", "add": 1, "target": "game" } }]),
+        )
+        .unwrap();
+        let registry = world.resource_mut::<DataRegistry>();
+        registry.insert("raids", entry);
+        registry.insert("alarm", cue);
+    };
+    let (mut a, mut schedule) = rig();
+    data(&mut a);
+    step(&mut a, &mut schedule);
+    assert!(start_storyteller(&mut a, "raids", 11));
+    for _ in 0..6 {
+        run_check(&mut a).unwrap();
+    }
+    let events = |world: &World| -> Vec<String> {
+        let teller = world.resource::<Storyteller>();
+        teller
+            .log()
+            .map(|firing| firing.event().to_owned())
+            .collect()
+    };
+    assert_eq!(events(&a), ["calm", "raid", "calm", "calm", "raid", "raid"]);
+    let saved = capture_world(&a).unwrap();
+
+    let (mut b, _) = rig();
+    data(&mut b);
+    restore(&mut b, &saved);
+    assert_eq!(b.resource::<Storyteller>(), a.resource::<Storyteller>());
+    for _ in 0..8 {
+        assert_eq!(run_check(&mut b), run_check(&mut a), "the draws continue");
+    }
+    assert_eq!(b.resource::<Storyteller>(), a.resource::<Storyteller>());
+    assert_eq!(events(&b).len(), 14, "{:?}", events(&b));
+}

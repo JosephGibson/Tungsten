@@ -29,6 +29,7 @@ pub(crate) mod pass;
 pub(crate) mod residents;
 pub(crate) mod skip;
 pub(crate) mod spaces;
+pub(crate) mod storyteller;
 pub(crate) mod weather;
 
 pub use crate::foundation::spans::SimState;
@@ -49,6 +50,9 @@ pub use skip::{SkipError, SkipReason, Skipped, skip};
 pub use spaces::{
     Contributes, SPACE_MEMBERSHIP, Space, SpaceEntered, SpaceExited, SpaceShape, SpacesPlugin,
     space_at, space_of,
+};
+pub use storyteller::{
+    Firing, STORYTELLER, Storyteller, StorytellerEntry, StorytellerPlugin, start_storyteller,
 };
 pub use weather::Weather;
 
@@ -96,8 +100,8 @@ pub struct SimPlugins;
 
 impl SimPlugins {
     /// The sim's plugins, in order: [`SimPlugin`], [`BodyPlugin`],
-    /// [`SpacesPlugin`], [`ResidentsPlugin`], [`HaulingPlugin`] and
-    /// [`ConstructionPlugin`].
+    /// [`SpacesPlugin`], [`ResidentsPlugin`], [`HaulingPlugin`],
+    /// [`ConstructionPlugin`] and [`StorytellerPlugin`].
     #[must_use]
     pub fn set() -> PluginSet {
         PluginSet::new()
@@ -107,6 +111,7 @@ impl SimPlugins {
             .with(ResidentsPlugin::new())
             .with(HaulingPlugin)
             .with(ConstructionPlugin)
+            .with(StorytellerPlugin)
     }
 }
 

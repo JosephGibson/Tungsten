@@ -1,6 +1,7 @@
 //! The skip (redo 8.9's §5.6): world time run forward in one call, every
-//! holder's events in the live pass's order, until a time or the first
-//! time a watched holder's `wake` band enters; nothing moves or chooses.
+//! holder's events in the live pass's order and the storyteller's checks,
+//! until a time, the first time a watched holder's `wake` band enters or a
+//! check that fires; nothing moves or chooses.
 
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
@@ -24,6 +25,9 @@ pub enum SkipReason {
     /// A watched holder's `wake` band entered: this holder's, the first in
     /// save order at that time.
     Wake(Entity),
+    /// The storyteller's check fired an event (redo 8.9's second part,
+    /// §2.7), whose world cue plays in live play.
+    Story,
 }
 
 /// A skip ran (redo 8.9): the world time it reached and why it ended. The
@@ -73,13 +77,16 @@ impl std::error::Error for SkipError {}
 
 /// Skips world time to `until` (redo 8.9's §5.6), in one call: every
 /// pending change processed first, then every holder's events in the live
-/// pass's order (world time, tier, save order) serially, until `until`
-/// or the first world time a holder of `watch` enters a `wake` band, every
+/// pass's order (world time, tier, save order) serially, and each of the
+/// storyteller's checks after the events at or before its time (redo 8.9's
+/// second part, §2.7), until `until`, the first world time a holder of
+/// `watch` enters a `wake` band, or the first check that fires, every
 /// event at that time processed, so no holder outruns a space another
 /// reads. The clock reads the time reached after, a [`Skipped`] event goes
 /// out, and a World holding [`KitExplain`] keeps an
 /// [`ExplainRecord::Skip`] of each watched holder's events. No step runs:
-/// nothing moves or chooses, and the sim's world cues play nothing.
+/// nothing moves or chooses, and the sim's world cues play nothing; a
+/// fired check's cue is queued, so it plays at the next step.
 ///
 /// # Errors
 ///
@@ -136,9 +143,24 @@ pub fn skip(world: &mut World, until: u64, watch: &[Entity]) -> Result<Skipped, 
             heap.push(Reverse((due, tiers[i], holders[i].0, i)));
         }
     }
-    let mut stop: Option<(u64, Entity)> = None;
-    while let Some(Reverse((due, tier, key, i))) = heap.pop() {
+    let mut stop: Option<(u64, SkipReason)> = None;
+    let mut story = crate::sim::storyteller::next_check(world).filter(|&at| at <= until);
+    loop {
         let limit = stop.map_or(until, |(at, _)| at);
+        let first = heap.peek().map(|Reverse((due, ..))| *due);
+        // The storyteller's check, once every event at or before its time
+        // ran; one that fires ends the skip there, or at `now` for a check
+        // the live system has yet to run: a skip never takes time back.
+        if let Some(at) = story.filter(|&at| at <= limit && first.is_none_or(|due| due > at)) {
+            if crate::sim::storyteller::run_check(world) == Some(true) && stop.is_none() {
+                stop = Some((at.max(now), SkipReason::Story));
+            }
+            story = crate::sim::storyteller::next_check(world).filter(|&next| next <= until);
+            continue;
+        }
+        let Some(Reverse((due, tier, key, i))) = heap.pop() else {
+            break;
+        };
         if due > limit {
             break;
         }
@@ -172,7 +194,7 @@ pub fn skip(world: &mut World, until: u64, watch: &[Entity]) -> Result<Skipped, 
                 interrupt == Interrupt::Wake && watch.contains(&holder)
             })
         {
-            stop = Some((t, holder));
+            stop = Some((t, SkipReason::Wake(holder)));
         }
         let limit = stop.map_or(until, |(at, _)| at);
         if let Some(next) = due_of(world, i, limit) {
@@ -188,11 +210,9 @@ pub fn skip(world: &mut World, until: u64, watch: &[Entity]) -> Result<Skipped, 
             }
         }
     }
-    let (reached, reason) = match stop {
-        Some((at, holder)) => (at, SkipReason::Wake(holder)),
-        None => (until, SkipReason::Until),
-    };
+    let (reached, reason) = stop.unwrap_or((until, SkipReason::Until));
     world.resource_mut::<SimClock>().set_now(reached);
+    crate::sim::storyteller::hold(world);
     world.resource_mut::<SimRuntime>().skipping = false;
     for &(_, entity) in &holders {
         if world.has::<crate::sim::spaces::Space>(entity)

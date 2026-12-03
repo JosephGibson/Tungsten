@@ -1787,6 +1787,34 @@ shape stop_action: The subject's want of a looping sound ended; the sound's last
   field id: text — the manifest sound; the load checks the ID
   field fade: f32 (>= 0) = 0.1 — seconds the voice fades out over when this was its last want
   sample: { "id": "crackle" }
+shape storyteller: A storyteller: its checks' period, its phases, how its points grow and its events.
+  field every: f32 (>= 0.01) — world hours between checks, at least 36 world seconds, the first one on from its start
+  field phases: shape storyteller_phases = null — on and off days from its start, points growing and events firing only on; always on when left out
+  field points: shape storyteller_points — how its points grow at a check
+  field events: list of shape storyteller_event — 1 to 32, their IDs distinct: of those its points pay for and whose `after`, `cooldown` and `when` allow, one drawn by weight at a check, keyed by its seed and the check
+  sample: { "every": 6, "points": { "per_day": 12 }, "events": [{ "id": "trader", "cost": 10, "cue": "trader_arrives" }] }
+shape storyteller_event: A storyteller's event: its cost, its weight in a draw, when it may fire and the world cue it plays.
+  field id: text — its name in the log, `[a-z][a-z0-9_]*`
+  field cost: f32 (>= 0) — points it takes, at most the points a check holds
+  field weight: f32 (> 0) = 1.0 — its weight among the events a check may fire
+  field after: f32 (>= 0) = 0.0 — days from the storyteller's start before it may fire
+  field cooldown: f32 (>= 0) = 0.0 — days from its last firing before it may fire again
+  field when: shape condition = null — holds for it to fire, reading the game's own (`target: game`); with no subject, a form on `self` or `other` reads false, and its `not` true
+  field cue: world_cues ID or entry — the `world_cues` entry it plays at the cue listener's point; the load checks it
+  sample: { "id": "trader", "cost": 10, "cue": "trader_arrives" }
+shape storyteller_phases: A storyteller's phases: on days, then off days, from its start.
+  field on: f32 (> 0) — days its points grow and its events fire
+  field off: f32 (>= 0) — days after each on phase that grow nothing and fire nothing; 0 is always on
+  sample: { "on": 5, "off": 2 }
+shape storyteller_points: How a storyteller's points grow at a check in an on phase: `per_day` × wealth × days × `every` over the calendar's hours a day.
+  field per_day: f32 (>= 0) — points a day at a wealth and a days of 1
+  field wealth: shape storyteller_wealth = null — a factor from one of the game's counters; 1 when left out
+  field days: curves ID or entry = null — a factor at the days since its start; 1 when left out
+  sample: { "per_day": 12 }
+shape storyteller_wealth: A storyteller's wealth: a curve at one of the game's own counters.
+  field counter: text — a counter of the game's own (`target: game`), 0 while never set
+  field curve: curves ID or entry — the factor at the counter's count
+  sample: { "counter": "wealth", "curve": [[0, 0.5], [100, 1.5]] }
 shape strafe_contributor: `strafe`: interest along the tangent about the target that a draw by the holder's key picks each `switch` seconds.
   field of: shape target — what it aims at: the source, the nearest by tags within a range, or a point
   field switch: f32 (> 0) = 2.0 — seconds between draws
@@ -1935,6 +1963,7 @@ kind schedules: A `schedule` by ID: a resident's day as blocks of places and act
 kind shops: A `shop`: its stock, scaled prices, what it buys and the share of its price a sale pays.
 kind speakers: A `speaker`: the name a conversation shows, its portraits by mood and its reveal pace.
 kind stats: An object of `stat_bounds` by stat name: each declares a game stat, its clamp and, for a dynamic stat, how it moves a world hour.
+kind storytellers: A `storytellers` entry: events paced by points that grow with the game's wealth and the days in on phases, one drawn at a check (redo 8.9's second part).
 kind tags: A JSON array of tag names; each declares itself and its dotted ancestors.
 kind weather: A `weather` entry: a period and states a season's periods draw from (redo 8.9).
 kind world_cues: A list of `cue_action` a game plays by name at a point, with no subject: `prefab`, `roll`, `burst`, `sound`, `shake`, a `label` with a font, and a `counter` or `flag` with `target: game`.

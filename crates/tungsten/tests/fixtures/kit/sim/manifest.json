@@ -28,6 +28,12 @@
     "item_bases": {
       "log": { "path": "data/item_bases/log.json" },
       "bread": { "path": "data/item_bases/bread.json" }
+    },
+    "storytellers": { "steady": { "path": "data/storytellers/steady.json" } },
+    "world_cues": {
+      "trader_arrives": { "path": "data/world_cues/trader_arrives.json" },
+      "cold_snap": { "path": "data/world_cues/cold_snap.json" },
+      "alarm": { "path": "data/world_cues/alarm.json" }
     }
   },
   "prefabs": {

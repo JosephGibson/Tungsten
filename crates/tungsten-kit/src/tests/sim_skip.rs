@@ -281,3 +281,61 @@ fn an_unwatched_occupant_of_a_watched_holders_space_ends_where_a_live_run_does()
     );
     let _ = Value::Null;
 }
+
+#[test]
+fn a_firing_check_ends_a_skip_at_its_time() {
+    use crate::foundation::explain::KitExplain;
+    use crate::sim::{Storyteller, StorytellerEntry, StorytellerPlugin, start_storyteller};
+    let (mut world, mut schedule) = rig();
+    StorytellerPlugin.build(&mut schedule, &mut world);
+    schedule.resolve().unwrap();
+    world.insert_resource(KitExplain::new());
+    // A point an hour: a raid costing 3 fires at 3:00 and at 6:00.
+    let raids: StorytellerEntry = serde_json::from_value(json!({
+        "every": 1, "points": { "per_day": 24 },
+        "events": [{ "id": "raid", "cost": 3, "cue": "alarm" }]
+    }))
+    .unwrap();
+    world.resource_mut::<DataRegistry>().insert("raids", raids);
+    let sleeper = holder(&mut world, &[("rest", 0.5), ("rest_rate", 0.1)]);
+    let eater = holder(&mut world, &[("food", 1.0), ("food_rate", -0.1)]);
+    step(&mut world, &mut schedule);
+    assert!(start_storyteller(&mut world, "raids", 9));
+    let done = skip(&mut world, 12 * HOUR, &[sleeper]).unwrap();
+    assert_eq!(
+        done,
+        Skipped {
+            reached: 3 * HOUR,
+            reason: SkipReason::Story
+        }
+    );
+    assert_eq!(now(&world), 3 * HOUR);
+    // The checks at 1:00 and 2:00 passed inside it; every holder stands
+    // at 3:00, and the raid's cue waits for live play.
+    let teller = world.resource::<Storyteller>();
+    assert_eq!(teller.checks(), 3);
+    let fired: Vec<(u64, &str)> = teller.log().map(|f| (f.at(), f.event())).collect();
+    assert_eq!(fired, [(3 * HOUR, "raid")]);
+    assert!((value(&world, eater, "food") - 0.7).abs() < 1e-6);
+    let cues: Vec<&str> = world
+        .resource::<EventQueue<crate::WorldCue>>()
+        .iter()
+        .map(|cue| cue.name.as_str())
+        .collect();
+    assert_eq!(cues, ["alarm"]);
+    let record = crate::sim::explain_skip(&world).unwrap();
+    assert!(
+        record
+            .to_string()
+            .contains("ended at a storyteller's firing"),
+        "{record}"
+    );
+    // The watched wake at 5:00 comes first, then the raid at 6:00.
+    let done = skip(&mut world, 12 * HOUR, &[sleeper]).unwrap();
+    assert_eq!(
+        (done.reached, done.reason),
+        (5 * HOUR, SkipReason::Wake(sleeper))
+    );
+    let done = skip(&mut world, 12 * HOUR, &[sleeper]).unwrap();
+    assert_eq!((done.reached, done.reason), (6 * HOUR, SkipReason::Story));
+}

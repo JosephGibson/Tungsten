@@ -8,17 +8,22 @@
 //! them; a hunger break mid-walk drops the log at its feet. Food that
 //! spoils (§2.5): bread fresh, stale and bad gives three outcomes.
 //! Construction (§2.6): a hauler hauls two logs to a wall's blueprint and
-//! builds it, and a walker sent through its cell walks round the wall.
+//! builds it, and a walker sent through its cell walks round the wall. A
+//! storyteller (§2.7): 60 world days replay their log from the seed across
+//! a save at day 30.
 
 use glam::Vec2;
 use tungsten_core::physics::Position;
 use tungsten_core::{Entity, TilemapRegistry};
 
-use super::{DTS, body_at, frames_for, point_of, recipe, spawn};
-use crate::kit::sim::{Hauling, Priority, SimClock, SimState, set_priority, skip};
+use super::{DTS, body_at, frames_for, point_of, recipe, spawn, tagged};
+use crate::kit::sim::{
+    Hauling, Priority, SimClock, SimState, SkipReason, Storyteller, set_priority, skip,
+    start_storyteller,
+};
 use crate::kit::{
-    Effects, GroundItem, Intent, Inventory, KitPlugins, Mind, NavGoal, Navigator, Stats, Tags,
-    TopDownMover, freshness, give, reservation_of, rethink, use_item,
+    Counters, Effects, GroundItem, Intent, Inventory, KitPlugins, Mind, NavGoal, Navigator, Stats,
+    Tags, TopDownMover, freshness, give, reservation_of, rethink, use_item,
 };
 use crate::testing::Harness;
 
@@ -484,5 +489,93 @@ fn a_colonist_builds_a_hauled_wall() {
         }
         assert!(arrived, "dt {dt}: at {}", body_at(&harness, walker));
         assert!(widest >= 8.0, "dt {dt}: round it, {widest} px off its line");
+    }
+}
+
+/// A spawn's context when a save restores it.
+#[derive(Debug, Clone, Copy)]
+struct Restored;
+
+/// The storyteller's log: each firing's world hours since its start, and
+/// its event.
+fn story(harness: &Harness) -> Vec<(u64, String)> {
+    let teller = harness.world().resource::<Storyteller>();
+    teller
+        .log()
+        .map(|firing| {
+            (
+                (firing.at() - teller.start()) / HOUR,
+                firing.event().to_owned(),
+            )
+        })
+        .collect()
+}
+
+/// The game's own count of `name`.
+fn game_count(harness: &Harness, name: &str) -> i64 {
+    harness.world().resource::<Counters>().get(name)
+}
+
+/// World time to `until` by the game's skip, a step after each firing so
+/// its cue plays.
+fn skip_to(harness: &mut Harness, until: u64) {
+    while sim_now(harness) < until {
+        let done = crate::sim::skip(harness.world_mut(), until, &[]).unwrap();
+        if done.reason == SkipReason::Story {
+            harness.step(1);
+        }
+    }
+}
+
+/// §2.7's recipe: the colony's `steady` storyteller at wealth 50 runs 60
+/// world days by skips, each trader's cue laying a log pile; a save at day
+/// 30, loaded into a fresh colony, runs on to the same log and counts. A
+/// world cue's spawns have no source, so the save keeps no pile.
+#[test]
+fn sixty_days_replay_from_the_seed() {
+    use tungsten_core::save::{capture_world, restore_world};
+
+    const DAY: u64 = 24 * HOUR;
+    let counts = |harness: &Harness| {
+        ["traders", "cold_snaps", "alarms"].map(|name| game_count(harness, name))
+    };
+    for dt in DTS {
+        let mut kept = recipe(GENRE, KitPlugins::set(), dt);
+        kept.step(1);
+        kept.world_mut()
+            .resource_mut::<Counters>()
+            .set("wealth", 50);
+        assert!(start_storyteller(kept.world_mut(), "steady", 2026));
+        let start = kept.world().resource::<Storyteller>().start();
+        skip_to(&mut kept, start + 30 * DAY);
+        let saved = capture_world(kept.world()).unwrap();
+        let at_save = (story(&kept), counts(&kept));
+        skip_to(&mut kept, start + 60 * DAY);
+        let whole = (story(&kept), counts(&kept));
+        let mut loaded = recipe(GENRE, KitPlugins::set(), dt);
+        restore_world(loaded.world_mut(), &saved, &(Restored,)).unwrap();
+        assert_eq!((story(&loaded), counts(&loaded)), at_save, "dt {dt}");
+        skip_to(&mut loaded, start + 60 * DAY);
+        assert_eq!((story(&loaded), counts(&loaded)), whole, "dt {dt}");
+        let fired = |id: &str| whole.0.iter().filter(|(_, event)| event == id).count();
+        assert_eq!(
+            (at_save.0.len(), whole.0.len()),
+            (16, 33),
+            "dt {dt}: {:?}",
+            whole.0
+        );
+        assert_eq!(
+            [fired("trader"), fired("cold_snap"), fired("alarm")],
+            [18, 7, 8],
+            "dt {dt}"
+        );
+        assert_eq!(whole.1, [18, 7, 8], "dt {dt}: each firing's cue played");
+        assert_eq!(
+            tagged(&kept, "log_pile").len(),
+            18,
+            "dt {dt}: a pile a trader"
+        );
+        // The first trader at day 1, its `after`.
+        assert_eq!(whole.0[0], (24, "trader".to_owned()), "dt {dt}");
     }
 }

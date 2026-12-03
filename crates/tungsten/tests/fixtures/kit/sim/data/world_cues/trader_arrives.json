@@ -1,0 +1,4 @@
+[
+  { "prefab": "log_pile" },
+  { "counter": { "name": "traders", "add": 1, "target": "game" } }
+]

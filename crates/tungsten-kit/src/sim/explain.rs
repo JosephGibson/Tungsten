@@ -312,6 +312,7 @@ impl fmt::Display for SkipRecord {
         let why = match self.reason {
             crate::sim::skip::SkipReason::Until => "its time".to_owned(),
             crate::sim::skip::SkipReason::Wake(entity) => format!("{entity:?}'s wake"),
+            crate::sim::skip::SkipReason::Story => "a storyteller's firing".to_owned(),
         };
         writeln!(
             f,

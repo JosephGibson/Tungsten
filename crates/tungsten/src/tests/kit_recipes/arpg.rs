@@ -18,7 +18,8 @@
 //! 8.14's second plan: six brawlers on a champion's two melee tokens, two
 //! striking at a time while the rest menace in a ring; a warden turning on
 //! its top threat, of two champions the one that dealt it more, then a
-//! goader that taunts.
+//! goader that taunts. 8.9's living world: a warlord storyteller paces
+//! packs by the player's kill counter.
 
 use glam::Vec2;
 use tungsten_core::Entity;
@@ -1036,6 +1037,73 @@ fn the_warden_turns_on_its_top_threat() {
             object(&harness),
             Some(goader),
             "dt {dt}: it turns on the goader"
+        );
+    }
+}
+
+/// §2.7's recipe: the `warlord` storyteller paces packs by the player's kill
+/// counter. Twelve world hours at no kills and at 40, a check each quarter
+/// hour: a pack costs 4 points, a quarter of a point a check at no kills
+/// and a point at 40, and `lull`, free, comes every three hours between.
+/// Each pack's cue spawns a brute.
+#[test]
+fn a_warlord_paces_packs_by_kills() {
+    use super::tagged;
+    use crate::kit::Counters;
+    use crate::kit::sim::{SimClock, SkipReason, Storyteller, start_storyteller};
+
+    const QUARTER: u64 = 900_000;
+    let run = |dt: f32, kills: i64| {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        harness.step(1);
+        harness
+            .world_mut()
+            .resource_mut::<Counters>()
+            .set("kills", kills);
+        assert!(start_storyteller(harness.world_mut(), "warlord", 9));
+        let start = harness.world().resource::<Storyteller>().start();
+        let until = start + 48 * QUARTER;
+        while harness.world().resource::<SimClock>().now() < until {
+            let done = crate::sim::skip(harness.world_mut(), until, &[]).unwrap();
+            if done.reason == SkipReason::Story {
+                harness.step(1);
+            }
+        }
+        let world = harness.world();
+        // Each event's firings, in quarter hours since the start.
+        let fired = |id: &str| -> Vec<u64> {
+            world
+                .resource::<Storyteller>()
+                .log()
+                .filter(|firing| firing.event() == id)
+                .map(|firing| (firing.at() - start) / QUARTER)
+                .collect()
+        };
+        let counters = world.resource::<Counters>();
+        let packs = counters.get("packs");
+        assert_eq!(
+            i64::try_from(tagged(&harness, "brute").len()).unwrap(),
+            packs,
+            "dt {dt}, kills {kills}: a brute a pack"
+        );
+        (fired("pack"), fired("lull"), [packs, counters.get("lulls")])
+    };
+    for dt in DTS {
+        let calm = run(dt, 0);
+        assert_eq!(
+            calm,
+            (vec![16, 32, 48], vec![1, 13, 25, 37], [3, 4]),
+            "dt {dt}"
+        );
+        let bloody = run(dt, 40);
+        assert_eq!(
+            bloody,
+            (
+                (1..=12).map(|n| 4 * n).collect(),
+                vec![1, 13, 25, 37],
+                [12, 4]
+            ),
+            "dt {dt}"
         );
     }
 }

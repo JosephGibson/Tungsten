@@ -129,6 +129,19 @@
       "warden": {
         "path": "data/minds/warden.json"
       }
+    },
+    "storytellers": {
+      "warlord": {
+        "path": "data/storytellers/warlord.json"
+      }
+    },
+    "world_cues": {
+      "pack_comes": {
+        "path": "data/world_cues/pack_comes.json"
+      },
+      "lull": {
+        "path": "data/world_cues/lull.json"
+      }
     }
   },
   "animations": {
