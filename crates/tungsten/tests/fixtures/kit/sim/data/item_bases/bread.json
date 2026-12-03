@@ -1,0 +1,21 @@
+{
+  "name": "Bread",
+  "icon": "log",
+  "tags": ["item.bread", "food.bread"],
+  "stack": 5,
+  "use": [
+    { "effect": { "id": { "duration": 0, "restore": { "stat": "food", "amount": 0.8, "max": "food_max" } } } }
+  ],
+  "spoils": {
+    "hours": 72,
+    "stages": [
+      {
+        "below": 0.5,
+        "use": [
+          { "effect": { "id": { "duration": 0, "restore": { "stat": "food", "amount": 0.3, "max": "food_max" } } } }
+        ]
+      },
+      { "below": 0.2, "use": [{ "effect": "queasy" }] }
+    ]
+  }
+}

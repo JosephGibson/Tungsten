@@ -26,6 +26,7 @@
 //! 8.1's third plan's cutscene: the keeper's turn, started from its zone,
 //! played through and skipped on Cancel to the same end. 8.14's second
 //! plan: gossips who find each other on the neighbour index and meet.
+//! 8.9's second part: a pilgrim's ration goes stale on a week's road.
 
 use glam::Vec2;
 use tungsten_core::RigidBody;
@@ -35,14 +36,14 @@ use super::{
     DTS, body_at, drawn_at, frames_for, point_of, recipe, register_sprite, spawn, tagged, teleport,
     traced_steps,
 };
-use crate::kit::sim::{Body, SimClock, SimState, space_of};
+use crate::kit::sim::{Body, SimClock, SimState, skip, space_of};
 use crate::kit::{
     Abilities, Barks, Conversation, Cooldown, Counters, Dialogue, EffectInstance, Effects, Flags,
     Health, Hit, Interactor, Inventory, Item, ItemBase, ItemPlace, KitPlugins, KitRng, Level,
     RolledAffix, Source, Speaker, Stats, Tags, TopDownMover, built, count_of, damage, give,
     move_item, reservation_of, reserve, reserved, use_item, use_item_at,
 };
-use crate::kit::{KitExplain, Line, Mind, Modifier, Navigator, TagFilter};
+use crate::kit::{KitExplain, Line, Mind, Modifier, Navigator, TagFilter, freshness};
 use crate::testing::Harness;
 
 const GENRE: &str = "rpg";
@@ -2694,5 +2695,52 @@ fn a_seen_theft_turns_the_constable() {
             -15,
             "dt {dt}: told once"
         );
+    }
+}
+
+/// A ration on the road (redo 8.9's second part, §2.5): fresh, it restores
+/// 0.6 of a pilgrim's food; a week's walk on, 168 of its 240 hours gone,
+/// its freshness 0.3 lies under its stage's 0.5 and the stale list
+/// restores 0.25.
+#[test]
+fn a_ration_goes_stale_on_the_road() {
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        harness.step(1);
+        let pilgrim = spawn(&mut harness, "pilgrim", [-64.0, 48.0]);
+        {
+            let world = harness.world_mut();
+            let stats = world.get_mut::<Stats>(pilgrim).unwrap();
+            stats.set_base("food", 0.2);
+            // The cap a ration's restore reads, its game's to set.
+            stats.set_base("food_max", 1.0);
+            assert_eq!(give(world, pilgrim, "ration", 2), 2, "dt {dt}");
+        }
+        harness.step(1);
+        let before = sim_value(&harness, pilgrim, "food");
+        assert!(use_item(harness.world_mut(), pilgrim, 0), "dt {dt}");
+        // The use queues its effect; the step applies it, a world minute or
+        // two of hunger beside it.
+        harness.step(1);
+        let fresh = sim_value(&harness, pilgrim, "food") - before;
+        assert!((fresh - 0.6).abs() < 0.005, "dt {dt}: fresh {fresh}");
+        let week = sim_now(&harness) + 7 * 24 * HOUR;
+        skip(harness.world_mut(), week, &[]).unwrap();
+        let ration = harness
+            .world()
+            .get::<Inventory>(pilgrim)
+            .unwrap()
+            .cell(0)
+            .unwrap()
+            .clone();
+        let left = freshness(harness.world(), &ration).unwrap();
+        assert!((left - 0.3).abs() < 0.01, "dt {dt}: {left}");
+        let before = sim_value(&harness, pilgrim, "food");
+        assert_eq!(before, 0.0, "dt {dt}: a week's walk empties it");
+        assert!(use_item(harness.world_mut(), pilgrim, 0), "dt {dt}");
+        harness.step(1);
+        let stale = sim_value(&harness, pilgrim, "food") - before;
+        assert!((stale - 0.25).abs() < 0.005, "dt {dt}: stale {stale}");
+        assert_eq!(count_of(harness.world(), pilgrim, "ration"), 0, "dt {dt}");
     }
 }

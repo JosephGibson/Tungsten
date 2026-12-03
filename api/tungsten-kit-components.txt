@@ -1227,13 +1227,14 @@ shape item: An item instance: its base, level, rarity, seed, rolled affixes, nam
   field affixes: list of shape rolled_affix = [] — at most 12, no group twice; the load checks each against its affix
   field name: list of text = [] — at most 4 words shown in place of its base's name
   field count: u32 (>= 1, <= 9999) = 1 — how many it stands for, within its base's stack
+  field made: u32 = 0 — the world minute plus one it was made, 0 for never; a spoiling base's item is stamped at its first uid or landing
   sample: { "base": "ashwood_wand" }
 shape item_action: Some of a base given to, or taken from, the subject's or the other's bag.
   field item: text — the `item_bases` entry; the load checks it
   field count: u32 (>= 1, <= 9999) = 1 — how many: a give stacks then fills empty cells, a take counts from the bag's cells in order, never a worn one
   field target: one of self | other = "self" — the subject's bag or the other entity's
   sample: { "item": "oil_flask" }
-shape item_base: An `item_bases` entry: its name, icon, slot, stack, price, requirement, grants, implicit lines, weapon block, use and drop.
+shape item_base: An `item_bases` entry: its name, icon, slot, stack, price, requirement, grants, implicit lines, weapon block, use, spoiling and drop.
   field name: text — shown for an item with no words of its own; 1 to 200 characters
   field icon: text — a manifest sprite ID; the load checks it
   field text: text = null — a line under its name; 1 to 200 characters
@@ -1247,6 +1248,7 @@ shape item_base: An `item_bases` entry: its name, icon, slot, stack, price, requ
   field weapon: shape weapon_block = null — its block, which local lines fold into; read by no attack yet
   field use: list of shape cue_action = [] — at most 16 actions run at a use, a story list on whoever it is used on, with no other; no `ability`, `loop`, `stop`, `label` or `target: other`
   field consume: bool = null — whether a use spends one; true when it has a `use`
+  field spoils: shape spoils = null — how its items spoil by world time; none: they never do
   field ground: prefab ID = null — the prefab a drop of it spawns, carrying `ground_item` and `pickup`; none: it drops nothing
   sample: { "name": "Oil flask", "icon": "flask" }
 shape item_condition: How many of a base the target holds, bag and worn, within inclusive bounds; with none, at least 1.
@@ -1689,6 +1691,14 @@ shape speaker: Who speaks: a `speakers` entry.
   field portrait: a sprite ID, or { mood: sprite ID } = null — the sprite a line in each mood shows, `neutral` for a line naming none; the load checks each
   field pace: f32 (> 0) = 40.0 — characters a second a box reveals its lines at
   sample: { "name": "Old Tamsin" }
+shape spoil_stage: A spoil stage: the use list that runs in place of its base's while an item's freshness lies under `below`, the lowest such stage winning.
+  field below: f32 (> 0, <= 1) — the freshness it runs under
+  field use: list of shape cue_action — 1 to 16 actions, checked as the base's `use`
+  sample: { "below": 0.5, "use": [{ "effect": "stale" }] }
+shape spoils: A base's spoiling: the world hours its items take to spoil whole, and the use lists that run as they do.
+  field hours: f32 (> 0) — world hours from made to spoiled, freshness falling from 1 to 0 in closed form
+  field stages: list of shape spoil_stage = [] — at most 4, each `below` lower than the last; a base with stages has a `use`
+  sample: { "hours": 72 }
 shape squad_morale: A squad's morale: `1 − loss × losses`; strictly under `below` it breaks once, `effect` applied to each living member and each made to choose again.
   field loss: f32 (>= 0, <= 1) — what each member that dies takes from it
   field below: f32 (>= 0, <= 1) — the line strictly under which it breaks

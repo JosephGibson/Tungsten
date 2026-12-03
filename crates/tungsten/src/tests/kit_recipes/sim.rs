@@ -5,14 +5,18 @@
 //! meal goes to the first in save order and the second chooses elsewhere;
 //! a `hungry` band's `choose` breaks a worker's work. Hauling (§2.4): a
 //! hauler stocks the yard with logs, a cell each; `Never` on `haul` leaves
-//! them; a hunger break mid-walk drops the log at its feet.
+//! them; a hunger break mid-walk drops the log at its feet. Food that
+//! spoils (§2.5): bread fresh, stale and bad gives three outcomes.
 
 use glam::Vec2;
 use tungsten_core::Entity;
 
 use super::{DTS, body_at, frames_for, point_of, recipe, spawn};
-use crate::kit::sim::{Hauling, Priority, SimClock, SimState, set_priority};
-use crate::kit::{Effects, GroundItem, KitPlugins, Mind, Stats, Tags, reservation_of, rethink};
+use crate::kit::sim::{Hauling, Priority, SimClock, SimState, set_priority, skip};
+use crate::kit::{
+    Effects, GroundItem, Inventory, KitPlugins, Mind, Stats, Tags, freshness, give, reservation_of,
+    rethink, use_item,
+};
 use crate::testing::Harness;
 
 const GENRE: &str = "sim";
@@ -349,5 +353,65 @@ fn a_hunger_break_drops_the_log_at_its_feet() {
             "dt {dt}: at its feet, short of the yard"
         );
         assert!(at.x < 200.0, "dt {dt}: {at}");
+    }
+}
+
+/// `value` to two places.
+fn hundredths(value: f64) -> f64 {
+    (value * 100.0).round() / 100.0
+}
+
+/// Bread at three ages (§2.5), each eater's given at once and eaten later:
+/// fresh, it restores 0.8 of its eater's food; 40 world hours on, stale
+/// under its 0.5 stage, 0.3; 60 hours on, bad under 0.2, the lowest stage,
+/// nothing, and its eater turns queasy.
+#[test]
+fn bread_is_fresh_stale_then_bad() {
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        harness.step(1);
+        // Haulers' needs hold still: food at 0.2, rate 0.
+        let eaters = [0.0, 40.0, 80.0].map(|x| {
+            let eater = spawn(&mut harness, "hauler", [x, 200.0]);
+            let world = harness.world_mut();
+            world.insert(eater, Inventory::new(1));
+            let stats = world.get_mut::<Stats>(eater).unwrap();
+            stats.set_base("food", 0.2);
+            // The cap the bread's restore reads, its game's to set.
+            stats.set_base("food_max", 1.0);
+            assert_eq!(give(world, eater, "bread", 1), 1, "dt {dt}");
+            eater
+        });
+        harness.step(1);
+        let start = sim_now(&harness);
+        let mut outcomes = Vec::new();
+        for (eater, hours) in eaters.into_iter().zip([0, 40, 60]) {
+            if hours > 0 {
+                skip(harness.world_mut(), start + hours * HOUR, &[]).unwrap();
+            }
+            let bread = harness
+                .world()
+                .get::<Inventory>(eater)
+                .unwrap()
+                .cell(0)
+                .unwrap()
+                .clone();
+            let fresh = freshness(harness.world(), &bread).unwrap();
+            let before = sim_value(&harness, eater, "food");
+            assert!(use_item(harness.world_mut(), eater, 0), "dt {dt}");
+            // The use queues its effect; the step applies it.
+            harness.step(1);
+            let gained = sim_value(&harness, eater, "food") - before;
+            outcomes.push((
+                hundredths(f64::from(fresh)),
+                hundredths(gained),
+                has_tag(&harness, eater, "status.queasy"),
+            ));
+        }
+        assert_eq!(
+            outcomes,
+            [(1.0, 0.8, false), (0.44, 0.3, false), (0.17, 0.0, true)],
+            "dt {dt}"
+        );
     }
 }

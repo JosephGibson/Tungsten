@@ -10,7 +10,8 @@
     "effects": {
       "eating": { "path": "data/effects/eating.json" },
       "sleeping": { "path": "data/effects/sleeping.json" },
-      "working": { "path": "data/effects/working.json" }
+      "working": { "path": "data/effects/working.json" },
+      "queasy": { "path": "data/effects/queasy.json" }
     },
     "behaviours": {
       "eat": { "path": "data/behaviours/eat.json" },
@@ -20,7 +21,10 @@
     },
     "minds": { "colonist": { "path": "data/minds/colonist.json" } },
     "schedules": { "colonist": { "path": "data/schedules/colonist.json" } },
-    "item_bases": { "log": { "path": "data/item_bases/log.json" } }
+    "item_bases": {
+      "log": { "path": "data/item_bases/log.json" },
+      "bread": { "path": "data/item_bases/bread.json" }
+    }
   },
   "prefabs": {
     "colonist": { "path": "prefabs/colonist.json" },

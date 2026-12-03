@@ -10005,6 +10005,7 @@ pub fn tungsten_kit::Item::affixes(&self) -> &[tungsten_kit::RolledAffix]
 pub fn tungsten_kit::Item::base(&self) -> &str
 pub fn tungsten_kit::Item::count(&self) -> u32
 pub fn tungsten_kit::Item::level(&self) -> u32
+pub fn tungsten_kit::Item::made(&self) -> u32
 pub fn tungsten_kit::Item::name_words(&self) -> impl core::iter::traits::iterator::Iterator<Item = &str>
 pub fn tungsten_kit::Item::new(impl core::convert::Into<alloc::string::String>) -> Self
 pub fn tungsten_kit::Item::rarity(&self) -> &str
@@ -10014,6 +10015,7 @@ pub fn tungsten_kit::Item::uid(&self) -> u32
 pub fn tungsten_kit::Item::with_affix(self, tungsten_kit::RolledAffix) -> Self
 pub fn tungsten_kit::Item::with_count(self, u32) -> Self
 pub fn tungsten_kit::Item::with_level(self, u32) -> Self
+pub fn tungsten_kit::Item::with_made(self, u32) -> Self
 pub fn tungsten_kit::Item::with_name<S: core::convert::Into<alloc::string::String>>(self, impl core::iter::traits::collect::IntoIterator<Item = S>) -> Self
 pub fn tungsten_kit::Item::with_rarity(self, impl core::convert::Into<alloc::string::String>) -> Self
 pub fn tungsten_kit::Item::with_seed(self, u64) -> Self
@@ -10045,6 +10047,7 @@ pub fn tungsten_kit::ItemBase::name(&self) -> &str
 pub fn tungsten_kit::ItemBase::price(&self) -> u32
 pub fn tungsten_kit::ItemBase::requires(&self) -> core::option::Option<&tungsten_kit::Condition>
 pub fn tungsten_kit::ItemBase::slot(&self) -> core::option::Option<&str>
+pub fn tungsten_kit::ItemBase::spoils(&self) -> core::option::Option<&tungsten_kit::Spoils>
 pub fn tungsten_kit::ItemBase::stack(&self) -> u32
 pub fn tungsten_kit::ItemBase::tags(&self) -> impl core::iter::traits::iterator::Iterator<Item = &str>
 pub fn tungsten_kit::ItemBase::text(&self) -> core::option::Option<&str>
@@ -12708,6 +12711,27 @@ impl core::marker::Unpin for tungsten_kit::SpeedLimitPlugin
 impl core::marker::UnsafeUnpin for tungsten_kit::SpeedLimitPlugin
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::SpeedLimitPlugin
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::SpeedLimitPlugin
+pub struct tungsten_kit::Spoils
+impl tungsten_kit::Spoils
+pub fn tungsten_kit::Spoils::hours(&self) -> f32
+impl core::clone::Clone for tungsten_kit::Spoils
+pub fn tungsten_kit::Spoils::clone(&self) -> tungsten_kit::Spoils
+impl core::cmp::PartialEq for tungsten_kit::Spoils
+pub fn tungsten_kit::Spoils::eq(&self, &tungsten_kit::Spoils) -> bool
+impl core::fmt::Debug for tungsten_kit::Spoils
+pub fn tungsten_kit::Spoils::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tungsten_kit::Spoils
+impl serde_core::ser::Serialize for tungsten_kit::Spoils
+pub fn tungsten_kit::Spoils::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for tungsten_kit::Spoils
+pub fn tungsten_kit::Spoils::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
+impl core::marker::Freeze for tungsten_kit::Spoils
+impl core::marker::Send for tungsten_kit::Spoils
+impl core::marker::Sync for tungsten_kit::Spoils
+impl core::marker::Unpin for tungsten_kit::Spoils
+impl core::marker::UnsafeUnpin for tungsten_kit::Spoils
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::Spoils
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::Spoils
 pub struct tungsten_kit::Squad
 impl tungsten_kit::Squad
 pub fn tungsten_kit::Squad::id(&self) -> &str
@@ -14296,6 +14320,7 @@ pub fn tungsten_kit::explain_steer(&tungsten_core::ecs::world::World, tungsten_c
 pub fn tungsten_kit::face_toward(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, glam::f32::vec2::Vec2) -> bool
 pub fn tungsten_kit::find_path(&mut tungsten_core::ecs::world::World, glam::f32::vec2::Vec2, glam::f32::vec2::Vec2, glam::f32::vec2::Vec2, &tungsten_core::physics::query::SpatialFilter) -> core::option::Option<tungsten_kit::NavPath>
 pub fn tungsten_kit::float_label(&mut tungsten_core::ecs::world::World, &tungsten_kit::LabelStyle, glam::f32::vec2::Vec2, f32)
+pub fn tungsten_kit::freshness(&tungsten_core::ecs::world::World, &tungsten_kit::Item) -> core::option::Option<f32>
 pub fn tungsten_kit::give(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, &str, u32) -> u32
 pub fn tungsten_kit::give_item(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, tungsten_kit::Item) -> core::result::Result<(), tungsten_kit::Item>
 pub fn tungsten_kit::heal(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, f32) -> f32

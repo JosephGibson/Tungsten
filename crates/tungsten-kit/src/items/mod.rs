@@ -17,7 +17,9 @@ use crate::foundation::describe::{
 };
 use crate::foundation::phases::ensure_phases;
 use crate::items::affix::{AFFIXES, Affix, AffixTier, AffixWeight, check_affix};
-use crate::items::base::{ITEM_BASES, ItemBase, ItemLine, RolledValueDef, WeaponBlock, check_base};
+use crate::items::base::{
+    ITEM_BASES, ItemBase, ItemLine, RolledValueDef, SpoilStage, Spoils, WeaponBlock, check_base,
+};
 use crate::items::item::{Item, ItemWarnings, RolledAffix};
 
 /// Registers the `item_bases` and `affixes` data kinds with their checks
@@ -155,6 +157,7 @@ fn item_round_trip(value: serde_json::Value) -> Result<serde_json::Value, String
             .entry("name")
             .or_insert_with(|| serde_json::Value::Array(Vec::new()));
         object.entry("count").or_insert_with(|| 1.into());
+        object.entry("made").or_insert_with(|| 0.into());
     }
     Ok(out)
 }
@@ -175,7 +178,7 @@ fn describe_items(world: &mut World) {
     let shapes = [
         ComponentDescription::new(
             "item_base",
-            "An `item_bases` entry: its name, icon, slot, stack, price, requirement, grants, implicit lines, weapon block, use and drop.",
+            "An `item_bases` entry: its name, icon, slot, stack, price, requirement, grants, implicit lines, weapon block, use, spoiling and drop.",
         )
         .field(FieldDescription::new("name", FieldType::Text, "shown for an item with no words of its own; 1 to 200 characters"))
         .field(FieldDescription::new("icon", FieldType::Text, "a manifest sprite ID; the load checks it"))
@@ -193,6 +196,7 @@ fn describe_items(world: &mut World) {
         .field(FieldDescription::new("weapon", FieldType::Shape("weapon_block"), "its block, which local lines fold into; read by no attack yet").default("null"))
         .field(FieldDescription::new("use", FieldType::List(Box::new(FieldType::Shape("cue_action"))), "at most 16 actions run at a use, a story list on whoever it is used on, with no other; no `ability`, `loop`, `stop`, `label` or `target: other`").default("[]"))
         .field(FieldDescription::new("consume", FieldType::Bool, "whether a use spends one; true when it has a `use`").default("null"))
+        .field(FieldDescription::new("spoils", FieldType::Shape("spoils"), "how its items spoil by world time; none: they never do").default("null"))
         .field(FieldDescription::new("ground", FieldType::Prefab, "the prefab a drop of it spawns, carrying `ground_item` and `pickup`; none: it drops nothing").default("null"))
         .sample(r#"{ "name": "Oil flask", "icon": "flask" }"#)
         .roundtrip(round_trip::<ItemBase>),
@@ -205,6 +209,19 @@ fn describe_items(world: &mut World) {
             )
             .sample(r#"{ "damage": { "damage.fire": [4, 8] }, "use_time": 0.8 }"#)
             .roundtrip(round_trip::<WeaponBlock>),
+        ComponentDescription::new("spoils", "A base's spoiling: the world hours its items take to spoil whole, and the use lists that run as they do.")
+            .field(FieldDescription::new("hours", FieldType::F32 { min: Bound::Exclusive(0.0), max: Bound::Open }, "world hours from made to spoiled, freshness falling from 1 to 0 in closed form"))
+            .field(
+                FieldDescription::new("stages", FieldType::List(Box::new(FieldType::Shape("spoil_stage"))), "at most 4, each `below` lower than the last; a base with stages has a `use`")
+                    .default("[]"),
+            )
+            .sample(r#"{ "hours": 72 }"#)
+            .roundtrip(round_trip::<Spoils>),
+        ComponentDescription::new("spoil_stage", "A spoil stage: the use list that runs in place of its base's while an item's freshness lies under `below`, the lowest such stage winning.")
+            .field(FieldDescription::new("below", FieldType::F32 { min: Bound::Exclusive(0.0), max: Bound::Inclusive(1.0) }, "the freshness it runs under"))
+            .field(FieldDescription::new("use", FieldType::List(Box::new(FieldType::Shape("cue_action"))), "1 to 16 actions, checked as the base's `use`"))
+            .sample(r#"{ "below": 0.5, "use": [{ "effect": "stale" }] }"#)
+            .roundtrip(round_trip::<SpoilStage>),
         item_line_description(),
         ComponentDescription::new("rolled_value", "A number an affix's line reads from its rolled values: the `value`-th times `times`.")
             .field(FieldDescription::new("value", FieldType::U32 { min: Some(0), max: Some(3) }, "which rolled value, 0 the first; every tier rolls it"))
@@ -252,6 +269,10 @@ fn describe_items(world: &mut World) {
             )
             .field(FieldDescription::new("name", FieldType::List(Box::new(FieldType::Text)), "at most 4 words shown in place of its base's name").default("[]"))
             .field(FieldDescription::new("count", FieldType::U32 { min: Some(1), max: Some(9_999) }, "how many it stands for, within its base's stack").default("1"))
+            .field(
+                FieldDescription::new("made", FieldType::U32 { min: None, max: None }, "the world minute plus one it was made, 0 for never; a spoiling base's item is stamped at its first uid or landing")
+                    .default("0"),
+            )
             .sample(r#"{ "base": "ashwood_wand" }"#)
             .roundtrip(item_round_trip),
         ComponentDescription::new("rolled_affix", "One affix of an item: its ID, tier and rolled values.")

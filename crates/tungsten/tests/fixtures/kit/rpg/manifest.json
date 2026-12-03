@@ -326,6 +326,9 @@
       },
       "dining": {
         "path": "data/effects/dining.json"
+      },
+      "stale_ration": {
+        "path": "data/effects/stale_ration.json"
       }
     },
     "cue_rules": {
@@ -366,6 +369,9 @@
       },
       "linen_wrap": {
         "path": "data/item_bases/linen_wrap.json"
+      },
+      "ration": {
+        "path": "data/item_bases/ration.json"
       }
     },
     "affixes": {

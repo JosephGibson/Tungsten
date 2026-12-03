@@ -1,8 +1,9 @@
 //! Item instances (redo 8.1's second plan, PA-12, §4.6 of the ARPG design):
-//! a base with its level, rarity, seed, rolled affixes, name and count;
-//! the load's check of one a prefab holds; and what one builds into, its
-//! name, its block after its local lines and its global lines with their
-//! text.
+//! a base with its level, rarity, seed, rolled affixes, name and count, and
+//! the world time it was made with its freshness (redo 8.9's second part,
+//! §2.5); the load's check of one a prefab holds; and what one builds into,
+//! its name, its block after its local lines and its global lines with
+//! their text.
 
 use std::cell::RefCell;
 use std::collections::BTreeSet;
@@ -13,7 +14,11 @@ use tungsten_core::{DataRegistry, MissingAsset, World};
 
 use crate::foundation::stats::valid_stat;
 use crate::items::affix::{Affix, MAX_LEVEL, MAX_TIERS};
-use crate::items::base::{BuiltLine, ItemBase, LocalTerm, MAX_STACK, MAX_VALUES, WeaponBlock};
+use crate::items::base::{
+    BuiltLine, ItemBase, LocalTerm, MAX_STACK, MAX_VALUES, Spoils, WeaponBlock,
+};
+use crate::sim::clock::calendar_of;
+use crate::sim::{Calendar, SimClock, SimSettings};
 
 /// The most affixes an instance holds.
 const MAX_AFFIXES: usize = 12;
@@ -21,6 +26,10 @@ const MAX_AFFIXES: usize = 12;
 const MAX_WORDS: usize = 4;
 /// The most characters of a name's word.
 const MAX_WORD: usize = 32;
+/// A world minute in world milliseconds.
+const MINUTE_MS: u64 = 60_000;
+/// A world hour in world milliseconds.
+const HOUR_MS: f64 = 3_600_000.0;
 
 /// One rolled affix of an instance: its `affixes` ID, its tier (1 the
 /// lowest) and its rolled values, one a range of the tier.
@@ -116,7 +125,9 @@ impl RolledAffix {
 
 /// An item instance (§4.6 of the ARPG design): its uid (0 until a bag
 /// first takes it), its `item_bases` ID, its level, rarity and seed, its
-/// rolled affixes, the words of its own name and how many it stands for.
+/// rolled affixes, the words of its own name, how many it stands for and
+/// when it was made (`made`, a world minute plus one, 0 for none; redo
+/// 8.9's second part, §2.5), written only when not 0.
 ///
 /// ```json
 /// { "uid": 9137, "base": "ashwood_wand", "level": 42, "rarity": "rare", "seed": "0x9e3779b97f4a7c15",
@@ -154,9 +165,10 @@ pub struct Item {
     affixes: Vec<RolledAffix>,
     name: Vec<String>,
     count: u32,
+    made: u32,
 }
 
-/// An item as data writes it; `count` written past 1.
+/// An item as data writes it; `count` written past 1, `made` past 0.
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ItemFields {
@@ -175,6 +187,8 @@ struct ItemFields {
     name: Vec<String>,
     #[serde(default = "first_level", skip_serializing_if = "is_one")]
     count: u32,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    made: u32,
     /// 8.7's unique form, refused by name.
     #[serde(default, skip_serializing)]
     unique: Option<Value>,
@@ -187,6 +201,11 @@ fn first_level() -> u32 {
 #[allow(clippy::trivially_copy_pass_by_ref)]
 fn is_one(count: &u32) -> bool {
     *count == 1
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn is_zero(made: &u32) -> bool {
+    *made == 0
 }
 
 fn normal() -> String {
@@ -256,6 +275,7 @@ impl TryFrom<ItemFields> for Item {
             affixes: fields.affixes,
             name: fields.name,
             count: fields.count,
+            made: fields.made,
         })
     }
 }
@@ -271,6 +291,7 @@ impl From<Item> for ItemFields {
             affixes: item.affixes,
             name: item.name,
             count: item.count,
+            made: item.made,
             unique: None,
         }
     }
@@ -278,7 +299,7 @@ impl From<Item> for ItemFields {
 
 impl Item {
     /// One of base `base`: level 1, `normal`, seed 0, no affixes, its
-    /// base's name, uid 0.
+    /// base's name, uid 0, made never.
     #[must_use]
     pub fn new(base: impl Into<String>) -> Self {
         Self {
@@ -290,6 +311,7 @@ impl Item {
             affixes: Vec::new(),
             name: Vec::new(),
             count: 1,
+            made: 0,
         }
     }
 
@@ -386,6 +408,14 @@ impl Item {
         self
     }
 
+    /// Made at `made`, a world minute plus one; 0 for never (redo 8.9's
+    /// second part, §2.5).
+    #[must_use]
+    pub fn with_made(mut self, made: u32) -> Self {
+        self.made = made;
+        self
+    }
+
     /// Its uid: 0 until a bag first takes it.
     #[must_use]
     pub fn uid(&self) -> u32 {
@@ -433,8 +463,15 @@ impl Item {
         self.count
     }
 
+    /// When it was made: the world minute plus one, 0 when it never was
+    /// stamped (redo 8.9's second part, §2.5).
+    #[must_use]
+    pub fn made(&self) -> u32 {
+        self.made
+    }
+
     /// Whether it stacks with `other`: the same base, level and rarity, and
-    /// neither has affixes or a name of its own.
+    /// neither has affixes or a name of its own, whenever each was made.
     #[must_use]
     pub fn stacks_with(&self, other: &Item) -> bool {
         self.base == other.base
@@ -453,6 +490,94 @@ impl Item {
     pub(crate) fn set_count(&mut self, count: u32) {
         self.count = count;
     }
+
+    /// Merged with a stack made at `made`: as old as its older part (redo
+    /// 8.9's second part, Q8), a part never stamped counting for none.
+    pub(crate) fn keep_older(&mut self, made: u32) {
+        if self.made == 0 || (made != 0 && made < self.made) {
+            self.made = made;
+        }
+    }
+}
+
+/// The `made` an item takes now (redo 8.9's second part, §2.5): the
+/// [`SimClock`]'s world minute plus one, or, before its first step, as a
+/// scene's items are made, the minute of the calendar's start, where that
+/// step sets it; `None` without a clock.
+fn made_now(world: &World) -> Option<u32> {
+    let clock = world.get_resource::<SimClock>()?;
+    let now = if clock.started() {
+        clock.now()
+    } else {
+        let named = world
+            .get_resource::<SimSettings>()
+            .and_then(|settings| settings.calendar.as_deref());
+        calendar_of(world, named).map_or_else(|| Calendar::default().start_ms(), Calendar::start_ms)
+    };
+    Some(u32::try_from(now / MINUTE_MS).map_or(u32::MAX, |minute| minute.saturating_add(1)))
+}
+
+/// Stamps `item` made now (redo 8.9's second part, §2.5) when its base
+/// spoils, it was never stamped and the World has a clock: when a bag
+/// first takes it, a scene's bag spawns with it or it first lands on the
+/// ground.
+pub(crate) fn stamp(world: &World, item: &mut Item) {
+    if item.made != 0 {
+        return;
+    }
+    let spoils = world
+        .get_resource::<DataRegistry>()
+        .and_then(|data| data.get::<ItemBase>(&item.base))
+        .is_some_and(|base| base.spoils().is_some());
+    if spoils && let Some(made) = made_now(world) {
+        item.made = made;
+    }
+}
+
+/// How fresh `item` is (redo 8.9's second part, §2.5): 1 when it was made,
+/// falling to 0 at its base's `spoils` hours of world time, in closed form,
+/// `max(0, 1 − (now − made) / hours)` by the [`SimClock`], its age read
+/// from the start of the world minute it was made; 1 for an item never
+/// stamped or in a World with no clock; `None` when its base does not
+/// spoil or the data lacks it.
+///
+/// # Examples
+///
+/// ```
+/// use tungsten_core::{DataRegistry, World};
+/// use tungsten_kit::{Item, ItemBase, freshness};
+///
+/// let mut world = World::new();
+/// let mut data = DataRegistry::new();
+/// data.register::<ItemBase>("item_bases");
+/// let bread: ItemBase = serde_json::from_str(
+///     r#"{ "name": "Bread", "icon": "bread", "spoils": { "hours": 72 } }"#,
+/// )
+/// .unwrap();
+/// data.insert("bread", bread);
+/// world.insert_resource(data);
+/// assert_eq!(freshness(&world, &Item::new("bread")), Some(1.0), "never stamped");
+/// assert_eq!(freshness(&world, &Item::new("stone")), None);
+/// ```
+#[must_use]
+pub fn freshness(world: &World, item: &Item) -> Option<f32> {
+    let spoils = world
+        .get_resource::<DataRegistry>()?
+        .get::<ItemBase>(&item.base)?
+        .spoils()?;
+    Some(fresh(world, item, spoils))
+}
+
+/// `item`'s freshness under `spoils`.
+pub(crate) fn fresh(world: &World, item: &Item, spoils: &Spoils) -> f32 {
+    let Some(now) = world.get_resource::<SimClock>().map(SimClock::now) else {
+        return 1.0;
+    };
+    if item.made == 0 {
+        return 1.0;
+    }
+    let age = now as f64 - f64::from(item.made - 1) * MINUTE_MS as f64;
+    (1.0 - age / (f64::from(spoils.hours()) * HOUR_MS)).clamp(0.0, 1.0) as f32
 }
 
 /// The load's check of an item data holds, at `field`: its base and each

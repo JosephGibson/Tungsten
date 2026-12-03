@@ -1,6 +1,7 @@
 //! Item bases (redo 8.1's second plan, PA-12): the `item_bases` kind, the
-//! weapon block a base may carry, and the item lines bases and affixes
-//! share, with the numbers an affix's lines take from its rolled values.
+//! weapon block a base may carry, how it spoils (redo 8.9's second part,
+//! §2.5), and the item lines bases and affixes share, with the numbers an
+//! affix's lines take from its rolled values.
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -26,8 +27,10 @@ pub(crate) const MAX_STACK: u32 = 9_999;
 const MAX_GRANT: usize = 8;
 /// The most implicit lines a base holds, and lines an affix holds.
 pub(crate) const MAX_LINES: usize = 8;
-/// The most actions a base's `use` list holds.
+/// The most actions a base's `use` list holds, and a spoil stage's.
 const MAX_USE: usize = 16;
+/// The most stages a base's `spoils` holds.
+const MAX_STAGES: usize = 4;
 /// The most characters of a line's own text, a base's name or its text.
 const MAX_TEXT: usize = 200;
 /// The most rolled values an affix's tier rolls.
@@ -1021,13 +1024,140 @@ impl WeaponBlock {
     }
 }
 
+/// How a base's items spoil (redo 8.9's second part, §2.5): an item's
+/// freshness falls from 1 when it was made to 0 after `hours` of world
+/// time, in closed form to a world minute ([`freshness`](crate::freshness)); each stage
+/// names the use list that runs in place of the base's while freshness
+/// lies under its `below`, the lowest such stage winning.
+///
+/// ```json
+/// { "hours": 72, "stages": [{ "below": 0.5, "use": [{ "effect": "stale" }] },
+///   { "below": 0.2, "use": [{ "effect": "queasy" }] }] }
+/// ```
+///
+/// The parse holds `hours` above 0, at most 4 stages, each `below` in
+/// `(0, 1]` and lower than the stage before it, and each `use` list to 1
+/// to 16 actions; the load checks each list as the base's `use`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(try_from = "SpoilsFields", into = "SpoilsFields")]
+pub struct Spoils {
+    hours: f32,
+    stages: Vec<SpoilStage>,
+}
+
+/// One stage of a base's [`Spoils`]: the use list under its `below`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(try_from = "SpoilStageFields", into = "SpoilStageFields")]
+pub(crate) struct SpoilStage {
+    below: f32,
+    use_list: Vec<CueAction>,
+}
+
+/// A spoil stage as data writes it.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SpoilStageFields {
+    below: f32,
+    #[serde(rename = "use")]
+    use_list: Vec<CueAction>,
+}
+
+impl TryFrom<SpoilStageFields> for SpoilStage {
+    type Error = String;
+
+    fn try_from(fields: SpoilStageFields) -> Result<Self, Self::Error> {
+        if !(fields.below > 0.0 && fields.below <= 1.0) {
+            return Err(format!("below: in (0, 1] (got {})", fields.below));
+        }
+        if !(1..=MAX_USE).contains(&fields.use_list.len()) {
+            return Err(format!("use: 1 to {MAX_USE} actions"));
+        }
+        Ok(Self {
+            below: fields.below,
+            use_list: fields.use_list,
+        })
+    }
+}
+
+impl From<SpoilStage> for SpoilStageFields {
+    fn from(stage: SpoilStage) -> Self {
+        Self {
+            below: stage.below,
+            use_list: stage.use_list,
+        }
+    }
+}
+
+/// A base's spoiling as data writes it.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SpoilsFields {
+    hours: f32,
+    #[serde(default)]
+    stages: Vec<SpoilStage>,
+}
+
+impl TryFrom<SpoilsFields> for Spoils {
+    type Error = String;
+
+    fn try_from(fields: SpoilsFields) -> Result<Self, Self::Error> {
+        if !(fields.hours.is_finite() && fields.hours > 0.0) {
+            return Err(format!("hours: above 0 (got {})", fields.hours));
+        }
+        if fields.stages.len() > MAX_STAGES {
+            return Err(format!("stages: at most {MAX_STAGES}"));
+        }
+        for (i, pair) in fields.stages.windows(2).enumerate() {
+            if pair[1].below >= pair[0].below {
+                return Err(format!(
+                    "stages.{}.below: lower than the stage before it ({})",
+                    i + 1,
+                    pair[0].below
+                ));
+            }
+        }
+        Ok(Self {
+            hours: fields.hours,
+            stages: fields.stages,
+        })
+    }
+}
+
+impl From<Spoils> for SpoilsFields {
+    fn from(spoils: Spoils) -> Self {
+        Self {
+            hours: spoils.hours,
+            stages: spoils.stages,
+        }
+    }
+}
+
+impl Spoils {
+    /// The world hours its items take to spoil whole.
+    #[must_use]
+    pub fn hours(&self) -> f32 {
+        self.hours
+    }
+
+    /// The use list of the lowest stage `freshness` lies under; `None`
+    /// above every stage, where the base's own runs.
+    pub(crate) fn stage_list(&self, freshness: f32) -> Option<&[CueAction]> {
+        self.stages
+            .iter()
+            .rev()
+            .find(|stage| freshness < stage.below)
+            .map(|stage| stage.use_list.as_slice())
+    }
+}
+
 /// An item base: an `item_bases` entry, one a file. Its name, icon, text
 /// and tags; the slot kind it is worn in (none: never worn); how many
 /// stack in a cell; its price in whole coins; what its wearer must meet
 /// (`requires`, a condition on the wearer); the tags it grants and the
 /// implicit lines it gives while worn; its weapon block; what using it
 /// does (`use`, a story list run at the use) and whether a use spends one;
-/// and the prefab a drop of it spawns (`ground`).
+/// how its items spoil ([`Spoils`]); and the prefab a drop of it spawns
+/// (`ground`).
 ///
 /// ```json
 /// { "name": "Ashwood Wand", "icon": "wand", "tags": ["item.wand"], "slot": "main_hand",
@@ -1036,10 +1166,11 @@ impl WeaponBlock {
 /// ```
 ///
 /// The parse refuses a stack past 1 beside a slot or a block, a local line
-/// on a base with no block, a rolled value in an implicit line and a
-/// `requires` that reads `other`; the load checks the icon, tags, stats,
-/// damage types, the condition, the `use` list (no `target: other`) and
-/// the `ground` prefab, which must carry `ground_item` and `pickup`.
+/// on a base with no block, a rolled value in an implicit line, a
+/// `requires` that reads `other` and spoil stages on a base with no `use`;
+/// the load checks the icon, tags, stats, damage types, the condition, the
+/// `use` list and each spoil stage's (no `target: other`) and the `ground`
+/// prefab, which must carry `ground_item` and `pickup`.
 ///
 /// # Examples
 ///
@@ -1069,6 +1200,7 @@ pub struct ItemBase {
     weapon: Option<WeaponBlock>,
     use_list: Vec<CueAction>,
     consume: Option<bool>,
+    spoils: Option<Spoils>,
     ground: Option<String>,
 }
 
@@ -1100,6 +1232,8 @@ struct ItemBaseFields {
     use_list: Vec<CueAction>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     consume: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    spoils: Option<Spoils>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     ground: Option<String>,
 }
@@ -1165,6 +1299,14 @@ impl TryFrom<ItemBaseFields> for ItemBase {
         if fields.use_list.len() > MAX_USE {
             return Err(format!("use: at most {MAX_USE} actions"));
         }
+        if fields.use_list.is_empty()
+            && fields
+                .spoils
+                .as_ref()
+                .is_some_and(|spoils| !spoils.stages.is_empty())
+        {
+            return Err("spoils.stages: a base with no `use` runs none".into());
+        }
         Ok(Self {
             name: fields.name,
             icon: fields.icon,
@@ -1179,6 +1321,7 @@ impl TryFrom<ItemBaseFields> for ItemBase {
             weapon: fields.weapon,
             use_list: fields.use_list,
             consume: fields.consume,
+            spoils: fields.spoils,
             ground: fields.ground,
         })
     }
@@ -1200,6 +1343,7 @@ impl From<ItemBase> for ItemBaseFields {
             weapon: base.weapon,
             use_list: base.use_list,
             consume: base.consume,
+            spoils: base.spoils,
             ground: base.ground,
         }
     }
@@ -1277,6 +1421,12 @@ impl ItemBase {
         self.consume.unwrap_or(self.usable())
     }
 
+    /// How its items spoil, when they do.
+    #[must_use]
+    pub fn spoils(&self) -> Option<&Spoils> {
+        self.spoils.as_ref()
+    }
+
     /// The prefab a drop of it spawns, when it has one.
     #[must_use]
     pub fn ground(&self) -> Option<&str> {
@@ -1296,8 +1446,9 @@ impl ItemBase {
 
 /// The `item_bases` kind's check: the icon a manifest sprite, the tags and
 /// grants declared, the condition's names, each implicit line's names, the
-/// block's damage types, the `use` list as a story list with no other, and
-/// the `ground` prefab carrying `ground_item` and `pickup`.
+/// block's damage types, the `use` list and each spoil stage's as a story
+/// list with no other, and the `ground` prefab carrying `ground_item` and
+/// `pickup`.
 pub(crate) fn check_base(base: &ItemBase, world: &World) -> Result<(), MissingAsset> {
     let interned = world
         .get_resource::<AssetRegistry>()
@@ -1321,6 +1472,19 @@ pub(crate) fn check_base(base: &ItemBase, world: &World) -> Result<(), MissingAs
         block.check_in(world, "weapon")?;
     }
     check_list(world, "use", &base.use_list, false)?;
+    for (i, stage) in base
+        .spoils
+        .iter()
+        .flat_map(|spoils| &spoils.stages)
+        .enumerate()
+    {
+        check_list(
+            world,
+            &format!("spoils.stages.{i}.use"),
+            &stage.use_list,
+            false,
+        )?;
+    }
     if let Some(ground) = &base.ground {
         world.check_prefab_id("ground", ground)?;
         let carries = world

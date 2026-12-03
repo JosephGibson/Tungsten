@@ -327,7 +327,9 @@
 //!   on Cancel.
 //! - **Items.** [`ItemBase`], [`Affix`], [`Item`], [`built`] and
 //!   [`ItemsPlugin`]: the `item_bases` and `affixes` kinds and an item
-//!   instance checked at load, built into its name and lines. [`Inventory`],
+//!   instance checked at load, built into its name and lines; [`Spoils`]
+//!   and [`freshness`]: food that spoils by world time, a stage's use list
+//!   running in place of its base's. [`Inventory`],
 //!   [`give`], [`take`], [`move_item`], [`use_item`], [`use_item_on`] and
 //!   [`use_item_at`]: a bag of cells and worn slots, each worn item one
 //!   status apart from every other. [`GroundItem`] and [`drop_item`]: an item lying on a
@@ -504,13 +506,13 @@ pub use intent::volley::Volley;
 pub use intent::weapon::Weapon;
 pub use items::ItemsPlugin;
 pub use items::affix::{Affix, AffixKind, AffixTier, AffixWeight};
-pub use items::base::{BuiltLine, ItemBase, WeaponBlock};
+pub use items::base::{BuiltLine, ItemBase, Spoils, WeaponBlock};
 pub use items::ground::{GROUND_ITEM_LABELS, GROUND_ITEM_TICK, GroundItem, drop_item};
 pub use items::inventory::{
     Inventory, ItemLedger, ItemPlace, ItemRefusal, WornSlot, count_of, give, give_item, inventory,
     move_item, take, use_item, use_item_at, use_item_on,
 };
-pub use items::item::{BuiltItem, Item, RolledAffix, built};
+pub use items::item::{BuiltItem, Item, RolledAffix, built, freshness};
 pub use items::shop::{
     Pays, PriceScale, Shop, ShopClosed, ShopEntry, ShopOpened, ShopRefusal, ShopVisit, ShopsPlugin,
     buy, end_shop, open_shop, price_of, sell, shop_stock, visit,

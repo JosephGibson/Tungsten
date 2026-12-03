@@ -647,3 +647,122 @@ fn a_lines_text_is_its_own_or_reads_its_stat_number_and_scope() {
         "Burns 17% brighter"
     );
 }
+
+#[test]
+fn an_item_is_120_bytes() {
+    // Pinned at 8cd169f1's size: a time stamp lives in its spare bytes.
+    assert_eq!(std::mem::size_of::<Item>(), 120);
+}
+
+/// A started clock at world time `ms`.
+fn clock_at(ms: u64) -> crate::sim::SimClock {
+    serde_json::from_value(json!({ "now": ms, "started": true })).unwrap()
+}
+
+/// A world hour in world milliseconds.
+const HOUR: u64 = 3_600_000;
+
+#[test]
+fn made_round_trips_and_is_not_written_at_0() {
+    let bread = Item::new("bread").with_count(2).with_made(1_441);
+    let written = serde_json::to_value(&bread).unwrap();
+    assert_eq!(written["made"], json!(1_441));
+    assert_eq!(item(written).unwrap(), bread);
+    let never = serde_json::to_value(Item::new("bread")).unwrap();
+    assert!(never.get("made").is_none(), "{never}");
+    assert_eq!(
+        item(json!({ "base": "bread", "made": 0 })).unwrap().made(),
+        0
+    );
+}
+
+#[test]
+fn a_fixture_item_reads_as_before() {
+    // The ARPG design's wand and a stack as a save wrote them before `made`.
+    for value in [
+        json!({ "uid": 9137, "base": "ashwood_wand", "level": 42, "rarity": "rare", "seed": "0x9e3779b97f4a7c15",
+            "affixes": [{ "id": "searing", "tier": 2, "values": [22.0] }], "name": ["Ember", "Coil"] }),
+        json!({ "uid": 4, "base": "oil_flask", "level": 1, "rarity": "normal", "seed": "0x0", "affixes": [], "count": 3 }),
+    ] {
+        let read = item(value.clone()).unwrap();
+        assert_eq!(read.made(), 0);
+        assert_eq!(serde_json::to_value(&read).unwrap(), value);
+    }
+}
+
+#[test]
+fn freshness_falls_in_closed_form_from_made_to_its_hours() {
+    let mut world = World::new();
+    let mut data = DataRegistry::new();
+    data.register::<ItemBase>("item_bases");
+    data.insert(
+        "bread",
+        base(json!({ "name": "Bread", "icon": "bread", "spoils": { "hours": 72 } })).unwrap(),
+    );
+    data.insert(
+        "stone",
+        base(json!({ "name": "Stone", "icon": "stone" })).unwrap(),
+    );
+    world.insert_resource(data);
+    // Made at 06:00, world minute 360.
+    let bread = Item::new("bread").with_made(361);
+    assert_eq!(freshness(&world, &bread), Some(1.0), "no clock, no age");
+    for (hours, fresh) in [
+        (0, 1.0),
+        (18, 0.75),
+        (36, 0.5),
+        (54, 0.25),
+        (72, 0.0),
+        (100, 0.0),
+    ] {
+        world.insert_resource(clock_at((6 + hours) * HOUR));
+        assert_eq!(freshness(&world, &bread), Some(fresh), "{hours} h");
+    }
+    assert_eq!(
+        freshness(&world, &Item::new("bread")),
+        Some(1.0),
+        "never stamped"
+    );
+    assert_eq!(freshness(&world, &Item::new("stone").with_made(361)), None);
+    assert_eq!(freshness(&world, &Item::new("unknown")), None);
+}
+
+#[test]
+fn spoils_hold_their_hours_falling_stages_and_a_use() {
+    let eat = json!([{ "counter": { "name": "ate", "add": 1 } }]);
+    let bread = |spoils: Value| {
+        base(json!({ "name": "Bread", "icon": "bread", "use": eat.clone(), "spoils": spoils }))
+    };
+    let stage = |below: f32| json!({ "below": below, "use": eat.clone() });
+    let fine = bread(json!({ "hours": 72, "stages": [stage(0.5), stage(0.2)] })).unwrap();
+    assert_eq!(fine.spoils().unwrap().hours(), 72.0);
+    for (spoils, why) in [
+        (json!({ "hours": 0 }), "hours"),
+        (json!({ "hours": -1 }), "hours"),
+        (json!({ "hours": 72, "stages": [stage(0.0)] }), "below"),
+        (json!({ "hours": 72, "stages": [stage(1.5)] }), "below"),
+        (
+            json!({ "hours": 72, "stages": [stage(0.2), stage(0.5)] }),
+            "lower than the stage before it",
+        ),
+        (
+            json!({ "hours": 72, "stages": [stage(0.5), stage(0.5)] }),
+            "lower than the stage before it",
+        ),
+        (
+            json!({ "hours": 72, "stages": [{ "below": 0.5, "use": [] }] }),
+            "use",
+        ),
+        (
+            json!({ "hours": 72, "stages": [stage(0.9), stage(0.7), stage(0.5), stage(0.3), stage(0.1)] }),
+            "at most 4",
+        ),
+    ] {
+        let error = bread(spoils.clone()).unwrap_err();
+        assert!(error.contains(why), "{spoils}: {error}");
+    }
+    let unused = base(json!({ "name": "Bread", "icon": "bread", "spoils": { "hours": 72, "stages": [stage(0.5)] } }))
+        .unwrap_err();
+    assert!(unused.contains("no `use`"), "{unused}");
+    assert!(base(json!({ "name": "Bread", "icon": "bread", "spoils": { "hours": 72 } })).is_ok());
+}

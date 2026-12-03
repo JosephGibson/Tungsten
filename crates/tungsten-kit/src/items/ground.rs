@@ -20,7 +20,7 @@ use crate::foundation::inspect::register_rows;
 use crate::foundation::phases::Phase;
 use crate::items::base::{ItemBase, MAX_STACK};
 use crate::items::inventory::{Inventory, takes_whole};
-use crate::items::item::{Item, built, check_item};
+use crate::items::item::{Item, built, check_item, stamp};
 use crate::motion::drive::centre_of;
 use crate::motion::slide::step_dt;
 
@@ -285,8 +285,9 @@ pub fn drop_item(world: &mut World, holder: Entity, cell: usize, count: u32) -> 
 /// Lays a copy of `item` whole on its base's `ground` prefab spawned at
 /// `at`, refusing `dropper` for a second of game time: [`drop_item`]'s
 /// landing, which a haul's `drop` and a hauler's laid cargo share (redo
-/// 8.9's second part, §2.4). The new entity, or `None` for a base with no
-/// `ground` or a prefab that did not spawn.
+/// 8.9's second part, §2.4), stamped made now when its base spoils and it
+/// never was (§2.5). The new entity, or `None` for a base with no `ground`
+/// or a prefab that did not spawn.
 pub(crate) fn lay(world: &mut World, item: &Item, at: Vec2, dropper: Entity) -> Option<Entity> {
     let ground = world
         .get_resource::<DataRegistry>()?
@@ -300,13 +301,15 @@ pub(crate) fn lay(world: &mut World, item: &Item, at: Vec2, dropper: Entity) -> 
             return None;
         }
     };
+    let mut laid = item.clone();
+    stamp(world, &mut laid);
     let lying = match world.get::<GroundItem>(entity) {
         Some(prefab) => GroundItem {
-            item: item.clone(),
+            item: laid,
             shown: None,
             ..prefab.clone()
         },
-        None => GroundItem::new(item.clone()),
+        None => GroundItem::new(laid),
     };
     world.insert(
         entity,
@@ -441,8 +444,12 @@ pub(crate) fn build_ground(schedule: &mut Schedule, world: &mut World) {
     world.register_component_with_assets(
         GROUND_ITEM,
         check_ground,
-        |def: GroundItemDef, _: &SpawnContext<'_>| {
-            let lying = GroundItem::new(def.item()).with_offset(def.offset);
+        |def: GroundItemDef, context: &SpawnContext<'_>| {
+            // Its first landing stamps a spoiling item (redo 8.9's second
+            // part, §2.5).
+            let mut item = def.item();
+            stamp(context.world(), &mut item);
+            let lying = GroundItem::new(item).with_offset(def.offset);
             (if def.label { lying } else { lying.unlabelled() },)
         },
     );
