@@ -86,11 +86,17 @@
 //!   eight villagers who stroll to the fountain and meet to chat, the
 //!   player (WASD, E) trading, taking and refused; no variables of its
 //!   own. On the kit.
+//! - `colony` ([`colony`]): redo 8.9's §2.13 sketch of the sim's colony:
+//!   three colonists choosing by need at 6×, four logs hauled to a wall's
+//!   blueprint and a yard stockpile, the wall built, a larder and cots, and
+//!   K skipping 60 world days a storyteller check at a time to its pinned
+//!   log; no variables of its own. On the kit and the sim's set.
 //!
 //! Like `02_bench`, every scene runs from the repository root on the root
 //! `tungsten.json` and `input.json`, and composes the root manifest with
 //! `examples/03_fixtures/assets/manifest.json`.
 
+pub mod colony;
 pub mod cores;
 pub mod harbour;
 pub mod herd;
@@ -110,7 +116,7 @@ pub mod ui;
 pub mod watch;
 
 /// The scenes `TUNGSTEN_FIXTURE` accepts.
-const SCENES: &str = "post, transition, ui, lighting, seams, story, items, sim_night, harbour, watch, ledges, square, squads, range, cores, herd, market";
+const SCENES: &str = "post, transition, ui, lighting, seams, story, items, sim_night, harbour, watch, ledges, square, squads, range, cores, herd, market, colony";
 
 /// Runs the scene `TUNGSTEN_FIXTURE` names, `ui` when it is unset; any other
 /// value fails with the list of scenes.
@@ -134,6 +140,7 @@ pub fn run() -> anyhow::Result<()> {
         "cores" => cores::run(),
         "herd" => herd::run(),
         "market" => market::run(),
+        "colony" => colony::run(),
         _ => anyhow::bail!("invalid TUNGSTEN_FIXTURE='{scene}': expected one of {SCENES}"),
     }
 }

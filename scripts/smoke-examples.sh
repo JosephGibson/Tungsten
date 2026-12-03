@@ -421,6 +421,15 @@ row "market" "$log_dir/${fixtures_pkg}-market.log" "$fixtures_pkg" \
   TUNGSTEN_FIXTURE=market TUNGSTEN_SMOKE_FRAMES=30
 end_section "Market passed" "Market failures" 1
 
+# Redo 8.9's §2.13: the `colony` scene, hauling, a build and a skip on the
+# sim's set. Its 30 frames load the composed manifests, stage the scene's
+# inline data through every kind's load check, spawn the yard with its
+# colonists, logs, blueprint, larder and cots, and play the clock at 6x.
+begin_section "Redo 8.9 colony row (pkg: $fixtures_pkg, scene=colony)"
+row "colony" "$log_dir/${fixtures_pkg}-colony.log" "$fixtures_pkg" \
+  TUNGSTEN_FIXTURE=colony TUNGSTEN_SMOKE_FRAMES=30
+end_section "Colony passed" "Colony failures" 1
+
 # Benchmarks: each example-02-bench row at smoke length. Default-scale rows
 # run at dev opt-level 0; the slowest, ecs at default, takes about 12 s. The
 # gpu default row also runs the per-pass timestamp queries (materials, lit
