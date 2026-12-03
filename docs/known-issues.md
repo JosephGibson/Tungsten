@@ -150,6 +150,16 @@ Carried from the review, as of `0.27.0`.
 
 Carried findings from the dated passes listed above; later entries name their milestone or investigation. Those dates describe recorded evidence, not a fresh verification of every entry.
 
+- sim-living-world's follow-ups (0.122, `D-330`):
+  - **A plain `using` status's hours.** A holder's `using` status outside the sim has no hours bound: one whose run is lost without a load (its `mind` removed mid-use) keeps it, since `EffectRequest` carries no duration.
+  - **A haul's drop onto a stack.** A haul dropping onto a ground stack of its item keeps that stack's `made`, so an older cargo merged onto a younger stack reads younger: `GroundItem::add` takes a count alone.
+  - **An item on a blueprint's cell.** An item lying on a blueprint's cell as it is built (a delivery's rest laid at its holder when the need changed on the way, a drop, a laid cargo) stays inside the new tile; the build neither waits nor moves it.
+  - **A world cue's spawns.** A world cue's prefab spawns have no source, so a save keeps none: a storyteller's traders or packs are gone after a load (`kit/react/cues.rs`).
+  - **A member's save ID.** A promoted member takes a new save ID, so a sprite variant keyed by it changes at each promotion.
+  - **A failed unload.** An unload that fails after its hooks ran leaves its area's members as rows until the area's next load.
+  - **A kept activity's status.** A member's kept activity finds its row's `using` status by its end time, so a status of the member's ending at the same millisecond ends in its place; a row keeping its use's serial would fix it.
+  - **A resident without a navigator.** A minded resident without a navigator is teleported to its block's spot at the residents' next tick, after a catch-up stood it at its activity's spot.
+
 - crowds-and-patterns' follow-ups (0.122, `D-328`):
   - **The influence refresh's step.** The `crowd` row's `system.influence` reads p50 0.00 and p95 0.18–0.19 ms (functional only, `D-226`): a layer's refresh of 400 sources at 48 px on 16 px cells lands in one step, six times the plan's price of 0.03 ms. For 8.11's kit perf pass: a layer's sources spread over the steps of its `every`, or a cheaper disc write (`kit/ai/influence.rs`).
   - **A jam after the window.** The `crowd` row's `stalled` guard reads every measured frame but the last and passes its bound only after 120 steps, so a gate that jams in a capture's last 2 s passes the row; `two_crowds_cross_a_choke_without_jamming` (`crates/tungsten/src/tests/kit_recipes/top_down.rs`) is the check on jams, and a post-window liveness check in `scripts/perf_stats.py` would change every row's guards.
