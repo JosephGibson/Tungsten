@@ -16,7 +16,7 @@ use crate::damage::effects::StatModifierDef;
 use crate::damage::health::Health;
 use crate::foundation::curve::{CURVES, Curve};
 use crate::foundation::describe::{
-    ARPG, Bound, ComponentDescription, FieldDescription, FieldType, PLATFORMER, RPG, SHOOTER,
+    ARPG, Bound, ComponentDescription, FieldDescription, FieldType, PLATFORMER, RPG, SHOOTER, SIM,
     TOP_DOWN, describe, describe_kind, describe_shape, round_trip,
 };
 use crate::foundation::inspect::register_rows;
@@ -2251,6 +2251,7 @@ impl Plugin for StatsPlugin {
             .genre(RPG)
             .genre(SHOOTER)
             .genre(ARPG)
+            .genre(SIM)
             .sample(r#"{ "move_speed": 160 }"#)
             .roundtrip(round_trip::<StatsDef>),
         );

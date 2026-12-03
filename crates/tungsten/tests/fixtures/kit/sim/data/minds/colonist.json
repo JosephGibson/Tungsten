@@ -1,0 +1,11 @@
+{
+  "considerations": [
+    { "input": "benefit", "with": { "none": ["advert.work"] } },
+    { "input": { "stat": "diligence" }, "with": { "all": ["advert.work"] } },
+    { "input": "schedule" },
+    { "input": "distance", "curve": [[0, 1], [800, 0.5]] }
+  ],
+  "recheck": { "near": 30, "far": 30 },
+  "search": 800,
+  "satisfaction": "satisfaction"
+}

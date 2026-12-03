@@ -1,0 +1,30 @@
+{
+  "data": {
+    "tags": { "colony": { "path": "data/tags/tags.json" } },
+    "calendar": { "colony": { "path": "data/calendar/colony.json" } },
+    "stats": { "needs": { "path": "data/stats/needs.json" } },
+    "curves": {
+      "hunger": { "path": "data/curves/hunger.json" },
+      "weariness": { "path": "data/curves/weariness.json" }
+    },
+    "effects": {
+      "eating": { "path": "data/effects/eating.json" },
+      "sleeping": { "path": "data/effects/sleeping.json" },
+      "working": { "path": "data/effects/working.json" }
+    },
+    "behaviours": {
+      "eat": { "path": "data/behaviours/eat.json" },
+      "sleep": { "path": "data/behaviours/sleep.json" },
+      "work": { "path": "data/behaviours/work.json" }
+    },
+    "minds": { "colonist": { "path": "data/minds/colonist.json" } },
+    "schedules": { "colonist": { "path": "data/schedules/colonist.json" } }
+  },
+  "prefabs": {
+    "colonist": { "path": "prefabs/colonist.json" },
+    "larder": { "path": "prefabs/larder.json" },
+    "cot": { "path": "prefabs/cot.json" },
+    "bench_work": { "path": "prefabs/bench_work.json" },
+    "mess_hall": { "path": "prefabs/mess_hall.json" }
+  }
+}

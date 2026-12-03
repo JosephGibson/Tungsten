@@ -36,7 +36,7 @@ use super::smart::{
 use super::threat::ThreatTable;
 use crate::foundation::curve::{CURVES, Curve, register_curves};
 use crate::foundation::describe::{
-    ARPG, Bound, ComponentDescription, FieldDescription, FieldType, RPG, SHOOTER, TOP_DOWN,
+    ARPG, Bound, ComponentDescription, FieldDescription, FieldType, RPG, SHOOTER, SIM, TOP_DOWN,
     describe, describe_kind, describe_shape, round_trip,
 };
 use crate::foundation::explain::{KitExplain, LineRecord};
@@ -290,7 +290,8 @@ impl Default for Recheck {
 
 /// A `minds` entry (redo 8.2's second plan): its considerations, its
 /// recheck, inertia, search radius and weight stat, the targets it holds
-/// hostile and the tags that hold it still.
+/// hostile and the tags that hold it still; and the stat that scales a
+/// benefit by its holder's taste (redo 8.9's second part, §2.3).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(try_from = "MindFields", into = "MindFields")]
 pub(crate) struct MindEntry {
@@ -299,6 +300,9 @@ pub(crate) struct MindEntry {
     pub(crate) inertia: f32,
     pub(crate) search: f32,
     pub(crate) weight: String,
+    /// The stat each need's benefit is scaled by, read in the candidate's
+    /// context and the need's `need.<name>`; none reads 1.
+    pub(crate) satisfaction: Option<String>,
     pub(crate) hostile: Option<Who>,
     pub(crate) hold: Option<TagFilter>,
     /// Its cover points as adverts of one place (redo 8.2, §2.7).
@@ -320,6 +324,8 @@ struct MindFields {
     search: f32,
     #[serde(default = "weight_stat")]
     weight: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    satisfaction: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     hostile: Option<Who>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -376,6 +382,15 @@ impl TryFrom<MindFields> for MindEntry {
                 fields.weight
             ));
         }
+        if let Some(stat) = fields
+            .satisfaction
+            .as_deref()
+            .filter(|stat| !valid_stat(stat))
+        {
+            return Err(format!(
+                "satisfaction: `{stat}` is not a stat name (`[a-z][a-z0-9_]*`)"
+            ));
+        }
         let mut order: Vec<u8> = (0..count as u8).collect();
         order.sort_by_key(|&i| fields.considerations[usize::from(i)].input.cost());
         Ok(Self {
@@ -384,6 +399,7 @@ impl TryFrom<MindFields> for MindEntry {
             inertia: fields.inertia,
             search: fields.search,
             weight: fields.weight,
+            satisfaction: fields.satisfaction,
             hostile: fields.hostile,
             hold: fields.hold,
             cover: fields.cover,
@@ -400,6 +416,7 @@ impl From<MindEntry> for MindFields {
             inertia: entry.inertia,
             search: entry.search,
             weight: entry.weight,
+            satisfaction: entry.satisfaction,
             hostile: entry.hostile,
             hold: entry.hold,
             cover: entry.cover,
@@ -533,6 +550,8 @@ pub(crate) struct Run {
     pub(crate) held: Option<bool>,
     /// Its behaviour's `release` step ran.
     pub(crate) released: bool,
+    /// The serial of the status its use holds (redo 8.9's second part).
+    pub(crate) using: Option<u64>,
 }
 
 impl Default for Run {
@@ -550,6 +569,7 @@ impl Default for Run {
             failed: Vec::new(),
             held: None,
             released: false,
+            using: None,
         }
     }
 }
@@ -994,8 +1014,10 @@ impl<'w> Scorer<'w> {
         self.stats?.get(need).map(f64::from)
     }
 
-    /// `min(1, Σ satisfies × urgency)` for `advert`.
-    pub(crate) fn benefit(&self, advert: &Advert) -> f64 {
+    /// `min(1, Σ satisfies × urgency × satisfaction)` for `advert` on
+    /// `object` at `spot`: each need's satisfaction the holder's taste for
+    /// it there (redo 8.9's second part, §2.3), 1 without the stat.
+    pub(crate) fn benefit(&self, advert: &Advert, object: Entity, spot: Vec2) -> f64 {
         let mut sum = 0.0;
         for (need, amount) in advert.satisfies() {
             let (Some(level), Some(urgency)) = (self.level(need), urgency_of(self.world, need))
@@ -1003,9 +1025,35 @@ impl<'w> Scorer<'w> {
                 continue;
             };
             let urgency = f64::from(urgency.at(level as f32)).clamp(0.0, 1.0);
-            sum += f64::from(amount) * urgency;
+            sum += f64::from(amount) * urgency * self.satisfaction(advert, object, spot, need);
         }
         sum.min(1.0)
+    }
+
+    /// The holder's satisfaction from need `need` met by `advert` on
+    /// `object` at `spot`: its `satisfaction` stat read in the candidate's
+    /// context, as its weight is, and the need's tag `need.<name>`, over a
+    /// base of 1 and at least 0; 1, building no context, for an entry
+    /// without the field or a holder without the stat.
+    fn satisfaction(&self, advert: &Advert, object: Entity, spot: Vec2, need: &str) -> f64 {
+        let (Some(stat), Some(stats)) = (self.entry.satisfaction.as_deref(), self.stats) else {
+            return 1.0;
+        };
+        let id = StatId::of(stat);
+        if stats.base_id(id).is_none() && !stats.has_lines_id(id) {
+            return 1.0;
+        }
+        let (min, max) = stats
+            .bounds_id(id)
+            .or_else(|| bounds_of(self.world, stat))
+            .unwrap_or((f32::NEG_INFINITY, f32::INFINITY));
+        // Below 0 reads 0: a distaste for one need takes nothing from
+        // another's.
+        with_need_tag(need, |tag| {
+            self.in_context_with(advert, object, spot, Some(tag), |read| {
+                f64::from(stats.sums_id_or(id, read, 1.0).value(min, max)).max(0.0)
+            })
+        })
     }
 
     /// The input `input`'s raw value for a candidate of `advert` on
@@ -1028,7 +1076,7 @@ impl<'w> Scorer<'w> {
                 .stats
                 .and_then(|stats| stats.get(stat))
                 .map_or(0.0, f64::from),
-            Input::Benefit => self.benefit(advert),
+            Input::Benefit => self.benefit(advert, object, spot),
             Input::Distance => f64::from(self.centre.distance(spot)),
             Input::Threat => self
                 .threat
@@ -1168,16 +1216,51 @@ impl<'w> Scorer<'w> {
         spot: Vec2,
         read: impl FnOnce(&Read<'_>) -> T,
     ) -> T {
+        self.in_context_with(advert, object, spot, None, read)
+    }
+
+    /// [`in_context`](Self::in_context) with one name more in the context,
+    /// when given: a need's tag.
+    fn in_context_with<T>(
+        &self,
+        advert: &Advert,
+        object: Entity,
+        spot: Vec2,
+        name: Option<&str>,
+        read: impl FnOnce(&Read<'_>) -> T,
+    ) -> T {
         let object_tags = self.world.get::<Tags>(object);
         let space_tags = space_at(self.world, spot).and_then(|space| self.world.get::<Tags>(space));
-        let mut context = [TagSet::Names(advert.tags()); 3];
+        let mut context = [TagSet::Names(advert.tags()); 4];
         let mut sets = 1;
         for tags in [object_tags, space_tags].into_iter().flatten() {
             context[sets] = TagSet::Tags(tags);
             sets += 1;
         }
+        if let Some(name) = name {
+            context[sets] = TagSet::Name(name);
+            sets += 1;
+        }
         read(&Read::new(&context[..sets]).holder(self.tags))
     }
+}
+
+/// Calls `read` with the tag `need.<need>`, built in a buffer on the stack,
+/// so a satisfaction's read allocates nothing; a need's name past the
+/// buffer builds its tag in a `String`.
+fn with_need_tag<R>(need: &str, read: impl FnOnce(&str) -> R) -> R {
+    const PREFIX: &[u8] = b"need.";
+    let mut buffer = [0_u8; 96];
+    let len = PREFIX.len() + need.len();
+    if len <= buffer.len() {
+        buffer[..PREFIX.len()].copy_from_slice(PREFIX);
+        buffer[PREFIX.len()..len].copy_from_slice(need.as_bytes());
+        // Two whole UTF-8 strings joined: always valid.
+        if let Ok(tag) = std::str::from_utf8(&buffer[..len]) {
+            return read(tag);
+        }
+    }
+    read(&format!("need.{need}"))
 }
 
 /// The smart objects within reach of a choice, by the kit's step order:
@@ -1246,12 +1329,19 @@ pub(crate) fn candidates(
                 }),
             };
             // A meeting's advert reads as full while either side is in
-            // another (redo 8.14's second plan, §2.5).
+            // another (redo 8.14's second plan, §2.5); a stock that a use
+            // would leave under its minimum, as full to all but its holder,
+            // whose use drew it or fails at its step (redo 8.9's second
+            // part, §2.3).
             let free = place.is_some()
                 && (advert.meet().is_none()
                     || reservations.is_some_and(|reservations| {
                         meetings::open(reservations, object, index, holder)
-                    }));
+                    }))
+                && (mine.is_some()
+                    || advert
+                        .stock()
+                        .is_none_or(|stock| super::smart::stocked(world, object, stock)));
             if !free && !lists_available {
                 continue;
             }
@@ -1754,6 +1844,11 @@ fn start(world: &mut World, entity: Entity, choice: Choice, score: f64, tier: f3
     let switching = world
         .get::<Mind>(entity)
         .is_some_and(|mind| mind.run.behaviour.is_some());
+    if switching {
+        // The running behaviour's `using` status ends with it (redo 8.9's
+        // second part, §2.3).
+        super::behaviour::end_use(world, entity);
+    }
     if switching && let Some(counts) = world.get_resource_mut::<MindCounts>() {
         counts.aborted += 1;
     }
@@ -1936,6 +2031,7 @@ fn describe_minds(world: &mut World) {
         .genre(RPG)
         .genre(SHOOTER)
         .genre(ARPG)
+        .genre(SIM)
         .sample(r#"{ "mind": "villager" }"#)
         .roundtrip(round_trip::<Mind>),
     );
@@ -1986,6 +2082,14 @@ fn describe_minds(world: &mut World) {
                 "the stat a candidate's score is weighted by, read in its context: the advert's tags, the object's and the space's at its spot; 1 without it",
             )
             .default(r#""weight""#),
+        )
+        .field(
+            FieldDescription::new(
+                "satisfaction",
+                FieldType::Text,
+                "the stat each need's benefit is scaled by, read in the candidate's context and the need's tag `need.<name>` over a base of 1, below 0 read as 0; none, or a holder without it, reads 1",
+            )
+            .default("null"),
         )
         .field(
             FieldDescription::new(

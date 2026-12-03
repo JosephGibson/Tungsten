@@ -1,0 +1,21 @@
+{
+  "tag": "larder",
+  "components": {
+    "stats": { "meals": 6 },
+    "smart_object": {
+      "adverts": [
+        {
+          "id": "eat",
+          "tags": ["advert.eat", "food.meal"],
+          "satisfies": { "food": 0.8 },
+          "behaviour": "eat",
+          "capacity": 2,
+          "hours": 0.5,
+          "using": "eating",
+          "stock": { "stat": "meals" },
+          "spot": [[-12, 16], [12, 16]]
+        }
+      ]
+    }
+  }
+}

@@ -15,7 +15,10 @@ use super::cover::{covered, grid_of, threat_of};
 use super::meetings::{self, MEET};
 use super::mind::{Choice, Mind, MindCounts, StepRun, advert_of, entry_of, holds, refused};
 use super::pattern::{PATTERNS, PatternEntry, set_pattern};
-use super::smart::{COVER, Reservations, SmartObject, anchor_of, leaving, release_place, spot_of};
+use super::smart::{
+    COVER, Reservations, SmartObject, advert_stocked, anchor_of, begin_use, end_using, leaving,
+    release_place, spot_of,
+};
 use super::tokens::{self, ATTACK_SHAPE, Attack};
 use crate::TIME_EPSILON;
 use crate::foundation::describe::{
@@ -278,10 +281,12 @@ pub(crate) enum Ending {
     },
 }
 
-/// Ends `entity`'s behaviour: a running `attack` step finished, its place
-/// released, the mind due at its next pass.
+/// Ends `entity`'s behaviour: a running `attack` step finished, the
+/// status its use holds ended, its place released, the mind due at its
+/// next pass.
 pub(crate) fn end(world: &mut World, entity: Entity, ending: Ending) {
     tokens::finish(world, entity);
+    end_use(world, entity);
     release_place(world, entity);
     let far = world
         .get::<Mind>(entity)
@@ -313,6 +318,18 @@ pub(crate) fn end(world: &mut World, entity: Entity, ending: Ending) {
     run.choice = None;
     run.released = false;
     run.due = true;
+}
+
+/// Ends the status `entity`'s use holds, if any (redo 8.9's second part):
+/// at its behaviour's end, its `release`, a second `use` and a switch to
+/// another behaviour.
+pub(crate) fn end_use(world: &mut World, entity: Entity) {
+    let serial = world
+        .get_mut::<Mind>(entity)
+        .and_then(|mind| mind.run.using.take());
+    if let Some(serial) = serial {
+        end_using(world, entity, serial);
+    }
 }
 
 /// Stands `entity` still: its navigator off and a zero movement written.
@@ -689,11 +706,32 @@ fn run_step(
             }
         }
         Act::Use => {
-            let Some(object) = choice.map(|choice| choice.object) else {
+            let Some(choice) = choice else {
                 return Progress::Done;
             };
+            let object = choice.object;
+            // A use its object's stock cannot meet fails before its press
+            // (redo 8.9's second part, §2.3).
+            let index = usize::from(choice.advert);
+            let advert = choice.square.is_none() && choice.advert != COVER;
+            if advert && !advert_stocked(world, object, index) {
+                return Progress::Failed("out of stock");
+            }
             if !world.has::<Interactable>(object) || use_object(world, entity, object) {
-                return Progress::Done;
+                if !advert {
+                    return Progress::Done;
+                }
+                // A run holds one `using` status: a second use ends the first's.
+                end_use(world, entity);
+                return match begin_use(world, entity, object, index) {
+                    Ok(serial) => {
+                        if let Some(mind) = world.get_mut::<Mind>(entity) {
+                            mind.run.using = serial;
+                        }
+                        Progress::Done
+                    }
+                    Err(why) => Progress::Failed(why),
+                };
             }
             let elapsed = stepped.elapsed + dt;
             set_stepped(world, entity, |stepped| stepped.elapsed = elapsed);
@@ -759,6 +797,7 @@ fn run_step(
             Progress::Done
         }
         Act::Release => {
+            end_use(world, entity);
             release_place(world, entity);
             if let Some(mind) = world.get_mut::<Mind>(entity) {
                 mind.run.released = true;

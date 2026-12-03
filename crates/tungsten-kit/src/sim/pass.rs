@@ -138,7 +138,7 @@ impl SimTable {
 /// The guard of a holder in process: the pass's own work on it settles and
 /// marks nothing, so live play re-anchors no span a skip would not, and its
 /// event's world time, which its outputs act at; whether a skip runs,
-/// which plays no cue, and the holders a wake band woke.
+/// which plays no cue, and the interrupts its bands raised.
 #[derive(Debug, Default)]
 pub(crate) struct SimRuntime {
     pub(crate) in_process: Option<Entity>,
@@ -146,8 +146,11 @@ pub(crate) struct SimRuntime {
     pub(crate) skipping: bool,
     /// Whether a chain past its rounds has been logged.
     pub(crate) warned: bool,
-    /// Each holder a `wake` band entered on, with the world time.
-    pub(crate) woke: Vec<(Entity, u64)>,
+    /// Each interrupt a band raised as a holder entered it, with the world
+    /// time: a `wake` on any holder, a `choose` on one with a mind (redo
+    /// 8.9's second part, §2.3); a live pass drains them at its start and
+    /// its end, a skip reads its wakes.
+    pub(crate) interrupts: Vec<(Entity, u64, Interrupt)>,
     /// The holders an event marked at its time (a space by its
     /// contributor, an occupant by its space), which the pass takes up in
     /// the same step (redo 8.9).
@@ -1351,11 +1354,38 @@ fn run_flips(world: &mut World, entity: Entity, t: u64, flips: &[Flip]) {
         let outputs = if flip.enter { &spec.enter } else { &spec.exit };
         crate::sim::outputs::run(world, entity, 0, outputs);
         if flip.enter
-            && spec.interrupt == Some(Interrupt::Wake)
+            && let Some(interrupt) = spec.interrupt
+            && (interrupt == Interrupt::Wake || world.has::<crate::ai::mind::Mind>(entity))
             && let Some(runtime) = world.get_resource_mut::<SimRuntime>()
         {
-            runtime.woke.push((entity, t));
+            runtime.interrupts.push((entity, t, interrupt));
         }
+    }
+}
+
+/// Drains the interrupts the bands raised: each `choose` makes its
+/// holder's mind choose again at its next pass, as a break drops a
+/// worker's work (redo 8.9's second part, §2.3); a `wake` is a skip's.
+fn drain_interrupts(world: &mut World) {
+    let Some(runtime) = world.get_resource_mut::<SimRuntime>() else {
+        return;
+    };
+    if runtime.interrupts.is_empty() {
+        return;
+    }
+    let raised = std::mem::take(&mut runtime.interrupts);
+    for &(holder, _, interrupt) in &raised {
+        if interrupt == Interrupt::Choose {
+            crate::ai::mind::rethink(world, holder);
+        }
+    }
+    // The list's room kept for the next.
+    let mut raised = raised;
+    raised.clear();
+    if let Some(runtime) = world.get_resource_mut::<SimRuntime>()
+        && runtime.interrupts.is_empty()
+    {
+        runtime.interrupts = raised;
     }
 }
 
@@ -1618,6 +1648,34 @@ fn status_start(
     mark(world, entity);
 }
 
+/// Ends `entity`'s sim status instance numbered `serial` `hours` world
+/// hours from the sim's time for it at the latest (redo 8.9's second
+/// part, §2.3): a use's status, bounded by its advert's hours, so a status
+/// a load orphans still ends. Nothing for an instance the sim holds no
+/// span of.
+pub(crate) fn bound_status(world: &mut World, entity: Entity, serial: u64, hours: f32) {
+    let Some(at) = time_for(world, entity) else {
+        return;
+    };
+    let Some(hour_ms) = world.get_resource::<SimClock>().map(|clock| {
+        let calendar = clock.calendar_in_use();
+        calendar.day_ms() / u64::from(calendar.hours_per_day().max(1))
+    }) else {
+        return;
+    };
+    let until = at.saturating_add((f64::from(hours) * hour_ms as f64).round().max(1.0) as u64);
+    let Some(status) = world
+        .get_mut::<SimState>(entity)
+        .and_then(|state| state.status_mut(serial))
+    else {
+        return;
+    };
+    if until < status.end {
+        status.end = until;
+        mark(world, entity);
+    }
+}
+
 /// Drops the span of `entity`'s sim status instance numbered `serial`,
 /// which has ended.
 pub(crate) fn status_gone(world: &mut World, entity: Entity, serial: u64) {
@@ -1838,9 +1896,13 @@ impl Pass {
         if !world.has_any::<SimState>() {
             return;
         }
-        let Some(clock) = world.get_resource::<SimClock>() else {
+        if !world.has_resource::<SimClock>() {
             return;
-        };
+        }
+        // The interrupts raised since the last pass, by a settle elsewhere,
+        // first: none outlives a pass (redo 8.9's second part).
+        drain_interrupts(world);
+        let clock = world.resource::<SimClock>();
         let (now, step) = (clock.now(), clock.step_ms().max(1));
         let (budget, horizon) = world
             .get_resource::<SimSettings>()
@@ -1869,6 +1931,7 @@ impl Pass {
             }
         }
         if self.due.is_empty() {
+            drain_interrupts(world);
             return;
         }
         self.due.sort_unstable_by_key(|&(due, key, _)| (due, key));
@@ -1935,6 +1998,7 @@ impl Pass {
                 }
             }
         }
+        drain_interrupts(world);
     }
 }
 

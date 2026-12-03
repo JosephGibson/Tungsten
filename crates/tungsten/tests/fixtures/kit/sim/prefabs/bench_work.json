@@ -1,0 +1,18 @@
+{
+  "tag": "bench_work",
+  "components": {
+    "smart_object": {
+      "adverts": [
+        {
+          "id": "work",
+          "tags": ["advert.work", "activity.work", "job.work"],
+          "behaviour": "work",
+          "capacity": 2,
+          "hours": 4,
+          "using": "working",
+          "spot": [[-12, 16], [12, 16]]
+        }
+      ]
+    }
+  }
+}

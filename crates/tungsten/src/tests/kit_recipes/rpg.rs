@@ -1233,6 +1233,60 @@ fn villagers_warm_by_the_hearth_or_rest_on_the_bench_by_need() {
     }
 }
 
+/// 8.9's second part: a gourmet's taste for cooked food, a line on its
+/// `satisfaction` with `need.warmth` and `food.cooked`, takes the inn's
+/// table over the nearer shelf of bread, both warming as much at one
+/// urgency; without the line it takes the bread.
+#[test]
+fn a_gourmet_takes_the_cooked_meal_over_the_nearer_bread() {
+    for dt in DTS {
+        for taste in [true, false] {
+            let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+            harness.world_mut().insert_resource(KitExplain::new());
+            let table = spawn(&mut harness, "inn_table", [300.0, 100.0]);
+            let shelf = spawn(&mut harness, "bread_shelf", [220.0, 100.0]);
+            let gourmet = spawn(&mut harness, "gourmet", [180.0, 116.0]);
+            if !taste {
+                let stats = harness.world_mut().get_mut::<Stats>(gourmet).unwrap();
+                stats.remove_modifiers("base");
+            }
+            harness.step(1);
+            let held = reservation_of(harness.world(), gourmet).map(|held| held.object());
+            assert_eq!(
+                held,
+                Some(if taste { table } else { shelf }),
+                "dt {dt}, taste {taste}"
+            );
+            let record = harness
+                .world()
+                .resource::<KitExplain>()
+                .last_choice()
+                .expect("the choice's record");
+            let benefit = |object, advert| {
+                record
+                    .candidate(object, advert)
+                    .and_then(|candidate| {
+                        candidate
+                            .considerations
+                            .iter()
+                            .find(|consideration| consideration.input == "benefit")
+                            .and_then(|consideration| consideration.reading)
+                            .map(|[raw, ..]| raw)
+                    })
+                    .expect("a benefit read")
+            };
+            // Warmth 0.3: an urgency of 0.7 for both, 0.6 of it met.
+            let (cooked, bread) = (benefit(table, "dine"), benefit(shelf, "dine"));
+            assert!((bread - 0.42).abs() < 1e-5, "dt {dt}: bread {bread}");
+            let expected = if taste { 0.42 * 1.3 } else { 0.42 };
+            assert!(
+                (cooked - expected).abs() < 1e-5,
+                "dt {dt}, taste {taste}: cooked {cooked}"
+            );
+        }
+    }
+}
+
 /// 8.2's second plan: under `KitExplain`, a villager's choice keeps its
 /// record: each candidate's considerations and weight lines, the winner
 /// and the place it reserved, printed as the simulation design's table.

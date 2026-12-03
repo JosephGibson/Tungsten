@@ -327,13 +327,162 @@ fn benefit_sums_satisfies_by_urgency_capped_at_one() {
     with_scorer(&world, tobin, &mind, &rule, |scorer| {
         // 0.6 × 0.8 + 0.4 × 0.5, and rest has no urgency.
         assert!(
-            close(scorer.benefit(&meal), 0.68),
+            close(scorer.benefit(&meal, tobin, Vec2::ZERO), 0.68),
             "{}",
-            scorer.benefit(&meal)
+            scorer.benefit(&meal, tobin, Vec2::ZERO)
         );
-        assert!(close(scorer.benefit(&feast), 1.0), "0.8 + 0.5, capped");
-        assert!(close(scorer.benefit(&drink), 0.0), "no thirst to read");
+        assert!(
+            close(scorer.benefit(&feast, tobin, Vec2::ZERO), 1.0),
+            "0.8 + 0.5, capped"
+        );
+        assert!(
+            close(scorer.benefit(&drink, tobin, Vec2::ZERO), 0.0),
+            "no thirst to read"
+        );
     });
+}
+
+#[test]
+fn a_benefit_scales_by_satisfaction_in_the_adverts_context() {
+    let (mut world, _) = rig();
+    insert_curve(&mut world, "want", &[[0.0, 1.0], [1.0, 0.0]]);
+    declare(
+        &mut world,
+        json!({
+            "food": { "min": 0, "max": 1, "urgency": "want" },
+            "social": { "min": 0, "max": 1, "urgency": "want" }
+        }),
+    );
+    let all = |tag: &str| TagFilter::new().all([tag.to_owned()]);
+    let mut tastes = stats(&[("food", 0.5), ("social", 0.5)]);
+    for (source, factor, tag) in [
+        ("trait:gourmet", 2.0, "advert.a"),
+        ("trait:pious", 1.5, "obj.shrine"),
+        ("trait:loner", 0.5, "need.social"),
+    ] {
+        tastes.add_line(
+            "taste",
+            source,
+            Line::new(Modifier::Mul(factor)).with(all(tag)),
+        );
+    }
+    let tobin = world.spawn_with((Position(Vec2::ZERO), tastes));
+    let tasting = entry(json!({
+        "considerations": [{ "input": "benefit" }], "satisfaction": "taste"
+    }));
+    let plain = entry(json!({ "considerations": [{ "input": "benefit" }] }));
+    let mind = Mind::new("x");
+    let cooked = Advert::new("eat", "loiter")
+        .with_tags(["advert.a"])
+        .satisfying("food", 0.4);
+    let bread = Advert::new("eat", "loiter").satisfying("food", 0.4);
+    let chat = Advert::new("chat", "loiter")
+        .satisfying("food", 0.2)
+        .satisfying("social", 0.4);
+    let table = object(&mut world, Vec2::new(10.0, 0.0), vec![bread.clone()]);
+    let shrine = object(&mut world, Vec2::new(20.0, 0.0), vec![bread.clone()]);
+    world.insert(shrine, Tags::new(["obj.shrine"]));
+    let read = |rule: &MindEntry, advert: &Advert, object: Entity| {
+        let spot = centre_of(&world, object).unwrap();
+        with_scorer(&world, tobin, &mind, rule, |scorer| {
+            scorer.benefit(advert, object, spot)
+        })
+    };
+    // Each need at 0.5 reads an urgency of 0.5.
+    assert!(close(read(&tasting, &bread, table), 0.2), "no line passes");
+    assert!(
+        close(read(&tasting, &cooked, table), 0.4),
+        "the advert's tags"
+    );
+    assert!(
+        close(read(&tasting, &bread, shrine), 0.3),
+        "the object's tags"
+    );
+    // 0.2 × 0.5 for food, 0.4 × 0.5 × 0.5 for social.
+    assert!(close(read(&tasting, &chat, table), 0.2), "the need's tag");
+    assert!(close(read(&plain, &cooked, table), 0.2), "no field reads 1");
+    // A distaste below 0 reads 0: it takes nothing from food's share.
+    world.get_mut::<Stats>(tobin).unwrap().add_line(
+        "taste",
+        "trait:hermit",
+        Line::new(Modifier::Add(-1.0)).with(all("need.social")),
+    );
+    let spot = centre_of(&world, table).unwrap();
+    let distaste = with_scorer(&world, tobin, &mind, &tasting, |scorer| {
+        scorer.benefit(&chat, table, spot)
+    });
+    assert!(close(distaste, 0.1), "social reads 0: {distaste}");
+}
+
+#[test]
+fn a_mind_without_satisfaction_scores_as_before() {
+    use crate::nav::search::tests::allocations;
+    let (mut world, mut schedule) = rig();
+    insert_curve(&mut world, "want", &[[0.0, 1.0], [1.0, 0.0]]);
+    declare(
+        &mut world,
+        json!({ "food": { "min": 0, "max": 1, "urgency": "want" } }),
+    );
+    insert_mind(
+        &mut world,
+        "plain",
+        json!({ "considerations": [{ "input": "benefit" }] }),
+    );
+    insert_mind(
+        &mut world,
+        "tasting",
+        json!({ "considerations": [{ "input": "benefit" }], "satisfaction": "taste" }),
+    );
+    // Tobin's taste lines go unread without the field; Ida has no stat;
+    // Mira's lines read in the advert's context.
+    let tasted = |world: &mut World, mind: &str| {
+        let mut lined = stats(&[("food", 0.5)]);
+        lined.add_line(
+            "taste",
+            "trait:gourmet",
+            Line::new(Modifier::Mul(2.0)).with(TagFilter::new().all(["need.food"])),
+        );
+        let who = holder(world, Vec2::ZERO, mind);
+        world.insert(who, lined);
+        who
+    };
+    let tobin = tasted(&mut world, "plain");
+    let ida = holder(&mut world, Vec2::ZERO, "tasting");
+    world.insert(ida, stats(&[("food", 0.5)]));
+    let mira = tasted(&mut world, "tasting");
+    let meal = Advert::new("eat", "loiter")
+        .satisfying("food", 0.4)
+        .with_capacity(3);
+    let larder = object(&mut world, Vec2::new(10.0, 0.0), vec![meal]);
+    step(&mut world, &mut schedule);
+    for (who, expected) in [(tobin, 0.2), (ida, 0.2), (mira, 0.4)] {
+        assert_eq!(mind(&world, who).object(), Some(larder));
+        let score = mind(&world, who).score();
+        assert!(close(score, expected), "0.4 × an urgency of 0.5: {score}");
+    }
+    // A steady choice's scoring allocates nothing; a think's own
+    // allocations are its World queries', one each.
+    let mut objects = Vec::new();
+    objects_in_order(&world, &mut objects);
+    let (mut listed, mut ranks) = (Vec::new(), Vec::new());
+    for round in 0..2 {
+        for who in [tobin, ida, mira] {
+            let held = mind(&world, who);
+            let entry = entry_of(&world, held).unwrap();
+            let before = allocations();
+            let scorer = Scorer::new(&world, who, held, entry, Vec2::ZERO).unwrap();
+            candidates(&scorer, &objects, held.run.choice, &[], &mut listed);
+            let best = ranked(&world, &listed, entry.inertia, 0, 0, &mut ranks);
+            let spent = allocations() - before;
+            assert!(best.is_some_and(|(score, _)| score > 0.0));
+            if round > 0 {
+                assert_eq!(spent, 0, "a steady choice's scoring allocates nothing");
+            }
+        }
+    }
+    rethink(&mut world, tobin);
+    step(&mut world, &mut schedule);
+    assert_eq!(mind(&world, tobin).object(), Some(larder));
 }
 
 #[test]
@@ -375,7 +524,9 @@ fn a_simulated_need_reads_its_span_at_the_steps_world_time() {
     let rule = entry(json!({ "considerations": [{ "input": "benefit" }] }));
     let mind = Mind::new("x");
     let meal = Advert::new("eat", "loiter").satisfying("food", 1.0);
-    let benefit = with_scorer(&world, tobin, &mind, &rule, |scorer| scorer.benefit(&meal));
+    let benefit = with_scorer(&world, tobin, &mind, &rule, |scorer| {
+        scorer.benefit(&meal, tobin, Vec2::ZERO)
+    });
     assert!(
         close(benefit, 1.0 - f64::from(span as f32)),
         "{benefit} by {span}"

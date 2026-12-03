@@ -10,6 +10,7 @@ use tungsten_core::{Entity, EventQueue, World};
 use crate::foundation::explain::{ExplainRecord, KitExplain};
 use crate::foundation::saved::order_of;
 use crate::foundation::spans::SimState;
+use crate::foundation::stats::Interrupt;
 use crate::foundation::tags::Tags;
 use crate::sim::clock::SimClock;
 use crate::sim::explain::{SkipEvent, SkipRecord, WatchedHolder};
@@ -100,7 +101,7 @@ pub fn skip(world: &mut World, until: u64, watch: &[Entity]) -> Result<Skipped, 
     {
         let runtime = world.resource_mut::<SimRuntime>();
         runtime.skipping = true;
-        runtime.woke.clear();
+        runtime.interrupts.clear();
         runtime.marked.clear();
     }
     // Every pending change first, at its own time.
@@ -165,9 +166,11 @@ pub fn skip(world: &mut World, until: u64, watch: &[Entity]) -> Result<Skipped, 
                     .collect(),
             });
         }
-        let woke: Vec<(Entity, u64)> = std::mem::take(&mut world.resource_mut::<SimRuntime>().woke);
+        let raised = std::mem::take(&mut world.resource_mut::<SimRuntime>().interrupts);
         if stop.is_none()
-            && let Some(&(holder, t)) = woke.iter().find(|(holder, _)| watch.contains(holder))
+            && let Some(&(holder, t, _)) = raised.iter().find(|&&(holder, _, interrupt)| {
+                interrupt == Interrupt::Wake && watch.contains(&holder)
+            })
         {
             stop = Some((t, holder));
         }

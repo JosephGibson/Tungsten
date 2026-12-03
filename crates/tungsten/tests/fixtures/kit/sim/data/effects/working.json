@@ -1,0 +1,5 @@
+{
+  "intensity": { "max": 1, "rate": 0 },
+  "grant": ["status.working"],
+  "modifiers": [{ "stat": "rest_rate", "modifier": { "add": -0.03 } }]
+}

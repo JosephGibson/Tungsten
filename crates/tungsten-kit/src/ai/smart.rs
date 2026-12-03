@@ -9,8 +9,8 @@ use glam::Vec2;
 use serde::{Deserialize, Serialize};
 use tungsten_core::save;
 use tungsten_core::{
-    DataRegistry, Entity, EventCursor, EventQueue, Inspectable, MissingAsset, Plugin, Schedule,
-    SpawnContext, World, system,
+    DataRef, DataRegistry, Entity, EventCursor, EventQueue, Inspectable, MissingAsset, Plugin,
+    Schedule, SpawnContext, World, system,
 };
 
 use super::behaviour::Behaviour;
@@ -18,13 +18,15 @@ use super::cover::Square;
 use super::meetings::{self, Meet, Meeting};
 use super::mind::Mind;
 
+use crate::damage::effects::{Effect, Effects, end_effect_serial_quietly};
 use crate::damage::health::Health;
 use crate::foundation::describe::{
-    ARPG, Bound, ComponentDescription, FieldDescription, FieldType, RPG, SHOOTER, TOP_DOWN,
+    ARPG, Bound, ComponentDescription, FieldDescription, FieldType, RPG, SHOOTER, SIM, TOP_DOWN,
     describe, describe_shape, round_trip,
 };
 use crate::foundation::inspect::register_rows;
 use crate::foundation::phases::{Phase, ensure_phases};
+use crate::foundation::stats::{Stats, bounds_of, valid_stat};
 use crate::foundation::tags::check_declared;
 use crate::lifecycle::ended::{Despawning, ending};
 use crate::motion::drive::centre_of;
@@ -40,6 +42,8 @@ pub const SMART_OBJECTS: &str = "smart_objects";
 const SMART_OBJECT: &str = "smart_object";
 /// The shape an advert takes.
 const ADVERT_SHAPE: &str = "advert";
+/// The shape an advert's stock takes.
+const STOCK_SHAPE: &str = "advert_stock";
 /// The restore hook's name.
 const RESTORE_HOOK: &str = "kit.smart_objects";
 
@@ -55,7 +59,10 @@ const MOST_PLACES: u32 = 64;
 /// (`capacity`, 1 to 64); how long a use lasts in world `hours`; a `when`
 /// that must hold, the object the subject and the would-be user the
 /// other; and where each place stands, one `spot` off the object's anchor
-/// that every place shares, or a list, one a place.
+/// that every place shares, or a list, one a place. A use may also put a
+/// status on its user while it holds the place (`using`, an advert with
+/// hours) and draw a stock of its object (`stock`; redo 8.9's second
+/// part, §2.3).
 ///
 /// # Examples
 ///
@@ -89,6 +96,110 @@ pub struct Advert {
     listed: bool,
     /// A meeting with the character carrying it.
     meet: Option<Meet>,
+    /// What a use holds and draws, boxed: most adverts hold none.
+    uses: Option<Box<Uses>>,
+}
+
+/// What a use holds and draws (redo 8.9's second part): the status its
+/// user holds while it holds the place, and the stock it draws.
+#[derive(Debug, Clone, PartialEq, Default)]
+struct Uses {
+    using: Option<DataRef<Effect>>,
+    stock: Option<Stock>,
+}
+
+/// The stock a use draws (redo 8.9's second part, §2.3): `per` of its
+/// object's stat `stat` a use, 1 by default. An object whose stat less
+/// `per` would fall under its minimum offers no free place, so an empty
+/// larder is never chosen, and a use that finds it so fails.
+///
+/// # Examples
+///
+/// ```
+/// use tungsten_kit::{Advert, Stock};
+///
+/// let eat = Advert::new("eat", "eat").with_hours(0.5).with_stock(Stock::new("meals", 1.0));
+/// assert_eq!(eat.stock().map(|stock| (stock.stat(), stock.per())), Some(("meals", 1.0)));
+/// ```
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(try_from = "StockDef", into = "StockDef")]
+pub struct Stock {
+    stat: String,
+    per: f32,
+}
+
+impl Stock {
+    /// `per` of `stat` a use.
+    ///
+    /// # Panics
+    ///
+    /// When `stat` is not a stat name or `per` is not finite and above 0.
+    #[must_use]
+    #[track_caller]
+    pub fn new(stat: impl Into<String>, per: f32) -> Self {
+        let def = StockDef {
+            stat: stat.into(),
+            per,
+        };
+        match Self::try_from(def) {
+            Ok(stock) => stock,
+            Err(e) => panic!("Stock::new: {e}"),
+        }
+    }
+
+    /// The object's stat it draws.
+    #[must_use]
+    pub fn stat(&self) -> &str {
+        &self.stat
+    }
+
+    /// How much a use draws.
+    #[must_use]
+    pub fn per(&self) -> f32 {
+        self.per
+    }
+}
+
+/// A stock as data writes it.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StockDef {
+    stat: String,
+    #[serde(default = "one_unit")]
+    per: f32,
+}
+
+fn one_unit() -> f32 {
+    1.0
+}
+
+impl TryFrom<StockDef> for Stock {
+    type Error = String;
+
+    fn try_from(def: StockDef) -> Result<Self, Self::Error> {
+        if !valid_stat(&def.stat) {
+            return Err(format!(
+                "stat: `{}` is not a stat name (`[a-z][a-z0-9_]*`)",
+                def.stat
+            ));
+        }
+        if !(def.per.is_finite() && def.per > 0.0) {
+            return Err(format!("per: must be finite and > 0 (got {})", def.per));
+        }
+        Ok(Self {
+            stat: def.stat,
+            per: def.per,
+        })
+    }
+}
+
+impl From<Stock> for StockDef {
+    fn from(stock: Stock) -> Self {
+        Self {
+            stat: stock.stat,
+            per: stock.per,
+        }
+    }
 }
 
 impl Advert {
@@ -107,7 +218,26 @@ impl Advert {
             spots: vec![Vec2::ZERO],
             listed: false,
             meet: None,
+            uses: None,
         }
+    }
+
+    /// The advert, its user holding status `effect` while it holds the
+    /// place (redo 8.9's second part): applied when its behaviour's `use`
+    /// step completes, ended by its `release`, its behaviour's end or a
+    /// restore, and a sim status at the advert's hours at the latest. An
+    /// object refuses it on an advert of no hours.
+    #[must_use]
+    pub fn with_using(mut self, effect: DataRef<Effect>) -> Self {
+        self.uses.get_or_insert_with(Box::default).using = Some(effect);
+        self
+    }
+
+    /// The advert, each use drawing `stock` from its object.
+    #[must_use]
+    pub fn with_stock(mut self, stock: Stock) -> Self {
+        self.uses.get_or_insert_with(Box::default).stock = Some(stock);
+        self
     }
 
     /// The advert, carrying these tags.
@@ -305,6 +435,18 @@ impl Advert {
         self.meet.as_ref()
     }
 
+    /// The status its user holds while it holds the place.
+    #[must_use]
+    pub fn using(&self) -> Option<&DataRef<Effect>> {
+        self.uses.as_ref().and_then(|uses| uses.using.as_ref())
+    }
+
+    /// The stock a use draws from its object.
+    #[must_use]
+    pub fn stock(&self) -> Option<&Stock> {
+        self.uses.as_ref().and_then(|uses| uses.stock.as_ref())
+    }
+
     /// Place `place`'s offset off the object's anchor; a meeting's place
     /// stands off its user ([`Meet`]).
     #[must_use]
@@ -347,6 +489,10 @@ struct AdvertDef {
     meet: Option<Meet>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     spot: Option<SpotDef>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    using: Option<DataRef<Effect>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    stock: Option<Stock>,
 }
 
 fn one_place() -> u32 {
@@ -411,6 +557,12 @@ impl TryFrom<AdvertDef> for Advert {
                 def.id
             ));
         }
+        if def.using.is_some() && def.hours <= 0.0 {
+            return Err(format!(
+                "{}: using: a status held while used lasts the advert's hours; give it hours",
+                def.id
+            ));
+        }
         let (spots, listed) = match def.spot.unwrap_or_default() {
             SpotDef::One(offset) => (vec![Vec2::from(offset)], false),
             SpotDef::Many(offsets) => (offsets.into_iter().map(Vec2::from).collect(), true),
@@ -437,6 +589,12 @@ impl TryFrom<AdvertDef> for Advert {
             spots,
             listed,
             meet: def.meet,
+            uses: (def.using.is_some() || def.stock.is_some()).then(|| {
+                Box::new(Uses {
+                    using: def.using,
+                    stock: def.stock,
+                })
+            }),
         })
     }
 }
@@ -462,6 +620,8 @@ impl From<Advert> for AdvertDef {
             when: advert.when,
             meet: advert.meet,
             spot,
+            using: advert.uses.as_ref().and_then(|uses| uses.using.clone()),
+            stock: advert.uses.and_then(|uses| uses.stock),
         }
     }
 }
@@ -499,7 +659,8 @@ impl SmartObject {
     ///
     /// # Panics
     ///
-    /// When `adverts` holds none, more than sixteen, or two of one ID.
+    /// When `adverts` holds none, more than sixteen, two of one ID, or one
+    /// with a `using` and no hours.
     #[must_use]
     #[track_caller]
     pub fn new(adverts: impl IntoIterator<Item = Advert>) -> Self {
@@ -539,6 +700,12 @@ fn check_adverts(adverts: &[Advert]) -> Result<(), String> {
     for (at, advert) in adverts.iter().enumerate() {
         if adverts[..at].iter().any(|before| before.id == advert.id) {
             return Err(format!("adverts: `{}` twice", advert.id));
+        }
+        if advert.using().is_some() && advert.hours <= 0.0 {
+            return Err(format!(
+                "adverts: `{}`'s `using` lasts the advert's hours; give it hours",
+                advert.id
+            ));
         }
     }
     Ok(())
@@ -589,6 +756,9 @@ fn check_object(object: &SmartObject, world: &World) -> Result<(), MissingAsset>
         }
         if let Some(when) = &advert.when {
             when.check(world, &format!("adverts[{at}].when"))?;
+        }
+        if let Some(using) = advert.using() {
+            using.check(world, &format!("adverts[{at}].using"))?;
         }
         // Each behaviour named, once the minds' kinds are registered.
         if let Some(data) = world.get_resource::<DataRegistry>()
@@ -993,12 +1163,159 @@ impl Plugin for SmartObjectsPlugin {
     }
 }
 
-/// The restore hook: every place dropped.
+/// The restore hook: every place dropped, and every status a use applied
+/// ended, since the runs that would end them are dropped too (redo 8.9's
+/// second part, §2.3).
 fn drop_every_place(world: &mut World) {
     if let Some(reservations) = world.get_resource_mut::<Reservations>() {
         reservations.held.clear();
         reservations.meetings.clear();
     }
+    end_every_using(world);
+}
+
+/// Ends, quietly, each status a use applied: an instance whose source is an
+/// object one of whose adverts names its effect as its `using`, on every
+/// entity. The same effect applied any other way stays.
+fn end_every_using(world: &mut World) {
+    if !world.has_any::<SmartObject>() || !world.has_any::<Effects>() {
+        return;
+    }
+    let mut using: Vec<(Entity, DataRef<Effect>)> = Vec::new();
+    for (object, smart) in world.query::<(Entity, &SmartObject)>() {
+        for effect in smart.adverts.iter().filter_map(Advert::using) {
+            if !using
+                .iter()
+                .any(|(named_by, named)| *named_by == object && named == effect)
+            {
+                using.push((object, effect.clone()));
+            }
+        }
+    }
+    if using.is_empty() {
+        return;
+    }
+    // A holder settles as its status ends: on the loaded calendar, which
+    // the sim clock's own hook may not have given back yet.
+    if world.has_resource::<crate::sim::SimClock>() {
+        crate::sim::clock::reattach_calendar(world);
+    }
+    let applied = |instance: &crate::damage::effects::EffectInstance| {
+        instance.source().is_some_and(|source| {
+            using
+                .iter()
+                .any(|(object, named)| *object == source && named == instance.effect())
+        })
+    };
+    let ended: Vec<(Entity, u64)> = world
+        .query::<(Entity, &Effects)>()
+        .flat_map(|(entity, effects)| {
+            effects
+                .instances()
+                .filter(|instance| applied(instance))
+                .map(move |instance| (entity, instance.serial()))
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    for (entity, serial) in ended {
+        end_effect_serial_quietly(world, entity, serial);
+    }
+}
+
+/// Whether `object` holds the stock `stock` draws: for a stat it
+/// simulates, its value now less the draw at least the stat's minimum;
+/// for any other, its base less the draw at least its minimum, 0 for a
+/// stat unbounded below (redo 8.9's second part, §2.3).
+pub(crate) fn stocked(world: &World, object: Entity, stock: &Stock) -> bool {
+    use crate::foundation::stats::StatId;
+    let simulated = world
+        .get::<crate::sim::SimState>(object)
+        .is_some_and(|state| state.span_of(StatId::of(&stock.stat)).is_some());
+    if simulated {
+        return crate::sim::pass::affords(world, object, &stock.stat, stock.per);
+    }
+    let Some(stats) = world.get::<Stats>(object) else {
+        return false;
+    };
+    let Some(base) = stats.base(&stock.stat) else {
+        return false;
+    };
+    let min = stats
+        .bounds_id(StatId::of(&stock.stat))
+        .or_else(|| bounds_of(world, &stock.stat))
+        .map_or(0.0, |(min, _)| min);
+    let min = if min.is_finite() { min } else { 0.0 };
+    base - stock.per >= min
+}
+
+/// Whether the advert at `index` on `object` has its stock, or draws none.
+pub(crate) fn advert_stocked(world: &World, object: Entity, index: usize) -> bool {
+    world
+        .get::<SmartObject>(object)
+        .and_then(|smart| smart.adverts.get(index))
+        .and_then(Advert::stock)
+        .is_none_or(|stock| stocked(world, object, stock))
+}
+
+/// A use of `object`'s advert at `index` by `holder` begins (redo 8.9's
+/// second part, §2.3): its stock drawn, the object settled first, as a
+/// base delta; then its `using` status applied apart on the settled
+/// holder, a sim status ending at the advert's hours at the latest. The
+/// status's serial, or why the use fails: its stock short.
+pub(crate) fn begin_use(
+    world: &mut World,
+    holder: Entity,
+    object: Entity,
+    index: usize,
+) -> Result<Option<u64>, &'static str> {
+    let Some(advert) = world
+        .get::<SmartObject>(object)
+        .and_then(|smart| smart.adverts.get(index))
+    else {
+        return Ok(None);
+    };
+    let (stock, using, hours) = (
+        advert.stock().map(|stock| (stock.stat.clone(), stock.per)),
+        advert.using().cloned(),
+        advert.hours,
+    );
+    if let Some((stat, per)) = stock {
+        crate::sim::settle(world, object);
+        if !stocked(
+            world,
+            object,
+            &Stock {
+                stat: stat.clone(),
+                per,
+            },
+        ) {
+            return Err("out of stock");
+        }
+        if !crate::sim::add_delta(world, object, &stat, -f64::from(per))
+            && let Some(stats) = world.get_mut::<Stats>(object)
+            && let Some(base) = stats.base(&stat)
+        {
+            stats.set_base(&stat, base - per);
+        }
+    }
+    let Some(using) = using else {
+        return Ok(None);
+    };
+    crate::sim::settle(world, holder);
+    let (_, serial) = crate::damage::effects::EffectRequest::new(holder, using)
+        .with_source(object)
+        .apply_apart(world);
+    if let Some(serial) = serial {
+        crate::sim::pass::bound_status(world, holder, serial, hours);
+    }
+    Ok(serial)
+}
+
+/// Ends the `using` status numbered `serial` on `holder`, the holder
+/// settled first, as its use ends.
+pub(crate) fn end_using(world: &mut World, holder: Entity, serial: u64) {
+    crate::sim::settle(world, holder);
+    crate::damage::effects::end_effect_serial(world, holder, serial);
 }
 
 /// The system's state between steps.
@@ -1117,6 +1434,7 @@ fn describe_smart_objects(world: &mut World) {
         .genre(RPG)
         .genre(SHOOTER)
         .genre(ARPG)
+        .genre(SIM)
         .sample(r#"{ "adverts": [{ "id": "rest", "behaviour": "rest" }] }"#)
         .roundtrip(round_trip::<SmartObject>),
     );
@@ -1198,8 +1516,49 @@ fn describe_smart_objects(world: &mut World) {
             )
             .default("[0.0, 0.0]"),
         )
+        .field(
+            FieldDescription::new(
+                "using",
+                FieldType::Data("effects"),
+                "the status its user holds while it holds the place, from its `use` step to its `release` or its behaviour's end; a sim status ends at the advert's hours at the latest, and an advert with it has hours",
+            )
+            .default("null"),
+        )
+        .field(
+            FieldDescription::new(
+                "stock",
+                FieldType::Shape(STOCK_SHAPE),
+                "the object's stat a use draws; an object it would leave under its minimum has no free place",
+            )
+            .default("null"),
+        )
         .sample(r#"{ "id": "rest", "behaviour": "rest" }"#)
         .roundtrip(round_trip::<Advert>),
+    );
+    describe_shape(
+        world,
+        ComponentDescription::new(
+            STOCK_SHAPE,
+            "The stock a use draws from its object: `per` of its stat a use, a base delta at the `use` step.",
+        )
+        .field(FieldDescription::new(
+            "stat",
+            FieldType::Text,
+            "the object's stat",
+        ))
+        .field(
+            FieldDescription::new(
+                "per",
+                FieldType::F32 {
+                    min: Bound::Exclusive(0.0),
+                    max: Bound::Open,
+                },
+                "how much a use draws",
+            )
+            .default("1.0"),
+        )
+        .sample(r#"{ "stat": "meals" }"#)
+        .roundtrip(round_trip::<Stock>),
     );
     describe_conditions(world);
     meetings::describe_meet(world);

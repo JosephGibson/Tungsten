@@ -1,0 +1,8 @@
+{
+  "intensity": { "max": 1, "rate": 0 },
+  "grant": ["status.sleeping"],
+  "modifiers": [
+    { "stat": "rest_rate", "modifier": { "add": 0.2 } },
+    { "stat": "food_rate", "modifier": { "pct": -0.5 } }
+  ]
+}

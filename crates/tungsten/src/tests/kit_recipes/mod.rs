@@ -29,10 +29,12 @@ mod determinism;
 mod platformer;
 mod rpg;
 mod shooter;
+mod sim;
 mod top_down;
 
-/// The five reference genres, each a fixture folder.
-pub(crate) const GENRES: [&str; 5] = ["platformer", "top_down", "rpg", "shooter", "arpg"];
+/// The five reference genres and the sim's (redo 8.9's second part), each
+/// a fixture folder.
+pub(crate) const GENRES: [&str; 6] = ["platformer", "top_down", "rpg", "shooter", "arpg", "sim"];
 
 /// The two frame lengths every recipe runs at: one step a frame, and two.
 pub(crate) const DTS: [f32; 2] = [1.0 / 60.0, 1.0 / 30.0];

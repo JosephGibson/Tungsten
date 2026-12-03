@@ -1,0 +1,18 @@
+{
+  "tag": "inn_table",
+  "components": {
+    "smart_object": {
+      "adverts": [
+        {
+          "id": "dine",
+          "tags": ["advert.dine", "food.cooked"],
+          "satisfies": { "warmth": 0.6 },
+          "behaviour": "dine",
+          "hours": 1,
+          "using": "dining",
+          "spot": [0, 16]
+        }
+      ]
+    }
+  }
+}

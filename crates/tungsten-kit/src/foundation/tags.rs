@@ -12,8 +12,8 @@ use tungsten_core::{
 use crate::damage::health::Health;
 
 use crate::foundation::describe::{
-    ARPG, ComponentDescription, FieldDescription, FieldType, PLATFORMER, RPG, SHOOTER, TOP_DOWN,
-    describe, describe_kind, round_trip,
+    ARPG, ComponentDescription, FieldDescription, FieldType, PLATFORMER, RPG, SHOOTER, SIM,
+    TOP_DOWN, describe, describe_kind, round_trip,
 };
 use crate::foundation::inspect::register_rows;
 use crate::foundation::phases::ensure_phases;
@@ -574,6 +574,7 @@ impl Plugin for TagsPlugin {
                 .genre(RPG)
                 .genre(SHOOTER)
                 .genre(ARPG)
+                .genre(SIM)
                 .sample(r#"["team.player"]"#)
                 .roundtrip(round_trip::<TagsDef>),
         );

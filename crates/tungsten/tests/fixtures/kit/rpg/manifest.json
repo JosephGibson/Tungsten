@@ -227,6 +227,15 @@
     },
     "constable": {
       "path": "prefabs/constable.json"
+    },
+    "gourmet": {
+      "path": "prefabs/gourmet.json"
+    },
+    "inn_table": {
+      "path": "prefabs/inn_table.json"
+    },
+    "bread_shelf": {
+      "path": "prefabs/bread_shelf.json"
     }
   },
   "data": {
@@ -242,6 +251,9 @@
       },
       "minds": {
         "path": "data/mind_tags.json"
+      },
+      "dining": {
+        "path": "data/dining_tags.json"
       }
     },
     "loot_tables": {
@@ -311,6 +323,9 @@
       },
       "in_hall": {
         "path": "data/effects/in_hall.json"
+      },
+      "dining": {
+        "path": "data/effects/dining.json"
       }
     },
     "cue_rules": {
@@ -369,6 +384,9 @@
       },
       "needs": {
         "path": "data/stats/needs.json"
+      },
+      "dining": {
+        "path": "data/stats/dining.json"
       }
     },
     "calendar": {
@@ -440,6 +458,9 @@
       },
       "constable": {
         "path": "data/minds/constable.json"
+      },
+      "diner": {
+        "path": "data/minds/diner.json"
       }
     },
     "behaviours": {
@@ -460,6 +481,9 @@
       },
       "confront": {
         "path": "data/behaviours/confront.json"
+      },
+      "dine": {
+        "path": "data/behaviours/dine.json"
       }
     },
     "factions": {

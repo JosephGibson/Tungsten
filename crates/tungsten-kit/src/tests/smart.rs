@@ -394,3 +394,235 @@ fn a_restore_drops_every_place() {
     step(&mut world, &mut schedule);
     assert!(world.resource::<Reservations>().is_empty());
 }
+
+#[test]
+fn using_and_stock_load_and_refuse() {
+    use crate::damage::effects::EffectsPlugin;
+    let refuse = |data: serde_json::Value, says: &str| {
+        let error = serde_json::from_value::<SmartObject>(data.clone())
+            .expect_err(&data.to_string())
+            .to_string();
+        assert!(error.contains(says), "{data}: {error}");
+    };
+    let advert = |extra: serde_json::Value| {
+        let mut base = json!({ "id": "eat", "behaviour": "eat" });
+        base.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        json!({ "adverts": [base] })
+    };
+    refuse(
+        advert(json!({ "using": "eating" })),
+        "using: a status held while used lasts the advert's hours",
+    );
+    refuse(
+        advert(json!({ "stock": { "stat": "Meals" } })),
+        "`Meals` is not a stat name",
+    );
+    refuse(
+        advert(json!({ "stock": { "stat": "meals", "per": 0 } })),
+        "per: must be finite and > 0",
+    );
+    refuse(
+        advert(json!({ "stock": { "stat": "meals", "from": "larder" } })),
+        "unknown field",
+    );
+    let fine: SmartObject = serde_json::from_value(advert(json!({
+        "hours": 0.5, "using": "eating", "stock": { "stat": "meals" }
+    })))
+    .unwrap();
+    let eat = &fine.adverts()[0];
+    assert_eq!(eat.using().and_then(DataRef::id), Some("eating"));
+    assert_eq!(
+        eat.stock().map(|stock| (stock.stat(), stock.per())),
+        Some(("meals", 1.0))
+    );
+    let written = serde_json::to_value(&fine).unwrap();
+    assert_eq!(written["adverts"][0]["using"], json!("eating"));
+    assert_eq!(
+        written["adverts"][0]["stock"],
+        json!({ "stat": "meals", "per": 1.0 })
+    );
+    let plain = serde_json::to_value(SmartObject::new([Advert::new("sit", "sit")])).unwrap();
+    assert!(
+        plain["adverts"][0].get("using").is_none() && plain["adverts"][0].get("stock").is_none()
+    );
+    // The load checks the status against the effects entries.
+    let (mut world, mut schedule) = rig();
+    EffectsPlugin.build(&mut schedule, &mut world);
+    schedule.resolve().unwrap();
+    let missing = check_object(&fine, &world).unwrap_err();
+    assert_eq!(
+        (missing.field.as_str(), missing.id.as_str()),
+        ("adverts[0].using", "eating")
+    );
+    let eating: Effect = serde_json::from_value(json!({})).unwrap();
+    world
+        .resource_mut::<DataRegistry>()
+        .insert("eating", eating);
+    assert!(check_object(&fine, &world).is_ok());
+}
+
+#[test]
+fn an_empty_stock_is_unavailable() {
+    use crate::ai::mind::tests::{declare, holder, insert_mind, mind, object, rig, step};
+    use crate::ai::mind::{Mind, MindEntry, Scorer, candidates, objects_in_order};
+    use tungsten_core::physics::Position;
+    let (mut world, mut schedule) = rig();
+    declare(&mut world, json!({ "meals": { "min": 0, "max": 10 } }));
+    let eat = || Advert::new("eat", "loiter").with_stock(Stock::new("meals", 1.0));
+    let larder = |world: &mut World, x: f32, meals: Option<f32>| {
+        let larder = object(world, Vec2::new(x, 0.0), vec![eat()]);
+        if let Some(meals) = meals {
+            world.insert(larder, Stats::new().with("meals", meals));
+        }
+        larder
+    };
+    // Half a meal less one is under the floor; the last meal is not.
+    let bare = larder(&mut world, 10.0, Some(0.5));
+    let last = larder(&mut world, 20.0, Some(1.0));
+    let full = larder(&mut world, 30.0, Some(4.0));
+    let unstocked = larder(&mut world, 40.0, None);
+    assert_eq!(
+        [bare, last, full, unstocked].map(|larder| advert_stocked(&world, larder, 0)),
+        [false, true, true, false]
+    );
+    // Unbounded below, a stock's floor is 0.
+    let pantry = object(
+        &mut world,
+        Vec2::new(50.0, 0.0),
+        vec![Advert::new("eat", "loiter").with_stock(Stock::new("loaves", 2.0))],
+    );
+    world.insert(pantry, Stats::new().with("loaves", 1.5));
+    assert!(!advert_stocked(&world, pantry, 0));
+    world.insert(pantry, Stats::new().with("loaves", 2.0));
+    assert!(advert_stocked(&world, pantry, 0));
+    // The empty larder is no candidate, or a disqualified one when listed.
+    let tobin = world.spawn_with((Position(Vec2::ZERO),));
+    let near: MindEntry = serde_json::from_value(json!({
+        "considerations": [{ "input": "distance", "curve": "falloff" }]
+    }))
+    .unwrap();
+    let listing: MindEntry = serde_json::from_value(json!({ "considerations": [
+        { "input": "available" },
+        { "input": "distance", "curve": "falloff" }
+    ] }))
+    .unwrap();
+    let mut objects = Vec::new();
+    objects_in_order(&world, &mut objects);
+    let list = |rule: &MindEntry| {
+        let mind = Mind::new("x");
+        let mut out = Vec::new();
+        let scorer = Scorer::new(&world, tobin, &mind, rule, Vec2::ZERO).unwrap();
+        candidates(&scorer, &objects, None, &[], &mut out);
+        out.iter()
+            .map(|candidate| {
+                (
+                    candidate.choice.object,
+                    candidate.free,
+                    candidate.score > 0.0,
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        list(&near),
+        [(last, true, true), (full, true, true), (pantry, true, true)]
+    );
+    assert_eq!(list(&listing)[0], (bare, false, false));
+    // A mind passes the empty larder for the last meal.
+    insert_mind(
+        &mut world,
+        "near",
+        json!({ "considerations": [{ "input": "distance", "curve": "falloff" }] }),
+    );
+    let ida = holder(&mut world, Vec2::ZERO, "near");
+    step(&mut world, &mut schedule);
+    assert_eq!(mind(&world, ida).object(), Some(last));
+}
+
+#[test]
+fn a_restore_ends_every_using_status() {
+    use crate::damage::effects::{EffectRequest, EffectsPlugin};
+    use crate::foundation::stats::StatsPlugin;
+    use crate::sim::{SimPlugin, SimState};
+    use tungsten_core::save::{self, capture_world, restore_world};
+
+    #[derive(Debug, Clone, Copy)]
+    struct Marker;
+
+    let mut world = World::new();
+    world.insert_resource(Time::new());
+    world.insert_resource(CommandBuffer::new());
+    world.insert_resource(Flags::default());
+    let mut schedule = Schedule::new();
+    TagsPlugin::new().build(&mut schedule, &mut world);
+    StatsPlugin::new().build(&mut schedule, &mut world);
+    EffectsPlugin.build(&mut schedule, &mut world);
+    InteractPlugin.build(&mut schedule, &mut world);
+    SmartObjectsPlugin.build(&mut schedule, &mut world);
+    SimPlugin::new().build(&mut schedule, &mut world);
+    schedule.resolve().unwrap();
+    // A sim status, a plain one, and one no advert names.
+    for (id, effect) in [
+        ("eating", json!({ "intensity": { "max": 1, "rate": 0 } })),
+        ("dining", json!({})),
+        ("blessed", json!({})),
+    ] {
+        let effect: Effect = serde_json::from_value(effect).unwrap();
+        world.resource_mut::<DataRegistry>().insert(id, effect);
+    }
+    let advert = |id: &str, using: &str| {
+        Advert::new(id, id)
+            .with_hours(1.0)
+            .with_using(DataRef::by_id(using))
+    };
+    let table = world.spawn_with((
+        at(10.0, 0.0),
+        SmartObject::new([advert("eat", "eating"), advert("dine", "dining")]),
+    ));
+    save::name(&mut world, table, None, "table").unwrap();
+    let tobin = world.spawn_with((at(0.0, 0.0), Stats::new(), SimState::new()));
+    save::name(&mut world, tobin, None, "tobin").unwrap();
+    step(&mut world, &mut schedule);
+    for index in 0..2 {
+        assert!(
+            begin_use(&mut world, tobin, table, index)
+                .unwrap()
+                .is_some()
+        );
+    }
+    EffectRequest::new(tobin, DataRef::by_id("blessed")).apply(&mut world);
+    // The same status applied another way is no use's.
+    let ida = world.spawn_with((at(0.0, 40.0), Stats::new()));
+    save::name(&mut world, ida, None, "ida").unwrap();
+    EffectRequest::new(ida, DataRef::by_id("dining")).apply(&mut world);
+    step(&mut world, &mut schedule);
+    let held_by = |world: &World, holder: Entity| {
+        let mut ids: Vec<String> = world
+            .get::<Effects>(holder)
+            .unwrap()
+            .instances()
+            .filter_map(|instance| instance.effect().id().map(str::to_owned))
+            .collect();
+        ids.sort();
+        ids
+    };
+    let held = |world: &World| {
+        [
+            held_by(world, tobin).join(" "),
+            held_by(world, ida).join(" "),
+        ]
+    };
+    assert_eq!(held(&world), ["blessed dining eating", "dining"]);
+    let saved = capture_world(&world).unwrap();
+    restore_world(&mut world, &saved, &(Marker,)).unwrap();
+    assert_eq!(
+        held(&world),
+        ["blessed", "dining"],
+        "no run left to end the uses'"
+    );
+    assert!(world.get::<SimState>(tobin).unwrap().statuses.is_empty());
+    step(&mut world, &mut schedule);
+    assert_eq!(held(&world), ["blessed", "dining"]);
+}

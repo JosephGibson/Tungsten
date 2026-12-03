@@ -6716,14 +6716,18 @@ pub fn tungsten_kit::Advert::new(impl core::convert::Into<alloc::string::String>
 pub fn tungsten_kit::Advert::satisfies(&self) -> impl core::iter::traits::iterator::Iterator<Item = (&str, f32)>
 pub fn tungsten_kit::Advert::satisfying(self, impl core::convert::Into<alloc::string::String>, f32) -> Self
 pub fn tungsten_kit::Advert::spot(&self, u16) -> glam::f32::vec2::Vec2
+pub fn tungsten_kit::Advert::stock(&self) -> core::option::Option<&tungsten_kit::Stock>
 pub fn tungsten_kit::Advert::tags(&self) -> &[alloc::string::String]
+pub fn tungsten_kit::Advert::using(&self) -> core::option::Option<&tungsten_core::assets::data::DataRef<tungsten_kit::Effect>>
 pub fn tungsten_kit::Advert::when(&self) -> core::option::Option<&tungsten_kit::Condition>
 pub fn tungsten_kit::Advert::with_capacity(self, u16) -> Self
 pub fn tungsten_kit::Advert::with_hours(self, f32) -> Self
 pub fn tungsten_kit::Advert::with_meet(self, tungsten_kit::Meet) -> Self
 pub fn tungsten_kit::Advert::with_spot(self, glam::f32::vec2::Vec2) -> Self
 pub fn tungsten_kit::Advert::with_spots(self, impl core::iter::traits::collect::IntoIterator<Item = glam::f32::vec2::Vec2>) -> Self
+pub fn tungsten_kit::Advert::with_stock(self, tungsten_kit::Stock) -> Self
 pub fn tungsten_kit::Advert::with_tags<I, S>(self, I) -> Self where I: core::iter::traits::collect::IntoIterator<Item = S>, S: core::convert::Into<alloc::string::String>
+pub fn tungsten_kit::Advert::with_using(self, tungsten_core::assets::data::DataRef<tungsten_kit::Effect>) -> Self
 pub fn tungsten_kit::Advert::with_when(self, tungsten_kit::Condition) -> Self
 impl core::clone::Clone for tungsten_kit::Advert
 pub fn tungsten_kit::Advert::clone(&self) -> tungsten_kit::Advert
@@ -13050,6 +13054,29 @@ impl core::marker::Unpin for tungsten_kit::SteeringPlugin
 impl core::marker::UnsafeUnpin for tungsten_kit::SteeringPlugin
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::SteeringPlugin
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::SteeringPlugin
+pub struct tungsten_kit::Stock
+impl tungsten_kit::Stock
+pub fn tungsten_kit::Stock::new(impl core::convert::Into<alloc::string::String>, f32) -> Self
+pub fn tungsten_kit::Stock::per(&self) -> f32
+pub fn tungsten_kit::Stock::stat(&self) -> &str
+impl core::clone::Clone for tungsten_kit::Stock
+pub fn tungsten_kit::Stock::clone(&self) -> tungsten_kit::Stock
+impl core::cmp::PartialEq for tungsten_kit::Stock
+pub fn tungsten_kit::Stock::eq(&self, &tungsten_kit::Stock) -> bool
+impl core::fmt::Debug for tungsten_kit::Stock
+pub fn tungsten_kit::Stock::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tungsten_kit::Stock
+impl serde_core::ser::Serialize for tungsten_kit::Stock
+pub fn tungsten_kit::Stock::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for tungsten_kit::Stock
+pub fn tungsten_kit::Stock::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
+impl core::marker::Freeze for tungsten_kit::Stock
+impl core::marker::Send for tungsten_kit::Stock
+impl core::marker::Sync for tungsten_kit::Stock
+impl core::marker::Unpin for tungsten_kit::Stock
+impl core::marker::UnsafeUnpin for tungsten_kit::Stock
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::Stock
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::Stock
 #[non_exhaustive] pub struct tungsten_kit::Struck
 pub tungsten_kit::Struck::amount: f32
 pub tungsten_kit::Struck::entity: tungsten_core::ecs::entity::Entity

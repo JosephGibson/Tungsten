@@ -312,7 +312,7 @@ component looks: Looks the entity shows while its tags pass their filters: a tin
 component mind: A holder that chooses: its `minds` entry scores the adverts within its search and starts the winner's behaviour, its schedule a consideration.
   field mind: minds ID or entry — its `minds` entry's ID
   field schedule: text = null — the `schedules` entry its `schedule` input reads
-  genres: top_down, rpg, shooter, arpg
+  genres: top_down, rpg, shooter, arpg, sim
   sample: { "mind": "villager" }
 component navigator: Walks its `top_down_mover` to the first of its goals that resolves, by paths on the grid of the tiles under it, round walls, searching again as its goal moves or the walls change; arrives once a goal, pushing `arrived`.
   field goals: list of shape nav_goal — 1 to 8 goals in order: each step the first that resolves is followed, and with none it stands
@@ -321,7 +321,7 @@ component navigator: Walks its `top_down_mover` to the first of its goals that r
   field arrive: f32 (>= 0) = 4.0 — world pixels from its path's end within which it arrives; at least half its mover's step
   field repath: f32 (> 0) = 0.5 — seconds at least between searches for a goal that moves
   field on: bool = true — whether it walks; off, it writes a stop once and nothing more
-  genres: top_down, rpg, shooter
+  genres: top_down, rpg, shooter, sim
   sample: { "goals": [{ "point": [64, 32] }] }
 component orbit: Places the entity on a circle about a centre, turning at a speed: blades about a wielder, a firebar's ball.
   field center: shape target = null — the circle's centre; the point it is at on its first step when left out
@@ -425,18 +425,18 @@ component shield: Takes damage before health, and recharges after a delay withou
   sample: { "max": 3 }
 component sim: A simulated holder: its dynamic stats' spans, advanced by the sim's pass in world time.
   field phase: f32 (>= 0) = null — the world minutes into the resample grid its grid events fall at; its seed's when left out
-  genres: top_down, rpg
+  genres: top_down, rpg, sim
   sample: {}
 component smart_object: What an object offers minds and players: adverts, each a use with its tags, the needs it satisfies, the behaviour that runs it and the places it holds; a mind reserves a place before its behaviour starts, a player's use while its focus stays.
   field adverts: list of shape advert — its adverts, 1 to 16, no two of one ID
-  genres: top_down, rpg, shooter, arpg
+  genres: top_down, rpg, shooter, arpg, sim
   sample: { "adverts": [{ "id": "rest", "behaviour": "rest" }] }
 component space: A space: a holder with its own tags, stats and statuses, holding the holders its shape holds.
   field shape: shape space_shape — a spawned room's place's rect, or a rect or polygon in world pixels
   field tags: list of tag = null — its own tags; the load checks each
   field stats: stat name → base = null — its own stats, each bounded as the data declares it: `temperature` approaching `temperature_target` at `exchange` where the data says so; the index keeps `occupants`
   field occupant_statuses: list of effects ID or entry = null — statuses applied to a holder that enters and ended on one that leaves
-  genres: top_down, rpg
+  genres: top_down, rpg, sim
   sample: { "shape": { "rect": [0, 0, 64, 48] } }
 component spawn_children: Prefabs spawned once as the entity's children, at offsets from it.
   field children: list of shape child — the value itself: each child's prefab and offset, in order
@@ -464,7 +464,7 @@ component squad: A squad's member: members of one id share a board, its freshest
   sample: { "id": "a" }
 component stats: Named values with ordered modifiers, which the movers, health and cooldowns read.
   field bases: stat name → finite base, or { base, lines: [line] } — the value itself: each stat well-known or declared, its base within its bounds; a line is `{ modifier, with, while, against }`, the entity's own under the source `base`, its tags declared
-  genres: platformer, top_down, rpg, shooter, arpg
+  genres: platformer, top_down, rpg, shooter, arpg, sim
   sample: { "move_speed": 160 }
 component stay_in_view: Clamps the entity's box inside an area and stops its outward speed; exactly one of `region` and `view`.
   field region: [[min_x, min_y], [max_x, max_y]] = null — the closed box, in world pixels
@@ -488,7 +488,7 @@ component surround: A target's rings of slots, each held by one attacker whose p
   sample: { "rings": [{ "slots": 8, "radius": 40 }] }
 component tags: The entity's tags: dotted names the items filter on.
   field names: list of tag — the value itself: the names, each declared by `tags` data or a `TagsPlugin`
-  genres: platformer, top_down, rpg, shooter, arpg
+  genres: platformer, top_down, rpg, shooter, arpg, sim
   sample: ["team.player"]
 component threat_table: A holder's threats by entity: the damage each deals it, its closeness within `radius` while `near` is on, and taunts, which put a subject passing `with` on top; entries halve every `half_life` seconds, and a full table's new entry replaces its lowest when higher. The mind input `threat_level` reads it. Not saved: a load gives it back empty.
   field damage: f32 (>= 0) = 1.0 — the threat a point of damage taken adds for its source
@@ -503,7 +503,7 @@ component top_down_mover: A top-down character: it moves at its speed in its int
   field speed: f32 (> 0) — world pixels per second at full tilt
   field acceleration: f32 (> 0) = null — world pixels per second squared toward full tilt while moving; null reaches it at once
   field deceleration: f32 (> 0) = null — world pixels per second squared toward rest once stopped; null stops at once
-  genres: platformer, top_down, rpg, shooter, arpg
+  genres: platformer, top_down, rpg, shooter, arpg, sim
   sample: { "speed": 240 }
 component walker: Walks its `platformer_controller` by what its casts find ahead: it hops a body or a wall it has room over, walks off a drop within its depth, leaps a gap its reach spans, and turns or stops at its ends; with `toward` it turns to its target's side.
   field heading: one of left | right = "right" — the way it heads at its spawn
@@ -619,7 +619,13 @@ shape advert: One use an object offers: its tags, the needs it satisfies, its be
   field when: shape condition = null — offered only while it holds, the object the subject and the user the other
   field meet: shape meet = null — a meeting with the character carrying it: one place, standing off its user, and no `spot`
   field spot: an offset [x, y] off the object's anchor every place shares, or a list of them, one a place = [0.0, 0.0] — where its places stand; none on a meeting
+  field using: effects ID or entry = null — the status its user holds while it holds the place, from its `use` step to its `release` or its behaviour's end; a sim status ends at the advert's hours at the latest, and an advert with it has hours
+  field stock: shape advert_stock = null — the object's stat a use draws; an object it would leave under its minimum has no free place
   sample: { "id": "rest", "behaviour": "rest" }
+shape advert_stock: The stock a use draws from its object: `per` of its stat a use, a base delta at the `use` step.
+  field stat: text — the object's stat
+  field per: f32 (> 0) = 1.0 — how much a use draws
+  sample: { "stat": "meals" }
 shape affix: An `affixes` entry: a prefix or suffix of a group, its weights, tiers and lines.
   field kind: one of prefix | suffix — where it goes on an item's name
   field group: text — an item takes one affix of a group, `[a-z][a-z0-9_]*`
@@ -1362,6 +1368,7 @@ shape mind_entry: How a mind chooses: considerations read through curves and com
   field inertia: f32 (>= 0) = 0.1 — added to the current choice's score at a recheck
   field search: f32 (> 0) = 400.0 — world pixels from the holder within which an object's adverts are candidates
   field weight: text = "weight" — the stat a candidate's score is weighted by, read in its context: the advert's tags, the object's and the space's at its spot; 1 without it
+  field satisfaction: text = null — the stat each need's benefit is scaled by, read in the candidate's context and the need's tag `need.<name>` over a base of 1, below 0 read as 0; none, or a holder without it, reads 1
   field hostile: shape who = null — the remembered targets it holds a threat, by their tags and, when given, its stance toward them; every target without one
   field hold: tag filter = null — the holder's tags that hold it still: no choice, no step, its mover stopped
   field cover: shape mind_cover = null — with a threat, the cover points on its navigator's grid near it, each an advert of one place

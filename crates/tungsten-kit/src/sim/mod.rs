@@ -13,7 +13,8 @@ use tungsten_core::{
 };
 
 use crate::foundation::describe::{
-    Bound, ComponentDescription, FieldDescription, FieldType, RPG, TOP_DOWN, describe,
+    Bound, ComponentDescription, FieldDescription, FieldType, RPG, SIM as SIM_GENRE, TOP_DOWN,
+    describe,
 };
 use crate::foundation::phases::{Phase, ensure_phases};
 use crate::foundation::stats::STATS_APPLY;
@@ -300,6 +301,7 @@ impl Plugin for SimPlugin {
             )
             .genre(TOP_DOWN)
             .genre(RPG)
+            .genre(SIM_GENRE)
             .sample("{}")
             .roundtrip(round_trip_sim),
         );

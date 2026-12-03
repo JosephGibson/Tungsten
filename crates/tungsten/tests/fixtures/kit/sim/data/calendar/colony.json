@@ -1,0 +1,5 @@
+{
+  "ratio": 3600,
+  "start": { "hour": 6 },
+  "seasons": [{ "name": "summer", "days": 90 }]
+}

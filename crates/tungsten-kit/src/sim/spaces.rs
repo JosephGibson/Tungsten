@@ -17,8 +17,8 @@ use tungsten_core::{
 
 use crate::damage::effects::{EFFECTS, Effect, EffectRequest, end_effect};
 use crate::foundation::describe::{
-    ComponentDescription, FieldDescription, FieldType, RPG, TOP_DOWN, describe, describe_shape,
-    round_trip,
+    ComponentDescription, FieldDescription, FieldType, RPG, SIM, TOP_DOWN, describe,
+    describe_shape, round_trip,
 };
 use crate::foundation::phases::{Phase, ensure_phases};
 use crate::foundation::saved::order_of;
@@ -916,6 +916,7 @@ fn describe_spaces(world: &mut World) {
         )
         .genre(TOP_DOWN)
         .genre(RPG)
+        .genre(SIM)
         .sample(r#"{ "shape": { "rect": [0, 0, 64, 48] } }"#)
         .roundtrip(round_trip::<SpaceDef>),
     );

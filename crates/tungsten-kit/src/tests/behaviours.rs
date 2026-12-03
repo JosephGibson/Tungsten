@@ -5,6 +5,7 @@ use crate::ai::mind::tests::{
 use crate::ai::mind::{MindBudget, rethink};
 use crate::ai::smart::{Advert, reservation_of, reserved};
 use crate::damage::health::Health;
+use crate::foundation::stats::Stats;
 use crate::foundation::tags::{TagFilter, Tags};
 use crate::foundation::trace::KitTrace;
 use crate::overlap::interact::{Interacted, Interactor};
@@ -13,7 +14,7 @@ use crate::story::condition::Condition;
 use serde_json::json;
 use tungsten_core::physics::Position;
 use tungsten_core::{
-    EventQueue, LayerKind, Schedule, TilemapData, TilemapInstance, TilemapRegistry,
+    DataRef, EventQueue, LayerKind, Plugin, Schedule, TilemapData, TilemapInstance, TilemapRegistry,
 };
 
 /// `rows` as a map of 16 px cells, `#` a wall, placed at the origin.
@@ -675,4 +676,152 @@ fn an_attack_step_is_checked_at_load() {
         (missing.field.as_str(), missing.kind, missing.id.as_str()),
         ("steps.0.attack.pressure", "patterns entry", "menace")
     );
+}
+
+/// The rig with effects and, with `clock`, a sim clock of a world minute a
+/// step; the `near` mind and the effects `eating`, a sim status, and
+/// `dining`, a plain one.
+fn using_rig(clock: bool) -> (World, Schedule) {
+    use crate::damage::effects::{Effect, EffectsPlugin};
+    let (mut world, mut schedule) = rig_with(clock);
+    EffectsPlugin.build(&mut schedule, &mut world);
+    schedule.resolve().unwrap();
+    if clock {
+        let calendar: crate::sim::Calendar = serde_json::from_value(json!({
+            "ratio": 3600, "start": { "hour": 8 }, "seasons": [{ "name": "year", "days": 360 }]
+        }))
+        .unwrap();
+        world
+            .resource_mut::<DataRegistry>()
+            .insert("days", calendar);
+    }
+    for (id, effect) in [
+        ("eating", json!({ "intensity": { "max": 1, "rate": 0 } })),
+        ("dining", json!({})),
+    ] {
+        let effect: Effect = serde_json::from_value(effect).unwrap();
+        world.resource_mut::<DataRegistry>().insert(id, effect);
+    }
+    near_mind(&mut world);
+    (world, schedule)
+}
+
+/// `entity`'s instances of the effect `id`: each serial and source.
+fn instances(world: &World, entity: Entity, id: &str) -> Vec<(u64, Option<Entity>)> {
+    use crate::damage::effects::Effects;
+    world
+        .get::<Effects>(entity)
+        .map_or_else(Vec::new, |effects| {
+            effects
+                .instances()
+                .filter(|instance| instance.effect().id() == Some(id))
+                .map(|instance| (instance.serial(), instance.source()))
+                .collect()
+        })
+}
+
+fn meals(world: &World, object: Entity) -> f32 {
+    world.get::<Stats>(object).unwrap().base("meals").unwrap()
+}
+
+#[test]
+fn a_use_applies_its_using_status_and_draws_its_stock() {
+    use crate::ai::smart::Stock;
+    use crate::sim::SimState;
+    let (mut world, mut schedule) = using_rig(true);
+    insert_behaviour(
+        &mut world,
+        "linger",
+        json!({ "steps": [{ "use": {} }, { "wait": "rethink" }] }),
+    );
+    let eat = Advert::new("eat", "linger")
+        .with_hours(0.5)
+        .with_using(DataRef::by_id("eating"))
+        .with_stock(Stock::new("meals", 1.0));
+    let larder = object(&mut world, Vec2::new(10.0, 0.0), vec![eat]);
+    world.insert(larder, Stats::new().with("meals", 2.0));
+    let tobin = holder(&mut world, Vec2::ZERO, "near");
+    world.insert(tobin, SimState::new());
+    step(&mut world, &mut schedule);
+    let serial = mind(&world, tobin).run.using.expect("its status's serial");
+    assert_eq!(instances(&world, tobin, "eating"), [(serial, Some(larder))]);
+    assert_eq!(meals(&world, larder), 1.0, "one meal drawn");
+    // Its behaviour runs on; the status ends at the advert's hours.
+    let begun = world.resource::<SimClock>().now();
+    let mut ended = None;
+    for _ in 0..40 {
+        step(&mut world, &mut schedule);
+        if instances(&world, tobin, "eating").is_empty() {
+            ended = Some(world.resource::<SimClock>().now() - begun);
+            break;
+        }
+    }
+    assert_eq!(ended, Some(30 * 60_000), "half a world hour");
+    assert_eq!(mind(&world, tobin).behaviour(), Some("linger"));
+    // A use its stock cannot meet fails before its press: half a meal.
+    let (mut world, mut schedule) = using_rig(false);
+    world.insert_resource(KitTrace::new(64));
+    insert_behaviour(
+        &mut world,
+        "queue",
+        json!({ "steps": [{ "wait": 0.1 }, { "use": {} }] }),
+    );
+    let eat = Advert::new("eat", "queue").with_stock(Stock::new("meals", 1.0));
+    let larder = object(&mut world, Vec2::new(10.0, 0.0), vec![eat]);
+    world.insert(larder, Stats::new().with("meals", 1.0));
+    let ida = holder(&mut world, Vec2::ZERO, "near");
+    step(&mut world, &mut schedule);
+    assert_eq!(mind(&world, ida).behaviour(), Some("queue"));
+    world
+        .get_mut::<Stats>(larder)
+        .unwrap()
+        .set_base("meals", 0.5);
+    steps(&mut world, &mut schedule, 6);
+    assert_eq!(failures(&world, ida), [("use", "out of stock")]);
+    assert_eq!(meals(&world, larder), 0.5, "nothing drawn");
+}
+
+#[test]
+fn an_end_and_a_release_end_the_using_status() {
+    let (mut world, mut schedule) = using_rig(false);
+    insert_behaviour(
+        &mut world,
+        "dine",
+        json!({ "steps": [{ "use": {} }, { "wait": 0.5 }] }),
+    );
+    let dine = Advert::new("dine", "dine")
+        .with_hours(1.0)
+        .with_using(DataRef::by_id("dining"));
+    let table = object(&mut world, Vec2::new(10.0, 0.0), vec![dine]);
+    let tobin = holder(&mut world, Vec2::ZERO, "near");
+    step(&mut world, &mut schedule);
+    let serial = mind(&world, tobin).run.using.unwrap();
+    assert_eq!(instances(&world, tobin, "dining"), [(serial, Some(table))]);
+    steps(&mut world, &mut schedule, 29);
+    assert_eq!(counts(&world).ended(), 1, "its end");
+    assert!(instances(&world, tobin, "dining").is_empty());
+    assert_eq!(mind(&world, tobin).run.using, None);
+    // A release ends it, the behaviour running on.
+    let (mut world, mut schedule) = using_rig(false);
+    insert_behaviour(
+        &mut world,
+        "snack",
+        json!({ "steps": [{ "use": {} }, { "wait": 0.1 }, { "release": {} }, { "wait": 0.5 }] }),
+    );
+    let snack = Advert::new("snack", "snack")
+        .with_hours(1.0)
+        .with_using(DataRef::by_id("dining"));
+    let stall = object(&mut world, Vec2::new(10.0, 0.0), vec![snack]);
+    let ida = holder(&mut world, Vec2::ZERO, "near");
+    step(&mut world, &mut schedule);
+    assert_eq!(instances(&world, ida, "dining").len(), 1);
+    steps(&mut world, &mut schedule, 6);
+    assert_eq!(
+        mind(&world, ida).step(),
+        Some(3),
+        "released, on to its wait"
+    );
+    assert!(instances(&world, ida, "dining").is_empty());
+    assert_eq!(reserved(&world, stall, "snack"), 0);
+    assert_eq!(mind(&world, ida).behaviour(), Some("snack"));
 }
