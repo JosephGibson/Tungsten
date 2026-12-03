@@ -45,7 +45,8 @@ CLEARED_NAMES = (
 )  # fmt: skip
 RSS_POLL_SECONDS = 0.1
 # A run's deadline: a base that predates a row's script or bench variables
-# plays on forever, logging every frame. Rows measure 1-27 ms a frame.
+# plays on forever, logging every frame. Rows measure 1-27 ms a frame; a
+# slower row sets its own seconds a frame, `deadline_per_frame_s`.
 RUN_DEADLINE_FLOOR_S = 30
 RUN_DEADLINE_PER_FRAME_S = 0.05
 # A killed run's log keeps its head; e01-pit on 0.112 logs 337 MB in 78 s.
@@ -68,7 +69,8 @@ QUIET_SAMPLE_S = 5
 BUSY_SHARE = 0.20
 QUIET_POLL_S = 10
 QUIET_SPAN_S = 60
-# Quick mode: CPU rows, A1 B1 A2, no rerun; informational.
+# Quick mode: CPU rows, A1 B1 A2, no rerun, a row's frames capped at
+# QUICK_FRAMES; informational.
 QUICK_REPEAT = 3
 QUICK_FRAMES = 150
 # The GPU counter check: these rows, each at its warm-up plus 30 frames.
@@ -313,8 +315,14 @@ def read_rss_kib(pid, page_kib):
         return None
 
 
-def run_deadline(frames):
-    return RUN_DEADLINE_FLOOR_S + RUN_DEADLINE_PER_FRAME_S * frames
+def run_deadline(frames, per_frame_s=RUN_DEADLINE_PER_FRAME_S):
+    return RUN_DEADLINE_FLOOR_S + per_frame_s * frames
+
+
+def row_deadline(row, frames):
+    """A run of `row` over `frames` frames, warm-up and tail included: the
+    floor plus the row's `deadline_per_frame_s` a frame, or the default's."""
+    return run_deadline(frames, row.get("deadline_per_frame_s", RUN_DEADLINE_PER_FRAME_S))
 
 
 def run_child(argv, env, cwd, log_path, watch=None, deadline_s=None):
@@ -436,7 +444,7 @@ def one_run(row, binary, tree, run_dir, *, warmup, frames, gpu, lister, tree_rea
     label = "gpu" if gpu else "timing"
     env = child_env(os.environ, side_env(row, warmup=warmup, frames=frames, gpu=gpu, run_dir=run_dir))
     seen = set()
-    deadline = run_deadline(warmup + frames + (GPU_TAIL if gpu else 0))
+    deadline = row_deadline(row, warmup + frames + (GPU_TAIL if gpu else 0))
     result = run_child(
         [str(binary)], env, Path(tree) / row["folder"], run_dir / f"{label}.log",
         watch=lambda: seen.update(background_offenders(lister(), os.getpid())), deadline_s=deadline,
@@ -799,7 +807,7 @@ def sitting_rows(registry, names, quick=False, cpu_only=False):
     if quick or cpu_only:
         rows = [{**row, "gpu": False} for row in rows if row.get("gpu") != "only"]
     if quick:
-        rows = [{**row, "repeat": QUICK_REPEAT, "frames": QUICK_FRAMES} for row in rows]
+        rows = [{**row, "repeat": QUICK_REPEAT, "frames": min(row["frames"], QUICK_FRAMES)} for row in rows]
     return rows
 
 
@@ -972,7 +980,7 @@ def cmd_counters(args, root=REPO_ROOT, registry_path=REGISTRY):
         run_dir.mkdir()
         env = child_env(os.environ, side_env(row, warmup=row["warmup"], frames=COUNTER_FRAMES, gpu=False, run_dir=run_dir))
         result = run_child([str(binaries[row["package"]])], env, Path(root) / row["folder"], run_dir / "timing.log",
-                           deadline_s=run_deadline(row["warmup"] + COUNTER_FRAMES))  # fmt: skip
+                           deadline_s=row_deadline(row, row["warmup"] + COUNTER_FRAMES))  # fmt: skip
         shutil.rmtree(run_dir / "timing-user", ignore_errors=True)
         series = counter_series((run_dir / "timing.log").read_text(errors="replace"), row["warmup"], COUNTER_FRAMES)
         if result["exit_code"] != 0 or any(len(values) < COUNTER_FRAMES for values in series.values()):
@@ -1139,7 +1147,7 @@ def parser():
     sitting = commands.add_parser("sitting", help="the working tree against a ref, with an A/A and one rerun")
     sitting.add_argument("--base", help="the ref to export and measure as the base (default: the last vX.Y.Z tag on HEAD's history)")
     sitting.add_argument("--rows", help="comma-separated rows or groups (default: every row)")
-    sitting.add_argument("--quick", action="store_true", help="CPU rows, A1 B1 A2 at 3 repeats and 150 frames; informational")
+    sitting.add_argument("--quick", action="store_true", help="CPU rows, A1 B1 A2 at 3 repeats and at most 150 frames; informational")
     sitting.add_argument("--cpu-only", action="store_true", help="skip the GPU runs and GPU-only rows")
     sitting.add_argument("--wait-quiet", type=int, metavar="S", help="wait up to S seconds for 60 s of quiet")
     sitting.add_argument("--allow-background", action="store_true")

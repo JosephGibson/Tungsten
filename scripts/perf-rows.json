@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "about": "The benchmark rows `scripts/perf.py` runs (redo 7.3, D-078). Each row: its package and the folder it runs from, its launch (a bench row's TUNGSTEN_BENCH and preset, or an inline script's setup steps and the asserts it ends on), resolution, warm-up frames (setup included), measured frames, repeats, `gpu` (false, true for a GPU run beside each timing run, or \"only\"), owned metrics, validity guards, known-drift metrics, budgets and workload_version.",
+  "about": "The benchmark rows `scripts/perf.py` runs (redo 7.3, D-078). Each row: its package and the folder it runs from, its launch (a bench row's TUNGSTEN_BENCH and preset, or an inline script's setup steps and the asserts it ends on), resolution, warm-up frames (setup included), measured frames, repeats, `gpu` (false, true for a GPU run beside each timing run, or \"only\"), owned metrics, validity guards, known-drift metrics, budgets and workload_version; a row whose frames outrun 50 ms adds `deadline_per_frame_s`, its run deadline's seconds a frame over the 30 s floor.",
   "rows": [
     {
       "name": "physics",
