@@ -47,6 +47,9 @@
     },
     "stalwart": {
       "path": "prefabs/stalwart.json"
+    },
+    "nova": {
+      "path": "prefabs/nova.json"
     }
   },
   "data": {
@@ -71,6 +74,9 @@
       },
       "cinder_volley": {
         "path": "data/abilities/cinder_volley.json"
+      },
+      "frost_nova": {
+        "path": "data/abilities/frost_nova.json"
       },
       "strike": {
         "path": "data/abilities/strike.json"

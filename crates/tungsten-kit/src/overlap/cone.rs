@@ -203,6 +203,16 @@ impl Cone {
         self
     }
 
+    /// The cone, its reach times `scale` (a sheet's √area, redo 8.7), held
+    /// finite and above 0.
+    pub(crate) fn reach_scaled(&self, scale: f32) -> Self {
+        let reach = (self.reach * scale).clamp(f32::MIN_POSITIVE, f32::MAX);
+        Self {
+            reach,
+            ..self.clone()
+        }
+    }
+
     /// World pixels its rays reach.
     #[must_use]
     pub fn reach(&self) -> f32 {

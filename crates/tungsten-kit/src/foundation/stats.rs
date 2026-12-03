@@ -638,6 +638,8 @@ pub(crate) fn spent_at_use(stat: &str) -> bool {
         Stats::REPEATS,
         Stats::CHAIN,
         Stats::FORK,
+        Stats::AREA,
+        Stats::PROJECTILE_SPEED,
     ]
     .contains(&stat)
 }
@@ -908,9 +910,10 @@ impl Stats {
     /// A sheet spends [`SKILL_LEVEL`](Self::SKILL_LEVEL),
     /// [`COST`](Self::COST), [`COOLDOWN`](Self::COOLDOWN),
     /// [`PROJECTILE_COUNT`](Self::PROJECTILE_COUNT), [`PIERCE`](Self::PIERCE),
-    /// [`REPEATS`](Self::REPEATS), [`CHAIN`](Self::CHAIN) and
-    /// [`FORK`](Self::FORK) at its use, so a line on one may not wait for the
-    /// hit (`against`, or a state tag in `with`).
+    /// [`REPEATS`](Self::REPEATS), [`CHAIN`](Self::CHAIN),
+    /// [`FORK`](Self::FORK), [`AREA`](Self::AREA) and
+    /// [`PROJECTILE_SPEED`](Self::PROJECTILE_SPEED) at its use, so a line on
+    /// one may not wait for the hit (`against`, or a state tag in `with`).
     ///
     /// # Panics
     ///

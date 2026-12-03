@@ -307,6 +307,9 @@
       "bell": {
         "path": "data/abilities/bell.json"
       },
+      "cleave": {
+        "path": "data/abilities/cleave.json"
+      },
       "flask": {
         "path": "data/abilities/flask.json"
       },

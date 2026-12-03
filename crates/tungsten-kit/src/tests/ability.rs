@@ -7,7 +7,7 @@ use tungsten_core::{
 
 use crate::damage::effects::{Effect, Effects, EffectsPlugin};
 use crate::damage::health::HealthPlugin;
-use crate::foundation::stats::StatsPlugin;
+use crate::foundation::stats::{Modifier, StatsPlugin};
 use crate::foundation::tags::TagsPlugin;
 use crate::foundation::trace::KitTrace;
 use crate::intent::sheet::SkillLine;
@@ -3617,6 +3617,337 @@ fn a_bodiless_prefab_centres_on_its_shapes_offset() {
             point + shape,
             Vec2::new(100.0, 50.0),
             "the {prefab}'s shape centred on the user"
+        );
+    }
+}
+
+// Redo 8.7's first plan, Step 2: a sheet's area and projectile speed at
+// the spawns.
+
+/// A World for a sheet's spawns: a fixed step, commands, a trace, no
+/// gravity, the tags `spot`, `team.enemy` and `damage.fire` (a damage
+/// type), and the stats, health, physics, motion, hit, aim, cue, ability
+/// and cap plugins.
+fn area_rig() -> (World, Schedule) {
+    use crate::intent::aim::AimPlugin;
+    use crate::lifecycle::cap::CapPlugin;
+    use crate::overlap::hit::HitPlugin;
+    use tungsten_core::physics::{PhysicsConfig, PhysicsPlugin};
+    let mut world = World::new();
+    let mut time = Time::new();
+    time.set_fixed_step(STEP);
+    world.insert_resource(time);
+    world.insert_resource(CommandBuffer::new());
+    world.insert_resource(KitTrace::default());
+    world.insert_resource(PrefabRegistry::new());
+    world.insert_resource(PhysicsConfig {
+        gravity: Vec2::ZERO,
+        ..PhysicsConfig::default()
+    });
+    let mut schedule = Schedule::new();
+    TagsPlugin::new()
+        .with_tags(["spot", "team.enemy", "damage.fire"])
+        .build(&mut schedule, &mut world);
+    StatsPlugin::new().build(&mut schedule, &mut world);
+    HealthPlugin.build(&mut schedule, &mut world);
+    PhysicsPlugin.build(&mut schedule, &mut world);
+    LinearMotionPlugin.build(&mut schedule, &mut world);
+    HitPlugin.build(&mut schedule, &mut world);
+    AimPlugin.build(&mut schedule, &mut world);
+    CuesPlugin.build(&mut schedule, &mut world);
+    AbilitiesPlugin.build(&mut schedule, &mut world);
+    CapPlugin.build(&mut schedule, &mut world);
+    schedule.resolve().unwrap();
+    let types: crate::damage::kinds::DamageTypes =
+        serde_json::from_value(json!({ "damage.fire": {} })).unwrap();
+    world.resource_mut::<DataRegistry>().insert("types", types);
+    (world, schedule)
+}
+
+/// `payload` as a skill dealing fire 1, with its own `lines`.
+fn sheeted(payload: Payload, lines: Vec<SkillLine>) -> Ability {
+    let skill = lines.into_iter().fold(
+        crate::Skill::new().with_damage("damage.fire", 1.0, 1.0),
+        crate::Skill::with_line,
+    );
+    Ability::new().with_payload(payload).with_skill(skill)
+}
+
+fn area_line(modifier: Modifier) -> SkillLine {
+    SkillLine::stat(Stats::AREA, crate::Line::new(modifier))
+}
+
+/// Each `tag`ged entity's hitbox: its half extents and offset.
+fn hitboxes(world: &World, tag: &str) -> Vec<(Vec2, Vec2)> {
+    tagged(world, tag)
+        .iter()
+        .map(|&entity| {
+            let hitbox = world.get::<Hitbox>(entity).unwrap();
+            (hitbox.shape().shape().half_extents(), hitbox.offset())
+        })
+        .collect()
+}
+
+fn near(a: Vec2, b: Vec2) -> bool {
+    a.abs_diff_eq(b, 1e-4)
+}
+
+#[test]
+fn an_area_line_scales_a_spawned_hitbox_and_its_offset_by_its_root() {
+    let (mut world, _) = area_rig();
+    for (id, shape) in [
+        ("nova", json!({ "circle": 10 })),
+        ("slab", json!({ "aabb": [6, 3] })),
+    ] {
+        prefab(
+            &mut world,
+            id,
+            json!({ "tag": id, "components": {
+                "hitbox": { "shape": shape, "offset": [5, -2], "damage": 1 }
+            } }),
+        );
+    }
+    let wide = || vec![area_line(Modifier::Pct(0.44))];
+    let user = at(
+        &mut world,
+        0.0,
+        0.0,
+        (Abilities::new()
+            .with(DataRef::inline(sheeted(
+                spawn_of("nova", false, 0.0),
+                wide(),
+            )))
+            .with(DataRef::inline(sheeted(
+                spawn_of("slab", false, 0.0),
+                wide(),
+            ))),),
+    );
+    for name in ["#0", "#1"] {
+        assert_eq!(use_ability(&mut world, user, name), Used::Used);
+    }
+    flush(&mut world);
+    // Area 1.44: each length times its root, 1.2.
+    let [(radius, offset)] = hitboxes(&world, "nova")[..] else {
+        panic!("one nova");
+    };
+    assert!(near(radius, Vec2::splat(12.0)), "{radius}");
+    assert!(near(offset, Vec2::new(6.0, -2.4)), "{offset}");
+    let [(half, offset)] = hitboxes(&world, "slab")[..] else {
+        panic!("one slab");
+    };
+    assert!(near(half, Vec2::new(7.2, 3.6)), "{half}");
+    assert!(near(offset, Vec2::new(6.0, -2.4)), "{offset}");
+}
+
+#[test]
+fn an_area_line_scales_a_cones_reach() {
+    use crate::overlap::cone::Cone;
+    use crate::overlap::hit::Hurtbox;
+    use crate::{Damaged, Intent};
+    // A foe whose near edge is 111 px off, past the cone's 100.
+    let struck = |lines: Vec<SkillLine>| {
+        let (mut world, mut schedule) = area_rig();
+        let cone = Cone::new(100.0, 10.0, 1.0).with_filter(TagFilter::new().all(["team.enemy"]));
+        let mut intent = Intent::default();
+        intent.set_aim(Some(Vec2::X));
+        let user = at(
+            &mut world,
+            0.0,
+            0.0,
+            (
+                Abilities::new().with(DataRef::inline(sheeted(
+                    Payload::Cone(Box::new(cone)),
+                    lines,
+                ))),
+                intent,
+            ),
+        );
+        let foe = at(
+            &mut world,
+            115.0,
+            0.0,
+            (
+                Tags::new(["team.enemy"]),
+                Health::new(10.0),
+                Hurtbox::new(HitShape::circle(4.0)),
+            ),
+        );
+        step(&mut world, &mut schedule, STEP);
+        assert_eq!(use_ability(&mut world, user, "#0"), Used::Used);
+        step(&mut world, &mut schedule, STEP);
+        world
+            .resource::<EventQueue<Damaged>>()
+            .iter()
+            .any(|hit| hit.entity == foe)
+    };
+    assert!(!struck(Vec::new()), "out of the cone's 100 px");
+    assert!(
+        struck(vec![area_line(Modifier::Pct(0.44))]),
+        "area 1.44 reaches 120 px"
+    );
+}
+
+#[test]
+fn a_lob_keeps_its_launch() {
+    let launch = |lines: Vec<SkillLine>| {
+        let (mut world, _) = physics_rig(STEP);
+        prefab(
+            &mut world,
+            "shell",
+            json!({ "tag": "shell", "components": {
+                "linear_motion": { "velocity": [0, 0], "acceleration": [0, 300] }
+            } }),
+        );
+        let lob = sheeted(
+            Payload::SpawnWith(Box::new(
+                SpawnWith::new("shell").with_lob(Lob::new(400.0, [0.2, 2.0])),
+            )),
+            lines,
+        )
+        .with_target(AbilityTarget::Nearest {
+            filter: TagFilter::new().all(["team.enemy"]),
+            range: None,
+        });
+        let thrower = at(
+            &mut world,
+            0.0,
+            0.0,
+            (Abilities::new().with(DataRef::inline(lob)),),
+        );
+        at(&mut world, 300.0, -40.0, (Tags::new(["team.enemy"]),));
+        assert_eq!(use_ability(&mut world, thrower, "#0"), Used::Used);
+        flush(&mut world);
+        let [shell] = tagged(&world, "shell")[..] else {
+            panic!("one shell");
+        };
+        world.get::<LinearMotion>(shell).unwrap().velocity()
+    };
+    let plain = launch(Vec::new());
+    assert!(plain.length() > 0.0);
+    let fast = SkillLine::stat(
+        Stats::PROJECTILE_SPEED,
+        crate::Line::new(Modifier::Pct(0.5)),
+    );
+    assert_eq!(launch(vec![fast]), plain, "a lob keeps its launch");
+    // A spawn at a speed takes the lines, even to a stop, and not the
+    // prefab's own velocity then.
+    let (mut world, _) = rig();
+    let halt = SkillLine::stat(
+        Stats::PROJECTILE_SPEED,
+        crate::Line::new(Modifier::Add(-1000.0)),
+    );
+    let shot = sheeted(
+        Payload::Spawn {
+            prefab: "bolt".to_string(),
+            speed: 300.0,
+            offset: 0.0,
+        },
+        vec![halt],
+    );
+    let mut intent = Intent::default();
+    intent.set_aim(Some(Vec2::X));
+    let user = at(
+        &mut world,
+        0.0,
+        0.0,
+        (Abilities::new().with(DataRef::inline(shot)), intent),
+    );
+    assert_eq!(use_ability(&mut world, user, "#0"), Used::Used);
+    flush(&mut world);
+    assert_eq!(bolts(&world).len(), 1);
+    assert_eq!(
+        bolts(&world)[0].1,
+        Vec2::ZERO,
+        "stopped, not the prefab's 100"
+    );
+}
+
+#[test]
+fn an_area_of_one_spawns_the_prefab_as_written() {
+    let (mut world, _) = area_rig();
+    prefab(
+        &mut world,
+        "nova",
+        json!({ "tag": "nova", "components": {
+            "hitbox": { "shape": { "circle": 10 }, "offset": [5, -2], "damage": 1 }
+        } }),
+    );
+    prefab(
+        &mut world,
+        "dart",
+        json!({ "tag": "dart", "components": {
+            "hitbox": { "shape": { "circle": 2 }, "damage": 1 },
+            "projectile": { "range": 600 }
+        } }),
+    );
+    // No override at 1, nor on a projectile, whose own shape keeps its size.
+    assert!(matches!(
+        scaled_hitbox(&world, "nova", Vec2::ZERO, 1.0),
+        Ok(None)
+    ));
+    assert!(matches!(
+        scaled_hitbox(&world, "dart", Vec2::ZERO, 2.0),
+        Ok(None)
+    ));
+    assert!(matches!(
+        scaled_hitbox(&world, "nova", Vec2::ZERO, 2.0),
+        Ok(Some(_))
+    ));
+    // A sheet without an area line spawns it as written.
+    let user = at(
+        &mut world,
+        0.0,
+        0.0,
+        (Abilities::new().with(DataRef::inline(sheeted(
+            spawn_of("nova", false, 0.0),
+            Vec::new(),
+        ))),),
+    );
+    assert_eq!(use_ability(&mut world, user, "#0"), Used::Used);
+    flush(&mut world);
+    assert_eq!(
+        hitboxes(&world, "nova"),
+        [(Vec2::splat(10.0), Vec2::new(5.0, -2.0))]
+    );
+}
+
+#[test]
+fn a_centred_spawn_and_a_place_keep_a_scaled_hitbox_centred() {
+    let (mut world, mut schedule) = area_rig();
+    prefab(
+        &mut world,
+        "ring",
+        json!({ "tag": "ring", "components": {
+            "hitbox": { "shape": { "circle": 6 }, "offset": [8, 2], "damage": 1 }
+        } }),
+    );
+    // Area 4: its root 2.
+    let four = || vec![area_line(Modifier::Mul(4.0))];
+    let centred = sheeted(spawn_of("ring", true, 0.0), four());
+    let placed = sheeted(place_of("ring"), four()).with_target(at_spot());
+    let user = at(
+        &mut world,
+        100.0,
+        50.0,
+        (Abilities::new()
+            .with(DataRef::inline(centred))
+            .with(DataRef::inline(placed)),),
+    );
+    at(&mut world, 100.0, 50.0, (Tags::new(["spot"]),));
+    steps(&mut world, &mut schedule, 1);
+    for name in ["#0", "#1"] {
+        assert_eq!(use_ability(&mut world, user, name), Used::Used, "{name}");
+    }
+    flush(&mut world);
+    let rings = tagged(&world, "ring");
+    assert_eq!(rings.len(), 2);
+    for ring in rings {
+        let hitbox = world.get::<Hitbox>(ring).unwrap();
+        assert!(near(hitbox.offset(), Vec2::new(16.0, 4.0)));
+        let centre = point_of(&world, ring).unwrap() + hitbox.offset();
+        assert!(
+            near(centre, Vec2::new(100.0, 50.0)),
+            "its scaled hitbox's centre on the point: {centre}"
         );
     }
 }

@@ -1171,3 +1171,61 @@ fn kept_entries_and_skill_lines_keep_their_size() {
     );
     assert_eq!(std::mem::size_of::<crate::SkillLine>(), 272);
 }
+
+// Redo 8.7's first plan, Step 2: `area` and `projectile_speed` are spent at
+// the use.
+
+#[test]
+fn area_and_projectile_speed_refuse_a_line_that_waits_for_the_hit() {
+    let (mut world, mut schedule) = rig();
+    crate::foundation::tags::TagsPlugin::new()
+        .with_tags(["team.enemy", "delivery.chained", "status.burning"])
+        .build(&mut schedule, &mut world);
+    let components = world.resource::<ComponentRegistry>();
+    for stat in [Stats::AREA, Stats::PROJECTILE_SPEED] {
+        for (field, filter) in [("against", "team.enemy"), ("with", "delivery.chained")] {
+            let scope = json!({ field: { "all": [filter] } });
+            // The `stats` component.
+            let mut line = json!({ "modifier": { "pct": 0.2 } });
+            line.as_object_mut()
+                .unwrap()
+                .extend(scope.as_object().unwrap().clone());
+            let stats = json!({ stat: { "base": 1, "lines": [line] } });
+            let loaded = components.check_in("stats", &stats, &world);
+            assert!(
+                loaded
+                    .as_ref()
+                    .is_err_and(|error| error.to_string().contains("may not wait for the hit")),
+                "{stat} {field}: {loaded:?}"
+            );
+            // A status's line.
+            let mut modifier = json!({ "stat": stat, "modifier": { "pct": 0.2 } });
+            modifier
+                .as_object_mut()
+                .unwrap()
+                .extend(scope.as_object().unwrap().clone());
+            let effect =
+                serde_json::from_value::<crate::Effect>(json!({ "modifiers": [modifier] }));
+            assert!(
+                effect
+                    .as_ref()
+                    .is_err_and(|error| error.to_string().contains("may not wait for the hit")),
+                "{stat} {field} on a status: {effect:?}"
+            );
+        }
+        // `add_line`.
+        for line in [
+            Line::new(Modifier::Pct(0.2)).against(TagFilter::new().all(["team.enemy"])),
+            Line::new(Modifier::Pct(0.2)).with(TagFilter::new().all(["delivery.chained"])),
+        ] {
+            let refused = std::panic::catch_unwind(move || {
+                Stats::new().add_line(stat, "passive:x", line);
+            });
+            assert!(refused.is_err(), "{stat} by `add_line`");
+        }
+        // A line on the holder alone loads.
+        let holder = json!({ stat: { "base": 1, "lines": [{ "modifier": { "pct": 0.2 }, "while": { "all": ["status.burning"] } }] } });
+        let loaded = components.check_in("stats", &holder, &world);
+        assert!(loaded.is_ok(), "{stat}: {loaded:?}");
+    }
+}

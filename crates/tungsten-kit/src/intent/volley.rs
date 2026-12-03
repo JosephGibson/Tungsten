@@ -877,6 +877,11 @@ pub(crate) fn fire(world: &mut World, volley: &Volley, run: &Run<'_>) {
         .unwrap_or(Vec2::ZERO);
     let projectile =
         pierce_of(volley, run.sheet).and_then(|pierce| pierced(world, &volley.prefab, pierce));
+    // Its rounds fly at its speed with the sheet's `projectile_speed` lines
+    // (redo 8.7); its forks and chains fly on from them.
+    let speed = run
+        .sheet
+        .map_or(volley.speed, |sheet| sheet.speed(volley.speed));
     let delivery = run.sheet.map(|sheet| &sheet.delivery);
     let lineage = family::start(world, volley, run.sheet);
     for i in 0..count {
@@ -888,7 +893,7 @@ pub(crate) fn fire(world: &mut World, volley: &Volley, run: &Run<'_>) {
         let along = turned(centre, degrees);
         let position = from - shift + along * volley.offset;
         let motion = (volley.speed > 0.0)
-            .then(|| LinearMotion::new(along * volley.speed).with_acceleration(acceleration));
+            .then(|| LinearMotion::new(along * speed).with_acceleration(acceleration));
         let queued = spawn_round(
             world,
             Round {

@@ -1266,7 +1266,8 @@ fn a_sheets_record_rides_its_delivery_to_the_hit() {
             "crit_chance",
             "crit_multiplier",
             "cost",
-            "cooldown"
+            "cooldown",
+            "area"
         ]
     );
     let armed = world.get::<Delivery>(holder).unwrap().clone();
@@ -1579,5 +1580,94 @@ fn a_deferred_per_line_freezes_its_coefficient_at_use() {
         close(out[0].0, 10.0 * 3.1),
         "10 × (1 + 0.1 + 2.0): {}",
         out[0].0
+    );
+}
+
+// Redo 8.7's first plan, Step 2: area and projectile speed on the sheet.
+
+/// Cinder firing a volley of bolts at 600 px/s.
+fn cinder_volley() -> Ability {
+    cinder().with_payload(crate::Payload::Volley(Box::new(
+        crate::Volley::new("bolt").with_speed(600.0),
+    )))
+}
+
+#[test]
+fn projectile_speed_scales_each_payloads_own_speed() {
+    let (mut world, _) = rig();
+    let plain = caster(&mut world, cinder_volley(), Stats::new());
+    let sheet = sheet_of(&world, plain);
+    assert_eq!(sheet.speed(600.0), 600.0, "no line: the payload's own");
+    let mut stats = Stats::new();
+    stats.add_line(
+        Stats::PROJECTILE_SPEED,
+        "passive:fletcher",
+        Line::new(Modifier::Pct(0.15)),
+    );
+    let fletched = caster(&mut world, cinder_volley(), stats);
+    world.insert_resource(KitExplain::new());
+    let sheet = sheet_of(&world, fletched);
+    // §9.1's 690 is 600 × 1.15; each payload starts from its own speed.
+    assert!((sheet.speed(600.0) - 690.0).abs() < 1e-3);
+    assert!((sheet.speed(400.0) - 460.0).abs() < 1e-3);
+    let record = world.resource::<KitExplain>().last_sheet().unwrap();
+    let speed = record
+        .stats
+        .iter()
+        .find(|stat| stat.stat == Stats::PROJECTILE_SPEED)
+        .unwrap();
+    assert_eq!(speed.base, 600.0, "the first speed payload's");
+    assert!((speed.value - 690.0).abs() < 1e-3);
+    assert_eq!(speed.lines.len(), 1);
+    assert_eq!(speed.lines[0].source, "passive:fletcher");
+    // A slowing line stops at 0.
+    let mut stats = Stats::new();
+    stats.add_line(
+        Stats::PROJECTILE_SPEED,
+        "curse:x",
+        Line::new(Modifier::Add(-1000.0)),
+    );
+    let cursed = caster(&mut world, cinder_volley(), stats);
+    assert_eq!(sheet_of(&world, cursed).speed(600.0), 0.0);
+}
+
+#[test]
+fn area_reads_from_one_within_its_bounds() {
+    let (mut world, _) = rig();
+    let area_of = |world: &mut World, modifier: Option<Modifier>| {
+        let mut stats = Stats::new();
+        if let Some(modifier) = modifier {
+            stats.add_line(Stats::AREA, "passive:x", Line::new(modifier));
+        }
+        let holder = caster(world, cinder(), stats);
+        let sheet = sheet_of(world, holder);
+        (sheet.area, sheet.reach_scale())
+    };
+    assert_eq!(
+        area_of(&mut world, None),
+        (1.0, 1.0),
+        "1 with no line, its root exactly 1"
+    );
+    let (area, root) = area_of(&mut world, Some(Modifier::Pct(0.44)));
+    assert!((area - 1.44).abs() < 1e-6 && (root - 1.2).abs() < 1e-6);
+    assert_eq!(area_of(&mut world, Some(Modifier::Mul(0.05))).0, 0.1);
+    assert_eq!(area_of(&mut world, Some(Modifier::Add(19.0))).0, 10.0);
+    // The record carries it.
+    world.insert_resource(KitExplain::new());
+    area_of(&mut world, Some(Modifier::Pct(0.44)));
+    let record = world.resource::<KitExplain>().last_sheet().unwrap();
+    let area = record
+        .stats
+        .iter()
+        .find(|stat| stat.stat == Stats::AREA)
+        .unwrap();
+    assert_eq!((area.base, area.clamp), (1.0, [0.1, 10.0]));
+    assert!((area.value - 1.44).abs() < 1e-6);
+    assert!(
+        record
+            .stats
+            .iter()
+            .all(|stat| stat.stat != Stats::PROJECTILE_SPEED),
+        "no speed payload, no speed record"
     );
 }

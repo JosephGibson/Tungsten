@@ -2955,3 +2955,43 @@ fn a_retainers_might_scales_its_skill() {
         );
     }
 }
+
+/// Redo 8.7's first plan, Step 2: an area line of 44 % lengthens the
+/// cleave's 50 px reach by √1.44 to 60 px, so the dummy 60 px off, its box's
+/// edge at 56, is struck only with it.
+#[test]
+fn an_area_line_lengthens_the_cleave() {
+    use tungsten_core::DataRef;
+
+    use crate::kit::{Used, use_ability};
+
+    for dt in DTS {
+        for wide in [false, true] {
+            let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+            let retainer = spawn(&mut harness, "retainer", [0.0, 0.0]);
+            let dummy = spawn(&mut harness, "straw_dummy", [60.0, 0.0]);
+            harness.step(1);
+            let world = harness.world_mut();
+            world
+                .get_mut::<Abilities>(retainer)
+                .unwrap()
+                .add(DataRef::by_id("cleave"));
+            if wide {
+                world.get_mut::<Stats>(retainer).unwrap().add_line(
+                    Stats::AREA,
+                    "passive:farreach",
+                    Line::new(Modifier::Pct(0.44)),
+                );
+            }
+            assert_eq!(
+                use_ability(world, retainer, "cleave"),
+                Used::Used,
+                "dt {dt}"
+            );
+            harness.step(1);
+            let health = harness.world().get::<Health>(dummy).unwrap().current();
+            let want = if wide { 97.0 } else { 100.0 };
+            assert_eq!(health, want, "dt {dt}: wide {wide}");
+        }
+    }
+}

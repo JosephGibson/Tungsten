@@ -191,6 +191,14 @@ pub fn centre_of(world: &World, entity: Entity) -> Option<Vec2> {
 /// ([`AssetRegistry::sprite_size`]), else none; read from its registry
 /// entry.
 pub(crate) fn prefab_centre(world: &World, id: &str) -> Vec2 {
+    prefab_centre_scaled(world, id, 1.0)
+}
+
+/// [`prefab_centre`] for a spawn whose `hitbox` a sheet's area scales by
+/// `hitbox` (√area, redo 8.7): a centre that comes from the hitbox's offset,
+/// on a prefab with no `projectile`, scales with it, so the hitbox's centre
+/// stays on the point.
+pub(crate) fn prefab_centre_scaled(world: &World, id: &str, hitbox: f32) -> Vec2 {
     let Some(data) = world
         .get_resource::<PrefabRegistry>()
         .and_then(|prefabs| prefabs.get(id))
@@ -216,7 +224,16 @@ pub(crate) fn prefab_centre(world: &World, id: &str) -> Vec2 {
             })
         });
     if let Some(shape) = shaped {
-        return offset(shape);
+        let from_hitbox = data
+            .components
+            .get("hitbox")
+            .is_some_and(|hitbox| std::ptr::eq(hitbox, shape))
+            && !data.components.contains_key("projectile");
+        return if from_hitbox {
+            offset(shape) * hitbox
+        } else {
+            offset(shape)
+        };
     }
     data.sprite
         .as_ref()

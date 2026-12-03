@@ -13,8 +13,9 @@ use tungsten_core::physics::{
 };
 use tungsten_core::save::{RefCodec, RefReader, RefWriter, SaveOptions};
 use tungsten_core::{
-    AssetRegistry, CommandBuffer, DataRef, DataRegistry, Entity, EventQueue, Inspectable,
-    MissingAsset, Plugin, PrefabRegistry, Schedule, SpawnContext, Time, Transform, World, system,
+    AssetRegistry, CommandBuffer, ComponentRegistry, DataRef, DataRegistry, Entity, EventQueue,
+    Inspectable, MissingAsset, Plugin, PrefabRegistry, PreparedComponent, Schedule, SpawnContext,
+    Time, Transform, World, system,
 };
 
 use crate::count_down;
@@ -50,12 +51,14 @@ use crate::intent::weapon::{
 use crate::lifecycle::cap::{Tally, admit, refuses};
 use crate::lifecycle::ended::Despawning;
 use crate::lifecycle::hit_stop::Stopped;
-use crate::motion::drive::{PrefabMotion, centre_of, point_of, prefab_centre, prefab_motion};
+use crate::motion::drive::{
+    PrefabMotion, centre_of, point_of, prefab_centre_scaled, prefab_motion,
+};
 use crate::motion::knockback::knock_back;
 use crate::motion::linear::LinearMotion;
 use crate::motion::target::describe_target;
 use crate::overlap::cone::{CONE_PAYLOAD, Cone, ConeDef, describe_cone, fire as fire_cone, widen};
-use crate::overlap::hit::Hitbox;
+use crate::overlap::hit::{Hitbox, MAX_EXTENT};
 use crate::present::character::{CLIPS_FORM, CharacterAnimator, Clips, check_clips};
 use crate::react::cues::{
     ABILITY_HELD, ABILITY_READY, ABILITY_REFUSED, ABILITY_RELEASED, KitCue, cue_named,
@@ -70,6 +73,9 @@ pub const ABILITY_TICK: &str = "ability_tick";
 
 /// The data kind of abilities, and the scene component.
 pub(crate) const ABILITIES: &str = "abilities";
+/// The scene components a sheet's area reads on a spawned prefab.
+const HITBOX: &str = "hitbox";
+const PROJECTILE: &str = "projectile";
 /// The shapes an ability's fields refer to.
 pub(crate) const ABILITY: &str = "ability";
 const ABILITY_TRIGGER: &str = "ability_trigger";
@@ -1058,6 +1064,24 @@ impl Ability {
     #[must_use]
     pub fn cooldown(&self) -> f32 {
         self.cooldown
+    }
+
+    /// The speed of its first payload that flies at one, its own list
+    /// before its charge levels': a spawn's (not a lob's) or a volley's,
+    /// what a sheet's record starts `projectile_speed` from.
+    pub(crate) fn first_speed(&self) -> Option<f32> {
+        let levels = self
+            .weapon
+            .iter()
+            .flat_map(|weapon| weapon.level_payloads())
+            .flat_map(|(_, payloads)| payloads);
+        self.payload.iter().chain(levels).find_map(|payload| {
+            let speed = match payload {
+                Payload::Volley(volley) => volley.speed,
+                _ => payload.spawn()?.1,
+            };
+            (speed > 0.0).then_some(speed)
+        })
     }
 
     /// Its charges, refill and whether they refill together, when it has
@@ -3971,6 +3995,8 @@ pub(crate) fn run_payloads(world: &mut World, run: &RunOf<'_>) {
         .and_then(|abilities| abilities.weapon_state(name));
     let runs = state.map_or(0, |state| state.runs);
     let bloom = state.map_or(0.0, |state| state.bloom);
+    // What a sheet's `area` scales a length by (redo 8.7).
+    let root = sheet.map_or(1.0, Sheet::reach_scale);
     for payload in payloads {
         match payload {
             Payload::Spawn { .. } | Payload::SpawnWith(_) => {
@@ -3980,11 +4006,19 @@ pub(crate) fn run_payloads(world: &mut World, run: &RunOf<'_>) {
                     continue;
                 }
                 let along = direction.unwrap_or(Vec2::ZERO);
-                // A centred spawn's point puts its centre on the user's.
+                // A centred spawn's point puts its centre on the user's, a
+                // scaled hitbox's centre scaled.
                 let shift = if centred {
-                    prefab_centre(world, prefab)
+                    prefab_centre_scaled(world, prefab, root)
                 } else {
                     Vec2::ZERO
+                };
+                // A sheet's projectile speed scales the spawn's own, even to
+                // a stop; a lob keeps its launch.
+                let flies = speed > 0.0;
+                let speed = match sheet {
+                    Some(sheet) if flies => sheet.speed(speed),
+                    _ => speed,
                 };
                 let from = if centred {
                     centre_of(world, entity).unwrap_or(at)
@@ -4005,7 +4039,7 @@ pub(crate) fn run_payloads(world: &mut World, run: &RunOf<'_>) {
                                 Some(Launch::Linear(linear)) => prepared.with((linear,)),
                                 None => prepared,
                             }
-                        } else if speed > 0.0 {
+                        } else if flies {
                             let acceleration = motion
                                 .and_then(|motion| motion.acceleration)
                                 .unwrap_or(Vec2::ZERO);
@@ -4019,6 +4053,18 @@ pub(crate) fn run_payloads(world: &mut World, run: &RunOf<'_>) {
                             Some(sheet) => prepared.with((sheet.delivery.clone(),)),
                             None => prepared,
                         };
+                        let hitbox = match scaled_hitbox(world, prefab, position, root) {
+                            Ok(hitbox) => hitbox,
+                            Err(error) => {
+                                trace(world, entity, || TraceKind::SpawnFailed {
+                                    prefab: prefab.to_owned(),
+                                    by: ABILITY,
+                                    error,
+                                });
+                                skip(world, entity, "spawn", NO_PREFAB);
+                                continue;
+                            }
+                        };
                         let prepared = match admit(world, prefab, Some(entity), prepared) {
                             Ok(prepared) => prepared,
                             Err(why) => {
@@ -4026,9 +4072,11 @@ pub(crate) fn run_payloads(world: &mut World, run: &RunOf<'_>) {
                                 continue;
                             }
                         };
-                        world
-                            .resource_mut::<CommandBuffer>()
-                            .spawn_prefab_from(entity, prepared);
+                        let commands = world.resource_mut::<CommandBuffer>();
+                        let pending = commands.spawn_prefab_from(entity, prepared);
+                        if let Some(hitbox) = hitbox {
+                            hitbox.insert_pending(commands, pending);
+                        }
                         trace(world, entity, || TraceKind::Spawn {
                             prefab: prefab.to_owned(),
                             by: ABILITY,
@@ -4077,7 +4125,7 @@ pub(crate) fn run_payloads(world: &mut World, run: &RunOf<'_>) {
                 let Some(point) = aim_point(world, entity, &ability.target, target, true) else {
                     continue;
                 };
-                let position = point - prefab_centre(world, prefab);
+                let position = point - prefab_centre_scaled(world, prefab, root);
                 let prepared = match world.prepare_prefab(prefab, [position.x, position.y]) {
                     Ok(prepared) => prepared,
                     Err(err) => {
@@ -4094,6 +4142,18 @@ pub(crate) fn run_payloads(world: &mut World, run: &RunOf<'_>) {
                     Some(sheet) => prepared.with((sheet.delivery.clone(),)),
                     None => prepared,
                 };
+                let hitbox = match scaled_hitbox(world, prefab, position, root) {
+                    Ok(hitbox) => hitbox,
+                    Err(error) => {
+                        trace(world, entity, || TraceKind::SpawnFailed {
+                            prefab: prefab.to_owned(),
+                            by: ABILITY,
+                            error,
+                        });
+                        skip(world, entity, "place", NO_PREFAB);
+                        continue;
+                    }
+                };
                 let prepared = match admit(world, prefab, Some(entity), prepared) {
                     Ok(prepared) => prepared,
                     Err(why) => {
@@ -4101,9 +4161,11 @@ pub(crate) fn run_payloads(world: &mut World, run: &RunOf<'_>) {
                         continue;
                     }
                 };
-                world
-                    .resource_mut::<CommandBuffer>()
-                    .spawn_prefab_from(entity, prepared);
+                let commands = world.resource_mut::<CommandBuffer>();
+                let pending = commands.spawn_prefab_from(entity, prepared);
+                if let Some(hitbox) = hitbox {
+                    hitbox.insert_pending(commands, pending);
+                }
                 trace(world, entity, || TraceKind::Spawn {
                     prefab: prefab.to_owned(),
                     by: ABILITY,
@@ -4112,7 +4174,12 @@ pub(crate) fn run_payloads(world: &mut World, run: &RunOf<'_>) {
             Payload::Cone(cone) => {
                 let along = direction.unwrap_or(Vec2::X);
                 let delivery = sheet.map(|sheet| sheet.delivery.clone());
-                fire_cone(world, entity, along, cone, delivery);
+                if root == 1.0 {
+                    fire_cone(world, entity, along, cone, delivery);
+                } else {
+                    // A sheet's area lengthens its reach by its root.
+                    fire_cone(world, entity, along, &cone.reach_scaled(root), delivery);
+                }
             }
             Payload::Conduct(conduct) => {
                 if target == entity {
@@ -4165,6 +4232,64 @@ pub(crate) fn run_payloads(world: &mut World, run: &RunOf<'_>) {
             state.ran = true;
         }
     }
+}
+
+/// Prefab `prefab`'s `hitbox` scaled by `scale`, a sheet's √area (redo
+/// 8.7): its circle's radius or its box's half extents, each held to the
+/// largest extent, and its offset, prepared at `position` through the
+/// registered build for the spawn to take in place of the prefab's own.
+/// None at a scale of exactly 1, so a spawn reads as written, and none for
+/// a prefab without a hitbox or with a `projectile`, whose own shape keeps
+/// its size; an error when the scaled hitbox does not build.
+fn scaled_hitbox(
+    world: &World,
+    prefab: &str,
+    position: Vec2,
+    scale: f32,
+) -> Result<Option<PreparedComponent>, String> {
+    if scale == 1.0 {
+        return Ok(None);
+    }
+    let Some(data) = world
+        .get_resource::<PrefabRegistry>()
+        .and_then(|prefabs| prefabs.get(prefab))
+    else {
+        return Ok(None);
+    };
+    if data.components.contains_key(PROJECTILE) {
+        return Ok(None);
+    }
+    let Some(mut hitbox) = data.components.get(HITBOX).cloned() else {
+        return Ok(None);
+    };
+    // Each length scaled, held within the extents a hitbox accepts.
+    let scaled = |value: &mut serde_json::Value| {
+        if let Some(v) = value.as_f64() {
+            let v = (v as f32 * scale).clamp(-MAX_EXTENT, MAX_EXTENT);
+            *value = serde_json::Value::from(f64::from(v));
+        }
+    };
+    if let Some(object) = hitbox.as_object_mut() {
+        if let Some(shape) = object.get_mut("shape").and_then(|s| s.as_object_mut()) {
+            if let Some(radius) = shape.get_mut("circle") {
+                scaled(radius);
+            }
+            if let Some(half) = shape.get_mut("aabb").and_then(|h| h.as_array_mut()) {
+                half.iter_mut().for_each(scaled);
+            }
+        }
+        if let Some(offset) = object.get_mut("offset").and_then(|o| o.as_array_mut()) {
+            offset.iter_mut().for_each(scaled);
+        }
+    }
+    let registry = world
+        .get_resource::<ComponentRegistry>()
+        .ok_or_else(|| "no component registry".to_owned())?;
+    let at = SpawnContext::new(world, Transform::from_position(position));
+    registry
+        .prepare(HITBOX, &hitbox, &at)
+        .map(Some)
+        .map_err(|err| err.to_string())
 }
 
 /// Spends one of `name`'s charges, `left` before it, starting the refill as

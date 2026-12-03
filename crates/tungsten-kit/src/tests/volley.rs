@@ -694,3 +694,89 @@ fn the_load_refuses_a_bad_volley_or_away_on_itself() {
         assert!(error.contains(field), "{error}");
     }
 }
+
+// Redo 8.7's first plan, Step 2: rounds at the sheet's speed.
+
+#[test]
+fn a_volleys_rounds_and_forks_fly_at_the_sheets_speed() {
+    use tungsten_core::{DataRegistry, Stage};
+
+    use crate::damage::health::{Health, HealthPlugin};
+    use crate::overlap::hit::{HitPlugin, HitShape, Hurtbox};
+    // Hits, health, projectiles, `damage.fire` a damage type, and `dart`:
+    // a `linear_motion`, a hitbox of radius 2 on `team.enemy`, a projectile.
+    let mut world = World::new();
+    world.insert_resource(Time::new());
+    world.insert_resource(CommandBuffer::new());
+    world.insert_resource(KitTrace::default());
+    let mut schedule = Schedule::new();
+    TagsPlugin::new()
+        .with_tags(["team.enemy", "damage.fire"])
+        .build(&mut schedule, &mut world);
+    StatsPlugin::new().build(&mut schedule, &mut world);
+    HealthPlugin.build(&mut schedule, &mut world);
+    LinearMotionPlugin.build(&mut schedule, &mut world);
+    HitPlugin.build(&mut schedule, &mut world);
+    ProjectilePlugin.build(&mut schedule, &mut world);
+    AbilitiesPlugin.build(&mut schedule, &mut world);
+    schedule.resolve().unwrap();
+    let types: crate::damage::kinds::DamageTypes =
+        serde_json::from_value(json!({ "damage.fire": {} })).unwrap();
+    world.resource_mut::<DataRegistry>().insert("types", types);
+    let mut prefabs = PrefabRegistry::new();
+    let dart: PrefabData = serde_json::from_value(json!({ "tag": "dart", "components": {
+        "linear_motion": { "velocity": [0, 0] },
+        "hitbox": { "shape": { "circle": 2 }, "damage": 1, "filter": { "all": ["team.enemy"] } },
+        "projectile": { "range": 2000 }
+    } }))
+    .unwrap();
+    prefabs.insert("dart".to_string(), dart);
+    world.insert_resource(prefabs);
+    // Fletcher's 15 % on a volley at 600 that forks once.
+    let fletcher = SkillLine::stat(Stats::PROJECTILE_SPEED, Line::new(Modifier::Pct(0.15)));
+    let volley = Volley::new("dart")
+        .with_speed(600.0)
+        .with_fork(1)
+        .with_fork_angle(20.0);
+    let ability = aimed(volley).with_skill(
+        Skill::new()
+            .with_damage("damage.fire", 1.0, 1.0)
+            .with_line(fletcher),
+    );
+    let user = shooter(&mut world, 0.0, 0.0, Vec2::X, ability);
+    let at = Vec2::new(60.0, 0.0);
+    world.spawn_with((
+        Position(at),
+        PrevPosition(at),
+        Transform::from_position(at),
+        Hurtbox::new(HitShape::circle(8.0)),
+        crate::Tags::new(["team.enemy"]),
+        Health::new(1000.0),
+    ));
+    assert_eq!(use_ability(&mut world, user, "#0"), Used::Used);
+    flush(&mut world);
+    let speeds = |world: &World| {
+        rounds_of(world, "dart")
+            .iter()
+            .map(|(.., velocity)| velocity.length())
+            .collect::<Vec<f32>>()
+    };
+    let flying = speeds(&world);
+    assert!(
+        flying.len() == 1 && (flying[0] - 690.0).abs() < 1e-2,
+        "{flying:?}"
+    );
+    // 11.5 px a step: it meets the foe at its fifth and forks there.
+    for _ in 0..6 {
+        world.resource_mut::<Time>().advance_frame(1.0 / 60.0);
+        schedule.run_stage(Stage::FixedUpdate, &mut world, |_, _| {});
+        world.resource_mut::<Time>().leave_fixed_steps();
+        flush(&mut world);
+        world.flush_events();
+    }
+    let children = speeds(&world);
+    assert!(
+        children.len() == 2 && children.iter().all(|speed| (speed - 690.0).abs() < 1e-2),
+        "its two children at its speed: {children:?}"
+    );
+}

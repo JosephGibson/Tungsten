@@ -1562,6 +1562,27 @@ pub(crate) struct Sheet {
     /// The lines on each of [`COUNT_STATS`] at the use, folded from 0, so
     /// each payload starts them from its own value.
     counts: [Partial; COUNT_STATS.len()],
+    /// The lines on `projectile_speed` at the use, folded from 0, so each
+    /// payload starts them from its own speed (redo 8.7).
+    speed: Partial,
+    /// `area` at the use: 1 with its lines, within [`AREA_BOUNDS`].
+    area: f32,
+}
+
+/// The bounds a sheet's `area` is held to.
+const AREA_BOUNDS: [f32; 2] = [0.1, 10.0];
+
+/// Speed `base` with `lines`, a sheet's `projectile_speed` lines folded
+/// from 0: at least 0 and finite.
+fn speed_from(lines: Partial, base: f32) -> f32 {
+    Sums::from_numbers(
+        lines.add + f64::from(base),
+        lines.factor,
+        lines.product,
+        lines.zero,
+        lines.over,
+    )
+    .value(0.0, f32::MAX)
 }
 
 /// The state tag a burst's later runs' hits carry.
@@ -1595,6 +1616,18 @@ impl Sheet {
             lines.over,
         );
         sums.value(min, max).floor() as u32
+    }
+
+    /// A payload's own speed `base` with the sheet's `projectile_speed`
+    /// lines, at least 0 and finite.
+    pub(crate) fn speed(&self, base: f32) -> f32 {
+        speed_from(self.speed, base)
+    }
+
+    /// What its area scales a length by: the area's square root, exactly 1
+    /// at an area of 1.
+    pub(crate) fn reach_scale(&self) -> f32 {
+        self.area.sqrt()
     }
 
     /// It for a burst's later runs: its delivery's hits marked
@@ -1934,6 +1967,8 @@ pub(crate) fn resolve(
         .unwrap_or(1.0);
     let status_effect = sums_of(Stats::STATUS_EFFECT, status_effect_base).value(0.0, f32::INFINITY);
     let counts = COUNT_STATS.map(|(stat, ..)| Partial::of(&sums_of(stat, 0.0)));
+    let speed = Partial::of(&sums_of(Stats::PROJECTILE_SPEED, 0.0));
+    let area = sums_of(Stats::AREA, 1.0).value(AREA_BOUNDS[0], AREA_BOUNDS[1]);
 
     // The lines kept for the hit.
     let mut deferred: Vec<(String, SkillLine)> = Vec::new();
@@ -2137,6 +2172,17 @@ pub(crate) fn resolve(
             [0.0, f32::INFINITY],
             cooldown,
         ));
+        // Speed from the first payload that flies at one, as each payload
+        // reads it from its own.
+        if let Some(base) = ability.first_speed() {
+            sheet_stats.push(stat_record(
+                Stats::PROJECTILE_SPEED,
+                base,
+                [0.0, f32::INFINITY],
+                speed_from(speed, base),
+            ));
+        }
+        sheet_stats.push(stat_record(Stats::AREA, 1.0, AREA_BOUNDS, area));
         let record = SheetRecord {
             holder,
             ability: entry.to_owned(),
@@ -2212,6 +2258,8 @@ pub(crate) fn resolve(
         cost,
         cooldown,
         counts,
+        speed,
+        area,
         delivery: Delivery {
             holder: Some(holder),
             level,

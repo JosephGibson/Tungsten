@@ -1138,3 +1138,96 @@ fn a_stalwarts_vigour_gives_two_health_a_point() {
         assert_eq!(health_max(&harness), (150.0, 150.0), "dt {dt}: 25 vigour");
     }
 }
+
+// Redo 8.7's first plan, Step 2: projectile speed and area from the sheet.
+
+/// Fletcher's 15 % on the caster's projectile speed flies Cinder Volley's
+/// embers at §9.1's 690 px/s, 600 × 1.15.
+#[test]
+fn a_fletcher_line_flies_the_embers_at_690() {
+    use crate::kit::{Line, LinearMotion, Used, use_ability};
+
+    use super::tagged;
+
+    for dt in DTS {
+        let (mut harness, caster) = volley_caster(dt, Vec::new());
+        harness
+            .world_mut()
+            .get_mut::<Stats>(caster)
+            .unwrap()
+            .add_line(
+                Stats::PROJECTILE_SPEED,
+                "passive:fletcher",
+                Line::new(Modifier::Pct(0.15)),
+            );
+        assert_eq!(
+            use_ability(harness.world_mut(), caster, "cinder_volley"),
+            Used::Used
+        );
+        harness.step(1);
+        let [ember] = tagged(&harness, "ember")[..] else {
+            panic!("dt {dt}: one ember");
+        };
+        let speed = harness
+            .world()
+            .get::<LinearMotion>(ember)
+            .unwrap()
+            .velocity()
+            .length();
+        assert!((speed - 690.0).abs() < 1e-2, "dt {dt}: {speed}");
+    }
+}
+
+/// An area line of 44 % widens the frost nova's 40 px ring by √1.44 to
+/// 48 px, so the brute 60 px off, its hurtbox's edge at 44, is struck only
+/// with it in the ring's first 0.1 s.
+#[test]
+fn an_area_line_widens_the_frost_nova() {
+    use tungsten_core::DataRef;
+
+    use super::tagged;
+    use crate::kit::{Abilities, Hitbox, Line, Used, use_ability};
+
+    for dt in DTS {
+        for (wide, radius) in [(false, 40.0), (true, 48.0)] {
+            let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+            let caster = spawn(&mut harness, "caster", [0.0, 0.0]);
+            let brute = spawn(&mut harness, "brute", [60.0, 0.0]);
+            harness.step(1);
+            let world = harness.world_mut();
+            world
+                .get_mut::<Abilities>(caster)
+                .unwrap()
+                .add(DataRef::by_id("frost_nova"));
+            if wide {
+                world.get_mut::<Stats>(caster).unwrap().add_line(
+                    Stats::AREA,
+                    "passive:reach",
+                    Line::new(Modifier::Pct(0.44)),
+                );
+            }
+            assert_eq!(
+                use_ability(world, caster, "frost_nova"),
+                Used::Used,
+                "dt {dt}"
+            );
+            let mut hits = 0;
+            for frame in 0..frames_for(0.1, dt) {
+                harness.step(1);
+                if frame == 0 {
+                    let [nova] = tagged(&harness, "nova")[..] else {
+                        panic!("dt {dt}: one nova");
+                    };
+                    let hitbox = harness.world().get::<Hitbox>(nova).unwrap();
+                    let got = hitbox.shape().shape().half_extents().x;
+                    assert!((got - radius).abs() < 1e-3, "dt {dt}: radius {got}");
+                }
+                hits += harness
+                    .events::<Damaged>()
+                    .filter(|hit| hit.entity == brute)
+                    .count();
+            }
+            assert_eq!(hits > 0, wide, "dt {dt}: wide {wide}, {hits} hits");
+        }
+    }
+}
