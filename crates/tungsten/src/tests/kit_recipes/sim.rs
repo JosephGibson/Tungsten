@@ -7,15 +7,18 @@
 //! hauler stocks the yard with logs, a cell each; `Never` on `haul` leaves
 //! them; a hunger break mid-walk drops the log at its feet. Food that
 //! spoils (§2.5): bread fresh, stale and bad gives three outcomes.
+//! Construction (§2.6): a hauler hauls two logs to a wall's blueprint and
+//! builds it, and a walker sent through its cell walks round the wall.
 
 use glam::Vec2;
-use tungsten_core::Entity;
+use tungsten_core::physics::Position;
+use tungsten_core::{Entity, TilemapRegistry};
 
 use super::{DTS, body_at, frames_for, point_of, recipe, spawn};
 use crate::kit::sim::{Hauling, Priority, SimClock, SimState, set_priority, skip};
 use crate::kit::{
-    Effects, GroundItem, Inventory, KitPlugins, Mind, Stats, Tags, freshness, give, reservation_of,
-    rethink, use_item,
+    Effects, GroundItem, Intent, Inventory, KitPlugins, Mind, NavGoal, Navigator, Stats, Tags,
+    TopDownMover, freshness, give, reservation_of, rethink, use_item,
 };
 use crate::testing::Harness;
 
@@ -413,5 +416,73 @@ fn bread_is_fresh_stale_then_bad() {
             [(1.0, 0.8, false), (0.44, 0.3, false), (0.17, 0.0, true)],
             "dt {dt}"
         );
+    }
+}
+
+/// What the yard's spawn gives its map's instance.
+#[derive(Debug, Clone, Copy)]
+struct InYard;
+
+/// The yard map's tile at `(col, row)` of its `walls` layer.
+fn wall_tile(harness: &Harness, col: u32, row: u32) -> Option<i32> {
+    harness
+        .world()
+        .resource::<TilemapRegistry>()
+        .get("yard")
+        .unwrap()
+        .tile_at(0, col, row)
+}
+
+#[test]
+fn a_colonist_builds_a_hauled_wall() {
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        harness
+            .world_mut()
+            .spawn_room("yard", Vec2::ZERO, &(InYard,))
+            .unwrap();
+        // The yard's cell (8, 4), 16 px a side.
+        let plan = spawn(&mut harness, "wall_plan", [136.0, 72.0]);
+        let piles = [[40.0, 120.0], [72.0, 136.0]].map(|at| spawn(&mut harness, "log_pile", at));
+        let hauler = spawn(&mut harness, "hauler", [56.0, 72.0]);
+        let mut frames = 0;
+        while harness.world().is_alive(plan) {
+            harness.step(1);
+            frames += 1;
+            assert!(
+                frames <= frames_for(30.0, dt),
+                "dt {dt}: built, the hauler at {} running {:?}",
+                body_at(&harness, hauler),
+                behaviour(&harness, hauler)
+            );
+        }
+        assert_eq!(wall_tile(&harness, 8, 4), Some(0), "dt {dt}: a log wall");
+        assert!(piles.iter().all(|&pile| !harness.world().is_alive(pile)));
+        assert!(logs(&harness).is_empty(), "dt {dt}: both logs went into it");
+        assert!(!harness.world().has::<Hauling>(hauler), "dt {dt}");
+        // A walker sent through the wall's cell walks round it.
+        let walker = harness.world_mut().spawn_with((
+            Position(Vec2::new(96.0, 72.0)),
+            TopDownMover::new(80.0),
+            Navigator::new(NavGoal::point(Vec2::new(176.0, 72.0))),
+            Intent::default(),
+        ));
+        let mut widest: f32 = 0.0;
+        let mut arrived = false;
+        for _ in 0..frames_for(10.0, dt) {
+            harness.step(1);
+            let at = body_at(&harness, walker);
+            assert!(
+                !((128.0..144.0).contains(&at.x) && (64.0..80.0).contains(&at.y)),
+                "dt {dt}: {at} inside the wall"
+            );
+            widest = widest.max((at.y - 72.0).abs());
+            arrived = harness.world().get::<Navigator>(walker).unwrap().arrived();
+            if arrived {
+                break;
+            }
+        }
+        assert!(arrived, "dt {dt}: at {}", body_at(&harness, walker));
+        assert!(widest >= 8.0, "dt {dt}: round it, {widest} px off its line");
     }
 }

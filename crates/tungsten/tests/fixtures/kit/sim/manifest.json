@@ -2,7 +2,10 @@
   "data": {
     "tags": { "colony": { "path": "data/tags/tags.json" } },
     "calendar": { "colony": { "path": "data/calendar/colony.json" } },
-    "stats": { "needs": { "path": "data/stats/needs.json" } },
+    "stats": {
+      "needs": { "path": "data/stats/needs.json" },
+      "build": { "path": "data/stats/build.json" }
+    },
     "curves": {
       "hunger": { "path": "data/curves/hunger.json" },
       "weariness": { "path": "data/curves/weariness.json" }
@@ -17,7 +20,8 @@
       "eat": { "path": "data/behaviours/eat.json" },
       "sleep": { "path": "data/behaviours/sleep.json" },
       "work": { "path": "data/behaviours/work.json" },
-      "haul": { "path": "data/behaviours/haul.json" }
+      "haul": { "path": "data/behaviours/haul.json" },
+      "build": { "path": "data/behaviours/build.json" }
     },
     "minds": { "colonist": { "path": "data/minds/colonist.json" } },
     "schedules": { "colonist": { "path": "data/schedules/colonist.json" } },
@@ -34,6 +38,13 @@
     "mess_hall": { "path": "prefabs/mess_hall.json" },
     "hauler": { "path": "prefabs/hauler.json" },
     "log_pile": { "path": "prefabs/log_pile.json" },
-    "yard": { "path": "prefabs/yard.json" }
+    "yard": { "path": "prefabs/yard.json" },
+    "wall_plan": { "path": "prefabs/wall_plan.json" }
+  },
+  "rooms": {
+    "yard": { "path": "rooms/yard.json" }
+  },
+  "tilesets": {
+    "yard": { "path": "tilesets/yard.json" }
   }
 }

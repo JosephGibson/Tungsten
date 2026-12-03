@@ -5610,3 +5610,50 @@ fn a_salvager_hauls_to_its_cache() {
         assert!(!harness.world().has::<Hauling>(salvager), "dt {dt}");
     }
 }
+
+/// Construction (redo 8.9's second part, §2.6): a salvager hauls two heaps
+/// of salvage to a barricade's blueprint in the maze's gap, under its
+/// door, and boards it up.
+#[test]
+fn a_salvager_boards_the_gap() {
+    use crate::kit::GroundItem;
+    use tungsten_core::TilemapRegistry;
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        harness
+            .world_mut()
+            .spawn_room("maze", Vec2::ZERO, &(InMaze,))
+            .unwrap();
+        // The gap's lower cell, (9, 10).
+        let plan = spawn(&mut harness, "barricade_plan", [152.0, 168.0]);
+        let heaps =
+            [[56.0, 120.0], [88.0, 136.0]].map(|at| spawn(&mut harness, "salvage_heap", at));
+        let salvager = spawn(&mut harness, "salvager", [72.0, 168.0]);
+        let mut frames = 0;
+        while harness.world().is_alive(plan) {
+            harness.step(1);
+            frames += 1;
+            assert!(
+                frames <= frames_for(30.0, dt),
+                "dt {dt}: boarded, the salvager at {}",
+                body_at(&harness, salvager)
+            );
+        }
+        let maze = harness
+            .world()
+            .resource::<TilemapRegistry>()
+            .get("maze")
+            .unwrap();
+        assert_eq!(
+            maze.tile_at(0, 9, 10),
+            Some(0),
+            "dt {dt}: `vault_wall` across the gap"
+        );
+        assert!(heaps.iter().all(|&heap| !harness.world().is_alive(heap)));
+        assert_eq!(
+            harness.world().query::<&GroundItem>().count(),
+            0,
+            "dt {dt}: both heaps went into it"
+        );
+    }
+}

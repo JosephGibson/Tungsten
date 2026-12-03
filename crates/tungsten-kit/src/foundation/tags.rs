@@ -47,10 +47,15 @@ pub(crate) const SIDE_REAR: &str = "side.rear";
 /// second part, §2.4).
 pub(crate) const HAULING_STORED: &str = "hauling.stored";
 
+/// A blueprint whose every need is met, which its build advert's `when`
+/// reads (redo 8.9's second part, §2.6).
+pub(crate) const CONSTRUCTION_FRAME: &str = "construction.frame";
+
 /// The tags the kit names itself, declared in every game so data names
-/// them: a hit's tracks, its state tags and its sides, and a stored item's,
-/// with their dotted ancestors (`delivery`, `side`, `hauling`).
-pub(crate) const KIT_TAGS: [&str; 9] = [
+/// them: a hit's tracks, its state tags and its sides, a stored item's and
+/// a blueprint's frame, with their dotted ancestors (`delivery`, `side`,
+/// `hauling`, `construction`).
+pub(crate) const KIT_TAGS: [&str; 10] = [
     TRACK_HIT,
     TRACK_DOT,
     STATE_TAGS[0],
@@ -60,6 +65,7 @@ pub(crate) const KIT_TAGS: [&str; 9] = [
     SIDE_FRONT,
     SIDE_REAR,
     HAULING_STORED,
+    CONSTRUCTION_FRAME,
 ];
 
 /// The stimuli the kit names itself (redo 7.10b), declared in every game so

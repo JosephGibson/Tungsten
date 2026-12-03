@@ -24,6 +24,12 @@ component attack_tokens: A target's attack tokens: how many attackers of each ki
   field steal: f32 (>= 0) = 48.0 — the pixels by which a waiter nearer the target than the farthest unstruck holder of its kind takes that holder's token
   genres: top_down, arpg
   sample: { "kinds": { "melee": 2, "ranged": 3 }, "steal": 48 }
+component blueprint: A tile to be: hauls deliver the items its needs lack, it is tagged `construction.frame` once every need is met, and when a band grants it `construction.built` its tile is written to the first loaded map that holds it and it goes.
+  field tile: shape blueprint_tile — the tile it becomes
+  field needs: list of shape blueprint_need = [] — what it needs delivered first, at most 8
+  field delivered: list of u32 (>= 0, <= 9999) = null — how many of each need were delivered, one a need, each at most its count; none delivered when left out, and a save writes it
+  genres: top_down, sim
+  sample: { "tile": { "layer": "walls", "tile": "rock" }, "needs": [{ "tags": { "all": ["item.log"] }, "count": 2 }] }
 component body: A holder's body: its plan, and the site each sited status instance sits at.
   field plan: body_plans ID or entry — the `body_plans` entry it follows; the load checks it
   genres: top_down, rpg
@@ -626,11 +632,17 @@ shape advert: One use an object offers: its tags, the needs it satisfies, its be
   field spot: an offset [x, y] off the object's anchor every place shares, or a list of them, one a place = [0.0, 0.0] — where its places stand; none on a meeting
   field using: effects ID or entry = null — the status its user holds while it holds the place, from its `use` step to its `release` or its behaviour's end; a sim status ends at the advert's hours at the latest, and an advert with it has hours
   field stock: shape advert_stock = null — the object's stat a use draws; an object it would leave under its minimum has no free place
+  field work: shape advert_work = null — the work a use does: while its user holds the place, a line from the user on the rate of the object's dynamic stat, ended with the use and at a restore
   sample: { "id": "rest", "behaviour": "rest" }
 shape advert_stock: The stock a use draws from its object: `per` of its stat a use, a base delta at the `use` step.
   field stat: text — the object's stat
   field per: f32 (> 0) = 1.0 — how much a use draws
   sample: { "stat": "meals" }
+shape advert_work: The work a use does on its object: `rate` times its user's skill stat as the use began, 1 without it, added to the rate of the object's dynamic stat while the user holds the place.
+  field stat: text — the object's dynamic stat, declared with a `rate`; the load checks it
+  field skill: text = null — the user's stat the rate scales by; skill 1 without it or the stat
+  field rate: f32 (> 0) = 1.0 — what it adds a world hour at skill 1
+  sample: { "stat": "progress", "skill": "building", "rate": 0.25 }
 shape affix: An `affixes` entry: a prefix or suffix of a group, its weights, tiers and lines.
   field kind: one of prefix | suffix — where it goes on an item's name
   field group: text — an item takes one affix of a group, `[a-z][a-z0-9_]*`
@@ -717,6 +729,14 @@ shape blink: A lifetime's blink: hidden for the second half of each period over 
   field last: f32 (> 0) — the seconds before the end it blinks over
   field rate: [x, y] = [5.0, 5.0] — periods a second at the blink's start and at the end, each above 0, rising linearly between
   sample: { "last": 2 }
+shape blueprint_need: One of a blueprint's needs: `count` of the items whose base's tags `tags` passes.
+  field tags: tag filter = {} — the items it takes, by their base's tags; the load checks its tags
+  field count: u32 (>= 1, <= 9999) — how many
+  sample: { "tags": { "all": ["item.log"] }, "count": 2 }
+shape blueprint_tile: The tile a blueprint becomes: `tile`, a sprite of the map's tileset, on the map's layer `layer`.
+  field layer: text — the map's layer, by name
+  field tile: text — the tile, by its sprite in the map's tileset
+  sample: { "layer": "walls", "tile": "rock" }
 shape body_plan: A body plan: its sites by name, at most 255.
   field sites: site name → body_site — each site, a dotted name; one capacity's shares sum to at most 1, the covers above 0
   sample: { "sites": { "torso": { "cover": 1 } } }

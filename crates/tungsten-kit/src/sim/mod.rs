@@ -21,6 +21,7 @@ use crate::foundation::stats::STATS_APPLY;
 
 pub(crate) mod body;
 pub(crate) mod clock;
+pub(crate) mod construction;
 pub(crate) mod explain;
 pub(crate) mod hauling;
 pub(crate) mod outputs;
@@ -33,6 +34,7 @@ pub(crate) mod weather;
 pub use crate::foundation::spans::SimState;
 pub use body::{Body, BodyPlan, BodyPlugin, HitSite};
 pub use clock::{Calendar, CalendarTime, PhaseBegan, SIM_CLOCK, SimClock};
+pub use construction::{Blueprint, CONSTRUCTION, ConstructionPlugin};
 pub use explain::{
     BandAhead, InputRecord, RateRecord, SkipEvent, SkipRecord, WatchedHolder, explain_rate,
     explain_skip,
@@ -94,7 +96,8 @@ pub struct SimPlugins;
 
 impl SimPlugins {
     /// The sim's plugins, in order: [`SimPlugin`], [`BodyPlugin`],
-    /// [`SpacesPlugin`], [`ResidentsPlugin`] and [`HaulingPlugin`].
+    /// [`SpacesPlugin`], [`ResidentsPlugin`], [`HaulingPlugin`] and
+    /// [`ConstructionPlugin`].
     #[must_use]
     pub fn set() -> PluginSet {
         PluginSet::new()
@@ -103,6 +106,7 @@ impl SimPlugins {
             .with(SpacesPlugin)
             .with(ResidentsPlugin::new())
             .with(HaulingPlugin)
+            .with(ConstructionPlugin)
     }
 }
 

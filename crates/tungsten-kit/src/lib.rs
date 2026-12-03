@@ -445,7 +445,7 @@ pub use ai::relations::{
 };
 pub use ai::slots::{Formation, HeldSlot, SlotKind, Slots, Surround, SurroundRing, slot_of};
 pub use ai::smart::{
-    Advert, Reservation, Reservations, SMART_OBJECTS, SmartObject, SmartObjectsPlugin, Stock,
+    Advert, Reservation, Reservations, SMART_OBJECTS, SmartObject, SmartObjectsPlugin, Stock, Work,
     release_place, reservation_of, reserve, reserved,
 };
 pub use ai::squad::{SQUADS, Squad, SquadBoard, SquadPlugin, SquadThreat, Squads, squad_of};

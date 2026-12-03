@@ -111,7 +111,7 @@ fn a_world_from_the_kit_plugins_has_rows_for_each_described_component() {
 }
 
 #[test]
-fn a_world_from_both_sets_has_rows_for_a_stockpile() {
+fn a_world_from_both_sets_has_rows_for_a_stockpile_and_a_blueprint() {
     let mut world = World::new();
     let mut schedule = Schedule::new();
     KitPlugins::set().build(&mut schedule, &mut world);
@@ -131,9 +131,18 @@ fn a_world_from_both_sets_has_rows_for_a_stockpile() {
         ),
         "{rows:?}"
     );
+    let wall = crate::sim::Blueprint::new("walls", "rock")
+        .with_need(TagFilter::new().all(["item.log"]), 2);
+    let wall = world.spawn_with((wall,));
+    let rows = rows_of(&world, wall);
+    assert!(
+        rows.contains(&("Blueprint", "tile", "rock on walls".to_owned()))
+            && rows.contains(&("Blueprint", "delivered", "0/2".to_owned())),
+        "{rows:?}"
+    );
     let described = world.resource::<KitDescriptions>();
-    assert!(described.get("stockpile").is_some());
-    assert_eq!(described.iter().count(), 75, "the kit's and the sim's");
+    assert!(described.get("stockpile").is_some() && described.get("blueprint").is_some());
+    assert_eq!(described.iter().count(), 76, "the kit's and the sim's");
 }
 
 #[test]

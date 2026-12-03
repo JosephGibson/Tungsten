@@ -149,16 +149,22 @@ fn the_kit_declares_its_tracks_states_sides_and_stored_items() {
         "side.front",
         "side.rear",
         "hauling.stored",
+        "construction.frame",
         "delivery",
         "side",
         "hauling",
+        "construction",
     ] {
         assert_eq!(check(&world, &json!([name])), Ok(()), "{name}");
     }
     assert!(check(&world, &json!(["side.left"])).is_err());
     assert!(check(&world, &json!(["delivery.hit.crit"])).is_err());
     assert!(check(&world, &json!(["hauling.carried"])).is_err());
-    assert_eq!(KIT_TAGS.len(), 9);
+    assert!(
+        check(&world, &json!(["construction.built"])).is_err(),
+        "a game's own"
+    );
+    assert_eq!(KIT_TAGS.len(), 10);
 }
 
 #[test]

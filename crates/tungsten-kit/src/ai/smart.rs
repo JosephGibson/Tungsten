@@ -25,8 +25,11 @@ use crate::foundation::describe::{
     describe, describe_shape, round_trip,
 };
 use crate::foundation::inspect::register_rows;
+use crate::foundation::lines::Line;
 use crate::foundation::phases::{Phase, ensure_phases};
-use crate::foundation::stats::{Stats, bounds_of, valid_stat};
+use crate::foundation::stats::{
+    Dynamic, Modifier, StatLine, Stats, bounds_of, check_stat, declaration, valid_stat,
+};
 use crate::foundation::tags::check_declared;
 use crate::lifecycle::ended::{Despawning, ending};
 use crate::motion::drive::centre_of;
@@ -44,6 +47,10 @@ const SMART_OBJECT: &str = "smart_object";
 const ADVERT_SHAPE: &str = "advert";
 /// The shape an advert's stock takes.
 const STOCK_SHAPE: &str = "advert_stock";
+/// The shape an advert's work takes.
+const WORK_SHAPE: &str = "advert_work";
+/// The start of a work line's source, its use's serial after it.
+const WORK_SOURCE: &str = "work:";
 /// The restore hook's name.
 const RESTORE_HOOK: &str = "kit.smart_objects";
 
@@ -101,11 +108,13 @@ pub struct Advert {
 }
 
 /// What a use holds and draws (redo 8.9's second part): the status its
-/// user holds while it holds the place, and the stock it draws.
+/// user holds while it holds the place, the stock it draws and the work it
+/// does.
 #[derive(Debug, Clone, PartialEq, Default)]
 struct Uses {
     using: Option<DataRef<Effect>>,
     stock: Option<Stock>,
+    work: Option<Work>,
 }
 
 /// The stock a use draws (redo 8.9's second part, §2.3): `per` of its
@@ -202,6 +211,138 @@ impl From<Stock> for StockDef {
     }
 }
 
+/// The work a use does (redo 8.9's second part, §2.6): while its behaviour
+/// holds the place, a line adding `rate` times its user's `skill` stat, as
+/// the use began, to the rate of its object's dynamic stat `stat` (added
+/// at 0 to an object that lacks it), a line for each use (skill 1 for a
+/// user without the stat, or with no `skill` named, and 0 below 0). Its
+/// behaviour's end, its `release`, its user's next work and a restore
+/// remove the line, so two users add two lines and a loaded object's stat
+/// stands still until a user comes back. The load checks that `stat` is
+/// declared with a `rate`, and the skill.
+///
+/// Data form: `{ "stat": "progress", "skill": "building", "rate": 0.25 }`,
+/// `rate` 1 a world hour by default.
+///
+/// # Examples
+///
+/// ```
+/// use tungsten_kit::{Advert, Work};
+///
+/// let build = Advert::new("build", "build")
+///     .with_work(Work::new("progress", 0.25).with_skill("building"));
+/// let work = build.work().unwrap();
+/// assert_eq!((work.stat(), work.skill(), work.rate()), ("progress", Some("building"), 0.25));
+/// ```
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(try_from = "WorkDef", into = "WorkDef")]
+pub struct Work {
+    stat: String,
+    skill: Option<String>,
+    rate: f32,
+}
+
+impl Work {
+    /// Work on `stat` at `rate` a world hour, at skill 1.
+    ///
+    /// # Panics
+    ///
+    /// When `stat` is not a stat name or `rate` is not finite and above 0.
+    #[must_use]
+    #[track_caller]
+    pub fn new(stat: impl Into<String>, rate: f32) -> Self {
+        let def = WorkDef {
+            stat: stat.into(),
+            skill: None,
+            rate,
+        };
+        match Self::try_from(def) {
+            Ok(work) => work,
+            Err(e) => panic!("Work::new: {e}"),
+        }
+    }
+
+    /// The work, scaled by its user's stat `skill`.
+    ///
+    /// # Panics
+    ///
+    /// When `skill` is not a stat name.
+    #[must_use]
+    #[track_caller]
+    pub fn with_skill(mut self, skill: impl Into<String>) -> Self {
+        let skill = skill.into();
+        assert!(
+            valid_stat(&skill),
+            "Work::with_skill: `{skill}` is not a stat name (`[a-z][a-z0-9_]*`)"
+        );
+        self.skill = Some(skill);
+        self
+    }
+
+    /// The object's dynamic stat whose rate it adds to.
+    #[must_use]
+    pub fn stat(&self) -> &str {
+        &self.stat
+    }
+
+    /// The user's stat it scales by, if any.
+    #[must_use]
+    pub fn skill(&self) -> Option<&str> {
+        self.skill.as_deref()
+    }
+
+    /// How much it adds a world hour at skill 1.
+    #[must_use]
+    pub fn rate(&self) -> f32 {
+        self.rate
+    }
+}
+
+/// A work as data writes it.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WorkDef {
+    stat: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    skill: Option<String>,
+    #[serde(default = "one_unit")]
+    rate: f32,
+}
+
+impl TryFrom<WorkDef> for Work {
+    type Error = String;
+
+    fn try_from(def: WorkDef) -> Result<Self, Self::Error> {
+        for (field, name) in [("stat", Some(&def.stat)), ("skill", def.skill.as_ref())] {
+            if let Some(name) = name
+                && !valid_stat(name)
+            {
+                return Err(format!(
+                    "{field}: `{name}` is not a stat name (`[a-z][a-z0-9_]*`)"
+                ));
+            }
+        }
+        if !(def.rate.is_finite() && def.rate > 0.0) {
+            return Err(format!("rate: must be finite and > 0 (got {})", def.rate));
+        }
+        Ok(Self {
+            stat: def.stat,
+            skill: def.skill,
+            rate: def.rate,
+        })
+    }
+}
+
+impl From<Work> for WorkDef {
+    fn from(work: Work) -> Self {
+        Self {
+            stat: work.stat,
+            skill: work.skill,
+            rate: work.rate,
+        }
+    }
+}
+
 impl Advert {
     /// An advert `id` run by behaviour `behaviour`: no tags, satisfying
     /// nothing, one place at the anchor, a use of no hours, no condition.
@@ -237,6 +378,14 @@ impl Advert {
     #[must_use]
     pub fn with_stock(mut self, stock: Stock) -> Self {
         self.uses.get_or_insert_with(Box::default).stock = Some(stock);
+        self
+    }
+
+    /// The advert, each use doing `work` on its object while its behaviour
+    /// holds the place (redo 8.9's second part, §2.6).
+    #[must_use]
+    pub fn with_work(mut self, work: Work) -> Self {
+        self.uses.get_or_insert_with(Box::default).work = Some(work);
         self
     }
 
@@ -447,6 +596,12 @@ impl Advert {
         self.uses.as_ref().and_then(|uses| uses.stock.as_ref())
     }
 
+    /// The work a use does on its object.
+    #[must_use]
+    pub fn work(&self) -> Option<&Work> {
+        self.uses.as_ref().and_then(|uses| uses.work.as_ref())
+    }
+
     /// Place `place`'s offset off the object's anchor; a meeting's place
     /// stands off its user ([`Meet`]).
     #[must_use]
@@ -493,6 +648,8 @@ struct AdvertDef {
     using: Option<DataRef<Effect>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     stock: Option<Stock>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    work: Option<Work>,
 }
 
 fn one_place() -> u32 {
@@ -589,10 +746,11 @@ impl TryFrom<AdvertDef> for Advert {
             spots,
             listed,
             meet: def.meet,
-            uses: (def.using.is_some() || def.stock.is_some()).then(|| {
+            uses: (def.using.is_some() || def.stock.is_some() || def.work.is_some()).then(|| {
                 Box::new(Uses {
                     using: def.using,
                     stock: def.stock,
+                    work: def.work,
                 })
             }),
         })
@@ -621,7 +779,8 @@ impl From<Advert> for AdvertDef {
             meet: advert.meet,
             spot,
             using: advert.uses.as_ref().and_then(|uses| uses.using.clone()),
-            stock: advert.uses.and_then(|uses| uses.stock),
+            stock: advert.uses.as_ref().and_then(|uses| uses.stock.clone()),
+            work: advert.uses.and_then(|uses| uses.work),
         }
     }
 }
@@ -759,6 +918,18 @@ fn check_object(object: &SmartObject, world: &World) -> Result<(), MissingAsset>
         }
         if let Some(using) = advert.using() {
             using.check(world, &format!("adverts[{at}].using"))?;
+        }
+        if let Some(work) = advert.work() {
+            if rate_stat_of(world, &work.stat).is_none() {
+                return Err(MissingAsset::new(
+                    format!("adverts[{at}].work.stat"),
+                    "stat with a `rate`",
+                    work.stat.as_str(),
+                ));
+            }
+            if let Some(skill) = &work.skill {
+                check_stat(world, &format!("adverts[{at}].work.skill"), skill)?;
+            }
         }
         // Each behaviour named, once the minds' kinds are registered.
         if let Some(data) = world.get_resource::<DataRegistry>()
@@ -1164,14 +1335,15 @@ impl Plugin for SmartObjectsPlugin {
 }
 
 /// The restore hook: every place dropped, and every status a use applied
-/// ended, since the runs that would end them are dropped too (redo 8.9's
-/// second part, §2.3).
+/// and every work line it added ended, since the runs that would end them
+/// are dropped too (redo 8.9's second part, §2.3, §2.6).
 fn drop_every_place(world: &mut World) {
     if let Some(reservations) = world.get_resource_mut::<Reservations>() {
         reservations.held.clear();
         reservations.meetings.clear();
     }
     end_every_using(world);
+    end_every_work(world);
 }
 
 /// Ends, quietly, each status a use applied: an instance whose source is an
@@ -1274,9 +1446,10 @@ pub(crate) fn begin_use(
     else {
         return Ok(None);
     };
-    let (stock, using, hours) = (
+    let (stock, using, work, hours) = (
         advert.stock().map(|stock| (stock.stat.clone(), stock.per)),
         advert.using().cloned(),
+        advert.work().cloned(),
         advert.hours,
     );
     if let Some((stat, per)) = stock {
@@ -1298,6 +1471,9 @@ pub(crate) fn begin_use(
             stats.set_base(&stat, base - per);
         }
     }
+    if let Some(work) = work {
+        begin_work(world, holder, object, &work);
+    }
     let Some(using) = using else {
         return Ok(None);
     };
@@ -1316,6 +1492,209 @@ pub(crate) fn begin_use(
 pub(crate) fn end_using(world: &mut World, holder: Entity, serial: u64) {
     crate::sim::settle(world, holder);
     crate::damage::effects::end_effect_serial(world, holder, serial);
+}
+
+/// The stat a dynamic stat `stat` moves by, its first declaration's
+/// `rate`; `None` for a stat with another dynamic or none.
+fn rate_stat_of(world: &World, stat: &str) -> Option<String> {
+    match declaration(world, stat)?.dynamic.as_ref()? {
+        Dynamic::Rate(rate) => Some(rate.clone()),
+        _ => None,
+    }
+}
+
+/// A work line's source: its own serial's, so an entity that takes a
+/// gone user's slot never names that user's line.
+fn work_source(serial: u64) -> String {
+    format!("{WORK_SOURCE}{serial}")
+}
+
+/// A work line a use holds (redo 8.9's second part, §2.6): its user, its
+/// object and its line's serial.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct WorkHeld {
+    holder: Entity,
+    object: Entity,
+    serial: u64,
+}
+
+/// The work lines the uses hold, a World resource, not saved: a restore
+/// removes every work line, as it drops the runs that hold them.
+#[derive(Debug, Default)]
+pub(crate) struct Works {
+    held: Vec<WorkHeld>,
+    /// The next line's serial.
+    next: u64,
+}
+
+/// `holder`'s use of `object` begins its `work`: `rate` times the
+/// holder's skill as it reads now (one below 0 reads 0), 1 without it,
+/// added as a line from the use to the rate of the object's dynamic stat,
+/// that rate added at 0 when the object lacks it, the object settled
+/// first; any work the holder did before ends first. Nothing for an
+/// object without [`Stats`] or a stat without a `rate`.
+fn begin_work(world: &mut World, holder: Entity, object: Entity, work: &Work) {
+    let Some(rate) = rate_stat_of(world, &work.stat) else {
+        return;
+    };
+    let skill = work
+        .skill
+        .as_deref()
+        .and_then(|skill| world.get::<Stats>(holder)?.get(skill))
+        .map_or(1.0, |skill| skill.max(0.0));
+    let amount = work.rate * skill;
+    if !amount.is_finite() || !world.has::<Stats>(object) {
+        return;
+    }
+    end_work(world, holder);
+    crate::sim::settle(world, object);
+    if !world.has_resource::<Works>() {
+        world.insert_resource(Works::default());
+    }
+    let works = world.resource_mut::<Works>();
+    let serial = works.next;
+    works.next += 1;
+    works.held.push(WorkHeld {
+        holder,
+        object,
+        serial,
+    });
+    let source = work_source(serial);
+    let stats = world.get_mut::<Stats>(object).expect("checked");
+    if stats.base(&rate).is_none() {
+        stats.set_base(&rate, 0.0);
+    }
+    stats.add_line(&rate, &source, Line::new(Modifier::Add(amount)));
+    crate::sim::pass::mark(world, object);
+}
+
+/// Removes `work`'s line from its object, the object settled first, and
+/// its entry from the table.
+fn end_work_held(world: &mut World, work: WorkHeld) {
+    if let Some(works) = world.get_resource_mut::<Works>() {
+        works.held.retain(|held| *held != work);
+    }
+    if !world.is_alive(work.object) || !world.has::<Stats>(work.object) {
+        return;
+    }
+    crate::sim::settle(world, work.object);
+    let source = work_source(work.serial);
+    let removed = world
+        .get_mut::<Stats>(work.object)
+        .expect("checked")
+        .remove_modifiers(&source);
+    if removed > 0 {
+        crate::sim::pass::mark(world, work.object);
+    }
+}
+
+/// Ends the work `holder`'s use does, if any (redo 8.9's second part,
+/// §2.6): its line taken off its object, as its use ends.
+pub(crate) fn end_work(world: &mut World, holder: Entity) {
+    while let Some(work) = world.get_resource::<Works>().and_then(|works| {
+        works
+            .held
+            .iter()
+            .copied()
+            .find(|held| held.holder == holder)
+    }) {
+        end_work_held(world, work);
+    }
+}
+
+/// The source of the work line `holder`'s use holds, if any.
+#[cfg(test)]
+pub(crate) fn work_source_of(world: &World, holder: Entity) -> Option<String> {
+    let works = world.get_resource::<Works>()?;
+    let held = works.held.iter().find(|held| held.holder == holder)?;
+    Some(work_source(held.serial))
+}
+
+/// Ends each work whose user no longer holds a place on its object: a
+/// place dropped as stale, its user or its object gone.
+fn drop_idle_works(world: &mut World) {
+    let Some(works) = world.get_resource::<Works>() else {
+        return;
+    };
+    if works.held.is_empty() {
+        return;
+    }
+    let reservations = world.get_resource::<Reservations>();
+    let idle: Vec<WorkHeld> = works
+        .held
+        .iter()
+        .copied()
+        .filter(|work| {
+            !reservations.is_some_and(|reservations| {
+                reservations
+                    .held
+                    .iter()
+                    .any(|held| held.holder == work.holder && held.object == work.object)
+            })
+        })
+        .collect();
+    for work in idle {
+        end_work_held(world, work);
+    }
+}
+
+/// Removes every work line a use put on its object, each line on an
+/// advert's work stat's rate from a user, its object settled first: a
+/// restore drops the runs that held them, so a loaded object's stat
+/// stands still until a user comes back (redo 8.9's second part, §2.6).
+fn end_every_work(world: &mut World) {
+    if let Some(works) = world.get_resource_mut::<Works>() {
+        works.held.clear();
+    }
+    if !world.has_any::<SmartObject>() {
+        return;
+    }
+    let mut lines: Vec<(Entity, String)> = Vec::new();
+    for (object, smart) in world.query::<(Entity, &SmartObject)>() {
+        let Some(stats) = world.get::<Stats>(object) else {
+            continue;
+        };
+        for work in smart.adverts.iter().filter_map(Advert::work) {
+            let Some(rate) = rate_stat_of(world, &work.stat) else {
+                continue;
+            };
+            for line in stats.lines_on(&rate) {
+                let (StatLine::Modifier(source, _) | StatLine::Kept(source, _)) = line;
+                if source.starts_with(WORK_SOURCE)
+                    && !lines
+                        .iter()
+                        .any(|(named_by, named)| *named_by == object && named == source)
+                {
+                    lines.push((object, source.to_owned()));
+                }
+            }
+        }
+    }
+    if lines.is_empty() {
+        return;
+    }
+    if world.has_resource::<crate::sim::SimClock>() {
+        crate::sim::clock::reattach_calendar(world);
+    }
+    for (object, source) in lines {
+        crate::sim::settle(world, object);
+        if let Some(stats) = world.get_mut::<Stats>(object) {
+            stats.remove_modifiers(&source);
+        }
+        crate::sim::pass::mark(world, object);
+    }
+}
+
+/// Drops every place held on `object` and every work done on it, as it
+/// goes, its lines with it: a blueprint built (redo 8.9's second part,
+/// §2.6).
+pub(crate) fn release_object(world: &mut World, object: Entity) {
+    if let Some(reservations) = world.get_resource_mut::<Reservations>() {
+        reservations.held.retain(|held| held.object != object);
+    }
+    if let Some(works) = world.get_resource_mut::<Works>() {
+        works.held.retain(|held| held.object != object);
+    }
 }
 
 /// The system's state between steps.
@@ -1341,6 +1720,7 @@ impl Runner {
             return;
         }
         drop_stale(world, &mut self.keep);
+        drop_idle_works(world);
         meetings::keep(world, step_dt(world));
         self.uses.clear();
         if let Some(queue) = world.get_resource::<EventQueue<Interacted>>() {
@@ -1532,6 +1912,14 @@ fn describe_smart_objects(world: &mut World) {
             )
             .default("null"),
         )
+        .field(
+            FieldDescription::new(
+                "work",
+                FieldType::Shape(WORK_SHAPE),
+                "the work a use does: while its user holds the place, a line from the user on the rate of the object's dynamic stat, ended with the use and at a restore",
+            )
+            .default("null"),
+        )
         .sample(r#"{ "id": "rest", "behaviour": "rest" }"#)
         .roundtrip(round_trip::<Advert>),
     );
@@ -1559,6 +1947,39 @@ fn describe_smart_objects(world: &mut World) {
         )
         .sample(r#"{ "stat": "meals" }"#)
         .roundtrip(round_trip::<Stock>),
+    );
+    describe_shape(
+        world,
+        ComponentDescription::new(
+            WORK_SHAPE,
+            "The work a use does on its object: `rate` times its user's skill stat as the use began, 1 without it, added to the rate of the object's dynamic stat while the user holds the place.",
+        )
+        .field(FieldDescription::new(
+            "stat",
+            FieldType::Text,
+            "the object's dynamic stat, declared with a `rate`; the load checks it",
+        ))
+        .field(
+            FieldDescription::new(
+                "skill",
+                FieldType::Text,
+                "the user's stat the rate scales by; skill 1 without it or the stat",
+            )
+            .default("null"),
+        )
+        .field(
+            FieldDescription::new(
+                "rate",
+                FieldType::F32 {
+                    min: Bound::Exclusive(0.0),
+                    max: Bound::Open,
+                },
+                "what it adds a world hour at skill 1",
+            )
+            .default("1.0"),
+        )
+        .sample(r#"{ "stat": "progress", "skill": "building", "rate": 0.25 }"#)
+        .roundtrip(round_trip::<Work>),
     );
     describe_conditions(world);
     meetings::describe_meet(world);

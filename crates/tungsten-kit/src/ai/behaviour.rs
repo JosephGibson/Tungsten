@@ -18,8 +18,8 @@ use super::meetings::{self, MEET};
 use super::mind::{Choice, Mind, MindCounts, StepRun, advert_of, entry_of, holds, refused};
 use super::pattern::{PATTERNS, PatternEntry, set_pattern};
 use super::smart::{
-    COVER, Reservations, SmartObject, advert_stocked, anchor_of, begin_use, end_using, leaving,
-    release_place, spot_of,
+    COVER, Reservations, SmartObject, advert_stocked, anchor_of, begin_use, end_using, end_work,
+    leaving, release_place, spot_of,
 };
 use super::tokens::{self, ATTACK_SHAPE, Attack};
 use crate::TIME_EPSILON;
@@ -331,9 +331,9 @@ pub(crate) fn end(world: &mut World, entity: Entity, ending: Ending) {
     run.due = true;
 }
 
-/// Ends the status `entity`'s use holds, if any (redo 8.9's second part):
-/// at its behaviour's end, its `release`, a second `use` and a switch to
-/// another behaviour.
+/// Ends the status `entity`'s use holds and the work it does, if any
+/// (redo 8.9's second part, §2.3, §2.6): at its behaviour's end, its
+/// `release`, a second `use` and a switch to another behaviour.
 pub(crate) fn end_use(world: &mut World, entity: Entity) {
     let serial = world
         .get_mut::<Mind>(entity)
@@ -341,6 +341,7 @@ pub(crate) fn end_use(world: &mut World, entity: Entity) {
     if let Some(serial) = serial {
         end_using(world, entity, serial);
     }
+    end_work(world, entity);
 }
 
 /// Stands `entity` still: its navigator off and a zero movement written.

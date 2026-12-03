@@ -449,6 +449,98 @@ fn a_restore_lays_every_cargo_at_its_holder() {
 }
 
 #[test]
+fn a_blueprint_takes_only_what_it_still_needs() {
+    use crate::sim::construction::Blueprint;
+    let (mut world, _) = haul_rig();
+    let yard = stockpile(&mut world, [200.0, 0.0, 64.0, 32.0], &["item.log"]);
+    let logs = TagFilter::new().all(["item.log"]);
+    let wall = world.spawn_with((
+        Position(Vec2::new(100.0, 0.0)),
+        Blueprint::new("walls", "rock").with_need(logs, 2),
+    ));
+    let [ann, bo, cy] = [0.0, 40.0, 80.0].map(|y| world.spawn_with((Position(Vec2::new(0.0, y)),)));
+    let three = lying(&mut world, Vec2::new(0.0, 16.0), "log", 3);
+    let one = lying(&mut world, Vec2::new(0.0, 48.0), "log", 1);
+    let stone = lying(&mut world, Vec2::new(0.0, 64.0), "stone", 1);
+    // Before any cell: as much as the wall lacks, the rest left lying.
+    assert_eq!(pick_up(&mut world, ann, three), Ok(()));
+    assert_eq!(
+        world.resource::<Hauls>().deliveries,
+        [Delivery {
+            holder: ann,
+            blueprint: wall,
+            need: 0,
+            count: 2
+        }],
+        "two of its three"
+    );
+    assert_eq!(world.get::<Hauling>(ann).unwrap().item.count(), 2);
+    assert_eq!(
+        ground(&world),
+        [
+            ("log".to_owned(), 1, Vec2::new(0.0, 16.0)),
+            ("log".to_owned(), 1, Vec2::new(0.0, 48.0)),
+            ("stone".to_owned(), 1, Vec2::new(0.0, 64.0))
+        ],
+        "the rest where it lay"
+    );
+    // The wall's need on the way, the next log goes to the yard.
+    assert_eq!(pick_up(&mut world, bo, one), Ok(()));
+    assert_eq!(
+        held(&world),
+        [Haul {
+            holder: bo,
+            stockpile: yard,
+            cell: 0
+        }]
+    );
+    assert_eq!(
+        pick_up(&mut world, cy, stone),
+        Err("no free cell"),
+        "it takes no stone"
+    );
+    assert_eq!(drop_point(&world, ann), Some(Vec2::new(100.0, 0.0)));
+    assert_eq!(drop_cargo(&mut world, ann), Ok(()));
+    assert_eq!(world.get::<Blueprint>(wall).unwrap().delivered(0), 2);
+    assert_eq!(
+        ground(&world),
+        [
+            ("log".to_owned(), 1, Vec2::new(0.0, 16.0)),
+            ("stone".to_owned(), 1, Vec2::new(0.0, 64.0))
+        ],
+        "all it carried taken in"
+    );
+    assert!(world.resource::<Hauls>().deliveries.is_empty());
+    // Met, it takes no more.
+    let more = lying(&mut world, Vec2::new(0.0, 16.0), "log", 1);
+    assert_eq!(pick_up(&mut world, cy, more), Ok(()));
+    assert_eq!(held(&world)[1].stockpile, yard);
+}
+
+#[test]
+fn a_delivery_whose_need_shrank_on_the_way_lays_its_rest_at_its_holder() {
+    use crate::sim::construction::Blueprint;
+    let (mut world, _) = haul_rig();
+    let logs = TagFilter::new().all(["item.log"]);
+    let wall = world.spawn_with((
+        Position(Vec2::new(100.0, 0.0)),
+        Blueprint::new("walls", "rock").with_need(logs, 2),
+    ));
+    let ann = world.spawn_with((Position(Vec2::new(90.0, 4.0)),));
+    let two = lying(&mut world, Vec2::new(0.0, 16.0), "log", 2);
+    assert_eq!(pick_up(&mut world, ann, two), Ok(()));
+    // A log from elsewhere: the wall lacks one now.
+    world.get_mut::<Blueprint>(wall).unwrap().deliver(0, 1);
+    assert_eq!(drop_cargo(&mut world, ann), Ok(()));
+    assert_eq!(world.get::<Blueprint>(wall).unwrap().delivered(0), 2);
+    assert_eq!(
+        ground(&world),
+        [("log".to_owned(), 1, Vec2::new(90.0, 4.0))],
+        "laid at its holder's feet"
+    );
+}
+
+#[test]
 fn set_priority_replaces_its_line_and_never_disqualifies() {
     let (mut world, mut schedule) = haul_rig();
     insert_behaviour(

@@ -1,0 +1,9 @@
+{
+  "progress": {
+    "min": 0,
+    "max": 1,
+    "rate": "build_rate",
+    "bands": [{ "above": 1, "grant": ["construction.built"] }]
+  },
+  "build_rate": { "min": 0, "max": 100 }
+}

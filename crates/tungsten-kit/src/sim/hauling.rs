@@ -3,7 +3,8 @@
 //! cells that each hold one stack of the items they accept; and hauls, an
 //! item's advert whose behaviour's `pick_up` takes the item as cargo and
 //! reserves the free cell nearest it, `go: "drop"` walks there and `drop`
-//! lays it, tagged `hauling.stored`.
+//! lays it, tagged `hauling.stored`; or, before any cell, the nearest
+//! blueprint still short of the item, which its `drop` delivers to (§2.6).
 
 use glam::Vec2;
 use serde::{Deserialize, Serialize};
@@ -29,6 +30,7 @@ use crate::items::item::Item;
 use crate::lifecycle::ended::{KIT_DESPAWN, end, ensure_kit_despawn};
 use crate::motion::drive::{centre_of, prefab_centre};
 use crate::overlap::pickup::Pickup;
+use crate::sim::construction::{Blueprint, blueprint_point, nearest_short};
 use crate::sim::spaces::{WorldShape, space_shape};
 
 /// [`HaulingPlugin`]'s system, in the intent phase after `smart_objects`:
@@ -273,11 +275,22 @@ pub(crate) struct Haul {
     pub(crate) cell: u32,
 }
 
-/// The cells the hauls hold, a World resource, not saved: a load lays
-/// every cargo, so none is held after it.
+/// A delivery a haul holds (redo 8.9's second part, §2.6): `count` of a
+/// blueprint's need, its holder's until its `drop`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Delivery {
+    pub(crate) holder: Entity,
+    pub(crate) blueprint: Entity,
+    pub(crate) need: usize,
+    pub(crate) count: u32,
+}
+
+/// The cells and deliveries the hauls hold, a World resource, not saved: a
+/// load lays every cargo, so none is held after it.
 #[derive(Debug, Default)]
 pub(crate) struct Hauls {
     pub(crate) held: Vec<Haul>,
+    pub(crate) deliveries: Vec<Delivery>,
     /// The tags want a sweep with no stockpile and no cargo: one was set,
     /// or a load may have brought one.
     sweep: bool,
@@ -286,6 +299,27 @@ pub(crate) struct Hauls {
 impl Hauls {
     fn of(&self, holder: Entity) -> Option<Haul> {
         self.held.iter().copied().find(|haul| haul.holder == holder)
+    }
+
+    fn delivery_of(&self, holder: Entity) -> Option<Delivery> {
+        self.deliveries
+            .iter()
+            .copied()
+            .find(|delivery| delivery.holder == holder)
+    }
+
+    /// How much of `blueprint`'s need `need` the hauls hold on the way,
+    /// but `but`'s.
+    pub(crate) fn on_the_way(&self, blueprint: Entity, need: usize, but: Option<Entity>) -> u32 {
+        self.deliveries
+            .iter()
+            .filter(|delivery| {
+                delivery.blueprint == blueprint
+                    && delivery.need == need
+                    && Some(delivery.holder) != but
+            })
+            .map(|delivery| delivery.count)
+            .sum()
     }
 
     fn holds(&self, stockpile: Entity, cell: u32) -> bool {
@@ -484,12 +518,15 @@ fn set_stored(world: &mut World, entity: Entity, stored: bool) {
     }
 }
 
-/// A haul's `pick_up` (redo 8.9's second part, §2.4): reserves the free
-/// cell nearest `object`'s ground item that accepts it, takes the item
-/// whole into `holder`'s [`Hauling`] and lists the object for the step's
-/// despawn, its pickup gone at once; or fails, changing nothing, with no
-/// ground item, a base with no `ground` to lay it back on, the item lying
-/// in a cell that accepts it already, or no free cell.
+/// A haul's `pick_up` (redo 8.9's second part, §2.4, §2.6): holds the
+/// delivery of as much of `object`'s ground item as the nearest blueprint
+/// still short of it needs, the rest laid anew where it lay, else reserves
+/// the free cell nearest the item that accepts it and takes it whole; the
+/// cargo goes into `holder`'s [`Hauling`] and the object is listed for the
+/// step's despawn, its pickup gone at once; or fails, changing nothing,
+/// with no ground item, a base with no `ground` to lay it back on, no
+/// blueprint short of it and the item lying in a cell that accepts it
+/// already, or no free cell.
 pub(crate) fn pick_up(
     world: &mut World,
     holder: Entity,
@@ -504,22 +541,40 @@ pub(crate) fn pick_up(
     else {
         return Err("no item");
     };
-    if ground_of(world, &item).is_none() {
+    let Some(ground) = ground_of(world, &item) else {
         return Err("no ground prefab");
-    }
+    };
     let at = centre_of(world, object);
+    let from = at.unwrap_or(Vec2::ZERO);
+    if let Some((blueprint, need, count)) = nearest_short(world, &item, from) {
+        if count < item.count() {
+            // The stack keeps its uid; the part split off takes none, as a
+            // bag's part drop does.
+            let rest = item.clone().with_count(item.count() - count);
+            let mut cargo = item.with_count(count);
+            cargo.set_uid(0);
+            let point = from - prefab_centre(world, &ground);
+            take_up(world, holder, object, cargo);
+            lay(world, &rest, point, holder);
+        } else {
+            take_up(world, holder, object, item);
+        }
+        hauls_mut(world).deliveries.push(Delivery {
+            holder,
+            blueprint,
+            need,
+            count,
+        });
+        return Ok(());
+    }
     let piles = piles_for(world, &item);
     if at.is_some_and(|at| piles.iter().any(|pile| pile.cell_at(at).is_some())) {
         return Err("stored");
     }
-    let from = at.unwrap_or(Vec2::ZERO);
     let Some((stockpile, cell)) = nearest_free(world, &piles, &item, from) else {
         return Err("no free cell");
     };
-    world.remove_component::<GroundItem>(object);
-    world.remove_component::<Pickup>(object);
-    end(world, object, HAULING);
-    world.insert(holder, Hauling { item });
+    take_up(world, holder, object, item);
     hauls_mut(world).held.push(Haul {
         holder,
         stockpile,
@@ -528,17 +583,32 @@ pub(crate) fn pick_up(
     Ok(())
 }
 
-/// Where `holder`'s haul drops: its reserved cell's centre.
+/// `object`'s ground item taken up as `holder`'s cargo: its ground item and
+/// pickup gone at once, the object listed for the step's despawn.
+fn take_up(world: &mut World, holder: Entity, object: Entity, item: Item) {
+    world.remove_component::<GroundItem>(object);
+    world.remove_component::<Pickup>(object);
+    end(world, object, HAULING);
+    world.insert(holder, Hauling { item });
+}
+
+/// Where `holder`'s haul drops: its blueprint's centre, or its reserved
+/// cell's.
 pub(crate) fn drop_point(world: &World, holder: Entity) -> Option<Vec2> {
-    let haul = world.get_resource::<Hauls>()?.of(holder)?;
+    let hauls = world.get_resource::<Hauls>()?;
+    if let Some(delivery) = hauls.delivery_of(holder) {
+        return blueprint_point(world, delivery.blueprint);
+    }
+    let haul = hauls.of(holder)?;
     Pile::of(world, haul.stockpile)?.centre(haul.cell)
 }
 
-/// A haul's `drop`: `holder`'s cargo laid in its reserved cell, centred
-/// there, or onto the equal stack lying there, tagged `hauling.stored` at
-/// once, the cargo and the cell let go; or fails, changing nothing, with
-/// no cargo, no cell (its stockpile no longer has it) or a cell whose
-/// stacks none takes it.
+/// A haul's `drop`: `holder`'s cargo delivered to its blueprint, or laid
+/// in its reserved cell, centred there, or onto the equal stack lying
+/// there, tagged `hauling.stored` at once, the cargo and the cell let go;
+/// or fails, changing nothing, with no cargo, no blueprint (built or gone),
+/// no cell (its stockpile no longer has it) or a cell whose stacks none
+/// takes it.
 pub(crate) fn drop_cargo(world: &mut World, holder: Entity) -> Result<(), &'static str> {
     let Some(cargo) = world
         .get::<Hauling>(holder)
@@ -546,6 +616,12 @@ pub(crate) fn drop_cargo(world: &mut World, holder: Entity) -> Result<(), &'stat
     else {
         return Err("no cargo");
     };
+    if let Some(delivery) = world
+        .get_resource::<Hauls>()
+        .and_then(|hauls| hauls.delivery_of(holder))
+    {
+        return drop_delivery(world, delivery, &cargo);
+    }
     let Some((pile, cell, centre)) = world
         .get_resource::<Hauls>()
         .and_then(|hauls| hauls.of(holder))
@@ -585,15 +661,67 @@ pub(crate) fn drop_cargo(world: &mut World, holder: Entity) -> Result<(), &'stat
     Ok(())
 }
 
+/// A delivery's `drop` (redo 8.9's second part, §2.6): as much of the
+/// cargo as its blueprint's need still lacks, the other hauls' deliveries
+/// counted, taken into the blueprint, and any rest (the need changed on
+/// the way) laid where the holder stands, as a laid cargo; the cargo and
+/// the delivery let go. Fails, changing nothing, with the blueprint built
+/// or gone, or a rest with no `ground` to lay it on.
+fn drop_delivery(world: &mut World, delivery: Delivery, cargo: &Item) -> Result<(), &'static str> {
+    let Delivery {
+        holder,
+        blueprint,
+        need,
+        ..
+    } = delivery;
+    let Some(point) = blueprint_point(world, blueprint) else {
+        return Err("no blueprint");
+    };
+    let others = world
+        .resource::<Hauls>()
+        .on_the_way(blueprint, need, Some(holder));
+    let short = world
+        .get::<Blueprint>(blueprint)
+        .map_or(0, |blueprint| blueprint.short(need).saturating_sub(others));
+    let used = cargo.count().min(short);
+    let rest = match cargo.count() - used {
+        0 => None,
+        rest => {
+            let rest = cargo.clone().with_count(rest);
+            ground_of(world, &rest).ok_or("no ground prefab")?;
+            let at = centre_of(world, holder).unwrap_or(point);
+            Some((rest, at))
+        }
+    };
+    if used > 0
+        && let Some(blueprint) = world.get_mut::<Blueprint>(blueprint)
+    {
+        blueprint.deliver(need, used);
+    }
+    if let Some((rest, at)) = rest {
+        lay(world, &rest, at, holder);
+    }
+    world.remove_component::<Hauling>(holder);
+    let hauls = hauls_mut(world);
+    hauls
+        .deliveries
+        .retain(|delivery| delivery.holder != holder);
+    hauls.sweep = true;
+    Ok(())
+}
+
 /// Lays `holder`'s cargo, if any, where it stands, as a drop from a bag
-/// lands, its cell let go: a behaviour's end before its `drop`, a switch
-/// to another, a load and the holder leaving play.
+/// lands, its cell or delivery let go: a behaviour's end before its
+/// `drop`, a switch to another, a load and the holder leaving play.
 pub(crate) fn lay_cargo(world: &mut World, holder: Entity) {
     if !world.has::<Hauling>(holder) {
         return;
     }
     if let Some(hauls) = world.get_resource_mut::<Hauls>() {
         hauls.held.retain(|haul| haul.holder != holder);
+        hauls
+            .deliveries
+            .retain(|delivery| delivery.holder != holder);
     }
     let Some(Hauling { item }) = world.remove_component::<Hauling>(holder) else {
         return;
@@ -612,10 +740,11 @@ fn hauls_mut(world: &mut World) -> &mut Hauls {
 }
 
 /// The restore hook: every cargo laid at its holder in save order, every
-/// reserved cell let go and the tags swept.
+/// reserved cell and delivery let go and the tags swept.
 fn restore_hauls(world: &mut World) {
     let hauls = hauls_mut(world);
     hauls.held.clear();
+    hauls.deliveries.clear();
     hauls.sweep = true;
     if !world.has_any::<Hauling>() {
         return;
@@ -677,6 +806,11 @@ impl Hauler {
         let mut held = std::mem::take(&mut hauls_mut(world).held);
         held.retain(|haul| world.is_alive(haul.holder) && world.has::<Hauling>(haul.holder));
         hauls_mut(world).held = held;
+        let mut deliveries = std::mem::take(&mut hauls_mut(world).deliveries);
+        deliveries.retain(|delivery| {
+            world.is_alive(delivery.holder) && world.has::<Hauling>(delivery.holder)
+        });
+        hauls_mut(world).deliveries = deliveries;
         self.piles.clear();
         if piles {
             let order = order_of(world);

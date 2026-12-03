@@ -377,6 +377,9 @@
     },
     "cache": {
       "path": "prefabs/cache.json"
+    },
+    "barricade_plan": {
+      "path": "prefabs/barricade_plan.json"
     }
   },
   "data": {
@@ -403,6 +406,9 @@
       },
       "haul": {
         "path": "data/haul_tags.json"
+      },
+      "build": {
+        "path": "data/build_tags.json"
       }
     },
     "stats": {
@@ -411,6 +417,9 @@
       },
       "sim": {
         "path": "data/stats/sim.json"
+      },
+      "build": {
+        "path": "data/stats/build.json"
       }
     },
     "cue_rules": {
@@ -726,6 +735,9 @@
       },
       "stash": {
         "path": "data/behaviours/stash.json"
+      },
+      "board": {
+        "path": "data/behaviours/board.json"
       }
     },
     "minds": {
