@@ -36,6 +36,7 @@ use crate::physics::Ball;
 use crate::piles::{self, PileCounts};
 use crate::rooms::{self, RoomCounts};
 use crate::saves::SaveCounts;
+use crate::sim::{self, SimCounts, SimRun};
 use crate::spread::{self, SpreadCounts};
 use crate::story::{self, StoryCounts};
 use crate::surround::{self, SurroundCounts};
@@ -118,6 +119,7 @@ fn harness(cfg: &BenchConfig) -> Harness {
         "surround" => surround::startup(harness.world_mut(), &mut textures),
         "crowd" => crowd::startup(harness.world_mut(), &mut textures, cfg),
         "encounters" => encounters::startup(harness.world_mut(), &mut textures, cfg),
+        "sim" => sim::startup(harness.world_mut(), &mut textures, cfg),
         other => panic!("no guard startup for bench {other}"),
     }
     harness
@@ -1627,4 +1629,236 @@ fn the_encounters_row_goes_unseen_without_thefts() {
         "unseen read {} after 300 frames",
         state.unseen
     );
+}
+
+/// `sim` at `min` with `set`'s mode and speed (redo 8.9's second part,
+/// §2.12), asserted to measure `row`.
+fn sim_config(row: &str, set: &str) -> BenchConfig {
+    let bench = knobs::select(BENCHES, Some("sim")).expect("a bench");
+    let cfg = knobs::resolve(bench, Some("min"), None, Some(set)).expect("a configuration");
+    assert_eq!(cfg.row(), row, "the configuration measures another row");
+    cfg
+}
+
+/// One `sim` row's guard: its populations before any frame (the town's
+/// characters, objects and spaces, none with `catchup`, and the rows),
+/// then the window, `check` after each frame, and the row's pin. The
+/// operation rows warm up 3 frames, as their registry rows do (§2.12): a
+/// skip's frame runs a whole world day.
+fn sim_guard(cfg: &BenchConfig, check: impl FnMut(&World, u32)) {
+    use tungsten::kit::SmartObject;
+    use tungsten::kit::sim::Space;
+    let mut harness = harness(cfg);
+    {
+        let world = harness.world();
+        let town = cfg.choice("mode") != "catchup";
+        let expected = |name: &str| if town { knob(cfg, name) } else { 0 };
+        assert_eq!(sim::characters(world), expected("characters"), "characters");
+        assert_eq!(count::<SmartObject>(world), expected("objects"), "objects");
+        assert_eq!(count::<Space>(world), expected("spaces"), "spaces");
+        assert_eq!(sim::rows(world), knob(cfg, "rows"), "rows");
+        assert!(
+            world.has_resource::<BenchCounters<SimCounts>>(),
+            "the counters"
+        );
+    }
+    let warmup = match cfg.choice("mode") {
+        "skip" | "catchup" | "save" => 3,
+        _ => cfg.bench.warmup,
+    };
+    let reading = measure_checking(&mut harness, warmup, view_drawable, check);
+    let row = cfg.row();
+    assert!(
+        reading.max_sprite_instances > 0,
+        "{row}: the guard drew nothing"
+    );
+    reading.check(manifest_path(&format!("src/tests/guards/{row}.json")));
+}
+
+/// The live rows' window frame: the characters and the rows kept, some
+/// near on bodies and some far, and world time a step's world second on
+/// `speed` times a frame.
+fn sim_live_check(cfg: &BenchConfig) -> impl FnMut(&World, u32) {
+    use tungsten::kit::sim::SimClock;
+    let characters = knob(cfg, "characters");
+    let rows = knob(cfg, "rows");
+    let speed = knob(cfg, "speed");
+    let mut last: Option<u64> = None;
+    move |world, frame| {
+        assert_eq!(
+            sim::characters(world),
+            characters,
+            "window frame {frame}: characters"
+        );
+        assert_eq!(sim::rows(world), rows, "window frame {frame}: rows");
+        let near = sim::near(world);
+        assert!(
+            near > 0 && near < characters,
+            "window frame {frame}: {near} near of {characters}"
+        );
+        let now = sim::world_now(world).expect("a started clock");
+        let step = world.resource::<SimClock>().step_ms();
+        if let Some(last) = last {
+            assert_eq!(
+                now.checked_sub(last),
+                Some(speed * step),
+                "window frame {frame}: world time at speed {speed}"
+            );
+        }
+        last = Some(now);
+    }
+}
+
+/// `sim` at `min` (redo 8.9's second part, §2.12): the town's 120
+/// characters and 2,000 rows kept every frame, some near on bodies and
+/// some far, world time a world second a frame.
+#[test]
+fn guards_sim() {
+    let cfg = sim_config("sim", "mode=live");
+    sim_guard(&cfg, sim_live_check(&cfg));
+}
+
+/// `sim-fast` at `min`: as `sim`, world time three world seconds a frame.
+#[test]
+fn guards_sim_fast() {
+    let cfg = sim_config("sim-fast", "mode=live,speed=3");
+    sim_guard(&cfg, sim_live_check(&cfg));
+}
+
+/// `sim-front` at `min`: the characters kept, and a rain period begun
+/// inside the window.
+#[test]
+fn guards_sim_front() {
+    let cfg = sim_config("sim-front", "mode=front");
+    let characters = knob(&cfg, "characters");
+    let mut was: Option<bool> = None;
+    let mut began = Vec::new();
+    sim_guard(&cfg, |world, frame| {
+        assert_eq!(
+            sim::characters(world),
+            characters,
+            "window frame {frame}: characters"
+        );
+        let raining = sim::raining(world).expect("the front's weather");
+        if was == Some(false) && raining {
+            began.push(frame);
+        }
+        was = Some(raining);
+    });
+    println!("sim-front at min: rain began at window frames {began:?}");
+    assert!(!began.is_empty(), "no rain began in the window");
+}
+
+/// `sim-sweep` at `min`: the characters kept, swaps both ways over the
+/// window and at most 32 each way a step.
+#[test]
+fn guards_sim_sweep() {
+    let cfg = sim_config("sim-sweep", "mode=sweep");
+    let characters = knob(&cfg, "characters");
+    let (mut promotions, mut demotions, mut most) = (0, 0, 0);
+    sim_guard(&cfg, |world, frame| {
+        assert_eq!(
+            sim::characters(world),
+            characters,
+            "window frame {frame}: characters"
+        );
+        let counts = &world.resource::<BenchCounters<SimCounts>>().counts;
+        assert!(
+            counts.most_promoted <= 32 && counts.most_demoted <= 32,
+            "window frame {frame}: {} promoted and {} demoted in a step",
+            counts.most_promoted,
+            counts.most_demoted
+        );
+        promotions += counts.promotions;
+        demotions += counts.demotions;
+        most = most.max(counts.most_promoted.max(counts.most_demoted));
+    });
+    println!(
+        "sim-sweep at min: {promotions} promoted and {demotions} demoted over the window, at most {most} a step"
+    );
+    assert!(
+        promotions > 0 && demotions > 0,
+        "{promotions} promoted and {demotions} demoted"
+    );
+}
+
+/// `sim-skip` at `min`: the characters kept, and each frame's skip from
+/// 22:00 covering 8 world hours, a world day after the last.
+#[test]
+fn guards_sim_skip() {
+    let cfg = sim_config("sim-skip", "mode=skip");
+    let characters = knob(&cfg, "characters");
+    let mut last: Option<u64> = None;
+    sim_guard(&cfg, |world, frame| {
+        assert_eq!(
+            sim::characters(world),
+            characters,
+            "window frame {frame}: characters"
+        );
+        let (from, reached) = world.resource::<SimRun>().night.expect("a night skipped");
+        assert_eq!(
+            reached - from,
+            sim::SKIP_HOURS * sim::HOUR_MS,
+            "window frame {frame}: the night's skip"
+        );
+        assert_eq!(
+            from % (24 * sim::HOUR_MS) / sim::HOUR_MS,
+            sim::SKIP_FROM_HOUR,
+            "window frame {frame}: the night began at {from}"
+        );
+        if let Some(last) = last {
+            assert!(
+                from.checked_sub(last)
+                    .is_some_and(|gap| gap >= 23 * sim::HOUR_MS),
+                "window frame {frame}: the night at {from} repeats the last at {last}"
+            );
+        }
+        last = Some(from);
+    });
+}
+
+/// `sim-catchup` at `min`: each frame's load promoting the area's 16 rows
+/// and its catch-up drawing the granary's meals, the area unloaded again
+/// by the frame's end.
+#[test]
+fn guards_sim_catchup() {
+    let cfg = sim_config("sim-catchup", "mode=catchup");
+    let area_rows = knob(&cfg, "area_rows");
+    let rows = knob(&cfg, "rows");
+    sim_guard(&cfg, |world, frame| {
+        let promoted = world.resource::<BenchCounters<SimCounts>>().counts.promoted;
+        assert_eq!(promoted, area_rows, "window frame {frame}: promoted");
+        let drawn = world.resource::<SimRun>().drawn;
+        assert!(drawn > 0.0, "window frame {frame}: no meals drawn");
+        assert_eq!(
+            sim::characters(world),
+            0,
+            "window frame {frame}: the area stands loaded"
+        );
+        assert_eq!(
+            sim::rows(world),
+            rows + area_rows,
+            "window frame {frame}: rows"
+        );
+    });
+}
+
+/// `sim-save` at `min`: the characters kept and each frame's save above
+/// 0 bytes.
+#[test]
+fn guards_sim_save() {
+    let cfg = sim_config("sim-save", "mode=save");
+    let characters = knob(&cfg, "characters");
+    let mut least = u64::MAX;
+    sim_guard(&cfg, |world, frame| {
+        assert_eq!(
+            sim::characters(world),
+            characters,
+            "window frame {frame}: characters"
+        );
+        let bytes = world.resource::<BenchCounters<SimCounts>>().counts.bytes;
+        assert!(bytes > 0, "window frame {frame}: an empty save");
+        least = least.min(bytes);
+    });
+    println!("sim-save at min: at least {least} bytes a save");
 }

@@ -790,6 +790,18 @@ class Deadline(unittest.TestCase):
         # e01-pit measures 30 s for 1,110 frames.
         self.assertGreater(perf.run_deadline(810 + 300), 2.5 * 30)
 
+    def test_the_sim_rows_runs_take_under_half_their_deadline(self):
+        # Seconds a frame on 0.122: a sim-skip frame 19.5 s; runs of 420
+        # frames 17.3 s (sim), 18.2 s (sim-front), 17.6 s (sim-sweep) and 50 s
+        # (sim-fast), of 33 frames 24 s (sim-catchup) and 20 s (sim-save).
+        rows = {entry["name"]: entry for entry in perf.load_registry()["rows"]}
+        slow = (("sim", 17.3 / 420), ("sim-front", 18.2 / 420), ("sim-sweep", 17.6 / 420), ("sim-fast", 50 / 420),
+                ("sim-skip", 19.5), ("sim-catchup", 24 / 33), ("sim-save", 20 / 33))  # fmt: skip
+        for name, seconds in slow:
+            with self.subTest(row=name):
+                frames = rows[name]["warmup"] + rows[name]["frames"]
+                self.assertGreater(perf.row_deadline(rows[name], frames), 2 * seconds * frames)
+
 
 if __name__ == "__main__":
     unittest.main()

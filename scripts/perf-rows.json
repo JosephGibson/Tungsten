@@ -1756,6 +1756,317 @@
       "workload_version": 1
     },
     {
+      "name": "sim",
+      "package": "example-02-bench",
+      "folder": ".",
+      "launch": {
+        "bench": "sim",
+        "preset": "default"
+      },
+      "resolution": [
+        1920,
+        1080
+      ],
+      "warmup": 120,
+      "frames": 300,
+      "repeat": 5,
+      "gpu": false,
+      "owned": [
+        {
+          "metric": "stage.update",
+          "stats": [
+            "p50",
+            "p95"
+          ]
+        },
+        {
+          "metric": "system.sim_pass",
+          "stats": [
+            "p95"
+          ]
+        }
+      ],
+      "guards": [
+        {
+          "counter": "characters",
+          "kind": "counter_const"
+        },
+        {
+          "counter": "rows",
+          "kind": "counter_const"
+        },
+        {
+          "counter": "near",
+          "kind": "counter_min",
+          "min": 1
+        }
+      ],
+      "known_drift": [],
+      "budgets": [],
+      "workload_version": 1
+    },
+    {
+      "name": "sim-fast",
+      "package": "example-02-bench",
+      "folder": ".",
+      "launch": {
+        "bench": "sim",
+        "preset": "fast"
+      },
+      "resolution": [
+        1920,
+        1080
+      ],
+      "warmup": 120,
+      "frames": 300,
+      "deadline_per_frame_s": 0.25,
+      "repeat": 5,
+      "gpu": false,
+      "owned": [
+        {
+          "metric": "stage.update",
+          "stats": [
+            "p50",
+            "p95"
+          ]
+        },
+        {
+          "metric": "system.sim_pass",
+          "stats": [
+            "p95"
+          ]
+        }
+      ],
+      "guards": [
+        {
+          "counter": "characters",
+          "kind": "counter_const"
+        },
+        {
+          "counter": "rows",
+          "kind": "counter_const"
+        },
+        {
+          "counter": "near",
+          "kind": "counter_min",
+          "min": 1
+        }
+      ],
+      "known_drift": [],
+      "budgets": [],
+      "workload_version": 1
+    },
+    {
+      "name": "sim-front",
+      "package": "example-02-bench",
+      "folder": ".",
+      "launch": {
+        "bench": "sim",
+        "preset": "front"
+      },
+      "resolution": [
+        1920,
+        1080
+      ],
+      "warmup": 120,
+      "frames": 300,
+      "repeat": 5,
+      "gpu": false,
+      "owned": [
+        {
+          "metric": "system.sim_pass",
+          "stats": [
+            "p95",
+            "p99"
+          ]
+        }
+      ],
+      "guards": [
+        {
+          "counter": "characters",
+          "kind": "counter_const"
+        },
+        {
+          "counter": "rows",
+          "kind": "counter_const"
+        }
+      ],
+      "known_drift": [],
+      "budgets": [],
+      "workload_version": 1
+    },
+    {
+      "name": "sim-sweep",
+      "package": "example-02-bench",
+      "folder": ".",
+      "launch": {
+        "bench": "sim",
+        "preset": "sweep"
+      },
+      "resolution": [
+        1920,
+        1080
+      ],
+      "warmup": 120,
+      "frames": 300,
+      "repeat": 5,
+      "gpu": false,
+      "owned": [
+        {
+          "metric": "system.tiers",
+          "stats": [
+            "p95"
+          ]
+        },
+        {
+          "metric": "stage.update",
+          "stats": [
+            "p95"
+          ]
+        }
+      ],
+      "guards": [
+        {
+          "counter": "characters",
+          "kind": "counter_const"
+        },
+        {
+          "counter": "near",
+          "kind": "counter_min",
+          "min": 1
+        },
+        {
+          "counter": "swaps",
+          "kind": "counter_max",
+          "max": 64
+        }
+      ],
+      "known_drift": [],
+      "budgets": [],
+      "workload_version": 1
+    },
+    {
+      "name": "sim-skip",
+      "package": "example-02-bench",
+      "folder": ".",
+      "launch": {
+        "bench": "sim",
+        "preset": "skip"
+      },
+      "resolution": [
+        1920,
+        1080
+      ],
+      "warmup": 3,
+      "frames": 5,
+      "deadline_per_frame_s": 40,
+      "repeat": 5,
+      "gpu": false,
+      "owned": [
+        {
+          "metric": "system.sim_skip",
+          "stats": [
+            "p50",
+            "p95"
+          ]
+        }
+      ],
+      "guards": [
+        {
+          "counter": "characters",
+          "kind": "counter_const"
+        },
+        {
+          "counter": "rows",
+          "kind": "counter_const"
+        }
+      ],
+      "known_drift": [],
+      "budgets": [],
+      "workload_version": 1
+    },
+    {
+      "name": "sim-catchup",
+      "package": "example-02-bench",
+      "folder": ".",
+      "launch": {
+        "bench": "sim",
+        "preset": "catchup"
+      },
+      "resolution": [
+        1920,
+        1080
+      ],
+      "warmup": 3,
+      "frames": 30,
+      "deadline_per_frame_s": 1.5,
+      "repeat": 5,
+      "gpu": false,
+      "owned": [
+        {
+          "metric": "system.sim_catchup",
+          "stats": [
+            "p50",
+            "p95"
+          ]
+        }
+      ],
+      "guards": [
+        {
+          "counter": "promoted",
+          "kind": "counter_const"
+        },
+        {
+          "counter": "rows",
+          "kind": "counter_const"
+        }
+      ],
+      "known_drift": [],
+      "budgets": [],
+      "workload_version": 1
+    },
+    {
+      "name": "sim-save",
+      "package": "example-02-bench",
+      "folder": ".",
+      "launch": {
+        "bench": "sim",
+        "preset": "save"
+      },
+      "resolution": [
+        1920,
+        1080
+      ],
+      "warmup": 3,
+      "frames": 30,
+      "deadline_per_frame_s": 1.5,
+      "repeat": 5,
+      "gpu": false,
+      "owned": [
+        {
+          "metric": "system.sim_save",
+          "stats": [
+            "p50",
+            "p95"
+          ]
+        }
+      ],
+      "guards": [
+        {
+          "counter": "characters",
+          "kind": "counter_const"
+        },
+        {
+          "counter": "bytes",
+          "kind": "counter_min",
+          "min": 1
+        }
+      ],
+      "known_drift": [],
+      "budgets": [],
+      "workload_version": 1
+    },
+    {
       "name": "gpu-cones",
       "package": "example-02-bench",
       "folder": ".",

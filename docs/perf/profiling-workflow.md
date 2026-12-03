@@ -14,7 +14,7 @@ Compare two captures only when they measure the same row with the same workload 
 | Backend | `WGPU_BACKEND=vulkan` on Linux |
 | Resolution | the row's: 1920×1080, the area rows 3840×2160 |
 | Present | the checked-in `tungsten.json`'s `display` pacing; `immediate` / 1 on the reference machine |
-| Frames | the row's warm-up, setup frames included, then 300 measured frames, `e01-play` 1,200 |
+| Frames | the row's warm-up, setup frames included, then the row's measured frames: 300, `e01-shock` 480, `e01-play` 1,200, `boot`, `sim-catchup` and `sim-save` 30, `sim-skip` 5 |
 | Repeats | the row's (5, the area rows 3) |
 | GPU timing | only in a GPU run, beside each timing run or alone, never in a timing run |
 | Physics workers | the engine's own count for the machine (`physics.workers` 0: half the logical CPUs, at most 6, `D-298`), recorded as `physics_workers_env: auto`. `TUNGSTEN_PHYSICS_WORKERS=N` before `just perf` pins both sides of a sitting to N, 1 being the serial step and the systems' serial maps (`D-311`); a base from before the pool ignores it |

@@ -104,7 +104,7 @@ if run_case "all pass" 0; then
     "Debug views passed: 1/1" "Story passed: 1/1" "Items passed: 1/1" "Harbour passed: 1/1" "Watch passed: 1/1" "Ledges passed: 1/1" \
     "Square passed: 1/1" "Squads passed: 1/1" "Range passed: 1/1" "Cores passed: 1/1" "Herd passed: 1/1" "Market passed: 1/1" \
     "Colony passed: 1/1" "Town passed: 1/1" \
-    "Benchmarks passed: 52/52" \
+    "Benchmarks passed: 54/54" \
     "Frame cap passed: 1/1"; do
     expect_output "all pass" "$line"
   done
@@ -205,6 +205,8 @@ example-02-bench msaa= sort= post= aa= bloom= feel= frames=3 timing= bench=crowd
 example-02-bench msaa= sort= post= aa= bloom= feel= frames=3 timing= bench=crowd preset=default
 example-02-bench msaa= sort= post= aa= bloom= feel= frames=3 timing= bench=encounters preset=min
 example-02-bench msaa= sort= post= aa= bloom= feel= frames=3 timing= bench=encounters preset=default
+example-02-bench msaa= sort= post= aa= bloom= feel= frames=3 timing= bench=sim preset=min
+example-02-bench msaa= sort= post= aa= bloom= feel= frames=3 timing= bench=sim preset=default
 example-02-bench msaa= sort= post= aa= bloom= feel= frames=3 timing= bench=gpu preset=cones
 example-03-fixtures msaa= sort= post= aa= bloom= feel= frames=20 timing= bench= preset= scene=transition cap=20
 EOF
@@ -253,7 +255,7 @@ fi
 
 if run_case "frame cap ignored" nonzero STUB_UNCAPPED=1; then
   expect_output "frame cap ignored" "expected at least 900 ms"
-  expect_output "frame cap ignored" "Benchmarks passed: 52/52"
+  expect_output "frame cap ignored" "Benchmarks passed: 54/54"
   expect_output "frame cap ignored" "Frame cap passed: 0/1"
 fi
 

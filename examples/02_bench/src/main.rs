@@ -36,6 +36,7 @@ mod physics;
 mod piles;
 mod rooms;
 mod saves;
+mod sim;
 mod spread;
 mod squads;
 mod story;
@@ -82,6 +83,7 @@ const BENCHES: &[&Bench] = &[
     &surround::BENCH,
     &crowd::BENCH,
     &encounters::BENCH,
+    &sim::BENCH,
 ];
 
 fn main() -> anyhow::Result<()> {
