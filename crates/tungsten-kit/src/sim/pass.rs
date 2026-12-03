@@ -1914,11 +1914,99 @@ pub(crate) fn mark_each(world: &mut World, holders: &[Entity]) {
 pub(crate) struct Pass {
     due: Vec<(u64, (bool, u64), Entity)>,
     chosen: Vec<((bool, u64), Entity)>,
-    /// A round's holders, their solves and the next events solved, kept so
-    /// a warm step allocates little.
+    /// A round's holders and their events, the holders its events marked
+    /// and the merge's buffers, kept so a warm step allocates little.
     round: Vec<(RoundOrder, Entity)>,
+    rounds: Rounds,
+    marked: Vec<Entity>,
+    joined: Vec<((bool, u64), Entity)>,
+    merged: Vec<((bool, u64), Entity)>,
+}
+
+/// A round's events (redo 8.9's second part, §2.10), the live pass's and
+/// abstract mode's alike: each holder's serial half at once, in the
+/// round's order, its next event's solve gathered; then the round's
+/// solves mapped on the system workers in chunks of [`ROUND_CHUNK`] and
+/// scattered in index order, so every worker count gives the serial run's.
+#[derive(Default)]
+pub(crate) struct Rounds {
+    ran: Vec<Entity>,
     solves: Vec<Solve>,
     solved: Vec<u64>,
+}
+
+impl Rounds {
+    /// The serial half of `entity`'s event at world time `t`, its next
+    /// event's solve gathered (its `next` left at [`NEVER`] until
+    /// [`finish`](Self::finish)).
+    pub(crate) fn event(&mut self, world: &mut World, entity: Entity, t: u64) {
+        let before = self.solves.len();
+        run_event_into(world, entity, t, None, Some(&mut self.solves));
+        if self.solves.len() > before {
+            self.ran.push(entity);
+        }
+    }
+
+    /// The round's next events solved on the system workers and scattered;
+    /// the round emptied.
+    pub(crate) fn finish(&mut self, world: &mut World) {
+        let solves = std::mem::take(&mut self.solves);
+        let len = solves.len();
+        self.solved.clear();
+        self.solves = tungsten_core::workers::map(
+            world,
+            solves,
+            len,
+            ROUND_CHUNK,
+            ROUND_MIN,
+            &mut self.solved,
+            solve_range,
+        );
+        for (&entity, &next) in self.ran.iter().zip(&self.solved) {
+            // A holder settled again since its serial half, a mark and a
+            // settle at its time, solved its own next event then: kept.
+            if let Some(state) = world.get_mut::<SimState>(entity)
+                && state.next == NEVER
+            {
+                state.next = next;
+            }
+        }
+        self.solves.clear();
+        self.ran.clear();
+    }
+}
+
+/// Merges `joined`, sorted by save order, into `chosen`, sorted the same
+/// way, each holder once, through `buffer`: the pass's marked join (A16).
+fn merge_sorted(
+    chosen: &mut Vec<((bool, u64), Entity)>,
+    joined: &[((bool, u64), Entity)],
+    buffer: &mut Vec<((bool, u64), Entity)>,
+) {
+    use std::cmp::Ordering;
+    buffer.clear();
+    buffer.reserve(chosen.len() + joined.len());
+    let (mut i, mut j) = (0, 0);
+    while i < chosen.len() && j < joined.len() {
+        match chosen[i].0.cmp(&joined[j].0) {
+            Ordering::Less => {
+                buffer.push(chosen[i]);
+                i += 1;
+            }
+            Ordering::Greater => {
+                buffer.push(joined[j]);
+                j += 1;
+            }
+            Ordering::Equal => {
+                buffer.push(chosen[i]);
+                i += 1;
+                j += 1;
+            }
+        }
+    }
+    buffer.extend_from_slice(&chosen[i..]);
+    buffer.extend_from_slice(&joined[j..]);
+    std::mem::swap(chosen, buffer);
 }
 
 /// A holder's place in a round: its tier, then its save order.
@@ -2007,38 +2095,28 @@ impl Pass {
                 }
             }
             self.round.sort_unstable_by_key(|&(order, _)| order);
-            self.solves.clear();
+            self.marked.clear();
             for i in 0..self.round.len() {
                 let entity = self.round[i].1;
-                run_event_into(world, entity, at, None, Some(&mut self.solves));
-                // A holder the event marked joins the step.
-                let marked = world
-                    .get_resource_mut::<SimRuntime>()
-                    .map(|runtime| std::mem::take(&mut runtime.marked))
-                    .unwrap_or_default();
-                for entity in marked {
-                    if !self.chosen.iter().any(|&(_, held)| held == entity) {
-                        let key = order_of(world).key(entity);
-                        self.chosen.push((key, entity));
-                    }
+                self.rounds.event(world, entity, at);
+                if let Some(runtime) = world.get_resource_mut::<SimRuntime>() {
+                    self.marked.append(&mut runtime.marked);
                 }
             }
-            let solves = std::mem::take(&mut self.solves);
-            self.solved.clear();
-            let len = solves.len();
-            self.solves = tungsten_core::workers::map(
-                world,
-                solves,
-                len,
-                ROUND_CHUNK,
-                ROUND_MIN,
-                &mut self.solved,
-                solve_range,
-            );
-            for (&(_, entity), &next) in self.round.iter().zip(&self.solved) {
-                if let Some(state) = world.get_mut::<SimState>(entity) {
-                    state.next = next;
-                }
+            self.rounds.finish(world);
+            // The holders the round's events marked join the step: by save
+            // order, merged once into `chosen`, sorted the same way.
+            if !self.marked.is_empty() {
+                let order = order_of(world);
+                self.joined.clear();
+                self.joined.extend(
+                    self.marked
+                        .iter()
+                        .map(|&entity| (order.key(entity), entity)),
+                );
+                self.joined.sort_unstable_by_key(|&(key, _)| key);
+                self.joined.dedup_by_key(|&mut (key, _)| key);
+                merge_sorted(&mut self.chosen, &self.joined, &mut self.merged);
             }
         }
         drain_interrupts(world);

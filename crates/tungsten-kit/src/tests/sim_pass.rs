@@ -1474,3 +1474,19 @@ fn interrupts_clear_at_each_live_pass() {
         "a choose drained at the pass's start"
     );
 }
+
+#[test]
+fn the_marked_join_merges_by_save_order_each_holder_once() {
+    let mut world = World::new();
+    let held: Vec<Entity> = (0..6).map(|_| world.spawn()).collect();
+    let key = |n: usize| ((false, n as u64), held[n]);
+    let mut chosen = vec![key(0), key(2), key(4)];
+    let mut buffer = Vec::new();
+    merge_sorted(&mut chosen, &[key(1), key(2), key(5)], &mut buffer);
+    assert_eq!(chosen, vec![key(0), key(1), key(2), key(4), key(5)]);
+    merge_sorted(&mut chosen, &[], &mut buffer);
+    assert_eq!(chosen.len(), 5);
+    let mut empty = Vec::new();
+    merge_sorted(&mut empty, &[key(3)], &mut buffer);
+    assert_eq!(empty, vec![key(3)]);
+}

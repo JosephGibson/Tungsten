@@ -12,7 +12,7 @@
 //! minds due and stands each holder at its activity's spot.
 
 use std::cmp::Reverse;
-use std::collections::BinaryHeap;
+use std::collections::{BinaryHeap, HashSet};
 
 use glam::Vec2;
 use tungsten_core::physics::teleport;
@@ -20,9 +20,7 @@ use tungsten_core::save::Saved;
 use tungsten_core::{Entity, World};
 
 use crate::ai::behaviour::{end_for_abstract, in_use};
-use crate::ai::mind::{
-    Candidate, Choice, Mind, Scorer, candidates, entry_of, objects_in_order, ranked,
-};
+use crate::ai::mind::{Choice, Mind, OwnedChoices, entry_of, objects_in_order, rank, score_range};
 use crate::ai::smart::{
     Advert, SmartObject, begin_use, end_using, end_work, release_place, reservation_of, reserve_at,
 };
@@ -31,7 +29,9 @@ use crate::foundation::spans::{NEVER, SimState};
 use crate::foundation::stats::Interrupt;
 use crate::motion::drive::centre_of;
 use crate::sim::clock::SimClock;
-use crate::sim::pass::{SimRuntime, end_status_at, ensure_table, prune_kept, run_event, stamped};
+use crate::sim::pass::{
+    ROUND_CHUNK, ROUND_MIN, Rounds, SimRuntime, end_status_at, ensure_table, prune_kept, stamped,
+};
 use crate::sim::population::{Member, Population};
 use crate::sim::residents::{DaySchedule, block_at, day_ms, spot};
 use crate::sim::spaces::{Space, tier_of};
@@ -71,6 +71,54 @@ pub(crate) fn grid_ceil(t: u64) -> u64 {
     t.div_ceil(GRID_MS).saturating_mul(GRID_MS)
 }
 
+/// Pops every turn of `kind` at `t` off `heap` into `out` after the one
+/// already there, by tier and save order, each holder once: a round of
+/// events, a decision time's ends or its choices (§2.10).
+pub(crate) fn take_same(
+    heap: &mut BinaryHeap<Reverse<Turn>>,
+    t: u64,
+    kind: u8,
+    out: &mut Vec<usize>,
+) {
+    while let Some(&Reverse((at, of, _, _, i))) = heap.peek()
+        && at == t
+        && of == kind
+    {
+        heap.pop();
+        // A holder pushed twice pops twice in a row.
+        if out.last() != Some(&i) {
+            out.push(i);
+        }
+    }
+}
+
+/// The holders of a run by slot, each with its place among them, so a
+/// holder's place is a search (§2.10).
+pub(crate) struct Places(Vec<(u32, usize)>);
+
+impl Places {
+    /// The places of `holders`, live entities each once.
+    pub(crate) fn new(holders: &[((bool, u64), Entity)]) -> Self {
+        let mut places: Vec<(u32, usize)> = holders
+            .iter()
+            .enumerate()
+            .map(|(i, &(_, entity))| (entity.id(), i))
+            .collect();
+        places.sort_unstable();
+        Self(places)
+    }
+
+    /// `entity`'s place among `holders`, which made these places.
+    pub(crate) fn of(&self, holders: &[((bool, u64), Entity)], entity: Entity) -> Option<usize> {
+        let at = self
+            .0
+            .binary_search_by_key(&entity.id(), |&(slot, _)| slot)
+            .ok()?;
+        let i = self.0[at].1;
+        (holders[i].1 == entity).then_some(i)
+    }
+}
+
 /// An activity (§2.9): the choice it holds a place of, none for a member's
 /// kept at its promotion; its `using` status; the grid time it ends at.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -89,12 +137,21 @@ enum Minded {
 }
 
 /// The minded holders of a run, by their place among its holders, and the
-/// lists a choice reuses.
+/// lists a decision time's choices reuse.
+#[derive(Default)]
 pub(crate) struct Minds {
     held: Vec<Option<Minded>>,
     objects: Vec<(Entity, Vec2, (bool, u64))>,
-    candidates: Vec<Candidate>,
+    /// A decision time's choosers by their places among the holders, each
+    /// one's place among the gathered, its owned input and its scores.
+    choosing: Vec<usize>,
+    slots: Vec<Option<usize>>,
+    input: OwnedChoices,
+    scores: Vec<Option<f64>>,
     order: Vec<(usize, f64)>,
+    /// The objects the decision time's commits reserved a place on, and
+    /// the holders that reserved them.
+    touched: HashSet<Entity>,
     pub(crate) counts: RunCounts,
 }
 
@@ -115,10 +172,7 @@ impl Minds {
     ) -> Self {
         let mut minds = Self {
             held: vec![None; holders.len()],
-            objects: Vec::new(),
-            candidates: Vec::new(),
-            order: Vec::new(),
-            counts: RunCounts::default(),
+            ..Self::default()
         };
         if !world.has_any::<Mind>() {
             return minds;
@@ -189,48 +243,87 @@ impl Minds {
         minds
     }
 
-    /// Runs turn `kind` of the holder at `i` at `t`, an activity's end or a
-    /// choice; a stale one, its activity ended or its choice moved, does
-    /// nothing. The holders whose events it may have moved go in `changed`.
+    /// The turns of `kind` at `t` of the holders at `batch`, by save
+    /// order: activities' ends, or a decision time's choices; a stale one,
+    /// its activity ended or its choice moved, does nothing. The holders
+    /// whose events they may have moved go in `changed`.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn turn(
+    pub(crate) fn turns(
         &mut self,
         world: &mut World,
         holders: &[((bool, u64), Entity)],
         kind: u8,
         t: u64,
-        i: usize,
+        batch: &[usize],
         heap: &mut BinaryHeap<Reverse<Turn>>,
         changed: &mut Vec<Entity>,
     ) {
-        let Some(state) = self.held.get(i).copied().flatten() else {
+        if kind == CHOOSE {
+            self.choose_at(world, holders, t, batch, heap, changed);
             return;
-        };
-        let (key, entity) = holders[i];
-        match (kind, state) {
-            (END, Minded::Doing(activity)) if activity.ends == t => {
-                stamped(world, t, |world| end_activity(world, entity, activity));
+        }
+        for &i in batch {
+            let Some(Minded::Doing(activity)) = self.held.get(i).copied().flatten() else {
+                continue;
+            };
+            if activity.ends != t {
+                continue;
+            }
+            let (key, entity) = holders[i];
+            stamped(world, t, |world| end_activity(world, entity, activity));
+            changed.push(entity);
+            changed.extend(activity.choice.map(|choice| choice.object));
+            self.held[i] = Some(Minded::Choosing(t));
+            heap.push(Reverse((t, CHOOSE, 0, key, i)));
+        }
+    }
+
+    /// The holders at `batch` still choosing at decision time `t` choose
+    /// (§2.10): settled and gathered under the stamp in save order, their
+    /// candidates scored on the system workers, then committed in save
+    /// order, each candidate on an object an earlier commit reserved read
+    /// again first, so every worker count gives the serial result. One
+    /// that commits holds its activity; the rest choose a grid step on.
+    fn choose_at(
+        &mut self,
+        world: &mut World,
+        holders: &[((bool, u64), Entity)],
+        t: u64,
+        batch: &[usize],
+        heap: &mut BinaryHeap<Reverse<Turn>>,
+        changed: &mut Vec<Entity>,
+    ) {
+        self.choosing.clear();
+        for &i in batch {
+            if self.held.get(i).copied().flatten() == Some(Minded::Choosing(t)) {
+                self.choosing.push(i);
+            }
+        }
+        if self.choosing.is_empty() {
+            return;
+        }
+        let entities: Vec<Entity> = self.choosing.iter().map(|&i| holders[i].1).collect();
+        stamped(world, t, |world| self.gather(world, &entities, t));
+        self.score(world);
+        self.touched.clear();
+        for n in 0..self.choosing.len() {
+            let i = self.choosing[n];
+            let (key, entity) = holders[i];
+            self.counts.choices += 1;
+            let chosen = self.slots[n].and_then(|slot| {
+                stamped(world, t, |world| self.commit(world, entity, key.1, t, slot))
+            });
+            if let Some(activity) = chosen {
+                self.counts.commits += 1;
                 changed.push(entity);
                 changed.extend(activity.choice.map(|choice| choice.object));
-                self.held[i] = Some(Minded::Choosing(t));
-                heap.push(Reverse((t, CHOOSE, 0, key, i)));
+                heap.push(Reverse((activity.ends, END, 0, key, i)));
+                self.held[i] = Some(Minded::Doing(activity));
+            } else {
+                let next = t.saturating_add(GRID_MS);
+                heap.push(Reverse((next, CHOOSE, 0, key, i)));
+                self.held[i] = Some(Minded::Choosing(next));
             }
-            (CHOOSE, Minded::Choosing(at)) if at == t => {
-                self.counts.choices += 1;
-                let chosen = stamped(world, t, |world| self.choose(world, entity, key.1, t));
-                if let Some(activity) = chosen {
-                    self.counts.commits += 1;
-                    changed.push(entity);
-                    changed.extend(activity.choice.map(|choice| choice.object));
-                    heap.push(Reverse((activity.ends, END, 0, key, i)));
-                    self.held[i] = Some(Minded::Doing(activity));
-                } else {
-                    let next = t.saturating_add(GRID_MS);
-                    heap.push(Reverse((next, CHOOSE, 0, key, i)));
-                    self.held[i] = Some(Minded::Choosing(next));
-                }
-            }
-            _ => {}
         }
     }
 
@@ -276,30 +369,83 @@ impl Minds {
         }
     }
 
-    /// `entity`'s choice at `t`, under the stamp: settled to `t`, its
-    /// candidates within its search of its block's place (else of where it
-    /// stands) scored as abstract mode reads them, then committed in rank
-    /// order, a full place or a short stock taking the next. Its activity,
-    /// or none.
-    fn choose(&mut self, world: &mut World, entity: Entity, key: u64, t: u64) -> Option<Activity> {
-        crate::sim::settle(world, entity);
+    /// Settles each of `entities` at `t`, then gathers its choice as
+    /// abstract mode reads it, under the stamp: its candidates within its
+    /// search of its block's place, else of where it stands. Each one's
+    /// place among the gathered goes in `slots`, none without its mind's
+    /// entry or a centre.
+    fn gather(&mut self, world: &mut World, entities: &[Entity], t: u64) {
+        for &entity in entities {
+            crate::sim::settle(world, entity);
+        }
         objects_in_order(world, &mut self.objects);
-        let count = {
-            let mind = world.get::<Mind>(entity)?;
-            let entry = entry_of(world, mind)?;
-            let centre = place_centre(world, mind, t).or_else(|| centre_of(world, entity))?;
-            let scorer = Scorer::at_time(world, entity, mind, entry, centre, t)?;
-            candidates(&scorer, &self.objects, None, &[], &mut self.candidates);
-            let count = mind.run.choices;
-            ranked(world, &self.candidates, 0.0, key, count, &mut self.order);
-            count
-        };
+        self.input.clear();
+        self.slots.clear();
+        for &entity in entities {
+            let slot = (|| {
+                let mind = world.get::<Mind>(entity)?;
+                let entry = entry_of(world, mind)?;
+                let centre = place_centre(world, mind, t).or_else(|| centre_of(world, entity))?;
+                self.input
+                    .gather(world, entity, mind, entry, centre, t, &self.objects)
+            })();
+            self.slots.push(slot);
+        }
+    }
+
+    /// The gathered candidates scored on the system workers, a pure read
+    /// of the owned input, in chunks of [`ROUND_CHUNK`].
+    fn score(&mut self, world: &mut World) {
+        let input = std::mem::take(&mut self.input);
+        let len = input.candidates.len();
+        self.scores.clear();
+        self.input = tungsten_core::workers::map(
+            world,
+            input,
+            len,
+            ROUND_CHUNK,
+            ROUND_MIN,
+            &mut self.scores,
+            score_range,
+        );
+    }
+
+    /// `entity`'s commit at `t` of its gathered choice `slot`, under the
+    /// stamp: each candidate on an object an earlier commit reserved read
+    /// again, the rest ranked as a live choice ranks them and committed in
+    /// rank order, a full place or a short stock taking the next. Its
+    /// activity, or none.
+    fn commit(
+        &mut self,
+        world: &mut World,
+        entity: Entity,
+        key: u64,
+        t: u64,
+        slot: usize,
+    ) -> Option<Activity> {
+        let range = self.input.ranges[slot].clone();
+        if !self.touched.is_empty() {
+            for at in range.clone() {
+                if self
+                    .touched
+                    .contains(&self.input.candidates[at].choice.object)
+                {
+                    self.scores[at] = self.input.rescore(world, at, self.scores[at]);
+                }
+            }
+        }
+        self.order.clear();
+        let scores = &self.scores;
+        self.order
+            .extend(range.filter_map(|at| scores[at].map(|score| (at, score))));
+        let count = world.get::<Mind>(entity)?.run.choices;
+        rank(world, key, count, &mut self.order);
         if let Some(mind) = world.get_mut::<Mind>(entity) {
             mind.run.choices = count + 1;
         }
         for at in 0..self.order.len() {
             let (index, score) = self.order[at];
-            let candidate = self.candidates[index];
+            let candidate = self.input.candidates[index];
             if score <= 0.0 || !candidate.free || candidate.choice.square.is_some() {
                 continue;
             }
@@ -308,6 +454,10 @@ impl Minds {
             if reserve_at(world, choice.object, advert, entity, false).is_none() {
                 continue;
             }
+            // Its object's places and stock, and the holder itself as
+            // another's candidate (a meeting's side, its `when`).
+            self.touched.insert(choice.object);
+            self.touched.insert(entity);
             match begin_use(world, entity, choice.object, advert) {
                 Ok(serial) => {
                     let ends = activity_end(world, entity, choice, t);
@@ -326,6 +476,17 @@ impl Minds {
             }
         }
         None
+    }
+
+    /// `entity`'s choice at `t` alone, as a decision time of one makes it,
+    /// under the stamp.
+    #[cfg(test)]
+    fn choose(&mut self, world: &mut World, entity: Entity, key: u64, t: u64) -> Option<Activity> {
+        self.gather(world, &[entity], t);
+        self.score(world);
+        self.touched.clear();
+        let slot = self.slots[0]?;
+        self.commit(world, entity, key, t, slot)
     }
 }
 
@@ -522,7 +683,7 @@ fn run(
             .and_then(SimState::due)
             .filter(|&due| due <= limit)
     };
-    let place_of = |entity: Entity| holders.iter().position(|&(_, held)| held == entity);
+    let places = Places::new(&holders);
     let mut heap: BinaryHeap<Reverse<Turn>> = BinaryHeap::new();
     // The minds entered first, so each due is read after what their ends
     // moved.
@@ -534,34 +695,55 @@ fn run(
         }
     }
     let mut changed: Vec<Entity> = Vec::new();
-    while let Some(Reverse((t, kind, tier, key, i))) = heap.pop() {
+    let mut batch: Vec<usize> = Vec::new();
+    let mut ran: Vec<usize> = Vec::new();
+    let mut raised: Vec<(Entity, u64, Interrupt)> = Vec::new();
+    let mut rounds = Rounds::default();
+    while let Some(Reverse((t, kind, _, _, i))) = heap.pop() {
         if t > now {
             break;
         }
+        // An end runs alone, the events it moved before the next end at
+        // its time, as before rounds; events and choices run together.
+        batch.clear();
+        batch.push(i);
+        if kind != END {
+            take_same(&mut heap, t, kind, &mut batch);
+        }
         if kind == EVENT {
-            if due_of(world, i, u64::MAX) != Some(t) {
-                continue;
+            // A round (§2.10): each holder's event at `t` by tier and save
+            // order, the next events solved on the workers; then the
+            // interrupts its events raised, in turn.
+            ran.clear();
+            for &j in &batch {
+                if due_of(world, j, u64::MAX) != Some(t) {
+                    continue;
+                }
+                rounds.event(world, holders[j].1, t);
+                minds.counts.events += 1;
+                ran.push(j);
+                let runtime = world.resource_mut::<SimRuntime>();
+                raised.append(&mut runtime.interrupts);
+                changed.append(&mut runtime.marked);
             }
-            run_event(world, holders[i].1, t, None);
-            minds.counts.events += 1;
-            let raised = std::mem::take(&mut world.resource_mut::<SimRuntime>().interrupts);
-            for (holder, at, interrupt) in raised {
+            rounds.finish(world);
+            for (holder, at, interrupt) in raised.drain(..) {
                 if interrupt == Interrupt::Choose
-                    && let Some(j) = place_of(holder)
+                    && let Some(j) = places.of(&holders, holder)
                 {
                     minds.interrupted(world, &holders, j, at, &mut heap, &mut changed);
                 }
             }
-            if let Some(next) = due_of(world, i, now) {
-                heap.push(Reverse((next, EVENT, tier, key, i)));
+            for &j in &ran {
+                if let Some(next) = due_of(world, j, now) {
+                    heap.push(Reverse((next, EVENT, tiers[j], holders[j].0, j)));
+                }
             }
-            let marked = std::mem::take(&mut world.resource_mut::<SimRuntime>().marked);
-            changed.extend(marked);
         } else if t < now {
-            minds.turn(world, &holders, kind, t, i, &mut heap, &mut changed);
+            minds.turns(world, &holders, kind, t, &batch, &mut heap, &mut changed);
         }
         for entity in changed.drain(..) {
-            if let Some(j) = place_of(entity)
+            if let Some(j) = places.of(&holders, entity)
                 && let Some(next) = due_of(world, j, now)
             {
                 heap.push(Reverse((next, EVENT, tiers[j], holders[j].0, j)));

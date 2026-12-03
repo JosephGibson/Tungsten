@@ -309,6 +309,23 @@ fn membership_enters_and_leaves_without_a_body_and_applies_occupant_statuses() {
 }
 
 #[test]
+fn a_holder_in_a_gone_holders_slot_is_checked_at_once() {
+    let (mut world, mut schedule) = rig();
+    let shack = space(&mut world, [0.0, 0.0, 64.0, 48.0], &[]);
+    let oda = walker(&mut world, Vec2::new(10.0, 10.0));
+    step(&mut world, &mut schedule);
+    assert_eq!(space_of(&world, oda), Some(shack));
+    // Its slot taken by a holder standing where it stood: the slot's last
+    // check was another holder's (A17's merge reads the generation).
+    world.despawn(oda);
+    let ivo = walker(&mut world, Vec2::new(10.0, 10.0));
+    assert_eq!(ivo.id(), oda.id(), "the slot reused");
+    step(&mut world, &mut schedule);
+    assert_eq!(space_of(&world, ivo), Some(shack));
+    assert!(tagged(&world, ivo, "in.enclosed"));
+}
+
+#[test]
 fn the_outdoors_space_waits_for_a_holder() {
     let mut world = World::new();
     world.insert_resource(Time::new());

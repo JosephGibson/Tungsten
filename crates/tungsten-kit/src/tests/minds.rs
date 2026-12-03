@@ -690,6 +690,169 @@ fn the_schedule_reads_one_for_its_activity_and_the_blocks_factor_else() {
 }
 
 #[test]
+fn the_owned_abstract_score_reads_as_the_scorer() {
+    use crate::sim::spaces::{Space, SpaceShape, SpacesPlugin};
+    let (mut world, mut schedule) = rig_with(true);
+    SpacesPlugin.build(&mut schedule, &mut world);
+    schedule.resolve().unwrap();
+    world.register_data_kind::<DaySchedule>("schedules");
+    let calendar: crate::sim::Calendar = serde_json::from_value(json!({
+        "ratio": 3600, "start": { "hour": 17.5 }, "seasons": [{ "name": "year", "days": 360 }]
+    }))
+    .unwrap();
+    let day: DaySchedule = serde_json::from_value(json!({ "blocks": [
+        { "from": 6, "to": 22, "at": "town.green", "activity": "leisure", "factor": 0.6 },
+        { "from": 22, "to": 6, "at": "town.home", "activity": "any" }
+    ] }))
+    .unwrap();
+    let data = world.resource_mut::<DataRegistry>();
+    data.insert("days", calendar);
+    data.insert("tobin_day", day);
+    insert_curve(&mut world, "want", &[[0.0, 1.0], [1.0, 0.0]]);
+    insert_curve(&mut world, "calm", &[[0.0, 0.2], [10.0, 1.0]]);
+    declare(
+        &mut world,
+        json!({
+            "food": { "min": 0, "max": 1, "rate": "food_rate", "urgency": "want" },
+            "food_rate": { "min": -10, "max": 10 },
+            "social": { "min": 0, "max": 1, "urgency": "want" }
+        }),
+    );
+    // Abstract mode's inputs alone, a `with` among them, a satisfaction
+    // and a weight read in each candidate's context.
+    insert_mind(
+        &mut world,
+        "taster",
+        json!({ "considerations": [
+            { "input": "available" },
+            { "input": "schedule" },
+            { "input": { "stat": "mood" }, "curve": "calm" },
+            { "input": "benefit", "with": { "any": ["advert.a", "advert.b", "obj.shrine"] } }
+        ], "satisfaction": "taste", "search": 4000 }),
+    );
+    let all = |tag: &str| TagFilter::new().all([tag.to_owned()]);
+    let mut needs = Stats::new()
+        .with("food", 0.8)
+        .with_bounds("food", 0.0, 1.0)
+        .with("food_rate", -0.6)
+        .with("social", 0.4)
+        .with("mood", 4.0);
+    for (stat, source, line) in [
+        (
+            "taste",
+            "trait:gourmet",
+            Line::new(Modifier::Mul(2.0)).with(all("advert.a")),
+        ),
+        (
+            "taste",
+            "trait:pious",
+            Line::new(Modifier::Mul(1.5)).with(all("obj.shrine")),
+        ),
+        (
+            "taste",
+            "trait:loner",
+            Line::new(Modifier::Mul(0.5)).with(all("need.social")),
+        ),
+        (
+            "taste",
+            "trait:homebody",
+            Line::new(Modifier::Mul(1.25)).with(all("space.enclosed")),
+        ),
+        (
+            "weight",
+            "taste:b",
+            Line::new(Modifier::Mul(2.0)).with(all("advert.b")),
+        ),
+        (
+            "weight",
+            "mood:calm",
+            Line::new(Modifier::Mul(3.0)).while_holder(all("status.calm")),
+        ),
+    ] {
+        needs.add_line(stat, source, line);
+    }
+    let tobin = world.spawn_with((
+        Position(Vec2::ZERO),
+        needs,
+        Tags::new(["status.calm"]),
+        SimState::new(),
+    ));
+    let feast = Advert::new("feast", "loiter")
+        .with_tags(["advert.a"])
+        .satisfying("food", 0.6)
+        .satisfying("social", 0.4);
+    let chat = Advert::new("chat", "loiter")
+        .with_tags(["advert.b", "activity.leisure"])
+        .satisfying("social", 0.8);
+    let sit = Advert::new("sit", "loiter").satisfying("food", 0.3);
+    let bench = Advert::new("bench", "loiter")
+        .with_tags(["advert.a"])
+        .satisfying("food", 0.5);
+    let _table = object(
+        &mut world,
+        Vec2::new(10.0, 0.0),
+        vec![feast.clone(), sit.clone()],
+    );
+    let shrine = object(&mut world, Vec2::new(20.0, 0.0), vec![sit, chat.clone()]);
+    world.insert(shrine, Tags::new(["obj.shrine"]));
+    let _hearth = object(&mut world, Vec2::new(500.0, 500.0), vec![feast, chat]);
+    world.spawn_with((
+        Space::new(SpaceShape::Rect([400.0, 400.0, 200.0, 200.0])),
+        Tags::new(["space.enclosed"]),
+    ));
+    let full = object(&mut world, Vec2::new(30.0, 0.0), vec![bench]);
+    let sitter = world.spawn_with((Position(Vec2::new(30.0, 0.0)),));
+    assert!(reserve(&mut world, full, "bench", sitter).is_some());
+    // Half an hour on: food's span has moved past its mirror.
+    steps(&mut world, &mut schedule, 30);
+    let now = world.resource::<SimClock>().now();
+    let mind = Mind::new("taster").with_schedule("tobin_day");
+    let entry = entry_of(&world, &mind).unwrap();
+    let mut objects = Vec::new();
+    objects_in_order(&world, &mut objects);
+    let scorer = Scorer::new(&world, tobin, &mind, entry, Vec2::ZERO).unwrap();
+    let mut live = Vec::new();
+    candidates(&scorer, &objects, None, &[], &mut live);
+    let mut input = OwnedChoices::default();
+    let slot = input
+        .gather(&world, tobin, &mind, entry, Vec2::ZERO, now, &objects)
+        .unwrap();
+    let range = input.ranges[slot].clone();
+    let mut scores = Vec::new();
+    score_range(&input, range.clone(), &mut scores);
+    let owned: Vec<(Choice, bool, [u32; 2], u64)> = input.candidates[range]
+        .iter()
+        .zip(&scores)
+        .filter_map(|(candidate, score)| {
+            let spot = [candidate.spot.x.to_bits(), candidate.spot.y.to_bits()];
+            score.map(|score| (candidate.choice, candidate.free, spot, score.to_bits()))
+        })
+        .collect();
+    let expected: Vec<(Choice, bool, [u32; 2], u64)> = live
+        .iter()
+        .map(|candidate| {
+            let spot = [candidate.spot.x.to_bits(), candidate.spot.y.to_bits()];
+            (
+                candidate.choice,
+                candidate.free,
+                spot,
+                candidate.score.to_bits(),
+            )
+        })
+        .collect();
+    assert_eq!(owned, expected);
+    // Seven candidates, the full bench among them at 0, the rest apart.
+    assert_eq!(expected.len(), 7);
+    let mut distinct: Vec<u64> = expected.iter().map(|&(.., score)| score).collect();
+    distinct.sort_unstable();
+    distinct.dedup();
+    assert!(distinct.len() >= 5, "{live:?}");
+    assert!(expected.iter().any(|&(choice, free, _, score)| {
+        choice.object == full && !free && f64::from_bits(score) == 0.0
+    }));
+}
+
+#[test]
 fn available_shows_a_full_advert_only_to_a_mind_that_lists_it() {
     let (mut world, _) = rig();
     let bench = object(

@@ -1201,6 +1201,14 @@ fn the_three_nights_give_one_result_at_one_two_and_six_workers() {
 /// the area left at once and loaded again at `back`; the members in save
 /// order.
 fn ferry_village_back_at(back: u64) -> (World, Schedule, Vec<Entity>) {
+    ferry_village(back, None)
+}
+
+/// [`ferry_village_back_at`], its catch-up on `workers` when given.
+fn ferry_village(
+    back: u64,
+    workers: Option<tungsten_core::SystemWorkers>,
+) -> (World, Schedule, Vec<Entity>) {
     use crate::sim::activity::tests as rig;
     let (mut world, mut schedule) = rig::village(7.5);
     // Its work holds no status, as §10.5's has none.
@@ -1221,6 +1229,9 @@ fn ferry_village_back_at(back: u64) -> (World, Schedule, Vec<Entity>) {
     }
     world.unload_room("village").unwrap();
     world.resource_mut::<SimClock>().set_now(back);
+    if let Some(workers) = workers {
+        world.insert_resource(workers);
+    }
     rig::enter(&mut world, "village");
     let rows = members(&world)
         .into_iter()
@@ -1324,5 +1335,35 @@ fn an_area_loaded_after_three_days_away_follows_its_table() {
     for &row in &rows[20..] {
         let choice = world.get::<crate::ai::mind::Mind>(row).unwrap().run.choice;
         assert_eq!(choice.map(|choice| choice.object), Some(granary_entity));
+    }
+}
+
+#[test]
+fn the_three_days_away_give_one_result_at_one_two_and_six_workers() {
+    use crate::sim::activity::tests as rig;
+    use tungsten_core::SystemWorkers;
+    let back = 3 * 24 * HOUR + at(8, 0);
+    let away = |workers: SystemWorkers| {
+        let (world, _, rows) = ferry_village(back, Some(workers));
+        assert_eq!(rows.len(), 40);
+        let started = world.resource::<SystemWorkers>().started();
+        let counts = world.resource::<crate::sim::pass::SimRuntime>().last;
+        (rig::census(&world), counts, started)
+    };
+    let (alone, counts, started) = away(SystemWorkers::new(1));
+    assert!(!started, "one worker maps serially");
+    assert!((900..=1_200).contains(&counts.events), "{counts:?}");
+    for (participants, workers) in [
+        (2, SystemWorkers::forced(2, 1)),
+        (6, SystemWorkers::forced(6, 1)),
+    ] {
+        let (seen, ran, started) = away(workers);
+        assert!(started, "{participants} workers fork");
+        assert_eq!(ran, counts, "{participants} workers");
+        assert_eq!(
+            rig::first_difference(&seen, &alone),
+            None,
+            "{participants} workers"
+        );
     }
 }

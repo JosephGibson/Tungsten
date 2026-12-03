@@ -362,7 +362,7 @@ pub(crate) struct SpaceIndex {
     fingerprint: u64,
     /// Each space's occupants, by space.
     occupants: Vec<(Entity, Vec<Entity>)>,
-    /// Each holder's position at its last check.
+    /// Each holder's position at its last check, by slot.
     checked: Vec<(Entity, Vec2)>,
 }
 
@@ -685,25 +685,10 @@ fn membership(world: &mut World) {
         .filter_map(|(entity, _)| Some((order.key(entity), entity, position_of(world, entity)?)))
         .collect();
     holders.sort_by_key(|&(key, ..)| key);
-    for (_, entity, at) in holders {
-        let moved = {
-            let index = world.resource::<SpaceIndex>();
-            rebuilt
-                || index
-                    .checked
-                    .iter()
-                    .find(|(held, _)| *held == entity)
-                    .is_none_or(|(_, last)| *last != at)
-        };
-        if !moved {
+    let moved = check_moves(world, &holders, rebuilt);
+    for (n, (_, entity, at)) in holders.into_iter().enumerate() {
+        if !moved[n] {
             continue;
-        }
-        {
-            let index = world.resource_mut::<SpaceIndex>();
-            match index.checked.iter_mut().find(|(held, _)| *held == entity) {
-                Some((_, last)) => *last = at,
-                None => index.checked.push((entity, at)),
-            }
         }
         let now_in = world.resource::<SpaceIndex>().at(at);
         let was_in = world.get::<SimState>(entity).and_then(|state| state.space);
@@ -737,6 +722,59 @@ fn membership(world: &mut World) {
             .retain(|held| *held != holder);
         crate::sim::pass::changed(world, space);
     }
+}
+
+/// Whether each of `holders` moved since its last check, every one after
+/// a rebuild: one sorted merge of the holders by slot against the
+/// positions checked last (A17), which then hold this check's; a gone
+/// holder's dropped, another's kept.
+fn check_moves(
+    world: &mut World,
+    holders: &[((bool, u64), Entity, Vec2)],
+    rebuilt: bool,
+) -> Vec<bool> {
+    use std::cmp::Ordering;
+    let last = std::mem::take(&mut world.resource_mut::<SpaceIndex>().checked);
+    let mut by_slot: Vec<(u32, usize)> = holders
+        .iter()
+        .enumerate()
+        .map(|(n, &(_, entity, _))| (entity.id(), n))
+        .collect();
+    by_slot.sort_unstable();
+    let mut moved = vec![true; holders.len()];
+    let mut checked: Vec<(Entity, Vec2)> = Vec::with_capacity(last.len().max(holders.len()));
+    let (mut i, mut j) = (0, 0);
+    while i < last.len() || j < by_slot.len() {
+        let order = match (last.get(i), by_slot.get(j)) {
+            (Some(&(held, _)), Some(&(slot, _))) => held.id().cmp(&slot),
+            (Some(_), None) => Ordering::Less,
+            _ => Ordering::Greater,
+        };
+        match order {
+            Ordering::Less => {
+                // Not checked this time: kept while it lives.
+                if world.is_alive(last[i].0) {
+                    checked.push(last[i]);
+                }
+                i += 1;
+            }
+            Ordering::Greater | Ordering::Equal => {
+                let n = by_slot[j].1;
+                let (_, entity, at) = holders[n];
+                // A slot's last check is this holder's only for the same
+                // generation.
+                if order == Ordering::Equal {
+                    let (held, was) = last[i];
+                    moved[n] = rebuilt || held != entity || was != at;
+                    i += 1;
+                }
+                checked.push((entity, at));
+                j += 1;
+            }
+        }
+    }
+    world.resource_mut::<SpaceIndex>().checked = checked;
+    moved
 }
 
 /// Moves `entity` from the space `from` to `to` at world time now: both

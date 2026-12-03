@@ -13,10 +13,10 @@ use crate::foundation::saved::order_of;
 use crate::foundation::spans::SimState;
 use crate::foundation::stats::Interrupt;
 use crate::foundation::tags::Tags;
-use crate::sim::activity::{EVENT, Minds, Turn};
+use crate::sim::activity::{END, EVENT, Minds, Places, Turn, take_same};
 use crate::sim::clock::SimClock;
 use crate::sim::explain::{SkipEvent, SkipRecord, WatchedHolder};
-use crate::sim::pass::{SimRuntime, ensure_table, prune_kept, run_event, settle_all};
+use crate::sim::pass::{Rounds, SimRuntime, ensure_table, prune_kept, settle_all};
 
 /// Why a skip ended (redo 8.9).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -151,7 +151,12 @@ pub fn skip(world: &mut World, until: u64, watch: &[Entity]) -> Result<Skipped, 
             heap.push(Reverse((due, EVENT, tiers[i], holders[i].0, i)));
         }
     }
+    let places = Places::new(&holders);
     let mut changed: Vec<Entity> = Vec::new();
+    let mut batch: Vec<usize> = Vec::new();
+    let mut ran: Vec<usize> = Vec::new();
+    let mut raised: Vec<(Entity, u64, Interrupt)> = Vec::new();
+    let mut rounds = Rounds::default();
     let mut stop: Option<(u64, SkipReason)> = None;
     let mut story = crate::sim::storyteller::next_check(world).filter(|&at| at <= until);
     loop {
@@ -167,47 +172,72 @@ pub fn skip(world: &mut World, until: u64, watch: &[Entity]) -> Result<Skipped, 
             story = crate::sim::storyteller::next_check(world).filter(|&next| next <= until);
             continue;
         }
-        let Some(Reverse((due, kind, tier, key, i))) = heap.pop() else {
+        let Some(Reverse((due, kind, _, _, i))) = heap.pop() else {
             break;
         };
         if due > limit {
             break;
         }
+        // An end runs alone, the events it moved before the next end at
+        // its time; events and a decision time's choices run together.
+        batch.clear();
+        batch.push(i);
+        if kind != END {
+            take_same(&mut heap, due, kind, &mut batch);
+        }
         if kind != EVENT {
-            // An activity's end or a choice before the skip's end; one at
-            // its end is the leaving's.
+            // Activities' ends or choices before the skip's end; those at
+            // its end are the leaving's.
             if due < limit {
-                minds.turn(world, &holders, kind, due, i, &mut heap, &mut changed);
-                push_changed(world, &holders, &tiers, &mut changed, limit, &mut heap);
+                minds.turns(world, &holders, kind, due, &batch, &mut heap, &mut changed);
+                push_changed(
+                    world,
+                    &holders,
+                    &places,
+                    &tiers,
+                    &mut changed,
+                    limit,
+                    &mut heap,
+                );
             }
             continue;
         }
-        let entity = holders[i].1;
-        // A stale entry: the holder's event moved since it was pushed.
-        if due_of(world, i, u64::MAX) != Some(due) {
-            continue;
+        // A round (redo 8.9's second part, §2.10): each holder's event at
+        // `due` by tier and save order, the next events solved on the
+        // workers; then the interrupts its events raised, in turn.
+        ran.clear();
+        for &j in &batch {
+            let entity = holders[j].1;
+            // A stale entry: the holder's event moved since it was pushed.
+            if due_of(world, j, u64::MAX) != Some(due) {
+                continue;
+            }
+            let at = watched.iter().position(|held| held.entity == entity);
+            let before = at.filter(|_| keep).map(|_| tag_names(world, entity));
+            rounds.event(world, entity, due);
+            minds.counts.events += 1;
+            ran.push(j);
+            if let (Some(at), Some(before)) = (at, before) {
+                let after = tag_names(world, entity);
+                watched[at].events.push(SkipEvent {
+                    at: due,
+                    entered: after
+                        .iter()
+                        .filter(|tag| !before.contains(tag))
+                        .cloned()
+                        .collect(),
+                    left: before
+                        .iter()
+                        .filter(|tag| !after.contains(tag))
+                        .cloned()
+                        .collect(),
+                });
+            }
+            let runtime = world.resource_mut::<SimRuntime>();
+            raised.append(&mut runtime.interrupts);
+            changed.append(&mut runtime.marked);
         }
-        let at = watched.iter().position(|held| held.entity == entity);
-        let before = at.filter(|_| keep).map(|_| tag_names(world, entity));
-        run_event(world, entity, due, None);
-        minds.counts.events += 1;
-        if let (Some(at), Some(before)) = (at, before) {
-            let after = tag_names(world, entity);
-            watched[at].events.push(SkipEvent {
-                at: due,
-                entered: after
-                    .iter()
-                    .filter(|tag| !before.contains(tag))
-                    .cloned()
-                    .collect(),
-                left: before
-                    .iter()
-                    .filter(|tag| !after.contains(tag))
-                    .cloned()
-                    .collect(),
-            });
-        }
-        let raised = std::mem::take(&mut world.resource_mut::<SimRuntime>().interrupts);
+        rounds.finish(world);
         if stop.is_none()
             && let Some(&(holder, t, _)) = raised.iter().find(|&&(holder, _, interrupt)| {
                 interrupt == Interrupt::Wake && watch.contains(&holder)
@@ -217,20 +247,28 @@ pub fn skip(world: &mut World, until: u64, watch: &[Entity]) -> Result<Skipped, 
         }
         let limit = stop.map_or(until, |(at, _)| at);
         // A band's `choose` ends a minded holder's activity at its time.
-        for &(holder, t, interrupt) in &raised {
+        for (holder, t, interrupt) in raised.drain(..) {
             if interrupt == Interrupt::Choose
-                && let Some(j) = holders.iter().position(|&(_, held)| held == holder)
+                && let Some(j) = places.of(&holders, holder)
             {
                 minds.interrupted(world, &holders, j, t, &mut heap, &mut changed);
             }
         }
-        if let Some(next) = due_of(world, i, limit) {
-            heap.push(Reverse((next, EVENT, tier, key, i)));
+        for &j in &ran {
+            if let Some(next) = due_of(world, j, limit) {
+                heap.push(Reverse((next, EVENT, tiers[j], holders[j].0, j)));
+            }
         }
-        // A holder this event marked takes its turn at the marked time.
-        let marked = std::mem::take(&mut world.resource_mut::<SimRuntime>().marked);
-        changed.extend(marked);
-        push_changed(world, &holders, &tiers, &mut changed, limit, &mut heap);
+        // A holder these events marked takes its turn at the marked time.
+        push_changed(
+            world,
+            &holders,
+            &places,
+            &tiers,
+            &mut changed,
+            limit,
+            &mut heap,
+        );
     }
     let (reached, reason) = stop.unwrap_or((until, SkipReason::Until));
     world.resource_mut::<SimClock>().set_now(reached);
@@ -270,13 +308,14 @@ pub fn skip(world: &mut World, until: u64, watch: &[Entity]) -> Result<Skipped, 
 fn push_changed(
     world: &World,
     holders: &[((bool, u64), Entity)],
+    places: &Places,
     tiers: &[u32],
     changed: &mut Vec<Entity>,
     limit: u64,
     heap: &mut BinaryHeap<Reverse<Turn>>,
 ) {
     for holder in changed.drain(..) {
-        if let Some(j) = holders.iter().position(|&(_, held)| held == holder)
+        if let Some(j) = places.of(holders, holder)
             && let Some(next) = world
                 .get::<SimState>(holder)
                 .and_then(SimState::due)

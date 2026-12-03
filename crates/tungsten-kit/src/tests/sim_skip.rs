@@ -339,3 +339,42 @@ fn a_firing_check_ends_a_skip_at_its_time() {
     let done = skip(&mut world, 12 * HOUR, &[sleeper]).unwrap();
     assert_eq!((done.reached, done.reason), (6 * HOUR, SkipReason::Story));
 }
+
+#[test]
+fn a_skip_gives_one_result_at_one_two_and_six_workers() {
+    use crate::sim::activity::tests as rig;
+    use tungsten_core::SystemWorkers;
+    // 40 villagers from 21:30 to 07:30, their food spread so the hungry
+    // wake through the night: work, sleep, food and work chosen on the
+    // grid, the mill too small for all at once.
+    let skipped = |workers: SystemWorkers| {
+        let (mut world, mut schedule) = rig::village(21.5);
+        let _ = rig::yard(&mut world);
+        rig::frame(&mut world, &mut schedule);
+        for n in 0..40_u8 {
+            let at = glam::Vec2::new(64.0 + f32::from(n) * 4.0, 64.0);
+            rig::villager(&mut world, at, 0.35 + f32::from(n) * 0.01);
+        }
+        world.insert_resource(workers);
+        skip(&mut world, rig::DAY + 7 * rig::HOUR + 30 * rig::MINUTE, &[]).unwrap();
+        let started = world.resource::<SystemWorkers>().started();
+        let counts = world.resource::<SimRuntime>().last;
+        (rig::census(&world), counts, started)
+    };
+    let (alone, counts, started) = skipped(SystemWorkers::new(1));
+    assert!(!started, "one worker maps serially");
+    assert!(counts.commits >= 80 && counts.events > 0, "{counts:?}");
+    for (participants, workers) in [
+        (2, SystemWorkers::forced(2, 1)),
+        (6, SystemWorkers::forced(6, 1)),
+    ] {
+        let (seen, ran, started) = skipped(workers);
+        assert!(started, "{participants} workers fork");
+        assert_eq!(ran, counts, "{participants} workers");
+        assert_eq!(
+            rig::first_difference(&seen, &alone),
+            None,
+            "{participants} workers"
+        );
+    }
+}

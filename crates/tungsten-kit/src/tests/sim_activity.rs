@@ -325,7 +325,7 @@ fn close(a: f64, b: f64, what: &str) {
 }
 
 /// The granary, the cots and the mill, spawned apart.
-fn yard(world: &mut World) -> [Entity; 3] {
+pub(crate) fn yard(world: &mut World) -> [Entity; 3] {
     [
         object(world, "granary", Vec2::new(0.0, 0.0)),
         object(world, "cots", Vec2::new(160.0, 0.0)),
@@ -499,13 +499,7 @@ fn a_failed_draw_takes_the_next_candidate() {
     // It holds the empty granary's place: the granary reads free to it and
     // ranks first, and its draw fails.
     assert!(reserve(&mut world, granary, "eat", tobin).is_some());
-    let mut minds = Minds {
-        held: Vec::new(),
-        objects: Vec::new(),
-        candidates: Vec::new(),
-        order: Vec::new(),
-        counts: RunCounts::default(),
-    };
+    let mut minds = Minds::default();
     let t = now(&world);
     let key = order_of(&world).key(tobin).1;
     let activity = stamped(&mut world, t, |world| minds.choose(world, tobin, key, t)).unwrap();
@@ -671,4 +665,98 @@ fn a_released_place_is_not_kept() {
         world.get::<Stats>(granary).unwrap().base("meals"),
         Some(298.0)
     );
+}
+
+/// A holder as the worker counts compare it (§2.10): its slot, its sim
+/// state, stats and statuses, each span's value by its bits, where it
+/// stands by its bits, and its mind's choice and choice count.
+pub(crate) type Seen = (
+    u32,
+    SimState,
+    Option<Stats>,
+    Option<crate::damage::effects::Effects>,
+    Vec<u64>,
+    Option<[u32; 2]>,
+    Option<(Option<Choice>, u64)>,
+);
+
+/// Every holder of `world` as the worker counts compare it, by slot.
+pub(crate) fn census(world: &World) -> Vec<Seen> {
+    let mut seen: Vec<Seen> = world
+        .query::<(Entity, &SimState)>()
+        .map(|(entity, state)| {
+            (
+                entity.id(),
+                state.clone(),
+                world.get::<Stats>(entity).cloned(),
+                world
+                    .get::<crate::damage::effects::Effects>(entity)
+                    .cloned(),
+                state
+                    .spans
+                    .iter()
+                    .map(|held| held.span.x0.to_bits())
+                    .collect(),
+                centre_of(world, entity).map(|at| [at.x.to_bits(), at.y.to_bits()]),
+                world
+                    .get::<Mind>(entity)
+                    .map(|mind| (mind.run.choice, mind.run.choices)),
+            )
+        })
+        .collect();
+    seen.sort_by_key(|seen| seen.0);
+    seen
+}
+
+/// Where two censuses first differ, by slot.
+pub(crate) fn first_difference(seen: &[Seen], alone: &[Seen]) -> Option<u32> {
+    if seen.len() != alone.len() {
+        return Some(u32::MAX);
+    }
+    seen.iter()
+        .zip(alone)
+        .find(|(a, b)| a != b)
+        .map(|(a, _)| a.0)
+}
+
+/// 40 rows promoted at 07:18, left at 07:42 and loaded again at 13:30, the
+/// catch-up on `workers`: its census, its counts and whether it forked.
+fn caught_up(workers: tungsten_core::SystemWorkers) -> (Vec<Seen>, RunCounts, bool) {
+    let (mut world, mut schedule) = village(7.3);
+    populate(&mut world, 40);
+    frame(&mut world, &mut schedule);
+    enter(&mut world, "village");
+    world
+        .resource_mut::<SimClock>()
+        .set_now(7 * HOUR + 42 * MINUTE);
+    world.unload_room("village").unwrap();
+    world
+        .resource_mut::<SimClock>()
+        .set_now(13 * HOUR + 30 * MINUTE);
+    world.insert_resource(workers);
+    enter(&mut world, "village");
+    let started = world.resource::<tungsten_core::SystemWorkers>().started();
+    (census(&world), world.resource::<SimRuntime>().last, started)
+}
+
+#[test]
+fn a_catch_up_gives_one_result_at_one_two_and_six_workers() {
+    use tungsten_core::SystemWorkers;
+    let (alone, counts, started) = caught_up(SystemWorkers::new(1));
+    assert!(!started, "one worker maps serially");
+    // Work from 07:45, the noon meal and work again, for 40.
+    assert!(counts.commits >= 80 && counts.events > 0, "{counts:?}");
+    for (participants, workers) in [
+        (2, SystemWorkers::forced(2, 1)),
+        (6, SystemWorkers::forced(6, 1)),
+    ] {
+        let (seen, ran, started) = caught_up(workers);
+        assert!(started, "{participants} workers fork");
+        assert_eq!(ran, counts, "{participants} workers");
+        assert_eq!(
+            first_difference(&seen, &alone),
+            None,
+            "{participants} workers"
+        );
+    }
 }

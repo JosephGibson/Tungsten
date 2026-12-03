@@ -5,7 +5,8 @@
 //! consideration; and when it chooses: at a behaviour's end, at a
 //! [`rethink`] and at its tier's recheck, a step's choices bounded.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+use std::ops::Range;
 
 use glam::Vec2;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -30,7 +31,7 @@ use super::meetings::{self, MEET};
 use super::neighbours::{Neighbours, ensure_crowd, is_member};
 use super::relations::{Stances, WHO_SHAPE, Who, describe_who, opinion, stance};
 use super::smart::{
-    Advert, COVER, Reservations, SmartObject, anchor_of, leaving, release_place, reserve_at,
+    Advert, COVER, Held, Reservations, SmartObject, anchor_of, leaving, release_place, reserve_at,
     reserve_cover, spot_of,
 };
 use super::threat::ThreatTable;
@@ -132,16 +133,6 @@ pub(crate) enum Input {
 }
 
 impl Input {
-    /// Whether abstract mode reads it (Q17): `available`, `schedule`,
-    /// `stat` and `benefit`; the others read positions or other characters
-    /// and read 1 there.
-    pub(crate) fn reads_abstract(&self) -> bool {
-        matches!(
-            self,
-            Input::Available | Input::Schedule | Input::Stat(_) | Input::Benefit
-        )
-    }
-
     /// Its name, as data and `explain` write it.
     pub(crate) fn name(&self) -> &str {
         match self {
@@ -964,9 +955,6 @@ pub(crate) struct Scorer<'w> {
     /// Its grid as last built and its footprint there, for a mind that
     /// reads cover.
     grid: Option<(&'w Grid, u8)>,
-    /// Abstract mode's (redo 8.9's second part, §2.9): the inputs that
-    /// read positions or other characters read 1 (Q17).
-    abstract_mode: bool,
 }
 
 impl<'w> Scorer<'w> {
@@ -1004,68 +992,13 @@ impl<'w> Scorer<'w> {
             grid: reads_cover(entry)
                 .then(|| grid_of(world, holder, centre))
                 .flatten(),
-            abstract_mode: false,
-        })
-    }
-
-    /// Abstract mode's scorer (redo 8.9's second part, §2.9) for `holder`
-    /// at world time `at`, its search centred on `centre`: its block and
-    /// its needs read at `at`, no threat, cover or squad, and every input
-    /// but `available`, `schedule`, `stat` and `benefit` reading 1 (Q17),
-    /// so a choice reads no position or other character.
-    pub(crate) fn at_time(
-        world: &'w World,
-        holder: Entity,
-        mind: &'w Mind,
-        entry: &'w MindEntry,
-        centre: Vec2,
-        at: u64,
-    ) -> Option<Self> {
-        let data = world.get_resource::<DataRegistry>()?;
-        let block = mind
-            .schedule
-            .as_deref()
-            .and_then(|schedule| block_at(world, schedule, at))
-            .map(|block| (block.activity(), block.factor()));
-        Some(Self {
-            world,
-            holder,
-            entry,
-            centre,
-            data,
-            stats: world.get::<Stats>(holder),
-            sim: world.get::<SimState>(holder),
-            tags: world.get::<Tags>(holder),
-            now: Some(at),
-            block,
-            threat: None,
-            table: None,
-            line: centre,
-            grid: None,
-            abstract_mode: true,
-        })
-    }
-
-    /// Whether consideration `with` passes a candidate of `advert` on an
-    /// object tagged `object_tags`.
-    fn passes(with: Option<&TagFilter>, advert: &Advert, object_tags: Option<&Tags>) -> bool {
-        with.is_none_or(|filter| {
-            filter.matches_by(|tag| {
-                advert.tags().iter().any(|held| covers(held, tag))
-                    || object_tags.is_some_and(|tags| tags.has(tag))
-            })
         })
     }
 
     /// The holder's level of need `need`: its span's at the world time
     /// when its sim state simulates it, else its stats' value.
     fn level(&self, need: &str) -> Option<f64> {
-        if let (Some(sim), Some(now)) = (self.sim, self.now)
-            && let Some(value) = sim.value(need, now)
-        {
-            return Some(value);
-        }
-        self.stats?.get(need).map(f64::from)
+        level_of(self.sim, self.stats, need, self.now)
     }
 
     /// `min(1, Σ satisfies × urgency × satisfaction)` for `advert` on
@@ -1115,17 +1048,7 @@ impl<'w> Scorer<'w> {
     fn raw(&self, input: &Input, advert: &Advert, object: Entity, free: bool, spot: Vec2) -> f64 {
         match input {
             Input::Available => f64::from(u8::from(free)),
-            Input::Schedule => match self.block {
-                None => 1.0,
-                Some((activity, factor)) => {
-                    let serves = activity == "any"
-                        || advert.tags().iter().any(|tag| {
-                            tag.strip_prefix("activity.")
-                                .is_some_and(|name| name == activity)
-                        });
-                    if serves { 1.0 } else { f64::from(factor) }
-                }
-            },
+            Input::Schedule => schedule_read(self.block, advert.tags()),
             Input::Stat(stat) => self
                 .stats
                 .and_then(|stats| stats.get(stat))
@@ -1180,56 +1103,20 @@ impl<'w> Scorer<'w> {
         spot: Vec2,
     ) -> Option<Scored> {
         let considerations = &self.entry.considerations;
-        let mut applies = 0_u16;
-        for (i, consideration) in considerations.iter().enumerate() {
-            if Self::passes(consideration.with.as_ref(), advert, object_tags) {
-                applies |= 1 << i;
-            }
-        }
-        let count = applies.count_ones();
-        if count == 0 {
-            return None;
-        }
-        let share = 1.0 - 1.0 / f64::from(count);
-        let mut scored = Scored {
-            read: [None; MOST_CONSIDERATIONS],
-            applies,
-            product: 1.0,
-        };
-        for &i in &self.entry.order {
-            let i = usize::from(i);
-            if applies & (1 << i) == 0 {
-                continue;
-            }
-            let consideration = &considerations[i];
-            let (raw, curved) = if self.abstract_mode && !consideration.input.reads_abstract() {
-                (1.0, 1.0)
-            } else {
+        scored_with(
+            considerations.len(),
+            &self.entry.order,
+            |i| passes(considerations[i].with.as_ref(), advert.tags(), object_tags),
+            |i| {
+                let consideration = &considerations[i];
                 let raw = self.raw(&consideration.input, advert, object, free, spot);
-                let curved = match consideration
+                let curve = consideration
                     .curve
                     .as_ref()
-                    .and_then(|curve| curve.resolve(self.data))
-                {
-                    Some(curve) => f64::from(curve.at(raw as f32)),
-                    None => raw,
-                }
-                .clamp(0.0, 1.0);
-                (raw, curved)
-            };
-            let compensated = curved + (1.0 - curved) * share * curved;
-            scored.read[i] = Some(Reading {
-                raw,
-                curved,
-                compensated,
-            });
-            scored.product *= compensated;
-            if compensated == 0.0 {
-                scored.product = 0.0;
-                break;
-            }
-        }
-        Some(scored)
+                    .and_then(|curve| curve.resolve(self.data));
+                (raw, through(curve, raw))
+            },
+        )
     }
 
     /// The holder's weight for a candidate of `advert` on `object` at
@@ -1290,18 +1177,131 @@ impl<'w> Scorer<'w> {
     ) -> T {
         let object_tags = self.world.get::<Tags>(object);
         let space_tags = space_at(self.world, spot).and_then(|space| self.world.get::<Tags>(space));
-        let mut context = [TagSet::Names(advert.tags()); 4];
-        let mut sets = 1;
-        for tags in [object_tags, space_tags].into_iter().flatten() {
-            context[sets] = TagSet::Tags(tags);
-            sets += 1;
-        }
-        if let Some(name) = name {
-            context[sets] = TagSet::Name(name);
-            sets += 1;
-        }
+        let (context, sets) = context_of(advert.tags(), object_tags, space_tags, name);
         read(&Read::new(&context[..sets]).holder(self.tags))
     }
+}
+
+/// The holder's level of need `need` at world time `now`: its span's when
+/// its sim state `sim` simulates it, else its stats' value.
+fn level_of(
+    sim: Option<&SimState>,
+    stats: Option<&Stats>,
+    need: &str,
+    now: Option<u64>,
+) -> Option<f64> {
+    if let (Some(sim), Some(now)) = (sim, now)
+        && let Some(value) = sim.value(need, now)
+    {
+        return Some(value);
+    }
+    stats?.get(need).map(f64::from)
+}
+
+/// Whether consideration `with` passes a candidate of an advert tagged
+/// `advert_tags` on an object tagged `object_tags`.
+fn passes(with: Option<&TagFilter>, advert_tags: &[String], object_tags: Option<&Tags>) -> bool {
+    with.is_none_or(|filter| {
+        filter.matches_by(|tag| {
+            advert_tags.iter().any(|held| covers(held, tag))
+                || object_tags.is_some_and(|tags| tags.has(tag))
+        })
+    })
+}
+
+/// What `schedule` reads of an advert tagged `advert_tags` in the block
+/// `block`, its activity and factor: 1 for its activity, else its factor;
+/// 1 without a block.
+fn schedule_read(block: Option<(&str, f32)>, advert_tags: &[String]) -> f64 {
+    match block {
+        None => 1.0,
+        Some((activity, factor)) => {
+            let serves = activity == "any"
+                || advert_tags.iter().any(|tag| {
+                    tag.strip_prefix("activity.")
+                        .is_some_and(|name| name == activity)
+                });
+            if serves { 1.0 } else { f64::from(factor) }
+        }
+    }
+}
+
+/// `raw` through `curve`, else as it is, clamped to `[0, 1]`.
+fn through(curve: Option<&Curve>, raw: f64) -> f64 {
+    match curve {
+        Some(curve) => f64::from(curve.at(raw as f32)),
+        None => raw,
+    }
+    .clamp(0.0, 1.0)
+}
+
+/// A candidate's scoring from its `count` considerations: those `passes`
+/// lets apply, each read by `reading` (its raw value and its curved one)
+/// in the cheap-first `order` and compensated for how many apply, a zero
+/// ending the product; `None` when none applies.
+fn scored_with(
+    count: usize,
+    order: &[u8],
+    passes: impl Fn(usize) -> bool,
+    mut reading: impl FnMut(usize) -> (f64, f64),
+) -> Option<Scored> {
+    let mut applies = 0_u16;
+    for i in 0..count {
+        if passes(i) {
+            applies |= 1 << i;
+        }
+    }
+    let applied = applies.count_ones();
+    if applied == 0 {
+        return None;
+    }
+    let share = 1.0 - 1.0 / f64::from(applied);
+    let mut scored = Scored {
+        read: [None; MOST_CONSIDERATIONS],
+        applies,
+        product: 1.0,
+    };
+    for &i in order {
+        let i = usize::from(i);
+        if applies & (1 << i) == 0 {
+            continue;
+        }
+        let (raw, curved) = reading(i);
+        let compensated = curved + (1.0 - curved) * share * curved;
+        scored.read[i] = Some(Reading {
+            raw,
+            curved,
+            compensated,
+        });
+        scored.product *= compensated;
+        if compensated == 0.0 {
+            scored.product = 0.0;
+            break;
+        }
+    }
+    Some(scored)
+}
+
+/// A candidate's context: the advert's tags, the object's and the space's
+/// at its spot, and one name more when given, a need's tag; the sets and
+/// how many there are.
+fn context_of<'a>(
+    advert_tags: &'a [String],
+    object_tags: Option<&'a Tags>,
+    space_tags: Option<&'a Tags>,
+    name: Option<&'a str>,
+) -> ([TagSet<'a>; 4], usize) {
+    let mut context = [TagSet::Names(advert_tags); 4];
+    let mut sets = 1;
+    for tags in [object_tags, space_tags].into_iter().flatten() {
+        context[sets] = TagSet::Tags(tags);
+        sets += 1;
+    }
+    if let Some(name) = name {
+        context[sets] = TagSet::Name(name);
+        sets += 1;
+    }
+    (context, sets)
 }
 
 /// Calls `read` with the tag `need.<need>`, built in a buffer on the stack,
@@ -1355,11 +1355,7 @@ pub(crate) fn candidates(
     let holder = scorer.holder;
     let reservations = world.get_resource::<Reservations>();
     let held = reservations.and_then(|reservations| reservations.of(holder).copied());
-    let lists_available = scorer
-        .entry
-        .considerations
-        .iter()
-        .any(|consideration| consideration.input == Input::Available);
+    let lists_available = lists_available(scorer.entry);
     let search = scorer.entry.search;
     for &(object, anchor, _) in objects {
         if object == holder || anchor.distance(scorer.centre) > search {
@@ -1376,35 +1372,11 @@ pub(crate) fn candidates(
             let choice = Choice::advert(object, index);
             if failed.iter().any(|(gone, _)| *gone == choice)
                 || scorer.data.get::<Behaviour>(advert.behaviour()).is_none()
-                || !advert.offered(world, object, holder)
             {
                 continue;
             }
-            let mine = held.filter(|held| held.object == object && held.advert == index);
-            let place = match mine {
-                Some(held) => Some(held.place),
-                None => reservations.and_then(|reservations| {
-                    reservations.free_place(object, index, advert.capacity(), holder)
-                }),
-            };
-            // A meeting's advert reads as full while either side is in
-            // another (redo 8.14's second plan, §2.5); a stock that a use
-            // would leave under its minimum, as full to all but its holder,
-            // whose use drew it or fails at its step (redo 8.9's second
-            // part, §2.3).
-            let free = place.is_some()
-                && (advert.meet().is_none()
-                    || reservations.is_some_and(|reservations| {
-                        meetings::open(reservations, object, index, holder)
-                    }))
-                && (mine.is_some()
-                    || advert
-                        .stock()
-                        .is_none_or(|stock| super::smart::stocked(world, object, stock)));
-            if !free && !lists_available {
-                continue;
-            }
-            let Some(spot) = spot_of(world, object, advert, place.unwrap_or(0), holder) else {
+            let place = (reservations, held, lists_available);
+            let Some((free, spot)) = place_for(world, holder, object, index, advert, place) else {
                 continue;
             };
             let Some(scored) = scorer.score(advert, object, object_tags, free, spot) else {
@@ -1427,6 +1399,446 @@ pub(crate) fn candidates(
         }
     }
     cover_candidates(scorer, current, failed, out);
+}
+
+/// Whether `entry` lists `available`, so a full advert stays a candidate.
+fn lists_available(entry: &MindEntry) -> bool {
+    entry
+        .considerations
+        .iter()
+        .any(|consideration| consideration.input == Input::Available)
+}
+
+/// The reservations, the holder's own place and whether its mind lists
+/// `available`, as [`place_for`] reads them.
+type PlaceReads<'w> = (Option<&'w Reservations>, Option<Held>, bool);
+
+/// `object`'s advert `advert`, at `index`, as `holder`'s candidate: whether
+/// a place is free for it and the spot it scores, its held place's, else
+/// its lowest free one's; none when the advert is not offered to it, or
+/// is full and its mind does not list `available`, or has no spot.
+fn place_for(
+    world: &World,
+    holder: Entity,
+    object: Entity,
+    index: u16,
+    advert: &Advert,
+    (reservations, held, lists_available): PlaceReads<'_>,
+) -> Option<(bool, Vec2)> {
+    if !advert.offered(world, object, holder) {
+        return None;
+    }
+    let mine = held.filter(|held| held.object == object && held.advert == index);
+    let place = match mine {
+        Some(held) => Some(held.place),
+        None => reservations.and_then(|reservations| {
+            reservations.free_place(object, index, advert.capacity(), holder)
+        }),
+    };
+    // A meeting's advert reads as full while either side is in another
+    // (redo 8.14's second plan, §2.5); a stock that a use would leave under
+    // its minimum, as full to all but its holder, whose use drew it or
+    // fails at its step (redo 8.9's second part, §2.3).
+    let free = place.is_some()
+        && (advert.meet().is_none()
+            || reservations
+                .is_some_and(|reservations| meetings::open(reservations, object, index, holder)))
+        && (mine.is_some()
+            || advert
+                .stock()
+                .is_none_or(|stock| super::smart::stocked(world, object, stock)));
+    if !free && !lists_available {
+        return None;
+    }
+    let spot = spot_of(world, object, advert, place.unwrap_or(0), holder)?;
+    Some((free, spot))
+}
+
+/// A mind's entry as abstract mode's owned score reads it (redo 8.9's
+/// second part, §2.10): each consideration's input, its curve resolved
+/// and its `with`; the cheap-first order; the weight stat and the
+/// satisfaction stat, each with its declared bounds; whether it lists
+/// `available`.
+struct OwnedEntry {
+    mind: String,
+    considerations: Vec<(Input, Option<Curve>, Option<TagFilter>)>,
+    order: Vec<u8>,
+    weight: (StatId, Option<(f32, f32)>),
+    satisfaction: Option<(StatId, Option<(f32, f32)>)>,
+    lists_available: bool,
+}
+
+/// A choosing holder as the owned score reads it: its entry's place, its
+/// stats and tags, its block's activity and factor, and each need its
+/// candidates satisfy with its urgency at the decision time (none without
+/// a level or an urgency curve).
+struct OwnedHolder {
+    entity: Entity,
+    entry: usize,
+    stats: Option<Stats>,
+    tags: Option<Tags>,
+    block: Option<(String, f32)>,
+    urgencies: Vec<(String, Option<f64>)>,
+}
+
+/// An advert as the owned score reads it: its tags and what it satisfies.
+struct OwnedAdvert {
+    tags: Vec<String>,
+    satisfies: Vec<(String, f32)>,
+}
+
+/// A candidate of a choice at a decision time: its choice, its spot and
+/// whether a place is free; its holder, its advert and its object's and
+/// space's tags by their places in the input.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct OwnedCandidate {
+    pub(crate) choice: Choice,
+    pub(crate) spot: Vec2,
+    pub(crate) free: bool,
+    holder: u32,
+    advert: u32,
+    object_tags: Option<u32>,
+    space: Option<Entity>,
+    space_tags: Option<u32>,
+}
+
+/// Abstract mode's choices at one decision time (redo 8.9's second part,
+/// §2.10): each choosing holder's reads and each candidate's context,
+/// owned, so [`score_range`] reads no World and the system workers map
+/// it. Each holder's candidates lie together, in [`candidates`]' order.
+#[derive(Default)]
+pub(crate) struct OwnedChoices {
+    entries: Vec<OwnedEntry>,
+    holders: Vec<OwnedHolder>,
+    adverts: Vec<OwnedAdvert>,
+    tags: Vec<Tags>,
+    pub(crate) candidates: Vec<OwnedCandidate>,
+    /// Each gathered holder's candidates.
+    pub(crate) ranges: Vec<Range<usize>>,
+    /// The adverts and the entities' tags gathered, by their places.
+    advert_at: HashMap<(Entity, u16), u32>,
+    tags_at: HashMap<Entity, Option<u32>>,
+}
+
+impl OwnedChoices {
+    /// Empties the input, keeping its allocations.
+    pub(crate) fn clear(&mut self) {
+        self.entries.clear();
+        self.holders.clear();
+        self.adverts.clear();
+        self.tags.clear();
+        self.candidates.clear();
+        self.ranges.clear();
+        self.advert_at.clear();
+        self.tags_at.clear();
+    }
+
+    /// Gathers `holder`'s choice at world time `at`, its search centred on
+    /// `centre`, among `objects`: its reads and its candidates as
+    /// [`candidates`] lists them with no current choice and none failed.
+    /// Its place among the gathered holders; none without data.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn gather(
+        &mut self,
+        world: &World,
+        holder: Entity,
+        mind: &Mind,
+        entry: &MindEntry,
+        centre: Vec2,
+        at: u64,
+        objects: &[(Entity, Vec2, (bool, u64))],
+    ) -> Option<usize> {
+        let data = world.get_resource::<DataRegistry>()?;
+        let owned = self.entry_index(world, data, mind.mind(), entry);
+        let sim = world.get::<SimState>(holder);
+        let stats = world.get::<Stats>(holder);
+        let reservations = world.get_resource::<Reservations>();
+        let held = reservations.and_then(|reservations| reservations.of(holder).copied());
+        let place = (reservations, held, self.entries[owned].lists_available);
+        let slot = self.holders.len();
+        let start = self.candidates.len();
+        let mut urgencies: Vec<(String, Option<f64>)> = Vec::new();
+        for &(object, anchor, _) in objects {
+            if object == holder || anchor.distance(centre) > entry.search {
+                continue;
+            }
+            let Some(smart) = world.get::<SmartObject>(object) else {
+                continue;
+            };
+            for (index, advert) in smart.adverts().iter().enumerate() {
+                let Ok(index) = u16::try_from(index) else {
+                    break;
+                };
+                if data.get::<Behaviour>(advert.behaviour()).is_none() {
+                    continue;
+                }
+                let Some((free, spot)) = place_for(world, holder, object, index, advert, place)
+                else {
+                    continue;
+                };
+                for (need, _) in advert.satisfies() {
+                    if !urgencies.iter().any(|(held, _)| held == need) {
+                        let urgency = level_of(sim, stats, need, Some(at))
+                            .zip(urgency_of(world, need))
+                            .map(|(level, curve)| {
+                                f64::from(curve.at(level as f32)).clamp(0.0, 1.0)
+                            });
+                        urgencies.push((need.to_owned(), urgency));
+                    }
+                }
+                let space = space_at(world, spot);
+                let candidate = OwnedCandidate {
+                    choice: Choice::advert(object, index),
+                    spot,
+                    free,
+                    holder: slot as u32,
+                    advert: self.advert_index(object, index, advert),
+                    object_tags: self.tags_index(world, object),
+                    space,
+                    space_tags: space.and_then(|space| self.tags_index(world, space)),
+                };
+                self.candidates.push(candidate);
+            }
+        }
+        let block = mind
+            .schedule
+            .as_deref()
+            .and_then(|schedule| block_at(world, schedule, at))
+            .map(|block| (block.activity().to_owned(), block.factor()));
+        self.holders.push(OwnedHolder {
+            entity: holder,
+            entry: owned,
+            stats: stats.cloned(),
+            tags: world.get::<Tags>(holder).cloned(),
+            block,
+            urgencies,
+        });
+        self.ranges.push(start..self.candidates.len());
+        Some(slot)
+    }
+
+    /// Candidate `at`, scored `score`, read again against the World now
+    /// (§2.10): an earlier commit at its decision time reserved a place on
+    /// its object or drew its stock, or its object committed. The same
+    /// score while its place is as free and its spot the same, else scored
+    /// again here; none when it is a candidate no more.
+    pub(crate) fn rescore(&mut self, world: &World, at: usize, score: Option<f64>) -> Option<f64> {
+        let candidate = self.candidates[at];
+        let holder = &self.holders[candidate.holder as usize];
+        let entity = holder.entity;
+        let lists_available = self.entries[holder.entry].lists_available;
+        let (object, index) = (candidate.choice.object, candidate.choice.advert);
+        let advert = world
+            .get::<SmartObject>(object)?
+            .adverts()
+            .get(usize::from(index))?;
+        let reservations = world.get_resource::<Reservations>();
+        let held = reservations.and_then(|reservations| reservations.of(entity).copied());
+        let place = (reservations, held, lists_available);
+        let (free, spot) = place_for(world, entity, object, index, advert, place)?;
+        if free == candidate.free && spot == candidate.spot {
+            return score;
+        }
+        let space = space_at(world, spot);
+        let space_tags = if space == candidate.space {
+            candidate.space_tags
+        } else {
+            space.and_then(|space| self.tags_index(world, space))
+        };
+        self.candidates[at] = OwnedCandidate {
+            spot,
+            free,
+            space,
+            space_tags,
+            ..candidate
+        };
+        score_owned(self, at)
+    }
+
+    /// The place of the entry of mind `mind`, gathered at its first holder.
+    fn entry_index(
+        &mut self,
+        world: &World,
+        data: &DataRegistry,
+        mind: &str,
+        entry: &MindEntry,
+    ) -> usize {
+        if let Some(at) = self.entries.iter().position(|owned| owned.mind == mind) {
+            return at;
+        }
+        let considerations = entry
+            .considerations
+            .iter()
+            .map(|consideration| {
+                let curve = consideration
+                    .curve
+                    .as_ref()
+                    .and_then(|curve| curve.resolve(data))
+                    .cloned();
+                (
+                    consideration.input.clone(),
+                    curve,
+                    consideration.with.clone(),
+                )
+            })
+            .collect();
+        self.entries.push(OwnedEntry {
+            mind: mind.to_owned(),
+            considerations,
+            order: entry.order.clone(),
+            weight: (StatId::of(&entry.weight), bounds_of(world, &entry.weight)),
+            satisfaction: entry
+                .satisfaction
+                .as_deref()
+                .map(|stat| (StatId::of(stat), bounds_of(world, stat))),
+            lists_available: lists_available(entry),
+        });
+        self.entries.len() - 1
+    }
+
+    /// The place of `object`'s advert `advert`, at `index`.
+    fn advert_index(&mut self, object: Entity, index: u16, advert: &Advert) -> u32 {
+        let adverts = &mut self.adverts;
+        *self.advert_at.entry((object, index)).or_insert_with(|| {
+            adverts.push(OwnedAdvert {
+                tags: advert.tags().to_vec(),
+                satisfies: advert
+                    .satisfies()
+                    .map(|(need, amount)| (need.to_owned(), amount))
+                    .collect(),
+            });
+            (adverts.len() - 1) as u32
+        })
+    }
+
+    /// The place of `entity`'s tags; none without them.
+    fn tags_index(&mut self, world: &World, entity: Entity) -> Option<u32> {
+        let tags = &mut self.tags;
+        *self.tags_at.entry(entity).or_insert_with(|| {
+            let held = world.get::<Tags>(entity)?;
+            tags.push(held.clone());
+            Some((tags.len() - 1) as u32)
+        })
+    }
+}
+
+/// Scores candidate `at` of `input` as abstract mode reads it (Q17):
+/// `available`, `schedule`, `stat` and `benefit` read, every other input
+/// 1, so a choice reads no position or other character; its weight times
+/// its product, `None` when no consideration applies to it.
+fn score_owned(input: &OwnedChoices, at: usize) -> Option<f64> {
+    let candidate = &input.candidates[at];
+    let holder = &input.holders[candidate.holder as usize];
+    let entry = &input.entries[holder.entry];
+    let advert = &input.adverts[candidate.advert as usize];
+    let object_tags = candidate.object_tags.map(|i| &input.tags[i as usize]);
+    let space_tags = candidate.space_tags.map(|i| &input.tags[i as usize]);
+    let sets = (advert, object_tags, space_tags);
+    let scored = scored_with(
+        entry.considerations.len(),
+        &entry.order,
+        |i| {
+            passes(
+                entry.considerations[i].2.as_ref(),
+                &advert.tags,
+                object_tags,
+            )
+        },
+        |i| {
+            let (read, curve, _) = &entry.considerations[i];
+            let raw = match read {
+                Input::Available => f64::from(u8::from(candidate.free)),
+                Input::Schedule => {
+                    let block = holder.block.as_ref();
+                    schedule_read(block.map(|(a, f)| (a.as_str(), *f)), &advert.tags)
+                }
+                Input::Stat(stat) => holder
+                    .stats
+                    .as_ref()
+                    .and_then(|stats| stats.get(stat))
+                    .map_or(0.0, f64::from),
+                Input::Benefit => owned_benefit(holder, entry, sets),
+                _ => return (1.0, 1.0),
+            };
+            (raw, through(curve.as_ref(), raw))
+        },
+    )?;
+    let weight = if scored.product > 0.0 {
+        owned_weight(holder, entry, sets)
+    } else {
+        0.0
+    };
+    Some(weight * scored.product)
+}
+
+/// A candidate's advert and its object's and space's tags, as the owned
+/// score reads them.
+type OwnedSets<'a> = (&'a OwnedAdvert, Option<&'a Tags>, Option<&'a Tags>);
+
+/// [`Scorer::benefit`] of the owned input.
+fn owned_benefit(holder: &OwnedHolder, entry: &OwnedEntry, sets: OwnedSets<'_>) -> f64 {
+    let mut sum = 0.0;
+    for (need, amount) in &sets.0.satisfies {
+        let Some(urgency) = holder
+            .urgencies
+            .iter()
+            .find(|(held, _)| held == need)
+            .and_then(|&(_, urgency)| urgency)
+        else {
+            continue;
+        };
+        sum += f64::from(*amount) * urgency * owned_satisfaction(holder, entry, sets, need);
+    }
+    sum.min(1.0)
+}
+
+/// [`Scorer::satisfaction`] of the owned input.
+fn owned_satisfaction(
+    holder: &OwnedHolder,
+    entry: &OwnedEntry,
+    (advert, object_tags, space_tags): OwnedSets<'_>,
+    need: &str,
+) -> f64 {
+    let (Some((id, declared)), Some(stats)) = (entry.satisfaction, holder.stats.as_ref()) else {
+        return 1.0;
+    };
+    if stats.base_id(id).is_none() && !stats.has_lines_id(id) {
+        return 1.0;
+    }
+    let (min, max) = stats
+        .bounds_id(id)
+        .or(declared)
+        .unwrap_or((f32::NEG_INFINITY, f32::INFINITY));
+    with_need_tag(need, |tag| {
+        let (context, sets) = context_of(&advert.tags, object_tags, space_tags, Some(tag));
+        let read = Read::new(&context[..sets]).holder(holder.tags.as_ref());
+        f64::from(stats.sums_id_or(id, &read, 1.0).value(min, max)).max(0.0)
+    })
+}
+
+/// [`Scorer::weight`] of the owned input.
+fn owned_weight(
+    holder: &OwnedHolder,
+    entry: &OwnedEntry,
+    (advert, object_tags, space_tags): OwnedSets<'_>,
+) -> f64 {
+    let Some(stats) = holder.stats.as_ref() else {
+        return 1.0;
+    };
+    let (id, declared) = entry.weight;
+    let (min, max) = stats
+        .bounds_id(id)
+        .or(declared)
+        .unwrap_or((f32::NEG_INFINITY, f32::INFINITY));
+    let (context, sets) = context_of(&advert.tags, object_tags, space_tags, None);
+    let read = Read::new(&context[..sets]).holder(holder.tags.as_ref());
+    f64::from(stats.sums_id_or(id, &read, 1.0).value(min, max))
+}
+
+/// Scores each candidate of `input[range]` into `out`, in index order:
+/// abstract mode's map on the system workers (§2.10).
+pub(crate) fn score_range(input: &OwnedChoices, range: Range<usize>, out: &mut Vec<Option<f64>>) {
+    out.extend(range.map(|at| score_owned(input, at)));
 }
 
 /// The holder's cover points as candidates, each an advert of the mind's
@@ -1541,6 +1953,18 @@ pub(crate) fn ranked(
         };
         (at, candidate.score + boost)
     }));
+    rank(world, key, count, out)
+}
+
+/// Orders `out`, each candidate's place and score, as [`ranked`] does:
+/// highest first, equal scores in the candidates' order, exact ties at the
+/// top by the keyed draw of `key` and `count`.
+pub(crate) fn rank(
+    world: &World,
+    key: u64,
+    count: u64,
+    out: &mut [(usize, f64)],
+) -> Option<(f64, Option<f64>)> {
     // Highest first; equal scores keep the candidates' order.
     out.sort_by(|a, b| b.1.total_cmp(&a.1));
     let best = out.first()?.1;
