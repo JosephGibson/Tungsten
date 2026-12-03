@@ -5845,6 +5845,48 @@ impl core::marker::Unpin for tungsten_kit::sim::StorytellerPlugin
 impl core::marker::UnsafeUnpin for tungsten_kit::sim::StorytellerPlugin
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::sim::StorytellerPlugin
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::sim::StorytellerPlugin
+pub struct tungsten_kit::sim::Tier
+impl tungsten_kit::sim::Tier
+pub fn tungsten_kit::sim::Tier::near(&self) -> &str
+pub fn tungsten_kit::sim::Tier::new(impl core::convert::Into<alloc::string::String>) -> Self
+impl core::clone::Clone for tungsten_kit::sim::Tier
+pub fn tungsten_kit::sim::Tier::clone(&self) -> tungsten_kit::sim::Tier
+impl core::cmp::Eq for tungsten_kit::sim::Tier
+impl core::cmp::PartialEq for tungsten_kit::sim::Tier
+pub fn tungsten_kit::sim::Tier::eq(&self, &tungsten_kit::sim::Tier) -> bool
+impl core::fmt::Debug for tungsten_kit::sim::Tier
+pub fn tungsten_kit::sim::Tier::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tungsten_kit::sim::Tier
+impl serde_core::ser::Serialize for tungsten_kit::sim::Tier
+pub fn tungsten_kit::sim::Tier::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl tungsten_core::inspect::Inspectable for tungsten_kit::sim::Tier
+pub fn tungsten_kit::sim::Tier::inspect_rows(&self) -> alloc::vec::Vec<(&'static str, alloc::string::String)>
+impl<'de> serde_core::de::Deserialize<'de> for tungsten_kit::sim::Tier
+pub fn tungsten_kit::sim::Tier::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
+impl core::marker::Freeze for tungsten_kit::sim::Tier
+impl core::marker::Send for tungsten_kit::sim::Tier
+impl core::marker::Sync for tungsten_kit::sim::Tier
+impl core::marker::Unpin for tungsten_kit::sim::Tier
+impl core::marker::UnsafeUnpin for tungsten_kit::sim::Tier
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::sim::Tier
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::sim::Tier
+pub struct tungsten_kit::sim::TiersPlugin
+impl core::clone::Clone for tungsten_kit::sim::TiersPlugin
+pub fn tungsten_kit::sim::TiersPlugin::clone(&self) -> tungsten_kit::sim::TiersPlugin
+impl core::default::Default for tungsten_kit::sim::TiersPlugin
+pub fn tungsten_kit::sim::TiersPlugin::default() -> tungsten_kit::sim::TiersPlugin
+impl core::fmt::Debug for tungsten_kit::sim::TiersPlugin
+pub fn tungsten_kit::sim::TiersPlugin::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for tungsten_kit::sim::TiersPlugin
+impl tungsten_core::schedule::Plugin for tungsten_kit::sim::TiersPlugin
+pub fn tungsten_kit::sim::TiersPlugin::build(&self, &mut tungsten_core::schedule::Schedule, &mut tungsten_core::ecs::world::World)
+impl core::marker::Freeze for tungsten_kit::sim::TiersPlugin
+impl core::marker::Send for tungsten_kit::sim::TiersPlugin
+impl core::marker::Sync for tungsten_kit::sim::TiersPlugin
+impl core::marker::Unpin for tungsten_kit::sim::TiersPlugin
+impl core::marker::UnsafeUnpin for tungsten_kit::sim::TiersPlugin
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::sim::TiersPlugin
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::sim::TiersPlugin
 #[non_exhaustive] pub struct tungsten_kit::sim::WatchedHolder
 pub tungsten_kit::sim::WatchedHolder::entity: tungsten_core::ecs::entity::Entity
 pub tungsten_kit::sim::WatchedHolder::events: alloc::vec::Vec<tungsten_kit::sim::SkipEvent>
@@ -5892,6 +5934,7 @@ pub const tungsten_kit::sim::SIM_CLOCK: &str
 pub const tungsten_kit::sim::SIM_PASS: &str
 pub const tungsten_kit::sim::SPACE_MEMBERSHIP: &str
 pub const tungsten_kit::sim::STORYTELLER: &str
+pub const tungsten_kit::sim::TIERS: &str
 pub fn tungsten_kit::sim::add_delta(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, &str, f64) -> bool
 pub fn tungsten_kit::sim::belongs(&tungsten_core::ecs::world::World, &str, u64) -> core::option::Option<tungsten_kit::sim::Belongs>
 pub fn tungsten_kit::sim::block_at<'w>(&'w tungsten_core::ecs::world::World, &str, u64) -> core::option::Option<&'w tungsten_kit::sim::ScheduleBlock>

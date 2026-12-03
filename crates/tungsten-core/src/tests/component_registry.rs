@@ -288,6 +288,40 @@ fn prepare_leaves_the_buffer_and_insert_pending_queues_one_bundle() {
 }
 
 #[test]
+fn insert_live_queues_one_bundle_on_a_standing_entity() {
+    let mut world = World::new();
+    world.register_component_with("pair", |def: Health, _: &SpawnContext<'_>| (def, Player));
+    let standing = world.spawn_with((
+        Health { max: 1 },
+        Spawned {
+            at: Vec2::ONE,
+            bonus: 3,
+        },
+    ));
+    let at = SpawnContext::new(&world, Transform::default());
+    let prepared = world
+        .resource::<ComponentRegistry>()
+        .prepare("pair", &json!({ "max": 9 }), &at)
+        .unwrap();
+    let mut buffer = CommandBuffer::new();
+    prepared.insert_live(&mut buffer, standing);
+    assert_eq!(buffer.len(), 2, "one insert per component, no spawn");
+
+    world.flush(buffer);
+    assert_eq!(world.get::<Health>(standing), Some(&Health { max: 9 }));
+    assert!(world.has::<Player>(standing));
+    assert_eq!(
+        world.get::<Spawned>(standing),
+        Some(&Spawned {
+            at: Vec2::ONE,
+            bonus: 3
+        }),
+        "what it held besides is kept"
+    );
+    assert_eq!(world.query::<&Health>().count(), 1, "no entity spawned");
+}
+
+#[test]
 fn prepare_fails_as_check_does() {
     let mut registry = ComponentRegistry::new();
     registry.register::<Health>("health");

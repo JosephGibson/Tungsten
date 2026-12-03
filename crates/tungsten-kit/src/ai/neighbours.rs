@@ -5,6 +5,8 @@
 //! build, and which `steer`'s patterns read (§2.5); minds' partner searches
 //! read it for the smart objects on members (redo 8.14's second plan).
 
+use std::cmp::Ordering;
+
 use glam::Vec2;
 use tungsten_core::physics::{Collider, Velocity};
 use tungsten_core::save;
@@ -22,6 +24,7 @@ use crate::foundation::saved::order_of;
 use crate::motion::area::unshaken_view;
 use crate::motion::drive::centre_of;
 use crate::motion::top_down::TopDownMover;
+use crate::sim::tiers::Tier;
 
 /// The index's system, in the tick phase before [`PERCEIVE`].
 pub const NEIGHBOURS: &str = "neighbours";
@@ -211,6 +214,52 @@ impl Neighbours {
         )
     }
 
+    /// Visits each member the last build banded otherwise than the build
+    /// before, or that the build before did not take, with its band, and
+    /// each the build before took that the last did not, with near, as
+    /// [`band_of`](Self::band_of) reads a non-member, by index: what a
+    /// tier's swap reads (redo 8.9's second part, §2.11).
+    pub(crate) fn band_changes(&self, mut visit: impl FnMut(Entity, AiBand)) {
+        // Both lists by index: one merge.
+        let (mut now, mut was) = (0, 0);
+        loop {
+            match (self.bands.get(now), self.last_bands.get(was)) {
+                (Some(&(entity, band)), Some(&(last, last_band))) => {
+                    match entity.id().cmp(&last.id()) {
+                        Ordering::Less => {
+                            visit(entity, band);
+                            now += 1;
+                        }
+                        Ordering::Greater => {
+                            visit(last, AiBand::Near);
+                            was += 1;
+                        }
+                        Ordering::Equal => {
+                            if entity != last {
+                                // The index's entity went, another took it.
+                                visit(last, AiBand::Near);
+                                visit(entity, band);
+                            } else if band != last_band {
+                                visit(entity, band);
+                            }
+                            now += 1;
+                            was += 1;
+                        }
+                    }
+                }
+                (Some(&(entity, band)), None) => {
+                    visit(entity, band);
+                    now += 1;
+                }
+                (None, Some(&(last, _))) => {
+                    visit(last, AiBand::Near);
+                    was += 1;
+                }
+                (None, None) => return,
+            }
+        }
+    }
+
     /// `entity`'s band at the last build: near for a non-member.
     pub(crate) fn band_of(&self, entity: Entity) -> AiBand {
         match self
@@ -361,7 +410,7 @@ pub fn neighbours_within(world: &World, point: Vec2, radius: f32, out: &mut Vec<
 
 /// How far `point` lies outside the box `view` (its least and greatest
 /// corners): 0 inside it.
-fn outside(point: Vec2, (least, most): (Vec2, Vec2)) -> f32 {
+pub(crate) fn outside(point: Vec2, (least, most): (Vec2, Vec2)) -> f32 {
     let x = (least.x - point.x).max(point.x - most.x).max(0.0);
     let y = (least.y - point.y).max(point.y - most.y).max(0.0);
     Vec2::new(x, y).length()
@@ -408,14 +457,16 @@ pub(crate) fn ensure_crowd(schedule: &mut Schedule, world: &mut World) {
 
 /// Whether anything reads the index this step: a perceiver, a pattern
 /// holder, an influence layer, [`AiDetail`] with a mover or a mind to
-/// band, a smart object on a member for minds' partner searches, or a
-/// threat table with `near` on.
+/// band, a tier, whose swaps follow the bands (so one far comes back
+/// once `AiDetail` goes), a smart object on a member for minds' partner
+/// searches, or a threat table with `near` on.
 fn read(world: &World) -> bool {
     world.has_any::<Perception>()
         || world.has_any::<Pattern>()
         || has_layers(world)
         || (world.has_resource::<AiDetail>()
             && (world.has_any::<TopDownMover>() || world.has_any::<Mind>()))
+        || world.has_any::<Tier>()
         || world
             .get_resource::<Neighbours>()
             .is_some_and(|index| index.adverts || index.threats)

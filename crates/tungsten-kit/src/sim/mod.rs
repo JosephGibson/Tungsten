@@ -35,6 +35,7 @@ pub(crate) mod residents;
 pub(crate) mod skip;
 pub(crate) mod spaces;
 pub(crate) mod storyteller;
+pub(crate) mod tiers;
 pub(crate) mod weather;
 
 pub use crate::foundation::spans::SimState;
@@ -60,6 +61,7 @@ pub use spaces::{
 pub use storyteller::{
     Firing, STORYTELLER, Storyteller, StorytellerEntry, StorytellerPlugin, start_storyteller,
 };
+pub use tiers::{TIERS, Tier, TiersPlugin};
 pub use weather::Weather;
 
 /// The scene component a holder carries, and its save's name.
@@ -107,8 +109,8 @@ pub struct SimPlugins;
 impl SimPlugins {
     /// The sim's plugins, in order: [`SimPlugin`], [`BodyPlugin`],
     /// [`SpacesPlugin`], [`ResidentsPlugin`], [`HaulingPlugin`],
-    /// [`ConstructionPlugin`], [`StorytellerPlugin`] and
-    /// [`PopulationPlugin`].
+    /// [`ConstructionPlugin`], [`StorytellerPlugin`], [`PopulationPlugin`]
+    /// and [`TiersPlugin`].
     #[must_use]
     pub fn set() -> PluginSet {
         PluginSet::new()
@@ -120,6 +122,7 @@ impl SimPlugins {
             .with(ConstructionPlugin)
             .with(StorytellerPlugin)
             .with(PopulationPlugin)
+            .with(TiersPlugin)
     }
 }
 

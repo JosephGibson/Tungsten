@@ -1,0 +1,25 @@
+{
+  "components": {
+    "rigid_body": {
+      "kind": "kinematic",
+      "shape": {
+        "kind": "aabb",
+        "half_extents": [
+          6,
+          6
+        ]
+      }
+    },
+    "perception": {
+      "sight": {
+        "range": 160,
+        "cone": 120,
+        "see": {
+          "any": [
+            "villager"
+          ]
+        }
+      }
+    }
+  }
+}

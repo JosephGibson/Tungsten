@@ -52,6 +52,10 @@ fn rig() -> (World, Schedule) {
         ("slime", json!({ "tag": "slime" })),
         ("glow", json!({ "tag": "glow" })),
         ("bolt", json!({ "tag": "bolt" })),
+        (
+            "villager_near",
+            json!({ "components": { "rigid_body": { "kind": "kinematic", "shape": { "kind": "aabb", "half_extents": [6, 6] } } } }),
+        ),
     ] {
         prefab(&mut world, id, value);
     }

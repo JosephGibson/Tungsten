@@ -46,7 +46,9 @@
     "hauler": { "path": "prefabs/hauler.json" },
     "log_pile": { "path": "prefabs/log_pile.json" },
     "yard": { "path": "prefabs/yard.json" },
-    "wall_plan": { "path": "prefabs/wall_plan.json" }
+    "wall_plan": { "path": "prefabs/wall_plan.json" },
+    "villager": { "path": "prefabs/villager.json" },
+    "villager_near": { "path": "prefabs/villager_near.json" }
   },
   "rooms": {
     "yard": { "path": "rooms/yard.json" },

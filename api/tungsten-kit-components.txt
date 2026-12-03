@@ -510,6 +510,10 @@ component threat_table: A holder's threats by entity: the damage each deals it, 
   field with: shape who = null — whom closeness and taunts count, by tags and the holder's stance; none set, anyone
   genres: shooter, arpg
   sample: { "near": 1, "radius": 160, "with": { "stance": "hostile" } }
+component tier: A character's near and far tiers: while the view's band holds it far (with `AiDetail`), a holder of a `top_down_mover` drops the parts its near prefab names and walks bodiless, keeping its place, motion and sprite; near again they return where it stands. At most 32 swap each way a step, the nearest promoted and the farthest demoted first.
+  field near: prefab ID — the prefab of its parts while near: its `rigid_body` and, if it has them, its `perception` and `interactor`; one naming none of them or any other component, its bases' included, is refused
+  genres: rpg, sim
+  sample: { "near": "villager_near" }
 component top_down_mover: A top-down character: it moves at its speed in its intent's direction, sliding along walls on a kinematic body, or freely without one.
   field speed: f32 (> 0) — world pixels per second at full tilt
   field acceleration: f32 (> 0) = null — world pixels per second squared toward full tilt while moving; null reaches it at once

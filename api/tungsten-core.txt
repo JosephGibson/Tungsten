@@ -7515,6 +7515,7 @@ impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::component_regist
 impl core::panic::unwind_safe::UnwindSafe for tungsten_core::component_registry::MissingAsset
 pub struct tungsten_core::component_registry::PreparedComponent
 impl tungsten_core::component_registry::PreparedComponent
+pub fn tungsten_core::component_registry::PreparedComponent::insert_live(self, &mut tungsten_core::CommandBuffer, tungsten_core::Entity)
 pub fn tungsten_core::component_registry::PreparedComponent::insert_pending(self, &mut tungsten_core::CommandBuffer, tungsten_core::PendingEntity)
 impl core::fmt::Debug for tungsten_core::component_registry::PreparedComponent
 pub fn tungsten_core::component_registry::PreparedComponent::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
@@ -24004,6 +24005,7 @@ impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::assets::prefab::
 impl core::panic::unwind_safe::UnwindSafe for tungsten_core::assets::prefab::PrefabRegistry
 pub struct tungsten_core::PreparedComponent
 impl tungsten_core::component_registry::PreparedComponent
+pub fn tungsten_core::component_registry::PreparedComponent::insert_live(self, &mut tungsten_core::CommandBuffer, tungsten_core::Entity)
 pub fn tungsten_core::component_registry::PreparedComponent::insert_pending(self, &mut tungsten_core::CommandBuffer, tungsten_core::PendingEntity)
 impl core::fmt::Debug for tungsten_core::component_registry::PreparedComponent
 pub fn tungsten_core::component_registry::PreparedComponent::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result

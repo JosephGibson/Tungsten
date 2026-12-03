@@ -433,9 +433,12 @@ impl PreparedComponent {
         (self.insert)(buffer, Target::Pending(pending));
     }
 
-    /// Queues the built bundle on the live `entity`, one `insert_bundle`: a
-    /// prefab spawned at once records its run on a fresh entity.
-    pub(crate) fn insert_live(self, buffer: &mut CommandBuffer, entity: Entity) {
+    /// Queues the built bundle on the live `entity` with one
+    /// `insert_bundle` (an insert a component, one archetype move at the
+    /// flush), replacing what it already holds of the bundle's types: a prefab
+    /// spawned at once records its run on a fresh entity, and a game adds a
+    /// prefab's parts to one that stands.
+    pub fn insert_live(self, buffer: &mut CommandBuffer, entity: Entity) {
         (self.insert)(buffer, Target::Live(entity));
     }
 }

@@ -207,6 +207,12 @@
     "townsman": {
       "path": "prefabs/townsman.json"
     },
+    "crowd_townsman": {
+      "path": "prefabs/crowd_townsman.json"
+    },
+    "townsman_near": {
+      "path": "prefabs/townsman_near.json"
+    },
     "ward_gate": {
       "path": "prefabs/ward_gate.json"
     },

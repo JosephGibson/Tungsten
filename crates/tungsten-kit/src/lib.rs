@@ -358,7 +358,9 @@
 //!   [`sim::Storyteller`] ([`sim::start_storyteller`]) pacing world cues by
 //!   wealth and time; a [`sim::Population`] of an area's members, made by
 //!   the `populations` kind at its first load and kept as rows while it is
-//!   unloaded. [`StatId`] reads a stat by its
+//!   unloaded; [`sim::Tier`]s, whose far characters drop their bodies,
+//!   sensors and interactors and walk bodiless, 32 a step each way by
+//!   [`AiDetail`]'s bands. [`StatId`] reads a stat by its
 //!   name's hash. The umbrella's `tungsten::sim::skip` refuses while a
 //!   screen change waits.
 //! - **Present.** [`AnimationPlugin`]: an animated sprite, whose

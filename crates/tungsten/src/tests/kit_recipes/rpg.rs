@@ -27,7 +27,9 @@
 //! played through and skipped on Cancel to the same end. 8.14's second
 //! plan: gossips who find each other on the neighbour index and meet.
 //! 8.9's second part: a pilgrim's ration goes stale on a week's road; a
-//! warden, a simulated resident, caught up at the quay's return.
+//! warden, a simulated resident, caught up at the quay's return; a crowd's
+//! townsmen, far, drop their bodies and sensors 32 a step and take them
+//! back as the view crosses them.
 
 use glam::Vec2;
 use tungsten_core::RigidBody;
@@ -2854,5 +2856,64 @@ fn a_warden_catches_up_on_return() {
         );
         let tags = harness.world().get::<Tags>(back).unwrap();
         assert!(tags.has("need.hungry"), "dt {dt}");
+    }
+}
+
+/// Near and far tiers (redo 8.9's second part, §2.11): with the AI's level
+/// of detail on, eighty townsmen of a crowd, four rows of twenty 8 px
+/// apart, the n-th column 400 + 8n px past the view's right edge, drop
+/// their bodies and sensors 32 a fixed step, the farthest first; the view
+/// moved to end where the crowd begins, they take them back 32 a step, the
+/// nearest first.
+#[test]
+fn the_crowd_swaps_thirty_two_a_step() {
+    use crate::kit::{AiDetail, Perception};
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        harness.world_mut().insert_resource(AiDetail::new());
+        // No rig holds the view: the recipe moves it.
+        harness.world_mut().remove_resource::<CameraController>();
+        let crowd: Vec<(usize, Entity)> = (0..80)
+            .map(|n| {
+                let (col, row) = (n % 20, n / 20);
+                let at = [1680.0 + 8.0 * col as f32, 100.0 + 24.0 * row as f32];
+                (col, spawn(&mut harness, "crowd_townsman", at))
+            })
+            .collect();
+        // The columns of the whole townsmen and of the bare ones.
+        let split = |harness: &Harness| -> (Vec<usize>, Vec<usize>) {
+            let world = harness.world();
+            let (whole, bare): (Vec<_>, Vec<_>) = crowd.iter().partition(|&&(_, townsman)| {
+                world.has::<RigidBody>(townsman) && world.has::<Perception>(townsman)
+            });
+            let cols = |list: Vec<&(usize, Entity)>| -> Vec<usize> {
+                list.iter().map(|&&(col, _)| col).collect()
+            };
+            (cols(whole), cols(bare))
+        };
+        let steps_a_frame = (dt * 60.0).round() as usize;
+        let mut steps = 0;
+        while steps < 3 {
+            harness.step(1);
+            steps += steps_a_frame;
+            let (whole, bare) = split(&harness);
+            assert_eq!(bare.len(), (32 * steps).min(80), "dt {dt}: 32 a step");
+            assert!(
+                whole.iter().max() < bare.iter().min() || whole.is_empty(),
+                "dt {dt}: the farthest first"
+            );
+        }
+        harness.world_mut().resource_mut::<CameraState>().position = Vec2::new(400.0, 0.0);
+        let mut steps = 0;
+        while steps < 3 {
+            harness.step(1);
+            steps += steps_a_frame;
+            let (whole, bare) = split(&harness);
+            assert_eq!(whole.len(), (32 * steps).min(80), "dt {dt}: 32 a step");
+            assert!(
+                whole.iter().max() < bare.iter().min() || bare.is_empty(),
+                "dt {dt}: the nearest first"
+            );
+        }
     }
 }

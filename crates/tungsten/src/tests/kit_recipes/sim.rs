@@ -12,7 +12,9 @@
 //! storyteller (§2.7): 60 world days replay their log from the seed across
 //! a save at day 30. Population rows (§2.8): a hamlet's colonists leave
 //! with the green as rows and come back with their state. Abstract mode
-//! (§2.9): a night skip sleeps two colonists on the cots.
+//! (§2.9): a night skip sleeps two colonists on the cots. Near and far
+//! tiers (§2.11): a villager far from the view walks bodiless, and its body
+//! returns at the edge.
 
 use glam::Vec2;
 use tungsten_core::physics::Position;
@@ -723,5 +725,48 @@ fn a_night_skip_sleeps_the_colony() {
             assert!(!has_tag(&harness, colonist, "status.sleeping"), "dt {dt}");
             assert_eq!(place(&harness, colonist), None, "dt {dt}: released");
         }
+    }
+}
+
+/// Near and far tiers (§2.11): with the AI's level of detail on, a villager
+/// 400 px past the view's right edge loses its body, walks bodiless toward
+/// its goal in the view, and takes its body back where it stands once
+/// within near's 160 px of the edge.
+#[test]
+fn a_far_villager_walks_bodiless() {
+    use crate::kit::AiDetail;
+    use tungsten_core::physics::RigidBody;
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        harness.world_mut().insert_resource(AiDetail::new());
+        let villager = spawn(&mut harness, "villager", [1680.0, 300.0]);
+        let bodied = |harness: &Harness| harness.world().has::<RigidBody>(villager);
+        harness.step(1);
+        assert!(!bodied(&harness), "dt {dt}: far, bodiless");
+        let mut last = body_at(&harness, villager);
+        let mut back = None;
+        for _ in 0..frames_for(4.0, dt) {
+            harness.step(1);
+            let now = body_at(&harness, villager);
+            if bodied(&harness) {
+                back = Some(now);
+                break;
+            }
+            assert!(now.x < last.x, "dt {dt}: it walks, {now} after {last}");
+            last = now;
+        }
+        let back = back.unwrap_or_else(|| panic!("dt {dt}: its body never came back"));
+        let frame = 120.0 * dt;
+        assert!(
+            back.x <= 1440.0 && back.x > 1440.0 - 3.0 * frame,
+            "dt {dt}: at the edge, {back}"
+        );
+        assert!(
+            back.distance(last) <= frame + 1e-3,
+            "dt {dt}: where it stood, {back} after {last}"
+        );
+        harness.step(1);
+        assert!(bodied(&harness), "dt {dt}: near, it walks on bodied");
+        assert!(body_at(&harness, villager).x < back.x, "dt {dt}");
     }
 }
