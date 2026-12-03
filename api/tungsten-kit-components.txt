@@ -1689,6 +1689,8 @@ shape skill_bases: A skill sheet's own values.
   field crit_chance: f32 (>= 0, <= 1) = null — the chance its hits crit, before lines
   field cost: f32 (>= 0) = null — replaces the ability's cost amount, its stat the ability's
   field cooldown: f32 (>= 0) = null — replaces the ability's cooldown, in seconds
+  field use_time: f32 (> 0) = null — seconds a use takes before `use_speed`: its wind-up, then its payloads, then its recovery, nothing else of its user firing meanwhile; null fires at once as before
+  field windup: f32 (>= 0, <= 1) = null — the share of `use_time` before the payloads, the rest the recovery after them; null is 0, and it needs `use_time`
   sample: {}
 shape skill_line: A line a skill reads: a stat's modifier, flat damage of a type, or penetration for a type's parts, with its filters.
   field stat: text = null — the stat its `modifier` changes; beside `modifier` alone

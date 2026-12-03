@@ -3951,3 +3951,230 @@ fn a_centred_spawn_and_a_place_keep_a_scaled_hitbox_centred() {
         );
     }
 }
+
+// Redo 8.7's first plan, Step 3: a timed use's wind-up, payloads and
+// recovery.
+
+/// A timed skill spawning a puff: §4.2's `use_time` 0.8 and `windup` 0.5,
+/// 5 mana a use and two charges refilling in 10 s.
+fn timed() -> Ability {
+    Ability::new()
+        .with_cost("mana", 5.0)
+        .with_charges(2, 10.0, false)
+        .with_payload(puff())
+        .with_skill(
+            crate::Skill::new()
+                .with_damage("damage.fire", 1.0, 1.0)
+                .with_use_time(0.8, 0.5),
+        )
+}
+
+/// A holder of `abilities` with 100 mana and the wand's 11 % use speed:
+/// §9.1's 0.8 / 1.11 s, 0.360 each side of the payload, so the payload
+/// leaves at the 22nd step of 1/60 and the holder is free at the 44th.
+fn quickened(world: &mut World, abilities: Abilities) -> Entity {
+    let mut stats = Stats::new().with("mana", 100.0);
+    stats.add_line(
+        "use_speed",
+        "item:quickened",
+        crate::Line::new(Modifier::Pct(0.11)),
+    );
+    at(world, 0.0, 0.0, (abilities, stats))
+}
+
+fn busy(world: &World, entity: Entity) -> bool {
+    world.get::<Abilities>(entity).unwrap().busy()
+}
+
+/// Each puff's delivery, by entity: whether it is marked repeated.
+fn repeated(world: &World) -> Vec<bool> {
+    tagged(world, "puff")
+        .iter()
+        .map(|&puff| {
+            world
+                .get::<crate::Delivery>(puff)
+                .unwrap()
+                .state()
+                .has("delivery.repeated")
+        })
+        .collect()
+}
+
+#[test]
+fn a_wind_up_releases_its_payload_at_its_end() {
+    let (mut world, mut schedule) = rig();
+    let ability = timed().with_cooldown(2.0);
+    let user = quickened(&mut world, Abilities::new().with(DataRef::inline(ability)));
+    assert_eq!(use_ability(&mut world, user, "#0"), Used::Used);
+    // At the use: the cost, the cooldown, a charge and the event; no
+    // payload yet.
+    assert_eq!(mana(&world, user), Some(95.0));
+    let abilities = world.get::<Abilities>(user).unwrap();
+    assert_eq!(
+        (abilities.cooldown_left("#0"), abilities.charges("#0")),
+        (Some(2.0), Some(1))
+    );
+    assert_eq!(uses(&world).len(), 1);
+    assert!(busy(&world, user));
+    steps(&mut world, &mut schedule, 21);
+    assert!(tagged(&world, "puff").is_empty(), "winding up at 0.350 s");
+    steps(&mut world, &mut schedule, 1);
+    assert_eq!(
+        repeated(&world),
+        [false],
+        "released at 0.367 s, not repeated"
+    );
+    assert_eq!(
+        world.get::<Abilities>(user).unwrap().charges("#0"),
+        Some(1),
+        "no charge at the release"
+    );
+    assert!(uses(&world).is_empty(), "no second event");
+    assert!(busy(&world, user), "recovering");
+    steps(&mut world, &mut schedule, 21);
+    assert!(busy(&world, user), "recovering at 0.717 s");
+    steps(&mut world, &mut schedule, 1);
+    assert!(!busy(&world, user), "free at 0.733 s, past 0.721");
+    assert_eq!(tagged(&world, "puff").len(), 1);
+    assert_eq!(mana(&world, user), Some(95.0));
+    // Its target gone at the release: the run is skipped, its cost stays
+    // spent, and the recovery still follows.
+    let (mut world, mut schedule) = rig();
+    let aimed = timed().with_target(AbilityTarget::Nearest {
+        filter: TagFilter::new().all(["team.enemy"]),
+        range: None,
+    });
+    let user = quickened(&mut world, Abilities::new().with(DataRef::inline(aimed)));
+    let foe = at(&mut world, 50.0, 0.0, (Tags::new(["team.enemy"]),));
+    assert_eq!(use_ability(&mut world, user, "#0"), Used::Used);
+    steps(&mut world, &mut schedule, 10);
+    world.despawn(foe);
+    steps(&mut world, &mut schedule, 12);
+    assert!(tagged(&world, "puff").is_empty());
+    assert!(skipped(&world, user).contains(&("burst", "its target is gone")));
+    assert_eq!(mana(&world, user), Some(95.0));
+    assert!(busy(&world, user), "recovering at 0.367 s");
+    steps(&mut world, &mut schedule, 22);
+    assert!(!busy(&world, user), "free at 0.733 s");
+}
+
+#[test]
+fn a_busy_holder_refuses_its_other_entries_until_its_recovery_ends() {
+    let (mut world, mut schedule) = rig();
+    let jab = Ability::new().with_payload(puff());
+    let user = quickened(
+        &mut world,
+        Abilities::new()
+            .with(DataRef::inline(timed()))
+            .with(DataRef::inline(jab)),
+    );
+    assert_eq!(use_ability(&mut world, user, "#0"), Used::Used);
+    for step in 0..44 {
+        let abilities = world.get::<Abilities>(user).unwrap();
+        assert!(abilities.busy() && !abilities.ready("#1"), "step {step}");
+        assert_eq!(
+            use_ability(&mut world, user, "#1"),
+            Used::NotReady,
+            "step {step}"
+        );
+        steps(&mut world, &mut schedule, 1);
+    }
+    // Its refill ran meanwhile.
+    let abilities = world.get::<Abilities>(user).unwrap();
+    assert!(!abilities.busy() && abilities.ready("#1"));
+    assert!(abilities.refill_left("#0").is_some_and(|left| left < 9.5));
+    assert_eq!(use_ability(&mut world, user, "#1"), Used::Used);
+}
+
+#[test]
+fn a_use_without_use_time_fires_at_once() {
+    let (mut world, _) = rig();
+    let plain = Ability::new()
+        .with_payload(puff())
+        .with_skill(crate::Skill::new().with_damage("damage.fire", 1.0, 1.0));
+    let user = quickened(&mut world, Abilities::new().with(DataRef::inline(plain)));
+    assert_eq!(use_ability(&mut world, user, "#0"), Used::Used);
+    flush(&mut world);
+    assert_eq!(repeated(&world), [false]);
+    let abilities = world.get::<Abilities>(user).unwrap();
+    assert!(!abilities.busy() && abilities.weapon_state("#0").is_none());
+}
+
+#[test]
+fn repeats_follow_the_release_marked_repeated() {
+    let (mut world, mut schedule) = rig();
+    let skill = timed().skill().unwrap().clone().with_line(SkillLine::stat(
+        Stats::REPEATS,
+        crate::Line::new(Modifier::Add(1.0)),
+    ));
+    let user = quickened(
+        &mut world,
+        Abilities::new().with(DataRef::inline(timed().with_skill(skill))),
+    );
+    assert_eq!(use_ability(&mut world, user, "#0"), Used::Used);
+    steps(&mut world, &mut schedule, 22);
+    assert_eq!(repeated(&world), [false], "the use's own run");
+    // The repeat 0.1 s on, then the recovery after it.
+    steps(&mut world, &mut schedule, 6);
+    assert_eq!(repeated(&world), [false, true]);
+    assert!(busy(&world, user));
+    steps(&mut world, &mut schedule, 22);
+    assert!(!busy(&world, user));
+    assert_eq!(tagged(&world, "puff").len(), 2);
+}
+
+#[test]
+fn a_load_drops_a_wind_up_in_flight() {
+    let (mut world, mut schedule) = rig();
+    let user = quickened(&mut world, Abilities::new().with(DataRef::inline(timed())));
+    assert_eq!(use_ability(&mut world, user, "#0"), Used::Used);
+    steps(&mut world, &mut schedule, 5);
+    let saved = serde_json::to_value(world.get::<Abilities>(user).unwrap()).unwrap();
+    let loaded: Abilities = serde_json::from_value(saved).unwrap();
+    assert!(!loaded.busy(), "a wind-up is unsaved, like a burst");
+    world.insert(user, loaded);
+    steps(&mut world, &mut schedule, 60);
+    assert!(
+        tagged(&world, "puff").is_empty(),
+        "its payload never leaves"
+    );
+    assert_eq!(mana(&world, user), Some(95.0), "its cost stays spent");
+    assert_eq!(use_ability(&mut world, user, "#0"), Used::Used);
+}
+
+#[test]
+fn a_timed_use_waits_for_another_entrys_burst() {
+    let (mut world, mut schedule) = rig();
+    let burst = Ability::new()
+        .with_payload(puff())
+        .with_weapon(crate::Weapon::new().with_burst(3, 0.11));
+    let user = quickened(
+        &mut world,
+        Abilities::new()
+            .with(DataRef::inline(burst))
+            .with(DataRef::inline(timed())),
+    );
+    assert_eq!(use_ability(&mut world, user, "#0"), Used::Used);
+    let in_flight = |world: &World| {
+        world
+            .get::<Abilities>(user)
+            .unwrap()
+            .weapon_state("#0")
+            .is_some_and(|state| state.burst.is_some())
+    };
+    let mut steps_taken = 0;
+    while in_flight(&world) {
+        assert_eq!(
+            use_ability(&mut world, user, "#1"),
+            Used::NotReady,
+            "step {steps_taken}"
+        );
+        steps(&mut world, &mut schedule, 1);
+        steps_taken += 1;
+        assert!(steps_taken < 60);
+    }
+    assert_eq!(tagged(&world, "puff").len(), 3, "the burst's three");
+    assert_eq!(use_ability(&mut world, user, "#1"), Used::Used);
+    // And the burst's entry waits for the timed use.
+    assert_eq!(use_ability(&mut world, user, "#0"), Used::NotReady);
+}

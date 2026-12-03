@@ -2176,8 +2176,11 @@ impl Abilities {
         self.entries.iter().map(|entry| entry.name.as_str())
     }
 
-    /// Whether `name` is owned, its cooldown has passed, a charge is left
-    /// and no burst of its weapon is in flight.
+    /// Whether `name` is owned, its cooldown has passed, a charge is left,
+    /// no burst of its weapon is in flight and no timed use holds the owner
+    /// ([`busy`](Self::busy)). A timed entry also waits for another
+    /// entry's burst, which this read, without the definitions, does not
+    /// see.
     #[must_use]
     pub fn ready(&self, name: &str) -> bool {
         self.find(name).is_some_and(|entry| {
@@ -2185,6 +2188,32 @@ impl Abilities {
         }) && self
             .weapon_state(name)
             .is_none_or(|state| state.burst.is_none())
+            && !self.busy()
+    }
+
+    /// Whether a timed use holds its owner: a skill's `use_time`, through
+    /// its wind-up, its payloads and its recovery (redo 8.7). Meanwhile
+    /// every entry refuses [`Used::NotReady`], and a game's controller may
+    /// root the owner; cooldowns and refills run on.
+    #[must_use]
+    pub fn busy(&self) -> bool {
+        self.skills.as_ref().is_some_and(|skills| {
+            skills
+                .weapons
+                .iter()
+                .any(|(_, state)| state.burst.as_ref().is_some_and(|pending| pending.holds))
+        })
+    }
+
+    /// Whether an entry other than `name` has a burst in flight, which a
+    /// timed use waits for.
+    fn bursting_besides(&self, name: &str) -> bool {
+        self.skills.as_ref().is_some_and(|skills| {
+            skills
+                .weapons
+                .iter()
+                .any(|(entry, state)| entry != name && state.burst.is_some())
+        })
     }
 
     /// Seconds of cooldown left on `name`; `None` when not owned.
@@ -3842,8 +3871,16 @@ fn try_use(world: &mut World, entity: Entity, name: &str, scratch: &mut Scratch)
     let Some(ability) = definition(world, &ability_ref).cloned() else {
         return Used::NoAbility;
     };
-    // A burst in flight holds the entry as its cooldown does.
-    if cooldown_left > 0.0 || bursting {
+    // A burst in flight holds the entry as its cooldown does; a timed use
+    // holds every entry, and waits for another entry's burst (redo 8.7).
+    let timed = ability
+        .skill()
+        .is_some_and(|skill| skill.use_time().is_some());
+    if cooldown_left > 0.0
+        || bursting
+        || abilities.busy()
+        || (timed && abilities.bursting_besides(name))
+    {
         return Used::NotReady;
     }
     // A charge's payload: the level its release reached, else the level
@@ -3925,27 +3962,57 @@ fn try_use(world: &mut World, entity: Entity, name: &str, scratch: &mut Scratch)
     if let Some(left) = charges {
         spend_charge(world, entity, name, &ability, left);
     }
-    run_payloads(world, &run);
+    // A timed use's payloads wait out its wind-up.
+    let timing = sheet.as_ref().and_then(Sheet::timing);
+    let winding = timing.is_some_and(|(windup, _)| windup > 0.0);
+    if !winding {
+        run_payloads(world, &run);
+    }
     if let Some(clips) = ability.clip() {
         match world.get_mut::<CharacterAnimator>(entity) {
             Some(animator) => animator.play(clips.clone()),
             None => skip(world, entity, "clip", NO_ANIMATOR),
         }
     }
-    // A burst's later runs, or a skill's repeats, at the ability tick.
+    // A burst's later runs, or a skill's repeats, at the ability tick; a
+    // timed use's own run at its wind-up's end, and its recovery after the
+    // last.
     let (runs, interval) = Weapon::runs_of(ability.weapon(), sheet.as_ref());
-    if runs > 1
-        && let Some(state) = world
-            .get_mut::<Abilities>(entity)
-            .and_then(|abilities| abilities.weapon_state_kept(name))
-    {
-        state.burst = Some(Box::new(Pending {
+    let pending = match timing {
+        Some((windup, _)) if winding => Some(Pending {
+            left: runs,
+            next: windup,
+            interval,
+            level,
+            own: true,
+            holds: true,
+            sheet,
+        }),
+        Some((_, recovery)) => Some(Pending {
+            left: runs - 1,
+            next: if runs > 1 { interval } else { recovery },
+            interval,
+            level,
+            own: false,
+            holds: true,
+            sheet: sheet.map(Sheet::repeated),
+        }),
+        None => (runs > 1).then(|| Pending {
             left: runs - 1,
             next: interval,
             interval,
             level,
+            own: false,
+            holds: false,
             sheet: sheet.map(Sheet::repeated),
-        }));
+        }),
+    };
+    if let Some(pending) = pending
+        && let Some(state) = world
+            .get_mut::<Abilities>(entity)
+            .and_then(|abilities| abilities.weapon_state_kept(name))
+    {
+        state.burst = Some(Box::new(pending));
     }
     let other = (target != entity).then_some(target);
     if let Some(queue) = world.get_resource_mut::<EventQueue<AbilityUsed>>() {

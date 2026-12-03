@@ -474,6 +474,13 @@ fn volley_caster(dt: f32, lines: Vec<crate::kit::SkillLine>) -> (Harness, Entity
     (harness, caster)
 }
 
+/// Steps through a cast of `cinder_volley`'s wind-up: §4.2's `use_time`
+/// 0.8 and `windup` 0.5 at use speed 1, 0.4 s before its embers leave
+/// (redo 8.7).
+fn through_the_wind_up(harness: &mut Harness, dt: f32) {
+    harness.step(frames_for(0.4, dt));
+}
+
 #[test]
 fn threefold_cinder_volley_flies_three_embers_from_the_sheet() {
     use crate::kit::{Delivery, Line, LinearMotion, SkillLine, Used, use_ability};
@@ -492,6 +499,7 @@ fn threefold_cinder_volley_flies_three_embers_from_the_sheet() {
             use_ability(harness.world_mut(), caster, "cinder_volley"),
             Used::Used
         );
+        through_the_wind_up(&mut harness, dt);
         harness.step(1);
         let world = harness.world();
         let embers = tagged(&harness, "ember");
@@ -522,6 +530,7 @@ fn threefold_cinder_volley_flies_three_embers_from_the_sheet() {
         // Without the line, the volley's one.
         let (mut harness, caster) = volley_caster(dt, Vec::new());
         use_ability(harness.world_mut(), caster, "cinder_volley");
+        through_the_wind_up(&mut harness, dt);
         harness.step(1);
         assert_eq!(tagged(&harness, "ember").len(), 1, "dt {dt}");
     }
@@ -553,6 +562,7 @@ fn a_repeats_line_casts_the_volley_twice_the_second_repeated() {
             use_ability(harness.world_mut(), caster, "cinder_volley"),
             Used::Used
         );
+        through_the_wind_up(&mut harness, dt);
         harness.step(1);
         assert_eq!(tagged(&harness, "ember").len(), 1, "dt {dt}: the use's run");
         // The repeat 0.1 s on, its snapshot marked.
@@ -672,6 +682,7 @@ fn the_cinder_volley_lands_nine_hits_on_a_pack_and_twelve_with_the_band() {
                 use_ability(harness.world_mut(), caster, "cinder_volley"),
                 Used::Used
             );
+            through_the_wind_up(&mut harness, dt);
             let mut struck = Vec::new();
             for _ in 0..frames_for(1.0, dt) {
                 harness.step(1);
@@ -1164,6 +1175,7 @@ fn a_fletcher_line_flies_the_embers_at_690() {
             use_ability(harness.world_mut(), caster, "cinder_volley"),
             Used::Used
         );
+        through_the_wind_up(&mut harness, dt);
         harness.step(1);
         let [ember] = tagged(&harness, "ember")[..] else {
             panic!("dt {dt}: one ember");

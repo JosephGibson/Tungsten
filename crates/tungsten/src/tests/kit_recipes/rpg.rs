@@ -2995,3 +2995,41 @@ fn an_area_line_lengthens_the_cleave() {
         }
     }
 }
+
+/// Redo 8.7's first plan, Step 3: the retainer's heave, a timed cone of
+/// `use_time` 1 and `windup` 0.6, strikes the dummy at its wind-up's end,
+/// and the retainer is busy until its recovery ends at 1 s.
+#[test]
+fn a_heave_lands_at_its_wind_ups_end() {
+    use tungsten_core::DataRef;
+
+    use crate::kit::{Used, use_ability};
+
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let retainer = spawn(&mut harness, "retainer", [0.0, 0.0]);
+        let dummy = spawn(&mut harness, "straw_dummy", [40.0, 0.0]);
+        harness.step(1);
+        let world = harness.world_mut();
+        world
+            .get_mut::<Abilities>(retainer)
+            .unwrap()
+            .add(DataRef::by_id("heave"));
+        assert_eq!(use_ability(world, retainer, "heave"), Used::Used, "dt {dt}");
+        let read = |harness: &Harness| {
+            let world = harness.world();
+            (
+                world.get::<Health>(dummy).unwrap().current(),
+                world.get::<Abilities>(retainer).unwrap().busy(),
+            )
+        };
+        harness.step(frames_for(0.55, dt));
+        assert_eq!(read(&harness), (100.0, true), "dt {dt}: winding up");
+        harness.step(frames_for(0.1, dt));
+        assert_eq!(read(&harness), (95.0, true), "dt {dt}: landed, recovering");
+        harness.step(frames_for(0.3, dt));
+        assert_eq!(read(&harness), (95.0, true), "dt {dt}: at 0.95 s");
+        harness.step(frames_for(0.1, dt));
+        assert_eq!(read(&harness), (95.0, false), "dt {dt}: free at 1.05 s");
+    }
+}

@@ -627,6 +627,10 @@ impl<'a> StatLine<'a> {
     }
 }
 
+/// The stat a timed skill's use speed reads (redo 8.7): no well-known
+/// name, so a game declares its bounds, and a sheet holds it to 0.1–10.
+pub(crate) const USE_SPEED: &str = "use_speed";
+
 /// Whether `stat` is one a sheet spends at its use.
 pub(crate) fn spent_at_use(stat: &str) -> bool {
     [
@@ -640,6 +644,7 @@ pub(crate) fn spent_at_use(stat: &str) -> bool {
         Stats::FORK,
         Stats::AREA,
         Stats::PROJECTILE_SPEED,
+        USE_SPEED,
     ]
     .contains(&stat)
 }
@@ -911,9 +916,10 @@ impl Stats {
     /// [`COST`](Self::COST), [`COOLDOWN`](Self::COOLDOWN),
     /// [`PROJECTILE_COUNT`](Self::PROJECTILE_COUNT), [`PIERCE`](Self::PIERCE),
     /// [`REPEATS`](Self::REPEATS), [`CHAIN`](Self::CHAIN),
-    /// [`FORK`](Self::FORK), [`AREA`](Self::AREA) and
-    /// [`PROJECTILE_SPEED`](Self::PROJECTILE_SPEED) at its use, so a line on
-    /// one may not wait for the hit (`against`, or a state tag in `with`).
+    /// [`FORK`](Self::FORK), [`AREA`](Self::AREA),
+    /// [`PROJECTILE_SPEED`](Self::PROJECTILE_SPEED) and `use_speed` at its
+    /// use, so a line on one may not wait for the hit (`against`, or a state
+    /// tag in `with`).
     ///
     /// # Panics
     ///

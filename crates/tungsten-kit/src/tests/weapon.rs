@@ -652,3 +652,26 @@ fn a_restore_drops_a_burst_its_bloom_and_its_hold() {
         "the entry's saved state kept"
     );
 }
+
+// Redo 8.7's first plan, Step 3: a timed use's markers sit in `Pending`'s
+// spare bytes.
+
+#[test]
+fn pending_keeps_its_size() {
+    /// `Pending` without its two markers.
+    #[allow(dead_code, reason = "a layout to measure")]
+    struct Unmarked {
+        left: u32,
+        next: f32,
+        interval: f32,
+        level: Option<u8>,
+        sheet: Option<Sheet>,
+    }
+    assert_eq!(
+        std::mem::size_of::<Pending>(),
+        std::mem::size_of::<Unmarked>(),
+        "the markers take no room"
+    );
+    assert_eq!(std::mem::size_of::<Pending>(), 584);
+    assert_eq!(std::mem::size_of::<WeaponState>(), 24);
+}

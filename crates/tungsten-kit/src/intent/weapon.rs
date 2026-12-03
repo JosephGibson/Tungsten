@@ -343,7 +343,14 @@ pub(crate) struct Pending {
     pub(crate) interval: f32,
     /// The charge level whose payload it runs, for a charged use.
     pub(crate) level: Option<u8>,
-    /// The use's snapshot, marked `delivery.repeated`.
+    /// Whether its next run is a timed use's own, at its wind-up's end: not
+    /// repeated, no charge spent and no second [`AbilityUsed`] (redo 8.7).
+    pub(crate) own: bool,
+    /// Whether it holds its user busy, a timed use's: through its wind-up,
+    /// its runs and its recovery, `left` 0 and `next` the recovery's
+    /// seconds after the last run.
+    pub(crate) holds: bool,
+    /// The use's snapshot, marked `delivery.repeated` after its own run.
     pub(crate) sheet: Option<Sheet>,
 }
 
@@ -351,7 +358,7 @@ pub(crate) struct Pending {
 /// and direction resolved again, a charge spent when the ability has
 /// charges, its payloads carrying the use's snapshot, and an
 /// [`AbilityUsed`]; a target gone or no charge left ends the burst,
-/// traced as a skipped `burst`.
+/// traced as a skipped `burst`, a timed use's recovery still to come.
 pub(crate) fn run_burst(world: &mut World, entity: Entity, name: &str, scratch: &mut Scratch) {
     let Some(mut pending) = world
         .get_mut::<Abilities>(entity)
@@ -360,6 +367,10 @@ pub(crate) fn run_burst(world: &mut World, entity: Entity, name: &str, scratch: 
     else {
         return;
     };
+    // A timed use's recovery is over: its user is free.
+    if pending.left == 0 {
+        return;
+    }
     if !world.is_alive(entity) || world.has::<Despawning>(entity) {
         return;
     }
@@ -383,6 +394,7 @@ pub(crate) fn run_burst(world: &mut World, entity: Entity, name: &str, scratch: 
     });
     let Some((target, direction)) = resolved else {
         skip(world, entity, "burst", GONE);
+        recover(world, entity, name, pending);
         return;
     };
     let run = RunOf {
@@ -398,25 +410,41 @@ pub(crate) fn run_burst(world: &mut World, entity: Entity, name: &str, scratch: 
     // A point a use would refuse ends it, as a target gone does.
     if refuse_points(world, &run).is_some() {
         skip(world, entity, "burst", REFUSED);
+        recover(world, entity, name, pending);
         return;
     }
-    if let Some(max) = ability.charges().map(|(max, ..)| max) {
+    // A timed use's own run spent its charge at the use.
+    let own = pending.own;
+    if !own && let Some(max) = ability.charges().map(|(max, ..)| max) {
         let left = charges.unwrap_or(max);
         if left == 0 {
             skip(world, entity, "burst", EMPTY);
+            recover(world, entity, name, pending);
             return;
         }
         spend_charge(world, entity, name, &ability, left);
     }
     run_payloads(world, &run);
     pending.left -= 1;
-    pending.next += pending.interval;
-    if pending.left > 0
-        && let Some(state) = world
+    if own {
+        pending.own = false;
+        pending.sheet = pending.sheet.take().map(Sheet::repeated);
+    }
+    // Its next run at its interval; after the last, a timed use's recovery.
+    if pending.left > 0 {
+        pending.next += pending.interval;
+        if let Some(state) = world
             .get_mut::<Abilities>(entity)
             .and_then(|abilities| abilities.weapon_state_mut(name))
-    {
-        state.burst = Some(pending);
+        {
+            state.burst = Some(pending);
+        }
+    } else {
+        recover(world, entity, name, pending);
+    }
+    // The use sent its own run's event.
+    if own {
+        return;
     }
     let other = (target != entity).then_some(target);
     if let Some(queue) = world.get_resource_mut::<EventQueue<AbilityUsed>>() {
@@ -432,6 +460,30 @@ pub(crate) fn run_burst(world: &mut World, entity: Entity, name: &str, scratch: 
         other,
         amount: None,
     });
+}
+
+/// A timed use's recovery, after its last run or a run that ended it
+/// early (redo 8.7): `pending` kept with `left` 0 and `next` its recovery's
+/// seconds on, its user busy until they pass; dropped when none are left,
+/// and for a burst that holds no one.
+fn recover(world: &mut World, entity: Entity, name: &str, mut pending: Box<Pending>) {
+    if !pending.holds {
+        return;
+    }
+    let recovery = pending
+        .sheet
+        .as_ref()
+        .and_then(Sheet::timing)
+        .map_or(0.0, |(_, recovery)| recovery);
+    pending.left = 0;
+    pending.next += recovery;
+    if pending.next > 0.0
+        && let Some(state) = world
+            .get_mut::<Abilities>(entity)
+            .and_then(|abilities| abilities.weapon_state_mut(name))
+    {
+        state.burst = Some(pending);
+    }
 }
 
 /// The `weapon` block as data writes it, every part optional.

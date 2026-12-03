@@ -1229,3 +1229,49 @@ fn area_and_projectile_speed_refuse_a_line_that_waits_for_the_hit() {
         assert!(loaded.is_ok(), "{stat}: {loaded:?}");
     }
 }
+
+// Redo 8.7's first plan, Step 3: `use_speed` is spent at the use.
+
+#[test]
+fn use_speed_refuses_a_line_that_waits_for_the_hit() {
+    let mut world = World::new();
+    world.insert_resource(Time::new());
+    let mut schedule = Schedule::new();
+    StatsPlugin::new()
+        .with_stat("use_speed", 0.0, f32::INFINITY)
+        .build(&mut schedule, &mut world);
+    crate::foundation::tags::TagsPlugin::new()
+        .with_tags(["team.enemy", "delivery.chained", "skill.spell"])
+        .build(&mut schedule, &mut world);
+    let components = world.resource::<ComponentRegistry>();
+    for (field, filter) in [("against", "team.enemy"), ("with", "delivery.chained")] {
+        let stats = json!({ "use_speed": { "base": 1, "lines": [
+            { "modifier": { "pct": 0.11 }, field: { "all": [filter] } }
+        ] } });
+        let loaded = components.check_in("stats", &stats, &world);
+        assert!(
+            loaded
+                .as_ref()
+                .is_err_and(|error| error.to_string().contains("may not wait for the hit")),
+            "{field}: {loaded:?}"
+        );
+        let effect = serde_json::from_value::<crate::Effect>(json!({ "modifiers": [
+            { "stat": "use_speed", "modifier": { "pct": 0.11 }, field: { "all": [filter] } }
+        ] }));
+        assert!(effect.is_err(), "{field} on a status: {effect:?}");
+    }
+    let refused = std::panic::catch_unwind(|| {
+        Stats::new().add_line(
+            "use_speed",
+            "item:x",
+            Line::new(Modifier::Pct(0.11)).against(TagFilter::new().all(["team.enemy"])),
+        );
+    });
+    assert!(refused.is_err(), "by `add_line`");
+    // The wand's `quickened`, scoped to spells, loads.
+    let quickened = json!({ "use_speed": { "base": 1, "lines": [
+        { "modifier": { "pct": 0.11 }, "with": { "all": ["skill.spell"] } }
+    ] } });
+    let loaded = components.check_in("stats", &quickened, &world);
+    assert!(loaded.is_ok(), "{loaded:?}");
+}

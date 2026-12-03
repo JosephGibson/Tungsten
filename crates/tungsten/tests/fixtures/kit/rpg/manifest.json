@@ -313,6 +313,9 @@
       "flask": {
         "path": "data/abilities/flask.json"
       },
+      "heave": {
+        "path": "data/abilities/heave.json"
+      },
       "run": {
         "path": "data/abilities/run.json"
       },

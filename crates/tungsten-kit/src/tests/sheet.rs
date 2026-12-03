@@ -1671,3 +1671,91 @@ fn area_reads_from_one_within_its_bounds() {
         "no speed payload, no speed record"
     );
 }
+
+// Redo 8.7's first plan, Step 3: use time.
+
+/// Cinder with §4.2's `use_time` 0.8 and `windup` 0.5.
+fn timed_cinder() -> Ability {
+    let skill = cinder().skill().unwrap().clone().with_use_time(0.8, 0.5);
+    cinder().with_skill(skill)
+}
+
+#[test]
+fn use_speed_reads_from_one_within_its_bounds() {
+    let (mut world, _) = rig();
+    world.insert_resource(KitExplain::new());
+    let timing_of = |world: &mut World, modifier: Option<Modifier>| {
+        let mut stats = Stats::new();
+        if let Some(modifier) = modifier {
+            stats.add_line("use_speed", "item:quickened", Line::new(modifier));
+        }
+        let holder = caster(world, timed_cinder(), stats);
+        let (windup, recovery) = sheet_of(world, holder).timing().unwrap();
+        let record = world.resource::<KitExplain>().last_sheet().unwrap();
+        let speed = record
+            .stats
+            .iter()
+            .find(|stat| stat.stat == "use_speed")
+            .map(|stat| (stat.base, stat.clamp, stat.value))
+            .unwrap();
+        assert_eq!((speed.0, speed.1), (1.0, [0.1, 10.0]));
+        (windup, recovery, speed.2)
+    };
+    let near = |(windup, recovery, speed): (f32, f32, f32), want: (f32, f32, f32)| {
+        (windup - want.0).abs() < 1e-5
+            && (recovery - want.1).abs() < 1e-5
+            && (speed - want.2).abs() < 1e-6
+    };
+    // From 1: half of 0.8 each side.
+    let read = timing_of(&mut world, None);
+    assert!(near(read, (0.4, 0.4, 1.0)), "{read:?}");
+    // The wand's 11 %: 0.8 / 1.11, 0.360 each side.
+    let read = timing_of(&mut world, Some(Modifier::Pct(0.11)));
+    assert!(near(read, (0.36036, 0.36036, 1.11)), "{read:?}");
+    // Held to 0.1–10, whatever a game declares.
+    let read = timing_of(&mut world, Some(Modifier::Mul(0.01)));
+    assert!(near(read, (4.0, 4.0, 0.1)), "{read:?}");
+    let read = timing_of(&mut world, Some(Modifier::Add(99.0)));
+    assert!(near(read, (0.04, 0.04, 10.0)), "{read:?}");
+    // Untimed: no lengths and no record.
+    let holder = caster(&mut world, cinder(), Stats::new());
+    assert_eq!(sheet_of(&world, holder).timing(), None);
+    let record = world.resource::<KitExplain>().last_sheet().unwrap();
+    assert!(record.stats.iter().all(|stat| stat.stat != "use_speed"));
+}
+
+#[test]
+fn nine_one_reads_690_px_s_and_a_0_721_s_use_time() {
+    let (mut world, _) = rig();
+    let holder = nine_one(&mut world, false);
+    // §4.2's bases on its inline skill, the wand's `quickened` and
+    // fletcher's line on its stats.
+    let volley = world
+        .resource::<DataRegistry>()
+        .get::<Ability>("cinder")
+        .unwrap()
+        .clone();
+    let skill = volley.skill().unwrap().clone().with_use_time(0.8, 0.5);
+    world
+        .resource_mut::<DataRegistry>()
+        .insert("cinder", volley.with_skill(skill));
+    let stats = world.get_mut::<Stats>(holder).unwrap();
+    stats.add_line(
+        "use_speed",
+        "item:9137 quickened",
+        Line::new(Modifier::Pct(0.11)).with(TagFilter::new().all(["skill.spell"])),
+    );
+    stats.add_line(
+        Stats::PROJECTILE_SPEED,
+        "passive:fletcher",
+        Line::new(Modifier::Pct(0.15)),
+    );
+    let sheet = sheet_of(&world, holder);
+    assert!((sheet.speed(600.0) - 690.0).abs() < 1e-3);
+    let (windup, recovery) = sheet.timing().unwrap();
+    assert!(
+        (windup - 0.360).abs() < 5e-4 && (recovery - 0.360).abs() < 5e-4,
+        "{windup}, {recovery}"
+    );
+    assert!(((windup + recovery) - 0.721).abs() < 5e-4);
+}

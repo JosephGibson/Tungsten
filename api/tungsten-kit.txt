@@ -354,6 +354,7 @@ impl tungsten_kit::Abilities
 pub fn tungsten_kit::Abilities::add(&mut self, tungsten_core::assets::data::DataRef<tungsten_kit::Ability>)
 pub fn tungsten_kit::Abilities::add_lines(&mut self, &str, impl core::iter::traits::collect::IntoIterator<Item = tungsten_kit::SkillLine>)
 pub fn tungsten_kit::Abilities::add_skill_lines(&mut self, &str, &str, impl core::iter::traits::collect::IntoIterator<Item = tungsten_kit::SkillLine>)
+pub fn tungsten_kit::Abilities::busy(&self) -> bool
 pub fn tungsten_kit::Abilities::charges(&self, &str) -> core::option::Option<u32>
 pub fn tungsten_kit::Abilities::cooldown_left(&self, &str) -> core::option::Option<f32>
 pub fn tungsten_kit::Abilities::held_for(&self, &str) -> core::option::Option<f32>
@@ -6852,6 +6853,7 @@ impl tungsten_kit::Abilities
 pub fn tungsten_kit::Abilities::add(&mut self, tungsten_core::assets::data::DataRef<tungsten_kit::Ability>)
 pub fn tungsten_kit::Abilities::add_lines(&mut self, &str, impl core::iter::traits::collect::IntoIterator<Item = tungsten_kit::SkillLine>)
 pub fn tungsten_kit::Abilities::add_skill_lines(&mut self, &str, &str, impl core::iter::traits::collect::IntoIterator<Item = tungsten_kit::SkillLine>)
+pub fn tungsten_kit::Abilities::busy(&self) -> bool
 pub fn tungsten_kit::Abilities::charges(&self, &str) -> core::option::Option<u32>
 pub fn tungsten_kit::Abilities::cooldown_left(&self, &str) -> core::option::Option<f32>
 pub fn tungsten_kit::Abilities::held_for(&self, &str) -> core::option::Option<f32>
@@ -12646,12 +12648,15 @@ pub fn tungsten_kit::Skill::crit_chance(&self) -> core::option::Option<f32>
 pub fn tungsten_kit::Skill::damage(&self) -> impl core::iter::traits::iterator::Iterator<Item = (&str, [f32; 2])>
 pub fn tungsten_kit::Skill::lines(&self) -> &[tungsten_kit::SkillLine]
 pub fn tungsten_kit::Skill::new() -> Self
+pub fn tungsten_kit::Skill::use_time(&self) -> core::option::Option<f32>
+pub fn tungsten_kit::Skill::windup(&self) -> f32
 pub fn tungsten_kit::Skill::with_cooldown(self, f32) -> Self
 pub fn tungsten_kit::Skill::with_cost(self, f32) -> Self
 pub fn tungsten_kit::Skill::with_crit_chance(self, f32) -> Self
 pub fn tungsten_kit::Skill::with_damage(self, &str, f32, f32) -> Self
 pub fn tungsten_kit::Skill::with_level_curve(self, &str, tungsten_core::assets::data::DataRef<tungsten_kit::Curve>) -> Self
 pub fn tungsten_kit::Skill::with_line(self, tungsten_kit::SkillLine) -> Self
+pub fn tungsten_kit::Skill::with_use_time(self, f32, f32) -> Self
 impl core::clone::Clone for tungsten_kit::Skill
 pub fn tungsten_kit::Skill::clone(&self) -> tungsten_kit::Skill
 impl core::cmp::PartialEq for tungsten_kit::Skill

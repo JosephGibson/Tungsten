@@ -20,11 +20,11 @@ use crate::foundation::explain::{
     OriginStep, PartOrigin, PartRecord, ReadAt, SheetRecord, StatRecord, outcome, why,
 };
 use crate::foundation::lines::{Line, Per, Reach, Read, Scope, Sums, TagSet};
-use crate::foundation::optional_non_negative;
 use crate::foundation::stats::{
-    Modifier, PER, StatLine, Stats, check_at_use, check_per, valid_stat,
+    Modifier, PER, StatLine, Stats, USE_SPEED, check_at_use, check_per, valid_stat,
 };
 use crate::foundation::tags::{TRACK_DOT, TRACK_HIT, TagFilter, Tags, covers, valid_tag};
+use crate::foundation::{optional_non_negative, optional_positive};
 use crate::intent::ability::{Abilities, Ability};
 
 /// The lowest and the highest skill level.
@@ -662,6 +662,10 @@ pub struct Skill {
     crit_chance: Option<f32>,
     cost: Option<f32>,
     cooldown: Option<f32>,
+    /// Seconds a use takes, before `use_speed` (redo 8.7).
+    use_time: Option<f32>,
+    /// The share of [`use_time`](Self::use_time) before the payloads.
+    windup: f32,
     /// Sorted by base.
     levels: Vec<(String, DataRef<Curve>)>,
     lines: Vec<SkillLine>,
@@ -756,6 +760,30 @@ impl Skill {
         self
     }
 
+    /// The skill, a use of it taking `seconds` before `use_speed`, the
+    /// `windup` share of them before its payloads and the rest a recovery
+    /// after them, nothing else of its user firing meanwhile.
+    ///
+    /// # Panics
+    ///
+    /// When `seconds` is not finite and above 0, or `windup` is outside
+    /// `[0, 1]`.
+    #[must_use]
+    #[track_caller]
+    pub fn with_use_time(mut self, seconds: f32, windup: f32) -> Self {
+        assert!(
+            seconds.is_finite() && seconds > 0.0,
+            "Skill::with_use_time: seconds must be finite and > 0 (got {seconds})"
+        );
+        assert!(
+            (0.0..=1.0).contains(&windup),
+            "Skill::with_use_time: windup {windup} is not in [0, 1]"
+        );
+        self.use_time = Some(seconds);
+        self.windup = windup;
+        self
+    }
+
     /// The skill, reading `base` (`damage`, `crit_chance`, `cost` or
     /// `cooldown`) at its level through `curve`.
     ///
@@ -809,6 +837,18 @@ impl Skill {
         self.cooldown
     }
 
+    /// Seconds a use takes before `use_speed`, when it is timed.
+    #[must_use]
+    pub fn use_time(&self) -> Option<f32> {
+        self.use_time
+    }
+
+    /// The share of its use time before its payloads, 0 untimed.
+    #[must_use]
+    pub fn windup(&self) -> f32 {
+        self.windup
+    }
+
     /// Its skill-local lines, in order.
     #[must_use]
     pub fn lines(&self) -> &[SkillLine] {
@@ -854,6 +894,18 @@ pub(crate) struct BasesDef {
     cost: Option<f32>,
     #[serde(default, deserialize_with = "optional_non_negative")]
     cooldown: Option<f32>,
+    #[serde(
+        default,
+        deserialize_with = "optional_positive",
+        skip_serializing_if = "Option::is_none"
+    )]
+    use_time: Option<f32>,
+    #[serde(
+        default,
+        deserialize_with = "optional_unit",
+        skip_serializing_if = "Option::is_none"
+    )]
+    windup: Option<f32>,
 }
 
 /// An optional number in `[0, 1]`, for `deserialize_with`.
@@ -900,6 +952,25 @@ impl TryFrom<SkillDef> for Skill {
                 ));
             }
         }
+        match (def.bases.use_time, def.bases.windup) {
+            (Some(seconds), windup) => {
+                if !(seconds.is_finite() && seconds > 0.0) {
+                    return Err(format!(
+                        "bases.use_time: must be finite and > 0 (got {seconds})"
+                    ));
+                }
+                let windup = windup.unwrap_or(0.0);
+                if !(0.0..=1.0).contains(&windup) {
+                    return Err(format!("bases.windup: {windup} is not in [0, 1]"));
+                }
+                skill.use_time = Some(seconds);
+                skill.windup = windup;
+            }
+            (None, Some(_)) => {
+                return Err("bases.windup: a wind-up needs a `use_time`".to_owned());
+            }
+            (None, None) => {}
+        }
         skill.crit_chance = def.bases.crit_chance;
         skill.cost = def.bases.cost;
         skill.cooldown = def.bases.cooldown;
@@ -922,6 +993,10 @@ impl From<Skill> for SkillDef {
                 crit_chance: skill.crit_chance,
                 cost: skill.cost,
                 cooldown: skill.cooldown,
+                use_time: skill.use_time,
+                windup: skill
+                    .use_time
+                    .and((skill.windup > 0.0).then_some(skill.windup)),
             },
             levels: skill.levels.into_iter().collect(),
             lines: skill.lines,
@@ -1454,6 +1529,28 @@ pub(crate) fn describe_skills(
                 )
                 .default("null"),
             )
+            .field(
+                FieldDescription::new(
+                    "use_time",
+                    FieldType::F32 {
+                        min: Bound::Exclusive(0.0),
+                        max: Bound::Open,
+                    },
+                    "seconds a use takes before `use_speed`: its wind-up, then its payloads, then its recovery, nothing else of its user firing meanwhile; null fires at once as before",
+                )
+                .default("null"),
+            )
+            .field(
+                FieldDescription::new(
+                    "windup",
+                    FieldType::F32 {
+                        min: Bound::Inclusive(0.0),
+                        max: Bound::Inclusive(1.0),
+                    },
+                    "the share of `use_time` before the payloads, the rest the recovery after them; null is 0, and it needs `use_time`",
+                )
+                .default("null"),
+            )
             .sample("{}")
             .roundtrip(round_trip::<BasesDef>),
         ComponentDescription::new(
@@ -1567,7 +1664,13 @@ pub(crate) struct Sheet {
     speed: Partial,
     /// `area` at the use: 1 with its lines, within [`AREA_BOUNDS`].
     area: f32,
+    /// A timed use's wind-up and recovery in seconds, both 0 untimed.
+    windup: f32,
+    recovery: f32,
 }
+
+/// The bounds a sheet holds `use_speed` to, whatever a game declares.
+const USE_SPEED_BOUNDS: [f32; 2] = [0.1, 10.0];
 
 /// The bounds a sheet's `area` is held to.
 const AREA_BOUNDS: [f32; 2] = [0.1, 10.0];
@@ -1622,6 +1725,11 @@ impl Sheet {
     /// lines, at least 0 and finite.
     pub(crate) fn speed(&self, base: f32) -> f32 {
         speed_from(self.speed, base)
+    }
+
+    /// A timed use's wind-up and recovery in seconds; none untimed.
+    pub(crate) fn timing(&self) -> Option<(f32, f32)> {
+        (self.windup + self.recovery > 0.0).then_some((self.windup, self.recovery))
     }
 
     /// What its area scales a length by: the area's square root, exactly 1
@@ -1969,6 +2077,18 @@ pub(crate) fn resolve(
     let counts = COUNT_STATS.map(|(stat, ..)| Partial::of(&sums_of(stat, 0.0)));
     let speed = Partial::of(&sums_of(Stats::PROJECTILE_SPEED, 0.0));
     let area = sums_of(Stats::AREA, 1.0).value(AREA_BOUNDS[0], AREA_BOUNDS[1]);
+    // A timed use's lengths: its use time over its use speed, split at its
+    // wind-up's share.
+    let use_speed = skill
+        .use_time
+        .map(|_| sums_of(USE_SPEED, 1.0).value(USE_SPEED_BOUNDS[0], USE_SPEED_BOUNDS[1]));
+    let (windup, recovery) = match (skill.use_time, use_speed) {
+        (Some(seconds), Some(speed)) => (
+            seconds * skill.windup / speed,
+            seconds * (1.0 - skill.windup) / speed,
+        ),
+        _ => (0.0, 0.0),
+    };
 
     // The lines kept for the hit.
     let mut deferred: Vec<(String, SkillLine)> = Vec::new();
@@ -2183,6 +2303,9 @@ pub(crate) fn resolve(
             ));
         }
         sheet_stats.push(stat_record(Stats::AREA, 1.0, AREA_BOUNDS, area));
+        if let Some(use_speed) = use_speed {
+            sheet_stats.push(stat_record(USE_SPEED, 1.0, USE_SPEED_BOUNDS, use_speed));
+        }
         let record = SheetRecord {
             holder,
             ability: entry.to_owned(),
@@ -2260,6 +2383,8 @@ pub(crate) fn resolve(
         counts,
         speed,
         area,
+        windup,
+        recovery,
         delivery: Delivery {
             holder: Some(holder),
             level,

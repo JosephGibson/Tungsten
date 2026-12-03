@@ -563,8 +563,8 @@ fn numeric_fields_take_their_extremes_and_refuse_beyond() {
         }
     }
     assert_eq!(
-        checked, 415,
-        "the kit's numeric fields, five of them a number-or-map damage, three a skill's bases, \
+        checked, 417,
+        "the kit's numeric fields, five of them a number-or-map damage, five a skill's bases, \
          four a cue rule's amount, interval and cap, six a shake's, a loop's and a stop's, the \
          hit flash's interval, a look's overlay speed and depth and glow radius, its light's \
          radius and intensity and sound's volume, a lob's speed, a cone's reach, half angle, \
