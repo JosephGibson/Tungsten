@@ -1,0 +1,4 @@
+{
+  "area": "green",
+  "groups": [{ "prefab": "colonist", "count": 6, "home": "green.cottages", "schedule": "colonist" }]
+}

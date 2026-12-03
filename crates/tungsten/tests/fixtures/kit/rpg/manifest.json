@@ -444,6 +444,11 @@
         "path": "data/residents/lamplit.json"
       }
     },
+    "populations": {
+      "market_town": {
+        "path": "data/populations/market_town.json"
+      }
+    },
     "cutscenes": {
       "keeper_turn": {
         "path": "data/cutscenes/keeper_turn.json"

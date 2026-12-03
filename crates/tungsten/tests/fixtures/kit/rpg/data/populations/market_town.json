@@ -1,0 +1,7 @@
+{
+  "area": "lane",
+  "groups": [
+    { "prefab": "townsman", "count": 4, "home": "lane.lamp" },
+    { "prefab": "stallholder", "count": 2, "home": "lane.post", "schedule": "villager" }
+  ]
+}

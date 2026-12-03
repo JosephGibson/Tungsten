@@ -2207,6 +2207,66 @@ fn the_lamplighter_walks_the_lane_then_leaves_by_its_gate() {
     }
 }
 
+/// Population rows (redo 8.9's second part, §2.8): the market town's
+/// generator fills the lane at its first entry, four townsmen at home at
+/// the lamp and two stallholders at the post their day names, at its
+/// `any`; a travel to the smithy takes the six out into rows, and the way
+/// back brings the same six, made once.
+#[test]
+fn a_market_town_fills_from_its_generator() {
+    use crate::areas::{start, travel};
+    use crate::kit::sim::{Member, Population};
+
+    type Folk = (String, String, Vec2, Option<String>);
+    let town = |harness: &Harness| -> Vec<Folk> {
+        let world = harness.world();
+        let mut all: Vec<Folk> = world
+            .query::<(Entity, &Member)>()
+            .map(|(entity, member)| {
+                let prefab = world
+                    .get::<tungsten_core::save::Saved>(entity)
+                    .and_then(tungsten_core::save::Saved::prefab)
+                    .unwrap_or_default()
+                    .to_owned();
+                let activity = member.activity().map(str::to_owned);
+                (
+                    member.key().to_owned(),
+                    prefab,
+                    drawn_at(harness, entity),
+                    activity,
+                )
+            })
+            .collect();
+        all.sort_by(|a, b| a.0.cmp(&b.0));
+        all
+    };
+    let (lamp, post) = (Vec2::new(32.0, 32.0), Vec2::new(144.0, 32.0));
+    let made: Vec<Folk> = (0..4)
+        .map(|n| (format!("lane.0.{n}"), "townsman".to_owned(), lamp, None))
+        .chain((0..2).map(|n| {
+            let any = Some("any".to_owned());
+            (format!("lane.1.{n}"), "stallholder".to_owned(), post, any)
+        }))
+        .collect();
+    let keys: Vec<String> = made.iter().map(|(key, ..)| key.clone()).collect();
+    for dt in DTS {
+        let mut harness = with_areas(dt);
+        harness.step(1);
+        start(harness.world_mut(), "lane").unwrap();
+        assert_eq!(town(&harness), made, "dt {dt}");
+        let walker = spawn(&mut harness, "night_warden", [176.0, 48.0]);
+        travel(harness.world_mut(), walker, "smithy.door").unwrap();
+        until_arrived(&mut harness);
+        assert!(town(&harness).is_empty(), "dt {dt}: out with the lane");
+        let rows: Vec<&str> = harness.world().resource::<Population>().keys().collect();
+        assert_eq!(rows, keys, "dt {dt}");
+        travel(harness.world_mut(), walker, "lane.gate").unwrap();
+        until_arrived(&mut harness);
+        assert_eq!(town(&harness), made, "dt {dt}: the same six, made once");
+        assert!(harness.world().resource::<Population>().is_empty());
+    }
+}
+
 /// `entity`'s pattern.
 fn pattern_of(harness: &Harness, entity: Entity) -> &crate::kit::Pattern {
     harness.world().get::<crate::kit::Pattern>(entity).unwrap()

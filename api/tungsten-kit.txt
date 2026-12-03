@@ -5236,6 +5236,32 @@ impl core::marker::Unpin for tungsten_kit::sim::InputRecord
 impl core::marker::UnsafeUnpin for tungsten_kit::sim::InputRecord
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::sim::InputRecord
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::sim::InputRecord
+pub struct tungsten_kit::sim::Member
+impl tungsten_kit::sim::Member
+pub fn tungsten_kit::sim::Member::activity(&self) -> core::option::Option<&str>
+pub fn tungsten_kit::sim::Member::home(&self) -> core::option::Option<&str>
+pub fn tungsten_kit::sim::Member::key(&self) -> &str
+pub fn tungsten_kit::sim::Member::schedule(&self) -> core::option::Option<&str>
+pub fn tungsten_kit::sim::Member::until(&self) -> core::option::Option<u64>
+impl core::clone::Clone for tungsten_kit::sim::Member
+pub fn tungsten_kit::sim::Member::clone(&self) -> tungsten_kit::sim::Member
+impl core::cmp::Eq for tungsten_kit::sim::Member
+impl core::cmp::PartialEq for tungsten_kit::sim::Member
+pub fn tungsten_kit::sim::Member::eq(&self, &tungsten_kit::sim::Member) -> bool
+impl core::fmt::Debug for tungsten_kit::sim::Member
+pub fn tungsten_kit::sim::Member::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tungsten_kit::sim::Member
+impl serde_core::ser::Serialize for tungsten_kit::sim::Member
+pub fn tungsten_kit::sim::Member::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for tungsten_kit::sim::Member
+pub fn tungsten_kit::sim::Member::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
+impl core::marker::Freeze for tungsten_kit::sim::Member
+impl core::marker::Send for tungsten_kit::sim::Member
+impl core::marker::Sync for tungsten_kit::sim::Member
+impl core::marker::Unpin for tungsten_kit::sim::Member
+impl core::marker::UnsafeUnpin for tungsten_kit::sim::Member
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::sim::Member
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::sim::Member
 #[non_exhaustive] pub struct tungsten_kit::sim::PhaseBegan
 pub tungsten_kit::sim::PhaseBegan::day: u64
 pub tungsten_kit::sim::PhaseBegan::phase: usize
@@ -5255,6 +5281,71 @@ impl core::marker::Unpin for tungsten_kit::sim::PhaseBegan
 impl core::marker::UnsafeUnpin for tungsten_kit::sim::PhaseBegan
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::sim::PhaseBegan
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::sim::PhaseBegan
+pub struct tungsten_kit::sim::Population
+impl tungsten_kit::sim::Population
+pub fn tungsten_kit::sim::Population::area_of(&self, &str) -> core::option::Option<&str>
+pub fn tungsten_kit::sim::Population::bytes(&self) -> usize
+pub fn tungsten_kit::sim::Population::departed(&self, &str) -> core::option::Option<u64>
+pub fn tungsten_kit::sim::Population::generated(&self, &str) -> bool
+pub fn tungsten_kit::sim::Population::is_empty(&self) -> bool
+pub fn tungsten_kit::sim::Population::keys(&self) -> impl core::iter::traits::iterator::Iterator<Item = &str>
+pub fn tungsten_kit::sim::Population::len(&self) -> usize
+impl core::clone::Clone for tungsten_kit::sim::Population
+pub fn tungsten_kit::sim::Population::clone(&self) -> tungsten_kit::sim::Population
+impl core::default::Default for tungsten_kit::sim::Population
+pub fn tungsten_kit::sim::Population::default() -> tungsten_kit::sim::Population
+impl core::fmt::Debug for tungsten_kit::sim::Population
+pub fn tungsten_kit::sim::Population::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl serde_core::ser::Serialize for tungsten_kit::sim::Population
+pub fn tungsten_kit::sim::Population::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for tungsten_kit::sim::Population
+pub fn tungsten_kit::sim::Population::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
+impl core::marker::Freeze for tungsten_kit::sim::Population
+impl core::marker::Send for tungsten_kit::sim::Population
+impl core::marker::Sync for tungsten_kit::sim::Population
+impl core::marker::Unpin for tungsten_kit::sim::Population
+impl core::marker::UnsafeUnpin for tungsten_kit::sim::Population
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::sim::Population
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::sim::Population
+pub struct tungsten_kit::sim::PopulationEntry
+impl tungsten_kit::sim::PopulationEntry
+pub fn tungsten_kit::sim::PopulationEntry::area(&self) -> &str
+pub fn tungsten_kit::sim::PopulationEntry::members(&self) -> u32
+impl core::clone::Clone for tungsten_kit::sim::PopulationEntry
+pub fn tungsten_kit::sim::PopulationEntry::clone(&self) -> tungsten_kit::sim::PopulationEntry
+impl core::cmp::PartialEq for tungsten_kit::sim::PopulationEntry
+pub fn tungsten_kit::sim::PopulationEntry::eq(&self, &tungsten_kit::sim::PopulationEntry) -> bool
+impl core::fmt::Debug for tungsten_kit::sim::PopulationEntry
+pub fn tungsten_kit::sim::PopulationEntry::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tungsten_kit::sim::PopulationEntry
+impl serde_core::ser::Serialize for tungsten_kit::sim::PopulationEntry
+pub fn tungsten_kit::sim::PopulationEntry::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for tungsten_kit::sim::PopulationEntry
+pub fn tungsten_kit::sim::PopulationEntry::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
+impl core::marker::Freeze for tungsten_kit::sim::PopulationEntry
+impl core::marker::Send for tungsten_kit::sim::PopulationEntry
+impl core::marker::Sync for tungsten_kit::sim::PopulationEntry
+impl core::marker::Unpin for tungsten_kit::sim::PopulationEntry
+impl core::marker::UnsafeUnpin for tungsten_kit::sim::PopulationEntry
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::sim::PopulationEntry
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::sim::PopulationEntry
+pub struct tungsten_kit::sim::PopulationPlugin
+impl core::clone::Clone for tungsten_kit::sim::PopulationPlugin
+pub fn tungsten_kit::sim::PopulationPlugin::clone(&self) -> tungsten_kit::sim::PopulationPlugin
+impl core::default::Default for tungsten_kit::sim::PopulationPlugin
+pub fn tungsten_kit::sim::PopulationPlugin::default() -> tungsten_kit::sim::PopulationPlugin
+impl core::fmt::Debug for tungsten_kit::sim::PopulationPlugin
+pub fn tungsten_kit::sim::PopulationPlugin::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for tungsten_kit::sim::PopulationPlugin
+impl tungsten_core::schedule::Plugin for tungsten_kit::sim::PopulationPlugin
+pub fn tungsten_kit::sim::PopulationPlugin::build(&self, &mut tungsten_core::schedule::Schedule, &mut tungsten_core::ecs::world::World)
+impl core::marker::Freeze for tungsten_kit::sim::PopulationPlugin
+impl core::marker::Send for tungsten_kit::sim::PopulationPlugin
+impl core::marker::Sync for tungsten_kit::sim::PopulationPlugin
+impl core::marker::Unpin for tungsten_kit::sim::PopulationPlugin
+impl core::marker::UnsafeUnpin for tungsten_kit::sim::PopulationPlugin
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::sim::PopulationPlugin
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::sim::PopulationPlugin
 #[non_exhaustive] pub struct tungsten_kit::sim::RateRecord
 pub tungsten_kit::sim::RateRecord::at: u64
 pub tungsten_kit::sim::RateRecord::bands: alloc::vec::Vec<tungsten_kit::sim::BandAhead>

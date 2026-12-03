@@ -1358,3 +1358,52 @@ fn a_storyteller_restores_whole_and_draws_on_as_its_capture() {
     assert_eq!(b.resource::<Storyteller>(), a.resource::<Storyteller>());
     assert_eq!(events(&b).len(), 14, "{:?}", events(&b));
 }
+
+#[test]
+fn a_population_and_its_members_restore_whole() {
+    use crate::sim::{Member, Population};
+
+    // A row of the green out of the World, its state as a save holds it,
+    // and a live member.
+    let table = json!({
+        "strings": ["green", "villager", "green.cottages", "villager_day", "work", "status.cold"],
+        "keys": ["green.0.0"],
+        "area": [0],
+        "prefab": [1],
+        "home": [2],
+        "schedule": [3],
+        "activity": [4],
+        "until": [64_800_000],
+        "departed": [32_400_000],
+        "kept": [{ "sim": { "started": true, "seed": 7, "draws": 1, "next": 36_000_000 } }],
+        "tags": [[5]],
+        "generated": ["green"],
+        "left": { "green": 32_400_000 }
+    });
+    let member = json!({ "key": "green.0.1", "activity": "work", "until": 64_800_000 });
+    let level = |world: &mut World| {
+        let villager = world.spawn();
+        named(world, villager, None, "villager")
+    };
+    let (mut a, _) = rig();
+    a.insert_resource(serde_json::from_value::<Population>(table.clone()).unwrap());
+    let villager = level(&mut a);
+    a.insert(villager, serde_json::from_value::<Member>(member).unwrap());
+    let saved = capture_world(&a).unwrap();
+    assert!(
+        text(&saved).contains(r#""member":{"activity":"work","key":"green.0.1","until":64800000}"#),
+        "{}",
+        text(&saved)
+    );
+
+    let (mut b, _) = rig();
+    let villager_b = level(&mut b);
+    restore(&mut b, &saved);
+    let population = serde_json::to_value(b.resource::<Population>()).unwrap();
+    assert_eq!(population, table, "every column as it was");
+    assert_eq!(b.get::<Member>(villager_b), a.get::<Member>(villager));
+    assert_eq!(
+        b.resource::<Population>().departed("green"),
+        Some(32_400_000)
+    );
+}

@@ -26,6 +26,7 @@ pub(crate) mod explain;
 pub(crate) mod hauling;
 pub(crate) mod outputs;
 pub(crate) mod pass;
+pub(crate) mod population;
 pub(crate) mod residents;
 pub(crate) mod skip;
 pub(crate) mod spaces;
@@ -42,6 +43,7 @@ pub use explain::{
 };
 pub use hauling::{HAULING, Hauling, HaulingPlugin, Priority, Stockpile, set_priority};
 pub use pass::{SIM_PASS, add_delta, changed, settle, settle_all};
+pub use population::{Member, Population, PopulationEntry, PopulationPlugin};
 pub use residents::{
     Belongs, DaySchedule, RESIDENTS_TICK, Resident, ResidentDecl, ResidentError, ResidentList,
     Residents, ResidentsPlugin, ScheduleBlock, belongs, block_at, catch_up, demote, promote,
@@ -101,7 +103,8 @@ pub struct SimPlugins;
 impl SimPlugins {
     /// The sim's plugins, in order: [`SimPlugin`], [`BodyPlugin`],
     /// [`SpacesPlugin`], [`ResidentsPlugin`], [`HaulingPlugin`],
-    /// [`ConstructionPlugin`] and [`StorytellerPlugin`].
+    /// [`ConstructionPlugin`], [`StorytellerPlugin`] and
+    /// [`PopulationPlugin`].
     #[must_use]
     pub fn set() -> PluginSet {
         PluginSet::new()
@@ -112,6 +115,7 @@ impl SimPlugins {
             .with(HaulingPlugin)
             .with(ConstructionPlugin)
             .with(StorytellerPlugin)
+            .with(PopulationPlugin)
     }
 }
 

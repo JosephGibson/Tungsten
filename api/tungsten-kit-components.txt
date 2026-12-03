@@ -1509,6 +1509,16 @@ shape place_payload: A prefab set down by its centre at the aim's point, a `near
   field prefab: prefab ID — the manifest prefab; the load checks the ID
   field range: f32 (> 0) = null — world pixels from the entity's centre; any distance when left out
   sample: { "prefab": "salt" }
+shape population: A population: the area its members live in and their groups.
+  field area: text — the room its members live in, its rows made at its first load
+  field groups: list of shape population_group — 1 to 32, counted across the area's entries in ID order for its members' keys, `<area>.<group>.<n>`
+  sample: { "area": "green", "groups": [{ "prefab": "colonist", "count": 6, "home": "green.cottages" }] }
+shape population_group: A population's group: members of one prefab, their home and the schedule their minds follow.
+  field prefab: prefab ID — each member's prefab, its values a new member's
+  field count: u32 (>= 1, <= 100000) — its members
+  field home: text — `<area>.<place>`, a place of the entry's area, where a member stands when its schedule names no place there
+  field schedule: schedules ID or entry = null — the `schedules` entry its members' minds follow, a new member's activity its block's; none when left out
+  sample: { "prefab": "colonist", "count": 6, "home": "green.cottages", "schedule": "colonist" }
 shape position_wave: A position channel: amplitude · sin(2π(t / period + phase)), less its value at the start.
   field amplitude: [x, y] — world pixels at the peak
   field period: f32 (> 0) — seconds of game time a swing takes
@@ -1957,6 +1967,7 @@ kind loot_tables: A `weighted_table`: what a `roll` cue action draws and spawns.
 kind minds: A `mind_entry`: the considerations a mind scores adverts by, its recheck, inertia, search, weight stat, hostile targets and hold.
 kind offers: An `offers`: what a `level` draws at each level up.
 kind patterns: A `pattern_entry`: a pattern's directions, tolerance, inertia, far entry and contributors.
+kind populations: A `populations` entry: an area's unnamed members by group, made at its first load and kept as rows while it is unloaded (redo 8.9's second part).
 kind quests: A `quest`: stages of a journal line, objectives on conditions and rewards a holder takes.
 kind residents: Residents by key, each a `resident`: placed by their schedules while their rooms are unloaded (8.1's third plan).
 kind schedules: A `schedule` by ID: a resident's day as blocks of places and activities (8.1's third plan).

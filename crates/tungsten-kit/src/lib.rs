@@ -354,7 +354,9 @@
 //!   `drop` fill with ground items carried as [`sim::Hauling`] cargo;
 //!   [`sim::Blueprint`]s, hauled to and built by skill into tiles; and a
 //!   [`sim::Storyteller`] ([`sim::start_storyteller`]) pacing world cues by
-//!   wealth and time. [`StatId`] reads a stat by its
+//!   wealth and time; a [`sim::Population`] of an area's members, made by
+//!   the `populations` kind at its first load and kept as rows while it is
+//!   unloaded. [`StatId`] reads a stat by its
 //!   name's hash. The umbrella's `tungsten::sim::skip` refuses while a
 //!   screen change waits.
 //! - **Present.** [`AnimationPlugin`]: an animated sprite, whose

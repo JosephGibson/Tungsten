@@ -384,3 +384,73 @@ fn a_travel_refused_before_its_fade_changes_nothing() {
     assert_eq!(probe["room"], json!("yard"));
     assert_eq!(probe["changing"], json!(false));
 }
+
+/// A population in the yard (redo 8.9's second part, §2.8): its two
+/// members made at its first entry, at home at the gate; a travel to the
+/// cellar takes them out into rows before the yard's capture; the way back
+/// promotes them there again.
+#[test]
+fn a_travel_takes_the_rooms_members_out_and_back() {
+    use crate::kit::sim::{Member, Population, PopulationEntry, SimPlugins};
+
+    let mut app = App::new(Config::default()).expect("App::new failed");
+    app.add_plugins(KitPlugins::set());
+    app.add_plugins(SimPlugins::set());
+    app.add_plugins(
+        crate::PluginSet::new().with(
+            AreasPlugin::new((Spawned,))
+                .fade(FADE, FADE, [0.0, 0.0, 0.0, 1.0])
+                .slice_objects(4),
+        ),
+    );
+    let mut harness = Harness::new(app);
+    harness.set_dt(DT);
+    let world = harness.world_mut();
+    rooms(world);
+    let villager: PrefabData = serde_json::from_value(json!({ "tag": "villager" })).unwrap();
+    world
+        .resource_mut::<PrefabRegistry>()
+        .insert("villager".into(), villager);
+    let folk: PopulationEntry = serde_json::from_value(json!({ "area": "yard", "groups": [
+        { "prefab": "villager", "count": 2, "home": "yard.gate" }
+    ] }))
+    .unwrap();
+    world
+        .resource_mut::<tungsten_core::DataRegistry>()
+        .insert("folk", folk);
+    harness.step(1);
+    start(harness.world_mut(), "yard").unwrap();
+    let members = |harness: &Harness| -> Vec<(String, Vec2)> {
+        let world = harness.world();
+        let mut all: Vec<(String, Vec2)> = world
+            .query::<(Entity, &Member)>()
+            .map(|(entity, member)| {
+                let at = world.get::<Transform>(entity).unwrap().position;
+                (member.key().to_owned(), at)
+            })
+            .collect();
+        all.sort_by(|a, b| a.0.cmp(&b.0));
+        all
+    };
+    let gate = Vec2::new(80.0, 48.0);
+    let home = vec![("yard.0.0".to_owned(), gate), ("yard.0.1".to_owned(), gate)];
+    assert_eq!(members(&harness), home);
+    let walker = harness
+        .world_mut()
+        .spawn_with((Transform::from_position(Vec2::new(20.0, 20.0)),));
+    travel(harness.world_mut(), walker, "cellar.stairs").unwrap();
+    until_settled(&mut harness);
+    assert_eq!(room_of(&harness).as_deref(), Some("cellar"));
+    assert!(members(&harness).is_empty(), "out with the yard");
+    let save = serde_json::to_value(capture_world(harness.world()).unwrap()).unwrap();
+    assert_eq!(
+        save["resources"]["population"]["keys"],
+        json!(["yard.0.0", "yard.0.1"])
+    );
+    let spawns = save["areas"]["yard"]["spawns"].to_string();
+    assert!(!spawns.contains("member"), "{spawns}");
+    travel(harness.world_mut(), walker, "yard.door").unwrap();
+    until_settled(&mut harness);
+    assert_eq!(members(&harness), home, "back at the gate");
+    assert!(harness.world().resource::<Population>().is_empty());
+}

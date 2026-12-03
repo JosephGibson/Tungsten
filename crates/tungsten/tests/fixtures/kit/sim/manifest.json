@@ -30,6 +30,7 @@
       "bread": { "path": "data/item_bases/bread.json" }
     },
     "storytellers": { "steady": { "path": "data/storytellers/steady.json" } },
+    "populations": { "hamlet": { "path": "data/populations/hamlet.json" } },
     "world_cues": {
       "trader_arrives": { "path": "data/world_cues/trader_arrives.json" },
       "cold_snap": { "path": "data/world_cues/cold_snap.json" },
@@ -48,7 +49,9 @@
     "wall_plan": { "path": "prefabs/wall_plan.json" }
   },
   "rooms": {
-    "yard": { "path": "rooms/yard.json" }
+    "yard": { "path": "rooms/yard.json" },
+    "green": { "path": "rooms/green.json" },
+    "lane": { "path": "rooms/lane.json" }
   },
   "tilesets": {
     "yard": { "path": "tilesets/yard.json" }

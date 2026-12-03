@@ -253,7 +253,7 @@ impl DaySchedule {
     }
 
     /// The world time after `t` at which a block next begins or ends.
-    fn next_change(&self, t: u64, day_ms: u64) -> u64 {
+    pub(crate) fn next_change(&self, t: u64, day_ms: u64) -> u64 {
         let day_ms = day_ms.max(1);
         let day = t - t % day_ms;
         self.blocks
@@ -295,7 +295,7 @@ fn check_schedule(schedule: &DaySchedule, world: &World) -> Result<(), MissingAs
 }
 
 /// A place's room and ID against the World's rooms, when it holds any.
-fn check_place(world: &World, field: &str, at: &str) -> Result<(), MissingAsset> {
+pub(crate) fn check_place(world: &World, field: &str, at: &str) -> Result<(), MissingAsset> {
     let Some(rooms) = world
         .get_resource::<RoomRegistry>()
         .filter(|rooms| rooms.ids().next().is_some())
@@ -497,7 +497,7 @@ fn declared(world: &World) -> BTreeMap<String, ResidentDecl> {
 }
 
 /// World milliseconds in a day of the World's calendar.
-fn day_ms(world: &World) -> u64 {
+pub(crate) fn day_ms(world: &World) -> u64 {
     world
         .get_resource::<SimClock>()
         .map_or(24 * 3_600_000, |clock| clock.calendar_in_use().day_ms())
@@ -525,7 +525,7 @@ fn room_loaded(world: &World, room: &str) -> bool {
 }
 
 /// The spot of `room`'s place `place` in world pixels, while it is loaded.
-fn spot(world: &World, room: &str, place: &str) -> Option<Vec2> {
+pub(crate) fn spot(world: &World, room: &str, place: &str) -> Option<Vec2> {
     if !room_loaded(world, room) {
         return None;
     }
@@ -860,9 +860,11 @@ fn residents_tick(world: &mut World) {
     residents_mut(world).next_change = Some(next);
 }
 
-/// The unload hook: every live resident of the area demoted, before its
-/// record is captured (the design's §9.3 step 1).
+/// The unload hook: the area's population members taken out into their
+/// rows, then every live resident of the area demoted, before its record
+/// is captured (the design's §9.3 step 1).
 fn on_unload(world: &mut World, area: &str) {
+    crate::sim::population::demote_area(world, area);
     let leaving: Vec<Entity> = world
         .query::<(Entity, &Resident, &Saved)>()
         .filter(|(_, _, saved)| saved.area() == Some(area))
@@ -876,9 +878,11 @@ fn on_unload(world: &mut World, area: &str) {
     residents_mut(world).next_change = None;
 }
 
-/// The load hook: the area's rows caught up, then its residents settled to
-/// their blocks, those whose place is in it promoted (§9.3 step 2).
+/// The load hook: the area's population rows promoted, its rows caught
+/// up, then its residents settled to their blocks, those whose place is in
+/// it promoted (§9.3 step 2).
 fn on_load(world: &mut World, area: &str) {
+    crate::sim::population::promote_area(world, area);
     catch_up(world, area);
     if let Some(now) = world
         .get_resource::<SimClock>()

@@ -10,13 +10,14 @@
 //! Construction (§2.6): a hauler hauls two logs to a wall's blueprint and
 //! builds it, and a walker sent through its cell walks round the wall. A
 //! storyteller (§2.7): 60 world days replay their log from the seed across
-//! a save at day 30.
+//! a save at day 30. Population rows (§2.8): a hamlet's colonists leave
+//! with the green as rows and come back with their state.
 
 use glam::Vec2;
 use tungsten_core::physics::Position;
 use tungsten_core::{Entity, TilemapRegistry};
 
-use super::{DTS, body_at, frames_for, point_of, recipe, spawn, tagged};
+use super::{DTS, body_at, drawn_at, frames_for, point_of, recipe, spawn, tagged};
 use crate::kit::sim::{
     Hauling, Priority, SimClock, SimState, SkipReason, Storyteller, set_priority, skip,
     start_storyteller,
@@ -577,5 +578,98 @@ fn sixty_days_replay_from_the_seed() {
         );
         // The first trader at day 1, its `after`.
         assert_eq!(whole.0[0], (24, "trader".to_owned()), "dt {dt}");
+    }
+}
+
+/// What a room's spawn gives its entities in the hamlet's recipe.
+#[derive(Debug, Clone, Copy)]
+struct InRoom;
+
+/// Population rows (§2.8): the hamlet's six colonists made at the green's
+/// first entry, at home at its cottages; a travel to the lane takes them
+/// out into rows, the green's departure time kept; two world hours on, the
+/// way back promotes the same six with their state, each one's food on the
+/// span it left with.
+#[test]
+fn a_hamlet_demotes_and_promotes() {
+    use crate::areas::{AreasPlugin, changing, start, travel};
+    use crate::kit::sim::{Member, Population};
+
+    let settle = |harness: &mut Harness| {
+        for _ in 0..60 {
+            harness.step(1);
+            if !changing(harness.world()) {
+                return;
+            }
+        }
+        panic!("the change never ended");
+    };
+    let hamlet = |harness: &Harness| -> Vec<(String, Entity)> {
+        let mut all: Vec<(String, Entity)> = harness
+            .world()
+            .query::<(Entity, &Member)>()
+            .map(|(entity, member)| (member.key().to_owned(), entity))
+            .collect();
+        all.sort_by(|a, b| a.0.cmp(&b.0));
+        all
+    };
+    let keys: Vec<String> = (0..6).map(|n| format!("green.0.{n}")).collect();
+    for dt in DTS {
+        let areas = AreasPlugin::new((InRoom,))
+            .fade(0.0, 0.0, [0.0, 0.0, 0.0, 1.0])
+            .slice_objects(4);
+        let mut harness = recipe(GENRE, KitPlugins::set().with(areas), dt);
+        harness.step(1);
+        start(harness.world_mut(), "green").unwrap();
+        let first = hamlet(&harness);
+        let made: Vec<String> = first.iter().map(|(key, _)| key.clone()).collect();
+        assert_eq!(made, keys, "dt {dt}");
+        for &(_, colonist) in &first {
+            assert_eq!(
+                drawn_at(&harness, colonist),
+                Vec2::new(48.0, 48.0),
+                "dt {dt}: the cottages"
+            );
+        }
+        harness.step(frames_for(1.0, dt));
+        let before: Vec<SimState> = first
+            .iter()
+            .map(|&(_, colonist)| harness.world().get::<SimState>(colonist).unwrap().clone())
+            .collect();
+        let walker = harness
+            .world_mut()
+            .spawn_with((tungsten_core::Transform::from_position(Vec2::new(
+                176.0, 48.0,
+            )),));
+        travel(harness.world_mut(), walker, "lane.gate").unwrap();
+        settle(&mut harness);
+        assert!(hamlet(&harness).is_empty(), "dt {dt}: out with the green");
+        let table = harness.world().resource::<Population>();
+        assert_eq!(table.keys().collect::<Vec<_>>(), keys, "dt {dt}");
+        let left = table.departed("green").expect("the green's departure");
+        assert!(left > 6 * HOUR && left <= sim_now(&harness), "dt {dt}");
+        harness.step(frames_for(2.0, dt));
+        travel(harness.world_mut(), walker, "green.gate").unwrap();
+        settle(&mut harness);
+        let back = hamlet(&harness);
+        let returned: Vec<String> = back.iter().map(|(key, _)| key.clone()).collect();
+        assert_eq!(returned, keys, "dt {dt}: the same six");
+        assert!(harness.world().resource::<Population>().is_empty());
+        let now = sim_now(&harness);
+        assert!(now >= left + 2 * HOUR, "dt {dt}");
+        for ((key, colonist), was) in back.iter().zip(&before) {
+            let state = harness.world().get::<SimState>(*colonist).unwrap();
+            assert_eq!(state.seed(), was.seed(), "dt {dt}: {key}'s seed");
+            let food = state.value("food", now).unwrap();
+            let on_span = was.value("food", now).unwrap();
+            assert!(
+                (food - on_span).abs() < 1e-9,
+                "dt {dt}: {key}: {food} beside {on_span}"
+            );
+            assert!(
+                food < 0.8 - 0.0667 * 3.0,
+                "dt {dt}: {key}'s food fell: {food}"
+            );
+        }
     }
 }

@@ -3035,6 +3035,16 @@ impl Effects {
         }
     }
 
+    /// The effects as a population row keeps them (redo 8.9's second
+    /// part, §2.8): every instance with its serial, the next serial and the
+    /// granted tags as they stand, and only the pending entries `keep`
+    /// holds to, so a promotion applies its prefab's own others again.
+    pub(crate) fn row_form(&self, keep: impl Fn(&DataRef<Effect>) -> bool) -> Effects {
+        let mut row = self.clone();
+        row.pending.retain(|effect| keep(effect));
+        row
+    }
+
     fn find(&self, effect: &DataRef<Effect>) -> Option<usize> {
         self.instances
             .iter()
