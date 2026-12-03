@@ -602,6 +602,130 @@ fn a_deferred_occupant_reads_its_spaces_kept_spans() {
     assert!(kept > 0, "the shack kept spans for them");
 }
 
+/// A holder at `at` with `pairs` of stats, on a `phase`-minute grid.
+fn guest(world: &mut World, at: Vec2, pairs: &[(&str, f32)], phase: f32) -> Entity {
+    world.spawn_with((
+        Transform::from_position(at),
+        stats(pairs),
+        Tags::new([] as [&str; 0]),
+        SimState::new().with_phase(phase),
+    ))
+}
+
+/// A space of `rect` with `pairs` of stats on a `phase`-minute grid and, as
+/// the outdoors, no occupant statuses, whose writers would settle a holder
+/// again on its way in or out.
+fn bare(world: &mut World, rect: [f32; 4], pairs: &[(&str, f32)], phase: f32) -> Entity {
+    world.spawn_with((
+        Space::new(SpaceShape::Rect(rect)),
+        stats(pairs),
+        Tags::new(["space.enclosed"]),
+        SimState::new().with_phase(phase),
+    ))
+}
+
+#[test]
+fn a_holder_leaving_a_lagging_space_takes_its_event_first() {
+    // One holder a step: the closet's 1:05 grid event waits behind two
+    // guests' (spawned first, so first at one time) when the guest on the
+    // hour leaves at 1:06. Settled before the closet, it took the closet's
+    // mark at 1:05 after its last event at 1:00 (debug: `mark`'s assert;
+    // release: its temperature approaching the 1:00 sample until 1:06).
+    let run = |sim: SimPlugin| {
+        let (mut world, mut schedule) = rig_with(sim);
+        let warm = [
+            ("temperature", 30.0),
+            ("temperature_target", 0.0),
+            ("exchange", 3.0),
+        ];
+        let leaving = guest(&mut world, Vec2::new(12.0, 12.0), &warm, 0.0);
+        let staying: Vec<Entity> = (0..2)
+            .map(|i| guest(&mut world, Vec2::new(14.0 + i as f32, 12.0), &warm, 5.0))
+            .collect();
+        bare(
+            &mut world,
+            [0.0, 0.0, 100.0, 100.0],
+            &[
+                ("temperature", 20.0),
+                ("temperature_target", 0.0),
+                ("exchange", 2.0),
+            ],
+            0.0,
+        );
+        let closet = bare(
+            &mut world,
+            [10.0, 10.0, 20.0, 20.0],
+            &[
+                ("temperature", 10.0),
+                ("temperature_target", 0.0),
+                ("exchange", 1.0),
+            ],
+            5.0,
+        );
+        until(&mut world, &mut schedule, HOUR + 5 * MINUTE);
+        let lags = world.get::<SimState>(closet).unwrap().due() == Some(HOUR + 5 * MINUTE);
+        put(&mut world, leaving, Vec2::new(150.0, 12.0));
+        until(&mut world, &mut schedule, 2 * HOUR);
+        crate::sim::settle_all(&mut world);
+        let spans: Vec<_> = std::iter::once(leaving)
+            .chain(staying)
+            .map(|held| span(&world, held, "temperature"))
+            .collect();
+        (spans, lags)
+    };
+    let (prompt, waited) = run(SimPlugin::new());
+    let (deferred, lagged) = run(SimPlugin::new().with_budget(1));
+    assert!(lagged && !waited, "the closet's event waits on the budget");
+    assert_eq!(deferred, prompt, "the same temperatures, bit for bit");
+}
+
+#[test]
+fn a_lagging_contributor_leaving_its_space_marks_it_at_its_own_time() {
+    // One holder a step: the stove's fuel out at 3:00 waits behind three
+    // guests' grid events (spawned first, so first at one time) when it
+    // leaves at 3:02. Settled after the shack, its line came off at 3:00
+    // after the shack's last event (debug: `mark`'s assert; release: the
+    // shack's target dropping at 3:02).
+    let run = |sim: SimPlugin| {
+        let (mut world, mut schedule) = rig_with(sim);
+        let guests: Vec<Entity> = (0..3)
+            .map(|i| walker(&mut world, Vec2::new(10.0 + 10.0 * i as f32, 10.0)))
+            .collect();
+        let shack = bare(
+            &mut world,
+            [0.0, 0.0, 100.0, 100.0],
+            &[
+                ("temperature", 6.0),
+                ("temperature_target", 0.0),
+                ("exchange", 0.5),
+            ],
+            0.0,
+        );
+        let heater = stove(&mut world, Vec2::new(50.0, 50.0), 3.0);
+        step(&mut world, &mut schedule);
+        EffectRequest::new(heater, DataRef::by_id("lit")).apply(&mut world);
+        until(&mut world, &mut schedule, 3 * HOUR + MINUTE);
+        let lags = world.get::<SimState>(heater).unwrap().due() == Some(3 * HOUR);
+        put(&mut world, heater, Vec2::new(150.0, 50.0));
+        until(&mut world, &mut schedule, 4 * HOUR);
+        crate::sim::settle_all(&mut world);
+        assert!(tagged(&world, heater, "fire.out"));
+        let felt: Vec<_> = guests
+            .iter()
+            .map(|&held| span(&world, held, "felt"))
+            .collect();
+        (felt, span(&world, shack, "temperature"), lags)
+    };
+    let (prompt, shack, waited) = run(SimPlugin::new());
+    let (deferred, deferred_shack, lagged) = run(SimPlugin::new().with_budget(1));
+    assert!(lagged && !waited, "the stove's event waits on the budget");
+    assert_eq!(
+        deferred_shack, shack,
+        "the shack's temperature, bit for bit"
+    );
+    assert_eq!(deferred, prompt, "the same felt temperatures, bit for bit");
+}
+
 #[test]
 fn a_room_objects_space_takes_its_places_rect() {
     let (mut world, mut schedule) = rig();

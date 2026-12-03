@@ -1786,6 +1786,32 @@ pub fn settle_all(world: &mut World) {
     }
 }
 
+/// [`settle`] for each of `holders` in turn, and again while one's events
+/// marked another before now (redo 8.9's second part): past the pass's
+/// budget a lagging space's event reaches its occupants at its own time,
+/// and a lagging contributor's its space, so a [`mark`] after it finds
+/// each settled. The caller lists spaces before their occupants.
+pub(crate) fn settle_together(world: &mut World, holders: &[Option<Entity>]) {
+    let Some(now) = now_of(world) else {
+        return;
+    };
+    loop {
+        for &entity in holders.iter().flatten() {
+            settle(world, entity);
+        }
+        let due = |entity: Entity| {
+            !in_process(world, entity)
+                && world
+                    .get::<SimState>(entity)
+                    .and_then(SimState::due)
+                    .is_some_and(|due| due <= now)
+        };
+        if !holders.iter().flatten().any(|&entity| due(entity)) {
+            return;
+        }
+    }
+}
+
 /// Marks `entity`'s pending change at world time now: its inputs moved
 /// (an effect's lines or tags, a world source), so the pass reads them
 /// again at this time. The set's code settles the holder first; a holder

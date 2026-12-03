@@ -781,10 +781,10 @@ fn check_moves(
 /// spaces and the holder settled and marked, the old occupant statuses
 /// ended and the new applied, the counts moved, the events sent.
 fn change_space(world: &mut World, entity: Entity, from: Option<Entity>, to: Option<Entity>) {
-    crate::sim::pass::settle(world, entity);
-    for space in [from, to].into_iter().flatten() {
-        crate::sim::pass::settle(world, space);
-    }
+    // The spaces before the holder, and again while a lagging one's events
+    // marked the other early: a space's reach its occupants, a
+    // contributor's its space.
+    crate::sim::pass::settle_together(world, &[from, to, Some(entity)]);
     if let Some(from) = from {
         let statuses = world
             .get::<Space>(from)
