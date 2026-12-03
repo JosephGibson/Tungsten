@@ -91,6 +91,11 @@
 //!   blueprint and a yard stockpile, the wall built, a larder and cots, and
 //!   K skipping 60 world days a storyteller check at a time to its pinned
 //!   log; no variables of its own. On the kit and the sim's set.
+//! - `town` ([`town`]): redo 8.9's §2.13 scale scene: the `sim` bench's
+//!   world at `default` drawn, 5,000 characters, 2,500 objects, 600
+//!   spaces and 100,000 rows, the near ones on bodies; the arrows pan,
+//!   J jumps, N skips the night, V loads and unloads a village of 500
+//!   rows; no variables of its own. On the kit and the sim's set.
 //!
 //! Like `02_bench`, every scene runs from the repository root on the root
 //! `tungsten.json` and `input.json`, and composes the root manifest with
@@ -111,12 +116,13 @@ pub mod sim_night;
 pub mod squads;
 pub mod square;
 pub mod story;
+pub mod town;
 pub mod transition;
 pub mod ui;
 pub mod watch;
 
 /// The scenes `TUNGSTEN_FIXTURE` accepts.
-const SCENES: &str = "post, transition, ui, lighting, seams, story, items, sim_night, harbour, watch, ledges, square, squads, range, cores, herd, market, colony";
+const SCENES: &str = "post, transition, ui, lighting, seams, story, items, sim_night, harbour, watch, ledges, square, squads, range, cores, herd, market, colony, town";
 
 /// Runs the scene `TUNGSTEN_FIXTURE` names, `ui` when it is unset; any other
 /// value fails with the list of scenes.
@@ -141,6 +147,7 @@ pub fn run() -> anyhow::Result<()> {
         "herd" => herd::run(),
         "market" => market::run(),
         "colony" => colony::run(),
+        "town" => town::run(),
         _ => anyhow::bail!("invalid TUNGSTEN_FIXTURE='{scene}': expected one of {SCENES}"),
     }
 }

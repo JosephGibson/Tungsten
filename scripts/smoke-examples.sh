@@ -430,6 +430,16 @@ row "colony" "$log_dir/${fixtures_pkg}-colony.log" "$fixtures_pkg" \
   TUNGSTEN_FIXTURE=colony TUNGSTEN_SMOKE_FRAMES=30
 end_section "Colony passed" "Colony failures" 1
 
+# Redo 8.9's §2.13: the `town` scene, the `sim` bench's world at `default`
+# drawn on the sim's set. Its 30 frames load the composed manifests, stage
+# the scene's inline data through every kind's load check, spawn 5,000
+# characters, 2,500 objects and 600 spaces beside 100,000 rows, and bring
+# the view's characters their bodies.
+begin_section "Redo 8.9 town row (pkg: $fixtures_pkg, scene=town)"
+row "town" "$log_dir/${fixtures_pkg}-town.log" "$fixtures_pkg" \
+  TUNGSTEN_FIXTURE=town TUNGSTEN_SMOKE_FRAMES=30
+end_section "Town passed" "Town failures" 1
+
 # Benchmarks: each example-02-bench row at smoke length. Default-scale rows
 # run at dev opt-level 0; the slowest, ecs at default, takes about 12 s. The
 # gpu default row also runs the per-pass timestamp queries (materials, lit

@@ -103,7 +103,7 @@ if run_case "all pass" 0; then
     "Game-feel passed: 1/1" "Mesh/transition passed: 5/5" "UI screens passed: 1/1" \
     "Debug views passed: 1/1" "Story passed: 1/1" "Items passed: 1/1" "Harbour passed: 1/1" "Watch passed: 1/1" "Ledges passed: 1/1" \
     "Square passed: 1/1" "Squads passed: 1/1" "Range passed: 1/1" "Cores passed: 1/1" "Herd passed: 1/1" "Market passed: 1/1" \
-    "Colony passed: 1/1" \
+    "Colony passed: 1/1" "Town passed: 1/1" \
     "Benchmarks passed: 52/52" \
     "Frame cap passed: 1/1"; do
     expect_output "all pass" "$line"
@@ -153,6 +153,7 @@ example-03-fixtures msaa= sort= post= aa= bloom= feel= frames=30 timing= bench= 
 example-03-fixtures msaa= sort= post= aa= bloom= feel= frames=30 timing= bench= preset= scene=herd
 example-03-fixtures msaa= sort= post= aa= bloom= feel= frames=30 timing= bench= preset= scene=market
 example-03-fixtures msaa= sort= post= aa= bloom= feel= frames=30 timing= bench= preset= scene=colony
+example-03-fixtures msaa= sort= post= aa= bloom= feel= frames=30 timing= bench= preset= scene=town
 example-02-bench msaa= sort= post= aa= bloom= feel= frames=3 timing= bench=physics preset=min
 example-02-bench msaa= sort= post= aa= bloom= feel= frames=3 timing= bench=physics preset=default
 example-02-bench msaa= sort= post= aa= bloom= feel= frames=3 timing= bench=physics preset=sparse-min
