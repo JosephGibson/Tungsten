@@ -1582,7 +1582,7 @@ shape reputation_band: A faction's regard for a rated character, by a game count
   field friendly_from: i64 = 25 — friendly from this count
   sample: { "counter": "rep_watch", "hostile_below": -20, "friendly_from": 20 }
 shape resident: A resident: its prefab, its schedule and its home.
-  field prefab: prefab ID — its prefab; one that names `sim`, `space` or `contributes` is refused until 8.9's catch-up
+  field prefab: prefab ID — its prefab; one that names `space` or `contributes` is refused (a resident is a character)
   field schedule: schedules ID or entry — its day; the load checks it
   field home: text = null — `<room>.<place>` it stands at before any block has
   sample: { "prefab": "maren", "schedule": "maren" }

@@ -538,7 +538,8 @@ impl Population {
     }
 
     /// The world time area `area` was last unloaded at, for an area the
-    /// table made rows for.
+    /// table made rows for or one that held a sim holder, whose catch-up
+    /// starts there (redo 8.9's second part, §2.9).
     #[must_use]
     pub fn departed(&self, area: &str) -> Option<u64> {
         self.left.get(area).copied()
@@ -883,7 +884,8 @@ fn demote_member(world: &mut World, entity: Entity, key: &str, area: &str, now: 
 
 /// The unload hook's part (§2.8): each live member of `area`, in key
 /// order, settled to now and taken out into its row before the area's
-/// capture, and the departure time of an area with a population recorded.
+/// capture, and the departure time of an area with a population or a sim
+/// holder recorded.
 pub(crate) fn demote_area(world: &mut World, area: &str) {
     if !world.has_resource::<Population>() {
         return;
@@ -892,8 +894,14 @@ pub(crate) fn demote_area(world: &mut World, area: &str) {
         .get_resource::<SimClock>()
         .filter(|clock| clock.started())
         .map(SimClock::now);
-    // A World without members queries nothing: a query's shape allocates
-    // its archetype bits at a first use and as archetypes grow.
+    // Whether the area holds a sim holder its catch-up runs from its
+    // departure; a World without one, or without members, queries nothing:
+    // a query's shape allocates its archetype bits at a first use and as
+    // archetypes grow.
+    let holds_sim = world.has_any::<SimState>()
+        && world
+            .query::<(&SimState, &Saved)>()
+            .any(|(_, saved)| saved.area() == Some(area));
     if world.has_any::<Member>() {
         let mut leaving: Vec<(String, Entity)> = world
             .query::<(Entity, &Member, &Saved)>()
@@ -905,11 +913,12 @@ pub(crate) fn demote_area(world: &mut World, area: &str) {
             demote_member(world, entity, &key, area, now);
         }
     }
-    // Only an area with a population records its departure, and one
-    // unloaded before keeps its name: an unload elsewhere allocates nothing.
+    // Only an area with a population or a sim holder records its
+    // departure, and one unloaded before keeps its name: an unload
+    // elsewhere allocates nothing.
     if let Some(now) = now {
         let table = world.resource_mut::<Population>();
-        if table.generated.contains(area) {
+        if holds_sim || table.generated.contains(area) {
             match table.left.get_mut(area) {
                 Some(at) => *at = now,
                 None => {
@@ -1014,6 +1023,10 @@ fn promote_row(world: &mut World, row: Row, area: &str, now: u64) -> Result<(), 
     if let Some(mut sim) = sim {
         sim.space = space.and_then(|space| space_of_ref(world, space));
         world.insert(entity, sim);
+        // Its catch-up runs it from its departure (§2.9).
+        if let Some(departed) = row.departed {
+            crate::sim::activity::arrived(world, entity, departed);
+        }
     }
     Ok(())
 }

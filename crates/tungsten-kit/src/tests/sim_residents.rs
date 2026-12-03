@@ -279,7 +279,7 @@ fn simulate(world: &mut World, entity: Entity) {
 }
 
 #[test]
-fn a_resident_prefab_with_sim_space_or_contributes_is_refused() {
+fn a_resident_prefab_with_sim_is_allowed_and_space_or_contributes_refused() {
     let (mut world, _) = rig(10.0);
     let prefabs = world.resource_mut::<PrefabRegistry>();
     for (id, value) in [
@@ -299,8 +299,13 @@ fn a_resident_prefab_with_sim_space_or_contributes_is_refused() {
             serde_json::from_value::<PrefabData>(value).unwrap(),
         );
     }
+    // A resident is a character: its `sim` is caught up (redo 8.9's second
+    // part, §2.9).
+    let thinker: ResidentList =
+        serde_json::from_value(json!({ "maren": { "prefab": "thinker", "schedule": "ferryman" } }))
+            .unwrap();
+    assert!(check_residents(&thinker, &world).is_ok());
     for (prefab, component) in [
-        ("thinker", "sim"),
         ("cottage", "space"),
         ("stove", "contributes"),
         ("heir", "contributes"),
@@ -313,16 +318,16 @@ fn a_resident_prefab_with_sim_space_or_contributes_is_refused() {
         assert_eq!(missing.field, "maren.prefab", "{prefab}");
         assert!(missing.id.contains(component), "{prefab}: {}", missing.id);
     }
-    // One that holds a `SimState` anyway at its promotion goes back to its
-    // row.
+    // One that holds a `SimState` at its promotion stays live.
     let (mut world, mut schedule) = rig(9.9);
     world.insert_resource(ResidentSettings {
         on_promote: Some(simulate),
     });
     until(&mut world, &mut schedule, 10 * HOUR);
     enter(&mut world, "quay", Vec2::ZERO);
-    assert!(ferryman(&world).is_none(), "taken back");
-    assert!(world.resource::<Residents>().is_row("ferryman"));
+    let live = ferryman(&world).expect("live").0;
+    assert!(world.has::<SimState>(live));
+    assert!(!world.resource::<Residents>().is_row("ferryman"));
 }
 
 #[test]

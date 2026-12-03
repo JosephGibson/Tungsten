@@ -120,6 +120,9 @@
     "night_warden": {
       "path": "prefabs/night_warden.json"
     },
+    "quay_warden": {
+      "path": "prefabs/quay_warden.json"
+    },
     "satchel_warden": {
       "path": "prefabs/satchel_warden.json"
     },
@@ -442,6 +445,9 @@
       },
       "lamplit": {
         "path": "data/residents/lamplit.json"
+      },
+      "warden": {
+        "path": "data/residents/warden.json"
       }
     },
     "populations": {

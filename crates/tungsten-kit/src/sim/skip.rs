@@ -13,6 +13,7 @@ use crate::foundation::saved::order_of;
 use crate::foundation::spans::SimState;
 use crate::foundation::stats::Interrupt;
 use crate::foundation::tags::Tags;
+use crate::sim::activity::{EVENT, Minds, Turn};
 use crate::sim::clock::SimClock;
 use crate::sim::explain::{SkipEvent, SkipRecord, WatchedHolder};
 use crate::sim::pass::{SimRuntime, ensure_table, prune_kept, run_event, settle_all};
@@ -82,11 +83,14 @@ impl std::error::Error for SkipError {}
 /// second part, §2.7), until `until`, the first world time a holder of
 /// `watch` enters a `wake` band, or the first check that fires, every
 /// event at that time processed, so no holder outruns a space another
-/// reads. The clock reads the time reached after, a [`Skipped`] event goes
-/// out, and a World holding [`KitExplain`] keeps an
-/// [`ExplainRecord::Skip`] of each watched holder's events. No step runs:
-/// nothing moves or chooses, and the sim's world cues play nothing; a
-/// fired check's cue is queued, so it plays at the next step.
+/// reads. Its minded holders run abstract mode (redo 8.9's second part,
+/// §2.9): activities chosen on the grid in save order, left at the time
+/// reached, each holder standing at its activity's spot. The clock reads
+/// the time reached after, a [`Skipped`] event goes out, and a World
+/// holding [`KitExplain`] keeps an [`ExplainRecord::Skip`] of each watched
+/// holder's events. No step runs: nothing else moves or chooses, and the
+/// sim's world cues play nothing; a fired check's cue is queued, so it
+/// plays at the next step.
 ///
 /// # Errors
 ///
@@ -138,11 +142,16 @@ pub fn skip(world: &mut World, until: u64, watch: &[Entity]) -> Result<Skipped, 
             .filter(|&due| due <= limit)
     };
     let mut heap: BinaryHeap<Reverse<Turn>> = BinaryHeap::new();
+    // The minds entered first, so each due is read after what their ends
+    // moved.
+    let mut minds = Minds::enter(world, &holders, &|_, _| Some(now), false, &mut heap);
+    world.resource_mut::<SimRuntime>().marked.clear();
     for i in 0..holders.len() {
         if let Some(due) = due_of(world, i, until) {
-            heap.push(Reverse((due, tiers[i], holders[i].0, i)));
+            heap.push(Reverse((due, EVENT, tiers[i], holders[i].0, i)));
         }
     }
+    let mut changed: Vec<Entity> = Vec::new();
     let mut stop: Option<(u64, SkipReason)> = None;
     let mut story = crate::sim::storyteller::next_check(world).filter(|&at| at <= until);
     loop {
@@ -158,11 +167,20 @@ pub fn skip(world: &mut World, until: u64, watch: &[Entity]) -> Result<Skipped, 
             story = crate::sim::storyteller::next_check(world).filter(|&next| next <= until);
             continue;
         }
-        let Some(Reverse((due, tier, key, i))) = heap.pop() else {
+        let Some(Reverse((due, kind, tier, key, i))) = heap.pop() else {
             break;
         };
         if due > limit {
             break;
+        }
+        if kind != EVENT {
+            // An activity's end or a choice before the skip's end; one at
+            // its end is the leaving's.
+            if due < limit {
+                minds.turn(world, &holders, kind, due, i, &mut heap, &mut changed);
+                push_changed(world, &holders, &tiers, &mut changed, limit, &mut heap);
+            }
+            continue;
         }
         let entity = holders[i].1;
         // A stale entry: the holder's event moved since it was pushed.
@@ -172,6 +190,7 @@ pub fn skip(world: &mut World, until: u64, watch: &[Entity]) -> Result<Skipped, 
         let at = watched.iter().position(|held| held.entity == entity);
         let before = at.filter(|_| keep).map(|_| tag_names(world, entity));
         run_event(world, entity, due, None);
+        minds.counts.events += 1;
         if let (Some(at), Some(before)) = (at, before) {
             let after = tag_names(world, entity);
             watched[at].events.push(SkipEvent {
@@ -197,23 +216,31 @@ pub fn skip(world: &mut World, until: u64, watch: &[Entity]) -> Result<Skipped, 
             stop = Some((t, SkipReason::Wake(holder)));
         }
         let limit = stop.map_or(until, |(at, _)| at);
+        // A band's `choose` ends a minded holder's activity at its time.
+        for &(holder, t, interrupt) in &raised {
+            if interrupt == Interrupt::Choose
+                && let Some(j) = holders.iter().position(|&(_, held)| held == holder)
+            {
+                minds.interrupted(world, &holders, j, t, &mut heap, &mut changed);
+            }
+        }
         if let Some(next) = due_of(world, i, limit) {
-            heap.push(Reverse((next, tier, key, i)));
+            heap.push(Reverse((next, EVENT, tier, key, i)));
         }
         // A holder this event marked takes its turn at the marked time.
         let marked = std::mem::take(&mut world.resource_mut::<SimRuntime>().marked);
-        for holder in marked {
-            if let Some(j) = holders.iter().position(|&(_, held)| held == holder)
-                && let Some(next) = due_of(world, j, limit)
-            {
-                heap.push(Reverse((next, tiers[j], holders[j].0, j)));
-            }
-        }
+        changed.extend(marked);
+        push_changed(world, &holders, &tiers, &mut changed, limit, &mut heap);
     }
     let (reached, reason) = stop.unwrap_or((until, SkipReason::Until));
     world.resource_mut::<SimClock>().set_now(reached);
+    minds.leave(world, &holders, reached);
     crate::sim::storyteller::hold(world);
-    world.resource_mut::<SimRuntime>().skipping = false;
+    {
+        let runtime = world.resource_mut::<SimRuntime>();
+        runtime.skipping = false;
+        runtime.last = minds.counts;
+    }
     for &(_, entity) in &holders {
         if world.has::<crate::sim::spaces::Space>(entity)
             && let Some(mut state) = world.get_mut::<SimState>(entity).map(std::mem::take)
@@ -238,9 +265,27 @@ pub fn skip(world: &mut World, until: u64, watch: &[Entity]) -> Result<Skipped, 
     Ok(skipped)
 }
 
-/// A holder's turn in the skip: its event's world time, its tier, its
-/// save order and its place among the holders.
-type Turn = (u64, u32, (bool, u64), usize);
+/// Each holder of `changed` takes its turn at its next event at or before
+/// `limit`; `changed` emptied.
+fn push_changed(
+    world: &World,
+    holders: &[((bool, u64), Entity)],
+    tiers: &[u32],
+    changed: &mut Vec<Entity>,
+    limit: u64,
+    heap: &mut BinaryHeap<Reverse<Turn>>,
+) {
+    for holder in changed.drain(..) {
+        if let Some(j) = holders.iter().position(|&(_, held)| held == holder)
+            && let Some(next) = world
+                .get::<SimState>(holder)
+                .and_then(SimState::due)
+                .filter(|&due| due <= limit)
+        {
+            heap.push(Reverse((next, EVENT, tiers[j], holders[j].0, j)));
+        }
+    }
+}
 
 /// `entity`'s tags by name.
 fn tag_names(world: &World, entity: Entity) -> Vec<String> {

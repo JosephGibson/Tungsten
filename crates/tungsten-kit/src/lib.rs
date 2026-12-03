@@ -348,7 +348,9 @@
 //!   holder-side factor stats, [`sim::BodyPlan`]s whose sites a hit, a
 //!   status and [`use_item_at`] carry, and [`sim::Space`]s with
 //!   membership, occupant statuses and contributions; [`sim::skip`] runs
-//!   to a time, a watched holder's wake or a storyteller's firing.
+//!   to a time, a watched holder's wake or a storyteller's firing, and it
+//!   and an area's [`sim::catch_up`] run minded holders in abstract mode,
+//!   activities chosen on a five-minute grid.
 //!   [`sim::set_priority`]: a job's priority as a weight line;
 //!   [`sim::Stockpile`]s, whose cells a haul's `pick_up`, `go: "drop"` and
 //!   `drop` fill with ground items carried as [`sim::Hauling`] cargo;

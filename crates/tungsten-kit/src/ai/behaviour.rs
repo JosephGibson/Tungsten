@@ -331,6 +331,75 @@ pub(crate) fn end(world: &mut World, entity: Entity, ending: Ending) {
     run.due = true;
 }
 
+/// Whether `entity`'s behaviour is mid-use (redo 8.9's second part,
+/// §2.9): its use holds a `using` status, or a `use` step ran before its
+/// current step and no `release` since.
+pub(crate) fn in_use(world: &World, entity: Entity) -> bool {
+    let Some(mind) = world.get::<Mind>(entity) else {
+        return false;
+    };
+    if mind.run.released {
+        return false;
+    }
+    if mind.run.using.is_some() {
+        return true;
+    }
+    let Some(name) = mind.run.behaviour.as_deref() else {
+        return false;
+    };
+    world
+        .get_resource::<DataRegistry>()
+        .and_then(|data| data.get::<Behaviour>(name))
+        .is_some_and(|behaviour| {
+            behaviour
+                .steps
+                .iter()
+                .take(mind.run.step)
+                .any(|step| matches!(step, Step::Use(_)))
+        })
+}
+
+/// Ends `entity`'s behaviour as abstract mode takes it over (redo 8.9's
+/// second part, §2.9), with no run after it: its tokens finished and its
+/// run cleared, nothing counted, traced or made due. `keep` keeps a use
+/// of a choice, its `using` status, work and place, as abstract mode's
+/// activity: its choice and the status's serial returned. Otherwise the
+/// use ends and its place is released. Its cargo is laid either way.
+pub(crate) fn end_for_abstract(
+    world: &mut World,
+    entity: Entity,
+    keep: bool,
+) -> Option<(Choice, Option<u64>)> {
+    tokens::finish(world, entity);
+    let choice = keep
+        .then(|| world.get::<Mind>(entity).and_then(|mind| mind.run.choice))
+        .flatten();
+    let kept = choice.map(|choice| {
+        let using = world
+            .get_mut::<Mind>(entity)
+            .and_then(|mind| mind.run.using.take());
+        (choice, using)
+    });
+    if kept.is_none() {
+        end_use(world, entity);
+    }
+    lay_cargo(world, entity);
+    if kept.is_none() {
+        release_place(world, entity);
+    }
+    stand(world, entity);
+    if let Some(mind) = world.get_mut::<Mind>(entity) {
+        let run = &mut mind.run;
+        run.behaviour = None;
+        run.step = 0;
+        run.stepped = StepRun::default();
+        run.choice = None;
+        run.released = false;
+        run.due = false;
+    }
+    kept
+}
+
 /// Ends the status `entity`'s use holds and the work it does, if any
 /// (redo 8.9's second part, §2.3, §2.6): at its behaviour's end, its
 /// `release`, a second `use` and a switch to another behaviour.

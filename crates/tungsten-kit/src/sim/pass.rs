@@ -155,6 +155,16 @@ pub(crate) struct SimRuntime {
     /// contributor, an occupant by its space), which the pass takes up in
     /// the same step (redo 8.9).
     pub(crate) marked: Vec<Entity>,
+    /// The world time abstract mode commits or ends an activity at (redo
+    /// 8.9's second part, §2.9): while held, `now_of` reads it, so
+    /// `settle`, `mark` and the effect writers anchor there, not at the
+    /// clock.
+    pub(crate) stamp: Option<u64>,
+    /// The holders promoted since the last catch-up, each with its
+    /// departure time: a population row's and a resident's row's.
+    pub(crate) arrivals: Vec<(Entity, u64)>,
+    /// What the last skip or catch-up ran.
+    pub(crate) last: crate::sim::activity::RunCounts,
 }
 
 /// The most rounds of outputs one event runs at its own time (§5.3); the
@@ -358,9 +368,29 @@ pub(crate) fn ensure_table(world: &mut World) {
     });
 }
 
-/// World time now, when the World runs the sim clock.
+/// World time now, when the World runs the sim clock: abstract mode's
+/// stamp while it holds one (redo 8.9's second part, §2.9).
 fn now_of(world: &World) -> Option<u64> {
-    world.get_resource::<SimClock>().map(SimClock::now)
+    let clock = world.get_resource::<SimClock>()?;
+    Some(
+        world
+            .get_resource::<SimRuntime>()
+            .and_then(|runtime| runtime.stamp)
+            .unwrap_or_else(|| clock.now()),
+    )
+}
+
+/// Runs `write` with world time read as `at` (redo 8.9's second part,
+/// §2.9): abstract mode's commits and ends, whose settles, marks and
+/// effect writes anchor at their decision time.
+pub(crate) fn stamped<R>(world: &mut World, at: u64, write: impl FnOnce(&mut World) -> R) -> R {
+    if !world.has_resource::<SimRuntime>() {
+        world.insert_resource(SimRuntime::default());
+    }
+    let before = world.resource_mut::<SimRuntime>().stamp.replace(at);
+    let out = write(world);
+    world.resource_mut::<SimRuntime>().stamp = before;
+    out
 }
 
 /// Whether the pass is processing `entity`.
@@ -1657,13 +1687,26 @@ pub(crate) fn bound_status(world: &mut World, entity: Entity, serial: u64, hours
     let Some(at) = time_for(world, entity) else {
         return;
     };
-    let Some(hour_ms) = world.get_resource::<SimClock>().map(|clock| {
-        let calendar = clock.calendar_in_use();
-        calendar.day_ms() / u64::from(calendar.hours_per_day().max(1))
-    }) else {
+    let Some(hour_ms) = hour_ms(world) else {
         return;
     };
     let until = at.saturating_add((f64::from(hours) * hour_ms as f64).round().max(1.0) as u64);
+    end_status_at(world, entity, serial, until);
+}
+
+/// World milliseconds in an hour of the calendar in use, when the World
+/// runs the sim clock: a use's hours and abstract mode's (§2.9).
+pub(crate) fn hour_ms(world: &World) -> Option<u64> {
+    world.get_resource::<SimClock>().map(|clock| {
+        let calendar = clock.calendar_in_use();
+        calendar.day_ms() / u64::from(calendar.hours_per_day().max(1))
+    })
+}
+
+/// Ends `entity`'s sim status instance numbered `serial` at world time
+/// `until` at the latest: an activity's status, ended with it (redo 8.9's
+/// second part, §2.9). Nothing for an instance the sim holds no span of.
+pub(crate) fn end_status_at(world: &mut World, entity: Entity, serial: u64, until: u64) {
     let Some(status) = world
         .get_mut::<SimState>(entity)
         .and_then(|state| state.status_mut(serial))

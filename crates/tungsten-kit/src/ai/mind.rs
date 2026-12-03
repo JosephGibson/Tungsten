@@ -132,6 +132,16 @@ pub(crate) enum Input {
 }
 
 impl Input {
+    /// Whether abstract mode reads it (Q17): `available`, `schedule`,
+    /// `stat` and `benefit`; the others read positions or other characters
+    /// and read 1 there.
+    pub(crate) fn reads_abstract(&self) -> bool {
+        matches!(
+            self,
+            Input::Available | Input::Schedule | Input::Stat(_) | Input::Benefit
+        )
+    }
+
     /// Its name, as data and `explain` write it.
     pub(crate) fn name(&self) -> &str {
         match self {
@@ -954,6 +964,9 @@ pub(crate) struct Scorer<'w> {
     /// Its grid as last built and its footprint there, for a mind that
     /// reads cover.
     grid: Option<(&'w Grid, u8)>,
+    /// Abstract mode's (redo 8.9's second part, §2.9): the inputs that
+    /// read positions or other characters read 1 (Q17).
+    abstract_mode: bool,
 }
 
 impl<'w> Scorer<'w> {
@@ -991,6 +1004,45 @@ impl<'w> Scorer<'w> {
             grid: reads_cover(entry)
                 .then(|| grid_of(world, holder, centre))
                 .flatten(),
+            abstract_mode: false,
+        })
+    }
+
+    /// Abstract mode's scorer (redo 8.9's second part, §2.9) for `holder`
+    /// at world time `at`, its search centred on `centre`: its block and
+    /// its needs read at `at`, no threat, cover or squad, and every input
+    /// but `available`, `schedule`, `stat` and `benefit` reading 1 (Q17),
+    /// so a choice reads no position or other character.
+    pub(crate) fn at_time(
+        world: &'w World,
+        holder: Entity,
+        mind: &'w Mind,
+        entry: &'w MindEntry,
+        centre: Vec2,
+        at: u64,
+    ) -> Option<Self> {
+        let data = world.get_resource::<DataRegistry>()?;
+        let block = mind
+            .schedule
+            .as_deref()
+            .and_then(|schedule| block_at(world, schedule, at))
+            .map(|block| (block.activity(), block.factor()));
+        Some(Self {
+            world,
+            holder,
+            entry,
+            centre,
+            data,
+            stats: world.get::<Stats>(holder),
+            sim: world.get::<SimState>(holder),
+            tags: world.get::<Tags>(holder),
+            now: Some(at),
+            block,
+            threat: None,
+            table: None,
+            line: centre,
+            grid: None,
+            abstract_mode: true,
         })
     }
 
@@ -1150,16 +1202,21 @@ impl<'w> Scorer<'w> {
                 continue;
             }
             let consideration = &considerations[i];
-            let raw = self.raw(&consideration.input, advert, object, free, spot);
-            let curved = match consideration
-                .curve
-                .as_ref()
-                .and_then(|curve| curve.resolve(self.data))
-            {
-                Some(curve) => f64::from(curve.at(raw as f32)),
-                None => raw,
-            }
-            .clamp(0.0, 1.0);
+            let (raw, curved) = if self.abstract_mode && !consideration.input.reads_abstract() {
+                (1.0, 1.0)
+            } else {
+                let raw = self.raw(&consideration.input, advert, object, free, spot);
+                let curved = match consideration
+                    .curve
+                    .as_ref()
+                    .and_then(|curve| curve.resolve(self.data))
+                {
+                    Some(curve) => f64::from(curve.at(raw as f32)),
+                    None => raw,
+                }
+                .clamp(0.0, 1.0);
+                (raw, curved)
+            };
             let compensated = curved + (1.0 - curved) * share * curved;
             scored.read[i] = Some(Reading {
                 raw,

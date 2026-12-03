@@ -4,7 +4,10 @@
 //! speed and a skip compute the same values. An opt-in [`SimPlugins::set`]
 //! beside the kit's [`KitPlugins::set`](crate::KitPlugins::set); a World
 //! without it runs nothing of it, and the set's code that calls into it
-//! ([`settle`], [`add_delta`]) finds no holder.
+//! ([`settle`], [`add_delta`]) finds no holder. A skip and an area's
+//! catch-up run minded holders in abstract mode (redo 8.9's second part,
+//! §2.9): activities chosen on a five-minute grid, nothing moving until
+//! they leave it.
 
 use serde::Deserialize;
 use tungsten_core::save::{RefCodec, RefReader, RefWriter};
@@ -19,6 +22,7 @@ use crate::foundation::describe::{
 use crate::foundation::phases::{Phase, ensure_phases};
 use crate::foundation::stats::STATS_APPLY;
 
+pub(crate) mod activity;
 pub(crate) mod body;
 pub(crate) mod clock;
 pub(crate) mod construction;

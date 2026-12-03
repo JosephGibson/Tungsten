@@ -11,7 +11,8 @@
 //! builds it, and a walker sent through its cell walks round the wall. A
 //! storyteller (§2.7): 60 world days replay their log from the seed across
 //! a save at day 30. Population rows (§2.8): a hamlet's colonists leave
-//! with the green as rows and come back with their state.
+//! with the green as rows and come back with their state. Abstract mode
+//! (§2.9): a night skip sleeps two colonists on the cots.
 
 use glam::Vec2;
 use tungsten_core::physics::Position;
@@ -670,6 +671,57 @@ fn a_hamlet_demotes_and_promotes() {
                 food < 0.8 - 0.0667 * 3.0,
                 "dt {dt}: {key}'s food fell: {food}"
             );
+        }
+    }
+}
+
+#[test]
+fn a_night_skip_sleeps_the_colony() {
+    // Abstract mode (§2.9): two colonists spawned at 22:00 choose the cots
+    // at 22:05, the first grid time after, sleep to 06:00, their block's
+    // end, and stand at the cots' spots in the morning: rested, food fallen
+    // at half its rate asleep, their statuses ended.
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        harness.step(1);
+        let night = 22 * HOUR;
+        skip(harness.world_mut(), night, &[]).unwrap();
+        let cots = [
+            spawn(&mut harness, "cot", [60.0, 40.0]),
+            spawn(&mut harness, "cot", [120.0, 40.0]),
+        ];
+        let colonists = [
+            colonist(&mut harness, [80.0, 120.0], 0.9),
+            colonist(&mut harness, [100.0, 120.0], 0.9),
+        ];
+        let morning = 30 * HOUR;
+        let done = skip(harness.world_mut(), morning, &[]).unwrap();
+        assert_eq!(
+            (done.reached, done.reason),
+            (morning, SkipReason::Until),
+            "dt {dt}"
+        );
+        let spots: Vec<Vec2> = cots
+            .iter()
+            .map(|&cot| point_of(&harness, cot) + Vec2::new(0.0, 12.0))
+            .collect();
+        let mut stood: Vec<Vec2> = colonists
+            .iter()
+            .map(|&colonist| body_at(&harness, colonist))
+            .collect();
+        stood.sort_by(|a, b| a.x.total_cmp(&b.x));
+        assert_eq!(stood, spots, "dt {dt}: each at a cot's spot");
+        let food = 0.9 - 0.0667 * 5.0 / 60.0 - 0.0667 * 0.5 * 475.0 / 60.0;
+        for colonist in colonists {
+            let fed = sim_value(&harness, colonist, "food");
+            assert!(
+                (fed - food).abs() < 1e-4,
+                "dt {dt}: food {fed} against {food}"
+            );
+            let rest = sim_value(&harness, colonist, "rest");
+            assert!((rest - 1.0).abs() < 1e-9, "dt {dt}: rest {rest}");
+            assert!(!has_tag(&harness, colonist, "status.sleeping"), "dt {dt}");
+            assert_eq!(place(&harness, colonist), None, "dt {dt}: released");
         }
     }
 }

@@ -26,7 +26,8 @@
 //! 8.1's third plan's cutscene: the keeper's turn, started from its zone,
 //! played through and skipped on Cancel to the same end. 8.14's second
 //! plan: gossips who find each other on the neighbour index and meet.
-//! 8.9's second part: a pilgrim's ration goes stale on a week's road.
+//! 8.9's second part: a pilgrim's ration goes stale on a week's road; a
+//! warden, a simulated resident, caught up at the quay's return.
 
 use glam::Vec2;
 use tungsten_core::RigidBody;
@@ -2802,5 +2803,56 @@ fn a_ration_goes_stale_on_the_road() {
         let stale = sim_value(&harness, pilgrim, "food") - before;
         assert!((stale - 0.25).abs() < 0.005, "dt {dt}: stale {stale}");
         assert_eq!(count_of(harness.world(), pilgrim, "ration"), 0, "dt {dt}");
+    }
+}
+
+/// Abstract mode's catch-up (redo 8.9's second part, §2.9): the warden, a
+/// simulated resident on the ferryman's day, is promoted at the quay's
+/// nets, where a hearth seat is saved; it is a row from the walker's
+/// leaving for the inn until its return after a skip to 10:00. Caught up
+/// from its departure, it took the seat and stands at its first spot, its
+/// food fallen 0.1 an hour from its promotion and `need.hungry` held.
+#[test]
+fn a_warden_catches_up_on_return() {
+    use crate::areas::{start, travel};
+    use crate::kit::sim::{Resident, Residents};
+    let warden = |harness: &Harness| {
+        harness
+            .world()
+            .query::<(Entity, &Resident)>()
+            .find(|(_, resident)| resident.key() == "warden")
+            .map(|(entity, _)| entity)
+    };
+    for dt in DTS {
+        let mut harness = with_areas(dt);
+        harness.step(1);
+        start(harness.world_mut(), "quay").unwrap();
+        let promoted = sim_now(&harness);
+        assert!(warden(&harness).is_some(), "dt {dt}: at the nets");
+        let world = harness.world_mut();
+        let seat = world
+            .prepare_prefab("hearth_seat", Vec2::new(128.0, 16.0))
+            .unwrap()
+            .saved(world, Some("quay"))
+            .spawn(world);
+        let spot = drawn_at(&harness, seat) + Vec2::new(-12.0, 16.0);
+        let walker = spawn(&mut harness, "night_warden", [16.0, 48.0]);
+        travel(harness.world_mut(), walker, "inn.door").unwrap();
+        until_arrived(&mut harness);
+        assert!(warden(&harness).is_none(), "dt {dt}: gone with the quay");
+        assert!(harness.world().resource::<Residents>().is_row("warden"));
+        skip(harness.world_mut(), 10 * HOUR, &[]).unwrap();
+        travel(harness.world_mut(), walker, "quay.door").unwrap();
+        until_arrived(&mut harness);
+        let back = warden(&harness).expect("promoted at the quay's load");
+        assert_eq!(body_at(&harness, back), spot, "dt {dt}: at the seat");
+        let food = sim_value(&harness, back, "food");
+        let fallen = 0.6 - 0.1 * (sim_now(&harness) - promoted) as f64 / HOUR as f64;
+        assert!(
+            (food - fallen).abs() < 1e-4,
+            "dt {dt}: food {food} against {fallen}"
+        );
+        let tags = harness.world().get::<Tags>(back).unwrap();
+        assert!(tags.has("need.hungry"), "dt {dt}");
     }
 }
