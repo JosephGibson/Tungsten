@@ -19,9 +19,11 @@ use crate::foundation::explain::{
     CritRecord, ExplainRecord, HitPartRecord, HitRecord, KitExplain, LineOutcome, LineRecord,
     OriginStep, PartOrigin, PartRecord, ReadAt, SheetRecord, StatRecord, outcome, why,
 };
-use crate::foundation::lines::{Line, Reach, Read, Scope, Sums, TagSet};
+use crate::foundation::lines::{Line, Per, Reach, Read, Scope, Sums, TagSet};
 use crate::foundation::optional_non_negative;
-use crate::foundation::stats::{Modifier, StatLine, Stats, check_at_use, valid_stat};
+use crate::foundation::stats::{
+    Modifier, PER, StatLine, Stats, check_at_use, check_per, valid_stat,
+};
 use crate::foundation::tags::{TRACK_DOT, TRACK_HIT, TagFilter, Tags, covers, valid_tag};
 use crate::intent::ability::{Abilities, Ability};
 
@@ -37,8 +39,13 @@ pub(crate) const DELIVERY: &str = "delivery";
 /// What a skill's line changes.
 #[derive(Debug, Clone, PartialEq)]
 enum LineKind {
-    /// A stat the sheet reads, by a modifier.
-    Stat { stat: String, modifier: Modifier },
+    /// A stat the sheet reads, by a modifier, counted per a primary when
+    /// it has a `per` (redo 8.7), boxed so the line keeps its size.
+    Stat {
+        stat: String,
+        modifier: Modifier,
+        per: Option<Box<Per>>,
+    },
     /// Flat damage of a type, a range, added to that type's part.
     Added { kind: String, range: [f32; 2] },
     /// Penetration points for the parts of a type.
@@ -106,10 +113,91 @@ impl SkillLine {
             kind: LineKind::Stat {
                 stat: stat.to_owned(),
                 modifier,
+                per: None,
             },
             scope,
         };
         made.checked("stat")
+    }
+
+    /// The stat line, counted per the primary `per` names (redo 8.7): its
+    /// value times `floor(primary / step)`, the holder's primary read at
+    /// the use; a line the use leaves for the hit carries the count frozen
+    /// in.
+    ///
+    /// # Panics
+    ///
+    /// When it is no stat line, its modifier is no `add` or `pct`, or it
+    /// sits on its own primary.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use tungsten_kit::{Line, Modifier, Per, SkillLine};
+    ///
+    /// let line = SkillLine::stat("damage", Line::new(Modifier::Pct(0.02))).with_per(Per::new("might", 1.0));
+    /// assert_eq!(line.per().map(Per::stat), Some("might"));
+    /// ```
+    #[must_use]
+    #[track_caller]
+    pub fn with_per(mut self, with: Per) -> Self {
+        match &mut self.kind {
+            LineKind::Stat { per, .. } => *per = Some(Box::new(with)),
+            _ => panic!("SkillLine::with_per: only a stat line takes a `per`"),
+        }
+        self.checked("with_per")
+    }
+
+    /// Its `per`, for a stat line counted per a primary.
+    #[must_use]
+    pub fn per(&self) -> Option<&Per> {
+        match &self.kind {
+            LineKind::Stat { per, .. } => per.as_deref(),
+            _ => None,
+        }
+    }
+
+    /// Its stat modifier at the use of a holder with `stats`: a `per`
+    /// line's value counted by the holder's primary, 0 without it.
+    pub(crate) fn modifier_for(&self, stats: Option<&Stats>) -> Option<Modifier> {
+        match &self.kind {
+            LineKind::Stat {
+                modifier,
+                per: None,
+                ..
+            } => Some(*modifier),
+            LineKind::Stat {
+                modifier,
+                per: Some(per),
+                ..
+            } => Some(per.scale(
+                *modifier,
+                stats.and_then(|s| s.get(per.stat())).unwrap_or(0.0),
+            )),
+            _ => None,
+        }
+    }
+
+    /// The line as a use leaves it for the hit, its `per`'s count by
+    /// `stats`' primary frozen into its modifier (§5.4 of the ARPG
+    /// design): a hit never reads its user.
+    pub(crate) fn frozen(&self, stats: Option<&Stats>) -> Self {
+        match (&self.kind, self.modifier_for(stats)) {
+            (
+                LineKind::Stat {
+                    stat, per: Some(_), ..
+                },
+                Some(modifier),
+            ) => Self {
+                kind: LineKind::Stat {
+                    stat: stat.clone(),
+                    modifier,
+                    per: None,
+                },
+                scope: self.scope.clone(),
+            },
+            _ => self.clone(),
+        }
     }
 
     /// Flat damage of `kind`, from `min` to `max`, added to that type's
@@ -234,11 +322,13 @@ impl SkillLine {
         self.checked("against")
     }
 
-    /// Its stat and modifier, for a stat line.
+    /// Its stat and modifier, for a stat line: a line with a
+    /// [`per`](Self::per) gives its value for one count, which a use
+    /// scales by its holder's primary.
     #[must_use]
     pub fn as_stat(&self) -> Option<(&str, Modifier)> {
         match &self.kind {
-            LineKind::Stat { stat, modifier } => Some((stat, *modifier)),
+            LineKind::Stat { stat, modifier, .. } => Some((stat, *modifier)),
             _ => None,
         }
     }
@@ -304,13 +394,25 @@ impl SkillLine {
     /// and no wait for the hit on what a use spends.
     fn check(&self) -> Result<(), String> {
         match &self.kind {
-            LineKind::Stat { stat, modifier } => {
+            LineKind::Stat {
+                stat,
+                modifier,
+                per,
+            } => {
                 if !valid_stat(stat) {
                     return Err(format!(
                         "stat: `{stat}` is not a stat name (`[a-z][a-z0-9_]*`)"
                     ));
                 }
                 Line::scoped(*modifier, self.scope.clone())?;
+                if let Some(per) = per {
+                    Per::check_modifier(*modifier)?;
+                    if per.stat() == stat {
+                        return Err(format!(
+                            "per: `{stat}` is the primary its line counts per; a primary takes no `per` line"
+                        ));
+                    }
+                }
                 check_at_use(stat, &self.scope)
             }
             LineKind::Added { kind, range } => {
@@ -370,7 +472,12 @@ impl SkillLine {
                 check_type(world, &format!("{field}.{form}.from"), from, true)?;
                 check_type(world, &format!("{field}.{form}.to"), to, false)
             }
-            LineKind::Stat { .. } => Ok(()),
+            LineKind::Stat {
+                stat,
+                per: Some(per),
+                ..
+            } => check_per(world, field, stat, per),
+            LineKind::Stat { per: None, .. } => Ok(()),
         }
     }
 }
@@ -394,6 +501,8 @@ struct SkillLineFields {
     stat: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     modifier: Option<Modifier>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    per: Option<Per>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     added: Option<BTreeMap<String, [f32; 2]>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -438,6 +547,9 @@ impl TryFrom<SkillLineFields> for SkillLine {
                     .to_string(),
             );
         }
+        if fields.per.is_some() && fields.stat.is_none() {
+            return Err("per: only a stat line takes a `per`".to_string());
+        }
         let kind = if let Some(added) = fields.added {
             let (kind, range) = only(added, "added")?;
             LineKind::Added { kind, range }
@@ -451,7 +563,11 @@ impl TryFrom<SkillLineFields> for SkillLine {
             let (from, to, pct) = rule.into_parts();
             LineKind::Extra { from, to, pct }
         } else if let (Some(stat), Some(modifier)) = (fields.stat, fields.modifier) {
-            LineKind::Stat { stat, modifier }
+            LineKind::Stat {
+                stat,
+                modifier,
+                per: fields.per.map(Box::new),
+            }
         } else {
             return Err("a stat line names its `stat` and its `modifier`".to_string());
         };
@@ -475,6 +591,7 @@ impl From<SkillLine> for SkillLineFields {
         let mut fields = Self {
             stat: None,
             modifier: None,
+            per: None,
             added: None,
             pen: None,
             convert: None,
@@ -484,9 +601,14 @@ impl From<SkillLine> for SkillLineFields {
             against: line.scope.against_filter().clone(),
         };
         match line.kind {
-            LineKind::Stat { stat, modifier } => {
+            LineKind::Stat {
+                stat,
+                modifier,
+                per,
+            } => {
                 fields.stat = Some(stat);
                 fields.modifier = Some(modifier);
+                fields.per = per.map(|per| *per);
             }
             LineKind::Added { kind, range } => fields.added = Some(BTreeMap::from([(kind, range)])),
             LineKind::Pen { kind, points } => fields.pen = Some(BTreeMap::from([(kind, points)])),
@@ -991,7 +1113,7 @@ impl Delivery {
             .holder(Some(&self.holder_tags))
             .against(target);
         for (_, line) in &self.deferred {
-            if let LineKind::Stat { stat, modifier } = &line.kind
+            if let LineKind::Stat { stat, modifier, .. } = &line.kind
                 && read.reach_scope(&line.scope) == Reach::Applies
             {
                 match stat.as_str() {
@@ -1019,7 +1141,7 @@ impl Delivery {
                     continue;
                 }
                 match &line.kind {
-                    LineKind::Stat { stat, modifier } if stat == Stats::DAMAGE => {
+                    LineKind::Stat { stat, modifier, .. } if stat == Stats::DAMAGE => {
                         hit.fold(*modifier);
                     }
                     LineKind::Pen { kind, points } if covers(&part.kind, kind) => pen += points,
@@ -1040,7 +1162,7 @@ impl Delivery {
                 .against(target);
             let mut dot = part.dot.sums();
             for (_, line) in &self.deferred {
-                if let LineKind::Stat { stat, modifier } = &line.kind
+                if let LineKind::Stat { stat, modifier, .. } = &line.kind
                     && stat == Stats::DAMAGE
                     && dot_read.reach_scope(&line.scope) == Reach::Applies
                 {
@@ -1114,7 +1236,7 @@ impl Delivery {
             .against(target);
         for (source, line) in &self.deferred {
             let (stat, modifier) = match &line.kind {
-                LineKind::Stat { stat, modifier } if stat == Stats::DAMAGE => {
+                LineKind::Stat { stat, modifier, .. } if stat == Stats::DAMAGE => {
                     (Stats::DAMAGE, *modifier)
                 }
                 LineKind::Pen { kind, points } if covers(&part.kind, kind) => {
@@ -1349,6 +1471,14 @@ pub(crate) fn describe_skills(
         .field(
             FieldDescription::new("modifier", FieldType::Shape(MODIFIER), "the change, with `stat`")
                 .default("null"),
+        )
+        .field(
+            FieldDescription::new(
+                "per",
+                FieldType::Shape(PER),
+                "a stat line counted per a primary: an `add` or `pct` line's value times `floor(primary / step)`, the holder's at the use; frozen into a line left for the hit",
+            )
+            .default("null"),
         )
         .field(
             FieldDescription::new(
@@ -1738,9 +1868,7 @@ pub(crate) fn resolve(
     };
     let modifier_of = |line: Source<'_>| match line {
         Source::Stat(_, stat_line) => stat_line.modifier(),
-        Source::Skill(_, line) => line
-            .as_stat()
-            .map_or(Modifier::Add(0.0), |(_, modifier)| modifier),
+        Source::Skill(_, line) => line.modifier_for(stats).unwrap_or(Modifier::Add(0.0)),
     };
     let scope_of = |line: Source<'_>| match line {
         Source::Stat(_, stat_line) => stat_line.scope().cloned().unwrap_or_default(),
@@ -1814,12 +1942,12 @@ pub(crate) fn resolve(
             if reach(&at_use, line) == Reach::Deferred {
                 let (source, kept) = match line {
                     Source::Stat(stat, stat_line) => {
-                        let Some(line) = stat_line.line() else {
+                        let Some(line) = stat_line.frozen() else {
                             continue;
                         };
-                        (stat_line.source(), SkillLine::stat(stat, line.clone()))
+                        (stat_line.source(), SkillLine::stat(stat, line))
                     }
-                    Source::Skill(source, line) => (source, line.clone()),
+                    Source::Skill(source, line) => (source, line.frozen(stats)),
                 };
                 deferred.push((source.to_owned(), kept));
             }

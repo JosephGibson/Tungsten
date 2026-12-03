@@ -4,5 +4,9 @@
   },
   "use_speed": {
     "min": 0
+  },
+  "vigour": {
+    "min": 0,
+    "primary": true
   }
 }

@@ -245,6 +245,9 @@
     },
     "bread_shelf": {
       "path": "prefabs/bread_shelf.json"
+    },
+    "retainer": {
+      "path": "prefabs/retainer.json"
     }
   },
   "data": {
@@ -402,6 +405,9 @@
       },
       "dining": {
         "path": "data/stats/dining.json"
+      },
+      "primaries": {
+        "path": "data/stats/primaries.json"
       }
     },
     "calendar": {

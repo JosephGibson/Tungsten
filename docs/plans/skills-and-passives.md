@@ -1,6 +1,6 @@
-# Skills and passives (8.7's first plan, `skills-and-passives`) — draft
+# Skills and passives (8.7's first plan, `skills-and-passives`) — in progress
 
-- **status:** draft
+- **status:** in progress
 - **goal:** Land 8.7's first plan from the [roadmap redo](roadmap-redo.md)'s 8.7 row and §7.3 (`D-218`) and the [ARPG design](arpg-design.md)'s PA-3, PA-4, PA-9, PA-17, PA-18 and the first half of PA-22 (§15, §16). The plan covers:
   - **Primary stats and `per` lines:** a line worth its value times `floor(primary / step)`, and primaries resolved first.
   - **The sheet's new reads:** `area` (√area on a spawned or placed hitbox and a cone's reach) and `projectile_speed` (each payload's own speed scaled).
@@ -781,6 +781,7 @@ Test counts are quoted from `rtk proxy cargo test …`; a filter's count is the 
 
 | Step | Date | Verdict | Key numbers | Paths |
 | --- | --- | --- | --- | --- |
+| 1 | 2026-12-03 | Done | **Named tests:** stats `7 passed`, sheet `2 passed`, recipes `2 passed` (stalwart 140 → 150 with +5 vigour; retainer's cooldown 1.6, `skill:#0` at `Add(-0.4)`). **Common checks:** fmt 0; `just lint` 0; kit lib `1900 passed`; kit doc `44 passed`; umbrella `1337 passed`; template `186 passed`; 01 `66 passed`; 02 `37 passed`; 03 `13 passed`; guard-files diff 0; `just api` 0, `api-check` 0, `repo-check` 0, `ctx` 0. **Sizes:** `Stat` 64, `KeptLine` 272, `KeptEntry` 272, `SkillLine` 272, `PerLine` = `Line`. **Census:** shapes 225 → 226, numeric checks 414 → 415 (`per` and its step). **Forced pin:** `crates/tungsten-kit/src/lib.rs` re-exports the public `Per`. **Incident:** the first draft's `PerLine` (a `Line` plus `Option<Per>`) grew saved and scene line lists and moved 01's `play` `allocated_bytes` by +680. The enum with the `Per` behind a box keeps `Line`'s size, and 01 holds. **Review (medium):** fixed `Per::scale` overflow (f64, clamped), the fractional step's floor (1e-6 relative slack), `per` chains through the API and saves (`per_conflict`), the `as_stat` doc and `check_per`'s wording. Three stand: a primary is read at the entity level, as §2.3 says, which the doc states; `primary: false` is written only by the describe round-trip, whose default check needs it; `use_speed` in `primaries.json` is the plan's Step 3 content. | `foundation/{lines,stats}.rs`, `intent/sheet.rs`, `lib.rs`, `tests/{stats,sheet,describe}.rs`, the recipes, the arpg/rpg fixtures, `api/*` |
 
 ## Follow-ups
 

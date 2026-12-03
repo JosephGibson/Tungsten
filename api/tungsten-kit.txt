@@ -4037,6 +4037,7 @@ pub const tungsten_kit::Stats::STATUS_RATE: &'static str
 pub const tungsten_kit::Stats::STATUS_STRENGTH: &'static str
 pub const tungsten_kit::Stats::WELL_KNOWN: [&'static str; 16]
 pub fn tungsten_kit::Stats::add_line(&mut self, &str, &str, tungsten_kit::Line)
+pub fn tungsten_kit::Stats::add_line_per(&mut self, &str, &str, tungsten_kit::Line, tungsten_kit::Per)
 pub fn tungsten_kit::Stats::add_modifier(&mut self, &str, &str, tungsten_kit::Modifier) -> bool
 pub fn tungsten_kit::Stats::base(&self, &str) -> core::option::Option<f32>
 pub fn tungsten_kit::Stats::base_id(&self, tungsten_kit::StatId) -> core::option::Option<f32>
@@ -11639,6 +11640,31 @@ impl core::marker::Unpin for tungsten_kit::Penetration
 impl core::marker::UnsafeUnpin for tungsten_kit::Penetration
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::Penetration
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::Penetration
+pub struct tungsten_kit::Per
+impl tungsten_kit::Per
+pub fn tungsten_kit::Per::coefficient(&self, f32) -> f32
+pub fn tungsten_kit::Per::new(&str, f32) -> Self
+pub fn tungsten_kit::Per::scale(&self, tungsten_kit::Modifier, f32) -> tungsten_kit::Modifier
+pub fn tungsten_kit::Per::stat(&self) -> &str
+pub fn tungsten_kit::Per::step(&self) -> f32
+impl core::clone::Clone for tungsten_kit::Per
+pub fn tungsten_kit::Per::clone(&self) -> tungsten_kit::Per
+impl core::cmp::PartialEq for tungsten_kit::Per
+pub fn tungsten_kit::Per::eq(&self, &tungsten_kit::Per) -> bool
+impl core::fmt::Debug for tungsten_kit::Per
+pub fn tungsten_kit::Per::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tungsten_kit::Per
+impl serde_core::ser::Serialize for tungsten_kit::Per
+pub fn tungsten_kit::Per::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for tungsten_kit::Per
+pub fn tungsten_kit::Per::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
+impl core::marker::Freeze for tungsten_kit::Per
+impl core::marker::Send for tungsten_kit::Per
+impl core::marker::Sync for tungsten_kit::Per
+impl core::marker::Unpin for tungsten_kit::Per
+impl core::marker::UnsafeUnpin for tungsten_kit::Per
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::Per
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::Per
 pub struct tungsten_kit::Perception
 impl tungsten_kit::Perception
 pub fn tungsten_kit::Perception::freshest(&self) -> core::option::Option<&tungsten_kit::Recall>
@@ -12658,10 +12684,12 @@ pub fn tungsten_kit::SkillLine::as_stat(&self) -> core::option::Option<(&str, tu
 pub fn tungsten_kit::SkillLine::convert(&str, &str, f32) -> Self
 pub fn tungsten_kit::SkillLine::extra(&str, &str, f32) -> Self
 pub fn tungsten_kit::SkillLine::pen(&str, f32) -> Self
+pub fn tungsten_kit::SkillLine::per(&self) -> core::option::Option<&tungsten_kit::Per>
 pub fn tungsten_kit::SkillLine::scope(&self) -> &tungsten_kit::Scope
 pub fn tungsten_kit::SkillLine::stat(&str, tungsten_kit::Line) -> Self
 pub fn tungsten_kit::SkillLine::while_holder(self, tungsten_kit::TagFilter) -> Self
 pub fn tungsten_kit::SkillLine::with(self, tungsten_kit::TagFilter) -> Self
+pub fn tungsten_kit::SkillLine::with_per(self, tungsten_kit::Per) -> Self
 impl core::clone::Clone for tungsten_kit::SkillLine
 pub fn tungsten_kit::SkillLine::clone(&self) -> tungsten_kit::SkillLine
 impl core::cmp::PartialEq for tungsten_kit::SkillLine
@@ -13247,6 +13275,7 @@ pub const tungsten_kit::Stats::STATUS_RATE: &'static str
 pub const tungsten_kit::Stats::STATUS_STRENGTH: &'static str
 pub const tungsten_kit::Stats::WELL_KNOWN: [&'static str; 16]
 pub fn tungsten_kit::Stats::add_line(&mut self, &str, &str, tungsten_kit::Line)
+pub fn tungsten_kit::Stats::add_line_per(&mut self, &str, &str, tungsten_kit::Line, tungsten_kit::Per)
 pub fn tungsten_kit::Stats::add_modifier(&mut self, &str, &str, tungsten_kit::Modifier) -> bool
 pub fn tungsten_kit::Stats::base(&self, &str) -> core::option::Option<f32>
 pub fn tungsten_kit::Stats::base_id(&self, tungsten_kit::StatId) -> core::option::Option<f32>

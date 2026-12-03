@@ -469,7 +469,7 @@ component squad: A squad's member: members of one id share a board, its freshest
   genres: top_down, shooter
   sample: { "id": "a" }
 component stats: Named values with ordered modifiers, which the movers, health and cooldowns read.
-  field bases: stat name → finite base, or { base, lines: [line] } — the value itself: each stat well-known or declared, its base within its bounds; a line is `{ modifier, with, while, against }`, the entity's own under the source `base`, its tags declared
+  field bases: stat name → finite base, or { base, lines: [line] } — the value itself: each stat well-known or declared, its base within its bounds; a line is `{ modifier, with, while, against, per }`, the entity's own under the source `base`, its tags declared; `per` (an `add` or `pct` line, not on a primary) counts it once per whole step of a declared primary
   genres: platformer, top_down, rpg, shooter, arpg, sim
   sample: { "move_speed": 160 }
 component stay_in_view: Clamps the entity's box inside an area and stops its outward speed; exactly one of `region` and `view`.
@@ -1483,6 +1483,10 @@ shape pattern_entry: How a pattern steers: interest summed and danger at its lar
   field far: patterns ID or entry = null — the entry a far holder steers by under the level of detail; not its own
   field contributors: list of shape contributor — 1 to 16
   sample: { "contributors": [{ "path": {} }, { "walls": {} }] }
+shape per: A line's count per a primary (redo 8.7): its value times `floor(primary / step)`, the holder's entity-level value, 0 without it.
+  field stat: text — the primary it reads, a `stats` entry declared `primary`; the line's own stat is none
+  field step: f32 (> 0) = 1.0 — the primary's amount each count takes
+  sample: { "stat": "vigour", "step": 1 }
 shape perception_dark: The dark: a target whose light is below `below` is seen only within `range`.
   field below: f32 (>= 0) — the light, the ambient's luma plus the lights', below which a target stands in the dark
   field range: f32 (>= 0) — world pixels within which a target in the dark is seen
@@ -1689,6 +1693,7 @@ shape skill_bases: A skill sheet's own values.
 shape skill_line: A line a skill reads: a stat's modifier, flat damage of a type, or penetration for a type's parts, with its filters.
   field stat: text = null — the stat its `modifier` changes; beside `modifier` alone
   field modifier: shape modifier = null — the change, with `stat`
+  field per: shape per = null — a stat line counted per a primary: an `add` or `pct` line's value times `floor(primary / step)`, the holder's at the use; frozen into a line left for the hit
   field added: one damage type → [min, max] = null — flat damage added to that type's part; may not wait for the hit
   field pen: one damage type → points = null — penetration for the parts of that type and its descendants, by type or history
   field convert: shape conversion_rule = null — a share of each part of `from` (or a descendant) converted to `to` at a use, its history the part's and its type; may not wait for the hit
@@ -1766,6 +1771,7 @@ shape stat_bounds: A game stat's clamp.
   field lines: list of shape stat_line = null — lines on every sim holder of the stat under the source `stat`, their amounts read again at each event; a well-known stat's entry takes these alone (redo 8.9)
   field bands: list of shape stat_band = null — a dynamic or derived stat's thresholds, at most eight: a chain of `below` bands each lower than the last and one of `above` bands each higher, their gaps clear of each other (redo 8.9)
   field urgency: curves ID or entry = null — a need's urgency (redo 8.2's minds): the curve from the holder's level of the stat to how pressing it is, 0 to 1, which a mind's `benefit` multiplies each advert's `satisfies` by
+  field primary: bool = false — a primary (redo 8.7): it resolves first from its own lines, and an `add` or `pct` line on another stat may count per it; no line on it takes a `per`
   sample: {}
 shape stat_condition: A stat the target has, within inclusive finite bounds when given.
   field name: text — the stat: well known or declared; the load checks it

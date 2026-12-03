@@ -1107,3 +1107,34 @@ fn a_warlord_paces_packs_by_kills() {
         );
     }
 }
+
+/// Redo 8.7's primaries: the stalwart's 2 `max_health` per `vigour` is +40
+/// at 20 vigour, its `Health`'s max from its first step; more vigour moves
+/// both at once.
+#[test]
+fn a_stalwarts_vigour_gives_two_health_a_point() {
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let stalwart = spawn(&mut harness, "stalwart", [0.0, 0.0]);
+        harness.step(1);
+        let health_max = |harness: &Harness| {
+            let world = harness.world();
+            (
+                world
+                    .get::<Stats>(stalwart)
+                    .unwrap()
+                    .get(Stats::MAX_HEALTH)
+                    .unwrap(),
+                world.get::<crate::kit::Health>(stalwart).unwrap().max(),
+            )
+        };
+        assert_eq!(health_max(&harness), (140.0, 140.0), "dt {dt}");
+        harness
+            .world_mut()
+            .get_mut::<Stats>(stalwart)
+            .unwrap()
+            .add_modifier("vigour", "ring", Modifier::Add(5.0));
+        harness.step(1);
+        assert_eq!(health_max(&harness), (150.0, 150.0), "dt {dt}: 25 vigour");
+    }
+}

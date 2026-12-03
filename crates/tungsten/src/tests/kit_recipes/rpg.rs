@@ -2917,3 +2917,41 @@ fn the_crowd_swaps_thirty_two_a_step() {
         }
     }
 }
+
+/// Redo 8.7's primaries: the retainer's skill takes 0.1 s off its 2 s
+/// cooldown per 5 `might`, 1.6 s at 20, its line read at the use.
+#[test]
+fn a_retainers_might_scales_its_skill() {
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        harness.world_mut().insert_resource(KitExplain::new());
+        let retainer = spawn(&mut harness, "retainer", [0.0, 0.0]);
+        harness.step(1);
+        assert_eq!(
+            crate::kit::use_ability(harness.world_mut(), retainer, "#0"),
+            crate::kit::Used::Used
+        );
+        let sheet = harness
+            .world()
+            .resource::<KitExplain>()
+            .last_sheet()
+            .unwrap();
+        let cooldown = sheet
+            .stats
+            .iter()
+            .find(|stat| stat.stat == "cooldown")
+            .unwrap();
+        assert!(
+            (cooldown.value - 1.6).abs() < 1e-6,
+            "dt {dt}: {}",
+            cooldown.value
+        );
+        assert_eq!(cooldown.lines.len(), 1);
+        assert_eq!(cooldown.lines[0].source, "skill:#0");
+        assert!(
+            matches!(cooldown.lines[0].modifier, Modifier::Add(v) if (v + 0.4).abs() < 1e-6),
+            "dt {dt}: {:?}",
+            cooldown.lines[0].modifier
+        );
+    }
+}

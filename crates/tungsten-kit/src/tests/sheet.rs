@@ -1478,3 +1478,106 @@ fn a_dot_status_takes_its_rate_from_the_hit() {
     assert_eq!(ticks[0], [1.5; 5], "3 a second, a tick every half second");
     assert_eq!(ticks[0], ticks[1]);
 }
+
+/// A stat line on `stat` of `modifier` counted per `might`'s `step`.
+fn per_might(stat: &str, modifier: Modifier, step: f32) -> SkillLine {
+    SkillLine::stat(stat, Line::new(modifier)).with_per(Per::new("might", step))
+}
+
+#[test]
+fn a_skill_lines_per_reads_its_holders_primary() {
+    let (mut world, _) = rig();
+    let ability = cinder().with_skill(
+        Skill::new()
+            .with_damage("damage.fire", 10.0, 10.0)
+            .with_crit_chance(0.05)
+            .with_cost(10.0)
+            .with_line(per_might(Stats::COST, Modifier::Add(1.0), 5.0))
+            .with_line(per_might(Stats::DAMAGE, Modifier::Pct(0.02), 1.0)),
+    );
+    let holder = caster(&mut world, ability, Stats::new().with("might", 20.0));
+    // A holder-wide line counts per the same primary.
+    world.get_mut::<Abilities>(holder).unwrap().add_lines(
+        "passive:keen",
+        [per_might(Stats::CRIT_CHANCE, Modifier::Add(0.01), 4.0)],
+    );
+    let sheet = sheet_of(&world, holder);
+    assert_eq!(sheet.cost, Some(14.0), "10 + 1 × floor(20 / 5)");
+    let (pct, _) = sums(&sheet.delivery.parts[0]);
+    assert!(close(pct, 0.4), "0.02 × 20: {pct}");
+    let crit = sheet.delivery.crit_chance.sums().value(0.0, 1.0);
+    assert!((crit - 0.10).abs() < 1e-6, "0.05 + 0.01 × 5: {crit}");
+    // Without the primary, each reads 0.
+    world
+        .get_mut::<Stats>(holder)
+        .unwrap()
+        .set_base("might", 0.0);
+    let sheet = sheet_of(&world, holder);
+    assert_eq!(sheet.cost, Some(10.0));
+    assert!(close(sums(&sheet.delivery.parts[0]).0, 0.0));
+}
+
+#[test]
+fn a_deferred_per_line_freezes_its_coefficient_at_use() {
+    let (mut world, _) = rig();
+    let chilled = TagFilter::new().all(["status.chilled"]);
+    let ability = cinder().with_skill(
+        Skill::new()
+            .with_damage("damage.fire", 10.0, 10.0)
+            .with_line(
+                SkillLine::stat(
+                    Stats::DAMAGE,
+                    Line::new(Modifier::Pct(0.1)).against(chilled.clone()),
+                )
+                .with_per(Per::new("might", 1.0)),
+            ),
+    );
+    let mut stats = Stats::new().with("might", 20.0);
+    stats.add_line_per(
+        Stats::DAMAGE,
+        "passive:cold_snap",
+        Line::new(Modifier::Pct(0.05)).against(chilled),
+        Per::new("might", 10.0),
+    );
+    let holder = caster(&mut world, ability, stats);
+    let sheet = sheet_of(&world, holder);
+    let deferred: Vec<(&str, Modifier)> = sheet
+        .delivery
+        .deferred
+        .iter()
+        .map(|(source, line)| (source.as_str(), line.as_stat().unwrap().1))
+        .collect();
+    assert_eq!(
+        deferred,
+        [
+            ("passive:cold_snap", Modifier::Pct(0.1)),
+            ("skill:cinder", Modifier::Pct(2.0)),
+        ],
+        "each count frozen at 20 might"
+    );
+    assert!(
+        sheet
+            .delivery
+            .deferred
+            .iter()
+            .all(|(_, line)| line.per().is_none()),
+        "no `per` left"
+    );
+    // The hit reads the copy, never its user.
+    world
+        .get_mut::<Stats>(holder)
+        .unwrap()
+        .set_base("might", 0.0);
+    let saved = serde_json::to_value(&sheet.delivery).unwrap();
+    assert!(saved["deferred"][1][1].get("per").is_none(), "{saved}");
+    let chilled_brute = Tags::new(["status.chilled"]);
+    let mut out = Vec::new();
+    sheet
+        .delivery
+        .amounts(Some(&chilled_brute), 0.5, 1.0, &mut out, None);
+    assert!(
+        close(out[0].0, 10.0 * 3.1),
+        "10 × (1 + 0.1 + 2.0): {}",
+        out[0].0
+    );
+}

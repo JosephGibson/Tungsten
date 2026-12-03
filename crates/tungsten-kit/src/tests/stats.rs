@@ -867,3 +867,307 @@ fn a_well_known_stat_takes_declared_lines_and_no_bounds() {
         Some(1)
     );
 }
+
+/// A World with the stats plugin, declaring `vigour` and `might` primaries
+/// and `grit`, a game stat that is none, in a `stats` entry.
+fn primaries() -> (World, Schedule) {
+    let (mut world, schedule) = rig();
+    let entry: StatBoundsList = serde_json::from_value(json!({
+        "vigour": { "min": 0, "primary": true },
+        "might": { "min": 0, "primary": true },
+        "grit": {}
+    }))
+    .unwrap();
+    world
+        .resource_mut::<DataRegistry>()
+        .insert("primaries", entry);
+    (world, schedule)
+}
+
+#[test]
+fn a_per_line_adds_its_value_per_step_of_a_primary() {
+    let mut stats = Stats::new()
+        .with("vigour", 20.0)
+        .with(Stats::MAX_HEALTH, 100.0);
+    stats.add_line_per(
+        Stats::MAX_HEALTH,
+        "base",
+        Line::new(Modifier::Add(2.0)),
+        Per::new("vigour", 1.0),
+    );
+    assert_eq!(
+        stats.get(Stats::MAX_HEALTH),
+        Some(140.0),
+        "2 per vigour at 20"
+    );
+    // Step 10 at 25: two whole steps.
+    let mut stats = Stats::new().with("might", 25.0).with("grit", 1.0);
+    stats.add_line_per(
+        "grit",
+        "base",
+        Line::new(Modifier::Add(3.0)),
+        Per::new("might", 10.0),
+    );
+    assert_eq!(stats.get("grit"), Some(7.0), "1 + 3 × 2");
+    stats.add_line_per(
+        "grit",
+        "talent",
+        Line::new(Modifier::Pct(0.5)),
+        Per::new("might", 10.0),
+    );
+    assert_eq!(stats.get("grit"), Some(14.0), "7 × (1 + 0.5 × 2)");
+    // A holder without the primary reads 0.
+    let mut stats = Stats::new().with("grit", 1.0);
+    stats.add_line_per(
+        "grit",
+        "base",
+        Line::new(Modifier::Add(3.0)),
+        Per::new("might", 1.0),
+    );
+    assert_eq!(stats.get("grit"), Some(1.0));
+    // A whole number of steps an `f32` divides to just below counts, and
+    // a count stays finite.
+    assert_eq!(Per::new("might", 0.1).coefficient(0.7), 7.0);
+    let huge = Per::new("might", 1e-30).scale(Modifier::Add(1e30), 1e30);
+    assert!(
+        matches!(huge, Modifier::Add(v) if v == f32::MAX),
+        "{huge:?}"
+    );
+    // A line on a stat the holder lacks waits for it.
+    let mut stats = Stats::new().with("vigour", 5.0);
+    stats.add_line_per(
+        Stats::MAX_HEALTH,
+        "base",
+        Line::new(Modifier::Add(2.0)),
+        Per::new("vigour", 1.0),
+    );
+    stats.set_base(Stats::MAX_HEALTH, 10.0);
+    assert_eq!(stats.get(Stats::MAX_HEALTH), Some(20.0));
+}
+
+#[test]
+fn a_primary_change_recomputes_its_per_lines() {
+    let mut stats = Stats::new()
+        .with("vigour", 20.0)
+        .with(Stats::MAX_HEALTH, 100.0);
+    stats.add_line_per(
+        Stats::MAX_HEALTH,
+        "base",
+        Line::new(Modifier::Add(2.0)),
+        Per::new("vigour", 1.0),
+    );
+    stats.set_base("vigour", 25.0);
+    assert_eq!(stats.get(Stats::MAX_HEALTH), Some(150.0), "a new base");
+    stats.add_modifier("vigour", "ring", Modifier::Add(5.0));
+    assert_eq!(stats.get(Stats::MAX_HEALTH), Some(160.0), "a modifier");
+    stats.add_line("vigour", "node", Line::new(Modifier::Pct(1.0)));
+    assert_eq!(
+        stats.get(Stats::MAX_HEALTH),
+        Some(220.0),
+        "an unscoped line: 60 vigour"
+    );
+    assert_eq!(stats.remove_modifiers("node"), 1);
+    assert_eq!(stats.get(Stats::MAX_HEALTH), Some(160.0), "its removal");
+    let stats = stats.with_bounds("vigour", 0.0, 10.0);
+    assert_eq!(stats.get(Stats::MAX_HEALTH), Some(120.0), "a clamp");
+    let mut stats = stats;
+    assert!(stats.set_base_id(StatId::of("vigour"), 0.0));
+    assert_eq!(
+        stats.get(Stats::MAX_HEALTH),
+        Some(110.0),
+        "the sim's mirror: 5 vigour from the ring"
+    );
+    // Removing the line itself recomputes its stat.
+    assert_eq!(stats.remove_modifiers("base"), 1);
+    assert_eq!(stats.get(Stats::MAX_HEALTH), Some(100.0));
+    assert!(stats.lines().next().is_none());
+}
+
+#[test]
+fn a_scoped_per_line_reads_at_its_read() {
+    let mut stats = Stats::new().with("might", 20.0).with(Stats::DAMAGE, 10.0);
+    let spells = TagFilter::new().all(["skill.spell"]);
+    stats.add_line_per(
+        Stats::DAMAGE,
+        "base",
+        Line::new(Modifier::Pct(0.05)).with(spells),
+        Per::new("might", 2.0),
+    );
+    assert_eq!(stats.get(Stats::DAMAGE), Some(10.0), "an entity-level read");
+    let spell = [TagSet::Name("skill.spell")];
+    assert_eq!(
+        stats.read(Stats::DAMAGE, &Read::new(&spell)),
+        Some(15.0),
+        "10 × (1 + 0.05 × 10)"
+    );
+    let melee = [TagSet::Name("skill.melee")];
+    assert_eq!(stats.read(Stats::DAMAGE, &Read::new(&melee)), Some(10.0));
+    // A read at use leaves an `against` line for the hit, its count frozen.
+    let chilled = TagFilter::new().all(["status.chilled"]);
+    stats.add_line_per(
+        Stats::DAMAGE,
+        "passive:cold_snap",
+        Line::new(Modifier::Add(1.0)).against(chilled),
+        Per::new("might", 5.0),
+    );
+    let sums = stats.sums(Stats::DAMAGE, &Read::new(&spell).at_use());
+    let deferred: Vec<(&str, Modifier)> = sums
+        .deferred()
+        .map(|(source, line)| (source, line.modifier()))
+        .collect();
+    assert_eq!(deferred, [("passive:cold_snap", Modifier::Add(4.0))]);
+    stats.set_base("might", 0.0);
+    assert_eq!(
+        sums.deferred().next().unwrap().1.modifier(),
+        Modifier::Add(4.0),
+        "the copy holds"
+    );
+    assert_eq!(stats.read(Stats::DAMAGE, &Read::new(&spell)), Some(10.0));
+}
+
+#[test]
+fn per_refuses_a_non_primary_a_primarys_line_a_bad_step_and_a_mul() {
+    let (world, _) = primaries();
+    let components = world.resource::<ComponentRegistry>();
+    let check = |value| components.check_in(STATS, &value, &world);
+    let line = |per: serde_json::Value| json!({ "max_health": { "base": 100, "lines": [{ "modifier": { "add": 2 }, "per": per }] }, "vigour": 20 });
+    assert!(check(line(json!({ "stat": "vigour" }))).is_ok());
+    let not_primary = check(line(json!({ "stat": "grit" })))
+        .unwrap_err()
+        .to_string();
+    assert!(
+        not_primary.contains("max_health.lines.0.per.stat") && not_primary.contains("grit"),
+        "{not_primary}"
+    );
+    let on_primary = check(json!({
+        "might": { "base": 1, "lines": [{ "modifier": { "add": 2 }, "per": { "stat": "vigour" } }] }
+    }))
+    .unwrap_err()
+    .to_string();
+    assert!(on_primary.contains("might.lines.0.per"), "{on_primary}");
+    let own = check(json!({
+        "vigour": { "base": 1, "lines": [{ "modifier": { "add": 2 }, "per": { "stat": "vigour" } }] }
+    }));
+    assert!(own.is_err(), "a primary's line on itself");
+    for bad in [
+        json!({ "stat": "vigour", "step": 0 }),
+        json!({ "stat": "vigour", "step": -1 }),
+        json!({ "stat": "Vigour" }),
+    ] {
+        assert!(check(line(bad.clone())).is_err(), "{bad}");
+    }
+    for modifier in [json!({ "mul": 2 }), json!({ "override": 2 })] {
+        let value = json!({ "max_health": { "base": 100, "lines": [{ "modifier": modifier, "per": { "stat": "vigour" } }] } });
+        let error = check(value).unwrap_err().to_string();
+        assert!(error.contains("`add` or `pct`"), "{error}");
+    }
+    // A status's line keeps `Line`'s form, which refuses it.
+    assert!(
+        serde_json::from_value::<Line>(
+            json!({ "modifier": { "add": 1 }, "per": { "stat": "vigour" } })
+        )
+        .is_err()
+    );
+    // The calls refuse what they can see.
+    let mul = std::panic::catch_unwind(|| {
+        Stats::new().add_line_per(
+            "grit",
+            "x",
+            Line::new(Modifier::Mul(2.0)),
+            Per::new("vigour", 1.0),
+        );
+    });
+    assert!(mul.is_err());
+    assert!(std::panic::catch_unwind(|| Per::new("vigour", 0.0)).is_err());
+    // No chain: no line counts per a stat that has one, and none sits on a
+    // stat another counts per, by a call or a save.
+    let add = |stats: &mut Stats, stat: &str, per: &str| {
+        stats.add_line_per(stat, "x", Line::new(Modifier::Add(1.0)), Per::new(per, 1.0));
+    };
+    let per_a_per = std::panic::catch_unwind(|| {
+        let mut stats = Stats::new();
+        add(&mut stats, "grit", "vigour");
+        add(&mut stats, "luck", "grit");
+    });
+    assert!(per_a_per.is_err());
+    let onto_a_primary = std::panic::catch_unwind(|| {
+        let mut stats = Stats::new();
+        add(&mut stats, "grit", "vigour");
+        add(&mut stats, "vigour", "might");
+    });
+    assert!(onto_a_primary.is_err());
+    let line = json!({ "modifier": { "add": 1 }, "per": { "stat": "vigour" } });
+    let chained = json!({
+        "grit": { "lines": [["x", line]] },
+        "luck": { "lines": [["x", { "modifier": { "add": 1 }, "per": { "stat": "grit" } }]] }
+    });
+    assert!(serde_json::from_value::<Stats>(chained).is_err());
+}
+
+#[test]
+fn stats_without_per_lines_keep_kept_empty() {
+    let mut stats = Stats::new().with("vigour", 1.0).with("armor", 2.0);
+    stats.add_modifier("armor", "plate", Modifier::Add(1.0));
+    stats.add_line("armor", "base", Line::new(Modifier::Pct(0.5)));
+    stats.set_base("vigour", 4.0);
+    assert!(stats.kept.is_none(), "unscoped lines on its stats");
+    assert_eq!(stats.get("armor"), Some(4.5));
+    stats.add_line_per(
+        "armor",
+        "base",
+        Line::new(Modifier::Add(1.0)),
+        Per::new("vigour", 2.0),
+    );
+    assert!(stats.kept.as_ref().is_some_and(|kept| kept.has_per()));
+    assert_eq!(stats.get("armor"), Some(7.5), "(3 + 2) × 1.5");
+    assert_eq!(stats.remove_modifiers("base"), 2);
+    assert!(stats.kept.is_none(), "the box drops with its last line");
+    assert_eq!(stats.get("armor"), Some(3.0));
+}
+
+#[test]
+fn per_lines_round_trip_their_saved_form() {
+    let mut stats = Stats::new()
+        .with("vigour", 20.0)
+        .with(Stats::MAX_HEALTH, 100.0);
+    stats.add_line_per(
+        Stats::MAX_HEALTH,
+        "passive:stout",
+        Line::new(Modifier::Add(2.0)),
+        Per::new("vigour", 1.0),
+    );
+    stats.add_line("crit_chance", "base", Line::new(Modifier::Add(0.5)));
+    let saved = serde_json::to_value(&stats).unwrap();
+    assert_eq!(
+        saved["max_health"]["lines"],
+        json!([["passive:stout", { "modifier": { "add": 2.0 }, "per": { "stat": "vigour", "step": 1.0 } }]])
+    );
+    let back: Stats = serde_json::from_value(saved).unwrap();
+    assert_eq!(back, stats);
+    assert_eq!(
+        back.get(Stats::MAX_HEALTH),
+        Some(140.0),
+        "read again after the primary"
+    );
+    // A save without `per` keeps its bytes.
+    let plain = Stats::new().with("armor", 2.0);
+    let mut plain = plain;
+    plain.add_line("luck", "base", Line::new(Modifier::Add(1.0)));
+    assert_eq!(
+        serde_json::to_string(&plain).unwrap(),
+        r#"{"armor":{"base":2.0,"min":null,"max":null},"luck":{"min":null,"max":null,"lines":[["base",{"modifier":{"add":1.0}}]]}}"#
+    );
+}
+
+#[test]
+fn kept_entries_and_skill_lines_keep_their_size() {
+    assert_eq!(std::mem::size_of::<Stat>(), 64);
+    assert_eq!(std::mem::size_of::<KeptLine>(), 272);
+    assert_eq!(std::mem::size_of::<KeptEntry>(), 272);
+    assert_eq!(
+        std::mem::size_of::<PerLine>(),
+        std::mem::size_of::<Line>(),
+        "a list of plain lines takes the room it did"
+    );
+    assert_eq!(std::mem::size_of::<crate::SkillLine>(), 272);
+}
