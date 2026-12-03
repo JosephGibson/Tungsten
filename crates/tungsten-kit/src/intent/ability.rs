@@ -18,6 +18,7 @@ use tungsten_core::{
     Time, Transform, World, system,
 };
 
+use crate::build::supports::Support;
 use crate::count_down;
 use crate::damage::defense::Resist;
 use crate::damage::effects::{EFFECTS, Effect, EffectRequest};
@@ -1239,7 +1240,7 @@ pub(crate) fn assert_payload(payload: &Payload, by: &str) {
 
 /// A filter's lists as its data form writes them: `all`, `any` and
 /// `none`, each sorted.
-fn filter_lists(filter: &TagFilter) -> [Vec<String>; 3] {
+pub(crate) fn filter_lists(filter: &TagFilter) -> [Vec<String>; 3] {
     let data = serde_json::to_value(filter).unwrap_or_default();
     ["all", "any", "none"].map(|list| {
         data.get(list)
@@ -2028,8 +2029,8 @@ pub struct Abilities {
     skills: Option<Box<SkillState>>,
 }
 
-/// The entries' levels and the lines placed on skills, and their weapon
-/// state.
+/// The entries' levels, the lines placed on skills, the supports linked
+/// to them and their weapon state.
 #[derive(Debug, Clone, Default, PartialEq)]
 struct SkillState {
     /// An entry's level, by name, where it is not 1.
@@ -2041,6 +2042,14 @@ struct SkillState {
     /// Each entry's weapon state, by name: its spin's count, its bloom, its
     /// hold and a burst in flight; unsaved, so a load starts each over.
     weapons: Vec<(String, WeaponState)>,
+    /// Supports linked to an entry, in link order: the entry, the
+    /// `supports` ID (redo 8.7). Boxed, allocated only by a holder with
+    /// links.
+    #[allow(
+        clippy::box_collection,
+        reason = "one word in every holder's side box, a link list only in a linking holder's (redo 8.7, Q1)"
+    )]
+    links: Option<Box<Vec<(String, String)>>>,
 }
 
 impl SkillState {
@@ -2049,6 +2058,7 @@ impl SkillState {
             && self.lines.is_empty()
             && self.holder.is_empty()
             && self.weapons.is_empty()
+            && self.links.is_none()
     }
 }
 
@@ -2083,6 +2093,9 @@ struct AbilitiesSave {
     skill_lines: Vec<(String, String, SkillLine)>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     lines: Vec<(String, SkillLine)>,
+    /// Supports linked to an entry, relinked by ID at a load.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    links: Vec<(String, String)>,
 }
 
 impl TryFrom<AbilitiesSave> for Abilities {
@@ -2109,6 +2122,7 @@ impl TryFrom<AbilitiesSave> for Abilities {
             lines: save.skill_lines,
             holder: save.lines,
             weapons: Vec::new(),
+            links: (!save.links.is_empty()).then(|| Box::new(save.links)),
         };
         Ok(Self {
             entries: save.entries,
@@ -2125,6 +2139,7 @@ impl From<Abilities> for AbilitiesSave {
             levels: skills.levels,
             skill_lines: skills.lines,
             lines: skills.holder,
+            links: skills.links.map(|links| *links).unwrap_or_default(),
         }
     }
 }
@@ -2359,6 +2374,51 @@ impl Abilities {
         removed
     }
 
+    /// Links the support `id` to the skill `entry`, after its earlier
+    /// links (redo 8.7). Nothing is checked: a use reads an ID the
+    /// `supports` kind lacks as inert, `unknown`, and one linked twice as
+    /// two links.
+    pub fn link(&mut self, entry: &str, id: &str) {
+        self.skills
+            .get_or_insert_with(Box::default)
+            .links
+            .get_or_insert_with(Box::default)
+            .push((entry.to_owned(), id.to_owned()));
+    }
+
+    /// Takes the support `id`'s first link off the skill `entry`, the
+    /// rest keeping their order; whether it was linked.
+    pub fn unlink(&mut self, entry: &str, id: &str) -> bool {
+        let Some(skills) = &mut self.skills else {
+            return false;
+        };
+        let Some(links) = &mut skills.links else {
+            return false;
+        };
+        let Some(at) = links
+            .iter()
+            .position(|(name, linked)| name == entry && linked == id)
+        else {
+            return false;
+        };
+        links.remove(at);
+        if links.is_empty() {
+            skills.links = None;
+        }
+        self.drop_empty_skills();
+        true
+    }
+
+    /// The supports linked to the skill `entry`, in link order.
+    pub fn links<'s>(&'s self, entry: &'s str) -> impl Iterator<Item = &'s str> {
+        self.skills
+            .iter()
+            .filter_map(|skills| skills.links.as_deref())
+            .flatten()
+            .filter(move |(name, _)| name == entry)
+            .map(|(_, id)| id.as_str())
+    }
+
     /// The lines placed on the skill `entry`, with their sources.
     pub(crate) fn skill_lines<'s>(
         &'s self,
@@ -2528,32 +2588,46 @@ impl AbilitiesDef {
     fn check(&self, world: &World) -> Result<(), MissingAsset> {
         for (i, entry) in self.0.iter().enumerate() {
             entry.ability.check(world, &i.to_string())?;
+            // A link names a `supports` entry, as an entry names an
+            // ability; without the build's set, no kind holds one.
+            for (j, id) in entry.supports.iter().enumerate() {
+                DataRef::<Support>::by_id(id.clone()).check(world, &format!("{i}.supports.{j}"))?;
+            }
         }
         Ok(())
     }
 }
 
 /// One entry as a scene writes it: an `abilities` entry's ID or an ability
-/// in place, or an ID with its level, `{ "id": "cinder_volley", "level": 10 }`.
+/// in place, or an ID with its level and the supports it links,
+/// `{ "id": "cinder_volley", "level": 10, "supports": ["threefold"] }`.
 struct EntryDef {
     ability: DataRef<Ability>,
     level: Option<u32>,
+    supports: Vec<String>,
 }
 
-/// The leveled form of an [`EntryDef`].
+/// The links an entry's object form takes, at most.
+const MAX_LINKS: usize = 8;
+
+/// The object form of an [`EntryDef`].
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct LeveledDef {
     id: String,
-    level: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    level: Option<u32>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    supports: Vec<String>,
 }
 
 impl Serialize for EntryDef {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        match (self.level, self.ability.id()) {
-            (Some(level), Some(id)) => LeveledDef {
+        match self.ability.id() {
+            Some(id) if self.level.is_some() || !self.supports.is_empty() => LeveledDef {
                 id: id.to_owned(),
-                level,
+                level: self.level,
+                supports: self.supports.clone(),
             }
             .serialize(serializer),
             _ => self.ability.serialize(serializer),
@@ -2567,21 +2641,36 @@ impl<'de> Deserialize<'de> for EntryDef {
         let value = serde_json::Value::deserialize(deserializer)?;
         if value.get("id").is_some() {
             let leveled: LeveledDef = serde_json::from_value(value).map_err(D::Error::custom)?;
-            if !(1..=40).contains(&leveled.level) {
+            if let Some(level) = leveled.level
+                && !(1..=40).contains(&level)
+            {
+                return Err(D::Error::custom(format!("level: {level} is not in 1..=40")));
+            }
+            if leveled.supports.len() > MAX_LINKS {
                 return Err(D::Error::custom(format!(
-                    "level: {} is not in 1..=40",
-                    leveled.level
+                    "supports: {} links, past {MAX_LINKS}",
+                    leveled.supports.len()
                 )));
+            }
+            // A support without a group would apply twice.
+            for (j, id) in leveled.supports.iter().enumerate() {
+                if leveled.supports[..j].contains(id) {
+                    return Err(D::Error::custom(format!(
+                        "supports.{j}: `{id}` is linked twice"
+                    )));
+                }
             }
             return Ok(Self {
                 ability: DataRef::by_id(leveled.id),
-                level: Some(leveled.level),
+                level: leveled.level,
+                supports: leveled.supports,
             });
         }
         let ability = DataRef::<Ability>::deserialize(value).map_err(D::Error::custom)?;
         Ok(Self {
             ability,
             level: None,
+            supports: Vec::new(),
         })
     }
 }
@@ -4681,8 +4770,14 @@ impl Plugin for AbilitiesPlugin {
                 for entry in def.0 {
                     let name = entry.ability.id().map(str::to_owned);
                     abilities.add(entry.ability);
-                    if let (Some(name), Some(level)) = (name, entry.level) {
+                    let Some(name) = name else {
+                        continue;
+                    };
+                    if let Some(level) = entry.level {
                         abilities.set_level(&name, level);
+                    }
+                    for id in &entry.supports {
+                        abilities.link(&name, id);
                     }
                 }
                 (abilities,)
@@ -4712,7 +4807,7 @@ fn describe_abilities(world: &mut World) {
         .field(FieldDescription::new(
             "list",
             FieldType::List(Box::new(FieldType::Data(ABILITIES))),
-            "the value itself: each an `abilities` entry's ID, an ability in place, or `{ id, level }` with its skill's level from 1 to 40; names unique; the load checks each",
+            "the value itself: each an `abilities` entry's ID, an ability in place, or `{ id, level, supports }` with its skill's level from 1 to 40 and at most 8 `supports` IDs it links in order, each once; names unique; the load checks each, and each link's `supports` entry",
         ))
         .event("AbilityUsed")
         .event("AbilityReady")

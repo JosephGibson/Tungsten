@@ -62,6 +62,7 @@ fn every_described_kit_component_is_saved_or_named_unsaved() {
     let mut schedule = Schedule::new();
     KitPlugins::set().build(&mut schedule, &mut world);
     crate::kit::sim::SimPlugins::set().build(&mut schedule, &mut world);
+    crate::kit::build::BuildPlugins::set().build(&mut schedule, &mut world);
     let described: BTreeSet<&str> = world
         .resource::<KitDescriptions>()
         .iter()

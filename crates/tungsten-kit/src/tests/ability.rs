@@ -1192,6 +1192,116 @@ fn levels_and_placed_lines_save_with_the_abilities_and_leave_with_their_source()
     );
 }
 
+// Redo 8.7, Step 4: supports linked to an entry.
+
+#[test]
+fn links_load_from_the_entry_and_refuse_an_unknown_support() {
+    use crate::build::{Support, SupportsPlugin};
+
+    let (mut world, mut schedule) = rig();
+    world
+        .resource_mut::<DataRegistry>()
+        .insert("zap", Ability::new().with_payload(Payload::Impulse(1.0)));
+    let linked = json!([{ "id": "zap", "supports": ["threefold", "ricochet"] }]);
+    let check = |world: &World, value: &serde_json::Value| {
+        world
+            .resource::<ComponentRegistry>()
+            .check_in(ABILITIES, value, world)
+            .map_err(|error| error.to_string())
+    };
+    // Without the build's set no kind holds a support: the link fails.
+    assert!(check(&world, &linked).unwrap_err().contains("0.supports.0"));
+    SupportsPlugin.build(&mut schedule, &mut world);
+    let data = world.resource_mut::<DataRegistry>();
+    data.insert("threefold", Support::new());
+    data.insert("ricochet", Support::new());
+    assert!(check(&world, &linked).is_ok());
+    assert!(
+        check(
+            &world,
+            &json!([{ "id": "zap", "level": 3, "supports": [] }])
+        )
+        .is_ok()
+    );
+    let unknown = json!([{ "id": "zap", "supports": ["threefold", "nope"] }]);
+    let error = check(&world, &unknown).unwrap_err();
+    assert!(
+        error.contains("0.supports.1") && error.contains("nope"),
+        "{error}"
+    );
+    let nine = json!([{ "id": "zap", "supports": vec!["threefold"; 9] }]);
+    assert!(check(&world, &nine).unwrap_err().contains("past 8"));
+    let twice = json!([{ "id": "zap", "supports": ["threefold", "ricochet", "threefold"] }]);
+    assert!(
+        check(&world, &twice)
+            .unwrap_err()
+            .contains("supports.2: `threefold` is linked twice")
+    );
+    let prefab: PrefabData =
+        serde_json::from_value(json!({ "components": { "abilities": linked } })).unwrap();
+    world
+        .resource_mut::<PrefabRegistry>()
+        .insert("mage".to_string(), prefab);
+    let mage = world.spawn_prefab("mage", [0.0, 0.0]).unwrap();
+    let abilities = world.get::<Abilities>(mage).unwrap();
+    assert_eq!(
+        abilities.links("zap").collect::<Vec<_>>(),
+        ["threefold", "ricochet"]
+    );
+    assert_eq!(abilities.level("zap"), Some(1), "no level written: 1");
+}
+
+#[test]
+fn links_round_trip_their_save_and_a_save_without_keeps_its_bytes() {
+    let mut abilities = Abilities::new()
+        .with(DataRef::by_id("zap"))
+        .with_level("zap", 7);
+    let before = serde_json::to_string(&abilities).unwrap();
+    abilities.link("zap", "threefold");
+    abilities.link("zap", "ricochet");
+    let saved = serde_json::to_value(&abilities).unwrap();
+    assert_eq!(
+        saved["links"],
+        json!([["zap", "threefold"], ["zap", "ricochet"]])
+    );
+    let loaded = serde_json::from_value::<Abilities>(saved).unwrap();
+    assert_eq!(loaded, abilities);
+    assert_eq!(
+        loaded.links("zap").collect::<Vec<_>>(),
+        ["threefold", "ricochet"]
+    );
+    // Unlinked again, the save is the one before, byte for byte.
+    assert!(abilities.unlink("zap", "threefold") && abilities.unlink("zap", "ricochet"));
+    assert_eq!(serde_json::to_string(&abilities).unwrap(), before);
+    assert!(!before.contains("links"));
+}
+
+#[test]
+fn link_and_unlink_keep_link_order() {
+    let mut abilities = Abilities::new()
+        .with(DataRef::by_id("zap"))
+        .with(DataRef::by_id("bolt"));
+    for id in ["a", "b", "c"] {
+        abilities.link("zap", id);
+    }
+    abilities.link("bolt", "b");
+    assert!(abilities.unlink("zap", "b"));
+    assert_eq!(abilities.links("zap").collect::<Vec<_>>(), ["a", "c"]);
+    assert_eq!(abilities.links("bolt").collect::<Vec<_>>(), ["b"]);
+    assert!(!abilities.unlink("zap", "b"), "linked once");
+    assert!(!abilities.unlink("nope", "a"));
+    abilities.link("zap", "b");
+    assert_eq!(abilities.links("zap").collect::<Vec<_>>(), ["a", "c", "b"]);
+    for (entry, id) in [("zap", "a"), ("zap", "c"), ("zap", "b"), ("bolt", "b")] {
+        assert!(abilities.unlink(entry, id));
+    }
+    assert_eq!(abilities.links("zap").count(), 0);
+    assert!(
+        abilities.skills.is_none(),
+        "the side box goes with the last link"
+    );
+}
+
 #[test]
 fn a_skills_spawn_carries_its_delivery_and_a_plain_one_none() {
     let (mut world, mut schedule) = rig();

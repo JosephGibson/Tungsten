@@ -12,6 +12,7 @@ use std::path::Path;
 use tungsten_core::{ComponentRegistry, DataRegistry, PrefabRegistry, Schedule, World};
 
 use super::{DTS, GENRES, fixture_dir, recipe};
+use crate::kit::build::BuildPlugins;
 use crate::kit::sim::SimPlugins;
 use crate::kit::{KitDescriptions, KitPlugins};
 
@@ -44,6 +45,7 @@ fn every_registered_scene_name_and_kind_appears_in_two_genres() {
     let mut schedule = Schedule::new();
     KitPlugins::set().build(&mut schedule, &mut world);
     SimPlugins::set().build(&mut schedule, &mut world);
+    BuildPlugins::set().build(&mut schedule, &mut world);
     let registered: BTreeSet<String> = world
         .resource::<ComponentRegistry>()
         .names()
@@ -86,7 +88,7 @@ fn every_registered_scene_name_and_kind_appears_in_two_genres() {
     }
     assert!(short.is_empty(), "under two genres: {}", short.join(", "));
     assert_eq!(registered.len(), 77);
-    assert_eq!(kinds.len(), 31);
+    assert_eq!(kinds.len(), 32);
 }
 
 #[test]
@@ -95,6 +97,7 @@ fn every_component_claims_the_genres_whose_fixtures_name_it() {
     let mut schedule = Schedule::new();
     KitPlugins::set().build(&mut schedule, &mut world);
     SimPlugins::set().build(&mut schedule, &mut world);
+    BuildPlugins::set().build(&mut schedule, &mut world);
     let mut named: BTreeMap<String, Vec<&str>> = BTreeMap::new();
     for genre in GENRES {
         for name in genre_names(genre).0 {

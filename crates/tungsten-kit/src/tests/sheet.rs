@@ -1283,6 +1283,289 @@ fn a_sheets_record_rides_its_delivery_to_the_hit() {
     assert_eq!(explain.len(), 2, "the use's sheet, then the hit");
 }
 
+// Redo 8.7, Step 4: linked supports at the resolve.
+
+/// The rig with the build's supports and `supports` in its data.
+fn supported(supports: Vec<(&str, crate::build::Support)>) -> World {
+    use tungsten_core::Plugin;
+
+    let (mut world, mut schedule) = rig();
+    crate::build::SupportsPlugin.build(&mut schedule, &mut world);
+    world.insert_resource(KitExplain::new());
+    for (id, support) in supports {
+        world.resource_mut::<DataRegistry>().insert(id, support);
+    }
+    world
+}
+
+/// `holder`'s `cinder` linked to `ids`, in order.
+fn link(world: &mut World, holder: Entity, ids: &[&str]) {
+    let abilities = world.get_mut::<Abilities>(holder).unwrap();
+    for id in ids {
+        abilities.link("cinder", id);
+    }
+}
+
+/// The last sheet's support records.
+fn records(world: &World) -> Vec<SupportRecord> {
+    world
+        .resource::<KitExplain>()
+        .last_sheet()
+        .unwrap()
+        .supports
+        .clone()
+}
+
+fn applied(id: &str) -> SupportRecord {
+    SupportRecord {
+        id: id.to_owned(),
+        applied: true,
+        reason: None,
+    }
+}
+
+fn inert(id: &str, reason: InertReason) -> SupportRecord {
+    SupportRecord {
+        id: id.to_owned(),
+        applied: false,
+        reason: Some(reason),
+    }
+}
+
+/// A support of `group` whose one line multiplies `cost` by `factor`.
+fn costing(filter: Option<&str>, group: Option<&str>, factor: f32) -> crate::build::Support {
+    let mut support = crate::build::Support::new()
+        .with_line(SkillLine::stat("cost", Line::new(Modifier::Mul(factor))));
+    if let Some(tag) = filter {
+        support = support.supporting(TagFilter::new().all([tag]));
+    }
+    if let Some(group) = group {
+        support = support.with_group(group);
+    }
+    support
+}
+
+#[test]
+fn a_linked_support_applies_its_lines_under_its_source() {
+    let threefold = costing(Some("skill.spell"), Some("volley"), 1.3).with_line(SkillLine::stat(
+        Stats::PROJECTILE_COUNT,
+        Line::new(Modifier::Add(2.0)),
+    ));
+    let mut world = supported(vec![("threefold", threefold)]);
+    let holder = caster(&mut world, cinder(), Stats::new());
+    assert!(close(
+        f64::from(sheet_of(&world, holder).cost.unwrap()),
+        12.0
+    ));
+    link(&mut world, holder, &["threefold"]);
+    let sheet = sheet_of(&world, holder);
+    assert!(close(f64::from(sheet.cost.unwrap()), 12.0 * 1.3));
+    assert_eq!(
+        sheet.counts[0],
+        Partial::of(&{
+            let mut sums = Sums::new(0.0);
+            sums.fold(Modifier::Add(2.0));
+            sums
+        }),
+        "projectile_count +2"
+    );
+    assert_eq!(records(&world), [applied("threefold")]);
+    let record = world.resource::<KitExplain>().last_sheet().unwrap();
+    let cost = record
+        .stats
+        .iter()
+        .find(|stat| stat.stat == "cost")
+        .unwrap();
+    assert_eq!(
+        cost.lines
+            .iter()
+            .map(|line| (line.source.as_str(), &line.outcome))
+            .collect::<Vec<_>>(),
+        [("support:threefold", &LineOutcome::Applied)]
+    );
+    assert!(record.to_string().contains("support threefold applied"));
+    // Unlinked, the sheet reads as before; a reload of the kind shows at
+    // the next use.
+    world
+        .get_mut::<Abilities>(holder)
+        .unwrap()
+        .unlink("cinder", "threefold");
+    assert!(close(
+        f64::from(sheet_of(&world, holder).cost.unwrap()),
+        12.0
+    ));
+    assert!(records(&world).is_empty());
+    link(&mut world, holder, &["threefold"]);
+    world
+        .resource_mut::<DataRegistry>()
+        .insert("threefold", costing(None, None, 2.0));
+    assert!(close(
+        f64::from(sheet_of(&world, holder).cost.unwrap()),
+        24.0
+    ));
+}
+
+#[test]
+fn a_support_whose_filter_misses_the_skills_own_tags_is_inert_with_its_reason() {
+    let mut world = supported(vec![(
+        "threefold",
+        costing(Some("skill.projectile"), Some("volley"), 1.3),
+    )]);
+    let holder = caster(&mut world, cinder(), Stats::new());
+    link(&mut world, holder, &["threefold", "nope"]);
+    assert!(close(
+        f64::from(sheet_of(&world, holder).cost.unwrap()),
+        12.0
+    ));
+    assert_eq!(
+        records(&world),
+        [
+            inert(
+                "threefold",
+                InertReason::Filter(vec!["skill.projectile".to_owned()])
+            ),
+            inert("nope", InertReason::Unknown),
+        ]
+    );
+    let shown = world
+        .resource::<KitExplain>()
+        .last_sheet()
+        .unwrap()
+        .to_string();
+    assert!(
+        shown.contains("support threefold inert: filter, skill.projectile")
+            && shown.contains("support nope inert: unknown"),
+        "{shown}"
+    );
+    // A projectile spell passes it.
+    let volley = cinder().with_tags(["skill.spell", "skill.projectile"]);
+    world
+        .resource_mut::<DataRegistry>()
+        .insert("cinder", volley);
+    assert!(close(
+        f64::from(sheet_of(&world, holder).cost.unwrap()),
+        12.0 * 1.3
+    ));
+}
+
+#[test]
+fn a_second_support_of_a_group_is_inert() {
+    let mut world = supported(vec![
+        ("threefold", costing(None, Some("volley"), 1.3)),
+        ("twin", costing(None, Some("volley"), 2.0)),
+        ("lens", costing(None, Some("focus"), 1.5)),
+        ("blocked", costing(Some("skill.melee"), Some("focus"), 3.0)),
+    ]);
+    let holder = caster(&mut world, cinder(), Stats::new());
+    // `blocked` is inert by its filter, so it holds no group: `lens` of
+    // the same group applies after it.
+    link(
+        &mut world,
+        holder,
+        &["threefold", "twin", "blocked", "lens"],
+    );
+    assert!(close(
+        f64::from(sheet_of(&world, holder).cost.unwrap()),
+        12.0 * 1.3 * 1.5
+    ));
+    assert_eq!(
+        records(&world),
+        [
+            applied("threefold"),
+            inert("twin", InertReason::Group("threefold".to_owned())),
+            inert(
+                "blocked",
+                InertReason::Filter(vec!["skill.melee".to_owned()])
+            ),
+            applied("lens"),
+        ]
+    );
+    world
+        .get_mut::<Abilities>(holder)
+        .unwrap()
+        .unlink("cinder", "threefold");
+    assert!(close(
+        f64::from(sheet_of(&world, holder).cost.unwrap()),
+        12.0 * 2.0 * 1.5
+    ));
+    assert_eq!(records(&world)[0], applied("twin"));
+}
+
+#[test]
+fn adds_tags_reach_line_scopes_and_no_supports_filter() {
+    let melee = || TagFilter::new().all(["skill.melee"]);
+    let mut world = supported(vec![
+        (
+            "honed",
+            crate::build::Support::new().adding_tags(["skill.melee"]),
+        ),
+        ("brutal", costing(Some("skill.melee"), None, 2.0)),
+        (
+            "keen",
+            crate::build::Support::new().with_line(SkillLine::stat(
+                "damage",
+                Line::new(Modifier::Pct(0.5)).with(melee()),
+            )),
+        ),
+    ]);
+    let holder = caster(&mut world, cinder(), Stats::new());
+    world.get_mut::<Abilities>(holder).unwrap().add_skill_lines(
+        "cinder",
+        "item:9",
+        [SkillLine::stat(
+            "cost",
+            Line::new(Modifier::Mul(3.0)).with(melee()),
+        )],
+    );
+    assert!(close(
+        f64::from(sheet_of(&world, holder).cost.unwrap()),
+        12.0
+    ));
+    link(&mut world, holder, &["honed", "brutal", "keen"]);
+    let sheet = sheet_of(&world, holder);
+    // `honed` adds `skill.melee`: the placed line and `keen`'s read it,
+    // `brutal`'s filter reads the skill's own tags and misses it.
+    assert!(close(f64::from(sheet.cost.unwrap()), 36.0));
+    assert_eq!(
+        records(&world),
+        [
+            applied("honed"),
+            inert(
+                "brutal",
+                InertReason::Filter(vec!["skill.melee".to_owned()])
+            ),
+            applied("keen"),
+        ]
+    );
+    assert!(
+        sheet
+            .delivery
+            .context
+            .iter()
+            .any(|tag| tag == "skill.melee"),
+        "the context rides the delivery to the hit"
+    );
+    let (pct, _) = sums(&sheet.delivery.parts[0]);
+    assert!(
+        close(pct, 0.5),
+        "keen's damage line in the added context: {pct}"
+    );
+    // Without `honed`, neither line reaches.
+    world
+        .get_mut::<Abilities>(holder)
+        .unwrap()
+        .unlink("cinder", "honed");
+    let sheet = sheet_of(&world, holder);
+    assert!(close(f64::from(sheet.cost.unwrap()), 12.0));
+    assert!(
+        !sheet
+            .delivery
+            .context
+            .iter()
+            .any(|tag| tag == "skill.melee")
+    );
+}
+
 #[test]
 fn without_the_resource_nothing_is_recorded() {
     let (mut world, _) = rig();

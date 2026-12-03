@@ -337,6 +337,12 @@
 //!   [`sell`] and [`ShopsPlugin`]: the `shops` kind and one visit at a time,
 //!   opened in data by the `shop` cue action. The umbrella's
 //!   `tungsten::items` draws the inventory and the shop.
+//! - **Build.** [`build::BuildPlugins`]: the opt-in build domain, added
+//!   after the kit's set. [`build::Support`] and [`build::SupportsPlugin`]:
+//!   the `supports` kind, linked to a skill by its holder's entry or
+//!   [`Abilities::link`], applying its lines and added tags at each use
+//!   while its filter passes the skill's own tags and its group is free,
+//!   each link's outcome in the sheet's [`SupportRecord`]s.
 //! - **Sim.** [`sim::SimPlugins`]: the opt-in simulation domain, added
 //!   after the kit's set. [`sim::SimClock`] and [`sim::Calendar`]: world
 //!   time in integer milliseconds by the steps that run, with seasons, a
@@ -409,6 +415,7 @@
 #![deny(missing_docs)]
 
 mod ai;
+pub mod build;
 mod chemistry;
 mod damage;
 mod foundation;
@@ -485,8 +492,9 @@ pub use foundation::describe::{
     Bound, ComponentDescription, FieldDescription, FieldType, KitDescriptions,
 };
 pub use foundation::explain::{
-    CritRecord, EXPLAIN_RECORDS, ExplainRecord, HitPartRecord, HitRecord, KitExplain, LineOutcome,
-    LineRecord, OriginStep, PartOrigin, PartRecord, ReadAt, ResistRecord, SheetRecord, StatRecord,
+    CritRecord, EXPLAIN_RECORDS, ExplainRecord, HitPartRecord, HitRecord, InertReason, KitExplain,
+    LineOutcome, LineRecord, OriginStep, PartOrigin, PartRecord, ReadAt, ResistRecord, SheetRecord,
+    StatRecord, SupportRecord,
 };
 pub use foundation::lines::{Line, Per, Read, Scope, Sums, TagSet};
 pub use foundation::phases::{
@@ -624,6 +632,7 @@ pub use transform::hierarchy::{
 /// `use tungsten::kit::prelude::*;`. The system-name constants stay at the
 /// root.
 pub mod prelude {
+    pub use crate::build::BuildPlugins;
     pub use crate::{
         Abilities, AbilitiesPlugin, Ability, AbilityTarget, AbilityUsed, ActionInput,
         ActionInputPlugin, Aim, AimPlugin, AnimationPlugin, Applied, BurstBudget, BurstPlugin,

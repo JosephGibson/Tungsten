@@ -47,6 +47,7 @@ fn rig() -> (World, Schedule) {
         ]))
         .build(&mut schedule, &mut world);
     crate::sim::SimPlugins::set().build(&mut schedule, &mut world);
+    crate::build::BuildPlugins::set().build(&mut schedule, &mut world);
     schedule.resolve().unwrap();
     for (id, value) in [
         ("slime", json!({ "tag": "slime" })),

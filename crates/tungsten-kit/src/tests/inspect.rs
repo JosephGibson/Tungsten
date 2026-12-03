@@ -116,6 +116,7 @@ fn a_world_from_both_sets_has_rows_for_a_stockpile_a_blueprint_and_a_tier() {
     let mut schedule = Schedule::new();
     KitPlugins::set().build(&mut schedule, &mut world);
     crate::sim::SimPlugins::set().build(&mut schedule, &mut world);
+    crate::build::BuildPlugins::set().build(&mut schedule, &mut world);
     schedule.resolve().unwrap();
     let yard = crate::sim::Stockpile::new(TagFilter::new().all(["item.log"])).with_cell(24.0);
     let yard = world.spawn_with((yard,));

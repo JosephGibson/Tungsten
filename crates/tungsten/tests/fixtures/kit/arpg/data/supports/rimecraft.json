@@ -1,0 +1,22 @@
+{
+  "supports": {
+    "all": [
+      "skill.fire"
+    ]
+  },
+  "lines": [
+    {
+      "convert": {
+        "from": "elemental.fire",
+        "to": "elemental.cold",
+        "pct": 0.5
+      }
+    },
+    {
+      "stat": "cost",
+      "modifier": {
+        "mul": 1.1
+      }
+    }
+  ]
+}

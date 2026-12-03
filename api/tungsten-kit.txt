@@ -1,4 +1,71 @@
 pub mod tungsten_kit
+pub mod tungsten_kit::build
+pub struct tungsten_kit::build::BuildPlugins
+impl tungsten_kit::build::BuildPlugins
+pub fn tungsten_kit::build::BuildPlugins::set() -> tungsten_core::schedule::PluginSet
+impl core::clone::Clone for tungsten_kit::build::BuildPlugins
+pub fn tungsten_kit::build::BuildPlugins::clone(&self) -> tungsten_kit::build::BuildPlugins
+impl core::default::Default for tungsten_kit::build::BuildPlugins
+pub fn tungsten_kit::build::BuildPlugins::default() -> tungsten_kit::build::BuildPlugins
+impl core::fmt::Debug for tungsten_kit::build::BuildPlugins
+pub fn tungsten_kit::build::BuildPlugins::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for tungsten_kit::build::BuildPlugins
+impl core::marker::Freeze for tungsten_kit::build::BuildPlugins
+impl core::marker::Send for tungsten_kit::build::BuildPlugins
+impl core::marker::Sync for tungsten_kit::build::BuildPlugins
+impl core::marker::Unpin for tungsten_kit::build::BuildPlugins
+impl core::marker::UnsafeUnpin for tungsten_kit::build::BuildPlugins
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::build::BuildPlugins
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::build::BuildPlugins
+pub struct tungsten_kit::build::Support
+impl tungsten_kit::build::Support
+pub fn tungsten_kit::build::Support::adding_tags(self, impl core::iter::traits::collect::IntoIterator<Item = impl core::convert::Into<alloc::string::String>>) -> Self
+pub fn tungsten_kit::build::Support::adds_tags(&self) -> &[alloc::string::String]
+pub fn tungsten_kit::build::Support::group(&self) -> core::option::Option<&str>
+pub fn tungsten_kit::build::Support::lines(&self) -> &[tungsten_kit::SkillLine]
+pub fn tungsten_kit::build::Support::new() -> Self
+pub fn tungsten_kit::build::Support::supporting(self, tungsten_kit::TagFilter) -> Self
+pub fn tungsten_kit::build::Support::supports(&self) -> core::option::Option<&tungsten_kit::TagFilter>
+pub fn tungsten_kit::build::Support::with_group(self, &str) -> Self
+pub fn tungsten_kit::build::Support::with_line(self, tungsten_kit::SkillLine) -> Self
+impl core::clone::Clone for tungsten_kit::build::Support
+pub fn tungsten_kit::build::Support::clone(&self) -> tungsten_kit::build::Support
+impl core::cmp::PartialEq for tungsten_kit::build::Support
+pub fn tungsten_kit::build::Support::eq(&self, &tungsten_kit::build::Support) -> bool
+impl core::default::Default for tungsten_kit::build::Support
+pub fn tungsten_kit::build::Support::default() -> tungsten_kit::build::Support
+impl core::fmt::Debug for tungsten_kit::build::Support
+pub fn tungsten_kit::build::Support::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tungsten_kit::build::Support
+impl serde_core::ser::Serialize for tungsten_kit::build::Support
+pub fn tungsten_kit::build::Support::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for tungsten_kit::build::Support
+pub fn tungsten_kit::build::Support::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
+impl core::marker::Freeze for tungsten_kit::build::Support
+impl core::marker::Send for tungsten_kit::build::Support
+impl core::marker::Sync for tungsten_kit::build::Support
+impl core::marker::Unpin for tungsten_kit::build::Support
+impl core::marker::UnsafeUnpin for tungsten_kit::build::Support
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::build::Support
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::build::Support
+pub struct tungsten_kit::build::SupportsPlugin
+impl core::clone::Clone for tungsten_kit::build::SupportsPlugin
+pub fn tungsten_kit::build::SupportsPlugin::clone(&self) -> tungsten_kit::build::SupportsPlugin
+impl core::default::Default for tungsten_kit::build::SupportsPlugin
+pub fn tungsten_kit::build::SupportsPlugin::default() -> tungsten_kit::build::SupportsPlugin
+impl core::fmt::Debug for tungsten_kit::build::SupportsPlugin
+pub fn tungsten_kit::build::SupportsPlugin::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for tungsten_kit::build::SupportsPlugin
+impl tungsten_core::schedule::Plugin for tungsten_kit::build::SupportsPlugin
+pub fn tungsten_kit::build::SupportsPlugin::build(&self, &mut tungsten_core::schedule::Schedule, &mut tungsten_core::ecs::world::World)
+impl core::marker::Freeze for tungsten_kit::build::SupportsPlugin
+impl core::marker::Send for tungsten_kit::build::SupportsPlugin
+impl core::marker::Sync for tungsten_kit::build::SupportsPlugin
+impl core::marker::Unpin for tungsten_kit::build::SupportsPlugin
+impl core::marker::UnsafeUnpin for tungsten_kit::build::SupportsPlugin
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::build::SupportsPlugin
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::build::SupportsPlugin
+pub const tungsten_kit::build::SUPPORTS: &str
 pub mod tungsten_kit::cutscene
 pub fn tungsten_kit::cutscene::play(&mut tungsten_core::ecs::world::World, &str, core::option::Option<tungsten_core::ecs::entity::Entity>, core::option::Option<tungsten_core::ecs::entity::Entity>) -> bool
 pub fn tungsten_kit::cutscene::running(&tungsten_core::ecs::world::World) -> core::option::Option<&str>
@@ -359,6 +426,8 @@ pub fn tungsten_kit::Abilities::charges(&self, &str) -> core::option::Option<u32
 pub fn tungsten_kit::Abilities::cooldown_left(&self, &str) -> core::option::Option<f32>
 pub fn tungsten_kit::Abilities::held_for(&self, &str) -> core::option::Option<f32>
 pub fn tungsten_kit::Abilities::level(&self, &str) -> core::option::Option<u32>
+pub fn tungsten_kit::Abilities::link(&mut self, &str, &str)
+pub fn tungsten_kit::Abilities::links<'s>(&'s self, &'s str) -> impl core::iter::traits::iterator::Iterator<Item = &'s str>
 pub fn tungsten_kit::Abilities::names(&self) -> impl core::iter::traits::iterator::Iterator<Item = &str>
 pub fn tungsten_kit::Abilities::new() -> Self
 pub fn tungsten_kit::Abilities::ready(&self, &str) -> bool
@@ -368,6 +437,7 @@ pub fn tungsten_kit::Abilities::reload(&mut self, &str) -> bool
 pub fn tungsten_kit::Abilities::remove_lines(&mut self, &str) -> usize
 pub fn tungsten_kit::Abilities::remove_skill_lines(&mut self, &str, &str) -> usize
 pub fn tungsten_kit::Abilities::set_level(&mut self, &str, u32)
+pub fn tungsten_kit::Abilities::unlink(&mut self, &str, &str) -> bool
 pub fn tungsten_kit::Abilities::with(self, tungsten_core::assets::data::DataRef<tungsten_kit::Ability>) -> Self
 pub fn tungsten_kit::Abilities::with_level(self, &str, u32) -> Self
 impl<'a> tungsten_kit::Abilities
@@ -594,6 +664,23 @@ impl core::marker::Unpin for tungsten_kit::AnimationPlugin
 impl core::marker::UnsafeUnpin for tungsten_kit::AnimationPlugin
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::AnimationPlugin
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::AnimationPlugin
+pub struct tungsten_kit::prelude::BuildPlugins
+impl tungsten_kit::build::BuildPlugins
+pub fn tungsten_kit::build::BuildPlugins::set() -> tungsten_core::schedule::PluginSet
+impl core::clone::Clone for tungsten_kit::build::BuildPlugins
+pub fn tungsten_kit::build::BuildPlugins::clone(&self) -> tungsten_kit::build::BuildPlugins
+impl core::default::Default for tungsten_kit::build::BuildPlugins
+pub fn tungsten_kit::build::BuildPlugins::default() -> tungsten_kit::build::BuildPlugins
+impl core::fmt::Debug for tungsten_kit::build::BuildPlugins
+pub fn tungsten_kit::build::BuildPlugins::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for tungsten_kit::build::BuildPlugins
+impl core::marker::Freeze for tungsten_kit::build::BuildPlugins
+impl core::marker::Send for tungsten_kit::build::BuildPlugins
+impl core::marker::Sync for tungsten_kit::build::BuildPlugins
+impl core::marker::Unpin for tungsten_kit::build::BuildPlugins
+impl core::marker::UnsafeUnpin for tungsten_kit::build::BuildPlugins
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::build::BuildPlugins
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::build::BuildPlugins
 pub struct tungsten_kit::prelude::BurstBudget
 impl tungsten_kit::BurstBudget
 pub const tungsten_kit::BurstBudget::DEFAULT_CAP: usize
@@ -6267,6 +6354,25 @@ impl core::marker::Unpin for tungsten_kit::Hit
 impl core::marker::UnsafeUnpin for tungsten_kit::Hit
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::Hit
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::Hit
+#[non_exhaustive] pub enum tungsten_kit::InertReason
+pub tungsten_kit::InertReason::Filter(alloc::vec::Vec<alloc::string::String>)
+pub tungsten_kit::InertReason::Group(alloc::string::String)
+pub tungsten_kit::InertReason::Unknown
+impl core::clone::Clone for tungsten_kit::InertReason
+pub fn tungsten_kit::InertReason::clone(&self) -> tungsten_kit::InertReason
+impl core::cmp::Eq for tungsten_kit::InertReason
+impl core::cmp::PartialEq for tungsten_kit::InertReason
+pub fn tungsten_kit::InertReason::eq(&self, &tungsten_kit::InertReason) -> bool
+impl core::fmt::Debug for tungsten_kit::InertReason
+pub fn tungsten_kit::InertReason::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tungsten_kit::InertReason
+impl core::marker::Freeze for tungsten_kit::InertReason
+impl core::marker::Send for tungsten_kit::InertReason
+impl core::marker::Sync for tungsten_kit::InertReason
+impl core::marker::Unpin for tungsten_kit::InertReason
+impl core::marker::UnsafeUnpin for tungsten_kit::InertReason
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::InertReason
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::InertReason
 pub enum tungsten_kit::ItemPlace
 pub tungsten_kit::ItemPlace::Cell(usize)
 pub tungsten_kit::ItemPlace::Worn(alloc::string::String)
@@ -6858,6 +6964,8 @@ pub fn tungsten_kit::Abilities::charges(&self, &str) -> core::option::Option<u32
 pub fn tungsten_kit::Abilities::cooldown_left(&self, &str) -> core::option::Option<f32>
 pub fn tungsten_kit::Abilities::held_for(&self, &str) -> core::option::Option<f32>
 pub fn tungsten_kit::Abilities::level(&self, &str) -> core::option::Option<u32>
+pub fn tungsten_kit::Abilities::link(&mut self, &str, &str)
+pub fn tungsten_kit::Abilities::links<'s>(&'s self, &'s str) -> impl core::iter::traits::iterator::Iterator<Item = &'s str>
 pub fn tungsten_kit::Abilities::names(&self) -> impl core::iter::traits::iterator::Iterator<Item = &str>
 pub fn tungsten_kit::Abilities::new() -> Self
 pub fn tungsten_kit::Abilities::ready(&self, &str) -> bool
@@ -6867,6 +6975,7 @@ pub fn tungsten_kit::Abilities::reload(&mut self, &str) -> bool
 pub fn tungsten_kit::Abilities::remove_lines(&mut self, &str) -> usize
 pub fn tungsten_kit::Abilities::remove_skill_lines(&mut self, &str, &str) -> usize
 pub fn tungsten_kit::Abilities::set_level(&mut self, &str, u32)
+pub fn tungsten_kit::Abilities::unlink(&mut self, &str, &str) -> bool
 pub fn tungsten_kit::Abilities::with(self, tungsten_core::assets::data::DataRef<tungsten_kit::Ability>) -> Self
 pub fn tungsten_kit::Abilities::with_level(self, &str, u32) -> Self
 impl<'a> tungsten_kit::Abilities
@@ -12475,6 +12584,7 @@ pub tungsten_kit::SheetRecord::holder: tungsten_core::ecs::entity::Entity
 pub tungsten_kit::SheetRecord::level: f32
 pub tungsten_kit::SheetRecord::parts: alloc::vec::Vec<tungsten_kit::PartRecord>
 pub tungsten_kit::SheetRecord::stats: alloc::vec::Vec<tungsten_kit::StatRecord>
+pub tungsten_kit::SheetRecord::supports: alloc::vec::Vec<tungsten_kit::SupportRecord>
 impl core::clone::Clone for tungsten_kit::SheetRecord
 pub fn tungsten_kit::SheetRecord::clone(&self) -> tungsten_kit::SheetRecord
 impl core::cmp::PartialEq for tungsten_kit::SheetRecord
@@ -13550,6 +13660,27 @@ impl core::marker::Unpin for tungsten_kit::Sums
 impl core::marker::UnsafeUnpin for tungsten_kit::Sums
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::Sums
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::Sums
+#[non_exhaustive] pub struct tungsten_kit::SupportRecord
+pub tungsten_kit::SupportRecord::applied: bool
+pub tungsten_kit::SupportRecord::id: alloc::string::String
+pub tungsten_kit::SupportRecord::reason: core::option::Option<tungsten_kit::InertReason>
+impl core::clone::Clone for tungsten_kit::SupportRecord
+pub fn tungsten_kit::SupportRecord::clone(&self) -> tungsten_kit::SupportRecord
+impl core::cmp::Eq for tungsten_kit::SupportRecord
+impl core::cmp::PartialEq for tungsten_kit::SupportRecord
+pub fn tungsten_kit::SupportRecord::eq(&self, &tungsten_kit::SupportRecord) -> bool
+impl core::fmt::Debug for tungsten_kit::SupportRecord
+pub fn tungsten_kit::SupportRecord::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for tungsten_kit::SupportRecord
+pub fn tungsten_kit::SupportRecord::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tungsten_kit::SupportRecord
+impl core::marker::Freeze for tungsten_kit::SupportRecord
+impl core::marker::Send for tungsten_kit::SupportRecord
+impl core::marker::Sync for tungsten_kit::SupportRecord
+impl core::marker::Unpin for tungsten_kit::SupportRecord
+impl core::marker::UnsafeUnpin for tungsten_kit::SupportRecord
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::SupportRecord
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::SupportRecord
 pub struct tungsten_kit::Surround
 impl tungsten_kit::Surround
 pub fn tungsten_kit::Surround::new(impl core::iter::traits::collect::IntoIterator<Item = tungsten_kit::SurroundRing>) -> Self

@@ -3,12 +3,14 @@
 //! use into a [`Delivery`], the snapshot its spawns and armed hitboxes carry
 //! to their hits.
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 use tungsten_core::save::{RefCodec, RefReader, RefWriter, SaveOptions};
 use tungsten_core::{DataRef, DataRegistry, Entity, MissingAsset, World};
 
+use crate::build::supports::Support;
 use crate::damage::effects::MODIFIER;
 use crate::damage::kinds::{CONVERSION_RULE, ConversionRuleDef, check_rule, check_type};
 use crate::foundation::curve::Curve;
@@ -16,8 +18,9 @@ use crate::foundation::describe::{
     Bound, ComponentDescription, FieldDescription, FieldType, describe_shape, round_trip,
 };
 use crate::foundation::explain::{
-    CritRecord, ExplainRecord, HitPartRecord, HitRecord, KitExplain, LineOutcome, LineRecord,
-    OriginStep, PartOrigin, PartRecord, ReadAt, SheetRecord, StatRecord, outcome, why,
+    CritRecord, ExplainRecord, HitPartRecord, HitRecord, InertReason, KitExplain, LineOutcome,
+    LineRecord, OriginStep, PartOrigin, PartRecord, ReadAt, SheetRecord, StatRecord, SupportRecord,
+    outcome, why,
 };
 use crate::foundation::lines::{Line, Per, Reach, Read, Scope, Sums, TagSet};
 use crate::foundation::stats::{
@@ -1974,13 +1977,76 @@ pub(crate) fn resolve(
     let stats = world.get::<Stats>(holder);
     let holder_tags = world.get::<Tags>(holder);
     let abilities = world.get::<Abilities>(holder);
-    let context = ability.tags();
+    let explain = world.get_resource::<KitExplain>();
+    let own_tags = ability.tags();
+
+    // The links, in order (redo 8.7): inert when the `supports` kind lacks
+    // the ID, when its filter misses the skill's own tags, or when an
+    // earlier applied support shares its group; else applied.
+    let data = world.get_resource::<DataRegistry>();
+    let mut applied: Vec<(&str, &Support)> = Vec::new();
+    let mut support_records: Vec<SupportRecord> = Vec::new();
+    for id in abilities
+        .into_iter()
+        .flat_map(|abilities| abilities.links(entry))
+    {
+        let support = data.and_then(|data| data.get::<Support>(id));
+        let reason = match support {
+            None => Some(InertReason::Unknown),
+            Some(support) if !support.passes(own_tags) => Some(InertReason::Filter(
+                explain
+                    .map(|_| support.misses(own_tags))
+                    .unwrap_or_default(),
+            )),
+            Some(support) => support.group().and_then(|group| {
+                applied
+                    .iter()
+                    .find(|(_, earlier)| earlier.group() == Some(group))
+                    .map(|&(earlier, _)| InertReason::Group(earlier.to_owned()))
+            }),
+        };
+        if let (None, Some(support)) = (&reason, support) {
+            applied.push((id, support));
+        }
+        if explain.is_some() {
+            support_records.push(SupportRecord {
+                id: id.to_owned(),
+                applied: reason.is_none(),
+                reason,
+            });
+        }
+    }
+    // An applied support's added tags join the context its lines and the
+    // rest read, at the use and at the hit; never another support's filter.
+    let context: Cow<'_, [String]> = if applied
+        .iter()
+        .any(|(_, support)| !support.adds_tags().is_empty())
+    {
+        let mut names = own_tags.to_vec();
+        for tag in applied.iter().flat_map(|(_, support)| support.adds_tags()) {
+            if !names.contains(tag) {
+                names.push(tag.clone());
+            }
+        }
+        Cow::Owned(names)
+    } else {
+        Cow::Borrowed(own_tags)
+    };
+    let context: &[String] = &context;
+    let support_sources: Vec<String> = applied
+        .iter()
+        .map(|(id, _)| format!("support:{id}"))
+        .collect();
+
     let own_source = format!("skill:{entry}");
     let mut local: Vec<(&str, &SkillLine)> = skill
         .lines
         .iter()
         .map(|line| (own_source.as_str(), line))
         .collect();
+    for (source, (_, support)) in support_sources.iter().zip(&applied) {
+        local.extend(support.lines().iter().map(|line| (source.as_str(), line)));
+    }
     if let Some(abilities) = abilities {
         local.extend(abilities.skill_lines(entry));
         local.extend(abilities.holder_lines());
@@ -2017,7 +2083,6 @@ pub(crate) fn resolve(
     };
     let in_context = [TagSet::Names(context)];
     let at_use = Read::new(&in_context).holder(holder_tags).at_use();
-    let explain = world.get_resource::<KitExplain>();
 
     // The level: the entry's, plus `add` lines in the context.
     let entry_level = abilities.and_then(|a| a.level(entry)).unwrap_or(1) as f32;
@@ -2310,6 +2375,7 @@ pub(crate) fn resolve(
             holder,
             ability: entry.to_owned(),
             level,
+            supports: support_records,
             stats: sheet_stats,
             parts: merged
                 .iter()

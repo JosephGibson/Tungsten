@@ -3033,3 +3033,53 @@ fn a_heave_lands_at_its_wind_ups_end() {
         assert_eq!(read(&harness), (95.0, false), "dt {dt}: free at 1.05 s");
     }
 }
+
+/// Redo 8.7's first plan, Step 4: `farreach`, a support of every skill,
+/// linked to the cleave from its entry's data form, lengthens its reach as
+/// Step 2's area line did: the dummy 60 px off is struck only with it.
+#[test]
+fn farreach_links_to_the_cleave() {
+    use crate::kit::{KitExplain, Used, use_ability};
+
+    use super::with_abilities;
+
+    for dt in DTS {
+        for linked in [false, true] {
+            let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+            harness
+                .world_mut()
+                .insert_resource(KitExplain::with_capacity(8));
+            let entry = if linked {
+                serde_json::json!([{ "id": "cleave", "supports": ["farreach"] }])
+            } else {
+                serde_json::json!(["cleave"])
+            };
+            with_abilities(&mut harness, "retainer", "cleaver", entry);
+            let cleaver = spawn(&mut harness, "cleaver", [0.0, 0.0]);
+            let dummy = spawn(&mut harness, "straw_dummy", [60.0, 0.0]);
+            harness.step(1);
+            assert_eq!(
+                use_ability(harness.world_mut(), cleaver, "cleave"),
+                Used::Used,
+                "dt {dt}"
+            );
+            let sheet = harness
+                .world()
+                .resource::<KitExplain>()
+                .last_sheet()
+                .unwrap();
+            let area = sheet.stats.iter().find(|stat| stat.stat == "area").unwrap();
+            let want = if linked { 1.44 } else { 1.0 };
+            assert!((area.value - want).abs() < 1e-6, "dt {dt}: {}", area.value);
+            assert_eq!(
+                sheet.supports.iter().map(|s| s.applied).collect::<Vec<_>>(),
+                if linked { vec![true] } else { vec![] },
+                "dt {dt}"
+            );
+            harness.step(1);
+            let health = harness.world().get::<Health>(dummy).unwrap().current();
+            let want = if linked { 97.0 } else { 100.0 };
+            assert_eq!(health, want, "dt {dt}: linked {linked}");
+        }
+    }
+}

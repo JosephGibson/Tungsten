@@ -151,6 +151,17 @@
       "lull": {
         "path": "data/world_cues/lull.json"
       }
+    },
+    "supports": {
+      "threefold": {
+        "path": "data/supports/threefold.json"
+      },
+      "ricochet": {
+        "path": "data/supports/ricochet.json"
+      },
+      "rimecraft": {
+        "path": "data/supports/rimecraft.json"
+      }
     }
   },
   "animations": {

@@ -1,0 +1,38 @@
+//! The build domain (redo 8.7): what a character's build adds to its
+//! skills, as data. An opt-in [`BuildPlugins::set`] beside the kit's
+//! [`KitPlugins::set`](crate::KitPlugins::set) and the sim's
+//! [`SimPlugins::set`](crate::sim::SimPlugins::set); a World without it
+//! links no support, and an entry that names one fails its load.
+
+use tungsten_core::PluginSet;
+
+pub(crate) mod supports;
+
+pub use supports::{SUPPORTS, Support, SupportsPlugin};
+
+/// The build's plugin set, added after the kit's set.
+///
+/// # Examples
+///
+/// ```
+/// use tungsten_core::{Plugin, Schedule, World};
+/// use tungsten_kit::KitPlugins;
+/// use tungsten_kit::build::{BuildPlugins, SUPPORTS};
+///
+/// let mut world = World::new();
+/// let mut schedule = Schedule::new();
+/// KitPlugins::set().build(&mut schedule, &mut world);
+/// BuildPlugins::set().build(&mut schedule, &mut world);
+/// let data = world.resource::<tungsten_core::DataRegistry>();
+/// assert!(data.contains_kind(SUPPORTS));
+/// ```
+#[derive(Debug, Default, Clone, Copy)]
+pub struct BuildPlugins;
+
+impl BuildPlugins {
+    /// The build's plugins, in order: [`SupportsPlugin`].
+    #[must_use]
+    pub fn set() -> PluginSet {
+        PluginSet::new().with(SupportsPlugin)
+    }
+}

@@ -1,5 +1,5 @@
 component abilities: The abilities the entity owns, by name: an entry's ID, or `#<index>` for one written in place.
-  field list: list of abilities ID or entry — the value itself: each an `abilities` entry's ID, an ability in place, or `{ id, level }` with its skill's level from 1 to 40; names unique; the load checks each
+  field list: list of abilities ID or entry — the value itself: each an `abilities` entry's ID, an ability in place, or `{ id, level, supports }` with its skill's level from 1 to 40 and at most 8 `supports` IDs it links in order, each once; names unique; the load checks each, and each link's `supports` entry
   events: AbilityUsed, AbilityReady, Conducted
   genres: platformer, top_down, rpg, shooter, arpg
   sample: ["wand"]
@@ -1842,6 +1842,12 @@ shape strafe_contributor: `strafe`: interest along the tangent about the target 
   field switch: f32 (> 0) = 2.0 — seconds between draws
   field weight: f32 (>= 0, <= 8) = 1.0 — its writes' weight; danger stops at 1 after it
   sample: { "of": { "source": {} } }
+shape support: A `supports` entry: the skills it supports, its group, the tags it adds and its lines; an entry's `supports` link it by ID.
+  field supports: tag filter = null — what the skill's own tags pass for it to apply, never the tags supports add; null supports every skill; the load checks each tag
+  field group: text = null — `[a-z][a-z0-9_]*`; a later linked support of a group already applied on the skill is inert
+  field adds_tags: list of tag = [] — at most 8 tags the skill's context takes while it applies, which line scopes read, at the use and at the hit; the load checks each
+  field lines: list of shape skill_line = [] — the skill-local lines it adds, under `support:<id>`, `per` included
+  sample: { "supports": { "all": ["skill.projectile"] }, "group": "volley" }
 shape surround_contributor: `surround`: the slot its holder holds about the target's `surround`, else the free one nearest it, ties to the inner ring and then the lower index; interest toward its point, easing within `arrive`. With no free slot or no `surround`, its range kept within 16 px of `wait`, as `keep_range`.
   field of: shape target — what it aims at: the source, the nearest by tags within a range, or a point
   field wait: f32 (> 0) = 200.0 — px it keeps from the target with no slot
@@ -1987,6 +1993,7 @@ kind shops: A `shop`: its stock, scaled prices, what it buys and the share of it
 kind speakers: A `speaker`: the name a conversation shows, its portraits by mood and its reveal pace.
 kind stats: An object of `stat_bounds` by stat name: each declares a game stat, its clamp and, for a dynamic stat, how it moves a world hour.
 kind storytellers: A `storytellers` entry: events paced by points that grow with the game's wealth and the days in on phases, one drawn at a check (redo 8.9's second part).
+kind supports: A `support`: lines a skill takes while its holder's entry links it, by its own tags and group.
 kind tags: A JSON array of tag names; each declares itself and its dotted ancestors.
 kind weather: A `weather` entry: a period and states a season's periods draw from (redo 8.9).
 kind world_cues: A list of `cue_action` a game plays by name at a point, with no subject: `prefab`, `roll`, `burst`, `sound`, `shake`, a `label` with a font, and a `counter` or `flag` with `target: game`.

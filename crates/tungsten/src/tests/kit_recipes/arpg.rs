@@ -1243,3 +1243,171 @@ fn an_area_line_widens_the_frost_nova() {
         }
     }
 }
+
+// Redo 8.7's first plan, Step 4: §9.1's supports as data, linked by the
+// entry.
+
+/// The magus: the caster, owning `cinder_volley` at level 10 linked to
+/// §9.1's three supports from its entry's data form, an explain ring
+/// kept; before it the pack of twelve still brutes `pack_caster` stands.
+fn linked_magus(dt: f32) -> (Harness, Entity, Vec<Entity>) {
+    use crate::kit::KitExplain;
+
+    use super::with_abilities;
+
+    let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+    harness
+        .world_mut()
+        .insert_resource(KitExplain::with_capacity(64));
+    with_abilities(
+        &mut harness,
+        "caster",
+        "magus",
+        serde_json::json!([{
+            "id": "cinder_volley",
+            "level": 10,
+            "supports": ["threefold", "ricochet", "rimecraft"]
+        }]),
+    );
+    let magus = spawn(&mut harness, "magus", [0.0, 0.0]);
+    let mut pack = Vec::new();
+    for x in [240.0, 290.0, 340.0, 390.0] {
+        for y in [-50.0, 0.0, 50.0] {
+            pack.push(spawn(&mut harness, "brute", [x, y]));
+        }
+    }
+    harness.step(1);
+    (harness, magus, pack)
+}
+
+#[test]
+fn threefold_ricochet_and_rimecraft_link_to_cinder_volley_from_data() {
+    use crate::kit::{Abilities, KitExplain, Struck, SupportRecord, Used, use_ability};
+
+    use super::{frames_for, tagged};
+
+    for dt in DTS {
+        let (mut harness, magus, pack) = linked_magus(dt);
+        assert_eq!(
+            harness
+                .world()
+                .get::<Abilities>(magus)
+                .unwrap()
+                .links("cinder_volley")
+                .collect::<Vec<_>>(),
+            ["threefold", "ricochet", "rimecraft"]
+        );
+        assert_eq!(
+            use_ability(harness.world_mut(), magus, "cinder_volley"),
+            Used::Used
+        );
+        let sheet = harness
+            .world()
+            .resource::<KitExplain>()
+            .last_sheet()
+            .unwrap();
+        assert!(
+            sheet
+                .supports
+                .iter()
+                .all(|support: &SupportRecord| support.applied)
+                && sheet.supports.len() == 3,
+            "dt {dt}: {:?}",
+            sheet.supports
+        );
+        // 12 × 1.3 × 1.2 × 1.1, as the stand-ins read it.
+        let cost = sheet.stats.iter().find(|stat| stat.stat == "cost").unwrap();
+        assert!(
+            (cost.value - 20.592).abs() < 0.005,
+            "dt {dt}: {}",
+            cost.value
+        );
+        let mana = harness
+            .world()
+            .get::<Stats>(magus)
+            .unwrap()
+            .base("mana")
+            .unwrap();
+        assert!((mana - (100.0 - 20.592)).abs() < 0.005, "dt {dt}: {mana}");
+        // Rimecraft's half of the fire as cold.
+        let kinds: Vec<&str> = sheet.parts.iter().map(|part| part.kind.as_str()).collect();
+        assert_eq!(kinds, ["elemental.fire", "elemental.cold"], "dt {dt}");
+        through_the_wind_up(&mut harness, dt);
+        harness.step(1);
+        assert_eq!(tagged(&harness, "ember").len(), 3, "dt {dt}: three embers");
+        let mut struck = Vec::new();
+        for _ in 0..frames_for(1.0, dt) {
+            harness.step(1);
+            struck.extend(
+                harness
+                    .events::<Struck>()
+                    .filter(|hit| pack.contains(&hit.target))
+                    .map(|hit| hit.target),
+            );
+        }
+        // Each ember strikes once and again for each of ricochet's two
+        // chains: nine brutes, none twice.
+        let mut targets = struck.clone();
+        targets.sort_by_key(|target| target.id());
+        targets.dedup();
+        assert_eq!((struck.len(), targets.len()), (9, 9), "dt {dt}");
+    }
+}
+
+#[test]
+fn threefold_is_inert_on_strike() {
+    use crate::kit::{Ability, InertReason, KitExplain, Skill, SupportRecord, Used, use_ability};
+    use tungsten_core::DataRegistry;
+
+    use super::with_abilities;
+
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let world = harness.world_mut();
+        world.insert_resource(KitExplain::with_capacity(8));
+        // The fixture's strike is no skill, and a use of no skill reads no
+        // sheet: the recipe makes it one, its melee tags as they are.
+        let data = world.resource_mut::<DataRegistry>();
+        let strike = data.get::<Ability>("strike").unwrap().clone();
+        data.insert("strike", strike.with_skill(Skill::new()));
+        with_abilities(
+            &mut harness,
+            "caster",
+            "striker",
+            serde_json::json!([{ "id": "strike", "supports": ["threefold"] }]),
+        );
+        let striker = spawn(&mut harness, "striker", [0.0, 0.0]);
+        harness.step(1);
+        assert_eq!(
+            use_ability(harness.world_mut(), striker, "strike"),
+            Used::Used,
+            "dt {dt}"
+        );
+        let explain = harness.world().resource::<KitExplain>();
+        let sheet = explain.last_sheet().unwrap();
+        let [support] = sheet.supports.as_slice() else {
+            panic!("dt {dt}: {:?}", sheet.supports);
+        };
+        let SupportRecord {
+            id,
+            applied,
+            reason,
+            ..
+        } = support;
+        assert_eq!(
+            (id.as_str(), *applied, reason),
+            (
+                "threefold",
+                false,
+                &Some(InertReason::Filter(vec!["skill.projectile".to_owned()]))
+            ),
+            "dt {dt}"
+        );
+        assert!(
+            sheet
+                .to_string()
+                .contains("support threefold inert: filter, skill.projectile"),
+            "dt {dt}: {sheet}"
+        );
+    }
+}

@@ -372,7 +372,7 @@ pub struct PartRecord {
 }
 
 /// A sheet a use resolved: the holder, the ability, the skill's level,
-/// each sheet stat and each part.
+/// its linked supports, each sheet stat and each part.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct SheetRecord {
@@ -382,11 +382,54 @@ pub struct SheetRecord {
     pub ability: String,
     /// The skill's level at the use.
     pub level: f32,
+    /// The supports its entry links, in link order, each applied or inert
+    /// (redo 8.7).
+    pub supports: Vec<SupportRecord>,
     /// `skill_level`, `crit_chance`, `crit_multiplier`, `cost` (when the
     /// skill has one) and `cooldown`.
     pub stats: Vec<StatRecord>,
     /// Its parts, in order.
     pub parts: Vec<PartRecord>,
+}
+
+/// A support linked to a sheet's skill, as its resolve met it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct SupportRecord {
+    /// Its `supports` entry's ID.
+    pub id: String,
+    /// Whether its lines and added tags joined the sheet.
+    pub applied: bool,
+    /// Why not, when inert.
+    pub reason: Option<InertReason>,
+}
+
+/// Why a linked support was inert.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum InertReason {
+    /// Its filter misses the skill's own tags: each `all` name missing,
+    /// the `any` names when none is there, each `none` name there.
+    Filter(Vec<String>),
+    /// An earlier applied support shares its group: that support's ID.
+    Group(String),
+    /// No `supports` entry has its ID.
+    Unknown,
+}
+
+impl fmt::Display for SupportRecord {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match &self.reason {
+            None => write!(f, "support {} applied", self.id),
+            Some(InertReason::Filter(names)) => {
+                write!(f, "support {} inert: filter, {}", self.id, names.join(", "))
+            }
+            Some(InertReason::Group(earlier)) => {
+                write!(f, "support {} inert: group, after {earlier}", self.id)
+            }
+            Some(InertReason::Unknown) => write!(f, "support {} inert: unknown", self.id),
+        }
+    }
 }
 
 /// A hit's crit as the resolve met it.
@@ -717,6 +760,9 @@ impl fmt::Display for SheetRecord {
             "sheet {} of {} at level {}",
             self.ability, self.holder, self.level
         )?;
+        for support in &self.supports {
+            writeln!(f, "  {support}")?;
+        }
         for stat in &self.stats {
             let [min, max] = stat.clamp;
             writeln!(

@@ -542,6 +542,11 @@
       "theft": {
         "path": "data/acts/theft.json"
       }
+    },
+    "supports": {
+      "farreach": {
+        "path": "data/supports/farreach.json"
+      }
     }
   },
   "animations": {

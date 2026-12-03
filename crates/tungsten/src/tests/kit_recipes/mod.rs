@@ -1,6 +1,6 @@
 //! The kit's recipes: each genre fixture under `tests/fixtures/kit/`, a
 //! folder of prefabs and data with no game Rust, run on the harness with
-//! `KitPlugins::set()` and `SimPlugins::set()`; the coverage test over every registered scene name
+//! `KitPlugins::set()`, `SimPlugins::set()` and `BuildPlugins::set()`; the coverage test over every registered scene name
 //! and data kind; the kit determinism hash.
 
 use std::path::{Path, PathBuf};
@@ -13,6 +13,7 @@ use tungsten_core::{
 };
 
 use crate::App;
+use crate::kit::build::BuildPlugins;
 use crate::kit::sim::SimPlugins;
 use crate::kit::{
     AbilitiesPlugin, ActionInputPlugin, AimPlugin, CharacterAnimatorPlugin, ChemistryPlugin,
@@ -87,12 +88,14 @@ fn intern_prefab_sprites(app: &mut App, manifest: &Path) {
 }
 
 /// A harness with `plugins` built after the engine's, then
-/// `SimPlugins::set()`, so every fixture may name the sim's components, the
-/// fixture actions declared and the genre's manifest loaded, at dt `dt`.
+/// `SimPlugins::set()` and `BuildPlugins::set()`, so every fixture may name
+/// the sim's components and the build's kinds, the fixture actions declared
+/// and the genre's manifest loaded, at dt `dt`.
 pub(crate) fn recipe(genre: &str, plugins: PluginSet, dt: f32) -> Harness {
     let mut app = App::new(Config::default()).expect("App::new failed");
     app.add_plugins(plugins);
     app.add_plugins(SimPlugins::set());
+    app.add_plugins(BuildPlugins::set());
     declare_actions(&mut app);
     let manifest = fixture_dir(genre).join("manifest.json");
     intern_prefab_sprites(&mut app, &manifest);
@@ -191,6 +194,26 @@ pub(crate) fn spawn(harness: &mut Harness, id: &str, at: [f32; 2]) -> Entity {
         .prepare_prefab(id, at)
         .unwrap_or_else(|e| panic!("{id}: {e}"));
     prepared.spawn(harness.world_mut())
+}
+
+/// Registers `id`'s prefab again as `as_id`, its `abilities` the entries
+/// `abilities` writes in the component's data form: an entry's level and
+/// links from data (redo 8.7).
+pub(crate) fn with_abilities(
+    harness: &mut Harness,
+    id: &str,
+    as_id: &str,
+    abilities: serde_json::Value,
+) {
+    let prefabs = harness
+        .world_mut()
+        .resource_mut::<tungsten_core::PrefabRegistry>();
+    let mut prefab = prefabs
+        .get(id)
+        .cloned()
+        .unwrap_or_else(|| panic!("no prefab {id}"));
+    prefab.components.insert("abilities".to_owned(), abilities);
+    prefabs.insert(as_id.to_owned(), prefab);
 }
 
 /// Where `entity`'s body is.
