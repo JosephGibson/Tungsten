@@ -1,10 +1,12 @@
 //! Behaviours (redo 8.2's second plan, §2.5, PS-16): what a mind's choice
 //! runs, as a sequence of steps (`go`, `use`, `wait`, `cue`, `release`,
-//! `pattern`, `meet`, `attack`) that aborts and releases its place when a
-//! step fails or the holder, its object or its place leaves; or a game's
-//! state machine in its place. A `go` to a meeting's place re-aims as its
-//! host moves, `meet` starts the meeting (redo 8.14's second plan, §2.5),
-//! and `attack` strikes its object under its attack tokens (§2.6).
+//! `pattern`, `meet`, `attack`, `pick_up`, `drop`) that aborts and releases
+//! its place when a step fails or the holder, its object or its place
+//! leaves; or a game's state machine in its place. A `go` to a meeting's
+//! place re-aims as its host moves, `meet` starts the meeting (redo 8.14's
+//! second plan, §2.5), `attack` strikes its object under its attack tokens
+//! (§2.6), and a haul's `pick_up` hands its choice over to its cargo, which
+//! `go: "drop"` and `drop` take to its cell (redo 8.9's second part, §2.4).
 
 use glam::Vec2;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -35,6 +37,7 @@ use crate::nav::navigator::{NavGoal, Navigator, goal_unreachable, navigate};
 use crate::overlap::interact::{Interactable, use_object};
 use crate::react::cues::{CueAction, check_list, run_list};
 use crate::sim::clock::SimClock;
+use crate::sim::hauling::{drop_cargo, drop_point, lay_cargo, pick_up};
 use crate::story::travel::destination;
 
 /// [`MindPlugin`](crate::MindPlugin)'s stepping system, in the intent
@@ -57,8 +60,7 @@ const HOUR_SECONDS: f32 = 3_600.0;
 const REAIM: f32 = 8.0;
 
 /// A `go` step's form (the describe test's probe value).
-pub(crate) const GO_FORM: &str =
-    "`\"spot\"`, the held place's spot, or `{ \"place\": \"<room>.<place>\" }`";
+pub(crate) const GO_FORM: &str = "`\"spot\"`, the held place's spot, `\"drop\"`, a haul's reserved cell, or `{ \"place\": \"<room>.<place>\" }`";
 /// A `wait` step's form (the describe test's probe value).
 pub(crate) const WAIT_FORM: &str = "game seconds, `\"hours\"` (the advert's hours of world time) or `\"rethink\"` (until a recheck switches)";
 /// The form of a step that takes nothing.
@@ -69,6 +71,8 @@ const NOTHING_FORM: &str = "`{}`";
 pub(crate) enum Go {
     /// The held place's spot.
     Spot,
+    /// The cell a haul's `pick_up` reserved (redo 8.9's second part, §2.4).
+    Drop,
     /// A room's place, `<room>.<place>`.
     Place(String),
 }
@@ -77,6 +81,7 @@ impl Serialize for Go {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         match self {
             Go::Spot => serializer.serialize_str("spot"),
+            Go::Drop => serializer.serialize_str("drop"),
             Go::Place(place) => serde_json::json!({ "place": place }).serialize(serializer),
         }
     }
@@ -87,6 +92,7 @@ impl<'de> Deserialize<'de> for Go {
         use serde::de::Error;
         match Value::deserialize(deserializer)? {
             Value::String(text) if text == "spot" => Ok(Go::Spot),
+            Value::String(text) if text == "drop" => Ok(Go::Drop),
             Value::Object(fields) => match (fields.len(), fields.get("place")) {
                 (1, Some(Value::String(place))) if destination(place).is_some() => {
                     Ok(Go::Place(place.clone()))
@@ -96,7 +102,7 @@ impl<'de> Deserialize<'de> for Go {
                 )),
             },
             other => Err(D::Error::custom(format!(
-                r#"{other} is neither "spot" nor {{ "place": .. }}"#
+                r#"{other} is none of "spot", "drop" and {{ "place": .. }}"#
             ))),
         }
     }
@@ -164,6 +170,8 @@ pub(crate) enum Step {
     Pattern(String),
     Meet(Nothing),
     Attack(Attack),
+    PickUp(Nothing),
+    Drop(Nothing),
 }
 
 impl Step {
@@ -178,6 +186,8 @@ impl Step {
             Step::Pattern(_) => "pattern",
             Step::Meet(_) => "meet",
             Step::Attack(_) => "attack",
+            Step::PickUp(_) => "pick_up",
+            Step::Drop(_) => "drop",
         }
     }
 }
@@ -282,11 +292,12 @@ pub(crate) enum Ending {
 }
 
 /// Ends `entity`'s behaviour: a running `attack` step finished, the
-/// status its use holds ended, its place released, the mind due at its
-/// next pass.
+/// status its use holds ended, its cargo laid where it stands, its place
+/// released, the mind due at its next pass.
 pub(crate) fn end(world: &mut World, entity: Entity, ending: Ending) {
     tokens::finish(world, entity);
     end_use(world, entity);
+    lay_cargo(world, entity);
     release_place(world, entity);
     let far = world
         .get::<Mind>(entity)
@@ -394,6 +405,7 @@ impl Behaver {
 #[derive(Debug, Clone, Copy)]
 enum Act {
     GoSpot,
+    GoDrop,
     GoPlace,
     Use,
     Wait(Wait),
@@ -402,12 +414,15 @@ enum Act {
     Pattern,
     Meet,
     Attack,
+    PickUp,
+    Drop,
 }
 
 impl Act {
     fn of(step: &Step) -> Self {
         match step {
             Step::Go(Go::Spot) => Act::GoSpot,
+            Step::Go(Go::Drop) => Act::GoDrop,
             Step::Go(Go::Place(_)) => Act::GoPlace,
             Step::Use(_) => Act::Use,
             Step::Wait(wait) => Act::Wait(*wait),
@@ -416,12 +431,14 @@ impl Act {
             Step::Pattern(_) => Act::Pattern,
             Step::Meet(_) => Act::Meet,
             Step::Attack(_) => Act::Attack,
+            Step::PickUp(_) => Act::PickUp,
+            Step::Drop(_) => Act::Drop,
         }
     }
 
     fn name(self) -> &'static str {
         match self {
-            Act::GoSpot | Act::GoPlace => "go",
+            Act::GoSpot | Act::GoDrop | Act::GoPlace => "go",
             Act::Use => "use",
             Act::Wait(_) => "wait",
             Act::Cue => "cue",
@@ -429,6 +446,8 @@ impl Act {
             Act::Pattern => "pattern",
             Act::Meet => "meet",
             Act::Attack => "attack",
+            Act::PickUp => "pick_up",
+            Act::Drop => "drop",
         }
     }
 }
@@ -659,21 +678,24 @@ fn run_step(
         .map(|mind| mind.run.stepped)
         .unwrap_or_default();
     match act {
-        Act::GoSpot | Act::GoPlace => {
+        Act::GoSpot | Act::GoDrop | Act::GoPlace => {
             if !world.has::<Navigator>(entity) {
                 return Progress::Failed("no navigator");
             }
             if !stepped.begun {
-                let goal = if let Act::GoPlace = act {
-                    match place_of(world, entity) {
+                let goal = match act {
+                    Act::GoPlace => match place_of(world, entity) {
                         Some(place) => NavGoal::place(place),
                         None => return Progress::Failed("no place"),
-                    }
-                } else {
-                    match choice.and_then(|choice| spot(world, entity, choice)) {
+                    },
+                    Act::GoDrop => match drop_point(world, entity) {
+                        Some(at) => NavGoal::point(at),
+                        None => return Progress::Failed("no cell"),
+                    },
+                    _ => match choice.and_then(|choice| spot(world, entity, choice)) {
                         Some(at) => NavGoal::point(at),
                         None => return Progress::Failed("no spot"),
-                    }
+                    },
                 };
                 if let Some(navigator) = world.get_mut::<Navigator>(entity) {
                     navigator.set_on(true);
@@ -813,6 +835,25 @@ fn run_step(
             _ => Progress::Failed("no meeting"),
         },
         Act::Attack => tokens::attack(world, entity, choice, dt),
+        // The item leaves with its pick-up, so its place goes and the run
+        // carries on by its cargo, its choice handed over (§2.4).
+        Act::PickUp => match choice {
+            Some(choice) => match pick_up(world, entity, choice.object) {
+                Ok(()) => {
+                    release_place(world, entity);
+                    if let Some(mind) = world.get_mut::<Mind>(entity) {
+                        mind.run.choice = None;
+                    }
+                    Progress::Done
+                }
+                Err(why) => Progress::Failed(why),
+            },
+            None => Progress::Failed("no item"),
+        },
+        Act::Drop => match drop_cargo(world, entity) {
+            Ok(()) => Progress::Done,
+            Err(why) => Progress::Failed(why),
+        },
     }
 }
 
@@ -914,7 +955,7 @@ pub(crate) fn describe_behaviours(world: &mut World) {
         .field(FieldDescription::new(
             "go",
             FieldType::Object(GO_FORM),
-            "the navigator walked to the held place's spot or a room's place; done on arrival, failed when unreachable",
+            "the navigator walked to the held place's spot, a haul's reserved cell or a room's place; done on arrival, failed when unreachable",
         ))
         .field(FieldDescription::new(
             "use",
@@ -950,6 +991,16 @@ pub(crate) fn describe_behaviours(world: &mut World) {
             "attack",
             FieldType::Shape(ATTACK_SHAPE),
             "the object attacked under its attack tokens: pressing without a token, closing with one and striking within reach; done after its strike's recovery",
+        ))
+        .field(FieldDescription::new(
+            "pick_up",
+            FieldType::Object(NOTHING_FORM),
+            "the object's ground item taken whole as the holder's `hauling` cargo, the free stockpile cell nearest it that accepts it reserved, the place released and the run carried on by the cargo; failed without an item or a free cell",
+        ))
+        .field(FieldDescription::new(
+            "drop",
+            FieldType::Object(NOTHING_FORM),
+            "the cargo laid in its reserved cell, onto an equal stack there with room, and tagged `hauling.stored`; failed without cargo or with the cell taken, which lays the cargo where the holder stands",
         ))
         .sample(r#"{ "go": "spot" }"#)
         .roundtrip(round_trip::<Step>),

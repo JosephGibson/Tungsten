@@ -15,16 +15,21 @@
     "behaviours": {
       "eat": { "path": "data/behaviours/eat.json" },
       "sleep": { "path": "data/behaviours/sleep.json" },
-      "work": { "path": "data/behaviours/work.json" }
+      "work": { "path": "data/behaviours/work.json" },
+      "haul": { "path": "data/behaviours/haul.json" }
     },
     "minds": { "colonist": { "path": "data/minds/colonist.json" } },
-    "schedules": { "colonist": { "path": "data/schedules/colonist.json" } }
+    "schedules": { "colonist": { "path": "data/schedules/colonist.json" } },
+    "item_bases": { "log": { "path": "data/item_bases/log.json" } }
   },
   "prefabs": {
     "colonist": { "path": "prefabs/colonist.json" },
     "larder": { "path": "prefabs/larder.json" },
     "cot": { "path": "prefabs/cot.json" },
     "bench_work": { "path": "prefabs/bench_work.json" },
-    "mess_hall": { "path": "prefabs/mess_hall.json" }
+    "mess_hall": { "path": "prefabs/mess_hall.json" },
+    "hauler": { "path": "prefabs/hauler.json" },
+    "log_pile": { "path": "prefabs/log_pile.json" },
+    "yard": { "path": "prefabs/yard.json" }
   }
 }

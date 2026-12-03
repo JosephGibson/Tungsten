@@ -1,0 +1,7 @@
+{
+  "tag": "cache",
+  "components": {
+    "space": { "shape": { "rect": [160, 0, 64, 32] } },
+    "stockpile": { "accepts": { "all": ["item.salvage"] } }
+  }
+}

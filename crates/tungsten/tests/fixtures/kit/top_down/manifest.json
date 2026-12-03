@@ -368,6 +368,15 @@
     },
     "keeper": {
       "path": "prefabs/keeper.json"
+    },
+    "salvager": {
+      "path": "prefabs/salvager.json"
+    },
+    "salvage_heap": {
+      "path": "prefabs/salvage_heap.json"
+    },
+    "cache": {
+      "path": "prefabs/cache.json"
     }
   },
   "data": {
@@ -391,6 +400,9 @@
       },
       "minds": {
         "path": "data/mind_tags.json"
+      },
+      "haul": {
+        "path": "data/haul_tags.json"
       }
     },
     "stats": {
@@ -711,6 +723,9 @@
       },
       "worry": {
         "path": "data/behaviours/worry.json"
+      },
+      "stash": {
+        "path": "data/behaviours/stash.json"
       }
     },
     "minds": {
@@ -730,6 +745,11 @@
     "acts": {
       "poach": {
         "path": "data/acts/poach.json"
+      }
+    },
+    "item_bases": {
+      "salvage": {
+        "path": "data/item_bases/salvage.json"
       }
     }
   },

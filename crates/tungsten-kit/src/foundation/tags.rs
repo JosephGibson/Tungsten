@@ -43,10 +43,14 @@ pub(crate) const STATE_TAGS: [&str; 4] = [
 pub(crate) const SIDE_FRONT: &str = "side.front";
 pub(crate) const SIDE_REAR: &str = "side.rear";
 
+/// A ground item lying in a stockpile's cell that accepts it (redo 8.9's
+/// second part, §2.4).
+pub(crate) const HAULING_STORED: &str = "hauling.stored";
+
 /// The tags the kit names itself, declared in every game so data names
-/// them: a hit's tracks, its state tags and its sides, with their dotted
-/// ancestors (`delivery`, `side`).
-pub(crate) const KIT_TAGS: [&str; 8] = [
+/// them: a hit's tracks, its state tags and its sides, and a stored item's,
+/// with their dotted ancestors (`delivery`, `side`, `hauling`).
+pub(crate) const KIT_TAGS: [&str; 9] = [
     TRACK_HIT,
     TRACK_DOT,
     STATE_TAGS[0],
@@ -55,6 +59,7 @@ pub(crate) const KIT_TAGS: [&str; 8] = [
     STATE_TAGS[3],
     SIDE_FRONT,
     SIDE_REAR,
+    HAULING_STORED,
 ];
 
 /// The stimuli the kit names itself (redo 7.10b), declared in every game so

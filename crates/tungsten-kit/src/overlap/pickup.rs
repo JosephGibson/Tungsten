@@ -14,7 +14,7 @@ use tungsten_core::{
 };
 
 use crate::foundation::describe::{
-    ARPG, Bound, ComponentDescription, FieldDescription, FieldType, PLATFORMER, RPG, TOP_DOWN,
+    ARPG, Bound, ComponentDescription, FieldDescription, FieldType, PLATFORMER, RPG, SIM, TOP_DOWN,
     describe, round_trip,
 };
 use crate::foundation::inspect::{point, register_rows};
@@ -430,6 +430,7 @@ impl Plugin for PickupPlugin {
             .genre(TOP_DOWN)
             .genre(RPG)
             .genre(ARPG)
+            .genre(SIM)
             .sample(r#"{ "shape": { "circle": 6 } }"#)
             .roundtrip(round_trip::<PickupDef>),
         );

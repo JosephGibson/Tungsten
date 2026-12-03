@@ -346,7 +346,10 @@
 //!   holder-side factor stats, [`sim::BodyPlan`]s whose sites a hit, a
 //!   status and [`use_item_at`] carry, and [`sim::Space`]s with
 //!   membership, occupant statuses and contributions; [`sim::skip`] runs
-//!   to a time or a watched holder's wake. [`StatId`] reads a stat by its
+//!   to a time or a watched holder's wake. [`sim::set_priority`]: a job's
+//!   priority as a weight line; [`sim::Stockpile`]s, whose cells a haul's
+//!   `pick_up`, `go: "drop"` and `drop` fill with ground items carried as
+//!   [`sim::Hauling`] cargo. [`StatId`] reads a stat by its
 //!   name's hash. The umbrella's `tungsten::sim::skip` refuses while a
 //!   screen change waits.
 //! - **Present.** [`AnimationPlugin`]: an animated sprite, whose

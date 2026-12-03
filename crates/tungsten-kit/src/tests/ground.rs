@@ -388,3 +388,32 @@ fn a_world_without_a_ground_item_queries_nothing() {
         "no label pushed"
     );
 }
+
+#[test]
+fn a_laid_item_reads_as_a_dropped_one() {
+    let (mut world, _) = rig();
+    let warden = collector(&mut world, 50.0, 4);
+    give(&mut world, warden, "oil_flask", 2);
+    let item = inventory(&world, warden).unwrap().cell(0).unwrap().clone();
+    let at = centre_of(&world, warden).unwrap();
+    let laid = lay(&mut world, &item, at, warden).unwrap();
+    let dropped = drop_item(&mut world, warden, 0, 2).unwrap();
+    assert_eq!(
+        world.get::<GroundItem>(laid),
+        world.get::<GroundItem>(dropped),
+        "the prefab's label and offset, the item whole, its dropper refused"
+    );
+    assert_eq!(
+        world.get::<GroundItem>(laid).unwrap().refused(),
+        Some(warden)
+    );
+    assert_eq!(
+        world.get::<Position>(laid).unwrap().0,
+        world.get::<Position>(dropped).unwrap().0
+    );
+    assert!(world.get::<Pickup>(laid).is_some(), "the prefab's pickup");
+    assert!(
+        lay(&mut world, &Item::new("stone"), at, warden).is_none(),
+        "a stone has no `ground`"
+    );
+}

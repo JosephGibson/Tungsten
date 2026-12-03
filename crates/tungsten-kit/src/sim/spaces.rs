@@ -248,13 +248,14 @@ pub struct SpaceExited {
 
 /// A space's shape in world pixels.
 #[derive(Debug, Clone, PartialEq)]
-enum WorldShape {
+pub(crate) enum WorldShape {
     Rect { min: Vec2, max: Vec2 },
     Polygon(Vec<Vec2>),
 }
 
 impl WorldShape {
-    fn bounds(&self) -> (Vec2, Vec2) {
+    /// Its least and greatest corners.
+    pub(crate) fn bounds(&self) -> (Vec2, Vec2) {
         match self {
             WorldShape::Rect { min, max } => (*min, *max),
             WorldShape::Polygon(points) => points.iter().fold(
@@ -280,7 +281,7 @@ impl WorldShape {
 
     /// Whether the shape holds `point`: a rect's left and top edges hold,
     /// its right and bottom do not; a polygon by the even-odd rule.
-    fn holds(&self, point: Vec2) -> bool {
+    pub(crate) fn holds(&self, point: Vec2) -> bool {
         match self {
             WorldShape::Rect { min, max } => {
                 point.x >= min.x && point.x < max.x && point.y >= min.y && point.y < max.y
@@ -443,6 +444,13 @@ pub fn space_at(world: &World, point: Vec2) -> Option<Entity> {
 pub(crate) fn space_centre(world: &World, space: Entity) -> Option<Vec2> {
     let shape = world.get::<Space>(space)?.shape()?;
     world_shape(world, shape).map(|shape| shape.centre())
+}
+
+/// `space`'s shape in world pixels (redo 8.9's second part, §2.4: a
+/// stockpile's cells): `None` for no space, the outdoors or a place whose
+/// room is not spawned.
+pub(crate) fn space_shape(world: &World, space: Entity) -> Option<WorldShape> {
+    world_shape(world, world.get::<Space>(space)?.shape()?)
 }
 
 /// The space `entity` is in (redo 8.9): its [`SimState`]'s, the outdoors

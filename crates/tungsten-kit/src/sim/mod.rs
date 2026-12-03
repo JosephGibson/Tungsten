@@ -22,6 +22,7 @@ use crate::foundation::stats::STATS_APPLY;
 pub(crate) mod body;
 pub(crate) mod clock;
 pub(crate) mod explain;
+pub(crate) mod hauling;
 pub(crate) mod outputs;
 pub(crate) mod pass;
 pub(crate) mod residents;
@@ -36,6 +37,7 @@ pub use explain::{
     BandAhead, InputRecord, RateRecord, SkipEvent, SkipRecord, WatchedHolder, explain_rate,
     explain_skip,
 };
+pub use hauling::{HAULING, Hauling, HaulingPlugin, Priority, Stockpile, set_priority};
 pub use pass::{SIM_PASS, add_delta, changed, settle, settle_all};
 pub use residents::{
     Belongs, DaySchedule, RESIDENTS_TICK, Resident, ResidentDecl, ResidentError, ResidentList,
@@ -91,7 +93,8 @@ pub(crate) struct SimSettings {
 pub struct SimPlugins;
 
 impl SimPlugins {
-    /// The sim's plugins, in order.
+    /// The sim's plugins, in order: [`SimPlugin`], [`BodyPlugin`],
+    /// [`SpacesPlugin`], [`ResidentsPlugin`] and [`HaulingPlugin`].
     #[must_use]
     pub fn set() -> PluginSet {
         PluginSet::new()
@@ -99,6 +102,7 @@ impl SimPlugins {
             .with(BodyPlugin)
             .with(SpacesPlugin)
             .with(ResidentsPlugin::new())
+            .with(HaulingPlugin)
     }
 }
 

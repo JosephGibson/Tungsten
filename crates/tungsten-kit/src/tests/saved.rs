@@ -38,7 +38,13 @@ fn rig() -> (World, Schedule) {
     let mut schedule = Schedule::new();
     KitPlugins::set()
         .without::<TagsPlugin>()
-        .with(TagsPlugin::new().with_tags(["team.player", "damage.fire", "door.locked", "casting"]))
+        .with(TagsPlugin::new().with_tags([
+            "team.player",
+            "damage.fire",
+            "door.locked",
+            "casting",
+            "item.log",
+        ]))
         .build(&mut schedule, &mut world);
     crate::sim::SimPlugins::set().build(&mut schedule, &mut world);
     schedule.resolve().unwrap();

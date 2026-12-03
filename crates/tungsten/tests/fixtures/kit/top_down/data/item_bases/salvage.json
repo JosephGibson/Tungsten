@@ -1,0 +1,1 @@
+{ "name": "Salvage", "icon": "salvage", "tags": ["item.salvage"], "stack": 2, "ground": "salvage_heap" }

@@ -4767,6 +4767,32 @@ pub fn tungsten_kit::prelude::stimulate(&mut tungsten_core::ecs::world::World, t
 pub fn tungsten_kit::prelude::stopped(&tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity) -> bool
 pub fn tungsten_kit::prelude::use_ability(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, &str) -> tungsten_kit::Used
 pub mod tungsten_kit::sim
+pub enum tungsten_kit::sim::Priority
+pub tungsten_kit::sim::Priority::High
+pub tungsten_kit::sim::Priority::Low
+pub tungsten_kit::sim::Priority::Never
+pub tungsten_kit::sim::Priority::Normal
+pub tungsten_kit::sim::Priority::Top
+impl tungsten_kit::sim::Priority
+pub fn tungsten_kit::sim::Priority::factor(self) -> f32
+impl core::clone::Clone for tungsten_kit::sim::Priority
+pub fn tungsten_kit::sim::Priority::clone(&self) -> tungsten_kit::sim::Priority
+impl core::cmp::Eq for tungsten_kit::sim::Priority
+impl core::cmp::PartialEq for tungsten_kit::sim::Priority
+pub fn tungsten_kit::sim::Priority::eq(&self, &tungsten_kit::sim::Priority) -> bool
+impl core::fmt::Debug for tungsten_kit::sim::Priority
+pub fn tungsten_kit::sim::Priority::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::hash::Hash for tungsten_kit::sim::Priority
+pub fn tungsten_kit::sim::Priority::hash<__H: core::hash::Hasher>(&self, &mut __H)
+impl core::marker::Copy for tungsten_kit::sim::Priority
+impl core::marker::StructuralPartialEq for tungsten_kit::sim::Priority
+impl core::marker::Freeze for tungsten_kit::sim::Priority
+impl core::marker::Send for tungsten_kit::sim::Priority
+impl core::marker::Sync for tungsten_kit::sim::Priority
+impl core::marker::Unpin for tungsten_kit::sim::Priority
+impl core::marker::UnsafeUnpin for tungsten_kit::sim::Priority
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::sim::Priority
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::sim::Priority
 #[non_exhaustive] pub enum tungsten_kit::sim::ResidentError
 pub tungsten_kit::sim::ResidentError::Live(alloc::string::String)
 pub tungsten_kit::sim::ResidentError::NotLoaded(alloc::string::String)
@@ -5059,6 +5085,44 @@ impl core::marker::Unpin for tungsten_kit::sim::DaySchedule
 impl core::marker::UnsafeUnpin for tungsten_kit::sim::DaySchedule
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::sim::DaySchedule
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::sim::DaySchedule
+pub struct tungsten_kit::sim::Hauling
+impl tungsten_kit::sim::Hauling
+pub fn tungsten_kit::sim::Hauling::item(&self) -> &tungsten_kit::Item
+impl core::clone::Clone for tungsten_kit::sim::Hauling
+pub fn tungsten_kit::sim::Hauling::clone(&self) -> tungsten_kit::sim::Hauling
+impl core::cmp::PartialEq for tungsten_kit::sim::Hauling
+pub fn tungsten_kit::sim::Hauling::eq(&self, &tungsten_kit::sim::Hauling) -> bool
+impl core::fmt::Debug for tungsten_kit::sim::Hauling
+pub fn tungsten_kit::sim::Hauling::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tungsten_kit::sim::Hauling
+impl serde_core::ser::Serialize for tungsten_kit::sim::Hauling
+pub fn tungsten_kit::sim::Hauling::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for tungsten_kit::sim::Hauling
+pub fn tungsten_kit::sim::Hauling::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
+impl core::marker::Freeze for tungsten_kit::sim::Hauling
+impl core::marker::Send for tungsten_kit::sim::Hauling
+impl core::marker::Sync for tungsten_kit::sim::Hauling
+impl core::marker::Unpin for tungsten_kit::sim::Hauling
+impl core::marker::UnsafeUnpin for tungsten_kit::sim::Hauling
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::sim::Hauling
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::sim::Hauling
+pub struct tungsten_kit::sim::HaulingPlugin
+impl core::clone::Clone for tungsten_kit::sim::HaulingPlugin
+pub fn tungsten_kit::sim::HaulingPlugin::clone(&self) -> tungsten_kit::sim::HaulingPlugin
+impl core::default::Default for tungsten_kit::sim::HaulingPlugin
+pub fn tungsten_kit::sim::HaulingPlugin::default() -> tungsten_kit::sim::HaulingPlugin
+impl core::fmt::Debug for tungsten_kit::sim::HaulingPlugin
+pub fn tungsten_kit::sim::HaulingPlugin::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for tungsten_kit::sim::HaulingPlugin
+impl tungsten_core::schedule::Plugin for tungsten_kit::sim::HaulingPlugin
+pub fn tungsten_kit::sim::HaulingPlugin::build(&self, &mut tungsten_core::schedule::Schedule, &mut tungsten_core::ecs::world::World)
+impl core::marker::Freeze for tungsten_kit::sim::HaulingPlugin
+impl core::marker::Send for tungsten_kit::sim::HaulingPlugin
+impl core::marker::Sync for tungsten_kit::sim::HaulingPlugin
+impl core::marker::Unpin for tungsten_kit::sim::HaulingPlugin
+impl core::marker::UnsafeUnpin for tungsten_kit::sim::HaulingPlugin
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::sim::HaulingPlugin
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::sim::HaulingPlugin
 pub struct tungsten_kit::sim::HitSite
 impl tungsten_kit::sim::HitSite
 pub fn tungsten_kit::sim::HitSite::new(impl core::convert::Into<alloc::string::String>) -> Self
@@ -5526,6 +5590,32 @@ impl core::marker::Unpin for tungsten_kit::sim::SpacesPlugin
 impl core::marker::UnsafeUnpin for tungsten_kit::sim::SpacesPlugin
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::sim::SpacesPlugin
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::sim::SpacesPlugin
+pub struct tungsten_kit::sim::Stockpile
+impl tungsten_kit::sim::Stockpile
+pub fn tungsten_kit::sim::Stockpile::accepts(&self) -> &tungsten_kit::TagFilter
+pub fn tungsten_kit::sim::Stockpile::cell(&self) -> f32
+pub fn tungsten_kit::sim::Stockpile::new(tungsten_kit::TagFilter) -> Self
+pub fn tungsten_kit::sim::Stockpile::with_cell(self, f32) -> Self
+impl core::clone::Clone for tungsten_kit::sim::Stockpile
+pub fn tungsten_kit::sim::Stockpile::clone(&self) -> tungsten_kit::sim::Stockpile
+impl core::cmp::PartialEq for tungsten_kit::sim::Stockpile
+pub fn tungsten_kit::sim::Stockpile::eq(&self, &tungsten_kit::sim::Stockpile) -> bool
+impl core::fmt::Debug for tungsten_kit::sim::Stockpile
+pub fn tungsten_kit::sim::Stockpile::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tungsten_kit::sim::Stockpile
+impl serde_core::ser::Serialize for tungsten_kit::sim::Stockpile
+pub fn tungsten_kit::sim::Stockpile::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl tungsten_core::inspect::Inspectable for tungsten_kit::sim::Stockpile
+pub fn tungsten_kit::sim::Stockpile::inspect_rows(&self) -> alloc::vec::Vec<(&'static str, alloc::string::String)>
+impl<'de> serde_core::de::Deserialize<'de> for tungsten_kit::sim::Stockpile
+pub fn tungsten_kit::sim::Stockpile::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
+impl core::marker::Freeze for tungsten_kit::sim::Stockpile
+impl core::marker::Send for tungsten_kit::sim::Stockpile
+impl core::marker::Sync for tungsten_kit::sim::Stockpile
+impl core::marker::Unpin for tungsten_kit::sim::Stockpile
+impl core::marker::UnsafeUnpin for tungsten_kit::sim::Stockpile
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::sim::Stockpile
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::sim::Stockpile
 #[non_exhaustive] pub struct tungsten_kit::sim::WatchedHolder
 pub tungsten_kit::sim::WatchedHolder::entity: tungsten_core::ecs::entity::Entity
 pub tungsten_kit::sim::WatchedHolder::events: alloc::vec::Vec<tungsten_kit::sim::SkipEvent>
@@ -5566,6 +5656,7 @@ impl core::marker::Unpin for tungsten_kit::sim::Weather
 impl core::marker::UnsafeUnpin for tungsten_kit::sim::Weather
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::sim::Weather
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::sim::Weather
+pub const tungsten_kit::sim::HAULING: &str
 pub const tungsten_kit::sim::RESIDENTS_TICK: &str
 pub const tungsten_kit::sim::SIM_CLOCK: &str
 pub const tungsten_kit::sim::SIM_PASS: &str
@@ -5579,6 +5670,7 @@ pub fn tungsten_kit::sim::demote(&mut tungsten_core::ecs::world::World, tungsten
 pub fn tungsten_kit::sim::explain_rate(&tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, &str) -> core::option::Option<tungsten_kit::sim::RateRecord>
 pub fn tungsten_kit::sim::explain_skip(&tungsten_core::ecs::world::World) -> core::option::Option<tungsten_kit::sim::SkipRecord>
 pub fn tungsten_kit::sim::promote(&mut tungsten_core::ecs::world::World, &str, &str) -> core::result::Result<tungsten_core::ecs::entity::Entity, tungsten_kit::sim::ResidentError>
+pub fn tungsten_kit::sim::set_priority(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, &str, tungsten_kit::sim::Priority) -> bool
 pub fn tungsten_kit::sim::settle(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity)
 pub fn tungsten_kit::sim::settle_all(&mut tungsten_core::ecs::world::World)
 pub fn tungsten_kit::sim::skip(&mut tungsten_core::ecs::world::World, u64, &[tungsten_core::ecs::entity::Entity]) -> core::result::Result<tungsten_kit::sim::Skipped, tungsten_kit::sim::SkipError>

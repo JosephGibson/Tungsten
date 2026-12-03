@@ -49,6 +49,7 @@
 //! prowler far past the view looking a quarter as often as one in it.
 //! 8.14's second plan: a herald that hails a traveller, and a greeter the
 //! traveller's use meets; jackals worrying a bullock, one darting at a time.
+//! 8.9's second part: a salvager hauling salvage into its cache's cells.
 
 use glam::Vec2;
 use tungsten_core::physics::{Collider, Position, PrevPosition, RigidBodyBundle, Velocity};
@@ -5548,5 +5549,64 @@ fn a_keeper_sees_a_poach_in_its_cone() {
             (1, Some("Poacher!")),
             "dt {dt}"
         );
+    }
+}
+
+/// Redo 8.9's second part (§2.4): a salvager hauls three heaps of salvage
+/// into its cache's two cells by the herald's mind, the first two stacking
+/// in the nearer cell, two to a stack, the third in the other.
+#[test]
+fn a_salvager_hauls_to_its_cache() {
+    use crate::kit::GroundItem;
+    use crate::kit::sim::Hauling;
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        spawn(&mut harness, "cache", [0.0, 0.0]);
+        let heaps = [[40.0, 80.0], [80.0, 90.0], [120.0, 100.0]]
+            .map(|at| spawn(&mut harness, "salvage_heap", at));
+        let salvager = spawn(&mut harness, "salvager", [60.0, 140.0]);
+        let lying = |harness: &Harness| {
+            let world = harness.world();
+            let mut lying: Vec<(u32, Vec2, bool)> = world
+                .query::<(Entity, &GroundItem)>()
+                .map(|(entity, ground)| {
+                    (
+                        ground.item().count(),
+                        point_of(harness, entity),
+                        world
+                            .get::<Tags>(entity)
+                            .is_some_and(|tags| tags.has("hauling.stored")),
+                    )
+                })
+                .collect();
+            lying.sort_by(|a, b| a.1.x.total_cmp(&b.1.x));
+            lying
+        };
+        let mut frames = 0;
+        while lying(&harness)
+            .iter()
+            .filter(|(_, _, stored)| *stored)
+            .map(|(count, ..)| count)
+            .sum::<u32>()
+            < 3
+        {
+            harness.step(1);
+            frames += 1;
+            assert!(
+                frames <= frames_for(30.0, dt),
+                "dt {dt}: the cache stocked: {:?}",
+                lying(&harness)
+            );
+        }
+        assert_eq!(
+            lying(&harness),
+            [
+                (2, Vec2::new(176.0, 16.0), true),
+                (1, Vec2::new(208.0, 16.0), true)
+            ],
+            "dt {dt}"
+        );
+        assert!(heaps.iter().all(|&heap| !harness.world().is_alive(heap)));
+        assert!(!harness.world().has::<Hauling>(salvager), "dt {dt}");
     }
 }

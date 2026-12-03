@@ -58,6 +58,7 @@ use crate::nav::grid::Grid;
 use crate::overlap::interact::INTERACT;
 use crate::sim::clock::SimClock;
 use crate::sim::explain::lines_of;
+use crate::sim::hauling::{Hauling, lay_cargo};
 use crate::sim::residents::block_at;
 use crate::sim::spaces::space_at;
 
@@ -842,8 +843,9 @@ impl MindCounts {
 
 /// Makes `entity`'s mind choose at its next [`THINK`] pass (redo 8.2's
 /// second plan): a recheck when a behaviour runs, inertia kept, else a
-/// choice; a meeting's host, which skips its timed rechecks, chooses
-/// anew and so ends its hosting. False without a mind.
+/// choice; a meeting's host or a hauler with cargo, which skip their timed
+/// rechecks, choose anew, ending the hosting or laying the cargo where the
+/// hauler stands. False without a mind.
 pub fn rethink(world: &mut World, entity: Entity) -> bool {
     let Some(mind) = world.get_mut::<Mind>(entity) else {
         return false;
@@ -1572,6 +1574,7 @@ impl Thinker {
             if holds(world, entity, entry) || leaving(world, entity) {
                 continue;
             }
+            let carrying = world.has::<Hauling>(entity);
             let mind = world.get_mut::<Mind>(entity).expect("queried");
             let run = &mut mind.run;
             run.recheck_in -= dt;
@@ -1579,13 +1582,15 @@ impl Thinker {
                 *left -= dt;
                 *left > 0.0
             });
-            // A host keeps its meeting: no timed recheck while it hosts
-            // (§2.5); a `rethink` still chooses, ending it.
-            let hosting = run.behaviour.is_some()
-                && run
-                    .choice
-                    .is_some_and(|choice| choice.advert == MEET && choice.square.is_none());
-            if (run.due || (!hosting && run.recheck_in <= 0.0)) && !run.queued {
+            // A host keeps its meeting (§2.5) and a hauler its cargo (redo
+            // 8.9's second part, §2.4): no timed recheck while either runs;
+            // a `rethink` still chooses, ending it.
+            let keeps = run.behaviour.is_some()
+                && (carrying
+                    || run
+                        .choice
+                        .is_some_and(|choice| choice.advert == MEET && choice.square.is_none()));
+            if (run.due || (!keeps && run.recheck_in <= 0.0)) && !run.queued {
                 run.queued = true;
                 let key = order_of(world).key(entity);
                 if let Some(queue) = world.get_resource_mut::<AiQueue>() {
@@ -1845,9 +1850,11 @@ fn start(world: &mut World, entity: Entity, choice: Choice, score: f64, tier: f3
         .get::<Mind>(entity)
         .is_some_and(|mind| mind.run.behaviour.is_some());
     if switching {
-        // The running behaviour's `using` status ends with it (redo 8.9's
-        // second part, §2.3).
+        // The running behaviour's `using` status ends with it and its cargo
+        // is laid where the holder stands (redo 8.9's second part, §2.3,
+        // §2.4).
         super::behaviour::end_use(world, entity);
+        lay_cargo(world, entity);
     }
     if switching && let Some(counts) = world.get_resource_mut::<MindCounts>() {
         counts.aborted += 1;

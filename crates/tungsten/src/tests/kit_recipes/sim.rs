@@ -3,13 +3,16 @@
 //! work bench and cots, each use holding its status while it runs. Two
 //! colonists choose the larder or the bench by hunger; the larder's last
 //! meal goes to the first in save order and the second chooses elsewhere;
-//! a `hungry` band's `choose` breaks a worker's work.
+//! a `hungry` band's `choose` breaks a worker's work. Hauling (§2.4): a
+//! hauler stocks the yard with logs, a cell each; `Never` on `haul` leaves
+//! them; a hunger break mid-walk drops the log at its feet.
 
+use glam::Vec2;
 use tungsten_core::Entity;
 
-use super::{DTS, recipe, spawn};
-use crate::kit::sim::{SimClock, SimState};
-use crate::kit::{Effects, KitPlugins, Mind, Stats, Tags, reservation_of};
+use super::{DTS, body_at, frames_for, point_of, recipe, spawn};
+use crate::kit::sim::{Hauling, Priority, SimClock, SimState, set_priority};
+use crate::kit::{Effects, GroundItem, KitPlugins, Mind, Stats, Tags, reservation_of, rethink};
 use crate::testing::Harness;
 
 const GENRE: &str = "sim";
@@ -202,5 +205,149 @@ fn a_hungry_band_breaks_the_seconds_work() {
             .filter(|instance| instance.effect().id() == Some("working"))
             .count();
         assert_eq!(left, 0, "dt {dt}");
+    }
+}
+
+/// The yard's cells' centres: `[200, 0, 96, 64]` in 32 px squares.
+const YARD_CELLS: [[f32; 2]; 6] = [
+    [216.0, 16.0],
+    [248.0, 16.0],
+    [280.0, 16.0],
+    [216.0, 48.0],
+    [248.0, 48.0],
+    [280.0, 48.0],
+];
+
+/// The logs lying: each one's point and whether it is stored, by point.
+fn logs(harness: &Harness) -> Vec<(Vec2, bool)> {
+    let mut lying: Vec<(Vec2, bool)> = harness
+        .world()
+        .query::<(Entity, &GroundItem)>()
+        .map(|(entity, _)| {
+            (
+                point_of(harness, entity),
+                has_tag(harness, entity, "hauling.stored"),
+            )
+        })
+        .collect();
+    lying.sort_by(|a, b| a.0.x.total_cmp(&b.0.x).then(a.0.y.total_cmp(&b.0.y)));
+    lying
+}
+
+#[test]
+fn a_hauler_stocks_the_yard() {
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        spawn(&mut harness, "yard", [0.0, 0.0]);
+        let piles = [[40.0, 140.0], [100.0, 160.0], [160.0, 140.0]]
+            .map(|at| spawn(&mut harness, "log_pile", at));
+        let hauler = spawn(&mut harness, "hauler", [100.0, 100.0]);
+        let mut frames = 0;
+        while logs(&harness).iter().filter(|(_, stored)| *stored).count() < 3 {
+            harness.step(1);
+            frames += 1;
+            assert!(
+                frames <= frames_for(30.0, dt),
+                "dt {dt}: the yard stocked: {:?}",
+                logs(&harness)
+            );
+        }
+        let lying = logs(&harness);
+        assert_eq!(lying.len(), 3, "dt {dt}: {lying:?}");
+        for (at, _) in &lying {
+            assert!(
+                YARD_CELLS.contains(&[at.x, at.y]),
+                "dt {dt}: {at} lies at a cell's centre"
+            );
+        }
+        assert!(
+            lying.windows(2).all(|pair| pair[0].0 != pair[1].0),
+            "dt {dt}: a cell each"
+        );
+        assert!(piles.iter().all(|&pile| !harness.world().is_alive(pile)));
+        assert!(!harness.world().has::<Hauling>(hauler), "dt {dt}");
+    }
+}
+
+#[test]
+fn never_leaves_the_logs() {
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        spawn(&mut harness, "yard", [0.0, 0.0]);
+        for at in [[40.0, 140.0], [100.0, 160.0]] {
+            spawn(&mut harness, "log_pile", at);
+        }
+        let hauler = spawn(&mut harness, "hauler", [100.0, 100.0]);
+        assert!(set_priority(
+            harness.world_mut(),
+            hauler,
+            "haul",
+            Priority::Never
+        ));
+        harness.step(frames_for(5.0, dt));
+        assert_eq!(
+            logs(&harness),
+            [
+                (Vec2::new(40.0, 140.0), false),
+                (Vec2::new(100.0, 160.0), false)
+            ],
+            "dt {dt}: left where they lie"
+        );
+        assert_eq!(behaviour(&harness, hauler), None, "dt {dt}");
+        // Its priority raised, the haul is its again.
+        assert!(set_priority(
+            harness.world_mut(),
+            hauler,
+            "haul",
+            Priority::Top
+        ));
+        rethink(harness.world_mut(), hauler);
+        let mut frames = 0;
+        while !harness.world().has::<Hauling>(hauler) {
+            harness.step(1);
+            frames += 1;
+            assert!(frames <= frames_for(3.0, dt), "dt {dt}: it hauls");
+        }
+    }
+}
+
+#[test]
+fn a_hunger_break_drops_the_log_at_its_feet() {
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        spawn(&mut harness, "yard", [0.0, 0.0]);
+        spawn(&mut harness, "log_pile", [100.0, 140.0]);
+        let hauler = spawn(&mut harness, "hauler", [100.0, 100.0]);
+        // Under 0.3, its `hungry` band's `choose`, 1.5 world hours on: past
+        // its pick-up, before its drop.
+        let stats = harness.world_mut().get_mut::<Stats>(hauler).unwrap();
+        stats.set_base("food", 0.4);
+        stats.set_base("food_rate", -0.0667);
+        let mut frames = 0;
+        while !harness.world().has::<Hauling>(hauler) {
+            harness.step(1);
+            frames += 1;
+            assert!(
+                frames <= frames_for(2.0, dt),
+                "dt {dt}: it picks the log up"
+            );
+        }
+        let mut dropped = None;
+        for _ in 0..frames_for(4.0, dt) {
+            let at = body_at(&harness, hauler);
+            harness.step(1);
+            if !harness.world().has::<Hauling>(hauler) {
+                dropped = Some(at);
+                break;
+            }
+        }
+        let at = dropped.unwrap_or_else(|| panic!("dt {dt}: the break drops it"));
+        assert!(has_tag(&harness, hauler, "need.hungry"), "dt {dt}");
+        assert_eq!(
+            logs(&harness),
+            [(at, false)],
+            "dt {dt}: at its feet, short of the yard"
+        );
+        assert!(at.x < 200.0, "dt {dt}: {at}");
     }
 }

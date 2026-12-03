@@ -1,0 +1,7 @@
+{
+  "tag": "yard",
+  "components": {
+    "space": { "shape": { "rect": [200, 0, 96, 64] } },
+    "stockpile": { "accepts": { "all": ["item.log"] } }
+  }
+}

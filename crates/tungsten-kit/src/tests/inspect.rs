@@ -111,6 +111,32 @@ fn a_world_from_the_kit_plugins_has_rows_for_each_described_component() {
 }
 
 #[test]
+fn a_world_from_both_sets_has_rows_for_a_stockpile() {
+    let mut world = World::new();
+    let mut schedule = Schedule::new();
+    KitPlugins::set().build(&mut schedule, &mut world);
+    crate::sim::SimPlugins::set().build(&mut schedule, &mut world);
+    schedule.resolve().unwrap();
+    let yard = crate::sim::Stockpile::new(TagFilter::new().all(["item.log"])).with_cell(24.0);
+    let yard = world.spawn_with((yard,));
+    let rows = rows_of(&world, yard);
+    assert!(
+        rows.contains(&("Stockpile", "cell", "24".to_owned())),
+        "{rows:?}"
+    );
+    assert!(
+        rows.iter().any(
+            |(label, name, value)| (*label, *name) == ("Stockpile", "accepts")
+                && value.contains("item.log")
+        ),
+        "{rows:?}"
+    );
+    let described = world.resource::<KitDescriptions>();
+    assert!(described.get("stockpile").is_some());
+    assert_eq!(described.iter().count(), 75, "the kit's and the sim's");
+}
+
+#[test]
 fn the_rows_print_each_components_state() {
     let mut world = world();
     let hero = world.spawn_with(

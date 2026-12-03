@@ -825,3 +825,54 @@ fn an_end_and_a_release_end_the_using_status() {
     assert_eq!(reserved(&world, stall, "snack"), 0);
     assert_eq!(mind(&world, ida).behaviour(), Some("snack"));
 }
+
+#[test]
+fn a_haul_runs_on_past_its_pick_up() {
+    use crate::items::ground::GroundItem;
+    use crate::sim::hauling::Hauling;
+    use crate::sim::hauling::tests::{haul_rig, lying, stockpile};
+    let (mut world, mut schedule) = haul_rig();
+    world.insert_resource(KitTrace::new(64));
+    stockpile(&mut world, [200.0, -16.0, 32.0, 32.0], &["item.log"]);
+    let log = lying(&mut world, Vec2::new(60.0, 0.0), "log", 1);
+    let tobin = walker(&mut world, Vec2::ZERO, "near");
+    step(&mut world, &mut schedule);
+    assert_eq!(mind(&world, tobin).object(), Some(log));
+    let mut carrying = None;
+    for _ in 0..600 {
+        step(&mut world, &mut schedule);
+        if carrying.is_none() && world.has::<Hauling>(tobin) {
+            carrying = Some((
+                mind(&world, tobin).behaviour().map(str::to_owned),
+                mind(&world, tobin).step(),
+                mind(&world, tobin).object(),
+            ));
+        }
+        if mind(&world, tobin).behaviour().is_none() {
+            break;
+        }
+    }
+    assert_eq!(
+        carrying,
+        Some((Some("haul".to_owned()), Some(2), None)),
+        "past its pick-up: its object gone, the run on by its cargo"
+    );
+    assert!(!world.is_alive(log), "the item's entity despawned");
+    assert!(
+        failures(&world, tobin).is_empty(),
+        "{:?}",
+        failures(&world, tobin)
+    );
+    assert_eq!((counts(&world).ended(), counts(&world).aborted()), (1, 0));
+    let laid: Vec<Vec2> = world
+        .query::<(Entity, &GroundItem)>()
+        .map(|(entity, _)| {
+            world
+                .get::<tungsten_core::Transform>(entity)
+                .unwrap()
+                .position
+        })
+        .collect();
+    assert_eq!(laid, [Vec2::new(216.0, 0.0)], "in the yard's cell");
+    assert!(!world.has::<Hauling>(tobin));
+}

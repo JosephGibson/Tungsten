@@ -1518,3 +1518,43 @@ fn a_member_moved_before_think_is_found_a_step_late() {
     step(&mut world, &mut schedule);
     assert_eq!(mind(&world, seeker).object(), Some(host), "found");
 }
+
+#[test]
+fn a_run_with_cargo_skips_timed_rechecks() {
+    use crate::sim::hauling::Hauling;
+    use crate::sim::hauling::tests::{haul_rig, lying, stockpile};
+    let (mut world, mut schedule) = haul_rig();
+    insert_mind(
+        &mut world,
+        "brisk",
+        json!({
+            "considerations": [{ "input": "distance", "curve": "falloff" }],
+            "recheck": { "near": 0.1, "far": 0.1 }
+        }),
+    );
+    stockpile(&mut world, [300.0, -16.0, 32.0, 32.0], &["item.log"]);
+    lying(&mut world, Vec2::new(60.0, 0.0), "log", 1);
+    let tobin = walker(&mut world, Vec2::ZERO, "brisk");
+    for _ in 0..300 {
+        step(&mut world, &mut schedule);
+        if world.has::<Hauling>(tobin) {
+            break;
+        }
+    }
+    assert!(world.has::<Hauling>(tobin), "it picked the log up");
+    let picked = counts(&world).choices();
+    assert!(picked > 2, "its rechecks ran on the way: {picked}");
+    let mut carried = 0;
+    while world.has::<Hauling>(tobin) && carried < 600 {
+        step(&mut world, &mut schedule);
+        carried += 1;
+    }
+    assert!(carried > 60, "over a second carrying: {carried} steps");
+    assert_eq!(
+        counts(&world).choices(),
+        picked,
+        "no recheck while it carried"
+    );
+    assert_eq!(counts(&world).aborted(), 0, "the haul ran to its drop");
+    assert_eq!(counts(&world).ended(), 1);
+}
