@@ -7,9 +7,11 @@
 
 use tungsten_core::PluginSet;
 
+pub(crate) mod explain;
 pub(crate) mod passives;
 pub(crate) mod supports;
 
+pub use explain::{PerRecord, StatExplain, explain_hit, explain_stat};
 pub use passives::{
     PASSIVE_TREES, PASSIVES, PASSIVES_APPLY, PassiveNode, PassiveRefusal, PassiveTree, Passives,
     PassivesPlugin, allocatable, allocate, refund, unspent,

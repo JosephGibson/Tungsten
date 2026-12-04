@@ -1566,3 +1566,101 @@ fn the_magus_reads_nine_ones_sheet_and_hits_32_07_from_data() {
         }
     }
 }
+
+// Redo 8.7's first plan, Step 6: `explain stat` on the magus and the
+// striker.
+
+/// §9.1's 690 px/s, explained: Cinder Volley's 600 base and
+/// `passive:fletcher`'s 15 %, read in the skill's context.
+#[test]
+fn explain_shows_fletcher_behind_the_magus_690() {
+    use crate::kit::build::explain_stat;
+    use crate::kit::{LineOutcome, ReadAt};
+
+    for dt in DTS {
+        let (harness, magus, ..) = magus(dt);
+        let why = explain_stat(
+            harness.world(),
+            magus,
+            "projectile_speed",
+            Some("cinder_volley"),
+            None,
+        )
+        .unwrap();
+        assert!((why.stat.value - 690.0).abs() < 1e-3, "dt {dt}: {why}");
+        assert_eq!(why.stat.base, 600.0);
+        let [fletcher] = why.stat.lines.as_slice() else {
+            panic!("dt {dt}: {why}");
+        };
+        assert_eq!(
+            (fletcher.source.as_str(), fletcher.read, &fletcher.outcome),
+            ("passive:fletcher", ReadAt::Use, &LineOutcome::Applied)
+        );
+        let listing = why.to_string();
+        for line in [
+            format!(
+                "explain projectile_speed of {magus} with cinder_volley in skill.fire, skill.projectile, skill.spell"
+            ),
+            "  support threefold applied".to_owned(),
+            "  projectile_speed 690.00 in [0, inf]: 600.00 × 1.15 × 1.00".to_owned(),
+            "    pct  +0.15 passive:fletcher     with skill.projectile         use".to_owned(),
+        ] {
+            assert!(
+                listing.lines().any(|got| got == line),
+                "dt {dt}: {line}\n{listing}"
+            );
+        }
+    }
+}
+
+/// Threefold linked to a melee strike, explained: inert, its filter's
+/// missing `skill.projectile` named.
+#[test]
+fn explain_shows_threefold_inert_on_strike() {
+    use tungsten_core::DataRegistry;
+
+    use super::with_abilities;
+    use crate::kit::build::explain_stat;
+    use crate::kit::{Ability, InertReason, Skill};
+
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        // The fixture's strike is no skill: the recipe makes it one, as
+        // `threefold_is_inert_on_strike` does.
+        let data = harness.world_mut().resource_mut::<DataRegistry>();
+        let strike = data.get::<Ability>("strike").unwrap().clone();
+        data.insert("strike", strike.with_skill(Skill::new()));
+        with_abilities(
+            &mut harness,
+            "caster",
+            "striker",
+            serde_json::json!([{ "id": "strike", "supports": ["threefold"] }]),
+        );
+        let striker = spawn(&mut harness, "striker", [0.0, 0.0]);
+        harness.step(1);
+        let why = explain_stat(harness.world(), striker, "damage", Some("strike"), None).unwrap();
+        let [support] = why.supports.as_slice() else {
+            panic!("dt {dt}: {why}");
+        };
+        assert_eq!(
+            (support.id.as_str(), support.applied, &support.reason),
+            (
+                "threefold",
+                false,
+                &Some(InertReason::Filter(vec!["skill.projectile".to_owned()]))
+            ),
+            "dt {dt}"
+        );
+        let listing = why.to_string();
+        assert!(
+            listing
+                .lines()
+                .any(|line| line == "  support threefold inert: filter, skill.projectile"),
+            "dt {dt}: {listing}"
+        );
+        assert!(
+            !listing.contains("support:threefold"),
+            "dt {dt}: no line of it: {listing}"
+        );
+    }
+}

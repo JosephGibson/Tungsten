@@ -3146,3 +3146,61 @@ fn a_retainer_allocates_valor_by_its_points() {
         assert_eq!(might, Some(20.0), "dt {dt}");
     }
 }
+
+/// Redo 8.7's first plan, Step 6: the retainer's might, explained: its
+/// skill's cooldown line counted 4 times at 20 might, then 5 times once
+/// brawn's 5 is on it.
+#[test]
+fn explain_shows_the_retainers_might() {
+    use crate::kit::build::{allocate, explain_stat};
+
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let retainer = spawn(&mut harness, "retainer", [0.0, 0.0]);
+        harness.step(1);
+        let cooldown = |harness: &Harness| {
+            explain_stat(harness.world(), retainer, "cooldown", Some("#0"), None).unwrap()
+        };
+        let why = cooldown(&harness);
+        assert!((why.stat.value - 1.6).abs() < 1e-6, "dt {dt}: {why}");
+        let per = why.per[0].as_ref().unwrap();
+        assert_eq!(
+            (per.stat.as_str(), per.step, per.coefficient),
+            ("might", 5.0, 4.0)
+        );
+        let listing = why.to_string();
+        for line in [
+            "  cooldown 1.60 in [0, inf]: 1.60 × 1.00 × 1.00",
+            "    add  -0.40 skill:#0                                           use",
+            "      per might every 5: ×4",
+        ] {
+            assert!(
+                listing.lines().any(|got| got == line),
+                "dt {dt}: {line}\n{listing}"
+            );
+        }
+
+        let world = harness.world_mut();
+        world
+            .get_mut::<Counters>(retainer)
+            .unwrap()
+            .set("passive_points", 2);
+        allocate(world, retainer, "oath").unwrap();
+        allocate(world, retainer, "brawn").unwrap();
+        let might = explain_stat(harness.world(), retainer, "might", None, None).unwrap();
+        assert_eq!(might.stat.value, 25.0, "dt {dt}: {might}");
+        let listing = might.to_string();
+        for line in [
+            "  might 25.00 in [0, inf]: 25.00 × 1.00 × 1.00",
+            "    add  +5.00 passive:brawn                                      use",
+        ] {
+            assert!(
+                listing.lines().any(|got| got == line),
+                "dt {dt}: {line}\n{listing}"
+            );
+        }
+        let why = cooldown(&harness);
+        assert!((why.stat.value - 1.5).abs() < 1e-6, "dt {dt}: {why}");
+        assert_eq!(why.per[0].as_ref().unwrap().coefficient, 5.0);
+    }
+}

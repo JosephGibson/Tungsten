@@ -188,6 +188,21 @@ impl KitExplain {
         self.ring.get_mut().clear();
     }
 
+    /// The `back`-th latest hit on `target` it holds, 0 the latest (redo
+    /// 8.7).
+    pub(crate) fn hit_on(&self, target: Entity, back: usize) -> Option<HitRecord> {
+        self.ring
+            .borrow()
+            .iter()
+            .rev()
+            .filter_map(|record| match record {
+                ExplainRecord::Hit(hit) if hit.target == target => Some(hit),
+                _ => None,
+            })
+            .nth(back)
+            .cloned()
+    }
+
     /// Keeps `record`, dropping the oldest past the capacity.
     pub(crate) fn push(&self, record: ExplainRecord) {
         let mut ring = self.ring.borrow_mut();
@@ -280,6 +295,9 @@ pub struct StatRecord {
     pub sums: Sums,
     /// The bounds the value is clamped to.
     pub clamp: [f32; 2],
+    /// A factor the clamped sums are scaled by after, and the stat it is
+    /// read from: a cost's `cost_scale` (redo 8.7).
+    pub scale: Option<(String, f32)>,
     /// The value the sheet took.
     pub value: f32,
 }
@@ -712,6 +730,30 @@ pub(crate) fn write_line(
     )
 }
 
+/// A stat's head line: its value, clamp and sums, then its scale when it
+/// has one, so the arithmetic shown is the value taken (`cost 5.00 in [0,
+/// inf]: 10.00 × 1.00 × 1.00 × 0.50 mana_scale`).
+pub(crate) fn write_stat(
+    f: &mut fmt::Formatter<'_>,
+    indent: &str,
+    stat: &StatRecord,
+) -> fmt::Result {
+    let [min, max] = stat.clamp;
+    write!(
+        f,
+        "{indent}{} {:.2} in [{min}, {max}]: {:.2} × {:.2} × {:.2}",
+        stat.stat,
+        stat.value,
+        stat.sums.add(),
+        1.0 + stat.sums.pct(),
+        stat.sums.mul()
+    )?;
+    match &stat.scale {
+        Some((name, factor)) => writeln!(f, " × {factor:.2} {name}"),
+        None => writeln!(f),
+    }
+}
+
 fn modifier_value(modifier: Modifier) -> f32 {
     match modifier {
         Modifier::Add(v) | Modifier::Pct(v) | Modifier::Mul(v) | Modifier::Override(v) => v,
@@ -764,16 +806,7 @@ impl fmt::Display for SheetRecord {
             writeln!(f, "  {support}")?;
         }
         for stat in &self.stats {
-            let [min, max] = stat.clamp;
-            writeln!(
-                f,
-                "  {} {:.2} in [{min}, {max}]: {:.2} × {:.2} × {:.2}",
-                stat.stat,
-                stat.value,
-                stat.sums.add(),
-                1.0 + stat.sums.pct(),
-                stat.sums.mul()
-            )?;
+            write_stat(f, "  ", stat)?;
             for line in &stat.lines {
                 write_line(f, "    ", line)?;
             }

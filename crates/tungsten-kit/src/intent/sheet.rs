@@ -24,7 +24,8 @@ use crate::foundation::explain::{
 };
 use crate::foundation::lines::{Line, Per, Reach, Read, Scope, Sums, TagSet};
 use crate::foundation::stats::{
-    Modifier, PER, StatLine, Stats, USE_SPEED, check_at_use, check_per, valid_stat,
+    Modifier, PER, StatId, StatLine, Stats, USE_SPEED, bounds_of, check_at_use, check_per,
+    valid_stat,
 };
 use crate::foundation::tags::{TRACK_DOT, TRACK_HIT, TagFilter, Tags, covers, valid_tag};
 use crate::foundation::{optional_non_negative, optional_positive};
@@ -1974,10 +1975,68 @@ pub(crate) fn resolve(
     ability: &Ability,
     skill: &Skill,
 ) -> Sheet {
+    resolve_with(world, holder, entry, ability, skill, Recording::Use).0
+}
+
+/// What a resolve records: at a use, its record into [`KitExplain`]'s ring
+/// and its delivery while the World holds the ring; for an explain (redo
+/// 8.7), a record returned and kept nowhere, with `stat` read as the use
+/// reads it, or as a hit on a holder of `against`'s tags would.
+#[derive(Debug, Clone, Copy)]
+enum Recording<'a> {
+    Use,
+    Explain {
+        stat: &'a str,
+        against: Option<&'a Tags>,
+    },
+}
+
+/// A `per` as an explain shows it: the primary it reads, its step and its
+/// coefficient now.
+pub(crate) type PerShown = (String, f32, f32);
+
+/// An explain's resolve (redo 8.7): the sheet's record, kept in no ring;
+/// its context; and the asked stat as the use reads it, or as a hit on the
+/// `against` tags would, with each of its lines' `per` when it is a skill
+/// line counted per a primary.
+pub(crate) struct Explained {
+    pub(crate) record: SheetRecord,
+    pub(crate) context: Vec<String>,
+    pub(crate) stat: StatRecord,
+    pub(crate) per: Vec<Option<PerShown>>,
+}
+
+/// Resolves `entry`'s sheet as [`resolve`] does for an explain: nothing
+/// spent, set or drawn, and [`KitExplain`]'s ring left as it was.
+pub(crate) fn resolve_explained(
+    world: &World,
+    holder: Entity,
+    entry: &str,
+    ability: &Ability,
+    skill: &Skill,
+    stat: &str,
+    against: Option<&Tags>,
+) -> Explained {
+    let mode = Recording::Explain { stat, against };
+    let (_, explained) = resolve_with(world, holder, entry, ability, skill, mode);
+    explained.expect("an explain's resolve records")
+}
+
+fn resolve_with(
+    world: &World,
+    holder: Entity,
+    entry: &str,
+    ability: &Ability,
+    skill: &Skill,
+    mode: Recording<'_>,
+) -> (Sheet, Option<Explained>) {
     let stats = world.get::<Stats>(holder);
     let holder_tags = world.get::<Tags>(holder);
     let abilities = world.get::<Abilities>(holder);
     let explain = world.get_resource::<KitExplain>();
+    // Whether this resolve builds its why-record: a use's while the World
+    // holds the ring, an explain's always.
+    let recording = explain.is_some() || matches!(mode, Recording::Explain { .. });
     let own_tags = ability.tags();
 
     // The links, in order (redo 8.7): inert when the `supports` kind lacks
@@ -1993,11 +2052,11 @@ pub(crate) fn resolve(
         let support = data.and_then(|data| data.get::<Support>(id));
         let reason = match support {
             None => Some(InertReason::Unknown),
-            Some(support) if !support.passes(own_tags) => Some(InertReason::Filter(
-                explain
-                    .map(|_| support.misses(own_tags))
-                    .unwrap_or_default(),
-            )),
+            Some(support) if !support.passes(own_tags) => Some(InertReason::Filter(if recording {
+                support.misses(own_tags)
+            } else {
+                Vec::new()
+            })),
             Some(support) => support.group().and_then(|group| {
                 applied
                     .iter()
@@ -2008,7 +2067,7 @@ pub(crate) fn resolve(
         if let (None, Some(support)) = (&reason, support) {
             applied.push((id, support));
         }
-        if explain.is_some() {
+        if recording {
             support_records.push(SupportRecord {
                 id: id.to_owned(),
                 applied: reason.is_none(),
@@ -2124,13 +2183,12 @@ pub(crate) fn resolve(
     let cost_base = curve_at("cost")
         .or(skill.cost)
         .or(ability.cost().map(|(_, amount)| amount));
-    let cost = cost_base.map(|base| {
-        let scale = ability
-            .cost_scale()
-            .and_then(|scale| stats?.get(scale))
-            .unwrap_or(1.0);
-        (sums_of(Stats::COST, base).value(0.0, f32::INFINITY) * scale).max(0.0)
-    });
+    let cost_scale = ability
+        .cost_scale()
+        .and_then(|scale| stats?.get(scale))
+        .unwrap_or(1.0);
+    let cost = cost_base
+        .map(|base| (sums_of(Stats::COST, base).value(0.0, f32::INFINITY) * cost_scale).max(0.0));
     let cooldown_base = curve_at("cooldown")
         .or(skill.cooldown)
         .unwrap_or(ability.cooldown());
@@ -2193,7 +2251,7 @@ pub(crate) fn resolve(
             let k = f64::from(at) / mid;
             (min, max) = (min * k, max * k);
         }
-        ranges.push(Working::base(kind, [min, max], None, explain.is_some()));
+        ranges.push(Working::base(kind, [min, max], None, recording));
     }
     for &(source, line) in &local {
         if let Some((kind, [min, max])) = line.as_added()
@@ -2204,12 +2262,12 @@ pub(crate) fn resolve(
                 Some(part) => {
                     part.range[0] += range[0];
                     part.range[1] += range[1];
-                    if explain.is_some() {
+                    if recording {
                         part.origins
                             .push(PartOrigin::new(kind, [min, max], Some(source)));
                     }
                 }
-                None => ranges.push(Working::base(kind, range, Some(source), explain.is_some())),
+                None => ranges.push(Working::base(kind, range, Some(source), recording)),
             }
         }
     }
@@ -2236,9 +2294,10 @@ pub(crate) fn resolve(
         holder_tags,
     ));
 
-    // The why-record, while one is kept: each sheet stat's lines and each
-    // part's on the hit track, read as the use read them.
-    let explained = explain.map(|explain| {
+    // The why-record, while one is kept or for an explain: each sheet
+    // stat's lines and each part's on the hit track, read as the use read
+    // them.
+    let explained = recording.then(|| {
         let stat_record = |stat: &'static str, base: f32, clamp: [f32; 2], value: f32| {
             let mut sums = Sums::new(base);
             let mut lines = Vec::new();
@@ -2274,6 +2333,7 @@ pub(crate) fn resolve(
                 lines,
                 sums,
                 clamp,
+                scale: None,
                 value,
             }
         };
@@ -2349,7 +2409,11 @@ pub(crate) fn resolve(
             ),
         ];
         if let (Some(base), Some(cost)) = (cost_base, cost) {
-            sheet_stats.push(stat_record(Stats::COST, base, [0.0, f32::INFINITY], cost));
+            let mut record = stat_record(Stats::COST, base, [0.0, f32::INFINITY], cost);
+            record.scale = ability
+                .cost_scale()
+                .map(|scale| (scale.to_owned(), cost_scale));
+            sheet_stats.push(record);
         }
         sheet_stats.push(stat_record(
             Stats::COOLDOWN,
@@ -2371,6 +2435,102 @@ pub(crate) fn resolve(
         if let Some(use_speed) = use_speed {
             sheet_stats.push(stat_record(USE_SPEED, 1.0, USE_SPEED_BOUNDS, use_speed));
         }
+        // The asked stat, for an explain: read as the use reads it, and for
+        // damage and the crit stats, which a hit reads, the lines the use
+        // leaves for the hit read as a hit on the `against` tags reads them,
+        // on the hit track; its value the sheet's but at a hit.
+        let asked = |stat: &str, against: Option<&Tags>, sheet: &[StatRecord]| {
+            let at_hit = against.filter(|_| {
+                [Stats::DAMAGE, Stats::CRIT_CHANCE, Stats::CRIT_MULTIPLIER].contains(&stat)
+            });
+            let hit_sets = [TagSet::Names(context), TagSet::Name(TRACK_HIT)];
+            let hit_read = Read::new(&hit_sets).holder(holder_tags).against(at_hit);
+            let on_sheet = sheet.iter().find(|record| record.stat == stat);
+            let (base, clamp, scale) = match on_sheet {
+                Some(record) => (record.base, record.clamp, record.scale.clone()),
+                // The sheet's bases where it reads one the record lacks.
+                None if stat == Stats::STATUS_EFFECT => {
+                    (status_effect_base, [0.0, f32::INFINITY], None)
+                }
+                None if stat == USE_SPEED => (1.0, USE_SPEED_BOUNDS, None),
+                None => (
+                    stats.and_then(|s| s.base(stat)).unwrap_or(0.0),
+                    stats
+                        .and_then(|s| s.bounds_id(StatId::of(stat)))
+                        .or_else(|| bounds_of(world, stat))
+                        .map_or([f32::NEG_INFINITY, f32::INFINITY], |(min, max)| [min, max]),
+                    None,
+                ),
+            };
+            let mut found: Vec<Source<'_>> = stats
+                .into_iter()
+                .flat_map(|s| s.lines_on(stat))
+                .map(|line| Source::Stat(stat, line))
+                .collect();
+            found.extend(
+                local
+                    .iter()
+                    .filter(|(_, line)| line.as_stat().is_some_and(|(name, _)| name == stat))
+                    .map(|&(source, line)| Source::Skill(source, line)),
+            );
+            let mut sums = Sums::new(base);
+            let mut lines = Vec::new();
+            let mut per = Vec::new();
+            for line in found {
+                let modifier = modifier_of(line);
+                let scope = scope_of(line);
+                let (read, read_at) = match at_hit {
+                    Some(_) if reach(&at_use, line) == Reach::Deferred => (&hit_read, ReadAt::Hit),
+                    _ => (&at_use, ReadAt::Use),
+                };
+                let mut outcome = outcome(
+                    reach(read, line),
+                    || Reach::Applies,
+                    |skip| why(skip, &scope, read, holder_tags, against),
+                );
+                if stat == Stats::SKILL_LEVEL
+                    && outcome == LineOutcome::Applied
+                    && !matches!(modifier, Modifier::Add(_))
+                {
+                    outcome = LineOutcome::Skipped("a level takes add lines only".to_owned());
+                }
+                if outcome == LineOutcome::Applied {
+                    sums.fold(modifier);
+                }
+                per.push(match line {
+                    Source::Skill(_, skill_line) => skill_line.per().map(|per| {
+                        let primary = stats.and_then(|s| s.get(per.stat())).unwrap_or(0.0);
+                        (per.stat().to_owned(), per.step(), per.coefficient(primary))
+                    }),
+                    Source::Stat(..) => None,
+                });
+                lines.push(LineRecord {
+                    source: line.source().to_owned(),
+                    stat: stat.to_owned(),
+                    modifier,
+                    scope,
+                    read: read_at,
+                    outcome,
+                });
+            }
+            let value = if let (Some(record), None) = (on_sheet, at_hit) {
+                record.value
+            } else {
+                let [min, max] = clamp;
+                let factor = scale.as_ref().map_or(1.0, |(_, factor)| *factor);
+                sums.value(min, max) * factor
+            };
+            let record = StatRecord {
+                stat: stat.to_owned(),
+                base,
+                lines,
+                sums,
+                clamp,
+                scale,
+                value,
+            };
+            (record, per)
+        };
         let record = SheetRecord {
             holder,
             ability: entry.to_owned(),
@@ -2388,9 +2548,30 @@ pub(crate) fn resolve(
                 })
                 .collect(),
         };
-        explain.push(ExplainRecord::Sheet(record.clone()));
-        Box::new(record)
+        let asked = match mode {
+            Recording::Use => None,
+            Recording::Explain { stat, against } => Some(asked(stat, against, &record.stats)),
+        };
+        (record, asked)
     });
+    let (explain_box, explained) = match explained {
+        Some((record, None)) => {
+            if let Some(explain) = explain {
+                explain.push(ExplainRecord::Sheet(record.clone()));
+            }
+            (Some(Box::new(record)), None)
+        }
+        Some((record, Some((stat, per)))) => (
+            None,
+            Some(Explained {
+                record,
+                context: context.to_vec(),
+                stat,
+                per,
+            }),
+        ),
+        None => (None, None),
+    };
 
     let parts = merged
         .into_iter()
@@ -2443,7 +2624,7 @@ pub(crate) fn resolve(
         )
         .collect();
 
-    Sheet {
+    let sheet = Sheet {
         cost,
         cooldown,
         counts,
@@ -2462,10 +2643,11 @@ pub(crate) fn resolve(
             crit_multiplier: Partial::of(&crit_multiplier),
             deferred,
             activation: None,
-            explain: explained,
+            explain: explain_box,
             status_effect,
         },
-    }
+    };
+    (sheet, explained)
 }
 
 #[cfg(test)]

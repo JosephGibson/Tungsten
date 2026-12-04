@@ -138,6 +138,48 @@ impl core::marker::Unpin for tungsten_kit::build::PassivesPlugin
 impl core::marker::UnsafeUnpin for tungsten_kit::build::PassivesPlugin
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::build::PassivesPlugin
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::build::PassivesPlugin
+#[non_exhaustive] pub struct tungsten_kit::build::PerRecord
+pub tungsten_kit::build::PerRecord::coefficient: f32
+pub tungsten_kit::build::PerRecord::stat: alloc::string::String
+pub tungsten_kit::build::PerRecord::step: f32
+impl core::clone::Clone for tungsten_kit::build::PerRecord
+pub fn tungsten_kit::build::PerRecord::clone(&self) -> tungsten_kit::build::PerRecord
+impl core::cmp::PartialEq for tungsten_kit::build::PerRecord
+pub fn tungsten_kit::build::PerRecord::eq(&self, &tungsten_kit::build::PerRecord) -> bool
+impl core::fmt::Debug for tungsten_kit::build::PerRecord
+pub fn tungsten_kit::build::PerRecord::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tungsten_kit::build::PerRecord
+impl core::marker::Freeze for tungsten_kit::build::PerRecord
+impl core::marker::Send for tungsten_kit::build::PerRecord
+impl core::marker::Sync for tungsten_kit::build::PerRecord
+impl core::marker::Unpin for tungsten_kit::build::PerRecord
+impl core::marker::UnsafeUnpin for tungsten_kit::build::PerRecord
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::build::PerRecord
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::build::PerRecord
+#[non_exhaustive] pub struct tungsten_kit::build::StatExplain
+pub tungsten_kit::build::StatExplain::against: core::option::Option<tungsten_core::ecs::entity::Entity>
+pub tungsten_kit::build::StatExplain::context: alloc::vec::Vec<alloc::string::String>
+pub tungsten_kit::build::StatExplain::entity: tungsten_core::ecs::entity::Entity
+pub tungsten_kit::build::StatExplain::per: alloc::vec::Vec<core::option::Option<tungsten_kit::build::PerRecord>>
+pub tungsten_kit::build::StatExplain::skill: core::option::Option<alloc::string::String>
+pub tungsten_kit::build::StatExplain::stat: tungsten_kit::StatRecord
+pub tungsten_kit::build::StatExplain::supports: alloc::vec::Vec<tungsten_kit::SupportRecord>
+impl core::clone::Clone for tungsten_kit::build::StatExplain
+pub fn tungsten_kit::build::StatExplain::clone(&self) -> tungsten_kit::build::StatExplain
+impl core::cmp::PartialEq for tungsten_kit::build::StatExplain
+pub fn tungsten_kit::build::StatExplain::eq(&self, &tungsten_kit::build::StatExplain) -> bool
+impl core::fmt::Debug for tungsten_kit::build::StatExplain
+pub fn tungsten_kit::build::StatExplain::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for tungsten_kit::build::StatExplain
+pub fn tungsten_kit::build::StatExplain::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tungsten_kit::build::StatExplain
+impl core::marker::Freeze for tungsten_kit::build::StatExplain
+impl core::marker::Send for tungsten_kit::build::StatExplain
+impl core::marker::Sync for tungsten_kit::build::StatExplain
+impl core::marker::Unpin for tungsten_kit::build::StatExplain
+impl core::marker::UnsafeUnpin for tungsten_kit::build::StatExplain
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::build::StatExplain
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::build::StatExplain
 pub struct tungsten_kit::build::Support
 impl tungsten_kit::build::Support
 pub fn tungsten_kit::build::Support::adding_tags(self, impl core::iter::traits::collect::IntoIterator<Item = impl core::convert::Into<alloc::string::String>>) -> Self
@@ -192,6 +234,8 @@ pub const tungsten_kit::build::PASSIVE_TREES: &str
 pub const tungsten_kit::build::SUPPORTS: &str
 pub fn tungsten_kit::build::allocatable(&tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity) -> alloc::vec::Vec<alloc::string::String>
 pub fn tungsten_kit::build::allocate(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, &str) -> core::result::Result<(), tungsten_kit::build::PassiveRefusal>
+pub fn tungsten_kit::build::explain_hit(&tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, usize) -> core::option::Option<tungsten_kit::HitRecord>
+pub fn tungsten_kit::build::explain_stat(&tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, &str, core::option::Option<&str>, core::option::Option<tungsten_core::ecs::entity::Entity>) -> core::option::Option<tungsten_kit::build::StatExplain>
 pub fn tungsten_kit::build::refund(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, &str) -> core::result::Result<(), tungsten_kit::build::PassiveRefusal>
 pub fn tungsten_kit::build::unspent(&tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity) -> core::option::Option<i64>
 pub mod tungsten_kit::cutscene
@@ -13424,6 +13468,7 @@ impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::StatId
 pub tungsten_kit::StatRecord::base: f32
 pub tungsten_kit::StatRecord::clamp: [f32; 2]
 pub tungsten_kit::StatRecord::lines: alloc::vec::Vec<tungsten_kit::LineRecord>
+pub tungsten_kit::StatRecord::scale: core::option::Option<(alloc::string::String, f32)>
 pub tungsten_kit::StatRecord::stat: alloc::string::String
 pub tungsten_kit::StatRecord::sums: tungsten_kit::Sums
 pub tungsten_kit::StatRecord::value: f32

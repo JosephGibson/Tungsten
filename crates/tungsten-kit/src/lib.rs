@@ -347,7 +347,10 @@
 //!   [`build::PassivesPlugin`]: the `passive_trees` kind and the
 //!   `passives` component, whose nodes [`build::allocate`] and
 //!   [`build::refund`] change by the points a counter holds, each node's
-//!   lines on its holder under `passive:<node>`.
+//!   lines on its holder under `passive:<node>`. [`build::explain_stat`]
+//!   and [`build::explain_hit`]: why a stat reads what it does, by an
+//!   entity's read or a skill's sheet, and a target's recent hits from
+//!   [`KitExplain`]'s ring, each from `&World`.
 //! - **Sim.** [`sim::SimPlugins`]: the opt-in simulation domain, added
 //!   after the kit's set. [`sim::SimClock`] and [`sim::Calendar`]: world
 //!   time in integer milliseconds by the steps that run, with seasons, a
