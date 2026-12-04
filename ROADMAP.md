@@ -188,3 +188,6 @@ What is being worked on, what comes next and what waits, one line per item ([ope
 - A priorities screen over `set_priority`, characters by jobs (`D-330`).
 - Spoiling stocks: a stock stat that spoils as an item does, for rows and abstract mode, which read no items (`D-330`).
 - Group meetings in abstract mode: an activity of more than one character, as live meetings of two are (`D-329`, `D-330`).
+- `per` on statuses' lines, items' stat lines and world sources: `Line` has no room, so their forms refuse it (`D-331`).
+- A wind-up's interrupts: a stun or a knockback that cancels a skill's use time, its cost kept or refunded (`D-331`).
+- `area` past cones and spawned or placed hitboxes: projectiles' own hitboxes, armed windows, conducts, blasts and impacts (`D-331`).

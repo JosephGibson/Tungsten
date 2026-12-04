@@ -337,8 +337,8 @@
 //!   [`sell`] and [`ShopsPlugin`]: the `shops` kind and one visit at a time,
 //!   opened in data by the `shop` cue action. The umbrella's
 //!   `tungsten::items` draws the inventory and the shop.
-//! - **Build.** [`build::BuildPlugins`]: the opt-in build domain, added
-//!   after the kit's set. [`build::Support`] and [`build::SupportsPlugin`]:
+//! - **Build.** [`build::BuildPlugins`]: the opt-in build domain
+//!   (`D-331`), added after the kit's set. [`build::Support`] and [`build::SupportsPlugin`]:
 //!   the `supports` kind, linked to a skill by its holder's entry or
 //!   [`Abilities::link`], applying its lines and added tags at each use
 //!   while its filter passes the skill's own tags and its group is free,
