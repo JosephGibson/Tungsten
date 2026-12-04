@@ -1,20 +1,24 @@
 //! Item generation (redo 8.7's second plan, PA-19, PA-20): the plugin
-//! that registers the `rarities` and `uniques` kinds, and the roll, from
-//! §7 of the ARPG design.
+//! that registers the `rarities` and `uniques` kinds and adds the system
+//! that calls handlers, and the roll, from §7 of the ARPG design.
 
 use std::collections::BTreeSet;
 
-use tungsten_core::{DataRegistry, Entity, Plugin, Schedule, World};
+use tungsten_core::{DataRegistry, Entity, Plugin, Schedule, World, system};
 
 use crate::KitRng;
+use crate::build::handlers::{Dispatcher, HANDLERS, ensure_called};
 use crate::build::rarities::{Rarity, register_rarities};
 use crate::build::uniques::{Unique, register_uniques};
+use crate::foundation::phases::{Phase, ensure_phases};
 use crate::foundation::stats::{Stats, valid_stat};
 use crate::foundation::tags::{TagFilter, covers};
 use crate::items::affix::{Affix, AffixKind, AffixWeight, MAX_LEVEL};
 use crate::items::base::ItemBase;
 use crate::items::inventory::take_uid;
 use crate::items::item::{Item, RolledAffix};
+use crate::lifecycle::ended::KIT_DESPAWN;
+use crate::react::cues::CUES;
 
 /// The stat a finder's rarity factor reads (§7's `rarity`, Q2).
 const RARITY_STAT: &str = "rarity";
@@ -22,7 +26,9 @@ const RARITY_STAT: &str = "rarity";
 /// Item generation's plugin, in [`BuildPlugins::set`](crate::build::BuildPlugins::set):
 /// it registers the `rarities` kind, whose entries an item's `rarity`
 /// names, and the `uniques` kind, whose entries an item's `unique` names,
-/// both of which [`roll_item`] draws from.
+/// both of which [`roll_item`] draws from; and it adds [`HANDLERS`], which
+/// calls the handlers [`add_handler`](crate::build::add_handler) registered,
+/// in the react phase after [`CUES`] and before the kit's despawn.
 ///
 /// # Examples
 ///
@@ -39,9 +45,21 @@ const RARITY_STAT: &str = "rarity";
 pub struct ItemGenPlugin;
 
 impl Plugin for ItemGenPlugin {
-    fn build(&self, _schedule: &mut Schedule, world: &mut World) {
+    fn build(&self, schedule: &mut Schedule, world: &mut World) {
+        ensure_phases(schedule);
         register_rarities(world);
         register_uniques(world);
+        ensure_called(world);
+        let mut dispatcher = Dispatcher::default();
+        schedule.add(
+            Phase::React.stage(),
+            Phase::React
+                .join(system(HANDLERS, move |world: &mut World| {
+                    dispatcher.run(world);
+                }))
+                .after_if_present(CUES)
+                .before_if_present(KIT_DESPAWN),
+        );
     }
 }
 

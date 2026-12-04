@@ -426,6 +426,104 @@ fn cinderwake_band_rolls_in_its_range_and_builds_three_lines() {
     assert_eq!((low.unique(), low.rarity()), (None, "rare"));
 }
 
+/// Redo 8.7's second plan, Step 4 (§2.6): the magus wears the Cinderwake
+/// Band, whose `burning_wake` runs on chain, and casts Cinder Volley at the
+/// brute and the row behind it. The middle ember strikes the brute, then
+/// chains three times, ricochet's two and the band's one: each chained
+/// strike leaves a marker at its own target's place, and the first impact
+/// none.
+#[test]
+fn the_band_wakes_on_chained_hits_only() {
+    use tungsten_core::Transform;
+
+    use super::Wake;
+    use crate::kit::{Struck, Used, use_ability};
+
+    for dt in DTS {
+        let (mut harness, magus, brute, others) = magus(dt);
+        let band = Item::new("iron_band")
+            .with_level(51)
+            .with_rarity("unique")
+            .with_unique("cinderwake_band", vec![18.0]);
+        let world = harness.world_mut();
+        world.insert(magus, Inventory::new(4).with_slot("ring", "ring"));
+        give_item(world, magus, band).unwrap();
+        move_item(world, magus, ItemPlace::Cell(0), ItemPlace::worn("ring")).unwrap();
+        // Its status applies its lines at the next tick: chain 3.
+        harness.step(1);
+        assert_eq!(
+            use_ability(harness.world_mut(), magus, "cinder_volley"),
+            Used::Used
+        );
+        let mut struck = Vec::new();
+        for _ in 0..frames_for(1.5, dt) {
+            harness.step(1);
+            struck.extend(
+                harness
+                    .events::<Struck>()
+                    .filter(|hit| hit.target == brute || others.contains(&hit.target))
+                    .map(|hit| (hit.entity, hit.target)),
+            );
+        }
+        let world = harness.world();
+        let name = |target: Entity| {
+            if target == brute {
+                "brute".to_owned()
+            } else {
+                let i = others.iter().position(|&other| other == target).unwrap();
+                format!("row {}", i + 1)
+            }
+        };
+        let place = |target: Entity| point_of(&harness, target);
+        // A strike is chained when its ember struck before.
+        let strikes: Vec<(Entity, bool)> = struck
+            .iter()
+            .enumerate()
+            .map(|(i, &(ember, target))| {
+                (
+                    target,
+                    struck[..i].iter().any(|&(earlier, _)| earlier == ember),
+                )
+            })
+            .collect();
+        let mut wakes: Vec<(Entity, Entity, Vec2)> = world
+            .query::<(&Wake, &Transform)>()
+            .map(|(wake, transform)| (wake.holder, wake.target.unwrap(), transform.position))
+            .collect();
+        wakes.sort_by_key(|&(_, target, _)| target.id());
+        println!(
+            "dt {dt}: strikes {:?}; wakes {:?}",
+            strikes
+                .iter()
+                .map(|&(target, chained)| (name(target), if chained { "chained" } else { "first" }))
+                .collect::<Vec<_>>(),
+            wakes
+                .iter()
+                .map(|&(_, target, at)| (name(target), at.x, at.y))
+                .collect::<Vec<_>>()
+        );
+        assert_eq!(
+            strikes,
+            [
+                (brute, false),
+                (others[0], true),
+                (others[1], true),
+                (others[2], true)
+            ],
+            "dt {dt}: the brute, then three chains"
+        );
+        let mut want: Vec<(Entity, Entity, Vec2)> = others
+            .iter()
+            .map(|&other| (magus, other, place(other)))
+            .collect();
+        want.sort_by_key(|&(_, target, _)| target.id());
+        assert_eq!(
+            wakes, want,
+            "dt {dt}: one wake a chained strike, at its target"
+        );
+    }
+}
+
 /// §4.6's wand as JSON, its affixes on the fixture's damage types.
 fn rare_wand() -> Item {
     serde_json::from_value(serde_json::json!({

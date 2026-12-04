@@ -8,5 +8,6 @@
     { "stat": "chain", "modifier": { "add": 1 }, "with": { "all": ["skill.projectile"] } },
     { "extra": { "from": "elemental.cold", "to": "elemental.fire", "pct": { "value": 0, "times": 0.01 } } },
     { "resist": "elemental.cold", "modifier": { "add": 0.1 } }
-  ]
+  ],
+  "handler": { "name": "burning_wake", "seconds": 1, "radius": 32 }
 }

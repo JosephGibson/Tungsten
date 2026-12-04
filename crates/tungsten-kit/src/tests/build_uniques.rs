@@ -162,8 +162,8 @@ fn uniques_refuse_a_missing_base_and_bad_ranges() {
             "lines.0: rolls its `pct` from 1.5 to 2; a share is in [0, 1]",
         ),
         (
-            with("handler", json!({ "name": "burning_wake" })),
-            "unknown field `handler`",
+            with("handler", json!({ "name": "Burning Wake" })),
+            "is not a handler name",
         ),
     ] {
         let error = refused(broken.clone());

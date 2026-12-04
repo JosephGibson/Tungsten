@@ -13,6 +13,7 @@ use serde_json::Value;
 use tungsten_core::save;
 use tungsten_core::{DataRef, DataRegistry, Entity, MissingAsset, SpawnContext, World};
 
+use crate::build::handlers::queue_equip;
 use crate::damage::effects::{
     Effect, EffectRequest, apply_apart_quietly, end_effect_serial, end_effect_serial_quietly,
 };
@@ -768,8 +769,9 @@ fn use_on(world: &mut World, holder: Entity, cell: usize, subject: Entity, site:
 /// Applies worn `item`'s equipment status to `holder`: one infinite
 /// effect instance of its global stat and resistance lines and its base's
 /// grants, apart from every other, and its `added` and `pen` lines on the
-/// holder's skills under `item:<uid>`; quietly at a restore. The
-/// status's serial; none for an item whose base the data lacks.
+/// holder's skills under `item:<uid>`, and a unique's equip handler
+/// queued; quietly at a restore, which queues none. The status's serial;
+/// none for an item whose base the data lacks.
 fn put_on(world: &mut World, holder: Entity, item: &Item, quiet: bool) -> Option<u64> {
     let made = built(world, item)?;
     if !made.known() {
@@ -810,6 +812,9 @@ fn put_on(world: &mut World, holder: Entity, item: &Item, quiet: bool) -> Option
             }),
             None => {}
         }
+    }
+    if !quiet {
+        queue_equip(world, holder, item);
     }
     serial
 }

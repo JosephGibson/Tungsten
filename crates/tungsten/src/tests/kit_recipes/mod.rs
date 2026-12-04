@@ -9,11 +9,11 @@ use glam::Vec2;
 use tungsten_core::physics::Position;
 use tungsten_core::{
     ActionMap, AssetRegistry, Binding, Config, Entity, KeyCode, PluginSet, ResolvedManifest,
-    Transform,
+    Transform, World,
 };
 
 use crate::App;
-use crate::kit::build::BuildPlugins;
+use crate::kit::build::{BuildPlugins, HandlerCall, Hook, add_handler};
 use crate::kit::sim::SimPlugins;
 use crate::kit::{
     AbilitiesPlugin, ActionInputPlugin, AimPlugin, CharacterAnimatorPlugin, ChemistryPlugin,
@@ -66,6 +66,44 @@ fn declare_actions(app: &mut App) {
     }
 }
 
+/// The marker `burning_wake` leaves where a chained hit called it: whose
+/// hit, and its target.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Wake {
+    pub(crate) holder: Entity,
+    pub(crate) target: Option<Entity>,
+}
+
+/// `arpg`'s Cinderwake Band's handler, on chain: a marker at the strike.
+fn burning_wake(world: &mut World, call: &HandlerCall) {
+    world.spawn_with((
+        Transform::from_position(call.at),
+        Wake {
+            holder: call.holder,
+            target: call.other,
+        },
+    ));
+}
+
+/// The calls `toll` took, in order.
+#[derive(Debug, Default)]
+pub(crate) struct Tolls(pub(crate) Vec<HandlerCall>);
+
+/// `rpg`'s `tolling` support's handler, on use: it counts its calls.
+fn toll(world: &mut World, call: &HandlerCall) {
+    if !world.has_resource::<Tolls>() {
+        world.insert_resource(Tolls::default());
+    }
+    world.resource_mut::<Tolls>().0.push(call.clone());
+}
+
+/// The fixtures' handlers, registered before a manifest names them: every
+/// app loading `arpg`'s or `rpg`'s data, the hash's among them.
+fn register_handlers(app: &mut App) {
+    add_handler(app.world_mut(), "burning_wake", Hook::Chain, burning_wake);
+    add_handler(app.world_mut(), "toll", Hook::Use, toll);
+}
+
 /// The sprite names the fixture's prefabs give, interned before its manifest
 /// loads so the prefabs' sprite check passes: the fixtures draw nothing, so
 /// their manifests list no sprite for them.
@@ -89,14 +127,15 @@ fn intern_prefab_sprites(app: &mut App, manifest: &Path) {
 
 /// A harness with `plugins` built after the engine's, then
 /// `SimPlugins::set()` and `BuildPlugins::set()`, so every fixture may name
-/// the sim's components and the build's kinds, the fixture actions declared
-/// and the genre's manifest loaded, at dt `dt`.
+/// the sim's components and the build's kinds, the fixture actions and
+/// handlers declared and the genre's manifest loaded, at dt `dt`.
 pub(crate) fn recipe(genre: &str, plugins: PluginSet, dt: f32) -> Harness {
     let mut app = App::new(Config::default()).expect("App::new failed");
     app.add_plugins(plugins);
     app.add_plugins(SimPlugins::set());
     app.add_plugins(BuildPlugins::set());
     declare_actions(&mut app);
+    register_handlers(&mut app);
     let manifest = fixture_dir(genre).join("manifest.json");
     intern_prefab_sprites(&mut app, &manifest);
     let mut harness = Harness::new(app);

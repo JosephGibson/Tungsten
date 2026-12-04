@@ -8,6 +8,7 @@
 use tungsten_core::PluginSet;
 
 pub(crate) mod explain;
+pub(crate) mod handlers;
 pub(crate) mod itemgen;
 pub(crate) mod passives;
 pub(crate) mod rarities;
@@ -15,6 +16,7 @@ pub(crate) mod supports;
 pub(crate) mod uniques;
 
 pub use explain::{PerRecord, StatExplain, explain_hit, explain_stat};
+pub use handlers::{HANDLERS, Handler, HandlerCall, HandlerRef, Hook, add_handler};
 pub use itemgen::{ItemGenPlugin, ItemRoll, roll_item};
 pub use passives::{
     PASSIVE_TREES, PASSIVES, PASSIVES_APPLY, PassiveNode, PassiveRefusal, PassiveTree, Passives,

@@ -3251,6 +3251,64 @@ fn farreach_links_to_the_cleave() {
     }
 }
 
+/// Redo 8.7's second plan, Step 4 (§2.6): `tolling`, a support whose
+/// `toll` handler runs on use, linked to the cleave after `farreach`: each
+/// use tolls once, from the support, at the cleaver's point, and its hit
+/// on the dummy tolls nothing.
+#[test]
+fn tolling_tolls_once_a_use() {
+    use crate::kit::build::Hook;
+    use crate::kit::{Used, use_ability};
+
+    use super::{Tolls, with_abilities};
+
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        with_abilities(
+            &mut harness,
+            "retainer",
+            "toller",
+            serde_json::json!([{ "id": "cleave", "supports": ["farreach", "tolling"] }]),
+        );
+        let toller = spawn(&mut harness, "toller", [0.0, 0.0]);
+        let dummy = spawn(&mut harness, "straw_dummy", [40.0, 0.0]);
+        harness.step(1);
+        for uses in 1..=2 {
+            // Each use once its cooldown is over.
+            let mut waited = 0;
+            while use_ability(harness.world_mut(), toller, "cleave") != Used::Used {
+                harness.step(1);
+                waited += 1;
+                assert!(
+                    waited < frames_for(5.0, dt),
+                    "dt {dt}: the cleave never readied"
+                );
+            }
+            harness.step(frames_for(0.5, dt));
+            let tolls = &harness.world().resource::<Tolls>().0;
+            let health = harness.world().get::<Health>(dummy).unwrap().current();
+            println!(
+                "dt {dt}: use {uses} tolled {} time(s), the dummy at {health}",
+                tolls.len()
+            );
+            assert_eq!(tolls.len(), uses, "dt {dt}: once a use");
+            let call = tolls.last().unwrap();
+            assert_eq!(
+                (
+                    call.hook,
+                    call.name.as_str(),
+                    call.source.as_str(),
+                    call.holder,
+                    call.other
+                ),
+                (Hook::Use, "toll", "support:tolling", toller, None),
+                "dt {dt}"
+            );
+            assert_eq!(call.at, point_of(&harness, toller), "dt {dt}");
+        }
+    }
+}
+
 /// Redo 8.7's first plan, Step 5: the retainer's valor tree, spent by its
 /// `passive_points` counter. Oath is the start; brawn, off it, adds 5
 /// `might`, so the skill's cooldown reads 1.5 s; bulwark, off brawn, waits

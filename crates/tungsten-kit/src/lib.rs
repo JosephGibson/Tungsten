@@ -352,7 +352,11 @@
 //!   entity's read or a skill's sheet, and a target's recent hits from
 //!   [`KitExplain`]'s ring, each from `&World`. [`build::Rarity`] and
 //!   [`build::ItemGenPlugin`]: the `rarities` kind, each item rarity's
-//!   weight, affix counts and caps, word lists and unique fallback.
+//!   weight, affix counts and caps, word lists and unique fallback, and
+//!   [`build::Unique`], the `uniques` kind. [`build::add_handler`]: named
+//!   Rust handlers a unique or a support calls on one of five
+//!   [`build::Hook`]s, equip, use, hit, kill and chain, run by
+//!   [`build::HANDLERS`].
 //! - **Sim.** [`sim::SimPlugins`]: the opt-in simulation domain, added
 //!   after the kit's set. [`sim::SimClock`] and [`sim::Calendar`]: world
 //!   time in integer milliseconds by the steps that run, with seasons, a

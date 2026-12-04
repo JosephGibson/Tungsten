@@ -2,7 +2,9 @@ use serde_json::json;
 use tungsten_core::{DataRef, DataRegistry, Schedule};
 
 use super::*;
-use crate::build::BuildPlugins;
+use crate::build::handlers::tests::{calls, darts, foe, hooks, rig, shooter, step, steps};
+use crate::build::{BuildPlugins, Hook};
+use crate::intent::ability::{Abilities, Used, use_ability};
 use crate::{KitPlugins, Line, Modifier, TagsPlugin};
 
 /// A World with the kit's and the build's plugins, `skill.projectile` and
@@ -19,7 +21,7 @@ fn world() -> World {
 }
 
 #[test]
-fn a_support_loads_and_refuses_unknown_tags_fields_and_a_handler() {
+fn a_support_loads_and_refuses_unknown_tags_and_fields() {
     let world = world();
     let threefold: Support = serde_json::from_value(json!({
         "supports": { "all": ["skill.projectile"] },
@@ -68,15 +70,16 @@ fn a_support_loads_and_refuses_unknown_tags_fields_and_a_handler() {
         let missing = DataRef::inline(support).check(&world, "x").unwrap_err();
         assert_eq!(missing.field, field, "{bad}");
     }
-    // The form refuses an unknown field, a handler until the second plan,
-    // a bad group and a bad or ninth added tag.
+    // The form takes a handler (redo 8.7's second plan), and refuses an
+    // unknown field, a bad group and a bad or ninth added tag.
     let refused = |value: serde_json::Value| {
         serde_json::from_value::<Support>(value)
             .unwrap_err()
             .to_string()
     };
     assert!(refused(json!({ "spare": 1 })).contains("unknown field `spare`"));
-    assert!(refused(json!({ "handler": "echo" })).contains("unknown field `handler`"));
+    let echo: Support = serde_json::from_value(json!({ "handler": { "name": "echo" } })).unwrap();
+    assert_eq!(echo.handler().map(HandlerRef::name), Some("echo"));
     assert!(refused(json!({ "group": "Volley" })).contains("group: `Volley`"));
     assert!(refused(json!({ "adds_tags": ["Bad Tag"] })).contains("adds_tags: `Bad Tag`"));
     let nine: Vec<String> = (0..9).map(|i| format!("tag.t{i}")).collect();
@@ -93,4 +96,85 @@ fn a_support_loads_and_refuses_unknown_tags_fields_and_a_handler() {
         .unwrap();
     assert!(echo.passes(&["skill.projectile".to_owned()]));
     assert_eq!(echo.misses(&["skill.melee".to_owned()]), ["skill.melee"]);
+}
+
+#[test]
+fn a_supports_handler_runs_on_use_only() {
+    let (mut world, mut schedule) = rig(true);
+    world.resource_mut::<DataRegistry>().insert(
+        "tolling",
+        Support::new().with_handler(HandlerRef::new("on_use").with_param("times", 1)),
+    );
+    let user = shooter(&mut world, darts(1));
+    world
+        .get_mut::<Abilities>(user)
+        .unwrap()
+        .link("#0", "tolling");
+    let first = foe(&mut world, glam::Vec2::new(30.0, 0.0), 10.0);
+    let next = foe(&mut world, glam::Vec2::new(30.0, 100.0), 1000.0);
+    assert_eq!(use_ability(&mut world, user, "#0"), Used::Used);
+    // A hit that kills and a chained strike follow the use; only the use
+    // calls it, once, at its user's point.
+    assert_eq!(steps(&mut world, &mut schedule, 30), [first, next]);
+    let got = calls(&world);
+    assert_eq!(got.len(), 1, "{got:?}");
+    let call = &got[0];
+    assert_eq!(
+        (
+            call.hook,
+            call.name.as_str(),
+            call.source.as_str(),
+            call.holder,
+            call.other,
+            call.at
+        ),
+        (
+            Hook::Use,
+            "on_use",
+            "support:tolling",
+            user,
+            None,
+            glam::Vec2::ZERO
+        )
+    );
+    assert_eq!(call.params, *json!({ "times": 1 }).as_object().unwrap());
+    // A support's handler on another hook fails the load (Q6).
+    let support: Support =
+        serde_json::from_value(json!({ "handler": { "name": "on_hit" } })).unwrap();
+    let refused = DataRef::inline(support).check(&world, "x").unwrap_err();
+    assert_eq!(
+        (refused.field.as_str(), refused.kind, refused.id.as_str()),
+        ("x.handler", "handler on the `use` hook", "on_hit")
+    );
+}
+
+#[test]
+fn an_inert_supports_handler_never_runs() {
+    let (mut world, mut schedule) = rig(true);
+    let tolling = |id: &str| HandlerRef::new("on_use").with_param("support", id);
+    let data = world.resource_mut::<DataRegistry>();
+    data.insert(
+        "melee_only",
+        Support::new()
+            .supporting(TagFilter::new().all(["skill.melee"]))
+            .with_handler(tolling("melee_only")),
+    );
+    for id in ["first", "second"] {
+        data.insert(
+            id,
+            Support::new()
+                .with_group("volley")
+                .with_handler(tolling(id)),
+        );
+    }
+    let user = shooter(&mut world, darts(0));
+    let abilities = world.get_mut::<Abilities>(user).unwrap();
+    for id in ["melee_only", "gone", "first", "second"] {
+        abilities.link("#0", id);
+    }
+    assert_eq!(use_ability(&mut world, user, "#0"), Used::Used);
+    step(&mut world, &mut schedule);
+    // A filter miss, an unknown ID and a second support of a held group
+    // call nothing: `first` alone applied.
+    assert_eq!(hooks(&world), [(Hook::Use, "support:first".to_owned())]);
 }

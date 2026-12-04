@@ -12,6 +12,7 @@ use tungsten_core::{
     World, system,
 };
 
+use crate::build::handlers::{chains_queue, queue_chain};
 use crate::chemistry::blast::{Blast, Blasts, blast, credits};
 use crate::foundation::describe::{
     ARPG, Bound, ComponentDescription, FieldDescription, FieldType, PLATFORMER, SHOOTER, TOP_DOWN,
@@ -25,6 +26,7 @@ use crate::foundation::saved::order_of;
 use crate::foundation::source::Source;
 use crate::foundation::tags::Tags;
 use crate::foundation::trace::{TraceKind, trace};
+use crate::intent::sheet::Delivery;
 use crate::lifecycle::ended::{Despawning, end, ensure_kit_despawn};
 use crate::lifecycle::hit_stop::Stopped;
 use crate::motion::drive::{Body, Skip, Warned, body_of};
@@ -46,6 +48,10 @@ const PROJECTILE: &str = "projectile";
 
 /// The shape of `projectile.end`.
 const PROJECTILE_END: &str = "projectile_end";
+
+/// The state tag a family round's delivery carries once it chained
+/// (`family::past`).
+const CHAINED: &str = "delivery.chained";
 
 /// A bolt, an arrow, a fireball: an entity whose
 /// [`Hitbox`](crate::Hitbox) hits the hurtboxes its sweep meets, in the
@@ -1313,6 +1319,8 @@ impl ProjectileRunner {
         }
         self.hits
             .sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        // Chained strikes queue for their handlers while one is on chain.
+        let chains = chains_queue(world);
         let (damage, tags, knockback, typed) = (
             hitbox.damage(),
             hitbox.tags().clone(),
@@ -1346,6 +1354,16 @@ impl ProjectileRunner {
                     knockback,
                 },
             );
+            // A strike after its delivery chained, at the target's point as
+            // its hit's (redo 8.7's second plan); a first impact never is.
+            if chains
+                && let Some(holder) = world
+                    .get::<Delivery>(entity)
+                    .filter(|delivery| delivery.state().has(CHAINED))
+                    .and_then(Delivery::holder)
+            {
+                queue_chain(world, holder, entry.entity, entry.sweep.at(t));
+            }
             if let Some(families) = families.as_deref_mut() {
                 family::took(world, families, entity, entry.entity);
             }

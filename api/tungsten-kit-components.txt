@@ -1882,11 +1882,12 @@ shape strafe_contributor: `strafe`: interest along the tangent about the target 
   field switch: f32 (> 0) = 2.0 — seconds between draws
   field weight: f32 (>= 0, <= 8) = 1.0 — its writes' weight; danger stops at 1 after it
   sample: { "of": { "source": {} } }
-shape support: A `supports` entry: the skills it supports, its group, the tags it adds and its lines; an entry's `supports` link it by ID.
+shape support: A `supports` entry: the skills it supports, its group, the tags it adds, its lines and its handler; an entry's `supports` link it by ID.
   field supports: tag filter = null — what the skill's own tags pass for it to apply, never the tags supports add; null supports every skill; the load checks each tag
   field group: text = null — `[a-z][a-z0-9_]*`; a later linked support of a group already applied on the skill is inert
   field adds_tags: list of tag = [] — at most 8 tags the skill's context takes while it applies, which line scopes read, at the use and at the hit; the load checks each
   field lines: list of shape skill_line = [] — the skill-local lines it adds, under `support:<id>`, `per` included
+  field handler: { name, ...parameters } = null — the handler it calls once at each use it applies to, by a name `add_handler` registered on `use`, its other fields the call's parameters; the load checks it
   sample: { "supports": { "all": ["skill.projectile"] }, "group": "volley" }
 shape surround_contributor: `surround`: the slot its holder holds about the target's `surround`, else the free one nearest it, ties to the inner ring and then the lower index; interest toward its point, easing within `arrive`. With no free slot or no `surround`, its range kept within 16 px of `wait`, as `keep_range`.
   field of: shape target — what it aims at: the source, the nearest by tags within a range, or a point
@@ -1924,7 +1925,7 @@ shape travel_action: A travel between rooms, which the umbrella's areas driver c
   field to: text — `<room>.<place>`, each `[a-z][a-z0-9_]*`; the room and the place are the driver's to find
   field who: one of self | other = "other" — the subject or the other entity, global or unsaved
   sample: { "to": "cellar.stairs" }
-shape unique: A `uniques` entry, its ID the name an item's `unique` holds: its base, name, level, weight, value ranges and step, and its lines.
+shape unique: A `uniques` entry, its ID the name an item's `unique` holds: its base, name, level, weight, value ranges and step, its lines and its handler.
   field base: text — its `item_bases` ID, the base of every item of it; the load checks it
   field name: text — the name its items show; 1 to 64 bytes with no space at its ends
   field level: u32 (>= 1, <= 100) — the least item level that rolls it
@@ -1932,6 +1933,7 @@ shape unique: A `uniques` entry, its ID the name an item's `unique` holds: its b
   field values: list of [min, max] = [] — at most 4 ranges, min <= max, one rolled value each, as an affix tier's
   field step: f32 (> 0) = 1.0 — a rolled value lands on a range's least plus whole steps
   field lines: list of shape item_line = [] — at most 8 lines, each rolled value one of its ranges, a `local` line only on a base with a weapon block; the load checks their names
+  field handler: { name, ...parameters } = null — the handler its worn items call, by a name `add_handler` registered on any hook, its other fields the call's parameters; the load checks the name
   sample: { "base": "iron_band", "name": "Cinderwake Band", "level": 30, "weight": 10, "values": [[15, 20]] }
 shape volley_payload: A pattern of rounds a run of a use spawns, each with its centre on the user's centre plus the offset along its own direction: evenly across the arc about the direction, or ringed at 360; turned each run by the spin, or centred at a fixed world angle; each turned by a draw within the spread; each taking its cap's leave and carrying the use's delivery. A skill's sheet sets the count from `projectile_count` (1 to 32), every round's pierce from `pierce` (0 to 16), its chain from `chain` (0 to 16) and its fork from `fork` (0 to 3), each from the volley's value with its lines, floored. A skill's rounds, or a chaining or forking volley's, fly as a family that strikes a target once, at most 64 alive: past each strike a round passes while it has pierce, else forks while it has forks, else chains while it has chains and a target in range, else ends.
   field prefab: prefab ID — the manifest prefab of each round; the load checks the ID, a `linear_motion` on it with a speed and a `projectile` with a pierce

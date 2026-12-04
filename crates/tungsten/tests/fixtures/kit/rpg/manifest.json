@@ -552,6 +552,9 @@
     "supports": {
       "farreach": {
         "path": "data/supports/farreach.json"
+      },
+      "tolling": {
+        "path": "data/supports/tolling.json"
       }
     },
     "passive_trees": {

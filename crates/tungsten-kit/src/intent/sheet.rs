@@ -2022,6 +2022,44 @@ pub(crate) fn resolve_explained(
     explained.expect("an explain's resolve records")
 }
 
+/// A skill entry's links, in order, by a use's rule (redo 8.7): each is
+/// inert when the `supports` kind lacks its ID, when its filter misses the
+/// skill's `own` tags, or when an earlier applied support shares its
+/// group; else applied, and pushed on `applied`. `each` takes each link's
+/// ID and why it is inert, the names a filter misses only when `misses`.
+/// A use's sheet and its handlers (redo 8.7's second plan) both read its
+/// links through it.
+pub(crate) fn apply_links<'a>(
+    data: Option<&'a DataRegistry>,
+    links: impl IntoIterator<Item = &'a str>,
+    own: &[String],
+    misses: bool,
+    applied: &mut Vec<(&'a str, &'a Support)>,
+    mut each: impl FnMut(&'a str, Option<InertReason>),
+) {
+    for id in links {
+        let support = data.and_then(|data| data.get::<Support>(id));
+        let reason = match support {
+            None => Some(InertReason::Unknown),
+            Some(support) if !support.passes(own) => Some(InertReason::Filter(if misses {
+                support.misses(own)
+            } else {
+                Vec::new()
+            })),
+            Some(support) => support.group().and_then(|group| {
+                applied
+                    .iter()
+                    .find(|(_, earlier)| earlier.group() == Some(group))
+                    .map(|&(earlier, _)| InertReason::Group(earlier.to_owned()))
+            }),
+        };
+        if let (None, Some(support)) = (&reason, support) {
+            applied.push((id, support));
+        }
+        each(id, reason);
+    }
+}
+
 fn resolve_with(
     world: &World,
     holder: Entity,
@@ -2039,42 +2077,27 @@ fn resolve_with(
     let recording = explain.is_some() || matches!(mode, Recording::Explain { .. });
     let own_tags = ability.tags();
 
-    // The links, in order (redo 8.7): inert when the `supports` kind lacks
-    // the ID, when its filter misses the skill's own tags, or when an
-    // earlier applied support shares its group; else applied.
-    let data = world.get_resource::<DataRegistry>();
+    // The links, in order, by the use's rule.
     let mut applied: Vec<(&str, &Support)> = Vec::new();
     let mut support_records: Vec<SupportRecord> = Vec::new();
-    for id in abilities
-        .into_iter()
-        .flat_map(|abilities| abilities.links(entry))
-    {
-        let support = data.and_then(|data| data.get::<Support>(id));
-        let reason = match support {
-            None => Some(InertReason::Unknown),
-            Some(support) if !support.passes(own_tags) => Some(InertReason::Filter(if recording {
-                support.misses(own_tags)
-            } else {
-                Vec::new()
-            })),
-            Some(support) => support.group().and_then(|group| {
-                applied
-                    .iter()
-                    .find(|(_, earlier)| earlier.group() == Some(group))
-                    .map(|&(earlier, _)| InertReason::Group(earlier.to_owned()))
-            }),
-        };
-        if let (None, Some(support)) = (&reason, support) {
-            applied.push((id, support));
-        }
-        if recording {
-            support_records.push(SupportRecord {
-                id: id.to_owned(),
-                applied: reason.is_none(),
-                reason,
-            });
-        }
-    }
+    apply_links(
+        world.get_resource::<DataRegistry>(),
+        abilities
+            .into_iter()
+            .flat_map(|abilities| abilities.links(entry)),
+        own_tags,
+        recording,
+        &mut applied,
+        |id, reason| {
+            if recording {
+                support_records.push(SupportRecord {
+                    id: id.to_owned(),
+                    applied: reason.is_none(),
+                    reason,
+                });
+            }
+        },
+    );
     // An applied support's added tags join the context its lines and the
     // rest read, at the use and at the hit; never another support's filter.
     let context: Cow<'_, [String]> = if applied

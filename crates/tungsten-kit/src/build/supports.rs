@@ -4,6 +4,7 @@
 use serde::{Deserialize, Serialize};
 use tungsten_core::{MissingAsset, Plugin, Schedule, World};
 
+use crate::build::handlers::{HandlerRef, Hook, check_handler};
 use crate::foundation::describe::{
     ComponentDescription, FieldDescription, FieldType, describe_kind, describe_shape, round_trip,
 };
@@ -27,8 +28,9 @@ const MAX_ADDS_TAGS: usize = 8;
 /// while its filter passes the skill's own tags and no earlier applied
 /// support shares its group: its lines join the skill's under
 /// `support:<id>`, and its `adds_tags` join the context its lines and the
-/// rest read, never another support's filter. Read from the kind at each
-/// use, so a reload or a load reads the data of the day.
+/// rest read, never another support's filter, and its handler is called
+/// once at the use ([`Hook::Use`]). Read from the kind at each use, so a
+/// reload or a load reads the data of the day.
 ///
 /// Data form, §4.4's:
 ///
@@ -58,6 +60,7 @@ pub struct Support {
     group: Option<String>,
     adds_tags: Vec<String>,
     lines: Vec<SkillLine>,
+    handler: Option<HandlerRef>,
 }
 
 impl Support {
@@ -113,6 +116,14 @@ impl Support {
         self
     }
 
+    /// The support, calling `handler` once at each use it applies to; the
+    /// load refuses a handler not registered on [`Hook::Use`].
+    #[must_use]
+    pub fn with_handler(mut self, handler: HandlerRef) -> Self {
+        self.handler = Some(handler);
+        self
+    }
+
     /// The filter a skill's own tags pass for it to apply; `None`: every
     /// skill.
     #[must_use]
@@ -136,6 +147,12 @@ impl Support {
     #[must_use]
     pub fn lines(&self) -> &[SkillLine] {
         &self.lines
+    }
+
+    /// The handler it calls at each use it applies to.
+    #[must_use]
+    pub fn handler(&self) -> Option<&HandlerRef> {
+        self.handler.as_ref()
     }
 
     /// Whether its filter passes a skill's `own` tags.
@@ -177,8 +194,7 @@ fn check_adds_tags(tags: &[String]) -> Result<(), String> {
     }
 }
 
-/// A support as data writes it; `handler` waits for 8.7's second plan, so
-/// an unknown field refuses it.
+/// A support as data writes it.
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct SupportDef {
@@ -190,6 +206,8 @@ struct SupportDef {
     adds_tags: Vec<String>,
     #[serde(default)]
     lines: Vec<SkillLine>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    handler: Option<HandlerRef>,
 }
 
 impl TryFrom<SupportDef> for Support {
@@ -209,6 +227,7 @@ impl TryFrom<SupportDef> for Support {
             group: def.group,
             adds_tags: def.adds_tags,
             lines: def.lines,
+            handler: def.handler,
         })
     }
 }
@@ -220,12 +239,14 @@ impl From<Support> for SupportDef {
             group: support.group,
             adds_tags: support.adds_tags,
             lines: support.lines,
+            handler: support.handler,
         }
     }
 }
 
 /// The load's check of a `supports` entry: its filter's and its added
-/// tags declared, and its lines' stats and tags.
+/// tags declared, its lines' stats and tags, and its handler registered on
+/// `use` (Q6 of redo 8.7's second plan).
 pub(crate) fn check_support(support: &Support, world: &World) -> Result<(), MissingAsset> {
     if let Some(filter) = &support.supports {
         filter.check(world, "supports")?;
@@ -235,6 +256,9 @@ pub(crate) fn check_support(support: &Support, world: &World) -> Result<(), Miss
     }
     for (i, line) in support.lines.iter().enumerate() {
         line.check_in(world, &format!("lines.{i}"))?;
+    }
+    if let Some(handler) = &support.handler {
+        check_handler(world, "handler", handler, Some(Hook::Use))?;
     }
     Ok(())
 }
@@ -278,7 +302,7 @@ fn describe_supports(world: &mut World) {
         world,
         ComponentDescription::new(
             SUPPORT,
-            "A `supports` entry: the skills it supports, its group, the tags it adds and its lines; an entry's `supports` link it by ID.",
+            "A `supports` entry: the skills it supports, its group, the tags it adds, its lines and its handler; an entry's `supports` link it by ID.",
         )
         .field(
             FieldDescription::new(
@@ -311,6 +335,14 @@ fn describe_supports(world: &mut World) {
                 "the skill-local lines it adds, under `support:<id>`, `per` included",
             )
             .default("[]"),
+        )
+        .field(
+            FieldDescription::new(
+                "handler",
+                FieldType::Object("{ name, ...parameters }"),
+                "the handler it calls once at each use it applies to, by a name `add_handler` registered on `use`, its other fields the call's parameters; the load checks it",
+            )
+            .default("null"),
         )
         .sample(r#"{ "supports": { "all": ["skill.projectile"] }, "group": "volley" }"#)
         .roundtrip(round_trip::<Support>),

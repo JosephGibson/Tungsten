@@ -1,11 +1,12 @@
 //! Uniques (redo 8.7's second plan, PA-20): the `uniques` kind, an entry
 //! per unique item from §3.6 and §7 of the ARPG design: its base, the name
 //! its items show, its level and weight at a roll, the ranges its values
-//! roll from, and its lines, which read them.
+//! roll from, its lines, which read them, and its handler.
 
 use serde::{Deserialize, Serialize};
 use tungsten_core::{DataRegistry, MissingAsset, World};
 
+use crate::build::handlers::{HandlerRef, check_handler};
 use crate::foundation::describe::{
     Bound, ComponentDescription, FieldDescription, FieldType, describe_kind, describe_shape,
     round_trip,
@@ -26,21 +27,23 @@ const MAX_NAME: usize = 64;
 /// A unique: a `uniques` entry, one a file, its ID the name an item's
 /// `unique` holds. Its base, the name its items show, the least item level
 /// that rolls it, its weight among its base's uniques at a roll, the
-/// ranges its values roll from on its step, and its lines, which read
-/// those values by index (`{ "value": i, "times": k }`).
+/// ranges its values roll from on its step, its lines, which read those
+/// values by index (`{ "value": i, "times": k }`), and the handler its
+/// worn items call on its hook ([`add_handler`](crate::build::add_handler)).
 ///
 /// Data form, §2.5's:
 ///
 /// ```json
 /// { "base": "iron_band", "name": "Cinderwake Band", "level": 30, "weight": 10, "values": [[15, 20]],
-///   "lines": [{ "resist": "elemental.cold", "modifier": { "add": 0.1 } }] }
+///   "lines": [{ "resist": "elemental.cold", "modifier": { "add": 0.1 } }],
+///   "handler": { "name": "burning_wake", "seconds": 1, "radius": 32 } }
 /// ```
 ///
 /// The parse holds the name to 1 to 64 bytes, the level to 1 to 100, the
 /// ranges to at most 4 that a roll's values land on (as an affix tier's),
 /// and the lines to at most 8, each reading a range the unique has; the
-/// load checks the base, the lines' names, and a `local` line only on a
-/// base with a weapon block.
+/// load checks the base, the lines' names, a `local` line only on a base
+/// with a weapon block, and the handler registered.
 ///
 /// # Examples
 ///
@@ -66,6 +69,7 @@ pub struct Unique {
     values: Vec<[f32; 2]>,
     step: f32,
     lines: Vec<ItemLine>,
+    handler: Option<HandlerRef>,
 }
 
 /// A unique as data writes it.
@@ -86,6 +90,8 @@ struct UniqueFields {
     step: f32,
     #[serde(default)]
     lines: Vec<ItemLine>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    handler: Option<HandlerRef>,
 }
 
 fn unit_step() -> f32 {
@@ -141,6 +147,7 @@ impl TryFrom<UniqueFields> for Unique {
             values: fields.values,
             step: fields.step,
             lines: fields.lines,
+            handler: fields.handler,
         })
     }
 }
@@ -155,6 +162,7 @@ impl From<Unique> for UniqueFields {
             values: unique.values,
             step: unique.step,
             lines: unique.lines,
+            handler: unique.handler,
         }
     }
 }
@@ -215,10 +223,17 @@ impl Unique {
     pub(crate) fn lines(&self) -> &[ItemLine] {
         &self.lines
     }
+
+    /// The handler its worn items call, on the hook it is registered on.
+    #[must_use]
+    pub fn handler(&self) -> Option<&HandlerRef> {
+        self.handler.as_ref()
+    }
 }
 
-/// The `uniques` kind's check: the base known, each line's names, and a
-/// `local` line only on a base with a weapon block.
+/// The `uniques` kind's check: the base known, each line's names, a
+/// `local` line only on a base with a weapon block, and the handler
+/// registered, on any hook.
 pub(crate) fn check_unique(unique: &Unique, world: &World) -> Result<(), MissingAsset> {
     check_base_ref(world, "base", &unique.base)?;
     let blockless = world
@@ -236,6 +251,9 @@ pub(crate) fn check_unique(unique: &Unique, world: &World) -> Result<(), Missing
         }
         line.check_in(world, &field)?;
     }
+    if let Some(handler) = &unique.handler {
+        check_handler(world, "handler", handler, None)?;
+    }
     Ok(())
 }
 
@@ -251,7 +269,7 @@ pub(crate) fn register_uniques(world: &mut World) {
         world,
         ComponentDescription::new(
             UNIQUE,
-            "A `uniques` entry, its ID the name an item's `unique` holds: its base, name, level, weight, value ranges and step, and its lines.",
+            "A `uniques` entry, its ID the name an item's `unique` holds: its base, name, level, weight, value ranges and step, its lines and its handler.",
         )
         .field(FieldDescription::new(
             "base",
@@ -305,6 +323,14 @@ pub(crate) fn register_uniques(world: &mut World) {
                 "at most 8 lines, each rolled value one of its ranges, a `local` line only on a base with a weapon block; the load checks their names",
             )
             .default("[]"),
+        )
+        .field(
+            FieldDescription::new(
+                "handler",
+                FieldType::Object("{ name, ...parameters }"),
+                "the handler its worn items call, by a name `add_handler` registered on any hook, its other fields the call's parameters; the load checks the name",
+            )
+            .default("null"),
         )
         .sample(
             r#"{ "base": "iron_band", "name": "Cinderwake Band", "level": 30, "weight": 10, "values": [[15, 20]] }"#,

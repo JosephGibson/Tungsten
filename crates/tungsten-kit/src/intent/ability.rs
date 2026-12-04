@@ -18,6 +18,7 @@ use tungsten_core::{
     Time, Transform, World, system,
 };
 
+use crate::build::handlers::{queue_use, use_calls};
 use crate::build::supports::Support;
 use crate::count_down;
 use crate::damage::defense::Resist;
@@ -4032,6 +4033,10 @@ fn try_use(world: &mut World, entity: Entity, name: &str, scratch: &mut Scratch)
     if let Some(refused) = refuse_points(world, &run) {
         return refused;
     }
+    // Its handlers, read with its sheet's links before anything is spent
+    // (redo 8.7's second plan), queued once it is used: a link changed
+    // after changes none of them.
+    let handled = use_calls(world, entity, name, &ability);
     // Spend: a delta on a stat the sim owns, at once, so a second use this
     // step reads what the first left (redo 8.9).
     if let Some((stat, amount)) = cost
@@ -4112,6 +4117,7 @@ fn try_use(world: &mut World, entity: Entity, name: &str, scratch: &mut Scratch)
             position: at,
         });
     }
+    queue_use(world, handled, at);
     trace(world, entity, || TraceKind::Event {
         name: "ability_used",
         other,
