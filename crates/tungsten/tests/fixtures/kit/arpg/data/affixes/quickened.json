@@ -1,6 +1,7 @@
 {
   "kind": "suffix",
   "group": "cast_speed_pct",
+  "name": "of Quickening",
   "weights": [{ "tag": "item.wand", "weight": 800 }],
   "tiers": [
     { "level": 1, "weight": 1000, "values": [[5, 9]] },

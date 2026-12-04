@@ -4,6 +4,8 @@
   "tags": ["item", "item.weapon", "item.wand", "item.one_hand"],
   "slot": "main_hand",
   "price": 40,
+  "drop_level": 1,
+  "weight": 100,
   "implicit": [
     { "stat": "damage", "modifier": { "pct": 0.08 }, "with": { "all": ["skill.spell"] } }
   ],

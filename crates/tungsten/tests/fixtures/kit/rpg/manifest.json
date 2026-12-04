@@ -395,6 +395,9 @@
     "affixes": {
       "fine": {
         "path": "data/affixes/fine.json"
+      },
+      "sturdy": {
+        "path": "data/affixes/sturdy.json"
       }
     },
     "shops": {
@@ -551,6 +554,17 @@
     "passive_trees": {
       "valor": {
         "path": "data/passive_trees/valor.json"
+      }
+    },
+    "rarities": {
+      "normal": {
+        "path": "data/rarities/normal.json"
+      },
+      "magic": {
+        "path": "data/rarities/magic.json"
+      },
+      "rare": {
+        "path": "data/rarities/rare.json"
       }
     }
   },

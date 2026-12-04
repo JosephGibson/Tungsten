@@ -22,6 +22,8 @@ pub(crate) const MAX_LEVEL: u32 = 100;
 /// How far a value may sit off its step and still be on it, as a share of
 /// the step.
 const STEP_SLACK: f32 = 1e-3;
+/// The most bytes of an affix's name.
+const MAX_NAME: usize = 32;
 
 /// Where an affix goes on an item's name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -196,12 +198,13 @@ impl AffixTier {
 }
 
 /// An affix: an `affixes` entry, one a file. A prefix or suffix of a group
-/// (an item takes one affix of a group), its weights by base tag, its
-/// tiers, ascending by item level, and its lines, whose numbers may read
-/// the tier's rolled values (`{ "value": i, "times": k }`).
+/// (an item takes one affix of a group), its name on an item with no words
+/// of its own (1 to 32 bytes, redo 8.7's second plan), its weights by base
+/// tag, its tiers, ascending by item level, and its lines, whose numbers
+/// may read the tier's rolled values (`{ "value": i, "times": k }`).
 ///
 /// ```json
-/// { "kind": "prefix", "group": "fire_damage_pct",
+/// { "kind": "prefix", "group": "fire_damage_pct", "name": "Searing",
 ///   "weights": [{ "tag": "item.wand", "weight": 1000 }],
 ///   "tiers": [{ "level": 1, "weight": 1000, "values": [[10, 16]] },
 ///             { "level": 20, "weight": 600, "values": [[17, 24]] }],
@@ -232,6 +235,7 @@ impl AffixTier {
 pub struct Affix {
     kind: AffixKind,
     group: String,
+    name: Option<String>,
     weights: Vec<AffixWeight>,
     tiers: Vec<AffixTier>,
     lines: Vec<ItemLine>,
@@ -242,6 +246,8 @@ pub struct Affix {
 struct AffixFields {
     kind: AffixKind,
     group: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    name: Option<String>,
     #[serde(default)]
     weights: Vec<AffixWeight>,
     tiers: Vec<AffixTier>,
@@ -256,6 +262,13 @@ impl TryFrom<AffixFields> for Affix {
             return Err(format!(
                 "group: `{}` is not a group name (`[a-z][a-z0-9_]*`)",
                 fields.group
+            ));
+        }
+        if let Some(name) = &fields.name
+            && (name.is_empty() || name.len() > MAX_NAME || name.trim() != name)
+        {
+            return Err(format!(
+                "name: 1 to {MAX_NAME} bytes with no space at its ends (got `{name}`)"
             ));
         }
         if fields.weights.len() > MAX_WEIGHTS {
@@ -289,10 +302,23 @@ impl TryFrom<AffixFields> for Affix {
                     "lines.{i}: reads rolled value {value}, past the {ranges} every tier rolls"
                 ));
             }
+            // A rolled share lands in [0, 1] at every roll of every tier.
+            if let Some((value, times)) = line.rolled_rule_pct() {
+                for (t, tier) in fields.tiers.iter().enumerate() {
+                    let [min, max] = tier.values[usize::from(value)];
+                    let (low, high) = (min * times, max * times);
+                    if !((0.0..=1.0).contains(&low) && (0.0..=1.0).contains(&high)) {
+                        return Err(format!(
+                            "lines.{i}: tiers.{t} rolls its `pct` from {low} to {high}; a share is in [0, 1]"
+                        ));
+                    }
+                }
+            }
         }
         Ok(Self {
             kind: fields.kind,
             group: fields.group,
+            name: fields.name,
             weights: fields.weights,
             tiers: fields.tiers,
             lines: fields.lines,
@@ -305,6 +331,7 @@ impl From<Affix> for AffixFields {
         Self {
             kind: affix.kind,
             group: affix.group,
+            name: affix.name,
             weights: affix.weights,
             tiers: affix.tiers,
             lines: affix.lines,
@@ -323,6 +350,13 @@ impl Affix {
     #[must_use]
     pub fn group(&self) -> &str {
         &self.group
+    }
+
+    /// Its name on an item with no words of its own (redo 8.7's second
+    /// plan): a prefix's before its base's name, a suffix's after it.
+    #[must_use]
+    pub fn name(&self) -> Option<&str> {
+        self.name.as_deref()
     }
 
     /// Its weights by base tag, in order.

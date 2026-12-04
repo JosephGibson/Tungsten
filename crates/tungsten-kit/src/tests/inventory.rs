@@ -575,6 +575,76 @@ fn a_worn_items_lines_reach_the_holder_and_leave_with_it() {
 }
 
 #[test]
+fn a_worn_extra_line_adds_its_part_to_the_wearers_skill() {
+    use crate::intent::sheet::resolve;
+    use crate::{Ability, Payload, Skill};
+
+    let (mut world, _) = rig();
+    let types: crate::damage::kinds::DamageTypes =
+        serde_json::from_value(json!({ "damage.cold": {} })).unwrap();
+    let rime: Affix = serde_json::from_value(json!({
+        "kind": "suffix", "group": "rime",
+        "tiers": [{ "level": 1, "weight": 1, "values": [[15, 20]] }],
+        "lines": [{ "extra": { "from": "damage.cold", "to": "damage.fire", "pct": { "value": 0, "times": 0.01 } } }]
+    }))
+    .unwrap();
+    let frost = Ability::new()
+        .with_tags(["skill.spell"])
+        .with_payload(Payload::Hitbox(0.1))
+        .with_skill(Skill::new().with_damage("damage.cold", 10.0, 20.0));
+    let data = world.resource_mut::<DataRegistry>();
+    data.insert("cold_types", types);
+    data.insert("rime", rime);
+    data.insert("frost", frost.clone());
+    let ring = Item::new("ring").with_affix(RolledAffix::new("rime", 1, [18.0]));
+    let wearer = world.spawn_with((
+        bag(1).with_item(ring),
+        Stats::new(),
+        Resist::new(),
+        Tags::new(["team.player"]),
+        Counters::new(),
+        crate::Abilities::new().with(tungsten_core::DataRef::by_id("frost")),
+    ));
+    let parts = |world: &World| -> Vec<(String, Vec<String>, [f32; 2])> {
+        resolve(world, wearer, "frost", &frost, frost.skill().unwrap())
+            .delivery
+            .parts
+            .iter()
+            .map(|part| (part.kind.clone(), part.history.clone(), part.range))
+            .collect()
+    };
+    let cold = |range: [f32; 2]| ("damage.cold".to_owned(), Vec::new(), range);
+    assert_eq!(parts(&world), [cold([10.0, 20.0])], "unworn: cold alone");
+    move_item(
+        &mut world,
+        wearer,
+        ItemPlace::Cell(0),
+        ItemPlace::worn("ring_1"),
+    )
+    .unwrap();
+    let worn = parts(&world);
+    assert_eq!(worn.len(), 2, "{worn:?}");
+    assert_eq!(worn[0], cold([10.0, 20.0]));
+    let (kind, history, [min, max]) = &worn[1];
+    assert_eq!(
+        (kind.as_str(), history.as_slice()),
+        ("damage.fire", ["damage.cold".to_owned()].as_slice())
+    );
+    assert!(
+        (min - 1.8).abs() < 1e-4 && (max - 3.6).abs() < 1e-4,
+        "{min}, {max}"
+    );
+    move_item(
+        &mut world,
+        wearer,
+        ItemPlace::worn("ring_1"),
+        ItemPlace::Cell(0),
+    )
+    .unwrap();
+    assert_eq!(parts(&world), [cold([10.0, 20.0])], "taken off: cold alone");
+}
+
+#[test]
 fn using_spends_one_then_runs_the_bases_list_at_the_call() {
     let (mut world, _) = rig();
     let warden = holder(

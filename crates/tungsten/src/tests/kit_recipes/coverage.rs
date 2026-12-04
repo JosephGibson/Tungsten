@@ -88,7 +88,7 @@ fn every_registered_scene_name_and_kind_appears_in_two_genres() {
     }
     assert!(short.is_empty(), "under two genres: {}", short.join(", "));
     assert_eq!(registered.len(), 78);
-    assert_eq!(kinds.len(), 33);
+    assert_eq!(kinds.len(), 34);
 }
 
 #[test]

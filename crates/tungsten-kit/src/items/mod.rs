@@ -54,7 +54,7 @@ impl Plugin for ItemsPlugin {
 fn item_line_description() -> ComponentDescription {
     ComponentDescription::new(
         "item_line",
-        "A line of an item: a stat's modifier, an `added` range, a `pen` or a `resist` modifier, on its wearer or, `local`, folded into its base's block.",
+        "A line of an item: a stat's modifier, an `added` range, a `pen`, a `resist` modifier, a `convert` or an `extra`, on its wearer or, `local`, folded into its base's block.",
     )
     .field(
         FieldDescription::new(
@@ -101,6 +101,22 @@ fn item_line_description() -> ComponentDescription {
             "floor",
             FieldType::Shape("modifier"),
             "with `resist`: a change to the tag's floor",
+        )
+        .default("null"),
+    )
+    .field(
+        FieldDescription::new(
+            "convert",
+            FieldType::Shape("conversion_rule"),
+            "a share of each part of `from` converted to `to` on the wearer's skills, in an affix's line its `pct` may be a rolled_value; never local; may not wait for the hit",
+        )
+        .default("null"),
+    )
+    .field(
+        FieldDescription::new(
+            "extra",
+            FieldType::Shape("conversion_rule"),
+            "a share of each part carrying `from` added as `to` on the wearer's skills, in an affix's line its `pct` may be a rolled_value; never local; may not wait for the hit",
         )
         .default("null"),
     )
@@ -198,6 +214,8 @@ fn describe_items(world: &mut World) {
         .field(FieldDescription::new("consume", FieldType::Bool, "whether a use spends one; true when it has a `use`").default("null"))
         .field(FieldDescription::new("spoils", FieldType::Shape("spoils"), "how its items spoil by world time; none: they never do").default("null"))
         .field(FieldDescription::new("ground", FieldType::Prefab, "the prefab a drop of it spawns, carrying `ground_item` and `pickup`; none: it drops nothing").default("null"))
+        .field(FieldDescription::new("drop_level", FieldType::U32 { min: Some(1), max: Some(100) }, "the least item level a roll draws it at").default("1"))
+        .field(FieldDescription::new("weight", FieldType::F32 { min: Bound::Inclusive(0.0), max: Bound::Open }, "its weight among the bases a roll may draw; 0: never drawn").default("0.0"))
         .sample(r#"{ "name": "Oil flask", "icon": "flask" }"#)
         .roundtrip(round_trip::<ItemBase>),
         ComponentDescription::new("weapon_block", "A base's weapon block: its damage parts, use time and crit chance.")
@@ -234,6 +252,10 @@ fn describe_items(world: &mut World) {
         ComponentDescription::new("affix", "An `affixes` entry: a prefix or suffix of a group, its weights, tiers and lines.")
             .field(FieldDescription::new("kind", FieldType::Enum(&["prefix", "suffix"]), "where it goes on an item's name"))
             .field(FieldDescription::new("group", FieldType::Text, "an item takes one affix of a group, `[a-z][a-z0-9_]*`"))
+            .field(
+                FieldDescription::new("name", FieldType::Text, "1 to 32 bytes an item with no words of its own shows: its first named prefix's before its base's name, its first named suffix's after")
+                    .default("null"),
+            )
             .field(
                 FieldDescription::new("weights", FieldType::List(Box::new(FieldType::Shape("affix_weight"))), "at most 16; 8.7's roll takes the first whose tag a base carries, none or 0 leaving it out")
                     .default("[]"),

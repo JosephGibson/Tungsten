@@ -170,6 +170,20 @@
       "arcana": {
         "path": "data/passive_trees/arcana.json"
       }
+    },
+    "rarities": {
+      "normal": {
+        "path": "data/rarities/normal.json"
+      },
+      "magic": {
+        "path": "data/rarities/magic.json"
+      },
+      "rare": {
+        "path": "data/rarities/rare.json"
+      },
+      "unique": {
+        "path": "data/rarities/unique.json"
+      }
     }
   },
   "animations": {

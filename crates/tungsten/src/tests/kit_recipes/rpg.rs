@@ -1506,6 +1506,46 @@ fn the_hood_the_flask_and_the_charm_load() {
     assert_eq!(built(world, &charm).unwrap().rarity(), "magic");
 }
 
+/// Redo 8.7's second plan, Step 1: `sturdy`, a named suffix, names a charm
+/// after its base; `fine` stays nameless, so its charm keeps its base's
+/// name; the three rarities load.
+#[test]
+fn a_sturdy_charm_is_named_by_its_affix() {
+    use crate::kit::build::Rarity;
+
+    let harness = recipe(GENRE, KitPlugins::set(), DTS[0]);
+    let world = harness.world();
+    let data = world.resource::<tungsten_core::DataRegistry>();
+    let charm = data.get::<ItemBase>("brass_charm").unwrap();
+    assert_eq!((charm.drop_level(), charm.weight()), (1, 100.0));
+    let mut rarities: Vec<&str> = data.ids("rarities").collect();
+    rarities.sort_unstable();
+    assert_eq!(rarities, ["magic", "normal", "rare"]);
+    assert!(data.get::<Rarity>("normal").unwrap().is_plain());
+    let name = |item: &Item| built(world, item).unwrap().name().to_owned();
+    let lines = |item: &Item| -> Vec<String> {
+        built(world, item)
+            .unwrap()
+            .lines()
+            .iter()
+            .map(|line| line.text().to_owned())
+            .collect()
+    };
+    let fine = Item::new("brass_charm")
+        .with_rarity("magic")
+        .with_affix(RolledAffix::new("fine", 1, [7.0]));
+    assert_eq!(name(&fine), "Brass Charm");
+    let sturdy = Item::new("brass_charm")
+        .with_rarity("magic")
+        .with_affix(RolledAffix::new("sturdy", 1, [6.0]));
+    assert_eq!(name(&sturdy), "Brass Charm of Sturdiness");
+    assert_eq!(lines(&sturdy), ["+8 pickup_radius", "+6 pickup_radius"]);
+    let both = fine
+        .clone()
+        .with_affix(RolledAffix::new("sturdy", 1, [6.0]));
+    assert_eq!(name(&both), "Brass Charm of Sturdiness");
+}
+
 #[test]
 fn the_warden_wears_the_hood_and_is_hooded_until_it_comes_off() {
     for dt in DTS {

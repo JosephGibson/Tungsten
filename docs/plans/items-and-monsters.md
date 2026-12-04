@@ -1,6 +1,6 @@
-# Item generation and monsters (8.7's second plan, `items-and-monsters`) — draft
+# Item generation and monsters (8.7's second plan, `items-and-monsters`) — in progress
 
-- **status:** draft
+- **status:** in progress
 - **goal:** Land 8.7's second plan from the [roadmap redo](roadmap-redo.md)'s 8.7 row and §7.3 (`D-218`) and the [ARPG design](arpg-design.md)'s PA-19, PA-20, PA-21 and the second half of PA-22 (§15, §16), closing 8.7. The plan covers:
   - **Drops and rarities:** bases that drop by level and weight, affixes with a name, item lines that convert or add extra damage, and the `rarities` kind.
   - **Item generation:** §7's roll as a kit call and a `roll_item` cue action, each item saved in full with its uid from the roll.
@@ -876,5 +876,6 @@ Test counts are quoted from `rtk proxy cargo test …`; a filter's count is the 
 
 | Step | Date | Verdict | Key numbers | Paths |
 | --- | --- | --- | --- | --- |
+| 1 | 2026-12-04 | done | Kit filter: exit 0, `7 passed`. Recipes filter: exit 0, `6 passed` (the two named, coverage's four). Common: fmt exit 0; `just lint` exit 0; kit lib `1948 passed`; kit doc (four filters) `65 passed`; umbrella lib `1351 passed`, so both hashes held; template `186 passed`; 01 `guards:: saves::` `66 passed`; 02 `guards_` `38 passed`; 03 five filters `18 passed`; guard files `git diff --quiet f1861364 -- …` exit 0; `just repo-check` exit 0 (`8 passed`); `just ctx` exit 0 (self-test OK); `just api` then `just api-check` exit 0 ("Public API snapshots current"). Census: 34 kinds, 230 shapes, 422 numeric checks, `rarity` among the unnamed entry shapes; components stay 78. Item 120 bytes. Template `AGENTS.md` 13,307 bytes, 58 lines (`rarities` named; "`rg -n '^#'` lists headings" cut to "`rg -n '^#'`"). Forced pin: `crates/tungsten-kit/src/items/mod.rs`, the descriptions of `item_line`'s `convert` and `extra`, `item_base`'s `drop_level` and `weight` and `affix`'s `name`, which the census needs for the new fields. `/code-review medium`, 6 findings: fixed, a rolled `pct` whose tier reaches outside [0, 1] now refused at the affix's parse (tested in `item_lines_convert_and_add_extra_damage`); the two descriptions' "its `pct` a rolled_value" reworded to "may be"; the local refusal's last arm names `convert`/`extra` through one message. Stand: a unique with written zero `counts` refused (§2.3 refuses counts on a unique; the round trip writes the default); a count written twice adds its weights (well defined, not among §2.3's refusals); `drop_level`'s described 100 (as the file's two other level fields; the census's numeric probe fails on drift). | `items/{base,affix,item,mod}.rs`, `build/{rarities,itemgen,mod}.rs`, `lib.rs`, `tests/{item,inventory,build_rarities,describe}.rs`, recipes `arpg.rs`, `rpg.rs`, `coverage.rs`, the `arpg` and `rpg` fixtures, `templates/basic/AGENTS.md`, `api/*` |
 
 ## Follow-ups

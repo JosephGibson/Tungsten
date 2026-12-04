@@ -242,6 +242,70 @@ fn the_wand_and_its_affixes_load() {
     );
 }
 
+/// Redo 8.7's second plan, Step 1: the four rarities load beside the wand
+/// and the band, which drop from level 1 at a weight of 100, and the five
+/// affixes' names name a magic wand around its base.
+#[test]
+fn the_rarities_load_beside_the_wand() {
+    use crate::kit::build::Rarity;
+
+    let harness = recipe(GENRE, KitPlugins::set(), DTS[0]);
+    let world = harness.world();
+    let data = world.resource::<tungsten_core::DataRegistry>();
+    let mut rarities: Vec<&str> = data.ids("rarities").collect();
+    rarities.sort_unstable();
+    assert_eq!(rarities, ["magic", "normal", "rare", "unique"]);
+    let rarity = |id: &str| data.get::<Rarity>(id).unwrap();
+    assert_eq!(
+        rarities
+            .iter()
+            .map(|id| rarity(id).weight())
+            .collect::<Vec<_>>(),
+        [250.0, 700.0, 45.0, 5.0]
+    );
+    assert!(rarity("normal").is_plain());
+    assert_eq!(rarity("magic").counts(), [(1, 60.0), (2, 40.0)]);
+    let rare = rarity("rare");
+    assert_eq!(rare.counts(), [(3, 40.0), (4, 30.0), (5, 20.0), (6, 10.0)]);
+    assert_eq!(
+        (rare.prefixes(), rare.suffixes(), rare.names().len()),
+        (3, 3, 2)
+    );
+    assert_eq!(
+        (rarity("unique").is_unique(), rarity("unique").fallback()),
+        (true, Some("rare"))
+    );
+    for id in ["ashwood_wand", "iron_band"] {
+        let base = data.get::<ItemBase>(id).unwrap();
+        assert_eq!((base.drop_level(), base.weight()), (1, 100.0), "{id}");
+    }
+    let names: Vec<(&str, Option<&str>)> =
+        ["searing", "spellwoven", "honed", "quickened", "warded_fire"]
+            .into_iter()
+            .map(|id| (id, data.get::<Affix>(id).unwrap().name()))
+            .collect();
+    assert_eq!(
+        names,
+        [
+            ("searing", Some("Searing")),
+            ("spellwoven", Some("Spellwoven")),
+            ("honed", Some("Honed")),
+            ("quickened", Some("of Quickening")),
+            ("warded_fire", Some("of Warding"))
+        ]
+    );
+    let magic = Item::new("ashwood_wand")
+        .with_level(42)
+        .with_rarity("magic")
+        .with_affix(crate::kit::RolledAffix::new("searing", 2, [22.0]))
+        .with_affix(crate::kit::RolledAffix::new("warded_fire", 3, [19.0]));
+    let made = built(world, &magic).unwrap();
+    assert_eq!(made.name(), "Searing Ashwood Wand of Warding");
+    assert_eq!(made.rarity(), "magic");
+    // The rare keeps its own words.
+    assert_eq!(built(world, &rare_wand()).unwrap().name(), "Ember Coil");
+}
+
 /// §4.6's wand as JSON, its affixes on the fixture's damage types.
 fn rare_wand() -> Item {
     serde_json::from_value(serde_json::json!({

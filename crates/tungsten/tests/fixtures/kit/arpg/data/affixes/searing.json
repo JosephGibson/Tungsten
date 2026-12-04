@@ -1,6 +1,7 @@
 {
   "kind": "prefix",
   "group": "fire_damage_pct",
+  "name": "Searing",
   "weights": [{ "tag": "item.wand", "weight": 1000 }, { "tag": "item.ring", "weight": 500 }],
   "tiers": [
     { "level": 1, "weight": 1000, "values": [[10, 16]] },

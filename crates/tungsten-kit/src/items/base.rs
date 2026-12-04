@@ -11,11 +11,12 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::Value;
 use tungsten_core::{AssetRegistry, MissingAsset, PrefabRegistry, World};
 
-use crate::damage::kinds::check_type;
+use crate::damage::kinds::{check_rule, check_type};
 use crate::foundation::lines::{Line, Scope, Sums};
 use crate::foundation::stats::{Modifier, Stats, check_stat, valid_stat};
 use crate::foundation::tags::{TagFilter, check_declared, covers, valid_tag};
 use crate::intent::sheet::SkillLine;
+use crate::items::affix::MAX_LEVEL;
 use crate::react::cues::{CueAction, check_list};
 use crate::story::condition::Condition;
 
@@ -245,15 +246,53 @@ enum LineForm {
         modifier: Option<ItemModifier>,
         floor: Option<ItemModifier>,
     },
+    /// A share of each part of a type converted to another (redo 8.7's
+    /// second plan, §2.3).
+    Convert {
+        from: String,
+        to: String,
+        pct: Amount,
+    },
+    /// A share of each part carrying a type added as another.
+    Extra {
+        from: String,
+        to: String,
+        pct: Amount,
+    },
+}
+
+/// The refusal of a local `convert` or `extra` line.
+const RULE_NEVER_LOCAL: &str =
+    "a `convert` or `extra` line changes a skill's parts at a use; it is never local";
+
+/// A `convert` or `extra` rule as an item line writes it: its `pct` may be
+/// a rolled value.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ItemRuleFields {
+    from: String,
+    to: String,
+    pct: Amount,
+}
+
+impl ItemRuleFields {
+    /// Its names tag names that differ, and a written `pct` in `[0, 1]`.
+    fn check(&self, field: &str) -> Result<(), String> {
+        let pct = match self.pct {
+            Amount::Fixed(pct) => pct,
+            Amount::Rolled { .. } => 0.0,
+        };
+        check_rule(&self.from, &self.to, pct).map_err(|error| format!("{field}: {error}"))
+    }
 }
 
 /// One line of an item (§4.6 of the ARPG design): a stat's modifier, an
-/// `added` range or a `pen` as a skill line writes them, or a `resist`
-/// modifier, with its filters; `local` folds it into the base's weapon
-/// block instead of the wearer, and `text`, shown in place of the generic
-/// text, writes `{0}` to `{3}` for the affix's rolled values. A number in
-/// an affix's line may be `{ "value": i, "times": k }`, the `i`-th rolled
-/// value times `k`.
+/// `added` range, a `pen`, a `convert` or an `extra` as a skill line
+/// writes them, or a `resist` modifier, with its filters; `local` folds it
+/// into the base's weapon block instead of the wearer, and `text`, shown in
+/// place of the generic text, writes `{0}` to `{3}` for the affix's rolled
+/// values. A number in an affix's line may be `{ "value": i, "times": k }`,
+/// the `i`-th rolled value times `k`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(try_from = "ItemLineFields", into = "ItemLineFields")]
 pub(crate) struct ItemLine {
@@ -281,6 +320,10 @@ struct ItemLineFields {
     resist: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     floor: Option<ItemModifier>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    convert: Option<ItemRuleFields>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    extra: Option<ItemRuleFields>,
     #[serde(default, skip_serializing_if = "TagFilter::is_everything")]
     with: TagFilter,
     #[serde(
@@ -323,10 +366,12 @@ impl TryFrom<ItemLineFields> for ItemLine {
         let forms = usize::from(fields.stat.is_some())
             + usize::from(fields.added.is_some())
             + usize::from(fields.pen.is_some())
-            + usize::from(fields.resist.is_some());
+            + usize::from(fields.resist.is_some())
+            + usize::from(fields.convert.is_some())
+            + usize::from(fields.extra.is_some());
         if forms != 1 {
             return Err(
-                "a line is one of `stat` with `modifier`, `added`, `pen` or `resist`".into(),
+                "a line is one of `stat` with `modifier`, `added`, `pen`, `resist`, `convert` or `extra`".into(),
             );
         }
         if fields.floor.is_some() && fields.resist.is_none() {
@@ -377,6 +422,20 @@ impl TryFrom<ItemLineFields> for ItemLine {
             let (kind, points) = only(pen, "pen")?;
             check_tag_name("pen", &kind)?;
             LineForm::Pen { kind, points }
+        } else if let Some(rule) = fields.convert {
+            rule.check("convert")?;
+            LineForm::Convert {
+                from: rule.from,
+                to: rule.to,
+                pct: rule.pct,
+            }
+        } else if let Some(rule) = fields.extra {
+            rule.check("extra")?;
+            LineForm::Extra {
+                from: rule.from,
+                to: rule.to,
+                pct: rule.pct,
+            }
         } else {
             unreachable!("one form was counted");
         };
@@ -407,6 +466,8 @@ impl From<ItemLine> for ItemLineFields {
             pen: None,
             resist: None,
             floor: None,
+            convert: None,
+            extra: None,
             with: line.with,
             holder: line.holder,
             against: line.against,
@@ -430,6 +491,12 @@ impl From<ItemLine> for ItemLineFields {
                 fields.resist = Some(tag);
                 fields.modifier = modifier;
                 fields.floor = floor;
+            }
+            LineForm::Convert { from, to, pct } => {
+                fields.convert = Some(ItemRuleFields { from, to, pct });
+            }
+            LineForm::Extra { from, to, pct } => {
+                fields.extra = Some(ItemRuleFields { from, to, pct });
             }
         }
         fields
@@ -468,10 +535,16 @@ impl ItemLine {
             LineForm::Added { .. } if self.scope().waits_for_hit() => {
                 return Err("an `added` line, spent at a use, may not wait for the hit (`against`, or a state tag in `with`)".into());
             }
+            LineForm::Convert { .. } | LineForm::Extra { .. } if self.scope().waits_for_hit() => {
+                return Err("a `convert` or `extra` line, spent at a use, may not wait for the hit (`against`, or a state tag in `with`)".into());
+            }
             _ => {}
         }
         if !self.local {
             return Ok(());
+        }
+        if matches!(self.form, LineForm::Convert { .. } | LineForm::Extra { .. }) {
+            return Err(RULE_NEVER_LOCAL.into());
         }
         if !(self.holder.is_everything() && self.against.is_everything()) {
             return Err("a local line takes `with` alone: the block it folds into has no holder and no hit (`while`, `against`)".into());
@@ -501,6 +574,7 @@ impl ItemLine {
                 "a local line is a `stat` line on the block or an `added`, not a `pen` or `resist`"
                     .into(),
             ),
+            LineForm::Convert { .. } | LineForm::Extra { .. } => Err(RULE_NEVER_LOCAL.into()),
         }
     }
 
@@ -513,8 +587,24 @@ impl ItemLine {
             LineForm::Resist {
                 modifier, floor, ..
             } => modifier.iter().chain(floor).map(|m| m.amount).collect(),
+            LineForm::Convert { pct, .. } | LineForm::Extra { pct, .. } => vec![*pct],
         };
         amounts.into_iter().filter_map(Amount::rolled)
+    }
+
+    /// A `convert` or `extra` line's rolled `pct`: its value and times.
+    pub(crate) fn rolled_rule_pct(&self) -> Option<(u8, f32)> {
+        match &self.form {
+            LineForm::Convert {
+                pct: Amount::Rolled { value, times },
+                ..
+            }
+            | LineForm::Extra {
+                pct: Amount::Rolled { value, times },
+                ..
+            } => Some((*value, *times)),
+            _ => None,
+        }
     }
 
     /// The load's check: its filters' tags declared, its stat declared, its
@@ -534,6 +624,20 @@ impl ItemLine {
             }
             LineForm::Pen { kind, .. } => check_type(world, &format!("{field}.pen"), kind, true),
             LineForm::Resist { tag, .. } => check_declared(world, &format!("{field}.resist"), tag),
+            LineForm::Convert { from, to, .. } | LineForm::Extra { from, to, .. } => {
+                let form = self.rule_form();
+                check_type(world, &format!("{field}.{form}.from"), from, true)?;
+                check_type(world, &format!("{field}.{form}.to"), to, false)
+            }
+        }
+    }
+
+    /// `convert` or `extra`, for a rule line.
+    fn rule_form(&self) -> &'static str {
+        if matches!(self.form, LineForm::Convert { .. }) {
+            "convert"
+        } else {
+            "extra"
         }
     }
 
@@ -553,14 +657,19 @@ impl ItemLine {
                 if !(min.is_finite() && max.is_finite() && 0.0 <= min && min <= max) {
                     return None;
                 }
-                BuiltKind::Skill(self.skill_line("added", kind, serde_json::json!([min, max]))?)
+                BuiltKind::Skill(self.skill_line("added", serde_json::json!({ kind: [min, max] }))?)
             }
             LineForm::Pen { kind, points } => {
                 let points = points.resolve(values)?;
                 if !points.is_finite() {
                     return None;
                 }
-                BuiltKind::Skill(self.skill_line("pen", kind, serde_json::json!(points))?)
+                BuiltKind::Skill(self.skill_line("pen", serde_json::json!({ kind: points }))?)
+            }
+            LineForm::Convert { from, to, pct } | LineForm::Extra { from, to, pct } => {
+                let pct = pct.resolve(values)?;
+                let rule = serde_json::json!({ "from": from, "to": to, "pct": pct });
+                BuiltKind::Skill(self.skill_line(self.rule_form(), rule)?)
             }
             LineForm::Resist {
                 tag,
@@ -597,14 +706,12 @@ impl ItemLine {
         Some(BuiltLine { kind, text })
     }
 
-    /// A skill line, `{ form: { kind: value } }` in this line's scope,
-    /// through its data form, so a value that does not stand is `None`
-    /// rather than a panic.
-    fn skill_line(&self, form: &str, kind: &str, value: Value) -> Option<SkillLine> {
+    /// A skill line, `{ form: body }` in this line's scope, through its
+    /// data form, so a value that does not stand is `None` rather than a
+    /// panic.
+    fn skill_line(&self, form: &str, body: Value) -> Option<SkillLine> {
         let mut object = serde_json::Map::new();
-        let mut part = serde_json::Map::new();
-        part.insert(kind.to_owned(), value);
-        object.insert(form.to_owned(), Value::Object(part));
+        object.insert(form.to_owned(), body);
         for (name, filter) in [
             ("with", &self.with),
             ("while", &self.holder),
@@ -635,7 +742,10 @@ impl ItemLine {
                     }
                 })
             }
-            LineForm::Pen { .. } | LineForm::Resist { .. } => None,
+            LineForm::Pen { .. }
+            | LineForm::Resist { .. }
+            | LineForm::Convert { .. }
+            | LineForm::Extra { .. } => None,
         }
     }
 }
@@ -828,6 +938,10 @@ fn generic_text(kind: &BuiltKind) -> String {
                 format!("adds {}\u{2013}{} {kind}", shown(min), shown(max))
             } else if let Some((kind, points)) = line.as_pen() {
                 format!("penetrates {}% {kind}", shown(points * 100.0))
+            } else if let Some((from, to, pct)) = line.as_convert() {
+                format!("converts {}% of {from} to {to}", shown(pct * 100.0))
+            } else if let Some((from, to, pct)) = line.as_extra() {
+                format!("adds {}% of {from} as {to}", shown(pct * 100.0))
             } else {
                 String::new()
             };
@@ -1156,8 +1270,10 @@ impl Spoils {
 /// (`requires`, a condition on the wearer); the tags it grants and the
 /// implicit lines it gives while worn; its weapon block; what using it
 /// does (`use`, a story list run at the use) and whether a use spends one;
-/// how its items spoil ([`Spoils`]); and the prefab a drop of it spawns
-/// (`ground`).
+/// how its items spoil ([`Spoils`]); the prefab a drop of it spawns
+/// (`ground`); and, for 8.7's roll, the least item level it drops at
+/// (`drop_level`, 1 to 100, default 1) and its weight among the bases a
+/// roll may draw (`weight`, default 0: never drawn).
 ///
 /// ```json
 /// { "name": "Ashwood Wand", "icon": "wand", "tags": ["item.wand"], "slot": "main_hand",
@@ -1202,6 +1318,8 @@ pub struct ItemBase {
     consume: Option<bool>,
     spoils: Option<Spoils>,
     ground: Option<String>,
+    drop_level: u32,
+    weight: f32,
 }
 
 /// An item base as data writes it.
@@ -1236,6 +1354,10 @@ struct ItemBaseFields {
     spoils: Option<Spoils>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     ground: Option<String>,
+    #[serde(default = "one_unit")]
+    drop_level: u32,
+    #[serde(default, deserialize_with = "crate::foundation::non_negative")]
+    weight: f32,
 }
 
 fn one_unit() -> u32 {
@@ -1307,6 +1429,12 @@ impl TryFrom<ItemBaseFields> for ItemBase {
         {
             return Err("spoils.stages: a base with no `use` runs none".into());
         }
+        if !(1..=MAX_LEVEL).contains(&fields.drop_level) {
+            return Err(format!(
+                "drop_level: 1 to {MAX_LEVEL} (got {})",
+                fields.drop_level
+            ));
+        }
         Ok(Self {
             name: fields.name,
             icon: fields.icon,
@@ -1323,6 +1451,8 @@ impl TryFrom<ItemBaseFields> for ItemBase {
             consume: fields.consume,
             spoils: fields.spoils,
             ground: fields.ground,
+            drop_level: fields.drop_level,
+            weight: fields.weight,
         })
     }
 }
@@ -1345,6 +1475,8 @@ impl From<ItemBase> for ItemBaseFields {
             consume: base.consume,
             spoils: base.spoils,
             ground: base.ground,
+            drop_level: base.drop_level,
+            weight: base.weight,
         }
     }
 }
@@ -1431,6 +1563,18 @@ impl ItemBase {
     #[must_use]
     pub fn ground(&self) -> Option<&str> {
         self.ground.as_deref()
+    }
+
+    /// The least item level a roll draws it at.
+    #[must_use]
+    pub fn drop_level(&self) -> u32 {
+        self.drop_level
+    }
+
+    /// Its weight among the bases a roll may draw; 0 is never drawn.
+    #[must_use]
+    pub fn weight(&self) -> f32 {
+        self.weight
     }
 
     /// Its implicit lines.

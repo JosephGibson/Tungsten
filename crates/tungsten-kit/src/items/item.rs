@@ -13,7 +13,7 @@ use serde_json::Value;
 use tungsten_core::{DataRegistry, MissingAsset, World};
 
 use crate::foundation::stats::valid_stat;
-use crate::items::affix::{Affix, MAX_LEVEL, MAX_TIERS};
+use crate::items::affix::{Affix, AffixKind, MAX_LEVEL, MAX_TIERS};
 use crate::items::base::{
     BuiltLine, ItemBase, LocalTerm, MAX_STACK, MAX_VALUES, Spoils, WeaponBlock,
 };
@@ -696,8 +696,9 @@ pub struct BuiltItem {
 }
 
 impl BuiltItem {
-    /// Its name: its own words, else its base's name, else its base's ID
-    /// when the data lacks the base.
+    /// Its name: its own words; else its first named prefix's name, its
+    /// base's name and its first named suffix's (redo 8.7's second plan);
+    /// else its base's name, or its base's ID when the data lacks the base.
     #[must_use]
     pub fn name(&self) -> &str {
         &self.name
@@ -825,13 +826,39 @@ pub fn built(world: &World, item: &Item) -> Option<BuiltItem> {
         }
     }
     let block = base.weapon().map(|block| block.folded(&terms));
+    let name = own_name
+        .or_else(|| affix_name(data, item, base.name()))
+        .unwrap_or_else(|| base.name().to_owned());
     Some(BuiltItem {
-        name: own_name.unwrap_or_else(|| base.name().to_owned()),
+        name,
         rarity: item.rarity.clone(),
         known: true,
         block,
         lines,
     })
+}
+
+/// An item's name from its affixes' (redo 8.7's second plan, §2.3): its
+/// first named prefix's, its base's name and its first named suffix's;
+/// `None` when no affix the data holds has a name.
+fn affix_name(data: &DataRegistry, item: &Item, base: &str) -> Option<String> {
+    let named = |kind: AffixKind| {
+        item.affixes.iter().find_map(|rolled| {
+            data.get::<Affix>(&rolled.id)
+                .filter(|affix| affix.kind() == kind)
+                .and_then(Affix::name)
+        })
+    };
+    match (named(AffixKind::Prefix), named(AffixKind::Suffix)) {
+        (None, None) => None,
+        (prefix, suffix) => Some(
+            [prefix, Some(base), suffix]
+                .into_iter()
+                .flatten()
+                .collect::<Vec<_>>()
+                .join(" "),
+        ),
+    }
 }
 
 #[cfg(test)]

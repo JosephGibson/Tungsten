@@ -766,3 +766,208 @@ fn spoils_hold_their_hours_falling_stages_and_a_use() {
     assert!(unused.contains("no `use`"), "{unused}");
     assert!(base(json!({ "name": "Bread", "icon": "bread", "spoils": { "hours": 72 } })).is_ok());
 }
+
+// Redo 8.7's second plan, Step 1: drops, affix names and the two rule lines.
+
+#[test]
+fn a_base_takes_a_drop_level_and_a_weight() {
+    let wand =
+        base(json!({ "name": "Wand", "icon": "wand", "drop_level": 12, "weight": 100 })).unwrap();
+    assert_eq!((wand.drop_level(), wand.weight()), (12, 100.0));
+    let back = serde_json::to_value(&wand).unwrap();
+    assert_eq!(
+        (&back["drop_level"], &back["weight"]),
+        (&json!(12), &json!(100.0))
+    );
+    assert_eq!(serde_json::from_value::<ItemBase>(back).unwrap(), wand);
+    // Unsaid: it drops from level 1 and is never drawn.
+    let stone = base(json!({ "name": "Stone", "icon": "stone" })).unwrap();
+    assert_eq!((stone.drop_level(), stone.weight()), (1, 0.0));
+    for (bad, says) in [
+        (json!({ "drop_level": 0 }), "drop_level: 1 to 100"),
+        (json!({ "drop_level": 101 }), "drop_level: 1 to 100"),
+        (json!({ "weight": -1 }), "must be finite and >= 0"),
+    ] {
+        let mut value = json!({ "name": "Wand", "icon": "wand" });
+        for (key, field) in bad.as_object().unwrap() {
+            value[key] = field.clone();
+        }
+        let error = base(value).unwrap_err();
+        assert!(error.contains(says), "{bad}: {error}");
+    }
+}
+
+/// A rule line's from, to and share.
+type Rule = (String, String, f32);
+
+/// `id`'s affix as the data holds it, named `name`.
+fn named(world: &World, id: &str, name: &str) -> Affix {
+    let mut value =
+        serde_json::to_value(world.resource::<DataRegistry>().get::<Affix>(id).unwrap()).unwrap();
+    value["name"] = json!(name);
+    affix(value).unwrap()
+}
+
+#[test]
+fn named_affixes_name_a_magic_item_around_its_base() {
+    let mut world = rig();
+    wand_data(&mut world);
+    let name = |world: &World, item: &Item| built(world, item).unwrap().name().to_owned();
+    let searing = RolledAffix::new("searing", 2, [22.0]);
+    let warded = RolledAffix::new("warded_fire", 3, [19.0]);
+    let magic = Item::new("ashwood_wand")
+        .with_level(42)
+        .with_rarity("magic")
+        .with_affix(searing.clone())
+        .with_affix(warded.clone());
+    // Nameless affixes: the base's name, as before.
+    assert_eq!(name(&world, &magic), "Ashwood Wand");
+
+    let renamed = [
+        ("searing", "Searing"),
+        ("spellwoven", "Arcane"),
+        ("warded_fire", "of Warding"),
+        ("quickened", "of Haste"),
+    ]
+    .map(|(id, word)| (id, named(&world, id, word)));
+    let back = serde_json::to_value(&renamed[0].1).unwrap();
+    assert_eq!(back["name"], json!("Searing"));
+    assert_eq!(serde_json::from_value::<Affix>(back).unwrap(), renamed[0].1);
+    assert_eq!(renamed[2].1.name(), Some("of Warding"));
+    for (id, affix) in renamed {
+        world.resource_mut::<DataRegistry>().insert(id, affix);
+    }
+    assert_eq!(name(&world, &magic), "Searing Ashwood Wand of Warding");
+    // The first named of each kind, whatever follows.
+    let four = Item::new("ashwood_wand")
+        .with_level(42)
+        .with_affix(RolledAffix::new("spellwoven", 2, [26.0]))
+        .with_affix(RolledAffix::new("quickened", 2, [11.0]))
+        .with_affix(searing.clone())
+        .with_affix(warded.clone());
+    assert_eq!(name(&world, &four), "Arcane Ashwood Wand of Haste");
+    // A suffix alone, and a gone affix naming nothing.
+    let suffixed = Item::new("ashwood_wand")
+        .with_level(42)
+        .with_affix(RolledAffix::new("gone", 1, [1.0]))
+        .with_affix(warded);
+    assert_eq!(name(&world, &suffixed), "Ashwood Wand of Warding");
+    // The item's own words win.
+    let rare = magic.clone().with_name(["Ember", "Coil"]);
+    assert_eq!(name(&world, &rare), "Ember Coil");
+    // A name is 1 to 32 bytes with no space at its ends.
+    for bad in [json!(""), json!(" Searing"), json!("x".repeat(33))] {
+        let mut value = serde_json::to_value(
+            world
+                .resource::<DataRegistry>()
+                .get::<Affix>("searing")
+                .unwrap(),
+        )
+        .unwrap();
+        value["name"] = bad.clone();
+        let error = affix(value).unwrap_err();
+        assert!(error.contains("name: 1 to 32 bytes"), "{bad}: {error}");
+    }
+}
+
+#[test]
+fn item_lines_convert_and_add_extra_damage() {
+    let mut world = rig();
+    wand_data(&mut world);
+    let rime = affix(json!({
+        "kind": "suffix", "group": "rime", "tiers": [tier(1, 1.0, [15.0, 20.0])],
+        "lines": [
+            { "extra": { "from": "damage.cold", "to": "damage.fire", "pct": { "value": 0, "times": 0.01 } } },
+            { "convert": { "from": "damage.fire", "to": "damage.cold", "pct": 0.25 }, "with": { "all": ["skill.spell"] } }
+        ]
+    }))
+    .unwrap();
+    let back = serde_json::to_value(&rime).unwrap();
+    let extra = &back["lines"][0]["extra"];
+    assert_eq!(
+        (&extra["from"], &extra["to"], &extra["pct"]["value"]),
+        (&json!("damage.cold"), &json!("damage.fire"), &json!(0))
+    );
+    assert_eq!(serde_json::from_value::<Affix>(back).unwrap(), rime);
+    assert_eq!(crate::items::affix::check_affix(&rime, &world), Ok(()));
+    world.resource_mut::<DataRegistry>().insert("rime", rime);
+    let ring = Item::new("iron_band").with_affix(RolledAffix::new("rime", 1, [18.0]));
+    let made = built(&world, &ring).unwrap();
+    let rules: Vec<(String, Option<Rule>, Option<Rule>)> = made
+        .lines()
+        .iter()
+        .map(|line| {
+            let skill = line.as_skill_line().unwrap();
+            let own = |(from, to, pct): (&str, &str, f32)| (from.to_owned(), to.to_owned(), pct);
+            (
+                line.text().to_owned(),
+                skill.as_extra().map(own),
+                skill.as_convert().map(own),
+            )
+        })
+        .collect();
+    assert_eq!(rules.len(), 2);
+    assert_eq!(rules[0].0, "adds 18% of damage.cold as damage.fire");
+    let (from, to, pct) = rules[0].1.clone().unwrap();
+    assert_eq!((from.as_str(), to.as_str()), ("damage.cold", "damage.fire"));
+    assert!((pct - 0.18).abs() < 1e-6, "{pct}");
+    assert_eq!(
+        rules[1],
+        (
+            "converts 25% of damage.fire to damage.cold with skill.spell".to_owned(),
+            None,
+            Some(("damage.fire".to_owned(), "damage.cold".to_owned(), 0.25))
+        )
+    );
+    // A rolled share past 1 builds to nothing, warned.
+    let past = Item::new("iron_band").with_affix(RolledAffix::new("rime", 1, [150.0]));
+    assert_eq!(built(&world, &past).unwrap().lines().len(), 1);
+
+    // Refused: local, waiting for the hit, one type, a written share past
+    // 1, two forms; and at load, an unknown type.
+    let line = |value: Value| {
+        serde_json::from_value::<crate::items::base::ItemLine>(value).map_err(|e| e.to_string())
+    };
+    let rule = json!({ "from": "damage.cold", "to": "damage.fire", "pct": 0.5 });
+    for (bad, says) in [
+        (json!({ "extra": rule, "local": true }), "never local"),
+        (
+            json!({ "convert": rule, "against": { "all": ["team.player"] } }),
+            "may not wait for the hit",
+        ),
+        (
+            json!({ "extra": { "from": "damage.cold", "to": "damage.cold", "pct": 0.5 } }),
+            "extra: to: must differ",
+        ),
+        (
+            json!({ "convert": { "from": "damage.cold", "to": "damage.fire", "pct": 1.5 } }),
+            "convert: pct: must be in [0, 1]",
+        ),
+        (
+            json!({ "convert": rule, "extra": rule }),
+            "a line is one of",
+        ),
+        (
+            json!({ "extra": { "from": "damage.cold", "to": "damage.fire" } }),
+            "pct",
+        ),
+    ] {
+        let error = line(bad.clone()).unwrap_err();
+        assert!(error.contains(says), "{bad}: {error}");
+    }
+    let void = line(json!({ "extra": { "from": "damage.cold", "to": "damage.void", "pct": 0.5 } }))
+        .unwrap();
+    let missing = void.check_in(&world, "lines.0").unwrap_err();
+    assert_eq!(missing.field, "lines.0.extra.to");
+    // An affix whose tier rolls a share past 1 is refused at its parse.
+    let wide = affix(json!({
+        "kind": "suffix", "group": "rime",
+        "tiers": [tier(1, 1.0, [15.0, 20.0]), tier(5, 1.0, [15.0, 150.0])],
+        "lines": [{ "extra": { "from": "damage.cold", "to": "damage.fire", "pct": { "value": 0, "times": 0.01 } } }]
+    }))
+    .unwrap_err();
+    assert!(
+        wide.contains("lines.0: tiers.1 rolls its `pct` from") && wide.contains("to 1.5; a share"),
+        "{wide}"
+    );
+}
