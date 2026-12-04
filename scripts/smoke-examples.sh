@@ -440,6 +440,16 @@ row "town" "$log_dir/${fixtures_pkg}-town.log" "$fixtures_pkg" \
   TUNGSTEN_FIXTURE=town TUNGSTEN_SMOKE_FRAMES=30
 end_section "Town passed" "Town failures" 1
 
+# Redo 8.7's first plan: the `sanctum` scene, skills, supports and passives
+# on the kit and the build's set. Its 30 frames load the composed
+# manifests, stage the scene's inline data through every kind's load
+# check, spawn the magus on its build, the four chilled dummies and the
+# view, and register the scene's actions and probes.
+begin_section "Redo 8.7 sanctum row (pkg: $fixtures_pkg, scene=sanctum)"
+row "sanctum" "$log_dir/${fixtures_pkg}-sanctum.log" "$fixtures_pkg" \
+  TUNGSTEN_FIXTURE=sanctum TUNGSTEN_SMOKE_FRAMES=30
+end_section "Sanctum passed" "Sanctum failures" 1
+
 # Benchmarks: each example-02-bench row at smoke length. Default-scale rows
 # run at dev opt-level 0; the slowest, ecs at default, takes about 12 s. The
 # gpu default row also runs the per-pass timestamp queries (materials, lit

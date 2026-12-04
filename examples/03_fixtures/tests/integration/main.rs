@@ -6,7 +6,7 @@
 //! `squads` 8.2's second plan's on it, `range` and `cores` 8.2's third
 //! plan's on it, `herd` 8.14's first plan's on it, `market` its second
 //! plan's on it, `colony` redo 8.9's §2.13 sketch and `town` its scale
-//! scene on it, and the opt-in GPU regressions `post_regression`,
+//! scene on it, `sanctum` redo 8.7's first plan's sketch on it, and the opt-in GPU regressions `post_regression`,
 //! `transition_regression` and `ui_regression`, with redo 7.9's
 //! `seams_regression`, gated on `TUNGSTEN_VISUAL_REGRESSION=1`. Each
 //! regression module runs its captures in parallel with no lock, so
@@ -21,6 +21,7 @@ mod ledges;
 mod market;
 mod post_regression;
 mod range;
+mod sanctum;
 mod screens;
 mod seams_regression;
 mod sim_night;

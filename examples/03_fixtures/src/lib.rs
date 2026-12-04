@@ -96,6 +96,13 @@
 //!   spaces and 100,000 rows, the near ones on bodies; the arrows pan,
 //!   J jumps, N skips the night, V loads and unloads a village of 500
 //!   rows; no variables of its own. On the kit and the sim's set.
+//! - `sanctum` ([`sanctum`]): redo 8.7's first plan's sketch of skills,
+//!   supports and passives: the magus on the design's §9.1 build, its
+//!   Cinder Volley linked to three supports and a melee strike to a
+//!   melee-only one, nine nodes of its tree allocated, Space casting the
+//!   volley at four chilled training dummies; script actions allocate,
+//!   refund, link and unlink, and probes explain a stat and a hit; no
+//!   variables of its own. On the kit and the build's set.
 //!
 //! Like `02_bench`, every scene runs from the repository root on the root
 //! `tungsten.json` and `input.json`, and composes the root manifest with
@@ -111,6 +118,7 @@ pub mod lighting;
 pub mod market;
 pub mod post;
 pub mod range;
+pub mod sanctum;
 pub mod seams;
 pub mod sim_night;
 pub mod squads;
@@ -122,7 +130,7 @@ pub mod ui;
 pub mod watch;
 
 /// The scenes `TUNGSTEN_FIXTURE` accepts.
-const SCENES: &str = "post, transition, ui, lighting, seams, story, items, sim_night, harbour, watch, ledges, square, squads, range, cores, herd, market, colony, town";
+const SCENES: &str = "post, transition, ui, lighting, seams, story, items, sim_night, harbour, watch, ledges, square, squads, range, cores, herd, market, colony, town, sanctum";
 
 /// Runs the scene `TUNGSTEN_FIXTURE` names, `ui` when it is unset; any other
 /// value fails with the list of scenes.
@@ -148,6 +156,7 @@ pub fn run() -> anyhow::Result<()> {
         "market" => market::run(),
         "colony" => colony::run(),
         "town" => town::run(),
+        "sanctum" => sanctum::run(),
         _ => anyhow::bail!("invalid TUNGSTEN_FIXTURE='{scene}': expected one of {SCENES}"),
     }
 }
