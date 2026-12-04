@@ -1744,6 +1744,8 @@ shape skill_bases: A skill sheet's own values.
   field cooldown: f32 (>= 0) = null — replaces the ability's cooldown, in seconds
   field use_time: f32 (> 0) = null — seconds a use takes before `use_speed`: its wind-up, then its payloads, then its recovery, nothing else of its user firing meanwhile; null fires at once as before
   field windup: f32 (>= 0, <= 1) = null — the share of `use_time` before the payloads, the rest the recovery after them; null is 0, and it needs `use_time`
+  field weapon_share: f32 (> 0) = null — an attack's share of the weapon block its holder wears in `weapon_slot`: the block's parts, after its item's local lines, times the share join the skill's own by type, its use time and crit chance replace the skill's and their curves, the skill's `windup` splitting the block's time, and its base's tags join the context; with no block worn there, the skill's own; null reads no weapon
+  field weapon_slot: text = null — the worn slot whose block `weapon_share` reads; null is `main_hand`, and it needs `weapon_share`
   sample: {}
 shape skill_line: A line a skill reads: a stat's modifier, flat damage of a type, or penetration for a type's parts, with its filters.
   field stat: text = null — the stat its `modifier` changes; beside `modifier` alone

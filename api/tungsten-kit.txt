@@ -13192,6 +13192,8 @@ pub fn tungsten_kit::Skill::damage(&self) -> impl core::iter::traits::iterator::
 pub fn tungsten_kit::Skill::lines(&self) -> &[tungsten_kit::SkillLine]
 pub fn tungsten_kit::Skill::new() -> Self
 pub fn tungsten_kit::Skill::use_time(&self) -> core::option::Option<f32>
+pub fn tungsten_kit::Skill::weapon_share(&self) -> core::option::Option<f32>
+pub fn tungsten_kit::Skill::weapon_slot(&self) -> core::option::Option<&str>
 pub fn tungsten_kit::Skill::windup(&self) -> f32
 pub fn tungsten_kit::Skill::with_cooldown(self, f32) -> Self
 pub fn tungsten_kit::Skill::with_cost(self, f32) -> Self
@@ -13200,6 +13202,7 @@ pub fn tungsten_kit::Skill::with_damage(self, &str, f32, f32) -> Self
 pub fn tungsten_kit::Skill::with_level_curve(self, &str, tungsten_core::assets::data::DataRef<tungsten_kit::Curve>) -> Self
 pub fn tungsten_kit::Skill::with_line(self, tungsten_kit::SkillLine) -> Self
 pub fn tungsten_kit::Skill::with_use_time(self, f32, f32) -> Self
+pub fn tungsten_kit::Skill::with_weapon_share(self, f32, &str) -> Self
 impl core::clone::Clone for tungsten_kit::Skill
 pub fn tungsten_kit::Skill::clone(&self) -> tungsten_kit::Skill
 impl core::cmp::PartialEq for tungsten_kit::Skill

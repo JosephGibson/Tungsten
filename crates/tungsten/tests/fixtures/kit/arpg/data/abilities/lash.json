@@ -1,0 +1,12 @@
+{
+  "tags": ["skill.attack", "skill.melee"],
+  "skill": {
+    "bases": {
+      "damage": { "elemental.fire": [1, 2] },
+      "crit_chance": 0.05,
+      "use_time": 1.0,
+      "weapon_share": 1.2
+    }
+  },
+  "payload": [{ "hitbox": 0.1 }]
+}

@@ -4288,3 +4288,90 @@ fn a_timed_use_waits_for_another_entrys_burst() {
     // And the burst's entry waits for the timed use.
     assert_eq!(use_ability(&mut world, user, "#0"), Used::NotReady);
 }
+
+// Redo 8.7's second plan, Step 7: a use timed by its worn weapon block.
+
+#[test]
+fn a_weapon_timed_use_waits_for_another_entrys_burst() {
+    let (mut world, mut schedule) = rig();
+    // The items' kinds, none of their systems.
+    crate::ItemsPlugin.build(&mut Schedule::new(), &mut world);
+    let blade: crate::ItemBase = serde_json::from_value(json!({
+        "name": "Blade",
+        "icon": "blade",
+        "slot": "main_hand",
+        "weapon": { "damage": { "damage.fire": [1, 1] }, "use_time": 0.8 }
+    }))
+    .unwrap();
+    world.resource_mut::<DataRegistry>().insert("blade", blade);
+    // A share of the main hand's block, with no use time of its own.
+    let shared = || {
+        Ability::new()
+            .with_cost("mana", 5.0)
+            .with_charges(2, 10.0, false)
+            .with_payload(puff())
+            .with_skill(
+                crate::Skill::new()
+                    .with_damage("damage.fire", 1.0, 1.0)
+                    .with_weapon_share(1.0, "main_hand"),
+            )
+    };
+    let holder = |world: &mut World, worn: bool| {
+        let burst = Ability::new()
+            .with_payload(puff())
+            .with_weapon(crate::Weapon::new().with_burst(3, 0.11));
+        let user = quickened(
+            world,
+            Abilities::new()
+                .with(DataRef::inline(burst))
+                .with(DataRef::inline(shared())),
+        );
+        world.insert(
+            user,
+            crate::Inventory::new(1)
+                .with_slot("main_hand", "main_hand")
+                .with_item(crate::Item::new("blade")),
+        );
+        if worn {
+            crate::move_item(
+                world,
+                user,
+                crate::ItemPlace::Cell(0),
+                crate::ItemPlace::worn("main_hand"),
+            )
+            .unwrap();
+        }
+        user
+    };
+    let in_flight = |world: &World, user: Entity| {
+        world
+            .get::<Abilities>(user)
+            .unwrap()
+            .weapon_state("#0")
+            .is_some_and(|state| state.burst.is_some())
+    };
+    // The blade in the bag: the share's use is untimed and fires at once.
+    let bare = holder(&mut world, false);
+    assert_eq!(use_ability(&mut world, bare, "#0"), Used::Used);
+    assert!(in_flight(&world, bare));
+    assert_eq!(use_ability(&mut world, bare, "#1"), Used::Used, "untimed");
+    assert!(!busy(&world, bare));
+    // Worn, the blade's use time times it: it waits for the burst.
+    let user = holder(&mut world, true);
+    assert_eq!(use_ability(&mut world, user, "#0"), Used::Used);
+    let mut steps_taken = 0;
+    while in_flight(&world, user) {
+        assert_eq!(
+            use_ability(&mut world, user, "#1"),
+            Used::NotReady,
+            "step {steps_taken}"
+        );
+        steps(&mut world, &mut schedule, 1);
+        steps_taken += 1;
+        assert!(steps_taken < 60);
+    }
+    assert!(steps_taken > 0);
+    assert_eq!(use_ability(&mut world, user, "#1"), Used::Used);
+    assert!(busy(&world, user), "the blade's use time holds its user");
+    assert_eq!(use_ability(&mut world, user, "#0"), Used::NotReady);
+}

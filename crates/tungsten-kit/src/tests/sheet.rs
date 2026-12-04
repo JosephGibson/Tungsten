@@ -2042,3 +2042,407 @@ fn nine_one_reads_690_px_s_and_a_0_721_s_use_time() {
     );
     assert!(((windup + recovery) - 0.721).abs() < 5e-4);
 }
+
+// Redo 8.7's second plan, Step 7: the main-hand attack.
+
+/// Inserts the wand: a `main_hand` base tagged `item.wand`, its block fire
+/// 3 to 7 in 0.8 s at a 0.07 crit chance, and a local line adding cold 1
+/// to 1 to the block.
+fn wand(world: &mut World) {
+    let wand: crate::ItemBase = serde_json::from_value(json!({
+        "name": "Wand",
+        "icon": "wand",
+        "tags": ["item.wand"],
+        "slot": "main_hand",
+        "implicit": [{ "added": { "damage.cold": [1, 1] }, "local": true }],
+        "weapon": { "damage": { "damage.fire": [3, 7] }, "use_time": 0.8, "crit_chance": 0.07 }
+    }))
+    .unwrap();
+    world.resource_mut::<DataRegistry>().insert("wand", wand);
+}
+
+/// Lash: fire 1 to 2, its own use time of 1 s and crit chance of 0.05, a
+/// cost of 12, and a share of 1.2 of the block worn in `main_hand`.
+fn lash() -> Skill {
+    Skill::new()
+        .with_damage("damage.fire", 1.0, 2.0)
+        .with_crit_chance(0.05)
+        .with_cost(12.0)
+        .with_use_time(1.0, 0.0)
+        .with_weapon_share(1.2, "main_hand")
+}
+
+/// An attack of `skill`, as `cinder`.
+fn attack(skill: Skill) -> Ability {
+    Ability::new()
+        .with_cost("mana", 5.0)
+        .with_tags(["skill.attack", "skill.melee"])
+        .with_payload(crate::Payload::Hitbox(0.1))
+        .with_skill(skill)
+}
+
+/// A caster of `ability` with the wand in its bag and slots `slots`, each
+/// a `main_hand` kind; the wand worn in `wear` when given.
+fn wielder(
+    world: &mut World,
+    ability: Ability,
+    stats: Stats,
+    slots: &[&str],
+    wear: Option<&str>,
+) -> Entity {
+    let holder = caster(world, ability, stats);
+    let mut bag = crate::Inventory::new(2).with_item(crate::Item::new("wand"));
+    for slot in slots {
+        bag = bag.with_slot(slot, "main_hand");
+    }
+    world.insert(holder, bag);
+    if let Some(slot) = wear {
+        crate::move_item(
+            world,
+            holder,
+            crate::ItemPlace::Cell(0),
+            crate::ItemPlace::worn(slot),
+        )
+        .unwrap();
+    }
+    holder
+}
+
+/// The parts' types and ranges.
+fn parts_of(sheet: &Sheet) -> Vec<(String, [f32; 2])> {
+    sheet
+        .delivery
+        .parts
+        .iter()
+        .map(|part| (part.kind.clone(), part.range))
+        .collect()
+}
+
+/// Whether the parts are `expected`'s, each bound within 10⁻⁴.
+fn parts_near(sheet: &Sheet, expected: &[(&str, [f32; 2])]) -> bool {
+    let parts = parts_of(sheet);
+    parts.len() == expected.len()
+        && parts
+            .iter()
+            .zip(expected)
+            .all(|((kind, range), (want, at))| {
+                kind == want && (range[0] - at[0]).abs() < 1e-4 && (range[1] - at[1]).abs() < 1e-4
+            })
+}
+
+fn crit_of(sheet: &Sheet) -> f32 {
+    sheet.delivery.crit_chance.sums().value(0.0, 1.0)
+}
+
+/// The uid of the item `holder` wears in `slot`.
+fn worn_uid(world: &World, holder: Entity, slot: &str) -> u32 {
+    world
+        .get::<crate::Inventory>(holder)
+        .unwrap()
+        .worn(slot)
+        .unwrap()
+        .uid()
+}
+
+#[test]
+fn an_attack_takes_its_worn_blocks_parts_times_its_share() {
+    let (mut world, _) = rig();
+    wand(&mut world);
+    world.insert_resource(KitExplain::new());
+    let holder = wielder(
+        &mut world,
+        attack(lash()),
+        Stats::new(),
+        &["main_hand"],
+        Some("main_hand"),
+    );
+    let sheet = sheet_of(&world, holder);
+    // The block's fire 3–7 and its local cold 1–1, each × 1.2; the fire
+    // merged with lash's own 1–2.
+    assert!(
+        parts_near(
+            &sheet,
+            &[("damage.fire", [4.6, 10.4]), ("damage.cold", [1.2, 1.2])]
+        ),
+        "{:?}",
+        parts_of(&sheet)
+    );
+    let source = format!("item:{}", worn_uid(&world, holder, "main_hand"));
+    let record = world.resource::<KitExplain>().last_sheet().unwrap();
+    let origins: Vec<(String, Option<String>)> = record
+        .parts
+        .iter()
+        .flat_map(|part| {
+            part.origins
+                .iter()
+                .map(|origin| (origin.kind.clone(), origin.added.clone()))
+        })
+        .collect();
+    assert_eq!(
+        origins,
+        [
+            ("damage.fire".to_owned(), None),
+            ("damage.fire".to_owned(), Some(source.clone())),
+            ("damage.cold".to_owned(), Some(source)),
+        ],
+        "the weapon's parts show the item's source"
+    );
+    // The damage curve scales lash's own range alone: its 1.5 midpoint to
+    // the curve's 20 at level 1, the block's parts as they were.
+    world.resource_mut::<DataRegistry>().insert(
+        "cinder",
+        attack(lash().with_level_curve("damage", DataRef::by_id("double_by_level"))),
+    );
+    let sheet = sheet_of(&world, holder);
+    let own = [1.0 * 20.0 / 1.5, 2.0 * 20.0 / 1.5];
+    assert!(
+        parts_near(
+            &sheet,
+            &[
+                ("damage.fire", [own[0] + 3.6, own[1] + 8.4]),
+                ("damage.cold", [1.2, 1.2])
+            ]
+        ),
+        "{:?}",
+        parts_of(&sheet)
+    );
+}
+
+#[test]
+fn a_worn_block_replaces_the_use_time_and_crit() {
+    let (mut world, _) = rig();
+    wand(&mut world);
+    world
+        .resource_mut::<DataRegistry>()
+        .insert("half", Curve::new([(1.0, 0.5), (40.0, 0.5)]));
+    let skill = lash().with_level_curve("crit_chance", DataRef::by_id("half"));
+    let mut stats = Stats::new();
+    stats.add_line("use_speed", "passive:quick", Line::new(Modifier::Pct(0.25)));
+    let holder = wielder(
+        &mut world,
+        attack(skill),
+        stats,
+        &["main_hand"],
+        Some("main_hand"),
+    );
+    let sheet = sheet_of(&world, holder);
+    let (windup, recovery) = sheet.timing().unwrap();
+    assert!(
+        windup == 0.0 && (recovery - 0.8 / 1.25).abs() < 1e-6,
+        "the block's 0.8 s over the use speed: {windup}, {recovery}"
+    );
+    assert!(
+        (crit_of(&sheet) - 0.07).abs() < 1e-6,
+        "the block's crit chance, not the skill's or its curve's: {}",
+        crit_of(&sheet)
+    );
+    // Taken off, the skill's own time and its curve's crit chance.
+    crate::move_item(
+        &mut world,
+        holder,
+        crate::ItemPlace::worn("main_hand"),
+        crate::ItemPlace::Cell(0),
+    )
+    .unwrap();
+    let sheet = sheet_of(&world, holder);
+    let (_, recovery) = sheet.timing().unwrap();
+    assert!((recovery - 1.0 / 1.25).abs() < 1e-6, "{recovery}");
+    assert!((crit_of(&sheet) - 0.5).abs() < 1e-6, "{}", crit_of(&sheet));
+}
+
+#[test]
+fn a_worn_bases_tags_reach_line_scopes_not_supports() {
+    let wands = || TagFilter::new().all(["item.wand"]);
+    let mut world = supported(vec![("wanded", costing(Some("item.wand"), None, 2.0))]);
+    wand(&mut world);
+    let mut stats = Stats::new();
+    stats.add_line(
+        Stats::DAMAGE,
+        "passive:wandcraft",
+        Line::new(Modifier::Pct(0.1)).with(wands()),
+    );
+    let holder = wielder(
+        &mut world,
+        attack(lash()),
+        stats,
+        &["main_hand"],
+        Some("main_hand"),
+    );
+    world.get_mut::<Abilities>(holder).unwrap().add_skill_lines(
+        "cinder",
+        "passive:wandcost",
+        [SkillLine::stat(
+            "cost",
+            Line::new(Modifier::Mul(3.0)).with(wands()),
+        )],
+    );
+    link(&mut world, holder, &["wanded"]);
+    let sheet = sheet_of(&world, holder);
+    // The wand's tag reaches the placed cost line and the damage line;
+    // `wanded`'s filter reads the skill's own tags and misses it.
+    assert!(close(f64::from(sheet.cost.unwrap()), 36.0));
+    assert_eq!(
+        records(&world),
+        [inert(
+            "wanded",
+            InertReason::Filter(vec!["item.wand".to_owned()])
+        )]
+    );
+    assert!(
+        sheet.delivery.context.iter().any(|tag| tag == "item.wand"),
+        "the context rides the delivery to the hit"
+    );
+    let (pct, _) = sums(&sheet.delivery.parts[0]);
+    assert!(close(pct, 0.1), "the wand line: {pct}");
+    // Taken off, neither line reaches.
+    crate::move_item(
+        &mut world,
+        holder,
+        crate::ItemPlace::worn("main_hand"),
+        crate::ItemPlace::Cell(0),
+    )
+    .unwrap();
+    let sheet = sheet_of(&world, holder);
+    assert!(close(f64::from(sheet.cost.unwrap()), 12.0));
+    assert!(!sheet.delivery.context.iter().any(|tag| tag == "item.wand"));
+    let (pct, _) = sums(&sheet.delivery.parts[0]);
+    assert!(close(pct, 0.0), "{pct}");
+}
+
+#[test]
+fn an_attack_without_a_worn_block_reads_its_own_bases() {
+    let (mut world, _) = rig();
+    wand(&mut world);
+    let charm: crate::ItemBase = serde_json::from_value(json!({
+        "name": "Charm", "icon": "charm", "tags": ["item.wand"], "slot": "main_hand"
+    }))
+    .unwrap();
+    world.resource_mut::<DataRegistry>().insert("charm", charm);
+    let own = |world: &World, holder: Entity| {
+        let sheet = sheet_of(world, holder);
+        parts_near(&sheet, &[("damage.fire", [1.0, 2.0])])
+            && sheet.timing() == Some((0.0, 1.0))
+            && (crit_of(&sheet) - 0.05).abs() < 1e-6
+            && !sheet.delivery.context.iter().any(|tag| tag == "item.wand")
+    };
+    // In the bag, not worn.
+    let bagged = wielder(
+        &mut world,
+        attack(lash()),
+        Stats::new(),
+        &["main_hand"],
+        None,
+    );
+    assert!(own(&world, bagged), "in the bag");
+    // No inventory at all.
+    let bare = caster(&mut world, attack(lash()), Stats::new());
+    assert!(own(&world, bare), "no inventory");
+    // Worn in a slot the share does not read; read when it names it.
+    let off = wielder(
+        &mut world,
+        attack(lash()),
+        Stats::new(),
+        &["off_hand"],
+        Some("off_hand"),
+    );
+    assert!(own(&world, off), "another slot");
+    world
+        .resource_mut::<DataRegistry>()
+        .insert("cinder", attack(lash().with_weapon_share(1.2, "off_hand")));
+    assert!(!own(&world, off), "the share's own slot");
+    assert!(own(&world, bagged), "still in the bag");
+    // A worn base with no block.
+    world
+        .resource_mut::<DataRegistry>()
+        .insert("cinder", attack(lash()));
+    let charmed = caster(&mut world, attack(lash()), Stats::new());
+    world.insert(
+        charmed,
+        crate::Inventory::new(1)
+            .with_slot("main_hand", "main_hand")
+            .with_item(crate::Item::new("charm")),
+    );
+    crate::move_item(
+        &mut world,
+        charmed,
+        crate::ItemPlace::Cell(0),
+        crate::ItemPlace::worn("main_hand"),
+    )
+    .unwrap();
+    assert!(own(&world, charmed), "a base with no block");
+}
+
+#[test]
+fn a_skill_without_a_share_reads_no_weapon() {
+    let (mut world, _) = rig();
+    wand(&mut world);
+    let holder = wielder(
+        &mut world,
+        cinder(),
+        Stats::new(),
+        &["main_hand"],
+        Some("main_hand"),
+    );
+    let sheet = sheet_of(&world, holder);
+    assert!(
+        parts_near(
+            &sheet,
+            &[("damage.cold", [4.0, 8.0]), ("damage.fire", [16.0, 24.0])]
+        ),
+        "{:?}",
+        parts_of(&sheet)
+    );
+    assert_eq!(sheet.timing(), None, "untimed, the wand worn");
+    assert!((crit_of(&sheet) - 0.25).abs() < 1e-6);
+    assert!(!sheet.delivery.context.iter().any(|tag| tag == "item.wand"));
+    assert_eq!(
+        (
+            cinder().skill().unwrap().weapon_share(),
+            cinder().skill().unwrap().weapon_slot()
+        ),
+        (None, None)
+    );
+}
+
+#[test]
+fn a_weapon_share_reads_main_hand_unless_named_and_round_trips() {
+    let skill: Skill = serde_json::from_value(json!({ "bases": { "weapon_share": 1.2 } })).unwrap();
+    assert_eq!(
+        (skill.weapon_share(), skill.weapon_slot()),
+        (Some(1.2), Some("main_hand"))
+    );
+    let saved = serde_json::to_value(&skill).unwrap();
+    assert!(
+        saved["bases"].get("weapon_slot").is_none()
+            && saved["bases"]["weapon_share"]
+                .as_f64()
+                .is_some_and(|share| (share - 1.2).abs() < 1e-6),
+        "`main_hand` is the slot the form leaves out: {saved}"
+    );
+    assert_eq!(serde_json::from_value::<Skill>(saved).unwrap(), skill);
+    let named: Skill = serde_json::from_value(
+        json!({ "bases": { "weapon_share": 0.5, "weapon_slot": "off_hand" } }),
+    )
+    .unwrap();
+    assert_eq!(named, Skill::new().with_weapon_share(0.5, "off_hand"));
+    assert_eq!(
+        serde_json::from_value::<Skill>(serde_json::to_value(&named).unwrap()).unwrap(),
+        named
+    );
+    for (bases, why) in [
+        (
+            json!({ "weapon_slot": "off_hand" }),
+            "needs a `weapon_share`",
+        ),
+        (json!({ "weapon_share": 0 }), "> 0"),
+        (
+            json!({ "weapon_share": 1, "weapon_slot": "Off" }),
+            "slot name",
+        ),
+    ] {
+        let error = serde_json::from_value::<Skill>(json!({ "bases": bases }))
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains(why), "{error}");
+    }
+}

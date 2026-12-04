@@ -969,7 +969,8 @@ fn generic_text(kind: &BuiltKind) -> String {
 
 /// A weapon block: its damage parts, each a declared damage type's range,
 /// its use time and its crit chance. A base's block is what its local
-/// lines fold into when an item is built; no attack reads it yet (8.7).
+/// lines fold into when an item is built; an attack whose skill has a
+/// `weapon_share` reads the block its holder wears in the share's slot.
 ///
 /// Data form: `{ "damage": { "damage.fire": [4, 8] }, "use_time": 0.8,
 /// "crit_chance": 0.07 }`.

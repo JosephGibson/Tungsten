@@ -30,6 +30,7 @@ use crate::foundation::stats::{
 use crate::foundation::tags::{TRACK_DOT, TRACK_HIT, TagFilter, Tags, covers, valid_tag};
 use crate::foundation::{optional_non_negative, optional_positive};
 use crate::intent::ability::{Abilities, Ability};
+use crate::items::inventory::{item_source, worn_block};
 
 /// The lowest and the highest skill level.
 const LEVELS: (f32, f32) = (1.0, 40.0);
@@ -673,6 +674,19 @@ pub struct Skill {
     /// Sorted by base.
     levels: Vec<(String, DataRef<Curve>)>,
     lines: Vec<SkillLine>,
+    /// The worn weapon block it reads, boxed, as few skills read one (redo
+    /// 8.7's second plan).
+    weapon: Option<Box<WeaponShare>>,
+}
+
+/// The slot a weapon share reads when its data names none.
+const MAIN_HAND: &str = "main_hand";
+
+/// An attack's share of the weapon block its holder wears in `slot`.
+#[derive(Debug, Clone, PartialEq)]
+struct WeaponShare {
+    share: f32,
+    slot: String,
 }
 
 impl Skill {
@@ -816,6 +830,36 @@ impl Skill {
         self
     }
 
+    /// The skill, an attack reading the weapon block its holder wears in
+    /// slot `slot` (§4.2 of the ARPG design): the block's parts, after its
+    /// item's local lines, `share` times over, join its own by type; the
+    /// block's use time and crit chance replace its own and their curves,
+    /// its own wind-up share, which needs its own use time, splitting the
+    /// block's; its base's tags join the context. With no block worn there,
+    /// it reads its own bases.
+    ///
+    /// # Panics
+    ///
+    /// When `share` is not finite and above 0, or `slot` is not a name
+    /// (`[a-z][a-z0-9_]*`).
+    #[must_use]
+    #[track_caller]
+    pub fn with_weapon_share(mut self, share: f32, slot: &str) -> Self {
+        assert!(
+            share.is_finite() && share > 0.0,
+            "Skill::with_weapon_share: share must be finite and > 0 (got {share})"
+        );
+        assert!(
+            valid_stat(slot),
+            "Skill::with_weapon_share: `{slot}` is not a slot name (`[a-z][a-z0-9_]*`)"
+        );
+        self.weapon = Some(Box::new(WeaponShare {
+            share,
+            slot: slot.to_owned(),
+        }));
+        self
+    }
+
     /// Its damage bases, by type.
     pub fn damage(&self) -> impl Iterator<Item = (&str, [f32; 2])> {
         self.damage
@@ -857,6 +901,19 @@ impl Skill {
     #[must_use]
     pub fn lines(&self) -> &[SkillLine] {
         &self.lines
+    }
+
+    /// The share of a worn weapon block's parts it adds to its own, when
+    /// it reads one.
+    #[must_use]
+    pub fn weapon_share(&self) -> Option<f32> {
+        self.weapon.as_ref().map(|weapon| weapon.share)
+    }
+
+    /// The worn slot whose weapon block it reads, when it reads one.
+    #[must_use]
+    pub fn weapon_slot(&self) -> Option<&str> {
+        self.weapon.as_ref().map(|weapon| weapon.slot.as_str())
     }
 
     /// The load's check: its damage types, curves and lines' tags.
@@ -910,6 +967,14 @@ pub(crate) struct BasesDef {
         skip_serializing_if = "Option::is_none"
     )]
     windup: Option<f32>,
+    #[serde(
+        default,
+        deserialize_with = "optional_positive",
+        skip_serializing_if = "Option::is_none"
+    )]
+    weapon_share: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    weapon_slot: Option<String>,
 }
 
 /// An optional number in `[0, 1]`, for `deserialize_with`.
@@ -975,6 +1040,26 @@ impl TryFrom<SkillDef> for Skill {
             }
             (None, None) => {}
         }
+        match (def.bases.weapon_share, def.bases.weapon_slot) {
+            (Some(share), slot) => {
+                if !(share.is_finite() && share > 0.0) {
+                    return Err(format!(
+                        "bases.weapon_share: must be finite and > 0 (got {share})"
+                    ));
+                }
+                let slot = slot.unwrap_or_else(|| MAIN_HAND.to_owned());
+                if !valid_stat(&slot) {
+                    return Err(format!(
+                        "bases.weapon_slot: `{slot}` is not a slot name (`[a-z][a-z0-9_]*`)"
+                    ));
+                }
+                skill.weapon = Some(Box::new(WeaponShare { share, slot }));
+            }
+            (None, Some(_)) => {
+                return Err("bases.weapon_slot: a slot needs a `weapon_share`".to_owned());
+            }
+            (None, None) => {}
+        }
         skill.crit_chance = def.bases.crit_chance;
         skill.cost = def.bases.cost;
         skill.cooldown = def.bases.cooldown;
@@ -1001,6 +1086,10 @@ impl From<Skill> for SkillDef {
                 windup: skill
                     .use_time
                     .and((skill.windup > 0.0).then_some(skill.windup)),
+                weapon_share: skill.weapon.as_ref().map(|weapon| weapon.share),
+                weapon_slot: skill
+                    .weapon
+                    .and_then(|weapon| (weapon.slot != MAIN_HAND).then_some(weapon.slot)),
             },
             levels: skill.levels.into_iter().collect(),
             lines: skill.lines,
@@ -1555,6 +1644,25 @@ pub(crate) fn describe_skills(
                 )
                 .default("null"),
             )
+            .field(
+                FieldDescription::new(
+                    "weapon_share",
+                    FieldType::F32 {
+                        min: Bound::Exclusive(0.0),
+                        max: Bound::Open,
+                    },
+                    "an attack's share of the weapon block its holder wears in `weapon_slot`: the block's parts, after its item's local lines, times the share join the skill's own by type, its use time and crit chance replace the skill's and their curves, the skill's `windup` splitting the block's time, and its base's tags join the context; with no block worn there, the skill's own; null reads no weapon",
+                )
+                .default("null"),
+            )
+            .field(
+                FieldDescription::new(
+                    "weapon_slot",
+                    FieldType::Text,
+                    "the worn slot whose block `weapon_share` reads; null is `main_hand`, and it needs `weapon_share`",
+                )
+                .default("null"),
+            )
             .sample("{}")
             .roundtrip(round_trip::<BasesDef>),
         ComponentDescription::new(
@@ -2076,6 +2184,11 @@ fn resolve_with(
     // holds the ring, an explain's always.
     let recording = explain.is_some() || matches!(mode, Recording::Explain { .. });
     let own_tags = ability.tags();
+    // The weapon block an attack's share reads, worn in its slot (redo
+    // 8.7's second plan); else none, and the skill's own bases.
+    let worn = skill.weapon.as_deref().and_then(|weapon| {
+        worn_block(world, holder, &weapon.slot).map(|worn| (f64::from(weapon.share), worn))
+    });
 
     // The links, in order, by the use's rule.
     let mut applied: Vec<(&str, &Support)> = Vec::new();
@@ -2100,14 +2213,21 @@ fn resolve_with(
     );
     // An applied support's added tags join the context its lines and the
     // rest read, at the use and at the hit; never another support's filter.
-    let context: Cow<'_, [String]> = if applied
-        .iter()
-        .any(|(_, support)| !support.adds_tags().is_empty())
+    // A worn block's base's tags join it after them, so they never unlock
+    // a support either.
+    let context: Cow<'_, [String]> = if worn.is_some()
+        || applied
+            .iter()
+            .any(|(_, support)| !support.adds_tags().is_empty())
     {
         let mut names = own_tags.to_vec();
-        for tag in applied.iter().flat_map(|(_, support)| support.adds_tags()) {
-            if !names.contains(tag) {
-                names.push(tag.clone());
+        let added = applied
+            .iter()
+            .flat_map(|(_, support)| support.adds_tags().iter().map(String::as_str))
+            .chain(worn.iter().flat_map(|(_, worn)| worn.base.tags()));
+        for tag in added {
+            if !names.iter().any(|name| name == tag) {
+                names.push(tag.to_owned());
             }
         }
         Cow::Owned(names)
@@ -2194,7 +2314,12 @@ fn resolve_with(
         }
         sums
     };
-    let crit_base = curve_at("crit_chance").or(skill.crit_chance).unwrap_or(0.0)
+    // A worn block's crit chance replaces the skill's own and its curve.
+    let own_crit = match &worn {
+        Some((_, worn)) => worn.block.crit_chance(),
+        None => curve_at("crit_chance").or(skill.crit_chance).unwrap_or(0.0),
+    };
+    let crit_base = own_crit
         + stats
             .and_then(|s| s.base(Stats::CRIT_CHANCE))
             .unwrap_or(0.0);
@@ -2223,12 +2348,15 @@ fn resolve_with(
     let counts = COUNT_STATS.map(|(stat, ..)| Partial::of(&sums_of(stat, 0.0)));
     let speed = Partial::of(&sums_of(Stats::PROJECTILE_SPEED, 0.0));
     let area = sums_of(Stats::AREA, 1.0).value(AREA_BOUNDS[0], AREA_BOUNDS[1]);
-    // A timed use's lengths: its use time over its use speed, split at its
-    // wind-up's share.
-    let use_speed = skill
-        .use_time
-        .map(|_| sums_of(USE_SPEED, 1.0).value(USE_SPEED_BOUNDS[0], USE_SPEED_BOUNDS[1]));
-    let (windup, recovery) = match (skill.use_time, use_speed) {
+    // A timed use's lengths: its use time, a worn block's in place of its
+    // own, over its use speed, split at its wind-up's share.
+    let use_time = worn
+        .as_ref()
+        .map(|(_, worn)| worn.block.use_time())
+        .or(skill.use_time);
+    let use_speed =
+        use_time.map(|_| sums_of(USE_SPEED, 1.0).value(USE_SPEED_BOUNDS[0], USE_SPEED_BOUNDS[1]));
+    let (windup, recovery) = match (use_time, use_speed) {
         (Some(seconds), Some(speed)) => (
             seconds * skill.windup / speed,
             seconds * (1.0 - skill.windup) / speed,
@@ -2275,6 +2403,29 @@ fn resolve_with(
             (min, max) = (min * k, max * k);
         }
         ranges.push(Working::base(kind, [min, max], None, recording));
+    }
+    // A worn block's parts, after its item's local lines, `share` times
+    // over, merged by type with the skill's own under the item's source;
+    // the damage curve scales the skill's own alone.
+    if let Some((share, worn)) = &worn {
+        let source = item_source(worn.uid);
+        for (kind, [min, max]) in worn.block.damage() {
+            let range = [f64::from(min) * share, f64::from(max) * share];
+            match ranges.iter_mut().find(|part| part.kind == kind) {
+                Some(part) => {
+                    part.range[0] += range[0];
+                    part.range[1] += range[1];
+                    if recording {
+                        part.origins.push(PartOrigin::new(
+                            kind,
+                            range.map(|v| v as f32),
+                            Some(&source),
+                        ));
+                    }
+                }
+                None => ranges.push(Working::base(kind, range, Some(&source), recording)),
+            }
+        }
     }
     for &(source, line) in &local {
         if let Some((kind, [min, max])) = line.as_added()

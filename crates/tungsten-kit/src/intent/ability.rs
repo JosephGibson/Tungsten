@@ -50,6 +50,7 @@ use crate::intent::volley::{
 use crate::intent::weapon::{
     HOLD_SLACK, Pending, WEAPON, Weapon, WeaponDef, WeaponState, describe_weapon, run_burst,
 };
+use crate::items::inventory::worn_block;
 use crate::lifecycle::cap::{Tally, admit, refuses};
 use crate::lifecycle::ended::Despawning;
 use crate::lifecycle::hit_stop::Stopped;
@@ -3962,14 +3963,21 @@ fn try_use(world: &mut World, entity: Entity, name: &str, scratch: &mut Scratch)
         return Used::NoAbility;
     };
     // A burst in flight holds the entry as its cooldown does; a timed use
-    // holds every entry, and waits for another entry's burst (redo 8.7).
-    let timed = ability
-        .skill()
-        .is_some_and(|skill| skill.use_time().is_some());
+    // holds every entry, and waits for another entry's burst (redo 8.7): a
+    // use timed by its own use time, or by the weapon block its share reads
+    // (redo 8.7's second plan).
+    let timed = || {
+        ability.skill().is_some_and(|skill| {
+            skill.use_time().is_some()
+                || skill
+                    .weapon_slot()
+                    .is_some_and(|slot| worn_block(world, entity, slot).is_some())
+        })
+    };
     if cooldown_left > 0.0
         || bursting
         || abilities.busy()
-        || (timed && abilities.bursting_besides(name))
+        || (abilities.bursting_besides(name) && timed())
     {
         return Used::NotReady;
     }

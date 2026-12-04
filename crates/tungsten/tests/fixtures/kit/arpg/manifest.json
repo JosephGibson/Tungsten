@@ -59,6 +59,9 @@
     },
     "fenwalker": {
       "path": "prefabs/fenwalker.json"
+    },
+    "lasher": {
+      "path": "prefabs/lasher.json"
     }
   },
   "data": {
@@ -95,6 +98,9 @@
       },
       "maul": {
         "path": "data/abilities/maul.json"
+      },
+      "lash": {
+        "path": "data/abilities/lash.json"
       }
     },
     "item_bases": {

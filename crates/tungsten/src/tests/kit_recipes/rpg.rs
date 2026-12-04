@@ -3526,3 +3526,81 @@ fn a_hoarder_rolls_its_rarity() {
     }
     assert_eq!(forms[0], forms[1], "one stream, one roll at each dt");
 }
+
+// Redo 8.7's second plan, Step 7: the main-hand attack.
+
+/// §4.2's main-hand attack in a second genre: the sellsword's thrust, a
+/// bare share of 1.0, takes the worn briar blade's thorn 4–8 and its 0.05
+/// crit chance, and its 1.1 s use time holds the sellsword; with the blade
+/// in the bag, it has no part and fires untimed.
+#[test]
+fn the_sellsword_thrusts_with_the_blade() {
+    use crate::kit::{Used, use_ability};
+
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let sellsword = spawn(&mut harness, "sellsword", [0.0, 0.0]);
+        harness.step(1);
+        harness.world_mut().insert_resource(KitExplain::new());
+        move_item(
+            harness.world_mut(),
+            sellsword,
+            ItemPlace::Cell(0),
+            ItemPlace::worn("main_hand"),
+        )
+        .unwrap();
+        let thrust = |harness: &mut Harness| {
+            assert_eq!(
+                use_ability(harness.world_mut(), sellsword, "thrust"),
+                Used::Used,
+                "dt {dt}"
+            );
+            let sheet = harness
+                .world()
+                .resource::<KitExplain>()
+                .last_sheet()
+                .unwrap();
+            let parts: Vec<(String, [f32; 2])> = sheet
+                .parts
+                .iter()
+                .map(|part| (part.kind.clone(), part.range))
+                .collect();
+            let crit = sheet
+                .stats
+                .iter()
+                .find(|stat| stat.stat == "crit_chance")
+                .unwrap()
+                .value;
+            (parts, crit)
+        };
+        let busy = |harness: &Harness| harness.world().get::<Abilities>(sellsword).unwrap().busy();
+        let (parts, crit) = thrust(&mut harness);
+        println!("dt {dt}: with the blade {parts:?}, crit {crit}");
+        assert_eq!(parts, [("thorn".to_owned(), [4.0, 8.0])], "dt {dt}");
+        assert!((crit - 0.05).abs() < 1e-3, "dt {dt}: {crit}");
+        let mut free = None;
+        for frame in 1..=frames_for(1.5, dt) {
+            harness.step(1);
+            if free.is_none() && !busy(&harness) {
+                free = Some(frame as f32 * dt);
+            }
+        }
+        let free = free.unwrap_or_else(|| panic!("dt {dt}: the thrust never ends"));
+        println!("dt {dt}: the thrust frees at {free}");
+        assert!(
+            (-1e-4..dt + 1e-4).contains(&(free - 1.1)),
+            "dt {dt}: the blade's use time, free at {free}"
+        );
+        move_item(
+            harness.world_mut(),
+            sellsword,
+            ItemPlace::worn("main_hand"),
+            ItemPlace::Cell(0),
+        )
+        .unwrap();
+        let (parts, crit) = thrust(&mut harness);
+        assert!(parts.is_empty(), "dt {dt}: {parts:?}");
+        assert!(crit.abs() < 1e-6, "dt {dt}: {crit}");
+        assert!(!busy(&harness), "dt {dt}: untimed without the blade");
+    }
+}

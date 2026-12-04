@@ -2162,3 +2162,132 @@ fn the_fen_brute_mauls_for_50_20_from_data() {
         }
     }
 }
+
+// Redo 8.7's second plan, Step 7: the main-hand attack.
+
+/// A strike as the lasher's last sheet records it: its parts' types and
+/// ranges, each part's origins' sources, its crit chance, whether the
+/// lasher's `item.wand` damage line applied, and the seconds until its user
+/// is free again.
+type Strike = (Vec<(String, [f32; 2])>, Vec<Option<String>>, f32, bool, f32);
+
+/// Uses the lasher's lash and reads it, stepping until 1.5 s have passed.
+fn strike(harness: &mut Harness, lasher: Entity, dt: f32) -> Strike {
+    use crate::kit::{Abilities, KitExplain, LineOutcome, Used, use_ability};
+
+    assert_eq!(
+        use_ability(harness.world_mut(), lasher, "lash"),
+        Used::Used,
+        "dt {dt}"
+    );
+    let sheet = harness
+        .world()
+        .resource::<KitExplain>()
+        .last_sheet()
+        .unwrap();
+    assert_eq!(sheet.ability, "lash", "dt {dt}");
+    let parts = sheet
+        .parts
+        .iter()
+        .map(|part| (part.kind.clone(), part.range))
+        .collect();
+    let origins = sheet
+        .parts
+        .iter()
+        .flat_map(|part| part.origins.iter().map(|origin| origin.added.clone()))
+        .collect();
+    let crit = sheet
+        .stats
+        .iter()
+        .find(|stat| stat.stat == "crit_chance")
+        .unwrap()
+        .value;
+    let applied = sheet.parts[0]
+        .lines
+        .iter()
+        .find(|line| line.modifier == Modifier::Pct(0.1))
+        .unwrap_or_else(|| panic!("dt {dt}: the item.wand line is on the part's record"))
+        .outcome
+        == LineOutcome::Applied;
+    let mut free = None;
+    for frame in 1..=frames_for(1.5, dt) {
+        harness.step(1);
+        let busy = harness.world().get::<Abilities>(lasher).unwrap().busy();
+        if free.is_none() && !busy {
+            free = Some(frame as f32 * dt);
+        }
+    }
+    let free = free.unwrap_or_else(|| panic!("dt {dt}: the lash never ends"));
+    (parts, origins, crit, applied, free)
+}
+
+/// §4.2's main-hand attack from data: the lasher's lash, a share of 1.2,
+/// takes the worn ashwood wand's fire 3–7 × 1.2 beside its own 1–2, one
+/// part of 4.6–10.4 whose record names the wand's source, the wand's 0.8 s
+/// use time and 0.07 crit chance, and its `item.wand` damage line applies;
+/// with the wand back in the bag, its own fire 1–2, 1 s and 0.05, and the
+/// line skipped.
+#[test]
+fn the_lasher_strikes_with_the_wand() {
+    use crate::kit::KitExplain;
+
+    let near = |range: [f32; 2], want: [f32; 2]| {
+        (range[0] - want[0]).abs() < 1e-3 && (range[1] - want[1]).abs() < 1e-3
+    };
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let lasher = spawn(&mut harness, "lasher", [0.0, 0.0]);
+        harness.step(1);
+        harness.world_mut().insert_resource(KitExplain::new());
+        move_item(
+            harness.world_mut(),
+            lasher,
+            ItemPlace::Cell(0),
+            ItemPlace::worn("main_hand"),
+        )
+        .unwrap();
+        let uid = harness
+            .world()
+            .get::<Inventory>(lasher)
+            .unwrap()
+            .worn("main_hand")
+            .unwrap()
+            .uid();
+        let (parts, origins, crit, applied, free) = strike(&mut harness, lasher, dt);
+        println!(
+            "dt {dt}: with the wand {parts:?}, {origins:?}, crit {crit}, line {applied}, free at {free}"
+        );
+        assert_eq!(parts.len(), 1, "dt {dt}: one fire part");
+        assert_eq!(parts[0].0, "elemental.fire", "dt {dt}");
+        assert!(near(parts[0].1, [4.6, 10.4]), "dt {dt}: {parts:?}");
+        assert_eq!(
+            origins,
+            [None, Some(format!("item:{uid}"))],
+            "dt {dt}: lash's own, then the wand's"
+        );
+        assert!((crit - 0.07).abs() < 1e-3, "dt {dt}: {crit}");
+        assert!(applied, "dt {dt}: the item.wand line applies");
+        assert!(
+            (-1e-4..dt + 1e-4).contains(&(free - 0.8)),
+            "dt {dt}: the wand's use time, free at {free}"
+        );
+        move_item(
+            harness.world_mut(),
+            lasher,
+            ItemPlace::worn("main_hand"),
+            ItemPlace::Cell(0),
+        )
+        .unwrap();
+        let (parts, origins, crit, applied, free) = strike(&mut harness, lasher, dt);
+        println!("dt {dt}: without {parts:?}, crit {crit}, line {applied}, free at {free}");
+        assert_eq!(parts.len(), 1, "dt {dt}");
+        assert!(near(parts[0].1, [1.0, 2.0]), "dt {dt}: {parts:?}");
+        assert_eq!(origins, [None], "dt {dt}");
+        assert!((crit - 0.05).abs() < 1e-3, "dt {dt}: {crit}");
+        assert!(!applied, "dt {dt}: the item.wand line is skipped");
+        assert!(
+            (-1e-4..dt + 1e-4).contains(&(free - 1.0)),
+            "dt {dt}: lash's own use time, free at {free}"
+        );
+    }
+}

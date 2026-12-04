@@ -254,6 +254,9 @@
     },
     "veteran": {
       "path": "prefabs/veteran.json"
+    },
+    "sellsword": {
+      "path": "prefabs/sellsword.json"
     }
   },
   "data": {
@@ -336,6 +339,9 @@
       },
       "salt": {
         "path": "data/abilities/salt.json"
+      },
+      "thrust": {
+        "path": "data/abilities/thrust.json"
       }
     },
     "effects": {
@@ -399,6 +405,9 @@
       },
       "ration": {
         "path": "data/item_bases/ration.json"
+      },
+      "briar_blade": {
+        "path": "data/item_bases/briar_blade.json"
       }
     },
     "affixes": {

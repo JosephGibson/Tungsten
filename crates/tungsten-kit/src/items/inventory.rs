@@ -24,7 +24,7 @@ use crate::foundation::inspect::register_rows;
 use crate::foundation::stats::valid_stat;
 use crate::foundation::trace::{TraceKind, trace};
 use crate::intent::ability::Abilities;
-use crate::items::base::{BuiltKind, ItemBase, MAX_STACK};
+use crate::items::base::{BuiltKind, ItemBase, MAX_STACK, WeaponBlock};
 use crate::items::item::{Item, built, check_item, fresh, stamp};
 use crate::motion::drive::centre_of;
 use crate::react::cues::{Target, run_list_at};
@@ -351,6 +351,34 @@ pub fn count_of(world: &World, holder: Entity, base: &str) -> u32 {
 /// Base `id`'s entry.
 fn base_of<'w>(world: &'w World, id: &str) -> Option<&'w ItemBase> {
     world.get_resource::<DataRegistry>()?.get::<ItemBase>(id)
+}
+
+/// A weapon block a holder wears: the block after its item's local lines,
+/// the item's uid and its base (redo 8.7's second plan).
+pub(crate) struct WornBlock<'w> {
+    pub(crate) block: WeaponBlock,
+    pub(crate) uid: u32,
+    pub(crate) base: &'w ItemBase,
+}
+
+/// The weapon block `holder` wears in its slot `slot`, as an attack's
+/// sheet reads it and its use's timed guard asks after it: none for a
+/// holder without that slot or with it empty, or for an item whose base
+/// the data lacks or has no block.
+pub(crate) fn worn_block<'w>(
+    world: &'w World,
+    holder: Entity,
+    slot: &str,
+) -> Option<WornBlock<'w>> {
+    let item = world.get::<Inventory>(holder)?.worn(slot)?;
+    let base = base_of(world, item.base())?;
+    base.weapon()?;
+    let block = built(world, item)?.block()?.clone();
+    Some(WornBlock {
+        block,
+        uid: item.uid(),
+        base,
+    })
 }
 
 /// Gives `holder` `count` of base `base` at once: onto its bag's stacks of
