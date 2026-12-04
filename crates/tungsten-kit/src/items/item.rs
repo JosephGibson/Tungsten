@@ -142,7 +142,7 @@ impl RolledAffix {
 /// its rolled values in place of affixes, which it never holds:
 ///
 /// ```json
-/// { "uid": 9140, "base": "iron_band", "unique": "cinderwake_band", "level": 51, "rarity": "unique",
+/// { "uid": 9140, "base": "iron_band", "unique": "ashen_circlet", "level": 51, "rarity": "unique",
 ///   "seed": "0x51", "values": [18] }
 /// ```
 ///

@@ -223,7 +223,7 @@ fn check_entry(entry: &MonsterRarityEntry, world: &World) -> Result<(), MissingA
 ///   first step;
 /// - `{ "rarity": "rare" }` rolls its affixes alone;
 /// - a form with a `seed` is whole and rolls nothing:
-///   `{ "rarity": "rare", "seed": "0x2a", "affixes": [{ "id": "frenzied", "tier": 1, "values": [30] }] }`.
+///   `{ "rarity": "rare", "seed": "0x2a", "affixes": [{ "id": "swift", "tier": 1, "values": [30] }] }`.
 ///
 /// A roll, in the tick phase before [`STATS_APPLY`] in entity order, takes
 /// two draws from the World's [`KitRng`] for its seed, as an item's does,
@@ -247,7 +247,7 @@ fn check_entry(entry: &MonsterRarityEntry, world: &World) -> Result<(), MissingA
 /// assert!(!MonsterRarity::new().is_rolled());
 /// let rare = MonsterRarity::of("rare")
 ///     .with_seed(42)
-///     .with_affix(RolledAffix::new("frenzied", 1, [30.0]));
+///     .with_affix(RolledAffix::new("swift", 1, [30.0]));
 /// assert!(rare.is_rolled());
 /// let data = serde_json::to_value(&rare).unwrap();
 /// assert_eq!(data["seed"], serde_json::json!("0x2a"));

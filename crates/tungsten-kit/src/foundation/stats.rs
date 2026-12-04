@@ -414,7 +414,7 @@ impl Kept {
 /// { "mul": 0.5 }, "with": { "all": ["hit.blast"] } }] }`, its lines the
 /// entity's own under the source `base`; the load checks each name is
 /// well-known or declared, each base lies in its bounds and each line's
-/// tags are declared. A stat as `{ "curve": "monster_life" }`, with
+/// tags are declared. A stat as `{ "curve": "beast_life" }`, with
 /// `lines` or without, takes its base from a `curves` entry or a curve in
 /// place at its holder's [`Level`], 1 without one: read at level 1 at the
 /// spawn, then by [`STATS_APPLY`] whenever the level differs from the one
@@ -2742,7 +2742,7 @@ struct StatEntryDef {
 }
 
 /// One stat as a scene writes it: its base, `{ "base": 1, "lines": [..] }`
-/// or `{ "curve": "monster_life", "lines": [..] }`.
+/// or `{ "curve": "beast_life", "lines": [..] }`.
 struct StatEntryRead {
     base: EntryBase<DataRef<Curve>>,
     lines: Vec<PerLine>,

@@ -58,7 +58,7 @@ pub struct HandlerCall {
     /// The handler's name.
     pub name: String,
     /// Its data's other fields: `{ "seconds": 1, "radius": 32 }` for
-    /// `{ "name": "burning_wake", "seconds": 1, "radius": 32 }`.
+    /// `{ "name": "scorch_trail", "seconds": 1, "radius": 32 }`.
     pub params: Map<String, Value>,
     /// The wearer, or the user.
     pub holder: Entity,
@@ -74,17 +74,17 @@ pub struct HandlerCall {
 /// A handler as a unique's or a support's `handler` names it: its name and
 /// its other fields, the parameters each of its calls carries.
 ///
-/// Data form: `{ "name": "burning_wake", "seconds": 1, "radius": 32 }`.
+/// Data form: `{ "name": "scorch_trail", "seconds": 1, "radius": 32 }`.
 ///
 /// # Examples
 ///
 /// ```
 /// use tungsten_kit::build::HandlerRef;
 ///
-/// let wake: HandlerRef =
-///     serde_json::from_str(r#"{ "name": "burning_wake", "seconds": 1, "radius": 32 }"#).unwrap();
-/// assert_eq!(wake.name(), "burning_wake");
-/// assert_eq!(wake, HandlerRef::new("burning_wake").with_param("seconds", 1).with_param("radius", 32));
+/// let trail: HandlerRef =
+///     serde_json::from_str(r#"{ "name": "scorch_trail", "seconds": 1, "radius": 32 }"#).unwrap();
+/// assert_eq!(trail.name(), "scorch_trail");
+/// assert_eq!(trail, HandlerRef::new("scorch_trail").with_param("seconds", 1).with_param("radius", 32));
 /// ```
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(try_from = "HandlerFields", into = "HandlerFields")]
@@ -254,12 +254,12 @@ impl Handlers {
 /// use tungsten_kit::build::{HandlerCall, Hook, add_handler};
 ///
 /// // Each chained strike leaves a mark where it landed.
-/// fn burning_wake(world: &mut World, call: &HandlerCall) {
+/// fn scorch_trail(world: &mut World, call: &HandlerCall) {
 ///     world.spawn_with((Transform::from_position(call.at),));
 /// }
 ///
 /// let mut world = World::new();
-/// add_handler(&mut world, "burning_wake", Hook::Chain, burning_wake);
+/// add_handler(&mut world, "scorch_trail", Hook::Chain, scorch_trail);
 /// ```
 #[track_caller]
 pub fn add_handler(world: &mut World, name: impl Into<String>, hook: Hook, handler: Handler) {

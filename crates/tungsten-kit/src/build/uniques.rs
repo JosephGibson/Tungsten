@@ -34,9 +34,9 @@ const MAX_NAME: usize = 64;
 /// Data form, §2.5's:
 ///
 /// ```json
-/// { "base": "iron_band", "name": "Cinderwake Band", "level": 30, "weight": 10, "values": [[15, 20]],
+/// { "base": "iron_band", "name": "Ashen Circlet", "level": 30, "weight": 10, "values": [[15, 20]],
 ///   "lines": [{ "resist": "elemental.cold", "modifier": { "add": 0.1 } }],
-///   "handler": { "name": "burning_wake", "seconds": 1, "radius": 32 } }
+///   "handler": { "name": "scorch_trail", "seconds": 1, "radius": 32 } }
 /// ```
 ///
 /// The parse holds the name to 1 to 64 bytes, the level to 1 to 100, the
