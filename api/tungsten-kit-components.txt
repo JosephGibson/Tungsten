@@ -1250,13 +1250,15 @@ shape interaction_output: One thing a rule, a status's end or a band's entry doe
   field delta: shape delta_output — an amount added at once to a dynamic stat the receiver simulates (redo 8.9)
   field cue: shape cue_output — a `world_cues` entry played at the receiver's point; a sim list's plays sounds, shakes, bursts and labels alone, and a skip none (redo 8.9)
   sample: { "remove": "burning" }
-shape item: An item instance: its base, level, rarity, seed, rolled affixes, name and count.
+shape item: An item instance: its base, level, rarity, seed, rolled affixes or unique, name and count.
   field uid: u32 = 0 — its uid, 0 until a bag first takes it
   field base: text — its `item_bases` ID; the load checks it
   field level: u32 (>= 1, <= 100) = 1 — its item level, at or above each affix tier's
   field rarity: text = "normal" — its rarity's name, which the theme's `rarity.<name>` text style shows
   field seed: text = "0x0" — a hex u64 kept for 8.7's reroll
-  field affixes: list of shape rolled_affix = [] — at most 12, no group twice; the load checks each against its affix
+  field affixes: list of shape rolled_affix = [] — at most 12, no group twice, none on a unique; the load checks each against its affix
+  field unique: text = null — a unique's `uniques` ID, written with its `values` and no `affixes`; the load checks it, its base and its level against the item's
+  field values: list of f32 = null — a unique's rolled values, one a range of the unique, each inside it on its step; written with `unique` alone
   field name: list of text = [] — at most 4 words shown in place of its base's name
   field count: u32 (>= 1, <= 9999) = 1 — how many it stands for, within its base's stack
   field made: u32 = 0 — the world minute plus one it was made, 0 for never; a spoiling base's item is stamped at its first uid or landing
@@ -1922,6 +1924,15 @@ shape travel_action: A travel between rooms, which the umbrella's areas driver c
   field to: text — `<room>.<place>`, each `[a-z][a-z0-9_]*`; the room and the place are the driver's to find
   field who: one of self | other = "other" — the subject or the other entity, global or unsaved
   sample: { "to": "cellar.stairs" }
+shape unique: A `uniques` entry, its ID the name an item's `unique` holds: its base, name, level, weight, value ranges and step, and its lines.
+  field base: text — its `item_bases` ID, the base of every item of it; the load checks it
+  field name: text — the name its items show; 1 to 64 bytes with no space at its ends
+  field level: u32 (>= 1, <= 100) — the least item level that rolls it
+  field weight: f32 (>= 0) — its weight among its base's uniques at a unique rarity's roll; 0: never drawn
+  field values: list of [min, max] = [] — at most 4 ranges, min <= max, one rolled value each, as an affix tier's
+  field step: f32 (> 0) = 1.0 — a rolled value lands on a range's least plus whole steps
+  field lines: list of shape item_line = [] — at most 8 lines, each rolled value one of its ranges, a `local` line only on a base with a weapon block; the load checks their names
+  sample: { "base": "iron_band", "name": "Cinderwake Band", "level": 30, "weight": 10, "values": [[15, 20]] }
 shape volley_payload: A pattern of rounds a run of a use spawns, each with its centre on the user's centre plus the offset along its own direction: evenly across the arc about the direction, or ringed at 360; turned each run by the spin, or centred at a fixed world angle; each turned by a draw within the spread; each taking its cap's leave and carrying the use's delivery. A skill's sheet sets the count from `projectile_count` (1 to 32), every round's pierce from `pierce` (0 to 16), its chain from `chain` (0 to 16) and its fork from `fork` (0 to 3), each from the volley's value with its lines, floored. A skill's rounds, or a chaining or forking volley's, fly as a family that strikes a target once, at most 64 alive: past each strike a round passes while it has pierce, else forks while it has forks, else chains while it has chains and a target in range, else ends.
   field prefab: prefab ID — the manifest prefab of each round; the load checks the ID, a `linear_motion` on it with a speed and a `projectile` with a pierce
   field speed: f32 (>= 0) = 0.0 — world pixels per second along each round's direction, as its `linear_motion`'s velocity, its acceleration kept; 0 leaves the prefab's own
@@ -2035,5 +2046,6 @@ kind stats: An object of `stat_bounds` by stat name: each declares a game stat, 
 kind storytellers: A `storytellers` entry: events paced by points that grow with the game's wealth and the days in on phases, one drawn at a check (redo 8.9's second part).
 kind supports: A `support`: lines a skill takes while its holder's entry links it, by its own tags and group.
 kind tags: A JSON array of tag names; each declares itself and its dotted ancestors.
+kind uniques: A `unique`: a unique item's base, name, level and weight at a roll, its value ranges and its lines.
 kind weather: A `weather` entry: a period and states a season's periods draw from (redo 8.9).
 kind world_cues: A list of `cue_action` a game plays by name at a point, with no subject: `prefab`, `roll`, `burst`, `sound`, `shake`, a `label` with a font, and a `counter` or `flag` with `target: game`.

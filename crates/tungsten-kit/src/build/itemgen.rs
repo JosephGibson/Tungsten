@@ -1,5 +1,6 @@
-//! Item generation (redo 8.7's second plan, PA-19): the plugin that
-//! registers the `rarities` kind, and the roll, from §7 of the ARPG design.
+//! Item generation (redo 8.7's second plan, PA-19, PA-20): the plugin
+//! that registers the `rarities` and `uniques` kinds, and the roll, from
+//! §7 of the ARPG design.
 
 use std::collections::BTreeSet;
 
@@ -7,6 +8,7 @@ use tungsten_core::{DataRegistry, Entity, Plugin, Schedule, World};
 
 use crate::KitRng;
 use crate::build::rarities::{Rarity, register_rarities};
+use crate::build::uniques::{Unique, register_uniques};
 use crate::foundation::stats::{Stats, valid_stat};
 use crate::foundation::tags::{TagFilter, covers};
 use crate::items::affix::{Affix, AffixKind, AffixWeight, MAX_LEVEL};
@@ -19,7 +21,8 @@ const RARITY_STAT: &str = "rarity";
 
 /// Item generation's plugin, in [`BuildPlugins::set`](crate::build::BuildPlugins::set):
 /// it registers the `rarities` kind, whose entries an item's `rarity`
-/// names, and which [`roll_item`] draws from.
+/// names, and the `uniques` kind, whose entries an item's `unique` names,
+/// both of which [`roll_item`] draws from.
 ///
 /// # Examples
 ///
@@ -38,6 +41,7 @@ pub struct ItemGenPlugin;
 impl Plugin for ItemGenPlugin {
     fn build(&self, _schedule: &mut Schedule, world: &mut World) {
         register_rarities(world);
+        register_uniques(world);
     }
 }
 
@@ -115,8 +119,11 @@ impl ItemRoll {
 ///    level, whose weight is above 0 and whose tags pass the roll's filter;
 /// 2. the rarity, when the roll names none: by weight among the
 ///    `rarities` entries, in ID order, each weight but a plain rarity's
-///    times the finder's `rarity` stat (1 without one, never below 0); a
-///    unique rarity rolls its `fallback`;
+///    times the finder's `rarity` stat (1 without one, never below 0);
+///    a unique rarity draws by weight among the `uniques` entries of the
+///    base, in ID order, whose `level` is at most the item level, then one
+///    draw a value, and the item is that unique; with none, its rarity's
+///    `fallback` rolls on;
 /// 3. the affix count, by weight from the rarity's counts;
 /// 4. the affixes, one at a time until the count or until none is
 ///    eligible, each eligible tier weighed as its affix's weight for the
@@ -176,8 +183,30 @@ pub(crate) fn rolled(data: &DataRegistry, roll: &ItemRoll, seed: u64, factor: f6
                 .map(|(id, rarity, weight)| ((id, rarity), weight)),
         )?,
     };
-    // A unique rarity rolls a unique (Step 3); until then, its fallback.
+    if !valid_stat(rarity_id) {
+        return None;
+    }
+    // A unique rarity rolls one of the base's uniques; with none, its
+    // fallback rolls on.
     if rarity.is_unique() {
+        let drawn = pick(
+            &mut rng,
+            data.entries::<Unique>()
+                .filter(|(_, unique)| unique.base() == base_id && unique.level() <= level)
+                .map(|(id, unique)| ((id, unique), f64::from(unique.weight()))),
+        );
+        if let Some((id, unique)) = drawn {
+            let values: Vec<f32> = (0..unique.values().len())
+                .map(|i| unique.value_at(i, rng.unit()).unwrap_or_default())
+                .collect();
+            return Some(
+                Item::new(base_id)
+                    .with_level(level)
+                    .with_rarity(rarity_id)
+                    .with_seed(seed)
+                    .with_unique(id, values),
+            );
+        }
         rarity_id = rarity.fallback()?;
         rarity = data.get::<Rarity>(rarity_id)?;
     }

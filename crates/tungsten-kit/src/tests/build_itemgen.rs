@@ -417,3 +417,80 @@ fn a_rare_draws_a_word_from_each_list() {
     assert_eq!(unique.rarity(), "rare");
     assert_eq!(unique.name_words().count(), 2);
 }
+
+// Redo 8.7's second plan, Step 3: a unique rarity's draw (§2.5).
+
+#[test]
+fn a_unique_rarity_draws_its_bases_unique_or_falls_back() {
+    let mut world = pool_world();
+    let unique = |value: Value| serde_json::from_value::<Unique>(value).unwrap();
+    let data = world.resource_mut::<DataRegistry>();
+    data.insert(
+        "cinderwake_band",
+        unique(json!({ "base": "iron_band", "name": "Cinderwake Band", "level": 30, "weight": 10, "values": [[15, 20]] })),
+    );
+    data.insert(
+        "emberkeep",
+        unique(
+            json!({ "base": "iron_band", "name": "Emberkeep", "level": 60, "weight": 10,
+            "values": [[1, 3], [0.5, 1.5]], "step": 0.5 }),
+        ),
+    );
+    data.insert(
+        "ashen_spire",
+        unique(json!({ "base": "ashwood_wand", "name": "Ashen Spire", "level": 1, "weight": 0 })),
+    );
+    let band = |level: u32| {
+        ItemRoll::new(level)
+            .with_base("iron_band")
+            .with_rarity("unique")
+    };
+    // At 51 the band's one unique at or below its level is Cinderwake's,
+    // its value each of 15 to 20.
+    let mut values = BTreeSet::new();
+    for seed in 0..200 {
+        let item = seeded(&world, &band(51), seed);
+        let (id, rolled) = item.unique().unwrap();
+        assert_eq!(
+            (id, item.rarity(), item.level(), item.seed()),
+            ("cinderwake_band", "unique", 51, seed)
+        );
+        assert!(item.affixes().is_empty() && item.name_words().next().is_none());
+        assert!(rolled.len() == 1 && rolled[0].fract() == 0.0, "{rolled:?}");
+        values.insert(rolled[0] as u32);
+        check_item(&world, "item", &item).unwrap();
+    }
+    assert_eq!(values, (15..=20).collect());
+    // At 60 Emberkeep draws too, by weight, its values on its half steps.
+    let mut ids = BTreeSet::new();
+    for seed in 0..200 {
+        let item = seeded(&world, &band(60), seed);
+        ids.insert(item.unique().unwrap().0.to_owned());
+        check_item(&world, "item", &item).unwrap();
+    }
+    assert_eq!(
+        ids,
+        BTreeSet::from(["cinderwake_band".to_owned(), "emberkeep".to_owned()])
+    );
+    // Below 30 the band has none: the fallback rolls on from the count,
+    // spending no draw on the uniques, so the rare its seed rolls.
+    for seed in 0..50 {
+        let low = seeded(&world, &band(29), seed);
+        let rare = ItemRoll::new(29).with_base("iron_band").with_rarity("rare");
+        assert_eq!(low, seeded(&world, &rare, seed), "seed {seed}");
+        assert_eq!((low.unique(), low.rarity()), (None, "rare"));
+    }
+    // A unique of weight 0 never draws: the wand falls back.
+    let wand = ItemRoll::new(42)
+        .with_base("ashwood_wand")
+        .with_rarity("unique");
+    let item = seeded(&world, &wand, 7);
+    assert_eq!((item.unique(), item.rarity()), (None, "rare"));
+    // roll_item draws one too, with its uid and two draws of the stream.
+    world.insert_resource(KitRng::seeded(5));
+    let draws = world.resource::<KitRng>().draws();
+    let rolled = roll_item(&mut world, &band(51)).unwrap();
+    assert_eq!(world.resource::<KitRng>().draws() - draws, 2);
+    assert_eq!(rolled.unique().unwrap().0, "cinderwake_band");
+    assert_ne!(rolled.uid(), 0);
+}

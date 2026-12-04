@@ -295,11 +295,38 @@ impl core::marker::Unpin for tungsten_kit::build::SupportsPlugin
 impl core::marker::UnsafeUnpin for tungsten_kit::build::SupportsPlugin
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::build::SupportsPlugin
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::build::SupportsPlugin
+pub struct tungsten_kit::build::Unique
+impl tungsten_kit::build::Unique
+pub fn tungsten_kit::build::Unique::base(&self) -> &str
+pub fn tungsten_kit::build::Unique::level(&self) -> u32
+pub fn tungsten_kit::build::Unique::name(&self) -> &str
+pub fn tungsten_kit::build::Unique::step(&self) -> f32
+pub fn tungsten_kit::build::Unique::values(&self) -> &[[f32; 2]]
+pub fn tungsten_kit::build::Unique::weight(&self) -> f32
+impl core::clone::Clone for tungsten_kit::build::Unique
+pub fn tungsten_kit::build::Unique::clone(&self) -> tungsten_kit::build::Unique
+impl core::cmp::PartialEq for tungsten_kit::build::Unique
+pub fn tungsten_kit::build::Unique::eq(&self, &tungsten_kit::build::Unique) -> bool
+impl core::fmt::Debug for tungsten_kit::build::Unique
+pub fn tungsten_kit::build::Unique::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tungsten_kit::build::Unique
+impl serde_core::ser::Serialize for tungsten_kit::build::Unique
+pub fn tungsten_kit::build::Unique::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for tungsten_kit::build::Unique
+pub fn tungsten_kit::build::Unique::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
+impl core::marker::Freeze for tungsten_kit::build::Unique
+impl core::marker::Send for tungsten_kit::build::Unique
+impl core::marker::Sync for tungsten_kit::build::Unique
+impl core::marker::Unpin for tungsten_kit::build::Unique
+impl core::marker::UnsafeUnpin for tungsten_kit::build::Unique
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::build::Unique
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::build::Unique
 pub const tungsten_kit::build::PASSIVES: &str
 pub const tungsten_kit::build::PASSIVES_APPLY: &str
 pub const tungsten_kit::build::PASSIVE_TREES: &str
 pub const tungsten_kit::build::RARITIES: &str
 pub const tungsten_kit::build::SUPPORTS: &str
+pub const tungsten_kit::build::UNIQUES: &str
 pub fn tungsten_kit::build::allocatable(&tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity) -> alloc::vec::Vec<alloc::string::String>
 pub fn tungsten_kit::build::allocate(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, &str) -> core::result::Result<(), tungsten_kit::build::PassiveRefusal>
 pub fn tungsten_kit::build::explain_hit(&tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, usize) -> core::option::Option<tungsten_kit::HitRecord>
@@ -10653,6 +10680,7 @@ pub fn tungsten_kit::Item::rarity(&self) -> &str
 pub fn tungsten_kit::Item::seed(&self) -> u64
 pub fn tungsten_kit::Item::stacks_with(&self, &tungsten_kit::Item) -> bool
 pub fn tungsten_kit::Item::uid(&self) -> u32
+pub fn tungsten_kit::Item::unique(&self) -> core::option::Option<(&str, &[f32])>
 pub fn tungsten_kit::Item::with_affix(self, tungsten_kit::RolledAffix) -> Self
 pub fn tungsten_kit::Item::with_count(self, u32) -> Self
 pub fn tungsten_kit::Item::with_level(self, u32) -> Self
@@ -10660,6 +10688,7 @@ pub fn tungsten_kit::Item::with_made(self, u32) -> Self
 pub fn tungsten_kit::Item::with_name<S: core::convert::Into<alloc::string::String>>(self, impl core::iter::traits::collect::IntoIterator<Item = S>) -> Self
 pub fn tungsten_kit::Item::with_rarity(self, impl core::convert::Into<alloc::string::String>) -> Self
 pub fn tungsten_kit::Item::with_seed(self, u64) -> Self
+pub fn tungsten_kit::Item::with_unique(self, impl core::convert::Into<alloc::string::String>, impl core::iter::traits::collect::IntoIterator<Item = f32>) -> Self
 impl core::clone::Clone for tungsten_kit::Item
 pub fn tungsten_kit::Item::clone(&self) -> tungsten_kit::Item
 impl core::cmp::PartialEq for tungsten_kit::Item

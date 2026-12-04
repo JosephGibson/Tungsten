@@ -569,6 +569,11 @@
       "rare": {
         "path": "data/rarities/rare.json"
       }
+    },
+    "uniques": {
+      "wardens_charm": {
+        "path": "data/uniques/wardens_charm.json"
+      }
     }
   },
   "animations": {

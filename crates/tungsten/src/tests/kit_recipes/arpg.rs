@@ -354,6 +354,78 @@ fn a_rare_wand_at_42_meets_nine_twos_shares() {
     }
 }
 
+/// Redo 8.7's second plan, Step 3 (§2.5): the unique rarity on the iron
+/// band at level 51 draws the Cinderwake Band, its value each of 15 to 20
+/// over 200 rolls; it builds the band's implicit line, then its own three:
+/// a chain on projectiles, cold's extra as fire at its value, and its cold
+/// resistance line, −10 %. Below its level 30 the rarity falls back to a
+/// rare.
+#[test]
+fn cinderwake_band_rolls_in_its_range_and_builds_three_lines() {
+    let mut harness = recipe(GENRE, KitPlugins::set(), DTS[0]);
+    let world = harness.world_mut();
+    let roll = ItemRoll::new(51)
+        .with_base("iron_band")
+        .with_rarity("unique");
+    let mut values: BTreeMap<u32, u32> = BTreeMap::new();
+    for _ in 0..200 {
+        let band = roll_item(world, &roll).unwrap();
+        let (id, rolled) = band.unique().unwrap();
+        assert_eq!(
+            (id, band.rarity(), band.level()),
+            ("cinderwake_band", "unique", 51)
+        );
+        assert!(
+            rolled.len() == 1 && (15.0..=20.0).contains(&rolled[0]) && rolled[0].fract() == 0.0,
+            "{rolled:?}"
+        );
+        *values.entry(rolled[0] as u32).or_default() += 1;
+    }
+    println!("the band's values over 200 rolls: {values:?}");
+    assert_eq!(
+        values.keys().copied().collect::<Vec<_>>(),
+        [15, 16, 17, 18, 19, 20]
+    );
+    let band = Item::new("iron_band")
+        .with_level(51)
+        .with_rarity("unique")
+        .with_unique("cinderwake_band", [18.0]);
+    let made = built(world, &band).unwrap();
+    assert_eq!(made.name(), "Cinderwake Band");
+    let texts: Vec<&str> = made
+        .lines()
+        .iter()
+        .map(crate::kit::BuiltLine::text)
+        .collect();
+    println!("the band's lines: {texts:?}");
+    assert_eq!(texts.len(), 4, "the implicit line, then the band's three");
+    let (stat, line) = made.lines()[1].as_stat().unwrap();
+    assert_eq!(stat, "chain");
+    assert!(matches!(line.modifier(), Modifier::Add(v) if (v - 1.0).abs() < 1e-6));
+    let extra = serde_json::to_value(made.lines()[2].as_skill_line().unwrap()).unwrap();
+    assert_eq!(
+        (&extra["extra"]["from"], &extra["extra"]["to"]),
+        (
+            &serde_json::json!("elemental.cold"),
+            &serde_json::json!("elemental.fire")
+        ),
+        "{extra}"
+    );
+    assert!(
+        (extra["extra"]["pct"].as_f64().unwrap() - 0.18).abs() < 1e-6,
+        "{extra}"
+    );
+    let (tag, line, _) = made.lines()[3].as_resist().unwrap();
+    assert_eq!(tag, "elemental.cold");
+    assert!(matches!(line.unwrap().modifier(), Modifier::Add(v) if (v - 0.1).abs() < 1e-6));
+    // Below its level 30 the band has no unique: its rare rolls on.
+    let low = ItemRoll::new(29)
+        .with_base("iron_band")
+        .with_rarity("unique");
+    let low = roll_item(world, &low).unwrap();
+    assert_eq!((low.unique(), low.rarity()), (None, "rare"));
+}
+
 /// §4.6's wand as JSON, its affixes on the fixture's damage types.
 fn rare_wand() -> Item {
     serde_json::from_value(serde_json::json!({

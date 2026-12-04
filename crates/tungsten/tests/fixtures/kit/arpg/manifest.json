@@ -187,6 +187,11 @@
       "unique": {
         "path": "data/rarities/unique.json"
       }
+    },
+    "uniques": {
+      "cinderwake_band": {
+        "path": "data/uniques/cinderwake_band.json"
+      }
     }
   },
   "animations": {

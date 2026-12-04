@@ -279,15 +279,23 @@ fn describe_items(world: &mut World) {
             .field(FieldDescription::new("weight", FieldType::F32 { min: Bound::Inclusive(0.0), max: Bound::Open }, "its weight; 0 leaves the affix out of such bases"))
             .sample(r#"{ "tag": "item.wand", "weight": 1000 }"#)
             .roundtrip(round_trip::<AffixWeight>),
-        ComponentDescription::new("item", "An item instance: its base, level, rarity, seed, rolled affixes, name and count.")
+        ComponentDescription::new("item", "An item instance: its base, level, rarity, seed, rolled affixes or unique, name and count.")
             .field(FieldDescription::new("uid", FieldType::U32 { min: None, max: None }, "its uid, 0 until a bag first takes it").default("0"))
             .field(FieldDescription::new("base", FieldType::Text, "its `item_bases` ID; the load checks it"))
             .field(FieldDescription::new("level", FieldType::U32 { min: Some(1), max: Some(100) }, "its item level, at or above each affix tier's").default("1"))
             .field(FieldDescription::new("rarity", FieldType::Text, "its rarity's name, which the theme's `rarity.<name>` text style shows").default(r#""normal""#))
             .field(FieldDescription::new("seed", FieldType::Text, "a hex u64 kept for 8.7's reroll").default(r#""0x0""#))
             .field(
-                FieldDescription::new("affixes", FieldType::List(Box::new(FieldType::Shape("rolled_affix"))), "at most 12, no group twice; the load checks each against its affix")
+                FieldDescription::new("affixes", FieldType::List(Box::new(FieldType::Shape("rolled_affix"))), "at most 12, no group twice, none on a unique; the load checks each against its affix")
                     .default("[]"),
+            )
+            .field(
+                FieldDescription::new("unique", FieldType::Text, "a unique's `uniques` ID, written with its `values` and no `affixes`; the load checks it, its base and its level against the item's")
+                    .default("null"),
+            )
+            .field(
+                FieldDescription::new("values", FieldType::List(Box::new(FieldType::F32 { min: Bound::Open, max: Bound::Open })), "a unique's rolled values, one a range of the unique, each inside it on its step; written with `unique` alone")
+                    .default("null"),
             )
             .field(FieldDescription::new("name", FieldType::List(Box::new(FieldType::Text)), "at most 4 words shown in place of its base's name").default("[]"))
             .field(FieldDescription::new("count", FieldType::U32 { min: Some(1), max: Some(9_999) }, "how many it stands for, within its base's stack").default("1"))

@@ -1006,3 +1006,219 @@ fn a_tier_whose_positions_f32_cannot_hold_is_refused() {
     .unwrap_err();
     assert!(error.contains("its value 2 stores as"), "{error}");
 }
+
+// Redo 8.7's second plan, Step 3: uniques (§2.5).
+
+/// [`rig`] with item generation's kinds, the wand data, and two uniques:
+/// §2.5's Cinderwake Band on the iron band, on the rig's names, and an
+/// Ashen Spire on the wand, whose local line folds into its block.
+fn unique_rig() -> World {
+    let mut world = rig();
+    let mut schedule = Schedule::new();
+    tungsten_core::Plugin::build(&crate::build::ItemGenPlugin, &mut schedule, &mut world);
+    wand_data(&mut world);
+    let unique = |value: Value| serde_json::from_value::<Unique>(value).unwrap();
+    let band = unique(json!({
+        "base": "iron_band", "name": "Cinderwake Band", "level": 30, "weight": 10, "values": [[15, 20]],
+        "lines": [
+            { "stat": "damage", "modifier": { "pct": 0.1 }, "with": { "all": ["skill.spell"] } },
+            { "extra": { "from": "damage.cold", "to": "damage.fire", "pct": { "value": 0, "times": 0.01 } } },
+            { "resist": "damage.cold", "modifier": { "add": 0.1 } }
+        ]
+    }));
+    let spire = unique(json!({
+        "base": "ashwood_wand", "name": "Ashen Spire", "level": 1, "weight": 1, "values": [[40, 60]],
+        "lines": [{ "stat": "damage", "modifier": { "pct": { "value": 0, "times": 0.01 } }, "local": true }]
+    }));
+    let data = world.resource_mut::<DataRegistry>();
+    data.insert("cinderwake_band", band);
+    data.insert("ashen_spire", spire);
+    world
+}
+
+/// §2.5's band at 51, its value 18.
+fn band_json() -> Value {
+    json!({ "uid": 9140, "base": "iron_band", "unique": "cinderwake_band", "level": 51, "rarity": "unique",
+        "seed": "0x51", "values": [18] })
+}
+
+#[test]
+fn a_unique_instance_round_trips_its_form() {
+    let band = item(band_json()).unwrap();
+    assert_eq!(band.unique(), Some(("cinderwake_band", &[18.0][..])));
+    assert!(band.affixes().is_empty(), "a unique holds no affixes");
+    assert_eq!(
+        (
+            band.uid(),
+            band.base(),
+            band.level(),
+            band.rarity(),
+            band.seed()
+        ),
+        (9140, "iron_band", 51, "unique", 0x51)
+    );
+    let written = serde_json::to_value(&band).unwrap();
+    assert_eq!(
+        written,
+        json!({ "uid": 9140, "base": "iron_band", "level": 51, "rarity": "unique", "seed": "0x51",
+            "unique": "cinderwake_band", "values": [18.0] })
+    );
+    assert_eq!(item(written).unwrap(), band);
+    let mut built_by_hand = Item::new("iron_band")
+        .with_level(51)
+        .with_rarity("unique")
+        .with_seed(0x51)
+        .with_unique("cinderwake_band", [18.0]);
+    built_by_hand.set_uid(9140);
+    assert_eq!(built_by_hand, band);
+    // An item that is no unique writes neither field, and its affixes as
+    // before.
+    let plain = serde_json::to_value(Item::new("iron_band")).unwrap();
+    assert!(plain.get("unique").is_none() && plain.get("values").is_none());
+    assert_eq!(plain["affixes"], json!([]));
+    assert_eq!(item(wand_json()).unwrap().unique(), None);
+    // The load checks it: the unique known, its base the item's, its level
+    // at least the unique's, one value a range on its step.
+    let world = unique_rig();
+    check_item(&world, "item", &band).unwrap();
+    let with = |field: &str, value: Value| {
+        let mut band = band_json();
+        band[field] = value;
+        item(band).unwrap()
+    };
+    for (broken, field, id) in [
+        (
+            with("unique", json!("ashen_crown")),
+            "item.unique",
+            "ashen_crown",
+        ),
+        (
+            with("base", json!("ashwood_wand")),
+            "item.base",
+            "ashwood_wand",
+        ),
+        (with("level", json!(29)), "item.level", "29"),
+        (with("values", json!([18, 19])), "item.values", "2"),
+        (with("values", json!([21])), "item.values.0", "21"),
+        (with("values", json!([18.5])), "item.values.0", "18.5"),
+    ] {
+        let missing = check_item(&world, "item", &broken).unwrap_err();
+        assert_eq!(
+            (missing.field.as_str(), missing.id.as_str()),
+            (field, id),
+            "{broken:?}"
+        );
+    }
+    // A World without item generation's plugin refuses it, naming the
+    // plugin.
+    let mut bare = rig();
+    wand_data(&mut bare);
+    let missing = check_item(&bare, "item", &band).unwrap_err();
+    assert_eq!(
+        (missing.field.as_str(), missing.kind, missing.id.as_str()),
+        (
+            "item.unique",
+            "kind of ItemGenPlugin (BuildPlugins::set)",
+            "uniques"
+        )
+    );
+}
+
+#[test]
+fn a_unique_builds_its_name_and_lines() {
+    let world = unique_rig();
+    let band = item(band_json()).unwrap();
+    let made = built(&world, &band).unwrap();
+    assert_eq!(
+        (made.name(), made.rarity(), made.known()),
+        ("Cinderwake Band", "unique", true)
+    );
+    let texts: Vec<&str> = made.lines().iter().map(BuiltLine::text).collect();
+    assert_eq!(texts.len(), 3, "{texts:?}");
+    let (stat, line) = made.lines()[0].as_stat().unwrap();
+    assert_eq!(stat, "damage");
+    assert!(close(line.modifier(), Modifier::Pct(0.1)));
+    // The extra reads its value: 18 at 0.01, 18 % of cold as fire.
+    let extra = serde_json::to_value(made.lines()[1].as_skill_line().unwrap()).unwrap();
+    assert_eq!(
+        (&extra["extra"]["from"], &extra["extra"]["to"]),
+        (&json!("damage.cold"), &json!("damage.fire")),
+        "{extra}"
+    );
+    assert!(
+        (extra["extra"]["pct"].as_f64().unwrap() - 0.18).abs() < 1e-6,
+        "{extra}"
+    );
+    let (tag, line, _) = made.lines()[2].as_resist().unwrap();
+    assert_eq!(tag, "damage.cold");
+    assert!(close(line.unwrap().modifier(), Modifier::Add(0.1)));
+    // Its own words still come first.
+    let named = band.clone().with_name(["Ember", "Ring"]);
+    assert_eq!(built(&world, &named).unwrap().name(), "Ember Ring");
+    // The wand's unique: the base's implicit line, then its local line
+    // folded into the block at its value, 50 %.
+    let spire = Item::new("ashwood_wand").with_unique("ashen_spire", [50.0]);
+    check_item(&world, "item", &spire).unwrap();
+    let made = built(&world, &spire).unwrap();
+    assert_eq!(made.name(), "Ashen Spire");
+    assert_eq!(made.lines().len(), 1, "the implicit line alone");
+    assert_eq!(
+        made.block().unwrap().damage().collect::<Vec<_>>(),
+        [("damage.fire", [4.5, 10.5])]
+    );
+}
+
+#[test]
+fn a_unique_refuses_affixes_beside_it() {
+    let refused = |value: Value| item(value).unwrap_err();
+    let error = refused(
+        json!({ "base": "iron_band", "unique": "cinderwake_band", "values": [18],
+        "affixes": [{ "id": "warded_fire", "tier": 1, "values": [8] }] }),
+    );
+    assert!(error.contains("affixes: a unique holds none"), "{error}");
+    // An empty list beside it is nothing beside it.
+    let empty = item(
+        json!({ "base": "iron_band", "unique": "cinderwake_band", "values": [18], "affixes": [] }),
+    );
+    assert_eq!(
+        empty.unwrap().unique(),
+        Some(("cinderwake_band", &[18.0][..]))
+    );
+    for (broken, why) in [
+        (
+            json!({ "base": "iron_band", "values": [18] }),
+            "values: an item's own values are a unique's",
+        ),
+        (
+            json!({ "base": "iron_band", "unique": "", "values": [18] }),
+            "unique: a `uniques` ID",
+        ),
+        (
+            json!({ "base": "iron_band", "unique": "cinderwake_band", "values": [1, 2, 3, 4, 5] }),
+            "values: at most 4",
+        ),
+    ] {
+        let error = refused(broken.clone());
+        assert!(error.contains(why), "{broken}: {error}");
+    }
+    // The builders refuse it too, either way round.
+    let band = Item::new("iron_band").with_unique("cinderwake_band", [18.0]);
+    let held = band.clone();
+    assert!(
+        std::panic::catch_unwind(move || held.with_affix(RolledAffix::new(
+            "warded_fire",
+            1,
+            [8.0]
+        )))
+        .is_err()
+    );
+    let affixed = Item::new("iron_band").with_affix(RolledAffix::new("warded_fire", 1, [8.0]));
+    assert!(
+        std::panic::catch_unwind(move || affixed.with_unique("cinderwake_band", [18.0])).is_err()
+    );
+    // A unique never stacks, not even with its twin.
+    assert!(!band.stacks_with(&band.clone()));
+    // A list is a list: `null` is refused, as before.
+    let error = refused(json!({ "base": "iron_band", "affixes": null }));
+    assert!(error.contains("invalid type: null"), "{error}");
+}

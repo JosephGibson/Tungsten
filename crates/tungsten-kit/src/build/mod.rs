@@ -12,6 +12,7 @@ pub(crate) mod itemgen;
 pub(crate) mod passives;
 pub(crate) mod rarities;
 pub(crate) mod supports;
+pub(crate) mod uniques;
 
 pub use explain::{PerRecord, StatExplain, explain_hit, explain_stat};
 pub use itemgen::{ItemGenPlugin, ItemRoll, roll_item};
@@ -21,6 +22,7 @@ pub use passives::{
 };
 pub use rarities::{RARITIES, Rarity};
 pub use supports::{SUPPORTS, Support, SupportsPlugin};
+pub use uniques::{UNIQUES, Unique};
 
 /// The build's plugin set, added after the kit's set.
 ///

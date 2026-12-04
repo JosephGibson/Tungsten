@@ -1583,6 +1583,96 @@ fn a_hoarders_kill_lays_a_charm_at_its_level() {
     assert_eq!(charms[0], charms[1], "one seed, one charm at each dt");
 }
 
+/// Redo 8.7's second plan, Step 3 (§2.5): the Warden's Charm, `rpg`'s
+/// unique on the brass charm, rolls its `move_speed` share in 8 % to 12 %,
+/// and worn in the satchel warden's charm slot it speeds the warden by it.
+/// `rpg`'s rarities hold no unique one (Step 1's three), so the roll names
+/// one put in place, of weight 0, which no drawn roll takes.
+#[test]
+fn the_wardens_charm_rolls_and_is_worn() {
+    use crate::kit::build::{ItemRoll, Rarity, roll_item};
+    use crate::kit::give_item;
+
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let unique: Rarity =
+            serde_json::from_str(r#"{ "weight": 0, "unique": true, "fallback": "rare" }"#).unwrap();
+        harness
+            .world_mut()
+            .resource_mut::<tungsten_core::DataRegistry>()
+            .insert("unique", unique);
+        let warden = spawn(&mut harness, "satchel_warden", [64.0, 64.0]);
+        harness
+            .world_mut()
+            .insert(warden, Stats::new().with("move_speed", 100.0));
+        let roll = ItemRoll::new(10)
+            .with_base("brass_charm")
+            .with_rarity("unique");
+        let charm = roll_item(harness.world_mut(), &roll).unwrap();
+        let (id, values) = charm.unique().unwrap();
+        assert_eq!(
+            (id, charm.rarity(), charm.level()),
+            ("wardens_charm", "unique", 10)
+        );
+        let share = values[0];
+        assert!(
+            (8.0..=12.0).contains(&share) && share.fract() == 0.0,
+            "dt {dt}: {share}"
+        );
+        let made = built(harness.world(), &charm).unwrap();
+        assert_eq!(made.name(), "Warden's Charm");
+        let texts: Vec<&str> = made
+            .lines()
+            .iter()
+            .map(crate::kit::BuiltLine::text)
+            .collect();
+        assert_eq!(
+            texts,
+            [
+                "+8 pickup_radius".to_owned(),
+                format!("+{share}% move_speed")
+            ]
+        );
+        let uid = charm.uid();
+        give_item(harness.world_mut(), warden, charm).unwrap();
+        let cell = harness
+            .world()
+            .get::<Inventory>(warden)
+            .unwrap()
+            .cells()
+            .position(|held| held.is_some_and(|held| held.uid() == uid))
+            .unwrap();
+        move_item(
+            harness.world_mut(),
+            warden,
+            ItemPlace::Cell(cell),
+            ItemPlace::worn("charm_1"),
+        )
+        .unwrap();
+        harness.step(2);
+        let speed = harness
+            .world()
+            .get::<Stats>(warden)
+            .unwrap()
+            .get("move_speed")
+            .unwrap();
+        println!("dt {dt}: the charm's share {share}, move_speed {speed}");
+        assert!(
+            (speed - 100.0 * (1.0 + share / 100.0)).abs() < 1e-3,
+            "dt {dt}: {speed}"
+        );
+        let worn = harness
+            .world()
+            .get::<Inventory>(warden)
+            .unwrap()
+            .worn("charm_1");
+        assert_eq!(
+            worn.and_then(Item::unique),
+            Some(("wardens_charm", &[share][..]))
+        );
+    }
+}
+
 #[test]
 fn the_warden_wears_the_hood_and_is_hooded_until_it_comes_off() {
     for dt in DTS {
