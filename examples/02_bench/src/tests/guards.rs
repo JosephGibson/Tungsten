@@ -31,6 +31,7 @@ use crate::generate::{self, GenerateCounts, GenerateState};
 use crate::horde::{HordeCounts, HordeTally};
 use crate::items::{self, ItemsCounts};
 use crate::knobs::{self, BenchConfig};
+use crate::loot::{self, LootCounts};
 use crate::navigation::{self, NavState};
 use crate::perception::{self, PerceptionBenchCounts};
 use crate::physics::Ball;
@@ -94,7 +95,7 @@ fn harness(cfg: &BenchConfig) -> Harness {
     let mut textures = HeadlessTextures(handles.into_iter());
     match cfg.bench.name {
         "physics" | "ecs" | "churn" | "saves" | "spread" | "story" | "items" | "cutscene"
-        | "bullets" | "volleys" | "horde" => {
+        | "bullets" | "volleys" | "horde" | "loot" => {
             r#gen::register_view_textures(harness.world_mut(), &mut textures);
         }
         "particles" => {
@@ -1943,4 +1944,52 @@ fn guards_horde() {
         "horde: the guard drew nothing"
     );
     reading.check(manifest_path("src/tests/guards/horde.json"));
+}
+
+/// `loot` at `min`: each window frame its 4 drops rolled, none refused,
+/// and its one monster, spawned that frame, rolled at its first step; by
+/// the window's end affixes drawn.
+#[test]
+fn guards_loot() {
+    use tungsten::kit::build::MonsterRarity;
+    let bench = knobs::select(BENCHES, Some("loot")).expect("a bench");
+    let cfg = knobs::resolve(bench, Some("min"), None, None).expect("a configuration");
+    assert_eq!(cfg.row(), "loot", "the configuration measures another row");
+    let mut harness = harness(&cfg);
+    let (drops, monsters) = (knob(&cfg, "drops"), knob(&cfg, "monsters"));
+    assert!(
+        harness.world().has_resource::<BenchCounters<LootCounts>>(),
+        "the counters"
+    );
+    let mut affixes = 0;
+    let reading = measure_checking(
+        &mut harness,
+        cfg.bench.warmup,
+        view_drawable,
+        |world, frame| {
+            let counts = &world.resource::<BenchCounters<LootCounts>>().counts;
+            assert_eq!(
+                (counts.rolls, counts.refused),
+                (drops, 0),
+                "window frame {frame}: the drops"
+            );
+            affixes += counts.affixes;
+            assert_eq!(
+                count::<MonsterRarity>(world),
+                monsters,
+                "window frame {frame}: the monsters"
+            );
+            assert_eq!(
+                loot::rolled_monsters(world),
+                monsters,
+                "window frame {frame}: each monster rolled at its first step"
+            );
+        },
+    );
+    assert!(affixes > 0, "loot: no affix drawn");
+    assert!(
+        reading.max_sprite_instances > 0,
+        "loot: the guard drew nothing"
+    );
+    reading.check(manifest_path("src/tests/guards/loot.json"));
 }

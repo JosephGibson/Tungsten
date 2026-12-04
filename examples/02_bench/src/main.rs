@@ -29,6 +29,7 @@ mod gpu;
 mod horde;
 mod items;
 mod knobs;
+mod loot;
 mod minds;
 mod navigation;
 mod particles;
@@ -86,6 +87,7 @@ const BENCHES: &[&Bench] = &[
     &encounters::BENCH,
     &sim::BENCH,
     &horde::BENCH,
+    &loot::BENCH,
 ];
 
 fn main() -> anyhow::Result<()> {

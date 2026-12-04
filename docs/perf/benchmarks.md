@@ -6,7 +6,7 @@ The rows `just perf` measures (`D-078` as redo 7.3 amends it), each owning one c
 just perf list                                   # every row, its kind and repeats
 just perf run ecs                                # one capture
 just perf sitting --quick                        # the working tree against the last tag, CPU rows, informational
-cargo run -p example-02-bench                    # physics at `default`, interactive; Tab cycles the twenty-eight benchmarks
+cargo run -p example-02-bench                    # physics at `default`, interactive; Tab cycles the twenty-nine benchmarks
 TUNGSTEN_BENCH=gpu TUNGSTEN_BENCH_PRESET=min cargo run -p example-02-bench
 ```
 
@@ -14,7 +14,7 @@ TUNGSTEN_BENCH=gpu TUNGSTEN_BENCH_PRESET=min cargo run -p example-02-bench
 
 ## Harness
 
-- **Two kinds of row.** The twenty-eight benchmarks of `examples/02_bench/` (package `example-02-bench`) run one per launch, selected by `TUNGSTEN_BENCH` and `TUNGSTEN_BENCH_PRESET` and captured under `TUNGSTEN_SMOKE_FRAMES`, which pins dt to 1/60 s. The game rows run a game's own build in script mode (`D-225`) on an inline script the registry holds: setup steps, then the warm-up and the window, ending on the row's asserts; script mode pins dt too.
+- **Two kinds of row.** The twenty-nine benchmarks of `examples/02_bench/` (package `example-02-bench`) run one per launch, selected by `TUNGSTEN_BENCH` and `TUNGSTEN_BENCH_PRESET` and captured under `TUNGSTEN_SMOKE_FRAMES`, which pins dt to 1/60 s. The game rows run a game's own build in script mode (`D-225`) on an inline script the registry holds: setup steps, then the warm-up and the window, ending on the row's asserts; script mode pins dt too.
 - **The bench binary.** `main.rs` resolves the configuration (`knobs.rs`: preset, then scale, then overrides, then validation) and builds the app through `bench_app`, which the counter guards build alike. `TUNGSTEN_BENCH_DESCRIBE=1` prints every benchmark's knobs and presets as JSON and `=config` the resolved configuration, before a window opens. `TUNGSTEN_OVERLAYS_ON=physics,systems,inspector` enables overlays. In an interactive run Tab relaunches the binary on the next benchmark, keeping the preset when it has it.
 - **Determinism.** Every random choice comes from `Pcg32::seeded(seed)` and dt is pinned, so one build replays one workload. No rendered text depends on wall-clock time. A capture's runs share a digest over the window's `physics:` and `bench:` lines.
 - **Assets.** `gen.rs` generates every bench texture under `bench_` IDs through a `TextureSink`: the renderer uploads them, and the counter guards' headless sink hands out the harness's handles and uploads nothing, so both register the same sprites, pages and batch keys. The bench's only asset files are `examples/02_bench/assets/manifest.json` and the `bench_heavy` shader and material it lists, which `gpu` loads after the root manifest; `boot` writes its own, seeded, under `target/bench-boot/`.
@@ -590,6 +590,25 @@ Owns a crowd's skill sheets (redo 8.7's plan, the design's §13 `arpg.horde_shee
 - **Owned:** `system.horde_cast` p50, p95 and p99, `system.ability_tick` p50 and p95, `system.effect_tick` p50 and p95 and `stage.update` p50/p95; read functional only (`D-226`): the design gives no price, and 9.1 sets its budget.
 - **Guards:** `bench.monsters constant`, `bench.sheets >= 240` and `<= 252` (300 monsters, 4 or 5 to each of a cycle's 72 steps, of which a second meets 60), `bench.lines >= 29` (24 passive, the skill's 1 and the supports' 4), `bench.refused <= 0` and `bench.statuses >= 39` and `<= 41` (20 each way, one either way for an expiry's step).
 
+## `loot`
+
+Owns a boss's drop (redo 8.7's second plan, the design's §13 `arpg.boss_drop`), an operation row: `loot_roll` rolling the frame's items, and `monster_rarity_apply` rolling the frame's monsters' rarities and putting them on. Warm-up 60 frames. Module: `loot.rs`.
+
+- **Data.** Generated at start, in code, to the design's §11: 48 item bases, 24 of them weapons (twelve kinds, two each, the second from level 31) with a block of `physical` damage and 24 armour and jewellery over ten slots, 11 slots in all, each base with one implicit line; 90 affixes, 45 prefixes and 45 suffixes, each weighing on a class in turn (any item, weapons, armour, jewellery), of 4, 5 or 6 tiers from level 1 to at most 67, 440 tier entries; 30 uniques on 30 of the bases, from level 1 to 64, with no handler; 20 monster affixes of three tiers on the monsters' tag. The item rarities weigh as a boss's drop: normal 100, magic 400 (1–2 affixes), rare 450 (3–6, named from two word lists) and unique 50, falling back to rare; the monster rarities normal 80, magic 12 (1), rare 7 (2) and unique 1 (3). The kit's random stream is seeded from `seed`.
+- **Field.** 1,920 × 1,080 px, built in code, the camera showing it whole: the frame's monsters on a grid 40 px apart, sixteen columns to nine rows, centred, each tagged `monster` at the fixed `level`, with stats, effects and a bare `monster_rarity`.
+- **Frame.** `loot_roll` (`pre_update`, after the counters) despawns the last frame's monsters and spawns `monsters` new ones, which roll at their first step in `monster_rarity_apply` (the tick phase), then rolls `drops` items at `level` through `roll_item`, any base and rarity, and discards them.
+
+| Knob | Default | Range | Scales | Notes |
+| --- | --- | --- | --- | --- |
+| `drops` | 40 | 1–10,000 | yes | Items rolled a frame through `roll_item` and discarded |
+| `monsters` | 9 | 0–1,000 | yes | Monsters spawned a frame with a bare `monster_rarity`, the last frame's despawned |
+| `level` | 80 | 1–100 | | The items' and the monsters' level |
+
+- **Presets:** `min` (4 drops, 1 monster) and `default`.
+- **Counters:** `bench:` the frame's `rolls` (the items rolled), `affixes` (their affixes), `uniques`, `monsters` (the frame's monsters, rolled) and `refused` (the rolls that came back with none).
+- **Owned:** `system.loot_roll` p50, p95 and p99, `system.monster_rarity_apply` p50 and p95 and `stage.update` p50/p95; read functional only (`D-226`): the design gives no price, and 9.1 sets its budget.
+- **Guards:** `bench.rolls constant`, `bench.monsters constant` and `bench.refused <= 0`; the affixes are counted, not guarded, since a frame of few drops may draw none.
+
 ## `e01-pit`
 
 Example 01's heaviest frame: the full ball pit under the rope bridge with six enemies awake about the player (`features/run/pit.rs`). The script: `start_run` at frame 2, `fill_pit` to 12,000 balls at 30, `wake_foes` at 630, then 180 warm-up frames (warm-up 810 in all) and 300 measured; it ends asserting the `pit` probe (`balls` = 12,000, `foes_alive` = 6, `foes_awake` ≥ 5). 1920×1080, CPU, five repeats.
@@ -742,6 +761,7 @@ Ordinary tests that pin what a frame does, so a change that adds work fails `jus
 | `sim-catchup` | `guards_sim_catchup` | `sim` at `min`, `mode=catchup`, warm-up 3 | no town, the rows; each window frame the load promoting the area's 16 rows, the granary's meals drawn, the area unloaded again and the rows back; view instances |
 | `sim-save` | `guards_sim_save` | `sim` at `min`, `mode=save`, warm-up 3 | as `sim` before the frames; each window frame the characters kept and the save above 0 bytes; view instances |
 | `horde` | `guards_horde` | `horde` at `min` | the monsters, their links and the counters; each window frame the monsters kept, the last second's sheets 48 to 60, at least 29 lines a sheet, no turn refused and 39 to 41 statuses; by the window's end every monster's 24 passive lines and one chilled; view instances |
+| `loot` | `guards_loot` | `loot` at `min` | the counters; each window frame the 4 drops rolled with none refused and the one monster spawned and rolled at its first step; by the window's end an affix drawn; view instances |
 | `pit` | `example-01-platformer` `guards::the_full_pit_holds_its_counts` | `start_run`, 2,000 balls, 120 settle frames, `wake_foes`, a 60-frame window | the `pit` counts (headless 01 loads no sprite assets, so its batches read 0) |
 | `play` | `example-01-platformer` `guards::the_tour_holds_its_counts` | `e01-play`'s script read from the registry and composed as the runner composes it, run from the title with the user folder off, so an entry's autosave builds its save and writes no file; its 1,200 window frames counted by `measure_script` | the script's report passes (headless 01 loads no sprite assets, so its batches read 0) |
 | `idle-screen` | `tungsten` `screens::tests::an_idle_screen_lays_out_no_root` | a `Menu` screen pushed and past its entrance, then 60 frames without input | `UiHarness::layout_totals` unchanged over the 60, with no pin file: the zero is the assertion; a focus move then lays out no root and one label's new text exactly one, so the guard sees work (redo 7.17) |

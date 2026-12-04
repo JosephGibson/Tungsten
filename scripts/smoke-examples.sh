@@ -465,7 +465,7 @@ for bench_row in physics:min physics:default physics:sparse-min physics:sparse \
   perception:min perception:default minds:min minds:default squads:min squads:default \
   bullets:min bullets:default volleys:min volleys:default surround:min surround:default \
   crowd:min crowd:default encounters:min encounters:default sim:min sim:default horde:min \
-  horde:default gpu:cones; do
+  horde:default loot:min loot:default gpu:cones; do
   bench="${bench_row%%:*}"
   preset="${bench_row#*:}"
   timing=()
@@ -475,7 +475,7 @@ for bench_row in physics:min physics:default physics:sparse-min physics:sparse \
   row "${bench} preset=${preset}${timing:+ timing=on}" "$log_dir/${bench_pkg}-${bench}-${preset}.log" "$bench_pkg" \
     TUNGSTEN_BENCH="$bench" TUNGSTEN_BENCH_PRESET="$preset" "${timing[@]}"
 done
-end_section "Benchmarks passed" "Benchmark failures" 56
+end_section "Benchmarks passed" "Benchmark failures" 58
 
 # Frame cap: 20 frames at display.frame_rate_cap = 20 must take at least 90%
 # of frames / cap (0.9 s). Uncapped, the `transition` scene's plain run takes
