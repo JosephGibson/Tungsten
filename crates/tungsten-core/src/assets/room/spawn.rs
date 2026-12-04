@@ -25,6 +25,7 @@ use super::{
     hint,
 };
 use crate::assets::{PreparedPrefab, TilemapInstance, TilemapRegistry};
+use crate::camera::Orientation;
 use crate::ecs::{Bundle, Entity, World};
 use crate::lighting::AmbientLight;
 use crate::physics::PhysicsLayers;
@@ -242,6 +243,7 @@ pub struct RoomLoad {
     places: BTreeMap<String, CompiledPlace>,
     post: Option<Vec<PostPass>>,
     ambient: Option<Vec3>,
+    orientation: Option<Orientation>,
 }
 
 impl RoomLoad {
@@ -289,8 +291,9 @@ impl RoomLoad {
     }
 
     /// Ends the load as [`World::spawn_room`] ends: sets the World's
-    /// `PostStack` and `AmbientLight` when the room gives them, and the
-    /// room no longer loads.
+    /// `PostStack` and `AmbientLight` when the room gives them, and its
+    /// `Orientation` when the room gives one other than the World's, and
+    /// the room no longer loads.
     ///
     /// # Errors
     ///
@@ -304,7 +307,7 @@ impl RoomLoad {
             });
         }
         self.release(world);
-        set_room_world(world, self.post, self.ambient);
+        set_room_world(world, self.post, self.ambient, self.orientation);
         Ok(SpawnedRoom {
             instance: self.instance,
             origin: self.origin,
@@ -337,6 +340,7 @@ struct Begun {
     places: BTreeMap<String, CompiledPlace>,
     post: Option<Vec<PostPass>>,
     ambient: Option<Vec3>,
+    orientation: Option<Orientation>,
 }
 
 /// Spawns `objects` of room `room`, each with `with` and named
@@ -362,13 +366,32 @@ fn spawn_objects<B: Bundle + Clone>(
 }
 
 /// A finished room's spawn: the World's `PostStack` and `AmbientLight`,
-/// each when the room gives it.
-fn set_room_world(world: &mut World, post: Option<Vec<PostPass>>, ambient: Option<Vec3>) {
+/// each when the room gives it, and its `Orientation` when the room gives
+/// one other than the World's.
+fn set_room_world(
+    world: &mut World,
+    post: Option<Vec<PostPass>>,
+    ambient: Option<Vec3>,
+    orientation: Option<Orientation>,
+) {
     if let Some(post) = post {
         world.insert_resource(PostStack(post));
     }
     if let Some(ambient) = ambient {
         world.insert_resource(AmbientLight(ambient));
+    }
+    set_orientation(world, orientation);
+}
+
+/// Sets the World's [`Orientation`] to `orientation` when it is given and
+/// differs from [`Orientation::of`] the World, so a game none of whose
+/// rooms says isometric holds no resource, and a room without the field
+/// leaves the World's view as it is.
+pub(super) fn set_orientation(world: &mut World, orientation: Option<Orientation>) {
+    if let Some(orientation) = orientation
+        && orientation != Orientation::of(world)
+    {
+        world.insert_resource(orientation);
     }
 }
 
@@ -498,8 +521,9 @@ impl World {
     /// object from its prefab, named `<room>.<id>` in area `<room>`; `with`
     /// goes to the instance and to each object as it is prepared, in its one
     /// archetype move. Sets the World's `PostStack` and `AmbientLight` when
-    /// the room gives them, leaving them otherwise, and records the instance
-    /// as the room's live one.
+    /// the room gives them, leaving them otherwise, and its
+    /// [`Orientation`] when the room gives one other than the World's; it
+    /// records the instance as the room's live one.
     ///
     /// # Errors
     ///
@@ -520,7 +544,7 @@ impl World {
         let begun = self.begin_spawn(id, origin.into(), with)?;
         let mut objects = BTreeMap::new();
         spawn_objects(self, id, begun.prepared.into_iter(), with, &mut objects)?;
-        set_room_world(self, begun.post, begun.ambient);
+        set_room_world(self, begun.post, begun.ambient, begun.orientation);
         Ok(SpawnedRoom {
             instance: begun.instance,
             origin: begun.origin,
@@ -559,6 +583,9 @@ impl World {
             .collect();
         let post = entry.compiled.post.clone();
         let ambient = entry.compiled.ambient;
+        // Read from the room itself: a compiled room carries none, since
+        // it is held a room at a time in every registry.
+        let orientation = entry.document.orientation;
         let prepared = self.prepare_map_objects_named(id, origin)?;
         self.check_area_names(id, &prepared)?;
         self.load_area_map(id);
@@ -573,6 +600,7 @@ impl World {
             places,
             post,
             ambient,
+            orientation,
         })
     }
 
@@ -609,6 +637,7 @@ impl World {
             places: begun.places,
             post: begun.post,
             ambient: begun.ambient,
+            orientation: begun.orientation,
         })
     }
 

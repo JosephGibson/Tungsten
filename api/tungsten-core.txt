@@ -2688,6 +2688,7 @@ pub tungsten_core::assets::room::Room::budget: core::option::Option<tungsten_cor
 pub tungsten_core::assets::room::Room::cell: [u32; 2]
 pub tungsten_core::assets::room::Room::layers: alloc::vec::Vec<tungsten_core::assets::room::RoomLayer>
 pub tungsten_core::assets::room::Room::objects: alloc::vec::Vec<tungsten_core::assets::room::RoomObject>
+pub tungsten_core::assets::room::Room::orientation: core::option::Option<tungsten_core::camera::Orientation>
 pub tungsten_core::assets::room::Room::places: alloc::vec::Vec<tungsten_core::assets::room::RoomPlace>
 pub tungsten_core::assets::room::Room::post: core::option::Option<alloc::vec::Vec<tungsten_core::post::PostPass>>
 pub tungsten_core::assets::room::Room::shapes: alloc::vec::Vec<tungsten_core::assets::room::RoomShape>
@@ -6045,6 +6046,7 @@ pub tungsten_core::assets::Room::budget: core::option::Option<tungsten_core::ass
 pub tungsten_core::assets::Room::cell: [u32; 2]
 pub tungsten_core::assets::Room::layers: alloc::vec::Vec<tungsten_core::assets::room::RoomLayer>
 pub tungsten_core::assets::Room::objects: alloc::vec::Vec<tungsten_core::assets::room::RoomObject>
+pub tungsten_core::assets::Room::orientation: core::option::Option<tungsten_core::camera::Orientation>
 pub tungsten_core::assets::Room::places: alloc::vec::Vec<tungsten_core::assets::room::RoomPlace>
 pub tungsten_core::assets::Room::post: core::option::Option<alloc::vec::Vec<tungsten_core::post::PostPass>>
 pub tungsten_core::assets::Room::shapes: alloc::vec::Vec<tungsten_core::assets::room::RoomShape>
@@ -7181,6 +7183,43 @@ impl core::marker::Unpin for tungsten_core::camera::LeadFrom
 impl core::marker::UnsafeUnpin for tungsten_core::camera::LeadFrom
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::camera::LeadFrom
 impl core::panic::unwind_safe::UnwindSafe for tungsten_core::camera::LeadFrom
+pub enum tungsten_core::camera::Orientation
+pub tungsten_core::camera::Orientation::Isometric
+pub tungsten_core::camera::Orientation::Orthogonal
+impl tungsten_core::camera::Orientation
+pub fn tungsten_core::camera::Orientation::ground_angle(self, f32) -> f32
+pub fn tungsten_core::camera::Orientation::ground_at(self, &tungsten_core::camera::CameraState, glam::f32::vec2::Vec2) -> glam::f32::vec2::Vec2
+pub fn tungsten_core::camera::Orientation::ground_rect(self, glam::f32::vec2::Vec2, glam::f32::vec2::Vec2) -> (glam::f32::vec2::Vec2, glam::f32::vec2::Vec2)
+pub fn tungsten_core::camera::Orientation::is_isometric(self) -> bool
+pub fn tungsten_core::camera::Orientation::of(&tungsten_core::World) -> Self
+pub fn tungsten_core::camera::Orientation::screen_at(self, &tungsten_core::camera::CameraState, glam::f32::vec2::Vec2) -> glam::f32::vec2::Vec2
+pub fn tungsten_core::camera::Orientation::to_ground(self, glam::f32::vec2::Vec2) -> glam::f32::vec2::Vec2
+pub fn tungsten_core::camera::Orientation::to_view(self, glam::f32::vec2::Vec2) -> glam::f32::vec2::Vec2
+pub fn tungsten_core::camera::Orientation::view_rect(self, glam::f32::vec2::Vec2, glam::f32::vec2::Vec2) -> (glam::f32::vec2::Vec2, glam::f32::vec2::Vec2)
+impl core::clone::Clone for tungsten_core::camera::Orientation
+pub fn tungsten_core::camera::Orientation::clone(&self) -> tungsten_core::camera::Orientation
+impl core::cmp::Eq for tungsten_core::camera::Orientation
+impl core::cmp::PartialEq for tungsten_core::camera::Orientation
+pub fn tungsten_core::camera::Orientation::eq(&self, &tungsten_core::camera::Orientation) -> bool
+impl core::default::Default for tungsten_core::camera::Orientation
+pub fn tungsten_core::camera::Orientation::default() -> tungsten_core::camera::Orientation
+impl core::fmt::Debug for tungsten_core::camera::Orientation
+pub fn tungsten_core::camera::Orientation::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::hash::Hash for tungsten_core::camera::Orientation
+pub fn tungsten_core::camera::Orientation::hash<__H: core::hash::Hasher>(&self, &mut __H)
+impl core::marker::Copy for tungsten_core::camera::Orientation
+impl core::marker::StructuralPartialEq for tungsten_core::camera::Orientation
+impl serde_core::ser::Serialize for tungsten_core::camera::Orientation
+pub fn tungsten_core::camera::Orientation::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for tungsten_core::camera::Orientation
+pub fn tungsten_core::camera::Orientation::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
+impl core::marker::Freeze for tungsten_core::camera::Orientation
+impl core::marker::Send for tungsten_core::camera::Orientation
+impl core::marker::Sync for tungsten_core::camera::Orientation
+impl core::marker::Unpin for tungsten_core::camera::Orientation
+impl core::marker::UnsafeUnpin for tungsten_core::camera::Orientation
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::camera::Orientation
+impl core::panic::unwind_safe::UnwindSafe for tungsten_core::camera::Orientation
 pub enum tungsten_core::camera::RigKind
 pub tungsten_core::camera::RigKind::Fixed(tungsten_core::camera::FixedRig)
 pub tungsten_core::camera::RigKind::Follow(tungsten_core::camera::FollowRig)
@@ -20307,6 +20346,43 @@ impl core::marker::Unpin for tungsten_core::input::MouseButton
 impl core::marker::UnsafeUnpin for tungsten_core::input::MouseButton
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::input::MouseButton
 impl core::panic::unwind_safe::UnwindSafe for tungsten_core::input::MouseButton
+pub enum tungsten_core::Orientation
+pub tungsten_core::Orientation::Isometric
+pub tungsten_core::Orientation::Orthogonal
+impl tungsten_core::camera::Orientation
+pub fn tungsten_core::camera::Orientation::ground_angle(self, f32) -> f32
+pub fn tungsten_core::camera::Orientation::ground_at(self, &tungsten_core::camera::CameraState, glam::f32::vec2::Vec2) -> glam::f32::vec2::Vec2
+pub fn tungsten_core::camera::Orientation::ground_rect(self, glam::f32::vec2::Vec2, glam::f32::vec2::Vec2) -> (glam::f32::vec2::Vec2, glam::f32::vec2::Vec2)
+pub fn tungsten_core::camera::Orientation::is_isometric(self) -> bool
+pub fn tungsten_core::camera::Orientation::of(&tungsten_core::World) -> Self
+pub fn tungsten_core::camera::Orientation::screen_at(self, &tungsten_core::camera::CameraState, glam::f32::vec2::Vec2) -> glam::f32::vec2::Vec2
+pub fn tungsten_core::camera::Orientation::to_ground(self, glam::f32::vec2::Vec2) -> glam::f32::vec2::Vec2
+pub fn tungsten_core::camera::Orientation::to_view(self, glam::f32::vec2::Vec2) -> glam::f32::vec2::Vec2
+pub fn tungsten_core::camera::Orientation::view_rect(self, glam::f32::vec2::Vec2, glam::f32::vec2::Vec2) -> (glam::f32::vec2::Vec2, glam::f32::vec2::Vec2)
+impl core::clone::Clone for tungsten_core::camera::Orientation
+pub fn tungsten_core::camera::Orientation::clone(&self) -> tungsten_core::camera::Orientation
+impl core::cmp::Eq for tungsten_core::camera::Orientation
+impl core::cmp::PartialEq for tungsten_core::camera::Orientation
+pub fn tungsten_core::camera::Orientation::eq(&self, &tungsten_core::camera::Orientation) -> bool
+impl core::default::Default for tungsten_core::camera::Orientation
+pub fn tungsten_core::camera::Orientation::default() -> tungsten_core::camera::Orientation
+impl core::fmt::Debug for tungsten_core::camera::Orientation
+pub fn tungsten_core::camera::Orientation::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::hash::Hash for tungsten_core::camera::Orientation
+pub fn tungsten_core::camera::Orientation::hash<__H: core::hash::Hasher>(&self, &mut __H)
+impl core::marker::Copy for tungsten_core::camera::Orientation
+impl core::marker::StructuralPartialEq for tungsten_core::camera::Orientation
+impl serde_core::ser::Serialize for tungsten_core::camera::Orientation
+pub fn tungsten_core::camera::Orientation::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for tungsten_core::camera::Orientation
+pub fn tungsten_core::camera::Orientation::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
+impl core::marker::Freeze for tungsten_core::camera::Orientation
+impl core::marker::Send for tungsten_core::camera::Orientation
+impl core::marker::Sync for tungsten_core::camera::Orientation
+impl core::marker::Unpin for tungsten_core::camera::Orientation
+impl core::marker::UnsafeUnpin for tungsten_core::camera::Orientation
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::camera::Orientation
+impl core::panic::unwind_safe::UnwindSafe for tungsten_core::camera::Orientation
 pub enum tungsten_core::ParticleConfigError
 pub tungsten_core::ParticleConfigError::Io
 pub tungsten_core::ParticleConfigError::Io::path: alloc::string::String
@@ -24449,6 +24525,7 @@ pub tungsten_core::Room::budget: core::option::Option<tungsten_core::assets::roo
 pub tungsten_core::Room::cell: [u32; 2]
 pub tungsten_core::Room::layers: alloc::vec::Vec<tungsten_core::assets::room::RoomLayer>
 pub tungsten_core::Room::objects: alloc::vec::Vec<tungsten_core::assets::room::RoomObject>
+pub tungsten_core::Room::orientation: core::option::Option<tungsten_core::camera::Orientation>
 pub tungsten_core::Room::places: alloc::vec::Vec<tungsten_core::assets::room::RoomPlace>
 pub tungsten_core::Room::post: core::option::Option<alloc::vec::Vec<tungsten_core::post::PostPass>>
 pub tungsten_core::Room::shapes: alloc::vec::Vec<tungsten_core::assets::room::RoomShape>

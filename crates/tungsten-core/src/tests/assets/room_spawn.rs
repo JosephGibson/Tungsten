@@ -220,3 +220,69 @@ fn an_abandoned_load_leaves_no_entity_name_or_mark() {
     let again = world.spawn_room("cave", [0.0, 0.0], &(Marker,)).unwrap();
     assert_eq!(again.objects().count(), 2);
 }
+
+/// Room `id`, 2 × 2 cells of 32, with `orientation` when given, inserted.
+fn insert_oriented(world: &mut World, id: &str, orientation: Option<&str>) {
+    let mut room = json!({ "version": 1, "cell": [32, 32], "size": [2, 2] });
+    if let Some(orientation) = orientation {
+        room["orientation"] = json!(orientation);
+    }
+    world
+        .insert_room(id, Room::from_json(&room.to_string()).unwrap())
+        .unwrap();
+}
+
+#[test]
+fn orientation_a_room_that_gives_one_sets_the_world_at_its_spawn() {
+    let mut whole = world();
+    insert_oriented(&mut whole, "crypt", Some("isometric"));
+    assert!(!whole.has_resource::<Orientation>());
+    whole.spawn_room("crypt", [0.0, 0.0], &(Marker,)).unwrap();
+    assert_eq!(
+        whole.get_resource::<Orientation>(),
+        Some(&Orientation::Isometric)
+    );
+    // A load in slices sets it at its finish, not before.
+    let mut sliced = world();
+    insert_oriented(&mut sliced, "crypt", Some("isometric"));
+    let load = sliced.begin_room("crypt", [0.0, 0.0], &(Marker,)).unwrap();
+    assert!(
+        !sliced.has_resource::<Orientation>(),
+        "not at its beginning"
+    );
+    load.finish(&mut sliced).unwrap();
+    assert_eq!(Orientation::of(&sliced), Orientation::Isometric);
+    // The last room that gives one wins.
+    insert_oriented(&mut whole, "yard", Some("orthogonal"));
+    whole.spawn_room("yard", [100.0, 0.0], &(Marker,)).unwrap();
+    assert_eq!(Orientation::of(&whole), Orientation::Orthogonal);
+}
+
+#[test]
+fn orientation_equal_to_the_worlds_leaves_the_world_as_it_was() {
+    // An orthogonal game holds no resource, and a room saying orthogonal
+    // inserts none.
+    let mut world = world();
+    insert_oriented(&mut world, "yard", Some("orthogonal"));
+    world.spawn_room("yard", [0.0, 0.0], &(Marker,)).unwrap();
+    assert!(!world.has_resource::<Orientation>());
+    // Nor does a room without the field.
+    world.spawn_room("cave", [64.0, 0.0], &(Marker,)).unwrap();
+    assert!(!world.has_resource::<Orientation>());
+}
+
+#[test]
+fn orientation_absent_from_a_room_leaves_an_isometric_world_isometric() {
+    let mut world = world();
+    world.insert_resource(Orientation::Isometric);
+    // `cave` has no orientation, as a generated room has none.
+    world.spawn_room("cave", [0.0, 0.0], &(Marker,)).unwrap();
+    assert_eq!(
+        world.get_resource::<Orientation>(),
+        Some(&Orientation::Isometric)
+    );
+    let mut load = world.begin_room("den", [64.0, 0.0], &(Marker,)).unwrap();
+    load.spawn_next(&mut world, 4, &(Marker,)).unwrap();
+    load.finish(&mut world).unwrap();
+    assert_eq!(Orientation::of(&world), Orientation::Isometric);
+}

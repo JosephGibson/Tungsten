@@ -1,6 +1,6 @@
-# The isometric view (8.12, `isometric-view`) — draft
+# The isometric view (8.12, `isometric-view`) — in progress
 
-- **status:** draft
+- **status:** in progress
 - **goal:** Land 8.12 from the [roadmap redo](roadmap-redo.md)'s 8.12 row and §5.12 (`D-321`): a game drawn isometric (2:1) from a flat ground plane, opt-in, with orthogonal staying the default. The plan covers:
   - **The orientation:** core's `Orientation` (orthogonal or isometric) and its inverse, a World resource that a room's `orientation` sets at spawn; a `.tmj` that is not orthogonal is refused at load.
   - **Drawing:** the default extracts convert each ground point to the view: sprites (with `DrawHeight`, a lift above the ground point that physics never reads), tiles, lights, particles, world labels, debug draw and culling. Camera rigs, the cursor's world point and audio pan follow. The lit shader's reach becomes the ground's ellipse; otherwise the render crate stays 2D.
@@ -934,5 +934,8 @@ Test counts are quoted from `rtk proxy cargo test …`; a filter's count is the 
 
 | Step | Date | Verdict | Key numbers | Paths |
 | --- | --- | --- | --- | --- |
+| 1 | 2026-12-04 | Done | `df -h .`: 68G free before the first build, 56G at the commit. `rtk proxy cargo test -p tungsten-core --lib --locked -- orientation` → `16 passed; 0 failed`. `rtk proxy cargo test -p tungsten --lib --locked -- check::tests::orientation` → `1 passed; 0 failed`; the all-errors seed unchanged (`check.rs` +30 −0). Common checks: fmt exit 0; `just lint` 0; core 0 (1836 passed); render 0 (258); umbrella 0 (1369); kit 0 (1999); template 0 (186); 01 `guards:: saves::` 0 (66); 02 `guards_` 0 (39); 03 0 (12); the guard files' `git diff --quiet 19900b1b …` 0; `just repo-check` 0 (8 passed); `just ctx` 0; `just docs-ratchet` 0; `just api` then `just api-check` 0 (`api/tungsten-core.txt` +77). **Deviation from §2.3:** compile carries no field into `CompiledRoom`. With it, 02's `guards_generate` read `allocated_bytes: 6628380 -> 6629340`, a 02 pin outside the growth rule (§6). Spawn and patch read the registered document's `orientation` instead, and the pin holds; `RoomLoad` and `Begun` carry it and move no pin. **Review** (`/code-review medium`, 6 findings): (1) the level editor's close restores the post and ambient a room set but not its `Orientation`: confirmed; the fix is functional code outside the list (§6), so it is a follow-up. (2) A `.tmj` area after an isometric room stays isometric: by design (Q2), written in `docs/levels.md`. (3) Removing a live room's `orientation` reports `settings` and leaves the World as it is: stands, as the post and ambient do (`patch.rs`). (4) `ground_angle`'s doc under a turned camera: fixed, it reads the view's space. (5) `set_orientation`'s doc overclaimed: reworded. (6) `D-333` cited before its entry: stands; Step 11 adds it. | `crates/tungsten-core/src/{camera,lib}.rs`, `crates/tungsten-core/src/assets/{tilemap.rs,room/{mod,spawn,patch,command}.rs}`, their tests in `crates/tungsten-core/src/tests/{camera.rs,assets/}`, `crates/tungsten/src/tests/check.rs`, `docs/{assets,levels}.md`, `api/tungsten-core.txt`, this plan |
 
 ## Follow-ups
+
+- The level editor's close restores the `PostStack` and `AmbientLight` a room's spawn set, not its `Orientation` (`crates/tungsten/src/level_editor.rs:391-393`, `:493-531`): Step 1's review, outside its list. At the close: known issues.

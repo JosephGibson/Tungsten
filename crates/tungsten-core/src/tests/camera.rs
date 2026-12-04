@@ -406,3 +406,141 @@ fn a_rig_refuses_values_out_of_range() {
         .with_lead(RigLead::aim(96.0).with_smoothing(1.0));
     assert_eq!(follow.lead.map(|lead| lead.max), Some(96.0));
 }
+
+#[test]
+fn orientation_maps_ground_to_view_and_back_exactly() {
+    let iso = Orientation::Isometric;
+    for gx in -8..=8 {
+        for gy in -8..=8 {
+            let ground = Vec2::new(gx as f32 * 16.0, gy as f32 * 16.0);
+            let view = iso.to_view(ground);
+            assert_eq!(
+                view,
+                Vec2::new(((gx - gy) * 16) as f32, ((gx + gy) * 8) as f32)
+            );
+            assert_eq!(iso.to_ground(view), ground, "{ground}");
+            // And from the view's side: every view point is some ground's.
+            let point = Vec2::new(gx as f32 * 16.0, gy as f32 * 8.0);
+            assert_eq!(iso.to_view(iso.to_ground(point)), point, "{point}");
+        }
+    }
+    // A cell of side 32 draws as a 64 × 32 diamond.
+    assert_eq!(iso.to_view(Vec2::new(32.0, 0.0)), Vec2::new(32.0, 16.0));
+    assert_eq!(iso.to_view(Vec2::new(0.0, 32.0)), Vec2::new(-32.0, 16.0));
+    assert_eq!(iso.to_view(Vec2::new(32.0, 32.0)), Vec2::new(0.0, 32.0));
+}
+
+#[test]
+fn orientation_orthogonal_returns_its_input() {
+    let ortho = Orientation::Orthogonal;
+    let camera = CameraState {
+        position: Vec2::new(30.0, -12.0),
+        zoom: 2.0,
+        ..CameraState::new()
+    };
+    for point in [Vec2::ZERO, Vec2::new(17.25, -3.5), Vec2::new(-1e6, 1e-3)] {
+        assert_eq!(ortho.to_view(point), point);
+        assert_eq!(ortho.to_ground(point), point);
+        assert_eq!(
+            ortho.ground_at(&camera, point),
+            camera.screen_to_world(point)
+        );
+        assert_eq!(
+            ortho.screen_at(&camera, point),
+            camera.world_to_screen(point)
+        );
+    }
+    let (min, max) = (Vec2::new(-4.0, 2.0), Vec2::new(9.0, 11.0));
+    assert_eq!(ortho.view_rect(min, max), (min, max));
+    assert_eq!(ortho.ground_rect(min, max), (min, max));
+    for angle in [0.0, 0.3, -2.0, std::f32::consts::PI] {
+        assert_eq!(ortho.ground_angle(angle), angle);
+    }
+}
+
+#[test]
+fn orientation_view_rect_and_ground_rect_hold_the_converted_corners() {
+    let iso = Orientation::Isometric;
+    // A 2 × 1 block of 32-unit cells draws in the AABB of its diamond.
+    let (min, max) = iso.view_rect(Vec2::ZERO, Vec2::new(64.0, 32.0));
+    assert_eq!((min, max), (Vec2::new(-32.0, 0.0), Vec2::new(64.0, 48.0)));
+    // A view rect's ground AABB holds every ground point drawn in it.
+    let (view_min, view_max) = (Vec2::new(-100.0, 20.0), Vec2::new(260.0, 200.0));
+    let (ground_min, ground_max) = iso.ground_rect(view_min, view_max);
+    for x in 0..=36 {
+        for y in 0..=18 {
+            let view = view_min + Vec2::new(x as f32, y as f32) * 10.0;
+            let ground = iso.to_ground(view);
+            assert!(
+                ground.cmpge(ground_min).all() && ground.cmple(ground_max).all(),
+                "{view} -> {ground} outside {ground_min}..{ground_max}"
+            );
+        }
+    }
+    // Its corners are the ground's of the view's corners.
+    assert_eq!(ground_min, Vec2::new(-30.0, -110.0));
+    assert_eq!(ground_max, Vec2::new(330.0, 250.0));
+}
+
+#[test]
+fn orientation_ground_angle_names_the_screens_eight_headings() {
+    let iso = Orientation::Isometric;
+    for step in 0..8 {
+        let screen = step as f32 * std::f32::consts::FRAC_PI_4;
+        let ground = iso.ground_angle(screen);
+        let drawn = iso.to_view(Vec2::from_angle(ground));
+        let back = drawn.y.atan2(drawn.x);
+        let delta = (back - screen).rem_euclid(std::f32::consts::TAU);
+        assert!(
+            delta < 1e-5 || std::f32::consts::TAU - delta < 1e-5,
+            "screen {screen}: ground {ground} draws at {back}"
+        );
+    }
+    // Screen east is ground (1, -1); screen south (y down) is ground (1, 1).
+    assert!((iso.ground_angle(0.0) + std::f32::consts::FRAC_PI_4).abs() < 1e-6);
+    assert!((iso.ground_angle(FRAC_PI_2) - std::f32::consts::FRAC_PI_4).abs() < 1e-6);
+}
+
+#[test]
+fn orientation_ground_at_inverts_screen_at() {
+    let iso = Orientation::Isometric;
+    let camera = CameraState {
+        position: Vec2::new(-320.0, 40.0),
+        zoom: 2.0,
+        rotation: 0.0,
+        shake: Vec2::ZERO,
+    };
+    for ground in [
+        Vec2::ZERO,
+        Vec2::new(128.0, 64.0),
+        Vec2::new(-40.0, 300.0),
+        Vec2::new(17.5, -9.25),
+    ] {
+        let screen = iso.screen_at(&camera, ground);
+        assert_eq!(screen, camera.world_to_screen(iso.to_view(ground)));
+        assert_vec2_close(iso.ground_at(&camera, screen), ground);
+    }
+    // The window's top-left shows the camera's view point.
+    assert_vec2_close(
+        iso.ground_at(&camera, Vec2::ZERO),
+        iso.to_ground(camera.position),
+    );
+}
+
+#[test]
+fn orientation_of_a_world_is_its_resource_and_orthogonal_without_one() {
+    let mut world = World::new();
+    assert_eq!(Orientation::of(&world), Orientation::Orthogonal);
+    assert!(!Orientation::of(&world).is_isometric());
+    world.insert_resource(Orientation::Isometric);
+    assert_eq!(Orientation::of(&world), Orientation::Isometric);
+    assert!(Orientation::of(&world).is_isometric());
+    // Its JSON names are snake case.
+    assert_eq!(
+        serde_json::to_string(&Orientation::Isometric).unwrap(),
+        "\"isometric\""
+    );
+    let ortho: Orientation = serde_json::from_str("\"orthogonal\"").unwrap();
+    assert_eq!(ortho, Orientation::Orthogonal);
+    assert!(serde_json::from_str::<Orientation>("\"staggered\"").is_err());
+}

@@ -7,6 +7,7 @@ pub(crate) const FULL: &str = r#"{
   "version": 1,
   "cell": [16, 16],
   "size": [40, 24],
+  "orientation": "isometric",
   "tileset": "cave",
   "layers": [
     { "name": "art", "z": 1, "unlit": true, "tint": [200, 220, 255, 255] },
@@ -837,4 +838,84 @@ fn the_fixture_rooms_write_no_mark() {
             canonical
         );
     }
+}
+
+#[test]
+fn orientation_absent_keeps_a_room_byte_for_byte_and_given_round_trips() {
+    // Every room file today has no orientation: its canonical text holds.
+    let bare = r#"{ "version": 1, "cell": [8, 8], "size": [2, 2] }"#;
+    let room = Room::from_json(bare).unwrap();
+    assert_eq!(room.orientation, None);
+    assert_eq!(Room::new([8, 8], [2, 2]), room);
+    assert_eq!(
+        room.to_canonical(),
+        "{\n  \"cell\": [8, 8],\n  \"size\": [2, 2],\n  \"version\": 1\n}\n"
+    );
+    for text in [
+        include_str!("../../../../tungsten/tests/fixtures/rooms/rooms/cave.json"),
+        include_str!("../../../../tungsten/tests/fixtures/rooms/rooms/hall.json"),
+    ] {
+        let room = Room::from_json(text).unwrap();
+        assert_eq!(room.orientation, None);
+        let canonical = room.to_canonical();
+        assert!(!canonical.contains("orientation"), "{canonical}");
+        assert_eq!(Room::from_json(&canonical).unwrap(), room);
+    }
+    // Given, it reads, writes and reads back as itself.
+    for (name, orientation) in [
+        ("isometric", Orientation::Isometric),
+        ("orthogonal", Orientation::Orthogonal),
+    ] {
+        let text = format!(
+            r#"{{ "version": 1, "cell": [32, 32], "size": [4, 4], "orientation": "{name}" }}"#
+        );
+        let room = Room::from_json(&text).unwrap();
+        assert_eq!(room.orientation, Some(orientation));
+        let canonical = room.to_canonical();
+        assert!(
+            canonical.contains(&format!("\"orientation\": \"{name}\"")),
+            "{canonical}"
+        );
+        assert_eq!(Room::from_json(&canonical).unwrap(), room);
+    }
+    // An unknown one names its field.
+    let err = Room::from_json(
+        r#"{ "version": 1, "cell": [8, 8], "size": [2, 2], "orientation": "staggered" }"#,
+    )
+    .unwrap_err();
+    assert_eq!(err.field, "orientation", "{err}");
+}
+
+#[test]
+fn orientation_isometric_refuses_a_room_whose_cells_are_not_square() {
+    let err = Room::from_json(
+        r#"{ "version": 1, "cell": [32, 16], "size": [4, 4], "orientation": "isometric" }"#,
+    )
+    .unwrap_err();
+    assert_eq!(
+        err.to_string(),
+        "cell: an isometric room's cells are square (got [32, 16])"
+    );
+    // Orthogonal, or no orientation, takes any cell.
+    for orientation in [r#", "orientation": "orthogonal""#, ""] {
+        let text = format!(r#"{{ "version": 1, "cell": [32, 16], "size": [4, 4]{orientation} }}"#);
+        assert!(Room::from_json(&text).is_ok(), "{text}");
+    }
+    // A room built in code is checked alike.
+    let mut room = Room::new([32, 16], [4, 4]);
+    room.orientation = Some(Orientation::Isometric);
+    assert_eq!(room.validate().unwrap_err().field, "cell");
+}
+
+#[test]
+fn orientation_the_schema_names_its_two_values() {
+    let schema = json_schema();
+    let field = &schema["properties"]["orientation"];
+    assert_eq!(field["enum"], json!(["orthogonal", "isometric"]));
+    assert!(
+        field["description"].as_str().unwrap().contains("square"),
+        "{field}"
+    );
+    let room = Room::from_json(FULL).unwrap();
+    assert_eq!(room.orientation, Some(Orientation::Isometric));
 }

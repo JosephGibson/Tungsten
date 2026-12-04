@@ -936,3 +936,33 @@ fn an_unknown_sprite_in_a_screen_fails_the_check() {
         "{message}"
     );
 }
+
+#[test]
+fn orientation_of_an_isometric_tmj_is_reported_with_its_file() {
+    let game = Folder::new();
+    game.png("assets/sprites/hero.png", 16);
+    let map = tmj("hero").replacen(
+        "\"tilewidth\"",
+        "\"orientation\": \"isometric\", \"tilewidth\"",
+        1,
+    );
+    game.write("assets/maps/level.tmj", &map);
+    let root = game.write(
+        "assets/manifest.json",
+        r#"{"sprites": {"hero": {"path": "sprites/hero.png"}},
+            "tilemaps": {"level": {"path": "maps/level.tmj"}}}"#,
+    );
+    let mut app = game_world();
+    let errors = check_files(app.world_mut(), &[root], &game.0);
+    let report: Vec<String> = errors
+        .iter()
+        .map(|e| format!("{}: {}", e.file.display(), e.message))
+        .collect();
+    assert_eq!(errors.len(), 1, "{report:#?}");
+    assert!(
+        report[0].starts_with("assets/maps/level.tmj: Failed to load tilemap 'level'")
+            && report[0].contains("orientation 'isometric' is not supported")
+            && report[0].contains("\"orientation\": \"isometric\""),
+        "{report:#?}"
+    );
+}

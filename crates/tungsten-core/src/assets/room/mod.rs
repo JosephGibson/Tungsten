@@ -47,6 +47,7 @@ use std::fmt;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value, json};
 
+use crate::camera::Orientation;
 use crate::canonical::{self, Arrays};
 use crate::post::PostPass;
 
@@ -94,6 +95,11 @@ pub struct Room {
     /// The room's size in cells, `[columns, rows]`, each 1 to
     /// [`MAX_ROOM_CELLS`].
     pub size: [u32; 2],
+    /// How its ground draws, which its spawn sets as the World's
+    /// [`Orientation`] when it differs; the World's view is left as it is
+    /// when absent. An isometric room's cells are square.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub orientation: Option<Orientation>,
     /// The `tilesets` ID its tiles come from; needed once any layer exists.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tileset: Option<String>,
@@ -338,6 +344,7 @@ impl Room {
             version: ROOM_VERSION,
             cell,
             size,
+            orientation: None,
             tileset: None,
             layers: Vec::new(),
             shapes: Vec::new(),
@@ -411,6 +418,15 @@ impl Room {
                     format!("a room is 1 to {MAX_ROOM_CELLS} cells on an axis (got {cells})"),
                 ));
             }
+        }
+        if self.orientation == Some(Orientation::Isometric) && self.cell[0] != self.cell[1] {
+            return Err(RoomError::new(
+                "cell",
+                format!(
+                    "an isometric room's cells are square (got [{}, {}])",
+                    self.cell[0], self.cell[1]
+                ),
+            ));
         }
         if let Some(tileset) = &self.tileset
             && tileset.is_empty()
@@ -1085,6 +1101,13 @@ pub fn json_schema() -> Value {
                 described(
                     pair(json!({ "type": "integer", "minimum": 1, "maximum": MAX_ROOM_CELLS })),
                     "The room's size in cells, `[columns, rows]`.",
+                ),
+            ),
+            (
+                "orientation",
+                described(
+                    json!({ "enum": ["orthogonal", "isometric"] }),
+                    "How its ground draws, set as the game's view at its spawn: `isometric` draws each cell as a 2:1 diamond and needs square cells; the game's view is left as it is when absent.",
                 ),
             ),
             (

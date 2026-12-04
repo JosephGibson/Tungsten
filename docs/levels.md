@@ -9,7 +9,7 @@ What each surface reaches:
 | Objects: place, move, delete, copy, rename, override | yes | yes | yes |
 | Cells: paint and erase, by cell or by rectangle | yes | yes | yes |
 | Places: a point and an area placed, moved, deleted, linked | yes | yes | yes |
-| Shapes, layers, routes and the room's own fields (size, tileset, post, ambient, budget) | no: the command line's | yes | yes |
+| Shapes, layers, routes and the room's own fields (size, orientation, tileset, post, ambient, budget) | no: the command line's | yes | yes |
 | Undo and redo | yes, 64 a room | yes, every apply | yes, 64 a room |
 | Make a room | opens any listed room; makes none | `new` | no: it stages listed rooms |
 | Write the room's file | at each edit | at each apply | never: a `level` step edits the live room alone |
@@ -50,6 +50,7 @@ A room is one JSON file, listed in the manifest's `rooms` by its ID. Its tiles c
 The conventions every surface shares:
 
 - Positions are in cells from the room's top-left corner, x to the right and y down; `cell` is a cell's size in pixels and `size` the room's in cells.
+- `orientation` is how the room's ground draws. Absent, the game's view stays as it is. `"isometric"` draws each cell as a 2:1 diamond, a 32-pixel cell as 64 × 32, and needs square cells; the room's spawn sets the game's view to it (the World's `Orientation`), and a later room that gives one sets it again. A room without one, a generated room included, and a `.tmj` map take the game's view, so one World holds one view. Positions, physics and saves stay on the flat ground in either view. A Tiled `.tmj` map loads orthogonal only and refuses another `orientation`.
 - A `rect` is `[col, row, width, height]`. A shape's rect, polygon and line take whole cells.
 - An object's `at` and a place's `point` are in cells too, fractions allowed: `at` times `cell` is where the prefab's sprite draws from, its top-left unless the sprite has an anchor. An object one cell tall standing on a floor whose top row is 12 has `at` row 11.
 - IDs, layer names and room IDs are `[a-z][a-z0-9_]*`. An ID is unique across the room's shapes, objects and places. In the running game an object is named `<room>.<id>`.
@@ -111,7 +112,7 @@ A batch is a JSON array of commands, each an object with one verb. `tungsten sch
 | --- | --- | --- |
 | `place` | one of `objects`, `shapes`, `places` (an entry as the room file writes it) or `layers` (a layer); `index` in its list, its end when absent | `{ "place": { "objects": { "id": "gem_2", "prefab": "gem", "at": [13, 11] } } }` |
 | `move` | `id`, and `by` an offset or `to` a point, in cells; a shape moves by whole cells and carries the objects `on` it | `{ "move": { "id": "gem_2", "by": [3, 0] } }` |
-| `set` | `path` and `value`, on entry `id`, on layer `layer`, or on the room itself (`size`, `tileset`, `post`, `ambient`, `budget`) with neither; `set.<key>` is one override of an object; `null` removes an optional field | `{ "set": { "id": "guard", "path": "set.health.max", "value": 50 } }` |
+| `set` | `path` and `value`, on entry `id`, on layer `layer`, or on the room itself (`size`, `orientation`, `tileset`, `post`, `ambient`, `budget`) with neither; `set.<key>` is one override of an object; `null` removes an optional field | `{ "set": { "id": "guard", "path": "set.health.max", "value": 50 } }` |
 | `delete` | `id` or `layer` | `{ "delete": { "id": "gem_2" } }` |
 | `duplicate` | `id`, `as` the copy's ID, `by` its offset | `{ "duplicate": { "id": "gem_1", "as": "gem_2", "by": [2, 0] } }` |
 | `paint` | `layer`, `rect` or `cells` (`[col, row]` each), `tile` by its sprite; `"tile": null` removes the overrides | `{ "paint": { "layer": "solid", "rect": [4, 12, 2, 2], "tile": "dummy" } }` |

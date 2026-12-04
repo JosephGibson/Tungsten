@@ -1246,3 +1246,43 @@ fn a_point_maps_to_its_cell_and_back() {
         }
     }
 }
+
+/// A 1 × 1 map of one tile, with `orientation` when given.
+fn map_oriented(orientation: Option<&str>) -> serde_json::Value {
+    let mut map = serde_json::json!({
+        "tilewidth": 16, "tileheight": 16, "width": 1, "height": 1,
+        "tilesets": [{ "firstgid": 1, "tiles": [
+            { "id": 0, "properties": [{ "name": "sprite_id", "type": "string", "value": "a" }] }
+        ]}],
+        "layers": [{ "type": "tilelayer", "name": "bg", "data": [1] }]
+    });
+    if let Some(orientation) = orientation {
+        map["orientation"] = serde_json::json!(orientation);
+    }
+    map
+}
+
+#[test]
+fn orientation_other_than_orthogonal_is_refused_naming_the_rooms_field() {
+    // Read as orthogonal, an isometric map would load as a grid of its tile
+    // size, drawn wrong with no word.
+    for orientation in ["isometric", "staggered", "hexagonal"] {
+        let err = load_json(&map_oriented(Some(orientation))).unwrap_err();
+        let TilemapError::Invalid { message, .. } = &err else {
+            panic!("{orientation}: {err}");
+        };
+        assert!(
+            message.contains(&format!("'{orientation}'"))
+                && message.contains("\"orientation\": \"isometric\""),
+            "{message}"
+        );
+    }
+}
+
+#[test]
+fn orientation_orthogonal_or_absent_loads() {
+    for orientation in [Some("orthogonal"), None] {
+        let map = load_json(&map_oriented(orientation)).unwrap();
+        assert_eq!((map.width, map.height, map.tile_width), (1, 1, 16));
+    }
+}

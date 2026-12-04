@@ -20,6 +20,7 @@ use std::f32::consts::{FRAC_PI_2, TAU};
 
 use glam::camera::rh::proj::directx::orthographic;
 use glam::{Mat4, Vec2, Vec3};
+use serde::{Deserialize, Serialize};
 
 use crate::components::Transform;
 use crate::debug_draw::DebugDraw;
@@ -1325,6 +1326,127 @@ impl Default for CameraState {
     fn default() -> Self {
         Self::new()
     }
+}
+
+/// How the ground plane is drawn (redo 8.12, `D-333`): orthogonal, the
+/// default, or isometric 2:1, where a ground cell of side s draws as a
+/// 2s × s diamond.
+///
+/// A World resource, absent in an orthogonal game: [`Orientation::of`]
+/// reads it, and a room that gives an `orientation` sets it at its spawn.
+/// Positions, physics, navigation and saves stay on the flat ground plane;
+/// the default extracts convert each ground point with
+/// [`to_view`](Self::to_view), and the camera works in the view's space.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Orientation {
+    /// The ground drawn as it is: a view point is its ground point.
+    #[default]
+    Orthogonal,
+    /// The ground drawn 2:1: ground (x, y) at view (x − y, (x + y) / 2).
+    Isometric,
+}
+
+impl Orientation {
+    /// The World's orientation: its resource, orthogonal when absent.
+    #[must_use]
+    pub fn of(world: &World) -> Self {
+        world.get_resource::<Self>().copied().unwrap_or_default()
+    }
+
+    /// Whether it draws the ground isometric.
+    #[must_use]
+    pub fn is_isometric(self) -> bool {
+        self == Self::Isometric
+    }
+
+    /// The view point of ground point `ground`: (x − y, (x + y) / 2) under
+    /// the view, `ground` itself under orthogonal. It is linear about the
+    /// origin, so it maps directions too.
+    #[must_use]
+    pub fn to_view(self, ground: Vec2) -> Vec2 {
+        match self {
+            Self::Orthogonal => ground,
+            Self::Isometric => Vec2::new(ground.x - ground.y, ground.x.midpoint(ground.y)),
+        }
+    }
+
+    /// The ground point drawn at view point `view`, the inverse of
+    /// [`to_view`](Self::to_view): (x / 2 + y, y − x / 2) under the view,
+    /// `view` itself under orthogonal.
+    #[must_use]
+    pub fn to_ground(self, view: Vec2) -> Vec2 {
+        match self {
+            Self::Orthogonal => view,
+            Self::Isometric => Vec2::new(view.x * 0.5 + view.y, view.y - view.x * 0.5),
+        }
+    }
+
+    /// The view's AABB of the ground rect `min`..`max`: its four corners
+    /// through [`to_view`](Self::to_view), `(min, max)`.
+    #[must_use]
+    pub fn view_rect(self, min: Vec2, max: Vec2) -> (Vec2, Vec2) {
+        match self {
+            Self::Orthogonal => (min, max),
+            Self::Isometric => corners_aabb(min, max, |point| self.to_view(point)),
+        }
+    }
+
+    /// The ground's AABB of the view rect `min`..`max`: its four corners
+    /// through [`to_ground`](Self::to_ground), `(min, max)`. It holds every
+    /// ground point drawn in the rect, and more.
+    #[must_use]
+    pub fn ground_rect(self, min: Vec2, max: Vec2) -> (Vec2, Vec2) {
+        match self {
+            Self::Orthogonal => (min, max),
+            Self::Isometric => corners_aabb(min, max, |point| self.to_ground(point)),
+        }
+    }
+
+    /// The ground heading drawn at view angle `angle` (radians, y down, in
+    /// the view's space: the screen's for an unturned camera): the angle
+    /// of [`to_ground`](Self::to_ground) of that direction, so a screen
+    /// turn names a ground heading; `angle` itself under orthogonal.
+    #[must_use]
+    pub fn ground_angle(self, angle: f32) -> f32 {
+        match self {
+            Self::Orthogonal => angle,
+            Self::Isometric => {
+                let ground = self.to_ground(Vec2::from_angle(angle));
+                ground.y.atan2(ground.x)
+            }
+        }
+    }
+
+    /// The ground point drawn at `screen` (physical pixels from the
+    /// window's top-left): [`to_ground`](Self::to_ground) of the camera's
+    /// [`screen_to_world`](CameraState::screen_to_world).
+    #[must_use]
+    pub fn ground_at(self, camera: &CameraState, screen: Vec2) -> Vec2 {
+        self.to_ground(camera.screen_to_world(screen))
+    }
+
+    /// The screen point at which ground point `ground` draws, the inverse
+    /// of [`ground_at`](Self::ground_at).
+    #[must_use]
+    pub fn screen_at(self, camera: &CameraState, ground: Vec2) -> Vec2 {
+        camera.world_to_screen(self.to_view(ground))
+    }
+}
+
+/// The AABB of rect `min`..`max`'s four corners through `map`.
+fn corners_aabb(min: Vec2, max: Vec2, map: impl Fn(Vec2) -> Vec2) -> (Vec2, Vec2) {
+    let corners = [
+        map(min),
+        map(Vec2::new(max.x, min.y)),
+        map(Vec2::new(min.x, max.y)),
+        map(max),
+    ];
+    let low = corners.iter().fold(Vec2::INFINITY, |low, &c| low.min(c));
+    let high = corners
+        .iter()
+        .fold(Vec2::NEG_INFINITY, |high, &c| high.max(c));
+    (low, high)
 }
 
 #[cfg(test)]

@@ -56,6 +56,10 @@ struct TiledMap {
     tileheight: u32,
     width: u32,
     height: u32,
+    /// Tiled's map orientation; absent reads as `orthogonal`, the only one
+    /// the loader takes.
+    #[serde(default)]
+    orientation: Option<String>,
     tilesets: Vec<TiledTileset>,
     layers: Vec<TiledLayer>,
 }
@@ -835,6 +839,19 @@ impl TilemapData {
                 path: path.clone(),
                 error,
             })?;
+        // An isometric map read as orthogonal would load as a grid of its
+        // tile size, drawn wrong with no word.
+        if let Some(orientation) = tiled.orientation.as_deref()
+            && orientation != "orthogonal"
+        {
+            return Err(TilemapError::Invalid {
+                path,
+                message: format!(
+                    "orientation '{orientation}' is not supported: a .tmj map loads orthogonal; \
+                     a room's \"orientation\": \"isometric\" draws a level isometric"
+                ),
+            });
+        }
 
         // Single embedded tileset; sprite IDs come from tile properties.
         let ts = tiled

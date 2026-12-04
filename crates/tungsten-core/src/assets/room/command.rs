@@ -9,7 +9,7 @@
 //! | --- | --- | --- |
 //! | `place` | `{"objects" \| "shapes" \| "places": entry, "index"?}`, or `{"layers": layer, "index"?}` | `delete` |
 //! | `move` | `{"id", "by": [dx, dy]}` or `{"id", "to": [x, y]}`; a shape carries the objects `on` it | the move back |
-//! | `set` | `{"id" \| "layer"?, "path", "value"}`: no `id` for the room's `size`, `tileset`, `post`, `ambient` and `budget`; `set.<key>` one override; `null` removes an optional field | `set` the old value |
+//! | `set` | `{"id" \| "layer"?, "path", "value"}`: no `id` for the room's `size`, `orientation`, `tileset`, `post`, `ambient` and `budget`; `set.<key>` one override; `null` removes an optional field | `set` the old value |
 //! | `delete` | `{"id"}` or `{"layer"}`; objects `on` a deleted shape lose `on` | `place` at its index, `on` restored |
 //! | `duplicate` | `{"id", "as", "by"?}`; an object's copy carries no `generator` | `delete` |
 //! | `paint` | `{"layer", "rect" \| "cells", "tile"}`: overrides; `"tile": null` removes them | the old overrides |
@@ -751,11 +751,20 @@ impl Room {
         }
         let Some(id) = &set.id else {
             let root = path.split('.').next().unwrap_or_default();
-            if !["size", "tileset", "post", "ambient", "budget"].contains(&root) {
+            if ![
+                "size",
+                "orientation",
+                "tileset",
+                "post",
+                "ambient",
+                "budget",
+            ]
+            .contains(&root)
+            {
                 return Err(RoomError::new(
                     "path",
                     format!(
-                        "the room's own fields are `size`, `tileset`, `post`, `ambient` and `budget` (got `{path}`)"
+                        "the room's own fields are `size`, `orientation`, `tileset`, `post`, `ambient` and `budget` (got `{path}`)"
                     ),
                 ));
             }
@@ -1465,7 +1474,7 @@ pub fn batch_schema() -> Value {
             (
                 "id",
                 id(
-                    "The entry; with neither `id` nor `layer`, the room itself (`size`, `tileset`, `post`, `ambient`, `budget`).",
+                    "The entry; with neither `id` nor `layer`, the room itself (`size`, `orientation`, `tileset`, `post`, `ambient`, `budget`).",
                 ),
             ),
             ("layer", layer()),

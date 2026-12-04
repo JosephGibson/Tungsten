@@ -36,7 +36,7 @@ use std::fmt;
 
 use glam::{Vec2, Vec3};
 
-use super::spawn::RegisteredTileset;
+use super::spawn::{RegisteredTileset, set_orientation};
 use super::{
     CompiledRoom, ROOM_OBJECT_LAYER, Room, RoomCommand, RoomCommandError, RoomContext, RoomJournal,
     RoomObject, RoomRegistry, TILESET_VERSION, Tileset, hint,
@@ -46,6 +46,7 @@ use crate::assets::tilemap::{MapObject, TileIndex, TilemapData};
 use crate::assets::{
     PrefabError, PrefabRegistry, PreparedPrefab, TilemapInstance, TilemapRegistry,
 };
+use crate::camera::Orientation;
 use crate::ecs::{CommandBuffer, Entity, World};
 use crate::lighting::AmbientLight;
 use crate::physics::PhysicsLayers;
@@ -72,7 +73,7 @@ pub struct RoomPatch {
     pub respawned: Vec<String>,
     /// Whether its places changed.
     pub places: bool,
-    /// Whether its `post` or `ambient` changed.
+    /// Whether its `post`, `ambient` or `orientation` changed.
     pub settings: bool,
 }
 
@@ -115,7 +116,7 @@ impl fmt::Display for RoomPatch {
             parts.push("its places".to_owned());
         }
         if self.settings {
-            parts.push("its post or ambient".to_owned());
+            parts.push("its post, ambient or orientation".to_owned());
         }
         if parts.is_empty() {
             write!(f, "room `{}` unchanged", self.room)
@@ -220,6 +221,7 @@ struct Live {
     spawn: Vec<(PreparedPrefab, String)>,
     post: Option<Vec<PostPass>>,
     ambient: Option<Vec3>,
+    orientation: Option<Orientation>,
 }
 
 /// What a patch's spawn carries through its flush, so the patch finds the
@@ -480,11 +482,14 @@ impl World {
 
         let rooms = self.rooms_with(id)?;
         let before = &rooms.rooms[id].compiled;
+        let before_orientation = rooms.rooms[id].document.orientation;
         let mut report = RoomPatch {
             room: id.to_owned(),
             objects: before.map.object_layers != compiled.map.object_layers,
             places: before.places != compiled.places,
-            settings: before.post != compiled.post || before.ambient != compiled.ambient,
+            settings: before.post != compiled.post
+                || before.ambient != compiled.ambient
+                || before_orientation != document.orientation,
             ..RoomPatch::default()
         };
         let map = map_write(&before.map, &compiled.map);
@@ -551,6 +556,9 @@ impl World {
                 let ambient = (before.ambient != compiled.ambient)
                     .then_some(compiled.ambient)
                     .flatten();
+                let orientation = (before_orientation != document.orientation)
+                    .then_some(document.orientation)
+                    .flatten();
                 let spawn = if spawn_names.is_empty() {
                     Vec::new()
                 } else {
@@ -565,6 +573,7 @@ impl World {
                     spawn,
                     post,
                     ambient,
+                    orientation,
                 })
             }
             None => None,
@@ -631,6 +640,7 @@ impl World {
             if let Some(ambient) = live.ambient {
                 self.insert_resource(AmbientLight(ambient));
             }
+            set_orientation(self, live.orientation);
         }
         if clear && let Some(journal) = self.get_resource_mut::<RoomJournal>() {
             journal.clear(&id);

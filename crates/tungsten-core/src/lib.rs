@@ -50,7 +50,7 @@ pub use assets::{
 pub use audio::{AudioBus, AudioCommand, AudioCommands, MAX_VOICES, Voice};
 pub use camera::{
     CameraAim, CameraBounds, CameraController, CameraFrame, CameraRig, CameraState, FixedRig,
-    FollowRig, LeadFrom, RigBlend, RigKind, RigLead,
+    FollowRig, LeadFrom, Orientation, RigBlend, RigKind, RigLead,
 };
 pub use component_registry::{
     ComponentError, ComponentRegistry, MissingAsset, PreparedComponent, SpawnContext,

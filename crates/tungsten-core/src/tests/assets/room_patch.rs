@@ -526,3 +526,33 @@ fn a_refused_batch_gives_its_reason_without_the_path() {
     assert_eq!(err.message(), "room `cave`: tileset: no tileset `nope`");
     assert_eq!(err.reason(), "tileset: no tileset `nope`");
 }
+
+#[test]
+fn orientation_a_patch_that_changes_it_switches_the_world() {
+    let mut world = world();
+    let spawned = spawn(&mut world, &cave());
+    assert!(!world.has_resource::<Orientation>());
+    let mut iso = cave();
+    iso["orientation"] = json!("isometric");
+    let patch = world.patch_room("cave", room(&iso)).unwrap();
+    assert!(patch.settings, "{patch}");
+    assert!(patch.to_string().contains("orientation"), "{patch}");
+    assert_eq!(Orientation::of(&world), Orientation::Isometric);
+    // The map holds no orientation, so its cells patch as before.
+    assert_eq!(patch.map, MapPatch::Unchanged);
+    // Back to orthogonal, it switches again; dropping the field leaves the
+    // World's view as it is.
+    let mut ortho = cave();
+    ortho["orientation"] = json!("orthogonal");
+    world.patch_room("cave", room(&ortho)).unwrap();
+    assert_eq!(Orientation::of(&world), Orientation::Orthogonal);
+    world.insert_resource(Orientation::Isometric);
+    let patch = world.patch_room("cave", room(&cave())).unwrap();
+    assert!(patch.settings);
+    assert_eq!(Orientation::of(&world), Orientation::Isometric);
+    // A room that is not live sets nothing until it spawns.
+    leave(&mut world, &spawned);
+    world.remove_resource::<Orientation>();
+    world.patch_room("cave", room(&iso)).unwrap();
+    assert!(!world.has_resource::<Orientation>());
+}
