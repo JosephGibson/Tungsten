@@ -170,11 +170,11 @@ fn every_registered_scene_name_and_kind_is_described_and_nothing_else() {
     let kinds: BTreeSet<&str> = descriptions.kinds().map(|(kind, _)| kind).collect();
     let registered_kinds: BTreeSet<&str> = world.resource::<DataRegistry>().kinds().collect();
     assert_eq!(kinds, registered_kinds);
-    assert_eq!(described.len(), 77);
-    assert_eq!(kinds.len(), 32);
+    assert_eq!(described.len(), 78);
+    assert_eq!(kinds.len(), 33);
     assert_eq!(
         descriptions.shapes().count(),
-        227,
+        229,
         "7.10c's lob, the prefab and roll actions' object forms, the cone, the conduction, \
          the projectile's end and the place; 7.10g's clip rule, blink, path rider and tag look; \
          7.18's camera box, lead, follow and fixed, and the camera action; 7.13c's impact extra \
@@ -189,7 +189,7 @@ fn every_registered_scene_name_and_kind_is_described_and_nothing_else() {
          contribution, the calendar, its start, season and ambient, the weather and its state, \
          and the body plan and its site; 8.1's travel action, a calendar's phase, a schedule, its \
          block and a resident; 8.1's cutscene, its step, and its camera, move, fade, music \
-         and light steps; 8.2's navigator goal and the walker's hop and leap, perception's sight, dark and memory, and the remembered goal; 8.2's hearing, sharing and the noise action; 8.2's advert; 8.2's mind entry, consideration and recheck, and the behaviour and its step; 8.2's mind cover; 8.2's squad morale; 8.2's volley; 8.2's weapon, its bloom, its burst and a charge level; 8.2's hit-stop action; 8.2's spawn wave and wave group; 8.14's pattern entry, its contributor and the contributor's eighteen forms, a surround's ring, and an influence layer; 8.14's second plan's who, faction and stance condition, the reputation and opinion bands, and the opinion action and condition, the meet block, the attack step and the taunt action, and the act and the act action; 8.9's second part's advert stock, a base's spoiling and its stage, an advert's work, a blueprint's tile and need, and the storyteller, its phases, points and wealth, and its event, and the population and its group; 8.7's line `per` and the support"
+         and light steps; 8.2's navigator goal and the walker's hop and leap, perception's sight, dark and memory, and the remembered goal; 8.2's hearing, sharing and the noise action; 8.2's advert; 8.2's mind entry, consideration and recheck, and the behaviour and its step; 8.2's mind cover; 8.2's squad morale; 8.2's volley; 8.2's weapon, its bloom, its burst and a charge level; 8.2's hit-stop action; 8.2's spawn wave and wave group; 8.14's pattern entry, its contributor and the contributor's eighteen forms, a surround's ring, and an influence layer; 8.14's second plan's who, faction and stance condition, the reputation and opinion bands, and the opinion action and condition, the meet block, the attack step and the taunt action, and the act and the act action; 8.9's second part's advert stock, a base's spoiling and its stage, an advert's work, a blueprint's tile and need, and the storyteller, its phases, points and wealth, and its event, and the population and its group; 8.7's line `per` and the support; 8.7's passive tree and its node"
     );
 }
 
@@ -249,6 +249,10 @@ fn every_shape_a_field_names_is_described() {
                     "rolled_value",
                     // A number's stand-in in a sim status band's `at`.
                     "drawn_at",
+                    // A `passive_trees` entry, and a node, which its
+                    // `nodes` field names by its form.
+                    "passive_node",
+                    "passive_tree",
                     // A map's values, which an `Object` field names by its
                     // form: a body plan's sites and a weather's states.
                     "body_site",
@@ -581,9 +585,9 @@ fn the_snapshot_renders_one_line_per_component_shape_and_field() {
     let world = world();
     let text = world.resource::<KitDescriptions>().render();
     let count = |prefix: &str| text.lines().filter(|l| l.starts_with(prefix)).count();
-    assert_eq!(count("component "), 77);
-    assert_eq!(count("shape "), 227);
-    assert_eq!(count("kind "), 32);
+    assert_eq!(count("component "), 78);
+    assert_eq!(count("shape "), 229);
+    assert_eq!(count("kind "), 33);
     assert!(count("  field ") >= 40, "{}", count("  field "));
     assert!(text.contains("component health: "));
     assert!(text.contains("  field invulnerability: f32 (>= 0) = 0.0 "));

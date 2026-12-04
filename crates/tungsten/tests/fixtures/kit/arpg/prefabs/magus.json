@@ -1,0 +1,98 @@
+{
+  "tag": "magus",
+  "components": {
+    "tags": [
+      "team.player"
+    ],
+    "stats": {
+      "mana": 100,
+      "damage": {
+        "base": 0,
+        "lines": [
+          {
+            "modifier": {
+              "pct": 0.08
+            },
+            "with": {
+              "all": [
+                "skill.spell"
+              ]
+            }
+          },
+          {
+            "modifier": {
+              "pct": 0.26
+            },
+            "with": {
+              "all": [
+                "skill.spell"
+              ]
+            }
+          },
+          {
+            "modifier": {
+              "pct": 0.22
+            },
+            "with": {
+              "any": [
+                "elemental.fire"
+              ]
+            }
+          },
+          {
+            "modifier": {
+              "mul": 1.1
+            },
+            "with": {
+              "any": [
+                "elemental.fire"
+              ]
+            }
+          }
+        ]
+      },
+      "crit_chance": 0,
+      "crit_multiplier": 1.5,
+      "use_speed": {
+        "base": 1,
+        "lines": [
+          {
+            "modifier": {
+              "pct": 0.11
+            },
+            "with": {
+              "all": [
+                "skill.spell"
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "abilities": [
+      {
+        "id": "cinder_volley",
+        "level": 10,
+        "supports": [
+          "threefold",
+          "ricochet",
+          "rimecraft"
+        ]
+      }
+    ],
+    "passives": {
+      "tree": "arcana",
+      "allocated": [
+        "root",
+        "spellcraft",
+        "frostcraft",
+        "marksman",
+        "brawler",
+        "cold_snap",
+        "precision",
+        "deadeye",
+        "fletcher"
+      ]
+    }
+  }
+}

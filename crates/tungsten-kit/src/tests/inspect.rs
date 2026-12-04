@@ -153,7 +153,11 @@ fn a_world_from_both_sets_has_rows_for_a_stockpile_a_blueprint_and_a_tier() {
             .iter()
             .all(|name| described.get(name).is_some())
     );
-    assert_eq!(described.iter().count(), 77, "the kit's and the sim's");
+    assert_eq!(
+        described.iter().count(),
+        78,
+        "the kit's, the sim's and the build's"
+    );
 }
 
 #[test]

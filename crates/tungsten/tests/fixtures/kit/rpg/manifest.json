@@ -547,6 +547,11 @@
       "farreach": {
         "path": "data/supports/farreach.json"
       }
+    },
+    "passive_trees": {
+      "valor": {
+        "path": "data/passive_trees/valor.json"
+      }
     }
   },
   "animations": {

@@ -344,6 +344,12 @@ component oscillator: A sine wave on the entity's position, rotation or scale, o
   field phase: f32 (>= 0, < 1) = 0.0 — how far into its swing every channel starts, in periods
   genres: platformer, top_down
   sample: { "position": { "amplitude": [0, 3], "period": 1.2 } }
+component passives: The nodes the entity holds on a passive tree, and the counter whose value is its points; each node's lines on it under `passive:<node>`.
+  field tree: text — a `passive_trees` entry's ID; the load checks it
+  field allocated: list of text = [] — its nodes, each once; the load checks each is the tree's and reaches an allocated start through allocated nodes; points are not checked
+  field points: text = null — the counter whose value is the points earned, each allocated node spending one, which the tree never writes; null: nothing limits it
+  genres: rpg, arpg
+  sample: { "tree": "talents", "allocated": ["root"] }
 component path_follower: Moves a kinematic body along points at a speed: a moving platform, a patrol.
   field points: list of [x, y] — two or more offsets from the spawn position, neighbours differing
   field speed: f32 (> 0) — world pixels per second along the path
@@ -1467,6 +1473,14 @@ shape pass_contributor: `pass`: interest in a lobe to the right (y down) of its 
   field reach: f32 (> 0) = 48.0 — px past both radii it reads oncoming neighbours within
   field weight: f32 (>= 0, <= 8) = 1.0 — its writes' weight; danger stops at 1 after it
   sample: {}
+shape passive_node: A passive tree's node: the nodes it links, either side naming the other, and the lines it gives while allocated.
+  field links: list of text = [] — the tree's other nodes it links
+  field lines: list of shape skill_line = [] — the skill-line form, `per` included, under `passive:<node>`: a stat line on the holder's `stats`, the rest on its skills
+  sample: { "links": ["root"] }
+shape passive_tree: A `passive_trees` entry: its start nodes and its nodes by ID; the load refuses a link to no node or to itself, a start that is no node and a node no start reaches.
+  field start: list of text — at least one node ID, each allocatable alone
+  field nodes: node ID (`[a-z][a-z0-9_]*`) → passive_node — the nodes, by ID
+  sample: { "start": ["root"], "nodes": { "root": {}, "grit": { "links": ["root"] } } }
 shape path_contributor: `path`: its weight alone.
   field weight: f32 (>= 0, <= 8) = 1.0 — its writes' weight; danger stops at 1 after it
   sample: {}
@@ -1984,6 +1998,7 @@ kind item_bases: An `item_base`: what every item of it shares, its slot, stack, 
 kind loot_tables: A `weighted_table`: what a `roll` cue action draws and spawns.
 kind minds: A `mind_entry`: the considerations a mind scores adverts by, its recheck, inertia, search, weight stat, hostile targets and hold.
 kind offers: An `offers`: what a `level` draws at each level up.
+kind passive_trees: A `passive_tree`: its starts and its nodes, linked either way, each with lines its holder takes while it is allocated.
 kind patterns: A `pattern_entry`: a pattern's directions, tolerance, inertia, far entry and contributors.
 kind populations: A `populations` entry: an area's unnamed members by group, made at its first load and kept as rows while it is unloaded (redo 8.9's second part).
 kind quests: A `quest`: stages of a journal line, objectives on conditions and rewards a holder takes.

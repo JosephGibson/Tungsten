@@ -3083,3 +3083,66 @@ fn farreach_links_to_the_cleave() {
         }
     }
 }
+
+/// Redo 8.7's first plan, Step 5: the retainer's valor tree, spent by its
+/// `passive_points` counter. Oath is the start; brawn, off it, adds 5
+/// `might`, so the skill's cooldown reads 1.5 s; bulwark, off brawn, waits
+/// for a third point; oath can't be refunded while brawn hangs off it.
+#[test]
+fn a_retainer_allocates_valor_by_its_points() {
+    use crate::kit::build::{PassiveRefusal, allocatable, allocate, refund, unspent};
+    use crate::kit::{Used, use_ability};
+
+    let cooldown = |harness: &mut Harness, retainer: Entity| {
+        assert_eq!(use_ability(harness.world_mut(), retainer, "#0"), Used::Used);
+        let explain = harness.world().resource::<KitExplain>();
+        let sheet = explain.last_sheet().unwrap();
+        let stat = sheet.stats.iter().find(|stat| stat.stat == "cooldown");
+        stat.unwrap().value
+    };
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        harness.world_mut().insert_resource(KitExplain::new());
+        let retainer = spawn(&mut harness, "retainer", [0.0, 0.0]);
+        harness.step(1);
+        let world = harness.world_mut();
+        // No point yet: nothing is allocatable.
+        assert!(allocatable(world, retainer).is_empty(), "dt {dt}");
+        assert_eq!(unspent(world, retainer), Some(0));
+        assert_eq!(
+            allocate(world, retainer, "oath"),
+            Err(PassiveRefusal::NoPoints)
+        );
+        world
+            .get_mut::<Counters>(retainer)
+            .unwrap()
+            .set("passive_points", 2);
+        assert_eq!(allocatable(world, retainer), ["oath"], "dt {dt}");
+        assert_eq!(
+            allocate(world, retainer, "brawn"),
+            Err(PassiveRefusal::NotNext)
+        );
+        assert_eq!(allocate(world, retainer, "oath"), Ok(()));
+        assert_eq!(allocate(world, retainer, "brawn"), Ok(()));
+        assert_eq!(unspent(world, retainer), Some(0));
+        assert!(allocatable(world, retainer).is_empty(), "dt {dt}");
+        assert_eq!(
+            allocate(world, retainer, "bulwark"),
+            Err(PassiveRefusal::NoPoints)
+        );
+        assert_eq!(
+            refund(world, retainer, "oath"),
+            Err(PassiveRefusal::Disconnects)
+        );
+        // 2 s less 0.1 per 5 of 25 might.
+        let read = cooldown(&mut harness, retainer);
+        assert!((read - 1.5).abs() < 1e-6, "dt {dt}: {read}");
+
+        let world = harness.world_mut();
+        assert_eq!(refund(world, retainer, "brawn"), Ok(()));
+        assert_eq!(unspent(world, retainer), Some(1));
+        assert_eq!(allocatable(world, retainer), ["brawn"], "dt {dt}");
+        let might = world.get::<Stats>(retainer).unwrap().get("might");
+        assert_eq!(might, Some(20.0), "dt {dt}");
+    }
+}

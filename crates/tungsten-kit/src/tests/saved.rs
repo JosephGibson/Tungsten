@@ -88,6 +88,13 @@ fn rig() -> (World, Schedule) {
         )
         .unwrap(),
     );
+    data.insert(
+        "talents",
+        serde_json::from_value::<crate::build::PassiveTree>(
+            json!({ "start": ["root"], "nodes": { "root": {} } }),
+        )
+        .unwrap(),
+    );
     (world, schedule)
 }
 

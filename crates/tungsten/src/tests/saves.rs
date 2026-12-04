@@ -83,6 +83,7 @@ fn every_described_kit_component_is_saved_or_named_unsaved() {
         "together, every described component"
     );
     assert!(UNSAVED_COMPONENTS.iter().all(|(_, why)| !why.is_empty()));
+    assert!(saved.contains("passives"), "the build's passives are saved");
 }
 
 /// A sword whose window is open, a target in its reach and one beyond it.

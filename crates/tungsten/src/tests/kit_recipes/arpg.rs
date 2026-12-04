@@ -1262,14 +1262,14 @@ fn linked_magus(dt: f32) -> (Harness, Entity, Vec<Entity>) {
     with_abilities(
         &mut harness,
         "caster",
-        "magus",
+        "linked_caster",
         serde_json::json!([{
             "id": "cinder_volley",
             "level": 10,
             "supports": ["threefold", "ricochet", "rimecraft"]
         }]),
     );
-    let magus = spawn(&mut harness, "magus", [0.0, 0.0]);
+    let magus = spawn(&mut harness, "linked_caster", [0.0, 0.0]);
     let mut pack = Vec::new();
     for x in [240.0, 290.0, 340.0, 390.0] {
         for y in [-50.0, 0.0, 50.0] {
@@ -1409,5 +1409,160 @@ fn threefold_is_inert_on_strike() {
                 .contains("support threefold inert: filter, skill.projectile"),
             "dt {dt}: {sheet}"
         );
+    }
+}
+
+// Redo 8.7's first plan, Step 5: §9.1's build from data, its passives on
+// the arcana tree.
+
+/// The magus at the origin with its ring's 10 fire penetration as a holder
+/// line, a stand-in until the second plan rolls the ring; the chilled brute
+/// 200 px east; and behind it a row of three for the chains, 60 px apart,
+/// off the side embers' paths and within an ember's 480 px, the last one
+/// only a third chain would reach.
+fn magus(dt: f32) -> (Harness, Entity, Entity, Vec<Entity>) {
+    use crate::kit::{Abilities, KitExplain, SkillLine};
+
+    let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+    harness
+        .world_mut()
+        .insert_resource(KitExplain::with_capacity(64));
+    let magus = spawn(&mut harness, "magus", [0.0, 0.0]);
+    let brute = spawn(&mut harness, "brute", [200.0, 0.0]);
+    let others = [[260.0, 0.0], [320.0, 0.0], [380.0, 0.0]]
+        .map(|at| spawn(&mut harness, "brute", at))
+        .to_vec();
+    harness.step(1);
+    harness
+        .world_mut()
+        .get_mut::<Abilities>(magus)
+        .unwrap()
+        .add_lines("item:ring", [SkillLine::pen("elemental.fire", 0.1)]);
+    (harness, magus, brute, others)
+}
+
+/// §9.1 from data: the magus's prefab links the three supports and
+/// allocates the eight nodes, and its Cinder Volley reads nine ones' sheet
+/// and hits the chilled brute for 32.07, or 60.94 on a crit.
+#[test]
+fn the_magus_reads_nine_ones_sheet_and_hits_32_07_from_data() {
+    use crate::kit::build::{Passives, unspent};
+    use crate::kit::{Abilities, KitExplain, LinearMotion, Struck, Used, use_ability};
+
+    use super::tagged;
+
+    // 0.8 s at 1.11 use speed, half of it the wind-up.
+    let (windup, use_time) = (0.4 / 1.11, 0.8 / 1.11);
+    for dt in DTS {
+        for (seed, crit, want) in [(PLAIN, false, 32.07), (CRIT, true, 60.94)] {
+            let (mut harness, magus, brute, others) = magus(dt);
+            let world = harness.world();
+            assert_eq!(
+                world.get::<Passives>(magus).unwrap().allocated().len(),
+                9,
+                "dt {dt}: root and the eight"
+            );
+            assert_eq!(unspent(world, magus), None, "dt {dt}: no points counter");
+            let spell = [crate::kit::TagSet::Name("skill.spell")];
+            let speed = world
+                .get::<Stats>(magus)
+                .unwrap()
+                .read("use_speed", &Read::new(&spell))
+                .unwrap();
+            assert!((speed - 1.11).abs() < 1e-3, "dt {dt}: use speed {speed}");
+            harness.world_mut().insert_resource(KitRng::seeded(seed));
+            assert_eq!(
+                use_ability(harness.world_mut(), magus, "cinder_volley"),
+                Used::Used
+            );
+            // Crit 0.06 × 1.5 and 1.5 + 0.4; cost 12 × 1.3 × 1.2 × 1.1.
+            let sheet = harness
+                .world()
+                .resource::<KitExplain>()
+                .last_sheet()
+                .unwrap()
+                .clone();
+            assert!(sheet.supports.iter().all(|support| support.applied));
+            for (stat, value) in [
+                ("crit_chance", 0.09),
+                ("crit_multiplier", 1.9),
+                ("cost", 20.592),
+            ] {
+                let got = sheet.stats.iter().find(|s| s.stat == stat).unwrap().value;
+                assert!((got - value).abs() < 1e-3, "dt {dt}: {stat} {got}");
+            }
+            let (mut left, mut free) = (None, None);
+            let (mut hits, mut parts, mut struck) = (Vec::new(), Vec::new(), Vec::new());
+            for frame in 1..=frames_for(1.5, dt) {
+                harness.step(1);
+                let at = frame as f32 * dt;
+                let embers = tagged(&harness, "ember");
+                if left.is_none() && !embers.is_empty() {
+                    left = Some(at);
+                    // Three embers at 600 × 1.15.
+                    assert_eq!(embers.len(), 3, "dt {dt}: three embers");
+                    for ember in embers {
+                        let motion = harness.world().get::<LinearMotion>(ember).unwrap();
+                        let speed = motion.velocity().length();
+                        assert!((speed - 690.0).abs() < 1e-2, "dt {dt}: {speed}");
+                    }
+                }
+                let busy = harness.world().get::<Abilities>(magus).unwrap().busy();
+                if free.is_none() && !busy {
+                    free = Some(at);
+                }
+                hits.extend(
+                    harness
+                        .events::<Damaged>()
+                        .filter(|hit| hit.entity == brute)
+                        .copied(),
+                );
+                parts.extend(
+                    harness
+                        .events::<DamagedPart>()
+                        .filter(|part| part.entity == brute)
+                        .map(|part| part.amount),
+                );
+                struck.extend(
+                    harness
+                        .events::<Struck>()
+                        .filter(|hit| hit.target == brute || others.contains(&hit.target))
+                        .map(|hit| hit.target),
+                );
+            }
+            // The embers leave and the magus frees within a step of the
+            // sheet's 0.360 and 0.721.
+            for (name, got, sheet) in [("wind-up", left, windup), ("use time", free, use_time)] {
+                let got = got.unwrap_or_else(|| panic!("dt {dt}: no {name}"));
+                assert!(
+                    (-1e-4..dt + 1e-4).contains(&(got - sheet)),
+                    "dt {dt}: {name} {got} for {sheet}"
+                );
+            }
+            // Ricochet's two chains: the middle ember strikes the brute and
+            // two more, and no third.
+            let mut targets = struck.clone();
+            targets.sort_by_key(|target| target.id());
+            targets.dedup();
+            assert_eq!((struck.len(), targets.len()), (3, 3), "dt {dt}");
+            assert!(struck[0] == brute, "dt {dt}: the brute first");
+            let [hit] = hits[..] else {
+                panic!("dt {dt}, seed {seed}: {hits:?}");
+            };
+            assert!(
+                (hit.amount - want).abs() < 0.005 && hit.crit == crit,
+                "dt {dt}, seed {seed}: {} (crit {})",
+                hit.amount,
+                hit.crit
+            );
+            let scale = if crit { 1.9 } else { 1.0 };
+            parts.sort_by(f32::total_cmp);
+            assert!(
+                parts.len() == 2
+                    && (parts[0] - 14.8456 * scale).abs() < 0.01
+                    && (parts[1] - 17.226 * scale).abs() < 0.01,
+                "dt {dt}, seed {seed}: {parts:?}"
+            );
+        }
     }
 }

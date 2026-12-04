@@ -35,6 +35,14 @@
           }
         ]
       }
-    ]
+    ],
+    "counters": {
+      "passive_points": 0
+    },
+    "passives": {
+      "tree": "valor",
+      "allocated": [],
+      "points": "passive_points"
+    }
   }
 }

@@ -87,8 +87,8 @@ fn every_registered_scene_name_and_kind_appears_in_two_genres() {
         }
     }
     assert!(short.is_empty(), "under two genres: {}", short.join(", "));
-    assert_eq!(registered.len(), 77);
-    assert_eq!(kinds.len(), 32);
+    assert_eq!(registered.len(), 78);
+    assert_eq!(kinds.len(), 33);
 }
 
 #[test]
@@ -117,7 +117,7 @@ fn every_component_claims_the_genres_whose_fixtures_name_it() {
         }
     }
     assert!(wrong.is_empty(), "claims: {}", wrong.join("; "));
-    assert_eq!(descriptions.iter().count(), 77);
+    assert_eq!(descriptions.iter().count(), 78);
 }
 
 /// The damage types every fixture's `damage_types` entries declare.

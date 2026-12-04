@@ -50,6 +50,9 @@
     },
     "nova": {
       "path": "prefabs/nova.json"
+    },
+    "magus": {
+      "path": "prefabs/magus.json"
     }
   },
   "data": {
@@ -161,6 +164,11 @@
       },
       "rimecraft": {
         "path": "data/supports/rimecraft.json"
+      }
+    },
+    "passive_trees": {
+      "arcana": {
+        "path": "data/passive_trees/arcana.json"
       }
     }
   },

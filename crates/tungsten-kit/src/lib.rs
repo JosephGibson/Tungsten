@@ -343,6 +343,11 @@
 //!   [`Abilities::link`], applying its lines and added tags at each use
 //!   while its filter passes the skill's own tags and its group is free,
 //!   each link's outcome in the sheet's [`SupportRecord`]s.
+//!   [`build::PassiveTree`], [`build::Passives`] and
+//!   [`build::PassivesPlugin`]: the `passive_trees` kind and the
+//!   `passives` component, whose nodes [`build::allocate`] and
+//!   [`build::refund`] change by the points a counter holds, each node's
+//!   lines on its holder under `passive:<node>`.
 //! - **Sim.** [`sim::SimPlugins`]: the opt-in simulation domain, added
 //!   after the kit's set. [`sim::SimClock`] and [`sim::Calendar`]: world
 //!   time in integer milliseconds by the steps that run, with seasons, a

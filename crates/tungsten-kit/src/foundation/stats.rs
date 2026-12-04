@@ -1012,7 +1012,7 @@ impl Stats {
     /// kept: a primary resolves first, so no line on it counts per another
     /// and no line counts per a stat that has one, and none counts per its
     /// own stat.
-    fn per_conflict(&self, stat: &str, per: &Per) -> Option<String> {
+    pub(crate) fn per_conflict(&self, stat: &str, per: &Per) -> Option<String> {
         if per.stat() == stat {
             return Some(format!(
                 "`{stat}` is the primary its line counts per; a primary takes no `per` line"
@@ -1318,11 +1318,23 @@ impl Stats {
     /// Removes every modifier and kept line `source` gave, on every stat,
     /// and recomputes those stats; how many it removed.
     pub fn remove_modifiers(&mut self, source: &str) -> usize {
+        self.remove_where(|from| from == source)
+    }
+
+    /// Removes every modifier and kept line from a source under `prefix`
+    /// (`passive:`), as [`remove_modifiers`](Self::remove_modifiers) does
+    /// for one source; how many it removed (redo 8.7).
+    pub(crate) fn remove_modifiers_under(&mut self, prefix: &str) -> usize {
+        self.remove_where(|from| from.starts_with(prefix))
+    }
+
+    /// Removes every modifier and kept line whose source `gone` takes.
+    fn remove_where(&mut self, gone: impl Fn(&str) -> bool) -> usize {
         let had_per = self.kept.as_ref().is_some_and(|kept| kept.has_per());
         let mut removed = 0;
         for stat in &mut self.stats {
             let before = stat.modifiers.len();
-            stat.modifiers.retain(|(from, _)| from != source);
+            stat.modifiers.retain(|(from, _)| !gone(from));
             if stat.modifiers.len() != before {
                 removed += before - stat.modifiers.len();
                 stat.recompute();
@@ -1330,7 +1342,7 @@ impl Stats {
         }
         if let Some(kept) = &mut self.kept {
             let before = kept.lines.len();
-            kept.lines.retain(|entry| entry.kept().source != source);
+            kept.lines.retain(|entry| !gone(&entry.kept().source));
             removed += before - kept.lines.len();
         }
         if had_per && removed > 0 {

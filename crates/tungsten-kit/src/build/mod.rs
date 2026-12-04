@@ -2,12 +2,18 @@
 //! skills, as data. An opt-in [`BuildPlugins::set`] beside the kit's
 //! [`KitPlugins::set`](crate::KitPlugins::set) and the sim's
 //! [`SimPlugins::set`](crate::sim::SimPlugins::set); a World without it
-//! links no support, and an entry that names one fails its load.
+//! links no support and holds no passive tree, and an entry or a
+//! component that names one fails its load.
 
 use tungsten_core::PluginSet;
 
+pub(crate) mod passives;
 pub(crate) mod supports;
 
+pub use passives::{
+    PASSIVE_TREES, PASSIVES, PASSIVES_APPLY, PassiveNode, PassiveRefusal, PassiveTree, Passives,
+    PassivesPlugin, allocatable, allocate, refund, unspent,
+};
 pub use supports::{SUPPORTS, Support, SupportsPlugin};
 
 /// The build's plugin set, added after the kit's set.
@@ -30,9 +36,10 @@ pub use supports::{SUPPORTS, Support, SupportsPlugin};
 pub struct BuildPlugins;
 
 impl BuildPlugins {
-    /// The build's plugins, in order: [`SupportsPlugin`].
+    /// The build's plugins, in order: [`SupportsPlugin`] and
+    /// [`PassivesPlugin`].
     #[must_use]
     pub fn set() -> PluginSet {
-        PluginSet::new().with(SupportsPlugin)
+        PluginSet::new().with(SupportsPlugin).with(PassivesPlugin)
     }
 }

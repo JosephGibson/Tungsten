@@ -1,5 +1,31 @@
 pub mod tungsten_kit
 pub mod tungsten_kit::build
+#[non_exhaustive] pub enum tungsten_kit::build::PassiveRefusal
+pub tungsten_kit::build::PassiveRefusal::Allocated
+pub tungsten_kit::build::PassiveRefusal::Disconnects
+pub tungsten_kit::build::PassiveRefusal::NoPassives
+pub tungsten_kit::build::PassiveRefusal::NoPoints
+pub tungsten_kit::build::PassiveRefusal::NotAllocated
+pub tungsten_kit::build::PassiveRefusal::NotNext
+pub tungsten_kit::build::PassiveRefusal::Unknown
+impl core::clone::Clone for tungsten_kit::build::PassiveRefusal
+pub fn tungsten_kit::build::PassiveRefusal::clone(&self) -> tungsten_kit::build::PassiveRefusal
+impl core::cmp::Eq for tungsten_kit::build::PassiveRefusal
+impl core::cmp::PartialEq for tungsten_kit::build::PassiveRefusal
+pub fn tungsten_kit::build::PassiveRefusal::eq(&self, &tungsten_kit::build::PassiveRefusal) -> bool
+impl core::fmt::Debug for tungsten_kit::build::PassiveRefusal
+pub fn tungsten_kit::build::PassiveRefusal::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for tungsten_kit::build::PassiveRefusal
+pub fn tungsten_kit::build::PassiveRefusal::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for tungsten_kit::build::PassiveRefusal
+impl core::marker::StructuralPartialEq for tungsten_kit::build::PassiveRefusal
+impl core::marker::Freeze for tungsten_kit::build::PassiveRefusal
+impl core::marker::Send for tungsten_kit::build::PassiveRefusal
+impl core::marker::Sync for tungsten_kit::build::PassiveRefusal
+impl core::marker::Unpin for tungsten_kit::build::PassiveRefusal
+impl core::marker::UnsafeUnpin for tungsten_kit::build::PassiveRefusal
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::build::PassiveRefusal
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::build::PassiveRefusal
 pub struct tungsten_kit::build::BuildPlugins
 impl tungsten_kit::build::BuildPlugins
 pub fn tungsten_kit::build::BuildPlugins::set() -> tungsten_core::schedule::PluginSet
@@ -17,6 +43,101 @@ impl core::marker::Unpin for tungsten_kit::build::BuildPlugins
 impl core::marker::UnsafeUnpin for tungsten_kit::build::BuildPlugins
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::build::BuildPlugins
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::build::BuildPlugins
+pub struct tungsten_kit::build::PassiveNode
+impl tungsten_kit::build::PassiveNode
+pub fn tungsten_kit::build::PassiveNode::lines(&self) -> &[tungsten_kit::SkillLine]
+pub fn tungsten_kit::build::PassiveNode::linked_to(self, &str) -> Self
+pub fn tungsten_kit::build::PassiveNode::links(&self) -> &[alloc::string::String]
+pub fn tungsten_kit::build::PassiveNode::new() -> Self
+pub fn tungsten_kit::build::PassiveNode::with_line(self, tungsten_kit::SkillLine) -> Self
+impl core::clone::Clone for tungsten_kit::build::PassiveNode
+pub fn tungsten_kit::build::PassiveNode::clone(&self) -> tungsten_kit::build::PassiveNode
+impl core::cmp::PartialEq for tungsten_kit::build::PassiveNode
+pub fn tungsten_kit::build::PassiveNode::eq(&self, &tungsten_kit::build::PassiveNode) -> bool
+impl core::default::Default for tungsten_kit::build::PassiveNode
+pub fn tungsten_kit::build::PassiveNode::default() -> tungsten_kit::build::PassiveNode
+impl core::fmt::Debug for tungsten_kit::build::PassiveNode
+pub fn tungsten_kit::build::PassiveNode::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tungsten_kit::build::PassiveNode
+impl serde_core::ser::Serialize for tungsten_kit::build::PassiveNode
+pub fn tungsten_kit::build::PassiveNode::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for tungsten_kit::build::PassiveNode
+pub fn tungsten_kit::build::PassiveNode::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
+impl core::marker::Freeze for tungsten_kit::build::PassiveNode
+impl core::marker::Send for tungsten_kit::build::PassiveNode
+impl core::marker::Sync for tungsten_kit::build::PassiveNode
+impl core::marker::Unpin for tungsten_kit::build::PassiveNode
+impl core::marker::UnsafeUnpin for tungsten_kit::build::PassiveNode
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::build::PassiveNode
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::build::PassiveNode
+pub struct tungsten_kit::build::PassiveTree
+impl tungsten_kit::build::PassiveTree
+pub fn tungsten_kit::build::PassiveTree::linked(&self, &str, &str) -> bool
+pub fn tungsten_kit::build::PassiveTree::node(&self, &str) -> core::option::Option<&tungsten_kit::build::PassiveNode>
+pub fn tungsten_kit::build::PassiveTree::nodes(&self) -> impl core::iter::traits::iterator::Iterator<Item = (&str, &tungsten_kit::build::PassiveNode)>
+pub fn tungsten_kit::build::PassiveTree::start(&self) -> &[alloc::string::String]
+impl core::clone::Clone for tungsten_kit::build::PassiveTree
+pub fn tungsten_kit::build::PassiveTree::clone(&self) -> tungsten_kit::build::PassiveTree
+impl core::cmp::PartialEq for tungsten_kit::build::PassiveTree
+pub fn tungsten_kit::build::PassiveTree::eq(&self, &tungsten_kit::build::PassiveTree) -> bool
+impl core::fmt::Debug for tungsten_kit::build::PassiveTree
+pub fn tungsten_kit::build::PassiveTree::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tungsten_kit::build::PassiveTree
+impl serde_core::ser::Serialize for tungsten_kit::build::PassiveTree
+pub fn tungsten_kit::build::PassiveTree::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for tungsten_kit::build::PassiveTree
+pub fn tungsten_kit::build::PassiveTree::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
+impl core::marker::Freeze for tungsten_kit::build::PassiveTree
+impl core::marker::Send for tungsten_kit::build::PassiveTree
+impl core::marker::Sync for tungsten_kit::build::PassiveTree
+impl core::marker::Unpin for tungsten_kit::build::PassiveTree
+impl core::marker::UnsafeUnpin for tungsten_kit::build::PassiveTree
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::build::PassiveTree
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::build::PassiveTree
+pub struct tungsten_kit::build::Passives
+impl tungsten_kit::build::Passives
+pub fn tungsten_kit::build::Passives::allocated(&self) -> &[alloc::string::String]
+pub fn tungsten_kit::build::Passives::new(&str) -> Self
+pub fn tungsten_kit::build::Passives::points(&self) -> core::option::Option<&str>
+pub fn tungsten_kit::build::Passives::tree(&self) -> &str
+pub fn tungsten_kit::build::Passives::with_allocated(self, impl core::iter::traits::collect::IntoIterator<Item = impl core::convert::Into<alloc::string::String>>) -> Self
+pub fn tungsten_kit::build::Passives::with_points(self, &str) -> Self
+impl core::clone::Clone for tungsten_kit::build::Passives
+pub fn tungsten_kit::build::Passives::clone(&self) -> tungsten_kit::build::Passives
+impl core::cmp::PartialEq for tungsten_kit::build::Passives
+pub fn tungsten_kit::build::Passives::eq(&self, &Self) -> bool
+impl core::fmt::Debug for tungsten_kit::build::Passives
+pub fn tungsten_kit::build::Passives::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl serde_core::ser::Serialize for tungsten_kit::build::Passives
+pub fn tungsten_kit::build::Passives::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl tungsten_core::inspect::Inspectable for tungsten_kit::build::Passives
+pub fn tungsten_kit::build::Passives::inspect_rows(&self) -> alloc::vec::Vec<(&'static str, alloc::string::String)>
+impl<'de> serde_core::de::Deserialize<'de> for tungsten_kit::build::Passives
+pub fn tungsten_kit::build::Passives::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
+impl core::marker::Freeze for tungsten_kit::build::Passives
+impl core::marker::Send for tungsten_kit::build::Passives
+impl core::marker::Sync for tungsten_kit::build::Passives
+impl core::marker::Unpin for tungsten_kit::build::Passives
+impl core::marker::UnsafeUnpin for tungsten_kit::build::Passives
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::build::Passives
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::build::Passives
+pub struct tungsten_kit::build::PassivesPlugin
+impl core::clone::Clone for tungsten_kit::build::PassivesPlugin
+pub fn tungsten_kit::build::PassivesPlugin::clone(&self) -> tungsten_kit::build::PassivesPlugin
+impl core::default::Default for tungsten_kit::build::PassivesPlugin
+pub fn tungsten_kit::build::PassivesPlugin::default() -> tungsten_kit::build::PassivesPlugin
+impl core::fmt::Debug for tungsten_kit::build::PassivesPlugin
+pub fn tungsten_kit::build::PassivesPlugin::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for tungsten_kit::build::PassivesPlugin
+impl tungsten_core::schedule::Plugin for tungsten_kit::build::PassivesPlugin
+pub fn tungsten_kit::build::PassivesPlugin::build(&self, &mut tungsten_core::schedule::Schedule, &mut tungsten_core::ecs::world::World)
+impl core::marker::Freeze for tungsten_kit::build::PassivesPlugin
+impl core::marker::Send for tungsten_kit::build::PassivesPlugin
+impl core::marker::Sync for tungsten_kit::build::PassivesPlugin
+impl core::marker::Unpin for tungsten_kit::build::PassivesPlugin
+impl core::marker::UnsafeUnpin for tungsten_kit::build::PassivesPlugin
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::build::PassivesPlugin
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::build::PassivesPlugin
 pub struct tungsten_kit::build::Support
 impl tungsten_kit::build::Support
 pub fn tungsten_kit::build::Support::adding_tags(self, impl core::iter::traits::collect::IntoIterator<Item = impl core::convert::Into<alloc::string::String>>) -> Self
@@ -65,7 +186,14 @@ impl core::marker::Unpin for tungsten_kit::build::SupportsPlugin
 impl core::marker::UnsafeUnpin for tungsten_kit::build::SupportsPlugin
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::build::SupportsPlugin
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::build::SupportsPlugin
+pub const tungsten_kit::build::PASSIVES: &str
+pub const tungsten_kit::build::PASSIVES_APPLY: &str
+pub const tungsten_kit::build::PASSIVE_TREES: &str
 pub const tungsten_kit::build::SUPPORTS: &str
+pub fn tungsten_kit::build::allocatable(&tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity) -> alloc::vec::Vec<alloc::string::String>
+pub fn tungsten_kit::build::allocate(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, &str) -> core::result::Result<(), tungsten_kit::build::PassiveRefusal>
+pub fn tungsten_kit::build::refund(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, &str) -> core::result::Result<(), tungsten_kit::build::PassiveRefusal>
+pub fn tungsten_kit::build::unspent(&tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity) -> core::option::Option<i64>
 pub mod tungsten_kit::cutscene
 pub fn tungsten_kit::cutscene::play(&mut tungsten_core::ecs::world::World, &str, core::option::Option<tungsten_core::ecs::entity::Entity>, core::option::Option<tungsten_core::ecs::entity::Entity>) -> bool
 pub fn tungsten_kit::cutscene::running(&tungsten_core::ecs::world::World) -> core::option::Option<&str>
