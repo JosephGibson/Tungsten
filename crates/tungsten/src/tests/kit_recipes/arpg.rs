@@ -21,10 +21,13 @@
 //! goader that taunts. 8.9's living world: a warlord storyteller paces
 //! packs by the player's kill counter.
 
+use std::collections::BTreeMap;
+
 use glam::Vec2;
 use tungsten_core::Entity;
 
 use super::{DTS, body_at, frames_for, point_of, recipe, spawn};
+use crate::kit::build::{ItemRoll, roll_item};
 use crate::kit::{
     Affix, Damaged, DamagedPart, Inventory, Item, ItemBase, ItemPlace, KitPlugins, KitRng,
     Modifier, Read, Resist, Stats, TagSet, Tags, built, give_item, move_item,
@@ -200,7 +203,14 @@ fn the_wand_and_its_affixes_load() {
     affixes.sort_unstable();
     assert_eq!(
         affixes,
-        ["honed", "quickened", "searing", "spellwoven", "warded_fire"]
+        [
+            "honed",
+            "keen",
+            "quickened",
+            "searing",
+            "spellwoven",
+            "warded_fire"
+        ]
     );
     assert_eq!(
         data.get::<Affix>("searing").unwrap().tiers()[1].values(),
@@ -304,6 +314,44 @@ fn the_rarities_load_beside_the_wand() {
     assert_eq!(made.rarity(), "magic");
     // The rare keeps its own words.
     assert_eq!(built(world, &rare_wand()).unwrap().name(), "Ember Coil");
+}
+
+#[test]
+fn a_rare_wand_at_42_meets_nine_twos_shares() {
+    let mut harness = recipe(GENRE, KitPlugins::set(), DTS[0]);
+    let world = harness.world_mut();
+    let roll = ItemRoll::new(42)
+        .with_base("ashwood_wand")
+        .with_rarity("rare");
+    let mut firsts: BTreeMap<String, u32> = BTreeMap::new();
+    for seed in 0..10_000_u64 {
+        world.insert_resource(KitRng::seeded(seed));
+        let item = roll_item(world, &roll).unwrap();
+        let data = world.resource::<tungsten_core::DataRegistry>();
+        for rolled in item.affixes() {
+            let tier = &data.get::<Affix>(rolled.id()).unwrap().tiers()[rolled.tier() as usize - 1];
+            assert!(tier.level() <= 42, "{seed}: {rolled:?}");
+        }
+        *firsts.entry(item.affixes()[0].id().to_owned()).or_default() += 1;
+    }
+    // §2.4's pool at 42: 4,400 in all, `honed` out on the wand.
+    let pool = [
+        ("keen", 600.0),
+        ("quickened", 800.0),
+        ("searing", 1000.0),
+        ("spellwoven", 1000.0),
+        ("warded_fire", 1000.0),
+    ];
+    assert_eq!(firsts.len(), pool.len(), "{firsts:?}");
+    for (id, weight) in pool {
+        let share = f64::from(firsts[id]) / 10_000.0;
+        let want = weight / 4400.0;
+        println!("{id}: first draws {share:.4}, pool share {want:.4}");
+        assert!(
+            (share - want).abs() <= want * 0.1,
+            "{id}: {share:.4} against {want:.4}"
+        );
+    }
 }
 
 /// §4.6's wand as JSON, its affixes on the fixture's damage types.

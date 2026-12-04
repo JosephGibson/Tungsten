@@ -60,6 +60,28 @@ impl core::marker::Unpin for tungsten_kit::build::ItemGenPlugin
 impl core::marker::UnsafeUnpin for tungsten_kit::build::ItemGenPlugin
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::build::ItemGenPlugin
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::build::ItemGenPlugin
+pub struct tungsten_kit::build::ItemRoll
+impl tungsten_kit::build::ItemRoll
+pub fn tungsten_kit::build::ItemRoll::level(&self) -> u32
+pub fn tungsten_kit::build::ItemRoll::new(u32) -> Self
+pub fn tungsten_kit::build::ItemRoll::with_base(self, impl core::convert::Into<alloc::string::String>) -> Self
+pub fn tungsten_kit::build::ItemRoll::with_finder(self, tungsten_core::ecs::entity::Entity) -> Self
+pub fn tungsten_kit::build::ItemRoll::with_rarity(self, impl core::convert::Into<alloc::string::String>) -> Self
+pub fn tungsten_kit::build::ItemRoll::with_tags(self, tungsten_kit::TagFilter) -> Self
+impl core::clone::Clone for tungsten_kit::build::ItemRoll
+pub fn tungsten_kit::build::ItemRoll::clone(&self) -> tungsten_kit::build::ItemRoll
+impl core::cmp::PartialEq for tungsten_kit::build::ItemRoll
+pub fn tungsten_kit::build::ItemRoll::eq(&self, &tungsten_kit::build::ItemRoll) -> bool
+impl core::fmt::Debug for tungsten_kit::build::ItemRoll
+pub fn tungsten_kit::build::ItemRoll::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tungsten_kit::build::ItemRoll
+impl core::marker::Freeze for tungsten_kit::build::ItemRoll
+impl core::marker::Send for tungsten_kit::build::ItemRoll
+impl core::marker::Sync for tungsten_kit::build::ItemRoll
+impl core::marker::Unpin for tungsten_kit::build::ItemRoll
+impl core::marker::UnsafeUnpin for tungsten_kit::build::ItemRoll
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::build::ItemRoll
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::build::ItemRoll
 pub struct tungsten_kit::build::PassiveNode
 impl tungsten_kit::build::PassiveNode
 pub fn tungsten_kit::build::PassiveNode::lines(&self) -> &[tungsten_kit::SkillLine]
@@ -283,6 +305,7 @@ pub fn tungsten_kit::build::allocate(&mut tungsten_core::ecs::world::World, tung
 pub fn tungsten_kit::build::explain_hit(&tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, usize) -> core::option::Option<tungsten_kit::HitRecord>
 pub fn tungsten_kit::build::explain_stat(&tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, &str, core::option::Option<&str>, core::option::Option<tungsten_core::ecs::entity::Entity>) -> core::option::Option<tungsten_kit::build::StatExplain>
 pub fn tungsten_kit::build::refund(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, &str) -> core::result::Result<(), tungsten_kit::build::PassiveRefusal>
+pub fn tungsten_kit::build::roll_item(&mut tungsten_core::ecs::world::World, &tungsten_kit::build::ItemRoll) -> core::option::Option<tungsten_kit::Item>
 pub fn tungsten_kit::build::unspent(&tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity) -> core::option::Option<i64>
 pub mod tungsten_kit::cutscene
 pub fn tungsten_kit::cutscene::play(&mut tungsten_core::ecs::world::World, &str, core::option::Option<tungsten_core::ecs::entity::Entity>, core::option::Option<tungsten_core::ecs::entity::Entity>) -> bool
@@ -1557,6 +1580,7 @@ pub fn tungsten_kit::CueAction::refill_ability(impl core::convert::Into<alloc::s
 pub fn tungsten_kit::CueAction::release_camera(impl core::convert::Into<alloc::string::String>) -> Self
 pub fn tungsten_kit::CueAction::reload_ability(impl core::convert::Into<alloc::string::String>) -> Self
 pub fn tungsten_kit::CueAction::roll(tungsten_core::assets::data::DataRef<tungsten_kit::WeightedTable>) -> Self
+pub fn tungsten_kit::CueAction::roll_item(u32) -> Self
 pub fn tungsten_kit::CueAction::say(impl core::convert::Into<alloc::string::String>) -> Self
 pub fn tungsten_kit::CueAction::shake(f32) -> Self
 pub fn tungsten_kit::CueAction::shop(impl core::convert::Into<alloc::string::String>) -> Self
@@ -1570,6 +1594,10 @@ pub fn tungsten_kit::CueAction::travel(impl core::convert::Into<alloc::string::S
 pub fn tungsten_kit::CueAction::type_label() -> Self
 pub fn tungsten_kit::CueAction::with_fade(self, f32) -> Self
 pub fn tungsten_kit::CueAction::with_falloff(self, f32, f32) -> Self
+pub fn tungsten_kit::CueAction::with_item_base(self, impl core::convert::Into<alloc::string::String>) -> Self
+pub fn tungsten_kit::CueAction::with_item_level(self, u32) -> Self
+pub fn tungsten_kit::CueAction::with_item_rarity(self, impl core::convert::Into<alloc::string::String>) -> Self
+pub fn tungsten_kit::CueAction::with_item_tags(self, tungsten_kit::TagFilter) -> Self
 pub fn tungsten_kit::CueAction::with_min_interval(self, f32) -> Self
 pub fn tungsten_kit::CueAction::with_offset(self, glam::f32::vec2::Vec2) -> Self
 pub fn tungsten_kit::CueAction::with_victim(self) -> Self
@@ -8754,6 +8782,7 @@ pub fn tungsten_kit::CueAction::refill_ability(impl core::convert::Into<alloc::s
 pub fn tungsten_kit::CueAction::release_camera(impl core::convert::Into<alloc::string::String>) -> Self
 pub fn tungsten_kit::CueAction::reload_ability(impl core::convert::Into<alloc::string::String>) -> Self
 pub fn tungsten_kit::CueAction::roll(tungsten_core::assets::data::DataRef<tungsten_kit::WeightedTable>) -> Self
+pub fn tungsten_kit::CueAction::roll_item(u32) -> Self
 pub fn tungsten_kit::CueAction::say(impl core::convert::Into<alloc::string::String>) -> Self
 pub fn tungsten_kit::CueAction::shake(f32) -> Self
 pub fn tungsten_kit::CueAction::shop(impl core::convert::Into<alloc::string::String>) -> Self
@@ -8767,6 +8796,10 @@ pub fn tungsten_kit::CueAction::travel(impl core::convert::Into<alloc::string::S
 pub fn tungsten_kit::CueAction::type_label() -> Self
 pub fn tungsten_kit::CueAction::with_fade(self, f32) -> Self
 pub fn tungsten_kit::CueAction::with_falloff(self, f32, f32) -> Self
+pub fn tungsten_kit::CueAction::with_item_base(self, impl core::convert::Into<alloc::string::String>) -> Self
+pub fn tungsten_kit::CueAction::with_item_level(self, u32) -> Self
+pub fn tungsten_kit::CueAction::with_item_rarity(self, impl core::convert::Into<alloc::string::String>) -> Self
+pub fn tungsten_kit::CueAction::with_item_tags(self, tungsten_kit::TagFilter) -> Self
 pub fn tungsten_kit::CueAction::with_min_interval(self, f32) -> Self
 pub fn tungsten_kit::CueAction::with_offset(self, glam::f32::vec2::Vec2) -> Self
 pub fn tungsten_kit::CueAction::with_victim(self) -> Self

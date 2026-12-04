@@ -1,0 +1,419 @@
+use std::collections::BTreeSet;
+
+use serde_json::{Value, json};
+use tungsten_core::{DataRegistry, Schedule};
+
+use super::*;
+use crate::build::BuildPlugins;
+use crate::items::affix::{AffixTier, range_positions};
+use crate::items::inventory::{Inventory, ItemLedger, give_item, inventory};
+use crate::items::item::{check_item, freshness};
+use crate::{KitPlugins, Stats};
+
+/// A World with the kit's and the build's plugins and §9.2's pool: the
+/// wand, the ring, the six affixes and the four rarities of the `arpg`
+/// fixtures.
+fn pool_world() -> World {
+    let mut world = World::new();
+    let mut schedule = Schedule::new();
+    KitPlugins::set().build(&mut schedule, &mut world);
+    BuildPlugins::set().build(&mut schedule, &mut world);
+    let data = world.resource_mut::<DataRegistry>();
+    for (id, value) in [
+        (
+            "ashwood_wand",
+            json!({ "name": "Ashwood Wand", "icon": "wand", "tags": ["item", "item.weapon", "item.wand", "item.one_hand"],
+                "slot": "main_hand", "drop_level": 1, "weight": 100,
+                "weapon": { "damage": { "elemental.fire": [3, 7] }, "use_time": 0.8, "crit_chance": 0.07 } }),
+        ),
+        (
+            "iron_band",
+            json!({ "name": "Iron Band", "icon": "ring", "tags": ["item", "item.ring"], "slot": "ring", "drop_level": 1, "weight": 100 }),
+        ),
+    ] {
+        data.insert(id, serde_json::from_value::<ItemBase>(value).unwrap());
+    }
+    let pct =
+        |stat: &str| json!({ "stat": stat, "modifier": { "pct": { "value": 0, "times": 0.01 } } });
+    let tiers = |t: [(u32, u32, [u32; 2]); 3]| {
+        t.map(
+            |(level, weight, range)| json!({ "level": level, "weight": weight, "values": [range] }),
+        )
+    };
+    for (id, value) in [
+        (
+            "keen",
+            json!({ "kind": "suffix", "group": "crit_chance_pct", "weights": [{ "tag": "item.weapon", "weight": 600 }],
+                "tiers": tiers([(1, 1000, [10, 19]), (30, 600, [20, 29]), (60, 300, [30, 39])]),
+                "lines": [{ "stat": "crit_chance", "modifier": { "pct": { "value": 0, "times": 0.01 } }, "local": true }] }),
+        ),
+        (
+            "quickened",
+            json!({ "kind": "suffix", "group": "cast_speed_pct", "name": "of Quickening", "weights": [{ "tag": "item.wand", "weight": 800 }],
+                "tiers": tiers([(1, 1000, [5, 9]), (25, 600, [10, 14]), (55, 300, [15, 19])]), "lines": [pct("use_speed")] }),
+        ),
+        (
+            "searing",
+            json!({ "kind": "prefix", "group": "fire_damage_pct", "name": "Searing",
+                "weights": [{ "tag": "item.wand", "weight": 1000 }, { "tag": "item.ring", "weight": 500 }],
+                "tiers": tiers([(1, 1000, [10, 16]), (20, 600, [17, 24]), (46, 300, [25, 32])]), "lines": [pct("damage")] }),
+        ),
+        (
+            "spellwoven",
+            json!({ "kind": "prefix", "group": "spell_damage_pct", "name": "Spellwoven", "weights": [{ "tag": "item.wand", "weight": 1000 }],
+                "tiers": tiers([(1, 1000, [10, 19]), (24, 600, [20, 29]), (50, 300, [30, 39])]), "lines": [pct("damage")] }),
+        ),
+        (
+            "warded_fire",
+            json!({ "kind": "suffix", "group": "fire_resist", "name": "of Warding", "weights": [{ "tag": "item", "weight": 1000 }],
+                "tiers": tiers([(1, 1000, [6, 11]), (18, 800, [12, 17]), (36, 500, [18, 23])]),
+                "lines": [{ "resist": "elemental.fire", "modifier": { "add": { "value": 0, "times": -0.01 } } }] }),
+        ),
+        (
+            "honed",
+            json!({ "kind": "prefix", "group": "local_added_cold", "name": "Honed",
+                "weights": [{ "tag": "item.wand", "weight": 0 }, { "tag": "item.weapon", "weight": 1000 }],
+                "tiers": [{ "level": 1, "weight": 1000, "values": [[1, 2], [3, 5]] }],
+                "lines": [{ "added": { "elemental.cold": [{ "value": 0 }, { "value": 1 }] }, "local": true }] }),
+        ),
+    ] {
+        data.insert(id, serde_json::from_value::<Affix>(value).unwrap());
+    }
+    for (id, value) in [
+        ("normal", json!({ "weight": 700 })),
+        (
+            "magic",
+            json!({ "weight": 250, "counts": [[1, 60], [2, 40]], "prefixes": 1, "suffixes": 1 }),
+        ),
+        (
+            "rare",
+            json!({ "weight": 45, "counts": [[3, 40], [4, 30], [5, 20], [6, 10]], "prefixes": 3, "suffixes": 3,
+                "names": [["Ember", "Gloom", "Ash"], ["Coil", "Brand", "Spire"]] }),
+        ),
+        (
+            "unique",
+            json!({ "weight": 5, "unique": true, "fallback": "rare" }),
+        ),
+    ] {
+        data.insert(id, serde_json::from_value::<Rarity>(value).unwrap());
+    }
+    world
+}
+
+/// A rare wand's roll at 42, §9.2's.
+fn rare_wand() -> ItemRoll {
+    ItemRoll::new(42)
+        .with_base("ashwood_wand")
+        .with_rarity("rare")
+}
+
+/// The item `roll` rolls from `seed`, with no finder.
+fn seeded(world: &World, roll: &ItemRoll, seed: u64) -> Item {
+    rolled(world.resource::<DataRegistry>(), roll, seed, 1.0).unwrap()
+}
+
+#[test]
+fn nine_twos_pool_weighs_4400_then_3400_2600_1600() {
+    let world = pool_world();
+    let data = world.resource::<DataRegistry>();
+    let wand = data.get::<ItemBase>("ashwood_wand").unwrap();
+    let mut taken = Taken::new(data.get::<Rarity>("rare").unwrap());
+    let entries = |taken: &Taken| -> Vec<(String, usize, f64)> {
+        pool(data, wand, 42, taken)
+            .into_iter()
+            .map(|entry| (entry.id.to_owned(), entry.tier + 1, entry.weight))
+            .collect()
+    };
+    let total = |entries: &[(String, usize, f64)]| entries.iter().map(|entry| entry.2).sum::<f64>();
+    // §2.4's table: `honed` out, its first matching entry 0; no tier
+    // above 42.
+    let want = [
+        ("keen", 1, 375.0),
+        ("keen", 2, 225.0),
+        ("quickened", 1, 500.0),
+        ("quickened", 2, 300.0),
+        ("searing", 1, 625.0),
+        ("searing", 2, 375.0),
+        ("spellwoven", 1, 625.0),
+        ("spellwoven", 2, 375.0),
+        ("warded_fire", 1, 434.78),
+        ("warded_fire", 2, 347.83),
+        ("warded_fire", 3, 217.39),
+    ];
+    let first = entries(&taken);
+    assert_eq!(first.len(), want.len(), "{first:?}");
+    for ((id, tier, weight), (want_id, want_tier, want_weight)) in first.iter().zip(want) {
+        assert_eq!((id.as_str(), *tier), (want_id, want_tier));
+        assert!(
+            (weight - want_weight).abs() <= 0.01,
+            "{id} t{tier}: {weight} against {want_weight}"
+        );
+    }
+    assert!((total(&first) - 4400.0).abs() < 1e-9, "{}", total(&first));
+    // §9.2's draws: each takes its group and a slot of its kind.
+    for (id, left) in [
+        ("searing", 3400.0),
+        ("quickened", 2600.0),
+        ("spellwoven", 1600.0),
+    ] {
+        taken.take(data.get::<Affix>(id).unwrap());
+        let now = entries(&taken);
+        assert!(
+            (total(&now) - left).abs() < 1e-9,
+            "after {id}: {}",
+            total(&now)
+        );
+        assert!(now.iter().all(|entry| entry.0 != id));
+    }
+    // A full kind takes none more of it: a magic's one prefix taken.
+    let mut magic = Taken::new(data.get::<Rarity>("magic").unwrap());
+    magic.take(data.get::<Affix>("searing").unwrap());
+    let left = pool(data, wand, 42, &magic);
+    assert!(!left.is_empty());
+    assert!(
+        left.iter()
+            .all(|entry| entry.affix.kind() == AffixKind::Suffix)
+    );
+}
+
+#[test]
+fn values_land_on_their_steps_inside_their_ranges() {
+    let world = pool_world();
+    let data = world.resource::<DataRegistry>();
+    // `searing` t2 [17, 24]: §9.2's 22 at `u` in [0.625, 0.75).
+    let t2 = &data.get::<Affix>("searing").unwrap().tiers()[1];
+    assert_eq!(range_positions(t2.values()[0], t2.step()), 8);
+    for (u, value) in [
+        (0.0, 17.0),
+        (0.624, 21.0),
+        (0.625, 22.0),
+        (0.749, 22.0),
+        (0.75, 23.0),
+        (0.999, 24.0),
+    ] {
+        assert_eq!(t2.value_at(0, u), Some(value), "u {u}");
+    }
+    assert_eq!(t2.value_at(1, 0.5), None, "one range");
+    let tier = |value: Value| serde_json::from_value::<AffixTier>(value).unwrap();
+    // [0, 1] on a step of 0.6: 0 or 0.6, never past the range.
+    let odd = tier(json!({ "level": 1, "weight": 1, "values": [[0, 1]], "step": 0.6 }));
+    assert_eq!(range_positions(odd.values()[0], odd.step()), 2);
+    assert_eq!(odd.value_at(0, 0.9), Some(0.6));
+    let mut rng = KitRng::seeded(7);
+    let mut seen = BTreeSet::new();
+    for _ in 0..1_000 {
+        let value = odd.value_at(0, rng.unit()).unwrap();
+        assert!(value == 0.0 || value == 0.6, "{value}");
+        seen.insert(value.to_bits());
+    }
+    assert_eq!(seen.len(), 2);
+    // An offset range on a step of 0.2: 2.5, 2.7, 2.9 and 3.1, each held.
+    let offset = tier(json!({ "level": 1, "weight": 1, "values": [[2.5, 3.1]], "step": 0.2 }));
+    assert_eq!(range_positions(offset.values()[0], offset.step()), 4);
+    let mut seen = BTreeSet::new();
+    for _ in 0..1_000 {
+        let value = offset.value_at(0, rng.unit()).unwrap();
+        assert!(offset.holds(0, value), "{value}");
+        seen.insert(value.to_bits());
+    }
+    let want: BTreeSet<u32> = [2.5_f32, 2.7, 2.9, 3.1].map(f32::to_bits).into();
+    assert_eq!(seen, want);
+}
+
+#[test]
+fn every_rolled_item_passes_the_item_check() {
+    let mut world = pool_world();
+    // A local affix weighted on every item: the ring, with no block, never
+    // holds it.
+    let edged: Affix = serde_json::from_value(json!({
+        "kind": "prefix", "group": "local_edge", "weights": [{ "tag": "item", "weight": 1000 }],
+        "tiers": [{ "level": 1, "weight": 1000, "values": [[1, 3]] }],
+        "lines": [{ "stat": "damage", "modifier": { "pct": { "value": 0, "times": 0.01 } }, "local": true }]
+    }))
+    .unwrap();
+    world.resource_mut::<DataRegistry>().insert("edged", edged);
+    let mut wand_edged = 0;
+    for seed in 0..1_000_u64 {
+        let level = 1 + u32::try_from(seed % 100).unwrap();
+        for base in ["iron_band", "ashwood_wand"] {
+            let item = seeded(&world, &ItemRoll::new(level).with_base(base), seed);
+            assert_eq!(
+                check_item(&world, "item", &item),
+                Ok(()),
+                "{seed} {base}: {item:?}"
+            );
+            let edged = item.affixes().iter().any(|affix| affix.id() == "edged");
+            assert!(!(edged && base == "iron_band"), "{seed}: {item:?}");
+            wand_edged += usize::from(edged);
+        }
+    }
+    assert!(wand_edged > 0, "the wand holds it");
+}
+
+#[test]
+fn a_roll_moves_the_world_stream_by_two_draws() {
+    let mut world = pool_world();
+    world.insert_resource(KitRng::seeded(99));
+    let mut expected = KitRng::seeded(99);
+    for (roll, rolls) in [
+        (rare_wand(), true),
+        (ItemRoll::new(42), true),
+        (ItemRoll::new(42).with_base("no_such_base"), false),
+        (
+            ItemRoll::new(42).with_tags(TagFilter::new().all(["item.shield"])),
+            false,
+        ),
+    ] {
+        assert_eq!(roll_item(&mut world, &roll).is_some(), rolls, "{roll:?}");
+        expected.next_u32();
+        expected.next_u32();
+        assert_eq!(world.resource::<KitRng>(), &expected, "{roll:?}");
+    }
+    // A World with no stream takes the default one's two draws.
+    world.remove_resource::<KitRng>();
+    assert!(roll_item(&mut world, &rare_wand()).is_some());
+    assert_eq!(world.resource::<KitRng>().draws(), 2);
+}
+
+#[test]
+fn a_seed_rolls_the_same_item_again() {
+    let mut world = pool_world();
+    world.insert_resource(KitRng::seeded(5));
+    let first = roll_item(&mut world, &rare_wand()).unwrap();
+    // Its saved seed rolls it again, uid aside.
+    let mut again = seeded(&world, &rare_wand(), first.seed());
+    assert_eq!(again.uid(), 0);
+    again.set_uid(first.uid());
+    assert_eq!(again, first);
+    // And the stream reseeded rolls it again.
+    world.insert_resource(KitRng::seeded(5));
+    let mut second = roll_item(&mut world, &rare_wand()).unwrap();
+    assert_eq!(second.uid(), first.uid() + 1);
+    second.set_uid(first.uid());
+    assert_eq!(second, first);
+    // Another seed, another item.
+    assert_ne!(seeded(&world, &rare_wand(), first.seed() ^ 1), again);
+    // The roll's own fields: base, level, rarity and seed.
+    assert_eq!(
+        (first.base(), first.level(), first.rarity(), first.count()),
+        ("ashwood_wand", 42, "rare", 1)
+    );
+    assert!((3..=6).contains(&first.affixes().len()), "{first:?}");
+}
+
+#[test]
+fn the_finder_scales_every_rarity_but_the_plain_one() {
+    let mut world = pool_world();
+    let finder = world.spawn_with((Stats::new().with("rarity", 1.5),));
+    let plain = world.spawn_with((Stats::new(),));
+    assert_eq!(finder_factor(&world, Some(finder)), 1.5);
+    assert_eq!(finder_factor(&world, Some(plain)), 1.0, "no stat");
+    assert_eq!(finder_factor(&world, None), 1.0);
+    let lowered = world.spawn_with((Stats::new().with("rarity", -2.0),));
+    assert_eq!(finder_factor(&world, Some(lowered)), 0.0, "never below 0");
+    let data = world.resource::<DataRegistry>();
+    let weights: Vec<(&str, f64)> = rarity_weights(data, 1.5)
+        .into_iter()
+        .map(|(id, _, weight)| (id, weight))
+        .collect();
+    assert_eq!(
+        weights,
+        [
+            ("magic", 375.0),
+            ("normal", 700.0),
+            ("rare", 67.5),
+            ("unique", 7.5)
+        ]
+    );
+    // At a factor of 0 every roll is plain.
+    let any_wand = ItemRoll::new(42).with_base("ashwood_wand");
+    for seed in 0..200 {
+        let item = rolled(data, &any_wand, seed, 0.0).unwrap();
+        assert_eq!((item.rarity(), item.affixes().len()), ("normal", 0));
+    }
+    // A finder's roll reads its factor.
+    let roll = ItemRoll::new(42).with_finder(finder);
+    assert!(roll_item(&mut world, &roll).is_some());
+}
+
+#[test]
+fn a_roll_takes_its_uid_from_the_ledger() {
+    let mut world = pool_world();
+    world.remove_resource::<ItemLedger>();
+    let first = roll_item(&mut world, &rare_wand()).unwrap();
+    assert_eq!(first.uid(), 1, "a ledger inserted");
+    assert_eq!(world.resource::<ItemLedger>().next_uid(), 2);
+    let second = roll_item(&mut world, &rare_wand()).unwrap();
+    assert_eq!(second.uid(), 2);
+    // A failed roll takes none.
+    assert!(roll_item(&mut world, &ItemRoll::new(1).with_base("no_such_base")).is_none());
+    assert_eq!(world.resource::<ItemLedger>().next_uid(), 3);
+}
+
+#[test]
+fn a_rolled_spoiling_item_ages_from_its_roll() {
+    const HOUR: u64 = 3_600_000;
+    let mut world = pool_world();
+    let bread: ItemBase = serde_json::from_value(json!({
+        "name": "Bread", "icon": "bread", "stack": 10, "spoils": { "hours": 72 }, "drop_level": 1, "weight": 1
+    }))
+    .unwrap();
+    world.resource_mut::<DataRegistry>().insert("bread", bread);
+    let clock = |ms: u64| -> crate::sim::SimClock {
+        serde_json::from_value(json!({ "now": ms, "started": true })).unwrap()
+    };
+    // 10:00:30, world minute 600.
+    world.insert_resource(clock(10 * HOUR + 30_000));
+    let loaf = roll_item(&mut world, &ItemRoll::new(1).with_base("bread")).unwrap();
+    assert_eq!(loaf.made(), 601, "stamped at its roll");
+    // Given straight to a bag later, it keeps its roll's stamp.
+    world.insert_resource(clock(22 * HOUR));
+    let pell = world.spawn_with((Inventory::new(1),));
+    assert!(give_item(&mut world, pell, loaf).is_ok());
+    let held = inventory(&world, pell).unwrap().cell(0).unwrap().clone();
+    assert_eq!(held.made(), 601);
+    // 36 hours after its roll: half fresh.
+    world.insert_resource(clock(46 * HOUR));
+    assert_eq!(freshness(&world, &held), Some(0.5));
+    // A base that never spoils is never stamped.
+    let wand = roll_item(&mut world, &rare_wand()).unwrap();
+    assert_eq!(wand.made(), 0);
+}
+
+#[test]
+fn a_rare_draws_a_word_from_each_list() {
+    let world = pool_world();
+    let (firsts, seconds) = (["Ember", "Gloom", "Ash"], ["Coil", "Brand", "Spire"]);
+    let mut seen = BTreeSet::new();
+    for seed in 0..100 {
+        let rare = seeded(&world, &rare_wand(), seed);
+        let words: Vec<&str> = rare.name_words().collect();
+        assert_eq!(words.len(), 2, "{words:?}");
+        assert!(
+            firsts.contains(&words[0]) && seconds.contains(&words[1]),
+            "{words:?}"
+        );
+        seen.extend(words.iter().map(|word| (*word).to_owned()));
+        // A magic one saves no words: `built` names it.
+        let magic = seeded(
+            &world,
+            &ItemRoll::new(42)
+                .with_base("ashwood_wand")
+                .with_rarity("magic"),
+            seed,
+        );
+        assert_eq!(magic.name_words().count(), 0);
+        assert!((1..=2).contains(&magic.affixes().len()), "{magic:?}");
+    }
+    assert_eq!(seen.len(), 6, "each word drawn: {seen:?}");
+    // A unique rarity rolls its fallback until uniques land.
+    let unique = seeded(
+        &world,
+        &ItemRoll::new(42)
+            .with_base("ashwood_wand")
+            .with_rarity("unique"),
+        3,
+    );
+    assert_eq!(unique.rarity(), "rare");
+    assert_eq!(unique.name_words().count(), 2);
+}

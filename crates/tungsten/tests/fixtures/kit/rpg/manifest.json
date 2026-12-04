@@ -248,6 +248,9 @@
     },
     "retainer": {
       "path": "prefabs/retainer.json"
+    },
+    "hoarder": {
+      "path": "prefabs/hoarder.json"
     }
   },
   "data": {

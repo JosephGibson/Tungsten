@@ -21,6 +21,8 @@ use crate::ai::acts::{check_act_ref, make_act};
 use crate::ai::noise::make_noise;
 use crate::ai::relations::{OPINION_LIMIT, add_opinion, set_opinion};
 use crate::ai::threat::taunt;
+use crate::build::rarities::{RARITIES, Rarity};
+use crate::build::{ItemRoll, roll_item};
 use crate::damage::effects::{EFFECTS, Effect, EffectApplied, EffectExpired, EffectRequest};
 use crate::damage::health::{Damaged, DamagedPart, ImmunePart, start_flash};
 use crate::damage::kinds::{DamageKinds, DamageTypeTable, check_type, label_style, merge_types};
@@ -32,11 +34,14 @@ use crate::foundation::describe::{
 use crate::foundation::inspect::register_rows;
 use crate::foundation::phases::{Phase, ensure_phases};
 use crate::foundation::rng::{KIT_RNG, KitRng};
+use crate::foundation::stats::valid_stat;
 use crate::foundation::tags::{TagFilter, TagFilterDef, Tags, check_declared, valid_tag};
 use crate::foundation::trace::{TraceKind, trace};
 use crate::foundation::{non_negative, optional_positive, positive};
 use crate::intent::ability::{Abilities, AbilityUsed, Used, use_ability};
 use crate::intent::aim::Aim;
+use crate::items::affix::MAX_LEVEL;
+use crate::items::ground::lay;
 use crate::items::inventory::{ItemActionDef, check_base_ref, give, take};
 use crate::items::shop::{check_shop_ref, open_shop};
 use crate::lifecycle::cap::admit;
@@ -59,7 +64,7 @@ use crate::present::labels::{
     Words, float_label, float_words, label_tick,
 };
 use crate::react::counters::{Counters, Flags};
-use crate::react::level::LevelUp;
+use crate::react::level::{Level, LevelUp};
 use crate::react::loot::{LOOT_TABLES, WeightedTable, register_loot_tables};
 use crate::react::world_cues::{WORLD_CUES, WorldCue, WorldCueActions};
 use crate::story::cutscene::{check_cutscene_ref, play as play_cutscene};
@@ -343,6 +348,7 @@ impl Cues {
 /// | flash | `{ "flash": {} }`, the subject's [`HitFlash`](crate::HitFlash) |
 /// | label | `{ "label": { "font": "sans" } }`, the event's amount as a [`LabelStyle`] label; on `damaged_part` and `immune_part`, `{ "label": {} }` floats it in its type's style, `merge`, `ticks` and `crit` grouping a target's numbers, `text` floating words in its place and `offset` moving it ([`type_label`](CueAction::type_label)) |
 /// | roll | `{ "roll": "slime_drops" }`, a `loot_tables` entry or the [`WeightedTable`] in place: each prefab drawn spawned at the event's position from the subject |
+/// | roll_item | `{ "roll_item": { "tags": { "any": ["item.wand"] }, "rolls": 2 } }`, each of `rolls` items (1 to 64) rolled by [`roll_item`](crate::build::roll_item) at `level` (1 to 100), else the subject's [`Level`](crate::Level), else 1, of `base` and `rarity` when given, the event's other its finder, and laid on its base's `ground` prefab at the event's position, the subject its dropper; a base with no `ground`, a traced skip; never in a world cue |
 /// | burst | `{ "burst": "sparks" }`, or `{ "burst": { "particles": "gore", "key": true } }`, a one-off particle burst ([`burst`](crate::burst)) under the [`BurstBudget`](crate::BurstBudget) |
 /// | effect | `{ "effect": "burning" }`, or `{ "effect": { "id": "burning", "target": "other", "amount": 0.5 } }`, an `effects` entry or the [`Effect`] in place under `id`, queued on the subject from the event's other entity, or on the other from the subject, a status built by `amount` (1 unless given); in a list run at a site, on the subject there |
 /// | ability | `{ "ability": "wand" }`, or `{ "ability": { "name": "wand", "op": "refill", "target": "other" } }`, the named ability of the subject or the other used now (`op` `use`), made ready with every charge (`refill`), or its magazine reloaded at its next tick (`reload`, [`Abilities::reload`]) |
@@ -424,6 +430,9 @@ pub(crate) enum ActionKind {
         centred: bool,
         place: ActionPlace,
     },
+    /// Items rolled and laid at its place (redo 8.7's second plan), boxed
+    /// so the action keeps its size.
+    RollItem(Box<RollItemDef>),
     /// A one-off particle burst at its place, a key one when `key`.
     Burst {
         particles: String,
@@ -724,8 +733,8 @@ impl CueAction {
         self
     }
 
-    /// The `prefab`, `roll`, `burst` or `sound` action, at its subject's
-    /// body centre (its `Position` plus its collider's offset) rather than
+    /// The `prefab`, `roll`, `roll_item`, `burst` or `sound` action, at
+    /// its subject's body centre (its `Position` plus its collider's offset) rather than
     /// the event's point. Data form `"at": "centre"`.
     ///
     /// # Panics
@@ -742,8 +751,8 @@ impl CueAction {
         self
     }
 
-    /// The `prefab`, `roll`, `burst` or `sound` action, at its subject's
-    /// [`Aim`] point, the world point it aims at, rather than the event's
+    /// The `prefab`, `roll`, `roll_item`, `burst` or `sound` action, at
+    /// its subject's [`Aim`] point, the world point it aims at, rather than the event's
     /// point, which it falls back to while the subject has no aim or its
     /// aim no point: a cast's sound at the cursor. Data form `"at": "aim"`.
     ///
@@ -771,8 +780,8 @@ impl CueAction {
         self
     }
 
-    /// The `prefab`, `roll`, `burst` or `sound` action, moved by `offset`
-    /// from its point, its x mirrored while the subject's [`Facing`] points
+    /// The `prefab`, `roll`, `roll_item`, `burst` or `sound` action, moved
+    /// by `offset` from its point, its x mirrored while the subject's [`Facing`] points
     /// left. Data form `"offset": [x, y]`.
     ///
     /// # Panics
@@ -798,6 +807,7 @@ impl CueAction {
             | ActionKind::Roll { place, .. }
             | ActionKind::Burst { place, .. }
             | ActionKind::Sound { place, .. } => Some(place),
+            ActionKind::RollItem(roll) => Some(&mut roll.place),
             _ => None,
         }
     }
@@ -1323,6 +1333,110 @@ impl CueAction {
         })
     }
 
+    /// Rolls `rolls` items (1 to 64) by [`roll_item`](crate::build::roll_item)
+    /// (redo 8.7's second plan), each from any base the data and the level
+    /// allow, at the subject's [`Level`](crate::Level), else 1, the event's
+    /// other its finder, and lays each on its base's `ground` prefab at the
+    /// event's position, the subject its dropper, at once and past any
+    /// spawn cap, as [`drop_item`](crate::drop_item) lays. Data form
+    /// `{ "roll_item": { "rolls": 2 } }`; a load without
+    /// [`ItemGenPlugin`](crate::build::ItemGenPlugin) refuses it.
+    ///
+    /// ```
+    /// use tungsten_kit::{CueAction, TagFilter};
+    ///
+    /// let wand = CueAction::roll_item(2).with_item_tags(TagFilter::new().any(["item.wand"]));
+    /// assert_eq!(
+    ///     serde_json::to_value(&wand).unwrap(),
+    ///     serde_json::json!({ "roll_item": { "tags": { "any": ["item.wand"] }, "rolls": 2 } })
+    /// );
+    /// ```
+    ///
+    /// # Panics
+    ///
+    /// When `rolls` is outside 1 to 64.
+    #[must_use]
+    #[track_caller]
+    pub fn roll_item(rolls: u32) -> Self {
+        assert!(
+            (1..=MAX_ITEM_ROLLS).contains(&rolls),
+            "CueAction::roll_item: 1 to {MAX_ITEM_ROLLS} rolls (got {rolls})"
+        );
+        Self::of(ActionKind::RollItem(Box::new(RollItemDef {
+            base: None,
+            tags: TagFilter::new(),
+            rarity: None,
+            level: None,
+            rolls,
+            place: ActionPlace::default(),
+        })))
+    }
+
+    /// The `roll_item` action, drawing only bases whose tags pass `tags`.
+    ///
+    /// # Panics
+    ///
+    /// When the action is not a `roll_item`.
+    #[must_use]
+    #[track_caller]
+    pub fn with_item_tags(mut self, tags: TagFilter) -> Self {
+        self.roll_item_mut("with_item_tags").tags = tags;
+        self
+    }
+
+    /// The `roll_item` action, of base `id`, an `item_bases` ID: its filter
+    /// and the base's drop level and weight then go unread.
+    ///
+    /// # Panics
+    ///
+    /// When the action is not a `roll_item`.
+    #[must_use]
+    #[track_caller]
+    pub fn with_item_base(mut self, id: impl Into<String>) -> Self {
+        self.roll_item_mut("with_item_base").base = Some(id.into());
+        self
+    }
+
+    /// The `roll_item` action, of rarity `id`, a `rarities` ID.
+    ///
+    /// # Panics
+    ///
+    /// When the action is not a `roll_item`.
+    #[must_use]
+    #[track_caller]
+    pub fn with_item_rarity(mut self, id: impl Into<String>) -> Self {
+        self.roll_item_mut("with_item_rarity").rarity = Some(id.into());
+        self
+    }
+
+    /// The `roll_item` action, at item level `level` rather than the
+    /// subject's.
+    ///
+    /// # Panics
+    ///
+    /// When the action is not a `roll_item`, or `level` is outside 1 to
+    /// 100.
+    #[must_use]
+    #[track_caller]
+    pub fn with_item_level(mut self, level: u32) -> Self {
+        assert!(
+            (1..=MAX_LEVEL).contains(&level),
+            "CueAction::with_item_level: 1 to {MAX_LEVEL} (got {level})"
+        );
+        self.roll_item_mut("with_item_level").level = Some(level);
+        self
+    }
+
+    /// The `roll_item` action's def, for `method`'s change.
+    #[track_caller]
+    fn roll_item_mut(&mut self, method: &str) -> &mut RollItemDef {
+        let name = self.name();
+        match &mut self.kind {
+            ActionKind::RollItem(roll) => roll,
+            _ => panic!("CueAction::{method}: a `{name}` action rolls no item"),
+        }
+    }
+
     /// Queues `effect`, an `effects` entry or an effect in place, on the
     /// subject, from the event's other entity, for the next
     /// [`EFFECT_RESOLVE`](crate::EFFECT_RESOLVE);
@@ -1734,6 +1848,7 @@ impl CueAction {
             ActionKind::Flash => "flash",
             ActionKind::Label(_) | ActionKind::PartLabel(_) => "label",
             ActionKind::Roll { .. } => "roll",
+            ActionKind::RollItem(_) => "roll_item",
             ActionKind::Burst { .. } => "burst",
             ActionKind::Effect { .. } => "effect",
             ActionKind::Ability { .. } => "ability",
@@ -1799,6 +1914,7 @@ pub(crate) enum CueActionDef {
     Flash(FlashDef),
     Label(LabelDef),
     Roll(RollActionDef),
+    RollItem(RollItemDef),
     Burst(BurstActionDef),
     Effect(EffectActionDef),
     Ability(AbilityActionDef),
@@ -2469,6 +2585,145 @@ impl<'de> Deserialize<'de> for RollActionDef {
     }
 }
 
+/// The most items one `roll_item` action rolls.
+const MAX_ITEM_ROLLS: u32 = 64;
+
+/// A `roll_item` action (redo 8.7's second plan, §2.4): its base, the
+/// filter a drawn base's tags pass, its rarity and level when given, how
+/// many items it rolls and where they lie.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(try_from = "RollItemObject", into = "RollItemObject")]
+pub(crate) struct RollItemDef {
+    base: Option<String>,
+    tags: TagFilter,
+    rarity: Option<String>,
+    level: Option<u32>,
+    rolls: u32,
+    place: ActionPlace,
+}
+
+/// A `roll_item` action as data writes it.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RollItemObject {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    base: Option<String>,
+    #[serde(default, skip_serializing_if = "TagFilter::is_everything")]
+    tags: TagFilter,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    rarity: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    level: Option<u32>,
+    #[serde(default = "one_roll")]
+    rolls: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    at: Option<AtField>,
+    #[serde(
+        default,
+        with = "optional_offset",
+        skip_serializing_if = "Option::is_none"
+    )]
+    offset: Option<Vec2>,
+}
+
+fn one_roll() -> u32 {
+    1
+}
+
+impl TryFrom<RollItemObject> for RollItemDef {
+    type Error = String;
+
+    fn try_from(object: RollItemObject) -> Result<Self, Self::Error> {
+        if !(1..=MAX_ITEM_ROLLS).contains(&object.rolls) {
+            return Err(format!(
+                "rolls: 1 to {MAX_ITEM_ROLLS} (got {})",
+                object.rolls
+            ));
+        }
+        if let Some(level) = object.level
+            && !(1..=MAX_LEVEL).contains(&level)
+        {
+            return Err(format!("level: 1 to {MAX_LEVEL} (got {level})"));
+        }
+        // An item's rarity is a name; a rarity ID that is not one never rolls.
+        if let Some(rarity) = &object.rarity
+            && !valid_stat(rarity)
+        {
+            return Err(format!(
+                "rarity: `{rarity}` is not a rarity name (`[a-z][a-z0-9_]*`)"
+            ));
+        }
+        Ok(Self {
+            base: object.base,
+            tags: object.tags,
+            rarity: object.rarity,
+            level: object.level,
+            rolls: object.rolls,
+            place: ActionPlace::from_fields(object.at, object.offset),
+        })
+    }
+}
+
+impl From<RollItemDef> for RollItemObject {
+    fn from(def: RollItemDef) -> Self {
+        let (at, offset) = def.place.fields();
+        Self {
+            base: def.base,
+            tags: def.tags,
+            rarity: def.rarity,
+            level: def.level,
+            rolls: def.rolls,
+            at,
+            offset,
+        }
+    }
+}
+
+impl RollItemDef {
+    /// The load's check: the World rolls items, with
+    /// [`ItemGenPlugin`](crate::build::ItemGenPlugin)'s kind, its filter's
+    /// tags are declared, and its base and rarity are known.
+    fn check(&self, world: &World, at: &str) -> Result<(), MissingAsset> {
+        self.tags.check(world, &format!("{at}.tags"))?;
+        let Some(data) = world.get_resource::<DataRegistry>() else {
+            return Ok(());
+        };
+        if !data.contains_kind(RARITIES) {
+            return Err(MissingAsset::new(
+                at,
+                "kind of ItemGenPlugin (BuildPlugins::set)",
+                RARITIES,
+            ));
+        }
+        if let Some(base) = &self.base {
+            check_base_ref(world, &format!("{at}.base"), base)?;
+        }
+        if let Some(rarity) = &self.rarity {
+            DataRef::<Rarity>::by_id(rarity.as_str()).check(world, &format!("{at}.rarity"))?;
+        }
+        Ok(())
+    }
+
+    /// The roll it asks of `subject`, found by `finder`: its level, else
+    /// the subject's, else 1.
+    fn roll(&self, world: &World, subject: Entity, finder: Option<Entity>) -> ItemRoll {
+        let level = self
+            .level
+            .unwrap_or_else(|| world.get::<Level>(subject).map_or(1, Level::level));
+        let mut roll = ItemRoll::new(level).with_tags(self.tags.clone());
+        if let Some(base) = &self.base {
+            roll = roll.with_base(base.as_str());
+        }
+        if let Some(rarity) = &self.rarity {
+            roll = roll.with_rarity(rarity.as_str());
+        }
+        match finder {
+            Some(finder) => roll.with_finder(finder),
+            None => roll,
+        }
+    }
+}
+
 /// A `burst` action as data writes it: the particle config's ID alone, or
 /// an object of `particles`, `key`, `at` and `offset`; written back as the
 /// ID unless a key burst or placed.
@@ -2633,6 +2888,7 @@ impl TryFrom<CueActionDef> for CueAction {
                 centred: def.centred,
                 place: def.place,
             },
+            CueActionDef::RollItem(def) => ActionKind::RollItem(Box::new(def)),
             CueActionDef::Burst(def) => ActionKind::Burst {
                 particles: def.particles,
                 key: def.key,
@@ -2770,6 +3026,7 @@ impl From<CueAction> for CueActionDef {
                 centred,
                 place,
             }),
+            ActionKind::RollItem(roll) => CueActionDef::RollItem(*roll),
             ActionKind::Burst {
                 particles,
                 key,
@@ -4167,6 +4424,7 @@ fn check_actions(
         match &action.kind {
             ActionKind::Prefab { id, .. } => world.check_prefab_id(&at, id)?,
             ActionKind::Roll { table, .. } => table.check(world, &at)?,
+            ActionKind::RollItem(roll) => roll.check(world, &at)?,
             ActionKind::Burst { particles, .. } => {
                 if let Some(configs) = world.get_resource::<ParticleConfigRegistry>()
                     && configs.id_for_name(particles).is_none()
@@ -4507,6 +4765,7 @@ fn needs_subject(action: &CueAction) -> bool {
             | ActionKind::Stop { .. }
             | ActionKind::Dialogue(_)
             | ActionKind::Shop(_)
+            | ActionKind::RollItem(_)
     ) || matches!(&action.kind, ActionKind::Say(say) if !say.other)
         || matches!(&action.kind, ActionKind::Travel(travel) if !travel.other)
         || matches!(&action.kind, ActionKind::Quest(quest) if quest.target == Target::Subject)
@@ -4515,7 +4774,7 @@ fn needs_subject(action: &CueAction) -> bool {
 
 /// Whether a cutscene's skip runs `action` (8.1's third plan): a state
 /// action, `flag`, `counter`, `quest`, `give`, `take`, `effect`, `prefab`,
-/// `roll`, `despawn`, `waves`, `opinion`, `taunt` or `act`; the presentation (`sound`,
+/// `roll`, `roll_item`, `despawn`, `waves`, `opinion`, `taunt` or `act`; the presentation (`sound`,
 /// `say`, `shake`, `burst`, `flash`, `squash`, `clip`, `camera`) and the rest it drops.
 pub(crate) fn changes_state(action: &CueAction) -> bool {
     matches!(
@@ -4528,6 +4787,7 @@ pub(crate) fn changes_state(action: &CueAction) -> bool {
             | ActionKind::Effect { .. }
             | ActionKind::Prefab { .. }
             | ActionKind::Roll { .. }
+            | ActionKind::RollItem(_)
             | ActionKind::Despawn(_)
             | ActionKind::Waves
             | ActionKind::Opinion { .. }
@@ -4901,6 +5161,8 @@ const TOO_SOON: &str = "the sound played within its min_interval";
 const UNHEARD: &str = "the cue's position is past the listener's hearing";
 const FAR: &str = "the cue's position is past the shake's far";
 const NO_TABLE: &str = "the World has no such loot table";
+const NO_ITEM: &str = "no base or rarity could be rolled";
+const NO_GROUND: &str = "the rolled item's base has no `ground` prefab, or it did not spawn";
 const NO_BURST: &str = "the burst budget is full or the particle config unknown";
 const NO_WORLD_CUE: &str = "the World has no such world cue";
 const NO_STYLE: &str = "the part's types set no label style";
@@ -5444,6 +5706,20 @@ impl Reactor {
                     self.spawn(world, occurrence, action.name(), id, at);
                 }
                 self.drawn = drawn;
+            }
+            ActionKind::RollItem(roll) => {
+                let finder = target(Target::Other, world);
+                let item_roll = roll.roll(world, subject, finder);
+                let at = roll.place.of(world, occurrence);
+                for _ in 0..roll.rolls {
+                    let Some(item) = roll_item(world, &item_roll) else {
+                        skip(world, NO_ITEM);
+                        continue;
+                    };
+                    if lay(world, &item, at, subject).is_none() {
+                        skip(world, NO_GROUND);
+                    }
+                }
             }
             ActionKind::Burst {
                 particles,
@@ -6602,6 +6878,11 @@ fn describe_cues(world: &mut World) {
                 "a weighted table drawn from the kit's random stream, each prefab drawn spawned at the event's position from the subject, or its centre there; a table alone reads as `{ \"table\": .. }`",
             ))
             .field(FieldDescription::new(
+                "roll_item",
+                FieldType::Shape("roll_item_action"),
+                "items rolled from the data by the build's item roll, each laid on its base's `ground` prefab at the event's position, the subject its dropper; a base with no `ground`, a traced skip; never in a world cue; a World without ItemGenPlugin refuses it",
+            ))
+            .field(FieldDescription::new(
                 "burst",
                 FieldType::Shape("burst_action"),
                 "a one-off particle burst at the event's position under the burst budget; an ID alone reads as `{ \"particles\": .. }`",
@@ -7354,6 +7635,74 @@ fn describe_cues(world: &mut World) {
         )
         .sample(r#"{ "table": "drops" }"#)
         .roundtrip(round_trip::<RollActionObject>),
+        ComponentDescription::new(
+            "roll_item_action",
+            "Items rolled by the build's item roll (redo 8.7's second plan), each laid where the event was, the subject its dropper, the event's other its finder.",
+        )
+        .field(
+            FieldDescription::new(
+                "base",
+                FieldType::Text,
+                "the `item_bases` entry each item is of, `tags` and its drop level then unread; drawn by weight among the bases the level and `tags` allow when left out; the load checks it",
+            )
+            .default("null"),
+        )
+        .field(
+            FieldDescription::new(
+                "tags",
+                FieldType::Filter,
+                "a filter a drawn base's tags pass; every base when left out",
+            )
+            .default("null"),
+        )
+        .field(
+            FieldDescription::new(
+                "rarity",
+                FieldType::Text,
+                "the `rarities` entry each item is of; drawn by weight, the finder's `rarity` stat scaling all but a plain one, when left out; the load checks it",
+            )
+            .default("null"),
+        )
+        .field(
+            FieldDescription::new(
+                "level",
+                FieldType::U32 {
+                    min: Some(1),
+                    max: Some(MAX_LEVEL),
+                },
+                "the item level; the subject's `level`, else 1, when left out",
+            )
+            .default("null"),
+        )
+        .field(
+            FieldDescription::new(
+                "rolls",
+                FieldType::U32 {
+                    min: Some(1),
+                    max: Some(MAX_ITEM_ROLLS),
+                },
+                "how many items it rolls, each its own roll",
+            )
+            .default("1"),
+        )
+        .field(
+            FieldDescription::new(
+                "at",
+                FieldType::Enum(&["event", "centre", "aim"]),
+                "the event's point, the subject's body centre, its `Position` plus its collider's offset, or the point the subject's `aim` aims at, else the event's; the event's point when left out",
+            )
+            .default("null"),
+        )
+        .field(
+            FieldDescription::new(
+                "offset",
+                FieldType::Vec2,
+                "moved from that point, its x mirrored while the subject faces left; unmoved when left out",
+            )
+            .default("null"),
+        )
+        .sample(r#"{ "tags": { "any": ["item.wand"] }, "rolls": 2 }"#)
+        .roundtrip(round_trip::<RollItemDef>),
         ComponentDescription::new(
             "burst_action",
             "A one-off burst of a manifest particle config, spawned at once and gone with its particles, under the World's burst budget.",

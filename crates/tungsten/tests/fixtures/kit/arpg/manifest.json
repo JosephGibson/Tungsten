@@ -122,6 +122,9 @@
       },
       "honed": {
         "path": "data/affixes/honed.json"
+      },
+      "keen": {
+        "path": "data/affixes/keen.json"
       }
     },
     "shops": {

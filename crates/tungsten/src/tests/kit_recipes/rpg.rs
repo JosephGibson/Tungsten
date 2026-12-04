@@ -46,7 +46,7 @@ use crate::kit::{
     RolledAffix, Source, Speaker, Stats, Tags, TopDownMover, built, count_of, damage, give,
     move_item, reservation_of, reserve, reserved, use_item, use_item_at,
 };
-use crate::kit::{KitExplain, Line, Mind, Modifier, Navigator, TagFilter, freshness};
+use crate::kit::{GroundItem, KitExplain, Line, Mind, Modifier, Navigator, TagFilter, freshness};
 use crate::testing::Harness;
 
 const GENRE: &str = "rpg";
@@ -1544,6 +1544,43 @@ fn a_sturdy_charm_is_named_by_its_affix() {
         .clone()
         .with_affix(RolledAffix::new("sturdy", 1, [6.0]));
     assert_eq!(name(&both), "Brass Charm of Sturdiness");
+}
+
+#[test]
+fn a_hoarders_kill_lays_a_charm_at_its_level() {
+    let mut charms = Vec::new();
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let hoarder = spawn(&mut harness, "hoarder", [80.0, 48.0]);
+        // Its curve in place, 0 to each level up to 7, climbs it there at
+        // its first tick.
+        harness.step(1);
+        assert_eq!(harness.world().get::<Level>(hoarder).unwrap().level(), 7);
+        let draws = harness.world().resource::<KitRng>().draws();
+        assert_eq!(damage(harness.world_mut(), hoarder, 1.0), Hit::Killed);
+        harness.step(2);
+        assert_eq!(
+            harness.world().resource::<KitRng>().draws() - draws,
+            2,
+            "dt {dt}: one roll's two draws"
+        );
+        // The charm, the only base with a weight, lies where the hoarder
+        // died, at its level 7.
+        let laid = tagged(&harness, "flask_drop");
+        assert_eq!(laid.len(), 1, "dt {dt}");
+        assert!(point_of(&harness, laid[0]).distance(Vec2::new(80.0, 48.0)) < 1e-3);
+        let world = harness.world();
+        let item = world.get::<GroundItem>(laid[0]).unwrap().item().clone();
+        assert_eq!(
+            (item.base(), item.level(), item.count()),
+            ("brass_charm", 7, 1),
+            "dt {dt}"
+        );
+        assert!(["normal", "magic", "rare"].contains(&item.rarity()));
+        assert!(built(world, &item).is_some(), "dt {dt}: {item:?}");
+        charms.push(serde_json::to_value(&item).unwrap());
+    }
+    assert_eq!(charms[0], charms[1], "one seed, one charm at each dt");
 }
 
 #[test]

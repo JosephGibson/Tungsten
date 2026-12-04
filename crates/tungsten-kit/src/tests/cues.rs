@@ -235,6 +235,158 @@ fn the_noise_action_keeps_the_actions_size() {
     assert_eq!(std::mem::size_of::<CueAction>(), 56);
 }
 
+/// The running rig with items (redo 8.7's second plan): the kinds, a
+/// `charm` laid on `puff`, a `stone` with no `ground`, and the plain
+/// rarity `normal`.
+fn item_rig() -> (World, Schedule) {
+    let (mut world, schedule) = running::rig();
+    crate::build::ItemGenPlugin.build(&mut Schedule::new(), &mut world);
+    let data = world.resource_mut::<DataRegistry>();
+    data.register::<crate::ItemBase>("item_bases");
+    data.register::<crate::items::affix::Affix>("affixes");
+    for (id, value) in [
+        (
+            "charm",
+            json!({ "name": "Charm", "icon": "charm", "tags": ["item", "item.charm"], "drop_level": 1, "weight": 1, "ground": "puff" }),
+        ),
+        (
+            "stone",
+            json!({ "name": "Stone", "icon": "stone", "tags": ["item", "item.stone"], "drop_level": 1, "weight": 1 }),
+        ),
+    ] {
+        data.insert(
+            id,
+            serde_json::from_value::<crate::ItemBase>(value).unwrap(),
+        );
+    }
+    let normal: crate::build::Rarity = serde_json::from_value(json!({ "weight": 1 })).unwrap();
+    data.insert("normal", normal);
+    (world, schedule)
+}
+
+#[test]
+fn roll_item_lays_its_items_where_the_kill_was() {
+    use crate::{GroundItem, Health, Level, damage};
+    let (mut world, mut schedule) = item_rig();
+    world.insert_resource(KitRng::seeded(11));
+    let level: Level =
+        serde_json::from_value(json!({ "counter": "xp", "curve": "xp", "level": 7 })).unwrap();
+    let charms = TagFilter::new().all(["item.charm"]);
+    let hoard = world.spawn_with((
+        Health::new(1.0),
+        Transform::from_position(Vec2::new(40.0, 8.0)),
+        level,
+        Cues::new().on("killed", [CueAction::roll_item(2).with_item_tags(charms)]),
+    ));
+    damage(&mut world, hoard, 1.0);
+    running::step(&mut world, &mut schedule);
+    assert_eq!(world.resource::<KitRng>().draws(), 4, "two draws a roll");
+    // Two charms where the hoard died, at its level, refusing it a while.
+    let mut laid: Vec<(Vec2, String, u32, u32, Option<Entity>)> = world
+        .query::<(Entity, &GroundItem)>()
+        .map(|(entity, ground)| {
+            let item = ground.item();
+            (
+                world.get::<Transform>(entity).unwrap().position,
+                item.base().to_owned(),
+                item.level(),
+                item.uid(),
+                ground.refused(),
+            )
+        })
+        .collect();
+    laid.sort_by_key(|entry| entry.3);
+    let charm = |uid| {
+        (
+            Vec2::new(40.0, 8.0),
+            "charm".to_owned(),
+            7,
+            uid,
+            Some(hoard),
+        )
+    };
+    assert_eq!(laid, [charm(1), charm(2)]);
+    let traced = running::traced(&world, hoard);
+    assert!(
+        traced.contains(&"killed: roll_item (own cue)".to_owned()),
+        "{traced:?}"
+    );
+    // A base with no `ground`: a traced skip, its two draws spent; with no
+    // `level`, the roll is at 1.
+    let pebble = world.spawn_with((
+        Health::new(1.0),
+        Transform::from_position(Vec2::ZERO),
+        Cues::new().on("killed", [CueAction::roll_item(1).with_item_base("stone")]),
+    ));
+    damage(&mut world, pebble, 1.0);
+    running::step(&mut world, &mut schedule);
+    assert_eq!(world.resource::<KitRng>().draws(), 6);
+    let traced = running::traced(&world, pebble);
+    assert!(
+        traced.contains(
+            &"killed: roll_item skipped, the rolled item's base has no `ground` prefab, or it did not spawn"
+                .to_owned()
+        ),
+        "{traced:?}"
+    );
+    assert_eq!(world.query::<(Entity, &GroundItem)>().count(), 2);
+}
+
+#[test]
+fn roll_item_refuses_a_world_cue_a_bad_level_and_no_plugin() {
+    let (world, _) = rig();
+    // A world cue has no subject to drop its items.
+    let cue: WorldCueActions =
+        serde_json::from_value(json!([{ "shake": 0.2 }, { "roll_item": {} }])).unwrap();
+    assert_eq!(
+        check_world_cue(&cue, &world).unwrap_err().field,
+        "1.roll_item"
+    );
+    // A bad level, a bad count and an unknown field at the parse.
+    for (value, says) in [
+        (json!({ "level": 0 }), "level: 1 to 100 (got 0)"),
+        (json!({ "level": 101 }), "level: 1 to 100 (got 101)"),
+        (json!({ "rolls": 0 }), "rolls: 1 to 64 (got 0)"),
+        (json!({ "rolls": 65 }), "rolls: 1 to 64 (got 65)"),
+        (
+            json!({ "rarity": "rare", "spare": 1 }),
+            "unknown field `spare`",
+        ),
+        (
+            json!({ "rarity": "Rare" }),
+            "rarity: `Rare` is not a rarity name",
+        ),
+    ] {
+        let error = serde_json::from_value::<CueAction>(json!({ "roll_item": value }))
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains(says), "{value}: {error}");
+    }
+    // A World without ItemGenPlugin refuses it, naming the plugin.
+    let killed = |action: Value| json!({ "killed": [action] });
+    let error = check(&world, &killed(json!({ "roll_item": {} }))).unwrap_err();
+    assert!(error.contains("ItemGenPlugin"), "{error}");
+    // With it, its base and rarity are checked.
+    let (world, _) = item_rig();
+    let full = json!({ "roll_item": { "base": "charm", "rarity": "normal", "level": 5, "rolls": 3, "at": "centre" } });
+    assert_eq!(check(&world, &killed(full.clone())), Ok(()));
+    for (action, id) in [
+        (json!({ "roll_item": { "base": "crown" } }), "crown"),
+        (json!({ "roll_item": { "rarity": "mythic" } }), "mythic"),
+    ] {
+        let error = check(&world, &killed(action)).unwrap_err();
+        assert!(error.contains(id), "{error}");
+    }
+    // The constructors write the same form back.
+    let action = CueAction::roll_item(3)
+        .with_item_base("charm")
+        .with_item_rarity("normal")
+        .with_item_level(5)
+        .at_centre();
+    assert_eq!(serde_json::to_value(&action).unwrap(), full);
+    assert_eq!(serde_json::from_value::<CueAction>(full).unwrap(), action);
+}
+
 /// A game event with an other entity: `.0` snubbed by `.1`.
 struct Snubbed(Entity, Entity);
 
@@ -1006,7 +1158,7 @@ mod running {
     }
 
     /// The trace's kinds about `entity`, as lines without their head.
-    fn traced(world: &World, entity: Entity) -> Vec<String> {
+    pub(super) fn traced(world: &World, entity: Entity) -> Vec<String> {
         world
             .resource::<KitTrace>()
             .about(entity)

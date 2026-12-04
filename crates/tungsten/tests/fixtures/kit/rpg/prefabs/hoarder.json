@@ -1,0 +1,11 @@
+{
+  "tag": "hoarder",
+  "components": {
+    "tags": ["team.enemy"],
+    "health": { "max": 1 },
+    "level": { "counter": "hoarded", "curve": [[1, 0], [7, 0]] },
+    "cues": {
+      "killed": [{ "roll_item": { "tags": { "all": ["item.charm"] } } }]
+    }
+  }
+}

@@ -971,3 +971,38 @@ fn item_lines_convert_and_add_extra_damage() {
         "{wide}"
     );
 }
+
+// Redo 8.7's second plan, Step 2: representable tiers.
+
+#[test]
+fn a_tier_whose_positions_f32_cannot_hold_is_refused() {
+    let tier = |value: Value| {
+        serde_json::from_value::<crate::items::affix::AffixTier>(value).map_err(|e| e.to_string())
+    };
+    // [1000, 1001] on a step of 0.01: its third value stores as
+    // 1000.0200195, 2.002 steps past its least.
+    let error = tier(json!({ "level": 1, "weight": 1, "values": [[1000, 1001]], "step": 0.01 }))
+        .unwrap_err();
+    assert!(
+        error.contains(
+            "values.0: [1000, 1001] on a step of 0.01: its value 2 stores as 1000.02, off its step"
+        ),
+        "{error}"
+    );
+    // 10,001 values are refused, 10,000 held.
+    let error = tier(json!({ "level": 1, "weight": 1, "values": [[0, 10000]] })).unwrap_err();
+    assert!(error.contains("rolls 10001 values, past 10000"), "{error}");
+    assert!(tier(json!({ "level": 1, "weight": 1, "values": [[1, 10000]] })).is_ok());
+    // A range too wide to count saturates and is refused.
+    let error = tier(json!({ "level": 1, "weight": 1, "values": [[0, 3.0e38]], "step": 1e-30 }))
+        .unwrap_err();
+    assert!(error.contains("past 10000"), "{error}");
+    // The affix that holds such a tier is refused at its parse.
+    let error = affix(json!({
+        "kind": "prefix", "group": "g",
+        "tiers": [{ "level": 1, "weight": 1, "values": [[1000, 1001]], "step": 0.01 }],
+        "lines": [pct_line("damage", "damage.fire")]
+    }))
+    .unwrap_err();
+    assert!(error.contains("its value 2 stores as"), "{error}");
+}

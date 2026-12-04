@@ -328,8 +328,9 @@ fn next_uid(world: &mut World) -> u32 {
 }
 
 /// Gives `item` the next uid, stamped made now when its base spoils and it
-/// never was (redo 8.9's second part, §2.5).
-fn take_uid(world: &mut World, item: &mut Item) {
+/// never was (redo 8.9's second part, §2.5); a rolled item takes its uid
+/// here (redo 8.7's second plan).
+pub(crate) fn take_uid(world: &mut World, item: &mut Item) {
     item.set_uid(next_uid(world));
     stamp(world, item);
 }
