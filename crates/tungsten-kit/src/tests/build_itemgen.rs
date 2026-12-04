@@ -7,7 +7,7 @@ use super::*;
 use crate::build::BuildPlugins;
 use crate::items::affix::{AffixTier, range_positions};
 use crate::items::inventory::{Inventory, ItemLedger, give_item, inventory};
-use crate::items::item::{check_item, freshness};
+use crate::items::item::{built, check_item, freshness};
 use crate::{KitPlugins, Stats};
 
 /// A World with the kit's and the build's plugins and §9.2's pool: the
@@ -493,4 +493,76 @@ fn a_unique_rarity_draws_its_bases_unique_or_falls_back() {
     assert_eq!(world.resource::<KitRng>().draws() - draws, 2);
     assert_eq!(rolled.unique().unwrap().0, "cinderwake_band");
     assert_ne!(rolled.uid(), 0);
+}
+
+// Redo 8.7's second plan, Step 8: T5, a save's values outlive the table.
+
+/// What a restored spawn takes, as a state's marker.
+#[derive(Debug, Clone, Copy)]
+struct Restored;
+
+/// Each affix's tiers moved to ranges above any value §9.2's tiers hold,
+/// as a game's data edited after a save.
+fn edited(world: &mut World) {
+    for id in ["keen", "quickened", "searing", "spellwoven", "warded_fire"] {
+        let affix = world.resource::<DataRegistry>().get::<Affix>(id).unwrap();
+        let mut value = serde_json::to_value(affix).unwrap();
+        for (i, tier) in value["tiers"]
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .enumerate()
+        {
+            let low = 100 + 10 * i;
+            tier["values"] = json!([[low, low + 5]]);
+        }
+        let affix: Affix = serde_json::from_value(value).unwrap();
+        world.resource_mut::<DataRegistry>().insert(id, affix);
+    }
+}
+
+#[test]
+fn an_edited_table_changes_no_saved_item() {
+    use tungsten_core::save::{capture_world, name, restore_world};
+
+    let mut world = pool_world();
+    let keeper = world.spawn_with((Inventory::new(4),));
+    name(&mut world, keeper, None, "keeper").unwrap();
+    let wand = seeded(&world, &rare_wand(), 7);
+    give_item(&mut world, keeper, wand).unwrap();
+    let held = inventory(&world, keeper).unwrap().cell(0).unwrap().clone();
+    assert!(!held.affixes().is_empty());
+    let lines = |world: &World, item: &Item| -> Vec<String> {
+        built(world, item)
+            .unwrap()
+            .lines()
+            .iter()
+            .map(|line| line.text().to_owned())
+            .collect()
+    };
+    let read = lines(&world, &held);
+    let saved = capture_world(&world).unwrap();
+    // A new run on today's data, the keeper spawned as the game spawns it.
+    let mut fresh = pool_world();
+    edited(&mut fresh);
+    let back = fresh.spawn_with((Inventory::new(4),));
+    name(&mut fresh, back, None, "keeper").unwrap();
+    let report = restore_world(&mut fresh, &saved, &(Restored,)).unwrap();
+    assert!(report.is_clean(), "{report:?}");
+    let restored = inventory(&fresh, back).unwrap().cell(0).unwrap().clone();
+    assert_eq!(restored, held, "no value moved");
+    assert_eq!(
+        serde_json::to_string(&restored).unwrap(),
+        serde_json::to_string(&held).unwrap(),
+        "its saved form byte for byte"
+    );
+    assert_eq!(
+        lines(&fresh, &restored),
+        read,
+        "its lines at its saved values"
+    );
+    assert!(
+        check_item(&fresh, "item", &restored).is_err(),
+        "today's ranges miss its values, which the restore kept"
+    );
 }

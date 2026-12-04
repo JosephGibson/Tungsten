@@ -24,6 +24,23 @@ impl core::marker::Unpin for tungsten_kit::build::Hook
 impl core::marker::UnsafeUnpin for tungsten_kit::build::Hook
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::build::Hook
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::build::Hook
+#[non_exhaustive] pub enum tungsten_kit::build::ItemFound
+pub tungsten_kit::build::ItemFound::Ground(tungsten_core::ecs::entity::Entity)
+pub tungsten_kit::build::ItemFound::Held(tungsten_core::ecs::entity::Entity, tungsten_kit::ItemPlace)
+impl core::clone::Clone for tungsten_kit::build::ItemFound
+pub fn tungsten_kit::build::ItemFound::clone(&self) -> tungsten_kit::build::ItemFound
+impl core::cmp::PartialEq for tungsten_kit::build::ItemFound
+pub fn tungsten_kit::build::ItemFound::eq(&self, &tungsten_kit::build::ItemFound) -> bool
+impl core::fmt::Debug for tungsten_kit::build::ItemFound
+pub fn tungsten_kit::build::ItemFound::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tungsten_kit::build::ItemFound
+impl core::marker::Freeze for tungsten_kit::build::ItemFound
+impl core::marker::Send for tungsten_kit::build::ItemFound
+impl core::marker::Sync for tungsten_kit::build::ItemFound
+impl core::marker::Unpin for tungsten_kit::build::ItemFound
+impl core::marker::UnsafeUnpin for tungsten_kit::build::ItemFound
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::build::ItemFound
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::build::ItemFound
 #[non_exhaustive] pub enum tungsten_kit::build::PassiveRefusal
 pub tungsten_kit::build::PassiveRefusal::Allocated
 pub tungsten_kit::build::PassiveRefusal::Disconnects
@@ -50,6 +67,29 @@ impl core::marker::Unpin for tungsten_kit::build::PassiveRefusal
 impl core::marker::UnsafeUnpin for tungsten_kit::build::PassiveRefusal
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::build::PassiveRefusal
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::build::PassiveRefusal
+#[non_exhaustive] pub struct tungsten_kit::build::AffixExplain
+pub tungsten_kit::build::AffixExplain::group: core::option::Option<alloc::string::String>
+pub tungsten_kit::build::AffixExplain::id: alloc::string::String
+pub tungsten_kit::build::AffixExplain::kind: core::option::Option<tungsten_kit::AffixKind>
+pub tungsten_kit::build::AffixExplain::level: core::option::Option<u32>
+pub tungsten_kit::build::AffixExplain::lines: alloc::vec::Vec<alloc::string::String>
+pub tungsten_kit::build::AffixExplain::ranges: alloc::vec::Vec<[f32; 2]>
+pub tungsten_kit::build::AffixExplain::tier: u32
+pub tungsten_kit::build::AffixExplain::values: alloc::vec::Vec<f32>
+impl core::clone::Clone for tungsten_kit::build::AffixExplain
+pub fn tungsten_kit::build::AffixExplain::clone(&self) -> tungsten_kit::build::AffixExplain
+impl core::cmp::PartialEq for tungsten_kit::build::AffixExplain
+pub fn tungsten_kit::build::AffixExplain::eq(&self, &tungsten_kit::build::AffixExplain) -> bool
+impl core::fmt::Debug for tungsten_kit::build::AffixExplain
+pub fn tungsten_kit::build::AffixExplain::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tungsten_kit::build::AffixExplain
+impl core::marker::Freeze for tungsten_kit::build::AffixExplain
+impl core::marker::Send for tungsten_kit::build::AffixExplain
+impl core::marker::Sync for tungsten_kit::build::AffixExplain
+impl core::marker::Unpin for tungsten_kit::build::AffixExplain
+impl core::marker::UnsafeUnpin for tungsten_kit::build::AffixExplain
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::build::AffixExplain
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::build::AffixExplain
 pub struct tungsten_kit::build::BuildPlugins
 impl tungsten_kit::build::BuildPlugins
 pub fn tungsten_kit::build::BuildPlugins::set() -> tungsten_core::schedule::PluginSet
@@ -113,6 +153,38 @@ impl core::marker::Unpin for tungsten_kit::build::HandlerRef
 impl core::marker::UnsafeUnpin for tungsten_kit::build::HandlerRef
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::build::HandlerRef
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::build::HandlerRef
+#[non_exhaustive] pub struct tungsten_kit::build::ItemExplain
+pub tungsten_kit::build::ItemExplain::affixes: alloc::vec::Vec<tungsten_kit::build::AffixExplain>
+pub tungsten_kit::build::ItemExplain::base: alloc::string::String
+pub tungsten_kit::build::ItemExplain::base_name: core::option::Option<alloc::string::String>
+pub tungsten_kit::build::ItemExplain::block: core::option::Option<(tungsten_kit::WeaponBlock, tungsten_kit::WeaponBlock)>
+pub tungsten_kit::build::ItemExplain::found: tungsten_kit::build::ItemFound
+pub tungsten_kit::build::ItemExplain::level: u32
+pub tungsten_kit::build::ItemExplain::lines: alloc::vec::Vec<alloc::string::String>
+pub tungsten_kit::build::ItemExplain::name: alloc::string::String
+pub tungsten_kit::build::ItemExplain::rarity: alloc::string::String
+pub tungsten_kit::build::ItemExplain::seed: u64
+pub tungsten_kit::build::ItemExplain::slot: core::option::Option<alloc::string::String>
+pub tungsten_kit::build::ItemExplain::source: alloc::string::String
+pub tungsten_kit::build::ItemExplain::tags: alloc::vec::Vec<alloc::string::String>
+pub tungsten_kit::build::ItemExplain::uid: u32
+pub tungsten_kit::build::ItemExplain::unique: core::option::Option<tungsten_kit::build::UniqueExplain>
+impl core::clone::Clone for tungsten_kit::build::ItemExplain
+pub fn tungsten_kit::build::ItemExplain::clone(&self) -> tungsten_kit::build::ItemExplain
+impl core::cmp::PartialEq for tungsten_kit::build::ItemExplain
+pub fn tungsten_kit::build::ItemExplain::eq(&self, &tungsten_kit::build::ItemExplain) -> bool
+impl core::fmt::Debug for tungsten_kit::build::ItemExplain
+pub fn tungsten_kit::build::ItemExplain::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for tungsten_kit::build::ItemExplain
+pub fn tungsten_kit::build::ItemExplain::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tungsten_kit::build::ItemExplain
+impl core::marker::Freeze for tungsten_kit::build::ItemExplain
+impl core::marker::Send for tungsten_kit::build::ItemExplain
+impl core::marker::Sync for tungsten_kit::build::ItemExplain
+impl core::marker::Unpin for tungsten_kit::build::ItemExplain
+impl core::marker::UnsafeUnpin for tungsten_kit::build::ItemExplain
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::build::ItemExplain
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::build::ItemExplain
 pub struct tungsten_kit::build::ItemGenPlugin
 impl core::clone::Clone for tungsten_kit::build::ItemGenPlugin
 pub fn tungsten_kit::build::ItemGenPlugin::clone(&self) -> tungsten_kit::build::ItemGenPlugin
@@ -466,6 +538,28 @@ impl core::marker::Unpin for tungsten_kit::build::Unique
 impl core::marker::UnsafeUnpin for tungsten_kit::build::Unique
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::build::Unique
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::build::Unique
+#[non_exhaustive] pub struct tungsten_kit::build::UniqueExplain
+pub tungsten_kit::build::UniqueExplain::handler: core::option::Option<(alloc::string::String, core::option::Option<tungsten_kit::build::Hook>)>
+pub tungsten_kit::build::UniqueExplain::id: alloc::string::String
+pub tungsten_kit::build::UniqueExplain::level: core::option::Option<u32>
+pub tungsten_kit::build::UniqueExplain::lines: alloc::vec::Vec<alloc::string::String>
+pub tungsten_kit::build::UniqueExplain::name: core::option::Option<alloc::string::String>
+pub tungsten_kit::build::UniqueExplain::ranges: alloc::vec::Vec<[f32; 2]>
+pub tungsten_kit::build::UniqueExplain::values: alloc::vec::Vec<f32>
+impl core::clone::Clone for tungsten_kit::build::UniqueExplain
+pub fn tungsten_kit::build::UniqueExplain::clone(&self) -> tungsten_kit::build::UniqueExplain
+impl core::cmp::PartialEq for tungsten_kit::build::UniqueExplain
+pub fn tungsten_kit::build::UniqueExplain::eq(&self, &tungsten_kit::build::UniqueExplain) -> bool
+impl core::fmt::Debug for tungsten_kit::build::UniqueExplain
+pub fn tungsten_kit::build::UniqueExplain::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tungsten_kit::build::UniqueExplain
+impl core::marker::Freeze for tungsten_kit::build::UniqueExplain
+impl core::marker::Send for tungsten_kit::build::UniqueExplain
+impl core::marker::Sync for tungsten_kit::build::UniqueExplain
+impl core::marker::Unpin for tungsten_kit::build::UniqueExplain
+impl core::marker::UnsafeUnpin for tungsten_kit::build::UniqueExplain
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::build::UniqueExplain
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::build::UniqueExplain
 pub const tungsten_kit::build::HANDLERS: &str
 pub const tungsten_kit::build::MONSTER_RARITIES: &str
 pub const tungsten_kit::build::MONSTER_RARITY: &str
@@ -480,6 +574,7 @@ pub fn tungsten_kit::build::add_handler(&mut tungsten_core::ecs::world::World, i
 pub fn tungsten_kit::build::allocatable(&tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity) -> alloc::vec::Vec<alloc::string::String>
 pub fn tungsten_kit::build::allocate(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, &str) -> core::result::Result<(), tungsten_kit::build::PassiveRefusal>
 pub fn tungsten_kit::build::explain_hit(&tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, usize) -> core::option::Option<tungsten_kit::HitRecord>
+pub fn tungsten_kit::build::explain_item(&tungsten_core::ecs::world::World, u32) -> core::option::Option<tungsten_kit::build::ItemExplain>
 pub fn tungsten_kit::build::explain_stat(&tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, &str, core::option::Option<&str>, core::option::Option<tungsten_core::ecs::entity::Entity>) -> core::option::Option<tungsten_kit::build::StatExplain>
 pub fn tungsten_kit::build::refund(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, &str) -> core::result::Result<(), tungsten_kit::build::PassiveRefusal>
 pub fn tungsten_kit::build::roll_item(&mut tungsten_core::ecs::world::World, &tungsten_kit::build::ItemRoll) -> core::option::Option<tungsten_kit::Item>

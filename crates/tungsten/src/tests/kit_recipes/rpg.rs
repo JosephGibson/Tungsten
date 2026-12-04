@@ -3604,3 +3604,61 @@ fn the_sellsword_thrusts_with_the_blade() {
         assert!(!busy(&harness), "dt {dt}: untimed without the blade");
     }
 }
+
+/// Redo 8.7's second plan, Step 8 (§2.10): `explain item` on the satchel
+/// warden's charm, the magic Brass Charm its prefab gives it, worn, which
+/// gives it its uid: its base and slot, `fine`'s tier and range around its
+/// saved 7, no weapon block, and the lines its wearer gains under
+/// `item:<uid>`.
+#[test]
+fn explain_item_shows_the_wardens_charm() {
+    use crate::kit::build::{ItemFound, explain_item};
+
+    let mut harness = recipe(GENRE, KitPlugins::set(), DTS[0]);
+    let warden = spawn(&mut harness, "satchel_warden", [64.0, 64.0]);
+    let bag = harness.world().get::<Inventory>(warden).unwrap();
+    let cell = bag
+        .cells()
+        .position(|held| held.is_some_and(|held| held.base() == "brass_charm"))
+        .unwrap();
+    assert_eq!(
+        bag.cell(cell).unwrap().uid(),
+        0,
+        "unworn, it has no uid yet"
+    );
+    move_item(
+        harness.world_mut(),
+        warden,
+        ItemPlace::Cell(cell),
+        ItemPlace::worn("charm_1"),
+    )
+    .unwrap();
+    let world = harness.world();
+    let charm = world
+        .get::<Inventory>(warden)
+        .unwrap()
+        .worn("charm_1")
+        .unwrap();
+    let uid = charm.uid();
+    let why = explain_item(world, uid).unwrap();
+    let listing = why.to_string();
+    println!("{listing}");
+    assert_eq!(
+        why.found,
+        ItemFound::Held(warden, ItemPlace::worn("charm_1"))
+    );
+    let lines: Vec<String> = listing.lines().map(str::to_owned).collect();
+    assert_eq!(
+        lines,
+        [
+            format!("explain item {uid}: Brass Charm, worn by {warden} in charm_1"),
+            "  base brass_charm (Brass Charm), slot charm, tags item, item.charm".to_owned(),
+            format!("  magic, level {}, seed {:#x}", charm.level(), charm.seed()),
+            "  prefix fine (fine), tier 1 from level 1: 5–10 → 7".to_owned(),
+            "    +7% move_speed".to_owned(),
+            format!("  a wearer gains, under item:{uid}:"),
+            "    +8 pickup_radius".to_owned(),
+            "    +7% move_speed".to_owned(),
+        ]
+    );
+}

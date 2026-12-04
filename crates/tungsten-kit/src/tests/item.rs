@@ -1222,3 +1222,37 @@ fn a_unique_refuses_affixes_beside_it() {
     let error = refused(json!({ "base": "iron_band", "affixes": null }));
     assert!(error.contains("invalid type: null"), "{error}");
 }
+
+// Redo 8.7's second plan, Step 8: a unique gone from the data.
+
+#[test]
+fn a_gone_unique_warns_once_and_shows_its_base() {
+    let world = unique_rig();
+    let mut saved = band_json();
+    saved["unique"] = "ember_crown".into();
+    let band = item(saved.clone()).unwrap();
+    let before = world.resource::<ItemWarnings>().len();
+    for _ in 0..3 {
+        let made = built(&world, &band).unwrap();
+        assert!(made.known(), "its base is known");
+        assert_eq!(
+            (made.name(), made.rarity()),
+            ("Iron Band", "unique"),
+            "its base's name"
+        );
+        assert!(
+            made.lines().is_empty(),
+            "its unique's lines left out, the band having none of its own"
+        );
+    }
+    assert_eq!(
+        world.resource::<ItemWarnings>().len(),
+        before + 1,
+        "warned once"
+    );
+    // Kept as saved: it writes back what it read.
+    let written = serde_json::to_value(&band).unwrap();
+    assert_eq!(written["unique"], "ember_crown");
+    assert_eq!(written["values"], json!([18.0]));
+    assert_eq!(item(written).unwrap(), band);
+}

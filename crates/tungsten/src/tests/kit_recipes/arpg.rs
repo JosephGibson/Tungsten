@@ -2291,3 +2291,117 @@ fn the_lasher_strikes_with_the_wand() {
         );
     }
 }
+
+/// Redo 8.7's second plan, Step 8 (§2.10): `explain item` on a rolled rare
+/// wand in the magus's bag, the stream's first to carry `keen`, the local
+/// line: each affix with its kind, group, tier, the tier's level and range
+/// around its value, the block before and after `keen` and the lines a
+/// wearer gains, under `item:<uid>`, `keen`'s not among them. On the worn
+/// Cinderwake Band: its unique's range around its value, its three lines
+/// and `handler burning_wake on chain`.
+#[test]
+fn explain_item_shows_a_rolled_wand_and_the_band() {
+    use crate::kit::build::{ItemFound, explain_item};
+
+    let mut harness = recipe(GENRE, KitPlugins::set(), DTS[0]);
+    let magus = spawn(&mut harness, "magus", [0.0, 0.0]);
+    let world = harness.world_mut();
+    world.insert(magus, Inventory::new(4).with_slot("ring", "ring"));
+    let band = ItemRoll::new(51)
+        .with_base("iron_band")
+        .with_rarity("unique");
+    let band = roll_item(world, &band).unwrap();
+    give_item(world, magus, band).unwrap();
+    move_item(world, magus, ItemPlace::Cell(0), ItemPlace::worn("ring")).unwrap();
+    let roll = ItemRoll::new(42)
+        .with_base("ashwood_wand")
+        .with_rarity("rare");
+    let wand = (0..64)
+        .map(|_| roll_item(world, &roll).unwrap())
+        .find(|wand| wand.affixes().iter().any(|rolled| rolled.id() == "keen"))
+        .unwrap();
+    give_item(world, magus, wand).unwrap();
+    let bag = world.get::<Inventory>(magus).unwrap();
+    let (wand, band) = (bag.cell(0).unwrap().uid(), bag.worn("ring").unwrap().uid());
+    let world = harness.world();
+
+    let why = explain_item(world, wand).unwrap();
+    let listing = why.to_string();
+    println!("{listing}");
+    assert_eq!(why.found, ItemFound::Held(magus, ItemPlace::Cell(0)));
+    assert_eq!((why.rarity.as_str(), why.level), ("rare", 42));
+    let lines: Vec<&str> = listing.lines().collect();
+    assert_eq!(
+        lines[1],
+        "  base ashwood_wand (Ashwood Wand), slot main_hand, tags item, item.weapon, item.wand, \
+         item.one_hand"
+    );
+    for affix in &why.affixes {
+        let level = affix.level.unwrap();
+        assert!(level <= 42, "{affix:?}");
+        assert_eq!(affix.ranges.len(), affix.values.len(), "{affix:?}");
+        for ([min, max], value) in affix.ranges.iter().zip(&affix.values) {
+            assert!((*min..=*max).contains(value), "{affix:?}");
+        }
+        let head = format!(
+            " {} ({}), tier {} from level {level}: ",
+            affix.id,
+            affix.group.as_deref().unwrap(),
+            affix.tier
+        );
+        assert!(listing.contains(&head), "{head}");
+    }
+    let keen = why.affixes.iter().find(|affix| affix.id == "keen").unwrap();
+    assert!(keen.lines[0].ends_with(" (local)"), "{:?}", keen.lines);
+    let (before, after) = why.block.as_ref().unwrap();
+    assert!(lines.contains(&"  block 3–7 elemental.fire, use time 0.8 s, crit chance 7%"));
+    let crit = 0.07 * (1.0 + keen.values[0] / 100.0);
+    assert!((before.crit_chance() - 0.07).abs() < 1e-6);
+    assert!(
+        (after.crit_chance() - crit).abs() < 1e-6,
+        "{}",
+        after.crit_chance()
+    );
+    let gains: Vec<String> = built(
+        world,
+        world.get::<Inventory>(magus).unwrap().cell(0).unwrap(),
+    )
+    .unwrap()
+    .lines()
+    .iter()
+    .map(|line| line.text().to_owned())
+    .collect();
+    assert_eq!(why.lines, gains);
+    assert_eq!(
+        gains[0], "+8% damage with skill.spell",
+        "the implicit first"
+    );
+    assert!(lines.contains(&format!("  a wearer gains, under item:{wand}:").as_str()));
+    assert!(
+        gains.iter().all(|line| !line.contains("crit_chance")),
+        "keen's line stays on the block"
+    );
+
+    let why = explain_item(world, band).unwrap();
+    let listing = why.to_string();
+    println!("{listing}");
+    assert_eq!(why.found, ItemFound::Held(magus, ItemPlace::worn("ring")));
+    let unique = why.unique.as_ref().unwrap();
+    let value = unique.values[0];
+    assert!((15.0..=20.0).contains(&value), "{value}");
+    let lines: Vec<&str> = listing.lines().collect();
+    assert!(
+        lines.contains(
+            &format!("  unique cinderwake_band (Cinderwake Band) from level 30: 15–20 → {value}")
+                .as_str()
+        )
+    );
+    assert!(lines.contains(&"    handler burning_wake on chain"));
+    assert_eq!(unique.lines.len(), 3, "the band's three");
+    assert_eq!(
+        why.lines.len(),
+        4,
+        "the ring's implicit, then the band's three"
+    );
+    assert!(why.block.is_none(), "a ring has no block");
+}

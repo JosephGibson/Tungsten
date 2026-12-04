@@ -16,7 +16,10 @@ pub(crate) mod rarities;
 pub(crate) mod supports;
 pub(crate) mod uniques;
 
-pub use explain::{PerRecord, StatExplain, explain_hit, explain_stat};
+pub use explain::{
+    AffixExplain, ItemExplain, ItemFound, PerRecord, StatExplain, UniqueExplain, explain_hit,
+    explain_item, explain_stat,
+};
 pub use handlers::{HANDLERS, Handler, HandlerCall, HandlerRef, Hook, add_handler};
 pub use itemgen::{ItemGenPlugin, ItemRoll, roll_item};
 pub use monsters::{

@@ -212,7 +212,7 @@ pub(crate) struct Handlers {
 
 impl Handlers {
     /// The hook and the function of handler `name`.
-    fn find(&self, name: &str) -> Option<(Hook, Handler)> {
+    pub(crate) fn find(&self, name: &str) -> Option<(Hook, Handler)> {
         self.named
             .iter()
             .find(|(known, ..)| known == name)
