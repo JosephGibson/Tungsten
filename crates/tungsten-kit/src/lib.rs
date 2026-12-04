@@ -338,7 +338,7 @@
 //!   opened in data by the `shop` cue action. The umbrella's
 //!   `tungsten::items` draws the inventory and the shop.
 //! - **Build.** [`build::BuildPlugins`]: the opt-in build domain
-//!   (`D-331`), added after the kit's set. [`build::Support`] and [`build::SupportsPlugin`]:
+//!   (`D-331`, `D-332`), added after the kit's set. [`build::Support`] and [`build::SupportsPlugin`]:
 //!   the `supports` kind, linked to a skill by its holder's entry or
 //!   [`Abilities::link`], applying its lines and added tags at each use
 //!   while its filter passes the skill's own tags and its group is free,
@@ -356,7 +356,14 @@
 //!   [`build::Unique`], the `uniques` kind. [`build::add_handler`]: named
 //!   Rust handlers a unique or a support calls on one of five
 //!   [`build::Hook`]s, equip, use, hit, kill and chain, run by
-//!   [`build::HANDLERS`].
+//!   [`build::HANDLERS`]. [`build::roll_item`] and [`build::ItemRoll`]:
+//!   an item rolled from a seed of two draws and saved whole, and the
+//!   `roll_item` cue action that lays a kill's drops.
+//!   [`build::MonsterRarity`] and [`build::MonsterRarityPlugin`]: the
+//!   `monster_rarities` kind and the `monster_rarity` component, a
+//!   monster's rarity and affixes rolled at its first step and worn as an
+//!   item's lines. [`build::explain_item`]: an item's base, rarity,
+//!   affixes or unique, block and lines by its uid, from `&World`.
 //! - **Sim.** [`sim::SimPlugins`]: the opt-in simulation domain, added
 //!   after the kit's set. [`sim::SimClock`] and [`sim::Calendar`]: world
 //!   time in integer milliseconds by the steps that run, with seasons, a

@@ -193,3 +193,6 @@ What is being worked on, what comes next and what waits, one line per item ([ope
 - `area` past cones and spawned or placed hitboxes: projectiles' own hitboxes, armed windows, conducts, blasts and impacts (`D-331`).
 - `explain stat`'s `per` coefficient for a stat line, as a skill line shows it: `StatLine` keeps its `Per` private to `foundation/stats.rs` (`D-331`).
 - The `horde` row's levers, for 8.11 or 9.1: its guard's 100,010 allocations a 60-frame window at `min` (about 1,700 a frame for under one sheet and one status), and `ability_tick` at 0.13 ms p50 against the casts' 0.05 ms at `default` (`D-331`).
+- Supports' handlers on hit, kill and chain: a `Delivery` and a `Damaged` name no skill or support, so a support's handler runs on use alone (`D-332`).
+- A monster's skills following its `level`: an ability entry keeps its own level whatever its holder's (`D-332`).
+- `tungsten check` warning for an item base with no prefix or no suffix eligible at its highest drop level (`D-332`).
