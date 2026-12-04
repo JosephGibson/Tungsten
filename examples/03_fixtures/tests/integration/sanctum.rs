@@ -36,12 +36,12 @@ fn scene(harness: &Harness) -> SanctumScene {
     harness.world().resource::<SanctumScene>().clone()
 }
 
-fn act(harness: &mut Harness, action: &str, args: Value) -> Result<(), String> {
-    ScriptHooks::call_action(harness.world_mut(), action, &args)
+fn act(harness: &mut Harness, action: &str, args: &Value) -> Result<(), String> {
+    ScriptHooks::call_action(harness.world_mut(), action, args)
 }
 
-fn probe(harness: &Harness, name: &str, args: Value) -> Value {
-    ScriptHooks::read_probe(harness.world(), name, &args).expect("the probe")
+fn probe(harness: &Harness, name: &str, args: &Value) -> Value {
+    ScriptHooks::read_probe(harness.world(), name, args).expect("the probe")
 }
 
 /// The volley's projectile speed as `explain_stat` reads it.
@@ -49,7 +49,7 @@ fn speed(harness: &Harness) -> f64 {
     probe(
         harness,
         EXPLAIN_STAT,
-        json!({ "stat": "projectile_speed", "skill": "cinder_volley" }),
+        &json!({ "stat": "projectile_speed", "skill": "cinder_volley" }),
     )["value"]
         .as_f64()
         .expect("a value")
@@ -80,7 +80,7 @@ fn the_sanctum_loads_and_the_magus_holds_its_build() {
     let why = probe(
         &harness,
         EXPLAIN_STAT,
-        json!({ "stat": "projectile_speed", "skill": "cinder_volley" }),
+        &json!({ "stat": "projectile_speed", "skill": "cinder_volley" }),
     );
     assert!(
         (why["value"].as_f64().unwrap() - 690.0).abs() < 1e-3,
@@ -95,13 +95,13 @@ fn the_sanctum_loads_and_the_magus_holds_its_build() {
 #[test]
 fn refund_and_allocate_move_the_volley_speed() {
     let mut harness = rig();
-    let stranded = act(&mut harness, REFUND, json!({ "node": "marksman" })).unwrap_err();
+    let stranded = act(&mut harness, REFUND, &json!({ "node": "marksman" })).unwrap_err();
     assert!(stranded.contains("Disconnects"), "{stranded}");
-    act(&mut harness, REFUND, json!({ "node": "fletcher" })).unwrap();
+    act(&mut harness, REFUND, &json!({ "node": "fletcher" })).unwrap();
     assert!((speed(&harness) - 600.0).abs() < 1e-3);
-    act(&mut harness, ALLOCATE, json!({ "node": "fletcher" })).unwrap();
+    act(&mut harness, ALLOCATE, &json!({ "node": "fletcher" })).unwrap();
     assert!((speed(&harness) - 690.0).abs() < 1e-3);
-    let twice = act(&mut harness, ALLOCATE, json!({ "node": "fletcher" })).unwrap_err();
+    let twice = act(&mut harness, ALLOCATE, &json!({ "node": "fletcher" })).unwrap_err();
     assert!(twice.contains("Allocated"), "{twice}");
 }
 
@@ -113,12 +113,12 @@ fn refund_and_allocate_move_the_volley_speed() {
 fn brutal_is_inert_on_the_volley_and_applied_on_the_strike() {
     let mut harness = rig();
     let link = json!({ "skill": "cinder_volley", "support": "brutal" });
-    act(&mut harness, LINK, link.clone()).unwrap();
-    assert!(act(&mut harness, LINK, link.clone()).is_err());
+    act(&mut harness, LINK, &link).unwrap();
+    assert!(act(&mut harness, LINK, &link).is_err());
     let typo = act(
         &mut harness,
         LINK,
-        json!({ "skill": "cinder_voley", "support": "brutal" }),
+        &json!({ "skill": "cinder_voley", "support": "brutal" }),
     )
     .unwrap_err();
     assert!(typo.contains("no skill `cinder_voley`"), "{typo}");
@@ -132,7 +132,7 @@ fn brutal_is_inert_on_the_volley_and_applied_on_the_strike() {
     let why = probe(
         &harness,
         EXPLAIN_STAT,
-        json!({ "stat": "damage", "skill": "cinder_volley" }),
+        &json!({ "stat": "damage", "skill": "cinder_volley" }),
     );
     assert_eq!(
         why["supports"][3],
@@ -149,19 +149,19 @@ fn brutal_is_inert_on_the_volley_and_applied_on_the_strike() {
     let strike = probe(
         &harness,
         EXPLAIN_STAT,
-        json!({ "stat": "damage", "skill": "strike" }),
+        &json!({ "stat": "damage", "skill": "strike" }),
     );
     assert_eq!(
         strike["supports"][0],
         json!({ "id": "brutal", "applied": true, "reason": null }),
         "{strike}"
     );
-    act(&mut harness, UNLINK, link.clone()).unwrap();
-    assert!(act(&mut harness, UNLINK, link).is_err());
+    act(&mut harness, UNLINK, &link).unwrap();
+    assert!(act(&mut harness, UNLINK, &link).is_err());
     let after = probe(
         &harness,
         EXPLAIN_STAT,
-        json!({ "stat": "damage", "skill": "cinder_volley" }),
+        &json!({ "stat": "damage", "skill": "cinder_volley" }),
     );
     assert_eq!(after["supports"].as_array().unwrap().len(), 3, "{after}");
 }
@@ -171,12 +171,12 @@ fn brutal_is_inert_on_the_volley_and_applied_on_the_strike() {
 #[test]
 fn a_cast_hits_a_chilled_dummy_and_lists_its_cold_part() {
     let mut harness = rig();
-    assert_eq!(probe(&harness, EXPLAIN_HIT, json!({})), Value::Null);
+    assert_eq!(probe(&harness, EXPLAIN_HIT, &json!({})), Value::Null);
     harness.tap_action(CAST);
     let mut hit = Value::Null;
     for _ in 0..120 {
         harness.step(1);
-        hit = probe(&harness, EXPLAIN_HIT, json!({}));
+        hit = probe(&harness, EXPLAIN_HIT, &json!({}));
         if !hit.is_null() {
             break;
         }
