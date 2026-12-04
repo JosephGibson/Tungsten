@@ -28,6 +28,7 @@ use crate::cutscene::{self, Replay};
 use crate::encounters::{self, EncountersCounts, EncountersState, Villager};
 use crate::r#gen::{self, TextureSink};
 use crate::generate::{self, GenerateCounts, GenerateState};
+use crate::horde::{HordeCounts, HordeTally};
 use crate::items::{self, ItemsCounts};
 use crate::knobs::{self, BenchConfig};
 use crate::navigation::{self, NavState};
@@ -93,7 +94,7 @@ fn harness(cfg: &BenchConfig) -> Harness {
     let mut textures = HeadlessTextures(handles.into_iter());
     match cfg.bench.name {
         "physics" | "ecs" | "churn" | "saves" | "spread" | "story" | "items" | "cutscene"
-        | "bullets" | "volleys" => {
+        | "bullets" | "volleys" | "horde" => {
             r#gen::register_view_textures(harness.world_mut(), &mut textures);
         }
         "particles" => {
@@ -1861,4 +1862,85 @@ fn guards_sim_save() {
         least = least.min(bytes);
     });
     println!("sim-save at min: at least {least} bytes a save");
+}
+
+/// `horde` at `min`: the 60 monsters kept, each with its 24 passive lines
+/// and two links; each window frame the last second's sheets those of 48 to
+/// 60 turns (each monster uses its skill once in 72 steps, and a second's
+/// 60 steps meet 48 to 60 of the 60 monsters' turns), every sheet reading
+/// at least 29 lines (24 passive, the skill's 1 and the supports' 4), no
+/// turn refused, and 20 chills applied and 20 ended, one either way for an
+/// expiry's step.
+#[test]
+fn guards_horde() {
+    use tungsten::kit::build::Passives;
+    use tungsten::kit::{Abilities, Stats, Tags};
+    let bench = knobs::select(BENCHES, Some("horde")).expect("a bench");
+    let cfg = knobs::resolve(bench, Some("min"), None, None).expect("a configuration");
+    assert_eq!(cfg.row(), "horde", "the configuration measures another row");
+    let mut harness = harness(&cfg);
+    let monsters = knob(&cfg, "monsters");
+    {
+        let world = harness.world();
+        assert_eq!(count::<Passives>(world), monsters, "monsters");
+        assert!(
+            world
+                .query::<&Abilities>()
+                .all(|abilities| abilities.links("#0").count() == 2),
+            "every monster links both supports"
+        );
+        assert!(
+            world.has_resource::<BenchCounters<HordeCounts>>(),
+            "the counters"
+        );
+    }
+    let reading = measure_checking(
+        &mut harness,
+        cfg.bench.warmup,
+        view_drawable,
+        |world, frame| {
+            assert_eq!(
+                count::<Passives>(world),
+                monsters,
+                "window frame {frame}: monsters"
+            );
+            let tally = world.resource::<HordeTally>();
+            let sheets = tally.sheets();
+            assert!(
+                (48..=60).contains(&sheets),
+                "window frame {frame}: {sheets} sheets in a second, not 48 to 60"
+            );
+            let lines = tally.lines();
+            assert!(
+                lines >= 29,
+                "window frame {frame}: {lines} lines a sheet, under 29"
+            );
+            assert_eq!(tally.refused(), 0, "window frame {frame}: a turn refused");
+            let statuses = tally.statuses();
+            assert!(
+                (39..=41).contains(&statuses),
+                "window frame {frame}: {statuses} statuses in a second, not 39 to 41"
+            );
+        },
+    );
+    let world = harness.world();
+    assert!(
+        world.query::<&Stats>().all(|stats| stats
+            .lines()
+            .filter(|(_, source, _)| source.starts_with("passive:"))
+            .count()
+            == 24),
+        "every monster holds its 24 passive lines"
+    );
+    assert!(
+        world
+            .query::<&Tags>()
+            .any(|tags| tags.has("status.chilled")),
+        "horde: no monster chilled"
+    );
+    assert!(
+        reading.max_sprite_instances > 0,
+        "horde: the guard drew nothing"
+    );
+    reading.check(manifest_path("src/tests/guards/horde.json"));
 }

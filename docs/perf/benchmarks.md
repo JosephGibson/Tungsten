@@ -6,7 +6,7 @@ The rows `just perf` measures (`D-078` as redo 7.3 amends it), each owning one c
 just perf list                                   # every row, its kind and repeats
 just perf run ecs                                # one capture
 just perf sitting --quick                        # the working tree against the last tag, CPU rows, informational
-cargo run -p example-02-bench                    # physics at `default`, interactive; Tab cycles the twenty-seven benchmarks
+cargo run -p example-02-bench                    # physics at `default`, interactive; Tab cycles the twenty-eight benchmarks
 TUNGSTEN_BENCH=gpu TUNGSTEN_BENCH_PRESET=min cargo run -p example-02-bench
 ```
 
@@ -14,7 +14,7 @@ TUNGSTEN_BENCH=gpu TUNGSTEN_BENCH_PRESET=min cargo run -p example-02-bench
 
 ## Harness
 
-- **Two kinds of row.** The twenty-seven benchmarks of `examples/02_bench/` (package `example-02-bench`) run one per launch, selected by `TUNGSTEN_BENCH` and `TUNGSTEN_BENCH_PRESET` and captured under `TUNGSTEN_SMOKE_FRAMES`, which pins dt to 1/60 s. The game rows run a game's own build in script mode (`D-225`) on an inline script the registry holds: setup steps, then the warm-up and the window, ending on the row's asserts; script mode pins dt too.
+- **Two kinds of row.** The twenty-eight benchmarks of `examples/02_bench/` (package `example-02-bench`) run one per launch, selected by `TUNGSTEN_BENCH` and `TUNGSTEN_BENCH_PRESET` and captured under `TUNGSTEN_SMOKE_FRAMES`, which pins dt to 1/60 s. The game rows run a game's own build in script mode (`D-225`) on an inline script the registry holds: setup steps, then the warm-up and the window, ending on the row's asserts; script mode pins dt too.
 - **The bench binary.** `main.rs` resolves the configuration (`knobs.rs`: preset, then scale, then overrides, then validation) and builds the app through `bench_app`, which the counter guards build alike. `TUNGSTEN_BENCH_DESCRIBE=1` prints every benchmark's knobs and presets as JSON and `=config` the resolved configuration, before a window opens. `TUNGSTEN_OVERLAYS_ON=physics,systems,inspector` enables overlays. In an interactive run Tab relaunches the binary on the next benchmark, keeping the preset when it has it.
 - **Determinism.** Every random choice comes from `Pcg32::seeded(seed)` and dt is pinned, so one build replays one workload. No rendered text depends on wall-clock time. A capture's runs share a digest over the window's `physics:` and `bench:` lines.
 - **Assets.** `gen.rs` generates every bench texture under `bench_` IDs through a `TextureSink`: the renderer uploads them, and the counter guards' headless sink hands out the harness's handles and uploads nothing, so both register the same sprites, pages and batch keys. The bench's only asset files are `examples/02_bench/assets/manifest.json` and the `bench_heavy` shader and material it lists, which `gpu` loads after the root manifest; `boot` writes its own, seeded, under `target/bench-boot/`.
@@ -574,6 +574,22 @@ Own the design's §12 living area (8.9's second part, its §14 rows): `sim_pass`
 - **Owned:** `sim` and `sim-fast` `stage.update` p50/p95 and `system.sim_pass` p95; `sim-front` `system.sim_pass` p95 and p99; `sim-sweep` `system.tiers` p95 (the kit's `TIERS`) and `stage.update` p95; `sim-skip` `system.sim_skip`, `sim-catchup` `system.sim_catchup` and `sim-save` `system.sim_save`, each p50/p95. Read functional only beside the design's §6.3 and §6.6 prices until a release sitting (`D-226`).
 - **Guards:** `bench.characters constant` on every row but `sim-catchup`; `bench.rows constant` on `sim`, `sim-fast`, `sim-front`, `sim-skip` and `sim-catchup`; `bench.near >= 1` on `sim`, `sim-fast` and `sim-sweep`; `bench.swaps <= 64` on `sim-sweep` (at most 32 each way a step); `bench.promoted constant` on `sim-catchup`; `bench.bytes >= 1` on `sim-save`.
 
+## `horde`
+
+Owns a crowd's skill sheets (redo 8.7's plan, the design's §13 `arpg.horde_sheets`): `horde_cast` using each monster's skill on its turn, the use resolving its sheet over the monster's passive lines, its skill's and its links', and `ability_tick` running the timed uses' wind-ups and recoveries. Warm-up 120 frames, past the tally's first second. Module: `horde.rs`.
+
+- **Field.** 1,920 × 1,080 px, built in code, the camera showing it whole. `monsters` monsters on a grid 40 px apart, closer past 1,296 to keep it on the field, sixteen columns to nine rows (24 × 13 at `default`), centred: bodiless, each built from the kinds a player's build uses. A passive tree of 12 nodes, a chain from its start, all allocated, gives 24 stat lines scoped to `skill.spell` or `skill.area` (damage, crit chance and multiplier, area, use speed and cooldown). An inline skill tagged `skill.spell` and `skill.area`, manual, its sheet's damage 4–6 `physical`, a cooldown of 0.5 s, a use time of 0.6 s half of it a wind-up and one line of its own, is linked to two supports on spells of two lines each. Its payload arms a 0.1 s hitbox window the monster lacks, so a use hits nothing and the row prices the sheet. The tree and the supports are data, inserted at startup; the kit's random stream is seeded from `seed`.
+- **Turns.** `horde_cast` (`Phase::Intent`) uses monster `i`'s skill on the steps `s` with `(s + i) % 72 = 0`, every 1.2 s, so 300 monsters resolve 250 sheets a second. `horde_status` chills the next monster in turn every 3 steps: a 1 s status granting `status.chilled` with a −10 % damage line, 20 applied and 20 ended a second from 20 monsters up (fewer chill a monster again before its chill ends).
+
+| Knob | Default | Range | Scales | Notes |
+| --- | --- | --- | --- | --- |
+| `monsters` | 300 | 1–20,000 | yes | Monsters on a grid, each with 24 passive lines and two links, using its skill every 1.2 s |
+
+- **Presets:** `min` (60 monsters) and `default`.
+- **Counters:** `bench:` `monsters` (the passives' holders), and over the last 60 frames, a second at the pinned dt: `sheets` (the uses `horde_cast` made, a sheet each), `lines` (the lines a sheet read on average, counted at its use: its holder's stat lines, its skill's and its links'), `refused` (the turns the kit refused) and `statuses` (the kit's `effect_applied` and `effect_expired` events).
+- **Owned:** `system.horde_cast` p50, p95 and p99, `system.ability_tick` p50 and p95, `system.effect_tick` p50 and p95 and `stage.update` p50/p95; read functional only (`D-226`): the design gives no price, and 9.1 sets its budget.
+- **Guards:** `bench.monsters constant`, `bench.sheets >= 240` and `<= 252` (300 monsters, 4 or 5 to each of a cycle's 72 steps, of which a second meets 60), `bench.lines >= 29` (24 passive, the skill's 1 and the supports' 4), `bench.refused <= 0` and `bench.statuses >= 39` and `<= 41` (20 each way, one either way for an expiry's step).
+
 ## `e01-pit`
 
 Example 01's heaviest frame: the full ball pit under the rope bridge with six enemies awake about the player (`features/run/pit.rs`). The script: `start_run` at frame 2, `fill_pit` to 12,000 balls at 30, `wake_foes` at 630, then 180 warm-up frames (warm-up 810 in all) and 300 measured; it ends asserting the `pit` probe (`balls` = 12,000, `foes_alive` = 6, `foes_awake` ≥ 5). 1920×1080, CPU, five repeats.
@@ -725,6 +741,7 @@ Ordinary tests that pin what a frame does, so a change that adds work fails `jus
 | `sim-skip` | `guards_sim_skip` | `sim` at `min`, `mode=skip`, warm-up 3 | as `sim` before the frames; each window frame the characters kept and the night's skip 8 world hours from 22:00, a world day after the last; view instances |
 | `sim-catchup` | `guards_sim_catchup` | `sim` at `min`, `mode=catchup`, warm-up 3 | no town, the rows; each window frame the load promoting the area's 16 rows, the granary's meals drawn, the area unloaded again and the rows back; view instances |
 | `sim-save` | `guards_sim_save` | `sim` at `min`, `mode=save`, warm-up 3 | as `sim` before the frames; each window frame the characters kept and the save above 0 bytes; view instances |
+| `horde` | `guards_horde` | `horde` at `min` | the monsters, their links and the counters; each window frame the monsters kept, the last second's sheets 48 to 60, at least 29 lines a sheet, no turn refused and 39 to 41 statuses; by the window's end every monster's 24 passive lines and one chilled; view instances |
 | `pit` | `example-01-platformer` `guards::the_full_pit_holds_its_counts` | `start_run`, 2,000 balls, 120 settle frames, `wake_foes`, a 60-frame window | the `pit` counts (headless 01 loads no sprite assets, so its batches read 0) |
 | `play` | `example-01-platformer` `guards::the_tour_holds_its_counts` | `e01-play`'s script read from the registry and composed as the runner composes it, run from the title with the user folder off, so an entry's autosave builds its save and writes no file; its 1,200 window frames counted by `measure_script` | the script's report passes (headless 01 loads no sprite assets, so its batches read 0) |
 | `idle-screen` | `tungsten` `screens::tests::an_idle_screen_lays_out_no_root` | a `Menu` screen pushed and past its entrance, then 60 frames without input | `UiHarness::layout_totals` unchanged over the 60, with no pin file: the zero is the assertion; a focus move then lays out no root and one label's new text exactly one, so the guard sees work (redo 7.17) |

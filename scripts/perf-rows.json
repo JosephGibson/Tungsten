@@ -2067,6 +2067,93 @@
       "workload_version": 1
     },
     {
+      "name": "horde",
+      "package": "example-02-bench",
+      "folder": ".",
+      "launch": {
+        "bench": "horde",
+        "preset": "default"
+      },
+      "resolution": [
+        1920,
+        1080
+      ],
+      "warmup": 120,
+      "frames": 300,
+      "repeat": 5,
+      "gpu": false,
+      "owned": [
+        {
+          "metric": "system.horde_cast",
+          "stats": [
+            "p50",
+            "p95",
+            "p99"
+          ]
+        },
+        {
+          "metric": "system.ability_tick",
+          "stats": [
+            "p50",
+            "p95"
+          ]
+        },
+        {
+          "metric": "system.effect_tick",
+          "stats": [
+            "p50",
+            "p95"
+          ]
+        },
+        {
+          "metric": "stage.update",
+          "stats": [
+            "p50",
+            "p95"
+          ]
+        }
+      ],
+      "guards": [
+        {
+          "counter": "monsters",
+          "kind": "counter_const"
+        },
+        {
+          "counter": "sheets",
+          "kind": "counter_min",
+          "min": 240
+        },
+        {
+          "counter": "sheets",
+          "kind": "counter_max",
+          "max": 252
+        },
+        {
+          "counter": "lines",
+          "kind": "counter_min",
+          "min": 29
+        },
+        {
+          "counter": "refused",
+          "kind": "counter_max",
+          "max": 0
+        },
+        {
+          "counter": "statuses",
+          "kind": "counter_min",
+          "min": 39
+        },
+        {
+          "counter": "statuses",
+          "kind": "counter_max",
+          "max": 41
+        }
+      ],
+      "known_drift": [],
+      "budgets": [],
+      "workload_version": 1
+    },
+    {
       "name": "gpu-cones",
       "package": "example-02-bench",
       "folder": ".",
