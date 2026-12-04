@@ -450,6 +450,17 @@ row "sanctum" "$log_dir/${fixtures_pkg}-sanctum.log" "$fixtures_pkg" \
   TUNGSTEN_FIXTURE=sanctum TUNGSTEN_SMOKE_FRAMES=30
 end_section "Sanctum passed" "Sanctum failures" 1
 
+# Redo 8.7's second plan: the `barrow` scene, item generation and monsters
+# on the kit and the build's set. Its 30 frames load the composed
+# manifests, stage the scene's inline data through every kind's load
+# check, spawn the exile in its band and wand, the six brutes and the view,
+# roll the brutes' rarities, and register the scene's handler, action and
+# probes.
+begin_section "Redo 8.7 barrow row (pkg: $fixtures_pkg, scene=barrow)"
+row "barrow" "$log_dir/${fixtures_pkg}-barrow.log" "$fixtures_pkg" \
+  TUNGSTEN_FIXTURE=barrow TUNGSTEN_SMOKE_FRAMES=30
+end_section "Barrow passed" "Barrow failures" 1
+
 # Benchmarks: each example-02-bench row at smoke length. Default-scale rows
 # run at dev opt-level 0; the slowest, ecs at default, takes about 12 s. The
 # gpu default row also runs the per-pass timestamp queries (materials, lit

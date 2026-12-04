@@ -103,11 +103,20 @@
 //!   volley at four chilled training dummies; script actions allocate,
 //!   refund, link and unlink, and probes explain a stat and a hit; no
 //!   variables of its own. On the kit and the build's set.
+//! - `barrow` ([`barrow`]): redo 8.7's second plan's sketch of item
+//!   generation and monsters: the exile in the Cinderwake Band and an
+//!   ashwood wand, Space casting a chaining volley and J a lash, a pack of
+//!   six fen brutes at levels 12 to 38 rolling their rarities and, killed,
+//!   their drops, the band's handler laying a patch where a chained hit
+//!   lands; a script action kills a brute, and probes explain an item, a
+//!   brute's rarity, the patches and a hit; no variables of its own. On the
+//!   kit and the build's set.
 //!
 //! Like `02_bench`, every scene runs from the repository root on the root
 //! `tungsten.json` and `input.json`, and composes the root manifest with
 //! `examples/03_fixtures/assets/manifest.json`.
 
+pub mod barrow;
 pub mod colony;
 pub mod cores;
 pub mod harbour;
@@ -130,7 +139,7 @@ pub mod ui;
 pub mod watch;
 
 /// The scenes `TUNGSTEN_FIXTURE` accepts.
-const SCENES: &str = "post, transition, ui, lighting, seams, story, items, sim_night, harbour, watch, ledges, square, squads, range, cores, herd, market, colony, town, sanctum";
+const SCENES: &str = "post, transition, ui, lighting, seams, story, items, sim_night, harbour, watch, ledges, square, squads, range, cores, herd, market, colony, town, sanctum, barrow";
 
 /// Runs the scene `TUNGSTEN_FIXTURE` names, `ui` when it is unset; any other
 /// value fails with the list of scenes.
@@ -157,6 +166,7 @@ pub fn run() -> anyhow::Result<()> {
         "colony" => colony::run(),
         "town" => town::run(),
         "sanctum" => sanctum::run(),
+        "barrow" => barrow::run(),
         _ => anyhow::bail!("invalid TUNGSTEN_FIXTURE='{scene}': expected one of {SCENES}"),
     }
 }
