@@ -84,6 +84,10 @@ fn every_described_kit_component_is_saved_or_named_unsaved() {
     );
     assert!(UNSAVED_COMPONENTS.iter().all(|(_, why)| !why.is_empty()));
     assert!(saved.contains("passives"), "the build's passives are saved");
+    assert!(
+        saved.contains("monster_rarity"),
+        "a monster's rarity is saved whole"
+    );
 }
 
 /// A sword whose window is open, a target in its reach and one beyond it.

@@ -204,6 +204,8 @@ fn the_wand_and_its_affixes_load() {
     assert_eq!(
         affixes,
         [
+            "frenzied",
+            "frost_laced",
             "honed",
             "keen",
             "quickened",
@@ -1993,5 +1995,170 @@ fn a_fen_brutes_life_follows_its_level() {
             harness.world().get::<Tags>(brute).unwrap().has("monster"),
             "dt {dt}"
         );
+    }
+}
+
+// Redo 8.7's second plan, Step 6: §9.3 from data.
+
+/// §9.3's hard difficulty: an enemy's `max_health` and `damage` × 1.5.
+fn hard() -> crate::kit::WorldSource {
+    use crate::kit::{Line, TagFilter, WorldSource};
+
+    WorldSource::new(TagFilter::new().all(["team.enemy"]))
+        .with_line(Stats::MAX_HEALTH, Line::new(Modifier::Mul(1.5)))
+        .with_line(Stats::DAMAGE, Line::new(Modifier::Mul(1.5)))
+}
+
+/// The rare fen brute under hard difficulty and the fenwalker in its
+/// maul's reach, after their first step.
+fn fen_brute(dt: f32) -> (Harness, Entity, Entity) {
+    use crate::kit::WorldSources;
+
+    let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+    WorldSources::set(harness.world_mut(), "difficulty", hard());
+    let brute = spawn(&mut harness, "fen_brute", [0.0, 0.0]);
+    let walker = spawn(&mut harness, "fenwalker", [40.0, 0.0]);
+    harness.step(1);
+    (harness, brute, walker)
+}
+
+/// §9.3 from data: the fen brute's whole rare form, `frenzied` at 30 and
+/// `frost_laced` at 25, reads `monster_life`'s 410 at its level 38 × 2.5 ×
+/// 1.5 = 1,537.5, its health full at it; its maul, at level 38 and 1.3 use
+/// speed, takes 1.2 / 1.3 = 0.923 s, its physical part beside the cold
+/// that `frost_laced` adds.
+#[test]
+fn the_fen_brute_reads_nine_threes_life_and_maul() {
+    use crate::kit::build::MonsterRarity;
+    use crate::kit::{Abilities, Health, KitExplain, Used, use_ability};
+
+    let use_time = 1.2 / 1.3;
+    for dt in DTS {
+        let (mut harness, brute, _) = fen_brute(dt);
+        let world = harness.world();
+        let rarity = world.get::<MonsterRarity>(brute).unwrap();
+        let affixes: Vec<(&str, u32, f32)> = rarity
+            .affixes()
+            .iter()
+            .map(|affix| (affix.id(), affix.tier(), affix.values()[0]))
+            .collect();
+        assert_eq!(rarity.rarity(), Some("rare"), "dt {dt}");
+        assert_eq!(
+            affixes,
+            [("frenzied", 1, 30.0), ("frost_laced", 1, 25.0)],
+            "dt {dt}"
+        );
+        assert!(world.get::<Tags>(brute).unwrap().has("rarity.rare"));
+        let life = world
+            .get::<Stats>(brute)
+            .unwrap()
+            .get(Stats::MAX_HEALTH)
+            .unwrap();
+        let health = world.get::<Health>(brute).unwrap();
+        let read = (life, health.current(), health.max());
+        println!("dt {dt}: fen brute life {read:?}");
+        assert_eq!(read, (1537.5, 1537.5, 1537.5), "dt {dt}");
+        harness.world_mut().insert_resource(KitExplain::new());
+        assert_eq!(use_ability(harness.world_mut(), brute, "maul"), Used::Used);
+        let sheet = harness
+            .world()
+            .resource::<KitExplain>()
+            .last_sheet()
+            .unwrap()
+            .clone();
+        assert_eq!((sheet.ability.as_str(), sheet.level), ("maul", 38.0));
+        for (stat, value) in [
+            ("use_speed", 1.3),
+            ("crit_chance", 0.05),
+            ("crit_multiplier", 1.5),
+        ] {
+            let got = sheet.stats.iter().find(|s| s.stat == stat).unwrap().value;
+            assert!((got - value).abs() < 1e-5, "dt {dt}: {stat} {got}");
+        }
+        let parts: Vec<(&str, Vec<&str>, [f32; 2])> = sheet
+            .parts
+            .iter()
+            .map(|part| {
+                let history = part.history.iter().map(String::as_str).collect();
+                (part.kind.as_str(), history, part.range)
+            })
+            .collect();
+        println!("dt {dt}: maul parts {parts:?}");
+        assert_eq!(
+            parts,
+            [
+                ("physical", vec![], [30.0, 40.0]),
+                ("elemental.cold", vec!["physical"], [7.5, 10.0])
+            ],
+            "dt {dt}: monster_hit's 35 at 38 keeps the range; a quarter of it cold"
+        );
+        let mut free = None;
+        for frame in 1..=frames_for(1.5, dt) {
+            harness.step(1);
+            let busy = harness.world().get::<Abilities>(brute).unwrap().busy();
+            if free.is_none() && !busy {
+                free = Some(frame as f32 * dt);
+            }
+        }
+        let free = free.unwrap_or_else(|| panic!("dt {dt}: the maul never ends"));
+        println!("dt {dt}: the maul frees at {free} for {use_time}");
+        assert!(
+            (-1e-4..dt + 1e-4).contains(&(free - use_time)),
+            "dt {dt}: use time {free} for {use_time}"
+        );
+    }
+}
+
+/// §9.3 from data: the fen brute's maul hits the fenwalker for 50.20 at a
+/// range draw of 0.5, 75.30 on a crit: 35 of physical × 1.5 × 0.9 = 47.25
+/// and `frost_laced`'s 8.75 of cold × 1.5 at the fenwalker's cold floor of
+/// 0.25 × 0.9 = 2.953125, a crit's 1.5 on both.
+#[test]
+fn the_fen_brute_mauls_for_50_20_from_data() {
+    use crate::kit::{Used, use_ability};
+
+    for dt in DTS {
+        for (seed, crit, want) in [(PLAIN, false, 50.203_125), (CRIT, true, 75.304_69)] {
+            let (mut harness, brute, walker) = fen_brute(dt);
+            harness.world_mut().insert_resource(KitRng::seeded(seed));
+            assert_eq!(use_ability(harness.world_mut(), brute, "maul"), Used::Used);
+            let (mut hits, mut parts) = (Vec::new(), Vec::new());
+            for _ in 0..frames_for(0.5, dt) {
+                harness.step(1);
+                hits.extend(
+                    harness
+                        .events::<Damaged>()
+                        .filter(|hit| hit.entity == walker)
+                        .copied(),
+                );
+                parts.extend(
+                    harness
+                        .events::<DamagedPart>()
+                        .filter(|part| part.entity == walker)
+                        .map(|part| part.amount),
+                );
+            }
+            let [hit] = hits[..] else {
+                panic!("dt {dt}, seed {seed}: {hits:?}");
+            };
+            println!(
+                "dt {dt}, seed {seed}: {} (crit {}), parts {parts:?}",
+                hit.amount, hit.crit
+            );
+            assert!(
+                (hit.amount - want).abs() < 0.005 && hit.crit == crit,
+                "dt {dt}, seed {seed}: {} (crit {})",
+                hit.amount,
+                hit.crit
+            );
+            let scale = if crit { 1.5 } else { 1.0 };
+            parts.sort_by(f32::total_cmp);
+            assert!(
+                parts.len() == 2
+                    && (parts[0] - 2.953_125 * scale).abs() < 0.005
+                    && (parts[1] - 47.25 * scale).abs() < 0.005,
+                "dt {dt}, seed {seed}: {parts:?}"
+            );
+        }
     }
 }

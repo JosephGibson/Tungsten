@@ -243,23 +243,17 @@ pub(crate) fn rolled(data: &DataRegistry, roll: &ItemRoll, seed: u64, factor: f6
             .map(|&(count, weight)| (count, f64::from(weight))),
     )
     .unwrap_or(0);
-    let mut taken = Taken::new(rarity);
-    for _ in 0..count {
-        let Some(entry) = pick(
-            &mut rng,
-            pool(data, base, level, &taken)
-                .into_iter()
-                .map(|entry| (entry, entry.weight)),
-        ) else {
-            break;
-        };
-        let tier = &entry.affix.tiers()[entry.tier];
-        let values: Vec<f32> = (0..tier.values().len())
-            .map(|i| tier.value_at(i, rng.unit()).unwrap_or_default())
-            .collect();
-        let number = u32::try_from(entry.tier + 1).expect("at most 16 tiers");
-        item = item.with_affix(RolledAffix::new(entry.id, number, values));
-        taken.take(entry.affix);
+    let affixes = roll_affixes(
+        &mut rng,
+        data,
+        &|tag: &str| carries(base, tag),
+        base.weapon().is_some(),
+        level,
+        Taken::new(rarity),
+        count,
+    );
+    for affix in affixes {
+        item = item.with_affix(affix);
     }
     if !rarity.names().is_empty() {
         let words: Vec<&str> = rarity
@@ -289,6 +283,42 @@ pub(crate) fn rarity_weights(data: &DataRegistry, factor: f64) -> Vec<(&str, &Ra
         .collect()
 }
 
+/// Rolls up to `count` affixes from `rng`, one at a time until none is
+/// eligible (§2.4's steps 5 and 6): one draw picks an entry of the pool,
+/// then one draw each of its tier's ranges a value. `carries` says which
+/// tags the roll's base carries, `local` whether a `local` line may roll,
+/// and `taken` each kind's room and the groups used: an item's roll and a
+/// monster's (§2.8) draw alike.
+pub(crate) fn roll_affixes(
+    rng: &mut KitRng,
+    data: &DataRegistry,
+    carries: &dyn Fn(&str) -> bool,
+    local: bool,
+    level: u32,
+    mut taken: Taken,
+    count: u32,
+) -> Vec<RolledAffix> {
+    let mut affixes = Vec::new();
+    for _ in 0..count {
+        let Some(entry) = pick(
+            rng,
+            pool_by(data, carries, local, level, &taken)
+                .into_iter()
+                .map(|entry| (entry, entry.weight)),
+        ) else {
+            break;
+        };
+        let tier = &entry.affix.tiers()[entry.tier];
+        let values: Vec<f32> = (0..tier.values().len())
+            .map(|i| tier.value_at(i, rng.unit()).unwrap_or_default())
+            .collect();
+        let number = u32::try_from(entry.tier + 1).expect("at most 16 tiers");
+        affixes.push(RolledAffix::new(entry.id, number, values));
+        taken.take(entry.affix);
+    }
+    affixes
+}
+
 /// What a roll's affixes have taken: each kind's room left and the groups
 /// used.
 #[derive(Debug, Clone)]
@@ -304,6 +334,16 @@ impl Taken {
         Self {
             prefixes: rarity.prefixes(),
             suffixes: rarity.suffixes(),
+            groups: BTreeSet::new(),
+        }
+    }
+
+    /// Nothing taken and no kind capped: a monster's roll, whose count is
+    /// its capacity (Q8).
+    pub(crate) fn unbounded() -> Self {
+        Self {
+            prefixes: u32::MAX,
+            suffixes: u32::MAX,
             groups: BTreeSet::new(),
         }
     }
@@ -338,23 +378,41 @@ pub(crate) struct PoolEntry<'a> {
     pub(crate) weight: f64,
 }
 
-/// The pool a roll draws its next affix from (§2.4's step 5): each tier at
-/// or below `level` of each affix eligible for `base`, by affix ID then
-/// tier, weighing its affix's weight for the base times its share of
-/// those tiers' weight. An affix is eligible when its kind has room, its
-/// group is unused, its weight for the base is above 0, a tier is at or
-/// below the level, and it has no `local` line or the base a block.
+/// The pool an item's roll draws its next affix from: [`pool_by`] with
+/// the base's tags, a `local` line eligible when the base has a block.
+#[cfg(test)]
 pub(crate) fn pool<'a>(
     data: &'a DataRegistry,
     base: &ItemBase,
     level: u32,
     taken: &Taken,
 ) -> Vec<PoolEntry<'a>> {
+    pool_by(
+        data,
+        &|tag: &str| carries(base, tag),
+        base.weapon().is_some(),
+        level,
+        taken,
+    )
+}
+
+/// The pool a roll draws its next affix from (§2.4's step 5): each tier at
+/// or below `level` of each eligible affix, by affix ID then tier, weighing
+/// its affix's weight times its share of those tiers' weight. An affix is
+/// eligible when its kind has room, its group is unused, its weight is
+/// above 0 (its first `weights` entry whose tag `carries` holds), a tier is
+/// at or below the level, and it has no `local` line or `local` allows one.
+pub(crate) fn pool_by<'a>(
+    data: &'a DataRegistry,
+    carries: &dyn Fn(&str) -> bool,
+    local: bool,
+    level: u32,
+    taken: &Taken,
+) -> Vec<PoolEntry<'a>> {
     let mut entries = Vec::new();
     for (id, affix) in data.entries::<Affix>() {
-        let weight = f64::from(affix_weight(affix, base));
-        if !(weight > 0.0 && taken.admits(affix)) || (affix.has_local() && base.weapon().is_none())
-        {
+        let weight = f64::from(affix_weight(affix, carries));
+        if !(weight > 0.0 && taken.admits(affix)) || (affix.has_local() && !local) {
             continue;
         }
         let tiers = affix
@@ -375,13 +433,13 @@ pub(crate) fn pool<'a>(
     entries
 }
 
-/// `affix`'s weight for `base`: its first `weights` entry whose tag the
-/// base carries, else 0.
-fn affix_weight(affix: &Affix, base: &ItemBase) -> f32 {
+/// `affix`'s weight for what `carries` holds: its first `weights` entry
+/// whose tag it carries, else 0.
+fn affix_weight(affix: &Affix, carries: &dyn Fn(&str) -> bool) -> f32 {
     affix
         .weights()
         .iter()
-        .find(|weight| carries(base, weight.tag()))
+        .find(|weight| carries(weight.tag()))
         .map_or(0.0, AffixWeight::weight)
 }
 
@@ -393,7 +451,7 @@ fn carries(base: &ItemBase, tag: &str) -> bool {
 
 /// One draw picks an entry by weight, in order, as a loot table draws:
 /// `None`, and no draw, when no weight is above 0.
-fn pick<T>(rng: &mut KitRng, entries: impl IntoIterator<Item = (T, f64)>) -> Option<T> {
+pub(crate) fn pick<T>(rng: &mut KitRng, entries: impl IntoIterator<Item = (T, f64)>) -> Option<T> {
     let entries: Vec<(T, f64)> = entries
         .into_iter()
         .filter(|(_, weight)| *weight > 0.0 && weight.is_finite())

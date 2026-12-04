@@ -10,6 +10,7 @@ use tungsten_core::PluginSet;
 pub(crate) mod explain;
 pub(crate) mod handlers;
 pub(crate) mod itemgen;
+pub(crate) mod monsters;
 pub(crate) mod passives;
 pub(crate) mod rarities;
 pub(crate) mod supports;
@@ -18,6 +19,10 @@ pub(crate) mod uniques;
 pub use explain::{PerRecord, StatExplain, explain_hit, explain_stat};
 pub use handlers::{HANDLERS, Handler, HandlerCall, HandlerRef, Hook, add_handler};
 pub use itemgen::{ItemGenPlugin, ItemRoll, roll_item};
+pub use monsters::{
+    MONSTER_RARITIES, MONSTER_RARITY, MONSTER_RARITY_APPLY, MonsterRarity, MonsterRarityEntry,
+    MonsterRarityPlugin,
+};
 pub use passives::{
     PASSIVE_TREES, PASSIVES, PASSIVES_APPLY, PassiveNode, PassiveRefusal, PassiveTree, Passives,
     PassivesPlugin, allocatable, allocate, refund, unspent,
@@ -47,12 +52,13 @@ pub struct BuildPlugins;
 
 impl BuildPlugins {
     /// The build's plugins, in order: [`SupportsPlugin`],
-    /// [`PassivesPlugin`] and [`ItemGenPlugin`].
+    /// [`PassivesPlugin`], [`ItemGenPlugin`] and [`MonsterRarityPlugin`].
     #[must_use]
     pub fn set() -> PluginSet {
         PluginSet::new()
             .with(SupportsPlugin)
             .with(PassivesPlugin)
             .with(ItemGenPlugin)
+            .with(MonsterRarityPlugin)
     }
 }

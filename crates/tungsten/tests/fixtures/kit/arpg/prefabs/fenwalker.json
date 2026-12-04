@@ -1,0 +1,12 @@
+{
+  "tag": "fenwalker",
+  "components": {
+    "tags": ["team.player"],
+    "health": { "max": 1000 },
+    "stats": {
+      "damage_taken": { "base": 1, "lines": [{ "modifier": { "pct": -0.1 } }] }
+    },
+    "resist": { "elemental.cold": { "factor": 0.18, "floor": 0.25 } },
+    "hurtbox": { "shape": { "circle": 16 } }
+  }
+}

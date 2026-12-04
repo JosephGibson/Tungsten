@@ -12,5 +12,8 @@
   "item.wand",
   "item.one_hand",
   "item.ring",
-  "monster"
+  "monster",
+  "skill.attack",
+  "rarity.rare",
+  "physical"
 ]

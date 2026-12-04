@@ -1,0 +1,12 @@
+{
+  "kind": "suffix",
+  "group": "monster_cold",
+  "name": "of Rime",
+  "weights": [{ "tag": "monster", "weight": 400 }],
+  "tiers": [
+    { "level": 1, "weight": 1000, "values": [[20, 30]] }
+  ],
+  "lines": [
+    { "extra": { "from": "physical", "to": "elemental.cold", "pct": { "value": 0, "times": 0.01 } } }
+  ]
+}

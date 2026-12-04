@@ -56,6 +56,9 @@
     },
     "fen_brute": {
       "path": "prefabs/fen_brute.json"
+    },
+    "fenwalker": {
+      "path": "prefabs/fenwalker.json"
     }
   },
   "data": {
@@ -72,6 +75,9 @@
     "damage_types": {
       "elements": {
         "path": "data/damage_types/elements.json"
+      },
+      "physical": {
+        "path": "data/damage_types/physical.json"
       }
     },
     "abilities": {
@@ -86,6 +92,9 @@
       },
       "strike": {
         "path": "data/abilities/strike.json"
+      },
+      "maul": {
+        "path": "data/abilities/maul.json"
       }
     },
     "item_bases": {
@@ -128,6 +137,12 @@
       },
       "keen": {
         "path": "data/affixes/keen.json"
+      },
+      "frenzied": {
+        "path": "data/affixes/frenzied.json"
+      },
+      "frost_laced": {
+        "path": "data/affixes/frost_laced.json"
       }
     },
     "shops": {
@@ -202,6 +217,17 @@
       },
       "monster_hit": {
         "path": "data/curves/monster_hit.json"
+      }
+    },
+    "monster_rarities": {
+      "normal": {
+        "path": "data/monster_rarities/normal.json"
+      },
+      "magic": {
+        "path": "data/monster_rarities/magic.json"
+      },
+      "rare": {
+        "path": "data/monster_rarities/rare.json"
       }
     }
   },

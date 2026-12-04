@@ -1,0 +1,13 @@
+{
+  "kind": "prefix",
+  "group": "monster_speed",
+  "name": "Frenzied",
+  "weights": [{ "tag": "monster", "weight": 600 }],
+  "tiers": [
+    { "level": 1, "weight": 1000, "values": [[20, 30]] },
+    { "level": 45, "weight": 600, "values": [[31, 40]] }
+  ],
+  "lines": [
+    { "stat": "use_speed", "modifier": { "pct": { "value": 0, "times": 0.01 } }, "with": { "any": ["skill.attack", "skill.spell"] } }
+  ]
+}

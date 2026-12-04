@@ -1,0 +1,12 @@
+{
+  "kind": "suffix",
+  "group": "hardy",
+  "name": "of Hardiness",
+  "weights": [{ "tag": "monster", "weight": 1000 }],
+  "tiers": [
+    { "level": 1, "weight": 1000, "values": [[10, 20]] }
+  ],
+  "lines": [
+    { "stat": "max_health", "modifier": { "pct": { "value": 0, "times": 0.01 } } }
+  ]
+}

@@ -407,6 +407,9 @@
       },
       "sturdy": {
         "path": "data/affixes/sturdy.json"
+      },
+      "hardy": {
+        "path": "data/affixes/hardy.json"
       }
     },
     "shops": {
@@ -582,6 +585,14 @@
     "uniques": {
       "wardens_charm": {
         "path": "data/uniques/wardens_charm.json"
+      }
+    },
+    "monster_rarities": {
+      "normal": {
+        "path": "data/monster_rarities/normal.json"
+      },
+      "rare": {
+        "path": "data/monster_rarities/rare.json"
       }
     }
   },

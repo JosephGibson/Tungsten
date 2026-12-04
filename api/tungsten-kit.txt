@@ -152,6 +152,78 @@ impl core::marker::Unpin for tungsten_kit::build::ItemRoll
 impl core::marker::UnsafeUnpin for tungsten_kit::build::ItemRoll
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::build::ItemRoll
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::build::ItemRoll
+pub struct tungsten_kit::build::MonsterRarity
+impl tungsten_kit::build::MonsterRarity
+pub fn tungsten_kit::build::MonsterRarity::affixes(&self) -> &[tungsten_kit::RolledAffix]
+pub fn tungsten_kit::build::MonsterRarity::is_rolled(&self) -> bool
+pub fn tungsten_kit::build::MonsterRarity::new() -> Self
+pub fn tungsten_kit::build::MonsterRarity::of(&str) -> Self
+pub fn tungsten_kit::build::MonsterRarity::rarity(&self) -> core::option::Option<&str>
+pub fn tungsten_kit::build::MonsterRarity::seed(&self) -> core::option::Option<u64>
+pub fn tungsten_kit::build::MonsterRarity::status(&self) -> core::option::Option<u64>
+pub fn tungsten_kit::build::MonsterRarity::with_affix(self, tungsten_kit::RolledAffix) -> Self
+pub fn tungsten_kit::build::MonsterRarity::with_seed(self, u64) -> Self
+impl core::clone::Clone for tungsten_kit::build::MonsterRarity
+pub fn tungsten_kit::build::MonsterRarity::clone(&self) -> tungsten_kit::build::MonsterRarity
+impl core::cmp::PartialEq for tungsten_kit::build::MonsterRarity
+pub fn tungsten_kit::build::MonsterRarity::eq(&self, &Self) -> bool
+impl core::default::Default for tungsten_kit::build::MonsterRarity
+pub fn tungsten_kit::build::MonsterRarity::default() -> tungsten_kit::build::MonsterRarity
+impl core::fmt::Debug for tungsten_kit::build::MonsterRarity
+pub fn tungsten_kit::build::MonsterRarity::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl serde_core::ser::Serialize for tungsten_kit::build::MonsterRarity
+pub fn tungsten_kit::build::MonsterRarity::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl tungsten_core::inspect::Inspectable for tungsten_kit::build::MonsterRarity
+pub fn tungsten_kit::build::MonsterRarity::inspect_rows(&self) -> alloc::vec::Vec<(&'static str, alloc::string::String)>
+impl<'de> serde_core::de::Deserialize<'de> for tungsten_kit::build::MonsterRarity
+pub fn tungsten_kit::build::MonsterRarity::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
+impl core::marker::Freeze for tungsten_kit::build::MonsterRarity
+impl core::marker::Send for tungsten_kit::build::MonsterRarity
+impl core::marker::Sync for tungsten_kit::build::MonsterRarity
+impl core::marker::Unpin for tungsten_kit::build::MonsterRarity
+impl core::marker::UnsafeUnpin for tungsten_kit::build::MonsterRarity
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::build::MonsterRarity
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::build::MonsterRarity
+pub struct tungsten_kit::build::MonsterRarityEntry
+impl tungsten_kit::build::MonsterRarityEntry
+pub fn tungsten_kit::build::MonsterRarityEntry::counts(&self) -> &[(u32, f32)]
+pub fn tungsten_kit::build::MonsterRarityEntry::grant(&self) -> impl core::iter::traits::iterator::Iterator<Item = &str>
+pub fn tungsten_kit::build::MonsterRarityEntry::weight(&self) -> f32
+impl core::clone::Clone for tungsten_kit::build::MonsterRarityEntry
+pub fn tungsten_kit::build::MonsterRarityEntry::clone(&self) -> tungsten_kit::build::MonsterRarityEntry
+impl core::cmp::PartialEq for tungsten_kit::build::MonsterRarityEntry
+pub fn tungsten_kit::build::MonsterRarityEntry::eq(&self, &tungsten_kit::build::MonsterRarityEntry) -> bool
+impl core::fmt::Debug for tungsten_kit::build::MonsterRarityEntry
+pub fn tungsten_kit::build::MonsterRarityEntry::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tungsten_kit::build::MonsterRarityEntry
+impl serde_core::ser::Serialize for tungsten_kit::build::MonsterRarityEntry
+pub fn tungsten_kit::build::MonsterRarityEntry::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for tungsten_kit::build::MonsterRarityEntry
+pub fn tungsten_kit::build::MonsterRarityEntry::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
+impl core::marker::Freeze for tungsten_kit::build::MonsterRarityEntry
+impl core::marker::Send for tungsten_kit::build::MonsterRarityEntry
+impl core::marker::Sync for tungsten_kit::build::MonsterRarityEntry
+impl core::marker::Unpin for tungsten_kit::build::MonsterRarityEntry
+impl core::marker::UnsafeUnpin for tungsten_kit::build::MonsterRarityEntry
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::build::MonsterRarityEntry
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::build::MonsterRarityEntry
+pub struct tungsten_kit::build::MonsterRarityPlugin
+impl core::clone::Clone for tungsten_kit::build::MonsterRarityPlugin
+pub fn tungsten_kit::build::MonsterRarityPlugin::clone(&self) -> tungsten_kit::build::MonsterRarityPlugin
+impl core::default::Default for tungsten_kit::build::MonsterRarityPlugin
+pub fn tungsten_kit::build::MonsterRarityPlugin::default() -> tungsten_kit::build::MonsterRarityPlugin
+impl core::fmt::Debug for tungsten_kit::build::MonsterRarityPlugin
+pub fn tungsten_kit::build::MonsterRarityPlugin::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for tungsten_kit::build::MonsterRarityPlugin
+impl tungsten_core::schedule::Plugin for tungsten_kit::build::MonsterRarityPlugin
+pub fn tungsten_kit::build::MonsterRarityPlugin::build(&self, &mut tungsten_core::schedule::Schedule, &mut tungsten_core::ecs::world::World)
+impl core::marker::Freeze for tungsten_kit::build::MonsterRarityPlugin
+impl core::marker::Send for tungsten_kit::build::MonsterRarityPlugin
+impl core::marker::Sync for tungsten_kit::build::MonsterRarityPlugin
+impl core::marker::Unpin for tungsten_kit::build::MonsterRarityPlugin
+impl core::marker::UnsafeUnpin for tungsten_kit::build::MonsterRarityPlugin
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::build::MonsterRarityPlugin
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::build::MonsterRarityPlugin
 pub struct tungsten_kit::build::PassiveNode
 impl tungsten_kit::build::PassiveNode
 pub fn tungsten_kit::build::PassiveNode::lines(&self) -> &[tungsten_kit::SkillLine]
@@ -395,6 +467,9 @@ impl core::marker::UnsafeUnpin for tungsten_kit::build::Unique
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::build::Unique
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::build::Unique
 pub const tungsten_kit::build::HANDLERS: &str
+pub const tungsten_kit::build::MONSTER_RARITIES: &str
+pub const tungsten_kit::build::MONSTER_RARITY: &str
+pub const tungsten_kit::build::MONSTER_RARITY_APPLY: &str
 pub const tungsten_kit::build::PASSIVES: &str
 pub const tungsten_kit::build::PASSIVES_APPLY: &str
 pub const tungsten_kit::build::PASSIVE_TREES: &str

@@ -155,7 +155,7 @@ fn a_world_from_both_sets_has_rows_for_a_stockpile_a_blueprint_and_a_tier() {
     );
     assert_eq!(
         described.iter().count(),
-        78,
+        79,
         "the kit's, the sim's and the build's"
     );
 }

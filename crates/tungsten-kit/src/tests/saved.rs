@@ -95,6 +95,13 @@ fn rig() -> (World, Schedule) {
         )
         .unwrap(),
     );
+    data.insert(
+        "rare",
+        serde_json::from_value::<crate::build::MonsterRarityEntry>(
+            json!({ "weight": 8, "counts": [[2, 1]] }),
+        )
+        .unwrap(),
+    );
     (world, schedule)
 }
 

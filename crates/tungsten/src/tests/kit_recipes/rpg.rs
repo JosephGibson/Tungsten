@@ -3467,3 +3467,62 @@ fn a_veterans_life_climbs_with_it() {
         assert_eq!(climbed, (3, 60.0, (30.0, 60.0)), "dt {dt}: half kept");
     }
 }
+
+/// Redo 8.7's second plan, Step 6 (§2.8): each hoarder's `{}` rolls its
+/// rarity at its first step, two draws each, from `rpg`'s 90 normal to 10
+/// rare; a rare takes `hardy`, the one affix a monster carries, at 10 to
+/// 20, and a normal none. Four hundred hoarders roll about a tenth rare,
+/// the same at each dt, and roll nothing again.
+#[test]
+fn a_hoarder_rolls_its_rarity() {
+    use crate::kit::build::MonsterRarity;
+
+    let mut forms = Vec::new();
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let hoarders: Vec<Entity> = (0..400)
+            .map(|i| {
+                let at = [32.0 * (i % 20) as f32, 32.0 * (i / 20) as f32];
+                spawn(&mut harness, "hoarder", at)
+            })
+            .collect();
+        let draws = harness.world().resource::<KitRng>().draws();
+        harness.step(1);
+        let drawn = |harness: &Harness| harness.world().resource::<KitRng>().draws() - draws;
+        assert_eq!(drawn(&harness), 800, "dt {dt}: two draws a roll");
+        let world = harness.world();
+        let mut rares = 0;
+        for &hoarder in &hoarders {
+            let held = world.get::<MonsterRarity>(hoarder).unwrap();
+            assert!(held.is_rolled(), "dt {dt}");
+            match held.rarity() {
+                Some("normal") => assert!(held.affixes().is_empty(), "dt {dt}: {held:?}"),
+                Some("rare") => {
+                    rares += 1;
+                    let [affix] = held.affixes() else {
+                        panic!("dt {dt}: {held:?}");
+                    };
+                    assert!(
+                        affix.id() == "hardy"
+                            && affix.tier() == 1
+                            && (10.0..=20.0).contains(&affix.values()[0]),
+                        "dt {dt}: {affix:?}"
+                    );
+                }
+                other => panic!("dt {dt}: {other:?}"),
+            }
+        }
+        println!("dt {dt}: {rares} rare hoarders of 400");
+        assert!((20..=60).contains(&rares), "dt {dt}: {rares}");
+        harness.step(1);
+        assert_eq!(drawn(&harness), 800, "dt {dt}: no roll again");
+        let world = harness.world();
+        forms.push(
+            hoarders
+                .iter()
+                .map(|&hoarder| serde_json::to_value(world.get::<MonsterRarity>(hoarder)).unwrap())
+                .collect::<Vec<_>>(),
+        );
+    }
+    assert_eq!(forms[0], forms[1], "one stream, one roll at each dt");
+}

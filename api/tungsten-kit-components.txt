@@ -321,6 +321,12 @@ component mind: A holder that chooses: its `minds` entry scores the adverts with
   field schedule: text = null — the `schedules` entry its `schedule` input reads
   genres: top_down, rpg, shooter, arpg, sim
   sample: { "mind": "villager" }
+component monster_rarity: A monster's rarity and its affixes, rolled at its first step from the `monster_rarities` and `affixes` kinds by its tags and level, and on it as a worn item is: its lines and grant in one effect, its skill lines under `rarity:<rarity>`.
+  field rarity: text = null — a `monster_rarities` ID; null rolls one by weight at its first step; the load checks it
+  field seed: text = null — its roll's seed, a hex u64; with it the form is whole and nothing rolls, else its affixes roll at its first step
+  field affixes: list of shape rolled_affix = [] — a whole form's, at most 12, no group twice and none with a `local` line; the load checks each against its affix
+  genres: rpg, arpg
+  sample: { "rarity": "rare", "seed": "0x2a" }
 component navigator: Walks its `top_down_mover` to the first of its goals that resolves, by paths on the grid of the tiles under it, round walls, searching again as its goal moves or the walls change; arrives once a goal, pushing `arrived`.
   field goals: list of shape nav_goal — 1 to 8 goals in order: each step the first that resolves is followed, and with none it stands
   field mode: one of path | flow = "path" — a path searched on the grid, or a flow field toward its goal's cell sampled, one shared by every flowing navigator after that cell
@@ -1432,6 +1438,12 @@ shape modifier: A change to a value: added to the base, added to the percentage 
   field mul: f32 — multiplies the result
   field override: f32 — replaces the result; the last-added override wins
   sample: { "add": 1 }
+shape monster_rarity_entry: A `monster_rarities` entry, its ID the name a `monster_rarity` holds: its weight, affix counts, lines and grant.
+  field weight: f32 (>= 0) — its weight among the rarities a roll draws, which nothing scales
+  field counts: list of [count, weight] = [[0, 1]] — 1 to 13 pairs: a count of 0 to 12, prefixes and suffixes alike, and a weight above 0
+  field lines: list of shape item_line = [] — at most 8 global lines reading no rolled value, none `local`, on the monster as a worn item's; the load checks their names
+  field grant: list of text = [] — at most 8 tags the monster carries while it holds the rarity; the load checks each is declared
+  sample: { "weight": 8, "counts": [[2, 1]], "grant": ["rarity.rare"] }
 shape nav_goal: Where a navigator goes: a world point, a room's place or a target.
   exactly one of its fields
   field point: [x, y] — a world point
@@ -2035,6 +2047,7 @@ kind interactions: An `interaction`: a chemistry rule from a stimulus to outputs
 kind item_bases: An `item_base`: what every item of it shares, its slot, stack, price, lines, block and use.
 kind loot_tables: A `weighted_table`: what a `roll` cue action draws and spawns.
 kind minds: A `mind_entry`: the considerations a mind scores adverts by, its recheck, inertia, search, weight stat, hostile targets and hold.
+kind monster_rarities: A `monster_rarity_entry`: a monster rarity's weight at a roll, its affix counts, its lines and its grant.
 kind offers: An `offers`: what a `level` draws at each level up.
 kind passive_trees: A `passive_tree`: its starts and its nodes, linked either way, each with lines its holder takes while it is allocated.
 kind patterns: A `pattern_entry`: a pattern's directions, tolerance, inertia, far entry and contributors.
