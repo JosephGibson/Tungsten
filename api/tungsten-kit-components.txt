@@ -293,13 +293,14 @@ component knockback: How the entity takes a push from `knock_back`: a push that 
   field stacks: bool = false — a push adds to the one still running, where the knockback runs it, instead of replacing it
   genres: platformer, top_down, shooter
   sample: {}
-component level: A level climbed along a curve by a counter, each level up sending an event and drawing offers.
-  field counter: text — the counter it reads: dotted, undeclared
+component level: A level climbed along a curve by a counter, each level up sending an event and drawing offers, or fixed, a monster's.
+  field counter: text = null — the counter it reads: dotted, undeclared; with `curve`, or neither for a fixed level, which never climbs
   field target: one of self | game = "self" — the entity's counters, or the game's
-  field curve: curves ID or entry — level to the total count that reaches it; its last `x`, floored, is the top level; the load checks it
-  field offers: offers ID or entry = null — drawn at each level up; the load checks it
+  field curve: curves ID or entry = null — level to the total count that reaches it; its last `x`, floored, is the top level; with `counter`; the load checks it
+  field offers: offers ID or entry = null — drawn at each level up, none for a fixed level; the load checks it
+  field level: u32 (>= 1) = 1 — the level it starts at; a fixed level's for good
   events: LevelUp
-  genres: top_down, rpg
+  genres: top_down, rpg, arpg
   sample: { "counter": "xp", "curve": "hero_xp" }
 component lifetime: Despawns the entity, with its children, once its time on the game clock has passed.
   field seconds: f32 (>= 0) — how long it lives; 0 despawns it at its first step
@@ -475,7 +476,7 @@ component squad: A squad's member: members of one id share a board, its freshest
   genres: top_down, shooter
   sample: { "id": "a" }
 component stats: Named values with ordered modifiers, which the movers, health and cooldowns read.
-  field bases: stat name → finite base, or { base, lines: [line] } — the value itself: each stat well-known or declared, its base within its bounds; a line is `{ modifier, with, while, against, per }`, the entity's own under the source `base`, its tags declared; `per` (an `add` or `pct` line, not on a primary) counts it once per whole step of a declared primary
+  field bases: stat name → finite base, or { base, lines: [line] }, or { curve, lines: [line] } — the value itself: each stat well-known or declared, its base within its bounds, or a `curves` entry or a curve in place read at the holder's `level` (1 without one), the load checking it; a line is `{ modifier, with, while, against, per }`, the entity's own under the source `base`, its tags declared; `per` (an `add` or `pct` line, not on a primary) counts it once per whole step of a declared primary
   genres: platformer, top_down, rpg, shooter, arpg, sim
   sample: { "move_speed": 160 }
 component stay_in_view: Clamps the entity's box inside an area and stops its outward speed; exactly one of `region` and `view`.

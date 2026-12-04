@@ -3429,3 +3429,41 @@ fn explain_shows_the_retainers_might() {
         assert_eq!(why.per[0].as_ref().unwrap().coefficient, 5.0);
     }
 }
+
+// Redo 8.7's second plan, Step 5: a stat's base from a curve.
+
+/// The veteran climbs `delver_xp` by its `xp`, and its `max_health` follows
+/// `veteran_life`: 30 at level 1, 60 at level 3 the step after its climb,
+/// its wounds kept as the same share.
+#[test]
+fn a_veterans_life_climbs_with_it() {
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let veteran = spawn(&mut harness, "veteran", [32.0, 32.0]);
+        harness.step(1);
+        let read = |harness: &Harness| {
+            let world = harness.world();
+            let health = world.get::<Health>(veteran).unwrap();
+            (
+                world.get::<Level>(veteran).unwrap().level(),
+                world
+                    .get::<Stats>(veteran)
+                    .unwrap()
+                    .get(Stats::MAX_HEALTH)
+                    .unwrap(),
+                (health.current(), health.max()),
+            )
+        };
+        assert_eq!(read(&harness), (1, 30.0, (30.0, 30.0)), "dt {dt}");
+        damage(harness.world_mut(), veteran, 15.0);
+        harness
+            .world_mut()
+            .get_mut::<Counters>(veteran)
+            .unwrap()
+            .set("xp", 15);
+        harness.step(2);
+        let climbed = read(&harness);
+        println!("dt {dt}: veteran {climbed:?}");
+        assert_eq!(climbed, (3, 60.0, (30.0, 60.0)), "dt {dt}: half kept");
+    }
+}

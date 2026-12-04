@@ -3146,6 +3146,8 @@ pub fn tungsten_kit::Level::choose(&mut self, usize) -> bool
 pub fn tungsten_kit::Level::chosen(&self) -> core::option::Option<usize>
 pub fn tungsten_kit::Level::counter(&self) -> &str
 pub fn tungsten_kit::Level::curve(&self) -> &tungsten_core::assets::data::DataRef<tungsten_kit::Curve>
+pub fn tungsten_kit::Level::fixed(u32) -> Self
+pub fn tungsten_kit::Level::is_fixed(&self) -> bool
 pub fn tungsten_kit::Level::level(&self) -> u32
 pub fn tungsten_kit::Level::new(&str, tungsten_core::assets::data::DataRef<tungsten_kit::Curve>) -> Self
 pub fn tungsten_kit::Level::offers(&self) -> &[tungsten_kit::Offer]
@@ -4495,11 +4497,6 @@ impl core::clone::Clone for tungsten_kit::Stats
 pub fn tungsten_kit::Stats::clone(&self) -> tungsten_kit::Stats
 impl core::cmp::PartialEq for tungsten_kit::Stats
 pub fn tungsten_kit::Stats::eq(&self, &Self) -> bool
-impl core::convert::From<tungsten_kit::Stats> for alloc::collections::btree::map::BTreeMap<alloc::string::String, StatFields>
-pub fn alloc::collections::btree::map::BTreeMap<alloc::string::String, StatFields>::from(tungsten_kit::Stats) -> Self
-impl core::convert::TryFrom<alloc::collections::btree::map::BTreeMap<alloc::string::String, StatFields>> for tungsten_kit::Stats
-pub type tungsten_kit::Stats::Error = alloc::string::String
-pub fn tungsten_kit::Stats::try_from(alloc::collections::btree::map::BTreeMap<alloc::string::String, StatFields>) -> core::result::Result<Self, Self::Error>
 impl core::default::Default for tungsten_kit::Stats
 pub fn tungsten_kit::Stats::default() -> tungsten_kit::Stats
 impl core::fmt::Debug for tungsten_kit::Stats
@@ -11098,6 +11095,8 @@ pub fn tungsten_kit::Level::choose(&mut self, usize) -> bool
 pub fn tungsten_kit::Level::chosen(&self) -> core::option::Option<usize>
 pub fn tungsten_kit::Level::counter(&self) -> &str
 pub fn tungsten_kit::Level::curve(&self) -> &tungsten_core::assets::data::DataRef<tungsten_kit::Curve>
+pub fn tungsten_kit::Level::fixed(u32) -> Self
+pub fn tungsten_kit::Level::is_fixed(&self) -> bool
 pub fn tungsten_kit::Level::level(&self) -> u32
 pub fn tungsten_kit::Level::new(&str, tungsten_core::assets::data::DataRef<tungsten_kit::Curve>) -> Self
 pub fn tungsten_kit::Level::offers(&self) -> &[tungsten_kit::Offer]
@@ -13771,11 +13770,6 @@ impl core::clone::Clone for tungsten_kit::Stats
 pub fn tungsten_kit::Stats::clone(&self) -> tungsten_kit::Stats
 impl core::cmp::PartialEq for tungsten_kit::Stats
 pub fn tungsten_kit::Stats::eq(&self, &Self) -> bool
-impl core::convert::From<tungsten_kit::Stats> for alloc::collections::btree::map::BTreeMap<alloc::string::String, StatFields>
-pub fn alloc::collections::btree::map::BTreeMap<alloc::string::String, StatFields>::from(tungsten_kit::Stats) -> Self
-impl core::convert::TryFrom<alloc::collections::btree::map::BTreeMap<alloc::string::String, StatFields>> for tungsten_kit::Stats
-pub type tungsten_kit::Stats::Error = alloc::string::String
-pub fn tungsten_kit::Stats::try_from(alloc::collections::btree::map::BTreeMap<alloc::string::String, StatFields>) -> core::result::Result<Self, Self::Error>
 impl core::default::Default for tungsten_kit::Stats
 pub fn tungsten_kit::Stats::default() -> tungsten_kit::Stats
 impl core::fmt::Debug for tungsten_kit::Stats

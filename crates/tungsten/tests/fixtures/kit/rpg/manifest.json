@@ -251,6 +251,9 @@
     },
     "hoarder": {
       "path": "prefabs/hoarder.json"
+    },
+    "veteran": {
+      "path": "prefabs/veteran.json"
     }
   },
   "data": {
@@ -282,6 +285,9 @@
       },
       "rpg_day": {
         "path": "data/curves/rpg_day.json"
+      },
+      "veteran_life": {
+        "path": "data/curves/veteran_life.json"
       }
     },
     "offers": {

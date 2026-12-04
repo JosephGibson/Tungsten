@@ -1946,3 +1946,52 @@ fn explain_shows_threefold_inert_on_strike() {
         );
     }
 }
+
+// Redo 8.7's second plan, Step 5: a monster's level.
+
+/// The fen brute at its fixed level 38 reads `monster_life`'s 410 as its
+/// `max_health` base, its `Health` full at the stat from its first step,
+/// and never climbs; a copy at level 12 reads 150.
+#[test]
+fn a_fen_brutes_life_follows_its_level() {
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        {
+            let prefabs = harness
+                .world_mut()
+                .resource_mut::<tungsten_core::PrefabRegistry>();
+            let mut whelp = prefabs.get("fen_brute").cloned().unwrap();
+            whelp
+                .components
+                .insert("level".to_owned(), serde_json::json!({ "level": 12 }));
+            prefabs.insert("fen_whelp".to_owned(), whelp);
+        }
+        let brute = spawn(&mut harness, "fen_brute", [0.0, 0.0]);
+        let whelp = spawn(&mut harness, "fen_whelp", [64.0, 0.0]);
+        harness.step(frames_for(1.0, dt));
+        let read = |entity: Entity| {
+            let world = harness.world();
+            let stats = world.get::<Stats>(entity).unwrap();
+            let health = world.get::<crate::kit::Health>(entity).unwrap();
+            let value = stats.get(Stats::MAX_HEALTH).unwrap();
+            assert_eq!(
+                (health.current(), health.max()),
+                (value, value),
+                "dt {dt}: full at the stat"
+            );
+            (
+                world.get::<crate::kit::Level>(entity).unwrap().level(),
+                stats.base(Stats::MAX_HEALTH).unwrap(),
+                stats.get(Stats::CRIT_MULTIPLIER).unwrap(),
+            )
+        };
+        let (brute_read, whelp_read) = (read(brute), read(whelp));
+        println!("dt {dt}: brute {brute_read:?}; whelp {whelp_read:?}");
+        assert_eq!(brute_read, (38, 410.0, 1.5), "dt {dt}");
+        assert_eq!(whelp_read, (12, 150.0, 1.5), "dt {dt}");
+        assert!(
+            harness.world().get::<Tags>(brute).unwrap().has("monster"),
+            "dt {dt}"
+        );
+    }
+}

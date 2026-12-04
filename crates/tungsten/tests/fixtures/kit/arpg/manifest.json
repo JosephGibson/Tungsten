@@ -53,6 +53,9 @@
     },
     "magus": {
       "path": "prefabs/magus.json"
+    },
+    "fen_brute": {
+      "path": "prefabs/fen_brute.json"
     }
   },
   "data": {
@@ -191,6 +194,14 @@
     "uniques": {
       "cinderwake_band": {
         "path": "data/uniques/cinderwake_band.json"
+      }
+    },
+    "curves": {
+      "monster_life": {
+        "path": "data/curves/monster_life.json"
+      },
+      "monster_hit": {
+        "path": "data/curves/monster_hit.json"
       }
     }
   },

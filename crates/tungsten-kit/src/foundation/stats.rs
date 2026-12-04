@@ -7,14 +7,16 @@ use std::fmt;
 
 use serde::de::{MapAccess, Visitor};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use tungsten_core::save::on_restore;
 use tungsten_core::{
-    DataRef, DataRegistry, Inspectable, MissingAsset, Plugin, Schedule, SpawnContext, World, system,
+    DataRef, DataRegistry, Entity, Inspectable, MissingAsset, Plugin, Schedule, SpawnContext,
+    World, system,
 };
 
 use crate::chemistry::Output;
 use crate::damage::effects::StatModifierDef;
 use crate::damage::health::Health;
-use crate::foundation::curve::{CURVES, Curve};
+use crate::foundation::curve::{CURVES, Curve, register_curves};
 use crate::foundation::describe::{
     ARPG, Bound, ComponentDescription, FieldDescription, FieldType, PLATFORMER, RPG, SHOOTER, SIM,
     TOP_DOWN, describe, describe_kind, describe_shape, round_trip,
@@ -30,6 +32,7 @@ use crate::motion::steering::Steering;
 use crate::motion::top_down::TopDownMover;
 use crate::overlap::contact::ContactDamage;
 use crate::overlap::hit::Hitbox;
+use crate::react::level::Level;
 
 /// [`StatsPlugin`]'s system, in the tick phase.
 pub const STATS_APPLY: &str = "stats_apply";
@@ -271,19 +274,101 @@ impl KeptEntry {
     }
 }
 
-/// The lines [`Stats`] keeps beside its stats, boxed so stats without one
-/// stay small.
-#[derive(Debug, Clone, Default, PartialEq)]
-struct Kept {
-    /// Sorted by stat, in add order within one.
+/// The lines [`Stats`] keeps beside its stats, and the curves its bases
+/// read, boxed so stats without either stay small. The lines alone fill
+/// the box's 24 bytes, as they always have; a holder with a curve keeps
+/// both behind one box more (redo 8.7's second plan).
+#[derive(Debug, Clone, PartialEq)]
+enum Kept {
+    Lines(Vec<KeptEntry>),
+    Curved(Box<Curved>),
+}
+
+/// A holder's kept lines beside its curve bases.
+#[derive(Debug, Clone, PartialEq)]
+struct Curved {
     lines: Vec<KeptEntry>,
+    /// Sorted by stat; never empty.
+    curves: Vec<KeptCurve>,
+}
+
+/// A stat whose base a curve reads at its holder's level.
+#[derive(Debug, Clone)]
+struct KeptCurve {
+    stat: Box<str>,
+    curve: DataRef<Curve>,
+    /// The level the base was read at; 0 before its first read.
+    read_at: u32,
+}
+
+impl PartialEq for KeptCurve {
+    /// The stat and its curve, not the level it was read at, which no save
+    /// holds: the base read shows in the stat.
+    fn eq(&self, other: &Self) -> bool {
+        self.stat == other.stat && self.curve == other.curve
+    }
+}
+
+impl Default for Kept {
+    fn default() -> Self {
+        Kept::Lines(Vec::new())
+    }
 }
 
 impl Kept {
+    /// The kept lines: sorted by stat, in add order within one.
+    fn lines(&self) -> &Vec<KeptEntry> {
+        match self {
+            Kept::Lines(lines) => lines,
+            Kept::Curved(curved) => &curved.lines,
+        }
+    }
+
+    fn lines_mut(&mut self) -> &mut Vec<KeptEntry> {
+        match self {
+            Kept::Lines(lines) => lines,
+            Kept::Curved(curved) => &mut curved.lines,
+        }
+    }
+
+    /// The curve bases, sorted by stat.
+    fn curves(&self) -> &[KeptCurve] {
+        match self {
+            Kept::Lines(_) => &[],
+            Kept::Curved(curved) => &curved.curves,
+        }
+    }
+
+    /// The curve bases, the lines moved behind the second box first.
+    fn curves_mut(&mut self) -> &mut Vec<KeptCurve> {
+        if let Kept::Lines(lines) = self {
+            let lines = std::mem::take(lines);
+            *self = Kept::Curved(Box::new(Curved {
+                lines,
+                curves: Vec::new(),
+            }));
+        }
+        let Kept::Curved(curved) = self else {
+            unreachable!("the lines moved behind the second box");
+        };
+        &mut curved.curves
+    }
+
+    fn is_empty(&self) -> bool {
+        self.lines().is_empty() && self.curves().is_empty()
+    }
+
+    fn into_parts(self) -> (Vec<KeptEntry>, Vec<KeptCurve>) {
+        match self {
+            Kept::Lines(lines) => (lines, Vec::new()),
+            Kept::Curved(curved) => (curved.lines, curved.curves),
+        }
+    }
+
     /// Whether a line is counted per a primary, so stats without one
     /// recompute as they did.
     fn has_per(&self) -> bool {
-        self.lines.iter().any(|entry| entry.per().is_some())
+        self.lines().iter().any(|entry| entry.per().is_some())
     }
 }
 
@@ -329,8 +414,15 @@ impl Kept {
 /// { "mul": 0.5 }, "with": { "all": ["hit.blast"] } }] }`, its lines the
 /// entity's own under the source `base`; the load checks each name is
 /// well-known or declared, each base lies in its bounds and each line's
-/// tags are declared. It is data: a game's save holds the bases, bounds,
-/// modifiers and kept lines.
+/// tags are declared. A stat as `{ "curve": "monster_life" }`, with
+/// `lines` or without, takes its base from a `curves` entry or a curve in
+/// place at its holder's [`Level`], 1 without one: read at level 1 at the
+/// spawn, then by [`STATS_APPLY`] whenever the level differs from the one
+/// it was read at, its first step included, so a [`Health`]'s max follows
+/// with its fraction kept; the load checks the curve. It is data: a game's
+/// save holds the bases, bounds, modifiers and kept lines, and a curve
+/// base's curve in place of its number, which a restore reads at the
+/// saved level.
 ///
 /// # Examples
 ///
@@ -356,10 +448,7 @@ impl Kept {
 /// assert_eq!(stats.get("luck"), None);
 /// ```
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[serde(
-    try_from = "BTreeMap<String, StatFields>",
-    into = "BTreeMap<String, StatFields>"
-)]
+#[serde(try_from = "ReadStats", into = "SavedStats")]
 #[allow(clippy::struct_field_names)] // `stats` holds the stats themselves, beside the kept lines.
 pub struct Stats {
     /// Sorted by name.
@@ -372,10 +461,147 @@ pub struct Stats {
 }
 
 impl PartialEq for Stats {
-    /// The stats and their kept lines, not the world-source revision.
+    /// The stats, their kept lines and their curves, not the world-source
+    /// revision.
     fn eq(&self, other: &Self) -> bool {
         self.stats == other.stats && self.kept == other.kept
     }
+}
+
+/// Stats as a save writes them: each stat's fields by name, and the curve
+/// bases, each written in its stat's `base` place. The fields stay 48
+/// bytes, the size a capture has always built one per stat at, and a save
+/// without a curve allocates nothing more (redo 8.7's second plan).
+struct SavedStats {
+    stats: BTreeMap<String, StatFields>,
+    curves: Vec<KeptCurve>,
+}
+
+impl Serialize for SavedStats {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeMap as _;
+        if self.curves.is_empty() {
+            return self.stats.serialize(serializer);
+        }
+        let mut map = serializer.serialize_map(Some(self.stats.len()))?;
+        for (name, fields) in &self.stats {
+            match self.curves.iter().find(|curve| *curve.stat == **name) {
+                Some(curve) => map.serialize_entry(
+                    name,
+                    &CurveStatFields {
+                        curve: &curve.curve,
+                        min: fields.min,
+                        max: fields.max,
+                        modifiers: &fields.modifiers,
+                        lines: fields.lines.as_deref(),
+                    },
+                )?,
+                None => map.serialize_entry(name, fields)?,
+            }
+        }
+        map.end()
+    }
+}
+
+/// A curve base's stat as a save writes it: its curve in its base's place,
+/// so a restore reads the curve of the day.
+#[derive(Serialize)]
+struct CurveStatFields<'a> {
+    curve: &'a DataRef<Curve>,
+    min: SavedBound,
+    max: SavedBound,
+    #[serde(skip_serializing_if = "<[_]>::is_empty")]
+    modifiers: &'a [(String, Modifier)],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    lines: Option<&'a SavedLines>,
+}
+
+/// Stats as a save reads them: each stat's [`StatFields`] by name, in the
+/// map of 48-byte fields a restore has always built, so an area's entry
+/// allocates no more than before curves, and each curve base's stat and
+/// curve beside it, its base 0 until the restore reads its curve.
+struct ReadStats {
+    stats: BTreeMap<String, StatFields>,
+    curves: Vec<(String, DataRef<Curve>)>,
+}
+
+impl<'de> Deserialize<'de> for ReadStats {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct ReadVisitor;
+
+        impl<'de> Visitor<'de> for ReadVisitor {
+            type Value = ReadStats;
+
+            fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+                f.write_str("a map of stat names to their saved fields")
+            }
+
+            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<ReadStats, A::Error> {
+                use serde::de::Error as _;
+                let mut read = ReadStats {
+                    stats: BTreeMap::new(),
+                    curves: Vec::new(),
+                };
+                while let Some((name, stat)) = map.next_entry::<String, ReadStat>()? {
+                    // A name written twice keeps its last entry, as a map
+                    // does.
+                    if !read.curves.is_empty() {
+                        read.curves.retain(|(stat, _)| *stat != name);
+                    }
+                    let ReadStat {
+                        base,
+                        curve,
+                        min,
+                        max,
+                        modifiers,
+                        lines,
+                    } = stat;
+                    let base = match (base, curve) {
+                        (Some(_), Some(_)) => {
+                            return Err(A::Error::custom(format!(
+                                "{name}: `base` and `curve` together; a base is a number or a curve"
+                            )));
+                        }
+                        (base, None) => base,
+                        (None, Some(curve)) => {
+                            read.curves.push((name.clone(), curve));
+                            Some(0.0)
+                        }
+                    };
+                    let fields = StatFields {
+                        base,
+                        min,
+                        max,
+                        modifiers,
+                        lines,
+                    };
+                    read.stats.insert(name, fields);
+                }
+                Ok(read)
+            }
+        }
+
+        deserializer.deserialize_map(ReadVisitor)
+    }
+}
+
+/// A stat as a save reads it: [`StatFields`], or a curve base's
+/// [`CurveStatFields`].
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ReadStat {
+    #[serde(default)]
+    base: Option<f32>,
+    #[serde(default)]
+    curve: Option<DataRef<Curve>>,
+    #[serde(default)]
+    min: SavedBound,
+    #[serde(default)]
+    max: SavedBound,
+    #[serde(default)]
+    modifiers: Vec<(String, Modifier)>,
+    #[serde(default)]
+    lines: Option<Box<SavedLines>>,
 }
 
 /// A stat as a save writes it: unbounded ends as `null`; a stat the entity
@@ -383,8 +609,7 @@ impl PartialEq for Stats {
 /// `f32` each and its kept lines behind one pointer, so it is as small as a
 /// save of stats without lines has always made it: a capture builds one
 /// per stat.
-#[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Serialize)]
 struct StatFields {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     base: Option<f32>,
@@ -450,10 +675,14 @@ impl<'de> Deserialize<'de> for SavedBound {
     }
 }
 
-impl TryFrom<BTreeMap<String, StatFields>> for Stats {
+impl TryFrom<ReadStats> for Stats {
     type Error = String;
 
-    fn try_from(fields: BTreeMap<String, StatFields>) -> Result<Self, Self::Error> {
+    fn try_from(read: ReadStats) -> Result<Self, Self::Error> {
+        let ReadStats {
+            stats: fields,
+            mut curves,
+        } = read;
         let mut stats = Self {
             stats: Vec::with_capacity(fields.len()),
             ..Self::default()
@@ -463,6 +692,10 @@ impl TryFrom<BTreeMap<String, StatFields>> for Stats {
                 return Err(format!("`{name}` is not a stat name (`[a-z][a-z0-9_]*`)"));
             }
             let lines = fields.lines.map(|lines| lines.0).unwrap_or_default();
+            let curve = curves
+                .iter()
+                .position(|(stat, _)| *stat == name)
+                .map(|at| curves.swap_remove(at).1);
             match fields.base {
                 Some(base) => {
                     if !base.is_finite() {
@@ -484,6 +717,9 @@ impl TryFrom<BTreeMap<String, StatFields>> for Stats {
                     stat.modifiers = fields.modifiers;
                     stat.recompute();
                     stats.stats.push(stat);
+                    if let Some(curve) = curve {
+                        stats.keep_curve(&name, curve, 0);
+                    }
                 }
                 None if lines.is_empty() => {
                     return Err(format!("{name}: a stat needs a base or kept lines"));
@@ -519,14 +755,18 @@ impl TryFrom<BTreeMap<String, StatFields>> for Stats {
     }
 }
 
-impl From<Stats> for BTreeMap<String, StatFields> {
+impl From<Stats> for SavedStats {
     fn from(stats: Stats) -> Self {
+        let (lines, curves) = stats
+            .kept
+            .map_or_else(Default::default, |kept| kept.into_parts());
         let mut out: BTreeMap<String, StatFields> = stats
             .stats
             .into_iter()
             .map(|stat| {
+                let curved = curves.iter().any(|curve| curve.stat == stat.name);
                 let fields = StatFields {
-                    base: Some(stat.base),
+                    base: (!curved).then_some(stat.base),
                     min: SavedBound::of(stat.min),
                     max: SavedBound::of(stat.max),
                     modifiers: stat.modifiers,
@@ -535,7 +775,7 @@ impl From<Stats> for BTreeMap<String, StatFields> {
                 (stat.name.into_string(), fields)
             })
             .collect();
-        for entry in stats.kept.map(|kept| kept.lines).unwrap_or_default() {
+        for entry in lines {
             let (
                 KeptLine {
                     stat, source, line, ..
@@ -567,7 +807,7 @@ impl From<Stats> for BTreeMap<String, StatFields> {
                     },
                 ));
         }
-        out
+        Self { stats: out, curves }
     }
 }
 
@@ -822,7 +1062,9 @@ impl Stats {
 
     /// Sets `stat`'s base, adding the stat when it is not there, with
     /// [`with`](Self::with)'s bounds; a new stat takes the unscoped lines
-    /// kept for it as its modifiers, in add order.
+    /// kept for it as its modifiers, in add order. A base a curve read is
+    /// the number from now: the curve is dropped, and a save writes the
+    /// number.
     ///
     /// # Panics
     ///
@@ -840,18 +1082,20 @@ impl Stats {
         let at = match self.search(stat) {
             Ok(at) => {
                 self.stats[at].base = base;
+                self.drop_curve_at(at);
                 at
             }
             Err(at) => {
                 let mut entry = Stat::new(stat, base);
                 if let Some(kept) = &mut self.kept {
+                    let lines = kept.lines_mut();
                     let mut i = 0;
-                    while i < kept.lines.len() {
-                        match &kept.lines[i] {
+                    while i < lines.len() {
+                        match &lines[i] {
                             KeptEntry::Line(line)
                                 if &*line.stat == stat && !line.line.is_scoped() =>
                             {
-                                if let KeptEntry::Line(moved) = kept.lines.remove(i) {
+                                if let KeptEntry::Line(moved) = lines.remove(i) {
                                     entry.modifiers.push((moved.source, moved.line.modifier()));
                                 }
                             }
@@ -1019,7 +1263,7 @@ impl Stats {
             ));
         }
         let kept = self.kept.as_deref()?;
-        for entry in &kept.lines {
+        for entry in kept.lines() {
             let Some(other) = entry.per() else {
                 continue;
             };
@@ -1043,12 +1287,10 @@ impl Stats {
     /// Keeps `entry` among the kept lines, after the earlier ones on its
     /// stat.
     fn keep(&mut self, entry: KeptEntry) {
-        let kept = self.kept.get_or_insert_with(Box::default);
+        let lines = self.kept.get_or_insert_with(Box::default).lines_mut();
         let stat = &*entry.kept().stat;
-        let at = kept
-            .lines
-            .partition_point(|kept| &*kept.kept().stat <= stat);
-        kept.lines.insert(at, entry);
+        let at = lines.partition_point(|kept| &*kept.kept().stat <= stat);
+        lines.insert(at, entry);
     }
 
     /// Recomputes stat `at`'s value: its base and modifiers, and its
@@ -1079,11 +1321,11 @@ impl Stats {
     /// unscoped line counted per it.
     fn follow_at(&mut self, at: usize) {
         let count = match self.kept.as_deref() {
-            Some(kept) if kept.has_per() => kept.lines.len(),
+            Some(kept) if kept.has_per() => kept.lines().len(),
             _ => return,
         };
         for i in 0..count {
-            let target = match self.kept.as_deref().map(|kept| &kept.lines[i]) {
+            let target = match self.kept.as_deref().map(|kept| &kept.lines()[i]) {
                 Some(KeptEntry::Per(per))
                     if per.per.stat() == &*self.stats[at].name && !per.kept.line.is_scoped() =>
                 {
@@ -1157,7 +1399,11 @@ impl Stats {
     #[must_use]
     pub fn read(&self, stat: &str, read: &Read<'_>) -> Option<f32> {
         let entry = self.find(stat)?;
-        if self.kept.is_none() {
+        if self
+            .kept
+            .as_deref()
+            .is_none_or(|kept| kept.lines().is_empty())
+        {
             return Some(entry.value);
         }
         Some(self.sums(stat, read).value(entry.min, entry.max))
@@ -1260,6 +1506,7 @@ impl Stats {
             Some(at) => {
                 if self.stats[at].base != base {
                     self.stats[at].base = base;
+                    self.drop_curve_at(at);
                     self.recompute_at(at);
                     self.follow_at(at);
                 }
@@ -1294,7 +1541,7 @@ impl Stats {
     /// in add order; a line counted per a primary as written, unscaled.
     pub fn lines(&self) -> impl Iterator<Item = (&str, &str, &Line)> {
         self.kept.iter().flat_map(|kept| {
-            kept.lines.iter().map(|entry| {
+            kept.lines().iter().map(|entry| {
                 let kept = entry.kept();
                 (&*kept.stat, kept.source.as_str(), &kept.line)
             })
@@ -1341,9 +1588,10 @@ impl Stats {
             }
         }
         if let Some(kept) = &mut self.kept {
-            let before = kept.lines.len();
-            kept.lines.retain(|entry| !gone(&entry.kept().source));
-            removed += before - kept.lines.len();
+            let lines = kept.lines_mut();
+            let before = lines.len();
+            lines.retain(|entry| !gone(&entry.kept().source));
+            removed += before - lines.len();
         }
         if had_per && removed > 0 {
             // A removed line counted per a primary, or a primary's own.
@@ -1390,7 +1638,7 @@ impl Stats {
         let have = self
             .kept
             .iter()
-            .flat_map(|kept| &kept.lines)
+            .flat_map(|kept| kept.lines())
             .map(KeptEntry::kept)
             .filter(|kept| kept.source == source)
             .map(|kept| (&*kept.stat, &kept.line));
@@ -1403,7 +1651,7 @@ impl Stats {
 
     /// The kept lines on `stat`, in add order.
     fn kept_on<'s>(&'s self, stat: &'s str) -> impl Iterator<Item = &'s KeptEntry> {
-        let lines = self.kept.as_deref().map_or(&[][..], |kept| &kept.lines);
+        let lines = self.kept.as_deref().map_or(&[][..], |kept| kept.lines());
         let start = lines.partition_point(|entry| &*entry.kept().stat < stat);
         lines[start..]
             .iter()
@@ -1413,15 +1661,102 @@ impl Stats {
     /// The kept lines on the stat whose ID is `id`, in add order: one
     /// stat's lines sit together, sorted by name.
     fn kept_on_id(&self, id: StatId) -> impl Iterator<Item = &KeptEntry> {
-        let lines = self.kept.as_deref().map_or(&[][..], |kept| &kept.lines);
+        let lines = self.kept.as_deref().map_or(&[][..], |kept| kept.lines());
         lines.iter().filter(move |entry| entry.kept().id == id)
     }
 
-    /// Drops the box once it keeps no line.
+    /// Drops the box once it keeps no line and no curve.
     fn drop_empty_kept(&mut self) {
-        if self.kept.as_ref().is_some_and(|kept| kept.lines.is_empty()) {
+        if self.kept.as_ref().is_some_and(|kept| kept.is_empty()) {
             self.kept = None;
         }
+    }
+
+    /// Keeps `stat`'s base read from `curve`, last read at level
+    /// `read_at` (0 for none), in place of any curve it had.
+    fn keep_curve(&mut self, stat: &str, curve: DataRef<Curve>, read_at: u32) {
+        let curves = self.kept.get_or_insert_with(Box::default).curves_mut();
+        match curves.binary_search_by(|kept| (*kept.stat).cmp(stat)) {
+            Ok(at) => {
+                curves[at].curve = curve;
+                curves[at].read_at = read_at;
+            }
+            Err(at) => curves.insert(
+                at,
+                KeptCurve {
+                    stat: Box::from(stat),
+                    curve,
+                    read_at,
+                },
+            ),
+        }
+    }
+
+    /// Drops stat `at`'s curve, when a curve reads its base, the second box
+    /// with the last one.
+    fn drop_curve_at(&mut self, at: usize) {
+        let Some(Kept::Curved(curved)) = self.kept.as_deref_mut() else {
+            return;
+        };
+        let stat = &*self.stats[at].name;
+        let Ok(index) = curved
+            .curves
+            .binary_search_by(|kept| (*kept.stat).cmp(stat))
+        else {
+            return;
+        };
+        curved.curves.remove(index);
+        if curved.curves.is_empty() {
+            let lines = std::mem::take(&mut curved.lines);
+            self.kept = Some(Box::new(Kept::Lines(lines)));
+            self.drop_empty_kept();
+        }
+    }
+
+    /// Whether a curve reads a base of these stats.
+    fn has_curves(&self) -> bool {
+        self.kept
+            .as_deref()
+            .is_some_and(|kept| !kept.curves().is_empty())
+    }
+
+    /// Whether a curve base waits for its first read, its base a stand-in.
+    fn curves_unread(&self) -> bool {
+        self.kept
+            .as_deref()
+            .is_some_and(|kept| kept.curves().iter().any(|curve| curve.read_at == 0))
+    }
+
+    /// Whether a curve base was last read at a level other than `level`.
+    fn curves_lag(&self, level: u32) -> bool {
+        self.kept
+            .as_deref()
+            .is_some_and(|kept| kept.curves().iter().any(|curve| curve.read_at != level))
+    }
+
+    /// Sets the base the curve at `index` reads, when it read one, and
+    /// marks it read at `level`.
+    fn set_curve_base(&mut self, index: usize, base: Option<f32>, level: u32) {
+        let Some(Kept::Curved(curved)) = self.kept.as_deref_mut() else {
+            return;
+        };
+        let Some(curve) = curved.curves.get_mut(index) else {
+            return;
+        };
+        curve.read_at = level;
+        let Some(base) = base else {
+            return;
+        };
+        let Some(at) = self
+            .kept
+            .as_deref()
+            .and_then(|kept| self.search(&kept.curves()[index].stat).ok())
+        else {
+            return;
+        };
+        self.stats[at].base = base;
+        self.recompute_at(at);
+        self.follow_at(at);
     }
 
     fn search(&self, stat: &str) -> Result<usize, usize> {
@@ -2296,17 +2631,31 @@ impl TryFrom<StatBoundsFields> for StatBoundsDef {
     }
 }
 
-/// `components.stats` as a scene writes it: by stat name, a base or a base
-/// with the entity's own lines, each name and value checked.
-#[derive(Serialize, Deserialize)]
-#[serde(try_from = "BTreeMap<String, StatEntryDef>")]
-struct StatsDef(BTreeMap<String, StatEntryDef>);
+/// `components.stats` as a scene writes it: by stat name, a base, or a base
+/// or a curve with the entity's own lines, each name and value checked.
+/// The map keeps the entries a spawn has always parsed, a number and the
+/// lines, so a prefab's stats parse in the bytes they took before curves
+/// (redo 8.7's second plan); a curve base's entry holds 0, its curve on
+/// the side.
+struct StatsDef {
+    entries: BTreeMap<String, StatEntryDef>,
+    /// Each curve base's stat and curve.
+    curves: Vec<(String, DataRef<Curve>)>,
+}
 
-impl TryFrom<BTreeMap<String, StatEntryDef>> for StatsDef {
-    type Error = String;
+impl StatsDef {
+    /// The curve stat `name`'s base reads, when it has one.
+    fn curve(&self, name: &str) -> Option<&DataRef<Curve>> {
+        self.curves
+            .iter()
+            .find(|(stat, _)| stat == name)
+            .map(|(_, curve)| curve)
+    }
 
-    fn try_from(entries: BTreeMap<String, StatEntryDef>) -> Result<Self, Self::Error> {
-        for (name, entry) in &entries {
+    /// Each name a stat name, each number finite, and each line one a use
+    /// reads, a primary taking no `per` line; in name order.
+    fn checked(self) -> Result<Self, String> {
+        for (name, entry) in &self.entries {
             if !valid_stat(name) {
                 return Err(format!("`{name}` is not a stat name (`[a-z][a-z0-9_]*`)"));
             }
@@ -2320,40 +2669,135 @@ impl TryFrom<BTreeMap<String, StatEntryDef>> for StatsDef {
                 }
             }
         }
-        Ok(Self(entries))
+        Ok(self)
     }
 }
 
-/// One stat as a scene writes it: its base, or `{ "base": 1, "lines": [..]
-/// }`.
+impl Serialize for StatsDef {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeMap as _;
+        let mut map = serializer.serialize_map(Some(self.entries.len()))?;
+        for (name, entry) in &self.entries {
+            let base = match self.curve(name) {
+                Some(curve) => EntryBase::Curve(curve),
+                None => EntryBase::Number(entry.base),
+            };
+            map.serialize_entry(
+                name,
+                &EntryRef {
+                    base,
+                    lines: &entry.lines,
+                },
+            )?;
+        }
+        map.end()
+    }
+}
+
+impl<'de> Deserialize<'de> for StatsDef {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct StatsVisitor;
+
+        impl<'de> Visitor<'de> for StatsVisitor {
+            type Value = StatsDef;
+
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("a map of stat names to bases")
+            }
+
+            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<StatsDef, A::Error> {
+                use serde::de::Error as _;
+                let mut def = StatsDef {
+                    entries: BTreeMap::new(),
+                    curves: Vec::new(),
+                };
+                while let Some((name, entry)) = map.next_entry::<String, StatEntryRead>()? {
+                    // A name written twice keeps its last entry, as a map
+                    // does.
+                    if !def.curves.is_empty() {
+                        def.curves.retain(|(stat, _)| *stat != name);
+                    }
+                    let base = match entry.base {
+                        EntryBase::Number(base) => base,
+                        EntryBase::Curve(curve) => {
+                            def.curves.push((name.clone(), curve));
+                            0.0
+                        }
+                    };
+                    let lines = entry.lines;
+                    def.entries.insert(name, StatEntryDef { base, lines });
+                }
+                def.checked().map_err(A::Error::custom)
+            }
+        }
+
+        deserializer.deserialize_map(StatsVisitor)
+    }
+}
+
+/// One stat in a scene's map: its base, 0 for a curve base, and its lines.
 struct StatEntryDef {
     base: f32,
     lines: Vec<PerLine>,
+}
+
+/// One stat as a scene writes it: its base, `{ "base": 1, "lines": [..] }`
+/// or `{ "curve": "monster_life", "lines": [..] }`.
+struct StatEntryRead {
+    base: EntryBase<DataRef<Curve>>,
+    lines: Vec<PerLine>,
+}
+
+/// A stat entry as a scene writes it, from the map's entry and its curve.
+struct EntryRef<'a> {
+    base: EntryBase<&'a DataRef<Curve>>,
+    lines: &'a [PerLine],
+}
+
+/// Where a scene's stat takes its base: a number, or a curve read at its
+/// holder's level.
+enum EntryBase<C> {
+    Number(f32),
+    Curve(C),
 }
 
 /// The object form of a [`StatEntryDef`].
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct StatEntryFields {
-    base: f32,
+    #[serde(default)]
+    base: Option<f32>,
+    #[serde(default)]
+    curve: Option<DataRef<Curve>>,
     #[serde(default)]
     lines: Vec<PerLine>,
 }
 
-impl Serialize for StatEntryDef {
+impl Serialize for EntryRef<'_> {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         use serde::ser::SerializeStruct as _;
-        if self.lines.is_empty() {
-            return serializer.serialize_f32(self.base);
+        match self.base {
+            EntryBase::Number(base) if self.lines.is_empty() => serializer.serialize_f32(base),
+            EntryBase::Number(base) => {
+                let mut entry = serializer.serialize_struct("StatEntry", 2)?;
+                entry.serialize_field("base", &base)?;
+                entry.serialize_field("lines", self.lines)?;
+                entry.end()
+            }
+            EntryBase::Curve(curve) => {
+                let lines = !self.lines.is_empty();
+                let mut entry = serializer.serialize_struct("StatEntry", 1 + usize::from(lines))?;
+                entry.serialize_field("curve", curve)?;
+                if lines {
+                    entry.serialize_field("lines", self.lines)?;
+                }
+                entry.end()
+            }
         }
-        let mut entry = serializer.serialize_struct("StatEntry", 2)?;
-        entry.serialize_field("base", &self.base)?;
-        entry.serialize_field("lines", &self.lines)?;
-        entry.end()
     }
 }
 
-impl<'de> Deserialize<'de> for StatEntryDef {
+impl<'de> Deserialize<'de> for StatEntryRead {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         deserializer.deserialize_any(StatEntryVisitor)
     }
@@ -2363,32 +2807,43 @@ impl<'de> Deserialize<'de> for StatEntryDef {
 struct StatEntryVisitor;
 
 impl<'de> Visitor<'de> for StatEntryVisitor {
-    type Value = StatEntryDef;
+    type Value = StatEntryRead;
 
     fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("a base, or an object of `base` and `lines`")
+        f.write_str("a base, or an object of `base` or `curve`, and `lines`")
     }
 
-    fn visit_f64<E: serde::de::Error>(self, value: f64) -> Result<StatEntryDef, E> {
-        Ok(StatEntryDef {
-            base: value as f32,
+    fn visit_f64<E: serde::de::Error>(self, value: f64) -> Result<StatEntryRead, E> {
+        Ok(StatEntryRead {
+            base: EntryBase::Number(value as f32),
             lines: Vec::new(),
         })
     }
 
-    fn visit_u64<E: serde::de::Error>(self, value: u64) -> Result<StatEntryDef, E> {
+    fn visit_u64<E: serde::de::Error>(self, value: u64) -> Result<StatEntryRead, E> {
         self.visit_f64(value as f64)
     }
 
-    fn visit_i64<E: serde::de::Error>(self, value: i64) -> Result<StatEntryDef, E> {
+    fn visit_i64<E: serde::de::Error>(self, value: i64) -> Result<StatEntryRead, E> {
         self.visit_f64(value as f64)
     }
 
-    fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<StatEntryDef, A::Error> {
+    fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<StatEntryRead, A::Error> {
+        use serde::de::Error as _;
         let fields =
             StatEntryFields::deserialize(serde::de::value::MapAccessDeserializer::new(map))?;
-        Ok(StatEntryDef {
-            base: fields.base,
+        let base = match (fields.base, fields.curve) {
+            (Some(base), None) => EntryBase::Number(base),
+            (None, Some(curve)) => EntryBase::Curve(curve),
+            (Some(_), Some(_)) => {
+                return Err(A::Error::custom(
+                    "`base` and `curve` together; a base is a number or a curve",
+                ));
+            }
+            (None, None) => return Err(A::Error::missing_field("base")),
+        };
+        Ok(StatEntryRead {
+            base,
             lines: fields.lines,
         })
     }
@@ -2573,6 +3028,7 @@ impl Plugin for StatsPlugin {
         ensure_phases(schedule);
         register_rows::<Stats>(world, "Stats");
         world.register_saved::<Stats>(STATS);
+        register_curves(world);
         describe(
             world,
             ComponentDescription::new(
@@ -2581,8 +3037,10 @@ impl Plugin for StatsPlugin {
             )
             .field(FieldDescription::new(
                 "bases",
-                FieldType::Object("stat name → finite base, or { base, lines: [line] }"),
-                "the value itself: each stat well-known or declared, its base within its bounds; a line is `{ modifier, with, while, against, per }`, the entity's own under the source `base`, its tags declared; `per` (an `add` or `pct` line, not on a primary) counts it once per whole step of a declared primary",
+                FieldType::Object(
+                    "stat name → finite base, or { base, lines: [line] }, or { curve, lines: [line] }",
+                ),
+                "the value itself: each stat well-known or declared, its base within its bounds, or a `curves` entry or a curve in place read at the holder's `level` (1 without one), the load checking it; a line is `{ modifier, with, while, against, per }`, the entity's own under the source `base`, its tags declared; `per` (an `add` or `pct` line, not on a primary) counts it once per whole step of a declared primary",
             ))
             .genre(PLATFORMER)
             .genre(TOP_DOWN)
@@ -2967,17 +3425,38 @@ impl Plugin for StatsPlugin {
         world.register_component_with_assets(
             STATS,
             |def: &StatsDef, world: &World| {
-                for (name, entry) in &def.0 {
-                    let base = entry.base;
+                for (name, entry) in &def.entries {
                     let Some((min, max)) = bounds_of(world, name) else {
                         return Err(MissingAsset::new(name.as_str(), "stat", name.as_str()));
                     };
-                    if !(min..=max).contains(&base) {
-                        return Err(MissingAsset::new(
-                            name.as_str(),
-                            "stat whose bounds hold its base",
-                            format!("{name} = {base}"),
-                        ));
+                    match def.curve(name) {
+                        None if !(min..=max).contains(&entry.base) => {
+                            return Err(MissingAsset::new(
+                                name.as_str(),
+                                "stat whose bounds hold its base",
+                                format!("{name} = {}", entry.base),
+                            ));
+                        }
+                        None => {}
+                        Some(curve) => {
+                            let field = format!("{name}.curve");
+                            curve.check(world, &field)?;
+                            // Linear between its points, so its points
+                            // bound every value it reads.
+                            let read = match world.get_resource::<DataRegistry>() {
+                                Some(data) => curve.resolve(data),
+                                None => curve.as_inline(),
+                            };
+                            if let Some(&(x, y)) = read.and_then(|read| {
+                                read.points().iter().find(|(_, y)| !(min..=max).contains(y))
+                            }) {
+                                return Err(MissingAsset::new(
+                                    field,
+                                    "curve whose values its stat's bounds hold",
+                                    format!("{name} = {y} at {x}"),
+                                ));
+                            }
+                        }
                     }
                     for (i, line) in entry.lines.iter().enumerate() {
                         let field = format!("{name}.lines.{i}");
@@ -2990,9 +3469,30 @@ impl Plugin for StatsPlugin {
                 Ok(())
             },
             |def: StatsDef, ctx: &SpawnContext<'_>| {
+                let StatsDef {
+                    entries,
+                    mut curves,
+                } = def;
                 let mut stats = Stats::new();
-                for (name, entry) in def.0 {
-                    stats.set_base(&name, entry.base);
+                for (name, entry) in entries {
+                    let curve = curves
+                        .iter()
+                        .position(|(stat, _)| *stat == name)
+                        .map(|at| curves.swap_remove(at).1);
+                    match curve {
+                        None => stats.set_base(&name, entry.base),
+                        // Read at level 1 until `stats_apply` reads the
+                        // holder's, its first step included.
+                        Some(curve) => {
+                            let read = match ctx.world().get_resource::<DataRegistry>() {
+                                Some(data) => curve.resolve(data),
+                                None => curve.as_inline(),
+                            }
+                            .map(|read| read.at(1.0));
+                            stats.set_base(&name, read.unwrap_or(0.0));
+                            stats.keep_curve(&name, curve, u32::from(read.is_some()));
+                        }
+                    }
                     if well_known_bounds(&name).is_none()
                         && let Some((min, max)) = bounds_of(ctx.world(), &name)
                     {
@@ -3008,9 +3508,13 @@ impl Plugin for StatsPlugin {
                 (stats,)
             },
         );
+        on_restore(world, CURVES_RESTORE, read_restored_curves);
+        let mut lagging = Vec::new();
         schedule.add(
             Phase::Tick.stage(),
-            Phase::Tick.join(system(STATS_APPLY, stats_apply)),
+            Phase::Tick.join(system(STATS_APPLY, move |world: &mut World| {
+                stats_apply(world, &mut lagging);
+            })),
         );
     }
 }
@@ -3156,13 +3660,16 @@ fn check_declared_ids(list: &StatBoundsList, world: &World) -> Result<(), Missin
 /// Writes each well-known stat an entity has into its item, when they
 /// differ; on a step that met stats behind the [`WorldSources`] revision,
 /// brings them up to date and writes again, so a spawn's items take the
-/// world's sources in the step its stats first apply. A world without a
-/// source never meets one, so it runs one query.
-fn stats_apply(world: &mut World) {
+/// world's sources in the step its stats first apply. On a step that met a
+/// curve base, reads each one whose holder's level moved, and writes again
+/// when one did, its first step included. A world without a source or a
+/// curve never meets one, so it runs one query.
+fn stats_apply(world: &mut World, lagging: &mut Vec<(Entity, u32)>) {
     let revision = world
         .get_resource::<WorldSources>()
         .map_or(0, WorldSources::revision);
-    if write_each(world, revision) {
+    let (stale, curved) = write_each(world, revision);
+    if stale {
         // A source's lines are a holder's inputs: it settles before they
         // change and reads them again from now (redo 8.9).
         let lagging = crate::sim::pass::settle_lagging(world, revision);
@@ -3170,12 +3677,94 @@ fn stats_apply(world: &mut World) {
         crate::sim::pass::mark_each(world, &lagging);
         write_each(world, revision);
     }
+    if curved && read_curves(world, lagging, true) {
+        write_each(world, revision);
+    }
+}
+
+/// The restore hook that reads each curve base at its holder's saved
+/// level, before anything reads the stats.
+const CURVES_RESTORE: &str = "kit.stat_curves";
+
+/// Reads each curve base whose holder's level is not the one it was read
+/// at: the holder's [`Level`], 1 without one (redo 8.7's second plan). In a
+/// step (`settle`), a sim holder settles before its inputs move and is
+/// marked after, as a source's lines do. Whether any was read; `lagging`
+/// is scratch.
+fn read_curves(world: &mut World, lagging: &mut Vec<(Entity, u32)>, settle: bool) -> bool {
+    lagging.clear();
+    lagging.extend(
+        world
+            .query::<(Entity, &Stats, Option<&Level>)>()
+            .filter_map(|(entity, stats, level)| {
+                let level = level.map_or(1, Level::level);
+                stats.curves_lag(level).then_some((entity, level))
+            }),
+    );
+    for &(entity, level) in lagging.iter() {
+        if settle {
+            crate::sim::pass::settle(world, entity);
+        }
+        read_curves_of(world, entity, level);
+        if settle {
+            crate::sim::pass::mark(world, entity);
+        }
+    }
+    !lagging.is_empty()
+}
+
+/// Reads each of `entity`'s curve bases not read at `level` at `level`; a
+/// curve the World's data lacks keeps its base, with a warning.
+fn read_curves_of(world: &mut World, entity: Entity, level: u32) {
+    let count = world
+        .get::<Stats>(entity)
+        .and_then(|stats| stats.kept.as_deref())
+        .map_or(0, |kept| kept.curves().len());
+    for index in 0..count {
+        let base = {
+            let Some(curve) = world
+                .get::<Stats>(entity)
+                .and_then(|stats| stats.kept.as_deref())
+                .and_then(|kept| kept.curves().get(index))
+            else {
+                return;
+            };
+            if curve.read_at == level {
+                continue;
+            }
+            let read = match world.get_resource::<DataRegistry>() {
+                Some(data) => curve.curve.resolve(data),
+                None => curve.curve.as_inline(),
+            };
+            if read.is_none() {
+                log::warn!(
+                    "stats: `{}`'s curve `{}` is not in the data; its base stays",
+                    curve.stat,
+                    curve.curve.id().unwrap_or_default()
+                );
+            }
+            read.map(|read| read.at(level as f32))
+        };
+        if let Some(stats) = world.get_mut::<Stats>(entity) {
+            stats.set_curve_base(index, base, level);
+        }
+    }
+}
+
+/// [`CURVES_RESTORE`]: the curve bases a restore left unread, read at the
+/// saved levels, so the restored World reads as the saved one. An area's
+/// kept record reads them at its first step's [`STATS_APPLY`], before its
+/// items take them.
+fn read_restored_curves(world: &mut World) {
+    read_curves(world, &mut Vec::new(), false);
 }
 
 /// Writes each well-known stat an entity has into its item, when they
-/// differ; whether any entity's stats lag `revision`.
-fn write_each(world: &mut World, revision: u64) -> bool {
+/// differ; whether any entity's stats lag `revision`, and whether any has a
+/// curve base.
+fn write_each(world: &mut World, revision: u64) -> (bool, bool) {
     let mut stale = false;
+    let mut curved = false;
     for (stats, mover, controller, steering, health, cooldown, hitbox, contact) in world
         .query_mut::<(
             &Stats,
@@ -3189,6 +3778,14 @@ fn write_each(world: &mut World, revision: u64) -> bool {
         )>()
     {
         stale |= stats.revision != revision;
+        if stats.has_curves() {
+            curved = true;
+            // A restored record's stand-in reaches no item: `read_curves`
+            // reads it first, and the write after it writes.
+            if stats.curves_unread() {
+                continue;
+            }
+        }
         if let Some(speed) = stats.get(Stats::MOVE_SPEED) {
             if let Some(mover) = mover {
                 mover.set_speed(speed);
@@ -3215,7 +3812,7 @@ fn write_each(world: &mut World, revision: u64) -> bool {
             }
         }
     }
-    stale
+    (stale, curved)
 }
 
 impl Inspectable for Stats {
@@ -3237,9 +3834,9 @@ impl Inspectable for Stats {
                 )
             })
             .collect();
-        if let Some(kept) = &self.kept {
+        if let Some(kept) = self.kept.as_deref().filter(|kept| !kept.lines().is_empty()) {
             let lines: Vec<String> = kept
-                .lines
+                .lines()
                 .iter()
                 .map(|entry| {
                     let kept = entry.kept();
@@ -3252,6 +3849,25 @@ impl Inspectable for Stats {
                 })
                 .collect();
             rows.push(("lines", lines.join(", ")));
+        }
+        if let Some(kept) = self
+            .kept
+            .as_deref()
+            .filter(|kept| !kept.curves().is_empty())
+        {
+            let curves: Vec<String> = kept
+                .curves()
+                .iter()
+                .map(|curve| {
+                    format!(
+                        "{} from {} at {}",
+                        curve.stat,
+                        curve.curve.id().unwrap_or("a curve in place"),
+                        curve.read_at
+                    )
+                })
+                .collect();
+            rows.push(("curves", curves.join(", ")));
         }
         rows
     }

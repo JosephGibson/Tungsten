@@ -434,3 +434,133 @@ fn the_component_saves_its_level_offers_and_choice_and_the_load_checks_its_data(
         offers
     );
 }
+
+// Redo 8.7's second plan, Step 5: a fixed level.
+
+#[test]
+fn a_fixed_level_never_climbs() {
+    let (mut world, mut schedule) = rig();
+    let brute = world.spawn_with((Level::fixed(38), Counters::new().with("xp", 1_000)));
+    for _ in 0..3 {
+        step(&mut world, &mut schedule);
+    }
+    let level = world.get::<Level>(brute).unwrap();
+    assert!(level.is_fixed());
+    assert_eq!((level.level(), level.top(), level.counter()), (38, 38, ""));
+    assert!(ups(&world).is_empty(), "no level up");
+    assert_eq!(level.inspect_rows(), [("level", "38, fixed".to_string())]);
+    // Its save holds neither counter nor curve; a climbing level's bytes
+    // hold.
+    let saved = serde_json::to_string(level).unwrap();
+    assert_eq!(
+        saved,
+        r#"{"target":"self","offers":null,"level":38,"pending":[],"chosen":null}"#
+    );
+    assert_eq!(serde_json::from_str::<Level>(&saved).unwrap(), *level);
+    assert_eq!(
+        serde_json::to_string(&Level::new("xp", DataRef::by_id("hero_xp"))).unwrap(),
+        r#"{"counter":"xp","target":"self","curve":"hero_xp","offers":null,"level":1,"pending":[],"chosen":null}"#
+    );
+    // The scene form: `level` alone, or where a climb starts.
+    world
+        .resource_mut::<DataRegistry>()
+        .insert("hero_xp", Curve::new([(1.0, 0.0), (9.0, 80.0)]));
+    let mut prefabs = tungsten_core::PrefabRegistry::new();
+    for (name, level) in [
+        ("brute", json!({ "level": 38 })),
+        (
+            "veteran",
+            json!({ "counter": "xp", "curve": "hero_xp", "level": 5 }),
+        ),
+    ] {
+        prefabs.insert(
+            name.to_owned(),
+            serde_json::from_value(json!({ "components": { "level": level } })).unwrap(),
+        );
+    }
+    world.insert_resource(prefabs);
+    let brute = world.spawn_prefab("brute", [0.0, 0.0]).unwrap();
+    let veteran = world.spawn_prefab("veteran", [0.0, 0.0]).unwrap();
+    assert_eq!(world.get::<Level>(brute).unwrap(), &Level::fixed(38));
+    let climbing = world.get::<Level>(veteran).unwrap();
+    assert_eq!((climbing.level(), climbing.is_fixed()), (5, false));
+    world.insert(veteran, Counters::new().with("xp", 60));
+    step(&mut world, &mut schedule);
+    assert_eq!(level_of(&world, veteran), 7, "from 5, not from 1");
+    assert_eq!(level_of(&world, brute), 38);
+    // The builders refuse what a fixed level cannot hold.
+    for (built, why) in [
+        (
+            std::panic::catch_unwind(|| Level::fixed(0)).map(|_| ()),
+            "a level is at least 1",
+        ),
+        (
+            std::panic::catch_unwind(|| Level::fixed(2).with_game_counter()).map(|_| ()),
+            "reads no counter",
+        ),
+        (
+            std::panic::catch_unwind(|| Level::fixed(2).with_offers(DataRef::by_id("hero_offers")))
+                .map(|_| ()),
+            "never climbs",
+        ),
+    ] {
+        let panic = built.unwrap_err();
+        let message = panic
+            .downcast_ref::<&str>()
+            .map(|s| (*s).to_owned())
+            .or_else(|| panic.downcast_ref::<String>().cloned())
+            .unwrap_or_default();
+        assert!(message.contains(why), "{message}");
+    }
+}
+
+#[test]
+fn a_counter_without_a_curve_is_refused() {
+    let (mut world, _) = rig();
+    world
+        .resource_mut::<DataRegistry>()
+        .insert("hero_xp", Curve::new([(1.0, 0.0), (2.0, 10.0)]));
+    world.resource_mut::<DataRegistry>().insert(
+        "hero_offers",
+        Offers::new(1).with_effect(1.0, DataRef::inline(Effect::new())),
+    );
+    let offer = json!([{ "gives": { "effect": { } }, "weight": 1 }]);
+    // The saved form.
+    for (bad, why) in [
+        (json!({ "counter": "xp" }), "a fixed level has neither"),
+        (json!({ "curve": "hero_xp" }), "a fixed level has neither"),
+        (json!({ "level": 3, "target": "game" }), "reads no counter"),
+        (json!({ "level": 3, "offers": "hero_offers" }), "draws none"),
+        (json!({ "level": 3, "pending": offer }), "draws none"),
+        (json!({ "level": 0 }), "at least 1"),
+    ] {
+        let error = serde_json::from_value::<Level>(bad.clone())
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains(why), "{bad}: {error}");
+    }
+    // The scene form.
+    let components = world.resource::<ComponentRegistry>();
+    let check = |value: serde_json::Value| {
+        components
+            .check_in(LEVEL, &value, &world)
+            .map_err(|e| e.to_string())
+    };
+    for (bad, why) in [
+        (json!({ "counter": "xp" }), "a fixed level has neither"),
+        (json!({ "curve": "hero_xp" }), "a fixed level has neither"),
+        (json!({ "target": "game" }), "reads no counter"),
+        (json!({ "offers": "hero_offers" }), "draws none"),
+        (json!({ "level": 0 }), "at least 1"),
+        (
+            json!({ "counter": "Xp", "curve": "hero_xp" }),
+            "is not a counter name",
+        ),
+    ] {
+        let error = check(bad.clone()).unwrap_err();
+        assert!(error.contains(why), "{bad}: {error}");
+    }
+    assert!(check(json!({ "level": 38 })).is_ok());
+    assert!(check(json!({})).is_ok(), "a fixed level 1");
+    assert!(check(json!({ "counter": "xp", "curve": "hero_xp", "level": 4 })).is_ok());
+}

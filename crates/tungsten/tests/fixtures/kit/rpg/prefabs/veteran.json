@@ -1,0 +1,10 @@
+{
+  "tag": "veteran",
+  "components": {
+    "tags": ["team.enemy"],
+    "health": { "max": 30 },
+    "counters": { "xp": 0 },
+    "level": { "counter": "xp", "curve": "delver_xp" },
+    "stats": { "max_health": { "curve": "veteran_life" } }
+  }
+}

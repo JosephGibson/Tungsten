@@ -1,0 +1,13 @@
+{
+  "tag": "fen_brute",
+  "components": {
+    "tags": ["team.enemy", "monster"],
+    "level": { "level": 38 },
+    "health": { "max": 40 },
+    "stats": {
+      "max_health": { "curve": "monster_life" },
+      "crit_multiplier": 1.5
+    },
+    "hurtbox": { "shape": { "circle": 16 } }
+  }
+}
