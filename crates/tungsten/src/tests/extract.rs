@@ -955,3 +955,330 @@ fn a_world_labels_point_is_its_anchors_drawn_point_through_the_view() {
     // The plain view would draw it at (204, 90).
     assert_ne!(runs[0].position, [204.0, 90.0]);
 }
+
+// Redo 8.13: floors drawn in bands.
+
+use std::collections::BTreeMap;
+use tungsten_core::{Above, Entity, Floor, Floors, PhysicsLayers, PrefabRegistry, ViewFocus};
+
+/// Where the floors' maps start on the ground: under either view their
+/// tiles, lifted or not, lie wholly in the app camera's view.
+const HOUSE: Vec2 = Vec2::new(320.0, 64.0);
+
+/// Physics layers `world`, layer 0, and `world_N` for each level `N`, and
+/// a [`Floors`] table of those levels over the base `world`, `storey`
+/// apart, drawing the floors above the focus's as `above` says.
+fn floors_table(world: &mut World, storey: f32, above: Above, levels: &[i8]) {
+    let names: Vec<String> = levels
+        .iter()
+        .map(|floor| format!("world_{floor}"))
+        .collect();
+    let physics = PhysicsLayers::new(
+        std::iter::once(("world".to_owned(), 0)).chain(names.iter().cloned().zip(1..)),
+    );
+    let copies: Vec<[&str; 1]> = names.iter().map(|name| [name.as_str()]).collect();
+    let levels: Vec<(i8, &[&str])> = (levels.iter().copied())
+        .zip(copies.iter().map(|copy| &copy[..]))
+        .collect();
+    let table = Floors::new(storey, above, &["world"], &levels, &physics).expect("a table");
+    world.insert_resource(physics);
+    world.insert_resource(table);
+}
+
+/// Map `id` at [`HOUSE`], `width` x `height` cells of 16 px, with a render
+/// layer per `(tile, floor)` over every cell, each of its own tileset entry.
+fn add_floored_map(
+    world: &mut World,
+    id: &str,
+    (width, height): (u32, u32),
+    layers: &[(&str, i8)],
+) {
+    use tungsten_core::assets::tilemap::LayerDraw;
+    let mut map = TilemapData::new(16, 16, width, height);
+    map.tileset = layers.iter().map(|&(tile, _)| tile.to_string()).collect();
+    map.layers = (0..layers.len())
+        .map(|entry| TilemapLayer {
+            name: format!("layer_{entry}"),
+            kind: LayerKind::Render,
+            tiles: vec![entry as i32; (width * height) as usize],
+        })
+        .collect();
+    for (index, &(_, floor)) in layers.iter().enumerate() {
+        map.set_layer_draw(
+            index,
+            LayerDraw {
+                floor,
+                ..LayerDraw::DEFAULT
+            },
+        );
+    }
+    world
+        .resource_mut::<TilemapRegistry>()
+        .insert(id.to_string(), map);
+    world.spawn_with((TilemapInstance::new(id, HOUSE),));
+}
+
+/// A sprite on page `page` at ground `HOUSE + at`, its `z_order` `z`, on
+/// floor `floor`.
+fn spawn_on(world: &mut World, page: u32, at: Vec2, z: i32, floor: i8) -> Entity {
+    let id = format!("sprite_{page}");
+    let known = world.resource::<AssetRegistry>().sprite_id(&id);
+    let asset = known.unwrap_or_else(|| register(world, &id, page));
+    let mut sprite = Sprite::new(asset);
+    sprite.z_order = z;
+    let entity = world.spawn_with((
+        Transform::from_position(HOUSE + at),
+        sprite,
+        Visibility::default(),
+    ));
+    if floor != 0 {
+        world.insert(entity, Floor(floor));
+    }
+    entity
+}
+
+/// A focus at ground `HOUSE + at` on floor `floor`.
+fn spawn_focus(world: &mut World, at: Vec2, floor: i8) {
+    let entity = world.spawn_with((Transform::from_position(HOUSE + at), ViewFocus::default()));
+    if floor != 0 {
+        world.insert(entity, Floor(floor));
+    }
+}
+
+/// The frame's instances in draw order: each one's page and top-left.
+fn drawn_pages(app: App) -> Vec<(u32, [f32; 2])> {
+    let mut harness = Harness::new(app);
+    harness.step(1);
+    let draw = harness.draw().expect("a completed frame");
+    (draw.sprites.iter())
+        .flat_map(|batch| (batch.instances.iter()).map(move |i| (batch.texture.0, i.position)))
+        .collect()
+}
+
+/// The pages drawn, in order, each run of one page once.
+fn page_runs(drawn: &[(u32, [f32; 2])]) -> Vec<u32> {
+    let mut pages: Vec<u32> = drawn.iter().map(|&(page, _)| page).collect();
+    pages.dedup();
+    pages
+}
+
+#[test]
+fn in_bands_a_floor_1_ground_tile_draws_after_floor_0s_sprites_and_before_floor_1s() {
+    for orientation in [Orientation::Orthogonal, Orientation::Isometric] {
+        let mut app = new_app();
+        let world = app.world_mut();
+        world.insert_resource(orientation);
+        floors_table(world, 0.0, Above::Hide, &[1]);
+        register(world, "ground_0", 1);
+        register(world, "ground_1", 4);
+        add_floored_map(world, "map", (2, 2), &[("ground_0", 0), ("ground_1", 1)]);
+        spawn_on(world, 2, Vec2::new(8.0, 8.0), 5, 0);
+        spawn_on(world, 3, Vec2::new(8.0, 8.0), -5, 1);
+        // Floor 0's ground, the lowest floor's, under every sprite; floor
+        // 1's at 2^21, after floor 0's sprite at 5 and before floor 1's at
+        // 2^22 - 5.
+        assert_eq!(
+            page_runs(&drawn_pages(app)),
+            [1, 2, 4, 3],
+            "{orientation:?}"
+        );
+    }
+}
+
+#[test]
+fn in_bands_a_basement_sprite_draws_under_floor_0s_ground() {
+    let mut app = new_app();
+    let world = app.world_mut();
+    floors_table(world, 0.0, Above::Hide, &[-1]);
+    register(world, "ground_0", 1);
+    add_floored_map(world, "map", (2, 2), &[("ground_0", 0)]);
+    spawn_on(world, 2, Vec2::new(8.0, 8.0), 100, -1);
+    spawn_on(world, 3, Vec2::new(8.0, 8.0), -100, 0);
+    // Floor 0 is above the lowest floor, -1: its ground goes among the
+    // sprites at -2^21, over the basement's band and under floor 0's.
+    assert_eq!(page_runs(&drawn_pages(app)), [2, 1, 3]);
+}
+
+#[test]
+fn in_bands_two_maps_draw_under_one_table() {
+    let mut app = new_app();
+    let world = app.world_mut();
+    floors_table(world, 0.0, Above::Hide, &[-1, 1]);
+    register(world, "ground_0", 1);
+    register(world, "upper", 4);
+    add_floored_map(world, "upstairs", (2, 2), &[("upper", 1)]);
+    add_floored_map(world, "downstairs", (2, 2), &[("ground_0", 0)]);
+    spawn_on(world, 2, Vec2::new(8.0, 8.0), 0, 0);
+    spawn_on(world, 3, Vec2::new(8.0, 8.0), 0, -1);
+    // The basement actor, with no basement ground, under floor 0's ground;
+    // the floor-0 actor over it; the other map's floor-1 ground over both.
+    assert_eq!(page_runs(&drawn_pages(app)), [3, 1, 2, 4]);
+}
+
+#[test]
+fn in_bands_floor_1s_tiles_and_sprites_draw_a_storey_up() {
+    for orientation in [Orientation::Orthogonal, Orientation::Isometric] {
+        let mut app = new_app();
+        let world = app.world_mut();
+        world.insert_resource(orientation);
+        floors_table(world, 24.0, Above::Hide, &[1]);
+        register(world, "ground_0", 1);
+        register(world, "ground_1", 4);
+        add_floored_map(world, "map", (1, 1), &[("ground_0", 0), ("ground_1", 1)]);
+        spawn_on(world, 2, Vec2::new(8.0, 8.0), 0, 0);
+        spawn_on(world, 3, Vec2::new(8.0, 8.0), 0, 1);
+        let drawn = drawn_pages(app);
+        let at = |page: u32| drawn.iter().find(|&&(p, _)| p == page).expect("drawn").1;
+        assert_eq!(at(4), [at(1)[0], at(1)[1] - 24.0], "{orientation:?}");
+        assert_eq!(at(3), [at(2)[0], at(2)[1] - 24.0], "{orientation:?}");
+    }
+}
+
+/// Ground on floors 0, 1 and 2, pages 1, 4 and 5, and a sprite on each,
+/// pages 2, 3 and 6, under a hiding table with levels 1 and 2 and a focus
+/// on `focus`, or none: the pages drawn, each run once.
+fn stacked(focus: Option<i8>) -> Vec<u32> {
+    let mut app = new_app();
+    let world = app.world_mut();
+    floors_table(world, 0.0, Above::Hide, &[1, 2]);
+    for (id, page) in [("ground_0", 1), ("ground_1", 4), ("ground_2", 5)] {
+        register(world, id, page);
+    }
+    add_floored_map(
+        world,
+        "map",
+        (2, 2),
+        &[("ground_0", 0), ("ground_1", 1), ("ground_2", 2)],
+    );
+    for (page, floor) in [(2, 0), (3, 1), (6, 2)] {
+        spawn_on(world, page, Vec2::new(8.0, 8.0), 0, floor);
+    }
+    if let Some(floor) = focus {
+        spawn_focus(world, Vec2::new(24.0, 24.0), floor);
+    }
+    page_runs(&drawn_pages(app))
+}
+
+#[test]
+fn in_bands_hide_with_the_focus_on_0_skips_floors_1_and_2() {
+    assert_eq!(stacked(Some(0)), [1, 2]);
+}
+
+#[test]
+fn in_bands_hide_with_the_focus_on_1_skips_floor_2_alone() {
+    assert_eq!(stacked(Some(1)), [1, 2, 4, 3]);
+}
+
+#[test]
+fn in_bands_no_focus_draws_every_floor() {
+    assert_eq!(stacked(None), [1, 2, 4, 3, 5, 6]);
+}
+
+/// What each room's spawn gives its entities.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Hall;
+
+/// Under `orientation`, room `hall`, 8 x 8 cells of 16 px at [`HOUSE`],
+/// whose table cuts away the floors above the focus's, a storey of 16 and
+/// level 1, with its place `hall` a cutaway over cells (2, 2) to (3, 3);
+/// over it a map with a layer on each floor of `floors`, page 3 + floor,
+/// floor 2 a roof's above the top level; and a focus on floor 0 at ground
+/// `HOUSE + focus`. The tiles drawn on each page.
+fn cutaway(orientation: Orientation, focus: Vec2, floors: &[i8]) -> BTreeMap<u32, usize> {
+    use tungsten_core::assets::room::Room;
+    let mut app = new_app();
+    let world = app.world_mut();
+    world.insert_resource(orientation);
+    world.insert_resource(PhysicsLayers::new([
+        ("world".to_owned(), 0),
+        ("world_1".to_owned(), 1),
+    ]));
+    world.insert_resource(PrefabRegistry::new());
+    let room = serde_json::json!({ "version": 1, "cell": [16, 16], "size": [8, 8],
+        "floors": { "storey": 16, "above": "cut", "base": ["world"],
+                    "levels": [{ "floor": 1, "layers": ["world_1"] }] },
+        "places": [{ "id": "hall", "rect": [2, 2, 2, 2], "cutaway": true }] });
+    world
+        .insert_room("hall", Room::from_json(&room.to_string()).unwrap())
+        .unwrap();
+    world
+        .spawn_room("hall", HOUSE.to_array(), &(Hall,))
+        .unwrap();
+    let layers: Vec<(String, i8)> = (floors.iter())
+        .map(|&floor| (format!("floor_{floor}"), floor))
+        .collect();
+    for (id, floor) in &layers {
+        register(world, id, 3 + *floor as u32);
+    }
+    let named: Vec<(&str, i8)> = (layers.iter())
+        .map(|(id, floor)| (id.as_str(), *floor))
+        .collect();
+    add_floored_map(world, "over", (8, 8), &named);
+    spawn_focus(world, focus, 0);
+    let mut pages = BTreeMap::new();
+    for (page, _) in drawn_pages(app) {
+        *pages.entry(page).or_default() += 1;
+    }
+    pages
+}
+
+#[test]
+fn in_bands_cut_inside_a_cutaway_hides_the_widened_rect_and_draws_the_rest() {
+    // The focus in cell (2, 2) stands in `hall`, cells (2, 2) to (3, 3):
+    // floor 1's tiles hide where their cells' ground centres lie in it
+    // widened by a storey, 16 px, toward +y, cells (2, 2) to (3, 4) in the
+    // plain view, and toward +x too under the isometric one, (2, 2) to
+    // (4, 4); the rest of the 64 draw.
+    let inside = Vec2::new(40.0, 40.0);
+    let plain = cutaway(Orientation::Orthogonal, inside, &[1]);
+    assert_eq!(plain, BTreeMap::from([(4, 64 - 2 * 3)]));
+    let isometric = cutaway(Orientation::Isometric, inside, &[1]);
+    assert_eq!(isometric, BTreeMap::from([(4, 64 - 3 * 3)]));
+}
+
+#[test]
+fn in_bands_cut_outside_every_cutaway_draws_everything() {
+    // The focus in cell (6, 6), outside `hall`: nothing above it hides.
+    let outside = Vec2::new(104.0, 104.0);
+    for orientation in [Orientation::Orthogonal, Orientation::Isometric] {
+        let drawn = cutaway(orientation, outside, &[1, 2]);
+        assert_eq!(drawn, BTreeMap::from([(4, 64), (5, 64)]), "{orientation:?}");
+    }
+}
+
+#[test]
+fn in_bands_the_roof_is_cut_over_its_place() {
+    // The roof, on floor 2 above the top level, widened by two storeys:
+    // cells (2, 2) to (3, 5) in the plain view, (2, 2) to (5, 5) under
+    // the isometric one.
+    let inside = Vec2::new(40.0, 40.0);
+    let plain = cutaway(Orientation::Orthogonal, inside, &[1, 2]);
+    assert_eq!(plain, BTreeMap::from([(4, 64 - 2 * 3), (5, 64 - 2 * 4)]));
+    let isometric = cutaway(Orientation::Isometric, inside, &[1, 2]);
+    assert_eq!(
+        isometric,
+        BTreeMap::from([(4, 64 - 3 * 3), (5, 64 - 4 * 4)])
+    );
+}
+
+#[test]
+fn in_bands_a_hidden_sprite_stays_hidden_in_a_one_batch_frame() {
+    // Sprites alone on one page at one `z_order`: from the second frame the
+    // extract takes its one-batch path, which hides the upper one too.
+    let mut app = new_app();
+    let world = app.world_mut();
+    floors_table(world, 0.0, Above::Hide, &[1]);
+    spawn_on(world, 2, Vec2::new(8.0, 8.0), 0, 0);
+    spawn_on(world, 2, Vec2::new(40.0, 8.0), 0, 1);
+    spawn_on(world, 2, Vec2::new(72.0, 8.0), 0, 0);
+    spawn_focus(world, Vec2::ZERO, 0);
+    let mut harness = Harness::new(app);
+    for frame in 0..3 {
+        harness.step(1);
+        let draw = harness.draw().expect("a completed frame");
+        let xs: Vec<f32> = (draw.sprites.iter())
+            .flat_map(|batch| batch.instances.iter().map(|i| i.position[0]))
+            .collect();
+        assert_eq!(xs, [HOUSE.x + 8.0, HOUSE.x + 72.0], "frame {frame}");
+    }
+}

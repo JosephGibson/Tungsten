@@ -75,6 +75,14 @@
 //! filter, material, overrides, lighting and clip), solid only while both
 //! were, so the order of every instance and how each draws are unchanged.
 //! The plain view opens its batches as before.
+//!
+//! Redo 8.13 (`D-321`): under a `Floors` table a sprite with a `Floor`
+//! draws a storey a floor up the screen and sorts in its floor's band,
+//! `z_order + floor·2²²` clamped; one the focus's floor hides
+//! (`FloorView`) keeps its key as a culled one does and writes no
+//! instance. An archetype with a `Floor` takes the general loop, and so
+//! does every archetype while floor 0 may hide, under a focus below it.
+//! Without a table nothing changes.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -83,6 +91,9 @@ use std::hash::Hasher;
 use glam::{BVec2, Vec2};
 use tungsten_core::assets::{SpriteAssetId, TextureHandle};
 use tungsten_core::components::{Backdrop, BackdropRepeat, DrawHeight, SpriteFlip, Unlit};
+use tungsten_core::floors::Floor;
+
+use crate::tilemap_extract::{FloorView, band};
 use tungsten_core::tween::UniformOverrideBlock;
 use tungsten_core::{
     AssetRegistry, CameraState, Entity, FilterMode, MaterialAssetId, OptionalColumn, Orientation,
@@ -1043,6 +1054,10 @@ fn extract_into(
     let camera_position = world
         .get_resource::<CameraState>()
         .map_or(Vec2::ZERO, |camera| camera.position);
+    // The floors' view, one resource lookup without a table (redo 8.13).
+    let floors = FloorView::of(world);
+    let floors = floors.as_ref();
+    let ground_hides = floors.is_some_and(|floors| floors.may_hide(0));
 
     // Pass 1: an instance per visible sprite with a resolved asset that
     // culling keeps, in query order, and a key per such sprite, kept or
@@ -1092,10 +1107,17 @@ fn extract_into(
             let flips = first.is_some_and(|&e| world.has::<SpriteFlip>(e));
             let unlit = first.is_some_and(|&e| world.has::<Unlit>(e));
             let lifts = first.is_some_and(|&e| world.has::<DrawHeight>(e));
+            let floored = floors.is_some() && first.is_some_and(|&e| world.has::<Floor>(e));
             if keyed {
                 keys.reserve(entities.len());
             }
-            if plain_loop && override_blocks.is_none() && !flips && !lifts {
+            if plain_loop
+                && override_blocks.is_none()
+                && !flips
+                && !lifts
+                && !floored
+                && !ground_hides
+            {
                 let mut out = Pass1Out {
                     keys,
                     records,
@@ -1220,6 +1242,17 @@ fn extract_into(
                     if lifts && let Some(height) = world.get::<DrawHeight>(e) {
                         position.y -= height.0;
                     }
+                    // Its floor's lift, band and hiding (redo 8.13).
+                    let floor = if floored {
+                        world.get::<Floor>(e).map_or(0, |floor| floor.0)
+                    } else {
+                        0
+                    };
+                    let mut hidden = false;
+                    if let Some(floors) = floors {
+                        position.y -= floors.lift(floor);
+                        hidden = floors.hidden(floor, t.position);
+                    }
                     let size = Vec2::new(
                         asset.width as f32 * t.scale.x,
                         asset.height as f32 * t.scale.y,
@@ -1235,7 +1268,7 @@ fn extract_into(
                         };
                         position += anchor_offset(anchor, t.scale, size, t.rotation);
                     }
-                    let order = painter_order(s.z_order, e.id());
+                    let order = painter_order(band(s.z_order, floor), e.id());
                     st.in_painter_order &= order >= st.last_order;
                     st.last_order = order;
                     st.set_bits |= order;
@@ -1245,8 +1278,10 @@ fn extract_into(
                     } else {
                         records.len() + st.culled
                     };
-                    if effective_material.is_none()
-                        && view.is_some_and(|view| outside_view(position, size, t.rotation, view))
+                    if hidden
+                        || (effective_material.is_none()
+                            && view
+                                .is_some_and(|view| outside_view(position, size, t.rotation, view)))
                     {
                         st.culled += 1;
                         keys.push(SortKey {

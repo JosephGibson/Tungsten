@@ -180,7 +180,9 @@ impl Extracts {
 
 /// The default sprite base: the backdrops, the under-tile slot, the tile
 /// layers without a `z`, the over-tile slot, then the `Sprite` entities with
-/// each layer that has a `z` among them. All before the sprites go to
+/// each layer that has a `z` among them, and under a `Floors` table each
+/// ground layer above the lowest floor, in its floor's band (redo 8.13).
+/// All before the sprites go to
 /// `z_norm` 1.0, the far plane, so under the `gpu_depth` sort every sprite
 /// still draws over them; the CPU sort has no depth test. With no tiles in
 /// view and none of the rest this is the sprite extract's vector unchanged.

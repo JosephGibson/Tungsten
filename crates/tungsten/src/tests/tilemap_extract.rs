@@ -1224,3 +1224,134 @@ fn occlusion_a_focus_on_a_parallax_layer_stands_where_its_sprite_draws() {
         [([-32.0, -16.0], [64.0, 112.0], 89, false)]
     );
 }
+
+// Redo 8.13: floors drawn in bands.
+
+#[test]
+fn in_bands_band_keys_keep_each_floor_apart_and_clamp() {
+    assert_eq!(band(5, 0), 5);
+    assert_eq!(band(0, 1), 1 << 22);
+    assert_eq!(band(-5, -1), -5 - (1 << 22));
+    // A `z_order` within ±2^21 keeps to its floor's band.
+    assert!(band((1 << 21) - 1, 0) < band(-(1 << 21), 1));
+    assert_eq!(band(i32::MAX, 16), i32::MAX);
+    assert_eq!(band(i32::MIN, -16), i32::MIN);
+}
+
+#[test]
+fn in_bands_a_cutaway_widens_by_a_storey_a_floor_toward_the_lift() {
+    let mut view = FloorView {
+        iso: true,
+        storey: 16.0,
+        above: Above::Cut,
+        lowest: 0,
+        focus: Some(0),
+        cuts: [(Vec2::ZERO, Vec2::ZERO); MAX_CUTS],
+        cut_count: 1,
+    };
+    view.cuts[0] = (Vec2::splat(32.0), Vec2::splat(64.0));
+    // Floor 1: the area widened by 16 toward +x and +y.
+    assert!(view.hidden(1, Vec2::new(40.0, 40.0)));
+    assert!(view.hidden(1, Vec2::new(79.0, 79.0)));
+    assert!(!view.hidden(1, Vec2::new(80.0, 40.0)));
+    assert!(!view.hidden(1, Vec2::new(31.0, 40.0)));
+    // Floor 2 by 32; floor 0, the focus's, never.
+    assert!(view.hidden(2, Vec2::new(95.0, 95.0)));
+    assert!(!view.hidden(0, Vec2::new(40.0, 40.0)));
+    // The plain view widens toward +y alone.
+    view.iso = false;
+    assert!(view.hidden(1, Vec2::new(40.0, 79.0)));
+    assert!(!view.hidden(1, Vec2::new(70.0, 40.0)));
+}
+
+/// A render layer on floor 1 over every cell, its tiles' top-lefts with
+/// the camera's top-left at `camera`: under a table with a storey of 32 when
+/// `floored`, else none; a 1 x 50 map in the plain view, a 64 x 64 one
+/// under the isometric view.
+fn floor_1_tiles(iso: bool, floored: bool, camera: Vec2) -> Vec<[f32; 2]> {
+    use tungsten_core::PhysicsLayers;
+    use tungsten_core::assets::tilemap::LayerDraw;
+    let mut world = if iso {
+        let tiles = vec![0; 64 * 64];
+        let upper = vec![layer("upper", LayerKind::Render, tiles)];
+        isometric_world(camera, (16, 16), &[("floor", 32, 16)], 64, upper)
+    } else {
+        let upper = vec![layer("upper", LayerKind::Render, vec![0; 50])];
+        let mut world = world_with_map(camera, &["floor"], 1, upper);
+        register(&mut world, "floor", 1, FilterMode::Nearest, UvRect::FULL);
+        world
+    };
+    set_draw(
+        &mut world,
+        0,
+        LayerDraw {
+            floor: 1,
+            ..LayerDraw::DEFAULT
+        },
+    );
+    if floored {
+        let physics = PhysicsLayers::new([("world".to_owned(), 0), ("world_1".to_owned(), 1)]);
+        let levels: [(i8, &[&str]); 1] = [(1, &["world_1"])];
+        let table = Floors::new(32.0, Above::Hide, &["world"], &levels, &physics).unwrap();
+        world.insert_resource(table);
+    }
+    (extract_tilemaps(&world).iter())
+        .flat_map(|batch| batch.instances.iter().map(|i| i.position))
+        .collect()
+}
+
+#[test]
+fn in_bands_a_lifted_tile_is_culled_where_it_draws() {
+    // The plain view from y 0 to 720 over a column of 50 rows lifted 32:
+    // rows 2 to 46 draw, from 0 to 704. Rows 0 and 1, in view on the
+    // ground, draw above it; 45 and 46, under it, draw in it.
+    let lifted = floor_1_tiles(false, true, Vec2::ZERO);
+    let ys: Vec<f32> = lifted.iter().map(|at| at[1]).collect();
+    let rows: Vec<f32> = (2..=46).map(|row| row as f32 * 16.0 - 32.0).collect();
+    assert_eq!(ys, rows);
+    // Under either view, what a camera 32 lower sees of the layer
+    // unlifted, 32 higher: the view's edges cut through both maps, all four
+    // through the isometric one's diamond.
+    for (iso, camera) in [(false, Vec2::ZERO), (true, Vec2::new(-640.0, 152.0))] {
+        let lifted = floor_1_tiles(iso, true, camera);
+        let unlifted = floor_1_tiles(iso, false, camera + Vec2::new(0.0, 32.0));
+        let moved: Vec<[f32; 2]> = unlifted.iter().map(|at| [at[0], at[1] - 32.0]).collect();
+        assert!(!lifted.is_empty());
+        assert_eq!(lifted, moved, "isometric {iso}");
+    }
+}
+
+#[test]
+fn in_bands_occlusion_fades_the_focus_floors_walls_alone() {
+    use tungsten_core::PhysicsLayers;
+    use tungsten_core::assets::tilemap::LayerDraw;
+    // The pillar of `occlusion_world` in front of the focus and a copy of
+    // it standing on floor 1, which a table cutting away nothing draws
+    // whole, a storey of 0 on the same place: only floor 0's, the focus's,
+    // fades.
+    let mut world = occlusion_world(&[(3, 2, 2)], &[(Vec2::new(48.0, 48.0), BOX, 0.35)]);
+    let tilemaps = world.resource_mut::<TilemapRegistry>();
+    let mut map = tilemaps.get("map").unwrap().clone();
+    let pillars = map.layers[1].tiles.clone();
+    map.layers.push(layer("upper", LayerKind::Render, pillars));
+    map.set_layer_draw(
+        2,
+        LayerDraw {
+            z: Some(0),
+            floor: 1,
+            ..LayerDraw::DEFAULT
+        },
+    );
+    tilemaps.insert("map".to_string(), map);
+    let physics = PhysicsLayers::new([("world".to_owned(), 0), ("world_1".to_owned(), 1)]);
+    let levels: [(i8, &[&str]); 1] = [(1, &["world_1"])];
+    let table = Floors::new(0.0, Above::Cut, &["world"], &levels, &physics).unwrap();
+    world.insert_resource(table);
+    assert_eq!(
+        standing_drawn(&world),
+        [
+            ([-32.0, -16.0], [64.0, 112.0], 89, false),
+            ([-32.0, -16.0], [64.0, 112.0], 255, true)
+        ]
+    );
+}
