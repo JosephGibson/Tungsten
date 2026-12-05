@@ -9,7 +9,7 @@
 
 use glam::Vec2;
 use tungsten_core::text::effect_copies;
-use tungsten_core::{CameraState, ScaleFactor, UiDebug, World, WorldLabels};
+use tungsten_core::{CameraState, Orientation, ScaleFactor, UiDebug, World, WorldLabels};
 use tungsten_render::{QuadInstance, SpriteBatch, TextSection, WorldLabelRun};
 
 use crate::sprite_extract::{extract_backdrops, extract_sprites_among, extract_sprites_default};
@@ -254,12 +254,16 @@ pub(crate) struct WorldLabelCounts {
 /// survivors in push order and snaps each one's scale to
 /// [`LABEL_SCALE_STEP`]. While `UiDebug::hide_game_layers` is set it drains
 /// and keeps nothing. Without the resource it does nothing.
+///
+/// Under the isometric view an anchor is a ground point, drawn at
+/// [`Orientation::screen_at`] (redo 8.12).
 pub(crate) fn extract_world_labels(
     world: &mut World,
     viewport: (f32, f32),
 ) -> (Vec<WorldLabelRun>, WorldLabelCounts) {
     let mut runs = Vec::new();
     let mut counts = WorldLabelCounts::default();
+    let iso = Orientation::of(world).is_isometric();
     let camera = world
         .get_resource::<CameraState>()
         .copied()
@@ -284,7 +288,12 @@ pub(crate) fn extract_world_labels(
         Vec2::new(viewport.0 + margin, viewport.1 + margin),
     );
     for label in labels.drain() {
-        let point = camera.world_to_screen(label.anchor) + label.offset * scale;
+        let anchor = if iso {
+            Orientation::Isometric.screen_at(&camera, label.anchor)
+        } else {
+            camera.world_to_screen(label.anchor)
+        };
+        let point = anchor + label.offset * scale;
         let drawn_scale = (label.scale * scale / LABEL_SCALE_STEP).round() * LABEL_SCALE_STEP;
         let reach = effect_copies(label.outline, label.shadow, drawn_scale)
             .fold(Vec2::ZERO, |reach, (offset, _)| reach.max(offset.abs()));

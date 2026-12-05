@@ -5,6 +5,16 @@
 //! M31 (`D-093`): a config with `render.kind = "mesh"` spawns `MeshParticle`
 //! in place of `Sprite`; `extract_mesh_particles` batches those entities per
 //! mesh for the renderer's instanced draw.
+//!
+//! Redo 8.12 (`D-333`): under the isometric view (`Orientation`) a
+//! particle's position and velocity stay on the ground, and its config's
+//! `gravity` and the launch velocity a spawn samples (a direction override's
+//! included) read as screen vectors: the tick adds `to_ground` of the
+//! gravity and a spawn stores `to_ground` of its velocity, so each particle
+//! moves on the screen as its config says. A start colour's direction curve
+//! reads the sampled screen velocity; a stop's ray and an attractor's pull
+//! stay on the ground. A stretched sprite lies along `to_view` of its
+//! velocity, and a mesh particle's instance draws at `to_view` of its point.
 
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -15,10 +25,10 @@ use tungsten_core::assets::particle::{LayerRef, ParticleStop, StartColor};
 use tungsten_core::physics::{PhysicsLayers, SpatialFilter, cast_ray};
 use tungsten_core::{
     AnimationRegistry, AssetRegistry, CommandBuffer, Curve, EmissionKind, Entity, EventQueue,
-    InitialVelocity, MeshParticle, Particle, ParticleActive, ParticleBudget, ParticleConfig,
-    ParticleConfigRegistry, ParticleEmitter, ParticleEmitterState, ParticleMeshAssetId,
-    ParticleMeshRegistry, ParticleRender, Range, Sprite, SpriteAssetId, Time, Transform,
-    Visibility, With, World, WorldRngSeed,
+    InitialVelocity, MeshParticle, Orientation, Particle, ParticleActive, ParticleBudget,
+    ParticleConfig, ParticleConfigRegistry, ParticleEmitter, ParticleEmitterState,
+    ParticleMeshAssetId, ParticleMeshRegistry, ParticleRender, Range, Sprite, SpriteAssetId, Time,
+    Transform, Visibility, With, World, WorldRngSeed,
 };
 use tungsten_render::{MeshParticleBatch, MeshParticleInstance};
 
@@ -91,6 +101,8 @@ enum ParticleDraw {
 /// an unknown mesh name logs a warning and that emitter emits nothing this frame.
 pub fn particle_emit_system(world: &mut World) {
     let dt = world.get_resource::<Time>().map_or(0.0, Time::delta);
+    // Under the isometric view a launch velocity is a screen vector.
+    let orientation = Orientation::of(world);
 
     let budget = world
         .get_resource::<ParticleBudget>()
@@ -238,6 +250,7 @@ pub fn particle_emit_system(world: &mut World) {
                 origin,
                 render,
                 emitter.direction,
+                orientation,
             );
             let pending = buf.spawn();
             buf.insert_pending(pending, particle);
@@ -277,6 +290,8 @@ pub fn particle_tick_system(world: &mut World) {
     if dt <= 0.0 {
         return;
     }
+    // Under the isometric view a config's gravity is a screen vector.
+    let orientation = Orientation::of(world);
 
     let Some(mut buf) = world.remove_resource::<CommandBuffer>() else {
         return;
@@ -295,7 +310,7 @@ pub fn particle_tick_system(world: &mut World) {
     {
         clips |= p.config.clip.is_some();
         stretches |= p.config.stretch > 0.0;
-        match integrate_particle(p, t, dt, attraction(p, &attractors)) {
+        match integrate_particle(p, t, dt, attraction(p, &attractors), orientation) {
             Some(color) => s.color = color,
             None => buf.despawn(entity),
         }
@@ -304,7 +319,7 @@ pub fn particle_tick_system(world: &mut World) {
     for (entity, p, t, m) in
         world.query_mut::<(Entity, &mut Particle, &mut Transform, &mut MeshParticle)>()
     {
-        match integrate_particle(p, t, dt, attraction(p, &attractors)) {
+        match integrate_particle(p, t, dt, attraction(p, &attractors), orientation) {
             Some(color) => m.color = color,
             None => buf.despawn(entity),
         }
@@ -318,7 +333,7 @@ pub fn particle_tick_system(world: &mut World) {
         show_clip_frames(world);
     }
     if stretches {
-        stretch_along_velocity(world);
+        stretch_along_velocity(world, orientation);
     }
 }
 
@@ -375,21 +390,30 @@ fn clip_frame(clips: &AnimationRegistry, clip: &str, age: f32) -> Option<SpriteA
 }
 
 /// Redo 7.9: each stretching particle lies along its velocity, its length
-/// grown by |v| × `stretch` pixels; its angular velocity is ignored.
-fn stretch_along_velocity(world: &mut World) {
+/// grown by |v| × `stretch` pixels; its angular velocity is ignored. Under
+/// the isometric view it lies along its drawn velocity, `to_view` of its
+/// ground velocity (redo 8.12).
+fn stretch_along_velocity(world: &mut World, orientation: Orientation) {
     let Some(sprites) = world.remove_resource::<AssetRegistry>() else {
         return;
     };
+    let iso = orientation.is_isometric();
     for (p, t, s) in world.query_mut::<(&Particle, &mut Transform, &Sprite)>() {
         if p.config.stretch > 0.0 {
-            stretch(t, p.velocity, p.config.stretch, &sprites, s.asset_id);
+            let velocity = if iso {
+                Orientation::Isometric.to_view(p.velocity)
+            } else {
+                p.velocity
+            };
+            stretch(t, velocity, p.config.stretch, &sprites, s.asset_id);
         }
     }
     world.insert_resource(sprites);
 }
 
-/// Lays `t` along `velocity`, its x scale lengthened by |v| × `stretch`
-/// pixels of the sprite's width.
+/// Lays `t` along `velocity`, a screen velocity (the drawn one under the
+/// isometric view), its x scale lengthened by |v| × `stretch` pixels of the
+/// sprite's width.
 fn stretch(
     t: &mut Transform,
     velocity: Vec2,
@@ -417,6 +441,7 @@ fn integrate_particle(
     t: &mut Transform,
     dt: f32,
     attractor_at: Option<Vec2>,
+    orientation: Orientation,
 ) -> Option<[u8; 4]> {
     let age_new = p.age + dt;
     if age_new >= p.lifetime {
@@ -427,6 +452,11 @@ fn integrate_particle(
 
     let drag_factor = (-p.config.drag_per_sec * dt).exp();
     let mut gravity = Vec2::new(p.config.gravity[0], p.config.gravity[1]);
+    // Redo 8.12: under the isometric view the config's gravity is a screen
+    // vector, its ground one `to_ground` of it.
+    if orientation.is_isometric() {
+        gravity = Orientation::Isometric.to_ground(gravity);
+    }
     // Redo 7.9: the pull toward the live emitter, and the swirl across it.
     if let (Some(at), Some(attractor)) = (attractor_at, p.config.attractor) {
         let toward = (at - t.position).normalize_or_zero();
@@ -584,6 +614,7 @@ fn build_particle(
     origin: Vec2,
     render: SpawnRender,
     direction: Option<Vec2>,
+    orientation: Orientation,
 ) -> (Particle, Transform, ParticleDraw) {
     let state = world.get_mut::<ParticleEmitterState>(emitter_ent).unwrap();
     let lifetime = sample_range(&mut state.rng, cfg.lifetime).max(1.0e-4);
@@ -594,8 +625,22 @@ fn build_particle(
     // existing stream stays.
     let start_draw =
         matches!(cfg.start_color, Some(StartColor::Range(_))).then(|| state.rng.next_f32_unit());
+    // Redo 8.12: under the isometric view the sampled velocity is a screen
+    // vector; the particle moves, and a stop's ray runs, on the ground.
+    let ground_velocity = if orientation.is_isometric() {
+        Orientation::Isometric.to_ground(velocity)
+    } else {
+        velocity
+    };
     let lifetime = match &cfg.stop {
-        Some(stop) => stopped_lifetime(world, stop, origin, velocity, cfg.drag_per_sec, lifetime),
+        Some(stop) => stopped_lifetime(
+            world,
+            stop,
+            origin,
+            ground_velocity,
+            cfg.drag_per_sec,
+            lifetime,
+        ),
         None => lifetime,
     };
 
@@ -625,7 +670,7 @@ fn build_particle(
         emitter: Some(emitter_ent),
         age: 0.0,
         lifetime,
-        velocity,
+        velocity: ground_velocity,
         angular_velocity,
         start_scale,
         base_rgba,
@@ -638,7 +683,8 @@ fn build_particle(
     let draw = match render {
         SpawnRender::Quad(asset_id) => {
             // Redo 7.9: the newborn draws at its depth, its clip's first
-            // frame and its stretch from its spawn.
+            // frame and its stretch from its spawn, along the sampled
+            // velocity, which is its drawn one under the isometric view.
             let asset_id = cfg
                 .clip
                 .as_deref()
@@ -774,7 +820,9 @@ fn sample_or_one(curve: Option<&Curve<f32>>, t: f32) -> f32 {
 /// Always spawns a `Sprite`, whatever the config's `render` says; a mesh
 /// config spawns through [`spawn_mesh_particle_via`]. `sprite` is the config's
 /// sprite name interned by the caller (`AssetRegistry::intern_sprite`), resolved
-/// once rather than per particle.
+/// once rather than per particle. `position` and `velocity` are stored as
+/// given: ground ones under the isometric view, which the emit system's
+/// screen-vector reading of a config does not touch.
 #[allow(clippy::too_many_arguments)]
 pub fn spawn_particle_via(
     cmd: &mut CommandBuffer,
@@ -863,12 +911,15 @@ pub fn spawn_mesh_particle_via(
     cmd.insert_pending(pending, Visibility { visible: true });
 }
 
-/// Visible mesh particles, one batch per mesh in first-seen order.
+/// Visible mesh particles, one batch per mesh in first-seen order. Under the
+/// isometric view each instance draws at its ground point's view point,
+/// `Orientation::to_view` of its position (redo 8.12).
 ///
 /// Allocates nothing when the world holds no mesh particle.
 #[must_use]
 pub fn extract_mesh_particles(world: &World) -> Vec<MeshParticleBatch> {
     let mut batches: Vec<MeshParticleBatch> = Vec::new();
+    let iso = Orientation::of(world).is_isometric();
     // Entities of one archetype usually share a mesh: try the last batch first.
     let mut last = 0usize;
     for (_entity, transform, particle, visibility) in
@@ -877,8 +928,13 @@ pub fn extract_mesh_particles(world: &World) -> Vec<MeshParticleBatch> {
         if !visibility.visible {
             continue;
         }
+        let position = if iso {
+            Orientation::Isometric.to_view(transform.position)
+        } else {
+            transform.position
+        };
         let instance = MeshParticleInstance {
-            position: [transform.position.x, transform.position.y],
+            position: [position.x, position.y],
             scale: [transform.scale.x, transform.scale.y],
             rotation: transform.rotation,
             color: particle.color,

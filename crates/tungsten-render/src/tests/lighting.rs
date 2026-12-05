@@ -1,6 +1,6 @@
 use super::*;
 use glam::{Vec2, Vec3};
-use std::f32::consts::{FRAC_PI_2, PI};
+use std::f32::consts::{FRAC_PI_2, PI, TAU};
 use tungsten_core::lighting::light_from;
 use tungsten_core::{Light, Pcg32};
 
@@ -1392,12 +1392,12 @@ fn the_light_buffers_match_the_shaders_layouts() {
     let lights: Vec<GpuLight> = (0..20)
         .map(|i| pack_one_light(Vec2::splat(i as f32), &Light::point(Vec3::ONE, 4.0)))
         .collect();
-    let frame = FrameLights::pack(&lights, Vec3::splat(0.5));
+    let frame = FrameLights::pack(&lights, Vec3::splat(0.5), 1.0);
     assert_eq!(frame.ubo.count_pad, [16, 0, 0, 0]);
     assert_eq!((frame.count(), frame.more.len()), (20, 4));
     assert_eq!(frame.more[0].position_radius[0], 16.0);
     assert_eq!(frame.ubo.lights[15].position_radius[0], 15.0);
-    let few = FrameLights::pack(&lights[..3], Vec3::ONE);
+    let few = FrameLights::pack(&lights[..3], Vec3::ONE, 1.0);
     assert_eq!((few.count(), few.more.len()), (3, 0));
     assert_eq!(few.ubo.count_pad, [3, 0, 0, 0]);
     // The cap bounds what a frame packs.
@@ -1422,12 +1422,14 @@ fn the_two_light_loops_share_their_terms_lines() {
         "rgb = rgb + albedo.rgb * l.color_intensity.rgb * n_dot_l;",
         "let radius = max(l.position_radius.z, 0.0001);",
         "let to_light_xy = l.position_radius.xy - in.world_pos;",
-        "let dist_xy = length(to_light_xy);",
+        "let reach_xy = to_light_xy * vec2<f32>(1.0, lighting.ambient.w);",
+        "let dist_xy = length(reach_xy);",
         "let attenuation = clamp(1.0 - dist_xy / radius, 0.0, 1.0);",
         "if (attenuation > 0.0) {",
-        "let to_light_3d = vec3<f32>(to_light_xy, radius * 0.5);",
+        "let light_xy = select(to_light_xy, to_light_xy * (dist_xy / max(length(to_light_xy), 1e-6)), lighting.ambient.w != 1.0);",
+        "let to_light_3d = vec3<f32>(light_xy, radius * 0.5);",
         "let l_dir = normalize(to_light_3d);",
-        "let beam = cone_beam(l, to_light_xy, dist_xy);",
+        "let beam = cone_beam(l, reach_xy, dist_xy);",
         "rgb = rgb + albedo.rgb * l.color_intensity.rgb * n_dot_l * attenuation * attenuation * beam;",
     ] {
         let fragment = &source[source.find("fn lit(").expect("the lit function")..];
@@ -1473,9 +1475,9 @@ fn a_frame_uploads_only_what_the_light_buffers_do_not_hold() {
     let moved = tile_camera(Vec2::new(650.0, 360.0), Vec2::new(1280.0, 720.0), 0.0);
     // A frame's block as `prepare` writes it: the loop's, or the walk's
     // with the grid's lanes and every packed light's count.
-    let looped = |lights: &[GpuLight]| FrameLights::pack(lights, Vec3::ONE).ubo;
+    let looped = |lights: &[GpuLight]| FrameLights::pack(lights, Vec3::ONE, 1.0).ubo;
     let walked = |lights: &[GpuLight]| {
-        let mut ubo = FrameLights::pack(lights, Vec3::ONE).ubo;
+        let mut ubo = FrameLights::pack(lights, Vec3::ONE, 1.0).ubo;
         ubo.count_pad = [16, 40, 2, lights.len() as u32];
         ubo
     };
@@ -1521,4 +1523,276 @@ fn a_frame_uploads_only_what_the_light_buffers_do_not_hold() {
     // The camera moves: the grid alone.
     assert_eq!(walk(&mut held, &all, &moved), only(false, false, true));
     assert_eq!(walk(&mut held, &all, &moved), Uploads::default());
+}
+
+// The isometric view's lights (redo 8.12): a light `view_light` converts,
+// drawn by a CPU replica of the fragment's point-light lines with the
+// block's ground ratio of 2.
+
+/// What `lit_sprite.wgsl`'s two loops compute for one packed point light or
+/// cone `l` at a fragment at view point `world_pos` with normal `n`, the
+/// block's `ambient.w` being `ratio`, line for line
+/// (`the_two_light_loops_share_their_terms_lines` holds those lines): the
+/// attenuation, n·l and the beam, all 0 where the attenuation is, which
+/// skips the rest.
+fn fragment_terms(l: &GpuLight, ratio: f32, world_pos: Vec2, n: Vec3) -> (f32, f32, f32) {
+    let [x, y, packed_radius, _] = l.position_radius;
+    let radius = packed_radius.max(0.0001);
+    let to_light_xy = Vec2::new(x, y) - world_pos;
+    let reach_xy = to_light_xy * Vec2::new(1.0, ratio);
+    let dist_xy = reach_xy.length();
+    let attenuation = (1.0 - dist_xy / radius).clamp(0.0, 1.0);
+    if attenuation <= 0.0 {
+        return (0.0, 0.0, 0.0);
+    }
+    let light_xy = if ratio != 1.0 {
+        to_light_xy * (dist_xy / to_light_xy.length().max(1e-6))
+    } else {
+        to_light_xy
+    };
+    let l_dir = Vec3::new(light_xy.x, light_xy.y, radius * 0.5).normalize();
+    let n_dot_l = n.dot(l_dir).max(0.0);
+    (attenuation, n_dot_l, shader_cone_beam(l, reach_xy, dist_xy))
+}
+
+/// `lit_sprite.wgsl`'s `cone_beam`, on the packed steps.
+fn shader_cone_beam(l: &GpuLight, to_light_xy: Vec2, dist_xy: f32) -> f32 {
+    if l.color_intensity[3] != 2.0 || dist_xy < 0.0001 {
+        return 1.0;
+    }
+    let code = l.position_radius[3] as u32;
+    let facing = (code >> 8) as f32 * (TAU / 65_536.0);
+    let half = (code & 255) as f32 * (PI / 255.0) * 0.5;
+    let way = -to_light_xy / dist_xy;
+    let along = way.dot(Vec2::new(facing.cos(), facing.sin()));
+    let t = ((along - half.cos()) / ((half * 0.75).cos() - half.cos())).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// The directional branch's n·l: `normalize((cos, sin, 1))` against `n`.
+fn directional_term(l: &GpuLight, n: Vec3) -> f32 {
+    let l_dir = Vec3::new(l.position_radius[0], l.position_radius[1], 1.0).normalize();
+    n.dot(l_dir).max(0.0)
+}
+
+/// The angle from `a` to `b`, wrapped to `[0, π]`.
+fn angle_apart(a: f32, b: f32) -> f32 {
+    let delta = (b - a).rem_euclid(TAU);
+    delta.min(TAU - delta)
+}
+
+/// Where the isometric tests' lights stand on the ground.
+const GROUND_LAMP: Vec2 = Vec2::new(212.0, -37.5);
+
+/// The unit ground directions along both axes and both diagonals, each way.
+fn ground_ways() -> [Vec2; 8] {
+    let s = std::f32::consts::FRAC_1_SQRT_2;
+    [
+        Vec2::X,
+        Vec2::NEG_X,
+        Vec2::Y,
+        Vec2::NEG_Y,
+        Vec2::new(s, s),
+        Vec2::new(-s, -s),
+        Vec2::new(s, -s),
+        Vec2::new(-s, s),
+    ]
+}
+
+#[test]
+fn a_point_light_through_the_view_reaches_an_ellipse_lit_by_the_ground_distance() {
+    let iso = Orientation::Isometric;
+    let radius = 90.0;
+    let (at, light) = view_light(GROUND_LAMP, &Light::point(Vec3::ONE, radius));
+    assert_eq!(at, iso.to_view(GROUND_LAMP));
+    assert_eq!(
+        light.kind,
+        LightKind::Point {
+            radius: radius * SQRT_2
+        }
+    );
+    let packed = pack_one_light(at, &light);
+    // A ground distance d lights 1 − d/r along both ground axes and both
+    // diagonals, and nothing past the radius.
+    for way in ground_ways() {
+        for d in [0.0, 1.0, 22.5, 45.0, 80.0, 89.0] {
+            let fragment = iso.to_view(GROUND_LAMP + way * d);
+            let (attenuation, _, _) = fragment_terms(&packed, 2.0, fragment, Vec3::Z);
+            assert!(
+                (attenuation - (1.0 - d / radius)).abs() <= 1e-4,
+                "{d} along {way}: {attenuation}"
+            );
+        }
+        for d in [90.5, 100.0, 127.0, 400.0] {
+            let fragment = iso.to_view(GROUND_LAMP + way * d);
+            assert_eq!(
+                fragment_terms(&packed, 2.0, fragment, Vec3::Z),
+                (0.0, 0.0, 0.0),
+                "{d} along {way}"
+            );
+        }
+    }
+    // On the screen the reach is an ellipse: r√2 across, r/√2 up and down,
+    // inside the circle of the packed radius that the culls test.
+    let reaches = |offset: Vec2| fragment_terms(&packed, 2.0, at + offset, Vec3::Z).0 > 0.0;
+    assert!(reaches(Vec2::new(127.0, 0.0)) && !reaches(Vec2::new(128.0, 0.0)));
+    assert!(reaches(Vec2::new(0.0, -63.5)) && !reaches(Vec2::new(0.0, -64.0)));
+    // The plain view's block, a ratio of 1, reaches the circle as before.
+    let plain = pack_one_light(GROUND_LAMP, &Light::point(Vec3::ONE, radius));
+    for way in ground_ways() {
+        let (attenuation, _, _) = fragment_terms(&plain, 1.0, GROUND_LAMP + way * 30.0, Vec3::Z);
+        assert!((attenuation - 60.0 / 90.0).abs() <= 1e-6, "{way}");
+    }
+}
+
+#[test]
+fn a_cone_through_the_view_packs_its_ellipse_facing_and_beams_along_the_ground_heading() {
+    let iso = Orientation::Isometric;
+    let step = TAU / 65_536.0;
+    for degrees in [
+        0.0_f32, 20.0, 45.0, 90.0, 135.0, 180.0, 200.0, 270.0, 330.0, -60.0,
+    ] {
+        let cone = Light::cone(Vec3::ONE, 90.0, degrees.to_radians(), 50_f32.to_radians());
+        let (theta, spread) = cone.kind.cone_angles().unwrap();
+        let (at, light) = view_light(GROUND_LAMP, &cone);
+        let packed = pack_one_light(at, &light);
+        assert_eq!(packed.position_radius[2], 90.0 * SQRT_2);
+        // Its facing packs as atan2(2 sin θ, cos θ), to its steps; its spread
+        // as it was.
+        let code = packed.position_radius[3] as u32;
+        let facing = (code >> 8) as f32 * step;
+        let doubled = (2.0 * theta.sin()).atan2(theta.cos());
+        assert!(
+            angle_apart(facing, doubled) <= 1.5 * step,
+            "{degrees}°: {facing} for {doubled}"
+        );
+        let LightKind::Cone { spread: steps, .. } = cone.kind else {
+            panic!("a cone");
+        };
+        assert_eq!(code & 255, u32::from(steps));
+        // The ground heading drawn at θ, which its beam lights.
+        let heading = iso.ground_angle(theta);
+        let drawn = iso.to_view(Vec2::from_angle(heading));
+        assert!(angle_apart(drawn.y.atan2(drawn.x), theta) <= 1e-5);
+        let half = spread * 0.5;
+        let beam = |off: f32| {
+            let fragment = iso.to_view(GROUND_LAMP + Vec2::from_angle(heading + off) * 40.0);
+            let (attenuation, _, beam) = fragment_terms(&packed, 2.0, fragment, Vec3::Z);
+            assert!(attenuation > 0.0, "{degrees}°, {off}: in reach");
+            beam
+        };
+        // The whole beam within three quarters of its half-width of the
+        // heading, a ground angle, and nothing past its edge.
+        for off in [0.0, 0.5 * half, -0.5 * half, 0.7 * half, -0.7 * half] {
+            assert_eq!(beam(off), 1.0, "{degrees}°, {off} off the heading");
+        }
+        for off in [half + 0.01, -(half + 0.01), 1.5 * half, PI] {
+            assert_eq!(beam(off), 0.0, "{degrees}°, {off} off the heading");
+        }
+        assert!(beam(half - 0.02) > 0.0 && beam(half - 0.02) < 1.0);
+    }
+}
+
+#[test]
+fn a_flat_normal_through_the_ellipse_takes_the_grounds_term() {
+    let iso = Orientation::Isometric;
+    let radius = 90.0;
+    let height = radius * 0.5;
+    let (at, light) = view_light(GROUND_LAMP, &Light::point(Vec3::ONE, radius));
+    let packed = pack_one_light(at, &light);
+    for way in ground_ways() {
+        for d in [0.0, 1.0, 10.0, 45.0, 70.0, 89.0] {
+            let fragment = iso.to_view(GROUND_LAMP + way * d);
+            let (_, n_dot_l, beam) = fragment_terms(&packed, 2.0, fragment, Vec3::Z);
+            let ground = height / (d * d + height * height).sqrt();
+            assert!(
+                (n_dot_l - ground).abs() <= 1e-4,
+                "{d} along {way}: {n_dot_l} for {ground}"
+            );
+            assert_eq!(beam, 1.0, "a point light's beam");
+        }
+    }
+    // The replica in the plain view draws what the CPU mirror `light_from`
+    // draws, a point and a cone alike.
+    let cone = Light::cone(Vec3::ONE, radius, 0.4, 1.2);
+    for light in [Light::point(Vec3::ONE, radius), cone] {
+        let plain = pack_one_light(GROUND_LAMP, &light);
+        for way in ground_ways() {
+            for d in [5.0, 30.0, 60.0] {
+                let point = GROUND_LAMP + way * d;
+                let (attenuation, n_dot_l, beam) = fragment_terms(&plain, 1.0, point, Vec3::Z);
+                let mirror = light_from(&light, GROUND_LAMP, point).x;
+                let term = n_dot_l * attenuation * attenuation * beam;
+                assert!((term - mirror).abs() <= 1e-6, "{d} along {way}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_tilted_normal_through_the_ellipse_reads_a_point_light_as_a_directional_one() {
+    let iso = Orientation::Isometric;
+    let n = Vec3::new(0.8, -0.6, 0.0);
+    let fragment = iso.to_view(Vec2::new(300.0, 120.0));
+    let mut lit = 0;
+    for step in 0..72 {
+        let screen_angle = (step as f32 * 5.0).to_radians();
+        let screen = Vec2::from_angle(screen_angle);
+        let facing = n.x * screen.x + n.y * screen.y;
+        // A point light 20 view pixels off along the screen direction, set
+        // down on the ground, and a directional light from it.
+        let lamp = Light::point(Vec3::ONE, 100.0);
+        let (at, lamp) = view_light(iso.to_ground(fragment + screen * 20.0), &lamp);
+        let (attenuation, point_term, _) =
+            fragment_terms(&pack_one_light(at, &lamp), 2.0, fragment, n);
+        assert!(attenuation > 0.0, "{step}: in reach");
+        let sun = Light::directional(Vec3::ONE, screen_angle);
+        let (_, converted) = view_light(Vec2::new(5.0, 9.0), &sun);
+        assert_eq!(converted, sun, "a directional light is unchanged");
+        let sun_term = directional_term(&pack_one_light(Vec2::ZERO, &sun), n);
+        // Off the normal's edge, where both read 0, one sign for both.
+        if facing.abs() >= 0.02 {
+            assert_eq!(
+                point_term > 0.0,
+                sun_term > 0.0,
+                "{} degrees: point {point_term}, sun {sun_term}",
+                step * 5
+            );
+            assert_eq!(point_term > 0.0, facing > 0.0);
+            lit += usize::from(point_term > 0.0);
+        }
+    }
+    assert_eq!(lit, 36, "half the turn faces the normal");
+    // At 40° the y-doubled reach vector faces away from the normal while the
+    // screen direction faces it: n·l reads the screen direction.
+    let screen = Vec2::from_angle(40_f32.to_radians());
+    assert!(n.x * screen.x + n.y * screen.y > 0.0);
+    assert!(n.x * screen.x + n.y * screen.y * 2.0 < 0.0);
+}
+
+#[test]
+fn the_block_carries_the_ellipse_ratio_in_ambient_w() {
+    let lamp = pack_one_light(Vec2::ZERO, &Light::point(Vec3::ONE, 4.0));
+    let ambient = Vec3::new(0.25, 0.5, 0.75);
+    assert_eq!(
+        FrameLights::pack(&[lamp], ambient, 2.0).ubo.ambient,
+        [0.25, 0.5, 0.75, 2.0]
+    );
+    assert_eq!(
+        FrameLights::pack(&[lamp], ambient, 1.0).ubo.ambient,
+        [0.25, 0.5, 0.75, 1.0]
+    );
+    assert_eq!(pack_lights(&[lamp], ambient).ambient[3], 1.0);
+    // A cone's colour, intensity, priority and spread pass through.
+    let mut cone = Light::cone(Vec3::new(1.0, 0.5, 0.25), 30.0, 1.0, 0.8).with_priority(3);
+    cone.intensity = 2.5;
+    let (_, converted) = view_light(Vec2::ZERO, &cone);
+    assert_eq!(
+        (converted.color, converted.intensity, converted.priority),
+        (cone.color, cone.intensity, cone.priority)
+    );
+    assert!(matches!(
+        (converted.kind, cone.kind),
+        (LightKind::Cone { spread: a, .. }, LightKind::Cone { spread: b, .. }) if a == b
+    ));
 }

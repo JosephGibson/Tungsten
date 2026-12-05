@@ -544,3 +544,176 @@ fn orientation_of_a_world_is_its_resource_and_orthogonal_without_one() {
     assert_eq!(ortho, Orientation::Orthogonal);
     assert!(serde_json::from_str::<Orientation>("\"staggered\"").is_err());
 }
+
+// Rigs through the isometric view (redo 8.12): they live in the view's
+// space, so a follow converts its target's point and its lead.
+
+/// An 800 × 600 window.
+const WINDOW: Vec2 = Vec2::new(800.0, 600.0);
+const DT: f32 = 1.0 / 60.0;
+
+/// A World with a camera and its controller, under the isometric view.
+fn isometric_camera() -> World {
+    let mut world = World::new();
+    world.insert_resource(Orientation::Isometric);
+    world.insert_resource(CameraState::new());
+    world.insert_resource(CameraController::default());
+    world
+}
+
+fn base_rig(world: &mut World) -> &mut CameraRig {
+    &mut world.resource_mut::<CameraController>().rig
+}
+
+/// The winner's lead this frame: its led point less its anchor.
+fn led_by(world: &World) -> Vec2 {
+    let frame = world.resource::<CameraController>().frame();
+    frame.lead.unwrap() - frame.anchor.unwrap()
+}
+
+fn assert_near(actual: Vec2, expected: Vec2, within: f32) {
+    assert!(
+        (actual - expected).length() <= within,
+        "expected {expected}, got {actual}"
+    );
+}
+
+#[test]
+fn a_follow_frames_its_targets_drawn_point_through_the_view() {
+    let mut world = isometric_camera();
+    let target = world.spawn_with((Transform::from_position(Vec2::new(1000.0, 500.0)),));
+    *base_rig(&mut world) = CameraRig::follow(FollowRig::of(target));
+    let camera = update(&mut world, WINDOW, DT).unwrap();
+    // Ground (1000, 500) draws at (500, 750): the view centres that.
+    assert_eq!(camera.position, Vec2::new(500.0 - 400.0, 750.0 - 300.0));
+    let frame = world.resource::<CameraController>().frame();
+    assert_eq!(frame.anchor, Some(Vec2::new(500.0, 750.0)));
+    // An offset is in view units.
+    *base_rig(&mut world) =
+        CameraRig::follow(FollowRig::of(target).with_offset(Vec2::new(40.0, -20.0)));
+    let camera = update(&mut world, WINDOW, DT).unwrap();
+    assert_eq!(camera.position, Vec2::new(140.0, 430.0));
+    // Orthogonal, as today: the ground point itself.
+    world.remove_resource::<Orientation>();
+    *base_rig(&mut world) = CameraRig::follow(FollowRig::of(target));
+    let camera = update(&mut world, WINDOW, DT).unwrap();
+    assert_eq!(camera.position, Vec2::new(600.0, 200.0));
+}
+
+#[test]
+fn a_velocity_lead_runs_along_the_drawn_velocity_through_the_view() {
+    let mut world = isometric_camera();
+    let start = Vec2::new(640.0, 360.0);
+    let runner = world.spawn_with((
+        Transform::from_position(start),
+        Velocity(Vec2::new(400.0, 0.0)),
+    ));
+    let ahead = RigLead::velocity(1000.0, 0.25).with_smoothing(1.0);
+    *base_rig(&mut world) = CameraRig::follow(FollowRig::of(runner).with_lead(ahead));
+    update(&mut world, WINDOW, DT);
+    // Ground (400, 0) a second draws as (400, 200): a quarter second of it.
+    let anchor = Orientation::Isometric.to_view(start);
+    let frame = world.resource::<CameraController>().frame();
+    assert_eq!(frame.anchor, Some(anchor));
+    assert_near(led_by(&world), Vec2::new(100.0, 50.0), 1e-4);
+    // Without a Velocity, the drawn point's change, already in the view:
+    // ground (0, 6) a frame draws as (−6, 3), (−360, 180) a second.
+    world.remove_component::<Velocity>(runner);
+    for _ in 0..3 {
+        world.get_mut::<Transform>(runner).unwrap().position.y += 6.0;
+        update(&mut world, WINDOW, DT);
+    }
+    assert_near(led_by(&world), Vec2::new(-90.0, 45.0), 1e-2);
+}
+
+#[test]
+fn a_point_lead_holds_across_a_change_of_orientation_through_the_view() {
+    // A lead from the point's change, with no Velocity: the point stands
+    // still while the World turns isometric, so the lead stays at rest.
+    let mut world = isometric_camera();
+    world.insert_resource(Orientation::Orthogonal);
+    let still = world.spawn_with((Transform::from_position(Vec2::new(500.0, 500.0)),));
+    let ahead = RigLead::velocity(1000.0, 0.25).with_smoothing(1.0);
+    *base_rig(&mut world) = CameraRig::follow(FollowRig::of(still).with_lead(ahead));
+    update(&mut world, WINDOW, DT);
+    world.insert_resource(Orientation::Isometric);
+    update(&mut world, WINDOW, DT);
+    assert_near(led_by(&world), Vec2::ZERO, 1e-4);
+    // Moving on, its change converts: ground (0, 6) a frame draws as
+    // (−6, 3), a quarter second of (−360, 180) a second.
+    world.get_mut::<Transform>(still).unwrap().position.y += 6.0;
+    update(&mut world, WINDOW, DT);
+    assert_near(led_by(&world), Vec2::new(-90.0, 45.0), 1e-2);
+}
+
+#[test]
+fn an_aim_lead_runs_along_the_drawn_aim_renormalised_through_the_view() {
+    let mut world = isometric_camera();
+    let gunner = world.spawn_with((Transform::from_position(Vec2::new(200.0, 100.0)),));
+    *base_rig(&mut world) =
+        CameraRig::follow(FollowRig::of(gunner).with_lead(RigLead::aim(96.0).with_smoothing(1.0)));
+    world.insert_resource(CameraAim(|_, _| Some(Vec2::X)));
+    update(&mut world, WINDOW, DT);
+    // Ground +x draws along (1, 0.5): 96 view units that way.
+    let along = Vec2::new(1.0, 0.5).normalize();
+    assert_near(led_by(&world), along * 96.0, 1e-4);
+}
+
+#[test]
+fn the_frames_boxes_land_on_their_view_rects_through_the_view() {
+    use crate::debug_draw::DebugShape;
+    let mut world = isometric_camera();
+    world.insert_resource(DebugDraw::new());
+    let runner = world.spawn_with((Transform::from_position(Vec2::new(900.0, 300.0)),));
+    let bounds = CameraBounds::new(Vec2::new(-1000.0, -800.0), Vec2::new(3000.0, 2000.0));
+    *base_rig(&mut world) =
+        CameraRig::follow(FollowRig::of(runner).with_dead_zone(Vec2::new(200.0, 100.0)))
+            .with_bounds(bounds);
+    world.resource_mut::<CameraController>().draw_shapes = true;
+    update(&mut world, WINDOW, DT);
+    let frame = world.resource::<CameraController>().frame();
+    let zone = frame.dead_zone.unwrap();
+    let anchor = frame.anchor.unwrap();
+    // Lines alone, which the debug drain draws between their ends' view
+    // points: there they are the boxes' edges and the anchor's cross.
+    let iso = Orientation::Isometric;
+    let drawn: Vec<(Vec2, Vec2)> = world
+        .resource::<DebugDraw>()
+        .commands()
+        .iter()
+        .map(|command| match command.shape {
+            DebugShape::Line { a, b } => (iso.to_view(a), iso.to_view(b)),
+            other => panic!("{other:?} under the view"),
+        })
+        .collect();
+    let edges = |min: Vec2, max: Vec2| {
+        let corners = [min, Vec2::new(max.x, min.y), max, Vec2::new(min.x, max.y)];
+        (0..4).map(move |i| (corners[i], corners[(i + 1) % 4]))
+    };
+    let cross = [
+        (
+            anchor - Vec2::new(CROSS, 0.0),
+            anchor + Vec2::new(CROSS, 0.0),
+        ),
+        (
+            anchor - Vec2::new(0.0, CROSS),
+            anchor + Vec2::new(0.0, CROSS),
+        ),
+    ];
+    let expected: Vec<(Vec2, Vec2)> = edges(zone.min, zone.max)
+        .chain(edges(bounds.min, bounds.max))
+        .chain(cross)
+        .collect();
+    assert_eq!(drawn.len(), expected.len());
+    for ((a, b), (from, to)) in drawn.iter().zip(&expected) {
+        assert_near(*a, *from, 1e-3);
+        assert_near(*b, *to, 1e-3);
+    }
+    // The zone stands on this frame's view, centred.
+    let camera = *world.resource::<CameraState>();
+    assert_near(
+        zone.min,
+        camera.position + (WINDOW - Vec2::new(200.0, 100.0)) * 0.5,
+        1e-3,
+    );
+}

@@ -4,7 +4,7 @@
 
 use glam::Vec2;
 use tungsten_core::ui::UiTree;
-use tungsten_core::{CameraState, ScaleFactor, Time, World};
+use tungsten_core::{CameraState, Orientation, ScaleFactor, Time, World};
 
 use crate::WindowSize;
 
@@ -36,16 +36,23 @@ pub fn camera_update_system(world: &mut World) {
 /// (redo 7.17): each root's top-left at its point's screen position, in UI
 /// units, plus its offset, inside the viewport. Part of the camera update
 /// rather than a system of its own, so it runs after every camera move and
-/// adds no system to the frame.
+/// adds no system to the frame. Under the isometric view a root's point is
+/// a ground point, drawn at [`Orientation::screen_at`] (redo 8.12).
 fn place_world_anchors(world: &mut World, camera: CameraState) {
     let scale = world
         .get_resource::<ScaleFactor>()
         .map_or(1.0, ScaleFactor::get);
+    let iso = Orientation::of(world).is_isometric();
     let Some(tree) = world.get_resource_mut::<UiTree>() else {
         return;
     };
     tree.place_world_anchors(|point| {
-        let at = camera.world_to_screen(point) / scale;
+        let screen = if iso {
+            Orientation::Isometric.screen_at(&camera, point)
+        } else {
+            camera.world_to_screen(point)
+        };
+        let at = screen / scale;
         at.is_finite().then_some(at)
     });
 }

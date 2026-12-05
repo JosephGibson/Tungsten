@@ -992,3 +992,115 @@ fn a_frame_without_the_new_fields_allocates_nothing_new() {
     }));
     assert_eq!(plain, still, "plain {plain} B, with an attractor {still} B");
 }
+
+// Redo 8.12: particles through the isometric view. A config's gravity and
+// launch velocity are screen vectors; positions and velocities stay on the
+// ground.
+
+#[test]
+fn a_spark_falls_straight_down_the_screen_through_the_view() {
+    use tungsten_core::Orientation;
+    let iso = Orientation::Isometric;
+    let mut world = world_with_resources();
+    world.insert_resource(iso);
+    let mut cfg = base_cfg(burst(1), 10);
+    cfg.lifetime = Range::single(2.0);
+    cfg.initial_velocity = InitialVelocity::Vector {
+        direction: [0.0, 1.0],
+        speed: Range::single(40.0),
+    };
+    cfg.gravity = [0.0, 300.0];
+    let id = register_config(&mut world, cfg, "falling");
+    spawn_emitter(&mut world, id);
+    tick(&mut world, 0.0);
+    // Launched down the screen: ground (40, 40), drawn as (0, 40).
+    let (spark, _, _) = particles(&world)[0].clone();
+    assert_eq!(spark.velocity, Vec2::new(40.0, 40.0));
+    assert_eq!(iso.to_view(spark.velocity), Vec2::new(0.0, 40.0));
+    let mut last = 0.0;
+    for _ in 0..30 {
+        tick(&mut world, 1.0 / 60.0);
+        let (spark, at, _) = particles(&world)[0].clone();
+        // From the emitter at the origin, straight down the screen and
+        // faster each frame: gravity's ground vector is (300, 300).
+        let drawn = iso.to_view(at.position);
+        assert_eq!(drawn.x, 0.0, "straight down: {drawn}");
+        assert!(drawn.y > last, "falling: {drawn}");
+        last = drawn.y;
+        let velocity = iso.to_view(spark.velocity);
+        assert_eq!(velocity.x, 0.0);
+        assert!(velocity.y > 40.0);
+    }
+    // Half a second of 300 px/s² on 40 px/s: 40 × 0.5 + 300 × 0.5² / 2 down
+    // the screen, give or take a step's integration.
+    assert!((last - 57.5).abs() < 3.0, "{last}");
+    let (spark, _, _) = particles(&world)[0].clone();
+    assert!((iso.to_view(spark.velocity).y - 190.0).abs() < 1e-2);
+}
+
+#[test]
+fn a_stretched_spark_lies_along_its_drawn_velocity_through_the_view() {
+    use tungsten_core::AssetRegistry;
+    use tungsten_core::Orientation;
+    use tungsten_core::assets::{FilterMode, TextureHandle, UvRect};
+    let mut world = world_with_resources();
+    world.insert_resource(Orientation::Isometric);
+    let mut sprites = AssetRegistry::new();
+    sprites.register_sprite(
+        "spark".into(),
+        FilterMode::Nearest,
+        10,
+        4,
+        PathBuf::from("spark.png"),
+        TextureHandle(0),
+        UvRect::FULL,
+        None,
+        None,
+        None,
+    );
+    world.insert_resource(sprites);
+    let mut cfg = base_cfg(burst(1), 10);
+    cfg.stretch = 0.1;
+    cfg.initial_velocity = InitialVelocity::Vector {
+        direction: [1.0, 0.0],
+        speed: Range::single(100.0),
+    };
+    let id = register_config(&mut world, cfg, "streak");
+    spawn_emitter(&mut world, id);
+    tick(&mut world, 0.0);
+    for _ in 0..2 {
+        // At its spawn and after a tick: along the screen's +x, its ground
+        // velocity (50, -50), 100 px/s long on the screen.
+        let (spark, t, _) = particles(&world)[0].clone();
+        assert_eq!(spark.velocity, Vec2::new(50.0, -50.0));
+        assert!(t.rotation.abs() < 1e-6, "along the screen: {}", t.rotation);
+        assert!((t.scale.x - 2.0).abs() < 1e-4, "{:?}", t.scale);
+        tick(&mut world, 1.0 / 60.0);
+    }
+}
+
+#[test]
+fn a_mesh_particles_instance_draws_at_its_view_point_through_the_view() {
+    use tungsten_core::Orientation;
+    let mut world = World::new();
+    let mesh = ParticleMeshAssetId::new(0);
+    let transform = Transform {
+        position: Vec2::new(40.0, 20.0),
+        rotation: 0.25,
+        scale: Vec2::new(2.0, 3.0),
+    };
+    spawn_mesh_entity(&mut world, mesh, transform, [1, 2, 3, 4], true);
+    // The plain view draws the ground point.
+    assert_eq!(
+        extract_mesh_particles(&world)[0].instances[0].position,
+        [40.0, 20.0]
+    );
+    world.insert_resource(Orientation::Isometric);
+    let batches = extract_mesh_particles(&world);
+    let instance = batches[0].instances[0];
+    // Ground (40, 20) draws at (20, 30); the rest as it was.
+    assert_eq!(instance.position, [20.0, 30.0]);
+    assert_eq!(instance.scale, [2.0, 3.0]);
+    assert_eq!(instance.rotation, 0.25);
+    assert_eq!(instance.color, [1, 2, 3, 4]);
+}

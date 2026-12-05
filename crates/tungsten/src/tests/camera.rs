@@ -839,3 +839,28 @@ fn a_world_anchored_root_stays_in_the_view() {
     frame(&mut world, 0.016);
     assert_eq!(translation(&world, root), Some(Vec2::ZERO));
 }
+
+#[test]
+fn a_world_anchored_root_follows_its_ground_points_drawn_point_through_the_view() {
+    let (mut world, root) = anchored(Vec2::new(300.0, 200.0), Vec2::new(5.0, -10.0));
+    world.insert_resource(tungsten_core::Orientation::Isometric);
+    frame(&mut world, 0.016);
+    // Ground (300, 200) draws at view (100, 250), on the screen of a camera
+    // at the origin; the offset in UI units after it.
+    assert_eq!(translation(&world, root), Some(Vec2::new(105.0, 240.0)));
+    *base(&mut world) = CameraRig::fixed(FixedRig::Corner(Vec2::new(-100.0, 50.0)));
+    frame(&mut world, 0.016);
+    assert_eq!(
+        translation(&world, root),
+        Some(Vec2::new(205.0, 190.0)),
+        "it follows the view"
+    );
+    // At a UI scale of 2 the screen point halves into UI units, the offset
+    // does not.
+    world.insert_resource(tungsten_core::ScaleFactor::default());
+    world
+        .resource_mut::<tungsten_core::ScaleFactor>()
+        .set_ui_scale(2.0);
+    frame(&mut world, 0.016);
+    assert_eq!(translation(&world, root), Some(Vec2::new(105.0, 90.0)));
+}

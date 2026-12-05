@@ -10,9 +10,16 @@
 //! no albedo, no ambient, no 16-light cap and no view, so a fixed-step read
 //! never follows the camera. A test reads the shader's light lines and fails
 //! when they change.
+//!
+//! Under the isometric view (redo 8.12, `D-333`) it keeps the ground's
+//! math: the shader's reach and beam, measured on the view offset with its
+//! y doubled, equal the ground's, and a cone's turned facing, a view angle,
+//! names the ground heading drawn there ([`Orientation::ground_angle`]),
+//! which [`light_at`] turns it to.
 
 use glam::{Vec2, Vec3};
 
+use crate::camera::Orientation;
 use crate::components::{Light, LightKind, Transform};
 use crate::ecs::World;
 
@@ -129,6 +136,12 @@ fn smoothstep(low: f32, high: f32, x: f32) -> f32 {
 /// `Transform`'s rotation. No ambient (a game adds [`AmbientLight`]
 /// itself), no cap and no view.
 ///
+/// Under the isometric view ([`Orientation`]) `point` and the positions are
+/// ground points, as always, and each cone's turned facing, a screen turn,
+/// is turned on to the ground heading drawn at it
+/// ([`Orientation::ground_angle`]), to the nearest step, so the beam lights
+/// what the drawn beam lights.
+///
 /// ```
 /// use glam::{Vec2, Vec3};
 /// use tungsten_core::{Light, Transform, World, lighting::light_at};
@@ -139,12 +152,31 @@ fn smoothstep(low: f32, high: f32, x: f32) -> f32 {
 /// ```
 #[must_use]
 pub fn light_at(world: &World, point: Vec2) -> Vec3 {
+    if Orientation::of(world).is_isometric() {
+        return world
+            .query::<(&Transform, &Light)>()
+            .map(|(transform, light)| {
+                let light = on_the_ground(light.turned(transform.rotation));
+                light_from(&light, transform.position, point)
+            })
+            .fold(Vec3::ZERO, |sum, rgb| sum + rgb);
+    }
     world
         .query::<(&Transform, &Light)>()
         .map(|(transform, light)| {
             light_from(&light.turned(transform.rotation), transform.position, point)
         })
         .fold(Vec3::ZERO, |sum, rgb| sum + rgb)
+}
+
+/// A turned `light` under the isometric view: a cone's facing, a view
+/// angle, turned on to the ground heading drawn at it
+/// ([`Orientation::ground_angle`]); the other kinds as they are.
+fn on_the_ground(light: Light) -> Light {
+    match light.kind.cone_angles() {
+        Some((facing, _)) => light.turned(Orientation::Isometric.ground_angle(facing) - facing),
+        None => light,
+    }
 }
 
 /// The Rec. 709 luma of a light's colour: `0.2126 r + 0.7152 g + 0.0722 b`.

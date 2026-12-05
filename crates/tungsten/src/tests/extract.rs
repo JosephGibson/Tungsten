@@ -932,3 +932,26 @@ fn isometric_a_standing_layer_draws_diagonal_by_diagonal_from_the_back() {
     assert_eq!(feet.len(), 25);
     assert!(feet.windows(2).all(|pair| pair[0] < pair[1]), "{feet:?}");
 }
+
+#[test]
+fn a_world_labels_point_is_its_anchors_drawn_point_through_the_view() {
+    let mut harness = label_harness();
+    let world = harness.world_mut();
+    world.insert_resource(Orientation::Isometric);
+    world.resource_mut::<CameraController>().rig =
+        CameraRig::fixed(FixedRig::Corner(Vec2::new(100.0, 50.0))).with_zoom(2.0);
+    let label = WorldLabel::new("12", Vec2::new(200.0, 100.0), "sans", 14.0)
+        .with_offset(Vec2::new(4.0, -10.0));
+    push_label(&mut harness, label.clone());
+    harness.step(1);
+    // Ground (200, 100) draws at view (100, 150): (100 - 100) * 2 + 4,
+    // (150 - 50) * 2 - 10, the camera's screen point plus the offset.
+    let runs = drawn_labels(&harness);
+    assert_eq!(runs.len(), 1);
+    assert_eq!(runs[0].position, [4.0, 190.0]);
+    let camera = *harness.world().resource::<CameraState>();
+    let expected = Orientation::Isometric.screen_at(&camera, label.anchor) + label.offset;
+    assert_eq!(runs[0].position, expected.to_array());
+    // The plain view would draw it at (204, 90).
+    assert_ne!(runs[0].position, [204.0, 90.0]);
+}

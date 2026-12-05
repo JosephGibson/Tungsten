@@ -148,10 +148,15 @@ fn the_query_follows_the_lit_shaders_light_lines() {
         // Directional: a flat normal's share of (cos, sin, 1).
         "let l_dir = normalize(vec3<f32>(l.position_radius.xy, 1.0));",
         "rgb = rgb + albedo.rgb * l.color_intensity.rgb * n_dot_l;",
-        // Point: the clamped radius, the height at r / 2, the attenuation.
+        // Point: the clamped radius, the height at r / 2, the attenuation,
+        // on the offset with its y scaled by the ground ratio: the offset
+        // itself at 1, and under the isometric view the ground's distance
+        // times √2, as the radius packs (redo 8.12).
         "let radius = max(l.position_radius.z, 0.0001);",
-        "let to_light_3d = vec3<f32>(to_light_xy, radius * 0.5);",
-        "let dist_xy = length(to_light_xy);",
+        "let reach_xy = to_light_xy * vec2<f32>(1.0, lighting.ambient.w);",
+        "let light_xy = select(to_light_xy, to_light_xy * (dist_xy / max(length(to_light_xy), 1e-6)), lighting.ambient.w != 1.0);",
+        "let to_light_3d = vec3<f32>(light_xy, radius * 0.5);",
+        "let dist_xy = length(reach_xy);",
         "let attenuation = clamp(1.0 - dist_xy / radius, 0.0, 1.0);",
         // A fragment out of the light's reach skips its term: the one this
         // attenuation of 0 multiplied, which `light_from` reads as zero.
@@ -159,7 +164,7 @@ fn the_query_follows_the_lit_shaders_light_lines() {
         "let l_dir = normalize(to_light_3d);",
         "let n_dot_l = max(0.0, dot(n, l_dir));",
         // A cone: the point term times its beam, 1 for a point light.
-        "let beam = cone_beam(l, to_light_xy, dist_xy);",
+        "let beam = cone_beam(l, reach_xy, dist_xy);",
         "if (l.color_intensity.w != 2.0 || dist_xy < 0.0001) {",
         "let code = u32(l.position_radius.w);",
         "let facing = f32(code >> 8u) * (6.2831855 / 65536.0);",
@@ -330,4 +335,56 @@ fn a_cone_turns_with_its_entity() {
     world.spawn_with((transform, cone));
     assert!(light_at(&world, Vec2::new(10.0, 40.0)).x > 0.0);
     assert_eq!(light_at(&world, Vec2::new(40.0, 10.0)), Vec3::ZERO);
+}
+
+#[test]
+fn light_at_turns_a_cone_to_its_ground_facing_through_the_view() {
+    use crate::camera::Orientation;
+    // A cone 60° wide on a holder turned a quarter turn: a screen turn down
+    // the screen.
+    let holder = |world: &mut World| {
+        let mut transform = Transform::from_position(Vec2::new(10.0, 10.0));
+        transform.rotation = FRAC_PI_2;
+        let cone = Light::cone(Vec3::ONE, 100.0, 0.0, 60_f32.to_radians());
+        world.spawn_with((transform, cone));
+    };
+    let at = |degrees: f32| Vec2::new(10.0, 10.0) + at_degrees(40.0, degrees);
+    // The plain view's, as today: it lights ground +y and not 45° off it.
+    let mut plain = World::new();
+    holder(&mut plain);
+    assert!(light_at(&plain, at(90.0)).x > 0.0);
+    for degrees in [45.0, 135.0, 0.0] {
+        assert_eq!(light_at(&plain, at(degrees)), Vec3::ZERO, "{degrees}°");
+    }
+    // Under the view, down the screen is ground (1, 1), 45°: lit, its
+    // whole point term at the beam's centre; ground +y, 45° off it, dark.
+    let mut iso = World::new();
+    iso.insert_resource(Orientation::Isometric);
+    holder(&mut iso);
+    assert_near(
+        light_at(&iso, at(45.0)),
+        light_at(&plain, at(90.0)),
+        "the beam's centre",
+    );
+    for degrees in [90.0, 0.0, -45.0, 225.0] {
+        assert_eq!(light_at(&iso, at(degrees)), Vec3::ZERO, "{degrees}°");
+    }
+    // An unturned cone faces the screen's east, ground (1, −1): −45°.
+    let mut east = World::new();
+    east.insert_resource(Orientation::Isometric);
+    east.spawn_with((
+        Transform::from_position(Vec2::new(10.0, 10.0)),
+        Light::cone(Vec3::ONE, 100.0, 0.0, 60_f32.to_radians()),
+    ));
+    assert!(light_at(&east, at(-45.0)).x > 0.0);
+    assert_eq!(light_at(&east, at(0.0)), Vec3::ZERO);
+    // A point light reads the same in both views.
+    let mut lamp_plain = World::new();
+    lamp(&mut lamp_plain, Vec2::ZERO, Light::point(Vec3::ONE, 80.0));
+    let mut lamp_iso = World::new();
+    lamp_iso.insert_resource(Orientation::Isometric);
+    lamp(&mut lamp_iso, Vec2::ZERO, Light::point(Vec3::ONE, 80.0));
+    for point in [Vec2::new(30.0, 0.0), Vec2::new(-20.0, 25.0)] {
+        assert_eq!(light_at(&lamp_iso, point), light_at(&lamp_plain, point));
+    }
 }

@@ -7,7 +7,7 @@
 //! | --- | --- | --- |
 //! | 0     | 512   | `lights[16]` (16 × 32 bytes) |
 //! | 512   | 16    | `count_pad: vec4<u32>`: the lights in `lights`, the screen tiles a row, the words a tile, the lights packed in all |
-//! | 528   | 16    | `ambient: vec4<f32>` (`(rgb, 1.0)`) |
+//! | 528   | 16    | `ambient: vec4<f32>` (`(rgb, ground ratio)`: the ratio 1.0, or 2.0 under the isometric view) |
 //!
 //! `render.light_cap` packs more than 16 (`D-310`): the lights past the
 //! block ride a storage buffer beside it, in packed order, and a compute
@@ -31,14 +31,24 @@
 //! `f32`; `color_intensity.w = 2`. Every light whose `w` is not 1 is a
 //! point by its radius to the vertex stage's skip and the tiles, which
 //! bounds a cone's beam too; the lit shader's `cone_beam` reads the rest.
+//!
+//! Under the isometric view (redo 8.12, `D-333`) the light extract converts
+//! each light with [`view_light`] before it culls, and packs a ground ratio
+//! of 2 ([`FrameLights::pack`]). The lit shader measures a point light's
+//! reach and beam on the view offset with its y scaled by the ratio: in the
+//! view with its y doubled the ground is turned by π/4 and scaled by √2, as
+//! the radius and the facing pack, so both equal the ground's. Its n·l
+//! reads the offset's screen direction at that length. The culls stay
+//! circles of the packed radius, which hold the reach's ellipse.
 
 use std::cmp::Ordering;
+use std::f32::consts::SQRT_2;
 
 use crate::counters::{self, Counts};
 use bytemuck::{Pod, Zeroable};
 use glam::{Vec2, Vec3};
 use tungsten_core::lighting::{MAX_LIGHT_CAP, MIN_LIGHT_RADIUS};
-use tungsten_core::{LIGHT_CAP, Light, LightKind};
+use tungsten_core::{LIGHT_CAP, Light, LightKind, Orientation};
 
 /// Mirrors `tungsten_core::LIGHT_CAP` for render-side static asserts.
 pub const LIT_LIGHT_CAP: usize = LIGHT_CAP;
@@ -115,11 +125,17 @@ pub struct FrameLights {
 }
 
 impl FrameLights {
-    /// Packs `lights` (already sorted and capped) and `ambient`.
+    /// Packs `lights` (already sorted and capped) and `ambient`, with
+    /// `ground_ratio` in the block's `ambient.w`: 1 in the plain view, 2
+    /// under the isometric view (redo 8.12), whose lights [`view_light`]
+    /// converts. The lit shader scales a point light's view offset's y by
+    /// it before it measures the light's reach and beam.
     #[must_use]
-    pub fn pack(lights: &[GpuLight], ambient: Vec3) -> Self {
+    pub fn pack(lights: &[GpuLight], ambient: Vec3, ground_ratio: f32) -> Self {
+        let mut ubo = pack_lights(lights, ambient);
+        ubo.ambient[3] = ground_ratio;
         Self {
-            ubo: pack_lights(lights, ambient),
+            ubo,
             more: lights.get(LIT_LIGHT_CAP..).unwrap_or_default().to_vec(),
         }
     }
@@ -172,6 +188,33 @@ pub fn pack_one_light(position: Vec2, light: &Light) -> GpuLight {
             ],
         },
     }
+}
+
+/// `light` at ground point `position` as the isometric view packs it (redo
+/// 8.12, `D-333`): at its view point ([`Orientation::to_view`]), a point's
+/// or a cone's radius × √2, its reach ellipse's horizontal semi-axis, and a
+/// cone's facing θ, already [`turned`](Light::turned) by its holder's
+/// rotation (a screen turn), rewritten to `atan2(2 sin θ, cos θ)`, the
+/// angle of that screen direction with its y doubled. That is the ground
+/// heading drawn at θ ([`Orientation::ground_angle`]) plus π/4, so the beam
+/// lights that heading, its spread a ground width. A directional light is
+/// unchanged: its angle is a screen direction, as a normal map's axes are.
+///
+/// The facing turns by [`Light::turned`], to the nearest of its 65,536
+/// steps. The block carries a ground ratio of 2 for these
+/// ([`FrameLights::pack`]).
+#[must_use]
+pub fn view_light(position: Vec2, light: &Light) -> (Vec2, Light) {
+    let mut light = *light;
+    match &mut light.kind {
+        LightKind::Point { radius } | LightKind::Cone { radius, .. } => *radius *= SQRT_2,
+        LightKind::Directional { .. } => {}
+    }
+    if let Some((facing, _)) = light.kind.cone_angles() {
+        let doubled = (2.0 * facing.sin()).atan2(facing.cos());
+        light = light.turned(doubled - facing);
+    }
+    (Orientation::Isometric.to_view(position), light)
 }
 
 /// Squared distance from `p` to the AABB rectangle `(min, max)` (0 inside).
