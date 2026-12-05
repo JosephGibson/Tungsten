@@ -5175,6 +5175,7 @@ Context steering suits 2D, composes patterns as data and stays exact on the work
 - 1.0 moves later by the step.
 
 ## D-324 — Workflow health (8.15, H3): smaller session contexts, a faster edit-and-test loop and fresh-context checks, each change measured against a transcript baseline
+**Amended by D-334:** the order only; 8.16, tooling for generated content, runs after 8.3 and before 8.10; the rest stands.
 **Date:** 2026-11-30
 **Decision:** Phase 8 gains a step, numbered after 8.14 so the cited numbers hold, run next: after 8.2's first plan and before its second, as one large plan with one critique round at xhigh, within 8 % of the weekly meter. It is the redo's H3 (§4), on how sessions run, not on engine code:
 - **Baseline first.** From the transcripts, its scripts kept under `perf-runs/`: the first turn's context, the weighted token mix and the share spent on turns past 300k of context, output per plan and run session, H1's bookkeeping share; `just check`'s wall time and an edit-to-test loop's; `/usage`'s attribution and `/context`'s breakdown.
@@ -5392,3 +5393,26 @@ The levers are settings and habits the current Claude Code documents (the redo's
 - The benchmark's `iso` row (128 × 128 cells, a quarter standing, among 1,000 depth-sorted actors on one atlas page, drawn in two batches a frame by the merge where its guard allows four; readings functional only, `D-226`), recipes in `arpg` and `sim`, and the fixtures' `crypt` sketch: click-to-move on 8.2's navigation, a wall cut and a pillar faded, a light and a pack on 8.7's lash, on the `iso` family's art, placeholders until its asset session.
 - Not landed: a check refusing standing art wider than a cell; the merge in orthogonal frames, for 8.11 or 9.2; click-to-move as a kit item; the inspector's picking under the view; exact stay-in-view, wrap and despawn under the view; a smooth fade; a shadow under a lifted sprite; 8.13's floors, stairs, roofs, cutaways and the sim's scale scene drawn isometric; 8.3's Tiled isometric import, the level editor's picking and eight-facing Aseprite sheets; and §5.12's waits: 3D models, staggered and hexagonal maps, height in physics, cached chunks and light stopped by walls.
 - 8.12 closes with this plan; 8.13 is next.
+
+## D-334 — Tooling for generated content (8.16): family files, per-family generation, a toolkit a game carries, one review command, checks and a fresh-context look before the owner's round, measured on a transcript baseline
+**Date:** 2026-12-05
+**Decision:** Phase 8 gains a step, numbered after 8.15 so the cited numbers hold, run after 8.3 and before 8.10 as two large plans, each written when the one before it closes, each with one critique round at xhigh and within the share of the weekly meter it states. It makes the redo's §6 loop, which each asset session rebuilds by hand, into tools that 01, the fixtures and a `tungsten new` game share (the redo's 8.16 row and §5.14):
+- **The loop.** A family file holding a brief's contract, to which 8.3's check holds the files (S-8), from which placeholders come, and which generation and review read; per-family generation in `tungsten` (S-11, moved from 8.3), each family's builder a command its file names, changed families run in parallel, changed files only, under `D-223`'s locks; one review command, its page with a notes table a round, in place of each review folder's own scripts.
+- **The quality.** A generation toolkit a game carries, on Python's standard library as the template's `synth.py` is, the fixtures' 3-D trace in it; the fixtures' generator moved onto it and 01's importing it, every pixel and sample unchanged; checks before the owner's round, each from a recorded note or trap; a fresh-context look at each sheet against its brief and a rubric of the owner's recorded verdicts, kept as an engine doc the template's index reaches (`D-312`); a brief's families drawn by subagents in parallel only where the retake's numbers keep it.
+- **Measured.** A transcript baseline first, retaken on 8.4's first asset session: time and output to the first review page, review scripts written by hand, the first round's notes. Done when a family in a `tungsten new` copy goes from brief to lock on the shipped tools alone.
+
+Out: image models or other services called from the tools (an image made elsewhere enters through 8.3's `asset add`); a runtime dependency; build-time asset preprocessing (`DESIGN.md`'s non-commitments: the tools write the game's own files, which load as they do now); 3D models as assets; an owner-side editing tool; the tiers (`D-237`: the tooling at xhigh, the asset session that proves it at max).
+
+**Why:** The owner's request of 2026-12-05 (the redo's §2): better tooling for AI-generated assets, as a wider 8.3 or a step of its own, for both generation speed and the quality of the end results. Every asset in the tree is generator output an asset session writes (§6), and the survey that day found:
+- the isometric family's session, the one asset session on today's tools whose transcript is kept, ran 1.3 active hours, 176 model calls and 317k output tokens; its tools ran 8 minutes, so about 88 % was the model's own time, and 19 % of the files it wrote were review scripts;
+- the 12 review folders since 2026-10-23 hold 131 hand-written scripts, 4 to 24 a folder, and the three since `tungsten render` (`D-225`) still 4 or 5 each;
+- 01's generator is 14 Python files of 21,905 lines on its own primitives and Pillow; the fixtures' (1,642 lines, standard library only) rebuilt a PNG encoder, noise, ramps, normal encoding and the tracer that drew 8.12's walker, accepted in round 1; only the template's `synth.py` is shared;
+- of the 14 art reviews whose rounds are recorded, 5 were accepted on the first draw (median 2.5 draws, at most 6), and the misses recur (pieces that read as something else, anatomy off a skeleton, floating props, overlays too strong in linear light), each found by the owner rather than before the round.
+
+So a session's speed is in what it writes and redoes, not in its tools' running time, and its quality in catching the recorded misses before the owner does. A step of its own rather than a wider 8.3: 8.3 imports drawn files, and this step's measures, a session's time, output and rounds, are its own. It runs after 8.3, whose contract and derived maps it stands on, and before 8.4 and 8.5, whose asset sessions run on it.
+
+**Consequences:**
+- Amends `D-324` as its marker line says.
+- The redo's order from here: 8.13; 8.3; 8.16; then 8.10, 8.11, 8.4, 8.5 and 8.6.
+- 8.3 keeps hand-made import and the asset contract both paths share; S-11 leaves its row for 8.16's. The redo's Q4 gains its page.
+- 1.0 moves later by the step.
