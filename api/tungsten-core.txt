@@ -2070,6 +2070,7 @@ impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::assets::room::ti
 impl core::panic::unwind_safe::UnwindSafe for tungsten_core::assets::room::tileset::Tileset
 #[non_exhaustive] pub struct tungsten_core::assets::room::tileset::TilesetTile
 pub tungsten_core::assets::room::tileset::TilesetTile::broken: core::option::Option<alloc::string::String>
+pub tungsten_core::assets::room::tileset::TilesetTile::cut: core::option::Option<alloc::string::String>
 pub tungsten_core::assets::room::tileset::TilesetTile::health: core::option::Option<f32>
 pub tungsten_core::assets::room::tileset::TilesetTile::mask: core::option::Option<u8>
 pub tungsten_core::assets::room::tileset::TilesetTile::material: core::option::Option<alloc::string::String>
@@ -3170,6 +3171,7 @@ impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::assets::room::ti
 impl core::panic::unwind_safe::UnwindSafe for tungsten_core::assets::room::tileset::Tileset
 #[non_exhaustive] pub struct tungsten_core::assets::room::TilesetTile
 pub tungsten_core::assets::room::TilesetTile::broken: core::option::Option<alloc::string::String>
+pub tungsten_core::assets::room::TilesetTile::cut: core::option::Option<alloc::string::String>
 pub tungsten_core::assets::room::TilesetTile::health: core::option::Option<f32>
 pub tungsten_core::assets::room::TilesetTile::mask: core::option::Option<u8>
 pub tungsten_core::assets::room::TilesetTile::material: core::option::Option<alloc::string::String>
@@ -3784,6 +3786,7 @@ impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::assets::tilemap:
 impl core::panic::unwind_safe::UnwindSafe for tungsten_core::assets::tilemap::Slope
 #[non_exhaustive] pub struct tungsten_core::assets::tilemap::TileProps
 pub tungsten_core::assets::tilemap::TileProps::broken: tungsten_core::assets::tilemap::TileIndex
+pub tungsten_core::assets::tilemap::TileProps::cut: tungsten_core::assets::tilemap::TileIndex
 pub tungsten_core::assets::tilemap::TileProps::health: core::option::Option<f32>
 pub tungsten_core::assets::tilemap::TileProps::mask: core::option::Option<u8>
 pub tungsten_core::assets::tilemap::TileProps::material: core::option::Option<alloc::string::String>
@@ -6696,6 +6699,7 @@ impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::assets::registry
 impl core::panic::unwind_safe::UnwindSafe for tungsten_core::assets::registry::TextureHandle
 #[non_exhaustive] pub struct tungsten_core::assets::TileProps
 pub tungsten_core::assets::TileProps::broken: tungsten_core::assets::tilemap::TileIndex
+pub tungsten_core::assets::TileProps::cut: tungsten_core::assets::tilemap::TileIndex
 pub tungsten_core::assets::TileProps::health: core::option::Option<f32>
 pub tungsten_core::assets::TileProps::mask: core::option::Option<u8>
 pub tungsten_core::assets::TileProps::material: core::option::Option<alloc::string::String>
@@ -6895,6 +6899,7 @@ impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::assets::manifest
 impl core::panic::unwind_safe::UnwindSafe for tungsten_core::assets::manifest::TilesetEntry
 #[non_exhaustive] pub struct tungsten_core::assets::TilesetTile
 pub tungsten_core::assets::TilesetTile::broken: core::option::Option<alloc::string::String>
+pub tungsten_core::assets::TilesetTile::cut: core::option::Option<alloc::string::String>
 pub tungsten_core::assets::TilesetTile::health: core::option::Option<f32>
 pub tungsten_core::assets::TilesetTile::mask: core::option::Option<u8>
 pub tungsten_core::assets::TilesetTile::material: core::option::Option<alloc::string::String>
@@ -7988,6 +7993,26 @@ impl core::marker::Unpin for tungsten_core::components::Unlit
 impl core::marker::UnsafeUnpin for tungsten_core::components::Unlit
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::components::Unlit
 impl core::panic::unwind_safe::UnwindSafe for tungsten_core::components::Unlit
+pub struct tungsten_core::components::ViewFocus
+pub tungsten_core::components::ViewFocus::fade: f32
+pub tungsten_core::components::ViewFocus::size: glam::f32::vec2::Vec2
+impl core::clone::Clone for tungsten_core::components::ViewFocus
+pub fn tungsten_core::components::ViewFocus::clone(&self) -> tungsten_core::components::ViewFocus
+impl core::cmp::PartialEq for tungsten_core::components::ViewFocus
+pub fn tungsten_core::components::ViewFocus::eq(&self, &tungsten_core::components::ViewFocus) -> bool
+impl core::default::Default for tungsten_core::components::ViewFocus
+pub fn tungsten_core::components::ViewFocus::default() -> Self
+impl core::fmt::Debug for tungsten_core::components::ViewFocus
+pub fn tungsten_core::components::ViewFocus::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for tungsten_core::components::ViewFocus
+impl core::marker::StructuralPartialEq for tungsten_core::components::ViewFocus
+impl core::marker::Freeze for tungsten_core::components::ViewFocus
+impl core::marker::Send for tungsten_core::components::ViewFocus
+impl core::marker::Sync for tungsten_core::components::ViewFocus
+impl core::marker::Unpin for tungsten_core::components::ViewFocus
+impl core::marker::UnsafeUnpin for tungsten_core::components::ViewFocus
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::components::ViewFocus
+impl core::panic::unwind_safe::UnwindSafe for tungsten_core::components::ViewFocus
 pub struct tungsten_core::components::Visibility
 pub tungsten_core::components::Visibility::visible: bool
 impl core::clone::Clone for tungsten_core::components::Visibility
@@ -25757,6 +25782,7 @@ impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::assets::registry
 impl core::panic::unwind_safe::UnwindSafe for tungsten_core::assets::registry::TextureHandle
 #[non_exhaustive] pub struct tungsten_core::TileProps
 pub tungsten_core::TileProps::broken: tungsten_core::assets::tilemap::TileIndex
+pub tungsten_core::TileProps::cut: tungsten_core::assets::tilemap::TileIndex
 pub tungsten_core::TileProps::health: core::option::Option<f32>
 pub tungsten_core::TileProps::mask: core::option::Option<u8>
 pub tungsten_core::TileProps::material: core::option::Option<alloc::string::String>
@@ -26516,6 +26542,26 @@ impl core::marker::Unpin for tungsten_core::display::VideoMode
 impl core::marker::UnsafeUnpin for tungsten_core::display::VideoMode
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::display::VideoMode
 impl core::panic::unwind_safe::UnwindSafe for tungsten_core::display::VideoMode
+pub struct tungsten_core::ViewFocus
+pub tungsten_core::ViewFocus::fade: f32
+pub tungsten_core::ViewFocus::size: glam::f32::vec2::Vec2
+impl core::clone::Clone for tungsten_core::components::ViewFocus
+pub fn tungsten_core::components::ViewFocus::clone(&self) -> tungsten_core::components::ViewFocus
+impl core::cmp::PartialEq for tungsten_core::components::ViewFocus
+pub fn tungsten_core::components::ViewFocus::eq(&self, &tungsten_core::components::ViewFocus) -> bool
+impl core::default::Default for tungsten_core::components::ViewFocus
+pub fn tungsten_core::components::ViewFocus::default() -> Self
+impl core::fmt::Debug for tungsten_core::components::ViewFocus
+pub fn tungsten_core::components::ViewFocus::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for tungsten_core::components::ViewFocus
+impl core::marker::StructuralPartialEq for tungsten_core::components::ViewFocus
+impl core::marker::Freeze for tungsten_core::components::ViewFocus
+impl core::marker::Send for tungsten_core::components::ViewFocus
+impl core::marker::Sync for tungsten_core::components::ViewFocus
+impl core::marker::Unpin for tungsten_core::components::ViewFocus
+impl core::marker::UnsafeUnpin for tungsten_core::components::ViewFocus
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::components::ViewFocus
+impl core::panic::unwind_safe::UnwindSafe for tungsten_core::components::ViewFocus
 pub struct tungsten_core::VignetteParams
 pub tungsten_core::VignetteParams::color: [f32; 4]
 pub tungsten_core::VignetteParams::inner: f32

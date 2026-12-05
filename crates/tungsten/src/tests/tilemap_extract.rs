@@ -1000,3 +1000,227 @@ fn isometric_a_layer_drawn_whole_keeps_its_diagonals_order_across_pages() {
     assert_eq!(order, [(7, 32.0), (8, 48.0), (7, 64.0), (8, 80.0)]);
     assert_eq!(batches.len(), 4);
 }
+
+// Redo 8.12: standing tiles give way before a view focus.
+
+/// A 5 x 5 map of 32 px cells under the isometric view, the origin at the
+/// window's centre: `floor` (64 x 32) on every cell of a ground layer, and
+/// `(tile, col, row)` in a layer standing at `z` 0: 1 `wall` (64 x 96, its
+/// `cut` 2, `wall_cut`, 64 x 48) or 3 `pillar` (64 x 112, no `cut`), all
+/// opaque; and a focus at each `(ground point, size, fade)`.
+fn occlusion_world(standing: &[(i32, u32, u32)], focuses: &[(Vec2, Vec2, f32)]) -> World {
+    use tungsten_core::SpriteAlpha;
+    use tungsten_core::assets::tilemap::LayerDraw;
+    let mut cells = vec![-1; 25];
+    for &(tile, col, row) in standing {
+        cells[(row * 5 + col) as usize] = tile;
+    }
+    let mut world = isometric_world(
+        CENTRED,
+        (32, 32),
+        &[
+            ("floor", 64, 32),
+            ("wall", 64, 96),
+            ("wall_cut", 64, 48),
+            ("pillar", 64, 112),
+        ],
+        5,
+        vec![
+            layer("ground", LayerKind::Render, vec![0; 25]),
+            layer("walls", LayerKind::Render, cells),
+        ],
+    );
+    for id in ["floor", "wall", "wall_cut", "pillar"] {
+        set_alpha(&mut world, id, SpriteAlpha::Opaque);
+    }
+    let tilemaps = world.resource_mut::<TilemapRegistry>();
+    let mut map = tilemaps.get("map").unwrap().clone();
+    map.set_layer_draw(
+        1,
+        LayerDraw {
+            z: Some(0),
+            ..LayerDraw::DEFAULT
+        },
+    );
+    let mut props = tungsten_core::assets::TileProps::default();
+    props.cut = 2;
+    map.set_tile_props(1, props);
+    tilemaps.insert("map".to_string(), map);
+    for &(at, size, fade) in focuses {
+        world.spawn_with((
+            tungsten_core::Transform::from_position(at),
+            ViewFocus { size, fade },
+        ));
+    }
+    world
+}
+
+/// The default focus box.
+const BOX: Vec2 = Vec2::new(48.0, 64.0);
+
+/// The standing layer's instances, drawn after the floors: each one's
+/// top-left, size and alpha, and whether its batch is solid.
+fn standing_drawn(world: &World) -> Vec<([f32; 2], [f32; 2], u8, bool)> {
+    extract_tilemaps(world)
+        .iter()
+        .flat_map(|batch| {
+            batch
+                .instances
+                .iter()
+                .filter(|i| i.size != [64.0, 32.0])
+                .map(|i| (i.position, i.size, i.color[3], batch.solid))
+        })
+        .collect()
+}
+
+#[test]
+fn occlusion_a_wall_in_front_of_a_focus_draws_its_cut_variant() {
+    // The wall on cell (2, 2) stands at view height 80 from x -32 to 32,
+    // y 0 to 96; a focus in cell (1, 1) stands at (0, 48), its box from
+    // (-24, -16) to (24, 48): the wall gives way to its 64 x 48 cut on the
+    // same bottom centre, (0, 96).
+    let world = occlusion_world(&[(1, 2, 2)], &[(Vec2::new(48.0, 48.0), BOX, 0.35)]);
+    assert_eq!(
+        standing_drawn(&world),
+        [([-32.0, 48.0], [64.0, 48.0], 255, true)]
+    );
+}
+
+#[test]
+fn occlusion_a_wall_without_a_cut_fades_and_its_batch_is_not_solid() {
+    let world = occlusion_world(&[(3, 2, 2)], &[(Vec2::new(48.0, 48.0), BOX, 0.35)]);
+    // 255 x 0.35 = 89.25.
+    assert_eq!(
+        standing_drawn(&world),
+        [([-32.0, -16.0], [64.0, 112.0], 89, false)]
+    );
+}
+
+#[test]
+fn occlusion_a_wall_behind_the_focus_draws_whole() {
+    // A focus in cell (3, 3) stands at view height 112, in front of the
+    // wall's 80.
+    let world = occlusion_world(&[(1, 2, 2)], &[(Vec2::new(112.0, 112.0), BOX, 0.35)]);
+    assert_eq!(
+        standing_drawn(&world),
+        [([-32.0, 0.0], [64.0, 96.0], 255, true)]
+    );
+}
+
+#[test]
+fn occlusion_a_wall_in_front_but_outside_the_focus_box_draws_whole() {
+    // A focus in cell (3, 0) stands at (96, 64), behind the wall, its box
+    // from x 72 to 120, clear of the wall's 32.
+    let world = occlusion_world(&[(3, 2, 2)], &[(Vec2::new(112.0, 16.0), BOX, 0.35)]);
+    assert_eq!(
+        standing_drawn(&world),
+        [([-32.0, -16.0], [64.0, 112.0], 255, true)]
+    );
+}
+
+#[test]
+fn occlusion_a_tile_hiding_two_focuses_fades_by_the_lesser() {
+    // Pillars on cells (2, 2) and (4, 0), at x -32 to 32 and 96 to 160.
+    // A wide focus fading to 0.5 at view (64, 60) hides both; a small one
+    // fading to 0.25 at (0, 48) hides the first alone.
+    let world = occlusion_world(
+        &[(3, 2, 2), (3, 4, 0)],
+        &[
+            (Vec2::new(92.0, 28.0), Vec2::new(200.0, 64.0), 0.5),
+            (Vec2::new(48.0, 48.0), BOX, 0.25),
+        ],
+    );
+    let alphas: Vec<([f32; 2], u8)> = standing_drawn(&world)
+        .iter()
+        .map(|&(at, _, alpha, _)| (at, alpha))
+        .collect();
+    // 255 x 0.25 = 63.75 and 255 x 0.5 = 127.5, both rounded.
+    assert_eq!(alphas, [([-32.0, -16.0], 64), ([96.0, -16.0], 128)]);
+}
+
+#[test]
+fn occlusion_an_orthogonal_frame_ignores_focuses_and_cuts() {
+    let focus = [(Vec2::new(48.0, 48.0), BOX, 0.35)];
+    let mut focused = occlusion_world(&[(1, 2, 2), (3, 3, 3)], &focus);
+    let mut bare = occlusion_world(&[(1, 2, 2), (3, 3, 3)], &[]);
+    assert_ne!(
+        batches_text(&extract_tilemaps(&focused)),
+        batches_text(&extract_tilemaps(&bare)),
+        "under the view the focus changes the frame"
+    );
+    for world in [&mut focused, &mut bare] {
+        world.remove_resource::<Orientation>();
+    }
+    assert_eq!(
+        batches_text(&extract_tilemaps(&focused)),
+        batches_text(&extract_tilemaps(&bare))
+    );
+}
+
+#[test]
+fn occlusion_a_ground_layer_leaves_a_wall_whole() {
+    use tungsten_core::assets::tilemap::LayerDraw;
+    let mut world = occlusion_world(&[(1, 2, 2)], &[(Vec2::new(48.0, 48.0), BOX, 0.35)]);
+    let tilemaps = world.resource_mut::<TilemapRegistry>();
+    let mut map = tilemaps.get("map").unwrap().clone();
+    map.set_layer_draw(1, LayerDraw::DEFAULT);
+    tilemaps.insert("map".to_string(), map);
+    assert_eq!(
+        standing_drawn(&world),
+        [([-32.0, 0.0], [64.0, 96.0], 255, true)]
+    );
+}
+
+/// The entity of the focus standing at `at`.
+fn focus_at(world: &World, at: Vec2) -> Entity {
+    world
+        .query::<(Entity, &Transform, &ViewFocus)>()
+        .find(|(_, transform, _)| transform.position == at)
+        .map(|(entity, ..)| entity)
+        .unwrap()
+}
+
+#[test]
+fn occlusion_the_four_visible_focuses_nearest_the_view_count() {
+    // Four focuses at view (0, -20 - k), 20 to 23 from the view's centre,
+    // their boxes above the pillar's top; a fifth at view (0, 48), 48 from
+    // it, before the pillar on cell (2, 2).
+    let near: Vec<Vec2> = (0..4).map(|k| Vec2::splat(-20.0 - k as f32)).collect();
+    let mut focuses: Vec<(Vec2, Vec2, f32)> = near.iter().map(|&at| (at, BOX, 0.35)).collect();
+    focuses.push((Vec2::new(48.0, 48.0), BOX, 0.35));
+    let mut world = occlusion_world(&[(3, 2, 2)], &focuses);
+    let whole = [([-32.0, -16.0], [64.0, 112.0], 255, true)];
+    assert_eq!(standing_drawn(&world), whole, "the fifth goes unread");
+    // A hidden focus counts for nothing: the fifth takes its place.
+    let hidden = focus_at(&world, near[0]);
+    world.insert(hidden, Visibility { visible: false });
+    assert_eq!(
+        standing_drawn(&world),
+        [([-32.0, -16.0], [64.0, 112.0], 89, false)]
+    );
+    let fifth = focus_at(&world, Vec2::new(48.0, 48.0));
+    world.insert(fifth, Visibility { visible: false });
+    assert_eq!(
+        standing_drawn(&world),
+        whole,
+        "a hidden focus hides nothing"
+    );
+}
+
+#[test]
+fn occlusion_a_focus_on_a_parallax_layer_stands_where_its_sprite_draws() {
+    // Ground (388, 68) is view (320, 228); a scroll factor of 0.5 under the
+    // camera at (-640, -360) draws it at (0, 48), before the pillar.
+    let at = Vec2::new(388.0, 68.0);
+    let mut world = occlusion_world(&[(3, 2, 2)], &[(at, BOX, 0.35)]);
+    assert_eq!(
+        standing_drawn(&world),
+        [([-32.0, -16.0], [64.0, 112.0], 255, true)]
+    );
+    let focus = focus_at(&world, at);
+    world.insert(focus, ParallaxLayer::new(Vec2::splat(0.5)));
+    assert_eq!(
+        standing_drawn(&world),
+        [([-32.0, -16.0], [64.0, 112.0], 89, false)]
+    );
+}

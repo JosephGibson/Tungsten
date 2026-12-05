@@ -45,7 +45,7 @@ pub(crate) const FULL_TILESET: &str = r#"{
     { "sprite": "rock_crack", "material": "stone", "health": 10, "broken": "rubble" },
     { "sprite": "rubble" },
     { "sprite": "plank", "one_way": true },
-    { "sprite": "arch", "whole": true }
+    { "sprite": "arch", "whole": true, "cut": "rubble" }
   ]
 }"#;
 
@@ -918,4 +918,57 @@ fn orientation_the_schema_names_its_two_values() {
     );
     let room = Room::from_json(FULL).unwrap();
     assert_eq!(room.orientation, Some(Orientation::Isometric));
+}
+
+// Redo 8.12: a tile's `cut` variant.
+
+#[test]
+fn cut_variant_the_tileset_resolves_its_sprite_to_a_tile() {
+    let tileset = Tileset::from_json(
+        r#"{ "version": 1, "tiles": [
+            { "sprite": "wall", "cut": "wall_cut" },
+            { "sprite": "wall_cut" },
+            { "sprite": "pillar" }
+        ] }"#,
+    )
+    .unwrap();
+    let props = tileset.props().unwrap();
+    let cuts: Vec<crate::assets::TileIndex> = props.iter().map(|props| props.cut).collect();
+    assert_eq!(
+        cuts,
+        [
+            1,
+            crate::assets::tilemap::EMPTY_TILE,
+            crate::assets::tilemap::EMPTY_TILE
+        ]
+    );
+    let canonical = tileset.to_canonical();
+    assert!(canonical.contains(r#""cut": "wall_cut""#), "{canonical}");
+    assert_eq!(Tileset::from_json(&canonical).unwrap(), tileset);
+}
+
+#[test]
+fn cut_variant_naming_a_sprite_no_tile_has_is_refused() {
+    let err = Tileset::from_json(
+        r#"{ "version": 1, "tiles": [
+            { "sprite": "wall", "cut": "wall_cutt" },
+            { "sprite": "wall_cut" }
+        ] }"#,
+    )
+    .unwrap_err();
+    assert_eq!(err.field, "tiles[0].cut");
+    assert!(
+        err.message.starts_with("no tile `wall_cutt`"),
+        "{}",
+        err.message
+    );
+}
+
+#[test]
+fn cut_variant_the_schema_names_it() {
+    let schema = tileset::json_schema();
+    let cut = &schema["$defs"]["tile"]["properties"]["cut"];
+    assert_eq!(cut["type"], "string");
+    let description = cut["description"].as_str().unwrap();
+    assert!(description.contains("view focus"), "{description}");
 }

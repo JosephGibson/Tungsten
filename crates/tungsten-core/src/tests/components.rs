@@ -363,3 +363,10 @@ fn draw_height_orthogonal_sprite_point_is_as_before() {
     let (absent, inserted) = points.split_at(cases.len());
     assert_eq!(absent, inserted, "bit for bit");
 }
+
+#[test]
+fn view_focus_defaults_to_a_48_by_64_box_and_a_fade_of_0_35() {
+    let focus = ViewFocus::default();
+    assert_eq!(focus.size, Vec2::new(48.0, 64.0));
+    assert!((focus.fade - 0.35).abs() < f32::EPSILON);
+}

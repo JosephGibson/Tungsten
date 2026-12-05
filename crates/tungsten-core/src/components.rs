@@ -174,6 +174,35 @@ pub struct SpriteFlip(pub bool);
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct DrawHeight(pub f32);
 
+/// Shows its entity through the standing tiles in front of it under the
+/// isometric view (redo 8.12, `D-333`): its box is `size` wide and tall,
+/// standing centred on its drawn point, `Orientation::to_view` of its
+/// `Transform.position` lifted by its [`DrawHeight`]. A tile of a layer
+/// with a `z` whose cell's centre draws lower on the screen than the
+/// entity's point and whose drawn rect meets the box draws its `cut` tile
+/// instead, or without one at `fade` times its alpha, the least `fade` of
+/// the focuses it hides. The tile extract reads, a frame, the four visible
+/// focuses nearest the view's centre, each where its sprite draws (a
+/// parallax layer's shift included), and none in the plain view. Scenes and
+/// prefabs write it as `view_focus`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ViewFocus {
+    /// The box's width and height in view pixels at zoom 1.
+    pub size: Vec2,
+    /// The alpha a hiding tile without a `cut` keeps, 0 to 1.
+    pub fade: f32,
+}
+
+impl Default for ViewFocus {
+    /// A box 48 wide and 64 tall, and a fade to 0.35.
+    fn default() -> Self {
+        Self {
+            size: Vec2::new(48.0, 64.0),
+            fade: 0.35,
+        }
+    }
+}
+
 /// Where the default extract draws the named point `name` of `entity`'s
 /// current sprite (redo 7.10p), in world pixels: the manifest's `points`
 /// entry, mirrored by its [`SpriteFlip`] as the image is, scaled by its

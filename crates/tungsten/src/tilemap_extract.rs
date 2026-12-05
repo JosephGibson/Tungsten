@@ -22,12 +22,20 @@
 //! of it goes into `raised` on its own, at the layer's `z` plus the rounded
 //! view height of its cells' ground centre, as `DepthSort` rounds an
 //! actor's, so the sort draws each among the sprites.
+//!
+//! A tile of a layer with a `z` gives way before a [`ViewFocus`] under the
+//! view: when its cell's centre draws lower on the screen than the focus's
+//! point and its drawn rect meets the focus's box, it draws its `cut` tile
+//! in its place, or without one its tint's alpha times the least `fade` of
+//! the focuses it hides, its batch then not solid. The extract reads the
+//! [`MAX_FOCUSES`] visible focuses nearest the view's centre a frame, each
+//! where its sprite draws, and the map's cells stay as they are.
 
 use glam::Vec2;
 use tungsten_core::assets::{LayerKind, TextureHandle, TileIndex, TilemapData, TilemapRegistry};
 use tungsten_core::{
-    AssetRegistry, CameraState, Entity, FilterMode, Orientation, SpriteAsset, TilemapInstance,
-    World,
+    AssetRegistry, CameraState, DrawHeight, Entity, FilterMode, Orientation, ParallaxLayer,
+    SpriteAsset, TilemapInstance, Transform, ViewFocus, Visibility, World, parallax_world_position,
 };
 use tungsten_render::{SpriteBatch, SpriteInstance};
 
@@ -165,6 +173,8 @@ fn extract_layers(
     let (width, height) = render_viewport(world).unwrap_or((1280, 720));
 
     let (view_min, view_max) = camera.visible_world_aabb(width as f32, height as f32);
+    // The view's focuses, read once a frame and only under the view.
+    let focus = iso.then(|| focuses(world, camera.position, (view_min + view_max) * 0.5));
 
     ExtractScratch::with(world, |buffers| {
         let tileset = &mut buffers.tileset;
@@ -206,6 +216,7 @@ fn extract_layers(
                     raised.as_deref_mut(),
                     &mut out,
                     (&mut *tileset, &mut *pool, batch_lens.as_slice()),
+                    focus.as_ref().map_or(&[], |(list, count)| &list[..*count]),
                 );
                 continue;
             }
@@ -352,6 +363,89 @@ fn extract_layers(
     })
 }
 
+/// Most [`ViewFocus`]es the tile extract reads a frame (redo 8.12).
+pub(crate) const MAX_FOCUSES: usize = 4;
+
+/// A [`ViewFocus`] as the tile extract tests it: its point's view height and
+/// its box in view space.
+#[derive(Clone, Copy, Default)]
+struct Focus {
+    /// `to_view` of its ground point: a tile whose cell's centre draws
+    /// lower than this stands in front of it.
+    y: f32,
+    min: Vec2,
+    max: Vec2,
+    fade: f32,
+}
+
+/// The frame's focuses: of the visible ones, the [`MAX_FOCUSES`] whose
+/// drawn point is nearest `centre`, the view's, nearest first, so which
+/// ones count never hangs on the query's order. Each stands where the
+/// sprite extract draws its entity: its view point, shifted by a parallax
+/// layer as the camera at `camera_position` shifts it, lifted by its
+/// [`DrawHeight`].
+fn focuses(world: &World, camera_position: Vec2, centre: Vec2) -> ([Focus; MAX_FOCUSES], usize) {
+    const ISO: Orientation = Orientation::Isometric;
+    let mut out = [Focus::default(); MAX_FOCUSES];
+    let mut near = [0.0_f32; MAX_FOCUSES];
+    let mut count = 0;
+    for (transform, focus, height, visibility, parallax) in world.query::<(
+        &Transform,
+        &ViewFocus,
+        Option<&DrawHeight>,
+        Option<&Visibility>,
+        Option<&ParallaxLayer>,
+    )>() {
+        if visibility.is_some_and(|visibility| !visibility.visible) {
+            continue;
+        }
+        let mut point = ISO.to_view(transform.position);
+        if let Some(layer) = parallax {
+            point = parallax_world_position(point, layer.scroll_factor, camera_position);
+        }
+        let drawn = point - Vec2::new(0.0, height.map_or(0.0, |height| height.0));
+        let distance = drawn.distance_squared(centre);
+        // Kept nearest first; past the last, the farthest drops.
+        let mut at = count;
+        while at > 0 && near[at - 1] > distance {
+            at -= 1;
+        }
+        if at == MAX_FOCUSES {
+            continue;
+        }
+        let kept = count.min(MAX_FOCUSES - 1);
+        out.copy_within(at..kept, at + 1);
+        near.copy_within(at..kept, at + 1);
+        out[at] = Focus {
+            y: point.y,
+            min: drawn - Vec2::new(focus.size.x * 0.5, focus.size.y),
+            max: drawn + Vec2::new(focus.size.x * 0.5, 0.0),
+            fade: focus.fade,
+        };
+        near[at] = distance;
+        count = (count + 1).min(MAX_FOCUSES);
+    }
+    (out, count)
+}
+
+/// The least `fade` of the focuses a standing tile hides, its cell's centre
+/// at view height `foot` and its drawn rect from `top_left` over `size`;
+/// `None` when it hides none.
+fn hidden_fade(focuses: &[Focus], foot: f32, top_left: Vec2, size: Vec2) -> Option<f32> {
+    let far = top_left + size;
+    focuses
+        .iter()
+        .filter(|focus| {
+            foot > focus.y
+                && top_left.x < focus.max.x
+                && far.x > focus.min.x
+                && top_left.y < focus.max.y
+                && far.y > focus.min.y
+        })
+        .map(|focus| focus.fade)
+        .reduce(f32::min)
+}
+
 /// The isometric view's cells and layers of one map (redo 8.12): what
 /// [`extract_layers`] draws of it, each tile on its cell's diamond, a layer
 /// diagonal by diagonal from the back, and a standing layer's diagonals into
@@ -366,6 +460,7 @@ fn isometric_map(
     mut raised: Option<&mut Vec<RaisedLayer>>,
     out: &mut Vec<SpriteBatch>,
     (tileset, pool, hints): (&mut TilesetCache, &mut InstancePool, &[u32]),
+    focuses: &[Focus],
 ) {
     const ISO: Orientation = Orientation::Isometric;
     if data.tile_width == 0 || data.width == 0 || data.height == 0 {
@@ -407,6 +502,8 @@ fn isometric_map(
         }
         let draw = data.layer_draw(index);
         let standing = draw.z.filter(|_| raised.is_some());
+        // A layer with a `z` stands, and gives way before a focus.
+        let occludes = draw.z.is_some() && !focuses.is_empty();
         let layer_start = out.len();
         let mut last: Option<(TextureHandle, bool, usize)> = None;
         for diagonal in col_lo + row_lo..col_hi + row_hi - 1 {
@@ -434,7 +531,7 @@ fn isometric_map(
                     continue;
                 }
                 let tile = tile as usize;
-                let Some(sprite) = tileset.get(tile, || {
+                let Some(mut sprite) = tileset.get(tile, || {
                     data.tileset
                         .get(tile)
                         .and_then(|sprite_id| assets.get_sprite(sprite_id))
@@ -444,7 +541,31 @@ fn isometric_map(
                 let corner = origin + Vec2::new(col as f32 + 1.0, row as f32 + 1.0) * c;
                 let bottom = ISO.to_view(corner);
                 let [w, h] = sprite.size;
-                let top_left = Vec2::new(bottom.x - w * 0.5, bottom.y - h);
+                let mut top_left = Vec2::new(bottom.x - w * 0.5, bottom.y - h);
+                let mut color = draw.tint;
+                if occludes
+                    && let Some(fade) =
+                        hidden_fade(focuses, bottom.y - c * 0.5, top_left, Vec2::new(w, h))
+                {
+                    // Its `cut` tile in its place, on the same bottom
+                    // centre; without one, faded.
+                    let cut = data.tile_props(tile as TileIndex).cut;
+                    let variant = usize::try_from(cut).ok().and_then(|cut| {
+                        tileset.get(cut, || {
+                            data.tileset
+                                .get(cut)
+                                .and_then(|sprite_id| assets.get_sprite(sprite_id))
+                        })
+                    });
+                    if let Some(variant) = variant {
+                        sprite = variant;
+                        let [w, h] = sprite.size;
+                        top_left = Vec2::new(bottom.x - w * 0.5, bottom.y - h);
+                    } else {
+                        color[3] = (f32::from(color[3]) * fade).round() as u8;
+                    }
+                }
+                let [w, h] = sprite.size;
                 if top_left.x > view_max.x
                     || top_left.x + w < view_min.x
                     || top_left.y > view_max.y
@@ -485,14 +606,14 @@ fn isometric_map(
                         batch
                     }
                 };
-                if !(sprite.solid && draw.tint[3] == 255) {
+                if !(sprite.solid && color[3] == 255) {
                     target[batch].solid = false;
                 }
                 target[batch].instances.push(SpriteInstance {
                     position: top_left.to_array(),
                     size: [w, h],
                     rotation: 0.0,
-                    color: draw.tint,
+                    color,
                     uv_min: sprite.uv_min,
                     uv_size: sprite.uv_size,
                     z_norm: 0.0,

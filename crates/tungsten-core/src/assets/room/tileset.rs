@@ -1,6 +1,7 @@
 //! A room's tileset file (redo 7.12): the tiles every room on it shares,
 //! each named by its sprite, with 7.8's tile properties as the Tiled loader
-//! takes them, `broken` naming a tile by its sprite, and `whole`.
+//! takes them, `broken` naming a tile by its sprite, `whole`, and `cut`
+//! naming one too (redo 8.12).
 //!
 //! ```json
 //! {
@@ -77,6 +78,10 @@ pub struct TilesetTile {
     /// [`TileProps::whole`].
     #[serde(default, skip_serializing_if = "is_false")]
     pub whole: bool,
+    /// The tile drawn in this one's place before a view focus, by its
+    /// sprite; none when absent ([`TileProps::cut`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cut: Option<String>,
 }
 
 impl TilesetTile {
@@ -94,6 +99,7 @@ impl TilesetTile {
             weight: 1,
             slope: None,
             whole: false,
+            cut: None,
         }
     }
 }
@@ -123,7 +129,8 @@ impl Tileset {
     }
 
     /// The checks [`Tileset::from_json`] runs past the model's own: each
-    /// sprite named once and not empty, each `broken` naming a tile, each
+    /// sprite named once and not empty, each `broken` and `cut` naming a
+    /// tile, each
     /// `slope` a slope, the rules [`TileProps`]' fields hold, and one brush
     /// a style.
     ///
@@ -177,18 +184,20 @@ impl Tileset {
         let mut all: Vec<TileProps> = Vec::with_capacity(self.tiles.len());
         for (at, tile) in self.tiles.iter().enumerate() {
             let field = |name: &str| format!("tiles[{at}].{name}");
-            let broken = match &tile.broken {
-                None => EMPTY_TILE,
+            let named = |name: &str, sprite: &Option<String>| match sprite {
+                None => Ok(EMPTY_TILE),
                 Some(sprite) => self.index_of(sprite).ok_or_else(|| {
                     RoomError::new(
-                        field("broken"),
+                        field(name),
                         format!(
                             "no tile `{sprite}`{}",
                             hint(sprite, self.tiles.iter().map(|t| t.sprite.as_str()))
                         ),
                     )
-                })?,
+                }),
             };
+            let broken = named("broken", &tile.broken)?;
+            let cut = named("cut", &tile.cut)?;
             let slope = match &tile.slope {
                 None => None,
                 Some(text) => Some(
@@ -206,6 +215,7 @@ impl Tileset {
             props.weight = tile.weight;
             props.slope = slope;
             props.whole = tile.whole;
+            props.cut = cut;
             props
                 .check(self.tiles.len())
                 .map_err(|message| RoomError::new(format!("tiles[{at}]"), message))?;
@@ -284,7 +294,7 @@ pub fn json_schema() -> Value {
             (
                 "style",
                 described(
-                    text,
+                    text.clone(),
                     "Its auto-tile style; a styled tile with no `mask` and no `slope` is the style's brush, the tile a room paints with.",
                 ),
             ),
@@ -317,6 +327,13 @@ pub fn json_schema() -> Value {
                 described(
                     json!({ "type": "boolean" }),
                     "Drawn at its sprite's own size from its cell's bottom-left.",
+                ),
+            ),
+            (
+                "cut",
+                described(
+                    text,
+                    "The tile drawn in its place, by its sprite, while it stands in front of a view focus under the isometric view.",
                 ),
             ),
         ],

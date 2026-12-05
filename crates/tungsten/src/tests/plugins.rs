@@ -199,7 +199,8 @@ fn each_owner_registers_its_scene_components() {
             "particle_emitter",
             "rigid_body",
             "squash_stretch",
-            "tilemap"
+            "tilemap",
+            "view_focus"
         ]
     );
     let set = DefaultPlugins::set()
@@ -212,7 +213,8 @@ fn each_owner_registers_its_scene_components() {
             "light",
             "parallax_layer",
             "particle_emitter",
-            "tilemap"
+            "tilemap",
+            "view_focus"
         ]
     );
     let set = DefaultPlugins::set().without::<ParticlesPlugin>();
@@ -224,12 +226,19 @@ fn each_owner_registers_its_scene_components() {
             "parallax_layer",
             "rigid_body",
             "squash_stretch",
-            "tilemap"
+            "tilemap",
+            "view_focus"
         ]
     );
     assert_eq!(
         component_names(&mut App::with_plugins(Config::default(), PluginSet::new()).unwrap()),
-        ["draw_height", "light", "parallax_layer", "tilemap"]
+        [
+            "draw_height",
+            "light",
+            "parallax_layer",
+            "tilemap",
+            "view_focus"
+        ]
     );
 }
 

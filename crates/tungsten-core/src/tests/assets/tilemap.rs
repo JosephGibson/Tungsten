@@ -1286,3 +1286,20 @@ fn orientation_orthogonal_or_absent_loads() {
         assert_eq!((map.width, map.height, map.tile_width), (1, 1, 16));
     }
 }
+
+// Redo 8.12: a tile's `cut` variant.
+
+#[test]
+#[should_panic(
+    expected = "TilemapData::set_tile_props: tile 0: `cut` tile 3 is past the tileset's 2 entries"
+)]
+fn cut_variant_past_the_tileset_is_refused() {
+    let mut map = TilemapData::new(16, 16, 2, 2);
+    map.add_tile("wall");
+    map.add_tile("wall_cut");
+    let props = TileProps {
+        cut: 3,
+        ..TileProps::default()
+    };
+    map.set_tile_props(0, props);
+}

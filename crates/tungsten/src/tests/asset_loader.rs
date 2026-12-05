@@ -2496,3 +2496,55 @@ fn draw_height_a_scene_gives_it_and_a_height_not_finite_is_refused() {
         assert!(err.contains(expected), "{value}: {err}");
     }
 }
+
+#[test]
+fn view_focus_a_scene_gives_its_box_and_fade_and_refuses_one_out_of_range() {
+    use tungsten_core::ViewFocus;
+
+    let mut world = umbrella_components_world();
+    let data = scene_from(
+        &world,
+        r#"{ "entities": [
+            { "transform": { "position": [0.0, 0.0] }, "components": { "view_focus": {} } },
+            { "transform": { "position": [0.0, 0.0] }, "components": {
+                "view_focus": { "size": [32, 80], "fade": 0.5 }
+            } }
+        ] }"#,
+    );
+    spawn_scene(&mut world, &data, "gameplay");
+    flush(&mut world);
+    let mut focuses: Vec<ViewFocus> = world.query::<&ViewFocus>().copied().collect();
+    focuses.sort_by(|a, b| a.fade.total_cmp(&b.fade));
+    assert_eq!(
+        focuses,
+        [
+            ViewFocus::default(),
+            ViewFocus {
+                size: glam::Vec2::new(32.0, 80.0),
+                fade: 0.5
+            }
+        ]
+    );
+
+    for (value, expected) in [
+        (
+            r#"{ "fade": 1.5 }"#,
+            "`fade` must be within 0 and 1 (got 1.5)",
+        ),
+        (
+            r#"{ "size": [0, 64] }"#,
+            "`size` must be finite and > 0 (got [0, 64])",
+        ),
+        (r#"{ "box": [1, 1] }"#, "unknown field `box`"),
+    ] {
+        let src = format!(
+            r#"{{ "entities": [ {{ "transform": {{ "position": [0.0, 0.0] }}, "components": {{ "view_focus": {value} }} }} ] }}"#
+        );
+        let dir = tempdir();
+        let path = dir.join("scene.json");
+        write(&path, &src);
+        let err = load_scene(&world, &path).unwrap_err().to_string();
+        fs::remove_dir_all(&dir).unwrap();
+        assert!(err.contains(expected), "{value}: {err}");
+    }
+}

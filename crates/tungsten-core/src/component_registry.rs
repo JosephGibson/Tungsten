@@ -39,6 +39,7 @@
 //! | `squash_stretch` | `GameFeelPlugin` | `{ "on": t, "amount": [x, y], "duration": d, "easing": e }`: `on` one of `on_land`, `on_hit`, `on_pickup`, `manual`; `amount` > 0 on both axes; `duration` > 0; `easing` as tweens name it `= "linear"` | `SpriteSquashStretch` |
 //! | `particle_emitter` | `ParticlesPlugin` | `{ "config": id, "seed": s }`: `config` a manifest `particles` ID, checked against the World; `seed` a `u64` `= none`, which takes the config's seed, then the World's | `ParticleEmitter` and a fresh `ParticleEmitterState` |
 //! | `tilemap` | `App`, beside the tilemap extract | `{ "id": id }`: a manifest `tilemaps` ID, checked against the World | `TilemapInstance` with the entry's position as the map's top-left; the map's objects spawn through `World::spawn_map_objects` |
+//! | `view_focus` | `App`, beside the tilemap extract | `{ "size": [w, h], "fade": f }`: the box a standing tile in front of it must meet to give way, view pixels at zoom 1, both > 0 `= [48, 64]`; `fade` the alpha such a tile without a `cut` keeps, 0 to 1 `= 0.35`; read under the isometric view alone, of the visible focuses the four nearest the view's centre | `ViewFocus` |
 
 use std::any::{TypeId, type_name};
 use std::collections::{BTreeMap, HashMap};

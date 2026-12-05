@@ -205,6 +205,12 @@ pub struct TileProps {
     /// stays one cell. A room's tileset file sets it; the Tiled loader does
     /// not.
     pub whole: bool,
+    /// The tile drawn in this one's place while it stands in front of a
+    /// [`ViewFocus`](crate::ViewFocus) under the isometric view (redo 8.12):
+    /// a wall cut low, [`EMPTY_TILE`] for none. Draw-only, as `whole` is:
+    /// out of the map's fingerprint. A room's tileset file sets it; the
+    /// Tiled loader does not.
+    pub cut: TileIndex,
 }
 
 /// The default [`TileProps`], which a tile without its own reads.
@@ -218,6 +224,7 @@ static PLAIN_TILE: TileProps = TileProps {
     weight: 1,
     slope: None,
     whole: false,
+    cut: EMPTY_TILE,
 };
 
 /// A slope tile's shape: how far its sloped face rises across the cell and
@@ -349,6 +356,12 @@ impl TileProps {
                     self.broken
                 ));
             }
+        }
+        if self.cut >= 0 && self.cut as usize >= tiles {
+            return Err(format!(
+                "`cut` tile {} is past the tileset's {tiles} entries",
+                self.cut
+            ));
         }
         if let Some(mask) = self.mask {
             if mask > 15 {
@@ -706,8 +719,8 @@ impl TilemapData {
     /// When `tile` is not an entry of the tileset, or `props` breaks a rule
     /// of [`TileProps`]'s fields: an empty `material`, a `health` not finite
     /// and above 0, a `broken` tile without `health` or past the tileset, a
-    /// `mask` past 15 or without `style`, a `weight` of 0, or one other than
-    /// 1 without `mask`.
+    /// `cut` tile past it, a `mask` past 15 or without `style`, a `weight` of
+    /// 0, or one other than 1 without `mask`.
     #[track_caller]
     pub fn set_tile_props(&mut self, tile: TileIndex, props: TileProps) {
         let count = self.tileset.len();

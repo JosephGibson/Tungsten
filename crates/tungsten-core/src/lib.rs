@@ -58,7 +58,8 @@ pub use component_registry::{
 pub use components::{
     DrawHeight, Light, LightKind, MeshParticle, ParallaxLayer, Particle, ParticleEmitter,
     ParticleEmitterState, Sprite, SpriteSquashStretch, SquashStretchState, SquashTrigger, Tag,
-    Transform, Visibility, parallax_world_position, sprite_point, sync_position_to_transform,
+    Transform, ViewFocus, Visibility, parallax_world_position, sprite_point,
+    sync_position_to_transform,
 };
 pub use config::{
     AudioConfig, Config, ConfigError, DepthSortMode, GameConfig, PostAaMode, RenderConfig,
