@@ -790,3 +790,213 @@ fn a_linear_sampled_tile_is_never_solid() {
     assert_eq!(batches.len(), 1);
     assert!(!batches[0].solid);
 }
+
+// Redo 8.12: tiles through the isometric view.
+
+/// A world under the isometric view with a 1280 x 720 window, a camera at
+/// `camera` and one map of `cell` px cells at the origin, its tileset's
+/// sprites registered at the given sizes on page 7.
+///
+/// The camera's position is its view's top-left corner: [`CENTRED`] shows
+/// the origin at the window's centre.
+const CENTRED: Vec2 = Vec2::new(-640.0, -360.0);
+
+fn isometric_world(
+    camera: Vec2,
+    cell: (u32, u32),
+    tileset: &[(&str, u32, u32)],
+    width: u32,
+    layers: Vec<TilemapLayer>,
+) -> World {
+    let mut world = world_with_map(
+        camera,
+        &tileset.iter().map(|&(id, _, _)| id).collect::<Vec<_>>(),
+        width,
+        layers,
+    );
+    for &(id, w, h) in tileset {
+        register_sized(&mut world, id, w, h);
+    }
+    let tilemaps = world.resource_mut::<TilemapRegistry>();
+    let mut map = tilemaps.get("map").unwrap().clone();
+    map.tile_width = cell.0;
+    map.tile_height = cell.1;
+    tilemaps.insert("map".to_string(), map);
+    world.insert_resource(Orientation::Isometric);
+    world
+}
+
+#[test]
+fn isometric_a_floor_fills_its_cells_diamond() {
+    // A 2 x 2 map of 32 px cells, a 64 x 32 floor in each.
+    let world = isometric_world(
+        CENTRED,
+        (32, 32),
+        &[("floor", 64, 32)],
+        2,
+        vec![layer("ground", LayerKind::Render, vec![0; 4])],
+    );
+    // Cell (col, row)'s diamond has its top vertex at to_view((col, row)
+    // x 32) and its bottom at to_view of the far corner: the floor's box
+    // spans its left and right vertices, half a cell down.
+    assert_eq!(
+        drawn(&world),
+        [
+            ([-64.0, 16.0], [64.0, 32.0]),
+            ([-32.0, 0.0], [64.0, 32.0]),
+            ([-32.0, 32.0], [64.0, 32.0]),
+            ([0.0, 16.0], [64.0, 32.0]),
+        ]
+    );
+}
+
+#[test]
+fn isometric_a_tall_block_stands_on_its_cells_bottom_vertex() {
+    // A 64 x 80 block on cell (1, 1) of 32 px cells: its bottom centre on
+    // to_view((64, 64)) = (0, 64), so it rises 80 from there.
+    let mut cells = vec![-1; 9];
+    cells[4] = 0;
+    let world = isometric_world(
+        CENTRED,
+        (32, 32),
+        &[("block", 64, 80)],
+        3,
+        vec![layer("walls", LayerKind::Render, cells)],
+    );
+    assert_eq!(drawn(&world), [([-32.0, -16.0], [64.0, 80.0])]);
+}
+
+#[test]
+fn isometric_the_cell_range_loses_no_tile() {
+    const ISO: Orientation = Orientation::Isometric;
+    // A 48 x 48 map of 32 px cells: floors, tall blocks, art wider than a
+    // cell and small props, some cells empty, seen from cameras on, around
+    // and past the map at several zooms and turns.
+    let sizes = [(64u32, 32u32), (64, 96), (96, 40), (16, 16)];
+    let tileset = [
+        ("floor", sizes[0].0, sizes[0].1),
+        ("block", sizes[1].0, sizes[1].1),
+        ("wide", sizes[2].0, sizes[2].1),
+        ("prop", sizes[3].0, sizes[3].1),
+    ];
+    let (width, height) = (48u32, 48u32);
+    let mut rng = tungsten_core::Pcg32::seeded(812);
+    let cells: Vec<i32> = (0..width * height)
+        .map(|_| (rng.next_u32() % 5) as i32 - 1)
+        .collect();
+    let mut world = isometric_world(
+        CENTRED,
+        (32, 32),
+        &tileset,
+        width,
+        vec![layer("art", LayerKind::Render, cells.clone())],
+    );
+    let cameras = [
+        (Vec2::ZERO, 1.0, 0.0),
+        (Vec2::new(0.0, 768.0), 1.0, 0.0),
+        (Vec2::new(-700.0, 900.0), 2.0, 0.0),
+        (Vec2::new(900.0, 400.0), 0.5, 0.0),
+        (Vec2::new(300.0, 1500.0), 3.0, 0.4),
+        (Vec2::new(0.0, -500.0), 1.0, 0.0),
+        (Vec2::new(-1600.0, 800.0), 1.0, 0.0),
+        (Vec2::new(0.0, 1600.0), 4.0, 1.2),
+    ];
+    for (position, zoom, rotation) in cameras {
+        let camera = world.resource_mut::<CameraState>();
+        camera.position = position;
+        camera.zoom = zoom;
+        camera.rotation = rotation;
+        let (min, max) = world
+            .resource::<CameraState>()
+            .visible_world_aabb(1280.0, 720.0);
+        let mut expected: Vec<([f32; 2], [f32; 2])> = cells
+            .iter()
+            .enumerate()
+            .filter(|&(_, &tile)| tile >= 0)
+            .map(|(index, &tile)| {
+                let (col, row) = (index as u32 % width, index as u32 / width);
+                let (w, h) = sizes[tile as usize];
+                let (w, h) = (w as f32, h as f32);
+                let bottom = ISO.to_view(Vec2::new(col as f32 + 1.0, row as f32 + 1.0) * 32.0);
+                ([bottom.x - w * 0.5, bottom.y - h], [w, h])
+            })
+            .filter(|&(at, [w, h])| {
+                at[0] <= max.x && at[0] + w >= min.x && at[1] <= max.y && at[1] + h >= min.y
+            })
+            .collect();
+        expected.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        let got = drawn(&world);
+        assert_eq!(got.len(), expected.len(), "{position} x{zoom}");
+        assert!(got == expected, "{position} x{zoom}: the tiles differ");
+    }
+}
+
+#[test]
+fn isometric_a_map_whose_tiles_are_not_square_draws_on_its_tile_width_warned_once() {
+    // 32 x 16 tiles: the cells are 32 px squares all the same.
+    let world = isometric_world(
+        CENTRED,
+        (32, 16),
+        &[("floor", 64, 32)],
+        2,
+        vec![layer("ground", LayerKind::Render, vec![0; 2])],
+    );
+    let mut world = world;
+    world.insert_resource(ExtractScratch::default());
+    for _ in 0..3 {
+        assert_eq!(
+            drawn(&world),
+            [([-32.0, 0.0], [64.0, 32.0]), ([0.0, 16.0], [64.0, 32.0])]
+        );
+    }
+    let (warned, unknown) = ExtractScratch::with(&world, |buffers| {
+        (buffers.warned_not_square, buffers.unknown_tilemaps.clone())
+    });
+    assert!(warned);
+    assert!(unknown.is_empty(), "the unknown IDs' warning is its own");
+}
+
+#[test]
+fn isometric_a_layer_drawn_whole_keeps_its_diagonals_order_across_pages() {
+    // Tall blocks on pages 7 and 8 down one column, so each overlaps the
+    // one behind it: a page change opens a batch rather than going back
+    // to the page's first.
+    let cells = vec![0, 1, 0, 1];
+    let mut world = isometric_world(
+        CENTRED,
+        (32, 32),
+        &[("block_a", 64, 96)],
+        1,
+        vec![layer("walls", LayerKind::Render, cells)],
+    );
+    world.resource_mut::<AssetRegistry>().register_sprite(
+        "block_b".to_string(),
+        FilterMode::Nearest,
+        64,
+        96,
+        PathBuf::from("test/block_b.png"),
+        TextureHandle(8),
+        UvRect::FULL,
+        None,
+        None,
+        None,
+    );
+    let tilemaps = world.resource_mut::<TilemapRegistry>();
+    let mut map = tilemaps.get("map").unwrap().clone();
+    map.tileset.push("block_b".to_string());
+    tilemaps.insert("map".to_string(), map);
+    let batches = extract_tilemaps(&world);
+    let order: Vec<(u32, f32)> = batches
+        .iter()
+        .flat_map(|batch| {
+            let page = batch.texture.0;
+            batch
+                .instances
+                .iter()
+                .map(move |i| (page, i.position[1] + i.size[1]))
+        })
+        .collect();
+    // Rows 0 to 3 of column 0, their bottoms 16 apart down the screen.
+    assert_eq!(order, [(7, 32.0), (8, 48.0), (7, 64.0), (8, 80.0)]);
+    assert_eq!(batches.len(), 4);
+}

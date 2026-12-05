@@ -2587,3 +2587,258 @@ fn another_z_order_in_painter_order_ends_a_keyless_frame() {
         );
     }
 }
+
+// Redo 8.12: sprites through the isometric view, and merged batches.
+
+/// `world` under the isometric view.
+fn isometric(mut world: World) -> World {
+    world.insert_resource(Orientation::Isometric);
+    world
+}
+
+/// Each instance of `batches` in draw order with how it draws: its bits and
+/// its batch's texture, filter, material, lighting, override block and clip.
+fn instance_draws(batches: &[SpriteBatch]) -> Vec<String> {
+    let mut out = Vec::new();
+    for batch in batches {
+        let key = format!(
+            "{} {:?} {:?} {} {:?} {:?}",
+            batch.texture.0,
+            batch.filter,
+            batch.material_id,
+            batch.lit,
+            batch.uniform_overrides.map(|block| block.to_bytes()),
+            batch.clip.map(|clip| clip.map(f32::to_bits)),
+        );
+        for i in &batch.instances {
+            let bits: Vec<u32> = i
+                .position
+                .iter()
+                .chain(&i.size)
+                .chain([&i.rotation])
+                .chain(&i.uv_min)
+                .chain(&i.uv_size)
+                .chain([&i.z_norm])
+                .map(|value| value.to_bits())
+                .collect();
+            out.push(format!("{key} {bits:?} {:?}", i.color));
+        }
+    }
+    out
+}
+
+#[test]
+fn isometric_a_sprite_draws_at_its_view_point_and_its_anchor_lands_there() {
+    let mut world = isometric(world_with_registry());
+    register_sprite(&mut world, "quad", FilterMode::Nearest);
+    register_on_page(
+        &mut world,
+        "post",
+        FilterMode::Nearest,
+        0,
+        (16, 32),
+        UvRect::FULL,
+        false,
+    );
+    world
+        .resource_mut::<AssetRegistry>()
+        .set_sprite_frame("post", None, Some([8.0, 32.0]));
+    spawn_visible(&mut world, "quad", Vec2::new(32.0, 0.0), 0);
+    spawn_visible(&mut world, "post", Vec2::new(0.0, 32.0), 1);
+    // Ground (32, 0) draws at (32, 16); the post's bottom centre lands on
+    // ground (0, 32)'s view point, (-32, 16).
+    assert_eq!(
+        instance_positions(&extract_at(&world, None)),
+        [[32.0, 16.0], [-40.0, -16.0]]
+    );
+}
+
+#[test]
+fn isometric_draw_height_lifts_a_sprite_up_the_screen_in_either_view() {
+    for iso in [false, true] {
+        let mut world = world_with_registry();
+        if iso {
+            world.insert_resource(Orientation::Isometric);
+        }
+        register_sprite(&mut world, "quad", FilterMode::Nearest);
+        spawn_visible(&mut world, "quad", Vec2::new(32.0, 0.0), 0);
+        let lifted = spawn_visible(&mut world, "quad", Vec2::new(32.0, 0.0), 1);
+        world.insert(lifted, DrawHeight(24.0));
+        let at = if iso { [32.0, 16.0] } else { [32.0, 0.0] };
+        let want = [at, [at[0], at[1] - 24.0]];
+        assert_eq!(
+            instance_positions(&extract_at(&world, None)),
+            want,
+            "iso {iso}"
+        );
+        // The general loop, which a lifted archetype takes, places the
+        // unlifted sprite as the plain loop does.
+        let mut general = ExtractBuffers {
+            general_only: true,
+            ..ExtractBuffers::default()
+        };
+        let assets = world.get_resource::<AssetRegistry>().unwrap();
+        let batches = extract_into(&world, assets, None, &mut general, &mut []);
+        assert_eq!(instance_positions(&batches), want, "iso {iso}, general");
+    }
+}
+
+#[test]
+fn isometric_the_view_culls_a_sprite_by_its_drawn_quad() {
+    let view = (Vec2::splat(-50.0), Vec2::splat(50.0));
+    for iso in [false, true] {
+        let mut world = view_world();
+        if iso {
+            world.insert_resource(Orientation::Isometric);
+        }
+        // Ground (60, 20) draws at (40, 40) under the view, its quad in
+        // the box, though the plain view puts it past the right edge.
+        // Ground (60, 60) draws at (0, 60), below the box.
+        spawn_visible(&mut world, "quad", Vec2::new(60.0, 20.0), 0);
+        spawn_visible(&mut world, "quad", Vec2::new(60.0, 60.0), 0);
+        let kept = instance_positions(&extract_at(&world, Some(view)));
+        if iso {
+            assert_eq!(kept, [[40.0, 40.0]]);
+        } else {
+            assert!(kept.is_empty(), "{kept:?}");
+        }
+    }
+}
+
+#[test]
+fn isometric_a_hundred_sprites_at_a_hundred_z_values_draw_in_one_batch() {
+    for (iso, batches) in [(true, 1), (false, 100)] {
+        let mut world = world_with_registry();
+        if iso {
+            world.insert_resource(Orientation::Isometric);
+        }
+        register_sprite(&mut world, "quad", FilterMode::Nearest);
+        // Spawned from the top z down, so the sort runs.
+        for z in 0..100 {
+            spawn_visible(&mut world, "quad", Vec2::new(z as f32, 0.0), 99 - z);
+        }
+        let drawn = extract_at(&world, None);
+        assert_eq!(drawn.len(), batches, "iso {iso}");
+        assert_eq!(instance_count(&drawn), 100, "iso {iso}");
+    }
+}
+
+/// Tile groups at `z` -1, 3 and 7 on pages 0 and 1, every tile at
+/// `(x, x)`, solid but one batch.
+fn isometric_raised() -> Vec<RaisedLayer> {
+    let group = |pages: &[(u32, bool)]| -> Vec<SpriteBatch> {
+        pages
+            .iter()
+            .map(|&(page, solid)| {
+                let mut batch = SpriteBatch::new(TextureHandle(page), FilterMode::Nearest);
+                batch.solid = solid;
+                batch.instances = (0..3)
+                    .map(|x| SpriteInstance {
+                        position: [x as f32 * 40.0 + page as f32, x as f32],
+                        size: [32.0, 32.0],
+                        rotation: 0.0,
+                        color: [255; 4],
+                        uv_min: [0.0, 0.0],
+                        uv_size: [1.0, 1.0],
+                        z_norm: 0.0,
+                        _pad: 0.0,
+                    })
+                    .collect();
+                batch
+            })
+            .collect()
+    };
+    vec![
+        (-1, group(&[(0, true)])),
+        (3, group(&[(0, true), (1, true)])),
+        (3, group(&[(1, false)])),
+        (7, group(&[(0, true)])),
+    ]
+}
+
+#[test]
+fn isometric_merged_batches_keep_each_instance_and_how_it_draws() {
+    for seed in 0..6 {
+        let mut world = isometric(golden_world(seed, 400));
+        // Runs of one class over many z values, lifted and flipped rows.
+        let mut rng = Pcg32::seeded(seed + 100);
+        for n in 0..120 {
+            let id = ["page0_a", "page1", "page0_b"][n % 3];
+            let at = Vec2::new(rng.next_range(-300.0, 300.0), rng.next_range(-300.0, 300.0));
+            let e = spawn_visible(&mut world, id, at, (rng.next_u32() % 12) as i32 - 2);
+            match n % 7 {
+                0 => world.insert(e, DrawHeight(rng.next_range(0.0, 40.0))),
+                1 => world.insert(e, SpriteFlip(true)),
+                _ => {}
+            }
+        }
+        let assets = world.get_resource::<AssetRegistry>().unwrap();
+        // A view that culls some of every run: whole runs too.
+        let view = Some((Vec2::new(-250.0, -200.0), Vec2::new(150.0, 100.0)));
+        let mut unmerged = ExtractBuffers {
+            unmerged: true,
+            ..ExtractBuffers::default()
+        };
+        let expected = extract_into(&world, assets, view, &mut unmerged, &mut isometric_raised());
+        let mut buffers = ExtractBuffers::default();
+        let merged = extract_into(&world, assets, view, &mut buffers, &mut isometric_raised());
+        assert_eq!(
+            instance_draws(&merged),
+            instance_draws(&expected),
+            "seed {seed}"
+        );
+        assert!(
+            merged.len() < expected.len(),
+            "seed {seed}: {} batches merged to {}",
+            expected.len(),
+            merged.len()
+        );
+        // A merged batch is solid while every batch whose instances it took
+        // was, whatever the view culled.
+        let mut solids = expected
+            .iter()
+            .flat_map(|batch| batch.instances.iter().map(|_| batch.solid));
+        for (index, batch) in merged.iter().enumerate() {
+            let took: Vec<bool> = solids.by_ref().take(batch.instances.len()).collect();
+            assert_eq!(
+                batch.solid,
+                took.iter().all(|&solid| solid),
+                "seed {seed}: batch {index}"
+            );
+        }
+        // Kept buffers, a second frame: the same.
+        let again = extract_into(&world, assets, view, &mut buffers, &mut isometric_raised());
+        assert_eq!(
+            instance_draws(&again),
+            instance_draws(&expected),
+            "seed {seed}"
+        );
+    }
+}
+
+#[test]
+fn isometric_an_orthogonal_world_extracts_alike_with_or_without_the_resource() {
+    for seed in 0..4 {
+        let absent = golden_world(seed, 300);
+        let mut inserted = golden_world(seed, 300);
+        inserted.insert_resource(Orientation::Orthogonal);
+        let assets = absent.get_resource::<AssetRegistry>().unwrap();
+        let view = view_bounds(&absent);
+        let without = extract_into(
+            &absent,
+            assets,
+            view,
+            &mut ExtractBuffers::default(),
+            &mut [],
+        );
+        let assets = inserted.get_resource::<AssetRegistry>().unwrap();
+        let with = extract_into(
+            &inserted,
+            assets,
+            view,
+            &mut ExtractBuffers::default(),
+            &mut [],
+        );
+        assert_same_batches(&with, &without, &format!("seed {seed}"));
+    }
+}

@@ -63,6 +63,18 @@
 //! vectors included, is reused across frames. Output bytes are unchanged from
 //! the tuple-sorting extract this replaced; `tests/sprite_extract.rs` keeps
 //! that extract as the reference.
+//!
+//! Redo 8.12 (`D-333`): under the isometric view (`Orientation`) a sprite
+//! draws at its ground point's view point, `Orientation::to_view` of its
+//! `Transform.position`, and a parallax layer shifts that point; its anchor,
+//! size, flip and turn then apply as in the plain view, and the view culls
+//! the quad as drawn. A `DrawHeight` lifts the quad up the screen in either
+//! view; an archetype that has one takes the general loop, as a flip does.
+//! Pass 2 then merges neighbours: a z-run's batch, or a raised layer's,
+//! goes on in the batch before it when that batch draws alike (texture,
+//! filter, material, overrides, lighting and clip), solid only while both
+//! were, so the order of every instance and how each draws are unchanged.
+//! The plain view opens its batches as before.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -70,11 +82,12 @@ use std::hash::Hasher;
 
 use glam::{BVec2, Vec2};
 use tungsten_core::assets::{SpriteAssetId, TextureHandle};
-use tungsten_core::components::{Backdrop, BackdropRepeat, SpriteFlip, Unlit};
+use tungsten_core::components::{Backdrop, BackdropRepeat, DrawHeight, SpriteFlip, Unlit};
 use tungsten_core::tween::UniformOverrideBlock;
 use tungsten_core::{
-    AssetRegistry, CameraState, Entity, FilterMode, MaterialAssetId, OptionalColumn, ParallaxLayer,
-    Sprite, SpriteAsset, Time, Transform, Visibility, World, parallax_world_position,
+    AssetRegistry, CameraState, Entity, FilterMode, MaterialAssetId, OptionalColumn, Orientation,
+    ParallaxLayer, Sprite, SpriteAsset, Time, Transform, Visibility, World,
+    parallax_world_position,
 };
 use tungsten_render::{SpriteBatch, SpriteInstance};
 
@@ -162,6 +175,18 @@ impl InstancePool {
             }
         }
         Vec::with_capacity(1 << class)
+    }
+
+    /// Bins `instances`, emptied, for a later `take`: a raised layer's
+    /// vector whose tiles went on in the batch before it (redo 8.12).
+    fn give(&mut self, mut instances: Vec<SpriteInstance>) {
+        let capacity = instances.capacity();
+        if capacity == 0 {
+            return;
+        }
+        instances.clear();
+        let class = (capacity.ilog2() as usize).min(POOL_CLASSES - 1);
+        self.bins[class].push(instances);
     }
 
     fn refill(&mut self, batches: &mut Vec<SpriteBatch>) {
@@ -265,6 +290,7 @@ pub(crate) struct SpriteWarnings {
 
 /// Buffers of the default sprite extract and the tilemap extract.
 #[derive(Default)]
+#[cfg_attr(test, allow(clippy::struct_excessive_bools))] // The tests' independent reference switches.
 pub(crate) struct ExtractBuffers {
     keys: Vec<SortKey>,
     /// Second buffer of the radix sort.
@@ -288,6 +314,9 @@ pub(crate) struct ExtractBuffers {
     /// Tilemap IDs the tilemap extract found no map for, warned about once
     /// each.
     pub(crate) unknown_tilemaps: Vec<String>,
+    /// Whether the tilemap extract warned that a map it draws isometric has
+    /// tiles that are not square (redo 8.12): once, for the first.
+    pub(crate) warned_not_square: bool,
     /// The sprites the last frame's pass 1 counted, culled ones included:
     /// the room its instance vector asks the pool for and the count
     /// `z_norm`'s first guess assumes. A keyless frame writes no key a kept
@@ -308,6 +337,10 @@ pub(crate) struct ExtractBuffers {
     /// frame: the tests' reference for it.
     #[cfg(test)]
     keyed_only: bool,
+    /// Opens a batch for every z-run and raised layer under the isometric
+    /// view too, as the plain view does: the tests' reference for the merge.
+    #[cfg(test)]
+    unmerged: bool,
     /// Frames that ran pass 1 again with keys, for the tests.
     #[cfg(test)]
     restarts: u32,
@@ -552,13 +585,49 @@ fn raised_order(z: i32) -> u32 {
 }
 
 /// Moves `layer`'s batches to the end of `out`, every tile at `z_norm`.
-fn place_layer(out: &mut Vec<SpriteBatch>, layer: &mut Vec<SpriteBatch>, z_norm: f32) {
+/// With `merge` (redo 8.12) a batch that draws as `out`'s last goes on in
+/// it, and its emptied vector goes back to `pool`.
+fn place_layer(
+    out: &mut Vec<SpriteBatch>,
+    layer: &mut Vec<SpriteBatch>,
+    z_norm: f32,
+    merge: bool,
+    pool: &mut InstancePool,
+) {
     for mut batch in layer.drain(..) {
         for tile in &mut batch.instances {
             tile.z_norm = z_norm;
         }
+        if merge
+            && let Some(last) = out.last_mut()
+            && draws_alike(last, &batch)
+        {
+            // Solid while all it holds was: an empty batch, a run whose
+            // sprites the view culled, holds nothing.
+            if last.instances.is_empty() {
+                last.solid = batch.solid;
+                std::mem::swap(&mut last.instances, &mut batch.instances);
+            } else {
+                last.solid &= batch.solid;
+                last.instances.extend_from_slice(&batch.instances);
+            }
+            pool.give(batch.instances);
+            continue;
+        }
         out.push(batch);
     }
+}
+
+/// Whether two batches draw alike: one texture, filter, material, override
+/// block, lighting and clip, so either's instances draw in the other's
+/// pipeline with the same uniforms (redo 8.12's merge).
+fn draws_alike(a: &SpriteBatch, b: &SpriteBatch) -> bool {
+    a.texture == b.texture
+        && a.filter == b.filter
+        && a.material_id == b.material_id
+        && a.lit == b.lit
+        && a.clip == b.clip
+        && a.uniform_overrides == b.uniform_overrides
 }
 
 /// The size render projects with: the surface size the app passed, else
@@ -585,7 +654,8 @@ pub fn view_box(world: &World) -> Option<(Vec2, Vec2)> {
 /// The instance that draws `asset` over `size` from its top-left
 /// `position`, turned by `rotation` about its centre, tinted `color`, at
 /// `z_norm` (redo 7.9): the asset's UVs, as the default extract writes
-/// them, for a game's own extract.
+/// them, for a game's own extract. `position` is a view point: under the
+/// isometric view, [`Orientation::to_view`] of a ground point.
 #[must_use]
 pub fn sprite_instance(
     asset: &SpriteAsset,
@@ -627,7 +697,7 @@ impl Batches {
     }
 
     /// Pushes `instance`, drawn from `asset`'s page with its filter and
-    /// lighting.
+    /// lighting; its position is a view point, as [`sprite_instance`]'s.
     pub fn push(&mut self, asset: &SpriteAsset, instance: SpriteInstance) {
         let lit = asset.lit_atlas.is_some();
         match self.batches.last_mut() {
@@ -661,7 +731,9 @@ const BEAM_TILES: usize = 1 << 16;
 /// 7.9): tiles of the sprite's own aspect at that width, turned along the
 /// segment, their pattern moved `offset` world pixels toward `to`, so a
 /// growing offset scrolls it; the tiles at the ends are cut short by their
-/// UVs where the segment ends. A segment or width of 0 lays nothing.
+/// UVs where the segment ends. A segment or width of 0 lays nothing. The
+/// ends are view points: under the isometric view, [`Orientation::to_view`]
+/// of ground points.
 #[allow(clippy::too_many_arguments)] // a beam's own description
 pub fn beam(
     batches: &mut Batches,
@@ -942,6 +1014,13 @@ fn extract_into(
     let (plain_loop, keyed_only) = (!buffers.general_only, buffers.keyed_only);
     #[cfg(not(test))]
     let (plain_loop, keyed_only) = (true, false);
+    // Under the isometric view (redo 8.12) sprites draw at their view points
+    // and pass 2 merges batches that draw alike.
+    let iso = Orientation::of(world).is_isometric();
+    #[cfg(test)]
+    let merge = iso && !buffers.unmerged;
+    #[cfg(not(test))]
+    let merge = iso;
     let ExtractBuffers {
         keys,
         keys_swap,
@@ -1012,10 +1091,11 @@ fn extract_into(
             let first = entities.first();
             let flips = first.is_some_and(|&e| world.has::<SpriteFlip>(e));
             let unlit = first.is_some_and(|&e| world.has::<Unlit>(e));
+            let lifts = first.is_some_and(|&e| world.has::<DrawHeight>(e));
             if keyed {
                 keys.reserve(entities.len());
             }
-            if plain_loop && override_blocks.is_none() && !flips {
+            if plain_loop && override_blocks.is_none() && !flips && !lifts {
                 let mut out = Pass1Out {
                     keys,
                     records,
@@ -1024,7 +1104,8 @@ fn extract_into(
                     warnings,
                 };
                 let columns = (entities, transforms, sprites, visibilities);
-                // Four loops: keyed or not, with a parallax column or none.
+                // Eight loops: keyed or not, with a parallax column or none,
+                // in the plain view or the isometric one.
                 macro_rules! rows {
                     ($keyed:literal, $place:expr) => {
                         plain_rows::<$keyed, _>(
@@ -1032,19 +1113,36 @@ fn extract_into(
                         )
                     };
                 }
-                match (keyed, parallaxes) {
-                    (true, None) => rows!(true, |_, t| t.position),
-                    (false, None) => rows!(false, |_, t| t.position),
-                    (true, Some(layers)) => rows!(true, |row, t| {
+                const ISO: Orientation = Orientation::Isometric;
+                match (keyed, parallaxes, iso) {
+                    (true, None, false) => rows!(true, |_, t| t.position),
+                    (false, None, false) => rows!(false, |_, t| t.position),
+                    (true, Some(layers), false) => rows!(true, |row, t| {
                         parallax_world_position(
                             t.position,
                             layers[row].scroll_factor,
                             camera_position,
                         )
                     }),
-                    (false, Some(layers)) => rows!(false, |row, t| {
+                    (false, Some(layers), false) => rows!(false, |row, t| {
                         parallax_world_position(
                             t.position,
+                            layers[row].scroll_factor,
+                            camera_position,
+                        )
+                    }),
+                    (true, None, true) => rows!(true, |_, t| ISO.to_view(t.position)),
+                    (false, None, true) => rows!(false, |_, t| ISO.to_view(t.position)),
+                    (true, Some(layers), true) => rows!(true, |row, t| {
+                        parallax_world_position(
+                            ISO.to_view(t.position),
+                            layers[row].scroll_factor,
+                            camera_position,
+                        )
+                    }),
+                    (false, Some(layers), true) => rows!(false, |row, t| {
+                        parallax_world_position(
+                            ISO.to_view(t.position),
                             layers[row].scroll_factor,
                             camera_position,
                         )
@@ -1106,14 +1204,22 @@ fn extract_into(
                         }
                     };
 
-                    let mut position = match parallax {
-                        Some(layer) => parallax_world_position(
-                            t.position,
-                            layer.scroll_factor,
-                            camera_position,
-                        ),
-                        None => t.position,
+                    // The drawn point: the view's, shifted by a parallax layer
+                    // and lifted by a `DrawHeight` (redo 8.12).
+                    let point = if iso {
+                        Orientation::Isometric.to_view(t.position)
+                    } else {
+                        t.position
                     };
+                    let mut position = match parallax {
+                        Some(layer) => {
+                            parallax_world_position(point, layer.scroll_factor, camera_position)
+                        }
+                        None => point,
+                    };
+                    if lifts && let Some(height) = world.get::<DrawHeight>(e) {
+                        position.y -= height.0;
+                    }
                     let size = Vec2::new(
                         asset.width as f32 * t.scale.x,
                         asset.height as f32 * t.scale.y,
@@ -1314,15 +1420,20 @@ fn extract_into(
                 while let Some((layer_z, layer)) = raised.get_mut(layers_placed)
                     && raised_order(*layer_z) <= z
                 {
-                    place_layer(&mut out, layer, z_norm(places, start + layers_placed));
+                    place_layer(
+                        &mut out,
+                        layer,
+                        z_norm(places, start + layers_placed),
+                        merge,
+                        pool,
+                    );
                     layers_placed += 1;
                 }
             }
             let class = &mut classes[first.class as usize];
             if class.run != run {
                 class.run = run;
-                class.batch = out.len() as u32;
-                out.push(SpriteBatch {
+                let opened = SpriteBatch {
                     texture: class.texture,
                     filter: class.filter,
                     instances: Vec::new(),
@@ -1331,11 +1442,26 @@ fn extract_into(
                     lit: class.lit,
                     solid: false,
                     clip: None,
-                });
+                };
+                // Merging, the run goes on in the batch before it when that
+                // batch draws alike.
+                if merge
+                    && let Some(last) = out.last_mut()
+                    && draws_alike(last, &opened)
+                {
+                    class.batch = (out.len() - 1) as u32;
+                } else {
+                    class.batch = out.len() as u32;
+                    out.push(opened);
+                }
             }
             let batch = class.batch as usize;
             let span = &keys[start..end];
             if span_culled < span.len() {
+                if merge {
+                    // A sprite's batch is never solid, nor one it went on in.
+                    out[batch].solid = false;
+                }
                 let instances = &mut out[batch].instances;
                 if instances.capacity() == 0 {
                     let len = sprite_batch_lens.get(batch).map_or(0, |&len| len as usize);
@@ -1361,7 +1487,13 @@ fn extract_into(
             start = end;
         }
         while let Some((_, layer)) = raised.get_mut(layers_placed) {
-            place_layer(&mut out, layer, z_norm(places, total + layers_placed));
+            place_layer(
+                &mut out,
+                layer,
+                z_norm(places, total + layers_placed),
+                merge,
+                pool,
+            );
             layers_placed += 1;
         }
         if culled > 0 {

@@ -14,9 +14,10 @@ use tungsten_core::assets::{
     ParticleConfigRegistry, SceneData, SceneTransform, TilemapInstance, TilemapRegistry,
 };
 use tungsten_core::{
-    AssetRegistry, CommandBuffer, ComponentRegistry, Easing, Light, LightKind, MissingAsset,
-    ParallaxLayer, ParticleEmitter, ParticleEmitterState, PreparedComponent, SpawnContext, Sprite,
-    SpriteAssetId, SpriteSquashStretch, SquashTrigger, Tag, Transform, Visibility, World,
+    AssetRegistry, CommandBuffer, ComponentRegistry, DrawHeight, Easing, Light, LightKind,
+    MissingAsset, ParallaxLayer, ParticleEmitter, ParticleEmitterState, PreparedComponent,
+    SpawnContext, Sprite, SpriteAssetId, SpriteSquashStretch, SquashTrigger, Tag, Transform,
+    Visibility, World,
 };
 
 use crate::state::{SceneEntity, StateId};
@@ -132,10 +133,13 @@ fn scene_transform(transform: &SceneTransform) -> Transform {
     }
 }
 
-/// Registers `light`, `parallax_layer` and `tilemap`, the components the
-/// default extracts draw; `App::with_plugins` calls it before the plugins
-/// build.
+/// Registers `draw_height`, `light`, `parallax_layer` and `tilemap`, the
+/// components the default extracts draw; `App::with_plugins` calls it before
+/// the plugins build.
 pub(crate) fn register_extract_components(world: &mut World) {
+    world.register_component_with("draw_height", |def: DrawHeightDef, _: &SpawnContext<'_>| {
+        (DrawHeight(def.0),)
+    });
     world.register_component_with("light", |def: LightDef, _: &SpawnContext<'_>| (def.0,));
     world.register_component_with(
         "parallax_layer",
@@ -331,6 +335,24 @@ impl TryFrom<LightFields> for LightDef {
             intensity,
             priority,
         }))
+    }
+}
+
+/// `components.draw_height`: a finite number of view pixels up the screen
+/// (redo 8.12).
+#[derive(Deserialize)]
+#[serde(try_from = "f32")]
+struct DrawHeightDef(f32);
+
+impl TryFrom<f32> for DrawHeightDef {
+    type Error = String;
+
+    fn try_from(height: f32) -> Result<Self, String> {
+        if height.is_finite() {
+            Ok(Self(height))
+        } else {
+            Err(format!("`draw_height` must be finite (got {height})"))
+        }
     }
 }
 

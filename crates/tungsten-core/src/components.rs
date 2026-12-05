@@ -5,6 +5,7 @@ use std::sync::Arc;
 use glam::{Vec2, Vec3};
 
 use crate::assets::{AssetId, MaterialAssetId, ParticleConfig, ParticleMeshAssetId, SpriteAssetId};
+use crate::camera::Orientation;
 use crate::ecs::{Entity, World};
 use crate::physics::Position;
 use crate::rng::Pcg32;
@@ -165,13 +166,27 @@ impl Default for Visibility {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct SpriteFlip(pub bool);
 
+/// Lifts its entity's sprite this many view pixels up the screen at zoom 1
+/// (redo 8.12, `D-333`), in either view: a bolt in flight above its ground
+/// point, a lamp on its post. Only drawing reads it, the default sprite
+/// extract and [`sprite_point`]; physics, depth sorts and saves never do.
+/// Scenes and prefabs write it as `draw_height`.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct DrawHeight(pub f32);
+
 /// Where the default extract draws the named point `name` of `entity`'s
 /// current sprite (redo 7.10p), in world pixels: the manifest's `points`
 /// entry, mirrored by its [`SpriteFlip`] as the image is, scaled by its
 /// [`Transform`]'s scale and turned with its rotation about the sprite's
-/// anchor, or about the quad's centre without one. `None` without a
-/// `Transform`, a [`Sprite`], its registered sprite or the point. A sprite
-/// on a parallax layer is drawn shifted by the camera; this point is not.
+/// anchor, or about the quad's centre without one, the quad lifted by its
+/// [`DrawHeight`]. `None` without a `Transform`, a [`Sprite`], its
+/// registered sprite or the point. A sprite on a parallax layer is drawn
+/// shifted by the camera; this point is not.
+///
+/// Under the isometric view ([`Orientation`], redo 8.12) the quad is placed
+/// in the view, from [`Orientation::to_view`] of the entity's point, and the
+/// named point comes back as the ground point that maps to where it draws,
+/// so what spawns there draws on it.
 ///
 /// ```
 /// use glam::Vec2;
@@ -212,15 +227,19 @@ pub fn sprite_point(world: &World, entity: Entity, name: &str) -> Option<Vec2> {
         }
     };
     // The quad's top-left, as the extract places it: an anchor lands on
-    // the entity's point and the quad turns about it.
-    let mut top_left = transform.position;
+    // the entity's drawn point and the quad turns about it.
+    let orientation = Orientation::of(world);
+    let mut top_left = orientation.to_view(transform.position);
+    if let Some(height) = world.get::<DrawHeight>(entity) {
+        top_left.y -= height.0;
+    }
     if let Some(anchor) = asset.anchor {
         let anchor = Vec2::from(mirror(anchor)) * transform.scale;
         let arm = size * 0.5 - anchor;
         top_left += turn(arm) - arm - anchor;
     }
     let local = Vec2::from(mirror(point)) * transform.scale;
-    Some(top_left + size * 0.5 + turn(local - size * 0.5))
+    Some(orientation.to_ground(top_left + size * 0.5 + turn(local - size * 0.5)))
 }
 
 /// Draws its entity's sprite on the stock sprite pipeline though the sprite

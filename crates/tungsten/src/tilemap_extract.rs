@@ -6,14 +6,32 @@
 //! cell's bottom-left, and the view's cell range widens left and down by
 //! the map's widest and tallest whole tile, so one whose cell is out of view
 //! still draws its part in view.
+//!
+//! Under the isometric view (redo 8.12, `D-333`) a cell of side `c`, the
+//! map's tile width, is the ground square from `origin + (col, row) × c`,
+//! and every tile draws at its sprite's own size with its bottom centre on
+//! the cell's bottom vertex, `to_view` of the square's far corner: a 2c × c
+//! floor fills the cell's diamond and a taller block stands on it. A map
+//! whose tiles are not square draws on its tile width, the first such map
+//! warned about once. The
+//! cells come from `ground_rect` of the view, widened by how far the
+//! tallest and widest tile reach past a diamond, and each tile's drawn rect
+//! is then culled against the view. Layers draw diagonal by diagonal, back
+//! to front, a layer drawn whole opening a batch at each change of page. In
+//! the default base a layer with a `z` stands: each diagonal
+//! of it goes into `raised` on its own, at the layer's `z` plus the rounded
+//! view height of its cells' ground centre, as `DepthSort` rounds an
+//! actor's, so the sort draws each among the sprites.
 
+use glam::Vec2;
 use tungsten_core::assets::{LayerKind, TextureHandle, TileIndex, TilemapData, TilemapRegistry};
 use tungsten_core::{
-    AssetRegistry, CameraState, Entity, FilterMode, SpriteAsset, TilemapInstance, World,
+    AssetRegistry, CameraState, Entity, FilterMode, Orientation, SpriteAsset, TilemapInstance,
+    World,
 };
 use tungsten_render::{SpriteBatch, SpriteInstance};
 
-use crate::sprite_extract::{ExtractScratch, render_viewport};
+use crate::sprite_extract::{ExtractScratch, InstancePool, render_viewport};
 
 /// What a tile instance needs from its sprite asset.
 #[derive(Clone, Copy)]
@@ -101,13 +119,14 @@ pub fn extract_tilemaps(world: &World) -> Vec<SpriteBatch> {
     extract_layers(world, None, None)
 }
 
-/// A layer the default sprite base draws among the sprites: its `z` and
-/// its batches.
+/// A layer the default sprite base draws among the sprites, or under the
+/// isometric view one diagonal of it: its `z` and its batches.
 pub(crate) type RaisedLayer = (i32, Vec<SpriteBatch>);
 
 /// [`extract_tilemaps`] for the default sprite base: the layers without a
 /// `z`, while each layer with one goes into `raised`, map by map in file
-/// order, untouched when no layer has one.
+/// order, a diagonal at a time from the back under the isometric view,
+/// untouched when no layer has one.
 pub(crate) fn extract_tiles_raising(
     world: &World,
     raised: &mut Vec<RaisedLayer>,
@@ -137,6 +156,7 @@ fn extract_layers(
     let Some(assets) = world.get_resource::<AssetRegistry>() else {
         return vec![];
     };
+    let iso = Orientation::of(world).is_isometric();
     let camera = world
         .get_resource::<CameraState>()
         .copied()
@@ -151,6 +171,7 @@ fn extract_layers(
         let pool = &mut buffers.pool;
         let batch_lens = &mut buffers.tile_batch_lens;
         let unknown = &mut buffers.unknown_tilemaps;
+        let warned_not_square = &mut buffers.warned_not_square;
         let mut out: Vec<SpriteBatch> = Vec::new();
 
         for (_entity, instance) in world.query::<(Entity, &TilemapInstance)>() {
@@ -164,6 +185,30 @@ fn extract_layers(
                 }
                 continue;
             };
+            if iso {
+                if data.tile_width != data.tile_height && !*warned_not_square {
+                    log::warn!(
+                        "extract_tilemaps: '{}' draws isometric on its tile width {}, though its \
+                         tiles are {} x {}, not square; a later map like it goes unwarned",
+                        instance.id,
+                        data.tile_width,
+                        data.tile_width,
+                        data.tile_height
+                    );
+                    *warned_not_square = true;
+                }
+                isometric_map(
+                    data,
+                    instance.origin,
+                    assets,
+                    (view_min, view_max),
+                    names,
+                    raised.as_deref_mut(),
+                    &mut out,
+                    (&mut *tileset, &mut *pool, batch_lens.as_slice()),
+                );
+                continue;
+            }
 
             let tw = data.tile_width as f32;
             let th = data.tile_height as f32;
@@ -305,6 +350,170 @@ fn extract_layers(
         batch_lens.extend(out.iter().map(|batch| batch.instances.len() as u32));
         out
     })
+}
+
+/// The isometric view's cells and layers of one map (redo 8.12): what
+/// [`extract_layers`] draws of it, each tile on its cell's diamond, a layer
+/// diagonal by diagonal from the back, and a standing layer's diagonals into
+/// `raised` one by one.
+#[allow(clippy::too_many_arguments)]
+fn isometric_map(
+    data: &TilemapData,
+    origin: Vec2,
+    assets: &AssetRegistry,
+    (view_min, view_max): (Vec2, Vec2),
+    names: Option<&[&str]>,
+    mut raised: Option<&mut Vec<RaisedLayer>>,
+    out: &mut Vec<SpriteBatch>,
+    (tileset, pool, hints): (&mut TilesetCache, &mut InstancePool, &[u32]),
+) {
+    const ISO: Orientation = Orientation::Isometric;
+    if data.tile_width == 0 || data.width == 0 || data.height == 0 {
+        return;
+    }
+    let c = data.tile_width as f32;
+    tileset.begin(data.tileset.len());
+    // How far a tile's drawn rect reaches past its cell's diamond: half a
+    // cell above and below at its bottom corners, and the tallest and widest
+    // sprites' excess over a floor's 2c x c.
+    let (mut wide, mut tall) = (0.0f32, 0.0f32);
+    for tile in 0..data.tileset.len() {
+        if let Some(sprite) = tileset.get(tile, || assets.get_sprite(&data.tileset[tile])) {
+            wide = wide.max(sprite.size[0]);
+            tall = tall.max(sprite.size[1]);
+        }
+    }
+    let side = (wide - 2.0 * c).max(0.0) * 0.5;
+    let (ground_min, ground_max) = ISO.ground_rect(
+        view_min - Vec2::new(side, c * 0.5),
+        view_max + Vec2::new(side, (tall - c).max(0.0) + c * 0.5),
+    );
+    let low = (ground_min - origin) / c;
+    let high = (ground_max - origin) / c;
+    let col_lo = low.x.floor().max(0.0) as u32;
+    let row_lo = low.y.floor().max(0.0) as u32;
+    let col_hi = (high.x.ceil().max(0.0) as u32).min(data.width);
+    let row_hi = (high.y.ceil().max(0.0) as u32).min(data.height);
+    if col_lo >= col_hi || row_lo >= row_hi {
+        return;
+    }
+    let width = data.width as usize;
+
+    for (index, layer) in data.layers.iter().enumerate() {
+        if layer.kind != LayerKind::Render
+            || names.is_some_and(|names| !names.contains(&layer.name.as_str()))
+        {
+            continue;
+        }
+        let draw = data.layer_draw(index);
+        let standing = draw.z.filter(|_| raised.is_some());
+        let layer_start = out.len();
+        let mut last: Option<(TextureHandle, bool, usize)> = None;
+        for diagonal in col_lo + row_lo..col_hi + row_hi - 1 {
+            // The diagonal's cells in range, left to right on the screen.
+            let first = col_lo.max((diagonal + 1).saturating_sub(row_hi));
+            let end = (col_hi - 1).min(diagonal - row_lo) + 1;
+            if first >= end {
+                continue;
+            }
+            let (target, start, len) = match (standing, raised.as_deref_mut()) {
+                (Some(z), Some(raised)) => {
+                    let foot =
+                        origin + (Vec2::new(first as f32, (diagonal - first) as f32) + 0.5) * c;
+                    raised.push((depth(z, ISO.to_view(foot).y), Vec::new()));
+                    last = None;
+                    let group = &mut raised.last_mut().expect("just pushed").1;
+                    (group, 0, Some((end - first) as usize))
+                }
+                _ => (&mut *out, layer_start, None),
+            };
+            for col in first..end {
+                let row = diagonal - col;
+                let tile = layer.tiles[row as usize * width + col as usize];
+                if tile < 0 {
+                    continue;
+                }
+                let tile = tile as usize;
+                let Some(sprite) = tileset.get(tile, || {
+                    data.tileset
+                        .get(tile)
+                        .and_then(|sprite_id| assets.get_sprite(sprite_id))
+                }) else {
+                    continue;
+                };
+                let corner = origin + Vec2::new(col as f32 + 1.0, row as f32 + 1.0) * c;
+                let bottom = ISO.to_view(corner);
+                let [w, h] = sprite.size;
+                let top_left = Vec2::new(bottom.x - w * 0.5, bottom.y - h);
+                if top_left.x > view_max.x
+                    || top_left.x + w < view_min.x
+                    || top_left.y > view_max.y
+                    || bottom.y < view_min.y
+                {
+                    continue;
+                }
+                let lit = sprite.lit && !draw.unlit;
+                let batch = match last {
+                    Some((atlas, last_lit, batch)) if atlas == sprite.atlas && last_lit == lit => {
+                        batch
+                    }
+                    _ => {
+                        // No two tiles of a standing diagonal overlap, so a
+                        // tile joins its page's batch in the group; a layer
+                        // drawn whole keeps its diagonals' order, a new batch
+                        // at each change of page.
+                        let opened = len.and_then(|_| {
+                            target[start..]
+                                .iter()
+                                .position(|batch| batch.texture == sprite.atlas && batch.lit == lit)
+                        });
+                        let batch = if let Some(offset) = opened {
+                            start + offset
+                        } else {
+                            let len = len.unwrap_or_else(|| {
+                                hints.get(target.len()).map_or(0, |&len| len as usize)
+                            });
+                            let mut batch = SpriteBatch::new(sprite.atlas, sprite.filter);
+                            batch.lit = lit;
+                            // Solid until a tile of it is not.
+                            batch.solid = true;
+                            batch.instances = pool.take(len);
+                            target.push(batch);
+                            target.len() - 1
+                        };
+                        last = Some((sprite.atlas, lit, batch));
+                        batch
+                    }
+                };
+                if !(sprite.solid && draw.tint[3] == 255) {
+                    target[batch].solid = false;
+                }
+                target[batch].instances.push(SpriteInstance {
+                    position: top_left.to_array(),
+                    size: [w, h],
+                    rotation: 0.0,
+                    color: draw.tint,
+                    uv_min: sprite.uv_min,
+                    uv_size: sprite.uv_size,
+                    z_norm: 0.0,
+                    _pad: 0.0,
+                });
+            }
+            // A diagonal with nothing in view takes no place.
+            if standing.is_some()
+                && let Some(raised) = raised.as_deref_mut()
+                && raised.last().is_some_and(|(_, batches)| batches.is_empty())
+            {
+                raised.pop();
+            }
+        }
+    }
+}
+
+/// A standing diagonal's sort key: its layer's `z` plus its view height
+/// rounded, as `DepthSort` sets an actor's `z_order`.
+fn depth(z: i32, y: f32) -> i32 {
+    (f64::from(z) + f64::from(y).round()).clamp(f64::from(i32::MIN), f64::from(i32::MAX)) as i32
 }
 
 /// How many cells left and below the view a whole tile of `data` can reach

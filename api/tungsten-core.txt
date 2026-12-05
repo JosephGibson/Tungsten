@@ -7674,6 +7674,24 @@ impl core::marker::Unpin for tungsten_core::components::Backdrop
 impl core::marker::UnsafeUnpin for tungsten_core::components::Backdrop
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::components::Backdrop
 impl core::panic::unwind_safe::UnwindSafe for tungsten_core::components::Backdrop
+pub struct tungsten_core::components::DrawHeight(pub f32)
+impl core::clone::Clone for tungsten_core::components::DrawHeight
+pub fn tungsten_core::components::DrawHeight::clone(&self) -> tungsten_core::components::DrawHeight
+impl core::cmp::PartialEq for tungsten_core::components::DrawHeight
+pub fn tungsten_core::components::DrawHeight::eq(&self, &tungsten_core::components::DrawHeight) -> bool
+impl core::default::Default for tungsten_core::components::DrawHeight
+pub fn tungsten_core::components::DrawHeight::default() -> tungsten_core::components::DrawHeight
+impl core::fmt::Debug for tungsten_core::components::DrawHeight
+pub fn tungsten_core::components::DrawHeight::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for tungsten_core::components::DrawHeight
+impl core::marker::StructuralPartialEq for tungsten_core::components::DrawHeight
+impl core::marker::Freeze for tungsten_core::components::DrawHeight
+impl core::marker::Send for tungsten_core::components::DrawHeight
+impl core::marker::Sync for tungsten_core::components::DrawHeight
+impl core::marker::Unpin for tungsten_core::components::DrawHeight
+impl core::marker::UnsafeUnpin for tungsten_core::components::DrawHeight
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::components::DrawHeight
+impl core::panic::unwind_safe::UnwindSafe for tungsten_core::components::DrawHeight
 pub struct tungsten_core::components::Light
 pub tungsten_core::components::Light::color: glam::f32::vec3::Vec3
 pub tungsten_core::components::Light::intensity: f32
@@ -22509,6 +22527,24 @@ impl core::marker::Unpin for tungsten_core::post::DitherParams
 impl core::marker::UnsafeUnpin for tungsten_core::post::DitherParams
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::post::DitherParams
 impl core::panic::unwind_safe::UnwindSafe for tungsten_core::post::DitherParams
+pub struct tungsten_core::DrawHeight(pub f32)
+impl core::clone::Clone for tungsten_core::components::DrawHeight
+pub fn tungsten_core::components::DrawHeight::clone(&self) -> tungsten_core::components::DrawHeight
+impl core::cmp::PartialEq for tungsten_core::components::DrawHeight
+pub fn tungsten_core::components::DrawHeight::eq(&self, &tungsten_core::components::DrawHeight) -> bool
+impl core::default::Default for tungsten_core::components::DrawHeight
+pub fn tungsten_core::components::DrawHeight::default() -> tungsten_core::components::DrawHeight
+impl core::fmt::Debug for tungsten_core::components::DrawHeight
+pub fn tungsten_core::components::DrawHeight::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for tungsten_core::components::DrawHeight
+impl core::marker::StructuralPartialEq for tungsten_core::components::DrawHeight
+impl core::marker::Freeze for tungsten_core::components::DrawHeight
+impl core::marker::Send for tungsten_core::components::DrawHeight
+impl core::marker::Sync for tungsten_core::components::DrawHeight
+impl core::marker::Unpin for tungsten_core::components::DrawHeight
+impl core::marker::UnsafeUnpin for tungsten_core::components::DrawHeight
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::components::DrawHeight
+impl core::panic::unwind_safe::UnwindSafe for tungsten_core::components::DrawHeight
 pub struct tungsten_core::Entity
 impl tungsten_core::Entity
 pub const tungsten_core::Entity::PLACEHOLDER: tungsten_core::Entity

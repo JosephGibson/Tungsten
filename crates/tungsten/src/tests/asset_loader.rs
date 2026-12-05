@@ -2458,3 +2458,41 @@ fn points_reach_the_registry_on_every_path() {
     assert!(!apply_points(&mut registry, "walk_1", &moved), "unchanged");
     assert!(!apply_points(&mut registry, "missing", &moved));
 }
+
+#[test]
+fn draw_height_a_scene_gives_it_and_a_height_not_finite_is_refused() {
+    use tungsten_core::DrawHeight;
+
+    let mut world = umbrella_components_world();
+    let data = scene_from(
+        &world,
+        r#"{ "entities": [
+            { "transform": { "position": [0.0, 0.0] }, "components": { "draw_height": 24 } },
+            { "transform": { "position": [0.0, 0.0] }, "components": { "draw_height": -4.5 } }
+        ] }"#,
+    );
+    spawn_scene(&mut world, &data, "gameplay");
+    flush(&mut world);
+    let mut heights: Vec<f32> = world
+        .query::<&DrawHeight>()
+        .map(|height| height.0)
+        .collect();
+    heights.sort_by(f32::total_cmp);
+    assert_eq!(heights, [-4.5, 24.0]);
+
+    for (value, expected) in [
+        ("1e40", "`draw_height` must be finite (got inf)"),
+        (r#""high""#, "invalid type: string"),
+        (r#"{ "height": 4 }"#, "invalid type: map"),
+    ] {
+        let src = format!(
+            r#"{{ "entities": [ {{ "transform": {{ "position": [0.0, 0.0] }}, "components": {{ "draw_height": {value} }} }} ] }}"#
+        );
+        let dir = tempdir();
+        let path = dir.join("scene.json");
+        write(&path, &src);
+        let err = load_scene(&world, &path).unwrap_err().to_string();
+        fs::remove_dir_all(&dir).unwrap();
+        assert!(err.contains(expected), "{value}: {err}");
+    }
+}

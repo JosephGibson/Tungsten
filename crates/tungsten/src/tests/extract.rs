@@ -6,9 +6,9 @@ use glam::Vec2;
 use std::path::PathBuf;
 use tungsten_core::assets::{LayerKind, TilemapRegistry, UvRect};
 use tungsten_core::{
-    AssetRegistry, CameraController, CameraRig, Config, FilterMode, FixedRig, Plugin, Schedule,
-    Sprite, SpriteAssetId, TextureHandle, TilemapData, TilemapInstance, TilemapLayer, Transform,
-    Visibility, WorldLabel,
+    AssetRegistry, CameraController, CameraRig, Config, FilterMode, FixedRig, Orientation, Plugin,
+    Schedule, Sprite, SpriteAssetId, TextureHandle, TilemapData, TilemapInstance, TilemapLayer,
+    Transform, Visibility, WorldLabel,
 };
 use tungsten_render::SpriteInstance;
 
@@ -777,4 +777,158 @@ fn backdrops_share_a_batch_while_they_agree_on_being_solid() {
     assert_eq!(draw.sprites.len(), 1);
     assert!(!draw.sprites[0].solid);
     assert_eq!(draw.sprites[0].instances.len(), 2);
+}
+
+// Redo 8.12: standing tiles among the sprites under the isometric view.
+
+/// Registers a `width` x `height` sprite on atlas page `page`.
+fn register_sized(world: &mut World, id: &str, page: u32, (width, height): (u32, u32)) {
+    world.resource_mut::<AssetRegistry>().register_sprite(
+        id.to_string(),
+        FilterMode::Nearest,
+        width,
+        height,
+        PathBuf::from(format!("test/{id}.png")),
+        TextureHandle(page),
+        UvRect::FULL,
+        None,
+        None,
+        None,
+    );
+}
+
+/// Where [`isometric_room`]'s map starts on the ground: its view lies wholly
+/// in the app camera's, which shows the world from its top-left corner.
+const ROOM: Vec2 = Vec2::new(160.0, 0.0);
+
+/// An app under the isometric view with a 5 x 5 map of 16 px cells at
+/// [`ROOM`]: tileset entry 0, `floor`, over every cell of a ground layer, and
+/// entry 1, `wall`, in a layer standing at `z` 0 on each of `walls`.
+fn isometric_room(walls: &[(u32, u32)]) -> App {
+    use tungsten_core::assets::tilemap::LayerDraw;
+    let mut app = new_app();
+    let world = app.world_mut();
+    world.insert_resource(Orientation::Isometric);
+    let mut map = TilemapData::new(16, 16, 5, 5);
+    map.tileset = vec!["floor".to_string(), "wall".to_string()];
+    let mut standing = vec![-1; 25];
+    for &(col, row) in walls {
+        standing[(row * 5 + col) as usize] = 1;
+    }
+    map.layers = vec![
+        TilemapLayer {
+            name: "floor".to_string(),
+            kind: LayerKind::Render,
+            tiles: vec![0; 25],
+        },
+        TilemapLayer {
+            name: "walls".to_string(),
+            kind: LayerKind::Render,
+            tiles: standing,
+        },
+    ];
+    map.set_layer_draw(
+        1,
+        LayerDraw {
+            z: Some(0),
+            ..LayerDraw::DEFAULT
+        },
+    );
+    world
+        .resource_mut::<TilemapRegistry>()
+        .insert("map".to_string(), map);
+    world.spawn_with((TilemapInstance::new("map", ROOM),));
+    app
+}
+
+/// An actor on page `page` standing at ground `ROOM + at`, sorted as
+/// `DepthSort` sorts it from a base of 0: by the rounded view height of its
+/// point.
+fn spawn_actor(world: &mut World, page: u32, at: Vec2) {
+    let at = ROOM + at;
+    let id = format!("actor{page}_{}_{}", at.x, at.y);
+    let asset = {
+        register_sized(world, &id, page, (16, 16));
+        world.resource::<AssetRegistry>().sprite_id(&id).unwrap()
+    };
+    let z = Orientation::Isometric.to_view(at).y.round() as i32;
+    spawn_sprite(world, asset, at, z);
+}
+
+/// The frame's drawn batches: each one's page, instance count and solidity.
+fn isometric_frame(app: App) -> Vec<(u32, usize, bool)> {
+    let mut harness = Harness::new(app);
+    harness.step(1);
+    let draw = harness.draw().expect("a completed frame");
+    draw.sprites
+        .iter()
+        .map(|batch| (batch.texture.0, batch.instances.len(), batch.solid))
+        .collect()
+}
+
+#[test]
+fn isometric_actors_behind_and_in_front_of_a_standing_wall_draw_around_it() {
+    // The wall stands on cell (2, 2); its cells' ground centre, ROOM +
+    // (40, 40), draws 120 down the screen, so its diagonal sorts at z 120.
+    let mut app = isometric_room(&[(2, 2)]);
+    let world = app.world_mut();
+    register_sized(world, "floor", 5, (32, 16));
+    register_sized(world, "wall", 1, (32, 40));
+    // The cell behind (1, 2) sorts at 112, the one beside it (3, 1) at
+    // 120, a tie, and the one in front (3, 2) at 128.
+    spawn_actor(world, 2, Vec2::new(24.0, 40.0));
+    spawn_actor(world, 3, Vec2::new(56.0, 24.0));
+    spawn_actor(world, 4, Vec2::new(56.0, 40.0));
+    let pages: Vec<u32> = isometric_frame(app)
+        .iter()
+        .map(|&(page, _, _)| page)
+        .collect();
+    // The floor under all; behind, the wall, then at the tie the actor
+    // beside it after the tile; in front, last.
+    assert_eq!(pages, [5, 2, 1, 3, 4]);
+}
+
+#[test]
+fn isometric_a_ground_layers_solid_batch_stays_apart_from_the_merge() {
+    use tungsten_core::SpriteAlpha;
+    // Floors, walls and actors on one page, all opaque and nearest: the
+    // walls and actors merge into one batch, which a sprite makes unsolid;
+    // the ground layer's batch stays its own and solid.
+    let mut app = isometric_room(&[(2, 2), (0, 4), (4, 0)]);
+    let world = app.world_mut();
+    register_sized(world, "floor", 1, (32, 16));
+    register_sized(world, "wall", 1, (32, 40));
+    for id in ["floor", "wall"] {
+        world
+            .resource_mut::<AssetRegistry>()
+            .set_sprite_alpha(id, SpriteAlpha::Opaque);
+    }
+    spawn_actor(world, 1, Vec2::new(24.0, 40.0));
+    spawn_actor(world, 1, Vec2::new(56.0, 40.0));
+    assert_eq!(isometric_frame(app), [(1, 25, true), (1, 5, false)]);
+}
+
+#[test]
+fn isometric_a_standing_layer_draws_diagonal_by_diagonal_from_the_back() {
+    let every: Vec<(u32, u32)> = (0..5)
+        .flat_map(|row| (0..5).map(move |col| (col, row)))
+        .collect();
+    let mut app = isometric_room(&every);
+    let world = app.world_mut();
+    register_sized(world, "floor", 5, (32, 16));
+    register_sized(world, "wall", 1, (32, 40));
+    let mut harness = Harness::new(app);
+    harness.step(1);
+    let draw = harness.draw().expect("a completed frame");
+    // One merged batch of the 25 walls after the floor's, each drawn
+    // after every wall behind it: bottoms down the screen, then left to
+    // right along a diagonal.
+    assert_eq!(draw.sprites.len(), 2);
+    let feet: Vec<(f32, f32)> = draw.sprites[1]
+        .instances
+        .iter()
+        .map(|i| (i.position[1] + i.size[1], i.position[0]))
+        .collect();
+    assert_eq!(feet.len(), 25);
+    assert!(feet.windows(2).all(|pair| pair[0] < pair[1]), "{feet:?}");
 }
