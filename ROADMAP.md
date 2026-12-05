@@ -196,3 +196,10 @@ What is being worked on, what comes next and what waits, one line per item ([ope
 - A monster's skills following its `level`: an ability entry keeps its own level whatever its holder's (`D-332`).
 - `tungsten check` warning for an item base with no prefix or no suffix eligible at its highest drop level (`D-332`).
 - The `loot` row's allocations, for 8.11 or 9.1: its guard's 60-frame window at `min` allocates 25.97 MB in 15,275 allocations, about 430 KB a frame for 4 rolls and one monster, which 9.1, pricing the row, reads in `roll_item` (`D-332`).
+- A check that refuses standing art wider than a cell under the isometric view, which its author cuts per cell (`D-333`).
+- The batch merge in orthogonal frames, for 8.11 or 9.2: it would move 02's `max_sprite_batches` pins (`D-333`).
+- Click-to-move as a kit item, should a third game want it: the `crypt` sketch's own system today (`D-333`).
+- The inspector's picking under the isometric view (`D-333`).
+- Exact stay-in-view, wrap and despawn under the isometric view: `unshaken_view` returns the view's `ground_rect`, a superset (`D-333`).
+- A smooth fade for a standing tile before a `ViewFocus`, which fades at once today (`D-333`).
+- A shadow under a sprite its `DrawHeight` lifts (`D-333`).
