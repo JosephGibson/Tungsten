@@ -1,0 +1,7 @@
+{
+  "looping": true,
+  "frames": [
+    { "sprite": "iso_walker_idle_n_0", "duration_ms": 400 },
+    { "sprite": "iso_walker_idle_n_1", "duration_ms": 400 }
+  ]
+}

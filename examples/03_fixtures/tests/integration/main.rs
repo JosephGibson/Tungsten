@@ -7,7 +7,8 @@
 //! plan's on it, `herd` 8.14's first plan's on it, `market` its second
 //! plan's on it, `colony` redo 8.9's §2.13 sketch and `town` its scale
 //! scene on it, `sanctum` redo 8.7's first plan's sketch on it, `barrow`
-//! its second plan's on it, and the opt-in GPU regressions `post_regression`,
+//! its second plan's on it, `iso_art` redo 8.12's art contract on the
+//! files, and the opt-in GPU regressions `post_regression`,
 //! `transition_regression` and `ui_regression`, with redo 7.9's
 //! `seams_regression`, gated on `TUNGSTEN_VISUAL_REGRESSION=1`. Each
 //! regression module runs its captures in parallel with no lock, so
@@ -18,6 +19,7 @@ mod colony;
 mod cores;
 mod harbour;
 mod herd;
+mod iso_art;
 mod items;
 mod ledges;
 mod market;

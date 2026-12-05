@@ -1,0 +1,11 @@
+{
+  "looping": true,
+  "frames": [
+    { "sprite": "iso_walker_walk_ne_0", "duration_ms": 100 },
+    { "sprite": "iso_walker_walk_ne_1", "duration_ms": 100 },
+    { "sprite": "iso_walker_walk_ne_2", "duration_ms": 100 },
+    { "sprite": "iso_walker_walk_ne_3", "duration_ms": 100 },
+    { "sprite": "iso_walker_walk_ne_4", "duration_ms": 100 },
+    { "sprite": "iso_walker_walk_ne_5", "duration_ms": 100 }
+  ]
+}
