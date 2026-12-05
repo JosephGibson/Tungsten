@@ -111,14 +111,24 @@
 //!   lands; a script action kills a brute, and probes explain an item, a
 //!   brute's rarity, the patches and a hit; no variables of its own. On the
 //!   kit and the build's set.
+//! - `crypt` ([`crypt`]): redo 8.12's sketch of the isometric view: a
+//!   20 × 20 crypt whose room data set the view, the hooded walker under
+//!   its own light walking where the left button clicks and facing eight
+//!   ways, walls that cut and pillars that fade in front of it, and a pack
+//!   of three red walkers lashing it with `barrow`'s skill; script actions
+//!   walk it to a point and round an octagon, and a probe reads it; no
+//!   variables of its own. On the kit.
 //!
 //! Like `02_bench`, every scene runs from the repository root on the root
 //! `tungsten.json` and `input.json`, and composes the root manifest with
-//! `examples/03_fixtures/assets/manifest.json`.
+//! `examples/03_fixtures/assets/manifest.json`. `crypt` alone finds its
+//! config and manifests from the crate's folder, so it runs from 03's folder
+//! too, there on the engine's default input map.
 
 pub mod barrow;
 pub mod colony;
 pub mod cores;
+pub mod crypt;
 pub mod harbour;
 pub mod herd;
 pub mod items;
@@ -139,7 +149,7 @@ pub mod ui;
 pub mod watch;
 
 /// The scenes `TUNGSTEN_FIXTURE` accepts.
-const SCENES: &str = "post, transition, ui, lighting, seams, story, items, sim_night, harbour, watch, ledges, square, squads, range, cores, herd, market, colony, town, sanctum, barrow";
+const SCENES: &str = "post, transition, ui, lighting, seams, story, items, sim_night, harbour, watch, ledges, square, squads, range, cores, herd, market, colony, town, sanctum, barrow, crypt";
 
 /// Runs the scene `TUNGSTEN_FIXTURE` names, `ui` when it is unset; any other
 /// value fails with the list of scenes.
@@ -167,6 +177,7 @@ pub fn run() -> anyhow::Result<()> {
         "town" => town::run(),
         "sanctum" => sanctum::run(),
         "barrow" => barrow::run(),
+        "crypt" => crypt::run(),
         _ => anyhow::bail!("invalid TUNGSTEN_FIXTURE='{scene}': expected one of {SCENES}"),
     }
 }

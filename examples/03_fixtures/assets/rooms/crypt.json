@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "cell": [32, 32],
+  "size": [20, 20],
+  "orientation": "isometric",
+  "tileset": "crypt",
+  "layers": [
+    { "name": "floor" },
+    { "name": "walls", "z": 0 },
+    { "name": "solid", "kind": "collision" }
+  ],
+  "shapes": [
+    { "id": "flagstones", "rect": [0, 0, 20, 20], "tile": "iso_floor_0", "layers": ["floor"] },
+    { "id": "nave", "rect": [7, 1, 4, 11], "tile": "iso_floor_1", "layers": ["floor"] },
+    { "id": "aisle", "rect": [11, 4, 6, 6], "tile": "iso_floor_2", "layers": ["floor"] },
+    { "id": "lair", "rect": [13, 13, 6, 6], "tile": "iso_floor_3", "layers": ["floor"] },
+    { "id": "north", "rect": [0, 0, 20, 1], "tile": "iso_wall_0", "layers": ["walls", "solid"] },
+    { "id": "west", "rect": [0, 1, 1, 19], "tile": "iso_wall_0", "layers": ["walls", "solid"] },
+    { "id": "east", "rect": [19, 1, 1, 19], "tile": "iso_wall_0", "layers": ["walls", "solid"] },
+    { "id": "south", "rect": [1, 19, 18, 1], "tile": "iso_wall_0", "layers": ["walls", "solid"] },
+    { "id": "screen", "rect": [4, 12, 8, 1], "tile": "iso_wall_1", "layers": ["walls", "solid"] },
+    { "id": "pillar_1", "rect": [12, 5, 1, 1], "tile": "iso_pillar", "layers": ["walls", "solid"] },
+    { "id": "pillar_2", "rect": [15, 5, 1, 1], "tile": "iso_pillar", "layers": ["walls", "solid"] },
+    { "id": "pillar_3", "rect": [12, 8, 1, 1], "tile": "iso_pillar", "layers": ["walls", "solid"] },
+    { "id": "pillar_4", "rect": [15, 8, 1, 1], "tile": "iso_pillar", "layers": ["walls", "solid"] },
+    { "id": "brazier_1", "rect": [3, 8, 1, 1], "tile": "iso_brazier", "layers": ["walls", "solid"] },
+    { "id": "brazier_2", "rect": [17, 13, 1, 1], "tile": "iso_brazier", "layers": ["walls", "solid"] },
+    { "id": "brazier_3", "rect": [13, 17, 1, 1], "tile": "iso_brazier", "layers": ["walls", "solid"] }
+  ],
+  "places": [
+    { "id": "player", "point": [6.5, 6.5] },
+    { "id": "pack", "rect": [14, 14, 3, 3] }
+  ],
+  "ambient": [0.08, 0.09, 0.13]
+}

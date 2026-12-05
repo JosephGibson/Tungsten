@@ -461,6 +461,16 @@ row "barrow" "$log_dir/${fixtures_pkg}-barrow.log" "$fixtures_pkg" \
   TUNGSTEN_FIXTURE=barrow TUNGSTEN_SMOKE_FRAMES=30
 end_section "Barrow passed" "Barrow failures" 1
 
+# Redo 8.12: the `crypt` scene, the isometric view's sketch on the kit. Its
+# 30 frames load the composed manifests, stage the scene's inline data
+# through every kind's load check, spawn the crypt, whose room sets the
+# view, the player and the pack, and register the scene's actions and
+# probe.
+begin_section "Redo 8.12 crypt row (pkg: $fixtures_pkg, scene=crypt)"
+row "crypt" "$log_dir/${fixtures_pkg}-crypt.log" "$fixtures_pkg" \
+  TUNGSTEN_FIXTURE=crypt TUNGSTEN_SMOKE_FRAMES=30
+end_section "Crypt passed" "Crypt failures" 1
+
 # Benchmarks: each example-02-bench row at smoke length. Default-scale rows
 # run at dev opt-level 0; the slowest, ecs at default, takes about 12 s. The
 # gpu default row also runs the per-pass timestamp queries (materials, lit

@@ -95,5 +95,11 @@
     "shop": { "path": "items/shop.json" },
     "item_tooltip": { "path": "items/item_tooltip.json" },
     "cell_menu": { "path": "items/cell_menu.json" }
+  },
+  "tilesets": {
+    "crypt": { "path": "tilesets/crypt.json" }
+  },
+  "rooms": {
+    "crypt": { "path": "rooms/crypt.json" }
   }
 }
