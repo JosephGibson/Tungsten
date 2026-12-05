@@ -45,6 +45,7 @@ pub mod transition;
 pub mod tweens;
 pub mod ui_debug;
 mod user_dir;
+pub mod view_overlay;
 
 pub use app::{
     App, BootProgress, BootView, BootViewFn, ExitReason, Exiting, StartupTimings, WindowSize,
@@ -96,6 +97,7 @@ pub use tungsten_kit as kit;
 pub use tungsten_render as render;
 pub use tweens::tween_tick_system;
 pub use ui_debug::ui_debug_toggle_system;
+pub use view_overlay::ViewOverlay;
 
 #[cfg(all(test, feature = "kit"))]
 #[path = "tests/kit.rs"]

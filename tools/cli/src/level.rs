@@ -824,6 +824,7 @@ fn listing(game: &Game, target: &Target, room: &Room, json: bool) -> anyhow::Res
             "file": game.relative(&target.path),
             "cell": room.cell,
             "size": room.size,
+            "orientation": room.orientation,
             "tileset": room.tileset,
             "layers": room.layers.iter().map(|layer| json!({
                 "name": layer.name,
@@ -927,14 +928,15 @@ fn listing(game: &Game, target: &Target, room: &Room, json: bool) -> anyhow::Res
             .collect(),
     ));
     let mut out = format!(
-        "{} ({}): {} \u{d7} {} cells of {} \u{d7} {} px{}\n",
+        "{} ({}): {} \u{d7} {} cells of {} \u{d7} {} px{}{}\n",
         target.id,
         game.relative(&target.path),
         room.size[0],
         room.size[1],
         room.cell[0],
         room.cell[1],
-        (room.tileset.as_ref()).map_or_else(String::new, |tileset| format!(", tileset {tileset}"))
+        (room.tileset.as_ref()).map_or_else(String::new, |tileset| format!(", tileset {tileset}")),
+        orientation_note(&json!(room.orientation))
     );
     for (name, rows) in sections {
         if rows.is_empty() {
@@ -1135,6 +1137,7 @@ pub(crate) fn describe(game: &Game, arg: Option<&str>, json: bool) -> anyhow::Re
             "file": game.relative(&target.path),
             "cell": room.cell,
             "size": room.size,
+            "orientation": room.orientation,
             "tileset": room.tileset,
             "layers": room.layers.iter().map(|layer| json!({
                 "name": layer.name,
@@ -1171,7 +1174,7 @@ pub(crate) fn describe(game: &Game, arg: Option<&str>, json: bool) -> anyhow::Re
     for room in &rooms {
         let _ = writeln!(
             out,
-            "{} ({}): {} \u{d7} {} cells of {} \u{d7} {} px{}",
+            "{} ({}): {} \u{d7} {} cells of {} \u{d7} {} px{}{}",
             text(&room["id"]),
             text(&room["file"]),
             room["size"][0],
@@ -1180,7 +1183,8 @@ pub(crate) fn describe(game: &Game, arg: Option<&str>, json: bool) -> anyhow::Re
             room["cell"][1],
             room["tileset"]
                 .as_str()
-                .map_or_else(String::new, |tileset| format!(", tileset {tileset}"))
+                .map_or_else(String::new, |tileset| format!(", tileset {tileset}")),
+            orientation_note(&room["orientation"])
         );
         // The first of a long list, then its count: `query` lists a room
         // of thousands, and `--json` gives every entry.
@@ -1663,6 +1667,16 @@ fn count(n: usize, noun: &str) -> String {
     } else {
         format!("{n} {noun}s")
     }
+}
+
+/// A header's note of a room's own `orientation` (redo 8.12), as
+/// `, orientation isometric`; nothing for a room without one.
+fn orientation_note(orientation: &Value) -> String {
+    orientation
+        .as_str()
+        .map_or_else(String::new, |orientation| {
+            format!(", orientation {orientation}")
+        })
 }
 
 fn text(value: &Value) -> &str {

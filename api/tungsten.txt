@@ -1691,6 +1691,27 @@ pub mod tungsten::tweens
 pub fn tungsten::tweens::tween_tick_system(&mut tungsten_core::ecs::world::World)
 pub mod tungsten::ui_debug
 pub fn tungsten::ui_debug::ui_debug_toggle_system(&mut tungsten_core::ecs::world::World)
+pub mod tungsten::view_overlay
+pub struct tungsten::view_overlay::ViewOverlay
+pub tungsten::view_overlay::ViewOverlay::enabled: bool
+impl core::clone::Clone for tungsten::view_overlay::ViewOverlay
+pub fn tungsten::view_overlay::ViewOverlay::clone(&self) -> tungsten::view_overlay::ViewOverlay
+impl core::cmp::Eq for tungsten::view_overlay::ViewOverlay
+impl core::cmp::PartialEq for tungsten::view_overlay::ViewOverlay
+pub fn tungsten::view_overlay::ViewOverlay::eq(&self, &tungsten::view_overlay::ViewOverlay) -> bool
+impl core::default::Default for tungsten::view_overlay::ViewOverlay
+pub fn tungsten::view_overlay::ViewOverlay::default() -> tungsten::view_overlay::ViewOverlay
+impl core::fmt::Debug for tungsten::view_overlay::ViewOverlay
+pub fn tungsten::view_overlay::ViewOverlay::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for tungsten::view_overlay::ViewOverlay
+impl core::marker::StructuralPartialEq for tungsten::view_overlay::ViewOverlay
+impl core::marker::Freeze for tungsten::view_overlay::ViewOverlay
+impl core::marker::Send for tungsten::view_overlay::ViewOverlay
+impl core::marker::Sync for tungsten::view_overlay::ViewOverlay
+impl core::marker::Unpin for tungsten::view_overlay::ViewOverlay
+impl core::marker::UnsafeUnpin for tungsten::view_overlay::ViewOverlay
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten::view_overlay::ViewOverlay
+impl core::panic::unwind_safe::UnwindSafe for tungsten::view_overlay::ViewOverlay
 #[non_exhaustive] pub enum tungsten::ExitReason
 pub tungsten::ExitReason::CloseRequested
 pub tungsten::ExitReason::Requested
@@ -2564,6 +2585,26 @@ impl core::marker::Unpin for tungsten::plugins::UiPlugin
 impl core::marker::UnsafeUnpin for tungsten::plugins::UiPlugin
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten::plugins::UiPlugin
 impl core::panic::unwind_safe::UnwindSafe for tungsten::plugins::UiPlugin
+pub struct tungsten::ViewOverlay
+pub tungsten::ViewOverlay::enabled: bool
+impl core::clone::Clone for tungsten::view_overlay::ViewOverlay
+pub fn tungsten::view_overlay::ViewOverlay::clone(&self) -> tungsten::view_overlay::ViewOverlay
+impl core::cmp::Eq for tungsten::view_overlay::ViewOverlay
+impl core::cmp::PartialEq for tungsten::view_overlay::ViewOverlay
+pub fn tungsten::view_overlay::ViewOverlay::eq(&self, &tungsten::view_overlay::ViewOverlay) -> bool
+impl core::default::Default for tungsten::view_overlay::ViewOverlay
+pub fn tungsten::view_overlay::ViewOverlay::default() -> tungsten::view_overlay::ViewOverlay
+impl core::fmt::Debug for tungsten::view_overlay::ViewOverlay
+pub fn tungsten::view_overlay::ViewOverlay::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for tungsten::view_overlay::ViewOverlay
+impl core::marker::StructuralPartialEq for tungsten::view_overlay::ViewOverlay
+impl core::marker::Freeze for tungsten::view_overlay::ViewOverlay
+impl core::marker::Send for tungsten::view_overlay::ViewOverlay
+impl core::marker::Sync for tungsten::view_overlay::ViewOverlay
+impl core::marker::Unpin for tungsten::view_overlay::ViewOverlay
+impl core::marker::UnsafeUnpin for tungsten::view_overlay::ViewOverlay
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten::view_overlay::ViewOverlay
+impl core::panic::unwind_safe::UnwindSafe for tungsten::view_overlay::ViewOverlay
 pub const tungsten::ENGINE_FONT_ID: &str
 pub const tungsten::ENGINE_GLOW: &str
 pub const tungsten::ENGINE_WHITE: &str

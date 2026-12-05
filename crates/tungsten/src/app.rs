@@ -789,6 +789,8 @@ impl App {
                 .set_pointer_sprite(Some(arrow));
         }
         world.insert_resource(PhysicsDebugOverlay::default());
+        // Redo 8.12: the view overlay, off; a script or a game turns it on.
+        world.insert_resource(crate::view_overlay::ViewOverlay::default());
         world.insert_resource(SystemTimingOverlay::default());
         world.insert_resource(InspectorState::new());
         // Redo 7.2: the script hooks with the engine's probes, and the
@@ -2609,6 +2611,9 @@ impl App {
             let cfg = &renderer.surface_config;
             scratch.set_viewport(cfg.width, cfg.height);
         }
+        // Redo 8.12: the view overlay's marks, culled at that size, before
+        // the labels and the debug drain take the frame's.
+        crate::view_overlay::view_overlay_emit(&mut self.world);
         // The channels; without `Extracts`, which only a removal causes,
         // they draw nothing.
         let (quads, sprites, text) = match self.world.get_resource::<Extracts>() {

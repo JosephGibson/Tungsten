@@ -59,7 +59,7 @@ Options of render, one of --sheet, --scene, --at and --screen, and -o:
   --zoom <z>        With --at: screen pixels per world pixel (default 1)
   --view <height>   With --at: world pixels from top to bottom
   --size <w>x<h>    The window's and the PNG's size (default 1280x720)
-  --overlay <names> Debug overlays on: physics, kit, by commas
+  --overlay <names> Debug overlays on: physics, kit, view, by commas
   --no-ui           Draw no UI
   --frame <n>       The frame to capture (default 60)
   --loop <from>..<to>/<every>

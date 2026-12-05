@@ -515,9 +515,8 @@ fn isometric_map(
             }
             let (target, start, len) = match (standing, raised.as_deref_mut()) {
                 (Some(z), Some(raised)) => {
-                    let foot =
-                        origin + (Vec2::new(first as f32, (diagonal - first) as f32) + 0.5) * c;
-                    raised.push((depth(z, ISO.to_view(foot).y), Vec::new()));
+                    let foot = standing_foot(origin, c, first, diagonal - first);
+                    raised.push((standing_depth(z, foot), Vec::new()));
                     last = None;
                     let group = &mut raised.last_mut().expect("just pushed").1;
                     (group, 0, Some((end - first) as usize))
@@ -629,6 +628,21 @@ fn isometric_map(
             }
         }
     }
+}
+
+/// A standing tile's foot under the isometric view (redo 8.12): the ground
+/// centre of cell (`col`, `row`) of a map at `origin` whose cells are `c`
+/// wide. The extract sorts a standing diagonal by it and the `view`
+/// overlay marks it.
+pub(crate) fn standing_foot(origin: Vec2, c: f32, col: u32, row: u32) -> Vec2 {
+    origin + (Vec2::new(col as f32, row as f32) + 0.5) * c
+}
+
+/// A standing tile's z under the isometric view: its layer's `z` plus the
+/// rounded view height of its `foot` ([`standing_foot`]), the key its
+/// diagonal sorts at among the sprites.
+pub(crate) fn standing_depth(z: i32, foot: Vec2) -> i32 {
+    depth(z, Orientation::Isometric.to_view(foot).y)
 }
 
 /// A standing diagonal's sort key: its layer's `z` plus its view height

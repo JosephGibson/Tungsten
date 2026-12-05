@@ -310,3 +310,48 @@ fn level_render_writes_a_room_script() {
         "`--frame`: the room stages at frame 2, so capture from 2"
     );
 }
+
+#[test]
+fn the_view_overlay_parses_beside_the_others() {
+    assert_eq!(
+        script_of(&["--sheet", "a", "--overlay", "view", "-o", "a.png"])["steps"][1],
+        json!({ "frame": 1, "overlay": { "view": true } })
+    );
+    assert_eq!(
+        render(&[
+            "--at",
+            "1,2",
+            "--overlay",
+            "physics,view,kit",
+            "-o",
+            "a.png"
+        ])
+        .unwrap()
+        .overlay,
+        OverlayStep {
+            physics: Some(true),
+            kit: Some(true),
+            view: Some(true),
+        }
+    );
+    // `level render` takes it as `render` does.
+    let level = match parse(
+        [
+            "level",
+            "render",
+            "cave",
+            "-o",
+            "cave.png",
+            "--overlay",
+            "view",
+        ]
+        .iter()
+        .map(OsString::from),
+    ) {
+        Ok(Command::Level(crate::level::LevelArgs::Render { args })) => args,
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(level.overlay.view, Some(true));
+    let err = render(&["--sheet", "a", "--overlay", "views", "-o", "a.png"]).unwrap_err();
+    assert!(err.contains("or view"), "{err}");
+}

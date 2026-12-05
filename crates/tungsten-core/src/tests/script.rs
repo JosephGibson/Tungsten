@@ -571,7 +571,7 @@ fn hooks_register_once_and_run_by_name() {
     assert_eq!(
         probes,
         [
-            "camera", "count", "entities", "frame", "place", "room", "score"
+            "camera", "count", "entities", "frame", "place", "room", "score", "view"
         ]
     );
     assert!(hooks.probes().all(|(_, doc)| !doc.is_empty()));
@@ -1005,4 +1005,133 @@ fn the_room_probe_names_its_fields_and_an_unknown_room() {
             .unwrap_err()
             .starts_with("probe `room`: args: unknown field `rom`"),
     );
+}
+
+// Redo 8.12: scripts through the isometric view.
+
+#[test]
+fn isometric_the_view_probe_reads_the_orientation_and_where_a_ground_point_draws() {
+    let mut world = World::new();
+    world.insert_resource(ScriptHooks::new());
+    let read = |world: &World, args: Value| ScriptHooks::read_probe(world, "view", &args);
+    // A World without the resource is orthogonal; a point needs a camera.
+    assert_eq!(
+        read(&world, Value::Null),
+        Ok(json!({ "orientation": "orthogonal" }))
+    );
+    assert_eq!(
+        read(&world, json!({ "at": [1.0, 2.0] })),
+        Err("probe `view`: the World has no CameraState".to_owned())
+    );
+    let mut camera = CameraState::new();
+    camera.position = Vec2::new(-100.0, -50.0);
+    camera.zoom = 2.0;
+    world.insert_resource(camera);
+    // Orthogonal: the view point is the ground point itself.
+    assert_eq!(
+        read(&world, json!({ "at": [10.0, 20.0] })),
+        Ok(json!({ "orientation": "orthogonal", "view": [10.0, 20.0], "screen": [220.0, 140.0] }))
+    );
+    // Isometric: ground (40, 8) draws at view (40 - 8, (40 + 8) / 2), and
+    // on the screen where `screen_at` puts it.
+    world.insert_resource(Orientation::Isometric);
+    let ground = Vec2::new(40.0, 8.0);
+    assert_eq!(
+        Orientation::Isometric.to_view(ground),
+        Vec2::new(32.0, 24.0)
+    );
+    let screen = Orientation::Isometric.screen_at(&camera, ground);
+    assert_eq!(screen, Vec2::new(264.0, 148.0));
+    assert_eq!(
+        read(&world, Value::Null),
+        Ok(json!({ "orientation": "isometric" }))
+    );
+    assert_eq!(
+        read(&world, json!({ "at": [40.0, 8.0] })),
+        Ok(
+            json!({ "orientation": "isometric", "view": [32.0, 24.0], "screen": [screen.x, screen.y] })
+        )
+    );
+    assert!(
+        read(&world, json!({ "point": [0, 0] }))
+            .unwrap_err()
+            .starts_with("probe `view`: args: unknown field `point`"),
+    );
+    // Listed with the others, with its doc, for `describe`.
+    let doc = world
+        .resource::<ScriptHooks>()
+        .probes()
+        .find(|(name, _)| *name == "view")
+        .map(|(_, doc)| doc);
+    assert!(doc.is_some_and(|doc| doc.contains("isometric")), "{doc:?}");
+
+    // The room probe gives a room's own orientation, null without one.
+    let room = |text: &str| crate::assets::Room::from_json(text).unwrap();
+    world
+        .insert_room(
+            "crypt",
+            room(
+                r#"{ "version": 1, "cell": [32, 32], "size": [4, 3], "orientation": "isometric" }"#,
+            ),
+        )
+        .unwrap();
+    world
+        .insert_room(
+            "yard",
+            room(r#"{ "version": 1, "cell": [16, 16], "size": [4, 3] }"#),
+        )
+        .unwrap();
+    let orientation = |id: &str| {
+        ScriptHooks::read_probe(&world, "room", &json!({ "room": id }))
+            .map(|room| room["orientation"].clone())
+    };
+    assert_eq!(orientation("crypt"), Ok(json!("isometric")));
+    assert_eq!(orientation("yard"), Ok(Value::Null));
+}
+
+#[test]
+fn isometric_an_overlay_step_names_the_view_overlay_and_the_schema_describes_it() {
+    let script = parse(&json!([
+        { "frame": 1, "overlay": { "view": true } },
+        { "frame": 2, "overlay": { "physics": true, "view": false } },
+    ]))
+    .unwrap();
+    assert_eq!(
+        script.steps[0].verb,
+        Verb::Overlay(OverlayStep {
+            view: Some(true),
+            ..OverlayStep::default()
+        })
+    );
+    assert_eq!(
+        script.steps[1].verb,
+        Verb::Overlay(OverlayStep {
+            physics: Some(true),
+            kit: None,
+            view: Some(false),
+        })
+    );
+    // Written back as given: an absent overlay stays absent.
+    let written = serde_json::to_string(&script).unwrap();
+    assert!(written.contains(r#""overlay":{"view":true}"#), "{written}");
+    assert_eq!(Script::parse(&written).unwrap(), script);
+    // An empty overlay names the three it takes.
+    let err = parse(&json!([{ "frame": 1, "overlay": {} }])).unwrap_err();
+    assert!(err.message.contains("`view`"), "{err}");
+    let err = parse(&json!([{ "frame": 1, "overlay": { "views": true } }])).unwrap_err();
+    assert_eq!(err.field, "steps[0].overlay.views", "{err}");
+    assert!(err.message.contains("`view`"), "{err}");
+
+    // The schema's overlay holds `view`, a described flag, and still
+    // closes its keys.
+    let schema = json_schema();
+    let overlay = &schema["$defs"]["step"]["properties"]["overlay"];
+    assert_eq!(overlay["properties"]["view"]["type"], "boolean");
+    assert!(
+        overlay["properties"]["view"]["description"]
+            .as_str()
+            .is_some_and(|text| text.contains("isometric")),
+        "{overlay:#}"
+    );
+    assert_eq!(overlay["additionalProperties"], false, "{overlay:#}");
 }

@@ -20,7 +20,8 @@ pub(crate) enum Subject {
     Sheet(Vec<String>),
     /// A scene file on an empty stage, the camera fitted to it.
     Scene(PathBuf),
-    /// A point of the game's own world, the camera's centre.
+    /// A point of the game's own world, the camera's centre: a ground
+    /// point under the isometric view, which the `camera` step converts.
     At([f32; 2]),
     /// A screen, opened by its `ui_screens` ID or registered name on the
     /// frame after the `--after` actions (redo 7.20).
@@ -54,7 +55,7 @@ pub(crate) struct RenderArgs {
     pub(crate) after: Vec<(String, Option<Value>)>,
     pub(crate) view: Option<View>,
     pub(crate) size: [u32; 2],
-    /// The overlays turned on; none when neither is given.
+    /// The overlays turned on; none when none is given.
     pub(crate) overlay: OverlayStep,
     pub(crate) ui: bool,
     pub(crate) shot: Shot,
@@ -223,8 +224,11 @@ pub(crate) fn args(
             match name {
                 "physics" => overlay.physics = Some(true),
                 "kit" => overlay.kit = Some(true),
+                "view" => overlay.view = Some(true),
                 other => {
-                    return Err(format!("`--overlay`: `{other}` is not physics or kit"));
+                    return Err(format!(
+                        "`--overlay`: `{other}` is not physics or kit or view"
+                    ));
                 }
             }
         }

@@ -13524,6 +13524,7 @@ impl core::panic::unwind_safe::UnwindSafe for tungsten_core::script::Occurrence
 pub struct tungsten_core::script::OverlayStep
 pub tungsten_core::script::OverlayStep::kit: core::option::Option<bool>
 pub tungsten_core::script::OverlayStep::physics: core::option::Option<bool>
+pub tungsten_core::script::OverlayStep::view: core::option::Option<bool>
 impl core::clone::Clone for tungsten_core::script::OverlayStep
 pub fn tungsten_core::script::OverlayStep::clone(&self) -> tungsten_core::script::OverlayStep
 impl core::cmp::Eq for tungsten_core::script::OverlayStep

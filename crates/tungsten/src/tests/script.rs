@@ -969,6 +969,7 @@ fn the_room_probe_reads_a_live_rooms_entries() {
                 "origin": [0.0, 0.0],
                 "cell": [16, 16],
                 "size": [10, 4],
+                "orientation": null,
                 "tileset": "cave",
                 "layers": [{ "name": "solid", "kind": "collision", "cells": 0 }],
                 "shapes": [{ "id": "floor", "rect": [0, 3, 10, 1], "tile": "rock", "layers": ["solid"] }],
@@ -1022,4 +1023,392 @@ fn the_room_probe_reads_a_live_rooms_entries() {
         misspelt.contains("/entry/at") && misspelt.contains("\"nearest\":\"crate_1\""),
         "{misspelt}"
     );
+}
+
+// Redo 8.12: scripts through the isometric view.
+
+/// An app under the isometric view with a 1280 x 720 window and `camera`,
+/// which no controller writes.
+fn isometric_app(camera: CameraState) -> App {
+    let mut app = app();
+    let world = app.world_mut();
+    world.remove_resource::<tungsten_core::CameraController>();
+    world.insert_resource(camera);
+    world.insert_resource(WindowSize {
+        width: 1280,
+        height: 720,
+    });
+    world.insert_resource(Orientation::Isometric);
+    app
+}
+
+/// The camera a `camera` probe read.
+fn probed_camera(value: &Value) -> CameraState {
+    let number = |path: &str| value.pointer(path).and_then(Value::as_f64).unwrap() as f32;
+    CameraState {
+        position: Vec2::new(number("/position/0"), number("/position/1")),
+        zoom: number("/zoom"),
+        ..CameraState::new()
+    }
+}
+
+#[test]
+fn isometric_a_world_cursor_lands_on_the_screen_point_of_its_ground_point() {
+    let camera = CameraState {
+        position: Vec2::new(-200.0, -40.0),
+        zoom: 2.0,
+        ..CameraState::new()
+    };
+    let mut harness = Harness::new(isometric_app(camera));
+    let report = harness.run_script(&script(
+        1,
+        &json!([
+            { "frame": 1, "cursor": { "world": [96.0, 32.0] } },
+            { "frame": 1, "probe": "view", "args": { "at": [96.0, 32.0] } }
+        ]),
+    ));
+    assert!(report.passed, "{report:#?}");
+    let ground = Vec2::new(96.0, 32.0);
+    let expected = Orientation::Isometric.screen_at(&camera, ground);
+    assert!(
+        (expected - camera.world_to_screen(ground)).length() > 1.0,
+        "the view moves the point: {expected}"
+    );
+    let (x, y) = harness
+        .world()
+        .resource::<InputState>()
+        .cursor_position()
+        .expect("the cursor step placed the cursor");
+    assert!(
+        (Vec2::new(x, y) - expected).length() < 1e-4,
+        "a world cursor under the view: at ({x}, {y}), the ground point drawn at {expected}"
+    );
+    // The `view` probe names the same screen point.
+    assert_eq!(
+        probes(&report, "view"),
+        [(
+            1,
+            &json!({ "orientation": "isometric", "view": [64.0, 64.0], "screen": [expected.x, expected.y] })
+        )]
+    );
+}
+
+#[test]
+fn isometric_a_camera_centre_is_a_ground_point_drawn_at_the_windows_centre() {
+    let mut harness = Harness::new(isometric_app(CameraState::new()));
+    let report = harness.run_script(&script(
+        4,
+        &json!([
+            { "frame": 1, "camera": { "center": [160.0, 32.0], "zoom": 2.0 } },
+            { "frame": 2, "probe": "camera", "args": { "drawn": true } },
+            { "frame": 3, "camera": { "center": [-40.0, 120.0], "view_height": 360.0 } },
+            { "frame": 4, "probe": "camera", "args": { "drawn": true } }
+        ]),
+    ));
+    assert!(report.passed, "{report:#?}");
+    let drawn = probes(&report, "camera");
+    // (160, 32) draws at view (128, 96): a 640 x 360 view about it.
+    assert_eq!(
+        drawn[0],
+        (
+            2,
+            &json!({ "position": [-192.0, -84.0], "zoom": 2.0, "rotation": 0.0 })
+        )
+    );
+    for ((_, value), ground) in drawn
+        .iter()
+        .zip([Vec2::new(160.0, 32.0), Vec2::new(-40.0, 120.0)])
+    {
+        let camera = probed_camera(value);
+        assert_eq!(camera.zoom, 2.0, "720 px over a view 360 tall");
+        let screen = Orientation::Isometric.screen_at(&camera, ground);
+        assert!(
+            (screen - Vec2::new(640.0, 360.0)).length() < 1e-3,
+            "{ground} draws at {screen}"
+        );
+    }
+}
+
+#[test]
+fn isometric_a_staged_rooms_fit_covers_its_diamond() {
+    use tungsten_core::assets::{Room, RoomRegistry, Tileset};
+    let mut app = isometric_app(CameraState::new());
+    let world = app.world_mut();
+    // The room, not the app, sets the view.
+    world.remove_resource::<Orientation>();
+    register_sprite(world, "rock");
+    let mut rooms = RoomRegistry::new();
+    rooms.insert_tileset(
+        "crypt",
+        Tileset::from_json(r#"{ "version": 1, "tiles": [{ "sprite": "rock" }] }"#).unwrap(),
+    );
+    world.insert_resource(rooms);
+    // 30 x 10 cells of 32 px: the ground 960 x 320, drawn as a diamond
+    // whose view rect is (-320, 0) to (960, 640).
+    let room = Room::from_json(
+        r#"{ "version": 1, "cell": [32, 32], "size": [30, 10], "orientation": "isometric",
+             "tileset": "crypt", "layers": [{ "name": "floor" }],
+             "shapes": [{ "id": "floor", "rect": [0, 0, 30, 10], "tile": "rock", "layers": ["floor"] }] }"#,
+    )
+    .unwrap();
+    world.insert_room("crypt", room).unwrap();
+    let mut harness = Harness::new(app);
+    let report = harness.run_script(&script(
+        4,
+        &json!([
+            { "frame": 2, "stage": {} },
+            { "frame": 2, "room": "crypt" },
+            { "frame": 2, "camera": { "fit": "staged" } },
+            { "frame": 4, "probe": "camera", "args": { "drawn": true } },
+            { "frame": 4, "probe": "view" },
+            { "frame": 4, "probe": "room", "args": { "room": "crypt" }, "path": "/orientation" }
+        ]),
+    ));
+    assert!(report.passed, "{report:#?}");
+    assert_eq!(
+        probes(&report, "view"),
+        [(4, &json!({ "orientation": "isometric" }))],
+        "the staged room set the view"
+    );
+    assert_eq!(probes(&report, "room"), [(4, &json!("isometric"))]);
+    let camera = probed_camera(probes(&report, "camera")[0].1);
+    // The view rect's 1280 x 640 at 0.9 of the window's fit, centred.
+    assert!((camera.zoom - 0.9).abs() < 1e-5, "{}", camera.zoom);
+    let centre = camera.position + Vec2::new(640.0, 360.0) / camera.zoom;
+    assert!(
+        (centre - Vec2::new(320.0, 320.0)).length() < 1e-3,
+        "{centre}"
+    );
+    let (min, max) = camera.visible_world_aabb(1280.0, 720.0);
+    for corner in [
+        Vec2::ZERO,
+        Vec2::new(960.0, 0.0),
+        Vec2::new(0.0, 320.0),
+        Vec2::new(960.0, 320.0),
+    ] {
+        let at = Orientation::Isometric.to_view(corner);
+        assert!(
+            at.cmpge(min).all() && at.cmple(max).all(),
+            "the corner {corner} draws at {at}, outside the view {min}..{max}"
+        );
+    }
+}
+
+#[test]
+fn isometric_a_staged_rooms_fit_holds_its_tallest_tile() {
+    use tungsten_core::assets::{Room, RoomRegistry, Tileset};
+    let mut app = isometric_app(CameraState::new());
+    let world = app.world_mut();
+    world.resource_mut::<AssetRegistry>().register_sprite(
+        "wall".to_string(),
+        FilterMode::Nearest,
+        64,
+        160,
+        PathBuf::from("__test__/wall.png"),
+        TextureHandle(0),
+        UvRect::FULL,
+        None,
+        None,
+        None,
+    );
+    let mut rooms = RoomRegistry::new();
+    rooms.insert_tileset(
+        "crypt",
+        Tileset::from_json(r#"{ "version": 1, "tiles": [{ "sprite": "wall" }] }"#).unwrap(),
+    );
+    world.insert_resource(rooms);
+    // A wall on cell (0, 0) stands from its bottom vertex, view y 32, to
+    // 32 - 160 = -128: 128 above the diamond's top, past the -80 a fit of
+    // the 30 x 10 diamond alone reaches.
+    let room = Room::from_json(
+        r#"{ "version": 1, "cell": [32, 32], "size": [30, 10], "orientation": "isometric",
+             "tileset": "crypt", "layers": [{ "name": "walls", "z": 0 }],
+             "shapes": [{ "id": "wall", "rect": [0, 0, 1, 1], "tile": "wall", "layers": ["walls"] }] }"#,
+    )
+    .unwrap();
+    world.insert_room("crypt", room).unwrap();
+    let mut harness = Harness::new(app);
+    let report = harness.run_script(&script(
+        4,
+        &json!([
+            { "frame": 2, "stage": {} },
+            { "frame": 2, "room": "crypt" },
+            { "frame": 2, "camera": { "fit": "staged" } },
+            { "frame": 4, "probe": "camera", "args": { "drawn": true } }
+        ]),
+    ));
+    assert!(report.passed, "{report:#?}");
+    let camera = probed_camera(probes(&report, "camera")[0].1);
+    let (min, _) = camera.visible_world_aabb(1280.0, 720.0);
+    assert!(
+        min.y <= -128.0,
+        "the wall's top at -128 is above the view's {min}"
+    );
+}
+
+/// Whether `lines` hold a cross on the ground at `ground`: one line along
+/// each ground axis, through the view, centred on its view point.
+fn has_cross(lines: &[tungsten_render::DebugLineInstance], ground: Vec2) -> bool {
+    const ISO: Orientation = Orientation::Isometric;
+    let centre = ISO.to_view(ground);
+    let along = |axis: Vec2| {
+        let axis = ISO.to_view(axis).normalize();
+        lines.iter().any(|line| {
+            let (a, b) = (Vec2::from(line.a), Vec2::from(line.b));
+            ((a + b) * 0.5 - centre).length() < 1e-3
+                && (b - a).length() > 1.0
+                && (b - a).normalize().perp_dot(axis).abs() < 1e-4
+        })
+    };
+    along(Vec2::X) && along(Vec2::Y)
+}
+
+#[test]
+fn isometric_the_view_overlay_marks_a_parallax_sprite_where_it_draws_and_no_unresolved_tile() {
+    use tungsten_core::assets::tilemap::LayerDraw;
+    use tungsten_core::assets::{LayerKind, TilemapData, TilemapLayer};
+    let camera = CameraState {
+        position: Vec2::new(-640.0, -360.0),
+        ..CameraState::new()
+    };
+    let mut app = isometric_app(camera);
+    let world = app.world_mut();
+    register_sprite(world, "rock");
+    let rock = world.resource::<AssetRegistry>().sprite_id("rock").unwrap();
+    // Ground (340, 20) is view (320, 180); a scroll factor of 0.5 under the
+    // camera at (-640, -360) draws it at view (0, 0), ground (0, 0).
+    let at = Vec2::new(340.0, 20.0);
+    world.spawn_with((
+        Transform::from_position(at),
+        Sprite::new(rock),
+        Visibility::default(),
+        tungsten_core::ParallaxLayer::new(Vec2::splat(0.5)),
+    ));
+    // A standing tile whose sprite no registry holds: the extract draws
+    // nothing there, so the overlay marks nothing.
+    let mut map = TilemapData::new(32, 32, 3, 3);
+    map.tileset = vec!["missing".to_owned()];
+    map.layers = vec![TilemapLayer {
+        name: "walls".to_owned(),
+        kind: LayerKind::Render,
+        tiles: vec![0; 9],
+    }];
+    map.set_layer_draw(
+        0,
+        LayerDraw {
+            z: Some(10),
+            ..LayerDraw::DEFAULT
+        },
+    );
+    world
+        .resource_mut::<TilemapRegistry>()
+        .insert("vault".to_owned(), map);
+    world.spawn_with((tungsten_core::TilemapInstance::new("vault", Vec2::ZERO),));
+    let mut harness = Harness::new(app);
+    let report = harness.run_script(&script(
+        1,
+        &json!([{ "frame": 1, "overlay": { "view": true } }]),
+    ));
+    assert!(report.passed, "{report:#?}");
+    let draw = harness.draw().expect("a frame drew");
+    assert!(
+        has_cross(&draw.debug_lines, Vec2::ZERO),
+        "{:?}",
+        draw.debug_lines
+    );
+    assert_eq!(
+        draw.debug_lines.len(),
+        2,
+        "one cross: {:?}",
+        draw.debug_lines
+    );
+}
+
+#[test]
+fn isometric_the_view_overlay_marks_a_sprite_and_a_standing_tile_with_their_z() {
+    use tungsten_core::assets::tilemap::LayerDraw;
+    use tungsten_core::assets::{LayerKind, TilemapData, TilemapLayer};
+    // The origin at the window's centre.
+    let camera = CameraState {
+        position: Vec2::new(-640.0, -360.0),
+        ..CameraState::new()
+    };
+    let mut app = isometric_app(camera);
+    let world = app.world_mut();
+    register_sprite(world, "rock");
+    let rock = world.resource::<AssetRegistry>().sprite_id("rock").unwrap();
+    let mut sprite = Sprite::new(rock);
+    sprite.z_order = 7;
+    world.spawn_with((
+        Transform::from_position(Vec2::new(64.0, 32.0)),
+        sprite,
+        Visibility::default(),
+    ));
+    // A 3 x 3 map of 32 px cells, one tile at (1, 2) in a layer standing at
+    // z 10: its foot (48, 80) draws 64 down, so it sorts at 74.
+    let mut tiles = vec![-1; 9];
+    tiles[2 * 3 + 1] = 0;
+    let mut map = TilemapData::new(32, 32, 3, 3);
+    map.tileset = vec!["rock".to_owned()];
+    map.layers = vec![TilemapLayer {
+        name: "walls".to_owned(),
+        kind: LayerKind::Render,
+        tiles,
+    }];
+    map.set_layer_draw(
+        0,
+        LayerDraw {
+            z: Some(10),
+            ..LayerDraw::DEFAULT
+        },
+    );
+    world
+        .resource_mut::<TilemapRegistry>()
+        .insert("vault".to_owned(), map);
+    world.spawn_with((tungsten_core::TilemapInstance::new("vault", Vec2::ZERO),));
+    let mut harness = Harness::new(app);
+    harness.step(1);
+    let draw = harness.draw().expect("a frame drew");
+    assert!(
+        draw.debug_lines.is_empty() && draw.world_labels.is_empty(),
+        "off by default"
+    );
+
+    let report = harness.run_script(&script(
+        1,
+        &json!([{ "frame": 1, "overlay": { "view": true } }]),
+    ));
+    assert!(report.passed, "{report:#?}");
+    assert!(harness.world().resource::<ViewOverlay>().enabled);
+    let draw = harness.draw().expect("a frame drew");
+    let (sprite_at, foot) = (Vec2::new(64.0, 32.0), Vec2::new(48.0, 80.0));
+    assert!(
+        has_cross(&draw.debug_lines, sprite_at),
+        "{:?}",
+        draw.debug_lines
+    );
+    assert!(has_cross(&draw.debug_lines, foot), "{:?}", draw.debug_lines);
+    assert_eq!(draw.debug_lines.len(), 4, "two crosses, two lines each");
+    // Each label names the z over its point.
+    let labels: Vec<(&str, [f32; 2])> = draw
+        .world_labels
+        .iter()
+        .map(|label| (label.content.as_str(), label.position))
+        .collect();
+    assert_eq!(labels.len(), 2, "{labels:?}");
+    for (text, ground) in [("7", sprite_at), ("74", foot)] {
+        let screen = Orientation::Isometric.screen_at(&camera, ground);
+        assert!(
+            labels.iter().any(|&(content, [x, y])| content == text
+                && (x - screen.x).abs() < 1e-3
+                && y < screen.y),
+            "`{text}` over {screen}: {labels:?}"
+        );
+    }
+
+    // An orthogonal frame draws nothing of it, on or not.
+    harness.world_mut().remove_resource::<Orientation>();
+    harness.step(1);
+    let draw = harness.draw().expect("a frame drew");
+    assert!(draw.debug_lines.is_empty() && draw.world_labels.is_empty());
 }

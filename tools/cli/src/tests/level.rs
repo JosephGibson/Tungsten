@@ -1383,3 +1383,62 @@ fn map_asks_for_a_rect_past_its_bounds() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn an_isometric_room_names_its_orientation_in_each_header() {
+    let dir = game();
+    let game = Game::open(&dir).unwrap();
+    // The room's own `set`, as `tungsten level apply` takes it.
+    apply_batch(
+        &game,
+        "cave",
+        r#"[{ "set": { "path": "orientation", "value": "isometric" } }]"#,
+    )
+    .unwrap();
+    let header = "cave (assets/rooms/cave.json): 40 \u{d7} 24 cells of 16 \u{d7} 16 px, tileset cave, orientation isometric\n";
+    let listed = query(&game, "cave", None, None, false).unwrap();
+    assert!(listed.starts_with(header), "{listed}");
+    let described = describe(&game, Some("cave"), false).unwrap();
+    assert!(described.starts_with(header), "{described}");
+    let mapped = map::map(&game, "cave", None).unwrap();
+    assert_eq!(
+        mapped.lines().next(),
+        Some("cave: 40 \u{d7} 24 cells of 16 \u{d7} 16 px, orientation isometric")
+    );
+    let mapped = map::map(&game, "cave", Some([8, 16, 12, 4])).unwrap();
+    assert_eq!(
+        mapped.lines().next(),
+        Some(
+            "cave: 40 \u{d7} 24 cells of 16 \u{d7} 16 px, orientation isometric, cells 8,16 to 19,19"
+        )
+    );
+    // The JSON forms name it, as they name the tileset.
+    let listed: Value =
+        serde_json::from_str(&query(&game, "cave", None, None, true).unwrap()).unwrap();
+    assert_eq!(listed["orientation"], "isometric");
+    let described: Value =
+        serde_json::from_str(&describe(&game, Some("cave"), true).unwrap()).unwrap();
+    assert_eq!(described["rooms"][0]["orientation"], "isometric");
+    // A room without one keeps its header, and a cleared one goes back.
+    let hall = describe(&game, Some("hall"), false).unwrap();
+    assert!(
+        hall.starts_with(
+            "hall (assets/rooms/hall.json): 20 \u{d7} 12 cells of 16 \u{d7} 16 px, tileset cave\n"
+        ),
+        "{hall}"
+    );
+    apply_batch(
+        &game,
+        "cave",
+        r#"[{ "set": { "path": "orientation", "value": null } }]"#,
+    )
+    .unwrap();
+    let listed = query(&game, "cave", None, None, false).unwrap();
+    assert!(
+        listed.starts_with(
+            "cave (assets/rooms/cave.json): 40 \u{d7} 24 cells of 16 \u{d7} 16 px, tileset cave\n"
+        ),
+        "{listed}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}

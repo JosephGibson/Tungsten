@@ -170,9 +170,11 @@ pub(crate) fn map(game: &Game, arg: &str, rect: Option<[u32; 4]>) -> anyhow::Res
     } else {
         String::new()
     };
+    // The room's own orientation, as `query` and `describe` name it.
+    let orientation = super::orientation_note(&serde_json::json!(room.orientation));
     let _ = writeln!(
         out,
-        "{}: {cols} \u{d7} {rows} cells of {} \u{d7} {} px{window}",
+        "{}: {cols} \u{d7} {rows} cells of {} \u{d7} {} px{orientation}{window}",
         target.id, room.cell[0], room.cell[1]
     );
     let _ = writeln!(
