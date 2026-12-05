@@ -407,8 +407,9 @@ impl Default for LayerPhysics {
 }
 
 /// How a render layer draws among the sprites (redo 7.9), from its Tiled
-/// properties `z` and `unlit` and its tint. The default, as without them,
-/// draws under every sprite, lit as its tiles are, untinted.
+/// properties `z` and `unlit` and its tint, and a room layer's floor (redo
+/// 8.13). The default, as without them, draws under every sprite, lit as
+/// its tiles are, untinted, on floor 0.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LayerDraw {
     /// Its place among the sprites by `Sprite.z_order`: after every sprite
@@ -418,15 +419,19 @@ pub struct LayerDraw {
     pub unlit: bool,
     /// Multiplied into each tile's colour, as sRGB bytes.
     pub tint: [u8; 4],
+    /// The floor it draws on (redo 8.13): under a `Floors` table, lifted by
+    /// the storey and drawn in its floor's band; 0 by default.
+    pub floor: i8,
 }
 
 impl LayerDraw {
-    /// Under every sprite, lit as its tiles are, untinted: a layer without
-    /// the properties.
+    /// Under every sprite, lit as its tiles are, untinted, on floor 0: a
+    /// layer without the properties.
     pub const DEFAULT: Self = Self {
         z: None,
         unlit: false,
         tint: [255; 4],
+        floor: 0,
     };
 }
 

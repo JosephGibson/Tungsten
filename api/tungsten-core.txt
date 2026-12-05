@@ -2362,6 +2362,9 @@ impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::assets::Authored
 impl core::panic::unwind_safe::UnwindSafe for tungsten_core::assets::AuthoredRooms
 #[non_exhaustive] pub struct tungsten_core::assets::room::CompiledPlace
 pub tungsten_core::assets::room::CompiledPlace::by: core::option::Option<alloc::string::String>
+pub tungsten_core::assets::room::CompiledPlace::climb: f32
+pub tungsten_core::assets::room::CompiledPlace::cutaway: bool
+pub tungsten_core::assets::room::CompiledPlace::floor: i8
 pub tungsten_core::assets::room::CompiledPlace::shape: tungsten_core::assets::PlaceShape
 pub tungsten_core::assets::room::CompiledPlace::to: core::option::Option<alloc::string::String>
 impl core::clone::Clone for tungsten_core::assets::CompiledPlace
@@ -2380,6 +2383,7 @@ impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::assets::Compiled
 impl core::panic::unwind_safe::UnwindSafe for tungsten_core::assets::CompiledPlace
 #[non_exhaustive] pub struct tungsten_core::assets::room::CompiledRoom
 pub tungsten_core::assets::room::CompiledRoom::ambient: core::option::Option<glam::f32::vec3::Vec3>
+pub tungsten_core::assets::room::CompiledRoom::floors: core::option::Option<alloc::boxed::Box<tungsten_core::floors::Floors>>
 pub tungsten_core::assets::room::CompiledRoom::lights: u32
 pub tungsten_core::assets::room::CompiledRoom::map: tungsten_core::assets::tilemap::TilemapData
 pub tungsten_core::assets::room::CompiledRoom::objects: u32
@@ -2687,6 +2691,7 @@ impl core::panic::unwind_safe::UnwindSafe for tungsten_core::assets::room::Renam
 pub tungsten_core::assets::room::Room::ambient: core::option::Option<[f32; 3]>
 pub tungsten_core::assets::room::Room::budget: core::option::Option<tungsten_core::assets::room::RoomBudget>
 pub tungsten_core::assets::room::Room::cell: [u32; 2]
+pub tungsten_core::assets::room::Room::floors: core::option::Option<alloc::boxed::Box<tungsten_core::assets::room::RoomFloors>>
 pub tungsten_core::assets::room::Room::layers: alloc::vec::Vec<tungsten_core::assets::room::RoomLayer>
 pub tungsten_core::assets::room::Room::objects: alloc::vec::Vec<tungsten_core::assets::room::RoomObject>
 pub tungsten_core::assets::room::Room::orientation: core::option::Option<tungsten_core::camera::Orientation>
@@ -2839,6 +2844,32 @@ impl core::marker::Unpin for tungsten_core::assets::room::RoomFinding
 impl core::marker::UnsafeUnpin for tungsten_core::assets::room::RoomFinding
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::assets::room::RoomFinding
 impl core::panic::unwind_safe::UnwindSafe for tungsten_core::assets::room::RoomFinding
+#[non_exhaustive] pub struct tungsten_core::assets::room::RoomFloors
+pub tungsten_core::assets::room::RoomFloors::above: core::option::Option<tungsten_core::floors::Above>
+pub tungsten_core::assets::room::RoomFloors::base: alloc::vec::Vec<alloc::string::String>
+pub tungsten_core::assets::room::RoomFloors::levels: alloc::vec::Vec<tungsten_core::assets::room::RoomLevel>
+pub tungsten_core::assets::room::RoomFloors::storey: core::option::Option<f32>
+impl tungsten_core::assets::room::RoomFloors
+pub fn tungsten_core::assets::room::RoomFloors::has(&self, i8) -> bool
+pub fn tungsten_core::assets::room::RoomFloors::new(alloc::vec::Vec<alloc::string::String>) -> Self
+impl core::clone::Clone for tungsten_core::assets::room::RoomFloors
+pub fn tungsten_core::assets::room::RoomFloors::clone(&self) -> tungsten_core::assets::room::RoomFloors
+impl core::cmp::PartialEq for tungsten_core::assets::room::RoomFloors
+pub fn tungsten_core::assets::room::RoomFloors::eq(&self, &tungsten_core::assets::room::RoomFloors) -> bool
+impl core::fmt::Debug for tungsten_core::assets::room::RoomFloors
+pub fn tungsten_core::assets::room::RoomFloors::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tungsten_core::assets::room::RoomFloors
+impl serde_core::ser::Serialize for tungsten_core::assets::room::RoomFloors
+pub fn tungsten_core::assets::room::RoomFloors::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for tungsten_core::assets::room::RoomFloors
+pub fn tungsten_core::assets::room::RoomFloors::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
+impl core::marker::Freeze for tungsten_core::assets::room::RoomFloors
+impl core::marker::Send for tungsten_core::assets::room::RoomFloors
+impl core::marker::Sync for tungsten_core::assets::room::RoomFloors
+impl core::marker::Unpin for tungsten_core::assets::room::RoomFloors
+impl core::marker::UnsafeUnpin for tungsten_core::assets::room::RoomFloors
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::assets::room::RoomFloors
+impl core::panic::unwind_safe::UnwindSafe for tungsten_core::assets::room::RoomFloors
 pub struct tungsten_core::assets::room::RoomGenerators
 impl tungsten_core::RoomGenerators
 pub fn tungsten_core::RoomGenerators::get(&self, &str) -> core::option::Option<&dyn tungsten_core::RoomGenerator>
@@ -2882,6 +2913,7 @@ impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::RoomJournal
 impl core::panic::unwind_safe::UnwindSafe for tungsten_core::RoomJournal
 #[non_exhaustive] pub struct tungsten_core::assets::room::RoomLayer
 pub tungsten_core::assets::room::RoomLayer::cells: alloc::collections::btree::map::BTreeMap<alloc::string::String, core::option::Option<alloc::string::String>>
+pub tungsten_core::assets::room::RoomLayer::floor: i8
 pub tungsten_core::assets::room::RoomLayer::kind: tungsten_core::assets::room::RoomLayerKind
 pub tungsten_core::assets::room::RoomLayer::layers: core::option::Option<alloc::vec::Vec<alloc::string::String>>
 pub tungsten_core::assets::room::RoomLayer::mask: core::option::Option<alloc::vec::Vec<alloc::string::String>>
@@ -2907,6 +2939,29 @@ impl core::marker::Unpin for tungsten_core::assets::room::RoomLayer
 impl core::marker::UnsafeUnpin for tungsten_core::assets::room::RoomLayer
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::assets::room::RoomLayer
 impl core::panic::unwind_safe::UnwindSafe for tungsten_core::assets::room::RoomLayer
+#[non_exhaustive] pub struct tungsten_core::assets::room::RoomLevel
+pub tungsten_core::assets::room::RoomLevel::floor: i8
+pub tungsten_core::assets::room::RoomLevel::layers: alloc::vec::Vec<alloc::string::String>
+impl tungsten_core::assets::room::RoomLevel
+pub fn tungsten_core::assets::room::RoomLevel::new(i8, alloc::vec::Vec<alloc::string::String>) -> Self
+impl core::clone::Clone for tungsten_core::assets::room::RoomLevel
+pub fn tungsten_core::assets::room::RoomLevel::clone(&self) -> tungsten_core::assets::room::RoomLevel
+impl core::cmp::PartialEq for tungsten_core::assets::room::RoomLevel
+pub fn tungsten_core::assets::room::RoomLevel::eq(&self, &tungsten_core::assets::room::RoomLevel) -> bool
+impl core::fmt::Debug for tungsten_core::assets::room::RoomLevel
+pub fn tungsten_core::assets::room::RoomLevel::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tungsten_core::assets::room::RoomLevel
+impl serde_core::ser::Serialize for tungsten_core::assets::room::RoomLevel
+pub fn tungsten_core::assets::room::RoomLevel::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for tungsten_core::assets::room::RoomLevel
+pub fn tungsten_core::assets::room::RoomLevel::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
+impl core::marker::Freeze for tungsten_core::assets::room::RoomLevel
+impl core::marker::Send for tungsten_core::assets::room::RoomLevel
+impl core::marker::Sync for tungsten_core::assets::room::RoomLevel
+impl core::marker::Unpin for tungsten_core::assets::room::RoomLevel
+impl core::marker::UnsafeUnpin for tungsten_core::assets::room::RoomLevel
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::assets::room::RoomLevel
+impl core::panic::unwind_safe::UnwindSafe for tungsten_core::assets::room::RoomLevel
 pub struct tungsten_core::assets::room::RoomLoad
 impl tungsten_core::RoomLoad
 pub fn tungsten_core::RoomLoad::abandon(self, &mut tungsten_core::World)
@@ -2926,6 +2981,7 @@ impl !core::panic::unwind_safe::RefUnwindSafe for tungsten_core::RoomLoad
 impl !core::panic::unwind_safe::UnwindSafe for tungsten_core::RoomLoad
 #[non_exhaustive] pub struct tungsten_core::assets::room::RoomObject
 pub tungsten_core::assets::room::RoomObject::at: [f32; 2]
+pub tungsten_core::assets::room::RoomObject::floor: i8
 pub tungsten_core::assets::room::RoomObject::generator: core::option::Option<alloc::string::String>
 pub tungsten_core::assets::room::RoomObject::id: alloc::string::String
 pub tungsten_core::assets::room::RoomObject::on: core::option::Option<alloc::string::String>
@@ -3003,6 +3059,9 @@ impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::assets::room::Ro
 impl core::panic::unwind_safe::UnwindSafe for tungsten_core::assets::room::RoomPatchError
 #[non_exhaustive] pub struct tungsten_core::assets::room::RoomPlace
 pub tungsten_core::assets::room::RoomPlace::by: core::option::Option<alloc::string::String>
+pub tungsten_core::assets::room::RoomPlace::climb: f32
+pub tungsten_core::assets::room::RoomPlace::cutaway: bool
+pub tungsten_core::assets::room::RoomPlace::floor: i8
 pub tungsten_core::assets::room::RoomPlace::id: alloc::string::String
 pub tungsten_core::assets::room::RoomPlace::point: core::option::Option<[f32; 2]>
 pub tungsten_core::assets::room::RoomPlace::rect: core::option::Option<[f32; 4]>
@@ -3677,6 +3736,7 @@ impl core::marker::UnsafeUnpin for tungsten_core::assets::tilemap::TilemapError
 impl !core::panic::unwind_safe::RefUnwindSafe for tungsten_core::assets::tilemap::TilemapError
 impl !core::panic::unwind_safe::UnwindSafe for tungsten_core::assets::tilemap::TilemapError
 pub struct tungsten_core::assets::tilemap::LayerDraw
+pub tungsten_core::assets::tilemap::LayerDraw::floor: i8
 pub tungsten_core::assets::tilemap::LayerDraw::tint: [u8; 4]
 pub tungsten_core::assets::tilemap::LayerDraw::unlit: bool
 pub tungsten_core::assets::tilemap::LayerDraw::z: core::option::Option<i32>
@@ -5018,6 +5078,9 @@ impl<'a> core::panic::unwind_safe::RefUnwindSafe for tungsten_core::assets::terr
 impl<'a> core::panic::unwind_safe::UnwindSafe for tungsten_core::assets::terrain::ChangedCells<'a>
 #[non_exhaustive] pub struct tungsten_core::assets::CompiledPlace
 pub tungsten_core::assets::CompiledPlace::by: core::option::Option<alloc::string::String>
+pub tungsten_core::assets::CompiledPlace::climb: f32
+pub tungsten_core::assets::CompiledPlace::cutaway: bool
+pub tungsten_core::assets::CompiledPlace::floor: i8
 pub tungsten_core::assets::CompiledPlace::shape: tungsten_core::assets::PlaceShape
 pub tungsten_core::assets::CompiledPlace::to: core::option::Option<alloc::string::String>
 impl core::clone::Clone for tungsten_core::assets::CompiledPlace
@@ -5036,6 +5099,7 @@ impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::assets::Compiled
 impl core::panic::unwind_safe::UnwindSafe for tungsten_core::assets::CompiledPlace
 #[non_exhaustive] pub struct tungsten_core::assets::CompiledRoom
 pub tungsten_core::assets::CompiledRoom::ambient: core::option::Option<glam::f32::vec3::Vec3>
+pub tungsten_core::assets::CompiledRoom::floors: core::option::Option<alloc::boxed::Box<tungsten_core::floors::Floors>>
 pub tungsten_core::assets::CompiledRoom::lights: u32
 pub tungsten_core::assets::CompiledRoom::map: tungsten_core::assets::tilemap::TilemapData
 pub tungsten_core::assets::CompiledRoom::objects: u32
@@ -6047,6 +6111,7 @@ impl core::panic::unwind_safe::UnwindSafe for tungsten_core::assets::manifest::R
 pub tungsten_core::assets::Room::ambient: core::option::Option<[f32; 3]>
 pub tungsten_core::assets::Room::budget: core::option::Option<tungsten_core::assets::room::RoomBudget>
 pub tungsten_core::assets::Room::cell: [u32; 2]
+pub tungsten_core::assets::Room::floors: core::option::Option<alloc::boxed::Box<tungsten_core::assets::room::RoomFloors>>
 pub tungsten_core::assets::Room::layers: alloc::vec::Vec<tungsten_core::assets::room::RoomLayer>
 pub tungsten_core::assets::Room::objects: alloc::vec::Vec<tungsten_core::assets::room::RoomObject>
 pub tungsten_core::assets::Room::orientation: core::option::Option<tungsten_core::camera::Orientation>
@@ -6233,6 +6298,7 @@ impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::RoomJournal
 impl core::panic::unwind_safe::UnwindSafe for tungsten_core::RoomJournal
 #[non_exhaustive] pub struct tungsten_core::assets::RoomLayer
 pub tungsten_core::assets::RoomLayer::cells: alloc::collections::btree::map::BTreeMap<alloc::string::String, core::option::Option<alloc::string::String>>
+pub tungsten_core::assets::RoomLayer::floor: i8
 pub tungsten_core::assets::RoomLayer::kind: tungsten_core::assets::room::RoomLayerKind
 pub tungsten_core::assets::RoomLayer::layers: core::option::Option<alloc::vec::Vec<alloc::string::String>>
 pub tungsten_core::assets::RoomLayer::mask: core::option::Option<alloc::vec::Vec<alloc::string::String>>
@@ -6260,6 +6326,7 @@ impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::assets::room::Ro
 impl core::panic::unwind_safe::UnwindSafe for tungsten_core::assets::room::RoomLayer
 #[non_exhaustive] pub struct tungsten_core::assets::RoomObject
 pub tungsten_core::assets::RoomObject::at: [f32; 2]
+pub tungsten_core::assets::RoomObject::floor: i8
 pub tungsten_core::assets::RoomObject::generator: core::option::Option<alloc::string::String>
 pub tungsten_core::assets::RoomObject::id: alloc::string::String
 pub tungsten_core::assets::RoomObject::on: core::option::Option<alloc::string::String>
@@ -6285,6 +6352,9 @@ impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::assets::room::Ro
 impl core::panic::unwind_safe::UnwindSafe for tungsten_core::assets::room::RoomObject
 #[non_exhaustive] pub struct tungsten_core::assets::RoomPlace
 pub tungsten_core::assets::RoomPlace::by: core::option::Option<alloc::string::String>
+pub tungsten_core::assets::RoomPlace::climb: f32
+pub tungsten_core::assets::RoomPlace::cutaway: bool
+pub tungsten_core::assets::RoomPlace::floor: i8
 pub tungsten_core::assets::RoomPlace::id: alloc::string::String
 pub tungsten_core::assets::RoomPlace::point: core::option::Option<[f32; 2]>
 pub tungsten_core::assets::RoomPlace::rect: core::option::Option<[f32; 4]>
@@ -24860,6 +24930,7 @@ impl core::panic::unwind_safe::UnwindSafe for tungsten_core::physics::components
 pub tungsten_core::Room::ambient: core::option::Option<[f32; 3]>
 pub tungsten_core::Room::budget: core::option::Option<tungsten_core::assets::room::RoomBudget>
 pub tungsten_core::Room::cell: [u32; 2]
+pub tungsten_core::Room::floors: core::option::Option<alloc::boxed::Box<tungsten_core::assets::room::RoomFloors>>
 pub tungsten_core::Room::layers: alloc::vec::Vec<tungsten_core::assets::room::RoomLayer>
 pub tungsten_core::Room::objects: alloc::vec::Vec<tungsten_core::assets::room::RoomObject>
 pub tungsten_core::Room::orientation: core::option::Option<tungsten_core::camera::Orientation>

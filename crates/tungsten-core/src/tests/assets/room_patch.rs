@@ -7,7 +7,8 @@ use serde_json::{Value, json};
 use super::*;
 use crate::assets::{PrefabData, SpawnedRoom, TileChanges};
 use crate::components::{Tag, Transform};
-use crate::physics::{PhysicsPlugin, Position};
+use crate::floors::Floor;
+use crate::physics::{PhysicsPlugin, Position, RigidBody};
 use crate::save::{Saved, capture_world, restore_world};
 use crate::schedule::{Plugin, Schedule};
 
@@ -555,4 +556,55 @@ fn orientation_a_patch_that_changes_it_switches_the_world() {
     world.remove_resource::<Orientation>();
     world.patch_room("cave", room(&iso)).unwrap();
     assert!(!world.has_resource::<Orientation>());
+}
+
+// Redo 8.13: rooms on floors.
+
+/// `cave()` on floors, base `world` and `solid` and floor 1's `copies`,
+/// with `crate_1` on floor 1.
+fn storeyed_cave(copies: [&str; 2]) -> Value {
+    let mut document = cave();
+    document["floors"] =
+        json!({ "base": ["world", "solid"], "levels": [{ "floor": 1, "layers": copies }] });
+    document["objects"][0]["floor"] = json!(1);
+    document
+}
+
+fn layers_of(world: &World, entity: Entity) -> u32 {
+    world.get::<RigidBody>(entity).unwrap().layers
+}
+
+#[test]
+fn storeyed_a_patch_reassigning_floor_1s_copy_moves_a_surviving_objects_body() {
+    let mut world = world();
+    world.insert_resource(PhysicsLayers::new([
+        ("world".to_owned(), 0),
+        ("solid".to_owned(), 1),
+        ("world_1".to_owned(), 2),
+        ("solid_1".to_owned(), 3),
+        ("upper".to_owned(), 4),
+        ("upper_solid".to_owned(), 5),
+    ]));
+    let spawned = spawn(&mut world, &storeyed_cave(["world_1", "solid_1"]));
+    let crate_1 = spawned.object("crate_1").unwrap();
+    assert_eq!(layers_of(&world, crate_1), 1 << 2);
+    let patch = world
+        .patch_room("cave", room(&storeyed_cave(["upper", "upper_solid"])))
+        .unwrap();
+    assert!(patch.settings && patch.respawned.is_empty(), "{patch}");
+    assert!(patch.to_string().contains("floors"), "{patch}");
+    assert_eq!(object(&world, "crate_1"), Some(crate_1), "the same body");
+    assert_eq!(layers_of(&world, crate_1), 1 << 4, "floor 1's new copy");
+    // A floor the document changes moves its object's body, alive.
+    let mut moved = storeyed_cave(["upper", "upper_solid"]);
+    moved["objects"][0]["floor"] = json!(0);
+    moved["objects"][1]["floor"] = json!(1);
+    let patch = world.patch_room("cave", room(&moved)).unwrap();
+    assert!(patch.objects && !patch.settings, "{patch}");
+    assert!(patch.respawned.is_empty(), "{patch}");
+    let ball = object(&world, "ball_1").unwrap();
+    assert_eq!(world.get::<Floor>(crate_1), Some(&Floor(0)));
+    assert_eq!(layers_of(&world, crate_1), 1);
+    assert_eq!(world.get::<Floor>(ball), Some(&Floor(1)));
+    assert_eq!(layers_of(&world, ball), 1 << 4);
 }

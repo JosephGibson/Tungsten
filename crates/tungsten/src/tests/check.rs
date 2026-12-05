@@ -966,3 +966,45 @@ fn orientation_of_an_isometric_tmj_is_reported_with_its_file() {
         "{report:#?}"
     );
 }
+
+// Redo 8.13: a room's floors table.
+
+#[test]
+fn storeyed_a_rooms_bad_floors_table_is_reported_with_its_file() {
+    let game = Folder::new();
+    game.png("assets/sprites/rock.png", 16);
+    game.write(
+        "assets/tilesets/cave.json",
+        r#"{ "version": 1, "tiles": [{ "sprite": "rock" }] }"#,
+    );
+    game.write(
+        "assets/rooms/house.json",
+        r#"{ "version": 1, "cell": [16, 16], "size": [4, 4], "tileset": "cave",
+             "layers": [{ "name": "solid", "kind": "collision" }],
+             "floors": { "base": ["world"], "levels": [{ "floor": 1, "layers": ["attic"] }] } }"#,
+    );
+    let root = game.write(
+        "assets/manifest.json",
+        r#"{"sprites": {"rock": {"path": "sprites/rock.png"}},
+            "physics_layers": {"world": 0, "upstairs": 1},
+            "tilesets": {"cave": {"path": "tilesets/cave.json"}},
+            "rooms": {"house": {"path": "rooms/house.json"}}}"#,
+    );
+    let mut app = game_world();
+    let errors = check_files(app.world_mut(), &[root], &game.0);
+    let report: Vec<String> = errors
+        .iter()
+        .map(|e| format!("{}: {}", e.file.display(), e.message))
+        .collect();
+    assert_eq!(errors.len(), 1, "{report:#?}");
+    assert_eq!(
+        errors[0].file,
+        Path::new("assets/rooms/house.json"),
+        "{report:#?}"
+    );
+    assert!(
+        report[0].contains("floors.levels[0].layers[0]")
+            && report[0].contains("unknown physics layer `attic`"),
+        "{report:#?}"
+    );
+}

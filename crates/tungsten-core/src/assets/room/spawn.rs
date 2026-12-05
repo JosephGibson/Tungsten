@@ -27,8 +27,9 @@ use super::{
 use crate::assets::{PreparedPrefab, TilemapInstance, TilemapRegistry};
 use crate::camera::Orientation;
 use crate::ecs::{Bundle, Entity, World};
+use crate::floors::{Floors, insert_floors, set_floor};
 use crate::lighting::AmbientLight;
-use crate::physics::PhysicsLayers;
+use crate::physics::{PhysicsLayers, RigidBody};
 use crate::post::{PostPass, PostStack};
 use crate::save::{AreaError, SaveState, name};
 
@@ -244,6 +245,7 @@ pub struct RoomLoad {
     post: Option<Vec<PostPass>>,
     ambient: Option<Vec3>,
     orientation: Option<Orientation>,
+    floors: BTreeMap<String, i8>,
 }
 
 impl RoomLoad {
@@ -285,6 +287,7 @@ impl RoomLoad {
             &self.room,
             self.left.by_ref().take(objects),
             with,
+            &self.floors,
             &mut self.objects,
         )?;
         Ok(self.left.len() == 0)
@@ -332,7 +335,7 @@ impl RoomLoad {
 }
 
 /// A room's spawn begun: its instance spawned and recorded as live, its
-/// objects prepared and their names checked.
+/// objects prepared and their names checked, the floors table set.
 struct Begun {
     instance: Entity,
     origin: Vec2,
@@ -341,20 +344,28 @@ struct Begun {
     post: Option<Vec<PostPass>>,
     ambient: Option<Vec3>,
     orientation: Option<Orientation>,
+    floors: BTreeMap<String, i8>,
 }
 
-/// Spawns `objects` of room `room`, each with `with` and named
-/// `<room>.<id>` in its area, into `spawned` by its room ID.
+/// Spawns `objects` of room `room`, each with `with`, put on its floor in
+/// `floors` (by its name, 0 when absent), then named `<room>.<id>` in its
+/// area, into `spawned` by its room ID.
 fn spawn_objects<B: Bundle + Clone>(
     world: &mut World,
     room: &str,
     objects: impl Iterator<Item = (PreparedPrefab, String)>,
     with: &B,
+    floors: &BTreeMap<String, i8>,
     spawned: &mut BTreeMap<String, Entity>,
 ) -> Result<(), AreaError> {
     let prefix = format!("{room}.");
+    let floored = world.has_resource::<Floors>();
     for (prefab, object) in objects {
         let entity = prefab.with(with.clone()).spawn(world);
+        let floor = floors.get(&object).copied().unwrap_or(0);
+        if floor != 0 || floored {
+            put_on_floor(world, entity, floor);
+        }
         name(world, entity, Some(room), &object).map_err(|source| AreaError::Name {
             map: room.to_owned(),
             source,
@@ -363,6 +374,36 @@ fn spawn_objects<B: Bundle + Clone>(
         spawned.insert(local, entity);
     }
     Ok(())
+}
+
+/// Puts `entity`, a room's object, on `floor` before its naming, so the
+/// naming's baseline holds its floor's layers (redo 8.13): [`set_floor`]
+/// for a nonzero floor; for floor 0 under the World's [`Floors`], its
+/// body's bits alone, with no `Floor` written. A floor the World's table
+/// lacks, as under a table [`insert_floors`] refused, is 0, as
+/// `insert_floors` and a restore put such a body.
+pub(super) fn put_on_floor(world: &mut World, entity: Entity, floor: i8) {
+    let floor = match world.get_resource::<Floors>() {
+        Some(floors) if !floors.has(floor) => 0,
+        _ => floor,
+    };
+    if floor != 0 {
+        set_floor(world, entity, floor);
+        return;
+    }
+    let Some(floors) = world.get_resource::<Floors>() else {
+        return;
+    };
+    let Some(body) = world.get::<RigidBody>(entity) else {
+        return;
+    };
+    let (layers, mask) = (floors.bits_on(body.layers, 0), floors.bits_on(body.mask, 0));
+    if (layers, mask) != (body.layers, body.mask)
+        && let Some(body) = world.get_mut::<RigidBody>(entity)
+    {
+        body.layers = layers;
+        body.mask = mask;
+    }
 }
 
 /// A finished room's spawn: the World's `PostStack` and `AmbientLight`,
@@ -409,6 +450,9 @@ fn moved(place: &CompiledPlace, origin: Vec2) -> CompiledPlace {
         shape,
         to: place.to.clone(),
         by: place.by.clone(),
+        floor: place.floor,
+        climb: place.climb,
+        cutaway: place.cutaway,
     }
 }
 
@@ -523,7 +567,12 @@ impl World {
     /// archetype move. Sets the World's `PostStack` and `AmbientLight` when
     /// the room gives them, leaving them otherwise, and its
     /// [`Orientation`] when the room gives one other than the World's; it
-    /// records the instance as the room's live one.
+    /// records the instance as the room's live one. A room that gives
+    /// `floors` sets the World's [`Floors`] table first, when it differs
+    /// ([`insert_floors`]), and puts each object on its floor before naming
+    /// it (redo 8.13); [`begin_room`](Self::begin_room) sets it at the load's
+    /// beginning, and an abandoned load keeps it. The last floored room
+    /// spawned wins: two live rooms with different tables are unsupported.
     ///
     /// # Errors
     ///
@@ -543,7 +592,14 @@ impl World {
         // One call, so no capture can meet it half spawned: no loading mark.
         let begun = self.begin_spawn(id, origin.into(), with)?;
         let mut objects = BTreeMap::new();
-        spawn_objects(self, id, begun.prepared.into_iter(), with, &mut objects)?;
+        spawn_objects(
+            self,
+            id,
+            begun.prepared.into_iter(),
+            with,
+            &begun.floors,
+            &mut objects,
+        )?;
         set_room_world(self, begun.post, begun.ambient, begun.orientation);
         Ok(SpawnedRoom {
             instance: begun.instance,
@@ -555,8 +611,11 @@ impl World {
 
     /// [`spawn_room`](Self::spawn_room)'s and
     /// [`begin_room`](Self::begin_room)'s first part: the room's checks, its
-    /// objects prepared and their names checked, its map put back, its
-    /// instance spawned with `with` and recorded as the room's live one.
+    /// objects prepared and their names checked, its floors table set, its
+    /// map put back, its instance spawned with `with` and recorded as the
+    /// room's live one. The table goes in before any object spawns, so a
+    /// load in slices puts each on its floor's layers at once; a load
+    /// abandoned or failed afterwards keeps it.
     fn begin_spawn<B: Bundle + Clone>(
         &mut self,
         id: &str,
@@ -586,8 +645,18 @@ impl World {
         // Read from the room itself: a compiled room carries none, since
         // it is held a room at a time in every registry.
         let orientation = entry.document.orientation;
+        let table = (entry.compiled.floors.as_deref())
+            .filter(|&table| self.get_resource::<Floors>() != Some(table))
+            .cloned();
+        let floors: BTreeMap<String, i8> = (entry.document.objects.iter())
+            .filter(|object| object.floor != 0)
+            .map(|object| (format!("{id}.{}", object.id), object.floor))
+            .collect();
         let prepared = self.prepare_map_objects_named(id, origin)?;
         self.check_area_names(id, &prepared)?;
+        if let Some(table) = table {
+            insert_floors(self, table);
+        }
         self.load_area_map(id);
         let instance = self.spawn_with((TilemapInstance::new(id, origin),).with(with.clone()));
         if let Some(entry) = self.resource_mut::<RoomRegistry>().rooms.get_mut(id) {
@@ -601,6 +670,7 @@ impl World {
             post,
             ambient,
             orientation,
+            floors,
         })
     }
 
@@ -638,6 +708,7 @@ impl World {
             post: begun.post,
             ambient: begun.ambient,
             orientation: begun.orientation,
+            floors: begun.floors,
         })
     }
 

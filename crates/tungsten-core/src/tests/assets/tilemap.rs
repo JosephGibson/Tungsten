@@ -1076,6 +1076,7 @@ fn a_layers_z_unlit_and_tint_read_from_tiled() {
             z: Some(-3),
             unlit: true,
             tint: [0xff, 0x80, 0x40, 0x80],
+            floor: 0,
         }
     );
     assert_eq!(
@@ -1302,4 +1303,20 @@ fn cut_variant_past_the_tileset_is_refused() {
         ..TileProps::default()
     };
     map.set_tile_props(0, props);
+}
+
+// Redo 8.13: a layer's floor.
+
+#[test]
+fn storeyed_a_layer_draw_with_its_floor_stays_16_bytes() {
+    assert_eq!(size_of::<LayerDraw>(), 16);
+    assert_eq!(LayerDraw::DEFAULT.floor, 0);
+    let mut map = TilemapData::new(16, 16, 2, 1);
+    let roof = map.add_layer("roof".to_owned(), LayerKind::Render);
+    let draw = LayerDraw {
+        floor: 2,
+        ..LayerDraw::DEFAULT
+    };
+    map.set_layer_draw(roof, draw);
+    assert_eq!(map.layer_draw(roof).floor, 2);
 }

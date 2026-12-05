@@ -9,7 +9,7 @@ What each surface reaches:
 | Objects: place, move, delete, copy, rename, override | yes | yes | yes |
 | Cells: paint and erase, by cell or by rectangle | yes | yes | yes |
 | Places: a point and an area placed, moved, deleted, linked | yes | yes | yes |
-| Shapes, layers, routes and the room's own fields (size, orientation, tileset, post, ambient, budget) | no: the command line's | yes | yes |
+| Shapes, layers, routes and the room's own fields (size, orientation, floors, tileset, post, ambient, budget) | no: the command line's | yes | yes |
 | Undo and redo | yes, 64 a room | yes, every apply | yes, 64 a room |
 | Make a room | opens any listed room; makes none | `new` | no: it stages listed rooms |
 | Write the room's file | at each edit | at each apply | never: a `level` step edits the live room alone |
@@ -60,6 +60,7 @@ The conventions every surface shares:
 - Terrain is `shapes` painted in order into the layers each names, then each layer's `cells`, overrides keyed `"<col>,<row>"` that name a tile or `null` for empty.
 - An object's `set` overrides its prefab's components by dotted path: `"set": { "health.max": 50 }`.
 - A place is a `point`, a `rect` or a `route`; a point's or an area's `to` links it to `<room>.<place>`. A navigator after a place in another room reads the links: it walks to its own room's place linked toward that room (the shortest chain over at most 8 rooms), where `Navigator::door` names the `to` and a walking resident leaves. A route's stops are points too: the level rules read a top-down mover's stop as the cell it falls in, and a platformer mover's as its body's centre, on the first row it can stand on within 2 cells under it.
+- `floors` stacks storeys on the flat ground: `base` names the game's physics layers every level copies, layer 0's among them, and each of `levels` a floor from −16 to 16 other than 0 with its own copy of each, in order, as `"floors": { "base": ["world", "solid"], "levels": [{ "floor": 1, "layers": ["world_1", "solid_1"] }] }`, every name one of the manifest's `physics_layers`. A layer's, an object's and a place's `floor` puts it on one, 0 when absent: a collision layer's tiles are in and meet that floor's copies, and an object's body takes them as it spawns, so a body on one floor meets nothing on another. A nonzero floor is one of the levels, except a render layer's, which may draw on a floor above the top one, a roof's; a room without `floors` keeps everything on 0 and takes no `cutaway`. `storey` is how far each floor draws above the one below, in screen pixels at zoom 1 (twice the cell in an isometric room, else 0, when absent), `above` is what draws above the focus's floor, `hide` or `cut` (over a place's `cutaway` area), and a link's `climb` is its crossing in seconds. The room's spawn sets the game's floors table, the World's `Floors`, before its objects spawn when the room gives one that differs, so the last floored room spawned wins and two live rooms with different tables are unsupported; a room without `floors` leaves it, and a table whose base differs is refused with a warning, its objects on a level the game's table lacks put on floor 0.
 
 `tungsten schema room` and `tungsten schema tileset` print each format's JSON Schema, every field with its description.
 
@@ -114,7 +115,7 @@ A batch is a JSON array of commands, each an object with one verb. `tungsten sch
 | --- | --- | --- |
 | `place` | one of `objects`, `shapes`, `places` (an entry as the room file writes it) or `layers` (a layer); `index` in its list, its end when absent | `{ "place": { "objects": { "id": "gem_2", "prefab": "gem", "at": [13, 11] } } }` |
 | `move` | `id`, and `by` an offset or `to` a point, in cells; a shape moves by whole cells and carries the objects `on` it | `{ "move": { "id": "gem_2", "by": [3, 0] } }` |
-| `set` | `path` and `value`, on entry `id`, on layer `layer`, or on the room itself (`size`, `orientation`, `tileset`, `post`, `ambient`, `budget`) with neither; `set.<key>` is one override of an object; `null` removes an optional field | `{ "set": { "id": "guard", "path": "set.health.max", "value": 50 } }` |
+| `set` | `path` and `value`, on entry `id`, on layer `layer`, or on the room itself (`size`, `orientation`, `floors`, `tileset`, `post`, `ambient`, `budget`) with neither; `set.<key>` is one override of an object; `null` removes an optional field | `{ "set": { "id": "guard", "path": "set.health.max", "value": 50 } }` |
 | `delete` | `id` or `layer` | `{ "delete": { "id": "gem_2" } }` |
 | `duplicate` | `id`, `as` the copy's ID, `by` its offset | `{ "duplicate": { "id": "gem_1", "as": "gem_2", "by": [2, 0] } }` |
 | `paint` | `layer`, `rect` or `cells` (`[col, row]` each), `tile` by its sprite; `"tile": null` removes the overrides | `{ "paint": { "layer": "solid", "rect": [4, 12, 2, 2], "tile": "dummy" } }` |

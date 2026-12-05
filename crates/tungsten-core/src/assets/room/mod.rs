@@ -49,6 +49,7 @@ use serde_json::{Map, Value, json};
 
 use crate::camera::Orientation;
 use crate::canonical::{self, Arrays};
+use crate::floors::{Above, Floors};
 use crate::post::PostPass;
 
 mod command;
@@ -100,6 +101,12 @@ pub struct Room {
     /// when absent. An isometric room's cells are square.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub orientation: Option<Orientation>,
+    /// Its storeys (redo 8.13): each level's copies of the base physics
+    /// layers, the storey and what hides above the focus, which its spawn
+    /// sets as the World's `Floors` table when it differs; the World's
+    /// table is left as it is when absent, and every entry is on floor 0.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub floors: Option<Box<RoomFloors>>,
     /// The `tilesets` ID its tiles come from; needed once any layer exists.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tileset: Option<String>,
@@ -156,6 +163,13 @@ pub struct RoomLayer {
     /// when absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mask: Option<Vec<String>>,
+    /// The floor it is on (redo 8.13), 0 when absent: a collision layer's
+    /// tiles are in and meet that floor's copies of its physics layers, and
+    /// a render layer draws on it. A nonzero floor is one of `floors`'
+    /// levels, or a render layer's draw-only floor, as a roof's above the
+    /// top storey.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub floor: i8,
     /// Per-cell overrides keyed `"<col>,<row>"`: a tile by its sprite, or
     /// `null` for empty, painted after the shapes.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -229,6 +243,10 @@ pub struct RoomObject {
     /// The shape it is anchored to, which a `move` of that shape carries.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub on: Option<String>,
+    /// The floor it stands on (redo 8.13), one of `floors`' levels; 0 when
+    /// absent.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub floor: i8,
     /// The `RoomGenerator` that made it, by ID: a hand edit through the
     /// commands detaches it, and a regeneration replaces only the objects
     /// that still carry it. The compile ignores it.
@@ -258,6 +276,19 @@ pub struct RoomPlace {
     /// A route's mover: the prefab its reach is checked for.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub by: Option<String>,
+    /// The floor it is on (redo 8.13), one of `floors`' levels; 0 when
+    /// absent. A link whose `to` names a place of its own room on another
+    /// floor is a stair or a ladder.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub floor: i8,
+    /// A link's crossing in seconds (redo 8.13), at least 0: a stair's
+    /// about 0.5, a ladder's about 1.5; 0, crossing at once, when absent.
+    #[serde(default, skip_serializing_if = "is_zero_seconds")]
+    pub climb: f32,
+    /// An area the floors above draw cut away over while the focus stands
+    /// in it, under `floors`' `above: cut` (redo 8.13): a room under a roof.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub cutaway: bool,
 }
 
 /// A route's stop: a point place's ID, or a point in cells.
@@ -303,6 +334,69 @@ impl RoomBudget {
     }
 }
 
+/// A room's storeys (redo 8.13): the game's physics layers every level
+/// copies, each level's copies, the storey and what hides above the focus.
+/// [`Room::compile`] builds the World's [`Floors`] table from it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[non_exhaustive]
+pub struct RoomFloors {
+    /// How far a floor draws above the one below it, in screen pixels at
+    /// zoom 1, at least 0; twice the cell in an isometric room and 0 in
+    /// another when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub storey: Option<f32>,
+    /// What hides above the focus's floor; `hide` when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub above: Option<Above>,
+    /// The physics layers every level copies, by `physics_layers` name, in
+    /// order, layer 0's among them.
+    pub base: Vec<String>,
+    /// Each level, a floor from -16 to 16 other than 0, with its copies.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub levels: Vec<RoomLevel>,
+}
+
+impl RoomFloors {
+    /// `base`, with no levels, at the default storey, hiding above.
+    #[must_use]
+    pub fn new(base: Vec<String>) -> Self {
+        Self {
+            storey: None,
+            above: None,
+            base,
+            levels: Vec::new(),
+        }
+    }
+
+    /// Whether `floor` is 0 or one of the levels.
+    #[must_use]
+    pub fn has(&self, floor: i8) -> bool {
+        floor == 0 || self.levels.iter().any(|level| level.floor == floor)
+    }
+}
+
+/// A level of a room's [`RoomFloors`]: its floor and its copy of each base
+/// layer.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[non_exhaustive]
+pub struct RoomLevel {
+    /// The floor, -16 to 16 and not 0.
+    pub floor: i8,
+    /// Its copy of each base layer, by `physics_layers` name, in the
+    /// base's order.
+    pub layers: Vec<String>,
+}
+
+impl RoomLevel {
+    /// Floor `floor` with `layers` as its copies.
+    #[must_use]
+    pub fn new(floor: i8, layers: Vec<String>) -> Self {
+        Self { floor, layers }
+    }
+}
+
 /// A room or tileset that does not read, check or compile: the field's
 /// path and what is wrong.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -345,6 +439,7 @@ impl Room {
             cell,
             size,
             orientation: None,
+            floors: None,
             tileset: None,
             layers: Vec::new(),
             shapes: Vec::new(),
@@ -386,7 +481,8 @@ impl Room {
     /// objects and places), each layer's fields for its kind and its cells'
     /// keys, each shape's one geometry and its layers, each object's
     /// position, anchor and generator, each place's one form, its stops and
-    /// its link.
+    /// its link, and the floors: the storey, each level and every entry's
+    /// floor, `climb` and `cutaway` (redo 8.13).
     /// Geometry against the grid and tiles against the tileset are
     /// [`Room::compile`]'s.
     ///
@@ -440,6 +536,7 @@ impl Room {
             ));
         }
         self.validate_layers()?;
+        self.validate_floors()?;
         let entries = (self.shapes.iter().enumerate())
             .map(|(at, shape)| (shape.id.as_str(), format!("shapes[{at}]")))
             .chain(
@@ -621,6 +718,7 @@ impl Room {
             ));
         }
         self.check_point(object.at, &format!("{field}.at"))?;
+        self.check_floor(object.floor, || format!("{field}.floor"))?;
         if let Some(generator) = &object.generator {
             check_name(generator)
                 .map_err(|message| RoomError::new(format!("{field}.generator"), message))?;
@@ -738,7 +836,160 @@ impl Room {
                 ));
             }
         }
+        self.check_floor(place.floor, || format!("{field}.floor"))?;
+        if !(place.climb.is_finite() && place.climb >= 0.0) {
+            return Err(RoomError::new(
+                format!("{field}.climb"),
+                "a climb is finite seconds, at least 0",
+            ));
+        }
+        if place.climb > 0.0 && place.to.is_none() {
+            return Err(RoomError::new(
+                format!("{field}.climb"),
+                "only a link takes `climb`: the place has no `to`",
+            ));
+        }
+        if place.cutaway && place.rect.is_none() {
+            return Err(RoomError::new(
+                format!("{field}.cutaway"),
+                "only an area, a `rect`, is a cutaway",
+            ));
+        }
+        if place.cutaway && self.floors.is_none() {
+            return Err(RoomError::new(
+                format!("{field}.cutaway"),
+                "a cutaway needs `floors`: a room without them has no floor above to cut away",
+            ));
+        }
         Ok(())
+    }
+
+    /// The room's `floors` (redo 8.13): the storey, each level's floor,
+    /// nonzero, in range and given once, and its copies, as many as the
+    /// base's; and each layer's floor. The names against the game's
+    /// physics layers are [`Room::compile`]'s.
+    fn validate_floors(&self) -> Result<(), RoomError> {
+        if let Some(floors) = &self.floors {
+            if let Some(storey) = floors.storey
+                && !(storey.is_finite() && storey >= 0.0)
+            {
+                return Err(RoomError::new(
+                    "floors.storey",
+                    format!("a storey is finite and at least 0 (got {storey})"),
+                ));
+            }
+            if floors.base.is_empty() {
+                return Err(RoomError::new(
+                    "floors.base",
+                    "the base names at least one physics layer, layer 0's among them",
+                ));
+            }
+            if let Some(empty) = floors.base.iter().position(String::is_empty) {
+                return Err(RoomError::new(
+                    format!("floors.base[{empty}]"),
+                    "a physics layer's name is not empty",
+                ));
+            }
+            for (at, level) in floors.levels.iter().enumerate() {
+                let field = format!("floors.levels[{at}]");
+                if level.floor == 0 {
+                    return Err(RoomError::new(
+                        format!("{field}.floor"),
+                        "a level is nonzero: floor 0 is the base",
+                    ));
+                }
+                if !(Floors::LOWEST..=Floors::HIGHEST).contains(&level.floor) {
+                    return Err(RoomError::new(
+                        format!("{field}.floor"),
+                        format!(
+                            "floor {} is out of range: levels are -16 to 16",
+                            level.floor
+                        ),
+                    ));
+                }
+                if floors.levels[..at]
+                    .iter()
+                    .any(|earlier| earlier.floor == level.floor)
+                {
+                    return Err(RoomError::new(
+                        format!("{field}.floor"),
+                        format!("floor {} is given twice", level.floor),
+                    ));
+                }
+                if level.layers.len() != floors.base.len() {
+                    return Err(RoomError::new(
+                        format!("{field}.layers"),
+                        format!(
+                            "floor {} copies {} layers where the base names {}",
+                            level.floor,
+                            level.layers.len(),
+                            floors.base.len()
+                        ),
+                    ));
+                }
+                if let Some(empty) = level.layers.iter().position(String::is_empty) {
+                    return Err(RoomError::new(
+                        format!("{field}.layers[{empty}]"),
+                        "a physics layer's name is not empty",
+                    ));
+                }
+            }
+        }
+        for (at, layer) in self.layers.iter().enumerate() {
+            let field = || format!("layers[{at}].floor");
+            match layer.kind {
+                // A render layer may draw on a floor above every level, a
+                // roof's, which no level holds.
+                RoomLayerKind::Render
+                    if self
+                        .floors
+                        .as_deref()
+                        .is_some_and(|floors| !floors.has(layer.floor)) =>
+                {
+                    let floors = self.floors.as_deref().expect("a table, checked");
+                    let top = (floors.levels.iter())
+                        .map(|level| level.floor)
+                        .fold(0, i8::max);
+                    if layer.floor > Floors::HIGHEST {
+                        return Err(RoomError::new(
+                            field(),
+                            format!(
+                                "floor {} is out of range: floors are -16 to 16",
+                                layer.floor
+                            ),
+                        ));
+                    }
+                    if layer.floor < top {
+                        return Err(RoomError::new(
+                            field(),
+                            format!(
+                                "floor {} is no level of `floors`; a render layer's own floor is above the top one, {top}",
+                                layer.floor
+                            ),
+                        ));
+                    }
+                }
+                _ => self.check_floor(layer.floor, field)?,
+            }
+        }
+        Ok(())
+    }
+
+    /// An entry's floor: 0, or one of `floors`' levels. `field` names it on
+    /// a refusal alone, so a valid floor allocates nothing.
+    fn check_floor(&self, floor: i8, field: impl FnOnce() -> String) -> Result<(), RoomError> {
+        match &self.floors {
+            _ if floor == 0 => Ok(()),
+            None => Err(RoomError::new(
+                field(),
+                format!("floor {floor}: a room without `floors` puts everything on floor 0"),
+            )),
+            Some(floors) if floors.has(floor) => Ok(()),
+            Some(_) => Err(RoomError::new(
+                field(),
+                format!("floor {floor} is no level of `floors`"),
+            )),
+        }
     }
 
     /// A point in cells: finite and inside the room, its edges included.
@@ -833,6 +1084,16 @@ fn nullable<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<String>
 }
 
 #[allow(clippy::trivially_copy_pass_by_ref)] // serde's skip_serializing_if passes a reference.
+fn is_zero(value: &i8) -> bool {
+    *value == 0
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)] // serde's skip_serializing_if passes a reference.
+fn is_zero_seconds(value: &f32) -> bool {
+    *value == 0.0
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)] // serde's skip_serializing_if passes a reference.
 fn is_false(value: &bool) -> bool {
     !*value
 }
@@ -848,6 +1109,7 @@ pub fn json_schema() -> Value {
     let text = json!({ "type": "string", "minLength": 1 });
     let number = json!({ "type": "number" });
     let cell = json!({ "type": "integer", "minimum": 0 });
+    let floor = json!({ "type": "integer", "minimum": -16, "maximum": 16 });
     let pair =
         |item: Value| json!({ "type": "array", "items": item, "minItems": 2, "maxItems": 2 });
     let quad =
@@ -912,6 +1174,13 @@ pub fn json_schema() -> Value {
                     described(
                         names.clone(),
                         "The physics layers a collision layer meets, by name; every layer when absent.",
+                    ),
+                ),
+                (
+                    "floor",
+                    described(
+                        floor.clone(),
+                        "The floor it is on, 0 when absent: a collision layer's tiles are in and meet that floor's copies of its physics layers, and a render layer draws on it. A nonzero floor is one of `floors`' levels, or a render layer's draw-only floor above the top one, a roof's.",
                     ),
                 ),
                 (
@@ -1009,6 +1278,13 @@ pub fn json_schema() -> Value {
                         "The room generator that made it; a hand edit through the commands drops the mark.",
                     ),
                 ),
+                (
+                    "floor",
+                    described(
+                        floor.clone(),
+                        "The floor it stands on, one of `floors`' levels; 0 when absent.",
+                    ),
+                ),
             ],
             &["id", "prefab", "at"],
         ),
@@ -1055,11 +1331,90 @@ pub fn json_schema() -> Value {
                     "A route's mover: the prefab whose reach `tungsten level check` holds the route to.",
                 ),
             ),
+            (
+                "floor",
+                described(
+                    floor.clone(),
+                    "The floor it is on, one of `floors`' levels; 0 when absent. A link to a place of its own room on another floor is a stair or a ladder.",
+                ),
+            ),
+            (
+                "climb",
+                described(
+                    json!({ "type": "number", "minimum": 0 }),
+                    "A link's crossing in seconds, a stair's about 0.5 and a ladder's about 1.5; at once when absent.",
+                ),
+            ),
+            (
+                "cutaway",
+                described(
+                    json!({ "type": "boolean" }),
+                    "An area the floors above draw cut away over while the focus stands in it, under `floors`' `above: cut`: a room under a roof. It needs `floors`.",
+                ),
+            ),
         ],
         &["id"],
     );
     place["oneOf"] = one_of(&["point", "rect", "route"]);
     defs.insert("place".into(), place);
+    defs.insert(
+        "level".into(),
+        closed(
+            &[
+                (
+                    "floor",
+                    described(
+                        json!({ "type": "integer", "minimum": -16, "maximum": 16, "not": { "const": 0 } }),
+                        "The floor, -16 to 16 and not 0, given once.",
+                    ),
+                ),
+                (
+                    "layers",
+                    described(
+                        json!({ "type": "array", "items": text.clone(), "minItems": 1 }),
+                        "Its copy of each base layer, by `physics_layers` name, in the base's order: as many as the base names, each a layer no other base or copy layer is.",
+                    ),
+                ),
+            ],
+            &["floor", "layers"],
+        ),
+    );
+    defs.insert(
+        "floors".into(),
+        closed(
+            &[
+                (
+                    "storey",
+                    described(
+                        json!({ "type": "number", "minimum": 0 }),
+                        "How far a floor draws above the one below it, in screen pixels at zoom 1; twice the cell in an isometric room and 0 in another when absent.",
+                    ),
+                ),
+                (
+                    "above",
+                    described(
+                        json!({ "enum": ["hide", "cut"] }),
+                        "What draws above the focus's floor: `hide`, the default, skips the floors above; `cut` cuts them away over the `cutaway` area the focus stands in.",
+                    ),
+                ),
+                (
+                    "base",
+                    described(
+                        json!({ "type": "array", "items": text.clone(), "minItems": 1 }),
+                        "The physics layers every level copies, by `physics_layers` name, in order, the name of layer 0 among them; floor 0 is on these.",
+                    ),
+                ),
+                (
+                    "levels",
+                    described(
+                        json!({ "type": "array", "items": reference("level") }),
+                        "Each level, a floor with its own copy of each base layer, so a body on one floor meets nothing on another.",
+                    ),
+                ),
+            ],
+            &["base"],
+        ),
+    );
     defs.insert(
         "budget".into(),
         closed(
@@ -1108,6 +1463,13 @@ pub fn json_schema() -> Value {
                 described(
                     json!({ "enum": ["orthogonal", "isometric"] }),
                     "How its ground draws, set as the game's view at its spawn: `isometric` draws each cell as a 2:1 diamond and needs square cells; the game's view is left as it is when absent.",
+                ),
+            ),
+            (
+                "floors",
+                described(
+                    reference("floors"),
+                    "Its storeys, which its spawn sets as the game's floors table when it differs: each level's copies of the base physics layers, the storey and what draws above the focus. The game's table is left as it is when absent, and every entry is on floor 0.",
                 ),
             ),
             (
