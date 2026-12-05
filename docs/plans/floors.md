@@ -1,6 +1,6 @@
-# Floors (8.13, `floors`) — draft
+# Floors (8.13, `floors`) — in progress
 
-- **status:** draft
+- **status:** in progress
 - **goal:** Land 8.13 from the [roadmap redo](roadmap-redo.md)'s 8.13 row and §5.12 (`D-321`), on 8.12's isometric view (`D-333`): storeys on the flat ground plane, opt-in, a game without floors unchanged. The plan covers:
   - **Floors as physics layers:** core's `Floor` on a body, and a room's `floors` table, which gives each level its own copies of the game's base physics layers. The physics step, spatial queries, 8.2's grids and perception's casts keep to a floor through their filters, and the 32 layers a game shares with its own bound the levels.
   - **Rooms:** a layer, an object and a place on a floor; a place's `climb` time and `cutaway`.
@@ -757,5 +757,6 @@ Test counts are quoted from `rtk proxy cargo test …`; a filter's count is the 
 
 | Step | Date | Verdict | Key numbers | Paths |
 | --- | --- | --- | --- | --- |
+| 1 | 2026-12-05 | done | `df -h .` 134G free before the builds (28G, then `just clean-target --apply` freed 105.5 GiB). `storeys` exit 0, 23 passed (≥17). Containment: `physics_containment` exit 0, 0 passed (ignored in debug), so `just physics-release` also ran: exit 0, 16 passed; `ball_pit::` exit 0, 6 passed. Common: fmt first exit 1 (rustfmt line wrapping in `floors.rs` and `tests/save/world.rs`), `cargo fmt --all`, recheck exit 0, core rerun 1875 passed; `just lint` 0; core 1875, render 263, umbrella 1418, kit 2019, template 186, 01 66, 02 40, 03 13 passed, each exit 0; guard files diff exit 0; repo-check 0 (0 errors, 32 notes), ctx 0, docs-ratchet 0 (core 864, no rise); `just api` +279 lines in `api/tungsten-core.txt` (the `floors` module), api-check 0. `/code-review medium`: 6 findings, 5 fixed (a game's own `floor`/`climb` save name panicked: only free names register, with a warning; an out-of-range floor clamped to an end row: it reads as 0; a restore kept a floor the table lacks: `restore_pass` puts it on 0 with a report line; the pass ran after the paused-step return: it runs first; `free_spot` read stale body bits: it remaps its copy), 1 stands (gather's `get::<Floor>` per bodiless collider, under a table only: an `Option<&Floor>` column would cost every World's archetype bytes and move 01/02 pins). | `crates/tungsten-core/src/floors.rs`, `src/tests/floors.rs`, `src/lib.rs`, `src/physics/step/mod.rs`, `src/physics/step/gather.rs`, `src/physics/free_spot.rs`, `src/tests/physics/free_spot.rs`, `src/save/world.rs`, `src/tests/save/world.rs`, `api/tungsten-core.txt`, this plan |
 
 ## Follow-ups

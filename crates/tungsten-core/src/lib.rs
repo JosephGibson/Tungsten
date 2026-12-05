@@ -10,6 +10,7 @@ pub mod config;
 pub mod debug_draw;
 pub mod display;
 pub mod ecs;
+pub mod floors;
 pub mod input;
 pub mod inspect;
 pub mod lighting;
@@ -75,6 +76,9 @@ pub use ecs::{
     PendingEntity, ShakeEvent, SquashEvent, With, Without, World, WorldCounters,
 };
 /// `glam`'s 2D vector, which the API takes and gives, so a game needs no `glam` of its own.
+pub use floors::{
+    Above, Climb, Floor, Floors, FloorsError, floor_filter, floor_of, insert_floors, set_floor,
+};
 pub use glam::{Vec2, vec2};
 pub use input::{
     ActionMap, ActionMapError, AxisDirection, Binding, BindingDevice, GamepadAxis, GamepadButton,

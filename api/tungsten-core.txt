@@ -9737,6 +9737,146 @@ pub fn (C0, C1)::with<B: tungsten_core::ecs::bundle::Bundle>(self, B) -> tungste
 impl<C0: 'static> tungsten_core::ecs::bundle::Bundle for (C0)
 pub fn (C0)::put<S: tungsten_core::ecs::bundle::BundleSink>(self, &mut S)
 pub fn (C0)::with<B: tungsten_core::ecs::bundle::Bundle>(self, B) -> tungsten_core::ecs::bundle::Chain<Self, B> where Self: core::marker::Sized
+pub mod tungsten_core::floors
+pub enum tungsten_core::floors::Above
+pub tungsten_core::floors::Above::Cut
+pub tungsten_core::floors::Above::Hide
+impl core::clone::Clone for tungsten_core::floors::Above
+pub fn tungsten_core::floors::Above::clone(&self) -> tungsten_core::floors::Above
+impl core::cmp::Eq for tungsten_core::floors::Above
+impl core::cmp::PartialEq for tungsten_core::floors::Above
+pub fn tungsten_core::floors::Above::eq(&self, &tungsten_core::floors::Above) -> bool
+impl core::default::Default for tungsten_core::floors::Above
+pub fn tungsten_core::floors::Above::default() -> tungsten_core::floors::Above
+impl core::fmt::Debug for tungsten_core::floors::Above
+pub fn tungsten_core::floors::Above::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for tungsten_core::floors::Above
+impl core::marker::StructuralPartialEq for tungsten_core::floors::Above
+impl serde_core::ser::Serialize for tungsten_core::floors::Above
+pub fn tungsten_core::floors::Above::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for tungsten_core::floors::Above
+pub fn tungsten_core::floors::Above::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
+impl core::marker::Freeze for tungsten_core::floors::Above
+impl core::marker::Send for tungsten_core::floors::Above
+impl core::marker::Sync for tungsten_core::floors::Above
+impl core::marker::Unpin for tungsten_core::floors::Above
+impl core::marker::UnsafeUnpin for tungsten_core::floors::Above
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::floors::Above
+impl core::panic::unwind_safe::UnwindSafe for tungsten_core::floors::Above
+#[non_exhaustive] pub enum tungsten_core::floors::FloorsError
+pub tungsten_core::floors::FloorsError::BaseChanged
+pub tungsten_core::floors::FloorsError::NoWorldLayer(core::option::Option<alloc::string::String>)
+pub tungsten_core::floors::FloorsError::OutOfRange(i8)
+pub tungsten_core::floors::FloorsError::Repeated(i8)
+pub tungsten_core::floors::FloorsError::Shared
+pub tungsten_core::floors::FloorsError::Shared::floor: i8
+pub tungsten_core::floors::FloorsError::Shared::layer: u32
+pub tungsten_core::floors::FloorsError::Shared::name: alloc::string::String
+pub tungsten_core::floors::FloorsError::Shared::other: alloc::string::String
+pub tungsten_core::floors::FloorsError::Storey(f32)
+pub tungsten_core::floors::FloorsError::Unequal
+pub tungsten_core::floors::FloorsError::Unequal::base: usize
+pub tungsten_core::floors::FloorsError::Unequal::copies: usize
+pub tungsten_core::floors::FloorsError::Unequal::floor: i8
+pub tungsten_core::floors::FloorsError::Unknown
+pub tungsten_core::floors::FloorsError::Unknown::floor: i8
+pub tungsten_core::floors::FloorsError::Unknown::name: alloc::string::String
+pub tungsten_core::floors::FloorsError::ZeroLevel
+impl core::clone::Clone for tungsten_core::floors::FloorsError
+pub fn tungsten_core::floors::FloorsError::clone(&self) -> tungsten_core::floors::FloorsError
+impl core::cmp::PartialEq for tungsten_core::floors::FloorsError
+pub fn tungsten_core::floors::FloorsError::eq(&self, &tungsten_core::floors::FloorsError) -> bool
+impl core::error::Error for tungsten_core::floors::FloorsError
+impl core::fmt::Debug for tungsten_core::floors::FloorsError
+pub fn tungsten_core::floors::FloorsError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for tungsten_core::floors::FloorsError
+pub fn tungsten_core::floors::FloorsError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tungsten_core::floors::FloorsError
+impl core::marker::Freeze for tungsten_core::floors::FloorsError
+impl core::marker::Send for tungsten_core::floors::FloorsError
+impl core::marker::Sync for tungsten_core::floors::FloorsError
+impl core::marker::Unpin for tungsten_core::floors::FloorsError
+impl core::marker::UnsafeUnpin for tungsten_core::floors::FloorsError
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::floors::FloorsError
+impl core::panic::unwind_safe::UnwindSafe for tungsten_core::floors::FloorsError
+pub struct tungsten_core::floors::Climb
+pub tungsten_core::floors::Climb::floor: i8
+pub tungsten_core::floors::Climb::left: f32
+pub tungsten_core::floors::Climb::to: glam::f32::vec2::Vec2
+impl core::clone::Clone for tungsten_core::floors::Climb
+pub fn tungsten_core::floors::Climb::clone(&self) -> tungsten_core::floors::Climb
+impl core::cmp::PartialEq for tungsten_core::floors::Climb
+pub fn tungsten_core::floors::Climb::eq(&self, &tungsten_core::floors::Climb) -> bool
+impl core::fmt::Debug for tungsten_core::floors::Climb
+pub fn tungsten_core::floors::Climb::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for tungsten_core::floors::Climb
+impl core::marker::StructuralPartialEq for tungsten_core::floors::Climb
+impl core::marker::Freeze for tungsten_core::floors::Climb
+impl core::marker::Send for tungsten_core::floors::Climb
+impl core::marker::Sync for tungsten_core::floors::Climb
+impl core::marker::Unpin for tungsten_core::floors::Climb
+impl core::marker::UnsafeUnpin for tungsten_core::floors::Climb
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::floors::Climb
+impl core::panic::unwind_safe::UnwindSafe for tungsten_core::floors::Climb
+pub struct tungsten_core::floors::Floor(pub i8)
+impl core::clone::Clone for tungsten_core::floors::Floor
+pub fn tungsten_core::floors::Floor::clone(&self) -> tungsten_core::floors::Floor
+impl core::cmp::Eq for tungsten_core::floors::Floor
+impl core::cmp::PartialEq for tungsten_core::floors::Floor
+pub fn tungsten_core::floors::Floor::eq(&self, &tungsten_core::floors::Floor) -> bool
+impl core::default::Default for tungsten_core::floors::Floor
+pub fn tungsten_core::floors::Floor::default() -> tungsten_core::floors::Floor
+impl core::fmt::Debug for tungsten_core::floors::Floor
+pub fn tungsten_core::floors::Floor::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::hash::Hash for tungsten_core::floors::Floor
+pub fn tungsten_core::floors::Floor::hash<__H: core::hash::Hasher>(&self, &mut __H)
+impl core::marker::Copy for tungsten_core::floors::Floor
+impl core::marker::StructuralPartialEq for tungsten_core::floors::Floor
+impl serde_core::ser::Serialize for tungsten_core::floors::Floor
+pub fn tungsten_core::floors::Floor::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for tungsten_core::floors::Floor
+pub fn tungsten_core::floors::Floor::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
+impl core::marker::Freeze for tungsten_core::floors::Floor
+impl core::marker::Send for tungsten_core::floors::Floor
+impl core::marker::Sync for tungsten_core::floors::Floor
+impl core::marker::Unpin for tungsten_core::floors::Floor
+impl core::marker::UnsafeUnpin for tungsten_core::floors::Floor
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::floors::Floor
+impl core::panic::unwind_safe::UnwindSafe for tungsten_core::floors::Floor
+pub struct tungsten_core::floors::Floors
+impl tungsten_core::floors::Floors
+pub const tungsten_core::floors::Floors::HIGHEST: i8
+pub const tungsten_core::floors::Floors::LOWEST: i8
+pub fn tungsten_core::floors::Floors::above(&self) -> tungsten_core::floors::Above
+pub fn tungsten_core::floors::Floors::base(&self) -> &[alloc::string::String]
+pub fn tungsten_core::floors::Floors::bits_on(&self, u32, i8) -> u32
+pub fn tungsten_core::floors::Floors::copies(&self, i8) -> core::option::Option<&[alloc::string::String]>
+pub fn tungsten_core::floors::Floors::has(&self, i8) -> bool
+pub fn tungsten_core::floors::Floors::highest(&self) -> i8
+pub fn tungsten_core::floors::Floors::levels(&self) -> impl core::iter::traits::iterator::Iterator<Item = i8> + '_
+pub fn tungsten_core::floors::Floors::lift(&self, i8) -> f32
+pub fn tungsten_core::floors::Floors::lowest(&self) -> i8
+pub fn tungsten_core::floors::Floors::narrow(&self, tungsten_core::SpatialFilter, i8) -> tungsten_core::SpatialFilter
+pub fn tungsten_core::floors::Floors::new(f32, tungsten_core::floors::Above, &[&str], &[(i8, &[&str])], &tungsten_core::physics::PhysicsLayers) -> core::result::Result<Self, tungsten_core::floors::FloorsError>
+pub fn tungsten_core::floors::Floors::storey(&self) -> f32
+impl core::clone::Clone for tungsten_core::floors::Floors
+pub fn tungsten_core::floors::Floors::clone(&self) -> tungsten_core::floors::Floors
+impl core::cmp::PartialEq for tungsten_core::floors::Floors
+pub fn tungsten_core::floors::Floors::eq(&self, &tungsten_core::floors::Floors) -> bool
+impl core::fmt::Debug for tungsten_core::floors::Floors
+pub fn tungsten_core::floors::Floors::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tungsten_core::floors::Floors
+impl core::marker::Freeze for tungsten_core::floors::Floors
+impl core::marker::Send for tungsten_core::floors::Floors
+impl core::marker::Sync for tungsten_core::floors::Floors
+impl core::marker::Unpin for tungsten_core::floors::Floors
+impl core::marker::UnsafeUnpin for tungsten_core::floors::Floors
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::floors::Floors
+impl core::panic::unwind_safe::UnwindSafe for tungsten_core::floors::Floors
+pub fn tungsten_core::floors::floor_filter(&tungsten_core::World, tungsten_core::Entity, tungsten_core::SpatialFilter) -> tungsten_core::SpatialFilter
+pub fn tungsten_core::floors::floor_of(&tungsten_core::World, tungsten_core::Entity) -> i8
+pub fn tungsten_core::floors::insert_floors(&mut tungsten_core::World, tungsten_core::floors::Floors) -> bool
+pub fn tungsten_core::floors::set_floor(&mut tungsten_core::World, tungsten_core::Entity, i8)
 pub mod tungsten_core::input
 pub mod tungsten_core::input::action_map
 pub enum tungsten_core::input::action_map::ActionMapError
@@ -19294,6 +19434,31 @@ impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::workers::SystemW
 impl core::panic::unwind_safe::UnwindSafe for tungsten_core::workers::SystemWorkers
 pub fn tungsten_core::workers::forks(&tungsten_core::World, usize, usize, usize) -> bool
 pub fn tungsten_core::workers::map<S, O>(&mut tungsten_core::World, S, usize, usize, usize, &mut alloc::vec::Vec<O>, fn(&S, core::ops::range::Range<usize>, &mut alloc::vec::Vec<O>)) -> S where S: core::marker::Send + core::marker::Sync + 'static, O: core::marker::Send + 'static
+pub enum tungsten_core::Above
+pub tungsten_core::Above::Cut
+pub tungsten_core::Above::Hide
+impl core::clone::Clone for tungsten_core::floors::Above
+pub fn tungsten_core::floors::Above::clone(&self) -> tungsten_core::floors::Above
+impl core::cmp::Eq for tungsten_core::floors::Above
+impl core::cmp::PartialEq for tungsten_core::floors::Above
+pub fn tungsten_core::floors::Above::eq(&self, &tungsten_core::floors::Above) -> bool
+impl core::default::Default for tungsten_core::floors::Above
+pub fn tungsten_core::floors::Above::default() -> tungsten_core::floors::Above
+impl core::fmt::Debug for tungsten_core::floors::Above
+pub fn tungsten_core::floors::Above::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for tungsten_core::floors::Above
+impl core::marker::StructuralPartialEq for tungsten_core::floors::Above
+impl serde_core::ser::Serialize for tungsten_core::floors::Above
+pub fn tungsten_core::floors::Above::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for tungsten_core::floors::Above
+pub fn tungsten_core::floors::Above::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
+impl core::marker::Freeze for tungsten_core::floors::Above
+impl core::marker::Send for tungsten_core::floors::Above
+impl core::marker::Sync for tungsten_core::floors::Above
+impl core::marker::Unpin for tungsten_core::floors::Above
+impl core::marker::UnsafeUnpin for tungsten_core::floors::Above
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::floors::Above
+impl core::panic::unwind_safe::UnwindSafe for tungsten_core::floors::Above
 pub enum tungsten_core::ActionMapError
 pub tungsten_core::ActionMapError::Io
 pub tungsten_core::ActionMapError::Io::path: alloc::string::String
@@ -19877,6 +20042,42 @@ impl core::marker::Unpin for tungsten_core::camera::FixedRig
 impl core::marker::UnsafeUnpin for tungsten_core::camera::FixedRig
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::camera::FixedRig
 impl core::panic::unwind_safe::UnwindSafe for tungsten_core::camera::FixedRig
+#[non_exhaustive] pub enum tungsten_core::FloorsError
+pub tungsten_core::FloorsError::BaseChanged
+pub tungsten_core::FloorsError::NoWorldLayer(core::option::Option<alloc::string::String>)
+pub tungsten_core::FloorsError::OutOfRange(i8)
+pub tungsten_core::FloorsError::Repeated(i8)
+pub tungsten_core::FloorsError::Shared
+pub tungsten_core::FloorsError::Shared::floor: i8
+pub tungsten_core::FloorsError::Shared::layer: u32
+pub tungsten_core::FloorsError::Shared::name: alloc::string::String
+pub tungsten_core::FloorsError::Shared::other: alloc::string::String
+pub tungsten_core::FloorsError::Storey(f32)
+pub tungsten_core::FloorsError::Unequal
+pub tungsten_core::FloorsError::Unequal::base: usize
+pub tungsten_core::FloorsError::Unequal::copies: usize
+pub tungsten_core::FloorsError::Unequal::floor: i8
+pub tungsten_core::FloorsError::Unknown
+pub tungsten_core::FloorsError::Unknown::floor: i8
+pub tungsten_core::FloorsError::Unknown::name: alloc::string::String
+pub tungsten_core::FloorsError::ZeroLevel
+impl core::clone::Clone for tungsten_core::floors::FloorsError
+pub fn tungsten_core::floors::FloorsError::clone(&self) -> tungsten_core::floors::FloorsError
+impl core::cmp::PartialEq for tungsten_core::floors::FloorsError
+pub fn tungsten_core::floors::FloorsError::eq(&self, &tungsten_core::floors::FloorsError) -> bool
+impl core::error::Error for tungsten_core::floors::FloorsError
+impl core::fmt::Debug for tungsten_core::floors::FloorsError
+pub fn tungsten_core::floors::FloorsError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for tungsten_core::floors::FloorsError
+pub fn tungsten_core::floors::FloorsError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tungsten_core::floors::FloorsError
+impl core::marker::Freeze for tungsten_core::floors::FloorsError
+impl core::marker::Send for tungsten_core::floors::FloorsError
+impl core::marker::Sync for tungsten_core::floors::FloorsError
+impl core::marker::Unpin for tungsten_core::floors::FloorsError
+impl core::marker::UnsafeUnpin for tungsten_core::floors::FloorsError
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::floors::FloorsError
+impl core::panic::unwind_safe::UnwindSafe for tungsten_core::floors::FloorsError
 pub enum tungsten_core::FrameRateCap
 pub tungsten_core::FrameRateCap::Fps(core::num::nonzero::NonZeroU32)
 pub tungsten_core::FrameRateCap::Uncapped
@@ -22046,6 +22247,25 @@ impl<'a> core::marker::Unpin for tungsten_core::assets::terrain::ChangedCells<'a
 impl<'a> core::marker::UnsafeUnpin for tungsten_core::assets::terrain::ChangedCells<'a>
 impl<'a> core::panic::unwind_safe::RefUnwindSafe for tungsten_core::assets::terrain::ChangedCells<'a>
 impl<'a> core::panic::unwind_safe::UnwindSafe for tungsten_core::assets::terrain::ChangedCells<'a>
+pub struct tungsten_core::Climb
+pub tungsten_core::Climb::floor: i8
+pub tungsten_core::Climb::left: f32
+pub tungsten_core::Climb::to: glam::f32::vec2::Vec2
+impl core::clone::Clone for tungsten_core::floors::Climb
+pub fn tungsten_core::floors::Climb::clone(&self) -> tungsten_core::floors::Climb
+impl core::cmp::PartialEq for tungsten_core::floors::Climb
+pub fn tungsten_core::floors::Climb::eq(&self, &tungsten_core::floors::Climb) -> bool
+impl core::fmt::Debug for tungsten_core::floors::Climb
+pub fn tungsten_core::floors::Climb::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for tungsten_core::floors::Climb
+impl core::marker::StructuralPartialEq for tungsten_core::floors::Climb
+impl core::marker::Freeze for tungsten_core::floors::Climb
+impl core::marker::Send for tungsten_core::floors::Climb
+impl core::marker::Sync for tungsten_core::floors::Climb
+impl core::marker::Unpin for tungsten_core::floors::Climb
+impl core::marker::UnsafeUnpin for tungsten_core::floors::Climb
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::floors::Climb
+impl core::panic::unwind_safe::UnwindSafe for tungsten_core::floors::Climb
 pub struct tungsten_core::Collider
 pub tungsten_core::Collider::offset: glam::f32::vec2::Vec2
 pub tungsten_core::Collider::shape: tungsten_core::physics::components::Shape
@@ -22725,6 +22945,61 @@ impl core::marker::Unpin for tungsten_core::post::FilmGrainParams
 impl core::marker::UnsafeUnpin for tungsten_core::post::FilmGrainParams
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::post::FilmGrainParams
 impl core::panic::unwind_safe::UnwindSafe for tungsten_core::post::FilmGrainParams
+pub struct tungsten_core::Floor(pub i8)
+impl core::clone::Clone for tungsten_core::floors::Floor
+pub fn tungsten_core::floors::Floor::clone(&self) -> tungsten_core::floors::Floor
+impl core::cmp::Eq for tungsten_core::floors::Floor
+impl core::cmp::PartialEq for tungsten_core::floors::Floor
+pub fn tungsten_core::floors::Floor::eq(&self, &tungsten_core::floors::Floor) -> bool
+impl core::default::Default for tungsten_core::floors::Floor
+pub fn tungsten_core::floors::Floor::default() -> tungsten_core::floors::Floor
+impl core::fmt::Debug for tungsten_core::floors::Floor
+pub fn tungsten_core::floors::Floor::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::hash::Hash for tungsten_core::floors::Floor
+pub fn tungsten_core::floors::Floor::hash<__H: core::hash::Hasher>(&self, &mut __H)
+impl core::marker::Copy for tungsten_core::floors::Floor
+impl core::marker::StructuralPartialEq for tungsten_core::floors::Floor
+impl serde_core::ser::Serialize for tungsten_core::floors::Floor
+pub fn tungsten_core::floors::Floor::serialize<__S>(&self, __S) -> core::result::Result<<__S as serde_core::ser::Serializer>::Ok, <__S as serde_core::ser::Serializer>::Error> where __S: serde_core::ser::Serializer
+impl<'de> serde_core::de::Deserialize<'de> for tungsten_core::floors::Floor
+pub fn tungsten_core::floors::Floor::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
+impl core::marker::Freeze for tungsten_core::floors::Floor
+impl core::marker::Send for tungsten_core::floors::Floor
+impl core::marker::Sync for tungsten_core::floors::Floor
+impl core::marker::Unpin for tungsten_core::floors::Floor
+impl core::marker::UnsafeUnpin for tungsten_core::floors::Floor
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::floors::Floor
+impl core::panic::unwind_safe::UnwindSafe for tungsten_core::floors::Floor
+pub struct tungsten_core::Floors
+impl tungsten_core::floors::Floors
+pub const tungsten_core::floors::Floors::HIGHEST: i8
+pub const tungsten_core::floors::Floors::LOWEST: i8
+pub fn tungsten_core::floors::Floors::above(&self) -> tungsten_core::floors::Above
+pub fn tungsten_core::floors::Floors::base(&self) -> &[alloc::string::String]
+pub fn tungsten_core::floors::Floors::bits_on(&self, u32, i8) -> u32
+pub fn tungsten_core::floors::Floors::copies(&self, i8) -> core::option::Option<&[alloc::string::String]>
+pub fn tungsten_core::floors::Floors::has(&self, i8) -> bool
+pub fn tungsten_core::floors::Floors::highest(&self) -> i8
+pub fn tungsten_core::floors::Floors::levels(&self) -> impl core::iter::traits::iterator::Iterator<Item = i8> + '_
+pub fn tungsten_core::floors::Floors::lift(&self, i8) -> f32
+pub fn tungsten_core::floors::Floors::lowest(&self) -> i8
+pub fn tungsten_core::floors::Floors::narrow(&self, tungsten_core::SpatialFilter, i8) -> tungsten_core::SpatialFilter
+pub fn tungsten_core::floors::Floors::new(f32, tungsten_core::floors::Above, &[&str], &[(i8, &[&str])], &tungsten_core::physics::PhysicsLayers) -> core::result::Result<Self, tungsten_core::floors::FloorsError>
+pub fn tungsten_core::floors::Floors::storey(&self) -> f32
+impl core::clone::Clone for tungsten_core::floors::Floors
+pub fn tungsten_core::floors::Floors::clone(&self) -> tungsten_core::floors::Floors
+impl core::cmp::PartialEq for tungsten_core::floors::Floors
+pub fn tungsten_core::floors::Floors::eq(&self, &tungsten_core::floors::Floors) -> bool
+impl core::fmt::Debug for tungsten_core::floors::Floors
+pub fn tungsten_core::floors::Floors::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tungsten_core::floors::Floors
+impl core::marker::Freeze for tungsten_core::floors::Floors
+impl core::marker::Send for tungsten_core::floors::Floors
+impl core::marker::Sync for tungsten_core::floors::Floors
+impl core::marker::Unpin for tungsten_core::floors::Floors
+impl core::marker::UnsafeUnpin for tungsten_core::floors::Floors
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::floors::Floors
+impl core::panic::unwind_safe::UnwindSafe for tungsten_core::floors::Floors
 pub struct tungsten_core::FogParams
 pub tungsten_core::FogParams::color: [f32; 4]
 pub tungsten_core::FogParams::density: f32
@@ -27028,6 +27303,9 @@ pub fn tungsten_core::ui::measure::FixedAdvanceMeasure::set_text(&mut self, tung
 pub fn tungsten_core::aabb_vs_aabb(&tungsten_core::physics::collision::Aabb, &tungsten_core::physics::collision::Aabb) -> core::option::Option<tungsten_core::physics::collision::Contact>
 pub fn tungsten_core::aabb_vs_circle(&tungsten_core::physics::collision::Aabb, glam::f32::vec2::Vec2, f32) -> core::option::Option<tungsten_core::physics::collision::Contact>
 pub fn tungsten_core::circle_vs_circle(glam::f32::vec2::Vec2, f32, glam::f32::vec2::Vec2, f32) -> core::option::Option<tungsten_core::physics::collision::Contact>
+pub fn tungsten_core::floor_filter(&tungsten_core::World, tungsten_core::Entity, tungsten_core::SpatialFilter) -> tungsten_core::SpatialFilter
+pub fn tungsten_core::floor_of(&tungsten_core::World, tungsten_core::Entity) -> i8
+pub fn tungsten_core::insert_floors(&mut tungsten_core::World, tungsten_core::floors::Floors) -> bool
 pub fn tungsten_core::lerp_f32(f32, f32, f32) -> f32
 pub fn tungsten_core::lerp_u8(u8, u8, f32) -> u8
 pub fn tungsten_core::light_at(&tungsten_core::World, glam::f32::vec2::Vec2) -> glam::f32::vec3::Vec3
@@ -27036,6 +27314,7 @@ pub fn tungsten_core::parallax_world_position(glam::f32::vec2::Vec2, glam::f32::
 pub fn tungsten_core::physics_prev_snapshot(&mut tungsten_core::World)
 pub fn tungsten_core::physics_step(&mut tungsten_core::World)
 pub fn tungsten_core::physics_sync(&mut tungsten_core::World)
+pub fn tungsten_core::set_floor(&mut tungsten_core::World, tungsten_core::Entity, i8)
 pub fn tungsten_core::splitmix64(u64) -> u64
 pub fn tungsten_core::sprite_point(&tungsten_core::World, tungsten_core::Entity, &str) -> core::option::Option<glam::f32::vec2::Vec2>
 pub fn tungsten_core::sync_position_to_transform(&mut tungsten_core::World)
