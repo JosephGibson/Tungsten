@@ -13,8 +13,9 @@ use tungsten_core::camera;
 use tungsten_core::physics::{Collider, Position};
 use tungsten_core::{
     AudioCommands, AudioHandle, CommandBuffer, DataRef, DataRegistry, Entity, EventCursor,
-    EventQueue, Inspectable, MissingAsset, ParticleConfigRegistry, Plugin, Schedule, ShakeEvent,
-    SoundRegistry, SpawnContext, SquashEvent, SquashTrigger, Time, Transform, Voice, World, system,
+    EventQueue, Inspectable, MissingAsset, Orientation, ParticleConfigRegistry, Plugin, Schedule,
+    ShakeEvent, SoundRegistry, SpawnContext, SquashEvent, SquashTrigger, Time, Transform, Voice,
+    World, system,
 };
 
 use crate::ai::acts::{check_act_ref, make_act};
@@ -3199,7 +3200,8 @@ impl CueEvent {
 /// The game moves it, to its player or its camera, each step before
 /// [`CUES`], or has it [follow](Self::following) an entity, at its point or
 /// at its [body's centre](Self::following_body). With a
-/// [pan width](Self::with_pan), a cue sound plays panned toward its side;
+/// [pan width](Self::with_pan), a cue sound plays panned toward its side,
+/// the side it draws on under the isometric view ([`pan_in`](Self::pan_in));
 /// a `loop` plays by it, and a `shake` with a falloff falls off from it.
 ///
 /// ```
@@ -3320,6 +3322,27 @@ impl CueListener {
             return 0.0;
         };
         let pan = (at.x - self.position.x) / width;
+        if pan.is_finite() {
+            pan.clamp(-1.0, 1.0)
+        } else {
+            0.0
+        }
+    }
+
+    /// [`pan`](Self::pan) as drawn in `orientation`'s view: under the
+    /// isometric view (redo 8.12) `dx` is the screen's, the view x of
+    /// `to_view(at − position)`, so a sound pans toward the side it draws
+    /// on; the gain stays a ground distance. The cue and sound systems pass
+    /// the World's [`Orientation`].
+    #[must_use]
+    pub fn pan_in(&self, at: Vec2, orientation: Orientation) -> f32 {
+        if !orientation.is_isometric() {
+            return self.pan(at);
+        }
+        let Some(width) = self.pan else {
+            return 0.0;
+        };
+        let pan = orientation.to_view(at - self.position).x / width;
         if pan.is_finite() {
             pan.clamp(-1.0, 1.0)
         } else {
@@ -5813,7 +5836,7 @@ impl Reactor {
                 let gain = listener.map_or(1.0, |listener| listener.gain(at));
                 let pan = listener
                     .filter(|listener| listener.pan.is_some())
-                    .map(|listener| listener.pan(at));
+                    .map(|listener| listener.pan_in(at, Orientation::of(world)));
                 if gain <= 0.0 {
                     return skip(world, UNHEARD);
                 }
@@ -6248,6 +6271,7 @@ impl Reactor {
         }
         let listener = world.get_resource::<CueListener>();
         let sounds = world.get_resource::<SoundRegistry>();
+        let orientation = Orientation::of(world);
         self.plans.clear();
         for sound in &loops.sounds {
             let handle = sounds.and_then(|sounds| sounds.get_by_id(&sound.id));
@@ -6260,7 +6284,10 @@ impl Reactor {
                 let at = point_of(world, want.place);
                 let level = want.volume * listener.map_or(1.0, |listener| listener.gain(at));
                 if level > loudest.0 || loudest == (0.0, 0.0) {
-                    loudest = (level, listener.map_or(0.0, |listener| listener.pan(at)));
+                    loudest = (
+                        level,
+                        listener.map_or(0.0, |listener| listener.pan_in(at, orientation)),
+                    );
                 }
             }
             self.plans.push(LoopPlan {

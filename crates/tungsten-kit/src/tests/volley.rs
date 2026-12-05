@@ -780,3 +780,60 @@ fn a_volleys_rounds_and_forks_fly_at_the_sheets_speed() {
         "its two children at its speed: {children:?}"
     );
 }
+
+#[test]
+fn isometric_volley_lands_its_round_on_the_users_ground_point() {
+    use std::path::PathBuf;
+
+    use tungsten_core::assets::{FilterMode, TextureHandle, UvRect};
+    use tungsten_core::{AssetRegistry, Orientation, Sprite};
+
+    let fired = |iso: bool| {
+        let mut world = rig();
+        if iso {
+            world.insert_resource(Orientation::Isometric);
+        }
+        // A 32 × 32 user and an 8 × 4 dart, each drawn from its top-left.
+        let mut assets = AssetRegistry::new();
+        for (id, width, height) in [("hero", 32, 32), ("dart", 8, 4)] {
+            assets.register_sprite(
+                id.to_string(),
+                FilterMode::Nearest,
+                width,
+                height,
+                PathBuf::from(format!("{id}.png")),
+                TextureHandle(0),
+                UvRect::FULL,
+                None,
+                None,
+                None,
+            );
+        }
+        let hero = assets.sprite_id("hero").unwrap();
+        world.insert_resource(assets);
+        let dart: PrefabData =
+            serde_json::from_value(json!({ "tag": "dart", "sprite": { "asset_id": "dart" } }))
+                .unwrap();
+        world
+            .resource_mut::<PrefabRegistry>()
+            .insert("dart".to_string(), dart);
+        let user = shooter(&mut world, 100.0, 50.0, Vec2::X, aimed(Volley::new("dart")));
+        world.insert(user, Sprite::new(hero));
+        assert_eq!(use_ability(&mut world, user, "#0"), Used::Used);
+        flush(&mut world);
+        let (round, at, _) = rounds_of(&world, "dart")[0];
+        (at, crate::centre_of(&world, round))
+    };
+    // The plain view: the dart's art centre (4, 2) on the user's, (116, 66),
+    // as before.
+    assert_eq!(
+        fired(false),
+        (Vec2::new(112.0, 64.0), Some(Vec2::new(116.0, 66.0)))
+    );
+    // Under the view: the dart's ground point on the user's, where
+    // `centre_of` finds it again.
+    assert_eq!(
+        fired(true),
+        (Vec2::new(100.0, 50.0), Some(Vec2::new(100.0, 50.0)))
+    );
+}

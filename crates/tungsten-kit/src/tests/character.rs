@@ -1086,3 +1086,159 @@ fn an_animator_holds_its_clip_while_its_hold_passes() {
     let plain = serde_json::to_value(CharacterAnimator::new("idle")).unwrap();
     assert!(plain.get("hold").is_none(), "none written by default");
 }
+
+// The isometric view (redo 8.12): an eight-way set, and every clip picking
+// by the direction as drawn.
+
+/// An eight-way set's IDs, by screen compass.
+const EIGHT: [&str; 8] = [
+    "walk_e", "walk_se", "walk_s", "walk_sw", "walk_w", "walk_nw", "walk_n", "walk_ne",
+];
+
+/// The rig with an eight-way walk, its clips' first frames 200, 210, …
+fn eight_rig() -> (World, Schedule) {
+    let (mut world, schedule) = rig();
+    let clips = world.resource_mut::<AnimationRegistry>();
+    for (i, id) in (0_u32..).zip(EIGHT) {
+        clips.insert(id.to_string(), clip(200 + 10 * i, 3, 100));
+    }
+    (world, schedule)
+}
+
+#[test]
+fn isometric_eight_way_set_picks_the_screens_sector() {
+    use tungsten_core::components::SpriteFlip;
+    let picks = |iso: bool, velocities: &[Vec2]| {
+        let (mut world, mut schedule) = eight_rig();
+        if iso {
+            world.insert_resource(Orientation::Isometric);
+        }
+        // Flipped by an earlier clip: an eight-way set shows no frame
+        // mirrored.
+        let walker = world.spawn_with((
+            CharacterAnimator::new(Clips::eight(EIGHT)),
+            Velocity(Vec2::ZERO),
+            Sprite::new(SpriteAssetId::new(99)),
+            SpriteFlip(true),
+        ));
+        let mut shown_ids = Vec::new();
+        for &velocity in velocities {
+            world.get_mut::<Velocity>(walker).unwrap().0 = velocity;
+            frame(&mut world, &mut schedule, 1.0 / 60.0);
+            assert_eq!(world.get::<SpriteFlip>(walker), Some(&SpriteFlip(false)));
+            shown_ids.push(shown(&world, walker).1);
+        }
+        shown_ids
+    };
+    // Each ground velocity by the screen direction it draws at: (40, 0) at
+    // (40, 20), 26.6° down the screen; (0, 40) at (−40, 20); and on round.
+    let velocities = [
+        Vec2::new(40.0, 0.0),
+        Vec2::new(30.0, 30.0),
+        Vec2::new(0.0, 40.0),
+        Vec2::new(-20.0, 20.0),
+        Vec2::new(-40.0, 0.0),
+        Vec2::new(-30.0, -30.0),
+        Vec2::new(0.0, -40.0),
+        Vec2::new(20.0, -20.0),
+    ];
+    assert_eq!(
+        picks(true, &velocities),
+        [
+            "walk_se", "walk_s", "walk_sw", "walk_w", "walk_nw", "walk_n", "walk_ne", "walk_e"
+        ]
+    );
+    // The plain view picks the ground's own sector.
+    assert_eq!(
+        picks(false, &velocities),
+        [
+            "walk_e", "walk_se", "walk_s", "walk_sw", "walk_w", "walk_nw", "walk_n", "walk_ne"
+        ]
+    );
+    // The data form: every name, alone; the load names a missing ID.
+    let eight = json!({ "eight": {
+        "e": "walk_e", "se": "walk_se", "s": "walk_s", "sw": "walk_sw",
+        "w": "walk_w", "nw": "walk_nw", "n": "walk_n", "ne": "walk_ne"
+    } });
+    let clips: Clips = serde_json::from_value(eight.clone()).unwrap();
+    assert_eq!(clips, Clips::eight(EIGHT));
+    assert_eq!(serde_json::to_value(&clips).unwrap(), eight);
+    let mut short = eight.clone();
+    short["eight"].as_object_mut().unwrap().remove("ne");
+    let mut beside = eight.clone();
+    beside["right"] = json!("walk_right");
+    for refused in [short, beside] {
+        assert!(
+            serde_json::from_value::<Clips>(refused.clone()).is_err(),
+            "{refused}"
+        );
+    }
+    let (world, _) = eight_rig();
+    let mut typo = eight.clone();
+    typo["eight"]["sw"] = json!("walk_sww");
+    let error = world
+        .resource::<ComponentRegistry>()
+        .check_in("character_animator", &json!({ "idle": typo }), &world)
+        .unwrap_err();
+    assert!(error.to_string().contains("idle.eight.sw"), "{error}");
+}
+
+#[test]
+fn an_eight_way_set_at_rest_keeps_the_side_last_faced() {
+    // No `Facing`: the direction is the velocity, zero at rest.
+    let (mut world, mut schedule) = eight_rig();
+    let walker = world.spawn_with((
+        CharacterAnimator::new(Clips::eight(EIGHT)),
+        Velocity(Vec2::new(-30.0, -30.0)),
+        Sprite::new(SpriteAssetId::new(99)),
+    ));
+    frame(&mut world, &mut schedule, 1.0 / 60.0);
+    assert_eq!(shown(&world, walker).1, "walk_nw");
+    world.get_mut::<Velocity>(walker).unwrap().0 = Vec2::ZERO;
+    frame(&mut world, &mut schedule, 1.0 / 60.0);
+    assert_eq!(shown(&world, walker).1, "walk_w");
+    world.get_mut::<Velocity>(walker).unwrap().0 = Vec2::new(30.0, 30.0);
+    frame(&mut world, &mut schedule, 1.0 / 60.0);
+    world.get_mut::<Velocity>(walker).unwrap().0 = Vec2::ZERO;
+    frame(&mut world, &mut schedule, 1.0 / 60.0);
+    assert_eq!(shown(&world, walker).1, "walk_e");
+}
+
+#[test]
+fn isometric_four_way_set_picks_by_the_view() {
+    let picks = |iso: bool| {
+        let (mut world, mut schedule) = rig();
+        if iso {
+            world.insert_resource(Orientation::Isometric);
+        }
+        let seeker = world.spawn_with((
+            walker(),
+            crate::Facing::new(),
+            Velocity(Vec2::ZERO),
+            Sprite::new(SpriteAssetId::new(99)),
+        ));
+        let mut shown_ids = Vec::new();
+        for velocity in [
+            Vec2::new(40.0, 0.0),
+            Vec2::new(30.0, 30.0),
+            Vec2::new(0.0, 40.0),
+            Vec2::new(-30.0, -30.0),
+        ] {
+            world.get_mut::<Velocity>(seeker).unwrap().0 = velocity;
+            frame(&mut world, &mut schedule, 1.0 / 60.0);
+            shown_ids.push(shown(&world, seeker).1);
+        }
+        shown_ids
+    };
+    // Ground +x draws down and right, more across than down; (1, 1)
+    // straight down; +y down and left; (−1, −1) straight up.
+    assert_eq!(
+        picks(true),
+        ["walk_right", "walk_down", "walk_left", "walk_up"]
+    );
+    // The plain view: by the ground's dominant axis, a tie to the side.
+    assert_eq!(
+        picks(false),
+        ["walk_right", "walk_right", "walk_down", "walk_left"]
+    );
+}

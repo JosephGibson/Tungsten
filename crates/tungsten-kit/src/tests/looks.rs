@@ -1430,3 +1430,111 @@ fn look_particles_take_a_mirrored_offset() {
         "no particles to offset"
     );
 }
+
+// The isometric view (redo 8.12): parts placed in the view from the
+// holder's drawn rect, each at the ground point drawn where it shows.
+
+#[test]
+fn isometric_overlay_draws_above_its_holder() {
+    let iso = Orientation::Isometric;
+    let (mut world, mut schedule) = rig();
+    world.insert_resource(iso);
+    let rimed = Effect::new().with_look(
+        Look::new()
+            .with_overlay(Overlay::new("rime").with_offset(Vec2::new(4.0, -2.0)))
+            .with_glow([1.0, 0.5, 0.0, 1.0], 10.0),
+    );
+    insert(&mut world, "rimed", rimed);
+    let holder = slime(&mut world, Vec2::new(100.0, 50.0));
+    world.get_mut::<Sprite>(holder).unwrap().z_order = 5;
+    apply(&mut world, holder, "rimed", 1.0);
+    frame(&mut world, &mut schedule);
+    // Ground (100, 50) draws at (50, 75), its drawn centre (58, 83): the
+    // 8 px overlay's centre on it plus the offset, (62, 81), so its point
+    // draws at (58, 77), from ground (106, 48), one over the holder's
+    // depth; the glow's 20 px box about the centre from (48, 73).
+    let (_, transform, z, _) = overlays(&world)[0].clone();
+    assert!(
+        close(transform.position, Vec2::new(106.0, 48.0)),
+        "{transform:?}"
+    );
+    assert!(close(
+        iso.to_view(transform.position),
+        Vec2::new(58.0, 77.0)
+    ));
+    assert_eq!(z, 6);
+    let (glow, _, glow_z) = glows(&world)[0];
+    assert!(
+        close(iso.to_view(glow.position), Vec2::new(48.0, 73.0)),
+        "{glow:?}"
+    );
+    assert_eq!(glow_z, 4);
+    // Lifted 10 px up the screen, the overlay rides 10 px higher.
+    world.insert(holder, DrawHeight(10.0));
+    frame(&mut world, &mut schedule);
+    let (_, transform, _, _) = overlays(&world)[0].clone();
+    assert!(
+        close(iso.to_view(transform.position), Vec2::new(58.0, 67.0)),
+        "{transform:?}"
+    );
+    // The plain view without the height: as before.
+    world.remove_component::<DrawHeight>(holder);
+    world.insert_resource(Orientation::Orthogonal);
+    frame(&mut world, &mut schedule);
+    let (_, transform, _, _) = overlays(&world)[0].clone();
+    assert!(
+        close(transform.position, Vec2::new(108.0, 52.0)),
+        "{transform:?}"
+    );
+    let (glow, _, _) = glows(&world)[0];
+    assert!(close(glow.position, Vec2::new(98.0, 48.0)), "{glow:?}");
+}
+
+#[test]
+fn isometric_named_point_emitter_spawns_on_the_drawn_point() {
+    let iso = Orientation::Isometric;
+    let (mut world, mut schedule) = rig_with_parts();
+    world.insert_resource(iso);
+    insert(
+        &mut world,
+        "fused",
+        Effect::new().with_look(Look::new().with_particles_at("sparks", "fuse")),
+    );
+    insert(
+        &mut world,
+        "offset",
+        Effect::new().with_look(
+            Look::new()
+                .with_particles_at("sparks", "fuse")
+                .with_particles_offset(Vec2::new(3.0, -1.0)),
+        ),
+    );
+    let keg = slime(&mut world, Vec2::new(100.0, 50.0));
+    world.insert(keg, DrawHeight(10.0));
+    world.insert(keg, SpriteFlip(true));
+    apply(&mut world, keg, "fused", 1.0);
+    apply(&mut world, keg, "offset", 1.0);
+    frame(&mut world, &mut schedule);
+    // Ground (100, 50) draws at (50, 75), lifted to (50, 65); the fuse at
+    // (12, 2), mirrored on the 16 px frame to (4, 2), draws at (54, 67),
+    // from ground (94, 40); the offset, mirrored with it, 3 left and 1 up,
+    // at (51, 66).
+    let found = emitters(&world);
+    assert_eq!(found.len(), 2, "{found:?}");
+    assert!(close(found[1], Vec2::new(94.0, 40.0)), "{found:?}");
+    assert!(close(iso.to_view(found[1]), Vec2::new(54.0, 67.0)));
+    assert!(
+        close(iso.to_view(found[0]), Vec2::new(51.0, 66.0)),
+        "{found:?}"
+    );
+    // The plain view, unlifted: the mirrored fuse at (104, 52) and 3 left
+    // and 1 up of it, as before.
+    world.remove_component::<DrawHeight>(keg);
+    world.insert_resource(Orientation::Orthogonal);
+    frame(&mut world, &mut schedule);
+    let found = emitters(&world);
+    assert!(
+        close(found[0], Vec2::new(101.0, 51.0)) && close(found[1], Vec2::new(104.0, 52.0)),
+        "{found:?}"
+    );
+}

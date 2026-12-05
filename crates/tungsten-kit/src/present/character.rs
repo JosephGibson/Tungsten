@@ -2,7 +2,7 @@
 //! the entity's motion and facing, its rules over tags and motion, and the
 //! one-shots played over them.
 
-use std::f32::consts::{FRAC_PI_2, PI};
+use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, PI};
 use std::fmt;
 
 use glam::Vec2;
@@ -10,8 +10,8 @@ use serde::de::{self, MapAccess, SeqAccess, Visitor};
 use serde::{Deserialize, Deserializer, Serialize};
 use tungsten_core::physics::{BodyKind, Position, PrevPosition, RigidBody, Velocity};
 use tungsten_core::{
-    AnimationRegistry, AnimationState, Entity, Inspectable, MissingAsset, Plugin, Schedule,
-    SpawnContext, Sprite, Time, World, system,
+    AnimationRegistry, AnimationState, Entity, Inspectable, MissingAsset, Orientation, Plugin,
+    Schedule, SpawnContext, Sprite, Time, World, system,
 };
 
 use crate::foundation::describe::{
@@ -38,7 +38,7 @@ const CHARACTER_ANIMATOR_COMPONENT: &str = "character_animator";
 const CLIP_RULE: &str = "clip_rule";
 
 /// The data form of a [`Clips`], as every description of one writes it.
-pub(crate) const CLIPS_FORM: &str = "an animation ID; { left, right, up, down } of animation IDs by facing, `right` flipped when `left` is left out, or by the aim with `side: aim`, a one-shot keeping its first frame's aim; or { aim: [..] }, two or more drawn facing right from straight down to straight up; or { aim: { right, left, from } }, a strip a side whose frame nearest the aim holds, from straight down or with `from: up` from straight up, `right` flipped when `left` is left out";
+pub(crate) const CLIPS_FORM: &str = "an animation ID; { left, right, up, down } of animation IDs by facing, `right` flipped when `left` is left out, or by the aim with `side: aim`, a one-shot keeping its first frame's aim; or { aim: [..] }, two or more drawn facing right from straight down to straight up; or { aim: { right, left, from } }, a strip a side whose frame nearest the aim holds, from straight down or with `from: up` from straight up, `right` flipped when `left` is left out; or { eight: { e, se, s, sw, w, nw, n, ne } }, all eight, one a screen direction by the 45° sector of the facing as drawn, never flipped";
 
 /// The default speed from which a character moves, in world pixels per
 /// second.
@@ -63,7 +63,14 @@ const ONE_SHOT_EPSILON_MS: f32 = 1e-3;
 /// the entity's `Aim` direction, else its facing's, flipped on the left as
 /// a `right`-only set is; or they are the frames of one strip a side
 /// ([`aim_strip`](Self::aim_strip), [`aim_strips`](Self::aim_strips)),
-/// the frame nearest that elevation held.
+/// the frame nearest that elevation held. An eight-way set
+/// ([`eight`](Self::eight)) names one animation for each of the screen's
+/// eight directions and shows the one whose 45° sector holds the way the
+/// entity faces, never flipped.
+///
+/// Under the isometric view ([`Orientation`], redo 8.12) every clip picks
+/// by the direction as drawn, `to_view` of the facing, velocity or aim: a
+/// set's sides and an eight-way set's sectors are the screen's.
 ///
 /// Data form: a manifest animation ID, `"hero_run"`, or
 /// `{ "left": "seeker_walk_left", "right": "seeker_walk_right", "up": "seeker_walk_up", "down": "seeker_walk_down" }`,
@@ -71,7 +78,9 @@ const ONE_SHOT_EPSILON_MS: f32 = 1e-3;
 /// taking `"side": "aim"` to pick by the aim (`"facing"` by default), or
 /// `{ "aim": ["cast_down", "cast_fwd", "cast_up"] }`, two or more, or
 /// `{ "aim": { "right": "staff_right", "left": "staff_left", "from": "up" } }`,
-/// a strip a side (`left` optional, `from` `down` by default).
+/// a strip a side (`left` optional, `from` `down` by default), or
+/// `{ "eight": { "e": "walk_e", "se": "walk_se", "s": "walk_s", "sw": "walk_sw", "w": "walk_w", "nw": "walk_nw", "n": "walk_n", "ne": "walk_ne" } }`,
+/// every name needed, screen compass on a y-down screen.
 ///
 /// # Examples
 ///
@@ -94,6 +103,10 @@ const ONE_SHOT_EPSILON_MS: f32 = 1e-3;
 /// let data = serde_json::to_value(&pose).unwrap();
 /// assert_eq!(data, serde_json::json!({ "aim": { "right": "staff_right", "left": "staff_left", "from": "up" } }));
 /// assert_eq!(serde_json::from_value::<Clips>(data).unwrap(), pose);
+/// let walk = Clips::eight(["walk_e", "walk_se", "walk_s", "walk_sw", "walk_w", "walk_nw", "walk_n", "walk_ne"]);
+/// let data = serde_json::to_value(&walk).unwrap();
+/// assert_eq!(data["eight"]["sw"], "walk_sw");
+/// assert_eq!(serde_json::from_value::<Clips>(data).unwrap(), walk);
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Clips {
@@ -108,6 +121,47 @@ enum ClipsKind {
     Aim(Vec<String>),
     /// Poses as the frames of one strip a side, held.
     Strip(AimStrip),
+    /// One animation a screen direction, boxed so a clip keeps its size.
+    Eight(Box<EightClips>),
+}
+
+/// An eight-way set as data writes it: one animation for each of the
+/// screen's eight directions, by screen compass on a y-down screen.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct EightClips {
+    e: String,
+    se: String,
+    s: String,
+    sw: String,
+    w: String,
+    nw: String,
+    n: String,
+    ne: String,
+}
+
+impl EightClips {
+    /// Its animations with their names, east first and on clockwise
+    /// around the y-down screen.
+    fn named(&self) -> [(&'static str, &str); 8] {
+        [
+            ("e", &self.e),
+            ("se", &self.se),
+            ("s", &self.s),
+            ("sw", &self.sw),
+            ("w", &self.w),
+            ("nw", &self.nw),
+            ("n", &self.n),
+            ("ne", &self.ne),
+        ]
+    }
+
+    /// The animation of the 45° sector `direction` points into: `e` within
+    /// 22.5° of its angle 0, `s` of a quarter turn down the screen.
+    fn pick(&self, direction: Vec2) -> &str {
+        let sector = (direction.to_angle() / FRAC_PI_4).round() as i32;
+        self.named()[sector.rem_euclid(8) as usize].1
+    }
 }
 
 /// Aim poses as one strip's frames a side, as data writes them.
@@ -234,6 +288,29 @@ impl Clips {
         }
     }
 
+    /// An animation for each of the screen's eight directions, `ids` by
+    /// screen compass on a y-down screen: east, south-east, south,
+    /// south-west, west, north-west, north and north-east. It shows the one
+    /// whose 45° sector holds the way the entity faces as drawn, its facing
+    /// else its velocity, and writes its `SpriteFlip` unflipped while it
+    /// shows, so no frame of it mirrors.
+    #[must_use]
+    pub fn eight(ids: [impl Into<String>; 8]) -> Self {
+        let [e, se, s, sw, w, nw, n, ne] = ids.map(Into::into);
+        Self {
+            kind: ClipsKind::Eight(Box::new(EightClips {
+                e,
+                se,
+                s,
+                sw,
+                w,
+                nw,
+                n,
+                ne,
+            })),
+        }
+    }
+
     /// Aim poses: `ids` drawn facing right, from straight down to straight
     /// up, evenly spread over the half turn. The one nearest the elevation
     /// of the entity's [`Aim`](crate::Aim) direction, else its facing's,
@@ -351,6 +428,11 @@ impl Clips {
                 }
                 ids
             }
+            ClipsKind::Eight(eight) => eight
+                .named()
+                .into_iter()
+                .map(|(name, id)| (format!("{field}.eight.{name}"), id))
+                .collect(),
         }
     }
 
@@ -362,11 +444,29 @@ impl Clips {
     /// last side, updated as the entity faces or aims left or right. With
     /// it comes the `SpriteFlip` to write, for a set or a strip without
     /// `left` and aim poses alone: flipped while it shows frames drawn
-    /// facing right for the left side.
+    /// facing right for the left side. An eight-way set picks the sector
+    /// `direction` points into, its side as any lean of it, or at rest with
+    /// no direction the side last faced (`w` or `e`), and writes the flip
+    /// off. The caller passes each direction as drawn.
     fn pick(&self, direction: Vec2, aim: Vec2, left: &mut bool) -> (&str, Option<bool>) {
         let set = match &self.kind {
             ClipsKind::One(id) => return (id, None),
             ClipsKind::Aim(ids) => return (pose(ids, aim, left), Some(*left)),
+            ClipsKind::Eight(eight) => {
+                if direction.x != 0.0 {
+                    *left = direction.x < 0.0;
+                }
+                // At rest with no direction, the side last faced, as the
+                // other kinds keep it.
+                let direction = if direction != Vec2::ZERO && direction.is_finite() {
+                    direction
+                } else if *left {
+                    Vec2::NEG_X
+                } else {
+                    Vec2::X
+                };
+                return (eight.pick(direction), Some(false));
+            }
             ClipsKind::Strip(strip) => {
                 if aim.x != 0.0 {
                     *left = aim.x < 0.0;
@@ -457,6 +557,10 @@ impl Clips {
                     Side::Aim => format!("{sides} by aim"),
                 }
             }
+            ClipsKind::Eight(eight) => {
+                let ids: Vec<&str> = eight.named().iter().map(|(_, id)| *id).collect();
+                format!("eight {}", ids.join(" | "))
+            }
         }
     }
 }
@@ -504,6 +608,12 @@ struct StripForm<'a> {
     aim: &'a AimStrip,
 }
 
+/// An eight-way set as data writes it.
+#[derive(Serialize)]
+struct EightForm<'a> {
+    eight: &'a EightClips,
+}
+
 /// What `aim` holds: poses by their IDs, or a strip a side.
 enum AimField {
     Poses(Vec<String>),
@@ -537,7 +647,7 @@ impl<'de> Deserialize<'de> for AimField {
 }
 
 /// A clip's object form, before its fields are checked: a set's sides, or
-/// aim poses or strips alone.
+/// aim poses or strips alone, or an eight-way set alone.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ClipsForm {
@@ -553,10 +663,28 @@ struct ClipsForm {
     aim: Option<AimField>,
     #[serde(default)]
     side: Option<Side>,
+    #[serde(default)]
+    eight: Option<EightClips>,
 }
 
 impl ClipsForm {
     fn into_clips<E: de::Error>(self) -> Result<Clips, E> {
+        if let Some(eight) = self.eight {
+            if self.left.is_some()
+                || self.right.is_some()
+                || self.up.is_some()
+                || self.down.is_some()
+                || self.aim.is_some()
+                || self.side.is_some()
+            {
+                return Err(E::custom(
+                    "eight: alone, without left, right, up, down, aim or side",
+                ));
+            }
+            return Ok(Clips {
+                kind: ClipsKind::Eight(Box::new(eight)),
+            });
+        }
         let Some(aim) = self.aim else {
             let Some(right) = self.right else {
                 return Err(E::missing_field("right"));
@@ -608,6 +736,7 @@ impl Serialize for Clips {
             ClipsKind::Set(set) => set.serialize(serializer),
             ClipsKind::Aim(ids) => AimForm { aim: ids }.serialize(serializer),
             ClipsKind::Strip(strip) => StripForm { aim: strip }.serialize(serializer),
+            ClipsKind::Eight(eight) => EightForm { eight }.serialize(serializer),
         }
     }
 }
@@ -621,7 +750,7 @@ impl<'de> Deserialize<'de> for Clips {
 
             fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
                 f.write_str(
-                    "an animation ID, { left, right, up, down } of animation IDs, or { aim: [..] } or { aim: { right, left, from } }",
+                    "an animation ID, { left, right, up, down } of animation IDs, or { aim: [..] } or { aim: { right, left, from } }, or { eight: { e, se, s, sw, w, nw, n, ne } }",
                 )
             }
 
@@ -864,7 +993,9 @@ struct OneShot {
 /// standing still on a moving deck idles. A state's clip is one animation,
 /// or a set ([`Clips`]) whose entry is picked by the entity's
 /// [`Facing`](crate::Facing) by its dominant axis, else by its velocity's
-/// side. `move`, `rise` and `fall` fall back to `idle` when not given. A
+/// side, an eight-way set's by its sector; under the isometric view each
+/// by the direction as drawn. `move`, `rise` and `fall` fall back to `idle`
+/// when not given. A
 /// strip pose ([`Clips::aim_strip`]) holds its frame: each pass writes the
 /// frame nearest the aim, its sprite and `playing` false, over another
 /// writer's clip too.
@@ -886,7 +1017,8 @@ struct OneShot {
 ///
 /// Scene name `character_animator`:
 /// `{ "idle": "hero_idle", "move": "hero_run", "rise": "hero_jump", "fall": "hero_fall", "min_speed": 10, "rules": [{ "when": { "all": ["state.charging"] }, "clip": "hero_charge" }], "hold": { "all": ["state.frozen"] } }`,
-/// each clip an animation ID, a set by facing or aim poses, `idle` needed,
+/// each clip an animation ID, a set by facing, an eight-way set or aim
+/// poses, `idle` needed,
 /// `min_speed` in world pixels per second, 10 by default, and `rules` and
 /// `hold` none by default; the load checks every ID against the manifest's
 /// animations, naming the field (`move.left`), and each rule's tags and
@@ -1375,6 +1507,7 @@ fn character_animator(world: &mut World, entities: &mut Vec<Entity>) {
     let stopping = world
         .get_resource::<HitStops>()
         .is_some_and(|stops| !stops.is_empty());
+    let orientation = Orientation::of(world);
     entities.clear();
     entities.extend(
         world
@@ -1396,6 +1529,9 @@ fn character_animator(world: &mut World, entities: &mut Vec<Entity>) {
             .get::<Aim>(entity)
             .and_then(Aim::direction)
             .unwrap_or(direction);
+        // The clips pick by the directions as drawn: the ground's own in
+        // the plain view.
+        let (direction, aim) = (orientation.to_view(direction), orientation.to_view(aim));
         let speed = world
             .get::<AnimationState>(entity)
             .map_or(1.0, AnimationState::speed);

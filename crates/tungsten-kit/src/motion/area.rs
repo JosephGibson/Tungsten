@@ -3,7 +3,7 @@
 //! without its shake, changed by a margin.
 
 use glam::Vec2;
-use tungsten_core::{CameraState, WindowSize, World};
+use tungsten_core::{CameraState, Orientation, WindowSize, World};
 
 use crate::foundation::inspect::point;
 
@@ -139,9 +139,12 @@ impl Area {
 /// the camera's visible box at the `WindowSize`, from
 /// `CameraState::unshaken`. A shake never moves what a wrap, a clamp or a
 /// despawn outside the view judges. `None` without a `CameraState` or a
-/// `WindowSize`.
+/// `WindowSize`. Under the isometric view ([`Orientation`], redo 8.12) it
+/// is the ground's box of that view, [`Orientation::ground_rect`]: every
+/// ground point drawn in the view, and more.
 pub(crate) fn unshaken_view(world: &World) -> Option<(Vec2, Vec2)> {
     let camera = world.get_resource::<CameraState>()?.unshaken();
     let size = world.get_resource::<WindowSize>()?;
-    Some(camera.visible_world_aabb(size.width as f32, size.height as f32))
+    let (min, max) = camera.visible_world_aabb(size.width as f32, size.height as f32);
+    Some(Orientation::of(world).ground_rect(min, max))
 }

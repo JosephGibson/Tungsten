@@ -5,8 +5,8 @@ use std::fmt;
 
 use glam::Vec2;
 use tungsten_core::{
-    AudioCommands, AudioHandle, EventCursor, EventQueue, Plugin, Schedule, SoundRegistry, Time,
-    World, system,
+    AudioCommands, AudioHandle, EventCursor, EventQueue, Orientation, Plugin, Schedule,
+    SoundRegistry, Time, World, system,
 };
 
 use crate::foundation::phases::{Phase, ensure_phases};
@@ -283,6 +283,7 @@ impl<E: 'static> Reader<E> {
         };
         let now = world.get_resource::<Time>().map(Time::real_elapsed);
         let listener = world.get_resource::<CueListener>();
+        let orientation = Orientation::of(world);
         let interval = f64::from(self.min_interval);
         self.play.clear();
         for event in events {
@@ -298,7 +299,9 @@ impl<E: 'static> Reader<E> {
                     let heard = match (self.point.and_then(|point| point(event)), listener) {
                         (Some(at), Some(listener)) => Some((
                             listener.gain(at),
-                            listener.pan_width().map(|_| listener.pan(at)),
+                            listener
+                                .pan_width()
+                                .map(|_| listener.pan_in(at, orientation)),
                         )),
                         _ => None,
                     };

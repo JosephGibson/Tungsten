@@ -3531,6 +3531,48 @@ mod listening {
         assert_eq!(world.resource_mut::<AudioCommands>().drain(), today.drain());
     }
 
+    #[test]
+    fn isometric_pan_reads_the_screens_side() {
+        // A sound at ground (100, 0) and one and a loop at ground (0, 100),
+        // heard from the origin: each one's pan, then the loop's voice pan.
+        let pans = |iso: bool| {
+            let (mut world, mut schedule) = rig();
+            if iso {
+                world.insert_resource(Orientation::Isometric);
+            }
+            world.insert_resource(CueListener::new(1000.0, 2000.0).with_pan(200.0));
+            let blip = || Cues::new().on("rang", [CueAction::sound("blip")]);
+            let east = world.spawn_with((Position(Vec2::new(100.0, 0.0)), blip()));
+            let south = world.spawn_with((Position(Vec2::new(0.0, 100.0)), blip()));
+            let brazier = world.spawn_with((
+                Position(Vec2::new(0.0, 100.0)),
+                Cues::new().on("rang", [CueAction::looping("blip")]),
+            ));
+            for entity in [east, south, brazier] {
+                ring(&mut world, entity);
+            }
+            step(&mut world, &mut schedule);
+            heard(&mut world)
+                .into_iter()
+                .filter_map(|heard| match heard {
+                    Heard::Play {
+                        pan,
+                        looping: false,
+                        ..
+                    }
+                    | Heard::Pan(pan) => Some(pan),
+                    _ => None,
+                })
+                .collect::<Vec<f32>>()
+        };
+        // Under the view ground (100, 0) draws 100 right of the listener and
+        // ground (0, 100) 100 left, though its ground x is the listener's.
+        assert_eq!(pans(true), [0.5, -0.5, quantized(-0.5)]);
+        // The plain view pans by the ground's x, as before: the loop plays
+        // centred, with no pan sent.
+        assert_eq!(pans(false), [0.5, 0.0]);
+    }
+
     fn shakes(world: &World) -> Vec<f32> {
         world
             .resource::<EventQueue<ShakeEvent>>()
@@ -4298,6 +4340,113 @@ mod centred_spawns {
         );
         let refused = std::panic::catch_unwind(|| CueAction::flash().centred());
         assert!(refused.is_err(), "a flash spawns nothing");
+    }
+
+    /// Assets with the 10 × 6 `mote`, drawn from its top-left.
+    fn mote_assets() -> AssetRegistry {
+        let mut assets = AssetRegistry::new();
+        assets.register_sprite(
+            "mote".to_string(),
+            FilterMode::Nearest,
+            10,
+            6,
+            PathBuf::from("mote.png"),
+            TextureHandle(0),
+            UvRect::FULL,
+            None,
+            None,
+            None,
+        );
+        assets
+    }
+
+    #[test]
+    fn isometric_centre_of_is_the_sprites_ground_point() {
+        let mut world = World::new();
+        world.insert_resource(mote_assets());
+        let mote: PrefabData =
+            serde_json::from_value(json!({ "tag": "mote", "sprite": { "asset_id": "mote" } }))
+                .unwrap();
+        let mut prefabs = PrefabRegistry::new();
+        prefabs.insert("mote".to_string(), mote);
+        world.insert_resource(prefabs);
+        let art = world.resource::<AssetRegistry>().sprite_id("mote").unwrap();
+        let sprite = world.spawn_with((
+            Transform::from_position(Vec2::new(20.0, 30.0)),
+            tungsten_core::Sprite::new(art),
+        ));
+        let body = world.spawn_with((
+            Position(Vec2::new(10.0, 20.0)),
+            Collider::aabb(Vec2::splat(8.0)).with_offset(Vec2::new(0.0, -8.0)),
+            Transform::from_position(Vec2::new(10.0, 20.0)),
+            tungsten_core::Sprite::new(art),
+        ));
+        // The plain view: the art's centre, as before.
+        assert_eq!(centre_of(&world, sprite), Some(Vec2::new(25.0, 33.0)));
+        assert_eq!(prefab_centre(&world, "mote"), Vec2::new(5.0, 3.0));
+        // Under the view art pixels are no ground distance: a sprite's
+        // centre is its ground point, and a prefab's sprite moves it none.
+        // A body's centre is ground already.
+        world.insert_resource(Orientation::Isometric);
+        assert_eq!(centre_of(&world, sprite), Some(Vec2::new(20.0, 30.0)));
+        assert_eq!(prefab_centre(&world, "mote"), Vec2::ZERO);
+        assert_eq!(centre_of(&world, body), Some(Vec2::new(10.0, 12.0)));
+    }
+
+    #[test]
+    fn isometric_centred_prefab_lands_its_ground_point_on_the_event() {
+        let landed = |iso: bool| {
+            let (mut world, _) = super::rig();
+            world.insert_resource(Time::new());
+            world.insert_resource(CommandBuffer::new());
+            world.register_event::<Struck>();
+            if iso {
+                world.insert_resource(Orientation::Isometric);
+            }
+            let mut schedule = Schedule::new();
+            CuesPlugin.build(&mut schedule, &mut world);
+            schedule.resolve().unwrap();
+            world.insert_resource(mote_assets());
+            let mote: PrefabData =
+                serde_json::from_value(json!({ "tag": "mote", "sprite": { "asset_id": "mote" } }))
+                    .unwrap();
+            world
+                .resource_mut::<PrefabRegistry>()
+                .insert("mote".to_string(), mote);
+            let bell = world.spawn_with((
+                Transform::from_position(Vec2::new(50.0, 50.0)),
+                Cues::new().on(HIT, [CueAction::prefab("mote").centred()]),
+            ));
+            let target = world.spawn();
+            world.resource_mut::<EventQueue<Struck>>().send(Struck::new(
+                bell,
+                target,
+                Vec2::new(20.0, 30.0),
+                1.0,
+            ));
+            world.resource_mut::<Time>().advance_frame(1.0 / 60.0);
+            schedule.run_stage(Stage::FixedUpdate, &mut world, |_, _| {});
+            let mut commands = world.remove_resource::<CommandBuffer>().unwrap();
+            world.flush_reusing(&mut commands);
+            world.insert_resource(commands);
+            let (mote, at) = world
+                .query::<(Entity, &Tag, &Transform)>()
+                .find(|(_, tag, _)| tag.name == "mote")
+                .map(|(entity, _, transform)| (entity, transform.position))
+                .unwrap();
+            (at, centre_of(&world, mote))
+        };
+        // The plain view: the art's centre (5, 3) on the hit, as before.
+        assert_eq!(
+            landed(false),
+            (Vec2::new(15.0, 27.0), Some(Vec2::new(20.0, 30.0)))
+        );
+        // Under the view: its ground point on the hit, where `centre_of`
+        // finds it again.
+        assert_eq!(
+            landed(true),
+            (Vec2::new(20.0, 30.0), Some(Vec2::new(20.0, 30.0)))
+        );
     }
 }
 

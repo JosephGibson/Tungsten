@@ -228,3 +228,60 @@ fn a_health_bar_takes_a_mirrored_offset() {
     );
     assert!(serde_json::from_value::<HealthBarDef>(serde_json::json!({ "offset": [10] })).is_err());
 }
+
+/// The back's point and the fill's, by depth.
+fn bar_points(world: &World) -> (Vec2, Vec2) {
+    let shown = parts(world);
+    (shown[0].0.position, shown[1].0.position)
+}
+
+#[test]
+fn an_orthogonal_holders_draw_height_raises_its_health_bar() {
+    let (mut world, mut schedule) = rig(true);
+    let brute = brute(&mut world, Vec2::new(100.0, 100.0), HealthBar::new());
+    frame(&mut world, &mut schedule);
+    assert_eq!(
+        bar_points(&world),
+        (Vec2::new(84.0, 88.0), Vec2::new(85.0, 89.0)),
+        "no height: as before"
+    );
+    // Drawn 20 px up the screen, its bar rides 20 px higher.
+    world.insert(brute, tungsten_core::DrawHeight(20.0));
+    frame(&mut world, &mut schedule);
+    assert_eq!(
+        bar_points(&world),
+        (Vec2::new(84.0, 68.0), Vec2::new(85.0, 69.0))
+    );
+}
+
+#[test]
+fn isometric_health_bar_draws_above_its_holder() {
+    use tungsten_core::Orientation;
+    let iso = Orientation::Isometric;
+    let (mut world, mut schedule) = rig(true);
+    world.insert_resource(iso);
+    let brute = brute(&mut world, Vec2::new(100.0, 100.0), HealthBar::new());
+    frame(&mut world, &mut schedule);
+    // Ground (100, 100) draws at (0, 100): the drawn centre (16, 116), its
+    // top at 100, the back's top-left 6 px over it at (−16, 88), its fill
+    // 1 px inside. Each part's point is the ground point drawn there.
+    let (back, fill) = bar_points(&world);
+    let near = |a: Vec2, b: Vec2| (a - b).length() < 1e-4;
+    assert!(near(back, Vec2::new(80.0, 96.0)), "{back}");
+    assert!(near(iso.to_view(back), Vec2::new(-16.0, 88.0)), "{back}");
+    assert!(near(iso.to_view(fill), Vec2::new(-15.0, 89.0)), "{fill}");
+    assert_eq!(parts(&world)[0].0.scale, Vec2::new(64.0, 6.0));
+    // Lifted 20 px up the screen, the bar draws 20 px higher with it.
+    world.insert(brute, tungsten_core::DrawHeight(20.0));
+    frame(&mut world, &mut schedule);
+    let (back, _) = bar_points(&world);
+    assert!(near(iso.to_view(back), Vec2::new(-16.0, 68.0)), "{back}");
+    // The plain view, without the height, as before.
+    world.remove_component::<tungsten_core::DrawHeight>(brute);
+    world.insert_resource(Orientation::Orthogonal);
+    frame(&mut world, &mut schedule);
+    assert_eq!(
+        bar_points(&world),
+        (Vec2::new(84.0, 88.0), Vec2::new(85.0, 89.0))
+    );
+}

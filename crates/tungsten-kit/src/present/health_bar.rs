@@ -36,7 +36,10 @@ const DEFAULT_INSET: f32 = 1.0;
 /// A bar over its holder showing its [`Health`](crate::Health)'s share
 /// (redo 7.10g): a back of `size` world pixels centred over the holder's
 /// drawn centre plus `offset`, its bottom `rise` above the drawn top, and a
-/// fill `inset` inside it from the left, its width the share. The offset's
+/// fill `inset` inside it from the left, its width the share. The drawn
+/// rect is the default extract's, lifted by a `DrawHeight` and, under the
+/// isometric view (redo 8.12), on the screen, so the bar draws over the
+/// sprite as it shows. The offset's
 /// x mirrors as a look's overlay offset does: with the holder's drawn flip,
 /// or by the side of a [`Facing`](crate::Facing) that neither turns nor
 /// flips it, so a bar over a body off its frame's centre stays over it
@@ -510,6 +513,8 @@ impl Bars {
             if offset.x != 0.0 && mirrors(world, parts.holder, drawn.flip, &mut parts.left) {
                 offset.x = -offset.x;
             }
+            // Laid out in the view's space, each part's point the ground
+            // point drawn at its top-left.
             let centre = drawn.centre + offset;
             let top = centre.y - drawn.half_height;
             let back = Vec2::new(centre.x - bar.size.x * 0.5, top - bar.rise - bar.size.y);
@@ -517,7 +522,7 @@ impl Bars {
             put(
                 world,
                 parts.back,
-                back,
+                drawn.ground(back),
                 bar.size,
                 bar.back,
                 drawn.z.saturating_add(1),
@@ -525,7 +530,7 @@ impl Bars {
             put(
                 world,
                 parts.fill,
-                back + Vec2::splat(bar.inset),
+                drawn.ground(back + Vec2::splat(bar.inset)),
                 Vec2::new(inner.x * share, inner.y),
                 bar.fill,
                 drawn.z.saturating_add(2),

@@ -14,7 +14,7 @@ use std::collections::HashSet;
 use glam::Vec2;
 use tungsten_core::components::SpriteFlip;
 use tungsten_core::physics::{BodyKind, Collider, Position, RigidBody, Velocity};
-use tungsten_core::{AssetRegistry, Entity, PrefabRegistry, Sprite, Transform, World};
+use tungsten_core::{AssetRegistry, Entity, Orientation, PrefabRegistry, Sprite, Transform, World};
 
 use crate::motion::follow::Follow;
 use crate::motion::linear::LinearMotion;
@@ -149,6 +149,10 @@ pub(crate) fn point_of(world: &World, entity: Entity) -> Option<Vec2> {
 /// its `Position` or its `Transform.position`; `None` for an entity with
 /// none of them. A spawn `centred` on its user puts its prefab's centre here.
 ///
+/// Under the isometric view ([`Orientation`], redo 8.12) a sprite's art
+/// pixels are no ground distance: the sprite's centre is its ground point,
+/// `Transform.position`, and a centred spawn lands its own there.
+///
 /// # Examples
 ///
 /// ```
@@ -171,8 +175,12 @@ pub fn centre_of(world: &World, entity: Entity) -> Option<Vec2> {
     {
         return Some(collider.center(position.0));
     }
+    let iso = Orientation::of(world).is_isometric();
     let drawn = world.get::<Transform>(entity).and_then(|transform| {
         let sprite = world.get::<Sprite>(entity)?;
+        if iso {
+            return Some(transform.position);
+        }
         let asset = world
             .get_resource::<AssetRegistry>()?
             .sprite(sprite.asset_id)?;
@@ -189,7 +197,8 @@ pub fn centre_of(world: &World, entity: Entity) -> Option<Vec2> {
 /// prefab's `scale` with no turn or flip, as a spawn places it, by its
 /// registered size and anchor or, headless, those noted for it
 /// ([`AssetRegistry::sprite_size`]), else none; read from its registry
-/// entry.
+/// entry. Under the isometric view the sprite's gives none, as
+/// [`centre_of`] reads a sprite's centre on its ground point.
 pub(crate) fn prefab_centre(world: &World, id: &str) -> Vec2 {
     prefab_centre_scaled(world, id, 1.0)
 }
@@ -234,6 +243,9 @@ pub(crate) fn prefab_centre_scaled(world: &World, id: &str, hitbox: f32) -> Vec2
         } else {
             offset(shape)
         };
+    }
+    if Orientation::of(world).is_isometric() {
+        return Vec2::ZERO;
     }
     data.sprite
         .as_ref()

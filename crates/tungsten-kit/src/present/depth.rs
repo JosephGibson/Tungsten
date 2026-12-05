@@ -2,7 +2,9 @@
 //! stands lower draws in front.
 
 use serde::{Deserialize, Serialize};
-use tungsten_core::{Entity, Plugin, Schedule, SpawnContext, Sprite, Transform, World, system};
+use tungsten_core::{
+    Entity, Orientation, Plugin, Schedule, SpawnContext, Sprite, Transform, World, system,
+};
 
 use crate::foundation::describe::{
     Bound, ComponentDescription, FieldDescription, FieldType, RPG, TOP_DOWN, describe, round_trip,
@@ -26,6 +28,11 @@ const DEPTH_SORT_COMPONENT: &str = "depth_sort";
 /// below the drawn point, the sprite's top-left, such as its height; the
 /// base lifts a layer of sorted sprites over another. It needs a `Sprite`,
 /// writes nothing else, and works on children.
+///
+/// Under the isometric view ([`Orientation`], redo 8.12) it sorts on the
+/// view's y, `Orientation::to_view(position).y`, half the ground's x + y,
+/// so what stands nearer the screen's bottom draws in front; the offset is
+/// then view pixels.
 ///
 /// Scene name `depth_sort`: `{ "offset": 32, "base": 0 }`, `offset` in
 /// world pixels and `base` a whole number, both 0 by default. It is data: a
@@ -202,11 +209,14 @@ impl From<DepthSort> for DepthSortDef {
     }
 }
 
-/// Sets every depth-sorted sprite's `z_order` from how low it stands.
+/// Sets every depth-sorted sprite's `z_order` from how low it stands: on
+/// the view's y under the isometric view.
 fn depth_sort(world: &mut World) {
+    let orientation = Orientation::of(world);
     for (sort, transform, sprite) in world.query_mut::<(&DepthSort, &Transform, &mut Sprite)>() {
-        let depth = f64::from(sort.base)
-            + (f64::from(transform.position.y) + f64::from(sort.offset)).round();
+        // The plain view's y is the ground's own.
+        let y = orientation.to_view(transform.position).y;
+        let depth = f64::from(sort.base) + (f64::from(y) + f64::from(sort.offset)).round();
         sprite.z_order = depth.clamp(f64::from(i32::MIN), f64::from(i32::MAX)) as i32;
     }
 }

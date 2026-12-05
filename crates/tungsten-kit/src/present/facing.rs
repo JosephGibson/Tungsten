@@ -6,7 +6,8 @@ use serde::{Deserialize, Serialize};
 use tungsten_core::components::SpriteFlip;
 use tungsten_core::physics::{Position, PrevPosition, Velocity};
 use tungsten_core::{
-    Entity, Inspectable, Plugin, Schedule, SpawnContext, Time, Transform, World, system,
+    Entity, Inspectable, Orientation, Plugin, Schedule, SpawnContext, Time, Transform, World,
+    system,
 };
 
 use crate::foundation::describe::{
@@ -84,9 +85,17 @@ enum Snap {
 /// may show mirrored art instead. It reads no gameplay's state and gameplay
 /// reads none of its, and it works on children.
 ///
-/// A game turns it with [`face`](Self::face) or [`face_toward`]: the
-/// direction holds while its source gives nothing, so a face lasts until
-/// the entity moves, aims or steers another way.
+/// A game turns it with [`face`](Self::face), [`face_in`](Self::face_in)
+/// or [`face_toward`]: the direction holds while its source gives nothing,
+/// so a face lasts until the entity moves, aims or steers another way.
+///
+/// Under the isometric view ([`Orientation`], redo 8.12) the direction
+/// stays a ground direction, snapped on the screen: `four`, `eight` and
+/// `horizontal` round the direction it draws at, `to_view` of it, and keep
+/// the ground direction drawn at the rounded one, so `eight` faces the
+/// screen's eight; `free` keeps it as it comes. `flip` and `mirror` read
+/// the side it draws at, and `turn` writes the angle it draws at plus the
+/// offset.
 ///
 /// Scene name `facing`:
 /// `{ "from": "motion", "snap": "free", "turn": false, "offset": 0, "min_speed": 1, "flip": false, "mirror": false }`,
@@ -365,9 +374,22 @@ impl Facing {
     /// speed; a zero or non-finite direction is ignored. The next present
     /// pass turns the entity to it, and the facing holds it while its
     /// source gives nothing, until the entity moves, aims or steers
-    /// another way.
+    /// another way. It snaps on the ground, as the plain view does, having
+    /// no World: under the isometric view [`Facing::face_in`] snaps on the
+    /// screen as the facing system does.
     pub fn face(&mut self, direction: Vec2) {
         if let Some(direction) = self.snap_from(direction, f32::EPSILON) {
+            self.direction = direction;
+        }
+    }
+
+    /// Faces ground direction `direction` as [`face`](Self::face) does,
+    /// snapped as [`FacingPlugin`]'s system snaps it in `orientation`'s
+    /// view: under the isometric view (redo 8.12) on the screen's eight,
+    /// four or two, as the [`Facing`] says; under orthogonal as `face`.
+    /// [`face_toward`] calls it with the World's [`Orientation`].
+    pub fn face_in(&mut self, direction: Vec2, orientation: Orientation) {
+        if let Some(direction) = self.snap_in(direction, f32::EPSILON, orientation) {
             self.direction = direction;
         }
     }
@@ -375,11 +397,24 @@ impl Facing {
     /// `input` snapped as the facing snaps, or `None` to hold: no input, or
     /// a motion under the minimum speed.
     fn snapped(&self, input: Vec2) -> Option<Vec2> {
-        let floor = match self.from {
+        self.snap_from(input, self.floor())
+    }
+
+    /// [`snapped`](Self::snapped) in `orientation`'s view.
+    fn snapped_in(&self, input: Vec2, orientation: Orientation) -> Option<Vec2> {
+        if !orientation.is_isometric() {
+            return self.snapped(input);
+        }
+        self.snap_in(input, self.floor(), orientation)
+    }
+
+    /// The speed under which its source gives nothing: its minimum for a
+    /// motion, any for an intent or an aim.
+    fn floor(&self) -> f32 {
+        match self.from {
             FacingFrom::Motion => self.min_speed.max(f32::EPSILON),
             FacingFrom::Intent | FacingFrom::Aim => f32::EPSILON,
-        };
-        self.snap_from(input, floor)
+        }
     }
 
     /// `input` snapped as the facing snaps, or `None` under `floor` or not
@@ -388,9 +423,31 @@ impl Facing {
         if !input.is_finite() || input.length() < floor {
             return None;
         }
-        Some(match self.snap {
+        Some(self.round(input, self.direction.x))
+    }
+
+    /// [`snap_from`](Self::snap_from) in `orientation`'s view: under the
+    /// isometric view a snap but `free` rounds the direction `input` draws
+    /// at and gives the unit ground direction drawn at the rounded one.
+    fn snap_in(&self, input: Vec2, floor: f32, orientation: Orientation) -> Option<Vec2> {
+        if !orientation.is_isometric() || self.snap == Snap::Free {
+            return self.snap_from(input, floor);
+        }
+        if !input.is_finite() || input.length() < floor {
+            return None;
+        }
+        let side = orientation.to_view(self.direction).x;
+        let rounded = self.round(orientation.to_view(input), side);
+        Some(orientation.to_ground(rounded).normalize())
+    }
+
+    /// Finite, non-zero `input` rounded as the facing snaps; `side` is the
+    /// x of the last direction, whose side `horizontal` keeps while `input`
+    /// points straight up or down.
+    fn round(&self, input: Vec2, side: f32) -> Vec2 {
+        match self.snap {
             Snap::Free => input.normalize(),
-            Snap::Horizontal if input.x == 0.0 => Vec2::new(self.direction.x.signum(), 0.0),
+            Snap::Horizontal if input.x == 0.0 => Vec2::new(side.signum(), 0.0),
             Snap::Horizontal => Vec2::new(input.x.signum(), 0.0),
             Snap::Four if input.x.abs() >= input.y.abs() => Vec2::new(input.x.signum(), 0.0),
             Snap::Four => Vec2::new(0.0, input.y.signum()),
@@ -398,7 +455,7 @@ impl Facing {
                 let step = std::f32::consts::FRAC_PI_4;
                 Vec2::from_angle((input.to_angle() / step).round() * step)
             }
-        })
+        }
     }
 }
 
@@ -561,11 +618,13 @@ impl TryFrom<FacingScene> for FacingDef {
     }
 }
 
-/// Faces `entity`'s [`Facing`] toward `point` from the entity's point (its
-/// `Position`, else its `Transform`), as [`Facing::face`] does, so it holds
+/// Faces `entity`'s [`Facing`] toward ground point `point` from the
+/// entity's point (its `Position`, else its `Transform`), as
+/// [`Facing::face_in`] does in the World's [`Orientation`], so it holds
 /// until the entity's source turns it; false when the entity has no
 /// facing or no point, or stands on `point`.
 pub fn face_toward(world: &mut World, entity: Entity, point: Vec2) -> bool {
+    let orientation = Orientation::of(world);
     let at = world
         .get::<Position>(entity)
         .map(|position| position.0)
@@ -580,16 +639,18 @@ pub fn face_toward(world: &mut World, entity: Entity, point: Vec2) -> bool {
     let toward = point - at;
     let faces = toward.is_finite() && toward.length() >= f32::EPSILON;
     if faces {
-        facing.face(toward);
+        facing.face_in(toward, orientation);
     }
     faces
 }
 
 /// Sets every facing's direction from its source, its entity's rotation
-/// when it turns and its `SpriteFlip` when it flips; `entities` is the
-/// frame's scratch list.
+/// when it turns and its `SpriteFlip` when it flips, by the direction it
+/// draws at in the World's [`Orientation`]; `entities` is the frame's
+/// scratch list.
 fn facing(world: &mut World, entities: &mut Vec<Entity>) {
     let step = world.get_resource::<Time>().map_or(0.0, Time::fixed_step);
+    let orientation = Orientation::of(world);
     entities.clear();
     entities.extend(world.query::<(Entity, &Facing)>().map(|(entity, _)| entity));
     for &entity in entities.iter() {
@@ -600,29 +661,32 @@ fn facing(world: &mut World, entities: &mut Vec<Entity>) {
             FacingFrom::Aim => world.get::<Aim>(entity).and_then(Aim::direction),
         };
         let direction = input
-            .and_then(|input| facing.snapped(input))
+            .and_then(|input| facing.snapped_in(input, orientation))
             .unwrap_or(facing.direction);
         world.get_mut::<Facing>(entity).unwrap().direction = direction;
+        // The side and the angle are the drawn direction's: the ground's
+        // own in the plain view.
+        let shown = orientation.to_view(direction);
         // A mirror keeps its last side while the direction is vertical.
-        let left = if direction.x == 0.0 {
+        let left = if shown.x == 0.0 {
             world.get::<SpriteFlip>(entity).is_some_and(|flip| flip.0)
         } else {
-            direction.x < 0.0
+            shown.x < 0.0
         };
         let mirrored = facing.mirror && left;
         if facing.turn
             && let Some(transform) = world.get_mut::<Transform>(entity)
         {
             transform.rotation = if mirrored {
-                direction.to_angle() - std::f32::consts::PI - facing.offset
+                shown.to_angle() - std::f32::consts::PI - facing.offset
             } else {
-                direction.to_angle() + facing.offset
+                shown.to_angle() + facing.offset
             };
         }
         if facing.mirror {
             write_flip(world, entity, left);
-        } else if facing.flip && direction.x != 0.0 {
-            write_flip(world, entity, direction.x < 0.0);
+        } else if facing.flip && shown.x != 0.0 {
+            write_flip(world, entity, shown.x < 0.0);
         }
     }
 }

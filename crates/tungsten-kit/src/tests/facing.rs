@@ -377,3 +377,146 @@ fn a_motion_facing_reads_a_linear_motions_velocity() {
     present(&mut world, &mut schedule);
     assert!(close(direction(&world, body), Vec2::NEG_Y));
 }
+
+// The isometric view (redo 8.12): a ground direction snapped, flipped and
+// turned on the screen.
+
+/// The rig under the isometric view.
+fn iso_rig() -> (World, Schedule) {
+    let (mut world, schedule) = rig();
+    world.insert_resource(Orientation::Isometric);
+    (world, schedule)
+}
+
+/// The unit screen direction `entity`'s facing draws at under the view.
+fn drawn_direction(world: &World, entity: Entity) -> Vec2 {
+    Orientation::Isometric
+        .to_view(direction(world, entity))
+        .normalize()
+}
+
+#[test]
+fn isometric_eight_way_snaps_on_the_screen() {
+    let (mut world, mut schedule) = iso_rig();
+    let walker = world.spawn_with((Facing::new().eight_way(), Velocity(Vec2::ZERO)));
+    for (velocity, screen) in [
+        // Ground +x draws down and right at 26.6°: the screen's south-east.
+        (Vec2::new(40.0, 0.0), Vec2::new(1.0, 1.0)),
+        // Ground (−1, −1) draws straight up.
+        (Vec2::new(-30.0, -30.0), Vec2::NEG_Y),
+        // Ground +y draws down and left at 153.4°: south-west.
+        (Vec2::new(0.0, 25.0), Vec2::new(-1.0, 1.0)),
+        // Ground (1, −1) draws straight right.
+        (Vec2::new(20.0, -20.0), Vec2::X),
+    ] {
+        world.get_mut::<Velocity>(walker).unwrap().0 = velocity;
+        present(&mut world, &mut schedule);
+        let got = direction(&world, walker);
+        assert!(
+            close(drawn_direction(&world, walker), screen.normalize()),
+            "{velocity}: {got} draws at {}",
+            drawn_direction(&world, walker)
+        );
+        assert!((got.length() - 1.0).abs() < 1e-5, "a unit ground direction");
+    }
+    // The plain view snaps the ground's own eight, as before.
+    world.insert_resource(Orientation::Orthogonal);
+    world.get_mut::<Velocity>(walker).unwrap().0 = Vec2::new(40.0, 0.0);
+    present(&mut world, &mut schedule);
+    assert!(close(direction(&world, walker), Vec2::X));
+}
+
+#[test]
+fn isometric_flip_reads_the_drawn_side() {
+    let (mut world, mut schedule) = iso_rig();
+    let runner = world.spawn_with((Facing::new().flipping(), Velocity(Vec2::new(0.0, 30.0))));
+    let flipped = |world: &World| world.get::<SpriteFlip>(runner).map(|flip| flip.0);
+    // Ground +y draws down and to the left: flipped.
+    present(&mut world, &mut schedule);
+    assert_eq!(flipped(&world), Some(true));
+    // Ground (1, 1) draws straight down: the side kept.
+    world.get_mut::<Velocity>(runner).unwrap().0 = Vec2::new(30.0, 30.0);
+    present(&mut world, &mut schedule);
+    assert_eq!(flipped(&world), Some(true), "straight down keeps it");
+    // Ground +x draws down and to the right: unflipped.
+    world.get_mut::<Velocity>(runner).unwrap().0 = Vec2::new(30.0, 0.0);
+    present(&mut world, &mut schedule);
+    assert_eq!(flipped(&world), Some(false));
+    // The plain view: ground +y is straight down, which flips nothing.
+    let (mut world, mut schedule) = rig();
+    let plain = world.spawn_with((Facing::new().flipping(), Velocity(Vec2::new(0.0, 30.0))));
+    present(&mut world, &mut schedule);
+    assert!(world.get::<SpriteFlip>(plain).is_none());
+}
+
+#[test]
+fn isometric_turn_writes_the_drawn_angle() {
+    let turned = |iso: bool, facing: Facing, velocity: Vec2| {
+        let (mut world, mut schedule) = if iso { iso_rig() } else { rig() };
+        let ship = world.spawn_with((facing, Transform::default(), Velocity(velocity)));
+        present(&mut world, &mut schedule);
+        let rotation = world.get::<Transform>(ship).unwrap().rotation;
+        let flipped = world.get::<SpriteFlip>(ship).is_some_and(|flip| flip.0);
+        (Vec2::from_angle(rotation), flipped)
+    };
+    // Ground (1, 1) draws straight down: a quarter turn plus the offset,
+    // where the plain view turns an eighth.
+    let nose_up = Facing::new().turning(FRAC_PI_2);
+    let (got, _) = turned(true, nose_up, Vec2::new(30.0, 30.0));
+    assert!(close(got, Vec2::NEG_X), "{got}");
+    let (got, _) = turned(false, nose_up, Vec2::new(30.0, 30.0));
+    assert!(close(got, Vec2::from_angle(3.0 * FRAC_PI_4)), "{got}");
+    // Mirrored: ground −x draws left and up, (−2, −1), so the art drawn
+    // facing right flips and turns to (2, 1); the plain view flips it
+    // unturned.
+    let mirror = Facing::new().turning(0.0).mirroring();
+    let (got, flipped) = turned(true, mirror, Vec2::new(-10.0, 0.0));
+    assert!(
+        flipped && close(got, Vec2::new(2.0, 1.0).normalize()),
+        "{got}"
+    );
+    let (got, flipped) = turned(false, mirror, Vec2::new(-10.0, 0.0));
+    assert!(flipped && close(got, Vec2::X), "{got}");
+}
+
+#[test]
+fn isometric_face_toward_and_face_in_snap_to_the_screens_eight() {
+    let (mut world, mut schedule) = iso_rig();
+    let sentry = world.spawn_with((
+        Facing::new().eight_way(),
+        Velocity(Vec2::ZERO),
+        Transform::from_position(Vec2::new(10.0, 10.0)),
+    ));
+    // Toward ground (110, 10): ground +x draws down and right at 26.6°,
+    // the screen's south-east, held while it stands.
+    assert!(face_toward(&mut world, sentry, Vec2::new(110.0, 10.0)));
+    for _ in 0..3 {
+        present(&mut world, &mut schedule);
+        let drawn = drawn_direction(&world, sentry);
+        assert!(close(drawn, Vec2::new(1.0, 1.0).normalize()), "{drawn}");
+    }
+    // By hand in the view: ground −y draws up and right at −26.6°, the
+    // screen's north-east.
+    world
+        .get_mut::<Facing>(sentry)
+        .unwrap()
+        .face_in(Vec2::new(0.0, -5.0), Orientation::Isometric);
+    for _ in 0..3 {
+        present(&mut world, &mut schedule);
+        let drawn = drawn_direction(&world, sentry);
+        assert!(close(drawn, Vec2::new(1.0, -1.0).normalize()), "{drawn}");
+    }
+    // `face` has no World: it snaps the ground's eight.
+    world
+        .get_mut::<Facing>(sentry)
+        .unwrap()
+        .face(Vec2::new(0.0, -5.0));
+    assert!(close(direction(&world, sentry), Vec2::NEG_Y));
+    // The plain view: both snap the ground's eight, as `face` does.
+    world.insert_resource(Orientation::Orthogonal);
+    assert!(face_toward(&mut world, sentry, Vec2::new(110.0, 10.0)));
+    assert!(close(direction(&world, sentry), Vec2::X));
+    let mut plain = Facing::new().eight_way();
+    plain.face_in(Vec2::new(0.0, -5.0), Orientation::Orthogonal);
+    assert!(close(plain.direction(), Vec2::NEG_Y));
+}

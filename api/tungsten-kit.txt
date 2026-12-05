@@ -1520,6 +1520,7 @@ pub fn tungsten_kit::Clips::aim(impl core::iter::traits::collect::IntoIterator<I
 pub fn tungsten_kit::Clips::aim_strip(impl core::convert::Into<alloc::string::String>) -> Self
 pub fn tungsten_kit::Clips::aim_strips(impl core::convert::Into<alloc::string::String>, impl core::convert::Into<alloc::string::String>) -> Self
 pub fn tungsten_kit::Clips::by_aim(self) -> Self
+pub fn tungsten_kit::Clips::eight([impl core::convert::Into<alloc::string::String>; 8]) -> Self
 pub fn tungsten_kit::Clips::four(impl core::convert::Into<alloc::string::String>, impl core::convert::Into<alloc::string::String>, impl core::convert::Into<alloc::string::String>, impl core::convert::Into<alloc::string::String>) -> Self
 pub fn tungsten_kit::Clips::from_up(self) -> Self
 pub fn tungsten_kit::Clips::mirrored(impl core::convert::Into<alloc::string::String>) -> Self
@@ -1930,6 +1931,7 @@ pub fn tungsten_kit::CueListener::full(&self) -> f32
 pub fn tungsten_kit::CueListener::gain(&self, glam::f32::vec2::Vec2) -> f32
 pub fn tungsten_kit::CueListener::new(f32, f32) -> Self
 pub fn tungsten_kit::CueListener::pan(&self, glam::f32::vec2::Vec2) -> f32
+pub fn tungsten_kit::CueListener::pan_in(&self, glam::f32::vec2::Vec2, tungsten_core::camera::Orientation) -> f32
 pub fn tungsten_kit::CueListener::pan_width(&self) -> core::option::Option<f32>
 pub fn tungsten_kit::CueListener::position(&self) -> glam::f32::vec2::Vec2
 pub fn tungsten_kit::CueListener::set_following(&mut self, core::option::Option<tungsten_core::ecs::entity::Entity>)
@@ -2559,6 +2561,7 @@ impl tungsten_kit::Facing
 pub fn tungsten_kit::Facing::direction(&self) -> glam::f32::vec2::Vec2
 pub fn tungsten_kit::Facing::eight_way(self) -> Self
 pub fn tungsten_kit::Facing::face(&mut self, glam::f32::vec2::Vec2)
+pub fn tungsten_kit::Facing::face_in(&mut self, glam::f32::vec2::Vec2, tungsten_core::camera::Orientation)
 pub fn tungsten_kit::Facing::flipping(self) -> Self
 pub fn tungsten_kit::Facing::four_way(self) -> Self
 pub fn tungsten_kit::Facing::from_aim(self) -> Self
@@ -8525,6 +8528,7 @@ pub fn tungsten_kit::Clips::aim(impl core::iter::traits::collect::IntoIterator<I
 pub fn tungsten_kit::Clips::aim_strip(impl core::convert::Into<alloc::string::String>) -> Self
 pub fn tungsten_kit::Clips::aim_strips(impl core::convert::Into<alloc::string::String>, impl core::convert::Into<alloc::string::String>) -> Self
 pub fn tungsten_kit::Clips::by_aim(self) -> Self
+pub fn tungsten_kit::Clips::eight([impl core::convert::Into<alloc::string::String>; 8]) -> Self
 pub fn tungsten_kit::Clips::four(impl core::convert::Into<alloc::string::String>, impl core::convert::Into<alloc::string::String>, impl core::convert::Into<alloc::string::String>, impl core::convert::Into<alloc::string::String>) -> Self
 pub fn tungsten_kit::Clips::from_up(self) -> Self
 pub fn tungsten_kit::Clips::mirrored(impl core::convert::Into<alloc::string::String>) -> Self
@@ -9129,6 +9133,7 @@ pub fn tungsten_kit::CueListener::full(&self) -> f32
 pub fn tungsten_kit::CueListener::gain(&self, glam::f32::vec2::Vec2) -> f32
 pub fn tungsten_kit::CueListener::new(f32, f32) -> Self
 pub fn tungsten_kit::CueListener::pan(&self, glam::f32::vec2::Vec2) -> f32
+pub fn tungsten_kit::CueListener::pan_in(&self, glam::f32::vec2::Vec2, tungsten_core::camera::Orientation) -> f32
 pub fn tungsten_kit::CueListener::pan_width(&self) -> core::option::Option<f32>
 pub fn tungsten_kit::CueListener::position(&self) -> glam::f32::vec2::Vec2
 pub fn tungsten_kit::CueListener::set_following(&mut self, core::option::Option<tungsten_core::ecs::entity::Entity>)
@@ -9931,6 +9936,7 @@ impl tungsten_kit::Facing
 pub fn tungsten_kit::Facing::direction(&self) -> glam::f32::vec2::Vec2
 pub fn tungsten_kit::Facing::eight_way(self) -> Self
 pub fn tungsten_kit::Facing::face(&mut self, glam::f32::vec2::Vec2)
+pub fn tungsten_kit::Facing::face_in(&mut self, glam::f32::vec2::Vec2, tungsten_core::camera::Orientation)
 pub fn tungsten_kit::Facing::flipping(self) -> Self
 pub fn tungsten_kit::Facing::four_way(self) -> Self
 pub fn tungsten_kit::Facing::from_aim(self) -> Self

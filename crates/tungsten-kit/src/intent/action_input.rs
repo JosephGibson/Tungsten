@@ -6,8 +6,8 @@ use std::collections::BTreeMap;
 use glam::Vec2;
 use serde::{Deserialize, Serialize};
 use tungsten_core::{
-    ActionMap, Entity, InputState, Inspectable, MissingAsset, Plugin, RoutedInput, Schedule,
-    SpawnContext, World, system,
+    ActionMap, Entity, InputState, Inspectable, MissingAsset, Orientation, Plugin, RoutedInput,
+    Schedule, SpawnContext, World, system,
 };
 
 use crate::foundation::describe::{
@@ -32,7 +32,10 @@ const ACTION_INPUT_COMPONENT: &str = "action_input";
 /// step into the entity's [`Intent`], from the UI's leftover input
 /// (`RoutedInput`) when the resource exists and the raw `InputState`
 /// otherwise; a game's AI writes an `Intent` directly, so the movers tell
-/// no difference.
+/// no difference. The axes are the screen's: under the isometric view
+/// ([`Orientation`], redo 8.12) the movement and the aim are written as
+/// the ground direction drawn along them, at their length, so up walks and
+/// aims up the screen, along ground (−1, −1)/√2.
 ///
 /// Scene name `action_input`:
 /// `{ "move": ["move_left", "move_right", "move_up", "move_down"], "aim": [left, right, up, down], "slots": { "jump": "jump" } }`,
@@ -451,12 +454,15 @@ fn check_actions(input: &ActionInput, world: &World) -> Result<(), MissingAsset>
 }
 
 /// Writes `intent` from `source`'s actions in `input`, each slot's step
-/// press through `press`, given the slot's place in `source`.
+/// press through `press`, given the slot's place in `source`. The move
+/// and aim axes are screen directions: under the isometric view each is
+/// written as the ground direction drawn along it, at its length.
 fn read_into(
     actions: &ActionMap,
     input: &InputState,
     source: &ActionInput,
     intent: &mut Intent,
+    orientation: Orientation,
     mut press: impl FnMut(usize, bool) -> bool,
 ) {
     intent.movement = ActionInput::axis_value(actions, input, &source.move_axes);
@@ -464,11 +470,21 @@ fn read_into(
         .aim_axes
         .as_ref()
         .map(|axes| ActionInput::axis_value(actions, input, axes));
+    if orientation.is_isometric() {
+        intent.movement = drawn_along(orientation, intent.movement);
+        intent.aim = intent.aim.map(|aim| drawn_along(orientation, aim));
+    }
     for (at, (slot, action)) in source.slots.iter().enumerate() {
         let held = actions.is_pressed(input, action);
         let pressed = press(at, actions.just_pressed(input, action));
         intent.set_slot(slot.as_str(), held, pressed);
     }
+}
+
+/// The ground direction drawn along screen direction `screen` in
+/// `orientation`'s view, at its length; zero stays zero.
+fn drawn_along(orientation: Orientation, screen: Vec2) -> Vec2 {
+    orientation.to_ground(screen).normalize_or_zero() * screen.length()
 }
 
 /// Writes every `Intent` from its `ActionInput`. The map and the input
@@ -488,6 +504,7 @@ fn action_input(world: &mut World) {
     let Some(actions) = world.remove_resource::<ActionMap>() else {
         return;
     };
+    let orientation = Orientation::of(world);
     let routed = world.remove_resource::<RoutedInput>();
     let raw = if routed.is_none() {
         world.remove_resource::<InputState>()
@@ -517,16 +534,28 @@ fn action_input(world: &mut World) {
                         intent.drop_presses();
                         continue;
                     }
-                    read_into(&actions, input, source, intent, |slot, pressed| {
-                        stops.latch(entity, slot, pressed)
-                    });
+                    read_into(
+                        &actions,
+                        input,
+                        source,
+                        intent,
+                        orientation,
+                        |slot, pressed| stops.latch(entity, slot, pressed),
+                    );
                 }
                 stops.latched();
                 world.insert_resource(stops);
             }
             None => {
                 for (source, intent) in world.query_mut::<(&ActionInput, &mut Intent)>() {
-                    read_into(&actions, input, source, intent, |_, pressed| pressed);
+                    read_into(
+                        &actions,
+                        input,
+                        source,
+                        intent,
+                        orientation,
+                        |_, pressed| pressed,
+                    );
                 }
             }
         }
