@@ -14,13 +14,19 @@
 //! with the green as rows and come back with their state. Abstract mode
 //! (§2.9): a night skip sleeps two colonists on the cots. Near and far
 //! tiers (§2.11): a villager far from the view walks bodiless, and its body
-//! returns at the edge.
+//! returns at the edge. 8.12's isometric view, from the cellar's data: a
+//! lodger draws before a wall behind it and after it in front; a wall in
+//! front of it draws its cut tile, and a pillar without one fades; a
+//! lamp's cue to the listener's screen right pans right.
 
 use glam::Vec2;
 use tungsten_core::physics::Position;
-use tungsten_core::{Entity, TilemapRegistry};
+use tungsten_core::{CameraController, CameraRig, Entity, FixedRig, TilemapRegistry};
+use tungsten_render::SpriteInstance;
 
-use super::{DTS, body_at, drawn_at, frames_for, point_of, recipe, spawn, tagged};
+use super::{
+    DTS, body_at, drawn_at, frames_for, point_of, recipe, register_sprite, spawn, tagged, teleport,
+};
 use crate::kit::sim::{
     Hauling, Priority, SimClock, SimState, SkipReason, Storyteller, set_priority, skip,
     start_storyteller,
@@ -768,5 +774,221 @@ fn a_far_villager_walks_bodiless() {
         harness.step(1);
         assert!(bodied(&harness), "dt {dt}: near, it walks on bodied");
         assert!(body_at(&harness, villager).x < back.x, "dt {dt}");
+    }
+}
+
+// Redo 8.12: the isometric view in the cellar. The cellar is an 8 x 6 room
+// of 32 px cells that says `isometric`: a ground layer, and a `walls` layer
+// standing at z 0 with a wall over cells (1, 3) to (3, 3), whose tile has a
+// `cut`, and a pillar on (6, 3), whose tile has none. A cell (col, row)'s
+// far corner draws at view (32 (col − row), 16 (col + row + 2)), and a
+// standing tile on it sorts at its centre's view height, 16 (col + row + 1).
+// The lodger sorts at its point's view height from the walls' z of 0 and
+// carries a view focus, 48 x 64 with a fade of 0.35.
+
+/// What the cellar's spawn gives its map's instance.
+#[derive(Debug, Clone, Copy)]
+struct InCellar;
+
+/// A harness at `dt` with the cellar spawned at the ground's origin, which
+/// makes the view isometric; its tiles and the lodger sized as they draw,
+/// and the view shown from its top-left at view (−320, −64), so the whole
+/// room draws.
+fn cellar(dt: f32) -> Harness {
+    let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+    harness
+        .world_mut()
+        .spawn_room("cellar", Vec2::ZERO, &(InCellar,))
+        .unwrap();
+    for (id, width, height) in [
+        ("cellar_floor", 64, 32),
+        ("cellar_wall", 64, 64),
+        ("cellar_wall_low", 64, 40),
+        ("cellar_pillar", 64, 64),
+        ("lodger", 16, 32),
+    ] {
+        register_sprite(&mut harness, id, width, height);
+    }
+    harness.world_mut().resource_mut::<CameraController>().rig =
+        CameraRig::fixed(FixedRig::Corner(Vec2::new(-320.0, -64.0)));
+    harness
+}
+
+/// The last frame's sprite quads, in the order they draw.
+fn drawn_quads(harness: &Harness) -> Vec<SpriteInstance> {
+    harness
+        .draw()
+        .expect("a completed frame")
+        .sprites
+        .iter()
+        .flat_map(|batch| batch.instances.iter().copied())
+        .collect()
+}
+
+/// The standing tile drawn on the cellar's cell (`col`, `row`) in `quads`:
+/// its place in the draw order, its height and its alpha. It stands on the
+/// cell's far corner as drawn, taller than the floor drawn there.
+fn standing_tile(quads: &[SpriteInstance], col: u32, row: u32) -> (usize, f32, u8) {
+    let (x, y) = (col as f32, row as f32);
+    let corner = [32.0 * (x - y), 16.0 * (x + y + 2.0)];
+    let (place, quad) = quads
+        .iter()
+        .enumerate()
+        .find(|(_, quad)| {
+            let [width, height] = quad.size;
+            height > 32.0 && [quad.position[0] + width / 2.0, quad.position[1] + height] == corner
+        })
+        .unwrap_or_else(|| panic!("no standing tile drawn on ({col}, {row})"));
+    (place, quad.size[1], quad.color[3])
+}
+
+/// The lodger's place in `quads`' draw order: the one 16 x 32 quad.
+fn lodger_place(quads: &[SpriteInstance]) -> usize {
+    quads
+        .iter()
+        .position(|quad| quad.size == [16.0, 32.0])
+        .expect("the lodger drawn")
+}
+
+/// A lodger behind a wall draws before it, and in front after it, read
+/// from the frame's draw as `DepthSort`'s own recipe reads it: the wall on
+/// cell (2, 3) sorts at 96; the lodger at the centre of cell (2, 2) behind
+/// it sorts at 80, and at the centre of cell (2, 4) in front at 112.
+#[test]
+fn isometric_a_lodger_behind_a_wall_draws_before_it_and_in_front_after_it() {
+    use tungsten_core::Sprite;
+
+    for dt in DTS {
+        let mut harness = cellar(dt);
+        let lodger = spawn(&mut harness, "lodger", [80.0, 80.0]);
+        let z = |harness: &Harness| harness.world().get::<Sprite>(lodger).unwrap().z_order;
+        harness.step(1);
+        let quads = drawn_quads(&harness);
+        let (wall, _, _) = standing_tile(&quads, 2, 3);
+        assert_eq!(z(&harness), 80, "dt {dt}");
+        assert!(lodger_place(&quads) < wall, "dt {dt}: behind, before it");
+        teleport(&mut harness, lodger, Vec2::new(80.0, 144.0));
+        harness.step(1);
+        let quads = drawn_quads(&harness);
+        let (wall, _, _) = standing_tile(&quads, 2, 3);
+        assert_eq!(z(&harness), 112, "dt {dt}");
+        assert!(lodger_place(&quads) > wall, "dt {dt}: in front, after it");
+    }
+}
+
+/// A standing tile in front of the lodger gives way: behind the wall on
+/// cell (2, 3), the wall's `cut` tile draws in its place, 40 high on the
+/// same corner and whole; behind the pillar on cell (6, 3), whose tile has
+/// no cut, the pillar draws at its alpha times the lodger's fade, 89 of
+/// 255; in front of both, each draws whole. The draw alone gives way: the
+/// map's cells stay as they are.
+#[test]
+fn isometric_a_wall_in_front_of_the_lodger_draws_its_cut_or_fades() {
+    // Each tile's height and alpha: the wall's on (2, 3), the pillar's.
+    let seen = |harness: &Harness| {
+        let quads = drawn_quads(harness);
+        [(2, 3), (6, 3)].map(|(col, row)| {
+            let (_, height, alpha) = standing_tile(&quads, col, row);
+            (height, alpha)
+        })
+    };
+    for dt in DTS {
+        let mut harness = cellar(dt);
+        let lodger = spawn(&mut harness, "lodger", [80.0, 80.0]);
+        harness.step(1);
+        assert_eq!(
+            seen(&harness),
+            [(40.0, 255), (64.0, 255)],
+            "dt {dt}: behind the wall"
+        );
+        teleport(&mut harness, lodger, Vec2::new(208.0, 80.0));
+        harness.step(1);
+        assert_eq!(
+            seen(&harness),
+            [(64.0, 255), (64.0, 89)],
+            "dt {dt}: behind the pillar"
+        );
+        teleport(&mut harness, lodger, Vec2::new(80.0, 144.0));
+        harness.step(1);
+        assert_eq!(
+            seen(&harness),
+            [(64.0, 255), (64.0, 255)],
+            "dt {dt}: in front of both"
+        );
+        let map = harness
+            .world()
+            .resource::<TilemapRegistry>()
+            .get("cellar")
+            .unwrap();
+        assert_eq!(
+            (map.tile_at(1, 2, 3), map.tile_at(1, 6, 3)),
+            (Some(1), Some(3)),
+            "dt {dt}: the wall and the pillar, unchanged"
+        );
+    }
+}
+
+/// A game's event that lights a lamp, which its cue hears.
+struct Lit(Entity);
+
+#[allow(clippy::unnecessary_wraps)]
+fn lit(event: &Lit) -> Option<crate::kit::CueEvent> {
+    Some(crate::kit::CueEvent::of(event.0))
+}
+
+/// A cue pans by where it draws: the listener follows the lodger, panning
+/// over 192 px; lit, a lamp 48 px right of it and 48 up the ground's y,
+/// which draws 96 px to its right on the screen, hisses at pan 0.5, and
+/// one 48 right and 48 down, which draws straight below it, hisses
+/// centred. The plain view would pan both at 0.25.
+#[test]
+fn isometric_a_cue_to_the_listeners_screen_right_pans_right() {
+    use crate::kit::{CueAction, CueListener, Cues, CuesOnEvent};
+    use tungsten_core::{AudioCommand, EventQueue, SoundData, SoundRegistry};
+
+    for dt in DTS {
+        let plugins = KitPlugins::set().with(CuesOnEvent::<Lit>::new("lit", lit));
+        let mut harness = recipe(GENRE, plugins, dt);
+        let world = harness.world_mut();
+        world
+            .spawn_room("cellar", Vec2::ZERO, &(InCellar,))
+            .unwrap();
+        let hiss = SoundData {
+            samples: vec![0.0; 4],
+            sample_rate: 44_100,
+            channels: 1,
+        };
+        world
+            .resource_mut::<SoundRegistry>()
+            .register("hiss".to_owned(), hiss, 1.0, false);
+        let lodger = spawn(&mut harness, "lodger", [96.0, 96.0]);
+        harness.world_mut().insert_resource(
+            CueListener::new(100.0, 400.0)
+                .with_pan(192.0)
+                .following(lodger),
+        );
+        let lamps = [[144.0, 48.0], [144.0, 144.0]].map(|at| {
+            let lamp = spawn(&mut harness, "lamp", at);
+            let hisses = Cues::new().on("lit", [CueAction::sound("hiss")]);
+            harness.world_mut().insert(lamp, hisses);
+            lamp
+        });
+        harness.step(1);
+        for lamp in lamps {
+            harness
+                .world_mut()
+                .resource_mut::<EventQueue<Lit>>()
+                .send(Lit(lamp));
+        }
+        harness.step(1);
+        let pans: Vec<f32> = harness
+            .audio()
+            .iter()
+            .filter_map(|command| match command {
+                AudioCommand::Play { pan, .. } => Some(pan.get()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(pans, [0.5, 0.0], "dt {dt}");
     }
 }

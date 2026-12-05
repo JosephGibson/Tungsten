@@ -1,0 +1,9 @@
+{
+  "sprite": {
+    "asset_id": "bolt"
+  },
+  "tag": "bolt",
+  "components": {
+    "draw_height": 24
+  }
+}

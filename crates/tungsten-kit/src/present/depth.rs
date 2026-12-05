@@ -7,7 +7,8 @@ use tungsten_core::{
 };
 
 use crate::foundation::describe::{
-    Bound, ComponentDescription, FieldDescription, FieldType, RPG, TOP_DOWN, describe, round_trip,
+    ARPG, Bound, ComponentDescription, FieldDescription, FieldType, RPG, SIM, TOP_DOWN, describe,
+    round_trip,
 };
 use crate::foundation::finite;
 use crate::foundation::inspect::register_rows_with;
@@ -35,7 +36,8 @@ const DEPTH_SORT_COMPONENT: &str = "depth_sort";
 /// then view pixels.
 ///
 /// Scene name `depth_sort`: `{ "offset": 32, "base": 0 }`, `offset` in
-/// world pixels and `base` a whole number, both 0 by default. It is data: a
+/// world pixels (view pixels under the isometric view) and `base` a whole
+/// number, both 0 by default. It is data: a
 /// game's save can hold it.
 ///
 /// # Examples
@@ -87,7 +89,8 @@ impl DepthSort {
         }
     }
 
-    /// The sort, on the point `offset` world pixels below the drawn point.
+    /// The sort, on the point `offset` world pixels below the drawn point
+    /// (view pixels under the isometric view).
     ///
     /// # Panics
     ///
@@ -139,7 +142,7 @@ impl Plugin for DepthSortPlugin {
             world,
             ComponentDescription::new(
                 DEPTH_SORT_COMPONENT,
-                "Sorts the entity's sprite by how low it stands: z_order = base + round(y + offset), so what stands lower draws in front.",
+                "Sorts the entity's sprite by how low it stands: z_order = base + round(y + offset), y how far down the screen its point draws (under the isometric view, half its ground x + y), so what stands lower draws in front.",
             )
             .field(
                 FieldDescription::new(
@@ -148,7 +151,7 @@ impl Plugin for DepthSortPlugin {
                         min: Bound::Open,
                         max: Bound::Open,
                     },
-                    "world pixels from the drawn point down to the feet, such as the sprite's height",
+                    "world pixels from the drawn point down to the feet, such as the sprite's height; view pixels under the isometric view",
                 )
                 .default("0.0"),
             )
@@ -165,6 +168,8 @@ impl Plugin for DepthSortPlugin {
             )
             .genre(TOP_DOWN)
             .genre(RPG)
+            .genre(ARPG)
+            .genre(SIM)
             .sample("{}")
             .roundtrip(round_trip::<DepthSortDef>),
         );

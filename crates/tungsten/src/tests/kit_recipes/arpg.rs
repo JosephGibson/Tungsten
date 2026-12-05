@@ -19,14 +19,19 @@
 //! striking at a time while the rest menace in a ring; a warden turning on
 //! its top threat, of two champions the one that dealt it more, then a
 //! goader that taunts. 8.9's living world: a warlord storyteller paces
-//! packs by the player's kill counter.
+//! packs by the player's kill counter. 8.12's isometric view, from the
+//! vault's data: its `orientation` sets the view and its floor draws on
+//! diamonds; delvers sort by the ground's x + y, walk up the screen on
+//! `move_up`, face eight ways on the screen and stand where the cursor
+//! reads them; a bolt draws its `draw_height` above its ground point.
 
 use std::collections::BTreeMap;
 
 use glam::Vec2;
-use tungsten_core::Entity;
+use tungsten_core::{CameraController, CameraRig, Entity, FixedRig, Orientation};
+use tungsten_render::SpriteInstance;
 
-use super::{DTS, body_at, frames_for, point_of, recipe, spawn};
+use super::{DTS, body_at, drawn_at, frames_for, point_of, recipe, register_sprite, spawn};
 use crate::kit::build::{ItemRoll, roll_item};
 use crate::kit::{
     Affix, Damaged, DamagedPart, Inventory, Item, ItemBase, ItemPlace, KitPlugins, KitRng,
@@ -2404,4 +2409,237 @@ fn explain_item_shows_a_rolled_wand_and_the_band() {
         "the ring's implicit, then the band's three"
     );
     assert!(why.block.is_none(), "a ring has no block");
+}
+
+// Redo 8.12: the isometric view from the vault's data. The vault is a
+// 10 x 10 room of 32 px cells that says `isometric`, its ground layer
+// floored with `vault_floor`. The fixtures draw nothing, so a recipe that
+// reads the frame's draw registers the sprites it reads, sized and without
+// pixels.
+
+/// What the vault's spawn gives its map's instance.
+#[derive(Debug, Clone, Copy)]
+struct InVault;
+
+/// A harness at `dt` with the vault spawned at the ground's origin, its
+/// `orientation` making the World's view isometric.
+fn vault(dt: f32) -> Harness {
+    let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+    harness
+        .world_mut()
+        .spawn_room("vault", Vec2::ZERO, &(InVault,))
+        .unwrap();
+    harness
+}
+
+/// Shows the view from `corner`, its top-left in view pixels, at `zoom`,
+/// from the next frame on.
+fn show_from(harness: &mut Harness, corner: Vec2, zoom: f32) {
+    harness.world_mut().resource_mut::<CameraController>().rig =
+        CameraRig::fixed(FixedRig::Corner(corner)).with_zoom(zoom);
+}
+
+/// The last frame's sprite quads, in the order they draw.
+fn drawn_quads(harness: &Harness) -> Vec<SpriteInstance> {
+    harness
+        .draw()
+        .expect("a completed frame")
+        .sprites
+        .iter()
+        .flat_map(|batch| batch.instances.iter().copied())
+        .collect()
+}
+
+/// The vault's `orientation` sets the view from data: the game holds no
+/// orientation until the vault spawns, then it is isometric, and the
+/// vault's floor draws a 64 x 32 tile on each cell's diamond, its bottom
+/// centre on the cell's far corner as drawn, view (32 (col − row),
+/// 16 (col + row + 2)), diagonal by diagonal from the back.
+#[test]
+fn isometric_the_vaults_orientation_sets_the_view_from_data() {
+    let diamonds: Vec<[f32; 2]> = (0..19_u8)
+        .flat_map(|diagonal| {
+            (0..10_u8)
+                .filter(move |&col| col <= diagonal && diagonal - col < 10)
+                .map(move |col| {
+                    let (col, row) = (f32::from(col), f32::from(diagonal - col));
+                    [32.0 * (col - row), 16.0 * (col + row + 2.0)]
+                })
+        })
+        .collect();
+    assert_eq!(diamonds.len(), 100);
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        assert!(
+            !harness.world().has_resource::<Orientation>(),
+            "dt {dt}: an orthogonal game holds none"
+        );
+        harness
+            .world_mut()
+            .spawn_room("vault", Vec2::ZERO, &(InVault,))
+            .unwrap();
+        assert_eq!(
+            Orientation::of(harness.world()),
+            Orientation::Isometric,
+            "dt {dt}"
+        );
+        register_sprite(&mut harness, "vault_floor", 64, 32);
+        // The diamonds span view x -320 to 320 and y 0 to 320.
+        show_from(&mut harness, Vec2::new(-400.0, -40.0), 1.0);
+        harness.step(1);
+        let feet: Vec<[f32; 2]> = drawn_quads(&harness)
+            .iter()
+            .map(|quad| {
+                assert_eq!(quad.size, [64.0, 32.0], "dt {dt}");
+                [quad.position[0] + 32.0, quad.position[1] + 32.0]
+            })
+            .collect();
+        assert_eq!(feet, diamonds, "dt {dt}");
+    }
+}
+
+/// `DepthSort` sorts by how low a delver draws, the ground's x + y under
+/// the view, and not by its y: the delver at (240, 0), above the other on
+/// the ground's y, draws at view height 120, below the other's 90 at
+/// (100, 80), so it sorts and draws second.
+#[test]
+fn isometric_depth_sort_orders_two_delvers_by_ground_x_plus_y_not_y() {
+    use tungsten_core::Sprite;
+
+    for dt in DTS {
+        let mut harness = vault(dt);
+        register_sprite(&mut harness, "delver", 16, 32);
+        show_from(&mut harness, Vec2::new(-400.0, -40.0), 1.0);
+        let high = spawn(&mut harness, "delver", [240.0, 0.0]);
+        let low = spawn(&mut harness, "delver", [100.0, 80.0]);
+        harness.step(1);
+        let z = |entity: Entity| harness.world().get::<Sprite>(entity).unwrap().z_order;
+        assert_eq!((z(high), z(low)), (120, 90), "dt {dt}");
+        let drawn: Vec<[f32; 2]> = drawn_quads(&harness)
+            .iter()
+            .map(|quad| quad.position)
+            .collect();
+        assert_eq!(
+            drawn,
+            [[20.0, 90.0], [240.0, 120.0]],
+            "dt {dt}: (100, 80)'s first, at its view point"
+        );
+    }
+}
+
+/// `move_up` walks up the screen, along the ground's (−1, −1)/√2 under the
+/// view: the intent's movement, then half a second at the delver's 96 px/s,
+/// 48 px along it, its drawn point straight up.
+#[test]
+fn isometric_move_up_walks_along_the_ground_diagonal() {
+    use crate::kit::Intent;
+
+    let along = Vec2::new(-1.0, -1.0) / 2.0_f32.sqrt();
+    for dt in DTS {
+        let mut harness = vault(dt);
+        let delver = spawn(&mut harness, "delver", [200.0, 200.0]);
+        harness.step(1);
+        harness.press_action("move_up");
+        harness.step(1);
+        let movement = harness.world().get::<Intent>(delver).unwrap().movement();
+        assert!((movement - along).length() < 1e-6, "dt {dt}: {movement}");
+        let from = body_at(&harness, delver);
+        harness.step(frames_for(0.5, dt));
+        let walked = body_at(&harness, delver) - from;
+        assert!((walked - along * 48.0).length() < 1e-3, "dt {dt}: {walked}");
+        let shown = Orientation::Isometric.to_view(walked);
+        assert!(
+            shown.x.abs() < 1e-3 && shown.y < -33.0,
+            "dt {dt}: up the screen, {shown}"
+        );
+    }
+}
+
+/// The delver's facing snaps eight ways on the screen and turns to the
+/// angle it draws at: `move_right` faces the screen's right, the ground's
+/// (1, −1)/√2, turned 0; a point due east on the ground, which draws down
+/// and right at about 27°, snaps to the screen's south-east, the ground's
+/// (3, 1)/√10, turned π/4. The plain view would face (1, 0) both times,
+/// turned 0.
+#[test]
+fn isometric_facing_snaps_eight_ways_on_the_screen_and_turns_to_the_view_angle() {
+    use crate::kit::{Facing, face_toward};
+    use std::f32::consts::FRAC_PI_4;
+    use tungsten_core::Transform;
+
+    let faced = |harness: &Harness, delver: Entity| {
+        let world = harness.world();
+        (
+            world.get::<Facing>(delver).unwrap().direction(),
+            world.get::<Transform>(delver).unwrap().rotation,
+        )
+    };
+    for dt in DTS {
+        let mut harness = vault(dt);
+        let delver = spawn(&mut harness, "delver", [200.0, 200.0]);
+        harness.step(1);
+        harness.press_action("move_right");
+        harness.step(1);
+        let (direction, turned) = faced(&harness, delver);
+        assert!(
+            (direction - Vec2::new(1.0, -1.0).normalize()).length() < 1e-5,
+            "dt {dt}: {direction}"
+        );
+        assert!(turned.abs() < 1e-5, "dt {dt}: {turned}");
+        harness.release_action("move_right");
+        harness.step(1);
+        let east = body_at(&harness, delver) + Vec2::new(100.0, 0.0);
+        assert!(face_toward(harness.world_mut(), delver, east), "dt {dt}");
+        harness.step(1);
+        let (direction, turned) = faced(&harness, delver);
+        assert!(
+            (direction - Vec2::new(3.0, 1.0).normalize()).length() < 1e-5,
+            "dt {dt}: {direction}"
+        );
+        assert!((turned - FRAC_PI_4).abs() < 1e-5, "dt {dt}: {turned}");
+    }
+}
+
+/// The cursor reads the ground through the view: with the view's top-left
+/// at view (−100, 20) at zoom 2, a delver at ground (160, 96) draws at view
+/// (64, 128), on the screen at (328, 216), and the cursor there reads the
+/// delver's ground point, where the plain view would read (64, 128).
+#[test]
+fn isometric_the_cursor_reads_the_ground_through_the_view() {
+    use crate::kit::cursor_to_world;
+
+    for dt in DTS {
+        let mut harness = vault(dt);
+        show_from(&mut harness, Vec2::new(-100.0, 20.0), 2.0);
+        let delver = spawn(&mut harness, "delver", [160.0, 96.0]);
+        harness.step(1);
+        harness.set_cursor(328.0, 216.0);
+        harness.step(1);
+        let read = cursor_to_world(harness.world()).expect("a cursor and a camera");
+        assert!(
+            (read - Vec2::new(160.0, 96.0)).length() < 1e-4,
+            "dt {dt}: {read}"
+        );
+        assert_eq!(body_at(&harness, delver), Vec2::new(160.0, 96.0), "dt {dt}");
+    }
+}
+
+/// A bolt draws its `draw_height` above its ground point: at ground
+/// (128, 64), view (64, 96), its quad's top-left draws at (64, 72), 24 up
+/// the screen, while its `Transform` stays on the ground.
+#[test]
+fn isometric_a_bolt_draws_its_draw_height_above_its_ground_point() {
+    for dt in DTS {
+        let mut harness = vault(dt);
+        register_sprite(&mut harness, "bolt", 8, 8);
+        show_from(&mut harness, Vec2::new(-400.0, -40.0), 1.0);
+        let bolt = spawn(&mut harness, "bolt", [128.0, 64.0]);
+        harness.step(1);
+        let drawn: Vec<[f32; 2]> = drawn_quads(&harness)
+            .iter()
+            .map(|quad| quad.position)
+            .collect();
+        assert_eq!(drawn, [[64.0, 72.0]], "dt {dt}");
+        assert_eq!(drawn_at(&harness, bolt), Vec2::new(128.0, 64.0), "dt {dt}");
+    }
 }

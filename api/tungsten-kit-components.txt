@@ -141,10 +141,10 @@ component cues: The entity's reactions: for each event about it, actions run in 
   events: ShakeEvent, SquashEvent
   genres: platformer, top_down, rpg, shooter, arpg
   sample: {}
-component depth_sort: Sorts the entity's sprite by how low it stands: z_order = base + round(y + offset), so what stands lower draws in front.
-  field offset: f32 = 0.0 — world pixels from the drawn point down to the feet, such as the sprite's height
+component depth_sort: Sorts the entity's sprite by how low it stands: z_order = base + round(y + offset), y how far down the screen its point draws (under the isometric view, half its ground x + y), so what stands lower draws in front.
+  field offset: f32 = 0.0 — world pixels from the drawn point down to the feet, such as the sprite's height; view pixels under the isometric view
   field base: i64 (>= -2147483648, <= 2147483647) = 0 — added to the sort, lifting a layer over another
-  genres: top_down, rpg
+  genres: top_down, rpg, arpg, sim
   sample: {}
 component despawn_outside: Despawns the entity, with its children, once it leaves a world-space box, the camera's view or the world's bounds, or kills it there; exactly one of `region`, `view` and `world`.
   field region: [[min_x, min_y], [max_x, max_y]] — the closed box, in world pixels
@@ -170,7 +170,7 @@ component facing: The direction the entity faces, from its motion, intent or aim
   field min_speed: f32 (>= 0) = 1.0 — world pixels per second under which it keeps facing
   field flip: bool = false — writes the entity's sprite flip from the side it faces, for art drawn facing right
   field mirror: bool = false — with `turn`: art drawn facing right stays right side up, flipped and turned the other way while it faces left of the vertical
-  genres: platformer, top_down, rpg, shooter
+  genres: platformer, top_down, rpg, shooter, arpg
   sample: {}
 component flags: Named switches on the entity, which cues set or clear.
   field names: list of text — the value itself: the flags set at the start; names are dotted, undeclared

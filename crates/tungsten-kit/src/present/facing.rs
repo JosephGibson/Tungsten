@@ -11,8 +11,8 @@ use tungsten_core::{
 };
 
 use crate::foundation::describe::{
-    Bound, ComponentDescription, FieldDescription, FieldType, PLATFORMER, RPG, SHOOTER, TOP_DOWN,
-    describe, round_trip,
+    ARPG, Bound, ComponentDescription, FieldDescription, FieldType, PLATFORMER, RPG, SHOOTER,
+    TOP_DOWN, describe, round_trip,
 };
 use crate::foundation::inspect::{point, register_rows};
 use crate::foundation::phases::{Phase, ensure_phases};
@@ -542,6 +542,7 @@ impl Plugin for FacingPlugin {
             .genre(TOP_DOWN)
             .genre(RPG)
             .genre(SHOOTER)
+            .genre(ARPG)
             .sample("{}")
             .roundtrip(round_trip::<FacingDef>),
         );

@@ -1,0 +1,9 @@
+{
+  "sprite": { "asset_id": "lodger" },
+  "tag": "lodger",
+  "components": {
+    "top_down_mover": { "speed": 80 },
+    "depth_sort": {},
+    "view_focus": { "size": [48, 64], "fade": 0.35 }
+  }
+}
