@@ -27,6 +27,7 @@ mod r#gen;
 mod generate;
 mod gpu;
 mod horde;
+mod iso;
 mod items;
 mod knobs;
 mod loot;
@@ -88,6 +89,7 @@ const BENCHES: &[&Bench] = &[
     &sim::BENCH,
     &horde::BENCH,
     &loot::BENCH,
+    &iso::BENCH,
 ];
 
 fn main() -> anyhow::Result<()> {

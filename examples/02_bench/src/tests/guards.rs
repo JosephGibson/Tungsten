@@ -10,25 +10,26 @@ use std::path::PathBuf;
 use glam::Vec2;
 use tungsten::core::assets::TextureHandle;
 use tungsten::core::{
-    AnimationState, AssetRegistry, CameraState, Config, Entity, FilterMode, Light, ParallaxLayer,
-    ParticleEmitter, Position, Sprite, TilemapInstance, Transform, Visibility, World,
-    parallax_world_position,
+    AnimationState, AssetRegistry, CameraState, Config, Entity, FilterMode, Light, Orientation,
+    ParallaxLayer, ParticleEmitter, Position, Sprite, TilemapInstance, Transform, Visibility,
+    World, parallax_world_position,
 };
 use tungsten::testing::{CounterGuard, Harness, allocations};
-use tungsten::{FrameTimings, WindowSize};
+use tungsten::{FrameTimings, RenderCounts, WindowSize, view_box};
 
 use crate::areas::{self, Drive};
 use crate::blast::{self, BlastCounts};
 use crate::boot;
 use crate::bullets::{self, BulletsCounts};
 use crate::churn::Life;
-use crate::counters::BenchCounters;
+use crate::counters::{BenchCounters, FrameCounters};
 use crate::crowd::{self, CrowdBenchCounts, CrowdState};
 use crate::cutscene::{self, Replay};
 use crate::encounters::{self, EncountersCounts, EncountersState, Villager};
 use crate::r#gen::{self, TextureSink};
 use crate::generate::{self, GenerateCounts, GenerateState};
 use crate::horde::{HordeCounts, HordeTally};
+use crate::iso::{self, IsoCounts};
 use crate::items::{self, ItemsCounts};
 use crate::knobs::{self, BenchConfig};
 use crate::loot::{self, LootCounts};
@@ -122,6 +123,7 @@ fn harness(cfg: &BenchConfig) -> Harness {
         "crowd" => crowd::startup(harness.world_mut(), &mut textures, cfg),
         "encounters" => encounters::startup(harness.world_mut(), &mut textures, cfg),
         "sim" => sim::startup(harness.world_mut(), &mut textures, cfg),
+        "iso" => iso::startup(harness.world_mut(), &mut textures, cfg),
         other => panic!("no guard startup for bench {other}"),
     }
     harness
@@ -1992,4 +1994,111 @@ fn guards_loot() {
         "loot: the guard drew nothing"
     );
     reading.check(manifest_path("src/tests/guards/loot.json"));
+}
+
+/// `iso`'s drawable instances: each visible unturned sprite whose quad the
+/// default extract keeps under the World's view, drawn from its ground
+/// point's view point with its anchor on it and culled as drawn, plus the
+/// standing and ground tiles `iso::tiles_drawn` counts. A sprite without
+/// its asset counts, so a missing registration shows as a shortfall.
+fn iso_drawable(world: &World) -> u64 {
+    let assets = world.resource::<AssetRegistry>();
+    let view = view_box(world);
+    let orientation = Orientation::of(world);
+    let sprites = world
+        .query::<(&Transform, &Sprite, &Visibility)>()
+        .filter(|&(transform, sprite, visibility)| {
+            if !visibility.visible {
+                return false;
+            }
+            let Some(asset) = assets.sprite(sprite.asset_id) else {
+                return true;
+            };
+            let size = Vec2::new(asset.width as f32, asset.height as f32) * transform.scale;
+            let anchor = Vec2::from(asset.anchor.unwrap_or_default()) * transform.scale;
+            let top_left = orientation.to_view(transform.position) - anchor;
+            let far = top_left + size;
+            let (lo, hi) = (top_left.min(far), top_left.max(far));
+            view.is_none_or(|(min, max)| !(hi.cmplt(min) | lo.cmpgt(max)).any())
+        })
+        .count() as u64;
+    let tiles = iso::tiles_drawn(world);
+    sprites + u64::from(tiles.standing + tiles.ground)
+}
+
+/// `iso` at `default` (redo 8.12): the isometric view at scale, through the
+/// default extracts. Its actors, one map, the view and the counters before
+/// the frames; each window frame the actors kept, the same standing and
+/// ground tiles drawn, both above 0, the `bench:` line naming the counts
+/// the registry's guards read, and at most 4 sprite batches: the merge
+/// draws the actors with the standing diagonals among them in one batch
+/// over the ground's.
+#[test]
+fn guards_iso() {
+    let bench = knobs::select(BENCHES, Some("iso")).expect("a bench");
+    let cfg = knobs::resolve(bench, Some("default"), None, None).expect("a configuration");
+    assert_eq!(cfg.row(), "iso", "the configuration measures another row");
+    let mut harness = harness(&cfg);
+    let actors = knob(&cfg, "actors");
+    {
+        let world = harness.world();
+        assert_eq!(count::<iso::Walk>(world), actors, "actors");
+        assert_eq!(count::<TilemapInstance>(world), 1, "the map");
+        assert_eq!(Orientation::of(world), Orientation::Isometric, "the view");
+        assert!(
+            world.has_resource::<BenchCounters<IsoCounts>>(),
+            "the counters"
+        );
+    }
+    let mut first: Option<iso::TilesDrawn> = None;
+    let reading = measure_checking(
+        &mut harness,
+        cfg.bench.warmup,
+        iso_drawable,
+        |world, frame| {
+            assert_eq!(
+                count::<iso::Walk>(world),
+                actors,
+                "window frame {frame}: actors"
+            );
+            let tiles = iso::tiles_drawn(world);
+            assert!(
+                tiles.standing > 0 && tiles.ground > 0,
+                "window frame {frame}: {tiles:?}"
+            );
+            assert_eq!(
+                *first.get_or_insert(tiles),
+                tiles,
+                "window frame {frame}: the tiles drawn"
+            );
+            let batches = world.resource::<RenderCounts>().sprite_batches;
+            assert!(
+                batches <= 4,
+                "window frame {frame}: {batches} sprite batches"
+            );
+            let mut line = String::new();
+            IsoCounts.write(world, &mut line);
+            let expected = format!(
+                " actors={actors} standing={} ground={} batches={batches}",
+                tiles.standing, tiles.ground
+            );
+            assert_eq!(line, expected, "window frame {frame}: the counters");
+        },
+    );
+    let tiles = first.expect("a window frame");
+    println!(
+        "iso at default: {actors} actors, {} standing and {} ground tiles drawn, at most {} \
+         sprite batches and {} instances a frame",
+        tiles.standing, tiles.ground, reading.max_sprite_batches, reading.max_sprite_instances
+    );
+    assert!(
+        reading.max_sprite_batches <= 4,
+        "iso: {} sprite batches in a frame",
+        reading.max_sprite_batches
+    );
+    assert!(
+        reading.max_sprite_instances > 0,
+        "iso: the guard drew nothing"
+    );
+    reading.check(manifest_path("src/tests/guards/iso.json"));
 }

@@ -6,7 +6,7 @@ The rows `just perf` measures (`D-078` as redo 7.3 amends it), each owning one c
 just perf list                                   # every row, its kind and repeats
 just perf run ecs                                # one capture
 just perf sitting --quick                        # the working tree against the last tag, CPU rows, informational
-cargo run -p example-02-bench                    # physics at `default`, interactive; Tab cycles the twenty-nine benchmarks
+cargo run -p example-02-bench                    # physics at `default`, interactive; Tab cycles the thirty benchmarks
 TUNGSTEN_BENCH=gpu TUNGSTEN_BENCH_PRESET=min cargo run -p example-02-bench
 ```
 
@@ -14,7 +14,7 @@ TUNGSTEN_BENCH=gpu TUNGSTEN_BENCH_PRESET=min cargo run -p example-02-bench
 
 ## Harness
 
-- **Two kinds of row.** The twenty-nine benchmarks of `examples/02_bench/` (package `example-02-bench`) run one per launch, selected by `TUNGSTEN_BENCH` and `TUNGSTEN_BENCH_PRESET` and captured under `TUNGSTEN_SMOKE_FRAMES`, which pins dt to 1/60 s. The game rows run a game's own build in script mode (`D-225`) on an inline script the registry holds: setup steps, then the warm-up and the window, ending on the row's asserts; script mode pins dt too.
+- **Two kinds of row.** The thirty benchmarks of `examples/02_bench/` (package `example-02-bench`) run one per launch, selected by `TUNGSTEN_BENCH` and `TUNGSTEN_BENCH_PRESET` and captured under `TUNGSTEN_SMOKE_FRAMES`, which pins dt to 1/60 s. The game rows run a game's own build in script mode (`D-225`) on an inline script the registry holds: setup steps, then the warm-up and the window, ending on the row's asserts; script mode pins dt too.
 - **The bench binary.** `main.rs` resolves the configuration (`knobs.rs`: preset, then scale, then overrides, then validation) and builds the app through `bench_app`, which the counter guards build alike. `TUNGSTEN_BENCH_DESCRIBE=1` prints every benchmark's knobs and presets as JSON and `=config` the resolved configuration, before a window opens. `TUNGSTEN_OVERLAYS_ON=physics,systems,inspector` enables overlays. In an interactive run Tab relaunches the binary on the next benchmark, keeping the preset when it has it.
 - **Determinism.** Every random choice comes from `Pcg32::seeded(seed)` and dt is pinned, so one build replays one workload. No rendered text depends on wall-clock time. A capture's runs share a digest over the window's `physics:` and `bench:` lines.
 - **Assets.** `gen.rs` generates every bench texture under `bench_` IDs through a `TextureSink`: the renderer uploads them, and the counter guards' headless sink hands out the harness's handles and uploads nothing, so both register the same sprites, pages and batch keys. The bench's only asset files are `examples/02_bench/assets/manifest.json` and the `bench_heavy` shader and material it lists, which `gpu` loads after the root manifest; `boot` writes its own, seeded, under `target/bench-boot/`.
@@ -609,6 +609,24 @@ Owns a boss's drop (redo 8.7's second plan, the design's §13 `arpg.boss_drop`),
 - **Owned:** `system.loot_roll` p50, p95 and p99, `system.monster_rarity_apply` p50 and p95 and `stage.update` p50/p95; read functional only (`D-226`): the design gives no price, and 9.1 sets its budget.
 - **Guards:** `bench.rolls constant`, `bench.monsters constant` and `bench.refused <= 0`; the affixes are counted, not guarded, since a frame of few drops may draw none.
 
+## `iso`
+
+Owns the isometric view at scale (redo 8.12), drawn through the engine's default extracts: the tile extract placing each cell's tile on its diamond, a standing layer's diagonals sorted among depth-sorted sprites, the merge of the batches that draw alike, and the kit's `depth_sort`. Warm-up 60 frames. Module: `iso.rs`.
+
+- **Map.** `Orientation::Isometric` inserted and one seeded map built in code at startup, `cells` × `cells` cells of 32 ground units at the origin: a ground layer of four generated 64 × 32 floors on every cell and a standing layer (`z` 0) of two generated 64 × 96 blocks on the `standing` share of the cells (4,094 at `default`). The camera is fixed on the view point of the map's centre.
+- **Actors.** `actors` generated 48 × 64 sprites in four hues, anchored at their feet and sorted by the kit's `DepthSort` (base 0), each on a seeded point walking a seeded heading at 40 to 80 units a second, turned back 16 units inside the map's edges. Floors, blocks and actors share one generated page, unlit, so the frame draws in two sprite batches: the ground's, then the actors with the standing diagonals among them.
+
+| Knob | Default | Range | Scales | Notes |
+| --- | --- | --- | --- | --- |
+| `cells` | 128 | 8–512 | | The map's side in cells of 32 ground units |
+| `actors` | 1,000 | 1–50,000 | yes | Depth-sorted actors walking straight lines that bounce inside the map |
+| `standing` | 0.25 | 0–1 | | Share of cells whose standing layer holds a block |
+
+- **Presets:** `min` (24 cells, 50 actors) and `default`.
+- **Counters:** `bench:` `actors`, `standing` and `ground` (the standing and ground tiles drawn, by the tile extract's test over the view) and `batches` (the frame's sprite batches, `RenderCounts`), read from the frame's final state.
+- **Owned:** `stage.extract` p50/p95, `stage.render_encode` p50/p95 and `system.depth_sort` p50/p95; its first capture is functional only (`D-226`).
+- **Guards:** `bench.actors constant`, `bench.standing constant` and `bench.ground constant` (the fixed camera draws the same tiles each frame) and `bench.batches <= 4` (the merge at scale; 2 a frame at `default`).
+
 ## `e01-pit`
 
 Example 01's heaviest frame: the full ball pit under the rope bridge with six enemies awake about the player (`features/run/pit.rs`). The script: `start_run` at frame 2, `fill_pit` to 12,000 balls at 30, `wake_foes` at 630, then 180 warm-up frames (warm-up 810 in all) and 300 measured; it ends asserting the `pit` probe (`balls` = 12,000, `foes_alive` = 6, `foes_awake` ≥ 5). 1920×1080, CPU, five repeats.
@@ -762,6 +780,7 @@ Ordinary tests that pin what a frame does, so a change that adds work fails `jus
 | `sim-save` | `guards_sim_save` | `sim` at `min`, `mode=save`, warm-up 3 | as `sim` before the frames; each window frame the characters kept and the save above 0 bytes; view instances |
 | `horde` | `guards_horde` | `horde` at `min` | the monsters, their links and the counters; each window frame the monsters kept, the last second's sheets 48 to 60, at least 29 lines a sheet, no turn refused and 39 to 41 statuses; by the window's end every monster's 24 passive lines and one chilled; view instances |
 | `loot` | `guards_loot` | `loot` at `min` | the counters; each window frame the 4 drops rolled with none refused and the one monster spawned and rolled at its first step; by the window's end an affix drawn; view instances |
+| `iso` | `guards_iso` | `iso` at `default` | the actors, one map, the isometric view and the counters; each window frame the actors kept, the same standing and ground tiles drawn (some of each), the `bench:` line's counts and at most 4 sprite batches; instances = actors in view, each from its view point less its anchor, plus the standing and ground tiles drawn |
 | `pit` | `example-01-platformer` `guards::the_full_pit_holds_its_counts` | `start_run`, 2,000 balls, 120 settle frames, `wake_foes`, a 60-frame window | the `pit` counts (headless 01 loads no sprite assets, so its batches read 0) |
 | `play` | `example-01-platformer` `guards::the_tour_holds_its_counts` | `e01-play`'s script read from the registry and composed as the runner composes it, run from the title with the user folder off, so an entry's autosave builds its save and writes no file; its 1,200 window frames counted by `measure_script` | the script's report passes (headless 01 loads no sprite assets, so its batches read 0) |
 | `idle-screen` | `tungsten` `screens::tests::an_idle_screen_lays_out_no_root` | a `Menu` screen pushed and past its entrance, then 60 frames without input | `UiHarness::layout_totals` unchanged over the 60, with no pin file: the zero is the assertion; a focus move then lays out no root and one label's new text exactly one, so the guard sees work (redo 7.17) |
