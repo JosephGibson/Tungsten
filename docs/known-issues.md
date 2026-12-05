@@ -151,6 +151,14 @@ Carried from the review, as of `0.27.0`.
 
 Carried findings from the dated passes listed above; later entries name their milestone or investigation. Those dates describe recorded evidence, not a fresh verification of every entry.
 
+- isometric-view's follow-ups (0.122, `D-333`):
+  - **The level editor's orientation.** The editor's close restores the `PostStack` and `AmbientLight` a room's spawn set, not its `Orientation`, so closing the editor after it staged an isometric room leaves the World isometric (`tungsten/level_editor.rs`, its `look`).
+  - **The level editor's overlay.** The editor's overlay culls its ground marks against the view's box, while the debug drain now draws them through the view, so under the isometric view its cull can drop marks on screen (`tungsten/level_editor/overlay.rs`). With the one above, for 8.3, which takes the editor's isometric picking.
+  - **Ground points handed to `cut_to`.** Under the isometric view `cut_to` and a scripted rig's centre read view points, and two callers still hand them ground points: `tungsten/areas.rs`'s `land` (`camera.cut_to(at)`) and the kit's cutscene skip and camera steps (`kit/story/cutscene.rs`, `winner_view` and `camera_step`), so an area's landing or a cutscene's camera in an isometric room centres off its point.
+  - **A sheet in an isometric World.** A `sheet` step lays its items and captions out on the ground (`tungsten/script.rs`, `lay_out`), so the view draws them off their cells: `tungsten render --sheet` under the `crypt` sketch puts each caption beside or across its item.
+  - **Facing's snap at a boundary.** `Facing`'s eight-way snap has no margin between headings (`kit/present/facing.rs`), so motion along a boundary flips between two clips every frame or few: `crypt_circle`'s first leg, 22.5° off the headings, shows `walk_e` and `walk_se` in turn for about 25 frames, in either view.
+  - **The `view` overlay's standing tiles.** The overlay marks a standing tile's foot and z on every Render layer with a `z`, without the tile extract's `names` filter or its raised base's condition, so under a custom base or a named-layer extract it labels tiles the extract does not sort among the sprites (`tungsten/view_overlay.rs`).
+
 - sim-living-world's follow-ups (0.122, `D-330`):
   - **A plain `using` status's hours.** A holder's `using` status outside the sim has no hours bound: one whose run is lost without a load (its `mind` removed mid-use) keeps it, since `EffectRequest` carries no duration.
   - **A haul's drop onto a stack.** A haul dropping onto a ground stack of its item keeps that stack's `made`, so an older cargo merged onto a younger stack reads younger: `GroundItem::add` takes a count alone.
