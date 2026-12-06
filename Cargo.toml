@@ -51,6 +51,9 @@ serde_json = "1"
 image = { version = "0.25", default-features = false, features = ["png"] }
 pollster = "1.0"
 symphonia = { version = "0.6", default-features = false, features = ["ogg", "vorbis", "wav", "pcm", "mp3", "aac"] }
+# zlib for Aseprite cels (D-015 rule 2, D-336): RFC 1950 and 1951, the version
+# png already brings, so the lock gains an edge and no package.
+miniz_oxide = "0.8"
 
 # Math primitives (D-015 rule 3)
 glam = "0.33.10"

@@ -1,4 +1,5 @@
 pub mod animation;
+pub mod aseprite;
 pub mod atlas;
 pub mod audio;
 pub mod data;

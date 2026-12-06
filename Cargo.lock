@@ -3083,6 +3083,7 @@ dependencies = [
  "criterion",
  "glam",
  "log",
+ "miniz_oxide 0.8.9",
  "serde",
  "serde_json",
  "serde_path_to_error",

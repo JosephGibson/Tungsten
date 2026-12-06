@@ -126,6 +126,144 @@ impl core::marker::Unpin for tungsten_core::assets::animation::AnimationState
 impl core::marker::UnsafeUnpin for tungsten_core::assets::animation::AnimationState
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::assets::animation::AnimationState
 impl core::panic::unwind_safe::UnwindSafe for tungsten_core::assets::animation::AnimationState
+pub mod tungsten_core::assets::aseprite
+#[non_exhaustive] pub enum tungsten_core::assets::aseprite::AsepriteDirection
+pub tungsten_core::assets::aseprite::AsepriteDirection::Forward
+pub tungsten_core::assets::aseprite::AsepriteDirection::PingPong
+pub tungsten_core::assets::aseprite::AsepriteDirection::PingPongReverse
+pub tungsten_core::assets::aseprite::AsepriteDirection::Reverse
+impl core::clone::Clone for tungsten_core::assets::aseprite::AsepriteDirection
+pub fn tungsten_core::assets::aseprite::AsepriteDirection::clone(&self) -> tungsten_core::assets::aseprite::AsepriteDirection
+impl core::cmp::Eq for tungsten_core::assets::aseprite::AsepriteDirection
+impl core::cmp::PartialEq for tungsten_core::assets::aseprite::AsepriteDirection
+pub fn tungsten_core::assets::aseprite::AsepriteDirection::eq(&self, &tungsten_core::assets::aseprite::AsepriteDirection) -> bool
+impl core::fmt::Debug for tungsten_core::assets::aseprite::AsepriteDirection
+pub fn tungsten_core::assets::aseprite::AsepriteDirection::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::hash::Hash for tungsten_core::assets::aseprite::AsepriteDirection
+pub fn tungsten_core::assets::aseprite::AsepriteDirection::hash<__H: core::hash::Hasher>(&self, &mut __H)
+impl core::marker::Copy for tungsten_core::assets::aseprite::AsepriteDirection
+impl core::marker::StructuralPartialEq for tungsten_core::assets::aseprite::AsepriteDirection
+impl core::marker::Freeze for tungsten_core::assets::aseprite::AsepriteDirection
+impl core::marker::Send for tungsten_core::assets::aseprite::AsepriteDirection
+impl core::marker::Sync for tungsten_core::assets::aseprite::AsepriteDirection
+impl core::marker::Unpin for tungsten_core::assets::aseprite::AsepriteDirection
+impl core::marker::UnsafeUnpin for tungsten_core::assets::aseprite::AsepriteDirection
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::assets::aseprite::AsepriteDirection
+impl core::panic::unwind_safe::UnwindSafe for tungsten_core::assets::aseprite::AsepriteDirection
+#[non_exhaustive] pub enum tungsten_core::assets::aseprite::AsepriteError
+pub tungsten_core::assets::aseprite::AsepriteError::Malformed
+pub tungsten_core::assets::aseprite::AsepriteError::Malformed::place: alloc::string::String
+pub tungsten_core::assets::aseprite::AsepriteError::Malformed::why: alloc::string::String
+pub tungsten_core::assets::aseprite::AsepriteError::Refused
+pub tungsten_core::assets::aseprite::AsepriteError::Refused::place: alloc::string::String
+pub tungsten_core::assets::aseprite::AsepriteError::Refused::why: alloc::string::String
+pub tungsten_core::assets::aseprite::AsepriteError::Truncated
+pub tungsten_core::assets::aseprite::AsepriteError::Truncated::place: alloc::string::String
+impl core::clone::Clone for tungsten_core::assets::aseprite::AsepriteError
+pub fn tungsten_core::assets::aseprite::AsepriteError::clone(&self) -> tungsten_core::assets::aseprite::AsepriteError
+impl core::cmp::Eq for tungsten_core::assets::aseprite::AsepriteError
+impl core::cmp::PartialEq for tungsten_core::assets::aseprite::AsepriteError
+pub fn tungsten_core::assets::aseprite::AsepriteError::eq(&self, &tungsten_core::assets::aseprite::AsepriteError) -> bool
+impl core::error::Error for tungsten_core::assets::aseprite::AsepriteError
+impl core::fmt::Debug for tungsten_core::assets::aseprite::AsepriteError
+pub fn tungsten_core::assets::aseprite::AsepriteError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for tungsten_core::assets::aseprite::AsepriteError
+pub fn tungsten_core::assets::aseprite::AsepriteError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tungsten_core::assets::aseprite::AsepriteError
+impl core::marker::Freeze for tungsten_core::assets::aseprite::AsepriteError
+impl core::marker::Send for tungsten_core::assets::aseprite::AsepriteError
+impl core::marker::Sync for tungsten_core::assets::aseprite::AsepriteError
+impl core::marker::Unpin for tungsten_core::assets::aseprite::AsepriteError
+impl core::marker::UnsafeUnpin for tungsten_core::assets::aseprite::AsepriteError
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::assets::aseprite::AsepriteError
+impl core::panic::unwind_safe::UnwindSafe for tungsten_core::assets::aseprite::AsepriteError
+pub struct tungsten_core::assets::aseprite::AsepriteFile<'a>
+impl tungsten_core::assets::aseprite::AsepriteFile<'_>
+pub fn tungsten_core::assets::aseprite::AsepriteFile<'_>::compose(&self, usize) -> core::result::Result<alloc::vec::Vec<u8>, tungsten_core::assets::aseprite::AsepriteError>
+pub fn tungsten_core::assets::aseprite::AsepriteFile<'_>::durations(&self) -> &[u32]
+pub fn tungsten_core::assets::aseprite::AsepriteFile<'_>::frame_count(&self) -> usize
+pub fn tungsten_core::assets::aseprite::AsepriteFile<'_>::height(&self) -> u32
+pub fn tungsten_core::assets::aseprite::AsepriteFile<'_>::slices(&self) -> &[tungsten_core::assets::aseprite::AsepriteSlice]
+pub fn tungsten_core::assets::aseprite::AsepriteFile<'_>::tags(&self) -> &[tungsten_core::assets::aseprite::AsepriteTag]
+pub fn tungsten_core::assets::aseprite::AsepriteFile<'_>::width(&self) -> u32
+impl<'a> core::clone::Clone for tungsten_core::assets::aseprite::AsepriteFile<'a>
+pub fn tungsten_core::assets::aseprite::AsepriteFile<'a>::clone(&self) -> tungsten_core::assets::aseprite::AsepriteFile<'a>
+impl<'a> core::fmt::Debug for tungsten_core::assets::aseprite::AsepriteFile<'a>
+pub fn tungsten_core::assets::aseprite::AsepriteFile<'a>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<'a> core::marker::Freeze for tungsten_core::assets::aseprite::AsepriteFile<'a>
+impl<'a> core::marker::Send for tungsten_core::assets::aseprite::AsepriteFile<'a>
+impl<'a> core::marker::Sync for tungsten_core::assets::aseprite::AsepriteFile<'a>
+impl<'a> core::marker::Unpin for tungsten_core::assets::aseprite::AsepriteFile<'a>
+impl<'a> core::marker::UnsafeUnpin for tungsten_core::assets::aseprite::AsepriteFile<'a>
+impl<'a> core::panic::unwind_safe::RefUnwindSafe for tungsten_core::assets::aseprite::AsepriteFile<'a>
+impl<'a> core::panic::unwind_safe::UnwindSafe for tungsten_core::assets::aseprite::AsepriteFile<'a>
+#[non_exhaustive] pub struct tungsten_core::assets::aseprite::AsepriteSlice
+pub tungsten_core::assets::aseprite::AsepriteSlice::keys: alloc::vec::Vec<tungsten_core::assets::aseprite::AsepriteSliceKey>
+pub tungsten_core::assets::aseprite::AsepriteSlice::name: alloc::string::String
+impl tungsten_core::assets::aseprite::AsepriteSlice
+pub fn tungsten_core::assets::aseprite::AsepriteSlice::at(&self, u32) -> core::option::Option<&tungsten_core::assets::aseprite::AsepriteSliceKey>
+impl core::clone::Clone for tungsten_core::assets::aseprite::AsepriteSlice
+pub fn tungsten_core::assets::aseprite::AsepriteSlice::clone(&self) -> tungsten_core::assets::aseprite::AsepriteSlice
+impl core::cmp::Eq for tungsten_core::assets::aseprite::AsepriteSlice
+impl core::cmp::PartialEq for tungsten_core::assets::aseprite::AsepriteSlice
+pub fn tungsten_core::assets::aseprite::AsepriteSlice::eq(&self, &tungsten_core::assets::aseprite::AsepriteSlice) -> bool
+impl core::fmt::Debug for tungsten_core::assets::aseprite::AsepriteSlice
+pub fn tungsten_core::assets::aseprite::AsepriteSlice::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tungsten_core::assets::aseprite::AsepriteSlice
+impl core::marker::Freeze for tungsten_core::assets::aseprite::AsepriteSlice
+impl core::marker::Send for tungsten_core::assets::aseprite::AsepriteSlice
+impl core::marker::Sync for tungsten_core::assets::aseprite::AsepriteSlice
+impl core::marker::Unpin for tungsten_core::assets::aseprite::AsepriteSlice
+impl core::marker::UnsafeUnpin for tungsten_core::assets::aseprite::AsepriteSlice
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::assets::aseprite::AsepriteSlice
+impl core::panic::unwind_safe::UnwindSafe for tungsten_core::assets::aseprite::AsepriteSlice
+#[non_exhaustive] pub struct tungsten_core::assets::aseprite::AsepriteSliceKey
+pub tungsten_core::assets::aseprite::AsepriteSliceKey::frame: u32
+pub tungsten_core::assets::aseprite::AsepriteSliceKey::height: u32
+pub tungsten_core::assets::aseprite::AsepriteSliceKey::pivot: core::option::Option<[i32; 2]>
+pub tungsten_core::assets::aseprite::AsepriteSliceKey::width: u32
+pub tungsten_core::assets::aseprite::AsepriteSliceKey::x: i32
+pub tungsten_core::assets::aseprite::AsepriteSliceKey::y: i32
+impl core::clone::Clone for tungsten_core::assets::aseprite::AsepriteSliceKey
+pub fn tungsten_core::assets::aseprite::AsepriteSliceKey::clone(&self) -> tungsten_core::assets::aseprite::AsepriteSliceKey
+impl core::cmp::Eq for tungsten_core::assets::aseprite::AsepriteSliceKey
+impl core::cmp::PartialEq for tungsten_core::assets::aseprite::AsepriteSliceKey
+pub fn tungsten_core::assets::aseprite::AsepriteSliceKey::eq(&self, &tungsten_core::assets::aseprite::AsepriteSliceKey) -> bool
+impl core::fmt::Debug for tungsten_core::assets::aseprite::AsepriteSliceKey
+pub fn tungsten_core::assets::aseprite::AsepriteSliceKey::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for tungsten_core::assets::aseprite::AsepriteSliceKey
+impl core::marker::StructuralPartialEq for tungsten_core::assets::aseprite::AsepriteSliceKey
+impl core::marker::Freeze for tungsten_core::assets::aseprite::AsepriteSliceKey
+impl core::marker::Send for tungsten_core::assets::aseprite::AsepriteSliceKey
+impl core::marker::Sync for tungsten_core::assets::aseprite::AsepriteSliceKey
+impl core::marker::Unpin for tungsten_core::assets::aseprite::AsepriteSliceKey
+impl core::marker::UnsafeUnpin for tungsten_core::assets::aseprite::AsepriteSliceKey
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::assets::aseprite::AsepriteSliceKey
+impl core::panic::unwind_safe::UnwindSafe for tungsten_core::assets::aseprite::AsepriteSliceKey
+#[non_exhaustive] pub struct tungsten_core::assets::aseprite::AsepriteTag
+pub tungsten_core::assets::aseprite::AsepriteTag::direction: tungsten_core::assets::aseprite::AsepriteDirection
+pub tungsten_core::assets::aseprite::AsepriteTag::from: u16
+pub tungsten_core::assets::aseprite::AsepriteTag::name: alloc::string::String
+pub tungsten_core::assets::aseprite::AsepriteTag::repeat: u16
+pub tungsten_core::assets::aseprite::AsepriteTag::to: u16
+impl core::clone::Clone for tungsten_core::assets::aseprite::AsepriteTag
+pub fn tungsten_core::assets::aseprite::AsepriteTag::clone(&self) -> tungsten_core::assets::aseprite::AsepriteTag
+impl core::cmp::Eq for tungsten_core::assets::aseprite::AsepriteTag
+impl core::cmp::PartialEq for tungsten_core::assets::aseprite::AsepriteTag
+pub fn tungsten_core::assets::aseprite::AsepriteTag::eq(&self, &tungsten_core::assets::aseprite::AsepriteTag) -> bool
+impl core::fmt::Debug for tungsten_core::assets::aseprite::AsepriteTag
+pub fn tungsten_core::assets::aseprite::AsepriteTag::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tungsten_core::assets::aseprite::AsepriteTag
+impl core::marker::Freeze for tungsten_core::assets::aseprite::AsepriteTag
+impl core::marker::Send for tungsten_core::assets::aseprite::AsepriteTag
+impl core::marker::Sync for tungsten_core::assets::aseprite::AsepriteTag
+impl core::marker::Unpin for tungsten_core::assets::aseprite::AsepriteTag
+impl core::marker::UnsafeUnpin for tungsten_core::assets::aseprite::AsepriteTag
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::assets::aseprite::AsepriteTag
+impl core::panic::unwind_safe::UnwindSafe for tungsten_core::assets::aseprite::AsepriteTag
+pub const tungsten_core::assets::aseprite::MAX_PIXELS: u64
+pub const tungsten_core::assets::aseprite::MAX_SIDE: u32
+pub fn tungsten_core::assets::aseprite::parse(&[u8]) -> core::result::Result<tungsten_core::assets::aseprite::AsepriteFile<'_>, tungsten_core::assets::aseprite::AsepriteError>
 pub mod tungsten_core::assets::atlas
 pub struct tungsten_core::assets::atlas::AtlasPage
 pub tungsten_core::assets::atlas::AtlasPage::height: u32
