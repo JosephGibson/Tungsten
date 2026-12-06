@@ -4778,3 +4778,107 @@ fn two_floors_a_cues_spawn_and_its_rolled_item_take_its_subjects_floor() {
         assert_eq!(floors, [(false, on), (true, on)], "table {table}");
     }
 }
+
+// Redo 8.13: the climb action.
+
+#[test]
+fn stairway_the_climb_action_takes_the_subjects_link() {
+    use crate::foundation::trace::KitTrace;
+    use crate::{Health, damage};
+    use tungsten_core::assets::room::Room;
+    use tungsten_core::{PhysicsLayers, floor_of};
+    // A hurt keeper takes the inn's stairs at once, its cue's `climb`; a
+    // hurt post at a hearth with no `to` skips it, traced. The data form
+    // names the place, checked against the rooms; a world cue refuses it.
+    #[derive(Clone, Copy)]
+    struct InRoom;
+    let (mut world, mut schedule) = running::rig();
+    world.insert_resource(PhysicsLayers::new([
+        ("world".to_owned(), 0),
+        ("world_1".to_owned(), 1),
+    ]));
+    world.insert_resource(RoomRegistry::new());
+    let inn = Room::from_json(
+        &json!({
+            "version": 1, "cell": [16, 16], "size": [8, 6],
+            "floors": { "base": ["world"], "levels": [{ "floor": 1, "layers": ["world_1"] }] },
+            "places": [
+                { "id": "stairs", "point": [2, 2], "to": "inn.landing" },
+                { "id": "landing", "point": [5, 3], "floor": 1, "to": "inn.stairs" },
+                { "id": "hearth", "point": [1, 4] }
+            ]
+        })
+        .to_string(),
+    )
+    .unwrap();
+    world.insert_room("inn", inn).unwrap();
+    world.spawn_room("inn", Vec2::ZERO, &(InRoom,)).unwrap();
+    let mut commands = world.remove_resource::<CommandBuffer>().unwrap();
+    world.flush_reusing(&mut commands);
+    world.insert_resource(commands);
+    let keeper = world.spawn_with((
+        Health::new(5.0),
+        Position(Vec2::new(30.0, 30.0)),
+        Cues::new().on("damaged", [CueAction::climb("inn.stairs")]),
+    ));
+    let post = world.spawn_with((
+        Health::new(5.0),
+        Position(Vec2::new(10.0, 60.0)),
+        Cues::new().on("damaged", [CueAction::climb("inn.hearth")]),
+    ));
+    damage(&mut world, keeper, 1.0);
+    damage(&mut world, post, 1.0);
+    running::step(&mut world, &mut schedule);
+    assert_eq!(
+        world.get::<Position>(keeper).unwrap().0,
+        Vec2::new(80.0, 48.0)
+    );
+    assert_eq!(floor_of(&world, keeper), 1);
+    assert_eq!(
+        world.get::<Position>(post).unwrap().0,
+        Vec2::new(10.0, 60.0)
+    );
+    assert!(
+        world.resource::<KitTrace>().iter().any(|entry| {
+            entry.entity == post
+                && matches!(
+                    entry.kind,
+                    TraceKind::Skipped {
+                        action: "climb",
+                        why: NO_LINK,
+                        ..
+                    }
+                )
+        }),
+        "a place with no link skips it, traced"
+    );
+    let action: CueAction = serde_json::from_value(json!({ "climb": "inn.stairs" })).unwrap();
+    assert_eq!(action, CueAction::climb("inn.stairs"));
+    assert_eq!(action.name(), "climb");
+    assert_eq!(
+        serde_json::to_value(&action).unwrap(),
+        json!({ "climb": "inn.stairs" })
+    );
+    check(&world, &json!({ "damaged": [{ "climb": "inn.stairs" }] })).unwrap();
+    let error = check(&world, &json!({ "damaged": [{ "climb": "inn.cellar" }] })).unwrap_err();
+    assert!(
+        error.contains("climb") && error.contains("inn.cellar"),
+        "{error}"
+    );
+    let error = check(&world, &json!({ "damaged": [{ "climb": "inn" }] })).unwrap_err();
+    assert!(error.contains("<room>.<place>"), "{error}");
+    let error = serde_json::from_value::<CueAction>(json!({ "climb": "inn" })).unwrap_err();
+    assert!(error.to_string().contains("<room>.<place>"), "{error}");
+    let cue: WorldCueActions = serde_json::from_value(json!([{ "climb": "inn.stairs" }])).unwrap();
+    assert!(
+        check_world_cue(&cue, &world).is_err(),
+        "never in a world cue"
+    );
+}
+
+#[test]
+fn stairway_the_climb_action_keeps_the_actions_size() {
+    // A place's `String`, `Shop`'s size: no cue list grows a byte.
+    assert_eq!(std::mem::size_of::<ActionKind>(), 56);
+    assert_eq!(std::mem::size_of::<CueAction>(), 56);
+}

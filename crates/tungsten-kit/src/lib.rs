@@ -81,7 +81,8 @@
 //!   the action map read into what each entity means to do, which the
 //!   movers take. [`StateMachine`] and [`StateMachinePlugin`]: a per-entity
 //!   state with enter, exit and update hooks. [`cursor_to_world`]: the
-//!   world point under the cursor. [`Aim`] and [`AimPlugin`]: the direction
+//!   world point under the cursor, and [`cursor_floor`] the floor it
+//!   points on. [`Aim`] and [`AimPlugin`]: the direction
 //!   an entity aims in, from its intent, the cursor, its movement or a
 //!   target. [`Ability`], [`Abilities`], [`use_ability`], [`AbilityUsed`]
 //!   and [`AbilitiesPlugin`]: what an entity can do on a trigger (an
@@ -127,7 +128,9 @@
 //!   searching again as its goal moves or the walls change, arriving once a
 //!   goal with the cue event `arrived`. [`Door`]: a static body that stands
 //!   open while a condition holds, meeting nothing, and shut, blocking the
-//!   grid cells it covers, otherwise. [`Walker`], [`Ahead`] and
+//!   grid cells it covers, otherwise. [`take_link`] and [`LinkError`]: a
+//!   stair or ladder, a room's place whose `to` names another of its places
+//!   on another floor, crossed at once or after its climb. [`Walker`], [`Ahead`] and
 //!   [`WalkerPlugin`]: a `platformer_controller` walked by what its casts
 //!   find ahead, hopping a body or a wall, walking off a drop, leaping a
 //!   gap its reach spans and turning or stopping at its ends.
@@ -144,8 +147,9 @@
 //!   cover, smoke and the dark, hearing of noises within reach, a memory
 //!   that ages and forgets, and sharing within reach, a sighting pushing
 //!   the cue event `spotted` and a noise heard `heard`; a navigator's
-//!   `remembered` goal walks to its freshest record. [`make_noise`] and
-//!   [`Noises`]: a noise at a point, the cue action `noise`'s too.
+//!   `remembered` goal walks to its freshest record. [`make_noise`],
+//!   [`make_noise_on`] and [`Noises`]: a noise at a point, on a floor, the
+//!   cue action `noise`'s too.
 //!   [`SmartObject`], [`Advert`], [`Reservations`], [`Reservation`],
 //!   [`reserve`], [`release_place`], [`reserved`], [`reservation_of`] and
 //!   [`SmartObjectsPlugin`]: what an object offers, as adverts that name
@@ -405,8 +409,8 @@
 //!   camera follows. [`CameraRigPlugin`] and [`CameraRigId`]: a camera rig
 //!   in data, `camera_rig`; [`CameraZone`], a zone that raises its rig while
 //!   something is inside, `camera_zone`. [`SoundOnEvent`]: a manifest sound played once per
-//!   event. [`LabelStyle`] and [`float_label`]: how a cue's `label`, or a
-//!   game's own code, floats an amount. [`burst`], [`ParticleBurst`],
+//!   event. [`LabelStyle`], [`float_label`] and [`float_label_on`]: how a
+//!   cue's `label`, or a game's own code, floats an amount, on a floor. [`burst`], [`ParticleBurst`],
 //!   [`BurstBudget`] and [`BurstPlugin`]: a one-off particle burst under a
 //!   budget, a cue's `burst` or a game's own.
 //! - **Transform.** [`spawn_child`], [`Parent`], [`Children`],
@@ -471,7 +475,7 @@ pub use ai::influence::{INFLUENCE, Influence, InfluencePlugin, influence_at};
 pub use ai::meetings::{Meet, Meeting, meeting_of};
 pub use ai::mind::{Mind, MindBudget, MindCounts, MindPlugin, THINK, rethink};
 pub use ai::neighbours::{NEIGHBOURS, Neighbours, neighbours_within};
-pub use ai::noise::{Noises, make_noise};
+pub use ai::noise::{Noises, make_noise, make_noise_on};
 pub use ai::pattern::{
     CrowdCounts, Pattern, PatternPlugin, STEER, SteerDirection, SteerRecord, explain_steer,
 };
@@ -537,7 +541,7 @@ pub use intent::ability::{
 };
 pub use intent::action_input::{ACTION_INPUT, ActionInput, ActionInputPlugin, Intent};
 pub use intent::aim::{AIM, Aim, AimPlugin};
-pub use intent::cursor::cursor_to_world;
+pub use intent::cursor::{cursor_floor, cursor_to_world};
 pub use intent::sheet::{Delivery, Skill, SkillLine};
 pub use intent::state_machine::{StateMachine, StateMachinePlugin};
 pub use intent::volley::Volley;
@@ -585,7 +589,7 @@ pub use motion::steering::{STEERING, Steering, SteeringPlugin};
 pub use motion::target::Target;
 pub use motion::top_down::{TOP_DOWN_MOVER, TopDownMover, TopDownMoverPlugin, steered_direction};
 pub use motion::wrap::{WRAP, Wrap, WrapPlugin};
-pub use nav::door::Door;
+pub use nav::door::{Door, LinkError, take_link};
 pub use nav::grid::{NavBudget, NavGrids};
 pub use nav::navigator::{NAVIGATE, NavGoal, NavPlugin, Navigator, navigate};
 pub use nav::search::{NavEnd, NavPath, find_path};
@@ -620,7 +624,7 @@ pub use present::character::{
 pub use present::depth::{DEPTH_SORT, DepthSort, DepthSortPlugin};
 pub use present::facing::{FACING, Facing, FacingPlugin, face_toward};
 pub use present::health_bar::{HealthBar, HealthBarPlugin};
-pub use present::labels::{LABEL_TICK, LabelStyle, float_label};
+pub use present::labels::{LABEL_TICK, LabelStyle, float_label, float_label_on};
 pub use present::looks::{
     EFFECT_LOOK, EFFECT_LOOK_LATE, Look, Looks, LooksPlugin, Overlay, TagLook,
 };

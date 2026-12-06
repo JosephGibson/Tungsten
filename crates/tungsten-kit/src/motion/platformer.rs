@@ -13,7 +13,8 @@ use tungsten_core::physics::{
     take_push, wake,
 };
 use tungsten_core::{
-    Entity, Inspectable, PhysicsConfig, Plugin, Schedule, SpawnContext, World, floor_filter, system,
+    Climb, Entity, Inspectable, PhysicsConfig, Plugin, Schedule, SpawnContext, World, floor_filter,
+    system,
 };
 
 use crate::count_down;
@@ -1321,7 +1322,9 @@ fn shove(world: &mut World, body: Entity, speed: f32) {
 /// [`PLATFORMER_CONTROLLER`] in the move phase, after [`PATH_FOLLOW`] when
 /// it is registered. Its system moves every [`PlatformerController`] by the
 /// step, `Time::delta` bounded by `PhysicsConfig::max_step_dt` as the
-/// physics step takes it; a step of 0 moves nothing.
+/// physics step takes it; a step of 0 moves nothing, and a climbing body
+/// ([`Climb`], redo 8.13) none until it crosses, its controller's state
+/// kept meanwhile.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct PlatformerControllerPlugin;
 
@@ -1939,6 +1942,10 @@ impl Runner {
                 .map(|(entity, _)| entity),
         );
         Stopped::of(world).drop_from(&mut self.entities);
+        if world.has_any::<Climb>() {
+            // A climbing body stands until it crosses (redo 8.13).
+            self.entities.retain(|&entity| !world.has::<Climb>(entity));
+        }
         for &entity in &self.entities {
             let Some((position, collider)) = kinematic_body(world, entity) else {
                 if self.warned.insert(entity) {

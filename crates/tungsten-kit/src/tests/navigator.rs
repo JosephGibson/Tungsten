@@ -977,3 +977,248 @@ fn another_floor_a_navigator_plans_on_its_own_floors_grid() {
         "floor 1 through the top row alone: {top} to {bottom}"
     );
 }
+
+/// Room `id` of floors 0 to 2, 12 by 8 cells of 16 px with no walls, its
+/// `places`, spawned at `origin`; the physics layers `world` and its
+/// copies `world_1` and `world_2`, every such room's table the same (redo
+/// 8.13).
+fn storeyed(world: &mut World, id: &str, places: &serde_json::Value, origin: Vec2) {
+    use tungsten_core::PhysicsLayers;
+    world.insert_resource(PhysicsLayers::new([
+        ("world".to_owned(), 0),
+        ("world_1".to_owned(), 1),
+        ("world_2".to_owned(), 2),
+    ]));
+    if !world.has_resource::<RoomRegistry>() {
+        world.insert_resource(RoomRegistry::new());
+    }
+    let room = Room::from_json(
+        &json!({
+            "version": 1, "cell": [16, 16], "size": [12, 8],
+            "floors": { "base": ["world"], "levels": [
+                { "floor": 1, "layers": ["world_1"] },
+                { "floor": 2, "layers": ["world_2"] }
+            ] },
+            "places": places
+        })
+        .to_string(),
+    )
+    .unwrap();
+    world.insert_room(id, room).unwrap();
+    world.spawn_room(id, origin, &(InRoom,)).unwrap();
+}
+
+/// The inn: its `stairs` on floor 0 at (32, 96) linked to its `landing`
+/// on floor 1 at (48, 96) and back, crossed in `climb` seconds; its `loft`
+/// on floor 1 at (144, 32).
+fn inn(world: &mut World, climb: f32) {
+    storeyed(
+        world,
+        "inn",
+        &json!([
+            { "id": "stairs", "point": [2, 6], "to": "inn.landing", "climb": climb },
+            { "id": "landing", "point": [3, 6], "floor": 1, "to": "inn.stairs", "climb": climb },
+            { "id": "loft", "point": [9, 2], "floor": 1 }
+        ]),
+        Vec2::ZERO,
+    );
+}
+
+const STAIRS: Vec2 = Vec2::new(32.0, 96.0);
+
+#[test]
+fn stairway_a_navigator_sent_upstairs_climbs_the_stairs_and_arrives() {
+    // The inn's loft is on floor 1: the walker, on floor 0, walks to the
+    // stairs, climbs them in 0.5 s and walks from the landing to the loft,
+    // arriving there once, with no `arrived` at the stairs and no door.
+    let (mut world, mut schedule) = rig();
+    inn(&mut world, 0.5);
+    let walker = walker(
+        &mut world,
+        Vec2::new(40.0, 40.0),
+        Navigator::new(NavGoal::place("inn.loft")),
+    );
+    step(&mut world, &mut schedule);
+    assert_eq!(nav(&world, walker).goal_point(), Some(STAIRS));
+    let mut held = 0;
+    until(&mut world, &mut schedule, 900, |world| {
+        held += usize::from(world.has::<Climb>(walker));
+        nav(world, walker).arrived()
+    })
+    .unwrap();
+    let loft = Vec2::new(144.0, 32.0);
+    assert!(at(&world, walker).distance(loft) <= 4.0);
+    assert_eq!(held, 30, "held on the stairs for 0.5 s");
+    assert_eq!(floor_of(&world, walker), 1);
+    assert_eq!(nav(&world, walker).door(), None);
+    assert_eq!(arrivals(&world, walker), [loft]);
+}
+
+#[test]
+fn stairway_a_point_goal_on_floor_1_is_walked_to_by_the_stairs() {
+    // A point named on floor 1 over the walker's own floor: by the stairs,
+    // crossed at once, then to the point. Its saved form names the floor, a
+    // plain point's none, and a floor beside a place is refused.
+    let (mut world, mut schedule) = rig();
+    inn(&mut world, 0.0);
+    let up = Vec2::new(150.0, 100.0);
+    let goal = NavGoal::point(up).on_floor(1);
+    let walker = walker(
+        &mut world,
+        Vec2::new(40.0, 40.0),
+        Navigator::new(goal.clone()),
+    );
+    step(&mut world, &mut schedule);
+    assert_eq!(nav(&world, walker).goal_point(), Some(STAIRS));
+    until(&mut world, &mut schedule, 900, |world| {
+        nav(world, walker).arrived()
+    })
+    .unwrap();
+    assert!(at(&world, walker).distance(up) <= 4.0);
+    assert_eq!(floor_of(&world, walker), 1);
+    let saved = serde_json::to_value(&goal).unwrap();
+    assert_eq!(saved, json!({ "point": [150.0, 100.0], "floor": 1 }));
+    assert_eq!(serde_json::from_value::<NavGoal>(saved).unwrap(), goal);
+    assert_eq!(
+        serde_json::to_value(NavGoal::point(up)).unwrap(),
+        json!({ "point": [150.0, 100.0] })
+    );
+    assert!(serde_json::from_value::<NavGoal>(json!({ "place": "inn.loft", "floor": 1 })).is_err());
+}
+
+#[test]
+fn stairway_a_target_upstairs_is_followed_by_the_stairs() {
+    use tungsten_core::set_floor;
+    // The hero stands upstairs: the walker heads for the stairs, not under
+    // the hero, and arrives beside it on floor 1.
+    let (mut world, mut schedule) = rig();
+    inn(&mut world, 0.0);
+    let hero = world.spawn_with((Position(Vec2::new(150.0, 60.0)), Tags::new(["team.player"])));
+    set_floor(&mut world, hero, 1);
+    let after = NavGoal::target(Target::nearest(TagFilter::new().any(["team.player"])));
+    let walker = walker(&mut world, Vec2::new(40.0, 40.0), Navigator::new(after));
+    step(&mut world, &mut schedule);
+    assert_eq!(nav(&world, walker).goal_point(), Some(STAIRS));
+    until(&mut world, &mut schedule, 900, |world| {
+        nav(world, walker).arrived()
+    })
+    .unwrap();
+    assert!(at(&world, walker).distance(Vec2::new(150.0, 60.0)) <= 4.0);
+    assert_eq!(floor_of(&world, walker), 1);
+}
+
+#[test]
+fn stairway_a_remembered_point_is_on_the_floor_it_was_sensed_on() {
+    use crate::ai::perception::{Perception, Sense};
+    // A sighting upstairs: the prowler on floor 0 walks to it by the
+    // stairs and arrives there on floor 1.
+    let (mut world, mut schedule) = rig();
+    inn(&mut world, 0.0);
+    let prowler = walker(
+        &mut world,
+        Vec2::new(40.0, 40.0),
+        Navigator::new(NavGoal::remembered(60.0, None)),
+    );
+    let seen = Vec2::new(150.0, 60.0);
+    let mut perception = Perception::new().with_memory(60.0, 4);
+    perception.remember_on(None, seen, Sense::Seen, 0.0, 1);
+    world.insert(prowler, perception);
+    step(&mut world, &mut schedule);
+    assert_eq!(nav(&world, prowler).goal_point(), Some(STAIRS));
+    until(&mut world, &mut schedule, 900, |world| {
+        nav(world, prowler).arrived()
+    })
+    .unwrap();
+    assert!(at(&world, prowler).distance(seen) <= 4.0);
+    assert_eq!(floor_of(&world, prowler), 1);
+}
+
+#[test]
+fn stairway_a_link_naming_no_place_is_no_way_down() {
+    use tungsten_core::set_floor;
+    // The landing's `to` names a place the inn lacks, a typo: under the
+    // table it is no stair, so a walker upstairs sent to the hearth below
+    // finds no way down and stands, never walking to the landing to report
+    // it a door.
+    let (mut world, mut schedule) = rig();
+    storeyed(
+        &mut world,
+        "inn",
+        &json!([
+            { "id": "landing", "point": [3, 6], "floor": 1, "to": "inn.stairz" },
+            { "id": "hearth", "point": [9, 2] }
+        ]),
+        Vec2::ZERO,
+    );
+    let rooms = world.resource::<RoomRegistry>();
+    assert!(first_hop(rooms, ("inn", 1), ("inn", 0), true).is_none());
+    let start = Vec2::new(150.0, 100.0);
+    let walker = walker(
+        &mut world,
+        start,
+        Navigator::new(NavGoal::place("inn.hearth")),
+    );
+    set_floor(&mut world, walker, 1);
+    steps(&mut world, &mut schedule, 120);
+    let navigator = nav(&world, walker);
+    assert!(!navigator.arrived() && navigator.door().is_none());
+    assert_eq!(navigator.goal_point(), None);
+    assert!(at(&world, walker).distance(start) < 1.0, "it stood");
+}
+
+#[test]
+fn stairway_the_search_runs_over_three_floors_and_two_rooms() {
+    // The tower's loft, on its floor 1, is reached from the hall's ground
+    // only by the hall's stairs to floor 1, its ladder to floor 2 and the
+    // bridge from there; the hall's front door leads to the tower's ground,
+    // which has no way up. Over (room, floor) the first hop is the stairs;
+    // over rooms alone, as without floors, the bridge, the first place by
+    // ID leading to the tower. Walked, the walker climbs twice and arrives
+    // at the bridge, a door, on floor 2.
+    let (mut world, mut schedule) = rig();
+    storeyed(
+        &mut world,
+        "hall",
+        &json!([
+            { "id": "stairs", "point": [2, 6], "to": "hall.landing" },
+            { "id": "landing", "point": [3, 6], "floor": 1, "to": "hall.stairs" },
+            { "id": "ladder", "point": [8, 6], "floor": 1, "to": "hall.hatch", "climb": 0.25 },
+            { "id": "hatch", "point": [8, 5], "floor": 2, "to": "hall.ladder" },
+            { "id": "bridge", "point": [11, 2], "floor": 2, "to": "tower.walk" },
+            { "id": "front", "point": [11, 6], "to": "tower.door" }
+        ]),
+        Vec2::ZERO,
+    );
+    storeyed(
+        &mut world,
+        "tower",
+        &json!([
+            { "id": "door", "point": [0, 6], "to": "hall.front" },
+            { "id": "walk", "point": [0, 2], "floor": 1, "to": "hall.bridge" },
+            { "id": "loft", "point": [6, 2], "floor": 1 }
+        ]),
+        Vec2::new(400.0, 0.0),
+    );
+    let rooms = world.resource::<RoomRegistry>();
+    let hop = |from: (&'static str, i8), goal: (&str, i8), floored: bool| {
+        first_hop(rooms, from, goal, floored).map(|(id, _)| id)
+    };
+    assert_eq!(hop(("hall", 0), ("tower", 1), true), Some("stairs"));
+    assert_eq!(hop(("hall", 1), ("tower", 1), true), Some("ladder"));
+    assert_eq!(hop(("hall", 2), ("tower", 1), true), Some("bridge"));
+    assert_eq!(hop(("hall", 0), ("tower", 0), true), Some("front"));
+    assert_eq!(hop(("tower", 0), ("tower", 1), true), Some("door"));
+    assert_eq!(hop(("hall", 0), ("tower", 0), false), Some("bridge"));
+    let walker = walker(
+        &mut world,
+        Vec2::new(40.0, 40.0),
+        Navigator::new(NavGoal::place("tower.loft")),
+    );
+    until(&mut world, &mut schedule, 1200, |world| {
+        nav(world, walker).arrived()
+    })
+    .unwrap();
+    assert!(at(&world, walker).distance(Vec2::new(176.0, 32.0)) <= 4.0);
+    assert_eq!(floor_of(&world, walker), 2);
+    assert_eq!(nav(&world, walker).door(), Some("tower.walk"));
+}

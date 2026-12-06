@@ -7,7 +7,7 @@ use tungsten_core::physics::{
     BodyKind, Position, PrevPosition, RigidBody, SpatialFilter, Velocity,
 };
 use tungsten_core::{
-    Entity, Inspectable, Plugin, Schedule, SpawnContext, World, floor_filter, system,
+    Climb, Entity, Inspectable, Plugin, Schedule, SpawnContext, World, floor_filter, system,
 };
 
 use crate::count_down;
@@ -270,9 +270,13 @@ impl Knockback {
 /// system adds the push to the entity's motion over its seconds. A whole
 /// resist (`resist` 1) stands firm: true, with no push, launch or lock.
 /// False, pushing nothing, for an entity without a `Knockback`, a dead one
-/// (its [`Health`] at 0) or a velocity that is not finite.
+/// (its [`Health`] at 0), a climbing one ([`Climb`], redo 8.13) or a
+/// velocity that is not finite.
 pub fn knock_back(world: &mut World, entity: Entity, velocity: Vec2) -> bool {
-    if !velocity.is_finite() || world.get::<Health>(entity).is_some_and(Health::is_dead) {
+    if !velocity.is_finite()
+        || world.get::<Health>(entity).is_some_and(Health::is_dead)
+        || world.has::<Climb>(entity)
+    {
         return false;
     }
     let Some(knockback) = world.get_mut::<Knockback>(entity) else {
@@ -313,7 +317,8 @@ pub fn knock_back(world: &mut World, entity: Entity, velocity: Vec2) -> bool {
 /// registered, whose velocity it adds to. Its system runs every
 /// [`Knockback`]'s push by the step, `Time::delta` bounded by
 /// `PhysicsConfig::max_step_dt` as the physics step takes it; a step of 0
-/// moves nothing.
+/// moves nothing, and a climbing body's push ([`Climb`], redo 8.13) waits
+/// for its crossing.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct KnockbackPlugin;
 
@@ -430,6 +435,10 @@ impl Runner {
                 .map(|(entity, _)| entity),
         );
         Stopped::of(world).drop_from(&mut self.entities);
+        if world.has_any::<Climb>() {
+            // A climbing body stands until it crosses (redo 8.13).
+            self.entities.retain(|&entity| !world.has::<Climb>(entity));
+        }
         for &entity in &self.entities {
             let (moved, settling) = {
                 let knockback = world.get_mut::<Knockback>(entity).unwrap();

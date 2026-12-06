@@ -968,6 +968,7 @@ shape cue_action: One reaction to an event.
   field dialogue: dialogue ID or entry — a conversation started at once, the subject speaking and the other listening; without an other or while a talk runs, a traced skip; never in a world cue
   field travel: shape travel_action — a travel to `<room>.<place>` asked of the areas driver, which changes rooms behind a fade; a destination alone moves the other; while one waits, or for a traveller gone or a room's own, a traced skip; never in a world cue
   field cutscene: text — a `cutscenes` ID started with the subject and the other; while one runs, a travel waits or a room change loads, a traced skip
+  field climb: text — the subject takes the stair or ladder at `<room>.<place>`, a place whose `to` names another of its room's on another floor: there at once, or held still for the place's `climb` seconds; one climbing, a door, a room not loaded or no such link, a traced skip; never in a world cue
   field noise: shape noise_action — a noise at the subject's centre, made by it, heard at the perceivers' next pass; in a world cue at its point, made by none
   field hit_stop: shape hit_stop_action — the subject's or the other's own time stopped from the next step while the World runs on; a number alone reads as `{ "seconds": .. }`
   field waves: one of start — the subject's `waves` started, its first wave at the waves' next run; one started or finished ignores it, a traced skip; never in a world cue

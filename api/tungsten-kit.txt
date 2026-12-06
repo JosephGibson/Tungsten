@@ -1825,6 +1825,7 @@ pub fn tungsten_kit::CueAction::at_aim(self) -> Self
 pub fn tungsten_kit::CueAction::at_centre(self) -> Self
 pub fn tungsten_kit::CueAction::burst(impl core::convert::Into<alloc::string::String>) -> Self
 pub fn tungsten_kit::CueAction::centred(self) -> Self
+pub fn tungsten_kit::CueAction::climb(impl core::convert::Into<alloc::string::String>) -> Self
 pub fn tungsten_kit::CueAction::clip(impl core::convert::Into<tungsten_kit::Clips>) -> Self
 pub fn tungsten_kit::CueAction::counter_add(&str, i64) -> Self
 pub fn tungsten_kit::CueAction::counter_set(&str, i64) -> Self
@@ -3575,6 +3576,7 @@ impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::NavBudget
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::NavBudget
 pub struct tungsten_kit::prelude::NavGoal
 impl tungsten_kit::NavGoal
+pub fn tungsten_kit::NavGoal::on_floor(self, i8) -> Self
 pub fn tungsten_kit::NavGoal::place(impl core::convert::Into<alloc::string::String>) -> Self
 pub fn tungsten_kit::NavGoal::point(glam::f32::vec2::Vec2) -> Self
 pub fn tungsten_kit::NavGoal::remembered(f32, core::option::Option<tungsten_kit::Sense>) -> Self
@@ -6957,6 +6959,36 @@ impl core::marker::Unpin for tungsten_kit::LineOutcome
 impl core::marker::UnsafeUnpin for tungsten_kit::LineOutcome
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::LineOutcome
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::LineOutcome
+#[non_exhaustive] pub enum tungsten_kit::LinkError
+pub tungsten_kit::LinkError::Climbing
+pub tungsten_kit::LinkError::Gone
+pub tungsten_kit::LinkError::NotALink
+pub tungsten_kit::LinkError::NotALink::at: alloc::string::String
+pub tungsten_kit::LinkError::OtherRoom
+pub tungsten_kit::LinkError::OtherRoom::at: alloc::string::String
+pub tungsten_kit::LinkError::OtherRoom::to: alloc::string::String
+pub tungsten_kit::LinkError::Place
+pub tungsten_kit::LinkError::Place::at: alloc::string::String
+pub tungsten_kit::LinkError::Unloaded
+pub tungsten_kit::LinkError::Unloaded::room: alloc::string::String
+impl core::clone::Clone for tungsten_kit::LinkError
+pub fn tungsten_kit::LinkError::clone(&self) -> tungsten_kit::LinkError
+impl core::cmp::Eq for tungsten_kit::LinkError
+impl core::cmp::PartialEq for tungsten_kit::LinkError
+pub fn tungsten_kit::LinkError::eq(&self, &tungsten_kit::LinkError) -> bool
+impl core::error::Error for tungsten_kit::LinkError
+impl core::fmt::Debug for tungsten_kit::LinkError
+pub fn tungsten_kit::LinkError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for tungsten_kit::LinkError
+pub fn tungsten_kit::LinkError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tungsten_kit::LinkError
+impl core::marker::Freeze for tungsten_kit::LinkError
+impl core::marker::Send for tungsten_kit::LinkError
+impl core::marker::Sync for tungsten_kit::LinkError
+impl core::marker::Unpin for tungsten_kit::LinkError
+impl core::marker::UnsafeUnpin for tungsten_kit::LinkError
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::LinkError
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::LinkError
 #[non_exhaustive] pub enum tungsten_kit::Modifier
 pub tungsten_kit::Modifier::Add(f32)
 pub tungsten_kit::Modifier::Mul(f32)
@@ -9029,6 +9061,7 @@ pub fn tungsten_kit::CueAction::at_aim(self) -> Self
 pub fn tungsten_kit::CueAction::at_centre(self) -> Self
 pub fn tungsten_kit::CueAction::burst(impl core::convert::Into<alloc::string::String>) -> Self
 pub fn tungsten_kit::CueAction::centred(self) -> Self
+pub fn tungsten_kit::CueAction::climb(impl core::convert::Into<alloc::string::String>) -> Self
 pub fn tungsten_kit::CueAction::clip(impl core::convert::Into<tungsten_kit::Clips>) -> Self
 pub fn tungsten_kit::CueAction::counter_add(&str, i64) -> Self
 pub fn tungsten_kit::CueAction::counter_set(&str, i64) -> Self
@@ -11753,6 +11786,7 @@ impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::NavBudget
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::NavBudget
 pub struct tungsten_kit::NavGoal
 impl tungsten_kit::NavGoal
+pub fn tungsten_kit::NavGoal::on_floor(self, i8) -> Self
 pub fn tungsten_kit::NavGoal::place(impl core::convert::Into<alloc::string::String>) -> Self
 pub fn tungsten_kit::NavGoal::point(glam::f32::vec2::Vec2) -> Self
 pub fn tungsten_kit::NavGoal::remembered(f32, core::option::Option<tungsten_kit::Sense>) -> Self
@@ -15308,6 +15342,7 @@ pub fn tungsten_kit::conduct_from(&mut tungsten_core::ecs::world::World, tungste
 pub fn tungsten_kit::conductions(&tungsten_core::ecs::world::World) -> alloc::vec::Vec<tungsten_kit::Conduction>
 pub fn tungsten_kit::count_of(&tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, &str) -> u32
 pub fn tungsten_kit::cover_points(&tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, glam::f32::vec2::Vec2, f32) -> alloc::vec::Vec<glam::f32::vec2::Vec2>
+pub fn tungsten_kit::cursor_floor(&tungsten_core::ecs::world::World) -> i8
 pub fn tungsten_kit::cursor_to_world(&tungsten_core::ecs::world::World) -> core::option::Option<glam::f32::vec2::Vec2>
 pub fn tungsten_kit::damage(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, f32) -> tungsten_kit::Hit
 pub fn tungsten_kit::describe_agent(&tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity) -> tungsten_kit::AgentRecord
@@ -15323,6 +15358,7 @@ pub fn tungsten_kit::explain_steer(&tungsten_core::ecs::world::World, tungsten_c
 pub fn tungsten_kit::face_toward(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, glam::f32::vec2::Vec2) -> bool
 pub fn tungsten_kit::find_path(&mut tungsten_core::ecs::world::World, glam::f32::vec2::Vec2, glam::f32::vec2::Vec2, glam::f32::vec2::Vec2, &tungsten_core::physics::query::SpatialFilter) -> core::option::Option<tungsten_kit::NavPath>
 pub fn tungsten_kit::float_label(&mut tungsten_core::ecs::world::World, &tungsten_kit::LabelStyle, glam::f32::vec2::Vec2, f32)
+pub fn tungsten_kit::float_label_on(&mut tungsten_core::ecs::world::World, &tungsten_kit::LabelStyle, glam::f32::vec2::Vec2, f32, i8)
 pub fn tungsten_kit::freshness(&tungsten_core::ecs::world::World, &tungsten_kit::Item) -> core::option::Option<f32>
 pub fn tungsten_kit::give(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, &str, u32) -> u32
 pub fn tungsten_kit::give_item(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, tungsten_kit::Item) -> core::result::Result<(), tungsten_kit::Item>
@@ -15338,6 +15374,7 @@ pub fn tungsten_kit::knock_back(&mut tungsten_core::ecs::world::World, tungsten_
 pub fn tungsten_kit::lob_velocity(glam::f32::vec2::Vec2, glam::f32::vec2::Vec2, f32, glam::f32::vec2::Vec2) -> glam::f32::vec2::Vec2
 pub fn tungsten_kit::make_act(&mut tungsten_core::ecs::world::World, &str, tungsten_core::ecs::entity::Entity, core::option::Option<tungsten_core::ecs::entity::Entity>) -> bool
 pub fn tungsten_kit::make_noise(&mut tungsten_core::ecs::world::World, glam::f32::vec2::Vec2, f32, core::option::Option<tungsten_core::ecs::entity::Entity>)
+pub fn tungsten_kit::make_noise_on(&mut tungsten_core::ecs::world::World, glam::f32::vec2::Vec2, f32, core::option::Option<tungsten_core::ecs::entity::Entity>, i8)
 pub fn tungsten_kit::may_travel(&tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity) -> core::result::Result<(), tungsten_kit::TravelError>
 pub fn tungsten_kit::meeting_of(&tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity) -> core::option::Option<tungsten_kit::Meeting>
 pub fn tungsten_kit::move_item(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, tungsten_kit::ItemPlace, tungsten_kit::ItemPlace) -> core::result::Result<(), tungsten_kit::ItemRefusal>
@@ -15367,6 +15404,7 @@ pub fn tungsten_kit::step_velocity(&tungsten_core::ecs::world::World, tungsten_c
 pub fn tungsten_kit::stimulate(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, &str, f32, core::option::Option<tungsten_core::ecs::entity::Entity>) -> bool
 pub fn tungsten_kit::stopped(&tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity) -> bool
 pub fn tungsten_kit::take(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, &str, u32) -> u32
+pub fn tungsten_kit::take_link(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, &str) -> core::result::Result<(), tungsten_kit::LinkError>
 pub fn tungsten_kit::talk(&mut tungsten_core::ecs::world::World, &str, tungsten_core::ecs::entity::Entity, tungsten_core::ecs::entity::Entity) -> bool
 pub fn tungsten_kit::use_ability(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, &str) -> tungsten_kit::Used
 pub fn tungsten_kit::use_item(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, usize) -> bool

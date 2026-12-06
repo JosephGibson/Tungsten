@@ -7,7 +7,7 @@ use glam::Vec2;
 use serde::{Deserialize, Serialize};
 use tungsten_core::physics::{Position, PrevPosition, RigidBody, SpatialFilter, Velocity};
 use tungsten_core::{
-    Entity, Inspectable, Plugin, Schedule, SpawnContext, World, floor_filter, system,
+    Climb, Entity, Inspectable, Plugin, Schedule, SpawnContext, World, floor_filter, system,
 };
 
 use crate::foundation::describe::{
@@ -309,7 +309,8 @@ impl TopDownMover {
 /// the move phase, after [`PATH_FOLLOW`] when it is registered. Its system
 /// moves every [`TopDownMover`] by the step, `Time::delta` bounded by
 /// `PhysicsConfig::max_step_dt` as the physics step takes it; a step of 0
-/// moves nothing.
+/// moves nothing, and a climbing body ([`Climb`], redo 8.13) none until it
+/// crosses.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct TopDownMoverPlugin;
 
@@ -514,6 +515,10 @@ impl Runner {
                 .map(|(entity, _)| entity),
         );
         Stopped::of(world).drop_from(&mut self.entities);
+        if world.has_any::<Climb>() {
+            // A climbing body stands until it crosses (redo 8.13).
+            self.entities.retain(|&entity| !world.has::<Climb>(entity));
+        }
         self.resolver.begin();
         let Self {
             entities,

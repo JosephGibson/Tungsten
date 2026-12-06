@@ -382,3 +382,51 @@ fn another_floor_knockback_slides_a_body_by_its_own_floors_walls() {
         "{x:?}"
     );
 }
+
+#[test]
+fn stairway_a_body_knocked_back_while_it_climbs_stands_still() {
+    use crate::NavPlugin;
+    use tungsten_core::floor_of;
+    // Two crates climbing for 0.5 s: one knocked back while it climbs takes
+    // no push; one pushed as its climb began keeps its push for after. Both
+    // stand still until they cross at the 30th step, on floor 1.
+    let (mut world, mut schedule) = rig();
+    NavPlugin.build(&mut schedule, &mut world);
+    schedule.resolve().unwrap();
+    floors_table(&mut world);
+    let crate_at = |world: &mut World, at: Vec2| {
+        world.spawn_with(
+            RigidBodyBundle::kinematic(Position(at), Collider::aabb(Vec2::splat(6.0)))
+                .with((Knockback::new(0.4),)),
+        )
+    };
+    let hit = crate_at(&mut world, Vec2::ZERO);
+    let pushed = crate_at(&mut world, Vec2::new(0.0, 100.0));
+    assert!(knock_back(&mut world, pushed, Vec2::new(300.0, 0.0)));
+    let climb = |to: Vec2| Climb {
+        to,
+        floor: 1,
+        left: 0.5,
+    };
+    world.insert(hit, climb(Vec2::new(200.0, 0.0)));
+    world.insert(pushed, climb(Vec2::new(200.0, 100.0)));
+    assert!(
+        !knock_back(&mut world, hit, Vec2::new(300.0, 0.0)),
+        "no push while it climbs"
+    );
+    assert_eq!(world.get::<Knockback>(hit).unwrap().push(), Vec2::ZERO);
+    for n in 1..30 {
+        steps(&mut world, &mut schedule, 1);
+        assert_eq!(position(&world, hit), Vec2::ZERO, "step {n}");
+        assert_eq!(position(&world, pushed), Vec2::new(0.0, 100.0), "step {n}");
+    }
+    steps(&mut world, &mut schedule, 1);
+    assert_eq!(position(&world, hit), Vec2::new(200.0, 0.0));
+    assert_eq!(floor_of(&world, hit), 1);
+    let after = position(&world, pushed);
+    assert!(
+        after.y == 100.0 && after.x > 200.0,
+        "across, its push run upstairs: {after}"
+    );
+    assert_eq!(floor_of(&world, pushed), 1);
+}

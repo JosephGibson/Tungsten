@@ -398,3 +398,303 @@ fn another_floor_a_door_still_blocks_its_floor_after_a_reassigned_copy() {
         .collect();
     assert_eq!(boxes, [0b100], "its shut box in the new copy");
 }
+
+// Redo 8.13: stairs and ladders.
+
+/// A room's spawn marker.
+#[derive(Debug, Clone, Copy)]
+struct InRoom;
+
+/// The commands a room's spawn queued, flushed.
+fn flush(world: &mut World) {
+    let mut commands = world.remove_resource::<CommandBuffer>().unwrap();
+    world.flush_reusing(&mut commands);
+    world.insert_resource(commands);
+}
+
+/// The physics layers `world` (0) and its floor-1 copy `world_1` (1).
+fn storeys(world: &mut World) {
+    world.insert_resource(tungsten_core::PhysicsLayers::new([
+        ("world".to_owned(), 0),
+        ("world_1".to_owned(), 1),
+    ]));
+}
+
+/// The inn, 8 by 6 cells of 16 px at the origin, of two floors: its
+/// `stairs` on floor 0 at (32, 32) linked to its `landing` on floor 1 at
+/// (80, 48) and back, each crossed in `climb` seconds; its `gate` a door to
+/// the yard; its `hearth` no link.
+fn inn(world: &mut World, climb: f32) {
+    use tungsten_core::assets::room::Room;
+    storeys(world);
+    world.insert_resource(RoomRegistry::new());
+    let room = Room::from_json(
+        &serde_json::json!({
+            "version": 1, "cell": [16, 16], "size": [8, 6],
+            "floors": { "base": ["world"], "levels": [{ "floor": 1, "layers": ["world_1"] }] },
+            "places": [
+                { "id": "stairs", "point": [2, 2], "to": "inn.landing", "climb": climb },
+                { "id": "landing", "point": [5, 3], "floor": 1, "to": "inn.stairs", "climb": climb },
+                { "id": "gate", "point": [7, 5], "to": "yard.door" },
+                { "id": "hearth", "point": [1, 4] }
+            ]
+        })
+        .to_string(),
+    )
+    .unwrap();
+    world.insert_room("inn", room).unwrap();
+    world.spawn_room("inn", Vec2::ZERO, &(InRoom,)).unwrap();
+    flush(world);
+}
+
+/// A 12 px kinematic top-down mover at `at`, 120 px/s, with an intent.
+fn climber(world: &mut World, at: Vec2) -> Entity {
+    world.spawn_with(
+        RigidBodyBundle::kinematic(Position(at), Collider::aabb(Vec2::splat(6.0)))
+            .with((TopDownMover::new(120.0), Intent::default())),
+    )
+}
+
+fn spot(world: &World, entity: Entity) -> Vec2 {
+    world.get::<Position>(entity).unwrap().0
+}
+
+#[test]
+fn stairway_take_link_crosses_at_once_to_the_far_place_and_floor() {
+    use tungsten_core::Floor;
+    // The inn's stairs crossed at once: the climber at the landing on
+    // floor 1, its body in floor 1's copy and its velocity zeroed; back
+    // down by the landing.
+    let (mut world, _) = rig();
+    inn(&mut world, 0.0);
+    assert!(world.has_resource::<Floors>(), "the inn's table");
+    let climber = climber(&mut world, Vec2::new(30.0, 30.0));
+    world.get_mut::<Velocity>(climber).unwrap().0 = Vec2::new(90.0, 0.0);
+    assert_eq!(take_link(&mut world, climber, "inn.stairs"), Ok(()));
+    assert_eq!(spot(&world, climber), Vec2::new(80.0, 48.0));
+    assert_eq!(floor_of(&world, climber), 1);
+    assert_eq!(layers(&world, climber).0, 0b10, "floor 1's copy at once");
+    assert_eq!(world.get::<Velocity>(climber).unwrap().0, Vec2::ZERO);
+    assert!(!world.has::<Climb>(climber), "no hold");
+    assert_eq!(take_link(&mut world, climber, "inn.landing"), Ok(()));
+    assert_eq!(spot(&world, climber), Vec2::new(32.0, 32.0));
+    assert_eq!(world.get::<Floor>(climber), Some(&Floor(0)));
+    assert_eq!(layers(&world, climber).0, 0b1);
+}
+
+#[test]
+fn stairway_take_link_holds_its_climber_for_the_climb_then_crosses() {
+    // Stairs of 0.5 s: held where it took them, its climb counted down at
+    // the navigators' pass, 30 steps of 1/60 s, then at the landing on
+    // floor 1; a second link while it climbs is refused.
+    let (mut world, mut schedule) = rig();
+    inn(&mut world, 0.5);
+    let climber = climber(&mut world, Vec2::new(30.0, 30.0));
+    assert_eq!(take_link(&mut world, climber, "inn.stairs"), Ok(()));
+    assert_eq!(
+        world.get::<Climb>(climber),
+        Some(&Climb {
+            to: Vec2::new(80.0, 48.0),
+            floor: 1,
+            left: 0.5
+        })
+    );
+    assert_eq!(
+        take_link(&mut world, climber, "inn.stairs"),
+        Err(LinkError::Climbing)
+    );
+    for n in 1..30 {
+        step(&mut world, &mut schedule);
+        assert_eq!(spot(&world, climber), Vec2::new(30.0, 30.0), "step {n}");
+        assert_eq!(floor_of(&world, climber), 0, "step {n}");
+    }
+    step(&mut world, &mut schedule);
+    assert_eq!(spot(&world, climber), Vec2::new(80.0, 48.0));
+    assert_eq!(floor_of(&world, climber), 1);
+    assert!(!world.has::<Climb>(climber));
+}
+
+#[test]
+fn stairway_take_link_refuses_a_door_a_plain_place_and_an_unknown_one() {
+    use tungsten_core::Floor;
+    use tungsten_core::assets::room::Room;
+    // The inn's gate leads to the yard, travel's to cross; its hearth has
+    // no `to`; the shed's ladder is in a room not loaded; a dead climber
+    // climbs nothing. Without floors a place's `to` naming its own room is
+    // no link: every place is on floor 0.
+    let (mut world, _) = rig();
+    inn(&mut world, 0.0);
+    let guest = climber(&mut world, Vec2::new(30.0, 30.0));
+    assert_eq!(
+        take_link(&mut world, guest, "inn.gate"),
+        Err(LinkError::OtherRoom {
+            at: "inn.gate".into(),
+            to: "yard.door".into()
+        })
+    );
+    assert_eq!(
+        take_link(&mut world, guest, "inn.hearth"),
+        Err(LinkError::NotALink {
+            at: "inn.hearth".into()
+        })
+    );
+    for unknown in ["inn.cellar", "inn"] {
+        assert_eq!(
+            take_link(&mut world, guest, unknown),
+            Err(LinkError::Place { at: unknown.into() })
+        );
+    }
+    let shed = Room::from_json(
+        &serde_json::json!({
+            "version": 1, "cell": [16, 16], "size": [4, 4],
+            "floors": { "base": ["world"], "levels": [{ "floor": 1, "layers": ["world_1"] }] },
+            "places": [
+                { "id": "ladder", "point": [1, 1], "to": "shed.loft", "climb": 1.5 },
+                { "id": "loft", "point": [2, 1], "floor": 1 }
+            ]
+        })
+        .to_string(),
+    )
+    .unwrap();
+    world.insert_room("shed", shed).unwrap();
+    assert_eq!(
+        take_link(&mut world, guest, "shed.ladder"),
+        Err(LinkError::Unloaded {
+            room: "shed".into()
+        })
+    );
+    assert_eq!(spot(&world, guest), Vec2::new(30.0, 30.0), "nothing moved");
+    let gone = world.spawn();
+    world.despawn(gone);
+    assert_eq!(
+        take_link(&mut world, gone, "inn.stairs"),
+        Err(LinkError::Gone)
+    );
+    let (mut flat, _) = rig();
+    flat.insert_resource(RoomRegistry::new());
+    let lane = Room::from_json(
+        &serde_json::json!({
+            "version": 1, "cell": [16, 16], "size": [6, 6],
+            "places": [
+                { "id": "well", "point": [1, 1], "to": "lane.cellar", "climb": 1.0 },
+                { "id": "cellar", "point": [4, 4] }
+            ]
+        })
+        .to_string(),
+    )
+    .unwrap();
+    flat.insert_room("lane", lane).unwrap();
+    flat.spawn_room("lane", Vec2::ZERO, &(InRoom,)).unwrap();
+    flush(&mut flat);
+    let walker = climber(&mut flat, Vec2::new(16.0, 16.0));
+    assert_eq!(
+        take_link(&mut flat, walker, "lane.well"),
+        Err(LinkError::NotALink {
+            at: "lane.well".into()
+        })
+    );
+    assert!(
+        !flat.has::<Floor>(walker) && !flat.has::<Climb>(walker),
+        "nothing written"
+    );
+}
+
+#[test]
+fn stairway_a_body_at_speed_on_a_ladder_stands_still_until_it_crosses() {
+    // A climber running east at 120 px/s takes a ladder of 1.5 s: it stands
+    // where it took it for 90 steps, its intent still east, then crosses
+    // and runs on east upstairs.
+    let (mut world, mut schedule) = rig();
+    inn(&mut world, 1.5);
+    let climber = climber(&mut world, Vec2::new(8.0, 30.0));
+    world
+        .get_mut::<Intent>(climber)
+        .unwrap()
+        .set_movement(Vec2::X);
+    steps(&mut world, &mut schedule, 10);
+    let took = spot(&world, climber);
+    assert!(took.x > 20.0, "at speed: {took}");
+    assert_eq!(take_link(&mut world, climber, "inn.stairs"), Ok(()));
+    for n in 1..90 {
+        step(&mut world, &mut schedule);
+        assert_eq!(spot(&world, climber), took, "step {n}");
+        assert_eq!(
+            world.get::<Velocity>(climber).unwrap().0,
+            Vec2::ZERO,
+            "step {n}"
+        );
+    }
+    step(&mut world, &mut schedule);
+    let landed = spot(&world, climber);
+    assert!(
+        landed.distance(Vec2::new(80.0, 48.0)) <= 2.5,
+        "at the landing, its first step east taken: {landed}"
+    );
+    assert_eq!(floor_of(&world, climber), 1);
+    steps(&mut world, &mut schedule, 5);
+    assert!(spot(&world, climber).x > landed.x + 5.0, "on east upstairs");
+}
+
+#[test]
+fn stairway_a_climber_that_dies_on_the_way_stays_where_it_stood() {
+    use crate::{Health, HealthPlugin, kill};
+    // Killed half way up a ladder of 1 s, it crosses nothing: its climb
+    // dropped where it stood, on floor 0.
+    let (mut world, mut schedule) = rig();
+    HealthPlugin.build(&mut schedule, &mut world);
+    schedule.resolve().unwrap();
+    inn(&mut world, 1.0);
+    let body = climber(&mut world, Vec2::new(30.0, 30.0));
+    world.insert(body, Health::new(5.0));
+    assert_eq!(take_link(&mut world, body, "inn.stairs"), Ok(()));
+    steps(&mut world, &mut schedule, 30);
+    kill(&mut world, body);
+    steps(&mut world, &mut schedule, 60);
+    assert_eq!(spot(&world, body), Vec2::new(30.0, 30.0));
+    assert!(!world.has::<Climb>(body), "its climb dropped");
+    assert_eq!(floor_of(&world, body), 0);
+}
+
+#[test]
+fn stairway_a_save_mid_climb_loads_holding_still_and_crosses_to_floor_1() {
+    use tungsten_core::save::{self, capture_world, restore_world};
+    // Half way up a ladder of 1 s, saved: loaded, the climber holds where
+    // it took the ladder for the 30 steps left, then stands at the landing
+    // on floor 1 in floor 1's copy.
+    #[derive(Clone, Copy)]
+    struct Restored;
+    let level = |world: &mut World| {
+        inn(world, 1.0);
+        let body = climber(world, Vec2::new(30.0, 30.0));
+        save::name(world, body, None, "climber").unwrap();
+        body
+    };
+    let (mut a, mut schedule_a) = rig();
+    let body_a = level(&mut a);
+    // Moved since its level placed it, so the save carries where it is.
+    teleport(&mut a, body_a, Vec2::new(40.0, 30.0));
+    assert_eq!(take_link(&mut a, body_a, "inn.stairs"), Ok(()));
+    steps(&mut a, &mut schedule_a, 30);
+    let saved = capture_world(&a).unwrap();
+    let text = serde_json::to_string(&saved).unwrap();
+    assert!(text.contains(r#""climb":{"#), "{text}");
+
+    let (mut b, mut schedule_b) = rig();
+    let body_b = level(&mut b);
+    let report = restore_world(&mut b, &saved, &(Restored,)).unwrap();
+    assert!(report.is_clean(), "{report:?}");
+    let climb = *b.get::<Climb>(body_b).unwrap();
+    assert!(
+        (climb.left - 0.5).abs() < 1e-4 && climb.floor == 1 && climb.to == Vec2::new(80.0, 48.0),
+        "{climb:?}"
+    );
+    assert_eq!(spot(&b, body_b), Vec2::new(40.0, 30.0));
+    for n in 1..30 {
+        step(&mut b, &mut schedule_b);
+        assert_eq!(spot(&b, body_b), Vec2::new(40.0, 30.0), "step {n}");
+    }
+    step(&mut b, &mut schedule_b);
+    assert_eq!(spot(&b, body_b), Vec2::new(80.0, 48.0));
+    assert_eq!(floor_of(&b, body_b), 1);
+    assert_eq!(layers(&b, body_b).0, 0b10);
+}

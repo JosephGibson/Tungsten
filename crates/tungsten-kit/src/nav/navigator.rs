@@ -11,18 +11,18 @@ use tungsten_core::assets::room::{CompiledPlace, PlaceShape, RoomRegistry};
 use tungsten_core::physics::{Collider, Position, RigidBody, SpatialFilter};
 use tungsten_core::script::ScriptHooks;
 use tungsten_core::{
-    Entity, Inspectable, MissingAsset, Plugin, Schedule, SpawnContext, TilemapInstance,
-    TilemapRegistry, World, floor_filter, system,
+    Climb, Entity, Floors, Inspectable, MissingAsset, Plugin, Schedule, SpawnContext,
+    TilemapInstance, TilemapRegistry, World, floor_filter, floor_of, system,
 };
 
-use super::door::{DOOR, Door, describe_door, pass_doors};
+use super::door::{DOOR, Door, describe_door, pass_climbs, pass_doors, take_link_at};
 use super::flow::{FieldKey, UNREACHED};
 use super::grid::{DoorBox, NavBudget, NavGrids, Sight, footprint};
 use super::search::{NavEnd, NavPath};
 use crate::ai::detail::{AiQueue, AiWork, order_lane, slowed};
 use crate::ai::neighbours::ensure_crowd;
 use crate::ai::pattern::steers;
-use crate::ai::perception::{Perception, Sense};
+use crate::ai::perception::{Perception, Recall, Sense};
 use crate::foundation::describe::{
     Bound, ComponentDescription, FieldDescription, FieldType, RPG, SHOOTER, SIM, TOP_DOWN,
     describe, describe_shape, round_trip,
@@ -82,6 +82,14 @@ const MOVED_CELLS: f32 = 2.0;
 /// `{ "place": "maze.beat" }` and `{ "target": { "nearest": { "any":
 /// ["team.player"], "range": 480 } } }`.
 ///
+/// A point is on its navigator's floor unless it names another,
+/// [`on_floor`](Self::on_floor), saved as `{ "point": [x, y], "floor": 1 }`
+/// (redo 8.13); a scene's `navigator` names no floor beside a point, so a
+/// scene sends one upstairs by a place. A place is on its place's floor, a
+/// target on its entity's and a record on the floor it was sensed on. Under a [`Floors`] table a
+/// navigator walks to a goal on another floor by the stairs and ladders
+/// toward it.
+///
 /// ```
 /// use glam::Vec2;
 /// use serde_json::json;
@@ -102,7 +110,8 @@ pub struct NavGoal {
 /// The goal's forms.
 #[derive(Debug, Clone, PartialEq)]
 enum GoalKind {
-    Point(Vec2),
+    /// A world point, on the floor it names (redo 8.13).
+    Point(Vec2, Option<i8>),
     Place(String),
     Target(Target),
     Remembered(Remembered),
@@ -133,8 +142,37 @@ impl NavGoal {
             "NavGoal::point: the point must be finite (got {point})"
         );
         Self {
-            kind: GoalKind::Point(point),
+            kind: GoalKind::Point(point, None),
         }
+    }
+
+    /// The point goal on floor `floor` (redo 8.13): under a [`Floors`]
+    /// table a navigator on another floor walks the stairs and ladders
+    /// toward it.
+    ///
+    /// ```
+    /// use glam::Vec2;
+    /// use serde_json::json;
+    /// use tungsten_kit::NavGoal;
+    ///
+    /// let loft = NavGoal::point(Vec2::new(64.0, 32.0)).on_floor(1);
+    /// assert_eq!(
+    ///     serde_json::to_value(&loft).unwrap(),
+    ///     json!({ "point": [64.0, 32.0], "floor": 1 })
+    /// );
+    /// ```
+    ///
+    /// # Panics
+    ///
+    /// When the goal is not a point.
+    #[must_use]
+    #[track_caller]
+    pub fn on_floor(mut self, floor: i8) -> Self {
+        let GoalKind::Point(_, on) = &mut self.kind else {
+            panic!("NavGoal::on_floor: only a point goal names a floor");
+        };
+        *on = Some(floor);
+        self
     }
 
     /// The place `at`, `"<room>.<place>"`.
@@ -176,7 +214,8 @@ impl NavGoal {
     /// The goal in a line, for inspector rows.
     fn summary(&self) -> String {
         match &self.kind {
-            GoalKind::Point(at) => format!("point {}", point(*at)),
+            GoalKind::Point(at, None) => format!("point {}", point(*at)),
+            GoalKind::Point(at, Some(floor)) => format!("point {} floor {floor}", point(*at)),
             GoalKind::Place(at) => format!("place {at}"),
             GoalKind::Target(target) => format!("target {}", target.summary()),
             GoalKind::Remembered(remembered) => format!("remembered {:.1}s", remembered.within),
@@ -200,14 +239,22 @@ struct GoalData {
     target: Option<Target>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     remembered: Option<Remembered>,
+    /// A point's floor (redo 8.13).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    floor: Option<i8>,
 }
 
 impl TryFrom<GoalData> for NavGoal {
     type Error = String;
 
     fn try_from(data: GoalData) -> Result<Self, Self::Error> {
+        if data.floor.is_some() && data.point.is_none() {
+            return Err("floor: only a point goal names one".to_string());
+        }
         match (data.point, data.place, data.target, data.remembered) {
-            (Some(at), None, None, None) if at.is_finite() => Ok(Self::point(at)),
+            (Some(at), None, None, None) if at.is_finite() => Ok(Self {
+                kind: GoalKind::Point(at, data.floor),
+            }),
             (Some(at), None, None, None) => Err(format!("point: must be finite (got {at})")),
             (None, Some(at), None, None) if !at.is_empty() => Ok(Self::place(at)),
             (None, Some(_), None, None) => Err("place: must not be empty".to_string()),
@@ -227,9 +274,13 @@ impl From<NavGoal> for GoalData {
             place: None,
             target: None,
             remembered: None,
+            floor: None,
         };
         match goal.kind {
-            GoalKind::Point(at) => data.point = Some(at),
+            GoalKind::Point(at, floor) => {
+                data.point = Some(at);
+                data.floor = floor;
+            }
             GoalKind::Place(at) => data.place = Some(at),
             GoalKind::Target(target) => data.target = Some(target),
             GoalKind::Remembered(remembered) => data.remembered = Some(remembered),
@@ -356,6 +407,15 @@ impl From<GoalDef> for NavGoal {
 /// cue event `arrived` is pushed at the goal, once a goal or a route's stop.
 /// One on a `platformer_controller`, or beside a `steering` that is on,
 /// writes nothing, warned once.
+///
+/// Under a [`Floors`] table it searches on its own floor (redo 8.13), and
+/// a goal on another walks it to the first link of the shortest chain
+/// toward the goal's room and floor, over at most 16 of them: a stair or a
+/// ladder of its own room, a place whose `to` names one on another floor,
+/// it takes ([`take_link`](crate::take_link)), with no `arrived`, and
+/// searches again from where it lands; a door it arrives at, as without
+/// floors. While its body climbs it waits. A flowing navigator stands at a
+/// stair or ladder, as at a door.
 ///
 /// Scene name `navigator`:
 /// `{ "goals": [{ "target": { "nearest": { "any": ["team.player"], "range": 480 } } },
@@ -616,7 +676,9 @@ impl Navigator {
     /// The `to` of the door place it has arrived at, `"<room>.<place>"`,
     /// while it stands there: a place goal in another room walks it to the
     /// place of its own room linked toward that room, and crossing is the
-    /// game's or the residents'. `None` while it has not arrived at one.
+    /// game's or the residents'. `None` while it has not arrived at one; a
+    /// stair or ladder of its own room on its way it takes itself (redo
+    /// 8.13).
     #[must_use]
     pub fn door(&self) -> Option<&str> {
         if self.arrived && self.walk.hop {
@@ -907,9 +969,10 @@ impl TryFrom<NavigatorFields> for NavigatorDef {
 /// Registers the `navigator` and `door` scene components, the `nav_goal`
 /// shape, the [`NavGrids`] resource, the `navigator` script probe and
 /// [`NAVIGATE`] in the intent phase, after the interactor when it is
-/// registered: the doors' pass, then the navigators'. The system returns
-/// before any query in a World with no navigator, no door and no door it
-/// last read shut.
+/// registered: the climbs' pass ([`take_link`](crate::take_link), redo
+/// 8.13), the doors', then the navigators'. The system returns before any
+/// query in a World with no navigator, no door, no door it last read shut
+/// and no climb.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct NavPlugin;
 
@@ -1163,6 +1226,12 @@ struct Runner {
     shut: Vec<DoorBox>,
     /// The doors refused, each warned once.
     refused_doors: HashSet<Entity>,
+    /// The step's climbers (redo 8.13).
+    climbers: Vec<Entity>,
+    /// The World holds a `Floors` table this step.
+    floored: bool,
+    /// A body climbs after the climbs' pass.
+    climbing: bool,
 }
 
 impl Runner {
@@ -1170,13 +1239,23 @@ impl Runner {
         let doors_shut = world
             .get_resource::<NavGrids>()
             .is_some_and(|grids| !grids.doors.is_empty());
-        if !(world.has_any::<Navigator>() || world.has_any::<Door>() || doors_shut) {
+        let navigating = world.has_any::<Navigator>() || world.has_any::<Door>() || doors_shut;
+        let climbing = world.has_any::<Climb>();
+        if !(navigating || climbing) {
             return;
         }
         let dt = step_dt(world);
         if dt <= 0.0 {
             return;
         }
+        if climbing {
+            pass_climbs(world, &mut self.climbers, dt);
+        }
+        if !navigating {
+            return;
+        }
+        self.climbing = climbing && world.has_any::<Climb>();
+        self.floored = world.has_resource::<Floors>();
         if !world.has_resource::<AiQueue>() {
             // Its plugin's queue gone: one of its own, so searches wait.
             world.insert_resource(AiQueue::default());
@@ -1209,12 +1288,16 @@ impl Runner {
         );
         self.entities.sort_by_key(|&entity| order.key(entity));
         Stopped::of(world).drop_from(&mut self.entities);
+        if self.climbing {
+            // A climbing navigator waits for its crossing (redo 8.13).
+            self.entities.retain(|&entity| !world.has::<Climb>(entity));
+        }
         self.resolver.begin();
         for at in 0..self.entities.len() {
             let entity = self.entities[at];
             self.plan(world, &mut grids, entity, dt);
         }
-        serve(world, &mut grids, budget);
+        serve(world, &mut grids, budget, self.climbing);
         grids.build_fields(budget.fields());
         for at in 0..self.entities.len() {
             let entity = self.entities[at];
@@ -1349,8 +1432,9 @@ impl Runner {
     }
 
     /// The first of `navigator`'s goals that resolves for `entity` at
-    /// `centre`: its index, its point and, for a place in another room, the
-    /// door link's `to` its point is the hop of.
+    /// `centre`: its index, its point and, for a place in another room or a
+    /// goal on another floor (redo 8.13), the link's `to` its point is the
+    /// hop of.
     fn resolve<'w>(
         &mut self,
         world: &'w World,
@@ -1358,28 +1442,55 @@ impl Runner {
         entity: Entity,
         centre: Vec2,
     ) -> Option<Resolved<'w>> {
+        // Under a table its floor, from which a goal on another is walked
+        // to by the links toward it (redo 8.13).
+        let floor = self.floored.then(|| floor_of(world, entity));
         navigator
             .goals
             .iter()
             .enumerate()
             .find_map(|(index, goal)| {
-                let (point, hop) = match &goal.kind {
-                    GoalKind::Point(at) => (*at, None),
-                    GoalKind::Place(at) => place_point(world, at, navigator.stop, centre)?,
+                let (point, on) = match &goal.kind {
+                    GoalKind::Point(at, on) => (*at, *on),
+                    GoalKind::Place(at) => {
+                        let (point, hop) = place_point(world, at, navigator.stop, centre, floor)?;
+                        return Some(Resolved { index, point, hop });
+                    }
                     GoalKind::Target(target) => {
-                        let (_, at) =
+                        let (found, at) =
                             self.resolver
                                 .resolve(world, target, entity, centre, Measure::Now)?;
-                        (at, None)
+                        let on = found
+                            .filter(|_| floor.is_some())
+                            .map(|found| floor_of(world, found));
+                        (at, on)
                     }
                     GoalKind::Remembered(remembered) => {
-                        let at = world
-                            .get::<Perception>(entity)?
-                            .recall(remembered.within, remembered.sense)?;
-                        (at, None)
+                        let perception = world.get::<Perception>(entity)?;
+                        if floor.is_some() {
+                            let record = recalled(perception, *remembered)?;
+                            (record.point(), Some(record.floor()))
+                        } else {
+                            let at = perception.recall(remembered.within, remembered.sense)?;
+                            (at, None)
+                        }
                     }
                 };
-                Some(Resolved { index, point, hop })
+                match (floor, on) {
+                    (Some(floor), Some(on)) if on != floor => {
+                        let (point, hop) = link_toward(world, centre, floor, point, on)?;
+                        Some(Resolved {
+                            index,
+                            point,
+                            hop: Some(hop),
+                        })
+                    }
+                    _ => Some(Resolved {
+                        index,
+                        point,
+                        hop: None,
+                    }),
+                }
             })
     }
 
@@ -1636,6 +1747,11 @@ impl Runner {
             place_route(world, navigator)
         };
         if next == last && arrives && distance <= arrive {
+            // A stair or ladder of its own room: taken, and it searches
+            // again from where it lands (redo 8.13).
+            if hop && self.floored && take_hop(world, entity, centre) {
+                return;
+            }
             let navigator = world.get_mut::<Navigator>(entity).unwrap();
             navigator.walk.next = next;
             match route {
@@ -1744,8 +1860,10 @@ fn stand(world: &mut World, entity: Entity, halt: bool) {
 }
 
 /// Serves the search lane of the AI's queue in its order, at most the
-/// budget's searches or, under a step cap, the lane's share.
-fn serve(world: &mut World, grids: &mut NavGrids, budget: NavBudget) {
+/// budget's searches or, under a step cap, the lane's share; while a body
+/// climbs (`climbing`), a climbing navigator's search is dropped, searched
+/// again from where its climb puts it (redo 8.13).
+fn serve(world: &mut World, grids: &mut NavGrids, budget: NavBudget, climbing: bool) {
     let Some(allowance) = world.get_resource::<AiQueue>().map(|queue| {
         queue
             .allowance(AiWork::Search, Some(budget.searches()))
@@ -1764,6 +1882,10 @@ fn serve(world: &mut World, grids: &mut NavGrids, budget: NavBudget) {
         };
         if !navigator.walk.queued {
             // Stale: its navigator replaced or switched back on since.
+            continue;
+        }
+        if climbing && world.has::<Climb>(entity) {
+            world.get_mut::<Navigator>(entity).unwrap().walk.queued = false;
             continue;
         }
         let goal = navigator.walk.goal;
@@ -1886,35 +2008,129 @@ pub(crate) fn mover_filter(world: &World, entity: Entity) -> SpatialFilter {
 }
 
 /// Place `at`'s point in world px, its route's stop `stop`, for a
-/// navigator at `centre`: on the place's room's live placement, the place
-/// itself; on another room's, the hop toward it ([`first_hop`]) with its
-/// `to`; `None` off every live room or with no way linked.
+/// navigator at `centre`, on `floor` under a [`Floors`] table: on the
+/// place's room's live placement and floor, the place itself; else the hop
+/// toward it ([`first_hop`]) with its `to`; `None` off every live room or
+/// with no way linked.
 fn place_point<'w>(
     world: &'w World,
     at: &str,
     stop: u32,
     centre: Vec2,
+    floor: Option<i8>,
 ) -> Option<(Vec2, Option<&'w str>)> {
     let (room, place) = destination(at)?;
     let rooms = world.get_resource::<RoomRegistry>()?;
     let (here, origin) = room_under(world, rooms, centre)?;
+    let goal = rooms.place(room, place);
+    // Under a table the goal's floor: its place's, 0 for one the rooms
+    // lack (redo 8.13).
+    let on = floor.map(|_| goal.map_or(0, |goal| goal.floor));
     if here == room {
-        let local = match &rooms.place(room, place)?.shape {
-            PlaceShape::Point(point) => *point,
-            PlaceShape::Rect { min, size } => *min + *size * 0.5,
-            PlaceShape::Route(stops) if !stops.is_empty() => stops[stop as usize % stops.len()],
-            _ => return None,
-        };
-        return Some((origin + local, None));
+        let goal = goal?;
+        if on == floor {
+            return Some((origin + place_spot(&goal.shape, stop)?, None));
+        }
     }
-    let hop = first_hop(rooms, here, room)?;
-    let local = match &hop.shape {
-        PlaceShape::Point(point) => *point,
-        PlaceShape::Rect { min, size } => *min + *size * 0.5,
-        PlaceShape::Route(stops) if !stops.is_empty() => stops[0],
-        _ => return None,
+    let (_, hop) = first_hop(
+        rooms,
+        (here, floor.unwrap_or(0)),
+        (room, on.unwrap_or(0)),
+        floor.is_some(),
+    )?;
+    Some((origin + place_spot(&hop.shape, 0)?, hop.to.as_deref()))
+}
+
+/// A place's spot in its room's px, its route's stop `stop`: a point
+/// itself, an area its centre; `None` for a route with no stop.
+pub(crate) fn place_spot(shape: &PlaceShape, stop: u32) -> Option<Vec2> {
+    match shape {
+        PlaceShape::Point(point) => Some(*point),
+        PlaceShape::Rect { min, size } => Some(*min + *size * 0.5),
+        PlaceShape::Route(stops) if !stops.is_empty() => Some(stops[stop as usize % stops.len()]),
+        _ => None,
+    }
+}
+
+/// The link toward `point` on floor `on` for a navigator at `centre` on
+/// `floor` (redo 8.13): the first hop of the shortest chain of links from
+/// the room under it to the room whose live placement holds the point,
+/// with its spot in world px and its `to`.
+fn link_toward(
+    world: &World,
+    centre: Vec2,
+    floor: i8,
+    point: Vec2,
+    on: i8,
+) -> Option<(Vec2, &str)> {
+    let rooms = world.get_resource::<RoomRegistry>()?;
+    let (here, origin) = room_under(world, rooms, centre)?;
+    let (there, _) = room_under(world, rooms, point)?;
+    let (_, hop) = first_hop(rooms, (here, floor), (there, on), true)?;
+    Some((origin + place_spot(&hop.shape, 0)?, hop.to.as_deref()?))
+}
+
+/// The freshest record of `perception` younger than `remembered`'s
+/// seconds, of its sense when given, as [`Perception::recall`] reads it:
+/// under a table its floor too (redo 8.13).
+fn recalled(perception: &Perception, remembered: Remembered) -> Option<&Recall> {
+    perception
+        .memory()
+        .iter()
+        .filter(|record| {
+            record.age() < remembered.within
+                && remembered.sense.is_none_or(|sense| record.sense() == sense)
+        })
+        .min_by(|a, b| a.age().total_cmp(&b.age()))
+}
+
+/// At its hop's end, a stair or ladder of its own room taken (redo 8.13):
+/// the place of the room under `centre` on its floor whose `to` is its
+/// hop's; it stands, halted, while it climbs. False for a door, whose
+/// crossing is the game's or the residents'.
+fn take_hop(world: &mut World, entity: Entity, centre: Vec2) -> bool {
+    let link = world
+        .get::<Navigator>(entity)
+        .and_then(|navigator| navigator.walk.hop_to.as_deref())
+        .and_then(|to| link_of(world, centre, floor_of(world, entity), to))
+        .map(|(room, id)| (room.to_owned(), id.to_owned()));
+    let Some((room, id)) = link else {
+        return false;
     };
-    Some((origin + local, hop.to.as_deref()))
+    if take_link_at(world, entity, &room, &id).is_err() {
+        return false;
+    }
+    stand(world, entity, true);
+    true
+}
+
+/// The stair or ladder of the room under `centre` on `floor` whose `to` is
+/// `to`, a place of the same room: its room and ID, the first by ID.
+fn link_of<'w>(world: &'w World, centre: Vec2, floor: i8, to: &str) -> Option<(&'w str, &'w str)> {
+    let rooms = world.get_resource::<RoomRegistry>()?;
+    let (here, _) = room_under(world, rooms, centre)?;
+    if destination(to)?.0 != here {
+        return None;
+    }
+    rooms
+        .compiled(here)?
+        .places
+        .iter()
+        .find(|(_, place)| place.floor == floor && place.to.as_deref() == Some(to))
+        .map(|(id, _)| (here, id.as_str()))
+}
+
+/// `entity`'s navigator after a stair or ladder put it on another floor
+/// (redo 8.13): its walk dropped, its search in the queue kept, so it
+/// searches again from where it stands.
+pub(crate) fn climbed(world: &mut World, entity: Entity) {
+    if let Some(navigator) = world.get_mut::<Navigator>(entity) {
+        let queued = navigator.walk.queued;
+        navigator.walk = Walk {
+            queued,
+            ..Walk::default()
+        };
+    }
 }
 
 /// The room whose live placement holds `centre`, with its origin: the
@@ -1929,43 +2145,69 @@ fn room_under<'w>(world: &World, rooms: &'w RoomRegistry, centre: Vec2) -> Optio
     })
 }
 
-/// The rooms a door link's search reaches at most, its own among them.
+/// The rooms a door link's search reaches at most without a [`Floors`]
+/// table, its own among them.
 const LINKED_ROOMS: usize = 8;
 
-/// The place of room `from` whose `to` leads toward room `goal`: one
-/// naming a place of `goal`, else the first hop of the shortest chain of
-/// rooms linked by `to`, breadth first over at most 8 rooms, ties by place
-/// ID; `None` when no chain reaches it.
-fn first_hop<'w>(rooms: &'w RoomRegistry, from: &str, goal: &str) -> Option<&'w CompiledPlace> {
-    let linked = |place: &'w CompiledPlace| {
-        place
-            .to
-            .as_deref()
-            .and_then(destination)
-            .map(|(room, _)| room)
-    };
-    let mut seen: [&str; LINKED_ROOMS] = [""; LINKED_ROOMS];
-    let mut queue: [(&str, Option<&'w CompiledPlace>); LINKED_ROOMS] = [("", None); LINKED_ROOMS];
+/// The (room, floor) pairs a link search reaches at most under a
+/// [`Floors`] table, its own among them (redo 8.13).
+const LINKED_NODES: usize = 16;
+
+/// A link search's node: a room and a floor, and the first hop that
+/// reached it, with its ID.
+type Node<'w> = (&'w str, i8, Option<(&'w str, &'w CompiledPlace)>);
+
+/// The place of room `from.0` on floor `from.1` whose `to` leads toward
+/// floor `goal.1` of room `goal.0`, with its ID: one naming a place there,
+/// else the first hop of the shortest chain of places linked by `to`,
+/// breadth first over at most 16 (room, floor) pairs, a place's `to` on its
+/// floor leading to the floor of the place it names, ties by place ID; a
+/// `to` of its own room leading on only to a place on another floor, a
+/// stair or ladder as [`take_link`](crate::take_link) takes it, so a typo
+/// is no way and no door; `None` when no chain reaches it. Without a table (`floored` false)
+/// every place is on floor 0 and the search reaches at most 8 rooms (redo
+/// 8.13).
+fn first_hop<'w>(
+    rooms: &'w RoomRegistry,
+    from: (&'w str, i8),
+    goal: (&str, i8),
+    floored: bool,
+) -> Option<(&'w str, &'w CompiledPlace)> {
+    let most = if floored { LINKED_NODES } else { LINKED_ROOMS };
+    let mut seen: [(&str, i8); LINKED_NODES] = [("", 0); LINKED_NODES];
+    let mut queue: [Node<'w>; LINKED_NODES] = [("", 0, None); LINKED_NODES];
     let (mut known, mut head) = (1, 0);
     seen[0] = from;
-    queue[0] = (from, None);
+    queue[0] = (from.0, from.1, None);
     while head < known {
-        let (room, first) = queue[head];
+        let (room, floor, first) = queue[head];
         head += 1;
         let Some(compiled) = rooms.compiled(room) else {
             continue;
         };
-        for place in compiled.places.values() {
-            let Some(next) = linked(place) else {
+        for (id, place) in &compiled.places {
+            if floored && place.floor != floor {
+                continue;
+            }
+            let Some((next, far)) = place.to.as_deref().and_then(destination) else {
                 continue;
             };
-            let hop = first.unwrap_or(place);
-            if next == goal {
+            let on = if floored {
+                let far = rooms.place(next, far);
+                if next == room && far.is_none_or(|far| far.floor == floor) {
+                    continue;
+                }
+                far.map_or(0, |far| far.floor)
+            } else {
+                0
+            };
+            let hop = first.unwrap_or((id.as_str(), place));
+            if (next, on) == goal {
                 return Some(hop);
             }
-            if known < LINKED_ROOMS && !seen[..known].contains(&next) {
-                seen[known] = next;
-                queue[known] = (next, Some(hop));
+            if known < most && !seen[..known].contains(&(next, on)) {
+                seen[known] = (next, on);
+                queue[known] = (next, on, Some(hop));
                 known += 1;
             }
         }

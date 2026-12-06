@@ -354,8 +354,8 @@ fn a_one_of_shape_takes_each_field_alone_and_refuses_two() {
         );
     }
     assert_eq!(
-        probed, 140,
-        "the cue action's thirty-two forms, the target's four, the hit shape's two, the modifier's \
+        probed, 141,
+        "the cue action's thirty-three forms, the target's four, the hit shape's two, the modifier's \
          four, the ability trigger's four, its target's four, its payload's eight, the offer's two, \
          a chemistry output's thirteen, a projectile end's one, a fixed camera's three, a camera \
          action's two, a condition's eleven, a declared line's modifier's three, a space shape's \

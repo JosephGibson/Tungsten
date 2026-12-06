@@ -454,3 +454,42 @@ fn a_travel_takes_the_rooms_members_out_and_back() {
     assert_eq!(members(&harness), home, "back at the gate");
     assert!(harness.world().resource::<Population>().is_empty());
 }
+
+#[test]
+fn stairway_travel_lands_on_its_places_floor() {
+    use tungsten_core::{Climb, Floor, Floors, PhysicsLayers, floor_of};
+    // The attic's loft is on its floor 1: a traveller lands there on floor
+    // 1, under the attic's table, a climb it was on dropped; back in the
+    // yard, which has no floors, on floor 0.
+    let (mut harness, walker) = rig(0.0, 8);
+    let world = harness.world_mut();
+    world.insert_resource(PhysicsLayers::new([
+        ("world".to_owned(), 0),
+        ("world_1".to_owned(), 1),
+    ]));
+    let attic = json!({ "version": 1, "cell": [16, 16], "size": [8, 4],
+        "floors": { "base": ["world"], "levels": [{ "floor": 1, "layers": ["world_1"] }] },
+        "places": [{ "id": "loft", "point": [3, 1], "floor": 1 }] });
+    world
+        .insert_room("attic", Room::from_json(&attic.to_string()).unwrap())
+        .unwrap();
+    world.insert(
+        walker,
+        Climb {
+            to: Vec2::new(500.0, 500.0),
+            floor: 1,
+            left: 30.0,
+        },
+    );
+    travel(world, walker, "attic.loft").unwrap();
+    until_settled(&mut harness);
+    assert_eq!(room_of(&harness), Some("attic".to_owned()));
+    assert!(!harness.world().has::<Climb>(walker), "its climb dropped");
+    assert!(harness.world().has_resource::<Floors>());
+    assert_eq!(position_of(&harness, walker), Vec2::new(48.0, 16.0));
+    assert_eq!(floor_of(harness.world(), walker), 1);
+    travel(harness.world_mut(), walker, "yard.door").unwrap();
+    until_settled(&mut harness);
+    assert_eq!(room_of(&harness), Some("yard".to_owned()));
+    assert_eq!(harness.world().get::<Floor>(walker), Some(&Floor(0)));
+}

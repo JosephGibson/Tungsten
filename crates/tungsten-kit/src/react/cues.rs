@@ -9,6 +9,7 @@ use std::sync::Arc;
 use glam::Vec2;
 use serde::de::{self, MapAccess, Visitor};
 use serde::{Deserialize, Deserializer, Serialize};
+use tungsten_core::assets::room::RoomRegistry;
 use tungsten_core::camera;
 use tungsten_core::physics::{Collider, Position};
 use tungsten_core::{
@@ -52,6 +53,7 @@ use crate::lifecycle::ended::{Despawning, mark_despawning};
 use crate::lifecycle::hit_stop::{HitStops, hit_stop};
 use crate::lifecycle::waves::start_waves;
 use crate::motion::drive::{centre_of, prefab_centre};
+use crate::nav::door::take_link;
 use crate::overlap::hit::{Struck, optional_offset};
 use crate::overlap::interact::Interacted;
 use crate::overlap::pickup::PickedUp;
@@ -74,7 +76,7 @@ use crate::story::dialogue::{Conversation, DIALOGUE};
 use crate::story::quests::{QuestActionDef, QuestOp, act, check_quest_ref};
 use crate::story::runner::{start_talk, talking};
 use crate::story::say::{SayDef, SayStyle, bark, say_round_trip};
-use crate::story::travel::{TravelDef, request_travel, travel_round_trip};
+use crate::story::travel::{TravelDef, destination, request_travel, travel_round_trip};
 use crate::transform::hierarchy::despawn_recursive;
 
 /// [`CuesPlugin`]'s system, in the react phase, last of the kit's items.
@@ -359,6 +361,7 @@ impl Cues {
 /// | clip | `{ "clip": "hero_land" }`, a [`Clips`] played once on the subject's [`CharacterAnimator`] over its state's ([`play`](CharacterAnimator::play)) |
 /// | camera | `{ "camera": { "raise": "vista.cliff" } }`, or `"release"`: every camera rig whose [`CameraRigId`](crate::CameraRigId) is the name raised, the latest raised winning a tie, or lowered |
 /// | noise | `{ "noise": { "radius": 240 } }`, a noise at the subject's centre, made by it, which every perceiver with hearing within reach hears at its next pass ([`make_noise`](crate::make_noise)); in a world cue at its point, made by none |
+/// | climb | `{ "climb": "inn.stairs" }`, the subject takes the stair or ladder at the place, at once or held still for its `climb` seconds ([`take_link`](crate::take_link), redo 8.13); one climbing, a door, a room not loaded or no such link, a traced skip; never in a world cue |
 /// | hit_stop | `{ "hit_stop": 0.06 }`, the subject's own time stopped from the next step for the seconds while the World runs on ([`hit_stop`](crate::hit_stop)), or `{ "hit_stop": { "seconds": 0.06, "target": "other" } }` the other's |
 /// | waves | `{ "waves": "start" }`, the subject's [`Waves`](crate::Waves) started, its first wave at the waves' next run ([`start_waves`](crate::start_waves)); a schedule started or finished ignores it, a traced skip |
 /// | opinion | `{ "opinion": { "add": -30 } }`, or `"set": 0`, the subject's opinion of the event's other entity added to or set, clamped to ±100 ([`add_opinion`](crate::add_opinion)), or with `"holder": "other"` the other's of the subject; toward a rated character, the counter the holder's faction links when it holds it |
@@ -499,6 +502,9 @@ pub(crate) enum ActionKind {
     /// A cutscene started with the subject and the other (8.1's third
     /// plan): a `String`, `Shop`'s size.
     Cutscene(String),
+    /// The subject's stair or ladder taken (redo 8.13): its place,
+    /// `<room>.<place>`, a `String`, `Shop`'s size.
+    Climb(String),
     /// A noise at the subject's centre, made by it, or a world cue's at its
     /// point (8.2's first plan): its radius, px.
     Noise {
@@ -1692,6 +1698,35 @@ impl CueAction {
         Self::of(ActionKind::Cutscene(id))
     }
 
+    /// The subject takes the stair or ladder at `place`, `"<room>.<place>"`
+    /// (redo 8.13), as [`take_link`](crate::take_link) does: there at once,
+    /// or held still for the place's `climb` seconds. Data form
+    /// `{ "climb": "inn.stairs" }`. Climbing already, a door, a room not
+    /// loaded or no such link: a traced skip; never in a world cue.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use tungsten_kit::CueAction;
+    ///
+    /// let up = CueAction::climb("inn.stairs");
+    /// assert_eq!(serde_json::to_value(&up).unwrap(), serde_json::json!({ "climb": "inn.stairs" }));
+    /// ```
+    ///
+    /// # Panics
+    ///
+    /// When `place` is no `<room>.<place>`.
+    #[must_use]
+    #[track_caller]
+    pub fn climb(place: impl Into<String>) -> Self {
+        let place = place.into();
+        assert!(
+            destination(&place).is_some(),
+            "CueAction::climb: `{place}` is not `<room>.<place>`"
+        );
+        Self::of(ActionKind::Climb(place))
+    }
+
     /// Opens a visit of shop `id`, a `shops` entry, at once, the subject
     /// keeping it and the other entity its customer (redo 8.1), as
     /// [`open_shop`](crate::open_shop) does. Data form
@@ -1867,6 +1902,7 @@ impl CueAction {
             ActionKind::Shop(_) => "shop",
             ActionKind::Travel(_) => "travel",
             ActionKind::Cutscene(_) => "cutscene",
+            ActionKind::Climb(_) => "climb",
             ActionKind::Noise { .. } => "noise",
             ActionKind::HitStop { .. } => "hit_stop",
             ActionKind::Waves => "waves",
@@ -1933,6 +1969,7 @@ pub(crate) enum CueActionDef {
     Shop(String),
     Travel(TravelDef),
     Cutscene(String),
+    Climb(String),
     Noise(NoiseDef),
     HitStop(HitStopDef),
     Waves(WavesActionDef),
@@ -2937,6 +2974,14 @@ impl TryFrom<CueActionDef> for CueAction {
                 }
                 ActionKind::Cutscene(id)
             }
+            CueActionDef::Climb(place) => {
+                if destination(&place).is_none() {
+                    return Err(format!(
+                        "climb: `{place}` is not `<room>.<place>`, each `[a-z][a-z0-9_]*`"
+                    ));
+                }
+                ActionKind::Climb(place)
+            }
             CueActionDef::Noise(def) => ActionKind::Noise { radius: def.radius },
             CueActionDef::HitStop(HitStopDef::Seconds(seconds)) => ActionKind::HitStop {
                 seconds,
@@ -3070,6 +3115,7 @@ impl From<CueAction> for CueActionDef {
             ActionKind::Shop(id) => CueActionDef::Shop(id),
             ActionKind::Travel(travel) => CueActionDef::Travel(*travel),
             ActionKind::Cutscene(id) => CueActionDef::Cutscene(id),
+            ActionKind::Climb(place) => CueActionDef::Climb(place),
             ActionKind::Noise { radius } => CueActionDef::Noise(NoiseDef { radius }),
             ActionKind::HitStop {
                 seconds,
@@ -4568,6 +4614,7 @@ fn check_actions(
                 ));
             }
             ActionKind::Cutscene(id) => check_cutscene_ref(world, &at, id)?,
+            ActionKind::Climb(place) => check_climb(world, &at, place)?,
             ActionKind::PartLabel(part) => {
                 if let Some(ticks) = &part.ticks {
                     for (field, name) in ticks.kind.names() {
@@ -4781,6 +4828,7 @@ fn needs_subject(action: &CueAction) -> bool {
                 ..
             }
             | ActionKind::Act { victim: true, .. }
+            | ActionKind::Climb(_)
             | ActionKind::Squash(_)
             | ActionKind::Flash
             | ActionKind::Clip(_)
@@ -4799,7 +4847,7 @@ fn needs_subject(action: &CueAction) -> bool {
 
 /// Whether a cutscene's skip runs `action` (8.1's third plan): a state
 /// action, `flag`, `counter`, `quest`, `give`, `take`, `effect`, `prefab`,
-/// `roll`, `roll_item`, `despawn`, `waves`, `opinion`, `taunt` or `act`; the presentation (`sound`,
+/// `roll`, `roll_item`, `despawn`, `waves`, `opinion`, `taunt`, `act` or `climb`; the presentation (`sound`,
 /// `say`, `shake`, `burst`, `flash`, `squash`, `clip`, `camera`) and the rest it drops.
 pub(crate) fn changes_state(action: &CueAction) -> bool {
     matches!(
@@ -4818,7 +4866,24 @@ pub(crate) fn changes_state(action: &CueAction) -> bool {
             | ActionKind::Opinion { .. }
             | ActionKind::Taunt { .. }
             | ActionKind::Act { .. }
+            | ActionKind::Climb(_)
     )
+}
+
+/// Checks a `climb`'s place (redo 8.13): a `<room>.<place>`, and a place
+/// of its room while the World holds rooms.
+fn check_climb(world: &World, at: &str, place: &str) -> Result<(), MissingAsset> {
+    let Some((room, id)) = destination(place) else {
+        return Err(MissingAsset::new(at, "`<room>.<place>`", place));
+    };
+    if let Some(rooms) = world
+        .get_resource::<RoomRegistry>()
+        .filter(|rooms| rooms.ids().next().is_some())
+        && rooms.place(room, id).is_none()
+    {
+        return Err(MissingAsset::new(at, "room's place", place));
+    }
+    Ok(())
 }
 
 /// Checks a cutscene's `cue` list (8.1's third plan): no `travel`, then as
@@ -5169,6 +5234,8 @@ const NO_TRAVEL: &str =
 /// Why a `cutscene` started nothing (8.1's third plan).
 const NO_CUTSCENE: &str =
     "a cutscene runs, a travel waits, a room change loads, or no `cutscenes` entry holds the ID";
+/// Why a `climb` crossed nothing (redo 8.13).
+const NO_LINK: &str = "the subject climbs already or is gone, or the place is a door, in a room not loaded, or no stair or ladder";
 const NO_AMOUNT: &str = "the event has no amount";
 const NO_COMMANDS: &str = "the World has no CommandBuffer";
 const NO_QUEUE: &str = "the World has no queue for it";
@@ -6085,6 +6152,11 @@ impl Reactor {
                 let other = target(Target::Other, world);
                 if !play_cutscene(world, id, from, other) {
                     return skip(world, NO_CUTSCENE);
+                }
+            }
+            ActionKind::Climb(place) => {
+                if take_link(world, subject, place).is_err() {
+                    return skip(world, NO_LINK);
                 }
             }
             ActionKind::Noise { radius } => {
@@ -7043,6 +7115,11 @@ fn describe_cues(world: &mut World) {
                 "cutscene",
                 FieldType::Text,
                 "a `cutscenes` ID started with the subject and the other; while one runs, a travel waits or a room change loads, a traced skip",
+            ))
+            .field(FieldDescription::new(
+                "climb",
+                FieldType::Text,
+                "the subject takes the stair or ladder at `<room>.<place>`, a place whose `to` names another of its room's on another floor: there at once, or held still for the place's `climb` seconds; one climbing, a door, a room not loaded or no such link, a traced skip; never in a world cue",
             ))
             .field(FieldDescription::new(
                 "noise",
