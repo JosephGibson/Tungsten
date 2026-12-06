@@ -2746,3 +2746,45 @@ fn the_controller_reports_its_run_jump_step_and_gravity() {
     tuned.set_run_speed(90.0);
     assert_eq!(tuned.run_speed(), 90.0);
 }
+
+/// Floors over the physics layers `world`, 0, and its floor-1 copy
+/// `world_1`, 1 (redo 8.13), made the World's.
+fn floors_table(world: &mut World) {
+    use tungsten_core::{Above, Floors, PhysicsLayers, insert_floors};
+    let physics = PhysicsLayers::new([("world".to_owned(), 0), ("world_1".to_owned(), 1)]);
+    let levels: [(i8, &[&str]); 1] = [(1, &["world_1"])];
+    let table = Floors::new(24.0, Above::Hide, &["world"], &levels, &physics).unwrap();
+    assert!(insert_floors(world, table));
+}
+
+#[test]
+fn another_floor_a_platformers_casts_keep_to_its_floor() {
+    use tungsten_core::set_floor;
+    // Floor 0's tile floor, its top at y 0, and floor 1's ground, a box
+    // whose top is at y 100: floor 0's hero stands on the tiles, floor 1's
+    // falls through them onto its own floor's ground.
+    let (mut world, mut schedule) = rig();
+    floors_table(&mut world);
+    tile_floor(&mut world, 64);
+    let ground = static_box(&mut world, Vec2::new(500.0, 110.0), Vec2::new(500.0, 10.0));
+    set_floor(&mut world, ground, 1);
+    let below = hero(
+        &mut world,
+        Vec2::new(200.0, 0.0),
+        PlatformerController::new(RUN, JUMP),
+    );
+    let above = hero(
+        &mut world,
+        Vec2::new(200.0, 0.0),
+        PlatformerController::new(RUN, JUMP),
+    );
+    set_floor(&mut world, above, 1);
+    steps(&mut world, &mut schedule, 60);
+    for (body, feet) in [(below, 0.0), (above, 100.0)] {
+        let at = position(&world, body).y + HALF.y;
+        assert!(
+            (at - feet).abs() < 1.0 && state(&world, body).grounded(),
+            "its feet at {at}, not {feet}"
+        );
+    }
+}

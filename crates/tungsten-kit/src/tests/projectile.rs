@@ -1546,3 +1546,309 @@ fn a_projectiles_own_shape_meets_its_walls_beside_a_hitbox() {
     let health = world.get::<crate::Health>(mark).unwrap().current();
     assert!(health < 100.0, "the hitbox hit it: {health}");
 }
+
+/// Floors over the physics layers `world`, 0, and its floor-1 copy
+/// `world_1`, 1 (redo 8.13), made the World's.
+fn floors_table(world: &mut World) {
+    use tungsten_core::{Above, Floors, PhysicsLayers, insert_floors};
+    let physics = PhysicsLayers::new([("world".to_owned(), 0), ("world_1".to_owned(), 1)]);
+    let levels: [(i8, &[&str]); 1] = [(1, &["world_1"])];
+    let table = Floors::new(24.0, Above::Hide, &["world"], &levels, &physics).unwrap();
+    assert!(insert_floors(world, table));
+}
+
+#[test]
+fn another_floor_a_projectile_passes_a_floor_0_body_and_stops_at_a_floor_1_one() {
+    use tungsten_core::set_floor;
+    // A shooter on floor 1; a floor-0 slab at x 100 and tile column at x
+    // 160, and a floor-1 slab at x 200. Its bolt, on no floor of its own,
+    // flies on its shooter's: it passes floor 0's slab and tiles and ends
+    // at floor 1's. A bolt on floor 0 of its own ends at floor 0's slab.
+    let left = Vec2::new(-1.0, 0.0);
+    for own in [None, Some(0)] {
+        let (mut world, mut schedule) = wall_rig();
+        floors_table(&mut world);
+        let shooter = world.spawn();
+        set_floor(&mut world, shooter, 1);
+        let lower = slab(&mut world, 100.0, 1);
+        tile_column(&mut world);
+        let upper = slab(&mut world, 200.0, 1);
+        set_floor(&mut world, upper, 1);
+        let bolt = flier(&mut world, 0.0, 1200.0, Projectile::new());
+        world.insert(bolt, crate::Source::new(shooter));
+        if let Some(floor) = own {
+            set_floor(&mut world, bolt, floor);
+        }
+        let got = meetings(&mut world, &mut schedule, bolt, 1.0 / 60.0);
+        let want = match own {
+            None => (
+                "expired",
+                193.0,
+                Some(WallContact::new(Some(upper), left, 0b10)),
+            ),
+            Some(_) => (
+                "expired",
+                93.0,
+                Some(WallContact::new(Some(lower), left, 1)),
+            ),
+        };
+        assert!(same_meetings(&got, &[want]), "{own:?}: {got:?}");
+    }
+}
+
+#[test]
+fn another_floor_a_projectile_keeps_the_floor_it_took_from_its_shooter() {
+    use tungsten_core::set_floor;
+    // A floor-0 slab at x 100 and a floor-1 one at x 200. A shooter on floor
+    // 0 fires, then climbs to floor 1 after the bolt's first step: the bolt
+    // keeps floor 0 and ends at floor 0's slab.
+    let (mut world, mut schedule) = wall_rig();
+    floors_table(&mut world);
+    let shooter = world.spawn();
+    let lower = slab(&mut world, 100.0, 1);
+    let upper = slab(&mut world, 200.0, 1);
+    set_floor(&mut world, upper, 1);
+    let bolt = flier(&mut world, 0.0, 1200.0, Projectile::new());
+    world.insert(bolt, crate::Source::new(shooter));
+    world
+        .resource_mut::<tungsten_core::Time>()
+        .advance_frame(1.0 / 60.0);
+    schedule.run_stage(Stage::FixedUpdate, &mut world, |_, _| {});
+    assert_eq!(world.get::<Floor>(bolt), Some(&Floor(0)), "its shooter's");
+    set_floor(&mut world, shooter, 1);
+    let got = meetings(&mut world, &mut schedule, bolt, 1.0 / 60.0);
+    let left = Vec2::new(-1.0, 0.0);
+    let want = [(
+        "expired",
+        93.0,
+        Some(WallContact::new(Some(lower), left, 1)),
+    )];
+    assert!(same_meetings(&got, &want), "{got:?}");
+}
+
+#[test]
+fn another_floor_upstairs_a_projectiles_pass_layers_act_on_floor_1s_copies() {
+    use tungsten_core::set_floor;
+    // Upstairs, a bolt passing `world`, layer 0, passes floor 1's slab in
+    // its copy, and ends at one in the shared layer 3.
+    let (mut world, mut schedule) = wall_rig();
+    floors_table(&mut world);
+    let wood = slab(&mut world, 100.0, 1);
+    let stone = slab(&mut world, 200.0, 1 << 3);
+    let bolt = flier(
+        &mut world,
+        0.0,
+        1200.0,
+        Projectile::new().with_pass_layers(1),
+    );
+    for entity in [wood, stone, bolt] {
+        set_floor(&mut world, entity, 1);
+    }
+    let got = meetings(&mut world, &mut schedule, bolt, 1.0 / 60.0);
+    let left = Vec2::new(-1.0, 0.0);
+    let want = [
+        (
+            "passed",
+            93.0,
+            Some(WallContact::new(Some(wood), left, 0b10)),
+        ),
+        (
+            "expired",
+            193.0,
+            Some(WallContact::new(Some(stone), left, 1 << 3)),
+        ),
+    ];
+    assert!(same_meetings(&got, &want), "{got:?}");
+}
+
+#[test]
+fn another_floor_upstairs_a_projectiles_bounce_layers_act_on_floor_1s_copies() {
+    use tungsten_core::set_floor;
+    // Upstairs, a bolt turning at `world`, layer 0, turns at floor 1's slab
+    // in its copy, and ends at one in the shared layer 3, a bounce left.
+    let (mut world, mut schedule) = wall_rig();
+    floors_table(&mut world);
+    let iron = slab(&mut world, 100.0, 1);
+    let stone = slab(&mut world, -100.0, 1 << 3);
+    let bolt = flier(
+        &mut world,
+        0.0,
+        1200.0,
+        Projectile::new().with_bounces(2).with_bounce_layers(1),
+    );
+    for entity in [iron, stone, bolt] {
+        set_floor(&mut world, entity, 1);
+    }
+    let got = meetings(&mut world, &mut schedule, bolt, 1.0 / 60.0);
+    let want = [
+        (
+            "bounced",
+            93.0,
+            Some(WallContact::new(Some(iron), Vec2::new(-1.0, 0.0), 0b10)),
+        ),
+        (
+            "expired",
+            -93.0,
+            Some(WallContact::new(Some(stone), Vec2::new(1.0, 0.0), 1 << 3)),
+        ),
+    ];
+    assert!(same_meetings(&got, &want), "{got:?}");
+}
+
+#[test]
+fn another_floor_upstairs_a_projectiles_body_walls_act_on_floor_1s_copies() {
+    use tungsten_core::physics::RigidBodyBundle;
+    use tungsten_core::set_floor;
+    // Upstairs, a bolt whose body walls are `world`, layer 0, passes floor
+    // 0's kinematic body at x 100 and meets floor 1's at x 200, in its
+    // copy, as a wall.
+    let (mut world, mut schedule) = wall_rig();
+    floors_table(&mut world);
+    let body = |world: &mut World, x: f32| {
+        world.spawn_with(RigidBodyBundle::kinematic(
+            Position::new(x, 40.0),
+            Collider::aabb(Vec2::new(5.0, 50.0)),
+        ))
+    };
+    body(&mut world, 100.0);
+    let cart = body(&mut world, 200.0);
+    let bolt = flier(
+        &mut world,
+        0.0,
+        1200.0,
+        Projectile::new().with_body_walls(1),
+    );
+    for entity in [cart, bolt] {
+        set_floor(&mut world, entity, 1);
+    }
+    let got = meetings(&mut world, &mut schedule, bolt, 1.0 / 60.0);
+    let want = [(
+        "expired",
+        193.0,
+        Some(WallContact::new(Some(cart), Vec2::new(-1.0, 0.0), 0b10)),
+    )];
+    assert!(same_meetings(&got, &want), "{got:?}");
+}
+
+#[test]
+fn another_floor_a_blast_spares_another_floor() {
+    use tungsten_core::physics::{RigidBodyBundle, Velocity};
+    use tungsten_core::set_floor;
+    // A floor-1 shooter's bolt, on no floor of its own, ends at its range,
+    // x 150, in a blast that pushes too: of a bystander and a crate on each
+    // floor beside its end, floor 1's alone are hurt and pushed.
+    let (mut world, mut schedule) = blast_rig(true);
+    floors_table(&mut world);
+    let shooter = world.spawn();
+    set_floor(&mut world, shooter, 1);
+    let end: ProjectileEnd =
+        serde_json::from_value(json!({ "blast": { "radius": 50, "damage": 10, "impulse": 100 } }))
+            .unwrap();
+    let mut projectile = Projectile::new().with_range(150.0);
+    projectile.end = Some(end);
+    let shot = bolt(&mut world, projectile);
+    world.insert(shot, crate::Source::new(shooter));
+    let people = [0, 1].map(|floor| {
+        let one = bystander(&mut world, Vec2::new(150.0, 20.0));
+        set_floor(&mut world, one, floor);
+        one
+    });
+    // A crate on each floor, and one on floor 0 in layer 3, shared by
+    // every floor.
+    let crates = [(0, 1), (1, 1), (0, 1 << 3)].map(|(floor, layers)| {
+        let crate_ = world.spawn_with(RigidBodyBundle::dynamic(
+            Position::new(170.0, 0.0),
+            Collider::circle(4.0),
+        ));
+        world.get_mut::<RigidBody>(crate_).unwrap().layers = layers;
+        set_floor(&mut world, crate_, floor);
+        crate_
+    });
+    for _ in 0..30 {
+        blast_step(&mut world, &mut schedule);
+    }
+    let health = people.map(|one| world.get::<crate::Health>(one).unwrap().current());
+    assert!(
+        (health[0] - 100.0).abs() < 1e-6 && health[1] < 100.0,
+        "{health:?}"
+    );
+    let pushed = crates.map(|crate_| world.get::<Velocity>(crate_).unwrap().0.x);
+    assert!(
+        pushed[0].abs() < 1e-6 && pushed[1] > 0.0 && pushed[2].abs() < 1e-6,
+        "{pushed:?}"
+    );
+}
+
+#[test]
+fn another_floor_a_projectiles_hits_keep_to_its_floor() {
+    use tungsten_core::set_floor;
+    // A piercing bolt on floor 1 over a target on each floor strikes floor
+    // 1's alone.
+    let (mut world, mut schedule) = projectile_rig(&[]);
+    floors_table(&mut world);
+    target(&mut world);
+    let above = target(&mut world);
+    set_floor(&mut world, above, 1);
+    let bolt = world.spawn_with((
+        tungsten_core::Transform::from_position(Vec2::ZERO),
+        Hitbox::new(HitShape::circle(2.0), 10.0),
+        Projectile::new().with_pierce(1),
+    ));
+    set_floor(&mut world, bolt, 1);
+    fixed_step(&mut world, &mut schedule);
+    let struck: Vec<Entity> = world
+        .resource::<tungsten_core::EventQueue<Struck>>()
+        .iter()
+        .map(|struck| struck.target)
+        .collect();
+    assert_eq!(struck, [above]);
+}
+
+#[test]
+fn another_floor_upstairs_a_bodiless_wall_is_in_floor_1s_copy() {
+    use tungsten_core::set_floor;
+    // Upstairs, a collider without a body at x 100 is in floor 1's copy of
+    // layer 0: a bolt passing `world` passes it, and one turning at `world`
+    // turns at it; each ends at a slab in the shared layer 3.
+    let left = Vec2::new(-1.0, 0.0);
+    for turning in [false, true] {
+        let (mut world, mut schedule) = wall_rig();
+        floors_table(&mut world);
+        let post = world.spawn_with((
+            Position::new(100.0, 40.0),
+            Collider::aabb(Vec2::new(5.0, 50.0)),
+        ));
+        let stone = slab(&mut world, if turning { -100.0 } else { 200.0 }, 1 << 3);
+        let projectile = if turning {
+            Projectile::new().with_bounces(2).with_bounce_layers(1)
+        } else {
+            Projectile::new().with_pass_layers(1)
+        };
+        let bolt = flier(&mut world, 0.0, 1200.0, projectile);
+        for entity in [post, stone, bolt] {
+            set_floor(&mut world, entity, 1);
+        }
+        let got = meetings(&mut world, &mut schedule, bolt, 1.0 / 60.0);
+        let post_met = Some(WallContact::new(Some(post), left, 0b10));
+        let want = if turning {
+            [
+                ("bounced", 93.0, post_met),
+                (
+                    "expired",
+                    -93.0,
+                    Some(WallContact::new(Some(stone), -left, 1 << 3)),
+                ),
+            ]
+        } else {
+            [
+                ("passed", 93.0, post_met),
+                (
+                    "expired",
+                    193.0,
+                    Some(WallContact::new(Some(stone), left, 1 << 3)),
+                ),
+            ]
+        };
+        assert!(same_meetings(&got, &want), "turning {turning}: {got:?}");
+    }
+}

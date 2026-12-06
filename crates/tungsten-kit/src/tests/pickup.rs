@@ -538,3 +538,89 @@ fn a_pickup_without_an_item_collects_as_before() {
         "the far item lies beside a collector with no bag"
     );
 }
+
+/// Floors over the physics layers `world`, 0, and its floor-1 copy
+/// `world_1`, 1 (redo 8.13), made the World's.
+fn floors_table(world: &mut World) {
+    use tungsten_core::{Above, Floors, PhysicsLayers, insert_floors};
+    let physics = PhysicsLayers::new([("world".to_owned(), 0), ("world_1".to_owned(), 1)]);
+    let levels: [(i8, &[&str]); 1] = [(1, &["world_1"])];
+    let table = Floors::new(24.0, Above::Hide, &["world"], &levels, &physics).unwrap();
+    assert!(insert_floors(world, table));
+}
+
+#[test]
+fn another_floor_a_pickup_falls_onto_its_own_floors_ground() {
+    use tungsten_core::physics::{Collider, RigidBodyBundle};
+    use tungsten_core::set_floor;
+
+    // A floor-0 slab whose top is at y −40 and a floor-1 one whose top is
+    // at y 0, over x 200 to 240: a coin on each floor, falling at 60 px/s
+    // from y −100, rests the skin above its own floor's slab.
+    let (mut world, mut schedule, _) = pickup_rig(0.0);
+    floors_table(&mut world);
+    world.spawn_with(RigidBodyBundle::r#static(
+        Position::new(220.0, -30.0),
+        Collider::aabb(Vec2::new(20.0, 10.0)),
+    ));
+    let upper = world.spawn_with(RigidBodyBundle::r#static(
+        Position::new(220.0, 10.0),
+        Collider::aabb(Vec2::new(20.0, 10.0)),
+    ));
+    set_floor(&mut world, upper, 1);
+    let coins = [0, 1].map(|floor| {
+        let at = Vec2::new(220.0, -100.0);
+        let coin = Pickup::new(HitShape::circle(4.0))
+            .with_filter(TagFilter::new().all(["team.none"]))
+            .with_fall(60.0);
+        let coin = world.spawn_with((Position(at), PrevPosition(at), coin));
+        set_floor(&mut world, coin, floor);
+        coin
+    });
+    for _ in 0..180 {
+        pickup_step(&mut world, &mut schedule);
+    }
+    let y = coins.map(|coin| world.get::<Position>(coin).unwrap().0.y);
+    assert!(
+        (y[0] - (-44.0 - 0.01)).abs() < 1e-3 && (y[1] - (-4.0 - 0.01)).abs() < 1e-3,
+        "{y:?}"
+    );
+}
+
+#[test]
+fn another_floor_a_pickup_is_drawn_and_collected_on_its_floor_alone() {
+    use crate::{Hurtbox, Stats};
+    use tungsten_core::{EventQueue, Transform, set_floor};
+
+    // The rig's collector at the origin is on floor 0; a floor-1 one stands
+    // 250 px up. A magnet coin on each floor 100 px up: floor 0's goes down
+    // to its collector, floor 1's up to its own floor's, the farther.
+    let (mut world, mut schedule, below) = pickup_rig(0.0);
+    world.register_event::<PickedUp>();
+    floors_table(&mut world);
+    let at = Vec2::new(0.0, -250.0);
+    let above = world.spawn_with((
+        Transform::from_position(at),
+        Position(at),
+        Hurtbox::new(HitShape::circle(0.25)),
+        Stats::new().with(Stats::PICKUP_RADIUS, 300.0),
+    ));
+    set_floor(&mut world, above, 1);
+    let coins = [0, 1].map(|floor| {
+        let at = Vec2::new(0.0, -100.0);
+        let coin = Pickup::new(HitShape::circle(0.25)).with_magnet(300.0);
+        let coin = world.spawn_with((Position(at), PrevPosition(at), coin));
+        set_floor(&mut world, coin, floor);
+        coin
+    });
+    for _ in 0..60 {
+        pickup_step(&mut world, &mut schedule);
+    }
+    let mut sent: Vec<(Entity, Entity)> = world
+        .resource::<EventQueue<PickedUp>>()
+        .iter()
+        .map(|picked| (picked.entity, picked.by))
+        .collect();
+    sent.sort_by_key(|&(coin, _)| coin.id());
+    assert_eq!(sent, [(coins[0], below), (coins[1], above)]);
+}

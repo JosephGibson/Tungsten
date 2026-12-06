@@ -11,7 +11,9 @@ use tungsten_core::physics::{
     BodyKind, Collider, PhysicsConfig, Position, RigidBody, Shape, SpatialFilter, SpatialHit,
     cast_ray_where, overlap,
 };
-use tungsten_core::{Entity, Inspectable, Plugin, Schedule, SpawnContext, World, system};
+use tungsten_core::{
+    Entity, Inspectable, Plugin, Schedule, SpawnContext, World, floor_filter, system,
+};
 
 use super::navigator::NAVIGATE;
 use crate::foundation::describe::{
@@ -799,6 +801,7 @@ impl Runner {
             half_extents: Vec2::new(8.0, (body.half.y - 4.0).max(1.0)),
         };
         let filter = SpatialFilter::new().with_tiles(false).excluding(body.me);
+        let filter = floor_filter(world, body.me, filter);
         if self.met.capacity() == 0 {
             self.met.reserve(AHEAD_BODIES);
         }
@@ -859,16 +862,16 @@ fn firm(world: &World, hit: &SpatialHit) -> bool {
 }
 
 /// Whether a ray from `from` along `direction` meets ground or wall within
-/// `distance`, passing every other body.
+/// `distance`, passing every other body, on the body's floor.
 fn solid(world: &World, body: &Body, from: Vec2, direction: Vec2, distance: f32) -> bool {
-    let filter = SpatialFilter::new().excluding(body.me);
+    let filter = floor_filter(world, body.me, SpatialFilter::new().excluding(body.me));
     cast_ray_where(world, from, direction, distance, &filter, |hit| {
         firm(world, hit)
     })
     .is_some()
 }
 
-/// The first ground or wall a ray meets, its hit.
+/// The first ground or wall a ray meets on the body's floor, its hit.
 fn first(
     world: &World,
     body: &Body,
@@ -876,7 +879,7 @@ fn first(
     direction: Vec2,
     distance: f32,
 ) -> Option<SpatialHit> {
-    let filter = SpatialFilter::new().excluding(body.me);
+    let filter = floor_filter(world, body.me, SpatialFilter::new().excluding(body.me));
     cast_ray_where(world, from, direction, distance, &filter, |hit| {
         firm(world, hit)
     })

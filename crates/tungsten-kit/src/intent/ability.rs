@@ -15,7 +15,7 @@ use tungsten_core::save::{RefCodec, RefReader, RefWriter, SaveOptions};
 use tungsten_core::{
     AssetRegistry, CommandBuffer, ComponentRegistry, DataRef, DataRegistry, Entity, EventQueue,
     Inspectable, MissingAsset, Plugin, PrefabRegistry, PreparedComponent, Schedule, SpawnContext,
-    Time, Transform, World, system,
+    Time, Transform, World, floor_filter, system,
 };
 
 use crate::build::handlers::{queue_use, use_calls};
@@ -3806,7 +3806,8 @@ fn prefab_shape(world: &World, id: &str) -> Option<Shape> {
 /// Whether prefab `id`'s body, centred on `point`, meets no solid tile and
 /// no body that is not dynamic there, `user`'s aside, at the last physics
 /// step's positions: core's overlap under the default filter, every layer,
-/// no sensors. A prefab without a body always has room.
+/// no sensors, on `user`'s floor under a `Floors` table (redo 8.13). A
+/// prefab without a body always has room.
 fn room_for(world: &World, id: &str, point: Vec2, user: Entity) -> bool {
     let Some(shape) = prefab_shape(world, id) else {
         return true;
@@ -3816,7 +3817,7 @@ fn room_for(world: &World, id: &str, point: Vec2, user: Entity) -> bool {
         world,
         shape,
         point,
-        &SpatialFilter::new().excluding(user),
+        &floor_filter(world, user, SpatialFilter::new().excluding(user)),
         &mut met,
     );
     met.iter().all(|hit| {

@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use tungsten_core::physics::{
     BodyKind, Collider, Position, RigidBody, Shape, SpatialFilter, apply_impulse, cast_ray_where,
 };
-use tungsten_core::{Entity, MissingAsset, World};
+use tungsten_core::{Entity, Floors, MissingAsset, World, floor_filter, floor_of};
 
 use crate::damage::health::Health;
 use crate::foundation::describe::{
@@ -500,7 +500,8 @@ pub(crate) fn widen(world: &mut World, dt: f32) {
 }
 
 /// Each ray's unit direction and how far it runs: to its first wall, a
-/// solid tile or a static body other than `user`'s, within the reach.
+/// solid tile or a static body other than `user`'s, on `user`'s floor
+/// under a `Floors` table, within the reach.
 fn cast(
     world: &World,
     user: Entity,
@@ -509,7 +510,7 @@ fn cast(
     cone: &Cone,
 ) -> Vec<(Vec2, f32)> {
     let half = cone.half_angle.to_radians();
-    let filter = SpatialFilter::new().excluding(user);
+    let filter = floor_filter(world, user, SpatialFilter::new().excluding(user));
     (0..cone.rays)
         .map(|i| {
             let angle = if cone.rays == 1 {
@@ -601,10 +602,16 @@ fn land(
     seen: [&mut Vec<Entity>; 2],
 ) {
     let [hit, pushed] = seen;
+    // Under a `Floors` table, a target or body on another floor than its
+    // user's is out of its reach (redo 8.13).
+    let floor = world
+        .has_resource::<Floors>()
+        .then(|| floor_of(world, user));
     let targets: Vec<(Entity, Vec2, Vec2)> = world
         .query::<(Entity, &Hurtbox)>()
         .filter(|&(entity, _)| {
             entity != user
+                && floor.is_none_or(|floor| floor_of(world, entity) == floor)
                 && !hit.contains(&entity)
                 && !world.has::<Despawning>(entity)
                 && !world.get::<Health>(entity).is_some_and(Health::is_dead)
@@ -649,7 +656,10 @@ fn land(
     let bodies: Vec<(Entity, Vec2, Vec2)> = world
         .query::<(Entity, &RigidBody, &Collider, &Position)>()
         .filter(|&(entity, body, ..)| {
-            body.kind == BodyKind::Dynamic && entity != user && !pushed.contains(&entity)
+            body.kind == BodyKind::Dynamic
+                && entity != user
+                && floor.is_none_or(|floor| floor_of(world, entity) == floor)
+                && !pushed.contains(&entity)
         })
         .filter_map(|(entity, _, collider, position)| {
             let centre = collider.center(position.0);

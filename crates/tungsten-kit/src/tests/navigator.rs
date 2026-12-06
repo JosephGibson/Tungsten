@@ -913,3 +913,67 @@ fn a_navigator_beside_a_refused_pattern_writes_its_intent() {
     assert_eq!(nav(&world, drover).heading(), None, "no heading recorded");
     assert!(world.get::<Intent>(drover).unwrap().movement().x > 0.0);
 }
+
+/// Floors over the physics layers `world`, 0, and its floor-1 copy
+/// `world_1`, 1 (redo 8.13), made the World's.
+fn floors_table(world: &mut World) {
+    use tungsten_core::{Above, Floors, PhysicsLayers, insert_floors};
+    let physics = PhysicsLayers::new([("world".to_owned(), 0), ("world_1".to_owned(), 1)]);
+    let levels: [(i8, &[&str]); 1] = [(1, &["world_1"])];
+    let table = Floors::new(24.0, Above::Hide, &["world"], &levels, &physics).unwrap();
+    assert!(insert_floors(world, table));
+}
+
+#[test]
+fn another_floor_a_navigator_plans_on_its_own_floors_grid() {
+    use tungsten_core::{LayerPhysics, set_floor};
+    // One map: floor 0's wall down column 5, open at the bottom row, and
+    // floor 1's down column 8, open at the top row. A walker on each floor,
+    // in a World of its own, goes round its own floor's wall alone.
+    let run = |floor: i8| {
+        let (mut world, mut schedule) = rig();
+        floors_table(&mut world);
+        let mut map = TilemapData::new(16, 16, 12, 8);
+        let solid = map.add_tile("solid");
+        let lower = map.add_layer("walls", LayerKind::Collision);
+        let upper = map.add_layer("walls_1", LayerKind::Collision);
+        map.set_layer_physics(
+            upper,
+            LayerPhysics {
+                layers: 0b10,
+                mask: !0b1,
+            },
+        );
+        for row in 0..7 {
+            map.set_tile(lower, 5, row, solid);
+            map.set_tile(upper, 8, row + 1, solid);
+        }
+        world
+            .resource_mut::<TilemapRegistry>()
+            .insert("walls".into(), map);
+        let placed = world.spawn();
+        world.insert(placed, TilemapInstance::new("walls", Vec2::ZERO));
+        let target = centre_of_cell(10, 3);
+        let walker = walker(&mut world, centre_of_cell(2, 3), goal(target));
+        set_floor(&mut world, walker, floor);
+        let (mut top, mut bottom) = (f32::MAX, f32::MIN);
+        let took = until(&mut world, &mut schedule, 900, |world| {
+            top = top.min(at(world, walker).y);
+            bottom = bottom.max(at(world, walker).y);
+            nav(world, walker).arrived()
+        });
+        assert!(took.is_some(), "floor {floor}: arrived");
+        assert!(at(&world, walker).distance(target) <= 4.0);
+        (top, bottom)
+    };
+    let (top, bottom) = run(0);
+    assert!(
+        bottom >= 7.0 * 16.0 + 5.0 && top >= 16.0,
+        "floor 0 through the bottom row alone: {top} to {bottom}"
+    );
+    let (top, bottom) = run(1);
+    assert!(
+        top <= 16.0 - 5.0 && bottom < 7.0 * 16.0,
+        "floor 1 through the top row alone: {top} to {bottom}"
+    );
+}

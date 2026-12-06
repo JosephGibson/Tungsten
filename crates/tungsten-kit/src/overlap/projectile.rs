@@ -8,8 +8,8 @@ use tungsten_core::physics::{
     Velocity, cast_shape, overlap,
 };
 use tungsten_core::{
-    Entity, EventQueue, Inspectable, MissingAsset, Plugin, Schedule, SpawnContext, Transform,
-    World, system,
+    Entity, EventQueue, Floor, Floors, Inspectable, MissingAsset, Plugin, Schedule, SpawnContext,
+    Transform, World, floor_of, set_floor, system,
 };
 
 use crate::build::handlers::{chains_queue, queue_chain};
@@ -113,6 +113,12 @@ const CHAINED: &str = "delivery.chained";
 /// [`ProjectileExpired`], the cue event `expired`, with the wall it ended
 /// at, and the kit's end-of-step despawn takes it after its cues. A
 /// dynamic body or a child is skipped, with one warning.
+///
+/// Under a [`Floors`] table it flies on its floor, one on no floor of its
+/// own taking its [`Source`](crate::Source)'s at its first step and
+/// keeping it: its walls and the hurtboxes it hits are that floor's, and
+/// the layers it names are put on that floor ([`Floors::bits_on`]) (redo
+/// 8.13).
 ///
 /// A [`Volley`](crate::Volley)'s family round strikes no target its family
 /// struck or another of its rounds claimed, and past a strike with no
@@ -997,6 +1003,7 @@ impl ProjectileRunner {
         let order = order_of(world);
         self.projectiles.sort_by_key(|&entity| order.key(entity));
         Stopped::of(world).drop_from(&mut self.projectiles);
+        let floored = world.has_resource::<Floors>();
         for i in 0..self.projectiles.len() {
             let entity = self.projectiles[i];
             if world.has::<Despawning>(entity) {
@@ -1005,7 +1012,12 @@ impl ProjectileRunner {
             match body_of(world, entity) {
                 Body::Dynamic => self.warned.skip("Projectile", entity, Skip::Dynamic),
                 Body::Child => self.warned.skip("Projectile", entity, Skip::Child),
-                _ => self.fly(world, &grid, entity, dt, families.as_mut()),
+                _ => {
+                    if floored {
+                        keep_shooters_floor(world, entity);
+                    }
+                    self.fly(world, &grid, entity, dt, families.as_mut());
+                }
             }
         }
         world.insert_resource(grid);
@@ -1072,6 +1084,7 @@ impl ProjectileRunner {
         let mut stop = None;
         if length > 0.0 {
             let pass = world.get::<Projectile>(entity).unwrap().pass_layers;
+            let pass = flight_bits(world, entity, pass);
             if let Some((t, wall, frame)) = self.wall(world, entity, &walls, length, pass) {
                 until = t;
                 stop = Some(Stop::Wall(wall, frame));
@@ -1163,7 +1176,13 @@ impl ProjectileRunner {
         pass: u32,
     ) -> Option<(f32, WallContact, Vec2)> {
         let motion = sweep.end - sweep.start;
-        let tiles = SpatialFilter::new().with_bodies(false);
+        // Under a `Floors` table, its casts keep to the floor it flies on,
+        // and `pass` is already on it (redo 8.13).
+        let flight = flight(world, entity);
+        let on_floor = |filter: SpatialFilter| {
+            flight.map_or(filter, |(floors, floor)| floors.narrow(filter, floor))
+        };
+        let tiles = on_floor(SpatialFilter::new().with_bodies(false));
         let tile_contact = |hit: SpatialHit| {
             (
                 (hit.distance / length).clamp(0.0, 1.0),
@@ -1188,11 +1207,12 @@ impl ProjectileRunner {
         let around = Shape::Aabb {
             half_extents: (max - min) * 0.5,
         };
-        let bodies = SpatialFilter::new().with_tiles(false).excluding(entity);
+        let bodies = on_floor(SpatialFilter::new().with_tiles(false).excluding(entity));
         overlap(world, around, (min + max) * 0.5, &bodies, &mut self.walls);
         let body_walls = world
             .get::<Projectile>(entity)
             .map_or(0, |projectile| projectile.body_walls);
+        let body_walls = flight_bits(world, entity, body_walls);
         let source = world.get::<Source>(entity).map(|source| source.entity());
         for &wall in &self.walls {
             let Some(wall) = wall else {
@@ -1200,7 +1220,16 @@ impl ProjectileRunner {
             };
             let body = world.get::<RigidBody>(wall);
             let moving = body.is_some_and(|body| body.kind != BodyKind::Static);
-            let layers = body.map_or(RigidBody::DEFAULT_LAYERS, |body| body.layers);
+            // A collider without a body is in layer 0, on its floor's copy
+            // under a table, as the physics gathers it.
+            let layers = body.map_or_else(
+                || {
+                    flight.map_or(RigidBody::DEFAULT_LAYERS, |(floors, _)| {
+                        floors.bits_on(RigidBody::DEFAULT_LAYERS, floor_of(world, wall))
+                    })
+                },
+                |body| body.layers,
+            );
             if moving && (layers & body_walls == 0 || Some(wall) == source) {
                 continue;
             }
@@ -1300,9 +1329,13 @@ impl ProjectileRunner {
         }
         let (min, max) = sweep.bounds();
         grid.candidates(min, max, &mut self.candidates);
+        // Under a `Floors` table, a hurtbox on another floor is out of its
+        // reach (redo 8.13).
+        let floor = flight(world, entity).map(|(_, floor)| floor);
         for &index in &self.candidates {
             let entry = &grid.entries()[index as usize];
             if hitbox.has_hit(entry.entity)
+                || floor.is_some_and(|floor| floor_of(world, entry.entity) != floor)
                 || spares(world, entity, entry.entity)
                 || !hitbox.filter().matches(world.get::<Tags>(entry.entity))
             {
@@ -1392,11 +1425,38 @@ impl ProjectileRunner {
 }
 
 /// Whether the projectile turns at a wall in `layers`: one in its bounce
-/// layers, with bounces left.
+/// layers, put on the floor it flies on, with bounces left.
 fn turns(world: &World, entity: Entity, layers: u32) -> bool {
     world.get::<Projectile>(entity).is_some_and(|projectile| {
-        projectile.bounced < projectile.bounces && layers & projectile.bounce_layers != 0
+        let bounce = flight_bits(world, entity, projectile.bounce_layers);
+        projectile.bounced < projectile.bounces && layers & bounce != 0
     })
+}
+
+/// Under a [`Floors`] table, the table and the floor `entity`, a
+/// projectile, flies on (redo 8.13); `None` without a table.
+fn flight(world: &World, entity: Entity) -> Option<(&Floors, i8)> {
+    let floors = world.get_resource::<Floors>()?;
+    Some((floors, floor_of(world, entity)))
+}
+
+/// Under a [`Floors`] table, gives `entity`, a projectile on no floor of its
+/// own, its [`Source`]'s floor, which it keeps from then on whatever its
+/// shooter does (redo 8.13); one without a source stays on floor 0.
+fn keep_shooters_floor(world: &mut World, entity: Entity) {
+    if world.has::<Floor>(entity) {
+        return;
+    }
+    if let Some(source) = world.get::<Source>(entity).map(|source| source.entity()) {
+        let floor = floor_of(world, source);
+        set_floor(world, entity, floor);
+    }
+}
+
+/// `bits`, layers a projectile names, put on the floor it flies on under a
+/// [`Floors`] table ([`Floors::bits_on`]); `bits` themselves without one.
+fn flight_bits(world: &World, entity: Entity, bits: u32) -> u32 {
+    flight(world, entity).map_or(bits, |(floors, floor)| floors.bits_on(bits, floor))
 }
 
 /// Puts `entity`'s point at `point`: a root's `Position`, else its

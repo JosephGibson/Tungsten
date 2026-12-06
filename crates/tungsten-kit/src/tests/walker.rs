@@ -303,3 +303,45 @@ fn a_walker_without_a_controller_is_refused() {
         assert_eq!(world.get::<Walker>(refused).unwrap().ahead(), None);
     }
 }
+
+/// Floors over the physics layers `world`, 0, and its floor-1 copy
+/// `world_1`, 1 (redo 8.13), made the World's.
+fn floors_table(world: &mut World) {
+    use tungsten_core::{Above, Floors, PhysicsLayers, insert_floors};
+    let physics = PhysicsLayers::new([("world".to_owned(), 0), ("world_1".to_owned(), 1)]);
+    let levels: [(i8, &[&str]); 1] = [(1, &["world_1"])];
+    let table = Floors::new(24.0, Above::Hide, &["world"], &levels, &physics).unwrap();
+    assert!(insert_floors(world, table));
+}
+
+#[test]
+fn another_floor_a_walkers_casts_keep_to_its_floor() {
+    use tungsten_core::set_floor;
+    // Ground from 0 to 400 on each floor, and a wall at 300 on floor 0
+    // alone: floor 0's walker turns at the wall, floor 1's walks past it
+    // to its ground's end, neither leaving its ground.
+    let (mut world, mut schedule) = rig();
+    floors_table(&mut world);
+    ground(&mut world, 0.0, 400.0, 300.0);
+    let upper = ground(&mut world, 0.0, 400.0, 300.0);
+    set_floor(&mut world, upper, 1);
+    block(&mut world, 300.0, 320.0, 220.0, 300.0);
+    let below = walker(&mut world, Vec2::new(100.0, 300.0), Walker::new(1.0));
+    let above = walker(&mut world, Vec2::new(100.0, 300.0), Walker::new(1.0));
+    set_floor(&mut world, above, 1);
+    let mut turned = [None, None];
+    for _ in 0..400 {
+        step(&mut world, &mut schedule);
+        for (i, goblin) in [below, above].into_iter().enumerate() {
+            assert!(at(&world, goblin).y < 300.0, "never off its ground");
+            if turned[i].is_none() && heading(&world, goblin) < 0.0 {
+                turned[i] = Some(at(&world, goblin).x);
+            }
+        }
+    }
+    let [Some(wall), Some(ledge)] = turned else {
+        panic!("{turned:?}");
+    };
+    assert!(wall > 270.0 && wall <= 292.0, "floor 0 at its wall: {wall}");
+    assert!(ledge > 330.0, "floor 1 past it, at its ledge: {ledge}");
+}

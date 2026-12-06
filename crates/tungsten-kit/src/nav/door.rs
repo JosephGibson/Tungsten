@@ -7,7 +7,7 @@ use std::collections::HashSet;
 
 use serde::{Deserialize, Serialize};
 use tungsten_core::physics::{BodyKind, Collider, Position, RigidBody};
-use tungsten_core::{Entity, Inspectable, World};
+use tungsten_core::{Entity, Floors, Inspectable, World, floor_of};
 
 use super::grid::{DoorBox, NavGrids};
 use crate::foundation::describe::{
@@ -44,7 +44,7 @@ pub(crate) const DOOR: &str = "door";
 pub struct Door {
     open: Condition,
     /// Not saved: the layers and mask its body was spawned with, read at its
-    /// first pass before any write.
+    /// first pass before any write; on floor 0 under a `Floors` table.
     #[serde(skip)]
     spawned: Option<(u32, u32)>,
     /// Not saved: whether it stood open at its last pass.
@@ -114,11 +114,28 @@ pub(crate) fn pass_doors(
         };
         let door = world.get::<Door>(entity).unwrap();
         let open = door.open.holds(world, Some(entity), None);
-        let (layers, mask) = door.spawned.unwrap_or((body.layers, body.mask));
+        // Under a `Floors` table the spawned bits are kept on floor 0 and
+        // put on the door's floor at each pass (redo 8.13): a first pass
+        // before the floors pass keeps no floor's bits, and a reassigned
+        // copy leaves the kept bits good, as the base never changes under a
+        // live World.
+        let floors = world.get_resource::<Floors>();
+        let on = |(layers, mask): (u32, u32), floor: i8| {
+            floors.map_or((layers, mask), |floors| {
+                (floors.bits_on(layers, floor), floors.bits_on(mask, floor))
+            })
+        };
+        let spawned = door
+            .spawned
+            .unwrap_or_else(|| on((body.layers, body.mask), 0));
+        let (layers, mask) = match floors {
+            Some(_) => on(spawned, floor_of(world, entity)),
+            None => spawned,
+        };
         let first = door.spawned.is_none();
         let flipped = first || open != door.was_open;
         let door = world.get_mut::<Door>(entity).unwrap();
-        door.spawned = Some((layers, mask));
+        door.spawned = Some(spawned);
         door.was_open = open;
         if flipped {
             let body = world.get_mut::<RigidBody>(entity).unwrap();

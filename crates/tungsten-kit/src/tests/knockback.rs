@@ -331,3 +331,54 @@ fn knockback_reports_its_data() {
             .is_err()
     );
 }
+
+/// Floors over the physics layers `world`, 0, and its floor-1 copy
+/// `world_1`, 1 (redo 8.13), made the World's.
+fn floors_table(world: &mut World) {
+    use tungsten_core::{Above, Floors, PhysicsLayers, insert_floors};
+    let physics = PhysicsLayers::new([("world".to_owned(), 0), ("world_1".to_owned(), 1)]);
+    let levels: [(i8, &[&str]); 1] = [(1, &["world_1"])];
+    let table = Floors::new(24.0, Above::Hide, &["world"], &levels, &physics).unwrap();
+    assert!(insert_floors(world, table));
+}
+
+#[test]
+fn another_floor_knockback_slides_a_body_by_its_own_floors_walls() {
+    use tungsten_core::set_floor;
+    let (mut world, mut schedule) = rig();
+    floors_table(&mut world);
+    // Floor 0's wall, its left face at x 100, and floor 1's at x 200; a
+    // crate on each floor at x 80 knocked along +x at 1,800 px/s, falling
+    // to 0 over 0.2 s: 180 px, so each stops at its own floor's wall.
+    let wall = |world: &mut World, face: f32| {
+        world.spawn_with(RigidBodyBundle::r#static(
+            Position(Vec2::new(face + 10.0, 0.0)),
+            Collider::aabb(Vec2::new(10.0, 500.0)),
+        ))
+    };
+    wall(&mut world, 100.0);
+    let upper = wall(&mut world, 200.0);
+    set_floor(&mut world, upper, 1);
+    let crates = [0, 1].map(|floor| {
+        let crate_ = world.spawn_with(
+            RigidBodyBundle::kinematic(
+                Position(Vec2::new(80.0, 0.0)),
+                Collider::aabb(Vec2::splat(8.0)),
+            )
+            .with((Knockback::new(0.2),)),
+        );
+        set_floor(&mut world, crate_, floor);
+        crate_
+    });
+    // Two steps first, so the casts see the walls.
+    steps(&mut world, &mut schedule, 2);
+    for crate_ in crates {
+        assert!(knock_back(&mut world, crate_, Vec2::new(1800.0, 0.0)));
+    }
+    steps(&mut world, &mut schedule, 20);
+    let x = crates.map(|crate_| position(&world, crate_).x);
+    assert!(
+        (x[0] - 92.0).abs() < 0.05 && (x[1] - 192.0).abs() < 0.05,
+        "{x:?}"
+    );
+}

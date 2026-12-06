@@ -13,7 +13,7 @@ use tungsten_core::physics::{
     take_push, wake,
 };
 use tungsten_core::{
-    Entity, Inspectable, PhysicsConfig, Plugin, Schedule, SpawnContext, World, system,
+    Entity, Inspectable, PhysicsConfig, Plugin, Schedule, SpawnContext, World, floor_filter, system,
 };
 
 use crate::count_down;
@@ -870,7 +870,7 @@ impl PlatformerController {
                 fell: 0.0,
             };
         }
-        let base = self.filter.excluding(entity);
+        let base = floor_filter(world, entity, self.filter.excluding(entity));
         let floor_y = self.floor_y();
         let origin = position + collider.offset;
         let mut at = self.push_out(world, collider.shape, origin, &base, found);

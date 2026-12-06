@@ -6,7 +6,9 @@ use serde::{Deserialize, Serialize};
 use tungsten_core::physics::{
     BodyKind, Position, PrevPosition, RigidBody, SpatialFilter, Velocity,
 };
-use tungsten_core::{Entity, Inspectable, Plugin, Schedule, SpawnContext, World, system};
+use tungsten_core::{
+    Entity, Inspectable, Plugin, Schedule, SpawnContext, World, floor_filter, system,
+};
 
 use crate::count_down;
 use crate::damage::health::Health;
@@ -487,12 +489,14 @@ impl Runner {
                         Write::Add => world.get::<Velocity>(entity).unwrap().0 * dt,
                         Write::Set => Vec2::ZERO,
                     };
+                    let filter =
+                        floor_filter(world, entity, SpatialFilter::new().excluding(entity));
                     let slide = move_and_slide(
                         world,
                         collider.shape,
                         position + collider.offset + ends,
                         moved,
-                        &SpatialFilter::new().excluding(entity),
+                        &filter,
                     );
                     write_velocity(world, entity, slide.moved / dt, write);
                 }

@@ -323,3 +323,78 @@ fn doors_swap_with_no_navigator_present() {
     assert_eq!(layers(&world, vault), spawned);
     assert!(world.resource::<NavGrids>().is_empty());
 }
+
+/// Floors over the physics layers `world`, 0, and its floor-1 copy
+/// `world_1`, 1 (redo 8.13), made the World's.
+fn floors_table(world: &mut World) {
+    use tungsten_core::{Above, Floors, PhysicsLayers, insert_floors};
+    let physics = PhysicsLayers::new([("world".to_owned(), 0), ("world_1".to_owned(), 1)]);
+    let levels: [(i8, &[&str]); 1] = [(1, &["world_1"])];
+    let table = Floors::new(24.0, Above::Hide, &["world"], &levels, &physics).unwrap();
+    assert!(insert_floors(world, table));
+}
+
+#[test]
+fn another_floor_a_door_on_floor_1_blocks_floor_1s_grid_only() {
+    use tungsten_core::set_floor;
+    let (mut world, mut schedule) = rig();
+    floors_table(&mut world);
+    walls(&mut world, &["............"; 6]);
+    let vault = door(&mut world, 5, 2, false);
+    set_floor(&mut world, vault, 1);
+    step(&mut world, &mut schedule);
+    let floors = world.resource::<Floors>().clone();
+    let on = |floor| floors.narrow(SpatialFilter::new(), floor);
+    let blocks = |world: &mut World| {
+        [0, 1].map(|floor| {
+            door_blocks(world, &on(floor), 5, 2) && door_blocks(world, &on(floor), 5, 3)
+        })
+    };
+    assert_eq!(blocks(&mut world), [false, true], "shut");
+    // Its body on floor 1's copy, the bits it keeps floor 0's.
+    assert_eq!(layers(&world, vault), (0b10, !0b1));
+    assert_eq!(world.get::<Door>(vault).unwrap().spawned, Some((1, !0b10)));
+    set_open(&mut world, vault, true);
+    step(&mut world, &mut schedule);
+    assert_eq!(blocks(&mut world), [false, false], "open");
+    assert_eq!(layers(&world, vault), (0, 0));
+    set_open(&mut world, vault, false);
+    step(&mut world, &mut schedule);
+    assert_eq!(blocks(&mut world), [false, true], "shut again");
+    assert_eq!(layers(&world, vault), (0b10, !0b1));
+}
+
+#[test]
+fn another_floor_a_door_still_blocks_its_floor_after_a_reassigned_copy() {
+    use tungsten_core::{Above, PhysicsLayers, insert_floors, set_floor};
+    let (mut world, mut schedule) = rig();
+    floors_table(&mut world);
+    walls(&mut world, &["............"; 6]);
+    let vault = door(&mut world, 5, 2, false);
+    set_floor(&mut world, vault, 1);
+    step(&mut world, &mut schedule);
+    // Floor 1's copy moves from layer 1 to layer 2.
+    let physics = PhysicsLayers::new([
+        ("world".to_owned(), 0),
+        ("world_1".to_owned(), 1),
+        ("upper".to_owned(), 2),
+    ]);
+    let levels: [(i8, &[&str]); 1] = [(1, &["upper"])];
+    let table = Floors::new(24.0, Above::Hide, &["world"], &levels, &physics).unwrap();
+    assert!(insert_floors(&mut world, table));
+    step(&mut world, &mut schedule);
+    let floors = world.resource::<Floors>().clone();
+    let on = |floor| floors.narrow(SpatialFilter::new(), floor);
+    // Floor 0's grid now sees layer 1: a box kept in it would block there.
+    assert_eq!(on(0).mask() & 0b110, 0b10);
+    assert!(door_blocks(&mut world, &on(1), 5, 2));
+    assert!(!door_blocks(&mut world, &on(0), 5, 2));
+    assert_eq!(layers(&world, vault).0, 0b100);
+    let boxes: Vec<u32> = world
+        .resource::<NavGrids>()
+        .doors
+        .iter()
+        .map(|door| door.layers)
+        .collect();
+    assert_eq!(boxes, [0b100], "its shut box in the new copy");
+}

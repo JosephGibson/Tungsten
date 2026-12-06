@@ -6,7 +6,9 @@ use std::collections::HashSet;
 use glam::Vec2;
 use serde::{Deserialize, Serialize};
 use tungsten_core::physics::{Position, PrevPosition, RigidBody, SpatialFilter, Velocity};
-use tungsten_core::{Entity, Inspectable, Plugin, Schedule, SpawnContext, World, system};
+use tungsten_core::{
+    Entity, Inspectable, Plugin, Schedule, SpawnContext, World, floor_filter, system,
+};
 
 use crate::foundation::describe::{
     ARPG, Bound, ComponentDescription, FieldDescription, FieldType, PLATFORMER, RPG, SHOOTER, SIM,
@@ -524,7 +526,7 @@ impl Runner {
                 (
                     mover.direction,
                     mover.started,
-                    mover.filter.excluding(entity),
+                    floor_filter(world, entity, mover.filter.excluding(entity)),
                     (
                         mover.speed,
                         mover.acceleration,

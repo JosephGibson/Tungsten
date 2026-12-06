@@ -12,7 +12,7 @@ use tungsten_core::physics::{Collider, Position, RigidBody, SpatialFilter};
 use tungsten_core::script::ScriptHooks;
 use tungsten_core::{
     Entity, Inspectable, MissingAsset, Plugin, Schedule, SpawnContext, TilemapInstance,
-    TilemapRegistry, World, system,
+    TilemapRegistry, World, floor_filter, system,
 };
 
 use super::door::{DOOR, Door, describe_door, pass_doors};
@@ -1871,14 +1871,18 @@ pub(crate) fn body_size(world: &World, entity: Entity) -> Vec2 {
 }
 
 /// What a navigator's mover casts against: its top-down mover's filter on
-/// a body, the default for a bodiless mover, which casts nothing.
+/// a body, the default for a bodiless mover, which casts nothing; under a
+/// [`Floors`](tungsten_core::Floors) table, narrowed to its floor (redo
+/// 8.13), so each floor's movers search their own floor's grids.
 pub(crate) fn mover_filter(world: &World, entity: Entity) -> SpatialFilter {
-    if !world.has::<RigidBody>(entity) {
-        return SpatialFilter::new();
-    }
-    world
-        .get::<TopDownMover>(entity)
-        .map_or_else(SpatialFilter::new, TopDownMover::filter)
+    let filter = if world.has::<RigidBody>(entity) {
+        world
+            .get::<TopDownMover>(entity)
+            .map_or_else(SpatialFilter::new, TopDownMover::filter)
+    } else {
+        SpatialFilter::new()
+    };
+    floor_filter(world, entity, filter)
 }
 
 /// Place `at`'s point in world px, its route's stop `stop`, for a

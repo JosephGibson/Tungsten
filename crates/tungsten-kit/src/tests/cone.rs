@@ -326,3 +326,65 @@ fn a_cone_carries_its_sheets_delivery() {
         );
     }
 }
+
+/// Floors over the physics layers `world`, 0, and its floor-1 copy
+/// `world_1`, 1 (redo 8.13), made the World's.
+fn floors_table(world: &mut World) {
+    use tungsten_core::{Above, Floors, PhysicsLayers, insert_floors};
+    let physics = PhysicsLayers::new([("world".to_owned(), 0), ("world_1".to_owned(), 1)]);
+    let levels: [(i8, &[&str]); 1] = [(1, &["world_1"])];
+    let table = Floors::new(24.0, Above::Hide, &["world"], &levels, &physics).unwrap();
+    assert!(insert_floors(world, table));
+}
+
+#[test]
+fn another_floor_a_cones_rays_hits_and_pushes_keep_to_its_users_floor() {
+    use tungsten_core::set_floor;
+    let (mut world, mut schedule) = rig();
+    floors_table(&mut world);
+    let cone = Cone::new(300.0, 14.0, 2.0)
+        .with_filter(enemies())
+        .with_push(300.0);
+    let spray = user(&mut world, cone);
+    set_floor(&mut world, spray, 1);
+    // Along the middle rays: a floor-0 wall at x 50, a floor-0 enemy at x
+    // 100, a floor-1 one at x 150 and a dynamic body on each floor at x
+    // 200. Across the lower rays, a floor-1 wall at x 150 with a floor-1
+    // enemy beyond it.
+    world.spawn_with(RigidBodyBundle::r#static(
+        Position(Vec2::new(50.0, 0.0)),
+        Collider::aabb(Vec2::new(5.0, 20.0)),
+    ));
+    let down = enemy(&mut world, Vec2::new(100.0, 0.0), 12.0);
+    let up = enemy(&mut world, Vec2::new(150.0, 0.0), 12.0);
+    set_floor(&mut world, up, 1);
+    let wall = world.spawn_with(RigidBodyBundle::r#static(
+        Position(Vec2::new(150.0, -40.0)),
+        Collider::aabb(Vec2::new(5.0, 20.0)),
+    ));
+    set_floor(&mut world, wall, 1);
+    let walled = enemy(&mut world, Vec2::new(250.0, -45.0), 6.0);
+    set_floor(&mut world, walled, 1);
+    let crates = [0, 1].map(|floor| {
+        let crate_ = world.spawn_with(RigidBodyBundle::dynamic(
+            Position(Vec2::new(200.0, 0.0)),
+            Collider::circle(5.0),
+        ));
+        set_floor(&mut world, crate_, floor);
+        crate_
+    });
+    step(&mut world, &mut schedule);
+    assert_eq!(use_ability(&mut world, spray, "spray"), Used::Used);
+    step(&mut world, &mut schedule);
+    assert_eq!(
+        struck(&world),
+        [up],
+        "floor 0's wall and enemy passed, floor 1's wall stopping the lower rays"
+    );
+    assert_eq!(
+        [down, up, walled].map(|entity| health(&world, entity)),
+        [10.0, 8.0, 10.0]
+    );
+    let pushed = crates.map(|crate_| world.get::<Velocity>(crate_).unwrap().0.x);
+    assert!(pushed[0].abs() < 1e-6 && pushed[1] > 0.0, "{pushed:?}");
+}

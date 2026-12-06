@@ -121,7 +121,9 @@ impl NavPath {
 /// grid of the placement under `from` for what `filter`, its mover's own,
 /// sees, built or brought up to date first. `None` when no placement's map
 /// holds `from`, when `to` lies off that placement, or when no cell within
-/// two of either end holds the body.
+/// two of either end holds the body. Under a
+/// [`Floors`](tungsten_core::Floors) table, a mover's filter through
+/// [`floor_filter`](tungsten_core::floor_filter) searches its floor's grid.
 ///
 /// The ends are the body's footprints under them (its widest side in cells,
 /// 1 to 8), an end that cannot hold it snapped to the nearest cell that
