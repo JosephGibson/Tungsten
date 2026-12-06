@@ -151,6 +151,21 @@ Carried from the review, as of `0.27.0`.
 
 Carried findings from the dated passes listed above; later entries name their milestone or investigation. Those dates describe recorded evidence, not a fresh verification of every entry.
 
+- floors' follow-ups (0.122, `D-335`):
+  - **Tall art past a cutaway.** Upper-floor art taller than a cell, one cell past a cutaway's rect, still draws over the cut room: the rect widens by the lift alone (`tungsten/tilemap_extract.rs`). The `house` sketch's review shows none; widen by the tallest tile's reach if a scene does.
+  - **Labels and anchors on no floor.** Under a floors table, labels on no floor, barks (`kit/story/say.rs`) and the level editor's among them, draw at their anchors, never lifted or hidden by a floor, and UI world anchors (`tungsten/camera.rs`, `place_world_anchors`) draw unlifted.
+  - **Two focus rules.** Core's `view_floor` repeats the extracts' focus rule (`FloorView`), held together by a test, and the cursor centres on `WindowSize` where the extracts use the surface's size, so the two part for a pending resize's frame: one definition when `tungsten/tilemap_extract.rs` is next touched.
+  - **Chemistry across floors.** Chemistry's light stimulus sums every floor's lights (`kit/chemistry/stimuli.rs`); a blast from a chemistry cell, or from nothing with no credit, keeps to no floor; a blast's stimuli reach every floor's cells; and a cell's `spawn` output lands on floor 0: chemistry's cells stay one per ground (a Later line).
+  - **A child's floor.** A child entity's floor is its own, given at spawn, so a parent that changes floor later leaves its children, hitboxes and hurtboxes among them, on the old one; the hierarchy's offset pass (`kit/transform/hierarchy.rs`) could carry a parent's floor down under a table.
+  - **Kit paths that cross floors.** Contact damage (`kit/overlap/contact.rs`), a projectile family's chain targets (`kit/overlap/family.rs`) and a `become`'s replacement (`kit/chemistry/become.rs`, on no floor) cross floors.
+  - **World cues on floor 0.** A world cue's spawns and noises, from no entity, are on floor 0, as is a cue's noise whose subject is gone: a `WorldCue` (`kit/react/world_cues.rs`) and an occurrence name no floor.
+  - **A squad's shared threat.** Under a table a squad's shared threat is remembered on floor 0 (`kit/ai/squad.rs`, `Runner::tell`): `SquadThreat` carries no floor; it could carry its record's and tell through `remember_on`.
+  - **An upstairs advert's space.** Minds score an upstairs advert by floor 0's space under a table: `kit/ai/mind.rs`'s three `space_at` calls could look up the advert object's floor.
+  - **A promoted row's floor.** A population row promoted into its area stands at its place's spot on floor 0 under a table (`kit/sim/population.rs`, `promote_row`), until a caught-up activity ends at an object's spot.
+  - **A scene's point goal.** A scene's `navigator` names no floor beside a point goal: `nav_goal` is a one-of shape (`kit/nav/navigator.rs`, `GoalFields`), so a scene sends one upstairs by a place; `on_floor` and saves carry a point's floor.
+  - **Gravity during a climb.** A dynamic body under gravity sinks while it climbs: the climbs' pass zeroes its `Velocity` and the physics step integrates gravity after; a hold in the step itself is core's.
+  - **A flowing navigator at a link.** A flowing navigator stands at a stair or ladder, `door()` naming it, as at a door: a flow resident sent upstairs in its own room stands there (`kit/sim/residents.rs`, `leave_by_doors` skips its own room); the flow could take the link as a path navigator does.
+
 - isometric-view's follow-ups (0.122, `D-333`):
   - **The level editor's orientation.** The editor's close restores the `PostStack` and `AmbientLight` a room's spawn set, not its `Orientation`, so closing the editor after it staged an isometric room leaves the World isometric (`tungsten/level_editor.rs`, its `look`).
   - **The level editor's overlay.** The editor's overlay culls its ground marks against the view's box, while the debug drain now draws them through the view, so under the isometric view its cull can drop marks on screen (`tungsten/level_editor/overlay.rs`). With the one above, for 8.3, which takes the editor's isometric picking.
