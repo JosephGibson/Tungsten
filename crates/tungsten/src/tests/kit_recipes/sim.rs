@@ -17,7 +17,11 @@
 //! returns at the edge. 8.12's isometric view, from the cellar's data: a
 //! lodger draws before a wall behind it and after it in front; a wall in
 //! front of it draws its cut tile, and a pillar without one fades; a
-//! lamp's cue to the listener's screen right pans right.
+//! lamp's cue to the listener's screen right pans right. 8.13's floors,
+//! from the tenement's data: a tenant whose bed is upstairs walks to the
+//! stairs, climbs them and walks on to its bed, counted in the parlour's
+//! space downstairs and then in the attic's alone; a save mid-climb loads
+//! and finishes the climb.
 
 use glam::Vec2;
 use tungsten_core::physics::Position;
@@ -990,5 +994,159 @@ fn isometric_a_cue_to_the_listeners_screen_right_pans_right() {
             })
             .collect();
         assert_eq!(pans, [0.5, 0.0], "dt {dt}");
+    }
+}
+
+// 8.13's floors, from the tenement's data.
+
+/// What the tenement's spawn gives its entities.
+#[derive(Debug, Clone, Copy)]
+struct InTenement;
+
+/// A harness at `dt` with the tenement spawned at the origin and stepped
+/// once: its tenant at the door, sent by its prefab to its bed on floor 1,
+/// and its parlour's space on floor 0 and its attic's on floor 1.
+fn tenement(dt: f32) -> (Harness, Entity, Entity, Entity) {
+    let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+    let room = harness
+        .world_mut()
+        .spawn_room("tenement", Vec2::ZERO, &(InTenement,))
+        .unwrap();
+    let object = |id: &str| room.object(id).unwrap();
+    let (tenant, parlour, attic) = (object("tenant"), object("parlour"), object("attic"));
+    harness.step(1);
+    (harness, tenant, parlour, attic)
+}
+
+/// The spaces `tenant` left and entered in `harness`'s last frame, in
+/// order.
+fn moves(harness: &Harness, tenant: Entity) -> Vec<(&'static str, Entity)> {
+    use crate::kit::sim::{SpaceEntered, SpaceExited};
+    let left = (harness.events::<SpaceExited>())
+        .filter(|moved| moved.entity == tenant)
+        .map(|moved| ("left", moved.space));
+    let entered = (harness.events::<SpaceEntered>())
+        .filter(|moved| moved.entity == tenant)
+        .map(|moved| ("entered", moved.space));
+    left.chain(entered).collect()
+}
+
+fn arrived(harness: &Harness, entity: Entity) -> bool {
+    (harness.world().get::<Navigator>(entity)).is_some_and(Navigator::arrived)
+}
+
+/// Steps `harness` until `entity`'s navigator arrives, within `seconds`,
+/// handing `each` every frame: the frames it held a climb.
+fn until_arrived(
+    harness: &mut Harness,
+    entity: Entity,
+    seconds: f32,
+    dt: f32,
+    mut each: impl FnMut(&Harness),
+) -> u32 {
+    let (mut frames, mut held) = (0, 0);
+    while !arrived(harness, entity) {
+        assert!(
+            frames < frames_for(seconds, dt),
+            "dt {dt}: arrives within {seconds} s"
+        );
+        harness.step(1);
+        frames += 1;
+        held += u32::from(harness.world().has::<tungsten_core::Climb>(entity));
+        each(harness);
+    }
+    held
+}
+
+/// The tenant's bed is upstairs: from the door it walks to the stairs,
+/// the parlour's member, climbs them in half a second, held still, and
+/// walks on to its bed on floor 1, leaving the parlour's space for the
+/// attic's over it, which alone holds it there.
+#[test]
+fn tenement_a_tenant_whose_bed_is_upstairs_walks_up_and_is_counted_there_alone() {
+    use crate::kit::sim::space_of;
+    use tungsten_core::floor_of;
+
+    let bed = Vec2::new(48.0, 32.0);
+    for dt in DTS {
+        let (mut harness, tenant, parlour, attic) = tenement(dt);
+        harness.step(frames_for(0.5, dt));
+        assert_eq!(floor_of(harness.world(), tenant), 0, "dt {dt}");
+        assert_eq!(space_of(harness.world(), tenant), Some(parlour), "dt {dt}");
+        let mut moved = Vec::new();
+        let held = until_arrived(&mut harness, tenant, 10.0, dt, |harness| {
+            moved.extend(moves(harness, tenant));
+        });
+        assert!(
+            (held as f32 * dt - 0.5).abs() <= dt + 1e-4,
+            "dt {dt}: held {held} frames on the stairs"
+        );
+        assert_eq!(floor_of(harness.world(), tenant), 1, "dt {dt}");
+        assert!(
+            body_at(&harness, tenant).distance(bed) <= 4.0,
+            "dt {dt}: at {}",
+            body_at(&harness, tenant)
+        );
+        for _ in 0..frames_for(0.5, dt) {
+            harness.step(1);
+            moved.extend(moves(&harness, tenant));
+        }
+        assert_eq!(space_of(harness.world(), tenant), Some(attic), "dt {dt}");
+        assert_eq!(
+            moved,
+            [("left", parlour), ("entered", attic)],
+            "dt {dt}: once, at the climb"
+        );
+    }
+}
+
+/// A save a quarter second into the tenant's half-second climb loads with
+/// it standing on the stairs, its climb's time left; it finishes the climb
+/// onto floor 1 and walks on to its bed, as the run it was saved from does.
+#[test]
+fn tenement_a_save_mid_climb_loads_and_finishes_the_climb() {
+    use tungsten_core::save::{capture_world, restore_world};
+    use tungsten_core::{Climb, floor_of};
+
+    let bed = Vec2::new(48.0, 32.0);
+    for dt in DTS {
+        let (mut kept, tenant, ..) = tenement(dt);
+        let mut frames = 0;
+        while !kept.world().has::<Climb>(tenant) {
+            assert!(frames < frames_for(10.0, dt), "dt {dt}: climbs within 10 s");
+            kept.step(1);
+            frames += 1;
+        }
+        kept.step(frames_for(0.25, dt));
+        let left = kept.world().get::<Climb>(tenant).map(|climb| climb.left);
+        let at = body_at(&kept, tenant);
+        let saved = capture_world(kept.world()).unwrap();
+
+        let (mut loaded, again, ..) = tenement(dt);
+        restore_world(loaded.world_mut(), &saved, &(Restored,)).unwrap();
+        let climb = loaded.world().get::<Climb>(again).map(|climb| climb.left);
+        assert!(
+            climb.is_some() && climb == left,
+            "dt {dt}: {climb:?}, saved {left:?}"
+        );
+        assert_eq!(body_at(&loaded, again), at, "dt {dt}");
+        assert_eq!(floor_of(loaded.world(), again), 0, "dt {dt}");
+        let held = until_arrived(&mut loaded, again, 10.0, dt, |_| {});
+        assert!(
+            (held as f32 * dt - 0.25).abs() <= dt + 1e-4,
+            "dt {dt}: held {held} frames more"
+        );
+        assert_eq!(floor_of(loaded.world(), again), 1, "dt {dt}");
+        assert!(
+            body_at(&loaded, again).distance(bed) <= 4.0,
+            "dt {dt}: at {}",
+            body_at(&loaded, again)
+        );
+        until_arrived(&mut kept, tenant, 10.0, dt, |_| {});
+        assert_eq!(
+            body_at(&loaded, again),
+            body_at(&kept, tenant),
+            "dt {dt}: as the kept run"
+        );
     }
 }

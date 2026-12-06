@@ -1,0 +1,127 @@
+{
+  "version": 1,
+  "cell": [
+    32,
+    32
+  ],
+  "size": [
+    10,
+    8
+  ],
+  "orientation": "isometric",
+  "tileset": "ossuary",
+  "floors": {
+    "base": [
+      "world"
+    ],
+    "levels": [
+      {
+        "floor": 1,
+        "layers": [
+          "world_1"
+        ]
+      }
+    ]
+  },
+  "layers": [
+    {
+      "name": "pit"
+    },
+    {
+      "name": "bones",
+      "kind": "collision"
+    },
+    {
+      "name": "gallery",
+      "floor": 1
+    }
+  ],
+  "shapes": [
+    {
+      "id": "pit",
+      "rect": [
+        0,
+        0,
+        10,
+        8
+      ],
+      "tile": "ossuary_floor",
+      "layers": [
+        "pit"
+      ]
+    },
+    {
+      "id": "bones",
+      "rect": [
+        4,
+        0,
+        1,
+        8
+      ],
+      "tile": "ossuary_bones",
+      "layers": [
+        "bones"
+      ]
+    },
+    {
+      "id": "gallery",
+      "rect": [
+        0,
+        0,
+        10,
+        3
+      ],
+      "tile": "ossuary_gallery",
+      "layers": [
+        "gallery"
+      ]
+    }
+  ],
+  "objects": [
+    {
+      "id": "sexton_up",
+      "prefab": "sexton",
+      "at": [
+        1.5,
+        1.5
+      ],
+      "floor": 1
+    },
+    {
+      "id": "sexton_down",
+      "prefab": "sexton",
+      "at": [
+        1.5,
+        1.5
+      ]
+    }
+  ],
+  "places": [
+    {
+      "id": "ladder",
+      "point": [
+        8.5,
+        4.5
+      ],
+      "to": "ossuary.landing",
+      "climb": 1.5
+    },
+    {
+      "id": "landing",
+      "point": [
+        8.5,
+        2.5
+      ],
+      "floor": 1,
+      "to": "ossuary.ladder",
+      "climb": 1.5
+    },
+    {
+      "id": "crypt",
+      "point": [
+        7.5,
+        6.5
+      ]
+    }
+  ]
+}

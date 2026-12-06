@@ -334,7 +334,7 @@ component navigator: Walks its `top_down_mover` to the first of its goals that r
   field arrive: f32 (>= 0) = 4.0 — world pixels from its path's end within which it arrives; at least half its mover's step
   field repath: f32 (> 0) = 0.5 — seconds at least between searches for a goal that moves
   field on: bool = true — whether it walks; off, it writes a stop once and nothing more
-  genres: top_down, rpg, shooter, sim
+  genres: top_down, rpg, shooter, arpg, sim
   sample: { "goals": [{ "point": [64, 32] }] }
 component orbit: Places the entity on a circle about a centre, turning at a speed: blades about a wielder, a firebar's ball.
   field center: shape target = null — the circle's centre; the point it is at on its first step when left out
@@ -380,7 +380,7 @@ component perception: What an entity senses: sight, throttled and staggered, pas
   field hearing: shape perception_hearing = null — how it hears noises; with none it hears nothing
   field share: shape perception_share = null — how far its fresh sightings and hearings are told, and to whom
   field memory: shape perception_memory = { "forget": 6.0, "slots": 4 } — how long and how much it remembers
-  genres: top_down, rpg, shooter
+  genres: top_down, rpg, shooter, arpg
   sample: { "sight": { "range": 320, "see": { "any": ["team.player"] } } }
 component pickup: Collected once by the first entity whose hurtbox it meets and whose tags pass its filter, drawn in by a magnet.
   field shape: shape hit_shape — its circle or box, which a collector's hurtbox meets

@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "cell": [16, 16],
+  "size": [16, 10],
+  "tileset": "tenement",
+  "floors": { "base": ["world"], "levels": [{ "floor": 1, "layers": ["world_1"] }] },
+  "layers": [{ "name": "boards" }, { "name": "attic_boards", "floor": 1 }],
+  "shapes": [
+    { "id": "boards", "rect": [0, 0, 16, 10], "tile": "tenement_boards", "layers": ["boards"] },
+    { "id": "attic_boards", "rect": [0, 0, 16, 10], "tile": "tenement_attic", "layers": ["attic_boards"] }
+  ],
+  "objects": [
+    { "id": "parlour", "prefab": "mess_hall", "at": [0, 0], "set": { "space.shape.rect": [0, 0, 256, 160] } },
+    { "id": "attic", "prefab": "mess_hall", "at": [0, 0], "floor": 1, "set": { "space.shape.rect": [0, 0, 256, 160], "space.floor": 1 } },
+    { "id": "tenant", "prefab": "tenant", "at": [2, 8] }
+  ],
+  "places": [
+    { "id": "stairs", "point": [14, 8], "to": "tenement.landing", "climb": 0.5 },
+    { "id": "landing", "point": [14, 6], "floor": 1, "to": "tenement.stairs", "climb": 0.5 },
+    { "id": "bed", "point": [3, 2], "floor": 1 }
+  ]
+}

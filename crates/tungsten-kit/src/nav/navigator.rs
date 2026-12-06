@@ -24,7 +24,7 @@ use crate::ai::neighbours::ensure_crowd;
 use crate::ai::pattern::steers;
 use crate::ai::perception::{Perception, Recall, Sense};
 use crate::foundation::describe::{
-    Bound, ComponentDescription, FieldDescription, FieldType, RPG, SHOOTER, SIM, TOP_DOWN,
+    ARPG, Bound, ComponentDescription, FieldDescription, FieldType, RPG, SHOOTER, SIM, TOP_DOWN,
     describe, describe_shape, round_trip,
 };
 use crate::foundation::inspect::{point, register_rows};
@@ -1094,6 +1094,7 @@ fn describe_navigator(world: &mut World) {
         .genre(TOP_DOWN)
         .genre(RPG)
         .genre(SHOOTER)
+        .genre(ARPG)
         .genre(SIM)
         .sample(r#"{ "goals": [{ "point": [64, 32] }] }"#)
         .roundtrip(round_trip::<NavigatorDef>),

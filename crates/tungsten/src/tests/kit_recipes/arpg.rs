@@ -24,6 +24,11 @@
 //! diamonds; delvers sort by the ground's x + y, walk up the screen on
 //! `move_up`, face eight ways on the screen and stand where the cursor
 //! reads them; a bolt draws its `draw_height` above its ground point.
+//! 8.13's floors, from the ossuary's data: a sexton on its gallery, floor
+//! 1, over one in its pit, floor 0, each seeing its own floor's fenwalker
+//! alone, a nova on floor 1 striking the gallery's alone, and the gallery's
+//! walking over the pit's bones where the pit's finds no way; sent to the
+//! crypt below, the gallery's climbs down the ladder and arrives.
 
 use std::collections::BTreeMap;
 
@@ -2641,5 +2646,139 @@ fn isometric_a_bolt_draws_its_draw_height_above_its_ground_point() {
             .collect();
         assert_eq!(drawn, [[64.0, 72.0]], "dt {dt}");
         assert_eq!(drawn_at(&harness, bolt), Vec2::new(128.0, 64.0), "dt {dt}");
+    }
+}
+
+// 8.13's floors, from the ossuary's data.
+
+/// What the ossuary's spawn gives its entities.
+#[derive(Debug, Clone, Copy)]
+struct InOssuary;
+
+/// A harness at `dt` with the ossuary spawned at the ground's origin and
+/// stepped once: its table of floors 0 and 1, its sexton on the gallery,
+/// floor 1, over its sexton in the pit, floor 0, at one ground point.
+fn ossuary(dt: f32) -> (Harness, Entity, Entity) {
+    let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+    let room = harness
+        .world_mut()
+        .spawn_room("ossuary", Vec2::ZERO, &(InOssuary,))
+        .unwrap();
+    let up = room.object("sexton_up").unwrap();
+    let down = room.object("sexton_down").unwrap();
+    harness.step(1);
+    (harness, up, down)
+}
+
+/// Sends `sexton`'s navigator, off in the prefab, after `goal`.
+fn send(harness: &mut Harness, sexton: Entity, goal: crate::kit::NavGoal) {
+    let world = harness.world_mut();
+    (world.get_mut::<crate::kit::Navigator>(sexton).unwrap()).set_on(true);
+    assert!(crate::kit::navigate(world, sexton, goal));
+}
+
+fn arrived(harness: &Harness, entity: Entity) -> bool {
+    use crate::kit::Navigator;
+    (harness.world().get::<Navigator>(entity)).is_some_and(Navigator::arrived)
+}
+
+/// The ossuary's sextons stand at one ground point, one on the gallery,
+/// floor 1, over the other in the pit, floor 0: each sees the fenwalker
+/// on its own floor alone; a nova over both on floor 1 strikes the
+/// gallery's alone; and each sent east across the pit's column of bones,
+/// x 128 to 160, on its own floor, the gallery's walks over it and the
+/// pit's finds no way and stands.
+#[test]
+fn ossuary_a_sexton_on_the_gallery_sees_is_struck_and_walks_on_floor_1_alone() {
+    use crate::kit::{NavGoal, Perception, Struck};
+    use tungsten_core::{floor_of, set_floor};
+
+    let east = Vec2::new(240.0, 48.0);
+    for dt in DTS {
+        let (mut harness, up, down) = ossuary(dt);
+        let floors = |harness: &Harness| {
+            let world = harness.world();
+            (floor_of(world, up), floor_of(world, down))
+        };
+        assert_eq!(floors(&harness), (1, 0), "dt {dt}: from the room's data");
+        assert_eq!(body_at(&harness, up), body_at(&harness, down), "dt {dt}");
+        let below = spawn(&mut harness, "fenwalker", [48.0, 112.0]);
+        let above = spawn(&mut harness, "fenwalker", [48.0, 112.0]);
+        set_floor(harness.world_mut(), above, 1);
+        harness.step(frames_for(0.5, dt));
+        let sees = |eye: Entity, target: Entity| {
+            (harness.world().get::<Perception>(eye)).is_some_and(|sight| sight.sees(target))
+        };
+        assert!(
+            sees(up, above) && !sees(up, below),
+            "dt {dt}: the gallery's"
+        );
+        assert!(
+            sees(down, below) && !sees(down, above),
+            "dt {dt}: the pit's"
+        );
+
+        let nova = spawn(&mut harness, "nova", [48.0, 48.0]);
+        set_floor(harness.world_mut(), nova, 1);
+        let mut struck = Vec::new();
+        for _ in 0..frames_for(0.2, dt) {
+            harness.step(1);
+            struck.extend(harness.events::<Struck>().map(|hit| hit.target));
+        }
+        struck.dedup();
+        assert_eq!(struck, [up], "dt {dt}: floor 1's alone");
+        harness.world_mut().despawn(nova);
+
+        for sexton in [up, down] {
+            send(&mut harness, sexton, NavGoal::point(east));
+        }
+        harness.step(frames_for(4.0, dt));
+        assert!(
+            arrived(&harness, up) && body_at(&harness, up).distance(east) <= 4.0,
+            "dt {dt}: the gallery's over the bones, at {}",
+            body_at(&harness, up)
+        );
+        assert!(
+            !arrived(&harness, down) && body_at(&harness, down).x < 128.0,
+            "dt {dt}: the pit's short of them, at {}",
+            body_at(&harness, down)
+        );
+        assert_eq!(floors(&harness), (1, 0), "dt {dt}");
+    }
+}
+
+/// The gallery's sexton sent to the crypt, on floor 0, walks to the
+/// ladder's landing, climbs down its 1.5 s, held still, and walks on from
+/// its foot to the crypt, arriving there on floor 0.
+#[test]
+fn ossuary_a_sexton_sent_down_to_the_crypt_climbs_the_ladder_and_arrives() {
+    use crate::kit::NavGoal;
+    use tungsten_core::{Climb, floor_of};
+
+    let crypt = Vec2::new(240.0, 208.0);
+    for dt in DTS {
+        let (mut harness, up, _) = ossuary(dt);
+        send(&mut harness, up, NavGoal::place("ossuary.crypt"));
+        let (mut frames, mut held) = (0, 0_u32);
+        while !arrived(&harness, up) {
+            assert!(
+                frames < frames_for(10.0, dt),
+                "dt {dt}: arrives within 10 s"
+            );
+            harness.step(1);
+            frames += 1;
+            held += u32::from(harness.world().has::<Climb>(up));
+        }
+        assert_eq!(floor_of(harness.world(), up), 0, "dt {dt}");
+        assert!(
+            body_at(&harness, up).distance(crypt) <= 4.0,
+            "dt {dt}: at {}",
+            body_at(&harness, up)
+        );
+        let climbed = held as f32 * dt;
+        assert!(
+            (climbed - 1.5).abs() <= dt + 1e-4,
+            "dt {dt}: held {held} frames on the ladder"
+        );
     }
 }

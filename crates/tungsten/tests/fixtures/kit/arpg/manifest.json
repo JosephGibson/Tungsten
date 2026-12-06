@@ -68,6 +68,9 @@
     },
     "bolt": {
       "path": "prefabs/bolt.json"
+    },
+    "sexton": {
+      "path": "prefabs/sexton.json"
     }
   },
   "data": {
@@ -274,11 +277,21 @@
   "tilesets": {
     "vault": {
       "path": "tilesets/vault.json"
+    },
+    "ossuary": {
+      "path": "tilesets/ossuary.json"
     }
   },
   "rooms": {
     "vault": {
       "path": "rooms/vault.json"
+    },
+    "ossuary": {
+      "path": "rooms/ossuary.json"
     }
+  },
+  "physics_layers": {
+    "world": 0,
+    "world_1": 24
   }
 }

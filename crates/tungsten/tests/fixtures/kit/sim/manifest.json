@@ -50,16 +50,20 @@
     "villager": { "path": "prefabs/villager.json" },
     "villager_near": { "path": "prefabs/villager_near.json" },
     "lodger": { "path": "prefabs/lodger.json" },
-    "lamp": { "path": "prefabs/lamp.json" }
+    "lamp": { "path": "prefabs/lamp.json" },
+    "tenant": { "path": "prefabs/tenant.json" }
   },
   "rooms": {
     "yard": { "path": "rooms/yard.json" },
     "green": { "path": "rooms/green.json" },
     "lane": { "path": "rooms/lane.json" },
-    "cellar": { "path": "rooms/cellar.json" }
+    "cellar": { "path": "rooms/cellar.json" },
+    "tenement": { "path": "rooms/tenement.json" }
   },
   "tilesets": {
     "yard": { "path": "tilesets/yard.json" },
-    "cellar": { "path": "tilesets/cellar.json" }
-  }
+    "cellar": { "path": "tilesets/cellar.json" },
+    "tenement": { "path": "tilesets/tenement.json" }
+  },
+  "physics_layers": { "world": 0, "world_1": 24 }
 }
