@@ -355,3 +355,53 @@ fn the_view_overlay_parses_beside_the_others() {
     let err = render(&["--sheet", "a", "--overlay", "views", "-o", "a.png"]).unwrap_err();
     assert!(err.contains("or view"), "{err}");
 }
+
+#[test]
+fn floor_marks_level_render_stages_a_room_under_the_view_overlay() {
+    use crate::level::LevelArgs;
+    use tungsten_core::script::{Cursor, Verb};
+    // `level render <room> --overlay view` stages the room under the view
+    // overlay, whose marks name their floors under a `Floors` table (redo
+    // 8.13); the script `--save-script` keeps takes a cursor on a floor and
+    // the `floors` probe, as core parses them.
+    let args = match parse(
+        [
+            "level",
+            "render",
+            "cave",
+            "-o",
+            "shots/cave.png",
+            "--overlay",
+            "view",
+        ]
+        .iter()
+        .map(OsString::from),
+    ) {
+        Ok(Command::Level(LevelArgs::Render { args })) => args,
+        other => panic!("{other:?}"),
+    };
+    let mut made = script(Path::new("/game"), &args);
+    assert_eq!(
+        made["steps"],
+        json!([
+            { "frame": 2, "stage": {} },
+            { "frame": 2, "room": "cave" },
+            { "frame": 2, "camera": { "fit": "staged" } },
+            { "frame": 1, "overlay": { "view": true } },
+            { "frame": 60, "capture": game("shots/cave.png") }
+        ])
+    );
+    let steps = made["steps"].as_array_mut().unwrap();
+    steps.push(json!({ "frame": 3, "cursor": { "world": [88, 312], "floor": 1 } }));
+    steps.push(json!({ "frame": 3, "probe": "floors", "args": { "of": "keeper" } }));
+    let kept = Script::parse(&made.to_string()).expect("core parses the script");
+    assert!(
+        (kept.steps.iter()).any(|step| step.verb == Verb::Cursor(Cursor::Floor([88.0, 312.0], 1))),
+        "{kept:?}"
+    );
+    assert!(
+        (kept.steps.iter())
+            .any(|step| matches!(&step.verb, Verb::Probe(probe) if probe.name == "floors")),
+        "{kept:?}"
+    );
+}

@@ -35,11 +35,11 @@ use std::process::Command;
 
 use anyhow::{Context, bail};
 use serde_json::{Value, json};
-use tungsten_core::Config;
 use tungsten_core::assets::{
     ResolvedManifest, Room, RoomCommand, RoomContext, RoomPlace, RouteStop, Tileset,
 };
 use tungsten_core::physics::PhysicsLayers;
+use tungsten_core::{Config, Orientation};
 
 use crate::check;
 use crate::render::{self, RenderArgs};
@@ -819,7 +819,7 @@ fn listing(game: &Game, target: &Target, room: &Room, json: bool) -> anyhow::Res
         serde_json::to_value(layer.kind).unwrap_or_default()
     };
     if json {
-        let value = json!({
+        let mut value = json!({
             "room": target.id,
             "file": game.relative(&target.path),
             "cell": room.cell,
@@ -835,6 +835,9 @@ fn listing(game: &Game, target: &Target, room: &Room, json: bool) -> anyhow::Res
             "objects": room.objects,
             "places": room.places,
         });
+        if let Some(floors) = floors_json(room) {
+            value["floors"] = floors;
+        }
         return Ok(format!("{}\n", serde_json::to_string_pretty(&value)?));
     }
     let points = |points: &[[u32; 2]]| {
@@ -928,7 +931,7 @@ fn listing(game: &Game, target: &Target, room: &Room, json: bool) -> anyhow::Res
             .collect(),
     ));
     let mut out = format!(
-        "{} ({}): {} \u{d7} {} cells of {} \u{d7} {} px{}{}\n",
+        "{} ({}): {} \u{d7} {} cells of {} \u{d7} {} px{}{}{}\n",
         target.id,
         game.relative(&target.path),
         room.size[0],
@@ -936,7 +939,8 @@ fn listing(game: &Game, target: &Target, room: &Room, json: bool) -> anyhow::Res
         room.cell[0],
         room.cell[1],
         (room.tileset.as_ref()).map_or_else(String::new, |tileset| format!(", tileset {tileset}")),
-        orientation_note(&json!(room.orientation))
+        orientation_note(&json!(room.orientation)),
+        floors_note(&floors_json(room).unwrap_or_default())
     );
     for (name, rows) in sections {
         if rows.is_empty() {
@@ -1132,7 +1136,7 @@ pub(crate) fn describe(game: &Game, arg: Option<&str>, json: bool) -> anyhow::Re
                 "route"
             }
         };
-        rooms.push(json!({
+        let mut entry = json!({
             "id": target.id,
             "file": game.relative(&target.path),
             "cell": room.cell,
@@ -1157,7 +1161,11 @@ pub(crate) fn describe(game: &Game, arg: Option<&str>, json: bool) -> anyhow::Re
             "links": room.places.iter().filter_map(|place| {
                 place.to.as_ref().map(|to| json!({ "id": place.id, "to": to }))
             }).collect::<Vec<_>>(),
-        }));
+        });
+        if let Some(floors) = floors_json(&room) {
+            entry["floors"] = floors;
+        }
+        rooms.push(entry);
     }
     if json {
         return Ok(format!(
@@ -1174,7 +1182,7 @@ pub(crate) fn describe(game: &Game, arg: Option<&str>, json: bool) -> anyhow::Re
     for room in &rooms {
         let _ = writeln!(
             out,
-            "{} ({}): {} \u{d7} {} cells of {} \u{d7} {} px{}{}",
+            "{} ({}): {} \u{d7} {} cells of {} \u{d7} {} px{}{}{}",
             text(&room["id"]),
             text(&room["file"]),
             room["size"][0],
@@ -1184,7 +1192,8 @@ pub(crate) fn describe(game: &Game, arg: Option<&str>, json: bool) -> anyhow::Re
             room["tileset"]
                 .as_str()
                 .map_or_else(String::new, |tileset| format!(", tileset {tileset}")),
-            orientation_note(&room["orientation"])
+            orientation_note(&room["orientation"]),
+            floors_note(&room["floors"])
         );
         // The first of a long list, then its count: `query` lists a room
         // of thousands, and `--json` gives every entry.
@@ -1677,6 +1686,52 @@ fn orientation_note(orientation: &Value) -> String {
         .map_or_else(String::new, |orientation| {
             format!(", orientation {orientation}")
         })
+}
+
+/// A storeyed room's floors (redo 8.13), as the `room` probe gives them:
+/// its `base`, each level's floor and copies, lowest first, its `storey`,
+/// twice the cell in an isometric room and 0 in another when it gives
+/// none, and what hides `above` the focus, `hide` when it gives none;
+/// `None` without a `floors` block.
+fn floors_json(room: &Room) -> Option<Value> {
+    let floors = room.floors.as_deref()?;
+    let storey = floors.storey.unwrap_or(match room.orientation {
+        Some(Orientation::Isometric) => 2.0 * room.cell[0] as f32,
+        _ => 0.0,
+    });
+    let mut levels: Vec<_> = floors.levels.iter().collect();
+    levels.sort_by_key(|level| level.floor);
+    let levels: Vec<Value> = (levels.into_iter())
+        .map(|level| json!({ "floor": level.floor, "layers": level.layers }))
+        .collect();
+    Some(json!({
+        "base": floors.base,
+        "levels": levels,
+        "storey": storey,
+        "above": floors.above.unwrap_or_default(),
+    }))
+}
+
+/// A header's note of a storeyed room's floors (redo 8.13), as `, floors
+/// 0/1/2, storey 32, above hide`, its floors lowest first, 0 among them;
+/// nothing for a room without.
+fn floors_note(floors: &Value) -> String {
+    let Some(levels) = floors["levels"].as_array() else {
+        return String::new();
+    };
+    let mut all: Vec<i64> = (levels.iter())
+        .filter_map(|level| level["floor"].as_i64())
+        .chain([0])
+        .collect();
+    all.sort_unstable();
+    let all: Vec<String> = all.iter().map(ToString::to_string).collect();
+    format!(
+        ", floors {}, storey {}, above {}",
+        all.join("/"),
+        // The `f32` the room holds, printed as its file writes it.
+        floors["storey"].as_f64().unwrap_or_default() as f32,
+        text(&floors["above"])
+    )
 }
 
 fn text(value: &Value) -> &str {

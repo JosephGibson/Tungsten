@@ -18,19 +18,26 @@
 //! sprite resolves, as that extract draws it. Only points the view holds
 //! are marked, the view taken at 1280 x 720 before the first surface as the
 //! tile extract takes it, and labels stop at the labels' cap.
+//!
+//! Under a `Floors` table (redo 8.13) a mark stands where its floor draws
+//! it, lifted by the floor's lift: a sprite's floor is its `Floor`'s, a
+//! tile's its layer's. Its label names the floor beside the z (`74 f1`),
+//! and a mark the view hides, on a floor above the focus's under `hide` or
+//! over a cutaway under `cut`, is left out, as the extracts leave out what
+//! it marks.
 
 use glam::Vec2;
 use tungsten_core::assets::{LayerKind, TilemapRegistry};
 use tungsten_core::text::TextOutline;
 use tungsten_core::{
-    AssetRegistry, CameraState, DebugDraw, Orientation, ParallaxLayer, ScaleFactor, Sprite,
+    AssetRegistry, CameraState, DebugDraw, Floor, Orientation, ParallaxLayer, ScaleFactor, Sprite,
     TilemapInstance, Transform, Visibility, World, WorldLabel, WorldLabels,
     parallax_world_position,
 };
 
 use crate::engine_font::ENGINE_FONT_ID;
 use crate::sprite_extract::view_box;
-use crate::tilemap_extract::{standing_depth, standing_foot};
+use crate::tilemap_extract::{FloorView, standing_depth, standing_foot};
 
 /// The crosses' colours, linear RGBA: a sprite's and a standing tile's.
 const SPRITE: [f32; 4] = [1.0, 0.75, 0.2, 0.95];
@@ -50,6 +57,9 @@ const THICKNESS: f32 = 1.5;
 /// under the isometric view, each frame marks every drawn sprite's ground
 /// point and every standing tile's foot in view with a cross on the ground
 /// and a label of the z it sorts at; under orthogonal it draws nothing.
+/// Under a `Floors` table (redo 8.13) each mark is lifted by its floor's
+/// lift, its label names its floor, and a hidden floor's marks are left
+/// out.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ViewOverlay {
     /// The marks are drawn.
@@ -57,11 +67,13 @@ pub struct ViewOverlay {
 }
 
 /// One mark: a ground point, the z it sorts at, and whether it is a
-/// standing tile's foot rather than a sprite's point.
+/// standing tile's foot rather than a sprite's point; under a `Floors`
+/// table its floor, the point lifted by its lift (redo 8.13).
 struct Mark {
     at: Vec2,
     z: i32,
     tile: bool,
+    floor: Option<i8>,
 }
 
 /// Emits the overlay's crosses into [`DebugDraw`] and its labels into
@@ -102,8 +114,12 @@ pub(crate) fn view_overlay_emit(world: &mut World) {
                 break;
             }
             let color = if mark.tile { TILE_LABEL } else { SPRITE_LABEL };
+            let text = match mark.floor {
+                Some(floor) => format!("{} f{floor}", mark.z),
+                None => mark.z.to_string(),
+            };
             labels.push(
-                WorldLabel::new(mark.z.to_string(), mark.at, ENGINE_FONT_ID, LABEL_SIZE)
+                WorldLabel::new(text, mark.at, ENGINE_FONT_ID, LABEL_SIZE)
                     .with_offset(Vec2::new(0.0, -(ARM * 0.5 + 1.0)))
                     .with_color(color)
                     .with_outline(TextOutline::new(LABEL_OUTLINE, 1.0)),
@@ -114,13 +130,20 @@ pub(crate) fn view_overlay_emit(world: &mut World) {
 
 /// The frame's marks: each visible sprite's point and each standing tile's
 /// foot whose view point lies in the view, grown by the reach of a cross
-/// whose ground arm is `arm`.
+/// whose ground arm is `arm`; under a `Floors` table each lifted by its
+/// floor's lift, a hidden one left out (redo 8.13).
 fn gather(world: &World, arm: f32) -> Vec<Mark> {
     const ISO: Orientation = Orientation::Isometric;
     let camera = world
         .get_resource::<CameraState>()
         .copied()
         .unwrap_or_default();
+    let floors = FloorView::of(world);
+    // The ground point the view draws where floor `floor` lifts `at`.
+    let lifted = |at: Vec2, floor: i8| match &floors {
+        Some(floors) => ISO.to_ground(ISO.to_view(at) - Vec2::new(0.0, floors.lift(floor))),
+        None => at,
+    };
     // A ground arm reaches (arm, arm / 2) in the view.
     let reach = Vec2::new(arm, arm * 0.5);
     let (min, max) = view_box(world).unwrap_or_else(|| camera.visible_world_aabb(1280.0, 720.0));
@@ -130,9 +153,13 @@ fn gather(world: &World, arm: f32) -> Vec<Mark> {
         at.x >= min.x && at.y >= min.y && at.x <= max.x && at.y <= max.y
     };
     let mut marks = Vec::new();
-    for (transform, sprite, visibility, parallax) in
-        world.query::<(&Transform, &Sprite, &Visibility, Option<&ParallaxLayer>)>()
-    {
+    for (transform, sprite, visibility, parallax, floor) in world.query::<(
+        &Transform,
+        &Sprite,
+        &Visibility,
+        Option<&ParallaxLayer>,
+        Option<&Floor>,
+    )>() {
         // Where the sprite extract draws it: a parallax layer shifts its
         // view point by the camera.
         let at = match parallax {
@@ -143,11 +170,21 @@ fn gather(world: &World, arm: f32) -> Vec<Mark> {
             )),
             None => transform.position,
         };
+        // Its floor's lift and hiding, as the sprite extract reads them.
+        let floor = floor.map_or(0, |floor| floor.0);
+        if floors
+            .as_ref()
+            .is_some_and(|floors| floors.hidden(floor, transform.position))
+        {
+            continue;
+        }
+        let at = lifted(at, floor);
         if visibility.visible && in_view(at) {
             marks.push(Mark {
                 at,
                 z: sprite.z_order,
                 tile: false,
+                floor: floors.as_ref().map(|_| floor),
             });
         }
     }
@@ -166,22 +203,37 @@ fn gather(world: &World, arm: f32) -> Vec<Mark> {
         }
         let c = data.tile_width as f32;
         let origin = instance.origin;
-        // The cells whose foot, their ground centre, the view can hold.
-        let (ground_min, ground_max) = ISO.ground_rect(min, max);
-        let low = ((ground_min - origin) / c - 0.5).ceil().max(Vec2::ZERO);
-        let high = (((ground_max - origin) / c - 0.5).floor() + 1.0).max(Vec2::ZERO);
-        let (cols, rows) = (
-            low.x as u32..(high.x as u32).min(data.width),
-            low.y as u32..(high.y as u32).min(data.height),
-        );
         let width = data.width as usize;
         for (index, layer) in data.layers.iter().enumerate() {
-            let Some(z) = data.layer_draw(index).z else {
+            let draw = data.layer_draw(index);
+            let Some(z) = draw.z else {
                 continue;
             };
             if layer.kind != LayerKind::Render {
                 continue;
             }
+            // Its floor's (redo 8.13): a floor the view hides whole marks
+            // nothing, and a lifted one's cells are those whose lifted foot
+            // the view holds.
+            let floor = floors.as_ref().map_or(0, |_| draw.floor);
+            if floors
+                .as_ref()
+                .is_some_and(|floors| floors.hides_all(floor))
+            {
+                continue;
+            }
+            let lift = Vec2::new(
+                0.0,
+                floors.as_ref().map_or(0.0, |floors| floors.lift(floor)),
+            );
+            // The cells whose foot, their ground centre, the view can hold.
+            let (ground_min, ground_max) = ISO.ground_rect(min + lift, max + lift);
+            let low = ((ground_min - origin) / c - 0.5).ceil().max(Vec2::ZERO);
+            let high = (((ground_max - origin) / c - 0.5).floor() + 1.0).max(Vec2::ZERO);
+            let (cols, rows) = (
+                low.x as u32..(high.x as u32).min(data.width),
+                low.y as u32..(high.y as u32).min(data.height),
+            );
             for row in rows.clone() {
                 for col in cols.clone() {
                     let cell = row as usize * width + col as usize;
@@ -197,11 +249,19 @@ fn gather(world: &World, arm: f32) -> Vec<Mark> {
                         continue;
                     }
                     let foot = standing_foot(origin, c, col, row);
-                    if in_view(foot) {
+                    if floors
+                        .as_ref()
+                        .is_some_and(|floors| floors.hidden(floor, foot))
+                    {
+                        continue;
+                    }
+                    let at = lifted(foot, floor);
+                    if in_view(at) {
                         marks.push(Mark {
-                            at: foot,
+                            at,
                             z: standing_depth(z, foot),
                             tile: true,
+                            floor: floors.as_ref().map(|_| floor),
                         });
                     }
                 }

@@ -1442,3 +1442,80 @@ fn an_isometric_room_names_its_orientation_in_each_header() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn level_floors_a_storeyed_room_names_its_floors_in_each_header() {
+    let dir = game();
+    // A layer 0 and two copies of it, which a table needs and the fixture
+    // lacks.
+    let manifest = dir.join("assets/manifest.json");
+    let mut listing: Value =
+        serde_json::from_str(&std::fs::read_to_string(&manifest).unwrap()).unwrap();
+    for (name, layer) in [("world", 0), ("world_1", 4), ("world_2", 5)] {
+        listing["physics_layers"][name] = json!(layer);
+    }
+    std::fs::write(&manifest, listing.to_string()).unwrap();
+    let mut room: Value =
+        serde_json::from_str(&std::fs::read_to_string(cave(&dir)).unwrap()).unwrap();
+    room["orientation"] = json!("isometric");
+    room["floors"] = json!({ "above": "cut", "base": ["world"], "levels": [
+        { "floor": 2, "layers": ["world_2"] },
+        { "floor": 1, "layers": ["world_1"] }
+    ] });
+    std::fs::write(cave(&dir), room.to_string()).unwrap();
+    let game = Game::open(&dir).unwrap();
+    let header = "cave (assets/rooms/cave.json): 40 \u{d7} 24 cells of 16 \u{d7} 16 px, tileset cave, orientation isometric, floors 0/1/2, storey 32, above cut\n";
+    let listed = query(&game, "cave", None, None, false).unwrap();
+    assert!(listed.starts_with(header), "{listed}");
+    let described = describe(&game, Some("cave"), false).unwrap();
+    assert!(described.starts_with(header), "{described}");
+    let mapped = map::map(&game, "cave", None).unwrap();
+    assert_eq!(
+        mapped.lines().next(),
+        Some(
+            "cave: 40 \u{d7} 24 cells of 16 \u{d7} 16 px, orientation isometric, floors 0/1/2, storey 32, above cut"
+        )
+    );
+    // The JSON forms give the block as the `room` probe does: its levels
+    // lowest first, its storey twice the cell by default.
+    let floors = json!({
+        "base": ["world"],
+        "levels": [
+            { "floor": 1, "layers": ["world_1"] },
+            { "floor": 2, "layers": ["world_2"] }
+        ],
+        "storey": 32.0,
+        "above": "cut"
+    });
+    let listed: Value =
+        serde_json::from_str(&query(&game, "cave", None, None, true).unwrap()).unwrap();
+    assert_eq!(listed["floors"], floors);
+    let described: Value =
+        serde_json::from_str(&describe(&game, Some("cave"), true).unwrap()).unwrap();
+    assert_eq!(described["rooms"][0]["floors"], floors);
+    // A room without keeps its header, and its JSON has no `floors`.
+    let hall = describe(&game, Some("hall"), false).unwrap();
+    assert!(
+        hall.starts_with(
+            "hall (assets/rooms/hall.json): 20 \u{d7} 12 cells of 16 \u{d7} 16 px, tileset cave\n"
+        ),
+        "{hall}"
+    );
+    let hall: Value = serde_json::from_str(&describe(&game, Some("hall"), true).unwrap()).unwrap();
+    assert!(hall["rooms"][0].get("floors").is_none(), "{hall}");
+    // A basement and a storey of its own, printed as the file writes it,
+    // under an orthogonal room's default `hide`.
+    room.as_object_mut().unwrap().remove("orientation");
+    room["floors"] = json!({ "storey": 12.3, "base": ["world"], "levels": [
+        { "floor": -1, "layers": ["world_1"] }
+    ] });
+    std::fs::write(cave(&dir), room.to_string()).unwrap();
+    let listed = query(&game, "cave", None, None, false).unwrap();
+    assert!(
+        listed.starts_with(
+            "cave (assets/rooms/cave.json): 40 \u{d7} 24 cells of 16 \u{d7} 16 px, tileset cave, floors -1/0, storey 12.3, above hide\n"
+        ),
+        "{listed}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}

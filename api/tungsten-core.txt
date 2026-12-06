@@ -13367,6 +13367,7 @@ impl core::marker::UnsafeUnpin for tungsten_core::script::CameraView
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::script::CameraView
 impl core::panic::unwind_safe::UnwindSafe for tungsten_core::script::CameraView
 pub enum tungsten_core::script::Cursor
+pub tungsten_core::script::Cursor::Floor([f32; 2], i8)
 pub tungsten_core::script::Cursor::Window([f32; 2])
 pub tungsten_core::script::Cursor::World([f32; 2])
 impl core::clone::Clone for tungsten_core::script::Cursor
