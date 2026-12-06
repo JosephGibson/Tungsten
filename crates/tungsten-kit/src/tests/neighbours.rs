@@ -294,3 +294,62 @@ fn a_structural_change_gathers_the_holders_again() {
     neighbours(&mut world);
     assert_eq!(members(&world), [late, eye]);
 }
+
+/// A `Floors` table: layer `world` (0) the base, `world_1` (1) floor 1's
+/// copy of it.
+fn floors_table(world: &mut World) {
+    use tungsten_core::{Above, Floors, PhysicsLayers, insert_floors};
+    let physics = PhysicsLayers::new([("world".to_owned(), 0), ("world_1".to_owned(), 1)]);
+    let levels: [(i8, &[&str]); 1] = [(1, &["world_1"])];
+    let table = Floors::new(24.0, Above::Hide, &["world"], &levels, &physics).unwrap();
+    assert!(insert_floors(world, table));
+}
+
+#[test]
+fn across_floors_within_visits_a_floors_members_given_one() {
+    use tungsten_core::set_floor;
+    // A member on each floor 10 px off: a floor's query visits its own
+    // alone, no floor's both. Without a table every member is on floor 0,
+    // its `Floor` unread.
+    for table in [false, true] {
+        let mut world = world();
+        if table {
+            floors_table(&mut world);
+        }
+        let below = perceiver(&mut world, Vec2::new(0.0, 10.0));
+        let above = perceiver(&mut world, Vec2::new(10.0, 0.0));
+        set_floor(&mut world, above, 1);
+        neighbours(&mut world);
+        let index = world.resource::<Neighbours>();
+        let visit = |floor: Option<i8>| {
+            let mut seen = Vec::new();
+            index.within(Vec2::ZERO, 20.0, floor, |member| seen.push(member.entity));
+            let mut at = Vec::new();
+            index.within_at(Vec2::ZERO, 20.0, floor, |_, member| at.push(member.entity));
+            assert_eq!(seen, at, "within_at visits the same");
+            seen.sort_by_key(|entity| entity.id());
+            seen
+        };
+        assert_eq!(visit(None), [below, above], "table {table}");
+        let (on_0, on_1) = if table {
+            (vec![below], vec![above])
+        } else {
+            (vec![below, above], vec![])
+        };
+        assert_eq!(visit(Some(0)), on_0, "table {table}");
+        assert_eq!(visit(Some(1)), on_1, "table {table}");
+        assert_eq!(
+            within(&world, Vec2::ZERO, 20.0).len(),
+            2,
+            "`neighbours_within` reads every floor"
+        );
+    }
+}
+
+#[test]
+fn across_floors_a_member_a_record_and_a_perception_keep_their_sizes() {
+    // A member's floor and a record's sit in their padding.
+    assert_eq!(std::mem::size_of::<Member>(), 56);
+    assert_eq!(std::mem::size_of::<crate::Recall>(), 28);
+    assert_eq!(std::mem::size_of::<Perception>(), 480);
+}

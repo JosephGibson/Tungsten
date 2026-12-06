@@ -17,8 +17,8 @@ use serde_json::{Value, json};
 use tungsten_core::physics::{Collider, Position, Velocity};
 use tungsten_core::script::ScriptHooks;
 use tungsten_core::{
-    DataRegistry, Entity, Inspectable, MissingAsset, Plugin, Schedule, SpawnContext, Time,
-    Transform, World, system,
+    DataRegistry, Entity, Floors, Inspectable, MissingAsset, Plugin, Schedule, SpawnContext, Time,
+    Transform, World, floor_of, system,
 };
 
 use super::context::{
@@ -1027,6 +1027,9 @@ struct HolderIn {
     grid: Option<usize>,
     /// Its targets' first slot, one a contributor.
     targets: usize,
+    /// Its floor under a `Floors` table (redo 8.13): it steers by its
+    /// floor's neighbours alone.
+    floor: Option<i8>,
 }
 
 /// A resolved target, as the snapshot holds it.
@@ -1225,19 +1228,20 @@ fn steer_one(view: &View<'_>, holder: &HolderIn) -> (ContextMap, Choice) {
             Contributor::Separation(separation) => {
                 let bit = read.slots[c].bit;
                 let reach = separation.radius + holder.radius + view.most_radius;
-                view.index.within_at(centre, reach, |at, member| {
-                    if member.entity != holder.entity && passes(view, bit, at) {
-                        context::separate(
-                            &mut writes,
-                            units,
-                            centre,
-                            holder.radius,
-                            member.centre,
-                            member.radius,
-                            separation.radius,
-                        );
-                    }
-                });
+                view.index
+                    .within_at(centre, reach, holder.floor, |at, member| {
+                        if member.entity != holder.entity && passes(view, bit, at) {
+                            context::separate(
+                                &mut writes,
+                                units,
+                                centre,
+                                holder.radius,
+                                member.centre,
+                                member.radius,
+                                separation.radius,
+                            );
+                        }
+                    });
             }
             Contributor::Alignment(Alignment { radius, .. })
             | Contributor::Cohesion(Cohesion { radius, .. }) => {
@@ -1245,16 +1249,17 @@ fn steer_one(view: &View<'_>, holder: &HolderIn) -> (ContextMap, Choice) {
                 let bit = read.slots[c].bit;
                 let velocities = matches!(contributor, Contributor::Alignment(_));
                 let (mut sum, mut count) = (Vec2::ZERO, 0_u32);
-                view.index.within_at(centre, *radius, |at, member| {
-                    if member.entity != holder.entity && passes(view, bit, at) {
-                        sum += if velocities {
-                            member.velocity
-                        } else {
-                            member.centre
-                        };
-                        count += 1;
-                    }
-                });
+                view.index
+                    .within_at(centre, *radius, holder.floor, |at, member| {
+                        if member.entity != holder.entity && passes(view, bit, at) {
+                            sum += if velocities {
+                                member.velocity
+                            } else {
+                                member.centre
+                            };
+                            count += 1;
+                        }
+                    });
                 if count > 0 {
                     let mean = sum / count as f32;
                     if velocities {
@@ -1381,17 +1386,18 @@ fn pass_side(
         let bit = read.slots[c].bit;
         let reach = pass.reach + holder.radius + view.most_radius;
         let mut strength = 0.0_f32;
-        view.index.within_at(holder.centre, reach, |at, member| {
-            if member.entity != holder.entity && passes(view, bit, at) {
-                strength = strength.max(context::pass_strength(
-                    reference,
-                    member.centre - holder.centre,
-                    holder.radius + member.radius,
-                    member.velocity,
-                    pass.reach,
-                ));
-            }
-        });
+        view.index
+            .within_at(holder.centre, reach, holder.floor, |at, member| {
+                if member.entity != holder.entity && passes(view, bit, at) {
+                    strength = strength.max(context::pass_strength(
+                        reference,
+                        member.centre - holder.centre,
+                        holder.radius + member.radius,
+                        member.velocity,
+                        pass.reach,
+                    ));
+                }
+            });
         writes.clear();
         writes.lobe(units, context::right_of(reference), strength);
         map.add(c as u8, contributor.weight(), writes);
@@ -1418,17 +1424,18 @@ fn queue_factor(view: &View<'_>, holder: &HolderIn, read: &EntryRead, heading: V
         };
         let bit = read.slots[c].bit;
         let reach = queue.gap + holder.radius + view.most_radius;
-        view.index.within_at(holder.centre, reach, |at, member| {
-            if member.entity != holder.entity && passes(view, bit, at) {
-                let own = context::queue_factor(
-                    heading,
-                    member.centre - holder.centre,
-                    holder.radius + member.radius,
-                    queue.gap,
-                );
-                factor = factor.min(1.0 - queue.weight * (1.0 - own));
-            }
-        });
+        view.index
+            .within_at(holder.centre, reach, holder.floor, |at, member| {
+                if member.entity != holder.entity && passes(view, bit, at) {
+                    let own = context::queue_factor(
+                        heading,
+                        member.centre - holder.centre,
+                        holder.radius + member.radius,
+                        queue.gap,
+                    );
+                    factor = factor.min(1.0 - queue.weight * (1.0 - own));
+                }
+            });
     }
     factor.clamp(0.0, 1.0)
 }
@@ -1748,6 +1755,9 @@ fn gather_one(
         last: pattern.heading,
         grid,
         targets,
+        floor: world
+            .has_resource::<Floors>()
+            .then(|| floor_of(world, entity)),
     })
 }
 

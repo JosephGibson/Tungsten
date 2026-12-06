@@ -10,13 +10,14 @@ use serde_json::{Value, json};
 use tungsten_core::physics::{BodyKind, RigidBody, SpatialFilter, cast_ray_where};
 use tungsten_core::script::ScriptHooks;
 use tungsten_core::{
-    AmbientLight, Entity, Inspectable, Plugin, Schedule, SpawnContext, World, system,
+    AmbientLight, Entity, Floors, Inspectable, Plugin, Schedule, SpawnContext, World, floor_filter,
+    floor_of, system,
 };
 
 use super::acts::{has_untold, tell_acts};
 use super::detail::{AiBudget, AiQueue, AiWork, order_lane, slowed};
 use super::neighbours::{HEARER, Neighbours, PERCEIVER, ensure_crowd};
-use super::noise::{Noise, Noises};
+use super::noise::{Noise, Noises, known};
 use super::relations::{Stance, Stances, WHO_SHAPE, Who, describe_who};
 use crate::TIME_EPSILON;
 use crate::chemistry::tiles::status_on;
@@ -84,6 +85,8 @@ pub struct Recall {
     point: Vec2,
     sense: Sense,
     age: f32,
+    /// The floor it was sensed on (redo 8.13), in the padding.
+    floor: i8,
 }
 
 impl Recall {
@@ -110,6 +113,13 @@ impl Recall {
     #[must_use]
     pub fn age(&self) -> f32 {
         self.age
+    }
+
+    /// The floor it was sensed on under a `Floors` table, else 0 (redo
+    /// 8.13): a seen target's, a heard noise's, a teller's record's.
+    #[must_use]
+    pub fn floor(&self) -> i8 {
+        self.floor
     }
 }
 
@@ -191,6 +201,11 @@ impl Default for MemoryRules {
 /// its target's record; a target its last look did not see pushes the cue
 /// event `spotted` (the target the other, at its point). A navigator's
 /// `remembered` goal walks to its freshest record.
+///
+/// Under a [`Floors`] table it sees, hears and tells on its own floor
+/// alone: its rays cast on that floor, a target's light is its floor's, a
+/// noise is heard on the floor it was made on, and each record keeps the
+/// floor it was sensed on ([`Recall::floor`]) (redo 8.13).
 ///
 /// Scene name `perception`: `{ "sight": { "range": 320, "cone": 100,
 /// "every": 0.2, "eye": [0, -6], "see": { "any": ["team.player"] },
@@ -505,10 +520,23 @@ impl Perception {
         self.hearing.is_some()
     }
 
-    /// Remembers `target` at `point` by `sense`, `age` seconds old: its
-    /// record replaced, but never by an older one, and a sighting kept over
-    /// a hearing or a telling as fresh; past its slots the oldest replaced.
+    /// As [`remember_on`](Self::remember_on), on floor 0.
     pub(crate) fn remember(&mut self, target: Option<Entity>, point: Vec2, sense: Sense, age: f32) {
+        self.remember_on(target, point, sense, age, 0);
+    }
+
+    /// Remembers `target` at `point` on `floor` by `sense`, `age` seconds
+    /// old: its record replaced, but never by an older one, and a sighting
+    /// kept over a hearing or a telling as fresh; past its slots the oldest
+    /// replaced.
+    pub(crate) fn remember_on(
+        &mut self,
+        target: Option<Entity>,
+        point: Vec2,
+        sense: Sense,
+        age: f32,
+        floor: i8,
+    ) {
         if let Some(record) = self
             .records
             .iter_mut()
@@ -520,6 +548,7 @@ impl Perception {
                     point,
                     sense,
                     age,
+                    floor,
                 };
             }
             return;
@@ -539,6 +568,7 @@ impl Perception {
             point,
             sense,
             age,
+            floor,
         });
     }
 }
@@ -1032,7 +1062,7 @@ fn register_probe(world: &mut World) {
     }
     world.add_script_probe(
         PERCEPTION,
-        "The first entity holding `{\"tag\": t}` with a perception: `{records: [{point: [x, y], sense, age}, ..]}`, oldest first; null for none.",
+        "The first entity holding `{\"tag\": t}` with a perception: `{records: [{point: [x, y], sense, age}, ..]}`, oldest first, each with its `floor` under a `Floors` table; null for none.",
         |world, args| {
             let tag = args
                 .get("tag")
@@ -1042,16 +1072,21 @@ fn register_probe(world: &mut World) {
                 .query::<(Entity, &Tags, &Perception)>()
                 .filter(|(_, tags, _)| tags.has(tag))
                 .min_by_key(|(entity, _, _)| entity.id());
+            let floored = world.has_resource::<Floors>();
             Ok(found.map_or(Value::Null, |(_, _, perception)| {
                 let records: Vec<Value> = perception
                     .records
                     .iter()
                     .map(|record| {
-                        json!({
+                        let mut out = json!({
                             "point": [record.point.x, record.point.y],
                             "sense": record.sense.name(),
                             "age": record.age,
-                        })
+                        });
+                        if floored {
+                            out["floor"] = json!(record.floor);
+                        }
+                        out
                     })
                     .collect();
                 json!({ "records": records })
@@ -1172,16 +1207,22 @@ impl View {
             return false;
         }
         !sight.dark.is_some_and(|dark| {
-            self.ambient + tungsten_core::light_level(world, point) < dark.below
-                && distance > dark.range
+            // Under a `Floors` table, the light on the target's floor.
+            let light = if world.has_resource::<Floors>() {
+                tungsten_core::lighting::light_level_on(world, point, floor_of(world, target))
+            } else {
+                tungsten_core::light_level(world, point)
+            };
+            self.ambient + light < dark.below && distance > dark.range
         })
     }
 }
 
 /// Whether `entity`'s sight sees `target` at `point` (redo 8.14's second
 /// plan, §2.8): its look's own test, range, cone, walls and hiding bodies,
-/// smoke and the dark, without its `see` filter or stance. False without
-/// sight or a centre.
+/// smoke and the dark, without its `see` filter or stance; under a
+/// [`Floors`] table, on its floor alone (redo 8.13). False without sight or
+/// a centre.
 pub(crate) fn sees(world: &World, entity: Entity, target: Entity, point: Vec2) -> bool {
     let Some(sight) = world
         .get::<Perception>(entity)
@@ -1192,12 +1233,15 @@ pub(crate) fn sees(world: &World, entity: Entity, target: Entity, point: Vec2) -
     let Some(centre) = centre_of(world, entity) else {
         return false;
     };
+    if world.has_resource::<Floors>() && floor_of(world, entity) != floor_of(world, target) {
+        return false;
+    }
     let view = View::of(world, entity, sight, centre);
     view.reaches(sight, point).is_some_and(|ray| {
         view.clear(
             world,
             sight,
-            &SpatialFilter::new().excluding(entity),
+            &floor_filter(world, entity, SpatialFilter::new().excluding(entity)),
             (target, point),
             ray,
         )
@@ -1223,8 +1267,9 @@ struct Runner {
     /// the noise's place in the step's noises and the hearer, sorted by
     /// hearer and then noise.
     pairs: Vec<(u32, usize, Entity)>,
-    /// A hearing's noises, their living sources and points, reused.
-    heard: Vec<(Option<Entity>, Vec2)>,
+    /// A hearing's noises: their living sources ([`Entity::PLACEHOLDER`]
+    /// for none, so the floor fits), points and floors, reused.
+    heard: Vec<(Entity, Vec2, i8)>,
     warned: HashSet<Entity>,
     /// Whether the missing index was warned of.
     warned_index: bool,
@@ -1402,10 +1447,15 @@ impl Runner {
         let view = View::of(world, entity, sight, centre);
         let slot = self.candidates_for(world, &sight.see);
         self.saw.clear();
-        let filter = SpatialFilter::new().excluding(entity);
+        // Under a `Floors` table, its floor's candidates alone, its rays
+        // cast on its floor (redo 8.13).
+        let floor = world
+            .has_resource::<Floors>()
+            .then(|| floor_of(world, entity));
+        let filter = floor_filter(world, entity, SpatialFilter::new().excluding(entity));
         for at in 0..self.candidates[slot].1.len() {
             let (target, point) = self.candidates[slot].1[at];
-            if target == entity {
+            if target == entity || floor.is_some_and(|floor| floor_of(world, target) != floor) {
                 continue;
             }
             let Some(ray) = view.reaches(sight, point) else {
@@ -1426,7 +1476,7 @@ impl Runner {
             if !perception.saw.contains(&target) {
                 fresh.push((target, point));
             }
-            perception.remember(Some(target), point, Sense::Seen, 0.0);
+            perception.remember_on(Some(target), point, Sense::Seen, 0.0, floor.unwrap_or(0));
         }
         perception.saw.clear();
         perception
@@ -1486,7 +1536,13 @@ impl Runner {
         for &other in &self.listeners {
             if let Some(listener) = world.get_mut::<Perception>(other) {
                 for record in &self.told {
-                    listener.remember(record.target, record.point, Sense::Told, record.age);
+                    listener.remember_on(
+                        record.target,
+                        record.point,
+                        Sense::Told,
+                        record.age,
+                        record.floor,
+                    );
                 }
             }
         }
@@ -1506,21 +1562,21 @@ impl Runner {
             return;
         }
         if let Some(perception) = world.get_mut::<Perception>(entity) {
-            for &(source, point) in &self.heard {
-                perception.remember(source, point, Sense::Heard, 0.0);
+            for &(source, point, floor) in &self.heard {
+                perception.remember_on(known(source), point, Sense::Heard, 0.0, floor);
             }
         }
         if let Some(counts) = world.get_resource_mut::<PerceptionCounts>() {
             counts.heard += self.heard.len() as u64;
         }
         if cue_named(world, entity, HEARD) {
-            for &(source, point) in &self.heard {
+            for &(source, point, _) in &self.heard {
                 push_sensed_cue(
                     world,
                     SensedCue {
                         event: HEARD,
                         subject: entity,
-                        other: source,
+                        other: known(source),
                         at: point,
                     },
                 );
@@ -1529,8 +1585,8 @@ impl Runner {
     }
 
     /// The other perceivers within `share`'s radius of `centre` whose tags
-    /// pass its filter, from the neighbour index, in the World's order, in
-    /// `listeners`.
+    /// pass its filter, on its floor under a `Floors` table, from the
+    /// neighbour index, in the World's order, in `listeners`.
     fn listeners_of(&mut self, world: &World, entity: Entity, centre: Vec2, share: &ShareRules) {
         self.listeners.clear();
         #[cfg(test)]
@@ -1541,7 +1597,10 @@ impl Runner {
         let Some(index) = self.index(world) else {
             return;
         };
-        index.within(centre, share.radius, |member| {
+        let floor = world
+            .has_resource::<Floors>()
+            .then(|| floor_of(world, entity));
+        index.within(centre, share.radius, floor, |member| {
             if member.flags & PERCEIVER != 0
                 && member.entity != entity
                 && share.with.matches(world.get::<Tags>(member.entity))
@@ -1557,7 +1616,8 @@ impl Runner {
 
     /// The step's hearings, before any perceiver's: each noise's hearers
     /// within its radius at the largest hearing scale from the neighbour
-    /// index, each by its own scale and filter, sorted by hearer and then
+    /// index, on the noise's floor under a `Floors` table, each by its own
+    /// scale and filter, sorted by hearer and then
     /// the noise's place, so each hears its noises oldest first at its
     /// place in the pass.
     fn listen(&mut self, world: &World, noises: &VecDeque<Noise>) {
@@ -1577,8 +1637,10 @@ impl Runner {
         let Some(index) = self.index(world) else {
             return;
         };
+        let floored = world.has_resource::<Floors>();
         for (at, noise) in noises.iter().enumerate() {
-            index.within(noise.point, noise.radius * most, |member| {
+            let floor = floored.then_some(noise.floor);
+            index.within(noise.point, noise.radius * most, floor, |member| {
                 let entity = member.entity;
                 if member.flags & HEARER == 0 || noise.source == Some(entity) {
                     return;
@@ -1622,8 +1684,11 @@ impl Runner {
                 break;
             }
             let noise = &noises[at];
-            let source = noise.source.filter(|&source| world.is_alive(source));
-            self.heard.push((source, noise.point));
+            let source = noise
+                .source
+                .filter(|&source| world.is_alive(source))
+                .unwrap_or(Entity::PLACEHOLDER);
+            self.heard.push((source, noise.point, noise.floor));
         }
     }
 

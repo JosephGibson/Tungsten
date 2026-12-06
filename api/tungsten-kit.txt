@@ -12862,6 +12862,7 @@ impl<'a> core::panic::unwind_safe::UnwindSafe for tungsten_kit::Read<'a>
 pub struct tungsten_kit::Recall
 impl tungsten_kit::Recall
 pub fn tungsten_kit::Recall::age(&self) -> f32
+pub fn tungsten_kit::Recall::floor(&self) -> i8
 pub fn tungsten_kit::Recall::point(&self) -> glam::f32::vec2::Vec2
 pub fn tungsten_kit::Recall::sense(&self) -> tungsten_kit::Sense
 pub fn tungsten_kit::Recall::target(&self) -> core::option::Option<tungsten_core::ecs::entity::Entity>

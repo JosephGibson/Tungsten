@@ -15,8 +15,8 @@ use tungsten_core::physics::RigidBody;
 use tungsten_core::save;
 use tungsten_core::script::ScriptHooks;
 use tungsten_core::{
-    DataRef, DataRegistry, Entity, Inspectable, MissingAsset, Plugin, Schedule, SpawnContext,
-    World, system,
+    DataRef, DataRegistry, Entity, Floors, Inspectable, MissingAsset, Plugin, Schedule,
+    SpawnContext, World, floor_of, system,
 };
 
 use super::acts::{check_act_tags, witnessed};
@@ -2153,7 +2153,11 @@ impl Thinker {
     fn partners(&mut self, world: &World, holder: Entity, centre: Vec2, search: f32) {
         self.members.clear();
         if let Some(index) = world.get_resource::<Neighbours>() {
-            index.within(centre, search, |member| {
+            // Under a `Floors` table, its floor's members alone (redo 8.13).
+            let floor = world
+                .has_resource::<Floors>()
+                .then(|| floor_of(world, holder));
+            index.within(centre, search, floor, |member| {
                 if member.entity != holder
                     && world.has::<SmartObject>(member.entity)
                     && !leaving(world, member.entity)

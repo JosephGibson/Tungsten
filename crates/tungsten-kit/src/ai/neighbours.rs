@@ -10,7 +10,7 @@ use std::cmp::Ordering;
 use glam::Vec2;
 use tungsten_core::physics::{Collider, Velocity};
 use tungsten_core::save;
-use tungsten_core::{Entity, Schedule, World, system};
+use tungsten_core::{Entity, Floors, Schedule, World, floor_of, system};
 
 use super::detail::{
     AI_QUEUE, AiBand, AiBudget, AiDetail, AiQueue, RESTORE_HOOK, ai_queue, restore_queue,
@@ -58,6 +58,9 @@ pub(crate) struct Member {
     pub(crate) flags: u8,
     /// Its band by the view, near without [`AiDetail`].
     pub(crate) band: AiBand,
+    /// Its floor under a `Floors` table, else 0 (redo 8.13), in the
+    /// padding.
+    pub(crate) floor: i8,
 }
 
 /// The neighbour index: every holder of a `top_down_mover`, a `perception`,
@@ -163,9 +166,16 @@ impl Neighbours {
 
     /// Visits each member whose centre lies within `radius` of `point`, in
     /// the index's order: the rows the radius covers top to bottom, each
-    /// row's cells left to right, a cell's members by their order key.
-    pub(crate) fn within(&self, point: Vec2, radius: f32, mut visit: impl FnMut(&Member)) {
-        self.within_at(point, radius, |_, member| visit(member));
+    /// row's cells left to right, a cell's members by their order key; with
+    /// a `floor`, those on it alone (redo 8.13).
+    pub(crate) fn within(
+        &self,
+        point: Vec2,
+        radius: f32,
+        floor: Option<i8>,
+        mut visit: impl FnMut(&Member),
+    ) {
+        self.within_at(point, radius, floor, |_, member| visit(member));
     }
 
     /// As [`within`](Self::within), each member visited with its place in
@@ -174,6 +184,7 @@ impl Neighbours {
         &self,
         point: Vec2,
         radius: f32,
+        floor: Option<i8>,
         mut visit: impl FnMut(usize, &Member),
     ) {
         if self.members.is_empty() || radius.is_nan() || radius < 0.0 {
@@ -197,7 +208,9 @@ impl Neighbours {
                 if member.col > right {
                     break;
                 }
-                if member.centre.distance(point) <= radius {
+                if member.centre.distance(point) <= radius
+                    && floor.is_none_or(|floor| member.floor == floor)
+                {
                     visit(start + offset, member);
                 }
             }
@@ -321,6 +334,7 @@ impl Neighbours {
         let order = order_of(world);
         let detail = world.get_resource::<AiDetail>().copied();
         let view = detail.and_then(|_| unshaken_view(world));
+        let floored = world.has_resource::<Floors>();
         std::mem::swap(&mut self.bands, &mut self.last_bands);
         self.bands.clear();
         let mut last = 0;
@@ -375,6 +389,7 @@ impl Neighbours {
                 ),
                 flags,
                 band,
+                floor: if floored { floor_of(world, entity) } else { 0 },
             });
         }
         // Keys are distinct (live save IDs are, naming refusing a clash or
@@ -387,8 +402,8 @@ impl Neighbours {
 /// Fills `out` with the members of the step's [`Neighbours`] whose centres
 /// lay within `radius` of `point` when the tick phase built it, before the
 /// step's movement, in the index's order (rows top to bottom, columns left
-/// to right, a cell's members by the World's order); empty without the
-/// index or while nothing reads it.
+/// to right, a cell's members by the World's order), on every floor; empty
+/// without the index or while nothing reads it.
 ///
 /// ```
 /// use glam::Vec2;
@@ -404,7 +419,7 @@ impl Neighbours {
 pub fn neighbours_within(world: &World, point: Vec2, radius: f32, out: &mut Vec<Entity>) {
     out.clear();
     if let Some(index) = world.get_resource::<Neighbours>() {
-        index.within(point, radius, |member| out.push(member.entity));
+        index.within(point, radius, None, |member| out.push(member.entity));
     }
 }
 

@@ -743,8 +743,12 @@ pub(super) fn listeners_by_scan(
     centre: Vec2,
     share: &ShareRules,
 ) {
+    let floor = world
+        .has_resource::<Floors>()
+        .then(|| floor_of(world, entity));
     for &other in &runner.perceivers {
         if other == entity
+            || floor.is_some_and(|floor| floor_of(world, other) != floor)
             || !share.with.matches(world.get::<Tags>(other))
             || !share.stance.passes(world, entity, other)
             || centre_of(world, other).is_none_or(|at| at.distance(centre) > share.radius)
@@ -772,8 +776,12 @@ pub(super) fn hear_by_scan(
     let Some(centre) = centre_of(world, entity) else {
         return;
     };
+    let floor = world
+        .has_resource::<Floors>()
+        .then(|| floor_of(world, entity));
     for noise in noises {
         if noise.source == Some(entity)
+            || floor.is_some_and(|floor| noise.floor != floor)
             || noise.point.distance(centre) > noise.radius * hearing.scale
         {
             continue;
@@ -786,8 +794,11 @@ pub(super) fn hear_by_scan(
                 .is_some_and(|tags| filter.matches(Some(tags))),
         };
         if heard {
-            let source = noise.source.filter(|&source| world.is_alive(source));
-            runner.heard.push((source, noise.point));
+            let source = noise
+                .source
+                .filter(|&source| world.is_alive(source))
+                .unwrap_or(Entity::PLACEHOLDER);
+            runner.heard.push((source, noise.point, noise.floor));
         }
     }
 }
@@ -1038,4 +1049,321 @@ fn sight_and_sharing_take_a_stance() {
             .with_sight(100.0, players()),
         Perception::new().with_sight(100.0, players())
     );
+}
+
+/// A `Floors` table: layer `world` (0) the base, `world_1` (1) floor 1's
+/// copy of it.
+fn floors_table(world: &mut World) {
+    use tungsten_core::{Above, Floors, PhysicsLayers, insert_floors};
+    let physics = PhysicsLayers::new([("world".to_owned(), 0), ("world_1".to_owned(), 1)]);
+    let levels: [(i8, &[&str]); 1] = [(1, &["world_1"])];
+    let table = Floors::new(24.0, Above::Hide, &["world"], &levels, &physics).unwrap();
+    assert!(insert_floors(world, table));
+}
+
+#[test]
+fn across_floors_sight_sees_its_floors_targets_alone() {
+    use tungsten_core::set_floor;
+    // A target on each floor 50 px ahead: under a table a watcher on floor
+    // 0 sees floor 0's alone, and upstairs floor 1's alone; without one it
+    // sees both.
+    for table in [false, true] {
+        let (mut world, mut schedule) = rig();
+        if table {
+            floors_table(&mut world);
+        }
+        let eye = watcher(
+            &mut world,
+            Vec2::ZERO,
+            Perception::new().with_sight(200.0, players()),
+        );
+        let below = target(&mut world, Vec2::new(50.0, 0.0));
+        let above = target(&mut world, Vec2::new(50.0, 10.0));
+        set_floor(&mut world, above, 1);
+        steps(&mut world, &mut schedule, 2);
+        assert!(sees(&world, eye, below), "table {table}");
+        assert_eq!(sees(&world, eye, above), !table, "table {table}");
+        if table {
+            set_floor(&mut world, eye, 1);
+            steps(&mut world, &mut schedule, 15);
+            assert!(sees(&world, eye, above) && !sees(&world, eye, below));
+        }
+    }
+}
+
+#[test]
+fn across_floors_a_sight_line_from_floor_1_passes_floor_0s_walls() {
+    use tungsten_core::set_floor;
+    // An eye and its targets upstairs: floor 0's tile wall and static post
+    // hide nothing there; a static post on floor 1 hides what is past it.
+    let (mut world, mut schedule) = rig();
+    floors_table(&mut world);
+    map(&mut world, &["..........", ".....#....", ".........."]);
+    let eye = watcher(
+        &mut world,
+        Vec2::new(24.0, 24.0),
+        Perception::new().with_sight(300.0, players()),
+    );
+    let past_wall = target(&mut world, Vec2::new(150.0, 24.0));
+    world.spawn_with(RigidBodyBundle::r#static(
+        Position(Vec2::new(60.0, 40.0)),
+        Collider::aabb(Vec2::splat(4.0)),
+    ));
+    let past_post = target(&mut world, Vec2::new(96.0, 56.0));
+    let upper_post = world.spawn_with(RigidBodyBundle::r#static(
+        Position(Vec2::new(24.0, 60.0)),
+        Collider::aabb(Vec2::splat(4.0)),
+    ));
+    let past_upper_post = target(&mut world, Vec2::new(24.0, 96.0));
+    for entity in [eye, past_wall, past_post, upper_post, past_upper_post] {
+        set_floor(&mut world, entity, 1);
+    }
+    index(&mut world);
+    steps(&mut world, &mut schedule, 2);
+    assert!(sees(&world, eye, past_wall), "floor 0's wall hides nothing");
+    assert!(sees(&world, eye, past_post), "nor floor 0's post");
+    assert!(
+        !sees(&world, eye, past_upper_post),
+        "floor 1's post hides it"
+    );
+}
+
+#[test]
+fn across_floors_a_target_is_lit_by_its_floors_lamps_alone() {
+    use tungsten_core::set_floor;
+    // In the dark, a lamp on floor 1 by a target 100 px off: from floor 1
+    // the target there is seen; from floor 0, the one there is not.
+    for floor in [0, 1] {
+        let (mut world, mut schedule) = rig();
+        floors_table(&mut world);
+        let eye = watcher(
+            &mut world,
+            Vec2::ZERO,
+            Perception::new()
+                .with_sight(300.0, players())
+                .with_dark(0.2, 48.0),
+        );
+        let far = target(&mut world, Vec2::new(100.0, 0.0));
+        let lamp = world.spawn_with((
+            Transform::from_position(Vec2::new(110.0, 0.0)),
+            Light::point(glam::Vec3::ONE, 80.0),
+        ));
+        set_floor(&mut world, lamp, 1);
+        for entity in [eye, far] {
+            set_floor(&mut world, entity, floor);
+        }
+        steps(&mut world, &mut schedule, 2);
+        assert_eq!(sees(&world, eye, far), floor == 1, "floor {floor}");
+    }
+}
+
+#[test]
+fn across_floors_a_noise_is_heard_on_its_floor_alone() {
+    use tungsten_core::set_floor;
+    // A sneak upstairs makes a noise by two listeners, one on each floor:
+    // under a table floor 1's hears it, its record on floor 1; without one
+    // both hear it, on floor 0.
+    for table in [false, true] {
+        let (mut world, mut schedule) = rig();
+        if table {
+            floors_table(&mut world);
+        }
+        let below = listener(&mut world, Vec2::ZERO, Some(players()), 1.0);
+        let above = listener(&mut world, Vec2::new(0.0, 20.0), Some(players()), 1.0);
+        let sneak = target(&mut world, Vec2::new(100.0, 0.0));
+        for entity in [above, sneak] {
+            set_floor(&mut world, entity, 1);
+        }
+        make_noise(&mut world, Vec2::new(60.0, 0.0), 120.0, Some(sneak));
+        step(&mut world, &mut schedule);
+        let records = |world: &World, who: Entity| -> Vec<(Option<Entity>, Sense, i8)> {
+            world
+                .get::<Perception>(who)
+                .unwrap()
+                .memory()
+                .iter()
+                .map(|record| (record.target(), record.sense(), record.floor()))
+                .collect()
+        };
+        let floor = i8::from(table);
+        assert_eq!(
+            records(&world, above),
+            [(Some(sneak), Sense::Heard, floor)],
+            "table {table}"
+        );
+        let below_heard = if table {
+            vec![]
+        } else {
+            vec![(Some(sneak), Sense::Heard, 0)]
+        };
+        assert_eq!(records(&world, below), below_heard, "table {table}");
+    }
+}
+
+#[test]
+fn across_floors_a_noise_is_heard_where_it_was_made_after_its_source_despawned() {
+    use tungsten_core::set_floor;
+    // A pebble upstairs makes a noise and is gone at the pass: floor 1's
+    // listener hears it, floor 0's does not.
+    let (mut world, mut schedule) = rig();
+    floors_table(&mut world);
+    let below = listener(&mut world, Vec2::ZERO, Some(players()), 1.0);
+    let above = listener(&mut world, Vec2::new(0.0, 20.0), Some(players()), 1.0);
+    set_floor(&mut world, above, 1);
+    let pebble = world.spawn_with((Tags::new(["team.player"]),));
+    set_floor(&mut world, pebble, 1);
+    make_noise(&mut world, Vec2::new(40.0, 0.0), 120.0, Some(pebble));
+    world.despawn(pebble);
+    step(&mut world, &mut schedule);
+    assert_eq!(
+        memory(&world, above),
+        [(None, Vec2::new(40.0, 0.0), Sense::Heard)]
+    );
+    assert_eq!(
+        world.get::<Perception>(above).unwrap().memory()[0].floor(),
+        1
+    );
+    assert!(memory(&world, below).is_empty());
+}
+
+#[test]
+fn across_floors_a_noise_is_heard_where_it_was_made_after_its_source_climbed() {
+    use tungsten_core::set_floor;
+    // A bell-ringer upstairs makes a noise and climbs down before the pass:
+    // floor 1's listener hears it, floor 0's does not. A noise named on
+    // floor 0 by `make_noise_on` is heard there alone.
+    let (mut world, mut schedule) = rig();
+    floors_table(&mut world);
+    let below = listener(&mut world, Vec2::ZERO, Some(players()), 1.0);
+    let above = listener(&mut world, Vec2::new(0.0, 20.0), Some(players()), 1.0);
+    set_floor(&mut world, above, 1);
+    let ringer = target(&mut world, Vec2::new(-40.0, 0.0));
+    set_floor(&mut world, ringer, 1);
+    make_noise(&mut world, Vec2::new(-40.0, 0.0), 120.0, Some(ringer));
+    set_floor(&mut world, ringer, 0);
+    step(&mut world, &mut schedule);
+    assert_eq!(
+        memory(&world, above),
+        [(Some(ringer), Vec2::new(-40.0, 0.0), Sense::Heard)]
+    );
+    assert!(memory(&world, below).is_empty());
+    crate::ai::noise::make_noise_on(&mut world, Vec2::new(40.0, 0.0), 120.0, Some(ringer), 0);
+    step(&mut world, &mut schedule);
+    assert_eq!(
+        memory(&world, below),
+        [(Some(ringer), Vec2::new(40.0, 0.0), Sense::Heard)]
+    );
+    assert_eq!(memory(&world, above).len(), 1, "floor 1's heard it not");
+}
+
+#[test]
+fn across_floors_a_sighting_is_told_on_its_floor_alone() {
+    use tungsten_core::set_floor;
+    // An eye upstairs sees a quarry there and tells its ally upstairs, not
+    // a nearer ally downstairs, the told record on floor 1. Without a
+    // table both are told, on floor 0.
+    for table in [false, true] {
+        let (mut world, mut schedule) = rig();
+        if table {
+            floors_table(&mut world);
+        }
+        let eye = watcher(
+            &mut world,
+            Vec2::ZERO,
+            Perception::new()
+                .with_sight(100.0, players())
+                .with_share(120.0, enemies()),
+        );
+        let below = ally(&mut world, Vec2::new(-50.0, 0.0), Perception::new());
+        let above = ally(&mut world, Vec2::new(-100.0, 0.0), Perception::new());
+        let quarry = target(&mut world, Vec2::new(50.0, 0.0));
+        for entity in [eye, above, quarry] {
+            set_floor(&mut world, entity, 1);
+        }
+        step(&mut world, &mut schedule);
+        let records = |world: &World, who: Entity| -> Vec<(Option<Entity>, Sense, i8)> {
+            world
+                .get::<Perception>(who)
+                .unwrap()
+                .memory()
+                .iter()
+                .map(|record| (record.target(), record.sense(), record.floor()))
+                .collect()
+        };
+        let floor = i8::from(table);
+        assert_eq!(
+            records(&world, eye),
+            [(Some(quarry), Sense::Seen, floor)],
+            "table {table}"
+        );
+        assert_eq!(
+            records(&world, above),
+            [(Some(quarry), Sense::Told, floor)],
+            "table {table}"
+        );
+        let below_told = if table {
+            vec![]
+        } else {
+            vec![(Some(quarry), Sense::Told, 0)]
+        };
+        assert_eq!(records(&world, below), below_told, "table {table}");
+    }
+}
+
+#[test]
+fn across_floors_a_recall_keeps_the_floor_it_was_sensed_on() {
+    use tungsten_core::set_floor;
+    // An eye upstairs sees a quarry there: its record is on floor 1, and
+    // stays there once the quarry climbs down out of its sight.
+    let (mut world, mut schedule) = rig();
+    floors_table(&mut world);
+    let eye = watcher(
+        &mut world,
+        Vec2::ZERO,
+        Perception::new().with_sight(100.0, players()),
+    );
+    let quarry = target(&mut world, Vec2::new(50.0, 0.0));
+    for entity in [eye, quarry] {
+        set_floor(&mut world, entity, 1);
+    }
+    step(&mut world, &mut schedule);
+    let record = |world: &World| {
+        let record = world.get::<Perception>(eye).unwrap().memory()[0];
+        (record.target(), record.floor())
+    };
+    assert_eq!(record(&world), (Some(quarry), 1));
+    set_floor(&mut world, quarry, 0);
+    steps(&mut world, &mut schedule, 30);
+    assert!(!sees(&world, eye, quarry), "out of its sight downstairs");
+    assert_eq!(record(&world), (Some(quarry), 1), "kept where it was seen");
+}
+
+#[test]
+fn across_floors_the_probe_gives_a_records_floor_under_a_table() {
+    use tungsten_core::script::ScriptHooks;
+    use tungsten_core::set_floor;
+    // A listener upstairs hears a sneak there: the probe gives its record's
+    // floor under a table, and no floor without one.
+    for table in [false, true] {
+        let (mut world, mut schedule) = rig();
+        if table {
+            floors_table(&mut world);
+        }
+        let ear = listener(&mut world, Vec2::ZERO, Some(players()), 1.0);
+        let sneak = target(&mut world, Vec2::new(60.0, 0.0));
+        for entity in [ear, sneak] {
+            set_floor(&mut world, entity, 1);
+        }
+        make_noise(&mut world, Vec2::new(60.0, 0.0), 120.0, Some(sneak));
+        step(&mut world, &mut schedule);
+        let probe =
+            ScriptHooks::read_probe(&world, PERCEPTION, &json!({ "tag": "team.enemy" })).unwrap();
+        let record = &probe["records"][0];
+        assert_eq!(record["sense"], "heard", "table {table}");
+        assert_eq!(
+            record.get("floor"),
+            table.then(|| json!(1)).as_ref(),
+            "table {table}"
+        );
+    }
 }

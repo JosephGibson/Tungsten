@@ -7,8 +7,8 @@
 
 use serde::{Deserialize, Serialize};
 use tungsten_core::{
-    Entity, EventCursor, EventQueue, Inspectable, MissingAsset, Plugin, Schedule, SpawnContext,
-    World, system,
+    Entity, EventCursor, EventQueue, Floors, Inspectable, MissingAsset, Plugin, Schedule,
+    SpawnContext, World, floor_of, system,
 };
 
 use super::neighbours::{NEIGHBOURS, Neighbours, ensure_crowd};
@@ -493,7 +493,11 @@ fn tick(world: &mut World, holder: Entity, dt: f32, hits: &[Hit]) -> bool {
         && let Some(index) = world.get_resource::<Neighbours>()
         && index.built()
     {
-        index.within(centre, table.radius, |member| {
+        // Under a `Floors` table, its floor's neighbours alone (redo 8.13).
+        let floor = world
+            .has_resource::<Floors>()
+            .then(|| floor_of(world, holder));
+        index.within(centre, table.radius, floor, |member| {
             let closeness = 1.0 - member.centre.distance(centre) / table.radius;
             if member.entity != holder
                 && closeness > 0.0

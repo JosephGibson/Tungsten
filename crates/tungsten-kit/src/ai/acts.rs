@@ -9,7 +9,7 @@
 
 use glam::Vec2;
 use serde::{Deserialize, Serialize};
-use tungsten_core::{DataRegistry, Entity, MissingAsset, Time, World};
+use tungsten_core::{DataRegistry, Entity, Floors, MissingAsset, Time, World, floor_of};
 
 use super::mind::rethink;
 use super::neighbours::Neighbours;
@@ -311,7 +311,11 @@ fn witness_one(
         && let Some(index) = world.get_resource::<Neighbours>()
         && index.built()
     {
-        index.within(point, reach, |member| {
+        // Under a `Floors` table, its floor's witnesses alone (redo 8.13).
+        let floor = world
+            .has_resource::<Floors>()
+            .then(|| floor_of(world, made.actor));
+        index.within(point, reach, floor, |member| {
             let seer = member.entity;
             if seer != made.actor
                 && Some(seer) != made.victim
