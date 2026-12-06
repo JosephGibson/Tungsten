@@ -102,6 +102,14 @@ def check_assets(root, errors, notes):
                         for key, value in entries.items())
                     if not named:
                         errors.append(f"{manifest.relative_to(root)}: boot: the boot group names IDs as strings and its hold in seconds")
+                # Physics layer names give layers 0 to 31, not files (D-178).
+                elif section == "physics_layers":
+                    named = isinstance(entries, dict) and all(
+                        re.fullmatch(r"[a-z][a-z0-9_]*", key)
+                        and isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= 31
+                        for key, value in entries.items()) and len(set(entries.values())) == len(entries)
+                    if not named:
+                        errors.append(f"{manifest.relative_to(root)}: physics_layers: each name [a-z][a-z0-9_]* gives a layer 0 to 31, no two the same")
                 # A list section such as `font_fallback` names IDs, not files.
                 elif isinstance(entries, dict):
                     sections.append((section, entries))

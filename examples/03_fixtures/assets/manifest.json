@@ -26,7 +26,11 @@
     "iso_wall_1": { "path": "sprites/iso/wall_1.png", "filter": "nearest", "normal_map": "sprites/iso/wall_1_n.png" },
     "iso_wall_cut": { "path": "sprites/iso/wall_cut.png", "filter": "nearest", "normal_map": "sprites/iso/wall_cut_n.png" },
     "iso_pillar": { "path": "sprites/iso/pillar.png", "filter": "nearest", "normal_map": "sprites/iso/pillar_n.png" },
-    "iso_brazier": { "path": "sprites/iso/brazier.png", "filter": "nearest", "normal_map": "sprites/iso/brazier_n.png", "emissive_mask": "sprites/iso/brazier_e.png" }
+    "iso_brazier": { "path": "sprites/iso/brazier.png", "filter": "nearest", "normal_map": "sprites/iso/brazier_n.png", "emissive_mask": "sprites/iso/brazier_e.png" },
+    "house_stair": { "path": "sprites/house/stair.png", "filter": "nearest", "normal_map": "sprites/house/stair_n.png" },
+    "house_ladder": { "path": "sprites/house/ladder.png", "filter": "nearest", "normal_map": "sprites/house/ladder_n.png" },
+    "house_hatch": { "path": "sprites/house/hatch.png", "filter": "nearest", "normal_map": "sprites/house/hatch_n.png" },
+    "house_roof": { "path": "sprites/house/roof.png", "filter": "nearest", "normal_map": "sprites/house/roof_n.png" }
   },
   "sheets": {
     "iso_walker_idle_e": { "path": "sprites/iso/walker_idle_e.png", "frame": [48, 64], "count": 2, "filter": "nearest", "normal_map": "sprites/iso/walker_idle_e_n.png", "anchor": [24, 60] },
@@ -97,9 +101,12 @@
     "cell_menu": { "path": "items/cell_menu.json" }
   },
   "tilesets": {
-    "crypt": { "path": "tilesets/crypt.json" }
+    "crypt": { "path": "tilesets/crypt.json" },
+    "house": { "path": "tilesets/house.json" }
   },
   "rooms": {
-    "crypt": { "path": "rooms/crypt.json" }
-  }
+    "crypt": { "path": "rooms/crypt.json" },
+    "house": { "path": "rooms/house.json" }
+  },
+  "physics_layers": { "world": 0, "world_b1": 24, "world_1": 25 }
 }

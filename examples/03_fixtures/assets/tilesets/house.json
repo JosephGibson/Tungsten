@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "tiles": [
+    { "sprite": "iso_floor_0" },
+    { "sprite": "iso_floor_1" },
+    { "sprite": "iso_floor_2" },
+    { "sprite": "iso_floor_3" },
+    { "sprite": "iso_wall_0", "cut": "iso_wall_cut" },
+    { "sprite": "iso_wall_1", "cut": "iso_wall_cut" },
+    { "sprite": "iso_wall_cut" },
+    { "sprite": "iso_brazier" },
+    { "sprite": "house_stair" },
+    { "sprite": "house_ladder" },
+    { "sprite": "house_hatch" },
+    { "sprite": "house_roof" }
+  ]
+}

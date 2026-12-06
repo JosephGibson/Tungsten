@@ -121,12 +121,19 @@
 //!   of three red walkers lashing it with `barrow`'s skill; script actions
 //!   walk it to a point and round an octagon, and a probe reads it; no
 //!   variables of its own. On the kit.
+//! - `house` ([`house`]): redo 8.13's sketch of floors: a house its room's
+//!   data stack on floors -1, 0 and 1 under a roof on floor 2, cut away
+//!   over the storey the walker stands in, a stair and a ladder it climbs
+//!   where the left button clicks, a lamp a storey lit with the view's
+//!   floor, and a resident who goes upstairs to sleep; script actions walk
+//!   it upstairs, into the cellar and out, and a probe reads both, their
+//!   floors through core's `floors`; no variables of its own. On the kit.
 //!
 //! Like `02_bench`, every scene runs from the repository root on the root
 //! `tungsten.json` and `input.json`, and composes the root manifest with
-//! `examples/03_fixtures/assets/manifest.json`. `crypt` alone finds its
-//! config and manifests from the crate's folder, so it runs from 03's folder
-//! too, there on the engine's default input map.
+//! `examples/03_fixtures/assets/manifest.json`. `crypt` and `house` find
+//! their config and manifests from the crate's folder, so they run from 03's
+//! folder too, there on the engine's default input map.
 
 pub mod barrow;
 pub mod colony;
@@ -134,6 +141,7 @@ pub mod cores;
 pub mod crypt;
 pub mod harbour;
 pub mod herd;
+pub mod house;
 pub mod items;
 pub mod ledges;
 pub mod lighting;
@@ -152,7 +160,7 @@ pub mod ui;
 pub mod watch;
 
 /// The scenes `TUNGSTEN_FIXTURE` accepts.
-const SCENES: &str = "post, transition, ui, lighting, seams, story, items, sim_night, harbour, watch, ledges, square, squads, range, cores, herd, market, colony, town, town_iso, sanctum, barrow, crypt";
+const SCENES: &str = "post, transition, ui, lighting, seams, story, items, sim_night, harbour, watch, ledges, square, squads, range, cores, herd, market, colony, town, town_iso, sanctum, barrow, crypt, house";
 
 /// Runs the scene `TUNGSTEN_FIXTURE` names, `ui` when it is unset; any other
 /// value fails with the list of scenes.
@@ -182,6 +190,7 @@ pub fn run() -> anyhow::Result<()> {
         "sanctum" => sanctum::run(),
         "barrow" => barrow::run(),
         "crypt" => crypt::run(),
+        "house" => house::run(),
         _ => anyhow::bail!("invalid TUNGSTEN_FIXTURE='{scene}': expected one of {SCENES}"),
     }
 }

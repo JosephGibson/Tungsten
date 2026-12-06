@@ -480,6 +480,15 @@ row "crypt" "$log_dir/${fixtures_pkg}-crypt.log" "$fixtures_pkg" \
   TUNGSTEN_FIXTURE=crypt TUNGSTEN_SMOKE_FRAMES=30
 end_section "Crypt passed" "Crypt failures" 1
 
+# Redo 8.13: the `house` scene, the floors' sketch on the kit. Its 30
+# frames load the composed manifests, spawn the house, whose room sets the
+# view and the World's floors, its lamps on their floors, the player and
+# the resident, and register the scene's actions and probe.
+begin_section "Redo 8.13 house row (pkg: $fixtures_pkg, scene=house)"
+row "house" "$log_dir/${fixtures_pkg}-house.log" "$fixtures_pkg" \
+  TUNGSTEN_FIXTURE=house TUNGSTEN_SMOKE_FRAMES=30
+end_section "House passed" "House failures" 1
+
 # Benchmarks: each example-02-bench row at smoke length. Default-scale rows
 # run at dev opt-level 0; the slowest, ecs at default, takes about 12 s. The
 # gpu default row also runs the per-pass timestamp queries (materials, lit

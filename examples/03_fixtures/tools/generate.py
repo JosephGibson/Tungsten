@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Deterministic offline authoring of the fixtures crate's sprites: the
-window frame, the HUD icon and the inventory's ten item icons, and the
+window frame, the HUD icon and the inventory's ten item icons, the
 isometric view's `iso` family, its tiles, the walker's sheets and their
-clips; never invoked by Cargo or the engine. Standard library only: the PNGs
+clips, and the `house` sketch's placeholders; never invoked by Cargo or the
+engine. Standard library only: the PNGs
 are written by hand (zlib + the PNG chunk layout), so no Pillow is needed.
 
     python3 -B examples/03_fixtures/tools/generate.py           # write the sprites
@@ -1514,6 +1515,155 @@ for _clip, (_ms, _count) in WALKER_CLIPS.items():
         )
 
 
+# ---- the `house` family (redo 8.13) ----
+#
+# The `house` sketch's placeholders, listed as `house_<name>` and lit
+# through a normal map of each image's size, drawn flat in the `iso`
+# family's terms: a stair of four steps rising a storey (64 px) toward the
+# cell's -y side, a ladder standing a storey tall, the hatch over it (a
+# floor, 64 x 32) and a roof slab 16 px thick. They are not locked: an asset
+# session redraws them from a brief (the floors plan's Q12).
+HOUSE = SPRITES / "house"
+STOREY = 64  # a storey's rise in px: an isometric room's default, twice its 32 px cell
+WOOD = [(40, 26, 18), (56, 37, 25), (74, 50, 33), (92, 63, 41), (112, 78, 51), (134, 95, 63),
+        (158, 114, 76), (182, 136, 92)]
+CLAY = [(62, 26, 21), (84, 36, 28), (108, 48, 35), (132, 62, 43), (156, 78, 53), (180, 96, 65)]
+STEPS = 4
+
+
+def stair_point(x, y):
+    """The face of the stair nearest the viewer under pixel (x, y)'s centre,
+    as (face, u, v, z) in ground units and px up, or None. Step k covers v
+    from 8k to 8k + 8 at 64 - 16k px; its riser faces +y (the tile's left)
+    and the steps' side faces +x (its right)."""
+    sx, row = x + 0.5 - 32, y + 0.5
+    ground = STOREY + FLOOR_H - 16 - 16  # the ground diamond's top vertex row
+    hits = []
+    for k in range(STEPS):
+        top = STOREY - 16 * k
+        u, v = ground_of(x, y, ground - top)
+        if 0 <= u < 32 and 8 * k <= v < 8 * k + 8:
+            hits.append((u + v, "top", u, v, top))
+        v = 8 * k + 8
+        u = v + sx
+        z = ground + (u + v) / 2 - row
+        if 0 <= u < 32 and top - 16 <= z < top:
+            hits.append((u + v, "left", u, v, z))
+    u = 32
+    v = u - sx
+    z = ground + (u + v) / 2 - row
+    if 0 <= v < 32 and 0 <= z < STOREY - 16 * int(v // 8):
+        hits.append((u + v, "right", u, v, z))
+    if not hits:
+        return None
+    _, face, u, v, z = max(hits, key=lambda hit: (hit[0], hit[1] == "top"))
+    return face, u, v, z
+
+
+def stair_pixels():
+    """The stair: pale treads with a lit nosing, mid risers and a dark side."""
+    colours, normals = [], []
+    for y in range(STOREY + FLOOR_H):
+        for x in range(ISO_W):
+            point = stair_point(x, y)
+            if point is None:
+                colours.append(CLEAR)
+                normals.append(FLAT)
+                continue
+            face, u, v, z = point
+            grain = 0.6 * (rand(int(u // 4), int(v), 811) - 0.5)
+            if face == "top":
+                level = 6.4 + grain + (0.8 if v % 8 >= 6.5 else 0.0)
+            elif face == "left":
+                level = 4.2 + grain - (0.9 if z % 16 < 1.5 else 0.0)
+            else:
+                level = 2.4 + grain - (1.0 if z % 16 < 1.0 else 0.0)
+            colours.append(from_ramp(WOOD, level))
+            normals.append(normal_bytes(*FACE_NORMALS[face]))
+    return colours, normals
+
+
+def ladder_pixels():
+    """The ladder: two rails and a rung every 12 px on the cell's middle,
+    facing +y, a storey tall."""
+    colours, normals = [], []
+    ground = STOREY + FLOOR_H - 32  # the ground diamond's top vertex row
+    for y in range(STOREY + FLOOR_H):
+        for x in range(ISO_W):
+            v = 16
+            u = v + x + 0.5 - 32
+            z = ground + (u + v) / 2 - (y + 0.5)
+            rail = 8 <= u < 11 or 21 <= u < 24
+            rung = 11 <= u < 21 and z % 12 >= 8.5 and z < STOREY - 2
+            if 0 <= z < STOREY and (rail or rung):
+                colours.append(from_ramp(WOOD, (5.2 if rail else 4.0) + 0.5 * rand(int(z), 907)))
+                normals.append(normal_bytes(*FACE_NORMALS["left"]))
+            else:
+                colours.append(CLEAR)
+                normals.append(FLAT)
+    return colours, normals
+
+
+def hatch_pixels():
+    """The hatch: a floor's diamond of planks along u in a dark frame, an
+    iron ring near its +y edge."""
+    colours, normals = [], []
+    for y in range(FLOOR_H):
+        for x in range(ISO_W):
+            if abs(x + 0.5 - 32) / 32 + abs(y + 0.5 - 16) / 16 >= 1:
+                colours.append(CLEAR)
+                normals.append(FLAT)
+                continue
+            u, v = ground_of(x, y, 0)
+            frame = min(u, v, 32 - u, 32 - v) < 3
+            seam = (u - 3) % 6.5 < 0.9
+            ring = 1.6 <= math.hypot(u - 16, v - 24) < 3.0
+            if ring:
+                colour = stone(5)
+            elif frame:
+                colour = from_ramp(WOOD, 1.6 + 0.5 * rand(int(u), int(v), 913))
+            else:
+                colour = from_ramp(WOOD, (2.6 if seam else 4.6) + 0.6 * (rand(int((u - 3) // 6.5), int(v // 3), 917) - 0.5))
+            colours.append(colour)
+            normals.append(FLAT)
+    return colours, normals
+
+
+def roof_pixels():
+    """The roof slab: clay courses every 6 ground units along v on its top,
+    darker sides."""
+    colours, normals = [], []
+    height = FLOOR_H + 16
+    for y in range(height):
+        for x in range(ISO_W):
+            point = block_point(x, y, height, 16)
+            if point is None:
+                colours.append(CLEAR)
+                normals.append(FLAT)
+                continue
+            face, p, q = point
+            if face == "top":
+                level = 4.2 + (-1.4 if q % 6 < 1.0 else 0.0) + 0.6 * (rand(int(p // 5), int(q // 6), 929) - 0.5)
+            elif face == "left":
+                level = 2.6 + (-0.8 if q % 8 < 1.0 else 0.0)
+            else:
+                level = 1.4 + (-0.6 if q % 8 < 1.0 else 0.0)
+            colours.append(from_ramp(CLAY, level))
+            normals.append(normal_bytes(*FACE_NORMALS[face]))
+    return colours, normals
+
+
+for _name, (_make, _height) in {
+    "stair": (stair_pixels, STOREY + FLOOR_H),
+    "ladder": (ladder_pixels, STOREY + FLOOR_H),
+    "hatch": (hatch_pixels, FLOOR_H),
+    "roof": (roof_pixels, FLOOR_H + 16),
+}.items():
+    _house = cached(_make)
+    OUTPUTS[f"house/{_name}.png"] = lambda h=_house, height=_height: png_bytes(ISO_W, height, h()[0])
+    OUTPUTS[f"house/{_name}_n.png"] = lambda h=_house, height=_height: png_bytes(ISO_W, height, h()[1])
+
+
 # The `iso` family as the owner accepted it in the view's asset session
 # (2026-12-05), locked by each file's SHA-256 (`D-223`'s pattern): a run,
 # writing or `--check`, that would change a locked file (a byte changed, a
@@ -1615,6 +1765,7 @@ def main():
     if not args.check:
         ITEMS.mkdir(parents=True, exist_ok=True)
         ISO.mkdir(parents=True, exist_ok=True)
+        HOUSE.mkdir(parents=True, exist_ok=True)
     made = {name: make() for name, make in OUTPUTS.items()}
     breaks = lock_breaks(made)
     if breaks:

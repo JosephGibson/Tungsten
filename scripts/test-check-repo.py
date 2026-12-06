@@ -68,6 +68,15 @@ class RepoChecks(unittest.TestCase):
                    '"boot":{"logo":"hero","hold":"long"}}')
         self.assertIn("its hold in seconds", " ".join(self.assets()[0]))
 
+    def test_physics_layers_name_layers_not_files(self):
+        sprites = '{"sprites":{"hero":{"path":"sprites/hero.png","normal_map":"sprites/normal.png"}},'
+        self.write("assets/manifest.json", sprites + '"physics_layers":{"walls":0,"actors_2":31}}')
+        self.assertEqual(self.assets()[0], [])
+        for layers in ('{"walls":32}', '{"walls":-1}', '{"walls":true}', '{"walls":1.5}', '{"Walls":1}',
+                       '{"walls":1,"roofs":1}', '{"walls":{"path":"sprites/hero.png"}}', '["walls"]'):
+            self.write("assets/manifest.json", sprites + f'"physics_layers":{layers}}}')
+            self.assertIn("gives a layer 0 to 31", " ".join(self.assets()[0]), layers)
+
     def test_duplicate_json_key_is_not_silently_overwritten(self):
         self.write("assets/manifest.json", '{"sprites":{},"sprites":{}}')
         self.assertIn("duplicate JSON key", " ".join(self.assets()[0]))
