@@ -205,3 +205,9 @@ What is being worked on, what comes next and what waits, one line per item ([ope
 - A shadow under a sprite its `DrawHeight` lifts (`D-333`).
 - The `iso` row's allocations, for 8.11 or 9.1: its guard's window at `default` allocates 26.8 MB in 9,960 allocations, about 445 KB a frame, nearly all the standing layer's: `default_sprites` builds its `raised` list and a group a diagonal each frame, and `InstancePool::refill` empties the bins `place_layer` gives the merged groups' vectors to (`D-333`).
 - `tungsten render` for 03's scenes but `crypt`, which find their config and manifests from the repository's root alone while `render` runs a game in its own folder (`D-333`).
+- A light mask per floor, in the render crate: the focus floor's lamps reach lower floors near them on the screen and lower floors' lamps go dark (`D-335`).
+- Chemistry's fields and influence maps per floor, one per ground today (`D-335`).
+- A vision cone drawn from perception's sight, which 8.13 left out (`D-335`).
+- A cursor that picks a lower floor: `cursor_to_world` maps onto the focus floor's plane (`D-335`).
+- A climb drawn as a move: a climber is held, then put at the far place (`D-335`).
+- Art for stairs, ladders and roofs from an asset session's brief, in place of placeholders (`D-335`).
