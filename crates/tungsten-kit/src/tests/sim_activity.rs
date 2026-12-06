@@ -760,3 +760,81 @@ fn a_catch_up_gives_one_result_at_one_two_and_six_workers() {
         );
     }
 }
+
+/// A `Floors` table: layer `world` (0) the base, `world_1` (1) floor 1's
+/// copy of it.
+fn floors_table(world: &mut World) {
+    use tungsten_core::{Above, Floors, PhysicsLayers, insert_floors};
+    let physics = PhysicsLayers::new([("world".to_owned(), 0), ("world_1".to_owned(), 1)]);
+    let levels: [(i8, &[&str]); 1] = [(1, &["world_1"])];
+    let table = Floors::new(24.0, Above::Hide, &["world"], &levels, &physics).unwrap();
+    assert!(insert_floors(world, table));
+}
+
+#[test]
+fn floored_space_a_time_skip_ending_at_an_upstairs_use_leaves_its_holder_upstairs() {
+    use crate::sim::{SpaceShape, space_of};
+    use tungsten_core::{floor_of, set_floor};
+    // The cots upstairs, a loft over them there and a shop under it: asleep
+    // in the cots as the skip ends, a villager stands at its cot on floor
+    // 1, in the loft.
+    let (mut world, mut schedule) = village(21.5);
+    floors_table(&mut world);
+    let [_, cots, _] = yard(&mut world);
+    set_floor(&mut world, cots, 1);
+    let [_, loft] = [0, 1].map(|floor| {
+        world.spawn_with((
+            Space::new(SpaceShape::Rect([60.0, -40.0, 200.0, 80.0])).with_floor(floor),
+            Stats::new(),
+            Tags::new([] as [&str; 0]),
+            SimState::new(),
+        ))
+    });
+    let tobin = villager(&mut world, Vec2::new(64.0, 64.0), 0.9);
+    assert_eq!(floor_of(&world, tobin), 0);
+    frame(&mut world, &mut schedule);
+    skip(&mut world, DAY + 2 * HOUR, &[]).unwrap();
+    assert_eq!(at(&world, tobin), spot_of(&world, cots, 0));
+    assert_eq!(floor_of(&world, tobin), 1, "the cots' floor");
+    frame(&mut world, &mut schedule);
+    assert_eq!(space_of(&world, tobin), Some(loft));
+}
+
+#[test]
+fn floored_space_a_resident_promoted_upstairs_stands_on_its_places_floor() {
+    use crate::sim::residents::{Resident, ResidentList};
+    use tungsten_core::{PhysicsLayers, floor_of};
+    // A loft of two floors, its cots a place upstairs: a resident asleep
+    // there by its schedule, promoted as the loft loads, stands at the
+    // cots' spot on floor 1.
+    let (mut world, mut schedule) = village(23.0);
+    world.insert_resource(PhysicsLayers::new([
+        ("world".to_owned(), 0),
+        ("world_1".to_owned(), 1),
+    ]));
+    let loft = json!({ "version": 1, "cell": [16, 16], "size": [8, 8],
+        "floors": { "base": ["world"], "levels": [{ "floor": 1, "layers": ["world_1"] }] },
+        "places": [{ "id": "cots", "point": [2, 2], "floor": 1 }] });
+    world
+        .insert_room("loft", Room::from_json(&loft.to_string()).unwrap())
+        .unwrap();
+    let day: DaySchedule = serde_json::from_value(json!({ "blocks": [
+        { "from": 22, "to": 6, "at": "loft.cots", "activity": "sleep" }
+    ] }))
+    .unwrap();
+    let people: ResidentList =
+        serde_json::from_value(json!({ "tam": { "prefab": "villager", "schedule": "sleeper" } }))
+            .unwrap();
+    let data = world.resource_mut::<DataRegistry>();
+    data.insert("sleeper", day);
+    data.insert("people", people);
+    frame(&mut world, &mut schedule);
+    enter(&mut world, "loft");
+    let tam = world
+        .query::<(Entity, &Resident)>()
+        .map(|(entity, _)| entity)
+        .next()
+        .expect("promoted");
+    assert_eq!(centre_of(&world, tam), Some(Vec2::new(32.0, 32.0)));
+    assert_eq!(floor_of(&world, tam), 1, "the cots' floor");
+}

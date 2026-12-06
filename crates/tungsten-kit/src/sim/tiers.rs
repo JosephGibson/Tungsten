@@ -54,7 +54,10 @@ const PARTS: [&str; 3] = [BODY, SENSOR, INTERACTOR];
 /// first part its prefab names (its body, else its sensor, else its
 /// interactor), so a part a game takes off itself stays off. Saved as
 /// `tier`; a game opts in by inserting [`AiDetail`](crate::AiDetail),
-/// without which every band is near.
+/// without which every band is near. Under a
+/// [`Floors`](tungsten_core::Floors) table a far character keeps its
+/// `Floor`, and near again its body returns on it, the floors pass putting
+/// its layers there before the next step's pairs (redo 8.13).
 ///
 /// ```
 /// use tungsten_kit::sim::Tier;

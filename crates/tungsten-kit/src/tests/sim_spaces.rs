@@ -823,3 +823,170 @@ fn spaces_and_memberships_survive_a_save() {
         Some(1.0)
     );
 }
+
+/// A `Floors` table: layer `world` (0) the base, `world_1` (1) floor 1's
+/// copy of it.
+fn floors_table(world: &mut World) {
+    use tungsten_core::{Above, Floors, PhysicsLayers, insert_floors};
+    let physics = PhysicsLayers::new([("world".to_owned(), 0), ("world_1".to_owned(), 1)]);
+    let levels: [(i8, &[&str]); 1] = [(1, &["world_1"])];
+    let table = Floors::new(24.0, Above::Hide, &["world"], &levels, &physics).unwrap();
+    assert!(insert_floors(world, table));
+}
+
+/// A bare space of `rect` on `floor`.
+fn space_on(world: &mut World, rect: [f32; 4], floor: i8) -> Entity {
+    world.spawn_with((
+        Space::new(SpaceShape::Rect(rect)).with_floor(floor),
+        Stats::new(),
+        Tags::new([] as [&str; 0]),
+        SimState::new(),
+    ))
+}
+
+#[test]
+fn floored_space_a_member_upstairs_is_not_in_the_downstairs_space_over_it() {
+    use tungsten_core::set_floor;
+    // A shop downstairs and a loft upstairs over it: under a table a
+    // walker upstairs is in the loft, one downstairs in the shop, and the
+    // one upstairs, coming down where it stands, moves to the shop. Without
+    // a table the floors are unread: both in the shop, the first of two
+    // equal spaces.
+    for table in [false, true] {
+        let (mut world, mut schedule) = rig();
+        if table {
+            floors_table(&mut world);
+        }
+        let shop = space(&mut world, [0.0, 0.0, 64.0, 48.0], &[]);
+        let loft = space_on(&mut world, [0.0, 0.0, 64.0, 48.0], 1);
+        let down = walker(&mut world, Vec2::new(10.0, 10.0));
+        let up = walker(&mut world, Vec2::new(20.0, 10.0));
+        set_floor(&mut world, up, 1);
+        step(&mut world, &mut schedule);
+        let (up_in, in_shop) = if table { (loft, 1.0) } else { (shop, 2.0) };
+        assert_eq!(space_of(&world, down), Some(shop), "table {table}");
+        assert_eq!(space_of(&world, up), Some(up_in), "table {table}");
+        assert_eq!(occupant_count(&world, shop), in_shop, "table {table}");
+        set_floor(&mut world, up, 0);
+        step(&mut world, &mut schedule);
+        assert_eq!(space_of(&world, up), Some(shop), "table {table}");
+        assert!(occupants_of(&world, loft).is_empty(), "table {table}");
+        assert!(tagged(&world, up, "in.enclosed"), "the shop's status");
+    }
+}
+
+#[test]
+fn floored_space_a_place_space_is_on_its_places_floor() {
+    use tungsten_core::{PhysicsLayers, set_floor};
+    // An inn of two floors, its loft a place on floor 1 holding a space: a
+    // walker upstairs in the loft's rect is in it, one downstairs where it
+    // stands is the outdoors', as is the point on floor 0.
+    let (mut world, mut schedule) = rig();
+    world.insert_resource(PhysicsLayers::new([
+        ("world".to_owned(), 0),
+        ("world_1".to_owned(), 1),
+    ]));
+    let mut prefabs = PrefabRegistry::new();
+    let anchor: PrefabData = serde_json::from_value(json!({ "tag": "loft_anchor" })).unwrap();
+    prefabs.insert("loft_anchor".to_string(), anchor);
+    world.insert_resource(prefabs);
+    world.insert_resource(RoomRegistry::new());
+    let room = Room::from_json(
+        r#"{ "version": 1, "cell": [16, 16], "size": [8, 8],
+             "floors": { "base": ["world"], "levels": [{ "floor": 1, "layers": ["world_1"] }] },
+             "objects": [{ "id": "anchor", "prefab": "loft_anchor", "at": [2, 2],
+                           "set": { "space": { "shape": { "place": "inn.loft" } } } }],
+             "places": [{ "id": "loft", "rect": [1, 1, 4, 3], "floor": 1 }] }"#,
+    )
+    .unwrap();
+    world.insert_room("inn", room).unwrap();
+    world.spawn_room("inn", Vec2::ZERO, &(Restored,)).unwrap();
+    let mut commands = world.remove_resource::<CommandBuffer>().unwrap();
+    world.flush_reusing(&mut commands);
+    world.insert_resource(commands);
+    assert!(world.has_resource::<Floors>(), "the inn's table");
+    let up = walker(&mut world, Vec2::new(40.0, 40.0));
+    set_floor(&mut world, up, 1);
+    let down = walker(&mut world, Vec2::new(40.0, 40.0));
+    step(&mut world, &mut schedule);
+    let loft = world
+        .query::<(Entity, &Space)>()
+        .find(|(_, space)| !space.is_outdoors())
+        .map(|(entity, _)| entity)
+        .unwrap();
+    assert_eq!(space_of(&world, up), Some(loft));
+    assert_eq!(space_of(&world, down), Some(outdoors(&world)));
+    let point = Vec2::new(40.0, 40.0);
+    assert_eq!(space_at(&world, point), Some(outdoors(&world)), "floor 0's");
+    let index = world.resource::<SpaceIndex>();
+    assert_eq!(index.at(point, Some(1)), Some(loft));
+    assert_eq!(index.find(loft).unwrap().floor, 1);
+}
+
+#[test]
+fn floored_space_a_parent_holds_its_childs_upstairs_member() {
+    use tungsten_core::set_floor;
+    // A house downstairs and a bedroom upstairs inside it: the bedroom's
+    // parent is the house across the floors, which it reads; a sleeper
+    // upstairs in the bedroom is the bedroom's, and one upstairs past the
+    // bedroom and the hall no space's but the outdoors'.
+    let (mut world, mut schedule) = rig();
+    floors_table(&mut world);
+    let house = space(&mut world, [0.0, 0.0, 200.0, 200.0], &[]);
+    let bedroom = space_on(&mut world, [20.0, 20.0, 60.0, 60.0], 1);
+    let hall = space_on(&mut world, [100.0, 0.0, 100.0, 100.0], 1);
+    let kitchen = space(&mut world, [120.0, 20.0, 40.0, 40.0], &[]);
+    let sleeper = walker(&mut world, Vec2::new(40.0, 40.0));
+    let landing = walker(&mut world, Vec2::new(150.0, 150.0));
+    for entity in [sleeper, landing] {
+        set_floor(&mut world, entity, 1);
+    }
+    step(&mut world, &mut schedule);
+    let index = world.resource::<SpaceIndex>();
+    assert_eq!(index.find(bedroom).unwrap().parent, Some(house));
+    assert_eq!(index.find(bedroom).unwrap().depth, 2);
+    assert_eq!(
+        read_space(&world, bedroom),
+        Some(house),
+        "it reads the house"
+    );
+    // A ground-floor kitchen under the larger upstairs hall: the house's,
+    // never the hall's; the hall the house's too.
+    assert_eq!(index.find(kitchen).unwrap().parent, Some(house));
+    assert_eq!(index.find(kitchen).unwrap().depth, 2);
+    assert_eq!(index.find(hall).unwrap().parent, Some(house));
+    assert_eq!(space_of(&world, sleeper), Some(bedroom));
+    assert_eq!(read_space(&world, sleeper), Some(bedroom));
+    assert_eq!(space_of(&world, landing), Some(outdoors(&world)));
+}
+
+#[test]
+fn floored_space_the_outdoors_holds_a_body_on_an_unclaimed_floor() {
+    use tungsten_core::physics::{Collider, RigidBodyBundle};
+    use tungsten_core::{Bundle, set_floor};
+    // A shack on floor 0 and no space upstairs: a body upstairs inside the
+    // shack's rect is the outdoors', counted there, until it comes down.
+    let (mut world, mut schedule) = rig();
+    floors_table(&mut world);
+    let shack = space(&mut world, [0.0, 0.0, 64.0, 48.0], &[]);
+    let body = world.spawn_with(
+        RigidBodyBundle::kinematic(
+            Position(Vec2::new(10.0, 10.0)),
+            Collider::aabb(Vec2::splat(4.0)),
+        )
+        .with((
+            stats(&[("felt", 0.0)]),
+            Tags::new([] as [&str; 0]),
+            SimState::new().with_phase(0.0),
+        )),
+    );
+    set_floor(&mut world, body, 1);
+    step(&mut world, &mut schedule);
+    assert_eq!(space_of(&world, body), Some(outdoors(&world)));
+    assert_eq!(occupants_of(&world, outdoors(&world)), [body]);
+    assert!(!tagged(&world, body, "in.enclosed"));
+    set_floor(&mut world, body, 0);
+    step(&mut world, &mut schedule);
+    assert_eq!(space_of(&world, body), Some(shack));
+    assert!(tagged(&world, body, "in.enclosed"));
+}

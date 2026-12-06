@@ -25,8 +25,8 @@ use tungsten_core::save::{
     take_entity,
 };
 use tungsten_core::{
-    CommandBuffer, DataRegistry, Entity, MissingAsset, Plugin, PrefabRegistry, Schedule, Stage,
-    TilemapInstance, World, system,
+    CommandBuffer, DataRegistry, Entity, Floors, MissingAsset, Plugin, PrefabRegistry, Schedule,
+    Stage, TilemapInstance, World, set_floor, system,
 };
 
 use crate::ai::mind::Mind;
@@ -530,6 +530,23 @@ fn room_loaded(world: &World, room: &str) -> bool {
             .is_some_and(|instance| world.is_alive(instance))
 }
 
+/// Under a [`Floors`] table, `entity` put on the floor of `room`'s place
+/// `place`, at whose spot it stands (redo 8.13); nothing without one, or
+/// for a place the rooms lack.
+fn on_place_floor(world: &mut World, entity: Entity, room: &str, place: &str) {
+    if !world.has_resource::<Floors>() {
+        return;
+    }
+    let Some(floor) = world
+        .get_resource::<RoomRegistry>()
+        .and_then(|rooms| rooms.place(room, place))
+        .map(|place| place.floor)
+    else {
+        return;
+    };
+    set_floor(world, entity, floor);
+}
+
 /// The spot of `room`'s place `place` in world pixels, while it is loaded.
 pub(crate) fn spot(world: &World, room: &str, place: &str) -> Option<Vec2> {
     if !room_loaded(world, room) {
@@ -643,8 +660,9 @@ pub fn demote(world: &mut World, entity: Entity) -> Result<(), ResidentError> {
 
 /// Promotes resident `key` into loaded room `room` (8.1's third plan): its
 /// row's entity put there, or, for one never promoted, its prefab spawned
-/// saved in the room; then [`Resident`], its spot by its schedule and the
-/// game's `on_promote` hook. A simulated one is caught up from its
+/// saved in the room; then [`Resident`], its spot by its schedule, on the
+/// spot's floor under a [`Floors`] table (redo 8.13), and the game's
+/// `on_promote` hook. A simulated one is caught up from its
 /// departure, at its room's load or after the tick that promoted it (redo
 /// 8.9's second part, §2.9).
 ///
@@ -664,9 +682,8 @@ pub fn promote(world: &mut World, key: &str, room: &str) -> Result<Entity, Resid
         return Err(ResidentError::Live(key.to_owned()));
     }
     let now = world.get_resource::<SimClock>().map_or(0, SimClock::now);
-    let at = belongs(world, key, now)
-        .filter(|belongs| belongs.room == room)
-        .and_then(|belongs| belongs.spot);
+    let here = belongs(world, key, now).filter(|belongs| belongs.room == room);
+    let at = here.as_ref().and_then(|belongs| belongs.spot);
     let marker = (Resident {
         key: key.to_owned(),
     },);
@@ -681,8 +698,11 @@ pub fn promote(world: &mut World, key: &str, room: &str) -> Result<Entity, Resid
         prepared.saved(world, Some(room)).with(marker).spawn(world)
     };
     residents_mut(world).rows.remove(key);
-    if let Some(at) = at {
+    if let Some(here) = &here
+        && let Some(at) = here.spot
+    {
         teleport(world, entity, at);
+        on_place_floor(world, entity, &here.room, &here.place);
     }
     // Its navigator goes after its place, where it stands; one without a
     // navigator reads no schedule here.
@@ -759,6 +779,7 @@ fn settle(world: &mut World, now: u64, only: Option<&str>) {
             if room.as_deref() == Some(belongs.room.as_str()) {
                 if let Some(at) = belongs.spot {
                     teleport(world, entity, at);
+                    on_place_floor(world, entity, &belongs.room, &belongs.place);
                 }
                 continue;
             }

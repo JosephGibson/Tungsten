@@ -17,7 +17,7 @@ use std::collections::{BinaryHeap, HashSet};
 use glam::Vec2;
 use tungsten_core::physics::teleport;
 use tungsten_core::save::Saved;
-use tungsten_core::{Entity, World};
+use tungsten_core::{Entity, Floors, World, floor_of, set_floor};
 
 use crate::ai::behaviour::{end_for_abstract, in_use};
 use crate::ai::mind::{Choice, Mind, OwnedChoices, entry_of, objects_in_order, rank, score_range};
@@ -492,15 +492,21 @@ impl Minds {
 
 /// Ends `activity` of `entity`: its status, its work and its place, at
 /// whose spot it then stands, as a holder ends an activity where it held
-/// it.
+/// it; under a [`Floors`] table on the floor of the object whose advert
+/// holds the spot while it lives (redo 8.13).
 fn end_activity(world: &mut World, entity: Entity, activity: Activity) {
     if let Some(serial) = activity.serial {
         end_using(world, entity, serial);
     }
     end_work(world, entity);
     if activity.choice.is_some() {
-        if let Some(spot) = reservation_of(world, entity).map(|reservation| reservation.spot()) {
-            teleport(world, entity, spot);
+        if let Some(reservation) = reservation_of(world, entity) {
+            teleport(world, entity, reservation.spot());
+            let object = reservation.object();
+            if world.has_resource::<Floors>() && world.is_alive(object) {
+                let floor = floor_of(world, object);
+                set_floor(world, entity, floor);
+            }
         }
         release_place(world, entity);
     }

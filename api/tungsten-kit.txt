@@ -6282,10 +6282,12 @@ impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::sim::Skipped
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::sim::Skipped
 pub struct tungsten_kit::sim::Space
 impl tungsten_kit::sim::Space
+pub fn tungsten_kit::sim::Space::floor(&self) -> i8
 pub fn tungsten_kit::sim::Space::is_outdoors(&self) -> bool
 pub fn tungsten_kit::sim::Space::new(tungsten_kit::sim::SpaceShape) -> Self
 pub fn tungsten_kit::sim::Space::outdoors() -> Self
 pub fn tungsten_kit::sim::Space::shape(&self) -> core::option::Option<&tungsten_kit::sim::SpaceShape>
+pub fn tungsten_kit::sim::Space::with_floor(self, i8) -> Self
 pub fn tungsten_kit::sim::Space::with_occupant_statuses(self, impl core::iter::traits::collect::IntoIterator<Item = tungsten_core::assets::data::DataRef<tungsten_kit::Effect>>) -> Self
 impl core::clone::Clone for tungsten_kit::sim::Space
 pub fn tungsten_kit::sim::Space::clone(&self) -> tungsten_kit::sim::Space

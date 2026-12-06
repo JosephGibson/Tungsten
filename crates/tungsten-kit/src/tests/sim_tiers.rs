@@ -560,3 +560,37 @@ fn physics_keeps_no_contact_or_sleep_of_a_removed_body() {
     );
     assert_eq!(at(&world, low), stood, "it stays where it stood");
 }
+
+/// A `Floors` table: layer `world` (0) the base, `world_1` (1) floor 1's
+/// copy of it.
+fn floors_table(world: &mut World) {
+    use tungsten_core::{Above, Floors, PhysicsLayers, insert_floors};
+    let physics = PhysicsLayers::new([("world".to_owned(), 0), ("world_1".to_owned(), 1)]);
+    let levels: [(i8, &[&str]); 1] = [(1, &["world_1"])];
+    let table = Floors::new(24.0, Above::Hide, &["world"], &levels, &physics).unwrap();
+    assert!(insert_floors(world, table));
+}
+
+#[test]
+fn floored_space_a_far_holder_keeps_its_floor_and_comes_back_near_on_it() {
+    use tungsten_core::{Floor, set_floor};
+    // A walker upstairs goes far, bodiless, keeping its floor; near again
+    // its body returns there, the floors pass putting its layers on floor
+    // 1 before the next step's pairs.
+    let (mut world, mut schedule) = rig();
+    floors_table(&mut world);
+    let walker = walker(&mut world, Vec2::new(1_000.0, 100.0));
+    set_floor(&mut world, walker, 1);
+    step(&mut world, &mut schedule);
+    assert!(bare(&world, walker));
+    assert_eq!(
+        world.get::<Floor>(walker).map(|floor| floor.0),
+        Some(1),
+        "kept while far"
+    );
+    view_at(&mut world, Vec2::new(700.0, 0.0));
+    step(&mut world, &mut schedule);
+    assert!(whole(&world, walker));
+    step(&mut world, &mut schedule);
+    assert_eq!(world.get::<RigidBody>(walker).unwrap().layers, 0b10);
+}

@@ -452,6 +452,7 @@ component smart_object: What an object offers minds and players: adverts, each a
   sample: { "adverts": [{ "id": "rest", "behaviour": "rest" }] }
 component space: A space: a holder with its own tags, stats and statuses, holding the holders its shape holds.
   field shape: shape space_shape — a spawned room's place's rect, or a rect or polygon in world pixels
+  field floor: i64 (>= -128, <= 127) = 0 — a rect's or polygon's floor under a `Floors` table, holding the holders on it alone; a place's space is on its place's floor, this one unread
   field tags: list of tag = null — its own tags; the load checks each
   field stats: stat name → base = null — its own stats, each bounded as the data declares it: `temperature` approaching `temperature_target` at `exchange` where the data says so; the index keeps `occupants`
   field occupant_statuses: list of effects ID or entry = null — statuses applied to a holder that enters and ended on one that leaves
