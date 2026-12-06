@@ -1,12 +1,15 @@
 //! Sprite atlases: decode, pack and upload at load, in-place hot reload of a
 //! sprite that fits its packed cell, and repack of one filter class. A file
 //! decodes once however many sprites it backs: a sheet's frames are cut from
-//! it as their own images would be (redo 7.9).
+//! it as their own images would be (redo 7.9). An Aseprite file decodes
+//! to a strip of its frames composed side by side, cut as a sheet is (redo
+//! 8.3).
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 
-use tungsten_core::assets::manifest::ResolvedSprite;
+use tungsten_core::assets::aseprite;
+use tungsten_core::assets::manifest::{ResolvedSprite, is_aseprite_path};
 use tungsten_core::assets::{
     AtlasPage, FilterMode, PackInput, PackResult, PackedSprite, ResolvedManifest, TextureHandle,
     UvRect, drawn_box, oversized, pack_shelf,
@@ -105,29 +108,90 @@ pub(super) struct DecodedFile {
     normal: Option<Vec<u8>>,
     /// The emissive mask premultiplied into opaque RGBA, likewise.
     emissive: Option<Vec<u8>>,
+    /// An Aseprite strip's frame size (redo 8.3): a rect cuts it only as
+    /// one whole frame, so a rect from another canvas cuts nothing.
+    frame: Option<[u32; 2]>,
 }
 
 /// A sprite's pixels, cut from its file: the image and the siblings that
 /// decoded.
-pub(super) struct Cut {
-    pub(super) width: u32,
-    pub(super) height: u32,
-    pub(super) rgba: Vec<u8>,
-    pub(super) normal: Option<Vec<u8>>,
-    pub(super) emissive: Option<Vec<u8>>,
+pub(crate) struct Cut {
+    pub(crate) width: u32,
+    pub(crate) height: u32,
+    pub(crate) rgba: Vec<u8>,
+    pub(crate) normal: Option<Vec<u8>>,
+    pub(crate) emissive: Option<Vec<u8>>,
+}
+
+impl Cut {
+    /// A clear `width × height` cut, with a flat normal map and a dark
+    /// emissive mask where its sprite names them (redo 8.3).
+    fn clear(width: u32, height: u32, normal: bool, emissive: bool) -> Self {
+        let texels = width as usize * height as usize;
+        Self {
+            width,
+            height,
+            rgba: vec![0; texels * 4],
+            normal: normal.then(|| flat_normal_canvas(texels)),
+            emissive: emissive.then(|| vec![0; texels * 4]),
+        }
+    }
+}
+
+/// The Aseprite file at `path` composed (redo 8.3, `D-336`): every frame
+/// into one strip, frame n at x = n·width, where its entry's frames are
+/// cut; and its frame's `[width, height]`.
+pub(crate) fn aseprite_strip(path: &Path) -> anyhow::Result<(image::RgbaImage, [u32; 2])> {
+    let bytes = std::fs::read(path)?;
+    let file = aseprite::parse(&bytes)?;
+    let (width, height) = (file.width() as usize, file.height() as usize);
+    let strip_width = file.frame_count() * width;
+    let mut strip = vec![0u8; strip_width * height * 4];
+    for frame in 0..file.frame_count() {
+        let rgba = file.compose(frame)?;
+        blit_rows(
+            &mut strip,
+            strip_width,
+            (frame * width, 0),
+            &rgba,
+            width,
+            height,
+        );
+    }
+    let strip = image::RgbaImage::from_raw(strip_width as u32, height as u32, strip)
+        .ok_or_else(|| anyhow::anyhow!("an Aseprite strip of the wrong length"))?;
+    Ok((strip, [file.width(), file.height()]))
+}
+
+/// The size of the image at `path` from its header (redo 8.3): an Aseprite
+/// file's strip of every frame side by side, else the image's.
+#[cfg(any(test, feature = "testing"))]
+pub(crate) fn image_size(path: &Path) -> anyhow::Result<(u32, u32)> {
+    if is_aseprite_path(path) {
+        let bytes = std::fs::read(path)?;
+        let file = aseprite::parse(&bytes)?;
+        return Ok((file.frame_count() as u32 * file.width(), file.height()));
+    }
+    Ok(image::image_dimensions(path)?)
 }
 
 impl DecodedFile {
-    /// Decodes the image at `path` and its siblings; a sibling that fails
-    /// goes to `report` with its manifest field, as in
-    /// [`decode_sprite_siblings`], and comes back `None`.
+    /// Decodes the image at `path` (an Aseprite file as its strip, redo
+    /// 8.3) and its siblings; a sibling that fails goes to `report` with
+    /// its manifest field, as in [`decode_sprite_siblings`], and comes back
+    /// `None`.
     pub(super) fn open(
         path: &Path,
         normal: Option<&Path>,
         emissive: Option<&Path>,
         report: impl FnMut(&str, String),
-    ) -> Result<Self, image::ImageError> {
-        let image = image::open(path)?.to_rgba8();
+    ) -> anyhow::Result<Self> {
+        let (image, frame) = if is_aseprite_path(path) {
+            let (strip, frame) = aseprite_strip(path)?;
+            (strip, Some(frame))
+        } else {
+            (image::open(path)?.to_rgba8(), None)
+        };
         let (width, height) = image.dimensions();
         let siblings = decode_sprite_siblings(normal, emissive, (width, height), report);
         Ok(Self {
@@ -136,12 +200,19 @@ impl DecodedFile {
             rgba: image.into_raw(),
             normal: siblings.normal,
             emissive: siblings.emissive,
+            frame,
         })
     }
 
     /// The pixels `rect` (`[x, y, width, height]`) covers, or the whole
-    /// file's for `None`; `None` when the rect leaves the image.
+    /// file's for `None`; `None` when the rect leaves the image, or cuts an
+    /// Aseprite strip other than at one whole frame.
     pub(super) fn cut(&self, rect: Option<[u32; 4]>) -> Option<Cut> {
+        if let (Some([frame_w, frame_h]), Some([x, y, width, height])) = (self.frame, rect)
+            && (width != frame_w || height != frame_h || y != 0 || x % frame_w != 0)
+        {
+            return None;
+        }
         let [x, y, width, height] = rect.unwrap_or([0, 0, self.width, self.height]);
         if x.checked_add(width)? > self.width || y.checked_add(height)? > self.height {
             return None;
@@ -831,13 +902,13 @@ pub fn reload_sprite_file(
 /// decoded once with the siblings given, and each sprite's pixels cut from
 /// it by its frame (`None`, the whole file), `None` for a frame that leaves
 /// the image. A sibling that fails goes to `report`.
-pub(super) fn reload_cuts(
+pub(crate) fn reload_cuts(
     path: &Path,
     normal: Option<&Path>,
     emissive: Option<&Path>,
     rects: &[Option<[u32; 4]>],
     report: impl FnMut(&str, String),
-) -> Result<Vec<Option<Cut>>, image::ImageError> {
+) -> anyhow::Result<Vec<Option<Cut>>> {
     let file = DecodedFile::open(path, normal, emissive, report)?;
     Ok(rects.iter().map(|&rect| file.cut(rect)).collect())
 }
@@ -956,13 +1027,22 @@ pub fn rebuild_atlas_for_filter(
             };
             files.insert(key.clone(), file);
         }
-        let Some(cut) = files[&key].cut(rect) else {
-            log::error!(
-                "Rebuild {filter:?} atlas: sprite '{id}''s frame leaves '{}'; keeping previous atlas",
+        // Redo 8.3: a frame its file no longer holds (an Aseprite frame
+        // or a sheet cell the file dropped, kept stale) packs clear, so the
+        // rest of the class still repacks.
+        let cut = files[&key].cut(rect).unwrap_or_else(|| {
+            log::warn!(
+                "Rebuild {filter:?} atlas: sprite '{id}''s frame leaves '{}'; it draws clear",
                 path.display()
             );
-            return Ok(());
-        };
+            let [_, _, width, height] = rect.unwrap_or_default();
+            Cut::clear(
+                width,
+                height,
+                normal_path.is_some(),
+                emissive_path.is_some(),
+            )
+        });
         if (normal_path.is_some() && cut.normal.is_none())
             || (emissive_path.is_some() && cut.emissive.is_none())
         {

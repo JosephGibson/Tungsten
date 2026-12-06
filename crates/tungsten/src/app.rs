@@ -1832,6 +1832,32 @@ impl App {
                         log::debug!("Hot reload: no sprite registered for '{}'", canon.display());
                     }
                 }
+                // Redo 8.3: an Aseprite file's frames, anchors, points,
+                // boxes and clips come from the manifest's resolution, so
+                // the manifest reloads, once a batch, even for a file whose
+                // entry has not resolved yet; then its frames recut.
+                Some(ReloadKind::Aseprite) => {
+                    if !manifest_reloaded {
+                        manifest_reloaded = true;
+                        if let Err(e) =
+                            asset_loader::reload_manifest(&reload_roots, &mut self.world, renderer)
+                        {
+                            log::error!("Manifest reload error: {e}");
+                        }
+                    }
+                    let registered = self
+                        .world
+                        .get_resource::<AssetRegistry>()
+                        .expect("AssetRegistry resource missing")
+                        .sprite_name_for_path(&canon)
+                        .is_some();
+                    if registered
+                        && let Err(e) =
+                            asset_loader::reload_sprite_file(&canon, &mut self.world, renderer)
+                    {
+                        log::error!("Aseprite reload '{}': {e}", canon.display());
+                    }
+                }
                 // Themes, animations, particle configs, prefabs and data
                 // entries, by the paths their loaders recorded (M46, M61).
                 Some(ReloadKind::Json) => json_paths.push(canon),
@@ -3250,6 +3276,8 @@ fn is_reload_root(canon: &Path, reload_roots: &[PathBuf]) -> bool {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ReloadKind {
     Image,
+    /// An Aseprite file (redo 8.3).
+    Aseprite,
     Json,
     Font,
     Sound,
@@ -3263,6 +3291,7 @@ fn reload_kind(path: &Path) -> Option<ReloadKind> {
     let ext = path.extension()?.to_str()?.to_ascii_lowercase();
     Some(match ext.as_str() {
         "png" | "jpg" | "jpeg" => ReloadKind::Image,
+        "aseprite" | "ase" => ReloadKind::Aseprite,
         "json" => ReloadKind::Json,
         "ttf" | "otf" => ReloadKind::Font,
         "wav" | "ogg" | "mp3" | "aac" | "m4a" => ReloadKind::Sound,

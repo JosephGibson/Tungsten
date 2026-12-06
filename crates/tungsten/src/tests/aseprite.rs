@@ -1,0 +1,256 @@
+//! Aseprite entries through the umbrella (redo 8.3, `D-336`): a headless
+//! load, the manifest reload's half that needs no renderer, and the
+//! harness's sprite helpers.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
+
+use tungsten_core::assets::{AnimationRegistry, ResolvedManifest};
+use tungsten_core::{AssetRegistry, Config, World};
+
+use crate::App;
+use crate::asset_loader::{
+    HeadlessTarget, LoadPlan, LoadUnit, reload_cuts, reload_manifest_animations,
+    stage_manifest_sprites,
+};
+use crate::testing::Harness;
+
+use crate::aseprite_writer::{Ase, Cel, Frame, Layer, Slice, SliceKey, Tag};
+
+static COUNTER: AtomicU32 = AtomicU32::new(0);
+
+/// A temp folder of its own, removed on drop.
+struct Folder(PathBuf);
+
+impl Folder {
+    fn new() -> Self {
+        let n = COUNTER.fetch_add(1, Ordering::SeqCst);
+        let dir =
+            std::env::temp_dir().join(format!("tungsten_aseprite_{}_{n}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        Self(dir.canonicalize().unwrap())
+    }
+
+    /// `ase` written as `hero.aseprite`, under a manifest of the one entry
+    /// `hero`; the manifest's path.
+    fn hero(&self, ase: &Ase) -> PathBuf {
+        fs::write(self.0.join("hero.aseprite"), ase.to_bytes()).unwrap();
+        let root = self.0.join("manifest.json");
+        fs::write(
+            &root,
+            r#"{ "aseprite": { "hero": { "path": "hero.aseprite" } } }"#,
+        )
+        .unwrap();
+        root
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+/// A 4 × 3 RGBA file of one layer and a frame a duration, frame n one red
+/// pixel at (n, n % 3); its feet at the bottom centre and its hand a
+/// slice on frame 0.
+fn hero(durations: &[u16]) -> Ase {
+    let mut ase = Ase::new(4, 3, 32);
+    ase.layers.push(Layer::image("art"));
+    for (n, &duration) in durations.iter().enumerate() {
+        let red = Cel::image(0, n as i16, (n % 3) as i16, 1, 1, vec![255, 0, 0, 255]);
+        ase.frames.push(Frame::new(duration, vec![red]));
+    }
+    ase.slices = vec![
+        Slice::new("anchor", vec![SliceKey::new(0, [0, 0, 4, 3]).pivot([2, 3])]),
+        Slice::new("Hand", vec![SliceKey::new(0, [3, 1, 1, 1])]),
+    ];
+    ase
+}
+
+/// A World as the app builds it, before any load.
+fn fresh_world() -> World {
+    let mut app = App::new(Config::default()).unwrap();
+    std::mem::take(app.world_mut())
+}
+
+/// The manifest at `root` loaded headless, unit by unit, into a World.
+fn load(root: &Path) -> World {
+    let mut world = fresh_world();
+    let manifest = ResolvedManifest::load(root).unwrap();
+    let mut plan = LoadPlan::new(manifest, &mut world);
+    let mut target = HeadlessTarget::default();
+    while plan.run_next_into(&mut world, &mut target).unwrap() {}
+    world
+}
+
+/// Clip `id`'s frames as their sprites' names, and its durations.
+fn clip(world: &World, id: &str) -> (Vec<String>, Vec<u32>, bool) {
+    let sprites = world.resource::<AssetRegistry>();
+    let data = world
+        .resource::<AnimationRegistry>()
+        .get(id)
+        .unwrap_or_else(|| panic!("clip {id}"));
+    let names = data
+        .frames
+        .iter()
+        .map(|frame| sprites.sprite_name(frame.sprite).unwrap().to_owned())
+        .collect();
+    let durations = data.frames.iter().map(|frame| frame.duration_ms).collect();
+    (names, durations, data.looping)
+}
+
+#[test]
+fn a_headless_load_registers_an_aseprite_files_frames_anchors_and_clips() {
+    let folder = Folder::new();
+    let mut ase = hero(&[100, 150, 80]);
+    ase.tags = vec![
+        Tag::new("Walk", 0, 1),
+        Tag {
+            repeat: 1,
+            ..Tag::new("land", 2, 2)
+        },
+    ];
+    let root = folder.hero(&ase);
+    let world = load(&root);
+
+    let sprites = world.resource::<AssetRegistry>();
+    for n in 0..3_u32 {
+        let frame = sprites.get_sprite(&format!("hero_{n}")).expect("a frame");
+        assert_eq!((frame.width, frame.height), (4, 3), "frame {n}: the canvas");
+        assert_eq!(frame.rect, Some([n * 4, 0, 4, 3]));
+        // Each frame's own pixels, cut from the composed strip.
+        assert_eq!(frame.drawn, [n, n % 3, 1, 1], "frame {n}");
+        assert_eq!(frame.anchor, Some([2.0, 3.0]), "frame {n}: the held anchor");
+        assert_eq!(frame.points.get("hand"), Some(&[3.5, 1.5]), "frame {n}");
+        assert_eq!(frame.boxes.get("hand"), Some(&[3.0, 1.0, 1.0, 1.0]));
+    }
+    assert_eq!(
+        clip(&world, "hero_walk"),
+        (vec!["hero_0".into(), "hero_1".into()], vec![100, 150], true)
+    );
+    assert_eq!(
+        clip(&world, "hero_land"),
+        (vec!["hero_2".into()], vec![80], false)
+    );
+    // A clip loads as an animation unit, sorted with the files'.
+    let manifest = ResolvedManifest::load(&root).unwrap();
+    let units = LoadPlan::new(manifest, &mut fresh_world()).units().to_vec();
+    assert!(units.contains(&LoadUnit::Animation("hero_land".into())));
+    assert!(units.contains(&LoadUnit::Animation("hero_walk".into())));
+}
+
+#[test]
+fn a_rewritten_aseprite_file_registers_its_new_frame_and_tag_after_the_hot_reload() {
+    let folder = Folder::new();
+    let mut ase = hero(&[100, 150]);
+    ase.tags = vec![Tag::new("walk", 0, 1)];
+    let root = folder.hero(&ase);
+    let mut world = load(&root);
+    assert!(
+        world
+            .resource::<AssetRegistry>()
+            .get_sprite("hero_2")
+            .is_none()
+    );
+
+    // The artist adds a third frame, walks through it and tags it.
+    let mut ase = hero(&[100, 150, 200]);
+    ase.tags = vec![Tag::new("walk", 0, 2), Tag::new("Jump", 2, 2)];
+    folder.hero(&ase);
+    let manifest = ResolvedManifest::load_and_merge_many(&[&root]).unwrap();
+    assert_eq!(
+        stage_manifest_sprites(&manifest, &mut world),
+        [true, false],
+        "the new frame repacks its filter class"
+    );
+    reload_manifest_animations(&manifest, &mut world);
+
+    let frame = world
+        .resource::<AssetRegistry>()
+        .get_sprite("hero_2")
+        .expect("the third frame");
+    assert_eq!(frame.rect, Some([8, 0, 4, 3]));
+    assert_eq!(frame.anchor, Some([2.0, 3.0]));
+    assert_eq!(frame.points.get("hand"), Some(&[3.5, 1.5]));
+    let walk: Vec<String> = ["hero_0", "hero_1", "hero_2"].map(String::from).into();
+    assert_eq!(clip(&world, "hero_walk"), (walk, vec![100, 150, 200], true));
+    assert_eq!(
+        clip(&world, "hero_jump"),
+        (vec!["hero_2".into()], vec![200], true)
+    );
+}
+
+#[test]
+fn the_harness_registers_and_notes_aseprite_frames_at_the_canvas_size() {
+    let folder = Folder::new();
+    let root = folder.hero(&hero(&[100, 100]));
+    let mut harness = Harness::new(App::new(Config::default()).unwrap());
+    harness.load_manifest(&root).unwrap();
+    harness.note_sprite_sizes(&root).unwrap();
+    {
+        let sprites = harness.world().resource::<AssetRegistry>();
+        for name in ["hero_0", "hero_1"] {
+            let id = sprites.sprite_id(name).expect(name);
+            assert_eq!(sprites.sprite_size(id), Some((4, 3)), "{name}");
+            assert_eq!(sprites.sprite_anchor(id), Some([2.0, 3.0]), "{name}");
+        }
+        assert_eq!(sprites.sprite_names().count(), 0, "noted, not registered");
+    }
+    // The untagged clip over both frames, from the manifest's load.
+    let world = harness.world();
+    assert_eq!(
+        clip(world, "hero"),
+        (vec!["hero_0".into(), "hero_1".into()], vec![100, 100], true)
+    );
+
+    harness.register_sprites(&root).unwrap();
+    let sprites = harness.world().resource::<AssetRegistry>();
+    for n in 0..2_u32 {
+        let frame = sprites.get_sprite(&format!("hero_{n}")).expect("a frame");
+        assert_eq!((frame.width, frame.height), (4, 3));
+        assert_eq!(frame.rect, Some([n * 4, 0, 4, 3]));
+        assert_eq!(frame.boxes.get("hand"), Some(&[3.0, 1.0, 1.0, 1.0]));
+    }
+}
+
+#[test]
+fn a_hot_reload_recut_takes_an_aseprite_file_only_at_its_frames() {
+    let folder = Folder::new();
+    folder.hero(&hero(&[100, 100]));
+    let file = folder.0.join("hero.aseprite");
+    let cuts = |rects: &[Option<[u32; 4]>]| {
+        reload_cuts(&file, None, None, rects, |_, why| {
+            panic!("no sibling: {why}")
+        })
+        .unwrap()
+        .into_iter()
+        .map(|cut| cut.map(|cut| (cut.width, cut.height, cut.rgba)))
+        .collect::<Vec<_>>()
+    };
+    let old = [Some([0, 0, 4, 3]), Some([4, 0, 4, 3])];
+    let frames = cuts(&old);
+    assert!(frames.iter().all(Option::is_some));
+    // Frame 1's red pixel at (1, 1), cut from the strip.
+    let (width, _, rgba) = frames[1].as_ref().unwrap();
+    assert_eq!(rgba[((width + 1) * 4) as usize..][..4], [255, 0, 0, 255]);
+    // A rect across two frames, or past the last, cuts nothing.
+    assert_eq!(
+        cuts(&[Some([2, 0, 4, 3]), Some([8, 0, 4, 3])]),
+        [None, None]
+    );
+
+    // The canvas grows and the manifest's reload has not run, or failed:
+    // the old rects cut nothing, so no frame mixes two.
+    let mut wide = hero(&[100, 100]);
+    wide.width = 5;
+    folder.hero(&wide);
+    assert_eq!(cuts(&old), [None, None]);
+    let new = cuts(&[Some([0, 0, 5, 3]), Some([5, 0, 5, 3])]);
+    assert!(
+        new.iter()
+            .all(|cut| cut.as_ref().is_some_and(|cut| cut.0 == 5))
+    );
+}

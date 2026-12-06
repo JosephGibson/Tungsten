@@ -27,6 +27,10 @@ mod reload;
 pub(crate) mod room;
 mod scene;
 
+#[cfg(any(test, feature = "testing"))]
+pub(crate) use atlas::image_size;
+#[cfg(test)]
+pub(crate) use atlas::reload_cuts;
 pub use atlas::{
     AtlasRegistry, load_sprites, rebuild_atlas_for_filter, reload_sprite, reload_sprite_file,
 };
@@ -37,6 +41,8 @@ pub use reload::{
     reload_particle, reload_shader, reload_sound, reload_tilemap, reload_ui_screen,
     reload_ui_screens_from_manifest, reload_ui_theme, reload_ui_themes_from_manifest,
 };
+#[cfg(test)]
+pub(crate) use reload::{reload_manifest_animations, stage_manifest_sprites};
 pub use scene::{load_scene, spawn_scene};
 pub(crate) use scene::{
     register_extract_components, register_particle_emitter, register_squash_stretch,
@@ -262,27 +268,46 @@ pub(crate) fn unknown_font_tokens<'a>(
     .collect()
 }
 
-/// Load animation data from manifest.
+/// Load animation data from manifest: the animation files and the
+/// Aseprite files' clips (redo 8.3), in sorted ID order.
 pub fn load_animations(manifest: &ResolvedManifest, world: &mut World) -> anyhow::Result<()> {
     world.insert_resource(AnimationRegistry::new());
-    for id in sorted_keys(&manifest.animations) {
+    for id in animation_ids(manifest) {
         load_animation_unit(manifest, id, world)?;
     }
     Ok(())
 }
 
-/// One animation file into the World's [`AnimationRegistry`], its frames'
-/// sprite names interned.
+/// The animation files' IDs and the Aseprite clips', sorted together; no
+/// ID is both (redo 8.3).
+fn animation_ids(manifest: &ResolvedManifest) -> Vec<&String> {
+    let mut ids: Vec<&String> = manifest
+        .animations
+        .keys()
+        .chain(manifest.clips.keys())
+        .collect();
+    ids.sort();
+    ids
+}
+
+/// One animation into the World's [`AnimationRegistry`], its frames'
+/// sprite names interned: a file's, its path kept for its reload, or an
+/// Aseprite tag's clip, which reloads with its manifest (redo 8.3).
 fn load_animation_unit(
     manifest: &ResolvedManifest,
     id: &str,
     world: &mut World,
 ) -> anyhow::Result<()> {
-    let anim_entry = &manifest.animations[id];
     let sprites = world
         .get_resource_mut::<AssetRegistry>()
         .expect("AssetRegistry resource missing");
-    let data = AnimationData::load(&anim_entry.path, sprites)?;
+    let (data, path) = match manifest.animations.get(id) {
+        Some(entry) => (
+            AnimationData::load(&entry.path, sprites)?,
+            Some(&entry.path),
+        ),
+        None => (AnimationData::from_clip(&manifest.clips[id], sprites), None),
+    };
     log::info!(
         "Loaded animation '{}' ({} frames, {}ms total, looping={})",
         id,
@@ -290,10 +315,13 @@ fn load_animation_unit(
         data.total_duration_ms(),
         data.looping,
     );
-    world
+    let animations = world
         .get_resource_mut::<AnimationRegistry>()
-        .expect("AnimationRegistry resource missing")
-        .insert_with_path(id.to_string(), data, anim_entry.path.clone());
+        .expect("AnimationRegistry resource missing");
+    match path {
+        Some(path) => animations.insert_with_path(id.to_string(), data, path.clone()),
+        None => animations.insert(id.to_string(), data),
+    }
     Ok(())
 }
 
@@ -1125,7 +1153,7 @@ pub enum LoadUnit {
     Sprites(PathBuf),
     /// One filter class's atlas packed, uploaded and registered.
     Pack(FilterMode),
-    /// One animation file.
+    /// One animation: a file's, or an Aseprite tag's clip (redo 8.3).
     Animation(String),
     /// One font face.
     Font(String),
@@ -1231,10 +1259,7 @@ impl LoadPlan {
         let named = |section: Vec<&String>, unit: fn(String) -> LoadUnit| {
             section.into_iter().cloned().map(unit).collect::<Vec<_>>()
         };
-        units.extend(named(
-            sorted_keys(&manifest.animations),
-            LoadUnit::Animation,
-        ));
+        units.extend(named(animation_ids(&manifest), LoadUnit::Animation));
         units.extend(named(font_load_order(&manifest), LoadUnit::Font));
         units.extend([
             LoadUnit::FontFamilies,

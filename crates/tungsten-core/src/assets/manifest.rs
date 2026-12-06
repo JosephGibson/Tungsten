@@ -3,6 +3,9 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::{Component, Path, PathBuf};
 use thiserror::Error;
 
+use crate::assets::aseprite::{
+    self, AsepriteDirection, AsepriteSlice, AsepriteSliceKey, AsepriteTag,
+};
 use crate::assets::material::MaterialUniformDefaults;
 use crate::assets::particle::ParticleMesh;
 use crate::audio::{AudioBus, MAX_VOICES};
@@ -140,6 +143,16 @@ pub enum ManifestError {
         /// The sheet's ID.
         id: String,
         /// What does not fit.
+        reason: String,
+    },
+    /// An `aseprite` entry whose file does not read, or whose tags or
+    /// slices do not make IDs or pass the caps (redo 8.3).
+    #[error("aseprite '{id}' is invalid: {reason}")]
+    InvalidAseprite {
+        /// The entry's ID.
+        id: String,
+        /// Why, naming the file, its frame, chunk or layer, or the tag or
+        /// slice.
         reason: String,
     },
     #[error("font family '{family}' references unknown font '{face}'")]
@@ -401,6 +414,11 @@ pub struct RawManifest {
     /// `<sheet>_<n>`, so its IDs share the `sprites` namespace.
     #[serde(default, deserialize_with = "unique_ids")]
     pub sheets: HashMap<String, SheetEntry>,
+    /// Aseprite files (redo 8.3, `D-336`): each frame registers as sprite
+    /// `<id>_<n>` and each tag as animation `<id>_<tag>`, so their IDs share
+    /// the `sprites` and `animations` namespaces.
+    #[serde(default, deserialize_with = "unique_ids")]
+    pub aseprite: HashMap<String, AsepriteEntry>,
     #[serde(default, deserialize_with = "unique_ids")]
     pub animations: HashMap<String, AnimationEntry>,
     #[serde(default, deserialize_with = "unique_ids")]
@@ -808,6 +826,287 @@ fn png_size(path: &Path) -> Result<(u32, u32), String> {
     Ok((word(16), word(20)))
 }
 
+/// An `aseprite` entry (redo 8.3, `D-336`): an `.aseprite` or `.ase` file
+/// read as it is. Frame n registers as sprite `<id>_<n>` from 0, at the
+/// canvas size; the slice `anchor` gives each frame's anchor, and every
+/// other slice a point and a box of its name; each tag registers the clip
+/// `<id>_<tag>`, and a file of several frames and no tag the looping clip
+/// `<id>`. A tag's or slice's name is normalised: ASCII letters lowercased,
+/// each run of characters outside `a-z0-9` one `_`, trimmed at the ends; a
+/// name that leaves nothing or starts with a digit, or two names alike,
+/// fail the load. Unknown keys fail the parse.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AsepriteEntry {
+    /// The file, relative to the manifest.
+    pub path: String,
+    /// Every frame's filter, `nearest` unless set.
+    #[serde(default = "default_filter")]
+    pub filter: FilterMode,
+}
+
+/// Whether `path` names an Aseprite file: its extension is `aseprite` or
+/// `ase`, in any case (redo 8.3).
+#[must_use]
+pub fn is_aseprite_path(path: &Path) -> bool {
+    path.extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("aseprite") || ext.eq_ignore_ascii_case("ase"))
+}
+
+/// A clip expands to at most this many frames (redo 8.3): the format allows
+/// 65,535 frames and a repeat of 65,535, so a 1 × 1 file inside the pixel
+/// cap could otherwise ask for 2²⁸ frame records.
+const MAX_CLIP_FRAMES: u64 = 4096;
+
+/// A file's clips expand to at most this many frames in all (redo 8.3).
+const MAX_FILE_CLIP_FRAMES: u64 = 65_536;
+
+/// An Aseprite tag's or slice's name as part of an ID (redo 8.3): ASCII
+/// letters lowercased, each run of characters outside `a-z0-9` one `_`,
+/// trimmed at the ends; `None` when that leaves nothing or starts with a
+/// digit, so a clip's ID never reads as a frame's.
+fn normalise_name(name: &str) -> Option<String> {
+    let mut out = String::with_capacity(name.len());
+    let mut gap = false;
+    for c in name.chars().map(|c| c.to_ascii_lowercase()) {
+        if c.is_ascii_lowercase() || c.is_ascii_digit() {
+            if gap && !out.is_empty() {
+                out.push('_');
+            }
+            gap = false;
+            out.push(c);
+        } else {
+            gap = true;
+        }
+    }
+    let leads_with_digit = out.starts_with(|c: char| c.is_ascii_digit());
+    (!out.is_empty() && !leads_with_digit).then_some(out)
+}
+
+/// [`normalise_name`] of a `what` (`tag`, `slice`) named `name`, or why
+/// it cannot be.
+fn normalised(what: &str, name: &str) -> Result<String, String> {
+    normalise_name(name).ok_or_else(|| {
+        format!("{what} `{name}` makes no name: it needs a letter or digit, and a letter first")
+    })
+}
+
+/// Whether `tag` plays back and forth.
+fn ping_pong(tag: &AsepriteTag) -> bool {
+    matches!(
+        tag.direction,
+        AsepriteDirection::PingPong | AsepriteDirection::PingPongReverse
+    )
+}
+
+/// How many frames [`tag_frames`] gives `tag`, without building them.
+fn tag_frame_count(tag: &AsepriteTag) -> u64 {
+    let n = u64::from(tag.to - tag.from) + 1;
+    match (ping_pong(tag), u64::from(tag.repeat)) {
+        (false, 0) => n,
+        (false, passes) => n * passes,
+        (true, 0) => n + n.saturating_sub(2),
+        (true, passes) => n + (passes - 1) * (n - 1),
+    }
+}
+
+/// The frames `tag` plays, in order (redo 8.3), as Aseprite plays them:
+/// forward from..=to, reverse to..=from, a ping-pong out and back and a
+/// ping-pong reverse back and out, never playing a turn's end frame twice.
+/// A repeat of 0 is one cycle, which loops (a ping-pong's there and back);
+/// N is N passes, a ping-pong's each one way, then the clip holds.
+fn tag_frames(tag: &AsepriteTag) -> Vec<u16> {
+    let out: Vec<u16> = (tag.from..=tag.to).collect();
+    let back: Vec<u16> = out.iter().rev().copied().collect();
+    let (first, second) = match tag.direction {
+        AsepriteDirection::Forward | AsepriteDirection::PingPong => (&out, &back),
+        AsepriteDirection::Reverse | AsepriteDirection::PingPongReverse => (&back, &out),
+    };
+    let mut frames = first.clone();
+    match (ping_pong(tag), tag.repeat) {
+        (false, 0) => {}
+        (false, passes) => frames = first.repeat(usize::from(passes)),
+        (true, 0) => {
+            if let [_, middle @ .., _] = second.as_slice() {
+                frames.extend_from_slice(middle);
+            }
+        }
+        (true, passes) => {
+            for pass in 1..passes {
+                let way = if pass % 2 == 1 { second } else { first };
+                frames.extend_from_slice(&way[1..]);
+            }
+        }
+    }
+    frames
+}
+
+/// A slice key's point in canvas pixels (redo 8.3): its pivot, which is
+/// relative to its origin, else its bounds' centre.
+fn key_point(key: &AsepriteSliceKey) -> [f32; 2] {
+    let [dx, dy] = key.pivot.map_or(
+        [f64::from(key.width) / 2.0, f64::from(key.height) / 2.0],
+        |[px, py]| [f64::from(px), f64::from(py)],
+    );
+    [
+        (f64::from(key.x) + dx) as f32,
+        (f64::from(key.y) + dy) as f32,
+    ]
+}
+
+/// A slice key's bounds as a box, `[x, y, width, height]` in canvas pixels.
+fn key_box(key: &AsepriteSliceKey) -> [f32; 4] {
+    [
+        key.x as f32,
+        key.y as f32,
+        key.width as f32,
+        key.height as f32,
+    ]
+}
+
+/// Each slice in `marks` that frame `n` shows, by name, as `read` takes
+/// its key.
+fn marked<T>(
+    marks: &BTreeMap<String, &AsepriteSlice>,
+    n: u32,
+    read: fn(&AsepriteSliceKey) -> T,
+) -> BTreeMap<String, T> {
+    marks
+        .iter()
+        .filter_map(|(name, slice)| Some((name.clone(), read(slice.at(n)?))))
+        .collect()
+}
+
+/// What an `aseprite` entry registers (redo 8.3): its frames as sprites and
+/// its clips, each by ID.
+struct AsepriteParts {
+    frames: Vec<(String, ResolvedSprite)>,
+    clips: Vec<(String, ResolvedClip)>,
+}
+
+/// Entry `id`'s Aseprite file at `path` read for its frames, anchors,
+/// points, boxes and clips (redo 8.3), inflating nothing, or why it is
+/// refused. Every clip is counted against the caps before any is built.
+fn aseprite_parts(id: &str, path: &Path, filter: FilterMode) -> Result<AsepriteParts, String> {
+    if !is_aseprite_path(path) {
+        return Err(format!(
+            "'{}' is not an `.aseprite` or `.ase` file",
+            path.display()
+        ));
+    }
+    let bytes =
+        std::fs::read(path).map_err(|e| format!("cannot read '{}': {e}", path.display()))?;
+    let file = aseprite::parse(&bytes).map_err(|e| format!("'{}': {e}", path.display()))?;
+
+    // The slices by name: `anchor`, then the points and boxes.
+    let mut anchor = None;
+    let mut marks: BTreeMap<String, &AsepriteSlice> = BTreeMap::new();
+    let mut names: HashMap<String, &str> = HashMap::new();
+    for slice in file.slices() {
+        let name = normalised("slice", &slice.name)?;
+        if let Some(first) = names.insert(name.clone(), &slice.name) {
+            return Err(format!(
+                "slices `{first}` and `{}` both make the name `{name}`",
+                slice.name
+            ));
+        }
+        if name != "anchor" {
+            marks.insert(name, slice);
+            continue;
+        }
+        if let Some(key) = slice.keys.first()
+            && key.frame != 0
+        {
+            return Err(format!(
+                "slice `{}`'s first key is at frame {}; an anchor's is at frame 0",
+                slice.name, key.frame
+            ));
+        }
+        anchor = Some(slice);
+    }
+
+    // The tags by name, each clip counted before any is built.
+    let mut tags = Vec::with_capacity(file.tags().len());
+    let mut names: HashMap<String, &str> = HashMap::new();
+    let mut total = 0_u64;
+    for tag in file.tags() {
+        let name = normalised("tag", &tag.name)?;
+        if let Some(first) = names.insert(name.clone(), &tag.name) {
+            return Err(format!(
+                "tags `{first}` and `{}` both make the name `{name}`",
+                tag.name
+            ));
+        }
+        let count = tag_frame_count(tag);
+        if count > MAX_CLIP_FRAMES {
+            return Err(format!(
+                "tag `{}` plays {count} frames, past {MAX_CLIP_FRAMES} a clip",
+                tag.name
+            ));
+        }
+        total += count;
+        if total > MAX_FILE_CLIP_FRAMES {
+            return Err(format!(
+                "the clips reach {total} frames at tag `{}`, past {MAX_FILE_CLIP_FRAMES} a file",
+                tag.name
+            ));
+        }
+        tags.push((name, tag));
+    }
+    let frame_count = file.frame_count();
+    let untagged = tags.is_empty() && frame_count > 1;
+    if untagged && frame_count as u64 > MAX_CLIP_FRAMES {
+        return Err(format!(
+            "the untagged clip over every frame plays {frame_count} frames, past {MAX_CLIP_FRAMES} a clip"
+        ));
+    }
+
+    let (width, height) = (file.width(), file.height());
+    let frames = (0..frame_count as u32)
+        .map(|n| {
+            let sprite = ResolvedSprite {
+                path: path.to_path_buf(),
+                filter,
+                normal_path: None,
+                emissive_path: None,
+                nine_slice: None,
+                rect: Some([n * width, 0, width, height]),
+                anchor: anchor.and_then(|slice| slice.at(n)).map(key_point),
+                points: marked(&marks, n, key_point),
+                boxes: marked(&marks, n, key_box),
+            };
+            (format!("{id}_{n}"), sprite)
+        })
+        .collect();
+
+    let durations = file.durations();
+    let clip = |order: Vec<u16>, looping: bool| ResolvedClip {
+        path: path.to_path_buf(),
+        looping,
+        frames: order
+            .into_iter()
+            .map(|n| (format!("{id}_{n}"), durations[usize::from(n)]))
+            .collect(),
+    };
+    let mut clips: Vec<(String, ResolvedClip)> = tags
+        .into_iter()
+        .map(|(name, tag)| {
+            (
+                format!("{id}_{name}"),
+                clip(tag_frames(tag), tag.repeat == 0),
+            )
+        })
+        .collect();
+    if untagged {
+        clips.push((
+            id.to_string(),
+            clip((0..frame_count).map(|n| n as u16).collect(), true),
+        ));
+    }
+    Ok(AsepriteParts { frames, clips })
+}
+
 /// A `ui_themes` entry: the theme file's path, relative to the manifest.
 #[derive(Debug, Clone, Deserialize)]
 pub struct UiThemeEntry {
@@ -1127,6 +1426,9 @@ impl LoadedManifest {
 pub struct ResolvedManifest {
     pub sprites: HashMap<String, ResolvedSprite>,
     pub animations: HashMap<String, ResolvedAnimation>,
+    /// The clips Aseprite files' tags give, by ID (redo 8.3); no ID is a
+    /// sprite's or an animation file's.
+    pub clips: HashMap<String, ResolvedClip>,
     pub fonts: HashMap<String, ResolvedFont>,
     pub sounds: HashMap<String, ResolvedSound>,
     pub tilemaps: HashMap<String, ResolvedTilemap>,
@@ -1197,6 +1499,20 @@ pub struct ResolvedUiScreen {
 #[derive(Debug, Clone)]
 pub struct ResolvedAnimation {
     pub path: PathBuf,
+}
+
+/// A clip from an Aseprite file (redo 8.3): a tag's, or a file's with no
+/// tag, as [`AnimationData::from_clip`](crate::assets::AnimationData::from_clip)
+/// builds it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ResolvedClip {
+    /// The Aseprite file.
+    pub path: PathBuf,
+    /// Whether it loops: its tag's repeat is 0, or the file has no tag.
+    pub looping: bool,
+    /// Each frame's sprite ID and duration in milliseconds, in the order
+    /// it plays.
+    pub frames: Vec<(String, u32)>,
 }
 
 #[derive(Debug, Clone)]
@@ -1461,6 +1777,46 @@ impl ResolvedManifest {
             result
                 .animations
                 .insert(id, ResolvedAnimation { path: full_path });
+        }
+
+        // Redo 8.3: each Aseprite file's frames and clips, after the
+        // sprites, sheets and animations whose IDs they must not take.
+        let mut files: Vec<(String, AsepriteEntry)> = raw.aseprite.into_iter().collect();
+        files.sort_by(|a, b| a.0.cmp(&b.0));
+        for (id, entry) in files {
+            let files = SpriteFiles {
+                section: "aseprite",
+                path: &entry.path,
+                normal_map: None,
+                emissive_mask: None,
+            };
+            let Some((full_path, _, _)) = files.resolve(base_dir, &id, sink)? else {
+                continue;
+            };
+            let parts = match aseprite_parts(&id, &full_path, entry.filter) {
+                Ok(parts) => parts,
+                Err(reason) => {
+                    sink.report(ManifestError::InvalidAseprite { id, reason })?;
+                    continue;
+                }
+            };
+            for (frame_id, sprite) in parts.frames {
+                if result.sprites.contains_key(&frame_id) || result.clips.contains_key(&frame_id) {
+                    sink.report(ManifestError::DuplicateId { id: frame_id })?;
+                    continue;
+                }
+                result.sprites.insert(frame_id, sprite);
+            }
+            for (clip_id, clip) in parts.clips {
+                if result.sprites.contains_key(&clip_id)
+                    || result.animations.contains_key(&clip_id)
+                    || result.clips.contains_key(&clip_id)
+                {
+                    sink.report(ManifestError::DuplicateId { id: clip_id })?;
+                    continue;
+                }
+                result.clips.insert(clip_id, clip);
+            }
         }
 
         for (id, entry) in raw.fonts {
@@ -2058,8 +2414,26 @@ impl ResolvedManifest {
         check_refs: bool,
         sink: &mut Sink<'_>,
     ) -> Result<(), ManifestError> {
-        merge_section(&mut self.sprites, other.sprites, sink)?;
-        merge_section(&mut self.animations, other.animations, sink)?;
+        // Redo 8.3: a clip's ID is no sprite's or animation's, whichever
+        // root gives which.
+        merge_section_beside(
+            &mut self.sprites,
+            other.sprites,
+            |id| self.clips.contains_key(id),
+            sink,
+        )?;
+        merge_section_beside(
+            &mut self.animations,
+            other.animations,
+            |id| self.clips.contains_key(id),
+            sink,
+        )?;
+        merge_section_beside(
+            &mut self.clips,
+            other.clips,
+            |id| self.sprites.contains_key(id) || self.animations.contains_key(id),
+            sink,
+        )?;
         merge_section(&mut self.fonts, other.fonts, sink)?;
         merge_section(&mut self.sounds, other.sounds, sink)?;
         merge_section(&mut self.tilemaps, other.tilemaps, sink)?;
@@ -2200,8 +2574,19 @@ fn merge_section<T>(
     other: HashMap<String, T>,
     sink: &mut Sink<'_>,
 ) -> Result<(), ManifestError> {
+    merge_section_beside(section, other, |_| false, sink)
+}
+
+/// [`merge_section`], an ID that `taken` holds elsewhere a
+/// [`ManifestError::DuplicateId`] too (redo 8.3).
+fn merge_section_beside<T>(
+    section: &mut HashMap<String, T>,
+    other: HashMap<String, T>,
+    taken: impl Fn(&str) -> bool,
+    sink: &mut Sink<'_>,
+) -> Result<(), ManifestError> {
     for (id, entry) in other {
-        if section.contains_key(&id) {
+        if section.contains_key(&id) || taken(&id) {
             sink.report(ManifestError::DuplicateId { id })?;
             continue;
         }

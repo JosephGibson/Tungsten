@@ -1008,3 +1008,73 @@ fn storeyed_a_rooms_bad_floors_table_is_reported_with_its_file() {
         "{report:#?}"
     );
 }
+
+#[test]
+fn check_names_an_aseprite_file_whose_cel_does_not_compose() {
+    use crate::aseprite_writer::{Ase, Cel, CelData, Frame, Layer, Tag, zlib_stored};
+
+    let game = Folder::new();
+    let file = |broken: bool| {
+        let mut ase = Ase::new(2, 2, 32);
+        ase.layers.push(Layer::image("art"));
+        ase.frames.push(Frame::new(
+            100,
+            vec![Cel::image(0, 0, 0, 1, 1, vec![255; 4])],
+        ));
+        // Frame 1's cel inflates to the wrong size when broken.
+        let pixels: &[u8] = if broken { &[255; 3] } else { &[255; 4] };
+        let stream = zlib_stored(pixels);
+        let cel = Cel {
+            data: CelData::Zlib {
+                width: 1,
+                height: 1,
+                stream,
+            },
+            ..Cel::image(0, 1, 1, 1, 1, Vec::new())
+        };
+        ase.frames.push(Frame::new(100, vec![cel]));
+        ase.tags = vec![Tag::new("blink", 0, 1)];
+        ase.to_bytes()
+    };
+    fs::create_dir_all(game.0.join("assets")).unwrap();
+    fs::write(game.0.join("assets/hero.aseprite"), file(true)).unwrap();
+    let root = game.write(
+        "assets/manifest.json",
+        r#"{"aseprite": {"hero": {"path": "hero.aseprite"}}}"#,
+    );
+    let mut app = game_world();
+    let errors = check_files(app.world_mut(), std::slice::from_ref(&root), &game.0);
+    let report: Vec<String> = errors
+        .iter()
+        .map(|e| format!("{}: {}", e.file.display(), e.message))
+        .collect();
+    // The file is named once for its cel, and its clip once for the
+    // frames it lacks.
+    assert_eq!(files(&errors), ["assets/hero.aseprite"; 2], "{report:#?}");
+    assert!(
+        report[0].starts_with("assets/hero.aseprite: Failed to decode '")
+            && report[0].contains("frame 1"),
+        "{report:#?}"
+    );
+    assert_eq!(
+        report[1],
+        "assets/hero.aseprite: Clip 'hero_blink' frame 0 references unknown sprite ID 'hero_0'"
+    );
+
+    // Whole, it checks clean, its frames and clip registered.
+    fs::write(game.0.join("assets/hero.aseprite"), file(false)).unwrap();
+    let mut app = game_world();
+    let errors = check_files(app.world_mut(), &[root], &game.0);
+    assert!(errors.is_empty(), "{errors:#?}");
+    let sprites = app.world().resource::<AssetRegistry>();
+    let frame = sprites.get_sprite("hero_1").expect("a frame");
+    assert_eq!((frame.width, frame.height), (2, 2));
+    assert_eq!(frame.rect, Some([2, 0, 2, 2]));
+    let animations = app
+        .world()
+        .resource::<tungsten_core::assets::AnimationRegistry>();
+    assert_eq!(
+        animations.get("hero_blink").expect("the clip").frames.len(),
+        2
+    );
+}

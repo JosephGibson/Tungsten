@@ -108,6 +108,15 @@ mod kit_tests;
 mod kit_recipes;
 
 #[cfg(test)]
+#[path = "tests/aseprite.rs"]
+mod aseprite_tests;
+
+/// Core's Aseprite test writer (redo 8.3), once for the crate's tests.
+#[cfg(test)]
+#[path = "../../tungsten-core/src/tests/assets/aseprite_writer.rs"]
+mod aseprite_writer;
+
+#[cfg(test)]
 #[path = "tests/save_slots.rs"]
 mod save_slots_tests;
 

@@ -47,6 +47,7 @@ pub struct tungsten_core::assets::animation::AnimationData
 pub tungsten_core::assets::animation::AnimationData::frames: alloc::vec::Vec<tungsten_core::assets::animation::AnimationFrame>
 pub tungsten_core::assets::animation::AnimationData::looping: bool
 impl tungsten_core::assets::animation::AnimationData
+pub fn tungsten_core::assets::animation::AnimationData::from_clip(&tungsten_core::assets::manifest::ResolvedClip, &mut tungsten_core::assets::registry::AssetRegistry) -> Self
 pub fn tungsten_core::assets::animation::AnimationData::load(impl core::convert::AsRef<std::path::Path>, &mut tungsten_core::assets::registry::AssetRegistry) -> core::result::Result<Self, tungsten_core::assets::animation::AnimationError>
 pub fn tungsten_core::assets::animation::AnimationData::total_duration_ms(&self) -> u32
 impl core::clone::Clone for tungsten_core::assets::animation::AnimationData
@@ -618,6 +619,9 @@ pub tungsten_core::assets::manifest::ManifestError::DuplicateId::id: alloc::stri
 pub tungsten_core::assets::manifest::ManifestError::FontFamilyFaceMissing
 pub tungsten_core::assets::manifest::ManifestError::FontFamilyFaceMissing::face: alloc::string::String
 pub tungsten_core::assets::manifest::ManifestError::FontFamilyFaceMissing::family: alloc::string::String
+pub tungsten_core::assets::manifest::ManifestError::InvalidAseprite
+pub tungsten_core::assets::manifest::ManifestError::InvalidAseprite::id: alloc::string::String
+pub tungsten_core::assets::manifest::ManifestError::InvalidAseprite::reason: alloc::string::String
 pub tungsten_core::assets::manifest::ManifestError::InvalidBootHold
 pub tungsten_core::assets::manifest::ManifestError::InvalidBootHold::hold: f32
 pub tungsten_core::assets::manifest::ManifestError::InvalidParticleMesh
@@ -778,6 +782,22 @@ impl core::marker::Unpin for tungsten_core::assets::manifest::AnimationEntry
 impl core::marker::UnsafeUnpin for tungsten_core::assets::manifest::AnimationEntry
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::assets::manifest::AnimationEntry
 impl core::panic::unwind_safe::UnwindSafe for tungsten_core::assets::manifest::AnimationEntry
+pub struct tungsten_core::assets::manifest::AsepriteEntry
+pub tungsten_core::assets::manifest::AsepriteEntry::filter: tungsten_core::assets::manifest::FilterMode
+pub tungsten_core::assets::manifest::AsepriteEntry::path: alloc::string::String
+impl core::clone::Clone for tungsten_core::assets::manifest::AsepriteEntry
+pub fn tungsten_core::assets::manifest::AsepriteEntry::clone(&self) -> tungsten_core::assets::manifest::AsepriteEntry
+impl core::fmt::Debug for tungsten_core::assets::manifest::AsepriteEntry
+pub fn tungsten_core::assets::manifest::AsepriteEntry::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<'de> serde_core::de::Deserialize<'de> for tungsten_core::assets::manifest::AsepriteEntry
+pub fn tungsten_core::assets::manifest::AsepriteEntry::deserialize<__D>(__D) -> core::result::Result<Self, <__D as serde_core::de::Deserializer>::Error> where __D: serde_core::de::Deserializer<'de>
+impl core::marker::Freeze for tungsten_core::assets::manifest::AsepriteEntry
+impl core::marker::Send for tungsten_core::assets::manifest::AsepriteEntry
+impl core::marker::Sync for tungsten_core::assets::manifest::AsepriteEntry
+impl core::marker::Unpin for tungsten_core::assets::manifest::AsepriteEntry
+impl core::marker::UnsafeUnpin for tungsten_core::assets::manifest::AsepriteEntry
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::assets::manifest::AsepriteEntry
+impl core::panic::unwind_safe::UnwindSafe for tungsten_core::assets::manifest::AsepriteEntry
 pub struct tungsten_core::assets::manifest::BootGroup
 pub tungsten_core::assets::manifest::BootGroup::bar: core::option::Option<alloc::string::String>
 pub tungsten_core::assets::manifest::BootGroup::font: core::option::Option<alloc::string::String>
@@ -961,6 +981,7 @@ impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::assets::manifest
 impl core::panic::unwind_safe::UnwindSafe for tungsten_core::assets::manifest::PrefabEntry
 pub struct tungsten_core::assets::manifest::RawManifest
 pub tungsten_core::assets::manifest::RawManifest::animations: std::collections::hash::map::HashMap<alloc::string::String, tungsten_core::assets::manifest::AnimationEntry>
+pub tungsten_core::assets::manifest::RawManifest::aseprite: std::collections::hash::map::HashMap<alloc::string::String, tungsten_core::assets::manifest::AsepriteEntry>
 pub tungsten_core::assets::manifest::RawManifest::boot: core::option::Option<tungsten_core::assets::manifest::BootGroup>
 pub tungsten_core::assets::manifest::RawManifest::data: alloc::collections::btree::map::BTreeMap<alloc::string::String, alloc::collections::btree::map::BTreeMap<alloc::string::String, tungsten_core::assets::manifest::DataEntry>>
 pub tungsten_core::assets::manifest::RawManifest::font_fallback: alloc::vec::Vec<alloc::string::String>
@@ -1010,6 +1031,25 @@ impl core::marker::Unpin for tungsten_core::assets::manifest::ResolvedAnimation
 impl core::marker::UnsafeUnpin for tungsten_core::assets::manifest::ResolvedAnimation
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::assets::manifest::ResolvedAnimation
 impl core::panic::unwind_safe::UnwindSafe for tungsten_core::assets::manifest::ResolvedAnimation
+pub struct tungsten_core::assets::manifest::ResolvedClip
+pub tungsten_core::assets::manifest::ResolvedClip::frames: alloc::vec::Vec<(alloc::string::String, u32)>
+pub tungsten_core::assets::manifest::ResolvedClip::looping: bool
+pub tungsten_core::assets::manifest::ResolvedClip::path: std::path::PathBuf
+impl core::clone::Clone for tungsten_core::assets::manifest::ResolvedClip
+pub fn tungsten_core::assets::manifest::ResolvedClip::clone(&self) -> tungsten_core::assets::manifest::ResolvedClip
+impl core::cmp::Eq for tungsten_core::assets::manifest::ResolvedClip
+impl core::cmp::PartialEq for tungsten_core::assets::manifest::ResolvedClip
+pub fn tungsten_core::assets::manifest::ResolvedClip::eq(&self, &tungsten_core::assets::manifest::ResolvedClip) -> bool
+impl core::fmt::Debug for tungsten_core::assets::manifest::ResolvedClip
+pub fn tungsten_core::assets::manifest::ResolvedClip::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tungsten_core::assets::manifest::ResolvedClip
+impl core::marker::Freeze for tungsten_core::assets::manifest::ResolvedClip
+impl core::marker::Send for tungsten_core::assets::manifest::ResolvedClip
+impl core::marker::Sync for tungsten_core::assets::manifest::ResolvedClip
+impl core::marker::Unpin for tungsten_core::assets::manifest::ResolvedClip
+impl core::marker::UnsafeUnpin for tungsten_core::assets::manifest::ResolvedClip
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::assets::manifest::ResolvedClip
+impl core::panic::unwind_safe::UnwindSafe for tungsten_core::assets::manifest::ResolvedClip
 #[non_exhaustive] pub struct tungsten_core::assets::manifest::ResolvedDataEntry
 pub tungsten_core::assets::manifest::ResolvedDataEntry::path: std::path::PathBuf
 impl tungsten_core::assets::manifest::ResolvedDataEntry
@@ -1075,6 +1115,7 @@ impl core::panic::unwind_safe::UnwindSafe for tungsten_core::assets::manifest::R
 pub struct tungsten_core::assets::manifest::ResolvedManifest
 pub tungsten_core::assets::manifest::ResolvedManifest::animations: std::collections::hash::map::HashMap<alloc::string::String, tungsten_core::assets::manifest::ResolvedAnimation>
 pub tungsten_core::assets::manifest::ResolvedManifest::boot: tungsten_core::assets::manifest::BootGroup
+pub tungsten_core::assets::manifest::ResolvedManifest::clips: std::collections::hash::map::HashMap<alloc::string::String, tungsten_core::assets::manifest::ResolvedClip>
 pub tungsten_core::assets::manifest::ResolvedManifest::data: alloc::collections::btree::map::BTreeMap<alloc::string::String, alloc::collections::btree::map::BTreeMap<alloc::string::String, tungsten_core::assets::manifest::ResolvedDataEntry>>
 pub tungsten_core::assets::manifest::ResolvedManifest::font_fallback: alloc::vec::Vec<alloc::string::String>
 pub tungsten_core::assets::manifest::ResolvedManifest::font_families: std::collections::hash::map::HashMap<alloc::string::String, tungsten_core::assets::manifest::ResolvedFontFamily>
@@ -1436,6 +1477,7 @@ impl core::marker::Unpin for tungsten_core::assets::manifest::UiThemeEntry
 impl core::marker::UnsafeUnpin for tungsten_core::assets::manifest::UiThemeEntry
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::assets::manifest::UiThemeEntry
 impl core::panic::unwind_safe::UnwindSafe for tungsten_core::assets::manifest::UiThemeEntry
+pub fn tungsten_core::assets::manifest::is_aseprite_path(&std::path::Path) -> bool
 pub type tungsten_core::assets::manifest::ParticleMeshEntry = tungsten_core::assets::particle::ParticleMesh
 pub mod tungsten_core::assets::material
 pub struct tungsten_core::assets::material::MaterialAssetId(pub u32)
@@ -4410,6 +4452,9 @@ pub tungsten_core::assets::ManifestError::DuplicateId::id: alloc::string::String
 pub tungsten_core::assets::ManifestError::FontFamilyFaceMissing
 pub tungsten_core::assets::ManifestError::FontFamilyFaceMissing::face: alloc::string::String
 pub tungsten_core::assets::ManifestError::FontFamilyFaceMissing::family: alloc::string::String
+pub tungsten_core::assets::ManifestError::InvalidAseprite
+pub tungsten_core::assets::ManifestError::InvalidAseprite::id: alloc::string::String
+pub tungsten_core::assets::ManifestError::InvalidAseprite::reason: alloc::string::String
 pub tungsten_core::assets::ManifestError::InvalidBootHold
 pub tungsten_core::assets::ManifestError::InvalidBootHold::hold: f32
 pub tungsten_core::assets::ManifestError::InvalidParticleMesh
@@ -4987,6 +5032,7 @@ pub struct tungsten_core::assets::AnimationData
 pub tungsten_core::assets::AnimationData::frames: alloc::vec::Vec<tungsten_core::assets::animation::AnimationFrame>
 pub tungsten_core::assets::AnimationData::looping: bool
 impl tungsten_core::assets::animation::AnimationData
+pub fn tungsten_core::assets::animation::AnimationData::from_clip(&tungsten_core::assets::manifest::ResolvedClip, &mut tungsten_core::assets::registry::AssetRegistry) -> Self
 pub fn tungsten_core::assets::animation::AnimationData::load(impl core::convert::AsRef<std::path::Path>, &mut tungsten_core::assets::registry::AssetRegistry) -> core::result::Result<Self, tungsten_core::assets::animation::AnimationError>
 pub fn tungsten_core::assets::animation::AnimationData::total_duration_ms(&self) -> u32
 impl core::clone::Clone for tungsten_core::assets::animation::AnimationData
@@ -6103,6 +6149,7 @@ impl core::panic::unwind_safe::UnwindSafe for tungsten_core::assets::manifest::R
 pub struct tungsten_core::assets::ResolvedManifest
 pub tungsten_core::assets::ResolvedManifest::animations: std::collections::hash::map::HashMap<alloc::string::String, tungsten_core::assets::manifest::ResolvedAnimation>
 pub tungsten_core::assets::ResolvedManifest::boot: tungsten_core::assets::manifest::BootGroup
+pub tungsten_core::assets::ResolvedManifest::clips: std::collections::hash::map::HashMap<alloc::string::String, tungsten_core::assets::manifest::ResolvedClip>
 pub tungsten_core::assets::ResolvedManifest::data: alloc::collections::btree::map::BTreeMap<alloc::string::String, alloc::collections::btree::map::BTreeMap<alloc::string::String, tungsten_core::assets::manifest::ResolvedDataEntry>>
 pub tungsten_core::assets::ResolvedManifest::font_fallback: alloc::vec::Vec<alloc::string::String>
 pub tungsten_core::assets::ResolvedManifest::font_families: std::collections::hash::map::HashMap<alloc::string::String, tungsten_core::assets::manifest::ResolvedFontFamily>
@@ -20680,6 +20727,9 @@ pub tungsten_core::ManifestError::DuplicateId::id: alloc::string::String
 pub tungsten_core::ManifestError::FontFamilyFaceMissing
 pub tungsten_core::ManifestError::FontFamilyFaceMissing::face: alloc::string::String
 pub tungsten_core::ManifestError::FontFamilyFaceMissing::family: alloc::string::String
+pub tungsten_core::ManifestError::InvalidAseprite
+pub tungsten_core::ManifestError::InvalidAseprite::id: alloc::string::String
+pub tungsten_core::ManifestError::InvalidAseprite::reason: alloc::string::String
 pub tungsten_core::ManifestError::InvalidBootHold
 pub tungsten_core::ManifestError::InvalidBootHold::hold: f32
 pub tungsten_core::ManifestError::InvalidParticleMesh
@@ -22078,6 +22128,7 @@ pub struct tungsten_core::AnimationData
 pub tungsten_core::AnimationData::frames: alloc::vec::Vec<tungsten_core::assets::animation::AnimationFrame>
 pub tungsten_core::AnimationData::looping: bool
 impl tungsten_core::assets::animation::AnimationData
+pub fn tungsten_core::assets::animation::AnimationData::from_clip(&tungsten_core::assets::manifest::ResolvedClip, &mut tungsten_core::assets::registry::AssetRegistry) -> Self
 pub fn tungsten_core::assets::animation::AnimationData::load(impl core::convert::AsRef<std::path::Path>, &mut tungsten_core::assets::registry::AssetRegistry) -> core::result::Result<Self, tungsten_core::assets::animation::AnimationError>
 pub fn tungsten_core::assets::animation::AnimationData::total_duration_ms(&self) -> u32
 impl core::clone::Clone for tungsten_core::assets::animation::AnimationData
@@ -24846,6 +24897,7 @@ impl core::panic::unwind_safe::UnwindSafe for tungsten_core::assets::manifest::R
 pub struct tungsten_core::ResolvedManifest
 pub tungsten_core::ResolvedManifest::animations: std::collections::hash::map::HashMap<alloc::string::String, tungsten_core::assets::manifest::ResolvedAnimation>
 pub tungsten_core::ResolvedManifest::boot: tungsten_core::assets::manifest::BootGroup
+pub tungsten_core::ResolvedManifest::clips: std::collections::hash::map::HashMap<alloc::string::String, tungsten_core::assets::manifest::ResolvedClip>
 pub tungsten_core::ResolvedManifest::data: alloc::collections::btree::map::BTreeMap<alloc::string::String, alloc::collections::btree::map::BTreeMap<alloc::string::String, tungsten_core::assets::manifest::ResolvedDataEntry>>
 pub tungsten_core::ResolvedManifest::font_fallback: alloc::vec::Vec<alloc::string::String>
 pub tungsten_core::ResolvedManifest::font_families: std::collections::hash::map::HashMap<alloc::string::String, tungsten_core::assets::manifest::ResolvedFontFamily>

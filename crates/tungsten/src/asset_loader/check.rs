@@ -7,7 +7,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
-use tungsten_core::assets::manifest::ResolvedSprite;
+use tungsten_core::assets::manifest::{ResolvedSprite, is_aseprite_path};
 use tungsten_core::assets::{
     AnimationData, AnimationRegistry, FilterMode, MaterialRegistry, ParticleConfig,
     ParticleConfigRegistry, ParticleMeshRegistry, PrefabRegistry, ResolvedManifest, SceneData,
@@ -19,7 +19,7 @@ use tungsten_core::ui::{
 };
 use tungsten_core::{AssetRegistry, SpriteAlpha, TextureHandle, World};
 
-use super::atlas::decode_sprite_siblings;
+use super::atlas::{aseprite_strip, decode_sprite_siblings};
 use super::{
     UiScreenPaths, UiThemePaths, missing_particle_render_ref, prefab, unknown_font_tokens,
 };
@@ -94,6 +94,23 @@ pub(crate) fn check_files(
             }
         }
         animations.insert_with_path(id.clone(), data, path.clone());
+    }
+    // 3b. Aseprite files' clips (redo 8.3), each clip's first frame its
+    // file lacks reported once.
+    for id in sorted(manifest.clips.keys()) {
+        let clip = &manifest.clips[id];
+        let sprites = asset_registry(world);
+        let data = AnimationData::from_clip(clip, sprites);
+        if let Some((i, frame)) = (data.frames.iter().enumerate())
+            .find(|(_, frame)| sprites.sprite(frame.sprite).is_none())
+        {
+            let name = sprites.sprite_name(frame.sprite).unwrap_or("?");
+            errors.push(
+                &clip.path,
+                format!("Clip '{id}' frame {i} references unknown sprite ID '{name}'"),
+            );
+        }
+        animations.insert(id.clone(), data);
     }
     world.insert_resource(animations);
 
@@ -373,8 +390,17 @@ fn check_sprites(manifest: &ResolvedManifest, world: &mut World, errors: &mut Er
     for id in sorted(manifest.sprites.keys()) {
         let sprite = &manifest.sprites[id];
         let size = *sizes.entry(sprite.path.as_path()).or_insert_with(|| {
-            let image = match image::open(&sprite.path) {
-                Ok(image) => image,
+            // Redo 8.3: an Aseprite file composes every frame, so a cel's
+            // error is its file's.
+            let decoded = if is_aseprite_path(&sprite.path) {
+                aseprite_strip(&sprite.path).map(|(strip, _)| strip.dimensions())
+            } else {
+                image::open(&sprite.path)
+                    .map(|image| (image.width(), image.height()))
+                    .map_err(anyhow::Error::from)
+            };
+            let size = match decoded {
+                Ok(size) => size,
                 Err(e) => {
                     errors.push(
                         &sprite.path,
@@ -383,8 +409,6 @@ fn check_sprites(manifest: &ResolvedManifest, world: &mut World, errors: &mut Er
                     return None;
                 }
             };
-            let size = (image.width(), image.height());
-            drop(image);
             decode_sprite_siblings(
                 sprite.normal_path.as_deref(),
                 sprite.emissive_path.as_deref(),

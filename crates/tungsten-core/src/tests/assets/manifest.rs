@@ -1875,3 +1875,440 @@ fn an_id_in_both_rooms_and_tilemaps_fails_the_load() {
         Err(ManifestError::RoomIsTilemap { .. })
     ));
 }
+
+// The reader's tests load the writer too.
+#[allow(clippy::duplicate_mod)]
+#[path = "aseprite_writer.rs"]
+mod aseprite_writer;
+
+use aseprite_writer::{Ase, Cel, Frame, Layer, Slice, SliceKey, Tag};
+
+/// A `width × height` RGBA file of one layer and a frame a duration, each
+/// frame one red pixel at its top-left.
+fn ase_file(width: u16, height: u16, durations: &[u16]) -> Ase {
+    let mut ase = Ase::new(width, height, 32);
+    ase.layers.push(Layer::image("art"));
+    for &duration in durations {
+        let red = Cel::image(0, 0, 0, 1, 1, vec![255, 0, 0, 255]);
+        ase.frames.push(Frame::new(duration, vec![red]));
+    }
+    ase
+}
+
+/// `ase` written to `dir/hero.aseprite` under the entry `hero`, beside the
+/// manifest's `rest` (more sections, a comma first), loaded.
+fn load_hero(dir: &Path, ase: &Ase, rest: &str) -> Result<ResolvedManifest, ManifestError> {
+    std::fs::write(dir.join("hero.aseprite"), ase.to_bytes()).unwrap();
+    let path = write_manifest(
+        dir,
+        &format!(r#"{{ "aseprite": {{ "hero": {{ "path": "hero.aseprite" }} }}{rest} }}"#),
+    );
+    ResolvedManifest::load(&path)
+}
+
+/// A clip's frames as its sprite IDs' frame numbers, and its durations.
+fn clip_frames(clip: &ResolvedClip) -> (Vec<u32>, Vec<u32>) {
+    clip.frames
+        .iter()
+        .map(|(sprite, duration)| {
+            let n = sprite.rsplit('_').next().unwrap().parse::<u32>().unwrap();
+            (n, *duration)
+        })
+        .unzip()
+}
+
+/// The reason an `InvalidAseprite` error gives.
+fn invalid_reason(result: Result<ResolvedManifest, ManifestError>) -> String {
+    match result {
+        Err(ManifestError::InvalidAseprite { id, reason }) => {
+            assert_eq!(id, "hero");
+            reason
+        }
+        other => panic!("expected InvalidAseprite, got {other:?}"),
+    }
+}
+
+#[test]
+fn an_aseprite_entry_registers_each_frame_at_the_canvas_size() {
+    let tmp = tempdir();
+    std::fs::write(tmp.join("coin.ASE"), ase_file(3, 3, &[80]).to_bytes()).unwrap();
+    write_file(&tmp, "gem.png");
+    std::fs::write(
+        tmp.join("hero.aseprite"),
+        ase_file(4, 2, &[100, 150, 200]).to_bytes(),
+    )
+    .unwrap();
+    let path = write_manifest(
+        &tmp,
+        r#"{ "sprites": { "gem": { "path": "gem.png" } },
+             "aseprite": { "hero": { "path": "hero.aseprite" },
+                           "coin": { "path": "coin.ASE", "filter": "linear" } } }"#,
+    );
+    let m = ResolvedManifest::load(&path).unwrap();
+    let mut ids: Vec<&str> = m.sprites.keys().map(String::as_str).collect();
+    ids.sort_unstable();
+    assert_eq!(ids, ["coin_0", "gem", "hero_0", "hero_1", "hero_2"]);
+    let file = tmp.join("hero.aseprite").canonicalize().unwrap();
+    for n in 0..3_u32 {
+        let frame = &m.sprites[&format!("hero_{n}")];
+        assert_eq!(frame.rect, Some([n * 4, 0, 4, 2]), "frame {n}");
+        assert_eq!(frame.path, file);
+        assert_eq!(frame.filter, FilterMode::Nearest);
+        assert!(frame.anchor.is_none() && frame.points.is_empty() && frame.boxes.is_empty());
+        assert!(frame.normal_path.is_none() && frame.nine_slice.is_none());
+    }
+    // `.ase` in any case reads; one frame and no tag is a frame and no
+    // clip (Q6).
+    assert_eq!(m.sprites["coin_0"].rect, Some([0, 0, 3, 3]));
+    assert_eq!(m.sprites["coin_0"].filter, FilterMode::Linear);
+    assert!(!m.clips.contains_key("coin"));
+
+    // Unknown keys fail the parse; a file of another kind, or one that
+    // does not read, fails naming the file.
+    let unknown = write_manifest(
+        &tmp,
+        r#"{ "aseprite": { "hero": { "path": "hero.aseprite", "frame": [4, 2] } } }"#,
+    );
+    assert!(matches!(
+        ResolvedManifest::load(&unknown),
+        Err(ManifestError::Parse { .. })
+    ));
+    let png = write_manifest(&tmp, r#"{ "aseprite": { "hero": { "path": "gem.png" } } }"#);
+    let reason = invalid_reason(ResolvedManifest::load(&png));
+    assert!(
+        reason.contains("gem.png' is not an `.aseprite` or `.ase` file"),
+        "{reason}"
+    );
+    std::fs::write(tmp.join("bad.aseprite"), b"not a file").unwrap();
+    let bad = write_manifest(
+        &tmp,
+        r#"{ "aseprite": { "hero": { "path": "bad.aseprite" } } }"#,
+    );
+    let reason = invalid_reason(ResolvedManifest::load(&bad));
+    assert!(reason.contains("bad.aseprite': "), "{reason}");
+    let missing = write_manifest(
+        &tmp,
+        r#"{ "aseprite": { "hero": { "path": "gone.aseprite" } } }"#,
+    );
+    assert!(matches!(
+        ResolvedManifest::load(&missing),
+        Err(ManifestError::MissingFile { .. })
+    ));
+}
+
+#[test]
+fn an_anchor_slice_gives_each_frame_its_anchor() {
+    let tmp = tempdir();
+    let mut ase = ase_file(8, 8, &[100, 100, 100]);
+    ase.slices.push(Slice::new(
+        "Anchor",
+        vec![
+            SliceKey::new(0, [2, 3, 4, 4]).pivot([1, 4]),
+            SliceKey::new(2, [0, 1, 5, 3]).pivot([2, 2]),
+        ],
+    ));
+    let m = load_hero(&tmp, &ase, "").unwrap();
+    // A key's pivot, from its origin, holds until the next key.
+    assert_eq!(m.sprites["hero_0"].anchor, Some([3.0, 7.0]));
+    assert_eq!(m.sprites["hero_1"].anchor, Some([3.0, 7.0]));
+    assert_eq!(m.sprites["hero_2"].anchor, Some([2.0, 3.0]));
+    // The anchor is no point or box.
+    assert!(m.sprites["hero_0"].points.is_empty() && m.sprites["hero_0"].boxes.is_empty());
+
+    // Without pivots, the bounds' centre.
+    let mut ase = ase_file(8, 8, &[100, 100]);
+    ase.slices.push(Slice::new(
+        "anchor",
+        vec![
+            SliceKey::new(0, [2, 3, 4, 4]),
+            SliceKey::new(1, [0, 1, 5, 3]),
+        ],
+    ));
+    let m = load_hero(&tmp, &ase, "").unwrap();
+    assert_eq!(m.sprites["hero_0"].anchor, Some([4.0, 5.0]));
+    assert_eq!(m.sprites["hero_1"].anchor, Some([2.5, 2.5]));
+
+    // Its first key is at frame 0.
+    let mut ase = ase_file(8, 8, &[100, 100]);
+    ase.slices
+        .push(Slice::new("anchor", vec![SliceKey::new(1, [0, 0, 2, 2])]));
+    let reason = invalid_reason(load_hero(&tmp, &ase, ""));
+    assert_eq!(
+        reason,
+        "slice `anchor`'s first key is at frame 1; an anchor's is at frame 0"
+    );
+}
+
+#[test]
+fn slices_give_each_frame_its_points_and_boxes() {
+    let tmp = tempdir();
+    let mut ase = ase_file(16, 16, &[100, 100, 100]);
+    ase.slices.push(Slice::new(
+        "Hurt Box",
+        vec![
+            SliceKey::new(0, [1, 2, 6, 8]),
+            // A key of zero size hides the slice from its frame.
+            SliceKey::new(1, [0, 0, 0, 0]),
+            SliceKey::new(2, [-2, 4, 3, 5]),
+        ],
+    ));
+    ase.slices.push(Slice::new(
+        "muzzle",
+        vec![SliceKey::new(1, [10, 6, 2, 2]).pivot([2, 1])],
+    ));
+    let m = load_hero(&tmp, &ase, "").unwrap();
+    let (f0, f1, f2) = (
+        &m.sprites["hero_0"],
+        &m.sprites["hero_1"],
+        &m.sprites["hero_2"],
+    );
+    assert_eq!(
+        f0.boxes,
+        BTreeMap::from([("hurt_box".into(), [1.0, 2.0, 6.0, 8.0])])
+    );
+    assert_eq!(f0.points, BTreeMap::from([("hurt_box".into(), [4.0, 6.0])]));
+    // Frame 1: the box hidden, the muzzle's first key at its pivot.
+    assert!(f1.boxes.keys().eq(["muzzle"]));
+    assert_eq!(f1.points, BTreeMap::from([("muzzle".into(), [12.0, 7.0])]));
+    assert_eq!(f1.boxes["muzzle"], [10.0, 6.0, 2.0, 2.0]);
+    // Frame 2: both, the muzzle held from frame 1.
+    assert_eq!(f2.boxes["hurt_box"], [-2.0, 4.0, 3.0, 5.0]);
+    assert_eq!(f2.points["hurt_box"], [-0.5, 6.5]);
+    assert_eq!(f2.points["muzzle"], [12.0, 7.0]);
+    assert!(f0.anchor.is_none());
+}
+
+#[test]
+fn each_tag_gives_a_clip_by_its_direction_and_repeat() {
+    let tmp = tempdir();
+    let mut ase = ase_file(2, 2, &[10, 20, 30, 40, 50]);
+    let tag = |name: &str, from, to, direction, repeat| Tag {
+        direction,
+        repeat,
+        ..Tag::new(name, from, to)
+    };
+    ase.tags = vec![
+        tag("forward", 1, 3, 0, 0),
+        tag("forward twice", 1, 2, 0, 2),
+        tag("reverse", 0, 2, 1, 0),
+        tag("reverse once", 2, 4, 1, 1),
+        tag("ping", 0, 3, 2, 0),
+        tag("ping once", 0, 3, 2, 1),
+        tag("ping three", 1, 3, 2, 3),
+        tag("pong", 1, 4, 3, 0),
+        tag("pong twice", 1, 3, 3, 2),
+        tag("ping two", 2, 3, 2, 0),
+        tag("still", 4, 4, 2, 0),
+    ];
+    let m = load_hero(&tmp, &ase, "").unwrap();
+    let cases: [(&str, &[u32], bool); 11] = [
+        ("forward", &[1, 2, 3], true),
+        ("forward_twice", &[1, 2, 1, 2], false),
+        ("reverse", &[2, 1, 0], true),
+        ("reverse_once", &[4, 3, 2], false),
+        // A ping-pong's cycle turns without playing an end frame twice.
+        ("ping", &[0, 1, 2, 3, 2, 1], true),
+        // A repeat counts passes, a ping-pong's each one way.
+        ("ping_once", &[0, 1, 2, 3], false),
+        ("ping_three", &[1, 2, 3, 2, 1, 2, 3], false),
+        ("pong", &[4, 3, 2, 1, 2, 3], true),
+        ("pong_twice", &[3, 2, 1, 2, 3], false),
+        ("ping_two", &[2, 3], true),
+        ("still", &[4], true),
+    ];
+    let durations = [10, 20, 30, 40, 50];
+    for (name, frames, looping) in cases {
+        let clip = &m.clips[&format!("hero_{name}")];
+        let (played, ms) = clip_frames(clip);
+        assert_eq!(played, frames, "{name}");
+        let expected: Vec<u32> = frames.iter().map(|&n| durations[n as usize]).collect();
+        assert_eq!(ms, expected, "{name}: each frame's own duration");
+        assert_eq!(clip.looping, looping, "{name}");
+        assert_eq!(clip.path, tmp.join("hero.aseprite").canonicalize().unwrap());
+    }
+    assert_eq!(m.clips.len(), 11, "no untagged clip beside the tags");
+
+    // The count the caps read is the frames built, for every direction
+    // and repeat over every span.
+    for direction in [
+        AsepriteDirection::Forward,
+        AsepriteDirection::Reverse,
+        AsepriteDirection::PingPong,
+        AsepriteDirection::PingPongReverse,
+    ] {
+        for (from, to) in [(0, 0), (0, 1), (2, 4), (1, 6)] {
+            for repeat in [0, 1, 2, 3, 7] {
+                let tag = AsepriteTag {
+                    name: String::new(),
+                    from,
+                    to,
+                    direction,
+                    repeat,
+                };
+                let frames = tag_frames(&tag);
+                assert_eq!(frames.len() as u64, tag_frame_count(&tag), "{tag:?}");
+                assert!(frames.iter().all(|n| (from..=to).contains(n)), "{tag:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_file_with_no_tag_and_several_frames_is_one_looping_clip() {
+    let tmp = tempdir();
+    let m = load_hero(&tmp, &ase_file(2, 2, &[30, 60, 90]), "").unwrap();
+    assert!(m.clips.keys().eq(["hero"]));
+    let clip = &m.clips["hero"];
+    assert_eq!(clip_frames(clip), (vec![0, 1, 2], vec![30, 60, 90]));
+    assert!(clip.looping);
+}
+
+#[test]
+fn tag_and_slice_names_normalise_and_must_make_an_id() {
+    let tmp = tempdir();
+    let mut ase = ase_file(4, 4, &[100, 100]);
+    ase.tags = vec![
+        Tag::new("Walk Left!", 0, 1),
+        Tag::new("__Idle--2__", 0, 0),
+        Tag::new("ÉTÉ run", 1, 1),
+    ];
+    ase.slices.push(Slice::new(
+        "Muzzle Tip",
+        vec![SliceKey::new(0, [1, 1, 2, 2])],
+    ));
+    let m = load_hero(&tmp, &ase, "").unwrap();
+    let mut clips: Vec<&str> = m.clips.keys().map(String::as_str).collect();
+    clips.sort_unstable();
+    assert_eq!(clips, ["hero_idle_2", "hero_t_run", "hero_walk_left"]);
+    assert!(m.sprites["hero_0"].points.contains_key("muzzle_tip"));
+    assert_eq!(normalise_name("A1 b"), Some("a1_b".into()));
+
+    // A name that makes nothing, or starts with a digit, fails naming it.
+    for name in ["???", "2nd", "_ 9 _", ""] {
+        let mut ase = ase_file(4, 4, &[100]);
+        ase.tags = vec![Tag::new(name, 0, 0)];
+        let reason = invalid_reason(load_hero(&tmp, &ase, ""));
+        assert_eq!(
+            reason,
+            format!("tag `{name}` makes no name: it needs a letter or digit, and a letter first")
+        );
+    }
+    let mut ase = ase_file(4, 4, &[100]);
+    ase.slices
+        .push(Slice::new("4arm", vec![SliceKey::new(0, [0, 0, 1, 1])]));
+    let reason = invalid_reason(load_hero(&tmp, &ase, ""));
+    assert!(reason.starts_with("slice `4arm` makes no name"), "{reason}");
+
+    // Two that normalise alike fail, naming both.
+    let mut ase = ase_file(4, 4, &[100]);
+    ase.tags = vec![Tag::new("Walk", 0, 0), Tag::new("walk!", 0, 0)];
+    let reason = invalid_reason(load_hero(&tmp, &ase, ""));
+    assert_eq!(reason, "tags `Walk` and `walk!` both make the name `walk`");
+    let mut ase = ase_file(4, 4, &[100]);
+    let key = || vec![SliceKey::new(0, [0, 0, 1, 1])];
+    ase.slices = vec![Slice::new("Hit Box", key()), Slice::new("hit-box", key())];
+    let reason = invalid_reason(load_hero(&tmp, &ase, ""));
+    assert_eq!(
+        reason,
+        "slices `Hit Box` and `hit-box` both make the name `hit_box`"
+    );
+}
+
+#[test]
+fn an_aseprite_id_another_entry_takes_fails_the_load() {
+    let tmp = tempdir();
+    write_file(&tmp, "walk.png");
+    write_file(&tmp, "walk.json");
+    let mut ase = ase_file(4, 4, &[100, 100]);
+    ase.tags = vec![Tag::new("walk", 0, 1)];
+    // A sprite's ID: a clip's, then a frame's.
+    let clip = load_hero(
+        &tmp,
+        &ase,
+        r#", "sprites": { "hero_walk": { "path": "walk.png" } }"#,
+    );
+    assert!(
+        matches!(&clip, Err(ManifestError::DuplicateId { id }) if id == "hero_walk"),
+        "{clip:?}"
+    );
+    let frame = load_hero(
+        &tmp,
+        &ase,
+        r#", "sprites": { "hero_1": { "path": "walk.png" } }"#,
+    );
+    assert!(
+        matches!(&frame, Err(ManifestError::DuplicateId { id }) if id == "hero_1"),
+        "{frame:?}"
+    );
+    // An animation file's ID.
+    let animation = load_hero(
+        &tmp,
+        &ase,
+        r#", "animations": { "hero_walk": { "path": "walk.json" } }"#,
+    );
+    assert!(
+        matches!(&animation, Err(ManifestError::DuplicateId { id }) if id == "hero_walk"),
+        "{animation:?}"
+    );
+    // Across roots, whichever root gives which.
+    let hero = tempdir();
+    load_hero(&hero, &ase, "").unwrap();
+    let hero_root = hero.join("manifest.json");
+    let sprite_root = write_manifest(
+        &tmp,
+        r#"{ "sprites": { "hero_walk": { "path": "walk.png" } } }"#,
+    );
+    for roots in [
+        [hero_root.clone(), sprite_root.clone()],
+        [sprite_root.clone(), hero_root.clone()],
+    ] {
+        let merged = ResolvedManifest::load_and_merge_many(&roots);
+        assert!(
+            matches!(&merged, Err(ManifestError::DuplicateId { id }) if id == "hero_walk"),
+            "{merged:?}"
+        );
+    }
+}
+
+#[test]
+fn clips_past_the_caps_fail_naming_the_tag() {
+    let tmp = tempdir();
+    // One tag of one frame played 4,097 times.
+    let mut ase = ase_file(1, 1, &[100]);
+    ase.tags = vec![Tag {
+        repeat: 4097,
+        ..Tag::new("Spin", 0, 0)
+    }];
+    let reason = invalid_reason(load_hero(&tmp, &ase, ""));
+    assert_eq!(reason, "tag `Spin` plays 4097 frames, past 4096 a clip");
+    // Sixteen tags of 4,096 frames reach the file's cap; the seventeenth
+    // passes it.
+    let mut ase = ase_file(1, 1, &[100]);
+    let full = |n: usize| Tag {
+        repeat: 4096,
+        ..Tag::new(&format!("spin {n}"), 0, 0)
+    };
+    ase.tags = (0..16).map(full).collect();
+    let m = load_hero(&tmp, &ase, "").unwrap();
+    assert_eq!(m.clips.len(), 16);
+    assert!(
+        m.clips
+            .values()
+            .all(|clip| clip.frames.len() == 4096 && !clip.looping)
+    );
+    ase.tags.push(full(16));
+    let reason = invalid_reason(load_hero(&tmp, &ase, ""));
+    assert_eq!(
+        reason,
+        "the clips reach 69632 frames at tag `spin 16`, past 65536 a file"
+    );
+    // A ping-pong counts its turns: 4 frames each way 1,366 passes.
+    let mut ase = ase_file(1, 1, &[100, 100, 100, 100]);
+    ase.tags = vec![Tag {
+        direction: 2,
+        repeat: 1366,
+        ..Tag::new("bounce", 0, 3)
+    }];
+    let reason = invalid_reason(load_hero(&tmp, &ase, ""));
+    assert_eq!(reason, "tag `bounce` plays 4099 frames, past 4096 a clip");
+}

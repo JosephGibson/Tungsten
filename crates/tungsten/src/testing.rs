@@ -198,9 +198,9 @@ impl Harness {
         asset_loader::load_prefabs(&manifest, world)
     }
 
-    /// Registers the metadata of each sprite and sheet frame the manifest
-    /// at `path` names, with no pixels (redo 7.9): its size from its
-    /// image's header, lit when it names a normal map, its anchor, named
+    /// Registers the metadata of each sprite, sheet frame and Aseprite frame
+    /// the manifest at `path` names, with no pixels (redo 7.9, 8.3): its
+    /// size from its image's header, an Aseprite frame's its canvas's, lit when it names a normal map, its anchor, named
     /// points, frame and nine-slice, on one spare texture handle per filter with full UVs,
     /// as `tungsten check` registers them, then the reserved 1 × 1
     /// `engine_white` once, as a load does. [`load_manifest`](Self::load_manifest)
@@ -252,8 +252,8 @@ impl Harness {
         Ok(())
     }
 
-    /// Notes the size and anchor of each sprite and sheet frame the
-    /// manifest at `path` names, in sorted order as
+    /// Notes the size and anchor of each sprite, sheet frame and Aseprite
+    /// frame the manifest at `path` names, in sorted order as
     /// [`register_sprites`](Self::register_sprites) takes them: its size
     /// from its image's header, each file read once, a frame's its rect's,
     /// and its anchor from the manifest
@@ -626,7 +626,8 @@ impl Harness {
 }
 
 /// The manifest's sprite names, sorted, and each one's file size from its
-/// image's header, each file read once.
+/// image's header, each file read once: an Aseprite file's strip of every
+/// frame (redo 8.3).
 type SortedSizes<'a> = (Vec<&'a String>, HashMap<&'a Path, (u32, u32)>);
 
 fn sorted_with_sizes(manifest: &ResolvedManifest) -> anyhow::Result<SortedSizes<'_>> {
@@ -636,7 +637,7 @@ fn sorted_with_sizes(manifest: &ResolvedManifest) -> anyhow::Result<SortedSizes<
     for id in &ids {
         let file = manifest.sprites[*id].path.as_path();
         if !sizes.contains_key(file) {
-            let size = image::image_dimensions(file)
+            let size = asset_loader::image_size(file)
                 .map_err(|e| anyhow::anyhow!("Failed to read '{}': {e}", file.display()))?;
             sizes.insert(file, size);
         }
