@@ -1538,3 +1538,80 @@ fn isometric_named_point_emitter_spawns_on_the_drawn_point() {
         "{found:?}"
     );
 }
+
+/// A table with level 1 and a storey of 24 (redo 8.13), in `world`.
+fn upstairs_table(world: &mut World) {
+    use tungsten_core::{Above, Floors, PhysicsLayers};
+    let physics = PhysicsLayers::new([("world".to_owned(), 0), ("world_1".to_owned(), 1)]);
+    let levels: [(i8, &[&str]); 1] = [(1, &["world_1"])];
+    let table = Floors::new(24.0, Above::Hide, &["world"], &levels, &physics).unwrap();
+    world.insert_resource(table);
+}
+
+#[test]
+fn upstairs_look_overlays_glows_and_emitters_are_on_their_holders_floor() {
+    use tungsten_core::{Floor, set_floor};
+    let (mut world, mut schedule) = rig_with_parts();
+    upstairs_table(&mut world);
+    let look = || {
+        Look::new()
+            .with_overlay(Overlay::new("rime"))
+            .with_glow([1.0, 0.5, 0.0, 1.0], 6.0)
+            .with_particles_at("sparks", "fuse")
+    };
+    insert(&mut world, "rimed", Effect::new().with_look(look()));
+    // A running look's holder at x 100 and a tag look's at x 300.
+    let running = slime(&mut world, Vec2::new(100.0, 50.0));
+    let tag = TagLook::new(TagFilter::new().all(["status.other"]), look());
+    let tagged = tagged_slime(&mut world, Vec2::new(300.0, 50.0), Looks::new().with(tag));
+    set_tag(&mut world, tagged, "status.other", true);
+    for holder in [running, tagged] {
+        set_floor(&mut world, holder, 1);
+    }
+    apply(&mut world, running, "rimed", 1.0);
+    frame(&mut world, &mut schedule);
+    // Each part, by kind and holder: its floor and point.
+    let parts = |world: &World| {
+        let glow = world.resource::<MaterialRegistry>().get("engine_glow");
+        let mut found: Vec<(&str, bool, Option<i8>, Vec2)> = Vec::new();
+        for (entity, transform) in world.query::<(Entity, &Transform)>() {
+            let kind = if world.has::<AnimationState>(entity) {
+                "overlay"
+            } else if world
+                .get::<Sprite>(entity)
+                .is_some_and(|s| s.material_id == glow)
+            {
+                "glow"
+            } else if world.has::<ParticleEmitter>(entity) {
+                "emitter"
+            } else {
+                continue;
+            };
+            let floor = world.get::<Floor>(entity).map(|floor| floor.0);
+            found.push((
+                kind,
+                transform.position.x < 200.0,
+                floor,
+                transform.position,
+            ));
+        }
+        found.sort_by_key(|&(kind, running, ..)| (kind, running));
+        found
+    };
+    let shown = parts(&world);
+    assert_eq!(shown.len(), 6, "{shown:?}");
+    assert!(shown.iter().all(|part| part.2 == Some(1)), "{shown:?}");
+    // The running overlay at its floor-0 point, the drawn centre (108, 58)
+    // less the 8 px rime's half: the extract lifts it with its holder.
+    let overlay = shown.iter().find(|part| part.0 == "overlay" && part.1);
+    assert!(
+        close(overlay.unwrap().3, Vec2::new(104.0, 54.0)),
+        "{overlay:?}"
+    );
+    set_floor(&mut world, running, 0);
+    frame(&mut world, &mut schedule);
+    for (kind, running, floor, _) in parts(&world) {
+        // The running look's holder went down to 0; the tagged one is on 1.
+        assert_eq!(floor, Some(i8::from(!running)), "{kind}");
+    }
+}

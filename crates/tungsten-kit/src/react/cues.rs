@@ -13,9 +13,9 @@ use tungsten_core::camera;
 use tungsten_core::physics::{Collider, Position};
 use tungsten_core::{
     AudioCommands, AudioHandle, CommandBuffer, DataRef, DataRegistry, Entity, EventCursor,
-    EventQueue, Inspectable, MissingAsset, Orientation, ParticleConfigRegistry, Plugin, Schedule,
-    ShakeEvent, SoundRegistry, SpawnContext, SquashEvent, SquashTrigger, Time, Transform, Voice,
-    World, system,
+    EventQueue, Floors, Inspectable, MissingAsset, Orientation, ParticleConfigRegistry, Plugin,
+    Schedule, ShakeEvent, SoundRegistry, SpawnContext, SquashEvent, SquashTrigger, Time, Transform,
+    Voice, World, floor_of, system,
 };
 
 use crate::ai::acts::{check_act_ref, make_act};
@@ -62,7 +62,7 @@ use crate::present::character::{CLIPS_FORM, CharacterAnimator, Clips, check_clip
 use crate::present::facing::Facing;
 use crate::present::labels::{
     CritLabel, LABEL_TICK, LabelDef, LabelStyle, LabelStyleDef, LiveLabels, PartLabel, TickLabel,
-    Words, float_label, float_words, label_tick,
+    Words, float_label_on, float_words, label_tick,
 };
 use crate::react::counters::{Counters, Flags};
 use crate::react::level::{Level, LevelUp};
@@ -5294,11 +5294,31 @@ struct OpenSum {
     sum: f32,
     parts: u32,
     position: Vec2,
+    /// The floor it floats on: its target's when its point was last taken
+    /// (redo 8.13).
+    floor: i8,
     left: f32,
     style: LabelStyle,
     order: u64,
     /// UI units off its point it floats from: its label's `offset`.
     offset: Vec2,
+}
+
+/// The floor of each of the reactor's fresh parts this step, in step with
+/// them (redo 8.13): a World resource the first part kept under a `Floors`
+/// table inserts, so without floors the reactor keeps its size and the
+/// parts their list.
+#[derive(Default)]
+struct FreshFloors(Vec<i8>);
+
+/// The floor a label about `subject` floats on (redo 8.13): its floor
+/// under a `Floors` table, else 0.
+fn label_floor(world: &World, subject: Entity) -> i8 {
+    if world.has_resource::<Floors>() {
+        floor_of(world, subject)
+    } else {
+        0
+    }
 }
 
 /// Seconds a part label's window may end early by and still close, against
@@ -5445,15 +5465,27 @@ impl Reactor {
         // window closed.
         for open in self.crits.drain(..) {
             let words = Words::Amount(open.sum);
-            float_words(world, open.style, open.position, open.offset, words);
+            let (at, floor) = (open.position, open.floor);
+            float_words(world, open.style, at, floor, open.offset, words);
         }
-        for (style, at, offset, words) in self.fresh.drain(..) {
-            float_words(world, style, at, offset, words);
+        let floors = world
+            .get_resource_mut::<FreshFloors>()
+            .map(|kept| std::mem::take(&mut kept.0));
+        for (i, (style, at, offset, words)) in self.fresh.drain(..).enumerate() {
+            let floor = floors.as_ref().and_then(|floors| floors.get(i).copied());
+            float_words(world, style, at, floor.unwrap_or(0), offset, words);
+        }
+        if let Some(mut floors) = floors
+            && let Some(kept) = world.get_resource_mut::<FreshFloors>()
+        {
+            floors.clear();
+            kept.0 = floors;
         }
         for open in self.closing.drain(..) {
             if open.parts > 0 {
                 let words = Words::Amount(open.sum);
-                float_words(world, open.style, open.position, open.offset, words);
+                let (at, floor) = (open.position, open.floor);
+                float_words(world, open.style, at, floor, open.offset, words);
             }
         }
         for entity in self.despawns.drain(..) {
@@ -6081,7 +6113,8 @@ impl Reactor {
                 let Some(amount) = occurrence.amount else {
                     return skip(world, NO_AMOUNT);
                 };
-                float_label(world, style, occurrence.position, amount);
+                let floor = label_floor(world, occurrence.subject);
+                float_label_on(world, style, occurrence.position, amount, floor);
             }
             ActionKind::Label(None) => {
                 let Some(amount) = occurrence.amount else {
@@ -6090,7 +6123,8 @@ impl Reactor {
                 let Some(style) = label_style(world, occurrence.kinds) else {
                     return skip(world, NO_STYLE);
                 };
-                float_label(world, &style, occurrence.position, amount);
+                let floor = label_floor(world, occurrence.subject);
+                float_label_on(world, &style, occurrence.position, amount, floor);
             }
             ActionKind::PartLabel(label) => {
                 let Some(amount) = occurrence.amount else {
@@ -6387,20 +6421,22 @@ impl Reactor {
         let id = std::ptr::from_ref(label) as usize;
         let subject = occurrence.subject;
         let offset = label.offset.map_or(Vec2::ZERO, Vec2::from);
+        let floor = label_floor(world, subject);
+        let at = occurrence.position;
         if let Some(text) = &label.text {
             let key = (id, subject, occurrence.kinds, false);
             if let (Some(open), Some(window)) = (self.sums.get_mut(&key), label.merge) {
                 open.left = window;
-                open.position = occurrence.position;
+                open.position = at;
+                open.floor = floor;
                 return;
             }
             let words = Words::Text(text.clone());
             let Some(window) = label.merge else {
-                self.fresh.push((style, occurrence.position, offset, words));
+                self.keep_fresh(world, (style, at, offset, words), floor);
                 return;
             };
-            self.fresh
-                .push((style.clone(), occurrence.position, offset, words));
+            self.keep_fresh(world, (style.clone(), at, offset, words), floor);
             self.opened += 1;
             self.sums.insert(
                 key,
@@ -6409,7 +6445,8 @@ impl Reactor {
                     subject,
                     sum: 0.0,
                     parts: 0,
-                    position: occurrence.position,
+                    position: at,
+                    floor,
                     left: window,
                     style,
                     order: self.opened,
@@ -6435,7 +6472,8 @@ impl Reactor {
                     subject,
                     sum: amount,
                     parts: 1,
-                    position: occurrence.position,
+                    position: at,
+                    floor,
                     left: 0.0,
                     style: style.with_size(crit.size).with_color(crit.color),
                     order: 0,
@@ -6453,15 +6491,16 @@ impl Reactor {
             _ => style,
         };
         let Some(window) = label.merge else {
-            self.fresh
-                .push((style, occurrence.position, offset, Words::Amount(amount)));
+            let words = Words::Amount(amount);
+            self.keep_fresh(world, (style, at, offset, words), floor);
             return;
         };
         let key = (id, subject, occurrence.kinds, tick);
         if let Some(open) = self.sums.get_mut(&key) {
             open.sum += amount;
             open.parts += 1;
-            open.position = occurrence.position;
+            open.position = at;
+            open.floor = floor;
             return;
         }
         // A window opens: a plain part floats at once, and a tick with
@@ -6471,8 +6510,7 @@ impl Reactor {
             (amount, 1)
         } else {
             let words = Words::Amount(amount);
-            self.fresh
-                .push((style.clone(), occurrence.position, offset, words));
+            self.keep_fresh(world, (style.clone(), at, offset, words), floor);
             (0.0, 0)
         };
         self.opened += 1;
@@ -6483,13 +6521,29 @@ impl Reactor {
                 subject,
                 sum,
                 parts,
-                position: occurrence.position,
+                position: at,
+                floor,
                 left: window,
                 style,
                 order: self.opened,
                 offset,
             },
         );
+    }
+
+    /// Keeps `part`, one that floats on its own this step, and under a
+    /// `Floors` table its `floor` in [`FreshFloors`] (redo 8.13).
+    fn keep_fresh(&mut self, world: &mut World, part: (LabelStyle, Vec2, Vec2, Words), floor: i8) {
+        if world.has_resource::<Floors>() {
+            if !world.has_resource::<FreshFloors>() {
+                world.insert_resource(FreshFloors::default());
+            }
+            let floors = &mut world.resource_mut::<FreshFloors>().0;
+            // A part kept before the table came is on floor 0.
+            floors.resize(self.fresh.len(), 0);
+            floors.push(floor);
+        }
+        self.fresh.push(part);
     }
 
     /// Whether `kinds` pass `filter`, each name's kinds from the type table

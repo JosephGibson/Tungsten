@@ -285,3 +285,42 @@ fn isometric_health_bar_draws_above_its_holder() {
         (Vec2::new(84.0, 88.0), Vec2::new(85.0, 89.0))
     );
 }
+
+/// A table with level 1 and a storey of 24 (redo 8.13), in `world`.
+fn upstairs_table(world: &mut World) {
+    use tungsten_core::{Above, Floors, PhysicsLayers};
+    let physics = PhysicsLayers::new([("world".to_owned(), 0), ("world_1".to_owned(), 1)]);
+    let levels: [(i8, &[&str]); 1] = [(1, &["world_1"])];
+    let table = Floors::new(24.0, Above::Hide, &["world"], &levels, &physics).unwrap();
+    world.insert_resource(table);
+}
+
+#[test]
+fn upstairs_a_health_bar_is_on_its_holders_floor() {
+    use tungsten_core::{Floor, set_floor};
+    let (mut world, mut schedule) = rig(true);
+    upstairs_table(&mut world);
+    let brute = brute(&mut world, Vec2::new(100.0, 100.0), HealthBar::new());
+    set_floor(&mut world, brute, 1);
+    frame(&mut world, &mut schedule);
+    // Each part's floor: the white sprites'.
+    let floors = |world: &World| -> Vec<Option<i8>> {
+        let white = world.resource::<AssetRegistry>().sprite_id("engine_white");
+        world
+            .query::<(&Sprite, Option<&Floor>)>()
+            .filter(|(sprite, _)| Some(sprite.asset_id) == white)
+            .map(|(_, floor)| floor.map(|floor| floor.0))
+            .collect()
+    };
+    assert_eq!(floors(&world), [Some(1), Some(1)]);
+    // At the points they take on floor 0: the extract lifts them with
+    // their holder.
+    let shown = parts(&world);
+    assert_eq!(
+        (shown[0].0.position, shown[1].0.position),
+        (Vec2::new(84.0, 88.0), Vec2::new(85.0, 89.0))
+    );
+    set_floor(&mut world, brute, 0);
+    frame(&mut world, &mut schedule);
+    assert_eq!(floors(&world), [Some(0), Some(0)], "down with it");
+}

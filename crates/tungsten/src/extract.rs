@@ -10,6 +10,8 @@
 use glam::Vec2;
 use tungsten_core::text::effect_copies;
 use tungsten_core::{CameraState, Orientation, ScaleFactor, UiDebug, World, WorldLabels};
+
+use crate::tilemap_extract::FloorView;
 use tungsten_render::{QuadInstance, SpriteBatch, TextSection, WorldLabelRun};
 
 use crate::sprite_extract::{extract_backdrops, extract_sprites_among, extract_sprites_default};
@@ -276,6 +278,11 @@ pub(crate) fn extract_world_labels(
     let hidden = world
         .get_resource::<UiDebug>()
         .is_some_and(|debug| debug.hide_game_layers);
+    // The floors' view (redo 8.13): a label draws outside the bands, so one
+    // on a floor is lifted by its floor's lift and hidden on a floor the
+    // view hides or below the focus's; one on no floor draws as it does
+    // without a table.
+    let floors = FloorView::of(world);
     let Some(labels) = world.get_resource_mut::<WorldLabels>() else {
         return (runs, counts);
     };
@@ -290,11 +297,21 @@ pub(crate) fn extract_world_labels(
         Vec2::new(viewport.0 + margin, viewport.1 + margin),
     );
     for label in labels.drain() {
-        let anchor = if iso {
-            Orientation::Isometric.screen_at(&camera, label.anchor)
+        let mut lift = 0.0;
+        if let (Some(floors), Some(floor)) = (&floors, label.floor) {
+            if floors.hidden(floor, label.anchor) || floors.focus.is_some_and(|focus| floor < focus)
+            {
+                counts.culled += 1;
+                continue;
+            }
+            lift = floors.lift(floor);
+        }
+        let view = if iso {
+            Orientation::Isometric.to_view(label.anchor)
         } else {
-            camera.world_to_screen(label.anchor)
+            label.anchor
         };
+        let anchor = camera.world_to_screen(view - Vec2::new(0.0, lift));
         let point = anchor + label.offset * scale;
         let drawn_scale = (label.scale * scale / LABEL_SCALE_STEP).round() * LABEL_SCALE_STEP;
         let reach = effect_copies(label.outline, label.shadow, drawn_scale)

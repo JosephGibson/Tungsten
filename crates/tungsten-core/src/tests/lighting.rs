@@ -388,3 +388,75 @@ fn light_at_turns_a_cone_to_its_ground_facing_through_the_view() {
         assert_eq!(light_at(&lamp_iso, point), light_at(&lamp_plain, point));
     }
 }
+
+/// A World under a [`crate::floors::Floors`] table with level 1, a red
+/// point light on floor 0, a green one on floor 1 and a blue directional
+/// light on floor 1, all at the origin.
+fn upstairs_world() -> World {
+    use crate::floors::{Above, Floor, Floors};
+    use crate::physics::PhysicsLayers;
+    let mut world = World::new();
+    let physics = PhysicsLayers::new([("world".to_owned(), 0), ("world_1".to_owned(), 1)]);
+    let levels: [(i8, &[&str]); 1] = [(1, &["world_1"])];
+    let table = Floors::new(0.0, Above::Hide, &["world"], &levels, &physics).unwrap();
+    world.insert_resource(table);
+    world.spawn_with((
+        Transform::from_position(Vec2::ZERO),
+        Light::point(Vec3::X, 100.0),
+    ));
+    world.spawn_with((
+        Transform::from_position(Vec2::ZERO),
+        Light::point(Vec3::Y, 100.0),
+        Floor(1),
+    ));
+    world.spawn_with((
+        Transform::from_position(Vec2::ZERO),
+        Light::directional(Vec3::Z, 0.0),
+        Floor(1),
+    ));
+    world
+}
+
+#[test]
+fn upstairs_light_on_sums_the_lights_on_its_floor_and_every_directional() {
+    use crate::floors::Floors;
+    use crate::lighting::light_on;
+    let mut world = upstairs_world();
+    let directional = light_at(&world, Vec2::ZERO).z;
+    assert!(directional > 0.0);
+    // Floor 0: its red light and the directional; floor 1: its green one.
+    assert_eq!(
+        light_on(&world, Vec2::ZERO, 0),
+        Vec3::new(1.0, 0.0, directional)
+    );
+    assert_eq!(
+        light_on(&world, Vec2::ZERO, 1),
+        Vec3::new(0.0, 1.0, directional)
+    );
+    assert_eq!(
+        light_on(&world, Vec2::ZERO, 2),
+        Vec3::new(0.0, 0.0, directional)
+    );
+    // Without a table, every light on every floor.
+    world.remove_resource::<Floors>();
+    assert_eq!(
+        light_on(&world, Vec2::ZERO, 2),
+        light_at(&world, Vec2::ZERO)
+    );
+}
+
+#[test]
+fn upstairs_light_level_reads_the_light_on_a_floor() {
+    use crate::lighting::{light_level_on, light_on};
+    let world = upstairs_world();
+    assert_eq!(
+        light_level(&world, Vec2::ZERO),
+        luma(light_on(&world, Vec2::ZERO, 0))
+    );
+    assert_eq!(
+        light_level_on(&world, Vec2::ZERO, 1),
+        luma(light_on(&world, Vec2::ZERO, 1))
+    );
+    // Green weighs more than red in the luma: floor 1 reads brighter.
+    assert!(light_level_on(&world, Vec2::ZERO, 1) > light_level(&world, Vec2::ZERO));
+}

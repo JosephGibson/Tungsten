@@ -31,9 +31,12 @@ use glam::camera::rh::proj::directx::orthographic;
 use glam::{Mat4, Vec2, Vec3};
 use serde::{Deserialize, Serialize};
 
-use crate::components::Transform;
+use crate::components::{
+    DrawHeight, ParallaxLayer, Transform, ViewFocus, Visibility, parallax_world_position,
+};
 use crate::debug_draw::DebugDraw;
 use crate::ecs::{Entity, With, World};
+use crate::floors::{Floor, Floors, floor_of};
 use crate::physics::Velocity;
 use crate::tween::Easing;
 
@@ -1029,7 +1032,9 @@ fn rig_view(
 /// A follow's corner this frame, stepped from where its view stood toward
 /// its target's anchor (its drawn point, offset and led) by `D-100`'s rate
 /// on each axis, and the dead zone it judged by; one with no target holds.
-/// Under the isometric view the drawn point is the position's view point.
+/// Under the isometric view the drawn point is the position's view point;
+/// under a [`Floors`] table it is lifted by its target's floor (redo
+/// 8.13), so the camera rises with a body upstairs.
 fn follow_step(
     world: &World,
     runtime: &mut Runtime,
@@ -1046,11 +1051,14 @@ fn follow_step(
         return (runtime.corner, None);
     };
     let iso = Orientation::of(world).is_isometric();
-    let point = if iso {
+    let mut point = if iso {
         Orientation::Isometric.to_view(position)
     } else {
         position
     };
+    if let Some(floors) = world.get_resource::<Floors>() {
+        point.y -= floors.lift(floor_of(world, target));
+    }
     step_lead(world, runtime, follow.lead, (target, position), iso, dt);
     let anchor = point + follow.offset;
     let led = anchor + runtime.lead;
@@ -1519,6 +1527,49 @@ impl Orientation {
     pub fn screen_at(self, camera: &CameraState, ground: Vec2) -> Vec2 {
         camera.world_to_screen(self.to_view(ground))
     }
+}
+
+/// The floor the view shows (redo 8.13, `D-321`): under a [`Floors`]
+/// table, the floor of the visible [`ViewFocus`] whose drawn point lies
+/// nearest `centre`, a view point, the lower entity ID at a tie, with that
+/// focus's ground point; `None` without a table or a visible focus. A focus
+/// draws where the sprite extract draws its entity: at its view point,
+/// shifted by a parallax layer as the camera shifts it, lifted by its
+/// [`DrawHeight`] and its floor's lift. The extracts hide the floors above
+/// it, and the kit's cursor points on it.
+#[must_use]
+pub fn view_floor(world: &World, centre: Vec2) -> Option<(i8, Vec2)> {
+    let floors = world.get_resource::<Floors>()?;
+    let orientation = Orientation::of(world);
+    let camera = (world.get_resource::<CameraState>()).map_or(Vec2::ZERO, |camera| camera.position);
+    let mut nearest: Option<(f32, u32, i8, Vec2)> = None;
+    for (entity, transform, _, visibility, parallax, height, floor) in world.query::<(
+        Entity,
+        &Transform,
+        &ViewFocus,
+        Option<&Visibility>,
+        Option<&ParallaxLayer>,
+        Option<&DrawHeight>,
+        Option<&Floor>,
+    )>() {
+        if visibility.is_some_and(|visibility| !visibility.visible) {
+            continue;
+        }
+        let floor = floor.map_or(0, |floor| floor.0);
+        let mut point = orientation.to_view(transform.position);
+        if let Some(layer) = parallax {
+            point = parallax_world_position(point, layer.scroll_factor, camera);
+        }
+        point.y -= height.map_or(0.0, |height| height.0) + floors.lift(floor);
+        let distance = point.distance_squared(centre);
+        let id = entity.id();
+        if nearest
+            .is_none_or(|(best, best_id, ..)| distance < best || (distance == best && id < best_id))
+        {
+            nearest = Some((distance, id, floor, transform.position));
+        }
+    }
+    nearest.map(|(_, _, floor, ground)| (floor, ground))
 }
 
 /// The AABB of rect `min`..`max`'s four corners through `map`.

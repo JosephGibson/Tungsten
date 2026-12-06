@@ -15,6 +15,14 @@
 //! reads the sampled screen velocity; a stop's ray and an attractor's pull
 //! stay on the ground. A stretched sprite lies along `to_view` of its
 //! velocity, and a mesh particle's instance draws at `to_view` of its point.
+//!
+//! Redo 8.13 (`D-321`): under a `Floors` table an emitter gives its
+//! particles its `Floor` at spawn, and a stop's ray meets its layers on
+//! that floor. Sprite particles are sprites, lifted,
+//! banded and hidden by the sprite extract; a mesh particle draws after
+//! every sprite batch, outside the bands, so its instance is lifted by its
+//! floor's lift and left out on a floor the view hides or below the
+//! focus's.
 
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -25,10 +33,10 @@ use tungsten_core::assets::particle::{LayerRef, ParticleStop, StartColor};
 use tungsten_core::physics::{PhysicsLayers, SpatialFilter, cast_ray};
 use tungsten_core::{
     AnimationRegistry, AssetRegistry, CommandBuffer, Curve, EmissionKind, Entity, EventQueue,
-    InitialVelocity, MeshParticle, Orientation, Particle, ParticleActive, ParticleBudget,
-    ParticleConfig, ParticleConfigRegistry, ParticleEmitter, ParticleEmitterState,
-    ParticleMeshAssetId, ParticleMeshRegistry, ParticleRender, Range, Sprite, SpriteAssetId, Time,
-    Transform, Visibility, With, World, WorldRngSeed,
+    Floor, Floors, InitialVelocity, MeshParticle, Orientation, Particle, ParticleActive,
+    ParticleBudget, ParticleConfig, ParticleConfigRegistry, ParticleEmitter, ParticleEmitterState,
+    ParticleMeshAssetId, ParticleMeshRegistry, ParticleRender, PendingEntity, Range, Sprite,
+    SpriteAssetId, Time, Transform, Visibility, With, World, WorldRngSeed, floor_filter, floor_of,
 };
 use tungsten_render::{MeshParticleBatch, MeshParticleInstance};
 
@@ -186,6 +194,11 @@ pub fn particle_emit_system(world: &mut World) {
         let Some(origin) = world.get::<Transform>(emitter_ent).map(|t| t.position) else {
             continue;
         };
+        // Its particles take its floor (redo 8.13).
+        let floor = world
+            .has_resource::<Floors>()
+            .then(|| world.get::<Floor>(emitter_ent).copied())
+            .flatten();
         if snapshot.attractor.is_some() {
             if world.get_resource::<ParticleScratch>().is_none() {
                 world.insert_resource(ParticleScratch::default());
@@ -260,6 +273,9 @@ pub fn particle_emit_system(world: &mut World) {
                 ParticleDraw::Mesh(mesh) => buf.insert_pending(pending, mesh),
             }
             buf.insert_pending(pending, Visibility { visible: true });
+            if let Some(floor) = floor {
+                buf.insert_pending(pending, floor);
+            }
         }
         world.insert_resource(buf);
 
@@ -635,6 +651,7 @@ fn build_particle(
     let lifetime = match &cfg.stop {
         Some(stop) => stopped_lifetime(
             world,
+            emitter_ent,
             stop,
             origin,
             ground_velocity,
@@ -741,8 +758,10 @@ fn start_colour(start: Option<&StartColor>, draw: Option<f32>, velocity: Vec2) -
 /// Redo 7.9: a stopping particle's lifetime: where a ray along its first
 /// velocity meets a body or tile on the stop's layers, the time it takes to
 /// get there with its drag, gravity not counted; else its own lifetime.
+/// Under a `Floors` table the layers are `emitter`'s floor's (redo 8.13).
 fn stopped_lifetime(
     world: &World,
+    emitter: Entity,
     stop: &ParticleStop,
     origin: Vec2,
     velocity: Vec2,
@@ -766,6 +785,7 @@ fn stopped_lifetime(
         speed * lifetime
     };
     let filter = SpatialFilter::new().with_sensors(false).with_mask(mask);
+    let filter = floor_filter(world, emitter, filter);
     let Some(hit) = cast_ray(world, origin, velocity / speed, reach, &filter) else {
         return lifetime;
     };
@@ -823,6 +843,10 @@ fn sample_or_one(curve: Option<&Curve<f32>>, t: f32) -> f32 {
 /// once rather than per particle. `position` and `velocity` are stored as
 /// given: ground ones under the isometric view, which the emit system's
 /// screen-vector reading of a config does not touch.
+///
+/// Returns the pending particle, so a caller can add to it: under a
+/// `Floors` table (redo 8.13) the `Floor` the emit system gives its own
+/// particles, its emitter's; without one it is on floor 0.
 #[allow(clippy::too_many_arguments)]
 pub fn spawn_particle_via(
     cmd: &mut CommandBuffer,
@@ -833,7 +857,7 @@ pub fn spawn_particle_via(
     velocity: Vec2,
     lifetime: f32,
     start_scale: f32,
-) {
+) -> PendingEntity {
     let base = config.tint;
     let z_order = config.z_order;
     let particle = Particle {
@@ -866,9 +890,11 @@ pub fn spawn_particle_via(
         },
     );
     cmd.insert_pending(pending, Visibility { visible: true });
+    pending
 }
 
-/// `spawn_particle_via` for a mesh config: `MeshParticle` in place of `Sprite`.
+/// `spawn_particle_via` for a mesh config: `MeshParticle` in place of
+/// `Sprite`, its pending particle returned as that one's is.
 #[allow(clippy::too_many_arguments)]
 pub fn spawn_mesh_particle_via(
     cmd: &mut CommandBuffer,
@@ -879,7 +905,7 @@ pub fn spawn_mesh_particle_via(
     velocity: Vec2,
     lifetime: f32,
     start_scale: f32,
-) {
+) -> PendingEntity {
     let base = config.tint;
     let particle = Particle {
         config,
@@ -909,30 +935,46 @@ pub fn spawn_mesh_particle_via(
         },
     );
     cmd.insert_pending(pending, Visibility { visible: true });
+    pending
 }
 
 /// Visible mesh particles, one batch per mesh in first-seen order. Under the
 /// isometric view each instance draws at its ground point's view point,
-/// `Orientation::to_view` of its position (redo 8.12).
+/// `Orientation::to_view` of its position (redo 8.12). Under a `Floors`
+/// table (redo 8.13) it is lifted by its floor's lift, and left out on a
+/// floor the view hides or below the focus's.
 ///
 /// Allocates nothing when the world holds no mesh particle.
 #[must_use]
 pub fn extract_mesh_particles(world: &World) -> Vec<MeshParticleBatch> {
     let mut batches: Vec<MeshParticleBatch> = Vec::new();
     let iso = Orientation::of(world).is_isometric();
+    let floors = crate::tilemap_extract::FloorView::of(world);
     // Entities of one archetype usually share a mesh: try the last batch first.
     let mut last = 0usize;
-    for (_entity, transform, particle, visibility) in
+    for (entity, transform, particle, visibility) in
         world.query::<(Entity, &Transform, &MeshParticle, &Visibility)>()
     {
         if !visibility.visible {
             continue;
         }
-        let position = if iso {
+        let mut lift = 0.0;
+        if let Some(floors) = &floors {
+            // Read under a table alone, so the query keeps its shape.
+            let floor = floor_of(world, entity);
+            if floors.hidden(floor, transform.position)
+                || floors.focus.is_some_and(|focus| floor < focus)
+            {
+                continue;
+            }
+            lift = floors.lift(floor);
+        }
+        let mut position = if iso {
             Orientation::Isometric.to_view(transform.position)
         } else {
             transform.position
         };
+        position.y -= lift;
         let instance = MeshParticleInstance {
             position: [position.x, position.y],
             scale: [transform.scale.x, transform.scale.y],

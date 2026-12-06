@@ -1,6 +1,11 @@
 //! Timed world labels: a cue's `label` action floats an event's amount, or
 //! a text label's words, at its position, rising, popping and fading over
 //! seconds of game time.
+//!
+//! A label keeps the floor it was floated on (redo 8.13, `D-321`): a cue's
+//! label its subject's, [`float_label`]'s floor 0. Under a `Floors` table
+//! the world-label extract lifts it by that floor's lift and hides it with
+//! the floor.
 
 use std::collections::VecDeque;
 
@@ -532,6 +537,8 @@ pub(crate) struct LiveLabels {
 struct Live {
     text: String,
     anchor: Vec2,
+    /// The floor it floats on (redo 8.13).
+    floor: i8,
     /// UI units off its anchor it floats from.
     offset: Vec2,
     style: LabelStyle,
@@ -574,7 +581,8 @@ pub(crate) fn srgb_byte(linear: f32) -> u8 {
 /// size, ticks summed over a window). The text is the amount, whole as
 /// `3`, else to one decimal. Past 512 live labels the oldest goes; a World
 /// without [`CuesPlugin`](crate::CuesPlugin)'s labels takes none, and a
-/// non-finite amount or anchor floats nothing.
+/// non-finite amount or anchor floats nothing. It floats on floor 0 under a
+/// `Floors` table (redo 8.13); `float_label_on` floats on another.
 ///
 /// # Examples
 ///
@@ -601,15 +609,35 @@ pub(crate) fn srgb_byte(linear: f32) -> u8 {
 /// assert_eq!((drawn[0].text.as_str(), drawn[0].anchor), ("7.5", Vec2::new(40.0, 12.0)));
 /// ```
 pub fn float_label(world: &mut World, style: &LabelStyle, anchor: Vec2, amount: f32) {
+    float_label_on(world, style, anchor, amount, 0);
+}
+
+/// [`float_label`] on `floor` (redo 8.13, `D-321`): under a `Floors` table
+/// the label draws lifted by that floor's lift and hides with the floor,
+/// as a sprite on it does; without a table the floor is not read.
+pub fn float_label_on(world: &mut World, style: &LabelStyle, anchor: Vec2, amount: f32, floor: i8) {
     if !(amount.is_finite() && anchor.is_finite()) {
         return;
     }
-    float_owned(world, style.clone(), anchor, amount);
+    float_owned(world, style.clone(), anchor, amount, floor);
 }
 
-/// [`float_label`] of a style the caller gives up, so it is not cloned.
-pub(crate) fn float_owned(world: &mut World, style: LabelStyle, anchor: Vec2, amount: f32) {
-    float_words(world, style, anchor, Vec2::ZERO, Words::Amount(amount));
+/// [`float_label_on`] of a style the caller gives up, so it is not cloned.
+pub(crate) fn float_owned(
+    world: &mut World,
+    style: LabelStyle,
+    anchor: Vec2,
+    amount: f32,
+    floor: i8,
+) {
+    float_words(
+        world,
+        style,
+        anchor,
+        floor,
+        Vec2::ZERO,
+        Words::Amount(amount),
+    );
 }
 
 /// What a label floats: an amount, whole as `3`, else to one decimal, or a
@@ -620,13 +648,14 @@ pub(crate) enum Words {
     Text(Box<str>),
 }
 
-/// Floats `words` at `anchor`, `offset` UI units off it, in `style`, as
-/// [`float_owned`] floats an amount: nothing for a non-finite amount,
-/// anchor or offset.
+/// Floats `words` at `anchor` on `floor`, `offset` UI units off it, in
+/// `style`, as [`float_owned`] floats an amount: nothing for a non-finite
+/// amount, anchor or offset.
 pub(crate) fn float_words(
     world: &mut World,
     style: LabelStyle,
     anchor: Vec2,
+    floor: i8,
     offset: Vec2,
     words: Words,
 ) {
@@ -647,6 +676,7 @@ pub(crate) fn float_words(
     live.labels.push_back(Live {
         text,
         anchor,
+        floor,
         offset,
         style,
         age: 0.0,
@@ -707,7 +737,8 @@ pub(crate) fn label_tick(world: &mut World) {
                 )
                 .with_offset(label.offset + offset)
                 .with_color(color)
-                .with_scale(scale),
+                .with_scale(scale)
+                .with_floor(label.floor),
             );
         }
     }

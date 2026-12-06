@@ -717,3 +717,63 @@ fn the_frames_boxes_land_on_their_view_rects_through_the_view() {
         1e-3,
     );
 }
+
+/// A table with level 1 and a storey of 24, in `world`.
+fn upstairs_table(world: &mut World) {
+    use crate::floors::{Above, Floors};
+    use crate::physics::PhysicsLayers;
+    let physics = PhysicsLayers::new([("world".to_owned(), 0), ("world_1".to_owned(), 1)]);
+    let levels: [(i8, &[&str]); 1] = [(1, &["world_1"])];
+    let table = Floors::new(24.0, Above::Hide, &["world"], &levels, &physics).unwrap();
+    world.insert_resource(table);
+}
+
+#[test]
+fn upstairs_a_follow_rises_with_its_targets_lift() {
+    use crate::floors::Floor;
+    let mut world = isometric_camera();
+    upstairs_table(&mut world);
+    let target = world.spawn_with((Transform::from_position(Vec2::new(1000.0, 500.0)),));
+    *base_rig(&mut world) = CameraRig::follow(FollowRig::of(target));
+    let camera = update(&mut world, WINDOW, DT).unwrap();
+    // On floor 0 the drawn point is the view point, (500, 750).
+    assert_eq!(camera.position, Vec2::new(100.0, 450.0));
+    // On floor 1 it is a storey, 24, higher: the camera rises with it.
+    world.insert(target, Floor(1));
+    let camera = update(&mut world, WINDOW, DT).unwrap();
+    assert_eq!(camera.position, Vec2::new(100.0, 426.0));
+    assert_eq!(
+        world.resource::<CameraController>().frame().anchor,
+        Some(Vec2::new(500.0, 726.0))
+    );
+}
+
+#[test]
+fn upstairs_the_view_floor_is_the_nearest_visible_focuss() {
+    use crate::components::{ViewFocus, Visibility};
+    use crate::floors::Floor;
+    let mut world = World::new();
+    let focus = |at: Vec2| (Transform::from_position(at), ViewFocus::default());
+    world.spawn_with(focus(Vec2::new(0.0, 0.0)));
+    let upstairs = world.spawn_with(focus(Vec2::new(100.0, 124.0)));
+    world.insert(upstairs, Floor(1));
+    // Without a table there is no view floor.
+    assert_eq!(view_floor(&world, Vec2::new(100.0, 100.0)), None);
+    upstairs_table(&mut world);
+    // The upstairs focus draws at (100, 100), a storey up from its ground
+    // point: it is the nearest to a centre there.
+    assert_eq!(
+        view_floor(&world, Vec2::new(100.0, 100.0)),
+        Some((1, Vec2::new(100.0, 124.0)))
+    );
+    assert_eq!(
+        view_floor(&world, Vec2::new(10.0, 0.0)),
+        Some((0, Vec2::ZERO))
+    );
+    // A hidden focus does not count.
+    world.insert(upstairs, Visibility { visible: false });
+    assert_eq!(
+        view_floor(&world, Vec2::new(100.0, 100.0)),
+        Some((0, Vec2::ZERO))
+    );
+}

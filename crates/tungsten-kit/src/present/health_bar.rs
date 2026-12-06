@@ -1,11 +1,12 @@
 //! The health bar (redo 7.10g): a holder's health drawn as two
 //! `engine_white` sprites over it, plain entities the default extract draws
-//! (`D-007`), kept and placed by the look passes.
+//! (`D-007`), kept and placed by the look passes. Under a `Floors` table
+//! (redo 8.13) the parts take their holder's floor as they are placed.
 
 use glam::Vec2;
 use serde::{Deserialize, Serialize};
 use tungsten_core::{
-    AssetRegistry, Entity, Inspectable, Plugin, Schedule, SpawnContext, Sprite, Transform,
+    AssetRegistry, Entity, Floors, Inspectable, Plugin, Schedule, SpawnContext, Sprite, Transform,
     Visibility, World,
 };
 
@@ -19,7 +20,7 @@ use crate::foundation::inspect::register_rows;
 use crate::foundation::phases::ensure_phases;
 use crate::foundation::{finite_color, non_negative};
 use crate::lifecycle::ended::Despawning;
-use crate::present::looks::{drawn, linear_bytes, mirrors};
+use crate::present::looks::{drawn, follow_floor, linear_bytes, mirrors};
 
 /// The scene component [`HealthBarPlugin`] registers.
 const HEALTH_BAR: &str = "health_bar";
@@ -484,8 +485,9 @@ impl Bars {
     }
 
     /// Places each bar over its holder's drawn top at its health's share,
-    /// or hides it.
+    /// on its holder's floor, or hides it.
     pub(crate) fn late(&mut self, world: &mut World) {
+        let floored = world.has_resource::<Floors>();
         for parts in &mut self.parts {
             let Some(bar) = world.get::<HealthBar>(parts.holder).copied() else {
                 continue;
@@ -535,6 +537,8 @@ impl Bars {
                 bar.fill,
                 drawn.z.saturating_add(2),
             );
+            follow_floor(world, floored, parts.holder, parts.back);
+            follow_floor(world, floored, parts.holder, parts.fill);
         }
     }
 }

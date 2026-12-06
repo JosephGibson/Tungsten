@@ -396,3 +396,73 @@ fn a_cones_drawn_beam_and_light_at_agree_through_the_view() {
     // its radius.
     assert_eq!((lit, dark), (15, 25));
 }
+
+/// A World under a table with level 1 and a storey of 24: a red point
+/// light on floor 0 and a green one on floor 1, both at ground (100, 100),
+/// a blue directional light on floor 1, and a focus on floor `focus`, or
+/// none.
+fn upstairs_lights(focus: Option<i8>) -> World {
+    use tungsten_core::{Above, Floor, Floors, PhysicsLayers, ViewFocus};
+    let mut world = World::new();
+    let physics = PhysicsLayers::new([("world".to_owned(), 0), ("world_1".to_owned(), 1)]);
+    let levels: [(i8, &[&str]); 1] = [(1, &["world_1"])];
+    let table = Floors::new(24.0, Above::Hide, &["world"], &levels, &physics).unwrap();
+    world.insert_resource(table);
+    let at = Transform::from_position(Vec2::new(100.0, 100.0));
+    world.spawn_with((at, Light::point(Vec3::X, 50.0)));
+    world.spawn_with((at, Light::point(Vec3::Y, 50.0), Floor(1)));
+    world.spawn_with((at, Light::directional(Vec3::Z, 0.0), Floor(1)));
+    if let Some(floor) = focus {
+        world.spawn_with((
+            Transform::from_position(Vec2::new(120.0, 100.0)),
+            ViewFocus::default(),
+            Floor(floor),
+        ));
+    }
+    world
+}
+
+/// The frame's packed lights: each one's colour lanes and its point.
+fn sent(world: &World) -> Vec<([f32; 3], [f32; 2])> {
+    let ubo = extract_lights(world, &CameraState::new(), 800.0, 600.0, LIGHT_CAP).ubo;
+    let count = ubo.count_pad[0] as usize;
+    (ubo.lights[..count].iter())
+        .map(|light| {
+            let [red, green, blue, _] = light.color_intensity;
+            let [x, y, _, _] = light.position_radius;
+            ([red, green, blue], [x, y])
+        })
+        .collect()
+}
+
+/// The point of the light whose colour lane `lane` is lit, if sent.
+fn lit(lights: &[([f32; 3], [f32; 2])], lane: usize) -> Option<[f32; 2]> {
+    (lights.iter())
+        .find(|(color, _)| color[lane] > 0.0)
+        .map(|&(_, at)| at)
+}
+
+#[test]
+fn upstairs_the_frame_sends_the_focus_floors_lights_lifted_and_every_directional() {
+    // The focus upstairs: the green light a storey up, and the
+    // directional one; not the red.
+    let lights = sent(&upstairs_lights(Some(1)));
+    assert_eq!(lights.len(), 2);
+    assert_eq!(lit(&lights, 1), Some([100.0, 76.0]));
+    assert!(lit(&lights, 2).is_some(), "the directional light");
+    assert_eq!(lit(&lights, 0), None);
+    // The focus downstairs: the red one where it stands, and the
+    // directional one.
+    let lights = sent(&upstairs_lights(Some(0)));
+    assert_eq!(lights.len(), 2);
+    assert_eq!(lit(&lights, 0), Some([100.0, 100.0]));
+    assert_eq!(lit(&lights, 1), None);
+}
+
+#[test]
+fn upstairs_with_no_focus_every_light_is_sent_lifted() {
+    let lights = sent(&upstairs_lights(None));
+    assert_eq!(lights.len(), 3);
+    assert_eq!(lit(&lights, 0), Some([100.0, 100.0]));
+    assert_eq!(lit(&lights, 1), Some([100.0, 76.0]));
+}

@@ -1104,3 +1104,205 @@ fn a_mesh_particles_instance_draws_at_its_view_point_through_the_view() {
     assert_eq!(instance.rotation, 0.25);
     assert_eq!(instance.color, [1, 2, 3, 4]);
 }
+
+/// A table with `level` and a storey of 24, in `world`.
+fn upstairs_table(world: &mut World, level: i8) {
+    use tungsten_core::{Above, Floors, PhysicsLayers};
+    let copy = format!("world_{level}");
+    let physics = PhysicsLayers::new([("world".to_owned(), 0), (copy.clone(), 1)]);
+    let levels: [(i8, &[&str]); 1] = [(level, &[copy.as_str()])];
+    let table = Floors::new(24.0, Above::Hide, &["world"], &levels, &physics).unwrap();
+    world.insert_resource(table);
+}
+
+/// Registers a 16 x 16 sprite `id` on atlas page `page`.
+fn register_sprite(world: &mut World, id: &str, page: u32) {
+    use tungsten_core::assets::UvRect;
+    use tungsten_core::{AssetRegistry, FilterMode, TextureHandle};
+    if world.get_resource::<AssetRegistry>().is_none() {
+        world.insert_resource(AssetRegistry::new());
+    }
+    world.resource_mut::<AssetRegistry>().register_sprite(
+        id.to_string(),
+        FilterMode::Nearest,
+        16,
+        16,
+        PathBuf::from(format!("test/{id}.png")),
+        TextureHandle(page),
+        UvRect::FULL,
+        None,
+        None,
+        None,
+    );
+}
+
+#[test]
+fn upstairs_a_floor_1_emitters_sprite_particles_are_lifted_and_banded() {
+    use tungsten_core::{AssetRegistry, Floor, Floors};
+    let mut world = world_with_resources();
+    upstairs_table(&mut world, 1);
+    register_sprite(&mut world, "spark", 1);
+    register_sprite(&mut world, "crate", 2);
+    let id = register_config(
+        &mut world,
+        base_cfg(
+            EmissionKind::Burst {
+                count: 4,
+                once: true,
+            },
+            16,
+        ),
+        "sparks",
+    );
+    let emitter = spawn_emitter(&mut world, id);
+    world.insert(emitter, Floor(1));
+    // A floor-0 crate whose `z_order` is far above the sparks' 0.
+    let crate_id = world
+        .resource::<AssetRegistry>()
+        .sprite_id("crate")
+        .unwrap();
+    let mut crate_sprite = Sprite::new(crate_id);
+    crate_sprite.z_order = 1000;
+    world.spawn_with((
+        Transform::from_position(Vec2::new(50.0, 50.0)),
+        crate_sprite,
+        Visibility { visible: true },
+    ));
+    tick(&mut world, 1.0 / 60.0);
+    let floors: Vec<Option<Floor>> = (world.query::<(&Particle, Option<&Floor>)>())
+        .map(|(_, floor)| floor.copied())
+        .collect();
+    assert_eq!(
+        floors,
+        [Some(Floor(1)); 4],
+        "each spark on its emitter's floor"
+    );
+    // The page and point of each drawn instance, in draw order.
+    let drawn = |world: &World| -> Vec<(u32, [f32; 2])> {
+        (tungsten::extract_sprites_default(world).iter())
+            .flat_map(|batch| {
+                batch
+                    .instances
+                    .iter()
+                    .map(|i| (batch.texture.0, i.position))
+            })
+            .collect()
+    };
+    let floored = drawn(&world);
+    world.remove_resource::<Floors>();
+    let flat = drawn(&world);
+    // Without the table the sparks draw under the crate, at their points;
+    // on floor 1 they draw over it, in floor 1's band, a storey up.
+    let pages = |list: &[(u32, [f32; 2])]| list.iter().map(|&(page, _)| page).collect::<Vec<_>>();
+    assert_eq!(pages(&flat), [1, 1, 1, 1, 2]);
+    assert_eq!(pages(&floored), [2, 1, 1, 1, 1]);
+    let sparks = |list: &[(u32, [f32; 2])]| {
+        let mut points: Vec<[f32; 2]> = (list.iter())
+            .filter(|&&(page, _)| page == 1)
+            .map(|&(_, at)| at)
+            .collect();
+        points.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        points
+    };
+    let lifted: Vec<[f32; 2]> = (sparks(&flat).iter())
+        .map(|at| [at[0], at[1] - 24.0])
+        .collect();
+    assert_eq!(sparks(&floored), lifted);
+}
+
+#[test]
+fn upstairs_a_basement_mesh_particle_is_hidden_with_the_focus_on_floor_0() {
+    use tungsten_core::{Floor, ViewFocus};
+    let mut world = world_with_resources();
+    upstairs_table(&mut world, -1);
+    let mesh = register_triangle(&mut world);
+    let at = |x: f32| Transform::from_position(Vec2::new(x, 10.0));
+    let basement = spawn_mesh_entity(&mut world, mesh, at(10.0), [255; 4], true);
+    world.insert(basement, Floor(-1));
+    spawn_mesh_entity(&mut world, mesh, at(20.0), [255; 4], true);
+    let focus = world.spawn_with((Transform::from_position(Vec2::ZERO), ViewFocus::default()));
+    let drawn = |world: &World| -> Vec<[f32; 2]> {
+        (extract_mesh_particles(world).iter())
+            .flat_map(|batch| batch.instances.iter().map(|i| i.position))
+            .collect()
+    };
+    // The focus on floor 0: the basement's particle never paints over it.
+    assert_eq!(drawn(&world), [[20.0, 10.0]]);
+    // The focus in the basement: its particle draws a storey down, and
+    // `hide` leaves out floor 0's above it.
+    world.insert(focus, Floor(-1));
+    assert_eq!(drawn(&world), [[10.0, 34.0]]);
+}
+
+#[test]
+fn upstairs_a_stop_meets_the_walls_on_its_emitters_floor() {
+    use tungsten_core::assets::TilemapRegistry;
+    use tungsten_core::assets::particle::{LayerRef, ParticleStop};
+    use tungsten_core::physics::{
+        Collider, PhysicsConfig, Position, RigidBodyBundle, physics_step,
+    };
+    use tungsten_core::{Floor, set_floor};
+    let mut world = world_with_resources();
+    world.resource_mut::<Time>().advance_frame(1.0 / 60.0);
+    world.insert_resource(PhysicsConfig::default());
+    world.insert_resource(TilemapRegistry::new());
+    upstairs_table(&mut world, 1);
+    // A wall on floor 0 whose face is 90 px off, and one on floor 1 50 px
+    // off.
+    let mut wall = |x: f32| {
+        world.spawn_with(RigidBodyBundle::r#static(
+            Position(Vec2::new(x, 0.0)),
+            Collider::aabb(Vec2::new(10.0, 50.0)),
+        ))
+    };
+    wall(100.0);
+    let upstairs = wall(60.0);
+    set_floor(&mut world, upstairs, 1);
+    physics_step(&mut world);
+    let mut cfg = base_cfg(burst(1), 10);
+    cfg.lifetime = Range::single(2.0);
+    cfg.initial_velocity = InitialVelocity::Vector {
+        direction: [1.0, 0.0],
+        speed: Range::single(100.0),
+    };
+    cfg.stop = Some(ParticleStop {
+        mask: vec![LayerRef::Number(0)],
+    });
+    let id = register_config(&mut world, cfg, "stopped");
+    spawn_emitter(&mut world, id);
+    let up = spawn_emitter(&mut world, id);
+    world.insert(up, Floor(1));
+    tick(&mut world, 0.0);
+    let mut stopped: Vec<(Option<i8>, f32)> = world
+        .query::<(&Particle, Option<&Floor>)>()
+        .map(|(particle, floor)| (floor.map(|floor| floor.0), particle.lifetime))
+        .collect();
+    stopped.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    // The stop's layer 0 is floor 1's copy upstairs: each particle stops at
+    // its own floor's wall, at 100 px/s.
+    assert_eq!(stopped.len(), 2);
+    assert_eq!(stopped[0].0, None);
+    assert!((stopped[0].1 - 0.9).abs() < 1e-4, "{stopped:?}");
+    assert_eq!(stopped[1].0, Some(1));
+    assert!((stopped[1].1 - 0.5).abs() < 1e-4, "{stopped:?}");
+}
+
+#[test]
+fn upstairs_a_helpers_particle_takes_a_floor_through_its_handle() {
+    use tungsten_core::Floor;
+    let mut world = world_with_resources();
+    upstairs_table(&mut world, 1);
+    let mesh = register_triangle(&mut world);
+    let cfg = Arc::new(mesh_cfg(EmissionKind::Continuous { rate_hz: 0.0 }, 4));
+    let mut cmd = CommandBuffer::new();
+    let at = Vec2::new(4.0, 5.0);
+    let pending = spawn_mesh_particle_via(&mut cmd, None, cfg, mesh, at, Vec2::ZERO, 1.0, 2.0);
+    cmd.insert_pending(pending, Floor(1));
+    world.flush(cmd);
+    // No focus: every floor draws, floor 1's a storey up.
+    let drawn: Vec<[f32; 2]> = extract_mesh_particles(&world)
+        .iter()
+        .flat_map(|batch| batch.instances.iter().map(|i| i.position))
+        .collect();
+    assert_eq!(drawn, [[4.0, -19.0]]);
+}

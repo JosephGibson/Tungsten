@@ -7554,6 +7554,7 @@ impl core::panic::unwind_safe::UnwindSafe for tungsten_core::camera::RigLead
 pub fn tungsten_core::camera::lower(&mut tungsten_core::World, tungsten_core::Entity) -> bool
 pub fn tungsten_core::camera::raise(&mut tungsten_core::World, tungsten_core::Entity) -> bool
 pub fn tungsten_core::camera::update(&mut tungsten_core::World, glam::f32::vec2::Vec2, f32) -> core::option::Option<tungsten_core::camera::CameraState>
+pub fn tungsten_core::camera::view_floor(&tungsten_core::World, glam::f32::vec2::Vec2) -> core::option::Option<(i8, glam::f32::vec2::Vec2)>
 pub mod tungsten_core::component_registry
 #[non_exhaustive] pub enum tungsten_core::component_registry::ComponentError
 pub tungsten_core::component_registry::ComponentError::Invalid
@@ -10791,6 +10792,8 @@ pub const tungsten_core::lighting::MIN_LIGHT_RADIUS: f32
 pub fn tungsten_core::lighting::light_at(&tungsten_core::World, glam::f32::vec2::Vec2) -> glam::f32::vec3::Vec3
 pub fn tungsten_core::lighting::light_from(&tungsten_core::components::Light, glam::f32::vec2::Vec2, glam::f32::vec2::Vec2) -> glam::f32::vec3::Vec3
 pub fn tungsten_core::lighting::light_level(&tungsten_core::World, glam::f32::vec2::Vec2) -> f32
+pub fn tungsten_core::lighting::light_level_on(&tungsten_core::World, glam::f32::vec2::Vec2, i8) -> f32
+pub fn tungsten_core::lighting::light_on(&tungsten_core::World, glam::f32::vec2::Vec2, i8) -> glam::f32::vec3::Vec3
 pub fn tungsten_core::lighting::luma(glam::f32::vec3::Vec3) -> f32
 pub mod tungsten_core::persist
 #[non_exhaustive] pub enum tungsten_core::persist::WriteError
@@ -14602,6 +14605,7 @@ impl core::panic::unwind_safe::UnwindSafe for tungsten_core::text::TextStyle
 #[non_exhaustive] pub struct tungsten_core::text::WorldLabel
 pub tungsten_core::text::WorldLabel::anchor: glam::f32::vec2::Vec2
 pub tungsten_core::text::WorldLabel::color: [u8; 4]
+pub tungsten_core::text::WorldLabel::floor: core::option::Option<i8>
 pub tungsten_core::text::WorldLabel::font_id: alloc::string::String
 pub tungsten_core::text::WorldLabel::font_size: f32
 pub tungsten_core::text::WorldLabel::line_height: f32
@@ -14614,6 +14618,7 @@ pub tungsten_core::text::WorldLabel::text: alloc::string::String
 impl tungsten_core::text::WorldLabel
 pub fn tungsten_core::text::WorldLabel::new(impl core::convert::Into<alloc::string::String>, glam::f32::vec2::Vec2, impl core::convert::Into<alloc::string::String>, f32) -> Self
 pub fn tungsten_core::text::WorldLabel::with_color(self, [u8; 4]) -> Self
+pub fn tungsten_core::text::WorldLabel::with_floor(self, i8) -> Self
 pub fn tungsten_core::text::WorldLabel::with_line_height(self, f32) -> Self
 pub fn tungsten_core::text::WorldLabel::with_offset(self, glam::f32::vec2::Vec2) -> Self
 pub fn tungsten_core::text::WorldLabel::with_outline(self, tungsten_core::text::TextOutline) -> Self
@@ -27181,6 +27186,7 @@ impl core::panic::unwind_safe::UnwindSafe for tungsten_core::WorldCounters
 #[non_exhaustive] pub struct tungsten_core::WorldLabel
 pub tungsten_core::WorldLabel::anchor: glam::f32::vec2::Vec2
 pub tungsten_core::WorldLabel::color: [u8; 4]
+pub tungsten_core::WorldLabel::floor: core::option::Option<i8>
 pub tungsten_core::WorldLabel::font_id: alloc::string::String
 pub tungsten_core::WorldLabel::font_size: f32
 pub tungsten_core::WorldLabel::line_height: f32
@@ -27193,6 +27199,7 @@ pub tungsten_core::WorldLabel::text: alloc::string::String
 impl tungsten_core::text::WorldLabel
 pub fn tungsten_core::text::WorldLabel::new(impl core::convert::Into<alloc::string::String>, glam::f32::vec2::Vec2, impl core::convert::Into<alloc::string::String>, f32) -> Self
 pub fn tungsten_core::text::WorldLabel::with_color(self, [u8; 4]) -> Self
+pub fn tungsten_core::text::WorldLabel::with_floor(self, i8) -> Self
 pub fn tungsten_core::text::WorldLabel::with_line_height(self, f32) -> Self
 pub fn tungsten_core::text::WorldLabel::with_offset(self, glam::f32::vec2::Vec2) -> Self
 pub fn tungsten_core::text::WorldLabel::with_outline(self, tungsten_core::text::TextOutline) -> Self

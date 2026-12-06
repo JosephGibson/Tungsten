@@ -173,3 +173,12 @@ fn a_world_label_takes_an_outline() {
         0
     );
 }
+
+#[test]
+fn upstairs_a_world_label_is_on_no_floor_unless_given_one() {
+    let label = WorldLabel::new("12", Vec2::new(4.0, 8.0), "sans", 14.0);
+    assert_eq!(label.floor, None);
+    let upstairs = label.clone().with_floor(2);
+    assert_eq!(upstairs.floor, Some(2));
+    assert_eq!(upstairs.with_floor(0).floor, Some(0));
+}

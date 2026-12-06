@@ -8,10 +8,10 @@ use glam::Vec2;
 use serde::{Deserialize, Serialize};
 use tungsten_core::components::SpriteFlip;
 use tungsten_core::{
-    AnimationRegistry, AnimationState, AssetRegistry, DrawHeight, Entity, Inspectable,
-    MaterialRegistry, MissingAsset, Orientation, ParticleConfigRegistry, ParticleEmitter,
-    ParticleEmitterState, Plugin, Schedule, SoundRegistry, SpawnContext, Sprite, SpriteAsset, Time,
-    Transform, Visibility, World, sprite_point,
+    AnimationRegistry, AnimationState, AssetRegistry, DrawHeight, Entity, Floor, Floors,
+    Inspectable, MaterialRegistry, MissingAsset, Orientation, ParticleConfigRegistry,
+    ParticleEmitter, ParticleEmitterState, Plugin, Schedule, SoundRegistry, SpawnContext, Sprite,
+    SpriteAsset, Time, Transform, Visibility, World, floor_of, sprite_point,
 };
 
 use crate::damage::effects::ensure_looks;
@@ -1490,8 +1490,9 @@ impl LookState {
                 self.parts.push(parts);
             }
         }
-        // The emitters, at the holder's point this frame, before the
-        // particles emit.
+        // The emitters, at the holder's point and on its floor this
+        // frame, before the particles emit.
+        let floored = world.has_resource::<Floors>();
         for parts in &self.parts {
             let Some(emitter) = parts.emitter else {
                 continue;
@@ -1507,6 +1508,7 @@ impl LookState {
             {
                 transform.position = at;
             }
+            follow_floor(world, floored, parts.holder, emitter);
             if let Some(particles) = world.get_mut::<ParticleEmitter>(emitter) {
                 particles.rate_scale = entry.share;
             }
@@ -1599,6 +1601,7 @@ impl LookState {
                 left: false,
             });
         }
+        let floored = world.has_resource::<Floors>();
         for parts in &mut self.tag_parts {
             let Some(emitter) = parts.emitter else {
                 continue;
@@ -1615,6 +1618,7 @@ impl LookState {
             {
                 transform.position = at;
             }
+            follow_floor(world, floored, parts.holder, emitter);
             if let Some(particles) = world.get_mut::<ParticleEmitter>(emitter) {
                 particles.rate_scale = share;
             }
@@ -1710,6 +1714,7 @@ impl LookState {
             }
         }
         self.tint(world, holder, factor);
+        let floored = world.has_resource::<Floors>();
         for parts in &self.parts {
             let Some(entry) = entries.iter().find(|entry| entry.owns(parts)) else {
                 continue;
@@ -1729,9 +1734,11 @@ impl LookState {
             };
             if let (Some(part), Some(placed)) = (parts.overlay, overlay) {
                 place_overlay(world, part, placed, &drawn);
+                follow_floor(world, floored, parts.holder, part);
             }
             if let (Some(part), Some(glow)) = (parts.glow, glow) {
                 place_glow(world, part, glow, entry.share, &drawn);
+                follow_floor(world, floored, parts.holder, part);
             }
         }
         self.entries = entries;
@@ -1776,6 +1783,7 @@ impl LookState {
         }
         self.tag_tints = tints;
         self.tag_tints.clear();
+        let floored = world.has_resource::<Floors>();
         for parts in &mut self.tag_parts {
             let Some((overlay, glow, share)) =
                 tag_entry(world, parts.holder, parts.index).map(|entry| {
@@ -1796,9 +1804,11 @@ impl LookState {
             drawn.flip = mirrors(world, parts.holder, drawn.flip, &mut parts.left);
             if let (Some(part), Some(placed)) = (parts.overlay, overlay) {
                 place_overlay(world, part, placed, &drawn);
+                follow_floor(world, floored, parts.holder, part);
             }
             if let (Some(part), Some(glow)) = (parts.glow, glow) {
                 place_glow(world, part, glow, share, &drawn);
+                follow_floor(world, floored, parts.holder, part);
             }
         }
     }
@@ -2110,6 +2120,23 @@ fn place_glow(world: &mut World, part: Entity, glow: Glow, share: f32, drawn: &D
         let color = [glow.color[0], glow.color[1], glow.color[2], alpha];
         sprite.color = linear_bytes(color);
         sprite.z_order = drawn.z.saturating_sub(1);
+    }
+}
+
+/// Puts `part`, which follows `holder`, on the holder's floor (redo 8.13,
+/// `D-321`) when `floored`, a `Floors` table read once a pass: it draws,
+/// bands and hides with its holder, and an emitter's particles take the
+/// floor. Its point stays the holder's unlifted one: the extract lifts the
+/// part as it lifts the holder.
+pub(crate) fn follow_floor(world: &mut World, floored: bool, holder: Entity, part: Entity) {
+    if !floored {
+        return;
+    }
+    let floor = floor_of(world, holder);
+    if let Some(held) = world.get_mut::<Floor>(part) {
+        held.0 = floor;
+    } else if floor != 0 && world.is_alive(part) {
+        world.insert(part, Floor(floor));
     }
 }
 

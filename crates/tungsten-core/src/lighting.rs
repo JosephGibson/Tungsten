@@ -22,6 +22,7 @@ use glam::{Vec2, Vec3};
 use crate::camera::Orientation;
 use crate::components::{Light, LightKind, Transform};
 use crate::ecs::World;
+use crate::floors::{Floor, Floors};
 
 /// The lights the per-frame `LightUbo` holds, and the default of
 /// `render.light_cap`. Raising this requires a UBO resize and a matching
@@ -185,11 +186,42 @@ pub fn luma(rgb: Vec3) -> f32 {
     rgb.dot(Vec3::new(0.2126, 0.7152, 0.0722))
 }
 
-/// The luma of [`light_at`]: one amount for the light at `point`, which the
-/// kit's chemistry reads as its light stimulus.
+/// The light on floor `floor` at ground point `point` (redo 8.13):
+/// [`light_at`]'s sum over the lights on that floor, a light without a
+/// [`Floor`] on floor 0, and every directional light, which lights every
+/// floor as the frame draws it; [`light_at`] itself without a [`Floors`]
+/// table.
+#[must_use]
+pub fn light_on(world: &World, point: Vec2, floor: i8) -> Vec3 {
+    if !world.has_resource::<Floors>() {
+        return light_at(world, point);
+    }
+    let iso = Orientation::of(world).is_isometric();
+    world
+        .query::<(&Transform, &Light, Option<&Floor>)>()
+        .filter(|(_, light, on)| {
+            matches!(light.kind, LightKind::Directional { .. }) || on.map_or(0, |on| on.0) == floor
+        })
+        .map(|(transform, light, _)| {
+            let light = light.turned(transform.rotation);
+            let light = if iso { on_the_ground(light) } else { light };
+            light_from(&light, transform.position, point)
+        })
+        .fold(Vec3::ZERO, |sum, rgb| sum + rgb)
+}
+
+/// The luma of [`light_on`] on floor 0, [`light_at`]'s without a
+/// [`Floors`] table: one amount for the light at `point`.
 #[must_use]
 pub fn light_level(world: &World, point: Vec2) -> f32 {
-    luma(light_at(world, point))
+    light_level_on(world, point, 0)
+}
+
+/// The luma of [`light_on`]: the light at `point` on floor `floor` (redo
+/// 8.13), as an observer upstairs reads it.
+#[must_use]
+pub fn light_level_on(world: &World, point: Vec2, floor: i8) -> f32 {
+    luma(light_on(world, point, floor))
 }
 
 #[cfg(test)]

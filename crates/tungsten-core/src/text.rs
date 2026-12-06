@@ -646,6 +646,11 @@ pub struct WorldLabel {
     /// The shadow drawn under it, in UI units; none by default. The
     /// extract's cull margin grows by its offset.
     pub shadow: Option<TextShadow>,
+    /// The floor it is on (redo 8.13), none by default: under a `Floors`
+    /// table the extract lifts a label on a floor by that floor's lift, and
+    /// hides it on a floor the view hides or below the focus's. One on no
+    /// floor draws as it does without a table.
+    pub floor: Option<i8>,
 }
 
 impl WorldLabel {
@@ -670,6 +675,7 @@ impl WorldLabel {
             scale: 1.0,
             outline: None,
             shadow: None,
+            floor: None,
         }
     }
 
@@ -719,6 +725,13 @@ impl WorldLabel {
     #[must_use]
     pub fn with_shadow(mut self, shadow: TextShadow) -> Self {
         self.shadow = Some(shadow);
+        self
+    }
+
+    /// This label on floor `floor` (redo 8.13).
+    #[must_use]
+    pub fn with_floor(mut self, floor: i8) -> Self {
+        self.floor = Some(floor);
         self
     }
 }

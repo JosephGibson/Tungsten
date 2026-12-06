@@ -1282,3 +1282,64 @@ fn in_bands_a_hidden_sprite_stays_hidden_in_a_one_batch_frame() {
         assert_eq!(xs, [HOUSE.x + 8.0, HOUSE.x + 72.0], "frame {frame}");
     }
 }
+
+#[test]
+fn upstairs_a_label_is_lifted_and_hidden_below_the_focuss_floor() {
+    let label = |text: &str| WorldLabel::new(text, Vec2::new(150.0, 80.0), "sans", 14.0);
+    for focus in [1, 0] {
+        let mut harness = label_harness();
+        let world = harness.world_mut();
+        floors_table(world, 24.0, Above::Hide, &[1]);
+        spawn_focus(world, Vec2::ZERO, focus);
+        push_label(&mut harness, label("up").with_floor(1));
+        push_label(&mut harness, label("down").with_floor(0));
+        push_label(&mut harness, label("any"));
+        harness.step(1);
+        let runs: Vec<(String, [f32; 2])> = drawn_labels(&harness)
+            .into_iter()
+            .map(|run| (run.content, run.position))
+            .collect();
+        // With the focus upstairs the floor-1 label draws a storey up and
+        // the floor-0 one, below the focus's floor, not at all; with the
+        // focus downstairs, `hide` leaves out floor 1's. The label on no
+        // floor draws at its anchor either way.
+        let first = if focus == 1 {
+            ("up".to_string(), [150.0, 56.0])
+        } else {
+            ("down".to_string(), [150.0, 80.0])
+        };
+        let any = ("any".to_string(), [150.0, 80.0]);
+        assert_eq!(runs, [first, any], "the focus on {focus}");
+        assert_eq!(label_counts(&harness), (2, 1, 0));
+    }
+}
+
+#[test]
+fn upstairs_the_extracts_and_cores_view_floor_agree() {
+    use crate::sprite_extract::render_viewport;
+    use crate::tilemap_extract::FloorView;
+    use tungsten_core::camera::view_floor;
+    for orientation in [Orientation::Orthogonal, Orientation::Isometric] {
+        let mut app = new_app();
+        let world = app.world_mut();
+        world.insert_resource(orientation);
+        floors_table(world, 24.0, Above::Cut, &[1, 2]);
+        spawn_focus(world, Vec2::new(8.0, 8.0), 0);
+        spawn_focus(world, Vec2::new(300.0, 200.0), 1);
+        spawn_focus(world, Vec2::new(-200.0, 400.0), 2);
+        for corner in [
+            Vec2::ZERO,
+            Vec2::new(-400.0, 300.0),
+            Vec2::new(200.0, -100.0),
+        ] {
+            world.resource_mut::<CameraState>().position = corner;
+            let camera = *world.resource::<CameraState>();
+            let (width, height) = render_viewport(world).unwrap_or((1280, 720));
+            let (min, max) = camera.visible_world_aabb(width as f32, height as f32);
+            let core = view_floor(world, (min + max) * 0.5).map(|(floor, _)| floor);
+            let extracts = FloorView::of(world).and_then(|view| view.focus);
+            assert!(core.is_some());
+            assert_eq!(extracts, core, "{orientation:?} at {corner}");
+        }
+    }
+}
