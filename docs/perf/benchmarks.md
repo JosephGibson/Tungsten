@@ -6,7 +6,7 @@ The rows `just perf` measures (`D-078` as redo 7.3 amends it), each owning one c
 just perf list                                   # every row, its kind and repeats
 just perf run ecs                                # one capture
 just perf sitting --quick                        # the working tree against the last tag, CPU rows, informational
-cargo run -p example-02-bench                    # physics at `default`, interactive; Tab cycles the thirty benchmarks
+cargo run -p example-02-bench                    # physics at `default`, interactive; Tab cycles the thirty-one benchmarks
 TUNGSTEN_BENCH=gpu TUNGSTEN_BENCH_PRESET=min cargo run -p example-02-bench
 ```
 
@@ -14,7 +14,7 @@ TUNGSTEN_BENCH=gpu TUNGSTEN_BENCH_PRESET=min cargo run -p example-02-bench
 
 ## Harness
 
-- **Two kinds of row.** The thirty benchmarks of `examples/02_bench/` (package `example-02-bench`) run one per launch, selected by `TUNGSTEN_BENCH` and `TUNGSTEN_BENCH_PRESET` and captured under `TUNGSTEN_SMOKE_FRAMES`, which pins dt to 1/60 s. The game rows run a game's own build in script mode (`D-225`) on an inline script the registry holds: setup steps, then the warm-up and the window, ending on the row's asserts; script mode pins dt too.
+- **Two kinds of row.** The thirty-one benchmarks of `examples/02_bench/` (package `example-02-bench`) run one per launch, selected by `TUNGSTEN_BENCH` and `TUNGSTEN_BENCH_PRESET` and captured under `TUNGSTEN_SMOKE_FRAMES`, which pins dt to 1/60 s. The game rows run a game's own build in script mode (`D-225`) on an inline script the registry holds: setup steps, then the warm-up and the window, ending on the row's asserts; script mode pins dt too.
 - **The bench binary.** `main.rs` resolves the configuration (`knobs.rs`: preset, then scale, then overrides, then validation) and builds the app through `bench_app`, which the counter guards build alike. `TUNGSTEN_BENCH_DESCRIBE=1` prints every benchmark's knobs and presets as JSON and `=config` the resolved configuration, before a window opens. `TUNGSTEN_OVERLAYS_ON=physics,systems,inspector` enables overlays. In an interactive run Tab relaunches the binary on the next benchmark, keeping the preset when it has it.
 - **Determinism.** Every random choice comes from `Pcg32::seeded(seed)` and dt is pinned, so one build replays one workload. No rendered text depends on wall-clock time. A capture's runs share a digest over the window's `physics:` and `bench:` lines.
 - **Assets.** `gen.rs` generates every bench texture under `bench_` IDs through a `TextureSink`: the renderer uploads them, and the counter guards' headless sink hands out the harness's handles and uploads nothing, so both register the same sprites, pages and batch keys. The bench's only asset files are `examples/02_bench/assets/manifest.json` and the `bench_heavy` shader and material it lists, which `gpu` loads after the root manifest; `boot` writes its own, seeded, under `target/bench-boot/`.
@@ -627,6 +627,24 @@ Owns the isometric view at scale (redo 8.12), drawn through the engine's default
 - **Owned:** `stage.extract` p50/p95, `stage.render_encode` p50/p95 and `system.depth_sort` p50/p95; its first capture is functional only (`D-226`).
 - **Guards:** `bench.actors constant`, `bench.standing constant` and `bench.ground constant` (the fixed camera draws the same tiles each frame) and `bench.batches <= 4` (the merge at scale; 2 a frame at `default`).
 
+## `floors`
+
+Owns storeys at scale (redo 8.13), drawn through the engine's default extracts under the isometric view: the floors pass in the physics step, each navigator's search on its own floor and over the stairs, the climbs, and the extract's bands, lift and `hide`. Warm-up 120 frames. Module: `floors.rs`.
+
+- **Block.** One room built in code at startup and compiled (`World::insert_room`) with the row's own `PhysicsLayers`, `world` at 0 and each level's copy, `world_<f>`, from 24 up: 40 × 24 cells of 32 ground units, isometric, `storeys` floors each holding the same plan on its own copy, a ground layer, a standing layer of walls (`z` 0) and their collision layer. The walls cut each floor into four rooms joined by doorways two cells wide, and a stair at either end of the block joins each floor to the next, each way, `climb` 0.5. A watcher at the block's centre on floor `focus` holds the `ViewFocus`, so under `above: hide` the floors over it draw nothing. The camera fits the whole block, every floor lifted, so nothing is culled.
+- **Residents.** `residents` kinematic top-down navigators at 96 units a second, each on a seeded open cell of a seeded floor, their casts seeing walls alone, so none blocks another; each that arrives goes to a seeded open cell on a seeded floor, so most cross a stair or more. The kit's top-down mover, navigator and depth-sort plugins and the physics run in the app's schedule (no `KitPlugins::set()`). Ground, walls and residents share one generated page, unlit.
+
+| Knob | Default | Range | Scales | Notes |
+| --- | --- | --- | --- | --- |
+| `storeys` | 4 | 2–8 | | Floors in the block from 0 up, joined by a stair at either end |
+| `residents` | 400 | 1–4,000 | yes | Kinematic top-down navigators sent to seeded cells on seeded floors |
+| `focus` | 1 | 0–7 | | The view focus's floor, below `storeys`: the floors over it draw nothing |
+
+- **Presets:** `default` and `stress` (8 storeys, 2,000 residents, the focus on floor 4).
+- **Counters:** `bench:` `residents`, `climbing` (those mid-climb), `climbs` (the floors climbed to over the last 60 fixed steps, a second at the pinned dt), `f0` up to the top floor (the residents on each floor) and `batches` and `instances` (the frame's sprite batches and instances, `RenderCounts`), read from the frame's final state.
+- **Owned:** `system.navigate` p50, p95 and p99, `system.physics_step` p50/p95 and `stage.extract` p50/p95; its first capture is functional only (`D-226`).
+- **Guards:** `bench.residents constant`, `bench.climbs >= 1` (a climb in every second) and `bench.batches <= 4` (two a floor drawn at `default`; 2 a frame).
+
 ## `e01-pit`
 
 Example 01's heaviest frame: the full ball pit under the rope bridge with six enemies awake about the player (`features/run/pit.rs`). The script: `start_run` at frame 2, `fill_pit` to 12,000 balls at 30, `wake_foes` at 630, then 180 warm-up frames (warm-up 810 in all) and 300 measured; it ends asserting the `pit` probe (`balls` = 12,000, `foes_alive` = 6, `foes_awake` ≥ 5). 1920×1080, CPU, five repeats.
@@ -781,6 +799,7 @@ Ordinary tests that pin what a frame does, so a change that adds work fails `jus
 | `horde` | `guards_horde` | `horde` at `min` | the monsters, their links and the counters; each window frame the monsters kept, the last second's sheets 48 to 60, at least 29 lines a sheet, no turn refused and 39 to 41 statuses; by the window's end every monster's 24 passive lines and one chilled; view instances |
 | `loot` | `guards_loot` | `loot` at `min` | the counters; each window frame the 4 drops rolled with none refused and the one monster spawned and rolled at its first step; by the window's end an affix drawn; view instances |
 | `iso` | `guards_iso` | `iso` at `default` | the actors, one map, the isometric view and the counters; each window frame the actors kept, the same standing and ground tiles drawn (some of each), the `bench:` line's counts and at most 4 sprite batches; instances = actors in view, each from its view point less its anchor, plus the standing and ground tiles drawn |
+| `floors` | `guards_floors` | `floors` at `default` | the residents, one block, the isometric view and the table; each window frame the residents kept, every floor holding some, a climb in the last second, the `bench:` line's counts and at most 4 sprite batches; instances = the residents and tiles on the focus's floor and under it, the camera fitting the block |
 | `pit` | `example-01-platformer` `guards::the_full_pit_holds_its_counts` | `start_run`, 2,000 balls, 120 settle frames, `wake_foes`, a 60-frame window | the `pit` counts (headless 01 loads no sprite assets, so its batches read 0) |
 | `play` | `example-01-platformer` `guards::the_tour_holds_its_counts` | `e01-play`'s script read from the registry and composed as the runner composes it, run from the title with the user folder off, so an entry's autosave builds its save and writes no file; its 1,200 window frames counted by `measure_script` | the script's report passes (headless 01 loads no sprite assets, so its batches read 0) |
 | `idle-screen` | `tungsten` `screens::tests::an_idle_screen_lays_out_no_root` | a `Menu` screen pushed and past its entrance, then 60 frames without input | `UiHarness::layout_totals` unchanged over the 60, with no pin file: the zero is the assertion; a focus move then lays out no root and one label's new text exactly one, so the guard sees work (redo 7.17) |

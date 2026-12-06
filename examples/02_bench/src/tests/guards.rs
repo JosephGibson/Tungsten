@@ -10,9 +10,10 @@ use std::path::PathBuf;
 use glam::Vec2;
 use tungsten::core::assets::TextureHandle;
 use tungsten::core::{
-    AnimationState, AssetRegistry, CameraState, Config, Entity, FilterMode, Light, Orientation,
-    ParallaxLayer, ParticleEmitter, Position, Sprite, TilemapInstance, Transform, Visibility,
-    World, parallax_world_position,
+    AnimationState, AssetRegistry, CameraState, Config, Entity, FilterMode, Floor, Floors,
+    LayerKind, Light, Orientation, ParallaxLayer, ParticleEmitter, Position, Sprite,
+    TilemapInstance, TilemapRegistry, Transform, ViewFocus, Visibility, World,
+    parallax_world_position,
 };
 use tungsten::testing::{CounterGuard, Harness, allocations};
 use tungsten::{FrameTimings, RenderCounts, WindowSize, view_box};
@@ -26,6 +27,7 @@ use crate::counters::{BenchCounters, FrameCounters};
 use crate::crowd::{self, CrowdBenchCounts, CrowdState};
 use crate::cutscene::{self, Replay};
 use crate::encounters::{self, EncountersCounts, EncountersState, Villager};
+use crate::floors::{self, FloorsCounts, FloorsState, Resident};
 use crate::r#gen::{self, TextureSink};
 use crate::generate::{self, GenerateCounts, GenerateState};
 use crate::horde::{HordeCounts, HordeTally};
@@ -124,6 +126,7 @@ fn harness(cfg: &BenchConfig) -> Harness {
         "encounters" => encounters::startup(harness.world_mut(), &mut textures, cfg),
         "sim" => sim::startup(harness.world_mut(), &mut textures, cfg),
         "iso" => iso::startup(harness.world_mut(), &mut textures, cfg),
+        "floors" => floors::startup(harness.world_mut(), &mut textures, cfg),
         other => panic!("no guard startup for bench {other}"),
     }
     harness
@@ -2101,4 +2104,125 @@ fn guards_iso() {
         "iso: the guard drew nothing"
     );
     reading.check(manifest_path("src/tests/guards/iso.json"));
+}
+
+/// `floors`' drawable instances: the camera fits the whole block, so every
+/// resident on the view focus's floor or under it and every tile of a
+/// render layer on those floors; under `above: hide` the floors over the
+/// focus draw nothing.
+fn floors_drawable(world: &World) -> u64 {
+    let focus = (world.query::<(&ViewFocus, Option<&Floor>)>())
+        .map(|(_, floor)| floor.map_or(0, |floor| floor.0))
+        .next()
+        .unwrap_or(0);
+    let residents = (world.query::<(&Resident, Option<&Floor>)>())
+        .filter(|(_, floor)| floor.map_or(0, |floor| floor.0) <= focus)
+        .count() as u64;
+    let maps = world.resource::<TilemapRegistry>();
+    let mut tiles = 0;
+    for (_, instance) in world.query::<(Entity, &TilemapInstance)>() {
+        let Some(map) = maps.get(&instance.id) else {
+            continue;
+        };
+        for (index, layer) in map.layers.iter().enumerate() {
+            if layer.kind == LayerKind::Render && map.layer_draw(index).floor <= focus {
+                tiles += layer.tiles.iter().filter(|&&tile| tile >= 0).count() as u64;
+            }
+        }
+    }
+    residents + tiles
+}
+
+/// `floors` at `default` (redo 8.13): storeys at scale through the default
+/// extracts. Its residents, one block, the isometric view, the table and
+/// the counters before the frames; each window frame the residents kept,
+/// every floor holding some, a climb in the last second, the extract
+/// drawing every resident and tile on the focus's floor and under it, at
+/// most two sprite batches a floor drawn, and the `bench:` line naming the
+/// counts the registry's guards read.
+#[test]
+fn guards_floors() {
+    let bench = knobs::select(BENCHES, Some("floors")).expect("a bench");
+    let cfg = knobs::resolve(bench, Some("default"), None, None).expect("a configuration");
+    assert_eq!(
+        cfg.row(),
+        "floors",
+        "the configuration measures another row"
+    );
+    let mut harness = harness(&cfg);
+    let (residents, storeys) = (knob(&cfg, "residents"), knob(&cfg, "storeys"));
+    let drawn = knob(&cfg, "focus") + 1;
+    {
+        let world = harness.world();
+        assert_eq!(count::<Resident>(world), residents, "residents");
+        assert_eq!(count::<TilemapInstance>(world), 1, "the block");
+        assert_eq!(Orientation::of(world), Orientation::Isometric, "the view");
+        let table = world.resource::<Floors>();
+        assert_eq!(table.levels().count() as u64 + 1, storeys, "the table");
+        assert!(
+            world.has_resource::<BenchCounters<FloorsCounts>>(),
+            "the counters"
+        );
+    }
+    let mut fewest = u32::MAX;
+    let reading = measure_checking(
+        &mut harness,
+        cfg.bench.warmup,
+        floors_drawable,
+        |world, frame| {
+            assert_eq!(
+                count::<Resident>(world),
+                residents,
+                "window frame {frame}: residents"
+            );
+            let climbs = world.resource::<FloorsState>().climbs();
+            assert!(
+                climbs >= 1,
+                "window frame {frame}: no climb in the last second"
+            );
+            fewest = fewest.min(climbs);
+            let counts = world.resource::<RenderCounts>();
+            let (batches, instances) = (counts.sprite_batches, counts.sprite_instances);
+            assert!(
+                u64::from(batches) <= 2 * drawn,
+                "window frame {frame}: {batches} sprite batches"
+            );
+            let mut line = String::new();
+            FloorsCounts.write(world, &mut line);
+            let on: Vec<u64> = (0..storeys)
+                .map(|floor| {
+                    let key = format!("f{floor}=");
+                    (line.split_whitespace())
+                        .find_map(|pair| pair.strip_prefix(key.as_str()))
+                        .and_then(|value| value.parse().ok())
+                        .unwrap_or_else(|| panic!("window frame {frame}: no {key} in {line:?}"))
+                })
+                .collect();
+            assert!(
+                on.iter().sum::<u64>() == residents && on.iter().all(|&count| count > 0),
+                "window frame {frame}: residents by floor {on:?}"
+            );
+            assert!(
+                line.starts_with(&format!(" residents={residents} climbing="))
+                    && line.contains(&format!(" climbs={climbs} "))
+                    && line.ends_with(&format!(" batches={batches} instances={instances}")),
+                "window frame {frame}: the counters {line:?}"
+            );
+        },
+    );
+    println!(
+        "floors at default: {residents} residents on {storeys} floors, at least {fewest} climbs \
+         a second, at most {} sprite batches and {} instances a frame",
+        reading.max_sprite_batches, reading.max_sprite_instances
+    );
+    assert!(
+        reading.max_sprite_batches <= 2 * drawn,
+        "floors: {} sprite batches in a frame",
+        reading.max_sprite_batches
+    );
+    assert!(
+        reading.max_sprite_instances > 0,
+        "floors: the guard drew nothing"
+    );
+    reading.check(manifest_path("src/tests/guards/floors.json"));
 }

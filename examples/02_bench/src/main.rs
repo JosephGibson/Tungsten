@@ -23,6 +23,7 @@ mod crowd;
 mod cutscene;
 mod ecs;
 mod encounters;
+mod floors;
 mod r#gen;
 mod generate;
 mod gpu;
@@ -90,6 +91,7 @@ const BENCHES: &[&Bench] = &[
     &horde::BENCH,
     &loot::BENCH,
     &iso::BENCH,
+    &floors::BENCH,
 ];
 
 fn main() -> anyhow::Result<()> {
