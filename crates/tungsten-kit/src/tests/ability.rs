@@ -4375,3 +4375,104 @@ fn a_weapon_timed_use_waits_for_another_entrys_burst() {
     assert!(busy(&world, user), "the blade's use time holds its user");
     assert_eq!(use_ability(&mut world, user, "#0"), Used::NotReady);
 }
+
+/// A `Floors` table: layer `world` (0) the base, `world_1` (1) floor 1's
+/// copy of it.
+fn floors_table(world: &mut World) {
+    use tungsten_core::{Above, Floors, PhysicsLayers, insert_floors};
+    let physics = PhysicsLayers::new([("world".to_owned(), 0), ("world_1".to_owned(), 1)]);
+    let levels: [(i8, &[&str]); 1] = [(1, &["world_1"])];
+    let table = Floors::new(24.0, Above::Hide, &["world"], &levels, &physics).unwrap();
+    assert!(insert_floors(world, table));
+}
+
+#[test]
+fn two_floors_a_place_has_room_over_another_floors_body_and_summons_take_the_casters_floor() {
+    use tungsten_core::physics::{Collider, RigidBody, RigidBodyBundle};
+    use tungsten_core::{Floor, set_floor};
+    // A caster on floor 1, a static body on floor 0 at x 200 and one on
+    // floor 1 at x 300. Under a table a block placed over floor 0's has
+    // room and over floor 1's none; without one, neither has room. Its
+    // placed and spawned blocks are on floor 1, their bodies in floor 1's
+    // layer after the next step.
+    for table in [false, true] {
+        let (mut world, mut schedule) = place_rig();
+        if table {
+            floors_table(&mut world);
+        }
+        prefab(
+            &mut world,
+            "block",
+            json!({ "tag": "block", "components": { "rigid_body": {
+                "kind": "static", "shape": { "kind": "aabb", "half_extents": [4, 4] }
+            } } }),
+        );
+        let place = insert(
+            &mut world,
+            "place",
+            Ability::new()
+                .with_target(at_spot())
+                .with_payload(place_of("block")),
+        );
+        let spawn = insert(
+            &mut world,
+            "spawn",
+            Ability::new().with_payload(Payload::Spawn {
+                prefab: "block".to_string(),
+                speed: 0.0,
+                offset: 0.0,
+            }),
+        );
+        let user = at(
+            &mut world,
+            0.0,
+            0.0,
+            (Abilities::new().with(place).with(spawn),),
+        );
+        set_floor(&mut world, user, 1);
+        for (x, floor) in [(200.0, 0), (300.0, 1)] {
+            let wall = world.spawn_with(RigidBodyBundle::r#static(
+                Position(Vec2::new(x, 0.0)),
+                Collider::aabb(Vec2::new(6.0, 6.0)),
+            ));
+            set_floor(&mut world, wall, floor);
+        }
+        let spot = at(&mut world, 0.0, 0.0, (Tags::new(["spot"]),));
+        steps(&mut world, &mut schedule, 1);
+        let aim = |world: &mut World, x: f32| {
+            world.insert(spot, Position(Vec2::new(x, 0.0)));
+            world.insert(spot, Transform::from_position(Vec2::new(x, 0.0)));
+        };
+        aim(&mut world, 200.0);
+        let over_floor_0 = if table { Used::Used } else { Used::NoRoom };
+        assert_eq!(
+            use_ability(&mut world, user, "place"),
+            over_floor_0,
+            "table {table}"
+        );
+        aim(&mut world, 300.0);
+        assert_eq!(
+            use_ability(&mut world, user, "place"),
+            Used::NoRoom,
+            "table {table}"
+        );
+        assert_eq!(use_ability(&mut world, user, "spawn"), Used::Used);
+        flush(&mut world);
+        steps(&mut world, &mut schedule, 1);
+        let blocks: Vec<(Option<i8>, u32)> = tagged(&world, "block")
+            .into_iter()
+            .map(|block| {
+                (
+                    world.get::<Floor>(block).map(|floor| floor.0),
+                    world.get::<RigidBody>(block).unwrap().layers,
+                )
+            })
+            .collect();
+        let want = if table {
+            vec![(Some(1), 0b10); 2]
+        } else {
+            vec![(None, 1)]
+        };
+        assert_eq!(blocks, want, "table {table}");
+    }
+}

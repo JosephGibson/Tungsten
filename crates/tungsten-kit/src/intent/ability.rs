@@ -35,6 +35,7 @@ use crate::foundation::inspect::register_rows;
 use crate::foundation::phases::{Phase, ensure_phases};
 use crate::foundation::rng::KitRng;
 use crate::foundation::saved::order_of;
+use crate::foundation::source::on_floor_of;
 use crate::foundation::stats::Stats;
 use crate::foundation::tags::{TagFilter, Tags, check_declared, valid_tag};
 use crate::foundation::trace::{TraceKind, trace};
@@ -4243,6 +4244,7 @@ pub(crate) fn run_payloads(world: &mut World, run: &RunOf<'_>) {
                                 continue;
                             }
                         };
+                        let prepared = on_floor_of(world, entity, prepared);
                         let commands = world.resource_mut::<CommandBuffer>();
                         let pending = commands.spawn_prefab_from(entity, prepared);
                         if let Some(hitbox) = hitbox {
@@ -4332,6 +4334,7 @@ pub(crate) fn run_payloads(world: &mut World, run: &RunOf<'_>) {
                         continue;
                     }
                 };
+                let prepared = on_floor_of(world, entity, prepared);
                 let commands = world.resource_mut::<CommandBuffer>();
                 let pending = commands.spawn_prefab_from(entity, prepared);
                 if let Some(hitbox) = hitbox {

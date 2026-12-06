@@ -4722,3 +4722,59 @@ fn the_cutscene_action_names_an_entry_and_plays_in_a_world_cue() {
         "a world cue may start one"
     );
 }
+
+/// A `Floors` table: layer `world` (0) the base, `world_1` (1) floor 1's
+/// copy of it.
+fn floors_table(world: &mut World) {
+    use tungsten_core::{Above, Floors, PhysicsLayers, insert_floors};
+    let physics = PhysicsLayers::new([("world".to_owned(), 0), ("world_1".to_owned(), 1)]);
+    let levels: [(i8, &[&str]); 1] = [(1, &["world_1"])];
+    let table = Floors::new(24.0, Above::Hide, &["world"], &levels, &physics).unwrap();
+    assert!(insert_floors(world, table));
+}
+
+#[test]
+fn two_floors_a_cues_spawn_and_its_rolled_item_take_its_subjects_floor() {
+    use crate::{GroundItem, Health, damage};
+    use tungsten_core::{Floor, Tag, set_floor};
+    // A hoard on floor 1 killed: its puff, spawned from it, and its rolled
+    // charm, laid with it as the dropper, are on floor 1; without a table
+    // neither takes a floor.
+    for table in [false, true] {
+        let (mut world, mut schedule) = item_rig();
+        world.insert_resource(KitRng::seeded(11));
+        if table {
+            floors_table(&mut world);
+        }
+        let hoard = world.spawn_with((
+            Health::new(1.0),
+            tungsten_core::Transform::from_position(Vec2::new(40.0, 8.0)),
+            Cues::new().on(
+                "killed",
+                [
+                    CueAction::prefab("puff"),
+                    CueAction::roll_item(1).with_item_tags(TagFilter::new().all(["item.charm"])),
+                ],
+            ),
+        ));
+        set_floor(&mut world, hoard, 1);
+        damage(&mut world, hoard, 1.0);
+        running::step(&mut world, &mut schedule);
+        let mut commands = world.remove_resource::<CommandBuffer>().unwrap();
+        world.flush_reusing(&mut commands);
+        world.insert_resource(commands);
+        // (laid, floor) of each tagged spawn: the puff, then the charm.
+        let mut floors: Vec<(bool, Option<i8>)> = world
+            .query::<(Entity, &Tag)>()
+            .map(|(entity, _)| {
+                (
+                    world.has::<GroundItem>(entity),
+                    world.get::<Floor>(entity).map(|floor| floor.0),
+                )
+            })
+            .collect();
+        floors.sort_unstable();
+        let on = table.then_some(1);
+        assert_eq!(floors, [(false, on), (true, on)], "table {table}");
+    }
+}

@@ -20,6 +20,7 @@ use crate::foundation::describe::{
 use crate::foundation::inspect::register_rows;
 use crate::foundation::phases::{Phase, ensure_phases};
 use crate::foundation::saved::{order_of, saving};
+use crate::foundation::source::on_floor_of;
 use crate::foundation::trace::{TraceKind, trace};
 use crate::foundation::{non_negative, positive};
 use crate::lifecycle::cap::admit;
@@ -46,11 +47,12 @@ const SPAWNER: &str = "spawner";
 /// A prefab that does not prepare (an unknown ID, a component that fails)
 /// logs one error per prefab ID and spawns nothing; the period still
 /// counts. Each spawn comes from its spawner
-/// ([`CommandBuffer::spawn_prefab_from`]) and takes what the World's spawn
-/// inheritance gives, a state's `SceneEntity` under the umbrella's
-/// `StatePlugin`, so it leaves with the spawner's state, and the kit's
-/// [`Source`](crate::Source); a spawner despawned earlier in the frame's
-/// commands, as by its state's exit, spawns nothing.
+/// ([`CommandBuffer::spawn_prefab_from`]), on its floor under a
+/// [`Floors`](tungsten_core::Floors) table (redo 8.13), and takes what the
+/// World's spawn inheritance gives, a state's `SceneEntity` under the
+/// umbrella's `StatePlugin`, so it leaves with the spawner's state, and the
+/// kit's [`Source`](crate::Source); a spawner despawned earlier in the
+/// frame's commands, as by its state's exit, spawns nothing.
 ///
 /// With `alive` (redo 7.10g), it keeps at most that many of its spawns
 /// live, alive, not despawning and not dead by their health, those queued
@@ -581,6 +583,7 @@ impl Ticker {
                 .map(|prepared| admit(world, &prefab, Some(spawner), prepared))
             {
                 Ok(Ok(prepared)) => {
+                    let prepared = on_floor_of(world, spawner, prepared);
                     world
                         .resource_mut::<CommandBuffer>()
                         .spawn_prefab_from(spawner, prepared);

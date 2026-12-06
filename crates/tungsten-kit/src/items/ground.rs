@@ -10,7 +10,8 @@ use serde_json::Value;
 use tungsten_core::text::{TextOutline, WorldLabel, WorldLabels};
 use tungsten_core::ui::{Theme, UiTree};
 use tungsten_core::{
-    DataRegistry, Entity, Inspectable, MissingAsset, Schedule, SpawnContext, World, system,
+    DataRegistry, Entity, Floors, Inspectable, MissingAsset, Schedule, SpawnContext, World,
+    floor_of, set_floor, system,
 };
 
 use crate::foundation::describe::{
@@ -261,9 +262,10 @@ fn check_ground(def: &GroundItemDef, world: &World) -> Result<(), MissingAsset> 
 }
 
 /// Drops `count` of the item in `holder`'s cell `cell` at once, onto its
-/// base's `ground` prefab spawned at the holder's centre, refusing the
-/// holder for a second of game time; the new entity, or `None` for an
-/// empty cell, a count of 0, or a base with no `ground`.
+/// base's `ground` prefab spawned at the holder's centre, on its floor
+/// under a [`Floors`] table (redo 8.13), refusing the holder for a second
+/// of game time; the new entity, or `None` for an empty cell, a count of
+/// 0, or a base with no `ground`.
 pub fn drop_item(world: &mut World, holder: Entity, cell: usize, count: u32) -> Option<Entity> {
     let item = world.get::<Inventory>(holder)?.cell(cell)?.clone();
     let count = count.min(item.count());
@@ -283,7 +285,8 @@ pub fn drop_item(world: &mut World, holder: Entity, cell: usize, count: u32) -> 
 }
 
 /// Lays a copy of `item` whole on its base's `ground` prefab spawned at
-/// `at`, refusing `dropper` for a second of game time: [`drop_item`]'s
+/// `at`, on `dropper`'s floor under a [`Floors`] table (redo 8.13),
+/// refusing `dropper` for a second of game time: [`drop_item`]'s
 /// landing, which a haul's `drop` and a hauler's laid cargo share (redo
 /// 8.9's second part, §2.4), stamped made now when its base spoils and it
 /// never was (§2.5). The new entity, or `None` for a base with no `ground`
@@ -301,6 +304,10 @@ pub(crate) fn lay(world: &mut World, item: &Item, at: Vec2, dropper: Entity) -> 
             return None;
         }
     };
+    if world.has_resource::<Floors>() {
+        let floor = floor_of(world, dropper);
+        set_floor(world, entity, floor);
+    }
     let mut laid = item.clone();
     stamp(world, &mut laid);
     let lying = match world.get::<GroundItem>(entity) {
@@ -346,11 +353,13 @@ struct Labeller {
 impl Labeller {
     /// Pushes one world label a labelled ground item: its built name, `×n`
     /// past one, at its centre plus its offset, in the theme's text style
-    /// `rarity.<rarity>`, else the theme's base text with a dark outline.
+    /// `rarity.<rarity>`, else the theme's base text with a dark outline;
+    /// under a `Floors` table, on the item's floor (redo 8.13).
     fn run(&mut self, world: &mut World) {
         if !world.has_any::<GroundItem>() || !world.has_resource::<WorldLabels>() {
             return;
         }
+        let floored = world.has_resource::<Floors>();
         self.held.clear();
         self.held.extend(
             world
@@ -378,6 +387,7 @@ impl Labeller {
             let Some(anchor) = centre_of(world, entity) else {
                 continue;
             };
+            let floor = floored.then(|| floor_of(world, entity));
             let ground = world.get::<GroundItem>(entity).expect("held");
             let (text, style) = ground.shown.as_ref().expect("built above");
             let theme = match world.get_resource::<UiTree>() {
@@ -385,7 +395,7 @@ impl Labeller {
                 None => self.fallback.get_or_insert_with(Theme::default),
             };
             let base = theme.base_text();
-            let label = match theme.text_style(style) {
+            let mut label = match theme.text_style(style) {
                 Some(named) => {
                     let mut label = WorldLabel::new(
                         text.clone(),
@@ -407,6 +417,7 @@ impl Labeller {
                     .with_outline(OUTLINE),
             }
             .with_offset(ground.offset);
+            label.floor = floor;
             world.resource_mut::<WorldLabels>().push(label);
         }
     }

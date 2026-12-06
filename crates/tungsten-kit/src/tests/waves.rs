@@ -660,3 +660,61 @@ fn a_restore_starts_a_schedule_over() {
         "the kept rats count toward no wave"
     );
 }
+
+/// A `Floors` table: layer `world` (0) the base, `world_1` (1) floor 1's
+/// copy of it.
+fn floors_table(world: &mut World) {
+    use tungsten_core::{Above, Floors, PhysicsLayers, insert_floors};
+    let physics = PhysicsLayers::new([("world".to_owned(), 0), ("world_1".to_owned(), 1)]);
+    let levels: [(i8, &[&str]); 1] = [(1, &["world_1"])];
+    let table = Floors::new(24.0, Above::Hide, &["world"], &levels, &physics).unwrap();
+    assert!(insert_floors(world, table));
+}
+
+#[test]
+fn two_floors_a_waves_members_spawn_on_its_floor_or_their_pads() {
+    use tungsten_core::{Floor, set_floor};
+    // A nest on floor 1: its first wave's two rats on floor 1. A nest on
+    // floor 0 naming a pad on floor 1 and one on floor 0: its three rats in
+    // turn on their pads' floors. Without a table, on no floor.
+    let floors = |world: &World| -> Vec<Option<i8>> {
+        members(world)
+            .iter()
+            .map(|&(member, ..)| world.get::<Floor>(member).map(|floor| floor.0))
+            .collect()
+    };
+    for table in [false, true] {
+        let on = |floor: i8| table.then_some(floor);
+        let (mut world, mut schedule) = rig();
+        if table {
+            floors_table(&mut world);
+        }
+        let nest = spawn_nest(&mut world, Vec2::new(64.0, 32.0), two_waves(1.0));
+        set_floor(&mut world, nest, 1);
+        frame(&mut world, &mut schedule);
+        assert_eq!(floors(&world), [on(1); 2], "table {table}");
+
+        let (mut world, mut schedule) = rig();
+        if table {
+            floors_table(&mut world);
+        }
+        for floor in [1, 0] {
+            let pad = world.spawn_with((
+                Transform::from_position(Vec2::new(100.0, 0.0)),
+                Tags::new(["spawn.pad"]),
+            ));
+            set_floor(&mut world, pad, floor);
+        }
+        spawn_nest(
+            &mut world,
+            Vec2::new(0.0, 50.0),
+            json!({
+                "at": { "all": ["spawn.pad"] },
+                "rest": 0,
+                "waves": [{ "groups": [{ "prefab": "rat", "count": 3 }] }]
+            }),
+        );
+        frame(&mut world, &mut schedule);
+        assert_eq!(floors(&world), [on(1), on(0), on(1)], "table {table}");
+    }
+}

@@ -35,6 +35,7 @@ use crate::foundation::describe::{
 use crate::foundation::inspect::register_rows;
 use crate::foundation::phases::{Phase, ensure_phases};
 use crate::foundation::rng::{KIT_RNG, KitRng};
+use crate::foundation::source::on_floor_of;
 use crate::foundation::stats::valid_stat;
 use crate::foundation::tags::{TagFilter, TagFilterDef, Tags, check_declared, valid_tag};
 use crate::foundation::trace::{TraceKind, trace};
@@ -654,7 +655,8 @@ impl CueAction {
 
     /// Spawns prefab `id`, a manifest `prefabs` ID, at the event's
     /// position, from the subject, so it takes what the World's spawn
-    /// inheritance gives from it.
+    /// inheritance gives from it, and its floor under a
+    /// [`Floors`](tungsten_core::Floors) table (redo 8.13).
     #[must_use]
     pub fn prefab(id: impl Into<String>) -> Self {
         Self::of(ActionKind::Prefab {
@@ -6243,6 +6245,10 @@ impl Reactor {
                 });
                 return false;
             }
+        };
+        let prepared = match source {
+            Some(source) => on_floor_of(world, source, prepared),
+            None => prepared,
         };
         let commands = world.resource_mut::<CommandBuffer>();
         match source {

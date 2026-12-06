@@ -11,8 +11,8 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use tungsten_core::physics::Shape;
 use tungsten_core::save::{RefCodec, RefReader, RefWriter, SaveOptions};
 use tungsten_core::{
-    Entity, Inspectable, MissingAsset, Plugin, Schedule, SpawnContext, SystemDesc, Time, With,
-    Without, World, system,
+    Entity, Floors, Inspectable, MissingAsset, Plugin, Schedule, SpawnContext, SystemDesc, Time,
+    With, Without, World, floor_of, system,
 };
 
 use crate::count_down;
@@ -358,6 +358,9 @@ pub(crate) fn ensure_grid(schedule: &mut Schedule) {
 /// damage starts at their sum, a `damage` stat writes it as before, and
 /// each hit splits it among the parts by their proportions. Its own
 /// [`Penetration`] and [`Conversion`] go with each hit.
+///
+/// Under a [`Floors`] table it meets the hurtboxes on its own floor alone
+/// (redo 8.13).
 ///
 /// Scene name `hitbox`:
 /// `{ "shape": { "aabb": [6, 3] }, "offset": [8, 0], "damage": 2, "tags": ["damage.fire"], "filter": { "all": ["team.enemy"] }, "knockback": 300 }`,
@@ -1809,9 +1812,15 @@ impl HitboxRunner {
         let sweep = sweep_of(world, hitter, shape, offset)?;
         let (min, max) = sweep.bounds();
         grid.candidates(min, max, &mut self.candidates);
+        // Under a `Floors` table, a hurtbox on another floor is out of its
+        // reach (redo 8.13).
+        let floor = world
+            .has_resource::<Floors>()
+            .then(|| floor_of(world, hitter));
         for &index in &self.candidates {
             let entry = &grid.entries()[index as usize];
             if hitbox.has_hit(entry.entity)
+                || floor.is_some_and(|floor| floor_of(world, entry.entity) != floor)
                 || spares(world, hitter, entry.entity)
                 || !hitbox.filter.matches(world.get::<Tags>(entry.entity))
             {

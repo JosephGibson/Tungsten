@@ -958,3 +958,47 @@ fn a_live_credit_credits_a_live_source_alone() {
     assert!(scene(json!("live")).is_ok() && scene(json!("source")).is_ok());
     assert!(scene(json!("anyone")).is_err());
 }
+
+/// A `Floors` table: layer `world` (0) the base, `world_1` (1) floor 1's
+/// copy of it.
+fn floors_table(world: &mut World) {
+    use tungsten_core::{Above, Floors, PhysicsLayers, insert_floors};
+    let physics = PhysicsLayers::new([("world".to_owned(), 0), ("world_1".to_owned(), 1)]);
+    let levels: [(i8, &[&str]); 1] = [(1, &["world_1"])];
+    let table = Floors::new(24.0, Above::Hide, &["world"], &levels, &physics).unwrap();
+    assert!(insert_floors(world, table));
+}
+
+#[test]
+fn two_floors_a_hitbox_misses_a_hurtbox_one_floor_down() {
+    use tungsten_core::set_floor;
+    // A blade on floor 1 over a target on each floor: under a table it
+    // strikes floor 1's alone; without one, both.
+    for table in [false, true] {
+        let (mut world, mut schedule) = hit_rig(&[]);
+        if table {
+            floors_table(&mut world);
+        }
+        let below = target(&mut world);
+        let above = target(&mut world);
+        set_floor(&mut world, above, 1);
+        let blade = world.spawn_with((
+            tungsten_core::Transform::from_position(Vec2::ZERO),
+            Hitbox::new(HitShape::circle(4.0), 2.0),
+        ));
+        set_floor(&mut world, blade, 1);
+        fixed_step(&mut world, &mut schedule);
+        let mut struck: Vec<Entity> = world
+            .resource::<tungsten_core::EventQueue<Struck>>()
+            .iter()
+            .map(|struck| struck.target)
+            .collect();
+        struck.sort_by_key(|entity| entity.id());
+        let want = if table {
+            vec![above]
+        } else {
+            vec![below, above]
+        };
+        assert_eq!(struck, want, "table {table}");
+    }
+}

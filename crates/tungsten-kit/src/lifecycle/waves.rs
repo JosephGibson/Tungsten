@@ -22,6 +22,7 @@ use crate::foundation::describe::{
 use crate::foundation::inspect::register_rows;
 use crate::foundation::phases::{Phase, ensure_phases};
 use crate::foundation::saved::order_of;
+use crate::foundation::source::on_floor_of;
 use crate::foundation::tags::{TagFilter, Tags};
 use crate::foundation::trace::{TraceKind, trace};
 use crate::foundation::{non_negative, positive};
@@ -51,7 +52,9 @@ const MOST_MEMBERS: u32 = 256;
 /// in entity order and in turn, or at the entity's own point when `at` is
 /// left out or none passes. Each member is queued from the schedule's
 /// entity ([`CommandBuffer::spawn_prefab_from`]), so it takes what the
-/// World's spawn inheritance gives, under its prefab's [`Cap`](crate::Cap),
+/// World's spawn inheritance gives and, under a
+/// [`Floors`](tungsten_core::Floors) table, the floor of the entity whose
+/// point it spawns at (redo 8.13), under its prefab's [`Cap`](crate::Cap),
 /// a refused member trying again each step, and it carries its wave.
 ///
 /// A `spawn` schedule starts its first wave at its first step, a `cue` one
@@ -559,8 +562,9 @@ struct Runner {
     schedules: Vec<((bool, u64), Entity)>,
     due: Vec<Due>,
     events: Vec<(Entity, &'static str, Option<f32>)>,
-    /// The points of the schedule whose members are queuing, in order.
-    points: Vec<((bool, u64), Vec2)>,
+    /// The entities whose points the queuing schedule's members spawn
+    /// at, in order.
+    points: Vec<((bool, u64), Entity)>,
 }
 
 impl Runner {
@@ -664,11 +668,14 @@ impl Runner {
             let Some(waves) = world.get::<Waves>(by) else {
                 continue;
             };
-            let at = if self.points.is_empty() {
-                own_point(world, by).unwrap_or_default()
+            // The member spawns at a point's entity, else its schedule's,
+            // and takes its floor under a `Floors` table.
+            let place = if self.points.is_empty() {
+                by
             } else {
                 self.points[waves.run.turn % self.points.len()].1
             };
+            let at = own_point(world, place).unwrap_or_default();
             let mark = WaveMember {
                 by,
                 wave: wave as u32,
@@ -679,6 +686,7 @@ impl Runner {
                 .map(|prepared| admit(world, &prefab, Some(by), prepared))
             {
                 Ok(Ok(prepared)) => {
+                    let prepared = on_floor_of(world, place, prepared);
                     world
                         .resource_mut::<CommandBuffer>()
                         .spawn_prefab_from(by, prepared);
@@ -722,9 +730,9 @@ fn own_point(world: &World, entity: Entity) -> Option<Vec2> {
         })
 }
 
-/// Fills `points` with the points of the entities whose tags pass `by`'s
+/// Fills `points` with the entities with a point whose tags pass `by`'s
 /// `at`, in the World's order; none without one.
-fn gather_points(world: &World, by: Entity, points: &mut Vec<((bool, u64), Vec2)>) {
+fn gather_points(world: &World, by: Entity, points: &mut Vec<((bool, u64), Entity)>) {
     points.clear();
     let Some(at) = world.get::<Waves>(by).and_then(|waves| waves.at.as_ref()) else {
         return;
@@ -733,13 +741,10 @@ fn gather_points(world: &World, by: Entity, points: &mut Vec<((bool, u64), Vec2)
     points.extend(
         world
             .query::<(Entity, &Tags, Option<&Position>, Option<&Transform>)>()
-            .filter(|(_, tags, ..)| at.matches(Some(tags)))
-            .filter_map(|(entity, _, position, transform)| {
-                let point = position
-                    .map(|position| position.0)
-                    .or_else(|| transform.map(|transform| transform.position))?;
-                Some((order.key(entity), point))
-            }),
+            .filter(|(_, tags, position, transform)| {
+                (position.is_some() || transform.is_some()) && at.matches(Some(tags))
+            })
+            .map(|(entity, ..)| (order.key(entity), entity)),
     );
     points.sort_unstable_by_key(|&(key, _)| key);
 }

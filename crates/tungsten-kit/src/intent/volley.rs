@@ -18,6 +18,7 @@ use crate::foundation::describe::{
     Bound, ComponentDescription, FieldDescription, FieldType, round_trip,
 };
 use crate::foundation::rng::KitRng;
+use crate::foundation::source::on_floor_of;
 use crate::foundation::stats::Stats;
 use crate::foundation::trace::{TraceKind, trace};
 use crate::foundation::{finite, non_negative, positive};
@@ -985,6 +986,7 @@ pub(crate) fn spawn_round(world: &mut World, round: Round<'_>) -> bool {
             return false;
         }
     };
+    let prepared = on_floor_of(world, user, prepared);
     let commands = world.resource_mut::<CommandBuffer>();
     let pending = commands.spawn_prefab_from(user, prepared);
     if let Some(pierced) = pierced {

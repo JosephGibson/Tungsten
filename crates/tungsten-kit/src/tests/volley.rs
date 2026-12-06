@@ -837,3 +837,41 @@ fn isometric_volley_lands_its_round_on_the_users_ground_point() {
         (Vec2::new(100.0, 50.0), Some(Vec2::new(100.0, 50.0)))
     );
 }
+
+/// A `Floors` table: layer `world` (0) the base, `world_1` (1) floor 1's
+/// copy of it.
+fn floors_table(world: &mut World) {
+    use tungsten_core::{Above, Floors, PhysicsLayers, insert_floors};
+    let physics = PhysicsLayers::new([("world".to_owned(), 0), ("world_1".to_owned(), 1)]);
+    let levels: [(i8, &[&str]); 1] = [(1, &["world_1"])];
+    let table = Floors::new(24.0, Above::Hide, &["world"], &levels, &physics).unwrap();
+    assert!(insert_floors(world, table));
+}
+
+#[test]
+fn two_floors_a_volleys_rounds_take_their_shooters_floor() {
+    use tungsten_core::{Floor, set_floor};
+    // A shooter on floor 1 fires two bolts, each on floor 1 from the
+    // flush; without a table, on no floor.
+    for table in [false, true] {
+        let mut world = rig();
+        if table {
+            floors_table(&mut world);
+        }
+        let user = shooter(
+            &mut world,
+            10.0,
+            20.0,
+            Vec2::X,
+            aimed(Volley::new("bolt").with_speed(100.0).with_count(2)),
+        );
+        set_floor(&mut world, user, 1);
+        assert_eq!(use_ability(&mut world, user, "#0"), Used::Used);
+        flush(&mut world);
+        let floors: Vec<Option<i8>> = rounds_of(&world, "bolt")
+            .iter()
+            .map(|&(round, ..)| world.get::<Floor>(round).map(|floor| floor.0))
+            .collect();
+        assert_eq!(floors, [table.then_some(1); 2], "table {table}");
+    }
+}

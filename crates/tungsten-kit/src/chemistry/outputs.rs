@@ -19,6 +19,7 @@ use crate::chemistry::tiles::{self, Cell, NOT_A_TILE};
 use crate::damage::effects::{Effect, EffectRequest, StatModifierDef, consume_at, end_effect_at};
 use crate::damage::pipeline::DamageRequest;
 use crate::foundation::lines::Line;
+use crate::foundation::source::on_floor_of;
 use crate::foundation::stats::{Stats, valid_stat};
 use crate::foundation::tags::valid_tag;
 use crate::foundation::trace::{TraceKind, trace};
@@ -915,7 +916,8 @@ fn request_from(world: &mut World, request: EffectRequest, credit: Option<Entity
     request.at_depth(depth).queue(world);
 }
 
-/// Spawns `prefab` at `receiver`'s point, from it.
+/// Spawns `prefab` at `receiver`'s point, from it, on its floor under a
+/// `Floors` table (redo 8.13).
 fn spawn_from(world: &mut World, receiver: Entity, prefab: &str) -> Result<(), &'static str> {
     let at = point_of(world, receiver).unwrap_or(Vec2::ZERO);
     if !world.has_resource::<CommandBuffer>() {
@@ -924,6 +926,7 @@ fn spawn_from(world: &mut World, receiver: Entity, prefab: &str) -> Result<(), &
     match world.prepare_prefab(prefab, at) {
         Ok(prepared) => {
             let prepared = admit(world, prefab, Some(receiver), prepared)?;
+            let prepared = on_floor_of(world, receiver, prepared);
             world
                 .resource_mut::<CommandBuffer>()
                 .spawn_prefab_from(receiver, prepared);

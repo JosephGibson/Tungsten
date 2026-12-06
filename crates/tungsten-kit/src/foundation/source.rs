@@ -2,7 +2,9 @@
 
 use serde::{Deserialize, Serialize};
 use tungsten_core::save::{RefCodec, RefReader, RefWriter, SaveOptions};
-use tungsten_core::{Entity, Inspectable, Plugin, Schedule, World};
+use tungsten_core::{
+    Entity, Floor, Floors, Inspectable, Plugin, PreparedPrefab, Schedule, World, floor_of,
+};
 
 use crate::foundation::inspect::register_rows;
 use crate::foundation::phases::ensure_phases;
@@ -120,6 +122,25 @@ fn derive_source(world: &World, source: Entity) -> Option<Source> {
             .copied()
             .unwrap_or(Source(source)),
     )
+}
+
+/// `prepared`, a kit spawn, on `entity`'s floor under a [`Floors`] table
+/// (redo 8.13): the floor of the source it spawns from, or of the entity
+/// whose point it spawns at. It takes that [`Floor`], 0 included, in its
+/// spawn's archetype move, as [`set_floor`](tungsten_core::set_floor)
+/// would give it, and the floors pass puts a body's layers on that floor
+/// before the next step's pairs. Without a table it comes back as it was,
+/// nothing read.
+pub(crate) fn on_floor_of(
+    world: &World,
+    entity: Entity,
+    prepared: PreparedPrefab,
+) -> PreparedPrefab {
+    if world.has_resource::<Floors>() {
+        prepared.with((Floor(floor_of(world, entity)),))
+    } else {
+        prepared
+    }
 }
 
 impl Inspectable for Source {

@@ -16,6 +16,7 @@ use crate::foundation::describe::{
 };
 use crate::foundation::inspect::register_rows;
 use crate::foundation::phases::{Phase, ensure_phases};
+use crate::foundation::source::on_floor_of;
 use crate::foundation::trace::{TraceKind, trace};
 use crate::foundation::vec2;
 use crate::transform::hierarchy::{adopt_at_flush, queued_child};
@@ -37,8 +38,9 @@ const RIGID_BODY: &str = "rigid_body";
 /// command flush, then removes the component there. Each child is spawned
 /// from its parent ([`CommandBuffer::spawn_prefab_from`]), so it takes what
 /// the World's spawn inheritance gives, a state's `SceneEntity` and the
-/// kit's [`Source`](crate::Source), and leaves with the parent's state; it
-/// hangs from the parent ([`Parent`](crate::Parent),
+/// kit's [`Source`](crate::Source), and its parent's floor under a
+/// [`Floors`](tungsten_core::Floors) table (redo 8.13), and leaves with the
+/// parent's state; it hangs from the parent ([`Parent`](crate::Parent),
 /// [`LocalOffset`](crate::LocalOffset)) and is listed in its
 /// [`Children`](crate::Children) at the flush, in this order, so it
 /// follows the parent from the next propagation on and goes with
@@ -306,11 +308,15 @@ impl Spawn {
                 };
                 match prepared {
                     Ok(prepared) => {
-                        world.resource_mut::<CommandBuffer>().spawn_prefab_from(
+                        let prepared = on_floor_of(
+                            world,
                             parent,
                             // Children come back from their parent's fresh spawn.
                             prepared.unsaved().with(queued_child(parent, offset, index)),
                         );
+                        world
+                            .resource_mut::<CommandBuffer>()
+                            .spawn_prefab_from(parent, prepared);
                         trace(world, parent, || TraceKind::Spawn {
                             prefab,
                             by: SPAWN_CHILDREN,
