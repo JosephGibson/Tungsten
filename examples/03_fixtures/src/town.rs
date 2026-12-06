@@ -31,6 +31,14 @@
 //! check runs as a manifest's would. `tests/integration/town.rs` walks it at
 //! smaller sizes.
 //!
+//! `town_iso` (redo 8.13's §2.15) runs the same town through the isometric
+//! view, with no floors: [`setup_iso_with`] inserts `Orientation::Isometric`
+//! before [`setup_with`], whose ground is then a room of `iso` floor tiles
+//! under the area, a space's floor on the cells its rect reaches, in place
+//! of the stretched squares. The view's points, the arrows' pan and the
+//! label's corner go through the view, so positions, the probe and the
+//! counts stay on the ground as `town`'s do.
+//!
 //! Script hooks: the sim's probes and actions (`sim_time`, `sim_speed`,
 //! `sim_value`), and the scene's probe [`TOWN`], which a demo drives; its
 //! times are functional only (`D-226`).
@@ -41,14 +49,14 @@ use std::time::Instant;
 
 use glam::Vec2;
 use serde_json::{Value, json};
-use tungsten::core::assets::room::{Room, RoomRegistry};
+use tungsten::core::assets::room::{Room, RoomRegistry, Tileset};
 use tungsten::core::physics::RigidBody;
 use tungsten::core::save::enter_area;
 use tungsten::core::text::TextOutline;
 use tungsten::core::{
     ActionMap, Binding, CameraController, CameraRig, CameraState, CommandBuffer, Config,
-    InputState, KeyCode, Pcg32, PrefabData, PrefabRegistry, Sprite, Stage, StagedLoad, Time,
-    Transform, World, WorldLabel, WorldLabels, splitmix64, system,
+    InputState, KeyCode, Orientation, Pcg32, PrefabData, PrefabRegistry, Sprite, Stage, StagedLoad,
+    Time, Transform, World, WorldLabel, WorldLabels, splitmix64, system,
 };
 use tungsten::kit::sim::{
     Member, Population, SimClock, SimPlugins, SimState, Space, SpaceShape, TIERS, Tier, skip,
@@ -203,6 +211,17 @@ const LABEL_OUTLINE: [u8; 4] = [12, 12, 16, 255];
 /// Half the side of the seams' white square, in px.
 const WHITE_HALF: f32 = 16.0;
 
+/// `town_iso`'s ground: its room's and tileset's ID, its cells' side in px,
+/// which the `iso` family's 64 × 32 floors fill, the tiles of the open
+/// ground and of a space's floor, and their layers' tints: the stone dimmed
+/// toward `town`'s dark ground, a floor lighter and bluer, as its are.
+const ISO_GROUND: &str = "town_iso_ground";
+const ISO_CELL: u32 = 32;
+const ISO_GROUND_TILE: &str = "iso_floor_0";
+const ISO_SPACE_TILE: &str = "iso_floor_1";
+const ISO_GROUND_TINT: [u8; 4] = [72, 78, 92, 255];
+const ISO_SPACE_TINT: [u8; 4] = [128, 136, 176, 255];
+
 /// What the town holds: §2.12's knobs, fixed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TownSize {
@@ -335,6 +354,10 @@ pub struct Townsfolk {
 #[derive(Debug, Default, Clone, Copy)]
 struct RoomPart;
 
+/// The instance of `town_iso`'s ground room.
+#[derive(Debug, Default, Clone, Copy)]
+struct IsoGround;
+
 /// Runs the `town` scene: the root config and both manifests, the kit and
 /// the sim ([`configure`]), the town at [`TownSize::DEFAULT`] at startup
 /// ([`setup`]).
@@ -343,15 +366,31 @@ struct RoomPart;
 ///
 /// When the config does not load or the App fails, as [`App::run`] says.
 pub fn run() -> anyhow::Result<()> {
+    run_scene("Fixtures — town (redo 8.9's §2.13)", setup)
+}
+
+/// Runs the `town_iso` scene (redo 8.13's §2.15): [`run`]'s town through
+/// the isometric view ([`setup_iso`]).
+///
+/// # Errors
+///
+/// As [`run`].
+pub fn run_iso() -> anyhow::Result<()> {
+    run_scene("Fixtures — town_iso (redo 8.13's §2.15)", setup_iso)
+}
+
+/// The App titled `title` on both manifests, [`configure`]d, with `setup`
+/// at startup.
+fn run_scene(title: &str, setup: fn(&mut World)) -> anyhow::Result<()> {
     let mut config = Config::load("tungsten.json")?;
-    config.window.title = "Fixtures — town (redo 8.9's §2.13)".to_string();
+    config.window.title = title.to_string();
     let mut app = App::new(config)?;
     app.set_manifest_roots(vec![
         PathBuf::from(ROOT_MANIFEST),
         PathBuf::from(LOCAL_MANIFEST),
     ]);
     configure(&mut app);
-    app.on_startup(|world, _renderer| setup(world));
+    app.on_startup(move |world, _renderer| setup(world));
     app.run()
 }
 
@@ -388,10 +427,33 @@ pub fn setup(world: &mut World) {
     setup_with(world, TownSize::DEFAULT);
 }
 
+/// The `town_iso` scene at [`TownSize::DEFAULT`], once the manifests have
+/// loaded.
+///
+/// # Panics
+///
+/// As [`setup_iso_with`].
+pub fn setup_iso(world: &mut World) {
+    setup_iso_with(world, TownSize::DEFAULT);
+}
+
+/// The `town_iso` scene at `size` (redo 8.13's §2.15):
+/// `Orientation::Isometric` inserted, then [`setup_with`]'s town.
+///
+/// # Panics
+///
+/// As [`setup_with`], and when its ground's room does not compile or spawn.
+pub fn setup_iso_with(world: &mut World, size: TownSize) {
+    world.insert_resource(Orientation::Isometric);
+    setup_with(world, size);
+}
+
 /// The scene at `size`, once the manifests have loaded: the keys, the
 /// prefabs and the rooms, the data through its staged load; the ground,
 /// the spaces with their floors, the objects and the characters, at the
-/// seeded points; the rows; and the view at the area's centre.
+/// seeded points; the rows; and the view at the area's centre. Under the
+/// isometric view the ground and the floors are [`spawn_iso_ground`]'s
+/// room, and the view's point goes through `to_view`.
 ///
 /// # Panics
 ///
@@ -402,17 +464,23 @@ pub fn setup_with(world: &mut World, size: TownSize) {
     insert_prefabs(world, size);
     insert_rooms(world);
     load_data(world, size).unwrap_or_else(|e| panic!("the town's data: {e}"));
+    let orientation = Orientation::of(world);
     let area = size.area();
-    let ground = spawn(world, GROUND, Vec2::ZERO);
-    scale_to(world, ground, area);
+    if !orientation.is_isometric() {
+        let ground = spawn(world, GROUND, Vec2::ZERO);
+        scale_to(world, ground, area);
+    }
     let mut rng = Pcg32::seeded(splitmix64(size.seed ^ TOWN_SALT));
-    spawn_spaces(world, size, &mut rng);
+    let spaces = spawn_spaces(world, size, &mut rng);
+    if orientation.is_isometric() {
+        spawn_iso_ground(world, area, &spaces);
+    }
     spawn_objects(world, size, &mut rng);
     spawn_characters(world, size, &mut rng);
     world.insert_resource(table(size));
     let view = area * 0.5;
     if let Some(controller) = world.get_resource_mut::<CameraController>() {
-        let mut rig = CameraRig::scripted(view);
+        let mut rig = CameraRig::scripted(orientation.to_view(view));
         rig.view_height = Some(VIEW_HEIGHT);
         controller.rig = rig;
     }
@@ -486,7 +554,10 @@ fn add_bindings(world: &mut World) {
 }
 
 /// [`TURN`]: the held moves pan the view, [`JUMP`] jumps it, [`NIGHT`]
-/// skips the night and [`VISIT`] loads or unloads the village.
+/// skips the night and [`VISIT`] loads or unloads the village. The view's
+/// point is a ground point; under the isometric view the pan is the
+/// screen's, through `to_ground`, and the rig's point goes through
+/// `to_view`.
 fn turn(world: &mut World) {
     let Some((pan, jump, night, visit)) = world
         .get_resource::<InputState>()
@@ -507,11 +578,12 @@ fn turn(world: &mut World) {
         return;
     };
     let dt = world.get_resource::<Time>().map_or(0.0, Time::delta);
+    let orientation = Orientation::of(world);
     let Some(scene) = world.get_resource_mut::<TownScene>() else {
         return;
     };
     let area = scene.size.area();
-    let mut view = scene.view + pan.normalize_or_zero() * PAN * dt;
+    let mut view = scene.view + orientation.to_ground(pan.normalize_or_zero() * PAN * dt);
     if jump {
         view = SPOTS[scene.jumps as usize % SPOTS.len()] * area;
         scene.jumps += 1;
@@ -520,7 +592,7 @@ fn turn(world: &mut World) {
     if view != scene.view {
         scene.view = view;
         if let Some(controller) = world.get_resource_mut::<CameraController>() {
-            controller.rig.set_point(view);
+            controller.rig.set_point(orientation.to_view(view));
         }
     }
     if night {
@@ -765,7 +837,8 @@ fn probe(world: &World) -> Value {
 }
 
 /// [`PRESENT`]: the label's lines at the view's top-left, each a line below
-/// the last.
+/// the last; under the isometric view its anchor is the ground point drawn
+/// there, through `to_ground`.
 fn present(world: &mut World) {
     let Some(scene) = world.get_resource::<TownScene>().copied() else {
         return;
@@ -773,14 +846,15 @@ fn present(world: &mut World) {
     if !world.has_resource::<WorldLabels>() {
         return;
     }
+    let orientation = Orientation::of(world);
     let Some(corner) = world
         .get_resource::<CameraState>()
         .zip(world.get_resource::<WindowSize>())
         .map(|(camera, size)| {
-            camera
+            let (min, _) = camera
                 .unshaken()
-                .visible_world_aabb(size.width as f32, size.height as f32)
-                .0
+                .visible_world_aabb(size.width as f32, size.height as f32);
+            orientation.to_ground(min)
         })
     else {
         return;
@@ -1207,11 +1281,15 @@ fn stage(world: &World, folder: &Path, size: TownSize) -> anyhow::Result<StagedL
 }
 
 /// The spaces: a grid of the area's shape, a rect a cell at a seeded place
-/// inside it, [`SPACE_SIDE`] of its sides, each drawn by a floor.
-fn spawn_spaces(world: &mut World, size: TownSize, rng: &mut Pcg32) {
+/// inside it, [`SPACE_SIDE`] of its sides, each drawn by a floor under the
+/// orthogonal view; under the isometric view their rects, `[x, y, w, h]`,
+/// for its ground to draw, and none otherwise.
+fn spawn_spaces(world: &mut World, size: TownSize, rng: &mut Pcg32) -> Vec<[f32; 4]> {
     if size.spaces == 0 {
-        return;
+        return Vec::new();
     }
+    let drawn = !Orientation::of(world).is_isometric();
+    let mut rects = Vec::new();
     let area = size.area();
     let cols = ((size.spaces as f32 * area.x / area.y).sqrt().round() as usize).max(1);
     let rows = size.spaces.div_ceil(cols);
@@ -1223,13 +1301,62 @@ fn spawn_spaces(world: &mut World, size: TownSize, rng: &mut Pcg32) {
                 rng.next_range(0.0, cell.x - side.x),
                 rng.next_range(0.0, cell.y - side.y),
             );
-        world.spawn_with((
-            Space::new(SpaceShape::Rect([corner.x, corner.y, side.x, side.y])),
-            Tags::new([INDOOR]),
-        ));
-        let floor = spawn(world, FLOOR, corner);
-        scale_to(world, floor, side);
+        let rect = [corner.x, corner.y, side.x, side.y];
+        world.spawn_with((Space::new(SpaceShape::Rect(rect)), Tags::new([INDOOR])));
+        if drawn {
+            let floor = spawn(world, FLOOR, corner);
+            scale_to(world, floor, side);
+        } else {
+            rects.push(rect);
+        }
     }
+    rects
+}
+
+/// `town_iso`'s ground (redo 8.13's §2.15): a room of [`ISO_CELL`] px cells
+/// drawn isometric under `area`, [`ISO_GROUND_TILE`] on each cell of its
+/// `ground` layer and [`ISO_SPACE_TILE`] on the cells each of `spaces`
+/// reaches in its `floors` layer, compiled, registered and spawned at the
+/// origin.
+fn spawn_iso_ground(world: &mut World, area: Vec2, spaces: &[[f32; 4]]) {
+    let side = ISO_CELL as f32;
+    let cells = |at: f32| (at / side).ceil().max(1.0) as u32;
+    let (cols, rows) = (cells(area.x), cells(area.y));
+    let mut shapes = vec![json!({
+        "id": "ground", "rect": [0, 0, cols, rows], "tile": ISO_GROUND_TILE, "layers": ["ground"],
+    })];
+    for (i, &[x, y, w, h]) in spaces.iter().enumerate() {
+        let (left, top) = ((x / side) as u32, (y / side) as u32);
+        let (right, bottom) = (cells(x + w).min(cols), cells(y + h).min(rows));
+        shapes.push(json!({
+            "id": format!("space_{i}"),
+            "rect": [left, top, right.max(left + 1) - left, bottom.max(top + 1) - top],
+            "tile": ISO_SPACE_TILE, "layers": ["floors"],
+        }));
+    }
+    let room = json!({
+        "version": 1, "cell": [ISO_CELL, ISO_CELL], "size": [cols, rows],
+        "orientation": "isometric", "tileset": ISO_GROUND,
+        "layers": [
+            { "name": "ground", "tint": ISO_GROUND_TINT },
+            { "name": "floors", "tint": ISO_SPACE_TINT },
+        ],
+        "shapes": shapes,
+    });
+    let room =
+        Room::from_json(&room.to_string()).unwrap_or_else(|e| panic!("`town_iso`'s ground: {e}"));
+    let tiles = [ISO_GROUND_TILE, ISO_SPACE_TILE].map(|sprite| json!({ "sprite": sprite }));
+    let tileset = Tileset::from_json(&json!({ "version": 1, "tiles": tiles }).to_string())
+        .unwrap_or_else(|e| panic!("`town_iso`'s tileset: {e}"));
+    world
+        .resource_mut::<RoomRegistry>()
+        .insert_tileset(ISO_GROUND, tileset);
+    world
+        .insert_room(ISO_GROUND, room)
+        .unwrap_or_else(|e| panic!("`town_iso`'s ground compiles: {e}"));
+    world
+        .spawn_room(ISO_GROUND, Vec2::ZERO, &(IsoGround,))
+        .unwrap_or_else(|e| panic!("`town_iso`'s ground spawns: {e}"));
 }
 
 /// The objects at seeded points, the kinds in turn, saved in the town.

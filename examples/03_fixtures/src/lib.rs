@@ -96,6 +96,9 @@
 //!   spaces and 100,000 rows, the near ones on bodies; the arrows pan,
 //!   J jumps, N skips the night, V loads and unloads a village of 500
 //!   rows; no variables of its own. On the kit and the sim's set.
+//! - `town_iso` ([`town::run_iso`]): redo 8.13's §2.15: `town` drawn
+//!   through the isometric view, with no floors, on a ground of `iso` floor
+//!   tiles; the same keys and no variables of its own.
 //! - `sanctum` ([`sanctum`]): redo 8.7's first plan's sketch of skills,
 //!   supports and passives: the magus on the design's §9.1 build, its
 //!   Cinder Volley linked to three supports and a melee strike to a
@@ -149,7 +152,7 @@ pub mod ui;
 pub mod watch;
 
 /// The scenes `TUNGSTEN_FIXTURE` accepts.
-const SCENES: &str = "post, transition, ui, lighting, seams, story, items, sim_night, harbour, watch, ledges, square, squads, range, cores, herd, market, colony, town, sanctum, barrow, crypt";
+const SCENES: &str = "post, transition, ui, lighting, seams, story, items, sim_night, harbour, watch, ledges, square, squads, range, cores, herd, market, colony, town, town_iso, sanctum, barrow, crypt";
 
 /// Runs the scene `TUNGSTEN_FIXTURE` names, `ui` when it is unset; any other
 /// value fails with the list of scenes.
@@ -175,6 +178,7 @@ pub fn run() -> anyhow::Result<()> {
         "market" => market::run(),
         "colony" => colony::run(),
         "town" => town::run(),
+        "town_iso" => town::run_iso(),
         "sanctum" => sanctum::run(),
         "barrow" => barrow::run(),
         "crypt" => crypt::run(),

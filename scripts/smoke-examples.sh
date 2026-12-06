@@ -440,6 +440,15 @@ row "town" "$log_dir/${fixtures_pkg}-town.log" "$fixtures_pkg" \
   TUNGSTEN_FIXTURE=town TUNGSTEN_SMOKE_FRAMES=30
 end_section "Town passed" "Town failures" 1
 
+# Redo 8.13's §2.15: the `town_iso` scene, `town` drawn through the
+# isometric view with no floors. Its 30 frames load the composed
+# manifests, spawn the town on a ground room of `iso` floor tiles, and
+# bring the characters on the view's ground rect their bodies.
+begin_section "Redo 8.13 town_iso row (pkg: $fixtures_pkg, scene=town_iso)"
+row "town_iso" "$log_dir/${fixtures_pkg}-town_iso.log" "$fixtures_pkg" \
+  TUNGSTEN_FIXTURE=town_iso TUNGSTEN_SMOKE_FRAMES=30
+end_section "Town iso passed" "Town iso failures" 1
+
 # Redo 8.7's first plan: the `sanctum` scene, skills, supports and passives
 # on the kit and the build's set. Its 30 frames load the composed
 # manifests, stage the scene's inline data through every kind's load
