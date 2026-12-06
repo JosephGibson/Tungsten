@@ -124,6 +124,9 @@ pub struct SpriteAsset {
     /// Named points, `[x, y]` in source pixels (redo 7.10p), from the
     /// manifest's `points`.
     pub points: BTreeMap<String, [f32; 2]>,
+    /// Named boxes, `[x, y, width, height]` in source pixels (redo 8.3),
+    /// from the manifest's `boxes`.
+    pub boxes: BTreeMap<String, [f32; 4]>,
     /// What its alpha channel holds (redo 7.15): [`SpriteAlpha::Blend`]
     /// until a load or a reload measures its pixels.
     pub alpha: SpriteAlpha,
@@ -366,6 +369,7 @@ impl AssetRegistry {
             rect: None,
             anchor: None,
             points: BTreeMap::new(),
+            boxes: BTreeMap::new(),
             alpha: SpriteAlpha::Blend,
             drawn: [0, 0, width, height],
         });
@@ -376,6 +380,13 @@ impl AssetRegistry {
     #[must_use]
     pub fn get_sprite(&self, id: &str) -> Option<&SpriteAsset> {
         self.sprite(self.sprite_id(id)?)
+    }
+
+    /// Sprite `id`'s named box `name` (redo 8.3), `[x, y, width, height]`
+    /// in source pixels; `None` for a sprite not registered or without it.
+    #[must_use]
+    pub fn sprite_box(&self, id: &str, name: &str) -> Option<[f32; 4]> {
+        self.get_sprite(id)?.boxes.get(name).copied()
     }
 
     fn get_sprite_mut(&mut self, id: &str) -> Option<&mut SpriteAsset> {
@@ -466,6 +477,15 @@ impl AssetRegistry {
         }
     }
 
+    /// Sets a registered sprite's named boxes (redo 8.3), as the loader
+    /// carries them from the manifest; an unregistered ID does nothing.
+    pub fn set_sprite_boxes(&mut self, id: &str, boxes: BTreeMap<String, [f32; 4]>) {
+        if let Some(asset) = self.get_sprite_mut(id) {
+            asset.boxes = boxes;
+            self.sprite_epoch += 1;
+        }
+    }
+
     /// Sets what a registered sprite's alpha channel holds (redo 7.15), as
     /// the loader measures it from the decoded pixels, at a load and at
     /// every reload; a game that registers a sprite from pixels of its own
@@ -497,7 +517,8 @@ impl AssetRegistry {
     /// [`Self::register_sprite`], [`Self::update_sprite_entry`],
     /// [`Self::update_sprite_lit_atlas`], [`Self::set_sprite_nine_slice`],
     /// [`Self::set_sprite_frame`], [`Self::set_sprite_points`],
-    /// [`Self::set_sprite_alpha`] and [`Self::set_sprite_drawn`], never on
+    /// [`Self::set_sprite_boxes`], [`Self::set_sprite_alpha`] and
+    /// [`Self::set_sprite_drawn`], never on
     /// interning. A retained UI paint list repaints when it moved,
     /// since a repack may have moved a UV.
     #[must_use]

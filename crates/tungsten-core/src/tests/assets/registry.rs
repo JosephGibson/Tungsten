@@ -382,6 +382,36 @@ fn the_sprite_epoch_rises_on_every_change_and_never_on_interning() {
 }
 
 #[test]
+fn sprite_box_reads_a_registered_sprites_named_box() {
+    let mut reg = AssetRegistry::new();
+    register(&mut reg, "hero", FilterMode::Nearest, 32, 48, "hero.png");
+    assert_eq!(reg.sprite_box("hero", "body"), None, "no boxes yet");
+    let epoch = reg.sprite_epoch();
+    reg.set_sprite_boxes(
+        "hero",
+        [("body".to_string(), [8.0, 16.0, 16.0, 32.0])].into(),
+    );
+    assert!(reg.sprite_epoch() > epoch);
+    assert_eq!(
+        reg.sprite_box("hero", "body"),
+        Some([8.0, 16.0, 16.0, 32.0])
+    );
+    assert_eq!(reg.sprite_box("hero", "hurt"), None, "another name");
+    assert_eq!(
+        reg.sprite_box("ghost", "body"),
+        None,
+        "an unregistered sprite"
+    );
+    // An interned name not yet registered reads none, and setting its boxes
+    // does nothing.
+    reg.intern_sprite("later");
+    let epoch = reg.sprite_epoch();
+    reg.set_sprite_boxes("later", [("body".to_string(), [0.0, 0.0, 1.0, 1.0])].into());
+    assert_eq!(reg.sprite_epoch(), epoch);
+    assert_eq!(reg.sprite_box("later", "body"), None);
+}
+
+#[test]
 fn a_sheets_path_maps_to_every_frame() {
     let mut reg = AssetRegistry::new();
     for n in 0..3 {

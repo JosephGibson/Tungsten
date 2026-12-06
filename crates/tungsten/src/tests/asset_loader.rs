@@ -14,7 +14,7 @@ use tungsten_core::ecs::{Entity, World};
 use tungsten_core::ui::{Theme, UiScreenRegistry, UiThemeRegistry, UiTree, screen_build};
 use tungsten_core::{AssetRegistry, TextureHandle};
 
-use super::reload::{apply_nine_slice, apply_points};
+use super::reload::{apply_boxes, apply_nine_slice, apply_points};
 use super::*;
 use tungsten_render::sprite::TextureHandles;
 
@@ -2457,6 +2457,79 @@ fn points_reach_the_registry_on_every_path() {
     assert!(registry.sprite_epoch() > epoch);
     assert!(!apply_points(&mut registry, "walk_1", &moved), "unchanged");
     assert!(!apply_points(&mut registry, "missing", &moved));
+}
+
+#[test]
+fn boxes_reach_the_registry_on_every_path() {
+    let dir = tempdir();
+    write_walk_frames(&dir, 200);
+    let manifest = dir.join("sheet.json");
+    write(
+        &manifest,
+        r#"{"sheets": {"walk": {"path": "walk.png", "frame": [16, 16],
+            "boxes": {"body": [4, 2, 8, 14], "hurt": [[3, 3, 6, 9], [4, 3, 6, 9]]}}}}"#,
+    );
+    let resolved = ResolvedManifest::load(&manifest).unwrap();
+    // Packed: the decode carries each frame's boxes to its registration.
+    let [nearest, _] = super::atlas::decode_sprites(&resolved).unwrap();
+    let hurts: Vec<Option<[f32; 4]>> = nearest
+        .iter()
+        .map(|decoded| decoded.boxes().get("hurt").copied())
+        .collect();
+    assert_eq!(
+        hurts,
+        [
+            Some([3.0, 3.0, 6.0, 9.0]),
+            Some([4.0, 3.0, 6.0, 9.0]),
+            None,
+            None
+        ],
+        "frame by frame"
+    );
+    // Checked headless: the metadata path registers them, read back.
+    let mut registry = AssetRegistry::new();
+    for (id, sprite) in &resolved.sprites {
+        super::check::register_metadata(
+            &mut registry,
+            id,
+            sprite,
+            (32, 32),
+            TextureHandle(0),
+            false,
+        );
+    }
+    assert_eq!(
+        registry.sprite_box("walk_1", "hurt"),
+        Some([4.0, 3.0, 6.0, 9.0])
+    );
+    assert_eq!(registry.sprite_box("walk_2", "hurt"), None);
+    assert_eq!(
+        registry.sprite_box("walk_3", "body"),
+        Some([4.0, 2.0, 8.0, 14.0])
+    );
+    // A manifest reload that moves a box sets it once, the epoch moving
+    // with it; the reloaded manifest's boxes are what it applies.
+    write(
+        &manifest,
+        r#"{"sheets": {"walk": {"path": "walk.png", "frame": [16, 16],
+            "boxes": {"body": [4, 2, 8, 14], "hurt": [[3, 3, 6, 9], [5, 4, 6, 8]]}}}}"#,
+    );
+    let reloaded = ResolvedManifest::load(&manifest).unwrap();
+    let moved = &reloaded.sprites["walk_1"].boxes;
+    let epoch = registry.sprite_epoch();
+    assert!(apply_boxes(&mut registry, "walk_1", moved));
+    assert_eq!(
+        registry.sprite_box("walk_1", "hurt"),
+        Some([5.0, 4.0, 6.0, 8.0])
+    );
+    assert!(registry.sprite_epoch() > epoch);
+    assert!(!apply_boxes(&mut registry, "walk_1", moved), "unchanged");
+    assert!(!apply_boxes(
+        &mut registry,
+        "walk_0",
+        &reloaded.sprites["walk_0"].boxes
+    ));
+    assert!(!apply_boxes(&mut registry, "missing", moved));
 }
 
 #[test]

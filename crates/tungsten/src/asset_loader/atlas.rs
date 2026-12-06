@@ -68,6 +68,9 @@ pub(super) struct Decoded {
     /// Redo 7.10p: the named points from the manifest entry; empty on a
     /// repack, which keeps the registered ones.
     points: BTreeMap<String, [f32; 2]>,
+    /// Redo 8.3: the named boxes from the manifest entry; empty on a
+    /// repack, as `points`.
+    boxes: BTreeMap<String, [f32; 4]>,
     /// Redo 7.15: what its alpha channel holds, measured where it was cut
     /// from its file, while its pixels are warm; the pack registers it. A
     /// measure inside the pack reads every sprite's pixels cold and
@@ -83,6 +86,12 @@ impl Decoded {
     #[cfg(test)]
     pub(super) fn points(&self) -> &BTreeMap<String, [f32; 2]> {
         &self.points
+    }
+
+    /// Its named boxes, as the packed sprite registers them.
+    #[cfg(test)]
+    pub(super) fn boxes(&self) -> &BTreeMap<String, [f32; 4]> {
+        &self.boxes
     }
 }
 
@@ -228,6 +237,7 @@ pub(super) fn decode_file_sprites(
         rect: sprite.rect,
         anchor: sprite.anchor,
         points: sprite.points.clone(),
+        boxes: sprite.boxes.clone(),
     };
     if let [(id, sprite)] = sprites
         && sprite.rect.is_none()
@@ -559,6 +569,10 @@ fn build_atlas_for_filter(
         // Redo 7.10p: its named points.
         if !src.points.is_empty() {
             registry.set_sprite_points(&src.id, src.points.clone());
+        }
+        // Redo 8.3: its named boxes.
+        if !src.boxes.is_empty() {
+            registry.set_sprite_boxes(&src.id, src.boxes.clone());
         }
         atlas_registry.packed.insert(src.id.clone(), packed.clone());
     }
@@ -973,6 +987,7 @@ pub fn rebuild_atlas_for_filter(
             rect: None,
             anchor: None,
             points: BTreeMap::new(),
+            boxes: BTreeMap::new(),
         });
     }
     drop(files);

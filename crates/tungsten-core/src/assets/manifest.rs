@@ -550,6 +550,20 @@ fn frame_points(points: &BTreeMap<String, SheetPoint>, n: usize) -> BTreeMap<Str
         .collect()
 }
 
+/// A sheet frame `n`'s named boxes, as [`frame_points`] gives its points.
+fn frame_boxes(boxes: &BTreeMap<String, SheetBox>, n: usize) -> BTreeMap<String, [f32; 4]> {
+    boxes
+        .iter()
+        .filter_map(|(name, at)| {
+            let at = match at {
+                SheetBox::Every(at) => *at,
+                SheetBox::Frames(frames) => *frames.get(n)?,
+            };
+            Some((name.clone(), at))
+        })
+        .collect()
+}
+
 /// Whether `name` is `[a-z][a-z0-9_]*`.
 fn valid_layer_name(name: &str) -> bool {
     let mut bytes = name.bytes();
@@ -583,6 +597,11 @@ pub struct SpriteEntry {
     /// where one is drawn. Names are `[a-z][a-z0-9_]*`.
     #[serde(default, deserialize_with = "sprite_points")]
     pub points: BTreeMap<String, [f32; 2]>,
+    /// Named boxes, `{ "<name>": [x, y, width, height] }` in source pixels
+    /// (redo 8.3): a body, a hurtbox. Names are `[a-z][a-z0-9_]*`, `x` and
+    /// `y` finite, the width and height finite and above 0.
+    #[serde(default, deserialize_with = "sprite_boxes")]
+    pub boxes: BTreeMap<String, [f32; 4]>,
 }
 
 /// A sheet's named point: `[x, y]` on every frame, or `[[x, y], …]` one a
@@ -609,6 +628,89 @@ where
         )));
     }
     Ok(points)
+}
+
+/// A sheet's named box (redo 8.3): `[x, y, width, height]` on every frame,
+/// or `[[x, y, width, height], …]` one a frame, a frame past the list
+/// without it.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(untagged)]
+pub enum SheetBox {
+    /// The same box on every frame.
+    Every([f32; 4]),
+    /// One box a frame, from the first.
+    Frames(Vec<[f32; 4]>),
+}
+
+/// Box `value` at `path` (`boxes.<name>`, a frame's `[n]` after it), or
+/// why it is refused: `[x, y, width, height]`, `x` and `y` finite, the
+/// width and height finite and above 0.
+fn parse_box(path: &str, value: serde_json::Value) -> Result<[f32; 4], String> {
+    let rect: [f32; 4] = serde_json::from_value(value)
+        .map_err(|e| format!("{path}: expected `[x, y, width, height]` ({e})"))?;
+    let [x, y, width, height] = rect;
+    if !x.is_finite() || !y.is_finite() {
+        return Err(format!("{path}: `x` and `y` must be finite (got {rect:?})"));
+    }
+    if !(width.is_finite() && width > 0.0 && height.is_finite() && height > 0.0) {
+        return Err(format!(
+            "{path}: the width and height must be finite and above 0 (got {rect:?})"
+        ));
+    }
+    Ok(rect)
+}
+
+/// A `boxes` map, each name `[a-z][a-z0-9_]*` as a point's, each value
+/// read by `parse` with the box's path, so every refusal names it.
+fn parse_boxes<'de, D, T>(
+    deserializer: D,
+    parse: impl Fn(&str, serde_json::Value) -> Result<T, String>,
+) -> Result<BTreeMap<String, T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let raw = BTreeMap::<String, serde_json::Value>::deserialize(deserializer)?;
+    let mut boxes = BTreeMap::new();
+    for (name, value) in raw {
+        if !valid_layer_name(&name) {
+            return Err(serde::de::Error::custom(format!(
+                "boxes: `{name}` is not a box name (`[a-z][a-z0-9_]*`)"
+            )));
+        }
+        let at = parse(&format!("boxes.{name}"), value).map_err(serde::de::Error::custom)?;
+        boxes.insert(name, at);
+    }
+    Ok(boxes)
+}
+
+/// A sprite's `boxes` map, read by [`parse_boxes`].
+fn sprite_boxes<'de, D>(deserializer: D) -> Result<BTreeMap<String, [f32; 4]>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    parse_boxes(deserializer, parse_box)
+}
+
+/// A sheet's `boxes` map, read by [`parse_boxes`]: a list of lists is one
+/// box a frame, each frame's path `boxes.<name>[n]`; anything else is one
+/// box on every frame, so an empty list is refused.
+fn sheet_boxes<'de, D>(deserializer: D) -> Result<BTreeMap<String, SheetBox>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    parse_boxes(deserializer, |path, value| match value {
+        serde_json::Value::Array(frames)
+            if frames.first().is_some_and(serde_json::Value::is_array) =>
+        {
+            frames
+                .into_iter()
+                .enumerate()
+                .map(|(n, frame)| parse_box(&format!("{path}[{n}]"), frame))
+                .collect::<Result<Vec<_>, _>>()
+                .map(SheetBox::Frames)
+        }
+        value => parse_box(path, value).map(SheetBox::Every),
+    })
 }
 
 /// A `sheets` entry (redo 7.9): one PNG cut into `frame`-sized cells, left
@@ -643,6 +745,11 @@ pub struct SheetEntry {
     /// the point.
     #[serde(default, deserialize_with = "sprite_points")]
     pub points: BTreeMap<String, SheetPoint>,
+    /// Named boxes in a frame's pixels (redo 8.3): `[x, y, width, height]`
+    /// on every frame, or `[[x, y, width, height], …]` one a frame, a frame
+    /// past the list without the box.
+    #[serde(default, deserialize_with = "sheet_boxes")]
+    pub boxes: BTreeMap<String, SheetBox>,
 }
 
 /// The cells a sheet of `frame`-sized cells over the PNG at `path` takes
@@ -1069,6 +1176,9 @@ pub struct ResolvedSprite {
     /// Named points in source pixels, a sheet frame's its own (redo
     /// 7.10p).
     pub points: BTreeMap<String, [f32; 2]>,
+    /// Named boxes, `[x, y, width, height]` in source pixels, a sheet
+    /// frame's its own (redo 8.3).
+    pub boxes: BTreeMap<String, [f32; 4]>,
 }
 
 /// A UI theme: the theme file's resolved path.
@@ -1283,6 +1393,7 @@ impl ResolvedManifest {
                     rect: None,
                     anchor: entry.anchor,
                     points: entry.points,
+                    boxes: entry.boxes,
                 },
             );
         }
@@ -1327,6 +1438,7 @@ impl ResolvedManifest {
                         rect: Some(rect),
                         anchor: entry.anchor,
                         points: frame_points(&entry.points, n),
+                        boxes: frame_boxes(&entry.boxes, n),
                     },
                 );
             }

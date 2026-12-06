@@ -178,6 +178,23 @@ pub(crate) fn apply_points(
     }
 }
 
+/// Sets a registered sprite's named boxes when they differ from the
+/// registered ones (redo 8.3), as [`apply_points`] sets its points.
+/// Returns whether they changed; an unregistered ID changes nothing.
+pub(crate) fn apply_boxes(
+    registry: &mut AssetRegistry,
+    id: &str,
+    boxes: &std::collections::BTreeMap<String, [f32; 4]>,
+) -> bool {
+    match registry.get_sprite(id) {
+        Some(asset) if asset.boxes != *boxes => {
+            registry.set_sprite_boxes(id, boxes.clone());
+            true
+        }
+        _ => false,
+    }
+}
+
 /// Sets a registered sprite's nine-slice insets when they differ from the
 /// registered ones, so an unchanged manifest moves no sprite epoch. Returns
 /// whether they changed.
@@ -820,12 +837,18 @@ pub fn reload_manifest(
             }
             // Redo 7.9: so do sheet frames and anchors; a frame that moved
             // or changed size repacks its filter class. Redo 7.10p: and the
-            // named points.
+            // named points; redo 8.3, the named boxes.
             for (id, entry) in &new_manifest.sprites {
                 if apply_points(registry, id, &entry.points) {
                     log::info!(
                         "Manifest reload: sprite '{id}' points are now {:?}",
                         entry.points
+                    );
+                }
+                if apply_boxes(registry, id, &entry.boxes) {
+                    log::info!(
+                        "Manifest reload: sprite '{id}' boxes are now {:?}",
+                        entry.boxes
                     );
                 }
                 let Some(asset) = registry.get_sprite(id) else {

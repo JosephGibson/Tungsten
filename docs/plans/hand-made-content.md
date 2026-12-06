@@ -1,6 +1,6 @@
-# Hand-made content (8.3, `hand-made-content`) — draft
+# Hand-made content (8.3, `hand-made-content`) — in progress
 
-- **status:** draft
+- **status:** in progress
 - **goal:** Land 8.3 from the [roadmap redo](roadmap-redo.md)'s 8.3 row, §5.12's authoring line, §8's Assets row and §10's Q16, with the seam register's S-8, S-22, S-61 and S-69 and the paper designs' P8-15: art drawn by hand enters a game as it is. The plan covers:
   - **Aseprite files as assets:** an `aseprite` manifest section that loads `.aseprite` and `.ase` files with no export step. Frames come from the visible layers, clips from the tags, and anchors, points and boxes from the slices.
   - **Boxes on sprites:** named rectangles on sprites, sheets and Aseprite frames, beside the named points `D-242` added.
@@ -727,5 +727,6 @@ Round 2 not run. Round 1 changed done-when checks in Steps 3, 4, 6, 8, 9 and 12 
 
 | Step | Date | Verdict | Key numbers | Paths |
 | --- | --- | --- | --- | --- |
+| 1 | 2026-12-06 | done | `df -h` 204G free. `assets::manifest assets::registry` exit 0, 106 passed (new: `sprite_boxes_parse_and_resolve`, `sprite_box_reads_a_registered_sprites_named_box`); `asset_loader` exit 0, 118 passed (new: `boxes_reach_the_registry_on_every_path`: decode, metadata, a reloaded manifest's box applied once). Every refusal names its path, the manifest and serde's place: "boxes.hurt[1]: the width and height must be finite and above 0 (got [0.0, 0.0, 4.0, inf]) at line 1 column 109". fmt 0; `just lint` 0; `just api` `api/tungsten-core.txt` +31 −0, api-check 0. Beyond the step's checks: 02's `guards_` exit 0, 41 passed. `/code-review medium`: 5 nits, 2 fixed (a box of the wrong shape, or an empty per-frame list, failed with serde's untagged-enum message and no path: `parse_box` now names `boxes.<name>` or `boxes.<name>[n]`, three cases added), 3 stand (a per-frame list longer than the frames is accepted, as `points`' form is, §2.2; a box past the image is allowed, a hitbox may reach past the art, and Step 5 checks presence; the message names the box's path, not the entry's ID, which serde's line and column locate, as points' errors do). | `crates/tungsten-core/src/assets/{manifest,registry}.rs`, `src/tests/assets/{manifest,registry}.rs`, `crates/tungsten/src/asset_loader/{atlas,check,reload}.rs`, `src/tests/asset_loader.rs`, `docs/assets.md`, `api/tungsten-core.txt` |
 
 ## Follow-ups

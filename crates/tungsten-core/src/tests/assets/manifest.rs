@@ -85,6 +85,7 @@ fn merge_success() {
             rect: None,
             anchor: None,
             points: BTreeMap::default(),
+            boxes: BTreeMap::default(),
         },
     );
 
@@ -100,6 +101,7 @@ fn merge_success() {
             rect: None,
             anchor: None,
             points: BTreeMap::default(),
+            boxes: BTreeMap::default(),
         },
     );
 
@@ -122,6 +124,7 @@ fn merge_duplicate_sprite_is_error() {
             rect: None,
             anchor: None,
             points: BTreeMap::default(),
+            boxes: BTreeMap::default(),
         },
     );
 
@@ -137,6 +140,7 @@ fn merge_duplicate_sprite_is_error() {
             rect: None,
             anchor: None,
             points: BTreeMap::default(),
+            boxes: BTreeMap::default(),
         },
     );
 
@@ -1688,6 +1692,106 @@ fn sprite_points_parse_and_resolve() {
             ),
             "{bad}"
         );
+    }
+}
+
+#[test]
+fn sprite_boxes_parse_and_resolve() {
+    let tmp = tempdir();
+    write_png_header(&tmp, "keg.png", 48, 16);
+    write_png_header(&tmp, "lamp.png", 16, 16);
+    let path = write_manifest(
+        &tmp,
+        r#"{
+            "sprites": {"lamp": {"path": "lamp.png", "boxes": {"body": [4, 2, 8, 12.5]}}},
+            "sheets": {"keg": {"path": "keg.png", "frame": [16, 16],
+                "boxes": {"body": [2, 4, 12, 12], "hurt": [[0, 0, 4, 4], [1, -1, 5, 5]]}}}
+        }"#,
+    );
+    let m = ResolvedManifest::load(&path).unwrap();
+    let boxes = |id: &str| -> Vec<(String, [f32; 4])> {
+        m.sprites[id]
+            .boxes
+            .iter()
+            .map(|(name, at)| (name.clone(), *at))
+            .collect()
+    };
+    assert_eq!(boxes("lamp"), [("body".to_string(), [4.0, 2.0, 8.0, 12.5])]);
+    // One box on every frame; a list one a frame, a frame past it without.
+    assert_eq!(
+        boxes("keg_0"),
+        [
+            ("body".into(), [2.0, 4.0, 12.0, 12.0]),
+            ("hurt".into(), [0.0, 0.0, 4.0, 4.0])
+        ]
+    );
+    assert_eq!(
+        boxes("keg_1"),
+        [
+            ("body".into(), [2.0, 4.0, 12.0, 12.0]),
+            ("hurt".into(), [1.0, -1.0, 5.0, 5.0])
+        ]
+    );
+    assert_eq!(
+        boxes("keg_2"),
+        [("body".to_string(), [2.0, 4.0, 12.0, 12.0])]
+    );
+    // A manifest without boxes resolves none.
+    let bare = write_manifest(&tmp, r#"{"sprites": {"lamp": {"path": "lamp.png"}}}"#);
+    assert!(
+        ResolvedManifest::load(&bare).unwrap().sprites["lamp"]
+            .boxes
+            .is_empty()
+    );
+
+    // Each refusal names the field's path; 1e39 is past f32, so infinite.
+    for (bad, path) in [
+        (
+            r#"{"sprites": {"lamp": {"path": "lamp.png", "boxes": {"Body": [0, 0, 4, 4]}}}}"#,
+            "boxes: `Body`",
+        ),
+        (
+            r#"{"sheets": {"keg": {"path": "keg.png", "frame": [16, 16], "boxes": {"9hurt": [0, 0, 4, 4]}}}}"#,
+            "boxes: `9hurt`",
+        ),
+        (
+            r#"{"sprites": {"lamp": {"path": "lamp.png", "boxes": {"body": [0, 0, 0, 4]}}}}"#,
+            "boxes.body:",
+        ),
+        (
+            r#"{"sprites": {"lamp": {"path": "lamp.png", "boxes": {"body": [0, 0, 4, -1]}}}}"#,
+            "boxes.body:",
+        ),
+        (
+            r#"{"sprites": {"lamp": {"path": "lamp.png", "boxes": {"body": [1e39, 0, 4, 4]}}}}"#,
+            "boxes.body:",
+        ),
+        (
+            r#"{"sheets": {"keg": {"path": "keg.png", "frame": [16, 16], "boxes": {"hurt": [[0, 0, 4, 4], [0, 0, 4, 1e39]]}}}}"#,
+            "boxes.hurt[1]:",
+        ),
+        (
+            r#"{"sheets": {"keg": {"path": "keg.png", "frame": [16, 16], "boxes": {"hurt": [0, 0, 0, 4]}}}}"#,
+            "boxes.hurt:",
+        ),
+        // A box of the wrong shape, and an empty list, name theirs too.
+        (
+            r#"{"sprites": {"lamp": {"path": "lamp.png", "boxes": {"body": [0, 0, 4]}}}}"#,
+            "boxes.body:",
+        ),
+        (
+            r#"{"sheets": {"keg": {"path": "keg.png", "frame": [16, 16], "boxes": {"hurt": [[0, 0, 4, 4], [1, 2]]}}}}"#,
+            "boxes.hurt[1]:",
+        ),
+        (
+            r#"{"sheets": {"keg": {"path": "keg.png", "frame": [16, 16], "boxes": {"hurt": []}}}}"#,
+            "boxes.hurt:",
+        ),
+    ] {
+        let manifest = write_manifest(&tmp, bad);
+        let err = ResolvedManifest::load(&manifest).unwrap_err();
+        assert!(matches!(err, ManifestError::Parse { .. }), "{bad}: {err}");
+        assert!(err.to_string().contains(path), "{bad}: {err}");
     }
 }
 
