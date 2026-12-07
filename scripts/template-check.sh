@@ -6,9 +6,10 @@
 # this checkout's engine, and `tungsten package` archives it; the archive's
 # binary smoke-runs too. Then two entries that leave their manifest's folder
 # must fail, a room must be made, applied to, queried, mapped, described,
-# checked, undone and redone through `tungsten level` (redo 7.12), and two
-# seeded room errors and seven seeded errors must fail as they should
-# (RC-A7).
+# checked, undone and redone through `tungsten level` (redo 7.12), a drawn
+# sheet and an Aseprite file must enter it through `tungsten asset add` and
+# draw through `tungsten render` (redo 8.3), and two seeded room errors and
+# seven seeded errors must fail as they should (RC-A7).
 #
 # The copy builds into this checkout's target folder with the workspace's
 # profiles (which `new` writes) and .cargo/config.toml, offline, so most
@@ -422,6 +423,47 @@ for folder in ["rooms", "tilesets"]:
     (assets / folder).rmdir()
 EOF
 
+# Hand-made art (redo 8.3): `tungsten asset add` brings in a drawn sheet,
+# 03's walker strip cut at 48 x 64, and 03's walker as an Aseprite file,
+# each in one command that copies it, lists it, prints its IDs and checks
+# the game; `tungsten render` then draws a frame of the sheet and two of the
+# file's clips, into target/template-check, where the image outlives the
+# copy. The manifest and the game's files go back as they were for the
+# sections after it.
+fixtures="$repo/examples/03_fixtures/assets/sprites"
+listed="$copy_root/manifest-before-art.json"
+cp "$copy/assets/manifest.json" "$listed"
+render="$repo/target/template-check/hand-made.png"
+mkdir -p "$(dirname "$render")"
+rm -f "$render"
+# Runs `tungsten asset add` in the copy with these arguments, which must
+# exit 0, then prints what it printed.
+add_art() {
+  if ! in_copy "$tungsten" asset add "$@" >"$out" 2>&1; then
+    echo "error: tungsten asset add $* failed:" >&2
+    cat "$out" >&2
+    exit 1
+  fi
+  cat "$out"
+}
+add_art "$fixtures/iso/walker_walk_e.png" --frame 48x64 --id drawn_walk
+add_art "$fixtures/hand/walker.aseprite"
+if ! python3 -I -c 'import json, sys; m = json.load(open(sys.argv[1])); sys.exit(0 if "drawn_walk" in m.get("sheets", {}) and "walker" in m.get("aseprite", {}) else 1)' "$copy/assets/manifest.json"; then
+  echo "error: the manifest does not list the sheet drawn_walk and the Aseprite file walker:" >&2
+  cat "$copy/assets/manifest.json" >&2
+  exit 1
+fi
+if ! in_copy timeout --kill-after=10 "$timeout_secs" "$tungsten" render \
+  --sheet sprite:drawn_walk_0,animation:walker_walk_e,animation:walker_idle_s \
+  -o "$render" >"$out" 2>&1 || [ ! -s "$render" ]; then
+  echo "error: tungsten render did not draw the added art:" >&2
+  tail -20 "$out" >&2
+  exit 1
+fi
+cp "$listed" "$copy/assets/manifest.json"
+rm "$copy/assets/sprites/drawn_walk.png" "$copy/assets/sprites/walker.aseprite"
+echo "Hand-made art (asset add of a sheet and an Aseprite file, each checked; render): OK $render"
+
 # Five content errors, one file each.
 edit <<'EOF'
 import json, sys, pathlib
@@ -477,4 +519,4 @@ if [ "$(grep -c '^tungsten.json: \|^input.json: ' "$out")" != 2 ] ||
   exit 1
 fi
 echo "Two seeded config errors: OK"
-echo "Template check passed: tungsten new's game checks, builds, tests, smoke-runs and packages outside the repository, edits and checks a room with tungsten level, and check, level check and package fail where they should."
+echo "Template check passed: tungsten new's game checks, builds, tests, smoke-runs and packages outside the repository, edits and checks a room with tungsten level, takes drawn art through tungsten asset add, and check, level check and package fail where they should."
