@@ -1,0 +1,25 @@
+{
+  "sprite": {
+    "asset_id": "cinder_icon"
+  },
+  "tag": "fencer",
+  "components": {
+    "tags": [
+      "team.player"
+    ],
+    "facing": {
+      "snap": "horizontal"
+    },
+    "points": "sprite",
+    "hitbox": {
+      "box": "blade",
+      "damage": 1,
+      "facing": "mirror",
+      "filter": {
+        "all": [
+          "team.enemy"
+        ]
+      }
+    }
+  }
+}

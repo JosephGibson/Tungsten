@@ -1,0 +1,25 @@
+{
+  "sprite": {
+    "asset_id": "strider"
+  },
+  "tag": "strider",
+  "components": {
+    "action_input": {
+      "move": [
+        "move_left",
+        "move_right",
+        "move_up",
+        "move_down"
+      ]
+    },
+    "facing": {
+      "from": "intent",
+      "snap": "eight"
+    },
+    "character_animator": {
+      "idle": {
+        "eight": "strider"
+      }
+    }
+  }
+}

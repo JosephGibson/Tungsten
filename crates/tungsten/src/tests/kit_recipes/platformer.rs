@@ -31,7 +31,11 @@
 //! roller, and a nugget that falls to the ground for the climber; 7.13c's
 //! foes and cues' crate, whose hard landing sparks under a rule's amount.
 //! 8.2's third plan: a stop dummy whose `damaged` cue stops it and the
-//! swordsman that struck it, and a jump pressed in the stop.
+//! swordsman that struck it, and a jump pressed in the stop. 8.3's boxed
+//! keg, whose body and hurtbox are its sheet's boxes, standing on the
+//! ground and hurt at its hurt box alone; a lamplighter whose lamp follows
+//! its sheet's `hand` frame by frame, its light with it; and a bearer
+//! whose body points mirror as it faces either way.
 
 use glam::Vec2;
 use tungsten_core::physics::Velocity;
@@ -2911,5 +2915,125 @@ fn a_struck_dummy_and_its_striker_stop_and_a_buffered_jump_waits() {
         assert!(rose > 0.0, "dt {dt}: it jumped as the stop ended");
         let rising = harness.world().get::<Velocity>(dummy).unwrap().0.y;
         assert!(rising < -500.0, "dt {dt}: a whole jump, {rising}");
+    }
+}
+
+/// 8.3's boxed keg: its body and its hurtbox are its sheet's `body` and
+/// `hurt` boxes, each half its size at its centre from the sprite's
+/// top-left. The body, 12 × 13 from (2, 3), lands from 260 with its bottom
+/// the skin above the ground's top at 290, the keg's point 16 above that.
+/// A vent on the body's box above the hurt box (103 to 113 by 279 to 289)
+/// hurts nothing; one inside the hurt box hurts once.
+#[test]
+fn a_boxed_kegs_body_stands_on_the_ground_and_a_vent_hurts_it_at_its_hurt_box() {
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        spawn(&mut harness, "ground", [0.0, 300.0]);
+        let keg = spawn(&mut harness, "boxed_keg", [100.0, 260.0]);
+        harness.step(frames_for(0.5, dt));
+        assert!(grounded(&harness, keg), "dt {dt}");
+        let at = body_at(&harness, keg);
+        assert!(
+            at.x == 100.0 && (at.y - (290.0 - 16.0 - 0.01)).abs() < 1e-3,
+            "dt {dt}: on the ground, the skin above it, at {at}"
+        );
+        let health =
+            |harness: &super::Harness| harness.world().get::<Health>(keg).unwrap().current();
+        spawn(&mut harness, "vent", [108.0, 277.5]);
+        harness.step(frames_for(0.25, dt));
+        assert_eq!(
+            health(&harness),
+            5.0,
+            "dt {dt}: on the body, above the hurt box"
+        );
+        spawn(&mut harness, "vent", [108.0, 284.0]);
+        harness.step(frames_for(0.25, dt));
+        assert_eq!(health(&harness), 4.0, "dt {dt}: inside it");
+    }
+}
+
+/// 8.3's lamplighter: playing `keg_burn` over the keg's two frames, it
+/// spawns `held_lamp` as its child, which follows the sheet's `hand`
+/// point, (1, 9) on the first frame and (14, 7) on the second, from the
+/// sprite's top-left at (100, 100); the frame sends the lamp's light where
+/// the lamp stands.
+#[test]
+fn a_lamplighters_lamp_follows_its_hand_frame_by_frame_and_lights_there() {
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        // The follower reads the frames' points from the registered sheet.
+        harness
+            .register_sprites(super::fixture_dir(GENRE).join("manifest.json"))
+            .unwrap();
+        let lighter = spawn(&mut harness, "lamplighter", [100.0, 100.0]);
+        harness.step(frames_for(0.05, dt));
+        let lamps = tagged(&harness, "held_lamp");
+        assert_eq!(lamps.len(), 1, "dt {dt}");
+        let lamp = lamps[0];
+        assert_eq!(
+            harness
+                .world()
+                .get::<Children>(lighter)
+                .unwrap()
+                .iter()
+                .collect::<Vec<_>>(),
+            [lamp],
+            "dt {dt}"
+        );
+        let sent = |harness: &super::Harness| -> Vec<Vec2> {
+            let ubo = harness.draw().unwrap().light_ubo;
+            (ubo.lights[..ubo.count_pad[0] as usize].iter())
+                .map(|light| Vec2::new(light.position_radius[0], light.position_radius[1]))
+                .collect()
+        };
+        // The first frame, the second 100 ms on, then the first again.
+        for (seconds, hand) in [
+            (0.0, Vec2::new(101.0, 109.0)),
+            (0.1, Vec2::new(114.0, 107.0)),
+            (0.1, Vec2::new(101.0, 109.0)),
+        ] {
+            harness.step(frames_for(seconds, dt));
+            assert_eq!(drawn_at(&harness, lamp), hand, "dt {dt}");
+            assert_eq!(sent(&harness), [hand], "dt {dt}");
+        }
+    }
+}
+
+/// 8.3's bearer: its `hand` (6, −10) and `head` (0, −20) read from its
+/// point as written, facing right, mirrored while it faces left, and as
+/// written again once it faces right.
+#[test]
+fn a_bearers_body_points_mirror_as_it_faces_either_way() {
+    use crate::kit::{face_toward, point};
+
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let prepared = harness
+            .world_mut()
+            .prepare_prefab("bearer", [50.0, 60.0])
+            .unwrap()
+            .with((Facing::new(),));
+        let bearer = prepared.spawn(harness.world_mut());
+        harness.step(1);
+        let read = |harness: &super::Harness| {
+            let world = harness.world();
+            [
+                point(world, bearer, "hand").unwrap(),
+                point(world, bearer, "head").unwrap(),
+            ]
+        };
+        let right = [Vec2::new(56.0, 50.0), Vec2::new(50.0, 40.0)];
+        assert_eq!(read(&harness), right, "dt {dt}");
+        for (toward, want) in [
+            (0.0, [Vec2::new(44.0, 50.0), Vec2::new(50.0, 40.0)]),
+            (100.0, right),
+        ] {
+            assert!(
+                face_toward(harness.world_mut(), bearer, Vec2::new(toward, 60.0)),
+                "dt {dt}"
+            );
+            harness.step(1);
+            assert_eq!(read(&harness), want, "dt {dt}");
+        }
     }
 }

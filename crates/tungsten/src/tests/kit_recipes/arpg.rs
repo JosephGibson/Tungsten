@@ -28,7 +28,11 @@
 //! 1, over one in its pit, floor 0, each seeing its own floor's fenwalker
 //! alone, a nova on floor 1 striking the gallery's alone, and the gallery's
 //! walking over the pit's bones where the pit's finds no way; sent to the
-//! crypt below, the gallery's climbs down the ladder and arrives.
+//! crypt below, the gallery's climbs down the ladder and arrives. 8.3's
+//! fencer, whose hitbox is its icon's `blade` box mirrored by its facing,
+//! and whose `tip` point is its icon's; the duelist's points from a map;
+//! and a strider facing eight ways from five clips, the west side
+//! mirrored.
 
 use std::collections::BTreeMap;
 
@@ -2780,5 +2784,141 @@ fn ossuary_a_sexton_sent_down_to_the_crypt_climbs_the_ladder_and_arrives() {
             (climbed - 1.5).abs() <= dt + 1e-4,
             "dt {dt}: held {held} frames on the ladder"
         );
+    }
+}
+
+/// 8.3's fencer: its hitbox is its icon's `blade` box, 10 × 4 from
+/// (22, 6), half its size at its centre less the icon's anchor (16, 16),
+/// (11, −8), which `facing: mirror` turns to (−11, −8) while it faces
+/// left. Two pells, 2 px targets at those two centres, which the box read
+/// from the top-left, (27, 8), would miss: the one ahead is struck and the
+/// one behind is not; once the fencer faces left, the one behind is.
+#[test]
+fn a_fencers_blade_box_strikes_the_side_it_faces() {
+    use crate::kit::{Health, face_toward};
+
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let fencer = spawn(&mut harness, "fencer", [100.0, 100.0]);
+        let ahead = spawn(&mut harness, "pell", [111.0, 92.0]);
+        let behind = spawn(&mut harness, "pell", [89.0, 92.0]);
+        let struck = |harness: &Harness, pell: Entity| {
+            harness.world().get::<Health>(pell).unwrap().current() < 10.0
+        };
+        harness.step(2);
+        assert!(struck(&harness, ahead), "dt {dt}: ahead");
+        assert!(!struck(&harness, behind), "dt {dt}: behind");
+        assert!(
+            face_toward(harness.world_mut(), fencer, Vec2::new(0.0, 100.0)),
+            "dt {dt}"
+        );
+        harness.step(2);
+        assert!(struck(&harness, behind), "dt {dt}: faced");
+    }
+}
+
+/// 8.3's body points: the duelist's `blade` (8, −6) from its map, and the
+/// fencer's `tip` from `"sprite"`, its icon's point (31, 8) less the anchor
+/// (16, 16), (15, −8); each read from the entity's point as written
+/// facing right and mirrored once it faces left.
+#[test]
+fn body_points_from_a_map_or_the_icon_mirror_as_each_faces_left() {
+    use crate::kit::{Facing, face_toward, point};
+
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let prepared = harness
+            .world_mut()
+            .prepare_prefab("duelist", [40.0, 40.0])
+            .unwrap()
+            .with((Facing::new(),));
+        let duelist = prepared.spawn(harness.world_mut());
+        let fencer = spawn(&mut harness, "fencer", [100.0, 100.0]);
+        harness.step(1);
+        let read = |harness: &Harness| {
+            let world = harness.world();
+            [
+                point(world, duelist, "blade").unwrap(),
+                point(world, fencer, "tip").unwrap(),
+            ]
+        };
+        assert_eq!(
+            read(&harness),
+            [Vec2::new(48.0, 34.0), Vec2::new(115.0, 92.0)],
+            "dt {dt}"
+        );
+        for (entity, x) in [(duelist, 40.0), (fencer, 100.0)] {
+            let behind = Vec2::new(x - 50.0, x);
+            assert!(face_toward(harness.world_mut(), entity, behind), "dt {dt}");
+        }
+        harness.step(1);
+        assert_eq!(
+            read(&harness),
+            [Vec2::new(32.0, 34.0), Vec2::new(85.0, 92.0)],
+            "dt {dt}"
+        );
+    }
+}
+
+/// 8.3's strider: its idle clip is `{ "eight": "strider" }` and the
+/// manifest has `strider_e`, `_se`, `_s`, `_n` and `_ne` alone. Facing
+/// east as it spawns, then by its intent, snapped eight ways, round from
+/// the south, it shows those five as they are and, for the south-west,
+/// west and north-west, `_se`, `_e` and `_ne` flipped.
+#[test]
+fn a_strider_shows_eight_facings_from_five_clips_the_west_side_mirrored() {
+    use tungsten_core::AnimationState;
+    use tungsten_core::components::SpriteFlip;
+
+    const MOVES: [&str; 4] = ["move_left", "move_right", "move_up", "move_down"];
+    let turns: [&[&str]; 8] = [
+        &["move_down"],
+        &["move_left", "move_down"],
+        &["move_left"],
+        &["move_left", "move_up"],
+        &["move_up"],
+        &["move_right", "move_up"],
+        &["move_right"],
+        &["move_right", "move_down"],
+    ];
+    let want = [
+        ("strider_e", false),
+        ("strider_s", false),
+        ("strider_se", true),
+        ("strider_e", true),
+        ("strider_ne", true),
+        ("strider_n", false),
+        ("strider_ne", false),
+        ("strider_e", false),
+        ("strider_se", false),
+    ]
+    .map(|(id, flipped)| (id.to_owned(), flipped));
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let strider = spawn(&mut harness, "strider", [100.0, 100.0]);
+        harness.step(1);
+        let showing = |harness: &Harness| {
+            let world = harness.world();
+            (
+                world
+                    .get::<AnimationState>(strider)
+                    .unwrap()
+                    .animation_id
+                    .clone(),
+                world.get::<SpriteFlip>(strider).is_some_and(|flip| flip.0),
+            )
+        };
+        let mut shown = vec![showing(&harness)];
+        for pressed in turns {
+            for action in MOVES {
+                harness.release_action(action);
+            }
+            for &action in pressed {
+                harness.press_action(action);
+            }
+            harness.step(2);
+            shown.push(showing(&harness));
+        }
+        assert_eq!(shown, want, "dt {dt}");
     }
 }

@@ -77,6 +77,15 @@
     },
     "blade_glint": {
       "path": "prefabs/blade_glint.json"
+    },
+    "fencer": {
+      "path": "prefabs/fencer.json"
+    },
+    "strider": {
+      "path": "prefabs/strider.json"
+    },
+    "pell": {
+      "path": "prefabs/pell.json"
     }
   },
   "data": {
@@ -273,11 +282,44 @@
     },
     "cinder_ready": {
       "path": "animations/cinder_ready.json"
+    },
+    "strider_e": {
+      "path": "animations/strider_e.json"
+    },
+    "strider_se": {
+      "path": "animations/strider_se.json"
+    },
+    "strider_s": {
+      "path": "animations/strider_s.json"
+    },
+    "strider_n": {
+      "path": "animations/strider_n.json"
+    },
+    "strider_ne": {
+      "path": "animations/strider_ne.json"
     }
   },
   "sprites": {
     "cinder_icon": {
-      "path": "sprites/cinder_icon.png"
+      "path": "sprites/cinder_icon.png",
+      "anchor": [
+        16,
+        16
+      ],
+      "points": {
+        "tip": [
+          31,
+          8
+        ]
+      },
+      "boxes": {
+        "blade": [
+          22,
+          6,
+          10,
+          4
+        ]
+      }
     }
   },
   "tilesets": {

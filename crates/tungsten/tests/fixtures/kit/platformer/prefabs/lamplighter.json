@@ -1,0 +1,20 @@
+{
+  "sprite": {
+    "asset_id": "keg_0"
+  },
+  "tag": "lamplighter",
+  "components": {
+    "animation": {
+      "id": "keg_burn"
+    },
+    "spawn_children": [
+      {
+        "prefab": "held_lamp",
+        "offset": [
+          0,
+          0
+        ]
+      }
+    ]
+  }
+}
