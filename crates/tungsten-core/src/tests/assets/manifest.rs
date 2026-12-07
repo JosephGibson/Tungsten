@@ -2512,3 +2512,216 @@ fn map_recipe_refusals_name_their_field() {
             .contains("normal_map: `derive` must be `bevel` or `relief` (got `emboss`)")
     );
 }
+
+#[test]
+fn each_sections_contract_resolves_with_its_manifest_file_and_frames() {
+    let tmp = tempdir();
+    write_png_header(&tmp, "hero.png", 16, 16);
+    write_png_header(&tmp, "gem.png", 8, 8);
+    write_png_header(&tmp, "walk.png", 32, 16);
+    std::fs::write(
+        tmp.join("knight.aseprite"),
+        ase_file(2, 2, &[80, 90]).to_bytes(),
+    )
+    .unwrap();
+    for file in ["walk.json", "jump.wav", "dust.json"] {
+        write_file(&tmp, file);
+    }
+    let manifest = write_manifest(
+        &tmp,
+        r#"{
+            "sprites": {
+                "hero": {"path": "hero.png", "expect": {"size": [16, 16], "feet": 15, "anchor": true}},
+                "gem": {"path": "gem.png"},
+                "spare": {"path": "gem.png", "expect": null}
+            },
+            "sheets": {"walk": {"path": "walk.png", "frame": [16, 16],
+                "expect": {"count": 2, "points": ["hand"]}}},
+            "aseprite": {"knight": {"path": "knight.aseprite",
+                "expect": {"size": [2, 2], "clips": {"spin": {"frames": 2}}}}},
+            "animations": {"stride": {"path": "walk.json", "expect": {"frames": 4, "looping": true}}},
+            "sounds": {"jump": {"path": "jump.wav", "expect": {"length": [0.1, 0.5]}}},
+            "particles": {"dust": {"path": "dust.json", "expect": {"max_alive": 32}}}
+        }"#,
+    );
+    let loaded = ResolvedManifest::load(&manifest).unwrap();
+    let keys: Vec<(&str, &str)> = loaded
+        .contracts
+        .iter()
+        .map(|contract| (contract.section.name(), contract.id.as_str()))
+        .collect();
+    // Sorted by section, then ID; an entry with no block, or `null`, has
+    // no contract.
+    assert_eq!(
+        keys,
+        [
+            ("sprites", "hero"),
+            ("sheets", "walk"),
+            ("aseprite", "knight"),
+            ("animations", "stride"),
+            ("sounds", "jump"),
+            ("particles", "dust"),
+        ]
+    );
+    let file = |name: &str| tmp.join(name).canonicalize().unwrap();
+    let [hero, walk, knight, stride, jump, dust] = &loaded.contracts[..] else {
+        panic!("{:#?}", loaded.contracts);
+    };
+    assert!(loaded.contracts.iter().all(|c| c.manifest == manifest));
+    assert_eq!(
+        (&hero.file, &hero.frames[..]),
+        (&file("hero.png"), &["hero".to_owned()][..])
+    );
+    assert_eq!(
+        (hero.expect.size, hero.expect.feet, hero.expect.anchor),
+        (Some([16, 16]), Some(15), Some(true))
+    );
+    assert_eq!(walk.file, file("walk.png"));
+    assert_eq!(walk.frames, ["walk_0", "walk_1"]);
+    assert_eq!(
+        (walk.expect.count, &walk.expect.points[..]),
+        (Some(2), &["hand".to_owned()][..])
+    );
+    assert_eq!(knight.file, file("knight.aseprite"));
+    assert_eq!(knight.frames, ["knight_0", "knight_1"]);
+    assert_eq!(knight.expect.clips["spin"].frames, Some(2));
+    assert_eq!((&stride.file, stride.frames.len()), (&file("walk.json"), 0));
+    assert_eq!(
+        (stride.expect.clip.frames, stride.expect.clip.looping),
+        (Some(4), Some(true))
+    );
+    assert_eq!(
+        (&jump.file, jump.expect.length),
+        (&file("jump.wav"), Some([0.1, 0.5]))
+    );
+    assert_eq!(
+        (&dust.file, dust.expect.max_alive),
+        (&file("dust.json"), Some(32))
+    );
+    // The registry the entries give is the same with or without them.
+    assert_eq!(loaded.sprites.len(), 3 + 2 + 2);
+}
+
+#[test]
+fn a_contract_goes_where_its_entry_goes_through_a_merge() {
+    let tmp = tempdir();
+    let (first, second) = (tmp.join("first"), tmp.join("second"));
+    for dir in [&first, &second] {
+        std::fs::create_dir_all(dir).unwrap();
+        write_png_header(dir, "hero.png", 16, 16);
+    }
+    let first = write_manifest(&first, r#"{"sprites": {"hero": {"path": "hero.png"}}}"#);
+    let second = write_manifest(
+        &second,
+        r#"{"sprites": {
+            "hero": {"path": "hero.png", "expect": {"size": [16, 16]}},
+            "gem": {"path": "hero.png", "expect": {"size": [8, 8]}}
+        }}"#,
+    );
+    let (graph, issues) = ResolvedManifest::load_for_check(&[&first, &second], &tmp);
+    assert_eq!(issues.len(), 1, "{issues:#?}");
+    assert!(
+        matches!(&issues[0].error, ManifestError::DuplicateId { id } if id == "hero"),
+        "{issues:#?}"
+    );
+    // The second root's `hero` is left out, and its contract with it.
+    let contracts: Vec<(&str, &Path)> = graph
+        .contracts
+        .iter()
+        .map(|contract| (contract.id.as_str(), contract.manifest.as_path()))
+        .collect();
+    assert_eq!(contracts, [("gem", second.as_path())]);
+    assert_eq!(
+        graph.sprites["hero"].path,
+        tmp.join("first/hero.png").canonicalize().unwrap()
+    );
+}
+
+#[test]
+fn an_entry_that_takes_a_contract_refuses_an_unknown_key() {
+    let tmp = tempdir();
+    write_png_header(&tmp, "hero.png", 16, 16);
+    for file in ["walk.json", "jump.wav", "dust.json"] {
+        write_file(&tmp, file);
+    }
+    // A misspelt `expect` fails rather than vanishing; sheets and Aseprite
+    // entries refused unknown keys already.
+    for bad in [
+        r#"{"sprites": {"hero": {"path": "hero.png", "expct": {"size": [16, 16]}}}}"#,
+        r#"{"animations": {"stride": {"path": "walk.json", "expct": {"frames": 2}}}}"#,
+        r#"{"sounds": {"jump": {"path": "jump.wav", "expct": {"length": [0, 1]}}}}"#,
+        r#"{"particles": {"dust": {"path": "dust.json", "expct": {"max_alive": 4}}}}"#,
+    ] {
+        let manifest = write_manifest(&tmp, bad);
+        let err = ResolvedManifest::load(&manifest).unwrap_err();
+        assert!(matches!(err, ManifestError::Parse { .. }), "{bad}: {err}");
+        assert!(
+            err.to_string().contains("unknown field `expct`"),
+            "{bad}: {err}"
+        );
+    }
+}
+
+#[test]
+fn an_expect_refusal_fails_the_load_naming_its_path() {
+    let tmp = tempdir();
+    write_png_header(&tmp, "hero.png", 16, 16);
+    write_png_header(&tmp, "walk.png", 32, 16);
+    std::fs::write(
+        tmp.join("knight.aseprite"),
+        ase_file(2, 2, &[80]).to_bytes(),
+    )
+    .unwrap();
+    for file in ["walk.json", "jump.wav", "dust.json"] {
+        write_file(&tmp, file);
+    }
+    for (bad, message) in [
+        (
+            r#"{"sprites": {"hero": {"path": "hero.png", "expect": {"count": 1}}}}"#,
+            "expect.count: a `sprites` entry's `expect` takes `size`, `feet`, `anchor`, `points` and `boxes`, not `count`",
+        ),
+        (
+            r#"{"sheets": {"walk": {"path": "walk.png", "frame": [16, 16], "expect": {"clips": {}}}}}"#,
+            "expect.clips: a `sheets` entry's `expect` takes",
+        ),
+        (
+            r#"{"aseprite": {"knight": {"path": "knight.aseprite", "expect": {"clips": {"spin": {"loops": true}}}}}}"#,
+            "expect.clips.spin.loops: a clip takes `frames`, `durations`, `duration` and `looping`, not `loops`",
+        ),
+        (
+            r#"{"animations": {"stride": {"path": "walk.json", "expect": {"size": [1, 1]}}}}"#,
+            "expect.size: an `animations` entry's `expect` takes `frames`, `durations`, `duration` and `looping`, not `size`",
+        ),
+        (
+            r#"{"sounds": {"jump": {"path": "jump.wav", "expect": {"length": [2, 1]}}}}"#,
+            "sound `jump`: expect.length: must be `[min, max]` seconds, finite, with 0 <= min <= max (got [2,1])",
+        ),
+        (
+            r#"{"particles": {"dust": {"path": "dust.json", "expect": {"max_alive": 0}}}}"#,
+            "expect.max_alive: must be a whole number above 0 (got 0)",
+        ),
+    ] {
+        let manifest = write_manifest(&tmp, bad);
+        let err = ResolvedManifest::load(&manifest).unwrap_err();
+        assert!(matches!(err, ManifestError::Parse { .. }), "{bad}: {err}");
+        assert!(err.to_string().contains(message), "{bad}: {err}");
+    }
+
+    // A check keeps the refusal as its manifest's issue.
+    let manifest = write_manifest(
+        &tmp,
+        r#"{"sprites": {"hero": {"path": "hero.png", "expect": {"feet": "low"}}}}"#,
+    );
+    let (graph, issues) = ResolvedManifest::load_for_check(&[&manifest], &tmp);
+    assert!(graph.sprites.is_empty() && graph.contracts.is_empty());
+    assert_eq!(issues.len(), 1);
+    assert_eq!(issues[0].manifest, manifest);
+    assert!(
+        issues[0]
+            .error
+            .to_string()
+            .contains(r#"expect.feet: must be a row, a whole number (got "low")"#),
+        "{}",
+        issues[0].error
+    );
+}

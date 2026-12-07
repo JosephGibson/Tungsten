@@ -6,6 +6,7 @@ use thiserror::Error;
 use crate::assets::aseprite::{
     self, AsepriteDirection, AsepriteSlice, AsepriteSliceKey, AsepriteTag,
 };
+use crate::assets::contract::{self, Contract, ContractSection, Expect};
 use crate::assets::derive::{EmissiveRecipe, MapRecipes, NormalRecipe};
 use crate::assets::material::MaterialUniformDefaults;
 use crate::assets::particle::ParticleMesh;
@@ -584,13 +585,15 @@ fn frame_boxes(boxes: &BTreeMap<String, SheetBox>, n: usize) -> BTreeMap<String,
 }
 
 /// Whether `name` is `[a-z][a-z0-9_]*`.
-fn valid_layer_name(name: &str) -> bool {
+pub(super) fn valid_layer_name(name: &str) -> bool {
     let mut bytes = name.bytes();
     bytes.next().is_some_and(|b| b.is_ascii_lowercase())
         && bytes.all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
 }
 
+/// A `sprites` entry: one image. Unknown keys fail the parse.
 #[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct SpriteEntry {
     pub path: String,
     #[serde(default = "default_filter")]
@@ -623,6 +626,10 @@ pub struct SpriteEntry {
     /// `y` finite, the width and height finite and above 0.
     #[serde(default, deserialize_with = "sprite_boxes")]
     pub boxes: BTreeMap<String, [f32; 4]>,
+    /// What code assumes of the image (redo 8.3): its `size`, `feet`,
+    /// `anchor`, `points` and `boxes`, which `tungsten check` holds it to.
+    #[serde(default, deserialize_with = "sprite_expect")]
+    pub expect: Option<Expect>,
 }
 
 /// A sheet's named point: `[x, y]` on every frame, or `[[x, y], …]` one a
@@ -773,6 +780,10 @@ pub struct SheetEntry {
     /// past the list without the box.
     #[serde(default, deserialize_with = "sheet_boxes")]
     pub boxes: BTreeMap<String, SheetBox>,
+    /// What code assumes of each frame (redo 8.3): a sprite's fields and
+    /// the frames' `count`, which `tungsten check` holds the sheet to.
+    #[serde(default, deserialize_with = "sheet_expect")]
+    pub expect: Option<Expect>,
 }
 
 /// The cells a sheet of `frame`-sized cells over the PNG at `path` takes
@@ -856,6 +867,11 @@ pub struct AsepriteEntry {
     /// (redo 8.3); a file is refused.
     #[serde(default, deserialize_with = "emissive_recipe")]
     pub emissive_mask: Option<EmissiveRecipe>,
+    /// What code assumes of the file (redo 8.3): a sheet's fields, the
+    /// canvas's `size`, and the `clips` by tag, which `tungsten check`
+    /// holds it to.
+    #[serde(default, deserialize_with = "aseprite_expect")]
+    pub expect: Option<Expect>,
 }
 
 /// Where a sprite's or sheet's normal map or emissive mask comes from (redo
@@ -1074,6 +1090,45 @@ fn parse_emissive_recipe(
         .map(EmissiveRecipe::new)
 }
 
+/// An entry's `expect` block in `section` (redo 8.3), or `None` when it
+/// is absent or `null`.
+fn expect_in<'de, D>(deserializer: D, section: ContractSection) -> Result<Option<Expect>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = serde_json::Value::deserialize(deserializer)?;
+    if value.is_null() {
+        return Ok(None);
+    }
+    contract::parse_expect(section, &value)
+        .map(Some)
+        .map_err(serde::de::Error::custom)
+}
+
+fn sprite_expect<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Expect>, D::Error> {
+    expect_in(d, ContractSection::Sprites)
+}
+
+fn sheet_expect<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Expect>, D::Error> {
+    expect_in(d, ContractSection::Sheets)
+}
+
+fn aseprite_expect<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Expect>, D::Error> {
+    expect_in(d, ContractSection::Aseprite)
+}
+
+fn animation_expect<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Expect>, D::Error> {
+    expect_in(d, ContractSection::Animations)
+}
+
+fn sound_expect<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Expect>, D::Error> {
+    expect_in(d, ContractSection::Sounds)
+}
+
+fn particle_expect<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Expect>, D::Error> {
+    expect_in(d, ContractSection::Particles)
+}
+
 /// Whether `path` names an Aseprite file: its extension is `aseprite` or
 /// `ase`, in any case (redo 8.3).
 #[must_use]
@@ -1095,7 +1150,7 @@ const MAX_FILE_CLIP_FRAMES: u64 = 65_536;
 /// letters lowercased, each run of characters outside `a-z0-9` one `_`,
 /// trimmed at the ends; `None` when that leaves nothing or starts with a
 /// digit, so a clip's ID never reads as a frame's.
-fn normalise_name(name: &str) -> Option<String> {
+pub(super) fn normalise_name(name: &str) -> Option<String> {
     let mut out = String::with_capacity(name.len());
     let mut gap = false;
     for c in name.chars().map(|c| c.to_ascii_lowercase()) {
@@ -1366,9 +1421,15 @@ fn default_filter() -> FilterMode {
     FilterMode::Nearest
 }
 
+/// An `animations` entry. Unknown keys fail the parse.
 #[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct AnimationEntry {
     pub path: String,
+    /// What code assumes of the clip (redo 8.3): its `frames`, `durations`
+    /// or `duration`, and `looping`, which `tungsten check` holds it to.
+    #[serde(default, deserialize_with = "animation_expect")]
+    pub expect: Option<Expect>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -1385,8 +1446,10 @@ pub struct FontFamilyEntry {
     pub faces: Vec<String>,
 }
 
+/// A `sounds` entry. Unknown keys fail the parse.
 #[non_exhaustive]
 #[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct SoundEntry {
     pub path: String,
     /// Default loop flag.
@@ -1402,6 +1465,10 @@ pub struct SoundEntry {
     /// by default, so only the mixer's pool bounds a sound that names none.
     #[serde(default = "default_max_voices", deserialize_with = "sound_max_voices")]
     pub max_voices: u32,
+    /// What code assumes of the sound (redo 8.3): the `length` its decoded
+    /// samples lie within, which `tungsten check` holds it to.
+    #[serde(default, deserialize_with = "sound_expect")]
+    pub expect: Option<Expect>,
 }
 
 /// The `sounds` section: entries by ID, refusing a repeated ID, with a bad
@@ -1602,9 +1669,15 @@ pub struct DataEntry {
     pub path: String,
 }
 
+/// A `particles` entry. Unknown keys fail the parse.
 #[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ParticleEntry {
     pub path: String,
+    /// What code assumes of the config (redo 8.3): the most its
+    /// `max_alive` may be, which `tungsten check` holds it to.
+    #[serde(default, deserialize_with = "particle_expect")]
+    pub expect: Option<Expect>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -1695,6 +1768,10 @@ pub struct ResolvedManifest {
     pub physics_materials: HashMap<String, PhysicsMaterial>,
     /// The boot group, empty unless a root sets one (redo 7.9).
     pub boot: BootGroup,
+    /// Each entry's contract, sorted by section, then ID (redo 8.3): what
+    /// `tungsten check` holds the entry's file to. Nothing at run time
+    /// reads one.
+    pub contracts: Vec<Contract>,
 }
 
 #[derive(Debug, Clone)]
@@ -1936,6 +2013,16 @@ impl ResolvedManifest {
             else {
                 continue;
             };
+            if let Some(expect) = entry.expect {
+                result.contracts.push(Contract {
+                    manifest: manifest_path.to_path_buf(),
+                    section: ContractSection::Sprites,
+                    id: id.clone(),
+                    file: full_path.clone(),
+                    frames: vec![id.clone()],
+                    expect,
+                });
+            }
             result.sprites.insert(
                 id,
                 ResolvedSprite {
@@ -1977,12 +2064,14 @@ impl ResolvedManifest {
                     continue;
                 }
             };
+            let mut registered = Vec::new();
             for (n, rect) in frames.into_iter().enumerate() {
                 let frame_id = format!("{id}_{n}");
                 if result.sprites.contains_key(&frame_id) {
                     sink.report(ManifestError::DuplicateId { id: frame_id })?;
                     continue;
                 }
+                registered.push(frame_id.clone());
                 result.sprites.insert(
                     frame_id,
                     ResolvedSprite {
@@ -1998,6 +2087,16 @@ impl ResolvedManifest {
                         boxes: frame_boxes(&entry.boxes, n),
                     },
                 );
+            }
+            if let Some(expect) = entry.expect {
+                result.contracts.push(Contract {
+                    manifest: manifest_path.to_path_buf(),
+                    section: ContractSection::Sheets,
+                    id,
+                    file: full_path,
+                    frames: registered,
+                    expect,
+                });
             }
         }
 
@@ -2015,6 +2114,16 @@ impl ResolvedManifest {
             else {
                 continue;
             };
+            if let Some(expect) = entry.expect {
+                result.contracts.push(Contract {
+                    manifest: manifest_path.to_path_buf(),
+                    section: ContractSection::Animations,
+                    id: id.clone(),
+                    file: full_path.clone(),
+                    frames: Vec::new(),
+                    expect,
+                });
+            }
             result
                 .animations
                 .insert(id, ResolvedAnimation { path: full_path });
@@ -2045,11 +2154,13 @@ impl ResolvedManifest {
                     continue;
                 }
             };
+            let mut registered = Vec::new();
             for (frame_id, sprite) in parts.frames {
                 if result.sprites.contains_key(&frame_id) || result.clips.contains_key(&frame_id) {
                     sink.report(ManifestError::DuplicateId { id: frame_id })?;
                     continue;
                 }
+                registered.push(frame_id.clone());
                 result.sprites.insert(frame_id, sprite);
             }
             for (clip_id, clip) in parts.clips {
@@ -2061,6 +2172,16 @@ impl ResolvedManifest {
                     continue;
                 }
                 result.clips.insert(clip_id, clip);
+            }
+            if let Some(expect) = entry.expect {
+                result.contracts.push(Contract {
+                    manifest: manifest_path.to_path_buf(),
+                    section: ContractSection::Aseprite,
+                    id,
+                    file: full_path,
+                    frames: registered,
+                    expect,
+                });
             }
         }
 
@@ -2103,6 +2224,16 @@ impl ResolvedManifest {
             else {
                 continue;
             };
+            if let Some(expect) = entry.expect {
+                result.contracts.push(Contract {
+                    manifest: manifest_path.to_path_buf(),
+                    section: ContractSection::Sounds,
+                    id: id.clone(),
+                    file: full_path.clone(),
+                    frames: Vec::new(),
+                    expect,
+                });
+            }
             result.sounds.insert(
                 id,
                 ResolvedSound {
@@ -2148,6 +2279,16 @@ impl ResolvedManifest {
             else {
                 continue;
             };
+            if let Some(expect) = entry.expect {
+                result.contracts.push(Contract {
+                    manifest: manifest_path.to_path_buf(),
+                    section: ContractSection::Particles,
+                    id: id.clone(),
+                    file: full_path.clone(),
+                    frames: Vec::new(),
+                    expect,
+                });
+            }
             result
                 .particles
                 .insert(id, ResolvedParticle { path: full_path });
@@ -2367,6 +2508,9 @@ impl ResolvedManifest {
                 },
             );
         }
+        result
+            .contracts
+            .sort_by(|a, b| (a.section, &a.id).cmp(&(b.section, &b.id)));
 
         Ok(result)
     }
@@ -2659,6 +2803,11 @@ impl ResolvedManifest {
         check_refs: bool,
         sink: &mut Sink<'_>,
     ) -> Result<(), ManifestError> {
+        // Redo 8.3: a contract goes where its entry goes, so one whose
+        // entry an earlier root declared is left out with it.
+        let contracts: Vec<Contract> = (other.contracts.into_iter())
+            .filter(|contract| !self.declares(contract))
+            .collect();
         // Redo 8.3: a clip's ID is no sprite's or animation's, whichever
         // root gives which.
         merge_section_beside(
@@ -2771,12 +2920,30 @@ impl ResolvedManifest {
                 sink.report(ManifestError::BootGroupTwice)?;
             }
         }
+        self.contracts.extend(contracts);
+        (self.contracts).sort_by(|a, b| (a.section, &a.id).cmp(&(b.section, &b.id)));
         if check_refs {
             self.validate_font_refs(sink)?;
             self.validate_shared_files(sink)?;
             self.validate_boot(sink)?;
         }
         Ok(())
+    }
+
+    /// Whether this graph already holds what `contract`'s entry registers:
+    /// one of its frames, or its clip, sound or particle config's ID.
+    fn declares(&self, contract: &Contract) -> bool {
+        let sprite = |id: &String| self.sprites.contains_key(id) || self.clips.contains_key(id);
+        match contract.section {
+            ContractSection::Sprites | ContractSection::Sheets | ContractSection::Aseprite => {
+                contract.frames.iter().any(sprite)
+            }
+            ContractSection::Animations => {
+                self.animations.contains_key(&contract.id) || self.clips.contains_key(&contract.id)
+            }
+            ContractSection::Sounds => self.sounds.contains_key(&contract.id),
+            ContractSection::Particles => self.particles.contains_key(&contract.id),
+        }
     }
 
     /// The boot group's sprites and font must be declared in this graph
