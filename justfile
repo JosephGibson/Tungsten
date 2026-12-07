@@ -91,10 +91,8 @@ script-test: perf-test
     python3 -B scripts/test-preflight.py
     python3 -B scripts/test-claude-hooks.py
     python3 -B scripts/test-asset-session.py
-    python3 -B templates/basic/tools/sounds.py --check
-    python3 -B templates/basic/tools/sprites.py --check
+    cd templates/basic && cargo run --quiet --locked -p tungsten-cli -- asset build --check
     python3 -B templates/basic/tools/icon.py --check
-    python3 -B templates/basic/tools/boot.py --check
 
 # Dependency policy: advisories, licenses, bans, sources.
 deps:

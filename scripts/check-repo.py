@@ -582,11 +582,12 @@ def select_checks(root, paths):
             require("just repo-check", "CPU", "template assets and toolchain pins")
             require("just template-check", "Hardware", "outside-copy new/check/build/test/smoke/package; local GPU/display and disk floor")
             require("just smoke", "Hardware", "template startup integration")
-            if path.startswith("templates/basic/tools/") and path.endswith(".py"):
-                require("just script-test", "CPU", "runs the template's generators' --check")
+            if path.startswith("templates/basic/tools/") and path.endswith((".py", ".json")):
+                require("just script-test", "CPU", "runs the template's asset build --check and icon.py's --check")
         if path.startswith("tools/cli/"):
             require("cargo test -p tungsten-cli --locked", "Edit loop", "the command line's parser, check, package and new")
             require("just template-check", "Hardware", "new, check and package on an outside game; local GPU/display and disk floor")
+            require("just script-test", "CPU", "runs the template's asset build --check through the CLI")
         if path.startswith("tools/launcher/"):
             require("cargo test -p tungsten-launcher --locked", "Edit loop", "the archive launcher's folder games and CPU levels")
             require("just script-test", "CPU", "release.py's tables must match the launcher's")

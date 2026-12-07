@@ -5,8 +5,8 @@ PNG-encoded, into `windows/icon.ico` and `windows/icon.res`.
 The `.res` holds one `RT_GROUP_ICON` named 1 over four `RT_ICON` entries
 named 1 to 4, language neutral, no version strings; `build.rs` hands it to
 `link.exe` for a Windows MSVC build. `--check` compares decoded pixels with
-a fresh render, as `sprites.py`'s does, since deflate's bytes differ between
-zlib builds: every compressed size, offset and byte count is held to the
+a fresh render, since deflate's bytes differ between zlib builds: every
+compressed size, offset and byte count is held to the
 payload it describes, and the fixed fields (types, IDs, counts, dimensions,
 language) to a fresh render's.
 

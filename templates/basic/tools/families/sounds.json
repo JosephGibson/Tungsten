@@ -1,0 +1,20 @@
+{
+  "builder": ["python3", "-B", "tools/sounds.py", "--out", "{out}/assets/sounds"],
+  "inputs": ["tools/sounds.py", "tools/synth.py"],
+  "assets": {
+    "sounds": {
+      "ui_move": { "path": "sounds/ui_move.wav", "volume": 0.5, "bus": "effects", "max_voices": 2, "expect": { "length": [0, 0.05] } },
+      "ui_select": { "path": "sounds/ui_select.wav", "volume": 0.6, "bus": "effects", "max_voices": 2, "expect": { "length": [0.1, 0.15] } },
+      "ui_back": { "path": "sounds/ui_back.wav", "volume": 0.6, "bus": "effects", "max_voices": 2, "expect": { "length": [0.1, 0.15] } },
+      "shoot": { "path": "sounds/shoot.wav", "volume": 0.5, "bus": "effects", "max_voices": 4, "expect": { "length": [0.15, 0.2] } },
+      "hit": { "path": "sounds/hit.wav", "volume": 0.6, "bus": "effects", "max_voices": 4, "expect": { "length": [0.15, 0.2] } },
+      "pickup": { "path": "sounds/pickup.wav", "volume": 0.6, "bus": "effects", "max_voices": 2, "expect": { "length": [0.2, 0.25] } },
+      "hurt": { "path": "sounds/hurt.wav", "volume": 0.6, "bus": "effects", "max_voices": 2, "expect": { "length": [0.25, 0.3] } },
+      "game_over": { "path": "sounds/game_over.wav", "volume": 0.7, "bus": "effects", "max_voices": 1, "expect": { "length": [2.05, 2.1] } },
+      "music_title": { "path": "sounds/music_title.wav", "looping": true, "volume": 0.4, "bus": "music", "max_voices": 1, "expect": { "length": [8.55, 8.6] } },
+      "music_run": { "path": "sounds/music_run.wav", "looping": true, "volume": 0.45, "bus": "music", "max_voices": 1, "expect": { "length": [6.85, 6.9] } },
+      "music_pause": { "path": "sounds/music_pause.wav", "looping": true, "volume": 0.45, "bus": "music", "max_voices": 1, "expect": { "length": [4.55, 4.6] } },
+      "music_over": { "path": "sounds/music_over.wav", "looping": true, "volume": 0.45, "bus": "music", "max_voices": 1, "expect": { "length": [6.65, 6.7] } }
+    }
+  }
+}

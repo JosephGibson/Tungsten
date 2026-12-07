@@ -1,0 +1,9 @@
+{
+  "builder": ["python3", "-B", "tools/boot.py", "--out", "{out}/assets/sprites"],
+  "inputs": ["tools/boot.py", "tools/sprites.py"],
+  "assets": {
+    "sprites": {
+      "boot_dot": { "path": "sprites/boot_dot.png", "filter": "linear" }
+    }
+  }
+}

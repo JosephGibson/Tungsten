@@ -7,13 +7,12 @@ canvas, its art centred, as M36's `player.png` does: the engine draws a
 sprite's top-left corner at its entity's point, so each sprite's middle
 is 16 px right of and below it, where the prefabs centre their shapes.
 The enemy turns through four frames, and the bolt's impact sparks are a
-particle sprite at their own small size. `--check` compares decoded
-pixels, since deflate's bytes differ between zlib builds. `player.png`
-itself is not drawn here.
+particle sprite at their own small size. `player.png` itself is not drawn
+here. It is the `sprites` family's builder (`tools/families/sprites.json`),
+which `tungsten asset build` runs.
 
     python3 -B tools/sprites.py            # write assets/sprites/
     python3 -B tools/sprites.py --out DIR  # write DIR instead
-    python3 -B tools/sprites.py --check    # compare assets/sprites/ pixel for pixel
 """
 import argparse
 import math
@@ -246,8 +245,6 @@ PARTICLES = {'spark.png': spark}
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument('--check', action='store_true',
-                        help='compare assets/sprites/ with a fresh render; write nothing')
     parser.add_argument('--out', type=pathlib.Path, default=SPRITES,
                         help='the folder to write, assets/sprites/ by default')
     args = parser.parse_args()
@@ -258,25 +255,6 @@ def main():
     for name, draw in PARTICLES.items():
         width, height, layers = draw()
         drawn[name] = (width, height, render(width, height, layers))
-    if args.check:
-        failed = False
-        for name, image in drawn.items():
-            path = SPRITES / name
-            try:
-                matches = path.is_file() and decode(path.read_bytes()) == image
-            except (ValueError, zlib.error, struct.error) as error:
-                print(f'{name}: unreadable: {error}', file=sys.stderr)
-                matches = None
-            if matches:
-                print(f'{name}: matches')
-            else:
-                if matches is not None:
-                    print(f'{name}: differs from a fresh render', file=sys.stderr)
-                failed = True
-        if failed:
-            return 1
-        print(f'{len(drawn)} sprites match')
-        return 0
     args.out.mkdir(parents=True, exist_ok=True)
     for name, (width, height, rows) in drawn.items():
         (args.out / name).write_bytes(encode(width, height, rows))
