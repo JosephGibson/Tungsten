@@ -49,7 +49,10 @@ use crate::render::{self, RenderArgs};
 mod map;
 mod new;
 
-pub(crate) use new::{DEFAULT_SIZE, NewArgs, insert_entry};
+pub(crate) use new::{
+    DEFAULT_SIZE, Layout, NewArgs, insert_entry, insert_member, lay_out, remove_member,
+    replace_value,
+};
 
 /// `level`'s verb and its arguments.
 #[derive(Debug, Clone, PartialEq)]

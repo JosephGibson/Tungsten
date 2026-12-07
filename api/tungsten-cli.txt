@@ -28,6 +28,11 @@ Commands:
               by its ID: list each in the manifest, a PNG as a sprite or
               with --frame a sheet, print the IDs it registers and check
               the game
+  asset build [<family>...]
+              Build the game's asset families from their family files in
+              tools/families/: the families named, or those whose inputs
+              changed, and every family that uses one; write the files and
+              manifest entries that changed, then check the game
   level <verb>
               Make, edit, read, check and render the game's rooms: new,
               apply, query, map, describe, check, generate or render,
@@ -91,6 +96,15 @@ Options of asset add:
   --anchor <x>,<y>  Each PNG's anchor, in a frame's pixels
   --replace         Copy over each listed entry's file; the manifest
                     stays as it is
+  --dry-run         Report what would be written; write nothing
+  --no-check        Leave out the check after the writes
+
+Options of asset build:
+  --all             Build every family
+  --check           Build every family and write nothing: exit 1 when a
+                    file, an entry or a lock differs from the build's
+  --jobs <n>        Run at most <n> builders at once (default: the
+                    machine's threads)
   --dry-run         Report what would be written; write nothing
   --no-check        Leave out the check after the writes
 

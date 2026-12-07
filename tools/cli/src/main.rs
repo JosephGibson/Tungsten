@@ -6,7 +6,8 @@
 //! 7.2); `schema` prints a file format's JSON Schema (redo 7.20); `level`
 //! edits, reads, checks and renders its rooms (redo 7.12); `asset add`
 //! copies drawn PNG and Aseprite files in, lists them and checks the game
-//! (redo 8.3); a game's family files (redo 8.16) state its generated art.
+//! (redo 8.3); a game's family files (redo 8.16) state its generated art,
+//! which `asset build` builds.
 
 mod args;
 mod asset;
@@ -14,21 +15,17 @@ mod cargo;
 mod check;
 mod describe;
 mod elf;
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "`asset build` reads family files (redo 8.16, Step 3)"
-    )
-)]
 mod family;
+mod generate;
 mod level;
 mod new;
 mod notices;
 mod package;
+mod png;
 mod render;
 mod run;
 mod schema;
+mod sha256;
 
 /// The files `build.rs` embeds, by their path in the engine's repository.
 mod embedded {
@@ -112,6 +109,10 @@ fn main() -> ExitCode {
         Command::AssetAdd(args) => finish(
             "asset add",
             current_dir().and_then(|dir| asset::run(&dir, &args)),
+        ),
+        Command::AssetBuild(args) => finish(
+            "asset build",
+            current_dir().and_then(|dir| generate::run(&dir, &args)),
         ),
     }
 }

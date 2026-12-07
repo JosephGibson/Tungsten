@@ -3071,6 +3071,7 @@ name = "tungsten-cli"
 version = "0.121.0"
 dependencies = [
  "anyhow",
+ "image",
  "serde_json",
  "tungsten-core",
 ]

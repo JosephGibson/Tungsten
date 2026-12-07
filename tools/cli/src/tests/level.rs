@@ -1156,6 +1156,117 @@ fn new_keeps_the_manifests_formatting() {
 }
 
 #[test]
+fn members_are_inserted_replaced_and_removed_in_place() {
+    // One-line entries in a section a member a line (03's manifest).
+    let lined = "{\n  \"sprites\": {\n    \"a\": { \"path\": \"a.png\", \"filter\": \"nearest\" }\n  },\n  \"sounds\": {}\n}\n";
+    assert_eq!(
+        new::insert_member(lined, &["sprites"], "b", &json!({ "path": "b.png" })).unwrap(),
+        lined.replace(
+            "\"nearest\" }\n",
+            "\"nearest\" },\n    \"b\": { \"path\": \"b.png\" }\n"
+        )
+    );
+    assert_eq!(
+        new::insert_member(
+            lined,
+            &["sprites", "a"],
+            "expect",
+            &json!({ "size": [2, 2] })
+        )
+        .unwrap(),
+        lined.replace(
+            "\"nearest\" }",
+            "\"nearest\", \"expect\": { \"size\": [2, 2] } }"
+        )
+    );
+    assert_eq!(
+        new::replace_value(lined, &["sprites", "a", "filter"], &json!("linear")).unwrap(),
+        lined.replace("nearest", "linear")
+    );
+    assert_eq!(
+        new::remove_member(lined, &["sprites", "a", "filter"]).unwrap(),
+        lined.replace(", \"filter\": \"nearest\"", "")
+    );
+    assert_eq!(
+        new::remove_member(lined, &["sprites", "a", "path"]).unwrap(),
+        lined.replace("\"path\": \"a.png\", ", "")
+    );
+    assert_eq!(
+        new::remove_member(lined, &["sprites", "a"]).unwrap(),
+        "{\n  \"sprites\": {},\n  \"sounds\": {}\n}\n"
+    );
+    // An empty section takes a member a line at its key's indent and step.
+    assert_eq!(
+        new::insert_member(lined, &["sounds"], "hit", &json!({ "path": "hit.wav" })).unwrap(),
+        lined.replace(
+            "\"sounds\": {}",
+            "\"sounds\": {\n    \"hit\": {\n      \"path\": \"hit.wav\"\n    }\n  }"
+        )
+    );
+    // Entries a member a line (serde_json's and Python's pretty printers),
+    // and a one-line value among them (the template's boot).
+    let pretty = "{\n  \"sprites\": {\n    \"a\": {\n      \"path\": \"a.png\"\n    }\n  },\n  \"boot\": { \"logo\": \"dot\", \"hold\": 2.0 }\n}\n";
+    assert_eq!(
+        new::insert_member(pretty, &["sprites", "a"], "expect", &json!({ "size": [16, 16] }))
+            .unwrap(),
+        pretty.replace(
+            "\"a.png\"\n",
+            "\"a.png\",\n      \"expect\": {\n        \"size\": [\n          16,\n          16\n        ]\n      }\n"
+        )
+    );
+    assert_eq!(
+        new::insert_member(pretty, &["sprites"], "b", &json!({ "path": "b.png" })).unwrap(),
+        pretty.replace(
+            "\n    }\n  },",
+            "\n    },\n    \"b\": {\n      \"path\": \"b.png\"\n    }\n  },"
+        )
+    );
+    assert_eq!(
+        new::replace_value(pretty, &["boot", "hold"], &json!(3.5)).unwrap(),
+        pretty.replace("2.0", "3.5")
+    );
+    assert_eq!(
+        new::replace_value(pretty, &["sprites", "a"], &json!({ "path": "c.png" })).unwrap(),
+        pretty.replace("a.png", "c.png")
+    );
+    assert_eq!(
+        new::insert_member(pretty, &["boot"], "tint", &json!([1, 1])).unwrap(),
+        pretty.replace("2.0 }", "2.0, \"tint\": [1, 1] }")
+    );
+    // A missing object of the path nests in the value, a member a line as
+    // the root's first section is.
+    assert_eq!(
+        new::insert_member(pretty, &["data", "items"], "sword", &json!({ "damage": 3 }))
+            .unwrap(),
+        pretty.replace(
+            "2.0 }\n}",
+            "2.0 },\n  \"data\": {\n    \"items\": {\n      \"sword\": {\n        \"damage\": 3\n      }\n    }\n  }\n}"
+        )
+    );
+    // The first of several goes with its comma and the next one's indent.
+    let removed = new::remove_member(pretty, &["sprites"]).unwrap();
+    assert_eq!(
+        removed,
+        "{\n  \"boot\": { \"logo\": \"dot\", \"hold\": 2.0 }\n}\n"
+    );
+    // A key that is there, or a path that is not, is refused.
+    assert_eq!(
+        new::insert_member(pretty, &["sprites"], "a", &json!({})),
+        None
+    );
+    assert_eq!(
+        new::insert_member(pretty, &["boot", "logo"], "x", &json!(1)),
+        None
+    );
+    assert_eq!(
+        new::replace_value(pretty, &["sprites", "b"], &json!(1)),
+        None
+    );
+    assert_eq!(new::remove_member(pretty, &["fonts", "a"]), None);
+    assert_eq!(new::remove_member("[]", &["a"]), None);
+}
+
+#[test]
 fn new_refuses_a_taken_id_and_an_existing_file() {
     let dir = game();
     let game = Game::open(&dir).unwrap();

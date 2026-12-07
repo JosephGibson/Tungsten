@@ -2756,6 +2756,7 @@ Example 01's move (the plan's step 3) stopped on its stop condition: with the pl
 **Amended by D-267:** the commands only; `tungsten level generate` writes a generator's rooms as files through the game's build behind `TUNGSTEN_GENERATE` and `TUNGSTEN_GENERATE_RUN`; the rest stand.
 **Amended by D-268:** the commands only; `tungsten level` gains `new` and `map`, `apply` takes `--redo`, `--dry-run` and stdin and writes its files as one set, `--help` and a usage error print one verb's lines, and `tungsten schema` prints `batch` and `script`; the rest stand.
 **Amended by D-337:** the commands only; `tungsten asset add` copies drawn PNG and Aseprite files into a game, lists them, prints the IDs they register and checks the game; the rest stands.
+**Amended by D-338:** the dependencies only; the CLI also depends on the workspace's `image`, PNG only; the rest stands.
 **Date:** 2026-10-19
 **Decision:** The package `tungsten-cli` in `tools/cli/`, a workspace member at the workspace's version with `publish = false`, builds the binary `tungsten` (`doc = false`). It depends on `tungsten-core`, `serde_json` and `anyhow`, and parses its arguments by hand. Q20's tiers: `check` and `package` Must, `new` Should.
 
@@ -5468,3 +5469,11 @@ So a session's speed is in what it writes and redoes, not in its tools' running 
 - Amends `D-061`, `D-182`, `D-242`, `D-267`, `D-321`, `D-333` and `D-334` as their marker lines say.
 - Tiled's isometric import, sounds and fonts through `asset add`, and per-frame hitboxes wait as Later lines, beside `D-336`'s.
 - 8.3 closes with this plan.
+
+## D-338 — `tungsten-cli` reads and writes PNG through the workspace's `image`, PNG only (redo 8.16); its SHA-256 is its own
+**Date:** 2026-12-07
+**Decision:** `tungsten-cli` depends on the workspace's `image` 0.25 with only its `png` feature, the version and features the engine's crates already use, so the lock gains an edge and no package. Satisfies `D-015` rule 2 (PNG). `tools/cli/src/png.rs` decodes and encodes RGBA PNGs and no other format: `tungsten asset build` compares a PNG by its size and decoded pixels, and the loop's placeholders and review pages write theirs through it. The stamps and the locks (`D-223`) hash with the CLI's own SHA-256 (`tools/cli/src/sha256.rs`, FIPS 180-4), so no hash crate joins.
+**Why:** zlib builds write different bytes for the same pixels, so comparing bytes would rewrite a PNG whose pixels held and break a lock that holds; decoding takes inflate and PNG's filters, which the workspace already carries in `image`. SHA-256 is a hundred lines checked against FIPS 180-4's vectors, and a crate for it would be a package the lock does not hold.
+**Consequences:**
+- Amends `D-182`'s dependency list, as its marker line says.
+- The CLI compares Aseprite files through core's reader (`D-336`), not `image`.

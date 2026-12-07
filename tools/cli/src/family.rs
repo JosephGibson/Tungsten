@@ -96,19 +96,42 @@ pub(crate) struct Family {
     /// The families it uses, in the file's order.
     pub(crate) uses: Vec<String>,
     /// Whether `asset lock` may lock it.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "`asset lock` reads it (redo 8.16, Step 5)")
+    )]
     pub(crate) lock: bool,
     /// Its manifest fragment: section, then ID (`data`: kind, then ID),
     /// each entry's JSON as the file gives it, `expect` included.
     pub(crate) assets: Map<String, Value>,
     /// `expect` blocks for entries its builder writes, by `<section>.<id>`.
     pub(crate) expect: BTreeMap<String, Value>,
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "`asset review` shows it (redo 8.16, Step 8)")
+    )]
     pub(crate) palette: Vec<String>,
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "`asset review` shows it (redo 8.16, Step 8)")
+    )]
     pub(crate) notes: String,
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "`asset review` shoots them (redo 8.16, Step 8)")
+    )]
     pub(crate) scenes: Vec<Scene>,
 }
 
 /// One scene its review shoots.
 #[derive(Debug, Clone)]
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "`asset review` shoots it (redo 8.16, Steps 8 and 9)"
+    )
+)]
 pub(crate) struct Scene {
     pub(crate) name: String,
     /// `tungsten render`'s arguments, without `-o`.
@@ -445,7 +468,7 @@ fn is_colour(text: &str) -> bool {
 
 /// Checks a fragment: each section the manifest's, and each entry parsed
 /// alone by core's manifest parse, so its error names the entry.
-fn check_assets(assets: &Map<String, Value>) -> Result<(), String> {
+pub(crate) fn check_assets(assets: &Map<String, Value>) -> Result<(), String> {
     for (section, value) in assets {
         if !SECTIONS.contains(&section.as_str()) {
             return Err(format!(

@@ -8,6 +8,7 @@ use tungsten_core::assets::FilterMode;
 
 use crate::asset::AddArgs;
 use crate::check::Seeds;
+use crate::generate::BuildArgs;
 use crate::level::{ApplyEdit, DEFAULT_SIZE, LevelArgs, NewArgs};
 use crate::render::{self, RenderArgs};
 
@@ -121,6 +122,11 @@ Commands:
               by its ID: list each in the manifest, a PNG as a sprite or
               with --frame a sheet, print the IDs it registers and check
               the game
+  asset build [<family>...]
+              Build the game's asset families from their family files in
+              tools/families/: the families named, or those whose inputs
+              changed, and every family that uses one; write the files and
+              manifest entries that changed, then check the game
   level <verb>
               Make, edit, read, check and render the game's rooms: new,
               apply, query, map, describe, check, generate or render,
@@ -187,6 +193,15 @@ Options of asset add:
   --dry-run         Report what would be written; write nothing
   --no-check        Leave out the check after the writes
 
+Options of asset build:
+  --all             Build every family
+  --check           Build every family and write nothing: exit 1 when a
+                    file, an entry or a lock differs from the build's
+  --jobs <n>        Run at most <n> builders at once (default: the
+                    machine's threads)
+  --dry-run         Report what would be written; write nothing
+  --no-check        Leave out the check after the writes
+
 ",
     level_verbs!(),
     "
@@ -234,8 +249,8 @@ pub(crate) const LEVEL_VERBS: [&str; 8] = [
     "new", "apply", "query", "map", "describe", "check", "generate", "render",
 ];
 
-/// The `asset` verbs (redo 8.3).
-pub(crate) const ASSET_VERBS: [&str; 1] = ["add"];
+/// The `asset` verbs (redo 8.3, 8.16).
+pub(crate) const ASSET_VERBS: [&str; 2] = ["add", "build"];
 
 /// The commands that take a verb, each with its verbs: `OPTIONS` names a
 /// verb's options `<command> <verb>`, as the usage's headings do.
@@ -311,10 +326,30 @@ pub(crate) fn usage_for(args: &[OsString]) -> String {
             )
         }
         Some(command) if command_entry(command).is_some() => {
-            let mut text = command_entry(command).unwrap_or_default().to_owned();
-            if let Some(options) = options_of(command) {
-                text.push('\n');
-                text.push_str(options);
+            // A command with verbs prints the verb's entry and options, or
+            // with no verb named each verb's.
+            let verbs = verbs_of(command).unwrap_or_default();
+            let named = word(1).filter(|verb| verbs.contains(&verb.as_str()));
+            let mut text = String::new();
+            if verbs.is_empty() {
+                text.push_str(command_entry(command).unwrap_or_default());
+                if let Some(options) = options_of(command) {
+                    text.push('\n');
+                    text.push_str(options);
+                }
+            }
+            for verb in verbs
+                .iter()
+                .filter(|verb| named.as_deref().is_none_or(|named| named == **verb))
+            {
+                if !text.is_empty() {
+                    text.push('\n');
+                }
+                text.push_str(command_entry(&format!("{command} {verb}")).unwrap_or_default());
+                if let Some(options) = verb_options(command, verb) {
+                    text.push('\n');
+                    text.push_str(options);
+                }
             }
             text.push_str("\n`tungsten --help` prints every command.");
             text
@@ -404,6 +439,23 @@ fn options_of(command: &str) -> Option<&'static str> {
         .map(|heading| section(USAGE, heading))
 }
 
+/// A verb's `Options of …` block in the usage, when it has one: the block
+/// whose heading names `command` and then `verb` (`asset build`).
+fn verb_options(command: &str, verb: &str) -> Option<&'static str> {
+    USAGE
+        .lines()
+        .filter(|line| line.starts_with("Options of "))
+        .find(|line| {
+            let words: Vec<&str> = line
+                .split(|c: char| !c.is_ascii_alphanumeric())
+                .skip(2)
+                .filter(|word| !word.is_empty())
+                .collect();
+            words.windows(2).any(|pair| pair == [command, verb])
+        })
+        .map(|heading| section(USAGE, heading))
+}
+
 /// A level verb's lines in the usage: its arguments, what it does and its
 /// options.
 fn level_verb(verb: &str) -> &'static str {
@@ -449,6 +501,8 @@ pub(crate) enum Command {
     Level(LevelArgs),
     /// Copy drawn images into the game and list them (redo 8.3).
     AssetAdd(AddArgs),
+    /// Build the game's asset families (redo 8.16).
+    AssetBuild(BuildArgs),
 }
 
 /// `schema`'s format and option.
@@ -583,6 +637,16 @@ const OPTIONS: &[(&str, &[OptionSpec])] = &[
             ("--filter", Some("<filter>")),
             ("--anchor", Some("<x>,<y>")),
             ("--replace", None),
+            ("--dry-run", None),
+            ("--no-check", None),
+        ],
+    ),
+    (
+        "asset build",
+        &[
+            ("--all", None),
+            ("--check", None),
+            ("--jobs", Some("<n>")),
             ("--dry-run", None),
             ("--no-check", None),
         ],
@@ -944,11 +1008,9 @@ fn level(rest: Vec<OsString>) -> Result<Command, UsageError> {
     Ok(Command::Level(args))
 }
 
-/// `asset <verb>`'s arguments (redo 8.3): `add`, its files and options,
-/// each value read here; what the options mean together, and the files,
-/// `asset add` checks against the game.
+/// `asset <verb>`'s arguments: `add` (redo 8.3) or `build` (redo 8.16).
 fn asset(rest: Vec<OsString>) -> Result<Command, UsageError> {
-    const VERBS: &str = "add";
+    const VERBS: &str = "add or build";
     let mut rest = rest.into_iter();
     let Some(verb) = rest.next() else {
         return Err(UsageError(format!("`asset` needs a verb: {VERBS}")));
@@ -960,7 +1022,76 @@ fn asset(rest: Vec<OsString>) -> Result<Command, UsageError> {
     if !ASSET_VERBS.contains(&verb.as_str()) {
         return Err(UsageError(format!("unknown asset verb `{verb}`: {VERBS}")));
     }
-    let (files, options) = split("asset add", rest.collect())?;
+    match verb.as_str() {
+        "build" => asset_build(rest.collect()),
+        _ => asset_add(rest.collect()),
+    }
+}
+
+/// `asset build`'s families and options; whether each family is one,
+/// `asset build` checks against the game.
+fn asset_build(rest: Vec<OsString>) -> Result<Command, UsageError> {
+    let (families, options) = split("asset build", rest)?;
+    let flag = |option: &str| options.iter().any(|(o, _)| *o == option);
+    let mut names = Vec::new();
+    for family in families {
+        let name = family.to_string_lossy().into_owned();
+        if !crate::family::valid_name(&name) {
+            return Err(UsageError(format!(
+                "`{name}`: a family's name is its file's in tools/families/, [a-z][a-z0-9_]*"
+            )));
+        }
+        if !names.contains(&name) {
+            names.push(name);
+        }
+    }
+    let jobs = match options
+        .iter()
+        .find(|(o, _)| *o == "--jobs")
+        .and_then(|(_, v)| v.as_ref())
+    {
+        None => None,
+        Some(jobs) => {
+            let jobs = jobs.to_string_lossy();
+            Some(
+                jobs.trim()
+                    .parse::<usize>()
+                    .ok()
+                    .filter(|n| *n > 0)
+                    .ok_or_else(|| {
+                        UsageError(format!("`--jobs {jobs}`: expected a whole number above 0"))
+                    })?,
+            )
+        }
+    };
+    for option in ["--all", "--check"] {
+        if flag(option) && !names.is_empty() {
+            return Err(UsageError(format!(
+                "`{option}` builds every family: name none with it"
+            )));
+        }
+    }
+    if flag("--check") && (flag("--dry-run") || flag("--no-check")) {
+        return Err(UsageError(
+            "`--check` writes nothing and runs no check: give it without --dry-run and --no-check"
+                .to_owned(),
+        ));
+    }
+    Ok(Command::AssetBuild(BuildArgs {
+        families: names,
+        all: flag("--all"),
+        check: flag("--check"),
+        jobs,
+        dry_run: flag("--dry-run"),
+        no_check: flag("--no-check"),
+    }))
+}
+
+/// `asset add`'s files and options, each value read here; what the
+/// options mean together, and the files, `asset add` checks against the
+/// game.
+fn asset_add(rest: Vec<OsString>) -> Result<Command, UsageError> {
+    let (files, options) = split("asset add", rest)?;
     if files.is_empty() {
         return Err(UsageError(
             "`asset add` needs a <file>: a .png, .aseprite or .ase".to_owned(),
@@ -1036,13 +1167,6 @@ fn asset(rest: Vec<OsString>) -> Result<Command, UsageError> {
 /// A family file's scene (redo 8.16): `tungsten render`'s arguments
 /// without `-o`, read by render's own parser, `-o` a placeholder of the
 /// shot's kind (a `.png`, or with `--loop` a folder).
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "`asset build` reads family files (redo 8.16, Step 3)"
-    )
-)]
 pub(crate) fn scene_render(args: &[String]) -> Result<RenderArgs, String> {
     let rest: Vec<OsString> = args.iter().map(OsString::from).collect();
     let (positional, options) = split("render", rest).map_err(|UsageError(reason)| reason)?;

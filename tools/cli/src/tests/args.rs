@@ -1007,8 +1007,11 @@ fn asset_add_reads_its_files_and_options() {
             &["add", "--no-check"],
             "`asset add` needs a <file>: a .png, .aseprite or .ase",
         ),
-        (&[], "`asset` needs a verb: add"),
-        (&["import", "a.png"], "unknown asset verb `import`: add"),
+        (&[], "`asset` needs a verb: add or build"),
+        (
+            &["import", "a.png"],
+            "unknown asset verb `import`: add or build",
+        ),
         // A misplaced option names every command that owns it.
         (
             &["add", "a.png", "--json"],
@@ -1030,7 +1033,7 @@ fn asset_add_reads_its_files_and_options() {
     assert_eq!(
         parse_str(&["check", "--no-check"]),
         Err(UsageError(
-            "`--no-check` is an option of `asset add`, not of `check`".to_owned()
+            "`--no-check` is an option of `asset add` and `asset build`, not of `check`".to_owned()
         ))
     );
     assert_eq!(
@@ -1094,4 +1097,121 @@ fn asset_adds_usage_lists_its_options() {
     // no block of their own through `asset add` or `level check`.
     assert!(options_of("add").is_none());
     assert!(options_of("check").unwrap().starts_with("Options of check"));
+}
+
+#[test]
+fn asset_build_reads_its_families_and_options() {
+    let build = |args: &[&str]| {
+        let mut all = vec!["asset", "build"];
+        all.extend_from_slice(args);
+        parse_str(&all)
+    };
+    let built = |families: &[&str]| BuildArgs {
+        families: families.iter().map(|name| (*name).to_owned()).collect(),
+        ..BuildArgs::default()
+    };
+    assert_eq!(build(&[]), Ok(Command::AssetBuild(built(&[]))));
+    // Families in order, a repeat once.
+    assert_eq!(
+        build(&["props", "--jobs", "3", "hero", "props", "--no-check"]),
+        Ok(Command::AssetBuild(BuildArgs {
+            jobs: Some(3),
+            no_check: true,
+            ..built(&["props", "hero"])
+        }))
+    );
+    assert_eq!(
+        build(&["--all", "--dry-run"]),
+        Ok(Command::AssetBuild(BuildArgs {
+            all: true,
+            dry_run: true,
+            ..built(&[])
+        }))
+    );
+    assert_eq!(
+        build(&["--check", "--jobs", "1"]),
+        Ok(Command::AssetBuild(BuildArgs {
+            check: true,
+            jobs: Some(1),
+            ..built(&[])
+        }))
+    );
+    for (args, error) in [
+        (
+            &["--jobs", "0"][..],
+            "`--jobs 0`: expected a whole number above 0",
+        ),
+        (
+            &["--jobs", "two"],
+            "`--jobs two`: expected a whole number above 0",
+        ),
+        (&["--jobs"], "`--jobs` needs a <n>"),
+        (
+            &["Props"],
+            "`Props`: a family's name is its file's in tools/families/, [a-z][a-z0-9_]*",
+        ),
+        (
+            &["props", "--all"],
+            "`--all` builds every family: name none with it",
+        ),
+        (
+            &["--check", "props"],
+            "`--check` builds every family: name none with it",
+        ),
+        (
+            &["--check", "--dry-run"],
+            "`--check` writes nothing and runs no check: give it without --dry-run and --no-check",
+        ),
+        (
+            &["--id", "x"],
+            "`--id` is an option of `asset add`, not of `asset build`",
+        ),
+        (&["--all", "--all"], "`--all` is given twice"),
+    ] {
+        assert_eq!(build(args), Err(UsageError(error.to_owned())), "{args:?}");
+    }
+    // `--jobs` and `--all` are its own: elsewhere they name it.
+    assert_eq!(
+        parse_str(&["asset", "add", "a.png", "--jobs", "2"]),
+        Err(UsageError(
+            "`--jobs` is an option of `asset build`, not of `asset add`".to_owned()
+        ))
+    );
+}
+
+#[test]
+fn asset_builds_usage_lists_its_options() {
+    for word in ["asset build [<family>...]", "Options of asset build:"] {
+        assert!(USAGE.contains(word), "{word}");
+    }
+    let (_, options) = OPTIONS
+        .iter()
+        .find(|(name, _)| *name == "asset build")
+        .unwrap();
+    let block = verb_options("asset", "build").unwrap();
+    assert!(block.starts_with("Options of asset build:\n"), "{block}");
+    for (option, _) in *options {
+        assert!(block.contains(&format!("\n  {option} ")), "{option}");
+    }
+    // A mistake in `asset build` prints its entry and options alone.
+    let args: Vec<OsString> = ["asset", "build", "--jobs"]
+        .iter()
+        .map(OsString::from)
+        .collect();
+    let usage = usage_for(&args);
+    assert!(
+        usage.starts_with("  asset build [<family>...]\n"),
+        "{usage}"
+    );
+    assert!(
+        usage.contains("Options of asset build:\n  --all"),
+        "{usage}"
+    );
+    assert!(!usage.contains("asset add"), "{usage}");
+    // With no verb, each verb's.
+    let usage = usage_for(&[OsString::from("asset")]);
+    assert!(
+        usage.contains("Options of asset add:") && usage.contains("Options of asset build:"),
+        "{usage}"
+    );
 }
