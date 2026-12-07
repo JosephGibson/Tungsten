@@ -133,8 +133,8 @@ impl PrefabData {
     /// checks, an unknown component, a value that does not deserialize and
     /// an asset ID that `world` lacks are [`PrefabError::Validation`], whose
     /// message names `tweens`, `tweens[0]` or the [`ComponentError`]; a
-    /// missing prefab or data entry's ID ends with the nearest one, as
-    /// "; did you mean `<id>`?", when one is near.
+    /// missing prefab, data entry or animation's ID ends with the nearest
+    /// one, as "; did you mean `<id>`?", when one is near.
     ///
     /// A prefab that names other prefabs or data entries loads with them in
     /// one [`StagedLoad`](crate::assets::data::StagedLoad), which checks
@@ -174,8 +174,8 @@ impl PrefabData {
     /// Phase two of a load: the fields' checks, the sprite's `asset_id` and
     /// then each variant against the names the World's `AssetRegistry` holds
     /// (as a load-time sprite check reads one, an ability's `icon`), then
-    /// each component's `check_in` against `world`, a missing prefab, data
-    /// or sprite ID with the nearest one appended.
+    /// each component's `check_in` against `world`, a missing prefab, data,
+    /// animation or sprite ID with the nearest one appended.
     pub(crate) fn validate(&self, world: &World) -> Result<(), String> {
         self.validate_fields()?;
         if let Some(sprite) = &self.sprite {

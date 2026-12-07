@@ -1521,6 +1521,7 @@ pub fn tungsten_kit::Clips::aim_strip(impl core::convert::Into<alloc::string::St
 pub fn tungsten_kit::Clips::aim_strips(impl core::convert::Into<alloc::string::String>, impl core::convert::Into<alloc::string::String>) -> Self
 pub fn tungsten_kit::Clips::by_aim(self) -> Self
 pub fn tungsten_kit::Clips::eight([impl core::convert::Into<alloc::string::String>; 8]) -> Self
+pub fn tungsten_kit::Clips::eight_prefixed(impl core::convert::Into<alloc::string::String>) -> Self
 pub fn tungsten_kit::Clips::four(impl core::convert::Into<alloc::string::String>, impl core::convert::Into<alloc::string::String>, impl core::convert::Into<alloc::string::String>, impl core::convert::Into<alloc::string::String>) -> Self
 pub fn tungsten_kit::Clips::from_up(self) -> Self
 pub fn tungsten_kit::Clips::mirrored(impl core::convert::Into<alloc::string::String>) -> Self
@@ -8563,6 +8564,7 @@ pub fn tungsten_kit::Clips::aim_strip(impl core::convert::Into<alloc::string::St
 pub fn tungsten_kit::Clips::aim_strips(impl core::convert::Into<alloc::string::String>, impl core::convert::Into<alloc::string::String>) -> Self
 pub fn tungsten_kit::Clips::by_aim(self) -> Self
 pub fn tungsten_kit::Clips::eight([impl core::convert::Into<alloc::string::String>; 8]) -> Self
+pub fn tungsten_kit::Clips::eight_prefixed(impl core::convert::Into<alloc::string::String>) -> Self
 pub fn tungsten_kit::Clips::four(impl core::convert::Into<alloc::string::String>, impl core::convert::Into<alloc::string::String>, impl core::convert::Into<alloc::string::String>, impl core::convert::Into<alloc::string::String>) -> Self
 pub fn tungsten_kit::Clips::from_up(self) -> Self
 pub fn tungsten_kit::Clips::mirrored(impl core::convert::Into<alloc::string::String>) -> Self

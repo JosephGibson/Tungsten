@@ -2,7 +2,9 @@ use super::*;
 use serde_json::json;
 use tungsten_core::assets::AnimationFrame;
 use tungsten_core::physics::{Collider, PhysicsPlugin, RigidBodyBundle};
-use tungsten_core::{AnimationData, Bundle, ComponentRegistry, SpriteAssetId, Stage, Transform};
+use tungsten_core::{
+    AnimationData, Bundle, ComponentError, ComponentRegistry, SpriteAssetId, Stage, Transform,
+};
 
 use crate::{AnimationPlugin, PlatformerControllerPlugin, spawn_child};
 
@@ -647,6 +649,7 @@ fn an_aim_set_picks_by_elevation_and_flips_left() {
     assert_eq!(world.get::<SpriteFlip>(caster), Some(&SpriteFlip(true)));
     // Five poses: down, down-forward, forward, up-forward, up.
     let five = Clips::aim(["aim_down", "land", "aim_fwd", "alert", "aim_up"]);
+    let clips = registry();
     let mut left = false;
     for (direction, want) in [
         (Vec2::new(1.0, 0.0), "aim_fwd"),
@@ -655,7 +658,7 @@ fn an_aim_set_picks_by_elevation_and_flips_left() {
         (Vec2::new(0.2, -1.0), "aim_up"),
     ] {
         assert_eq!(
-            five.pick(Vec2::X, direction, &mut left).0,
+            five.pick(Vec2::X, direction, &mut left, &clips).0,
             want,
             "{direction}"
         );
@@ -1095,14 +1098,22 @@ const EIGHT: [&str; 8] = [
     "walk_e", "walk_se", "walk_s", "walk_sw", "walk_w", "walk_nw", "walk_n", "walk_ne",
 ];
 
-/// The rig with an eight-way walk, its clips' first frames 200, 210, …
-fn eight_rig() -> (World, Schedule) {
+/// The rig with [`EIGHT`]'s walk clips but `except`, their first frames
+/// 200, 210, … by compass.
+fn walk_rig(except: &[&str]) -> (World, Schedule) {
     let (mut world, schedule) = rig();
     let clips = world.resource_mut::<AnimationRegistry>();
     for (i, id) in (0_u32..).zip(EIGHT) {
-        clips.insert(id.to_string(), clip(200 + 10 * i, 3, 100));
+        if !except.contains(&id) {
+            clips.insert(id.to_string(), clip(200 + 10 * i, 3, 100));
+        }
     }
     (world, schedule)
+}
+
+/// The rig with an eight-way walk, its clips' first frames 200, 210, …
+fn eight_rig() -> (World, Schedule) {
+    walk_rig(&[])
 }
 
 #[test]
@@ -1202,6 +1213,146 @@ fn an_eight_way_set_at_rest_keeps_the_side_last_faced() {
     world.get_mut::<Velocity>(walker).unwrap().0 = Vec2::ZERO;
     frame(&mut world, &mut schedule, 1.0 / 60.0);
     assert_eq!(shown(&world, walker).1, "walk_e");
+}
+
+/// The west side's walk clips, which art drawn facing east leaves out.
+const WEST: [&str; 3] = ["walk_sw", "walk_w", "walk_nw"];
+
+/// A velocity toward each of [`EIGHT`]'s directions in the plain view.
+const COMPASS: [Vec2; 8] = [
+    Vec2::new(40.0, 0.0),
+    Vec2::new(30.0, 30.0),
+    Vec2::new(0.0, 40.0),
+    Vec2::new(-30.0, 30.0),
+    Vec2::new(-40.0, 0.0),
+    Vec2::new(-30.0, -30.0),
+    Vec2::new(0.0, -40.0),
+    Vec2::new(30.0, -30.0),
+];
+
+/// What a walker of `clips` on `rig` shows at each of `velocities`: its
+/// clip, and whether its sprite is flipped. It starts flipped.
+fn walks(rig: (World, Schedule), clips: Clips, velocities: &[Vec2]) -> Vec<(String, bool)> {
+    use tungsten_core::components::SpriteFlip;
+    let (mut world, mut schedule) = rig;
+    let walker = world.spawn_with((
+        CharacterAnimator::new(clips),
+        Velocity(Vec2::ZERO),
+        Sprite::new(SpriteAssetId::new(99)),
+        SpriteFlip(true),
+    ));
+    velocities
+        .iter()
+        .map(|&velocity| {
+            world.get_mut::<Velocity>(walker).unwrap().0 = velocity;
+            frame(&mut world, &mut schedule, 1.0 / 60.0);
+            let flipped = world.get::<SpriteFlip>(walker).unwrap().0;
+            (shown(&world, walker).1, flipped)
+        })
+        .collect()
+}
+
+/// `data` as a walker's idle clip, through the load's check on `world`.
+fn check_idle(world: &World, data: &serde_json::Value) -> Result<(), ComponentError> {
+    world.resource::<ComponentRegistry>().check_in(
+        "character_animator",
+        &json!({ "idle": data }),
+        world,
+    )
+}
+
+#[test]
+fn an_eight_way_set_by_prefix_names_its_eight_clips() {
+    let data = json!({ "eight": "walk" });
+    let clips: Clips = serde_json::from_value(data.clone()).unwrap();
+    assert_eq!(clips, Clips::eight_prefixed("walk"));
+    assert_eq!(serde_json::to_value(&clips).unwrap(), data);
+    assert!(serde_json::from_value::<Clips>(json!({ "eight": "" })).is_err());
+    let (world, schedule) = eight_rig();
+    check_idle(&world, &data).unwrap();
+    // Every sector its own clip, none flipped.
+    let own: Vec<(String, bool)> = EIGHT.iter().map(|id| (id.to_string(), false)).collect();
+    assert_eq!(walks((world, schedule), clips, &COMPASS), own);
+}
+
+#[test]
+fn an_eight_way_set_without_the_west_side_shows_the_east_side_flipped() {
+    // West, south-west, north-west, then east, south and north.
+    let turns = [
+        COMPASS[4], COMPASS[3], COMPASS[5], COMPASS[0], COMPASS[2], COMPASS[6],
+    ];
+    let mirrored = [
+        ("walk_e", true),
+        ("walk_se", true),
+        ("walk_ne", true),
+        ("walk_e", false),
+        ("walk_s", false),
+        ("walk_n", false),
+    ]
+    .map(|(id, flipped)| (id.to_string(), flipped));
+    let object = json!({ "eight": {
+        "e": "walk_e", "se": "walk_se", "s": "walk_s", "n": "walk_n", "ne": "walk_ne"
+    } });
+    for data in [json!({ "eight": "walk" }), object.clone()] {
+        let (world, schedule) = walk_rig(&WEST);
+        // The load takes either with no west clip.
+        check_idle(&world, &data).unwrap();
+        let clips: Clips = serde_json::from_value(data.clone()).unwrap();
+        assert_eq!(walks((world, schedule), clips, &turns), mirrored, "{data}");
+    }
+    let clips: Clips = serde_json::from_value(object.clone()).unwrap();
+    assert_eq!(serde_json::to_value(&clips).unwrap(), object);
+    // A prefix's west clip the manifest has shows as its own, unflipped.
+    let (mut world, schedule) = walk_rig(&WEST);
+    world
+        .resource_mut::<AnimationRegistry>()
+        .insert("walk_w".to_string(), clip(240, 3, 100));
+    assert_eq!(
+        walks(
+            (world, schedule),
+            Clips::eight_prefixed("walk"),
+            &[COMPASS[4], COMPASS[3]]
+        ),
+        [("walk_w".to_string(), false), ("walk_se".to_string(), true)]
+    );
+}
+
+#[test]
+fn the_load_names_a_missing_east_side_clip_and_the_nearest_id() {
+    let (world, _) = walk_rig(&["walk_ne", "walk_sw", "walk_w", "walk_nw"]);
+    let error = check_idle(&world, &json!({ "eight": "walk" })).unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "component `character_animator`, field `idle.eight.ne`: unknown animation `walk_ne`"
+    );
+    // A west clip the object form gives is checked.
+    let given = json!({ "eight": {
+        "e": "walk_e", "se": "walk_se", "s": "walk_s", "w": "walk_w", "n": "walk_n", "ne": "walk_e"
+    } });
+    let error = check_idle(&world, &given).unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("field `idle.eight.w`: unknown animation `walk_w`"),
+        "{error}"
+    );
+    // A prefab's load names the nearest ID.
+    let dir = std::env::temp_dir().join(format!("tungsten_kit_eight_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("walker.json");
+    std::fs::write(
+        &path,
+        r#"{ "components": { "character_animator": { "idle": { "eight": "wlak" } } } }"#,
+    )
+    .unwrap();
+    let error = tungsten_core::PrefabData::load(&path, &world)
+        .unwrap_err()
+        .to_string();
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert!(
+        error.contains("field `idle.eight.e`: unknown animation `wlak_e`; did you mean `walk_e`?"),
+        "{error}"
+    );
 }
 
 #[test]
