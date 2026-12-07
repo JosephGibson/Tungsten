@@ -59,7 +59,7 @@ pub use component_registry::{
 pub use components::{
     DrawHeight, Light, LightKind, MeshParticle, ParallaxLayer, Particle, ParticleEmitter,
     ParticleEmitterState, Sprite, SpriteSquashStretch, SquashStretchState, SquashTrigger, Tag,
-    Transform, ViewFocus, Visibility, parallax_world_position, sprite_point,
+    Transform, ViewFocus, Visibility, parallax_world_position, sprite_point, sprite_spot,
     sync_position_to_transform,
 };
 pub use config::{

@@ -19,6 +19,11 @@ component animation: An animated sprite: its current frame written into the enti
   field id: text — a manifest animation ID
   genres: platformer, top_down
   sample: { "id": "blink" }
+component at_point: Puts the entity, a child, where its parent's shown frame draws a named point plus an offset, each frame: both in the sprite's pixels, so they flip, scale, turn and lift with the parent; a frame without the point holds the last one found, what hangs from the entity follows it in the same frame, and under a floors table it takes its parent's floor.
+  field point: text — the parent's sprite point it follows, by name, not empty
+  field offset: [x, y] = [0.0, 0.0] — sprite pixels from the point, flipped, scaled and turned with the parent, each axis within ±16384
+  genres: platformer, arpg
+  sample: { "point": "hand" }
 component attack_tokens: A target's attack tokens: how many attackers of each kind may hold one at once, an `attack` step taking one before it closes and giving it back after its strike; a kind it does not name limits nothing. Not saved: a load gives it back with none held.
   field kinds: `{ "<kind>": <tokens> }`, each 0 to 255 = {} — each token kind and how many attackers of it may hold one at once; at most 16 kinds
   field steal: f32 (>= 0) = 48.0 — the pixels by which a waiter nearer the target than the farthest unstruck holder of its kind takes that holder's token

@@ -56,6 +56,7 @@ const HIERARCHY: &str = "the hierarchy: children come back from their parent's f
 pub const UNSAVED_COMPONENTS: &[(&str, &str)] = &[
     ("action_input", RULE),
     ("animation", PRESENTATION),
+    ("at_point", HIERARCHY),
     ("attack_tokens", TOKENS),
     ("camera_rig", PRESENTATION),
     ("camera_target", RULE),

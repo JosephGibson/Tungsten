@@ -39,7 +39,7 @@ use crate::testing::Harness;
 /// `post_update` with `DefaultPlugins`, then `KitPlugins::set()`, the sound
 /// plugin, the trigger zone and the state machine: the present phase after
 /// the late propagation and before the camera.
-const KIT_POST_UPDATE: &str = "post_update: physics_sync, transform_propagate, effect_look, burst_cleanup, particle_count_refresh, particle_emit, particle_tick, tween_tick, squash_stretch_trigger, squash_stretch_tick, shake_tick, transform_propagate_late, kit_present, animation_tick, hit_flash_tick, camera_target, label_tick, oscillator_present, facing, character_animator, hit_stop_present, depth_sort, effect_look_late, interact_prompt, say_tick, ground_item_labels, kit_debug_draw, hit_sound, camera_update";
+const KIT_POST_UPDATE: &str = "post_update: physics_sync, transform_propagate, effect_look, burst_cleanup, particle_count_refresh, particle_emit, particle_tick, tween_tick, squash_stretch_trigger, squash_stretch_tick, shake_tick, transform_propagate_late, kit_present, animation_tick, hit_flash_tick, camera_target, label_tick, oscillator_present, facing, character_animator, hit_stop_present, point_follow, depth_sort, effect_look_late, interact_prompt, say_tick, ground_item_labels, kit_debug_draw, hit_sound, camera_update";
 
 /// `fixed_update` with the same plugins: the six fixed phases around
 /// `physics_step`, each member in its registration order but where an edge
@@ -4299,4 +4299,77 @@ fn a_build_climbs_its_bands_in_order_at_three_frame_rates() {
             Applied::Applied
         );
     }
+}
+
+/// The point follower's light under a floors table (redo 8.3): a child at
+/// its floor-1 holder's `orb` takes the holder's floor, so the frame sends
+/// its light a storey up, leaves it out while the focus is downstairs, and
+/// sends it unlifted once the holder comes down.
+#[test]
+fn a_point_followers_light_takes_its_holders_floor_in_the_frame() {
+    use glam::Vec3;
+    use tungsten_core::{Above, Floor, Floors, Light, PhysicsLayers, ViewFocus};
+    let mut harness = Harness::new(kit_app());
+    let world = harness.world_mut();
+    let lamp = {
+        let assets = world.resource_mut::<AssetRegistry>();
+        let lamp = assets.register_sprite(
+            "lamp".into(),
+            FilterMode::Nearest,
+            16,
+            16,
+            PathBuf::from("test/lamp.png"),
+            TextureHandle(0),
+            UvRect::FULL,
+            None,
+            None,
+            None,
+        );
+        assets.set_sprite_frame("lamp", None, Some([8.0, 16.0]));
+        assets.set_sprite_points("lamp", [("orb".to_owned(), [4.0, 2.0])].into());
+        lamp
+    };
+    let physics = PhysicsLayers::new([("world".to_owned(), 0), ("world_1".to_owned(), 1)]);
+    let levels: [(i8, &[&str]); 1] = [(1, &["world_1"])];
+    world.insert_resource(Floors::new(24.0, Above::Hide, &["world"], &levels, &physics).unwrap());
+    let holder = world.spawn_with((
+        Transform::from_position(Vec2::new(100.0, 100.0)),
+        Sprite::new(lamp),
+        Floor(1),
+    ));
+    let child = spawn_child(
+        world,
+        holder,
+        Vec2::ZERO,
+        (
+            Transform::default(),
+            crate::kit::AtPoint::new("orb"),
+            Light::point(Vec3::Y, 50.0),
+        ),
+    );
+    let focus = world.spawn_with((
+        Transform::from_position(Vec2::new(120.0, 100.0)),
+        ViewFocus::default(),
+        Floor(1),
+    ));
+    let sent = |harness: &Harness| -> Vec<[f32; 2]> {
+        let ubo = harness.draw().unwrap().light_ubo;
+        (ubo.lights[..ubo.count_pad[0] as usize].iter())
+            .map(|light| [light.position_radius[0], light.position_radius[1]])
+            .collect()
+    };
+    // The orb (4, 2) less the feet (8, 16) from (100, 100), a storey up.
+    harness.step(1);
+    assert_eq!(harness.world().get::<Floor>(child), Some(&Floor(1)));
+    assert_eq!(sent(&harness), [[96.0, 62.0]]);
+    // The focus downstairs: floor 1's light is left out.
+    harness.world_mut().insert(focus, Floor(0));
+    harness.step(1);
+    assert_eq!(sent(&harness), Vec::<[f32; 2]>::new());
+    // The holder downstairs: its child follows it, and the light is sent
+    // where the point stands.
+    harness.world_mut().insert(holder, Floor(0));
+    harness.step(1);
+    assert_eq!(harness.world().get::<Floor>(child), Some(&Floor(0)));
+    assert_eq!(sent(&harness), [[96.0, 86.0]]);
 }

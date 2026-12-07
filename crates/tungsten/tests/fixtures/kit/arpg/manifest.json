@@ -74,6 +74,9 @@
     },
     "duelist": {
       "path": "prefabs/duelist.json"
+    },
+    "blade_glint": {
+      "path": "prefabs/blade_glint.json"
     }
   },
   "data": {

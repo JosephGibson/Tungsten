@@ -400,6 +400,8 @@
 //!   [`CharacterAnimatorPlugin`]: the clip a character's motion and facing
 //!   pick, rules over tags and motion, and one-shots over both. [`Facing`] and
 //!   [`FacingPlugin`]: the way an entity faces, turning it when asked.
+//!   [`AtPoint`] and [`AtPointPlugin`]: a child at a named point of its
+//!   parent's drawn sprite each frame, a light on it with it, `at_point`.
 //!   [`Looks`], [`TagLook`] and [`LooksPlugin`]: looks an entity shows
 //!   while its tags pass a filter, growing in over their time and mirrored
 //!   by its facing. [`HealthBar`] and [`HealthBarPlugin`]: a bar over an
@@ -613,6 +615,7 @@ pub use overlap::projectile::{
 pub use overlap::trigger::{TriggerEntered, TriggerZone};
 pub use overlap::zone::{ZONE_TICK, Zone, ZoneEntered, ZonePlugin};
 pub use present::animation::{ANIMATION_TICK, AnimationPlugin};
+pub use present::at_point::{AtPoint, AtPointPlugin, POINT_FOLLOW};
 pub use present::burst::{
     BURST_CLEANUP, BurstBudget, BurstPlugin, ParticleBurst, burst, burst_with,
 };
@@ -663,35 +666,36 @@ pub mod prelude {
     pub use crate::build::BuildPlugins;
     pub use crate::{
         Abilities, AbilitiesPlugin, Ability, AbilityTarget, AbilityUsed, ActionInput,
-        ActionInputPlugin, Aim, AimPlugin, AnimationPlugin, Applied, BodyPoints, BurstBudget,
-        BurstPlugin, CameraRigId, CameraRigPlugin, CameraTarget, CameraTargetPlugin, CameraZone,
-        Cap, CapPlugin, CharacterAnimator, CharacterAnimatorPlugin, Chemistry, ChemistryPlugin,
-        Children, ClipRule, Clips, Conduct, Cone, ContactDamage, ContactDamagePlugin, Conversion,
-        Cooldown, CooldownElapsed, CooldownPlugin, Counters, CountersPlugin, CueAction, CueEvent,
-        CueListener, Cues, CuesOnEvent, CuesPlugin, Curve, DamageKinds, DamagePart, DamageRequest,
-        Damaged, DamagedPart, DepthSort, DepthSortPlugin, DespawnOutside, DespawnOutsidePlugin,
-        Direction, Door, Effect, EffectApplied, EffectExpired, EffectInstance, EffectRequest,
-        Effects, EffectsPlugin, Expire, Facing, FacingPlugin, Flags, Follow, FollowPlugin,
-        HealRequest, Healed, Health, HealthBar, HealthBarPlugin, HealthPlugin, HierarchyPlugin,
-        Hit, HitFlash, HitPlugin, HitShape, HitStopPlugin, HitStops, Hitbox, Hold, Hurtbox,
-        ImmunePart, Intent, Interaction, KitDebug, KitDebugPlugin, KitPlugins, KitRng, KitTrace,
-        Knockback, KnockbackPlugin, LabelStyle, Level, LevelPlugin, LevelUp, Lifetime,
-        LifetimePlugin, LinearMotion, LinearMotionPlugin, Lob, LocalOffset, Looks, LooksPlugin,
-        Modifier, NavBudget, NavGoal, NavPlugin, Navigator, Offer, Offers, Orbit, OrbitPlugin,
-        Oscillator, OscillatorPlugin, Output, Parent, ParticleBurst, Past, PathEnd, PathFollower,
-        PathFollowerPlugin, Payload, Penetration, Phase, PickedUp, Pickup, PickupPlugin, Place,
-        PlatformerController, PlatformerControllerPlugin, PointsPlugin, Projectile,
-        ProjectileBounced, ProjectileExpired, ProjectilePassed, ProjectilePlugin, Reaction,
-        Refresh, Resist, Scaled, Shield, SoundOnEvent, Source, SourcePlugin, SpawnChildren,
-        SpawnChildrenPlugin, SpawnWith, Spawner, SpawnerPlugin, SpeedLimit, SpeedLimitPlugin,
-        StateMachine, StateMachinePlugin, Stats, StatsPlugin, StayInView, StayInViewPlugin,
-        Steering, SteeringPlugin, Struck, TagFilter, TagLook, Tags, TagsPlugin, Target,
-        TopDownMover, TopDownMoverPlugin, TraceEntry, TraceKind, Trigger, TriggerEntered,
-        TriggerZone, Used, Walker, WalkerPlugin, WallContact, Waves, WavesPlugin, WeightedTable,
-        WorldBounds, WorldCue, Wrap, WrapPlugin, Zone, ZoneEntered, ZonePlugin, burst, carried_by,
-        carrier_of, carry, cursor_to_world, damage, despawn_recursive, end_effect, ensure_phases,
-        face_toward, find_path, float_label, heal, hit_stop, kill, knock_back, navigate, release,
-        spawn_child, start_waves, steered_direction, stimulate, stopped, use_ability,
+        ActionInputPlugin, Aim, AimPlugin, AnimationPlugin, Applied, AtPoint, AtPointPlugin,
+        BodyPoints, BurstBudget, BurstPlugin, CameraRigId, CameraRigPlugin, CameraTarget,
+        CameraTargetPlugin, CameraZone, Cap, CapPlugin, CharacterAnimator, CharacterAnimatorPlugin,
+        Chemistry, ChemistryPlugin, Children, ClipRule, Clips, Conduct, Cone, ContactDamage,
+        ContactDamagePlugin, Conversion, Cooldown, CooldownElapsed, CooldownPlugin, Counters,
+        CountersPlugin, CueAction, CueEvent, CueListener, Cues, CuesOnEvent, CuesPlugin, Curve,
+        DamageKinds, DamagePart, DamageRequest, Damaged, DamagedPart, DepthSort, DepthSortPlugin,
+        DespawnOutside, DespawnOutsidePlugin, Direction, Door, Effect, EffectApplied,
+        EffectExpired, EffectInstance, EffectRequest, Effects, EffectsPlugin, Expire, Facing,
+        FacingPlugin, Flags, Follow, FollowPlugin, HealRequest, Healed, Health, HealthBar,
+        HealthBarPlugin, HealthPlugin, HierarchyPlugin, Hit, HitFlash, HitPlugin, HitShape,
+        HitStopPlugin, HitStops, Hitbox, Hold, Hurtbox, ImmunePart, Intent, Interaction, KitDebug,
+        KitDebugPlugin, KitPlugins, KitRng, KitTrace, Knockback, KnockbackPlugin, LabelStyle,
+        Level, LevelPlugin, LevelUp, Lifetime, LifetimePlugin, LinearMotion, LinearMotionPlugin,
+        Lob, LocalOffset, Looks, LooksPlugin, Modifier, NavBudget, NavGoal, NavPlugin, Navigator,
+        Offer, Offers, Orbit, OrbitPlugin, Oscillator, OscillatorPlugin, Output, Parent,
+        ParticleBurst, Past, PathEnd, PathFollower, PathFollowerPlugin, Payload, Penetration,
+        Phase, PickedUp, Pickup, PickupPlugin, Place, PlatformerController,
+        PlatformerControllerPlugin, PointsPlugin, Projectile, ProjectileBounced, ProjectileExpired,
+        ProjectilePassed, ProjectilePlugin, Reaction, Refresh, Resist, Scaled, Shield,
+        SoundOnEvent, Source, SourcePlugin, SpawnChildren, SpawnChildrenPlugin, SpawnWith, Spawner,
+        SpawnerPlugin, SpeedLimit, SpeedLimitPlugin, StateMachine, StateMachinePlugin, Stats,
+        StatsPlugin, StayInView, StayInViewPlugin, Steering, SteeringPlugin, Struck, TagFilter,
+        TagLook, Tags, TagsPlugin, Target, TopDownMover, TopDownMoverPlugin, TraceEntry, TraceKind,
+        Trigger, TriggerEntered, TriggerZone, Used, Walker, WalkerPlugin, WallContact, Waves,
+        WavesPlugin, WeightedTable, WorldBounds, WorldCue, Wrap, WrapPlugin, Zone, ZoneEntered,
+        ZonePlugin, burst, carried_by, carrier_of, carry, cursor_to_world, damage,
+        despawn_recursive, end_effect, ensure_phases, face_toward, find_path, float_label, heal,
+        hit_stop, kill, knock_back, navigate, release, spawn_child, start_waves, steered_direction,
+        stimulate, stopped, use_ability,
     };
 }
 

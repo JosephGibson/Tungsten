@@ -197,6 +197,9 @@
     },
     "bearer": {
       "path": "prefabs/bearer.json"
+    },
+    "held_lamp": {
+      "path": "prefabs/held_lamp.json"
     }
   },
   "data": {

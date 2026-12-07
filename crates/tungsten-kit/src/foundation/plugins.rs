@@ -53,6 +53,7 @@ use crate::overlap::pickup::PickupPlugin;
 use crate::overlap::projectile::ProjectilePlugin;
 use crate::overlap::zone::ZonePlugin;
 use crate::present::animation::AnimationPlugin;
+use crate::present::at_point::AtPointPlugin;
 use crate::present::burst::BurstPlugin;
 use crate::present::camera::{CameraRigPlugin, CameraTargetPlugin};
 use crate::present::character::CharacterAnimatorPlugin;
@@ -106,7 +107,8 @@ impl KitPlugins {
     /// the top-down mover, zone, action input, the camera target, the camera
     /// rigs, stats, counters, cooldown, spawn children, cues, linear motion,
     /// the oscillator, steering, follow, orbit, knockback, the speed limit,
-    /// wrap, stay in view, aim, facing, the character animator, depth sort,
+    /// wrap, stay in view, aim, facing, the character animator, the point
+    /// follower, depth sort,
     /// the hit shapes, contact damage, projectiles, pickups, impact damage,
     /// effects, looks by tags, health bars, particle bursts, chemistry,
     /// abilities, levels, caps, the interactor, the dialogue kinds, barks,
@@ -152,6 +154,7 @@ impl KitPlugins {
             .with(AimPlugin)
             .with(FacingPlugin)
             .with(CharacterAnimatorPlugin)
+            .with(AtPointPlugin)
             .with(DepthSortPlugin)
             .with(HitPlugin)
             .with(ContactDamagePlugin)

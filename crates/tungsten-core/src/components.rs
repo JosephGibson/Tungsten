@@ -238,12 +238,65 @@ impl Default for ViewFocus {
 /// ```
 #[must_use]
 pub fn sprite_point(world: &World, entity: Entity, name: &str) -> Option<Vec2> {
+    let (transform, asset) = drawn_sprite(world, entity)?;
+    Some(spot_on(world, entity, transform, asset, asset.point(name)?))
+}
+
+/// Where the default extract draws `at`, a spot in the pixels of
+/// `entity`'s current sprite from its top-left (redo 8.3): placed as
+/// [`sprite_point`] places a named point, mirrored, scaled, turned, lifted
+/// and through the view, for a spot no manifest names, such as a point
+/// plus an offset. `None` without a `Transform`, a [`Sprite`] or its
+/// registered sprite.
+///
+/// ```
+/// use glam::Vec2;
+/// use std::path::PathBuf;
+/// use tungsten_core::assets::{FilterMode, UvRect};
+/// use tungsten_core::components::SpriteFlip;
+/// use tungsten_core::{AssetRegistry, Sprite, TextureHandle, Transform, World, sprite_spot};
+///
+/// let mut world = World::new();
+/// let mut assets = AssetRegistry::new();
+/// let keg = assets.register_sprite(
+///     "keg".into(), FilterMode::Nearest, 16, 32, PathBuf::from("keg.png"),
+///     TextureHandle(0), UvRect::FULL, None, None, None,
+/// );
+/// world.insert_resource(assets);
+/// let entity = world.spawn_with((Transform::from_position(Vec2::new(100.0, 50.0)), Sprite::new(keg)));
+/// assert_eq!(sprite_spot(&world, entity, [10.0, 4.0]), Some(Vec2::new(110.0, 54.0)));
+/// // Flipped, the spot is mirrored across the image.
+/// world.insert(entity, SpriteFlip(true));
+/// assert_eq!(sprite_spot(&world, entity, [10.0, 4.0]), Some(Vec2::new(106.0, 54.0)));
+/// ```
+#[must_use]
+pub fn sprite_spot(world: &World, entity: Entity, at: [f32; 2]) -> Option<Vec2> {
+    let (transform, asset) = drawn_sprite(world, entity)?;
+    Some(spot_on(world, entity, transform, asset, at))
+}
+
+/// `entity`'s `Transform` and the registered sprite its [`Sprite`] shows.
+fn drawn_sprite(
+    world: &World,
+    entity: Entity,
+) -> Option<(&Transform, &crate::assets::SpriteAsset)> {
     let transform = world.get::<Transform>(entity)?;
     let sprite = world.get::<Sprite>(entity)?;
     let asset = world
         .get_resource::<crate::assets::AssetRegistry>()?
         .sprite(sprite.asset_id)?;
-    let point = asset.point(name)?;
+    Some((transform, asset))
+}
+
+/// Where the default extract draws `at` of `asset` on `entity`, drawn at
+/// `transform`: [`sprite_point`]'s and [`sprite_spot`]'s placing.
+fn spot_on(
+    world: &World,
+    entity: Entity,
+    transform: &Transform,
+    asset: &crate::assets::SpriteAsset,
+    at: [f32; 2],
+) -> Vec2 {
     let flip = world.get::<SpriteFlip>(entity).is_some_and(|flip| flip.0);
     let width = asset.width as f32;
     let mirror = |at: [f32; 2]| if flip { [width - at[0], at[1]] } else { at };
@@ -267,8 +320,8 @@ pub fn sprite_point(world: &World, entity: Entity, name: &str) -> Option<Vec2> {
         let arm = size * 0.5 - anchor;
         top_left += turn(arm) - arm - anchor;
     }
-    let local = Vec2::from(mirror(point)) * transform.scale;
-    Some(orientation.to_ground(top_left + size * 0.5 + turn(local - size * 0.5)))
+    let local = Vec2::from(mirror(at)) * transform.scale;
+    orientation.to_ground(top_left + size * 0.5 + turn(local - size * 0.5))
 }
 
 /// Draws its entity's sprite on the stock sprite pipeline though the sprite

@@ -1,0 +1,22 @@
+{
+  "tag": "blade_glint",
+  "components": {
+    "at_point": {
+      "point": "blade",
+      "offset": [
+        2,
+        0
+      ]
+    },
+    "light": {
+      "kind": "point",
+      "radius": 32,
+      "color": [
+        0.6,
+        0.8,
+        1.0
+      ],
+      "intensity": 1.0
+    }
+  }
+}

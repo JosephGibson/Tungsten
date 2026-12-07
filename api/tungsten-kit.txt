@@ -1178,6 +1178,45 @@ impl core::marker::Unpin for tungsten_kit::AnimationPlugin
 impl core::marker::UnsafeUnpin for tungsten_kit::AnimationPlugin
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::AnimationPlugin
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::AnimationPlugin
+pub struct tungsten_kit::prelude::AtPoint
+impl tungsten_kit::AtPoint
+pub fn tungsten_kit::AtPoint::new(impl core::convert::Into<alloc::string::String>) -> Self
+pub fn tungsten_kit::AtPoint::offset(&self) -> glam::f32::vec2::Vec2
+pub fn tungsten_kit::AtPoint::point(&self) -> &str
+pub fn tungsten_kit::AtPoint::with_offset(self, glam::f32::vec2::Vec2) -> Self
+impl core::clone::Clone for tungsten_kit::AtPoint
+pub fn tungsten_kit::AtPoint::clone(&self) -> tungsten_kit::AtPoint
+impl core::cmp::PartialEq for tungsten_kit::AtPoint
+pub fn tungsten_kit::AtPoint::eq(&self, &tungsten_kit::AtPoint) -> bool
+impl core::fmt::Debug for tungsten_kit::AtPoint
+pub fn tungsten_kit::AtPoint::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tungsten_kit::AtPoint
+impl tungsten_core::inspect::Inspectable for tungsten_kit::AtPoint
+pub fn tungsten_kit::AtPoint::inspect_rows(&self) -> alloc::vec::Vec<(&'static str, alloc::string::String)>
+impl core::marker::Freeze for tungsten_kit::AtPoint
+impl core::marker::Send for tungsten_kit::AtPoint
+impl core::marker::Sync for tungsten_kit::AtPoint
+impl core::marker::Unpin for tungsten_kit::AtPoint
+impl core::marker::UnsafeUnpin for tungsten_kit::AtPoint
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::AtPoint
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::AtPoint
+pub struct tungsten_kit::prelude::AtPointPlugin
+impl core::clone::Clone for tungsten_kit::AtPointPlugin
+pub fn tungsten_kit::AtPointPlugin::clone(&self) -> tungsten_kit::AtPointPlugin
+impl core::default::Default for tungsten_kit::AtPointPlugin
+pub fn tungsten_kit::AtPointPlugin::default() -> tungsten_kit::AtPointPlugin
+impl core::fmt::Debug for tungsten_kit::AtPointPlugin
+pub fn tungsten_kit::AtPointPlugin::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for tungsten_kit::AtPointPlugin
+impl tungsten_core::schedule::Plugin for tungsten_kit::AtPointPlugin
+pub fn tungsten_kit::AtPointPlugin::build(&self, &mut tungsten_core::schedule::Schedule, &mut tungsten_core::ecs::world::World)
+impl core::marker::Freeze for tungsten_kit::AtPointPlugin
+impl core::marker::Send for tungsten_kit::AtPointPlugin
+impl core::marker::Sync for tungsten_kit::AtPointPlugin
+impl core::marker::Unpin for tungsten_kit::AtPointPlugin
+impl core::marker::UnsafeUnpin for tungsten_kit::AtPointPlugin
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::AtPointPlugin
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::AtPointPlugin
 pub struct tungsten_kit::prelude::BodyPoints
 impl tungsten_kit::BodyPoints
 pub fn tungsten_kit::BodyPoints::get(&self, &str) -> core::option::Option<glam::f32::vec2::Vec2>
@@ -8088,6 +8127,45 @@ impl core::marker::Unpin for tungsten_kit::AnimationPlugin
 impl core::marker::UnsafeUnpin for tungsten_kit::AnimationPlugin
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::AnimationPlugin
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::AnimationPlugin
+pub struct tungsten_kit::AtPoint
+impl tungsten_kit::AtPoint
+pub fn tungsten_kit::AtPoint::new(impl core::convert::Into<alloc::string::String>) -> Self
+pub fn tungsten_kit::AtPoint::offset(&self) -> glam::f32::vec2::Vec2
+pub fn tungsten_kit::AtPoint::point(&self) -> &str
+pub fn tungsten_kit::AtPoint::with_offset(self, glam::f32::vec2::Vec2) -> Self
+impl core::clone::Clone for tungsten_kit::AtPoint
+pub fn tungsten_kit::AtPoint::clone(&self) -> tungsten_kit::AtPoint
+impl core::cmp::PartialEq for tungsten_kit::AtPoint
+pub fn tungsten_kit::AtPoint::eq(&self, &tungsten_kit::AtPoint) -> bool
+impl core::fmt::Debug for tungsten_kit::AtPoint
+pub fn tungsten_kit::AtPoint::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tungsten_kit::AtPoint
+impl tungsten_core::inspect::Inspectable for tungsten_kit::AtPoint
+pub fn tungsten_kit::AtPoint::inspect_rows(&self) -> alloc::vec::Vec<(&'static str, alloc::string::String)>
+impl core::marker::Freeze for tungsten_kit::AtPoint
+impl core::marker::Send for tungsten_kit::AtPoint
+impl core::marker::Sync for tungsten_kit::AtPoint
+impl core::marker::Unpin for tungsten_kit::AtPoint
+impl core::marker::UnsafeUnpin for tungsten_kit::AtPoint
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::AtPoint
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::AtPoint
+pub struct tungsten_kit::AtPointPlugin
+impl core::clone::Clone for tungsten_kit::AtPointPlugin
+pub fn tungsten_kit::AtPointPlugin::clone(&self) -> tungsten_kit::AtPointPlugin
+impl core::default::Default for tungsten_kit::AtPointPlugin
+pub fn tungsten_kit::AtPointPlugin::default() -> tungsten_kit::AtPointPlugin
+impl core::fmt::Debug for tungsten_kit::AtPointPlugin
+pub fn tungsten_kit::AtPointPlugin::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for tungsten_kit::AtPointPlugin
+impl tungsten_core::schedule::Plugin for tungsten_kit::AtPointPlugin
+pub fn tungsten_kit::AtPointPlugin::build(&self, &mut tungsten_core::schedule::Schedule, &mut tungsten_core::ecs::world::World)
+impl core::marker::Freeze for tungsten_kit::AtPointPlugin
+impl core::marker::Send for tungsten_kit::AtPointPlugin
+impl core::marker::Sync for tungsten_kit::AtPointPlugin
+impl core::marker::Unpin for tungsten_kit::AtPointPlugin
+impl core::marker::UnsafeUnpin for tungsten_kit::AtPointPlugin
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::AtPointPlugin
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::AtPointPlugin
 pub struct tungsten_kit::AttackTokens
 impl tungsten_kit::AttackTokens
 pub fn tungsten_kit::AttackTokens::held(&self) -> impl core::iter::traits::iterator::Iterator<Item = (tungsten_core::ecs::entity::Entity, &str, bool)> + '_
@@ -15382,6 +15460,7 @@ pub const tungsten_kit::PERCEIVE: &str
 pub const tungsten_kit::PICKUP_MAGNET: &str
 pub const tungsten_kit::PICKUP_TICK: &str
 pub const tungsten_kit::PLATFORMER_CONTROLLER: &str
+pub const tungsten_kit::POINT_FOLLOW: &str
 pub const tungsten_kit::PROJECTILE_TICK: &str
 pub const tungsten_kit::QUEST_TICK: &str
 pub const tungsten_kit::RELATIONS: &str

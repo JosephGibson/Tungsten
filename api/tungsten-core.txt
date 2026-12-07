@@ -8833,6 +8833,7 @@ impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::components::Visi
 impl core::panic::unwind_safe::UnwindSafe for tungsten_core::components::Visibility
 pub fn tungsten_core::components::parallax_world_position(glam::f32::vec2::Vec2, glam::f32::vec2::Vec2, glam::f32::vec2::Vec2) -> glam::f32::vec2::Vec2
 pub fn tungsten_core::components::sprite_point(&tungsten_core::World, tungsten_core::Entity, &str) -> core::option::Option<glam::f32::vec2::Vec2>
+pub fn tungsten_core::components::sprite_spot(&tungsten_core::World, tungsten_core::Entity, [f32; 2]) -> core::option::Option<glam::f32::vec2::Vec2>
 pub fn tungsten_core::components::sync_position_to_transform(&mut tungsten_core::World)
 pub mod tungsten_core::config
 #[non_exhaustive] pub enum tungsten_core::config::BloomBase
@@ -28203,6 +28204,7 @@ pub fn tungsten_core::physics_sync(&mut tungsten_core::World)
 pub fn tungsten_core::set_floor(&mut tungsten_core::World, tungsten_core::Entity, i8)
 pub fn tungsten_core::splitmix64(u64) -> u64
 pub fn tungsten_core::sprite_point(&tungsten_core::World, tungsten_core::Entity, &str) -> core::option::Option<glam::f32::vec2::Vec2>
+pub fn tungsten_core::sprite_spot(&tungsten_core::World, tungsten_core::Entity, [f32; 2]) -> core::option::Option<glam::f32::vec2::Vec2>
 pub fn tungsten_core::sync_position_to_transform(&mut tungsten_core::World)
 pub fn tungsten_core::system(impl core::convert::Into<alloc::string::String>, impl core::ops::function::FnMut(&mut tungsten_core::World) + 'static) -> tungsten_core::schedule::SystemDesc
 pub type tungsten_core::ParticleMeshAssetId = tungsten_core::assets::particle::AssetId<tungsten_core::assets::particle::ParticleMesh>

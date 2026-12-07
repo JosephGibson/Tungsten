@@ -170,7 +170,7 @@ fn every_registered_scene_name_and_kind_is_described_and_nothing_else() {
     let kinds: BTreeSet<&str> = descriptions.kinds().map(|(kind, _)| kind).collect();
     let registered_kinds: BTreeSet<&str> = world.resource::<DataRegistry>().kinds().collect();
     assert_eq!(kinds, registered_kinds);
-    assert_eq!(described.len(), 80);
+    assert_eq!(described.len(), 81);
     assert_eq!(kinds.len(), 36);
     assert_eq!(
         descriptions.shapes().count(),
@@ -591,7 +591,7 @@ fn the_snapshot_renders_one_line_per_component_shape_and_field() {
     let world = world();
     let text = world.resource::<KitDescriptions>().render();
     let count = |prefix: &str| text.lines().filter(|l| l.starts_with(prefix)).count();
-    assert_eq!(count("component "), 80);
+    assert_eq!(count("component "), 81);
     assert_eq!(count("shape "), 233);
     assert_eq!(count("kind "), 36);
     assert!(count("  field ") >= 40, "{}", count("  field "));
