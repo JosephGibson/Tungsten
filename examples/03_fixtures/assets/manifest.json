@@ -68,6 +68,9 @@
     "iso_walker_walk_n": { "path": "sprites/iso/walker_walk_n.json" },
     "iso_walker_walk_ne": { "path": "sprites/iso/walker_walk_ne.json" }
   },
+  "aseprite": {
+    "hand_walker": { "path": "sprites/hand/walker.aseprite", "filter": "nearest" }
+  },
   "shaders": {
     "game_tint": { "path": "shaders/game_tint.wgsl" },
     "game_wave": { "path": "shaders/game_wave.wgsl" }

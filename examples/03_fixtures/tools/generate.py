@@ -2,9 +2,10 @@
 """Deterministic offline authoring of the fixtures crate's sprites: the
 window frame, the HUD icon and the inventory's ten item icons, the
 isometric view's `iso` family, its tiles, the walker's sheets and their
-clips, and the `house` sketch's placeholders; never invoked by Cargo or the
-engine. Standard library only: the PNGs
-are written by hand (zlib + the PNG chunk layout), so no Pillow is needed.
+clips, the walker again as an Aseprite file in the `hand` family, and the
+`house` sketch's placeholders; never invoked by Cargo or the engine.
+Standard library only: the PNGs are written by hand (zlib + the PNG chunk
+layout) and the Aseprite file by `aseprite.py`, so no Pillow is needed.
 
     python3 -B examples/03_fixtures/tools/generate.py           # write the sprites
     python3 -B examples/03_fixtures/tools/generate.py --check   # compare bytes, the locked family too
@@ -16,6 +17,8 @@ import struct
 import sys
 import zlib
 from pathlib import Path
+
+import aseprite
 
 TOOLS = Path(__file__).resolve().parent
 SPRITES = TOOLS.parent / "assets" / "sprites"
@@ -1407,16 +1410,22 @@ def walker_shapes(clip, frame, facing):
     return shapes
 
 
+def shadowed(x, y):
+    """Whether pixel (x, y) of a walker frame lies in its shadow, an
+    ellipse 16 × 8 about the anchor."""
+    ax, ay = WALKER_ANCHOR
+    return ((x + 0.5 - ax) / 8) ** 2 + ((y + 0.5 - ay) / 4) ** 2 <= 1
+
+
 def walker_frame(clip, frame, facing):
     """A frame's colours and normals, row-major, 48 × 64."""
     width, height = WALKER_FRAME
     hits = trace(width, height, WALKER_ANCHOR, walker_shapes(clip, frame, facing))
     colours = [CLEAR] * (width * height)
     normals = [FLAT] * (width * height)
-    ax, ay = WALKER_ANCHOR
     for y in range(height):
         for x in range(width):
-            if ((x + 0.5 - ax) / 8) ** 2 + ((y + 0.5 - ay) / 4) ** 2 <= 1:
+            if shadowed(x, y):
                 colours[y * width + x] = SHADOW
     inside = [hit is not None for hit in hits]
     for i, hit in enumerate(hits):
@@ -1497,12 +1506,14 @@ _brazier = cached(brazier_images)
 OUTPUTS["iso/brazier.png"] = lambda: png_bytes(ISO_W, BRAZIER_H, _brazier()[0])
 OUTPUTS["iso/brazier_n.png"] = lambda: png_bytes(ISO_W, BRAZIER_H, _brazier()[1])
 OUTPUTS["iso/brazier_e.png"] = lambda: png_bytes(ISO_W, BRAZIER_H, _brazier()[2])
+WALKER_FRAMES = {}  # (clip, facing): its frames' colours and normals, made once
 for _clip, (_ms, _count) in WALKER_CLIPS.items():
     for _facing in WALKER_FACINGS:
         _sheet = f"walker_{_clip}_{_facing}"
         _frames = cached(lambda clip=_clip, facing=_facing, count=_count: [
             walker_frame(clip, n, facing) for n in range(count)
         ])
+        WALKER_FRAMES[_clip, _facing] = _frames
         _width = WALKER_FRAME[0] * _count
         OUTPUTS[f"iso/{_sheet}.png"] = lambda f=_frames, w=_width: png_bytes(
             w, WALKER_FRAME[1], sheet_pixels([frame[0] for frame in f()])
@@ -1513,6 +1524,96 @@ for _clip, (_ms, _count) in WALKER_CLIPS.items():
         OUTPUTS[f"iso/{_sheet}.json"] = (
             lambda sheet=_sheet, ms=_ms, count=_count: clip_json(f"iso_{sheet}", count, ms)
         )
+
+
+# ---- the `hand` family (redo 8.3) ----
+#
+# The walker again as one Aseprite file, `hand/walker.aseprite`, listed as
+# `hand_walker`, which the engine reads as it is (`D-336`). It is written
+# from the walker's frames above, so its frames, clips and anchor are the
+# locked sheets', and nothing in `iso/` changes:
+#
+# - RGBA at 48 × 64, its 64 frames clip by clip and facing by facing,
+#   `idle_e` to `walk_ne`, each at its clip's duration, a tag a clip;
+# - the opaque pixels on a `body` layer over a `shade` layer holding the
+#   shadow, the same ellipse each frame, so the two compose to the sheets'
+#   cells exactly; frame 1's shade links frame 0's, the file's one linked
+#   cel;
+# - a hidden `guide` layer on top, a magenta grid every 8 px that the
+#   engine must not draw;
+# - slices: `anchor` with its pivot at (24, 60), `hurt` a box over the body
+#   and `head` a point at the hood (the engine takes a point and a box from
+#   every slice but `anchor`, so `hurt` has a point and `head` a box too).
+#
+# Each frame must split into the two layers: every pixel opaque, or the
+# shade's own (the shadow inside the ellipse, clear outside it); a redraw
+# that breaks that stops the run, naming the pixel.
+#
+# It is not locked: an asset session may redraw it.
+HAND = SPRITES / "hand"
+WALKER_HURT = (14, 12, 20, 48)  # x, y, width, height
+WALKER_HEAD = ((20, 10, 8, 8), (4, 4))  # its bounds, and the point from their origin
+GUIDE = (255, 0, 255, 255)
+
+
+def cel_of(layer, pixels, keep):
+    """Layer `layer`'s cel of the pixels of `pixels`, a walker frame's
+    size, that `keep` takes, cropped to their bounds, the rest clear; None
+    when it takes none, so the frame has no cel on the layer."""
+    width, _ = WALKER_FRAME
+    kept = [i for i, pixel in enumerate(pixels) if keep(pixel)]
+    if not kept:
+        return None
+    xs = [i % width for i in kept]
+    ys = [i // width for i in kept]
+    x0, y0, x1, y1 = min(xs), min(ys), max(xs) + 1, max(ys) + 1
+    data = bytearray()
+    for y in range(y0, y1):
+        for x in range(x0, x1):
+            pixel = pixels[y * width + x]
+            data.extend(pixel if keep(pixel) else CLEAR)
+    return aseprite.Cel(layer, x0, y0, x1 - x0, y1 - y0, bytes(data))
+
+
+def split(colours, what):
+    """Holds a walker frame to the two layers: each pixel opaque, for the
+    body, or the shade's own beneath it."""
+    width, _ = WALKER_FRAME
+    for i, pixel in enumerate(colours):
+        x, y = i % width, i // width
+        under = SHADOW if shadowed(x, y) else CLEAR
+        if pixel[3] != 255 and pixel != under:
+            raise ValueError(f"{what}: pixel ({x}, {y}) is {pixel}, neither opaque nor the shade's {under}")
+
+
+def walker_aseprite():
+    """The walker's Aseprite file's bytes."""
+    width, height = WALKER_FRAME
+    every = [(x, y) for y in range(height) for x in range(width)]
+    shade = cel_of(0, [SHADOW if shadowed(x, y) else CLEAR for x, y in every], lambda p: p[3] > 0)
+    guide = cel_of(2, [GUIDE if x % 8 == 0 or y % 8 == 0 else CLEAR for x, y in every],
+                   lambda p: p[3] > 0)
+    layers = [aseprite.Layer("shade"), aseprite.Layer("body"), aseprite.Layer("guide", visible=False)]
+    frames, tags = [], []
+    for clip, (ms, _) in WALKER_CLIPS.items():
+        for facing in WALKER_FACINGS:
+            start = len(frames)
+            for n, (colours, _) in enumerate(WALKER_FRAMES[clip, facing]()):
+                split(colours, f"walker {clip}_{facing} frame {n}")
+                under = aseprite.Link(0, shade.x, shade.y, 0) if len(frames) == 1 else shade
+                body = cel_of(1, colours, lambda p: p[3] == 255)
+                cels = [cel for cel in (under, body, guide) if cel is not None]
+                frames.append(aseprite.Frame(ms, cels))
+            tags.append(aseprite.Tag(f"{clip}_{facing}", start, len(frames) - 1))
+    slices = [
+        aseprite.Slice("anchor", (0, 0, width, height), WALKER_ANCHOR),
+        aseprite.Slice("hurt", WALKER_HURT),
+        aseprite.Slice("head", *WALKER_HEAD),
+    ]
+    return aseprite.write(width, height, layers, frames, tags, slices)
+
+
+OUTPUTS["hand/walker.aseprite"] = walker_aseprite
 
 
 # ---- the `house` family (redo 8.13) ----
@@ -1765,6 +1866,7 @@ def main():
     if not args.check:
         ITEMS.mkdir(parents=True, exist_ok=True)
         ISO.mkdir(parents=True, exist_ok=True)
+        HAND.mkdir(parents=True, exist_ok=True)
         HOUSE.mkdir(parents=True, exist_ok=True)
     made = {name: make() for name, make in OUTPUTS.items()}
     breaks = lock_breaks(made)

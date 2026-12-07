@@ -1,12 +1,13 @@
 //! Aseprite entries through the umbrella (redo 8.3, `D-336`): a headless
-//! load, the manifest reload's half that needs no renderer, and the
-//! harness's sprite helpers.
+//! load, the manifest reload's half that needs no renderer, the harness's
+//! sprite helpers, and 03's walker file against the sheets and clips it was
+//! written from.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use tungsten_core::assets::{AnimationRegistry, ResolvedManifest};
+use tungsten_core::assets::{AnimationRegistry, ResolvedManifest, aseprite};
 use tungsten_core::{AssetRegistry, Config, World};
 
 use crate::App;
@@ -326,4 +327,96 @@ fn the_harness_registers_a_derived_normal_maps_frames_lit() {
     let sprites = harness.world().resource::<AssetRegistry>();
     let frame = sprites.get_sprite("hero_0").expect("a frame");
     assert_eq!(frame.lit_atlas, Some(frame.atlas));
+}
+
+/// 03's walker as its generator writes it (`sprites/hand/walker.aseprite`),
+/// against the sheets and clips it was written from: each tag's frames
+/// compose to its sheet's cells, the hidden guide left out and the linked
+/// shade drawn; each tag's clip has its clip file's durations and looping;
+/// and every frame takes the anchor's pivot, the `hurt` box and the `head`
+/// point.
+#[test]
+fn the_fixtures_aseprite_walker_matches_its_sheets_and_clips() {
+    let sprites =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/03_fixtures/assets/sprites");
+    let bytes = fs::read(sprites.join("hand/walker.aseprite")).unwrap();
+    let file = aseprite::parse(&bytes).unwrap();
+    assert_eq!(
+        (file.width(), file.height(), file.frame_count()),
+        (48, 64, 64)
+    );
+    let mut tags = Vec::new();
+    for tag in file.tags() {
+        let start = usize::from(tag.from);
+        let count = usize::from(tag.to - tag.from) + 1;
+        let first = tags.last().map_or(0, |&(_, start, count)| start + count);
+        assert_eq!(start, first, "{}: the tags run in order", tag.name);
+        let path = sprites.join(format!("iso/walker_{}.png", tag.name));
+        let sheet = image::open(&path)
+            .unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+            .to_rgba8();
+        assert_eq!(sheet.dimensions(), (48 * u32::try_from(count).unwrap(), 64));
+        for k in 0..count {
+            let x = 48 * u32::try_from(k).unwrap();
+            let cell = image::imageops::crop_imm(&sheet, x, 0, 48, 64)
+                .to_image()
+                .into_raw();
+            let composed = file.compose(start + k).unwrap();
+            let differ = composed
+                .chunks(4)
+                .zip(cell.chunks(4))
+                .filter(|(a, b)| a != b)
+                .count();
+            assert_eq!(differ, 0, "{} frame {k}: pixels that differ", tag.name);
+        }
+        tags.push((tag.name.clone(), start, count));
+    }
+    assert_eq!(tags.len(), 16);
+    assert_eq!(
+        tags.last().map(|&(_, start, count)| start + count),
+        Some(64)
+    );
+
+    let folder = Folder::new();
+    fs::write(folder.0.join("walker.aseprite"), &bytes).unwrap();
+    let root = folder.0.join("manifest.json");
+    fs::write(
+        &root,
+        r#"{ "aseprite": { "hand_walker": { "path": "walker.aseprite", "filter": "nearest" } } }"#,
+    )
+    .unwrap();
+    let world = load(&root);
+    for (name, start, count) in &tags {
+        let path = sprites.join(format!("iso/walker_{name}.json"));
+        let text = fs::read_to_string(&path).unwrap();
+        let json: serde_json::Value = serde_json::from_str(&text).unwrap();
+        let durations: Vec<u32> = json["frames"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|frame| u32::try_from(frame["duration_ms"].as_u64().unwrap()).unwrap())
+            .collect();
+        let names: Vec<String> = (*start..start + count)
+            .map(|n| format!("hand_walker_{n}"))
+            .collect();
+        assert_eq!(
+            clip(&world, &format!("hand_walker_{name}")),
+            (names, durations, json["looping"].as_bool().unwrap()),
+            "{name}"
+        );
+    }
+    let registry = world.resource::<AssetRegistry>();
+    for n in 0..64 {
+        let frame = registry
+            .get_sprite(&format!("hand_walker_{n}"))
+            .expect("a frame");
+        assert_eq!((frame.width, frame.height), (48, 64), "frame {n}");
+        assert_eq!(frame.anchor, Some([24.0, 60.0]), "frame {n}");
+        assert_eq!(
+            frame.boxes.get("hurt"),
+            Some(&[14.0, 12.0, 20.0, 48.0]),
+            "frame {n}"
+        );
+        assert_eq!(frame.points.get("head"), Some(&[24.0, 14.0]), "frame {n}");
+    }
 }
