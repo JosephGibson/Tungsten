@@ -166,7 +166,11 @@ pub(crate) fn queue_near(
     if let Some(position) = position {
         transform.position = position.0;
     }
-    let at = SpawnContext::new(world, transform);
+    // The near prefab's sprite, whose boxes its parts may name (redo 8.3).
+    let mut at = SpawnContext::new(world, transform);
+    if let Some(sprite) = &near.sprite {
+        at = at.with_sprite(&sprite.asset_id);
+    }
     let mut prepared = Vec::with_capacity(PARTS.len());
     let mut body = false;
     for (name, value) in &near.components {

@@ -194,6 +194,9 @@
     },
     "stop_dummy": {
       "path": "prefabs/stop_dummy.json"
+    },
+    "bearer": {
+      "path": "prefabs/bearer.json"
     }
   },
   "data": {

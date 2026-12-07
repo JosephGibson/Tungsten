@@ -126,20 +126,25 @@ impl PrefabBody {
     }
 }
 
-/// The body `components` give: their `rigid_body` read with `layers`'
-/// names; `Ok(None)` without one.
+/// The body `components` give `prefab` in `world`: their `rigid_body` read
+/// with the World's layer names, a `box` one of the prefab's sprite's at
+/// its scale, as its spawn reads it (redo 8.3); `Ok(None)` without one.
 ///
 /// # Errors
 ///
-/// The `rigid_body` value's error.
+/// The `rigid_body` value's error, or a `box` its sprite lacks.
 pub fn prefab_body(
+    world: &World,
+    prefab: &PrefabData,
     components: &std::collections::BTreeMap<String, serde_json::Value>,
-    layers: Option<&PhysicsLayers>,
 ) -> Result<Option<PrefabBody>, String> {
     let Some(value) = components.get("rigid_body") else {
         return Ok(None);
     };
-    let (body, collider) = crate::physics::PhysicsPlugin::read_rigid_body(value, layers)?;
+    let layers = world.get_resource::<PhysicsLayers>();
+    let sprite_box = |name: &str| prefab.sprite_box(world, name);
+    let (body, collider) =
+        crate::physics::PhysicsPlugin::read_rigid_body(value, layers, &sprite_box)?;
     Ok(Some(PrefabBody {
         kind: body.kind,
         collider,
@@ -495,7 +500,6 @@ impl World {
             return findings;
         };
         let terrain = Terrain::new(&compiled.map);
-        let names = self.get_resource::<PhysicsLayers>();
         let prefabs = self.get_resource::<PrefabRegistry>();
         let cell = terrain.cell_size();
         let mut lit: Vec<usize> = Vec::new();
@@ -514,7 +518,7 @@ impl World {
                 lit.push(at);
             }
             let position = Vec2::from(object.at) * cell;
-            let body = match prefab_body(&components, names) {
+            let body = match prefab_body(self, prefab, &components) {
                 Ok(body) => body,
                 Err(message) => {
                     findings.push(finding(format!("rigid_body: {message}")));

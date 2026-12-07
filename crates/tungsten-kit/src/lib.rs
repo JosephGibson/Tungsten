@@ -417,6 +417,8 @@
 //!   [`LocalOffset`], [`despawn_recursive`] and [`HierarchyPlugin`]: the
 //!   hierarchy that moves children with their parents' positions after the
 //!   physics sync. Physics bodies live on root entities (`D-132`).
+//!   [`BodyPoints`], [`point`] and [`PointsPlugin`]: named points on a body,
+//!   given or its sprite's, read mirrored while it faces left, `points`.
 //!
 //! # Seeing the kit
 //!
@@ -652,6 +654,7 @@ pub use transform::hierarchy::{
     Children, HierarchyPlugin, LocalOffset, Parent, TRANSFORM_PROPAGATE, TRANSFORM_PROPAGATE_LATE,
     despawn_recursive, spawn_child,
 };
+pub use transform::points::{BodyPoints, PointsPlugin, point};
 
 /// The plugins, components, events and helpers in one import:
 /// `use tungsten::kit::prelude::*;`. The system-name constants stay at the
@@ -660,11 +663,11 @@ pub mod prelude {
     pub use crate::build::BuildPlugins;
     pub use crate::{
         Abilities, AbilitiesPlugin, Ability, AbilityTarget, AbilityUsed, ActionInput,
-        ActionInputPlugin, Aim, AimPlugin, AnimationPlugin, Applied, BurstBudget, BurstPlugin,
-        CameraRigId, CameraRigPlugin, CameraTarget, CameraTargetPlugin, CameraZone, Cap, CapPlugin,
-        CharacterAnimator, CharacterAnimatorPlugin, Chemistry, ChemistryPlugin, Children, ClipRule,
-        Clips, Conduct, Cone, ContactDamage, ContactDamagePlugin, Conversion, Cooldown,
-        CooldownElapsed, CooldownPlugin, Counters, CountersPlugin, CueAction, CueEvent,
+        ActionInputPlugin, Aim, AimPlugin, AnimationPlugin, Applied, BodyPoints, BurstBudget,
+        BurstPlugin, CameraRigId, CameraRigPlugin, CameraTarget, CameraTargetPlugin, CameraZone,
+        Cap, CapPlugin, CharacterAnimator, CharacterAnimatorPlugin, Chemistry, ChemistryPlugin,
+        Children, ClipRule, Clips, Conduct, Cone, ContactDamage, ContactDamagePlugin, Conversion,
+        Cooldown, CooldownElapsed, CooldownPlugin, Counters, CountersPlugin, CueAction, CueEvent,
         CueListener, Cues, CuesOnEvent, CuesPlugin, Curve, DamageKinds, DamagePart, DamageRequest,
         Damaged, DamagedPart, DepthSort, DepthSortPlugin, DespawnOutside, DespawnOutsidePlugin,
         Direction, Door, Effect, EffectApplied, EffectExpired, EffectInstance, EffectRequest,
@@ -677,18 +680,18 @@ pub mod prelude {
         Modifier, NavBudget, NavGoal, NavPlugin, Navigator, Offer, Offers, Orbit, OrbitPlugin,
         Oscillator, OscillatorPlugin, Output, Parent, ParticleBurst, Past, PathEnd, PathFollower,
         PathFollowerPlugin, Payload, Penetration, Phase, PickedUp, Pickup, PickupPlugin, Place,
-        PlatformerController, PlatformerControllerPlugin, Projectile, ProjectileBounced,
-        ProjectileExpired, ProjectilePassed, ProjectilePlugin, Reaction, Refresh, Resist, Scaled,
-        Shield, SoundOnEvent, Source, SourcePlugin, SpawnChildren, SpawnChildrenPlugin, SpawnWith,
-        Spawner, SpawnerPlugin, SpeedLimit, SpeedLimitPlugin, StateMachine, StateMachinePlugin,
-        Stats, StatsPlugin, StayInView, StayInViewPlugin, Steering, SteeringPlugin, Struck,
-        TagFilter, TagLook, Tags, TagsPlugin, Target, TopDownMover, TopDownMoverPlugin, TraceEntry,
-        TraceKind, Trigger, TriggerEntered, TriggerZone, Used, Walker, WalkerPlugin, WallContact,
-        Waves, WavesPlugin, WeightedTable, WorldBounds, WorldCue, Wrap, WrapPlugin, Zone,
-        ZoneEntered, ZonePlugin, burst, carried_by, carrier_of, carry, cursor_to_world, damage,
-        despawn_recursive, end_effect, ensure_phases, face_toward, find_path, float_label, heal,
-        hit_stop, kill, knock_back, navigate, release, spawn_child, start_waves, steered_direction,
-        stimulate, stopped, use_ability,
+        PlatformerController, PlatformerControllerPlugin, PointsPlugin, Projectile,
+        ProjectileBounced, ProjectileExpired, ProjectilePassed, ProjectilePlugin, Reaction,
+        Refresh, Resist, Scaled, Shield, SoundOnEvent, Source, SourcePlugin, SpawnChildren,
+        SpawnChildrenPlugin, SpawnWith, Spawner, SpawnerPlugin, SpeedLimit, SpeedLimitPlugin,
+        StateMachine, StateMachinePlugin, Stats, StatsPlugin, StayInView, StayInViewPlugin,
+        Steering, SteeringPlugin, Struck, TagFilter, TagLook, Tags, TagsPlugin, Target,
+        TopDownMover, TopDownMoverPlugin, TraceEntry, TraceKind, Trigger, TriggerEntered,
+        TriggerZone, Used, Walker, WalkerPlugin, WallContact, Waves, WavesPlugin, WeightedTable,
+        WorldBounds, WorldCue, Wrap, WrapPlugin, Zone, ZoneEntered, ZonePlugin, burst, carried_by,
+        carrier_of, carry, cursor_to_world, damage, despawn_recursive, end_effect, ensure_phases,
+        face_toward, find_path, float_label, heal, hit_stop, kill, knock_back, navigate, release,
+        spawn_child, start_waves, steered_direction, stimulate, stopped, use_ability,
     };
 }
 

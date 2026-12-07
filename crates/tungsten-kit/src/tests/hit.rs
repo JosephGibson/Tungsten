@@ -1,6 +1,6 @@
 use super::*;
 use serde_json::json;
-use tungsten_core::{ComponentRegistry, Stage};
+use tungsten_core::{ComponentRegistry, Stage, Transform};
 
 use crate::foundation::tags::TagsPlugin;
 use crate::{DespawnOutsidePlugin, StayInViewPlugin, WrapPlugin};
@@ -96,7 +96,7 @@ fn damage_takes_a_number_or_a_map_and_names_the_field_in_errors() {
     let mut value = typed;
     value["shape"] = shape.clone();
     let def: HitboxDef = serde_json::from_value(value).unwrap();
-    let spellblade = Hitbox::from(def);
+    let spellblade = def.build(&SpawnContext::new(&World::new(), Transform::default()));
     assert_eq!(spellblade.damage(), 12.0);
     let parts: Vec<(f32, Vec<&str>)> = spellblade
         .parts()
@@ -853,6 +853,119 @@ fn a_hitbox_without_facing_keeps_its_offset() {
     assert!(check(&world, HITBOX, &scene("mirror")).is_ok());
     assert!(check(&world, HITBOX, &scene("turn")).is_ok());
     assert!(check(&world, HITBOX, &scene("flip")).is_err());
+}
+
+/// `rig`'s World with prefabs and the sprite `knight` noted: anchored at
+/// its feet `(16, 32)`, its `hurt` box `[8, 4, 16, 28]` and its `blade`
+/// box `[24, 12, 12, 6]`.
+fn boxed_rig() -> World {
+    let (mut world, _) = rig();
+    let mut assets = tungsten_core::AssetRegistry::new();
+    assets.note_sprite_shape(
+        "knight",
+        Some([16.0, 32.0]),
+        std::collections::BTreeMap::new(),
+        std::collections::BTreeMap::from([
+            ("hurt".to_owned(), [8.0, 4.0, 16.0, 28.0]),
+            ("blade".to_owned(), [24.0, 12.0, 12.0, 6.0]),
+        ]),
+    );
+    world.insert_resource(assets);
+    world.insert_resource(tungsten_core::PrefabRegistry::new());
+    world
+}
+
+fn boxed_prefab(world: &mut World, id: &str, value: serde_json::Value) {
+    let data: tungsten_core::PrefabData = serde_json::from_value(value).unwrap();
+    world
+        .resource_mut::<tungsten_core::PrefabRegistry>()
+        .insert(id.to_owned(), data);
+}
+
+#[test]
+fn a_hurtbox_and_a_hitbox_take_their_sprites_boxes() {
+    use tungsten_core::physics::Shape;
+    let mut world = boxed_rig();
+    let knight = json!({
+        "sprite": { "asset_id": "knight" },
+        "components": {
+            "hurtbox": { "box": "hurt" },
+            "hitbox": { "box": "blade", "damage": 2, "facing": "mirror" }
+        }
+    });
+    boxed_prefab(&mut world, "knight", knight.clone());
+    let mut giant = knight;
+    giant["scale"] = json!([2.0, 2.0]);
+    boxed_prefab(&mut world, "giant", giant);
+
+    // Half each box's size, at its centre less the anchor.
+    let knight = world.spawn_prefab("knight", [100.0, 0.0]).unwrap();
+    let hurtbox = world.get::<Hurtbox>(knight).unwrap();
+    assert_eq!(
+        (hurtbox.shape, hurtbox.offset),
+        (HitShape::aabb(Vec2::new(8.0, 14.0)), Vec2::new(0.0, -14.0))
+    );
+    let blade = Shape::Aabb {
+        half_extents: Vec2::new(6.0, 3.0),
+    };
+    assert_eq!(placed_on(&world, knight), (blade, Vec2::new(14.0, -17.0)));
+    // `facing: mirror` mirrors the box's offset while it faces left.
+    world.insert(knight, facing_to(Vec2::NEG_X));
+    assert_eq!(placed_on(&world, knight), (blade, Vec2::new(-14.0, -17.0)));
+
+    // Both times the spawn's scale.
+    let giant = world.spawn_prefab("giant", [0.0, 0.0]).unwrap();
+    let hurtbox = world.get::<Hurtbox>(giant).unwrap();
+    assert_eq!(
+        (hurtbox.shape, hurtbox.offset),
+        (HitShape::aabb(Vec2::new(16.0, 28.0)), Vec2::new(0.0, -28.0))
+    );
+    let blade = Shape::Aabb {
+        half_extents: Vec2::new(12.0, 6.0),
+    };
+    assert_eq!(placed_on(&world, giant), (blade, Vec2::new(28.0, -34.0)));
+}
+
+#[test]
+fn a_box_takes_the_place_of_shape_and_offset_and_names_its_sprites_box() {
+    let mut world = boxed_rig();
+    for (value, error) in [
+        (
+            json!({ "box": "hurt", "shape": { "circle": 4 } }),
+            "`box` takes the place of `shape`: give one of them",
+        ),
+        (
+            json!({ "box": "hurt", "offset": [1, 0] }),
+            "`offset` is a `shape`'s: a `box` sits where its sprite draws it",
+        ),
+        (json!({}), "missing field `shape`, or `box` in its place"),
+    ] {
+        let got = check(&world, HURTBOX, &value).unwrap_err();
+        assert!(got.contains(error), "{value}: {got}");
+    }
+    // A scene entry's has no sprite to read.
+    let got = check(&world, HURTBOX, &json!({ "box": "hurt" })).unwrap_err();
+    assert!(
+        got.ends_with("unknown box `hurt` (no sprite to read it from)"),
+        "{got}"
+    );
+    // A prefab's names the box, the sprite and the nearest box.
+    boxed_prefab(
+        &mut world,
+        "squire",
+        json!({
+            "sprite": { "asset_id": "knight" },
+            "components": { "hitbox": { "box": "blad", "damage": 1 } }
+        }),
+    );
+    let got = world
+        .spawn_prefab("squire", [0.0, 0.0])
+        .unwrap_err()
+        .to_string();
+    assert!(
+        got.contains("unknown box `blad` of sprite `knight`; did you mean `blade`?"),
+        "{got}"
+    );
 }
 
 #[test]

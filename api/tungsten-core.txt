@@ -2226,7 +2226,7 @@ pub mod tungsten_core::assets::prefab
 #[non_exhaustive] pub enum tungsten_core::assets::prefab::PrefabError
 pub tungsten_core::assets::prefab::PrefabError::Component
 pub tungsten_core::assets::prefab::PrefabError::Component::id: alloc::string::String
-pub tungsten_core::assets::prefab::PrefabError::Component::source: tungsten_core::component_registry::ComponentError
+pub tungsten_core::assets::prefab::PrefabError::Component::source: alloc::boxed::Box<tungsten_core::component_registry::ComponentError>
 pub tungsten_core::assets::prefab::PrefabError::Invalid
 pub tungsten_core::assets::prefab::PrefabError::Invalid::id: alloc::string::String
 pub tungsten_core::assets::prefab::PrefabError::Invalid::message: alloc::string::String
@@ -2277,6 +2277,7 @@ pub tungsten_core::assets::prefab::PrefabData::tweens: alloc::vec::Vec<tungsten_
 pub tungsten_core::assets::prefab::PrefabData::visible: bool
 impl tungsten_core::assets::prefab::PrefabData
 pub fn tungsten_core::assets::prefab::PrefabData::load(&std::path::Path, &tungsten_core::World) -> core::result::Result<Self, tungsten_core::assets::prefab::PrefabError>
+pub fn tungsten_core::assets::prefab::PrefabData::sprite_box(&self, &tungsten_core::World, &str) -> core::option::Option<tungsten_core::assets::registry::BoxShape>
 impl core::clone::Clone for tungsten_core::assets::prefab::PrefabData
 pub fn tungsten_core::assets::prefab::PrefabData::clone(&self) -> tungsten_core::assets::prefab::PrefabData
 impl core::fmt::Debug for tungsten_core::assets::prefab::PrefabData
@@ -2362,6 +2363,7 @@ pub fn tungsten_core::assets::registry::AssetRegistry::get_sprite(&self, &str) -
 pub fn tungsten_core::assets::registry::AssetRegistry::intern_sprite(&mut self, &str) -> tungsten_core::assets::registry::SpriteAssetId
 pub fn tungsten_core::assets::registry::AssetRegistry::intern_sprites<'a>(&mut self, impl core::iter::traits::collect::IntoIterator<Item = &'a str>)
 pub fn tungsten_core::assets::registry::AssetRegistry::new() -> Self
+pub fn tungsten_core::assets::registry::AssetRegistry::note_sprite_shape(&mut self, &str, core::option::Option<[f32; 2]>, alloc::collections::btree::map::BTreeMap<alloc::string::String, [f32; 2]>, alloc::collections::btree::map::BTreeMap<alloc::string::String, [f32; 4]>) -> tungsten_core::assets::registry::SpriteAssetId
 pub fn tungsten_core::assets::registry::AssetRegistry::note_sprite_size(&mut self, &str, u32, u32, core::option::Option<[f32; 2]>) -> tungsten_core::assets::registry::SpriteAssetId
 pub fn tungsten_core::assets::registry::AssetRegistry::register_sprite(&mut self, alloc::string::String, tungsten_core::assets::manifest::FilterMode, u32, u32, std::path::PathBuf, tungsten_core::assets::registry::TextureHandle, tungsten_core::assets::atlas::UvRect, core::option::Option<std::path::PathBuf>, core::option::Option<std::path::PathBuf>, core::option::Option<tungsten_core::assets::registry::TextureHandle>) -> tungsten_core::assets::registry::SpriteAssetId
 pub fn tungsten_core::assets::registry::AssetRegistry::set_sprite_alpha(&mut self, &str, tungsten_core::assets::registry::SpriteAlpha)
@@ -2379,6 +2381,7 @@ pub fn tungsten_core::assets::registry::AssetRegistry::sprite_ids_for_path(&self
 pub fn tungsten_core::assets::registry::AssetRegistry::sprite_name(&self, tungsten_core::assets::registry::SpriteAssetId) -> core::option::Option<&str>
 pub fn tungsten_core::assets::registry::AssetRegistry::sprite_name_for_path(&self, &std::path::Path) -> core::option::Option<&str>
 pub fn tungsten_core::assets::registry::AssetRegistry::sprite_names(&self) -> impl core::iter::traits::iterator::Iterator<Item = &str>
+pub fn tungsten_core::assets::registry::AssetRegistry::sprite_shape(&self, &str) -> core::option::Option<tungsten_core::assets::registry::SpriteShape<'_>>
 pub fn tungsten_core::assets::registry::AssetRegistry::sprite_size(&self, tungsten_core::assets::registry::SpriteAssetId) -> core::option::Option<(u32, u32)>
 pub fn tungsten_core::assets::registry::AssetRegistry::update_sprite_entry(&mut self, &str, tungsten_core::assets::registry::TextureHandle, tungsten_core::assets::atlas::UvRect, u32, u32)
 pub fn tungsten_core::assets::registry::AssetRegistry::update_sprite_lit_atlas(&mut self, &str, core::option::Option<tungsten_core::assets::registry::TextureHandle>)
@@ -2393,6 +2396,24 @@ impl core::marker::Unpin for tungsten_core::assets::registry::AssetRegistry
 impl core::marker::UnsafeUnpin for tungsten_core::assets::registry::AssetRegistry
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::assets::registry::AssetRegistry
 impl core::panic::unwind_safe::UnwindSafe for tungsten_core::assets::registry::AssetRegistry
+pub struct tungsten_core::assets::registry::BoxShape
+pub tungsten_core::assets::registry::BoxShape::half_extents: glam::f32::vec2::Vec2
+pub tungsten_core::assets::registry::BoxShape::offset: glam::f32::vec2::Vec2
+impl core::clone::Clone for tungsten_core::assets::registry::BoxShape
+pub fn tungsten_core::assets::registry::BoxShape::clone(&self) -> tungsten_core::assets::registry::BoxShape
+impl core::cmp::PartialEq for tungsten_core::assets::registry::BoxShape
+pub fn tungsten_core::assets::registry::BoxShape::eq(&self, &tungsten_core::assets::registry::BoxShape) -> bool
+impl core::fmt::Debug for tungsten_core::assets::registry::BoxShape
+pub fn tungsten_core::assets::registry::BoxShape::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for tungsten_core::assets::registry::BoxShape
+impl core::marker::StructuralPartialEq for tungsten_core::assets::registry::BoxShape
+impl core::marker::Freeze for tungsten_core::assets::registry::BoxShape
+impl core::marker::Send for tungsten_core::assets::registry::BoxShape
+impl core::marker::Sync for tungsten_core::assets::registry::BoxShape
+impl core::marker::Unpin for tungsten_core::assets::registry::BoxShape
+impl core::marker::UnsafeUnpin for tungsten_core::assets::registry::BoxShape
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::assets::registry::BoxShape
+impl core::panic::unwind_safe::UnwindSafe for tungsten_core::assets::registry::BoxShape
 pub struct tungsten_core::assets::registry::FontRegistry
 impl tungsten_core::assets::registry::FontRegistry
 pub fn tungsten_core::assets::registry::FontRegistry::contains_id(&self, &str) -> bool
@@ -2441,6 +2462,25 @@ impl core::marker::Unpin for tungsten_core::assets::registry::SpriteAsset
 impl core::marker::UnsafeUnpin for tungsten_core::assets::registry::SpriteAsset
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::assets::registry::SpriteAsset
 impl core::panic::unwind_safe::UnwindSafe for tungsten_core::assets::registry::SpriteAsset
+pub struct tungsten_core::assets::registry::SpriteShape<'a>
+pub tungsten_core::assets::registry::SpriteShape::anchor: core::option::Option<[f32; 2]>
+pub tungsten_core::assets::registry::SpriteShape::boxes: &'a alloc::collections::btree::map::BTreeMap<alloc::string::String, [f32; 4]>
+pub tungsten_core::assets::registry::SpriteShape::points: &'a alloc::collections::btree::map::BTreeMap<alloc::string::String, [f32; 2]>
+impl tungsten_core::assets::registry::SpriteShape<'_>
+pub fn tungsten_core::assets::registry::SpriteShape<'_>::box_shape(&self, &str, glam::f32::vec2::Vec2) -> core::option::Option<tungsten_core::assets::registry::BoxShape>
+pub fn tungsten_core::assets::registry::SpriteShape<'_>::point(&self, &str, glam::f32::vec2::Vec2) -> core::option::Option<glam::f32::vec2::Vec2>
+impl<'a> core::clone::Clone for tungsten_core::assets::registry::SpriteShape<'a>
+pub fn tungsten_core::assets::registry::SpriteShape<'a>::clone(&self) -> tungsten_core::assets::registry::SpriteShape<'a>
+impl<'a> core::fmt::Debug for tungsten_core::assets::registry::SpriteShape<'a>
+pub fn tungsten_core::assets::registry::SpriteShape<'a>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<'a> core::marker::Copy for tungsten_core::assets::registry::SpriteShape<'a>
+impl<'a> core::marker::Freeze for tungsten_core::assets::registry::SpriteShape<'a>
+impl<'a> core::marker::Send for tungsten_core::assets::registry::SpriteShape<'a>
+impl<'a> core::marker::Sync for tungsten_core::assets::registry::SpriteShape<'a>
+impl<'a> core::marker::Unpin for tungsten_core::assets::registry::SpriteShape<'a>
+impl<'a> core::marker::UnsafeUnpin for tungsten_core::assets::registry::SpriteShape<'a>
+impl<'a> core::panic::unwind_safe::RefUnwindSafe for tungsten_core::assets::registry::SpriteShape<'a>
+impl<'a> core::panic::unwind_safe::UnwindSafe for tungsten_core::assets::registry::SpriteShape<'a>
 pub struct tungsten_core::assets::registry::TextureHandle(pub u32)
 impl core::clone::Clone for tungsten_core::assets::registry::TextureHandle
 pub fn tungsten_core::assets::registry::TextureHandle::clone(&self) -> tungsten_core::assets::registry::TextureHandle
@@ -3693,7 +3733,7 @@ pub fn tungsten_core::assets::room::RoomGenerator::reproduces(&self, u32) -> boo
 pub fn tungsten_core::assets::room::RoomGenerator::version(&self) -> u32
 pub fn tungsten_core::assets::room::batch_schema() -> serde_json::value::Value
 pub fn tungsten_core::assets::room::json_schema() -> serde_json::value::Value
-pub fn tungsten_core::assets::room::prefab_body(&alloc::collections::btree::map::BTreeMap<alloc::string::String, serde_json::value::Value>, core::option::Option<&tungsten_core::physics::PhysicsLayers>) -> core::result::Result<core::option::Option<tungsten_core::assets::room::PrefabBody>, alloc::string::String>
+pub fn tungsten_core::assets::room::prefab_body(&tungsten_core::World, &tungsten_core::assets::prefab::PrefabData, &alloc::collections::btree::map::BTreeMap<alloc::string::String, serde_json::value::Value>) -> core::result::Result<core::option::Option<tungsten_core::assets::room::PrefabBody>, alloc::string::String>
 pub fn tungsten_core::assets::room::slope_normal(tungsten_core::assets::tilemap::Slope) -> glam::f32::vec2::Vec2
 pub fn tungsten_core::assets::room::slope_top(tungsten_core::assets::tilemap::Slope) -> f32
 pub mod tungsten_core::assets::scene
@@ -4925,7 +4965,7 @@ impl core::panic::unwind_safe::UnwindSafe for tungsten_core::assets::PlaceShape
 #[non_exhaustive] pub enum tungsten_core::assets::PrefabError
 pub tungsten_core::assets::PrefabError::Component
 pub tungsten_core::assets::PrefabError::Component::id: alloc::string::String
-pub tungsten_core::assets::PrefabError::Component::source: tungsten_core::component_registry::ComponentError
+pub tungsten_core::assets::PrefabError::Component::source: alloc::boxed::Box<tungsten_core::component_registry::ComponentError>
 pub tungsten_core::assets::PrefabError::Invalid
 pub tungsten_core::assets::PrefabError::Invalid::id: alloc::string::String
 pub tungsten_core::assets::PrefabError::Invalid::message: alloc::string::String
@@ -5431,6 +5471,7 @@ pub fn tungsten_core::assets::registry::AssetRegistry::get_sprite(&self, &str) -
 pub fn tungsten_core::assets::registry::AssetRegistry::intern_sprite(&mut self, &str) -> tungsten_core::assets::registry::SpriteAssetId
 pub fn tungsten_core::assets::registry::AssetRegistry::intern_sprites<'a>(&mut self, impl core::iter::traits::collect::IntoIterator<Item = &'a str>)
 pub fn tungsten_core::assets::registry::AssetRegistry::new() -> Self
+pub fn tungsten_core::assets::registry::AssetRegistry::note_sprite_shape(&mut self, &str, core::option::Option<[f32; 2]>, alloc::collections::btree::map::BTreeMap<alloc::string::String, [f32; 2]>, alloc::collections::btree::map::BTreeMap<alloc::string::String, [f32; 4]>) -> tungsten_core::assets::registry::SpriteAssetId
 pub fn tungsten_core::assets::registry::AssetRegistry::note_sprite_size(&mut self, &str, u32, u32, core::option::Option<[f32; 2]>) -> tungsten_core::assets::registry::SpriteAssetId
 pub fn tungsten_core::assets::registry::AssetRegistry::register_sprite(&mut self, alloc::string::String, tungsten_core::assets::manifest::FilterMode, u32, u32, std::path::PathBuf, tungsten_core::assets::registry::TextureHandle, tungsten_core::assets::atlas::UvRect, core::option::Option<std::path::PathBuf>, core::option::Option<std::path::PathBuf>, core::option::Option<tungsten_core::assets::registry::TextureHandle>) -> tungsten_core::assets::registry::SpriteAssetId
 pub fn tungsten_core::assets::registry::AssetRegistry::set_sprite_alpha(&mut self, &str, tungsten_core::assets::registry::SpriteAlpha)
@@ -5448,6 +5489,7 @@ pub fn tungsten_core::assets::registry::AssetRegistry::sprite_ids_for_path(&self
 pub fn tungsten_core::assets::registry::AssetRegistry::sprite_name(&self, tungsten_core::assets::registry::SpriteAssetId) -> core::option::Option<&str>
 pub fn tungsten_core::assets::registry::AssetRegistry::sprite_name_for_path(&self, &std::path::Path) -> core::option::Option<&str>
 pub fn tungsten_core::assets::registry::AssetRegistry::sprite_names(&self) -> impl core::iter::traits::iterator::Iterator<Item = &str>
+pub fn tungsten_core::assets::registry::AssetRegistry::sprite_shape(&self, &str) -> core::option::Option<tungsten_core::assets::registry::SpriteShape<'_>>
 pub fn tungsten_core::assets::registry::AssetRegistry::sprite_size(&self, tungsten_core::assets::registry::SpriteAssetId) -> core::option::Option<(u32, u32)>
 pub fn tungsten_core::assets::registry::AssetRegistry::update_sprite_entry(&mut self, &str, tungsten_core::assets::registry::TextureHandle, tungsten_core::assets::atlas::UvRect, u32, u32)
 pub fn tungsten_core::assets::registry::AssetRegistry::update_sprite_lit_atlas(&mut self, &str, core::option::Option<tungsten_core::assets::registry::TextureHandle>)
@@ -5540,6 +5582,24 @@ impl core::marker::Unpin for tungsten_core::assets::AuthoredRooms
 impl core::marker::UnsafeUnpin for tungsten_core::assets::AuthoredRooms
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::assets::AuthoredRooms
 impl core::panic::unwind_safe::UnwindSafe for tungsten_core::assets::AuthoredRooms
+pub struct tungsten_core::assets::BoxShape
+pub tungsten_core::assets::BoxShape::half_extents: glam::f32::vec2::Vec2
+pub tungsten_core::assets::BoxShape::offset: glam::f32::vec2::Vec2
+impl core::clone::Clone for tungsten_core::assets::registry::BoxShape
+pub fn tungsten_core::assets::registry::BoxShape::clone(&self) -> tungsten_core::assets::registry::BoxShape
+impl core::cmp::PartialEq for tungsten_core::assets::registry::BoxShape
+pub fn tungsten_core::assets::registry::BoxShape::eq(&self, &tungsten_core::assets::registry::BoxShape) -> bool
+impl core::fmt::Debug for tungsten_core::assets::registry::BoxShape
+pub fn tungsten_core::assets::registry::BoxShape::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for tungsten_core::assets::registry::BoxShape
+impl core::marker::StructuralPartialEq for tungsten_core::assets::registry::BoxShape
+impl core::marker::Freeze for tungsten_core::assets::registry::BoxShape
+impl core::marker::Send for tungsten_core::assets::registry::BoxShape
+impl core::marker::Sync for tungsten_core::assets::registry::BoxShape
+impl core::marker::Unpin for tungsten_core::assets::registry::BoxShape
+impl core::marker::UnsafeUnpin for tungsten_core::assets::registry::BoxShape
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::assets::registry::BoxShape
+impl core::panic::unwind_safe::UnwindSafe for tungsten_core::assets::registry::BoxShape
 pub struct tungsten_core::assets::CellChange
 pub tungsten_core::assets::CellChange::col: u32
 pub tungsten_core::assets::CellChange::layer: usize
@@ -6400,6 +6460,7 @@ pub tungsten_core::assets::PrefabData::tweens: alloc::vec::Vec<tungsten_core::as
 pub tungsten_core::assets::PrefabData::visible: bool
 impl tungsten_core::assets::prefab::PrefabData
 pub fn tungsten_core::assets::prefab::PrefabData::load(&std::path::Path, &tungsten_core::World) -> core::result::Result<Self, tungsten_core::assets::prefab::PrefabError>
+pub fn tungsten_core::assets::prefab::PrefabData::sprite_box(&self, &tungsten_core::World, &str) -> core::option::Option<tungsten_core::assets::registry::BoxShape>
 impl core::clone::Clone for tungsten_core::assets::prefab::PrefabData
 pub fn tungsten_core::assets::prefab::PrefabData::clone(&self) -> tungsten_core::assets::prefab::PrefabData
 impl core::fmt::Debug for tungsten_core::assets::prefab::PrefabData
@@ -7346,6 +7407,25 @@ impl core::marker::Unpin for tungsten_core::assets::registry::SpriteAsset
 impl core::marker::UnsafeUnpin for tungsten_core::assets::registry::SpriteAsset
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::assets::registry::SpriteAsset
 impl core::panic::unwind_safe::UnwindSafe for tungsten_core::assets::registry::SpriteAsset
+pub struct tungsten_core::assets::SpriteShape<'a>
+pub tungsten_core::assets::SpriteShape::anchor: core::option::Option<[f32; 2]>
+pub tungsten_core::assets::SpriteShape::boxes: &'a alloc::collections::btree::map::BTreeMap<alloc::string::String, [f32; 4]>
+pub tungsten_core::assets::SpriteShape::points: &'a alloc::collections::btree::map::BTreeMap<alloc::string::String, [f32; 2]>
+impl tungsten_core::assets::registry::SpriteShape<'_>
+pub fn tungsten_core::assets::registry::SpriteShape<'_>::box_shape(&self, &str, glam::f32::vec2::Vec2) -> core::option::Option<tungsten_core::assets::registry::BoxShape>
+pub fn tungsten_core::assets::registry::SpriteShape<'_>::point(&self, &str, glam::f32::vec2::Vec2) -> core::option::Option<glam::f32::vec2::Vec2>
+impl<'a> core::clone::Clone for tungsten_core::assets::registry::SpriteShape<'a>
+pub fn tungsten_core::assets::registry::SpriteShape<'a>::clone(&self) -> tungsten_core::assets::registry::SpriteShape<'a>
+impl<'a> core::fmt::Debug for tungsten_core::assets::registry::SpriteShape<'a>
+pub fn tungsten_core::assets::registry::SpriteShape<'a>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<'a> core::marker::Copy for tungsten_core::assets::registry::SpriteShape<'a>
+impl<'a> core::marker::Freeze for tungsten_core::assets::registry::SpriteShape<'a>
+impl<'a> core::marker::Send for tungsten_core::assets::registry::SpriteShape<'a>
+impl<'a> core::marker::Sync for tungsten_core::assets::registry::SpriteShape<'a>
+impl<'a> core::marker::Unpin for tungsten_core::assets::registry::SpriteShape<'a>
+impl<'a> core::marker::UnsafeUnpin for tungsten_core::assets::registry::SpriteShape<'a>
+impl<'a> core::panic::unwind_safe::RefUnwindSafe for tungsten_core::assets::registry::SpriteShape<'a>
+impl<'a> core::panic::unwind_safe::UnwindSafe for tungsten_core::assets::registry::SpriteShape<'a>
 pub struct tungsten_core::assets::StagedLoad
 impl tungsten_core::assets::data::StagedLoad
 pub fn tungsten_core::assets::data::StagedLoad::add_data(&mut self, &tungsten_core::World, &str, impl core::convert::Into<alloc::string::String>, impl core::convert::Into<std::path::PathBuf>) -> core::result::Result<(), tungsten_core::assets::data::DataError>
@@ -8184,6 +8264,7 @@ pub tungsten_core::component_registry::ComponentError::MissingAsset::field: allo
 pub tungsten_core::component_registry::ComponentError::MissingAsset::id: alloc::string::String
 pub tungsten_core::component_registry::ComponentError::MissingAsset::kind: &'static str
 pub tungsten_core::component_registry::ComponentError::MissingAsset::name: alloc::string::String
+pub tungsten_core::component_registry::ComponentError::MissingAsset::note: alloc::string::String
 pub tungsten_core::component_registry::ComponentError::Unknown
 pub tungsten_core::component_registry::ComponentError::Unknown::name: alloc::string::String
 impl core::error::Error for tungsten_core::component_registry::ComponentError
@@ -8199,10 +8280,29 @@ impl core::marker::Unpin for tungsten_core::component_registry::ComponentError
 impl core::marker::UnsafeUnpin for tungsten_core::component_registry::ComponentError
 impl !core::panic::unwind_safe::RefUnwindSafe for tungsten_core::component_registry::ComponentError
 impl !core::panic::unwind_safe::UnwindSafe for tungsten_core::component_registry::ComponentError
+pub struct tungsten_core::component_registry::CheckContext<'w>
+impl<'w> tungsten_core::component_registry::CheckContext<'w>
+pub fn tungsten_core::component_registry::CheckContext<'w>::check_box(&self, &str, &str) -> core::result::Result<(), tungsten_core::component_registry::MissingAsset>
+pub fn tungsten_core::component_registry::CheckContext<'w>::new(&'w tungsten_core::World) -> Self
+pub fn tungsten_core::component_registry::CheckContext<'w>::sprite(&self) -> core::option::Option<&'w str>
+pub fn tungsten_core::component_registry::CheckContext<'w>::sprite_shape(&self) -> core::option::Option<tungsten_core::assets::registry::SpriteShape<'w>>
+pub fn tungsten_core::component_registry::CheckContext<'w>::with_sprite(self, &'w str) -> Self
+pub fn tungsten_core::component_registry::CheckContext<'w>::world(&self) -> &'w tungsten_core::World
+impl<'w> core::clone::Clone for tungsten_core::component_registry::CheckContext<'w>
+pub fn tungsten_core::component_registry::CheckContext<'w>::clone(&self) -> tungsten_core::component_registry::CheckContext<'w>
+impl<'w> core::marker::Copy for tungsten_core::component_registry::CheckContext<'w>
+impl<'w> core::marker::Freeze for tungsten_core::component_registry::CheckContext<'w>
+impl<'w> !core::marker::Send for tungsten_core::component_registry::CheckContext<'w>
+impl<'w> !core::marker::Sync for tungsten_core::component_registry::CheckContext<'w>
+impl<'w> core::marker::Unpin for tungsten_core::component_registry::CheckContext<'w>
+impl<'w> core::marker::UnsafeUnpin for tungsten_core::component_registry::CheckContext<'w>
+impl<'w> !core::panic::unwind_safe::RefUnwindSafe for tungsten_core::component_registry::CheckContext<'w>
+impl<'w> !core::panic::unwind_safe::UnwindSafe for tungsten_core::component_registry::CheckContext<'w>
 pub struct tungsten_core::component_registry::ComponentRegistry
 impl tungsten_core::component_registry::ComponentRegistry
 pub fn tungsten_core::component_registry::ComponentRegistry::check(&self, &str, &serde_json::value::Value) -> core::result::Result<(), tungsten_core::component_registry::ComponentError>
 pub fn tungsten_core::component_registry::ComponentRegistry::check_in(&self, &str, &serde_json::value::Value, &tungsten_core::World) -> core::result::Result<(), tungsten_core::component_registry::ComponentError>
+pub fn tungsten_core::component_registry::ComponentRegistry::check_in_context(&self, &str, &serde_json::value::Value, &tungsten_core::component_registry::CheckContext<'_>) -> core::result::Result<(), tungsten_core::component_registry::ComponentError>
 pub fn tungsten_core::component_registry::ComponentRegistry::contains(&self, &str) -> bool
 pub fn tungsten_core::component_registry::ComponentRegistry::count(&self, &str, &tungsten_core::World) -> core::option::Option<usize>
 pub fn tungsten_core::component_registry::ComponentRegistry::is_empty(&self) -> bool
@@ -8214,6 +8314,7 @@ pub fn tungsten_core::component_registry::ComponentRegistry::prepare(&self, &str
 pub fn tungsten_core::component_registry::ComponentRegistry::register<T: serde_core::de::DeserializeOwned + 'static>(&mut self, &str) -> bool
 pub fn tungsten_core::component_registry::ComponentRegistry::register_with<D, B>(&mut self, &str, impl core::ops::function::Fn(D, &tungsten_core::component_registry::SpawnContext<'_>) -> B + 'static) -> bool where D: serde_core::de::DeserializeOwned + 'static, B: tungsten_core::ecs::bundle::Bundle
 pub fn tungsten_core::component_registry::ComponentRegistry::register_with_assets<D, B>(&mut self, &str, impl core::ops::function::Fn(&D, &tungsten_core::World) -> core::result::Result<(), tungsten_core::component_registry::MissingAsset> + 'static, impl core::ops::function::Fn(D, &tungsten_core::component_registry::SpawnContext<'_>) -> B + 'static) -> bool where D: serde_core::de::DeserializeOwned + 'static, B: tungsten_core::ecs::bundle::Bundle
+pub fn tungsten_core::component_registry::ComponentRegistry::register_with_check<D, B>(&mut self, &str, impl core::ops::function::Fn(&D, &tungsten_core::component_registry::CheckContext<'_>) -> core::result::Result<(), tungsten_core::component_registry::MissingAsset> + 'static, impl core::ops::function::Fn(D, &tungsten_core::component_registry::SpawnContext<'_>) -> B + 'static) -> bool where D: serde_core::de::DeserializeOwned + 'static, B: tungsten_core::ecs::bundle::Bundle
 impl core::default::Default for tungsten_core::component_registry::ComponentRegistry
 pub fn tungsten_core::component_registry::ComponentRegistry::default() -> tungsten_core::component_registry::ComponentRegistry
 impl core::fmt::Debug for tungsten_core::component_registry::ComponentRegistry
@@ -8229,8 +8330,10 @@ impl !core::panic::unwind_safe::UnwindSafe for tungsten_core::component_registry
 pub tungsten_core::component_registry::MissingAsset::field: alloc::string::String
 pub tungsten_core::component_registry::MissingAsset::id: alloc::string::String
 pub tungsten_core::component_registry::MissingAsset::kind: &'static str
+pub tungsten_core::component_registry::MissingAsset::note: alloc::string::String
 impl tungsten_core::component_registry::MissingAsset
 pub fn tungsten_core::component_registry::MissingAsset::new(impl core::convert::Into<alloc::string::String>, &'static str, impl core::convert::Into<alloc::string::String>) -> Self
+pub fn tungsten_core::component_registry::MissingAsset::with_note(self, impl core::convert::Into<alloc::string::String>) -> Self
 impl core::clone::Clone for tungsten_core::component_registry::MissingAsset
 pub fn tungsten_core::component_registry::MissingAsset::clone(&self) -> tungsten_core::component_registry::MissingAsset
 impl core::cmp::Eq for tungsten_core::component_registry::MissingAsset
@@ -8261,8 +8364,13 @@ impl !core::panic::unwind_safe::RefUnwindSafe for tungsten_core::component_regis
 impl !core::panic::unwind_safe::UnwindSafe for tungsten_core::component_registry::PreparedComponent
 pub struct tungsten_core::component_registry::SpawnContext<'w>
 impl<'w> tungsten_core::component_registry::SpawnContext<'w>
+pub fn tungsten_core::component_registry::SpawnContext<'w>::check(&self) -> tungsten_core::component_registry::CheckContext<'w>
 pub fn tungsten_core::component_registry::SpawnContext<'w>::new(&'w tungsten_core::World, tungsten_core::components::Transform) -> Self
+pub fn tungsten_core::component_registry::SpawnContext<'w>::sprite(&self) -> core::option::Option<&'w str>
+pub fn tungsten_core::component_registry::SpawnContext<'w>::sprite_box(&self, &str) -> core::option::Option<tungsten_core::assets::registry::BoxShape>
+pub fn tungsten_core::component_registry::SpawnContext<'w>::sprite_shape(&self) -> core::option::Option<tungsten_core::assets::registry::SpriteShape<'w>>
 pub fn tungsten_core::component_registry::SpawnContext<'w>::transform(&self) -> &tungsten_core::components::Transform
+pub fn tungsten_core::component_registry::SpawnContext<'w>::with_sprite(self, &'w str) -> Self
 pub fn tungsten_core::component_registry::SpawnContext<'w>::world(&self) -> &'w tungsten_core::World
 impl<'w> core::marker::Freeze for tungsten_core::component_registry::SpawnContext<'w>
 impl<'w> !core::marker::Send for tungsten_core::component_registry::SpawnContext<'w>
@@ -10328,6 +10436,7 @@ impl tungsten_core::World
 pub fn tungsten_core::World::register_component<T: serde_core::de::DeserializeOwned + 'static>(&mut self, &str) -> bool
 pub fn tungsten_core::World::register_component_with<D, B>(&mut self, &str, impl core::ops::function::Fn(D, &tungsten_core::component_registry::SpawnContext<'_>) -> B + 'static) -> bool where D: serde_core::de::DeserializeOwned + 'static, B: tungsten_core::ecs::bundle::Bundle
 pub fn tungsten_core::World::register_component_with_assets<D, B>(&mut self, &str, impl core::ops::function::Fn(&D, &tungsten_core::World) -> core::result::Result<(), tungsten_core::component_registry::MissingAsset> + 'static, impl core::ops::function::Fn(D, &tungsten_core::component_registry::SpawnContext<'_>) -> B + 'static) -> bool where D: serde_core::de::DeserializeOwned + 'static, B: tungsten_core::ecs::bundle::Bundle
+pub fn tungsten_core::World::register_component_with_check<D, B>(&mut self, &str, impl core::ops::function::Fn(&D, &tungsten_core::component_registry::CheckContext<'_>) -> core::result::Result<(), tungsten_core::component_registry::MissingAsset> + 'static, impl core::ops::function::Fn(D, &tungsten_core::component_registry::SpawnContext<'_>) -> B + 'static) -> bool where D: serde_core::de::DeserializeOwned + 'static, B: tungsten_core::ecs::bundle::Bundle
 impl tungsten_core::World
 pub fn tungsten_core::World::register_saved<T: serde_core::ser::Serialize + serde_core::de::DeserializeOwned + 'static>(&mut self, &str) -> bool
 pub fn tungsten_core::World::register_saved_resource<T: serde_core::ser::Serialize + serde_core::de::DeserializeOwned + 'static>(&mut self, &str) -> bool
@@ -20391,6 +20500,7 @@ pub tungsten_core::ComponentError::MissingAsset::field: alloc::string::String
 pub tungsten_core::ComponentError::MissingAsset::id: alloc::string::String
 pub tungsten_core::ComponentError::MissingAsset::kind: &'static str
 pub tungsten_core::ComponentError::MissingAsset::name: alloc::string::String
+pub tungsten_core::ComponentError::MissingAsset::note: alloc::string::String
 pub tungsten_core::ComponentError::Unknown
 pub tungsten_core::ComponentError::Unknown::name: alloc::string::String
 impl core::error::Error for tungsten_core::component_registry::ComponentError
@@ -21447,7 +21557,7 @@ impl core::panic::unwind_safe::UnwindSafe for tungsten_core::post::PostPass
 #[non_exhaustive] pub enum tungsten_core::PrefabError
 pub tungsten_core::PrefabError::Component
 pub tungsten_core::PrefabError::Component::id: alloc::string::String
-pub tungsten_core::PrefabError::Component::source: tungsten_core::component_registry::ComponentError
+pub tungsten_core::PrefabError::Component::source: alloc::boxed::Box<tungsten_core::component_registry::ComponentError>
 pub tungsten_core::PrefabError::Invalid
 pub tungsten_core::PrefabError::Invalid::id: alloc::string::String
 pub tungsten_core::PrefabError::Invalid::message: alloc::string::String
@@ -22625,6 +22735,7 @@ pub fn tungsten_core::assets::registry::AssetRegistry::get_sprite(&self, &str) -
 pub fn tungsten_core::assets::registry::AssetRegistry::intern_sprite(&mut self, &str) -> tungsten_core::assets::registry::SpriteAssetId
 pub fn tungsten_core::assets::registry::AssetRegistry::intern_sprites<'a>(&mut self, impl core::iter::traits::collect::IntoIterator<Item = &'a str>)
 pub fn tungsten_core::assets::registry::AssetRegistry::new() -> Self
+pub fn tungsten_core::assets::registry::AssetRegistry::note_sprite_shape(&mut self, &str, core::option::Option<[f32; 2]>, alloc::collections::btree::map::BTreeMap<alloc::string::String, [f32; 2]>, alloc::collections::btree::map::BTreeMap<alloc::string::String, [f32; 4]>) -> tungsten_core::assets::registry::SpriteAssetId
 pub fn tungsten_core::assets::registry::AssetRegistry::note_sprite_size(&mut self, &str, u32, u32, core::option::Option<[f32; 2]>) -> tungsten_core::assets::registry::SpriteAssetId
 pub fn tungsten_core::assets::registry::AssetRegistry::register_sprite(&mut self, alloc::string::String, tungsten_core::assets::manifest::FilterMode, u32, u32, std::path::PathBuf, tungsten_core::assets::registry::TextureHandle, tungsten_core::assets::atlas::UvRect, core::option::Option<std::path::PathBuf>, core::option::Option<std::path::PathBuf>, core::option::Option<tungsten_core::assets::registry::TextureHandle>) -> tungsten_core::assets::registry::SpriteAssetId
 pub fn tungsten_core::assets::registry::AssetRegistry::set_sprite_alpha(&mut self, &str, tungsten_core::assets::registry::SpriteAlpha)
@@ -22642,6 +22753,7 @@ pub fn tungsten_core::assets::registry::AssetRegistry::sprite_ids_for_path(&self
 pub fn tungsten_core::assets::registry::AssetRegistry::sprite_name(&self, tungsten_core::assets::registry::SpriteAssetId) -> core::option::Option<&str>
 pub fn tungsten_core::assets::registry::AssetRegistry::sprite_name_for_path(&self, &std::path::Path) -> core::option::Option<&str>
 pub fn tungsten_core::assets::registry::AssetRegistry::sprite_names(&self) -> impl core::iter::traits::iterator::Iterator<Item = &str>
+pub fn tungsten_core::assets::registry::AssetRegistry::sprite_shape(&self, &str) -> core::option::Option<tungsten_core::assets::registry::SpriteShape<'_>>
 pub fn tungsten_core::assets::registry::AssetRegistry::sprite_size(&self, tungsten_core::assets::registry::SpriteAssetId) -> core::option::Option<(u32, u32)>
 pub fn tungsten_core::assets::registry::AssetRegistry::update_sprite_entry(&mut self, &str, tungsten_core::assets::registry::TextureHandle, tungsten_core::assets::atlas::UvRect, u32, u32)
 pub fn tungsten_core::assets::registry::AssetRegistry::update_sprite_lit_atlas(&mut self, &str, core::option::Option<tungsten_core::assets::registry::TextureHandle>)
@@ -22751,6 +22863,24 @@ impl core::marker::Unpin for tungsten_core::post::BloomParams
 impl core::marker::UnsafeUnpin for tungsten_core::post::BloomParams
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::post::BloomParams
 impl core::panic::unwind_safe::UnwindSafe for tungsten_core::post::BloomParams
+pub struct tungsten_core::BoxShape
+pub tungsten_core::BoxShape::half_extents: glam::f32::vec2::Vec2
+pub tungsten_core::BoxShape::offset: glam::f32::vec2::Vec2
+impl core::clone::Clone for tungsten_core::assets::registry::BoxShape
+pub fn tungsten_core::assets::registry::BoxShape::clone(&self) -> tungsten_core::assets::registry::BoxShape
+impl core::cmp::PartialEq for tungsten_core::assets::registry::BoxShape
+pub fn tungsten_core::assets::registry::BoxShape::eq(&self, &tungsten_core::assets::registry::BoxShape) -> bool
+impl core::fmt::Debug for tungsten_core::assets::registry::BoxShape
+pub fn tungsten_core::assets::registry::BoxShape::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for tungsten_core::assets::registry::BoxShape
+impl core::marker::StructuralPartialEq for tungsten_core::assets::registry::BoxShape
+impl core::marker::Freeze for tungsten_core::assets::registry::BoxShape
+impl core::marker::Send for tungsten_core::assets::registry::BoxShape
+impl core::marker::Sync for tungsten_core::assets::registry::BoxShape
+impl core::marker::Unpin for tungsten_core::assets::registry::BoxShape
+impl core::marker::UnsafeUnpin for tungsten_core::assets::registry::BoxShape
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::assets::registry::BoxShape
+impl core::panic::unwind_safe::UnwindSafe for tungsten_core::assets::registry::BoxShape
 pub struct tungsten_core::CameraAim(pub fn(&tungsten_core::World, tungsten_core::Entity) -> core::option::Option<glam::f32::vec2::Vec2>)
 impl core::clone::Clone for tungsten_core::camera::CameraAim
 pub fn tungsten_core::camera::CameraAim::clone(&self) -> tungsten_core::camera::CameraAim
@@ -22947,6 +23077,24 @@ impl<'a> core::marker::Unpin for tungsten_core::assets::terrain::ChangedCells<'a
 impl<'a> core::marker::UnsafeUnpin for tungsten_core::assets::terrain::ChangedCells<'a>
 impl<'a> core::panic::unwind_safe::RefUnwindSafe for tungsten_core::assets::terrain::ChangedCells<'a>
 impl<'a> core::panic::unwind_safe::UnwindSafe for tungsten_core::assets::terrain::ChangedCells<'a>
+pub struct tungsten_core::CheckContext<'w>
+impl<'w> tungsten_core::component_registry::CheckContext<'w>
+pub fn tungsten_core::component_registry::CheckContext<'w>::check_box(&self, &str, &str) -> core::result::Result<(), tungsten_core::component_registry::MissingAsset>
+pub fn tungsten_core::component_registry::CheckContext<'w>::new(&'w tungsten_core::World) -> Self
+pub fn tungsten_core::component_registry::CheckContext<'w>::sprite(&self) -> core::option::Option<&'w str>
+pub fn tungsten_core::component_registry::CheckContext<'w>::sprite_shape(&self) -> core::option::Option<tungsten_core::assets::registry::SpriteShape<'w>>
+pub fn tungsten_core::component_registry::CheckContext<'w>::with_sprite(self, &'w str) -> Self
+pub fn tungsten_core::component_registry::CheckContext<'w>::world(&self) -> &'w tungsten_core::World
+impl<'w> core::clone::Clone for tungsten_core::component_registry::CheckContext<'w>
+pub fn tungsten_core::component_registry::CheckContext<'w>::clone(&self) -> tungsten_core::component_registry::CheckContext<'w>
+impl<'w> core::marker::Copy for tungsten_core::component_registry::CheckContext<'w>
+impl<'w> core::marker::Freeze for tungsten_core::component_registry::CheckContext<'w>
+impl<'w> !core::marker::Send for tungsten_core::component_registry::CheckContext<'w>
+impl<'w> !core::marker::Sync for tungsten_core::component_registry::CheckContext<'w>
+impl<'w> core::marker::Unpin for tungsten_core::component_registry::CheckContext<'w>
+impl<'w> core::marker::UnsafeUnpin for tungsten_core::component_registry::CheckContext<'w>
+impl<'w> !core::panic::unwind_safe::RefUnwindSafe for tungsten_core::component_registry::CheckContext<'w>
+impl<'w> !core::panic::unwind_safe::UnwindSafe for tungsten_core::component_registry::CheckContext<'w>
 pub struct tungsten_core::Climb
 pub tungsten_core::Climb::floor: i8
 pub tungsten_core::Climb::left: f32
@@ -23069,6 +23217,7 @@ pub struct tungsten_core::ComponentRegistry
 impl tungsten_core::component_registry::ComponentRegistry
 pub fn tungsten_core::component_registry::ComponentRegistry::check(&self, &str, &serde_json::value::Value) -> core::result::Result<(), tungsten_core::component_registry::ComponentError>
 pub fn tungsten_core::component_registry::ComponentRegistry::check_in(&self, &str, &serde_json::value::Value, &tungsten_core::World) -> core::result::Result<(), tungsten_core::component_registry::ComponentError>
+pub fn tungsten_core::component_registry::ComponentRegistry::check_in_context(&self, &str, &serde_json::value::Value, &tungsten_core::component_registry::CheckContext<'_>) -> core::result::Result<(), tungsten_core::component_registry::ComponentError>
 pub fn tungsten_core::component_registry::ComponentRegistry::contains(&self, &str) -> bool
 pub fn tungsten_core::component_registry::ComponentRegistry::count(&self, &str, &tungsten_core::World) -> core::option::Option<usize>
 pub fn tungsten_core::component_registry::ComponentRegistry::is_empty(&self) -> bool
@@ -23080,6 +23229,7 @@ pub fn tungsten_core::component_registry::ComponentRegistry::prepare(&self, &str
 pub fn tungsten_core::component_registry::ComponentRegistry::register<T: serde_core::de::DeserializeOwned + 'static>(&mut self, &str) -> bool
 pub fn tungsten_core::component_registry::ComponentRegistry::register_with<D, B>(&mut self, &str, impl core::ops::function::Fn(D, &tungsten_core::component_registry::SpawnContext<'_>) -> B + 'static) -> bool where D: serde_core::de::DeserializeOwned + 'static, B: tungsten_core::ecs::bundle::Bundle
 pub fn tungsten_core::component_registry::ComponentRegistry::register_with_assets<D, B>(&mut self, &str, impl core::ops::function::Fn(&D, &tungsten_core::World) -> core::result::Result<(), tungsten_core::component_registry::MissingAsset> + 'static, impl core::ops::function::Fn(D, &tungsten_core::component_registry::SpawnContext<'_>) -> B + 'static) -> bool where D: serde_core::de::DeserializeOwned + 'static, B: tungsten_core::ecs::bundle::Bundle
+pub fn tungsten_core::component_registry::ComponentRegistry::register_with_check<D, B>(&mut self, &str, impl core::ops::function::Fn(&D, &tungsten_core::component_registry::CheckContext<'_>) -> core::result::Result<(), tungsten_core::component_registry::MissingAsset> + 'static, impl core::ops::function::Fn(D, &tungsten_core::component_registry::SpawnContext<'_>) -> B + 'static) -> bool where D: serde_core::de::DeserializeOwned + 'static, B: tungsten_core::ecs::bundle::Bundle
 impl core::default::Default for tungsten_core::component_registry::ComponentRegistry
 pub fn tungsten_core::component_registry::ComponentRegistry::default() -> tungsten_core::component_registry::ComponentRegistry
 impl core::fmt::Debug for tungsten_core::component_registry::ComponentRegistry
@@ -24339,8 +24489,10 @@ impl core::panic::unwind_safe::UnwindSafe for tungsten_core::components::MeshPar
 pub tungsten_core::MissingAsset::field: alloc::string::String
 pub tungsten_core::MissingAsset::id: alloc::string::String
 pub tungsten_core::MissingAsset::kind: &'static str
+pub tungsten_core::MissingAsset::note: alloc::string::String
 impl tungsten_core::component_registry::MissingAsset
 pub fn tungsten_core::component_registry::MissingAsset::new(impl core::convert::Into<alloc::string::String>, &'static str, impl core::convert::Into<alloc::string::String>) -> Self
+pub fn tungsten_core::component_registry::MissingAsset::with_note(self, impl core::convert::Into<alloc::string::String>) -> Self
 impl core::clone::Clone for tungsten_core::component_registry::MissingAsset
 pub fn tungsten_core::component_registry::MissingAsset::clone(&self) -> tungsten_core::component_registry::MissingAsset
 impl core::cmp::Eq for tungsten_core::component_registry::MissingAsset
@@ -25066,6 +25218,7 @@ pub tungsten_core::PrefabData::tweens: alloc::vec::Vec<tungsten_core::assets::sc
 pub tungsten_core::PrefabData::visible: bool
 impl tungsten_core::assets::prefab::PrefabData
 pub fn tungsten_core::assets::prefab::PrefabData::load(&std::path::Path, &tungsten_core::World) -> core::result::Result<Self, tungsten_core::assets::prefab::PrefabError>
+pub fn tungsten_core::assets::prefab::PrefabData::sprite_box(&self, &tungsten_core::World, &str) -> core::option::Option<tungsten_core::assets::registry::BoxShape>
 impl core::clone::Clone for tungsten_core::assets::prefab::PrefabData
 pub fn tungsten_core::assets::prefab::PrefabData::clone(&self) -> tungsten_core::assets::prefab::PrefabData
 impl core::fmt::Debug for tungsten_core::assets::prefab::PrefabData
@@ -26306,8 +26459,13 @@ impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::SpatialHit
 impl core::panic::unwind_safe::UnwindSafe for tungsten_core::SpatialHit
 pub struct tungsten_core::SpawnContext<'w>
 impl<'w> tungsten_core::component_registry::SpawnContext<'w>
+pub fn tungsten_core::component_registry::SpawnContext<'w>::check(&self) -> tungsten_core::component_registry::CheckContext<'w>
 pub fn tungsten_core::component_registry::SpawnContext<'w>::new(&'w tungsten_core::World, tungsten_core::components::Transform) -> Self
+pub fn tungsten_core::component_registry::SpawnContext<'w>::sprite(&self) -> core::option::Option<&'w str>
+pub fn tungsten_core::component_registry::SpawnContext<'w>::sprite_box(&self, &str) -> core::option::Option<tungsten_core::assets::registry::BoxShape>
+pub fn tungsten_core::component_registry::SpawnContext<'w>::sprite_shape(&self) -> core::option::Option<tungsten_core::assets::registry::SpriteShape<'w>>
 pub fn tungsten_core::component_registry::SpawnContext<'w>::transform(&self) -> &tungsten_core::components::Transform
+pub fn tungsten_core::component_registry::SpawnContext<'w>::with_sprite(self, &'w str) -> Self
 pub fn tungsten_core::component_registry::SpawnContext<'w>::world(&self) -> &'w tungsten_core::World
 impl<'w> core::marker::Freeze for tungsten_core::component_registry::SpawnContext<'w>
 impl<'w> !core::marker::Send for tungsten_core::component_registry::SpawnContext<'w>
@@ -26411,6 +26569,25 @@ impl core::marker::Unpin for tungsten_core::assets::registry::SpriteAsset
 impl core::marker::UnsafeUnpin for tungsten_core::assets::registry::SpriteAsset
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::assets::registry::SpriteAsset
 impl core::panic::unwind_safe::UnwindSafe for tungsten_core::assets::registry::SpriteAsset
+pub struct tungsten_core::SpriteShape<'a>
+pub tungsten_core::SpriteShape::anchor: core::option::Option<[f32; 2]>
+pub tungsten_core::SpriteShape::boxes: &'a alloc::collections::btree::map::BTreeMap<alloc::string::String, [f32; 4]>
+pub tungsten_core::SpriteShape::points: &'a alloc::collections::btree::map::BTreeMap<alloc::string::String, [f32; 2]>
+impl tungsten_core::assets::registry::SpriteShape<'_>
+pub fn tungsten_core::assets::registry::SpriteShape<'_>::box_shape(&self, &str, glam::f32::vec2::Vec2) -> core::option::Option<tungsten_core::assets::registry::BoxShape>
+pub fn tungsten_core::assets::registry::SpriteShape<'_>::point(&self, &str, glam::f32::vec2::Vec2) -> core::option::Option<glam::f32::vec2::Vec2>
+impl<'a> core::clone::Clone for tungsten_core::assets::registry::SpriteShape<'a>
+pub fn tungsten_core::assets::registry::SpriteShape<'a>::clone(&self) -> tungsten_core::assets::registry::SpriteShape<'a>
+impl<'a> core::fmt::Debug for tungsten_core::assets::registry::SpriteShape<'a>
+pub fn tungsten_core::assets::registry::SpriteShape<'a>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<'a> core::marker::Copy for tungsten_core::assets::registry::SpriteShape<'a>
+impl<'a> core::marker::Freeze for tungsten_core::assets::registry::SpriteShape<'a>
+impl<'a> core::marker::Send for tungsten_core::assets::registry::SpriteShape<'a>
+impl<'a> core::marker::Sync for tungsten_core::assets::registry::SpriteShape<'a>
+impl<'a> core::marker::Unpin for tungsten_core::assets::registry::SpriteShape<'a>
+impl<'a> core::marker::UnsafeUnpin for tungsten_core::assets::registry::SpriteShape<'a>
+impl<'a> core::panic::unwind_safe::RefUnwindSafe for tungsten_core::assets::registry::SpriteShape<'a>
+impl<'a> core::panic::unwind_safe::UnwindSafe for tungsten_core::assets::registry::SpriteShape<'a>
 pub struct tungsten_core::SpriteSquashStretch
 pub tungsten_core::SpriteSquashStretch::amount: glam::f32::vec2::Vec2
 pub tungsten_core::SpriteSquashStretch::duration: f32
@@ -27772,6 +27949,7 @@ impl tungsten_core::World
 pub fn tungsten_core::World::register_component<T: serde_core::de::DeserializeOwned + 'static>(&mut self, &str) -> bool
 pub fn tungsten_core::World::register_component_with<D, B>(&mut self, &str, impl core::ops::function::Fn(D, &tungsten_core::component_registry::SpawnContext<'_>) -> B + 'static) -> bool where D: serde_core::de::DeserializeOwned + 'static, B: tungsten_core::ecs::bundle::Bundle
 pub fn tungsten_core::World::register_component_with_assets<D, B>(&mut self, &str, impl core::ops::function::Fn(&D, &tungsten_core::World) -> core::result::Result<(), tungsten_core::component_registry::MissingAsset> + 'static, impl core::ops::function::Fn(D, &tungsten_core::component_registry::SpawnContext<'_>) -> B + 'static) -> bool where D: serde_core::de::DeserializeOwned + 'static, B: tungsten_core::ecs::bundle::Bundle
+pub fn tungsten_core::World::register_component_with_check<D, B>(&mut self, &str, impl core::ops::function::Fn(&D, &tungsten_core::component_registry::CheckContext<'_>) -> core::result::Result<(), tungsten_core::component_registry::MissingAsset> + 'static, impl core::ops::function::Fn(D, &tungsten_core::component_registry::SpawnContext<'_>) -> B + 'static) -> bool where D: serde_core::de::DeserializeOwned + 'static, B: tungsten_core::ecs::bundle::Bundle
 impl tungsten_core::World
 pub fn tungsten_core::World::register_saved<T: serde_core::ser::Serialize + serde_core::de::DeserializeOwned + 'static>(&mut self, &str) -> bool
 pub fn tungsten_core::World::register_saved_resource<T: serde_core::ser::Serialize + serde_core::de::DeserializeOwned + 'static>(&mut self, &str) -> bool

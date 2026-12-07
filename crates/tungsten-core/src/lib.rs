@@ -31,10 +31,10 @@ pub mod workers;
 pub use assets::room::RoomLoad;
 pub use assets::{
     AnimationData, AnimationRegistry, AnimationState, AssetId, AssetRegistry, AudioHandle,
-    BlendMode, CellChange, ChangedCells, Curve, DataEntry, DataError, DataRef, DataRegistry,
-    EMPTY_TILE, EmissionKind, FilterMode, FontEntry, FontFamilyEntry, FontRegistry, Generate,
-    GenerateError, GeneratedRooms, Generation, InitialVelocity, LayerKind, LayerPhysics, Lerp,
-    LoadedManifest, ManifestError, MapCursor, MapObject, MaterialAssetId, MaterialRegistry,
+    BlendMode, BoxShape, CellChange, ChangedCells, Curve, DataEntry, DataError, DataRef,
+    DataRegistry, EMPTY_TILE, EmissionKind, FilterMode, FontEntry, FontFamilyEntry, FontRegistry,
+    Generate, GenerateError, GeneratedRooms, Generation, InitialVelocity, LayerKind, LayerPhysics,
+    Lerp, LoadedManifest, ManifestError, MapCursor, MapObject, MaterialAssetId, MaterialRegistry,
     MaterialUniformDefaults, ObjectLayer, ParticleActive, ParticleBudget, ParticleConfig,
     ParticleConfigError, ParticleConfigRegistry, ParticleEntry, ParticleMesh, ParticleMeshAssetId,
     ParticleMeshEntry, ParticleMeshRegistry, ParticleRender, PostEffectId, PostEffectRegistry,
@@ -44,9 +44,9 @@ pub use assets::{
     RoomError, RoomGenerator, RoomGenerators, RoomJournal, RoomRegistry, SceneData, SceneEntry,
     SceneError, SceneSprite, SceneTransform, SceneTween, SceneTweenChannel, SceneTweenRepeat,
     Slope, SlopeCorner, SlopeRise, SoundData, SoundEntry, SoundRegistry, SpawnedRoom, SpriteAlpha,
-    SpriteAsset, SpriteAssetId, StagedLoad, StagedLoadError, TextureHandle, TileChanges,
-    TileDamage, TileIndex, TileProps, TilemapData, TilemapInstance, TilemapLayer, TilemapRegistry,
-    Tileset, UiThemeEntry, WorldRngSeed,
+    SpriteAsset, SpriteAssetId, SpriteShape, StagedLoad, StagedLoadError, TextureHandle,
+    TileChanges, TileDamage, TileIndex, TileProps, TilemapData, TilemapInstance, TilemapLayer,
+    TilemapRegistry, Tileset, UiThemeEntry, WorldRngSeed,
 };
 pub use audio::{AudioBus, AudioCommand, AudioCommands, MAX_VOICES, Voice};
 pub use camera::{
@@ -54,7 +54,7 @@ pub use camera::{
     FollowRig, LeadFrom, Orientation, RigBlend, RigKind, RigLead,
 };
 pub use component_registry::{
-    ComponentError, ComponentRegistry, MissingAsset, PreparedComponent, SpawnContext,
+    CheckContext, ComponentError, ComponentRegistry, MissingAsset, PreparedComponent, SpawnContext,
 };
 pub use components::{
     DrawHeight, Light, LightKind, MeshParticle, ParallaxLayer, Particle, ParticleEmitter,

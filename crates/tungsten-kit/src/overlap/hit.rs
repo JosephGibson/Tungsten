@@ -11,8 +11,8 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use tungsten_core::physics::Shape;
 use tungsten_core::save::{RefCodec, RefReader, RefWriter, SaveOptions};
 use tungsten_core::{
-    Entity, Floors, Inspectable, MissingAsset, Plugin, Schedule, SpawnContext, SystemDesc, Time,
-    With, Without, World, floor_of, system,
+    CheckContext, Entity, Floors, Inspectable, MissingAsset, Plugin, Schedule, SpawnContext,
+    SystemDesc, Time, With, Without, World, floor_of, system,
 };
 
 use crate::count_down;
@@ -1219,7 +1219,109 @@ impl Hurtbox {
     }
 }
 
-/// `components.hurtbox` as a scene writes it, and a save.
+/// A hit item's shape as a scene writes it: its own shape and offset, or
+/// one of its sprite's boxes in their place (redo 8.3), the prefab's or
+/// the entry's, which the spawn resolves at its scale.
+#[derive(Clone, Serialize)]
+#[serde(untagged)]
+enum ItemShape {
+    Given {
+        shape: HitShape,
+        #[serde(with = "offset")]
+        offset: Vec2,
+    },
+    Box {
+        #[serde(rename = "box")]
+        name: String,
+    },
+}
+
+impl ItemShape {
+    /// The shape of its fields as written: `shape` with its `offset`, or
+    /// `box` alone.
+    fn of(
+        shape: Option<HitShape>,
+        offset: Option<Vec2>,
+        name: Option<String>,
+    ) -> Result<Self, String> {
+        match (shape, name) {
+            (Some(_), Some(_)) => {
+                Err("`box` takes the place of `shape`: give one of them".to_owned())
+            }
+            (None, None) => Err("missing field `shape`, or `box` in its place".to_owned()),
+            (None, Some(_)) if offset.is_some() => {
+                Err("`offset` is a `shape`'s: a `box` sits where its sprite draws it".to_owned())
+            }
+            (None, Some(name)) => Ok(Self::Box { name }),
+            (Some(shape), None) => Ok(Self::Given {
+                shape,
+                offset: offset.unwrap_or(Vec2::ZERO),
+            }),
+        }
+    }
+
+    /// The load's check: a box against the prefab's sprite.
+    fn check(&self, at: &CheckContext<'_>) -> Result<(), MissingAsset> {
+        match self {
+            Self::Given { .. } => Ok(()),
+            Self::Box { name } => at.check_box("box", name),
+        }
+    }
+
+    /// The shape and offset it spawns with: a box's half its size at its
+    /// centre less the sprite's anchor, times the spawn's scale, held
+    /// within a hit shape's bounds.
+    fn resolve(&self, at: &SpawnContext<'_>) -> (HitShape, Vec2) {
+        match self {
+            Self::Given { shape, offset } => (*shape, *offset),
+            Self::Box { name } => {
+                let found = at.sprite_box(name).expect("the check found the box");
+                let bound = Vec2::splat(MAX_EXTENT);
+                (
+                    HitShape::aabb(
+                        found
+                            .half_extents
+                            .clamp(Vec2::splat(f32::MIN_POSITIVE), bound),
+                    ),
+                    found.offset.clamp(-bound, bound),
+                )
+            }
+        }
+    }
+}
+
+/// `components.hurtbox` as a scene writes it: its shape, or a box of the
+/// prefab's sprite (redo 8.3).
+#[derive(Serialize, Deserialize)]
+#[serde(try_from = "HurtboxFields")]
+struct HurtboxScene {
+    #[serde(flatten)]
+    shape: ItemShape,
+}
+
+/// `components.hurtbox` as written, before the shape's rule.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct HurtboxFields {
+    #[serde(default)]
+    shape: Option<HitShape>,
+    #[serde(default, with = "optional_offset")]
+    offset: Option<Vec2>,
+    #[serde(default, rename = "box")]
+    sprite_box: Option<String>,
+}
+
+impl TryFrom<HurtboxFields> for HurtboxScene {
+    type Error = String;
+
+    fn try_from(fields: HurtboxFields) -> Result<Self, String> {
+        Ok(Self {
+            shape: ItemShape::of(fields.shape, fields.offset, fields.sprite_box)?,
+        })
+    }
+}
+
+/// A hurtbox as a save writes it.
 #[derive(Clone, Copy, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct HurtboxDef {
@@ -1413,13 +1515,17 @@ impl<'de> Visitor<'de> for DamageVisitor {
     }
 }
 
-/// `components.hitbox` as a scene writes it, before the pairing rule.
+/// `components.hitbox` as a scene writes it, before the pairing rule and
+/// the shape's.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct HitboxScene {
-    shape: HitShape,
-    #[serde(default, with = "offset")]
-    offset: Vec2,
+    #[serde(default)]
+    shape: Option<HitShape>,
+    #[serde(default, with = "optional_offset")]
+    offset: Option<Vec2>,
+    #[serde(default, rename = "box")]
+    sprite_box: Option<String>,
     damage: DamageDef,
     #[serde(default)]
     tags: TagNames,
@@ -1445,9 +1551,8 @@ struct HitboxScene {
 #[derive(Serialize, Deserialize)]
 #[serde(try_from = "HitboxScene")]
 struct HitboxDef {
-    shape: HitShape,
-    #[serde(with = "offset")]
-    offset: Vec2,
+    #[serde(flatten)]
+    shape: ItemShape,
     damage: DamageDef,
     tags: TagNames,
     pen: PenetrationDef,
@@ -1466,8 +1571,7 @@ impl TryFrom<HitboxScene> for HitboxDef {
     fn try_from(scene: HitboxScene) -> Result<Self, Self::Error> {
         scene.damage.beside(&scene.tags)?;
         Ok(Self {
-            shape: scene.shape,
-            offset: scene.offset,
+            shape: ItemShape::of(scene.shape, scene.offset, scene.sprite_box)?,
             damage: scene.damage,
             tags: scene.tags,
             pen: scene.pen,
@@ -1482,10 +1586,14 @@ impl TryFrom<HitboxScene> for HitboxDef {
     }
 }
 
-impl From<HitboxDef> for Hitbox {
-    fn from(def: HitboxDef) -> Self {
-        let mut hitbox = Hitbox::new(def.shape, def.damage.total())
-            .with_offset(def.offset)
+impl HitboxDef {
+    /// The hitbox it spawns, its shape resolved at `at`: a box's from the
+    /// spawn's sprite at its scale.
+    fn build(self, at: &SpawnContext<'_>) -> Hitbox {
+        let def = self;
+        let (shape, offset) = def.shape.resolve(at);
+        let mut hitbox = Hitbox::new(shape, def.damage.total())
+            .with_offset(offset)
             .with_tags(Tags::new(def.tags.0))
             .with_filter(def.filter.into())
             .with_knockback(def.knockback);
@@ -1559,6 +1667,29 @@ fn shape_fields(description: ComponentDescription, doc: &'static str) -> Compone
                 "from the entity's point, each axis within ±16384",
             )
             .default("[0.0, 0.0]"),
+        )
+}
+
+/// [`shape_fields`] for an item one of its sprite's boxes may shape in
+/// their place (redo 8.3).
+fn box_shape_fields(description: ComponentDescription, doc: &'static str) -> ComponentDescription {
+    description
+        .field(FieldDescription::new("shape", FieldType::Shape(HIT_SHAPE), doc).default("null"))
+        .field(
+            FieldDescription::new(
+                "offset",
+                FieldType::Vec2,
+                "from the entity's point, each axis within ±16384; a `shape`'s",
+            )
+            .default("[0.0, 0.0]"),
+        )
+        .field(
+            FieldDescription::new(
+                "box",
+                FieldType::Text,
+                "in place of `shape` and `offset`: one of the boxes of the prefab's or entry's sprite, a box half its size at its centre less the sprite's anchor (its top-left without one), both times the spawn's scale and held within ±16384; the load checks it against the sprite",
+            )
+            .default("null"),
         )
 }
 
@@ -1653,7 +1784,7 @@ impl Plugin for HitPlugin {
         describe(
             world,
             hit_fields(
-                shape_fields(
+                box_shape_fields(
                     ComponentDescription::new(
                         HITBOX,
                         "Hits the hurtboxes its shape meets over each step, each target once per activation, through the damage pipeline.",
@@ -1708,7 +1839,7 @@ impl Plugin for HitPlugin {
         );
         describe(
             world,
-            shape_fields(
+            box_shape_fields(
                 ComponentDescription::new(
                     HURTBOX,
                     "What hitboxes, contact damage and pickups meet: a circle or a box at the entity's point.",
@@ -1721,22 +1852,29 @@ impl Plugin for HitPlugin {
             .genre(SHOOTER)
             .genre(ARPG)
             .sample(r#"{ "shape": { "circle": 8 } }"#)
-            .roundtrip(round_trip::<HurtboxDef>),
+            .roundtrip(round_trip::<HurtboxScene>),
         );
         world.register_event::<Struck>();
-        world.register_component_with_assets(
+        world.register_component_with_check(
             HITBOX,
-            |def: &HitboxDef, world: &World| {
+            |def: &HitboxDef, at: &CheckContext<'_>| {
+                def.shape.check(at)?;
+                let world = at.world();
                 check_names(world, Some(&def.tags), &def.filter)?;
                 def.damage.check(world)?;
                 def.pen.check(world, "pen.")?;
                 def.convert.check(world, "convert.")
             },
-            |def: HitboxDef, _: &SpawnContext<'_>| (Hitbox::from(def),),
+            |def: HitboxDef, at: &SpawnContext<'_>| (def.build(at),),
         );
-        world.register_component_with(HURTBOX, |def: HurtboxDef, _: &SpawnContext<'_>| {
-            (Hurtbox::from(def),)
-        });
+        world.register_component_with_check(
+            HURTBOX,
+            |def: &HurtboxScene, at: &CheckContext<'_>| def.shape.check(at),
+            |def: HurtboxScene, at: &SpawnContext<'_>| {
+                let (shape, offset) = def.shape.resolve(at);
+                (Hurtbox::new(shape).with_offset(offset),)
+            },
+        );
         ensure_emitter(world);
         ensure_grid(schedule);
         let mut runner = HitboxRunner::default();

@@ -42,7 +42,8 @@ pub use particle::{
 pub use post_effect::{PostEffectId, PostEffectRegistry};
 pub use prefab::{PrefabData, PrefabError, PrefabRegistry, PreparedPrefab};
 pub use registry::{
-    AssetRegistry, FontRegistry, SpriteAlpha, SpriteAsset, SpriteAssetId, TextureHandle, drawn_box,
+    AssetRegistry, BoxShape, FontRegistry, SpriteAlpha, SpriteAsset, SpriteAssetId, SpriteShape,
+    TextureHandle, drawn_box,
 };
 pub use room::{
     AuthoredRoom, AuthoredRooms, CompiledPlace, CompiledRoom, Generate, GenerateError,

@@ -65,6 +65,7 @@ fn a_world_from_the_kit_plugins_has_rows_for_each_described_component() {
         ("counters", "Counters"),
         ("flags", "Flags"),
         ("spawn_children", "SpawnChildren"),
+        ("points", "BodyPoints"),
         ("linear_motion", "LinearMotion"),
         ("oscillator", "Oscillator"),
         ("follow", "Follow"),
@@ -107,7 +108,7 @@ fn a_world_from_the_kit_plugins_has_rows_for_each_described_component() {
     for label in ["Intent", "Source", "Parent", "Children", "LocalOffset"] {
         assert!(labels.contains(&label), "{label}");
     }
-    assert_eq!(described.iter().count(), 69);
+    assert_eq!(described.iter().count(), 70);
 }
 
 #[test]
@@ -155,7 +156,7 @@ fn a_world_from_both_sets_has_rows_for_a_stockpile_a_blueprint_and_a_tier() {
     );
     assert_eq!(
         described.iter().count(),
-        79,
+        80,
         "the kit's, the sim's and the build's"
     );
 }

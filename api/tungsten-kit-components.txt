@@ -225,8 +225,9 @@ component hit_site: The site a hazard's hits land at, on the hitter beside its h
   genres: top_down, rpg
   sample: { "site": "foot.left" }
 component hitbox: Hits the hurtboxes its shape meets over each step, each target once per activation, through the damage pipeline.
-  field shape: shape hit_shape — its circle or box
-  field offset: [x, y] = [0.0, 0.0] — from the entity's point, each axis within ±16384
+  field shape: shape hit_shape = null — its circle or box
+  field offset: [x, y] = [0.0, 0.0] — from the entity's point, each axis within ±16384; a `shape`'s
+  field box: text = null — in place of `shape` and `offset`: one of the boxes of the prefab's or entry's sprite, a box half its size at its centre less the sprite's anchor (its top-left without one), both times the spawn's scale and held within ±16384; the load checks it against the sprite
   field damage: f32 (>= 0), or damage type → f32 (>= 0) with one above 0 — each hit's damage, which a `damage` stat writes; a map of declared damage types to amounts gives its typed parts, in name order, which the stat scales; 0 is a trigger whose `hit` cues run
   field tags: list of tag = [] — the damage's types, such as `damage.fire`, which `resist` reads; the load checks them; refused beside a `damage` map
   field pen: damage type → points in [0, 1] = {} — the hit's own penetration, before its source's `penetration`; each a declared damage type or an ancestor of one
@@ -241,8 +242,9 @@ component hitbox: Hits the hurtboxes its shape meets over each step, each target
   genres: platformer, top_down, rpg, shooter, arpg
   sample: { "shape": { "circle": 4 }, "damage": 1 }
 component hurtbox: What hitboxes, contact damage and pickups meet: a circle or a box at the entity's point.
-  field shape: shape hit_shape — its circle or box
-  field offset: [x, y] = [0.0, 0.0] — from the entity's point, each axis within ±16384
+  field shape: shape hit_shape = null — its circle or box
+  field offset: [x, y] = [0.0, 0.0] — from the entity's point, each axis within ±16384; a `shape`'s
+  field box: text = null — in place of `shape` and `offset`: one of the boxes of the prefab's or entry's sprite, a box half its size at its centre less the sprite's anchor (its top-left without one), both times the spawn's scale and held within ±16384; the load checks it against the sprite
   genres: platformer, top_down, rpg, shooter, arpg
   sample: { "shape": { "circle": 8 } }
 component impact_damage: Hurts what its body ends a step touching by their closing speed before it: a thrown crate, a falling block, a rolling boulder.
@@ -409,6 +411,10 @@ component platformer_controller: A side-view character on a kinematic body: it r
   field without: list of a physics layer: its number, 0 to 31, or its physics_layers name = [] — the layers whose bodies and tiles it passes, beside mask
   genres: platformer, shooter
   sample: { "run_speed": 200, "jump_speed": 600 }
+component points: Named points on the body, offsets from the entity's point as drawn facing right; `point` reads one mirrored while the entity faces left.
+  field points: `{ "<name>": [x, y] }` or `"sprite"` — the value itself: each name's `[x, y]` in world pixels, y down, each axis within ±16384, at least one, names not empty; or `"sprite"`, every point of the sprite of the prefab or entry less its anchor (its top-left without one), times the spawn's scale, the load refusing it without a sprite
+  genres: platformer, arpg
+  sample: { "hand": [6.0, -10.0] }
 component projectile: Ends at its hitbox's first hit, its first wall or its range, unless it pierces, bounces or passes the wall, or, a volley's family round, forks or chains.
   field pierce: u32 = 0 — targets it passes before the next ends it
   field range: f32 (> 0) = null — world pixels it travels before it ends; none when left out

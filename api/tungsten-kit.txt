@@ -1178,6 +1178,30 @@ impl core::marker::Unpin for tungsten_kit::AnimationPlugin
 impl core::marker::UnsafeUnpin for tungsten_kit::AnimationPlugin
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::AnimationPlugin
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::AnimationPlugin
+pub struct tungsten_kit::prelude::BodyPoints
+impl tungsten_kit::BodyPoints
+pub fn tungsten_kit::BodyPoints::get(&self, &str) -> core::option::Option<glam::f32::vec2::Vec2>
+pub fn tungsten_kit::BodyPoints::iter(&self) -> impl core::iter::traits::iterator::Iterator<Item = (&str, glam::f32::vec2::Vec2)>
+pub fn tungsten_kit::BodyPoints::new() -> Self
+pub fn tungsten_kit::BodyPoints::with(self, impl core::convert::Into<alloc::string::String>, glam::f32::vec2::Vec2) -> Self
+impl core::clone::Clone for tungsten_kit::BodyPoints
+pub fn tungsten_kit::BodyPoints::clone(&self) -> tungsten_kit::BodyPoints
+impl core::cmp::PartialEq for tungsten_kit::BodyPoints
+pub fn tungsten_kit::BodyPoints::eq(&self, &tungsten_kit::BodyPoints) -> bool
+impl core::default::Default for tungsten_kit::BodyPoints
+pub fn tungsten_kit::BodyPoints::default() -> tungsten_kit::BodyPoints
+impl core::fmt::Debug for tungsten_kit::BodyPoints
+pub fn tungsten_kit::BodyPoints::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tungsten_kit::BodyPoints
+impl tungsten_core::inspect::Inspectable for tungsten_kit::BodyPoints
+pub fn tungsten_kit::BodyPoints::inspect_rows(&self) -> alloc::vec::Vec<(&'static str, alloc::string::String)>
+impl core::marker::Freeze for tungsten_kit::BodyPoints
+impl core::marker::Send for tungsten_kit::BodyPoints
+impl core::marker::Sync for tungsten_kit::BodyPoints
+impl core::marker::Unpin for tungsten_kit::BodyPoints
+impl core::marker::UnsafeUnpin for tungsten_kit::BodyPoints
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::BodyPoints
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::BodyPoints
 pub struct tungsten_kit::prelude::BuildPlugins
 impl tungsten_kit::build::BuildPlugins
 pub fn tungsten_kit::build::BuildPlugins::set() -> tungsten_core::schedule::PluginSet
@@ -4108,6 +4132,23 @@ impl core::marker::Unpin for tungsten_kit::PlatformerControllerPlugin
 impl core::marker::UnsafeUnpin for tungsten_kit::PlatformerControllerPlugin
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::PlatformerControllerPlugin
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::PlatformerControllerPlugin
+pub struct tungsten_kit::prelude::PointsPlugin
+impl core::clone::Clone for tungsten_kit::PointsPlugin
+pub fn tungsten_kit::PointsPlugin::clone(&self) -> tungsten_kit::PointsPlugin
+impl core::default::Default for tungsten_kit::PointsPlugin
+pub fn tungsten_kit::PointsPlugin::default() -> tungsten_kit::PointsPlugin
+impl core::fmt::Debug for tungsten_kit::PointsPlugin
+pub fn tungsten_kit::PointsPlugin::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for tungsten_kit::PointsPlugin
+impl tungsten_core::schedule::Plugin for tungsten_kit::PointsPlugin
+pub fn tungsten_kit::PointsPlugin::build(&self, &mut tungsten_core::schedule::Schedule, &mut tungsten_core::ecs::world::World)
+impl core::marker::Freeze for tungsten_kit::PointsPlugin
+impl core::marker::Send for tungsten_kit::PointsPlugin
+impl core::marker::Sync for tungsten_kit::PointsPlugin
+impl core::marker::Unpin for tungsten_kit::PointsPlugin
+impl core::marker::UnsafeUnpin for tungsten_kit::PointsPlugin
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::PointsPlugin
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::PointsPlugin
 pub struct tungsten_kit::prelude::Projectile
 impl tungsten_kit::Projectile
 pub fn tungsten_kit::Projectile::body_walls(&self) -> u32
@@ -8127,6 +8168,30 @@ impl core::marker::Unpin for tungsten_kit::Blast
 impl core::marker::UnsafeUnpin for tungsten_kit::Blast
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::Blast
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::Blast
+pub struct tungsten_kit::BodyPoints
+impl tungsten_kit::BodyPoints
+pub fn tungsten_kit::BodyPoints::get(&self, &str) -> core::option::Option<glam::f32::vec2::Vec2>
+pub fn tungsten_kit::BodyPoints::iter(&self) -> impl core::iter::traits::iterator::Iterator<Item = (&str, glam::f32::vec2::Vec2)>
+pub fn tungsten_kit::BodyPoints::new() -> Self
+pub fn tungsten_kit::BodyPoints::with(self, impl core::convert::Into<alloc::string::String>, glam::f32::vec2::Vec2) -> Self
+impl core::clone::Clone for tungsten_kit::BodyPoints
+pub fn tungsten_kit::BodyPoints::clone(&self) -> tungsten_kit::BodyPoints
+impl core::cmp::PartialEq for tungsten_kit::BodyPoints
+pub fn tungsten_kit::BodyPoints::eq(&self, &tungsten_kit::BodyPoints) -> bool
+impl core::default::Default for tungsten_kit::BodyPoints
+pub fn tungsten_kit::BodyPoints::default() -> tungsten_kit::BodyPoints
+impl core::fmt::Debug for tungsten_kit::BodyPoints
+pub fn tungsten_kit::BodyPoints::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tungsten_kit::BodyPoints
+impl tungsten_core::inspect::Inspectable for tungsten_kit::BodyPoints
+pub fn tungsten_kit::BodyPoints::inspect_rows(&self) -> alloc::vec::Vec<(&'static str, alloc::string::String)>
+impl core::marker::Freeze for tungsten_kit::BodyPoints
+impl core::marker::Send for tungsten_kit::BodyPoints
+impl core::marker::Sync for tungsten_kit::BodyPoints
+impl core::marker::Unpin for tungsten_kit::BodyPoints
+impl core::marker::UnsafeUnpin for tungsten_kit::BodyPoints
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::BodyPoints
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::BodyPoints
 pub struct tungsten_kit::BuiltItem
 impl tungsten_kit::BuiltItem
 pub fn tungsten_kit::BuiltItem::block(&self) -> core::option::Option<&tungsten_kit::WeaponBlock>
@@ -12592,6 +12657,23 @@ impl core::marker::Unpin for tungsten_kit::PlatformerControllerPlugin
 impl core::marker::UnsafeUnpin for tungsten_kit::PlatformerControllerPlugin
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::PlatformerControllerPlugin
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::PlatformerControllerPlugin
+pub struct tungsten_kit::PointsPlugin
+impl core::clone::Clone for tungsten_kit::PointsPlugin
+pub fn tungsten_kit::PointsPlugin::clone(&self) -> tungsten_kit::PointsPlugin
+impl core::default::Default for tungsten_kit::PointsPlugin
+pub fn tungsten_kit::PointsPlugin::default() -> tungsten_kit::PointsPlugin
+impl core::fmt::Debug for tungsten_kit::PointsPlugin
+pub fn tungsten_kit::PointsPlugin::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for tungsten_kit::PointsPlugin
+impl tungsten_core::schedule::Plugin for tungsten_kit::PointsPlugin
+pub fn tungsten_kit::PointsPlugin::build(&self, &mut tungsten_core::schedule::Schedule, &mut tungsten_core::ecs::world::World)
+impl core::marker::Freeze for tungsten_kit::PointsPlugin
+impl core::marker::Send for tungsten_kit::PointsPlugin
+impl core::marker::Sync for tungsten_kit::PointsPlugin
+impl core::marker::Unpin for tungsten_kit::PointsPlugin
+impl core::marker::UnsafeUnpin for tungsten_kit::PointsPlugin
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::PointsPlugin
+impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::PointsPlugin
 pub struct tungsten_kit::PriceScale
 impl core::clone::Clone for tungsten_kit::PriceScale
 pub fn tungsten_kit::PriceScale::clone(&self) -> tungsten_kit::PriceScale
@@ -15384,6 +15466,7 @@ pub fn tungsten_kit::navigate(&mut tungsten_core::ecs::world::World, tungsten_co
 pub fn tungsten_kit::neighbours_within(&tungsten_core::ecs::world::World, glam::f32::vec2::Vec2, f32, &mut alloc::vec::Vec<tungsten_core::ecs::entity::Entity>)
 pub fn tungsten_kit::open_shop(&mut tungsten_core::ecs::world::World, &str, tungsten_core::ecs::entity::Entity, tungsten_core::ecs::entity::Entity) -> bool
 pub fn tungsten_kit::opinion(&tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, tungsten_core::ecs::entity::Entity) -> i8
+pub fn tungsten_kit::point(&tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, &str) -> core::option::Option<glam::f32::vec2::Vec2>
 pub fn tungsten_kit::price_of(&tungsten_core::ecs::world::World, &str) -> core::option::Option<u32>
 pub fn tungsten_kit::release(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity, glam::f32::vec2::Vec2) -> core::option::Option<tungsten_core::ecs::entity::Entity>
 pub fn tungsten_kit::release_place(&mut tungsten_core::ecs::world::World, tungsten_core::ecs::entity::Entity) -> bool

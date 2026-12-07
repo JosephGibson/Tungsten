@@ -68,6 +68,7 @@ use crate::story::dialogue::DialoguePlugin;
 use crate::story::quests::QuestsPlugin;
 use crate::story::say::SayPlugin;
 use crate::transform::hierarchy::HierarchyPlugin;
+use crate::transform::points::PointsPlugin;
 
 /// Every kit plugin that takes no game type, in the kit's order, as a
 /// `PluginSet` a game builds after the engine's `DefaultPlugins`
@@ -100,7 +101,7 @@ use crate::transform::hierarchy::HierarchyPlugin;
 pub struct KitPlugins;
 
 impl KitPlugins {
-    /// Tags, source, hierarchy, animation, lifetime, hit-stop, despawn
+    /// Tags, source, hierarchy, body points, animation, lifetime, hit-stop, despawn
     /// outside, spawner, waves, health, path follower, the platformer controller,
     /// the top-down mover, zone, action input, the camera target, the camera
     /// rigs, stats, counters, cooldown, spawn children, cues, linear motion,
@@ -119,6 +120,7 @@ impl KitPlugins {
             .with(TagsPlugin::new())
             .with(SourcePlugin)
             .with(HierarchyPlugin)
+            .with(PointsPlugin)
             .with(AnimationPlugin)
             .with(LifetimePlugin)
             .with(HitStopPlugin)

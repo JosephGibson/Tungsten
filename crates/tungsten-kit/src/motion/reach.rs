@@ -157,7 +157,7 @@ impl Mover {
             .and_then(|prefabs| prefabs.get(prefab))
             .ok_or_else(|| format!("no prefab `{prefab}`"))?;
         let names = world.get_resource::<PhysicsLayers>();
-        let body = prefab_body(&data.components, names)
+        let body = prefab_body(world, data, &data.components)
             .map_err(|message| format!("prefab `{prefab}`'s rigid_body: {message}"))?;
         let need_body = || format!("prefab `{prefab}` has no rigid_body to size its box");
         if let Some(value) = data

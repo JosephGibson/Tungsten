@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Number, Value};
 use thiserror::Error;
 
-use crate::component_registry::ComponentRegistry;
+use crate::component_registry::{CheckContext, ComponentRegistry};
 use crate::ecs::World;
 use crate::tween::{Easing, IntSlot, ScalarSlot, Tween, TweenChannel, TweenRepeat, Vec4Slot};
 
@@ -355,9 +355,14 @@ impl SceneData {
                     "entities[{i}].sprite.variants: a scene entry's sprite takes none; a prefab's does"
                 )));
             }
+            // Against the entry's sprite, as its spawn builds (redo 8.3).
+            let mut at = CheckContext::new(world);
+            if let Some(sprite) = &entry.sprite {
+                at = at.with_sprite(&sprite.asset_id);
+            }
             for (name, value) in &entry.components {
                 registry
-                    .check_in(name, value, world)
+                    .check_in_context(name, value, &at)
                     .map_err(|err| invalid(format!("entities[{i}]: {err}")))?;
             }
         }

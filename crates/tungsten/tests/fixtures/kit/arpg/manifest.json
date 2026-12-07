@@ -71,6 +71,9 @@
     },
     "sexton": {
       "path": "prefabs/sexton.json"
+    },
+    "duelist": {
+      "path": "prefabs/duelist.json"
     }
   },
   "data": {

@@ -4021,6 +4021,71 @@ fn an_area_of_one_spawns_the_prefab_as_written() {
     );
 }
 
+/// A prefab's `box` hitbox and body read its sprite (redo 8.3): an area
+/// scales the hitbox's box and its centre with it, and a placement meets
+/// the body's box at the prefab's scale.
+#[test]
+fn a_box_hitbox_scales_with_the_area_and_a_box_body_has_its_shape() {
+    let (mut world, _) = area_rig();
+    let mut assets = AssetRegistry::new();
+    assets.note_sprite_shape(
+        "slash",
+        Some([0.0, 8.0]),
+        std::collections::BTreeMap::new(),
+        std::collections::BTreeMap::from([
+            ("blade".to_owned(), [4.0, 0.0, 12.0, 8.0]),
+            ("body".to_owned(), [0.0, 0.0, 6.0, 8.0]),
+        ]),
+    );
+    world.insert_resource(assets);
+    prefab(
+        &mut world,
+        "slash",
+        json!({ "tag": "slash", "sprite": { "asset_id": "slash" }, "components": {
+            "hitbox": { "box": "blade", "damage": 1 }
+        } }),
+    );
+    prefab(
+        &mut world,
+        "golem",
+        json!({ "tag": "golem", "sprite": { "asset_id": "slash" }, "scale": [2.0, 2.0],
+            "components": { "rigid_body": { "kind": "dynamic", "box": "body" } } }),
+    );
+    // The blade, half (6, 4) at (10, -4) from the anchor, twice at an area
+    // of 2, its centre with it.
+    let prepared = scaled_hitbox(&world, "slash", Vec2::ZERO, 2.0)
+        .unwrap()
+        .expect("scaled");
+    let mut buffer = CommandBuffer::new();
+    let pending = buffer.spawn();
+    prepared.insert_pending(&mut buffer, pending);
+    world.flush(buffer);
+    let hitbox = world.query::<&Hitbox>().next().unwrap();
+    assert_eq!(
+        (hitbox.shape().shape().half_extents(), hitbox.offset()),
+        (Vec2::new(12.0, 8.0), Vec2::new(20.0, -8.0))
+    );
+    assert_eq!(
+        crate::motion::drive::prefab_centre(&world, "slash"),
+        Vec2::new(10.0, -4.0)
+    );
+    assert_eq!(
+        crate::motion::drive::prefab_centre_scaled(&world, "slash", 2.0),
+        Vec2::new(20.0, -8.0)
+    );
+    // The body's box at the prefab's scale, and its centre.
+    assert_eq!(
+        prefab_shape(&world, "golem"),
+        Some(Shape::Aabb {
+            half_extents: Vec2::new(6.0, 8.0)
+        })
+    );
+    assert_eq!(
+        crate::motion::drive::prefab_centre(&world, "golem"),
+        Vec2::new(6.0, -8.0)
+    );
+}
+
 #[test]
 fn a_centred_spawn_and_a_place_keep_a_scaled_hitbox_centred() {
     let (mut world, mut schedule) = area_rig();

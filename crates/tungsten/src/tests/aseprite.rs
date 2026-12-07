@@ -254,3 +254,76 @@ fn a_hot_reload_recut_takes_an_aseprite_file_only_at_its_frames() {
             .all(|cut| cut.as_ref().is_some_and(|cut| cut.0 == 5))
     );
 }
+
+/// A prefab drawn by an Aseprite frame names its `hurt` slice as its
+/// hurtbox: the harness's load notes the frame's slices before the
+/// prefabs, with no sprite registered, and the spawn reads the box.
+#[test]
+fn a_prefab_on_an_aseprite_frame_takes_its_hurt_slice_as_its_hurtbox() {
+    use glam::Vec2;
+
+    use crate::kit::{HitShape, Hurtbox, KitPlugins};
+
+    let folder = Folder::new();
+    let mut ase = hero(&[100, 100]);
+    ase.slices
+        .push(Slice::new("hurt", vec![SliceKey::new(0, [1, 0, 2, 3])]));
+    fs::write(folder.0.join("hero.aseprite"), ase.to_bytes()).unwrap();
+    fs::write(
+        folder.0.join("knight.json"),
+        r#"{ "sprite": { "asset_id": "hero_0" }, "components": { "hurtbox": { "box": "hurt" } } }"#,
+    )
+    .unwrap();
+    let root = folder.0.join("manifest.json");
+    fs::write(
+        &root,
+        r#"{
+            "aseprite": { "hero": { "path": "hero.aseprite" } },
+            "prefabs": { "knight": { "path": "knight.json" } }
+        }"#,
+    )
+    .unwrap();
+    let mut app = App::new(Config::default()).unwrap();
+    app.add_plugins(KitPlugins::set());
+    let mut harness = Harness::new(app);
+    harness.load_manifest(&root).unwrap();
+    assert_eq!(
+        harness
+            .world()
+            .resource::<AssetRegistry>()
+            .sprite_names()
+            .count(),
+        0,
+        "no sprite registered"
+    );
+    let knight = harness
+        .world_mut()
+        .spawn_prefab("knight", [10.0, 20.0])
+        .unwrap();
+    let hurtbox = harness.world().get::<Hurtbox>(knight).unwrap();
+    // Half the slice, its centre (2, 1.5) less the feet's pivot (2, 3).
+    assert_eq!(
+        (hurtbox.shape(), hurtbox.offset()),
+        (HitShape::aabb(Vec2::new(1.0, 1.5)), Vec2::new(0.0, -1.5))
+    );
+}
+
+/// A frame whose entry derives its normal map registers lit in the
+/// harness, as a load keys lit on the derived map.
+#[test]
+fn the_harness_registers_a_derived_normal_maps_frames_lit() {
+    let folder = Folder::new();
+    fs::write(folder.0.join("hero.aseprite"), hero(&[100]).to_bytes()).unwrap();
+    let root = folder.0.join("manifest.json");
+    fs::write(
+        &root,
+        r#"{ "aseprite": { "hero": { "path": "hero.aseprite", "normal_map": { "derive": "bevel" } } } }"#,
+    )
+    .unwrap();
+    let mut harness = Harness::new(App::new(Config::default()).unwrap());
+    harness.load_manifest(&root).unwrap();
+    harness.register_sprites(&root).unwrap();
+    let sprites = harness.world().resource::<AssetRegistry>();
+    let frame = sprites.get_sprite("hero_0").expect("a frame");
+    assert_eq!(frame.lit_atlas, Some(frame.atlas));
+}

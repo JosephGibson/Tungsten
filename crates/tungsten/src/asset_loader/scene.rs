@@ -111,7 +111,12 @@ fn prepare_components(world: &World, data: &SceneData) -> Vec<Vec<PreparedCompon
             if entry.components.is_empty() {
                 return Vec::new();
             }
-            let at = SpawnContext::new(world, scene_transform(&entry.transform));
+            // The entry's sprite, whose boxes and points its components
+            // may read, as its load checked them (redo 8.3).
+            let mut at = SpawnContext::new(world, scene_transform(&entry.transform));
+            if let Some(sprite) = &entry.sprite {
+                at = at.with_sprite(&sprite.asset_id);
+            }
             entry
                 .components
                 .iter()

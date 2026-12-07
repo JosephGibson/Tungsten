@@ -3781,15 +3781,17 @@ pub(crate) fn resolve_target(
     }
 }
 
-/// Prefab `id`'s body shape, from its `rigid_body`'s `shape`; `None` for
-/// one without a body.
+/// Prefab `id`'s body shape, from its `rigid_body`'s `shape`, or its
+/// sprite's box at its scale (redo 8.3); `None` for one without a body.
 fn prefab_shape(world: &World, id: &str) -> Option<Shape> {
-    let shape = world
-        .get_resource::<PrefabRegistry>()?
-        .get(id)?
-        .components
-        .get("rigid_body")?
-        .get("shape")?;
+    let data = world.get_resource::<PrefabRegistry>()?.get(id)?;
+    let body = data.components.get("rigid_body")?;
+    if let Some(name) = body.get("box").and_then(serde_json::Value::as_str) {
+        return Some(Shape::Aabb {
+            half_extents: data.sprite_box(world, name)?.half_extents,
+        });
+    }
+    let shape = body.get("shape")?;
     match shape.get("kind")?.as_str()? {
         "aabb" => {
             let half: [f32; 2] = serde_json::from_value(shape.get("half_extents")?.clone()).ok()?;
@@ -4459,7 +4461,17 @@ fn scaled_hitbox(
     let registry = world
         .get_resource::<ComponentRegistry>()
         .ok_or_else(|| "no component registry".to_owned())?;
-    let at = SpawnContext::new(world, Transform::from_position(position));
+    // A `box` hitbox reads the prefab's sprite at its scale times the
+    // area's, where a written shape took the lengths above (redo 8.3).
+    let transform = Transform {
+        position,
+        scale: Vec2::from(data.scale) * scale,
+        ..Transform::default()
+    };
+    let mut at = SpawnContext::new(world, transform);
+    if let Some(sprite) = &data.sprite {
+        at = at.with_sprite(&sprite.asset_id);
+    }
     registry
         .prepare(HITBOX, &hitbox, &at)
         .map(Some)

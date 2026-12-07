@@ -914,3 +914,98 @@ fn a_huge_mass_is_refused_at_both_doors_or_stays_finite() {
     }
     assert!(failures.is_empty(), "{failures:#?}");
 }
+
+/// `physics_world` with `prefabs` and two sprites noted: `hero`, anchored
+/// at its feet `(16, 32)`, its boxes `body` `[8, 8, 16, 24]` and `hurt`
+/// `[10, 4, 12, 20]`; and `crate`, unanchored, its `body` `[0, 0, 16, 16]`.
+fn boxed_world(prefabs: &[(&str, serde_json::Value)]) -> World {
+    use std::collections::BTreeMap;
+
+    use crate::assets::{AssetRegistry, PrefabData, PrefabRegistry};
+
+    let mut world = physics_world();
+    let mut assets = AssetRegistry::new();
+    assets.note_sprite_shape(
+        "hero",
+        Some([16.0, 32.0]),
+        BTreeMap::new(),
+        BTreeMap::from([
+            ("body".to_owned(), [8.0, 8.0, 16.0, 24.0]),
+            ("hurt".to_owned(), [10.0, 4.0, 12.0, 20.0]),
+        ]),
+    );
+    assets.note_sprite_shape(
+        "crate",
+        None,
+        BTreeMap::new(),
+        BTreeMap::from([("body".to_owned(), [0.0, 0.0, 16.0, 16.0])]),
+    );
+    world.insert_resource(assets);
+    let mut registry = PrefabRegistry::new();
+    for (id, value) in prefabs {
+        let data: PrefabData = serde_json::from_value(value.clone()).unwrap();
+        registry.insert((*id).to_owned(), data);
+    }
+    world.insert_resource(registry);
+    world
+}
+
+#[test]
+fn a_box_body_is_its_sprites_box_from_the_anchor_times_the_scale() {
+    let body = |sprite: &str, scale: [f32; 2]| {
+        serde_json::json!({
+            "sprite": { "asset_id": sprite },
+            "scale": scale,
+            "components": { "rigid_body": { "kind": "dynamic", "box": "body" } }
+        })
+    };
+    let mut world = boxed_world(&[
+        ("hero", body("hero", [1.0, 1.0])),
+        ("giant", body("hero", [2.0, 2.0])),
+        ("crate", body("crate", [1.0, 1.0])),
+    ]);
+    // Half the box, its centre 12 above the feet it stands on.
+    let hero = world.spawn_prefab("hero", [100.0, 50.0]).unwrap();
+    assert_eq!(
+        world.get::<Position>(hero),
+        Some(&Position::new(100.0, 50.0))
+    );
+    assert_eq!(
+        world.get::<Collider>(hero),
+        Some(&Collider::aabb(Vec2::new(8.0, 12.0)).with_offset(Vec2::new(0.0, -12.0)))
+    );
+    // Doubled at scale 2.
+    let giant = world.spawn_prefab("giant", [0.0, 0.0]).unwrap();
+    assert_eq!(
+        world.get::<Collider>(giant),
+        Some(&Collider::aabb(Vec2::new(16.0, 24.0)).with_offset(Vec2::new(0.0, -24.0)))
+    );
+    // Without an anchor, from the sprite's top-left.
+    let crate_ = world.spawn_prefab("crate", [0.0, 0.0]).unwrap();
+    assert_eq!(
+        world.get::<Collider>(crate_),
+        Some(&Collider::aabb(Vec2::splat(8.0)).with_offset(Vec2::splat(8.0)))
+    );
+}
+
+#[test]
+fn a_box_takes_the_place_of_shape_and_offset() {
+    let world = physics_world();
+    for (value, error) in [
+        (
+            serde_json::json!({ "kind": "static", "box": "body", "shape": { "kind": "circle", "radius": 4.0 } }),
+            "`box` takes the place of `shape`: give one of them",
+        ),
+        (
+            serde_json::json!({ "kind": "static", "box": "body", "offset": [1.0, 0.0] }),
+            "`offset` is a `shape`'s: a `box` sits where its sprite draws it",
+        ),
+        (
+            serde_json::json!({ "kind": "static" }),
+            "missing field `shape`, or `box` in its place",
+        ),
+    ] {
+        let got = check_error(&world, &value);
+        assert!(got.contains(error), "{value}: {got}");
+    }
+}

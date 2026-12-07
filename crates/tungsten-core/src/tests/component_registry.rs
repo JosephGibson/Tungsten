@@ -421,8 +421,8 @@ fn check_in_runs_the_asset_check_and_check_skips_it() {
     assert!(
         matches!(
             &err,
-            ComponentError::MissingAsset { name, field, kind, id }
-                if name == "emitter" && field == "config" && *kind == "particle config" && id == "smoke"
+            ComponentError::MissingAsset { name, field, kind, id, note }
+                if name == "emitter" && field == "config" && *kind == "particle config" && id == "smoke" && note.is_empty()
         ),
         "{err:?}"
     );
@@ -518,6 +518,7 @@ fn a_missing_asset_at_the_values_top_prints_no_field() {
         field: String::new(),
         kind: "tilemap",
         id: "cave".to_owned(),
+        note: String::new(),
     };
     assert_eq!(
         err.to_string(),
@@ -560,4 +561,90 @@ fn the_asset_form_takes_names_and_types_as_register_with_does() {
         );
     });
     assert!(message.contains("`smoke`"), "{message}");
+}
+
+/// A component naming one of its sprite's boxes, for the check door.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct MarkDef {
+    #[serde(rename = "box")]
+    name: String,
+}
+
+/// What a `mark`'s build saw: the spawn's sprite and its box.
+#[derive(Debug, PartialEq)]
+struct Mark {
+    sprite: Option<String>,
+    found: Option<crate::assets::BoxShape>,
+}
+
+#[test]
+fn a_check_door_sees_the_prefabs_sprite_and_a_check_in_sees_none() {
+    let mut world = World::new();
+    let mut assets = crate::assets::AssetRegistry::new();
+    assets.note_sprite_shape(
+        "hero",
+        Some([4.0, 8.0]),
+        std::collections::BTreeMap::new(),
+        std::collections::BTreeMap::from([("body".to_owned(), [0.0, 0.0, 8.0, 8.0])]),
+    );
+    world.insert_resource(assets);
+    world.register_component_with_check(
+        "mark",
+        |def: &MarkDef, at: &CheckContext<'_>| at.check_box("box", &def.name),
+        |def: MarkDef, at: &SpawnContext<'_>| {
+            (Mark {
+                sprite: at.sprite().map(str::to_owned),
+                found: at.sprite_box(&def.name),
+            },)
+        },
+    );
+    let registry = world.resource::<ComponentRegistry>();
+    let body = json!({ "box": "body" });
+    // `check_in` and a scene entry's check have no sprite.
+    assert_eq!(
+        registry
+            .check_in("mark", &body, &world)
+            .unwrap_err()
+            .to_string(),
+        "component `mark`, field `box`: unknown box `body` (no sprite to read it from)"
+    );
+    let hero = CheckContext::new(&world).with_sprite("hero");
+    assert_eq!(hero.sprite(), Some("hero"));
+    registry.check_in_context("mark", &body, &hero).unwrap();
+    assert_eq!(
+        registry
+            .check_in_context("mark", &json!({ "box": "bod" }), &hero)
+            .unwrap_err()
+            .to_string(),
+        "component `mark`, field `box`: unknown box `bod` of sprite `hero`; did you mean `body`?"
+    );
+    // The prepare checks against its spawn's sprite, and the build reads
+    // the box at the spawn's scale.
+    let bare = SpawnContext::new(&world, Transform::default());
+    assert!(matches!(
+        registry.prepare("mark", &body, &bare),
+        Err(ComponentError::MissingAsset { .. })
+    ));
+    let transform = Transform {
+        scale: Vec2::splat(2.0),
+        ..Transform::default()
+    };
+    let at = SpawnContext::new(&world, transform).with_sprite("hero");
+    let prepared = registry.prepare("mark", &body, &at).unwrap();
+    let mut buffer = CommandBuffer::new();
+    let pending = buffer.spawn();
+    prepared.insert_pending(&mut buffer, pending);
+    world.flush(buffer);
+    let found: Vec<_> = world.query::<&Mark>().collect();
+    assert_eq!(
+        found,
+        [&Mark {
+            sprite: Some("hero".to_owned()),
+            found: Some(crate::assets::BoxShape {
+                half_extents: Vec2::splat(8.0),
+                offset: Vec2::new(0.0, -8.0),
+            }),
+        }]
+    );
 }
