@@ -96,10 +96,6 @@ pub(crate) struct Family {
     /// The families it uses, in the file's order.
     pub(crate) uses: Vec<String>,
     /// Whether `asset lock` may lock it.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "`asset lock` reads it (redo 8.16, Step 5)")
-    )]
     pub(crate) lock: bool,
     /// Its manifest fragment: section, then ID (`data`: kind, then ID),
     /// each entry's JSON as the file gives it, `expect` included.

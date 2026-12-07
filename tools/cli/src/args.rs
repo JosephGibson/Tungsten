@@ -127,6 +127,13 @@ Commands:
               tools/families/: the families named, or those whose inputs
               changed, and every family that uses one; write the files and
               manifest entries that changed, then check the game
+  asset lock <family>...
+              Lock each family named once the game holds the files a
+              fresh build of it makes: record their SHA-256 in
+              tools/locks.json, which every build holds (D-223)
+  asset unlock <family>...
+              The owner's: drop each family's lock, a copy of its locked
+              files kept in target/tungsten/locked/<family>/
   level <verb>
               Make, edit, read, check and render the game's rooms: new,
               apply, query, map, describe, check, generate or render,
@@ -250,7 +257,7 @@ pub(crate) const LEVEL_VERBS: [&str; 8] = [
 ];
 
 /// The `asset` verbs (redo 8.3, 8.16).
-pub(crate) const ASSET_VERBS: [&str; 2] = ["add", "build"];
+pub(crate) const ASSET_VERBS: [&str; 4] = ["add", "build", "lock", "unlock"];
 
 /// The commands that take a verb, each with its verbs: `OPTIONS` names a
 /// verb's options `<command> <verb>`, as the usage's headings do.
@@ -503,6 +510,10 @@ pub(crate) enum Command {
     AssetAdd(AddArgs),
     /// Build the game's asset families (redo 8.16).
     AssetBuild(BuildArgs),
+    /// Lock asset families (redo 8.16, `D-223`).
+    AssetLock(Vec<String>),
+    /// Unlock asset families, the owner's (redo 8.16, `D-223`).
+    AssetUnlock(Vec<String>),
 }
 
 /// `schema`'s format and option.
@@ -1008,9 +1019,10 @@ fn level(rest: Vec<OsString>) -> Result<Command, UsageError> {
     Ok(Command::Level(args))
 }
 
-/// `asset <verb>`'s arguments: `add` (redo 8.3) or `build` (redo 8.16).
+/// `asset <verb>`'s arguments: `add` (redo 8.3), `build`, `lock` or
+/// `unlock` (redo 8.16).
 fn asset(rest: Vec<OsString>) -> Result<Command, UsageError> {
-    const VERBS: &str = "add or build";
+    const VERBS: &str = "add, build, lock or unlock";
     let mut rest = rest.into_iter();
     let Some(verb) = rest.next() else {
         return Err(UsageError(format!("`asset` needs a verb: {VERBS}")));
@@ -1024,15 +1036,29 @@ fn asset(rest: Vec<OsString>) -> Result<Command, UsageError> {
     }
     match verb.as_str() {
         "build" => asset_build(rest.collect()),
+        "lock" => Ok(Command::AssetLock(family_names("lock", rest.collect())?)),
+        "unlock" => Ok(Command::AssetUnlock(family_names(
+            "unlock",
+            rest.collect(),
+        )?)),
         _ => asset_add(rest.collect()),
     }
 }
 
-/// `asset build`'s families and options; whether each family is one,
-/// `asset build` checks against the game.
-fn asset_build(rest: Vec<OsString>) -> Result<Command, UsageError> {
-    let (families, options) = split("asset build", rest)?;
-    let flag = |option: &str| options.iter().any(|(o, _)| *o == option);
+/// `asset lock`'s or `asset unlock`'s families, a repeat once: at least
+/// one, and no option.
+fn family_names(verb: &str, rest: Vec<OsString>) -> Result<Vec<String>, UsageError> {
+    let command = format!("asset {verb}");
+    let (families, _) = split(&command, rest)?;
+    let names = valid_families(families)?;
+    if names.is_empty() {
+        return Err(UsageError(format!("`{command}` needs a <family>")));
+    }
+    Ok(names)
+}
+
+/// Family names, each `[a-z][a-z0-9_]*`, a repeat once.
+fn valid_families(families: Vec<OsString>) -> Result<Vec<String>, UsageError> {
     let mut names = Vec::new();
     for family in families {
         let name = family.to_string_lossy().into_owned();
@@ -1045,6 +1071,15 @@ fn asset_build(rest: Vec<OsString>) -> Result<Command, UsageError> {
             names.push(name);
         }
     }
+    Ok(names)
+}
+
+/// `asset build`'s families and options; whether each family is one,
+/// `asset build` checks against the game.
+fn asset_build(rest: Vec<OsString>) -> Result<Command, UsageError> {
+    let (families, options) = split("asset build", rest)?;
+    let flag = |option: &str| options.iter().any(|(o, _)| *o == option);
+    let names = valid_families(families)?;
     let jobs = match options
         .iter()
         .find(|(o, _)| *o == "--jobs")

@@ -64,7 +64,8 @@ pub(crate) struct BuildArgs {
     pub(crate) families: Vec<String>,
     /// Every family.
     pub(crate) all: bool,
-    /// Every family built fresh and nothing written; 1 on any drift.
+    /// Every family built fresh and nothing written; 1 on any drift. With
+    /// families named, which only `asset lock` gives it, those alone.
     pub(crate) check: bool,
     /// The most builders at once; the machine's parallelism when `None`.
     pub(crate) jobs: Option<usize>,
@@ -225,13 +226,6 @@ pub(crate) fn read_locks(dir: &Path) -> anyhow::Result<Locks> {
 
 /// The locks' text, byte for byte as 01's generator wrote it (`D-223`):
 /// families and paths sorted, a two-space indent and a final newline.
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "`asset lock` writes the locks (redo 8.16, Step 5)"
-    )
-)]
 pub(crate) fn locks_text(locks: &Locks) -> String {
     let families: Map<String, Value> = locks
         .iter()
@@ -1281,7 +1275,7 @@ fn lay(
 
 /// What became of a made file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Fate {
+pub(crate) enum Fate {
     /// Not in the game: written.
     New,
     /// In the game with other content: written.
@@ -1290,11 +1284,25 @@ enum Fate {
     Kept,
 }
 
-/// The build's result: its report, and `false` when `--check` found drift.
+/// The build's result: its report, `false` when `--check` found drift,
+/// and each family built.
 #[derive(Debug)]
 pub(crate) struct Outcome {
     pub(crate) lines: Vec<String>,
     pub(crate) passed: bool,
+    /// Each family built, by name: what `asset lock` holds the game to.
+    pub(crate) built: BTreeMap<String, Built>,
+}
+
+/// One family as the build made it.
+#[derive(Debug, Default)]
+pub(crate) struct Built {
+    /// Each file it makes, by game-relative path, and what became of it.
+    pub(crate) files: BTreeMap<String, Fate>,
+    /// The files it made before and makes no more that the game holds.
+    pub(crate) obsolete: BTreeSet<String>,
+    /// Its placeholders, among its files.
+    pub(crate) placeholders: BTreeSet<String>,
 }
 
 /// Runs `args` on the game in `dir`: the report printed, then the game's
@@ -1315,7 +1323,7 @@ pub(crate) fn run(dir: &Path, args: &BuildArgs) -> anyhow::Result<bool> {
 }
 
 /// "a, b and 3 more" for `items`.
-fn some(items: &[String]) -> String {
+pub(crate) fn some(items: &[String]) -> String {
     let shown = items.len().min(SHOWN);
     let mut text = items[..shown].join(", ");
     if items.len() > shown {
@@ -1363,7 +1371,7 @@ pub(crate) fn build(
 
     // The families built: those asked for, and every family that uses one.
     let named = !args.families.is_empty();
-    let mut selected: BTreeSet<usize> = if args.all || args.check {
+    let mut selected: BTreeSet<usize> = if args.all || (args.check && !named) {
         (0..families.len()).collect()
     } else if named {
         args.families.iter().map(|name| index[name]).collect()
@@ -1382,8 +1390,9 @@ pub(crate) fn build(
             })
             .collect()
     };
-    loop {
-        let users: Vec<usize> = (0..families.len())
+    // `asset lock`'s fresh build makes the families it names alone.
+    let users_of = |selected: &BTreeSet<usize>| -> Vec<usize> {
+        (0..families.len())
             .filter(|at| !selected.contains(at))
             .filter(|&at| {
                 families[at]
@@ -1391,11 +1400,16 @@ pub(crate) fn build(
                     .iter()
                     .any(|used| selected.contains(&index[used]))
             })
-            .collect();
-        if users.is_empty() {
-            break;
+            .collect()
+    };
+    if !args.check {
+        loop {
+            let users = users_of(&selected);
+            if users.is_empty() {
+                break;
+            }
+            selected.extend(users);
         }
-        selected.extend(users);
     }
     // Families the inventory names with no family file make nothing now.
     let orphans: Vec<String> = if named {
@@ -1413,6 +1427,7 @@ pub(crate) fn build(
                 "nothing to build: each family's stamp holds and its files are there".to_owned(),
             ],
             passed: true,
+            built: BTreeMap::new(),
         });
     }
     let waves = waves(&families, &index, &selected);
@@ -1597,6 +1612,22 @@ pub(crate) fn build(
         }
     }
 
+    let built: BTreeMap<String, Built> = (made.iter())
+        .map(|(&at, output)| {
+            let name = &families[at].name;
+            let obsolete = (gone.iter())
+                .filter(|(rel, owner)| *owner == name && dir.join(rel).is_file())
+                .map(|(rel, _)| rel.clone())
+                .collect();
+            let built = Built {
+                files: fates[&at].clone(),
+                obsolete,
+                placeholders: output.placeholders.clone(),
+            };
+            (name.clone(), built)
+        })
+        .collect();
+
     if args.check {
         let mut drift: Vec<String> = Vec::new();
         for (&at, fate) in &fates {
@@ -1650,7 +1681,11 @@ pub(crate) fn build(
         } else {
             format!("drift: {} findings over {checked}", lines.len())
         });
-        return Ok(Outcome { lines, passed });
+        return Ok(Outcome {
+            lines,
+            passed,
+            built,
+        });
     }
     if !breaks.is_empty() {
         bail!(
@@ -1762,6 +1797,7 @@ pub(crate) fn build(
         return Ok(Outcome {
             lines,
             passed: true,
+            built,
         });
     }
     write_set(dir, &set, write)?;
@@ -1792,6 +1828,7 @@ pub(crate) fn build(
     Ok(Outcome {
         lines,
         passed: true,
+        built,
     })
 }
 
@@ -1826,4 +1863,4 @@ fn lock_break(name: &str, lock: &Lock, leave: &BTreeMap<&str, String>) -> Option
 
 #[cfg(test)]
 #[path = "tests/generate.rs"]
-mod tests;
+pub(crate) mod tests;

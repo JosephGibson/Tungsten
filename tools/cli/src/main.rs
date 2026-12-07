@@ -7,7 +7,8 @@
 //! edits, reads, checks and renders its rooms (redo 7.12); `asset add`
 //! copies drawn PNG and Aseprite files in, lists them and checks the game
 //! (redo 8.3); a game's family files (redo 8.16) state its generated art,
-//! which `asset build` builds.
+//! which `asset build` builds, `asset lock` locks and `asset unlock`
+//! unlocks.
 
 mod args;
 mod asset;
@@ -18,6 +19,7 @@ mod elf;
 mod family;
 mod generate;
 mod level;
+mod lock;
 mod new;
 mod notices;
 mod package;
@@ -114,6 +116,14 @@ fn main() -> ExitCode {
         Command::AssetBuild(args) => finish(
             "asset build",
             current_dir().and_then(|dir| generate::run(&dir, &args)),
+        ),
+        Command::AssetLock(names) => finish(
+            "asset lock",
+            current_dir().and_then(|dir| lock::run_lock(&dir, &names)),
+        ),
+        Command::AssetUnlock(names) => finish(
+            "asset unlock",
+            current_dir().and_then(|dir| lock::run_unlock(&dir, &names)),
         ),
     }
 }

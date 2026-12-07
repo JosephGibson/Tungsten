@@ -1007,10 +1007,10 @@ fn asset_add_reads_its_files_and_options() {
             &["add", "--no-check"],
             "`asset add` needs a <file>: a .png, .aseprite or .ase",
         ),
-        (&[], "`asset` needs a verb: add or build"),
+        (&[], "`asset` needs a verb: add, build, lock or unlock"),
         (
             &["import", "a.png"],
-            "unknown asset verb `import`: add or build",
+            "unknown asset verb `import`: add, build, lock or unlock",
         ),
         // A misplaced option names every command that owns it.
         (
@@ -1176,6 +1176,48 @@ fn asset_build_reads_its_families_and_options() {
         Err(UsageError(
             "`--jobs` is an option of `asset build`, not of `asset add`".to_owned()
         ))
+    );
+}
+
+#[test]
+fn asset_lock_and_unlock_read_their_families() {
+    let names = |names: &[&str]| names.iter().map(|name| (*name).to_owned()).collect();
+    assert_eq!(
+        parse_str(&["asset", "lock", "props", "hero", "props"]),
+        Ok(Command::AssetLock(names(&["props", "hero"])))
+    );
+    assert_eq!(
+        parse_str(&["asset", "unlock", "props"]),
+        Ok(Command::AssetUnlock(names(&["props"])))
+    );
+    for (args, error) in [
+        (&["lock"][..], "`asset lock` needs a <family>"),
+        (&["unlock"], "`asset unlock` needs a <family>"),
+        (
+            &["lock", "Props"],
+            "`Props`: a family's name is its file's in tools/families/, [a-z][a-z0-9_]*",
+        ),
+        (
+            &["unlock", "props", "--all"],
+            "`--all` is an option of `asset build`, not of `asset unlock`",
+        ),
+    ] {
+        let mut all = vec!["asset"];
+        all.extend_from_slice(args);
+        assert_eq!(
+            parse_str(&all),
+            Err(UsageError(error.to_owned())),
+            "{args:?}"
+        );
+    }
+    for word in ["asset lock <family>...", "asset unlock <family>..."] {
+        assert!(USAGE.contains(word), "{word}");
+    }
+    let args: Vec<OsString> = ["asset", "unlock"].iter().map(OsString::from).collect();
+    assert!(
+        usage_for(&args).starts_with("  asset unlock <family>...\n"),
+        "{}",
+        usage_for(&args)
     );
 }
 

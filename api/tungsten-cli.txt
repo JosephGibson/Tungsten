@@ -33,6 +33,13 @@ Commands:
               tools/families/: the families named, or those whose inputs
               changed, and every family that uses one; write the files and
               manifest entries that changed, then check the game
+  asset lock <family>...
+              Lock each family named once the game holds the files a
+              fresh build of it makes: record their SHA-256 in
+              tools/locks.json, which every build holds (D-223)
+  asset unlock <family>...
+              The owner's: drop each family's lock, a copy of its locked
+              files kept in target/tungsten/locked/<family>/
   level <verb>
               Make, edit, read, check and render the game's rooms: new,
               apply, query, map, describe, check, generate or render,

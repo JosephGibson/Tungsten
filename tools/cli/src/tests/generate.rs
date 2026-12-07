@@ -23,7 +23,7 @@ const WALKER: &str = concat!(
     "/../../examples/03_fixtures/assets/sprites/hand/walker.aseprite"
 );
 
-const MANIFEST: &str = "{\n  \"sprites\": {}\n}\n";
+pub(crate) const MANIFEST: &str = "{\n  \"sprites\": {}\n}\n";
 
 /// This test binary as a family's builder: with `TUNGSTEN_ASSET_FAMILY`
 /// set, the actions in `<game>/builders/<family>.json` in order, each an
@@ -115,13 +115,13 @@ fn builder() {
 /// A temp folder holding `game/`, a game whose `assets/manifest.json` is
 /// the manifest given; `art/`, files outside it; and `markers/`, where
 /// builders meet.
-struct Fixture {
-    root: PathBuf,
-    game: PathBuf,
+pub(crate) struct Fixture {
+    pub(crate) root: PathBuf,
+    pub(crate) game: PathBuf,
 }
 
 impl Fixture {
-    fn new(manifest: &str) -> Self {
+    pub(crate) fn new(manifest: &str) -> Self {
         let n = COUNTER.fetch_add(1, Ordering::SeqCst);
         let root = std::env::temp_dir().join(format!("tungsten_build_{}_{n}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
@@ -144,7 +144,7 @@ impl Fixture {
     }
 
     /// Writes `bytes` to `rel` under the game's folder.
-    fn put(&self, rel: &str, bytes: impl AsRef<[u8]>) {
+    pub(crate) fn put(&self, rel: &str, bytes: impl AsRef<[u8]>) {
         let path = self.game.join(rel);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, bytes).unwrap();
@@ -152,29 +152,29 @@ impl Fixture {
 
     /// Writes `bytes` to `art/<name>`, beside the game; a builder copies it
     /// as `../art/<name>`.
-    fn art(&self, name: &str, bytes: impl AsRef<[u8]>) {
+    pub(crate) fn art(&self, name: &str, bytes: impl AsRef<[u8]>) {
         std::fs::write(self.root.join("art").join(name), bytes).unwrap();
     }
 
-    fn read(&self, rel: &str) -> Vec<u8> {
+    pub(crate) fn read(&self, rel: &str) -> Vec<u8> {
         std::fs::read(self.game.join(rel)).unwrap()
     }
 
-    fn text(&self, rel: &str) -> String {
+    pub(crate) fn text(&self, rel: &str) -> String {
         std::fs::read_to_string(self.game.join(rel)).unwrap()
     }
 
-    fn has(&self, rel: &str) -> bool {
+    pub(crate) fn has(&self, rel: &str) -> bool {
         self.game.join(rel).exists()
     }
 
-    fn remove(&self, rel: &str) {
+    pub(crate) fn remove(&self, rel: &str) {
         std::fs::remove_file(self.game.join(rel)).unwrap();
     }
 
     /// Writes the family `name`: its file's `fields`, a builder of this
     /// binary running `actions`.
-    fn family(&self, name: &str, mut fields: Value, actions: &Value) {
+    pub(crate) fn family(&self, name: &str, mut fields: Value, actions: &Value) {
         let exe = std::env::current_exe().unwrap();
         fields["builder"] = json!([
             exe.to_string_lossy(),
@@ -190,11 +190,11 @@ impl Fixture {
     }
 
     /// Gives `name`'s builder new actions, which no stamp sees.
-    fn actions(&self, name: &str, actions: &Value) {
+    pub(crate) fn actions(&self, name: &str, actions: &Value) {
         self.put(&format!("builders/{name}.json"), actions.to_string());
     }
 
-    fn build(&self, args: &BuildArgs) -> anyhow::Result<Outcome> {
+    pub(crate) fn build(&self, args: &BuildArgs) -> anyhow::Result<Outcome> {
         build(&self.game, args, &mut write_file)
     }
 
@@ -209,7 +209,7 @@ impl Fixture {
 
     /// Every file under the game's folder but its `target/`, with its
     /// bytes.
-    fn tree(&self) -> BTreeMap<String, Vec<u8>> {
+    pub(crate) fn tree(&self) -> BTreeMap<String, Vec<u8>> {
         fn walk(dir: &Path, rel: &str, out: &mut BTreeMap<String, Vec<u8>>) {
             for entry in std::fs::read_dir(dir).unwrap().flatten() {
                 let name = entry.file_name().to_string_lossy().into_owned();
@@ -265,7 +265,7 @@ fn changed() -> BuildArgs {
     BuildArgs::default()
 }
 
-fn all() -> BuildArgs {
+pub(crate) fn all() -> BuildArgs {
     BuildArgs {
         all: true,
         ..BuildArgs::default()
@@ -279,7 +279,7 @@ fn named(names: &[&str]) -> BuildArgs {
     }
 }
 
-fn check() -> BuildArgs {
+pub(crate) fn check() -> BuildArgs {
     BuildArgs {
         check: true,
         ..BuildArgs::default()
@@ -300,13 +300,13 @@ fn built(outcome: &Outcome) -> Vec<String> {
 }
 
 /// A `size` RGBA PNG of `pixel` everywhere.
-fn rgba_png(size: [u32; 2], pixel: [u8; 4]) -> Vec<u8> {
+pub(crate) fn rgba_png(size: [u32; 2], pixel: [u8; 4]) -> Vec<u8> {
     png::encode(&Rgba::filled(size, pixel)).unwrap()
 }
 
 /// A `size` RGB PNG of `rgb` everywhere: an opaque RGBA PNG's pixels in
 /// other bytes.
-fn rgb_png(size: [u32; 2], rgb: [u8; 3]) -> Vec<u8> {
+pub(crate) fn rgb_png(size: [u32; 2], rgb: [u8; 3]) -> Vec<u8> {
     let count = size[0] as usize * size[1] as usize;
     let image = image::RgbImage::from_raw(size[0], size[1], rgb.repeat(count)).unwrap();
     let mut bytes = std::io::Cursor::new(Vec::new());
