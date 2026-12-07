@@ -6,7 +6,7 @@
 //! 7.2); `schema` prints a file format's JSON Schema (redo 7.20); `level`
 //! edits, reads, checks and renders its rooms (redo 7.12); `asset add`
 //! copies drawn PNG and Aseprite files in, lists them and checks the game
-//! (redo 8.3).
+//! (redo 8.3); a game's family files (redo 8.16) state its generated art.
 
 mod args;
 mod asset;
@@ -14,6 +14,14 @@ mod cargo;
 mod check;
 mod describe;
 mod elf;
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "`asset build` reads family files (redo 8.16, Step 3)"
+    )
+)]
+mod family;
 mod level;
 mod new;
 mod notices;

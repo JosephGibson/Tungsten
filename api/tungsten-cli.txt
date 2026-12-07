@@ -21,7 +21,8 @@ Commands:
   schema <name>
               Print the JSON Schema of a file format, from this command
               line's engine: ui_screen, ui_theme, room, tileset, batch (a
-              level batch) or script (a run script)
+              level batch), script (a run script) or family (an asset
+              family file)
   asset add <file>...
               Copy drawn PNG and Aseprite files into the game, each named
               by its ID: list each in the manifest, a PNG as a sprite or

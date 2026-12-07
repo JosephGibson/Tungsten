@@ -269,14 +269,14 @@ fn schema_takes_a_format_and_an_output() {
     assert_eq!(
         parse_str(&["schema", "prefab"]),
         Err(UsageError(
-            "unknown schema `prefab`: ui_screen, ui_theme, room, tileset, batch or script"
+            "unknown schema `prefab`: ui_screen, ui_theme, room, tileset, batch, script or family"
                 .to_owned()
         ))
     );
     assert_eq!(
         parse_str(&["schema"]),
         Err(UsageError(
-            "`schema` needs a format: ui_screen, ui_theme, room, tileset, batch or script"
+            "`schema` needs a format: ui_screen, ui_theme, room, tileset, batch, script or family"
                 .to_owned()
         ))
     );

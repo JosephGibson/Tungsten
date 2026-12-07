@@ -72,7 +72,7 @@ fn schema_prints_room_and_tileset() {
     }
     assert_eq!(
         listed(),
-        "ui_screen, ui_theme, room, tileset, batch or script"
+        "ui_screen, ui_theme, room, tileset, batch, script or family"
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -83,7 +83,7 @@ fn schema_names_batch_and_script() {
     assert_eq!(schema("script"), Some(script::json_schema()));
     assert_eq!(
         listed(),
-        "ui_screen, ui_theme, room, tileset, batch or script"
+        "ui_screen, ui_theme, room, tileset, batch, script or family"
     );
     for name in ["batch", "script"] {
         let schema = schema(name).unwrap();

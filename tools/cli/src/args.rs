@@ -114,7 +114,8 @@ Commands:
   schema <name>
               Print the JSON Schema of a file format, from this command
               line's engine: ui_screen, ui_theme, room, tileset, batch (a
-              level batch) or script (a run script)
+              level batch), script (a run script) or family (an asset
+              family file)
   asset add <file>...
               Copy drawn PNG and Aseprite files into the game, each named
               by its ID: list each in the manifest, a PNG as a sprite or
@@ -1030,6 +1031,56 @@ fn asset(rest: Vec<OsString>) -> Result<Command, UsageError> {
         dry_run: flag("--dry-run"),
         no_check: flag("--no-check"),
     }))
+}
+
+/// A family file's scene (redo 8.16): `tungsten render`'s arguments
+/// without `-o`, read by render's own parser, `-o` a placeholder of the
+/// shot's kind (a `.png`, or with `--loop` a folder).
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "`asset build` reads family files (redo 8.16, Step 3)"
+    )
+)]
+pub(crate) fn scene_render(args: &[String]) -> Result<RenderArgs, String> {
+    let rest: Vec<OsString> = args.iter().map(OsString::from).collect();
+    let (positional, options) = split("render", rest).map_err(|UsageError(reason)| reason)?;
+    if let Some(arg) = positional.first() {
+        return Err(format!(
+            "`{}`: render takes no positional argument",
+            arg.to_string_lossy()
+        ));
+    }
+    if let Some((option, _)) = options
+        .iter()
+        .find(|(option, _)| ["-o", "--save-script"].contains(option))
+    {
+        return Err(format!(
+            "takes no {option}: the review names each shot's file"
+        ));
+    }
+    let looped = options.iter().any(|(option, _)| *option == "--loop");
+    let text = |option: &str| {
+        if option == "-o" {
+            return Some(if looped { "shot" } else { "shot.png" }.to_owned());
+        }
+        options
+            .iter()
+            .find(|(o, _)| *o == option)
+            .and_then(|(_, v)| v.as_ref())
+            .map(|v| v.to_string_lossy().into_owned())
+    };
+    let texts = |option: &str| -> Vec<String> {
+        options
+            .iter()
+            .filter(|(o, _)| *o == option)
+            .filter_map(|(_, v)| v.as_ref())
+            .map(|v| v.to_string_lossy().into_owned())
+            .collect()
+    };
+    let flag = |option: &str| options.iter().any(|(o, _)| *o == option);
+    render::args(text, texts, flag)
 }
 
 /// `<x>,<y>` as two finite numbers.
