@@ -405,3 +405,28 @@ fn floor_marks_level_render_stages_a_room_under_the_view_overlay() {
         "{kept:?}"
     );
 }
+
+#[test]
+fn shoot_refuses_a_folder_with_no_game_and_leaves_nothing() {
+    let dir = std::env::temp_dir().join(format!("tungsten_shoot_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let args =
+        crate::args::scene_render(&["--sheet".to_owned(), "sprite:crate".to_owned()]).unwrap();
+    let env =
+        std::collections::BTreeMap::from([("TUNGSTEN_FIXTURE".to_owned(), "crypt".to_owned())]);
+    let err = shoot(&dir, &args, &env).unwrap_err();
+    assert_eq!(
+        format!("{err:#}"),
+        "no Cargo.toml here: run this in the game's folder"
+    );
+    let stem = format!("tungsten-shot-{}", std::process::id());
+    for left in ["", "-report", "-user"] {
+        let name = if left == "-user" {
+            format!("{stem}{left}")
+        } else {
+            format!("{stem}{left}.json")
+        };
+        assert!(!std::env::temp_dir().join(&name).exists(), "{name}");
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}

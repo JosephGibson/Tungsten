@@ -106,19 +106,12 @@ pub(crate) struct Family {
     pub(crate) palette: Vec<String>,
     /// Its brief's words, which its review shows.
     pub(crate) notes: String,
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "`asset review` shoots them (redo 8.16, Step 9)")
-    )]
+    /// The scenes its review shoots.
     pub(crate) scenes: Vec<Scene>,
 }
 
 /// One scene its review shoots.
 #[derive(Debug, Clone)]
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "`asset review` shoots it (redo 8.16, Step 9)")
-)]
 pub(crate) struct Scene {
     pub(crate) name: String,
     /// `tungsten render`'s arguments, without `-o`.

@@ -108,6 +108,19 @@ pub(crate) struct Change {
     pub(crate) shown: Shown,
 }
 
+/// A scene's shot as the page shows it: a still, or a loop's frames
+/// played at `every` frames at 60 Hz; or why it was not shot.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct SceneView {
+    pub(crate) name: String,
+    pub(crate) frames: Vec<Img>,
+    /// A loop's frames apart, at 60 Hz; `None` for a still.
+    pub(crate) every: Option<u32>,
+    /// The round that shot it.
+    pub(crate) shot_in: u32,
+    pub(crate) error: Option<String>,
+}
+
 /// A family in a round.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct FamilyView {
@@ -119,6 +132,8 @@ pub(crate) struct FamilyView {
     /// unlock kept`), `None` when there was nothing to compare with.
     pub(crate) since: Option<String>,
     pub(crate) changes: Vec<Change>,
+    /// Its scenes' shots; none with `--no-scenes`.
+    pub(crate) scenes: Vec<SceneView>,
 }
 
 /// A note the owner took on a round, and its answer.
@@ -143,7 +158,7 @@ h4 { font-size: 14px; }
 code, .file { font-family: ui-monospace, monospace; font-size: 13px; }
 .file { color: #9aa0ac; margin-left: 0.6em; }
 section.round { border-top: 1px solid #3a3d45; margin-top: 2em; }
-.item, .change { margin: 0.8em 0 1.4em; }
+.item, .change, .scene { margin: 0.8em 0 1.4em; }
 figure { display: inline-block; margin: 0 1.2em 0.8em 0; vertical-align: top; }
 figcaption { color: #9aa0ac; font-size: 12px; }
 img { image-rendering: pixelated; background: repeating-conic-gradient(#2c2f36 0% 25%, #34373f 0% 50%) 0 0 / 16px 16px; display: block; }
@@ -277,6 +292,34 @@ fn picture(out: &mut String, picture: &Picture) {
     out.push_str("</div>");
 }
 
+/// A figure playing `frames`, each for its `durations` in milliseconds,
+/// looping when `looping`; nothing with no frame.
+fn player(
+    frames: &[&Img],
+    durations: &[String],
+    looping: bool,
+    alt: &str,
+    caption: &str,
+) -> String {
+    let Some(first) = frames.first() else {
+        return String::new();
+    };
+    let srcs: Vec<String> = (frames.iter())
+        .map(|img| format!("\"{}\"", url(&img.src)))
+        .collect();
+    format!(
+        "<figure><img src=\"{}\" data-w=\"{}\" data-h=\"{}\" data-frames=\"{}\" data-durations=\"{}\" data-loop=\"{}\" alt=\"{}\"><figcaption>{}</figcaption></figure>",
+        url(&first.src),
+        first.size[0],
+        first.size[1],
+        escape(&format!("[{}]", srcs.join(","))),
+        escape(&format!("[{}]", durations.join(","))),
+        u8::from(looping),
+        escape(alt),
+        escape(caption),
+    )
+}
+
 fn clip(out: &mut String, clip: &Clip) {
     let shown: Vec<&Img> = clip
         .frames
@@ -290,27 +333,17 @@ fn clip(out: &mut String, clip: &Clip) {
         clip.frames.len(),
         if clip.looping { "looping" } else { "once" }
     );
-    if let Some(first) = shown.first() {
-        let frames: Vec<String> = shown
-            .iter()
-            .map(|img| format!("\"{}\"", url(&img.src)))
-            .collect();
-        let durations: Vec<String> = (clip.frames.iter())
-            .filter(|(_, _, img)| img.is_some())
-            .map(|(_, ms, _)| ms.to_string())
-            .collect();
-        let _ = write!(
-            out,
-            "<figure><img src=\"{}\" data-w=\"{}\" data-h=\"{}\" data-frames=\"{}\" data-durations=\"{}\" data-loop=\"{}\" alt=\"{} playing\"><figcaption>playing</figcaption></figure>",
-            url(&first.src),
-            first.size[0],
-            first.size[1],
-            escape(&format!("[{}]", frames.join(","))),
-            escape(&format!("[{}]", durations.join(","))),
-            u8::from(clip.looping),
-            escape(&clip.id),
-        );
-    }
+    let durations: Vec<String> = (clip.frames.iter())
+        .filter(|(_, _, img)| img.is_some())
+        .map(|(_, ms, _)| ms.to_string())
+        .collect();
+    out.push_str(&player(
+        &shown,
+        &durations,
+        clip.looping,
+        &format!("{} playing", clip.id),
+        "playing",
+    ));
     out.push_str("<ol class=\"frames\">");
     for (sprite, ms, img) in &clip.frames {
         let missing = if img.is_none() {
@@ -346,6 +379,40 @@ fn sound(out: &mut String, sound: &Sound) {
         );
     }
     out.push_str("</p></div>");
+}
+
+/// A scene's still or loop, or why it was not shot, in round `round`.
+fn scene(out: &mut String, scene: &SceneView, round: u32) {
+    let when = if scene.shot_in == round {
+        "shot this round".to_owned()
+    } else {
+        format!("shot in round {}", scene.shot_in)
+    };
+    let _ = write!(
+        out,
+        "<div class=\"scene\"><h4><code>{}</code></h4>",
+        escape(&scene.name)
+    );
+    if let Some(error) = &scene.error {
+        let _ = write!(
+            out,
+            "<p><span class=\"miss\">not shot</span>: {}</p>",
+            escape(error)
+        );
+    } else if let Some(every) = scene.every {
+        let ms = f64::from(every) * 1000.0 / 60.0;
+        let frames: Vec<&Img> = scene.frames.iter().collect();
+        out.push_str(&player(
+            &frames,
+            &vec![format!("{ms:.1}"); frames.len()],
+            true,
+            &format!("{} playing", scene.name),
+            &format!("{} frames, every {every} at 60 Hz; {when}", frames.len()),
+        ));
+    } else if let Some(still) = scene.frames.first() {
+        out.push_str(&figure(still, &when));
+    }
+    out.push_str("</div>");
 }
 
 fn item(out: &mut String, item: &Item) {
@@ -460,6 +527,12 @@ pub(crate) fn section(round: u32, families: &[FamilyView]) -> String {
         }
         for one in &family.items {
             item(&mut out, one);
+        }
+        if !family.scenes.is_empty() {
+            out.push_str("<h3>Scenes</h3><p class=\"file\">A scene is shot again when what it is shot from changes, not for a code change alone: delete its shot in the newest round to take it again.</p>");
+            for one in &family.scenes {
+                scene(&mut out, one, round);
+            }
         }
         if let Some(since) = &family.since {
             if family.changes.is_empty() {

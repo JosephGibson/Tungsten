@@ -15,9 +15,17 @@
 //! `expect.length`. Each file changed since the previous round, or at
 //! round 1 since `asset unlock`'s copy, shows before and after, an image's
 //! with its changed pixels marked.
+//!
+//! Each scene in the families' files is shot through `tungsten render`'s
+//! code, one game launch a scene, unless `--no-scenes`. It is shot again
+//! only when its arguments, its variables, its files under
+//! `tools/families/<family>/`, or the files and items of its family and the
+//! families it uses changed since its last shot, or that shot is gone; else
+//! the round links that shot in.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
+use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
@@ -28,14 +36,15 @@ use tungsten_core::assets::{
     AnimationData, AssetRegistry, ContractSection, ResolvedManifest, SoundData, aseprite,
 };
 
-use crate::family::{self, Family};
-use crate::generate::{self, Game, Owned, key_path, value_at};
+use crate::family::{self, Family, Scene};
+use crate::generate::{self, Game, Inventory, Owned, key_path, value_at};
 use crate::level::game_relative;
 use crate::lock::LOCKED;
 use crate::png::{self, Rgba};
+use crate::render::{self, RenderArgs};
 use crate::review_page::{
     self, ANCHOR, BOX, CHANGED, Change, Clip, FamilyView, Img, Item, MapView, Note, POINT, Picture,
-    Shown, Sound,
+    SceneView, Shown, Sound,
 };
 use crate::sha256::hex_digest;
 
@@ -70,8 +79,7 @@ pub(crate) struct ReviewArgs {
     pub(crate) notes: Option<PathBuf>,
     /// `--no-round`: rewrite the newest round in place of adding one.
     pub(crate) no_round: bool,
-    /// `--no-scenes`: leave out the families' scenes, which redo 8.16's
-    /// Step 9 shoots.
+    /// `--no-scenes`: shoot no scene, and show none.
     pub(crate) no_scenes: bool,
     /// `--serve`: serve the review's folder once it is written.
     pub(crate) serve: bool,
@@ -86,6 +94,8 @@ pub(crate) struct Written {
     pub(crate) folder: PathBuf,
     /// A line a family, then the page's.
     pub(crate) lines: Vec<String>,
+    /// Whether each scene was shot or kept.
+    pub(crate) passed: bool,
 }
 
 /// A family in a recorded round: its files, game-relative, with their
@@ -101,7 +111,8 @@ struct FamilyRound {
 struct Round {
     number: u32,
     families: BTreeMap<String, FamilyRound>,
-    /// Each scene's shot (Step 9), by name.
+    /// Each scene's shot, by `<family>.<scene>`, as `ShotRecord::json`
+    /// writes it.
     scenes: Map<String, Value>,
     /// The notes taken on the round.
     notes: Vec<Note>,
@@ -117,8 +128,14 @@ pub(crate) fn run(dir: &Path, args: &ReviewArgs) -> anyhow::Result<bool> {
     if args.serve {
         crate::serve::serve(&written.folder, args.port)?;
     }
-    Ok(true)
+    Ok(written.passed)
 }
+
+/// Shoots a scene, by its name: the game in the folder given run with the
+/// render arguments and the variables given; `true` when its script
+/// passed.
+pub(crate) type Shooter<'a> =
+    dyn FnMut(&str, &Path, &RenderArgs, &BTreeMap<String, String>) -> anyhow::Result<bool> + 'a;
 
 /// Writes a round of the review of `args.families` in the game in `dir`,
 /// with `review.json` and the page.
@@ -130,6 +147,18 @@ pub(crate) fn run(dir: &Path, args: &ReviewArgs) -> anyhow::Result<bool> {
 /// them on, a manifest core refuses, a `review.json` that is not one. Then
 /// a file that does not decode or a write that fails.
 pub(crate) fn review(dir: &Path, args: &ReviewArgs) -> anyhow::Result<Written> {
+    review_with(dir, args, &mut |name, dir, render_args, env| {
+        println!("shooting {name}");
+        render::shoot(dir, render_args, env)
+    })
+}
+
+/// `review`, each scene shot by `shoot`.
+pub(crate) fn review_with(
+    dir: &Path,
+    args: &ReviewArgs,
+    shoot: &mut Shooter<'_>,
+) -> anyhow::Result<Written> {
     let all = family::load(dir)?;
     let mut families: Vec<&Family> = Vec::new();
     for name in &args.families {
@@ -214,8 +243,20 @@ pub(crate) fn review(dir: &Path, args: &ReviewArgs) -> anyhow::Result<Written> {
         images: BTreeMap::new(),
         pictures: BTreeMap::new(),
     };
+    let scene_run = SceneRun {
+        game: &game,
+        raw: &raw,
+        inventory: &inventory,
+        all: &all,
+        rounds: &rounds,
+        folder: &folder,
+        work: &work,
+        round,
+    };
     let mut views = Vec::new();
     let mut recorded = BTreeMap::new();
+    let mut shots = Map::new();
+    let mut passed = true;
     let mut lines = Vec::new();
     for family in &families {
         let owned = &inventory[&family.name];
@@ -272,6 +313,11 @@ pub(crate) fn review(dir: &Path, args: &ReviewArgs) -> anyhow::Result<Written> {
             }
             None => (None, Vec::new()),
         };
+        let scenes = if args.no_scenes {
+            Scenes::default()
+        } else {
+            scene_run.family(family, shoot)?
+        };
         let mut line = format!(
             "{}: {} items, {} files",
             family.name,
@@ -284,7 +330,19 @@ pub(crate) fn review(dir: &Path, args: &ReviewArgs) -> anyhow::Result<Written> {
             }
             None => line.push_str("; nothing to compare with"),
         }
+        if !family.scenes.is_empty() {
+            if args.no_scenes {
+                line.push_str("; scenes skipped");
+            } else {
+                let _ = write!(line, "; scenes: {} shot, {} kept", scenes.shot, scenes.kept);
+                if scenes.failed > 0 {
+                    let _ = write!(line, ", {} failed", scenes.failed);
+                }
+            }
+        }
         lines.push(line);
+        passed &= scenes.failed == 0;
+        shots.extend((scenes.records.into_iter()).map(|(key, record)| (key, record.json())));
         recorded.insert(
             family.name.clone(),
             FamilyRound {
@@ -299,6 +357,7 @@ pub(crate) fn review(dir: &Path, args: &ReviewArgs) -> anyhow::Result<Written> {
             items,
             since,
             changes,
+            scenes: scenes.views,
         });
     }
 
@@ -317,7 +376,7 @@ pub(crate) fn review(dir: &Path, args: &ReviewArgs) -> anyhow::Result<Written> {
     let this = Round {
         number: round,
         families: recorded,
-        scenes: Map::new(),
+        scenes: shots,
         notes: (rounds.iter())
             .find(|earlier| earlier.number == round)
             .map(|earlier| earlier.notes.clone())
@@ -353,7 +412,340 @@ pub(crate) fn review(dir: &Path, args: &ReviewArgs) -> anyhow::Result<Written> {
     let page_path = folder.join(PAGE);
     write(&page_path, page.as_bytes())?;
     lines.push(format!("round {round}: '{}'", page_path.display()));
-    Ok(Written { folder, lines })
+    Ok(Written {
+        folder,
+        lines,
+        passed,
+    })
+}
+
+/// The file an entry names: a bare path, or an object's `path`.
+fn entry_file(game: &Game, entry: &Value) -> Option<String> {
+    match entry {
+        Value::String(path) => game.entry_file(path),
+        Value::Object(fields) => fields
+            .get("path")
+            .and_then(Value::as_str)
+            .and_then(|path| game.entry_file(path)),
+        _ => None,
+    }
+}
+
+/// A scene's shot as `review.json` records it: the SHA-256 of what it was
+/// shot from, the round that shot it, its PNGs from the round's folder, and
+/// a loop's frames apart.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct ShotRecord {
+    hash: String,
+    round: u32,
+    files: Vec<String>,
+    every: Option<u32>,
+}
+
+impl ShotRecord {
+    fn json(&self) -> Value {
+        let mut json = json!({ "hash": self.hash, "round": self.round, "files": self.files });
+        if let Some(every) = self.every {
+            json["every"] = json!(every);
+        }
+        json
+    }
+
+    /// The record `value` holds; `None` for one that does not read, whose
+    /// scene is then shot again.
+    fn of(value: &Value) -> Option<Self> {
+        Some(Self {
+            hash: value.get("hash")?.as_str()?.to_owned(),
+            round: u32::try_from(value.get("round")?.as_u64()?).ok()?,
+            files: (value.get("files")?.as_array()?.iter())
+                .map(|file| file.as_str().map(str::to_owned))
+                .collect::<Option<_>>()?,
+            every: match value.get("every") {
+                None => None,
+                Some(every) => Some(u32::try_from(every.as_u64()?).ok()?),
+            },
+        })
+    }
+}
+
+/// A family's scenes in a round: what the page shows, the records, and how
+/// many were shot, kept and failed.
+#[derive(Debug, Default)]
+struct Scenes {
+    views: Vec<SceneView>,
+    records: Vec<(String, ShotRecord)>,
+    shot: usize,
+    kept: usize,
+    failed: usize,
+}
+
+/// What a round shoots its scenes with: the game, its manifest's JSON and
+/// inventory, every family, the rounds recorded before this run, the
+/// review's folder, the folder the round is drawn in and its number.
+struct SceneRun<'a> {
+    game: &'a Game,
+    raw: &'a Value,
+    inventory: &'a Inventory,
+    all: &'a [Family],
+    rounds: &'a [Round],
+    folder: &'a Path,
+    work: &'a Path,
+    round: u32,
+}
+
+impl SceneRun<'_> {
+    /// Each scene of `family`: its last shot linked in when what it is shot
+    /// from is unchanged and the shot is there, else shot by `shoot`.
+    fn family(&self, family: &Family, shoot: &mut Shooter<'_>) -> anyhow::Result<Scenes> {
+        let mut scenes = Scenes::default();
+        for scene in &family.scenes {
+            let key = format!("{}.{}", family.name, scene.name);
+            let base = format!("scenes/{}/{}", family.name, scene.name);
+            let hash = self.hash(family, scene)?;
+            let every = match scene.args.shot {
+                render::Shot::Loop { every, .. } => Some(every),
+                render::Shot::Frame(_) => None,
+            };
+            // The newest round up to this one that holds the scene.
+            let last = (self.rounds.iter())
+                .filter(|earlier| earlier.number <= self.round)
+                .filter_map(|earlier| earlier.scenes.get(&key).map(|shot| (earlier.number, shot)))
+                .max_by_key(|(number, _)| *number)
+                .and_then(|(number, shot)| ShotRecord::of(shot).map(|shot| (number, shot)));
+            let kept = last.filter(|(number, last)| {
+                last.hash == hash
+                    && last.every == every
+                    && !last.files.is_empty()
+                    && last.files.iter().all(|file| {
+                        shot_file(file, &base)
+                            && (self.folder.join(format!("round-{number}")).join(file)).is_file()
+                    })
+            });
+            let record = match kept {
+                Some((number, last)) => {
+                    let from = self.folder.join(format!("round-{number}"));
+                    for file in &last.files {
+                        link(&from.join(file), &self.work.join(file))?;
+                    }
+                    scenes.kept += 1;
+                    ShotRecord { hash, ..last }
+                }
+                None => match self.shoot(&key, scene, &base, every, shoot) {
+                    Ok(files) => {
+                        scenes.shot += 1;
+                        ShotRecord {
+                            hash,
+                            round: self.round,
+                            files,
+                            every,
+                        }
+                    }
+                    Err(e) => {
+                        // What a failed shot wrote is no shot.
+                        let _ = std::fs::remove_file(self.work.join(format!("{base}.png")));
+                        let _ = std::fs::remove_dir_all(self.work.join(&base));
+                        scenes.failed += 1;
+                        scenes.views.push(SceneView {
+                            name: scene.name.clone(),
+                            frames: Vec::new(),
+                            every,
+                            shot_in: self.round,
+                            error: Some(format!("{e:#}")),
+                        });
+                        continue;
+                    }
+                },
+            };
+            let frames = (record.files.iter())
+                .map(|file| self.img(file))
+                .collect::<anyhow::Result<_>>()?;
+            scenes.views.push(SceneView {
+                name: scene.name.clone(),
+                frames,
+                every: record.every,
+                shot_in: record.round,
+                error: None,
+            });
+            scenes.records.push((key, record));
+        }
+        Ok(scenes)
+    }
+
+    /// Shoots `scene` into the round's `<base>.png`, or a loop's frames
+    /// into `<base>/`; the PNGs it wrote, from the round's folder.
+    fn shoot(
+        &self,
+        key: &str,
+        scene: &Scene,
+        base: &str,
+        every: Option<u32>,
+        shoot: &mut Shooter<'_>,
+    ) -> anyhow::Result<Vec<String>> {
+        let out = if every.is_some() {
+            base.to_owned()
+        } else {
+            format!("{base}.png")
+        };
+        let path = self.work.join(&out);
+        let folder = if every.is_some() {
+            path.as_path()
+        } else {
+            path.parent().unwrap_or(self.work)
+        };
+        std::fs::create_dir_all(folder)
+            .with_context(|| format!("cannot write '{}'", folder.display()))?;
+        let mut args = scene.args.clone();
+        args.out.clone_from(&path);
+        if !shoot(key, &self.game.dir, &args, &scene.env)? {
+            bail!("its script did not pass: the lines the run printed say why");
+        }
+        let files = if every.is_some() {
+            let names = (files_under(&path)?.into_iter())
+                .filter(|name| !name.contains('/') && is_png(name))
+                .collect();
+            (in_frame_order(names).into_iter())
+                .map(|name| format!("{out}/{name}"))
+                .collect()
+        } else if path.is_file() {
+            vec![out.clone()]
+        } else {
+            Vec::new()
+        };
+        if files.is_empty() {
+            bail!("it wrote no PNG at '{out}'");
+        }
+        Ok(files)
+    }
+
+    /// The SHA-256 of what `scene` of `family` is shot from: its arguments
+    /// and variables, the files under `tools/families/<family>/` and the
+    /// file its `--scene` names, and the files and items of its family and
+    /// each family it uses, through their uses. A code change alone is not
+    /// in it (Q12): deleting the shot takes it again.
+    fn hash(&self, family: &Family, scene: &Scene) -> anyhow::Result<String> {
+        let mut names = BTreeSet::new();
+        let mut next = vec![family.name.as_str()];
+        while let Some(name) = next.pop() {
+            if names.insert(name)
+                && let Some(used) = self.all.iter().find(|other| other.name == name)
+            {
+                next.extend(used.uses.iter().map(String::as_str));
+            }
+        }
+        let digest = |rel: &str| -> Value {
+            std::fs::read(self.game.dir.join(rel))
+                .map_or(Value::Null, |bytes| Value::String(hex_digest(&bytes)))
+        };
+        let own = format!("{}/{}", family::FOLDER, family.name);
+        let mut own_files = Map::new();
+        if self.game.dir.join(&own).is_dir() {
+            for rel in files_under(&self.game.dir.join(&own))? {
+                let rel = format!("{own}/{rel}");
+                let hash = digest(&rel);
+                own_files.insert(rel, hash);
+            }
+        }
+        if let render::Subject::Scene(path) = &scene.args.subject {
+            let rel = path.to_string_lossy().replace('\\', "/");
+            let hash = (std::fs::read(self.game.dir.join(path)))
+                .map_or(Value::Null, |bytes| Value::String(hex_digest(&bytes)));
+            own_files.insert(rel, hash);
+        }
+        let mut families = Map::new();
+        for name in names {
+            let Some(owned) = self.inventory.get(name) else {
+                families.insert(name.to_owned(), Value::Null);
+                continue;
+            };
+            let mut files: BTreeSet<String> =
+                owned.files.union(&owned.placeholders).cloned().collect();
+            let mut items = Map::new();
+            for key in items_of(self.raw, self.game, owned) {
+                let entry = value_at(self.raw, &key_path(&key));
+                files.extend(entry.and_then(|entry| entry_file(self.game, entry)));
+                items.insert(key, entry.cloned().unwrap_or(Value::Null));
+            }
+            let files: Map<String, Value> = (files.iter())
+                .map(|rel| (rel.clone(), digest(rel)))
+                .collect();
+            families.insert(name.to_owned(), json!({ "files": files, "items": items }));
+        }
+        let inputs = json!({
+            "render": scene.render,
+            "env": scene.env,
+            "files": own_files,
+            "families": families,
+        });
+        Ok(hex_digest(inputs.to_string().as_bytes()))
+    }
+
+    /// A shot's PNG at `file` in the round, its size from its header.
+    fn img(&self, file: &str) -> anyhow::Result<Img> {
+        let path = self.work.join(file);
+        let mut head = [0_u8; 24];
+        std::fs::File::open(&path)
+            .and_then(|mut opened| opened.read_exact(&mut head))
+            .with_context(|| format!("cannot read '{}'", path.display()))?;
+        let size = png_size(&head).ok_or_else(|| anyhow!("'{}' is not a PNG", path.display()))?;
+        Ok(Img {
+            src: format!("round-{}/{file}", self.round),
+            size,
+        })
+    }
+}
+
+/// Whether `file`, from a record, is a shot of the scene at `base`: its
+/// still `<base>.png`, or a frame `<base>/<name>.png`.
+fn shot_file(file: &str, base: &str) -> bool {
+    file == format!("{base}.png")
+        || (file.strip_prefix(base))
+            .and_then(|rest| rest.strip_prefix('/'))
+            .is_some_and(|name| {
+                is_png(name) && !name.contains(['/', '\\']) && !name.starts_with('.')
+            })
+}
+
+/// A loop's frame names, `<frame>.png`, by their frame's number, so frame
+/// 10000 plays after 9990; a name that is no number goes first.
+fn in_frame_order(mut names: Vec<String>) -> Vec<String> {
+    names.sort_by_cached_key(|name| {
+        let frame = (Path::new(name).file_stem())
+            .and_then(|stem| stem.to_str())
+            .and_then(|stem| stem.parse::<u64>().ok());
+        (frame, name.clone())
+    });
+    names
+}
+
+/// Whether `name` ends in `.png`, in any case.
+fn is_png(name: &str) -> bool {
+    Path::new(name)
+        .extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("png"))
+}
+
+/// `from` at `to`, a hard link where the file system takes one, else a
+/// copy; `to`'s folder made.
+fn link(from: &Path, to: &Path) -> anyhow::Result<()> {
+    if let Some(parent) = to.parent() {
+        std::fs::create_dir_all(parent)
+            .with_context(|| format!("cannot write '{}'", parent.display()))?;
+    }
+    if std::fs::hard_link(from, to).is_err() {
+        std::fs::copy(from, to)
+            .with_context(|| format!("cannot copy '{}' to '{}'", from.display(), to.display()))?;
+    }
+    Ok(())
+}
+
+/// A PNG's width and height from its first 24 bytes; `None` when they are
+/// not a PNG's signature and header.
+fn png_size(head: &[u8; 24]) -> Option<[u32; 2]> {
+    if head[..8] != *b"\x89PNG\r\n\x1a\n" || head[12..16] != *b"IHDR" {
+        return None;
+    }
+    let side = |at: usize| u32::from_be_bytes([head[at], head[at + 1], head[at + 2], head[at + 3]]);
+    Some([side(16), side(20)])
 }
 
 /// Files a round compares with, by game-relative path: each one's copy,
@@ -790,15 +1182,7 @@ impl Draw<'_> {
 
     /// The entry `key` as the page shows it.
     fn item(&mut self, raw: &Value, key: &str) -> anyhow::Result<Item> {
-        let entry = value_at(raw, &key_path(key));
-        let file = entry.and_then(|entry| match entry {
-            Value::String(path) => self.game.entry_file(path),
-            Value::Object(fields) => fields
-                .get("path")
-                .and_then(Value::as_str)
-                .and_then(|path| self.game.entry_file(path)),
-            _ => None,
-        });
+        let file = value_at(raw, &key_path(key)).and_then(|entry| entry_file(self.game, entry));
         let mut item = Item {
             key: key.to_owned(),
             file,

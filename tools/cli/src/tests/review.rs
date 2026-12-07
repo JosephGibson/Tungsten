@@ -436,6 +436,247 @@ fn a_family_new_to_a_review_has_nothing_to_compare_with() {
     );
 }
 
+/// `game()` with scenes: `art`'s still `look`, run with a variable, and a
+/// family `props`, owning the rock, whose loop `pile` reads a scene file
+/// under `tools/families/props/`.
+fn scene_game() -> Fixture {
+    let f = game();
+    f.put(
+        "tools/families/art.json",
+        json!({
+            "builder": ["python3", "-B", "tools/art.py", "--out", "{out}"],
+            "scenes": [{
+                "name": "look",
+                "render": ["--sheet", "sprite:crate,walk_0"],
+                "env": { "TUNGSTEN_FIXTURE": "crypt" }
+            }]
+        })
+        .to_string(),
+    );
+    f.put(
+        "tools/families/props.json",
+        json!({
+            "builder": ["true"],
+            "scenes": [{
+                "name": "pile",
+                "render": ["--scene", "tools/families/props/pile.json", "--loop", "1..5/2"]
+            }]
+        })
+        .to_string(),
+    );
+    f.put("tools/families/props/pile.json", r#"{ "entities": [] }"#);
+    let mut inventory: Value = serde_json::from_slice(&f.read("tools/outputs.json")).unwrap();
+    inventory["props"] = json!({
+        "entries": ["sprites.rock"],
+        "files": ["assets/sprites/rock.png"],
+        "placeholders": []
+    });
+    f.put("tools/outputs.json", inventory.to_string());
+    f
+}
+
+/// A review whose scenes a stand-in for the game shoots, a still as a 6×4
+/// PNG and a loop as three; each scene it shot, with its variables.
+fn shoot(f: &Fixture, args: &ReviewArgs) -> (Written, Vec<String>) {
+    let mut shot = Vec::new();
+    let written = review_with(&f.game, args, &mut |name, _, render_args, env| {
+        let mut line = name.to_owned();
+        for (key, value) in env {
+            let _ = write!(line, " {key}={value}");
+        }
+        shot.push(line);
+        let frame = png::encode(&Rgba::filled([6, 4], RED)).unwrap();
+        match render_args.shot {
+            render::Shot::Frame(_) => std::fs::write(&render_args.out, &frame).unwrap(),
+            render::Shot::Loop { .. } => {
+                for n in 1..=3 {
+                    std::fs::write(render_args.out.join(format!("{n:04}.png")), &frame).unwrap();
+                }
+            }
+        }
+        Ok(true)
+    })
+    .unwrap();
+    (written, shot)
+}
+
+#[test]
+fn a_scene_is_shot_again_only_when_what_it_is_shot_from_changes() {
+    let f = scene_game();
+    let both = ReviewArgs {
+        families: vec!["art".to_owned(), "props".to_owned()],
+        ..ReviewArgs::default()
+    };
+    let folder = f.game.join(FOLDER).join("art+props");
+    let kept = || -> Value {
+        serde_json::from_str(&std::fs::read_to_string(folder.join(RECORD)).unwrap()).unwrap()
+    };
+    let shots = |args: &ReviewArgs| shoot(&f, args).1;
+
+    // Round 1 shoots each scene, `look` with its variable.
+    let (written, shot) = shoot(&f, &both);
+    assert_eq!(shot, ["art.look TUNGSTEN_FIXTURE=crypt", "props.pile"]);
+    assert!(written.passed);
+    assert_eq!(
+        written.lines[..2],
+        [
+            "art: 5 items, 5 files; nothing to compare with; scenes: 1 shot, 0 kept",
+            "props: 1 items, 1 files; nothing to compare with; scenes: 1 shot, 0 kept"
+        ]
+    );
+    let page = std::fs::read_to_string(folder.join(PAGE)).unwrap();
+    assert!(page.contains("<h3>Scenes</h3><p class=\"file\">A scene is shot again when what it is shot from changes, not for a code change alone: delete its shot in the newest round to take it again.</p><div class=\"scene\"><h4><code>look</code></h4><figure><img src=\"round-1/scenes/art/look.png\" data-w=\"6\" data-h=\"4\" alt=\"shot this round\"><figcaption>shot this round</figcaption></figure></div>"));
+    assert!(page.contains("data-frames=\"[&quot;round-1/scenes/props/pile/0001.png&quot;,&quot;round-1/scenes/props/pile/0002.png&quot;,&quot;round-1/scenes/props/pile/0003.png&quot;]\" data-durations=\"[33.3,33.3,33.3]\" data-loop=\"1\" alt=\"pile playing\"><figcaption>3 frames, every 2 at 60 Hz; shot this round</figcaption>"));
+    let record = kept();
+    let look = &record["rounds"][0]["scenes"]["art.look"];
+    assert_eq!(look["round"], 1);
+    assert_eq!(look["files"], json!(["scenes/art/look.png"]));
+    assert_eq!(look["hash"].as_str().unwrap().len(), 64);
+    assert_eq!(record["rounds"][0]["scenes"]["props.pile"]["every"], 2);
+
+    // Round 2, nothing changed: none shot, round 1's shots shown, linked
+    // into round 2; `--no-round` shoots none and keeps them.
+    let (written, shot) = shoot(&f, &both);
+    assert!(shot.is_empty(), "{shot:?}");
+    assert!(written.lines[0].ends_with("; scenes: 0 shot, 1 kept"));
+    let page = std::fs::read_to_string(folder.join(PAGE)).unwrap();
+    assert!(page.contains(
+        "<img src=\"round-2/scenes/art/look.png\" data-w=\"6\" data-h=\"4\" alt=\"shot in round 1\">"
+    ));
+    assert_eq!(kept()["rounds"][1]["scenes"]["art.look"]["round"], 1);
+    assert!(
+        shots(&ReviewArgs {
+            no_round: true,
+            ..both.clone()
+        })
+        .is_empty()
+    );
+    assert!(folder.join("round-2/scenes/art/look.png").is_file());
+    assert!(folder.join("round-2/scenes/props/pile/0003.png").is_file());
+
+    // Each change shoots its scene alone: a file of the family, a file
+    // under the scene's family folder, the arguments, the variables, and an
+    // anchor alone, in the entry the family owns and in one naming its file.
+    f.put("assets/sprites/crate.png", image([4, 4], BLUE, None));
+    assert_eq!(shots(&both), ["art.look TUNGSTEN_FIXTURE=crypt"]);
+    f.put("tools/families/props/pile.json", r#"{ "entities": [{}] }"#);
+    assert_eq!(shots(&both), ["props.pile"]);
+    let mut art: Value = serde_json::from_slice(&f.read("tools/families/art.json")).unwrap();
+    art["scenes"][0]["render"] = json!(["--sheet", "sprite:crate"]);
+    f.put("tools/families/art.json", art.to_string());
+    assert_eq!(shots(&both), ["art.look TUNGSTEN_FIXTURE=crypt"]);
+    art["scenes"][0]["env"] = json!({ "TUNGSTEN_FIXTURE": "hall" });
+    f.put("tools/families/art.json", art.to_string());
+    assert_eq!(shots(&both), ["art.look TUNGSTEN_FIXTURE=hall"]);
+    let mut manifest: Value = serde_json::from_slice(&f.read("assets/manifest.json")).unwrap();
+    manifest["sprites"]["crate"]["anchor"] = json!([1, 3]);
+    f.put("assets/manifest.json", manifest.to_string());
+    assert_eq!(shots(&both), ["art.look TUNGSTEN_FIXTURE=hall"]);
+    manifest["sheets"]["walk"]["anchor"] = json!([1, 4]);
+    f.put("assets/manifest.json", manifest.to_string());
+    assert_eq!(shots(&both), ["art.look TUNGSTEN_FIXTURE=hall"]);
+    assert!(shots(&both).is_empty());
+
+    // A shot deleted is shot again.
+    let newest = kept()["rounds"].as_array().unwrap().len();
+    std::fs::remove_dir_all(folder.join(format!("round-{newest}/scenes/props"))).unwrap();
+    assert_eq!(shots(&both), ["props.pile"]);
+
+    // A family it uses: `props` uses `art`, then `art`'s file changes.
+    let mut props: Value = serde_json::from_slice(&f.read("tools/families/props.json")).unwrap();
+    props["uses"] = json!(["art"]);
+    f.put("tools/families/props.json", props.to_string());
+    assert_eq!(shots(&both), ["props.pile"]);
+    f.put("assets/sprites/crate.png", image([4, 4], RED, None));
+    assert_eq!(
+        shots(&both),
+        ["art.look TUNGSTEN_FIXTURE=hall", "props.pile"]
+    );
+
+    // `--no-scenes` shoots none and shows none.
+    f.put("assets/sprites/crate.png", image([4, 4], BLUE, None));
+    let (written, shot) = shoot(
+        &f,
+        &ReviewArgs {
+            no_scenes: true,
+            ..both.clone()
+        },
+    );
+    assert!(shot.is_empty());
+    assert!(
+        written.lines[0].ends_with("; scenes skipped"),
+        "{}",
+        written.lines[0]
+    );
+    let newest = kept()["rounds"].as_array().unwrap().len();
+    let section =
+        std::fs::read_to_string(folder.join(format!("round-{newest}/{SECTION}"))).unwrap();
+    assert!(!section.contains("Scenes"));
+    assert_eq!(kept()["rounds"][newest - 1]["scenes"], json!({}));
+
+    // A shot that fails is shown and counted, what it wrote is cleared, the
+    // run does not pass, and the next run shoots it again.
+    let written = review_with(&f.game, &both, &mut |_, _, render_args, _| {
+        let out = match render_args.shot {
+            render::Shot::Frame(_) => render_args.out.clone(),
+            render::Shot::Loop { .. } => render_args.out.join("0001.png"),
+        };
+        std::fs::write(out, "half a frame").unwrap();
+        Ok(false)
+    })
+    .unwrap();
+    assert!(!written.passed);
+    assert!(written.lines[0].ends_with("; scenes: 0 shot, 0 kept, 1 failed"));
+    let page = std::fs::read_to_string(folder.join(PAGE)).unwrap();
+    assert!(page.contains("<h4><code>look</code></h4><p><span class=\"miss\">not shot</span>: its script did not pass: the lines the run printed say why</p>"));
+    let newest = kept()["rounds"].as_array().unwrap().len();
+    assert!(
+        !folder
+            .join(format!("round-{newest}/scenes/art/look.png"))
+            .exists()
+    );
+    assert!(
+        !folder
+            .join(format!("round-{newest}/scenes/props/pile"))
+            .exists()
+    );
+    assert_eq!(kept()["rounds"][newest - 1]["scenes"], json!({}));
+    assert_eq!(
+        shots(&both),
+        ["art.look TUNGSTEN_FIXTURE=hall", "props.pile"]
+    );
+
+    // The file a `--scene` names, outside the family's folder.
+    art["scenes"][0]["render"] = json!(["--scene", "levels/hall.json"]);
+    f.put("tools/families/art.json", art.to_string());
+    f.put("levels/hall.json", r#"{ "entities": [] }"#);
+    assert_eq!(shots(&both), ["art.look TUNGSTEN_FIXTURE=hall"]);
+    assert!(shots(&both).is_empty());
+    f.put("levels/hall.json", r#"{ "entities": [{}] }"#);
+    assert_eq!(shots(&both), ["art.look TUNGSTEN_FIXTURE=hall"]);
+}
+
+#[test]
+fn a_loops_frames_play_in_frame_order() {
+    let names = [
+        "10010.png",
+        "9990.png",
+        "10000.png",
+        "0001.png",
+        "cover.png",
+    ];
+    assert_eq!(
+        in_frame_order(names.map(str::to_owned).to_vec()),
+        [
+            "cover.png",
+            "0001.png",
+            "9990.png",
+            "10000.png",
+            "10010.png"
+        ]
+    );
+}
+
 #[test]
 fn a_review_refuses_before_it_writes() {
     let f = game();
