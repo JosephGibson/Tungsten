@@ -766,6 +766,15 @@ fn raised_key(z: Option<i32>, floor: i8, floors: Option<&FloorView>) -> Option<i
 /// Most cutaway areas a frame reads (redo 8.13).
 const MAX_CUTS: usize = 8;
 
+/// The floor the level editor holds the view on while it is open (redo
+/// 8.3): its target layer's, or `None` with every layer targeted, when
+/// every floor shows. [`FloorView::of`] reads it before any [`ViewFocus`],
+/// so a live floor-0 focus hides no floor the editor works on; the editor
+/// removes it on closing. With no focus entity there are no cutaways, so
+/// under `above: cut` the floors above show.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct EditorFocus(pub(crate) Option<i8>);
+
 /// The floors a frame draws (redo 8.13, `D-321`): the World's [`Floors`]
 /// table's storey, `above` and lowest floor, the focus's floor and, under
 /// `above: cut`, the cutaway areas it stands in. The tile and sprite
@@ -778,8 +787,8 @@ pub(crate) struct FloorView {
     storey: f32,
     above: Above,
     lowest: i8,
-    /// The floor of the visible focus nearest the view's centre; `None`
-    /// without one, when nothing hides.
+    /// The editor's focus, else the floor of the visible focus nearest
+    /// the view's centre; `None` without one, when nothing hides.
     pub(crate) focus: Option<i8>,
     cuts: [(Vec2, Vec2); MAX_CUTS],
     cut_count: usize,
@@ -787,8 +796,9 @@ pub(crate) struct FloorView {
 
 impl FloorView {
     /// The view of a World with a [`Floors`] table, `None` without: its
-    /// focus the visible [`ViewFocus`] nearest the centre of the view the
-    /// camera shows at [`render_viewport`].
+    /// focus the level editor's [`EditorFocus`] while it holds one, else
+    /// the visible [`ViewFocus`] nearest the centre of the view the camera
+    /// shows at [`render_viewport`].
     pub(crate) fn of(world: &World) -> Option<Self> {
         let table = world.get_resource::<Floors>()?;
         let iso = Orientation::of(world).is_isometric();
@@ -807,6 +817,12 @@ impl FloorView {
             cuts: [(Vec2::ZERO, Vec2::ZERO); MAX_CUTS],
             cut_count: 0,
         };
+        // The level editor holds the focus while it is open (redo 8.3):
+        // its target layer's floor, or none, before any `ViewFocus`.
+        if let Some(held) = world.get_resource::<EditorFocus>() {
+            view.focus = held.0;
+            return Some(view);
+        }
         if let Some((floor, ground)) = view.nearest_focus(world, camera.position, centre) {
             view.focus = Some(floor);
             if view.above == Above::Cut {

@@ -10,14 +10,22 @@
 //! It draws what the view holds: a grid line and an object's marker
 //! outside it are skipped, so a room of thousands of objects costs what is
 //! on screen.
+//!
+//! The debug draw draws each ground point at its view point (redo 8.3):
+//! a cell or an area is its diamond under the isometric view, lifted by
+//! its floor through [`Projection::raise`]; the grid, a stroke, a mark and
+//! the ghost go on the cursor's floor, a marker and a place on their own.
+//! An object's box stands upright in the view, its sides drawn through
+//! `to_ground`, and a label anchors at the ground point of its view point.
 
 use glam::Vec2;
 use tungsten_core::assets::{CompiledPlace, PlaceShape, RoomRegistry};
 use tungsten_core::text::TextOutline;
 use tungsten_core::{CameraState, DebugDraw, World, WorldLabel, WorldLabels};
 
-use super::{LevelEditor, Live, Tool, object_box, prefab_size};
+use super::{LevelEditor, Live, Projection, Tool, object_box, prefab_size};
 use crate::app::WindowSize;
+use crate::tilemap_extract::FloorView;
 
 /// The overlay's colours, linear RGBA.
 const BOUNDS: [f32; 4] = [0.55, 0.55, 0.62, 0.9];
@@ -122,9 +130,10 @@ pub(super) fn gather(
         .map_or(Vec2::new(1280.0, 720.0), |size| {
             Vec2::new(size.width as f32, size.height as f32)
         });
-    // The view in world pixels; the editor's camera is unrotated.
+    // The view in its own pixels; the editor's camera is unrotated.
     let view = (camera.position, camera.position + window / zoom);
     let reach = CULL_MARGIN / zoom;
+    // Whether view point `at` is in the view.
     let in_view = |at: Vec2| {
         at.x >= view.0.x - reach
             && at.y >= view.0.y - reach
@@ -132,6 +141,14 @@ pub(super) fn gather(
             && at.y <= view.1.y + reach
     };
     let radius = 3.0 / zoom;
+    let projection = Projection::of(world);
+    // A label's anchor: the ground point drawn at view point `at`.
+    let anchor = |at: Vec2| projection.orientation.to_ground(at);
+    // What the view hides is neither drawn nor picked: a floor above the
+    // editor's focus under `above: hide`.
+    let floors = FloorView::of(world);
+    let floors = floors.as_ref();
+    let hides = |floor: i8| floors.is_some_and(|view| view.hides_all(floor));
     let current = editor.current.as_deref();
     let picked =
         |room: &str, id: &str| current == Some(room) && editor.selection.as_deref() == Some(id);
@@ -147,13 +164,14 @@ pub(super) fn gather(
             continue;
         };
         if editor.grid && current == Some(live.id.as_str()) {
-            grid(marks, live, view, zoom);
+            grid(marks, live, view, zoom, projection, editor.plane);
         }
         marks.push(Mark::Aabb(live.origin, live.origin + live.size, BOUNDS));
         labels.push((live.id.clone(), live.origin, ROOM_LABEL, Side::Over));
         for object in &document.objects {
-            let marker = live.origin + Vec2::from(object.at) * live.cell;
-            if !in_view(marker) {
+            let ground = live.origin + Vec2::from(object.at) * live.cell;
+            let marker = projection.view(ground, object.floor);
+            if !in_view(marker) || hides(object.floor) {
                 continue;
             }
             let hue = if object.generator.is_some() {
@@ -161,30 +179,35 @@ pub(super) fn gather(
             } else {
                 AUTHORED
             };
+            let lifted = ground + projection.raise(object.floor);
             marks.push(Mark::Aabb(
-                marker - Vec2::splat(radius),
-                marker + Vec2::splat(radius),
+                lifted - Vec2::splat(radius),
+                lifted + Vec2::splat(radius),
                 hue,
             ));
             if picked(&live.id, &object.id) {
-                let (min, size) = object_box(world, &live.id, &object.id, marker, camera);
-                marks.push(Mark::Aabb(min, min + size, SELECTED));
-                labels.push((object.id.clone(), min, PICK_LABEL, Side::Over));
+                let (min, size) = object_box(world, &live.id, &object.id, marker, camera, floors);
+                upright(marks, projection, min, min + size, SELECTED);
+                labels.push((object.id.clone(), anchor(min), PICK_LABEL, Side::Over));
                 if let Some(drag) = &editor.drag {
-                    let by = Vec2::from(drag.by) * live.cell;
-                    marks.push(Mark::Aabb(min + by, min + size + by, PREVIEW));
+                    let by = projection
+                        .orientation
+                        .to_view(Vec2::from(drag.by) * live.cell);
+                    upright(marks, projection, min + by, min + size + by, PREVIEW);
                 }
             } else if hovered(&live.id, &object.id) {
-                let (min, size) = object_box(world, &live.id, &object.id, marker, camera);
-                marks.push(Mark::Aabb(min, min + size, HOVER));
+                let (min, size) = object_box(world, &live.id, &object.id, marker, camera, floors);
+                upright(marks, projection, min, min + size, HOVER);
                 let under = Vec2::new(min.x, min.y + size.y);
-                labels.push((object.id.clone(), under, HOVER_LABEL, Side::Under));
+                labels.push((object.id.clone(), anchor(under), HOVER_LABEL, Side::Under));
             }
         }
         if let Some(stroke) = (editor.stroke.as_ref()).filter(|stroke| stroke.room == live.id) {
             let hue = if stroke.erase { ERASING } else { PREVIEW };
-            let cell =
-                |col: u32, row: u32| live.origin + Vec2::new(col as f32, row as f32) * live.cell;
+            let raise = projection.raise(stroke.floor);
+            let cell = |col: u32, row: u32| {
+                live.origin + Vec2::new(col as f32, row as f32) * live.cell + raise
+            };
             if stroke.rect {
                 let [col, row, width, height] = stroke.bounds();
                 marks.push(Mark::Aabb(
@@ -200,49 +223,88 @@ pub(super) fn gather(
         }
         if let Some(mark) = (editor.mark.as_ref()).filter(|mark| mark.room == live.id) {
             let [col, row, width, height] = mark.bounds();
-            let min = live.origin + Vec2::new(col as f32, row as f32) * live.cell;
+            let min = live.origin
+                + Vec2::new(col as f32, row as f32) * live.cell
+                + projection.raise(mark.floor);
             let size = Vec2::new(width as f32, height as f32) * live.cell;
             marks.push(Mark::Aabb(min, min + size, PLACE));
         }
         if let Some(compiled) = registry.compiled(&live.id) {
             for (id, place) in &compiled.places {
-                place_marks(marks, live.origin, place, radius);
+                if hides(place.floor) {
+                    continue;
+                }
+                // On its floor's plane.
+                let origin = live.origin + projection.raise(place.floor);
+                place_marks(marks, origin, place, radius);
                 // A point's box is its marker's; a route has none.
                 let (min, size) = match &place.shape {
                     PlaceShape::Point(point) => (
-                        live.origin + *point - Vec2::splat(radius * 2.0),
+                        origin + *point - Vec2::splat(radius * 2.0),
                         Vec2::splat(radius * 4.0),
                     ),
-                    PlaceShape::Rect { min, size } => (live.origin + *min, *size),
+                    PlaceShape::Rect { min, size } => (origin + *min, *size),
                     _ => continue,
+                };
+                // Its labels over and under the box the view draws.
+                let (top, bottom) = {
+                    let (low, high) = (projection.orientation).view_rect(min, min + size);
+                    (anchor(low), anchor(Vec2::new(low.x, high.y)))
                 };
                 if picked(&live.id, id) {
                     marks.push(Mark::Aabb(min, min + size, SELECTED));
-                    labels.push((id.clone(), min, PICK_LABEL, Side::Over));
+                    labels.push((id.clone(), top, PICK_LABEL, Side::Over));
                     if let Some(drag) = &editor.drag {
                         let by = Vec2::from(drag.by) * live.cell;
                         marks.push(Mark::Aabb(min + by, min + size + by, PREVIEW));
                     }
                 } else if hovered(&live.id, id) {
                     marks.push(Mark::Aabb(min, min + size, HOVER));
-                    let under = Vec2::new(min.x, min.y + size.y);
-                    labels.push((id.clone(), under, HOVER_LABEL, Side::Under));
+                    labels.push((id.clone(), bottom, HOVER_LABEL, Side::Under));
                 }
             }
         }
-        ghost(marks, editor, world, live);
+        ghost(marks, editor, world, live, projection);
     }
     overlay
 }
 
-/// The current room's cell lines inside the view, while a cell is at least
-/// [`GRID_MIN_CELL`] screen pixels.
-fn grid(marks: &mut Vec<Mark>, live: &Live, view: (Vec2, Vec2), zoom: f32) {
+/// A box upright in the view from view point `min` to `max`: an AABB in
+/// the plain view, else its four sides through `to_ground`, so the debug
+/// draw, which draws each ground point at its view point, draws the
+/// rectangle.
+fn upright(marks: &mut Vec<Mark>, projection: Projection, min: Vec2, max: Vec2, color: [f32; 4]) {
+    let orientation = projection.orientation;
+    if !orientation.is_isometric() {
+        marks.push(Mark::Aabb(min, max, color));
+        return;
+    }
+    let corners = [min, Vec2::new(max.x, min.y), max, Vec2::new(min.x, max.y)]
+        .map(|corner| orientation.to_ground(corner));
+    for (i, &corner) in corners.iter().enumerate() {
+        marks.push(Mark::Line(corner, corners[(i + 1) % corners.len()], color));
+    }
+}
+
+/// The current room's cell lines inside the view on floor `floor`'s
+/// plane, while a cell is at least [`GRID_MIN_CELL`] screen pixels.
+fn grid(
+    marks: &mut Vec<Mark>,
+    live: &Live,
+    view: (Vec2, Vec2),
+    zoom: f32,
+    projection: Projection,
+    floor: i8,
+) {
     if live.cell.min_element() * zoom < GRID_MIN_CELL {
         return;
     }
-    let min = live.origin.max(view.0);
-    let max = (live.origin + live.size).min(view.1);
+    // The ground the view shows on the floor's plane: the view lowered by
+    // its lift, through `to_ground`.
+    let lift = Vec2::new(0.0, projection.lift(floor));
+    let shown = (projection.orientation).ground_rect(view.0 + lift, view.1 + lift);
+    let min = live.origin.max(shown.0);
+    let max = (live.origin + live.size).min(shown.1);
     if min.x >= max.x || min.y >= max.y {
         return;
     }
@@ -251,20 +313,37 @@ fn grid(marks: &mut Vec<Mark>, live: &Live, view: (Vec2, Vec2), zoom: f32) {
     // The room's own edges are its bounds' lines.
     let columns = (live.size.x / live.cell.x) as i64;
     let rows = (live.size.y / live.cell.y) as i64;
+    let raise = projection.raise(floor);
     for col in (first.x as i64).max(1)..=(last.x as i64).min(columns - 1) {
         let x = live.origin.x + col as f32 * live.cell.x;
-        marks.push(Mark::Line(Vec2::new(x, min.y), Vec2::new(x, max.y), GRID));
+        marks.push(Mark::Line(
+            Vec2::new(x, min.y) + raise,
+            Vec2::new(x, max.y) + raise,
+            GRID,
+        ));
     }
     for row in (first.y as i64).max(1)..=(last.y as i64).min(rows - 1) {
         let y = live.origin.y + row as f32 * live.cell.y;
-        marks.push(Mark::Line(Vec2::new(min.x, y), Vec2::new(max.x, y), GRID));
+        marks.push(Mark::Line(
+            Vec2::new(min.x, y) + raise,
+            Vec2::new(max.x, y) + raise,
+            GRID,
+        ));
     }
 }
 
-/// What the tool will do at the cursor's cell in `live`: Place's prefab as
-/// its sprite's box from the cell's top-left, Paint's and Erase's cell
-/// before a stroke starts, and the eyedropper's cell.
-fn ghost(marks: &mut Vec<Mark>, editor: &LevelEditor, world: &World, live: &Live) {
+/// What the tool will do at the cursor's cell in `live`, on the cursor's
+/// floor: Place's prefab as its sprite's box from the cell's top-left, the
+/// cell itself under the isometric view, where the sprite stands up from
+/// it; Paint's and Erase's cell before a stroke starts, and the
+/// eyedropper's cell.
+fn ghost(
+    marks: &mut Vec<Mark>,
+    editor: &LevelEditor,
+    world: &World,
+    live: &Live,
+    projection: Projection,
+) {
     let Some((room, [col, row])) = &editor.cursor else {
         return;
     };
@@ -277,9 +356,12 @@ fn ghost(marks: &mut Vec<Mark>, editor: &LevelEditor, world: &World, live: &Live
     {
         return;
     }
-    let min = live.origin + Vec2::new(*col as f32, *row as f32) * live.cell;
+    let min = live.origin
+        + Vec2::new(*col as f32, *row as f32) * live.cell
+        + projection.raise(editor.plane);
     let (size, hue) = match editor.tool {
         _ if editor.picking => (live.cell, HOVER),
+        Tool::Place if projection.orientation.is_isometric() => (live.cell, PREVIEW),
         Tool::Place => {
             let size = (editor.prefab_or_first(world))
                 .and_then(|prefab| prefab_size(world, &prefab))

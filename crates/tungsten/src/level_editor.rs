@@ -29,6 +29,16 @@
 //! beside the panel and Home goes back to the game's view, written to
 //! `CameraState` after the frame's camera update so the extract draws it.
 //!
+//! Under the isometric view and floors (redo 8.3) the cursor's view point
+//! is lowered onto the working floor's plane, the target layer's floor or
+//! 0, and read as the ground point under it: cells, strokes, Place, Mark,
+//! the eyedropper and drags read that point, and new objects and places
+//! go on that floor. An object is picked by its upright drawn sprite in
+//! the view. A stroke over every layer writes only where they stand on one
+//! floor. While open it holds the view's floor focus ([`EditorFocus`]) on
+//! the target layer's floor, none with every layer targeted, and it opens
+//! no room whose floor table would move a live body for good.
+//!
 //! `engine_editor_primary` (the left button) is the tool's: Select picks an
 //! object, boxed as the inspector boxes an entity or within 6 px of its
 //! marker, and a drag moves it by whole cells, one `move` at the release;
@@ -79,17 +89,22 @@ use std::path::{Path, PathBuf};
 use glam::Vec2;
 use serde_json::json;
 use tungsten_core::assets::{
-    PlaceShape, Room, RoomCommand, RoomJournal, RoomRegistry, TilemapInstance,
+    PlaceShape, Room, RoomCommand, RoomJournal, RoomLayer, RoomRegistry, TilemapInstance,
 };
 use tungsten_core::input::{ActionMap, InputState, KeyCode, Modifiers, MouseButton, RawInput};
+use tungsten_core::physics::RigidBody;
 use tungsten_core::save::{SaveId, SaveState};
 use tungsten_core::ui::{UiLayer, UiTree, Visibility};
-use tungsten_core::{AmbientLight, CameraState, Entity, PostStack, ScaleFactor, Time, World};
+use tungsten_core::{
+    AmbientLight, CameraState, Entity, Floor, Floors, Orientation, PostStack, ScaleFactor, Time,
+    World, insert_floors,
+};
 
 use crate::app::WindowSize;
 use crate::debug_hud::HudCorner;
 use crate::debug_views::{BORDER, PANEL, VALUE, ViewFrame, ViewWindow};
 use crate::state::{SceneEntity, StateId, StateStack};
+use crate::tilemap_extract::{EditorFocus, FloorView};
 
 mod hooks;
 mod overlay;
@@ -155,8 +170,8 @@ struct View {
     zoom: f32,
 }
 
-/// A drag under way: the object, where the press was in world pixels, its
-/// room's cell, and the whole cells it has moved so far.
+/// A drag under way: the object, where the press was in the view, its
+/// room's cell, and the whole cells it has moved so far, on the ground.
 #[derive(Debug, Clone, PartialEq)]
 struct Drag {
     room: String,
@@ -189,6 +204,98 @@ impl Live {
         let max = self.origin + self.size;
         at.x >= self.origin.x && at.y >= self.origin.y && at.x < max.x && at.y < max.y
     }
+
+    /// The cell holding ground point `at`, `None` outside the room.
+    fn cell_of(&self, at: Vec2) -> Option<[u32; 2]> {
+        if !self.holds(at) {
+            return None;
+        }
+        let cell = ((at - self.origin) / self.cell).floor();
+        Some([cell.x as u32, cell.y as u32])
+    }
+}
+
+/// How the editor's view meets the ground (redo 8.3): the World's
+/// orientation and its floors' storey, 0 without a table. Each floor's
+/// plane draws its lift up the view, so one view point is a different
+/// ground point on each floor. The identity in the plain view without
+/// floors.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Projection {
+    orientation: Orientation,
+    storey: f32,
+}
+
+impl Projection {
+    fn of(world: &World) -> Self {
+        Self {
+            orientation: Orientation::of(world),
+            storey: world.get_resource::<Floors>().map_or(0.0, Floors::storey),
+        }
+    }
+
+    /// How far floor `floor` draws up the view, as `Floors::lift`.
+    fn lift(self, floor: i8) -> f32 {
+        f32::from(floor) * self.storey
+    }
+
+    /// The ground point on floor `floor`'s plane drawn at view point
+    /// `view`.
+    fn ground(self, view: Vec2, floor: i8) -> Vec2 {
+        self.orientation
+            .to_ground(view + Vec2::new(0.0, self.lift(floor)))
+    }
+
+    /// The view point ground point `ground` on floor `floor` draws at.
+    fn view(self, ground: Vec2, floor: i8) -> Vec2 {
+        self.orientation.to_view(ground) - Vec2::new(0.0, self.lift(floor))
+    }
+
+    /// The ground step that draws as floor `floor`'s lift: what a mark on
+    /// that floor adds, since the debug draw draws a ground point unlifted.
+    fn raise(self, floor: i8) -> Vec2 {
+        self.orientation
+            .to_ground(Vec2::new(0.0, -self.lift(floor)))
+    }
+}
+
+/// The cursor this frame: its point in the view, and the ground point
+/// under it on floor `floor`'s plane, where its cell is read.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Point {
+    view: Vec2,
+    ground: Vec2,
+    floor: i8,
+    projection: Projection,
+}
+
+impl Point {
+    fn new(projection: Projection, view: Vec2, floor: i8) -> Self {
+        Self {
+            view,
+            ground: projection.ground(view, floor),
+            floor,
+            projection,
+        }
+    }
+
+    /// The ground point under the cursor on floor `floor`'s plane.
+    fn on(self, floor: i8) -> Vec2 {
+        if floor == self.floor {
+            self.ground
+        } else {
+            self.projection.ground(self.view, floor)
+        }
+    }
+}
+
+/// What the World held before the first room the editor opened, their
+/// absence included: what closing puts back (redo 8.3).
+struct Found {
+    post: Option<PostStack>,
+    ambient: Option<AmbientLight>,
+    floors: Option<Floors>,
+    orientation: Option<Orientation>,
 }
 
 /// The primary button's tool, keys 1 to 6.
@@ -305,6 +412,9 @@ struct Stroke {
     erase: bool,
     /// The secondary button holds it.
     secondary: bool,
+    /// The floor its cells are read on: its layers' for a stroke, the
+    /// working floor for a mark.
+    floor: i8,
 }
 
 impl Stroke {
@@ -388,9 +498,9 @@ pub(crate) struct LevelEditor {
     pub(crate) findings: Vec<String>,
     /// The rooms the editor opened itself, which closing puts away.
     pub(crate) opened: Vec<String>,
-    /// The World's `PostStack` and `AmbientLight` before the first room it
-    /// opened, their absence included: what closing puts back.
-    look: Option<(Option<PostStack>, Option<AmbientLight>)>,
+    /// The World's `PostStack`, `AmbientLight`, `Floors` and `Orientation`
+    /// before the first room it opened: what closing puts back.
+    found: Option<Found>,
     /// Whether the current room's cell grid is drawn.
     pub(crate) grid: bool,
     /// Whether the primary button is the eyedropper this frame: the Pick
@@ -410,6 +520,9 @@ pub(crate) struct LevelEditor {
     written: Option<CameraState>,
     /// The cursor's cell and its room, at the last frame.
     cursor: Option<(String, [i64; 2])>,
+    /// The floor whose plane `cursor` was read on: the grid's and the
+    /// ghost's.
+    plane: i8,
     /// The object under the cursor at the last frame, as `(room, id)`.
     hover: Option<(String, String)>,
     /// Whether the cursor is over a debug window: `cursor` and `hover` are
@@ -454,7 +567,7 @@ impl LevelEditor {
             layer: None,
             findings: Vec::new(),
             opened: Vec::new(),
-            look: None,
+            found: None,
             grid: true,
             picking: false,
             prompt: None,
@@ -466,6 +579,7 @@ impl LevelEditor {
             game_camera: None,
             written: None,
             cursor: None,
+            plane: 0,
             hover: None,
             over_window: false,
             rotation: None,
@@ -505,22 +619,40 @@ impl LevelEditor {
             time.set_editing(false);
         }
         // The rooms it opened go, and what the first of them found in the
-        // World's post stack and ambient light comes back.
+        // World's post stack, ambient light, floors and view comes back.
         for id in std::mem::take(&mut self.opened) {
             if let Err(err) = world.despawn_room(&id) {
                 log::warn!("Level editor: room `{id}` was not put away: {err}");
             }
         }
-        if let Some((post, ambient)) = self.look.take() {
-            match post {
+        if let Some(found) = self.found.take() {
+            match found.post {
                 Some(post) => world.insert_resource(post),
                 None => drop(world.remove_resource::<PostStack>()),
             }
-            match ambient {
+            match found.ambient {
                 Some(ambient) => world.insert_resource(ambient),
                 None => drop(world.remove_resource::<AmbientLight>()),
             }
+            // The table found goes back, which puts every live body on its
+            // floor's layers under it, or the one installed goes: opening
+            // kept every live body's floor (`floors_refusal`).
+            match found.floors {
+                Some(table) => {
+                    if !insert_floors(world, table) {
+                        log::warn!("Level editor: the game's floor table did not go back");
+                    }
+                }
+                None => drop(world.remove_resource::<Floors>()),
+            }
+            match found.orientation {
+                Some(orientation) => world.insert_resource(orientation),
+                None => {
+                    world.remove_resource::<Orientation>();
+                }
+            }
         }
+        world.remove_resource::<EditorFocus>();
         // The game's view back, should no camera update write over ours.
         if let (Some(game), Some(written)) = (self.game_camera.take(), self.written.take())
             && let Some(camera) = world.get_resource_mut::<CameraState>()
@@ -586,7 +718,13 @@ impl LevelEditor {
         let camera = self.drawn(game);
         self.keep_current(world, camera);
         let rooms = live_rooms(world, self.current.as_deref());
-        let at = frame.cursor.map(|cursor| camera.screen_to_world(cursor));
+        // The cursor's view point, and the ground under it on the plane of
+        // the floor the tool works on (redo 8.3).
+        let projection = Projection::of(world);
+        let floor = self.cursor_floor(world);
+        let at = frame
+            .cursor
+            .map(|cursor| Point::new(projection, camera.screen_to_world(cursor), floor));
         let blocked = frame
             .cursor
             .is_some_and(|cursor| over_debug_window(world, cursor));
@@ -597,10 +735,11 @@ impl LevelEditor {
         self.over_window = blocked;
         if !blocked {
             self.cursor = at.and_then(|at| {
-                let room = rooms.iter().find(|room| room.holds(at))?;
-                let cell = ((at - room.origin) / room.cell).floor();
+                let room = rooms.iter().find(|room| room.holds(at.ground))?;
+                let cell = ((at.ground - room.origin) / room.cell).floor();
                 Some((room.id.clone(), [cell.x as i64, cell.y as i64]))
             });
+            self.plane = floor;
             self.hover = at.and_then(|at| pick(world, &rooms, camera, at));
         }
         self.keys(world, &frame, &rooms, game);
@@ -641,6 +780,7 @@ impl LevelEditor {
             Some(prompt) => prompt.line(),
             None => self.hint_of(world, &rooms),
         };
+        self.hold_focus(world);
         overlay::draw(self, world, &rooms, self.drawn(game));
         if self.view.is_some() {
             let mine = self.drawn(game);
@@ -652,6 +792,59 @@ impl LevelEditor {
             // Back to the game's view: its rotation with it.
             self.restore_rotation(world, false);
         }
+    }
+
+    /// Holds the view's floor focus on the target layer's floor, none with
+    /// every layer targeted, so every floor shows (redo 8.3): written only
+    /// when it changes.
+    fn hold_focus(&self, world: &mut World) {
+        let focus = self.target_layer(world).map(|layer| layer.floor);
+        match world.get_resource_mut::<EditorFocus>() {
+            Some(held) => {
+                if held.0 != focus {
+                    held.0 = focus;
+                }
+            }
+            None => world.insert_resource(EditorFocus(focus)),
+        }
+    }
+
+    /// The target layer in the current room: `None` with every layer
+    /// targeted, or one the room lacks.
+    fn target_layer<'a>(&self, world: &'a World) -> Option<&'a RoomLayer> {
+        let name = self.layer.as_deref()?;
+        (self.current_room(world)?.layers.iter()).find(|layer| layer.name == name)
+    }
+
+    /// The floor the editor works on (redo 8.3): the target layer's, else
+    /// 0. New objects and places go on it, and picks prefer entries on it.
+    fn working_floor(&self, world: &World) -> i8 {
+        self.target_layer(world).map_or(0, |layer| layer.floor)
+    }
+
+    /// The floor the cursor's cell is read on: under Paint and Erase the
+    /// one a stroke in the current room writes on, else the working floor.
+    fn cursor_floor(&self, world: &World) -> i8 {
+        if matches!(self.tool, Tool::Paint | Tool::Erase)
+            && let Some(document) = self.current_room(world)
+            && let Some(floor) = self.stroke_floor(document)
+        {
+            return floor;
+        }
+        self.working_floor(world)
+    }
+
+    /// The one floor every layer a stroke in `document` writes stands on,
+    /// 0 for a room with no layer; `None` for several, where one cursor
+    /// names a different cell on each.
+    fn stroke_floor(&self, document: &Room) -> Option<i8> {
+        let target = (self.layer.as_deref())
+            .filter(|name| document.layers.iter().any(|layer| layer.name == *name));
+        let mut floors = (document.layers.iter())
+            .filter(|layer| target.is_none_or(|name| layer.name == name))
+            .map(|layer| layer.floor);
+        let first = floors.next().unwrap_or(0);
+        floors.all(|floor| floor == first).then_some(first)
     }
 
     /// Gives the game's camera the rotation it had when the editor opened.
@@ -684,7 +877,7 @@ impl LevelEditor {
             .map_or(Vec2::new(1280.0, 720.0), |size| {
                 Vec2::new(size.width as f32, size.height as f32)
             });
-        let centre = camera.screen_to_world(window * 0.5);
+        let centre = Orientation::of(world).to_ground(camera.screen_to_world(window * 0.5));
         let nearest = rooms
             .iter()
             .map(|room| {
@@ -1014,9 +1207,10 @@ impl LevelEditor {
     /// Opens registered room `id`, which is not live: spawned two cells
     /// right of the live rooms under the top state, made current and
     /// fitted. Refused, nothing spawned, for a room whose area holds a
-    /// run's progress ([`why_closed`]).
+    /// run's progress ([`why_closed`]) or whose floor table would move a
+    /// live body for good ([`floors_refusal`]).
     fn open_room(&mut self, world: &mut World, id: String) {
-        if let Some(why) = why_closed(world, &id) {
+        if let Some(why) = why_closed(world, &id).or_else(|| floors_refusal(world, &id)) {
             self.refuse(format!("Can't open `{id}`: {why}"));
             return;
         }
@@ -1038,17 +1232,19 @@ impl LevelEditor {
                 .fold(f32::MAX, f32::min);
             Vec2::new(right + 2.0 * cell.x, top)
         };
-        let look = (
-            world.get_resource::<PostStack>().cloned(),
-            world.get_resource::<AmbientLight>().copied(),
-        );
+        let found = Found {
+            post: world.get_resource::<PostStack>().cloned(),
+            ambient: world.get_resource::<AmbientLight>().copied(),
+            floors: world.get_resource::<Floors>().cloned(),
+            orientation: world.get_resource::<Orientation>().copied(),
+        };
         let owner = world
             .get_resource::<StateStack>()
             .and_then(StateStack::active_id)
             .unwrap_or(EDITOR_STATE);
         match world.spawn_room(&id, origin, &(SceneEntity { state_id: owner },)) {
             Ok(_) => {
-                self.look.get_or_insert(look);
+                self.found.get_or_insert(found);
                 self.opened.push(id.clone());
                 self.say(format!(
                     "Opened `{id}` beside the live rooms. Closing the editor puts it away."
@@ -1133,17 +1329,31 @@ impl LevelEditor {
             None => (0.0, window.x),
         };
         let free = Vec2::new(right - left, window.y) - Vec2::splat(2.0 * FIT_MARGIN);
-        if free.x <= 0.0 || free.y <= 0.0 || room.size.x <= 0.0 || room.size.y <= 0.0 {
+        // The room as the view draws it (redo 8.3), as a script's fitted
+        // camera frames a staged room: its ground rect's view box, its top
+        // raised by its tallest tile's height past its cell under the
+        // isometric view, and by its highest floor's lift, its bottom
+        // lowered by its lowest's.
+        let orientation = Orientation::of(world);
+        let (mut min, mut max) = orientation.view_rect(room.origin, room.origin + room.size);
+        if orientation.is_isometric() {
+            min.y -= tallest_tile_excess(world, &room.id);
+        }
+        let (up, down) = room_lifts(world, &room.id);
+        min.y -= up;
+        max.y -= down;
+        let size = max - min;
+        if free.x <= 0.0 || free.y <= 0.0 || size.x <= 0.0 || size.y <= 0.0 {
             return;
         }
-        let mut zoom = (free.x / room.size.x).min(free.y / room.size.y);
+        let mut zoom = (free.x / size.x).min(free.y / size.y);
         if zoom >= 1.0 {
             zoom = zoom.floor();
         }
         let zoom = zoom.clamp(ZOOM_MIN, ZOOM_MAX);
         let centre = Vec2::new(f32::midpoint(left, right), window.y * 0.5);
         self.view = Some(View {
-            position: room.origin + room.size * 0.5 - centre / zoom,
+            position: (min + max) * 0.5 - centre / zoom,
             zoom,
         });
         // Asked before the panel was laid out, as a script's first step
@@ -1160,7 +1370,7 @@ impl LevelEditor {
         frame: &Input,
         rooms: &[Live],
         camera: CameraState,
-        at: Vec2,
+        at: Point,
         blocked: bool,
     ) {
         if frame.primary.pressed && !blocked {
@@ -1174,19 +1384,22 @@ impl LevelEditor {
                 self.drag = Some(Drag {
                     room,
                     id,
-                    start: at,
+                    start: at.view,
                     cell,
                     by: [0.0, 0.0],
                 });
             } else {
                 self.selection = None;
-                if let Some(room) = rooms.iter().find(|room| room.holds(at)) {
+                if let Some(room) = rooms.iter().find(|room| room.holds(at.ground)) {
                     self.set_current(&room.id);
                 }
             }
         }
         if let Some(drag) = &mut self.drag {
-            let moved = ((at - drag.start) / drag.cell).round();
+            // The ground step the cursor made, the same on every floor's
+            // plane.
+            let step = at.projection.orientation.to_ground(at.view - drag.start);
+            let moved = (step / drag.cell).round();
             drag.by = [moved.x, moved.y];
         }
         if frame.primary.released
@@ -1225,13 +1438,20 @@ impl LevelEditor {
     }
 
     /// Place's primary button: a press places the palette's prefab at the
-    /// cell under the cursor, `at` its top-left, as `<prefab>_<n>`, and
-    /// picks it.
-    fn place(&mut self, world: &mut World, frame: &Input, rooms: &[Live], at: Vec2, blocked: bool) {
+    /// cell under the cursor, `at` its top-left, as `<prefab>_<n>` on the
+    /// working floor, and picks it.
+    fn place(
+        &mut self,
+        world: &mut World,
+        frame: &Input,
+        rooms: &[Live],
+        at: Point,
+        blocked: bool,
+    ) {
         if !frame.primary.pressed || blocked {
             return;
         }
-        let Some((room, [col, row])) = cell_under(rooms, at) else {
+        let Some((room, [col, row])) = cell_under(rooms, at.ground) else {
             self.refuse("Can't place here: no live room is under the cursor.".to_owned());
             return;
         };
@@ -1246,10 +1466,11 @@ impl LevelEditor {
             return;
         };
         let id = free_id(document, &id_of(&prefab));
-        let batch = parse(
-            &json!([{ "place": { "objects": { "id": id, "prefab": prefab, "at": [col, row] } } }])
-                .to_string(),
-        );
+        let mut object = json!({ "id": id, "prefab": prefab, "at": [col, row] });
+        if at.floor != 0 {
+            object["floor"] = json!(at.floor);
+        }
+        let batch = parse(&json!([{ "place": { "objects": object } }]).to_string());
         self.set_current(&room);
         if self.edit(
             world,
@@ -1274,7 +1495,7 @@ impl LevelEditor {
         world: &mut World,
         frame: &Input,
         rooms: &[Live],
-        at: Vec2,
+        at: Point,
         blocked: bool,
         primary: bool,
     ) {
@@ -1288,25 +1509,45 @@ impl LevelEditor {
         if self.stroke.is_none()
             && !blocked
             && let Some(secondary) = pressed
-            && let Some((room, cell)) = cell_under(rooms, at)
         {
-            self.set_current(&room);
-            let first = [i64::from(cell[0]), i64::from(cell[1])];
-            self.stroke = Some(Stroke {
-                room,
-                cells: vec![cell],
-                first,
-                last: first,
-                rect: frame.shift,
-                erase: secondary || self.tool == Tool::Erase,
-                secondary,
-            });
+            let erase = secondary || self.tool == Tool::Erase;
+            // The room under the cursor on the floor its layers stand on,
+            // where the stroke's cells are read, the current room first; one
+            // whose layers stand on several refuses it.
+            let under =
+                rooms
+                    .iter()
+                    .find_map(|live| match self.stroke_plane(world, &live.id, erase) {
+                        Ok(floor) => {
+                            (live.cell_of(at.on(floor))).map(|cell| (live, Ok((floor, cell))))
+                        }
+                        Err(why) => live.holds(at.ground).then_some((live, Err(why))),
+                    });
+            if let Some((live, plane)) = under {
+                self.set_current(&live.id);
+                match plane {
+                    Ok((floor, cell)) => {
+                        let first = [i64::from(cell[0]), i64::from(cell[1])];
+                        self.stroke = Some(Stroke {
+                            room: live.id.clone(),
+                            cells: vec![cell],
+                            first,
+                            last: first,
+                            rect: frame.shift,
+                            erase,
+                            secondary,
+                            floor,
+                        });
+                    }
+                    Err(why) => self.refuse(why),
+                }
+            }
         }
         let Some(stroke) = &mut self.stroke else {
             return;
         };
         if let Some(live) = rooms.iter().find(|live| live.id == stroke.room) {
-            let cell = ((at - live.origin) / live.cell).floor();
+            let cell = ((at.on(stroke.floor) - live.origin) / live.cell).floor();
             let to = [cell.x as i64, cell.y as i64];
             let size = [
                 (live.size.x / live.cell.x) as i64,
@@ -1346,10 +1587,10 @@ impl LevelEditor {
     /// cursor and the release places it, a point place where it never left
     /// its cell, else the area from the first cell to the last, kept inside
     /// the room.
-    fn mark(&mut self, world: &mut World, frame: &Input, rooms: &[Live], at: Vec2, blocked: bool) {
+    fn mark(&mut self, world: &mut World, frame: &Input, rooms: &[Live], at: Point, blocked: bool) {
         if frame.primary.pressed
             && !blocked
-            && let Some((room, cell)) = cell_under(rooms, at)
+            && let Some((room, cell)) = cell_under(rooms, at.ground)
         {
             self.set_current(&room);
             let first = [i64::from(cell[0]), i64::from(cell[1])];
@@ -1361,13 +1602,14 @@ impl LevelEditor {
                 rect: true,
                 erase: false,
                 secondary: false,
+                floor: at.floor,
             });
         }
         let Some(mark) = &mut self.mark else {
             return;
         };
         if let Some(live) = rooms.iter().find(|live| live.id == mark.room) {
-            let cell = ((at - live.origin) / live.cell).floor();
+            let cell = ((at.on(mark.floor) - live.origin) / live.cell).floor();
             let size = [
                 (live.size.x / live.cell.x) as i64,
                 (live.size.y / live.cell.y) as i64,
@@ -1415,6 +1657,10 @@ impl LevelEditor {
                 ),
             )
         };
+        let mut entry = entry;
+        if mark.floor != 0 {
+            entry["floor"] = json!(mark.floor);
+        }
         let batch = parse(&json!([{ "place": { "places": entry } }]).to_string());
         if self.edit(world, &mark.room, Edit::Apply(batch), &what, &done) {
             self.selection = Some(id);
@@ -1436,6 +1682,30 @@ impl LevelEditor {
         }
     }
 
+    /// The floor a stroke in room `room` writes on, the one its layers
+    /// stand on (redo 8.3); a refusal naming their floors where they stand
+    /// on several, since one cursor is a different cell on each.
+    fn stroke_plane(&self, world: &World, room: &str, erase: bool) -> Result<i8, String> {
+        let Some(document) =
+            (world.get_resource::<RoomRegistry>()).and_then(|rooms| rooms.room(room))
+        else {
+            return Ok(0);
+        };
+        if let Some(floor) = self.stroke_floor(document) {
+            return Ok(floor);
+        }
+        let mut floors: Vec<i8> = document.layers.iter().map(|layer| layer.floor).collect();
+        floors.sort_unstable();
+        floors.dedup();
+        let mut named: Vec<String> = floors.iter().map(ToString::to_string).collect();
+        let last = named.pop().unwrap_or_default();
+        let verb = if erase { "erase" } else { "paint" };
+        Err(format!(
+            "Can't {verb} every layer of `{room}` at once: they stand on floors {} and {last}, where the cursor is a different cell on each. Pick a layer (L) to {verb} on its floor.",
+            named.join(", ")
+        ))
+    }
+
     fn apply_stroke(&mut self, world: &mut World, stroke: &Stroke) {
         let Some(document) = world
             .get_resource::<RoomRegistry>()
@@ -1452,6 +1722,21 @@ impl LevelEditor {
                 stroke.room
             ));
             return;
+        }
+        // Its cells were read on its layers' floor at the press.
+        match self.stroke_plane(world, &stroke.room, erase) {
+            Ok(floor) if floor == stroke.floor => {}
+            Ok(_) => {
+                self.refuse(
+                    "Dropped the stroke: its target layer changed floors under way, so nothing changed."
+                        .to_owned(),
+                );
+                return;
+            }
+            Err(why) => {
+                self.refuse(why);
+                return;
+            }
         }
         let tile = if erase {
             None
@@ -1496,9 +1781,9 @@ impl LevelEditor {
     }
 
     /// The eyedropper: the prefab of the object under the cursor and Place,
-    /// else the topmost tile the room's author put at the cell, its layer
-    /// and Paint.
-    fn eyedropper(&mut self, world: &World, rooms: &[Live], camera: CameraState, at: Vec2) {
+    /// else the topmost tile the room's author put under the cursor, each
+    /// layer read on its own floor's plane (redo 8.3), its layer and Paint.
+    fn eyedropper(&mut self, world: &World, rooms: &[Live], camera: CameraState, at: Point) {
         let registry = world.get_resource::<RoomRegistry>();
         if let Some((room, id)) = pick(world, rooms, camera, at)
             && let Some(object) = registry
@@ -1513,24 +1798,29 @@ impl LevelEditor {
             self.take_up(Tool::Place);
             return;
         }
-        let Some((room, [col, row])) = cell_under(rooms, at) else {
-            self.say("Nothing to take here: the cursor is over no room.".to_owned());
-            return;
-        };
-        // The room's map as compiled, not the live one: a cell reads the
+        // The rooms' maps as compiled, not the live ones: a cell reads the
         // tile its author wrote, where the live map holds the variant the
-        // auto-tiler picked for its neighbours and whatever play left.
-        let Some((document, map)) = registry
-            .and_then(|registry| Some((registry.room(&room)?, &registry.compiled(&room)?.map)))
-        else {
-            return;
-        };
-        let topmost = (0..document.layers.len()).rev().find_map(|layer| {
-            let index = map.tile_at(layer, col, row)?;
-            let sprite = usize::try_from(index)
-                .ok()
-                .and_then(|i| map.tileset.get(i))?;
-            Some((sprite.clone(), document.layers[layer].name.clone()))
+        // auto-tiler picked for its neighbours and whatever play left. The
+        // current room first, each one's layers from the top.
+        let floors = FloorView::of(world);
+        let hides = |floor: i8, ground: Vec2| floors.is_some_and(|view| view.hidden(floor, ground));
+        let topmost = rooms.iter().find_map(|live| {
+            let registry = registry?;
+            let document = registry.room(&live.id)?;
+            let map = &registry.compiled(&live.id)?.map;
+            let mut layers = document.layers.iter().enumerate().rev();
+            layers.find_map(|(index, layer)| {
+                let ground = at.on(layer.floor);
+                if hides(layer.floor, ground) {
+                    return None;
+                }
+                let [col, row] = live.cell_of(ground)?;
+                let tile = map.tile_at(index, col, row)?;
+                let sprite = usize::try_from(tile)
+                    .ok()
+                    .and_then(|i| map.tileset.get(i))?;
+                Some((sprite.clone(), layer.name.clone()))
+            })
         });
         match topmost {
             Some((sprite, layer)) => {
@@ -1541,7 +1831,12 @@ impl LevelEditor {
                 self.layer = Some(layer);
                 self.take_up(Tool::Paint);
             }
-            None => self.say(format!("Cell {col}, {row} holds no tile to take.")),
+            None => match cell_under(rooms, at.ground) {
+                Some((_, [col, row])) => {
+                    self.say(format!("Cell {col}, {row} holds no tile to take."));
+                }
+                None => self.say("Nothing to take here: the cursor is over no room.".to_owned()),
+            },
         }
     }
 
@@ -2106,51 +2401,64 @@ fn object_entity(world: &World, room: &str, id: &str) -> Option<Entity> {
 
 /// The box an object is picked by: its entity's drawn box, as the
 /// inspector boxes it, else the square of the pick radius about its
-/// marker; `(min, size)` in world pixels.
+/// marker, `marker` its view point; `(min, size)` in the view's pixels.
 fn object_box(
     world: &World,
     room: &str,
     id: &str,
     marker: Vec2,
     camera: CameraState,
+    floors: Option<&FloorView>,
 ) -> (Vec2, Vec2) {
     let radius = PICK_RADIUS / camera.zoom.max(f32::EPSILON);
     object_entity(world, room, id)
-        .and_then(|entity| crate::inspector::drawn_box(world, entity, camera.position))
+        .and_then(|entity| crate::inspector::drawn_box(world, entity, camera.position, floors))
         .unwrap_or((marker - Vec2::splat(radius), Vec2::splat(radius * 2.0)))
 }
 
-/// The object or place under `at`, as `(room, id)`: an object inside its
-/// box or within the pick radius of its marker, the smallest box winning;
-/// else a point place within twice that of its marker, or an area within
-/// it of its outline. An area is not picked by its inside, where a press
-/// is the room's: it can cover a whole arena. A route is not picked.
-fn pick(world: &World, rooms: &[Live], camera: CameraState, at: Vec2) -> Option<(String, String)> {
+/// The object or place under the cursor, as `(room, id)`: an object whose
+/// drawn box in the view holds its view point or whose marker's view point
+/// is within the pick radius of it, the smallest box winning; else a point
+/// place within twice that of its marker, or an area within it of its
+/// outline, on its floor's plane. An entry on the cursor's floor wins over
+/// one off it, and none on a floor the view hides is picked (redo 8.3). An
+/// area is not picked by its inside, where a press is the room's: it can
+/// cover a whole arena. A route is not picked.
+fn pick(world: &World, rooms: &[Live], camera: CameraState, at: Point) -> Option<(String, String)> {
     let registry = world.get_resource::<RoomRegistry>()?;
     let radius = PICK_RADIUS / camera.zoom.max(f32::EPSILON);
-    let mut best: Option<(f32, &str, &str)> = None;
+    let view = at.view;
+    let floors = FloorView::of(world);
+    let floors = floors.as_ref();
+    let hides = |floor: i8, ground: Vec2| floors.is_some_and(|view| view.hidden(floor, ground));
+    // Off the cursor's floor, then the box's area: the least wins.
+    let mut best: Option<((bool, f32), &str, &str)> = None;
     for live in rooms {
         let Some(document) = registry.room(&live.id) else {
             continue;
         };
         for object in &document.objects {
-            let marker = live.origin + Vec2::from(object.at) * live.cell;
-            if (at - marker).abs().max_element() > PICK_REACH {
+            let ground = live.origin + Vec2::from(object.at) * live.cell;
+            let marker = at.projection.view(ground, object.floor);
+            if (view - marker).abs().max_element() > PICK_REACH || hides(object.floor, ground) {
                 continue;
             }
             let boxed = object_entity(world, &live.id, &object.id)
-                .and_then(|entity| crate::inspector::drawn_box(world, entity, camera.position))
+                .and_then(|entity| {
+                    crate::inspector::drawn_box(world, entity, camera.position, floors)
+                })
                 .filter(|(min, size)| {
                     let max = *min + *size;
-                    at.x >= min.x && at.y >= min.y && at.x <= max.x && at.y <= max.y
+                    view.x >= min.x && view.y >= min.y && view.x <= max.x && view.y <= max.y
                 })
                 .map(|(_, size)| size.x * size.y);
-            let near = (at.distance(marker) <= radius).then(|| (radius * 2.0).powi(2));
+            let near = (view.distance(marker) <= radius).then(|| (radius * 2.0).powi(2));
             let Some(area) = boxed.or(near) else {
                 continue;
             };
-            if best.is_none_or(|(smallest, ..)| area < smallest) {
-                best = Some((area, &live.id, &object.id));
+            let rank = (object.floor != at.floor, area);
+            if best.is_none_or(|(least, ..)| rank < least) {
+                best = Some((rank, &live.id, &object.id));
             }
         }
         // A place counts as larger than any marker, so an object at the
@@ -2158,8 +2466,16 @@ fn pick(world: &World, rooms: &[Live], camera: CameraState, at: Vec2) -> Option<
         let places = registry.compiled(&live.id).map(|room| &room.places);
         for (id, place) in places.into_iter().flatten() {
             let hit = match &place.shape {
-                PlaceShape::Point(point) => at.distance(live.origin + *point) <= radius * 2.0,
+                // The marker's circle lies on the ground, drawn through
+                // the view.
+                PlaceShape::Point(point) => {
+                    let marker = live.origin + *point;
+                    !hides(place.floor, marker)
+                        && at.on(place.floor).distance(marker) <= radius * 2.0
+                }
+                PlaceShape::Rect { min, .. } if hides(place.floor, live.origin + *min) => false,
                 PlaceShape::Rect { min, size } => {
+                    let at = at.on(place.floor);
                     let min = live.origin + *min;
                     let max = min + *size;
                     let within = |grow: f32| {
@@ -2172,9 +2488,9 @@ fn pick(world: &World, rooms: &[Live], camera: CameraState, at: Vec2) -> Option<
                 }
                 _ => false,
             };
-            let area = (radius * 4.0).powi(2);
-            if hit && best.is_none_or(|(smallest, ..)| area < smallest) {
-                best = Some((area, &live.id, id));
+            let rank = (place.floor != at.floor, (radius * 4.0).powi(2));
+            if hit && best.is_none_or(|(least, ..)| rank < least) {
+                best = Some((rank, &live.id, id));
             }
         }
     }
@@ -2247,11 +2563,108 @@ fn parse(json: &str) -> Vec<RoomCommand> {
     RoomCommand::parse_batch(json).expect("the editor writes batches that read")
 }
 
-/// The room under `at` and its cell there, the current room first.
+/// The room under ground point `at` and its cell there, the current room
+/// first.
 fn cell_under(rooms: &[Live], at: Vec2) -> Option<(String, [u32; 2])> {
-    let room = rooms.iter().find(|room| room.holds(at))?;
-    let cell = ((at - room.origin) / room.cell).floor();
-    Some((room.id.clone(), [cell.x as u32, cell.y as u32]))
+    rooms
+        .iter()
+        .find_map(|room| Some((room.id.clone(), room.cell_of(at)?)))
+}
+
+/// Why room `id`'s floor table may not go in (redo 8.3): its spawn
+/// installs it by `insert_floors`, which puts a live body on a level the
+/// table lacks on floor 0 and moves every body's layers, and no restore
+/// undoes that. So the table keeps the World's base and every level a live
+/// body stands on, or, where the World holds none, no live body stands off
+/// floor 0. `None` when the room may open.
+fn floors_refusal(world: &World, id: &str) -> Option<String> {
+    let table = (world.get_resource::<RoomRegistry>()?.compiled(id)?.floors).as_deref()?;
+    let held = world.get_resource::<Floors>();
+    if held == Some(table) {
+        return None;
+    }
+    if let Some(held) = held
+        && held.base() != table.base()
+    {
+        let names = |base: &[String]| {
+            let names: Vec<String> = base.iter().map(|name| format!("`{name}`")).collect();
+            names.join(", ")
+        };
+        return Some(format!(
+            "its floors copy {}, where the game's copy {}, and a live game keeps its base.",
+            names(table.base()),
+            names(held.base())
+        ));
+    }
+    let kept = |floor: i8| match held {
+        Some(_) => table.has(floor),
+        None => floor == 0,
+    };
+    let lost = (world.query::<&Floor>())
+        .map(|floor| floor.0)
+        .filter(|&floor| !kept(floor))
+        .min();
+    match (lost, held) {
+        (Some(lost), Some(_)) => Some(format!(
+            "a live body stands on floor {lost}, which its floors lack, and opening it would put that body on floor 0 for good."
+        )),
+        (Some(lost), None) => Some(format!(
+            "a live body stands on floor {lost} of a game with no floors, and opening it would move that body's layers for good."
+        )),
+        // With no table held, the table going in puts every body on floor
+        // 0's layers: one on a layer the table copies would move.
+        (None, None) => (world.query::<&RigidBody>())
+            .any(|body| {
+                table.bits_on(body.layers, 0) != body.layers
+                    || table.bits_on(body.mask, 0) != body.mask
+            })
+            .then(|| {
+                "a live body is on a layer its floors copy, and opening it would move that body's layers for good."
+                    .to_owned()
+            }),
+        (None, Some(_)) => None,
+    }
+}
+
+/// How far room `room`'s tallest tile rises past its cell under the
+/// isometric view: its sprite's height over the cell's width, as a
+/// script's fitted camera reads it; 0 for none.
+fn tallest_tile_excess(world: &World, room: &str) -> f32 {
+    let (Some(rooms), Some(assets)) = (
+        world.get_resource::<RoomRegistry>(),
+        world.get_resource::<tungsten_core::assets::AssetRegistry>(),
+    ) else {
+        return 0.0;
+    };
+    let Some(map) = rooms.compiled(room).map(|compiled| &compiled.map) else {
+        return 0.0;
+    };
+    (map.tileset.iter())
+        .filter_map(|sprite| assets.get_sprite(sprite))
+        .map(|asset| asset.height as f32 - map.tile_width as f32)
+        .fold(0.0, f32::max)
+}
+
+/// How far room `room`'s floors draw up and down the view: its highest
+/// floor's lift, a layer's above its top level among them, and its
+/// lowest's; nothing for a room without floors.
+fn room_lifts(world: &World, room: &str) -> (f32, f32) {
+    let Some(rooms) = world.get_resource::<RoomRegistry>() else {
+        return (0.0, 0.0);
+    };
+    let (Some(floors), Some(document)) = (
+        rooms
+            .compiled(room)
+            .and_then(|compiled| compiled.floors.as_deref()),
+        rooms.room(room),
+    ) else {
+        return (0.0, 0.0);
+    };
+    let (low, high) = (document.layers.iter())
+        .fold((floors.lowest(), floors.highest()), |(low, high), layer| {
+            (low.min(layer.floor), high.max(layer.floor))
+        });
+    (floors.lift(high), floors.lift(low))
 }
 
 /// The cells from `from` to `to`, both included, a step at a time.
@@ -2387,3 +2800,7 @@ fn free_id(room: &Room, stem: &str) -> String {
 #[cfg(test)]
 #[path = "tests/level_editor.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "tests/level_editor_view.rs"]
+mod view_tests;
