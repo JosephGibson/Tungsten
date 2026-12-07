@@ -14,10 +14,6 @@ pub(crate) struct Rgba {
     pub(crate) pixels: Vec<u8>,
 }
 
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "placeholders draw PNGs (redo 8.16, Step 4)")
-)]
 impl Rgba {
     /// A `size` image of `pixel` everywhere.
     pub(crate) fn filled(size: [u32; 2], pixel: [u8; 4]) -> Self {
@@ -29,6 +25,7 @@ impl Rgba {
     }
 
     /// The pixel at `x`, `y`.
+    #[cfg(test)]
     pub(crate) fn get(&self, x: u32, y: u32) -> [u8; 4] {
         let at = (y as usize * self.size[0] as usize + x as usize) * 4;
         self.pixels[at..at + 4].try_into().expect("4 bytes")
@@ -55,10 +52,6 @@ pub(crate) fn decode(bytes: &[u8]) -> anyhow::Result<Rgba> {
 }
 
 /// Encodes `image` as an RGBA PNG; the same image gives the same bytes.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "placeholders write PNGs (redo 8.16, Step 4)")
-)]
 pub(crate) fn encode(image: &Rgba) -> anyhow::Result<Vec<u8>> {
     let [width, height] = image.size;
     if image.pixels.len() != width as usize * height as usize * 4 {

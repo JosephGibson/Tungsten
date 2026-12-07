@@ -1,0 +1,240 @@
+//! Each placeholder against its `expect`, and loaded as core loads the
+//! game's files: the PNGs decoded, the clip through `AnimationData::load`,
+//! the WAV through `SoundData::decode`, and a manifest naming them through
+//! `ResolvedManifest::load`.
+
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU32, Ordering};
+
+use serde_json::json;
+use tungsten_core::assets::{AnimationData, AssetRegistry, ResolvedManifest, SoundData};
+
+use super::*;
+
+static COUNTER: AtomicU32 = AtomicU32::new(0);
+
+/// A fresh temp folder.
+fn folder() -> PathBuf {
+    let n = COUNTER.fetch_add(1, Ordering::SeqCst);
+    let dir = std::env::temp_dir().join(format!("tungsten_placeholder_{}_{n}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+/// The lowest row of `image`'s columns `from..to` holding a pixel of alpha
+/// above 0.
+fn feet(image: &Rgba, from: u32, to: u32) -> Option<u32> {
+    (0..image.size[1])
+        .rev()
+        .find(|&y| (from..to).any(|x| image.get(x, y)[3] > 0))
+}
+
+#[test]
+fn a_placeholder_sprite_meets_its_expect() {
+    let entry = json!({
+        "path": "sprites/hero.png",
+        "anchor": [8.5, 20],
+        "points": { "hand": [12, 10], "low": [3, 22] },
+        "boxes": { "body": [2, 4, 12, 16] },
+        "expect": { "size": [16, 24], "feet": 21, "anchor": true, "points": ["hand"], "boxes": ["body"] }
+    });
+    let bytes = sprite(&entry).unwrap();
+    assert_eq!(sprite(&entry).unwrap(), bytes, "the same bytes run to run");
+    let image = png::decode(&bytes).unwrap();
+    assert_eq!(image.size, [16, 24]);
+    // The body to `feet`, a point below it left out.
+    assert_eq!(feet(&image, 0, 16), Some(21));
+    assert_eq!(image.get(3, 22), [0, 0, 0, 0]);
+    // The frame, the checker and the marks, each its colour.
+    assert_eq!(image.get(0, 0), EDGE);
+    assert_eq!(image.get(15, 21), EDGE);
+    assert_eq!(image.get(1, 1), [255, 0, 255, 255]);
+    assert_eq!(image.get(5, 1), [0, 0, 0, 255]);
+    for [x, y] in [[8, 20], [6, 20], [10, 20], [8, 18], [8, 21]] {
+        assert_eq!(image.get(x, y), ANCHOR, "{x}, {y}");
+    }
+    assert_eq!(image.get(12, 10), POINT);
+    for [x, y] in [[2, 4], [13, 4], [2, 19], [13, 19], [7, 4], [2, 11]] {
+        assert_eq!(image.get(x, y), BOX, "{x}, {y}");
+    }
+    assert_ne!(image.get(7, 11), BOX);
+    // With no `expect`: 32×32, the body to the last row.
+    let plain = png::decode(&sprite(&json!({ "path": "a.png" })).unwrap()).unwrap();
+    assert_eq!(plain.size, SPRITE_SIZE);
+    assert_eq!(feet(&plain, 0, 32), Some(31));
+    // Marks far past the body draw only on it, at once.
+    let far = json!({
+        "path": "a.png",
+        "anchor": [1e30, 1e30],
+        "boxes": { "hit": [0, 0, 1e15, 1e15], "out": [-1e30, -1e30, 1, 1] },
+        "expect": { "size": [8, 8] }
+    });
+    let image = png::decode(&sprite(&far).unwrap()).unwrap();
+    assert_eq!([image.get(5, 0), image.get(0, 5)], [BOX; 2]);
+    assert_eq!([image.get(7, 5), image.get(5, 7)], [EDGE; 2]);
+    // A side past 16,384 pixels is refused.
+    let huge = json!({ "path": "a.png", "expect": { "size": [40000, 40000] } });
+    assert_eq!(
+        sprite(&huge),
+        Err("`expect.size` [40000, 40000] passes a placeholder's 16384 pixels a side".to_owned())
+    );
+}
+
+#[test]
+fn a_placeholder_sheet_meets_its_expect() {
+    let entry = json!({
+        "path": "sheets/walk.png",
+        "frame": [10, 12],
+        "anchor": [5, 10],
+        "points": { "hand": [[7, 3], [8, 4]] },
+        "expect": { "size": [10, 12], "count": 3, "feet": 10, "points": ["hand"] }
+    });
+    let image = png::decode(&sheet(&entry).unwrap()).unwrap();
+    assert_eq!(image.size, [30, 12]);
+    for n in 0..3 {
+        assert_eq!(feet(&image, n * 10, n * 10 + 10), Some(10), "frame {n}");
+        assert_eq!(image.get(n * 10 + 5, 10), ANCHOR, "frame {n}");
+    }
+    // A point on the frames its list reaches.
+    assert_eq!(image.get(7, 3), POINT);
+    assert_eq!(image.get(18, 4), POINT);
+    assert_ne!(image.get(27, 3), POINT);
+    // Each frame numbered: 0's top row is three pixels, 1's its middle.
+    assert_eq!([2, 3, 4].map(|x| image.get(x, 2)), [EDGE; 3]);
+    assert_eq!(image.get(13, 2), EDGE);
+    assert_ne!(image.get(12, 2), EDGE);
+    // The entry's own `count` first, as core registers it, else 4.
+    let counted = json!({ "path": "a.png", "frame": [8, 8], "count": 6, "expect": { "count": 4 } });
+    assert_eq!(
+        png::decode(&sheet(&counted).unwrap()).unwrap().size,
+        [48, 8]
+    );
+    let plain = json!({ "path": "a.png", "frame": [8, 8] });
+    assert_eq!(png::decode(&sheet(&plain).unwrap()).unwrap().size, [32, 8]);
+    assert_eq!(sheet_count(&plain), Ok(FRAMES));
+    let wide = json!({ "path": "a.png", "frame": [5000, 8], "count": 4 });
+    assert_eq!(
+        sheet(&wide),
+        Err("4 frames 5000 pixels wide pass a placeholder's 16384".to_owned())
+    );
+    let tall = json!({ "path": "a.png", "frame": [8, 20000] });
+    assert_eq!(
+        sheet(&tall),
+        Err("`frame` [8, 20000] passes a placeholder's 16384 pixels a side".to_owned())
+    );
+}
+
+#[test]
+fn a_placeholder_clip_meets_its_expect() {
+    let dir = folder();
+    let sprites = ["walk_0".to_owned(), "walk_1".to_owned()];
+    let load = |entry: &Value| {
+        let path = dir.join("clip.json");
+        std::fs::write(&path, clip(entry, &sprites).unwrap()).unwrap();
+        let mut registry = AssetRegistry::new();
+        let data = AnimationData::load(&path, &mut registry).unwrap();
+        let frames: Vec<(String, u32)> = (data.frames.iter())
+            .map(|frame| {
+                let name = registry.sprite_name(frame.sprite).unwrap().to_owned();
+                (name, frame.duration_ms)
+            })
+            .collect();
+        (frames, data.looping)
+    };
+    let each =
+        json!({ "path": "a.json", "expect": { "durations": [80, 120, 80], "looping": false } });
+    assert_eq!(
+        load(&each),
+        (
+            vec![
+                ("walk_0".to_owned(), 80),
+                ("walk_1".to_owned(), 120),
+                ("walk_0".to_owned(), 80)
+            ],
+            false
+        )
+    );
+    let every = json!({ "path": "a.json", "expect": { "frames": 5, "duration": 50 } });
+    let (frames, looping) = load(&every);
+    assert_eq!(frames.len(), 5);
+    assert!(frames.iter().all(|(_, ms)| *ms == 50) && looping);
+    // No `expect`: 4 frames of 100 ms, looping.
+    let (frames, looping) = load(&json!({ "path": "a.json" }));
+    assert_eq!(frames.len(), 4);
+    assert!(frames.iter().all(|(_, ms)| *ms == FRAME_MS) && looping);
+    assert_eq!(
+        clip(&json!({ "path": "a.json" }), &[]),
+        Err("its family makes no sheet or sprite for the clip to play".to_owned())
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_placeholder_sound_meets_its_expect() {
+    let dir = folder();
+    let decode = |entry: &Value| {
+        let path = dir.join("sound.wav");
+        let bytes = sound(entry).unwrap();
+        assert_eq!(sound(entry).unwrap(), bytes, "the same bytes run to run");
+        std::fs::write(&path, bytes).unwrap();
+        SoundData::decode(&path).unwrap()
+    };
+    let data = decode(&json!({ "path": "a.wav", "expect": { "length": [0.3, 0.5] } }));
+    assert_eq!((data.sample_rate, data.channels), (RATE, 1));
+    assert_eq!(data.samples.len(), 6615);
+    // A 440 Hz sine at -18 dBFS: its peak near 0.126 of full scale.
+    let peak = data
+        .samples
+        .iter()
+        .fold(0.0_f32, |peak, s| peak.max(s.abs()));
+    assert!((0.12..=0.126).contains(&peak), "{peak}");
+    // A window no whole count of samples meets takes the count below it;
+    // no `expect`, 0.25 s.
+    let tight = decode(&json!({ "path": "a.wav", "expect": { "length": [0.10001, 0.10001] } }));
+    assert_eq!(tight.samples.len(), 2205);
+    let plain = decode(&json!({ "path": "a.wav" }));
+    assert_eq!(plain.samples.len(), 5513);
+    assert_eq!(
+        sound(&json!({ "path": "a.wav", "expect": { "length": [601, 700] } })),
+        Err("expect.length's 601 s passes a placeholder's 600 s".to_owned())
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn placeholders_resolve_through_the_manifests_load() {
+    let dir = folder();
+    let sprite_entry =
+        json!({ "path": "sprites/hero.png", "anchor": [16, 31], "expect": { "anchor": true } });
+    let sheet_entry =
+        json!({ "path": "sheets/walk.png", "frame": [16, 16], "expect": { "count": 3 } });
+    let clip_entry = json!({ "path": "animations/walk.json", "expect": { "frames": 3 } });
+    let sound_entry = json!({ "path": "sounds/step.wav", "expect": { "length": [0.1, 0.2] } });
+    let frames: Vec<String> = (0..3).map(|n| format!("walk_{n}")).collect();
+    for (path, bytes) in [
+        ("sprites/hero.png", sprite(&sprite_entry).unwrap()),
+        ("sheets/walk.png", sheet(&sheet_entry).unwrap()),
+        ("animations/walk.json", clip(&clip_entry, &frames).unwrap()),
+        ("sounds/step.wav", sound(&sound_entry).unwrap()),
+    ] {
+        let file = dir.join(path);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, bytes).unwrap();
+    }
+    let manifest = json!({
+        "sprites": { "hero": sprite_entry },
+        "sheets": { "walk": sheet_entry },
+        "animations": { "walk": clip_entry },
+        "sounds": { "step": sound_entry }
+    });
+    std::fs::write(dir.join("manifest.json"), manifest.to_string()).unwrap();
+    let loaded = ResolvedManifest::load(dir.join("manifest.json")).unwrap();
+    let sheet_frames: Vec<&String> = (loaded.contracts.iter())
+        .filter(|contract| contract.id == "walk" && !contract.frames.is_empty())
+        .flat_map(|contract| &contract.frames)
+        .collect();
+    assert_eq!(sheet_frames, ["walk_0", "walk_1", "walk_2"]);
+    assert!(loaded.sprites.contains_key("hero") && loaded.sounds.contains_key("step"));
+    let _ = std::fs::remove_dir_all(&dir);
+}

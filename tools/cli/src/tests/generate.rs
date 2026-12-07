@@ -668,15 +668,17 @@ fn the_stage_loads_before_anything_is_written() {
         f.text("assets/manifest.json"),
         written.replace("[1.5, 0, 0, 0]", "[2.5, 0, 0, 0]")
     );
-    // An entry whose file its family no longer makes.
+    // A fragment's entry whose file its builder no longer makes (a
+    // declared entry's would take a placeholder).
+    let gone = json!({ "fragment": { "sprites": { "gone": { "path": "sprites/gone.png" } } } });
     f.family(
         "gone",
-        json!({ "assets": { "sprites": { "gone": { "path": "sprites/gone.png" } } } }),
-        &json!([{ "copy": ["assets/sprites/gone.png", "assets/sprites/hand.png"] }]),
+        json!({}),
+        &json!([{ "copy": ["assets/sprites/gone.png", "assets/sprites/hand.png"] }, gone]),
     );
     f.build(&all()).unwrap();
     assert!(f.has("assets/sprites/gone.png"));
-    f.actions("gone", &json!([]));
+    f.actions("gone", &json!([gone]));
     let err = f.refused(&all());
     assert!(
         err.starts_with("'assets/manifest.json' as the build would write it does not load: ")
@@ -1196,5 +1198,219 @@ fn the_inventory_reads_and_writes() {
     assert_eq!(
         read_inventory(&f.game).unwrap_err().to_string(),
         "'tools/outputs.json': props.files: must be an array of strings"
+    );
+}
+
+/// A brief: a family file with no builder declaring a sprite, a sheet, a
+/// clip over the sheet and a sound, each with its `expect`.
+fn brief() -> Value {
+    json!({
+        "assets": {
+            "sprites": { "crate": { "path": "sprites/crate.png", "anchor": [12, 23], "expect": { "size": [24, 24], "feet": 23, "anchor": true } } },
+            "sheets": { "crate_open": { "path": "sprites/crate_open.png", "frame": [24, 24], "expect": { "count": 3 } } },
+            "animations": { "crate_open": { "path": "animations/crate_open.json", "expect": { "durations": [60, 60, 120], "looping": false } } },
+            "sounds": { "crate_hit": { "path": "sounds/crate_hit.wav", "expect": { "length": [0.1, 0.4] } } }
+        }
+    })
+}
+
+const BRIEF_FILES: [&str; 4] = [
+    "assets/animations/crate_open.json",
+    "assets/sounds/crate_hit.wav",
+    "assets/sprites/crate.png",
+    "assets/sprites/crate_open.png",
+];
+
+#[test]
+fn a_brief_builds_its_placeholders() {
+    let f = Fixture::new(MANIFEST);
+    f.put("tools/families/crate.json", brief().to_string());
+    let outcome = f.build(&all()).unwrap();
+    assert_eq!(
+        outcome.lines[0],
+        "crate: wrote 4 of 4 files, 4 placeholders; changed 4 of 4 entries"
+    );
+    let assets = &brief()["assets"];
+    assert_eq!(
+        f.read("assets/sprites/crate.png"),
+        placeholder::sprite(&assets["sprites"]["crate"]).unwrap()
+    );
+    assert_eq!(
+        png::decode(&f.read("assets/sprites/crate_open.png"))
+            .unwrap()
+            .size,
+        [72, 24]
+    );
+    let clip: Value = serde_json::from_slice(&f.read("assets/animations/crate_open.json")).unwrap();
+    assert_eq!(
+        clip,
+        json!({ "looping": false, "frames": [
+            { "sprite": "crate_open_0", "duration_ms": 60 },
+            { "sprite": "crate_open_1", "duration_ms": 60 },
+            { "sprite": "crate_open_2", "duration_ms": 120 }
+        ] })
+    );
+    assert_eq!(
+        f.read("assets/sounds/crate_hit.wav"),
+        placeholder::sound(&assets["sounds"]["crate_hit"]).unwrap()
+    );
+    let owned = &read_inventory(&f.game).unwrap()["crate"];
+    assert!(owned.files.is_empty());
+    assert_eq!(
+        owned.placeholders,
+        BTreeSet::from(BRIEF_FILES.map(str::to_owned))
+    );
+    // The game's manifest resolves over them, the clip's sheet its 3 frames.
+    let loaded =
+        tungsten_core::assets::ResolvedManifest::load(f.game.join("assets/manifest.json")).unwrap();
+    let frames: Vec<&String> = (loaded.contracts.iter())
+        .filter(|contract| contract.id == "crate_open")
+        .flat_map(|contract| &contract.frames)
+        .collect();
+    assert_eq!(frames, ["crate_open_0", "crate_open_1", "crate_open_2"]);
+    // The same bytes again: a fresh build finds no drift, and a rebuild
+    // writes nothing.
+    assert!(f.build(&check()).unwrap().passed);
+    let before = f.tree();
+    let again = f.build(&all()).unwrap();
+    assert_eq!(
+        again.lines[0],
+        "crate: wrote 0 of 4 files, 4 placeholders; changed 0 of 4 entries"
+    );
+    assert_eq!(f.tree(), before);
+    // A placeholder gone is made again.
+    f.remove("assets/sprites/crate.png");
+    assert_eq!(built(&f.build(&changed()).unwrap()), ["crate"]);
+    assert_eq!(f.tree(), before);
+}
+
+#[test]
+fn a_builders_file_replaces_its_placeholder() {
+    let f = Fixture::new(MANIFEST);
+    let entry = json!({ "path": "sprites/crate.png", "expect": { "size": [2, 2] } });
+    f.family(
+        "props",
+        json!({ "assets": { "sprites": { "crate": entry } } }),
+        &json!([]),
+    );
+    let rel = "assets/sprites/crate.png";
+    let placeholders = |f: &Fixture| {
+        read_inventory(&f.game).unwrap()["props"]
+            .placeholders
+            .clone()
+    };
+    let files = |f: &Fixture| read_inventory(&f.game).unwrap()["props"].files.clone();
+    let first = f.build(&all()).unwrap();
+    assert_eq!(
+        first.lines[0],
+        "props: wrote 1 of 1 files, 1 placeholders; changed 1 of 1 entries"
+    );
+    assert_eq!(placeholders(&f), BTreeSet::from([rel.to_owned()]));
+    let art = rgba_png([2, 2], [9, 9, 9, 255]);
+    f.art("crate.png", &art);
+    f.actions("props", &json!([{ "copy": [rel, "../art/crate.png"] }]));
+    let second = f.build(&all()).unwrap();
+    assert_eq!(
+        second.lines[0],
+        "props: wrote 1 of 1 files; changed 0 of 1 entries"
+    );
+    assert_eq!(f.read(rel), art);
+    assert_eq!(placeholders(&f), BTreeSet::new());
+    assert_eq!(files(&f), BTreeSet::from([rel.to_owned()]));
+    // The builder making it no more, the placeholder is back.
+    f.actions("props", &json!([]));
+    f.build(&all()).unwrap();
+    assert_eq!(f.read(rel), placeholder::sprite(&entry).unwrap());
+    assert_eq!(placeholders(&f), BTreeSet::from([rel.to_owned()]));
+    assert_eq!(files(&f), BTreeSet::new());
+}
+
+#[test]
+fn aseprite_entries_and_hand_made_files_take_no_placeholder() {
+    let f = Fixture::new(MANIFEST);
+    let hand = json!({ "assets": {
+        "aseprite": { "walker": { "path": "sprites/walker.aseprite" } },
+        "sprites": { "drawn": { "path": "sprites/drawn.png", "expect": { "size": [2, 2] } } }
+    } });
+    f.put("tools/families/hand.json", hand.to_string());
+    assert_eq!(
+        f.refused(&all()),
+        "hand: `aseprite.walker` names 'assets/sprites/walker.aseprite', which no builder made; `aseprite` entries take no placeholder, nothing written"
+    );
+    // Hand-made files, which no family made, stand.
+    let drawn = rgba_png([2, 2], [7, 7, 7, 255]);
+    f.put(
+        "assets/sprites/walker.aseprite",
+        std::fs::read(WALKER).unwrap(),
+    );
+    f.put("assets/sprites/drawn.png", &drawn);
+    let outcome = f.build(&all()).unwrap();
+    assert_eq!(
+        outcome.lines[0],
+        "hand: wrote 0 of 0 files; changed 2 of 2 entries"
+    );
+    assert_eq!(f.read("assets/sprites/drawn.png"), drawn);
+    let owned = &read_inventory(&f.game).unwrap()["hand"];
+    assert!(owned.files.is_empty() && owned.placeholders.is_empty());
+    // The drawn file gone, a placeholder stands in.
+    f.remove("assets/sprites/drawn.png");
+    let outcome = f.build(&all()).unwrap();
+    assert_eq!(
+        outcome.lines[0],
+        "hand: wrote 1 of 1 files, 1 placeholders; changed 0 of 2 entries"
+    );
+}
+
+#[test]
+fn a_builders_file_takes_over_another_familys_placeholder() {
+    let f = Fixture::new(MANIFEST);
+    let art = rgba_png([2, 2], [4, 4, 4, 255]);
+    f.art("hero.png", &art);
+    let rel = "assets/sprites/hero.png";
+    let hero = json!({ "assets": { "sprites": { "hero": { "path": "sprites/hero.png" } } } });
+    f.put("tools/families/brief.json", hero.to_string());
+    f.family(
+        "base",
+        json!({}),
+        &json!([{ "text": ["assets/base.txt", "base"] }]),
+    );
+    let copy = json!([{ "copy": [rel, "../art/hero.png"] }]);
+    // After the brief in its wave, and in a later wave.
+    for uses in [json!({}), json!({ "uses": ["base"] })] {
+        f.family("painter", uses, &copy);
+        let outcome = f.build(&all()).unwrap();
+        assert!(
+            outcome.lines[1].starts_with("brief: wrote 0 of 0 files; changed "),
+            "{outcome:?}"
+        );
+        assert_eq!(f.read(rel), art);
+        let inventory = read_inventory(&f.game).unwrap();
+        assert!(inventory["brief"].files.is_empty() && inventory["brief"].placeholders.is_empty());
+        assert_eq!(inventory["painter"].files, BTreeSet::from([rel.to_owned()]));
+    }
+}
+
+#[test]
+fn a_locked_familys_placeholders_fail_the_check() {
+    let f = Fixture::new(MANIFEST);
+    f.put("tools/families/crate.json", brief().to_string());
+    f.build(&all()).unwrap();
+    let files = BRIEF_FILES.map(|rel| (rel.to_owned(), sha256::hex_digest(&f.read(rel))));
+    let lock = Lock {
+        date: "2026-12-07".to_owned(),
+        files: files.into(),
+    };
+    f.put(
+        LOCKS,
+        locks_text(&BTreeMap::from([("crate".to_owned(), lock)])),
+    );
+    let checked = f.build(&check()).unwrap();
+    assert!(!checked.passed);
+    assert_eq!(
+        checked.lines,
+        [
+            "lock: crate is locked and has placeholders: assets/animations/crate_open.json, assets/sounds/crate_hit.wav, assets/sprites/crate.png, assets/sprites/crate_open.png",
+            "drift: 1 findings over 1 families, 4 files and 4 entries"
+        ]
     );
 }

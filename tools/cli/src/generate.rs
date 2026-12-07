@@ -51,7 +51,7 @@ use tungsten_core::assets::{ResolvedManifest, aseprite};
 use crate::family::{self, Family};
 use crate::level::{self, Layout, Write, Writer, game_relative, write_file, write_set};
 use crate::sha256::{self, Sha256};
-use crate::{check, png};
+use crate::{check, placeholder, png};
 
 /// `asset build`'s families and options.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -752,10 +752,13 @@ fn refused_output(rel: &str) -> Option<&'static str> {
 /// What one family's build made.
 #[derive(Debug, Default)]
 pub(crate) struct Made {
-    /// Its files by game-relative path.
+    /// Its files by game-relative path, its placeholders among them.
     pub(crate) files: BTreeMap<String, Vec<u8>>,
     /// Its entries by ownership key, each with its `expect` block.
     pub(crate) entries: BTreeMap<String, Value>,
+    /// Its placeholders' paths (redo 8.16): the files of its family file's
+    /// entries that no builder made.
+    pub(crate) placeholders: BTreeSet<String>,
 }
 
 /// Runs one wave's builders, up to `jobs` at once.
@@ -950,6 +953,121 @@ fn collect(game: &Game, family: &Family, work: &Work) -> anyhow::Result<Made> {
     Ok(made)
 }
 
+/// Adds `family`'s placeholders to `made` ([`placeholder`]): a file for
+/// each entry of its family file's `assets` whose file its builder did not
+/// make, no other family makes and the game holds no hand-made one of (a
+/// file no family made, which stands). Sprites, sheets, sounds and
+/// animations take one, in that order, so a clip plays the family's first
+/// sheet's frames, else its first sprite.
+///
+/// # Errors
+///
+/// An entry of another section with no file, or a placeholder that cannot
+/// be made, named.
+fn add_placeholders(
+    family: &Family,
+    game: &Game,
+    made: &mut Made,
+    claims: &Claims,
+    stage: &Path,
+) -> anyhow::Result<()> {
+    let name = &family.name;
+    let declared = entries_of(&family.assets);
+    let rank = |key: &str| {
+        let section = key_path(key)[0];
+        (placeholder::SECTIONS.iter())
+            .position(|taken| *taken == section)
+            .unwrap_or(placeholder::SECTIONS.len())
+    };
+    let mut keys: Vec<&String> = declared.keys().collect();
+    keys.sort_by_key(|key| rank(key));
+    for key in keys {
+        let entry = &made.entries[key];
+        let Some(rel) =
+            (entry.get("path").and_then(Value::as_str)).and_then(|path| game.entry_file(path))
+        else {
+            continue;
+        };
+        let theirs = claims.files.get(&rel).is_some_and(|owner| owner != name);
+        let unowned = !claims.files.contains_key(&rel) && !claims.formerly_files.contains_key(&rel);
+        let hand_made = unowned && stage.join(&rel).is_file();
+        if made.files.contains_key(&rel) || theirs || hand_made {
+            continue;
+        }
+        let section = key_path(key)[0];
+        let bytes = match section {
+            "sprites" => placeholder::sprite(entry),
+            "sheets" => placeholder::sheet(entry),
+            "sounds" => placeholder::sound(entry),
+            "animations" => placeholder::clip(entry, &clip_sprites(made, game, stage)),
+            _ => bail!(
+                "{name}: `{key}` names '{rel}', which no builder made; `{section}` entries take no placeholder, nothing written"
+            ),
+        }
+        .map_err(|e| anyhow!("{name}: `{key}`'s placeholder: {e}; nothing written"))?;
+        made.files.insert(rel.clone(), bytes);
+        made.placeholders.insert(rel);
+    }
+    Ok(())
+}
+
+/// The sprites a placeholder clip plays: the first sheet's frames among
+/// `made`'s entries (`<id>_<n>`), else its first sprite.
+fn clip_sprites(made: &Made, game: &Game, stage: &Path) -> Vec<String> {
+    let first = |section: &str| {
+        (made.entries.iter())
+            .find(|(key, _)| key.starts_with(section) && key[section.len()..].starts_with('.'))
+    };
+    if let Some((key, entry)) = first("sheets") {
+        let id = &key["sheets.".len()..];
+        let count = sheet_frames(made, game, entry, stage);
+        return (0..count).map(|n| format!("{id}_{n}")).collect();
+    }
+    first("sprites")
+        .map(|(key, _)| vec![key["sprites.".len()..].to_owned()])
+        .unwrap_or_default()
+}
+
+/// How many frames a sheet entry registers: its `count`, else its
+/// `expect.count`, else the whole cells of its image, made or in the stage;
+/// at least 1.
+fn sheet_frames(made: &Made, game: &Game, entry: &Value, stage: &Path) -> u32 {
+    let count = |field: &Value| field.as_u64().and_then(|n| u32::try_from(n).ok());
+    if let Some(n) = entry.get("count").and_then(count) {
+        return n.max(1);
+    }
+    if let Some(n) = entry.pointer("/expect/count").and_then(count) {
+        return n.max(1);
+    }
+    let frame = entry
+        .get("frame")
+        .and_then(|frame| Some([count(frame.get(0)?)?, count(frame.get(1)?)?]));
+    let rel = (entry.get("path").and_then(Value::as_str)).and_then(|path| game.entry_file(path));
+    let bytes = rel.and_then(|rel| {
+        made.files
+            .get(&rel)
+            .cloned()
+            .or_else(|| std::fs::read(stage.join(&rel)).ok())
+    });
+    match (frame, bytes.as_deref().and_then(png_size)) {
+        (Some([w, h]), Some([width, height])) if w > 0 && h > 0 => {
+            ((width / w) * (height / h)).max(1)
+        }
+        _ => 1,
+    }
+}
+
+/// A PNG's `[width, height]`, read from its header.
+fn png_size(bytes: &[u8]) -> Option<[u32; 2]> {
+    let header = bytes.get(..24)?;
+    (header[..8] == *b"\x89PNG\r\n\x1a\n" && header[12..16] == *b"IHDR").then(|| {
+        let word = |at: usize| {
+            u32::from_be_bytes([header[at], header[at + 1], header[at + 2], header[at + 3]])
+        };
+        [word(16), word(20)]
+    })
+}
+
 /// The manifest as the build will write it, and its JSON.
 struct Manifest {
     text: String,
@@ -1002,6 +1120,9 @@ struct Claims {
     /// What the families built owned before, by the inventory.
     formerly_entries: BTreeMap<String, String>,
     formerly_files: BTreeMap<String, String>,
+    /// The files claimed this build as placeholders, which a builder's
+    /// file takes over.
+    placeholders: BTreeSet<String>,
 }
 
 impl Claims {
@@ -1011,6 +1132,7 @@ impl Claims {
             files: BTreeMap::new(),
             formerly_entries: BTreeMap::new(),
             formerly_files: BTreeMap::new(),
+            placeholders: BTreeSet::new(),
         };
         for (name, owned) in inventory {
             let (entries, files) = if rebuilt.contains(name) {
@@ -1032,7 +1154,9 @@ impl Claims {
 
     /// Claims `made` for `family`, editing the manifest: a new entry
     /// inserted, a changed one edited, and those it owned and makes no
-    /// more, which nothing has claimed, removed.
+    /// more, which nothing has claimed, removed. Returns the placeholders
+    /// of families claimed before that its builder's files take over, each
+    /// with its family.
     ///
     /// # Errors
     ///
@@ -1045,7 +1169,7 @@ impl Claims {
         made: &Made,
         manifest: &mut Manifest,
         manifest_rel: &str,
-    ) -> anyhow::Result<()> {
+    ) -> anyhow::Result<Vec<(String, String)>> {
         let cannot = |key: &str| {
             anyhow!(
                 "{name}: cannot edit `{key}` in '{manifest_rel}' and keep its formatting; nothing written"
@@ -1073,17 +1197,27 @@ impl Claims {
             text = edit(&text, &path, old, Some(value)).ok_or_else(|| cannot(key))?;
             self.entries.insert(key.clone(), name.to_owned());
         }
+        let mut taken = Vec::new();
         for rel in made.files.keys() {
+            let placeholder = made.placeholders.contains(rel);
             if let Some(owner) = self.files.get(rel).filter(|owner| *owner != name) {
-                bail!(
-                    "{name}: '{rel}' is {owner}'s file too; one family makes a file, nothing written"
-                );
+                if placeholder || !self.placeholders.contains(rel) {
+                    bail!(
+                        "{name}: '{rel}' is {owner}'s file too; one family makes a file, nothing written"
+                    );
+                }
+                taken.push((owner.clone(), rel.clone()));
             }
             self.files.insert(rel.clone(), name.to_owned());
+            if placeholder {
+                self.placeholders.insert(rel.clone());
+            } else {
+                self.placeholders.remove(rel);
+            }
         }
         text = self.release(name, &manifest.json, text, &cannot)?;
         *manifest = Manifest::new(text, manifest_rel)?;
-        Ok(())
+        Ok(taken)
     }
 
     /// `text` without the entries `name` owned and no family claims.
@@ -1311,13 +1445,23 @@ pub(crate) fn build(
     for wave in &waves {
         run_wave(&game, &families, wave, &work, jobs)?;
         for &at in wave {
-            let output = collect(&game, &families[at], &work)?;
-            claims.claim(
+            let mut output = collect(&game, &families[at], &work)?;
+            add_placeholders(&families[at], &game, &mut output, &claims, &work.stage())?;
+            let taken = claims.claim(
                 &families[at].name,
                 &output,
                 &mut manifest,
                 &game.manifest_rel,
             )?;
+            // A builder's file in the place of an earlier family's
+            // placeholder: the placeholder goes.
+            for (owner, rel) in taken {
+                let earlier = made
+                    .get_mut(&index[&owner])
+                    .expect("a claimed family is made");
+                earlier.files.remove(&rel);
+                earlier.placeholders.remove(&rel);
+            }
             made.insert(at, output);
         }
         let finished: Vec<&Made> = wave.iter().map(|at| &made[at]).collect();
@@ -1416,8 +1560,11 @@ pub(crate) fn build(
             name.clone(),
             Owned {
                 entries: output.entries.keys().cloned().collect(),
-                files: output.files.keys().cloned().collect(),
-                placeholders: BTreeSet::new(),
+                files: (output.files.keys())
+                    .filter(|rel| !output.placeholders.contains(*rel))
+                    .cloned()
+                    .collect(),
+                placeholders: output.placeholders.clone(),
             },
         );
     }
@@ -1475,6 +1622,16 @@ pub(crate) fn build(
             drift.push(format!("'{INVENTORY}' would change"));
         }
         drift.extend(breaks.iter().map(|broken| format!("lock: {broken}")));
+        for (&at, output) in &made {
+            let name = &families[at].name;
+            if locks.contains_key(name) && !output.placeholders.is_empty() {
+                let shown: Vec<String> = output.placeholders.iter().cloned().collect();
+                drift.push(format!(
+                    "lock: {name} is locked and has placeholders: {}",
+                    some(&shown)
+                ));
+            }
+        }
         drift.extend(misses);
         let checked = format!(
             "{} families, {} files and {} entries",
@@ -1528,6 +1685,9 @@ pub(crate) fn build(
             })
             .count();
         let mut line = format!("{name}: {wrote} {written} of {} files", output.files.len());
+        if !output.placeholders.is_empty() {
+            let _ = write!(line, ", {} placeholders", output.placeholders.len());
+        }
         if adopted > 0 {
             let _ = write!(line, ", adopted {adopted}");
         }

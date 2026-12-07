@@ -21,6 +21,7 @@ mod level;
 mod new;
 mod notices;
 mod package;
+mod placeholder;
 mod png;
 mod render;
 mod run;
