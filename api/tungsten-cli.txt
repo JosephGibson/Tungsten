@@ -22,6 +22,11 @@ Commands:
               Print the JSON Schema of a file format, from this command
               line's engine: ui_screen, ui_theme, room, tileset, batch (a
               level batch) or script (a run script)
+  asset add <file>...
+              Copy drawn PNG and Aseprite files into the game, each named
+              by its ID: list each in the manifest, a PNG as a sprite or
+              with --frame a sheet, print the IDs it registers and check
+              the game
   level <verb>
               Make, edit, read, check and render the game's rooms: new,
               apply, query, map, describe, check, generate or render,
@@ -71,6 +76,22 @@ Options of render, one of --sheet, --scene, --at and --screen, and -o:
 
 Options of schema:
   -o <path>         Write the schema to <path> instead
+
+Options of asset add:
+  --id <id>         The entry's ID, for one file (default: the file's
+                    name, lowercased, other characters as `_`)
+  --into <folder>   The folder under the manifest's for the copies
+                    (default: sprites)
+  --frame <w>x<h>   Cut each PNG into frames of this size: a sheet
+  --count <n>       The sheet's frames, from its first (default: every
+                    whole frame)
+  --filter nearest|linear
+                    The entries' filter (default: nearest)
+  --anchor <x>,<y>  Each PNG's anchor, in a frame's pixels
+  --replace         Copy over each listed entry's file; the manifest
+                    stays as it is
+  --dry-run         Report what would be written; write nothing
+  --no-check        Leave out the check after the writes
 
 Verbs of level, a <room> a rooms ID or a room file:
   new <room>        Make a room file with a render layer and a collision

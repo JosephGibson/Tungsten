@@ -4,6 +4,9 @@
 use std::ffi::OsString;
 use std::path::PathBuf;
 
+use tungsten_core::assets::FilterMode;
+
+use crate::asset::AddArgs;
 use crate::check::Seeds;
 use crate::level::{ApplyEdit, DEFAULT_SIZE, LevelArgs, NewArgs};
 use crate::render::{self, RenderArgs};
@@ -112,6 +115,11 @@ Commands:
               Print the JSON Schema of a file format, from this command
               line's engine: ui_screen, ui_theme, room, tileset, batch (a
               level batch) or script (a run script)
+  asset add <file>...
+              Copy drawn PNG and Aseprite files into the game, each named
+              by its ID: list each in the manifest, a PNG as a sprite or
+              with --frame a sheet, print the IDs it registers and check
+              the game
   level <verb>
               Make, edit, read, check and render the game's rooms: new,
               apply, query, map, describe, check, generate or render,
@@ -162,6 +170,22 @@ Options of render, one of --sheet, --scene, --at and --screen, and -o:
 Options of schema:
   -o <path>         Write the schema to <path> instead
 
+Options of asset add:
+  --id <id>         The entry's ID, for one file (default: the file's
+                    name, lowercased, other characters as `_`)
+  --into <folder>   The folder under the manifest's for the copies
+                    (default: sprites)
+  --frame <w>x<h>   Cut each PNG into frames of this size: a sheet
+  --count <n>       The sheet's frames, from its first (default: every
+                    whole frame)
+  --filter nearest|linear
+                    The entries' filter (default: nearest)
+  --anchor <x>,<y>  Each PNG's anchor, in a frame's pixels
+  --replace         Copy over each listed entry's file; the manifest
+                    stays as it is
+  --dry-run         Report what would be written; write nothing
+  --no-check        Leave out the check after the writes
+
 ",
     level_verbs!(),
     "
@@ -208,6 +232,29 @@ Exit codes: 0 done, 1 an error or a finding, 2 a usage mistake."
 pub(crate) const LEVEL_VERBS: [&str; 8] = [
     "new", "apply", "query", "map", "describe", "check", "generate", "render",
 ];
+
+/// The `asset` verbs (redo 8.3).
+pub(crate) const ASSET_VERBS: [&str; 1] = ["add"];
+
+/// The commands that take a verb, each with its verbs: `OPTIONS` names a
+/// verb's options `<command> <verb>`, as the usage's headings do.
+const VERBED: [(&str, &[&str]); 2] = [("level", &LEVEL_VERBS), ("asset", &ASSET_VERBS)];
+
+/// The verbs `command` takes, when it takes any.
+fn verbs_of(command: &str) -> Option<&'static [&'static str]> {
+    VERBED
+        .iter()
+        .find(|(name, _)| *name == command)
+        .map(|(_, verbs)| *verbs)
+}
+
+/// Whether `name`, a command as `OPTIONS` names one, is a command that
+/// takes verbs or one of its verbs (`level`, `level check`, `asset add`).
+fn is_verbed(name: &str) -> bool {
+    name.split(' ')
+        .next()
+        .is_some_and(|command| verbs_of(command).is_some())
+}
 
 /// What `--help` is asked about.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -327,16 +374,31 @@ fn command_entry(command: &str) -> Option<&'static str> {
 }
 
 /// A top-level command's `Options of …` block in the usage, when it has
-/// one: the block whose heading names it as a word.
+/// one: the block whose heading names it as a word. A command that takes
+/// verbs names one with the word after it (`level check`, `asset add`),
+/// so that word names no top-level command there.
 fn options_of(command: &str) -> Option<&'static str> {
     USAGE
         .lines()
         .filter(|line| line.starts_with("Options of "))
         .find(|line| {
-            line.split(|c: char| !c.is_ascii_alphanumeric())
+            let words: Vec<&str> = line
+                .split(|c: char| !c.is_ascii_alphanumeric())
                 .skip(2)
-                .take_while(|word| *word != "level")
-                .any(|word| word == command)
+                .filter(|word| !word.is_empty())
+                .collect();
+            let mut at = 0;
+            while let Some(word) = words.get(at) {
+                if *word == command {
+                    return true;
+                }
+                let verb = words.get(at + 1);
+                let names_a_verb = verbs_of(word)
+                    .zip(verb)
+                    .is_some_and(|(verbs, verb)| verbs.contains(verb));
+                at += if names_a_verb { 2 } else { 1 };
+            }
+            false
         })
         .map(|heading| section(USAGE, heading))
 }
@@ -384,6 +446,8 @@ pub(crate) enum Command {
     Schema(SchemaArgs),
     /// Edit, read, check or render the game's rooms (redo 7.12).
     Level(LevelArgs),
+    /// Copy drawn images into the game and list them (redo 8.3).
+    AssetAdd(AddArgs),
 }
 
 /// `schema`'s format and option.
@@ -508,6 +572,20 @@ const OPTIONS: &[(&str, &[OptionSpec])] = &[
             ("--release", None),
         ],
     ),
+    (
+        "asset add",
+        &[
+            ("--id", Some("<id>")),
+            ("--into", Some("<folder>")),
+            ("--frame", Some("<w>x<h>")),
+            ("--count", Some("<n>")),
+            ("--filter", Some("<filter>")),
+            ("--anchor", Some("<x>,<y>")),
+            ("--replace", None),
+            ("--dry-run", None),
+            ("--no-check", None),
+        ],
+    ),
 ];
 
 /// The options a command may give more than once.
@@ -547,6 +625,9 @@ pub(crate) fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command,
     let name = command.to_string_lossy().into_owned();
     if name == "level" {
         return level(rest);
+    }
+    if name == "asset" {
+        return asset(rest);
     }
     let (positional, options) = match name.as_str() {
         "new" | "check" | "package" | "run" | "describe" | "render" | "schema" => {
@@ -862,6 +943,102 @@ fn level(rest: Vec<OsString>) -> Result<Command, UsageError> {
     Ok(Command::Level(args))
 }
 
+/// `asset <verb>`'s arguments (redo 8.3): `add`, its files and options,
+/// each value read here; what the options mean together, and the files,
+/// `asset add` checks against the game.
+fn asset(rest: Vec<OsString>) -> Result<Command, UsageError> {
+    const VERBS: &str = "add";
+    let mut rest = rest.into_iter();
+    let Some(verb) = rest.next() else {
+        return Err(UsageError(format!("`asset` needs a verb: {VERBS}")));
+    };
+    if is_option(&verb) {
+        return Err(misplaced(&verb, Some("asset")));
+    }
+    let verb = verb.to_string_lossy().into_owned();
+    if !ASSET_VERBS.contains(&verb.as_str()) {
+        return Err(UsageError(format!("unknown asset verb `{verb}`: {VERBS}")));
+    }
+    let (files, options) = split("asset add", rest.collect())?;
+    if files.is_empty() {
+        return Err(UsageError(
+            "`asset add` needs a <file>: a .png, .aseprite or .ase".to_owned(),
+        ));
+    }
+    let flag = |option: &str| options.iter().any(|(o, _)| *o == option);
+    let given = |option: &str| {
+        options
+            .iter()
+            .find(|(o, _)| *o == option)
+            .and_then(|(_, v)| v.clone())
+    };
+    let text = |option: &str| given(option).map(|v| v.to_string_lossy().into_owned());
+    let frame = match text("--frame") {
+        None => None,
+        Some(frame) => Some(
+            pair(&frame)
+                .filter(|[w, h]| *w >= 1 && *h >= 1)
+                .ok_or_else(|| {
+                    UsageError(format!(
+                        "`--frame {frame}`: expected <w>x<h>, a frame's size in pixels, as 32x32"
+                    ))
+                })?,
+        ),
+    };
+    let count = match text("--count") {
+        None => None,
+        Some(count) => Some(
+            count
+                .trim()
+                .parse::<u32>()
+                .ok()
+                .filter(|n| *n > 0)
+                .ok_or_else(|| {
+                    UsageError(format!(
+                        "`--count {count}`: expected a whole number above 0"
+                    ))
+                })?,
+        ),
+    };
+    let filter = match text("--filter").as_deref() {
+        None => None,
+        Some("nearest") => Some(FilterMode::Nearest),
+        Some("linear") => Some(FilterMode::Linear),
+        Some(other) => {
+            return Err(UsageError(format!(
+                "`--filter {other}`: expected nearest or linear"
+            )));
+        }
+    };
+    let anchor = match text("--anchor") {
+        None => None,
+        Some(anchor) => Some(point(&anchor).ok_or_else(|| {
+            UsageError(format!(
+                "`--anchor {anchor}`: expected <x>,<y>, two numbers in pixels, as 16,30"
+            ))
+        })?),
+    };
+    Ok(Command::AssetAdd(AddArgs {
+        files: files.into_iter().map(PathBuf::from).collect(),
+        id: text("--id"),
+        into: given("--into").map(PathBuf::from),
+        frame,
+        count,
+        filter,
+        anchor,
+        replace: flag("--replace"),
+        dry_run: flag("--dry-run"),
+        no_check: flag("--no-check"),
+    }))
+}
+
+/// `<x>,<y>` as two finite numbers.
+fn point(text: &str) -> Option<[f32; 2]> {
+    let (x, y) = text.split_once(',')?;
+    let [x, y]: [f32; 2] = [x.trim().parse().ok()?, y.trim().parse().ok()?];
+    (x.is_finite() && y.is_finite()).then_some([x, y])
+}
+
 /// `--seeds <count>`, seeds 0 to `count` - 1, or `--seed <seed>` alone;
 /// `None` for neither.
 fn seeds(text: &dyn Fn(&str) -> Option<String>) -> Result<Option<Seeds>, UsageError> {
@@ -953,15 +1130,16 @@ fn misplaced(option: &OsString, command: Option<&str>) -> UsageError {
         .filter(|(_, options)| options.iter().any(|(name, _)| *name == option))
         .map(|(name, _)| *name)
         .collect();
-    // A command's error names the commands it is likely meant for: a `level`
-    // verb's every owner, another command's top-level owners, else all.
-    let level = command.is_some_and(|command| command.starts_with("level"));
+    // A command's error names the commands it is likely meant for: a verb's
+    // every owner (`level check`, `asset add`), another command's top-level
+    // owners, else all.
+    let verb = command.is_some_and(is_verbed);
     let top: Vec<&str> = all
         .iter()
         .copied()
-        .filter(|name| !name.starts_with("level"))
+        .filter(|name| !is_verbed(name))
         .collect();
-    let owners: Vec<String> = if level || top.is_empty() { &all } else { &top }
+    let owners: Vec<String> = if verb || top.is_empty() { &all } else { &top }
         .iter()
         .map(|name| format!("`{name}`"))
         .collect();

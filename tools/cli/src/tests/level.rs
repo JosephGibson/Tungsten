@@ -920,12 +920,12 @@ fn a_write_that_fails_puts_back_the_files_before_it() {
     for (name, command, writes) in commands {
         for failing in 0..writes {
             let mut calls = 0;
-            let mut write = |path: &Path, text: Option<&str>| {
+            let mut write = |path: &Path, bytes: Option<&[u8]>| {
                 calls += 1;
                 if calls - 1 == failing {
                     anyhow::bail!("the disk is full");
                 }
-                write_file(path, text)
+                write_file(path, bytes)
             };
             let err = command(&game, &mut write).unwrap_err();
             let message = format!("{err:#}");
@@ -940,7 +940,7 @@ fn a_write_that_fails_puts_back_the_files_before_it() {
     }
     // With no write failing, each lands.
     for (name, command, _) in commands {
-        let mut write = |path: &Path, text: Option<&str>| write_file(path, text);
+        let mut write = |path: &Path, bytes: Option<&[u8]>| write_file(path, bytes);
         command(&game, &mut write).unwrap_or_else(|err| panic!("{name}: {err:#}"));
         if name != "apply" {
             continue;
@@ -1094,7 +1094,8 @@ fn new_writes_a_room_its_tileset_and_the_manifests_entries() {
 
 #[test]
 fn new_keeps_the_manifests_formatting() {
-    let add = |text: &str| new::insert_entry(text, "rooms", "yard", "rooms/yard.json").unwrap();
+    let body = r#"{ "path": "rooms/yard.json" }"#;
+    let add = |text: &str| new::insert_entry(text, "rooms", "yard", body).unwrap();
     let entry = r#""yard": { "path": "rooms/yard.json" }"#;
     // A `rooms` object with entries: after its last, at its indent.
     assert_eq!(
@@ -1147,7 +1148,7 @@ fn new_keeps_the_manifests_formatting() {
         "{ \"rooms\": {",
     ] {
         assert_eq!(
-            new::insert_entry(text, "rooms", "yard", "rooms/yard.json"),
+            new::insert_entry(text, "rooms", "yard", body),
             None,
             "{text}"
         );
@@ -1201,12 +1202,12 @@ fn new_refuses_a_taken_id_and_an_existing_file() {
     );
     // A failed write leaves no file behind.
     let mut calls = 0;
-    let mut failing = |path: &Path, text: Option<&str>| {
+    let mut failing = |path: &Path, bytes: Option<&[u8]>| {
         calls += 1;
         if calls == 2 {
             anyhow::bail!("the disk is full");
         }
-        write_file(path, text)
+        write_file(path, bytes)
     };
     let err = new::new(&game, &new_args("loft"), &mut failing).unwrap_err();
     assert!(
@@ -1518,4 +1519,15 @@ fn level_floors_a_storeyed_room_names_its_floors_in_each_header() {
         "{listed}"
     );
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_path_outside_the_game_folder_is_named_whole() {
+    let dir = std::env::temp_dir().join("tungsten_level_relative_game");
+    let inside = dir.join("assets").join("manifest.json");
+    assert_eq!(game_relative(&dir, &inside), "assets/manifest.json");
+    let outside = std::env::temp_dir()
+        .join("tungsten_level_relative_art")
+        .join("hero.png");
+    assert_eq!(game_relative(&dir, &outside), outside.display().to_string());
 }

@@ -1695,6 +1695,8 @@ impl core::marker::UnsafeUnpin for tungsten_core::assets::manifest::UiThemeEntry
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::assets::manifest::UiThemeEntry
 impl core::panic::unwind_safe::UnwindSafe for tungsten_core::assets::manifest::UiThemeEntry
 pub fn tungsten_core::assets::manifest::is_aseprite_path(&std::path::Path) -> bool
+pub fn tungsten_core::assets::manifest::normalise_name(&str) -> core::option::Option<alloc::string::String>
+pub fn tungsten_core::assets::manifest::png_size(&std::path::Path) -> core::result::Result<(u32, u32), alloc::string::String>
 pub type tungsten_core::assets::manifest::ParticleMeshEntry = tungsten_core::assets::particle::ParticleMesh
 pub mod tungsten_core::assets::material
 pub struct tungsten_core::assets::material::MaterialAssetId(pub u32)

@@ -828,8 +828,15 @@ fn sheet_frames(path: &Path, frame: [u32; 2], count: Option<u32>) -> Result<Vec<
         .collect())
 }
 
-/// A PNG's `(width, height)` from its header, without decoding it.
-fn png_size(path: &Path) -> Result<(u32, u32), String> {
+/// A PNG's `(width, height)` from its header, without decoding it: what a
+/// sheet's cells are cut by, and what `tungsten asset add` checks a PNG by
+/// (redo 8.3).
+///
+/// # Errors
+///
+/// The file cannot be read, or it does not open with a PNG's signature and
+/// header chunk; the message names the path.
+pub fn png_size(path: &Path) -> Result<(u32, u32), String> {
     use std::io::Read;
     let mut head = [0u8; 24];
     std::fs::File::open(path)
@@ -1146,11 +1153,24 @@ const MAX_CLIP_FRAMES: u64 = 4096;
 /// A file's clips expand to at most this many frames in all (redo 8.3).
 const MAX_FILE_CLIP_FRAMES: u64 = 65_536;
 
-/// An Aseprite tag's or slice's name as part of an ID (redo 8.3): ASCII
-/// letters lowercased, each run of characters outside `a-z0-9` one `_`,
-/// trimmed at the ends; `None` when that leaves nothing or starts with a
-/// digit, so a clip's ID never reads as a frame's.
-pub(super) fn normalise_name(name: &str) -> Option<String> {
+/// A name made fit to be part of an ID (redo 8.3): ASCII letters
+/// lowercased, each run of characters outside `a-z0-9` one `_`, trimmed at
+/// the ends. `None` when that leaves nothing or starts with a digit, so a
+/// clip's ID never reads as a frame's `<id>_<n>`. An `aseprite` entry names
+/// its clips and its frames' points and boxes by its tags' and slices'
+/// names this way, and `tungsten asset add` names an added file's entry by
+/// the file's stem.
+///
+/// ```
+/// use tungsten_core::assets::manifest::normalise_name;
+///
+/// assert_eq!(normalise_name("Walk Left").as_deref(), Some("walk_left"));
+/// assert_eq!(normalise_name("--Hero  02--").as_deref(), Some("hero_02"));
+/// assert_eq!(normalise_name("2 fast"), None);
+/// assert_eq!(normalise_name("!!"), None);
+/// ```
+#[must_use]
+pub fn normalise_name(name: &str) -> Option<String> {
     let mut out = String::with_capacity(name.len());
     let mut gap = false;
     for c in name.chars().map(|c| c.to_ascii_lowercase()) {

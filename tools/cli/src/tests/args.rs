@@ -890,3 +890,208 @@ fn level_render_keeps_its_script() {
     assert_eq!(args.save_script, Some(PathBuf::from("cave-script.json")));
     assert!(USAGE.contains("--save-script and"));
 }
+
+#[test]
+fn asset_add_reads_its_files_and_options() {
+    let asset = |args: &[&str]| {
+        let mut all = vec!["asset"];
+        all.extend_from_slice(args);
+        parse_str(&all)
+    };
+    let added = |files: &[&str]| AddArgs {
+        files: files.iter().map(PathBuf::from).collect(),
+        id: None,
+        into: None,
+        frame: None,
+        count: None,
+        filter: None,
+        anchor: None,
+        replace: false,
+        dry_run: false,
+        no_check: false,
+    };
+    assert_eq!(
+        asset(&["add", "art/hero.png"]),
+        Ok(Command::AssetAdd(added(&["art/hero.png"])))
+    );
+    assert_eq!(
+        asset(&[
+            "add",
+            "walk.png",
+            "--frame",
+            "16x24",
+            "--count",
+            "6",
+            "--filter",
+            "linear",
+            "--anchor",
+            "8,23.5",
+            "--id",
+            "walk_east",
+            "--into",
+            "sprites/hero",
+            "--dry-run",
+            "--no-check",
+        ]),
+        Ok(Command::AssetAdd(AddArgs {
+            id: Some("walk_east".to_owned()),
+            into: Some(PathBuf::from("sprites/hero")),
+            frame: Some([16, 24]),
+            count: Some(6),
+            filter: Some(FilterMode::Linear),
+            anchor: Some([8.0, 23.5]),
+            dry_run: true,
+            no_check: true,
+            ..added(&["walk.png"])
+        }))
+    );
+    // Files and options in any order; an anchor may be negative.
+    assert_eq!(
+        asset(&["add", "--replace", "a.png", "--anchor", "-4,2", "b.ase"]),
+        Ok(Command::AssetAdd(AddArgs {
+            anchor: Some([-4.0, 2.0]),
+            replace: true,
+            ..added(&["a.png", "b.ase"])
+        }))
+    );
+    assert_eq!(
+        asset(&["add", "a.png", "--filter", "nearest"]),
+        Ok(Command::AssetAdd(AddArgs {
+            filter: Some(FilterMode::Nearest),
+            ..added(&["a.png"])
+        }))
+    );
+    for (args, error) in [
+        (
+            &["add", "a.png", "--frame", "16"][..],
+            "`--frame 16`: expected <w>x<h>, a frame's size in pixels, as 32x32",
+        ),
+        (
+            &["add", "a.png", "--frame", "0x16"],
+            "`--frame 0x16`: expected <w>x<h>, a frame's size in pixels, as 32x32",
+        ),
+        (
+            &["add", "a.png", "--count", "0"],
+            "`--count 0`: expected a whole number above 0",
+        ),
+        (
+            &["add", "a.png", "--count", "all"],
+            "`--count all`: expected a whole number above 0",
+        ),
+        (
+            &["add", "a.png", "--filter", "bilinear"],
+            "`--filter bilinear`: expected nearest or linear",
+        ),
+        (
+            &["add", "a.png", "--anchor", "16"],
+            "`--anchor 16`: expected <x>,<y>, two numbers in pixels, as 16,30",
+        ),
+        (
+            &["add", "a.png", "--anchor", "inf,0"],
+            "`--anchor inf,0`: expected <x>,<y>, two numbers in pixels, as 16,30",
+        ),
+        (&["add", "a.png", "--id"], "`--id` needs a <id>"),
+        (
+            &["add", "a.png", "--into", "--dry-run"],
+            "`--into` needs a <folder>",
+        ),
+        (
+            &["add", "a.png", "--replace", "--replace"],
+            "`--replace` is given twice",
+        ),
+        (
+            &["add"],
+            "`asset add` needs a <file>: a .png, .aseprite or .ase",
+        ),
+        (
+            &["add", "--no-check"],
+            "`asset add` needs a <file>: a .png, .aseprite or .ase",
+        ),
+        (&[], "`asset` needs a verb: add"),
+        (&["import", "a.png"], "unknown asset verb `import`: add"),
+        // A misplaced option names every command that owns it.
+        (
+            &["add", "a.png", "--json"],
+            "`--json` is an option of `describe`, `level query` and `level describe`, not of `asset add`",
+        ),
+        (
+            &["add", "a.png", "--size", "16x16"],
+            "`--size` is an option of `render`, `level new` and `level render`, not of `asset add`",
+        ),
+        (
+            &["--frame", "16x16", "add", "a.png"],
+            "`--frame` is an option of `render`, `level render` and `asset add`, not of `asset`",
+        ),
+        (&["add", "a.png", "--bogus"], "unknown option `--bogus`"),
+    ] {
+        assert_eq!(asset(args), Err(UsageError(error.to_owned())), "{args:?}");
+    }
+    // `asset add`'s options are its own: elsewhere they name it.
+    assert_eq!(
+        parse_str(&["check", "--no-check"]),
+        Err(UsageError(
+            "`--no-check` is an option of `asset add`, not of `check`".to_owned()
+        ))
+    );
+    assert_eq!(
+        parse_str(&["level", "generate", "cave", "--anchor", "1,1"]),
+        Err(UsageError(
+            "`--anchor` is an option of `asset add`, not of `level generate`".to_owned()
+        ))
+    );
+    assert_eq!(
+        parse_str(&["--replace", "asset", "add", "a.png"]),
+        Err(UsageError(
+            "`--replace` goes after its command: `asset add`".to_owned()
+        ))
+    );
+    // `--help` anywhere prints the whole usage, which lists `asset add`.
+    assert_eq!(
+        parse_str(&["asset", "add", "a.png", "--help"]),
+        Ok(Command::Help(HelpTopic::Top))
+    );
+}
+
+#[test]
+fn asset_adds_usage_lists_its_options() {
+    for word in [
+        "asset add <file>...",
+        "Options of asset add:",
+        "--id <id>",
+        "--into <folder>",
+        "--frame <w>x<h>",
+        "--count <n>",
+        "--filter nearest|linear",
+        "--anchor <x>,<y>",
+        "--replace",
+        "--dry-run",
+        "--no-check",
+    ] {
+        assert!(USAGE.contains(word), "{word}");
+    }
+    // Each option the parser takes is in the usage.
+    let (_, options) = OPTIONS
+        .iter()
+        .find(|(name, _)| *name == "asset add")
+        .unwrap();
+    let block = options_of("asset").unwrap();
+    for (option, _) in *options {
+        assert!(block.contains(&format!("\n  {option} ")), "{option}");
+    }
+    // A mistake prints `asset add`'s entry and its options alone.
+    for args in [&["asset", "add"][..], &["asset"], &["asset", "bogus"]] {
+        let args: Vec<OsString> = args.iter().map(OsString::from).collect();
+        let usage = usage_for(&args);
+        assert!(usage.starts_with("  asset add <file>...\n"), "{usage}");
+        assert!(
+            usage.contains("Options of asset add:\n  --id <id>"),
+            "{usage}"
+        );
+        assert!(!usage.contains("Verbs of level") && !usage.contains("--script"));
+        assert!(usage.ends_with("`tungsten --help` prints every command."));
+    }
+    // `options_of` reads a verb as its command's: `add` and `check` name
+    // no block of their own through `asset add` or `level check`.
+    assert!(options_of("add").is_none());
+    assert!(options_of("check").unwrap().starts_with("Options of check"));
+}

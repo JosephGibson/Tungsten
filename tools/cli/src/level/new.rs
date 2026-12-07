@@ -176,7 +176,8 @@ pub(crate) fn new(game: &Game, args: &NewArgs, write: &mut Writer<'_>) -> anyhow
     let mut expected: Value =
         serde_json::from_str(&old).with_context(|| format!("'{manifest_file}' is not JSON"))?;
     for (section, entry, path) in &entries {
-        text = insert_entry(&text, section, entry, path).with_context(by_hand)?;
+        let body = format!("{{ \"path\": {} }}", Value::from(path.as_str()));
+        text = insert_entry(&text, section, entry, &body).with_context(by_hand)?;
         if !expected[*section].is_object() {
             expected[*section] = json!({});
         }
@@ -221,21 +222,21 @@ pub(crate) fn new(game: &Game, args: &NewArgs, write: &mut Writer<'_>) -> anyhow
     let mut set = vec![Write {
         what: "the room's file",
         path: room_path,
-        text: Some(room.to_canonical()),
+        bytes: Some(room.to_canonical().into_bytes()),
     }];
     if new_tileset {
         set.push(Write {
             what: "the tileset's file",
             path: tileset_path,
-            text: Some(tileset_text),
+            bytes: Some(tileset_text.into_bytes()),
         });
     }
     set.push(Write {
         what: "the manifest",
         path: game.manifest_file.clone(),
-        text: Some(text),
+        bytes: Some(text.into_bytes()),
     });
-    write_set(game, &set, write)?;
+    write_set(&game.dir, &set, write)?;
     if new_tileset && args.tiles.is_empty() {
         lines.push(format!(
             "next: add tiles to {tileset_file}, each `{{ \"sprite\": \"<a sprites ID>\" }}`; a room paints with them"
@@ -276,13 +277,16 @@ fn some_of<'a>(what: &str, names: impl Iterator<Item = &'a String>) -> String {
     format!("; {what}: {}{more}", names[..shown].join(", "))
 }
 
-/// `text`, a manifest, with `"<id>": { "path": "<path>" }` added to its
-/// top-level `section` object, which is added last when the manifest has
-/// none. Only the bytes of the new entry are inserted: every other byte of
+/// `text`, a manifest, with `"<id>": <body>` added to its top-level
+/// `section` object, which is added last when the manifest has none.
+/// `body` is the entry's JSON as it is written, already escaped, on one
+/// line (`{ "path": "rooms/yard.json" }`); `id` and `section` are escaped
+/// here. Only the bytes of the new entry are inserted: every other byte of
 /// `text` stays, so a hand-formatted manifest keeps its formatting. `None`
 /// when `text` is no JSON object or `section` is no object.
-pub(crate) fn insert_entry(text: &str, section: &str, id: &str, path: &str) -> Option<String> {
-    let entry = format!("\"{id}\": {{ \"path\": \"{path}\" }}");
+pub(crate) fn insert_entry(text: &str, section: &str, id: &str, body: &str) -> Option<String> {
+    let entry = format!("{}: {body}", Value::from(id));
+    let section_key = Value::from(section);
     let root = Object::read(text, skip_space(text, 0))?;
     // Only space may follow the root.
     if skip_space(text, root.close + 1) != text.len() {
@@ -317,8 +321,8 @@ pub(crate) fn insert_entry(text: &str, section: &str, id: &str, path: &str) -> O
         });
     }
     let member = match &step {
-        Some(step) => format!("\"{section}\": {{\n{step}{step}{entry}\n{step}}}"),
-        None => format!("\"{section}\": {{ {entry} }}"),
+        Some(step) => format!("{section_key}: {{\n{step}{step}{entry}\n{step}}}"),
+        None => format!("{section_key}: {{ {entry} }}"),
     };
     Some(match (root.members.last(), &step) {
         (Some(last), Some(step)) => insert(text, last.end, &format!(",\n{step}{member}")),

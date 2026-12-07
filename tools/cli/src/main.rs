@@ -4,9 +4,12 @@
 //! release archives, `run` runs it from a script, `render` renders it to PNG
 //! and `describe` prints its components, script hooks and asset IDs (redo
 //! 7.2); `schema` prints a file format's JSON Schema (redo 7.20); `level`
-//! edits, reads, checks and renders its rooms (redo 7.12).
+//! edits, reads, checks and renders its rooms (redo 7.12); `asset add`
+//! copies drawn PNG and Aseprite files in, lists them and checks the game
+//! (redo 8.3).
 
 mod args;
+mod asset;
 mod cargo;
 mod check;
 mod describe;
@@ -97,6 +100,10 @@ fn main() -> ExitCode {
         Command::Level(args) => finish(
             "level",
             current_dir().and_then(|dir| level::run(&dir, &args)),
+        ),
+        Command::AssetAdd(args) => finish(
+            "asset add",
+            current_dir().and_then(|dir| asset::run(&dir, &args)),
         ),
     }
 }

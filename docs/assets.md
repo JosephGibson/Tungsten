@@ -36,6 +36,7 @@ Every asset file is listed in a `manifest.json` and named in game code by its re
 - `font_fallback` chains concatenate in root order, each family keeping its first position. A family's faces and a chain's families may come from another root: references are checked on the merged graph (`D-089`).
 - Font ID `engine_mono` is reserved for the engine font, `tungsten::ENGINE_FONT_ID`, which the HUD, the systems overlay and the inspector draw with (`D-123`), and `engine_mono_semibold` for its SemiBold face, the family's weight 600 for the debug views' titles and headers (`D-168`). A manifest `fonts` entry under `engine_mono` replaces the Regular face for engine text; beside another face of the same family, weight and style with other bytes, the earlier face draws and a warning names both. Manifests are not checked against the reservation.
 - Game code uses registry IDs; explicit scene loading follows `D-046`.
+- `tungsten asset add <file>...` adds a PNG or an Aseprite file to a game: it copies the file into the manifest's folder, named by its ID, writes its `sprites`, `sheets` or `aseprite` entry with every other manifest byte kept, and runs `tungsten check` ([getting started](getting-started.md#add-art)).
 - Example 01's `assets/` is generator output, its accepted families locked by hash (`D-223`) and its actors' bodies data beside their sprites; [its authoring guide](../examples/01_platformer/tools/README.md) covers the families, the locks and the bodies.
 
 ## Derived maps
