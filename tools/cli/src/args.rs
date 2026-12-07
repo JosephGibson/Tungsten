@@ -11,6 +11,7 @@ use crate::check::Seeds;
 use crate::generate::BuildArgs;
 use crate::level::{ApplyEdit, DEFAULT_SIZE, LevelArgs, NewArgs};
 use crate::render::{self, RenderArgs};
+use crate::review::ReviewArgs;
 
 /// The `level` verbs with their options, as `tungsten --help` and
 /// `tungsten level --help` both print them.
@@ -131,6 +132,11 @@ Commands:
               Lock each family named once the game holds the files a
               fresh build of it makes: record their SHA-256 in
               tools/locks.json, which every build holds (D-223)
+  asset review <family>...
+              Write a page to review each family named on: its sprites,
+              sheet and Aseprite frames at 1x and zoomed with their marks,
+              its maps, clips and sounds, and what changed since the last
+              round, in target/tungsten/review/<family>+<family>/
   asset unlock <family>...
               The owner's: drop each family's lock, a copy of its locked
               files kept in target/tungsten/locked/<family>/
@@ -209,6 +215,18 @@ Options of asset build:
   --dry-run         Report what would be written; write nothing
   --no-check        Leave out the check after the writes
 
+Options of asset review:
+  -o <folder>       Write the review in <folder> instead
+  --notes <file>    Record a JSON array of { \"id\", \"note\", \"answer\" }
+                    under the round before this one, which they were taken
+                    on, and show them in its table
+  --no-round        Rewrite the newest round instead of adding one
+  --no-scenes       Leave out the families' scenes
+  --serve           Serve the review on 127.0.0.1 once it is written, at
+                    port 8765 or the next free of the ten after it, until
+                    Ctrl-C
+  --port <n>        With --serve, the first port to try
+
 ",
     level_verbs!(),
     "
@@ -257,7 +275,7 @@ pub(crate) const LEVEL_VERBS: [&str; 8] = [
 ];
 
 /// The `asset` verbs (redo 8.3, 8.16).
-pub(crate) const ASSET_VERBS: [&str; 4] = ["add", "build", "lock", "unlock"];
+pub(crate) const ASSET_VERBS: [&str; 5] = ["add", "build", "lock", "review", "unlock"];
 
 /// The commands that take a verb, each with its verbs: `OPTIONS` names a
 /// verb's options `<command> <verb>`, as the usage's headings do.
@@ -514,6 +532,8 @@ pub(crate) enum Command {
     AssetLock(Vec<String>),
     /// Unlock asset families, the owner's (redo 8.16, `D-223`).
     AssetUnlock(Vec<String>),
+    /// Write a review of asset families (redo 8.16).
+    AssetReview(ReviewArgs),
 }
 
 /// `schema`'s format and option.
@@ -660,6 +680,17 @@ const OPTIONS: &[(&str, &[OptionSpec])] = &[
             ("--jobs", Some("<n>")),
             ("--dry-run", None),
             ("--no-check", None),
+        ],
+    ),
+    (
+        "asset review",
+        &[
+            ("-o", Some("<folder>")),
+            ("--notes", Some("<file>")),
+            ("--no-round", None),
+            ("--no-scenes", None),
+            ("--serve", None),
+            ("--port", Some("<n>")),
         ],
     ),
 ];
@@ -1019,10 +1050,10 @@ fn level(rest: Vec<OsString>) -> Result<Command, UsageError> {
     Ok(Command::Level(args))
 }
 
-/// `asset <verb>`'s arguments: `add` (redo 8.3), `build`, `lock` or
-/// `unlock` (redo 8.16).
+/// `asset <verb>`'s arguments: `add` (redo 8.3), `build`, `lock`,
+/// `review` or `unlock` (redo 8.16).
 fn asset(rest: Vec<OsString>) -> Result<Command, UsageError> {
-    const VERBS: &str = "add, build, lock or unlock";
+    const VERBS: &str = "add, build, lock, review or unlock";
     let mut rest = rest.into_iter();
     let Some(verb) = rest.next() else {
         return Err(UsageError(format!("`asset` needs a verb: {VERBS}")));
@@ -1037,6 +1068,7 @@ fn asset(rest: Vec<OsString>) -> Result<Command, UsageError> {
     match verb.as_str() {
         "build" => asset_build(rest.collect()),
         "lock" => Ok(Command::AssetLock(family_names("lock", rest.collect())?)),
+        "review" => asset_review(rest.collect()),
         "unlock" => Ok(Command::AssetUnlock(family_names(
             "unlock",
             rest.collect(),
@@ -1119,6 +1151,52 @@ fn asset_build(rest: Vec<OsString>) -> Result<Command, UsageError> {
         jobs,
         dry_run: flag("--dry-run"),
         no_check: flag("--no-check"),
+    }))
+}
+
+/// `asset review`'s families and options: at least one family, and
+/// `--port` only with `--serve`.
+fn asset_review(rest: Vec<OsString>) -> Result<Command, UsageError> {
+    let (families, options) = split("asset review", rest)?;
+    let names = valid_families(families)?;
+    if names.is_empty() {
+        return Err(UsageError("`asset review` needs a <family>".to_owned()));
+    }
+    let flag = |option: &str| options.iter().any(|(o, _)| *o == option);
+    let value = |option: &str| {
+        options
+            .iter()
+            .find(|(o, _)| *o == option)
+            .and_then(|(_, v)| v.clone())
+    };
+    let port = match value("--port") {
+        None => None,
+        Some(port) => {
+            let port = port.to_string_lossy();
+            Some(
+                port.trim()
+                    .parse::<u16>()
+                    .ok()
+                    .filter(|n| *n > 0)
+                    .ok_or_else(|| {
+                        UsageError(format!("`--port {port}`: expected a port from 1 to 65535"))
+                    })?,
+            )
+        }
+    };
+    if port.is_some() && !flag("--serve") {
+        return Err(UsageError(
+            "`--port` is the first port --serve tries: give it with --serve".to_owned(),
+        ));
+    }
+    Ok(Command::AssetReview(ReviewArgs {
+        families: names,
+        out: value("-o").map(PathBuf::from),
+        notes: value("--notes").map(PathBuf::from),
+        no_round: flag("--no-round"),
+        no_scenes: flag("--no-scenes"),
+        serve: flag("--serve"),
+        port,
     }))
 }
 

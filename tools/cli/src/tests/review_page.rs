@@ -1,0 +1,97 @@
+use super::*;
+
+#[test]
+fn review_page_escapes_text_and_attributes() {
+    assert_eq!(
+        escape(r#"<a href="x">Tom & Jerry's</a>"#),
+        "&lt;a href=&quot;x&quot;&gt;Tom &amp; Jerry&#39;s&lt;/a&gt;"
+    );
+}
+
+#[test]
+fn review_page_percent_encodes_each_path_it_links() {
+    assert_eq!(
+        url("round-1/files/a b#c?d%e&f\"g'h+i\u{e9}~_@8x.png"),
+        "round-1/files/a%20b%23c%3Fd%25e%26f%22g%27h%2Bi%C3%A9~_@8x.png"
+    );
+    let image = Img {
+        src: "round-1/images/odd #1.png".to_owned(),
+        size: [4, 4],
+    };
+    assert_eq!(
+        figure(&image, "1x"),
+        "<figure><img src=\"round-1/images/odd%20%231.png\" data-w=\"4\" data-h=\"4\" alt=\"1x\"><figcaption>1x</figcaption></figure>"
+    );
+    let mut out = String::new();
+    change(
+        &mut out,
+        &Change {
+            file: "data/a&b.txt".to_owned(),
+            shown: Shown::Other {
+                before: None,
+                after: Some("round-2/files/data/a&b.txt".to_owned()),
+            },
+        },
+    );
+    assert!(out.contains(
+        "<p>after: <a href=\"round-2/files/data/a%26b.txt\">round-2/files/data/a&amp;b.txt</a></p>"
+    ));
+}
+
+#[test]
+fn review_page_draws_a_waveform_a_line_a_column() {
+    let svg = waveform(&[[-1.0, 1.0], [0.0, 0.0], [-0.5, 0.25]]);
+    assert_eq!(
+        svg,
+        "<svg class=\"wave\" viewBox=\"0 0 3 100\" preserveAspectRatio=\"none\"><path d=\"M0.5 0.0V100.0M1.5 50.0V51.0M2.5 37.5V75.0\"/></svg>"
+    );
+}
+
+#[test]
+fn review_page_writes_decibels_and_the_notes_table() {
+    assert_eq!(decibels(-6.0206), "-6.0 dBFS");
+    assert_eq!(decibels(f64::NEG_INFINITY), "-\u{221e} dBFS");
+    let table = notes_table(&[
+        Note {
+            id: Some("sprites.crate".to_owned()),
+            text: "Too <b>flat</b>.".to_owned(),
+            answer: None,
+        },
+        Note {
+            id: None,
+            text: "Reads fast.".to_owned(),
+            answer: Some("Slowed.".to_owned()),
+        },
+    ]);
+    assert_eq!(
+        table,
+        "<h3>Notes</h3><table class=\"notes\"><tr><th>ID</th><th>Note</th><th>Answer</th></tr><tr><td>sprites.crate</td><td>Too &lt;b&gt;flat&lt;/b&gt;.</td><td></td></tr><tr><td></td><td>Reads fast.</td><td>Slowed.</td></tr></table>"
+    );
+}
+
+#[test]
+fn review_page_shows_rounds_newest_first_with_their_notes() {
+    let note = Note {
+        id: None,
+        text: "Darker.".to_owned(),
+        answer: None,
+    };
+    let page = page(
+        "Review: crate",
+        &[
+            (1, "<h2>Round 1</h2>".to_owned(), vec![note]),
+            (2, "<h2>Round 2</h2>".to_owned(), Vec::new()),
+        ],
+    );
+    assert!(page.starts_with("<!DOCTYPE html>\n"));
+    assert!(page.contains("<title>Review: crate</title>"));
+    let two = page
+        .find("<section class=\"round\" id=\"round-2\"><h2>Round 2</h2></section>")
+        .unwrap();
+    let one = page
+        .find("<section class=\"round\" id=\"round-1\"><h2>Round 1</h2><h3>Notes</h3>")
+        .unwrap();
+    assert!(two < one);
+    assert!(page.contains("devicePixelRatio"));
+    assert!(!page.contains("http"));
+}

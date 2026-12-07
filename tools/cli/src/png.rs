@@ -1,7 +1,8 @@
 //! PNG through the workspace's `image`, PNG only (`D-338`): `asset build`
 //! compares a PNG by its size and decoded pixels, since zlib builds write
-//! different bytes for the same pixels, and writes placeholders and the
-//! review page's images (redo 8.16).
+//! different bytes for the same pixels, and writes placeholders, and
+//! `asset review` decodes the families' images and writes its page's
+//! (redo 8.16).
 
 use anyhow::{Context, bail};
 use image::{ImageFormat, RgbaImage};
@@ -25,7 +26,6 @@ impl Rgba {
     }
 
     /// The pixel at `x`, `y`.
-    #[cfg(test)]
     pub(crate) fn get(&self, x: u32, y: u32) -> [u8; 4] {
         let at = (y as usize * self.size[0] as usize + x as usize) * 4;
         self.pixels[at..at + 4].try_into().expect("4 bytes")

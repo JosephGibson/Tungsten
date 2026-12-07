@@ -1007,10 +1007,13 @@ fn asset_add_reads_its_files_and_options() {
             &["add", "--no-check"],
             "`asset add` needs a <file>: a .png, .aseprite or .ase",
         ),
-        (&[], "`asset` needs a verb: add, build, lock or unlock"),
+        (
+            &[],
+            "`asset` needs a verb: add, build, lock, review or unlock",
+        ),
         (
             &["import", "a.png"],
-            "unknown asset verb `import`: add, build, lock or unlock",
+            "unknown asset verb `import`: add, build, lock, review or unlock",
         ),
         // A misplaced option names every command that owns it.
         (
@@ -1216,6 +1219,78 @@ fn asset_lock_and_unlock_read_their_families() {
     let args: Vec<OsString> = ["asset", "unlock"].iter().map(OsString::from).collect();
     assert!(
         usage_for(&args).starts_with("  asset unlock <family>...\n"),
+        "{}",
+        usage_for(&args)
+    );
+}
+
+#[test]
+fn asset_review_reads_its_families_and_options() {
+    assert_eq!(
+        parse_str(&["asset", "review", "props", "hero", "props"]),
+        Ok(Command::AssetReview(ReviewArgs {
+            families: vec!["props".to_owned(), "hero".to_owned()],
+            ..ReviewArgs::default()
+        }))
+    );
+    assert_eq!(
+        parse_str(&[
+            "asset",
+            "review",
+            "props",
+            "-o",
+            "reviews/props",
+            "--notes",
+            "notes.json",
+            "--no-round",
+            "--no-scenes",
+            "--serve",
+            "--port",
+            "9000",
+        ]),
+        Ok(Command::AssetReview(ReviewArgs {
+            families: vec!["props".to_owned()],
+            out: Some(PathBuf::from("reviews/props")),
+            notes: Some(PathBuf::from("notes.json")),
+            no_round: true,
+            no_scenes: true,
+            serve: true,
+            port: Some(9000),
+        }))
+    );
+    for (args, error) in [
+        (&["review"][..], "`asset review` needs a <family>"),
+        (&["review", "--serve"], "`asset review` needs a <family>"),
+        (
+            &["review", "props", "--port", "9000"],
+            "`--port` is the first port --serve tries: give it with --serve",
+        ),
+        (
+            &["review", "props", "--serve", "--port", "0"],
+            "`--port 0`: expected a port from 1 to 65535",
+        ),
+        (
+            &["review", "props", "--serve", "--port", "70000"],
+            "`--port 70000`: expected a port from 1 to 65535",
+        ),
+        (&["review", "props", "--notes"], "`--notes` needs a <file>"),
+        (
+            &["review", "props", "--all"],
+            "`--all` is an option of `asset build`, not of `asset review`",
+        ),
+    ] {
+        let mut all = vec!["asset"];
+        all.extend_from_slice(args);
+        assert_eq!(
+            parse_str(&all),
+            Err(UsageError(error.to_owned())),
+            "{args:?}"
+        );
+    }
+    assert!(USAGE.contains("  asset review <family>...\n"));
+    let args: Vec<OsString> = ["asset", "review"].iter().map(OsString::from).collect();
+    assert!(
+        usage_for(&args).starts_with("  asset review <family>...\n"),
         "{}",
         usage_for(&args)
     );

@@ -7,8 +7,8 @@
 //! edits, reads, checks and renders its rooms (redo 7.12); `asset add`
 //! copies drawn PNG and Aseprite files in, lists them and checks the game
 //! (redo 8.3); a game's family files (redo 8.16) state its generated art,
-//! which `asset build` builds, `asset lock` locks and `asset unlock`
-//! unlocks.
+//! which `asset build` builds, `asset lock` locks, `asset unlock` unlocks
+//! and `asset review` writes a page to review them on.
 
 mod args;
 mod asset;
@@ -26,8 +26,11 @@ mod package;
 mod placeholder;
 mod png;
 mod render;
+mod review;
+mod review_page;
 mod run;
 mod schema;
+mod serve;
 mod sha256;
 
 /// The files `build.rs` embeds, by their path in the engine's repository.
@@ -124,6 +127,10 @@ fn main() -> ExitCode {
         Command::AssetUnlock(names) => finish(
             "asset unlock",
             current_dir().and_then(|dir| lock::run_unlock(&dir, &names)),
+        ),
+        Command::AssetReview(args) => finish(
+            "asset review",
+            current_dir().and_then(|dir| review::run(&dir, &args)),
         ),
     }
 }

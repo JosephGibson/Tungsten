@@ -102,19 +102,13 @@ pub(crate) struct Family {
     pub(crate) assets: Map<String, Value>,
     /// `expect` blocks for entries its builder writes, by `<section>.<id>`.
     pub(crate) expect: BTreeMap<String, Value>,
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "`asset review` shows it (redo 8.16, Step 8)")
-    )]
+    /// Its colours, `#rrggbb` or `#rrggbbaa`, which its review shows.
     pub(crate) palette: Vec<String>,
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "`asset review` shows it (redo 8.16, Step 8)")
-    )]
+    /// Its brief's words, which its review shows.
     pub(crate) notes: String,
     #[cfg_attr(
         not(test),
-        expect(dead_code, reason = "`asset review` shoots them (redo 8.16, Step 8)")
+        expect(dead_code, reason = "`asset review` shoots them (redo 8.16, Step 9)")
     )]
     pub(crate) scenes: Vec<Scene>,
 }
@@ -123,10 +117,7 @@ pub(crate) struct Family {
 #[derive(Debug, Clone)]
 #[cfg_attr(
     not(test),
-    expect(
-        dead_code,
-        reason = "`asset review` shoots it (redo 8.16, Steps 8 and 9)"
-    )
+    expect(dead_code, reason = "`asset review` shoots it (redo 8.16, Step 9)")
 )]
 pub(crate) struct Scene {
     pub(crate) name: String,

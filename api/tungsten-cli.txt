@@ -37,6 +37,11 @@ Commands:
               Lock each family named once the game holds the files a
               fresh build of it makes: record their SHA-256 in
               tools/locks.json, which every build holds (D-223)
+  asset review <family>...
+              Write a page to review each family named on: its sprites,
+              sheet and Aseprite frames at 1x and zoomed with their marks,
+              its maps, clips and sounds, and what changed since the last
+              round, in target/tungsten/review/<family>+<family>/
   asset unlock <family>...
               The owner's: drop each family's lock, a copy of its locked
               files kept in target/tungsten/locked/<family>/
@@ -114,6 +119,18 @@ Options of asset build:
                     machine's threads)
   --dry-run         Report what would be written; write nothing
   --no-check        Leave out the check after the writes
+
+Options of asset review:
+  -o <folder>       Write the review in <folder> instead
+  --notes <file>    Record a JSON array of { "id", "note", "answer" }
+                    under the round before this one, which they were taken
+                    on, and show them in its table
+  --no-round        Rewrite the newest round instead of adding one
+  --no-scenes       Leave out the families' scenes
+  --serve           Serve the review on 127.0.0.1 once it is written, at
+                    port 8765 or the next free of the ten after it, until
+                    Ctrl-C
+  --port <n>        With --serve, the first port to try
 
 Verbs of level, a <room> a rooms ID or a room file:
   new <room>        Make a room file with a render layer and a collision
