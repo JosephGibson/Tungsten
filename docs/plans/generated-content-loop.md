@@ -1,6 +1,6 @@
-# Generated content: the loop (8.16, `generated-content-loop`) — draft
+# Generated content: the loop (8.16, `generated-content-loop`) — in progress
 
-- **status:** draft
+- **status:** in progress
 - **goal:** Land 8.16's first plan, the loop, from the [roadmap redo](roadmap-redo.md)'s 8.16 row, §5.14, §6 and Q4, with the [seam register](seam-register.md)'s S-8 and S-11 (`D-334`, `D-337`). The redo's §6 loop becomes `tungsten`'s commands, shared by 01, the fixtures and a `tungsten new` game. The plan covers:
   - **Family files:** `tools/families/<name>.json`, a brief's contract as data. Each holds its manifest entries with their `expect` blocks (S-8, where `D-337` put the contract), its builder command, inputs and uses, its palette and notes, and the scenes its review shoots. `tungsten schema family` prints the format.
   - **`tungsten asset build`:** per-family generation (S-11). It takes the families named, or those whose inputs changed, with every family that uses them. Builders run as child processes, in parallel within each wave of `uses`, into a temporary folder. Changed files are written and the manifest's entries edited in place, all else kept; `D-223`'s locks hold before any write; `--check` compares a fresh build; an inventory records what each family owns.
@@ -587,6 +587,7 @@ Round 2: `critique --model gpt-6-astra --raw --repo --force` at xhigh, on the pl
 
 | Step | Date | Verdict | Key numbers | Paths |
 | --- | --- | --- | --- | --- |
+| 1 | 2026-12-07 | done | `python3 -B scripts/test-asset-session.py` → exit 0, 6 tests (a capped gap, a message ID logged twice, a synthetic error line, parallel tool calls merged, a subagent's file, heredoc scripts under review folders, the first link as an `-o` folder's page, a served URL and `--page`, a slash-command first prompt, a plan's total). `--session 2cf2daf6` → exit 0: 176 calls, 316,546 output tokens, 1.28 active hours (1.276), the tools 8.5 min (the model's share 88.9 %), 5 review scripts, the first review page at 47.7 min active after 128 calls and 271,448 output tokens; the owner's 3 prompts. `--plan generated-content-loop` → exit 0, total 11.95M over 2 sessions (`3fb706c1` writing 11.03M, `2f0ce942` this run). `just script-test` → exit 0. `/code-review medium`: 9 findings, all fixed (heredoc forms `cat <<EOF > f` and `tee -a`, a read-only `cat` not a write, slash-command prompts, interrupt markers, id-less and `<synthetic>` lines, overlapping tool calls merged and clipped at 15 min, relative heredoc paths kept, `--page` refused with `--plan`, the `-o` case named in the test); the baseline held after each. Running total: 11.95M. | `scripts/asset-session.py`, `scripts/test-asset-session.py`, `justfile` |
 
 ## Follow-ups
 

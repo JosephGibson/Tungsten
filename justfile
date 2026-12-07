@@ -90,6 +90,7 @@ script-test: perf-test
     python3 -B scripts/test-status.py
     python3 -B scripts/test-preflight.py
     python3 -B scripts/test-claude-hooks.py
+    python3 -B scripts/test-asset-session.py
     python3 -B templates/basic/tools/sounds.py --check
     python3 -B templates/basic/tools/sprites.py --check
     python3 -B templates/basic/tools/icon.py --check
