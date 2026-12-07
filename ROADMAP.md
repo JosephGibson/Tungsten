@@ -212,3 +212,9 @@ What is being worked on, what comes next and what waits, one line per item ([ope
 - A climb drawn as a move: a climber is held, then put at the far place (`D-335`).
 - Art for stairs, ladders and roofs from an asset session's brief, in place of placeholders (`D-335`).
 - A hiding test in the sprite extract's plain loops, for 8.11: a focus below floor 0, with floor 0 hiding, sends every sprite archetype through the extract's general loop (`D-335`).
+- Tiled's isometric import: a cell `tileheight` tall, objects through unchanged, tile objects anchored bottom-centre; isometric maps are rooms' until a game needs it (`D-337`, Q16).
+- Aseprite blend modes past Normal, a group's own blend and opacity, and visible tilemap layers, which the reader refuses by name today (`D-336`).
+- Normal maps and emissive masks drawn inside an Aseprite file, as layers beside the art, in place of a sibling file or a recipe (`D-336`).
+- Sounds and fonts through `tungsten asset add`, which takes images alone (`D-337`, Q4).
+- Per-frame hitboxes: a hitbox or hurtbox that takes its `box` from the frame its sprite shows as a clip plays, as `at_point` takes a point (`D-337`).
+- An Aseprite 9-patch slice as its sprite's nine-slice insets (`D-336`).
