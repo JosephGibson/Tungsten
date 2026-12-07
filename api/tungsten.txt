@@ -289,6 +289,7 @@ pub tungsten::asset_loader::AtlasRegistry::linear_pages: alloc::vec::Vec<tungste
 pub tungsten::asset_loader::AtlasRegistry::nearest_pages: alloc::vec::Vec<tungsten_core::assets::registry::TextureHandle>
 pub tungsten::asset_loader::AtlasRegistry::packed: std::collections::hash::map::HashMap<alloc::string::String, tungsten_core::assets::atlas::PackedSprite>
 pub tungsten::asset_loader::AtlasRegistry::page_sizes: std::collections::hash::map::HashMap<tungsten_core::assets::registry::TextureHandle, tungsten_core::assets::atlas::AtlasPage>
+pub tungsten::asset_loader::AtlasRegistry::recipes: std::collections::hash::map::HashMap<alloc::string::String, tungsten_core::assets::derive::MapRecipes>
 impl tungsten::asset_loader::AtlasRegistry
 pub fn tungsten::asset_loader::AtlasRegistry::page_handles(&self, tungsten_core::assets::manifest::FilterMode) -> &[tungsten_core::assets::registry::TextureHandle]
 pub fn tungsten::asset_loader::AtlasRegistry::page_handles_mut(&mut self, tungsten_core::assets::manifest::FilterMode) -> &mut alloc::vec::Vec<tungsten_core::assets::registry::TextureHandle>

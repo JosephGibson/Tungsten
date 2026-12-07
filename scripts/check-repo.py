@@ -116,7 +116,8 @@ def check_assets(root, errors, notes):
             for section, entries in sections:
                 for name, entry in entries.items():
                     for field in ("path", "normal_map", "emissive_mask"):
-                        if entry.get(field) is None:
+                        # A map's recipe derives it and names no file (redo 8.3).
+                        if entry.get(field) is None or (field != "path" and not isinstance(entry[field], str)):
                             continue
                         path = Path(os.path.normpath(directory / entry[field]))
                         refs.add(path)

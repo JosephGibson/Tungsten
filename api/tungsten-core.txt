@@ -588,6 +588,76 @@ impl core::marker::Unpin for tungsten_core::assets::data::StagedLoad
 impl core::marker::UnsafeUnpin for tungsten_core::assets::data::StagedLoad
 impl !core::panic::unwind_safe::RefUnwindSafe for tungsten_core::assets::data::StagedLoad
 impl !core::panic::unwind_safe::UnwindSafe for tungsten_core::assets::data::StagedLoad
+pub mod tungsten_core::assets::derive
+#[non_exhaustive] pub enum tungsten_core::assets::derive::NormalRecipe
+pub tungsten_core::assets::derive::NormalRecipe::Bevel
+pub tungsten_core::assets::derive::NormalRecipe::Bevel::dome: f64
+pub tungsten_core::assets::derive::NormalRecipe::Bevel::edge: f64
+pub tungsten_core::assets::derive::NormalRecipe::Relief
+pub tungsten_core::assets::derive::NormalRecipe::Relief::scale: f64
+impl tungsten_core::assets::derive::NormalRecipe
+pub const tungsten_core::assets::derive::NormalRecipe::BEVEL: Self
+pub const tungsten_core::assets::derive::NormalRecipe::RELIEF: Self
+pub fn tungsten_core::assets::derive::NormalRecipe::derive(self, &[u8], u32, u32) -> alloc::vec::Vec<u8>
+impl core::clone::Clone for tungsten_core::assets::derive::NormalRecipe
+pub fn tungsten_core::assets::derive::NormalRecipe::clone(&self) -> tungsten_core::assets::derive::NormalRecipe
+impl core::cmp::PartialEq for tungsten_core::assets::derive::NormalRecipe
+pub fn tungsten_core::assets::derive::NormalRecipe::eq(&self, &tungsten_core::assets::derive::NormalRecipe) -> bool
+impl core::fmt::Debug for tungsten_core::assets::derive::NormalRecipe
+pub fn tungsten_core::assets::derive::NormalRecipe::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for tungsten_core::assets::derive::NormalRecipe
+impl core::marker::StructuralPartialEq for tungsten_core::assets::derive::NormalRecipe
+impl core::marker::Freeze for tungsten_core::assets::derive::NormalRecipe
+impl core::marker::Send for tungsten_core::assets::derive::NormalRecipe
+impl core::marker::Sync for tungsten_core::assets::derive::NormalRecipe
+impl core::marker::Unpin for tungsten_core::assets::derive::NormalRecipe
+impl core::marker::UnsafeUnpin for tungsten_core::assets::derive::NormalRecipe
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::assets::derive::NormalRecipe
+impl core::panic::unwind_safe::UnwindSafe for tungsten_core::assets::derive::NormalRecipe
+#[non_exhaustive] pub struct tungsten_core::assets::derive::EmissiveRecipe
+pub tungsten_core::assets::derive::EmissiveRecipe::colors: alloc::vec::Vec<[u8; 4]>
+impl tungsten_core::assets::derive::EmissiveRecipe
+pub fn tungsten_core::assets::derive::EmissiveRecipe::derive(&self, &[u8]) -> alloc::vec::Vec<u8>
+pub fn tungsten_core::assets::derive::EmissiveRecipe::new(alloc::vec::Vec<[u8; 4]>) -> Self
+impl core::clone::Clone for tungsten_core::assets::derive::EmissiveRecipe
+pub fn tungsten_core::assets::derive::EmissiveRecipe::clone(&self) -> tungsten_core::assets::derive::EmissiveRecipe
+impl core::cmp::Eq for tungsten_core::assets::derive::EmissiveRecipe
+impl core::cmp::PartialEq for tungsten_core::assets::derive::EmissiveRecipe
+pub fn tungsten_core::assets::derive::EmissiveRecipe::eq(&self, &tungsten_core::assets::derive::EmissiveRecipe) -> bool
+impl core::fmt::Debug for tungsten_core::assets::derive::EmissiveRecipe
+pub fn tungsten_core::assets::derive::EmissiveRecipe::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tungsten_core::assets::derive::EmissiveRecipe
+impl core::marker::Freeze for tungsten_core::assets::derive::EmissiveRecipe
+impl core::marker::Send for tungsten_core::assets::derive::EmissiveRecipe
+impl core::marker::Sync for tungsten_core::assets::derive::EmissiveRecipe
+impl core::marker::Unpin for tungsten_core::assets::derive::EmissiveRecipe
+impl core::marker::UnsafeUnpin for tungsten_core::assets::derive::EmissiveRecipe
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::assets::derive::EmissiveRecipe
+impl core::panic::unwind_safe::UnwindSafe for tungsten_core::assets::derive::EmissiveRecipe
+pub struct tungsten_core::assets::derive::MapRecipes
+pub tungsten_core::assets::derive::MapRecipes::emissive: core::option::Option<tungsten_core::assets::derive::EmissiveRecipe>
+pub tungsten_core::assets::derive::MapRecipes::normal: core::option::Option<tungsten_core::assets::derive::NormalRecipe>
+impl tungsten_core::assets::derive::MapRecipes
+pub fn tungsten_core::assets::derive::MapRecipes::is_empty(&self) -> bool
+impl core::clone::Clone for tungsten_core::assets::derive::MapRecipes
+pub fn tungsten_core::assets::derive::MapRecipes::clone(&self) -> tungsten_core::assets::derive::MapRecipes
+impl core::cmp::PartialEq for tungsten_core::assets::derive::MapRecipes
+pub fn tungsten_core::assets::derive::MapRecipes::eq(&self, &tungsten_core::assets::derive::MapRecipes) -> bool
+impl core::default::Default for tungsten_core::assets::derive::MapRecipes
+pub fn tungsten_core::assets::derive::MapRecipes::default() -> tungsten_core::assets::derive::MapRecipes
+impl core::fmt::Debug for tungsten_core::assets::derive::MapRecipes
+pub fn tungsten_core::assets::derive::MapRecipes::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tungsten_core::assets::derive::MapRecipes
+impl core::marker::Freeze for tungsten_core::assets::derive::MapRecipes
+impl core::marker::Send for tungsten_core::assets::derive::MapRecipes
+impl core::marker::Sync for tungsten_core::assets::derive::MapRecipes
+impl core::marker::Unpin for tungsten_core::assets::derive::MapRecipes
+impl core::marker::UnsafeUnpin for tungsten_core::assets::derive::MapRecipes
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::assets::derive::MapRecipes
+impl core::panic::unwind_safe::UnwindSafe for tungsten_core::assets::derive::MapRecipes
+pub fn tungsten_core::assets::derive::bevel(&[u8], u32, u32, f64, f64) -> alloc::vec::Vec<u8>
+pub fn tungsten_core::assets::derive::emissive(&[u8], &[[u8; 4]]) -> alloc::vec::Vec<u8>
+pub fn tungsten_core::assets::derive::relief(&[u8], u32, u32, f64) -> alloc::vec::Vec<u8>
 pub mod tungsten_core::assets::manifest
 pub enum tungsten_core::assets::manifest::FilterMode
 pub tungsten_core::assets::manifest::FilterMode::Linear
@@ -729,6 +799,23 @@ impl core::marker::Unpin for tungsten_core::assets::manifest::ManifestError
 impl core::marker::UnsafeUnpin for tungsten_core::assets::manifest::ManifestError
 impl !core::panic::unwind_safe::RefUnwindSafe for tungsten_core::assets::manifest::ManifestError
 impl !core::panic::unwind_safe::UnwindSafe for tungsten_core::assets::manifest::ManifestError
+pub enum tungsten_core::assets::manifest::MapSource<R>
+pub tungsten_core::assets::manifest::MapSource::File(alloc::string::String)
+pub tungsten_core::assets::manifest::MapSource::Recipe(R)
+impl<R: core::clone::Clone> core::clone::Clone for tungsten_core::assets::manifest::MapSource<R>
+pub fn tungsten_core::assets::manifest::MapSource<R>::clone(&self) -> tungsten_core::assets::manifest::MapSource<R>
+impl<R: core::cmp::PartialEq> core::cmp::PartialEq for tungsten_core::assets::manifest::MapSource<R>
+pub fn tungsten_core::assets::manifest::MapSource<R>::eq(&self, &tungsten_core::assets::manifest::MapSource<R>) -> bool
+impl<R: core::cmp::PartialEq> core::marker::StructuralPartialEq for tungsten_core::assets::manifest::MapSource<R>
+impl<R: core::fmt::Debug> core::fmt::Debug for tungsten_core::assets::manifest::MapSource<R>
+pub fn tungsten_core::assets::manifest::MapSource<R>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<R> core::marker::Freeze for tungsten_core::assets::manifest::MapSource<R> where R: core::marker::Freeze
+impl<R> core::marker::Send for tungsten_core::assets::manifest::MapSource<R> where R: core::marker::Send
+impl<R> core::marker::Sync for tungsten_core::assets::manifest::MapSource<R> where R: core::marker::Sync
+impl<R> core::marker::Unpin for tungsten_core::assets::manifest::MapSource<R> where R: core::marker::Unpin
+impl<R> core::marker::UnsafeUnpin for tungsten_core::assets::manifest::MapSource<R> where R: core::marker::UnsafeUnpin
+impl<R> core::panic::unwind_safe::RefUnwindSafe for tungsten_core::assets::manifest::MapSource<R> where R: core::panic::unwind_safe::RefUnwindSafe
+impl<R> core::panic::unwind_safe::UnwindSafe for tungsten_core::assets::manifest::MapSource<R> where R: core::panic::unwind_safe::UnwindSafe
 pub enum tungsten_core::assets::manifest::SheetBox
 pub tungsten_core::assets::manifest::SheetBox::Every([f32; 4])
 pub tungsten_core::assets::manifest::SheetBox::Frames(alloc::vec::Vec<[f32; 4]>)
@@ -783,7 +870,9 @@ impl core::marker::UnsafeUnpin for tungsten_core::assets::manifest::AnimationEnt
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::assets::manifest::AnimationEntry
 impl core::panic::unwind_safe::UnwindSafe for tungsten_core::assets::manifest::AnimationEntry
 pub struct tungsten_core::assets::manifest::AsepriteEntry
+pub tungsten_core::assets::manifest::AsepriteEntry::emissive_mask: core::option::Option<tungsten_core::assets::derive::EmissiveRecipe>
 pub tungsten_core::assets::manifest::AsepriteEntry::filter: tungsten_core::assets::manifest::FilterMode
+pub tungsten_core::assets::manifest::AsepriteEntry::normal_map: core::option::Option<tungsten_core::assets::derive::NormalRecipe>
 pub tungsten_core::assets::manifest::AsepriteEntry::path: alloc::string::String
 impl core::clone::Clone for tungsten_core::assets::manifest::AsepriteEntry
 pub fn tungsten_core::assets::manifest::AsepriteEntry::clone(&self) -> tungsten_core::assets::manifest::AsepriteEntry
@@ -1264,6 +1353,7 @@ pub tungsten_core::assets::manifest::ResolvedSprite::nine_slice: core::option::O
 pub tungsten_core::assets::manifest::ResolvedSprite::normal_path: core::option::Option<std::path::PathBuf>
 pub tungsten_core::assets::manifest::ResolvedSprite::path: std::path::PathBuf
 pub tungsten_core::assets::manifest::ResolvedSprite::points: alloc::collections::btree::map::BTreeMap<alloc::string::String, [f32; 2]>
+pub tungsten_core::assets::manifest::ResolvedSprite::recipes: tungsten_core::assets::derive::MapRecipes
 pub tungsten_core::assets::manifest::ResolvedSprite::rect: core::option::Option<[u32; 4]>
 impl core::clone::Clone for tungsten_core::assets::manifest::ResolvedSprite
 pub fn tungsten_core::assets::manifest::ResolvedSprite::clone(&self) -> tungsten_core::assets::manifest::ResolvedSprite
@@ -1357,10 +1447,10 @@ pub struct tungsten_core::assets::manifest::SheetEntry
 pub tungsten_core::assets::manifest::SheetEntry::anchor: core::option::Option<[f32; 2]>
 pub tungsten_core::assets::manifest::SheetEntry::boxes: alloc::collections::btree::map::BTreeMap<alloc::string::String, tungsten_core::assets::manifest::SheetBox>
 pub tungsten_core::assets::manifest::SheetEntry::count: core::option::Option<u32>
-pub tungsten_core::assets::manifest::SheetEntry::emissive_mask: core::option::Option<alloc::string::String>
+pub tungsten_core::assets::manifest::SheetEntry::emissive_mask: core::option::Option<tungsten_core::assets::manifest::MapSource<tungsten_core::assets::derive::EmissiveRecipe>>
 pub tungsten_core::assets::manifest::SheetEntry::filter: tungsten_core::assets::manifest::FilterMode
 pub tungsten_core::assets::manifest::SheetEntry::frame: [u32; 2]
-pub tungsten_core::assets::manifest::SheetEntry::normal_map: core::option::Option<alloc::string::String>
+pub tungsten_core::assets::manifest::SheetEntry::normal_map: core::option::Option<tungsten_core::assets::manifest::MapSource<tungsten_core::assets::derive::NormalRecipe>>
 pub tungsten_core::assets::manifest::SheetEntry::path: alloc::string::String
 pub tungsten_core::assets::manifest::SheetEntry::points: alloc::collections::btree::map::BTreeMap<alloc::string::String, tungsten_core::assets::manifest::SheetPoint>
 impl core::clone::Clone for tungsten_core::assets::manifest::SheetEntry
@@ -1398,10 +1488,10 @@ impl core::panic::unwind_safe::UnwindSafe for tungsten_core::assets::manifest::S
 pub struct tungsten_core::assets::manifest::SpriteEntry
 pub tungsten_core::assets::manifest::SpriteEntry::anchor: core::option::Option<[f32; 2]>
 pub tungsten_core::assets::manifest::SpriteEntry::boxes: alloc::collections::btree::map::BTreeMap<alloc::string::String, [f32; 4]>
-pub tungsten_core::assets::manifest::SpriteEntry::emissive_mask: core::option::Option<alloc::string::String>
+pub tungsten_core::assets::manifest::SpriteEntry::emissive_mask: core::option::Option<tungsten_core::assets::manifest::MapSource<tungsten_core::assets::derive::EmissiveRecipe>>
 pub tungsten_core::assets::manifest::SpriteEntry::filter: tungsten_core::assets::manifest::FilterMode
 pub tungsten_core::assets::manifest::SpriteEntry::nine_slice: core::option::Option<[u32; 4]>
-pub tungsten_core::assets::manifest::SpriteEntry::normal_map: core::option::Option<alloc::string::String>
+pub tungsten_core::assets::manifest::SpriteEntry::normal_map: core::option::Option<tungsten_core::assets::manifest::MapSource<tungsten_core::assets::derive::NormalRecipe>>
 pub tungsten_core::assets::manifest::SpriteEntry::path: alloc::string::String
 pub tungsten_core::assets::manifest::SpriteEntry::points: alloc::collections::btree::map::BTreeMap<alloc::string::String, [f32; 2]>
 impl core::clone::Clone for tungsten_core::assets::manifest::SpriteEntry
@@ -4562,6 +4652,31 @@ impl core::marker::Unpin for tungsten_core::assets::manifest::ManifestError
 impl core::marker::UnsafeUnpin for tungsten_core::assets::manifest::ManifestError
 impl !core::panic::unwind_safe::RefUnwindSafe for tungsten_core::assets::manifest::ManifestError
 impl !core::panic::unwind_safe::UnwindSafe for tungsten_core::assets::manifest::ManifestError
+#[non_exhaustive] pub enum tungsten_core::assets::NormalRecipe
+pub tungsten_core::assets::NormalRecipe::Bevel
+pub tungsten_core::assets::NormalRecipe::Bevel::dome: f64
+pub tungsten_core::assets::NormalRecipe::Bevel::edge: f64
+pub tungsten_core::assets::NormalRecipe::Relief
+pub tungsten_core::assets::NormalRecipe::Relief::scale: f64
+impl tungsten_core::assets::derive::NormalRecipe
+pub const tungsten_core::assets::derive::NormalRecipe::BEVEL: Self
+pub const tungsten_core::assets::derive::NormalRecipe::RELIEF: Self
+pub fn tungsten_core::assets::derive::NormalRecipe::derive(self, &[u8], u32, u32) -> alloc::vec::Vec<u8>
+impl core::clone::Clone for tungsten_core::assets::derive::NormalRecipe
+pub fn tungsten_core::assets::derive::NormalRecipe::clone(&self) -> tungsten_core::assets::derive::NormalRecipe
+impl core::cmp::PartialEq for tungsten_core::assets::derive::NormalRecipe
+pub fn tungsten_core::assets::derive::NormalRecipe::eq(&self, &tungsten_core::assets::derive::NormalRecipe) -> bool
+impl core::fmt::Debug for tungsten_core::assets::derive::NormalRecipe
+pub fn tungsten_core::assets::derive::NormalRecipe::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for tungsten_core::assets::derive::NormalRecipe
+impl core::marker::StructuralPartialEq for tungsten_core::assets::derive::NormalRecipe
+impl core::marker::Freeze for tungsten_core::assets::derive::NormalRecipe
+impl core::marker::Send for tungsten_core::assets::derive::NormalRecipe
+impl core::marker::Sync for tungsten_core::assets::derive::NormalRecipe
+impl core::marker::Unpin for tungsten_core::assets::derive::NormalRecipe
+impl core::marker::UnsafeUnpin for tungsten_core::assets::derive::NormalRecipe
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::assets::derive::NormalRecipe
+impl core::panic::unwind_safe::UnwindSafe for tungsten_core::assets::derive::NormalRecipe
 pub enum tungsten_core::assets::ParticleConfigError
 pub tungsten_core::assets::ParticleConfigError::Io
 pub tungsten_core::assets::ParticleConfigError::Io::path: alloc::string::String
@@ -5418,6 +5533,26 @@ impl core::marker::Unpin for tungsten_core::assets::data::DataRegistry
 impl core::marker::UnsafeUnpin for tungsten_core::assets::data::DataRegistry
 impl !core::panic::unwind_safe::RefUnwindSafe for tungsten_core::assets::data::DataRegistry
 impl !core::panic::unwind_safe::UnwindSafe for tungsten_core::assets::data::DataRegistry
+#[non_exhaustive] pub struct tungsten_core::assets::EmissiveRecipe
+pub tungsten_core::assets::EmissiveRecipe::colors: alloc::vec::Vec<[u8; 4]>
+impl tungsten_core::assets::derive::EmissiveRecipe
+pub fn tungsten_core::assets::derive::EmissiveRecipe::derive(&self, &[u8]) -> alloc::vec::Vec<u8>
+pub fn tungsten_core::assets::derive::EmissiveRecipe::new(alloc::vec::Vec<[u8; 4]>) -> Self
+impl core::clone::Clone for tungsten_core::assets::derive::EmissiveRecipe
+pub fn tungsten_core::assets::derive::EmissiveRecipe::clone(&self) -> tungsten_core::assets::derive::EmissiveRecipe
+impl core::cmp::Eq for tungsten_core::assets::derive::EmissiveRecipe
+impl core::cmp::PartialEq for tungsten_core::assets::derive::EmissiveRecipe
+pub fn tungsten_core::assets::derive::EmissiveRecipe::eq(&self, &tungsten_core::assets::derive::EmissiveRecipe) -> bool
+impl core::fmt::Debug for tungsten_core::assets::derive::EmissiveRecipe
+pub fn tungsten_core::assets::derive::EmissiveRecipe::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tungsten_core::assets::derive::EmissiveRecipe
+impl core::marker::Freeze for tungsten_core::assets::derive::EmissiveRecipe
+impl core::marker::Send for tungsten_core::assets::derive::EmissiveRecipe
+impl core::marker::Sync for tungsten_core::assets::derive::EmissiveRecipe
+impl core::marker::Unpin for tungsten_core::assets::derive::EmissiveRecipe
+impl core::marker::UnsafeUnpin for tungsten_core::assets::derive::EmissiveRecipe
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::assets::derive::EmissiveRecipe
+impl core::panic::unwind_safe::UnwindSafe for tungsten_core::assets::derive::EmissiveRecipe
 pub struct tungsten_core::assets::FontEntry
 pub tungsten_core::assets::FontEntry::path: alloc::string::String
 impl core::clone::Clone for tungsten_core::assets::manifest::FontEntry
@@ -5617,6 +5752,27 @@ impl core::marker::Unpin for tungsten_core::assets::tilemap::MapObject
 impl core::marker::UnsafeUnpin for tungsten_core::assets::tilemap::MapObject
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::assets::tilemap::MapObject
 impl core::panic::unwind_safe::UnwindSafe for tungsten_core::assets::tilemap::MapObject
+pub struct tungsten_core::assets::MapRecipes
+pub tungsten_core::assets::MapRecipes::emissive: core::option::Option<tungsten_core::assets::derive::EmissiveRecipe>
+pub tungsten_core::assets::MapRecipes::normal: core::option::Option<tungsten_core::assets::derive::NormalRecipe>
+impl tungsten_core::assets::derive::MapRecipes
+pub fn tungsten_core::assets::derive::MapRecipes::is_empty(&self) -> bool
+impl core::clone::Clone for tungsten_core::assets::derive::MapRecipes
+pub fn tungsten_core::assets::derive::MapRecipes::clone(&self) -> tungsten_core::assets::derive::MapRecipes
+impl core::cmp::PartialEq for tungsten_core::assets::derive::MapRecipes
+pub fn tungsten_core::assets::derive::MapRecipes::eq(&self, &tungsten_core::assets::derive::MapRecipes) -> bool
+impl core::default::Default for tungsten_core::assets::derive::MapRecipes
+pub fn tungsten_core::assets::derive::MapRecipes::default() -> tungsten_core::assets::derive::MapRecipes
+impl core::fmt::Debug for tungsten_core::assets::derive::MapRecipes
+pub fn tungsten_core::assets::derive::MapRecipes::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tungsten_core::assets::derive::MapRecipes
+impl core::marker::Freeze for tungsten_core::assets::derive::MapRecipes
+impl core::marker::Send for tungsten_core::assets::derive::MapRecipes
+impl core::marker::Sync for tungsten_core::assets::derive::MapRecipes
+impl core::marker::Unpin for tungsten_core::assets::derive::MapRecipes
+impl core::marker::UnsafeUnpin for tungsten_core::assets::derive::MapRecipes
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::assets::derive::MapRecipes
+impl core::panic::unwind_safe::UnwindSafe for tungsten_core::assets::derive::MapRecipes
 pub struct tungsten_core::assets::MaterialAssetId(pub u32)
 impl core::clone::Clone for tungsten_core::assets::material::MaterialAssetId
 pub fn tungsten_core::assets::material::MaterialAssetId::clone(&self) -> tungsten_core::assets::material::MaterialAssetId

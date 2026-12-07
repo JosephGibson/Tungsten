@@ -117,6 +117,10 @@ mod aseprite_tests;
 mod aseprite_writer;
 
 #[cfg(test)]
+#[path = "tests/derive.rs"]
+mod derive_tests;
+
+#[cfg(test)]
 #[path = "tests/save_slots.rs"]
 mod save_slots_tests;
 

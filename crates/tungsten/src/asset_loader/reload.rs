@@ -1,6 +1,7 @@
 //! Hot reload of single assets and of the manifest graph; every path keeps
 //! the last-known-good state on failure.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use tungsten_core::assets::{
@@ -17,7 +18,7 @@ use tungsten_render::Renderer;
 
 use super::prefab::{MANIFEST_HINT, failure, reload_prefabs_and_data};
 use super::{
-    UiScreenPaths, UiThemePaths, allocate_post_effects, diff_particle_meshes,
+    AtlasRegistry, UiScreenPaths, UiThemePaths, allocate_post_effects, diff_particle_meshes,
     missing_particle_render_ref, rebuild_atlas_for_filter, warn_unknown_font_tokens,
 };
 
@@ -743,9 +744,10 @@ pub(crate) fn removed_warnings(world: &World, new_manifest: &ResolvedManifest) -
 /// 8.3): each sprite or sibling the manifest dropped warned about and kept
 /// stale; each added sprite staged with a placeholder, which its filter
 /// class's rebuild overwrites; and every sprite's nine-slice, points,
-/// boxes, frame and anchor set as the manifest gives them. Returns whether
-/// the nearest and the linear class need that rebuild: a sprite was added,
-/// or a frame moved or changed size.
+/// boxes, frame, anchor and map recipes set as the manifest gives them.
+/// Returns whether the nearest and the linear class need that rebuild: a
+/// sprite was added, a frame moved or changed size, or a sprite's recipes
+/// changed, which the rebuild derives its maps by.
 pub(crate) fn stage_manifest_sprites(
     new_manifest: &ResolvedManifest,
     world: &mut World,
@@ -768,12 +770,19 @@ pub(crate) fn stage_manifest_sprites(
             .expect("AssetRegistry resource missing");
         for (id, entry) in &new_manifest.sprites {
             if let Some(asset) = registry.get_sprite(id) {
-                if asset.normal_path.is_some() && entry.normal_path.is_none() {
+                // A recipe in the file's place derives the map instead.
+                if asset.normal_path.is_some()
+                    && entry.normal_path.is_none()
+                    && entry.recipes.normal.is_none()
+                {
                     log::warn!(
                         "Manifest reload: sprite '{id}' normal_map removed — keeping stale lit page"
                     );
                 }
-                if asset.emissive_path.is_some() && entry.emissive_path.is_none() {
+                if asset.emissive_path.is_some()
+                    && entry.emissive_path.is_none()
+                    && entry.recipes.emissive.is_none()
+                {
                     log::warn!(
                         "Manifest reload: sprite '{id}' emissive_mask removed — keeping stale lit page"
                     );
@@ -856,6 +865,73 @@ pub(crate) fn stage_manifest_sprites(
                 entry.rect,
                 entry.anchor
             );
+        }
+    }
+    // Redo 8.3: the recipes follow the manifest, held where the reload and
+    // the rebuild read them; a sprite whose recipes changed rebuilds its
+    // class, which derives its maps again. A file in a recipe's place keeps
+    // the recipe until the next load, since the registry takes no new
+    // sibling path for a sprite it holds (M29).
+    let held_state: HashMap<String, (bool, bool)> = {
+        let registry = world
+            .get_resource::<AssetRegistry>()
+            .expect("AssetRegistry resource missing");
+        existing
+            .iter()
+            .filter(|id| new_manifest.sprites.contains_key(id.as_str()))
+            .filter_map(|id| {
+                let asset = registry.get_sprite(id)?;
+                Some((
+                    id.clone(),
+                    (asset.lit_atlas.is_some(), asset.normal_path.is_some()),
+                ))
+            })
+            .collect()
+    };
+    if world.get_resource::<AtlasRegistry>().is_none() {
+        world.insert_resource(AtlasRegistry::default());
+    }
+    let atlas = world
+        .get_resource_mut::<AtlasRegistry>()
+        .expect("AtlasRegistry inserted above");
+    for (id, entry) in &new_manifest.sprites {
+        let held = atlas.recipes.get(id).cloned().unwrap_or_default();
+        let mut next = entry.recipes.clone();
+        let mut rebuild = false;
+        if let Some(&(lit, normal_file)) = held_state.get(id) {
+            if next.normal.is_none() && held.normal.is_some() && entry.normal_path.is_some() {
+                log::warn!(
+                    "Manifest reload: sprite '{id}' normal_map is now a file — keeping its derived map until the next load"
+                );
+                next.normal = held.normal;
+            }
+            if next.emissive.is_none() && held.emissive.is_some() && entry.emissive_path.is_some() {
+                log::warn!(
+                    "Manifest reload: sprite '{id}' emissive_mask is now a file — keeping its derived mask until the next load"
+                );
+                next.emissive.clone_from(&held.emissive);
+            }
+            // A rebuild that failed leaves the pages behind the recipes: a
+            // sprite lit by no file whose lit state is not its normal
+            // recipe's rebuilds again.
+            rebuild = next != held || (!normal_file && next.normal.is_some() != lit);
+        }
+        if rebuild {
+            match entry.filter {
+                FilterMode::Nearest => gained_nearest = true,
+                FilterMode::Linear => gained_linear = true,
+            }
+        }
+        if next == held {
+            continue;
+        }
+        if held_state.contains_key(id) {
+            log::info!("Manifest reload: sprite '{id}' map recipes are now {next:?}");
+        }
+        if next.is_empty() {
+            atlas.recipes.remove(id);
+        } else {
+            atlas.recipes.insert(id.clone(), next);
         }
     }
     [gained_nearest, gained_linear]

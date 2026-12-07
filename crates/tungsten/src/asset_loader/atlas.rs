@@ -3,7 +3,9 @@
 //! decodes once however many sprites it backs: a sheet's frames are cut from
 //! it as their own images would be (redo 7.9). An Aseprite file decodes
 //! to a strip of its frames composed side by side, cut as a sheet is (redo
-//! 8.3).
+//! 8.3). A sprite whose entry gives a recipe derives its normal map or
+//! emissive mask from its own cut, and the map goes up the path a decoded
+//! sibling takes (redo 8.3).
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
@@ -11,8 +13,8 @@ use std::path::{Path, PathBuf};
 use tungsten_core::assets::aseprite;
 use tungsten_core::assets::manifest::{ResolvedSprite, is_aseprite_path};
 use tungsten_core::assets::{
-    AtlasPage, FilterMode, PackInput, PackResult, PackedSprite, ResolvedManifest, TextureHandle,
-    UvRect, drawn_box, oversized, pack_shelf,
+    AtlasPage, FilterMode, MapRecipes, PackInput, PackResult, PackedSprite, ResolvedManifest,
+    TextureHandle, UvRect, drawn_box, oversized, pack_shelf,
 };
 use tungsten_core::{AssetRegistry, SpriteAlpha, World};
 use tungsten_render::Renderer;
@@ -27,6 +29,9 @@ pub struct AtlasRegistry {
     /// Pixel size of each live page; an in-place reload derives its UV from it.
     pub page_sizes: HashMap<TextureHandle, AtlasPage>,
     pub packed: HashMap<String, PackedSprite>,
+    /// Each sprite's derived-map recipes by ID, where its entry gives one
+    /// (redo 8.3): a reload and a repack derive its maps by them.
+    pub recipes: HashMap<String, MapRecipes>,
 }
 
 impl AtlasRegistry {
@@ -61,6 +66,8 @@ pub(super) struct Decoded {
     normal_rgba: Option<Vec<u8>>,
     /// M29 decoded sibling emissive RGB-promoted to RGBA, dimensions == albedo.
     emissive_rgba: Option<Vec<u8>>,
+    /// Redo 8.3: the recipes its maps derived by, from the manifest entry.
+    recipes: MapRecipes,
     /// M46 nine-slice insets from the manifest entry; `None` on a repack,
     /// which keeps the registered ones.
     nine_slice: Option<[u32; 4]>,
@@ -95,6 +102,18 @@ impl Decoded {
     #[cfg(test)]
     pub(super) fn boxes(&self) -> &BTreeMap<String, [f32; 4]> {
         &self.boxes
+    }
+
+    /// Its normal map, as the pack draws it, when it is lit.
+    #[cfg(test)]
+    pub(super) fn normal(&self) -> Option<&[u8]> {
+        self.normal_rgba.as_deref()
+    }
+
+    /// Its emissive mask, as the pack draws it, when it is lit.
+    #[cfg(test)]
+    pub(super) fn emissive(&self) -> Option<&[u8]> {
+        self.emissive_rgba.as_deref()
     }
 }
 
@@ -134,6 +153,18 @@ impl Cut {
             rgba: vec![0; texels * 4],
             normal: normal.then(|| flat_normal_canvas(texels)),
             emissive: emissive.then(|| vec![0; texels * 4]),
+        }
+    }
+
+    /// Its maps derived from its own pixels where `recipes` gives one (redo
+    /// 8.3), in place of a decoded sibling's: the emissive mask premultiplied
+    /// as a decoded one is.
+    pub(super) fn derive(&mut self, recipes: &MapRecipes) {
+        if let Some(recipe) = recipes.normal {
+            self.normal = Some(recipe.derive(&self.rgba, self.width, self.height));
+        }
+        if let Some(recipe) = &recipes.emissive {
+            self.emissive = Some(premultiplied(&recipe.derive(&self.rgba)));
         }
     }
 }
@@ -282,33 +313,38 @@ pub(super) fn decode_file_sprites(
         |field, why| log::error!("sprite '{first_id}' {field} {why}; sprite stays unlit"),
     )
     .map_err(|e| anyhow::anyhow!("Failed to decode '{}': {}", first.path.display(), e))?;
-    // M29: emissive without normal stays unlit; lit-path requires a normal.
-    let lit = file.normal.is_some();
-    let decoded = |id: &String, sprite: &ResolvedSprite, cut: Cut| Decoded {
-        id: id.clone(),
-        path: sprite.path.clone(),
-        width: cut.width,
-        height: cut.height,
-        alpha: SpriteAlpha::measure(&cut.rgba),
-        drawn: drawn_box(&cut.rgba, cut.width),
-        rgba: cut.rgba,
-        normal_path: if lit {
-            sprite.normal_path.clone()
-        } else {
-            None
-        },
-        emissive_path: if lit {
-            sprite.emissive_path.clone()
-        } else {
-            None
-        },
-        emissive_rgba: if lit { cut.emissive } else { None },
-        normal_rgba: cut.normal,
-        nine_slice: sprite.nine_slice,
-        rect: sprite.rect,
-        anchor: sprite.anchor,
-        points: sprite.points.clone(),
-        boxes: sprite.boxes.clone(),
+    let decoded = |id: &String, sprite: &ResolvedSprite, mut cut: Cut| {
+        // Redo 8.3: a recipe derives the maps from this sprite's cut alone.
+        cut.derive(&sprite.recipes);
+        // M29: emissive without normal stays unlit; lit-path requires a normal.
+        let lit = cut.normal.is_some();
+        Decoded {
+            id: id.clone(),
+            path: sprite.path.clone(),
+            width: cut.width,
+            height: cut.height,
+            alpha: SpriteAlpha::measure(&cut.rgba),
+            drawn: drawn_box(&cut.rgba, cut.width),
+            rgba: cut.rgba,
+            normal_path: if lit {
+                sprite.normal_path.clone()
+            } else {
+                None
+            },
+            emissive_path: if lit {
+                sprite.emissive_path.clone()
+            } else {
+                None
+            },
+            emissive_rgba: if lit { cut.emissive } else { None },
+            normal_rgba: cut.normal,
+            recipes: sprite.recipes.clone(),
+            nine_slice: sprite.nine_slice,
+            rect: sprite.rect,
+            anchor: sprite.anchor,
+            points: sprite.points.clone(),
+            boxes: sprite.boxes.clone(),
+        }
     };
     if let [(id, sprite)] = sprites
         && sprite.rect.is_none()
@@ -384,18 +420,22 @@ pub(crate) fn decode_sprite_siblings(
         }
     };
     let normal = decode("normal_map", normal_path);
-    let emissive = decode("emissive_mask", emissive_path).map(|raw| {
-        let mut rgb = Vec::with_capacity(raw.len());
-        for px in raw.as_chunks::<4>().0 {
-            let alpha = px[3] as f32 / 255.0;
-            let red = (px[0] as f32 * alpha) as u8;
-            let green = (px[1] as f32 * alpha) as u8;
-            let blue = (px[2] as f32 * alpha) as u8;
-            rgb.extend_from_slice(&[red, green, blue, 255]);
-        }
-        rgb
-    });
+    let emissive = decode("emissive_mask", emissive_path).map(|raw| premultiplied(&raw));
     SpriteSiblings { normal, emissive }
+}
+
+/// An emissive mask's RGBA premultiplied by its alpha into opaque RGBA, as
+/// the lit pages hold it.
+fn premultiplied(raw: &[u8]) -> Vec<u8> {
+    let mut rgb = Vec::with_capacity(raw.len());
+    for px in raw.as_chunks::<4>().0 {
+        let alpha = px[3] as f32 / 255.0;
+        let red = (px[0] as f32 * alpha) as u8;
+        let green = (px[1] as f32 * alpha) as u8;
+        let blue = (px[2] as f32 * alpha) as u8;
+        rgb.extend_from_slice(&[red, green, blue, 255]);
+    }
+    rgb
 }
 
 /// Flat-normal RGBA canvas of `texels` texels: tangent-space (0.5, 0.5, 1.0).
@@ -608,11 +648,8 @@ fn build_atlas_for_filter(
         let src = by_id[packed.id.as_str()];
         let uv = packed_uv(packed, pack.pages[packed.page as usize]);
         let atlas = page_handles[packed.page as usize];
-        let lit_atlas = if src.normal_path.is_some() {
-            Some(atlas)
-        } else {
-            None
-        };
+        // Lit by its normal map, a decoded sibling's or a recipe's (redo 8.3).
+        let lit_atlas = src.normal_rgba.is_some().then_some(atlas);
         registry.register_sprite(
             src.id.clone(),
             filter,
@@ -644,6 +681,14 @@ fn build_atlas_for_filter(
         // Redo 8.3: its named boxes.
         if !src.boxes.is_empty() {
             registry.set_sprite_boxes(&src.id, src.boxes.clone());
+        }
+        // Redo 8.3: its recipes, which a reload and a repack derive by.
+        if src.recipes.is_empty() {
+            atlas_registry.recipes.remove(&src.id);
+        } else {
+            atlas_registry
+                .recipes
+                .insert(src.id.clone(), src.recipes.clone());
         }
         atlas_registry.packed.insert(src.id.clone(), packed.clone());
     }
@@ -743,70 +788,91 @@ pub fn reload_sprite(
 }
 
 /// What an in-place reload of one sprite needs from the registries.
-struct ReloadTarget {
-    id: String,
+pub(super) struct ReloadTarget {
+    pub(super) id: String,
     filter: FilterMode,
     atlas: TextureHandle,
     size: (u32, u32),
     rect: Option<[u32; 4]>,
     cell: Option<(PackedSprite, AtlasPage)>,
+    /// Redo 8.3: the recipes its maps derive by.
+    recipes: MapRecipes,
+    /// Whether it draws lit, its own state: entries on one file may differ
+    /// (redo 8.3).
+    pub(super) lit: bool,
+    /// Whether its emissive mask is a file, which must decode when it is
+    /// lit.
+    emissive_file: bool,
 }
 
-/// Hot-reloads every sprite on the file `path` (an albedo, normal map or
-/// emissive mask) from one decode (redo 7.9): each sprite, or sheet frame,
-/// that still fits its packed cell is written in place; when one grew, its
-/// filter class repacks. The registry's metadata decides which siblings
-/// decode, so the lit bundle stays consistent; a failed decode or an
-/// invalid lit sibling keeps the previous pixels.
-pub fn reload_sprite_file(
-    path: &Path,
-    world: &mut World,
-    renderer: &mut Renderer,
-) -> anyhow::Result<()> {
-    let (targets, albedo_path, normal_path, emissive_path, had_lit) = {
-        let asset_reg = world
-            .get_resource::<AssetRegistry>()
-            .expect("AssetRegistry resource missing");
-        let atlas_reg = world.get_resource::<AtlasRegistry>();
-        let mut targets = Vec::new();
-        let mut files = None;
-        for &sprite_id in asset_reg.sprite_ids_for_path(path) {
-            let (Some(name), Some(asset)) = (
-                asset_reg.sprite_name(sprite_id),
-                asset_reg.sprite(sprite_id),
-            ) else {
-                continue;
-            };
-            files.get_or_insert_with(|| {
-                (
-                    asset.path.clone(),
-                    asset.normal_path.clone(),
-                    asset.emissive_path.clone(),
-                    asset.lit_atlas.is_some(),
-                )
-            });
-            targets.push(ReloadTarget {
-                id: name.to_string(),
-                filter: asset.filter,
-                atlas: asset.atlas,
-                size: (asset.width, asset.height),
-                rect: asset.rect,
-                cell: atlas_reg.and_then(|ar| {
-                    Some((
-                        ar.packed.get(name)?.clone(),
-                        *ar.page_sizes.get(&asset.atlas)?,
-                    ))
-                }),
-            });
-        }
-        let Some((albedo, normal, emissive, lit)) = files else {
-            log::error!(
-                "Hot reload sprite file '{}': no sprite registered",
-                path.display()
-            );
-            return Ok(());
+/// An in-place reload before its upload (redo 8.3): the image file, and
+/// each sprite on it with its new cut, `None` for a frame that leaves it.
+pub(super) struct PreparedReload {
+    albedo: PathBuf,
+    pub(super) sprites: Vec<(ReloadTarget, Option<Cut>)>,
+}
+
+/// The in-place reload's half before the upload (redo 8.3): the sprites on
+/// the file `path` names (an albedo, normal map or emissive mask), the
+/// image decoded once with the first lit sprite's sibling files, each only
+/// where no recipe stands in its place, and each sprite's pixels cut from
+/// it, its maps derived by its recipes. `None` when no sprite is on the
+/// file or the image fails to decode, each logged. A lit sprite whose
+/// sibling did not decode fails it before any sprite is written.
+pub(super) fn prepare_reload(path: &Path, world: &World) -> anyhow::Result<Option<PreparedReload>> {
+    let asset_reg = world
+        .get_resource::<AssetRegistry>()
+        .expect("AssetRegistry resource missing");
+    let atlas_reg = world.get_resource::<AtlasRegistry>();
+    let mut targets = Vec::new();
+    let mut albedo = None;
+    let mut siblings: Option<(Option<PathBuf>, Option<PathBuf>)> = None;
+    for &sprite_id in asset_reg.sprite_ids_for_path(path) {
+        let (Some(name), Some(asset)) = (
+            asset_reg.sprite_name(sprite_id),
+            asset_reg.sprite(sprite_id),
+        ) else {
+            continue;
         };
-        (targets, albedo, normal, emissive, lit)
+        albedo.get_or_insert_with(|| asset.path.clone());
+        let recipes = atlas_reg
+            .and_then(|ar| ar.recipes.get(name).cloned())
+            .unwrap_or_default();
+        let normal_file = asset
+            .normal_path
+            .clone()
+            .filter(|_| recipes.normal.is_none());
+        let emissive_file = asset
+            .emissive_path
+            .clone()
+            .filter(|_| recipes.emissive.is_none());
+        let lit = asset.lit_atlas.is_some();
+        if lit && siblings.is_none() && (normal_file.is_some() || emissive_file.is_some()) {
+            siblings = Some((normal_file, emissive_file.clone()));
+        }
+        targets.push(ReloadTarget {
+            id: name.to_string(),
+            filter: asset.filter,
+            atlas: asset.atlas,
+            size: (asset.width, asset.height),
+            rect: asset.rect,
+            cell: atlas_reg.and_then(|ar| {
+                Some((
+                    ar.packed.get(name)?.clone(),
+                    *ar.page_sizes.get(&asset.atlas)?,
+                ))
+            }),
+            recipes,
+            lit,
+            emissive_file: emissive_file.is_some(),
+        });
+    }
+    let Some(albedo) = albedo else {
+        log::error!(
+            "Hot reload sprite file '{}': no sprite registered",
+            path.display()
+        );
+        return Ok(None);
     };
     let names = || {
         targets
@@ -815,48 +881,77 @@ pub fn reload_sprite_file(
             .collect::<Vec<_>>()
             .join("', '")
     };
-
+    let (normal, emissive) = siblings.unwrap_or_default();
     let rects: Vec<Option<[u32; 4]>> = targets.iter().map(|target| target.rect).collect();
-    let (normal, emissive) = if had_lit {
-        (normal_path.as_deref(), emissive_path.as_deref())
-    } else {
-        (None, None)
-    };
-    let cuts = match reload_cuts(&albedo_path, normal, emissive, &rects, |field, why| {
-        log::error!("Hot reload sprite '{}': {field} {why}", names());
-    }) {
+    let cuts = match reload_cuts(
+        &albedo,
+        normal.as_deref(),
+        emissive.as_deref(),
+        &rects,
+        |field, why| log::error!("Hot reload sprite '{}': {field} {why}", names()),
+    ) {
         Ok(cuts) => cuts,
         Err(e) => {
             log::error!(
                 "Hot reload sprite '{}': failed to decode '{}': {e}",
                 names(),
-                albedo_path.display()
+                albedo.display()
             );
-            return Ok(());
+            return Ok(None);
         }
     };
     log::trace!(
         "reload_sprite_file '{}' triggered by '{}'",
-        albedo_path.display(),
+        albedo.display(),
         path.display()
     );
+    let mut sprites = Vec::with_capacity(targets.len());
+    for (target, mut cut) in targets.into_iter().zip(cuts) {
+        if let Some(cut) = &mut cut {
+            // Redo 8.3: a recipe derives the maps from the new pixels.
+            cut.derive(&target.recipes);
+            // M29 sibling decode: required when the sprite carried lit data;
+            // failures log and leave the previous lit bundle byte-identical.
+            if target.lit
+                && (cut.normal.is_none() || (target.emissive_file && cut.emissive.is_none()))
+            {
+                anyhow::bail!(
+                    "Hot reload sprite '{}': invalid lit sibling; keeping previous bundle",
+                    target.id
+                );
+            }
+        }
+        sprites.push((target, cut));
+    }
+    Ok(Some(PreparedReload { albedo, sprites }))
+}
 
+/// Hot-reloads every sprite on the file `path` (an albedo, normal map or
+/// emissive mask) from one decode (redo 7.9): each sprite, or sheet frame,
+/// that still fits its packed cell is written in place; when one grew, its
+/// filter class repacks. The registry's metadata decides which siblings
+/// decode, so the lit bundle stays consistent; a failed decode or an
+/// invalid lit sibling keeps the previous pixels. Each sprite is lit, or
+/// not, by its own state, and a recipe derives its maps from its new
+/// pixels where its file would decode (redo 8.3).
+pub fn reload_sprite_file(
+    path: &Path,
+    world: &mut World,
+    renderer: &mut Renderer,
+) -> anyhow::Result<()> {
+    let Some(PreparedReload { albedo, sprites }) = prepare_reload(path, world)? else {
+        return Ok(());
+    };
     let mut grew = Vec::new();
-    for (target, cut) in targets.iter().zip(cuts) {
+    for (target, cut) in sprites {
         let id = target.id.as_str();
         let Some(cut) = cut else {
             log::error!(
                 "Hot reload sprite '{id}': its frame leaves '{}'",
-                albedo_path.display()
+                albedo.display()
             );
             continue;
         };
-        // M29 sibling decode: required when the sprite carried lit data; failures
-        // log and leave the previous lit bundle byte-identical.
-        if had_lit && (cut.normal.is_none() || (emissive_path.is_some() && cut.emissive.is_none()))
-        {
-            anyhow::bail!("Hot reload sprite '{id}': invalid lit sibling; keeping previous bundle");
-        }
         let Some((cell, page)) = &target.cell else {
             log::error!(
                 "Hot reload sprite '{id}': no atlas-registry entry; keeping previous state"
@@ -864,7 +959,7 @@ pub fn reload_sprite_file(
             continue;
         };
         if cut.width <= cell.width && cut.height <= cell.height {
-            write_in_place(renderer, target.atlas, cell, &cut, had_lit);
+            write_in_place(renderer, target.atlas, cell, &cut, target.lit);
             let (uv, width, height) = shrink_entry(cell, *page, cut.width, cut.height);
             let registry = world
                 .get_resource_mut::<AssetRegistry>()
@@ -944,35 +1039,53 @@ fn write_in_place(
     }
 }
 
+/// What a repack needs of one registered sprite: its files, its frame and
+/// its recipes (redo 8.3).
+struct RepackEntry {
+    id: String,
+    path: PathBuf,
+    normal_path: Option<PathBuf>,
+    emissive_path: Option<PathBuf>,
+    rect: Option<[u32; 4]>,
+    recipes: MapRecipes,
+}
+
 /// Repack one filter class; decode failure keeps last-known-good atlas.
+/// A sprite with a recipe derives its maps again from its cut (redo 8.3).
 pub fn rebuild_atlas_for_filter(
     filter: FilterMode,
     world: &mut World,
     renderer: &mut Renderer,
 ) -> anyhow::Result<()> {
-    #[allow(clippy::type_complexity)] // a sprite's files and its frame
-    let entries: Vec<(
-        String,
-        PathBuf,
-        Option<PathBuf>,
-        Option<PathBuf>,
-        Option<[u32; 4]>,
-    )> = {
+    let entries: Vec<RepackEntry> = {
         let registry = world
             .get_resource::<AssetRegistry>()
             .expect("AssetRegistry resource missing");
+        let atlas_reg = world.get_resource::<AtlasRegistry>();
         registry
             .sprite_names()
             .filter_map(|id| {
                 let asset = registry.get_sprite(id)?;
                 if asset.filter == filter {
-                    Some((
-                        id.to_string(),
-                        asset.path.clone(),
-                        asset.normal_path.clone(),
-                        asset.emissive_path.clone(),
-                        asset.rect,
-                    ))
+                    let recipes: MapRecipes = atlas_reg
+                        .and_then(|ar| ar.recipes.get(id).cloned())
+                        .unwrap_or_default();
+                    // Redo 8.3: a recipe stands in its file's place, so a
+                    // file the registry still names is not read.
+                    Some(RepackEntry {
+                        id: id.to_string(),
+                        path: asset.path.clone(),
+                        normal_path: asset
+                            .normal_path
+                            .clone()
+                            .filter(|_| recipes.normal.is_none()),
+                        emissive_path: asset
+                            .emissive_path
+                            .clone()
+                            .filter(|_| recipes.emissive.is_none()),
+                        rect: asset.rect,
+                        recipes,
+                    })
                 } else {
                     None
                 }
@@ -1001,7 +1114,15 @@ pub fn rebuild_atlas_for_filter(
     let mut decoded: Vec<Decoded> = Vec::with_capacity(entries.len());
     let mut files: HashMap<(PathBuf, Option<PathBuf>, Option<PathBuf>), DecodedFile> =
         HashMap::new();
-    for (id, path, normal_path, emissive_path, rect) in entries {
+    for RepackEntry {
+        id,
+        path,
+        normal_path,
+        emissive_path,
+        rect,
+        recipes,
+    } in entries
+    {
         let key = (path.clone(), normal_path.clone(), emissive_path.clone());
         if !files.contains_key(&key) {
             let file = match DecodedFile::open(
@@ -1030,7 +1151,7 @@ pub fn rebuild_atlas_for_filter(
         // Redo 8.3: a frame its file no longer holds (an Aseprite frame
         // or a sheet cell the file dropped, kept stale) packs clear, so the
         // rest of the class still repacks.
-        let cut = files[&key].cut(rect).unwrap_or_else(|| {
+        let mut cut = files[&key].cut(rect).unwrap_or_else(|| {
             log::warn!(
                 "Rebuild {filter:?} atlas: sprite '{id}''s frame leaves '{}'; it draws clear",
                 path.display()
@@ -1043,6 +1164,8 @@ pub fn rebuild_atlas_for_filter(
                 emissive_path.is_some(),
             )
         });
+        // Redo 8.3: a recipe derives the maps from the cut alone.
+        cut.derive(&recipes);
         if (normal_path.is_some() && cut.normal.is_none())
             || (emissive_path.is_some() && cut.emissive.is_none())
         {
@@ -1063,6 +1186,7 @@ pub fn rebuild_atlas_for_filter(
             emissive_path: if lit { emissive_path } else { None },
             emissive_rgba: if lit { cut.emissive } else { None },
             normal_rgba: cut.normal,
+            recipes,
             nine_slice: None,
             rect: None,
             anchor: None,

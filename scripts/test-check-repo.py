@@ -43,6 +43,17 @@ class RepoChecks(unittest.TestCase):
         (self.root / "assets/sprites/normal.png").unlink()
         self.assertIn("missing file", " ".join(self.assets()[0]))
 
+    def test_map_recipes_name_no_file(self):
+        self.write("assets/manifest.json", '{"sprites":{"hero":{"path":"sprites/hero.png","normal_map":"sprites/normal.png"},'
+                   '"lamp":{"path":"sprites/hero.png","normal_map":{"derive":"bevel"},"emissive_mask":{"colors":["#ffcc00"]}}},'
+                   '"aseprite":{"walk":{"path":"sprites/walk.aseprite","normal_map":{"derive":"relief","scale":2}}}}')
+        self.write("assets/sprites/walk.aseprite", "frames")
+        self.assertEqual(self.assets()[0], [])
+        # A string is still a file, checked as before.
+        self.write("assets/manifest.json", '{"sprites":{"hero":{"path":"sprites/hero.png","normal_map":"sprites/normal.png",'
+                   '"emissive_mask":"sprites/glow.png"}},"aseprite":{"walk":{"path":"sprites/walk.aseprite"}}}')
+        self.assertIn("hero.emissive_mask: missing file sprites/glow.png", " ".join(self.assets()[0]))
+
     def test_unlisted_backup_is_detected(self):
         self.write("assets/sprites/hero.png~", "backup")
         self.assertIn("unlisted asset", " ".join(self.assets()[0]))

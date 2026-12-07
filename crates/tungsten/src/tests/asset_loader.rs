@@ -2621,3 +2621,274 @@ fn view_focus_a_scene_gives_its_box_and_fade_and_refuses_one_out_of_range() {
         assert!(err.contains(expected), "{value}: {err}");
     }
 }
+
+/// A 4 × 2 image whose left 2 × 2 is opaque, its top-left pixel 01's ember
+/// orange, and whose right half is clear: a sheet of two 2 × 2 cells, the
+/// first drawn and the second not.
+fn write_half_drawn(path: &Path) -> Vec<u8> {
+    let mut image = image::RgbaImage::new(4, 2);
+    for (x, y) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+        image.put_pixel(x, y, image::Rgba([60, 70, 80, 255]));
+    }
+    image.put_pixel(0, 0, image::Rgba([255, 134, 58, 255]));
+    image.save(path).unwrap();
+    image.into_raw()
+}
+
+/// The `width`-wide RGBA `rgba` cropped to `[x, y, w, h]`.
+fn crop(rgba: &[u8], width: u32, [x, y, w, h]: [u32; 4]) -> Vec<u8> {
+    let mut out = Vec::new();
+    for row in y..y + h {
+        let start = ((row * width + x) * 4) as usize;
+        out.extend_from_slice(&rgba[start..start + (w * 4) as usize]);
+    }
+    out
+}
+
+#[test]
+fn a_recipe_sprite_loads_lit_with_the_maps_its_files_would_give() {
+    use tungsten_core::assets::derive::{bevel, emissive};
+    let dir = tempdir();
+    let rgba = write_half_drawn(&dir.join("lamp.png"));
+    // The same maps written as files, as a decoded sibling reads them.
+    let glow = [[255, 134, 58, 255]];
+    let normal = bevel(&rgba, 4, 2, 0.6, 0.25);
+    image::RgbaImage::from_raw(4, 2, normal.clone())
+        .unwrap()
+        .save(dir.join("lamp_n.png"))
+        .unwrap();
+    image::RgbaImage::from_raw(4, 2, emissive(&rgba, &glow))
+        .unwrap()
+        .save(dir.join("lamp_e.png"))
+        .unwrap();
+    let manifest_path = dir.join("manifest.json");
+    write(
+        &manifest_path,
+        r##"{"sprites": {
+            "lamp": {"path": "lamp.png", "normal_map": {"derive": "bevel"}, "emissive_mask": {"colors": ["#ff863a"]}},
+            "filed": {"path": "lamp.png", "normal_map": "lamp_n.png", "emissive_mask": "lamp_e.png"},
+            "dim": {"path": "lamp.png", "emissive_mask": {"colors": ["#ff863a"]}}
+        }}"##,
+    );
+    let manifest = ResolvedManifest::load(&manifest_path).unwrap();
+    let [nearest, _] = super::atlas::decode_sprites(&manifest).unwrap();
+    let decoded = |id: &str| nearest.iter().find(|d| d.id == id).unwrap();
+    // The derived maps go up the path the decoded files take, byte for byte.
+    assert_eq!(decoded("lamp").normal(), Some(normal.as_slice()));
+    assert_eq!(decoded("lamp").normal(), decoded("filed").normal());
+    assert_eq!(decoded("lamp").emissive(), decoded("filed").emissive());
+    assert_eq!(
+        &decoded("lamp").emissive().unwrap()[..8],
+        [255, 134, 58, 255, 0, 0, 0, 255]
+    );
+    // M29: an emissive mask without a normal map stays unlit.
+    assert_eq!(decoded("dim").normal(), None);
+    assert_eq!(decoded("dim").emissive(), None);
+
+    // Loaded, the recipe's sprite is lit as the files' is, and its recipes
+    // are held for a reload and a repack.
+    let mut world = load_world();
+    let mut target = HeadlessTarget::default();
+    let mut plan = LoadPlan::new(manifest, &mut world);
+    while plan.run_next_into(&mut world, &mut target).unwrap() {}
+    let sprites = world.resource::<AssetRegistry>();
+    let lamp = sprites.get_sprite("lamp").unwrap();
+    assert_eq!(lamp.lit_atlas, Some(lamp.atlas));
+    assert_eq!((&lamp.normal_path, &lamp.emissive_path), (&None, &None));
+    assert!(sprites.get_sprite("filed").unwrap().lit_atlas.is_some());
+    assert_eq!(sprites.get_sprite("dim").unwrap().lit_atlas, None);
+    let held = &world.resource::<AtlasRegistry>().recipes;
+    let mut ids: Vec<_> = held.keys().map(String::as_str).collect();
+    ids.sort_unstable();
+    assert_eq!(ids, ["dim", "lamp"]);
+}
+
+#[test]
+fn a_sheet_cell_and_an_aseprite_frame_derive_apart_from_their_neighbours() {
+    use crate::aseprite_writer::{Ase, Cel, Frame, Layer};
+    use tungsten_core::assets::derive::{bevel, relief};
+    let dir = tempdir();
+    let rgba = write_half_drawn(&dir.join("keg.png"));
+    // The same two frames in an Aseprite file: the first drawn, the second
+    // clear.
+    let mut ase = Ase::new(2, 2, 32);
+    ase.layers.push(Layer::image("art"));
+    let drawn = crop(&rgba, 4, [0, 0, 2, 2]);
+    ase.frames.push(Frame::new(
+        100,
+        vec![Cel::image(0, 0, 0, 2, 2, drawn.clone())],
+    ));
+    ase.frames.push(Frame::new(100, Vec::new()));
+    fs::write(dir.join("hero.aseprite"), ase.to_bytes()).unwrap();
+    let manifest_path = dir.join("manifest.json");
+    write(
+        &manifest_path,
+        r#"{
+            "sheets": {"keg": {"path": "keg.png", "frame": [2, 2], "normal_map": {"derive": "bevel"}}},
+            "aseprite": {"hero": {"path": "hero.aseprite", "normal_map": {"derive": "relief"}}}
+        }"#,
+    );
+    let manifest = ResolvedManifest::load(&manifest_path).unwrap();
+    let [nearest, _] = super::atlas::decode_sprites(&manifest).unwrap();
+    let normal = |id: &str| {
+        nearest
+            .iter()
+            .find(|d| d.id == id)
+            .unwrap()
+            .normal()
+            .unwrap()
+            .to_vec()
+    };
+    // Each cell derives from itself alone: its edge pixel reads itself past
+    // the cell, where the whole image would read the clear cell beside it.
+    let alone = bevel(&drawn, 2, 2, 0.6, 0.25);
+    assert_eq!(normal("keg_0"), alone);
+    assert_ne!(
+        alone,
+        crop(&bevel(&rgba, 4, 2, 0.6, 0.25), 4, [0, 0, 2, 2]),
+        "the whole image's crop differs"
+    );
+    assert_eq!(normal("keg_1"), [128, 128, 255, 0].repeat(4));
+    // An Aseprite frame drawn to every pixel wraps within itself.
+    assert_eq!(normal("hero_0"), relief(&drawn, 2, 2, 1.1));
+    assert_ne!(
+        normal("hero_0"),
+        crop(&relief(&rgba, 4, 2, 1.1), 4, [0, 0, 2, 2])
+    );
+    assert_eq!(normal("hero_1"), [128, 128, 255, 0].repeat(4));
+
+    // An edit's recut derives again, from the new pixels.
+    let mut edited = image::RgbaImage::from_raw(4, 2, rgba.clone()).unwrap();
+    edited.put_pixel(1, 1, image::Rgba([0, 0, 0, 0]));
+    edited.save(dir.join("keg.png")).unwrap();
+    let rects = [Some([0, 0, 2, 2])];
+    let mut cuts = super::atlas::reload_cuts(&dir.join("keg.png"), None, None, &rects, |_, why| {
+        panic!("no sibling: {why}")
+    })
+    .unwrap();
+    let mut cut = cuts.remove(0).unwrap();
+    cut.derive(&manifest.sprites["keg_0"].recipes);
+    assert_eq!(cut.normal.unwrap(), bevel(&cut.rgba, 2, 2, 0.6, 0.25));
+    assert_ne!(cut.rgba, drawn);
+}
+
+/// `dir/manifest.json` holding sprite `lamp` on `lamp.png` with the
+/// entry's `rest` (more fields, a comma first), loaded.
+fn lamp_manifest(dir: &Path, rest: &str) -> ResolvedManifest {
+    let path = dir.join("manifest.json");
+    write(
+        &path,
+        &format!(r#"{{"sprites": {{"lamp": {{"path": "lamp.png"{rest}}}}}}}"#),
+    );
+    ResolvedManifest::load(&path).unwrap()
+}
+
+/// A world with `manifest` loaded headless.
+fn headless(manifest: &ResolvedManifest) -> World {
+    let mut world = load_world();
+    let mut target = HeadlessTarget::default();
+    let mut plan = LoadPlan::new(manifest.clone(), &mut world);
+    while plan.run_next_into(&mut world, &mut target).unwrap() {}
+    world
+}
+
+/// The recipes `world` holds for `lamp`.
+fn held_lamp(world: &World) -> Option<tungsten_core::assets::MapRecipes> {
+    world
+        .resource::<AtlasRegistry>()
+        .recipes
+        .get("lamp")
+        .cloned()
+}
+
+#[test]
+fn a_manifest_reload_holds_changed_recipes_and_rebuilds_their_class() {
+    use tungsten_core::assets::NormalRecipe;
+    let dir = tempdir();
+    write_half_drawn(&dir.join("lamp.png"));
+    write_half_drawn(&dir.join("lamp_n.png"));
+    let relief = lamp_manifest(&dir, r#", "normal_map": {"derive": "relief", "scale": 2}"#);
+    let plain = lamp_manifest(&dir, "");
+
+    // Loaded with a recipe: lit, and the same manifest again rebuilds
+    // nothing; another number rebuilds the nearest class to derive by it.
+    let mut world = headless(&relief);
+    assert_eq!(stage_manifest_sprites(&relief, &mut world), [false, false]);
+    let bevel = lamp_manifest(&dir, r#", "normal_map": {"derive": "bevel"}"#);
+    assert_eq!(stage_manifest_sprites(&bevel, &mut world), [true, false]);
+    assert_eq!(held_lamp(&world).unwrap().normal, Some(NormalRecipe::BEVEL));
+    // A file in the recipe's place: the recipe is kept until the next load,
+    // since the registry takes no new sibling path for a sprite it holds.
+    let filed = lamp_manifest(&dir, r#", "normal_map": "lamp_n.png""#);
+    assert_eq!(stage_manifest_sprites(&filed, &mut world), [false, false]);
+    assert_eq!(held_lamp(&world).unwrap().normal, Some(NormalRecipe::BEVEL));
+
+    // Loaded without one: a recipe added is held and rebuilds the class.
+    let mut world = headless(&plain);
+    assert_eq!(held_lamp(&world), None);
+    assert_eq!(stage_manifest_sprites(&relief, &mut world), [true, false]);
+    assert_eq!(
+        held_lamp(&world).unwrap().normal,
+        Some(NormalRecipe::Relief { scale: 2.0 })
+    );
+    // No rebuild ran here, as when one fails: the sprite is still unlit
+    // under its recipe, so the same manifest rebuilds the class again.
+    assert_eq!(stage_manifest_sprites(&relief, &mut world), [true, false]);
+    // Taken away: dropped, and the class rebuilds without it; after that,
+    // the same manifest needs nothing.
+    assert_eq!(stage_manifest_sprites(&plain, &mut world), [true, false]);
+    assert_eq!(held_lamp(&world), None);
+    assert_eq!(stage_manifest_sprites(&plain, &mut world), [false, false]);
+}
+
+#[test]
+fn an_in_place_reload_lights_each_sprite_on_a_file_by_its_own_state() {
+    use tungsten_core::assets::derive::{bevel, relief};
+    let dir = tempdir();
+    let rgba = write_half_drawn(&dir.join("lamp.png"));
+    let manifest_path = dir.join("manifest.json");
+    write(
+        &manifest_path,
+        r#"{"sprites": {
+            "lamp": {"path": "lamp.png", "normal_map": {"derive": "bevel"}},
+            "plain": {"path": "lamp.png"}
+        }}"#,
+    );
+    let world = headless(&ResolvedManifest::load(&manifest_path).unwrap());
+    // One lit by its recipe and one unlit, on one file: neither stops the
+    // other's reload.
+    let prepared = super::atlas::prepare_reload(&dir.join("lamp.png"), &world)
+        .unwrap()
+        .unwrap();
+    let mut sprites: Vec<_> = prepared
+        .sprites
+        .iter()
+        .map(|(target, cut)| {
+            let cut = cut.as_ref().unwrap();
+            (target.id.as_str(), target.lit, cut.normal.clone())
+        })
+        .collect();
+    sprites.sort_by_key(|sprite| sprite.0);
+    assert_eq!(
+        sprites,
+        [
+            ("lamp", true, Some(bevel(&rgba, 4, 2, 0.6, 0.25))),
+            ("plain", false, None)
+        ]
+    );
+
+    // A recipe in a file's place: the file the registry still names is not
+    // read, even once deleted, and the recipe derives the map.
+    write_half_drawn(&dir.join("lamp_n.png"));
+    let filed = lamp_manifest(&dir, r#", "normal_map": "lamp_n.png""#);
+    let mut world = headless(&filed);
+    let relieved = lamp_manifest(&dir, r#", "normal_map": {"derive": "relief"}"#);
+    assert_eq!(stage_manifest_sprites(&relieved, &mut world), [true, false]);
+    fs::remove_file(dir.join("lamp_n.png")).unwrap();
+    let prepared = super::atlas::prepare_reload(&dir.join("lamp.png"), &world)
+        .unwrap()
+        .unwrap();
+    let (target, cut) = &prepared.sprites[0];
+    assert!(target.lit);
+    assert_eq!(cut.as_ref().unwrap().normal, Some(relief(&rgba, 4, 2, 1.1)));
+}

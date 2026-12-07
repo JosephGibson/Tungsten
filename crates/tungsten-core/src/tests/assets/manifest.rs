@@ -81,6 +81,7 @@ fn merge_success() {
             filter: FilterMode::Nearest,
             normal_path: None,
             emissive_path: None,
+            recipes: MapRecipes::default(),
             nine_slice: None,
             rect: None,
             anchor: None,
@@ -97,6 +98,7 @@ fn merge_success() {
             filter: FilterMode::Linear,
             normal_path: None,
             emissive_path: None,
+            recipes: MapRecipes::default(),
             nine_slice: None,
             rect: None,
             anchor: None,
@@ -120,6 +122,7 @@ fn merge_duplicate_sprite_is_error() {
             filter: FilterMode::Nearest,
             normal_path: None,
             emissive_path: None,
+            recipes: MapRecipes::default(),
             nine_slice: None,
             rect: None,
             anchor: None,
@@ -136,6 +139,7 @@ fn merge_duplicate_sprite_is_error() {
             filter: FilterMode::Nearest,
             normal_path: None,
             emissive_path: None,
+            recipes: MapRecipes::default(),
             nine_slice: None,
             rect: None,
             anchor: None,
@@ -2311,4 +2315,200 @@ fn clips_past_the_caps_fail_naming_the_tag() {
     }];
     let reason = invalid_reason(load_hero(&tmp, &ase, ""));
     assert_eq!(reason, "tag `bounce` plays 4099 frames, past 4096 a clip");
+}
+
+#[test]
+fn map_recipes_resolve_on_sprites_sheets_and_aseprite_frames() {
+    let tmp = tempdir();
+    for name in [
+        "lamp.png",
+        "rock.png",
+        "plain.png",
+        "plain_n.png",
+        "rock_e.png",
+    ] {
+        write_png_header(&tmp, name, 16, 16);
+    }
+    write_png_header(&tmp, "keg.png", 32, 16);
+    let glow = r##"{"colors": ["#f4c46d", "#FF863A80"]}"##;
+    std::fs::write(
+        tmp.join("hero.aseprite"),
+        ase_file(2, 2, &[80, 90]).to_bytes(),
+    )
+    .unwrap();
+    let path = write_manifest(
+        &tmp,
+        &format!(
+            r#"{{
+            "sprites": {{
+                "lamp": {{"path": "lamp.png", "normal_map": {{"derive": "bevel"}}, "emissive_mask": {glow}}},
+                "rock": {{"path": "rock.png", "normal_map": {{"derive": "relief", "scale": 2}}, "emissive_mask": "rock_e.png"}},
+                "crate": {{"path": "lamp.png", "normal_map": {{"derive": "bevel", "edge": 0, "dome": 1.5}}}},
+                "plain": {{"path": "plain.png", "normal_map": "plain_n.png", "emissive_mask": null}}
+            }},
+            "sheets": {{"keg": {{"path": "keg.png", "frame": [16, 16], "normal_map": {{"derive": "relief"}}}}}},
+            "aseprite": {{"hero": {{"path": "hero.aseprite", "normal_map": {{"derive": "bevel", "dome": 0}}, "emissive_mask": {glow}}}}}
+        }}"#
+        ),
+    );
+    let m = ResolvedManifest::load(&path).unwrap();
+    let glow = Some(EmissiveRecipe::new(vec![
+        [0xf4, 0xc4, 0x6d, 255],
+        [0xff, 0x86, 0x3a, 0x80],
+    ]));
+    let lamp = &m.sprites["lamp"];
+    // A recipe names no file: 01's numbers by default.
+    assert_eq!((&lamp.normal_path, &lamp.emissive_path), (&None, &None));
+    assert_eq!(lamp.recipes.normal, Some(NormalRecipe::BEVEL));
+    assert_eq!(lamp.recipes.emissive, glow);
+    // A recipe beside a file: each map from its own source.
+    let rock = &m.sprites["rock"];
+    assert_eq!(
+        rock.recipes.normal,
+        Some(NormalRecipe::Relief { scale: 2.0 })
+    );
+    assert_eq!(rock.recipes.emissive, None);
+    assert!(rock.emissive_path.as_ref().unwrap().ends_with("rock_e.png"));
+    assert_eq!(
+        m.sprites["crate"].recipes.normal,
+        Some(NormalRecipe::Bevel {
+            edge: 0.0,
+            dome: 1.5
+        })
+    );
+    // A file, or `null`, as before: no recipe.
+    let plain = &m.sprites["plain"];
+    assert!(plain.recipes.is_empty());
+    assert!(plain.normal_path.as_ref().unwrap().ends_with("plain_n.png"));
+    assert_eq!(plain.emissive_path, None);
+    // Each sheet cell and each Aseprite frame carries its entry's recipes.
+    for frame in ["keg_0", "keg_1"] {
+        assert_eq!(m.sprites[frame].recipes.normal, Some(NormalRecipe::RELIEF));
+        assert_eq!(m.sprites[frame].normal_path, None);
+    }
+    for frame in ["hero_0", "hero_1"] {
+        let recipes = &m.sprites[frame].recipes;
+        assert_eq!(
+            recipes.normal,
+            Some(NormalRecipe::Bevel {
+                edge: 0.6,
+                dome: 0.0
+            })
+        );
+        assert_eq!(recipes.emissive, glow);
+    }
+}
+
+#[test]
+fn map_recipe_refusals_name_their_field() {
+    let tmp = tempdir();
+    write_png_header(&tmp, "lamp.png", 16, 16);
+    write_png_header(&tmp, "keg.png", 32, 16);
+    std::fs::write(tmp.join("hero.aseprite"), ase_file(2, 2, &[80]).to_bytes()).unwrap();
+    let sprite = |field: &str, value: &str| {
+        format!(r#"{{"sprites": {{"lamp": {{"path": "lamp.png", "{field}": {value}}}}}}}"#)
+    };
+    let many = vec![r##""#ffffff""##; 65].join(", ");
+    for (bad, message) in [
+        (
+            sprite("normal_map", r#"{"derive": "emboss"}"#),
+            "normal_map: `derive` must be `bevel` or `relief` (got `emboss`)",
+        ),
+        (
+            sprite("normal_map", r#"{"derive": 2}"#),
+            "normal_map: `derive` must be `bevel` or `relief` (got 2)",
+        ),
+        (
+            sprite("normal_map", r#"{"edge": 0.6}"#),
+            r#"normal_map: a recipe names how it derives, `"derive": "bevel"` or `"derive": "relief"`"#,
+        ),
+        (
+            sprite("normal_map", r#"{"derive": "bevel", "scale": 2}"#),
+            "normal_map: unknown field `scale`; a `bevel` recipe takes `edge` and `dome`",
+        ),
+        (
+            sprite("normal_map", r#"{"derive": "relief", "edge": 2}"#),
+            "normal_map: unknown field `edge`; a `relief` recipe takes `scale`",
+        ),
+        (
+            sprite("normal_map", r#"{"derive": "bevel", "edge": -0.5}"#),
+            "normal_map: `edge` must be a finite number at least 0 (got -0.5)",
+        ),
+        (
+            sprite("normal_map", r#"{"derive": "bevel", "dome": "round"}"#),
+            r#"normal_map: `dome` must be a finite number at least 0 (got "round")"#,
+        ),
+        (
+            sprite("normal_map", r#"{"derive": "relief", "scale": 0}"#),
+            "normal_map: `scale` must be a finite number above 0 (got 0)",
+        ),
+        (
+            sprite("normal_map", "3"),
+            "normal_map: expected a file's path or a recipe object (got 3)",
+        ),
+        (
+            sprite("emissive_mask", r##"{"glow": ["#ffffff"]}"##),
+            "emissive_mask: a recipe lists the `colors` that glow",
+        ),
+        (
+            sprite("emissive_mask", r##"{"colors": "#ffffff"}"##),
+            r##"emissive_mask: `colors` must be a list of colours (got "#ffffff")"##,
+        ),
+        (
+            sprite("emissive_mask", r##"{"colors": ["#ffffff"], "glow": 1}"##),
+            "emissive_mask: unknown field `glow`; a recipe takes `colors`",
+        ),
+        (
+            sprite("emissive_mask", r#"{"colors": []}"#),
+            "emissive_mask: `colors` lists 1 to 64 colours (got 0)",
+        ),
+        (
+            sprite("emissive_mask", &format!(r#"{{"colors": [{many}]}}"#)),
+            "emissive_mask: `colors` lists 1 to 64 colours (got 65)",
+        ),
+        (
+            sprite("emissive_mask", r##"{"colors": ["#ffffff", "#12345"]}"##),
+            "emissive_mask: colors[1]: colour '#12345' is not #rrggbb or #rrggbbaa",
+        ),
+        (
+            sprite("emissive_mask", r#"{"colors": [255]}"#),
+            "emissive_mask: colors[0] must be `#rrggbb` or `#rrggbbaa` (got 255)",
+        ),
+        // A sheet reads its maps as a sprite does.
+        (
+            r#"{"sheets": {"keg": {"path": "keg.png", "frame": [16, 16], "normal_map": {"derive": "flat"}}}}"#.to_string(),
+            "normal_map: `derive` must be `bevel` or `relief` (got `flat`)",
+        ),
+        // An Aseprite entry takes recipes alone.
+        (
+            r#"{"aseprite": {"hero": {"path": "hero.aseprite", "normal_map": "hero_n.png"}}}"#.to_string(),
+            "normal_map: an `aseprite` entry derives its maps by a recipe; 'hero_n.png' names a file",
+        ),
+        (
+            r#"{"aseprite": {"hero": {"path": "hero.aseprite", "emissive_mask": "hero_e.png"}}}"#.to_string(),
+            "emissive_mask: an `aseprite` entry derives its maps by a recipe; 'hero_e.png' names a file",
+        ),
+        (
+            r#"{"aseprite": {"hero": {"path": "hero.aseprite", "normal_map": {"derive": "relief", "scale": -1}}}}"#.to_string(),
+            "normal_map: `scale` must be a finite number above 0 (got -1)",
+        ),
+    ] {
+        let manifest = write_manifest(&tmp, &bad);
+        let err = ResolvedManifest::load(&manifest).unwrap_err();
+        assert!(matches!(err, ManifestError::Parse { .. }), "{bad}: {err}");
+        assert!(err.to_string().contains(message), "{bad}: {err}");
+    }
+
+    // A check keeps the refusal as its manifest's issue.
+    let manifest = write_manifest(&tmp, &sprite("normal_map", r#"{"derive": "emboss"}"#));
+    let (graph, issues) = ResolvedManifest::load_for_check(&[&manifest], &tmp);
+    assert!(graph.sprites.is_empty());
+    assert_eq!(issues.len(), 1);
+    assert_eq!(issues[0].manifest, manifest);
+    assert!(
+        issues[0]
+            .error
+            .to_string()
+            .contains("normal_map: `derive` must be `bevel` or `relief` (got `emboss`)")
+    );
 }

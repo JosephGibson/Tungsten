@@ -6,6 +6,7 @@ use thiserror::Error;
 use crate::assets::aseprite::{
     self, AsepriteDirection, AsepriteSlice, AsepriteSliceKey, AsepriteTag,
 };
+use crate::assets::derive::{EmissiveRecipe, MapRecipes, NormalRecipe};
 use crate::assets::material::MaterialUniformDefaults;
 use crate::assets::particle::ParticleMesh;
 use crate::audio::{AudioBus, MAX_VOICES};
@@ -594,12 +595,14 @@ pub struct SpriteEntry {
     pub path: String,
     #[serde(default = "default_filter")]
     pub filter: FilterMode,
-    /// M29 sibling tangent-space normal map; same dimensions as `path`.
-    #[serde(default)]
-    pub normal_map: Option<String>,
+    /// M29 sibling tangent-space normal map; same dimensions as `path`. Or
+    /// a recipe deriving it from the image (redo 8.3).
+    #[serde(default, deserialize_with = "normal_source")]
+    pub normal_map: Option<MapSource<NormalRecipe>>,
     /// M29 sibling emissive mask; alpha or luma authored, decoded into RGB.
-    #[serde(default)]
-    pub emissive_mask: Option<String>,
+    /// Or a recipe deriving it from the image (redo 8.3).
+    #[serde(default, deserialize_with = "emissive_source")]
+    pub emissive_mask: Option<MapSource<EmissiveRecipe>>,
     /// M2 nine-slice insets `[left, top, right, bottom]` in source pixels: a
     /// UI image of this sprite keeps the corners at source size and
     /// stretches the edges and the centre (Q5).
@@ -749,12 +752,14 @@ pub struct SheetEntry {
     /// Every frame's filter, `nearest` unless set.
     #[serde(default = "default_filter")]
     pub filter: FilterMode,
-    /// A normal map of the image's size, cut as the image is.
-    #[serde(default)]
-    pub normal_map: Option<String>,
-    /// An emissive mask of the image's size, cut as the image is.
-    #[serde(default)]
-    pub emissive_mask: Option<String>,
+    /// A normal map of the image's size, cut as the image is, or a recipe
+    /// deriving each frame's from the frame alone (redo 8.3).
+    #[serde(default, deserialize_with = "normal_source")]
+    pub normal_map: Option<MapSource<NormalRecipe>>,
+    /// An emissive mask of the image's size, cut as the image is, or a
+    /// recipe deriving each frame's from the frame alone (redo 8.3).
+    #[serde(default, deserialize_with = "emissive_source")]
+    pub emissive_mask: Option<MapSource<EmissiveRecipe>>,
     /// Each frame's anchor, `[x, y]` in a frame's pixels.
     #[serde(default)]
     pub anchor: Option<[f32; 2]>,
@@ -843,6 +848,230 @@ pub struct AsepriteEntry {
     /// Every frame's filter, `nearest` unless set.
     #[serde(default = "default_filter")]
     pub filter: FilterMode,
+    /// A recipe deriving each frame's normal map from the frame alone
+    /// (redo 8.3); a file is refused.
+    #[serde(default, deserialize_with = "normal_recipe")]
+    pub normal_map: Option<NormalRecipe>,
+    /// A recipe deriving each frame's emissive mask from the frame alone
+    /// (redo 8.3); a file is refused.
+    #[serde(default, deserialize_with = "emissive_recipe")]
+    pub emissive_mask: Option<EmissiveRecipe>,
+}
+
+/// Where a sprite's or sheet's normal map or emissive mask comes from (redo
+/// 8.3): a file of the image's size, or a recipe deriving it from the
+/// image's own pixels.
+#[derive(Debug, Clone, PartialEq)]
+pub enum MapSource<R> {
+    /// The file, relative to the manifest.
+    File(String),
+    /// The recipe.
+    Recipe(R),
+}
+
+impl<R: Clone> MapSource<R> {
+    /// Its file, when it names one.
+    fn file(&self) -> Option<&str> {
+        match self {
+            Self::File(path) => Some(path),
+            Self::Recipe(_) => None,
+        }
+    }
+
+    /// Its recipe, when it is one.
+    fn recipe(&self) -> Option<R> {
+        match self {
+            Self::File(_) => None,
+            Self::Recipe(recipe) => Some(recipe.clone()),
+        }
+    }
+}
+
+/// The recipes of an entry's `normal_map` and `emissive_mask`.
+fn map_recipes(
+    normal: Option<&MapSource<NormalRecipe>>,
+    emissive: Option<&MapSource<EmissiveRecipe>>,
+) -> MapRecipes {
+    MapRecipes {
+        normal: normal.and_then(MapSource::recipe),
+        emissive: emissive.and_then(MapSource::recipe),
+    }
+}
+
+/// A map field `field` read by `parse` (redo 8.3): a string is a file, an
+/// object a recipe, `null` neither.
+fn map_source<'de, D, R>(
+    deserializer: D,
+    field: &str,
+    parse: fn(&str, serde_json::Map<String, serde_json::Value>) -> Result<R, String>,
+) -> Result<Option<MapSource<R>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    use serde::de::Error;
+    match Option::<serde_json::Value>::deserialize(deserializer)? {
+        None => Ok(None),
+        Some(serde_json::Value::String(path)) => Ok(Some(MapSource::File(path))),
+        Some(serde_json::Value::Object(fields)) => parse(field, fields)
+            .map(|recipe| Some(MapSource::Recipe(recipe)))
+            .map_err(D::Error::custom),
+        Some(other) => Err(D::Error::custom(format!(
+            "{field}: expected a file's path or a recipe object (got {other})"
+        ))),
+    }
+}
+
+/// A sprite's or sheet's `normal_map`: a file or a recipe.
+fn normal_source<'de, D>(deserializer: D) -> Result<Option<MapSource<NormalRecipe>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    map_source(deserializer, "normal_map", parse_normal_recipe)
+}
+
+/// A sprite's or sheet's `emissive_mask`: a file or a recipe.
+fn emissive_source<'de, D>(deserializer: D) -> Result<Option<MapSource<EmissiveRecipe>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    map_source(deserializer, "emissive_mask", parse_emissive_recipe)
+}
+
+/// An `aseprite` entry's map at `field`: a recipe alone.
+fn recipe_only<'de, D, R: Clone>(
+    deserializer: D,
+    field: &str,
+    parse: fn(&str, serde_json::Map<String, serde_json::Value>) -> Result<R, String>,
+) -> Result<Option<R>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    match map_source(deserializer, field, parse)? {
+        Some(MapSource::File(path)) => Err(serde::de::Error::custom(format!(
+            "{field}: an `aseprite` entry derives its maps by a recipe; '{path}' names a file"
+        ))),
+        source => Ok(source.as_ref().and_then(MapSource::recipe)),
+    }
+}
+
+/// An `aseprite` entry's `normal_map`: a recipe.
+fn normal_recipe<'de, D>(deserializer: D) -> Result<Option<NormalRecipe>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    recipe_only(deserializer, "normal_map", parse_normal_recipe)
+}
+
+/// An `aseprite` entry's `emissive_mask`: a recipe.
+fn emissive_recipe<'de, D>(deserializer: D) -> Result<Option<EmissiveRecipe>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    recipe_only(deserializer, "emissive_mask", parse_emissive_recipe)
+}
+
+/// A normal map's recipe at `field`, or why it is refused (redo 8.3):
+/// `{ "derive": "bevel" }`, with optional `edge` (0.6) and `dome` (0.25),
+/// each finite and at least 0, or `{ "derive": "relief" }`, with optional
+/// `scale` (1.1), finite and above 0. Unknown fields are refused.
+fn parse_normal_recipe(
+    field: &str,
+    mut fields: serde_json::Map<String, serde_json::Value>,
+) -> Result<NormalRecipe, String> {
+    let kind = match fields.remove("derive") {
+        Some(serde_json::Value::String(kind)) => kind,
+        Some(other) => {
+            return Err(format!(
+                "{field}: `derive` must be `bevel` or `relief` (got {other})"
+            ));
+        }
+        None => {
+            return Err(format!(
+                "{field}: a recipe names how it derives, `\"derive\": \"bevel\"` or `\"derive\": \"relief\"`"
+            ));
+        }
+    };
+    let mut number = |name: &str, default: f64, above_0: bool| match fields.remove(name) {
+        None => Ok(default),
+        Some(value) => {
+            let number = value
+                .as_f64()
+                .filter(|n| n.is_finite() && if above_0 { *n > 0.0 } else { *n >= 0.0 });
+            number.ok_or_else(|| {
+                let rule = if above_0 { "above 0" } else { "at least 0" };
+                format!("{field}: `{name}` must be a finite number {rule} (got {value})")
+            })
+        }
+    };
+    // 01's numbers, `NormalRecipe::BEVEL`'s and `NormalRecipe::RELIEF`'s.
+    let (recipe, takes) = match kind.as_str() {
+        "bevel" => {
+            let edge = number("edge", 0.6, false)?;
+            let dome = number("dome", 0.25, false)?;
+            (NormalRecipe::Bevel { edge, dome }, "`edge` and `dome`")
+        }
+        "relief" => (
+            NormalRecipe::Relief {
+                scale: number("scale", 1.1, true)?,
+            },
+            "`scale`",
+        ),
+        other => {
+            return Err(format!(
+                "{field}: `derive` must be `bevel` or `relief` (got `{other}`)"
+            ));
+        }
+    };
+    if let Some(unknown) = fields.keys().next() {
+        return Err(format!(
+            "{field}: unknown field `{unknown}`; a `{kind}` recipe takes {takes}"
+        ));
+    }
+    Ok(recipe)
+}
+
+/// The most colours an emissive recipe lists (redo 8.3).
+const MAX_GLOW_COLORS: usize = 64;
+
+/// An emissive mask's recipe at `field`, or why it is refused (redo 8.3):
+/// `{ "colors": [...] }`, 1 to 64 colours, each `#rrggbb` (opaque) or
+/// `#rrggbbaa`. Unknown fields are refused.
+fn parse_emissive_recipe(
+    field: &str,
+    mut fields: serde_json::Map<String, serde_json::Value>,
+) -> Result<EmissiveRecipe, String> {
+    let colors = match fields.remove("colors") {
+        Some(serde_json::Value::Array(colors)) => colors,
+        Some(other) => {
+            return Err(format!(
+                "{field}: `colors` must be a list of colours (got {other})"
+            ));
+        }
+        None => return Err(format!("{field}: a recipe lists the `colors` that glow")),
+    };
+    if let Some(unknown) = fields.keys().next() {
+        return Err(format!(
+            "{field}: unknown field `{unknown}`; a recipe takes `colors`"
+        ));
+    }
+    if !(1..=MAX_GLOW_COLORS).contains(&colors.len()) {
+        return Err(format!(
+            "{field}: `colors` lists 1 to {MAX_GLOW_COLORS} colours (got {})",
+            colors.len()
+        ));
+    }
+    colors
+        .iter()
+        .enumerate()
+        .map(|(n, color)| {
+            let text = color.as_str().ok_or_else(|| {
+                format!("{field}: colors[{n}] must be `#rrggbb` or `#rrggbbaa` (got {color})")
+            })?;
+            crate::ui::theme_file::parse_color(text)
+                .map_err(|e| format!("{field}: colors[{n}]: {e}"))
+        })
+        .collect::<Result<Vec<_>, _>>()
+        .map(EmissiveRecipe::new)
 }
 
 /// Whether `path` names an Aseprite file: its extension is `aseprite` or
@@ -988,7 +1217,12 @@ struct AsepriteParts {
 /// Entry `id`'s Aseprite file at `path` read for its frames, anchors,
 /// points, boxes and clips (redo 8.3), inflating nothing, or why it is
 /// refused. Every clip is counted against the caps before any is built.
-fn aseprite_parts(id: &str, path: &Path, filter: FilterMode) -> Result<AsepriteParts, String> {
+fn aseprite_parts(
+    id: &str,
+    path: &Path,
+    filter: FilterMode,
+    recipes: &MapRecipes,
+) -> Result<AsepriteParts, String> {
     if !is_aseprite_path(path) {
         return Err(format!(
             "'{}' is not an `.aseprite` or `.ase` file",
@@ -1070,6 +1304,7 @@ fn aseprite_parts(id: &str, path: &Path, filter: FilterMode) -> Result<AsepriteP
                 filter,
                 normal_path: None,
                 emissive_path: None,
+                recipes: recipes.clone(),
                 nine_slice: None,
                 rect: Some([n * width, 0, width, height]),
                 anchor: anchor.and_then(|slice| slice.at(n)).map(key_point),
@@ -1468,6 +1703,9 @@ pub struct ResolvedSprite {
     pub filter: FilterMode,
     pub normal_path: Option<PathBuf>,
     pub emissive_path: Option<PathBuf>,
+    /// The maps it derives from its own pixels, where its entry gives a
+    /// recipe in a file's place (redo 8.3).
+    pub recipes: MapRecipes,
     /// Nine-slice insets `[left, top, right, bottom]` in source pixels.
     pub nine_slice: Option<[u32; 4]>,
     /// A sheet frame's `[x, y, width, height]` in its file (redo 7.9);
@@ -1689,8 +1927,8 @@ impl ResolvedManifest {
             let files = SpriteFiles {
                 section: "sprites",
                 path: &entry.path,
-                normal_map: entry.normal_map.as_deref(),
-                emissive_mask: entry.emissive_mask.as_deref(),
+                normal_map: entry.normal_map.as_ref().and_then(MapSource::file),
+                emissive_mask: entry.emissive_mask.as_ref().and_then(MapSource::file),
             };
             // A sprite with a file that did not resolve is left out.
             let Some((full_path, normal_path, emissive_path)) =
@@ -1705,6 +1943,7 @@ impl ResolvedManifest {
                     filter: entry.filter,
                     normal_path,
                     emissive_path,
+                    recipes: map_recipes(entry.normal_map.as_ref(), entry.emissive_mask.as_ref()),
                     nine_slice: entry.nine_slice,
                     rect: None,
                     anchor: entry.anchor,
@@ -1722,9 +1961,10 @@ impl ResolvedManifest {
             let files = SpriteFiles {
                 section: "sheets",
                 path: &entry.path,
-                normal_map: entry.normal_map.as_deref(),
-                emissive_mask: entry.emissive_mask.as_deref(),
+                normal_map: entry.normal_map.as_ref().and_then(MapSource::file),
+                emissive_mask: entry.emissive_mask.as_ref().and_then(MapSource::file),
             };
+            let recipes = map_recipes(entry.normal_map.as_ref(), entry.emissive_mask.as_ref());
             let Some((full_path, normal_path, emissive_path)) =
                 files.resolve(base_dir, &id, sink)?
             else {
@@ -1750,6 +1990,7 @@ impl ResolvedManifest {
                         filter: entry.filter,
                         normal_path: normal_path.clone(),
                         emissive_path: emissive_path.clone(),
+                        recipes: recipes.clone(),
                         nine_slice: None,
                         rect: Some(rect),
                         anchor: entry.anchor,
@@ -1793,7 +2034,11 @@ impl ResolvedManifest {
             let Some((full_path, _, _)) = files.resolve(base_dir, &id, sink)? else {
                 continue;
             };
-            let parts = match aseprite_parts(&id, &full_path, entry.filter) {
+            let recipes = MapRecipes {
+                normal: entry.normal_map,
+                emissive: entry.emissive_mask,
+            };
+            let parts = match aseprite_parts(&id, &full_path, entry.filter, &recipes) {
                 Ok(parts) => parts,
                 Err(reason) => {
                     sink.report(ManifestError::InvalidAseprite { id, reason })?;
