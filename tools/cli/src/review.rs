@@ -119,9 +119,16 @@ struct Round {
 }
 
 /// Runs `asset review` on the game in `dir`: writes the review, prints its
-/// report and the page's path, then serves it with `--serve`.
-pub(crate) fn run(dir: &Path, args: &ReviewArgs) -> anyhow::Result<bool> {
+/// report and the page's path, then serves it with `--serve`. `held`, the
+/// game's asset commands' lock, drops once the page is written, so a
+/// served review holds up no other command.
+pub(crate) fn run(
+    dir: &Path,
+    args: &ReviewArgs,
+    held: crate::serial::Held,
+) -> anyhow::Result<bool> {
     let written = review(dir, args)?;
+    drop(held);
     for line in &written.lines {
         println!("{line}");
     }

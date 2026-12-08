@@ -740,3 +740,57 @@ fn a_diff_marks_each_changed_pixel_and_each_one_side_lacks() {
     assert_eq!(diff.get(1, 0), CHANGED);
     assert_eq!(diff.get(2, 0), CHANGED);
 }
+
+#[test]
+fn the_serial_lock_drops_before_a_review_serves() {
+    let f = game();
+    f.art(
+        "tile.png",
+        crate::generate::tests::rgba_png([2, 2], [90, 60, 30, 255]),
+    );
+    f.family(
+        "tiles",
+        json!({}),
+        &json!([
+            { "copy": ["assets/sprites/tile.png", "../art/tile.png"] },
+            { "fragment": { "sprites": { "tile": { "path": "sprites/tile.png" } } } }
+        ]),
+    );
+    // `main` takes the lock and hands it to the review, which drops it
+    // once its page is written and then serves until the process ends.
+    let held = crate::serial::hold(&f.game).unwrap();
+    let game = f.game.clone();
+    let serving = ReviewArgs {
+        serve: true,
+        port: Some(0),
+        ..args()
+    };
+    let review = std::thread::spawn(move || run(&game, &serving, held));
+    // A build takes the lock once the review drops it, within a minute.
+    let (took, taken) = std::sync::mpsc::channel();
+    let game = f.game.clone();
+    std::thread::spawn(move || took.send(crate::serial::hold(&game)).unwrap());
+    let held = taken
+        .recv_timeout(std::time::Duration::from_secs(60))
+        .expect("the review drops the lock")
+        .unwrap();
+    assert!(
+        !review.is_finished(),
+        "the review ended: {:?}",
+        review.join().unwrap()
+    );
+    assert!(folder(&f).join(PAGE).exists());
+    let tiles = crate::generate::BuildArgs {
+        families: vec!["tiles".to_owned()],
+        ..crate::generate::BuildArgs::default()
+    };
+    let outcome = crate::generate::build(&f.game, &tiles, &mut crate::level::write_file).unwrap();
+    drop(held);
+    assert!(outcome.lines[0].starts_with("tiles: wrote 1 of 1 files"));
+    assert!(f.has("assets/sprites/tile.png"));
+    assert!(
+        !review.is_finished(),
+        "the review stopped serving: {:?}",
+        review.join().unwrap()
+    );
+}

@@ -8,7 +8,8 @@
 //! copies drawn PNG and Aseprite files in, lists them and checks the game
 //! (redo 8.3); a game's family files (redo 8.16) state its generated art,
 //! which `asset build` builds, `asset lock` locks, `asset unlock` unlocks
-//! and `asset review` writes a page to review them on.
+//! and `asset review` writes a page to review them on; a game's `asset`
+//! commands run one at a time ([`serial`]).
 
 mod args;
 mod asset;
@@ -30,6 +31,7 @@ mod review;
 mod review_page;
 mod run;
 mod schema;
+mod serial;
 mod serve;
 mod sha256;
 
@@ -112,25 +114,20 @@ fn main() -> ExitCode {
             "level",
             current_dir().and_then(|dir| level::run(&dir, &args)),
         ),
-        Command::AssetAdd(args) => finish(
-            "asset add",
-            current_dir().and_then(|dir| asset::run(&dir, &args)),
-        ),
-        Command::AssetBuild(args) => finish(
-            "asset build",
-            current_dir().and_then(|dir| generate::run(&dir, &args)),
-        ),
-        Command::AssetLock(names) => finish(
-            "asset lock",
-            current_dir().and_then(|dir| lock::run_lock(&dir, &names)),
-        ),
-        Command::AssetUnlock(names) => finish(
-            "asset unlock",
-            current_dir().and_then(|dir| lock::run_unlock(&dir, &names)),
-        ),
+        Command::AssetAdd(args) => finish("asset add", held(|dir| asset::run(dir, &args))),
+        Command::AssetBuild(args) => finish("asset build", held(|dir| generate::run(dir, &args))),
+        Command::AssetLock(names) => finish("asset lock", held(|dir| lock::run_lock(dir, &names))),
+        Command::AssetUnlock(names) => {
+            finish("asset unlock", held(|dir| lock::run_unlock(dir, &names)))
+        }
+        // The review drops the lock once its page is written, before it
+        // serves.
         Command::AssetReview(args) => finish(
             "asset review",
-            current_dir().and_then(|dir| review::run(&dir, &args)),
+            current_dir().and_then(|dir| {
+                let held = serial::hold(&dir)?;
+                review::run(&dir, &args, held)
+            }),
         ),
     }
 }
@@ -138,6 +135,14 @@ fn main() -> ExitCode {
 /// The current folder, the game's for every command but `new`.
 fn current_dir() -> anyhow::Result<std::path::PathBuf> {
     std::env::current_dir().map_err(|e| anyhow::anyhow!("no current folder: {e}"))
+}
+
+/// Runs an `asset` verb on the game in the current folder, one at a time:
+/// it holds [`serial::hold`]'s lock until its work ends.
+fn held(work: impl FnOnce(&std::path::Path) -> anyhow::Result<bool>) -> anyhow::Result<bool> {
+    let dir = current_dir()?;
+    let _held = serial::hold(&dir)?;
+    work(&dir)
 }
 
 /// A command's exit: 0 when it succeeded, 1 when it found errors or failed,
