@@ -219,7 +219,10 @@ pub(crate) fn review_with(
     for family in &families {
         let keys = items_of(&raw, &game, &inventory[&family.name]);
         let keys: Vec<&str> = keys.iter().map(String::as_str).collect();
-        checks::unmatched(&family.checks, &family.palette, &keys)
+        let scenes: Vec<&str> = (family.scenes.iter())
+            .map(|scene| scene.name.as_str())
+            .collect();
+        checks::unmatched(&family.checks, &family.palette, &keys, &scenes)
             .map_err(|e| anyhow!("{}: {e}", family.file))?;
     }
     let folder = args.out.as_ref().map_or_else(
@@ -293,8 +296,6 @@ pub(crate) fn review_with(
             items.push(item);
             subjects.push(subject);
         }
-        let report = checks::run(&family.checks, &family.palette, &subjects)
-            .map_err(|e| anyhow!("{}: {e}", family.file))?;
         // The family's files, then each file an item names.
         let mut files: BTreeSet<String> = owned.files.union(&owned.placeholders).cloned().collect();
         files.extend(items.iter().filter_map(|item| item.file.clone()));
@@ -348,6 +349,47 @@ pub(crate) fn review_with(
         } else {
             scene_run.family(family, shoot)?
         };
+        // The checks, on the items and the stills of each scene they read,
+        // from the round's folder; the images they show, zoomed.
+        let read = checks::scenes_read(&family.checks);
+        let stills = (family.scenes.iter())
+            .map(|scene| {
+                let key = format!("{}.{}", family.name, scene.name);
+                let files = (scenes.records.iter())
+                    .find(|(shot, _)| *shot == key && read.contains(&scene.name))
+                    .map(|(_, record)| record.files.as_slice())
+                    .unwrap_or_default();
+                let frames = (files.iter())
+                    .map(|file| {
+                        let path = work.join(file);
+                        let bytes = std::fs::read(&path)
+                            .with_context(|| format!("cannot read '{}'", path.display()))?;
+                        let image =
+                            png::decode(&bytes).with_context(|| format!("'{}'", path.display()))?;
+                        Ok((file.clone(), image))
+                    })
+                    .collect::<anyhow::Result<_>>()?;
+                Ok(checks::Stills {
+                    scene: scene.name.clone(),
+                    frames,
+                })
+            })
+            .collect::<anyhow::Result<Vec<_>>>()?;
+        let mut report = checks::run(&family.checks, &family.palette, &subjects, &stills)
+            .map_err(|e| anyhow!("{}: {e}", family.file))?;
+        let mut check_images = Vec::new();
+        for shown in std::mem::take(&mut report.images) {
+            let zoom = zoom(shown.image.size);
+            let rel = format!(
+                "images/checks/{}/{}@{zoom}x.png",
+                family.name,
+                file_name(&shown.file)
+            );
+            check_images.push((
+                shown.caption,
+                draw.write_image(&rel, &scale(&shown.image, zoom))?,
+            ));
+        }
         let mut line = format!(
             "{}: {} items, {} files",
             family.name,
@@ -394,6 +436,7 @@ pub(crate) fn review_with(
             changes,
             scenes: scenes.views,
             checks: report,
+            check_images,
         });
     }
 
@@ -1181,6 +1224,9 @@ impl Draw<'_> {
             id: id.to_owned(),
             image: Rc::new(cut.clone()),
             normal: (normal.as_ref())
+                .filter(|(_, _, map)| whole(map))
+                .map(|(_, _, map)| Rc::new(map.clone())),
+            emissive: (emissive.as_ref())
                 .filter(|(_, _, map)| whole(map))
                 .map(|(_, _, map)| Rc::new(map.clone())),
             anchor: sprite.anchor,

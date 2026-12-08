@@ -136,6 +136,8 @@ pub(crate) struct FamilyView {
     pub(crate) scenes: Vec<SceneView>,
     /// What its checks found.
     pub(crate) checks: crate::checks::Report,
+    /// The images its checks show, each under its caption.
+    pub(crate) check_images: Vec<(String, Img)>,
 }
 
 /// A note the owner took on a round, and its answer.
@@ -527,7 +529,7 @@ pub(crate) fn section(round: u32, families: &[FamilyView]) -> String {
         if !family.notes.is_empty() {
             let _ = write!(out, "<p class=\"brief\">{}</p>", escape(&family.notes));
         }
-        checks(&mut out, &family.checks);
+        checks(&mut out, &family.checks, &family.check_images);
         for one in &family.items {
             item(&mut out, one);
         }
@@ -552,8 +554,8 @@ pub(crate) fn section(round: u32, families: &[FamilyView]) -> String {
 }
 
 /// A family's Checks table: each check that ran with its items passed and
-/// missed, then each miss.
-fn checks(out: &mut String, report: &crate::checks::Report) {
+/// missed, then each miss, then the images the checks show.
+fn checks(out: &mut String, report: &crate::checks::Report, images: &[(String, Img)]) {
     if report.counts.is_empty() {
         return;
     }
@@ -575,6 +577,13 @@ fn checks(out: &mut String, report: &crate::checks::Report) {
             let _ = write!(out, "<li class=\"miss\"><code>{}</code></li>", escape(miss));
         }
         out.push_str("</ul>");
+    }
+    if !images.is_empty() {
+        out.push_str("<div>");
+        for (caption, image) in images {
+            out.push_str(&figure(image, caption));
+        }
+        out.push_str("</div>");
     }
 }
 

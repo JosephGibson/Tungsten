@@ -95,3 +95,29 @@ fn review_page_shows_rounds_newest_first_with_their_notes() {
     assert!(page.contains("devicePixelRatio"));
     assert!(!page.contains("http"));
 }
+
+#[test]
+fn review_page_shows_the_checks_images_after_their_misses() {
+    let report = crate::checks::Report {
+        counts: vec![("overlay".to_owned(), 0, 1)],
+        misses: vec!["overlay sprites.edge: it lifts red 14 to 59".to_owned()],
+        images: Vec::new(),
+    };
+    let image = |name: &str| Img {
+        src: format!("round-1/images/checks/fx/{name}"),
+        size: [8, 4],
+    };
+    let mut out = String::new();
+    checks(
+        &mut out,
+        &report,
+        &[
+            ("overlay edge, in linear light".to_owned(), image("a.png")),
+            ("overlay edge, in sRGB".to_owned(), image("b.png")),
+        ],
+    );
+    let misses = out.find("<ul class=\"misses\">").unwrap();
+    let images = out.find("</ul><div><figure>").unwrap();
+    assert!(misses < images);
+    assert!(out.ends_with("<figcaption>overlay edge, in sRGB</figcaption></figure></div>"));
+}

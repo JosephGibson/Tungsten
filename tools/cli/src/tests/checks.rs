@@ -1,5 +1,5 @@
 //! The checks' format, each check on items made here and on example 03's
-//! walker read in place, and the report.
+//! walker and iso sprites read in place, and the report.
 
 use std::path::Path;
 use std::rc::Rc;
@@ -20,6 +20,11 @@ fn strings(items: &[&str]) -> Vec<String> {
 
 fn checks(value: &Value, palette: &[String]) -> Checks {
     parse(Some(value), palette).unwrap()
+}
+
+/// The checks on `subjects`, the family having no scene.
+fn run(checks: &Checks, palette: &[String], subjects: &[Subject]) -> Result<Report, String> {
+    super::run(checks, palette, subjects, &[])
 }
 
 /// A sound at `key`: its peak in dBFS, whether it loops and its samples,
@@ -45,6 +50,7 @@ fn frame(id: &str, image: Rgba) -> Frame {
         id: id.to_owned(),
         image: Rc::new(image),
         normal: None,
+        emissive: None,
         anchor: None,
         points: BTreeMap::new(),
         boxes: BTreeMap::new(),
@@ -118,7 +124,7 @@ fn each_refusal_names_its_field() {
         ),
         (
             json!({ "lint": true }),
-            "checks.lint: no check of that name; the checks are expect, palette, loops, tiles, stand, anchors, hurtbox",
+            "checks.lint: no check of that name; the checks are expect, palette, loops, tiles, stand, anchors, hurtbox, lit, overlay, seams",
         ),
         (
             json!({ "loops": 1 }),
@@ -216,6 +222,62 @@ fn each_refusal_names_its_field() {
             json!({ "hurtbox": { "box": "", "cover": 0.9 } }),
             "checks.hurtbox.box: must be a box's name",
         ),
+        (
+            json!({ "lit": true }),
+            "checks.lit: needs its settings, an object with ambient and light",
+        ),
+        (
+            json!({ "lit": { "ambient": [0.2, 0.2, 0.2] } }),
+            "checks.lit: needs ambient and light",
+        ),
+        (
+            json!({ "lit": { "ambient": [0.2, 0.2], "light": { "intensity": 1, "radius": 64, "at": [0, 0] } } }),
+            "checks.lit.ambient: must be [r, g, b], each linear, 0 or more",
+        ),
+        (
+            json!({ "lit": { "ambient": [0.2, 0.2, 0.2], "light": { "intensity": 1, "radius": 64 } } }),
+            "checks.lit.light: needs at",
+        ),
+        (
+            json!({ "lit": { "ambient": [0.2, 0.2, 0.2], "light": { "intensity": 1, "radius": 0, "at": [0, 0] } } }),
+            "checks.lit.light.radius: must be a number of pixels above 0",
+        ),
+        (
+            json!({ "lit": { "ambient": [0.2, 0.2, 0.2], "light": { "intensity": 1, "radius": 64, "at": [0, 0], "z": 3 } } }),
+            "checks.lit.light.z: no field of that name; a light takes color, intensity, radius, at",
+        ),
+        (
+            json!({ "lit": { "ambient": [0.2, 0.2, 0.2], "light": { "intensity": 1, "radius": 64, "at": [0, 0] }, "clip": 2 } }),
+            "checks.lit.clip: must be a share from 0 to 1",
+        ),
+        (
+            json!({ "overlay": { "ids": ["sprites.edge"], "over": "#0e0e0e" } }),
+            "checks.overlay: needs ids, over and most",
+        ),
+        (
+            json!({ "overlay": { "ids": ["sprites.edge"], "over": "#0e0e0", "most": 32 } }),
+            "checks.overlay.over: must be a colour, #rrggbb",
+        ),
+        (
+            json!({ "overlay": { "ids": ["sprites.edge"], "over": "#0e0e0e", "most": 256 } }),
+            "checks.overlay.most: must be a whole number of sRGB levels from 0 to 255",
+        ),
+        (
+            json!({ "overlay": { "ids": ["sounds.hurt"], "over": "#0e0e0e", "most": 32 } }),
+            "checks.overlay.ids: `sounds.hurt` names no image; the checks read sprites, sheets and aseprite items",
+        ),
+        (
+            json!({ "seams": true }),
+            "checks.seams: needs its settings, an object with scenes",
+        ),
+        (
+            json!({ "seams": { "scenes": "hud" } }),
+            "checks.seams.scenes: must be an array of the family's scene names",
+        ),
+        (
+            json!({ "seams": { "scenes": ["hud"], "least": 1 } }),
+            "checks.seams.least: must be a whole number of pixels, 2 or more",
+        ),
     ] {
         assert_eq!(parse(Some(&value), &[]).unwrap_err(), error, "{value}");
     }
@@ -236,6 +298,10 @@ fn each_refusal_names_its_field() {
         (
             json!({ "tiles": { "sets": [{ "ids": ["sprites.b*", "sprites.gone"], "join": "x" }] } }),
             "checks.tiles.sets[0].ids: `sprites.gone` matches no item",
+        ),
+        (
+            json!({ "overlay": { "ids": ["sprites.gone"], "over": "#000000", "most": 32 } }),
+            "checks.overlay.ids: `sprites.gone` matches no item",
         ),
     ] {
         let named = checks(&value, &[]);
@@ -466,6 +532,7 @@ fn a_record_reads_back_and_names_a_bad_field() {
     let report = Report {
         counts: vec![("palette".to_owned(), 2, 1)],
         misses: vec!["palette sprites.a: 1 pixel off the palette".to_owned()],
+        images: Vec::new(),
     };
     let recorded = Recorded::of(&report);
     assert_eq!(
@@ -488,7 +555,8 @@ fn the_schema_takes_each_check_and_its_settings() {
     assert_eq!(
         (schema["properties"].as_object().unwrap().keys()).collect::<Vec<_>>(),
         [
-            "anchors", "expect", "hurtbox", "loops", "palette", "stand", "tiles"
+            "anchors", "expect", "hurtbox", "lit", "loops", "overlay", "palette", "seams", "stand",
+            "tiles"
         ]
     );
     // A check that needs its settings takes false, never true.
@@ -508,6 +576,19 @@ fn the_schema_takes_each_check_and_its_settings() {
     assert_eq!(
         schema["properties"]["hurtbox"]["oneOf"][1]["anyOf"],
         json!([{ "required": ["cover"] }])
+    );
+    // Settings needed together are required together.
+    assert_eq!(
+        schema["properties"]["lit"]["oneOf"][1]["anyOf"],
+        json!([{ "required": ["ambient", "light"] }])
+    );
+    assert_eq!(
+        schema["properties"]["lit"]["oneOf"][1]["properties"]["light"]["required"],
+        json!(["intensity", "radius", "at"])
+    );
+    assert_eq!(
+        schema["properties"]["overlay"]["oneOf"][1]["anyOf"],
+        json!([{ "required": ["ids", "over", "most"] }])
     );
     assert!(
         schema["properties"]["loops"]["oneOf"][1]
@@ -787,4 +868,385 @@ fn the_fixtures_walker_holds_its_marks_over_its_eight_facings_and_its_hurt_box()
     assert_eq!(report.misses, Vec::<String>::new());
     assert_eq!(count(&report, "anchors"), (1, 0));
     assert_eq!(count(&report, "hurtbox"), (1, 0));
+}
+
+/// A `size` image of `pixel`, with `pixels` set at their places.
+fn painted(size: [u32; 2], pixel: [u8; 4], pixels: &[([u32; 2], [u8; 4])]) -> Rgba {
+    let mut image = Rgba::filled(size, pixel);
+    for ([x, y], pixel) in pixels {
+        image.set(*x, *y, *pixel);
+    }
+    image
+}
+
+#[test]
+fn the_cpu_light_matches_the_shaders_formula_on_hand_worked_pixels() {
+    // A 7×3 frame, the light over its middle, pixel (3, 1)'s centre:
+    // ambient 0.1, colour (1, 0.5, 0.25) at intensity 2, radius 6, so a
+    // pixel 3 px off takes falloff 0.5 and `l` = normalize(±3, 0, 3).
+    let lit = light::Lit {
+        ambient: [0.1; 3],
+        light: light::Light {
+            color: [1.0, 0.5, 0.25],
+            intensity: 2.0,
+            radius: 6.0,
+            at: [0.0, 0.0],
+        },
+        clip: None,
+        dark: None,
+    };
+    const GREY: [u8; 4] = [128, 128, 128, 255];
+    const FLAT: [u8; 4] = [128, 128, 255, 255];
+    const WEST: [u8; 4] = [0, 128, 128, 255];
+    const DOWN: [u8; 4] = [128, 255, 128, 255];
+    let image = painted(
+        [7, 3],
+        GREY,
+        &[
+            ([3, 1], [255; 4]),
+            ([5, 1], [255, 0, 0, 255]),
+            ([1, 1], [0, 0, 0, 255]),
+        ],
+    );
+    let normal = painted(
+        [7, 3],
+        FLAT,
+        &[
+            ([0, 1], WEST),
+            ([6, 1], WEST),
+            ([3, 0], DOWN),
+            ([3, 2], DOWN),
+        ],
+    );
+    let mut frame = frame("lamp", image);
+    frame.emissive = Some(Rc::new(painted(
+        [7, 3],
+        CLEAR,
+        &[([1, 1], [200, 100, 0, 64])],
+    )));
+    let rgb = light::light(&frame, &normal, &lit);
+    for ([x, y], want) in [
+        // Under the light, white and flat: 0.1 + 2 × (1, 0.5, 0.25) × n·l,
+        // the map's 128s making n (0.0039, 0.0039, 0.99998), n·l 0.999985.
+        ([3, 1], [2.099_969_243, 1.099_984_622, 0.599_992_311]),
+        // West of it, its map facing west, away: the ambient alone, the
+        // grey's 0.215861 linear times 0.1.
+        ([0, 1], [0.021_586_050; 3]),
+        // East of it, facing west, toward it: n·l 0.709869, falloff² 0.25.
+        ([6, 1], [0.098_202_371, 0.059_894_210, 0.040_740_130]),
+        // 2 px east, red and flat: n·l 0.829862, falloff 2/3.
+        ([5, 1], [0.837_655_322, 0.0, 0.0]),
+        // Above it, its map facing down, y running down, toward it: n·l
+        // 0.319943, falloff 5/6.
+        ([3, 0], [0.117_507_013, 0.069_546_531, 0.045_566_291]),
+        // Below it, facing down, away: the ambient alone.
+        ([3, 2], [0.021_586_050; 3]),
+        // Black, its glow (200, 100, 0) at alpha 64 premultiplied and cut
+        // to (50, 25, 0), as the loader holds it, added unlit.
+        ([1, 1], [0.196_078_431, 0.098_039_216, 0.0]),
+    ] {
+        let got = rgb[(y * 7 + x) as usize].rgb();
+        assert!(
+            got.iter()
+                .zip(want)
+                .all(|(got, want)| (got - want).abs() < 1e-6),
+            "({x}, {y}): {got:?}, not {want:?}"
+        );
+    }
+}
+
+#[test]
+fn a_near_white_albedo_under_a_light_of_intensity_1_6_misses_clip() {
+    // 03's crypt's light, warm at 1.6 over 160 px, here over each frame's
+    // middle, under 01's indoor ambient.
+    let lit = checks(
+        &json!({ "lit": {
+            "ambient": [0.22, 0.205, 0.235],
+            "light": { "color": [1.0, 0.78, 0.5], "intensity": 1.6, "radius": 160, "at": [0, 0] },
+            "clip": 0.05
+        } }),
+        &[],
+    );
+    let flat = Rc::new(Rgba::filled([16, 16], [128, 128, 255, 255]));
+    let mut items = Vec::new();
+    for (key, level) in [("sprites.plaster", 250), ("sprites.stone", 150)] {
+        let mut frame = frame(
+            key.split_once('.').unwrap().1,
+            Rgba::filled([16, 16], [level, level, level, 255]),
+        );
+        frame.normal = Some(Rc::clone(&flat));
+        items.push(item(key, frame));
+    }
+    // An item with no normal map is not lit.
+    items.push(sprite(
+        "sprites.sign",
+        Rgba::filled([4, 4], [250, 250, 250, 255]),
+    ));
+    let report = run(&lit, &[], &items).unwrap();
+    assert_eq!(
+        report.misses,
+        [
+            "lit sprites.plaster: 1.00 of its opaque pixels reach 255 in a channel, over 0.05, at plaster"
+        ]
+    );
+    assert_eq!(count(&report, "lit"), (1, 1));
+    // The page shows each lit item's frame.
+    let captions: Vec<&str> = (report.images.iter())
+        .map(|image| image.caption.as_str())
+        .collect();
+    assert_eq!(captions, ["lit plaster", "lit stone"]);
+    // Its middle clipped in red and green, the warm light's blue at half.
+    assert_eq!(report.images[0].image.get(8, 8), [255, 255, 253, 255]);
+    // With neither share, `lit` shows the lit frames and judges nothing.
+    let shown = checks(
+        &json!({ "lit": {
+            "ambient": [0.22, 0.205, 0.235],
+            "light": { "color": [1.0, 0.78, 0.5], "intensity": 1.6, "radius": 160, "at": [0, 0] }
+        } }),
+        &[],
+    );
+    let report = run(&shown, &[], &items).unwrap();
+    assert_eq!((count(&report, "lit"), report.images.len()), ((0, 0), 2));
+}
+
+#[test]
+fn the_first_hurt_edge_misses_overlay_and_the_accepted_one_passes() {
+    // e01sfx's hurt edge over the dark, red 14: its first cut, the red that
+    // at alpha 72 lifts 14 to 59 in linear light where the sheet's sRGB
+    // blend showed 40, read heavy; the accepted edge lifts it to about 36.
+    // A family holding its veils to 32 levels over that dark.
+    let edge = |alpha: u8| Rgba::filled([8, 4], [106, 0, 0, alpha]);
+    let items = [
+        sprite("sprites.edge_first", edge(72)),
+        sprite("sprites.edge", edge(24)),
+        sprite("sprites.spark", Rgba::filled([2, 2], [255; 4])),
+    ];
+    let overlay = checks(
+        &json!({ "overlay": { "ids": ["sprites.edge*"], "over": "#0e0e0e", "most": 32 } }),
+        &[],
+    );
+    let report = run(&overlay, &[], &items).unwrap();
+    assert_eq!(
+        report.misses,
+        [
+            "overlay sprites.edge_first: it lifts red 14 to 59 in linear light, 45 levels, past 32, at (0, 0) of edge_first"
+        ]
+    );
+    assert_eq!(count(&report, "overlay"), (1, 1));
+    // Each frame on the page in linear light and in sRGB, side by side.
+    let levels: Vec<(&str, [u8; 4])> = (report.images.iter())
+        .map(|image| (image.caption.as_str(), image.image.get(0, 0)))
+        .collect();
+    assert_eq!(
+        levels,
+        [
+            (
+                "overlay edge_first, in linear light, as the game blends it",
+                [59, 10, 10, 255]
+            ),
+            (
+                "overlay edge_first, in sRGB, as a sheet blends it",
+                [40, 10, 10, 255]
+            ),
+            (
+                "overlay edge, in linear light, as the game blends it",
+                [36, 13, 13, 255]
+            ),
+            (
+                "overlay edge, in sRGB, as a sheet blends it",
+                [23, 13, 13, 255]
+            ),
+        ]
+    );
+}
+
+/// The template check's crate (`scripts/template-check.sh`'s `crate`, its
+/// lid shut) on a 40×32 still of night blue: planks with seam rows between
+/// them every fifth row, iron at its sides and corners.
+fn crate_still() -> Rgba {
+    const IRON: [u8; 4] = [0x2b, 0x21, 0x18, 255];
+    const SEAM: [u8; 4] = [0x5a, 0x41, 0x28, 255];
+    const PLANK: [u8; 4] = [0x9c, 0x7a, 0x4b, 255];
+    let mut still = Rgba::filled([40, 32], [0x10, 0x14, 0x24, 255]);
+    for y in 0..24 {
+        for x in 0..24 {
+            let mut colour = None;
+            if y >= 8 && (1..=22).contains(&x) {
+                let corner = !(4..=19).contains(&x) && !(11..=20).contains(&y);
+                colour = Some(if x == 1 || x == 22 || y == 23 || corner {
+                    IRON
+                } else if (y - 8) % 5 == 4 {
+                    SEAM
+                } else {
+                    PLANK
+                });
+            }
+            if (4..8).contains(&y) {
+                colour = Some(if y == 4 || y == 7 || x == 0 || x == 23 {
+                    IRON
+                } else {
+                    PLANK
+                });
+            }
+            if let Some(colour) = colour {
+                still.set(x + 8, y + 4, colour);
+            }
+        }
+    }
+    still
+}
+
+#[test]
+fn a_72_percent_column_misses_seams_and_the_crates_seam_rows_pass() {
+    // A column at 72 % of its sides over 20 rows, the seam a tile on a half
+    // pixel draws; the crate's seam rows, 20 px at 54 % of the planks.
+    let mut hud = Rgba::filled([40, 30], [200, 200, 200, 255]);
+    for y in 5..25 {
+        hud.set(20, y, [144, 144, 144, 255]);
+    }
+    let stills = [
+        Stills {
+            scene: "hud".to_owned(),
+            frames: vec![("scenes/ui/hud.png".to_owned(), hud)],
+        },
+        Stills {
+            scene: "yard".to_owned(),
+            frames: vec![("scenes/ui/yard.png".to_owned(), crate_still())],
+        },
+        Stills {
+            scene: "title".to_owned(),
+            frames: Vec::new(),
+        },
+    ];
+    let seams = checks(
+        &json!({ "seams": { "scenes": ["hud", "yard", "title"] } }),
+        &[],
+    );
+    let report = super::run(&seams, &[], &[], &stills).unwrap();
+    assert_eq!(
+        report.misses,
+        [
+            "seams scenes.hud: column 20, rows 5 to 24, at 72 % of its sides' luma, in scenes/ui/hud.png"
+        ]
+    );
+    // The title, not shot, is not judged.
+    assert_eq!(count(&report, "seams"), (1, 1));
+    // A run of 20 passes `least` 21; a scene the family lacks, or a skip
+    // naming none, is refused.
+    let longer = checks(&json!({ "seams": { "scenes": ["hud"], "least": 21 } }), &[]);
+    assert_eq!(
+        count(&super::run(&longer, &[], &[], &stills).unwrap(), "seams"),
+        (1, 0)
+    );
+    for (value, error) in [
+        (
+            json!({ "seams": { "scenes": ["menu"] } }),
+            "checks.seams.scenes: `menu` is no scene of the family's",
+        ),
+        (
+            json!({ "seams": { "scenes": ["hud"], "skip": ["scenes.menu"] } }),
+            "checks.seams.skip: `scenes.menu` matches no scene",
+        ),
+    ] {
+        let named = checks(&value, &[]);
+        assert_eq!(
+            super::run(&named, &[], &[], &stills).unwrap_err(),
+            error,
+            "{value}"
+        );
+    }
+}
+
+/// Example 03's locked iso sprites with normal maps, read in place
+/// through its manifest, the brazier's emissive mask with them: its
+/// sprites, and its walker's sheets, each frame in its order.
+fn iso_sprites() -> Vec<Subject> {
+    let assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/03_fixtures/assets");
+    let manifest = ResolvedManifest::load(assets.join("manifest.json")).unwrap();
+    let mut items: BTreeMap<String, Vec<(u32, Frame)>> = BTreeMap::new();
+    for (id, sprite) in &manifest.sprites {
+        let (true, Some(normal)) = (id.starts_with("iso_"), &sprite.normal_path) else {
+            continue;
+        };
+        let cut = |path: &Path| {
+            let file = crate::png::decode(&std::fs::read(path).unwrap()).unwrap();
+            crate::review::crop(&file, sprite.rect).unwrap()
+        };
+        let mut frame = frame(id, cut(&sprite.path));
+        frame.normal = Some(Rc::new(cut(normal)));
+        frame.emissive = (sprite.emissive_path.as_deref()).map(|path| Rc::new(cut(path)));
+        // A sheet's frame registers as `<sheet>_<n>`.
+        let (key, at) = match id.rsplit_once('_') {
+            Some((sheet, at)) if id.starts_with("iso_walker_") => {
+                (format!("sheets.{sheet}"), at.parse().unwrap())
+            }
+            _ => (format!("sprites.{id}"), 0),
+        };
+        items.entry(key).or_default().push((at, frame));
+    }
+    (items.into_iter())
+        .map(|(key, mut frames)| {
+            frames.sort_by_key(|(at, _)| *at);
+            Subject {
+                key,
+                frames: (frames.into_iter())
+                    .map(|(_, frame)| Rc::new(frame))
+                    .collect(),
+                ..Subject::default()
+            }
+        })
+        .collect()
+}
+
+#[test]
+fn the_fixtures_iso_sprites_with_maps_pass_lit_under_one_point_light() {
+    let items = iso_sprites();
+    let sprites: Vec<&str> = (items.iter())
+        .filter_map(|item| item.key.strip_prefix("sprites."))
+        .collect();
+    assert_eq!(
+        sprites,
+        [
+            "iso_brazier",
+            "iso_floor_0",
+            "iso_floor_1",
+            "iso_floor_2",
+            "iso_floor_3",
+            "iso_pillar",
+            "iso_wall_0",
+            "iso_wall_1",
+            "iso_wall_cut",
+        ]
+    );
+    // The walker's 16 sheets, idle and walking each of eight ways, 64
+    // frames.
+    let frames: usize = (items.iter())
+        .filter(|item| item.key.starts_with("sheets.iso_walker_"))
+        .map(|item| item.frames.len())
+        .sum();
+    assert_eq!((items.len(), frames), (25, 64));
+    let brazier = &items
+        .iter()
+        .find(|item| item.key == "sprites.iso_brazier")
+        .unwrap()
+        .frames[0];
+    assert!(brazier.emissive.is_some());
+    // The crypt's ambient and its player's light, warm at 1.6 over 160 px,
+    // where the player carries it: at the walker's feet, its anchor 28 px
+    // under its frame's middle, and so under each frame's. No surface
+    // clips, its brazier's flame a glow; the crypt is dark, its hooded
+    // walker leaving 0.63 of its pixels under 0.02 at the most.
+    let lit = checks(
+        &json!({ "lit": {
+            "ambient": [0.08, 0.09, 0.13],
+            "light": { "color": [1.0, 0.78, 0.5], "intensity": 1.6, "radius": 160, "at": [0, 28] },
+            "clip": 0.05,
+            "dark": 0.7
+        } }),
+        &[],
+    );
+    let report = run(&lit, &[], &items).unwrap();
+    assert_eq!(report.misses, Vec::<String>::new());
+    assert_eq!(count(&report, "lit"), (25, 0));
+    assert_eq!(report.images.len(), 25);
 }

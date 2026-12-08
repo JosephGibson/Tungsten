@@ -3,19 +3,22 @@
 //! each on the family's items as it reads them, each item passed or
 //! missed. A check the field leaves out runs as its default: `expect`,
 //! `loops` and `anchors` on, `palette` on when the family has a palette,
-//! and `tiles`, `stand` and `hurtbox` off, since they need their settings.
+//! and `tiles`, `stand`, `hurtbox`, `lit`, `overlay` and `seams` off, since
+//! they need their settings.
 //!
 //! ```json
 //! "checks": { "expect": { "loudness": { "peak": [-6, -1] } }, "loops": { "skip": ["sounds.crate_*"] } }
 //! ```
 //!
 //! Each check's settings may carry `skip`, the items it leaves out by
-//! `<section>.<id>`, a trailing `*` allowed; `tiles` and `stand` name
-//! their items the same way. These are refused, naming the field: an
+//! `<section>.<id>`, a trailing `*` allowed; `tiles`, `stand` and
+//! `overlay` name their items the same way, and `seams` the family's
+//! scenes by name, its `skip` naming one `scenes.<name>`. These are
+//! refused, naming the field: an
 //! unknown check or setting, a value that is not `false`, `true` or an
 //! object, `true` for a check that needs its settings, a setting out of
 //! shape, `palette` on with no palette, and (when the review runs) a
-//! pattern that matches no item.
+//! pattern that matches no item or a scene the family does not have.
 //!
 //! - `expect`: each item's `expect` block as the review measures it: a
 //!   frame's `size`, `count`, a clip's frames, durations and looping, a
@@ -32,8 +35,11 @@
 //!   three frames or samples, or a frame it cannot read, is not judged.
 //! - `tiles`, `stand`, `anchors` and `hurtbox`: the frames' seams, feet,
 //!   marks and boxes, in [`geometry`].
+//! - `lit`, `overlay` and `seams`: the frames lit and laid over a colour,
+//!   and the scenes' stills, in [`light`].
 
 mod geometry;
+mod light;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
@@ -62,7 +68,7 @@ struct Spec {
 }
 
 /// The checks, in the order they run and report.
-const SPECS: [Spec; 7] = [
+const SPECS: [Spec; 10] = [
     Spec {
         name: "expect",
         settings: &["loudness"],
@@ -105,6 +111,24 @@ const SPECS: [Spec; 7] = [
         needs: Some("cover"),
         about: "With cover: the box (box, hurt) of each frame that has it holds at least cover of the frame's opaque pixels and is at least fill (0.5) opaque. No cover fits every body: 03's walker's hood, arms and shadow leave its hurt box 0.77 of them.",
     },
+    Spec {
+        name: "lit",
+        settings: &["ambient", "light", "clip", "dark"],
+        needs: Some("ambient and light"),
+        about: "With ambient and light: each frame with a normal map lit on the CPU as the lit sprite shader lights it, under the ambient and one point light; with clip, at most that share of its opaque pixels reach 255 in a channel on the lit surface, its glow aside, and with dark, at most that share stay under 0.02 linear luminance, glow and all. Neither has a default: a flame is meant to clip and a cave's back to stay dark. The page shows each item's lit frame, its first that misses, else its first.",
+    },
+    Spec {
+        name: "overlay",
+        settings: &["ids", "over", "most"],
+        needs: Some("ids, over and most"),
+        about: "With ids, over and most: each frame of the items ids names, laid over the colour over in linear light as the game's sRGB target blends, lifts it at most most sRGB levels. No most fits every veil: what reads heavy depends on the colour under it. The page shows the frame that lifts it most in linear light and in sRGB, as a sheet blends it, side by side.",
+    },
+    Spec {
+        name: "seams",
+        settings: &["scenes", "least"],
+        needs: Some("scenes"),
+        about: "With scenes: no still of the scenes it names holds a run of least px (16) or more, down a column or along a row, at 60 to 92 % of the luma of both its sides where they agree within 3 %, the seam a tile on a half pixel draws. A scene not shot, or reviewed with --no-scenes, is not judged.",
+    },
 ];
 
 /// The checks' names, in the order they run.
@@ -138,6 +162,9 @@ enum Settings {
     Stand(geometry::Stand),
     Anchors(geometry::Anchors),
     Hurtbox(geometry::Hurtbox),
+    Lit(light::Lit),
+    Overlay(light::Overlay),
+    Seams(light::Seams),
 }
 
 impl Settings {
@@ -155,6 +182,9 @@ impl Settings {
             "stand" => Self::Stand(geometry::Stand::read(settings)?),
             "anchors" => Self::Anchors(geometry::Anchors::read(settings)?),
             "hurtbox" => Self::Hurtbox(geometry::Hurtbox::read(settings)?),
+            "lit" => Self::Lit(light::Lit::read(settings)?),
+            "overlay" => Self::Overlay(light::Overlay::read(settings)?),
+            "seams" => Self::Seams(light::Seams::read(settings)?),
             _ => return Err(format!("checks.{name}: no check of that name")),
         })
     }
@@ -165,6 +195,7 @@ impl Settings {
         match self {
             Self::Tiles(tiles) => tiles.lists(),
             Self::Stand(stand) => stand.lists(),
+            Self::Overlay(overlay) => overlay.lists(),
             _ => Vec::new(),
         }
     }
@@ -334,6 +365,8 @@ pub(crate) struct Frame {
     pub(crate) image: Rc<Rgba>,
     /// Its normal map, its file's or derived, cut as its image is.
     pub(crate) normal: Option<Rc<Rgba>>,
+    /// Its emissive mask, its file's or derived, cut likewise.
+    pub(crate) emissive: Option<Rc<Rgba>>,
     pub(crate) anchor: Option<[f32; 2]>,
     pub(crate) points: BTreeMap<String, [f32; 2]>,
     /// `[x, y, width, height]`.
@@ -363,12 +396,31 @@ pub(crate) struct SoundSubject {
     pub(crate) samples: Rc<Vec<f32>>,
 }
 
+/// A scene's stills as `seams` reads them: the scene's name and each still,
+/// by the file it was read from; none for a scene not shot or not read.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Stills {
+    pub(crate) scene: String,
+    pub(crate) frames: Vec<(String, Rgba)>,
+}
+
+/// An image a check shows on the page: its caption, a name for its file
+/// and the image.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct CheckImage {
+    pub(crate) caption: String,
+    pub(crate) file: String,
+    pub(crate) image: Rgba,
+}
+
 /// What a family's checks found: each check that ran with its items passed
-/// and missed, and each miss's line, `<check> <key>: <what>`.
+/// and missed, each miss's line, `<check> <key>: <what>`, and the images
+/// they show.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct Report {
     pub(crate) counts: Vec<(String, usize, usize)>,
     pub(crate) misses: Vec<String>,
+    pub(crate) images: Vec<CheckImage>,
 }
 
 impl Report {
@@ -435,40 +487,77 @@ impl Recorded {
 }
 
 /// Refuses a pattern that matches none of the family's items, by their
-/// keys, naming the field: a skip, or an item list of `tiles` or `stand`;
+/// keys, naming the field: a skip, or an item list of `tiles`, `stand` or
+/// `overlay`; and a scene `seams` names that is none of the family's,
+/// `scenes`, against whose keys, `scenes.<name>`, its skip is matched.
 /// `palette` is the family's.
-pub(crate) fn unmatched(checks: &Checks, palette: &[String], keys: &[&str]) -> Result<(), String> {
+pub(crate) fn unmatched(
+    checks: &Checks,
+    palette: &[String],
+    keys: &[&str],
+    scenes: &[&str],
+) -> Result<(), String> {
+    let scene_keys: Vec<String> = (scenes.iter())
+        .map(|scene| format!("scenes.{scene}"))
+        .collect();
     for spec in &SPECS {
         let Some(settings) = checks.settings(spec, !palette.is_empty()) else {
             continue;
         };
         let skip = skips(spec.name, &settings)?;
         let read = Settings::read(spec, &settings)?;
+        let (keys, what): (Vec<&str>, &str) = match &read {
+            Settings::Seams(seams) => {
+                if let Some(scene) =
+                    (seams.scenes.iter()).find(|scene| !scenes.contains(&scene.as_str()))
+                {
+                    return Err(format!(
+                        "checks.seams.scenes: `{scene}` is no scene of the family's"
+                    ));
+                }
+                (scene_keys.iter().map(String::as_str).collect(), "scene")
+            }
+            _ => (keys.to_vec(), "item"),
+        };
         let mut lists = vec![(format!("checks.{}.skip", spec.name), skip.as_slice())];
         lists.extend(read.lists());
         for (field, patterns) in lists {
             if let Some(pattern) =
                 (patterns.iter()).find(|pattern| !keys.iter().any(|key| matches(pattern, key)))
             {
-                return Err(format!("{field}: `{pattern}` matches no item"));
+                return Err(format!("{field}: `{pattern}` matches no {what}"));
             }
         }
     }
     Ok(())
 }
 
-/// Runs the family's `checks` on its items, `subjects`; `palette` is the
-/// family's. The error names a pattern that matches no item.
+/// The scenes whose stills the family's checks read: those `seams` names.
+pub(crate) fn scenes_read(checks: &Checks) -> Vec<String> {
+    let Some(spec) = SPECS.iter().find(|spec| spec.name == "seams") else {
+        return Vec::new();
+    };
+    match (checks.settings(spec, false)).map(|settings| Settings::read(spec, &settings)) {
+        Some(Ok(Settings::Seams(seams))) => seams.scenes,
+        _ => Vec::new(),
+    }
+}
+
+/// Runs the family's `checks` on its items, `subjects`, and its scenes'
+/// stills, `stills`, one for each scene it has; `palette` is the family's.
+/// The error names a pattern that matches no item, or a scene it lacks.
 pub(crate) fn run(
     checks: &Checks,
     palette: &[String],
     subjects: &[Subject],
+    stills: &[Stills],
 ) -> Result<Report, String> {
     let keys: Vec<&str> = subjects
         .iter()
         .map(|subject| subject.key.as_str())
         .collect();
-    unmatched(checks, palette, &keys)?;
+    let scenes: Vec<&str> = stills.iter().map(|still| still.scene.as_str()).collect();
+    unmatched(checks, palette, &keys, &scenes)?;
     let colours = colours(palette);
     let mut report = Report::default();
     for spec in &SPECS {
@@ -476,35 +565,51 @@ pub(crate) fn run(
             continue;
         };
         let skip = skips(spec.name, &settings)?;
+        let skipped = |key: &str| skip.iter().any(|pattern| matches(pattern, key));
         let judged: Vec<&Subject> = (subjects.iter())
-            .filter(|subject| !skip.iter().any(|pattern| matches(pattern, &subject.key)))
+            .filter(|subject| !skipped(&subject.key))
             .collect();
-        let found: Vec<Option<Vec<String>>> = match Settings::read(spec, &settings)? {
-            Settings::Expect(loudness) => (judged.iter())
-                .map(|subject| expect(subject, loudness))
+        let keyed = |found: Vec<Option<Vec<String>>>| -> Vec<(String, Option<Vec<String>>)> {
+            (judged.iter().map(|subject| subject.key.clone()))
+                .zip(found)
+                .collect()
+        };
+        let found = match Settings::read(spec, &settings)? {
+            Settings::Expect(loudness) => keyed(
+                (judged.iter())
+                    .map(|subject| expect(subject, loudness))
+                    .collect(),
+            ),
+            Settings::Palette => keyed(
+                (judged.iter())
+                    .map(|subject| in_palette(subject, &colours))
+                    .collect(),
+            ),
+            Settings::Loops => keyed(judged.iter().map(|subject| loops(subject)).collect()),
+            Settings::Tiles(tiles) => keyed(geometry::tiles(&judged, &tiles)),
+            Settings::Stand(stand) => keyed(geometry::stand(&judged, &stand)),
+            Settings::Anchors(anchors) => keyed(geometry::anchors(&judged, subjects, &anchors)),
+            Settings::Hurtbox(hurtbox) => keyed(geometry::hurtbox(&judged, &hurtbox)),
+            Settings::Lit(lit) => keyed(light::lit(&judged, &lit, &mut report.images)),
+            Settings::Overlay(overlay) => {
+                keyed(light::overlay(&judged, &overlay, &mut report.images))
+            }
+            Settings::Seams(seams) => (stills.iter())
+                .map(|still| (format!("scenes.{}", still.scene), still))
+                .filter(|(key, still)| seams.scenes.contains(&still.scene) && !skipped(key))
+                .map(|(key, still)| (key, light::seams(still, &seams)))
                 .collect(),
-            Settings::Palette => (judged.iter())
-                .map(|subject| in_palette(subject, &colours))
-                .collect(),
-            Settings::Loops => judged.iter().map(|subject| loops(subject)).collect(),
-            Settings::Tiles(tiles) => geometry::tiles(&judged, &tiles),
-            Settings::Stand(stand) => geometry::stand(&judged, &stand),
-            Settings::Anchors(anchors) => geometry::anchors(&judged, subjects, &anchors),
-            Settings::Hurtbox(hurtbox) => geometry::hurtbox(&judged, &hurtbox),
         };
         let (mut passed, mut missed) = (0, 0);
-        for (subject, found) in judged.iter().zip(found) {
+        for (key, found) in found {
             match found {
                 None => {}
                 Some(misses) if misses.is_empty() => passed += 1,
                 Some(misses) => {
                     missed += 1;
-                    report.misses.push(format!(
-                        "{} {}: {}",
-                        spec.name,
-                        subject.key,
-                        misses.join("; ")
-                    ));
+                    report
+                        .misses
+                        .push(format!("{} {key}: {}", spec.name, misses.join("; ")));
                 }
             }
         }
@@ -776,20 +881,26 @@ pub(crate) fn schema() -> Value {
         items
     };
     let share = |description: &str| json!({ "description": description, "type": "number", "minimum": 0, "maximum": 1 });
+    let rgb = json!({
+        "type": "array",
+        "items": { "type": "number", "minimum": 0 },
+        "minItems": 3,
+        "maxItems": 3
+    });
     let mut properties = Map::new();
     for spec in &SPECS {
         let mut settings = Map::new();
         settings.insert("skip".to_owned(), skip.clone());
         for setting in spec.settings {
-            let schema = match *setting {
-                "loudness" => json!({
+            let schema = match (spec.name, *setting) {
+                (_, "loudness") => json!({
                     "description": "Each sound's peak and RMS in dBFS, each [lo, hi].",
                     "type": "object",
                     "additionalProperties": false,
                     "minProperties": 1,
                     "properties": { "peak": range, "rms": range }
                 }),
-                "sets" => json!({
+                (_, "sets") => json!({
                     "description": "Sets of tiles that must meet: each tile equals the set's first on its seam band.",
                     "type": "array",
                     "items": {
@@ -803,25 +914,65 @@ pub(crate) fn schema() -> Value {
                         }
                     }
                 }),
-                "wrap" => items(
+                (_, "wrap") => items(
                     "Items whose frames wrap sideways: each frame's first and last columns hold as many opaque pixels, within 3.",
                 ),
-                "ids" => items("Items whose frames stand on their foot."),
-                "hang" => items("Items whose frames hang from their top."),
-                "step" => json!({
+                ("stand", "ids") => items("Items whose frames stand on their foot."),
+                (_, "hang") => items("Items whose frames hang from their top."),
+                (_, "step") => json!({
                     "description": "How far a point may move between a clip's frames, in pixels (8).",
                     "type": "number",
                     "exclusiveMinimum": 0
                 }),
-                "facings" => json!({
+                (_, "facings") => json!({
                     "description": "Whether a clip's e and w, ne and nw, se and sw frames mirror each other's marks.",
                     "type": "boolean"
                 }),
-                "box" => {
+                (_, "box") => {
                     json!({ "description": "The box's name (hurt).", "type": "string", "minLength": 1 })
                 }
-                "cover" => share("The least share of the frame's opaque pixels the box holds."),
-                "fill" => share("The least share of the box that is opaque (0.5)."),
+                (_, "cover") => {
+                    share("The least share of the frame's opaque pixels the box holds.")
+                }
+                (_, "fill") => share("The least share of the box that is opaque (0.5)."),
+                (_, "ambient") => {
+                    let mut ambient = rgb.clone();
+                    ambient["description"] = json!("The ambient light, linear [r, g, b].");
+                    ambient
+                }
+                (_, "light") => json!({
+                    "description": "One point light: its colour, linear [r, g, b] (white), its intensity, its radius in pixels and where it is, [x, y] in pixels from the frame's middle, y down.",
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["intensity", "radius", "at"],
+                    "properties": {
+                        "color": rgb,
+                        "intensity": { "type": "number", "minimum": 0 },
+                        "radius": { "type": "number", "exclusiveMinimum": 0 },
+                        "at": range
+                    }
+                }),
+                (_, "clip") => share(
+                    "The most share of a frame's opaque pixels whose lit surface reaches 255 in a channel, its glow aside; judged only when set.",
+                ),
+                (_, "dark") => share(
+                    "The most share of them that stay under 0.02 linear luminance; judged only when set.",
+                ),
+                ("overlay", "ids") => items("Items laid over the colour."),
+                (_, "over") => {
+                    json!({ "description": "The colour they lie over, #rrggbb.", "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" })
+                }
+                (_, "most") => {
+                    json!({ "description": "The most sRGB levels they may lift it.", "type": "integer", "minimum": 0, "maximum": 255 })
+                }
+                (_, "scenes") => json!({
+                    "description": "The family's scenes whose stills it reads, by name.",
+                    "type": "array",
+                    "items": { "type": "string", "minLength": 1 }
+                }),
+                (_, "least") => {
+                    json!({ "description": "The shortest run that misses, in pixels (16).", "type": "integer", "minimum": 2 })
+                }
                 _ => json!({}),
             };
             settings.insert((*setting).to_owned(), schema);
@@ -832,7 +983,12 @@ pub(crate) fn schema() -> Value {
             // It runs only with one of the settings it needs.
             Some(needs) => {
                 object["anyOf"] = (needs.split(" or "))
-                    .map(|setting| json!({ "required": [setting] }))
+                    .map(|settings| {
+                        let required: Vec<&str> = (settings.split(" and "))
+                            .flat_map(|part| part.split(", "))
+                            .collect();
+                        json!({ "required": required })
+                    })
                     .collect();
                 json!({ "const": false })
             }

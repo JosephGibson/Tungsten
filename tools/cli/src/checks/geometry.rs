@@ -112,7 +112,7 @@ impl Tiles {
 
 /// `patterns`, at field `path`, each naming items with images: the
 /// sections whose items the review cuts frames from.
-fn drawn(path: &str, patterns: Vec<String>) -> Result<Vec<String>, String> {
+pub(super) fn drawn(path: &str, patterns: Vec<String>) -> Result<Vec<String>, String> {
     match (patterns.iter()).find(|pattern| {
         !["sprites.", "sheets.", "aseprite."]
             .iter()
@@ -756,7 +756,7 @@ fn holds(frame: &Frame, at: [f32; 4], hurtbox: &Hurtbox) -> Vec<String> {
 }
 
 /// One line for an item of many frames: its first miss and how many more.
-fn condensed(mut misses: Vec<String>) -> Vec<String> {
+pub(super) fn condensed(mut misses: Vec<String>) -> Vec<String> {
     let count = misses.len();
     misses.truncate(1);
     if let Some(first) = misses.first_mut() {
