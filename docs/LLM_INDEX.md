@@ -71,7 +71,7 @@ Read `crates/tungsten-render/AGENTS.md` before editing the render crate.
 
 ## Examples
 
-Run with `cargo run -p example-NN-name`; example 01 from its folder: `cd examples/01_platformer && cargo run` (`D-197`).
+Run with `cargo run -p example-NN-name`, 01 from its folder (`D-197`).
 
 | Task | Open |
 | --- | --- |
@@ -79,7 +79,7 @@ Run with `cargo run -p example-NN-name`; example 01 from its folder: `cd example
 | Platformer art, level and layout regeneration; the actors' bodies as data | `examples/01_platformer/tools/{README.md,generate.py,level.py,level.json,content/,families/,actors.py}` (`D-339`, the bodies `BODIES`), `examples/01_platformer/src/shared.rs` (`Body`) |
 | Benchmarks: workloads, knobs, guards, `boot`'s seeded assets | `examples/02_bench/src/<bench>.rs`, `examples/02_bench/src/knobs.rs`, `examples/02_bench/src/tests/guards.rs`, `docs/perf/benchmarks.md` |
 | Fixtures crate (`D-193`): scenes by `TUNGSTEN_FIXTURE`, pixel tests, UI sprite generator | `examples/03_fixtures/src/`, `examples/03_fixtures/tests/`, `examples/03_fixtures/tools/README.md` |
-| Template: shell, sample, seam; `tungsten` CLI, asset families (`D-181`–`D-183`, `D-187`, `D-199`, `D-339`) | `templates/basic/`, `templates/basic/AGENTS.md`, `tools/cli/src/`, `tungsten/asset_loader/check.rs`, `tungsten/describe.rs`, `scripts/template-check.sh`, `docs/getting-started.md` |
+| Template: shell, sample, seam; `tungsten` CLI, asset families, checks, look (`D-181`–`D-183`, `D-187`, `D-199`, `D-339`, `D-340`) | `templates/basic/`, `templates/basic/AGENTS.md`, `tools/cli/src/`, `tungsten/asset_loader/check.rs`, `tungsten/describe.rs`, `scripts/template-check.sh`, `docs/getting-started.md`, `docs/art-rubric.md` |
 | GPU smoke run, fixture matrices (`just smoke`) | `scripts/smoke-examples.sh`, `scripts/test-smoke-examples.sh` |
 | Documentation maintenance | `docs/README.md`, `docs/plans/README.md` |
 | Open findings, unchecked platforms and follow-ups | `docs/known-issues.md` |

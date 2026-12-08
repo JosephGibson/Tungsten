@@ -76,31 +76,42 @@ A debug build reloads an Aseprite file when you save it, as it reloads a PNG, wi
 
 ## Generate art
 
-Art and sound a script makes come in asset families, each a file in the game's `tools/families/`, `<name>.json`: the command that builds it, the files whose bytes stamp it, the families it uses, and its manifest entries, each with its `expect` block ([families](assets.md#families)); `tungsten schema family` prints the format. `tungsten asset build`, from the game's folder, builds the families named, or with none named each whose family file or inputs changed since the last build or whose file is missing, and then every family that uses one; it writes the files and entries that changed and runs `tungsten check`. `--all` builds every family, `--check` builds every family, writes nothing and exits 1 where a file, an entry or a lock differs from the build's, and `--dry-run` and `--no-check` work as `asset add`'s do. The template's sounds and sprites are its three families.
+Art and sound a script makes come in asset families, each a file in the game's `tools/families/`, `<name>.json`: the command that builds it, the files whose bytes stamp it, the families it uses, its manifest entries, each with its `expect` block, and the checks its review runs ([families](assets.md#families)); `tungsten schema family` prints the format. `tungsten asset build`, from the game's folder, builds the families named, or with none named each whose family file or inputs changed since the last build or whose file is missing, and then every family that uses one; it writes the files and entries that changed and runs `tungsten check`. `--all` builds every family, `--check` builds every family, writes nothing and exits 1 where a file, an entry or a lock differs from the build's, and `--dry-run` and `--no-check` work as `asset add`'s do. The template's sounds and sprites are its three families.
 
 A family starts as a brief: a family file with no `builder`, its entries and their blocks. Its build draws each file as a placeholder to its block (a sprite's size and feet, a sheet's frame count, a clip's timing, a sound's length), so the game runs and checks while the art is made, and `tools/outputs.json` lists the placeholders among what each family owns. A builder is a command, its program and then its arguments, run from the game's folder: it writes its files under `{out}` at their paths in the game, and any entries of its own as a fragment at the manifest's path there, and reads the game from `{stage}`, as the build will leave it. A file it writes takes its placeholder's place.
+
+The template's scripts draw on `tools/toolkit/`, a package on Python's standard library that every new game carries: PNG and WAV, palettes and compositing in linear light, shapes, pixel art kept to a palette and shaded from its parts, noise, rigs on a figure's proportions, a 3-D trace that turns one model to every facing with its normal map, and sheets with their clips and entries ([the game's tools](../templates/basic/tools/README.md)). A script imports it with bytecode off, as `tools/sounds.py` does, and its family lists `tools/toolkit/*.py` among its inputs, so a change there rebuilds it.
 
 ```json
 {
   "builder": ["python3", "-B", "tools/crate.py", "--out", "{out}"],
-  "inputs": ["tools/crate.py"],
+  "inputs": ["tools/crate.py", "tools/toolkit/*.py"],
   "assets": {
     "sprites": { "crate": { "path": "sprites/crate.png", "filter": "nearest", "expect": { "size": [24, 24], "feet": 23 } } },
     "sounds": { "crate_hit": { "path": "sounds/crate_hit.wav", "expect": { "length": [0.1, 0.4] } } }
   },
+  "palette": ["#2b2118", "#5a4128", "#9c7a4b", "#c9b48a"],
   "notes": "Oak planks with iron corners; reads as a crate at 1x.",
-  "scenes": [{ "name": "sheet", "render": ["--sheet", "sprite:crate"] }]
+  "scenes": [{ "name": "sheet", "render": ["--sheet", "sprite:crate"] }],
+  "checks": { "stand": { "ids": ["sprites.crate"] }, "expect": { "loudness": { "peak": [-3, -1] } } }
 }
 ```
 
 ```bash
 tungsten asset build crate     # its builder's files, or without one its placeholders
-tungsten asset review crate    # a page in target/tungsten/review/crate/
+tungsten asset review crate    # a page in target/tungsten/review/crate/, its checks run
+tungsten asset review crate --look answer.json   # a look's answer, on the round it read
 tungsten asset lock crate      # its files' SHA-256 in tools/locks.json
 tungsten asset unlock crate    # the owner's: the lock dropped, a copy kept
 ```
 
-`tungsten asset review <family>...` writes a page to judge the art on, a round each run, under `target/tungsten/review/`: each sprite, sheet and Aseprite frame at 1x and zoomed with its marks, its maps, clips and sounds, each beside its `expect`, what changed since the last round, the family's palette and notes, and its scenes, shot through `tungsten render`. `--notes <file>` records the notes taken on the last round, and `--serve` serves the page on 127.0.0.1. Once the art is right, `tungsten asset lock <family>...` records the SHA-256 of each file the family makes in `tools/locks.json`, if the game holds what a fresh build makes and no placeholder is left; a build that would change a locked file then stops, naming it, with the game as it was. `tungsten asset unlock <family>...` is the owner's: it drops the lock and keeps the locked files in `target/tungsten/locked/<family>/`, which the next review compares with.
+`tungsten asset review <family>...` writes a page to judge the art on, a round each run, under `target/tungsten/review/`: each sprite, sheet and Aseprite frame at 1x and zoomed with its marks, its maps, clips and sounds, a sound's length beside its `expect.length`, what changed since the last round, the family's palette and notes, and its scenes, shot through `tungsten render`. It runs the family's [checks](assets.md#checks): `expect` holds each item to its block, `palette` its pixels to the family's colours, `loops` a loop's wrap and `anchors` its marks, and the six others run with the settings the family's `checks` gives them. A miss is a line `<check> <section>.<id>: <what>`, printed, on the page's Checks table and in the round's record, and the review exits 1 once its page is written. `--notes <file>` records the notes taken on the last round, and `--serve` serves the page on 127.0.0.1.
+
+Before the owner sees a round, a look with no other context reads it. Each round's folder holds `look.md`, a brief for an agent given that folder alone: each item at 1x and zoomed, with its `expect` and its checks, judged against the family's notes, `rubric.md`, a copy of the engine's [art rubric](art-rubric.md) (the owner's recorded verdicts), and the game's `tools/direction.md`, its palette, light, outline, proportions and scale, which a game fills in before its first family. The agent answers in JSON, what each item reads as and what it misses, and `tungsten asset review <family>... --look <file>` records the answer on the round it read while the round's files are those it saw. Fix what it finds and review again, so the owner's round starts past it.
+
+Once the art is right, `tungsten asset lock <family>...` records the SHA-256 of each file the family makes in `tools/locks.json`, if the game holds what a fresh build makes and no placeholder is left; a build that would change a locked file then stops, naming it, with the game as it was. `tungsten asset unlock <family>...` is the owner's: it drops the lock and keeps the locked files in `target/tungsten/locked/<family>/`, which the next review compares with.
+
+A brief of several families can be drawn at once, a subagent a family file, each running `asset build <family>` and `asset review <family>` on its own: a game's asset commands take turns on `target/tungsten/serial.lock`, a second waiting while one runs and saying so, and a served review lets go once its page is written. This is a trial, kept only if it proves faster than drawing the families in turn.
 
 ## Check and package
 
