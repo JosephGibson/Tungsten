@@ -1,0 +1,5 @@
+{
+  "builder": ["python3", "-B", "tools/generate.py", "--family", "projectiles", "--out", "{out}", "--stage", "{stage}"],
+  "inputs": ["tools/*.py", "tools/*.json", "tools/content/**/*", "tools/shaders/**/*", "tools/requirements.txt"],
+  "uses": ["effects"]
+}

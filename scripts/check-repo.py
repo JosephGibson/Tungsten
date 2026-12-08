@@ -533,9 +533,13 @@ def select_checks(root, paths):
             # A deleted output can still be named in the inventory; a removed inventory
             # cannot prove ownership, so recommend the consistency check conservatively.
             inventory = root / platformer / "tools/outputs.json"
-            generated = json.loads(inventory.read_text()) if inventory.is_file() else None
-            if generated is not None and (not isinstance(generated, list) or not all(isinstance(p, str) for p in generated)):
-                raise ValueError(f"{platformer}tools/outputs.json: expected an array of output paths")
+            families = json.loads(inventory.read_text()) if inventory.is_file() else None
+            if families is not None and (not isinstance(families, dict) or not all(
+                    isinstance(owned, dict) and all(isinstance(owned.get(k), list) for k in ("entries", "files", "placeholders"))
+                    for owned in families.values())):
+                raise ValueError(f"{platformer}tools/outputs.json: expected each family's entries, files and placeholders")
+            # The build writes the manifest, whose entries the inventory gives the families.
+            generated = None if families is None else {"assets/manifest.json", *(p for owned in families.values() for p in [*owned["files"], *owned["placeholders"]])}
             if generated is None or path[len(platformer):] in generated:
                 require("just level-check", "CPU", "generator-owned output (or missing ownership inventory)")
                 require("cargo test -p example-01-platformer --locked", "Edit loop", "generated layout/gameplay integration")

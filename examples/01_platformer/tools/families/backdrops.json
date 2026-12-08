@@ -1,0 +1,5 @@
+{
+  "builder": ["python3", "-B", "tools/generate.py", "--family", "backdrops", "--out", "{out}", "--stage", "{stage}"],
+  "inputs": ["tools/*.py", "tools/*.json", "tools/content/**/*", "tools/shaders/**/*", "tools/requirements.txt"],
+  "uses": ["terrain"]
+}

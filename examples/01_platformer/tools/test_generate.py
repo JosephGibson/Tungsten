@@ -7,7 +7,7 @@ import unittest
 import wave
 
 from art import PALETTE, STATUS_CLASSES, TOOLS, build_art, read_grid, validate_art, validate_palette
-from generate import FAMILIES as ASSET_FAMILIES, TEMPLATE, generate, hashed, lock_breaks, users
+from generate import FAMILIES as ASSET_FAMILIES, ROOT, TEMPLATE, Stage, build, check_level_uses, entries_of, owners
 from level import FAMILIES, background_tiles, build_level, opaque_tiles, terrain_cells, tiled_text, validate_level
 from placement import MOST, SINK, Placed, floating, hangs, judge, stands, stream_kind
 
@@ -310,113 +310,89 @@ class AuthoringTests(unittest.TestCase):
 
 
 class FamilyTests(unittest.TestCase):
-    """The generator's families (`generate.FAMILIES`) against one full run
-    into a temporary directory."""
+    """The families' files in `families/`, each running `generate.py` as
+    `tungsten asset build` does, and their builds."""
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temp=tempfile.TemporaryDirectory(prefix='platformer-full-');cls.full=Path(cls.temp.name)
-        cls.paths=generate(cls.full)
+    def test_each_family_has_a_file_that_runs_its_build(self):
+        # A file for each of the generator's families and `checks`: its
+        # builder runs this script's build of it over the stage, its inputs
+        # are all of tools/'s code and data, the level and the content never
+        # lock, and `checks` uses every other family.
+        files = {p.stem: json.loads(p.read_text()) for p in (TOOLS / 'families').glob('*.json')}
+        self.assertEqual(set(files), {*ASSET_FAMILIES, 'checks'})
+        for name, family in files.items():
+            with self.subTest(name):
+                self.assertEqual(family['builder'], ['python3', '-B', 'tools/generate.py', '--family', name,
+                                                     '--out', '{out}', '--stage', '{stage}'])
+                self.assertEqual(family['inputs'][:5], ['tools/*.py', 'tools/*.json', 'tools/content/**/*',
+                                                        'tools/shaders/**/*', 'tools/requirements.txt'])
+                self.assertEqual(family.get('lock', True), name not in ('level', 'content'))
+        self.assertEqual(sorted(files['checks']['uses']), sorted(ASSET_FAMILIES))
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.temp.cleanup()
-
-    @staticmethod
-    def written(dest):
-        return {p.relative_to(dest).as_posix() for p in dest.rglob('*') if p.is_file()}
-
-    def changed(self, dest):
-        return {p for p in self.written(dest) if (dest / p).read_bytes() != (self.full / p).read_bytes()}
-
-    def test_each_family_alone_writes_only_its_paths_with_a_full_runs_bytes(self):
-        # Each family built on its own writes exactly the files the full run
-        # gave it and the two shared ones, byte for byte, so every output is
-        # also made twice and compared: the generator's determinism.
-        self.assertEqual(set(self.paths), set(ASSET_FAMILIES))
-        for family in ASSET_FAMILIES:
-            with self.subTest(family), tempfile.TemporaryDirectory() as temp:
-                dest = Path(temp)
-                self.assertEqual(generate(dest, {family}, self.full), {family: self.paths[family]})
-                self.assertEqual(self.written(dest), {*self.paths[family], 'assets/manifest.json', 'tools/outputs.json'})
-                self.assertEqual(self.changed(dest), set())
+    def test_a_family_builds_the_files_and_entries_the_game_holds(self):
+        # The stones and the bodies, each built alone over the tree: the
+        # files the inventory gives them, a PNG's pixels and anything else's
+        # bytes as the game holds them, and their fragment's entries the
+        # inventory's, as the manifest holds them.
+        from PIL import Image
+        manifest = entries_of(json.loads((ROOT / 'assets/manifest.json').read_text()))
+        inventory = json.loads((TOOLS / 'outputs.json').read_text())
+        for name in ('stones', 'bodies'):
+            with self.subTest(name), tempfile.TemporaryDirectory() as temp:
+                out = Path(temp)
+                build(name, out, Stage(ROOT))
+                files = sorted(p.relative_to(out).as_posix() for p in out.rglob('*') if p.is_file())
+                self.assertEqual(files, sorted([*inventory[name]['files'], 'assets/manifest.json']))
+                for path in inventory[name]['files']:
+                    if path.endswith('.png'):
+                        with Image.open(out / path) as made, Image.open(ROOT / path) as held:
+                            self.assertEqual((made.size, made.convert('RGBA').tobytes()),
+                                             (held.size, held.convert('RGBA').tobytes()), path)
+                    else:
+                        self.assertEqual((out / path).read_bytes(), (ROOT / path).read_bytes(), path)
+                fragment = entries_of(json.loads((out / 'assets/manifest.json').read_text()))
+                self.assertEqual(sorted('.'.join(place) for place in fragment), inventory[name]['entries'])
+                self.assertEqual(fragment, {place: manifest[place] for place in fragment})
 
     def test_the_shells_screen_files_are_the_templates(self):
         # The content family copies the template's `ui_screens`, the section
         # and its files byte for byte, as `just repo-check` holds them.
         screens = json.loads((TEMPLATE / 'assets/manifest.json').read_text())['ui_screens']
-        manifest = json.loads((self.full / 'assets/manifest.json').read_text())
-        self.assertEqual(manifest['ui_screens'], screens)
         self.assertTrue(screens)
-        for entry in screens.values():
-            path = 'assets/' + entry['path']
-            self.assertIn(path, self.paths['content'])
-            self.assertEqual((self.full / path).read_bytes(), (TEMPLATE / path).read_bytes())
-
-    def test_a_troll_drawn_otherwise_changes_with_its_family_what_a_full_run_changes(self):
-        # One pixel of the troll's canvas changed in memory: `--family
-        # troll` changes exactly what a full run does, its icons included,
-        # and builds the bodies, which use it, unchanged.
-        import actors
-        original = actors.troll_canvas
-
-        def patched(pose):
-            canvas = original(pose)
-            canvas[(66, 50)] = 'Ψ' if canvas.get((66, 50)) != 'Ψ' else 'o'
-            return canvas
-        actors.troll_canvas = patched
-        try:
-            with tempfile.TemporaryDirectory() as a, tempfile.TemporaryDirectory() as b:
-                generate(Path(a))
-                self.assertEqual(users({'troll'}), {'troll', 'bodies'})
-                self.assertEqual(generate(Path(b), users({'troll'}), self.full),
-                                 {name: self.paths[name] for name in ('troll', 'bodies')})
-                everything = self.changed(Path(a))
-                self.assertEqual(self.changed(Path(b)), everything)
-                self.assertLessEqual({'assets/sprites/icon_troll.png', 'assets/sprites/icon_troll_armoured.png',
-                                      'assets/sprites/troll_idle_0.png', 'assets/sprites/troll_idle_0_left.png'},
-                                     everything)
-                self.assertLessEqual(everything, set(self.paths['troll']))
-        finally:
-            actors.troll_canvas = original
-
-    def test_a_locked_files_change_fails_the_run(self):
-        # The stones locked as the full run made them: built again they
-        # hold; with one pixel of a stone drawn otherwise in memory the run
-        # fails, naming the family and the stone's files; and a locked file
-        # changed in a tree fails that tree's check.
-        import actors
-        locks = {'stones': dict(date='2026-10-28', files=hashed(self.full, {'stones': self.paths['stones']})['stones'])}
-
-        def breaks():
-            with tempfile.TemporaryDirectory() as temp:
-                dest = Path(temp)
-                return lock_breaks(locks, hashed(dest, generate(dest, {'stones'}, self.full)))
-        self.assertEqual(breaks(), [])
-        original = actors.stone
-
-        def chipped(size, look):
-            im = original(size, look)
-            if (size, look) == ('small', 0):
-                im.putpixel((0, 0), PALETTE['o'])
-            return im
-        actors.stone = chipped
-        try:
-            broken = breaks()
-        finally:
-            actors.stone = original
-        self.assertEqual(len(broken), 1)
-        self.assertIn('stones is locked (2026-10-28) and would change assets/sprites/stone_small_0.png', broken[0])
-        self.assertNotIn('stone_small_1', broken[0])
         with tempfile.TemporaryDirectory() as temp:
-            tree = Path(temp)
-            for path in self.paths['stones']:
-                (tree / path).parent.mkdir(parents=True, exist_ok=True)
-                (tree / path).write_bytes((self.full / path).read_bytes())
-            (tree / 'assets/sprites/stone_large_1.png').write_bytes(b'')
-            broken = lock_breaks(locks, hashed(tree, {'stones': list(locks['stones']['files'])}), 'changed in the tree')
-        self.assertEqual(broken, ["stones is locked (2026-10-28) and changed in the tree assets/sprites/stone_large_1.png; "
-                                  "unlocking it is the owner's call (--unlock stones)"])
+            out = Path(temp)
+            build('content', out, Stage(ROOT))
+            self.assertEqual(json.loads((out / 'assets/manifest.json').read_text())['ui_screens'], screens)
+            for entry in screens.values():
+                path = 'assets/' + entry['path']
+                self.assertEqual((out / path).read_bytes(), (TEMPLATE / path).read_bytes())
+
+    def test_a_build_reads_the_stage_over_the_tree(self):
+        # A file the stage holds is read there, as the level's tileset record
+        # is once the level has built, and any other from the tree, as the
+        # stage lacks a rebuilt family's former files until it finishes.
+        with tempfile.TemporaryDirectory() as temp:
+            stage = Path(temp)
+            (stage / 'tools').mkdir()
+            (stage / 'tools/tileset.json').write_text('{}')
+            self.assertEqual(Stage(stage).path('tools/tileset.json'), stage / 'tools/tileset.json')
+            self.assertEqual(Stage(stage).path('tools/level.json'), TOOLS / 'level.json')
+            self.assertEqual(Stage(stage).path('assets/sprites/boot_dot.png'), ROOT / 'assets/sprites/boot_dot.png')
+
+    def test_the_level_reading_art_of_a_family_it_does_not_use_fails_the_checks(self):
+        # Ownership is the inventory's under this build's fragments: a
+        # troll's sprite the level reads fails the checks, naming the troll;
+        # given to the terrain by this build's fragments, the troll's own
+        # without it, it passes.
+        with tempfile.TemporaryDirectory() as temp:
+            outs = Path(temp)
+            with self.assertRaisesRegex(ValueError, 'the level reads the art of troll:'):
+                check_level_uses(owners(outs), {'troll_idle_0'})
+            for family, sprites in (('terrain', {'ex10_troll_idle_0': {'path': 'sprites/troll_idle_0.png'}}),
+                                    ('troll', {})):
+                (outs / family / 'assets').mkdir(parents=True)
+                (outs / family / 'assets/manifest.json').write_text(json.dumps({'sprites': sprites}))
+            check_level_uses(owners(outs), {'troll_idle_0'})
 
 
 # e01foes' contract, the files its families own as the game reads them: each

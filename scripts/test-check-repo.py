@@ -475,10 +475,18 @@ class CheckSelection(unittest.TestCase):
             self.assertEqual(unknown, [])
         path = self.root / "examples/01_platformer/tools/outputs.json"
         path.parent.mkdir(parents=True)
-        path.write_text('["assets/tilemaps/ruin.tmj"]')
+        path.write_text('{"level": {"entries": ["tilemaps.ruin"], "files": ["assets/tilemaps/ruin.tmj"], "placeholders": []},'
+                        ' "art": {"entries": [], "files": [], "placeholders": ["assets/sprites/rock.png"]}}')
         self.assertIn("just level-check", self.selection("examples/01_platformer/assets/tilemaps/ruin.tmj")[0])
+        self.assertIn("just level-check", self.selection("examples/01_platformer/assets/sprites/rock.png")[0])
+        self.assertIn("just level-check", self.selection("examples/01_platformer/assets/manifest.json")[0])
         self.assertNotIn("just level-check", self.selection("examples/01_platformer/assets/sounds/black_hole.ogg")[0])
         self.assertNotIn("just level-check", self.selection("examples/01_platformer/tools/README.md")[0])
+        commands, _, _ = self.selection("examples/01_platformer/tools/families/level.json")
+        self.assertIn("just level-check", commands)
+        path.write_text('["assets/tilemaps/ruin.tmj"]')
+        with self.assertRaisesRegex(ValueError, "expected each family's entries, files and placeholders"):
+            self.selection("examples/01_platformer/assets/tilemaps/ruin.tmj")
 
     def test_an_example_shell_selects_the_copy_check(self):
         commands, review, unknown = self.selection("examples/01_platformer/src/shell/mod.rs")

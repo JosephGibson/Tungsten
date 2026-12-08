@@ -1,0 +1,5 @@
+{
+  "builder": ["python3", "-B", "tools/generate.py", "--family", "content", "--out", "{out}", "--stage", "{stage}"],
+  "inputs": ["tools/*.py", "tools/*.json", "tools/content/**/*", "tools/shaders/**/*", "tools/requirements.txt", "../../templates/basic/assets/manifest.json", "../../templates/basic/assets/fonts/**/*", "../../templates/basic/assets/ui/**/*", "../../templates/basic/assets/sprites/boot_dot.png", "../../assets/fonts/SourceSerif4/static/SourceSerif4-Bold.ttf"],
+  "lock": false
+}

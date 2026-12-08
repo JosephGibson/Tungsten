@@ -10,7 +10,7 @@ From the repository root:
 
 ```sh
 python3 -m pip install -r examples/01_platformer/tools/requirements.txt
-python3 examples/01_platformer/tools/generate.py
+(cd examples/01_platformer && cargo run -q --locked -p tungsten-cli -- asset build)
 just level-check
 cargo test -p example-01-platformer
 ```
@@ -31,22 +31,24 @@ cd examples/01_platformer && cargo run
 ```
 
 The local Python tests are separate from `just script-test`. `just level-check` runs
-`--check`, then `tungsten check` from the game's folder (a clip's, a particle
+`tungsten asset build --check`, then `tungsten check` from the game's folder (a clip's, a particle
 config's and a tile's sprite, a material's shader, the map's layers and GIDs,
 which the generator leaves to it), then them; it needs Pillow, so CI and the
-standard-library-only recipes leave it out. `--check` regenerates
-into a temporary directory, compares every owned byte, and fails on missing,
-stale or uncovered output. It does not rewrite the working tree. PNG compression
+standard-library-only recipes leave it out. `asset build --check` builds every
+family fresh under `target/tungsten/` and compares a PNG by its pixels, every
+other file by its bytes and each manifest entry by its value, failing on a
+changed, missing or obsolete one and on a lock break. It writes nothing. PNG compression
 is fixed with no timestamps, and JSON is sorted.
 All generated files must accompany their sources in a change. `outputs.json` is
-the exact ownership inventory. Normal generation removes only files explicitly
-listed by the previous inventory (or `legacy_outputs.json` on the first migration).
-It never sweeps unrelated files from the assets directory, and it writes only
-the files whose bytes change, so the hot-reload watcher and `git status` see
+the exact ownership inventory, each family's entries and files, which `asset
+build` writes. A build removes only an output the inventory gives a family that
+no longer makes it. It never sweeps unrelated files from the assets directory, and it writes only
+the files whose content changes, so the hot-reload watcher and `git status` see
 only real changes. `sounds.json` is the sound registration, and every sound it
 registers is a synthesized, owned output ([sound effects](#fire-missile-extinguishing-and-sound-effects)).
 
-`generate.FAMILIES` splits the outputs into families, each with its builder:
+`generate.FAMILIES` splits the outputs into families, each with its builder
+and a file in `families/` that runs it (`generate.py --family NAME`):
 the player, the projectiles (the fireball and the fire missile), the balls, the
 dummy, each enemy by its `ENEMY_CLIPS` prefix (`wisp`, `crawler`, `beetle`,
 `bat`, `troll`, `goblin`), the stones, scenery, props, terrain, backdrops, the
@@ -54,36 +56,41 @@ effects (with `polish_art.py`'s art), the tomes, the actors' bodies
 (`bodies`), the level (the map, its tileset record, opaque tiles, prefabs and
 moving decks), `content` (the shell's copies,
 `content/`, the glow shader and materials, the particle configs), the sounds
-and the music (with the areas' ambience loops, `sfx.MUSIC`). From the
-repository root, `python3 -B examples/01_platformer/tools/generate.py --family
-troll` (repeatable) builds only that family and every family that uses it,
-through every use, and writes their files, rewriting `manifest.json` and
-`outputs.json` only when their entries change; its checks and the level read
-the other families' sprites and clips back from `assets/`. An output drawn
+and the music (with the areas' ambience loops, `sfx.MUSIC`). A last family,
+`checks`, uses every other and writes nothing: it holds the whole set to the
+sprites' sets, the ice's and the frost's fits, the bodies, the level's uses and
+the references. From the game's folder, `tungsten asset build` (here `cargo run
+-q --locked -p tungsten-cli -- asset build`) builds each family whose file or
+inputs changed or whose files are missing, `asset build troll` that family, and
+either way every family that uses one, through every use, writing only the
+files and entries that change. Each builder writes its family's files and
+entries into the build's folder, and the build lays each finished family's over
+its stage, a copy of `assets/`: the level reads the other families' sprites
+there, and its tileset record, and `checks` their sprites and configs. An output drawn
 from another family's art is that family's: each summon's icon is its enemy's,
 the dummy's or the props', the missile's the projectiles' and each tome's the
 tomes' (`effects.ICON_FAMILIES`). A family whose outputs draw on another's
-code or art declares it in `uses`: the icons' families use the effects (the
+code or art declares it in its file's `uses`: the icons' families use the effects (the
 icon tile), scenery and the backdrops the terrain (its masonry and rock), the
 bodies the player, the dummy, each enemy and the effects (the hurtboxes), and
 the level every family whose art it reads (the terrain, scenery, backdrops, the
-pickups' orbs in the effects and the tomes' books), which a full run checks. A
-change to shared code (`pixels.py`, `art.py`, `palette.json`, `actors.py`'s rig
-helpers, the terrain's `RELIEF_PREFIXES`, which pick every family's relief
-normals) needs a full run. A family run removes nothing: an output a family
-stops making stays listed until a full run, and `--check`, which stays whole,
-fails on it until then.
+pickups' orbs in the effects and the tomes' books), which `checks` holds.
+Each family's inputs are all of this folder's code and data, so a change to
+shared code (`pixels.py`, `art.py`, `palette.json`, `actors.py`'s rig helpers,
+the terrain's `RELIEF_PREFIXES`, which pick every family's relief normals)
+builds every family again.
 
 Accepted families are locked (`D-223`): `locks.json` holds each locked
-family's date and every one of its files' SHA-256. A run that would change a
-locked family's files, a byte changed or a file gained or lost, fails before
-it writes anything, naming the family and the files, and `--check` also holds
-every locked file in the tree to its hash. Every art and sound family is
+family's date and every one of its files' SHA-256. A build that would change a
+locked family's files, a PNG's pixels or another file's bytes changed or a file
+gained or lost, fails before it writes anything, naming the family and the
+files, and so does a locked file changed in the tree. Every art and sound family is
 locked; the level and `content` are source-driven and never are. Unlocking is
-the owner's call: `--unlock NAME` drops a family's lock before an asset
-session redraws it, and `--lock NAME`, once the owner accepts the new art,
-records its hashes again, refusing while the tree's files differ from what
-the family makes. A session granted an unlock leaves the family unlocked at
+the owner's call: `tungsten asset unlock NAME` drops a family's lock before an asset
+session redraws it, keeping its locked files for the review to compare, and
+`tungsten asset lock NAME`, once the owner accepts the new art, records its
+hashes again, refusing while the tree's files differ from what the family
+makes. A session granted an unlock leaves the family unlocked at
 its end unless the owner accepted the new art in that session, and no check
 needs every family locked. A code session never unlocks; a change to shared
 code that moves a locked file waits for the owner's unlock of each family it
@@ -94,7 +101,7 @@ licence files, the shell's screen files (`assets/ui/screens/`) and the boot
 splash's disc (`boot_dot`, the shell's one sprite, under the template's ID)
 are copied byte for byte from `templates/basic/assets/`, with their manifest
 entries and the `boot` group that names the disc as its logo, so
-`--check` also catches drift from the template; the kit's hit flash draws
+`asset build --check` also catches drift from the template; the kit's hit flash draws
 through the engine's own `damage_flash` material. The `shell` theme is the template's text in
 01's colours (`generate.THEME_COLORS`): each of the template's colours
 maps to 01's, darker backgrounds and a vivid purple, so a key the template adds
@@ -396,7 +403,7 @@ map's tile layers use, each under the local ID `tileset.json` keeps for it; a
 sprite the map newly uses takes `next`, new ones in name order, and no ID moves or
 is reused, so a sprite added or redrawn outside the map's tiles, or one the map
 stops using, changes no level file. The generator writes `tileset.json` back with
-the new IDs, and `--check` fails when it would change. `data/opaque_tiles/level.json`
+the new IDs, and `asset build --check` fails when it would change. `data/opaque_tiles/level.json`
 lists the wholly opaque sprites among the map's tiles and the backdrops
 (`level.opaque_tiles`). `level.tmj` is
 written with sorted keys, a tile layer a map row a line and an object a line
@@ -532,8 +539,8 @@ standing piece sink; its `anchor` `ground` has the check judge it.
 
 `placement.floating` lists every piece of the built level that
 floats, sinks or states no way it stands, as lines `kind name x y detail`
-sorted by x. `build_level` raises on any, naming every line, so `--check`,
-the write and the tests fail; `python3 -B tools/generate.py --floating`
+sorted by x. `build_level` raises on any, naming every line, so the build,
+its `--check` and the tests fail; `python3 -B tools/generate.py --floating`
 builds the level without that stop, prints the lines and a total and exits 1
 on any (`no floating scenery` and 0 otherwise). Solid is the drawn terrain layer, a pixel opaque
 (alpha 128 or more) in its cell's terrain sprite, slabs and decks included;
@@ -750,7 +757,7 @@ rate, fades and loop tail), with sine oscillators and exponential envelopes,
 normalized to a −2 dBFS peak with short fades (or a
 crossfaded seam for the sustained ice spray), and
 written as 44.1 kHz mono 16-bit PCM WAV with the standard-library `wave` module.
-Regeneration is byte-identical, so `--check` covers the WAVs like any other
+Regeneration is byte-identical, so `asset build --check` covers the WAVs like any other
 output. To add a sound: write its function, add it to `sfx.SOUNDS`, register
 its ID, path and volume in `sounds.json`, and regenerate. Generation rejects a
 `sounds.json` path that is neither synthesized nor listed in
@@ -905,7 +912,7 @@ mass, friction, launch, pull and endings are the game's (`features/toys/`,
 
 ## Elements, weapons and the dummy
 
-The elements' art follows the house style, and `--check` covers it like the rest.
+The elements' art follows the house style, and `asset build --check` covers it like the rest.
 Its palette symbols are `Θ` and `ϑ` (maroon, the bleed's), `ϖ` (the crit yellow, which the
 damage numbers' crits use), `ϰ`, `ϱ` and `ς` (translucent ice) and `ϕ` (a
 near-white violet). Every sprite here is unlit, drawn over the lit world:
