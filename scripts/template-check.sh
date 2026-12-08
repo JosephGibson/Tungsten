@@ -8,8 +8,10 @@
 # must fail, a room must be made, applied to, queried, mapped, described,
 # checked, undone and redone through `tungsten level` (redo 7.12), a drawn
 # sheet and an Aseprite file must enter it through `tungsten asset add` and
-# draw through `tungsten render` (redo 8.3), and two seeded room errors and
-# seven seeded errors must fail as they should (RC-A7).
+# draw through `tungsten render` (redo 8.3), a family must go from a brief to
+# placeholders, a builder, a review page, a lock and an unlock through
+# `tungsten asset` (redo 8.16), and two seeded room errors and seven seeded
+# errors must fail as they should (RC-A7).
 #
 # The copy builds into this checkout's target folder with the workspace's
 # profiles (which `new` writes) and .cargo/config.toml, offline, so most
@@ -464,6 +466,233 @@ cp "$listed" "$copy/assets/manifest.json"
 rm "$copy/assets/sprites/drawn_walk.png" "$copy/assets/sprites/walker.aseprite"
 echo "Hand-made art (asset add of a sheet and an Aseprite file, each checked; render): OK $render"
 
+# The generated content loop (redo 8.16): a family `crate` goes from a brief,
+# a family file with no builder, to placeholders; to a builder on the
+# standard library and the template's own PNG and WAV writers; to a review
+# page with its sheet scene, copied to target/template-check/review, where it
+# outlives the copy; to a lock, a build the lock refuses with the tree left as
+# it was, and the owner's unlock. Each stage's lines are quoted. The game's
+# files go back as they were for the sections after it.
+crate_saved="$copy_root/before-crate"
+review_copy="$repo/target/template-check/review"
+rm -rf "$review_copy"
+mkdir -p "$crate_saved"
+cp "$copy/assets/manifest.json" "$copy/tools/outputs.json" "$crate_saved/"
+# Runs `tungsten asset` in the copy with the arguments after the status it
+# must exit with, then prints what it printed.
+asset() {
+  local want=$1 status=0
+  shift
+  in_copy timeout --kill-after=10 "$timeout_secs" "$tungsten" asset "$@" >"$out" 2>&1 || status=$?
+  cat "$out"
+  if [ "$status" != "$want" ]; then
+    echo "error: tungsten asset $* exited $status, not $want" >&2
+    exit 1
+  fi
+}
+# Fails unless the last run printed the line $1; $2 says what it shows.
+printed() {
+  if ! grep -qxF "$1" "$out"; then
+    echo "error: $2: no line '$1'" >&2
+    exit 1
+  fi
+}
+# The number of crate's placeholders the inventory lists.
+placeholders() {
+  python3 -I -c 'import json, sys; print(len(json.load(open(sys.argv[1]))["crate"]["placeholders"]))' \
+    "$copy/tools/outputs.json"
+}
+# One SHA-256 of every file under the copy's assets/ and tools/.
+tree_digest() {
+  python3 -I - "$copy" <<'EOF'
+import hashlib, pathlib, sys
+root = pathlib.Path(sys.argv[1])
+digest = hashlib.sha256()
+for path in sorted(p for d in ("assets", "tools") for p in (root / d).rglob("*") if p.is_file()):
+    digest.update(path.relative_to(root).as_posix().encode() + b"\0" + path.read_bytes())
+print(digest.hexdigest())
+EOF
+}
+
+mkdir -p "$copy/tools/families"
+cat >"$copy/tools/families/crate.json" <<'EOF'
+{
+  "inputs": ["tools/crate.py", "tools/sprites.py", "tools/synth.py"],
+  "assets": {
+    "sprites": { "crate": { "path": "sprites/crate.png", "filter": "nearest", "expect": { "size": [24, 24], "feet": 23 } } },
+    "sheets": { "crate_open": { "path": "sprites/crate_open.png", "frame": [24, 24], "expect": { "count": 4 } } },
+    "sounds": { "crate_hit": { "path": "sounds/crate_hit.wav", "expect": { "length": [0.1, 0.4] } } }
+  },
+  "palette": ["#2b2118", "#5a4128", "#9c7a4b", "#c9b48a"],
+  "notes": "Oak planks with iron corners; reads as a crate at 1x.",
+  "scenes": [{ "name": "sheet", "render": ["--sheet", "sprite:crate,sprite:crate_open_0,sprite:crate_open_3"] }]
+}
+EOF
+asset 0 build crate
+printed "crate: wrote 3 of 3 files, 3 placeholders; changed 3 of 3 entries" "the brief's build"
+printed "tungsten check: no errors" "the brief's build"
+if [ "$(placeholders)" != 3 ]; then
+  echo "error: the inventory does not list the brief's 3 placeholders:" >&2
+  cat "$copy/tools/outputs.json" >&2
+  exit 1
+fi
+echo "Brief (asset build: 3 placeholders, listed in the inventory; the check passed): OK"
+
+cat >"$copy/tools/crate.py" <<'EOF'
+"""The template check's crate family: a 24 x 24 crate, its lid opening over a
+sheet of four frames, and the sound of a hit, on the standard library and
+the template's own PNG and WAV writers.
+
+    python3 -B tools/crate.py --out DIR  # writes DIR/assets/...
+"""
+
+import argparse
+import math
+import pathlib
+import random
+import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from sprites import encode as png  # noqa: E402
+from synth import RATE, encode as wav  # noqa: E402
+
+CLEAR = (0, 0, 0, 0)
+IRON = (0x2b, 0x21, 0x18, 255)
+SEAM = (0x5a, 0x41, 0x28, 255)
+PLANK = (0x9c, 0x7a, 0x4b, 255)
+SHINE = (0xc9, 0xb4, 0x8a, 255)
+# Where the crate's shine sits; the template check moves it a pixel.
+SHINE_AT = (5, 10)
+
+
+def crate(lift, shine):
+    """24 rows of 24 RGBA pixels: a body of planks with iron corners, its lid
+    `lift` rows above it, and the shine when `shine`."""
+    rows = []
+    for y in range(24):
+        row = bytearray()
+        for x in range(24):
+            colour = CLEAR
+            if 8 <= y and 1 <= x <= 22:
+                corner = (x < 4 or x > 19) and (y < 11 or y > 20)
+                if x in (1, 22) or y == 23 or corner:
+                    colour = IRON
+                elif (y - 8) % 5 == 4:
+                    colour = SEAM
+                else:
+                    colour = PLANK
+            top = 4 - lift
+            if top <= y < top + 4:
+                colour = IRON if y in (top, top + 3) or x in (0, 23) else PLANK
+            if shine and (x, y) == SHINE_AT:
+                colour = SHINE
+            row += bytes(colour)
+        rows.append(bytes(row))
+    return rows
+
+
+def opening():
+    """The sheet: four frames side by side, the lid 0, 1, 2 and 4 rows up."""
+    frames = [crate(lift, False) for lift in (0, 1, 2, 4)]
+    return [b''.join(frame[y] for frame in frames) for y in range(24)]
+
+
+def hit():
+    """0.2 s: a low thud under a short rattle of noise."""
+    noise = random.Random(7)
+    samples = []
+    for n in range(int(RATE * 0.2)):
+        t = n / RATE
+        thud = math.sin(2 * math.pi * 90 * t) * math.exp(-t * 18)
+        rattle = (noise.random() * 2 - 1) * math.exp(-t * 60) * 0.5
+        samples.append(thud + rattle)
+    return samples
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument('--out', type=pathlib.Path, required=True)
+    out = parser.parse_args().out / 'assets'
+    (out / 'sprites').mkdir(parents=True, exist_ok=True)
+    (out / 'sounds').mkdir(parents=True, exist_ok=True)
+    (out / 'sprites' / 'crate.png').write_bytes(png(24, 24, crate(0, True)))
+    (out / 'sprites' / 'crate_open.png').write_bytes(png(96, 24, opening()))
+    (out / 'sounds' / 'crate_hit.wav').write_bytes(wav(hit()))
+
+
+if __name__ == '__main__':
+    main()
+EOF
+edit <<'EOF'
+import json, pathlib, sys
+path = pathlib.Path(sys.argv[1]) / "tools/families/crate.json"
+family = json.loads(path.read_text())
+builder = ["python3", "-B", "tools/crate.py", "--out", "{out}"]
+path.write_text(json.dumps({"builder": builder, **family}, indent=2) + "\n")
+EOF
+asset 0 build crate
+printed "crate: wrote 3 of 3 files; changed 0 of 3 entries" "the builder's build"
+printed "tungsten check: no errors" "the builder's build"
+if [ "$(placeholders)" != 0 ]; then
+  echo "error: the inventory still lists placeholders once the builder made the files:" >&2
+  cat "$copy/tools/outputs.json" >&2
+  exit 1
+fi
+echo "Builder (tools/crate.py: asset build wrote its 3 files in the placeholders' place, none left; the check passed): OK"
+
+asset 0 review crate
+printed "crate: 3 items, 3 files; nothing to compare with; scenes: 1 shot, 0 kept" "the review"
+mkdir -p "$(dirname "$review_copy")"
+cp -R "$copy/target/tungsten/review/crate" "$review_copy"
+if [ ! -s "$review_copy/index.html" ] || [ ! -s "$review_copy/round-1/scenes/crate/sheet.png" ]; then
+  echo "error: the review wrote no page or no sheet scene" >&2
+  exit 1
+fi
+echo "Review (asset review: the page and its sheet scene): OK $review_copy/index.html"
+
+asset 0 lock crate
+if ! grep -qxE 'crate: locked 3 files \([0-9]{4}-[0-9]{2}-[0-9]{2}\)' "$out"; then
+  echo "error: asset lock did not lock crate's 3 files" >&2
+  exit 1
+fi
+asset 0 build --check
+echo "Lock (asset lock wrote tools/locks.json; asset build --check found no drift): OK"
+
+edit <<'EOF'
+import pathlib, sys
+path = pathlib.Path(sys.argv[1]) / "tools/crate.py"
+text = path.read_text()
+if "SHINE_AT = (5, 10)" not in text:
+    sys.exit("error: tools/crate.py has no SHINE_AT = (5, 10) to move")
+path.write_text(text.replace("SHINE_AT = (5, 10)", "SHINE_AT = (6, 10)"))
+EOF
+tree_before="$(tree_digest)"
+asset 1 build crate
+if ! grep -qxE 'tungsten asset build: crate is locked \([0-9]{4}-[0-9]{2}-[0-9]{2}\): would change assets/sprites/crate\.png' "$out"; then
+  echo "error: the refused build did not name crate and its one moved file" >&2
+  exit 1
+fi
+if [ "$(tree_digest)" != "$tree_before" ]; then
+  echo "error: the build the lock refused changed the game's files" >&2
+  exit 1
+fi
+echo "Locked build (a pixel moved: asset build refused, naming crate and its file; the files as they were): OK"
+
+asset 0 unlock crate
+if ! python3 -I -c 'import json, sys; sys.exit("crate" in json.load(open(sys.argv[1])))' "$copy/tools/locks.json" ||
+  [ ! -s "$copy/target/tungsten/locked/crate/assets/sprites/crate.png" ]; then
+  echo "error: asset unlock kept the lock or no copy of the locked files" >&2
+  exit 1
+fi
+asset 0 build crate
+printed "crate: wrote 1 of 3 files; changed 0 of 3 entries" "the build after the unlock"
+echo "Unlock (asset unlock dropped the lock and kept the copy; asset build wrote the moved pixel): OK"
+cp "$crate_saved/manifest.json" "$copy/assets/manifest.json"
+cp "$crate_saved/outputs.json" "$copy/tools/outputs.json"
+rm "$copy/tools/families/crate.json" "$copy/tools/crate.py" "$copy/tools/locks.json" \
+  "$copy/assets/sprites/crate.png" "$copy/assets/sprites/crate_open.png" "$copy/assets/sounds/crate_hit.wav"
+rm -rf "$copy/target/tungsten"
+
 # Five content errors, one file each.
 edit <<'EOF'
 import json, sys, pathlib
@@ -519,4 +748,4 @@ if [ "$(grep -c '^tungsten.json: \|^input.json: ' "$out")" != 2 ] ||
   exit 1
 fi
 echo "Two seeded config errors: OK"
-echo "Template check passed: tungsten new's game checks, builds, tests, smoke-runs and packages outside the repository, edits and checks a room with tungsten level, takes drawn art through tungsten asset add, and check, level check and package fail where they should."
+echo "Template check passed: tungsten new's game checks, builds, tests, smoke-runs and packages outside the repository, edits and checks a room with tungsten level, takes drawn art through tungsten asset add, takes a family from brief to lock through tungsten asset, and check, level check and package fail where they should."
