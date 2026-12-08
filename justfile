@@ -92,6 +92,7 @@ script-test: perf-test
     python3 -B scripts/test-claude-hooks.py
     python3 -B scripts/test-asset-session.py
     python3 -B -m unittest discover -s templates/basic/tools -p 'test_*.py'
+    python3 -B examples/03_fixtures/tools/generate.py --check
     cd templates/basic && cargo run --quiet --locked -p tungsten-cli -- asset build --check
     python3 -B templates/basic/tools/icon.py --check
 

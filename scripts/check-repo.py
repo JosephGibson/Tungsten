@@ -587,9 +587,11 @@ def select_checks(root, paths):
             require("just template-check", "Hardware", "outside-copy new/check/build/test/smoke/package; local GPU/display and disk floor")
             require("just smoke", "Hardware", "template startup integration")
             if path.startswith("templates/basic/tools/") and path.endswith((".py", ".json")):
-                require("just script-test", "CPU", "runs the toolkit's tests, the template's asset build --check and icon.py's --check")
+                require("just script-test", "CPU", "runs the toolkit's tests, 03's generate.py --check, the template's asset build --check and icon.py's --check")
             if path.startswith("templates/basic/tools/toolkit/"):
                 require("just level-check", "CPU", "01's generators import the template's toolkit; Pillow required")
+        if path.startswith("examples/03_fixtures/tools/"):
+            require("just script-test", "CPU", "runs 03's generate.py --check: its bytes and LOCKED")
         if path.startswith("tools/cli/"):
             require("cargo test -p tungsten-cli --locked", "Edit loop", "the command line's parser, check, package and new")
             require("just template-check", "Hardware", "new, check and package on an outside game; local GPU/display and disk floor")

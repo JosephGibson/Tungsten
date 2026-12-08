@@ -4,8 +4,10 @@ window frame, the HUD icon and the inventory's ten item icons, the
 isometric view's `iso` family, its tiles, the walker's sheets and their
 clips, the walker again as an Aseprite file in the `hand` family, and the
 `house` sketch's placeholders; never invoked by Cargo or the engine.
-Standard library only: the PNGs are written by hand (zlib + the PNG chunk
-layout) and the Aseprite file by `aseprite.py`, so no Pillow is needed.
+Standard library only: the PNGs, the noise, the tracer, the walker's rig,
+shading and sheets come from the template's generation toolkit
+(`templates/basic/tools/toolkit/`), and the Aseprite file from
+`aseprite.py`, so no Pillow is needed.
 
     python3 -B examples/03_fixtures/tools/generate.py           # write the sprites
     python3 -B examples/03_fixtures/tools/generate.py --check   # compare bytes, the locked family too
@@ -13,14 +15,25 @@ layout) and the Aseprite file by `aseprite.py`, so no Pillow is needed.
 import argparse
 import hashlib
 import math
-import struct
 import sys
-import zlib
 from pathlib import Path
 
-import aseprite
+# No bytecode lands beside this script or in the template's tools.
+sys.dont_write_bytecode = True
+import aseprite  # noqa: E402
 
 TOOLS = Path(__file__).resolve().parent
+# The template's tools after this folder, for its generation toolkit.
+sys.path.insert(1, str(TOOLS.parents[2] / "templates" / "basic" / "tools"))
+from toolkit import sheet as sheets  # noqa: E402
+from toolkit.colour import from_ramp  # noqa: E402
+from toolkit.noise import crack, polyline_distance, rand, segment_distance, tiled_fbm  # noqa: E402
+from toolkit.png import encode_pixels  # noqa: E402
+from toolkit.rig import knee  # noqa: E402
+from toolkit.trace import (  # noqa: E402
+    FACINGS, FLAT, Box, Capsule, Cloak, Ellipsoid, Lathe, View, at_ray, facing_axes, lean, normal_bytes,
+    shade_frame, sphere, trace, unit)
+
 SPRITES = TOOLS.parent / "assets" / "sprites"
 ITEMS = SPRITES / "items"
 ISO = SPRITES / "iso"
@@ -37,27 +50,6 @@ FRAME_CORNER = (91, 141, 239, 255)
 ICON_FILL = (91, 141, 239, 255)
 ICON_EDGE = (240, 240, 245, 255)
 CLEAR = (0, 0, 0, 0)
-
-
-def png_bytes(width, height, pixels):
-    """A PNG of `pixels`, a row-major list of (r, g, b, a), as bytes."""
-
-    def chunk(kind, data):
-        body = kind + data
-        return struct.pack(">I", len(data)) + body + struct.pack(">I", zlib.crc32(body) & 0xFFFFFFFF)
-
-    raw = bytearray()
-    for y in range(height):
-        raw.append(0)  # filter: none
-        for x in range(width):
-            raw.extend(pixels[y * width + x])
-    header = struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0)
-    return (
-        b"\x89PNG\r\n\x1a\n"
-        + chunk(b"IHDR", header)
-        + chunk(b"IDAT", zlib.compress(bytes(raw), 9))
-        + chunk(b"IEND", b"")
-    )
 
 
 def frame_pixels():
@@ -216,12 +208,12 @@ ITEM_SHAPES = {
 }
 
 OUTPUTS = {
-    "frame.png": lambda: png_bytes(FRAME_SIZE, FRAME_SIZE, frame_pixels()),
-    "icon.png": lambda: png_bytes(ICON_SIZE, ICON_SIZE, icon_pixels()),
+    "frame.png": lambda: encode_pixels(FRAME_SIZE, FRAME_SIZE, frame_pixels()),
+    "icon.png": lambda: encode_pixels(ICON_SIZE, ICON_SIZE, icon_pixels()),
 }
 for _name, _shapes in ITEM_SHAPES.items():
     OUTPUTS[f"items/{_name}.png"] = (
-        lambda shapes=_shapes: png_bytes(ICON_SIZE, ICON_SIZE, item_pixels(shapes))
+        lambda shapes=_shapes: encode_pixels(ICON_SIZE, ICON_SIZE, item_pixels(shapes))
     )
 
 
@@ -244,50 +236,18 @@ for _name, _shapes in ITEM_SHAPES.items():
 # things (the pillar, the brazier and the walker) are modelled in 3D and
 # traced along the view: a model unit is a px of height, a ground unit
 # √1.5 of them, and the view looks 30° down the ground's diagonal, so the
-# ground draws at 2:1. The colours bake a light from the screen's top left
-# (tops lightest, left sides mid, right sides darkest); the normal maps
-# carry each surface's direction in the view, x right, y down and z toward
-# the viewer, so the game's lights play over the same faces. Every random
-# choice comes from `hash32`, so each run writes the same bytes.
+# ground draws at 2:1 (the toolkit's `View.iso()`). The colours bake a
+# light from the screen's top left (tops lightest, left sides mid, right
+# sides darkest); the normal maps carry each surface's direction in the
+# view, x right, y down and z toward the viewer, so the game's lights play
+# over the same faces. Every random choice comes from the toolkit's
+# `hash32`, so each run writes the same bytes.
 ISO_W = 64  # every tile's width, its cell's diamond's
 FLOOR_H = 32
 CELL = 32  # a cell's side, in ground units
 BLACK = (0, 0, 0, 255)
-G = 1.5 ** 0.5  # model units in a ground unit
-
-
-def dot(a, b):
-    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
-
-
-def unit(a):
-    length = dot(a, a) ** 0.5
-    return (a[0] / length, a[1] / length, a[2] / length)
-
-
-def lean(n, d, k):
-    """`n` leaned toward `d` by `k`: unit(n + k d)."""
-    return unit((n[0] + k * d[0], n[1] + k * d[1], n[2] + k * d[2]))
-
-
-def normal_bytes(x, y, z):
-    """A normal map's bytes for the direction (x, y, z): x right, y down, z
-    toward the viewer, a component's -1, 0 and 1 at 0, 128 and 255."""
-    length = (x * x + y * y + z * z) ** 0.5
-    return tuple(round((v / length + 1) * 127.5) for v in (x, y, z)) + (255,)
-
-
-FLAT = normal_bytes(0, 0, 1)  # (128, 128, 255)
-# The view in model terms (x along the ground's x, y along its y, z up):
-# the screen's right, the screen's down, and the way toward the viewer.
-VIEW_R = (0.5 ** 0.5, -(0.5 ** 0.5), 0.0)
-VIEW_D = (0.125 ** 0.5, 0.125 ** 0.5, -(0.75 ** 0.5))
-VIEW_V = (G / 2, G / 2, 0.5)
-
-
-def to_view(n):
-    """A model direction in a normal map's terms."""
-    return (dot(n, VIEW_R), dot(n, VIEW_D), dot(n, VIEW_V))
+VIEW = View.iso()
+G = VIEW.ground  # model units in a ground unit, √1.5
 
 
 # A block's faces in the view: a top faces up the screen and toward the
@@ -295,60 +255,15 @@ def to_view(n):
 # left or lower right. A floor keeps the flat normal, the ground's own term
 # in the lit shader (`assets/shaders/lit_sprite.wgsl`).
 FACE_NORMALS = {
-    "top": to_view((0.0, 0.0, 1.0)),
-    "left": to_view((0.0, 1.0, 0.0)),
-    "right": to_view((1.0, 0.0, 0.0)),
+    "top": VIEW.to_view((0.0, 0.0, 1.0)),
+    "left": VIEW.to_view((0.0, 1.0, 0.0)),
+    "right": VIEW.to_view((1.0, 0.0, 0.0)),
 }
 # Directions within the faces, in the view: the ground's axes as they lie
 # in a block's top, and as a floor's flat normal reads them on the screen.
-TOP_U, TOP_V = to_view((1.0, 0.0, 0.0)), to_view((0.0, 1.0, 0.0))
+TOP_U, TOP_V = VIEW.to_view((1.0, 0.0, 0.0)), VIEW.to_view((0.0, 1.0, 0.0))
 UP_VIEW = FACE_NORMALS["top"]
 FLOOR_U, FLOOR_V = (0.8944, 0.4472, 0.0), (-0.8944, 0.4472, 0.0)
-# The baked light, in the view: from the screen's top left, toward the viewer.
-BAKE = unit((-0.6, -0.6, 0.55))
-BAKE_MODEL = unit(tuple(BAKE[0] * r + BAKE[1] * d + BAKE[2] * v for r, d, v in zip(VIEW_R, VIEW_D, VIEW_V)))
-
-
-def hash32(*values):
-    """A 32-bit hash of whole numbers, the family's one source of noise."""
-    h = 0x811C9DC5
-    for value in values:
-        h = ((h ^ (value & 0xFFFFFFFF)) * 0x01000193) & 0xFFFFFFFF
-        h ^= h >> 15
-        h = (h * 0x2C1B3C6D) & 0xFFFFFFFF
-        h ^= h >> 12
-        h = (h * 0x297A2D39) & 0xFFFFFFFF
-        h ^= h >> 15
-    return h
-
-
-def rand(*values):
-    """A number in [0, 1) from whole numbers."""
-    return hash32(*values) / 4294967296.0
-
-
-def noise(x, y, seed, period_x, period_y=1 << 20):
-    """Smooth value noise in [0, 1) on a lattice of cells 1 across, repeating
-    every `period_x` cells across and `period_y` down."""
-    xi, yi = math.floor(x), math.floor(y)
-    fx, fy = x - xi, y - yi
-    fx, fy = fx * fx * (3 - 2 * fx), fy * fy * (3 - 2 * fy)
-    x0, x1 = xi % period_x, (xi + 1) % period_x
-    y0, y1 = yi % period_y, (yi + 1) % period_y
-    a, b = rand(x0, y0, seed), rand(x1, y0, seed)
-    c, d = rand(x0, y1, seed), rand(x1, y1, seed)
-    return a + (b - a) * fx + (c - a) * fy + (a - b - c + d) * fx * fy
-
-
-def fbm(u, v, seed, size, wrap_v=True):
-    """Two octaves of `noise` over ground units, features about `size`
-    across, repeating every cell (32 units) along u, and along v when
-    `wrap_v`, so a tile meets its neighbours unbroken."""
-    cells = CELL // size
-    py = cells if wrap_v else 1 << 20
-    return (0.65 * noise(u / size, v / size, seed, cells, py)
-            + 0.35 * noise(2 * u / size, 2 * v / size, seed + 7, 2 * cells, 2 * py))
-
 
 # Cold blue-grey stone, darkest to lightest, and moss for its joints.
 STONE = [
@@ -364,43 +279,11 @@ def stone(level):
     return STONE[max(0, min(len(STONE) - 1, round(level)))] + (255,)
 
 
-def from_ramp(ramp, level):
-    return ramp[max(0, min(len(ramp) - 1, round(level)))] + (255,)
-
-
 def ground_of(x, y, top):
     """The ground point (u, v) of a cell, 0 to 32 each way, under pixel
     (x, y)'s centre, for a diamond whose top vertex is (32, top)."""
     sx, sy = x + 0.5 - 32, y + 0.5 - top
     return sy + sx / 2, sy - sx / 2
-
-
-def segment_distance(p, a, b):
-    """The distance from point p to the segment a–b, in 2D."""
-    dx, dy = b[0] - a[0], b[1] - a[1]
-    t = max(0.0, min(1.0, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy)))
-    ex, ey = p[0] - a[0] - t * dx, p[1] - a[1] - t * dy
-    return (ex * ex + ey * ey) ** 0.5
-
-
-def polyline_distance(p, points):
-    return min(segment_distance(p, a, b) for a, b in zip(points, points[1:]))
-
-
-def crack(seed, start, heading, steps, step, bounds, wander=1.4):
-    """A crack's points: from `start`, `steps` legs of about `step` units
-    wandering about `heading` (radians) by up to `wander`, kept inside
-    `bounds` (u0, v0, u1, v1)."""
-    u0, v0, u1, v1 = bounds
-    points = [start]
-    angle = heading
-    for n in range(steps):
-        angle += (rand(seed, n, 1) - 0.5) * wander
-        length = step * (0.7 + 0.6 * rand(seed, n, 2))
-        u = min(u1, max(u0, points[-1][0] + length * math.cos(angle)))
-        v = min(v1, max(v0, points[-1][1] + length * math.sin(angle)))
-        points.append((u, v))
-    return points
 
 
 # ---- the floors ----
@@ -468,14 +351,14 @@ def floor_point(index, seed, slabs, base, moss, lines, extras, u, v, x, y):
     k = slab_of(slabs, u, v)
     u0, v0, u1, v1 = slabs[k]
     du, dv, eu, ev = u - u0, v - v0, u1 - u, v1 - v
-    level = base + (rand(seed, k, 3) - 0.5) * 1.4 + (fbm(u, v, seed, 8) - 0.5) * 2.0
+    level = base + (rand(seed, k, 3) - 0.5) * 1.4 + (tiled_fbm(u, v, seed, 8, cell=CELL) - 0.5) * 2.0
     grain = rand(seed, x, y, 5)
     level += 1 if grain < 0.04 else -1 if grain > 0.96 else 0
     # a slab is worn smooth and pale toward its middle
     mid = min(du, dv, eu, ev) / max(1.0, min(u1 - u0, v1 - v0) / 2)
     level += 0.5 * min(1.0, mid)
     normal = (0.0, 0.0, 1.0)
-    bump = fbm(u + 0.5, v, seed + 9, 4) - fbm(u - 0.5, v, seed + 9, 4), fbm(u, v + 0.5, seed + 9, 4) - fbm(u, v - 0.5, seed + 9, 4)
+    bump = tiled_fbm(u + 0.5, v, seed + 9, 4, cell=CELL) - tiled_fbm(u - 0.5, v, seed + 9, 4, cell=CELL), tiled_fbm(u, v + 0.5, seed + 9, 4, cell=CELL) - tiled_fbm(u, v - 0.5, seed + 9, 4, cell=CELL)
     normal = unit((-(bump[0] * FLOOR_U[0] + bump[1] * FLOOR_V[0]) * 1.6,
                    -(bump[0] * FLOOR_U[1] + bump[1] * FLOOR_V[1]) * 1.6, 1.0))
     joint = False
@@ -514,10 +397,10 @@ def floor_point(index, seed, slabs, base, moss, lines, extras, u, v, x, y):
                 normal = lean(normal, (-0.6, -0.8, 0.0), 0.5)
     # moss gathers in the joints and spills over their edges
     near = min(du, dv) < 2.4 or min(eu, ev) < 1.2
-    if near and fbm(u, v, seed + 3, 4) > 1.0 - moss:
+    if near and tiled_fbm(u, v, seed + 3, 4, cell=CELL) > 1.0 - moss:
         # the shade's noise is finer than a cell's period, so it can step at
         # the cell's edge, where the joint's groove hides it
-        m = fbm(u * 1.7, v * 1.7, seed + 5, 4)
+        m = tiled_fbm(u * 1.7, v * 1.7, seed + 5, 4, cell=CELL)
         return from_ramp(MOSS, 1 + m * 4.2 - (1.2 if joint else 0)), lean((0.0, 0.0, 1.0), (m - 0.5, 0.3 - m, 0.0), 0.8)
     if "debris" in extras:
         found = debris(u, v)
@@ -628,7 +511,7 @@ def wall_side(name, side, a, h):
     from_left, from_right = (at - start, end - at) if side == "left" else (end - at, at - start)
     from_top, from_bottom = hi - h, h - lo
     level = bases[side] + (rand(seed, course, k, 1 if side == "left" else 2) - 0.5) * 1.6
-    level += (fbm(a, h, seed + 1, 8, wrap_v=False) - 0.5) * 1.8
+    level += (tiled_fbm(a, h, seed + 1, 8, wrap_v=False, cell=CELL) - 0.5) * 1.8
     grain = rand(seed, round(a * 2), round(h * 2), 7)
     level += 0.8 if grain < 0.05 else -0.8 if grain > 0.95 else 0
     normal = face
@@ -667,14 +550,14 @@ def wall_side(name, side, a, h):
         if "frieze" in extras and course == 2:
             level, normal = frieze(at, h, level, normal)
         # rising damp darkens the foot of the wall
-        if h < 4.0 + 5.0 * fbm(a, 0.0, seed + 4, 8):
+        if h < 4.0 + 5.0 * tiled_fbm(a, 0.0, seed + 4, 8, cell=CELL):
             level -= 0.9
     # moss in the lower joints and over the foot
     lower = h < 30 and (groove or from_top < 2.4 or from_bottom < 1.4 or from_left < 2.0)
-    if (lower or h < 3.2) and fbm(a, h * 1.3, seed + 3, 4, wrap_v=False) > 1.0 - moss * (1.25 if h < 14 else 0.8):
+    if (lower or h < 3.2) and tiled_fbm(a, h * 1.3, seed + 3, 4, wrap_v=False, cell=CELL) > 1.0 - moss * (1.25 if h < 14 else 0.8):
         # the shade's noise is finer than a cell's period, so it can step
         # where two cells' sides meet; the moss there is too sparse to show it
-        m = fbm(a * 1.7, h * 1.7, seed + 5, 4, wrap_v=False)
+        m = tiled_fbm(a * 1.7, h * 1.7, seed + 5, 4, wrap_v=False, cell=CELL)
         shade = 1.6 if side == "left" else 0.6
         return from_ramp(MOSS, shade + m * 3.4 - (1.0 if groove else 0)), lean(face, (m - 0.5, -0.4, 0.2), 0.6)
     return stone(level), normal
@@ -702,7 +585,7 @@ def wall_top(name, u, v):
     """A wall's capstone: worn, lit, its joints on its back edges."""
     seed, bases, moss, cracked, extras = WALLS[name]
     face = FACE_NORMALS["top"]
-    level = bases["top"] + (fbm(u, v, seed + 21, 8) - 0.5) * 1.8
+    level = bases["top"] + (tiled_fbm(u, v, seed + 21, 8, cell=CELL) - 0.5) * 1.8
     grain = rand(seed, round(u * 2), round(v * 2), 23)
     level += 0.8 if grain < 0.05 else -0.8 if grain > 0.95 else 0
     normal = face
@@ -736,8 +619,8 @@ def cut_top(u, v):
     across = (v - 12) % 16
     stone_at = int((u - head) // 16) % 2
     if across < 1 or along < 1:  # the mortar, sawn flush
-        return stone(8.0 + (fbm(u, v, 53, 8) - 0.5) * 0.8), face
-    level = 11.0 + (rand(row, stone_at, 47) - 0.5) * 1.4 + (fbm(u, v, 51, 8) - 0.5) * 0.9
+        return stone(8.0 + (tiled_fbm(u, v, 53, 8, cell=CELL) - 0.5) * 0.8), face
+    level = 11.0 + (rand(row, stone_at, 47) - 0.5) * 1.4 + (tiled_fbm(u, v, 51, 8, cell=CELL) - 0.5) * 0.9
     if across < 2 or along < 2:  # the saw left each stone's edge crisp
         level += 0.5
     grain = rand(round(u * 2), round(v * 2), 49)
@@ -765,251 +648,12 @@ def block_pixels(name, height, rise):
     return colours, normals
 
 
-# ---- the tracer: the pillar, the brazier and the walker ----
+# ---- the traced pieces: the pillar, the brazier and the walker ----
 #
-# Each shape is traced along the view: a pixel's ray leaves the viewer and
-# meets the nearest shape. A tile's or frame's `anchor` is the pixel point
-# of its ground origin; a ray through pixel (x, y) crosses the ground at the
-# model point under (x + 0.5, y + 0.5).
-
-def ray(x, y, anchor):
-    sx, sy = x + 0.5 - anchor[0], y + 0.5 - anchor[1]
-    base = (G * (sy + sx / 2), G * (sy - sx / 2), 0.0)
-    origin = (base[0] + 400 * VIEW_V[0], base[1] + 400 * VIEW_V[1], base[2] + 400 * VIEW_V[2])
-    return origin, (-VIEW_V[0], -VIEW_V[1], -VIEW_V[2])
-
-
-def project(p):
-    """A model point's screen offset from its anchor."""
-    return (p[0] - p[1]) / G, (p[0] + p[1]) / (2 * G) - p[2]
-
-
-def quadratic(a, b, c):
-    """The roots of a s² + 2 b s + c, smallest first, or ()."""
-    if abs(a) < 1e-12:
-        return () if abs(b) < 1e-12 else (-c / (2 * b),)
-    h = b * b - a * c
-    if h < 0:
-        return ()
-    h = h ** 0.5
-    s1, s2 = (-b - h) / a, (-b + h) / a
-    return (s1, s2) if s1 <= s2 else (s2, s1)
-
-
-def at_ray(o, d, s):
-    return (o[0] + d[0] * s, o[1] + d[1] * s, o[2] + d[2] * s)
-
-
-class Shape:
-    """A traced shape: its material, a bounding sphere, and `hit(o, d)`, the
-    nearest point along the ray past 0 as (s, model normal, material)."""
-
-    def __init__(self, material, centre, radius):
-        self.material, self.centre, self.radius = material, centre, radius
-
-    def near(self, o, d):
-        oc = (o[0] - self.centre[0], o[1] - self.centre[1], o[2] - self.centre[2])
-        b = dot(oc, d)
-        return b * b - (dot(oc, oc) - self.radius * self.radius) >= 0
-
-
-class Ellipsoid(Shape):
-    """An ellipsoid of `radii` along the orthonormal `axes`; `cut(q)`, on
-    the unit sphere's point q in those axes, opens a hole, through which
-    its inside shows as `inner`."""
-
-    def __init__(self, material, centre, axes, radii, cut=None, inner=None, paint=None):
-        super().__init__(material, centre, max(radii))
-        self.axes, self.radii, self.cut, self.inner, self.paint = axes, radii, cut, inner, paint
-
-    def hit(self, o, d):
-        oc = (o[0] - self.centre[0], o[1] - self.centre[1], o[2] - self.centre[2])
-        lo = [dot(oc, e) / r for e, r in zip(self.axes, self.radii)]
-        ld = [dot(d, e) / r for e, r in zip(self.axes, self.radii)]
-        for n, s in enumerate(quadratic(dot(ld, ld), dot(lo, ld), dot(lo, lo) - 1)):
-            if s <= 0:
-                continue
-            q = (lo[0] + ld[0] * s, lo[1] + ld[1] * s, lo[2] + ld[2] * s)
-            if self.cut and self.cut(q):
-                continue
-            g = [sum(q[i] / self.radii[i] * self.axes[i][k] for i in range(3)) for k in range(3)]
-            normal = unit(g)
-            material = self.material
-            if n == 1 or dot(normal, d) > 0:
-                if self.inner is None:
-                    continue
-                normal, material = (-normal[0], -normal[1], -normal[2]), self.inner
-            if self.paint:
-                material = self.paint(q, material)
-            return s, normal, material
-        return None
-
-
-def sphere(material, centre, radius, paint=None):
-    return Ellipsoid(material, centre, ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0)), (radius,) * 3, paint=paint)
-
-
-class Capsule(Shape):
-    def __init__(self, material, a, b, radius, paint=None):
-        mid = tuple((p + q) / 2 for p, q in zip(a, b))
-        half = dot(tuple(q - p for p, q in zip(a, b)), tuple(q - p for p, q in zip(a, b))) ** 0.5 / 2
-        super().__init__(material, mid, half + radius)
-        self.a, self.b, self.r, self.paint = a, b, radius, paint
-
-    def hit(self, o, d):
-        a, b, r = self.a, self.b, self.r
-        ba = (b[0] - a[0], b[1] - a[1], b[2] - a[2])
-        oa = (o[0] - a[0], o[1] - a[1], o[2] - a[2])
-        baba, bard, baoa = dot(ba, ba), dot(ba, d), dot(ba, oa)
-        rdoa, oaoa = dot(d, oa), dot(oa, oa)
-        qa = baba - bard * bard
-        s = None
-        if qa > 1e-9:
-            qb = baba * rdoa - baoa * bard
-            qc = baba * oaoa - baoa * baoa - r * r * baba
-            h = qb * qb - qa * qc
-            if h >= 0:
-                t = (-qb - h ** 0.5) / qa
-                y = baoa + t * bard
-                if 0 < y < baba and t > 0:
-                    s = t
-                else:
-                    oc = oa if y <= 0 else (o[0] - b[0], o[1] - b[1], o[2] - b[2])
-                    cb = dot(d, oc)
-                    cc = dot(oc, oc) - r * r
-                    hh = cb * cb - cc
-                    if hh > 0:
-                        t = -cb - hh ** 0.5
-                        if t > 0:
-                            s = t
-        else:
-            for end in (a, b):
-                oc = (o[0] - end[0], o[1] - end[1], o[2] - end[2])
-                cb = dot(d, oc)
-                hh = cb * cb - (dot(oc, oc) - r * r)
-                if hh > 0:
-                    t = -cb - hh ** 0.5
-                    if t > 0 and (s is None or t < s):
-                        s = t
-        if s is None:
-            return None
-        p = at_ray(o, d, s)
-        pa = (p[0] - a[0], p[1] - a[1], p[2] - a[2])
-        k = max(0.0, min(1.0, dot(pa, ba) / baba))
-        normal = unit((pa[0] - ba[0] * k, pa[1] - ba[1] * k, pa[2] - ba[2] * k))
-        material = self.paint(p, k, self.material) if self.paint else self.material
-        return s, normal, material
-
-
-class Box(Shape):
-    """A box along the model's axes, from `lo` to `hi`."""
-
-    def __init__(self, material, lo, hi, paint=None):
-        centre = tuple((p + q) / 2 for p, q in zip(lo, hi))
-        super().__init__(material, centre, dot(tuple(q - p for p, q in zip(lo, hi)), tuple(q - p for p, q in zip(lo, hi))) ** 0.5 / 2)
-        self.lo, self.hi, self.paint = lo, hi, paint
-
-    def hit(self, o, d):
-        near, far, axis = -1e9, 1e9, 0
-        for i in range(3):
-            if abs(d[i]) < 1e-12:
-                if not self.lo[i] <= o[i] <= self.hi[i]:
-                    return None
-                continue
-            t1, t2 = (self.lo[i] - o[i]) / d[i], (self.hi[i] - o[i]) / d[i]
-            if t1 > t2:
-                t1, t2 = t2, t1
-            if t1 > near:
-                near, axis = t1, i
-            far = min(far, t2)
-        if near > far or near <= 0:
-            return None
-        normal = [0.0, 0.0, 0.0]
-        normal[axis] = -1.0 if d[axis] > 0 else 1.0
-        p = at_ray(o, d, near)
-        material = self.paint(p, tuple(normal), self.material) if self.paint else self.material
-        return near, tuple(normal), material
-
-
-class Lathe(Shape):
-    """A turned solid about the vertical through `axis`: frusta (z0, z1,
-    r0, r1) stacked, each with flat caps."""
-
-    def __init__(self, material, axis, segments, paint=None):
-        top = max(s[1] for s in segments)
-        bottom = min(s[0] for s in segments)
-        reach = max(max(s[2], s[3]) for s in segments)
-        super().__init__(material, (axis[0], axis[1], (top + bottom) / 2),
-                         (reach * reach + ((top - bottom) / 2) ** 2) ** 0.5)
-        self.axis, self.segments, self.paint = axis, segments, paint
-
-    def hit(self, o, d):
-        ox, oy = o[0] - self.axis[0], o[1] - self.axis[1]
-        best = None
-        for z0, z1, r0, r1 in self.segments:
-            m = (r1 - r0) / (z1 - z0)
-            k0, k1 = r0 + m * (o[2] - z0), m * d[2]
-            for s in quadratic(d[0] * d[0] + d[1] * d[1] - k1 * k1, ox * d[0] + oy * d[1] - k0 * k1,
-                               ox * ox + oy * oy - k0 * k0):
-                z = o[2] + d[2] * s
-                if s > 0 and z0 <= z <= z1 and k0 + k1 * s >= 0 and (best is None or s < best[0]):
-                    x, y = ox + d[0] * s, oy + d[1] * s
-                    rho = max(1e-9, (x * x + y * y) ** 0.5)
-                    best = (s, unit((x / rho, y / rho, -m)))
-                    break
-            for z, r, up in ((z1, r1, 1.0), (z0, r0, -1.0)):
-                if abs(d[2]) < 1e-12:
-                    continue
-                s = (z - o[2]) / d[2]
-                x, y = ox + d[0] * s, oy + d[1] * s
-                if s > 0 and x * x + y * y <= r * r and (best is None or s < best[0]):
-                    best = (s, (0.0, 0.0, up))
-        if best is None:
-            return None
-        p = at_ray(o, d, best[0])
-        material = self.paint(p, best[1], self.material) if self.paint else self.material
-        return best[0], best[1], material
-
-
-def trace(width, height, anchor, shapes, shadows=False):
-    """Each pixel's nearest hit as (s, model normal, material, shadowed),
-    or None: a frame of rays through `shapes`, each tried where its bounding
-    sphere reaches the pixel."""
-    out = [None] * (width * height)
-    for shape in shapes:
-        cx, cy = project(shape.centre)
-        reach = shape.radius * 1.1547 + 1.5
-        x0 = max(0, math.floor(anchor[0] + cx - reach))
-        x1 = min(width - 1, math.ceil(anchor[0] + cx + reach))
-        y0 = max(0, math.floor(anchor[1] + cy - reach))
-        y1 = min(height - 1, math.ceil(anchor[1] + cy + reach))
-        for y in range(y0, y1 + 1):
-            for x in range(x0, x1 + 1):
-                o, d = ray(x, y, anchor)
-                if not shape.near(o, d):
-                    continue
-                found = shape.hit(o, d)
-                if found and (out[y * width + x] is None or found[0] < out[y * width + x][0]):
-                    out[y * width + x] = found + (False,)
-    if shadows:
-        for i, hit in enumerate(out):
-            if hit is None:
-                continue
-            x, y = i % width, i // width
-            o, d = ray(x, y, anchor)
-            p = at_ray(o, d, hit[0])
-            start = (p[0] + hit[1][0] * 0.05, p[1] + hit[1][1] * 0.05, p[2] + hit[1][2] * 0.05)
-            for shape in shapes:
-                if shape.near(start, BAKE_MODEL) and shape.hit(start, BAKE_MODEL):
-                    out[i] = hit[:3] + (True,)
-                    break
-    return out
-
-
-def bake(normal):
-    """The baked light on a model normal, 0 to 1."""
-    return max(0.0, dot(to_view(normal), BAKE))
-
+# Each is traced along the view by the toolkit's `trace`: a pixel's ray
+# leaves the viewer and meets the nearest shape. A tile's or frame's
+# `anchor` is the pixel point of its ground origin; a ray through pixel
+# (x, y) crosses the ground at the model point under (x + 0.5, y + 0.5).
 
 # ---- the pillar ----
 #
@@ -1037,7 +681,7 @@ def pillar_shapes():
 
 def pillar_pixels():
     anchor = (32, PILLAR_H - 16)
-    hits = trace(ISO_W, PILLAR_H, anchor, pillar_shapes(), shadows=True)
+    hits = trace(ISO_W, PILLAR_H, anchor, pillar_shapes(), VIEW, shadows=True)
     colours, normals = [], []
     for i, hit in enumerate(hits):
         if hit is None:
@@ -1046,16 +690,16 @@ def pillar_pixels():
             continue
         s, normal, material, shadowed = hit
         x, y = i % ISO_W, i // ISO_W
-        o, d = ray(x, y, anchor)
+        o, d = VIEW.ray(x, y, anchor)
         p = at_ray(o, d, s)
-        light = bake(normal) * (0.45 if shadowed else 1.0)
+        light = VIEW.bake(normal) * (0.45 if shadowed else 1.0)
         level = 4.2 + 7.4 * light
         if normal[2] > 0.9:
             level = 9.6 + 1.6 * (0.45 if shadowed else 1.0)
-        level += (fbm(p[0] + p[1], p[2], 811, 8, wrap_v=False) - 0.5) * 1.6
+        level += (tiled_fbm(p[0] + p[1], p[2], 811, 8, wrap_v=False, cell=CELL) - 0.5) * 1.6
         grain = rand(x, y, 813)
         level += 0.8 if grain < 0.05 else -0.8 if grain > 0.95 else 0
-        view = to_view(normal)
+        view = VIEW.to_view(normal)
         if material == "shaft" and 14 < p[2] < 66:
             angle = math.atan2(p[1], p[0])
             # a crack runs down the shaft's lit side
@@ -1069,8 +713,8 @@ def pillar_pixels():
                 level -= 2.6
             elif abs(p[2] - 41.5) < 0.5:
                 level += 1.0
-        if p[2] < 3.2 + 3.0 * fbm(p[0] + p[1], 0.0, 815, 4, wrap_v=False) and fbm(p[0] * 1.4, p[1] * 1.4 + p[2], 817, 4) > 0.42:
-            m = fbm(p[0] * 2.0, p[1] * 2.0 + p[2], 819, 4)
+        if p[2] < 3.2 + 3.0 * tiled_fbm(p[0] + p[1], 0.0, 815, 4, wrap_v=False, cell=CELL) and tiled_fbm(p[0] * 1.4, p[1] * 1.4 + p[2], 817, 4, cell=CELL) > 0.42:
+            m = tiled_fbm(p[0] * 2.0, p[1] * 2.0 + p[2], 819, 4, cell=CELL)
             colours.append(from_ramp(MOSS, 1.2 + m * 3.6 + light * 1.2))
             normals.append(normal_bytes(*view))
             continue
@@ -1128,7 +772,7 @@ def coal_glow(p):
 def brazier_images():
     """The brazier's colours, normals and emissive mask."""
     anchor = (32, BRAZIER_H - 16)
-    hits = trace(ISO_W, BRAZIER_H, anchor, brazier_shapes(), shadows=True)
+    hits = trace(ISO_W, BRAZIER_H, anchor, brazier_shapes(), VIEW, shadows=True)
     colours, normals, glow = [], [], []
     for i, hit in enumerate(hits):
         x, y = i % ISO_W, i // ISO_W
@@ -1138,13 +782,13 @@ def brazier_images():
             glow.append(BLACK)
             continue
         s, normal, material, shadowed = hit
-        o, d = ray(x, y, anchor)
+        o, d = VIEW.ray(x, y, anchor)
         p = at_ray(o, d, s)
-        light = bake(normal) * (0.5 if shadowed else 1.0)
-        view = to_view(normal)
+        light = VIEW.bake(normal) * (0.5 if shadowed else 1.0)
+        view = VIEW.to_view(normal)
         emit = BLACK
         if material == "foot":
-            level = 4.0 + 7.0 * light + (fbm(p[0] + p[1], p[2], 921, 4, wrap_v=False) - 0.5) * 1.4
+            level = 4.0 + 7.0 * light + (tiled_fbm(p[0] + p[1], p[2], 921, 4, wrap_v=False, cell=CELL) - 0.5) * 1.4
             if p[2] > 6.0:
                 level += 1.0
             colour = stone(level)
@@ -1199,10 +843,6 @@ def brazier_images():
 # the map. Light materials let each prefab's tint read.
 WALKER_FRAME = (48, 64)
 WALKER_ANCHOR = (24, 60)
-WALKER_FACINGS = {  # the screen direction faced, y down: `s` toward the viewer
-    "e": (1, 0), "se": (1, 1), "s": (0, 1), "sw": (-1, 1),
-    "w": (-1, 0), "nw": (-1, -1), "n": (0, -1), "ne": (1, -1),
-}
 WALKER_CLIPS = {"idle": (400, 2), "walk": (100, 6)}  # each frame's time in ms, and the frames
 SHADOW = (0, 0, 0, 96)
 OUTLINE = (20, 20, 28, 255)
@@ -1235,89 +875,10 @@ IDLE_POSES = [0.0, 0.7]  # the breath: the upper body's drop
 HIP_HALF, THIGH, SHIN, ANKLE = 2.3, 10.3, 9.6, 1.8
 
 
-def knee(hip, ankle, out):
-    """The knee of a two-bone leg from `hip` to `ankle`, bending toward
-    `out`, in local terms."""
-    dx = [ankle[i] - hip[i] for i in range(3)]
-    dist = max(1e-6, dot(dx, dx) ** 0.5)
-    reach = min(dist, THIGH + SHIN - 1e-3)
-    along = (THIGH * THIGH - SHIN * SHIN + reach * reach) / (2 * reach)
-    side = max(0.0, THIGH * THIGH - along * along) ** 0.5
-    axis = [c / dist for c in dx]
-    perp = [out[i] - dot(out, axis) * axis[i] for i in range(3)]
-    perp = unit(perp)
-    return tuple(hip[i] + axis[i] * along + perp[i] * side for i in range(3))
-
-
-class Cloak(Shape):
-    """The cloak: an open elliptic cone hung from the shoulders, its axis
-    sheared as the hem swings, its front open below the clasp, its hem
-    rippling, and its lining showing through the opening and under the hem."""
-
-    def __init__(self, material, inner, frame, top, hem, a_top, a_hem, depth, swing, ripple, opening=None,
-                 dip=1.6, folds=0.0):
-        self.frame = frame  # (right, forward, origin): the local axes and the axis's foot
-        self.top, self.hem, self.a_top, self.a_hem, self.k = top, hem, a_top, a_hem, depth
-        self.swing, self.ripple, self.inner, self.opening = swing, ripple, inner, opening
-        self.dip, self.folds = dip, folds  # the hem's rise in front, and the folds' depth
-        right, forward, origin = frame
-        centre = (origin[0], origin[1], (top + hem) / 2)
-        super().__init__(material, centre, max(a_hem, (top - hem) / 2) + 4.0)
-
-    def hit(self, o, d):
-        right, forward, origin = self.frame
-        lo = (dot((o[0] - origin[0], o[1] - origin[1], 0.0), right), dot((o[0] - origin[0], o[1] - origin[1], 0.0), forward), o[2])
-        ld = (dot((d[0], d[1], 0.0), right), dot((d[0], d[1], 0.0), forward), d[2])
-        span = self.top - self.hem
-        g = (self.a_hem - self.a_top) / span
-        sr, sf = self.swing[0] / span, self.swing[1] / span
-        # the axis at height z: (sr, sf) × (top − z); the half-width a(z)
-        x0 = lo[0] - sr * (self.top - lo[2])
-        x1 = ld[0] + sr * ld[2]
-        y0 = (lo[1] - sf * (self.top - lo[2])) / self.k
-        y1 = (ld[1] + sf * ld[2]) / self.k
-        a0 = self.a_top + g * (self.top - lo[2])
-        a1 = -g * ld[2]
-        for n, s in enumerate(quadratic(x1 * x1 + y1 * y1 - a1 * a1, x0 * x1 + y0 * y1 - a0 * a1,
-                                        x0 * x0 + y0 * y0 - a0 * a0)):
-            if s <= 0:
-                continue
-            z = lo[2] + ld[2] * s
-            if z > self.top:
-                continue
-            xr, yf, a = x0 + x1 * s, y0 + y1 * s, a0 + a1 * s
-            if a <= 0:
-                continue
-            theta = math.atan2(xr, yf)
-            w = (self.top - z) / span
-            hem = (self.hem + self.dip * math.cos(theta) + 0.7 * math.sin(3 * theta + self.ripple)
-                   + 0.45 * math.sin(8 * theta + 1.3 * self.ripple))
-            if z < hem:
-                continue
-            if self.opening and abs(theta) < self.opening[0] + self.opening[1] * w:
-                continue
-            gz = xr * sr + yf * sf / self.k + a * g
-            nr, nf = xr, yf / self.k
-            if self.folds:
-                turn = self.folds * math.sin(7 * theta + 0.8 + 0.5 * self.ripple) * (0.35 + 0.65 * w)
-                c, s_ = math.cos(turn), math.sin(turn)
-                nr, nf = nr * c - nf * s_, nr * s_ + nf * c
-            local_n = (nr, nf, gz)
-            normal = unit(tuple(local_n[0] * right[i] + local_n[1] * forward[i] for i in range(2)) + (local_n[2],))
-            if n == 1 or dot(normal, d) > 0:
-                return s, (-normal[0], -normal[1], -normal[2]), self.inner
-            return s, normal, self.material
-        return None
-
-
 def walker_shapes(clip, frame, facing):
     """The walker's shapes in model terms, posed for `clip`'s `frame` and
     turned to `facing`."""
-    sx, sy = WALKER_FACINGS[facing]
-    fx, fy = sy + sx / 2, sy - sx / 2
-    length = (fx * fx + fy * fy) ** 0.5
-    fx, fy = fx / length, fy / length
-    right, forward = (-fy, fx, 0.0), (fx, fy, 0.0)
+    right, forward = facing_axes(facing)
 
     def at(p):
         lr, lf, lz = p
@@ -1345,7 +906,7 @@ def walker_shapes(clip, frame, facing):
     for sign, (f_fwd, lift, pitch) in ((1, foot_r), (-1, foot_l)):
         hip = (sign * HIP_HALF + sway * 0.5, 0.0, hz - 0.4)
         ankle = (sign * (HIP_HALF + 0.3), f_fwd, ANKLE + lift)
-        kn = knee(hip, ankle, (0.0, 1.0, 0.0))
+        kn = knee(hip, ankle, (0.0, 1.0, 0.0), (THIGH, SHIN))
         shapes.append(Capsule("trousers", at(hip), at(kn), 2.0))
         shapes.append(Capsule("trousers", at(kn), at(ankle), 1.6,
                               paint=lambda p, k, m: "leather" if p[2] < ANKLE + 4.6 + (k * 0) else m))
@@ -1418,65 +979,12 @@ def shadowed(x, y):
 
 
 def walker_frame(clip, frame, facing):
-    """A frame's colours and normals, row-major, 48 × 64."""
+    """A frame's colours and normals, row-major, 48 × 64: traced, its shadow
+    under it, and shaded from its materials' ramps (the brass unlined)."""
     width, height = WALKER_FRAME
-    hits = trace(width, height, WALKER_ANCHOR, walker_shapes(clip, frame, facing))
-    colours = [CLEAR] * (width * height)
-    normals = [FLAT] * (width * height)
-    for y in range(height):
-        for x in range(width):
-            if shadowed(x, y):
-                colours[y * width + x] = SHADOW
-    inside = [hit is not None for hit in hits]
-    for i, hit in enumerate(hits):
-        if hit is None:
-            continue
-        s, normal, material, _ = hit
-        view = to_view(normal)
-        ramp = WALKER_RAMPS[material]
-        light = max(0.0, min(1.0, 0.22 + 0.85 * dot(view, BAKE)))
-        level = min(len(ramp) - 1, int(light * len(ramp)))
-        # a part behind a nearer one, at its edge, takes a line
-        x, y = i % width, i // width
-        for nx, ny in ((x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)):
-            if 0 <= nx < width and 0 <= ny < height:
-                other = hits[ny * width + nx]
-                if other is not None and other[0] < s - 3.0:
-                    level = 0 if material != "brass" else level
-                    break
-        colours[i] = ramp[level] + (255,)
-        normals[i] = normal_bytes(*view)
-    for y in range(height):
-        for x in range(width):
-            i = y * width + x
-            if inside[i]:
-                continue
-            out = [(dx, dy) for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1))
-                   if 0 <= x + dx < width and 0 <= y + dy < height and inside[(y + dy) * width + x + dx]]
-            if out:
-                colours[i] = OUTLINE
-                ox = -sum(dx for dx, _ in out)
-                oy = -sum(dy for _, dy in out)
-                normals[i] = normal_bytes(ox, oy, 1.2)
-    return colours, normals
-
-
-def sheet_pixels(frames):
-    """Frames side by side, each 48 × 64, as one row-major image."""
-    width, height = WALKER_FRAME
-    out = []
-    for y in range(height):
-        for frame in frames:
-            out.extend(frame[y * width:(y + 1) * width])
-    return out
-
-
-def clip_json(sheet, count, ms):
-    """A looping clip of a sheet's first `count` frames, `ms` each."""
-    frames = ",\n".join(
-        f'    {{ "sprite": "{sheet}_{n}", "duration_ms": {ms} }}' for n in range(count)
-    )
-    return f'{{\n  "looping": true,\n  "frames": [\n{frames}\n  ]\n}}\n'.encode()
+    hits = trace(width, height, WALKER_ANCHOR, walker_shapes(clip, frame, facing), VIEW)
+    under = [SHADOW if shadowed(x, y) else CLEAR for y in range(height) for x in range(width)]
+    return shade_frame(hits, width, height, VIEW, WALKER_RAMPS, OUTLINE, under, unlined=("brass",))
 
 
 def cached(make):
@@ -1493,36 +1001,35 @@ def cached(make):
 
 for _n in range(len(FLOORS)):
     _floor = cached(lambda n=_n: floor_pixels(n))
-    OUTPUTS[f"iso/floor_{_n}.png"] = lambda f=_floor: png_bytes(ISO_W, FLOOR_H, f()[0])
-    OUTPUTS[f"iso/floor_{_n}_n.png"] = lambda f=_floor: png_bytes(ISO_W, FLOOR_H, f()[1])
+    OUTPUTS[f"iso/floor_{_n}.png"] = lambda f=_floor: encode_pixels(ISO_W, FLOOR_H, f()[0])
+    OUTPUTS[f"iso/floor_{_n}_n.png"] = lambda f=_floor: encode_pixels(ISO_W, FLOOR_H, f()[1])
 for _name, (_height, _rise) in {"wall_0": (96, 64), "wall_1": (96, 64), "wall_cut": (48, CUT_RISE)}.items():
     _block = cached(lambda name=_name, height=_height, rise=_rise: block_pixels(name, height, rise))
-    OUTPUTS[f"iso/{_name}.png"] = lambda b=_block, h=_height: png_bytes(ISO_W, h, b()[0])
-    OUTPUTS[f"iso/{_name}_n.png"] = lambda b=_block, h=_height: png_bytes(ISO_W, h, b()[1])
+    OUTPUTS[f"iso/{_name}.png"] = lambda b=_block, h=_height: encode_pixels(ISO_W, h, b()[0])
+    OUTPUTS[f"iso/{_name}_n.png"] = lambda b=_block, h=_height: encode_pixels(ISO_W, h, b()[1])
 _pillar = cached(pillar_pixels)
-OUTPUTS["iso/pillar.png"] = lambda: png_bytes(ISO_W, PILLAR_H, _pillar()[0])
-OUTPUTS["iso/pillar_n.png"] = lambda: png_bytes(ISO_W, PILLAR_H, _pillar()[1])
+OUTPUTS["iso/pillar.png"] = lambda: encode_pixels(ISO_W, PILLAR_H, _pillar()[0])
+OUTPUTS["iso/pillar_n.png"] = lambda: encode_pixels(ISO_W, PILLAR_H, _pillar()[1])
 _brazier = cached(brazier_images)
-OUTPUTS["iso/brazier.png"] = lambda: png_bytes(ISO_W, BRAZIER_H, _brazier()[0])
-OUTPUTS["iso/brazier_n.png"] = lambda: png_bytes(ISO_W, BRAZIER_H, _brazier()[1])
-OUTPUTS["iso/brazier_e.png"] = lambda: png_bytes(ISO_W, BRAZIER_H, _brazier()[2])
+OUTPUTS["iso/brazier.png"] = lambda: encode_pixels(ISO_W, BRAZIER_H, _brazier()[0])
+OUTPUTS["iso/brazier_n.png"] = lambda: encode_pixels(ISO_W, BRAZIER_H, _brazier()[1])
+OUTPUTS["iso/brazier_e.png"] = lambda: encode_pixels(ISO_W, BRAZIER_H, _brazier()[2])
 WALKER_FRAMES = {}  # (clip, facing): its frames' colours and normals, made once
 for _clip, (_ms, _count) in WALKER_CLIPS.items():
-    for _facing in WALKER_FACINGS:
+    for _facing in FACINGS:
         _sheet = f"walker_{_clip}_{_facing}"
         _frames = cached(lambda clip=_clip, facing=_facing, count=_count: [
             walker_frame(clip, n, facing) for n in range(count)
         ])
         WALKER_FRAMES[_clip, _facing] = _frames
-        _width = WALKER_FRAME[0] * _count
-        OUTPUTS[f"iso/{_sheet}.png"] = lambda f=_frames, w=_width: png_bytes(
-            w, WALKER_FRAME[1], sheet_pixels([frame[0] for frame in f()])
+        OUTPUTS[f"iso/{_sheet}.png"] = lambda f=_frames: encode_pixels(
+            *sheets.sheet([frame[0] for frame in f()], WALKER_FRAME)
         )
-        OUTPUTS[f"iso/{_sheet}_n.png"] = lambda f=_frames, w=_width: png_bytes(
-            w, WALKER_FRAME[1], sheet_pixels([frame[1] for frame in f()])
+        OUTPUTS[f"iso/{_sheet}_n.png"] = lambda f=_frames: encode_pixels(
+            *sheets.sheet([frame[1] for frame in f()], WALKER_FRAME)
         )
         OUTPUTS[f"iso/{_sheet}.json"] = (
-            lambda sheet=_sheet, ms=_ms, count=_count: clip_json(f"iso_{sheet}", count, ms)
+            lambda name=_sheet, ms=_ms, count=_count: sheets.clip(f"iso_{name}", count, ms)
         )
 
 
@@ -1596,7 +1103,7 @@ def walker_aseprite():
     layers = [aseprite.Layer("shade"), aseprite.Layer("body"), aseprite.Layer("guide", visible=False)]
     frames, tags = [], []
     for clip, (ms, _) in WALKER_CLIPS.items():
-        for facing in WALKER_FACINGS:
+        for facing in FACINGS:
             start = len(frames)
             for n, (colours, _) in enumerate(WALKER_FRAMES[clip, facing]()):
                 split(colours, f"walker {clip}_{facing} frame {n}")
@@ -1761,8 +1268,8 @@ for _name, (_make, _height) in {
     "roof": (roof_pixels, FLOOR_H + 16),
 }.items():
     _house = cached(_make)
-    OUTPUTS[f"house/{_name}.png"] = lambda h=_house, height=_height: png_bytes(ISO_W, height, h()[0])
-    OUTPUTS[f"house/{_name}_n.png"] = lambda h=_house, height=_height: png_bytes(ISO_W, height, h()[1])
+    OUTPUTS[f"house/{_name}.png"] = lambda h=_house, height=_height: encode_pixels(ISO_W, height, h()[0])
+    OUTPUTS[f"house/{_name}_n.png"] = lambda h=_house, height=_height: encode_pixels(ISO_W, height, h()[1])
 
 
 # The `iso` family as the owner accepted it in the view's asset session

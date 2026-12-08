@@ -557,6 +557,7 @@ class CheckSelection(unittest.TestCase):
             "templates/basic/tools/families/sprites.json": {"just script-test", "cargo test -p tungsten-template-basic --locked"},
             "templates/basic/tools/toolkit/png.py": {"just script-test", "just level-check",
                                                     "cargo test -p tungsten-template-basic --locked"},
+            "examples/03_fixtures/tools/generate.py": {"just script-test"},
             "tools/cli/src/main.rs": {"cargo test -p tungsten-cli --locked", "just template-check", "just script-test"},
             "tools/launcher/src/main.rs": {"cargo test -p tungsten-launcher --locked", "just script-test"},
             ".github/workflows/ci.yml": {"just script-test", "just repo-check"},

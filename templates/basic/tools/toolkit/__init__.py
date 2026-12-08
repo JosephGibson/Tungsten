@@ -7,7 +7,12 @@ Each module's docstring says what it holds and when to use it:
 - `synth`: sound primitives, a loop's seam check and the WAV writer.
 - `shapes`: discs, boxes and polygons, sampled into smooth-edged sprites.
 - `colour`: `#rrggbb` text, a family file's palette, sRGB and linear
-  light, and compositing.
+  light, compositing and ramps.
+- `noise`: a hash of whole numbers, value noise, noise that tiles, cracks.
+- `trace`: the 3-D trace: shapes along a view, facings, shading and baked
+  normal maps.
+- `rig`: limbs posed from their bones' lengths.
+- `sheet`: sheets, clips, a builder's manifest fragment and derived maps.
 
 A script in `tools/` turns bytecode off before importing it, so no
 `__pycache__` lands in `tools/`, which every asset family's stamp may hash:

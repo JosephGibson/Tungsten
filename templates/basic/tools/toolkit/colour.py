@@ -7,7 +7,8 @@ composite one colour on another, in linear light unless asked otherwise,
 and `shapes.render(..., linear=True)` to sample edges and translucent
 layers there. A family file's `palette` is the list its art keeps to, which
 the review's `palette` check reads; `palette(family_file)` reads the same
-list, so a script and the check share it.
+list, so a script and the check share it. `from_ramp` picks a step of a
+ramp, dark to light, by a shading level.
 """
 import json
 import pathlib
@@ -22,6 +23,25 @@ def rgba(text):
         raise ValueError(f'{text!r} is not #rrggbb or #rrggbbaa')
     values = tuple(int(digits[at:at + 2], 16) for at in range(0, len(digits), 2))
     return values if len(values) == 4 else values + (255,)
+
+
+def text(value):
+    """A colour as `#rrggbb` (alpha 255) or `#rrggbbaa`, from (r, g, b, a),
+    (r, g, b) or text, which it checks."""
+    if isinstance(value, str):
+        r, g, b, a = rgba(value)
+    else:
+        levels = tuple(value)
+        if len(levels) not in (3, 4) or not all(type(c) is int and 0 <= c <= 255 for c in levels):
+            raise ValueError(f'{value!r} is not (r, g, b) or (r, g, b, a) in levels 0 to 255')
+        r, g, b, a = (levels + (255,))[:4]
+    return f'#{r:02x}{g:02x}{b:02x}' + ('' if a == 255 else f'{a:02x}')
+
+
+def from_ramp(ramp, level):
+    """The ramp's colour at `level`, rounded and held to its ends, opaque:
+    `ramp` lists (r, g, b) from dark to light."""
+    return ramp[max(0, min(len(ramp) - 1, round(level)))] + (255,)
 
 
 def palette(family_file):

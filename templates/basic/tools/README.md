@@ -22,7 +22,11 @@ Each run checks that each loop is exactly its bars long and that its seam, from 
 - `png`: RGBA PNG writing, by rows (`encode`) or by pixels (`encode_pixels`), and reading (`decode`).
 - `synth`: the primitives `sounds.py` builds from: the xorshift `Noise`, the one-pole `LowPass`, `glide`, `note`, `place` and `mix`, `melody`, which turns a line of note names into a voice's events, `render_loop` and its `seam_problem`, and `encode` with `finish`'s fades. Each parameter a script may change, the rate, the fades, a bar's beats and a loop's tail, defaults to the template's.
 - `shapes`: discs, rounded boxes and polygons, painted in order and sampled 4 × 4 times per pixel by `render`, on the sRGB levels by default or in linear light with `linear=True`, which new art should use.
-- `colour`: `#rrggbb` and `#rrggbbaa` text (`rgba`), a family file's `palette`, sRGB levels to linear light and back, and `over`, compositing in linear light as the engine blends.
+- `colour`: `#rrggbb` and `#rrggbbaa` text (`rgba`, `text`), a family file's `palette`, sRGB levels to linear light and back, `over`, compositing in linear light as the engine blends, and `from_ramp`, a step of a ramp.
+- `noise`: `hash32` and `rand`, every random choice from whole numbers, so each run writes the same bytes; value `noise`, `tiled_fbm`, texture that meets itself across a tile, and `crack`.
+- `trace`: the 3-D trace example 03's crypt and walker are drawn with: ellipsoids, capsules, boxes, turned solids and cloaks in model terms, traced along a `View` (`View.iso()`, the 2:1 isometric view) into a frame, turned to each of the eight `FACINGS`, and shaded from a material's ramp by `shade_frame`, its normals baked into a normal map.
+- `rig`: limbs posed from their bones' lengths (`knee`).
+- `sheet`: frames laid out as a sheet, the clip that plays them, a builder's manifest `fragment` (the entries it makes beyond its family file's) and `derived`, an entry whose normal map and emissive mask the engine derives from flat art.
 
 A game's own script imports it as `sounds.py` does, turning `sys.dont_write_bytecode` on first, so no `__pycache__` lands in `tools/`, and its family lists `tools/toolkit/*.py` among its inputs, so a change there rebuilds it. `test_toolkit.py` tests it:
 
