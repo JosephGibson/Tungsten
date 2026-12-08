@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""An asset session's measures from its Claude Code transcript, and a plan's
-weighted units (stdlib only; it reads transcripts and writes nothing).
+"""An asset session's measures from its Claude Code transcript, a plan's
+weighted units, and a review's rounds (stdlib only; it reads transcripts and
+review records and writes nothing).
 
   asset-session.py --session ID [--page REGEX] [--dir DIR]
   asset-session.py --plan TOPIC [--dir DIR]
+  asset-session.py --review FOLDER
 
 Transcripts sit in ~/.claude/projects/<slug>/, the slug being this checkout's
 resolved path with each character outside [A-Za-z0-9] as '-' (the rule of
@@ -24,6 +26,12 @@ measures, which 8.16's retake reads again (D-334).
 0.1, output 5; each message ID once) of every session whose first prompt names
 docs/plans/<topic>.md, its subagents' transcripts included: a row a session, then
 the total.
+
+--review reads the review.json of a `tungsten asset review` folder and prints
+each round: per family, its items, its checks passed and missed with the misses
+by check, the look's read and missed (`--look`), and the owner's notes taken on
+the round by item; a note naming no family's item follows the families. 8.4's
+retake quotes it beside the session's measures.
 """
 
 import argparse
@@ -318,16 +326,76 @@ def plan(folder: Path, topic: str, out) -> None:
     print(f"total: {total / 1e6:.2f}M weighted units over {len(rows)} sessions naming {needle}", file=out)
 
 
+def review(folder: Path, out) -> None:
+    """Each round of the review in `folder`, from its review.json."""
+    path = folder / "review.json"
+    try:
+        lines = review_lines(json.loads(path.read_text(encoding="utf-8"))["rounds"])
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+        sys.exit(f"asset-session: no review record at {path}: {e!r}")
+    for line in lines:
+        print(line, file=out)
+
+
+def review_lines(rounds: list) -> list:
+    """The measure's lines for a review record's rounds; a note goes under the
+    first family with its item, or after the families."""
+    lines = []
+    for r in rounds:
+        families = r.get("families") or {}
+        look = r.get("look")
+        notes = r.get("notes") or []
+        lines.append(f"round {r.get('round')}: {', '.join(families) or 'no family'}")
+        placed = set()
+        for name, family in families.items():
+            entries = set(family.get("entries") or [])
+            parts = [f"{len(entries)} item{'' if len(entries) == 1 else 's'}"]
+            checks = family.get("checks")
+            if checks is not None:
+                by = {}
+                for miss in checks.get("misses") or []:
+                    check = miss.split(" ", 1)[0]
+                    by[check] = by.get(check, 0) + 1
+                missed = f"{checks.get('missed', 0)} missed"
+                if by:
+                    missed += " (" + ", ".join(f"{c} {n}" for c, n in sorted(by.items())) + ")"
+                parts.append(f"checks {checks.get('passed', 0)} passed, {missed}")
+            if look is not None:
+                read = [item for item in look.get("items") or [] if item.get("id") in entries]
+                parts.append(f"look {len(read)} read, {sum(1 for item in read if item.get('miss'))} missed")
+            lines.append(f"  {name}: {'; '.join(parts)}")
+            for i, note in enumerate(notes):
+                if i not in placed and note.get("id") in entries:
+                    placed.add(i)
+                    lines.append(f"    note {note_text(note)}")
+        lines.extend(f"  note {note_text(note)}" for i, note in enumerate(notes) if i not in placed)
+    return lines
+
+
+def note_text(note: dict) -> str:
+    """A note as the measure prints it: `<id>: <note>`, its answer after."""
+    text = f"{note.get('id') or '(the round)'}: {note.get('note', '')}"
+    if note.get("answer"):
+        text += f" (answer: {note['answer']})"
+    return text.replace("\n", " / ")
+
+
 def main(argv=None, out=sys.stdout) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     what = ap.add_mutually_exclusive_group(required=True)
     what.add_argument("--session", help="a session ID or a prefix of one")
     what.add_argument("--plan", help="a plan's topic: docs/plans/<topic>.md")
+    what.add_argument("--review", type=Path, help="a review's folder, holding review.json")
     ap.add_argument("--page", help="a regex for the first review page's link")
     ap.add_argument("--dir", type=Path, help="the transcripts' folder")
     a = ap.parse_args(argv)
     if a.page and not a.session:
         ap.error("--page goes with --session")
+    if a.review:
+        if a.dir:
+            ap.error("--dir goes with --session or --plan")
+        review(a.review, out)
+        return 0
     folder = a.dir or transcripts_dir(ROOT, Path.home())
     if not folder.is_dir():
         sys.exit(f"asset-session: no transcripts folder {folder}")

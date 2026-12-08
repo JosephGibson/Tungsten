@@ -141,6 +141,55 @@ class AssetSession(unittest.TestCase):
         self.assertEqual(measure.transcripts_dir(Path("/home/x/My Repo.git"), Path("/h")),
                          Path("/h/.claude/projects/-home-x-My-Repo-git"))
 
+    def test_review_rounds(self):
+        folder = self.dir / "review" / "crate"
+        folder.mkdir(parents=True)
+        (folder / "review.json").write_text(json.dumps({"rounds": [
+            {"round": 1,
+             "families": {
+                 "crate": {"files": {}, "entries": ["sprites.crate", "sprites.lid", "sounds.thud"],
+                           "checks": {"passed": 4, "missed": 3, "misses": [
+                               "palette sprites.crate: 16 pixels off the palette",
+                               "palette sprites.lid: 2 pixels off the palette",
+                               "lit sprites.crate: 0.40 of its opaque pixels reach 255"]}},
+                 "rock": {"files": {}, "entries": ["sprites.rock", "sprites.crate"]}},
+             "scenes": {},
+             "notes": [{"id": "sprites.crate", "note": "Too flat.", "answer": "Planks added."},
+                       {"id": "sprites.rock", "note": "Darker"},
+                       {"note": "Reads fast.\nSlower."}],
+             "look": {"stamp": "ab", "items": [
+                 {"id": "sprites.crate", "reads": "a red tile", "miss": "no planks"},
+                 {"id": "sprites.lid", "reads": "a lid"},
+                 {"id": "sprites.rock", "reads": "a grey blob", "miss": "a blob"}]}},
+            {"round": 2,
+             "families": {"crate": {"files": {}, "entries": ["sprites.crate"],
+                                    "checks": {"passed": 7, "missed": 0, "misses": []}}},
+             "scenes": {}, "notes": []},
+        ]}))
+        out = io.StringIO()
+        self.assertEqual(measure.main(["--review", str(folder)], out=out), 0)
+        self.assertEqual(out.getvalue().splitlines(), [
+            "round 1: crate, rock",
+            "  crate: 3 items; checks 4 passed, 3 missed (lit 1, palette 2); look 2 read, 1 missed",
+            "    note sprites.crate: Too flat. (answer: Planks added.)",
+            "  rock: 2 items; look 2 read, 2 missed",
+            "    note sprites.rock: Darker",
+            "  note (the round): Reads fast. / Slower.",
+            "round 2: crate",
+            "  crate: 1 item; checks 7 passed, 0 missed",
+        ])
+        with self.assertRaises(SystemExit):
+            measure.main(["--review", str(self.dir / "review")], out=io.StringIO())
+        # A record of another shape exits as cleanly, printing nothing.
+        (self.dir / "odd").mkdir()
+        (self.dir / "odd" / "review.json").write_text(json.dumps({"rounds": [{"round": 1, "notes": ["Darker"]}]}))
+        out = io.StringIO()
+        with self.assertRaises(SystemExit):
+            measure.main(["--review", str(self.dir / "odd")], out=out)
+        self.assertEqual(out.getvalue(), "")
+        with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+            measure.main(["--review", str(folder), "--dir", str(self.dir)], out=io.StringIO())
+
     def test_refusals(self):
         with self.assertRaises(SystemExit):
             self.run_main("--session", "dddd")
