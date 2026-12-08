@@ -41,7 +41,7 @@ These rules apply to every game. A game's own palette, light and scale belong in
 
 ## Effects and overlays
 
-- A status overlay is white and subtle: no contrasting colour and no dark rim. Subtlety wins over contrast (e01j r1).
+- A chill overlay is white, frosty and subtle: no contrasting colour and no dark rim (e01j r1). The rule is chill's alone. Other statuses keep their own colour: poison's green drew no note (e01flask).
 - Judge a veil over the screen, such as a hurt edge, in the game. It blends in linear light, so a faint edge reads heavier there than in its sRGB preview (e01sfx r1).
 - Draw a spell's effect as animated sprites: a flare, puffs that grow and cool as they fly, a splash where they hit and a core beam. Particles are only accents; particle-only sprays were rejected twice (e01h r1–r3).
 - Mark every hit with particles at the contact, so the player knows it landed (e01h r1).

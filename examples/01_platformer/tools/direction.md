@@ -11,7 +11,7 @@ The house style of 01, a twilight ruin. It comes from [the tools' README](README
   - `shade` lights a part's top edges and rims its right edges; its left edges and undersides fall into shadow.
   - `grade` shades a rounded body as a dome lit from the top left, in dithered steps.
   - On exposed wall faces the left face is in shadow and the right is moonlit.
-  - Status overlays are white and subtle (frost is white rime with no dark rim), never a readable colour.
+  - The chill overlay is white and subtle, frost as white rime with no dark rim. The other statuses keep their own colours, such as poison's green.
 - **Outline:**
   - Each part is filled from palette symbols, shaded from its own silhouette, rimmed where it overlaps the parts behind it, and then the whole is outlined once in `o`.
   - Shared pieces stay plain, so that a detail does not repeat across a wall.
