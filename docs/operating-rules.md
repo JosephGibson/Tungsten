@@ -70,7 +70,7 @@ No break ledger, no level C or its API critique, no rule that prefab and scene f
 
 ## Assets
 
-The redo's [§6](plans/roadmap-redo.md#6-asset-sessions): a brief per asset family from the planning session; an Opus asset session that generates the files and a review sheet; the owner's review in rounds; accepted files locked; code sessions build against the brief's contract and leave `tools/` art alone. A code session that also draws loses the art's quality and the code's tier at once.
+The redo's [§6](plans/roadmap-redo.md#6-asset-sessions): a brief per asset family from the planning session; an Opus asset session that generates the files and a review sheet; the owner's review in rounds; accepted files locked; code sessions build against the brief's contract and leave `tools/` art alone. A code session that also draws loses the art's quality and the code's tier at once. Each stage is a command (`D-339`): the brief is a family file in `tools/families/`, which `tungsten asset build` draws as placeholders for code to build on; generation is its builder, run by `asset build`; review is `asset review`; the lock is `asset lock`, and an unlock (`asset unlock`) stays the owner's.
 
 ## Docs
 

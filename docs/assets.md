@@ -71,6 +71,23 @@ An entry's `expect` block states what code assumes of its file, and `tungsten ch
 
 Each miss is one error line on the manifest: `assets/manifest.json: sheets.walk.expect.feet: expected 31, got 29 on walk_2 in assets/sprites/walk.png`. A sheet's or an Aseprite file's miss names the first frame that misses, and every miss is reported. A contract on a file that does not load adds nothing to the file's own error.
 
+## Families
+
+A game's asset families are its `tools/families/<name>.json` files, outside `assets/`, where the check would load them as scenes; `tungsten asset build`, `review`, `lock` and `unlock` run them ([generate art](getting-started.md#generate-art)), and `tungsten schema family` prints their JSON Schema. A name is the file's stem, `[a-z][a-z0-9_]*`, and an unknown field or a wrong value fails the command, naming the file and the field.
+
+| Field | What it holds |
+| --- | --- |
+| `builder` | the command, its program and then its arguments, run from the game's folder with `{out}` and `{stage}` replaced; none makes the family a brief, its files placeholders |
+| `inputs` | files and globs (`*`, `**`) from the game's folder, `..` allowed, whose paths and bytes stamp the family beside its family file |
+| `uses` | the families it reads or draws on: they build first, a change to one builds it again, and none is a cycle |
+| `lock` | whether `asset lock` may lock it, `true` when absent; `false` for a family its sources drive |
+| `assets` | a manifest fragment: its entries, each with its `expect` block |
+| `expect` | blocks for entries its builder writes, keyed `<section>.<id>` |
+| `palette`, `notes` | its colours (`#rrggbb` or `#rrggbbaa`) and the brief's notes, shown on its review |
+| `scenes` | what its review shoots: a `name`, `tungsten render`'s arguments without `-o` as `render`, and an optional `env`; a file a scene names sits in `tools/families/<name>/` |
+
+A build keeps the last stamps in `target/tungsten/stamps.json` and each builder's log in `target/tungsten/logs/<family>.log`, and records each family's entries, files and placeholders in the inventory, `tools/outputs.json`. Its refusals come before any write: a builder that fails, its log's end printed; two families making one file or entry; an entry or a file no family owns that differs from the build's, so a hand-made one is never overwritten, while an equal one is adopted; a staged manifest core's load refuses; a locked file it would change. A PNG compares by its pixels, an Aseprite file by its parse and any other file by its bytes, and the manifest is edited a value at a time, its other bytes kept. A placeholder honours its entry's `expect`: a sprite is a magenta-and-black checker of its size, its lowest opaque row its `feet`, its marks drawn on; a sheet's frames are numbered; a clip plays the family's first sheet's frames, else its first sprite; a sound is a 440 Hz tone as long as its `length`'s lower bound. `tools/locks.json` holds each locked family's files' SHA-256 and its date (`D-223`).
+
 ## Coverage exceptions
 
 Asset coverage exceptions are explicit: complete font families and their inventory README; four vendored LYGIA helper fragments and their license; and the fixtures crate's explicitly loaded `scene.json` (`D-046`). A new exception needs review in the checker (`ASSET_EXCEPTIONS` in `scripts/check-repo.py`), not a broad ignored extension.

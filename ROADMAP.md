@@ -218,3 +218,5 @@ What is being worked on, what comes next and what waits, one line per item ([ope
 - Sounds and fonts through `tungsten asset add`, which takes images alone (`D-337`, Q4).
 - Per-frame hitboxes: a hitbox or hurtbox that takes its `box` from the frame its sprite shows as a clip plays, as `at_point` takes a point (`D-337`).
 - An Aseprite 9-patch slice as its sprite's nine-slice insets (`D-336`).
+- A family builder's program per system: a family file names one, `python3` in the template's and 01's, which a python.org install on Windows may not put on `PATH`; a per-platform program once a Windows game needs one (`D-339`, Q6).
+- `expect` fields for what 01's contract tests still hold: a clip's frames by name and its mirrored twin, a sheet's last frame, a sound's volume and looping; each added when 8.4 needs it (`D-339`, Q9).

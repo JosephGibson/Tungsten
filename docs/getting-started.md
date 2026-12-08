@@ -74,6 +74,34 @@ Everything is checked before anything is written, each file loaded as the game l
 
 A debug build reloads an Aseprite file when you save it, as it reloads a PNG, with no export step: with the game running, draw in Aseprite and save, and the file's frames, anchor, points, boxes and clips change in place. A frame or tag the save deletes stays as it was until the game restarts.
 
+## Generate art
+
+Art and sound a script makes come in asset families, each a file in the game's `tools/families/`, `<name>.json`: the command that builds it, the files whose bytes stamp it, the families it uses, and its manifest entries, each with its `expect` block ([families](assets.md#families)); `tungsten schema family` prints the format. `tungsten asset build`, from the game's folder, builds the families named, or with none named each whose family file or inputs changed since the last build or whose file is missing, and then every family that uses one; it writes the files and entries that changed and runs `tungsten check`. `--all` builds every family, `--check` builds every family, writes nothing and exits 1 where a file, an entry or a lock differs from the build's, and `--dry-run` and `--no-check` work as `asset add`'s do. The template's sounds and sprites are its three families.
+
+A family starts as a brief: a family file with no `builder`, its entries and their blocks. Its build draws each file as a placeholder to its block (a sprite's size and feet, a sheet's frame count, a clip's timing, a sound's length), so the game runs and checks while the art is made, and `tools/outputs.json` lists the placeholders among what each family owns. A builder is a command, its program and then its arguments, run from the game's folder: it writes its files under `{out}` at their paths in the game, and any entries of its own as a fragment at the manifest's path there, and reads the game from `{stage}`, as the build will leave it. A file it writes takes its placeholder's place.
+
+```json
+{
+  "builder": ["python3", "-B", "tools/crate.py", "--out", "{out}"],
+  "inputs": ["tools/crate.py"],
+  "assets": {
+    "sprites": { "crate": { "path": "sprites/crate.png", "filter": "nearest", "expect": { "size": [24, 24], "feet": 23 } } },
+    "sounds": { "crate_hit": { "path": "sounds/crate_hit.wav", "expect": { "length": [0.1, 0.4] } } }
+  },
+  "notes": "Oak planks with iron corners; reads as a crate at 1x.",
+  "scenes": [{ "name": "sheet", "render": ["--sheet", "sprite:crate"] }]
+}
+```
+
+```bash
+tungsten asset build crate     # its builder's files, or without one its placeholders
+tungsten asset review crate    # a page in target/tungsten/review/crate/
+tungsten asset lock crate      # its files' SHA-256 in tools/locks.json
+tungsten asset unlock crate    # the owner's: the lock dropped, a copy kept
+```
+
+`tungsten asset review <family>...` writes a page to judge the art on, a round each run, under `target/tungsten/review/`: each sprite, sheet and Aseprite frame at 1x and zoomed with its marks, its maps, clips and sounds, each beside its `expect`, what changed since the last round, the family's palette and notes, and its scenes, shot through `tungsten render`. `--notes <file>` records the notes taken on the last round, and `--serve` serves the page on 127.0.0.1. Once the art is right, `tungsten asset lock <family>...` records the SHA-256 of each file the family makes in `tools/locks.json`, if the game holds what a fresh build makes and no placeholder is left; a build that would change a locked file then stops, naming it, with the game as it was. `tungsten asset unlock <family>...` is the owner's: it drops the lock and keeps the locked files in `target/tungsten/locked/<family>/`, which the next review compares with.
+
 ## Check and package
 
 `tungsten check`, from the game's folder, loads every file the game reads with the engine's own loaders and reports every error, each with its file, where the game's own start stops at the first. It loads `tungsten.json` and `input.json` first; an error in either ends the check there, since the game cannot start without them. Then it runs the game's own build, `cargo run`, with `TUNGSTEN_CHECK` set, so every component, data kind and prefab check your plugins register applies: the game opens no window and runs no frame, but loads its manifests, every sprite with its normal map and emissive mask, the animations, UI themes, screen files, sounds, tilemaps, particle configs, data entries, prefabs and each map's objects, and checks every reference between them: a screen file's bindings, row providers, mounts and actions against the names your plugins register in `UiBindings`, its text styles and sizes against the themes, and each screen it pushes against the screens a game registers and the files a data screen opens, each error naming its field (`ui screen 'pause': root.children[2].bind.text: no text binding 'titel'`). Every `.json` file under the manifest's folder that the manifest does not name loads as a scene, as `load_scene` would load it, so a misspelt key there fails too. Every path stays inside the game's folder: an entry that names a file outside it is an error. The check cannot see what lives only in Rust: IDs written in code, sprites or fonts a game registers there, WGSL shaders, font files and the schedule, which a test catches through `Harness::new`. A game that registers room generators (`App::register_generator`) has each one swept over seeds, 0 to 15 by default, 0 to `<count>` − 1 with `--seeds <count>`, or one with `--seed <seed>`: each seed's rooms are generated, checked as a listed room is and removed again, a finding is filed under `generator <id>` with the seeds that gave it, and a line per generator names its seeds and the rooms it made; given `--seeds` or `--seed` with no generator registered, the check says `no room generator registered`. It prints one `<file>: <message>` line per error and a summary, and exits 0 when there is none, 1 when there are errors, and 2 on a usage mistake. The command line's version must be the game's engine version; otherwise it names the `cargo install` line for the game's.
