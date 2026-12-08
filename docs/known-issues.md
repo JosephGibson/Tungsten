@@ -151,6 +151,12 @@ Carried from the review, as of `0.27.0`.
 
 Carried findings from the dated passes listed above; later entries name their milestone or investigation. Those dates describe recorded evidence, not a fresh verification of every entry.
 
+- generated-content-loop's follow-ups (0.122, `D-339`):
+  - **A painted-over placeholder.** A placeholder painted over by hand is overwritten when its family builds again: nothing tells painted art from a stale placeholder (`tools/cli/src/generate.rs`, `placeholder.rs`). A placeholder's digest, kept with the inventory or the stamps, would.
+  - **The stage's removed files.** `asset build`'s stage lacks a rebuilt family's former files from the first wave until that family finishes (`Claims::gone_files` in `tools/cli/src/generate.rs`'s `lay`), where it should lack only what finished families no longer make, so a builder reads them from the game's folder instead: 01's level reads its own previous decks there (`examples/01_platformer/tools/generate.py`, `Stage.path`).
+  - **A scene's two runs.** `tools/cli/src/render.rs`'s `shot` repeats `run::run`'s steps to set a scene's variables on the game's command; `run::run` taking the variables would leave one path.
+  - **01's tests' warnings.** 01's tests sometimes print every warning: the engine's logger is one per process, its stderr mode set by the first `App::new` (`crates/tungsten/src/logging.rs`) and written directly when that game has a user folder, so every later test's warnings reach the run's output uncaptured (60,907 lines once in five runs, 512 tests passing either way).
+
 - hand-made-content's follow-ups (0.122, `D-337`):
   - **`describe`'s Aseprite clips.** `tungsten describe` lists no Aseprite clip: `tungsten/describe.rs`'s `assets` reads `manifest.animations` alone, and the clips are `manifest.clips`. Listing both under `animations`, sorted, as `asset_loader`'s `animation_ids` does, fixes it.
   - **Two framings.** The level editor's fit and a script's fitted camera each read the tallest tile and the floors' lifts (`tungsten/level_editor.rs`'s `tallest_tile_excess` and `room_lifts`, `tungsten/script.rs`'s of the same names), the editor's for one room, its tileset and its document's layers, the script's for every live map: one shared helper would keep the two framings alike.
