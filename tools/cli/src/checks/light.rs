@@ -7,7 +7,7 @@
 //! `overlay`'s most lift, have no default, since the art's look sets them:
 //! under example 01's own lights its flames clip, its cave backs stay
 //! dark, and its accepted veils lift its backdrops' black past what read
-//! heavy over a dark red (Step 7's calibration).
+//! heavy over a dark red (`D-340`).
 //! `overlay` lays a frame over a colour in linear light, as the game's sRGB
 //! target blends, where a sheet's sRGB blend shows it fainter. `seams`
 //! reads a scene's stills for a line a shade darker than both its sides,
@@ -181,7 +181,7 @@ impl Lighted {
     }
 }
 
-/// `frame` lit as the lit sprite shader lights it (A20): its albedo,
+/// `frame` lit as the lit sprite shader lights it: its albedo,
 /// decoded from sRGB, times the ambient, plus the light's colour times its
 /// intensity, `n·l` and the square of its falloff, `l` toward the light
 /// raised half its radius off the sprite; its emissive mask, premultiplied
