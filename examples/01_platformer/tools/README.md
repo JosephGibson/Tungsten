@@ -752,7 +752,7 @@ follow the same accretion spiral.
 
 Sound effects are authored in `sfx.py`, not recorded. Each sound is a short
 function built from integer xorshift noise and one-pole filters, the template's
-primitives (`templates/basic/tools/synth.py`, which `sfx.py` imports at 01's
+primitives (`templates/basic/tools/toolkit/synth.py`, which `sfx.py` imports at 01's
 rate, fades and loop tail), with sine oscillators and exponential envelopes,
 normalized to a −2 dBFS peak with short fades (or a
 crossfaded seam for the sustained ice spray), and

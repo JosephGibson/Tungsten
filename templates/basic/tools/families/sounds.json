@@ -1,6 +1,6 @@
 {
   "builder": ["python3", "-B", "tools/sounds.py", "--out", "{out}/assets/sounds"],
-  "inputs": ["tools/sounds.py", "tools/synth.py"],
+  "inputs": ["tools/sounds.py", "tools/toolkit/*.py"],
   "assets": {
     "sounds": {
       "ui_move": { "path": "sounds/ui_move.wav", "volume": 0.5, "bus": "effects", "max_voices": 2, "expect": { "length": [0, 0.05] } },

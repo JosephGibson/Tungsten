@@ -1,6 +1,6 @@
 {
   "builder": ["python3", "-B", "tools/sprites.py", "--out", "{out}/assets/sprites"],
-  "inputs": ["tools/sprites.py"],
+  "inputs": ["tools/sprites.py", "tools/toolkit/*.py"],
   "assets": {
     "sprites": {
       "bolt": { "path": "sprites/bolt.png", "filter": "nearest", "expect": { "size": [32, 32] } },

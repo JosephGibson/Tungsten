@@ -1,6 +1,6 @@
 {
   "builder": ["python3", "-B", "tools/generate.py", "--family", "sounds", "--out", "{out}", "--stage", "{stage}"],
-  "inputs": ["tools/*.py", "tools/*.json", "tools/content/**/*", "tools/shaders/**/*", "tools/requirements.txt", "../../templates/basic/tools/synth.py"],
+  "inputs": ["tools/*.py", "tools/*.json", "tools/content/**/*", "tools/shaders/**/*", "tools/requirements.txt", "../../templates/basic/tools/toolkit/*.py"],
   "expect": {
     "sounds.ex10_beetle_paw_sfx": {"length": [0.75, 0.85]},
     "sounds.ex10_beetle_plough_sfx": {"length": [0, 0.35]},

@@ -4,12 +4,11 @@ its seam check, and the WAV encoder.
 
 Each parameter a script may change (a rate, the fades, a bar's beats, a
 loop's tail) defaults to the template's: 22,050 Hz, 16-bit mono at a -2 dBFS
-peak, four beats to the bar. `sounds.py` imports it from beside itself, so
-no bytecode lands in `tools/`:
+peak, four beats to the bar; silence encodes as silence. `sounds.py`
+imports it with bytecode off, so none lands in `tools/`:
 
     sys.dont_write_bytecode = True
-    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-    import synth
+    from toolkit.synth import RATE, Noise, finish
 """
 import io
 import math
@@ -60,8 +59,12 @@ def note(name):
 
 
 def encode(samples, rate=RATE, peak=PEAK):
-    """Normalize `samples` to `peak` and encode them as a WAV file at `rate`."""
-    scale = peak / max(abs(s) for s in samples)
+    """Normalize `samples` to `peak` and encode them as a WAV file at `rate`;
+    silence stays silence, and no samples at all are refused."""
+    if not samples:
+        raise ValueError('no samples to encode')
+    loudest = max(abs(s) for s in samples)
+    scale = peak / loudest if loudest else 0.0
     frames = b''.join(
         int(round(s * scale * 32767)).to_bytes(2, 'little', signed=True) for s in samples)
     out = io.BytesIO()

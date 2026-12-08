@@ -3,7 +3,7 @@
 Everything is built from integer xorshift noise, one-pole filters, sine
 oscillators and exponential envelopes, so regeneration is byte-identical.
 Each sound is normalized to a -2 dBFS peak; one-shots fade and loops crossfade.
-The primitives are the template's (`templates/basic/tools/synth.py`), at 01's
+The primitives are the template's (`templates/basic/tools/toolkit/synth.py`), at 01's
 rate, fades and loop tail.
 """
 import functools
@@ -15,8 +15,8 @@ import sys
 # lands in either folder.
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[3] / 'templates' / 'basic' / 'tools'))
-import synth  # noqa: E402
-from synth import Noise, encode, glide, melody, note, place  # noqa: E402
+from toolkit import synth  # noqa: E402
+from toolkit.synth import Noise, encode, glide, melody, note, place  # noqa: E402
 
 RATE = 44100
 # 01's one-shots run at 44,100 Hz, and fade in over 5 ms and out over 20; a

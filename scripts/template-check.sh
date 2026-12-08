@@ -517,7 +517,7 @@ EOF
 mkdir -p "$copy/tools/families"
 cat >"$copy/tools/families/crate.json" <<'EOF'
 {
-  "inputs": ["tools/crate.py", "tools/sprites.py", "tools/synth.py"],
+  "inputs": ["tools/crate.py", "tools/toolkit/*.py"],
   "assets": {
     "sprites": { "crate": { "path": "sprites/crate.png", "filter": "nearest", "expect": { "size": [24, 24], "feet": 23 } } },
     "sheets": { "crate_open": { "path": "sprites/crate_open.png", "frame": [24, 24], "expect": { "count": 4 } } },
@@ -541,7 +541,7 @@ echo "Brief (asset build: 3 placeholders, listed in the inventory; the check pas
 cat >"$copy/tools/crate.py" <<'EOF'
 """The template check's crate family: a 24 x 24 crate, its lid opening over a
 sheet of four frames, and the sound of a hit, on the standard library and
-the template's own PNG and WAV writers.
+the toolkit's PNG and WAV writers.
 
     python3 -B tools/crate.py --out DIR  # writes DIR/assets/...
 """
@@ -553,8 +553,8 @@ import random
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from sprites import encode as png  # noqa: E402
-from synth import RATE, encode as wav  # noqa: E402
+from toolkit.png import encode as png  # noqa: E402
+from toolkit.synth import RATE, encode as wav  # noqa: E402
 
 CLEAR = (0, 0, 0, 0)
 IRON = (0x2b, 0x21, 0x18, 255)

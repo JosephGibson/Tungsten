@@ -1,6 +1,6 @@
 """The game's sounds, synthesized and written as 16-bit mono PCM WAV.
 
-Everything is built from `synth.py`'s primitives, integer xorshift noise,
+Everything is built from the toolkit's `synth` primitives, xorshift noise,
 one-pole filters and the loop renderer, with pulse, triangle and sine
 oscillators and exponential envelopes, so regeneration is byte-identical.
 Each sound is normalized to a -2 dBFS peak. The four music loops render one
@@ -19,7 +19,7 @@ import sys
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from synth import (  # noqa: E402
+from toolkit.synth import (  # noqa: E402
     RATE, LowPass, Noise, encode, finish, glide, melody, mix, note, render_loop, seam_problem)
 
 SOUNDS = pathlib.Path(__file__).resolve().parent.parent / 'assets' / 'sounds'

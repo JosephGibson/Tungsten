@@ -1,6 +1,6 @@
-# Generated content: the quality (8.16, `generated-content-quality`) — draft
+# Generated content: the quality (8.16, `generated-content-quality`) — in progress
 
-- **status:** draft
+- **status:** in progress
 - **goal:** Land 8.16's second plan, the quality, from the [roadmap redo](roadmap-redo.md)'s 8.16 row, §5.14 and §6, with the [seam register](seam-register.md)'s S-69 (`D-334`, on the loop `D-339` landed). The owner's first round meets fewer misses, on tools every game carries:
   - **The toolkit:** `templates/basic/tools/toolkit/`, a Python package on the standard library alone that every `tungsten new` game copies. It holds PNG and WAV, palettes and ramps, compositing in linear light, outlines, dithers, shading, noise, rigs on a proportioned skeleton, 03's 3-D trace (facings from one model, normal maps and emissive masks baked), and sheets and clips, with flat art's maps written as 8.3's derive recipes (S-69).
   - **The generators on it, every pixel and sample the same:** the template's, 03's moved onto it, and 01's importing it.
@@ -403,6 +403,7 @@ Round 2, at xhigh, with this plan read without §7 (51,990 bytes) and a focus fi
 
 | Step | Date | Verdict | Key numbers | Paths |
 | --- | --- | --- | --- | --- |
+| 1 | 2026-12-08 | Done | Toolkit tests: `Ran 14 tests` `OK`. Template: `asset build --check` → `no drift: 3 families, 23 files and 23 entries hold`; the three builders from HEAD's `tools/` (`git archive`) and from the tree, each into its own scratch output: `diff -r` → exit 0 (23 files, equal bytes); `icon.py --check` → `icon.ico: matches`, `icon.res: matches`. In the venv (`target/e01s/venv`, Pillow 12.3.0): 01's `asset build --check` → `no drift: 23 families, 5470 files and 3101 entries hold` (55 s). `rg -n '^\s*(import synth|from synth )' templates/basic examples scripts` → exit 1. Staged: `cargo test -p tungsten-cli --locked new` → 14 and 1 passed; `cargo test -p tungsten-template-basic --locked` → 186 passed. `just script-test` → exit 0; `just repo-check` → exit 0 (0 errors, 33 notes). `boot.py` writes through `toolkit.png` and names its own folder, so the `boot` family no longer lists `tools/sprites.py`. Forced: `docs/known-issues.md`, whose P3 row cited `templates/basic/tools/synth.py:40`, now `toolkit/synth.py:39`. `/code-review medium`, 6 findings: the schema example in `family.rs:722` still lists `tools/synth.py`: Step 5's file (A17), left to it; `decode`'s errors past `ValueError` and `seam_problem` on one sample: pre-existing, moved as they were; an empty sample list refused, `rgba` refusing a non-string and `encode_pixels` a wrong pixel count or channel count: fixed, the checks rerun. Running total 12.90M. | `templates/basic/tools/toolkit/`, `templates/basic/tools/test_toolkit.py` |
 
 ## Follow-ups
 
