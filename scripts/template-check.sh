@@ -469,10 +469,12 @@ echo "Hand-made art (asset add of a sheet and an Aseprite file, each checked; re
 # The generated content loop (redo 8.16): a family `crate` goes from a brief,
 # a family file with no builder, to placeholders; to a builder on the
 # standard library and the template's own PNG and WAV writers; to a review
-# page with its sheet scene, copied to target/template-check/review, where it
-# outlives the copy; to a lock, a build the lock refuses with the tree left as
-# it was, and the owner's unlock. Each stage's lines are quoted. The game's
-# files go back as they were for the sections after it.
+# page with its sheet scene and its checks, copied to
+# target/template-check/review, where it outlives the copy; to a pixel set off
+# the palette, which the review's `palette` check names, and the file
+# restored; to a lock, a build the lock refuses with the tree left as it was,
+# and the owner's unlock. Each stage's lines are quoted. The game's files go
+# back as they were for the sections after it.
 crate_saved="$copy_root/before-crate"
 review_copy="$repo/target/template-check/review"
 rm -rf "$review_copy"
@@ -525,7 +527,8 @@ cat >"$copy/tools/families/crate.json" <<'EOF'
   },
   "palette": ["#2b2118", "#5a4128", "#9c7a4b", "#c9b48a"],
   "notes": "Oak planks with iron corners; reads as a crate at 1x.",
-  "scenes": [{ "name": "sheet", "render": ["--sheet", "sprite:crate,sprite:crate_open_0,sprite:crate_open_3"] }]
+  "scenes": [{ "name": "sheet", "render": ["--sheet", "sprite:crate,sprite:crate_open_0,sprite:crate_open_3"] }],
+  "checks": { "stand": { "ids": ["sprites.crate"] }, "expect": { "loudness": { "peak": [-3, -1] } } }
 }
 EOF
 asset 0 build crate
@@ -642,13 +645,46 @@ echo "Builder (tools/crate.py: asset build wrote its 3 files in the placeholders
 
 asset 0 review crate
 printed "crate: 3 items, 3 files; nothing to compare with; scenes: 1 shot, 0 kept" "the review"
+printed "crate: checks: 6 passed, 0 missed" "the review"
 mkdir -p "$(dirname "$review_copy")"
 cp -R "$copy/target/tungsten/review/crate" "$review_copy"
 if [ ! -s "$review_copy/index.html" ] || [ ! -s "$review_copy/round-1/scenes/crate/sheet.png" ]; then
   echo "error: the review wrote no page or no sheet scene" >&2
   exit 1
 fi
-echo "Review (asset review: the page and its sheet scene): OK $review_copy/index.html"
+echo "Review (asset review: the page and its sheet scene; its checks passed): OK $review_copy/index.html"
+
+# One pixel of the crate set off the palette in place: the review redraws
+# its round, names `palette` and the pixel, and exits 1 once its page is
+# written; with the file restored it passes again. The round holds the
+# look's brief and the rubric.
+cp "$copy/assets/sprites/crate.png" "$crate_saved/crate.png"
+edit <<'EOF'
+import pathlib, sys
+root = pathlib.Path(sys.argv[1])
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(root / "tools"))
+from toolkit.png import decode, encode
+path = root / "assets/sprites/crate.png"
+width, height, rows = decode(path.read_bytes())
+rows = [bytearray(row) for row in rows]
+rows[12][12 * 4:13 * 4] = bytes((255, 0, 255, 255))
+path.write_bytes(encode(width, height, [bytes(row) for row in rows]))
+EOF
+asset 1 review crate --no-round
+printed "crate: checks: 5 passed, 1 missed" "the review of a pixel off the palette"
+printed "  palette sprites.crate: 1 pixel off the palette, the first #ff00ffff at (12, 12) of crate" \
+  "the review of a pixel off the palette"
+cp "$crate_saved/crate.png" "$copy/assets/sprites/crate.png"
+asset 0 review crate --no-round
+printed "crate: checks: 6 passed, 0 missed" "the review once the pixel was restored"
+for file in look.md rubric.md; do
+  if [ ! -s "$copy/target/tungsten/review/crate/round-1/$file" ]; then
+    echo "error: the review's round holds no $file" >&2
+    exit 1
+  fi
+done
+echo "Checks (a pixel off the palette: asset review exited 1 naming palette and the pixel; restored, 0 missed; the round's look.md and rubric.md): OK"
 
 asset 0 lock crate
 if ! grep -qxE 'crate: locked 3 files \([0-9]{4}-[0-9]{2}-[0-9]{2}\)' "$out"; then
