@@ -1,5 +1,25 @@
 {
   "builder": ["python3", "-B", "tools/generate.py", "--family", "goblin", "--out", "{out}", "--stage", "{stage}"],
   "inputs": ["tools/*.py", "tools/*.json", "tools/content/**/*", "tools/shaders/**/*", "tools/requirements.txt"],
-  "uses": ["effects"]
+  "uses": ["effects"],
+  "expect": {
+    "animations.ex10_goblin_dash": {"durations": [70, 70, 70, 70], "looping": true},
+    "animations.ex10_goblin_dash_left": {"durations": [70, 70, 70, 70], "looping": true},
+    "animations.ex10_goblin_dash_windup": {"durations": [120, 180], "looping": false},
+    "animations.ex10_goblin_dash_windup_left": {"durations": [120, 180], "looping": false},
+    "animations.ex10_goblin_panic": {"durations": [70, 70, 70, 70, 70, 70], "looping": true},
+    "animations.ex10_goblin_panic_left": {"durations": [70, 70, 70, 70, 70, 70], "looping": true},
+    "sprites.ex10_goblin_dash_0": {"size": [64, 64], "feet": 60},
+    "sprites.ex10_goblin_dash_1": {"size": [64, 64], "feet": 60},
+    "sprites.ex10_goblin_dash_2": {"size": [64, 64], "feet": 60},
+    "sprites.ex10_goblin_dash_3": {"size": [64, 64], "feet": 60},
+    "sprites.ex10_goblin_dash_windup_0": {"size": [64, 64], "feet": 60},
+    "sprites.ex10_goblin_dash_windup_1": {"size": [64, 64], "feet": 60},
+    "sprites.ex10_goblin_panic_0": {"size": [64, 64], "feet": 60},
+    "sprites.ex10_goblin_panic_1": {"size": [64, 64], "feet": 60},
+    "sprites.ex10_goblin_panic_2": {"size": [64, 64], "feet": 60},
+    "sprites.ex10_goblin_panic_3": {"size": [64, 64], "feet": 60},
+    "sprites.ex10_goblin_panic_4": {"size": [64, 64], "feet": 60},
+    "sprites.ex10_goblin_panic_5": {"size": [64, 64], "feet": 60}
+  }
 }

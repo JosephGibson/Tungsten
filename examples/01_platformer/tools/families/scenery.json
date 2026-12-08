@@ -1,5 +1,19 @@
 {
   "builder": ["python3", "-B", "tools/generate.py", "--family", "scenery", "--out", "{out}", "--stage", "{stage}"],
   "inputs": ["tools/*.py", "tools/*.json", "tools/content/**/*", "tools/shaders/**/*", "tools/requirements.txt"],
-  "uses": ["terrain"]
+  "uses": ["terrain"],
+  "expect": {
+    "sprites.ex10_geyser_plume_0": {"size": [64, 176]},
+    "sprites.ex10_geyser_plume_1": {"size": [64, 176]},
+    "sprites.ex10_geyser_plume_2": {"size": [64, 176]},
+    "sprites.ex10_geyser_plume_3": {"size": [64, 176]},
+    "sprites.ex10_geyser_plume_4": {"size": [64, 176]},
+    "sprites.ex10_geyser_plume_5": {"size": [64, 176]},
+    "sprites.ex10_geyser_sputter_0": {"size": [64, 64]},
+    "sprites.ex10_geyser_sputter_1": {"size": [64, 64]},
+    "sprites.ex10_geyser_sputter_2": {"size": [64, 64]},
+    "sprites.ex10_geyser_sputter_3": {"size": [64, 64]},
+    "sprites.ex10_geyser_vent": {"size": [64, 32]},
+    "sprites.ex10_geyser_vent_choked": {"size": [64, 32]}
+  }
 }

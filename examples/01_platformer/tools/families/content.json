@@ -1,5 +1,21 @@
 {
   "builder": ["python3", "-B", "tools/generate.py", "--family", "content", "--out", "{out}", "--stage", "{stage}"],
   "inputs": ["tools/*.py", "tools/*.json", "tools/content/**/*", "tools/shaders/**/*", "tools/requirements.txt", "../../templates/basic/assets/manifest.json", "../../templates/basic/assets/fonts/**/*", "../../templates/basic/assets/ui/**/*", "../../templates/basic/assets/sprites/boot_dot.png", "../../assets/fonts/SourceSerif4/static/SourceSerif4-Bold.ttf"],
-  "lock": false
+  "lock": false,
+  "expect": {
+    "particles.ex10_corrode_burst": {"max_alive": 24},
+    "particles.ex10_corrode_fizz": {"max_alive": 10},
+    "particles.ex10_dash_dust": {"max_alive": 10},
+    "particles.ex10_flame_wall_hit": {"max_alive": 18},
+    "particles.ex10_flask_splash": {"max_alive": 32},
+    "particles.ex10_frost_wall_hit": {"max_alive": 18},
+    "particles.ex10_geyser_burst": {"max_alive": 24},
+    "particles.ex10_geyser_embers": {"max_alive": 16},
+    "particles.ex10_ground_sparks": {"max_alive": 32},
+    "particles.ex10_paw_dust": {"max_alive": 16},
+    "particles.ex10_plank_splinters": {"max_alive": 20},
+    "particles.ex10_poison_bubbles": {"max_alive": 16},
+    "particles.ex10_shock_sparks": {"max_alive": 24},
+    "particles.ex10_snowball_burst": {"max_alive": 24}
+  }
 }

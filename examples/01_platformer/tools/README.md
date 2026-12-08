@@ -1034,10 +1034,13 @@ over a growl climbing into the charge), `beetle_plough` (a heavy wooden thud),
 `snowball_burst` (a soft crump and ice tinkling down), `goblin_crouch` (a sly
 snicker), `goblin_dash` (a scuffle and a whoosh) and `goblin_yelp` (a squeal breaking
 into panicked gabble) on `goblin_voice`. `art.py` lets the crawler's hop rise off row
-60 (`AIRBORNE`). `test_generate.py`'s `FoeContractTests` holds the generated files to
-the contract the game reads: each clip's size, durations, looping and twin, row 60
-under every grounded frame, the crawler's walk reaching 30 pixels or more each side
-of x 32, the particles' caps and the sounds' lengths and volumes.
+60 (`AIRBORNE`). The generated files are held to the contract the game reads in
+two places. The families' `expect` blocks (`families/`), which `tungsten check`
+holds, state each clip's durations and looping, its frames' size and row 60 under
+every grounded frame, the icon's size, the particles' caps and the sounds'
+lengths; `test_generate.py`'s `FoeContractTests` checks each clip's frames and
+twin, the crawler's walk reaching 30 pixels or more each side of x 32 and the
+sounds' volumes.
 
 ## The tomes
 
@@ -1103,9 +1106,10 @@ muted thud) and `crate_break` (0.7 s: a wooden crack, a splintering crunch and t
 planks clattering down), and redraws `thunder` (3.2 s: a sharp crack into a long, deep
 roll, a distant rumble swelling about 1.5 s in) and `fire_crackle` (the 2 s loop: a
 fire's hiss over a soft flutter, its crackle and sap pops, for anything alight).
-`test_generate.py`'s `EffectsContractTests` holds the generated files to the contract
-the game reads: each sprite's size, four crackle frames a class, the particles' caps
-and the sounds' lengths, volumes and loops.
+The generated files are held to the contract the game reads in two places: the
+families' `expect` blocks state each sprite's size, the particles' caps and the
+sounds' lengths, and `test_generate.py`'s `EffectsContractTests` checks four
+crackle frames a class and the sounds' volumes and loops.
 
 ## The hollow
 
@@ -1151,10 +1155,11 @@ several shapes. `generate.particle_configs`: `geyser_embers`,
 embers spat from the mouth that arc and fall back (cap 16), and `geyser_burst`, a
 burst of 24 flung up and out. `sfx.py`: `geyser_sputter` (0.6 s, a hissing gurgle
 with pops), `geyser_erupt` (0.95 s, a whoosh into a roar that drops off) and
-`stone_knock` (0.26 s, a dull stone thud). `test_generate.py`'s
-`HollowContractTests` holds the generated files to the contract the game reads:
-each sprite's size and count, each stone's lowest opaque row on its box's bottom
-(31, 31, 63), the particles' caps and the sounds' lengths and volumes.
+`stone_knock` (0.26 s, a dull stone thud). The generated files are held to the
+contract the game reads in two places: the families' `expect` blocks state each
+sprite's size, each stone's lowest opaque row on its box's bottom (31, 31, 63),
+the particles' caps and the sounds' lengths, and `test_generate.py`'s
+`HollowContractTests` checks each family's count and the sounds' volumes.
 
 ## The flask, poison and armour
 
@@ -1218,10 +1223,11 @@ falling, white-hot green flashing violet as they cool (22). `sfx.py`: `flask_thr
 (a whoosh, the liquid sloshing, a glass clink), `flask_burst` (glass snapping and
 its shards ringing, a wet slap, a gurgle, a hiss), `poisoned` (a short thick gurgle
 over a murky throb) and `corroded` (the shock crackling into the poison, an acid
-sizzle over iron groaning, ticks of the melt dripping off). `test_generate.py`'s
-`FlaskContractTests` holds the generated files to the contract the game reads
-(`CorrodedContractTests` the reaction's sizes and timing, and each stripped clip
-frame for frame its plain clip's, with mirrored twins): each family's size and
-count, the flask's clips' timing, the armoured troll's clips frame for frame the
-troll's, the particles' caps (32, 16, 10, 24) and the sounds' longest seconds (0.4,
-0.8, 0.6, 1.0) and volumes.
+sizzle over iron groaning, ticks of the melt dripping off). The generated files
+are held to the contract the game reads in two places. The families' `expect`
+blocks state each sprite's size, the flask's clips' and the reaction's timing, the
+armoured troll's frames' 128 px and row 124, the particles' caps (32, 16, 10, 24)
+and the sounds' longest seconds (0.4, 0.8, 0.6, 1.0); `test_generate.py`'s
+`FlaskContractTests` checks each family's count, the armoured troll's clips frame
+for frame the troll's and the sounds' volumes, and `CorrodedContractTests` each
+stripped clip frame for frame its plain clip's, with mirrored twins.
