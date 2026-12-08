@@ -41,7 +41,7 @@ use tungsten_core::assets::{
     AnimationData, AssetRegistry, ContractSection, ResolvedManifest, SoundData, aseprite,
 };
 
-use crate::checks::{self, ClipSubject, SoundSubject, Subject};
+use crate::checks::{self, ClipSubject, Frame, SoundSubject, Subject};
 use crate::family::{self, Family, Scene};
 use crate::generate::{self, Game, Inventory, Owned, key_path, value_at};
 use crate::level::game_relative;
@@ -264,7 +264,7 @@ pub(crate) fn review_with(
         round,
         images: BTreeMap::new(),
         pictures: BTreeMap::new(),
-        cuts: BTreeMap::new(),
+        frames: BTreeMap::new(),
     };
     let scene_run = SceneRun {
         game: &game,
@@ -914,7 +914,7 @@ pub(crate) fn zoom(size: [u32; 2]) -> u32 {
 
 /// `rect` (`[x, y, width, height]`) of `image`, or all of it for `None`;
 /// `None` when the rect leaves the image.
-fn crop(image: &Rgba, rect: Option<[u32; 4]>) -> Option<Rgba> {
+pub(crate) fn crop(image: &Rgba, rect: Option<[u32; 4]>) -> Option<Rgba> {
     let [x, y, width, height] = rect.unwrap_or([0, 0, image.size[0], image.size[1]]);
     if x.checked_add(width)? > image.size[0] || y.checked_add(height)? > image.size[1] {
         return None;
@@ -996,7 +996,7 @@ fn mark(image: &mut Rgba, sprite: &ResolvedSprite, zoom: u32) {
 }
 
 /// An Aseprite file's frames composed by core, side by side.
-fn strip(bytes: &[u8]) -> anyhow::Result<Rgba> {
+pub(crate) fn strip(bytes: &[u8]) -> anyhow::Result<Rgba> {
     let file = aseprite::parse(bytes)?;
     let (width, height) = (file.width() as usize, file.height() as usize);
     let count = file.frame_count();
@@ -1071,8 +1071,9 @@ struct Draw<'a> {
     round: u32,
     images: BTreeMap<PathBuf, Rc<Rgba>>,
     pictures: BTreeMap<String, Option<Picture>>,
-    /// Each sprite drawn, cut from its file, for the checks.
-    cuts: BTreeMap<String, Rc<Rgba>>,
+    /// Each sprite drawn, cut from its file with its normal map and its
+    /// marks, for the checks.
+    frames: BTreeMap<String, Rc<Frame>>,
 }
 
 impl Draw<'_> {
@@ -1133,7 +1134,6 @@ impl Draw<'_> {
                 self.rel(&sprite.path)
             )
         })?;
-        self.cuts.insert(id.to_owned(), Rc::new(cut.clone()));
         let zoom = zoom(cut.size);
         let name = file_name(id);
         let one = self.write_image(&format!("images/{name}.png"), &cut)?;
@@ -1175,9 +1175,22 @@ impl Draw<'_> {
                 )
             }),
         };
+        let whole =
+            |map: &Rgba| map.pixels.len() == map.size[0] as usize * map.size[1] as usize * 4;
+        let frame = Frame {
+            id: id.to_owned(),
+            image: Rc::new(cut.clone()),
+            normal: (normal.as_ref())
+                .filter(|(_, _, map)| whole(map))
+                .map(|(_, _, map)| Rc::new(map.clone())),
+            anchor: sprite.anchor,
+            points: sprite.points.clone(),
+            boxes: sprite.boxes.clone(),
+        };
+        self.frames.insert(id.to_owned(), Rc::new(frame));
         let mut maps = Vec::new();
         for (what, slug, map) in [normal, emissive].into_iter().flatten() {
-            if map.pixels.len() != map.size[0] as usize * map.size[1] as usize * 4 {
+            if !whole(&map) {
                 continue;
             }
             let one = self.write_image(&format!("images/{name}.{slug}.png"), &map)?;
@@ -1292,8 +1305,8 @@ impl Draw<'_> {
             _ => {}
         }
         for picture in &item.pictures {
-            if let Some(cut) = self.cuts.get(&picture.id) {
-                subject.frames.push((picture.id.clone(), Rc::clone(cut)));
+            if let Some(frame) = self.frames.get(&picture.id) {
+                subject.frames.push(Rc::clone(frame));
             }
         }
         for clip in &item.clips {
@@ -1301,7 +1314,7 @@ impl Draw<'_> {
                 id: clip.id.clone(),
                 looping: clip.looping,
                 frames: (clip.frames.iter())
-                    .map(|(sprite, ms, _)| (sprite.clone(), *ms, self.cuts.get(sprite).cloned()))
+                    .map(|(sprite, ms, _)| (sprite.clone(), *ms, self.frames.get(sprite).cloned()))
                     .collect(),
             });
         }

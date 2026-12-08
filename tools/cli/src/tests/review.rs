@@ -164,12 +164,14 @@ fn a_review_shows_each_item_and_what_changed_round_by_round() {
     let folder = folder(&f);
     assert_eq!(written.folder, folder);
     // The palette holds neither red nor blue: two misses, the walker
-    // skipped, so the review fails once its page is written.
+    // skipped, so the review fails once its page is written. `anchors`
+    // passes the crate's point and the walker's slices, which the review
+    // hands the checks with each frame.
     assert_eq!(
         written.lines,
         [
             "art: 5 items, 5 files; nothing to compare with".to_owned(),
-            "art: checks: 2 passed, 2 missed".to_owned(),
+            "art: checks: 4 passed, 2 missed".to_owned(),
             "  palette sprites.crate: 16 pixels off the palette, the first #c81e1eff at (0, 0) of crate".to_owned(),
             "  palette sheets.walk: 32 pixels off the palette, the first #c81e1eff at (0, 0) of walk_0".to_owned(),
             format!("round 1: '{}'", folder.join(PAGE).display())
@@ -197,7 +199,7 @@ fn a_review_shows_each_item_and_what_changed_round_by_round() {
     assert_eq!(rounds[0]["round"], 1);
     assert_eq!(
         rounds[0]["families"]["art"]["checks"],
-        json!({ "passed": 2, "missed": 2, "misses": [
+        json!({ "passed": 4, "missed": 2, "misses": [
             "palette sprites.crate: 16 pixels off the palette, the first #c81e1eff at (0, 0) of crate",
             "palette sheets.walk: 32 pixels off the palette, the first #c81e1eff at (0, 0) of walk_0"
         ] })
@@ -288,7 +290,7 @@ fn a_review_shows_each_item_and_what_changed_round_by_round() {
     // The palette and the brief, then the checks.
     assert!(page.contains("style=\"background: #9c7a4bcc\""));
     assert!(page.contains("Oak planks with iron corners."));
-    assert!(page.contains("<h4>Checks</h4><table class=\"notes\"><tr><th>Check</th><th>Passed</th><th>Missed</th></tr><tr><td><code>expect</code></td><td>1</td><td class=\"pass\">0</td></tr><tr><td><code>palette</code></td><td>0</td><td class=\"miss\">2</td></tr><tr><td><code>loops</code></td><td>1</td><td class=\"pass\">0</td></tr></table>"));
+    assert!(page.contains("<h4>Checks</h4><table class=\"notes\"><tr><th>Check</th><th>Passed</th><th>Missed</th></tr><tr><td><code>expect</code></td><td>1</td><td class=\"pass\">0</td></tr><tr><td><code>palette</code></td><td>0</td><td class=\"miss\">2</td></tr><tr><td><code>loops</code></td><td>1</td><td class=\"pass\">0</td></tr><tr><td><code>anchors</code></td><td>2</td><td class=\"pass\">0</td></tr></table>"));
     assert!(page.contains("<li class=\"miss\"><code>palette sprites.crate: 16 pixels off the palette, the first #c81e1eff at (0, 0) of crate</code></li>"));
     // A record from before the checks, a family without them, reads.
     let mut older = record(&f);
