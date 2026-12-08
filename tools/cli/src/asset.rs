@@ -806,12 +806,31 @@ fn refusal(error: &ManifestError, root: &Path, file: &Planned, folder: &str) -> 
         .flatten()
     {
         let staged = format!("{}{}", path.display(), std::path::MAIN_SEPARATOR);
-        message = message.replace(&staged, folder);
+        message = under_folder(&message, &staged, folder);
     }
     if !message.contains(shown) {
         message = format!("'{shown}': {message}");
     }
     anyhow!(message)
+}
+
+/// `message` with each path under `staged` named under `folder` instead,
+/// `/` between its parts on every system: Windows joins them with `\`.
+fn under_folder(message: &str, staged: &str, folder: &str) -> String {
+    let mut named = String::with_capacity(message.len());
+    let mut rest = message;
+    while let Some(at) = rest.find(staged) {
+        named.push_str(&rest[..at]);
+        named.push_str(folder);
+        rest = &rest[at + staged.len()..];
+        let end = rest
+            .find(|c: char| c.is_whitespace() || matches!(c, '\'' | '"' | '`' | ',' | ':' | ')'))
+            .unwrap_or(rest.len());
+        named.push_str(&rest[..end].replace(std::path::MAIN_SEPARATOR, "/"));
+        rest = &rest[end..];
+    }
+    named.push_str(rest);
+    named
 }
 
 /// What one entry registers, as core's load of it gives it: its sprites in

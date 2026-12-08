@@ -302,11 +302,23 @@ pub(super) fn narrow_work(
 }
 
 /// A worker's next narrow chunk. Tests: a slow worker waits before it
-/// claims, leaving the chunks to the pair loop's own thread.
+/// claims, leaving the chunks to the pair loop's own thread, and a held one
+/// waits until that thread has claimed the first ones.
 fn claim_narrow(data: &ForkData, chunks: usize) -> Option<usize> {
     #[cfg(test)]
-    if !data.claim_delay.is_zero() {
-        std::thread::sleep(data.claim_delay);
+    {
+        if let Some(after) = data.workers_after {
+            let after = after.min(chunks);
+            let waited = std::time::Instant::now();
+            while data.next.load(std::sync::atomic::Ordering::Acquire) < after
+                && waited.elapsed() < std::time::Duration::from_secs(5)
+            {
+                std::thread::yield_now();
+            }
+        }
+        if !data.claim_delay.is_zero() {
+            std::thread::sleep(data.claim_delay);
+        }
     }
     data.take_chunk(chunks)
 }

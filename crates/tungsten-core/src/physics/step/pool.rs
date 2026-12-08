@@ -117,6 +117,9 @@ pub(super) struct ForkData {
     pub(super) claim_delay: Duration,
     #[cfg(test)]
     pub(super) publish_delay: Duration,
+    /// Tests: how many narrow chunks are claimed before a worker claims one.
+    #[cfg(test)]
+    pub(super) workers_after: Option<usize>,
 }
 
 /// A narrow chunk's contacts, a contact a pair, and whether they are whole.

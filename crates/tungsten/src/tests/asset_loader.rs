@@ -2855,9 +2855,11 @@ fn an_in_place_reload_lights_each_sprite_on_a_file_by_its_own_state() {
         }}"#,
     );
     let world = headless(&ResolvedManifest::load(&manifest_path).unwrap());
+    // The registry names a file by its canonical path, as a reload does.
+    let lamp = dir.join("lamp.png").canonicalize().unwrap();
     // One lit by its recipe and one unlit, on one file: neither stops the
     // other's reload.
-    let prepared = super::atlas::prepare_reload(&dir.join("lamp.png"), &world)
+    let prepared = super::atlas::prepare_reload(&lamp, &world)
         .unwrap()
         .unwrap();
     let mut sprites: Vec<_> = prepared
@@ -2885,7 +2887,7 @@ fn an_in_place_reload_lights_each_sprite_on_a_file_by_its_own_state() {
     let relieved = lamp_manifest(&dir, r#", "normal_map": {"derive": "relief"}"#);
     assert_eq!(stage_manifest_sprites(&relieved, &mut world), [true, false]);
     fs::remove_file(dir.join("lamp_n.png")).unwrap();
-    let prepared = super::atlas::prepare_reload(&dir.join("lamp.png"), &world)
+    let prepared = super::atlas::prepare_reload(&lamp, &world)
         .unwrap()
         .unwrap();
     let (target, cut) = &prepared.sprites[0];

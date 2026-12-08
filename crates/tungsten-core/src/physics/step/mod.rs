@@ -678,6 +678,9 @@ struct NarrowTest {
     /// The pair loop's own thread starts once this many chunks (at most all)
     /// are claimed.
     caller_after: Option<usize>,
+    /// Workers claim once this many chunks (at most all) are claimed: the
+    /// pair loop's own thread takes the first ones, however late it starts.
+    workers_after: Option<usize>,
 }
 
 /// The pair loop's writes to a proxy while it is the narrow fork's input: the
@@ -1646,6 +1649,8 @@ fn substep_rest<const FORKED: bool>(
             claim_delay: narrow_test.claim_delay,
             #[cfg(test)]
             publish_delay: narrow_test.publish_delay,
+            #[cfg(test)]
+            workers_after: narrow_test.workers_after,
             ..Default::default()
         };
         let workers = fork.workers();

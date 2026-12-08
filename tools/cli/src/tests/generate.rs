@@ -51,7 +51,12 @@ fn builder() {
         var("TUNGSTEN_ASSET_OUT"),
         var("TUNGSTEN_ASSET_STAGE"),
     );
-    assert_eq!(std::env::current_dir().unwrap(), game);
+    // Canonical on both sides: Windows reports the folder without the
+    // `\\?\` prefix the game's canonical path carries.
+    assert_eq!(
+        std::env::current_dir().unwrap().canonicalize().unwrap(),
+        game.canonicalize().unwrap()
+    );
     let markers = game.parent().unwrap().join("markers");
     let script = std::fs::read(game.join(format!("builders/{family}.json"))).unwrap();
     let actions: Value = serde_json::from_slice(&script).unwrap();
