@@ -1,15 +1,16 @@
 //! The review's fresh-context look (redo 8.16). Each round's folder holds
 //! `look.md`, a brief an agent with no other context judges the round
-//! from, and `rubric.md`, the CLI's copy of `docs/art-rubric.md`.
+//! from, `rubric.md`, the CLI's copy of `docs/art-rubric.md`, and
+//! `direction.md`, the game's `tools/direction.md` when it has one.
 //! `look.md` names the round and its stamp, the SHA-256 of every other
 //! file in the round's folder by path and bytes, and asks what each item
-//! reads as and where it misses its brief, the rubric and the game's
-//! direction file. `asset review --look` records the answer on the round
-//! it names while the round's files still give that stamp.
+//! reads as and where it misses its brief, the rubric and the direction
+//! file by the owner's bar. `asset review --look` records the answer on
+//! the round it names while the round's files still give that stamp.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use anyhow::{Context, anyhow, bail};
 use serde_json::{Map, Value, json};
@@ -26,6 +27,8 @@ pub(crate) const RUBRIC_FILE: &str = "rubric.md";
 pub(crate) const RUBRIC: &str = include_str!("../../../docs/art-rubric.md");
 /// A game's house style, from its folder.
 pub(crate) const DIRECTION: &str = "tools/direction.md";
+/// The direction file's copy, in a round's folder.
+pub(crate) const DIRECTION_FILE: &str = "direction.md";
 
 /// A look recorded on a round: the stamp of the files it judged and what
 /// it found of each item.
@@ -51,12 +54,10 @@ pub(crate) struct Answer {
     pub(crate) look: Look,
 }
 
-/// A family as the brief shows it: the round's view of it, the game's
-/// direction file and each item's `expect`.
+/// A family as the brief shows it: the round's view of it and each item's
+/// `expect`.
 pub(crate) struct Brief<'a> {
     pub(crate) view: &'a FamilyView,
-    /// The game's `tools/direction.md`, when it has one.
-    pub(crate) direction: Option<PathBuf>,
     /// Each item's `expect`, as its entry writes it, by key.
     pub(crate) expects: BTreeMap<String, String>,
 }
@@ -218,34 +219,66 @@ pub(crate) fn shell_word(text: &str) -> String {
     }
 }
 
-/// Writes `rubric.md`, then `look.md`, in the round's folder `dir` once
-/// the round's other files are written; returns the stamp `look.md`
-/// names. `command` is the review's, which `--look` follows.
+/// Writes `rubric.md`, then `direction.md`, a copy of the game's
+/// direction file `direction` when it has one, then `look.md`, in the
+/// round's folder `dir` once the round's other files are written; returns
+/// the stamp `look.md` names. `command` is the review's, which `--look`
+/// follows.
 pub(crate) fn write(
     dir: &Path,
     round: u32,
     command: &str,
+    direction: Option<&Path>,
     briefs: &[Brief],
 ) -> anyhow::Result<String> {
     let path = dir.join(RUBRIC_FILE);
     std::fs::write(&path, RUBRIC).with_context(|| format!("cannot write '{}'", path.display()))?;
+    if let Some(direction) = direction {
+        let path = dir.join(DIRECTION_FILE);
+        std::fs::copy(direction, &path).with_context(|| {
+            format!(
+                "cannot copy '{}' to '{}'",
+                direction.display(),
+                path.display()
+            )
+        })?;
+    }
     let stamp = stamp(dir)?;
     let path = dir.join(BRIEF);
-    std::fs::write(&path, brief(dir, round, &stamp, command, briefs))
-        .with_context(|| format!("cannot write '{}'", path.display()))?;
+    let text = brief(dir, round, &stamp, command, direction.is_some(), briefs);
+    std::fs::write(&path, text).with_context(|| format!("cannot write '{}'", path.display()))?;
     Ok(stamp)
 }
 
-/// `look.md`'s text, for the round's folder `dir`.
-fn brief(dir: &Path, round: u32, stamp: &str, command: &str, briefs: &[Brief]) -> String {
+/// `look.md`'s text, for the round's folder `dir`, which holds
+/// `direction.md` when `direction`.
+fn brief(
+    dir: &Path,
+    round: u32,
+    stamp: &str,
+    command: &str,
+    direction: bool,
+    briefs: &[Brief],
+) -> String {
     let prefix = format!("round-{round}/");
     let path = |image: &Img| -> String {
         (image.src.strip_prefix(&prefix))
             .unwrap_or(&image.src)
             .to_owned()
     };
+    let (house, rules) = if direction {
+        (
+            format!(", and `{DIRECTION_FILE}` the game's house style, a copy of its `{DIRECTION}`"),
+            format!("`{RUBRIC_FILE}` or `{DIRECTION_FILE}`"),
+        )
+    } else {
+        (
+            format!("; the game has no `{DIRECTION}`"),
+            format!("`{RUBRIC_FILE}`"),
+        )
+    };
     let mut out = format!(
-        "# Look: round {round}\n\nStamp: `{stamp}`\n\nYou judge this round of a game's generated art with no other context. Every image and file named here but the direction file is in this folder, by its path from it; `rubric.md` holds the owner's recorded verdicts as rules. Zoomed images carry the review's marks, not the art's: the anchor in magenta, points in cyan, boxes in yellow.\n"
+        "# Look: round {round}\n\nStamp: `{stamp}`\n\nYou judge this round of a game's generated art with no other context. Every image and file named here is in this folder, by its path from it. `{RUBRIC_FILE}` holds the owner's recorded verdicts as rules{house}. Zoomed images carry the review's marks, not the art's: the anchor in magenta, points in cyan, boxes in yellow.\n"
     );
     for brief in briefs {
         let family = brief.view;
@@ -259,14 +292,6 @@ fn brief(dir: &Path, round: u32, stamp: &str, command: &str, briefs: &[Brief]) -
                 &family.notes
             }
         );
-        match &brief.direction {
-            Some(direction) => {
-                let _ = writeln!(out, "- Direction: `{}`", direction.display());
-            }
-            None => {
-                let _ = writeln!(out, "- Direction: none; the game has no `{DIRECTION}`");
-            }
-        }
         if !family.palette.is_empty() {
             let _ = writeln!(out, "- Palette: `{}`", family.palette.join("`, `"));
         }
@@ -376,7 +401,7 @@ fn brief(dir: &Path, round: u32, stamp: &str, command: &str, briefs: &[Brief]) -
     }
     let _ = write!(
         out,
-        "\n## The task\n\nFor each item above, from its images and measures alone:\n\n1. Open its 1x image, then its zoomed one.\n2. Name in a few words what it reads as at 1x: what a player would take it for, not what its key says.\n3. Name each miss: where it fails its family's brief, a rule in `rubric.md` or the direction file, quoting the rule or the words it fails. A check's miss above counts when you see it. Leave `miss` out when it misses nothing.\n\nWrite the answer as JSON, each item once by its key, to a file outside this folder (a file added here changes the stamp):\n\n```json\n{{ \"round\": {round}, \"stamp\": \"{stamp}\", \"items\": [{{ \"id\": \"<key>\", \"reads\": \"<what it reads as>\", \"miss\": \"<its miss>\" }}] }}\n```\n\nIt is recorded with {}, from the game's folder, which refuses it once this round is redrawn over a changed file.\n",
+        "\n## The task\n\nFor each item above, from its images and measures alone:\n\n1. Open its 1x image, then its zoomed one.\n2. Name in a few words what it reads as at 1x: what a player would take it for, not what its key says.\n3. Name each miss, quoting the rule or the words it fails. Leave `miss` out when it misses nothing.\n\nA miss is what the owner would send the round back for, one of these:\n\n- At 1x the item reads as something other than its brief names, or shows less than its brief asks for.\n- It breaks a rule in {rules} as the rule is written. A rule judges only what its words name: a rule on one effect does not judge another.\n- A defect: art cut by its frame's edge, a seam or gap where pieces join, or a stray pixel.\n- A check's miss above, when you see it.\n\nLeave out the rest: taste, what the brief does not ask for, and calls outside the art, such as a HUD's layout. The owner has accepted rounds that had them.\n\nWrite the answer as JSON, each item once by its key, to a file outside this folder (a file added here changes the stamp):\n\n```json\n{{ \"round\": {round}, \"stamp\": \"{stamp}\", \"items\": [{{ \"id\": \"<key>\", \"reads\": \"<what it reads as>\", \"miss\": \"<its miss>\" }}] }}\n```\n\nIt is recorded with {}, from the game's folder, which refuses it once this round is redrawn over a changed file.\n",
         code(&format!("{command} --look <file>"))
     );
     out

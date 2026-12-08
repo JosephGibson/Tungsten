@@ -2,7 +2,7 @@
 
 The owner's recorded verdicts on generated art, written as rules and grouped. Each rule names the review it came from as `<review> r<round>`. A review is a folder `perf-runs/<date>-<review>-review/`; these folders are machine-local and are not in the repository.
 
-`asset review` copies this file into each round's folder as `rubric.md`. A look judges each item against these rules, its family's brief and the game's `tools/direction.md`.
+`asset review` copies this file into each round's folder as `rubric.md`, and the game's `tools/direction.md` as `direction.md`. A look judges each item against these rules, its family's brief and the direction file.
 
 These rules apply to every game. A game's own palette, light and scale belong in its direction file, not here.
 

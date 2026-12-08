@@ -852,7 +852,7 @@ fn brief_paths(brief: &str) -> Vec<&str> {
 }
 
 #[test]
-fn a_round_writes_its_look_brief_and_the_rubric() {
+fn a_round_writes_its_look_brief_the_rubric_and_the_direction() {
     let f = game();
     f.put("tools/direction.md", "# House style\n");
     review(&f.game, &args()).unwrap();
@@ -864,23 +864,25 @@ fn a_round_writes_its_look_brief_and_the_rubric() {
         "{brief}"
     );
     for line in [
+        "\nYou judge this round of a game's generated art with no other context. Every image and file named here is in this folder, by its path from it. `rubric.md` holds the owner's recorded verdicts as rules, and `direction.md` the game's house style, a copy of its `tools/direction.md`.".to_owned(),
         "\n## Family `art`\n".to_owned(),
         "\n- Brief: Oak planks with iron corners.\n".to_owned(),
-        format!(
-            "\n- Direction: `{}`\n",
-            f.game.join("tools/direction.md").display()
-        ),
         "\n- Palette: `#2b2118`, `#9c7a4bcc`\n".to_owned(),
         "\n- Checks: `art: checks: 4 passed, 2 missed`\n".to_owned(),
         "\n### `sprites.crate` (`files/assets/sprites/crate.png`)\n".to_owned(),
         "\n- Check miss: `palette sprites.crate: 16 pixels off the palette, the first #c81e1eff at (0, 0) of crate`\n".to_owned(),
         "\n- `crate`: 1x `images/crate.png`, 8x marked `images/crate@8x.png`\n".to_owned(),
         "\n### `sounds.beep` (`files/assets/sounds/beep.wav`)\n\n- `expect`: `{\"length\":[0.1,0.2]}`\n- Checks: no miss\n".to_owned(),
+        "\nA miss is what the owner would send the round back for, one of these:\n".to_owned(),
+        "\n- It breaks a rule in `rubric.md` or `direction.md` as the rule is written.".to_owned(),
+        "\n- A defect: art cut by its frame's edge,".to_owned(),
+        "\nLeave out the rest: taste,".to_owned(),
         format!("{{ \"round\": 1, \"stamp\": \"{stamp}\", \"items\": ["),
         "`tungsten asset review art --look <file>`".to_owned(),
     ] {
         assert!(brief.contains(&line), "{line}\n{brief}");
     }
+    assert!(!brief.contains("\n- Direction:"), "{brief}");
     // Each image and file it names is the round's.
     let named = brief_paths(&brief);
     assert!(named.len() > 10, "{named:?}");
@@ -895,6 +897,14 @@ fn a_round_writes_its_look_brief_and_the_rubric() {
         ))
         .unwrap()
     );
+    // The direction file's copy, in the stamp: a look given the folder
+    // alone reads the house style it was drawn to.
+    assert_eq!(
+        std::fs::read_to_string(round.join(look::DIRECTION_FILE)).unwrap(),
+        "# House style\n"
+    );
+    std::fs::write(round.join(look::DIRECTION_FILE), "# Another style\n").unwrap();
+    assert_ne!(look::stamp(&round).unwrap(), stamp);
 }
 
 #[test]
@@ -904,10 +914,13 @@ fn a_look_records_on_its_round_while_the_rounds_files_give_its_stamp() {
     let folder = folder(&f);
     let one = folder.join("round-1");
     let brief = std::fs::read_to_string(one.join(look::BRIEF)).unwrap();
-    assert!(
-        brief.contains("\n- Direction: none; the game has no `tools/direction.md`\n"),
-        "{brief}"
-    );
+    for line in [
+        "`rubric.md` holds the owner's recorded verdicts as rules; the game has no `tools/direction.md`.",
+        "\n- It breaks a rule in `rubric.md` as the rule is written.",
+    ] {
+        assert!(brief.contains(line), "{line}\n{brief}");
+    }
+    assert!(!one.join(look::DIRECTION_FILE).exists());
     let stamp_one = look::stamp(&one).unwrap();
     let answer = |name: &str, round: u32, stamp: &str, items: Value| -> PathBuf {
         let path = f.root.join(format!("{name}.json"));

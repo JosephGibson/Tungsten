@@ -28,11 +28,12 @@
 //! families it uses changed since its last shot, or that shot is gone; else
 //! the round links that shot in.
 //!
-//! Each round's folder also holds `look.md` and `rubric.md`
-//! ([`crate::look`]), a brief for a look at the round with no other
-//! context. `--look` records its answer on the round it names, drawing
-//! nothing, while the round's files still give the stamp `look.md` names;
-//! the page shows it after the round's section, before the notes.
+//! Each round's folder also holds `look.md`, `rubric.md` and the game's
+//! `direction.md` ([`crate::look`]), a brief for a look at the round with
+//! no other context. `--look` records its answer on the round it names,
+//! drawing nothing, while the round's files still give the stamp
+//! `look.md` names; the page shows it after the round's section, before
+//! the notes.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -459,11 +460,9 @@ pub(crate) fn review_with(
 
     let section = review_page::section(round, &views);
     write(&work.join(SECTION), section.as_bytes())?;
-    let direction = game.dir.join(look::DIRECTION);
     let briefs: Vec<look::Brief> = (views.iter())
         .map(|view| look::Brief {
             view,
-            direction: direction.is_file().then(|| direction.clone()),
             expects: (view.items.iter())
                 .filter_map(|item| {
                     let expect = value_at(&raw, &key_path(&item.key))?.get("expect")?;
@@ -480,7 +479,9 @@ pub(crate) fn review_with(
             look::shell_word(&out.display().to_string())
         );
     }
-    let stamp = look::write(&work, round, &command, &briefs)?;
+    let direction = game.dir.join(look::DIRECTION);
+    let direction = direction.is_file().then_some(direction.as_path());
+    let stamp = look::write(&work, round, &command, direction, &briefs)?;
     if done.exists() {
         std::fs::rename(&done, &old)
             .with_context(|| format!("cannot move '{}'", done.display()))?;
