@@ -8,12 +8,16 @@ and `shapes.render(..., linear=True)` to sample edges and translucent
 layers there. A family file's `palette` is the list its art keeps to, which
 the review's `palette` check reads; `palette(family_file)` reads the same
 list, so a script and the check share it. `from_ramp` picks a step of a
-ramp, dark to light, by a shading level.
+ramp, dark to light, by a shading level; `ramp` picks from any dark-to-light
+list by a value from 0 to 1, through the ordered `dither` when `spread` is
+set, so a few colours shade smoothly.
 """
 import json
 import pathlib
 
 HEX = frozenset('0123456789abcdefABCDEF')
+# The 4 × 4 ordered dither's thresholds, in sixteenths.
+BAYER = ((0, 8, 2, 10), (12, 4, 14, 6), (3, 11, 1, 9), (15, 7, 13, 5))
 
 
 def rgba(text):
@@ -80,3 +84,15 @@ def over(top, bottom, linear=True):
         rgb = tuple(min(255, round((t * top_alpha + b * under) / alpha))
                     for t, b in zip(top[:3], bottom[:3]))
     return rgb + (round(alpha * 255),)
+
+
+def dither(x, y, value, step=1.0):
+    """Ordered-dither threshold: True when `value` (0..1) wins at this pixel."""
+    return value * step > (BAYER[y % 4][x % 4] + 0.5) / 16
+
+
+def ramp(value, symbols, x=0, y=0, spread=0.0):
+    """Pick from dark-to-light `symbols` by value in [0, 1], optionally dithered."""
+    value += (BAYER[y % 4][x % 4] / 16 - 0.5) * spread
+    index = min(len(symbols) - 1, max(0, int(value * len(symbols))))
+    return symbols[index]

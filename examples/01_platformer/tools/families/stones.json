@@ -1,6 +1,6 @@
 {
   "builder": ["python3", "-B", "tools/generate.py", "--family", "stones", "--out", "{out}", "--stage", "{stage}"],
-  "inputs": ["tools/*.py", "tools/*.json", "tools/content/**/*", "tools/shaders/**/*", "tools/requirements.txt"],
+  "inputs": ["tools/*.py", "tools/*.json", "tools/content/**/*", "tools/shaders/**/*", "tools/requirements.txt", "../../templates/basic/tools/toolkit/*.py"],
   "expect": {
     "sprites.ex10_stone_large_0": {"size": [64, 64], "feet": 63},
     "sprites.ex10_stone_large_1": {"size": [64, 64], "feet": 63},

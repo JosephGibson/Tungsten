@@ -15,7 +15,7 @@ import zlib
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from toolkit import colour, noise, png, rig, shapes, sheet, synth, trace  # noqa: E402
+from toolkit import canvas, colour, noise, png, rig, shapes, sheet, synth, trace  # noqa: E402
 
 
 def picture(width=12, height=10):
@@ -112,6 +112,23 @@ class Colour(unittest.TestCase):
         self.assertEqual([colour.from_ramp(ramp, level) for level in (-1, 0.4, 1.4, 9)],
                          [(10, 10, 10, 255), (10, 10, 10, 255), (20, 20, 20, 255), (30, 30, 30, 255)])
 
+    def test_dither_wins_at_its_bayer_thresholds(self):
+        self.assertEqual(sorted(v for row in colour.BAYER for v in row), list(range(16)))
+        # At k sixteenths, k of the 16 cells win.
+        for k in range(17):
+            with self.subTest(k=k):
+                self.assertEqual(sum(colour.dither(x, y, k / 16) for x in range(4) for y in range(4)), k)
+        for y in range(4):
+            for x in range(4):
+                threshold = (colour.BAYER[y][x] + 0.5) / 16
+                self.assertFalse(colour.dither(x, y, threshold))
+                self.assertTrue(colour.dither(x + 4, y + 8, threshold + 1e-9))
+
+    def test_a_ramp_through_symbols(self):
+        self.assertEqual([colour.ramp(v, 'abc') for v in (-0.5, 0.0, 0.34, 0.99, 1.0, 1.5)], list('aabccc'))
+        # Halfway, spread a whole step, half the cells take the light symbol.
+        self.assertEqual(sum(colour.ramp(0.5, 'ab', x, y, 1.0) == 'b' for x in range(4) for y in range(4)), 8)
+
     def test_a_family_files_palette(self):
         with tempfile.TemporaryDirectory() as folder:
             path = pathlib.Path(folder) / 'crate.json'
@@ -167,6 +184,14 @@ class Noise(unittest.TestCase):
         self.assertEqual(noise.hash32(1, 2, 3), noise.hash32(1, 2, 3))
         self.assertNotEqual(noise.hash32(1, 2, 3), noise.hash32(1, 2, 4))
         self.assertTrue(0 <= noise.rand(7, 9) < 1)
+
+    def test_unit_and_fbm_are_the_same_every_run(self):
+        # Pinned from another run: a SHA-256 of the keys, never Python's
+        # salted `hash`.
+        self.assertEqual(noise.unit('lattice', 7, 0, 3, 4), 0.6891245042771489)
+        self.assertNotEqual(noise.unit('e01', 3), noise.unit('e01', 4))
+        self.assertEqual(noise.fbm(1.5, 2.25, 7), 0.5045382231680484)
+        self.assertTrue(all(0 <= noise.fbm(x / 7, y / 5, 3) < 1 for x in range(20) for y in range(20)))
 
     def test_a_crack_stays_in_its_bounds(self):
         points = noise.crack(11, (16.0, 16.0), 0.5, 12, 4.0, (2, 2, 30, 30))
@@ -240,6 +265,91 @@ class Rig(unittest.TestCase):
         self.assertAlmostEqual(math.dist(hip, knee), 10.3, places=9)
         self.assertAlmostEqual(math.dist(knee, ankle), 9.6, places=9)
         self.assertGreater(knee[1], 0.0)
+
+
+    def test_two_bones_keep_their_lengths(self):
+        joint, end = rig.two_bone((0.0, 0.0), (3.0, 4.0), 4.0, 3.0, 1.0)
+        self.assertAlmostEqual(math.dist((0.0, 0.0), joint), 4.0, places=9)
+        self.assertAlmostEqual(math.dist(joint, end), 3.0, places=9)
+        self.assertAlmostEqual(math.dist(end, (3.0, 4.0)), 0.0, places=9)
+        # Out of reach, the limb straightens toward its target; too near its
+        # root, the end stops where the bones fold.
+        joint, end = rig.two_bone((0.0, 0.0), (0.0, 20.0), 4.0, 3.0, 1.0)
+        self.assertAlmostEqual(end[1], 7.0, places=2)
+        joint, end = rig.two_bone((0.0, 0.0), (0.0, 0.5), 4.0, 3.0, 1.0)
+        self.assertAlmostEqual(math.dist((0.0, 0.0), joint), 4.0, places=9)
+        self.assertAlmostEqual(math.dist(joint, end), 3.0, places=9)
+        self.assertAlmostEqual(end[1], 1.0, places=2)
+
+    def test_a_strand_is_as_wide_as_its_widths(self):
+        self.assertEqual(rig.strand([(0.0, 0.0), (0.0, 10.0)], [4.0, 2.0]),
+                         [(-2.0, 0.0), (-1.0, 10.0), (1.0, 10.0), (2.0, 0.0)])
+
+    def test_a_figure_stands_on_the_statues_canon(self):
+        # Example 01's statue (`scenery.py`): a head 15 px, her crown at
+        # (61, 13); a joint is within a pixel of hers on each axis.
+        def near(joint, landmark):
+            return max(abs(joint[0] - landmark[0]), abs(joint[1] - landmark[1])) <= 1.0
+
+        rest = rig.human(15, at=(61, 13))
+        for name, landmark in (('shoulder_r', (48, 41)), ('shoulder_l', (74, 39)), ('elbow_r', (43, 60))):
+            with self.subTest(name=name):
+                self.assertTrue(near(rest[name], landmark), rest[name])
+        self.assertEqual(rest['sole_l'][1], 13 + 7.5 * 15)
+        # Her free leg slants out to its foot: at rest only its knee's
+        # height is hers; posed with its ankle over that foot, all of it,
+        # the leg's bones keeping their lengths and the other leg still.
+        self.assertLessEqual(abs(rest['knee_l'][1] - 98), 1.0)
+        posed = rig.human(15, at=(61, 13), pose={'ankle_l': (77, 122)})
+        self.assertTrue(near(posed['knee_l'], (73, 98)), posed['knee_l'])
+        self.assertAlmostEqual(math.dist(posed['hip_l'], posed['knee_l']),
+                               math.dist(rest['hip_l'], rest['knee_l']), places=9)
+        self.assertEqual(posed['knee_r'], rest['knee_r'])
+        self.assertAlmostEqual(math.dist(posed['sole_l'], posed['ankle_l']),
+                               math.dist(rest['sole_l'], rest['ankle_l']), places=9)
+        with self.assertRaises(ValueError):
+            rig.human(15, pose={'hand_l': (0, 0)})
+
+
+class Canvas(unittest.TestCase):
+    def test_a_part_shades_by_its_edges(self):
+        square = {(x, y) for x in range(3) for y in range(3)}
+        shaded = canvas.shade(square, 'b', light='l', shadow='s', back='k', rim='r')
+        self.assertEqual([''.join(shaded[(x, y)] for x in range(3)) for y in range(3)], ['lll', 'kbr', 'ksr'])
+
+    def test_a_dome_is_lit_top_left(self):
+        disc = {(x, y) for x in range(13) for y in range(13) if (x - 6) ** 2 + (y - 6) ** 2 <= 36}
+        graded = canvas.grade(disc, '0123')
+        self.assertEqual(set(graded), disc)
+        self.assertEqual((graded[(3, 3)], graded[(9, 9)]), ('3', '0'))
+        self.assertEqual(canvas.grade(set(), '0123'), {})
+
+    def test_parts_compose_back_to_front_with_rims(self):
+        back = {(x, 0): 'a' for x in range(4)}
+        front = {(1, 1): 'b', (2, 1): 'b'}
+        self.assertEqual(canvas.compose([(back, None), (front, 'o')]),
+                         {(0, 0): 'a', (1, 0): 'o', (2, 0): 'o', (3, 0): 'a', (1, 1): 'b', (2, 1): 'b'})
+
+    def test_no_lone_pixels_and_an_outline_inside_the_size(self):
+        drawn = canvas.despeckle({(1, 0): 'a', (2, 0): 'a', (5, 5): 'b'})
+        self.assertEqual(drawn, {(1, 0): 'a', (2, 0): 'a'})
+        canvas.outline(drawn, 'o', size=(4, 2))
+        self.assertEqual(drawn, {(1, 0): 'a', (2, 0): 'a', (0, 0): 'o', (3, 0): 'o', (1, 1): 'o', (2, 1): 'o'})
+
+    def test_symbols_turn_into_pixels(self):
+        palette = {'a': (1, 2, 3, 255), 'b': (4, 5, 6, 128)}
+        width, height, rows = canvas.to_rgba({(0, 0): 'a', (1, 1): 'b', (5, 5): 'a'}, palette, size=(2, 2))
+        self.assertEqual((width, height), (2, 2))
+        self.assertEqual(rows, [bytes((1, 2, 3, 255, 0, 0, 0, 0)), bytes((0, 0, 0, 0, 4, 5, 6, 128))])
+        palette['.'] = (9, 9, 9, 255)
+        self.assertEqual(canvas.to_rgba({}, palette, size=(1, 1))[2], [bytes((9, 9, 9, 255))])
+        with self.assertRaises(ValueError):
+            canvas.to_rgba({(0, 0): 'c'}, {'c': (1, 2, 3)}, size=(1, 1))
+
+    def test_points_and_steps(self):
+        self.assertEqual(canvas.add((1, 2), (3, 4), 0.5), (2.5, 4.0))
+        self.assertEqual(canvas.point((2.6, 3.4)), (3, 3))
+        self.assertEqual([canvas.smoothstep(u) for u in (-1, 0.5, 2)], [0.0, 0.5, 1.0])
 
 
 class Sheet(unittest.TestCase):

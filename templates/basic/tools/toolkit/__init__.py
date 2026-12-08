@@ -11,7 +11,9 @@ Each module's docstring says what it holds and when to use it:
 - `noise`: a hash of whole numbers, value noise, noise that tiles, cracks.
 - `trace`: the 3-D trace: shapes along a view, facings, shading and baked
   normal maps.
-- `rig`: limbs posed from their bones' lengths.
+- `rig`: limbs posed from their bones' lengths, a figure's proportions.
+- `canvas`: pixel art as `{(x, y): symbol}`, shaded, composed and outlined
+  before the palette turns it into pixels.
 - `sheet`: sheets, clips, a builder's manifest fragment and derived maps.
 
 A script in `tools/` turns bytecode off before importing it, so no

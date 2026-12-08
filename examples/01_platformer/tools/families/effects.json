@@ -1,6 +1,6 @@
 {
   "builder": ["python3", "-B", "tools/generate.py", "--family", "effects", "--out", "{out}", "--stage", "{stage}"],
-  "inputs": ["tools/*.py", "tools/*.json", "tools/content/**/*", "tools/shaders/**/*", "tools/requirements.txt"],
+  "inputs": ["tools/*.py", "tools/*.json", "tools/content/**/*", "tools/shaders/**/*", "tools/requirements.txt", "../../templates/basic/tools/toolkit/*.py"],
   "expect": {
     "animations.ex10_charge_streak": {"durations": [50, 50, 50, 50], "looping": true},
     "animations.ex10_charge_streak_left": {"durations": [50, 50, 50, 50], "looping": true},

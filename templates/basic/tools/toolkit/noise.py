@@ -4,8 +4,11 @@ lattice, two octaves of it that tile, and cracks that wander.
 Use it for every random choice a script makes, so each run writes the same
 bytes: `rand(...)` for a number from a few whole numbers (a seed, a cell, a
 step), `noise` for smooth variation, and `tiled_fbm` for texture that meets
-its neighbours unbroken across a tile of `cell` units.
+its neighbours unbroken across a tile of `cell` units. `unit(*keys)` gives a
+number from any names and whole numbers (`unit("stone", x, y)`), and `fbm`
+octaves of value noise on it, for art keyed by names rather than seeds.
 """
+import hashlib
 import math
 
 
@@ -77,3 +80,32 @@ def crack(seed, start, heading, steps, step, bounds, wander=1.4):
         v = min(v1, max(v0, points[-1][1] + length * math.sin(angle)))
         points.append((u, v))
     return points
+
+
+def unit(*keys):
+    """Deterministic value in [0, 1) for any tuple of names and integers."""
+    digest = hashlib.sha256(repr(keys).encode()).digest()
+    return int.from_bytes(digest[:8], 'big') / 2 ** 64
+
+
+def fbm(x, y, seed, octaves=3, _lattice={}):
+    """Smooth value noise in [0, 1) at (`x`, `y`), `octaves` of it summed at
+    doubling frequencies and halving weights (e01hollow): a flame's
+    tongues, a crater's glow, rock's soft masses."""
+    def corner(o, i, j):
+        key = (seed, o, i, j)
+        if key not in _lattice:
+            _lattice[key] = unit('lattice', seed, o, i, j)
+        return _lattice[key]
+
+    total = norm = 0.0
+    for o in range(octaves):
+        u, v = x * 2 ** o, y * 2 ** o
+        i, j = math.floor(u), math.floor(v)
+        fx, fy = u - i, v - j
+        sx, sy = fx * fx * (3 - 2 * fx), fy * fy * (3 - 2 * fy)
+        top = corner(o, i, j) + (corner(o, i + 1, j) - corner(o, i, j)) * sx
+        low = corner(o, i, j + 1) + (corner(o, i + 1, j + 1) - corner(o, i, j + 1)) * sx
+        total += (top + (low - top) * sy) / 2 ** o
+        norm += 1 / 2 ** o
+    return total / norm

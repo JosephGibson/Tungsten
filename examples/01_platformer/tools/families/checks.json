@@ -1,5 +1,5 @@
 {
   "builder": ["python3", "-B", "tools/generate.py", "--family", "checks", "--out", "{out}", "--stage", "{stage}"],
-  "inputs": ["tools/*.py", "tools/*.json", "tools/content/**/*", "tools/shaders/**/*", "tools/requirements.txt"],
+  "inputs": ["tools/*.py", "tools/*.json", "tools/content/**/*", "tools/shaders/**/*", "tools/requirements.txt", "../../templates/basic/tools/toolkit/*.py"],
   "uses": ["player", "projectiles", "balls", "dummy", "wisp", "crawler", "beetle", "bat", "troll", "goblin", "stones", "scenery", "props", "terrain", "backdrops", "effects", "tomes", "bodies", "level", "content", "sounds", "music"]
 }
