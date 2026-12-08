@@ -1,9 +1,10 @@
 //! Family files (redo 8.16, `D-334`): a game's `tools/families/<name>.json`,
 //! a brief's contract as data. Each names its builder, the inputs that stamp
 //! it and the families it uses, and holds its manifest entries with their
-//! `expect` blocks (`D-337`), its palette and notes, and the scenes its
-//! review shoots. They sit outside `assets/`, where `tungsten check` would
-//! load an unlisted JSON file as a scene.
+//! `expect` blocks (`D-337`), its palette and notes, the scenes its review
+//! shoots and the checks it runs ([`crate::checks`]). They sit outside
+//! `assets/`, where `tungsten check` would load an unlisted JSON file as a
+//! scene.
 //!
 //! ```json
 //! {
@@ -12,7 +13,8 @@
 //!   "assets": { "sprites": { "crate": { "path": "sprites/crate.png", "expect": { "size": [24, 24] } } } },
 //!   "palette": ["#2b2118", "#9c7a4b"],
 //!   "notes": "Oak planks with iron corners.",
-//!   "scenes": [{ "name": "sheet", "render": ["--sheet", "sprite:crate"] }]
+//!   "scenes": [{ "name": "sheet", "render": ["--sheet", "sprite:crate"] }],
+//!   "checks": { "expect": { "loudness": { "peak": [-6, -1] } } }
 //! }
 //! ```
 //!
@@ -20,8 +22,9 @@
 //! file and the field: an unknown field, a builder that is empty, a name
 //! outside `[a-z][a-z0-9_]*`, a use that is no family, the family itself
 //! or a cycle, an absolute input, an `expect` key outside the contract's
-//! sections, an entry core's manifest parse refuses, and a scene whose
-//! name repeats or whose arguments `tungsten render` refuses.
+//! sections, an entry core's manifest parse refuses, a scene whose name
+//! repeats or whose arguments `tungsten render` refuses, and a check
+//! [`crate::checks::parse`] refuses.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -77,8 +80,8 @@ pub(crate) const CONTRACT_SECTIONS: [&str; 6] = [
 ];
 
 /// A family file's fields.
-const FIELDS: [&str; 9] = [
-    "builder", "inputs", "uses", "lock", "assets", "expect", "palette", "notes", "scenes",
+const FIELDS: [&str; 10] = [
+    "builder", "inputs", "uses", "lock", "assets", "expect", "palette", "notes", "scenes", "checks",
 ];
 
 /// One family, as its file states it.
@@ -108,6 +111,8 @@ pub(crate) struct Family {
     pub(crate) notes: String,
     /// The scenes its review shoots.
     pub(crate) scenes: Vec<Scene>,
+    /// The checks its review runs.
+    pub(crate) checks: crate::checks::Checks,
 }
 
 /// One scene its review shoots.
@@ -418,6 +423,7 @@ pub(crate) fn parse(name: &str, text: &str) -> Result<Family, String> {
             return Err(format!("scenes: `{}` is named twice", scene.name));
         }
     }
+    let checks = crate::checks::parse(fields.get("checks"), &palette)?;
     Ok(Family {
         name: name.to_owned(),
         file: format!("{FOLDER}/{name}.json"),
@@ -430,6 +436,7 @@ pub(crate) fn parse(name: &str, text: &str) -> Result<Family, String> {
         palette,
         notes,
         scenes,
+        checks,
     })
 }
 
@@ -715,11 +722,12 @@ pub(crate) fn json_schema() -> Value {
                         }
                     }
                 }
-            }
+            },
+            "checks": crate::checks::schema()
         },
         "examples": [{
             "builder": ["python3", "-B", "tools/crate.py", "--out", "{out}"],
-            "inputs": ["tools/crate.py", "tools/sprites.py", "tools/synth.py"],
+            "inputs": ["tools/crate.py", "tools/sprites.py", "tools/toolkit/*.py"],
             "assets": {
                 "sprites": { "crate": { "path": "sprites/crate.png", "filter": "nearest", "expect": { "size": [24, 24], "feet": 23 } } },
                 "sheets": { "crate_open": { "path": "sprites/crate_open.png", "frame": [24, 24], "expect": { "count": 4 } } },
@@ -727,7 +735,8 @@ pub(crate) fn json_schema() -> Value {
             },
             "palette": ["#2b2118", "#5a4128", "#9c7a4b", "#c9b48a"],
             "notes": "Oak planks with iron corners; reads as a crate at 1x.",
-            "scenes": [{ "name": "sheet", "render": ["--sheet", "sprite:crate,sprite:crate_open_0,sprite:crate_open_3"] }]
+            "scenes": [{ "name": "sheet", "render": ["--sheet", "sprite:crate,sprite:crate_open_0,sprite:crate_open_3"] }],
+            "checks": { "expect": { "loudness": { "peak": [-6, -1] } }, "loops": { "skip": ["sounds.crate_*"] } }
         }]
     })
 }

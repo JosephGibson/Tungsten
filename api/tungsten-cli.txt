@@ -41,7 +41,9 @@ Commands:
               Write a page to review each family named on: its sprites,
               sheet and Aseprite frames at 1x and zoomed with their marks,
               its maps, clips and sounds, and what changed since the last
-              round, in target/tungsten/review/<family>+<family>/
+              round, in target/tungsten/review/<family>+<family>/; run
+              the checks its family file sets (expect, palette, loops)
+              and exit 1 on a miss once the page is written
   asset unlock <family>...
               The owner's: drop each family's lock, a copy of its locked
               files kept in target/tungsten/locked/<family>/

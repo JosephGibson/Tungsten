@@ -16,6 +16,11 @@
 //! round 1 since `asset unlock`'s copy, shows before and after, an image's
 //! with its changed pixels marked.
 //!
+//! Each family's checks ([`crate::checks`]) run on its items as the round
+//! reads them: the review prints `<family>: checks: P passed, M missed`
+//! after the family's line, then each miss, shows them in a Checks table
+//! and records them, and a miss makes it exit 1 once the page is written.
+//!
 //! Each scene in the families' files is shot through `tungsten render`'s
 //! code, one game launch a scene, unless `--no-scenes`. It is shot again
 //! only when its arguments, its variables, its files under
@@ -36,6 +41,7 @@ use tungsten_core::assets::{
     AnimationData, AssetRegistry, ContractSection, ResolvedManifest, SoundData, aseprite,
 };
 
+use crate::checks::{self, ClipSubject, SoundSubject, Subject};
 use crate::family::{self, Family, Scene};
 use crate::generate::{self, Game, Inventory, Owned, key_path, value_at};
 use crate::level::game_relative;
@@ -104,6 +110,8 @@ pub(crate) struct Written {
 struct FamilyRound {
     files: BTreeMap<String, String>,
     entries: BTreeSet<String>,
+    /// What its checks found; none in a round recorded before them.
+    checks: Option<checks::Recorded>,
 }
 
 /// A round as `review.json` records it.
@@ -150,9 +158,10 @@ pub(crate) type Shooter<'a> =
 /// # Errors
 ///
 /// Before anything is written: an unknown family, one the inventory has
-/// not seen built, notes that do not read or with no earlier round to take
-/// them on, a manifest core refuses, a `review.json` that is not one. Then
-/// a file that does not decode or a write that fails.
+/// not seen built, a check's skip that matches none of its items, notes
+/// that do not read or with no earlier round to take them on, a manifest
+/// core refuses, a `review.json` that is not one. Then a file that does
+/// not decode or a write that fails.
 pub(crate) fn review(dir: &Path, args: &ReviewArgs) -> anyhow::Result<Written> {
     review_with(dir, args, &mut |name, dir, render_args, env| {
         println!("shooting {name}");
@@ -207,6 +216,12 @@ pub(crate) fn review_with(
             .with_context(|| format!("cannot read '{}'", game.manifest_rel))?,
     )
     .with_context(|| format!("'{}' is not JSON", game.manifest_rel))?;
+    for family in &families {
+        let keys = items_of(&raw, &game, &inventory[&family.name]);
+        let keys: Vec<&str> = keys.iter().map(String::as_str).collect();
+        checks::unmatched(&family.checks, &family.palette, &keys)
+            .map_err(|e| anyhow!("{}: {e}", family.file))?;
+    }
     let folder = args.out.as_ref().map_or_else(
         || {
             let mut names: Vec<&str> = families.iter().map(|family| family.name.as_str()).collect();
@@ -249,6 +264,7 @@ pub(crate) fn review_with(
         round,
         images: BTreeMap::new(),
         pictures: BTreeMap::new(),
+        cuts: BTreeMap::new(),
     };
     let scene_run = SceneRun {
         game: &game,
@@ -269,9 +285,16 @@ pub(crate) fn review_with(
         let owned = &inventory[&family.name];
         let keys = items_of(&raw, &game, owned);
         let mut items = Vec::new();
+        let mut subjects = Vec::new();
         for key in &keys {
-            items.push(draw.item(&raw, key)?);
+            let (item, mut subject) = draw.item(&raw, key)?;
+            subject.placeholder =
+                (item.file.as_ref()).is_some_and(|file| owned.placeholders.contains(file));
+            items.push(item);
+            subjects.push(subject);
         }
+        let report = checks::run(&family.checks, &family.palette, &subjects)
+            .map_err(|e| anyhow!("{}: {e}", family.file))?;
         // The family's files, then each file an item names.
         let mut files: BTreeSet<String> = owned.files.union(&owned.placeholders).cloned().collect();
         files.extend(items.iter().filter_map(|item| item.file.clone()));
@@ -348,13 +371,18 @@ pub(crate) fn review_with(
             }
         }
         lines.push(line);
-        passed &= scenes.failed == 0;
+        if !report.counts.is_empty() {
+            lines.push(report.line(&family.name));
+            lines.extend(report.misses.iter().map(|miss| format!("  {miss}")));
+        }
+        passed &= scenes.failed == 0 && report.missed() == 0;
         shots.extend((scenes.records.into_iter()).map(|(key, record)| (key, record.json())));
         recorded.insert(
             family.name.clone(),
             FamilyRound {
                 files: hashes,
                 entries: keys.iter().cloned().collect(),
+                checks: Some(checks::Recorded::of(&report)),
             },
         );
         views.push(FamilyView {
@@ -365,6 +393,7 @@ pub(crate) fn review_with(
             since,
             changes,
             scenes: scenes.views,
+            checks: report,
         });
     }
 
@@ -1042,6 +1071,8 @@ struct Draw<'a> {
     round: u32,
     images: BTreeMap<PathBuf, Rc<Rgba>>,
     pictures: BTreeMap<String, Option<Picture>>,
+    /// Each sprite drawn, cut from its file, for the checks.
+    cuts: BTreeMap<String, Rc<Rgba>>,
 }
 
 impl Draw<'_> {
@@ -1102,6 +1133,7 @@ impl Draw<'_> {
                 self.rel(&sprite.path)
             )
         })?;
+        self.cuts.insert(id.to_owned(), Rc::new(cut.clone()));
         let zoom = zoom(cut.size);
         let name = file_name(id);
         let one = self.write_image(&format!("images/{name}.png"), &cut)?;
@@ -1187,8 +1219,8 @@ impl Draw<'_> {
         })
     }
 
-    /// The entry `key` as the page shows it.
-    fn item(&mut self, raw: &Value, key: &str) -> anyhow::Result<Item> {
+    /// The entry `key` as the page shows it, and as the checks read it.
+    fn item(&mut self, raw: &Value, key: &str) -> anyhow::Result<(Item, Subject)> {
         let file = value_at(raw, &key_path(key)).and_then(|entry| entry_file(self.game, entry));
         let mut item = Item {
             key: key.to_owned(),
@@ -1199,6 +1231,13 @@ impl Draw<'_> {
         };
         let (section, id) = key.split_once('.').unwrap_or((key, ""));
         let manifest = self.manifest;
+        let mut subject = Subject {
+            key: key.to_owned(),
+            expect: (manifest.contracts.iter())
+                .find(|contract| contract.section.name() == section && contract.id == id)
+                .map(|contract| contract.expect.clone()),
+            ..Subject::default()
+        };
         match section {
             "sprites" => item.pictures.extend(self.picture(id)?),
             "sheets" | "aseprite" => {
@@ -1244,18 +1283,36 @@ impl Draw<'_> {
             }
             "sounds" => {
                 if let Some(resolved) = manifest.sounds.get(id) {
-                    item.sound = Some(self.sound(id, &resolved.path)?);
+                    let (sound, mut read) = self.sound(id, &resolved.path)?;
+                    read.looping = resolved.looping;
+                    item.sound = Some(sound);
+                    subject.sound = Some(read);
                 }
             }
             _ => {}
         }
-        Ok(item)
+        for picture in &item.pictures {
+            if let Some(cut) = self.cuts.get(&picture.id) {
+                subject.frames.push((picture.id.clone(), Rc::clone(cut)));
+            }
+        }
+        for clip in &item.clips {
+            subject.clips.push(ClipSubject {
+                id: clip.id.clone(),
+                looping: clip.looping,
+                frames: (clip.frames.iter())
+                    .map(|(sprite, ms, _)| (sprite.clone(), *ms, self.cuts.get(sprite).cloned()))
+                    .collect(),
+            });
+        }
+        Ok((item, subject))
     }
 
     /// The sound `id` at `path`, decoded by core: its length, peak and
-    /// RMS, its waveform and its entry's `expect.length`. Its player's
-    /// source is the round's copy, set when the copy is made.
-    fn sound(&self, id: &str, path: &Path) -> anyhow::Result<Sound> {
+    /// RMS, its waveform and its entry's `expect.length`, and its samples
+    /// for the checks. Its player's source is the round's copy, set when
+    /// the copy is made.
+    fn sound(&self, id: &str, path: &Path) -> anyhow::Result<(Sound, SoundSubject)> {
         let data = SoundData::decode(path).with_context(|| format!("'{}'", self.rel(path)))?;
         let channels = usize::from(data.channels.max(1));
         let frames = data.samples.len() / channels;
@@ -1286,14 +1343,25 @@ impl Draw<'_> {
         let expect = (self.manifest.contracts.iter())
             .find(|contract| contract.section == ContractSection::Sounds && contract.id == id)
             .and_then(|contract| contract.expect.length);
-        Ok(Sound {
-            src: String::new(),
+        let read = SoundSubject {
+            looping: false,
             seconds,
             peak: dbfs(peak),
             rms: dbfs(rms),
-            expect,
-            columns,
-        })
+            channels,
+            samples: Rc::new(data.samples),
+        };
+        Ok((
+            Sound {
+                src: String::new(),
+                seconds,
+                peak: dbfs(peak),
+                rms: dbfs(rms),
+                expect,
+                columns,
+            },
+            read,
+        ))
     }
 
     /// Each file that changed from `before` (each file's copy, its path on
@@ -1419,17 +1487,19 @@ fn note_json(note: &Note) -> Value {
 }
 
 /// `review.json`'s text: each round with each family's files and their
-/// SHA-256 and its entries, the scenes and the notes taken on it.
+/// SHA-256, its entries and what its checks found, the scenes and the
+/// notes taken on it.
 fn record_text(rounds: &[Round]) -> String {
     let rounds: Vec<Value> = rounds
         .iter()
         .map(|round| {
             let families: Map<String, Value> = (round.families.iter())
                 .map(|(name, shown)| {
-                    (
-                        name.clone(),
-                        json!({ "files": shown.files, "entries": shown.entries }),
-                    )
+                    let mut family = json!({ "files": shown.files, "entries": shown.entries });
+                    if let Some(checks) = &shown.checks {
+                        family["checks"] = checks.json();
+                    }
+                    (name.clone(), family)
                 })
                 .collect();
             json!({
@@ -1494,11 +1564,19 @@ fn read_record(folder: &Path) -> anyhow::Result<Vec<Round>> {
                         .ok_or_else(|| anyhow!("{what}: {at}.entries must be strings"))
                 })
                 .collect::<anyhow::Result<_>>()?;
+                let checks = match shown.get("checks") {
+                    None => None,
+                    Some(checks) => Some(
+                        checks::Recorded::from_json(checks, &format!("{at}.checks"))
+                            .map_err(|e| anyhow!("{what}: {e}"))?,
+                    ),
+                };
                 families.insert(
                     name.clone(),
                     FamilyRound {
                         files: strings(shown.get("files"), &format!("{at}.files"))?,
                         entries,
+                        checks,
                     },
                 );
             }

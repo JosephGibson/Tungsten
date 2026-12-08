@@ -91,7 +91,8 @@ fn game() -> Fixture {
         json!({
             "builder": ["python3", "-B", "tools/art.py", "--out", "{out}"],
             "palette": ["#2b2118", "#9c7a4bcc"],
-            "notes": "Oak planks with iron corners."
+            "notes": "Oak planks with iron corners.",
+            "checks": { "palette": { "skip": ["aseprite.walker"] } }
         })
         .to_string(),
     );
@@ -111,6 +112,14 @@ fn game() -> Fixture {
         .to_string(),
     );
     f
+}
+
+/// The review's lines but its checks': `<family>: checks: …` and each miss.
+fn family_lines(written: &Written) -> Vec<&str> {
+    (written.lines.iter())
+        .filter(|line| !line.contains(": checks: ") && !line.starts_with("  "))
+        .map(String::as_str)
+        .collect()
 }
 
 fn args() -> ReviewArgs {
@@ -154,13 +163,19 @@ fn a_review_shows_each_item_and_what_changed_round_by_round() {
     let written = review(&f.game, &args()).unwrap();
     let folder = folder(&f);
     assert_eq!(written.folder, folder);
+    // The palette holds neither red nor blue: two misses, the walker
+    // skipped, so the review fails once its page is written.
     assert_eq!(
         written.lines,
         [
             "art: 5 items, 5 files; nothing to compare with".to_owned(),
+            "art: checks: 2 passed, 2 missed".to_owned(),
+            "  palette sprites.crate: 16 pixels off the palette, the first #c81e1eff at (0, 0) of crate".to_owned(),
+            "  palette sheets.walk: 32 pixels off the palette, the first #c81e1eff at (0, 0) of walk_0".to_owned(),
             format!("round 1: '{}'", folder.join(PAGE).display())
         ]
     );
+    assert!(!written.passed);
     let round = folder.join("round-1");
     // The round's copies, as they are.
     for rel in [
@@ -174,11 +189,19 @@ fn a_review_shows_each_item_and_what_changed_round_by_round() {
             "{rel}"
         );
     }
-    // The record: the round, its files and their hashes, its entries.
+    // The record: the round, its files and their hashes, its entries,
+    // what its checks found.
     let kept = record(&f);
     let rounds = kept["rounds"].as_array().unwrap();
     assert_eq!(rounds.len(), 1);
     assert_eq!(rounds[0]["round"], 1);
+    assert_eq!(
+        rounds[0]["families"]["art"]["checks"],
+        json!({ "passed": 2, "missed": 2, "misses": [
+            "palette sprites.crate: 16 pixels off the palette, the first #c81e1eff at (0, 0) of crate",
+            "palette sheets.walk: 32 pixels off the palette, the first #c81e1eff at (0, 0) of walk_0"
+        ] })
+    );
     let files = rounds[0]["families"]["art"]["files"].as_object().unwrap();
     assert_eq!(files.len(), 5);
     assert_eq!(
@@ -262,9 +285,17 @@ fn a_review_shows_each_item_and_what_changed_round_by_round() {
     assert!(page.contains(
         "<audio controls preload=\"none\" src=\"round-1/files/assets/sounds/beep.wav\">"
     ));
-    // The palette and the brief.
+    // The palette and the brief, then the checks.
     assert!(page.contains("style=\"background: #9c7a4bcc\""));
     assert!(page.contains("Oak planks with iron corners."));
+    assert!(page.contains("<h4>Checks</h4><table class=\"notes\"><tr><th>Check</th><th>Passed</th><th>Missed</th></tr><tr><td><code>expect</code></td><td>1</td><td class=\"pass\">0</td></tr><tr><td><code>palette</code></td><td>0</td><td class=\"miss\">2</td></tr><tr><td><code>loops</code></td><td>1</td><td class=\"pass\">0</td></tr></table>"));
+    assert!(page.contains("<li class=\"miss\"><code>palette sprites.crate: 16 pixels off the palette, the first #c81e1eff at (0, 0) of crate</code></li>"));
+    // A record from before the checks, a family without them, reads.
+    let mut older = record(&f);
+    (older["rounds"][0]["families"]["art"].as_object_mut())
+        .unwrap()
+        .remove("checks");
+    std::fs::write(folder.join(RECORD), older.to_string()).unwrap();
 
     // Round 2, crate.png changed at one pixel, with the notes taken on
     // round 1.
@@ -288,6 +319,9 @@ fn a_review_shows_each_item_and_what_changed_round_by_round() {
         written.lines[0],
         "art: 5 items, 5 files; 1 changed since round 1"
     );
+    let kept = record(&f);
+    assert!(kept["rounds"][0]["families"]["art"].get("checks").is_none());
+    assert_eq!(kept["rounds"][1]["families"]["art"]["checks"]["missed"], 2);
     let changes = folder.join("round-2/changes/assets/sprites");
     assert_eq!(
         decoded(&changes.join("crate.png.before.png")),
@@ -428,7 +462,7 @@ fn a_family_new_to_a_review_has_nothing_to_compare_with() {
     review(&f.game, &shared(&["art"])).unwrap();
     let written = review(&f.game, &shared(&["art", "props"])).unwrap();
     assert_eq!(
-        written.lines[..2],
+        family_lines(&written)[..2],
         [
             "art: 5 items, 5 files; 0 changed since round 1",
             "props: 1 items, 1 files; nothing to compare with"
@@ -518,7 +552,7 @@ fn a_scene_is_shot_again_only_when_what_it_is_shot_from_changes() {
     assert_eq!(shot, ["art.look TUNGSTEN_FIXTURE=crypt", "props.pile"]);
     assert!(written.passed);
     assert_eq!(
-        written.lines[..2],
+        family_lines(&written)[..2],
         [
             "art: 5 items, 5 files; nothing to compare with; scenes: 1 shot, 0 kept",
             "props: 1 items, 1 files; nothing to compare with; scenes: 1 shot, 0 kept"
@@ -715,6 +749,14 @@ fn a_review_refuses_before_it_writes() {
     assert!(
         err.ends_with("[0]: unknown field `anwser`: id, note and answer"),
         "{err}"
+    );
+    // A check's skip that matches none of the family's items.
+    let mut art: Value = serde_json::from_str(&f.text("tools/families/art.json")).unwrap();
+    art["checks"] = json!({ "loops": { "skip": ["sounds.gone*"] } });
+    f.put("tools/families/art.json", art.to_string());
+    assert_eq!(
+        refused(&args()),
+        "tools/families/art.json: checks.loops.skip: `sounds.gone*` matches no item"
     );
     assert!(!f.has("target"), "a refusal wrote");
 }

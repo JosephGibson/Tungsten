@@ -6,7 +6,7 @@ use crate::render::Subject;
 /// §2.2's example, the template-check demo's family.
 const CRATE: &str = r##"{
   "builder": ["python3", "-B", "tools/crate.py", "--out", "{out}"],
-  "inputs": ["tools/crate.py", "tools/sprites.py", "tools/synth.py"],
+  "inputs": ["tools/crate.py", "tools/sprites.py", "tools/toolkit/*.py"],
   "assets": {
     "sprites": { "crate": { "path": "sprites/crate.png", "filter": "nearest", "expect": { "size": [24, 24], "feet": 23 } } },
     "sheets": { "crate_open": { "path": "sprites/crate_open.png", "frame": [24, 24], "expect": { "count": 4 } } },
@@ -14,7 +14,8 @@ const CRATE: &str = r##"{
   },
   "palette": ["#2b2118", "#5a4128", "#9c7a4b", "#c9b48a"],
   "notes": "Oak planks with iron corners; reads as a crate at 1x.",
-  "scenes": [{ "name": "sheet", "render": ["--sheet", "sprite:crate,sprite:crate_open_0,sprite:crate_open_3"] }]
+  "scenes": [{ "name": "sheet", "render": ["--sheet", "sprite:crate,sprite:crate_open_0,sprite:crate_open_3"] }],
+  "checks": { "expect": { "loudness": { "peak": [-6, -1] } }, "loops": { "skip": ["sounds.crate_*"] } }
 }"##;
 
 /// A game folder of its own, holding `files`, removed when dropped.

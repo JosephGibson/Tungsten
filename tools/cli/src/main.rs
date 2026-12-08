@@ -15,6 +15,7 @@ mod args;
 mod asset;
 mod cargo;
 mod check;
+mod checks;
 mod describe;
 mod elf;
 mod family;
