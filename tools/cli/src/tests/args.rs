@@ -1254,6 +1254,7 @@ fn asset_review_reads_its_families_and_options() {
             notes: Some(PathBuf::from("notes.json")),
             no_round: true,
             no_scenes: true,
+            look: None,
             serve: true,
             port: Some(9000),
         }))
@@ -1293,6 +1294,53 @@ fn asset_review_reads_its_families_and_options() {
         usage_for(&args).starts_with("  asset review <family>...\n"),
         "{}",
         usage_for(&args)
+    );
+}
+
+#[test]
+fn asset_reviews_look_takes_no_option_but_o_and_serve() {
+    assert_eq!(
+        parse_str(&[
+            "asset",
+            "review",
+            "props",
+            "--look",
+            "look.json",
+            "-o",
+            "reviews",
+            "--serve",
+            "--port",
+            "9000",
+        ]),
+        Ok(Command::AssetReview(ReviewArgs {
+            families: vec!["props".to_owned()],
+            out: Some(PathBuf::from("reviews")),
+            look: Some(PathBuf::from("look.json")),
+            serve: true,
+            port: Some(9000),
+            ..ReviewArgs::default()
+        }))
+    );
+    for other in ["--notes", "--no-round", "--no-scenes"] {
+        let mut all = vec!["asset", "review", "props", "--look", "look.json", other];
+        if other == "--notes" {
+            all.push("notes.json");
+        }
+        assert_eq!(
+            parse_str(&all),
+            Err(UsageError(format!(
+                "`--look` records a look and draws nothing: `{other}` cannot go with it, only -o, --serve and --port"
+            ))),
+            "{other}"
+        );
+    }
+    assert_eq!(
+        parse_str(&["asset", "review", "props", "--look"]),
+        Err(UsageError("`--look` needs a <file>".to_owned()))
+    );
+    assert!(
+        USAGE
+            .contains("  --look <file>     Record <file>, a JSON answer to a round's look.md (a\n")
     );
 }
 

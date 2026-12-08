@@ -224,6 +224,10 @@ Options of asset review:
                     on, and show them in its table
   --no-round        Rewrite the newest round instead of adding one
   --no-scenes       Leave out the families' scenes
+  --look <file>     Record <file>, a JSON answer to a round's look.md (a
+                    brief for a look with no other context), on that round
+                    while its files give look.md's stamp; draw nothing.
+                    Only -o, --serve and its --port go with it
   --serve           Serve the review on 127.0.0.1 once it is written, at
                     port 8765 or the next free of the ten after it, until
                     Ctrl-C
@@ -691,6 +695,7 @@ const OPTIONS: &[(&str, &[OptionSpec])] = &[
             ("--notes", Some("<file>")),
             ("--no-round", None),
             ("--no-scenes", None),
+            ("--look", Some("<file>")),
             ("--serve", None),
             ("--port", Some("<n>")),
         ],
@@ -1156,8 +1161,9 @@ fn asset_build(rest: Vec<OsString>) -> Result<Command, UsageError> {
     }))
 }
 
-/// `asset review`'s families and options: at least one family, and
-/// `--port` only with `--serve`.
+/// `asset review`'s families and options: at least one family, `--port`
+/// only with `--serve`, and `--look` with no option but `-o`, `--serve`
+/// and its `--port`.
 fn asset_review(rest: Vec<OsString>) -> Result<Command, UsageError> {
     let (families, options) = split("asset review", rest)?;
     let names = valid_families(families)?;
@@ -1191,12 +1197,23 @@ fn asset_review(rest: Vec<OsString>) -> Result<Command, UsageError> {
             "`--port` is the first port --serve tries: give it with --serve".to_owned(),
         ));
     }
+    let look = value("--look").map(PathBuf::from);
+    if look.is_some()
+        && let Some(other) = ["--notes", "--no-round", "--no-scenes"]
+            .into_iter()
+            .find(|option| flag(option))
+    {
+        return Err(UsageError(format!(
+            "`--look` records a look and draws nothing: `{other}` cannot go with it, only -o, --serve and --port"
+        )));
+    }
     Ok(Command::AssetReview(ReviewArgs {
         families: names,
         out: value("-o").map(PathBuf::from),
         notes: value("--notes").map(PathBuf::from),
         no_round: flag("--no-round"),
         no_scenes: flag("--no-scenes"),
+        look,
         serve: flag("--serve"),
         port,
     }))

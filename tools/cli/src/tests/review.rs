@@ -838,3 +838,219 @@ fn the_serial_lock_drops_before_a_review_serves() {
         review.join().unwrap()
     );
 }
+
+/// Each `images/`, `files/` or `scenes/` path `look.md` names, as it names
+/// them between backticks.
+fn brief_paths(brief: &str) -> Vec<&str> {
+    (brief.split('`').skip(1).step_by(2))
+        .filter(|part| {
+            ["images/", "files/", "scenes/"]
+                .iter()
+                .any(|top| part.starts_with(top))
+        })
+        .collect()
+}
+
+#[test]
+fn a_round_writes_its_look_brief_and_the_rubric() {
+    let f = game();
+    f.put("tools/direction.md", "# House style\n");
+    review(&f.game, &args()).unwrap();
+    let round = folder(&f).join("round-1");
+    let brief = std::fs::read_to_string(round.join(look::BRIEF)).unwrap();
+    let stamp = look::stamp(&round).unwrap();
+    assert!(
+        brief.starts_with(&format!("# Look: round 1\n\nStamp: `{stamp}`\n")),
+        "{brief}"
+    );
+    for line in [
+        "\n## Family `art`\n".to_owned(),
+        "\n- Brief: Oak planks with iron corners.\n".to_owned(),
+        format!(
+            "\n- Direction: `{}`\n",
+            f.game.join("tools/direction.md").display()
+        ),
+        "\n- Palette: `#2b2118`, `#9c7a4bcc`\n".to_owned(),
+        "\n- Checks: `art: checks: 4 passed, 2 missed`\n".to_owned(),
+        "\n### `sprites.crate` (`files/assets/sprites/crate.png`)\n".to_owned(),
+        "\n- Check miss: `palette sprites.crate: 16 pixels off the palette, the first #c81e1eff at (0, 0) of crate`\n".to_owned(),
+        "\n- `crate`: 1x `images/crate.png`, 8x marked `images/crate@8x.png`\n".to_owned(),
+        "\n### `sounds.beep` (`files/assets/sounds/beep.wav`)\n\n- `expect`: `{\"length\":[0.1,0.2]}`\n- Checks: no miss\n".to_owned(),
+        format!("{{ \"round\": 1, \"stamp\": \"{stamp}\", \"items\": ["),
+        "`tungsten asset review art --look <file>`".to_owned(),
+    ] {
+        assert!(brief.contains(&line), "{line}\n{brief}");
+    }
+    // Each image and file it names is the round's.
+    let named = brief_paths(&brief);
+    assert!(named.len() > 10, "{named:?}");
+    for rel in named {
+        assert!(round.join(rel).is_file(), "{rel}");
+    }
+    assert_eq!(
+        std::fs::read_to_string(round.join(look::RUBRIC_FILE)).unwrap(),
+        std::fs::read_to_string(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../docs/art-rubric.md"
+        ))
+        .unwrap()
+    );
+}
+
+#[test]
+fn a_look_records_on_its_round_while_the_rounds_files_give_its_stamp() {
+    let f = game();
+    review(&f.game, &args()).unwrap();
+    let folder = folder(&f);
+    let one = folder.join("round-1");
+    let brief = std::fs::read_to_string(one.join(look::BRIEF)).unwrap();
+    assert!(
+        brief.contains("\n- Direction: none; the game has no `tools/direction.md`\n"),
+        "{brief}"
+    );
+    let stamp_one = look::stamp(&one).unwrap();
+    let answer = |name: &str, round: u32, stamp: &str, items: Value| -> PathBuf {
+        let path = f.root.join(format!("{name}.json"));
+        std::fs::write(
+            &path,
+            json!({ "round": round, "stamp": stamp, "items": items }).to_string(),
+        )
+        .unwrap();
+        path
+    };
+    let looked = |path: &Path| ReviewArgs {
+        look: Some(path.to_owned()),
+        ..args()
+    };
+    let refused = |path: &Path| format!("{:#}", review(&f.game, &looked(path)).unwrap_err());
+    let items = json!([
+        { "id": "sprites.crate", "reads": "a red square", "miss": "no planks or iron corners: the brief's crate reads as a red tile" },
+        { "id": "sounds.beep", "reads": "a short beep" }
+    ]);
+
+    // Refused: a round not recorded, an item not the round's, one twice.
+    let path = answer("nine", 9, &stamp_one, items.clone());
+    assert_eq!(
+        refused(&path),
+        format!(
+            "--look '{}': round 9 is not in '{}', whose rounds are 1",
+            path.display(),
+            folder.join(RECORD).display()
+        )
+    );
+    let path = answer(
+        "unknown",
+        1,
+        &stamp_one,
+        json!([{ "id": "sprites.nope", "reads": "x" }]),
+    );
+    assert_eq!(
+        refused(&path),
+        format!(
+            "--look '{}': `sprites.nope` is no item of round 1",
+            path.display()
+        )
+    );
+    let path = answer(
+        "twice",
+        1,
+        &stamp_one,
+        json!([{ "id": "sounds.beep", "reads": "x" }, { "id": "sounds.beep", "reads": "y" }]),
+    );
+    assert_eq!(
+        refused(&path),
+        format!(
+            "--look '{}': `sounds.beep` is answered twice",
+            path.display()
+        )
+    );
+
+    // Recorded: the round's files as they were, the look in the record
+    // and on the page after the round's section.
+    let snapshot = |dir: &Path| -> Vec<(String, Vec<u8>)> {
+        (files_under(dir).unwrap().into_iter())
+            .map(|rel| {
+                let bytes = std::fs::read(dir.join(&rel)).unwrap();
+                (rel, bytes)
+            })
+            .collect()
+    };
+    let before = snapshot(&one);
+    let path = answer("one", 1, &stamp_one, items.clone());
+    let written = review(&f.game, &looked(&path)).unwrap();
+    assert_eq!(
+        written.lines,
+        [
+            "art: look: 2 read, 1 missed".to_owned(),
+            format!("round 1: '{}'", folder.join(PAGE).display())
+        ]
+    );
+    assert!(written.passed);
+    assert_eq!(snapshot(&one), before);
+    assert_eq!(
+        record(&f)["rounds"][0]["look"],
+        json!({ "stamp": stamp_one, "items": items })
+    );
+    let page = std::fs::read_to_string(folder.join(PAGE)).unwrap();
+    let section = page
+        .find("<section class=\"round\" id=\"round-1\">")
+        .unwrap();
+    let table = page.find("<h3>Look</h3>").unwrap();
+    assert!(section < table);
+    assert!(page[table..].contains("<td class=\"miss\">no planks or iron corners: the brief&#39;s crate reads as a red tile</td>"));
+
+    // A newer round leaves it on round 1.
+    review(&f.game, &args()).unwrap();
+    let kept = record(&f);
+    assert_eq!(kept["rounds"][0]["look"]["stamp"], json!(stamp_one));
+    assert!(kept["rounds"][1].get("look").is_none());
+    let page = std::fs::read_to_string(folder.join(PAGE)).unwrap();
+    let two_at = page.find("id=\"round-2\"").unwrap();
+    let one_at = page.find("id=\"round-1\"").unwrap();
+    let table = page.find("<h3>Look</h3>").unwrap();
+    assert!(two_at < one_at && one_at < table);
+
+    // A later answer on round 1 takes its look's place.
+    let path = answer(
+        "again",
+        1,
+        &stamp_one,
+        json!([{ "id": "sprites.crate", "reads": "a crate" }]),
+    );
+    review(&f.game, &looked(&path)).unwrap();
+    assert_eq!(
+        record(&f)["rounds"][0]["look"],
+        json!({ "stamp": stamp_one, "items": [{ "id": "sprites.crate", "reads": "a crate" }] })
+    );
+
+    // Round 2's look holds through a redraw over the same files; a redraw
+    // over a changed one drops it, and the answer is stale.
+    let two = folder.join("round-2");
+    let stamp_two = look::stamp(&two).unwrap();
+    let path = answer(
+        "two",
+        2,
+        &stamp_two,
+        json!([{ "id": "sprites.crate", "reads": "a red square" }]),
+    );
+    review(&f.game, &looked(&path)).unwrap();
+    let redraw = ReviewArgs {
+        no_round: true,
+        ..args()
+    };
+    review(&f.game, &redraw).unwrap();
+    assert_eq!(look::stamp(&two).unwrap(), stamp_two);
+    assert_eq!(record(&f)["rounds"][1]["look"]["stamp"], json!(stamp_two));
+    f.put("assets/sprites/crate.png", image([4, 4], BLUE, None));
+    review(&f.game, &redraw).unwrap();
+    assert!(record(&f)["rounds"][1].get("look").is_none());
+    assert_eq!(
+        refused(&path),
+        format!(
+            "--look '{}': round 2's files no longer give the stamp the look judged: the round was redrawn, or a file in '{}' changed, since; look at it again",
+            path.display(),
+            two.display()
+        )
+    );
+    assert_eq!(record(&f)["rounds"][0]["look"]["stamp"], json!(stamp_one));
+}

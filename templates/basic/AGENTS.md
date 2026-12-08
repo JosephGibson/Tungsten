@@ -1,13 +1,13 @@
 # AGENTS.md
 
-Rules for this game's repository; `CLAUDE.md` imports this file.
+This repository's rules, which `CLAUDE.md` imports.
 
 ## Layout
 
 - `tungsten.json`, `input.json` and `assets/` sit in the game's folder, its working directory: run `cargo run` and `cargo test` from there.
 - `src/main.rs` builds the app, turns `engine_exit` off and calls `game::register`, which adds the kit, the shell and the game.
 - `src/shell/` holds the screens every game keeps: title, pause, game over, saves, settings, keybindings and the boot splash, with their theme, built from `assets/ui/screens/` and `ui::widgets` on `tungsten::screens`, with its `Confirm` and `toast`. Change it only to fix it, so a later template's shell can replace it whole.
-- The shell calls the game through six names, the seam, and nothing else: `game::GAMEPLAY` (the gameplay state's ID), `game::gameplay(RunStart)` (the state a run starts with), `game::difficulty_note` (the picker's note) in `src/game.rs`, and `save::SaveGame`, `save::capture` and `save::summary` in `src/save.rs`. The game calls the shell back through `shell::game_over`, `shell::run`, `shell::run_meta` and `shell::request_autosave`; the sample also uses `shell::{play, top, stack, enter}`, `options::GameOptions` and the screens' IDs, which a later shell may change, and builds its HUD from `ui::widgets`.
+- The shell calls the game through only six names, the seam: `game::GAMEPLAY` (the gameplay state's ID), `game::gameplay(RunStart)` (the state a run starts with), `game::difficulty_note` (the picker's note) in `src/game.rs`, and `save::SaveGame`, `save::capture` and `save::summary` in `src/save.rs`. The game calls the shell back through `shell::game_over`, `shell::run`, `shell::run_meta` and `shell::request_autosave`; the sample also uses `shell::{play, top, stack, enter}`, `options::GameOptions` and the screens' IDs, which a later shell may change, and builds its HUD from `ui::widgets`.
 - `src/sample/` is the demo: a new game deletes it, with `tests/game/sample.rs`, writes its own gameplay and points the seam at it. The shell's tests that read the sample follow the new gameplay.
 - Each feature lives in `src/features/<name>/`: `mod.rs` holds its `Plugin` (none with nothing to register: then its spawn functions, which the state that runs it calls), its `GameState` and constants, `components.rs` its components and resources, `systems.rs` its systems. `game.rs` only adds the feature plugins. A component two features share goes in `src/shared.rs`. A feature plugin registers its own prefab components, data kinds and systems, as a kit item does.
 - In the template `src/shell/` stays within 2,900 lines of code, `src/` within 3,400 (`tokei`, `D-199`). `tungsten asset build` makes its sounds and sprites from `tools/families/`, `tools/icon.py` the icon `build.rs` links.
@@ -54,5 +54,5 @@ Rules for this game's repository; `CLAUDE.md` imports this file.
 
 ## The engine's files
 
-- Cargo keeps the engine's repository on disk: `cargo metadata --format-version 1`, filtered, names the `tungsten` package's `manifest_path`, `<root>/crates/tungsten/Cargo.toml`, and the root follows `Cargo.lock`'s pin. Read the engine's files there, not on GitHub.
-- In it: the guide, `docs/getting-started.md`, and `docs/levels.md`, a section at a time (`rg -n '^#'`), as a whole read may arrive cut; `docs/assets.md`, every asset format; `api/tungsten-kit-components.txt`, every kit field at this version, by search (`rg -n '^component <name>'`); the cookbook, `crates/tungsten/tests/fixtures/kit/`. The engine's own components, `rigid_body` (with `layers` and `mask`), `particle_emitter`, `tilemap` and the rest, are in the rustdoc of `tungsten::core::component_registry`: `cargo doc -p tungsten -p tungsten-core -p tungsten-kit --no-deps --open`.
+- Cargo keeps the engine's repository on disk: `cargo metadata --format-version 1`, filtered, names the `tungsten` package's `manifest_path`, `<root>/crates/tungsten/Cargo.toml`; the root follows `Cargo.lock`'s pin. Read the engine's files there, not on GitHub.
+- In it: the guide, `docs/getting-started.md`, and `docs/levels.md`, by section (`rg -n '^#'`), as a whole read may be cut; `docs/assets.md`, every asset format; `docs/art-rubric.md`, art review rules; `api/tungsten-kit-components.txt`, every kit field at this version, by search (`rg -n '^component <name>'`); the cookbook, `crates/tungsten/tests/fixtures/kit/`. The engine's own components, `rigid_body` (with `layers` and `mask`), `particle_emitter`, `tilemap` and the rest, are in the rustdoc of `tungsten::core::component_registry`: `cargo doc -p tungsten -p tungsten-core -p tungsten-kit --no-deps --open`.

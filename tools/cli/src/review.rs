@@ -27,6 +27,12 @@
 //! `tools/families/<family>/`, or the files and items of its family and the
 //! families it uses changed since its last shot, or that shot is gone; else
 //! the round links that shot in.
+//!
+//! Each round's folder also holds `look.md` and `rubric.md`
+//! ([`crate::look`]), a brief for a look at the round with no other
+//! context. `--look` records its answer on the round it names, drawing
+//! nothing, while the round's files still give the stamp `look.md` names;
+//! the page shows it after the round's section, before the notes.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -46,11 +52,12 @@ use crate::family::{self, Family, Scene};
 use crate::generate::{self, Game, Inventory, Owned, key_path, value_at};
 use crate::level::game_relative;
 use crate::lock::LOCKED;
+use crate::look::{self, Look};
 use crate::png::{self, Rgba};
 use crate::render::{self, RenderArgs};
 use crate::review_page::{
     self, ANCHOR, BOX, CHANGED, Change, Clip, FamilyView, Img, Item, MapView, Note, POINT, Picture,
-    SceneView, Shown, Sound,
+    RoundView, SceneView, Shown, Sound,
 };
 use crate::sha256::hex_digest;
 
@@ -87,6 +94,9 @@ pub(crate) struct ReviewArgs {
     pub(crate) no_round: bool,
     /// `--no-scenes`: shoot no scene, and show none.
     pub(crate) no_scenes: bool,
+    /// `--look`: record this answer to a round's `look.md` on that round,
+    /// drawing nothing.
+    pub(crate) look: Option<PathBuf>,
     /// `--serve`: serve the review's folder once it is written.
     pub(crate) serve: bool,
     /// `--port`: the first port `--serve` tries.
@@ -124,6 +134,8 @@ struct Round {
     scenes: Map<String, Value>,
     /// The notes taken on the round.
     notes: Vec<Note>,
+    /// The look recorded on the round, while its files give its stamp.
+    look: Option<Look>,
 }
 
 /// Runs `asset review` on the game in `dir`: writes the review, prints its
@@ -160,8 +172,10 @@ pub(crate) type Shooter<'a> =
 /// Before anything is written: an unknown family, one the inventory has
 /// not seen built, a check's skip that matches none of its items, notes
 /// that do not read or with no earlier round to take them on, a manifest
-/// core refuses, a `review.json` that is not one. Then a file that does
-/// not decode or a write that fails.
+/// core refuses, a `review.json` that is not one; with `--look`, an
+/// answer that does not read, names a round not recorded or one whose
+/// files no longer give its stamp, or answers an item not the round's or
+/// one twice. Then a file that does not decode or a write that fails.
 pub(crate) fn review(dir: &Path, args: &ReviewArgs) -> anyhow::Result<Written> {
     review_with(dir, args, &mut |name, dir, render_args, env| {
         println!("shooting {name}");
@@ -194,6 +208,17 @@ pub(crate) fn review_with(
     if families.is_empty() {
         bail!("name a family to review");
     }
+    let folder = args.out.as_ref().map_or_else(
+        || {
+            let mut names: Vec<&str> = families.iter().map(|family| family.name.as_str()).collect();
+            names.sort_unstable();
+            dir.join(FOLDER).join(names.join("+"))
+        },
+        |out| dir.join(out),
+    );
+    if let Some(answer) = &args.look {
+        return record_look(&dir.join(answer), &folder, &families);
+    }
     let inventory = generate::read_inventory(dir)?;
     for family in &families {
         if !inventory.contains_key(&family.name) {
@@ -225,14 +250,6 @@ pub(crate) fn review_with(
         checks::unmatched(&family.checks, &family.palette, &keys, &scenes)
             .map_err(|e| anyhow!("{}: {e}", family.file))?;
     }
-    let folder = args.out.as_ref().map_or_else(
-        || {
-            let mut names: Vec<&str> = families.iter().map(|family| family.name.as_str()).collect();
-            names.sort_unstable();
-            dir.join(FOLDER).join(names.join("+"))
-        },
-        |out| dir.join(out),
-    );
     let mut rounds = read_record(&folder)?;
     let newest = rounds.iter().map(|round| round.number).max().unwrap_or(0);
     let round = if args.no_round {
@@ -442,6 +459,28 @@ pub(crate) fn review_with(
 
     let section = review_page::section(round, &views);
     write(&work.join(SECTION), section.as_bytes())?;
+    let direction = game.dir.join(look::DIRECTION);
+    let briefs: Vec<look::Brief> = (views.iter())
+        .map(|view| look::Brief {
+            view,
+            direction: direction.is_file().then(|| direction.clone()),
+            expects: (view.items.iter())
+                .filter_map(|item| {
+                    let expect = value_at(&raw, &key_path(&item.key))?.get("expect")?;
+                    Some((item.key.clone(), expect.to_string()))
+                })
+                .collect(),
+        })
+        .collect();
+    let mut command = format!("tungsten asset review {}", args.families.join(" "));
+    if let Some(out) = &args.out {
+        let _ = write!(
+            command,
+            " -o {}",
+            look::shell_word(&out.display().to_string())
+        );
+    }
+    let stamp = look::write(&work, round, &command, &briefs)?;
     if done.exists() {
         std::fs::rename(&done, &old)
             .with_context(|| format!("cannot move '{}'", done.display()))?;
@@ -451,15 +490,17 @@ pub(crate) fn review_with(
         std::fs::remove_dir_all(&old)
             .with_context(|| format!("cannot clear '{}'", old.display()))?;
     }
-    // A round rewritten keeps the notes taken on it.
+    // A round rewritten keeps the notes taken on it, and its look while
+    // its files give the look's stamp.
+    let redrawn = rounds.iter().find(|earlier| earlier.number == round);
     let this = Round {
         number: round,
         families: recorded,
         scenes: shots,
-        notes: (rounds.iter())
-            .find(|earlier| earlier.number == round)
+        notes: redrawn
             .map(|earlier| earlier.notes.clone())
             .unwrap_or_default(),
+        look: (redrawn.and_then(|earlier| earlier.look.clone())).filter(|look| look.stamp == stamp),
     };
     rounds.retain(|earlier| earlier.number != round);
     rounds.push(this);
@@ -477,24 +518,112 @@ pub(crate) fn review_with(
         }
     }
     write(&folder.join(RECORD), record_text(&rounds).as_bytes())?;
-    let mut sections = Vec::new();
-    for shown in &rounds {
-        let section =
-            std::fs::read_to_string(folder.join(format!("round-{}", shown.number)).join(SECTION))
-                .unwrap_or_else(|_| {
-                    format!("<h2>Round {}</h2><p>Its section is gone.</p>", shown.number)
-                });
-        sections.push((shown.number, section, shown.notes.clone()));
-    }
-    let names: Vec<&str> = families.iter().map(|family| family.name.as_str()).collect();
-    let page = review_page::page(&format!("Review: {}", names.join(" + ")), &sections);
-    let page_path = folder.join(PAGE);
-    write(&page_path, page.as_bytes())?;
+    let page_path = write_page(&folder, &families, &rounds)?;
     lines.push(format!("round {round}: '{}'", page_path.display()));
     Ok(Written {
         folder,
         lines,
         passed,
+    })
+}
+
+/// Writes the page in `folder`: each round's section as it was drawn,
+/// with the look recorded on it and the notes taken on it.
+fn write_page(folder: &Path, families: &[&Family], rounds: &[Round]) -> anyhow::Result<PathBuf> {
+    let shown: Vec<RoundView> = (rounds.iter())
+        .map(|shown| RoundView {
+            number: shown.number,
+            section: std::fs::read_to_string(
+                folder.join(format!("round-{}", shown.number)).join(SECTION),
+            )
+            .unwrap_or_else(|_| {
+                format!("<h2>Round {}</h2><p>Its section is gone.</p>", shown.number)
+            }),
+            look: shown.look.clone(),
+            notes: shown.notes.clone(),
+        })
+        .collect();
+    let names: Vec<&str> = families.iter().map(|family| family.name.as_str()).collect();
+    let page = review_page::page(&format!("Review: {}", names.join(" + ")), &shown);
+    let path = folder.join(PAGE);
+    write(&path, page.as_bytes())?;
+    Ok(path)
+}
+
+/// Records the answer in `path` on the round of `folder`'s review it names
+/// and rewrites the page, drawing nothing: the round must be recorded, its
+/// files must still give the answer's stamp, and each item answered must
+/// be one of its families'.
+fn record_look(path: &Path, folder: &Path, families: &[&Family]) -> anyhow::Result<Written> {
+    let answer = look::read_answer(path)?;
+    let what = format!("--look '{}'", path.display());
+    let mut rounds = read_record(folder)?;
+    let numbers: Vec<String> = rounds
+        .iter()
+        .map(|round| round.number.to_string())
+        .collect();
+    let Some(round) = rounds.iter_mut().find(|round| round.number == answer.round) else {
+        bail!(
+            "{what}: round {} is not in '{}', whose rounds are {}",
+            answer.round,
+            folder.join(RECORD).display(),
+            if numbers.is_empty() {
+                "none".to_owned()
+            } else {
+                numbers.join(", ")
+            }
+        );
+    };
+    for family in families {
+        if !round.families.contains_key(&family.name) {
+            bail!(
+                "{what}: round {} shows no family `{}`",
+                round.number,
+                family.name
+            );
+        }
+    }
+    let dir = folder.join(format!("round-{}", round.number));
+    if !dir.is_dir() {
+        bail!(
+            "{what}: round {}'s folder '{}' is gone",
+            round.number,
+            dir.display()
+        );
+    }
+    if look::stamp(&dir)? != answer.look.stamp {
+        bail!(
+            "{what}: round {}'s files no longer give the stamp the look judged: the round was redrawn, or a file in '{}' changed, since; look at it again",
+            round.number,
+            dir.display()
+        );
+    }
+    let items: BTreeSet<&String> = (round.families.values())
+        .flat_map(|shown| shown.entries.iter())
+        .collect();
+    if let Some(unknown) = (answer.look.items.iter()).find(|item| !items.contains(&item.id)) {
+        bail!(
+            "{what}: `{}` is no item of round {}",
+            unknown.id,
+            round.number
+        );
+    }
+    let mut lines: Vec<String> = families
+        .iter()
+        .map(|family| {
+            let (read, missed) = answer.look.counts(&round.families[&family.name].entries);
+            format!("{}: look: {read} read, {missed} missed", family.name)
+        })
+        .collect();
+    let number = round.number;
+    round.look = Some(answer.look);
+    write(&folder.join(RECORD), record_text(&rounds).as_bytes())?;
+    let page_path = write_page(folder, families, &rounds)?;
+    lines.push(format!("round {number}: '{}'", page_path.display()));
+    Ok(Written {
+        folder: folder.to_owned(),
+        lines,
+        passed: true,
     })
 }
 
@@ -863,7 +992,7 @@ fn unlocked(
 }
 
 /// The files under `root`, `/`-separated from it, sorted.
-fn files_under(root: &Path) -> anyhow::Result<Vec<String>> {
+pub(crate) fn files_under(root: &Path) -> anyhow::Result<Vec<String>> {
     fn walk(dir: &Path, rel: &str, out: &mut Vec<String>) -> anyhow::Result<()> {
         for entry in std::fs::read_dir(dir)? {
             let entry = entry?;
@@ -1546,8 +1675,8 @@ fn note_json(note: &Note) -> Value {
 }
 
 /// `review.json`'s text: each round with each family's files and their
-/// SHA-256, its entries and what its checks found, the scenes and the
-/// notes taken on it.
+/// SHA-256, its entries and what its checks found, the scenes, the notes
+/// taken on it and the look recorded on it.
 fn record_text(rounds: &[Round]) -> String {
     let rounds: Vec<Value> = rounds
         .iter()
@@ -1561,12 +1690,16 @@ fn record_text(rounds: &[Round]) -> String {
                     (name.clone(), family)
                 })
                 .collect();
-            json!({
+            let mut shown = json!({
                 "round": round.number,
                 "families": families,
                 "scenes": round.scenes,
                 "notes": round.notes.iter().map(note_json).collect::<Vec<_>>(),
-            })
+            });
+            if let Some(look) = &round.look {
+                shown["look"] = look.json();
+            }
+            shown
         })
         .collect();
     generate::pretty(&json!({ "rounds": rounds }))
@@ -1650,6 +1783,13 @@ fn read_record(folder: &Path) -> anyhow::Result<Vec<Round>> {
                 notes: match round.get("notes") {
                     None => Vec::new(),
                     Some(notes) => notes_of(notes, &format!("{what}: rounds[{at}].notes"))?,
+                },
+                look: match round.get("look") {
+                    None => None,
+                    Some(look) => Some(Look::from_json(
+                        look,
+                        &format!("{what}: rounds[{at}].look"),
+                    )?),
                 },
             })
         })

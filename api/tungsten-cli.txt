@@ -129,6 +129,10 @@ Options of asset review:
                     on, and show them in its table
   --no-round        Rewrite the newest round instead of adding one
   --no-scenes       Leave out the families' scenes
+  --look <file>     Record <file>, a JSON answer to a round's look.md (a
+                    brief for a look with no other context), on that round
+                    while its files give look.md's stamp; draw nothing.
+                    Only -o, --serve and its --port go with it
   --serve           Serve the review on 127.0.0.1 once it is written, at
                     port 8765 or the next free of the ten after it, until
                     Ctrl-C

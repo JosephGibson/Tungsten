@@ -76,12 +76,15 @@ fn review_page_shows_rounds_newest_first_with_their_notes() {
         text: "Darker.".to_owned(),
         answer: None,
     };
+    let round = |number: u32, notes: Vec<Note>| RoundView {
+        number,
+        section: format!("<h2>Round {number}</h2>"),
+        look: None,
+        notes,
+    };
     let page = page(
         "Review: crate",
-        &[
-            (1, "<h2>Round 1</h2>".to_owned(), vec![note]),
-            (2, "<h2>Round 2</h2>".to_owned(), Vec::new()),
-        ],
+        &[round(1, vec![note]), round(2, Vec::new())],
     );
     assert!(page.starts_with("<!DOCTYPE html>\n"));
     assert!(page.contains("<title>Review: crate</title>"));
@@ -120,4 +123,42 @@ fn review_page_shows_the_checks_images_after_their_misses() {
     let images = out.find("</ul><div><figure>").unwrap();
     assert!(misses < images);
     assert!(out.ends_with("<figcaption>overlay edge, in sRGB</figcaption></figure></div>"));
+}
+
+#[test]
+fn review_page_shows_a_rounds_look_after_its_section_before_its_notes() {
+    let look = crate::look::Look {
+        stamp: "0123456789abcdef".to_owned(),
+        items: vec![
+            crate::look::Reading {
+                id: "sprites.crate".to_owned(),
+                reads: "a <red> square".to_owned(),
+                miss: Some("no planks".to_owned()),
+            },
+            crate::look::Reading {
+                id: "sounds.beep".to_owned(),
+                reads: "a beep".to_owned(),
+                miss: None,
+            },
+        ],
+    };
+    assert_eq!(
+        look_table(&look),
+        "<h3>Look</h3><p class=\"file\">A look with no other context, at the files of stamp 0123456789ab.</p><table class=\"notes\"><tr><th>ID</th><th>Reads as</th><th>Miss</th></tr><tr><td><code>sprites.crate</code></td><td>a &lt;red&gt; square</td><td class=\"miss\">no planks</td></tr><tr><td><code>sounds.beep</code></td><td>a beep</td><td class=\"miss\"></td></tr></table>"
+    );
+    let page = page(
+        "Review: crate",
+        &[RoundView {
+            number: 1,
+            section: "<h2>Round 1</h2>".to_owned(),
+            look: Some(look),
+            notes: vec![Note {
+                id: None,
+                text: "Darker.".to_owned(),
+                answer: None,
+            }],
+        }],
+    );
+    assert!(page.contains("<section class=\"round\" id=\"round-1\"><h2>Round 1</h2><h3>Look</h3>"));
+    assert!(page.find("<h3>Look</h3>").unwrap() < page.find("<h3>Notes</h3>").unwrap());
 }

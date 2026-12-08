@@ -1,6 +1,6 @@
 //! The review page's HTML (redo 8.16): a round's section as the round drew
-//! it, and the page around every round, newest first, each with the notes
-//! taken on it. Every path is relative to the page and it names no URL, so
+//! it, and the page around every round, newest first, each with the look
+//! recorded on it and the notes taken on it. Every path is relative to the page and it names no URL, so
 //! it opens from its file as well as through `asset review --serve`. A
 //! script sizes each image by the display's `devicePixelRatio`, so 1x is
 //! one image pixel a device pixel at any display scale, and plays the
@@ -138,6 +138,16 @@ pub(crate) struct FamilyView {
     pub(crate) checks: crate::checks::Report,
     /// The images its checks show, each under its caption.
     pub(crate) check_images: Vec<(String, Img)>,
+}
+
+/// A round as the page shows it: its section as drawn, the look recorded
+/// on it and the notes taken on it.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct RoundView {
+    pub(crate) number: u32,
+    pub(crate) section: String,
+    pub(crate) look: Option<crate::look::Look>,
+    pub(crate) notes: Vec<Note>,
 }
 
 /// A note the owner took on a round, and its answer.
@@ -605,9 +615,30 @@ pub(crate) fn notes_table(notes: &[Note]) -> String {
     out
 }
 
+/// The look recorded on a round: `| ID | Reads as | Miss |`, under the
+/// stamp of the files it judged.
+pub(crate) fn look_table(look: &crate::look::Look) -> String {
+    let mut out = format!(
+        "<h3>Look</h3><p class=\"file\">A look with no other context, at the files of stamp {}.</p><table class=\"notes\"><tr><th>ID</th><th>Reads as</th><th>Miss</th></tr>",
+        escape(look.stamp.get(..12).unwrap_or(&look.stamp))
+    );
+    for item in &look.items {
+        let _ = write!(
+            out,
+            "<tr><td><code>{}</code></td><td>{}</td><td class=\"miss\">{}</td></tr>",
+            escape(&item.id),
+            escape(&item.reads),
+            escape(item.miss.as_deref().unwrap_or(""))
+        );
+    }
+    out.push_str("</table>");
+    out
+}
+
 /// The page: its title, the marks' legend, then each round's section as
-/// it was drawn, newest first, with the notes taken on it.
-pub(crate) fn page(title: &str, rounds: &[(u32, String, Vec<Note>)]) -> String {
+/// it was drawn, newest first, with the look recorded on it and the notes
+/// taken on it.
+pub(crate) fn page(title: &str, rounds: &[RoundView]) -> String {
     let mut out = format!(
         "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<title>{}</title>\n<style>\n{STYLE}</style>\n</head>\n<body>\n<h1>{}</h1>\n",
         escape(title),
@@ -622,15 +653,19 @@ pub(crate) fn page(title: &str, rounds: &[(u32, String, Vec<Note>)]) -> String {
         colour(BOX),
         colour(CHANGED)
     );
-    let mut rounds: Vec<&(u32, String, Vec<Note>)> = rounds.iter().collect();
-    rounds.sort_by_key(|round| std::cmp::Reverse(round.0));
-    for (round, section, notes) in rounds {
+    let mut rounds: Vec<&RoundView> = rounds.iter().collect();
+    rounds.sort_by_key(|round| std::cmp::Reverse(round.number));
+    for round in rounds {
         let _ = write!(
             out,
-            "<section class=\"round\" id=\"round-{round}\">{section}"
+            "<section class=\"round\" id=\"round-{}\">{}",
+            round.number, round.section
         );
-        if !notes.is_empty() {
-            out.push_str(&notes_table(notes));
+        if let Some(look) = &round.look {
+            out.push_str(&look_table(look));
+        }
+        if !round.notes.is_empty() {
+            out.push_str(&notes_table(&round.notes));
         }
         out.push_str("</section>\n");
     }

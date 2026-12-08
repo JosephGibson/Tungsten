@@ -8,7 +8,8 @@
 //! copies drawn PNG and Aseprite files in, lists them and checks the game
 //! (redo 8.3); a game's family files (redo 8.16) state its generated art,
 //! which `asset build` builds, `asset lock` locks, `asset unlock` unlocks
-//! and `asset review` writes a page to review them on; a game's `asset`
+//! and `asset review` writes a page to review them on, with a brief for a
+//! look at each round with no other context ([`look`]); a game's `asset`
 //! commands run one at a time ([`serial`]).
 
 mod args;
@@ -22,6 +23,7 @@ mod family;
 mod generate;
 mod level;
 mod lock;
+mod look;
 mod new;
 mod notices;
 mod package;
