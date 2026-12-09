@@ -1278,7 +1278,6 @@ fn an_item_line_on_a_stat_spent_at_a_use_that_waits_for_the_hit_is_refused_at_lo
 }
 
 #[test]
-#[ignore = "kit-debug-pass B2"]
 fn a_local_damage_line_reaches_each_part_its_with_covers() {
     let mut world = rig();
     let types: crate::damage::kinds::DamageTypes =

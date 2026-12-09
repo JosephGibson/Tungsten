@@ -1115,7 +1115,7 @@ impl WeaponBlock {
                             stat,
                             modifier,
                             with,
-                        } if stat == Stats::DAMAGE && with.matches_by(|tag| covers(tag, &kind)) => {
+                        } if stat == Stats::DAMAGE && with.matches_by(|tag| covers(&kind, tag)) => {
                             min.fold(*modifier);
                             max.fold(*modifier);
                         }
