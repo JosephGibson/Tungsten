@@ -978,7 +978,9 @@ fn gather_into(world: &World, entity: Entity, state: &SimState, t: u64, item: &m
     // A `toward` whose target moves between events is held where it arrives
     // until the grid reads the target again: its arrival inside its bounds
     // is no event, or each one would read a target a millisecond on and
-    // arrive once more. Its own bound is a stop like any other.
+    // arrive once more. Its own bound is a stop like any other. The room is
+    // taken first: a filter gives `extend` no length to take it by.
+    item.stops.reserve(state.spans.len());
     item.stops.extend(state.spans.iter().filter_map(|held| {
         let follows = table.is_some_and(|table| {
             matches!(
