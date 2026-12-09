@@ -263,7 +263,12 @@ fn lit(in: VertexOutput, texel: vec4<f32>, normal: vec4<f32>, glow: vec4<f32>) -
                     let attenuation = clamp(1.0 - dist_xy / radius, 0.0, 1.0);
                     // A fragment out of the light's reach takes nothing from it.
                     if (attenuation > 0.0) {
-                        let light_xy = select(to_light_xy, to_light_xy * (dist_xy / max(length(to_light_xy), 1e-6)), lighting.ambient.w != 1.0);
+                        // A branch on the uniform ratio, not a `select`, which computes both
+                        // arms: the plain view skips the rescale.
+                        var light_xy = to_light_xy;
+                        if (lighting.ambient.w != 1.0) {
+                            light_xy = to_light_xy * (dist_xy / max(length(to_light_xy), 1e-6));
+                        }
                         let to_light_3d = vec3<f32>(light_xy, radius * 0.5);
                         let l_dir = normalize(to_light_3d);
                         let n_dot_l = max(0.0, dot(n, l_dir));
@@ -307,7 +312,12 @@ fn lit(in: VertexOutput, texel: vec4<f32>, normal: vec4<f32>, glow: vec4<f32>) -
                 let attenuation = clamp(1.0 - dist_xy / radius, 0.0, 1.0);
                 // A fragment out of the light's reach takes nothing from it.
                 if (attenuation > 0.0) {
-                    let light_xy = select(to_light_xy, to_light_xy * (dist_xy / max(length(to_light_xy), 1e-6)), lighting.ambient.w != 1.0);
+                    // A branch on the uniform ratio, not a `select`, which computes both
+                    // arms: the plain view skips the rescale.
+                    var light_xy = to_light_xy;
+                    if (lighting.ambient.w != 1.0) {
+                        light_xy = to_light_xy * (dist_xy / max(length(to_light_xy), 1e-6));
+                    }
                     let to_light_3d = vec3<f32>(light_xy, radius * 0.5);
                     let l_dir = normalize(to_light_3d);
                     let n_dot_l = max(0.0, dot(n, l_dir));
