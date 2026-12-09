@@ -492,6 +492,12 @@ fn advance(world: &mut World, change: &mut Change) -> bool {
             } else {
                 1.0
             };
+            // A cover something else left up, a cutscene's fade, is not
+            // lifted to be laid again.
+            let covered = world
+                .get_resource::<ScreenFade>()
+                .map_or(0.0, |fade| fade.0.progress);
+            let progress = progress.max(covered.min(1.0));
             set_fade(world, progress, settings.color);
             if progress < 1.0 {
                 return true;

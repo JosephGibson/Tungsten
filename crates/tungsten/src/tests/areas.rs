@@ -541,7 +541,6 @@ fn area_changed_waits_for_the_first_frame_whose_clock_runs_under_a_pause() {
 }
 
 #[test]
-#[ignore = "kit-debug-pass F6"]
 fn a_travel_keeps_the_frame_covered_when_a_cutscene_left_it_faded_out() {
     use crate::kit::{Cutscene, cutscene};
 
