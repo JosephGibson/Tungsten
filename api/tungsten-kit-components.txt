@@ -92,7 +92,7 @@ component contact_damage: Hurts the hurtboxes its shape touches, at once and aga
   genres: platformer, top_down, rpg
   sample: { "damage": 1 }
 component contributes: Lines an object puts on the space that holds it, each while its filter passes the object's tags.
-  field lines: list of shape contribution — the lines, under the source `contrib:<entity>` on the space
+  field lines: list of shape contribution — the lines, under the object's own source on the space: `contributes:<save ID>`, or `contrib:<entity>` for an object no save holds
   genres: top_down, rpg
   sample: { "lines": [{ "stat": "temperature_target", "modifier": { "add": 14 } }] }
 component conversion: Shares of a hit part converted to other damage types before penetration and resistances, after the hit's own rules.
@@ -1299,7 +1299,7 @@ shape item_base: An `item_bases` entry: its name, icon, slot, stack, price, requ
   field requires: shape condition = null — what its wearer meets to wear it, the wearer the subject with no other
   field grant: list of tag = [] — at most 8 tags its wearer carries while it is worn; the load checks each
   field implicit: list of shape item_line = [] — at most 8 lines every item of it gives, none reading a rolled value
-  field weapon: shape weapon_block = null — its block, which local lines fold into; read by no attack yet
+  field weapon: shape weapon_block = null — its block, which local lines fold into; read by an attack whose skill has a `weapon_share`
   field use: list of shape cue_action = [] — at most 16 actions run at a use, a story list on whoever it is used on, with no other; no `ability`, `loop`, `stop`, `label` or `target: other`
   field consume: bool = null — whether a use spends one; true when it has a `use`
   field spoils: shape spoils = null — how its items spoil by world time; none: they never do
