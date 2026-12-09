@@ -850,8 +850,8 @@ struct Running {
     ticked: bool,
     wait: Option<Wait>,
     changes: Vec<Change>,
-    /// The latest end of any change a step began.
-    latest: f64,
+    /// The latest end of any change that ran to it.
+    ended: f64,
     /// The talk a step started: its speaker and listener.
     talk: Option<(Entity, Entity)>,
     /// The music a step started.
@@ -869,10 +869,19 @@ struct Running {
 }
 
 impl Running {
-    /// Begins `change`, noting its end for a `wait: "all"`.
+    /// Begins `change`.
     fn begin(&mut self, change: Change) {
-        self.latest = self.latest.max(change.end());
         self.changes.push(change);
+    }
+
+    /// Where a `wait: "all"` ends: the latest end of the changes running
+    /// and of those that ran to theirs. One a later step replaced counts
+    /// for nothing.
+    fn all_end(&self) -> f64 {
+        self.changes
+            .iter()
+            .map(Change::end)
+            .fold(self.ended.max(self.cursor), f64::max)
     }
 }
 
@@ -957,7 +966,7 @@ pub fn play(world: &mut World, id: &str, subject: Option<Entity>, other: Option<
         ticked: false,
         wait: None,
         changes: Vec::new(),
-        latest: 0.0,
+        ended: 0.0,
         talk: None,
         music: None,
         scripted: None,
@@ -1457,7 +1466,7 @@ fn wait_end(world: &World, running: &Running, wait: Wait) -> Option<f64> {
     let reached = |end: f64| (running.elapsed + SLACK >= end).then_some(end);
     match wait {
         Wait::Until(end) => reached(end),
-        Wait::All => reached(running.latest.max(running.cursor)),
+        Wait::All => reached(running.all_end()),
         Wait::Talk => {
             let holds = running.talk.is_some_and(|(speaker, listener)| {
                 world
@@ -1526,6 +1535,7 @@ fn apply_changes(world: &mut World, running: &mut Running, at: f64) {
             }
         }
         if share >= 1.0 {
+            running.ended = running.ended.max(change.end());
             running.changes.remove(i);
         } else {
             i += 1;

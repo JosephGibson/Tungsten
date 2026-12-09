@@ -715,7 +715,6 @@ fn the_cutscene_kind_reports_its_field_paths() {
 }
 
 #[test]
-#[ignore = "kit-debug-pass F1"]
 fn a_wait_all_ends_with_the_changes_still_running_not_a_replaced_pans_end() {
     let (mut world, mut schedule) = rig();
     add(
