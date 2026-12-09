@@ -7,9 +7,10 @@
 //! `work` line added at the commit and ended with it. Choices fall on the
 //! grid alone and commit in save order against the live reservations and
 //! the stocks, a failed reservation or draw taking the next candidate; a
-//! band's `choose` ends an activity at its time. Nothing moves until the
-//! leaving, which ends the activities, releases their places, makes the
-//! minds due and stands each holder at its activity's spot.
+//! band's `choose` ends an activity at its time. An activity's end stands
+//! its holder at its place's spot, and nothing else moves; the leaving ends
+//! the activities still held, releases their places, makes the minds due
+//! and stands each holder at its activity's spot.
 
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashSet};
