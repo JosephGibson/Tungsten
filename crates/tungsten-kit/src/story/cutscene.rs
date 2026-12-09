@@ -852,6 +852,8 @@ struct Running {
     changes: Vec<Change>,
     /// The latest end of any change that ran to it.
     ended: f64,
+    /// Whether a step began a fade.
+    faded: bool,
     /// The talk a step started: its speaker and listener.
     talk: Option<(Entity, Entity)>,
     /// The music a step started.
@@ -967,6 +969,7 @@ pub fn play(world: &mut World, id: &str, subject: Option<Entity>, other: Option<
         wait: None,
         changes: Vec::new(),
         ended: 0.0,
+        faded: false,
         talk: None,
         music: None,
         scripted: None,
@@ -1390,6 +1393,7 @@ fn apply(world: &mut World, running: &mut Running, step: &Step) {
                 .get_resource::<ScreenFade>()
                 .map_or(0.0, |screen| screen.0.progress);
             set_fade(world, from, Some(fade.color));
+            running.faded = true;
             running
                 .changes
                 .retain(|change| !matches!(change.what, Changing::Fade { .. }));
@@ -1718,12 +1722,16 @@ fn end(world: &mut World, running: Box<Running>, skipped: bool) {
     }
 }
 
-/// The restore hook: a restore ends a running cutscene without its steps.
+/// The restore hook: a restore ends a running cutscene without its steps,
+/// and lifts the fade it began, which no step is left to lift.
 fn end_on_restore(world: &mut World) {
     let running = world
         .get_resource_mut::<Cutscenes>()
         .and_then(|cutscenes| cutscenes.state.take());
     if let Some(running) = running {
+        if running.faded {
+            set_fade(world, 0.0, None);
+        }
         end(world, running, false);
     }
 }

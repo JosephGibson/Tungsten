@@ -577,7 +577,6 @@ fn a_talk_started_while_the_box_fades_out_gets_a_box_that_takes_accept() {
 }
 
 #[test]
-#[ignore = "kit-debug-pass F7"]
 fn a_restore_lifts_the_fade_of_the_cutscene_it_ends() {
     use tungsten_core::post::ScreenFade;
 
