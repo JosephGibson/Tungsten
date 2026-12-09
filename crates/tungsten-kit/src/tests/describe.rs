@@ -642,7 +642,6 @@ fn a_description_added_twice_panics_and_lookups_find_it() {
 // The kit debug pass, slice B: a description against the code it describes.
 
 #[test]
-#[ignore = "kit-debug-pass B8"]
 fn the_item_bases_weapon_field_says_an_attack_reads_its_block() {
     let world = world();
     let descriptions = world.resource::<KitDescriptions>();
