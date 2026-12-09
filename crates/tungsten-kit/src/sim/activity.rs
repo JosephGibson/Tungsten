@@ -34,7 +34,7 @@ use crate::sim::pass::{
     ROUND_CHUNK, ROUND_MIN, Rounds, SimRuntime, end_status_at, ensure_table, prune_kept, stamped,
 };
 use crate::sim::population::{Member, Population};
-use crate::sim::residents::{DaySchedule, block_at, day_ms, spot};
+use crate::sim::residents::{DaySchedule, Resident, block_at, day_ms, spot};
 use crate::sim::spaces::{Space, tier_of};
 use crate::story::travel::destination;
 
@@ -586,7 +586,9 @@ pub(crate) fn arrived(world: &mut World, entity: Entity, departed: u64) {
 /// row from its own, a resident from its row's, the area's restored
 /// holders from the area's, a minded one choosing from the first grid
 /// time after it; then each stands at its activity's spot. A holder with
-/// no departure is left to the live pass.
+/// no departure is left to the live pass: a row's holder first promoted
+/// by this load, and the area's own once a catch-up has run them from its
+/// last unload, which a save taken after it keeps.
 pub(crate) fn catch_up_area(world: &mut World, area: &str) {
     if !world.has_any::<SimState>() {
         return;
@@ -613,17 +615,35 @@ pub(crate) fn catch_up_area(world: &mut World, area: &str) {
         .filter(|(_, _, saved)| saved.area() == Some(area))
         .map(|(entity, ..)| (order.key(entity), entity))
         .collect();
+    // The area's own left with it, once: a catch-up that ran since, before
+    // a save or in this run, leaves them to the live pass.
     let left = world
         .get_resource::<Population>()
-        .and_then(|table| table.departed(area));
+        .and_then(|table| table.to_catch_up(area));
+    // A row's holder not yet started was first promoted by this load: it
+    // never left, and is the live pass's.
+    let fresh: Vec<Entity> = holders
+        .iter()
+        .map(|&(_, entity)| entity)
+        .filter(|&entity| {
+            left.is_some()
+                && (world.has::<Member>(entity) || world.has::<Resident>(entity))
+                && world
+                    .get::<SimState>(entity)
+                    .is_some_and(|state| !state.started)
+        })
+        .collect();
     let from = |_: &World, entity: Entity| {
         arrivals
             .iter()
             .find(|&&(arrived, _)| arrived == entity)
             .map(|&(_, at)| at)
-            .or(left)
+            .or_else(|| left.filter(|_| !fresh.contains(&entity)))
     };
     run(world, holders, &from, true, now);
+    if let Some(table) = world.get_resource_mut::<Population>() {
+        table.caught_up(area);
+    }
 }
 
 /// The catch-up of the holders promoted live since the last one (a

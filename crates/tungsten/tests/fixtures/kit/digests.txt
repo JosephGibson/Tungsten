@@ -312,8 +312,8 @@ rpg::a_veterans_life_climbs_with_it#0 8579e4937f40728d
 rpg::a_veterans_life_climbs_with_it#1 2ee3ef8d6541effe
 rpg::a_villagers_choice_explains_its_winner_and_lines#0 0f183228e8a3218f
 rpg::a_villagers_choice_explains_its_winner_and_lines#1 dc154cfd49f6161e
-rpg::a_warden_catches_up_on_return#0 45b9d10dc090f8c0
-rpg::a_warden_catches_up_on_return#1 f756f99b14623f66
+rpg::a_warden_catches_up_on_return#0 34d9af121911f8f2
+rpg::a_warden_catches_up_on_return#1 42b8fd262b339ccc
 rpg::an_amblers_behaviour_sets_its_pattern#0 23636713fe0a654e
 rpg::an_amblers_behaviour_sets_its_pattern#1 23636713fe0a654e
 rpg::an_area_line_lengthens_the_cleave#0 da238580ceb94649
@@ -573,8 +573,8 @@ sim::a_colonist_builds_a_hauled_wall#0 9682ef0df98b0c8b
 sim::a_colonist_builds_a_hauled_wall#1 60221eb4bc8e671d
 sim::a_far_villager_walks_bodiless#0 1983aecf219ed30e
 sim::a_far_villager_walks_bodiless#1 291f2d3625eb79ef
-sim::a_hamlet_demotes_and_promotes#0 45923131b083722d
-sim::a_hamlet_demotes_and_promotes#1 5a268fa494890661
+sim::a_hamlet_demotes_and_promotes#0 a72839583e16488a
+sim::a_hamlet_demotes_and_promotes#1 8f041bc575952e1a
 sim::a_hauler_stocks_the_yard#0 42161f6d2989b1b0
 sim::a_hauler_stocks_the_yard#1 42161f6d2989b1b0
 sim::a_hunger_break_drops_the_log_at_its_feet#0 cd329098bca27e64

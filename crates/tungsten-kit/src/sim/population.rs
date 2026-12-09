@@ -358,6 +358,8 @@ pub struct Population {
     tags: Vec<Option<Box<[u32]>>>,
     generated: BTreeSet<String>,
     left: BTreeMap<String, u64>,
+    /// The areas a catch-up has run from their last unload.
+    caught: BTreeSet<String>,
     /// Each string's place in `strings`; not saved.
     interned: BTreeMap<Box<str>, u32>,
     /// The prefabs warned of, each once; not saved.
@@ -395,6 +397,8 @@ struct PopulationSave {
     generated: BTreeSet<String>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     left: BTreeMap<String, u64>,
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    caught: BTreeSet<String>,
 }
 
 /// `at` as a column's index: `None` for [`NONE`].
@@ -431,6 +435,7 @@ impl From<Population> for PopulationSave {
                 .collect(),
             generated: table.generated,
             left: table.left,
+            caught: table.caught,
         }
     }
 }
@@ -510,6 +515,7 @@ impl TryFrom<PopulationSave> for Population {
                 .collect(),
             generated: save.generated,
             left: save.left,
+            caught: save.caught,
             interned,
             warned: BTreeSet::new(),
         })
@@ -553,6 +559,22 @@ impl Population {
     #[must_use]
     pub fn departed(&self, area: &str) -> Option<u64> {
         self.left.get(area).copied()
+    }
+
+    /// The world time area `area`'s own holders are caught up from: its
+    /// last unload's, until a catch-up has run from it.
+    pub(crate) fn to_catch_up(&self, area: &str) -> Option<u64> {
+        self.departed(area).filter(|_| !self.caught.contains(area))
+    }
+
+    /// Records that area `area`'s catch-up ran from its last unload: a
+    /// second one before it unloads again, the entry after a load among
+    /// them, runs none of its own holders from there again. Saved, so a
+    /// load knows it of an area the save holds loaded.
+    pub(crate) fn caught_up(&mut self, area: &str) {
+        if self.left.contains_key(area) && !self.caught.contains(area) {
+            self.caught.insert(area.to_owned());
+        }
     }
 
     /// Its bytes: the columns' capacities, the keys' and strings' text, the
@@ -931,6 +953,8 @@ pub(crate) fn demote_area(world: &mut World, area: &str) {
     if let Some(now) = now {
         let table = world.resource_mut::<Population>();
         if holds_sim || table.generated.contains(area) {
+            // Its next catch-up runs its own from this departure.
+            table.caught.remove(area);
             match table.left.get_mut(area) {
                 Some(at) => *at = now,
                 None => {

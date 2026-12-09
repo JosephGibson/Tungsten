@@ -1147,3 +1147,112 @@ fn a_nested_space_caught_up_reads_its_parent_as_one_that_stayed() {
         "caught up, the pantry read its parent, the cottage at {left_cottage}, not the world's 4: {left_pantry} against {pantry} lived in"
     );
 }
+
+/// The hut: a room whose own hermit, a villager of its file, eats from its
+/// own granary and works its own mill.
+fn hut(world: &mut World) {
+    let hut = json!({ "version": 1, "cell": [16, 16], "size": [32, 16],
+        "objects": [
+            { "id": "its_granary", "prefab": "granary", "at": [2, 2] },
+            { "id": "its_mill", "prefab": "mill", "at": [20, 2] },
+            { "id": "hermit", "prefab": "villager", "at": [10, 4] }
+        ] });
+    world
+        .insert_room("hut", Room::from_json(&hut.to_string()).unwrap())
+        .unwrap();
+}
+
+#[test]
+fn a_second_catch_up_of_an_area_runs_none_of_its_own_again() {
+    use tungsten_core::save::capture_world;
+    let (mut world, mut schedule) = village(7.0);
+    hut(&mut world);
+    frame(&mut world, &mut schedule);
+    enter(&mut world, "hut");
+    let hermit = |world: &World| {
+        world
+            .query::<(Entity, &Mind)>()
+            .next()
+            .map(|(entity, _)| entity)
+            .unwrap()
+    };
+    let caught = |world: &World| {
+        serde_json::to_value(capture_world(world).unwrap()).unwrap()["resources"]["population"]
+            ["caught"]
+            .clone()
+    };
+    // Left at 07:42 and entered at 13:30: its own hermit is caught up from
+    // its departure, and the table says so.
+    until(&mut world, &mut schedule, 7 * HOUR + 42 * MINUTE);
+    world.unload_room("hut").unwrap();
+    assert_eq!(caught(&world), json!(null), "none while it is away");
+    world
+        .resource_mut::<SimClock>()
+        .set_now(13 * HOUR + 30 * MINUTE);
+    enter(&mut world, "hut");
+    let first = world.resource::<SimRuntime>().last;
+    assert!(first.choices > 0, "caught up from 07:42: {first:?}");
+    assert_eq!(caught(&world), json!(["hut"]));
+    // Lived half an hour; then a second catch-up, as the entry after a load
+    // of a save taken here makes: the hermit is the live pass's.
+    until(&mut world, &mut schedule, 14 * HOUR);
+    let held = |world: &World| {
+        let hermit = hermit(world);
+        (
+            serde_json::to_string(world.get::<SimState>(hermit).unwrap()).unwrap(),
+            in_use(world, hermit),
+        )
+    };
+    let before = held(&world);
+    crate::sim::residents::catch_up(&mut world, "hut");
+    let second = world.resource::<SimRuntime>().last;
+    assert_eq!((second.choices, second.commits), (0, 0), "{second:?}");
+    assert_eq!(held(&world), before);
+    // Its next unload ends that: the next entry runs it from there.
+    world.unload_room("hut").unwrap();
+    assert_eq!(caught(&world), json!(null));
+    world.resource_mut::<SimClock>().set_now(20 * HOUR);
+    enter(&mut world, "hut");
+    let third = world.resource::<SimRuntime>().last;
+    assert!(third.choices > 0, "caught up from 14:00: {third:?}");
+}
+
+#[test]
+fn a_resident_first_promoted_at_a_load_is_not_run_from_the_areas_last_unload() {
+    use crate::sim::residents::{Resident, ResidentList};
+    // The village left at 07:42 with one member; `keeper`, a resident on
+    // the villagers' day, is declared while it is away or not at all. The
+    // entry at 13:30 promotes it for the first time.
+    let choices = |declared: bool| {
+        let (mut world, mut schedule) = village(7.3);
+        populate(&mut world, 1);
+        frame(&mut world, &mut schedule);
+        enter(&mut world, "village");
+        world
+            .resource_mut::<SimClock>()
+            .set_now(7 * HOUR + 42 * MINUTE);
+        world.unload_room("village").unwrap();
+        if declared {
+            let people: ResidentList = serde_json::from_value(
+                json!({ "keeper": { "prefab": "villager", "schedule": "villager" } }),
+            )
+            .unwrap();
+            world
+                .resource_mut::<DataRegistry>()
+                .insert("people", people);
+        }
+        world
+            .resource_mut::<SimClock>()
+            .set_now(13 * HOUR + 30 * MINUTE);
+        enter(&mut world, "village");
+        assert_eq!(
+            world.query::<&Resident>().count(),
+            usize::from(declared),
+            "promoted at the load"
+        );
+        let last = world.resource::<SimRuntime>().last;
+        (last.choices, last.commits)
+    };
+    // It never left: the catch-up makes the member's choices alone.
+    assert_eq!(choices(true), choices(false));
+}

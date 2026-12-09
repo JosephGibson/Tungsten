@@ -1027,15 +1027,50 @@ fn a_second_save_entered_after_its_load_equals_the_kept_run_unminded_at_a_budget
 }
 
 #[test]
-#[ignore = "kit-debug-pass RT-3"]
+#[ignore = "known issue: a minded holder saved mid-use chooses again after a load"]
 fn a_second_save_entered_after_its_load_equals_the_kept_run_minded() {
     a_day_as_rows_equals_through(true, None, Through::RowsThenEntered);
 }
 
 #[test]
-#[ignore = "kit-debug-pass RT-3"]
+#[ignore = "known issue: a minded holder saved mid-use chooses again after a load"]
 fn a_second_save_entered_after_its_load_equals_the_kept_run_minded_at_a_budget_of_one() {
     a_day_as_rows_equals_through(true, Some(1), Through::RowsThenEntered);
+}
+
+/// What a load keeps of the kept run when a mind was saved mid-use: a
+/// restore drops its run (`D-330`), so it chooses and draws again and its
+/// `sim`, `stats` and `effects` leave the kept run's (known issues); the
+/// rows, the tags and the clock stay.
+const RUNLESS_COMPARED: [&str; 6] = [
+    "tags",
+    "member",
+    "resident",
+    "population",
+    "residents",
+    "sim_clock",
+];
+
+/// The catch-up of an area entered after a restore leaves its restored
+/// holders to the live pass: no holder is run again from the area's last
+/// departure, which trips the pass's `debug_assert!`.
+fn a_second_save_entered_keeps_the_rows(budget: Option<usize>) {
+    let kept = kept_through_rows(true, budget);
+    let loaded = through_rows(true, budget, Through::RowsThenEntered, FATIGUE);
+    assert_eq!(
+        first_difference(&kept, &loaded, &RUNLESS_COMPARED, &[]),
+        None
+    );
+}
+
+#[test]
+fn a_second_save_entered_after_its_load_keeps_the_kept_runs_rows_minded() {
+    a_second_save_entered_keeps_the_rows(None);
+}
+
+#[test]
+fn a_second_save_entered_after_its_load_keeps_the_kept_runs_rows_minded_at_a_budget_of_one() {
+    a_second_save_entered_keeps_the_rows(Some(1));
 }
 
 /// A World for the kit's draws: the kit's set, the build's and the body,

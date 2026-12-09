@@ -762,7 +762,9 @@ fn warn_once(world: &mut World, key: &str, why: &str) {
 /// own, a resident from its row's, the room's restored holders from the
 /// room's, which [`PopulationPlugin`](crate::sim::PopulationPlugin)
 /// records (without it they stay the live pass's); then each stands at
-/// its activity's spot. A holder that never left is the live pass's.
+/// its activity's spot. A holder that never left is the live pass's, and
+/// so are the room's own at a second catch-up before it unloads again,
+/// the entry after a load among them.
 pub fn catch_up(world: &mut World, room: &str) {
     crate::sim::activity::catch_up_area(world, room);
 }
