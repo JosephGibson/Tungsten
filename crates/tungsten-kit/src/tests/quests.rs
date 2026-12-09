@@ -659,7 +659,6 @@ fn a_restore_to_before_the_first_game_quest_leaves_it_untaken() {
 }
 
 #[test]
-#[ignore = "kit-debug-pass A6"]
 fn the_journal_shows_no_objective_met_that_does_not_hold() {
     let (mut world, _) = rig();
     let counting = |when: Value| {

@@ -513,15 +513,16 @@ impl Condition {
     }
 
     /// The lone `counter` form's name, target and least bound, when it is
-    /// one with a `min`: a journal shows its count against it.
+    /// one with a `min` above 0 and no `max`, so its count at the `min` is
+    /// the form holding: a journal shows its count against it.
     pub(crate) fn counter_goal(&self) -> Option<(&str, Target, i64)> {
         match &self.form {
             Form::Counter {
                 name,
                 min: Some(min),
+                max: None,
                 target,
-                ..
-            } => Some((name, *target, *min)),
+            } if *min > 0 => Some((name, *target, *min)),
             _ => None,
         }
     }
