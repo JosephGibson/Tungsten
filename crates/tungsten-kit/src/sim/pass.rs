@@ -969,14 +969,35 @@ fn next_event(world: &World, entity: Entity, state: &SimState, t: u64) -> u64 {
 fn gather_into(world: &World, entity: Entity, state: &SimState, t: u64, item: &mut Solve) {
     item.stops.clear();
     item.crossings.clear();
-    item.stops.extend(state.spans.iter().map(|held| held.span));
+    let table = world.get_resource::<SimTable>();
+    // A `toward` whose target moves between events is held where it arrives
+    // until the grid reads the target again: its arrival inside its bounds
+    // is no event, or each one would read a target a millisecond on and
+    // arrive once more. Its own bound is a stop like any other.
+    item.stops.extend(state.spans.iter().filter_map(|held| {
+        let follows = table.is_some_and(|table| {
+            matches!(
+                table.find(held.id).and_then(|compiled| compiled.motion),
+                Some(CompiledMotion::Toward { target, .. })
+                    if target
+                        .stat()
+                        .is_some_and(|id| drifts(world, entity, table, state, id, t, 0))
+            )
+        });
+        let arrives = follows
+            && held
+                .span
+                .limit()
+                .is_some_and(|(_, stop)| held.span.min < stop && stop < held.span.max);
+        (!arrives).then_some(held.span)
+    }));
     let mut next = NEVER;
     let effects = world.get::<Effects>(entity);
     let mut grid = false;
     // A dynamic stat's bands flip where its span crosses their levels; a
     // derived value moves only at events. A dynamic stat whose input moves
     // between events is coupled and resamples on the grid.
-    if let Some(table) = world.get_resource::<SimTable>() {
+    if let Some(table) = table {
         for held in &state.spans {
             let Some(compiled) = table.find(held.id) else {
                 continue;
@@ -1039,7 +1060,7 @@ fn gather_into(world: &World, entity: Entity, state: &SimState, t: u64, item: &m
     }
     // A stat that reads its space's moving span samples it on the grid.
     if !grid
-        && let Some(table) = world.get_resource::<SimTable>()
+        && let Some(table) = table
         && table.derived.iter().any(|&i| {
             table.stats[i]
                 .from
@@ -1535,6 +1556,43 @@ fn moves(table: &SimTable, state: &SimState, id: StatId, depth: u8) -> bool {
             .stat()
             .is_some_and(|source| moves(table, state, source, depth + 1))
     })
+}
+
+/// Whether the stat whose ID is `id` reads a value that moves between
+/// `state`'s events at `t`, which the holder's grid samples: as [`moves`]
+/// reads it, and a derived stat `from` its space's moving span too.
+fn drifts(
+    world: &World,
+    entity: Entity,
+    table: &SimTable,
+    state: &SimState,
+    id: StatId,
+    t: u64,
+    depth: u8,
+) -> bool {
+    if depth > 16 {
+        return false;
+    }
+    let Some(compiled) = table.find(id) else {
+        return false;
+    };
+    if compiled.motion.is_some() {
+        return state.span_of(id).is_some_and(Span::moving);
+    }
+    let reads = |source| drifts(world, entity, table, state, source, t, depth + 1);
+    if let Some(from) = &compiled.from {
+        let moving = match &from.space {
+            Some((stat, _)) => space_moves(world, entity, state, *stat, t),
+            None => from.input.stat().is_some_and(reads),
+        };
+        if moving {
+            return true;
+        }
+    }
+    compiled
+        .lines
+        .iter()
+        .any(|line| line.amount.stat().is_some_and(reads))
 }
 
 /// `name`'s value for `entity` as its events read it now, in its context:

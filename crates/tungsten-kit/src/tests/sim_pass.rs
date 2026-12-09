@@ -1492,7 +1492,6 @@ fn the_marked_join_merges_by_save_order_each_holder_once() {
 }
 
 #[test]
-#[ignore = "kit-debug-pass SK-1"]
 fn a_toward_that_reached_a_moving_from_target_waits_for_the_grid() {
     use crate::sim::spaces::{Space, SpaceShape, SpacesPlugin, space_of};
     let mut world = World::new();
