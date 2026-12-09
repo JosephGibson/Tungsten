@@ -364,7 +364,15 @@ impl Labeller {
         self.held.extend(
             world
                 .query::<(Entity, &GroundItem)>()
-                .filter(|(_, ground)| ground.label)
+                // One taken is gone at the flush, or once whatever holds
+                // its despawn lets go: no label.
+                .filter(|(entity, ground)| {
+                    ground.label
+                        && !world.has::<crate::lifecycle::ended::Despawning>(*entity)
+                        && !world
+                            .get::<crate::Pickup>(*entity)
+                            .is_some_and(crate::Pickup::is_collected)
+                })
                 .map(|(entity, _)| entity),
         );
         for i in 0..self.held.len() {

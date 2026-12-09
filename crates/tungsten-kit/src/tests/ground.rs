@@ -502,7 +502,6 @@ fn a_laid_drop_lies_on_the_ground_after_a_save_and_load() {
 }
 
 #[test]
-#[ignore = "kit-debug-pass KI-16"]
 fn a_collected_ground_item_shows_no_label_in_the_frame_it_is_taken() {
     let (mut world, mut schedule) = rig();
     let warden = collector(&mut world, 0.0, 4);
