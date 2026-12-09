@@ -769,6 +769,64 @@ fn opinions_round_trip_and_an_unsaved_object_drops() {
 }
 
 #[test]
+#[ignore = "kit-debug-pass L4"]
+fn an_areas_entry_drops_an_opinion_whose_entity_did_not_come_back() {
+    use tungsten_core::assets::{Room, RoomRegistry};
+    use tungsten_core::{PrefabData, PrefabRegistry};
+
+    #[derive(Debug, Clone, Copy)]
+    struct Restored;
+
+    /// The post spawned and entered: its guard.
+    fn enter(world: &mut World) -> Entity {
+        world.spawn_room("post", Vec2::ZERO, &(Restored,)).unwrap();
+        save::enter_area(world, "post", &(Restored,)).unwrap();
+        let mut commands = world.remove_resource::<CommandBuffer>().unwrap();
+        world.flush_reusing(&mut commands);
+        world.insert_resource(commands);
+        world
+            .query::<(Entity, &Relations)>()
+            .find(|(_, relations)| relations.faction() == Some("watch"))
+            .map(|(entity, _)| entity)
+            .expect("the post's guard")
+    }
+
+    let (mut world, mut schedule) = rig();
+    watch_and_brigands(&mut world);
+    let mut prefabs = PrefabRegistry::new();
+    let guard: PrefabData = serde_json::from_value(json!({
+        "tag": "guard", "components": { "relations": { "faction": "watch" } }
+    }))
+    .unwrap();
+    prefabs.insert("guard".to_owned(), guard);
+    world.insert_resource(prefabs);
+    world.insert_resource(RoomRegistry::new());
+    let post = json!({ "version": 1, "cell": [16, 16], "size": [8, 8],
+        "objects": [{ "id": "guard", "prefab": "guard", "at": [2, 2] }] });
+    world
+        .insert_room("post", Room::from_json(&post.to_string()).unwrap())
+        .unwrap();
+    let guard = enter(&mut world);
+    // The player, saved outside the post; the thief, a body that goes.
+    let player = member(&mut world, "brigands");
+    save::name(&mut world, player, None, "player").unwrap();
+    let thief = member(&mut world, "brigands");
+    step(&mut world, &mut schedule);
+    assert!(set_opinion(&mut world, guard, thief, -60));
+    assert!(set_opinion(&mut world, guard, player, 30));
+    world.despawn(thief);
+    world.unload_room("post").unwrap();
+    assert!(!world.is_alive(guard), "the guard left with its area");
+    let guard = enter(&mut world);
+    assert_eq!(opinion(&world, guard, player), 30, "the player's came back");
+    assert_eq!(
+        held_values(&world, guard),
+        [30],
+        "the thief's dropped with its reference"
+    );
+}
+
+#[test]
 fn opinions_allocate_nothing_once_placed() {
     let (mut world, mut schedule) = rig();
     rated_factions(&mut world);
@@ -981,4 +1039,18 @@ fn filters_without_a_stance_read_as_before() {
             assert!(boarded > 0, "seed {seed}: no board held a threat");
         }
     }
+}
+
+#[test]
+#[ignore = "kit-debug-pass L2"]
+fn a_band_bound_of_minus_128_is_refused_at_load() {
+    let loaded = std::panic::catch_unwind(|| {
+        serde_json::from_value::<FactionEntry>(json!({ "opinion": { "hostile_below": -128 } }))
+            .map(|_| ())
+            .map_err(|err| err.to_string())
+    });
+    assert!(
+        matches!(&loaded, Ok(Err(message)) if message.contains("hostile_below")),
+        "a bound of -128 is a load error naming it, neither a panic nor accepted: {loaded:?}"
+    );
 }

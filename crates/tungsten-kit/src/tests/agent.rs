@@ -255,3 +255,44 @@ fn the_agent_probe_reads_the_first_tagged_and_its_stance() {
         "`tag` is required"
     );
 }
+
+#[test]
+#[ignore = "kit-debug-pass L6"]
+fn the_agent_probe_lists_the_linked_counters_opinion_its_stance_reads() {
+    use crate::ai::relations::tests::faction;
+    use crate::react::counters::Counters;
+
+    let mut world = World::new();
+    world.insert_resource(Time::new());
+    world.insert_resource(CommandBuffer::new());
+    let mut schedule = Schedule::new();
+    add_relations(&mut world, &mut schedule);
+    faction(&mut world, "wayfarers", json!({ "rated": true }));
+    faction(
+        &mut world,
+        "traders",
+        json!({ "opinion": { "counter": "trust" } }),
+    );
+    world.spawn_with((
+        Relations::new("traders"),
+        Tags::new(["trader"]),
+        Counters::new().with("trust", -30),
+    ));
+    world.spawn_with((Relations::new("wayfarers"), Tags::new(["wayfarer"])));
+    // The table kept to the entries, as a step keeps it.
+    schedule.run_stage(Stage::FixedUpdate, &mut world, |_, _| {});
+    let found = ScriptHooks::read_probe(
+        &world,
+        "agent",
+        &json!({ "tag": "trader", "toward": "wayfarer" }),
+    )
+    .unwrap();
+    assert_eq!(found["stance"], json!("hostile"), "by its `trust` of -30");
+    let opinions = found["opinions"].as_array().unwrap();
+    assert!(
+        opinions
+            .iter()
+            .any(|opinion| opinion["value"] == json!(-30)),
+        "the -30 that makes the stance hostile is listed: {opinions:?}"
+    );
+}

@@ -614,3 +614,47 @@ fn the_entry_round_trips_and_refuses_bad_values() {
         assert!(err.contains(why), "{bad}: {err}");
     }
 }
+
+#[test]
+#[ignore = "kit-debug-pass L3"]
+fn news_of_a_gone_actor_evicts_no_live_opinion() {
+    let (mut world, mut schedule) = rig();
+    let friends = TagFilter::new().any(["friend"]);
+    let teller = witness(
+        &mut world,
+        Vec2::ZERO,
+        sight(150.0).with_share(120.0, friends),
+    );
+    // In the teller's share radius, without sight: told alone, and it keeps
+    // one opinion at most, of a friend.
+    let listener = witness(&mut world, Vec2::new(-100.0, 0.0), Perception::new());
+    world.insert(listener, Tags::new(["friend"]));
+    world.insert(listener, Relations::default().with_most(1));
+    let pal = world.spawn();
+    assert!(crate::ai::relations::set_opinion(
+        &mut world, listener, pal, 10
+    ));
+    let thief = rogue(&mut world, Vec2::new(60.0, 0.0));
+    // The teller's first look passes before the act: its next is steps away.
+    step(&mut world, &mut schedule);
+    assert!(make_act(&mut world, "theft", thief, None));
+    step(&mut world, &mut schedule);
+    assert!(kept(&world, teller), "the teller witnessed it");
+    assert!(!kept(&world, listener), "not told before the teller's look");
+    let held = |world: &World| -> Vec<(Entity, i8)> {
+        let relations = world.get::<Relations>(listener).unwrap();
+        relations
+            .opinions
+            .iter()
+            .map(|opinion| (opinion.of, opinion.value))
+            .collect()
+    };
+    assert_eq!(held(&world), [(pal, 10)]);
+    world.despawn(thief);
+    steps(&mut world, &mut schedule, 30);
+    assert_eq!(
+        held(&world),
+        [(pal, 10)],
+        "news of an actor that is gone (the thief, {thief:?}) replaces no opinion of the living"
+    );
+}
