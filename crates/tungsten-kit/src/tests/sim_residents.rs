@@ -674,7 +674,6 @@ fn a_walking_resident_round_trips_through_a_save() {
 }
 
 #[test]
-#[ignore = "kit-debug-pass E6"]
 fn a_resident_taken_out_mid_use_holds_one_using_status_at_a_time() {
     use crate::ai::behaviour::in_use;
     use crate::damage::effects::Effects;

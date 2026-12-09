@@ -646,7 +646,25 @@ pub fn demote(world: &mut World, entity: Entity) -> Result<(), ResidentError> {
                 .map(SimClock::now)
         })
         .flatten();
-    let taken = take_entity(world, entity).map_err(|err| ResidentError::Save(err.to_string()))?;
+    // Its run goes with it, unsaved: the status its use applied ends here,
+    // quietly as a restore ends one, or the row would hold it with no run
+    // to end it; the work it did and the work done on it end too.
+    let using = world.get::<Mind>(entity).and_then(|mind| mind.run.using);
+    if let Some(serial) = using {
+        crate::sim::settle(world, entity);
+        crate::damage::effects::end_effect_serial_quietly(world, entity, serial);
+    }
+    crate::ai::smart::end_work_with(world, entity);
+    let taken = match take_entity(world, entity) {
+        Ok(taken) => taken,
+        Err(err) => {
+            // It stays, its use over: its mind chooses again.
+            if using.is_some() {
+                let _ = crate::ai::mind::rethink(world, entity);
+            }
+            return Err(ResidentError::Save(err.to_string()));
+        }
+    };
     let residents = residents_mut(world);
     if let Some(now) = left {
         residents.departed.insert(key.clone(), now);
