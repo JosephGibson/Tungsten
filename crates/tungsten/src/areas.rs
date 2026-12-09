@@ -32,9 +32,11 @@ use tungsten_core::{
 
 use crate::kit::{Tags, Travel, TravelError, TravelRequest, may_travel, request_travel};
 
-/// [`AreasPlugin`]'s system, first in `PreUpdate`, before the UI's roots and
-/// the state dispatcher: it runs where the frame's command buffer is empty,
-/// after the last frame's flush.
+/// [`AreasPlugin`]'s system, in `PreUpdate` before the UI's roots and the
+/// state dispatcher, where the frame's command buffer is empty after the
+/// last frame's flush. Nothing orders it before a game's own `PreUpdate`
+/// systems: one that queues a command goes after it by name, or the room's
+/// unload refuses the buffer and the traveller stays.
 pub const AREAS_TRAVEL: &str = "areas_travel";
 
 /// A room change done (8.1's third plan): the room left, none for the
