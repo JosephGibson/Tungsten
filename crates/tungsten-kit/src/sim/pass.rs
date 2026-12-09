@@ -1788,13 +1788,11 @@ pub(crate) fn bound_status(world: &mut World, entity: Entity, serial: u64, hours
     end_status_at(world, entity, serial, until);
 }
 
-/// World milliseconds in an hour of the calendar in use, when the World
-/// runs the sim clock: a use's hours and abstract mode's (§2.9).
+/// World milliseconds in an hour of the calendar the World runs on, when
+/// it runs the sim clock: a use's hours and abstract mode's (§2.9).
 pub(crate) fn hour_ms(world: &World) -> Option<u64> {
-    world.get_resource::<SimClock>().map(|clock| {
-        let calendar = clock.calendar_in_use();
-        calendar.day_ms() / u64::from(calendar.hours_per_day().max(1))
-    })
+    crate::sim::clock::calendar_ahead(world)
+        .map(|calendar| calendar.day_ms() / u64::from(calendar.hours_per_day().max(1)))
 }
 
 /// Ends `entity`'s sim status instance numbered `serial` at world time

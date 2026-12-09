@@ -632,10 +632,8 @@ fn factor(world: &World, curve: &DataRef<Curve>, x: f64) -> f64 {
 pub(crate) fn run_check(world: &mut World) -> Option<bool> {
     let teller = world.get_resource::<Storyteller>()?;
     let entry = entry_of(world, &teller.entry)?;
-    let (day, hours) = world
-        .get_resource::<SimClock>()
-        .map_or((24 * HOUR_MS, 24.0), |clock| {
-            let calendar = clock.calendar_in_use();
+    let (day, hours) =
+        crate::sim::clock::calendar_ahead(world).map_or((24 * HOUR_MS, 24.0), |calendar| {
             (
                 calendar.day_ms().max(1),
                 f64::from(calendar.hours_per_day()),

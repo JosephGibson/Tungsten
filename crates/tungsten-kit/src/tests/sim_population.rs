@@ -754,7 +754,6 @@ fn a_promoted_members_sited_status_keeps_its_site() {
 }
 
 #[test]
-#[ignore = "kit-debug-pass E9"]
 fn a_first_loads_rows_take_their_block_on_the_worlds_calendar_before_the_first_step() {
     // A 20-hour day starting on day 2 at 08:00, world hour 28, and the
     // green loaded before the clock's first step.

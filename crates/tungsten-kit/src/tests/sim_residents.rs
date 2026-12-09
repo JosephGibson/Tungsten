@@ -722,7 +722,6 @@ fn a_resident_taken_out_mid_use_holds_one_using_status_at_a_time() {
 }
 
 #[test]
-#[ignore = "kit-debug-pass E9"]
 fn a_schedules_load_check_holds_its_hours_to_the_worlds_calendar_before_the_first_step() {
     // A World whose calendar has a 20-hour day, its clock not yet stepped,
     // as at a load: a block from hour 21 is outside the day.

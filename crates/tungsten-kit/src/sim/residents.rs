@@ -278,9 +278,8 @@ impl DaySchedule {
 /// World's calendar, and its room and place in the World's rooms when it
 /// holds any.
 fn check_schedule(schedule: &DaySchedule, world: &World) -> Result<(), MissingAsset> {
-    let hours = world
-        .get_resource::<SimClock>()
-        .map_or(24, |clock| clock.calendar_in_use().hours_per_day());
+    let hours =
+        crate::sim::clock::calendar_ahead(world).map_or(24, |calendar| calendar.hours_per_day());
     for (i, block) in schedule.blocks.iter().enumerate() {
         for (field, hour) in [("from", block.from), ("to", block.to)] {
             if f64::from(hour) >= f64::from(hours) {
@@ -504,9 +503,7 @@ fn declared(world: &World) -> BTreeMap<String, ResidentDecl> {
 
 /// World milliseconds in a day of the World's calendar.
 pub(crate) fn day_ms(world: &World) -> u64 {
-    world
-        .get_resource::<SimClock>()
-        .map_or(24 * 3_600_000, |clock| clock.calendar_in_use().day_ms())
+    crate::sim::clock::calendar_ahead(world).map_or(24 * 3_600_000, |calendar| calendar.day_ms())
 }
 
 /// The block of `schedule`, a `schedules` entry, at world time `t`: the one

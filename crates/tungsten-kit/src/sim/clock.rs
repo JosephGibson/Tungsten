@@ -872,6 +872,23 @@ pub(crate) fn calendar_of<'w>(world: &'w World, named: Option<&str>) -> Option<&
     }
 }
 
+/// The calendar the World runs on: the one in use once the clock has
+/// started, and before its first step the one that step attaches (the
+/// data's, the default without one), so a load check, an area's first rows
+/// and a use's hours read the days they will run on. `None` without the
+/// sim clock.
+pub(crate) fn calendar_ahead(world: &World) -> Option<std::borrow::Cow<'_, Calendar>> {
+    use std::borrow::Cow;
+    let clock = world.get_resource::<SimClock>()?;
+    if clock.started {
+        return Some(Cow::Borrowed(&clock.calendar));
+    }
+    let named = world
+        .get_resource::<super::SimSettings>()
+        .and_then(|settings| settings.calendar.as_deref());
+    Some(calendar_of(world, named).map_or_else(|| Cow::Owned(Calendar::default()), Cow::Borrowed))
+}
+
 /// [`SIM_CLOCK`]: starts the clock at its calendar's start on its first
 /// step, then adds each later step's world milliseconds; a frame stopped
 /// (paused, held, editing) adds nothing.
