@@ -497,7 +497,7 @@ fn a_crowd_of_bodiless_movers_reaches_its_goal_round_walls() {
 }
 
 #[test]
-#[ignore = "kit-debug-pass H2"]
+#[ignore = "known issue: a flow field built while its goal cell was shut stays valid and empty"]
 fn a_goal_cell_walled_and_opened_again_has_its_field_built_again() {
     // The goal's cell is walled while its field stands, long enough for the
     // mote to ask for the cell beside it, then opened again: the goal
@@ -533,7 +533,7 @@ fn a_goal_cell_walled_and_opened_again_has_its_field_built_again() {
 }
 
 #[test]
-#[ignore = "kit-debug-pass H4"]
+#[ignore = "known issue: a flowing navigator on its old field's goal cell heads straight at a goal that moved"]
 fn a_bodiless_mover_on_its_old_fields_goal_cell_keeps_out_of_walls() {
     // A wall along row 3, open at its right end; the target moves from cell
     // (5, 2) across the wall to (5, 4) while the hound, asking for a new
@@ -575,7 +575,7 @@ fn a_bodiless_mover_on_its_old_fields_goal_cell_keeps_out_of_walls() {
 }
 
 #[test]
-#[ignore = "kit-debug-pass H5"]
+#[ignore = "known issue: a flowing navigator on its old field's goal cell arrives though its goal moved"]
 fn a_flowing_navigator_whose_goal_left_its_cell_has_not_arrived() {
     use crate::react::cues::{ARRIVED, CueAction, Cues, KitCues};
     // The hound flows to its target's cell; on it, still more than
@@ -617,7 +617,7 @@ fn a_flowing_navigator_whose_goal_left_its_cell_has_not_arrived() {
 }
 
 #[test]
-#[ignore = "kit-debug-pass H8"]
+#[ignore = "known issue: a flowing body wider than its map overflows in the flow plan"]
 fn a_flowing_body_wider_than_its_map_gets_no_field_and_stands() {
     // A 20 px body on a map one 16 px cell high: no cell holds its
     // footprint, so, as a path search gives it no path, it gets no field

@@ -743,7 +743,7 @@ fn a_schedules_load_check_holds_its_hours_to_the_worlds_calendar_before_the_firs
 }
 
 #[test]
-#[ignore = "kit-debug-pass H3"]
+#[ignore = "known issue: a flowing navigator names no door, so a flow resident never leaves by one"]
 fn a_leaving_flow_resident_is_demoted_at_the_door_as_a_path_one_is() {
     // The lamplighter's navigator flows: at 18:00 its block names the hut's
     // bench, it walks to the yard's gate as a path one does, is demoted

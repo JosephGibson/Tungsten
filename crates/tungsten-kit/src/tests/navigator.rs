@@ -1249,7 +1249,7 @@ fn hall_with_a_shut_door(world: &mut World) -> Entity {
 }
 
 #[test]
-#[ignore = "kit-debug-pass H1"]
+#[ignore = "known issue: a navigator misses a grid change made while it walks to an unreachable end or is hit-stopped"]
 fn a_door_opened_while_a_navigator_walks_to_an_unreachable_end_searches_again() {
     // The goal lies behind the hall's shut door: the walker's first path
     // ends unreachable against the wall. The door opens while it still
@@ -1285,7 +1285,7 @@ fn a_door_opened_while_a_navigator_walks_to_an_unreachable_end_searches_again() 
 }
 
 #[test]
-#[ignore = "kit-debug-pass H1"]
+#[ignore = "known issue: a navigator misses a grid change made while it walks to an unreachable end or is hit-stopped"]
 fn a_door_opened_during_a_hit_stop_searches_again_at_an_unreachable_end() {
     use crate::lifecycle::hit_stop::{HitStopPlugin, hit_stop, stopped};
     // The walker stands at its unreachable path's end, before the hall's
@@ -1324,7 +1324,7 @@ fn a_door_opened_during_a_hit_stop_searches_again_at_an_unreachable_end() {
 }
 
 #[test]
-#[ignore = "kit-debug-pass H3"]
+#[ignore = "known issue: a flowing navigator names no door"]
 fn a_flowing_navigator_arrived_at_a_door_place_names_its_door() {
     // In the lane, the smithy's hearth resolves to the lane's gate for a
     // flowing navigator as for a path one: arrived there, its door is the
@@ -1350,7 +1350,7 @@ fn a_flowing_navigator_arrived_at_a_door_place_names_its_door() {
 }
 
 #[test]
-#[ignore = "kit-debug-pass H6"]
+#[ignore = "known issue: a loaded navigator that coasted past its goal walks back and arrives again"]
 fn a_loaded_navigator_that_coasted_past_its_goal_stays_arrived() {
     // A mover slowing at 240 px/s² coasts 30 px on from its arrival and
     // rests there, past `arrive`. Saved and loaded at rest, it stays
@@ -1394,7 +1394,7 @@ fn a_loaded_navigator_that_coasted_past_its_goal_stays_arrived() {
 }
 
 #[test]
-#[ignore = "kit-debug-pass H7"]
+#[ignore = "known issue: the door-link search counts rooms seen, not depth"]
 fn a_door_link_search_reaches_a_room_three_doors_away_past_a_hub_of_nine() {
     // `a` leads to the town and the town on to nine rooms, the sixth of
     // them to the vault and the ninth to the cellar: each three doors from

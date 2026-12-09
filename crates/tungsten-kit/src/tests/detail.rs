@@ -343,7 +343,7 @@ fn ensure_crowd_orders_the_queue_before_the_index() {
 /// third's first look waits in the lane, and a restore frees it to fall due
 /// again at the next pass.
 #[test]
-#[ignore = "kit-debug-pass I5"]
+#[ignore = "known issue: a look a restore frees does not fall due again"]
 fn a_look_freed_by_a_restore_falls_due_at_the_next_pass() {
     let mut world = World::new();
     world.insert_resource(Time::new());

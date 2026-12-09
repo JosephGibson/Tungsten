@@ -1369,7 +1369,7 @@ fn across_floors_the_probe_gives_a_records_floor_under_a_table() {
 }
 
 #[test]
-#[ignore = "kit-debug-pass I1"]
+#[ignore = "known issue: a late look tells only the records younger than its unslowed interval"]
 fn a_far_perceivers_look_tells_what_it_heard_since_its_last() {
     use crate::ai::detail::{AiBand, AiDetail, ai_band};
     use tungsten_core::{CameraState, WindowSize};
@@ -1418,7 +1418,7 @@ fn a_far_perceivers_look_tells_what_it_heard_since_its_last() {
 }
 
 #[test]
-#[ignore = "kit-debug-pass I2"]
+#[ignore = "known issue: a record as old as the interval is told again"]
 fn a_record_as_old_as_the_interval_is_not_told_again() {
     // A sourceless noise heard on the step of the teller's look is told at
     // it; at the next look, 60 steps on, it is as old as the 1 s interval,
@@ -1449,7 +1449,7 @@ fn a_record_as_old_as_the_interval_is_not_told_again() {
 }
 
 #[test]
-#[ignore = "kit-debug-pass I3"]
+#[ignore = "known issue: a sourceless noise is a record a teller"]
 fn one_sourceless_noise_is_one_record_and_evicts_no_sighting() {
     // Five perceivers, each hearing every noise and sharing with the rest,
     // 4 slots each, each remembering a sighting of the quarry 1 s old. One
@@ -1487,7 +1487,7 @@ fn one_sourceless_noise_is_one_record_and_evicts_no_sighting() {
 }
 
 #[test]
-#[ignore = "kit-debug-pass I4"]
+#[ignore = "known issue: a full memory drops a fresh sighting for an older telling"]
 fn a_full_memory_keeps_a_fresh_sighting_over_an_older_telling() {
     // The keeper, first in the World's order, keeps one record and sees the
     // quarry at every step's look. The teller looks at steps 2 and 14 and
@@ -1530,7 +1530,7 @@ fn a_full_memory_keeps_a_fresh_sighting_over_an_older_telling() {
 }
 
 #[test]
-#[ignore = "kit-debug-pass I6"]
+#[ignore = "known issue: a perceiver is told a record of itself"]
 fn a_perceiver_is_told_no_record_of_itself() {
     // Two guards of one team: the hearer hears the noise the other made and
     // shares with its team; the one that made it is told nothing of itself.
