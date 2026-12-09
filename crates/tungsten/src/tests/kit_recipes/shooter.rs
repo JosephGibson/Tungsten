@@ -34,7 +34,9 @@ use tungsten_core::{
     SaveSlots, Schedule, Transform, World, system,
 };
 
-use super::{DTS, body_at, drawn_at, frames_for, point_of, recipe, spawn, tagged, traced_steps};
+use super::{
+    DTS, Recipe, body_at, drawn_at, frames_for, point_of, recipe, spawn, tagged, traced_steps,
+};
 use crate::kit::{
     Abilities, AbilityUsed, Aim, Children, ContactDamage, ContactTouch, CooldownElapsed, Counters,
     DamagePart, DamageRequest, Damaged, DamagedPart, Effect, EffectInstance, EffectRequest,
@@ -1245,7 +1247,7 @@ fn used(harness: &Harness, breacher: Entity, name: &str) -> usize {
 }
 
 /// The breacher, aiming at a wing to its left.
-fn breacher(dt: f32) -> (Harness, Entity) {
+fn breacher(dt: f32) -> (Recipe, Entity) {
     let mut harness = recipe(GENRE, KitPlugins::set(), dt);
     let breacher = spawn(&mut harness, "breacher", [0.0, 0.0]);
     spawn(&mut harness, "wing", [-200.0, 0.0]);

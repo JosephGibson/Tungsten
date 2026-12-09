@@ -55,7 +55,7 @@ const GENRE: &str = "platformer";
 
 /// The hero standing on the ground: the ground's top at y 290, the hero's
 /// feet on it.
-fn hero_on_ground(dt: f32, plugins: PluginSet) -> (super::Harness, tungsten_core::Entity) {
+fn hero_on_ground(dt: f32, plugins: PluginSet) -> (super::Recipe, tungsten_core::Entity) {
     let mut harness = recipe(GENRE, plugins, dt);
     spawn(&mut harness, "ground", [0.0, 300.0]);
     let hero = spawn(&mut harness, "hero", [0.0, 270.0]);
@@ -777,7 +777,7 @@ fn meetings(harness: &mut super::Harness, frames: u32) -> Vec<Meeting> {
 
 /// The armoury: armour whose left face is at x 90 and a column of 16 px
 /// tiles over x −120 to −104.
-fn armoury(dt: f32) -> super::Harness {
+fn armoury(dt: f32) -> super::Recipe {
     use tungsten_core::{LayerKind, TilemapData, TilemapInstance, TilemapRegistry};
 
     let mut harness = recipe(GENRE, KitPlugins::set(), dt);
@@ -1283,7 +1283,7 @@ fn a_fire_proof_targets_dropped_parts_float_one_immune_beside_its_number() {
 /// The hills: 16 px cells, the floor's top at y 240; a 2:1 ramp from x 64
 /// up to a plateau at y 208 from x 128 to 224, a 45° slope down from it to
 /// the floor at x 256, and a one-way ledge at y 160 from x 384 to 496.
-fn hills(dt: f32) -> super::Harness {
+fn hills(dt: f32) -> super::Recipe {
     use tungsten_core::{
         LayerKind, Slope, TileProps, TilemapData, TilemapInstance, TilemapRegistry,
     };
@@ -1762,7 +1762,7 @@ fn impact(event: &tungsten_core::physics::ContactBegan) -> Option<crate::kit::Cu
 /// A recipe harness whose game registers `impact` and stages the impact
 /// rule, `staged/impacts.json`, outside the shared manifest, which names no
 /// game event.
-fn impact_recipe(dt: f32) -> super::Harness {
+fn impact_recipe(dt: f32) -> super::Recipe {
     use crate::kit::CuesOnEvent;
     use tungsten_core::StagedLoad;
 

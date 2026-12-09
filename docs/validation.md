@@ -34,6 +34,8 @@ Rows combine: use each applicable command once per verification stage, keeping t
 
 A clean checkout or non-trivial dependency/runtime change runs both manifest validation and smoke under the existing rules. Documentation/QA-only work needs its CPU gates and no hardware run unless it changes a hardware workflow's behavior.
 
+The kit's recipes pin their end state (`crates/tungsten/src/tests/kit_recipes/digests.rs`): each `recipe()` a test of that folder builds checks its World's `save::state_digest`, every registered value it holds, against its line of `crates/tungsten/tests/fixtures/kit/digests.txt` when it drops, so a kit change names the recipes it moved; a failing test reports its first moved recipe alone. `TUNGSTEN_KIT_DIGESTS` unset checks, `write` rewrites each recipe's line and `off` skips; `TUNGSTEN_KIT_RECIPE_WORKERS=<n>` (2 to 16) runs every recipe on a forced pool of `n` against the same pins, the pool against serial. A change that means to move a recipe's end state rewrites the pins with `TUNGSTEN_KIT_DIGESTS=write cargo test -p tungsten --locked --lib kit_recipes`, and the commit that moves a pin lists the moved keys, which are the pin file's `git diff`, with the reason each moved: in its plan's evidence row, or in the session's report where no plan holds one, the message staying one line. A moved key the change does not explain is a defect of the change.
+
 ## Read-only selector
 
 From the repository root:

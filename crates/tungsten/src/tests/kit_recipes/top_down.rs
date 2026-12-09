@@ -60,7 +60,7 @@ use tungsten_core::{
 };
 
 use super::{
-    DTS, body_at, drawn_at, frames_for, overlap_reversed, point_of, recipe, spawn, tagged,
+    DTS, Recipe, body_at, drawn_at, frames_for, overlap_reversed, point_of, recipe, spawn, tagged,
     teleport, traced_steps,
 };
 use crate::kit::sim::{Body, SimClock, SimState, SkipReason, skip, space_of};
@@ -2332,7 +2332,7 @@ fn meetings(harness: &mut Harness, frames: u32) -> Vec<Meeting> {
 
 /// The garden: hedges whose left faces are at x 90 and 190, and the stone
 /// wall's at x 290.
-fn garden(dt: f32) -> Harness {
+fn garden(dt: f32) -> Recipe {
     let mut harness = recipe(GENRE, KitPlugins::set(), dt);
     spawn(&mut harness, "hedge", [100.0, 100.0]);
     spawn(&mut harness, "hedge", [200.0, 100.0]);

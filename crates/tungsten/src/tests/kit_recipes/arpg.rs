@@ -40,7 +40,7 @@ use glam::Vec2;
 use tungsten_core::{CameraController, CameraRig, Entity, FixedRig, Orientation};
 use tungsten_render::SpriteInstance;
 
-use super::{DTS, body_at, drawn_at, frames_for, point_of, recipe, register_sprite, spawn};
+use super::{DTS, Recipe, body_at, drawn_at, frames_for, point_of, recipe, register_sprite, spawn};
 use crate::kit::build::{ItemRoll, roll_item};
 use crate::kit::{
     Affix, Damaged, DamagedPart, Inventory, Item, ItemBase, ItemPlace, KitPlugins, KitRng,
@@ -58,7 +58,7 @@ const CRIT: u64 = 2638;
 
 /// The volley's hit on the brute, its parts' amounts, and the caster, after
 /// `attack` is pressed under `seed` with the brute in the caster's hitbox.
-fn volley(dt: f32, seed: u64) -> (Harness, Entity, Damaged, Vec<f32>) {
+fn volley(dt: f32, seed: u64) -> (Recipe, Entity, Damaged, Vec<f32>) {
     let mut harness = recipe(GENRE, KitPlugins::set(), dt);
     let caster = spawn(&mut harness, "caster", [0.0, 0.0]);
     let brute = spawn(&mut harness, "brute", [40.0, 0.0]);
@@ -756,7 +756,7 @@ fn the_vendor_buys_the_wand_back() {
 
 /// The caster beside a still brute to its right, owning `cinder_volley` at
 /// level 10 with `lines` placed on it.
-fn volley_caster(dt: f32, lines: Vec<crate::kit::SkillLine>) -> (Harness, Entity) {
+fn volley_caster(dt: f32, lines: Vec<crate::kit::SkillLine>) -> (Recipe, Entity) {
     use tungsten_core::DataRef;
 
     use crate::kit::Abilities;
@@ -906,7 +906,7 @@ fn a_repeats_line_casts_the_volley_twice_the_second_repeated() {
 /// before it a pack of twelve still brutes, four columns of three 50 px
 /// apart, the nearest 240 px to its right. An explain ring keeps the
 /// hits.
-fn pack_caster(dt: f32, band: bool) -> (Harness, Entity, Vec<Entity>) {
+fn pack_caster(dt: f32, band: bool) -> (Recipe, Entity, Vec<Entity>) {
     use tungsten_core::DataRef;
 
     use crate::kit::{Abilities, KitExplain, Line, SkillLine, TagFilter};
@@ -1548,7 +1548,7 @@ fn an_area_line_widens_the_frost_nova() {
 /// The magus: the caster, owning `cinder_volley` at level 10 linked to
 /// §9.1's three supports from its entry's data form, an explain ring
 /// kept; before it the pack of twelve still brutes `pack_caster` stands.
-fn linked_magus(dt: f32) -> (Harness, Entity, Vec<Entity>) {
+fn linked_magus(dt: f32) -> (Recipe, Entity, Vec<Entity>) {
     use crate::kit::KitExplain;
 
     use super::with_abilities;
@@ -1718,7 +1718,7 @@ fn threefold_is_inert_on_strike() {
 /// 200 px east; and behind it a row of three for the chains, 60 px apart,
 /// off the side embers' paths and within an ember's 480 px, the last one
 /// only a third chain would reach.
-fn magus(dt: f32) -> (Harness, Entity, Entity, Vec<Entity>) {
+fn magus(dt: f32) -> (Recipe, Entity, Entity, Vec<Entity>) {
     use crate::kit::{Abilities, KitExplain, SkillLine};
 
     let mut harness = recipe(GENRE, KitPlugins::set(), dt);
@@ -2025,7 +2025,7 @@ fn hard() -> crate::kit::WorldSource {
 
 /// The rare fen brute under hard difficulty and the fenwalker in its
 /// maul's reach, after their first step.
-fn fen_brute(dt: f32) -> (Harness, Entity, Entity) {
+fn fen_brute(dt: f32) -> (Recipe, Entity, Entity) {
     use crate::kit::WorldSources;
 
     let mut harness = recipe(GENRE, KitPlugins::set(), dt);
@@ -2432,7 +2432,7 @@ struct InVault;
 
 /// A harness at `dt` with the vault spawned at the ground's origin, its
 /// `orientation` making the World's view isometric.
-fn vault(dt: f32) -> Harness {
+fn vault(dt: f32) -> Recipe {
     let mut harness = recipe(GENRE, KitPlugins::set(), dt);
     harness
         .world_mut()
@@ -2662,7 +2662,7 @@ struct InOssuary;
 /// A harness at `dt` with the ossuary spawned at the ground's origin and
 /// stepped once: its table of floors 0 and 1, its sexton on the gallery,
 /// floor 1, over its sexton in the pit, floor 0, at one ground point.
-fn ossuary(dt: f32) -> (Harness, Entity, Entity) {
+fn ossuary(dt: f32) -> (Recipe, Entity, Entity) {
     let mut harness = recipe(GENRE, KitPlugins::set(), dt);
     let room = harness
         .world_mut()
