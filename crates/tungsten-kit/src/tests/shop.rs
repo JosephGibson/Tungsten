@@ -326,3 +326,58 @@ fn the_shop_action_opens_one_visit_and_a_restore_ends_it() {
         ("do.0.shop", "cue event with an other entity, the customer")
     );
 }
+
+// The kit debug pass, slice B: a price's arithmetic and the ledger's save.
+
+#[test]
+#[ignore = "kit-debug-pass B3"]
+fn a_share_of_seven_tenths_pays_its_floor_and_a_half_way_price_rounds_up() {
+    let (mut world, keeper, customer) = rig(4);
+    let mut shop = json!({
+        "name": "Chandlery",
+        "stock": [{ "item": "hood", "price": 10 }, { "item": "oil_flask", "price": 5 }],
+        "buys": { "any": ["item.hood"] },
+        "sell": 0.7
+    });
+    world.resource_mut::<DataRegistry>().insert(
+        "chandlery",
+        serde_json::from_value::<Shop>(shop.clone()).unwrap(),
+    );
+    open(&mut world, keeper, customer);
+    buy(&mut world, "hood").unwrap();
+    assert_eq!(coins(&world), 40, "bought at 10");
+    let sale = sell(&mut world, 0, 1);
+    // A scale of a tenth off a point of trust: 5 × 0.9 = 4.5.
+    shop["scale"] = json!({ "counter": "trust", "per": -0.1, "min": 0.5, "max": 1.5 });
+    world
+        .resource_mut::<DataRegistry>()
+        .insert("chandlery", serde_json::from_value::<Shop>(shop).unwrap());
+    world.get_mut::<Counters>(keeper).unwrap().set("trust", 1);
+    let price = price_of(&world, "oil_flask");
+    assert_eq!(
+        (sale, price),
+        (Ok(7), Some(5)),
+        "a sale pays floor(10 × 0.7) and a buy costs round(5 × 0.9)"
+    );
+}
+
+#[test]
+#[ignore = "kit-debug-pass B6"]
+fn a_capture_before_the_first_sale_restores_a_shop_that_has_sold_nothing() {
+    let (mut world, keeper, customer) = rig(4);
+    world.resource_mut::<Counters>().set("day", 4);
+    // Before any give or buy, so before the first uid or sale.
+    let saved = capture_world(&world).unwrap();
+    open(&mut world, keeper, customer);
+    buy(&mut world, "hood").unwrap();
+    buy(&mut world, "hood").unwrap();
+    assert_eq!(shop_stock(&world)[1].2, Some(0), "both sold");
+    // The run is abandoned for the save, in the same session.
+    restore_world(&mut world, &saved, &(Restored,)).unwrap();
+    open(&mut world, keeper, customer);
+    assert_eq!(
+        shop_stock(&world)[1].2,
+        Some(2),
+        "the save holds no sale, so both hoods are left after its load"
+    );
+}

@@ -1356,3 +1356,77 @@ fn a_save_restored_into_a_started_run_in_the_village_leaves_one_resident_a_key()
         "one live resident a key after a restore"
     );
 }
+
+// The kit debug pass, slice B: a holder's keyed draws after a load, with an
+// item worn.
+
+#[test]
+#[ignore = "kit-debug-pass B4"]
+fn a_status_gained_after_a_load_draws_the_kept_runs_level_on_a_holder_wearing_an_item() {
+    use crate::items::inventory::{ItemPlace, move_item};
+    // The hamlet at its second step, Cole with a ring slot and a band worn.
+    let ringed = |fresh: bool| {
+        let (mut world, mut schedule) = rig(SimPlugin::new());
+        if fresh {
+            churn(&mut world);
+        }
+        let band: ItemBase = serde_json::from_value(json!({
+            "name": "Band", "icon": "band", "slot": "ring",
+            "implicit": [{ "stat": "mood", "modifier": { "add": 1 } }]
+        }))
+        .unwrap();
+        world.resource_mut::<DataRegistry>().insert("band", band);
+        let cole = hamlet(&mut world, ADA_RATE).cole;
+        world.insert(cole, Inventory::new(2).with_slot("ring", "ring"));
+        if !fresh {
+            step(&mut world, &mut schedule);
+            step(&mut world, &mut schedule);
+            assert!(give_item(&mut world, cole, Item::new("band")).is_ok());
+            move_item(
+                &mut world,
+                cole,
+                ItemPlace::Cell(0),
+                ItemPlace::worn("ring"),
+            )
+            .unwrap();
+        }
+        world
+    };
+    let mut kept = ringed(false);
+    let save = saved(&kept);
+    let mut loaded = ringed(true);
+    let report = restore_world(&mut loaded, &save, &(Restored,)).unwrap();
+    assert!(report.is_clean(), "{report:?}");
+    let worn = |world: &World| {
+        let bag = world.get::<Inventory>(named(world, "cole")).unwrap();
+        bag.worn("ring").map(|item| item.base().to_owned())
+    };
+    assert_eq!(
+        worn(&loaded),
+        Some("band".to_owned()),
+        "worn after the load"
+    );
+
+    // The fever on `called` now: its instance's serial and the level its
+    // band drew from the holder's keyed stream.
+    let fevered = |world: &mut World, called: &str| -> (u64, Vec<(u32, f64)>) {
+        let holder = named(world, called);
+        let fever = EffectRequest::new(holder, DataRef::by_id("fever"))
+            .with_amount(0.2)
+            .apply(world);
+        assert_eq!(fever, Applied::Applied);
+        let state = world.get::<SimState>(holder).unwrap();
+        assert_eq!(state.statuses.len(), 1, "{called}'s one sim status");
+        (state.statuses[0].serial, state.statuses[0].drawn.clone())
+    };
+    // Bram wears nothing: his draw after the load is the kept run's.
+    let (kept_bram, loaded_bram) = (fevered(&mut kept, "bram"), fevered(&mut loaded, "bram"));
+    assert_eq!(kept_bram.1.len(), 1, "the fever's one drawn band");
+    assert_eq!(loaded_bram, kept_bram);
+    let ((kept_serial, kept_drawn), (loaded_serial, loaded_drawn)) =
+        (fevered(&mut kept, "cole"), fevered(&mut loaded, "cole"));
+    assert_eq!(
+        loaded_drawn, kept_drawn,
+        "Cole's fever drew another level after the load: its serial is {loaded_serial} there and {kept_serial} in the kept run"
+    );
+}

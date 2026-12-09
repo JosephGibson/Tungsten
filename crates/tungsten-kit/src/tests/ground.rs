@@ -468,3 +468,71 @@ fn a_spoiling_item_is_stamped_on_landing() {
     let flask = lay(&mut world, &Item::new("oil_flask"), Vec2::ZERO, pell).unwrap();
     assert_eq!(made(&world, flask), 0);
 }
+
+// The kit debug pass, slice B: the two recorded rows on a laid drop.
+
+#[test]
+#[ignore = "kit-debug-pass KI-96"]
+fn a_laid_drop_lies_on_the_ground_after_a_save_and_load() {
+    let rig_with_dropper = || {
+        let (mut world, schedule) = rig();
+        let warden = collector(&mut world, 50.0, 4);
+        saves::name(&mut world, warden, None, "warden").unwrap();
+        (world, schedule, warden)
+    };
+    let (mut world, _, warden) = rig_with_dropper();
+    give(&mut world, warden, "oil_flask", 3);
+    drop_item(&mut world, warden, 0, 2).unwrap();
+    let lying = |world: &World| -> Vec<(String, u32)> {
+        world
+            .query::<(Entity, &GroundItem)>()
+            .map(|(_, ground)| (ground.item().base().to_owned(), ground.item().count()))
+            .collect()
+    };
+    assert_eq!(lying(&world), [("oil_flask".to_owned(), 2)]);
+    let saved = capture_world(&world).unwrap();
+    let (mut fresh, _, warden) = rig_with_dropper();
+    restore_world(&mut fresh, &saved, &(Restored,)).unwrap();
+    assert_eq!(held(&fresh, warden, "oil_flask"), 1, "the bag as saved");
+    assert_eq!(
+        lying(&fresh),
+        [("oil_flask".to_owned(), 2)],
+        "the drop that lay on the ground at the save lies there after the load"
+    );
+}
+
+#[test]
+#[ignore = "kit-debug-pass KI-16"]
+fn a_collected_ground_item_shows_no_label_in_the_frame_it_is_taken() {
+    let (mut world, mut schedule) = rig();
+    let warden = collector(&mut world, 0.0, 4);
+    let flasks = lying(&mut world, 200.0, Item::new("oil_flask").with_count(3));
+    let labels = |world: &mut World| -> Vec<String> {
+        world
+            .resource_mut::<WorldLabels>()
+            .drain()
+            .map(|label| label.text)
+            .collect()
+    };
+    // Out of reach it is labelled.
+    schedule.run_stage(Stage::PostUpdate, &mut world, |_, _| {});
+    assert_eq!(labels(&mut world), ["Oil Flask \u{d7}3"]);
+    // One frame as the app runs it: the step, the present phase, then the
+    // flush.
+    let near = Vec2::new(2.0, 0.0);
+    world.get_mut::<Position>(flasks).unwrap().0 = near;
+    world.get_mut::<PrevPosition>(flasks).unwrap().0 = near;
+    world.resource_mut::<Time>().advance_frame(STEP);
+    schedule.run_stage(Stage::FixedUpdate, &mut world, |_, _| {});
+    schedule.run_stage(Stage::PostUpdate, &mut world, |_, _| {});
+    assert_eq!(held(&world, warden, "oil_flask"), 3, "taken this frame");
+    assert!(
+        world.has::<crate::lifecycle::ended::Despawning>(flasks),
+        "marked for this frame's flush"
+    );
+    assert_eq!(
+        labels(&mut world),
+        [] as [&str; 0],
+        "an item a collector took this frame is labelled no more"
+    );
+}

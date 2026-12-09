@@ -638,3 +638,34 @@ fn a_description_added_twice_panics_and_lookups_find_it() {
     });
     assert!(twice.is_err());
 }
+
+// The kit debug pass, slice B: a description against the code it describes.
+
+#[test]
+#[ignore = "kit-debug-pass B8"]
+fn the_item_bases_weapon_field_says_an_attack_reads_its_block() {
+    let world = world();
+    let descriptions = world.resource::<KitDescriptions>();
+    let doc = |shape: &str, field: &str| {
+        descriptions
+            .get_shape(shape)
+            .unwrap_or_else(|| panic!("no shape {shape}"))
+            .fields()
+            .iter()
+            .find(|described| described.name() == field)
+            .unwrap_or_else(|| panic!("{shape}: no field {field}"))
+            .doc()
+    };
+    // A skill's `weapon_share` reads the block its holder wears (`D-332`).
+    let share = described(descriptions)
+        .flat_map(ComponentDescription::fields)
+        .find(|described| described.name() == "weapon_share")
+        .expect("a described `weapon_share`")
+        .doc();
+    assert!(share.contains("weapon block"), "{share}");
+    let weapon = doc("item_base", "weapon");
+    assert!(
+        !weapon.contains("no attack"),
+        "an attack with a `weapon_share` reads the block, and `item_base.weapon` says: {weapon}"
+    );
+}

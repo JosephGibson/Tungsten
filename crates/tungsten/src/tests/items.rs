@@ -552,3 +552,35 @@ fn a_talks_end_closes_its_box_before_the_shop_it_opened_shows() {
         "the talk's end closed the box before the shop showed over it"
     );
 }
+
+// The kit debug pass, slice B: a worn item's refused drop.
+
+#[test]
+#[ignore = "kit-debug-pass B7"]
+fn a_refused_drop_of_a_worn_item_leaves_it_worn() {
+    let (mut ui, warden, _) = rig();
+    // The hood has a slot and no `ground`.
+    give(ui.world_mut(), warden, "oilskin_hood", 1);
+    opened(&mut ui, warden);
+    click(&mut ui, "cells/0");
+    click(&mut ui, "wear");
+    let worn = |ui: &UiHarness| {
+        let worn = bag(ui, warden).worn("hood");
+        worn.map(|item| item.base().to_owned())
+    };
+    assert_eq!(worn(&ui).as_deref(), Some("oilskin_hood"));
+    assert!(toasts(&ui).is_empty(), "{:?}", toasts(&ui));
+
+    click(&mut ui, "worn/hood");
+    click(&mut ui, "drop");
+    assert_eq!(toasts(&ui), ["It cannot be dropped"], "refused, with why");
+    assert_eq!(
+        worn(&ui).as_deref(),
+        Some("oilskin_hood"),
+        "a refused drop leaves the hood worn; its cells: {:?}",
+        bag(&ui, warden)
+            .cells()
+            .map(|cell| cell.map(Item::base))
+            .collect::<Vec<_>>()
+    );
+}

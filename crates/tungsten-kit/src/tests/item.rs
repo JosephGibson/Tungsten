@@ -1256,3 +1256,54 @@ fn a_gone_unique_warns_once_and_shows_its_base() {
     assert_eq!(written["values"], json!([18.0]));
     assert_eq!(item(written).unwrap(), band);
 }
+
+// The kit debug pass, slice B: an item line's load checks and the local fold.
+
+#[test]
+#[ignore = "kit-debug-pass B1"]
+fn an_item_line_on_a_stat_spent_at_a_use_that_waits_for_the_hit_is_refused_at_load() {
+    let world = rig();
+    // The load: the parse, then the kind's check against the declared tags.
+    let load = base(json!({
+        "name": "Band", "icon": "band", "slot": "ring",
+        "implicit": [{ "stat": "area", "modifier": { "pct": 0.2 }, "against": { "all": ["team.player"] } }]
+    }))
+    .and_then(|band| {
+        crate::items::base::check_base(&band, &world)
+            .map_err(|missing| format!("{}: {}", missing.field, missing.kind))
+    });
+    assert!(
+        load.is_err(),
+        "`area` is spent at a use and `against` waits for the hit, a line `Effect::with_line` panics on when the band is worn; the load took it"
+    );
+}
+
+#[test]
+#[ignore = "kit-debug-pass B2"]
+fn a_local_damage_line_reaches_each_part_its_with_covers() {
+    let mut world = rig();
+    let types: crate::damage::kinds::DamageTypes =
+        serde_json::from_value(json!({ "elemental.fire": {}, "elemental.cold": {} })).unwrap();
+    world.resource_mut::<DataRegistry>().insert("types", types);
+    let rod = base(json!({
+        "name": "Ember Rod", "icon": "rod",
+        "implicit": [
+            { "stat": "damage", "modifier": { "pct": 0.5 }, "with": { "any": ["elemental"] }, "local": true }
+        ],
+        "weapon": { "damage": { "elemental.fire": [2, 5] }, "use_time": 1 }
+    }))
+    .unwrap();
+    world
+        .resource_mut::<DataRegistry>()
+        .insert("ember_rod", rod);
+    let block = built(&world, &Item::new("ember_rod"))
+        .unwrap()
+        .block()
+        .cloned()
+        .unwrap();
+    assert_eq!(
+        block.damage().collect::<Vec<_>>(),
+        [("elemental.fire", [3.0, 7.5])],
+        "a part of type `elemental.fire` carries `elemental`, so the line's `with` passes it: (2, 5) × 1.5"
+    );
+}

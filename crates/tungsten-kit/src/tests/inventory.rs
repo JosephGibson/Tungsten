@@ -1186,3 +1186,62 @@ fn a_scenes_bag_stamps_its_spoiling_items_at_spawn() {
         "made now, kept, never spoils"
     );
 }
+
+// The kit debug pass, slice B: a worn item's status through a restore.
+
+#[test]
+#[ignore = "kit-debug-pass B5"]
+fn a_restore_leaves_a_worn_items_line_as_its_text_shows_it_under_a_status_strength() {
+    use crate::foundation::stats::Modifier;
+    let bag = json!({ "cells": 2, "slots": { "ring_1": "ring" }, "items": ["ring"] });
+    let (mut world, _, source) = saved_rig(&bag);
+    let warden = spawn_holder(&mut world, source);
+    world.insert(
+        warden,
+        Stats::new()
+            .with(Stats::DAMAGE, 10.0)
+            .with(Stats::STATUS_STRENGTH, 1.0),
+    );
+    move_item(
+        &mut world,
+        warden,
+        ItemPlace::Cell(0),
+        ItemPlace::worn("ring_1"),
+    )
+    .unwrap();
+    assert_eq!(damage_of(&world, warden), 12.0, "10 + the ring's 2");
+    // The wearer's statuses act at half strength from here on.
+    assert!(world.get_mut::<Stats>(warden).unwrap().add_modifier(
+        Stats::STATUS_STRENGTH,
+        "weakness",
+        Modifier::Mul(0.5)
+    ));
+    let before = damage_of(&world, warden);
+    let saved = capture_world(&world).unwrap();
+
+    let (mut fresh, ..) = saved_rig(&bag);
+    restore_world(&mut fresh, &saved, &(Restored,)).unwrap();
+    let warden = restored_holder(&fresh);
+    let strength = fresh
+        .get::<Stats>(warden)
+        .unwrap()
+        .get(Stats::STATUS_STRENGTH);
+    assert_eq!(strength, Some(0.5), "the modifier saved");
+    let worn = inventory(&fresh, warden)
+        .unwrap()
+        .worn("ring_1")
+        .unwrap()
+        .clone();
+    let texts: Vec<String> = built(&fresh, &worn)
+        .unwrap()
+        .lines()
+        .iter()
+        .map(|line| line.text().to_owned())
+        .collect();
+    assert_eq!(texts, ["+2 damage"]);
+    assert_eq!(
+        (before, damage_of(&fresh, warden)),
+        (12.0, 12.0),
+        "the ring shows +2 damage and gave it before the save; the restore's rebuild gives what it shows"
+    );
+}
