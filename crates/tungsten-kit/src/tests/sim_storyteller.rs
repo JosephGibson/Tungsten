@@ -502,7 +502,6 @@ fn a_save_through_a_slots_text_keeps_the_storytellers_points_to_the_bit() {
 }
 
 #[test]
-#[ignore = "kit-debug-pass G10"]
 fn an_entry_that_loads_runs_its_checks_whatever_its_phases_days() {
     let (mut world, mut schedule) = rig();
     step(&mut world, &mut schedule);

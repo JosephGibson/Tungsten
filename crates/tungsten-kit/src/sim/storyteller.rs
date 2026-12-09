@@ -117,7 +117,8 @@ impl Phases {
     fn on_at(self, elapsed: u64, day: u64) -> bool {
         let on = days_ms(self.on, day).max(1);
         let off = days_ms(self.off, day);
-        off == 0 || elapsed % (on + off) < on
+        // Days past what a `u64` of milliseconds holds are one phase on.
+        off == 0 || elapsed % on.saturating_add(off) < on
     }
 }
 
