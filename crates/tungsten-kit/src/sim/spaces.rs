@@ -839,6 +839,16 @@ fn membership(world: &mut World) {
             .resource_mut::<SpaceIndex>()
             .occupants_mut(space)
             .retain(|held| *held != holder);
+        // Its lines leave the space with it. Their source is its slot's:
+        // a contributor in that slot here has written its own over them.
+        let taken = world
+            .resource::<SpaceIndex>()
+            .occupants_of(space)
+            .iter()
+            .any(|held| held.id() == holder.id() && world.has::<Contributes>(*held));
+        if !taken && let Some(stats) = world.get_mut::<Stats>(space) {
+            stats.remove_modifiers(&contribution_source(holder));
+        }
         crate::sim::pass::changed(world, space);
     }
 }

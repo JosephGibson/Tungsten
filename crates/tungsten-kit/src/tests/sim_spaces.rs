@@ -992,7 +992,6 @@ fn floored_space_the_outdoors_holds_a_body_on_an_unclaimed_floor() {
 }
 
 #[test]
-#[ignore = "kit-debug-pass E1"]
 fn a_despawned_contributors_lines_come_off_its_space() {
     let (mut world, mut schedule) = rig();
     let shack = space(
