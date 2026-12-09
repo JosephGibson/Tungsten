@@ -8,6 +8,7 @@ cutscene b31efcc4e180f6ef
 ecs cbf29ce484222325
 encounters 6343fd94ab5999cf
 floors a9fdc8011aa52d9a
+fray 1c1def56eedb3cd1
 friction cbf29ce484222325
 generate 3e9d4f4a7af5bec1
 gpu 952e4c9f8fa60c40

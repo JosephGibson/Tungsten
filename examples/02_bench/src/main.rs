@@ -24,6 +24,7 @@ mod cutscene;
 mod ecs;
 mod encounters;
 mod floors;
+mod fray;
 mod r#gen;
 mod generate;
 mod gpu;
@@ -92,6 +93,7 @@ const BENCHES: &[&Bench] = &[
     &loot::BENCH,
     &iso::BENCH,
     &floors::BENCH,
+    &fray::BENCH,
 ];
 
 fn main() -> anyhow::Result<()> {

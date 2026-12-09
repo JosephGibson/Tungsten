@@ -34,6 +34,7 @@ use crate::crowd::{self, CrowdBenchCounts, CrowdState};
 use crate::cutscene::{self, Replay};
 use crate::encounters::{self, EncountersCounts, EncountersState, Villager};
 use crate::floors::{self, FloorsCounts, FloorsState, Resident};
+use crate::fray::{self, FrayCounts};
 use crate::r#gen::{self, TextureSink};
 use crate::generate::{self, GenerateCounts, GenerateState};
 use crate::horde::{HordeCounts, HordeTally};
@@ -133,6 +134,7 @@ fn harness(cfg: &BenchConfig) -> Harness {
         "sim" => sim::startup(harness.world_mut(), &mut textures, cfg),
         "iso" => iso::startup(harness.world_mut(), &mut textures, cfg),
         "floors" => floors::startup(harness.world_mut(), &mut textures, cfg),
+        "fray" => fray::startup(harness.world_mut(), &mut textures),
         other => panic!("no guard startup for bench {other}"),
     }
     harness
@@ -1600,6 +1602,70 @@ fn guards_volleys() {
         "volleys: the guard drew nothing"
     );
     pin(&reading, harness.world(), "volleys");
+}
+
+/// `fray` at `min` (8.11): the turrets kept; over the window waves
+/// started and the unique's handler called, and at some window frame
+/// walkers walking, stopped by a hit, holding threat and their passive
+/// lines, and lamps at their walkers' hands: `waves`, `handlers`,
+/// `walker`, the hit stop's four, `threat`, `passives_apply` and
+/// `point_follow` each at work.
+#[test]
+fn guards_fray() {
+    let bench = knobs::select(BENCHES, Some("fray")).expect("a bench");
+    let cfg = knobs::resolve(bench, Some("min"), None, None).expect("a configuration");
+    assert_eq!(cfg.row(), "fray", "the configuration measures another row");
+    let mut harness = harness(&cfg);
+    let turrets = knob(&cfg, "turrets");
+    let mut first: Option<FrayCounts> = None;
+    let mut last = FrayCounts::default();
+    let mut most = FrayCounts::default();
+    let reading = measure_checking(
+        &mut harness,
+        cfg.bench.warmup,
+        view_drawable,
+        |world, frame| {
+            let now = fray::counts(world);
+            assert_eq!(now.turrets, turrets, "window frame {frame}: turrets");
+            first.get_or_insert(now);
+            last = now;
+            most.walkers = most.walkers.max(now.walkers);
+            most.bolts = most.bolts.max(now.bolts);
+            most.walking = most.walking.max(now.walking);
+            most.stopped = most.stopped.max(now.stopped);
+            most.threat = most.threat.max(now.threat);
+            most.followers = most.followers.max(now.followers);
+            most.passive = most.passive.max(now.passive);
+        },
+    );
+    let first = first.expect("the window's frames");
+    println!(
+        "fray at min: at most {} walkers, {} bolts, {} walking, {} stopped, {} with threat, {} with \
+         passives, {} lamps following; waves {} -> {}, marks {} -> {}",
+        most.walkers,
+        most.bolts,
+        most.walking,
+        most.stopped,
+        most.threat,
+        most.passive,
+        most.followers,
+        first.waves,
+        last.waves,
+        first.marks,
+        last.marks
+    );
+    assert!(last.waves > first.waves, "no wave started in the window");
+    assert!(last.marks > first.marks, "no handler call in the window");
+    assert!(most.walking > 0, "no walker judged its way");
+    assert!(most.stopped > 0, "no walker under a hit stop");
+    assert!(most.threat > 0, "no walker holding threat");
+    assert!(most.passive > 0, "no walker holding its passive lines");
+    assert!(most.followers > 0, "no lamp at its walker's hand");
+    assert!(
+        reading.max_sprite_instances > 0,
+        "fray: the guard drew nothing"
+    );
+    pin(&reading, harness.world(), "fray");
 }
 
 /// `surround` at `min` (8.14's first plan): the 24 attackers holding 24 of

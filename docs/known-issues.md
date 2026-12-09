@@ -192,6 +192,8 @@ Carried from the review, as of `0.27.0`.
 
 Carried findings from the dated passes listed above; later entries name their milestone or investigation. Those dates describe recorded evidence, not a fresh verification of every entry.
 
+- The kit perf pass's follow-ups (8.11, 0.123):
+  - **Systems no metric times.** No row hosts the umbrella's `dialogue_open`, `cutscene_cancel` and `shop_open`: each runs on a press alone and costs nothing in a frame without one. `sim-work` hosts `storyteller` and `hauling_lay`, and `fray` hosts `waves`, `threat`, the hit stop's four, `handlers`, `point_follow` and `passives_apply`, but at `default` each reads under the 0.02 ms an owned entry needs. The storyteller checks once in 36 frames and a cargo is laid once in 20, and a check or a lay costs less than the capture's 10 µs resolution, so no metric judges them. The two rows' guards assert their work instead (`perf-runs/20261209T204858Z-sim-work/`, `…T210938Z-fray/`, machine-local).
 - generated-content-quality's follow-ups (0.122, `D-340`):
   - **The doc map.** `docs/README.md` has no row for `docs/art-rubric.md`, which getting-started, `docs/assets.md` and the template's index link.
   - **01's sound script on the path.** `examples/01_platformer/tools/sfx.py:17` puts the template's `tools/` first on `sys.path`, on every import, where 01's `pixels.py` and 03's `generate.py` put it after their own folder, once: a 01 script named as a template script (`sounds.py`, `sprites.py`) would load the template's in the same process.

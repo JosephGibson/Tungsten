@@ -6,7 +6,7 @@ The rows `just perf` measures (`D-078` as redo 7.3 amends it), each owning one c
 just perf list                                   # every row, its kind and repeats
 just perf run ecs                                # one capture
 just perf sitting --quick                        # the working tree against the last tag, CPU rows, informational
-cargo run -p example-02-bench                    # physics at `default`, interactive; Tab cycles the thirty-one benchmarks
+cargo run -p example-02-bench                    # physics at `default`, interactive; Tab cycles the thirty-two benchmarks
 TUNGSTEN_BENCH=gpu TUNGSTEN_BENCH_PRESET=min cargo run -p example-02-bench
 ```
 
@@ -14,7 +14,7 @@ TUNGSTEN_BENCH=gpu TUNGSTEN_BENCH_PRESET=min cargo run -p example-02-bench
 
 ## Harness
 
-- **Two kinds of row.** The thirty-one benchmarks of `examples/02_bench/` (package `example-02-bench`) run one per launch, selected by `TUNGSTEN_BENCH` and `TUNGSTEN_BENCH_PRESET` and captured under `TUNGSTEN_SMOKE_FRAMES`, which pins dt to 1/60 s. The game rows run a game's own build in script mode (`D-225`) on an inline script the registry holds: setup steps, then the warm-up and the window, ending on the row's asserts; script mode pins dt too.
+- **Two kinds of row.** The thirty-two benchmarks of `examples/02_bench/` (package `example-02-bench`) run one per launch, selected by `TUNGSTEN_BENCH` and `TUNGSTEN_BENCH_PRESET` and captured under `TUNGSTEN_SMOKE_FRAMES`, which pins dt to 1/60 s. The game rows run a game's own build in script mode (`D-225`) on an inline script the registry holds: setup steps, then the warm-up and the window, ending on the row's asserts; script mode pins dt too.
 - **The bench binary.** `main.rs` resolves the configuration (`knobs.rs`: preset, then scale, then overrides, then validation) and builds the app through `bench_app`, which the counter guards build alike. `TUNGSTEN_BENCH_DESCRIBE=1` prints every benchmark's knobs and presets as JSON and `=config` the resolved configuration, before a window opens. `TUNGSTEN_OVERLAYS_ON=physics,systems,inspector` enables overlays. In an interactive run Tab relaunches the binary on the next benchmark, keeping the preset when it has it.
 - **Determinism.** Every random choice comes from `Pcg32::seeded(seed)` and dt is pinned, so one build replays one workload. No rendered text depends on wall-clock time. A capture's runs share a digest over the window's `physics:` and `bench:` lines.
 - **Assets.** `gen.rs` generates every bench texture under `bench_` IDs through a `TextureSink`: the renderer uploads them, and the counter guards' headless sink hands out the harness's handles and uploads nothing, so both register the same sprites, pages and batch keys. The bench's only asset files are `examples/02_bench/assets/manifest.json` and the `bench_heavy` shader and material it lists, which `gpu` loads after the root manifest; `boot` writes its own, seeded, under `target/bench-boot/`.
@@ -645,6 +645,24 @@ Owns storeys at scale (redo 8.13), drawn through the engine's default extracts u
 - **Owned:** `system.navigate` p50, p95 and p99, `system.physics_step` p50/p95 and `stage.extract` p50/p95; its first capture is functional only (`D-226`).
 - **Guards:** `bench.residents constant`, `bench.climbs >= 1` (a climb in every second) and `bench.batches <= 4` (two a floor drawn at `default`; 2 a frame).
 
+## `fray`
+
+Hosts the gameplay systems no other row ran with work (8.11): `waves` sending each nest's walkers, `walker` walking them, `threat` keeping their tables, the hit stop's four (`hit_stop_tick`, `_hold`, `_release`, `_present`), `handlers` calling a unique's handler on its wearer's hits, `point_follow` putting each lamp at its walker's sprite point and `passives_apply` applying each walker's passive nodes at its first step. Warm-up 240 frames, by which every nest's first wave is out. Module: `fray.rs`.
+
+- **Lanes.** 1,920 × 1,080 px, built in code, the camera showing it whole. Four static strips 1,600 px long from x = 160, their tops at y = 216, 432, 648 and 864, each with two nests 40 px over it at x = 480 and 1,440. Each nest's schedule sends three waves of `walkers` / 8 of its lane's walker, a member each 0.05 s and the next wave 0.5 s after the last clears; `fray_rearm` sets a schedule again once all three have cleared.
+- **Walkers.** A kinematic body (16 × 24) with a platformer controller at 100 px a second that the `walker` component walks, turning at its strip's ends; tags `bench.walker` and its lane's; a hurtbox (circle 12); 8 health, despawned at death; a threat table (half-life 2 s, at most 4); a passive tree of two linked nodes (+2 `max_health`, +10 % `move_speed`), both allocated; a 0.1 s hit stop on each damaged cue; and a lamp, its child, following the `hand` point (4, 0) that startup sets on the lean view's rect.
+- **Turrets.** `turrets` turrets taking the lanes and their two ends in turn (x = 120 and 1,800), stacked 10 px apart up from a walker's height. Each owns an inline skill: an `interval` trigger of 0.12 s at its lane's nearest walker within 1,800 px, its sheet's damage 4–6 `physical`, and a bolt at 900 px a second (a range of 1,800 px, linear motion, a hitbox of circle 4 on `bench.walker`). Each wears the unique `bench_fray_mark`, a ring whose handler, on `Hook::Hit`, counts its wearer's hits. The kit's random stream is seeded from `seed`.
+
+| Knob | Default | Range | Scales | Notes |
+| --- | --- | --- | --- | --- |
+| `walkers` | 240 | 8–2,048 | yes | Walkers a wave across the eight nests, two a lane, three waves to a schedule |
+| `turrets` | 24 | 4–96 | yes | Turrets at the lanes' ends, each casting a bolt at its lane's nearest walker every 0.12 s |
+
+- **Presets:** `min` (48 walkers, 8 turrets) and `default`.
+- **Counters:** `bench:` `turrets`, `walkers` (alive), `bolts` (in flight), `walking` (the walkers whose last grounded step judged the way ahead), `stopped` (under a hit stop), `threat` (holding a threat), `followers` (lamps put at their hand), `passive` (holding their nodes' lines), `waves` (started so far across the nests) and `marks` (the handler's calls so far), read from the frame's final state.
+- **Owned:** `system.walker` and `stage.update` p50/p95. The other hosted systems read 0.01 ms or less at p50 at `default`, under the 0.02 ms an owned entry needs. Its first capture is functional only (`D-226`).
+- **Guards:** `bench.turrets constant` and `bench.waves >= 8` (every nest's first wave started).
+
 ## `e01-pit`
 
 Example 01's heaviest frame: the full ball pit under the rope bridge with six enemies awake about the player (`features/run/pit.rs`). The script: `start_run` at frame 2, `fill_pit` to 12,000 balls at 30, `wake_foes` at 630, then 180 warm-up frames (warm-up 810 in all) and 300 measured; it ends asserting the `pit` probe (`balls` = 12,000, `foes_alive` = 6, `foes_awake` ≥ 5). 1920×1080, CPU, five repeats.
@@ -801,6 +819,7 @@ Ordinary tests that pin what a frame does, so a change that adds work fails `jus
 | `loot` | `guards_loot` | `loot` at `min` | the counters; each window frame the 4 drops rolled with none refused and the one monster spawned and rolled at its first step; by the window's end an affix drawn; view instances |
 | `iso` | `guards_iso` | `iso` at `default` | the actors, one map, the isometric view and the counters; each window frame the actors kept, the same standing and ground tiles drawn (some of each), the `bench:` line's counts and at most 4 sprite batches; instances = actors in view, each from its view point less its anchor, plus the standing and ground tiles drawn |
 | `floors` | `guards_floors` | `floors` at `default` | the residents, one block, the isometric view and the table; each window frame the residents kept, every floor holding some, a climb in the last second, the `bench:` line's counts and at most 4 sprite batches; instances = the residents and tiles on the focus's floor and under it, the camera fitting the block |
+| `fray` | `guards_fray` | `fray` at `min` | each window frame the turrets kept; over the window a wave started and the handler called, and at some frame walkers walking, under a hit stop, holding threat and their passive lines, and lamps at their hands; view instances |
 | `pit` | `example-01-platformer` `guards::the_full_pit_holds_its_counts` | `start_run`, 2,000 balls, 120 settle frames, `wake_foes`, a 60-frame window | the `pit` counts (headless 01 loads no sprite assets, so its batches read 0) |
 | `play` | `example-01-platformer` `guards::the_tour_holds_its_counts` | `e01-play`'s script read from the registry and composed as the runner composes it, run from the title with the user folder off, so an entry's autosave builds its save and writes no file; its 1,200 window frames counted by `measure_script` | the script's report passes (headless 01 loads no sprite assets, so its batches read 0) |
 | `idle-screen` | `tungsten` `screens::tests::an_idle_screen_lays_out_no_root` | a `Menu` screen pushed and past its entrance, then 60 frames without input | `UiHarness::layout_totals` unchanged over the 60, with no pin file: the zero is the assertion; a focus move then lays out no root and one label's new text exactly one, so the guard sees work (redo 7.17) |
