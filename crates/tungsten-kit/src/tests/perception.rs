@@ -1367,3 +1367,190 @@ fn across_floors_the_probe_gives_a_records_floor_under_a_table() {
         );
     }
 }
+
+#[test]
+#[ignore = "kit-debug-pass I1"]
+fn a_far_perceivers_look_tells_what_it_heard_since_its_last() {
+    use crate::ai::detail::{AiBand, AiDetail, ai_band};
+    use tungsten_core::{CameraState, WindowSize};
+    // Far from a 320 × 240 view, the eye looks every 0.2 s × 4, 48 steps. A
+    // noise the step after its first look, in its reach and out of its
+    // ally's, is 47 steps old at its next look, which tells it.
+    let (mut world, mut schedule) = rig();
+    world.insert_resource(AiDetail::new());
+    world.insert_resource(CameraState::new());
+    world.insert_resource(WindowSize {
+        width: 320,
+        height: 240,
+    });
+    let eye = ally(
+        &mut world,
+        Vec2::new(3_000.0, 0.0),
+        Perception::new()
+            .with_sight(100.0, players())
+            .with_hearing(None, 1.0)
+            .with_share(120.0, enemies()),
+    );
+    let near = ally(&mut world, Vec2::new(2_900.0, 0.0), Perception::new());
+    let pebble = world.spawn_with((Tags::new(["pebble"]),));
+    step(&mut world, &mut schedule);
+    assert_eq!(ai_band(&world, eye), AiBand::Far);
+    assert_eq!(world.resource::<PerceptionCounts>().looks(), 1);
+    let at = Vec2::new(3_040.0, 0.0);
+    make_noise(&mut world, at, 60.0, Some(pebble));
+    step(&mut world, &mut schedule);
+    assert_eq!(memory(&world, eye), [(Some(pebble), at, Sense::Heard)]);
+    assert!(memory(&world, near).is_empty(), "out of the noise's reach");
+    steps(&mut world, &mut schedule, 46);
+    assert_eq!(world.resource::<PerceptionCounts>().looks(), 1);
+    step(&mut world, &mut schedule);
+    assert_eq!(
+        world.resource::<PerceptionCounts>().looks(),
+        2,
+        "its next look, 48 steps on"
+    );
+    assert_eq!(
+        memory(&world, near),
+        [(Some(pebble), at, Sense::Told)],
+        "heard since its last look, {} s before this one, so told at it",
+        world.get::<Perception>(eye).unwrap().memory()[0].age()
+    );
+}
+
+#[test]
+#[ignore = "kit-debug-pass I2"]
+fn a_record_as_old_as_the_interval_is_not_told_again() {
+    // A sourceless noise heard on the step of the teller's look is told at
+    // it; at the next look, 60 steps on, it is as old as the 1 s interval,
+    // not younger, whatever the sum of the steps rounds to.
+    let (mut world, mut schedule) = rig();
+    let teller = ally(
+        &mut world,
+        Vec2::ZERO,
+        Perception::new()
+            .with_sight(100.0, players())
+            .with_look_every(1.0)
+            .with_hearing(None, 1.0)
+            .with_share(120.0, enemies()),
+    );
+    let near = ally(&mut world, Vec2::new(-100.0, 0.0), Perception::new());
+    let at = Vec2::new(40.0, 0.0);
+    make_noise(&mut world, at, 120.0, None);
+    step(&mut world, &mut schedule);
+    assert_eq!(memory(&world, near), [(None, at, Sense::Told)]);
+    steps(&mut world, &mut schedule, 60);
+    assert_eq!(world.resource::<PerceptionCounts>().looks(), 2);
+    assert_eq!(
+        memory(&world, near),
+        [(None, at, Sense::Told)],
+        "told once: at the second look the teller's record is {} s old",
+        world.get::<Perception>(teller).unwrap().memory()[0].age()
+    );
+}
+
+#[test]
+#[ignore = "kit-debug-pass I3"]
+fn one_sourceless_noise_is_one_record_and_evicts_no_sighting() {
+    // Five perceivers, each hearing every noise and sharing with the rest,
+    // 4 slots each, each remembering a sighting of the quarry 1 s old. One
+    // sourceless noise in reach of all: each keeps its sighting and holds
+    // one record of the noise.
+    let (mut world, mut schedule) = rig();
+    let quarry = target(&mut world, Vec2::new(900.0, 0.0));
+    let squad: Vec<Entity> = (0..5)
+        .map(|at| {
+            let mut perception = Perception::new()
+                .with_sight(100.0, players())
+                .with_hearing(None, 1.0)
+                .with_share(200.0, enemies());
+            perception.remember(Some(quarry), Vec2::new(50.0, 0.0), Sense::Seen, 1.0);
+            ally(&mut world, Vec2::new(at as f32 * 20.0, 0.0), perception)
+        })
+        .collect();
+    make_noise(&mut world, Vec2::new(40.0, 50.0), 200.0, None);
+    steps(&mut world, &mut schedule, 12);
+    let held: Vec<(bool, usize)> = squad
+        .iter()
+        .map(|&member| {
+            let records = memory(&world, member);
+            (
+                records.iter().any(|record| record.0 == Some(quarry)),
+                records.iter().filter(|record| record.0.is_none()).count(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        held,
+        [(true, 1); 5],
+        "each member's (keeps its sighting, records of the one noise)"
+    );
+}
+
+#[test]
+#[ignore = "kit-debug-pass I4"]
+fn a_full_memory_keeps_a_fresh_sighting_over_an_older_telling() {
+    // The keeper, first in the World's order, keeps one record and sees the
+    // quarry at every step's look. The teller looks at steps 2 and 14 and
+    // hears a pebble at step 8: at step 14 it tells a record 0.1 s old,
+    // the older of the two, so the keeper's sighting stays.
+    let (mut world, mut schedule) = rig();
+    let keeper = ally(
+        &mut world,
+        Vec2::ZERO,
+        Perception::new()
+            .with_sight(100.0, players())
+            .with_look_every(DT)
+            .with_memory(6.0, 1),
+    );
+    let teller = ally(
+        &mut world,
+        Vec2::new(0.0, 60.0),
+        Perception::new()
+            .with_sight(10.0, players())
+            .with_hearing(None, 1.0)
+            .with_share(120.0, enemies()),
+    );
+    let quarry = target(&mut world, Vec2::new(50.0, 0.0));
+    let pebble = world.spawn_with((Tags::new(["pebble"]),));
+    steps(&mut world, &mut schedule, 7);
+    let at = Vec2::new(0.0, 100.0);
+    make_noise(&mut world, at, 60.0, Some(pebble));
+    steps(&mut world, &mut schedule, 6);
+    let seen = [(Some(quarry), Vec2::new(50.0, 0.0), Sense::Seen)];
+    assert_eq!(memory(&world, teller), [(Some(pebble), at, Sense::Heard)]);
+    assert_eq!(memory(&world, keeper), seen);
+    step(&mut world, &mut schedule);
+    assert_eq!(world.resource::<PerceptionCounts>().looks(), 14 + 2);
+    assert_eq!(
+        memory(&world, keeper),
+        seen,
+        "its sighting is 0 s old and the telling {} s: the older goes",
+        world.get::<Perception>(teller).unwrap().memory()[0].age()
+    );
+}
+
+#[test]
+#[ignore = "kit-debug-pass I6"]
+fn a_perceiver_is_told_no_record_of_itself() {
+    // Two guards of one team: the hearer hears the noise the other made and
+    // shares with its team; the one that made it is told nothing of itself.
+    let (mut world, mut schedule) = rig();
+    let hearer = ally(
+        &mut world,
+        Vec2::ZERO,
+        Perception::new()
+            .with_sight(100.0, players())
+            .with_hearing(None, 1.0)
+            .with_share(120.0, enemies()),
+    );
+    let at = Vec2::new(-100.0, 0.0);
+    let noisy = ally(&mut world, at, Perception::new());
+    make_noise(&mut world, at, 150.0, Some(noisy));
+    step(&mut world, &mut schedule);
+    assert_eq!(memory(&world, hearer), [(Some(noisy), at, Sense::Heard)]);
+    let own: Vec<_> = memory(&world, noisy)
+        .into_iter()
+        .filter(|record| record.0 == Some(noisy))
+        .collect();
+    assert!(own.is_empty(), "told of itself: {own:?}");
+}

@@ -338,3 +338,52 @@ fn ensure_crowd_orders_the_queue_before_the_index() {
     assert!(at(AI_QUEUE) < at(NEIGHBOURS), "{names:?}");
     assert!(world.has_resource::<AiQueue>() && world.has_resource::<AiBudget>());
 }
+
+/// Three perceivers looking every two steps, the look lane's budget one: the
+/// third's first look waits in the lane, and a restore frees it to fall due
+/// again at the next pass.
+#[test]
+#[ignore = "kit-debug-pass I5"]
+fn a_look_freed_by_a_restore_falls_due_at_the_next_pass() {
+    let mut world = World::new();
+    world.insert_resource(Time::new());
+    world.insert_resource(CommandBuffer::new());
+    world.insert_resource(TilemapRegistry::new());
+    world.insert_resource(AiBudget::new().with_looks(1));
+    let mut schedule = Schedule::new();
+    PhysicsPlugin.build(&mut schedule, &mut world);
+    PerceptionPlugin.build(&mut schedule, &mut world);
+    schedule.resolve().unwrap();
+    let dt = 1.0 / 60.0;
+    let sees = TagFilter::new().any(["team.player"]);
+    let eyes: [Entity; 3] = std::array::from_fn(|at| {
+        world.spawn_with((
+            Position(Vec2::new(at as f32 * 10.0, 0.0)),
+            Perception::new()
+                .with_sight(200.0, sees.clone())
+                .with_look_every(2.0 / 60.0),
+        ))
+    });
+    let quarry = world.spawn_with((Position(Vec2::new(50.0, 0.0)), Tags::new(["team.player"])));
+    let mut step = |world: &mut World| {
+        world.resource_mut::<Time>().advance_frame(dt);
+        schedule.run_stage(Stage::FixedUpdate, world, |_, _| {});
+    };
+    step(&mut world);
+    // The first looked, the second's first look is a step off and the
+    // third's, due past the room, waits.
+    let [first, _, third] = eyes;
+    assert!(world.get::<Perception>(first).unwrap().sees(quarry));
+    assert!(world.get::<Perception>(third).unwrap().waiting);
+    assert_eq!(world.resource::<AiQueue>().waiting(AiWork::Look), 1);
+    restore_queue(&mut world);
+    assert!(!world.get::<Perception>(third).unwrap().waiting);
+    step(&mut world);
+    let perception = world.get::<Perception>(third).unwrap();
+    assert!(
+        perception.sees(quarry) || perception.waiting,
+        "its look falls due again at the pass after the restore: it neither looked nor \
+         waits, the lane holding {}",
+        world.resource::<AiQueue>().waiting(AiWork::Look)
+    );
+}
