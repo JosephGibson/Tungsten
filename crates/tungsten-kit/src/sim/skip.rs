@@ -83,7 +83,11 @@ impl std::error::Error for SkipError {}
 /// second part, §2.7), until `until`, the first world time a holder of
 /// `watch` enters a `wake` band, or the first check that fires, every
 /// event at that time processed, so no holder outruns a space another
-/// reads. Its minded holders run abstract mode (redo 8.9's second part,
+/// reads. A watched holder's wake raised before the skip's first event (by
+/// a settle since the last pass, or by a pending change's event from
+/// before now) ends the skip where it began: the time reached is now, no
+/// time passed and no event of the skip's recorded. Its minded holders run
+/// abstract mode (redo 8.9's second part,
 /// §2.9): activities chosen on the grid in save order, left at the time
 /// reached, each holder standing at its activity's spot. The clock reads
 /// the time reached after, a [`Skipped`] event goes out, and a World
@@ -112,7 +116,8 @@ pub fn skip(world: &mut World, until: u64, watch: &[Entity]) -> Result<Skipped, 
     {
         let runtime = world.resource_mut::<SimRuntime>();
         runtime.skipping = true;
-        runtime.interrupts.clear();
+        // What a settle raised since the last pass stays, read below with
+        // the pending changes' own.
         runtime.marked.clear();
     }
     // Every pending change first, at its own time.
@@ -158,6 +163,35 @@ pub fn skip(world: &mut World, until: u64, watch: &[Entity]) -> Result<Skipped, 
     let mut raised: Vec<(Entity, u64, Interrupt)> = Vec::new();
     let mut rounds = Rounds::default();
     let mut stop: Option<(u64, SkipReason)> = None;
+    // What was raised before the skip's first event, by a settle since the
+    // last pass or by the pending changes' own events, at times up to now:
+    // a watched holder's wake ends the skip where it began, and a `choose`
+    // ends its mind's activity there. A skip never takes time back.
+    raised.append(&mut world.resource_mut::<SimRuntime>().interrupts);
+    if let Some(&(holder, ..)) = raised
+        .iter()
+        .find(|&&(holder, _, interrupt)| interrupt == Interrupt::Wake && watch.contains(&holder))
+    {
+        stop = Some((now, SkipReason::Wake(holder)));
+    }
+    for (holder, t, interrupt) in raised.drain(..) {
+        if interrupt == Interrupt::Choose
+            && let Some(j) = places.of(&holders, holder)
+        {
+            minds.interrupted(world, &holders, j, t.max(now), &mut heap, &mut changed);
+        }
+    }
+    // A holder whose activity that ended takes its turn at the time it
+    // moved its next event to.
+    push_changed(
+        world,
+        &holders,
+        &places,
+        &tiers,
+        &mut changed,
+        stop.map_or(until, |(at, _)| at),
+        &mut heap,
+    );
     let mut story = crate::sim::storyteller::next_check(world).filter(|&at| at <= until);
     loop {
         let limit = stop.map_or(until, |(at, _)| at);
@@ -243,7 +277,7 @@ pub fn skip(world: &mut World, until: u64, watch: &[Entity]) -> Result<Skipped, 
                 interrupt == Interrupt::Wake && watch.contains(&holder)
             })
         {
-            stop = Some((t, SkipReason::Wake(holder)));
+            stop = Some((t.max(now), SkipReason::Wake(holder)));
         }
         let limit = stop.map_or(until, |(at, _)| at);
         // A band's `choose` ends a minded holder's activity at its time.
@@ -251,7 +285,7 @@ pub fn skip(world: &mut World, until: u64, watch: &[Entity]) -> Result<Skipped, 
             if interrupt == Interrupt::Choose
                 && let Some(j) = places.of(&holders, holder)
             {
-                minds.interrupted(world, &holders, j, t, &mut heap, &mut changed);
+                minds.interrupted(world, &holders, j, t.max(now), &mut heap, &mut changed);
             }
         }
         for &j in &ran {

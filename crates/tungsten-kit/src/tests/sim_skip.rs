@@ -380,7 +380,6 @@ fn a_skip_gives_one_result_at_one_two_and_six_workers() {
 }
 
 #[test]
-#[ignore = "kit-debug-pass D5"]
 fn a_skip_never_ends_before_the_time_it_began_at() {
     // Over two budgets of holders due at 1:00, the world's hour; the last,
     // watched, is rested then, at its `wake` band. Two steps on it still
