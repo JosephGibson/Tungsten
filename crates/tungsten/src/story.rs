@@ -286,7 +286,9 @@ impl GameState for DialogueBox {
         let Some(mut screen) = self.screen else {
             return;
         };
-        if talk(world).is_none() {
+        // A box on its way out finishes, whatever talk began since: that
+        // one gets a box of its own once this one is gone.
+        if self.closing || talk(world).is_none() {
             if !self.closing {
                 self.closing = screens::pop(world);
             }

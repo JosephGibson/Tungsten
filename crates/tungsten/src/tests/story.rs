@@ -520,7 +520,6 @@ fn open_journal_shows_the_holders_quests() {
 }
 
 #[test]
-#[ignore = "kit-debug-pass A2"]
 fn a_talk_started_while_the_box_fades_out_gets_a_box_that_takes_accept() {
     let (mut harness, keeper, warden) = rig(true);
     // Half a fixed step a frame, as a 120 Hz display runs: every other
