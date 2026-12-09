@@ -598,7 +598,6 @@ fn a_member_keeps_its_space_and_its_occupant_status_once() {
 }
 
 #[test]
-#[ignore = "kit-debug-pass E4"]
 fn a_member_demoted_in_a_space_keeps_its_plain_occupant_status() {
     // A fold whose cote's occupants take a plain status, no sim status: the
     // spaces tests' own `in_enclosed`.

@@ -839,6 +839,7 @@ fn membership(world: &mut World) {
                 let list = index.occupants_mut(space);
                 if !list.contains(&entity) {
                     list.push(entity);
+                    apply_missing(world, entity, space);
                 }
             }
             continue;
@@ -871,6 +872,35 @@ fn membership(world: &mut World) {
             stats.remove_modifiers(&contribution_source(holder));
         }
         crate::sim::pass::changed(world, space);
+    }
+}
+
+/// Applies each of `space`'s occupant statuses `entity` holds no instance
+/// of, as the index counts it in the space its saved form names: a
+/// population row ends its plain statuses and keeps its sim ones, so its
+/// promotion in its space loses none and takes none twice.
+fn apply_missing(world: &mut World, entity: Entity, space: Entity) {
+    let missing: Vec<DataRef<Effect>> = world
+        .get::<Space>(space)
+        .map(|space| {
+            space
+                .occupant_statuses
+                .iter()
+                .filter(|status| {
+                    !world
+                        .get::<crate::damage::effects::Effects>(entity)
+                        .is_some_and(|effects| {
+                            effects
+                                .instances()
+                                .any(|instance| instance.effect() == *status)
+                        })
+                })
+                .cloned()
+                .collect()
+        })
+        .unwrap_or_default();
+    for status in missing {
+        EffectRequest::new(entity, status).apply(world);
     }
 }
 
