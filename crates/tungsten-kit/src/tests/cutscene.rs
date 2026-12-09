@@ -800,7 +800,6 @@ fn a_skip_cuts_the_camera_to_the_rig_that_wins_once_its_raised_prefab_rig_is_low
 }
 
 #[test]
-#[ignore = "kit-debug-pass F9"]
 fn a_clock_step_by_more_hours_than_the_clock_holds_is_refused_or_a_traced_skip() {
     let (mut world, mut schedule) = rig_with(|schedule, world| {
         crate::sim::SimPlugins::set().build(schedule, world);
@@ -845,8 +844,8 @@ fn a_clock_step_by_more_hours_than_the_clock_holds_is_refused_or_a_traced_skip()
         .count();
     assert_eq!(traced, 1, "traced");
     assert_eq!(
-        world.resource::<SimClock>().now(),
-        before,
-        "the clock is left"
+        world.resource::<SimClock>().now() - before,
+        1000,
+        "the clock moved by its own step alone, 1/60 s at a ratio of 60"
     );
 }

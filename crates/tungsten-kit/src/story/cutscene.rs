@@ -1208,7 +1208,10 @@ fn skip_clock(world: &mut World, running: &Running, clock: ClockStep) {
                     let base = now - now % day + at;
                     Some(if base <= now { base + day } else { base })
                 }
-                (_, Some(hours)) => Some(now + (f64::from(hours) * MS_PER_HOUR).round() as u64),
+                // Past the clock's range: no time to skip to.
+                (_, Some(hours)) => {
+                    now.checked_add((f64::from(hours) * MS_PER_HOUR).round() as u64)
+                }
                 _ => None,
             };
             until.filter(|&until| until > now)
