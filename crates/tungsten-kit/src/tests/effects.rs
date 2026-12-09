@@ -2557,3 +2557,46 @@ fn a_factor_reads_a_base_alone_and_lines_over_one_without_the_stat() {
         Some(1.0)
     );
 }
+
+#[test]
+#[ignore = "kit-debug-pass D6"]
+fn a_sim_status_on_an_entity_with_no_sim_component_ends_at_its_hours_or_is_refused() {
+    use crate::sim::{SimClock, SimPlugin};
+    let (mut world, mut schedule) = rig_with(|schedule, world| {
+        TagsPlugin::new().with_tags(STATUS).build(schedule, world);
+        StatsPlugin::new()
+            .with_stat("armor", f32::NEG_INFINITY, f32::INFINITY)
+            .build(schedule, world);
+        HealthPlugin.build(schedule, world);
+        CountersPlugin.build(schedule, world);
+        CuesPlugin.build(schedule, world);
+        EffectsPlugin.build(schedule, world);
+        SimPlugin::new().build(schedule, world);
+    });
+    // Falling 0.25 a world hour from 0.5, an hour long: gone at 1 h by its
+    // hours, and run out at 2 h without them.
+    let nap = insert(
+        &mut world,
+        "nap",
+        Effect::new()
+            .with_sim_intensity(1.0, -0.25)
+            .with_hours(1.0)
+            .with_grant(["status.marked"]),
+    );
+    // Stats and effects, no `sim`.
+    let entity = world.spawn_with((Stats::new().with("armor", 10.0), Effects::new()));
+    step(&mut world, &mut schedule, STEP);
+    let outcome = EffectRequest::new(entity, nap)
+        .with_amount(0.5)
+        .apply(&mut world);
+    steps(&mut world, &mut schedule, 2 * 3600 + 1);
+    assert!(world.resource::<SimClock>().now() > 2 * 3_600_000);
+    let held = world.get::<Effects>(entity).unwrap();
+    assert!(
+        outcome != Applied::Applied || !held.has("nap"),
+        "past two world hours the status has ended, or was refused: {outcome:?}, intensity {:?}, \
+         tagged {}",
+        held.intensity("nap"),
+        has_tag(&world, entity, "status.marked")
+    );
+}

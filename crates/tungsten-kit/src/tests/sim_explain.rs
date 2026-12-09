@@ -168,3 +168,33 @@ fn explain_skip_lists_the_watched_holders_events() {
     }
     assert_eq!(world.resource::<KitExplain>().last_skip(), Some(record));
 }
+
+#[test]
+#[ignore = "kit-debug-pass D11"]
+fn explain_prints_a_world_time_by_the_calendars_day() {
+    let (mut world, mut schedule) = rig();
+    world.insert_resource(KitExplain::new());
+    let calendar: crate::sim::Calendar = serde_json::from_value(json!({
+        "hours_per_day": 20, "seasons": [{ "name": "thaw", "days": 15 }]
+    }))
+    .unwrap();
+    world
+        .resource_mut::<DataRegistry>()
+        .insert("world", calendar);
+    let stats = Stats::new()
+        .with("food", 1.0)
+        .with_bounds("food", 0.0, 1.0)
+        .with("food_rate", 0.0);
+    let entity = world.spawn_with((stats, Tags::new([] as [&str; 0]), SimState::new()));
+    step(&mut world, &mut schedule);
+    // 21 world hours into days of 20: the second day's 01:00, as the clock
+    // reads it.
+    crate::sim::skip(&mut world, 21 * HOUR, &[entity]).unwrap();
+    let at = world.resource::<crate::sim::SimClock>().calendar();
+    assert_eq!((at.day, at.whole_hour(), at.minute()), (2, 1, 0));
+    let text = ExplainRecord::Skip(explain_skip(&world).unwrap()).to_string();
+    assert!(
+        text.contains("to d2 01:00:00"),
+        "the day and time its calendar reads, in\n{text}"
+    );
+}

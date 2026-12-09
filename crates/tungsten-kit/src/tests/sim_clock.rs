@@ -537,3 +537,21 @@ fn phases_out_of_order_or_past_the_day_are_refused() {
         ("phases.0.cue", "bell")
     );
 }
+
+#[test]
+#[ignore = "kit-debug-pass D4"]
+fn a_reseed_before_the_first_step_is_the_seed_the_clock_starts_on() {
+    let (mut world, mut schedule) = rig(Some(calendar(json!({
+        "seed": 99,
+        "seasons": [{ "name": "thaw", "days": 15 }]
+    }))));
+    // A game reseeds per run in its setup, before any step.
+    world.resource_mut::<SimClock>().reseed(42);
+    frame(&mut world, &mut schedule, 1.0 / 60.0);
+    assert!(world.resource::<SimClock>().started());
+    assert_eq!(
+        world.resource::<SimClock>().seed(),
+        42,
+        "the calendar's seed at the start, unless reseeded"
+    );
+}

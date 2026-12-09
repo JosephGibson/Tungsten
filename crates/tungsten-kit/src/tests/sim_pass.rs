@@ -1490,3 +1490,332 @@ fn the_marked_join_merges_by_save_order_each_holder_once() {
     merge_sorted(&mut empty, &[key(3)], &mut buffer);
     assert_eq!(empty, vec![key(3)]);
 }
+
+#[test]
+#[ignore = "kit-debug-pass SK-1"]
+fn a_toward_that_reached_a_moving_from_target_waits_for_the_grid() {
+    use crate::sim::spaces::{Space, SpaceShape, SpacesPlugin, space_of};
+    let mut world = World::new();
+    world.insert_resource(Time::new());
+    world.insert_resource(CommandBuffer::new());
+    let mut schedule = Schedule::new();
+    TagsPlugin::new().build(&mut schedule, &mut world);
+    StatsPlugin::new().build(&mut schedule, &mut world);
+    EffectsPlugin.build(&mut schedule, &mut world);
+    SimPlugin::new().build(&mut schedule, &mut world);
+    SpacesPlugin.build(&mut schedule, &mut world);
+    schedule.resolve().unwrap();
+    declare(&mut world);
+    // A room warming toward 20 and never there; a holder who feels it, its
+    // warmth's target the felt temperature through a curve, 0.5 at 20.
+    curve(&mut world, "felt_to_warmth", &[(0.0, 0.0), (40.0, 1.0)]);
+    declare_more(
+        &mut world,
+        "a_hamlet",
+        json!({
+            "temperature": { "approach": { "target": "temperature_target", "rate": 0.5 } },
+            "temperature_target": {},
+            "felt": { "from": { "space": "temperature" } },
+            "warmth_target": { "from": { "stat": "felt", "curve": "felt_to_warmth" } }
+        }),
+    );
+    let room = world.spawn_with((
+        Space::new(SpaceShape::Rect([0.0, 0.0, 64.0, 48.0])),
+        stats(&[("temperature", 0.0), ("temperature_target", 20.0)]),
+        Tags::new([] as [&str; 0]),
+        SimState::new(),
+    ));
+    let entity = world.spawn_with((
+        Transform::from_position(Vec2::new(10.0, 10.0)),
+        stats(&[
+            ("felt", 0.0),
+            ("warmth_target", 0.0),
+            ("warmth", 0.0),
+            ("warmth_fall", 0.5),
+        ]),
+        Tags::new([] as [&str; 0]),
+        SimState::new().with_phase(0.0),
+    ));
+    step(&mut world, &mut schedule);
+    step(&mut world, &mut schedule);
+    assert_eq!(space_of(&world, entity), Some(room));
+    // It samples the moving room on its grid: the first point at 15 minutes.
+    let minute = 60_000;
+    assert_eq!(state(&world, entity).next_event(), Some(15 * minute));
+    // At 15 minutes the target reads 0.5 × (1 − e^-0.125), which warmth,
+    // rising 0.5 an hour, reaches seven minutes on, at 22:03; the target
+    // moves on at under half that rate.
+    until(&mut world, &mut schedule, 28 * minute);
+    let warmth = value(&world, entity, "warmth");
+    assert!(warmth > 0.05, "warmth rose to its target ({warmth})");
+    assert_eq!(
+        state(&world, entity).next_event(),
+        Some(30 * minute),
+        "held at the target it reached until its grid's next point, now {}",
+        now(&world)
+    );
+}
+
+#[test]
+#[ignore = "kit-debug-pass D1"]
+fn a_periodic_restore_keeps_its_holders_sim_status_spans() {
+    let (mut world, mut schedule) = rig();
+    effect(
+        &mut world,
+        "fever",
+        json!({ "intensity": { "max": 1, "rate": 0 }, "hours": 2,
+                "bands": [{ "at": { "min": 0.5, "max": 1.0 } }] }),
+    );
+    let entity = holder(
+        &mut world,
+        &[("mana", 0.25), ("mana_rate", 0.0), ("mana_max", 1.0)],
+    );
+    step(&mut world, &mut schedule);
+    let serial = apply(&mut world, entity, "fever", 0.25);
+    let applied = now(&world);
+    let span = |world: &World| {
+        state(world, entity)
+            .status_of(serial)
+            .map(|status| (status.end, status.drawn.clone()))
+    };
+    let before = span(&world).expect("the status's span");
+    assert_eq!(before.0, applied + 2 * HOUR, "its hours");
+    assert_eq!(before.1.len(), 1, "its band's level, drawn once");
+    // A plain effect restoring the simulated mana each game second: one
+    // period on, its restore has landed as a delta.
+    let drip = Effect::new()
+        .with_period(1.0)
+        .with_restore("mana", 0.125, "mana_max");
+    EffectRequest::new(entity, DataRef::inline(drip)).apply(&mut world);
+    steps(&mut world, &mut schedule, 65);
+    assert_eq!(value(&world, entity, "mana"), 0.375, "one restore landed");
+    assert_eq!(
+        span(&world),
+        Some(before),
+        "the sim status keeps its span, its end and its drawn level"
+    );
+}
+
+#[test]
+#[ignore = "kit-debug-pass D2"]
+fn a_tag_a_band_and_an_effect_both_grant_stays_while_either_grants_it() {
+    // Food's band below 0.3 and the effect `chill` grant one tag. Whether
+    // the holder carries it once the first granter has gone and the second
+    // still grants it.
+    let carried = |effect_first: bool| {
+        let (mut world, mut schedule) = rig();
+        declare_more(
+            &mut world,
+            "banded",
+            json!({ "food": { "min": 0, "max": 1, "rate": "food_rate", "bands": [
+                { "below": 0.3, "gap": 0.1, "grant": ["status.cold"] }
+            ] } }),
+        );
+        effect(&mut world, "chill", json!({ "grant": ["status.cold"] }));
+        let entity = holder(&mut world, &[("food", 0.4), ("food_rate", -1.0)]);
+        step(&mut world, &mut schedule);
+        let chill = DataRef::<Effect>::by_id("chill");
+        if effect_first {
+            EffectRequest::new(entity, chill.clone()).apply(&mut world);
+        }
+        // 0.3 at 0.1 h: the band entered.
+        until(&mut world, &mut schedule, HOUR / 10 + 1_000);
+        assert!(state(&world, entity).holds_band("food", 0));
+        assert!(world.get::<Tags>(entity).unwrap().has("status.cold"));
+        if effect_first {
+            // The effect ends; the band holds.
+            assert!(crate::end_effect(&mut world, entity, &chill));
+            step(&mut world, &mut schedule);
+            assert!(state(&world, entity).holds_band("food", 0));
+        } else {
+            // The effect applies, then food rises past the band's gap.
+            EffectRequest::new(entity, chill).apply(&mut world);
+            world.get_mut::<Stats>(entity).unwrap().add_modifier(
+                "food_rate",
+                "meal",
+                Modifier::Add(3.0),
+            );
+            changed(&mut world, entity);
+            until(&mut world, &mut schedule, HOUR / 4);
+            assert!(!state(&world, entity).holds_band("food", 0));
+            assert!(world.get::<Effects>(entity).unwrap().has("chill"));
+        }
+        world.get::<Tags>(entity).unwrap().has("status.cold")
+    };
+    let (band_left, effect_ended) = (carried(false), carried(true));
+    assert!(
+        band_left && effect_ended,
+        "the tag stays while a granter holds it: carried after the band left under a live effect \
+         {band_left}, after the effect ended under a held band {effect_ended}"
+    );
+}
+
+#[test]
+#[ignore = "kit-debug-pass D3"]
+fn a_derived_stats_band_flips_at_the_event_a_declared_line_takes_it_past_the_level() {
+    let (mut world, mut schedule) = rig();
+    // Pace carries a declared line reading the dynamic food; comfort is
+    // derived from pace and banded above 0.5.
+    declare_more(
+        &mut world,
+        "eased",
+        json!({
+            "pace": { "lines": [{ "modifier": { "add": { "from": "food" } } }] },
+            "comfort": { "from": { "stat": "pace" }, "bands": [
+                { "above": 0.5, "grant": ["status.cold"] }
+            ] }
+        }),
+    );
+    let entity = holder(
+        &mut world,
+        &[
+            ("food", 0.0),
+            ("food_rate", 1.0),
+            ("pace", 0.0),
+            ("comfort", 0.0),
+        ],
+    );
+    step(&mut world, &mut schedule);
+    assert_eq!(value(&world, entity, "comfort"), 0.0);
+    assert!(!state(&world, entity).holds_band("comfort", 0));
+    // Food reaches its max at 1 h, an event: pace's line reads it again
+    // and comfort follows it to 1, past its band's level.
+    until(&mut world, &mut schedule, HOUR + 2_000);
+    assert_eq!(value(&world, entity, "comfort"), 1.0);
+    assert!(
+        state(&world, entity).holds_band("comfort", 0),
+        "comfort at 1 holds its band above 0.5 from the event that moved it, or a millisecond \
+         on (next event {:?})",
+        state(&world, entity).next_event()
+    );
+}
+
+#[test]
+#[ignore = "kit-debug-pass D7"]
+fn an_occupant_settled_ahead_of_its_deferred_space_ends_at_the_values_of_no_deferral() {
+    use crate::sim::spaces::{Space, SpaceShape, SpacesPlugin, space_of};
+    // A shack whose fuel runs out at 450 s, its temperature falling from 20
+    // toward 0 from then; eight holders before it in save order, due at
+    // that time too. Its occupant's chill rises by the felt temperature
+    // under 20; an effect's tick settles it each step, and it has `events`
+    // events of its own while a budget of one keeps the shack waiting: its
+    // food's floor near 452.5 s, its mana's max near 455.5 s. Its chill at
+    // 470 s.
+    let chill = |budget: usize, events: usize| -> f64 {
+        let mut world = World::new();
+        world.insert_resource(Time::new());
+        world.insert_resource(CommandBuffer::new());
+        let mut schedule = Schedule::new();
+        TagsPlugin::new().build(&mut schedule, &mut world);
+        StatsPlugin::new().build(&mut schedule, &mut world);
+        EffectsPlugin.build(&mut schedule, &mut world);
+        SimPlugin::new()
+            .with_budget(budget)
+            .build(&mut schedule, &mut world);
+        SpacesPlugin.build(&mut schedule, &mut world);
+        schedule.resolve().unwrap();
+        declare(&mut world);
+        curve(&mut world, "felt_to_chill", &[(0.0, 3600.0), (20.0, 0.0)]);
+        declare_more(
+            &mut world,
+            "a_shack",
+            json!({
+                "fuel": { "min": 0, "max": 1, "rate": "burn", "bands": [
+                    { "below": 0, "lines": [
+                        { "stat": "temperature_target", "modifier": { "add": -20 } }
+                    ] }
+                ] },
+                "burn": {},
+                "temperature": { "approach": { "target": "temperature_target", "rate": 360 } },
+                "temperature_target": {},
+                "felt": { "from": { "space": "temperature" } },
+                "chill": { "rate": "chill_rate" },
+                "chill_rate": { "from": { "stat": "felt", "curve": "felt_to_chill" } }
+            }),
+        );
+        for _ in 0..8 {
+            holder(&mut world, &[("food", 0.5), ("food_rate", -4.0)]);
+        }
+        let shack = world.spawn_with((
+            Space::new(SpaceShape::Rect([0.0, 0.0, 64.0, 48.0])),
+            stats(&[
+                ("fuel", 0.5),
+                ("burn", -4.0),
+                ("temperature", 20.0),
+                ("temperature_target", 20.0),
+            ])
+            .with_bounds("fuel", 0.0, 1.0),
+            Tags::new([] as [&str; 0]),
+            SimState::new(),
+        ));
+        let mut pairs = vec![
+            ("felt", 20.0),
+            ("chill", 0.0),
+            ("chill_rate", 0.0),
+            ("food", 4.0 * 452.5 / 3600.0),
+            ("food_rate", -4.0),
+        ];
+        if events == 2 {
+            pairs.extend([("mana", 1.0 - 4.0 * 455.5 / 3600.0), ("mana_rate", 4.0)]);
+        }
+        let occupant = world.spawn_with((
+            Transform::from_position(Vec2::new(10.0, 10.0)),
+            stats(&pairs),
+            Tags::new([] as [&str; 0]),
+            SimState::new().with_phase(0.0),
+        ));
+        step(&mut world, &mut schedule);
+        step(&mut world, &mut schedule);
+        assert_eq!(space_of(&world, occupant), Some(shack));
+        let ticking = Effect::new().with_period(1_000.0);
+        EffectRequest::new(occupant, DataRef::inline(ticking)).apply(&mut world);
+        until(&mut world, &mut schedule, 457_000);
+        let last = state(&world, occupant)
+            .span_of(StatId::of("chill"))
+            .unwrap()
+            .t0;
+        assert!(last > 450_000, "the occupant's own events ran ({last})");
+        assert_eq!(
+            state(&world, shack).due().is_some_and(|due| due <= 450_000),
+            budget == 1,
+            "the shack waits on a budget of one"
+        );
+        until(&mut world, &mut schedule, 470_000);
+        settle_all(&mut world);
+        assert!(state(&world, shack).holds_band("fuel", 0));
+        value(&world, occupant, "chill")
+    };
+    let (deferred, direct) = (chill(1, 1), chill(512, 1));
+    assert!(
+        (deferred - direct).abs() < 1e-9,
+        "one event of its own inside the wait: chill {deferred} deferred, {direct} with no deferral"
+    );
+    let (deferred, direct) = (chill(1, 2), chill(512, 2));
+    assert!(
+        (deferred - direct).abs() < 1e-9,
+        "two events of its own inside the wait: chill {deferred} deferred, {direct} with no \
+         deferral"
+    );
+}
+
+#[test]
+#[ignore = "kit-debug-pass D8"]
+fn add_delta_on_a_derived_stat_moves_it_or_answers_false() {
+    let (mut world, mut schedule) = rig();
+    declare_more(
+        &mut world,
+        "derived",
+        json!({ "comfort": { "from": { "stat": "ease" } }, "ease": {} }),
+    );
+    let entity = holder(&mut world, &[("ease", 0.5), ("comfort", 0.0)]);
+    step(&mut world, &mut schedule);
+    assert_eq!(value(&world, entity, "comfort"), 0.5);
+    let added = add_delta(&mut world, entity, "comfort", 5.0);
+    let after = value(&world, entity, "comfort");
+    assert!(
+        !added || after != 0.5,
+        "a delta on a derived stat moves it, or answers false and changes nothing: answered \
+         {added}, comfort {after} (mirror {:?})",
+        base(&world, entity, "comfort")
+    );
+}

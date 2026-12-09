@@ -378,3 +378,52 @@ fn a_skip_gives_one_result_at_one_two_and_six_workers() {
         );
     }
 }
+
+#[test]
+#[ignore = "kit-debug-pass D5"]
+fn a_skip_never_ends_before_the_time_it_began_at() {
+    // Over two budgets of holders due at 1:00, the world's hour; the last,
+    // watched, is rested then, at its `wake` band. Two steps on it still
+    // waits on the budget, its event at 1:00 not run, a minute behind now.
+    // The time the skip began at and what it answered, run to `ahead` on.
+    let run = |ahead: u64| {
+        let (mut world, mut schedule) = rig();
+        for _ in 0..1100 {
+            holder(&mut world, &[("food", 1.0), ("food_rate", 0.0)]);
+        }
+        let sleeper = holder(&mut world, &[("rest", 0.5), ("rest_rate", 0.5)]);
+        step(&mut world, &mut schedule);
+        while now(&world) < HOUR + MINUTE {
+            step(&mut world, &mut schedule);
+        }
+        let start = now(&world);
+        assert_eq!(start, HOUR + MINUTE);
+        assert_eq!(
+            world.get::<SimState>(sleeper).unwrap().due(),
+            Some(HOUR),
+            "deferred past the budget"
+        );
+        assert!(!world.get::<Tags>(sleeper).unwrap().has("status.rested"));
+        let done = skip(&mut world, start + ahead, &[sleeper]).unwrap();
+        assert!(world.get::<Tags>(sleeper).unwrap().has("status.rested"));
+        assert_eq!(
+            now(&world),
+            done.reached,
+            "the clock reads the time reached"
+        );
+        (start, done)
+    };
+    // To 4:01, every holder's hours on the heap; to 1:02, no event before
+    // the end.
+    let (start, far) = run(3 * HOUR);
+    let (_, near) = run(MINUTE);
+    assert!(
+        far.reached >= start,
+        "a skip never takes time back: begun at {start}, it reached {} ({:?}); run a minute, \
+         with no event before its end, the same wake gave {} ({:?})",
+        far.reached,
+        far.reason,
+        near.reached,
+        near.reason
+    );
+}
