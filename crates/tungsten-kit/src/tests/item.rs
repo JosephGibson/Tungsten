@@ -1260,7 +1260,6 @@ fn a_gone_unique_warns_once_and_shows_its_base() {
 // The kit debug pass, slice B: an item line's load checks and the local fold.
 
 #[test]
-#[ignore = "kit-debug-pass B1"]
 fn an_item_line_on_a_stat_spent_at_a_use_that_waits_for_the_hit_is_refused_at_load() {
     let world = rig();
     // The load: the parse, then the kind's check against the declared tags.
