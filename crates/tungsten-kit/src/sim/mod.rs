@@ -347,5 +347,9 @@ impl Plugin for SimPlugin {
 }
 
 #[cfg(test)]
+#[path = "../tests/sim_differential.rs"]
+mod differential;
+
+#[cfg(test)]
 #[path = "../tests/sim_examples.rs"]
 mod examples;
