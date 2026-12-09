@@ -26,6 +26,43 @@ use crate::foundation::spans::SimState;
 use crate::foundation::stats::{Modifier, Stats, bounds_of, valid_stat};
 use crate::foundation::tags::{TagFilter, Tags, check_declared, valid_tag};
 
+/// The spaces' area-unload hook's name.
+const UNLOAD_HOOK: &str = "kit.spaces";
+
+/// The unload hook: each holder that stays in the World leaves the spaces
+/// that go with `area` for the outdoors, before its record is captured,
+/// while each is there to end its occupant statuses and send
+/// [`SpaceExited`]; the next membership pass finds the holder's space
+/// again. A holder that goes with the area keeps its space for its return.
+fn on_unload(world: &mut World, area: &str) {
+    let leaves = |world: &World, entity: Entity| {
+        world
+            .get::<tungsten_core::save::Saved>(entity)
+            .is_some_and(|saved| saved.area() == Some(area))
+    };
+    let Some(index) = world.get_resource::<SpaceIndex>() else {
+        return;
+    };
+    let outdoors = index.outdoors;
+    let staying: Vec<(Entity, Entity)> = index
+        .occupants
+        .iter()
+        .filter(|(space, _)| leaves(world, *space))
+        .flat_map(|(space, list)| list.iter().map(move |holder| (*space, *holder)))
+        .filter(|&(_, holder)| world.is_alive(holder) && !leaves(world, holder))
+        .collect();
+    if staying.is_empty() {
+        return;
+    }
+    // Into the outdoors, so a save taken before the next pass names a
+    // space; that pass checks every holder again, an unload that failed
+    // after this hook included, and moves each on to where it stands.
+    for (space, holder) in staying {
+        change_space(world, holder, Some(space), outdoors);
+    }
+    world.resource_mut::<SpaceIndex>().rebuilt = true;
+}
+
 /// [`SpacesPlugin`]'s membership system, in the overlap phase.
 pub const SPACE_MEMBERSHIP: &str = "space_membership";
 
@@ -896,6 +933,20 @@ fn membership(world: &mut World) {
         }
         crate::sim::pass::changed(world, space);
     }
+    // A gone space's list goes once it is empty.
+    let index = world.resource::<SpaceIndex>();
+    let dead: Vec<Entity> = index
+        .occupants
+        .iter()
+        .filter(|(space, list)| list.is_empty() && !world.is_alive(*space))
+        .map(|(space, _)| *space)
+        .collect();
+    if !dead.is_empty() {
+        world
+            .resource_mut::<SpaceIndex>()
+            .occupants
+            .retain(|(space, _)| !dead.contains(space));
+    }
 }
 
 /// Applies each of `space`'s occupant statuses `entity` holds no instance
@@ -1115,6 +1166,7 @@ impl Plugin for SpacesPlugin {
             },
             |def: Contributes, _: &SpawnContext<'_>| (def, SimState::new()),
         );
+        tungsten_core::save::on_area_unload(world, UNLOAD_HOOK, on_unload);
         describe_spaces(world);
         schedule.add(
             Phase::Overlap.stage(),

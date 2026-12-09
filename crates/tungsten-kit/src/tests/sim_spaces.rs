@@ -1022,7 +1022,6 @@ fn a_despawned_contributors_lines_come_off_its_space() {
 }
 
 #[test]
-#[ignore = "kit-debug-pass E2"]
 fn a_holder_whose_spaces_room_unloads_has_its_occupant_statuses_ended() {
     let (mut world, mut schedule) = rig();
     let mut prefabs = PrefabRegistry::new();
