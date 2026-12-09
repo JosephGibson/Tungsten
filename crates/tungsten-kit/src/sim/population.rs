@@ -303,9 +303,10 @@ struct Kept {
     stats: Option<Stats>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     effects: Option<Effects>,
-    /// Its body, for the sites of the statuses it keeps.
+    /// Its body, for the sites of the statuses it keeps; boxed, so a row
+    /// with none holds a pointer's room.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    body: Option<crate::sim::Body>,
+    body: Option<Box<crate::sim::Body>>,
 }
 
 /// The space a demoted row was in: the outdoors, or a saved space by its
@@ -579,8 +580,8 @@ impl Population {
 
     /// Its bytes: the columns' capacities, the keys' and strings' text, the
     /// strings' lookup (its keys and two words a node) and each row's tags,
-    /// counted; a demoted row's state at its struct's size, its spans, lines
-    /// and instances on the heap left out.
+    /// counted; a demoted row's state at its struct's size and its body's,
+    /// its spans, lines, instances and sites on the heap left out.
     #[must_use]
     pub fn bytes(&self) -> usize {
         use std::mem::size_of;
@@ -606,6 +607,13 @@ impl Population {
                 .map(|string| string.len() + size_of::<Box<str>>() + 2 * size_of::<usize>())
                 .sum::<usize>()
             + self.kept.iter().flatten().count() * size_of::<Kept>()
+            + self
+                .kept
+                .iter()
+                .flatten()
+                .filter(|kept| kept.body.is_some())
+                .count()
+                * size_of::<crate::sim::Body>()
             + self
                 .tags
                 .iter()
@@ -893,7 +901,9 @@ fn demote_member(world: &mut World, entity: Entity, key: &str, area: &str, now: 
         effects: world
             .get::<Effects>(entity)
             .map(|effects| effects.row_form(|effect| sim(world, effect))),
-        body: world.get::<crate::sim::Body>(entity).cloned(),
+        body: world
+            .get::<crate::sim::Body>(entity)
+            .map(|body| Box::new(body.clone())),
     };
     let tags = world
         .get::<Tags>(entity)
