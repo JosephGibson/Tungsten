@@ -2559,7 +2559,6 @@ fn a_factor_reads_a_base_alone_and_lines_over_one_without_the_stat() {
 }
 
 #[test]
-#[ignore = "kit-debug-pass D6"]
 fn a_sim_status_on_an_entity_with_no_sim_component_ends_at_its_hours_or_is_refused() {
     use crate::sim::{SimClock, SimPlugin};
     let (mut world, mut schedule) = rig_with(|schedule, world| {

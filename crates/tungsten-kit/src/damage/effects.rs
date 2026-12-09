@@ -912,7 +912,9 @@ impl Effect {
     /// advances in world time, ending at 0 and held at its max. A sim status
     /// takes no `decay`, duration, period, fuel, emission or payload, which
     /// count game seconds a skip never passes; [`with_hours`](Self::with_hours)
-    /// gives it a world-time duration.
+    /// gives it a world-time duration. Only a holder the sim runs takes one:
+    /// a request on a target with no `sim` component, or in a World with no
+    /// sim clock, is [`Applied::Ignored`], since nothing would move or end it.
     ///
     /// # Panics
     ///
@@ -3082,7 +3084,8 @@ pub enum Applied {
     /// The target carries a `blocked_by` tag.
     Blocked,
     /// The target is gone, despawning or dead, the effect's entry is
-    /// missing, or a status's first build is 0.
+    /// missing, a status's first build is 0, or a sim status meets a target
+    /// the sim does not run.
     Ignored,
 }
 
@@ -4228,6 +4231,7 @@ const NO_RESTORE: &str = "the target has no Stats with the restore's stat and it
 const SUPPRESSED: &str = "the target carries a suppressing tag";
 const NO_BUILD: &str = "the status builds no intensity";
 const NO_FUEL: &str = "the holder has no Stats with the fuel's stat";
+const NO_SIM: &str = "the effect is a sim status and the sim does not run the target";
 const NO_DELTA: &str = "the sim takes no amount on the restore's stat, a derived one";
 
 /// Traces why `request`'s work on `target` did not run.
@@ -4883,6 +4887,12 @@ fn resolve_with(
         skipped(world, BLOCKED);
         return (Applied::Blocked, None);
     }
+    // A sim status moves and ends by its holder's span: a target the sim
+    // does not run would carry it unmoved for good.
+    if effect.is_sim_status() && !crate::sim::pass::holds(world, target) {
+        skipped(world, NO_SIM);
+        return (Applied::Ignored, None);
+    }
     let status_effect = status_effect_of(world, request);
     // A sited request on a holder with a body keeps an instance of its own
     // at its site; on one without, it lands unsited (redo 8.9).
@@ -4896,9 +4906,10 @@ fn resolve_with(
     } else {
         find_keyed(world, target, &request.effect, request.site, false)
     };
-    // A sim status on a holder lives in the holder's span, built in `f64`
-    // from the span's value, never from its mirror (redo 8.9).
-    let sim = effect.is_sim_status() && crate::sim::pass::holds(world, target);
+    // A sim status lives in its holder's span, built in `f64` from the
+    // span's value, never from its mirror (redo 8.9); no other target
+    // came this far.
+    let sim = effect.is_sim_status();
     let (prior_serial, prior_granted) = existing.map_or((None, &[][..]), |at| {
         let instance = &world.get::<Effects>(target).unwrap().instances[at];
         (Some(instance.serial), instance.granted.as_slice())
