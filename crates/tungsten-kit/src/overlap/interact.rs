@@ -45,7 +45,8 @@ const OUTLINE: TextOutline = TextOutline::new([12, 12, 16, 255], 1.0);
 /// `when` holds, and sends an [`Interacted`] once a press of its `Intent`
 /// slot while it has one. Its prompt, the focus's verb after the binding
 /// of the action its [`ActionInput`] reads into that slot, floats over the
-/// focus once a frame. Under a [`Floors`] table its focus is on its own
+/// focus once a frame, but for an interactor a [`Mind`](crate::Mind)
+/// drives, which shows none. Under a [`Floors`] table its focus is on its own
 /// floor and its prompt on the focus's (redo 8.13).
 ///
 /// Scene name `interactor`:
@@ -716,6 +717,11 @@ fn interact_prompt(world: &mut World, held: &mut Vec<Entity>) {
             .map(|(entity, _)| entity),
     );
     for &me in held.iter() {
+        // A mind that drives it presses its own slot: no player reads a
+        // prompt for it. One refused beside an input drives nothing.
+        if world.has::<crate::Mind>(me) && crate::ai::mind::refused(world, me).is_none() {
+            continue;
+        }
         let Some(focus) = world
             .get::<Interactor>(me)
             .and_then(Interactor::focus)

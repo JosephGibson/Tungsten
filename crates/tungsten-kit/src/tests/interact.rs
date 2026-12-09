@@ -343,7 +343,6 @@ fn two_floors_an_interactor_ignores_a_nearer_target_upstairs() {
 }
 
 #[test]
-#[ignore = "kit-debug-pass A5"]
 fn a_mind_driven_interactor_draws_no_prompt() {
     use crate::ai::mind::Mind;
     let (mut world, mut schedule) = world();
