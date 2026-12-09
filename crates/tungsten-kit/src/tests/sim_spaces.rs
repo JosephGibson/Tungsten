@@ -990,3 +990,179 @@ fn floored_space_the_outdoors_holds_a_body_on_an_unclaimed_floor() {
     assert_eq!(space_of(&world, body), Some(shack));
     assert!(tagged(&world, body, "in.enclosed"));
 }
+
+#[test]
+#[ignore = "kit-debug-pass E1"]
+fn a_despawned_contributors_lines_come_off_its_space() {
+    let (mut world, mut schedule) = rig();
+    let shack = space(
+        &mut world,
+        [0.0, 0.0, 100.0, 100.0],
+        &[
+            ("temperature", 6.0),
+            ("temperature_target", 0.0),
+            ("exchange", 0.5),
+        ],
+    );
+    let heater = stove(&mut world, Vec2::new(50.0, 50.0), 10.0);
+    step(&mut world, &mut schedule);
+    EffectRequest::new(heater, DataRef::by_id("lit")).apply(&mut world);
+    step(&mut world, &mut schedule);
+    let target = |world: &World| world.get::<Stats>(shack).unwrap().get("temperature_target");
+    assert_eq!(target(&world), Some(18.0), "the lit stove's line is on");
+    // The stove gone: no `while` of its passes, so its line comes off and
+    // the shack's target is the outdoors' 4 °C again.
+    world.despawn(heater);
+    step(&mut world, &mut schedule);
+    step(&mut world, &mut schedule);
+    assert_eq!(
+        target(&world),
+        Some(4.0),
+        "a gone contributor's line came off its space"
+    );
+}
+
+#[test]
+#[ignore = "kit-debug-pass E2"]
+fn a_holder_whose_spaces_room_unloads_has_its_occupant_statuses_ended() {
+    let (mut world, mut schedule) = rig();
+    let mut prefabs = PrefabRegistry::new();
+    let anchor: PrefabData = serde_json::from_value(json!({ "tag": "hall_anchor" })).unwrap();
+    prefabs.insert("hall_anchor".to_string(), anchor);
+    world.insert_resource(prefabs);
+    world.insert_resource(RoomRegistry::new());
+    let room = Room::from_json(
+        r#"{ "version": 1, "cell": [16, 16], "size": [8, 8],
+             "objects": [{ "id": "anchor", "prefab": "hall_anchor", "at": [2, 2],
+                           "set": { "space": { "shape": { "place": "inn.hall" },
+                                               "occupant_statuses": ["in_enclosed"] } } }],
+             "places": [{ "id": "hall", "rect": [1, 1, 4, 3] }] }"#,
+    )
+    .unwrap();
+    world.insert_room("inn", room).unwrap();
+    world.spawn_room("inn", Vec2::ZERO, &(Restored,)).unwrap();
+    tungsten_core::save::enter_area(&mut world, "inn", &(Restored,)).unwrap();
+    let mut commands = world.remove_resource::<CommandBuffer>().unwrap();
+    world.flush_reusing(&mut commands);
+    world.insert_resource(commands);
+    // A global saved walker inside the hall, cells 1..5 by 1..4 of 16 pixels.
+    let oda = walker(&mut world, Vec2::new(40.0, 40.0));
+    tungsten_core::save::name(&mut world, oda, None, "oda").unwrap();
+    step(&mut world, &mut schedule);
+    let hall = world
+        .query::<(Entity, &Space)>()
+        .find(|(_, space)| !space.is_outdoors())
+        .map(|(entity, _)| entity)
+        .unwrap();
+    assert_eq!(space_of(&world, oda), Some(hall));
+    assert!(tagged(&world, oda, "in.enclosed"), "the hall's status");
+    // The inn unloaded under it: the walker has left the hall.
+    world.unload_room("inn").unwrap();
+    assert!(!world.is_alive(hall));
+    step(&mut world, &mut schedule);
+    assert_eq!(space_of(&world, oda), Some(outdoors(&world)));
+    assert!(
+        !tagged(&world, oda, "in.enclosed"),
+        "the hall's occupant status ended on the holder that left it"
+    );
+}
+
+#[test]
+#[ignore = "kit-debug-pass E8"]
+fn a_space_in_a_gone_spaces_slot_with_its_rect_is_indexed_at_once() {
+    let (mut world, mut schedule) = rig();
+    let shed = bare(&mut world, [0.0, 0.0, 64.0, 48.0], &[], 0.0);
+    let oda = walker(&mut world, Vec2::new(10.0, 10.0));
+    step(&mut world, &mut schedule);
+    assert_eq!(space_of(&world, oda), Some(shed));
+    assert!(
+        !tagged(&world, oda, "in.enclosed"),
+        "the shed has no status"
+    );
+    // The shed replaced inside one step by a shack of its rect, which takes
+    // its slot: another space, with an occupant status.
+    world.despawn(shed);
+    let shack = space(&mut world, [0.0, 0.0, 64.0, 48.0], &[]);
+    assert_eq!(shack.id(), shed.id(), "the slot reused");
+    assert_ne!(shack, shed, "another generation");
+    step(&mut world, &mut schedule);
+    assert_eq!(
+        space_at(&world, Vec2::new(10.0, 10.0)),
+        Some(shack),
+        "the index rebuilt when a space was removed and one added"
+    );
+    assert_eq!(space_of(&world, oda), Some(shack));
+    assert!(
+        tagged(&world, oda, "in.enclosed"),
+        "the shack's occupant status"
+    );
+}
+
+#[test]
+#[ignore = "kit-debug-pass E10"]
+fn a_restore_into_a_stepped_world_takes_a_moved_holder_off_its_old_space() {
+    /// A walker's `Transform` in a save: its position, as the umbrella's
+    /// saved form holds it.
+    #[derive(Serialize, Deserialize)]
+    struct At([f32; 2]);
+    impl From<&Transform> for At {
+        fn from(transform: &Transform) -> Self {
+            Self(transform.position.to_array())
+        }
+    }
+    impl From<At> for Transform {
+        fn from(at: At) -> Self {
+            Transform::from_position(at.0.into())
+        }
+    }
+    // A new run: a walker in the barn, beside a shack.
+    let build = || {
+        let (mut world, schedule) = rig();
+        world.register_saved_with(
+            "transform",
+            tungsten_core::SaveOptions::<Transform>::form::<At>(),
+        );
+        let counted = [("occupants", 0.0)];
+        let shack = bare(&mut world, [0.0, 0.0, 100.0, 100.0], &counted, 0.0);
+        let barn = bare(&mut world, [200.0, 0.0, 100.0, 100.0], &counted, 0.0);
+        let oda = walker(&mut world, Vec2::new(210.0, 10.0));
+        for (entity, called) in [(shack, "shack"), (barn, "barn"), (oda, "oda")] {
+            tungsten_core::save::name(&mut world, entity, None, called).unwrap();
+        }
+        (world, schedule, shack, barn, oda)
+    };
+    // The save: the walker has moved into the shack.
+    let (mut world, mut schedule, shack, _, oda) = build();
+    step(&mut world, &mut schedule);
+    put(&mut world, oda, Vec2::new(10.0, 10.0));
+    step(&mut world, &mut schedule);
+    assert_eq!(space_of(&world, oda), Some(shack));
+    let saved = capture_world(&world).unwrap();
+    // A run that has stepped, its walker counted in its barn.
+    let (mut loaded, mut loaded_schedule, shack_b, barn_b, oda_b) = build();
+    step(&mut loaded, &mut loaded_schedule);
+    assert_eq!(occupants_of(&loaded, barn_b), [oda_b]);
+    restore_world(&mut loaded, &saved, &(Restored,)).unwrap();
+    assert_eq!(
+        space_of(&loaded, oda_b),
+        Some(shack_b),
+        "its space by reference"
+    );
+    assert_eq!(
+        loaded.get::<Transform>(oda_b).unwrap().position,
+        Vec2::new(10.0, 10.0),
+        "where the save has it"
+    );
+    step(&mut loaded, &mut loaded_schedule);
+    step(&mut loaded, &mut loaded_schedule);
+    assert_eq!(occupants_of(&loaded, shack_b), [oda_b]);
+    assert_eq!(
+        occupants_of(&loaded, barn_b),
+        [] as [Entity; 0],
+        "a load checks every holder again: the barn holds no one"
+    );
+    assert_eq!(
+        loaded.get::<Stats>(barn_b).unwrap().base("occupants"),
+        Some(0.0)
+    );
+}

@@ -838,3 +838,87 @@ fn floored_space_a_resident_promoted_upstairs_stands_on_its_places_floor() {
     assert_eq!(centre_of(&world, tam), Some(Vec2::new(32.0, 32.0)));
     assert_eq!(floor_of(&world, tam), 1, "the cots' floor");
 }
+
+#[test]
+#[ignore = "kit-debug-pass E3"]
+fn a_nested_space_caught_up_reads_its_parent_as_one_that_stayed() {
+    use tungsten_core::SaveId;
+    use tungsten_core::save::SaveState;
+    // A home of two spaces under a world at 4 °C: a cottage at 18 that
+    // barely leaks, and a pantry inside it that takes its parent's
+    // temperature within the hour. Their temperatures a day and a minute
+    // after 09:00, the home lived in or left for the day and caught up.
+    let run = |away: bool| {
+        let (mut world, mut schedule) = village(8.0);
+        let climate: StatBoundsList = serde_json::from_value(json!({
+            "temperature": { "min": -50, "max": 80,
+                "approach": { "target": "temperature_target", "rate": "exchange" } },
+            "temperature_target": { "min": -50, "max": 80, "from": { "space": "temperature" } },
+            "exchange": { "min": 0, "max": 10 }
+        }))
+        .unwrap();
+        let calendar: Calendar = serde_json::from_value(json!({
+            "ratio": 3600, "start": { "hour": 8 },
+            "seasons": [{ "name": "year", "days": 360, "mean": 4 }]
+        }))
+        .unwrap();
+        let data = world.resource_mut::<DataRegistry>();
+        data.insert("climate", climate);
+        data.insert("days", calendar);
+        for (id, rect, exchange) in [
+            ("cottage", [0, 0, 200, 200], 0.001),
+            ("pantry", [20, 20, 40, 40], 2.0),
+        ] {
+            let prefab = json!({ "tag": id, "components": { "space": {
+                "shape": { "rect": rect },
+                "stats": { "temperature": 18, "temperature_target": 18, "exchange": exchange }
+            } } });
+            world.resource_mut::<PrefabRegistry>().insert(
+                id.to_owned(),
+                serde_json::from_value::<PrefabData>(prefab).unwrap(),
+            );
+        }
+        let home = json!({ "version": 1, "cell": [16, 16], "size": [16, 16], "objects": [
+            { "id": "cottage", "prefab": "cottage", "at": [0, 0] },
+            { "id": "pantry", "prefab": "pantry", "at": [2, 2] }
+        ] });
+        world
+            .insert_room("home", Room::from_json(&home.to_string()).unwrap())
+            .unwrap();
+        frame(&mut world, &mut schedule);
+        enter(&mut world, "home");
+        until(&mut world, &mut schedule, 9 * HOUR);
+        if away {
+            world.unload_room("home").unwrap();
+        }
+        until(&mut world, &mut schedule, DAY + 9 * HOUR);
+        if away {
+            enter(&mut world, "home");
+        }
+        frame(&mut world, &mut schedule);
+        let [cottage, pantry] = ["home.cottage", "home.pantry"].map(|id| {
+            world
+                .resource::<SaveState>()
+                .named_entity(SaveId::authored(id))
+                .unwrap()
+        });
+        (
+            value(&mut world, cottage, "temperature"),
+            value(&mut world, pantry, "temperature"),
+        )
+    };
+    let (cottage, pantry) = run(false);
+    assert!(
+        cottage > 17.0 && (cottage - pantry).abs() < 0.5,
+        "lived in, the pantry holds the cottage's {cottage}: {pantry}"
+    );
+    let (left_cottage, left_pantry) = run(true);
+    assert!(
+        (left_cottage - cottage).abs() < 0.5,
+        "the cottage a day on: {left_cottage} against {cottage}"
+    );
+    assert!(
+        (left_pantry - pantry).abs() < 0.5,
+        "caught up, the pantry read its parent, the cottage at {left_cottage}, not the world's 4: {left_pantry} against {pantry} lived in"
+    );
+}

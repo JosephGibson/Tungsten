@@ -1233,3 +1233,96 @@ fn the_next_draws_equal_the_kept_runs_after_a_load_with_the_stream_registered() 
 fn the_next_draws_equal_the_kept_runs_after_a_load_with_no_plugin_registering_the_stream() {
     the_next_draws_equal_the_kept_runs_after_a_load(false);
 }
+
+#[test]
+#[ignore = "kit-debug-pass E7"]
+fn a_holder_outdoors_keeps_its_next_event_through_a_load() {
+    use tungsten_core::EventQueue;
+    // A walker in no space, so in the kit's own outdoors, which the
+    // membership makes at its first pass and no save holds; its felt
+    // temperature is the world's, its body's follows it.
+    let build = |fresh: bool| {
+        let (mut world, schedule) = rig(SimPlugin::new());
+        if fresh {
+            churn(&mut world);
+        }
+        let ada = world.spawn_with((
+            Transform::from_position(Vec2::new(500.0, 500.0)),
+            stats(&[("felt", 0.0), ("body", 37.0), ("body_target", 37.0)]),
+            Tags::new([] as [&str; 0]),
+            SimState::new().with_phase(7.0),
+        ));
+        name(&mut world, ada, None, "ada").unwrap();
+        (world, schedule)
+    };
+    let (mut kept, mut kept_schedule) = build(false);
+    while now(&kept) < 2 * HOUR + 7 * MINUTE {
+        step(&mut kept, &mut kept_schedule);
+    }
+    let save = saved(&kept);
+    let (mut loaded, mut loaded_schedule) = build(true);
+    restore_world(&mut loaded, &save, &(Restored,)).unwrap();
+    // Both a step on, to 2 h 08: whether the step entered Ada into a
+    // space, her pending change and her next event.
+    let a_step_on = |world: &mut World, schedule: &mut Schedule| {
+        step(world, schedule);
+        let ada = named(world, "ada");
+        let entered = world
+            .resource::<EventQueue<SpaceEntered>>()
+            .iter()
+            .filter(|event| event.entity == ada)
+            .count();
+        let state = world.get::<SimState>(ada).unwrap();
+        (entered, state.pending(), state.next_event())
+    };
+    let kept_on = a_step_on(&mut kept, &mut kept_schedule);
+    assert_eq!(kept_on.0, 0, "the kept run enters her nowhere at 2 h 08");
+    assert_eq!(
+        a_step_on(&mut loaded, &mut loaded_schedule),
+        kept_on,
+        "a load reads no input: no entry, no pending change, the unbroken run's next event"
+    );
+}
+
+#[test]
+#[ignore = "kit-debug-pass E11"]
+fn a_save_restored_into_a_started_run_in_the_village_leaves_one_resident_a_key() {
+    // The activity tests' village at 07:18 with the resident `keeper`,
+    // entered once its clock has started, so the keeper is live there.
+    let entered = |fresh: bool| {
+        let (mut world, mut schedule) = village::village(7.3);
+        if fresh {
+            churn(&mut world);
+        }
+        let people: ResidentList = serde_json::from_value(
+            json!({ "keeper": { "prefab": "villager", "schedule": "villager" } }),
+        )
+        .unwrap();
+        world
+            .resource_mut::<DataRegistry>()
+            .insert("people", people);
+        village::frame(&mut world, &mut schedule);
+        village::enter(&mut world, "village");
+        (world, schedule)
+    };
+    let keepers = |world: &World| {
+        world
+            .query::<&Resident>()
+            .filter(|resident| resident.key() == "keeper")
+            .count()
+    };
+    let (mut kept, mut schedule) = entered(false);
+    village::frame(&mut kept, &mut schedule);
+    assert_eq!(keepers(&kept), 1, "live in the village");
+    let save = saved(&kept);
+    // A new run that has started its clock and loaded the village, as
+    // `restore_world` asks of a World: its own keeper is live there too.
+    let (mut loaded, _) = entered(true);
+    assert_eq!(keepers(&loaded), 1, "the new run's own");
+    restore_world(&mut loaded, &save, &(village::Spawned,)).unwrap();
+    assert_eq!(
+        keepers(&loaded),
+        1,
+        "one live resident a key after a restore"
+    );
+}

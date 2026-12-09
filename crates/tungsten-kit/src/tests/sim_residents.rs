@@ -672,3 +672,74 @@ fn a_walking_resident_round_trips_through_a_save() {
     let rows: Vec<(&str, bool)> = b.resource::<Residents>().rows().collect();
     assert!(rows.contains(&("lamplighter", true)), "{rows:?}");
 }
+
+#[test]
+#[ignore = "kit-debug-pass E6"]
+fn a_resident_taken_out_mid_use_holds_one_using_status_at_a_time() {
+    use crate::ai::behaviour::in_use;
+    use crate::damage::effects::Effects;
+    use crate::sim::activity::tests as village;
+    // The activity tests' village at 22:06, its keeper a minded resident on
+    // the villagers' day: asleep in the cots from then, their `using`
+    // status `sleeping` for eight hours.
+    let (mut world, mut schedule) = village::village(22.1);
+    let people: ResidentList = serde_json::from_value(
+        json!({ "keeper": { "prefab": "villager", "schedule": "villager" } }),
+    )
+    .unwrap();
+    world
+        .resource_mut::<DataRegistry>()
+        .insert("people", people);
+    village::frame(&mut world, &mut schedule);
+    village::enter(&mut world, "village");
+    let sleeping = |world: &World| {
+        let (keeper, _) = live(world, "keeper").expect("live in the village");
+        world.get::<Effects>(keeper).map_or(0, |effects| {
+            effects
+                .instances()
+                .filter(|instance| instance.effect().id() == Some("sleeping"))
+                .count()
+        })
+    };
+    village::until(&mut world, &mut schedule, 23 * HOUR + 10 * MINUTE);
+    let (keeper, _) = live(&world, "keeper").unwrap();
+    assert!(in_use(&world, keeper), "an hour into its sleep");
+    assert_eq!(sleeping(&world), 1);
+    // Its area unloaded, and loaded an hour later: it sleeps on in the
+    // cots, one `using` status at a time.
+    world.unload_room("village").unwrap();
+    assert!(world.resource::<Residents>().is_row("keeper"));
+    village::until(&mut world, &mut schedule, 24 * HOUR + 10 * MINUTE);
+    village::enter(&mut world, "village");
+    for minute in 0..30 {
+        assert!(
+            sleeping(&world) <= 1,
+            "one `using` status at a time: {} of `sleeping` {minute} minutes after the load",
+            sleeping(&world)
+        );
+        village::frame(&mut world, &mut schedule);
+    }
+}
+
+#[test]
+#[ignore = "kit-debug-pass E9"]
+fn a_schedules_load_check_holds_its_hours_to_the_worlds_calendar_before_the_first_step() {
+    // A World whose calendar has a 20-hour day, its clock not yet stepped,
+    // as at a load: a block from hour 21 is outside the day.
+    let (mut world, _) = rig(6.0);
+    let short: crate::sim::Calendar = serde_json::from_value(json!({
+        "ratio": 3600, "hours_per_day": 20, "seasons": [{ "name": "year", "days": 360 }]
+    }))
+    .unwrap();
+    world.resource_mut::<DataRegistry>().insert("days", short);
+    let late: DaySchedule =
+        serde_json::from_value(json!({ "blocks": [{ "from": 21, "to": 22, "at": "quay.nets" }] }))
+            .unwrap();
+    assert_eq!(
+        check_schedule(&late, &world)
+            .err()
+            .map(|missing| missing.field),
+        Some("blocks.0.from".to_owned()),
+        "hour 21 of a 20-hour day is refused at the load"
+    );
+}

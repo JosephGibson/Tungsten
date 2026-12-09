@@ -596,3 +596,181 @@ fn a_member_keeps_its_space_and_its_occupant_status_once() {
     assert_ne!(space_of(&world, out), Some(shed(&world)));
     assert_eq!(sheltered(&world, out), 0, "ended on leaving");
 }
+
+#[test]
+#[ignore = "kit-debug-pass E4"]
+fn a_member_demoted_in_a_space_keeps_its_plain_occupant_status() {
+    // A fold whose cote's occupants take a plain status, no sim status: the
+    // spaces tests' own `in_enclosed`.
+    let fold = json!({ "area": "fold", "groups": [
+        { "prefab": "villager", "count": 1, "home": "fold.pens" }
+    ] });
+    let (mut world, mut schedule) = rig(&[("fold", fold)]);
+    let in_enclosed: Effect = serde_json::from_value(json!({ "grant": ["in.enclosed"] })).unwrap();
+    world
+        .resource_mut::<DataRegistry>()
+        .insert("in_enclosed", in_enclosed);
+    let cote = json!({ "tag": "cote", "components": { "space": {
+        "shape": { "rect": [0, 0, 64, 64] }, "occupant_statuses": ["in_enclosed"]
+    } } });
+    world.resource_mut::<PrefabRegistry>().insert(
+        "cote".to_owned(),
+        serde_json::from_value::<PrefabData>(cote).unwrap(),
+    );
+    let room = json!({ "version": 1, "cell": [16, 16], "size": [8, 4],
+        "objects": [{ "id": "cote", "prefab": "cote", "at": [0, 0] }],
+        "places": [{ "id": "pens", "point": [1, 1] }] });
+    world
+        .insert_room("fold", Room::from_json(&room.to_string()).unwrap())
+        .unwrap();
+    let enclosed = |world: &World, entity: Entity| {
+        world.get::<Effects>(entity).map_or(0, |effects| {
+            effects
+                .instances()
+                .filter(|instance| instance.effect().id() == Some("in_enclosed"))
+                .count()
+        })
+    };
+    let cote = |world: &World| {
+        world
+            .resource::<tungsten_core::save::SaveState>()
+            .named_entity(tungsten_core::SaveId::authored("fold.cote"))
+            .unwrap()
+    };
+    frame(&mut world, &mut schedule);
+    enter(&mut world, "fold", Vec2::ZERO);
+    frame(&mut world, &mut schedule);
+    let first = member(&world, "fold.0.0");
+    assert_eq!(space_of(&world, first), Some(cote(&world)), "in the cote");
+    assert_eq!(enclosed(&world, first), 1);
+    assert!(world.get::<Tags>(first).unwrap().has("in.enclosed"));
+    // Out and back at its home in the cote: its cote found again, and the
+    // cote's status on it, as on any holder inside.
+    until(&mut world, &mut schedule, 8 * HOUR + 10 * 60_000);
+    world.unload_room("fold").unwrap();
+    until(&mut world, &mut schedule, 8 * HOUR + 20 * 60_000);
+    enter(&mut world, "fold", Vec2::ZERO);
+    let again = member(&world, "fold.0.0");
+    assert_eq!(space_of(&world, again), Some(cote(&world)));
+    frame(&mut world, &mut schedule);
+    assert_eq!(space_of(&world, again), Some(cote(&world)));
+    assert_eq!(
+        enclosed(&world, again),
+        1,
+        "an occupant status it holds is neither lost nor applied twice"
+    );
+    assert!(world.get::<Tags>(again).unwrap().has("in.enclosed"));
+}
+
+#[test]
+#[ignore = "kit-debug-pass E5"]
+fn a_promoted_members_sited_status_keeps_its_site() {
+    use crate::damage::effects::{end_effect_serial, impairment};
+    use crate::sim::body::{BodyPlan, BodyPlugin, capacity, site_index};
+    // A limper of the green: a villager with a body and a `moving` its
+    // foot shares in, and a sprain, a sim status with a line that impairs
+    // its site.
+    let limpers = json!({ "area": "green", "groups": [
+        { "prefab": "limper", "count": 1, "home": "green.cottages" }
+    ] });
+    let (mut world, mut schedule) = rig(&[("limpers", limpers)]);
+    BodyPlugin.build(&mut schedule, &mut world);
+    let limper = json!({ "tag": "limper", "components": {
+        "stats": { "food": 1, "food_rate": -0.5, "moving": 1 },
+        "tags": ["villager"],
+        "body": { "plan": "biped" },
+        "sim": {}
+    } });
+    world.resource_mut::<PrefabRegistry>().insert(
+        "limper".to_owned(),
+        serde_json::from_value::<PrefabData>(limper).unwrap(),
+    );
+    let plan: BodyPlan = serde_json::from_value(json!({ "sites": {
+        "torso": { "cover": 0.9 },
+        "foot.left": { "cover": 0.1, "capacity": { "moving": 0.25 } }
+    } }))
+    .unwrap();
+    let capacities: StatBoundsList = serde_json::from_value(json!({
+        "moving": { "min": 0, "max": 1, "from": { "capacity": "moving" } }
+    }))
+    .unwrap();
+    let sprain: Effect = serde_json::from_value(json!({
+        "intensity": { "max": 1, "rate": 0 }, "impair": 1,
+        "modifiers": [{ "stat": "food_rate", "modifier": { "add": -0.25 } }]
+    }))
+    .unwrap();
+    let data = world.resource_mut::<DataRegistry>();
+    data.insert("biped", plan);
+    data.insert("capacities", capacities);
+    data.insert("sprain", sprain);
+    frame(&mut world, &mut schedule);
+    enter(&mut world, "green", Vec2::ZERO);
+    let first = member(&world, "green.0.0");
+    let foot = site_index(&world, first, "foot.left");
+    assert_ne!(foot, 0, "the plan has the site");
+    EffectRequest::new(first, DataRef::by_id("sprain"))
+        .at_site_index(foot)
+        .apply(&mut world);
+    let serial = world
+        .get::<Effects>(first)
+        .unwrap()
+        .instances()
+        .find(|instance| instance.effect().id() == Some("sprain"))
+        .unwrap()
+        .serial();
+    frame(&mut world, &mut schedule);
+    // What `from: { "capacity": "moving" }` reads, to a millionth.
+    let moving = |world: &World, entity: Entity| {
+        let now = capacity(world, entity, "moving", |serial| {
+            impairment(world, entity, serial)
+        });
+        (now * 1e6).round() / 1e6
+    };
+    let lines = |world: &World, entity: Entity| -> Vec<String> {
+        world
+            .get::<Stats>(entity)
+            .unwrap()
+            .lines_on("food_rate")
+            .map(|line| line.source().to_owned())
+            .collect()
+    };
+    let sited = [format!("effect#{serial}@foot.left")];
+    assert_eq!(moving(&world, first), 0.75, "the foot's share lost");
+    assert_eq!(lines(&world, first), sited);
+    // Out and back: the sprain still sits at its foot, and its end takes
+    // its line.
+    until(&mut world, &mut schedule, 9 * HOUR);
+    world.unload_room("green").unwrap();
+    enter(&mut world, "green", Vec2::ZERO);
+    let again = member(&world, "green.0.0");
+    assert_eq!(lines(&world, again), sited, "its line and serial kept");
+    let back = moving(&world, again);
+    assert!(end_effect_serial(&mut world, again, serial), "there to end");
+    assert_eq!(
+        (back, lines(&world, again)),
+        (0.75, Vec::new()),
+        "the row keeps the sprain's site: its capacity lost, its line gone at its end"
+    );
+}
+
+#[test]
+#[ignore = "kit-debug-pass E9"]
+fn a_first_loads_rows_take_their_block_on_the_worlds_calendar_before_the_first_step() {
+    // A 20-hour day starting on day 2 at 08:00, world hour 28, and the
+    // green loaded before the clock's first step.
+    let (mut world, _) = rig(&[("hamlet", hamlet())]);
+    let short: crate::sim::Calendar = serde_json::from_value(json!({
+        "ratio": 3600, "hours_per_day": 20, "start": { "day": 2, "hour": 8 },
+        "seasons": [{ "name": "year", "days": 360 }]
+    }))
+    .unwrap();
+    world.resource_mut::<DataRegistry>().insert("days", short);
+    enter(&mut world, "green", Vec2::ZERO);
+    let made = world.get::<Member>(member(&world, "green.0.0")).unwrap();
+    // The block at 08:00: the well's work to 18:00 of day 2, hour 38.
+    assert_eq!(
+        (made.activity(), made.until()),
+        (Some("work"), Some(38 * HOUR)),
+        "its block at 08:00 of the calendar the World will run on"
+    );
+}
