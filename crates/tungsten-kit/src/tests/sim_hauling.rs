@@ -541,7 +541,6 @@ fn a_delivery_whose_need_shrank_on_the_way_lays_its_rest_at_its_holder() {
 }
 
 #[test]
-#[ignore = "kit-debug-pass G9"]
 fn a_delivery_of_a_hauler_gone_with_no_stockpile_is_let_go() {
     use crate::sim::construction::Blueprint;
     // One wall needing 2 logs and no stockpile; a hauler picks both up and
