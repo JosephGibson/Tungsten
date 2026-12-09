@@ -726,11 +726,12 @@ impl World {
     /// reference into the room held outside it, by a live saved entity's
     /// component or a saved resource, detached: the holder's value put again
     /// from its saved form, its references outside the room loaded again and
-    /// those into it left waiting by save ID, for the entry to resolve; then,
-    /// as [`despawn_room`](Self::despawn_room) does, the instance, every live
-    /// entity named in the area and every live saved entity the area owns
-    /// despawned, the room not live, its area out of the loaded ones and its
-    /// names forgotten. Returns how many entities it despawned; a room
+    /// those into it left waiting by save ID, for the entry to resolve; then
+    /// the instance and every live entity named in the area despawned, as
+    /// [`despawn_room`](Self::despawn_room) does, and with them every live
+    /// saved entity the area owns, which that leaves live; the room not
+    /// live, its area out of the loaded ones and its names forgotten.
+    /// Returns how many entities it despawned; a room
     /// neither live nor loaded unloads nothing and runs no hook. An unsaved
     /// entity the room did not name stays.
     ///
