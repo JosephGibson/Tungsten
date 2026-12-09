@@ -526,7 +526,7 @@ fn three_days_skipped_equal_three_lived(sim: impl Fn() -> SimPlugin, waiting: bo
     assert!(tagged("ada", "in.enclosed") && !tagged("cole", "in.enclosed"));
     let held = lines(&lived, &COMPARED, &NAMES);
     let line = |called: &str, name: &str| &held[&(Some(called.to_owned()), name.to_owned())];
-    assert!(line("cottage", "stats").contains("contrib:"));
+    assert!(line("cottage", "stats").contains("contributes:"));
     assert_eq!(line("cole", "counters"), r#"{"bad":1}"#);
 
     assert_eq!(first_difference(&lived, &skipped, &COMPARED, &NAMES), None);
@@ -718,26 +718,22 @@ fn a_capture_with_holders_waiting_holds_what_the_world_held_at_a_budget_of_one()
 }
 
 #[test]
-#[ignore = "kit-debug-pass RT-1"]
 fn a_capture_inside_a_span_equals_the_run_it_left() {
     a_capture_equals_the_run_it_left(SimPlugin::new, CaptureAt::InsideASpan, false);
 }
 
 #[test]
-#[ignore = "kit-debug-pass RT-1"]
 fn a_capture_on_an_events_millisecond_equals_the_run_it_left() {
     a_capture_equals_the_run_it_left(SimPlugin::new, CaptureAt::OnAnEvent, false);
 }
 
 #[test]
-#[ignore = "kit-debug-pass RT-1"]
 fn a_capture_inside_a_span_equals_the_run_it_left_at_a_budget_of_one() {
     let sim = || SimPlugin::new().with_budget(1);
     a_capture_equals_the_run_it_left(sim, CaptureAt::InsideASpan, true);
 }
 
 #[test]
-#[ignore = "kit-debug-pass RT-1"]
 fn a_capture_with_holders_waiting_equals_the_run_it_left_at_a_budget_of_one() {
     let sim = || SimPlugin::new().with_budget(1);
     a_capture_equals_the_run_it_left(sim, CaptureAt::OnAnEvent, true);

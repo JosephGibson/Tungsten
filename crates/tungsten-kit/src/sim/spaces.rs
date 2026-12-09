@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 use glam::Vec2;
 use serde::{Deserialize, Serialize};
 use tungsten_core::assets::room::PlaceShape;
+use tungsten_core::save::Saved;
 use tungsten_core::{
     Aabb, DataRef, Entity, Floors, MissingAsset, Plugin, Position, RoomRegistry, Schedule,
     SpatialGrid, SpawnContext, TilemapInstance, Transform, World, floor_of, system,
@@ -70,7 +71,12 @@ const RESTORE_HOOK: &str = "kit.spaces";
 /// holder counted in the space its restored state names, in save order,
 /// none left in a space it was in before; the next membership pass checks
 /// every holder again. A holder the restore took out stays listed until
-/// that pass, which takes its lines off its space with it.
+/// that pass, which takes its lines off its space with it. A saved
+/// contributor's lines stay as the save held them, under its save ID. A
+/// line under an entity's slot is none of this World's (a contributor's no
+/// save holds, or any contributor's in a save from before the ID named
+/// it): each comes off, and the contributors of a space that lost one put
+/// their own on again, in save order.
 fn on_restored(world: &mut World) {
     if !world.has_resource::<SpaceIndex>() {
         return;
@@ -107,9 +113,58 @@ fn on_restored(world: &mut World) {
             None => occupants.push((space, vec![entity])),
         }
     }
+    let mut contributors: Vec<((bool, u64), Entity)> = world
+        .query::<(Entity, &Contributes)>()
+        .map(|(entity, _)| (order.key(entity), entity))
+        .collect();
+    contributors.sort_by_key(|&(key, _)| key);
+    let mut contributed: Vec<(Entity, u64)> = contributors
+        .iter()
+        .filter_map(|&(_, entity)| Some((entity, saved_id(world, entity)?)))
+        .collect();
+    // One the restore took out keeps its ID for the pass that takes its
+    // lines off, unless the save's own contributor holds them now.
+    let gone: Vec<(Entity, u64)> = index
+        .contributed
+        .iter()
+        .copied()
+        .filter(|&(entity, id)| {
+            !world.is_alive(entity) && !contributed.iter().any(|&(_, held)| held == id)
+        })
+        .collect();
+    contributed.extend(gone);
     let index = world.resource_mut::<SpaceIndex>();
     index.occupants = occupants;
     index.rebuilt = true;
+    index.contributed = contributed;
+    let spaces: Vec<Entity> = world
+        .query::<(Entity, &Space)>()
+        .map(|(entity, _)| entity)
+        .collect();
+    let stripped: Vec<Entity> = spaces
+        .into_iter()
+        .filter(|&space| {
+            world
+                .get_mut::<Stats>(space)
+                .is_some_and(|stats| stats.remove_modifiers_under(SLOT_SOURCES) > 0)
+        })
+        .collect();
+    for (_, entity) in contributors {
+        let space = world.get::<SimState>(entity).and_then(|state| state.space);
+        if space.is_some_and(|space| stripped.contains(&space)) {
+            contribute(world, entity);
+        }
+    }
+    // A space whose lines moved reads them again at its next pass.
+    let now = world
+        .get_resource::<crate::sim::clock::SimClock>()
+        .filter(|clock| clock.started())
+        .map(crate::sim::clock::SimClock::now);
+    if let Some(now) = now {
+        for space in stripped {
+            crate::sim::pass::mark_at(world, space, now);
+        }
+    }
 }
 
 /// [`SpacesPlugin`]'s membership system, in the overlap phase.
@@ -129,9 +184,30 @@ pub(crate) const POLYGON_FORM: &str = "[[x, y], ..], three or more points";
 /// The stat the index keeps on every space: its occupants.
 pub(crate) const OCCUPANTS: &str = "occupants";
 
+/// What the source of a contributor no save holds begins with.
+const SLOT_SOURCES: &str = "contrib:";
+
+/// The source the lines of a contributor no save holds go under on its
+/// space: its entity's slot's.
+fn slot_source(contributor: Entity) -> String {
+    format!("{SLOT_SOURCES}{}", contributor.id())
+}
+
+/// The source a saved contributor's lines go under on its space: its save
+/// ID's, which a load keeps, so the lines a save holds are still its own
+/// in the World that loads it.
+fn saved_source(id: u64) -> String {
+    format!("contributes:{id:#x}")
+}
+
+/// `contributor`'s save ID, when a save holds it.
+fn saved_id(world: &World, contributor: Entity) -> Option<u64> {
+    world.get::<Saved>(contributor).map(|saved| saved.id().0)
+}
+
 /// The source a contributor's lines go under on its space.
-fn contribution_source(contributor: Entity) -> String {
-    format!("contrib:{}", contributor.id())
+fn contribution_source(world: &World, contributor: Entity) -> String {
+    saved_id(world, contributor).map_or_else(|| slot_source(contributor), saved_source)
 }
 
 /// A space's shape (redo 8.9): a spawned room's place's rect
@@ -322,9 +398,12 @@ pub(crate) struct Contribution {
 
 /// What an object puts on the space that holds it (redo 8.9), the scene
 /// component `contributes`: lines on the space's stats, each while its
-/// `while` passes the object's own tags, under the source
-/// `contrib:<entity>`. The object is a holder, so a band of its own (a
-/// stove's fuel running out) ends a line at its crossing's time.
+/// `while` passes the object's own tags, under a source of the object's
+/// own: `contributes:<save ID>` for a saved one, which a load keeps, and
+/// `contrib:<entity>` for one no save holds. Both prefixes are the
+/// spaces' own: a restore takes every `contrib:` line off a space. The
+/// object is a holder, so a band of its own (a stove's fuel running out)
+/// ends a line at its crossing's time.
 ///
 /// Scene name `contributes`: `{ "lines": [{ "stat": "temperature_target",
 /// "modifier": { "add": 14 }, "while": { "all": ["fire.lit"] } }] }`.
@@ -516,6 +595,9 @@ pub(crate) struct SpaceIndex {
     rebuilt: bool,
     /// Each space's occupants, by space.
     occupants: Vec<(Entity, Vec<Entity>)>,
+    /// Each saved contributor that put lines on a space, with its save ID:
+    /// what its lines are under once it is gone.
+    contributed: Vec<(Entity, u64)>,
     /// Each holder's position at its last check, by slot.
     checked: Vec<(Entity, Vec2)>,
     /// Under a [`Floors`] table, each of `checked`'s floors beside it
@@ -527,6 +609,14 @@ pub(crate) struct SpaceIndex {
 const CELL: f32 = 64.0;
 
 impl SpaceIndex {
+    /// Keeps saved contributor `entity`'s save ID for the pass that takes
+    /// its lines off once it is gone.
+    fn note_contributor(&mut self, entity: Entity, id: u64) {
+        if !self.contributed.iter().any(|&(held, _)| held == entity) {
+            self.contributed.push((entity, id));
+        }
+    }
+
     fn find(&self, entity: Entity) -> Option<&Indexed> {
         self.spaces.iter().find(|indexed| indexed.entity == entity)
     }
@@ -684,7 +774,8 @@ pub(crate) fn contribute(world: &mut World, contributor: Entity) -> Option<Entit
     let contributes = world.get::<Contributes>(contributor)?;
     let space = world.get::<SimState>(contributor)?.space?;
     let tags = world.get::<Tags>(contributor);
-    let source = contribution_source(contributor);
+    let saved = saved_id(world, contributor);
+    let source = saved.map_or_else(|| slot_source(contributor), saved_source);
     let held = world.get::<Stats>(space)?;
     // The passing lines on the stats the space has, in the order its own
     // modifiers list them (its stats', then the lines'): a stat it lacks
@@ -700,13 +791,20 @@ pub(crate) fn contribute(world: &mut World, contributor: Entity) -> Option<Entit
         .collect();
     active.sort_by_key(|(stat, _)| position(stat));
     let stats = world.get_mut::<Stats>(space)?;
+    // One saved since it wrote its lines under its slot: those come off.
+    let renamed = saved.is_some() && stats.remove_modifiers(&slot_source(contributor)) > 0;
     let before: Vec<(String, Modifier)> = stats.modifiers_from(&source);
-    if before == active {
+    if before == active && !renamed {
         return None;
     }
     stats.remove_modifiers(&source);
     for (stat, modifier) in &active {
         stats.add_modifier(stat, &source, *modifier);
+    }
+    if let Some(id) = saved
+        && let Some(index) = world.get_resource_mut::<SpaceIndex>()
+    {
+        index.note_contributor(contributor, id);
     }
     Some(space)
 }
@@ -970,15 +1068,29 @@ fn membership(world: &mut World) {
             .resource_mut::<SpaceIndex>()
             .occupants_mut(space)
             .retain(|held| *held != holder);
-        // Its lines leave the space with it. Their source is its slot's:
-        // a contributor in that slot here has written its own over them.
+        // Its lines leave the space with it: a saved contributor's under
+        // its save ID, any other's under its slot, where a contributor in
+        // that slot here has written its own over them.
+        let saved = {
+            let index = world.resource_mut::<SpaceIndex>();
+            let at = index
+                .contributed
+                .iter()
+                .position(|&(held, _)| held == holder);
+            at.map(|at| index.contributed.swap_remove(at).1)
+        };
         let taken = world
             .resource::<SpaceIndex>()
             .occupants_of(space)
             .iter()
             .any(|held| held.id() == holder.id() && world.has::<Contributes>(*held));
-        if !taken && let Some(stats) = world.get_mut::<Stats>(space) {
-            stats.remove_modifiers(&contribution_source(holder));
+        if let Some(stats) = world.get_mut::<Stats>(space) {
+            if let Some(id) = saved {
+                stats.remove_modifiers(&saved_source(id));
+            }
+            if !taken {
+                stats.remove_modifiers(&slot_source(holder));
+            }
         }
         crate::sim::pass::changed(world, space);
     }
@@ -1155,11 +1267,13 @@ fn change_space(world: &mut World, entity: Entity, from: Option<Entity>, to: Opt
     }
     // Its own space moved, so a contributor's lines move with it.
     if world.has::<Contributes>(entity) {
-        let source = contribution_source(entity);
+        let source = contribution_source(world, entity);
         if let Some(from) = from
             && let Some(stats) = world.get_mut::<Stats>(from)
         {
             stats.remove_modifiers(&source);
+            // One saved since it wrote them left them under its slot.
+            stats.remove_modifiers(&slot_source(entity));
         }
         contribute(world, entity);
     }
@@ -1344,7 +1458,7 @@ fn describe_spaces(world: &mut World) {
         .field(FieldDescription::new(
             "lines",
             FieldType::List(Box::new(FieldType::Shape(CONTRIBUTION))),
-            "the lines, under the source `contrib:<entity>` on the space",
+            "the lines, under the object's own source on the space: `contributes:<save ID>`, or `contrib:<entity>` for an object no save holds",
         ))
         .genre(TOP_DOWN)
         .genre(RPG)

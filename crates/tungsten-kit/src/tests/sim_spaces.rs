@@ -1162,3 +1162,98 @@ fn a_restore_into_a_stepped_world_takes_a_moved_holder_off_its_old_space() {
         Some(0.0)
     );
 }
+
+/// A shack at 6 °C and a stove in it, saved as `stove`, lit: its line on.
+fn shack_and_saved_stove() -> (World, Schedule, Entity, Entity) {
+    let (mut world, mut schedule) = rig();
+    let shack = space(
+        &mut world,
+        [0.0, 0.0, 100.0, 100.0],
+        &[
+            ("temperature", 6.0),
+            ("temperature_target", 0.0),
+            ("exchange", 0.5),
+        ],
+    );
+    let heater = stove(&mut world, Vec2::new(50.0, 50.0), 10.0);
+    tungsten_core::save::name(&mut world, heater, None, "stove").unwrap();
+    step(&mut world, &mut schedule);
+    EffectRequest::new(heater, DataRef::by_id("lit")).apply(&mut world);
+    step(&mut world, &mut schedule);
+    (world, schedule, shack, heater)
+}
+
+fn target_of(world: &World, space: Entity) -> Option<f32> {
+    world.get::<Stats>(space).unwrap().get("temperature_target")
+}
+
+#[test]
+fn a_saved_contributors_lines_are_under_its_save_id_and_come_off_with_it() {
+    let (mut world, mut schedule, shack, heater) = shack_and_saved_stove();
+    assert_eq!(target_of(&world, shack), Some(18.0));
+    let id = saved_id(&world, heater).expect("saved");
+    let under = |world: &World, source: &str| {
+        world
+            .get::<Stats>(shack)
+            .unwrap()
+            .modifiers_from(source)
+            .len()
+    };
+    assert_eq!(under(&world, &saved_source(id)), 1);
+    assert_eq!(under(&world, &slot_source(heater)), 0);
+    world.despawn(heater);
+    step(&mut world, &mut schedule);
+    step(&mut world, &mut schedule);
+    assert_eq!(target_of(&world, shack), Some(4.0));
+    assert_eq!(under(&world, &saved_source(id)), 0);
+}
+
+#[test]
+fn a_contributor_saved_after_it_wrote_its_lines_holds_them_once() {
+    let (mut world, mut schedule) = rig();
+    let shack = space(
+        &mut world,
+        [0.0, 0.0, 100.0, 100.0],
+        &[
+            ("temperature", 6.0),
+            ("temperature_target", 0.0),
+            ("exchange", 0.5),
+        ],
+    );
+    let heater = stove(&mut world, Vec2::new(50.0, 50.0), 10.0);
+    step(&mut world, &mut schedule);
+    EffectRequest::new(heater, DataRef::by_id("lit")).apply(&mut world);
+    step(&mut world, &mut schedule);
+    assert_eq!(target_of(&world, shack), Some(18.0), "under its slot");
+    tungsten_core::save::name(&mut world, heater, None, "stove").unwrap();
+    assert_eq!(contribute(&mut world, heater), Some(shack));
+    assert_eq!(target_of(&world, shack), Some(18.0), "once");
+    let stats = world.get::<Stats>(shack).unwrap();
+    assert!(stats.modifiers_from(&slot_source(heater)).is_empty());
+}
+
+#[test]
+fn a_restore_takes_slot_lines_off_and_leaves_a_saved_contributors() {
+    let add: Modifier = serde_json::from_value(json!({ "add": 14 })).unwrap();
+    // A line under a slot beside the saved stove's own: off at a restore,
+    // the stove's untouched.
+    let (mut world, _, shack, heater) = shack_and_saved_stove();
+    let id = saved_id(&world, heater).unwrap();
+    world
+        .get_mut::<Stats>(shack)
+        .unwrap()
+        .add_modifier("temperature_target", "contrib:99", add);
+    assert_eq!(target_of(&world, shack), Some(32.0));
+    on_restored(&mut world);
+    assert_eq!(target_of(&world, shack), Some(18.0));
+    // A save from before the ID named the source: the stove's line is
+    // under the slot it had there, and goes back on under its ID.
+    let (mut world, _, shack, _) = shack_and_saved_stove();
+    let stats = world.get_mut::<Stats>(shack).unwrap();
+    stats.remove_modifiers(&saved_source(id));
+    stats.add_modifier("temperature_target", "contrib:99", add);
+    on_restored(&mut world);
+    assert_eq!(target_of(&world, shack), Some(18.0));
+    let stats = world.get::<Stats>(shack).unwrap();
+    assert_eq!(stats.modifiers_from(&saved_source(id)).len(), 1);
+}
