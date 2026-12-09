@@ -2809,7 +2809,10 @@ impl From<EffectInstance> for InstanceFields {
 }
 
 /// One granted tag's ownership: how many live instances grant it, and
-/// whether the entity carried it before the first did.
+/// whether the entity carried it before the first did, so the last
+/// instance leaves it on. A stat band of the sim's that granted it first
+/// and lets go while an instance holds it clears `prior`: the instances
+/// then take it off.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Granted {
@@ -4705,7 +4708,8 @@ fn grant(
 }
 
 /// Gives back `tags`, one grant each: a tag leaves the entity when no
-/// instance grants it any more and the entity did not carry it before.
+/// instance and no stat band of the sim's grants it any more and the entity
+/// did not carry it before.
 fn release_tags(world: &mut World, target: Entity, granted: &mut Vec<Granted>, tags: &[String]) {
     for tag in tags {
         let Ok(at) = granted.binary_search_by(|row| row.tag.as_str().cmp(tag)) else {
@@ -4718,13 +4722,36 @@ fn release_tags(world: &mut World, target: Entity, granted: &mut Vec<Granted>, t
         }
         let prior = row.prior;
         granted.remove(at);
-        if !prior && let Some(carried) = world.get_mut::<Tags>(target) {
+        // A tag a stat band of the sim's still grants stays, the band's to
+        // take off.
+        if !prior
+            && !crate::sim::pass::takes_over_grant(world, target, tag)
+            && let Some(carried) = world.get_mut::<Tags>(target)
+        {
             carried.remove(tag);
         }
     }
     if !tags.is_empty() {
         crate::sim::pass::mark(world, target);
     }
+}
+
+/// Whether an instance on `entity` still grants `tag`, asked by the sim
+/// giving back a stat band's grant of a tag the entity did not carry
+/// before: the tag then stays, and the effects' row is the one that takes
+/// it off.
+pub(crate) fn takes_over_grant(world: &mut World, entity: Entity, tag: &str) -> bool {
+    let Some(effects) = world.get_mut::<Effects>(entity) else {
+        return false;
+    };
+    let Ok(at) = effects
+        .granted
+        .binary_search_by(|row| row.tag.as_str().cmp(tag))
+    else {
+        return false;
+    };
+    effects.granted[at].prior = false;
+    true
 }
 
 /// Takes `instance` off `target`: its modifiers by source, and each tag on

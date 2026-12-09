@@ -247,7 +247,9 @@ impl StatusSpan {
 }
 
 /// A tag a holder's stat bands granted (redo 8.9): how many held bands
-/// grant it, and whether the holder carried it before the first did.
+/// grant it, and whether the holder carried it before the first did, so
+/// the last band leaves it on. An effect that granted it first and ends
+/// while a band holds it clears `prior`: the bands then take it off.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct GrantRow {

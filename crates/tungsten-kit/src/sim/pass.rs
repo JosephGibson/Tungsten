@@ -1453,7 +1453,7 @@ fn grant_tag(world: &mut World, entity: Entity, tag: &str) {
 }
 
 /// Gives back one stat band's grant of `tag`: it leaves when no band of
-/// `entity`'s grants it and it did not carry it before.
+/// `entity`'s and no effect on it grants it and it did not carry it before.
 fn release_tag(world: &mut World, entity: Entity, tag: &str) {
     let Some(state) = world.get_mut::<SimState>(entity) else {
         return;
@@ -1471,9 +1471,30 @@ fn release_tag(world: &mut World, entity: Entity, tag: &str) {
     }
     let prior = row.prior;
     state.granted.remove(at);
-    if !prior && let Some(tags) = world.get_mut::<Tags>(entity) {
+    // A tag an effect still grants stays, that effect's to take off.
+    if !prior
+        && !crate::damage::effects::takes_over_grant(world, entity, tag)
+        && let Some(tags) = world.get_mut::<Tags>(entity)
+    {
         tags.remove(tag);
     }
+}
+
+/// Whether a stat band of `entity`'s still grants `tag`, asked by an effect
+/// giving back its own grant of a tag the entity did not carry before: the
+/// tag then stays, and the band's row is the one that takes it off.
+pub(crate) fn takes_over_grant(world: &mut World, entity: Entity, tag: &str) -> bool {
+    let Some(state) = world.get_mut::<SimState>(entity) else {
+        return false;
+    };
+    let Ok(at) = state
+        .granted
+        .binary_search_by(|row| row.tag.as_str().cmp(tag))
+    else {
+        return false;
+    };
+    state.granted[at].prior = false;
+    true
 }
 
 /// Whether the value of the stat whose ID is `id` moves between `state`'s

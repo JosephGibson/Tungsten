@@ -1596,11 +1596,10 @@ fn a_periodic_restore_keeps_its_holders_sim_status_spans() {
 }
 
 #[test]
-#[ignore = "kit-debug-pass D2"]
 fn a_tag_a_band_and_an_effect_both_grant_stays_while_either_grants_it() {
     // Food's band below 0.3 and the effect `chill` grant one tag. Whether
     // the holder carries it once the first granter has gone and the second
-    // still grants it.
+    // still grants it, and once both have gone.
     let carried = |effect_first: bool| {
         let (mut world, mut schedule) = rig();
         declare_more(
@@ -1611,6 +1610,15 @@ fn a_tag_a_band_and_an_effect_both_grant_stays_while_either_grants_it() {
             ] } }),
         );
         effect(&mut world, "chill", json!({ "grant": ["status.cold"] }));
+        // A meal: food rises past the band's gap.
+        let meal = |world: &mut World, entity: Entity| {
+            world.get_mut::<Stats>(entity).unwrap().add_modifier(
+                "food_rate",
+                "meal",
+                Modifier::Add(3.0),
+            );
+            changed(world, entity);
+        };
         let entity = holder(&mut world, &[("food", 0.4), ("food_rate", -1.0)]);
         step(&mut world, &mut schedule);
         let chill = DataRef::<Effect>::by_id("chill");
@@ -1628,24 +1636,40 @@ fn a_tag_a_band_and_an_effect_both_grant_stays_while_either_grants_it() {
             assert!(state(&world, entity).holds_band("food", 0));
         } else {
             // The effect applies, then food rises past the band's gap.
-            EffectRequest::new(entity, chill).apply(&mut world);
-            world.get_mut::<Stats>(entity).unwrap().add_modifier(
-                "food_rate",
-                "meal",
-                Modifier::Add(3.0),
-            );
-            changed(&mut world, entity);
+            EffectRequest::new(entity, chill.clone()).apply(&mut world);
+            meal(&mut world, entity);
             until(&mut world, &mut schedule, HOUR / 4);
             assert!(!state(&world, entity).holds_band("food", 0));
             assert!(world.get::<Effects>(entity).unwrap().has("chill"));
         }
-        world.get::<Tags>(entity).unwrap().has("status.cold")
+        let under_one = world.get::<Tags>(entity).unwrap().has("status.cold");
+        // Then the second granter goes too.
+        if effect_first {
+            let from = now(&world);
+            meal(&mut world, entity);
+            until(&mut world, &mut schedule, from + HOUR / 4);
+            assert!(!state(&world, entity).holds_band("food", 0));
+        } else {
+            assert!(crate::end_effect(&mut world, entity, &chill));
+            step(&mut world, &mut schedule);
+        }
+        let under_none = world.get::<Tags>(entity).unwrap().has("status.cold");
+        (under_one, under_none)
     };
     let (band_left, effect_ended) = (carried(false), carried(true));
     assert!(
-        band_left && effect_ended,
+        band_left.0 && effect_ended.0,
         "the tag stays while a granter holds it: carried after the band left under a live effect \
-         {band_left}, after the effect ended under a held band {effect_ended}"
+         {}, after the effect ended under a held band {}",
+        band_left.0,
+        effect_ended.0
+    );
+    assert!(
+        !band_left.1 && !effect_ended.1,
+        "the tag leaves with its last granter: carried after both went, the band first {}, the \
+         effect first {}",
+        band_left.1,
+        effect_ended.1
     );
 }
 
