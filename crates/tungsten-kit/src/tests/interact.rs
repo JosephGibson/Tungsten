@@ -341,3 +341,34 @@ fn two_floors_an_interactor_ignores_a_nearer_target_upstairs() {
         }
     }
 }
+
+#[test]
+#[ignore = "kit-debug-pass A5"]
+fn a_mind_driven_interactor_draws_no_prompt() {
+    use crate::ai::mind::Mind;
+    let (mut world, mut schedule) = world();
+    // The villager prefab's shape: an interactor bounding its reach and a
+    // mind, which no `action_input` sits beside.
+    let villager = world.spawn_with((
+        at(0.0, 0.0),
+        Interactor::new().with_reach(24.0),
+        Intent::default(),
+        Mind::new("villager"),
+        Tags::new(["villager"]),
+    ));
+    let bed = world.spawn_with((
+        at(16.0, 0.0),
+        Interactable::new("Sleep").with_who(TagFilter::new().all(["villager"])),
+    ));
+    step(&mut world, &mut schedule);
+    assert_eq!(focus(&world, villager), Some(bed), "it may use the bed");
+    let shown: Vec<String> = prompts(&mut world, &mut schedule)
+        .into_iter()
+        .map(|(text, ..)| text)
+        .collect();
+    assert_eq!(
+        shown,
+        Vec::<String>::new(),
+        "no input reaches a mind: no prompt for the player to read"
+    );
+}

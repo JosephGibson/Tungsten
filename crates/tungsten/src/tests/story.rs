@@ -518,3 +518,60 @@ fn open_journal_shows_the_holders_quests() {
     harness.step(12);
     assert_ne!(top(&harness), Some(JOURNAL_SCREEN), "closed");
 }
+
+#[test]
+#[ignore = "kit-debug-pass A2"]
+fn a_talk_started_while_the_box_fades_out_gets_a_box_that_takes_accept() {
+    let (mut harness, keeper, warden) = rig(true);
+    // Half a fixed step a frame, as a 120 Hz display runs: every other
+    // frame runs no fixed step, and nothing covered holds the clock.
+    harness.harness_mut().set_dt(1.0 / 120.0);
+    let fixed = |harness: &UiHarness| harness.world().resource::<Time>().fixed_steps_this_frame();
+    let said = |text: &str| {
+        serde_json::json!({ "talk": { "dialogue": { "speaker": "keeper", "start": "say",
+            "nodes": { "say": { "lines": [text] } } } } })
+    };
+    let pair: Cutscene = serde_json::from_value(serde_json::json!({ "steps": [
+        said("One."),
+        said("Two."),
+        { "cue": [{ "flag": { "name": "turned", "target": "game" } }] }
+    ] }))
+    .unwrap();
+    harness
+        .world_mut()
+        .resource_mut::<DataRegistry>()
+        .insert("pair", pair);
+    assert!(cutscene::play(
+        harness.world_mut(),
+        "pair",
+        Some(keeper),
+        Some(warden)
+    ));
+    harness.step(40);
+    assert_eq!(line(&harness).as_deref(), Some("One."));
+    assert_eq!(shown(&harness), None, "whole");
+    // Accept ends the first talk on a frame that runs no fixed step.
+    if fixed(&harness) == 0 {
+        harness.step(1);
+    }
+    harness.key_down(KeyCode::Enter);
+    harness.step(1);
+    assert_eq!(
+        (line(&harness), fixed(&harness)),
+        (None, 0),
+        "the first talk ended on a frame with no fixed step"
+    );
+    harness.key_up(KeyCode::Enter);
+    // The box starts its fade out, then this frame's fixed step starts the
+    // second talk.
+    harness.step(1);
+    assert_eq!(line(&harness).as_deref(), Some("Two."));
+    harness.step(60);
+    assert_eq!(top(&harness), Some(DIALOGUE_SCREEN), "a box over it");
+    if shown(&harness).is_some() {
+        tap(&mut harness, KeyCode::Enter);
+    }
+    tap(&mut harness, KeyCode::Enter);
+    harness.step(4);
+    assert_eq!(line(&harness), None, "Accept advances the second talk");
+}

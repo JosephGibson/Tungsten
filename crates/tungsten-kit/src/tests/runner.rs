@@ -436,3 +436,77 @@ fn a_restore_ends_a_running_talk_without_its_lists() {
     assert!(!game_flag(&world, "b.entered"), "no list ran");
     assert!(!Dialogue::advance(&mut world));
 }
+
+#[test]
+#[ignore = "kit-debug-pass A10"]
+fn the_jump_bounds_warning_is_one_line() {
+    warnings::install();
+    let (mut world, _, keeper, warden) = rig();
+    // `the_jump_bound_ends_a_runaway_inline_talk`'s two nodes, with no lists.
+    let node = |next: &str| -> Node { serde_json::from_value(json!({ "next": next })).unwrap() };
+    let nodes = BTreeMap::from([("a".to_owned(), node("b")), ("b".to_owned(), node("a"))]);
+    let runaway = Conversation::unchecked("keeper", "a", nodes);
+    assert!(start_talk(
+        &mut world,
+        "runaway".into(),
+        runaway,
+        keeper,
+        warden
+    ));
+    assert!(now(&world).is_none(), "ended");
+    let warned: Vec<String> = warnings::take()
+        .into_iter()
+        .filter(|line| line.starts_with("dialogue `runaway`"))
+        .collect();
+    assert_eq!(
+        warned,
+        ["dialogue `runaway`: one call entered 64 nodes that showed nothing; the talk ends"],
+        "one warning on one line"
+    );
+}
+
+/// The warnings logged on the calling thread, for the tests that read them:
+/// tests run on threads of their own, so each reads its own.
+mod warnings {
+    use std::sync::Mutex;
+    use std::thread::ThreadId;
+
+    static LINES: Mutex<Vec<(ThreadId, String)>> = Mutex::new(Vec::new());
+
+    struct Capture;
+
+    impl log::Log for Capture {
+        fn enabled(&self, metadata: &log::Metadata) -> bool {
+            metadata.level() <= log::Level::Warn
+        }
+
+        fn log(&self, record: &log::Record) {
+            if self.enabled(record.metadata()) {
+                let line = (std::thread::current().id(), record.args().to_string());
+                LINES.lock().unwrap().push(line);
+            }
+        }
+
+        fn flush(&self) {}
+    }
+
+    static LOGGER: Capture = Capture;
+
+    /// Captures from here on; a second call keeps the first logger.
+    pub(super) fn install() {
+        if log::set_logger(&LOGGER).is_ok() {
+            log::set_max_level(log::LevelFilter::Warn);
+        }
+    }
+
+    /// The calling thread's warnings since its last call.
+    pub(super) fn take() -> Vec<String> {
+        let me = std::thread::current().id();
+        let mut lines = LINES.lock().unwrap();
+        let (mine, others) = std::mem::take(&mut *lines)
+            .into_iter()
+            .partition(|(thread, _)| *thread == me);
+        *lines = others;
+        mine.into_iter().map(|(_, line)| line).collect()
+    }
+}

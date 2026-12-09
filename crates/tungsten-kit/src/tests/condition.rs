@@ -393,3 +393,13 @@ fn the_opinion_form_bands() {
         assert!(parse(refused.clone()).is_err(), "{refused}");
     }
 }
+
+#[test]
+#[ignore = "kit-debug-pass A8"]
+fn the_tags_form_refuses_an_unknown_key() {
+    let parsed = parse(json!({ "tags": { "nonee": ["team.enemy"] } }));
+    assert!(
+        parsed.as_ref().is_err_and(|error| error.contains("nonee")),
+        "a misspelt key parsed, not refused by its name: {parsed:?}"
+    );
+}

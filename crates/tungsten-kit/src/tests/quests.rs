@@ -589,3 +589,114 @@ fn a_world_without_quests_queries_nothing() {
         Some(active("report"))
     );
 }
+
+#[test]
+#[ignore = "kit-debug-pass A1"]
+fn a_stage_a_reward_moved_or_failed_is_not_completed_again() {
+    let (mut world, mut schedule) = rig();
+    let always = json!({ "text": "Always", "when": { "not": { "flag": "never" } } });
+    // Two pairs on one holder, ticked in ID order: `a`'s reward advances
+    // `b` and `c`'s fails `d`, each before the tick reaches the second.
+    let first = |op: &str, other: &str| {
+        json!({ "title": "First", "start": "one", "stages": { "one": {
+            "journal": "one", "objectives": [always.clone()],
+            "rewards": [{ "quest": { "id": other, "op": op } }] } } })
+    };
+    let second = |paid: &str| {
+        json!({ "title": "Second", "start": "one", "stages": {
+            "one": { "journal": "one", "objectives": [always.clone()], "next": "two",
+                     "rewards": [{ "counter": { "name": paid, "add": 1, "target": "game" } }] },
+            "two": { "journal": "two" } } })
+    };
+    add(&mut world, "a", first("advance", "b"));
+    add(&mut world, "b", second("b.paid"));
+    add(&mut world, "c", first("fail", "d"));
+    add(&mut world, "d", second("d.paid"));
+    let walker = holder(
+        &mut world,
+        json!({ "a": { "stage": "one" }, "b": { "stage": "one" },
+                "c": { "stage": "one" }, "d": { "stage": "one" } }),
+    );
+    step(&mut world, &mut schedule);
+    assert_eq!(
+        (
+            state(&world, Some(walker), "b"),
+            game_count(&world, "b.paid"),
+            state(&world, Some(walker), "d"),
+            game_count(&world, "d.paid"),
+        ),
+        (
+            Some(active("two")),
+            1,
+            Some((QuestStatus::Failed, "one".into())),
+            0
+        ),
+        "b's stage completed once, by a's reward; d stays failed, unpaid"
+    );
+}
+
+#[test]
+#[ignore = "kit-debug-pass A4"]
+fn a_restore_to_before_the_first_game_quest_leaves_it_untaken() {
+    let (mut world, _) = rig();
+    add(&mut world, "lamplight", lamplight());
+    // Captured before any game quest: the World has no game `Quests` yet.
+    let saved = capture_world(&world).unwrap();
+    let take: CueAction =
+        serde_json::from_value(json!({ "quest": { "id": "lamplight", "target": "game" } }))
+            .unwrap();
+    run_list(&mut world, &[take], None, None, Vec2::ZERO);
+    assert_eq!(state(&world, None, "lamplight"), Some(active("light")));
+    restore_world(&mut world, &saved, &(Restored,)).unwrap();
+    let untaken: Condition = serde_json::from_value(
+        json!({ "quest": { "id": "lamplight", "is": "new", "target": "game" } }),
+    )
+    .unwrap();
+    assert!(
+        untaken.holds(&world, None, None),
+        "the save held no game quest; the World still holds {:?}",
+        state(&world, None, "lamplight")
+    );
+}
+
+#[test]
+#[ignore = "kit-debug-pass A6"]
+fn the_journal_shows_no_objective_met_that_does_not_hold() {
+    let (mut world, _) = rig();
+    let counting = |when: Value| {
+        json!({ "title": "Count", "start": "a", "stages": { "a": { "journal": "a",
+            "objectives": [{ "text": "Count", "when": when }] } } })
+    };
+    // The game's quest with its objective on `self`: no subject, so it
+    // never holds, whatever the game's own count.
+    add(
+        &mut world,
+        "purse",
+        counting(json!({ "counter": { "name": "coins", "min": 5 } })),
+    );
+    world.resource_mut::<Counters>().set("coins", 7);
+    // A holder's, its count past the objective's `max`.
+    add(
+        &mut world,
+        "pelts",
+        counting(json!({ "counter": { "name": "pelts", "min": 3, "max": 5 } })),
+    );
+    let hunter = world.spawn_with((Counters::new().with("pelts", 7),));
+    // Each quest's (ID, objective holds, have, need).
+    let shown = |id: &'static str, holder: Holder| {
+        let quest = world.resource::<DataRegistry>().get::<Quest>(id).unwrap();
+        let holds = quest
+            .objectives("a")
+            .all(|(_, when)| when.holds(&world, holder, None));
+        let (_, have, need) = quest.progress(&world, holder, "a").next().unwrap();
+        (id, holds, have, need)
+    };
+    let wrong: Vec<_> = [shown("purse", None), shown("pelts", Some(hunter))]
+        .into_iter()
+        .filter(|&(_, holds, have, need)| (have >= need) != holds)
+        .collect();
+    assert!(
+        wrong.is_empty(),
+        "shown met while it does not hold (ID, holds, have, need): {wrong:?}"
+    );
+}
