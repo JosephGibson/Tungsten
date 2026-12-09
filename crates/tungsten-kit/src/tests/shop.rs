@@ -361,7 +361,7 @@ fn a_share_of_seven_tenths_pays_its_floor_and_a_half_way_price_rounds_up() {
 }
 
 #[test]
-#[ignore = "kit-debug-pass B6"]
+#[ignore = "known issue: a restore leaves a saved resource its save does not name, the item ledger"]
 fn a_capture_before_the_first_sale_restores_a_shop_that_has_sold_nothing() {
     let (mut world, keeper, customer) = rig(4);
     world.resource_mut::<Counters>().set("day", 4);

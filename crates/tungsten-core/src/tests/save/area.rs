@@ -1217,7 +1217,7 @@ fn a_restore_then_a_move_into_the_kept_area_resolves_the_waiting_reference() {
 }
 
 #[test]
-#[ignore = "kit-debug-pass F3"]
+#[ignore = "known issue: an unload drops an outside holder's references to live unsaved entities"]
 fn an_unload_keeps_an_outside_holders_reference_to_a_live_unsaved_entity() {
     let mut world = with_rooms();
     world.spawn_room("cave", [0.0, 0.0], &(Scene,)).unwrap();
@@ -1235,7 +1235,7 @@ fn an_unload_keeps_an_outside_holders_reference_to_a_live_unsaved_entity() {
 }
 
 #[test]
-#[ignore = "kit-debug-pass F8"]
+#[ignore = "known issue: a restore is not refused while a room loads in slices"]
 fn a_restore_while_a_room_loads_in_slices_refuses_or_reaches_every_object() {
     let mut a = with_rooms();
     a.spawn_room("cave", [0.0, 0.0], &(Scene,)).unwrap();

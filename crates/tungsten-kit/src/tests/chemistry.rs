@@ -4597,7 +4597,7 @@ fn change_rooms(world: &mut World, from: &str, to: &str) {
 }
 
 #[test]
-#[ignore = "kit-debug-pass F5"]
+#[ignore = "known issue: a tile revert waiting at its room's unload is lost"]
 fn a_tile_revert_waiting_at_its_rooms_unload_still_brings_the_old_tile_back() {
     let (mut world, mut schedule) = rig();
     field_and_barn(&mut world);
@@ -4623,7 +4623,7 @@ fn a_tile_revert_waiting_at_its_rooms_unload_still_brings_the_old_tile_back() {
 }
 
 #[test]
-#[ignore = "kit-debug-pass KI-128"]
+#[ignore = "known issue: a tile status on an unloaded room is dropped at the next chemistry step"]
 fn a_tile_status_outlasts_its_rooms_unload_and_next_entry() {
     let (mut world, mut schedule) = rig();
     field_and_barn(&mut world);

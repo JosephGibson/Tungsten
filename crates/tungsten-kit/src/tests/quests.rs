@@ -635,7 +635,7 @@ fn a_stage_a_reward_moved_or_failed_is_not_completed_again() {
 }
 
 #[test]
-#[ignore = "kit-debug-pass A4"]
+#[ignore = "known issue: a restore leaves a saved resource its save does not name, the game's quests"]
 fn a_restore_to_before_the_first_game_quest_leaves_it_untaken() {
     let (mut world, _) = rig();
     add(&mut world, "lamplight", lamplight());

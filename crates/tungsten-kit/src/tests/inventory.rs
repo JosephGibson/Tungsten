@@ -1190,7 +1190,7 @@ fn a_scenes_bag_stamps_its_spoiling_items_at_spawn() {
 // The kit debug pass, slice B: a worn item's status through a restore.
 
 #[test]
-#[ignore = "kit-debug-pass B5"]
+#[ignore = "known issue: a worn item's line is scaled by status_strength as read at its wear"]
 fn a_restore_leaves_a_worn_items_line_as_its_text_shows_it_under_a_status_strength() {
     use crate::foundation::stats::Modifier;
     let bag = json!({ "cells": 2, "slots": { "ring_1": "ring" }, "items": ["ring"] });
