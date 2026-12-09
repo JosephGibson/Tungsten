@@ -658,6 +658,9 @@ pub struct SimClock {
     steps: u64,
     real: f64,
     step_s: f32,
+    /// Whether a game set the seed before the first step, which then keeps
+    /// it; saved until the start, false from then on.
+    reseeded: bool,
 }
 
 /// The frames [`SimClock::speed_reached`] reads.
@@ -695,6 +698,10 @@ struct ClockSave {
     counter: u64,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     weather: Vec<u8>,
+    /// A seed set before the first step: only a clock not yet started
+    /// writes it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    reseeded: bool,
 }
 
 impl From<SimClock> for ClockSave {
@@ -705,6 +712,7 @@ impl From<SimClock> for ClockSave {
             seed: clock.seed,
             counter: clock.counter,
             weather: clock.weather,
+            reseeded: clock.reseeded,
         }
     }
 }
@@ -719,6 +727,7 @@ impl TryFrom<ClockSave> for SimClock {
             seed: save.seed,
             counter: save.counter,
             weather: save.weather,
+            reseeded: save.reseeded && !save.started,
             ..Self::new()
         })
     }
@@ -748,6 +757,7 @@ impl SimClock {
             steps: 0,
             real: 0.0,
             step_s: 0.0,
+            reseeded: false,
         }
     }
 
@@ -821,9 +831,11 @@ impl SimClock {
         self.seed
     }
 
-    /// Sets the world's seed, as a game reseeds per run.
+    /// Sets the world's seed, as a game reseeds per run: before the first
+    /// step too, which then starts on it and not on the calendar's.
     pub fn reseed(&mut self, seed: u64) {
         self.seed = seed;
+        self.reseeded = !self.started;
     }
 
     /// The calendar in use.
@@ -914,7 +926,10 @@ pub(crate) fn sim_clock(world: &mut World) {
         true
     } else {
         clock.now = clock.calendar.start_ms();
-        clock.seed = clock.calendar.seed;
+        if !clock.reseeded {
+            clock.seed = clock.calendar.seed;
+        }
+        clock.reseeded = false;
         clock.started = true;
         clock.phase_seen = clock.calendar.phase_at(clock.now).map(|(_, at)| at);
         false
