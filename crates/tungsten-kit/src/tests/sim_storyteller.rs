@@ -459,7 +459,6 @@ fn an_entry_refuses_bad_values_and_the_load_checks_its_cues_and_curves() {
 }
 
 #[test]
-#[ignore = "kit-debug-pass G8"]
 fn a_save_through_a_slots_text_keeps_the_storytellers_points_to_the_bit() {
     use tungsten_core::save::WorldSave;
     let (mut world, mut schedule) = rig();

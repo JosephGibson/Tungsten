@@ -506,7 +506,7 @@ impl SimState {
 /// An `f64` as a save writes it: the shortest text that reads back to the
 /// same bits, as a string, since a JSON number's parse may round in its
 /// last bit; a number reads too.
-mod exact {
+pub(crate) mod exact {
     use serde::{Deserialize, Deserializer, Serializer};
 
     /// A number or its text.
@@ -518,11 +518,11 @@ mod exact {
     }
 
     #[allow(clippy::trivially_copy_pass_by_ref)] // serde's `with` passes a reference.
-    pub(super) fn serialize<S: Serializer>(value: &f64, serializer: S) -> Result<S::Ok, S::Error> {
+    pub(crate) fn serialize<S: Serializer>(value: &f64, serializer: S) -> Result<S::Ok, S::Error> {
         serializer.serialize_str(&value.to_string())
     }
 
-    pub(super) fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<f64, D::Error> {
+    pub(crate) fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<f64, D::Error> {
         match Written::deserialize(deserializer)? {
             Written::Text(text) => text.parse::<f64>().map_err(serde::de::Error::custom),
             Written::Number(value) => Ok(value),
