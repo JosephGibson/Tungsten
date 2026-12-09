@@ -541,6 +541,36 @@ fn a_delivery_whose_need_shrank_on_the_way_lays_its_rest_at_its_holder() {
 }
 
 #[test]
+#[ignore = "kit-debug-pass G9"]
+fn a_delivery_of_a_hauler_gone_with_no_stockpile_is_let_go() {
+    use crate::sim::construction::Blueprint;
+    // One wall needing 2 logs and no stockpile; a hauler picks both up and
+    // is despawned by the game, not by the kit's despawn.
+    let (mut world, mut schedule) = haul_rig();
+    let logs = TagFilter::new().all(["item.log"]);
+    let wall = world.spawn_with((
+        Position(Vec2::new(100.0, 0.0)),
+        Blueprint::new("walls", "rock").with_need(logs, 2),
+    ));
+    let ann = world.spawn_with((Position(Vec2::ZERO),));
+    let two = lying(&mut world, Vec2::new(0.0, 16.0), "log", 2);
+    assert_eq!(pick_up(&mut world, ann, two), Ok(()));
+    step(&mut world, &mut schedule);
+    assert_eq!(world.resource::<Hauls>().on_the_way(wall, 0, None), 2);
+    world.despawn(ann);
+    steps(&mut world, &mut schedule, 3);
+    // The wall still lacks both: the next logs are its.
+    let bo = world.spawn_with((Position(Vec2::new(0.0, 40.0)),));
+    let more = lying(&mut world, Vec2::new(0.0, 16.0), "log", 2);
+    assert_eq!(
+        pick_up(&mut world, bo, more),
+        Ok(()),
+        "its hauler gone, the wall's need is offered again: {} still counted on the way",
+        world.resource::<Hauls>().on_the_way(wall, 0, None)
+    );
+}
+
+#[test]
 fn set_priority_replaces_its_line_and_never_disqualifies() {
     let (mut world, mut schedule) = haul_rig();
     insert_behaviour(

@@ -458,6 +458,75 @@ fn an_entry_refuses_bad_values_and_the_load_checks_its_cues_and_curves() {
     );
 }
 
+#[test]
+#[ignore = "kit-debug-pass G8"]
+fn a_save_through_a_slots_text_keeps_the_storytellers_points_to_the_bit() {
+    use tungsten_core::save::WorldSave;
+    let (mut world, mut schedule) = rig();
+    step(&mut world, &mut schedule);
+    // 12 a day at a wealth curve's 0.7, four checks a day: a growth a check
+    // that is no dyadic number, and no event it can afford.
+    entry(
+        &mut world,
+        "lean",
+        json!({
+            "every": 6,
+            "points": {
+                "per_day": 12,
+                "wealth": { "counter": "wealth", "curve": [[0, 0.7], [100, 0.7]] }
+            },
+            "events": [{ "id": "never", "cost": 1_000_000, "cue": "trader" }]
+        }),
+    );
+    assert!(start_storyteller(&mut world, "lean", 1));
+    // After each check, the World saved, written as a slot's text, read
+    // back and restored: the first check whose points came back as other
+    // bits, with the points kept and the points loaded.
+    let mut off = None;
+    for check in 1..=200 {
+        assert_eq!(run_check(&mut world), Some(false));
+        let kept = points(&world);
+        let text = serde_json::to_string(&capture_world(&world).unwrap()).unwrap();
+        let read: WorldSave = serde_json::from_str(&text).unwrap();
+        restore_world(&mut world, &read, &(Restored,)).unwrap();
+        let loaded = points(&world);
+        if loaded.to_bits() != kept.to_bits() {
+            off = Some((check, kept, loaded));
+            break;
+        }
+    }
+    assert_eq!(
+        off, None,
+        "a save through text loads the points it kept: (check, kept, loaded)"
+    );
+}
+
+#[test]
+#[ignore = "kit-debug-pass G10"]
+fn an_entry_that_loads_runs_its_checks_whatever_its_phases_days() {
+    let (mut world, mut schedule) = rig();
+    step(&mut world, &mut schedule);
+    // 3e11 days on: more world milliseconds than a `u64` holds, on a 24 h
+    // day. An entry the load refuses for it has no check to run.
+    let long = json!({
+        "every": 6,
+        "phases": { "on": 3e11, "off": 1 },
+        "points": { "per_day": 8 },
+        "events": [{ "id": "never", "cost": 1_000_000, "cue": "trader" }]
+    });
+    let Ok(long) = serde_json::from_value::<StorytellerEntry>(long) else {
+        return;
+    };
+    world.resource_mut::<DataRegistry>().insert("long", long);
+    assert!(start_storyteller(&mut world, "long", 1));
+    let ran = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run_check(&mut world)));
+    assert_eq!(
+        ran.ok(),
+        Some(Some(false)),
+        "its first check runs, in its on phase: none, it panicked"
+    );
+}
+
 /// A check a world hour that fires `raid` at a point.
 fn raids(world: &mut World) {
     entry(

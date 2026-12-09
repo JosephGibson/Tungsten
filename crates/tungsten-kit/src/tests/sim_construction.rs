@@ -437,6 +437,118 @@ fn a_save_mid_build_keeps_its_counts_and_progress_which_stand_until_a_builder_re
 }
 
 #[test]
+#[ignore = "kit-debug-pass G4"]
+fn a_skip_builds_a_finished_blueprint_and_its_builder_moves_on() {
+    use crate::ai::mind::Mind;
+    use crate::sim::pass::SimRuntime;
+    use crate::sim::residents::DaySchedule;
+    use crate::sim::skip;
+    // Two met walls of 2 h of work each and one builder on a work block to
+    // 18:00, through an 8 h skip: lived, the first is built 2 h in, the
+    // builder moves on and both stand by 4 h.
+    let (mut world, mut schedule) = build_rig();
+    yard(&mut world);
+    world.register_data_kind::<DaySchedule>("schedules");
+    let shift: DaySchedule = serde_json::from_value(json!({ "blocks": [
+        { "from": 8, "to": 18, "at": "yard.site", "activity": "work" }
+    ] }))
+    .unwrap();
+    world.resource_mut::<DataRegistry>().insert("shift", shift);
+    step(&mut world, &mut schedule);
+    // Cells (2, 1) and (1, 1) of the yard.
+    let walls = [
+        wall(&mut world, Vec2::new(40.0, 24.0), 0),
+        wall(&mut world, Vec2::new(24.0, 24.0), 0),
+    ];
+    step(&mut world, &mut schedule);
+    assert!(
+        walls
+            .iter()
+            .all(|&wall| tagged(&world, wall, "construction.frame"))
+    );
+    world.spawn_with((
+        Position(Vec2::ZERO),
+        Mind::new("near").with_schedule("shift"),
+        SimState::new(),
+        Stats::new(),
+    ));
+    let begun = now(&world);
+    skip(&mut world, begun + 480 * MINUTE, &[]).unwrap();
+    let last = world.resource::<SimRuntime>().last;
+    assert!(last.commits >= 1, "it built in the skip: {last:?}");
+    let done = walls.map(|wall| progress(&world, wall));
+    let granted = walls.map(|wall| tagged(&world, wall, "construction.built"));
+    // The first live step builds what the skip left granted.
+    step(&mut world, &mut schedule);
+    assert_eq!(
+        (tile_at(&world, 2, 1), tile_at(&world, 1, 1)),
+        (Some(1), Some(1)),
+        "4 h of work in an 8 h skip builds both walls; at its end their progress was {done:?} and `construction.built` {granted:?}, over {last:?}"
+    );
+}
+
+#[test]
+#[ignore = "kit-debug-pass G2"]
+fn a_build_left_with_its_area_stands_on_the_return_until_a_builder_holds_a_place() {
+    use tungsten_core::SaveId;
+    use tungsten_core::assets::prefab::PrefabData;
+    use tungsten_core::assets::room::Room;
+    use tungsten_core::save::{SaveState, enter_area};
+    // A site whose one object is a blueprint that needs nothing, so met.
+    let (mut world, mut schedule) = build_rig();
+    let plan = json!({ "tag": "plan", "components": {
+        "blueprint": { "tile": { "layer": "walls", "tile": "rock" } },
+        "sim": {},
+        "stats": { "progress": 0, "build_rate": 0 },
+        "smart_object": { "adverts": [{
+            "id": "build", "behaviour": "build", "capacity": 2,
+            "when": { "tags": { "all": ["construction.frame"] } },
+            "work": { "stat": "progress", "skill": "building", "rate": 0.5 }
+        }] }
+    } });
+    world.resource_mut::<PrefabRegistry>().insert(
+        "plan".to_owned(),
+        serde_json::from_value::<PrefabData>(plan).unwrap(),
+    );
+    let site = json!({ "version": 1, "cell": [16, 16], "size": [8, 8],
+        "objects": [{ "id": "wall", "prefab": "plan", "at": [2, 2] }] });
+    world
+        .insert_room("site", Room::from_json(&site.to_string()).unwrap())
+        .unwrap();
+    let enter = |world: &mut World| {
+        world.spawn_room("site", Vec2::ZERO, &(Restored,)).unwrap();
+        enter_area(world, "site", &(Restored,)).unwrap();
+        world
+            .resource::<SaveState>()
+            .named_entity(SaveId::authored("site.wall"))
+            .unwrap()
+    };
+    step(&mut world, &mut schedule);
+    let wall = enter(&mut world);
+    step(&mut world, &mut schedule);
+    assert!(tagged(&world, wall, "construction.frame"), "met");
+    // A builder outside the site's record, a quarter of the wall done.
+    let ann = builder(&mut world, Vec2::ZERO, Some(2.0));
+    work_on(&mut world, ann, wall);
+    steps(&mut world, &mut schedule, 15);
+    let left = progress(&world, wall);
+    assert!((left - 0.25).abs() < 1e-6, "{left}");
+    // The site left for five world minutes and entered again.
+    world.unload_room("site").unwrap();
+    steps(&mut world, &mut schedule, 5);
+    assert!(reservation_of(&world, ann).is_none(), "its place went");
+    assert_eq!(work_source_of(&world, ann), None, "and its work");
+    let wall = enter(&mut world);
+    steps(&mut world, &mut schedule, 15);
+    assert!(
+        (progress(&world, wall) - left).abs() < 1e-9,
+        "no builder holds a place: it stands at {left}, not at {} under {:?}",
+        progress(&world, wall),
+        work_lines(&world, wall)
+    );
+}
+
+#[test]
 fn a_blueprint_no_map_holds_warns_once_and_stays() {
     let (mut world, _) = build_rig();
     let wall = wall(&mut world, Vec2::new(500.0, 500.0), 0);
