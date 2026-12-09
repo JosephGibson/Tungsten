@@ -840,7 +840,6 @@ fn floored_space_a_resident_promoted_upstairs_stands_on_its_places_floor() {
 }
 
 #[test]
-#[ignore = "kit-debug-pass G1"]
 fn a_catch_up_from_before_an_objects_last_event_leaves_its_stock_at_its_draws() {
     use crate::sim::residents::{Resident, ResidentList};
     // A hall that stays loaded, a larder in it whose stock rises 1 an hour,

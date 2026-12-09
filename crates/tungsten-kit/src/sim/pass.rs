@@ -702,6 +702,18 @@ fn space_moves(world: &World, entity: Entity, state: &SimState, id: StatId, t: u
         .is_some_and(|span| span.t0 <= t && span.moving())
 }
 
+/// The world time of `state`'s last event: its spans' and its statuses'
+/// latest anchor, 0 with none.
+fn last_event(state: &SimState) -> u64 {
+    state
+        .spans
+        .iter()
+        .map(|held| held.span.t0)
+        .chain(state.statuses.iter().map(|status| status.span.t0))
+        .max()
+        .unwrap_or(0)
+}
+
 /// Marks `entity`'s pending change at world time `t`, from the pass: a
 /// space's contributor or a space's own event reaching it (redo 8.9); the
 /// pass takes it up in the same step. A holder not started takes no mark.
@@ -713,14 +725,7 @@ pub(crate) fn mark_at(world: &mut World, entity: Entity, t: u64) {
         return;
     }
     // Never before its own last event.
-    let last = state
-        .spans
-        .iter()
-        .map(|held| held.span.t0)
-        .chain(state.statuses.iter().map(|status| status.span.t0))
-        .max()
-        .unwrap_or(0);
-    let t = t.max(last);
+    let t = t.max(last_event(state));
     state.pending = Some(state.pending.map_or(t, |pending| pending.min(t)));
     if let Some(runtime) = world.get_resource_mut::<SimRuntime>() {
         runtime.marked.push(entity);
@@ -1907,7 +1912,9 @@ pub(crate) fn settle_together(world: &mut World, holders: &[Option<Entity>]) {
 /// Marks `entity`'s pending change at world time now: its inputs moved
 /// (an effect's lines or tags, a world source), so the pass reads them
 /// again at this time. The set's code settles the holder first; a holder
-/// in process, or not started, takes no mark.
+/// in process, or not started, takes no mark. Under a stamp of abstract
+/// mode's before the holder's last event, the mark is at that event: its
+/// spans stay where they are, and a mark it holds stays if it is earlier.
 pub(crate) fn mark(world: &mut World, entity: Entity) {
     let Some(state) = world.get::<SimState>(entity) else {
         return;
@@ -1921,14 +1928,24 @@ pub(crate) fn mark(world: &mut World, entity: Entity) {
     if in_process(world, entity) {
         return;
     }
+    // Never before its own last event: abstract mode's stamp may be
+    // earlier than a holder that lived on, whose spans stay where they
+    // are. A mark it holds from a later live change moves back there.
+    let last = last_event(state);
+    let stamped_back = now < last;
+    let now = now.max(last);
     debug_assert!(
-        state.next > now && state.pending.is_none_or(|pending| pending == now),
+        state.next > now
+            && state
+                .pending
+                .is_none_or(|pending| pending == now || (stamped_back && pending > now)),
         "sim: {entity:?} changed before it settled (next {}, pending {:?}, now {now})",
         state.next,
         state.pending
     );
+    let pending = state.pending.map_or(now, |pending| pending.min(now));
     if let Some(state) = world.get_mut::<SimState>(entity) {
-        state.pending = Some(now);
+        state.pending = Some(pending);
     }
 }
 
@@ -1945,7 +1962,9 @@ pub fn changed(world: &mut World, entity: Entity) {
 /// of the base sees it. False, changing nothing, when `entity` does not
 /// simulate `stat`, or `stat` is a derived one: its value is its source's,
 /// read again at each event, and the holder's next one writes its mirror
-/// again, whatever a caller did to it on this answer.
+/// again, whatever a caller did to it on this answer. Under a stamp of
+/// abstract mode's before the holder's last event, the amount lands at
+/// that event, on the value it holds there: no span moves back.
 pub fn add_delta(world: &mut World, entity: Entity, stat: &str, amount: f64) -> bool {
     let id = StatId::of(stat);
     if !world.has::<SimState>(entity) || !amount.is_finite() {
@@ -1982,6 +2001,11 @@ pub fn add_delta(world: &mut World, entity: Entity, stat: &str, amount: f64) -> 
     if !simulates || !amount.is_finite() {
         return false;
     }
+    // At its own last event, when abstract mode's stamp is before it: the
+    // amount lands on the value it holds, and no span moves back.
+    let now = world
+        .get::<SimState>(entity)
+        .map_or(now, |state| now.max(last_event(state)));
     run_event(world, entity, now, Some((id, amount)));
     true
 }
@@ -2009,13 +2033,15 @@ pub(crate) fn simulated(world: &World, entity: Entity, stat: &str) -> bool {
 /// Whether `entity` can spend `amount` of `stat`: for a stat it
 /// simulates, its settled value now less the amount at least the stat's
 /// minimum, so a clamp never makes a use free; for any other, a base of at
-/// least the amount, as before the sim.
+/// least the amount, as before the sim. Under a stamp of abstract mode's
+/// before the holder's last event, the value is that event's, where
+/// [`add_delta`] lands the spend.
 pub(crate) fn affords(world: &World, entity: Entity, stat: &str, amount: f32) -> bool {
     if let Some(state) = world.get::<SimState>(entity)
         && let Some(span) = state.span_of(StatId::of(stat))
         && let Some(now) = now_of(world)
     {
-        return span.value_at(now.max(span.t0)) - f64::from(amount) >= span.min;
+        return span.value_at(now.max(last_event(state))) - f64::from(amount) >= span.min;
     }
     world
         .get::<Stats>(entity)
