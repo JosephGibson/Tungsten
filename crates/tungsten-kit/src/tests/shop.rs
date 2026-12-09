@@ -330,7 +330,6 @@ fn the_shop_action_opens_one_visit_and_a_restore_ends_it() {
 // The kit debug pass, slice B: a price's arithmetic and the ledger's save.
 
 #[test]
-#[ignore = "kit-debug-pass B3"]
 fn a_share_of_seven_tenths_pays_its_floor_and_a_half_way_price_rounds_up() {
     let (mut world, keeper, customer) = rig(4);
     let mut shop = json!({
