@@ -58,8 +58,9 @@ const MOST_BLOCKS: usize = 24;
 /// second part, §2.9), whose `sim` its catch-up runs.
 const SIMULATING: [&str; 2] = ["space", "contributes"];
 
-/// [`ResidentsPlugin`]'s system, first in `PreUpdate`, where the frame's
-/// command buffer is empty.
+/// [`ResidentsPlugin`]'s system, in `PreUpdate` after the systems already
+/// there: it works only in a frame whose command buffer is empty, and
+/// waits for one.
 pub const RESIDENTS_TICK: &str = "residents_tick";
 
 /// A block of a resident's day (8.1's third plan): from `from` to `to`
@@ -362,8 +363,8 @@ impl From<ResidentList> for BTreeMap<String, ResidentDecl> {
 }
 
 /// The `residents` kind's check: each prefab and schedule there, no prefab
-/// naming a component that gives a `SimState` (its base's included), and
-/// each home in the World's rooms.
+/// naming `space` or `contributes` (its base's included; a `sim` is
+/// allowed, which its catch-up runs), and each home in the World's rooms.
 fn check_residents(list: &ResidentList, world: &World) -> Result<(), MissingAsset> {
     for (key, decl) in &list.0 {
         world.check_prefab_id(&format!("{key}.prefab"), &decl.prefab)?;
@@ -392,8 +393,8 @@ fn check_residents(list: &ResidentList, world: &World) -> Result<(), MissingAsse
     Ok(())
 }
 
-/// The first component of `prefab`, or a base it extends, that gives an
-/// entity a `SimState`.
+/// The first of `space` and `contributes` that `prefab`, or a base it
+/// extends, names.
 fn simulating(world: &World, prefab: &str) -> Option<&'static str> {
     let prefabs = world.get_resource::<PrefabRegistry>()?;
     let mut at = prefabs.get(prefab);
