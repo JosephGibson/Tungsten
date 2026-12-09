@@ -671,6 +671,10 @@ fn run(
     }
     holders.sort_unstable_by_key(|&(key, _)| key);
     ensure_table(world);
+    // An area's spaces, loaded since the last membership pass, are in the
+    // index before they run: their parents, their tiers, the space at a
+    // point.
+    crate::sim::spaces::refresh_index(world);
     if !world.has_resource::<SimRuntime>() {
         world.insert_resource(SimRuntime::default());
     }

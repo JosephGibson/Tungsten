@@ -1067,7 +1067,6 @@ fn a_choose_a_settle_raised_outlives_a_catch_up_of_other_holders() {
 }
 
 #[test]
-#[ignore = "kit-debug-pass E3"]
 fn a_nested_space_caught_up_reads_its_parent_as_one_that_stayed() {
     use tungsten_core::SaveId;
     use tungsten_core::save::SaveState;

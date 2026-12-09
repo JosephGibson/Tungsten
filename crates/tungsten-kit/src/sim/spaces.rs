@@ -425,6 +425,9 @@ pub(crate) struct SpaceIndex {
     grid: RefCell<Option<SpatialGrid>>,
     outdoors: Option<Entity>,
     fingerprint: u64,
+    /// Whether it was rebuilt since the membership last checked every
+    /// holder.
+    rebuilt: bool,
     /// Each space's occupants, by space.
     occupants: Vec<(Entity, Vec<Entity>)>,
     /// Each holder's position at its last check, by slot.
@@ -783,6 +786,26 @@ fn position_of(world: &World, entity: Entity) -> Option<Vec2> {
         .or_else(|| world.get::<Transform>(entity).map(|t| t.position))
 }
 
+/// Brings the index to the spaces as they are, rebuilt when they changed,
+/// which the next membership pass reads to check every holder again: the
+/// membership's first work, and a catch-up's, which runs an area's spaces
+/// before any pass has seen them. Whether a [`Floors`] table gives the
+/// shapes floors. Nothing without the index.
+pub(crate) fn refresh_index(world: &mut World) -> bool {
+    if !world.has_resource::<SpaceIndex>() {
+        return false;
+    }
+    let (spaces, outdoors, floors) = shapes_now(world);
+    let fresh = fingerprint(&spaces, floors.as_deref(), outdoors);
+    let index = world.resource_mut::<SpaceIndex>();
+    if index.fingerprint != fresh || index.grid.borrow().is_none() {
+        index.fingerprint = fresh;
+        build(&spaces, floors.as_deref(), outdoors, index);
+        index.rebuilt = true;
+    }
+    floors.is_some()
+}
+
 /// [`SPACE_MEMBERSHIP`]: nothing while no entity holds a [`SimState`]
 /// (`D-247`), so a World with the set and no holder spawns nothing; else
 /// the outdoors made at the first such pass; the index rebuilt when the
@@ -803,19 +826,9 @@ fn membership(world: &mut World) {
             SimState::new(),
         ));
     }
-    let (spaces, outdoors, floors) = shapes_now(world);
-    let fresh = fingerprint(&spaces, floors.as_deref(), outdoors);
-    let rebuilt = {
-        let index = world.resource_mut::<SpaceIndex>();
-        if index.fingerprint == fresh && index.grid.borrow().is_some() {
-            false
-        } else {
-            index.fingerprint = fresh;
-            build(&spaces, floors.as_deref(), outdoors, index);
-            true
-        }
-    };
-    let floored = floors.is_some();
+    let floored = refresh_index(world);
+    // A rebuild since the last pass, here or at a catch-up before it.
+    let rebuilt = std::mem::take(&mut world.resource_mut::<SpaceIndex>().rebuilt);
     // Each holder that is no space, by save order.
     let order = order_of(world);
     let mut holders: Vec<((bool, u64), Entity, Vec2)> = world
