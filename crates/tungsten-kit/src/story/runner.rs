@@ -21,7 +21,10 @@ pub(crate) const MAX_ENTRIES: usize = MAX_JUMPS + 1;
 /// runs at the call, so a flag or a counter it writes reads back in the
 /// next condition while the game clock holds; a spawn or a despawn lands at
 /// the frame's flush, and an effect at the next fixed step, once play
-/// resumes. Not saved: a restore ends a running talk without its lists.
+/// resumes. A talk a running story list starts, by its `dialogue` action,
+/// is the exception: each `do` it enters queues behind that list
+/// (`D-315`), so its walk reads the conditions before those have run. Not
+/// saved: a restore ends a running talk without its lists.
 ///
 /// # Examples
 ///
