@@ -4,11 +4,17 @@
 //! first: the row the configuration names, the populations it spawned and,
 //! every frame, as many extracted sprite instances as drawable entities, so
 //! a pin is never read or written over a workload the guard has not seen.
+//! Its World's end state is pinned too, in `guards/digests.txt` ([`pin`]).
 
+use std::collections::BTreeMap;
+use std::fmt::Write as _;
+use std::fs::OpenOptions;
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::PathBuf;
 
 use glam::Vec2;
 use tungsten::core::assets::TextureHandle;
+use tungsten::core::save::state_digest;
 use tungsten::core::{
     AnimationState, AssetRegistry, CameraState, Config, Entity, FilterMode, Floor, Floors,
     LayerKind, Light, Orientation, ParallaxLayer, ParticleEmitter, Position, Sprite,
@@ -246,7 +252,199 @@ fn guard(
         reading.max_sprite_instances > 0 || cfg.bench.name == "churn",
         "{row}: the guard drew nothing"
     );
+    pin(&reading, harness.world(), row);
+}
+
+/// The guards' end-state pins (kit perf pass): a line a row, `<row> <16
+/// hex>`, sorted, each core's `save::state_digest` of the row's World after
+/// its window, so a change that moves a registered value at a guard's
+/// counts names the row while its counters may hold. `TUNGSTEN_KIT_DIGESTS`,
+/// the recipe pins' variable: unset checks, `write` rewrites the row's line,
+/// `off` skips; `TUNGSTEN_GUARDS_WRITE` never touches the file.
+const STATE_PINS: &str = "src/tests/guards/digests.txt";
+
+/// The command a moved or missing state pin's message gives.
+const STATE_REWRITE: &str =
+    "TUNGSTEN_KIT_DIGESTS=write cargo test -p example-02-bench --locked guards_";
+
+/// `row`'s end state in `world`, then its counter pin. The state comes
+/// first, so a moved state stops a counter rewrite under
+/// `TUNGSTEN_GUARDS_WRITE`: a change meant to move both rewrites the state
+/// line first.
+fn pin(reading: &CounterGuard, world: &World, row: &str) {
+    state_pin(world, row);
     reading.check(manifest_path(&format!("src/tests/guards/{row}.json")));
+}
+
+/// Checks `world`'s state digest against `row`'s line of [`STATE_PINS`], or
+/// rewrites the line under `TUNGSTEN_KIT_DIGESTS=write`. Pins are Linux's,
+/// as the counter pins are: elsewhere the digest is printed.
+fn state_pin(world: &World, row: &str) {
+    let write = match std::env::var("TUNGSTEN_KIT_DIGESTS")
+        .unwrap_or_default()
+        .as_str()
+    {
+        "off" => return,
+        "" => false,
+        "write" => true,
+        other => panic!("TUNGSTEN_KIT_DIGESTS={other}: unset, `write` or `off`"),
+    };
+    let now = state_digest(world).unwrap_or_else(|err| panic!("{row}: state unread: {err}"));
+    if !cfg!(target_os = "linux") {
+        println!("state pin {row}: {now:016x}, not compared off Linux");
+        return;
+    }
+    if write {
+        write_state_pin(row, now);
+        return;
+    }
+    let text = std::fs::read_to_string(manifest_path(STATE_PINS))
+        .unwrap_or_else(|err| panic!("{STATE_PINS}: {err}; write it with `{STATE_REWRITE}`"));
+    match parse_state_pins(&text).get(row) {
+        Some(&pinned) if pinned == now => {}
+        Some(&pinned) => panic!(
+            "state pin moved: {row} {pinned:016x} -> {now:016x}\n\
+             a registered value differs at the guard's window end. If the change means \
+             it, rewrite the line with `{STATE_REWRITE}` and give the reason with the \
+             moved rows, which are the file's `git diff`"
+        ),
+        None => panic!("state pin missing: {row}\nwrite it with `{STATE_REWRITE}`"),
+    }
+}
+
+/// The state pins in `text`, by row.
+fn parse_state_pins(text: &str) -> BTreeMap<String, u64> {
+    text.lines()
+        .map(|line| {
+            let pin = line
+                .split_once(' ')
+                .filter(|(_, hex)| hex.len() == 16)
+                .and_then(|(row, hex)| Some((row, u64::from_str_radix(hex, 16).ok()?)));
+            let Some((row, digest)) = pin else {
+                panic!(
+                    "{STATE_PINS}: `{line}` is not `<row> <16 hex>`; `git show \
+                     HEAD:examples/02_bench/{STATE_PINS}` has the file whole"
+                );
+            };
+            (row.to_owned(), digest)
+        })
+        .collect()
+}
+
+/// The state pins' text for `pins`: a line a row, sorted.
+fn state_pins_text(pins: &BTreeMap<String, u64>) -> String {
+    let mut text = String::new();
+    for (row, digest) in pins {
+        let _ = writeln!(text, "{row} {digest:016x}");
+    }
+    text
+}
+
+/// Rewrites `row`'s line, the file locked from its read to its write:
+/// `cargo test` runs the guards on one process's threads and nextest in
+/// many processes, and each must leave whole lines.
+fn write_state_pin(row: &str, now: u64) {
+    let path = manifest_path(STATE_PINS);
+    let mut file = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(&path)
+        .unwrap_or_else(|err| panic!("{}: {err}", path.display()));
+    file.lock().expect("the state pins lock");
+    let mut text = String::new();
+    file.read_to_string(&mut text).expect("the state pins read");
+    let mut pins = parse_state_pins(&text);
+    pins.insert(row.to_owned(), now);
+    let next = state_pins_text(&pins);
+    if next != text {
+        file.seek(SeekFrom::Start(0))
+            .and_then(|_| file.write_all(next.as_bytes()))
+            .and_then(|()| file.set_len(next.len() as u64))
+            .and_then(|()| file.flush())
+            .expect("the state pins write");
+    }
+    // The lock ends with the file.
+}
+
+/// The state pins and the counter pins name the same rows, a line a row.
+#[test]
+fn state_pins_name_the_guarded_rows() {
+    // A rewrite is under way on the other threads: the next run reads it.
+    if std::env::var("TUNGSTEN_KIT_DIGESTS").is_ok_and(|mode| mode == "write") {
+        return;
+    }
+    let text = std::fs::read_to_string(manifest_path(STATE_PINS)).expect("the state pins");
+    let pins = parse_state_pins(&text);
+    assert_eq!(text, state_pins_text(&pins), "a line a row, sorted");
+    let folder = manifest_path("src/tests/guards");
+    let counted: Vec<String> = std::fs::read_dir(&folder)
+        .unwrap_or_else(|err| panic!("{}: {err}", folder.display()))
+        .map(|entry| entry.expect("a folder entry").path())
+        .filter(|path| {
+            path.extension()
+                .is_some_and(|extension| extension == "json")
+        })
+        .map(|path| {
+            let row = path.file_stem().expect("a file's stem").to_string_lossy();
+            row.into_owned()
+        })
+        .collect();
+    let stale: Vec<&String> = pins.keys().filter(|row| !counted.contains(row)).collect();
+    assert!(
+        stale.is_empty(),
+        "state lines of rows with no counter pin, to delete from {STATE_PINS}: {stale:?}"
+    );
+    let missing: Vec<&String> = counted
+        .iter()
+        .filter(|row| !pins.contains_key(*row))
+        .collect();
+    assert!(
+        missing.is_empty(),
+        "counter pins with no state line, to write with `{STATE_REWRITE}`: {missing:?}"
+    );
+}
+
+/// The state pin reads what it should: the `sim` guard's World reads one
+/// digest twice, another once one holder's stat moves by the least step,
+/// and the first again once the stat is put back.
+#[test]
+fn state_pin_moves_with_one_stat() {
+    use tungsten::kit::Stats;
+    let bench = knobs::select(BENCHES, Some("sim")).expect("a bench");
+    let cfg = knobs::resolve(bench, Some("min"), None, None).expect("a configuration");
+    let mut harness = harness(&cfg);
+    assert_eq!(harness.step(3), 3, "three frames");
+    let world = harness.world_mut();
+    let first = state_digest(world).expect("a digest");
+    assert_eq!(
+        state_digest(world).expect("a digest"),
+        first,
+        "one World, one digest"
+    );
+    let (holder, food) = world
+        .query::<(Entity, &Stats)>()
+        .find_map(|(entity, stats)| Some((entity, stats.base("food")?)))
+        .expect("a holder of food");
+    let set = |world: &mut World, value: f32| {
+        world
+            .get_mut::<Stats>(holder)
+            .expect("its stats")
+            .set_base("food", value);
+    };
+    set(world, food.next_up());
+    assert_ne!(
+        state_digest(world).expect("a digest"),
+        first,
+        "one stat an ulp apart"
+    );
+    set(world, food);
+    assert_eq!(
+        state_digest(world).expect("a digest"),
+        first,
+        "the stat put back"
+    );
 }
 
 fn knob(cfg: &BenchConfig, name: &str) -> u64 {
@@ -469,7 +667,7 @@ fn guards_terrain() {
         reading.max_sprite_instances > 0,
         "terrain: the guard drew nothing"
     );
-    reading.check(manifest_path("src/tests/guards/terrain.json"));
+    pin(&reading, harness.world(), "terrain");
 }
 
 /// One `piles` guard: `row` at `preset`, its bodies, paddles and map counted
@@ -495,7 +693,7 @@ fn guard_piles(row: &str, preset: &str, paddles: u64, frame: fn(&PileCounts, u32
         reading.max_sprite_instances > 0,
         "{row}: the guard drew nothing"
     );
-    reading.check(manifest_path(&format!("src/tests/guards/{row}.json")));
+    pin(&reading, harness.world(), row);
 }
 
 #[test]
@@ -575,7 +773,7 @@ fn guards_blast() {
         reading.max_sprite_instances > 0,
         "blast: the guard drew nothing"
     );
-    reading.check(manifest_path("src/tests/guards/blast.json"));
+    pin(&reading, harness.world(), "blast");
 }
 
 #[test]
@@ -633,7 +831,7 @@ fn guards_rooms() {
         reading.max_sprite_instances > 0,
         "rooms: the guard drew nothing"
     );
-    reading.check(manifest_path("src/tests/guards/rooms.json"));
+    pin(&reading, harness.world(), "rooms");
 }
 
 /// `generate` at `min` (redo 7.12, P7-16): the template and the generator
@@ -679,7 +877,7 @@ fn guards_generate() {
         reading.max_sprite_instances > 0,
         "generate: the guard drew nothing"
     );
-    reading.check(manifest_path("src/tests/guards/generate.json"));
+    pin(&reading, harness.world(), "generate");
 }
 
 /// After the guard's frames, the registries hold the template and the live
@@ -783,7 +981,7 @@ fn guards_spread() {
         reading.max_sprite_instances > 0,
         "spread: the guard drew nothing"
     );
-    reading.check(manifest_path("src/tests/guards/spread.json"));
+    pin(&reading, harness.world(), "spread");
 }
 
 /// `story` at `min` (8.1's first plan): the walkers, interactables and
@@ -833,7 +1031,7 @@ fn guards_story() {
         reading.max_sprite_instances > 0,
         "story: the guard drew nothing"
     );
-    reading.check(manifest_path("src/tests/guards/story.json"));
+    pin(&reading, harness.world(), "story");
 }
 
 /// `items` at `min` (8.1's second plan): the holders wearing every slot,
@@ -888,7 +1086,7 @@ fn guards_items() {
         reading.max_sprite_instances > 0,
         "items: the guard drew nothing"
     );
-    reading.check(manifest_path("src/tests/guards/items.json"));
+    pin(&reading, harness.world(), "items");
 }
 
 /// `boot` at `min` (redo 7.9): the row's assets written as it writes them,
@@ -952,7 +1150,7 @@ fn guards_boot() {
         max_sprite_batches: 0,
         max_sprite_instances: 0,
     };
-    reading.check(manifest_path("src/tests/guards/boot.json"));
+    pin(&reading, world, "boot");
 }
 
 /// `areas` at `min` (8.1's third plan): the two rooms registered, the
@@ -999,7 +1197,7 @@ fn guards_areas() {
         reading.max_sprite_instances > 0,
         "areas: the guard drew nothing"
     );
-    reading.check(manifest_path("src/tests/guards/areas.json"));
+    pin(&reading, harness.world(), "areas");
 }
 
 /// `cutscene` at `min` (8.1's third plan): the actors spawned, then each
@@ -1038,7 +1236,7 @@ fn guards_cutscene() {
         reading.max_sprite_instances > 0,
         "cutscene: the guard drew nothing"
     );
-    reading.check(manifest_path("src/tests/guards/cutscene.json"));
+    pin(&reading, harness.world(), "cutscene");
 }
 
 /// `navigation` at `min` (8.2's first plan): the line breaks across every
@@ -1108,7 +1306,7 @@ fn guards_navigation() {
         reading.max_sprite_instances > 0,
         "navigation: the guard drew nothing"
     );
-    reading.check(manifest_path("src/tests/guards/navigation.json"));
+    pin(&reading, harness.world(), "navigation");
 }
 
 /// `perception` at `min` (8.2's first plan): the perceivers look at most
@@ -1184,7 +1382,7 @@ fn guards_perception() {
         reading.max_sprite_instances > 0,
         "perception: the guard drew nothing"
     );
-    reading.check(manifest_path("src/tests/guards/perception.json"));
+    pin(&reading, harness.world(), "perception");
 }
 
 /// `minds` at `min` (8.2's second plan): every mind has started a behaviour
@@ -1230,7 +1428,7 @@ fn guards_minds() {
         reading.max_sprite_instances > 0,
         "minds: the guard drew nothing"
     );
-    reading.check(manifest_path("src/tests/guards/minds.json"));
+    pin(&reading, harness.world(), "minds");
 }
 
 /// `squads` at `min` (8.2's second plan): the troopers in their two squads
@@ -1277,7 +1475,7 @@ fn guards_squads() {
         reading.max_sprite_instances > 0,
         "squads: the guard drew nothing"
     );
-    reading.check(manifest_path("src/tests/guards/squads.json"));
+    pin(&reading, harness.world(), "squads");
 }
 
 fn world_blasts(world: &World) -> u64 {
@@ -1332,7 +1530,7 @@ fn guards_bullets() {
         reading.max_sprite_instances > 0,
         "bullets: the guard drew nothing"
     );
-    reading.check(manifest_path("src/tests/guards/bullets.json"));
+    pin(&reading, harness.world(), "bullets");
 }
 
 #[test]
@@ -1401,7 +1599,7 @@ fn guards_volleys() {
         reading.max_sprite_instances > 0,
         "volleys: the guard drew nothing"
     );
-    reading.check(manifest_path("src/tests/guards/volleys.json"));
+    pin(&reading, harness.world(), "volleys");
 }
 
 /// `surround` at `min` (8.14's first plan): the 24 attackers holding 24 of
@@ -1454,7 +1652,7 @@ fn guards_surround() {
         reading.max_sprite_instances > 0,
         "surround: the guard drew nothing"
     );
-    reading.check(manifest_path("src/tests/guards/surround.json"));
+    pin(&reading, harness.world(), "surround");
 }
 
 /// `crowd` at `min` (8.14's first plan): the 60 agents kept and some far,
@@ -1514,7 +1712,7 @@ fn guards_crowd() {
         reading.max_sprite_instances > 0,
         "crowd: the guard drew nothing"
     );
-    reading.check(manifest_path("src/tests/guards/crowd.json"));
+    pin(&reading, harness.world(), "crowd");
 }
 
 /// `crowd`'s `stalled` guard reads a jam: at `min` with the gate shut, no
@@ -1611,7 +1809,7 @@ fn guards_encounters() {
         reading.max_sprite_instances > 0,
         "encounters: the guard drew nothing"
     );
-    reading.check(manifest_path("src/tests/guards/encounters.json"));
+    pin(&reading, harness.world(), "encounters");
 }
 
 /// `encounters`' `unseen` guard reads a square without thefts: at `min`
@@ -1680,7 +1878,7 @@ fn sim_guard(cfg: &BenchConfig, check: impl FnMut(&World, u32)) {
         reading.max_sprite_instances > 0,
         "{row}: the guard drew nothing"
     );
-    reading.check(manifest_path(&format!("src/tests/guards/{row}.json")));
+    pin(&reading, harness.world(), row);
 }
 
 /// The live rows' window frame: the characters and the rows kept, some
@@ -1949,7 +2147,7 @@ fn guards_horde() {
         reading.max_sprite_instances > 0,
         "horde: the guard drew nothing"
     );
-    reading.check(manifest_path("src/tests/guards/horde.json"));
+    pin(&reading, harness.world(), "horde");
 }
 
 /// `loot` at `min`: each window frame its 4 drops rolled, none refused,
@@ -1997,7 +2195,7 @@ fn guards_loot() {
         reading.max_sprite_instances > 0,
         "loot: the guard drew nothing"
     );
-    reading.check(manifest_path("src/tests/guards/loot.json"));
+    pin(&reading, harness.world(), "loot");
 }
 
 /// `iso`'s drawable instances: each visible unturned sprite whose quad the
@@ -2104,7 +2302,7 @@ fn guards_iso() {
         reading.max_sprite_instances > 0,
         "iso: the guard drew nothing"
     );
-    reading.check(manifest_path("src/tests/guards/iso.json"));
+    pin(&reading, harness.world(), "iso");
 }
 
 /// `floors`' drawable instances: the camera fits the whole block, so every
@@ -2225,5 +2423,5 @@ fn guards_floors() {
         reading.max_sprite_instances > 0,
         "floors: the guard drew nothing"
     );
-    reading.check(manifest_path("src/tests/guards/floors.json"));
+    pin(&reading, harness.world(), "floors");
 }

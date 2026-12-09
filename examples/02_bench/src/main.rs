@@ -51,7 +51,7 @@ mod tests;
 mod view;
 mod volleys;
 
-use tungsten::core::{Config, InputState, KeyCode, PluginSet, Resolution, World};
+use tungsten::core::{Config, InputState, KeyCode, PluginSet, Resolution, Stage, World, system};
 use tungsten::{
     App, DebugPlugin, DisplayPlugin, InspectorState, ParticlesPlugin, PhysicsDebugOverlay,
     StatePlugin, SystemTimingOverlay, TweensPlugin,
@@ -127,6 +127,14 @@ fn main() -> anyhow::Result<()> {
     if interactive {
         app.add_system_named("bench_cycle", cycle_system(cfg.bench.name, cfg.preset));
     }
+    // `TUNGSTEN_BENCH_STATE=1`: one more system, the frame's last, logs the
+    // run's end state once; unset, nothing is registered. Captures clear it.
+    if std::env::var_os("TUNGSTEN_BENCH_STATE").is_some_and(|value| value == "1") {
+        app.add_system_to(
+            Stage::PostUpdate,
+            system("bench_state", counters::bench_state_system(smoke_frames())),
+        );
+    }
     counters::log_config(&bench_config);
     apply_overlay_env(&mut app);
     app.run()
@@ -161,12 +169,18 @@ fn bench_app(mut config: Config, cfg: &BenchConfig) -> anyhow::Result<App> {
     Ok(app)
 }
 
-/// Whether this is a window run rather than a pinned-dt smoke or capture run.
-fn interactive() -> bool {
+/// `TUNGSTEN_SMOKE_FRAMES` as a count above zero: a pinned-dt smoke or
+/// capture run's length in frames.
+fn smoke_frames() -> Option<u32> {
     std::env::var("TUNGSTEN_SMOKE_FRAMES")
         .ok()
         .and_then(|s| s.parse::<u32>().ok())
-        .is_none_or(|frames| frames == 0)
+        .filter(|&frames| frames > 0)
+}
+
+/// Whether this is a window run rather than a pinned-dt smoke or capture run.
+fn interactive() -> bool {
+    smoke_frames().is_none()
 }
 
 /// Tab starts the next benchmark in `BENCHES` and closes this window.

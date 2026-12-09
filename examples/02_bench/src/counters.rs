@@ -4,9 +4,14 @@
 //! Frame N + 1's first system logs frame N's counters, so each `bench:` line
 //! follows frame N's `frame:`, `systems:`, `gpu_passes:` and `physics:` group
 //! like every other companion line. The last frame has no `bench:` line.
+//!
+//! `TUNGSTEN_BENCH_STATE=1` adds `bench-state:` once, after the run's last
+//! frame ([`bench_state_system`]).
 
 use serde_json::Value as Json;
+use tungsten::Exiting;
 use tungsten::core::World;
+use tungsten::core::save::state_digest;
 
 /// One benchmark's per-frame workload counters.
 pub(crate) trait FrameCounters: 'static {
@@ -49,5 +54,31 @@ pub(crate) fn bench_counters_system<T: FrameCounters>(world: &mut World) {
     if let Some(state) = world.get_resource_mut::<BenchCounters<T>>() {
         state.counts.reset();
         state.frame_ended = true;
+    }
+}
+
+/// `TUNGSTEN_BENCH_STATE=1`'s system, registered after every other: logs
+/// `bench-state: <16 hex>`, core's `save::state_digest` of the World's
+/// registered values, once, in the run's last frame: a smoke run's
+/// `frames`th, or the frame [`Exiting`] marks when a window run's window
+/// closes (Tab and `engine_exit` end a run with no such frame). It reads the
+/// World as that frame's systems leave it, before the frame's command flush.
+/// A row's end state at its counts, which neither a capture's digest nor
+/// the `bench:` lines' counts read.
+pub(crate) fn bench_state_system(frames: Option<u32>) -> impl FnMut(&mut World) + 'static {
+    let mut ran = 0_u32;
+    move |world| {
+        ran = ran.saturating_add(1);
+        let last = match frames {
+            Some(frames) => ran == frames,
+            None => world.has_resource::<Exiting>(),
+        };
+        if !last {
+            return;
+        }
+        match state_digest(world) {
+            Ok(digest) => log::info!(target: "bench", "bench-state: {digest:016x}"),
+            Err(err) => log::error!(target: "bench", "bench-state: unread: {err}"),
+        }
     }
 }
