@@ -615,7 +615,9 @@ fn quest_tick(world: &mut World, holders: &mut Vec<(Entity, (bool, u64))>) {
     }
 }
 
-/// `holder`'s active quests whose objectives all hold complete their stage.
+/// `holder`'s active quests whose objectives all hold complete their stage,
+/// each one still active at that stage with them holding when its turn
+/// comes.
 fn tick_holder(world: &mut World, holder: Holder) {
     let ready: Vec<(String, String)> = {
         let Some(quests) = quests_of(world, holder) else {
@@ -636,7 +638,20 @@ fn tick_holder(world: &mut World, holder: Holder) {
             .collect()
     };
     for (id, stage) in ready {
-        if let Some(quest) = quest_data(world, &id).cloned() {
+        let Some(quest) = quest_data(world, &id).cloned() else {
+            continue;
+        };
+        // An earlier reward of this pass may have moved it on, failed it
+        // or undone an objective.
+        let still = quests_of(world, holder)
+            .and_then(|quests| quests.get(&id))
+            .is_some_and(|state| state.status() == QuestStatus::Active && state.stage() == stage)
+            && quest.stage(&stage).is_some_and(|data| {
+                data.objectives
+                    .iter()
+                    .all(|objective| objective.when.holds(world, holder, None))
+            });
+        if still {
             complete(world, holder, &id, &quest, &stage);
         }
     }

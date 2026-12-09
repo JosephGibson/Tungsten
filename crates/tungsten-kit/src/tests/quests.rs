@@ -591,7 +591,6 @@ fn a_world_without_quests_queries_nothing() {
 }
 
 #[test]
-#[ignore = "kit-debug-pass A1"]
 fn a_stage_a_reward_moved_or_failed_is_not_completed_again() {
     let (mut world, mut schedule) = rig();
     let always = json!({ "text": "Always", "when": { "not": { "flag": "never" } } });
