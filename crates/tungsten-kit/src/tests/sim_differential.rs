@@ -1,36 +1,54 @@
 //! The sim's differential tests (redo 8.10): two Worlds that should hold
-//! the same state, compared a registered value at a time. Here, a skip
-//! against the steps it skips.
+//! the same state, compared a registered value at a time. A skip against
+//! the steps it skips; a save's round trip against the run that never
+//! saved, from a capture inside a span, from one on an event's millisecond
+//! and through an area's rows; and the kit's next draws after a load.
 //!
 //! Three rules keep a comparison fair. Lines are compared under their
-//! holder's save ID, never its handle, and every compared entity is saved.
-//! Both Worlds are settled at one clock before their lines are read: at a
-//! budget of 1 the pass leaves due holders waiting by design. And a World
-//! with one input an ulp apart must differ, or the comparison reads nothing.
+//! holder's save ID, never its handle (a population member and a resident
+//! under the key a demotion and a promotion keep, their save IDs compared
+//! as a line), and every compared entity is saved. Both Worlds are settled
+//! at one clock before their lines are read: at a budget of 1 the pass
+//! leaves due holders waiting by design. And a World with one input an ulp
+//! apart must differ, or the comparison reads nothing. A round trip goes
+//! through a save's text into a World that first spawned and despawned
+//! eight entities, so its handles are not the kept World's.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::*;
 use glam::Vec2;
 use serde_json::json;
-use tungsten_core::save::{SaveId, name, state_lines};
-use tungsten_core::{CommandBuffer, DataRef, DataRegistry, Entity, Stage, Time, Transform};
+use tungsten_core::assets::prefab::{PrefabData, PrefabRegistry};
+use tungsten_core::physics::{Position, PrevPosition};
+use tungsten_core::save::{SaveId, WorldSave, capture_world, name, restore_world, state_lines};
+use tungsten_core::{CommandBuffer, DataRef, DataRegistry, Entity, Stage, Tag, Time, Transform};
 
+use crate::ai::mind::Mind;
+use crate::build::BuildPlugins;
+use crate::build::itemgen::{ItemRoll, roll_item};
+use crate::build::rarities::Rarity;
 use crate::damage::effects::{Applied, Effect, EffectRequest};
 use crate::foundation::curve::Curve;
+use crate::foundation::rng::KitRng;
 use crate::foundation::stats::{StatBoundsList, StatId, Stats};
 use crate::foundation::tags::{Tags, TagsPlugin};
+use crate::intent::ability::{Abilities, Ability, AbilityTarget, Payload, Used, use_ability};
+use crate::intent::action_input::Intent;
+use crate::intent::volley::Volley;
+use crate::items::affix::Affix;
 use crate::items::base::ItemBase;
 use crate::items::inventory::{Inventory, give_item, use_item};
 use crate::items::item::Item;
+use crate::motion::linear::LinearMotion;
 use crate::react::counters::Counters;
-use crate::sim::body::site_index;
+use crate::sim::activity::tests as village;
+use crate::sim::activity::tests::{DAY, HOUR, MINUTE};
+use crate::sim::body::{draw_site, site_index};
 use crate::sim::weather::world_tags;
-use crate::{Health, KitPlugins};
+use crate::{CooldownPlugin, CuesPlugin, Health, KitPlugins, LevelPlugin};
 
 const STEP: f32 = 1.0 / 60.0;
-const HOUR: u64 = 3_600_000;
-const DAY: u64 = 24 * HOUR;
 
 /// Ada's `food_rate`, the input a sensitivity check nudges by an ulp.
 const ADA_RATE: f32 = -0.004;
@@ -357,14 +375,27 @@ fn named(world: &World, called: &str) -> Entity {
         .unwrap_or_else(|| panic!("no entity named {called}"))
 }
 
-/// A line's place in a comparison: its holder's save ID (`None` for a
-/// resource) and its name.
-type Place = (Option<u64>, String);
+/// Ada's food's span: its anchor and its value there, by its bits.
+fn food_span(world: &World) -> (u64, u64) {
+    let state = world.get::<SimState>(named(world, "ada")).unwrap();
+    let span = state.span_of(StatId::of("food")).unwrap();
+    (span.t0, span.x0.to_bits())
+}
 
-/// `world`'s lines of `names`, by place. A name no line has, a line on an
+/// A line's place in a comparison: its holder (`None` for a resource) and
+/// its name.
+type Place = (Option<String>, String);
+
+/// The line a member's or a resident's save ID is compared as.
+const SAVE_ID: &str = "save id";
+
+/// `world`'s lines of `names`, by place: a saved entity's under its name
+/// among `called`, or else its save ID; a population member's and a
+/// resident's under its key, which a demotion and a promotion keep, with
+/// its save ID as a line of its own. A name no line has, a line on an
 /// entity no save holds and two lines at one place each fail the test: any
 /// would leave the comparison reading less than it says.
-fn lines(world: &World, names: &[&str]) -> BTreeMap<Place, String> {
+fn lines(world: &World, names: &[&str], called: &[&str]) -> BTreeMap<Place, String> {
     let mut held = BTreeMap::new();
     for line in state_lines(world).unwrap() {
         if !names.contains(&line.name.as_str()) {
@@ -372,14 +403,39 @@ fn lines(world: &World, names: &[&str]) -> BTreeMap<Place, String> {
         }
         let holder = match (line.entity, line.id) {
             (None, _) => None,
-            (Some(_), Some(id)) => Some(id.0),
+            (Some(entity), Some(id)) => {
+                let key = world
+                    .get::<Member>(entity)
+                    .map(|member| format!("member {}", member.key()))
+                    .or_else(|| {
+                        world
+                            .get::<Resident>(entity)
+                            .map(|resident| format!("resident {}", resident.key()))
+                    });
+                if let Some(key) = &key {
+                    held.insert(
+                        (Some(key.clone()), SAVE_ID.to_owned()),
+                        format!("{:#x}", id.0),
+                    );
+                }
+                key.or_else(|| {
+                    called
+                        .iter()
+                        .find(|called| SaveId::authored(called).0 == id.0)
+                        .map(|called| (*called).to_owned())
+                })
+                .or_else(|| Some(format!("{:#x}", id.0)))
+            }
             (Some(entity), None) => panic!(
                 "`{}` on {entity}, which no save holds: every compared entity is saved",
                 line.name
             ),
         };
         let place = (holder, line.name);
-        assert!(!held.contains_key(&place), "two lines at {place:?}");
+        assert!(
+            !held.contains_key(&place),
+            "two lines at {place:?}: two holders under one name"
+        );
         held.insert(place, line.text);
     }
     for name in names {
@@ -392,20 +448,14 @@ fn lines(world: &World, names: &[&str]) -> BTreeMap<Place, String> {
 }
 
 /// The first line of `names` the two Worlds hold differently, as its
-/// holder's name among `called`, the line's and each World's text.
+/// holder, the line's name and each World's text.
 fn first_difference(a: &World, b: &World, names: &[&str], called: &[&str]) -> Option<String> {
-    let (a, b) = (lines(a, names), lines(b, names));
+    let (a, b) = (lines(a, names, called), lines(b, names, called));
     let places: BTreeSet<&Place> = a.keys().chain(b.keys()).collect();
     places.into_iter().find_map(|place| {
         let (left, right) = (a.get(place), b.get(place));
         (left != right).then(|| {
-            let holder = match place.0 {
-                None => "the world".to_owned(),
-                Some(id) => called
-                    .iter()
-                    .find(|called| SaveId::authored(called).0 == id)
-                    .map_or_else(|| format!("{id:#x}"), |called| (*called).to_owned()),
-            };
+            let holder = place.0.as_deref().unwrap_or("the world");
             let text = |line: Option<&String>| line.map_or("(no line)", String::as_str).to_owned();
             format!(
                 "{holder}'s `{}`:\n  {}\n  {}",
@@ -474,9 +524,8 @@ fn three_days_skipped_equal_three_lived(sim: impl Fn() -> SimPlugin, waiting: bo
     assert!(tagged("dara", "hunger.hungry") && tagged("dara", "cold.numb"));
     assert!(tagged("ada", "status.fever"));
     assert!(tagged("ada", "in.enclosed") && !tagged("cole", "in.enclosed"));
-    let held = lines(&lived, &COMPARED);
-    let line =
-        |called: &str, name: &str| &held[&(Some(SaveId::authored(called).0), name.to_owned())];
+    let held = lines(&lived, &COMPARED, &NAMES);
+    let line = |called: &str, name: &str| &held[&(Some(called.to_owned()), name.to_owned())];
     assert!(line("cottage", "stats").contains("contrib:"));
     assert_eq!(line("cole", "counters"), r#"{"bad":1}"#);
 
@@ -491,16 +540,11 @@ fn three_days_skipped_equal_three_lived(sim: impl Fn() -> SimPlugin, waiting: bo
         waiting,
     );
     assert!(first_difference(&lived, &nudged, &COMPARED, &NAMES).is_some());
-    let food = |world: &World| {
-        let state = world.get::<SimState>(named(world, "ada")).unwrap();
-        let span = state.span_of(StatId::of("food")).unwrap();
-        (span.t0, span.x0.to_bits())
-    };
     assert!(
-        food(&skipped).1 != 0.0_f64.to_bits(),
+        food_span(&skipped).1 != 0.0_f64.to_bits(),
         "her food is not spent"
     );
-    assert_ne!(food(&skipped), food(&nudged));
+    assert_ne!(food_span(&skipped), food_span(&nudged));
 }
 
 #[test]
@@ -511,4 +555,681 @@ fn three_days_skipped_equal_three_days_lived() {
 #[test]
 fn three_days_skipped_equal_three_days_lived_at_a_budget_of_one() {
     three_days_skipped_equal_three_lived(|| SimPlugin::new().with_budget(1), true);
+}
+
+/// What a restore's spawns carry.
+#[derive(Debug, Clone, Copy)]
+struct Restored;
+
+/// Eight entities spawned and despawned, so what a World spawns next takes
+/// other handles than the kept World's.
+fn churn(world: &mut World) {
+    let spawned: Vec<Entity> = (0..8).map(|_| world.spawn()).collect();
+    for entity in spawned {
+        world.despawn(entity);
+    }
+}
+
+/// `world`'s capture as a save file holds it: written as text and parsed.
+fn saved(world: &World) -> WorldSave {
+    let text = serde_json::to_string(&capture_world(world).unwrap()).unwrap();
+    serde_json::from_str(&text).unwrap()
+}
+
+/// Where a round trip of the hamlet takes its capture.
+#[derive(Debug, Clone, Copy)]
+enum CaptureAt {
+    /// A step no holder's event ran at and no holder waits at.
+    InsideASpan,
+    /// A step a holder's event ran at, or, at a budget that leaves holders
+    /// waiting, a step one waits at.
+    OnAnEvent,
+}
+
+/// Whether a holder's span starts at the clock: its event ran at this
+/// step's millisecond.
+fn any_ran_now(world: &World) -> bool {
+    let now = now(world);
+    world
+        .query::<&SimState>()
+        .any(|state| state.spans.iter().any(|held| held.span.t0 == now))
+}
+
+/// The hamlet twenty-seven hours on, in its second night with the hearth's
+/// lamp lit, then stepped to the first step `at` names.
+fn hamlet_at(sim: SimPlugin, at: CaptureAt, waiting: bool) -> (World, Schedule) {
+    let (mut world, mut schedule) = started(sim, ADA_RATE);
+    while now(&world) < 27 * HOUR {
+        step(&mut world, &mut schedule);
+    }
+    let there = |world: &World| match at {
+        CaptureAt::InsideASpan => !any_waiting(world) && !any_ran_now(world),
+        CaptureAt::OnAnEvent if waiting => any_waiting(world),
+        CaptureAt::OnAnEvent => any_ran_now(world),
+    };
+    let mut steps = 0;
+    while !there(&world) {
+        step(&mut world, &mut schedule);
+        steps += 1;
+        assert!(steps < 240, "no step {at:?} in four hours");
+    }
+    (world, schedule)
+}
+
+/// A new hamlet in other handles, `save` restored into it.
+fn restored_hamlet(sim: SimPlugin, save: &WorldSave) -> (World, Schedule) {
+    let (mut world, schedule) = rig(sim);
+    churn(&mut world);
+    hamlet(&mut world, ADA_RATE);
+    let report = restore_world(&mut world, save, &(Restored,)).unwrap();
+    assert!(report.is_clean(), "{report:?}");
+    (world, schedule)
+}
+
+/// `world` stepped to a day after `from`, then settled.
+fn a_day_on(world: &mut World, schedule: &mut Schedule, from: u64) {
+    while now(world) < from + DAY {
+        step(world, schedule);
+    }
+    settle_all(world);
+}
+
+/// The hamlet at `at`, in its second night with the hearth's line on the
+/// cottage, and its capture there.
+fn hamlet_captured(sim: SimPlugin, at: CaptureAt, waiting: bool) -> (World, Schedule, WorldSave) {
+    let (kept, schedule) = hamlet_at(sim, at, waiting);
+    let hearth = named(&kept, "hearth");
+    assert!(kept.get::<Tags>(hearth).unwrap().has("lamp.lit"));
+    let save = saved(&kept);
+    (kept, schedule, save)
+}
+
+/// A new hamlet with `save` restored into it and Ada's rate then an ulp
+/// apart.
+fn nudged_hamlet(sim: SimPlugin, save: &WorldSave) -> (World, Schedule) {
+    let (mut nudged, schedule) = restored_hamlet(sim, save);
+    let ada = named(&nudged, "ada");
+    nudged
+        .get_mut::<Stats>(ada)
+        .unwrap()
+        .set_base("food_rate", f32::from_bits(ADA_RATE.to_bits() + 1));
+    (nudged, schedule)
+}
+
+/// A capture holds what the World held: the hamlet captured at `at`,
+/// unsettled, through text, into a new hamlet in other handles, equals the
+/// kept one line for line, and a holder waiting at the capture waits after
+/// the load.
+fn a_capture_holds_what_the_world_held(sim: impl Fn() -> SimPlugin, at: CaptureAt, waiting: bool) {
+    let (kept, _, save) = hamlet_captured(sim(), at, waiting);
+    let (loaded, _) = restored_hamlet(sim(), &save);
+    assert_ne!(named(&kept, "ada"), named(&loaded, "ada"), "other handles");
+    assert_eq!(first_difference(&kept, &loaded, &COMPARED, &NAMES), None);
+    assert_eq!(any_waiting(&loaded), any_waiting(&kept));
+    assert_eq!(
+        any_waiting(&kept),
+        waiting && matches!(at, CaptureAt::OnAnEvent)
+    );
+    // Sensitive: with Ada's rate an ulp apart the loaded World differs.
+    let (nudged, _) = nudged_hamlet(sim(), &save);
+    assert!(first_difference(&kept, &nudged, &COMPARED, &NAMES).is_some());
+}
+
+/// A capture into a fresh World against the run it left: the hamlet
+/// captured at `at`, through text, into a new hamlet in other handles, then
+/// both run on a day and settled.
+fn a_capture_equals_the_run_it_left(sim: impl Fn() -> SimPlugin, at: CaptureAt, waiting: bool) {
+    let (mut kept, mut kept_schedule, save) = hamlet_captured(sim(), at, waiting);
+    let taken = now(&kept);
+    let (mut loaded, mut loaded_schedule) = restored_hamlet(sim(), &save);
+    a_day_on(&mut kept, &mut kept_schedule, taken);
+    a_day_on(&mut loaded, &mut loaded_schedule, taken);
+
+    // Sensitive: a second loaded World with Ada's rate an ulp apart differs
+    // from the first a day on, and on what the rate moved.
+    let (mut nudged, mut nudged_schedule) = nudged_hamlet(sim(), &save);
+    a_day_on(&mut nudged, &mut nudged_schedule, taken);
+    assert!(first_difference(&loaded, &nudged, &COMPARED, &NAMES).is_some());
+    assert_ne!(food_span(&loaded), food_span(&nudged));
+
+    assert_eq!(first_difference(&kept, &loaded, &COMPARED, &NAMES), None);
+}
+
+#[test]
+fn a_capture_inside_a_span_holds_what_the_world_held() {
+    a_capture_holds_what_the_world_held(SimPlugin::new, CaptureAt::InsideASpan, false);
+}
+
+#[test]
+fn a_capture_on_an_events_millisecond_holds_what_the_world_held() {
+    a_capture_holds_what_the_world_held(SimPlugin::new, CaptureAt::OnAnEvent, false);
+}
+
+#[test]
+fn a_capture_inside_a_span_holds_what_the_world_held_at_a_budget_of_one() {
+    let sim = || SimPlugin::new().with_budget(1);
+    a_capture_holds_what_the_world_held(sim, CaptureAt::InsideASpan, true);
+}
+
+#[test]
+fn a_capture_with_holders_waiting_holds_what_the_world_held_at_a_budget_of_one() {
+    let sim = || SimPlugin::new().with_budget(1);
+    a_capture_holds_what_the_world_held(sim, CaptureAt::OnAnEvent, true);
+}
+
+#[test]
+#[ignore = "kit-debug-pass RT-1"]
+fn a_capture_inside_a_span_equals_the_run_it_left() {
+    a_capture_equals_the_run_it_left(SimPlugin::new, CaptureAt::InsideASpan, false);
+}
+
+#[test]
+#[ignore = "kit-debug-pass RT-1"]
+fn a_capture_on_an_events_millisecond_equals_the_run_it_left() {
+    a_capture_equals_the_run_it_left(SimPlugin::new, CaptureAt::OnAnEvent, false);
+}
+
+#[test]
+#[ignore = "kit-debug-pass RT-1"]
+fn a_capture_inside_a_span_equals_the_run_it_left_at_a_budget_of_one() {
+    let sim = || SimPlugin::new().with_budget(1);
+    a_capture_equals_the_run_it_left(sim, CaptureAt::InsideASpan, true);
+}
+
+#[test]
+#[ignore = "kit-debug-pass RT-1"]
+fn a_capture_with_holders_waiting_equals_the_run_it_left_at_a_budget_of_one() {
+    let sim = || SimPlugin::new().with_budget(1);
+    a_capture_equals_the_run_it_left(sim, CaptureAt::OnAnEvent, true);
+}
+
+/// What a round trip through rows compares: each member's and the
+/// resident's sim state, stats, statuses and tags and what names them, the
+/// stats of the room's objects, the two tables and the clock.
+const ROWS_COMPARED: [&str; 9] = [
+    "sim",
+    "stats",
+    "effects",
+    "tags",
+    "member",
+    "resident",
+    "population",
+    "residents",
+    "sim_clock",
+];
+
+/// The fatigue the first member starts at, the input a sensitivity check
+/// nudges by an ulp.
+const FATIGUE: f32 = 1.0;
+
+/// When the village is left, a day before it is entered again.
+const LEFT: u64 = 12 * HOUR + 10 * MINUTE;
+
+/// The village of the activity tests at 07:18 with a population group of
+/// three and the resident `keeper`, all on the villagers' day: of the
+/// prefab `villager`, minded, or of `plain`, the villager without its mind.
+/// The status `fever` rises 0.01 an hour and adds a quarter to
+/// `fatigue_rate` in a band drawn between 0.3 and 0.5. `budget` is the
+/// pass's, or the default. `fresh` churns the World before its first spawn,
+/// as a round trip's does.
+fn through_rows_rig(minded: bool, budget: Option<usize>, fresh: bool) -> (World, Schedule) {
+    let (mut world, schedule) = village::village(7.3);
+    assert_eq!(world.query::<Entity>().count(), 0, "nothing spawned yet");
+    if fresh {
+        churn(&mut world);
+    }
+    if let Some(budget) = budget {
+        world.resource_mut::<SimSettings>().budget = budget;
+    }
+    let plain = json!({ "tag": "plain", "components": {
+        "stats": { "food": 0.7, "food_rate": -village::FALL, "malnutrition": 0,
+                   "malnutrition_rate": 0, "fatigue": 0, "fatigue_rate": 0 },
+        "tags": ["villager"],
+        "sim": {}
+    } });
+    world.resource_mut::<PrefabRegistry>().insert(
+        "plain".to_owned(),
+        serde_json::from_value::<PrefabData>(plain).unwrap(),
+    );
+    let prefab = if minded { "villager" } else { "plain" };
+    let entry: PopulationEntry = serde_json::from_value(json!({ "area": "village", "groups": [
+        { "prefab": prefab, "count": 3, "home": "village.cots", "schedule": "villager" }
+    ] }))
+    .unwrap();
+    let people: ResidentList =
+        serde_json::from_value(json!({ "keeper": { "prefab": prefab, "schedule": "villager" } }))
+            .unwrap();
+    let fever: Effect = serde_json::from_value(json!({
+        "intensity": { "max": 1, "rate": 0.01 },
+        "bands": [{ "at": { "min": 0.3, "max": 0.5 },
+                    "lines": [{ "stat": "fatigue_rate", "modifier": { "add": 0.25 } }] }]
+    }))
+    .unwrap();
+    let data = world.resource_mut::<DataRegistry>();
+    data.insert("village", entry);
+    data.insert("people", people);
+    data.insert("fever", fever);
+    // As the membership pass spawns it, here so it is named: every holder's
+    // space is a reference a save can hold.
+    let outdoors = world.spawn_with((
+        Space::outdoors(),
+        Stats::new(),
+        Tags::new([] as [&str; 0]),
+        SimState::new(),
+    ));
+    name(&mut world, outdoors, None, "outdoors").unwrap();
+    (world, schedule)
+}
+
+/// The live member `key`.
+fn member(world: &World, key: &str) -> Entity {
+    world
+        .query::<(Entity, &Member)>()
+        .find(|(_, member)| member.key() == key)
+        .map_or_else(|| panic!("member `{key}` is live"), |(entity, _)| entity)
+}
+
+/// The live resident `key`.
+fn resident(world: &World, key: &str) -> Entity {
+    world
+        .query::<(Entity, &Resident)>()
+        .find(|(_, resident)| resident.key() == key)
+        .map_or_else(|| panic!("resident `{key}` is live"), |(entity, _)| entity)
+}
+
+/// `entity`'s `fatigue_rate` with its lines.
+fn fatigue_rate(world: &World, entity: Entity) -> f32 {
+    world
+        .get::<Stats>(entity)
+        .unwrap()
+        .get("fatigue_rate")
+        .unwrap()
+}
+
+/// Which captures a run through rows goes through, each into a fresh
+/// World in other handles.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Through {
+    /// None: the kept run.
+    Kept,
+    /// One while the members are rows, nine hours after the village is left.
+    Rows,
+    /// That one, and one a step after their promotion into a new run that
+    /// has loaded the village, as `restore_world` asks of a World.
+    RowsThenLoaded,
+    /// That one, and one a step after their promotion into a new run that
+    /// enters the village after the restore, which keeps a loaded area's
+    /// record for its entry.
+    RowsThenEntered,
+}
+
+/// A day through rows: the village entered at 07:18, the first member and
+/// the keeper feverish inside the fever's band and the second below it, the
+/// first's fatigue raised by `fatigue`; lived to 12:10 and left, so the
+/// members and the keeper are rows; entered again a day on, so they are
+/// promoted and caught up; lived six hours more and settled. Each capture
+/// of `through` carries the run on in a fresh World, through a save's text.
+fn through_rows(minded: bool, budget: Option<usize>, through: Through, fatigue: f32) -> World {
+    let (mut world, mut schedule) = through_rows_rig(minded, budget, false);
+    village::frame(&mut world, &mut schedule);
+    village::enter(&mut world, "village");
+    let first = member(&world, "village.0.0");
+    let second = member(&world, "village.0.1");
+    let third = member(&world, "village.0.2");
+    let keeper = resident(&world, "keeper");
+    for (entity, amount) in [(first, 0.55), (keeper, 0.55), (second, 0.25)] {
+        let applied = EffectRequest::new(entity, DataRef::by_id("fever"))
+            .with_amount(amount)
+            .apply(&mut world);
+        assert_eq!(applied, Applied::Applied);
+    }
+    assert!(add_delta(&mut world, first, "fatigue", f64::from(fatigue)));
+    village::until(&mut world, &mut schedule, LEFT);
+    // Mid-band: the first's and the keeper's fever is past the level its
+    // band drew, the second's still below any.
+    let unfevered = fatigue_rate(&world, third);
+    assert_eq!(fatigue_rate(&world, first), unfevered + 0.25);
+    assert_eq!(fatigue_rate(&world, keeper), unfevered + 0.25);
+    assert_eq!(fatigue_rate(&world, second), unfevered);
+    world.unload_room("village").unwrap();
+    assert_eq!(world.query::<&Member>().count(), 0, "rows");
+    assert_eq!(world.resource::<Population>().len(), 3);
+    assert!(world.resource::<Residents>().is_row("keeper"));
+
+    village::until(&mut world, &mut schedule, LEFT + 9 * HOUR);
+    if through != Through::Kept {
+        let save = saved(&world);
+        (world, schedule) = through_rows_rig(minded, budget, true);
+        // A new run that has not loaded the village, as the kept World
+        // stands.
+        let report = restore_world(&mut world, &save, &(village::Spawned,)).unwrap();
+        assert!(report.is_clean(), "{report:?}");
+    }
+    village::until(&mut world, &mut schedule, LEFT + DAY);
+    village::enter(&mut world, "village");
+    village::frame(&mut world, &mut schedule);
+    if matches!(through, Through::RowsThenLoaded | Through::RowsThenEntered) {
+        let save = saved(&world);
+        (world, schedule) = through_rows_rig(minded, budget, true);
+        if through == Through::RowsThenLoaded {
+            village::enter(&mut world, "village");
+        }
+        let report = restore_world(&mut world, &save, &(village::Spawned,)).unwrap();
+        assert!(report.is_clean(), "{report:?}");
+        if through == Through::RowsThenEntered {
+            village::enter(&mut world, "village");
+        }
+    }
+    village::until(&mut world, &mut schedule, LEFT + DAY + 6 * HOUR);
+    settle_all(&mut world);
+    world
+}
+
+/// The kept run through rows, checked for the scenario it says: its three
+/// members and its keeper live again, the second member's fever entered
+/// its band while it was a row, and a minded member chose, so its ties
+/// were keyed on a count past 0.
+fn kept_through_rows(minded: bool, budget: Option<usize>) -> World {
+    let kept = through_rows(minded, budget, Through::Kept, FATIGUE);
+    assert_eq!(kept.query::<&Member>().count(), 3);
+    assert_eq!(kept.query::<&Resident>().count(), 1);
+    let second = member(&kept, "village.0.1");
+    let third = member(&kept, "village.0.2");
+    assert_eq!(
+        fatigue_rate(&kept, second),
+        fatigue_rate(&kept, third) + 0.25
+    );
+    assert_eq!(
+        kept.get::<Mind>(second)
+            .is_some_and(|mind| mind.run.choices > 0),
+        minded
+    );
+    kept
+}
+
+/// A round trip through rows against the run that never saved, the
+/// members and the resident `minded` or not, at the pass's `budget`:
+/// `through`'s captures, each into a World in other handles.
+fn a_day_as_rows_equals_through(minded: bool, budget: Option<usize>, through: Through) {
+    let kept = kept_through_rows(minded, budget);
+    let loaded = through_rows(minded, budget, through, FATIGUE);
+    assert_ne!(
+        named(&kept, "outdoors"),
+        named(&loaded, "outdoors"),
+        "other handles"
+    );
+    assert_eq!(first_difference(&kept, &loaded, &ROWS_COMPARED, &[]), None);
+
+    // Sensitive: the first member's fatigue an ulp apart at its start
+    // differs a day on, through the same saves, on its fatigue's span.
+    let nudged = f32::from_bits(FATIGUE.to_bits() + 1);
+    let nudged = through_rows(minded, budget, through, nudged);
+    assert!(first_difference(&kept, &nudged, &ROWS_COMPARED, &[]).is_some());
+    let fatigue = |world: &World| {
+        let state = world.get::<SimState>(member(world, "village.0.0")).unwrap();
+        state.span_of(StatId::of("fatigue")).unwrap().x0.to_bits()
+    };
+    assert_ne!(fatigue(&kept), fatigue(&nudged));
+}
+
+#[test]
+fn a_day_as_rows_equals_through_a_save_unminded() {
+    a_day_as_rows_equals_through(false, None, Through::Rows);
+}
+
+#[test]
+fn a_day_as_rows_equals_through_a_save_unminded_at_a_budget_of_one() {
+    a_day_as_rows_equals_through(false, Some(1), Through::Rows);
+}
+
+#[test]
+fn a_day_as_rows_equals_through_a_save_minded() {
+    a_day_as_rows_equals_through(true, None, Through::Rows);
+}
+
+#[test]
+fn a_day_as_rows_equals_through_a_save_minded_at_a_budget_of_one() {
+    a_day_as_rows_equals_through(true, Some(1), Through::Rows);
+}
+
+#[test]
+#[ignore = "kit-debug-pass RT-2"]
+fn a_second_save_into_a_run_in_the_village_equals_the_kept_run_unminded() {
+    a_day_as_rows_equals_through(false, None, Through::RowsThenLoaded);
+}
+
+#[test]
+#[ignore = "kit-debug-pass RT-2"]
+fn a_second_save_into_a_run_in_the_village_equals_the_kept_run_unminded_at_a_budget_of_one() {
+    a_day_as_rows_equals_through(false, Some(1), Through::RowsThenLoaded);
+}
+
+#[test]
+#[ignore = "kit-debug-pass RT-2"]
+fn a_second_save_into_a_run_in_the_village_equals_the_kept_run_minded() {
+    a_day_as_rows_equals_through(true, None, Through::RowsThenLoaded);
+}
+
+#[test]
+#[ignore = "kit-debug-pass RT-2"]
+fn a_second_save_into_a_run_in_the_village_equals_the_kept_run_minded_at_a_budget_of_one() {
+    a_day_as_rows_equals_through(true, Some(1), Through::RowsThenLoaded);
+}
+
+#[test]
+fn a_second_save_entered_after_its_load_equals_the_kept_run_unminded() {
+    a_day_as_rows_equals_through(false, None, Through::RowsThenEntered);
+}
+
+#[test]
+fn a_second_save_entered_after_its_load_equals_the_kept_run_unminded_at_a_budget_of_one() {
+    a_day_as_rows_equals_through(false, Some(1), Through::RowsThenEntered);
+}
+
+#[test]
+#[ignore = "kit-debug-pass RT-3"]
+fn a_second_save_entered_after_its_load_equals_the_kept_run_minded() {
+    a_day_as_rows_equals_through(true, None, Through::RowsThenEntered);
+}
+
+#[test]
+#[ignore = "kit-debug-pass RT-3"]
+fn a_second_save_entered_after_its_load_equals_the_kept_run_minded_at_a_budget_of_one() {
+    a_day_as_rows_equals_through(true, Some(1), Through::RowsThenEntered);
+}
+
+/// A World for the kit's draws: the kit's set, the build's and the body,
+/// with a body plan, a round's prefab and a pool an item rolls from.
+/// `registered` keeps the three plugins that register the kit's stream as
+/// saved (`CooldownPlugin`, `LevelPlugin`, `CuesPlugin`); without them the
+/// first draw inserts a stream no save holds.
+fn draws_rig(registered: bool) -> World {
+    let mut world = World::new();
+    world.insert_resource(Time::new());
+    world.insert_resource(CommandBuffer::new());
+    let mut schedule = Schedule::new();
+    let kit = if registered {
+        KitPlugins::set()
+    } else {
+        KitPlugins::set()
+            .without::<CooldownPlugin>()
+            .without::<LevelPlugin>()
+            .without::<CuesPlugin>()
+    };
+    kit.build(&mut schedule, &mut world);
+    BuildPlugins::set().build(&mut schedule, &mut world);
+    BodyPlugin.build(&mut schedule, &mut world);
+    let mut prefabs = PrefabRegistry::new();
+    let bolt = json!({ "tag": "bolt", "components": { "linear_motion": { "velocity": [0, 0] } } });
+    prefabs.insert(
+        "bolt".to_owned(),
+        serde_json::from_value::<PrefabData>(bolt).unwrap(),
+    );
+    world.insert_resource(prefabs);
+    let plan: BodyPlan = serde_json::from_value(json!({ "sites": {
+        "head": { "cover": 0.2 },
+        "torso": { "cover": 0.3 },
+        "arm": { "cover": 0.2 },
+        "leg": { "cover": 0.3 }
+    } }))
+    .unwrap();
+    let tiers = |low: u32| {
+        json!([{ "level": 1, "weight": 1000, "values": [[low, low + 9]] },
+               { "level": 30, "weight": 600, "values": [[low + 10, low + 19]] }])
+    };
+    let pct = json!({ "pct": { "value": 0, "times": 0.01 } });
+    let data = world.resource_mut::<DataRegistry>();
+    data.insert("humanoid", plan);
+    for (id, value) in [
+        (
+            "wand",
+            json!({ "name": "Wand", "icon": "wand", "tags": ["item", "item.wand"],
+                    "slot": "main_hand", "drop_level": 1, "weight": 100 }),
+        ),
+        (
+            "band",
+            json!({ "name": "Band", "icon": "ring", "tags": ["item", "item.ring"],
+                    "slot": "ring", "drop_level": 1, "weight": 100 }),
+        ),
+    ] {
+        data.insert(id, serde_json::from_value::<ItemBase>(value).unwrap());
+    }
+    for (id, kind, group, stat, low) in [
+        ("searing", "prefix", "fire_damage_pct", "damage", 10),
+        ("sturdy", "prefix", "life_pct", "life", 5),
+        ("quickened", "suffix", "cast_speed_pct", "use_speed", 5),
+        ("keen", "suffix", "crit_chance_pct", "crit_chance", 10),
+    ] {
+        let affix = json!({ "kind": kind, "group": group, "name": id,
+            "weights": [{ "tag": "item", "weight": 1000 }], "tiers": tiers(low),
+            "lines": [{ "stat": stat, "modifier": pct }] });
+        data.insert(id, serde_json::from_value::<Affix>(affix).unwrap());
+    }
+    for (id, value) in [
+        ("normal", json!({ "weight": 300 })),
+        (
+            "magic",
+            json!({ "weight": 400, "counts": [[1, 60], [2, 40]], "prefixes": 1, "suffixes": 1 }),
+        ),
+        (
+            "rare",
+            json!({ "weight": 300, "counts": [[3, 60], [4, 40]], "prefixes": 2, "suffixes": 2,
+                    "names": [["Ember", "Gloom", "Ash"], ["Coil", "Brand", "Spire"]] }),
+        ),
+    ] {
+        data.insert(id, serde_json::from_value::<Rarity>(value).unwrap());
+    }
+    world
+}
+
+/// The draws' cast, each named: Ada, who has a body, and an archer whose
+/// ability `#0` fires five rounds four degrees apart at most.
+fn draws_cast(world: &mut World) {
+    let ada = world.spawn_with((Transform::from_position(Vec2::ZERO), Body::new("humanoid")));
+    let mut intent = Intent::default();
+    intent.set_aim(Some(Vec2::X));
+    let volley = Volley::new("bolt")
+        .with_speed(100.0)
+        .with_count(5)
+        .with_spread(4.0);
+    let ability = Ability::new()
+        .with_target(AbilityTarget::Aim)
+        .with_payload(Payload::Volley(Box::new(volley)));
+    let archer = world.spawn_with((
+        Position(Vec2::ZERO),
+        PrevPosition(Vec2::ZERO),
+        Transform::from_position(Vec2::ZERO),
+        intent,
+        Abilities::new().with(DataRef::inline(ability)),
+    ));
+    name(world, ada, None, "ada").unwrap();
+    name(world, archer, None, "archer").unwrap();
+}
+
+/// A World of the draws with the kit's stream `draws` hit sites and a roll
+/// (two draws) on from its start.
+fn draws_started(registered: bool, draws: u32) -> World {
+    let mut world = draws_rig(registered);
+    draws_cast(&mut world);
+    let ada = named(&world, "ada");
+    for _ in 0..draws {
+        assert_ne!(draw_site(&mut world, ada), 0);
+    }
+    assert!(roll_item(&mut world, &ItemRoll::new(42)).is_some());
+    assert_eq!(
+        world.resource::<KitRng>().draws(),
+        u64::from(draws) + 2,
+        "a draw a site, two a roll"
+    );
+    world
+}
+
+/// The rounds of `world`.
+fn rounds(world: &World) -> Vec<Entity> {
+    world
+        .query::<(Entity, &Tag, &LinearMotion)>()
+        .filter(|(_, tag, _)| tag.name == "bolt")
+        .map(|(entity, ..)| entity)
+        .collect()
+}
+
+/// `world`'s next draws: six hit sites on Ada, in order; the headings of
+/// the archer's next five rounds by their bits, sorted, since a restore
+/// gives the rounds other handles and no order of entities is shared; and
+/// the next rolled item as a save writes it.
+fn next_draws(world: &mut World) -> (Vec<u8>, Vec<u32>, String) {
+    let (ada, archer) = (named(world, "ada"), named(world, "archer"));
+    let sites: Vec<u8> = (0..6).map(|_| draw_site(world, ada)).collect();
+    let before = rounds(world);
+    assert_eq!(use_ability(world, archer, "#0"), Used::Used);
+    let mut commands = world.remove_resource::<CommandBuffer>().unwrap();
+    world.flush_reusing(&mut commands);
+    world.insert_resource(commands);
+    let mut headings: Vec<u32> = rounds(world)
+        .into_iter()
+        .filter(|round| !before.contains(round))
+        .map(|round| {
+            let velocity = world.get::<LinearMotion>(round).unwrap().velocity();
+            velocity.y.atan2(velocity.x).to_bits()
+        })
+        .collect();
+    headings.sort_unstable();
+    assert_eq!(headings.len(), 5);
+    let item: Item = roll_item(world, &ItemRoll::new(42)).expect("the pool rolls");
+    (sites, headings, serde_json::to_string(&item).unwrap())
+}
+
+/// The kit's next draws after a load against the kept World's: a hit
+/// site's, a volley's spread and an item's roll, five draws into the
+/// stream, with the stream `registered` as saved or not.
+fn the_next_draws_equal_the_kept_runs_after_a_load(registered: bool) {
+    let mut kept = draws_started(registered, 3);
+    let save = saved(&kept);
+    let mut loaded = draws_rig(registered);
+    churn(&mut loaded);
+    draws_cast(&mut loaded);
+    let report = restore_world(&mut loaded, &save, &(Restored,)).unwrap();
+    assert!(report.is_clean(), "{report:?}");
+    assert_ne!(named(&kept, "ada"), named(&loaded, "ada"), "other handles");
+    let kept_draws = next_draws(&mut kept);
+
+    // Sensitive: a World one draw further on draws otherwise, in each of
+    // the three.
+    let ahead = next_draws(&mut draws_started(registered, 4));
+    assert_ne!(ahead.0, kept_draws.0, "the sites");
+    assert_ne!(ahead.1, kept_draws.1, "the spread");
+    assert_ne!(ahead.2, kept_draws.2, "the roll");
+
+    assert_eq!(next_draws(&mut loaded), kept_draws);
+}
+
+#[test]
+fn the_next_draws_equal_the_kept_runs_after_a_load_with_the_stream_registered() {
+    the_next_draws_equal_the_kept_runs_after_a_load(true);
+}
+
+#[test]
+#[ignore = "kit-debug-pass RT-4"]
+fn the_next_draws_equal_the_kept_runs_after_a_load_with_no_plugin_registering_the_stream() {
+    the_next_draws_equal_the_kept_runs_after_a_load(false);
 }
