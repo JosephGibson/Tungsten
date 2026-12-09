@@ -662,7 +662,6 @@ fn a_member_demoted_in_a_space_keeps_its_plain_occupant_status() {
 }
 
 #[test]
-#[ignore = "kit-debug-pass E5"]
 fn a_promoted_members_sited_status_keeps_its_site() {
     use crate::damage::effects::{end_effect_serial, impairment};
     use crate::sim::body::{BodyPlan, BodyPlugin, capacity, site_index};

@@ -281,7 +281,8 @@ impl Member {
 
 /// A demoted row's state, as a save holds it: its `SimState` (spans,
 /// bands, granted tags, statuses with their serials and drawn levels, seed
-/// and draws), its `Stats` and its effects, its sim statuses alone; and the
+/// and draws), its `Stats`, its effects, its sim statuses alone, and its
+/// body, which names their sites; and the
 /// space it was in, by its save ID or as the outdoors, which its promotion
 /// finds again, so the membership moves it on from there and an occupant
 /// status it holds is neither lost nor applied twice.
@@ -296,6 +297,9 @@ struct Kept {
     stats: Option<Stats>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     effects: Option<Effects>,
+    /// Its body, for the sites of the statuses it keeps.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    body: Option<crate::sim::Body>,
 }
 
 /// The space a demoted row was in: the outdoors, or a saved space by its
@@ -860,6 +864,7 @@ fn demote_member(world: &mut World, entity: Entity, key: &str, area: &str, now: 
         effects: world
             .get::<Effects>(entity)
             .map(|effects| effects.row_form(|effect| sim(world, effect))),
+        body: world.get::<crate::sim::Body>(entity).cloned(),
     };
     let tags = world
         .get::<Tags>(entity)
@@ -991,6 +996,7 @@ fn promote_row(world: &mut World, row: Row, area: &str, now: u64) -> Result<(), 
         space,
         stats,
         effects,
+        body,
     } = *kept;
     if let Some(stats) = stats {
         world.insert(entity, stats);
@@ -1016,6 +1022,16 @@ fn promote_row(world: &mut World, row: Row, area: &str, now: u64) -> Result<(), 
             effects = effects.with(effect);
         }
         world.insert(entity, effects);
+    }
+    // The sites of the statuses it kept, on the body its prefab gives now.
+    if let Some(kept) = body {
+        let held: Vec<u64> = world
+            .get::<Effects>(entity)
+            .map(|effects| effects.instances().map(EffectInstance::serial).collect())
+            .unwrap_or_default();
+        if let Some(fresh) = world.get_mut::<crate::sim::Body>(entity) {
+            fresh.adopt_sites(&kept, &held);
+        }
     }
     if let Some(tags) = row.tags {
         world.insert(entity, Tags::new(tags));
