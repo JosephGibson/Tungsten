@@ -989,25 +989,25 @@ fn a_day_as_rows_equals_through_a_save_minded_at_a_budget_of_one() {
 }
 
 #[test]
-#[ignore = "kit-debug-pass RT-2"]
+#[ignore = "known issue: a restore into a run that loaded the area leaves two members a key"]
 fn a_second_save_into_a_run_in_the_village_equals_the_kept_run_unminded() {
     a_day_as_rows_equals_through(false, None, Through::RowsThenLoaded);
 }
 
 #[test]
-#[ignore = "kit-debug-pass RT-2"]
+#[ignore = "known issue: a restore into a run that loaded the area leaves two members a key"]
 fn a_second_save_into_a_run_in_the_village_equals_the_kept_run_unminded_at_a_budget_of_one() {
     a_day_as_rows_equals_through(false, Some(1), Through::RowsThenLoaded);
 }
 
 #[test]
-#[ignore = "kit-debug-pass RT-2"]
+#[ignore = "known issue: a restore into a run that loaded the area leaves two members a key"]
 fn a_second_save_into_a_run_in_the_village_equals_the_kept_run_minded() {
     a_day_as_rows_equals_through(true, None, Through::RowsThenLoaded);
 }
 
 #[test]
-#[ignore = "kit-debug-pass RT-2"]
+#[ignore = "known issue: a restore into a run that loaded the area leaves two members a key"]
 fn a_second_save_into_a_run_in_the_village_equals_the_kept_run_minded_at_a_budget_of_one() {
     a_day_as_rows_equals_through(true, Some(1), Through::RowsThenLoaded);
 }
@@ -1260,7 +1260,7 @@ fn the_next_draws_equal_the_kept_runs_after_a_load_with_the_stream_registered() 
 }
 
 #[test]
-#[ignore = "kit-debug-pass RT-4"]
+#[ignore = "known issue: a draw with no plugin registering the stream starts it over at a load"]
 fn the_next_draws_equal_the_kept_runs_after_a_load_with_no_plugin_registering_the_stream() {
     the_next_draws_equal_the_kept_runs_after_a_load(false);
 }
@@ -1315,7 +1315,7 @@ fn a_holder_outdoors_keeps_its_next_event_through_a_load() {
 }
 
 #[test]
-#[ignore = "kit-debug-pass E11"]
+#[ignore = "known issue: a restore into a started run leaves two residents a key"]
 fn a_save_restored_into_a_started_run_in_the_village_leaves_one_resident_a_key() {
     // The activity tests' village at 07:18 with the resident `keeper`,
     // entered once its clock has started, so the keeper is live there.

@@ -1712,7 +1712,7 @@ fn a_derived_stats_band_flips_at_the_event_a_declared_line_takes_it_past_the_lev
 }
 
 #[test]
-#[ignore = "kit-debug-pass D7"]
+#[ignore = "known issue: an occupant ahead of its deferred space reads the space's old value"]
 fn an_occupant_settled_ahead_of_its_deferred_space_ends_at_the_values_of_no_deferral() {
     use crate::sim::spaces::{Space, SpaceShape, SpacesPlugin, space_of};
     // A shack whose fuel runs out at 450 s, its temperature falling from 20

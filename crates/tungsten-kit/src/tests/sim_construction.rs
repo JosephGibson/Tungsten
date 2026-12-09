@@ -437,7 +437,7 @@ fn a_save_mid_build_keeps_its_counts_and_progress_which_stand_until_a_builder_re
 }
 
 #[test]
-#[ignore = "kit-debug-pass G4"]
+#[ignore = "known issue: a skip or a catch-up never builds a finished blueprint"]
 fn a_skip_builds_a_finished_blueprint_and_its_builder_moves_on() {
     use crate::ai::mind::Mind;
     use crate::sim::pass::SimRuntime;

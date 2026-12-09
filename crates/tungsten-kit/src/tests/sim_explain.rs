@@ -170,7 +170,7 @@ fn explain_skip_lists_the_watched_holders_events() {
 }
 
 #[test]
-#[ignore = "kit-debug-pass D11"]
+#[ignore = "known issue: explain prints 24-hour days whatever the calendar says"]
 fn explain_prints_a_world_time_by_the_calendars_day() {
     let (mut world, mut schedule) = rig();
     world.insert_resource(KitExplain::new());
