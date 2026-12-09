@@ -1096,7 +1096,6 @@ fn a_space_in_a_gone_spaces_slot_with_its_rect_is_indexed_at_once() {
 }
 
 #[test]
-#[ignore = "kit-debug-pass E10"]
 fn a_restore_into_a_stepped_world_takes_a_moved_holder_off_its_old_space() {
     /// A walker's `Transform` in a save: its position, as the umbrella's
     /// saved form holds it.

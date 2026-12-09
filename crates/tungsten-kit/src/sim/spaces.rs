@@ -63,6 +63,55 @@ fn on_unload(world: &mut World, area: &str) {
     world.resource_mut::<SpaceIndex>().rebuilt = true;
 }
 
+/// The spaces' restore hook's name.
+const RESTORE_HOOK: &str = "kit.spaces";
+
+/// The restore hook: the index brought to the restored spaces, and each
+/// holder counted in the space its restored state names, in save order,
+/// none left in a space it was in before; the next membership pass checks
+/// every holder again. A holder the restore took out stays listed until
+/// that pass, which takes its lines off its space with it.
+fn on_restored(world: &mut World) {
+    if !world.has_resource::<SpaceIndex>() {
+        return;
+    }
+    refresh_index(world);
+    let index = world.resource::<SpaceIndex>();
+    let outdoors = index.outdoors;
+    let mut occupants: Vec<(Entity, Vec<Entity>)> = index
+        .occupants
+        .iter()
+        .map(|(space, list)| {
+            let gone = list
+                .iter()
+                .copied()
+                .filter(|holder| !world.is_alive(*holder));
+            (*space, gone.collect())
+        })
+        .collect();
+    let order = order_of(world);
+    let mut holders: Vec<((bool, u64), Entity, Entity)> = world
+        .query::<(Entity, &SimState)>()
+        .filter(|(entity, _)| !world.has::<Space>(*entity))
+        .filter_map(|(entity, state)| {
+            let space = state
+                .space
+                .or(if state.outdoors { outdoors } else { None })?;
+            Some((order.key(entity), entity, space))
+        })
+        .collect();
+    holders.sort_by_key(|&(key, ..)| key);
+    for (_, entity, space) in holders {
+        match occupants.iter_mut().find(|(held, _)| *held == space) {
+            Some((_, list)) => list.push(entity),
+            None => occupants.push((space, vec![entity])),
+        }
+    }
+    let index = world.resource_mut::<SpaceIndex>();
+    index.occupants = occupants;
+    index.rebuilt = true;
+}
+
 /// [`SpacesPlugin`]'s membership system, in the overlap phase.
 pub const SPACE_MEMBERSHIP: &str = "space_membership";
 
@@ -1167,6 +1216,7 @@ impl Plugin for SpacesPlugin {
             |def: Contributes, _: &SpawnContext<'_>| (def, SimState::new()),
         );
         tungsten_core::save::on_area_unload(world, UNLOAD_HOOK, on_unload);
+        tungsten_core::save::on_restore(world, RESTORE_HOOK, on_restored);
         describe_spaces(world);
         schedule.add(
             Phase::Overlap.stage(),
