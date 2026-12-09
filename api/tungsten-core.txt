@@ -13847,6 +13847,26 @@ impl core::marker::Unpin for tungsten_core::save::SlotList
 impl core::marker::UnsafeUnpin for tungsten_core::save::SlotList
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::save::SlotList
 impl core::panic::unwind_safe::UnwindSafe for tungsten_core::save::SlotList
+pub struct tungsten_core::save::StateLine
+pub tungsten_core::save::StateLine::entity: core::option::Option<tungsten_core::Entity>
+pub tungsten_core::save::StateLine::id: core::option::Option<tungsten_core::SaveId>
+pub tungsten_core::save::StateLine::name: alloc::string::String
+pub tungsten_core::save::StateLine::text: alloc::string::String
+impl core::clone::Clone for tungsten_core::save::StateLine
+pub fn tungsten_core::save::StateLine::clone(&self) -> tungsten_core::save::StateLine
+impl core::cmp::Eq for tungsten_core::save::StateLine
+impl core::cmp::PartialEq for tungsten_core::save::StateLine
+pub fn tungsten_core::save::StateLine::eq(&self, &tungsten_core::save::StateLine) -> bool
+impl core::fmt::Debug for tungsten_core::save::StateLine
+pub fn tungsten_core::save::StateLine::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for tungsten_core::save::StateLine
+impl core::marker::Freeze for tungsten_core::save::StateLine
+impl core::marker::Send for tungsten_core::save::StateLine
+impl core::marker::Sync for tungsten_core::save::StateLine
+impl core::marker::Unpin for tungsten_core::save::StateLine
+impl core::marker::UnsafeUnpin for tungsten_core::save::StateLine
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::save::StateLine
+impl core::panic::unwind_safe::UnwindSafe for tungsten_core::save::StateLine
 pub struct tungsten_core::save::TakenEntity
 impl tungsten_core::save::TakenEntity
 pub fn tungsten_core::save::TakenEntity::id(&self) -> tungsten_core::SaveId
@@ -13912,6 +13932,8 @@ pub fn tungsten_core::save::put_entity<B: tungsten_core::ecs::bundle::Bundle + c
 pub fn tungsten_core::save::regenerate(&mut tungsten_core::World, &tungsten_core::save::WorldSave) -> core::result::Result<alloc::vec::Vec<tungsten_core::GeneratedRooms>, tungsten_core::GenerateError>
 pub fn tungsten_core::save::restore_world<B: tungsten_core::ecs::bundle::Bundle + core::clone::Clone>(&mut tungsten_core::World, &tungsten_core::save::WorldSave, &B) -> core::result::Result<tungsten_core::save::RestoreReport, tungsten_core::save::RestoreError>
 pub fn tungsten_core::save::saving(&tungsten_core::World) -> bool
+pub fn tungsten_core::save::state_digest(&tungsten_core::World) -> core::result::Result<u64, tungsten_core::save::CaptureError>
+pub fn tungsten_core::save::state_lines(&tungsten_core::World) -> core::result::Result<alloc::vec::Vec<tungsten_core::save::StateLine>, tungsten_core::save::CaptureError>
 pub fn tungsten_core::save::take_entity(&mut tungsten_core::World, tungsten_core::Entity) -> core::result::Result<tungsten_core::save::TakenEntity, tungsten_core::save::TakeError>
 pub fn tungsten_core::save::take_id(&mut tungsten_core::World) -> core::option::Option<tungsten_core::SaveId>
 pub type tungsten_core::save::MigrationStep = fn(serde_json::value::Value) -> core::result::Result<serde_json::value::Value, alloc::string::String>
