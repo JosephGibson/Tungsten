@@ -474,7 +474,7 @@ fn the_load_refuses_threat_inputs_without_a_curve() {
 }
 
 #[test]
-#[ignore = "kit-debug-pass J7"]
+#[ignore = "known issue: a cover rule's max cuts the held point"]
 fn a_held_cover_point_past_the_rules_max_is_scored_with_its_inertia() {
     let (mut world, mut schedule) = rig();
     // A wall down column 6 and one along row 3 from column 13 to the edge.

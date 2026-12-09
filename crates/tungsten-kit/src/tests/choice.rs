@@ -391,7 +391,7 @@ fn the_explain_choice_probe_returns_the_table() {
 }
 
 #[test]
-#[ignore = "kit-debug-pass J8"]
+#[ignore = "known issue: a cover row counts the placement's held places"]
 fn a_cover_points_row_counts_the_places_others_hold_on_its_own_square() {
     use crate::ai::mind::tests::rig;
     use crate::ai::perception::{Perception, Sense};
@@ -463,7 +463,7 @@ fn a_cover_points_row_counts_the_places_others_hold_on_its_own_square() {
 }
 
 #[test]
-#[ignore = "kit-debug-pass J9"]
+#[ignore = "known issue: a kept choice reads its weight lines after the commit"]
 fn a_kept_choice_lists_the_weight_lines_as_its_weights_read_them() {
     use crate::ai::mind::tests::{rig, steps};
     use crate::damage::effects::{Effect, EffectsPlugin};

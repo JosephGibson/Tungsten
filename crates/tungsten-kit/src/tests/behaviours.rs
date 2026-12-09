@@ -878,7 +878,7 @@ fn a_haul_runs_on_past_its_pick_up() {
 }
 
 #[test]
-#[ignore = "kit-debug-pass J3"]
+#[ignore = "known issue: a machine behaviour is not aborted by a failing when"]
 fn a_failing_when_aborts_a_machine_behaviour() {
     let (mut world, mut schedule) = rig();
     near_mind(&mut world);
@@ -901,7 +901,7 @@ fn a_failing_when_aborts_a_machine_behaviour() {
 }
 
 #[test]
-#[ignore = "kit-debug-pass J5"]
+#[ignore = "known issue: a switch leaves the walk to the released place running"]
 fn a_switch_to_a_behaviour_without_a_go_stops_the_walk_to_the_released_place() {
     let (mut world, mut schedule) = rig();
     insert_behaviour(

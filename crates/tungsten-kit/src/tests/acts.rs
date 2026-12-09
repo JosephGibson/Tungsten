@@ -616,7 +616,7 @@ fn the_entry_round_trips_and_refuses_bad_values() {
 }
 
 #[test]
-#[ignore = "kit-debug-pass L3"]
+#[ignore = "known issue: news of a dead actor replaces a live opinion"]
 fn news_of_a_gone_actor_evicts_no_live_opinion() {
     let (mut world, mut schedule) = rig();
     let friends = TagFilter::new().any(["friend"]);

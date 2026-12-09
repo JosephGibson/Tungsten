@@ -1723,7 +1723,7 @@ fn a_run_with_cargo_skips_timed_rechecks() {
 }
 
 #[test]
-#[ignore = "kit-debug-pass J2"]
+#[ignore = "known issue: a choice waiting past the budget is served to a held mind"]
 fn a_mind_held_while_its_choice_waits_past_the_budget_chooses_nothing() {
     let (mut world, mut schedule) = rig();
     world.insert_resource(MindBudget::new(1));
@@ -1763,7 +1763,7 @@ fn a_mind_held_while_its_choice_waits_past_the_budget_chooses_nothing() {
 }
 
 #[test]
-#[ignore = "kit-debug-pass J4"]
+#[ignore = "known issue: a mind's stat input reads a simulated stat's last mirror"]
 fn the_stat_input_reads_a_simulated_stat_at_the_steps_world_time() {
     let (mut world, mut schedule) = rig_with(true);
     let calendar: crate::sim::Calendar = serde_json::from_value(json!({
@@ -1824,7 +1824,7 @@ fn the_stat_input_reads_a_simulated_stat_at_the_steps_world_time() {
 }
 
 #[test]
-#[ignore = "kit-debug-pass J6"]
+#[ignore = "known issue: a mind's scan lists characters on other floors"]
 fn a_character_on_another_floor_is_no_candidate_of_a_scan_or_of_explain_choice() {
     use tungsten_core::{Above, PhysicsLayers, insert_floors, set_floor};
     let (mut world, mut schedule) = rig();

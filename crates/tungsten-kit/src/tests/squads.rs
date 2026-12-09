@@ -476,7 +476,7 @@ fn a_board_holds_hostile_by_each_members_stance() {
 }
 
 #[test]
-#[ignore = "kit-debug-pass J1"]
+#[ignore = "known issue: a squad's break rethinks before its effect lands"]
 fn a_breaks_rethink_chooses_with_its_effect_applied() {
     use crate::story::condition::Condition;
     let (mut world, mut schedule) = squads_rig();

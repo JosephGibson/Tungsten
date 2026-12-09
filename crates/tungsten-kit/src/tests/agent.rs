@@ -257,7 +257,7 @@ fn the_agent_probe_reads_the_first_tagged_and_its_stance() {
 }
 
 #[test]
-#[ignore = "kit-debug-pass L6"]
+#[ignore = "known issue: the agent probe lists no linked counter's opinion"]
 fn the_agent_probe_lists_the_linked_counters_opinion_its_stance_reads() {
     use crate::ai::relations::tests::faction;
     use crate::react::counters::Counters;

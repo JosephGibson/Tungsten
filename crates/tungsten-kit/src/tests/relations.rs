@@ -769,7 +769,7 @@ fn opinions_round_trip_and_an_unsaved_object_drops() {
 }
 
 #[test]
-#[ignore = "kit-debug-pass L4"]
+#[ignore = "known issue: an area's entry keeps an opinion of an entity that did not come back"]
 fn an_areas_entry_drops_an_opinion_whose_entity_did_not_come_back() {
     use tungsten_core::assets::{Room, RoomRegistry};
     use tungsten_core::{PrefabData, PrefabRegistry};
@@ -1042,7 +1042,7 @@ fn filters_without_a_stance_read_as_before() {
 }
 
 #[test]
-#[ignore = "kit-debug-pass L2"]
+#[ignore = "known issue: an opinion band bound of -128 overflows at its load"]
 fn a_band_bound_of_minus_128_is_refused_at_load() {
     let loaded = std::panic::catch_unwind(|| {
         serde_json::from_value::<FactionEntry>(json!({ "opinion": { "hostile_below": -128 } }))

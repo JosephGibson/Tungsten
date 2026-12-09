@@ -1433,7 +1433,7 @@ fn a_status_gained_after_a_load_draws_the_kept_runs_level_on_a_holder_wearing_an
 // The kit debug pass, slice K: a wander's keyed draws after a load.
 
 #[test]
-#[ignore = "kit-debug-pass K1"]
+#[ignore = "known issue: a wander's draw counter restarts with the session's clock at a load"]
 fn a_wanderers_headings_after_a_load_are_the_kept_runs() {
     use crate::ai::pattern::{Pattern, PatternEntry};
     use crate::motion::top_down::TopDownMover;

@@ -1177,7 +1177,7 @@ fn a_run_on_the_workers_equals_the_serial_one_bit_for_bit() {
 // and the inputs `explain_steer` reads.
 
 #[test]
-#[ignore = "kit-debug-pass K2"]
+#[ignore = "known issue: a saved holder and an unsaved one share a pattern key"]
 fn a_saved_holder_and_an_unsaved_one_wander_by_keys_of_their_own() {
     use tungsten_core::save::{Saved, name, take_id};
     let (mut world, mut schedule) = rig();
@@ -1224,7 +1224,7 @@ fn a_saved_holder_and_an_unsaved_one_wander_by_keys_of_their_own() {
 }
 
 #[test]
-#[ignore = "kit-debug-pass K3"]
+#[ignore = "known issue: explain_steer reads its holder again after the step"]
 fn explain_steer_gives_the_speed_the_step_chose_by_an_alignment() {
     let (mut world, mut schedule) = rig();
     entry(
