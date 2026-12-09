@@ -963,7 +963,6 @@ fn a_member_whose_kept_activity_a_leaving_ended_chooses_at_its_next_catch_up() {
 }
 
 #[test]
-#[ignore = "kit-debug-pass G6"]
 fn a_mid_use_holder_of_an_advert_with_hours_and_no_status_keeps_it_for_its_hours() {
     // A kiln fired 2 h at a time by whoever holds it, with no status; a
     // worker on an 08:00–18:00 block half an hour into it as an 8 h skip

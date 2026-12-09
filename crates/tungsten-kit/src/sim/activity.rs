@@ -159,8 +159,9 @@ pub(crate) struct Minds {
 impl Minds {
     /// Abstract mode entered (§2.9) by `holders`, in save order, each with
     /// a mind and a time from `from` (none leaves it as it is): one
-    /// mid-use keeps its advert as its activity until its status's end or
-    /// its block's, whichever is first, rounded up to the grid; with
+    /// mid-use keeps its advert as its activity until its status's end
+    /// (with no status, its hours' once its wait for them began) or its
+    /// block's, whichever is first, rounded up to the grid; with
     /// `members`, a member promoted mid-activity keeps its activity until
     /// its end; any other's behaviour ends and it chooses at the first grid
     /// time after its time.
@@ -188,19 +189,17 @@ impl Minds {
             let keep = in_use(world, entity);
             let kept = end_for_abstract(world, entity, keep);
             let (until, serial) = match kept {
-                Some((_, serial)) => (
-                    Some(
-                        serial
-                            .and_then(|serial| {
-                                world
-                                    .get::<SimState>(entity)?
-                                    .status_of(serial)
-                                    .map(|status| status.end)
-                            })
-                            .unwrap_or(NEVER),
-                    ),
-                    serial,
-                ),
+                Some((_, serial, hours)) => {
+                    let end = match serial {
+                        Some(serial) => world
+                            .get::<SimState>(entity)
+                            .and_then(|state| state.status_of(serial))
+                            .map(|status| status.end),
+                        // No status: the end its wait for its hours set.
+                        None => hours,
+                    };
+                    (Some(end.unwrap_or(NEVER)), serial)
+                }
                 None if members => {
                     let until = world
                         .get::<Member>(entity)
@@ -237,7 +236,7 @@ impl Minds {
                 };
                 heap.push(Reverse((ends, END, 0, key, i)));
                 Minded::Doing(Activity {
-                    choice: kept.map(|(choice, _)| choice),
+                    choice: kept.map(|(choice, ..)| choice),
                     serial,
                     ends,
                 })

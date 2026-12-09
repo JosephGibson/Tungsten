@@ -363,22 +363,24 @@ pub(crate) fn in_use(world: &World, entity: Entity) -> bool {
 /// second part, §2.9), with no run after it: its tokens finished and its
 /// run cleared, nothing counted, traced or made due. `keep` keeps a use
 /// of a choice, its `using` status, work and place, as abstract mode's
-/// activity: its choice and the status's serial returned. Otherwise the
-/// use ends and its place is released. Its cargo is laid either way.
+/// activity: its choice, the status's serial and the world time its
+/// advert's hours end at, once its wait for them began, returned. Otherwise
+/// the use ends and its place is released. Its cargo is laid either way.
 pub(crate) fn end_for_abstract(
     world: &mut World,
     entity: Entity,
     keep: bool,
-) -> Option<(Choice, Option<u64>)> {
+) -> Option<(Choice, Option<u64>, Option<u64>)> {
     tokens::finish(world, entity);
     let choice = keep
         .then(|| world.get::<Mind>(entity).and_then(|mind| mind.run.choice))
         .flatten();
     let kept = choice.map(|choice| {
-        let using = world
-            .get_mut::<Mind>(entity)
-            .and_then(|mind| mind.run.using.take());
-        (choice, using)
+        let mind = world.get_mut::<Mind>(entity);
+        let (using, hours) = mind.map_or((None, None), |mind| {
+            (mind.run.using.take(), mind.run.stepped.until)
+        });
+        (choice, using, hours)
     });
     if kept.is_none() {
         end_use(world, entity);
