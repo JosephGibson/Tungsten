@@ -484,7 +484,6 @@ fn without_its_file_a_screen_warns_once_and_opens_nothing() {
 }
 
 #[test]
-#[ignore = "kit-debug-pass A3"]
 fn a_talks_end_closes_its_box_before_the_shop_it_opened_shows() {
     use crate::story::{DIALOGUE_SCREEN, DialogueBoxView, StoryUiPlugin};
     use tungsten_core::ui::ScreenFile;

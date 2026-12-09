@@ -299,6 +299,14 @@ impl GameState for DialogueBox {
         if screens::idle(world) {
             run_actions(world, screen.root);
             cancel(world, screen.root);
+            // The talk one of them ended: the box starts out in this
+            // update, so a screen its last list asked for waits for it.
+            if talk(world).is_none() {
+                self.closing = screens::pop(world);
+                screen.update(world);
+                self.screen = Some(screen);
+                return;
+            }
         }
         screen_build::refresh(world, screen.root);
         reveal(world, screen.root);
