@@ -673,12 +673,15 @@ fn run(
             crate::sim::settle(world, entity);
         }
     }
-    {
+    // The interrupts a settle raised since the last pass wait here: a mind
+    // this run enters takes its own below, and any other holder's is the
+    // next pass's to drain.
+    let mut pending = {
         let runtime = world.resource_mut::<SimRuntime>();
         runtime.skipping = true;
-        runtime.interrupts.clear();
         runtime.marked.clear();
-    }
+        std::mem::take(&mut runtime.interrupts)
+    };
     let tiers: Vec<u32> = holders
         .iter()
         .map(|&(_, entity)| tier_of(world, entity))
@@ -701,6 +704,20 @@ fn run(
         }
     }
     let mut changed: Vec<Entity> = Vec::new();
+    pending.retain(|&(holder, at, interrupt)| {
+        let Some(j) = places
+            .of(&holders, holder)
+            .filter(|&j| minds.held.get(j).is_some_and(Option::is_some))
+        else {
+            return true;
+        };
+        if interrupt == Interrupt::Choose {
+            // Never before the time its abstract mode begins at.
+            let at = from(world, holder).map_or(at, |left| at.max(left));
+            minds.interrupted(world, &holders, j, at, &mut heap, &mut changed);
+        }
+        false
+    });
     let mut batch: Vec<usize> = Vec::new();
     let mut ran: Vec<usize> = Vec::new();
     let mut raised: Vec<(Entity, u64, Interrupt)> = Vec::new();
@@ -768,6 +785,9 @@ fn run(
     let runtime = world.resource_mut::<SimRuntime>();
     runtime.skipping = false;
     runtime.last = minds.counts;
+    // Those kept, ahead of what the run raised after them.
+    let raised = std::mem::replace(&mut runtime.interrupts, pending);
+    runtime.interrupts.extend(raised);
     minds.counts
 }
 

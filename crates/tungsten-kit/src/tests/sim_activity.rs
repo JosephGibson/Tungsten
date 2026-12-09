@@ -1020,7 +1020,6 @@ fn a_mid_use_holder_of_an_advert_with_hours_and_no_status_keeps_it_for_its_hours
 }
 
 #[test]
-#[ignore = "kit-debug-pass G7"]
 fn a_choose_a_settle_raised_outlives_a_catch_up_of_other_holders() {
     // A worker's food falls under 0.3 at about 09:09, its band entered by a
     // settle between two passes; before the next pass the village is
