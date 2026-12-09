@@ -555,7 +555,6 @@ fn a_talks_end_closes_its_box_before_the_shop_it_opened_shows() {
 // The kit debug pass, slice B: a worn item's refused drop.
 
 #[test]
-#[ignore = "kit-debug-pass B7"]
 fn a_refused_drop_of_a_worn_item_leaves_it_worn() {
     let (mut ui, warden, _) = rig();
     // The hood has a slot and no `ground`.
