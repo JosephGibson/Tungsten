@@ -573,8 +573,8 @@ sim::a_colonist_builds_a_hauled_wall#0 9a0ddac100640080
 sim::a_colonist_builds_a_hauled_wall#1 e15b6e7d1b298b26
 sim::a_far_villager_walks_bodiless#0 1983aecf219ed30e
 sim::a_far_villager_walks_bodiless#1 291f2d3625eb79ef
-sim::a_hamlet_demotes_and_promotes#0 efa3f440888f8ad7
-sim::a_hamlet_demotes_and_promotes#1 4536e1ad5edd8ea7
+sim::a_hamlet_demotes_and_promotes#0 055a2c98e6968d8d
+sim::a_hamlet_demotes_and_promotes#1 e8fe01b904447b6d
 sim::a_hauler_stocks_the_yard#0 42161f6d2989b1b0
 sim::a_hauler_stocks_the_yard#1 42161f6d2989b1b0
 sim::a_hunger_break_drops_the_log_at_its_feet#0 41a5257273bcb25f

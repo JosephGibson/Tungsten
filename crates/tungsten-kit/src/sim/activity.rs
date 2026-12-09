@@ -207,6 +207,13 @@ impl Minds {
                         .filter(|member| member.activity().is_some())
                         .and_then(Member::until)
                         .filter(|&until| until > from);
+                    // One it does not take up is over: its next row keeps
+                    // none.
+                    if until.is_none()
+                        && let Some(member) = world.get_mut::<Member>(entity)
+                    {
+                        member.clear_activity();
+                    }
                     // The row's use's status, whose end its activity's
                     // `until` is (§2.8): ended with the activity.
                     let serial = until.and_then(|until| {
@@ -510,6 +517,9 @@ fn end_activity(world: &mut World, entity: Entity, activity: Activity) {
             }
         }
         release_place(world, entity);
+    } else if let Some(member) = world.get_mut::<Member>(entity) {
+        // A row's kept activity ends with it: its next row keeps none.
+        member.clear_activity();
     }
 }
 

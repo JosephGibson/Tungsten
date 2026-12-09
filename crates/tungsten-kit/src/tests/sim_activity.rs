@@ -919,7 +919,6 @@ fn a_catch_up_from_before_an_objects_last_event_leaves_its_stock_at_its_draws() 
 }
 
 #[test]
-#[ignore = "kit-debug-pass G5"]
 fn a_member_whose_kept_activity_a_leaving_ended_chooses_at_its_next_catch_up() {
     let (mut world, mut schedule) = village(22.05);
     populate(&mut world, 1);

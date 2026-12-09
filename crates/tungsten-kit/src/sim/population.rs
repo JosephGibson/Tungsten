@@ -247,6 +247,12 @@ pub struct Member {
 }
 
 impl Member {
+    /// The activity its row gave it is over.
+    pub(crate) fn clear_activity(&mut self) {
+        self.activity = None;
+        self.until = None;
+    }
+
     /// Its key, `<area>.<group>.<n>`.
     #[must_use]
     pub fn key(&self) -> &str {
