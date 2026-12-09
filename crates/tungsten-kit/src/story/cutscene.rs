@@ -1684,14 +1684,14 @@ fn winner_view(world: &World, running: &Running) -> Option<Vec2> {
 /// despawned, the camera cut to the winner's view after a skip, the lock
 /// lifted, [`CutsceneEnded`] sent.
 fn end(world: &mut World, running: Box<Running>, skipped: bool) {
+    for &rig in &running.raised {
+        rigs::lower(world, rig);
+    }
     let cut = if skipped {
         winner_view(world, &running)
     } else {
         None
     };
-    for &rig in &running.raised {
-        rigs::lower(world, rig);
-    }
     for rig in [running.scripted, running.follow].into_iter().flatten() {
         if world.is_alive(rig) {
             world.despawn(rig);

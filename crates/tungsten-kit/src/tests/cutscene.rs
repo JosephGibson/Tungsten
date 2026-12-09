@@ -746,7 +746,6 @@ fn a_wait_all_ends_with_the_changes_still_running_not_a_replaced_pans_end() {
 }
 
 #[test]
-#[ignore = "kit-debug-pass F4"]
 fn a_skip_cuts_the_camera_to_the_rig_that_wins_once_its_raised_prefab_rig_is_lowered() {
     let (mut world, mut schedule) = rig();
     world.insert_resource(CameraController::default());
