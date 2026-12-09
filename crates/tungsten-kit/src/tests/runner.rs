@@ -438,7 +438,6 @@ fn a_restore_ends_a_running_talk_without_its_lists() {
 }
 
 #[test]
-#[ignore = "kit-debug-pass A10"]
 fn the_jump_bounds_warning_is_one_line() {
     warnings::install();
     let (mut world, _, keeper, warden) = rig();

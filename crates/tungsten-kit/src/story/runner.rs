@@ -387,7 +387,7 @@ fn walk(world: &mut World, mut step: Walk) {
                 if entered == MAX_ENTRIES {
                     let id = current(world).map_or("", |talk| talk.id.as_str());
                     log::warn!(
-                        "dialogue `{id}`: one call entered {MAX_ENTRIES} nodes that showed \\
+                        "dialogue `{id}`: one call entered {MAX_ENTRIES} nodes that showed \
                          nothing; the talk ends"
                     );
                     finish(world);
