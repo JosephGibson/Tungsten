@@ -1361,7 +1361,6 @@ fn a_save_restored_into_a_started_run_in_the_village_leaves_one_resident_a_key()
 // item worn.
 
 #[test]
-#[ignore = "kit-debug-pass B4"]
 fn a_status_gained_after_a_load_draws_the_kept_runs_level_on_a_holder_wearing_an_item() {
     use crate::items::inventory::{ItemPlace, move_item};
     // The hamlet at its second step, Cole with a ring slot and a band worn.

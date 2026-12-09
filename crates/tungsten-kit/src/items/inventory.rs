@@ -15,7 +15,8 @@ use tungsten_core::{DataRef, DataRegistry, Entity, MissingAsset, SpawnContext, W
 
 use crate::build::handlers::queue_equip;
 use crate::damage::effects::{
-    Effect, EffectRequest, apply_apart_quietly, end_effect_serial, end_effect_serial_quietly,
+    Effect, EffectRequest, apply_apart_quietly, apply_apart_quietly_at, end_effect_serial,
+    end_effect_serial_quietly, instance_place,
 };
 use crate::foundation::describe::{
     ARPG, ComponentDescription, FieldDescription, FieldType, RPG, describe, describe_shape,
@@ -801,6 +802,18 @@ fn use_on(world: &mut World, holder: Entity, cell: usize, subject: Entity, site:
 /// queued; quietly at a restore, which queues none. The status's serial;
 /// none for an item whose base the data lacks.
 fn put_on(world: &mut World, holder: Entity, item: &Item, quiet: bool) -> Option<u64> {
+    put_on_at(world, holder, item, quiet, None)
+}
+
+/// [`put_on`], a quiet one's status in `place` when given: the serial and
+/// the index of the status a restore's rebuild just ended.
+fn put_on_at(
+    world: &mut World,
+    holder: Entity,
+    item: &Item,
+    quiet: bool,
+    place: Option<(u64, usize)>,
+) -> Option<u64> {
     let made = built(world, item)?;
     if !made.known() {
         return None;
@@ -825,10 +838,10 @@ fn put_on(world: &mut World, holder: Entity, item: &Item, quiet: bool) -> Option
         }
     }
     let request = EffectRequest::new(holder, DataRef::inline(effect));
-    let serial = if quiet {
-        apply_apart_quietly(world, &request)
-    } else {
-        request.apply_apart(world).1
+    let serial = match (quiet, place) {
+        (true, Some(place)) => apply_apart_quietly_at(world, &request, place),
+        (true, None) => apply_apart_quietly(world, &request),
+        (false, _) => request.apply_apart(world).1,
     };
     if !skill.is_empty() {
         match world.get_mut::<Abilities>(holder) {
@@ -864,8 +877,10 @@ fn take_off(world: &mut World, holder: Entity, item: &Item, status: Option<u64>,
 
 /// The restore hook: each worn item's saved status ends and its skill
 /// lines leave, quietly, and it is worn again from the data of the day,
-/// quietly, so what it applies is what its tooltip shows; a worn item
-/// whose base is gone stays worn and applies nothing.
+/// quietly, so what it applies is what its tooltip shows, its status
+/// under the serial and in the place it had, so the holder's statuses are
+/// numbered and ordered as saved; a worn item whose base is gone stays
+/// worn and applies nothing.
 fn rebuild_worn(world: &mut World) {
     if !world.has_any::<Inventory>() {
         return;
@@ -887,8 +902,12 @@ fn rebuild_worn(world: &mut World) {
             })
             .unwrap_or_default();
         for (name, item, status) in worn {
+            // Settled first, as the take-off would: a status that ends
+            // there moves the places.
+            crate::sim::settle(world, holder);
+            let place = status.and_then(|serial| instance_place(world, holder, serial));
             take_off(world, holder, &item, status, true);
-            let status = put_on(world, holder, &item, true);
+            let status = put_on_at(world, holder, &item, true, place);
             if let Some(slot) = world
                 .get_mut::<Inventory>(holder)
                 .and_then(|bag| bag.slots.get_mut(&name))

@@ -3416,6 +3416,39 @@ pub(crate) fn apply_apart_quietly(world: &mut World, request: &EffectRequest) ->
         Resolve {
             apart: true,
             quiet: true,
+            place: None,
+        },
+    )
+    .1
+}
+
+/// Where the instance numbered `serial` stands among `entity`'s: what
+/// [`apply_apart_quietly_at`] puts one back by.
+pub(crate) fn instance_place(world: &World, entity: Entity, serial: u64) -> Option<(u64, usize)> {
+    let at = world
+        .get::<Effects>(entity)?
+        .instances
+        .iter()
+        .position(|instance| instance.serial == serial)?;
+    Some((serial, at))
+}
+
+/// [`apply_apart_quietly`] in the place of an instance a restore's rebuild
+/// just ended: the new one takes `place`'s serial and stands where that one
+/// stood, and the holder's next serial stays as saved, so a status gained
+/// after a load is numbered, and draws, as in the run that saved.
+pub(crate) fn apply_apart_quietly_at(
+    world: &mut World,
+    request: &EffectRequest,
+    place: (u64, usize),
+) -> Option<u64> {
+    resolve_with(
+        world,
+        request,
+        Resolve {
+            apart: true,
+            quiet: true,
+            place: Some(place),
         },
     )
     .1
@@ -4835,18 +4868,21 @@ pub(crate) fn built(prior: f32, amount: f32, status_effect: f32, max: f32) -> f3
 
 /// How a request resolves: `apart` never finds an instance already there,
 /// so each makes its own; `quiet` sends no [`EffectApplied`] and traces
-/// nothing. The queued path sets neither, so an [`EffectInstance`] needs no
-/// field for them.
+/// nothing; `place` gives a new instance a serial and an index an ended
+/// one left, where it otherwise takes the holder's next and goes last. The
+/// queued path sets none, so an [`EffectInstance`] needs no field for them.
 #[derive(Debug, Clone, Copy, Default)]
 struct Resolve {
     apart: bool,
     quiet: bool,
+    place: Option<(u64, usize)>,
 }
 
 impl Resolve {
     const APART: Self = Self {
         apart: true,
         quiet: false,
+        place: None,
     };
 }
 
@@ -5027,8 +5063,17 @@ fn resolve_with(
     } = &mut effects;
     let (outcome, stacks, made) = match existing {
         None => {
-            let serial = *next_serial;
-            *next_serial += 1;
+            let serial = if let Some((serial, _)) = mode.place {
+                debug_assert!(
+                    instances.iter().all(|held| held.serial != serial),
+                    "a placed instance takes a serial an ended one left"
+                );
+                serial
+            } else {
+                let serial = *next_serial;
+                *next_serial += 1;
+                serial
+            };
             let mut instance = EffectInstance {
                 effect: request.effect.clone(),
                 source: request.source,
@@ -5065,7 +5110,10 @@ fn resolve_with(
                     request.depth,
                 );
             }
-            instances.push(instance);
+            match mode.place {
+                Some((_, at)) => instances.insert(at.min(instances.len()), instance),
+                None => instances.push(instance),
+            }
             (Applied::Applied, 1, Some(serial))
         }
         Some(at) => {
