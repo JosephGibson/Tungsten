@@ -1235,7 +1235,6 @@ fn the_next_draws_equal_the_kept_runs_after_a_load_with_no_plugin_registering_th
 }
 
 #[test]
-#[ignore = "kit-debug-pass E7"]
 fn a_holder_outdoors_keeps_its_next_event_through_a_load() {
     use tungsten_core::EventQueue;
     // A walker in no space, so in the kit's own outdoors, which the

@@ -838,16 +838,26 @@ fn membership(world: &mut World) {
         .collect();
     holders.sort_by_key(|&(key, ..)| key);
     let moved = check_moves(world, &holders, rebuilt);
+    let outdoors = world.resource::<SpaceIndex>().outdoors;
     for (n, (_, entity, at)) in holders.into_iter().enumerate() {
         if !moved[n] {
             continue;
         }
         let floor = floored.then(|| floor_of(world, entity));
         let now_in = world.resource::<SpaceIndex>().at(at, floor);
-        let was_in = world.get::<SimState>(entity).and_then(|state| state.space);
+        // A load brings the outdoors back by its flag, no reference.
+        let was_in = world
+            .get::<SimState>(entity)
+            .and_then(|state| state.space.or(if state.outdoors { outdoors } else { None }));
         if now_in == was_in {
             // A load restored its space: the index counts it again.
             if let Some(space) = now_in {
+                if world
+                    .get::<SimState>(entity)
+                    .is_some_and(|state| state.space != now_in)
+                {
+                    world.get_mut::<SimState>(entity).unwrap().space = now_in;
+                }
                 let index = world.resource_mut::<SpaceIndex>();
                 let list = index.occupants_mut(space);
                 if !list.contains(&entity) {
@@ -1022,8 +1032,10 @@ fn change_space(world: &mut World, entity: Entity, from: Option<Entity>, to: Opt
             });
         }
     }
+    let outdoors = to.is_some_and(|to| world.get::<Space>(to).is_some_and(Space::is_outdoors));
     if let Some(state) = world.get_mut::<SimState>(entity) {
         state.space = to;
+        state.outdoors = outdoors;
     }
     if let Some(to) = to {
         let statuses = world

@@ -1045,6 +1045,8 @@ fn promote_row(world: &mut World, row: Row, area: &str, now: u64) -> Result<(), 
     }
     if let Some(mut sim) = sim {
         sim.space = space.and_then(|space| space_of_ref(world, space));
+        // Named by its flag while no pass has made the outdoors yet.
+        sim.outdoors = space == Some(SpaceRef::Outdoors);
         world.insert(entity, sim);
         // Its catch-up runs it from its departure (§2.9).
         if let Some(departed) = row.departed {

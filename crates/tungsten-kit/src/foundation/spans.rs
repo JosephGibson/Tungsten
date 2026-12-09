@@ -313,6 +313,10 @@ pub struct SimState {
     /// The space it is in, by membership; the outdoors' for none (redo
     /// 8.9). A save holds it by reference.
     pub(crate) space: Option<Entity>,
+    /// Whether its space is the kit's outdoors, which no save holds: a
+    /// save writes this where it has no reference to write, and the
+    /// membership finds the outdoors again by it.
+    pub(crate) outdoors: bool,
     /// A space's spans before its last events, by stat and start, which an
     /// occupant deferred within the horizon still reads.
     pub(crate) kept: Vec<HeldSpan>,
@@ -363,6 +367,7 @@ impl SimState {
     pub(crate) fn row_form(&self) -> SimState {
         SimState {
             space: None,
+            outdoors: false,
             kept: Vec::new(),
             ..self.clone()
         }
@@ -639,6 +644,9 @@ struct SimStateSave {
     draws: u64,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     kept: Vec<SpanSave>,
+    /// In the kit's outdoors, which a reference cannot name.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    outdoors: bool,
 }
 
 /// A kept span as a save writes it.
@@ -755,6 +763,7 @@ impl From<SimState> for SimStateSave {
             seed: state.seed,
             draws: state.draws,
             kept: state.kept.into_iter().map(kept_save).collect(),
+            outdoors: state.outdoors,
         }
     }
 }
@@ -877,6 +886,7 @@ impl TryFrom<SimStateSave> for SimState {
             seed: save.seed,
             draws: save.draws,
             space: None,
+            outdoors: save.outdoors,
             kept: save
                 .kept
                 .into_iter()
