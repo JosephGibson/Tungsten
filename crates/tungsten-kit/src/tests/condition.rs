@@ -395,7 +395,6 @@ fn the_opinion_form_bands() {
 }
 
 #[test]
-#[ignore = "kit-debug-pass A8"]
 fn the_tags_form_refuses_an_unknown_key() {
     let parsed = parse(json!({ "tags": { "nonee": ["team.enemy"] } }));
     assert!(
