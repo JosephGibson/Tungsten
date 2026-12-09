@@ -1047,7 +1047,8 @@ impl From<WeaponBlock> for WeaponBlockFields {
 }
 
 impl WeaponBlock {
-    /// Its damage parts, each its type and range, by type.
+    /// Its damage parts, each its type and range: the base's by type, then
+    /// each a local `added` line added, in the lines' order.
     pub fn damage(&self) -> impl Iterator<Item = (&str, [f32; 2])> {
         self.damage
             .iter()
