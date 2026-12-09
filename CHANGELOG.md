@@ -6,6 +6,8 @@ Format reference: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.122.0] - 2026-12-08
+
 Summary: Phase 8's middle. 8.2, shooter and AI systems, closes in three plans (`D-322`, `D-325`, `D-327`): navigation and perception, minds and squads, weapons and payloads. 8.14 adds NPC behaviour in two (`D-328`, `D-329`): crowds and patterns, then relations and encounters. 8.9's second part brings a living world to the simulation set (`D-330`), and 8.7, ARPG systems, closes in two (`D-331`, `D-332`): skills and passives, then item generation and monsters. 8.12 adds the isometric view (`D-333`) and 8.13 floors (`D-335`). 8.3 loads hand-made content: Aseprite files, derived maps and contracts (`D-336`, `D-337`). 8.16's two plans add generated content: family files, `tungsten asset build`, `lock` and `review`, and a toolkit a game carries, with its checks (`D-339`, `D-340`). 8.15, a workflow health pass, runs between them (`D-326`). The kit grows from 60 components, 23 kinds and 152 shapes to 81, 36 and 233. Against 0.121.0 the release sitting reads 31 rows `ok`, the 20 new rows `new` and one `regressed`, `gpu`'s `gpu.scene` p50 by 0.2 ms, a known issue. 01's save schema stays at 41 and the template's at 5. 8.10, the kit debug pass, is next.
 
 ### Added
