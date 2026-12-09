@@ -1,6 +1,8 @@
 //! The sim for a game (redo 8.9): the kit's skip, refused while a screen
 //! changes or captures, so world time never jumps under a transition or a
-//! rebind.
+//! rebind. A cutscene's `clock` step is the kit's own skip, outside this
+//! refusal: it runs wherever its cutscene does, a room change's fade
+//! included.
 
 use tungsten_core::{Entity, World};
 
