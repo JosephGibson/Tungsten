@@ -839,7 +839,7 @@ fn guards_story() {
 /// `items` at `min` (8.1's second plan): the holders wearing every slot,
 /// the ground and the counters; each window frame every slot still worn,
 /// every unit on the ground or in a collector's bag, and as many labels as
-/// ground items; by the window's end swaps and units taken.
+/// ground items left; by the window's end swaps and units taken.
 #[test]
 fn guards_items() {
     use tungsten::kit::GroundItem;
@@ -873,10 +873,11 @@ fn guards_items() {
                 ground,
                 "window frame {frame}: every unit on the ground or in a bag"
             );
+            // One taken this frame draws no label and is gone by here.
             assert_eq!(
                 items::labels(world) as u64,
-                ground,
-                "window frame {frame}: every ground item labelled"
+                count::<GroundItem>(world),
+                "window frame {frame}: every ground item left labelled"
             );
         },
     );
