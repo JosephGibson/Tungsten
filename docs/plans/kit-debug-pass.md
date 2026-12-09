@@ -1,6 +1,6 @@
-# Kit debug pass (8.10) — draft
+# Kit debug pass (8.10)
 
-- **status:** draft
+- **status:** in progress
 - **goal:** Redo 8.10 (`D-318`): a targeted correctness audit of the kit's Phase 8 systems and the older kit code they call. Each of §2.5's slices is read once under §2.6's eight lenses by a fresh-context reader; each finding is checked by a fresh-context verifier that writes its failing test; each confirmed finding is fixed test-first or parked; and four differential tests stay in the tree as 8.11's oracle: a skip against its ticks, a save's round trip against a straight run, the worker pool against serial, every recipe's fixed run against its pinned digest.
 - **non-goals:** Performance and the bench rows (8.11's; a state digest on a row's `bench:` line is its base's call). New kit features, the recorded limits in [known issues](../known-issues.md) among them: unsaved minds, weapon state, patterns and slots stay dropped at a load. 01, the template and the editor beyond a forced pin, since 01 runs none of Phase 8's systems before 8.4. Core, render and the umbrella outside what a Phase 8 kit system calls and Step 2's function. Saved-form migrations, public signature changes and decision text: a finding that needs one is parked for the owner. cargo-mutants, cargo-insta and a capturing test logger (Q3).
 - **files to touch:** by step, nothing outside these lists but a forced pin of §5 with its reason:
@@ -390,6 +390,7 @@ Ranks are §2.7's. Verdict: confirmed, refuted, unreproduced. Outcome: fixed (co
 
 | Step | Date | Verdict | Key numbers | Paths |
 | --- | --- | --- | --- | --- |
+| 1 | 2026-12-09 | pass | Base `8316fdf0`, no source change. `just check` → exit 0, `Summary [  74.500s] 7005 tests run: 7005 passed, 25 skipped`. `cargo test -p tungsten --locked --lib kit_recipes` → `test result: ok. 384 passed; 0 failed; 0 ignored; 0 measured; 1096 filtered out`: the base count is 384. `just smoke` → exit 0, `Benchmarks passed: 62/62`, every Phase 8 scene's section `1/1`; no `S-` finding. Spend `total: 9.27M weighted units over 3 sessions`, of 100M | `target/kit-debug-pass/logs/step1-{check,recipes,smoke}.log` |
 
 ## Follow-ups
 
