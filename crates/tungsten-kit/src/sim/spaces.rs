@@ -665,6 +665,27 @@ fn shapes_now(world: &World) -> Shapes {
     (shaped, outdoors, floors)
 }
 
+/// `entity`'s handle as one word, its slot and its generation, so a space
+/// in a gone space's slot folds apart from it.
+fn handle_word(entity: Entity) -> u64 {
+    use std::hash::{Hash, Hasher};
+    /// The last eight bytes written: a handle's two words whole.
+    struct Words(u64);
+    impl Hasher for Words {
+        fn finish(&self) -> u64 {
+            self.0
+        }
+        fn write(&mut self, bytes: &[u8]) {
+            for &byte in bytes {
+                self.0 = (self.0 << 8) | u64::from(byte);
+            }
+        }
+    }
+    let mut words = Words(0);
+    entity.hash(&mut words);
+    words.finish()
+}
+
 /// A fold of the spaces' entities and shapes, and under a [`Floors`]
 /// table their floors, which a change moves.
 fn fingerprint(
@@ -676,9 +697,9 @@ fn fingerprint(
     let mut fold = |word: u64| {
         hash = (hash ^ word).wrapping_mul(0x0000_0100_0000_01b3);
     };
-    fold(outdoors.map_or(u64::MAX, |entity| u64::from(entity.id())));
+    fold(outdoors.map_or(u64::MAX, handle_word));
     for (entity, shape) in spaces {
-        fold(u64::from(entity.id()));
+        fold(handle_word(*entity));
         let (min, max) = shape.bounds();
         for value in [min.x, min.y, max.x, max.y] {
             fold(u64::from(value.to_bits()));

@@ -1067,7 +1067,6 @@ fn a_holder_whose_spaces_room_unloads_has_its_occupant_statuses_ended() {
 }
 
 #[test]
-#[ignore = "kit-debug-pass E8"]
 fn a_space_in_a_gone_spaces_slot_with_its_rect_is_indexed_at_once() {
     let (mut world, mut schedule) = rig();
     let shed = bare(&mut world, [0.0, 0.0, 64.0, 48.0], &[], 0.0);
