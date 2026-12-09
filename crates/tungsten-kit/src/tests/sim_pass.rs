@@ -1674,7 +1674,6 @@ fn a_tag_a_band_and_an_effect_both_grant_stays_while_either_grants_it() {
 }
 
 #[test]
-#[ignore = "kit-debug-pass D3"]
 fn a_derived_stats_band_flips_at_the_event_a_declared_line_takes_it_past_the_level() {
     let (mut world, mut schedule) = rig();
     // Pace carries a declared line reading the dynamic food; comfort is

@@ -542,27 +542,42 @@ fn run_event_into(
     }
     reconcile_statuses(world, entity, t);
     derive(world, entity, t);
+    // Only a declared line or a sim status's own can move a value after the
+    // outputs ran.
+    let places = world
+        .get_resource::<SimTable>()
+        .is_some_and(|table| table.lined)
+        || world
+            .get::<SimState>(entity)
+            .is_some_and(|state| !state.statuses.is_empty());
     let mut waits = false;
     let mut rounds = 0;
     loop {
-        let work = status_work(world, entity, t);
-        let flips = band_flips(world, entity);
-        if work.is_empty() && flips.is_empty() {
-            break;
+        loop {
+            let work = status_work(world, entity, t);
+            let flips = band_flips(world, entity);
+            if work.is_empty() && flips.is_empty() {
+                break;
+            }
+            if rounds == CHAIN {
+                waits = true;
+                break;
+            }
+            run_work(world, entity, &work);
+            run_flips(world, entity, t, &flips);
+            reconcile_statuses(world, entity, t);
+            derive(world, entity, t);
+            rounds += 1;
         }
-        if rounds == CHAIN {
-            waits = true;
-            break;
-        }
-        run_work(world, entity, &work);
-        run_flips(world, entity, t, &flips);
-        reconcile_statuses(world, entity, t);
+        refresh_statuses(world, entity, t);
+        place_declared(world, entity, t);
         derive(world, entity, t);
-        rounds += 1;
+        // A line placed last may take a derived value across a band: its
+        // flip runs in this event too, within the chain's rounds.
+        if waits || !places || band_flips(world, entity).is_empty() {
+            break;
+        }
     }
-    refresh_statuses(world, entity, t);
-    place_declared(world, entity, t);
-    derive(world, entity, t);
     let mut state = std::mem::take(world.get_mut::<SimState>(entity).unwrap());
     refresh_spans(world, entity, &mut state, t);
     if let Some(stats) = world.get_mut::<Stats>(entity) {
