@@ -1853,15 +1853,28 @@ fn sim_config(row: &str, set: &str) -> BenchConfig {
 /// skip's frame runs a whole world day.
 fn sim_guard(cfg: &BenchConfig, check: impl FnMut(&World, u32)) {
     use tungsten::kit::SmartObject;
-    use tungsten::kit::sim::Space;
+    use tungsten::kit::sim::{Blueprint, Space, Stockpile, Storyteller};
     let mut harness = harness(cfg);
     {
         let world = harness.world();
         let town = cfg.choice("mode") != "catchup";
         let expected = |name: &str| if town { knob(cfg, name) } else { 0 };
+        // `work`'s items are smart objects and its yards spaces.
+        let (sites, yards) = sim::work_sites(cfg);
         assert_eq!(sim::characters(world), expected("characters"), "characters");
-        assert_eq!(count::<SmartObject>(world), expected("objects"), "objects");
-        assert_eq!(count::<Space>(world), expected("spaces"), "spaces");
+        assert_eq!(
+            count::<SmartObject>(world),
+            expected("objects") + sites + 2 * yards,
+            "objects"
+        );
+        assert_eq!(count::<Space>(world), expected("spaces") + yards, "spaces");
+        assert_eq!(count::<Blueprint>(world), sites, "blueprints");
+        assert_eq!(count::<Stockpile>(world), yards, "stockpiles");
+        assert_eq!(
+            world.has_resource::<Storyteller>(),
+            sites > 0,
+            "the storyteller"
+        );
         assert_eq!(sim::rows(world), knob(cfg, "rows"), "rows");
         assert!(
             world.has_resource::<BenchCounters<SimCounts>>(),
@@ -1929,6 +1942,46 @@ fn guards_sim() {
 fn guards_sim_fast() {
     let cfg = sim_config("sim-fast", "mode=live,speed=3");
     sim_guard(&cfg, sim_live_check(&cfg));
+}
+
+/// `sim-work` at `min` (8.11): as `sim`, and over the window each job
+/// system's work: a stone a haul stored and one the hauling system cleared
+/// once moved out of its cell, a blueprint framed by construction, a
+/// fainted carrier's cargo laid by `hauling_lay` and a storyteller's check
+/// with its story counted.
+#[test]
+fn guards_sim_work() {
+    use tungsten::kit::Counters;
+    let cfg = sim_config("sim-work", "mode=work");
+    let mut live = sim_live_check(&cfg);
+    let mut sums = [0_u64; 4];
+    let mut first: Option<(u64, i64)> = None;
+    let mut last = (0, 0);
+    let stories = |world: &World| world.resource::<Counters>().get("bench_stories");
+    sim_guard(&cfg, |world, frame| {
+        live(world, frame);
+        let counts = &world.resource::<BenchCounters<SimCounts>>().counts;
+        for (sum, count) in
+            sums.iter_mut()
+                .zip([counts.stored, counts.cleared, counts.framed, counts.laid])
+        {
+            *sum += count;
+        }
+        let now = (sim::checks(world), stories(world));
+        first.get_or_insert(now);
+        last = now;
+    });
+    let [stored, cleared, framed, laid] = sums;
+    let (checks, told) = first.map_or((0, 0), |(checks, told)| (last.0 - checks, last.1 - told));
+    println!(
+        "sim-work at min: stored {stored}, cleared {cleared}, framed {framed}, laid {laid}, \
+         checks {checks}, stories {told} over the window"
+    );
+    assert!(stored > 0, "no stone stored");
+    assert!(cleared > 0, "no stone cleared");
+    assert!(framed > 0, "no blueprint framed");
+    assert!(laid > 0, "no cargo laid");
+    assert!(checks > 0 && told > 0, "no storyteller's check");
 }
 
 /// `sim-front` at `min`: the characters kept, and a rain period begun

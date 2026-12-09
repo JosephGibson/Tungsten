@@ -1039,6 +1039,13 @@
             "p50",
             "p95"
           ]
+        },
+        {
+          "metric": "system.ground_item_tick",
+          "stats": [
+            "p50",
+            "p95"
+          ]
         }
       ],
       "guards": [
@@ -1095,6 +1102,13 @@
           "stats": [
             "p99"
           ]
+        },
+        {
+          "metric": "system.residents_tick",
+          "stats": [
+            "p50",
+            "p95"
+          ]
         }
       ],
       "guards": [
@@ -1139,6 +1153,13 @@
         {
           "metric": "stage.update",
           "stats": [
+            "p95"
+          ]
+        },
+        {
+          "metric": "system.cutscene_move",
+          "stats": [
+            "p50",
             "p95"
           ]
         }
@@ -1307,6 +1328,13 @@
         },
         {
           "metric": "stage.update",
+          "stats": [
+            "p50",
+            "p95"
+          ]
+        },
+        {
+          "metric": "system.smart_objects",
           "stats": [
             "p50",
             "p95"
@@ -1660,6 +1688,13 @@
             "p50",
             "p95"
           ]
+        },
+        {
+          "metric": "system.ai_queue",
+          "stats": [
+            "p50",
+            "p95"
+          ]
         }
       ],
       "guards": [
@@ -1784,6 +1819,48 @@
           "stats": [
             "p95"
           ]
+        },
+        {
+          "metric": "system.effect_tick",
+          "stats": [
+            "p50",
+            "p95"
+          ]
+        },
+        {
+          "metric": "system.behave",
+          "stats": [
+            "p50",
+            "p95"
+          ]
+        },
+        {
+          "metric": "system.think",
+          "stats": [
+            "p50",
+            "p95"
+          ]
+        },
+        {
+          "metric": "system.stats_apply",
+          "stats": [
+            "p50",
+            "p95"
+          ]
+        },
+        {
+          "metric": "system.navigate",
+          "stats": [
+            "p50",
+            "p95"
+          ]
+        },
+        {
+          "metric": "system.space_membership",
+          "stats": [
+            "p50",
+            "p95"
+          ]
         }
       ],
       "guards": [
@@ -1835,6 +1912,48 @@
           "stats": [
             "p95"
           ]
+        },
+        {
+          "metric": "system.effect_tick",
+          "stats": [
+            "p50",
+            "p95"
+          ]
+        },
+        {
+          "metric": "system.behave",
+          "stats": [
+            "p50",
+            "p95"
+          ]
+        },
+        {
+          "metric": "system.think",
+          "stats": [
+            "p50",
+            "p95"
+          ]
+        },
+        {
+          "metric": "system.stats_apply",
+          "stats": [
+            "p50",
+            "p95"
+          ]
+        },
+        {
+          "metric": "system.navigate",
+          "stats": [
+            "p50",
+            "p95"
+          ]
+        },
+        {
+          "metric": "system.space_membership",
+          "stats": [
+            "p50",
+            "p95"
+          ]
         }
       ],
       "guards": [
@@ -1878,6 +1997,48 @@
           "stats": [
             "p95",
             "p99"
+          ]
+        },
+        {
+          "metric": "system.effect_tick",
+          "stats": [
+            "p50",
+            "p95"
+          ]
+        },
+        {
+          "metric": "system.behave",
+          "stats": [
+            "p50",
+            "p95"
+          ]
+        },
+        {
+          "metric": "system.think",
+          "stats": [
+            "p50",
+            "p95"
+          ]
+        },
+        {
+          "metric": "system.stats_apply",
+          "stats": [
+            "p50",
+            "p95"
+          ]
+        },
+        {
+          "metric": "system.navigate",
+          "stats": [
+            "p50",
+            "p95"
+          ]
+        },
+        {
+          "metric": "system.space_membership",
+          "stats": [
+            "p50",
+            "p95"
           ]
         }
       ],
@@ -2058,6 +2219,64 @@
         },
         {
           "counter": "bytes",
+          "kind": "counter_min",
+          "min": 1
+        }
+      ],
+      "known_drift": [],
+      "budgets": [],
+      "workload_version": 1
+    },
+    {
+      "name": "sim-work",
+      "package": "example-02-bench",
+      "folder": ".",
+      "launch": {
+        "bench": "sim",
+        "preset": "work"
+      },
+      "resolution": [
+        1920,
+        1080
+      ],
+      "warmup": 120,
+      "frames": 300,
+      "repeat": 5,
+      "gpu": false,
+      "owned": [
+        {
+          "metric": "system.hauling",
+          "stats": [
+            "p50",
+            "p95"
+          ]
+        },
+        {
+          "metric": "system.construction",
+          "stats": [
+            "p50",
+            "p95"
+          ]
+        },
+        {
+          "metric": "stage.update",
+          "stats": [
+            "p50",
+            "p95"
+          ]
+        }
+      ],
+      "guards": [
+        {
+          "counter": "characters",
+          "kind": "counter_const"
+        },
+        {
+          "counter": "rows",
+          "kind": "counter_const"
+        },
+        {
+          "counter": "near",
           "kind": "counter_min",
           "min": 1
         }

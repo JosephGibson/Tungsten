@@ -105,7 +105,7 @@ if run_case "all pass" 0; then
     "Square passed: 1/1" "Squads passed: 1/1" "Range passed: 1/1" "Cores passed: 1/1" "Herd passed: 1/1" "Market passed: 1/1" \
     "Colony passed: 1/1" "Town passed: 1/1" "Town iso passed: 1/1" "Sanctum passed: 1/1" "Barrow passed: 1/1" \
     "Crypt passed: 1/1" "House passed: 1/1" \
-    "Benchmarks passed: 62/62" \
+    "Benchmarks passed: 63/63" \
     "Frame cap passed: 1/1"; do
     expect_output "all pass" "$line"
   done
@@ -269,7 +269,7 @@ fi
 
 if run_case "frame cap ignored" nonzero STUB_UNCAPPED=1; then
   expect_output "frame cap ignored" "expected at least 900 ms"
-  expect_output "frame cap ignored" "Benchmarks passed: 62/62"
+  expect_output "frame cap ignored" "Benchmarks passed: 63/63"
   expect_output "frame cap ignored" "Frame cap passed: 0/1"
 fi
 
