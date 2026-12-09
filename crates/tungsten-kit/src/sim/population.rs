@@ -841,6 +841,7 @@ fn demote_member(world: &mut World, entity: Entity, key: &str, area: &str, now: 
     for serial in others {
         end_effect_serial_quietly(world, entity, serial);
     }
+    crate::ai::smart::end_work_with(world, entity);
     let (activity, until) = activity_of(world, entity, now.unwrap_or(0));
     let (home, schedule) = world
         .get::<Member>(entity)

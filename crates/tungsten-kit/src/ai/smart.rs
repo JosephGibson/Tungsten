@@ -1323,6 +1323,7 @@ impl Plugin for SmartObjectsPlugin {
             |object: SmartObject, _: &SpawnContext<'_>| (object,),
         );
         save::on_restore(world, RESTORE_HOOK, drop_every_place);
+        save::on_area_unload(world, RESTORE_HOOK, end_area_work);
         let mut runner = Runner::default();
         schedule.add(
             Phase::Intent.stage(),
@@ -1344,6 +1345,53 @@ fn drop_every_place(world: &mut World) {
     }
     end_every_using(world);
     end_every_work(world);
+}
+
+/// The unload hook: the work done on `area`'s saved entities, or by one of
+/// them or by a holder already gone, ends before the area's record is
+/// captured, since the runs that held it leave with the area (redo 8.9's
+/// second part, §2.6).
+fn end_area_work(world: &mut World, area: &str) {
+    let leaves = |entity: Entity| {
+        world
+            .get::<save::Saved>(entity)
+            .is_some_and(|saved| saved.area() == Some(area))
+    };
+    let leaving: Vec<WorkHeld> = world
+        .get_resource::<Works>()
+        .map(|works| {
+            works
+                .held
+                .iter()
+                .copied()
+                .filter(|work| {
+                    !world.is_alive(work.holder) || leaves(work.holder) || leaves(work.object)
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    for work in leaving {
+        end_work_held(world, work);
+    }
+}
+
+/// Ends the work `entity` does and the work done on it, as it is taken out
+/// of the World into a row: no line of a run outlives the run in a row.
+pub(crate) fn end_work_with(world: &mut World, entity: Entity) {
+    let held: Vec<WorkHeld> = world
+        .get_resource::<Works>()
+        .map(|works| {
+            works
+                .held
+                .iter()
+                .copied()
+                .filter(|work| work.holder == entity || work.object == entity)
+                .collect()
+        })
+        .unwrap_or_default();
+    for work in held {
+        end_work_held(world, work);
+    }
 }
 
 /// Ends, quietly, each status a use applied: an instance whose source is an

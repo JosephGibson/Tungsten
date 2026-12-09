@@ -488,7 +488,6 @@ fn a_skip_builds_a_finished_blueprint_and_its_builder_moves_on() {
 }
 
 #[test]
-#[ignore = "kit-debug-pass G2"]
 fn a_build_left_with_its_area_stands_on_the_return_until_a_builder_holds_a_place() {
     use tungsten_core::SaveId;
     use tungsten_core::assets::prefab::PrefabData;
