@@ -263,6 +263,16 @@ impl Aim {
         self.target_entity
     }
 
+    /// Its target with `from: target`, else `None`: what an `attack` step
+    /// reads to check it names the step's object (redo 8.14's second plan,
+    /// §2.6).
+    pub(crate) fn target(&self) -> Option<&Target> {
+        match &self.from {
+            AimFrom::Target(target) => Some(target),
+            _ => None,
+        }
+    }
+
     /// Its ray at its last step, for the debug drawing: its origin and its
     /// end, at its target's point or 32 world pixels along its direction.
     pub(crate) fn ray(&self) -> Option<(Vec2, Vec2)> {

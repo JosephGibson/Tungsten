@@ -1,0 +1,41 @@
+{
+  "tag": "caravan",
+  "components": {
+    "rigid_body": {
+      "kind": "kinematic",
+      "shape": {
+        "kind": "aabb",
+        "half_extents": [
+          10,
+          10
+        ]
+      }
+    },
+    "top_down_mover": {
+      "speed": 50
+    },
+    "tags": [
+      "team.player"
+    ],
+    "formation": {
+      "slots": [
+        [
+          40,
+          -40
+        ],
+        [
+          40,
+          40
+        ],
+        [
+          -40,
+          -40
+        ],
+        [
+          -40,
+          40
+        ]
+      ]
+    }
+  }
+}

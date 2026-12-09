@@ -1,0 +1,27 @@
+{
+  "tolerance": 0.25,
+  "inertia": 0.1,
+  "contributors": [
+    {
+      "path": {}
+    },
+    {
+      "separation": {
+        "radius": 8
+      }
+    },
+    {
+      "walls": {
+        "reach": 24
+      }
+    },
+    {
+      "queue": {
+        "gap": 8
+      }
+    },
+    {
+      "pass": {}
+    }
+  ]
+}

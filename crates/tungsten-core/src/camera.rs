@@ -15,15 +15,28 @@
 //!
 //! The default matrix keeps the pre-M10 y-down pixel space; the text
 //! pipeline is screen-space and ignores the camera.
+//!
+//! Under the isometric view ([`Orientation`], redo 8.12) rigs live in the
+//! view's space, as [`CameraState`] does. A follow's target point is
+//! [`Orientation::to_view`] of its `Transform` position, a velocity lead
+//! runs along the velocity's view vector, and an aim lead along its aim's,
+//! renormalised. A rig's fixed point, corner and rect, its bounds, a
+//! follow's offset and dead zone, and [`CameraController::cut_to`]'s centre
+//! are view coordinates: [`Orientation::view_rect`] builds a bound from a
+//! ground rect. A zone still holds whoever stands in it on the ground.
 
 use std::f32::consts::{FRAC_PI_2, TAU};
 
 use glam::camera::rh::proj::directx::orthographic;
 use glam::{Mat4, Vec2, Vec3};
+use serde::{Deserialize, Serialize};
 
-use crate::components::Transform;
+use crate::components::{
+    DrawHeight, ParallaxLayer, Transform, ViewFocus, Visibility, parallax_world_position,
+};
 use crate::debug_draw::DebugDraw;
 use crate::ecs::{Entity, With, World};
+use crate::floors::{Floor, Floors, floor_of};
 use crate::physics::Velocity;
 use crate::tween::Easing;
 
@@ -82,7 +95,8 @@ fn at_least_zero(value: f32, what: &str) {
     );
 }
 
-/// World-space camera clamp bounds.
+/// World-space camera clamp bounds: in the view's space under the isometric
+/// view, where [`Orientation::view_rect`] gives a ground rect's.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct CameraBounds {
     pub min: Vec2,
@@ -138,10 +152,13 @@ impl CameraBounds {
 /// What a follow rig's lead runs ahead along.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LeadFrom {
-    /// The target's `Velocity`, else its drawn point's change over the frame.
+    /// The target's `Velocity`, else its drawn point's change over the frame;
+    /// under the isometric view the velocity's view vector
+    /// ([`Orientation::to_view`]).
     Velocity,
     /// The direction the World's [`CameraAim`] gives for the target; without
-    /// one the lead stays at zero.
+    /// one the lead stays at zero. Under the isometric view the direction's
+    /// view vector, renormalised.
     Aim,
 }
 
@@ -222,8 +239,9 @@ impl RigLead {
     }
 }
 
-/// A rig that follows an entity's drawn point (its `Transform` position)
-/// once that point leaves the dead zone, at its smoothing.
+/// A rig that follows an entity's drawn point (its `Transform` position,
+/// [`Orientation::to_view`] of it under the isometric view) once that point
+/// leaves the dead zone, at its smoothing.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct FollowRig {
     /// The entity followed. `None` follows the rig's own entity, and on the
@@ -694,7 +712,7 @@ pub fn lower(world: &mut World, entity: Entity) -> bool {
 pub struct CameraAim(pub fn(&World, Entity) -> Option<Vec2>);
 
 /// What the camera's last update drew and judged, for an overlay or a
-/// probe.
+/// probe: in the view's space, as the rigs are.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct CameraFrame {
     /// The drawn view's top-left, without the shake, in world units.
@@ -749,7 +767,9 @@ struct Runtime {
     /// The winner's own view corner, unshaken and unblended, which a follow
     /// steps from.
     corner: Vec2,
-    /// The winner's lead, and its target's drawn point last frame.
+    /// The winner's lead, and its target's ground point last frame: its
+    /// change converts as the lead's goal does, so a change of orientation
+    /// between two frames moves no lead.
     lead: Vec2,
     last_point: Option<(Entity, Vec2)>,
     /// The last drawn view, unshaken.
@@ -826,7 +846,8 @@ impl CameraController {
 
     /// A cut the next update takes: any blend ends and the winner starts
     /// its view centred on `centre`, at its own height, as a run's start
-    /// puts its camera on the play space.
+    /// puts its camera on the play space. `centre` is a view point: under
+    /// the isometric view, [`Orientation::to_view`] of a ground point.
     ///
     /// # Panics
     ///
@@ -1011,6 +1032,9 @@ fn rig_view(
 /// A follow's corner this frame, stepped from where its view stood toward
 /// its target's anchor (its drawn point, offset and led) by `D-100`'s rate
 /// on each axis, and the dead zone it judged by; one with no target holds.
+/// Under the isometric view the drawn point is the position's view point;
+/// under a [`Floors`] table it is lifted by its target's floor (redo
+/// 8.13), so the camera rises with a body upstairs.
 fn follow_step(
     world: &World,
     runtime: &mut Runtime,
@@ -1020,13 +1044,22 @@ fn follow_step(
     dt: f32,
 ) -> (Vec2, Option<Vec2>) {
     let target = follow.target.or(own);
-    let Some((target, point)) =
+    let Some((target, position)) =
         target.and_then(|t| world.get::<Transform>(t).map(|at| (t, at.position)))
     else {
         runtime.last_point = None;
         return (runtime.corner, None);
     };
-    step_lead(world, runtime, follow.lead, target, point, dt);
+    let iso = Orientation::of(world).is_isometric();
+    let mut point = if iso {
+        Orientation::Isometric.to_view(position)
+    } else {
+        position
+    };
+    if let Some(floors) = world.get_resource::<Floors>() {
+        point.y -= floors.lift(floor_of(world, target));
+    }
+    step_lead(world, runtime, follow.lead, (target, position), iso, dt);
     let anchor = point + follow.offset;
     let led = anchor + runtime.lead;
     let zone = follow.dead_zone.clamp(Vec2::ZERO, size);
@@ -1037,17 +1070,20 @@ fn follow_step(
     );
     runtime.frame.anchor = Some(anchor);
     runtime.frame.lead = follow.lead.map(|_| led);
-    runtime.last_point = Some((target, point));
+    runtime.last_point = Some((target, position));
     (lerp_axes(runtime.corner, desired, rate), Some(zone))
 }
 
-/// Eases the winner's lead toward its goal; a pause holds it.
+/// Eases the winner's lead toward its goal; a pause holds it. `target` is
+/// the followed entity and its ground point; under the isometric view
+/// (`iso`) a `Velocity`, the point's change and an aim convert to the view
+/// as the drawn point does, an aim renormalised.
 fn step_lead(
     world: &World,
     runtime: &mut Runtime,
     lead: Option<RigLead>,
-    target: Entity,
-    point: Vec2,
+    (target, position): (Entity, Vec2),
+    iso: bool,
     dt: f32,
 ) {
     let Some(lead) = lead else {
@@ -1057,20 +1093,37 @@ fn step_lead(
     if dt <= 0.0 {
         return;
     }
+    const ISO: Orientation = Orientation::Isometric;
     let goal = match lead.from {
         LeadFrom::Velocity => world
             .get::<Velocity>(target)
-            .map(|velocity| velocity.0)
+            .map(|velocity| {
+                if iso {
+                    ISO.to_view(velocity.0)
+                } else {
+                    velocity.0
+                }
+            })
             .or_else(|| {
                 runtime
                     .last_point
                     .filter(|&(entity, _)| entity == target)
-                    .map(|(_, last)| (point - last) / dt)
+                    .map(|(_, last)| {
+                        let velocity = (position - last) / dt;
+                        if iso { ISO.to_view(velocity) } else { velocity }
+                    })
             })
             .map_or(Vec2::ZERO, |velocity| velocity * lead.time),
         LeadFrom::Aim => world
             .get_resource::<CameraAim>()
             .and_then(|aim| (aim.0)(world, target))
+            .map(|direction| {
+                if iso {
+                    ISO.to_view(direction).normalize_or_zero()
+                } else {
+                    direction
+                }
+            })
             .map_or(Vec2::ZERO, |direction| direction * lead.max),
     };
     let goal = if goal.is_finite() {
@@ -1201,32 +1254,75 @@ const THICKNESS: f32 = 1.0;
 
 /// Draws `frame`'s dead zone and its finite bounds as boxes and its anchor
 /// and led point as crosses into the World's `DebugDraw`, when it has one.
+///
+/// The shapes are in the view's space, while the debug drain draws each
+/// point of a command at its view point. So under the isometric view each
+/// box goes in as its four edges and each stroke as a line, between the
+/// ground points drawn at their ends ([`Orientation::to_ground`]): the
+/// drain lands them back on the view's rects and points.
 fn draw_frame(world: &mut World, frame: &CameraFrame) {
+    let iso = Orientation::of(world).is_isometric();
     let Some(draw) = world.get_resource_mut::<DebugDraw>() else {
         return;
     };
     if let Some(zone) = frame.dead_zone {
-        draw.draw_aabb(zone.min, zone.max, SHAPE_COLOR, THICKNESS);
+        frame_box(draw, iso, zone.min, zone.max, SHAPE_COLOR);
     }
     if let Some(bounds) = frame.bounds
         && bounds.min.is_finite()
         && bounds.max.is_finite()
     {
-        draw.draw_aabb(bounds.min, bounds.max, BOUNDS_COLOR, THICKNESS);
+        frame_box(draw, iso, bounds.min, bounds.max, BOUNDS_COLOR);
     }
     for at in [frame.anchor, frame.lead].into_iter().flatten() {
-        draw.draw_line(
+        frame_line(
+            draw,
+            iso,
             at - Vec2::new(CROSS, 0.0),
             at + Vec2::new(CROSS, 0.0),
-            SHAPE_COLOR,
-            THICKNESS,
         );
-        draw.draw_line(
+        frame_line(
+            draw,
+            iso,
             at - Vec2::new(0.0, CROSS),
             at + Vec2::new(0.0, CROSS),
+        );
+    }
+}
+
+/// One of [`draw_frame`]'s boxes, `min`..`max` in the view's space: an AABB,
+/// or under the isometric view (`iso`) its four edges, each a line between
+/// the ground points drawn at its corners.
+fn frame_box(draw: &mut DebugDraw, iso: bool, min: Vec2, max: Vec2, color: [f32; 4]) {
+    if !iso {
+        draw.draw_aabb(min, max, color, THICKNESS);
+        return;
+    }
+    let corners = [min, Vec2::new(max.x, min.y), max, Vec2::new(min.x, max.y)];
+    for (i, &corner) in corners.iter().enumerate() {
+        let next = corners[(i + 1) % corners.len()];
+        draw.draw_line(
+            Orientation::Isometric.to_ground(corner),
+            Orientation::Isometric.to_ground(next),
+            color,
+            THICKNESS,
+        );
+    }
+}
+
+/// One of [`draw_frame`]'s cross strokes, from `a` to `b` in the view's
+/// space; under the isometric view (`iso`) between the ground points drawn
+/// there.
+fn frame_line(draw: &mut DebugDraw, iso: bool, a: Vec2, b: Vec2) {
+    if iso {
+        draw.draw_line(
+            Orientation::Isometric.to_ground(a),
+            Orientation::Isometric.to_ground(b),
             SHAPE_COLOR,
             THICKNESS,
         );
+    } else {
+        draw.draw_line(a, b, SHAPE_COLOR, THICKNESS);
     }
 }
 
@@ -1325,6 +1421,170 @@ impl Default for CameraState {
     fn default() -> Self {
         Self::new()
     }
+}
+
+/// How the ground plane is drawn (redo 8.12, `D-333`): orthogonal, the
+/// default, or isometric 2:1, where a ground cell of side s draws as a
+/// 2s × s diamond.
+///
+/// A World resource, absent in an orthogonal game: [`Orientation::of`]
+/// reads it, and a room that gives an `orientation` sets it at its spawn.
+/// Positions, physics, navigation and saves stay on the flat ground plane;
+/// the default extracts convert each ground point with
+/// [`to_view`](Self::to_view), and the camera works in the view's space.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Orientation {
+    /// The ground drawn as it is: a view point is its ground point.
+    #[default]
+    Orthogonal,
+    /// The ground drawn 2:1: ground (x, y) at view (x − y, (x + y) / 2).
+    Isometric,
+}
+
+impl Orientation {
+    /// The World's orientation: its resource, orthogonal when absent.
+    #[must_use]
+    pub fn of(world: &World) -> Self {
+        world.get_resource::<Self>().copied().unwrap_or_default()
+    }
+
+    /// Whether it draws the ground isometric.
+    #[must_use]
+    pub fn is_isometric(self) -> bool {
+        self == Self::Isometric
+    }
+
+    /// The view point of ground point `ground`: (x − y, (x + y) / 2) under
+    /// the view, `ground` itself under orthogonal. It is linear about the
+    /// origin, so it maps directions too.
+    #[must_use]
+    pub fn to_view(self, ground: Vec2) -> Vec2 {
+        match self {
+            Self::Orthogonal => ground,
+            Self::Isometric => Vec2::new(ground.x - ground.y, ground.x.midpoint(ground.y)),
+        }
+    }
+
+    /// The ground point drawn at view point `view`, the inverse of
+    /// [`to_view`](Self::to_view): (x / 2 + y, y − x / 2) under the view,
+    /// `view` itself under orthogonal.
+    #[must_use]
+    pub fn to_ground(self, view: Vec2) -> Vec2 {
+        match self {
+            Self::Orthogonal => view,
+            Self::Isometric => Vec2::new(view.x * 0.5 + view.y, view.y - view.x * 0.5),
+        }
+    }
+
+    /// The view's AABB of the ground rect `min`..`max`: its four corners
+    /// through [`to_view`](Self::to_view), `(min, max)`.
+    #[must_use]
+    pub fn view_rect(self, min: Vec2, max: Vec2) -> (Vec2, Vec2) {
+        match self {
+            Self::Orthogonal => (min, max),
+            Self::Isometric => corners_aabb(min, max, |point| self.to_view(point)),
+        }
+    }
+
+    /// The ground's AABB of the view rect `min`..`max`: its four corners
+    /// through [`to_ground`](Self::to_ground), `(min, max)`. It holds every
+    /// ground point drawn in the rect, and more.
+    #[must_use]
+    pub fn ground_rect(self, min: Vec2, max: Vec2) -> (Vec2, Vec2) {
+        match self {
+            Self::Orthogonal => (min, max),
+            Self::Isometric => corners_aabb(min, max, |point| self.to_ground(point)),
+        }
+    }
+
+    /// The ground heading drawn at view angle `angle` (radians, y down, in
+    /// the view's space: the screen's for an unturned camera): the angle
+    /// of [`to_ground`](Self::to_ground) of that direction, so a screen
+    /// turn names a ground heading; `angle` itself under orthogonal.
+    #[must_use]
+    pub fn ground_angle(self, angle: f32) -> f32 {
+        match self {
+            Self::Orthogonal => angle,
+            Self::Isometric => {
+                let ground = self.to_ground(Vec2::from_angle(angle));
+                ground.y.atan2(ground.x)
+            }
+        }
+    }
+
+    /// The ground point drawn at `screen` (physical pixels from the
+    /// window's top-left): [`to_ground`](Self::to_ground) of the camera's
+    /// [`screen_to_world`](CameraState::screen_to_world).
+    #[must_use]
+    pub fn ground_at(self, camera: &CameraState, screen: Vec2) -> Vec2 {
+        self.to_ground(camera.screen_to_world(screen))
+    }
+
+    /// The screen point at which ground point `ground` draws, the inverse
+    /// of [`ground_at`](Self::ground_at).
+    #[must_use]
+    pub fn screen_at(self, camera: &CameraState, ground: Vec2) -> Vec2 {
+        camera.world_to_screen(self.to_view(ground))
+    }
+}
+
+/// The floor the view shows (redo 8.13, `D-321`): under a [`Floors`]
+/// table, the floor of the visible [`ViewFocus`] whose drawn point lies
+/// nearest `centre`, a view point, the lower entity ID at a tie, with that
+/// focus's ground point; `None` without a table or a visible focus. A focus
+/// draws where the sprite extract draws its entity: at its view point,
+/// shifted by a parallax layer as the camera shifts it, lifted by its
+/// [`DrawHeight`] and its floor's lift. The extracts hide the floors above
+/// it, and the kit's cursor points on it.
+#[must_use]
+pub fn view_floor(world: &World, centre: Vec2) -> Option<(i8, Vec2)> {
+    let floors = world.get_resource::<Floors>()?;
+    let orientation = Orientation::of(world);
+    let camera = (world.get_resource::<CameraState>()).map_or(Vec2::ZERO, |camera| camera.position);
+    let mut nearest: Option<(f32, u32, i8, Vec2)> = None;
+    for (entity, transform, _, visibility, parallax, height, floor) in world.query::<(
+        Entity,
+        &Transform,
+        &ViewFocus,
+        Option<&Visibility>,
+        Option<&ParallaxLayer>,
+        Option<&DrawHeight>,
+        Option<&Floor>,
+    )>() {
+        if visibility.is_some_and(|visibility| !visibility.visible) {
+            continue;
+        }
+        let floor = floor.map_or(0, |floor| floor.0);
+        let mut point = orientation.to_view(transform.position);
+        if let Some(layer) = parallax {
+            point = parallax_world_position(point, layer.scroll_factor, camera);
+        }
+        point.y -= height.map_or(0.0, |height| height.0) + floors.lift(floor);
+        let distance = point.distance_squared(centre);
+        let id = entity.id();
+        if nearest
+            .is_none_or(|(best, best_id, ..)| distance < best || (distance == best && id < best_id))
+        {
+            nearest = Some((distance, id, floor, transform.position));
+        }
+    }
+    nearest.map(|(_, _, floor, ground)| (floor, ground))
+}
+
+/// The AABB of rect `min`..`max`'s four corners through `map`.
+fn corners_aabb(min: Vec2, max: Vec2, map: impl Fn(Vec2) -> Vec2) -> (Vec2, Vec2) {
+    let corners = [
+        map(min),
+        map(Vec2::new(max.x, min.y)),
+        map(Vec2::new(min.x, max.y)),
+        map(max),
+    ];
+    let low = corners.iter().fold(Vec2::INFINITY, |low, &c| low.min(c));
+    let high = corners
+        .iter()
+        .fold(Vec2::NEG_INFINITY, |high, &c| high.max(c));
+    (low, high)
 }
 
 #[cfg(test)]

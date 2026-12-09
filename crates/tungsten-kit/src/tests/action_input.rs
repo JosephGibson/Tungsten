@@ -384,3 +384,100 @@ fn a_lock_entered_while_moving_and_holding_a_slot_stops_both() {
         "held, no new press"
     );
 }
+
+// The isometric view (redo 8.12): the axes are the screen's.
+
+/// Up the screen under the view: ground (−1, −1)/√2.
+const SCREEN_UP: Vec2 = Vec2::new(
+    -std::f32::consts::FRAC_1_SQRT_2,
+    -std::f32::consts::FRAC_1_SQRT_2,
+);
+
+#[test]
+fn isometric_move_up_walks_up_the_screen() {
+    let walked = |iso: bool, keys: &[KeyCode]| {
+        let mut world = World::new();
+        world.insert_resource(actions());
+        world.insert_resource(InputState::new());
+        world.insert_resource(Time::new());
+        if iso {
+            world.insert_resource(Orientation::Isometric);
+        }
+        let mut schedule = Schedule::new();
+        ActionInputPlugin.build(&mut schedule, &mut world);
+        TopDownMoverPlugin.build(&mut schedule, &mut world);
+        schedule.resolve().unwrap();
+        let hero = world.spawn_with((
+            full(),
+            Intent::default(),
+            TopDownMover::new(120.0),
+            Position::new(0.0, 0.0),
+        ));
+        for &key in keys {
+            world.resource_mut::<InputState>().key_down(key);
+        }
+        for _ in 0..30 {
+            step(&mut world, &mut schedule);
+        }
+        (
+            world.get::<Intent>(hero).unwrap().movement(),
+            world.get::<Position>(hero).unwrap().0,
+        )
+    };
+    // Up walks up the screen at full length, 60 px in half a second, drawn
+    // straight up.
+    let (movement, at) = walked(true, &[KeyCode::ArrowUp]);
+    assert!((movement - SCREEN_UP).length() < 1e-6, "{movement}");
+    assert!((at - SCREEN_UP * 60.0).length() < 0.01, "{at}");
+    let drawn = Orientation::Isometric.to_view(at);
+    assert!(drawn.x.abs() < 1e-3 && drawn.y < 0.0, "{drawn}");
+    // Right and down: the screen's south-east, still of length 1.
+    let (movement, _) = walked(true, &[KeyCode::ArrowRight, KeyCode::ArrowDown]);
+    let drawn = Orientation::Isometric.to_view(movement).normalize();
+    assert!((movement.length() - 1.0).abs() < 1e-5, "{movement}");
+    assert!(
+        (drawn - Vec2::new(1.0, 1.0).normalize()).length() < 1e-5,
+        "{drawn}"
+    );
+    // The plain view: up is the ground's −y, as before.
+    let (movement, at) = walked(false, &[KeyCode::ArrowUp]);
+    assert_eq!(movement, Vec2::NEG_Y);
+    assert!((at - Vec2::new(0.0, -60.0)).length() < 0.01, "{at}");
+}
+
+#[test]
+fn isometric_aim_up_aims_up_the_screen() {
+    let aimed = |iso: bool| {
+        let (mut world, mut schedule) = {
+            let mut world = World::new();
+            world.insert_resource(actions());
+            world.insert_resource(InputState::new());
+            world.insert_resource(Time::new());
+            let mut schedule = Schedule::new();
+            ActionInputPlugin.build(&mut schedule, &mut world);
+            crate::AimPlugin.build(&mut schedule, &mut world);
+            schedule.resolve().unwrap();
+            (world, schedule)
+        };
+        if iso {
+            world.insert_resource(Orientation::Isometric);
+        }
+        let hero = world.spawn_with((
+            full(),
+            Intent::default(),
+            crate::Aim::intent(),
+            Position::new(0.0, 0.0),
+        ));
+        world.resource_mut::<InputState>().key_down(KeyCode::KeyW);
+        step(&mut world, &mut schedule);
+        (
+            world.get::<Intent>(hero).unwrap().aim().unwrap(),
+            world.get::<crate::Aim>(hero).unwrap().direction().unwrap(),
+        )
+    };
+    let (intent, aim) = aimed(true);
+    assert!((intent - SCREEN_UP).length() < 1e-6, "{intent}");
+    assert!((aim - SCREEN_UP).length() < 1e-6, "the aim along it: {aim}");
+    // The plain view: the ground's −y, as before.
+    assert_eq!(aimed(false), (Vec2::NEG_Y, Vec2::NEG_Y));
+}

@@ -1,0 +1,35 @@
+{
+  "tag": "crowd_townsman",
+  "components": {
+    "rigid_body": {
+      "kind": "kinematic",
+      "shape": {
+        "kind": "aabb",
+        "half_extents": [
+          6,
+          6
+        ]
+      }
+    },
+    "tags": [
+      "villager"
+    ],
+    "top_down_mover": {
+      "speed": 60
+    },
+    "perception": {
+      "sight": {
+        "range": 160,
+        "cone": 120,
+        "see": {
+          "any": [
+            "villager"
+          ]
+        }
+      }
+    },
+    "tier": {
+      "near": "townsman_near"
+    }
+  }
+}

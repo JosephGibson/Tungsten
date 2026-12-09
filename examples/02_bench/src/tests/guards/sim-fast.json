@@ -1,0 +1,10 @@
+{
+  "allocated_bytes": 5682993,
+  "allocations": 19756,
+  "archetype_moves": 24,
+  "despawned": 0,
+  "events_sent": 33,
+  "max_sprite_batches": 2,
+  "max_sprite_instances": 48,
+  "spawned": 0
+}

@@ -1,0 +1,27 @@
+{
+  "trigger": {
+    "manual": {}
+  },
+  "tags": [
+    "skill.spell"
+  ],
+  "skill": {
+    "bases": {
+      "damage": {
+        "elemental.cold": [
+          10,
+          14
+        ]
+      },
+      "cooldown": 1
+    }
+  },
+  "payload": [
+    {
+      "spawn": {
+        "prefab": "nova",
+        "centred": true
+      }
+    }
+  ]
+}

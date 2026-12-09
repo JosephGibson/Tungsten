@@ -45,6 +45,7 @@ pub mod transition;
 pub mod tweens;
 pub mod ui_debug;
 mod user_dir;
+pub mod view_overlay;
 
 pub use app::{
     App, BootProgress, BootView, BootViewFn, ExitReason, Exiting, StartupTimings, WindowSize,
@@ -96,6 +97,7 @@ pub use tungsten_kit as kit;
 pub use tungsten_render as render;
 pub use tweens::tween_tick_system;
 pub use ui_debug::ui_debug_toggle_system;
+pub use view_overlay::ViewOverlay;
 
 #[cfg(all(test, feature = "kit"))]
 #[path = "tests/kit.rs"]
@@ -104,6 +106,19 @@ mod kit_tests;
 #[cfg(all(test, feature = "kit"))]
 #[path = "tests/kit_recipes/mod.rs"]
 mod kit_recipes;
+
+#[cfg(test)]
+#[path = "tests/aseprite.rs"]
+mod aseprite_tests;
+
+/// Core's Aseprite test writer (redo 8.3), once for the crate's tests.
+#[cfg(test)]
+#[path = "../../tungsten-core/src/tests/assets/aseprite_writer.rs"]
+mod aseprite_writer;
+
+#[cfg(test)]
+#[path = "tests/derive.rs"]
+mod derive_tests;
 
 #[cfg(test)]
 #[path = "tests/save_slots.rs"]

@@ -1,0 +1,628 @@
+use super::*;
+use crate::foundation::tags::{TagFilter, Tags, TagsPlugin};
+use crate::intent::action_input::Intent;
+use crate::overlap::interact::{InteractPlugin, Interactable};
+use crate::react::counters::Flags;
+use crate::sim::spaces::{Space, SpaceShape};
+use serde_json::json;
+use tungsten_core::{CommandBuffer, Stage, Time, Transform};
+
+const DT: f32 = 1.0 / 60.0;
+
+fn rig() -> (World, Schedule) {
+    let mut world = World::new();
+    world.insert_resource(Time::new());
+    world.insert_resource(CommandBuffer::new());
+    world.insert_resource(Flags::default());
+    let mut schedule = Schedule::new();
+    TagsPlugin::new()
+        .with_tags(["team.player", "advert.rest", "advert.sit"])
+        .build(&mut schedule, &mut world);
+    InteractPlugin.build(&mut schedule, &mut world);
+    SmartObjectsPlugin.build(&mut schedule, &mut world);
+    schedule.resolve().unwrap();
+    (world, schedule)
+}
+
+fn step(world: &mut World, schedule: &mut Schedule) {
+    world.resource_mut::<Time>().advance_frame(DT);
+    schedule.run_stage(Stage::FixedUpdate, world, |_, _| {});
+    let mut commands = world.remove_resource::<CommandBuffer>().unwrap();
+    world.flush_reusing(&mut commands);
+    world.insert_resource(commands);
+}
+
+fn at(x: f32, y: f32) -> Transform {
+    Transform::from_position(Vec2::new(x, y))
+}
+
+fn someone(world: &mut World) -> Entity {
+    world.spawn_with((at(0.0, 0.0),))
+}
+
+fn bench(world: &mut World, capacity: u16) -> Entity {
+    let advert = Advert::new("rest", "rest").with_capacity(capacity);
+    world.spawn_with((at(64.0, 0.0), SmartObject::new([advert])))
+}
+
+#[test]
+fn an_advert_takes_reservations_up_to_its_capacity() {
+    let (mut world, _) = rig();
+    let bench = bench(&mut world, 3);
+    let users: Vec<Entity> = (0..4).map(|_| someone(&mut world)).collect();
+    let places: Vec<Option<u16>> = users
+        .iter()
+        .map(|&user| reserve(&mut world, bench, "rest", user))
+        .collect();
+    assert_eq!(places, [Some(0), Some(1), Some(2), None]);
+    assert_eq!(reserved(&world, bench, "rest"), 3);
+    assert_eq!(reservation_of(&world, users[3]), None);
+    assert_eq!(
+        reserve(&mut world, bench, "nap", users[3]),
+        None,
+        "no such advert"
+    );
+    assert_eq!(reserved(&world, bench, "nap"), 0);
+    let held = reservation_of(&world, users[1]).unwrap();
+    assert_eq!(
+        (held.object(), held.advert(), held.place()),
+        (bench, "rest", 1)
+    );
+    assert_eq!(held.spot(), Vec2::new(64.0, 0.0), "one spot, shared");
+}
+
+#[test]
+fn a_release_frees_its_place_and_the_lowest_place_is_taken_next() {
+    let (mut world, _) = rig();
+    let bench = bench(&mut world, 3);
+    let users: Vec<Entity> = (0..4).map(|_| someone(&mut world)).collect();
+    for &user in &users[..3] {
+        reserve(&mut world, bench, "rest", user).unwrap();
+    }
+    assert!(release_place(&mut world, users[1]));
+    assert!(!release_place(&mut world, users[1]), "held none");
+    assert_eq!(reserved(&world, bench, "rest"), 2);
+    assert_eq!(reserve(&mut world, bench, "rest", users[3]), Some(1));
+    assert!(release_place(&mut world, users[0]));
+    assert_eq!(reserve(&mut world, bench, "rest", users[1]), Some(0));
+}
+
+#[test]
+fn a_holder_holds_one_reservation_at_a_time() {
+    let (mut world, _) = rig();
+    let first = bench(&mut world, 1);
+    let second = bench(&mut world, 1);
+    let tobin = someone(&mut world);
+    let mira = someone(&mut world);
+    assert_eq!(reserve(&mut world, first, "rest", tobin), Some(0));
+    assert_eq!(reserve(&mut world, second, "rest", tobin), Some(0));
+    assert_eq!(reserved(&world, first, "rest"), 0, "the old place released");
+    assert_eq!(reservation_of(&world, tobin).unwrap().object(), second);
+    assert_eq!(reserve(&mut world, first, "rest", mira), Some(0));
+    assert_eq!(world.resource::<Reservations>().len(), 2);
+    // Reserving its own advert again keeps it one place.
+    assert_eq!(reserve(&mut world, second, "rest", tobin), Some(0));
+    assert_eq!(world.resource::<Reservations>().len(), 2);
+}
+
+#[test]
+fn a_spot_list_gives_each_place_its_own_point() {
+    let (mut world, _) = rig();
+    let ring = Advert::new("warm", "warm").with_capacity(3).with_spots([
+        Vec2::new(-16.0, 0.0),
+        Vec2::new(16.0, 0.0),
+        Vec2::new(0.0, 16.0),
+    ]);
+    let pit = world.spawn_with((at(100.0, 50.0), SmartObject::new([ring])));
+    let spots: Vec<Vec2> = (0..3)
+        .map(|_| {
+            let user = someone(&mut world);
+            reserve(&mut world, pit, "warm", user).unwrap();
+            reservation_of(&world, user).unwrap().spot()
+        })
+        .collect();
+    assert_eq!(
+        spots,
+        [
+            Vec2::new(84.0, 50.0),
+            Vec2::new(116.0, 50.0),
+            Vec2::new(100.0, 66.0)
+        ]
+    );
+    let refused = serde_json::from_value::<Advert>(json!({
+        "id": "warm", "behaviour": "warm", "capacity": 3, "spot": [[0, 0], [1, 1]]
+    }));
+    assert!(
+        refused
+            .unwrap_err()
+            .to_string()
+            .contains("2 spots for 3 places")
+    );
+}
+
+#[test]
+fn a_despawned_holder_or_object_frees_its_place_the_next_step() {
+    let (mut world, mut schedule) = rig();
+    let first = bench(&mut world, 1);
+    let second = bench(&mut world, 1);
+    let tobin = someone(&mut world);
+    let mira = someone(&mut world);
+    reserve(&mut world, first, "rest", tobin).unwrap();
+    reserve(&mut world, second, "rest", mira).unwrap();
+    world.despawn(tobin);
+    world.despawn(second);
+    step(&mut world, &mut schedule);
+    assert!(world.resource::<Reservations>().is_empty());
+    assert_eq!(reserved(&world, first, "rest"), 0);
+    // Despawning, listed for the step's despawn: refused at once.
+    let ada = someone(&mut world);
+    world.insert(ada, Despawning);
+    assert_eq!(reserve(&mut world, first, "rest", ada), None);
+}
+
+#[test]
+fn a_dead_holder_frees_its_place() {
+    let (mut world, mut schedule) = rig();
+    let bench = bench(&mut world, 1);
+    let tobin = someone(&mut world);
+    world.insert(tobin, Health::new(10.0));
+    reserve(&mut world, bench, "rest", tobin).unwrap();
+    step(&mut world, &mut schedule);
+    assert_eq!(reserved(&world, bench, "rest"), 1, "alive: held");
+    let dead: Health = serde_json::from_value(json!({ "max": 10.0, "current": 0.0 })).unwrap();
+    world.insert(tobin, dead);
+    step(&mut world, &mut schedule);
+    assert_eq!(reserved(&world, bench, "rest"), 0);
+    assert_eq!(
+        reserve(&mut world, bench, "rest", tobin),
+        None,
+        "the dead hold none"
+    );
+}
+
+#[test]
+fn an_advert_whose_when_fails_drops_its_reservations() {
+    let (mut world, mut schedule) = rig();
+    let open = Advert::new("rest", "rest")
+        .with_capacity(2)
+        .with_when(Condition::flag("open").for_game());
+    let bench = world.spawn_with((at(0.0, 0.0), SmartObject::new([open])));
+    let (tobin, mira) = (someone(&mut world), someone(&mut world));
+    assert_eq!(reserve(&mut world, bench, "rest", tobin), None, "shut");
+    world.resource_mut::<Flags>().set("open", true);
+    reserve(&mut world, bench, "rest", tobin).unwrap();
+    reserve(&mut world, bench, "rest", mira).unwrap();
+    step(&mut world, &mut schedule);
+    assert_eq!(reserved(&world, bench, "rest"), 2);
+    world.resource_mut::<Flags>().set("open", false);
+    step(&mut world, &mut schedule);
+    assert_eq!(reserved(&world, bench, "rest"), 0);
+    // The user is the condition's other: a `who` by tags.
+    let players = Advert::new("sit", "sit")
+        .with_when(Condition::tags(TagFilter::new().all(["team.player"])).for_other());
+    let seat = world.spawn_with((at(0.0, 0.0), SmartObject::new([players])));
+    assert_eq!(reserve(&mut world, seat, "sit", tobin), None);
+    world.insert(tobin, Tags::new(["team.player"]));
+    assert_eq!(reserve(&mut world, seat, "sit", tobin), Some(0));
+}
+
+/// A player at `x` with an interactor pressing `interact` this step when
+/// `press`.
+fn player(world: &mut World, x: f32) -> Entity {
+    world.spawn_with((at(x, 0.0), Interactor::new(), Intent::default()))
+}
+
+fn press(world: &mut World, who: Entity) {
+    world
+        .get_mut::<Intent>(who)
+        .unwrap()
+        .set_slot("interact", true, true);
+}
+
+fn usable_bench(world: &mut World, x: f32, capacity: u16) -> Entity {
+    let advert = Advert::new("rest", "rest").with_capacity(capacity);
+    world.spawn_with((
+        at(x, 0.0),
+        Interactable::new("Sit"),
+        SmartObject::new([Advert::new("look", "look").with_capacity(1), advert]),
+    ))
+}
+
+#[test]
+fn a_players_use_holds_a_place_while_its_focus_stays() {
+    let (mut world, mut schedule) = rig();
+    let bench = usable_bench(&mut world, 40.0, 1);
+    let hero = player(&mut world, 0.0);
+    step(&mut world, &mut schedule);
+    assert_eq!(
+        world.resource::<Reservations>().len(),
+        0,
+        "no press, no place"
+    );
+    press(&mut world, hero);
+    step(&mut world, &mut schedule);
+    let held = reservation_of(&world, hero).unwrap();
+    assert_eq!(
+        (held.object(), held.advert()),
+        (bench, "look"),
+        "the first with room"
+    );
+    // Pressed again on the same object: still the one place.
+    press(&mut world, hero);
+    step(&mut world, &mut schedule);
+    assert_eq!(world.resource::<Reservations>().len(), 1);
+    // The focus stays while it stands in reach.
+    world
+        .get_mut::<Intent>(hero)
+        .unwrap()
+        .set_slot("interact", false, false);
+    step(&mut world, &mut schedule);
+    assert_eq!(reserved(&world, bench, "look"), 1);
+    // It walks off: the focus leaves, the place with it.
+    world.insert(hero, at(-400.0, 0.0));
+    step(&mut world, &mut schedule);
+    assert_eq!(reservation_of(&world, hero), None);
+}
+
+#[test]
+fn a_players_use_of_a_full_advert_is_not_refused() {
+    let (mut world, mut schedule) = rig();
+    let bench = usable_bench(&mut world, 40.0, 1);
+    let (tobin, mira) = (someone(&mut world), someone(&mut world));
+    reserve(&mut world, bench, "look", tobin).unwrap();
+    reserve(&mut world, bench, "rest", mira).unwrap();
+    let hero = player(&mut world, 0.0);
+    step(&mut world, &mut schedule);
+    press(&mut world, hero);
+    step(&mut world, &mut schedule);
+    let sent: Vec<Interacted> = world
+        .resource::<EventQueue<Interacted>>()
+        .iter_current()
+        .copied()
+        .collect();
+    assert_eq!(sent.len(), 1, "the use happens");
+    assert_eq!((sent[0].interactable, sent[0].interactor), (bench, hero));
+    assert_eq!(reservation_of(&world, hero), None, "unreserved");
+    assert_eq!(world.resource::<Reservations>().len(), 2);
+}
+
+#[test]
+fn a_space_advert_is_anchored_at_its_shape_centre() {
+    let (mut world, _) = rig();
+    let tavern = world.spawn_with((
+        Space::new(SpaceShape::Rect([100.0, 40.0, 60.0, 20.0])),
+        SmartObject::new([Advert::new("drink", "drink").with_spot(Vec2::new(0.0, 4.0))]),
+    ));
+    let tobin = someone(&mut world);
+    assert_eq!(reserve(&mut world, tavern, "drink", tobin), Some(0));
+    assert_eq!(
+        reservation_of(&world, tobin).unwrap().spot(),
+        Vec2::new(130.0, 54.0)
+    );
+    // No centre and no shape: no anchor, no advert.
+    let nowhere = world.spawn_with((SmartObject::new([Advert::new("drink", "drink")]),));
+    assert_eq!(reserve(&mut world, nowhere, "drink", tobin), None);
+    assert_eq!(reservation_of(&world, tobin).unwrap().object(), tavern);
+}
+
+#[test]
+fn the_load_refuses_a_bad_advert() {
+    let refuse = |data: serde_json::Value, says: &str| {
+        let error = serde_json::from_value::<SmartObject>(data.clone())
+            .expect_err(&data.to_string())
+            .to_string();
+        assert!(error.contains(says), "{data}: {error}");
+    };
+    let advert = |extra: serde_json::Value| {
+        let mut base = json!({ "id": "rest", "behaviour": "rest" });
+        base.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        json!({ "adverts": [base] })
+    };
+    refuse(json!({ "adverts": [] }), "0 adverts");
+    refuse(advert(json!({ "capacity": 0 })), "capacity: 0");
+    refuse(advert(json!({ "capacity": 65 })), "capacity: 65");
+    refuse(advert(json!({ "hours": -1 })), "hours: -1");
+    refuse(
+        advert(json!({ "satisfies": { "food": 1.5 } })),
+        "`food` by 1.5",
+    );
+    refuse(advert(json!({ "behaviour": "" })), "behaviour");
+    refuse(advert(json!({ "spot": [] })), "0 spots");
+    refuse(advert(json!({ "seats": 2 })), "unknown field");
+    let twice = json!({ "adverts": [
+        { "id": "rest", "behaviour": "rest" },
+        { "id": "rest", "behaviour": "nap" },
+    ] });
+    refuse(twice, "`rest` twice");
+    let fine: SmartObject = serde_json::from_value(advert(json!({
+        "tags": ["advert.rest"], "satisfies": { "rest": 0.8 }, "capacity": 2, "hours": 1.5,
+        "spot": [[0, 8], [16, 8]]
+    })))
+    .unwrap();
+    let advert = &fine.adverts()[0];
+    assert_eq!(advert.capacity(), 2);
+    assert_eq!(advert.spot(1), Vec2::new(16.0, 8.0));
+    // The load checks the tags against the declared ones.
+    let (world, _) = rig();
+    let undeclared: SmartObject = serde_json::from_value(json!({
+        "adverts": [{ "id": "rest", "behaviour": "rest", "tags": ["advert.nap"] }]
+    }))
+    .unwrap();
+    let missing = check_object(&undeclared, &world).unwrap_err();
+    assert_eq!(
+        (missing.field.as_str(), missing.id.as_str()),
+        ("adverts[0].tags", "advert.nap")
+    );
+    assert!(check_object(&fine, &world).is_ok());
+}
+
+#[test]
+fn smart_objects_idle_without_holders() {
+    let (mut world, mut schedule) = rig();
+    // No object, no place: the uses of a plain interactable reserve nothing.
+    world.spawn_with((at(40.0, 0.0), Interactable::new("Talk")));
+    let hero = player(&mut world, 0.0);
+    step(&mut world, &mut schedule);
+    press(&mut world, hero);
+    step(&mut world, &mut schedule);
+    assert!(world.resource::<Reservations>().is_empty());
+    // An object spawned later reads no use made before it.
+    let bench = usable_bench(&mut world, 40.0, 1);
+    world.insert(hero, at(400.0, 0.0));
+    step(&mut world, &mut schedule);
+    assert_eq!(reserved(&world, bench, "look"), 0);
+}
+
+#[test]
+fn a_restore_drops_every_place() {
+    use tungsten_core::save::{self, capture_world, restore_world};
+
+    #[derive(Debug, Clone, Copy)]
+    struct Marker;
+
+    let (mut world, mut schedule) = rig();
+    let bench = bench(&mut world, 2);
+    save::name(&mut world, bench, None, "bench").unwrap();
+    let tobin = someone(&mut world);
+    save::name(&mut world, tobin, None, "tobin").unwrap();
+    reserve(&mut world, bench, "rest", tobin).unwrap();
+    let saved = capture_world(&world).unwrap();
+    restore_world(&mut world, &saved, &(Marker,)).unwrap();
+    assert!(world.resource::<Reservations>().is_empty());
+    step(&mut world, &mut schedule);
+    assert!(world.resource::<Reservations>().is_empty());
+}
+
+#[test]
+fn using_and_stock_load_and_refuse() {
+    use crate::damage::effects::EffectsPlugin;
+    let refuse = |data: serde_json::Value, says: &str| {
+        let error = serde_json::from_value::<SmartObject>(data.clone())
+            .expect_err(&data.to_string())
+            .to_string();
+        assert!(error.contains(says), "{data}: {error}");
+    };
+    let advert = |extra: serde_json::Value| {
+        let mut base = json!({ "id": "eat", "behaviour": "eat" });
+        base.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        json!({ "adverts": [base] })
+    };
+    refuse(
+        advert(json!({ "using": "eating" })),
+        "using: a status held while used lasts the advert's hours",
+    );
+    refuse(
+        advert(json!({ "stock": { "stat": "Meals" } })),
+        "`Meals` is not a stat name",
+    );
+    refuse(
+        advert(json!({ "stock": { "stat": "meals", "per": 0 } })),
+        "per: must be finite and > 0",
+    );
+    refuse(
+        advert(json!({ "stock": { "stat": "meals", "from": "larder" } })),
+        "unknown field",
+    );
+    let fine: SmartObject = serde_json::from_value(advert(json!({
+        "hours": 0.5, "using": "eating", "stock": { "stat": "meals" }
+    })))
+    .unwrap();
+    let eat = &fine.adverts()[0];
+    assert_eq!(eat.using().and_then(DataRef::id), Some("eating"));
+    assert_eq!(
+        eat.stock().map(|stock| (stock.stat(), stock.per())),
+        Some(("meals", 1.0))
+    );
+    let written = serde_json::to_value(&fine).unwrap();
+    assert_eq!(written["adverts"][0]["using"], json!("eating"));
+    assert_eq!(
+        written["adverts"][0]["stock"],
+        json!({ "stat": "meals", "per": 1.0 })
+    );
+    let plain = serde_json::to_value(SmartObject::new([Advert::new("sit", "sit")])).unwrap();
+    assert!(
+        plain["adverts"][0].get("using").is_none() && plain["adverts"][0].get("stock").is_none()
+    );
+    // The load checks the status against the effects entries.
+    let (mut world, mut schedule) = rig();
+    EffectsPlugin.build(&mut schedule, &mut world);
+    schedule.resolve().unwrap();
+    let missing = check_object(&fine, &world).unwrap_err();
+    assert_eq!(
+        (missing.field.as_str(), missing.id.as_str()),
+        ("adverts[0].using", "eating")
+    );
+    let eating: Effect = serde_json::from_value(json!({})).unwrap();
+    world
+        .resource_mut::<DataRegistry>()
+        .insert("eating", eating);
+    assert!(check_object(&fine, &world).is_ok());
+}
+
+#[test]
+fn an_empty_stock_is_unavailable() {
+    use crate::ai::mind::tests::{declare, holder, insert_mind, mind, object, rig, step};
+    use crate::ai::mind::{Mind, MindEntry, Scorer, candidates, objects_in_order};
+    use tungsten_core::physics::Position;
+    let (mut world, mut schedule) = rig();
+    declare(&mut world, json!({ "meals": { "min": 0, "max": 10 } }));
+    let eat = || Advert::new("eat", "loiter").with_stock(Stock::new("meals", 1.0));
+    let larder = |world: &mut World, x: f32, meals: Option<f32>| {
+        let larder = object(world, Vec2::new(x, 0.0), vec![eat()]);
+        if let Some(meals) = meals {
+            world.insert(larder, Stats::new().with("meals", meals));
+        }
+        larder
+    };
+    // Half a meal less one is under the floor; the last meal is not.
+    let bare = larder(&mut world, 10.0, Some(0.5));
+    let last = larder(&mut world, 20.0, Some(1.0));
+    let full = larder(&mut world, 30.0, Some(4.0));
+    let unstocked = larder(&mut world, 40.0, None);
+    assert_eq!(
+        [bare, last, full, unstocked].map(|larder| advert_stocked(&world, larder, 0)),
+        [false, true, true, false]
+    );
+    // Unbounded below, a stock's floor is 0.
+    let pantry = object(
+        &mut world,
+        Vec2::new(50.0, 0.0),
+        vec![Advert::new("eat", "loiter").with_stock(Stock::new("loaves", 2.0))],
+    );
+    world.insert(pantry, Stats::new().with("loaves", 1.5));
+    assert!(!advert_stocked(&world, pantry, 0));
+    world.insert(pantry, Stats::new().with("loaves", 2.0));
+    assert!(advert_stocked(&world, pantry, 0));
+    // The empty larder is no candidate, or a disqualified one when listed.
+    let tobin = world.spawn_with((Position(Vec2::ZERO),));
+    let near: MindEntry = serde_json::from_value(json!({
+        "considerations": [{ "input": "distance", "curve": "falloff" }]
+    }))
+    .unwrap();
+    let listing: MindEntry = serde_json::from_value(json!({ "considerations": [
+        { "input": "available" },
+        { "input": "distance", "curve": "falloff" }
+    ] }))
+    .unwrap();
+    let mut objects = Vec::new();
+    objects_in_order(&world, &mut objects);
+    let list = |rule: &MindEntry| {
+        let mind = Mind::new("x");
+        let mut out = Vec::new();
+        let scorer = Scorer::new(&world, tobin, &mind, rule, Vec2::ZERO).unwrap();
+        candidates(&scorer, &objects, None, &[], &mut out);
+        out.iter()
+            .map(|candidate| {
+                (
+                    candidate.choice.object,
+                    candidate.free,
+                    candidate.score > 0.0,
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        list(&near),
+        [(last, true, true), (full, true, true), (pantry, true, true)]
+    );
+    assert_eq!(list(&listing)[0], (bare, false, false));
+    // A mind passes the empty larder for the last meal.
+    insert_mind(
+        &mut world,
+        "near",
+        json!({ "considerations": [{ "input": "distance", "curve": "falloff" }] }),
+    );
+    let ida = holder(&mut world, Vec2::ZERO, "near");
+    step(&mut world, &mut schedule);
+    assert_eq!(mind(&world, ida).object(), Some(last));
+}
+
+#[test]
+fn a_restore_ends_every_using_status() {
+    use crate::damage::effects::{EffectRequest, EffectsPlugin};
+    use crate::foundation::stats::StatsPlugin;
+    use crate::sim::{SimPlugin, SimState};
+    use tungsten_core::save::{self, capture_world, restore_world};
+
+    #[derive(Debug, Clone, Copy)]
+    struct Marker;
+
+    let mut world = World::new();
+    world.insert_resource(Time::new());
+    world.insert_resource(CommandBuffer::new());
+    world.insert_resource(Flags::default());
+    let mut schedule = Schedule::new();
+    TagsPlugin::new().build(&mut schedule, &mut world);
+    StatsPlugin::new().build(&mut schedule, &mut world);
+    EffectsPlugin.build(&mut schedule, &mut world);
+    InteractPlugin.build(&mut schedule, &mut world);
+    SmartObjectsPlugin.build(&mut schedule, &mut world);
+    SimPlugin::new().build(&mut schedule, &mut world);
+    schedule.resolve().unwrap();
+    // A sim status, a plain one, and one no advert names.
+    for (id, effect) in [
+        ("eating", json!({ "intensity": { "max": 1, "rate": 0 } })),
+        ("dining", json!({})),
+        ("blessed", json!({})),
+    ] {
+        let effect: Effect = serde_json::from_value(effect).unwrap();
+        world.resource_mut::<DataRegistry>().insert(id, effect);
+    }
+    let advert = |id: &str, using: &str| {
+        Advert::new(id, id)
+            .with_hours(1.0)
+            .with_using(DataRef::by_id(using))
+    };
+    let table = world.spawn_with((
+        at(10.0, 0.0),
+        SmartObject::new([advert("eat", "eating"), advert("dine", "dining")]),
+    ));
+    save::name(&mut world, table, None, "table").unwrap();
+    let tobin = world.spawn_with((at(0.0, 0.0), Stats::new(), SimState::new()));
+    save::name(&mut world, tobin, None, "tobin").unwrap();
+    step(&mut world, &mut schedule);
+    for index in 0..2 {
+        assert!(
+            begin_use(&mut world, tobin, table, index)
+                .unwrap()
+                .is_some()
+        );
+    }
+    EffectRequest::new(tobin, DataRef::by_id("blessed")).apply(&mut world);
+    // The same status applied another way is no use's.
+    let ida = world.spawn_with((at(0.0, 40.0), Stats::new()));
+    save::name(&mut world, ida, None, "ida").unwrap();
+    EffectRequest::new(ida, DataRef::by_id("dining")).apply(&mut world);
+    step(&mut world, &mut schedule);
+    let held_by = |world: &World, holder: Entity| {
+        let mut ids: Vec<String> = world
+            .get::<Effects>(holder)
+            .unwrap()
+            .instances()
+            .filter_map(|instance| instance.effect().id().map(str::to_owned))
+            .collect();
+        ids.sort();
+        ids
+    };
+    let held = |world: &World| {
+        [
+            held_by(world, tobin).join(" "),
+            held_by(world, ida).join(" "),
+        ]
+    };
+    assert_eq!(held(&world), ["blessed dining eating", "dining"]);
+    let saved = capture_world(&world).unwrap();
+    restore_world(&mut world, &saved, &(Marker,)).unwrap();
+    assert_eq!(
+        held(&world),
+        ["blessed", "dining"],
+        "no run left to end the uses'"
+    );
+    assert!(world.get::<SimState>(tobin).unwrap().statuses.is_empty());
+    step(&mut world, &mut schedule);
+    assert_eq!(held(&world), ["blessed", "dining"]);
+}

@@ -1,0 +1,36 @@
+{
+  "tag": "sentry_post",
+  "components": {
+    "rigid_body": {
+      "kind": "static",
+      "shape": {
+        "kind": "aabb",
+        "half_extents": [
+          8,
+          8
+        ]
+      }
+    },
+    "perception": {
+      "sight": {
+        "range": 400,
+        "see": {
+          "any": [
+            "team.player"
+          ]
+        }
+      }
+    },
+    "cues": {
+      "spotted": [
+        {
+          "flag": {
+            "name": "alarm",
+            "set": true,
+            "target": "game"
+          }
+        }
+      ]
+    }
+  }
+}

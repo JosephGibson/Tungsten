@@ -1,0 +1,70 @@
+{
+  "tag": "gunner",
+  "components": {
+    "rigid_body": {
+      "kind": "kinematic",
+      "shape": {
+        "kind": "aabb",
+        "half_extents": [
+          10,
+          10
+        ]
+      }
+    },
+    "top_down_mover": {
+      "speed": 140
+    },
+    "tags": [
+      "team.enemy"
+    ],
+    "navigator": {
+      "goals": [
+        {
+          "remembered": {
+            "within": 6,
+            "sense": "seen"
+          }
+        },
+        {
+          "remembered": {
+            "within": 6,
+            "sense": "told"
+          }
+        },
+        {
+          "remembered": {
+            "within": 6,
+            "sense": "heard"
+          }
+        }
+      ],
+      "arrive": 12
+    },
+    "perception": {
+      "sight": {
+        "range": 240,
+        "see": {
+          "any": [
+            "team.player"
+          ]
+        }
+      },
+      "hearing": {
+        "hear": {
+          "any": [
+            "team.player",
+            "team.enemy"
+          ]
+        }
+      },
+      "share": {
+        "radius": 320,
+        "with": {
+          "any": [
+            "team.enemy"
+          ]
+        }
+      }
+    }
+  }
+}

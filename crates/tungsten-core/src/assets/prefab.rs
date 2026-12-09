@@ -60,14 +60,14 @@ use serde_json::{Map, Value};
 use thiserror::Error;
 
 use crate::assets::data;
-use crate::assets::registry::{AssetRegistry, SpriteAssetId};
+use crate::assets::registry::{AssetRegistry, BoxShape, SpriteAssetId};
 use crate::assets::scene::{
     MAX_POSITION, SceneSprite, SceneTween, default_visible, strict_components,
     within_position_bound,
 };
 use crate::assets::tilemap::{MapObject, TilemapData, TilemapRegistry};
 use crate::component_registry::{
-    ComponentError, ComponentRegistry, PreparedComponent, SpawnContext,
+    CheckContext, ComponentError, ComponentRegistry, PreparedComponent, SpawnContext,
 };
 use crate::components::{Sprite, SpriteVariants, Tag, Transform, Visibility};
 use crate::ecs::{Bundle, CommandBuffer, Entity, PendingEntity, World};
@@ -133,8 +133,10 @@ impl PrefabData {
     /// checks, an unknown component, a value that does not deserialize and
     /// an asset ID that `world` lacks are [`PrefabError::Validation`], whose
     /// message names `tweens`, `tweens[0]` or the [`ComponentError`]; a
-    /// missing prefab or data entry's ID ends with the nearest one, as
-    /// "; did you mean `<id>`?", when one is near.
+    /// missing prefab, data entry or animation's ID ends with the nearest
+    /// one, as "; did you mean `<id>`?", when one is near. A component
+    /// checks with the prefab's sprite, so a `box` it names is one of that
+    /// sprite's, a missing one named with the sprite and the nearest box.
     ///
     /// A prefab that names other prefabs or data entries loads with them in
     /// one [`StagedLoad`](crate::assets::data::StagedLoad), which checks
@@ -174,8 +176,8 @@ impl PrefabData {
     /// Phase two of a load: the fields' checks, the sprite's `asset_id` and
     /// then each variant against the names the World's `AssetRegistry` holds
     /// (as a load-time sprite check reads one, an ability's `icon`), then
-    /// each component's `check_in` against `world`, a missing prefab, data
-    /// or sprite ID with the nearest one appended.
+    /// each component's check against `world` and the sprite, a missing
+    /// prefab, data, animation or sprite ID with the nearest one appended.
     pub(crate) fn validate(&self, world: &World) -> Result<(), String> {
         self.validate_fields()?;
         if let Some(sprite) = &self.sprite {
@@ -207,10 +209,17 @@ impl PrefabData {
         }
         let empty = ComponentRegistry::new();
         let registry = world.get_resource::<ComponentRegistry>().unwrap_or(&empty);
+        // A component may name one of the sprite's boxes: the base's, which
+        // its variants are drawn on.
+        let mut at = CheckContext::new(world);
+        if let Some(sprite) = &self.sprite {
+            at = at.with_sprite(&sprite.asset_id);
+        }
         for (name, value) in &self.components {
-            registry.check_in(name, value, world).map_err(|err| {
+            registry.check_in_context(name, value, &at).map_err(|err| {
+                // A note carries its own nearest name.
                 let hint = match &err {
-                    ComponentError::MissingAsset { kind, id, .. } => {
+                    ComponentError::MissingAsset { kind, id, note, .. } if note.is_empty() => {
                         data::suggestion(world, kind, id)
                     }
                     _ => None,
@@ -219,6 +228,19 @@ impl PrefabData {
             })?;
         }
         Ok(())
+    }
+
+    /// Box `name` of the prefab's sprite at the prefab's scale, as its spawn
+    /// sizes a `box` (redo 8.3): read from `world`'s [`AssetRegistry`];
+    /// `None` without a sprite, its shape or the box. What reads a prefab's
+    /// body or hit shapes from its data reads a `box` through it.
+    #[must_use]
+    pub fn sprite_box(&self, world: &World, name: &str) -> Option<BoxShape> {
+        let sprite = self.sprite.as_ref()?;
+        world
+            .get_resource::<AssetRegistry>()?
+            .sprite_shape(&sprite.asset_id)?
+            .box_shape(name, Vec2::from(self.scale))
     }
 
     /// The checks of the prefab's own fields: a scale finite and above 0, a
@@ -724,7 +746,12 @@ impl Built {
         let registry = world.get_resource::<ComponentRegistry>().unwrap_or(&empty);
         let mut transform = Transform::from_position(position);
         transform.scale = Vec2::from(data.scale);
-        let at = SpawnContext::new(world, transform);
+        // The base sprite, borrowed: its variants are picked after, on the
+        // same body.
+        let mut at = SpawnContext::new(world, transform);
+        if let Some(sprite) = &data.sprite {
+            at = at.with_sprite(&sprite.asset_id);
+        }
         let components = components
             .iter()
             .map(|(name, value)| registry.prepare(name, value, &at))
@@ -851,7 +878,7 @@ impl World {
             Built::new(self, id, data, &data.components, position).map_err(|source| {
                 PrefabError::Component {
                     id: id.to_owned(),
-                    source,
+                    source: Box::new(source),
                 }
             })?
         };
@@ -923,9 +950,14 @@ impl World {
             prefab
                 .validate_fields()
                 .map_err(|message| format!("prefab `{}`: {message}", object.class))?;
+            // Against the prefab's sprite, as its spawn checks (redo 8.3).
+            let mut at = CheckContext::new(self);
+            if let Some(sprite) = &prefab.sprite {
+                at = at.with_sprite(&sprite.asset_id);
+            }
             for (name, value) in components {
                 registry
-                    .check_in(name, value, self)
+                    .check_in_context(name, value, &at)
                     .map_err(|err| format!("prefab `{}`: {err}", object.class))?;
             }
             Ok(())
@@ -1419,8 +1451,8 @@ pub enum PrefabError {
     Component {
         /// The prefab's ID.
         id: String,
-        /// The component's error.
-        source: ComponentError,
+        /// The component's error, boxed so the error stays small.
+        source: Box<ComponentError>,
     },
     /// The prefab's own fields fail the checks a load runs: more than one
     /// tween, or a tween that fails its own; data deserialized in code and

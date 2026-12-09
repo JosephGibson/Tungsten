@@ -1,0 +1,24 @@
+{
+  "tag": "pacer",
+  "components": {
+    "rigid_body": {
+      "kind": "kinematic",
+      "shape": {
+        "kind": "aabb",
+        "half_extents": [
+          8,
+          12
+        ]
+      }
+    },
+    "platformer_controller": {
+      "run_speed": 120,
+      "jump_speed": 300,
+      "gravity": 1500
+    },
+    "walker": {
+      "heading": "left",
+      "drop": 64
+    }
+  }
+}

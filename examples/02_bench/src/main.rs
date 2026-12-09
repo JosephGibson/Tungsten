@@ -16,26 +16,40 @@
 mod areas;
 mod blast;
 mod boot;
+mod bullets;
 mod churn;
 mod counters;
+mod crowd;
 mod cutscene;
 mod ecs;
+mod encounters;
+mod floors;
 mod r#gen;
 mod generate;
 mod gpu;
+mod horde;
+mod iso;
 mod items;
 mod knobs;
+mod loot;
+mod minds;
+mod navigation;
 mod particles;
+mod perception;
 mod physics;
 mod piles;
 mod rooms;
 mod saves;
+mod sim;
 mod spread;
+mod squads;
 mod story;
+mod surround;
 mod terrain;
 #[cfg(test)]
 mod tests;
 mod view;
+mod volleys;
 
 use tungsten::core::{Config, InputState, KeyCode, PluginSet, Resolution, World};
 use tungsten::{
@@ -64,6 +78,20 @@ const BENCHES: &[&Bench] = &[
     &items::BENCH,
     &areas::BENCH,
     &cutscene::BENCH,
+    &navigation::BENCH,
+    &perception::BENCH,
+    &minds::BENCH,
+    &squads::BENCH,
+    &bullets::BENCH,
+    &volleys::BENCH,
+    &surround::BENCH,
+    &crowd::BENCH,
+    &encounters::BENCH,
+    &sim::BENCH,
+    &horde::BENCH,
+    &loot::BENCH,
+    &iso::BENCH,
+    &floors::BENCH,
 ];
 
 fn main() -> anyhow::Result<()> {

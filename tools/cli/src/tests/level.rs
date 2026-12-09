@@ -920,12 +920,12 @@ fn a_write_that_fails_puts_back_the_files_before_it() {
     for (name, command, writes) in commands {
         for failing in 0..writes {
             let mut calls = 0;
-            let mut write = |path: &Path, text: Option<&str>| {
+            let mut write = |path: &Path, bytes: Option<&[u8]>| {
                 calls += 1;
                 if calls - 1 == failing {
                     anyhow::bail!("the disk is full");
                 }
-                write_file(path, text)
+                write_file(path, bytes)
             };
             let err = command(&game, &mut write).unwrap_err();
             let message = format!("{err:#}");
@@ -940,7 +940,7 @@ fn a_write_that_fails_puts_back_the_files_before_it() {
     }
     // With no write failing, each lands.
     for (name, command, _) in commands {
-        let mut write = |path: &Path, text: Option<&str>| write_file(path, text);
+        let mut write = |path: &Path, bytes: Option<&[u8]>| write_file(path, bytes);
         command(&game, &mut write).unwrap_or_else(|err| panic!("{name}: {err:#}"));
         if name != "apply" {
             continue;
@@ -1094,7 +1094,8 @@ fn new_writes_a_room_its_tileset_and_the_manifests_entries() {
 
 #[test]
 fn new_keeps_the_manifests_formatting() {
-    let add = |text: &str| new::insert_entry(text, "rooms", "yard", "rooms/yard.json").unwrap();
+    let body = r#"{ "path": "rooms/yard.json" }"#;
+    let add = |text: &str| new::insert_entry(text, "rooms", "yard", body).unwrap();
     let entry = r#""yard": { "path": "rooms/yard.json" }"#;
     // A `rooms` object with entries: after its last, at its indent.
     assert_eq!(
@@ -1147,11 +1148,122 @@ fn new_keeps_the_manifests_formatting() {
         "{ \"rooms\": {",
     ] {
         assert_eq!(
-            new::insert_entry(text, "rooms", "yard", "rooms/yard.json"),
+            new::insert_entry(text, "rooms", "yard", body),
             None,
             "{text}"
         );
     }
+}
+
+#[test]
+fn members_are_inserted_replaced_and_removed_in_place() {
+    // One-line entries in a section a member a line (03's manifest).
+    let lined = "{\n  \"sprites\": {\n    \"a\": { \"path\": \"a.png\", \"filter\": \"nearest\" }\n  },\n  \"sounds\": {}\n}\n";
+    assert_eq!(
+        new::insert_member(lined, &["sprites"], "b", &json!({ "path": "b.png" })).unwrap(),
+        lined.replace(
+            "\"nearest\" }\n",
+            "\"nearest\" },\n    \"b\": { \"path\": \"b.png\" }\n"
+        )
+    );
+    assert_eq!(
+        new::insert_member(
+            lined,
+            &["sprites", "a"],
+            "expect",
+            &json!({ "size": [2, 2] })
+        )
+        .unwrap(),
+        lined.replace(
+            "\"nearest\" }",
+            "\"nearest\", \"expect\": { \"size\": [2, 2] } }"
+        )
+    );
+    assert_eq!(
+        new::replace_value(lined, &["sprites", "a", "filter"], &json!("linear")).unwrap(),
+        lined.replace("nearest", "linear")
+    );
+    assert_eq!(
+        new::remove_member(lined, &["sprites", "a", "filter"]).unwrap(),
+        lined.replace(", \"filter\": \"nearest\"", "")
+    );
+    assert_eq!(
+        new::remove_member(lined, &["sprites", "a", "path"]).unwrap(),
+        lined.replace("\"path\": \"a.png\", ", "")
+    );
+    assert_eq!(
+        new::remove_member(lined, &["sprites", "a"]).unwrap(),
+        "{\n  \"sprites\": {},\n  \"sounds\": {}\n}\n"
+    );
+    // An empty section takes a member a line at its key's indent and step.
+    assert_eq!(
+        new::insert_member(lined, &["sounds"], "hit", &json!({ "path": "hit.wav" })).unwrap(),
+        lined.replace(
+            "\"sounds\": {}",
+            "\"sounds\": {\n    \"hit\": {\n      \"path\": \"hit.wav\"\n    }\n  }"
+        )
+    );
+    // Entries a member a line (serde_json's and Python's pretty printers),
+    // and a one-line value among them (the template's boot).
+    let pretty = "{\n  \"sprites\": {\n    \"a\": {\n      \"path\": \"a.png\"\n    }\n  },\n  \"boot\": { \"logo\": \"dot\", \"hold\": 2.0 }\n}\n";
+    assert_eq!(
+        new::insert_member(pretty, &["sprites", "a"], "expect", &json!({ "size": [16, 16] }))
+            .unwrap(),
+        pretty.replace(
+            "\"a.png\"\n",
+            "\"a.png\",\n      \"expect\": {\n        \"size\": [\n          16,\n          16\n        ]\n      }\n"
+        )
+    );
+    assert_eq!(
+        new::insert_member(pretty, &["sprites"], "b", &json!({ "path": "b.png" })).unwrap(),
+        pretty.replace(
+            "\n    }\n  },",
+            "\n    },\n    \"b\": {\n      \"path\": \"b.png\"\n    }\n  },"
+        )
+    );
+    assert_eq!(
+        new::replace_value(pretty, &["boot", "hold"], &json!(3.5)).unwrap(),
+        pretty.replace("2.0", "3.5")
+    );
+    assert_eq!(
+        new::replace_value(pretty, &["sprites", "a"], &json!({ "path": "c.png" })).unwrap(),
+        pretty.replace("a.png", "c.png")
+    );
+    assert_eq!(
+        new::insert_member(pretty, &["boot"], "tint", &json!([1, 1])).unwrap(),
+        pretty.replace("2.0 }", "2.0, \"tint\": [1, 1] }")
+    );
+    // A missing object of the path nests in the value, a member a line as
+    // the root's first section is.
+    assert_eq!(
+        new::insert_member(pretty, &["data", "items"], "sword", &json!({ "damage": 3 }))
+            .unwrap(),
+        pretty.replace(
+            "2.0 }\n}",
+            "2.0 },\n  \"data\": {\n    \"items\": {\n      \"sword\": {\n        \"damage\": 3\n      }\n    }\n  }\n}"
+        )
+    );
+    // The first of several goes with its comma and the next one's indent.
+    let removed = new::remove_member(pretty, &["sprites"]).unwrap();
+    assert_eq!(
+        removed,
+        "{\n  \"boot\": { \"logo\": \"dot\", \"hold\": 2.0 }\n}\n"
+    );
+    // A key that is there, or a path that is not, is refused.
+    assert_eq!(
+        new::insert_member(pretty, &["sprites"], "a", &json!({})),
+        None
+    );
+    assert_eq!(
+        new::insert_member(pretty, &["boot", "logo"], "x", &json!(1)),
+        None
+    );
+    assert_eq!(
+        new::replace_value(pretty, &["sprites", "b"], &json!(1)),
+        None
+    );
+    assert_eq!(new::remove_member(pretty, &["fonts", "a"]), None);
+    assert_eq!(new::remove_member("[]", &["a"]), None);
 }
 
 #[test]
@@ -1201,12 +1313,12 @@ fn new_refuses_a_taken_id_and_an_existing_file() {
     );
     // A failed write leaves no file behind.
     let mut calls = 0;
-    let mut failing = |path: &Path, text: Option<&str>| {
+    let mut failing = |path: &Path, bytes: Option<&[u8]>| {
         calls += 1;
         if calls == 2 {
             anyhow::bail!("the disk is full");
         }
-        write_file(path, text)
+        write_file(path, bytes)
     };
     let err = new::new(&game, &new_args("loft"), &mut failing).unwrap_err();
     assert!(
@@ -1382,4 +1494,151 @@ fn map_asks_for_a_rect_past_its_bounds() {
         "`--rect 40,0,4,4` holds no cell of room `cave`'s 40 \u{d7} 24 cells"
     );
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn an_isometric_room_names_its_orientation_in_each_header() {
+    let dir = game();
+    let game = Game::open(&dir).unwrap();
+    // The room's own `set`, as `tungsten level apply` takes it.
+    apply_batch(
+        &game,
+        "cave",
+        r#"[{ "set": { "path": "orientation", "value": "isometric" } }]"#,
+    )
+    .unwrap();
+    let header = "cave (assets/rooms/cave.json): 40 \u{d7} 24 cells of 16 \u{d7} 16 px, tileset cave, orientation isometric\n";
+    let listed = query(&game, "cave", None, None, false).unwrap();
+    assert!(listed.starts_with(header), "{listed}");
+    let described = describe(&game, Some("cave"), false).unwrap();
+    assert!(described.starts_with(header), "{described}");
+    let mapped = map::map(&game, "cave", None).unwrap();
+    assert_eq!(
+        mapped.lines().next(),
+        Some("cave: 40 \u{d7} 24 cells of 16 \u{d7} 16 px, orientation isometric")
+    );
+    let mapped = map::map(&game, "cave", Some([8, 16, 12, 4])).unwrap();
+    assert_eq!(
+        mapped.lines().next(),
+        Some(
+            "cave: 40 \u{d7} 24 cells of 16 \u{d7} 16 px, orientation isometric, cells 8,16 to 19,19"
+        )
+    );
+    // The JSON forms name it, as they name the tileset.
+    let listed: Value =
+        serde_json::from_str(&query(&game, "cave", None, None, true).unwrap()).unwrap();
+    assert_eq!(listed["orientation"], "isometric");
+    let described: Value =
+        serde_json::from_str(&describe(&game, Some("cave"), true).unwrap()).unwrap();
+    assert_eq!(described["rooms"][0]["orientation"], "isometric");
+    // A room without one keeps its header, and a cleared one goes back.
+    let hall = describe(&game, Some("hall"), false).unwrap();
+    assert!(
+        hall.starts_with(
+            "hall (assets/rooms/hall.json): 20 \u{d7} 12 cells of 16 \u{d7} 16 px, tileset cave\n"
+        ),
+        "{hall}"
+    );
+    apply_batch(
+        &game,
+        "cave",
+        r#"[{ "set": { "path": "orientation", "value": null } }]"#,
+    )
+    .unwrap();
+    let listed = query(&game, "cave", None, None, false).unwrap();
+    assert!(
+        listed.starts_with(
+            "cave (assets/rooms/cave.json): 40 \u{d7} 24 cells of 16 \u{d7} 16 px, tileset cave\n"
+        ),
+        "{listed}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn level_floors_a_storeyed_room_names_its_floors_in_each_header() {
+    let dir = game();
+    // A layer 0 and two copies of it, which a table needs and the fixture
+    // lacks.
+    let manifest = dir.join("assets/manifest.json");
+    let mut listing: Value =
+        serde_json::from_str(&std::fs::read_to_string(&manifest).unwrap()).unwrap();
+    for (name, layer) in [("world", 0), ("world_1", 4), ("world_2", 5)] {
+        listing["physics_layers"][name] = json!(layer);
+    }
+    std::fs::write(&manifest, listing.to_string()).unwrap();
+    let mut room: Value =
+        serde_json::from_str(&std::fs::read_to_string(cave(&dir)).unwrap()).unwrap();
+    room["orientation"] = json!("isometric");
+    room["floors"] = json!({ "above": "cut", "base": ["world"], "levels": [
+        { "floor": 2, "layers": ["world_2"] },
+        { "floor": 1, "layers": ["world_1"] }
+    ] });
+    std::fs::write(cave(&dir), room.to_string()).unwrap();
+    let game = Game::open(&dir).unwrap();
+    let header = "cave (assets/rooms/cave.json): 40 \u{d7} 24 cells of 16 \u{d7} 16 px, tileset cave, orientation isometric, floors 0/1/2, storey 32, above cut\n";
+    let listed = query(&game, "cave", None, None, false).unwrap();
+    assert!(listed.starts_with(header), "{listed}");
+    let described = describe(&game, Some("cave"), false).unwrap();
+    assert!(described.starts_with(header), "{described}");
+    let mapped = map::map(&game, "cave", None).unwrap();
+    assert_eq!(
+        mapped.lines().next(),
+        Some(
+            "cave: 40 \u{d7} 24 cells of 16 \u{d7} 16 px, orientation isometric, floors 0/1/2, storey 32, above cut"
+        )
+    );
+    // The JSON forms give the block as the `room` probe does: its levels
+    // lowest first, its storey twice the cell by default.
+    let floors = json!({
+        "base": ["world"],
+        "levels": [
+            { "floor": 1, "layers": ["world_1"] },
+            { "floor": 2, "layers": ["world_2"] }
+        ],
+        "storey": 32.0,
+        "above": "cut"
+    });
+    let listed: Value =
+        serde_json::from_str(&query(&game, "cave", None, None, true).unwrap()).unwrap();
+    assert_eq!(listed["floors"], floors);
+    let described: Value =
+        serde_json::from_str(&describe(&game, Some("cave"), true).unwrap()).unwrap();
+    assert_eq!(described["rooms"][0]["floors"], floors);
+    // A room without keeps its header, and its JSON has no `floors`.
+    let hall = describe(&game, Some("hall"), false).unwrap();
+    assert!(
+        hall.starts_with(
+            "hall (assets/rooms/hall.json): 20 \u{d7} 12 cells of 16 \u{d7} 16 px, tileset cave\n"
+        ),
+        "{hall}"
+    );
+    let hall: Value = serde_json::from_str(&describe(&game, Some("hall"), true).unwrap()).unwrap();
+    assert!(hall["rooms"][0].get("floors").is_none(), "{hall}");
+    // A basement and a storey of its own, printed as the file writes it,
+    // under an orthogonal room's default `hide`.
+    room.as_object_mut().unwrap().remove("orientation");
+    room["floors"] = json!({ "storey": 12.3, "base": ["world"], "levels": [
+        { "floor": -1, "layers": ["world_1"] }
+    ] });
+    std::fs::write(cave(&dir), room.to_string()).unwrap();
+    let listed = query(&game, "cave", None, None, false).unwrap();
+    assert!(
+        listed.starts_with(
+            "cave (assets/rooms/cave.json): 40 \u{d7} 24 cells of 16 \u{d7} 16 px, tileset cave, floors -1/0, storey 12.3, above hide\n"
+        ),
+        "{listed}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_path_outside_the_game_folder_is_named_whole() {
+    let dir = std::env::temp_dir().join("tungsten_level_relative_game");
+    let inside = dir.join("assets").join("manifest.json");
+    assert_eq!(game_relative(&dir, &inside), "assets/manifest.json");
+    let outside = std::env::temp_dir()
+        .join("tungsten_level_relative_art")
+        .join("hero.png");
+    assert_eq!(game_relative(&dir, &outside), outside.display().to_string());
 }

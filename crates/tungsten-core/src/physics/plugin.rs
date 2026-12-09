@@ -7,7 +7,8 @@
 use glam::Vec2;
 use serde::{Deserialize, Serialize};
 
-use crate::component_registry::{MissingAsset, SpawnContext};
+use crate::assets::BoxShape;
+use crate::component_registry::{CheckContext, MissingAsset, SpawnContext};
 use crate::components::Transform;
 use crate::ecs::World;
 use crate::physics::{
@@ -51,7 +52,7 @@ impl Plugin for PhysicsPlugin {
         world.register_event::<CollisionEvent>();
         world.register_event::<SensorEntered>();
         world.register_event::<SensorExited>();
-        world.register_component_with_assets(RIGID_BODY, check_rigid_body, spawn_rigid_body);
+        world.register_component_with_check(RIGID_BODY, check_rigid_body, spawn_rigid_body);
         world.register_saved_with("position", SaveOptions::<Position>::form::<SavedVec>());
         world.register_saved_with("velocity", SaveOptions::<Velocity>::form::<SavedVec>());
         world.register_saved_with("spin", SaveOptions::<Spin>::form::<SavedSpin>());
@@ -318,9 +319,14 @@ impl<'de> Deserialize<'de> for SceneLayers {
 #[serde(deny_unknown_fields)]
 struct RigidBodyFields {
     kind: SceneBodyKind,
-    shape: SceneShape,
     #[serde(default)]
-    offset: [f32; 2],
+    shape: Option<SceneShape>,
+    /// One of the named boxes of the prefab's or entry's sprite, in place
+    /// of `shape` and `offset` (redo 8.3).
+    #[serde(default, rename = "box")]
+    sprite_box: Option<String>,
+    #[serde(default)]
+    offset: Option<[f32; 2]>,
     /// A dynamic body's mass, 1 when missing; a kinematic body's reaction
     /// mass, which keeps its push ([`take_push`](super::take_push)), none
     /// when missing.
@@ -353,7 +359,7 @@ struct RigidBodyFields {
 #[serde(try_from = "RigidBodyFields")]
 struct RigidBodyDef {
     velocity: Option<Velocity>,
-    collider: Collider,
+    collider: ColliderDef,
     /// The body with its numbered layers and its own coefficients.
     body: RigidBody,
     /// It rolls, so its spawn puts a `Spin`.
@@ -368,39 +374,69 @@ struct RigidBodyDef {
     rolling: Option<f32>,
 }
 
+/// A body's collider as written: its own shape and offset, or a box of the
+/// spawn's sprite, which the spawn sizes by its scale.
+enum ColliderDef {
+    Given(Collider),
+    Box(String),
+}
+
 impl TryFrom<RigidBodyFields> for RigidBodyDef {
     type Error = String;
 
     fn try_from(fields: RigidBodyFields) -> Result<Self, String> {
         let size = |v: f32| v > 0.0 && v <= MAX_BODY_EXTENT;
-        let shape = match fields.shape {
-            SceneShape::Aabb {
-                half_extents: [x, y],
-            } => {
-                if !(size(x) && size(y)) {
-                    return Err(format!(
-                        "`shape.half_extents` must be in (0, {MAX_BODY_EXTENT}] (got [{x}, {y}])"
-                    ));
-                }
-                Shape::Aabb {
-                    half_extents: Vec2::new(x, y),
-                }
+        let collider = match (fields.shape, fields.sprite_box) {
+            (Some(_), Some(_)) => {
+                return Err("`box` takes the place of `shape`: give one of them".to_owned());
             }
-            SceneShape::Circle { radius } => {
-                if !size(radius) {
+            (None, None) => {
+                return Err("missing field `shape`, or `box` in its place".to_owned());
+            }
+            (None, Some(name)) => {
+                if fields.offset.is_some() {
+                    return Err(
+                        "`offset` is a `shape`'s: a `box` sits where its sprite draws it"
+                            .to_owned(),
+                    );
+                }
+                ColliderDef::Box(name)
+            }
+            (Some(shape), None) => {
+                let shape = match shape {
+                    SceneShape::Aabb {
+                        half_extents: [x, y],
+                    } => {
+                        if !(size(x) && size(y)) {
+                            return Err(format!(
+                                "`shape.half_extents` must be in (0, {MAX_BODY_EXTENT}] (got [{x}, {y}])"
+                            ));
+                        }
+                        Shape::Aabb {
+                            half_extents: Vec2::new(x, y),
+                        }
+                    }
+                    SceneShape::Circle { radius } => {
+                        if !size(radius) {
+                            return Err(format!(
+                                "`shape.radius` must be in (0, {MAX_BODY_EXTENT}] (got {radius})"
+                            ));
+                        }
+                        Shape::Circle { radius }
+                    }
+                };
+                let [ox, oy] = fields.offset.unwrap_or_default();
+                if !(ox.abs() <= MAX_BODY_EXTENT && oy.abs() <= MAX_BODY_EXTENT) {
                     return Err(format!(
-                        "`shape.radius` must be in (0, {MAX_BODY_EXTENT}] (got {radius})"
+                        "`offset` must be within ±{MAX_BODY_EXTENT} (got [{ox}, {oy}])"
                     ));
                 }
-                Shape::Circle { radius }
+                ColliderDef::Given(Collider {
+                    shape,
+                    offset: Vec2::new(ox, oy),
+                })
             }
         };
-        let [ox, oy] = fields.offset;
-        if !(ox.abs() <= MAX_BODY_EXTENT && oy.abs() <= MAX_BODY_EXTENT) {
-            return Err(format!(
-                "`offset` must be within ±{MAX_BODY_EXTENT} (got [{ox}, {oy}])"
-            ));
-        }
         if let Some(restitution) = fields.restitution
             && !(0.0..=1.0).contains(&restitution)
         {
@@ -454,7 +490,13 @@ impl TryFrom<RigidBodyFields> for RigidBodyDef {
         };
         if fields.rolls
             && !(matches!(fields.kind, SceneBodyKind::Dynamic)
-                && matches!(shape, Shape::Circle { .. }))
+                && matches!(
+                    collider,
+                    ColliderDef::Given(Collider {
+                        shape: Shape::Circle { .. },
+                        ..
+                    })
+                ))
         {
             return Err("`rolls` is for dynamic circles only".to_owned());
         }
@@ -502,10 +544,7 @@ impl TryFrom<RigidBodyFields> for RigidBodyDef {
             });
         Ok(Self {
             velocity,
-            collider: Collider {
-                shape,
-                offset: Vec2::new(ox, oy),
-            },
+            collider,
             body: body
                 .with_restitution(fields.restitution.unwrap_or(0.0))
                 .with_friction(fields.friction.unwrap_or(0.0))
@@ -527,18 +566,21 @@ impl TryFrom<RigidBodyFields> for RigidBodyDef {
 impl PhysicsPlugin {
     /// A `rigid_body` value as the level rules read it (redo 7.12): its
     /// body and collider, its layer names' bits resolved through `layers`
-    /// and added as a spawn adds them.
+    /// and added as a spawn adds them, a `box` through `sprite_box` as the
+    /// spawn's sprite gives it (redo 8.3).
     pub(crate) fn read_rigid_body(
         value: &serde_json::Value,
         layers: Option<&PhysicsLayers>,
+        sprite_box: &dyn Fn(&str) -> Option<BoxShape>,
     ) -> Result<(RigidBody, Collider), String> {
-        read_rigid_body(value, layers)
+        read_rigid_body(value, layers, sprite_box)
     }
 }
 
 fn read_rigid_body(
     value: &serde_json::Value,
     layers: Option<&PhysicsLayers>,
+    sprite_box: &dyn Fn(&str) -> Option<BoxShape>,
 ) -> Result<(RigidBody, Collider), String> {
     let def: RigidBodyDef = serde_json::from_value(value.clone()).map_err(|e| e.to_string())?;
     let bits = |names: &[(usize, String)]| -> Result<u32, String> {
@@ -552,12 +594,36 @@ fn read_rigid_body(
     let mut body = def.body;
     body.layers |= bits(&def.layer_names)?;
     body.mask |= bits(&def.mask_names)?;
-    Ok((body, def.collider))
+    let collider = match def.collider {
+        ColliderDef::Given(collider) => collider,
+        ColliderDef::Box(name) => box_collider(
+            sprite_box(&name).ok_or_else(|| format!("unknown box `{name}` of its sprite"))?,
+        ),
+    };
+    Ok((body, collider))
+}
+
+/// The collider of a sprite's box: an AABB at its offset, held within the
+/// bounds a `shape` and an `offset` take, whatever the spawn's scale.
+fn box_collider(sprite_box: BoxShape) -> Collider {
+    let bound = Vec2::splat(MAX_BODY_EXTENT);
+    Collider {
+        shape: Shape::Aabb {
+            half_extents: sprite_box
+                .half_extents
+                .clamp(Vec2::splat(f32::MIN_POSITIVE), bound),
+        },
+        offset: sprite_box.offset.clamp(-bound, bound),
+    }
 }
 
 /// `rigid_body`'s World check: each layer name in the World's
 /// [`PhysicsLayers`] and the material in its [`PhysicsMaterials`].
-fn check_rigid_body(def: &RigidBodyDef, world: &World) -> Result<(), MissingAsset> {
+fn check_rigid_body(def: &RigidBodyDef, at: &CheckContext<'_>) -> Result<(), MissingAsset> {
+    if let ColliderDef::Box(name) = &def.collider {
+        at.check_box("box", name)?;
+    }
+    let world = at.world();
     let layers = world.get_resource::<PhysicsLayers>();
     for (field, names) in [("layers", &def.layer_names), ("mask", &def.mask_names)] {
         for (at, name) in names {
@@ -582,9 +648,9 @@ fn check_rigid_body(def: &RigidBodyDef, world: &World) -> Result<(), MissingAsse
 }
 
 /// `rigid_body`'s spawn: a [`RigidBodyBundle`] at the entry's position, so
-/// `Position` and `PrevPosition` start there; the transform's scale does not
-/// size the collider. Its layer names add their bits, and its material's
-/// coefficients stand where the entry gives none of its own.
+/// `Position` and `PrevPosition` start there; the transform's scale sizes a
+/// box's collider and no shape's. Its layer names add their bits, and its
+/// material's coefficients stand where the entry gives none of its own.
 fn spawn_rigid_body(def: RigidBodyDef, at: &SpawnContext<'_>) -> RigidBodyBundle {
     let RigidBodyDef {
         velocity,
@@ -629,6 +695,12 @@ fn spawn_rigid_body(def: RigidBodyDef, at: &SpawnContext<'_>) -> RigidBodyBundle
         }
     }
     body.rolls = rolls;
+    let collider = match collider {
+        ColliderDef::Given(collider) => collider,
+        ColliderDef::Box(name) => {
+            box_collider(at.sprite_box(&name).expect("the check found the box"))
+        }
+    };
     RigidBodyBundle {
         position: Position(at.transform().position),
         velocity,

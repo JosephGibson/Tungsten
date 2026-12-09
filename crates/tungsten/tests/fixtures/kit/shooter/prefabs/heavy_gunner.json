@@ -1,0 +1,11 @@
+{
+  "tag": "heavy_gunner",
+  "components": {
+    "tags": [
+      "team.player"
+    ],
+    "abilities": [
+      "heavy_shot"
+    ]
+  }
+}

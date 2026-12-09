@@ -176,7 +176,8 @@ pub(crate) fn new(game: &Game, args: &NewArgs, write: &mut Writer<'_>) -> anyhow
     let mut expected: Value =
         serde_json::from_str(&old).with_context(|| format!("'{manifest_file}' is not JSON"))?;
     for (section, entry, path) in &entries {
-        text = insert_entry(&text, section, entry, path).with_context(by_hand)?;
+        let body = format!("{{ \"path\": {} }}", Value::from(path.as_str()));
+        text = insert_entry(&text, section, entry, &body).with_context(by_hand)?;
         if !expected[*section].is_object() {
             expected[*section] = json!({});
         }
@@ -221,21 +222,21 @@ pub(crate) fn new(game: &Game, args: &NewArgs, write: &mut Writer<'_>) -> anyhow
     let mut set = vec![Write {
         what: "the room's file",
         path: room_path,
-        text: Some(room.to_canonical()),
+        bytes: Some(room.to_canonical().into_bytes()),
     }];
     if new_tileset {
         set.push(Write {
             what: "the tileset's file",
             path: tileset_path,
-            text: Some(tileset_text),
+            bytes: Some(tileset_text.into_bytes()),
         });
     }
     set.push(Write {
         what: "the manifest",
         path: game.manifest_file.clone(),
-        text: Some(text),
+        bytes: Some(text.into_bytes()),
     });
-    write_set(game, &set, write)?;
+    write_set(&game.dir, &set, write)?;
     if new_tileset && args.tiles.is_empty() {
         lines.push(format!(
             "next: add tiles to {tileset_file}, each `{{ \"sprite\": \"<a sprites ID>\" }}`; a room paints with them"
@@ -276,13 +277,16 @@ fn some_of<'a>(what: &str, names: impl Iterator<Item = &'a String>) -> String {
     format!("; {what}: {}{more}", names[..shown].join(", "))
 }
 
-/// `text`, a manifest, with `"<id>": { "path": "<path>" }` added to its
-/// top-level `section` object, which is added last when the manifest has
-/// none. Only the bytes of the new entry are inserted: every other byte of
+/// `text`, a manifest, with `"<id>": <body>` added to its top-level
+/// `section` object, which is added last when the manifest has none.
+/// `body` is the entry's JSON as it is written, already escaped, on one
+/// line (`{ "path": "rooms/yard.json" }`); `id` and `section` are escaped
+/// here. Only the bytes of the new entry are inserted: every other byte of
 /// `text` stays, so a hand-formatted manifest keeps its formatting. `None`
 /// when `text` is no JSON object or `section` is no object.
-pub(crate) fn insert_entry(text: &str, section: &str, id: &str, path: &str) -> Option<String> {
-    let entry = format!("\"{id}\": {{ \"path\": \"{path}\" }}");
+pub(crate) fn insert_entry(text: &str, section: &str, id: &str, body: &str) -> Option<String> {
+    let entry = format!("{}: {body}", Value::from(id));
+    let section_key = Value::from(section);
     let root = Object::read(text, skip_space(text, 0))?;
     // Only space may follow the root.
     if skip_space(text, root.close + 1) != text.len() {
@@ -317,8 +321,8 @@ pub(crate) fn insert_entry(text: &str, section: &str, id: &str, path: &str) -> O
         });
     }
     let member = match &step {
-        Some(step) => format!("\"{section}\": {{\n{step}{step}{entry}\n{step}}}"),
-        None => format!("\"{section}\": {{ {entry} }}"),
+        Some(step) => format!("{section_key}: {{\n{step}{step}{entry}\n{step}}}"),
+        None => format!("{section_key}: {{ {entry} }}"),
     };
     Some(match (root.members.last(), &step) {
         (Some(last), Some(step)) => insert(text, last.end, &format!(",\n{step}{member}")),
@@ -474,4 +478,248 @@ fn indent_of(text: &str, at: usize) -> Option<&str> {
         .bytes()
         .all(|b| b == b' ' || b == b'\t')
         .then_some(indent)
+}
+
+/// How a value sits in a manifest's text (redo 8.16): on one line,
+/// `{ "path": "a.png", "frame": [16, 16] }`, or a member a line, the lines
+/// after its first at `indent` and each level of nesting a `step` deeper.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Layout {
+    OneLine,
+    Lines { indent: String, step: String },
+}
+
+/// `value` as JSON text laid out as `layout`.
+pub(crate) fn lay_out(value: &Value, layout: &Layout) -> String {
+    match layout {
+        Layout::OneLine => one_line(value),
+        Layout::Lines { indent, step } => lined(value, indent, step),
+    }
+}
+
+/// `value` a member or an item a line, as `json.dumps(indent=…)` and
+/// `serde_json`'s pretty printer write it, its closing at `indent`.
+fn lined(value: &Value, indent: &str, step: &str) -> String {
+    let inner = format!("{indent}{step}");
+    match value {
+        Value::Object(members) if !members.is_empty() => {
+            let lines: Vec<String> = members
+                .iter()
+                .map(|(key, value)| {
+                    format!(
+                        "{inner}{}: {}",
+                        Value::from(key.as_str()),
+                        lined(value, &inner, step)
+                    )
+                })
+                .collect();
+            format!("{{\n{}\n{indent}}}", lines.join(",\n"))
+        }
+        Value::Array(items) if !items.is_empty() => {
+            let lines: Vec<String> = items
+                .iter()
+                .map(|item| format!("{inner}{}", lined(item, &inner, step)))
+                .collect();
+            format!("[\n{}\n{indent}]", lines.join(",\n"))
+        }
+        other => other.to_string(),
+    }
+}
+
+/// `value` on one line, a space inside an object's braces and after each
+/// comma and colon, as the manifests' one-line entries are written.
+fn one_line(value: &Value) -> String {
+    match value {
+        Value::Object(members) if members.is_empty() => "{}".to_owned(),
+        Value::Object(members) => {
+            let inner: Vec<String> = members
+                .iter()
+                .map(|(key, value)| format!("{}: {}", Value::from(key.as_str()), one_line(value)))
+                .collect();
+            format!("{{ {} }}", inner.join(", "))
+        }
+        Value::Array(items) => {
+            let inner: Vec<String> = items.iter().map(one_line).collect();
+            format!("[{}]", inner.join(", "))
+        }
+        scalar => scalar.to_string(),
+    }
+}
+
+/// The step one level of nesting takes in `text`: the indent of the root's
+/// first member when it sits on a line of its own.
+fn step_of(text: &str, root: &Object) -> Option<String> {
+    root.members
+        .first()
+        .and_then(|member| indent_of(text, member.key))
+        .map(str::to_owned)
+}
+
+/// The object whose members `path` names from the root, each name a member
+/// of the object before; with the key's byte of its last member, when the
+/// path is not empty.
+fn object_at(text: &str, path: &[&str]) -> Option<(Object, Option<usize>)> {
+    let mut object = Object::read(text, skip_space(text, 0))?;
+    let mut key = None;
+    for name in path {
+        let member = object.members.iter().find(|member| member.name == *name)?;
+        key = Some(member.key);
+        object = Object::read(text, member.value)?;
+    }
+    Some((object, key))
+}
+
+/// The member `path` names: its parent object and its place there.
+fn member_at(text: &str, path: &[&str]) -> Option<(Object, usize)> {
+    let (last, parent) = path.split_last()?;
+    let (object, _) = object_at(text, parent)?;
+    let at = object
+        .members
+        .iter()
+        .position(|member| member.name == *last)?;
+    Some((object, at))
+}
+
+/// The layout a new member of the object at `path` takes: its members',
+/// a member a line when its first sits on a line of its own; for an empty
+/// object, a member a line when the object's key does and the file has a
+/// step.
+fn members_layout(text: &str, path: &[&str]) -> Option<Layout> {
+    let root = Object::read(text, skip_space(text, 0))?;
+    let step = step_of(text, &root);
+    let (object, key) = object_at(text, path)?;
+    let lined = |indent: String| match &step {
+        Some(step) => Layout::Lines {
+            indent,
+            step: step.clone(),
+        },
+        None => Layout::OneLine,
+    };
+    Some(match object.members.first() {
+        Some(first) => match indent_of(text, first.key) {
+            Some(indent) => lined(indent.to_owned()),
+            None => Layout::OneLine,
+        },
+        None => match (key.map(|key| indent_of(text, key)), &step) {
+            (None, Some(step)) => lined(step.clone()),
+            (Some(Some(own)), Some(step)) => lined(format!("{own}{step}")),
+            _ => Layout::OneLine,
+        },
+    })
+}
+
+/// The layout a new member's value takes in `object`, whose members take
+/// `members`: its first object or array value's, one line or a member a
+/// line, or with none the members' own.
+fn value_layout(text: &str, object: &Object, members: &Layout) -> Layout {
+    let compound = object.members.iter().find(|member| {
+        let value = &text[member.value..member.end];
+        value.starts_with(['{', '[']) && !value[1..value.len() - 1].trim().is_empty()
+    });
+    match (compound, members) {
+        (Some(member), Layout::Lines { indent, step })
+            if text[member.value..member.end].contains('\n') =>
+        {
+            Layout::Lines {
+                indent: indent.clone(),
+                step: step.clone(),
+            }
+        }
+        (Some(_), _) => Layout::OneLine,
+        (None, members) => members.clone(),
+    }
+}
+
+/// `text`, a manifest, with `"<key>": <value>` added last in the object
+/// `path` names, laid out as that object's members are; an object of the
+/// path that is missing is added last in its parent the same way, holding
+/// the rest. Every other byte stays. `None` when `text` is no JSON object,
+/// the path crosses a value that is no object, or `key` is there already.
+pub(crate) fn insert_member(text: &str, path: &[&str], key: &str, value: &Value) -> Option<String> {
+    // The deepest object of the path that is there; the rest nest in the value.
+    let mut depth = path.len();
+    while object_at(text, &path[..depth]).is_none() {
+        depth = depth.checked_sub(1)?;
+    }
+    let (key, value) = if depth == path.len() {
+        (key.to_owned(), value.clone())
+    } else {
+        let mut nested = json!({ key: value });
+        for name in path[depth + 1..].iter().rev() {
+            nested = json!({ *name: nested });
+        }
+        (path[depth].to_owned(), nested)
+    };
+    let path = &path[..depth];
+    let (object, _) = object_at(text, path)?;
+    if object.members.iter().any(|member| member.name == key) {
+        return None;
+    }
+    let layout = members_layout(text, path)?;
+    let member = format!(
+        "{}: {}",
+        Value::from(key.as_str()),
+        lay_out(&value, &value_layout(text, &object, &layout))
+    );
+    Some(match (object.members.last(), &layout) {
+        (Some(last), Layout::Lines { indent, .. }) => {
+            insert(text, last.end, &format!(",\n{indent}{member}"))
+        }
+        (Some(last), Layout::OneLine) => insert(text, last.end, &format!(", {member}")),
+        (None, Layout::Lines { indent, step }) => {
+            let closing = indent.strip_suffix(step.as_str()).unwrap_or_default();
+            format!(
+                "{}{{\n{indent}{member}\n{closing}}}{}",
+                &text[..object.open],
+                &text[object.close + 1..]
+            )
+        }
+        (None, Layout::OneLine) => format!(
+            "{}{{ {member} }}{}",
+            &text[..object.open],
+            &text[object.close + 1..]
+        ),
+    })
+}
+
+/// `text` with the value of the member `path` names replaced by `value`,
+/// laid out as the old value was: a member a line when it spanned lines.
+/// Every other byte stays; `None` when there is no such member.
+pub(crate) fn replace_value(text: &str, path: &[&str], value: &Value) -> Option<String> {
+    let (object, at) = member_at(text, path)?;
+    let member = &object.members[at];
+    let root = Object::read(text, skip_space(text, 0))?;
+    let layout = match (
+        text[member.value..member.end].contains('\n'),
+        step_of(text, &root),
+    ) {
+        (true, Some(step)) => Layout::Lines {
+            indent: indent_of(text, member.key).unwrap_or_default().to_owned(),
+            step,
+        },
+        _ => Layout::OneLine,
+    };
+    Some(format!(
+        "{}{}{}",
+        &text[..member.value],
+        lay_out(value, &layout),
+        &text[member.end..]
+    ))
+}
+
+/// `text` without the member `path` names, and the comma and space that
+/// set it apart; an object left empty is `{}`. Every other byte stays;
+/// `None` when there is no such member.
+pub(crate) fn remove_member(text: &str, path: &[&str]) -> Option<String> {
+    let (object, at) = member_at(text, path)?;
+    let members = &object.members;
+    let (from, to) = match (at.checked_sub(1), members.get(at + 1)) {
+        // Up to the next member's key, which takes this one's place.
+        (_, Some(next)) => (members[at].key, next.key),
+        // The last of several: from the end of the one before.
+        (Some(before), None) => (members[before].end, members[at].end),
+        // The only one.
+        (None, None) => (object.open + 1, object.close),
+    };
+    Some(format!("{}{}", &text[..from], &text[to..]))
 }

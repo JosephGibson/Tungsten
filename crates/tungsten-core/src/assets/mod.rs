@@ -1,7 +1,10 @@
 pub mod animation;
+pub mod aseprite;
 pub mod atlas;
 pub mod audio;
+pub mod contract;
 pub mod data;
+pub mod derive;
 pub mod manifest;
 pub mod material;
 pub mod particle;
@@ -19,7 +22,9 @@ pub use animation::{
 };
 pub use atlas::{AtlasPage, PackInput, PackResult, PackedSprite, UvRect, oversized, pack_shelf};
 pub use audio::{AudioDecodeError, AudioHandle, SoundData, SoundRegistry};
+pub use contract::{ClipExpect, Contract, ContractSection, Durations, Expect};
 pub use data::{DataError, DataRef, DataRegistry, StagedLoad, StagedLoadError};
+pub use derive::{EmissiveRecipe, MapRecipes, NormalRecipe};
 pub use manifest::{
     DataEntry, FilterMode, FontEntry, FontFamilyEntry, LoadedManifest, ManifestError,
     ManifestIssue, MaterialEntry, ParticleEntry, ParticleMeshEntry, PostEffectEntry, PrefabEntry,
@@ -37,7 +42,8 @@ pub use particle::{
 pub use post_effect::{PostEffectId, PostEffectRegistry};
 pub use prefab::{PrefabData, PrefabError, PrefabRegistry, PreparedPrefab};
 pub use registry::{
-    AssetRegistry, FontRegistry, SpriteAlpha, SpriteAsset, SpriteAssetId, TextureHandle, drawn_box,
+    AssetRegistry, BoxShape, FontRegistry, SpriteAlpha, SpriteAsset, SpriteAssetId, SpriteShape,
+    TextureHandle, drawn_box,
 };
 pub use room::{
     AuthoredRoom, AuthoredRooms, CompiledPlace, CompiledRoom, Generate, GenerateError,

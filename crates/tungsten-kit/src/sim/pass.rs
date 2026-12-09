@@ -138,7 +138,7 @@ impl SimTable {
 /// The guard of a holder in process: the pass's own work on it settles and
 /// marks nothing, so live play re-anchors no span a skip would not, and its
 /// event's world time, which its outputs act at; whether a skip runs,
-/// which plays no cue, and the holders a wake band woke.
+/// which plays no cue, and the interrupts its bands raised.
 #[derive(Debug, Default)]
 pub(crate) struct SimRuntime {
     pub(crate) in_process: Option<Entity>,
@@ -146,12 +146,25 @@ pub(crate) struct SimRuntime {
     pub(crate) skipping: bool,
     /// Whether a chain past its rounds has been logged.
     pub(crate) warned: bool,
-    /// Each holder a `wake` band entered on, with the world time.
-    pub(crate) woke: Vec<(Entity, u64)>,
+    /// Each interrupt a band raised as a holder entered it, with the world
+    /// time: a `wake` on any holder, a `choose` on one with a mind (redo
+    /// 8.9's second part, §2.3); a live pass drains them at its start and
+    /// its end, a skip reads its wakes.
+    pub(crate) interrupts: Vec<(Entity, u64, Interrupt)>,
     /// The holders an event marked at its time (a space by its
     /// contributor, an occupant by its space), which the pass takes up in
     /// the same step (redo 8.9).
     pub(crate) marked: Vec<Entity>,
+    /// The world time abstract mode commits or ends an activity at (redo
+    /// 8.9's second part, §2.9): while held, `now_of` reads it, so
+    /// `settle`, `mark` and the effect writers anchor there, not at the
+    /// clock.
+    pub(crate) stamp: Option<u64>,
+    /// The holders promoted since the last catch-up, each with its
+    /// departure time: a population row's and a resident's row's.
+    pub(crate) arrivals: Vec<(Entity, u64)>,
+    /// What the last skip or catch-up ran.
+    pub(crate) last: crate::sim::activity::RunCounts,
 }
 
 /// The most rounds of outputs one event runs at its own time (§5.3); the
@@ -355,9 +368,29 @@ pub(crate) fn ensure_table(world: &mut World) {
     });
 }
 
-/// World time now, when the World runs the sim clock.
+/// World time now, when the World runs the sim clock: abstract mode's
+/// stamp while it holds one (redo 8.9's second part, §2.9).
 fn now_of(world: &World) -> Option<u64> {
-    world.get_resource::<SimClock>().map(SimClock::now)
+    let clock = world.get_resource::<SimClock>()?;
+    Some(
+        world
+            .get_resource::<SimRuntime>()
+            .and_then(|runtime| runtime.stamp)
+            .unwrap_or_else(|| clock.now()),
+    )
+}
+
+/// Runs `write` with world time read as `at` (redo 8.9's second part,
+/// §2.9): abstract mode's commits and ends, whose settles, marks and
+/// effect writes anchor at their decision time.
+pub(crate) fn stamped<R>(world: &mut World, at: u64, write: impl FnOnce(&mut World) -> R) -> R {
+    if !world.has_resource::<SimRuntime>() {
+        world.insert_resource(SimRuntime::default());
+    }
+    let before = world.resource_mut::<SimRuntime>().stamp.replace(at);
+    let out = write(world);
+    world.resource_mut::<SimRuntime>().stamp = before;
+    out
 }
 
 /// Whether the pass is processing `entity`.
@@ -1351,11 +1384,38 @@ fn run_flips(world: &mut World, entity: Entity, t: u64, flips: &[Flip]) {
         let outputs = if flip.enter { &spec.enter } else { &spec.exit };
         crate::sim::outputs::run(world, entity, 0, outputs);
         if flip.enter
-            && spec.interrupt == Some(Interrupt::Wake)
+            && let Some(interrupt) = spec.interrupt
+            && (interrupt == Interrupt::Wake || world.has::<crate::ai::mind::Mind>(entity))
             && let Some(runtime) = world.get_resource_mut::<SimRuntime>()
         {
-            runtime.woke.push((entity, t));
+            runtime.interrupts.push((entity, t, interrupt));
         }
+    }
+}
+
+/// Drains the interrupts the bands raised: each `choose` makes its
+/// holder's mind choose again at its next pass, as a break drops a
+/// worker's work (redo 8.9's second part, §2.3); a `wake` is a skip's.
+fn drain_interrupts(world: &mut World) {
+    let Some(runtime) = world.get_resource_mut::<SimRuntime>() else {
+        return;
+    };
+    if runtime.interrupts.is_empty() {
+        return;
+    }
+    let raised = std::mem::take(&mut runtime.interrupts);
+    for &(holder, _, interrupt) in &raised {
+        if interrupt == Interrupt::Choose {
+            crate::ai::mind::rethink(world, holder);
+        }
+    }
+    // The list's room kept for the next.
+    let mut raised = raised;
+    raised.clear();
+    if let Some(runtime) = world.get_resource_mut::<SimRuntime>()
+        && runtime.interrupts.is_empty()
+    {
+        runtime.interrupts = raised;
     }
 }
 
@@ -1618,6 +1678,47 @@ fn status_start(
     mark(world, entity);
 }
 
+/// Ends `entity`'s sim status instance numbered `serial` `hours` world
+/// hours from the sim's time for it at the latest (redo 8.9's second
+/// part, §2.3): a use's status, bounded by its advert's hours, so a status
+/// a load orphans still ends. Nothing for an instance the sim holds no
+/// span of.
+pub(crate) fn bound_status(world: &mut World, entity: Entity, serial: u64, hours: f32) {
+    let Some(at) = time_for(world, entity) else {
+        return;
+    };
+    let Some(hour_ms) = hour_ms(world) else {
+        return;
+    };
+    let until = at.saturating_add((f64::from(hours) * hour_ms as f64).round().max(1.0) as u64);
+    end_status_at(world, entity, serial, until);
+}
+
+/// World milliseconds in an hour of the calendar in use, when the World
+/// runs the sim clock: a use's hours and abstract mode's (§2.9).
+pub(crate) fn hour_ms(world: &World) -> Option<u64> {
+    world.get_resource::<SimClock>().map(|clock| {
+        let calendar = clock.calendar_in_use();
+        calendar.day_ms() / u64::from(calendar.hours_per_day().max(1))
+    })
+}
+
+/// Ends `entity`'s sim status instance numbered `serial` at world time
+/// `until` at the latest: an activity's status, ended with it (redo 8.9's
+/// second part, §2.9). Nothing for an instance the sim holds no span of.
+pub(crate) fn end_status_at(world: &mut World, entity: Entity, serial: u64, until: u64) {
+    let Some(status) = world
+        .get_mut::<SimState>(entity)
+        .and_then(|state| state.status_mut(serial))
+    else {
+        return;
+    };
+    if until < status.end {
+        status.end = until;
+        mark(world, entity);
+    }
+}
+
 /// Drops the span of `entity`'s sim status instance numbered `serial`,
 /// which has ended.
 pub(crate) fn status_gone(world: &mut World, entity: Entity, serial: u64) {
@@ -1682,6 +1783,32 @@ pub fn settle_all(world: &mut World) {
     holders.sort_unstable_by_key(|&(key, _)| key);
     for (_, entity) in holders {
         process_until(world, entity, now);
+    }
+}
+
+/// [`settle`] for each of `holders` in turn, and again while one's events
+/// marked another before now (redo 8.9's second part): past the pass's
+/// budget a lagging space's event reaches its occupants at its own time,
+/// and a lagging contributor's its space, so a [`mark`] after it finds
+/// each settled. The caller lists spaces before their occupants.
+pub(crate) fn settle_together(world: &mut World, holders: &[Option<Entity>]) {
+    let Some(now) = now_of(world) else {
+        return;
+    };
+    loop {
+        for &entity in holders.iter().flatten() {
+            settle(world, entity);
+        }
+        let due = |entity: Entity| {
+            !in_process(world, entity)
+                && world
+                    .get::<SimState>(entity)
+                    .and_then(SimState::due)
+                    .is_some_and(|due| due <= now)
+        };
+        if !holders.iter().flatten().any(|&entity| due(entity)) {
+            return;
+        }
     }
 }
 
@@ -1813,11 +1940,99 @@ pub(crate) fn mark_each(world: &mut World, holders: &[Entity]) {
 pub(crate) struct Pass {
     due: Vec<(u64, (bool, u64), Entity)>,
     chosen: Vec<((bool, u64), Entity)>,
-    /// A round's holders, their solves and the next events solved, kept so
-    /// a warm step allocates little.
+    /// A round's holders and their events, the holders its events marked
+    /// and the merge's buffers, kept so a warm step allocates little.
     round: Vec<(RoundOrder, Entity)>,
+    rounds: Rounds,
+    marked: Vec<Entity>,
+    joined: Vec<((bool, u64), Entity)>,
+    merged: Vec<((bool, u64), Entity)>,
+}
+
+/// A round's events (redo 8.9's second part, §2.10), the live pass's and
+/// abstract mode's alike: each holder's serial half at once, in the
+/// round's order, its next event's solve gathered; then the round's
+/// solves mapped on the system workers in chunks of [`ROUND_CHUNK`] and
+/// scattered in index order, so every worker count gives the serial run's.
+#[derive(Default)]
+pub(crate) struct Rounds {
+    ran: Vec<Entity>,
     solves: Vec<Solve>,
     solved: Vec<u64>,
+}
+
+impl Rounds {
+    /// The serial half of `entity`'s event at world time `t`, its next
+    /// event's solve gathered (its `next` left at [`NEVER`] until
+    /// [`finish`](Self::finish)).
+    pub(crate) fn event(&mut self, world: &mut World, entity: Entity, t: u64) {
+        let before = self.solves.len();
+        run_event_into(world, entity, t, None, Some(&mut self.solves));
+        if self.solves.len() > before {
+            self.ran.push(entity);
+        }
+    }
+
+    /// The round's next events solved on the system workers and scattered;
+    /// the round emptied.
+    pub(crate) fn finish(&mut self, world: &mut World) {
+        let solves = std::mem::take(&mut self.solves);
+        let len = solves.len();
+        self.solved.clear();
+        self.solves = tungsten_core::workers::map(
+            world,
+            solves,
+            len,
+            ROUND_CHUNK,
+            ROUND_MIN,
+            &mut self.solved,
+            solve_range,
+        );
+        for (&entity, &next) in self.ran.iter().zip(&self.solved) {
+            // A holder settled again since its serial half, a mark and a
+            // settle at its time, solved its own next event then: kept.
+            if let Some(state) = world.get_mut::<SimState>(entity)
+                && state.next == NEVER
+            {
+                state.next = next;
+            }
+        }
+        self.solves.clear();
+        self.ran.clear();
+    }
+}
+
+/// Merges `joined`, sorted by save order, into `chosen`, sorted the same
+/// way, each holder once, through `buffer`: the pass's marked join (A16).
+fn merge_sorted(
+    chosen: &mut Vec<((bool, u64), Entity)>,
+    joined: &[((bool, u64), Entity)],
+    buffer: &mut Vec<((bool, u64), Entity)>,
+) {
+    use std::cmp::Ordering;
+    buffer.clear();
+    buffer.reserve(chosen.len() + joined.len());
+    let (mut i, mut j) = (0, 0);
+    while i < chosen.len() && j < joined.len() {
+        match chosen[i].0.cmp(&joined[j].0) {
+            Ordering::Less => {
+                buffer.push(chosen[i]);
+                i += 1;
+            }
+            Ordering::Greater => {
+                buffer.push(joined[j]);
+                j += 1;
+            }
+            Ordering::Equal => {
+                buffer.push(chosen[i]);
+                i += 1;
+                j += 1;
+            }
+        }
+    }
+    buffer.extend_from_slice(&chosen[i..]);
+    buffer.extend_from_slice(&joined[j..]);
+    std::mem::swap(chosen, buffer);
 }
 
 /// A holder's place in a round: its tier, then its save order.
@@ -1838,9 +2053,13 @@ impl Pass {
         if !world.has_any::<SimState>() {
             return;
         }
-        let Some(clock) = world.get_resource::<SimClock>() else {
+        if !world.has_resource::<SimClock>() {
             return;
-        };
+        }
+        // The interrupts raised since the last pass, by a settle elsewhere,
+        // first: none outlives a pass (redo 8.9's second part).
+        drain_interrupts(world);
+        let clock = world.resource::<SimClock>();
         let (now, step) = (clock.now(), clock.step_ms().max(1));
         let (budget, horizon) = world
             .get_resource::<SimSettings>()
@@ -1869,6 +2088,7 @@ impl Pass {
             }
         }
         if self.due.is_empty() {
+            drain_interrupts(world);
             return;
         }
         self.due.sort_unstable_by_key(|&(due, key, _)| (due, key));
@@ -1901,40 +2121,31 @@ impl Pass {
                 }
             }
             self.round.sort_unstable_by_key(|&(order, _)| order);
-            self.solves.clear();
+            self.marked.clear();
             for i in 0..self.round.len() {
                 let entity = self.round[i].1;
-                run_event_into(world, entity, at, None, Some(&mut self.solves));
-                // A holder the event marked joins the step.
-                let marked = world
-                    .get_resource_mut::<SimRuntime>()
-                    .map(|runtime| std::mem::take(&mut runtime.marked))
-                    .unwrap_or_default();
-                for entity in marked {
-                    if !self.chosen.iter().any(|&(_, held)| held == entity) {
-                        let key = order_of(world).key(entity);
-                        self.chosen.push((key, entity));
-                    }
+                self.rounds.event(world, entity, at);
+                if let Some(runtime) = world.get_resource_mut::<SimRuntime>() {
+                    self.marked.append(&mut runtime.marked);
                 }
             }
-            let solves = std::mem::take(&mut self.solves);
-            self.solved.clear();
-            let len = solves.len();
-            self.solves = tungsten_core::workers::map(
-                world,
-                solves,
-                len,
-                ROUND_CHUNK,
-                ROUND_MIN,
-                &mut self.solved,
-                solve_range,
-            );
-            for (&(_, entity), &next) in self.round.iter().zip(&self.solved) {
-                if let Some(state) = world.get_mut::<SimState>(entity) {
-                    state.next = next;
-                }
+            self.rounds.finish(world);
+            // The holders the round's events marked join the step: by save
+            // order, merged once into `chosen`, sorted the same way.
+            if !self.marked.is_empty() {
+                let order = order_of(world);
+                self.joined.clear();
+                self.joined.extend(
+                    self.marked
+                        .iter()
+                        .map(|&entity| (order.key(entity), entity)),
+                );
+                self.joined.sort_unstable_by_key(|&(key, _)| key);
+                self.joined.dedup_by_key(|&mut (key, _)| key);
+                merge_sorted(&mut self.chosen, &self.joined, &mut self.merged);
             }
         }
+        drain_interrupts(world);
     }
 }
 

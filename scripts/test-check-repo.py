@@ -43,6 +43,17 @@ class RepoChecks(unittest.TestCase):
         (self.root / "assets/sprites/normal.png").unlink()
         self.assertIn("missing file", " ".join(self.assets()[0]))
 
+    def test_map_recipes_name_no_file(self):
+        self.write("assets/manifest.json", '{"sprites":{"hero":{"path":"sprites/hero.png","normal_map":"sprites/normal.png"},'
+                   '"lamp":{"path":"sprites/hero.png","normal_map":{"derive":"bevel"},"emissive_mask":{"colors":["#ffcc00"]}}},'
+                   '"aseprite":{"walk":{"path":"sprites/walk.aseprite","normal_map":{"derive":"relief","scale":2}}}}')
+        self.write("assets/sprites/walk.aseprite", "frames")
+        self.assertEqual(self.assets()[0], [])
+        # A string is still a file, checked as before.
+        self.write("assets/manifest.json", '{"sprites":{"hero":{"path":"sprites/hero.png","normal_map":"sprites/normal.png",'
+                   '"emissive_mask":"sprites/glow.png"}},"aseprite":{"walk":{"path":"sprites/walk.aseprite"}}}')
+        self.assertIn("hero.emissive_mask: missing file sprites/glow.png", " ".join(self.assets()[0]))
+
     def test_unlisted_backup_is_detected(self):
         self.write("assets/sprites/hero.png~", "backup")
         self.assertIn("unlisted asset", " ".join(self.assets()[0]))
@@ -67,6 +78,15 @@ class RepoChecks(unittest.TestCase):
         self.write("assets/manifest.json", '{"sprites":{"hero":{"path":"sprites/hero.png","normal_map":"sprites/normal.png"}},'
                    '"boot":{"logo":"hero","hold":"long"}}')
         self.assertIn("its hold in seconds", " ".join(self.assets()[0]))
+
+    def test_physics_layers_name_layers_not_files(self):
+        sprites = '{"sprites":{"hero":{"path":"sprites/hero.png","normal_map":"sprites/normal.png"}},'
+        self.write("assets/manifest.json", sprites + '"physics_layers":{"walls":0,"actors_2":31}}')
+        self.assertEqual(self.assets()[0], [])
+        for layers in ('{"walls":32}', '{"walls":-1}', '{"walls":true}', '{"walls":1.5}', '{"Walls":1}',
+                       '{"walls":1,"roofs":1}', '{"walls":{"path":"sprites/hero.png"}}', '["walls"]'):
+            self.write("assets/manifest.json", sprites + f'"physics_layers":{layers}}}')
+            self.assertIn("gives a layer 0 to 31", " ".join(self.assets()[0]), layers)
 
     def test_duplicate_json_key_is_not_silently_overwritten(self):
         self.write("assets/manifest.json", '{"sprites":{},"sprites":{}}')
@@ -455,10 +475,18 @@ class CheckSelection(unittest.TestCase):
             self.assertEqual(unknown, [])
         path = self.root / "examples/01_platformer/tools/outputs.json"
         path.parent.mkdir(parents=True)
-        path.write_text('["assets/tilemaps/ruin.tmj"]')
+        path.write_text('{"level": {"entries": ["tilemaps.ruin"], "files": ["assets/tilemaps/ruin.tmj"], "placeholders": []},'
+                        ' "art": {"entries": [], "files": [], "placeholders": ["assets/sprites/rock.png"]}}')
         self.assertIn("just level-check", self.selection("examples/01_platformer/assets/tilemaps/ruin.tmj")[0])
+        self.assertIn("just level-check", self.selection("examples/01_platformer/assets/sprites/rock.png")[0])
+        self.assertIn("just level-check", self.selection("examples/01_platformer/assets/manifest.json")[0])
         self.assertNotIn("just level-check", self.selection("examples/01_platformer/assets/sounds/black_hole.ogg")[0])
         self.assertNotIn("just level-check", self.selection("examples/01_platformer/tools/README.md")[0])
+        commands, _, _ = self.selection("examples/01_platformer/tools/families/level.json")
+        self.assertIn("just level-check", commands)
+        path.write_text('["assets/tilemaps/ruin.tmj"]')
+        with self.assertRaisesRegex(ValueError, "expected each family's entries, files and placeholders"):
+            self.selection("examples/01_platformer/assets/tilemaps/ruin.tmj")
 
     def test_an_example_shell_selects_the_copy_check(self):
         commands, review, unknown = self.selection("examples/01_platformer/src/shell/mod.rs")
@@ -526,7 +554,11 @@ class CheckSelection(unittest.TestCase):
             "templates/basic/src/game.rs": {"just template-check", "cargo test -p tungsten-template-basic --locked",
                                             "cargo test -p tungsten-cli --locked"},
             "templates/basic/tools/sprites.py": {"just script-test", "cargo test -p tungsten-template-basic --locked"},
-            "tools/cli/src/main.rs": {"cargo test -p tungsten-cli --locked", "just template-check"},
+            "templates/basic/tools/families/sprites.json": {"just script-test", "cargo test -p tungsten-template-basic --locked"},
+            "templates/basic/tools/toolkit/png.py": {"just script-test", "just level-check",
+                                                    "cargo test -p tungsten-template-basic --locked"},
+            "examples/03_fixtures/tools/generate.py": {"just script-test"},
+            "tools/cli/src/main.rs": {"cargo test -p tungsten-cli --locked", "just template-check", "just script-test"},
             "tools/launcher/src/main.rs": {"cargo test -p tungsten-launcher --locked", "just script-test"},
             ".github/workflows/ci.yml": {"just script-test", "just repo-check"},
             "ROADMAP.md": {"just repo-check", "just ctx"},

@@ -35,9 +35,12 @@ const PLANK: TileIndex = 6;
 
 fn layers() -> PhysicsLayers {
     PhysicsLayers::new([
+        ("world".to_owned(), 0),
         ("terrain".to_owned(), 1),
         ("player".to_owned(), 2),
         ("enemy".to_owned(), 3),
+        ("world_1".to_owned(), 4),
+        ("terrain_1".to_owned(), 5),
     ])
 }
 
@@ -474,3 +477,105 @@ fn compiling_twice_gives_equal_maps() {
 
 /// `rock_45_br` in the full tileset.
 const ROCK_45_BR_FULL: TileIndex = 2;
+
+// Redo 8.13: rooms on floors.
+
+/// `room_with` no shapes on floors: base `world` and `terrain`, floor 1's
+/// copies `world_1` and `terrain_1`; its collision layer in `terrain`.
+fn floored() -> Room {
+    let mut room = room_with(&json!([]));
+    let mut floors = RoomFloors::new(vec!["world".to_owned(), "terrain".to_owned()]);
+    floors.levels.push(super::super::RoomLevel::new(
+        1,
+        vec!["world_1".to_owned(), "terrain_1".to_owned()],
+    ));
+    room.floors = Some(Box::new(floors));
+    room.layers[1].layers = Some(vec!["terrain".to_owned()]);
+    room
+}
+
+#[test]
+fn storeyed_a_collision_layer_on_floor_1_compiles_to_its_copies() {
+    let mut room = floored();
+    let ground = compile(&room).unwrap();
+    // On floor 0 under the table: the base, meeting no level's copy.
+    assert_eq!(
+        ground.map.layer_physics(1),
+        LayerPhysics {
+            layers: 1 << 1,
+            mask: !((1 << 4) | (1 << 5))
+        }
+    );
+    assert_eq!(ground.map.layer_draw(0), LayerDraw::DEFAULT);
+    room.layers[0].floor = 1;
+    room.layers[1].floor = 1;
+    let upstairs = compile(&room).unwrap();
+    assert_eq!(
+        upstairs.map.layer_physics(1),
+        LayerPhysics {
+            layers: 1 << 5,
+            mask: !(1 | (1 << 1))
+        }
+    );
+    assert_eq!(upstairs.map.layer_draw(0).floor, 1);
+    let floors = upstairs.floors.as_deref().unwrap();
+    assert!(floors.has(1) && !floors.has(2));
+    assert_eq!(floors.above(), crate::floors::Above::Hide);
+    // A room without floors compiles none, and its layers as before.
+    let bare = compile(&room_with(&json!([]))).unwrap();
+    assert_eq!(bare.floors, None);
+    assert_eq!(bare.map.layer_physics(1), LayerPhysics::DEFAULT);
+}
+
+#[test]
+fn storeyed_the_storey_defaults_to_twice_an_isometric_cell_and_else_0() {
+    let mut room = floored();
+    let storey = |room: &Room| compile(room).unwrap().floors.unwrap().storey();
+    assert_eq!(storey(&room), 0.0, "orthogonal");
+    room.orientation = Some(Orientation::Isometric);
+    assert_eq!(storey(&room), 32.0, "twice the 16 px cell");
+    room.floors.as_mut().unwrap().storey = Some(48.0);
+    assert_eq!(storey(&room), 48.0, "its own");
+}
+
+#[test]
+fn storeyed_a_table_the_layers_refuse_names_its_field_and_places_keep_their_floors() {
+    let mut room = floored();
+    room.floors.as_mut().unwrap().levels[0].layers[1] = "ghost".to_owned();
+    assert_eq!(
+        compile(&room).unwrap_err().to_string(),
+        "floors.levels[0].layers[1]: floor 1: unknown physics layer `ghost`"
+    );
+    // The first of a name given twice, where the table stopped.
+    room.floors.as_mut().unwrap().levels[0].layers = vec!["ghost".to_owned(), "ghost".to_owned()];
+    assert_eq!(
+        compile(&room).unwrap_err().field,
+        "floors.levels[0].layers[0]"
+    );
+    room.floors.as_mut().unwrap().levels[0].layers =
+        vec!["world_1".to_owned(), "terrain".to_owned()];
+    assert_eq!(
+        compile(&room).unwrap_err().to_string(),
+        "floors.levels[0].layers[1]: floor 1: `terrain` is layer 1, which `terrain` already holds"
+    );
+    room.floors.as_mut().unwrap().levels[0].layers[1] = "terrain_1".to_owned();
+    room.floors.as_mut().unwrap().base[0] = "player".to_owned();
+    let err = compile(&room).unwrap_err();
+    assert_eq!(err.field, "floors.base");
+    assert!(err.message.contains("layer 0, `world`"), "{err}");
+    // A place's floor, climb and cutaway reach the compiled place.
+    let mut room = floored();
+    room.places = Room::from_json(
+        r#"{ "version": 1, "cell": [16, 16], "size": [4, 4],
+             "floors": { "base": ["world"], "levels": [{ "floor": 1, "layers": ["world_1"] }] },
+             "places": [{ "id": "stair", "point": [1, 1], "to": "cave.landing", "floor": 1, "climb": 0.5 },
+                        { "id": "hall", "rect": [0, 0, 2, 2], "cutaway": true }] }"#,
+    )
+    .unwrap()
+    .places;
+    let compiled = compile(&room).unwrap();
+    let stair = compiled.place("stair").unwrap();
+    assert_eq!((stair.floor, stair.climb, stair.cutaway), (1, 0.5, false));
+    let hall = compiled.place("hall").unwrap();
+    assert_eq!((hall.floor, hall.climb, hall.cutaway), (0, 0.0, true));
+}

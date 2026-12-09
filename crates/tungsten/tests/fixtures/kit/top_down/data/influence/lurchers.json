@@ -1,0 +1,8 @@
+{
+  "from": {
+    "any": [
+      "team.enemy"
+    ]
+  },
+  "radius": 96
+}

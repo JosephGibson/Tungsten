@@ -18,8 +18,9 @@ pub(crate) const WORLD_CUES: &str = "world_cues";
 /// running the `world_cues` entry `name`'s actions at `at` with no subject:
 /// `prefab` and `roll` spawn there with no source, `burst` fires there,
 /// `sound` and `shake` play by the [`CueListener`](crate::CueListener), a
-/// `label` with a font floats the amount, and `counter` and `flag` act on
-/// the game's own with `target: game`. The load refuses the rest:
+/// `noise` sounds there made by none, a `label` with a font floats the
+/// amount, and `counter` and `flag` act on the game's own with
+/// `target: game`. The load refuses the rest:
 /// `despawn`, `squash`, `flash`, `effect`, `ability`, `loop`, `stop`,
 /// `clip`, `camera`, a style-less label, and a counter or flag on a subject
 /// or the other. An unknown name plays nothing and warns once; the trace
@@ -46,8 +47,8 @@ pub(crate) const WORLD_CUES: &str = "world_cues";
 pub struct WorldCue {
     /// The `world_cues` entry it plays.
     pub name: String,
-    /// Where it plays: a `prefab` spawns there, a `sound` and a `shake` are
-    /// heard from there.
+    /// Where it plays: a `prefab` spawns there, a `sound`, a `shake` and a
+    /// `noise` are heard from there.
     pub at: Vec2,
     /// What a `label` floats.
     pub amount: Option<f32>,

@@ -1,0 +1,18 @@
+{
+  "builder": ["python3", "-B", "tools/sprites.py", "--out", "{out}/assets/sprites"],
+  "inputs": ["tools/sprites.py", "tools/toolkit/*.py"],
+  "assets": {
+    "sprites": {
+      "bolt": { "path": "sprites/bolt.png", "filter": "nearest", "expect": { "size": [32, 32] } },
+      "dummy": { "path": "sprites/dummy.png", "filter": "nearest", "expect": { "size": [32, 32] } },
+      "gem": { "path": "sprites/gem.png", "filter": "nearest", "expect": { "size": [32, 32] } },
+      "heal_pickup": { "path": "sprites/heal_pickup.png", "filter": "nearest", "expect": { "size": [32, 32] } },
+      "speed_pickup": { "path": "sprites/speed_pickup.png", "filter": "nearest", "expect": { "size": [32, 32] } },
+      "enemy": { "path": "sprites/enemy.png", "filter": "nearest", "expect": { "size": [32, 32] } },
+      "enemy_1": { "path": "sprites/enemy_1.png", "filter": "nearest", "expect": { "size": [32, 32] } },
+      "enemy_2": { "path": "sprites/enemy_2.png", "filter": "nearest", "expect": { "size": [32, 32] } },
+      "enemy_3": { "path": "sprites/enemy_3.png", "filter": "nearest", "expect": { "size": [32, 32] } },
+      "spark": { "path": "sprites/spark.png", "filter": "linear", "expect": { "size": [8, 8] } }
+    }
+  }
+}

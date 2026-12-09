@@ -597,3 +597,43 @@ fn a_header_row_per_component_holds_its_fields_indented_each_in_its_hue() {
     assert_eq!(style(header).weight, 600, "the header line");
     assert_eq!(start(names[0]), 6.0, "Tag's header row first");
 }
+
+#[test]
+fn pick_finds_a_sprite_where_the_isometric_view_and_its_floor_draw_it() {
+    use tungsten_core::components::DrawHeight;
+    use tungsten_core::physics::PhysicsLayers;
+    use tungsten_core::{Above, Floor, Floors, Orientation};
+
+    // Under the isometric view the extract draws a sprite whose Transform
+    // sits at ground (100, 60) from view (40, 80): its box 40..56 by
+    // 80..96, where its Transform's box, 100..116 by 60..76, picks nothing.
+    let mut world = make_world();
+    world.get_resource_mut::<InspectorState>().unwrap().enabled = true;
+    world.insert_resource(Orientation::Isometric);
+    let keg = spawn_sprite(&mut world, "keg", Vec2::new(100.0, 60.0), 16);
+    assert_eq!(picked_at(&mut world, 48.0, 88.0), Some(keg));
+    assert_eq!(picked_at(&mut world, 108.0, 68.0), None);
+
+    // On floor 1 of a table a 32 px storey apart, lifted 32 px, and a
+    // `DrawHeight` of 8 lifts it 8 more: its box 40..56 by 40..56.
+    let layers = PhysicsLayers::new([("world".to_owned(), 0), ("world_1".to_owned(), 1)]);
+    let levels: [(i8, &[&str]); 1] = [(1, &["world_1"])];
+    let table = Floors::new(32.0, Above::Hide, &["world"], &levels, &layers).unwrap();
+    world.insert_resource(table);
+    world.insert(keg, Floor(1));
+    world.insert(keg, DrawHeight(8.0));
+    assert_eq!(picked_at(&mut world, 48.0, 44.0), Some(keg));
+    assert_eq!(picked_at(&mut world, 48.0, 88.0), None);
+    assert_eq!(
+        drawn_box(&world, keg, Vec2::ZERO, None),
+        Some((Vec2::new(40.0, 40.0), Vec2::splat(16.0)))
+    );
+
+    // A focus on floor 0 hides floor 1 under `above: hide`: the extract
+    // draws no keg there, and the pick takes none.
+    world.spawn_with((
+        Transform::from_position(Vec2::new(20.0, 20.0)),
+        tungsten_core::components::ViewFocus::default(),
+    ));
+    assert_eq!(picked_at(&mut world, 48.0, 44.0), None);
+}

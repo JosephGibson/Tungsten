@@ -1,0 +1,8 @@
+{
+  "considerations": [
+    { "input": "benefit" },
+    { "input": "distance", "curve": [[0, 1], [640, 0]] }
+  ],
+  "search": 480,
+  "satisfaction": "satisfaction"
+}

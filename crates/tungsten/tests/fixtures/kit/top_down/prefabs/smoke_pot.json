@@ -1,0 +1,8 @@
+{
+  "tag": "smoke_pot",
+  "components": {
+    "effects": [
+      "smouldering"
+    ]
+  }
+}

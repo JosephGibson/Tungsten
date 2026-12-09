@@ -1,0 +1,8 @@
+# cargo-nextest's settings for `just test` and `just check` (8.15). A stopped run proves nothing
+# past its first failure, so every test runs; only failures print, their output at the end, so
+# the output a session reads stays near `cargo test -q`'s.
+[profile.default]
+fail-fast = false
+status-level = "fail"
+final-status-level = "fail"
+failure-output = "final"

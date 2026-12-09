@@ -1,0 +1,28 @@
+{
+  "tag": "bench",
+  "components": {
+    "interactable": {
+      "verb": "Sit",
+      "offset": [
+        0,
+        -12
+      ]
+    },
+    "smart_object": {
+      "adverts": [
+        {
+          "id": "rest",
+          "tags": [
+            "advert.rest"
+          ],
+          "satisfies": {
+            "rest": 0.5
+          },
+          "behaviour": "rest",
+          "capacity": 1,
+          "hours": 1
+        }
+      ]
+    }
+  }
+}

@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use tungsten_core::physics::{
     BodyKind, Collider, Position, RigidBody, Shape, SpatialFilter, apply_impulse, overlap,
 };
-use tungsten_core::{Entity, MissingAsset, World};
+use tungsten_core::{Entity, Floors, MissingAsset, World, floor_of};
 
 use crate::chemistry::grid::locate;
 use crate::chemistry::queue::{Chemistry, Receiver, Settings, Stimulus};
@@ -576,6 +576,9 @@ impl Blast {
 /// to `credit` while that lives, at depth 0. Its hits resolve before the
 /// call returns with `land` `now`, else at the next resolve. Refused, with
 /// one warning, while its `prepare` names a preparation no game registered.
+/// Under a [`Floors`] table it keeps to the floor of `receiver`, else of
+/// `credit`: it hurts, pushes and stirs no entity on another, and one with
+/// neither reaches every floor (redo 8.13).
 ///
 /// # Examples
 ///
@@ -820,6 +823,15 @@ fn set_off(
         Some(&Receiver::Entity(receiver)) => Some(receiver),
         _ => None,
     };
+    // Under a `Floors` table, the floor it keeps to (redo 8.13): what it
+    // goes off from's, else, from nothing, its credit's. One from a
+    // chemistry cell, or from nothing with no credit, keeps to none, as
+    // chemistry's cells stay one per ground.
+    let floor = if world.has_resource::<Floors>() && !matches!(from, Some(Receiver::Cell(_))) {
+        receiver.or(credit).map(|entity| floor_of(world, entity))
+    } else {
+        None
+    };
     // The targets, in save order, the receiver among them at distance 0
     // when it is one.
     let mut targets: Vec<Target> = reach
@@ -832,6 +844,9 @@ fn set_off(
             )
         })
         .collect();
+    if let Some(floor) = floor {
+        targets.retain(|&(target, ..)| floor_of(world, target) == floor);
+    }
     if def.hurts_receiver()
         && let Some(receiver) = receiver
         && let Some((at, _)) = locate(world, receiver)
@@ -887,7 +902,7 @@ fn set_off(
                 .map(|&(target, ..)| target)
                 .filter(|&target| world.has::<Health>(target) && !lives(world, target)),
         );
-        radial_impulse(world, centre, radius, def.impulse, |entity| {
+        radial_impulse(world, centre, radius, def.impulse, floor, |entity| {
             Some(entity) == receiver || Some(entity) == spared || hurt_bodies.contains(&entity)
         });
     }
@@ -896,7 +911,8 @@ fn set_off(
     }
     let mut stimuli: Vec<(Receiver, f32)> = Vec::new();
     for candidate in reach.entities() {
-        if candidate.tagged {
+        if candidate.tagged && floor.is_none_or(|floor| floor_of(world, candidate.entity) == floor)
+        {
             let scale = falloff(candidate.distance(centre), radius);
             stimuli.push((Receiver::Entity(candidate.entity), scale));
         }
@@ -926,24 +942,25 @@ fn set_off(
 /// [`apply_radial_impulse`](tungsten_core::physics::apply_radial_impulse)
 /// but for the bodies `skip` names: each dynamic body, and kinematic one
 /// with a mass, whose surface lies within `radius` of `centre` takes
-/// `impulse × (1 − d / r)` away from it (straight up from it).
+/// `impulse × (1 − d / r)` away from it (straight up from it); with a
+/// `floor` under a [`Floors`] table, a body on that floor alone.
 fn radial_impulse(
     world: &mut World,
     centre: Vec2,
     radius: f32,
     impulse: f32,
+    floor: Option<i8>,
     skip: impl Fn(Entity) -> bool,
 ) {
     let mut found = Vec::new();
-    overlap(
-        world,
-        Shape::Circle { radius },
-        centre,
-        &SpatialFilter::new(),
-        &mut found,
-    );
+    let filter = match (world.get_resource::<Floors>(), floor) {
+        (Some(floors), Some(floor)) => floors.narrow(SpatialFilter::new(), floor),
+        _ => SpatialFilter::new(),
+    };
+    overlap(world, Shape::Circle { radius }, centre, &filter, &mut found);
     for entity in found.into_iter().flatten() {
-        if skip(entity) {
+        // The shared layers' bodies on other floors pass the filter.
+        if skip(entity) || floor.is_some_and(|floor| floor_of(world, entity) != floor) {
             continue;
         }
         let (Some(body), Some(&collider), Some(position)) = (

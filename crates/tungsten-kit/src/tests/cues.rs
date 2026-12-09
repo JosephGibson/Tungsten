@@ -228,6 +228,447 @@ fn each_action_reads_and_writes_its_data_form() {
 }
 
 #[test]
+fn the_noise_action_keeps_the_actions_size() {
+    // 56 bytes each before it, a scratch `size_of` probe at 23dbf453: no
+    // cue list grows a byte.
+    assert_eq!(std::mem::size_of::<ActionKind>(), 56);
+    assert_eq!(std::mem::size_of::<CueAction>(), 56);
+}
+
+/// The running rig with items (redo 8.7's second plan): the kinds, a
+/// `charm` laid on `puff`, a `stone` with no `ground`, and the plain
+/// rarity `normal`.
+fn item_rig() -> (World, Schedule) {
+    let (mut world, schedule) = running::rig();
+    crate::build::ItemGenPlugin.build(&mut Schedule::new(), &mut world);
+    let data = world.resource_mut::<DataRegistry>();
+    data.register::<crate::ItemBase>("item_bases");
+    data.register::<crate::items::affix::Affix>("affixes");
+    for (id, value) in [
+        (
+            "charm",
+            json!({ "name": "Charm", "icon": "charm", "tags": ["item", "item.charm"], "drop_level": 1, "weight": 1, "ground": "puff" }),
+        ),
+        (
+            "stone",
+            json!({ "name": "Stone", "icon": "stone", "tags": ["item", "item.stone"], "drop_level": 1, "weight": 1 }),
+        ),
+    ] {
+        data.insert(
+            id,
+            serde_json::from_value::<crate::ItemBase>(value).unwrap(),
+        );
+    }
+    let normal: crate::build::Rarity = serde_json::from_value(json!({ "weight": 1 })).unwrap();
+    data.insert("normal", normal);
+    (world, schedule)
+}
+
+#[test]
+fn roll_item_lays_its_items_where_the_kill_was() {
+    use crate::{GroundItem, Health, Level, damage};
+    let (mut world, mut schedule) = item_rig();
+    world.insert_resource(KitRng::seeded(11));
+    let level: Level =
+        serde_json::from_value(json!({ "counter": "xp", "curve": "xp", "level": 7 })).unwrap();
+    let charms = TagFilter::new().all(["item.charm"]);
+    let hoard = world.spawn_with((
+        Health::new(1.0),
+        Transform::from_position(Vec2::new(40.0, 8.0)),
+        level,
+        Cues::new().on("killed", [CueAction::roll_item(2).with_item_tags(charms)]),
+    ));
+    damage(&mut world, hoard, 1.0);
+    running::step(&mut world, &mut schedule);
+    assert_eq!(world.resource::<KitRng>().draws(), 4, "two draws a roll");
+    // Two charms where the hoard died, at its level, refusing it a while.
+    let mut laid: Vec<(Vec2, String, u32, u32, Option<Entity>)> = world
+        .query::<(Entity, &GroundItem)>()
+        .map(|(entity, ground)| {
+            let item = ground.item();
+            (
+                world.get::<Transform>(entity).unwrap().position,
+                item.base().to_owned(),
+                item.level(),
+                item.uid(),
+                ground.refused(),
+            )
+        })
+        .collect();
+    laid.sort_by_key(|entry| entry.3);
+    let charm = |uid| {
+        (
+            Vec2::new(40.0, 8.0),
+            "charm".to_owned(),
+            7,
+            uid,
+            Some(hoard),
+        )
+    };
+    assert_eq!(laid, [charm(1), charm(2)]);
+    let traced = running::traced(&world, hoard);
+    assert!(
+        traced.contains(&"killed: roll_item (own cue)".to_owned()),
+        "{traced:?}"
+    );
+    // A base with no `ground`: a traced skip, its two draws spent; with no
+    // `level`, the roll is at 1.
+    let pebble = world.spawn_with((
+        Health::new(1.0),
+        Transform::from_position(Vec2::ZERO),
+        Cues::new().on("killed", [CueAction::roll_item(1).with_item_base("stone")]),
+    ));
+    damage(&mut world, pebble, 1.0);
+    running::step(&mut world, &mut schedule);
+    assert_eq!(world.resource::<KitRng>().draws(), 6);
+    let traced = running::traced(&world, pebble);
+    assert!(
+        traced.contains(
+            &"killed: roll_item skipped, the rolled item's base has no `ground` prefab, or it did not spawn"
+                .to_owned()
+        ),
+        "{traced:?}"
+    );
+    assert_eq!(world.query::<(Entity, &GroundItem)>().count(), 2);
+}
+
+#[test]
+fn roll_item_refuses_a_world_cue_a_bad_level_and_no_plugin() {
+    let (world, _) = rig();
+    // A world cue has no subject to drop its items.
+    let cue: WorldCueActions =
+        serde_json::from_value(json!([{ "shake": 0.2 }, { "roll_item": {} }])).unwrap();
+    assert_eq!(
+        check_world_cue(&cue, &world).unwrap_err().field,
+        "1.roll_item"
+    );
+    // A bad level, a bad count and an unknown field at the parse.
+    for (value, says) in [
+        (json!({ "level": 0 }), "level: 1 to 100 (got 0)"),
+        (json!({ "level": 101 }), "level: 1 to 100 (got 101)"),
+        (json!({ "rolls": 0 }), "rolls: 1 to 64 (got 0)"),
+        (json!({ "rolls": 65 }), "rolls: 1 to 64 (got 65)"),
+        (
+            json!({ "rarity": "rare", "spare": 1 }),
+            "unknown field `spare`",
+        ),
+        (
+            json!({ "rarity": "Rare" }),
+            "rarity: `Rare` is not a rarity name",
+        ),
+    ] {
+        let error = serde_json::from_value::<CueAction>(json!({ "roll_item": value }))
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains(says), "{value}: {error}");
+    }
+    // A World without ItemGenPlugin refuses it, naming the plugin.
+    let killed = |action: Value| json!({ "killed": [action] });
+    let error = check(&world, &killed(json!({ "roll_item": {} }))).unwrap_err();
+    assert!(error.contains("ItemGenPlugin"), "{error}");
+    // With it, its base and rarity are checked.
+    let (world, _) = item_rig();
+    let full = json!({ "roll_item": { "base": "charm", "rarity": "normal", "level": 5, "rolls": 3, "at": "centre" } });
+    assert_eq!(check(&world, &killed(full.clone())), Ok(()));
+    for (action, id) in [
+        (json!({ "roll_item": { "base": "crown" } }), "crown"),
+        (json!({ "roll_item": { "rarity": "mythic" } }), "mythic"),
+    ] {
+        let error = check(&world, &killed(action)).unwrap_err();
+        assert!(error.contains(id), "{error}");
+    }
+    // The constructors write the same form back.
+    let action = CueAction::roll_item(3)
+        .with_item_base("charm")
+        .with_item_rarity("normal")
+        .with_item_level(5)
+        .at_centre();
+    assert_eq!(serde_json::to_value(&action).unwrap(), full);
+    assert_eq!(serde_json::from_value::<CueAction>(full).unwrap(), action);
+}
+
+/// A game event with an other entity: `.0` snubbed by `.1`.
+struct Snubbed(Entity, Entity);
+
+#[allow(clippy::unnecessary_wraps)]
+fn snubbed(event: &Snubbed) -> Option<CueEvent> {
+    Some(CueEvent::new(event.0, Vec2::ZERO).with_other(event.1))
+}
+
+#[test]
+fn the_opinion_action_adds_and_sets() {
+    use crate::ai::relations::tests::add_relations;
+    use crate::ai::relations::{Relations, opinion};
+    use crate::foundation::trace::KitTrace;
+    let (mut world, mut schedule) = running::rig();
+    add_relations(&mut world, &mut schedule);
+    CuesOnEvent::<Snubbed>::new("snubbed", snubbed).build(&mut schedule, &mut world);
+    schedule.resolve().unwrap();
+    let cues = || {
+        Cues::new().on(
+            "snubbed",
+            [
+                CueAction::opinion_add(-30),
+                CueAction::opinion_set(50).for_other(),
+            ],
+        )
+    };
+    let watchman = world.spawn_with((Relations::new("watch"), cues()));
+    let brigand = world.spawn_with((Relations::new("brigands"),));
+    let post = world.spawn_with((cues(),));
+    let mut snub = |world: &mut World, subject: Entity| {
+        world
+            .resource_mut::<EventQueue<Snubbed>>()
+            .send(Snubbed(subject, brigand));
+        running::step(world, &mut schedule);
+        world.flush_events();
+    };
+    snub(&mut world, watchman);
+    snub(&mut world, watchman);
+    assert_eq!(opinion(&world, watchman, brigand), -60, "added twice");
+    assert_eq!(opinion(&world, brigand, watchman), 50, "the other's, set");
+    // A subject without relations: its own skipped and traced, the other's
+    // still set.
+    snub(&mut world, post);
+    assert_eq!(opinion(&world, brigand, post), 50);
+    let lines: Vec<String> = world
+        .resource::<KitTrace>()
+        .about(post)
+        .map(ToString::to_string)
+        .collect();
+    assert!(
+        lines
+            .iter()
+            .any(|line| line.contains("snubbed: opinion skipped, the holder has no relations")),
+        "{lines:?}"
+    );
+    for (action, data) in [
+        (
+            CueAction::opinion_add(-30),
+            json!({ "opinion": { "add": -30, "holder": "self" } }),
+        ),
+        (
+            CueAction::opinion_set(50).for_other(),
+            json!({ "opinion": { "set": 50, "holder": "other" } }),
+        ),
+    ] {
+        assert_eq!(serde_json::to_value(&action).unwrap(), data, "{action:?}");
+        assert_eq!(serde_json::from_value::<CueAction>(data).unwrap(), action);
+    }
+    let short: CueAction = serde_json::from_value(json!({ "opinion": { "add": -30 } })).unwrap();
+    assert_eq!(
+        (short.name(), short),
+        ("opinion", CueAction::opinion_add(-30))
+    );
+    for refused in [
+        json!({ "opinion": {} }),
+        json!({ "opinion": { "add": 1, "set": 2 } }),
+        json!({ "opinion": { "add": 201 } }),
+        json!({ "opinion": { "set": -101 } }),
+        json!({ "opinion": { "add": 1, "holder": "game" } }),
+    ] {
+        assert!(
+            serde_json::from_value::<CueAction>(refused.clone()).is_err(),
+            "{refused}"
+        );
+    }
+    assert_eq!(
+        check(
+            &world,
+            &json!({ "cooldown_elapsed": [{ "opinion": { "add": 1 } }] })
+        )
+        .unwrap_err(),
+        "component `cues`, field `cooldown_elapsed.0.opinion`: unknown cue event with an other entity `cooldown_elapsed`"
+    );
+}
+
+#[test]
+fn the_taunt_action_tops_tables_in_range() {
+    use crate::ai::threat::{ThreatTable, taunt};
+    use crate::foundation::trace::KitTrace;
+    use tungsten_core::physics::Position;
+    let (mut world, mut schedule) = running::rig();
+    CuesOnEvent::<Snubbed>::new("snubbed", snubbed).build(&mut schedule, &mut world);
+    schedule.resolve().unwrap();
+    let cues = || Cues::new().on("snubbed", [CueAction::taunt(100.0)]);
+    let goader = world.spawn_with((Position(Vec2::ZERO), cues()));
+    let near = world.spawn_with((Position(Vec2::new(60.0, 0.0)), ThreatTable::new()));
+    let far = world.spawn_with((Position(Vec2::new(300.0, 0.0)), ThreatTable::new()));
+    let rogue = world.spawn_with((Position(Vec2::new(70.0, 0.0)),));
+    assert_eq!(taunt(&mut world, rogue, 20.0), 1, "the rogue first, at 1");
+    let mut snub = |world: &mut World, subject: Entity| {
+        world
+            .resource_mut::<EventQueue<Snubbed>>()
+            .send(Snubbed(subject, rogue));
+        running::step(world, &mut schedule);
+        world.flush_events();
+    };
+    snub(&mut world, goader);
+    assert_eq!(
+        world.get::<ThreatTable>(near).unwrap().top(),
+        Some((goader, 2.0)),
+        "the top's 1 + 1"
+    );
+    assert_eq!(
+        world.get::<ThreatTable>(far).unwrap().top(),
+        None,
+        "beyond the radius"
+    );
+    // A subject with no table in reach: a traced skip.
+    let lone = world.spawn_with((Position(Vec2::new(1000.0, 1000.0)), cues()));
+    snub(&mut world, lone);
+    let lines: Vec<String> = world
+        .resource::<KitTrace>()
+        .about(lone)
+        .map(ToString::to_string)
+        .collect();
+    assert!(
+        lines
+            .iter()
+            .any(|line| line.contains("snubbed: taunt skipped, no threat table within its radius")),
+        "{lines:?}"
+    );
+    let action = CueAction::taunt(100.0);
+    assert!(changes_state(&action), "a cutscene's skip runs it");
+    assert_eq!(
+        serde_json::to_value(&action).unwrap(),
+        json!({ "taunt": { "radius": 100.0 } })
+    );
+    assert_eq!(
+        serde_json::from_value::<CueAction>(json!({ "taunt": { "radius": 100 } })).unwrap(),
+        action
+    );
+    for refused in [
+        json!({ "taunt": {} }),
+        json!({ "taunt": { "radius": 0 } }),
+        json!({ "taunt": { "radius": 1, "far": 2 } }),
+    ] {
+        assert!(
+            serde_json::from_value::<CueAction>(refused.clone()).is_err(),
+            "{refused}"
+        );
+    }
+    assert!(std::panic::catch_unwind(|| CueAction::taunt(-1.0)).is_err());
+}
+
+#[test]
+fn the_act_action_queues_an_act_by_its_sides() {
+    use crate::ai::acts::{ActEntry, Acts};
+    use crate::ai::relations::tests::add_relations;
+    use crate::ai::relations::{Relations, opinion};
+    use crate::foundation::trace::KitTrace;
+    use tungsten_core::DataRegistry;
+    let (mut world, mut schedule) = running::rig();
+    add_relations(&mut world, &mut schedule);
+    CuesOnEvent::<Snubbed>::new("snubbed", snubbed).build(&mut schedule, &mut world);
+    schedule.resolve().unwrap();
+    let entry: ActEntry = serde_json::from_value(json!({ "victim": -50 })).unwrap();
+    world.resource_mut::<DataRegistry>().insert("theft", entry);
+    // The other steals from the subject.
+    let cues =
+        |name: &str| Cues::new().on("snubbed", [CueAction::act(name).for_other().with_victim()]);
+    let watchman = world.spawn_with((Relations::new("watch"), cues("theft")));
+    let brigand = world.spawn_with((Relations::new("brigands"),));
+    let mut snub = |world: &mut World, subject: Entity| {
+        world
+            .resource_mut::<EventQueue<Snubbed>>()
+            .send(Snubbed(subject, brigand));
+        running::step(world, &mut schedule);
+        world.flush_events();
+    };
+    snub(&mut world, watchman);
+    assert_eq!(
+        world.resource::<Acts>().len(),
+        1,
+        "queued for the next pass"
+    );
+    // The next step's pass: the victim witnesses, the actor the brigand.
+    let post = world.spawn_with((cues("arson"),));
+    snub(&mut world, post);
+    assert!(world.resource::<Acts>().is_empty());
+    assert_eq!(opinion(&world, watchman, brigand), -50, "by `victim`");
+    let kept = &world.get::<Relations>(watchman).unwrap().records;
+    assert_eq!(
+        (kept.len(), kept[0].act.as_str(), kept[0].actor),
+        (1, "theft", brigand)
+    );
+    // No `acts` entry of its name: a traced skip.
+    let lines: Vec<String> = world
+        .resource::<KitTrace>()
+        .about(post)
+        .map(ToString::to_string)
+        .collect();
+    assert!(
+        lines
+            .iter()
+            .any(|line| line.contains("snubbed: act skipped, no acts queue")),
+        "{lines:?}"
+    );
+    for (action, data) in [
+        (
+            CueAction::act("theft"),
+            json!({ "act": { "name": "theft", "actor": "self" } }),
+        ),
+        (
+            CueAction::act("theft").with_victim(),
+            json!({ "act": { "name": "theft", "actor": "self", "victim": "other" } }),
+        ),
+        (
+            CueAction::act("theft").for_other(),
+            json!({ "act": { "name": "theft", "actor": "other" } }),
+        ),
+        (
+            CueAction::act("theft").for_other().with_victim(),
+            json!({ "act": { "name": "theft", "actor": "other", "victim": "self" } }),
+        ),
+    ] {
+        assert!(changes_state(&action), "{action:?}");
+        assert_eq!(serde_json::to_value(&action).unwrap(), data, "{action:?}");
+        assert_eq!(serde_json::from_value::<CueAction>(data).unwrap(), action);
+    }
+    let short: CueAction = serde_json::from_value(json!({ "act": { "name": "theft" } })).unwrap();
+    assert_eq!((short.name(), short), ("act", CueAction::act("theft")));
+    for refused in [
+        json!({ "act": {} }),
+        json!({ "act": { "name": "" } }),
+        json!({ "act": { "name": "theft", "victim": "self" } }),
+        json!({ "act": { "name": "theft", "actor": "other", "victim": "other" } }),
+        json!({ "act": { "name": "theft", "actor": "game" } }),
+        json!({ "act": { "name": "theft", "by": "other" } }),
+    ] {
+        assert!(
+            serde_json::from_value::<CueAction>(refused.clone()).is_err(),
+            "{refused}"
+        );
+    }
+    assert_eq!(
+        check(
+            &world,
+            &json!({ "snubbed": [{ "act": { "name": "arson" } }] })
+        )
+        .unwrap_err(),
+        "component `cues`, field `snubbed.0.act.name`: unknown acts entry `arson`"
+    );
+    assert_eq!(
+        check(
+            &world,
+            &json!({ "cooldown_elapsed": [{ "act": { "name": "theft", "victim": "other" } }] })
+        )
+        .unwrap_err(),
+        "component `cues`, field `cooldown_elapsed.0.act`: unknown cue event with an other entity `cooldown_elapsed`"
+    );
+    assert!(
+        check(
+            &world,
+            &json!({ "cooldown_elapsed": [{ "act": { "name": "theft" } }] })
+        )
+        .is_ok()
+    );
+    assert!(std::panic::catch_unwind(|| CueAction::act("")).is_err());
+    assert!(std::panic::catch_unwind(|| CueAction::taunt(1.0).with_victim()).is_err());
+}
+
+#[test]
 fn a_clip_action_plays_on_the_subject() {
     use tungsten_core::assets::AnimationFrame;
     use tungsten_core::{AnimationData, AnimationRegistry, SpriteAssetId, Transform};
@@ -717,7 +1158,7 @@ mod running {
     }
 
     /// The trace's kinds about `entity`, as lines without their head.
-    fn traced(world: &World, entity: Entity) -> Vec<String> {
+    pub(super) fn traced(world: &World, entity: Entity) -> Vec<String> {
         world
             .resource::<KitTrace>()
             .about(entity)
@@ -1011,6 +1452,43 @@ mod running {
         damage(&mut world, far, 1.0);
         step(&mut world, &mut schedule);
         assert_eq!(volumes(&mut world), [1.0], "50 px from the moved listener");
+    }
+
+    #[test]
+    fn a_noise_action_sounds_at_its_subject() {
+        use crate::Noises;
+        let (mut world, mut schedule) = rig();
+        world.insert_resource(Noises::default());
+        let bell = world.spawn_with((
+            Health::new(5.0),
+            Transform::from_position(Vec2::new(5.0, 6.0)),
+            Tags::new(["team.enemy"]),
+            Cues::new().on("damaged", [CueAction::noise(240.0)]),
+        ));
+        damage(&mut world, bell, 1.0);
+        step(&mut world, &mut schedule);
+        let noises = &world.resource::<Noises>().waiting;
+        assert_eq!(noises.len(), 1);
+        assert_eq!(
+            (noises[0].point, noises[0].radius, noises[0].source),
+            (Vec2::new(5.0, 6.0), 240.0, Some(bell)),
+            "at its centre, made by it"
+        );
+        assert_eq!(noises[0].tags, Some(Tags::new(["team.enemy"])));
+        // Its data form, which refuses no reach and an unknown field.
+        let action = CueAction::noise(240.0);
+        assert_eq!(action.name(), "noise");
+        let data = json!({ "noise": { "radius": 240.0 } });
+        assert_eq!(serde_json::to_value(&action).unwrap(), data);
+        assert_eq!(serde_json::from_value::<CueAction>(data).unwrap(), action);
+        for bad in [
+            json!({ "noise": { "radius": 0 } }),
+            json!({ "noise": { "radius": 240, "loud": true } }),
+        ] {
+            assert!(serde_json::from_value::<CueAction>(bad).is_err());
+        }
+        let refused = std::panic::catch_unwind(|| CueAction::noise(-1.0));
+        assert!(refused.is_err(), "the constructor refuses it too");
     }
 
     #[test]
@@ -3053,6 +3531,48 @@ mod listening {
         assert_eq!(world.resource_mut::<AudioCommands>().drain(), today.drain());
     }
 
+    #[test]
+    fn isometric_pan_reads_the_screens_side() {
+        // A sound at ground (100, 0) and one and a loop at ground (0, 100),
+        // heard from the origin: each one's pan, then the loop's voice pan.
+        let pans = |iso: bool| {
+            let (mut world, mut schedule) = rig();
+            if iso {
+                world.insert_resource(Orientation::Isometric);
+            }
+            world.insert_resource(CueListener::new(1000.0, 2000.0).with_pan(200.0));
+            let blip = || Cues::new().on("rang", [CueAction::sound("blip")]);
+            let east = world.spawn_with((Position(Vec2::new(100.0, 0.0)), blip()));
+            let south = world.spawn_with((Position(Vec2::new(0.0, 100.0)), blip()));
+            let brazier = world.spawn_with((
+                Position(Vec2::new(0.0, 100.0)),
+                Cues::new().on("rang", [CueAction::looping("blip")]),
+            ));
+            for entity in [east, south, brazier] {
+                ring(&mut world, entity);
+            }
+            step(&mut world, &mut schedule);
+            heard(&mut world)
+                .into_iter()
+                .filter_map(|heard| match heard {
+                    Heard::Play {
+                        pan,
+                        looping: false,
+                        ..
+                    }
+                    | Heard::Pan(pan) => Some(pan),
+                    _ => None,
+                })
+                .collect::<Vec<f32>>()
+        };
+        // Under the view ground (100, 0) draws 100 right of the listener and
+        // ground (0, 100) 100 left, though its ground x is the listener's.
+        assert_eq!(pans(true), [0.5, -0.5, quantized(-0.5)]);
+        // The plain view pans by the ground's x, as before: the loop plays
+        // centred, with no pan sent.
+        assert_eq!(pans(false), [0.5, 0.0]);
+    }
+
     fn shakes(world: &World) -> Vec<f32> {
         world
             .resource::<EventQueue<ShakeEvent>>()
@@ -3821,6 +4341,113 @@ mod centred_spawns {
         let refused = std::panic::catch_unwind(|| CueAction::flash().centred());
         assert!(refused.is_err(), "a flash spawns nothing");
     }
+
+    /// Assets with the 10 × 6 `mote`, drawn from its top-left.
+    fn mote_assets() -> AssetRegistry {
+        let mut assets = AssetRegistry::new();
+        assets.register_sprite(
+            "mote".to_string(),
+            FilterMode::Nearest,
+            10,
+            6,
+            PathBuf::from("mote.png"),
+            TextureHandle(0),
+            UvRect::FULL,
+            None,
+            None,
+            None,
+        );
+        assets
+    }
+
+    #[test]
+    fn isometric_centre_of_is_the_sprites_ground_point() {
+        let mut world = World::new();
+        world.insert_resource(mote_assets());
+        let mote: PrefabData =
+            serde_json::from_value(json!({ "tag": "mote", "sprite": { "asset_id": "mote" } }))
+                .unwrap();
+        let mut prefabs = PrefabRegistry::new();
+        prefabs.insert("mote".to_string(), mote);
+        world.insert_resource(prefabs);
+        let art = world.resource::<AssetRegistry>().sprite_id("mote").unwrap();
+        let sprite = world.spawn_with((
+            Transform::from_position(Vec2::new(20.0, 30.0)),
+            tungsten_core::Sprite::new(art),
+        ));
+        let body = world.spawn_with((
+            Position(Vec2::new(10.0, 20.0)),
+            Collider::aabb(Vec2::splat(8.0)).with_offset(Vec2::new(0.0, -8.0)),
+            Transform::from_position(Vec2::new(10.0, 20.0)),
+            tungsten_core::Sprite::new(art),
+        ));
+        // The plain view: the art's centre, as before.
+        assert_eq!(centre_of(&world, sprite), Some(Vec2::new(25.0, 33.0)));
+        assert_eq!(prefab_centre(&world, "mote"), Vec2::new(5.0, 3.0));
+        // Under the view art pixels are no ground distance: a sprite's
+        // centre is its ground point, and a prefab's sprite moves it none.
+        // A body's centre is ground already.
+        world.insert_resource(Orientation::Isometric);
+        assert_eq!(centre_of(&world, sprite), Some(Vec2::new(20.0, 30.0)));
+        assert_eq!(prefab_centre(&world, "mote"), Vec2::ZERO);
+        assert_eq!(centre_of(&world, body), Some(Vec2::new(10.0, 12.0)));
+    }
+
+    #[test]
+    fn isometric_centred_prefab_lands_its_ground_point_on_the_event() {
+        let landed = |iso: bool| {
+            let (mut world, _) = super::rig();
+            world.insert_resource(Time::new());
+            world.insert_resource(CommandBuffer::new());
+            world.register_event::<Struck>();
+            if iso {
+                world.insert_resource(Orientation::Isometric);
+            }
+            let mut schedule = Schedule::new();
+            CuesPlugin.build(&mut schedule, &mut world);
+            schedule.resolve().unwrap();
+            world.insert_resource(mote_assets());
+            let mote: PrefabData =
+                serde_json::from_value(json!({ "tag": "mote", "sprite": { "asset_id": "mote" } }))
+                    .unwrap();
+            world
+                .resource_mut::<PrefabRegistry>()
+                .insert("mote".to_string(), mote);
+            let bell = world.spawn_with((
+                Transform::from_position(Vec2::new(50.0, 50.0)),
+                Cues::new().on(HIT, [CueAction::prefab("mote").centred()]),
+            ));
+            let target = world.spawn();
+            world.resource_mut::<EventQueue<Struck>>().send(Struck::new(
+                bell,
+                target,
+                Vec2::new(20.0, 30.0),
+                1.0,
+            ));
+            world.resource_mut::<Time>().advance_frame(1.0 / 60.0);
+            schedule.run_stage(Stage::FixedUpdate, &mut world, |_, _| {});
+            let mut commands = world.remove_resource::<CommandBuffer>().unwrap();
+            world.flush_reusing(&mut commands);
+            world.insert_resource(commands);
+            let (mote, at) = world
+                .query::<(Entity, &Tag, &Transform)>()
+                .find(|(_, tag, _)| tag.name == "mote")
+                .map(|(entity, _, transform)| (entity, transform.position))
+                .unwrap();
+            (at, centre_of(&world, mote))
+        };
+        // The plain view: the art's centre (5, 3) on the hit, as before.
+        assert_eq!(
+            landed(false),
+            (Vec2::new(15.0, 27.0), Some(Vec2::new(20.0, 30.0)))
+        );
+        // Under the view: its ground point on the hit, where `centre_of`
+        // finds it again.
+        assert_eq!(
+            landed(true),
+            (Vec2::new(20.0, 30.0), Some(Vec2::new(20.0, 30.0)))
+        );
+    }
 }
 
 #[test]
@@ -4094,4 +4721,164 @@ fn the_cutscene_action_names_an_entry_and_plays_in_a_world_cue() {
         check_world_cue(&cue, &world).is_ok(),
         "a world cue may start one"
     );
+}
+
+/// A `Floors` table: layer `world` (0) the base, `world_1` (1) floor 1's
+/// copy of it.
+fn floors_table(world: &mut World) {
+    use tungsten_core::{Above, Floors, PhysicsLayers, insert_floors};
+    let physics = PhysicsLayers::new([("world".to_owned(), 0), ("world_1".to_owned(), 1)]);
+    let levels: [(i8, &[&str]); 1] = [(1, &["world_1"])];
+    let table = Floors::new(24.0, Above::Hide, &["world"], &levels, &physics).unwrap();
+    assert!(insert_floors(world, table));
+}
+
+#[test]
+fn two_floors_a_cues_spawn_and_its_rolled_item_take_its_subjects_floor() {
+    use crate::{GroundItem, Health, damage};
+    use tungsten_core::{Floor, Tag, set_floor};
+    // A hoard on floor 1 killed: its puff, spawned from it, and its rolled
+    // charm, laid with it as the dropper, are on floor 1; without a table
+    // neither takes a floor.
+    for table in [false, true] {
+        let (mut world, mut schedule) = item_rig();
+        world.insert_resource(KitRng::seeded(11));
+        if table {
+            floors_table(&mut world);
+        }
+        let hoard = world.spawn_with((
+            Health::new(1.0),
+            tungsten_core::Transform::from_position(Vec2::new(40.0, 8.0)),
+            Cues::new().on(
+                "killed",
+                [
+                    CueAction::prefab("puff"),
+                    CueAction::roll_item(1).with_item_tags(TagFilter::new().all(["item.charm"])),
+                ],
+            ),
+        ));
+        set_floor(&mut world, hoard, 1);
+        damage(&mut world, hoard, 1.0);
+        running::step(&mut world, &mut schedule);
+        let mut commands = world.remove_resource::<CommandBuffer>().unwrap();
+        world.flush_reusing(&mut commands);
+        world.insert_resource(commands);
+        // (laid, floor) of each tagged spawn: the puff, then the charm.
+        let mut floors: Vec<(bool, Option<i8>)> = world
+            .query::<(Entity, &Tag)>()
+            .map(|(entity, _)| {
+                (
+                    world.has::<GroundItem>(entity),
+                    world.get::<Floor>(entity).map(|floor| floor.0),
+                )
+            })
+            .collect();
+        floors.sort_unstable();
+        let on = table.then_some(1);
+        assert_eq!(floors, [(false, on), (true, on)], "table {table}");
+    }
+}
+
+// Redo 8.13: the climb action.
+
+#[test]
+fn stairway_the_climb_action_takes_the_subjects_link() {
+    use crate::foundation::trace::KitTrace;
+    use crate::{Health, damage};
+    use tungsten_core::assets::room::Room;
+    use tungsten_core::{PhysicsLayers, floor_of};
+    // A hurt keeper takes the inn's stairs at once, its cue's `climb`; a
+    // hurt post at a hearth with no `to` skips it, traced. The data form
+    // names the place, checked against the rooms; a world cue refuses it.
+    #[derive(Clone, Copy)]
+    struct InRoom;
+    let (mut world, mut schedule) = running::rig();
+    world.insert_resource(PhysicsLayers::new([
+        ("world".to_owned(), 0),
+        ("world_1".to_owned(), 1),
+    ]));
+    world.insert_resource(RoomRegistry::new());
+    let inn = Room::from_json(
+        &json!({
+            "version": 1, "cell": [16, 16], "size": [8, 6],
+            "floors": { "base": ["world"], "levels": [{ "floor": 1, "layers": ["world_1"] }] },
+            "places": [
+                { "id": "stairs", "point": [2, 2], "to": "inn.landing" },
+                { "id": "landing", "point": [5, 3], "floor": 1, "to": "inn.stairs" },
+                { "id": "hearth", "point": [1, 4] }
+            ]
+        })
+        .to_string(),
+    )
+    .unwrap();
+    world.insert_room("inn", inn).unwrap();
+    world.spawn_room("inn", Vec2::ZERO, &(InRoom,)).unwrap();
+    let mut commands = world.remove_resource::<CommandBuffer>().unwrap();
+    world.flush_reusing(&mut commands);
+    world.insert_resource(commands);
+    let keeper = world.spawn_with((
+        Health::new(5.0),
+        Position(Vec2::new(30.0, 30.0)),
+        Cues::new().on("damaged", [CueAction::climb("inn.stairs")]),
+    ));
+    let post = world.spawn_with((
+        Health::new(5.0),
+        Position(Vec2::new(10.0, 60.0)),
+        Cues::new().on("damaged", [CueAction::climb("inn.hearth")]),
+    ));
+    damage(&mut world, keeper, 1.0);
+    damage(&mut world, post, 1.0);
+    running::step(&mut world, &mut schedule);
+    assert_eq!(
+        world.get::<Position>(keeper).unwrap().0,
+        Vec2::new(80.0, 48.0)
+    );
+    assert_eq!(floor_of(&world, keeper), 1);
+    assert_eq!(
+        world.get::<Position>(post).unwrap().0,
+        Vec2::new(10.0, 60.0)
+    );
+    assert!(
+        world.resource::<KitTrace>().iter().any(|entry| {
+            entry.entity == post
+                && matches!(
+                    entry.kind,
+                    TraceKind::Skipped {
+                        action: "climb",
+                        why: NO_LINK,
+                        ..
+                    }
+                )
+        }),
+        "a place with no link skips it, traced"
+    );
+    let action: CueAction = serde_json::from_value(json!({ "climb": "inn.stairs" })).unwrap();
+    assert_eq!(action, CueAction::climb("inn.stairs"));
+    assert_eq!(action.name(), "climb");
+    assert_eq!(
+        serde_json::to_value(&action).unwrap(),
+        json!({ "climb": "inn.stairs" })
+    );
+    check(&world, &json!({ "damaged": [{ "climb": "inn.stairs" }] })).unwrap();
+    let error = check(&world, &json!({ "damaged": [{ "climb": "inn.cellar" }] })).unwrap_err();
+    assert!(
+        error.contains("climb") && error.contains("inn.cellar"),
+        "{error}"
+    );
+    let error = check(&world, &json!({ "damaged": [{ "climb": "inn" }] })).unwrap_err();
+    assert!(error.contains("<room>.<place>"), "{error}");
+    let error = serde_json::from_value::<CueAction>(json!({ "climb": "inn" })).unwrap_err();
+    assert!(error.to_string().contains("<room>.<place>"), "{error}");
+    let cue: WorldCueActions = serde_json::from_value(json!([{ "climb": "inn.stairs" }])).unwrap();
+    assert!(
+        check_world_cue(&cue, &world).is_err(),
+        "never in a world cue"
+    );
+}
+
+#[test]
+fn stairway_the_climb_action_keeps_the_actions_size() {
+    // A place's `String`, `Shop`'s size: no cue list grows a byte.
+    assert_eq!(std::mem::size_of::<ActionKind>(), 56);
+    assert_eq!(std::mem::size_of::<CueAction>(), 56);
 }

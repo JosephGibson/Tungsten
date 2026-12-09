@@ -298,3 +298,39 @@ fn a_body_the_step_rests_on_a_solid_stays() {
         moved.join("\n")
     );
 }
+
+#[test]
+fn storeys_free_spot_settles_against_a_bodiless_wall_on_its_own_floor_only() {
+    use crate::floors::{Above, Floor, Floors, insert_floors, set_floor};
+    use crate::physics::PhysicsLayers;
+
+    let layers = PhysicsLayers::new([("world".to_owned(), 0), ("world_1".to_owned(), 1)]);
+    let table = Floors::new(64.0, Above::Hide, &["world"], &[(1, &["world_1"])], &layers).unwrap();
+    let mut world = world(&[]);
+    insert_floors(&mut world, table);
+    // A bodiless wall on floor 1 spanning x 84 to 116.
+    world.spawn_with((
+        Position(Vec2::new(100.0, 100.0)),
+        Collider::aabb(Vec2::splat(16.0)),
+        Floor(1),
+    ));
+    let body = crate_at(&mut world, Vec2::new(112.0, 100.0));
+    assert_eq!(
+        free_spot(&world, body),
+        Some(Vec2::new(112.0, 100.0)),
+        "floor 0 passes floor 1's wall"
+    );
+    set_floor(&mut world, body, 1);
+    assert_eq!(
+        free_spot(&world, body),
+        Some(Vec2::new(120.0, 100.0)),
+        "floor 1 settles beside it"
+    );
+    let inserted = crate_at(&mut world, Vec2::new(112.0, 100.0));
+    world.insert(inserted, Floor(1));
+    assert_eq!(
+        free_spot(&world, inserted),
+        Some(Vec2::new(120.0, 100.0)),
+        "a `Floor` no pass has read yet"
+    );
+}

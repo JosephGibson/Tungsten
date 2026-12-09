@@ -1,0 +1,16 @@
+{
+  "tag": "nova",
+  "components": {
+    "hitbox": {
+      "shape": {
+        "circle": 40
+      },
+      "damage": 0,
+      "filter": {
+        "all": [
+          "team.enemy"
+        ]
+      }
+    }
+  }
+}

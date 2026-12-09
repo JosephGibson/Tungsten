@@ -6,12 +6,13 @@
 //! [`Residents`], its whole entity taken out
 //! ([`take_entity`](tungsten_core::save::take_entity)), or none for one
 //! never promoted. Nothing of a row moves while it is out: its place is a
-//! function of world time, and no resident simulates stats (Q25), so
-//! [`catch_up`] is the empty pass 8.9's second part fills.
+//! function of world time, and a simulated resident keeps its departure
+//! time, from which [`catch_up`] runs it in abstract mode once promoted
+//! (redo 8.9's second part, §2.9).
 //!
 //! The order of an area's change (the design's §9.3): its unload hook
 //! demotes the residents in it before its record is captured; its load
-//! hook catches the rows up, then promotes those whose place is in it.
+//! hook promotes those whose place is in it, then catches the area up.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -24,15 +25,17 @@ use tungsten_core::save::{
     take_entity,
 };
 use tungsten_core::{
-    CommandBuffer, DataRegistry, Entity, MissingAsset, Plugin, PrefabRegistry, Schedule, Stage,
-    TilemapInstance, World, system,
+    CommandBuffer, DataRegistry, Entity, Floors, MissingAsset, Plugin, PrefabRegistry, Schedule,
+    Stage, TilemapInstance, World, set_floor, system,
 };
 
+use crate::ai::mind::Mind;
 use crate::foundation::describe::{
     Bound, ComponentDescription, FieldDescription, FieldType, describe_kind, describe_shape,
 };
 use crate::foundation::spans::{MS_PER_HOUR, SimState};
 use crate::foundation::stats::valid_stat;
+use crate::nav::navigator::{NavGoal, Navigator, navigate};
 use crate::sim::clock::SimClock;
 use crate::story::travel::destination;
 
@@ -50,9 +53,10 @@ const RESIDENTS_SAVE: &str = "residents";
 const HOOK: &str = "kit.residents";
 /// The most blocks a day holds.
 const MOST_BLOCKS: usize = 24;
-/// The components that give an entity a `SimState`, which a resident's
-/// prefab may not name until 8.9's second part catches rows up (Q25).
-const SIMULATING: [&str; 3] = ["sim", "space", "contributes"];
+/// The components that make an entity a place's holder, which a
+/// resident's prefab may not name: a resident is a character (redo 8.9's
+/// second part, §2.9), whose `sim` its catch-up runs.
+const SIMULATING: [&str; 2] = ["space", "contributes"];
 
 /// [`ResidentsPlugin`]'s system, first in `PreUpdate`, where the frame's
 /// command buffer is empty.
@@ -61,7 +65,9 @@ pub const RESIDENTS_TICK: &str = "residents_tick";
 /// A block of a resident's day (8.1's third plan): from `from` to `to`
 /// world hours, wrapping past midnight when `to` is below `from`, at
 /// `<room>.<place>`, doing an activity (`sleep`, `work`, `leisure` or
-/// `any`), which 8.2's choices and 8.9's abstract mode read.
+/// `any`), which 8.2's choices and 8.9's abstract mode read; a mind's
+/// `schedule` input reads `factor`, `[0, 1]`, for an advert outside the
+/// activity (redo 8.2's second plan).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ScheduleBlock {
@@ -70,10 +76,16 @@ pub struct ScheduleBlock {
     at: String,
     #[serde(default = "any")]
     activity: String,
+    #[serde(default = "quarter")]
+    factor: f32,
 }
 
 fn any() -> String {
     "any".to_owned()
+}
+
+fn quarter() -> f32 {
+    0.25
 }
 
 impl ScheduleBlock {
@@ -99,6 +111,13 @@ impl ScheduleBlock {
     #[must_use]
     pub fn activity(&self) -> &str {
         &self.activity
+    }
+
+    /// What a mind's `schedule` input reads for an advert outside its
+    /// activity, `[0, 1]`.
+    #[must_use]
+    pub fn factor(&self) -> f32 {
+        self.factor
     }
 
     /// Whether it holds hour `hour` of the day.
@@ -137,6 +156,9 @@ fn check_block(block: &ScheduleBlock) -> Result<(), String> {
             "activity: `{}` is not a name (`[a-z][a-z0-9_]*`)",
             block.activity
         ));
+    }
+    if !(0.0..=1.0).contains(&block.factor) {
+        return Err(format!("factor: must be 0 to 1 (got {})", block.factor));
     }
     Ok(())
 }
@@ -233,7 +255,7 @@ impl DaySchedule {
     }
 
     /// The world time after `t` at which a block next begins or ends.
-    fn next_change(&self, t: u64, day_ms: u64) -> u64 {
+    pub(crate) fn next_change(&self, t: u64, day_ms: u64) -> u64 {
         let day_ms = day_ms.max(1);
         let day = t - t % day_ms;
         self.blocks
@@ -275,7 +297,7 @@ fn check_schedule(schedule: &DaySchedule, world: &World) -> Result<(), MissingAs
 }
 
 /// A place's room and ID against the World's rooms, when it holds any.
-fn check_place(world: &World, field: &str, at: &str) -> Result<(), MissingAsset> {
+pub(crate) fn check_place(world: &World, field: &str, at: &str) -> Result<(), MissingAsset> {
     let Some(rooms) = world
         .get_resource::<RoomRegistry>()
         .filter(|rooms| rooms.ids().next().is_some())
@@ -360,7 +382,7 @@ fn check_residents(list: &ResidentList, world: &World) -> Result<(), MissingAsse
         if let Some(component) = simulating(world, &decl.prefab) {
             return Err(MissingAsset::new(
                 format!("{key}.prefab"),
-                "resident's prefab with no `sim`, `space` or `contributes` until 8.9's catch-up",
+                "resident's prefab with no `space` or `contributes`: a resident is a character",
                 format!("{} (names `{component}`)", decl.prefab),
             ));
         }
@@ -406,10 +428,14 @@ impl Resident {
 
 /// The residents not live (8.1's third plan), a World resource saved as
 /// `residents`: per declared key, its taken entity, or none for one never
-/// promoted.
+/// promoted; and the world time each simulated one left at, which its
+/// catch-up starts from (redo 8.9's second part, §2.9; none in an older
+/// save).
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Residents {
     rows: BTreeMap<String, Option<TakenEntity>>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    departed: BTreeMap<String, u64>,
     /// The world time the next block changes at; recomputed at each tick
     /// that runs, after a restore and after an area's change; not saved.
     #[serde(skip)]
@@ -420,9 +446,9 @@ pub struct Residents {
 }
 
 impl PartialEq for Residents {
-    /// What a save holds: the rows.
+    /// What a save holds: the rows and their departures.
     fn eq(&self, other: &Self) -> bool {
-        self.rows == other.rows
+        self.rows == other.rows && self.departed == other.departed
     }
 }
 
@@ -477,7 +503,7 @@ fn declared(world: &World) -> BTreeMap<String, ResidentDecl> {
 }
 
 /// World milliseconds in a day of the World's calendar.
-fn day_ms(world: &World) -> u64 {
+pub(crate) fn day_ms(world: &World) -> u64 {
     world
         .get_resource::<SimClock>()
         .map_or(24 * 3_600_000, |clock| clock.calendar_in_use().day_ms())
@@ -504,8 +530,25 @@ fn room_loaded(world: &World, room: &str) -> bool {
             .is_some_and(|instance| world.is_alive(instance))
 }
 
+/// Under a [`Floors`] table, `entity` put on the floor of `room`'s place
+/// `place`, at whose spot it stands (redo 8.13); nothing without one, or
+/// for a place the rooms lack.
+fn on_place_floor(world: &mut World, entity: Entity, room: &str, place: &str) {
+    if !world.has_resource::<Floors>() {
+        return;
+    }
+    let Some(floor) = world
+        .get_resource::<RoomRegistry>()
+        .and_then(|rooms| rooms.place(room, place))
+        .map(|place| place.floor)
+    else {
+        return;
+    };
+    set_floor(world, entity, floor);
+}
+
 /// The spot of `room`'s place `place` in world pixels, while it is loaded.
-fn spot(world: &World, room: &str, place: &str) -> Option<Vec2> {
+pub(crate) fn spot(world: &World, room: &str, place: &str) -> Option<Vec2> {
     if !room_loaded(world, room) {
         return None;
     }
@@ -584,7 +627,8 @@ impl std::fmt::Display for ResidentError {
 impl std::error::Error for ResidentError {}
 
 /// Demotes the live resident `entity` (8.1's third plan): its whole entity
-/// taken out into its row.
+/// taken out into its row, and a simulated one's departure time kept for
+/// its catch-up (redo 8.9's second part, §2.9).
 ///
 /// # Errors
 ///
@@ -595,8 +639,20 @@ pub fn demote(world: &mut World, entity: Entity) -> Result<(), ResidentError> {
         .get::<Resident>(entity)
         .map(|resident| resident.key.clone())
         .ok_or(ResidentError::NotResident)?;
+    let left = world
+        .has::<SimState>(entity)
+        .then(|| {
+            world
+                .get_resource::<SimClock>()
+                .filter(|clock| clock.started())
+                .map(SimClock::now)
+        })
+        .flatten();
     let taken = take_entity(world, entity).map_err(|err| ResidentError::Save(err.to_string()))?;
     let residents = residents_mut(world);
+    if let Some(now) = left {
+        residents.departed.insert(key.clone(), now);
+    }
     residents.rows.insert(key, Some(taken));
     residents.next_change = None;
     Ok(())
@@ -604,9 +660,11 @@ pub fn demote(world: &mut World, entity: Entity) -> Result<(), ResidentError> {
 
 /// Promotes resident `key` into loaded room `room` (8.1's third plan): its
 /// row's entity put there, or, for one never promoted, its prefab spawned
-/// saved in the room; then [`Resident`], its spot by its schedule and the
-/// game's `on_promote` hook. An entity that holds a `SimState` anyway is
-/// taken back to its row, warned once (Q25).
+/// saved in the room; then [`Resident`], its spot by its schedule, on the
+/// spot's floor under a [`Floors`] table (redo 8.13), and the game's
+/// `on_promote` hook. A simulated one is caught up from its
+/// departure, at its room's load or after the tick that promoted it (redo
+/// 8.9's second part, §2.9).
 ///
 /// # Errors
 ///
@@ -624,9 +682,8 @@ pub fn promote(world: &mut World, key: &str, room: &str) -> Result<Entity, Resid
         return Err(ResidentError::Live(key.to_owned()));
     }
     let now = world.get_resource::<SimClock>().map_or(0, SimClock::now);
-    let at = belongs(world, key, now)
-        .filter(|belongs| belongs.room == room)
-        .and_then(|belongs| belongs.spot);
+    let here = belongs(world, key, now).filter(|belongs| belongs.room == room);
+    let at = here.as_ref().and_then(|belongs| belongs.spot);
     let marker = (Resident {
         key: key.to_owned(),
     },);
@@ -641,8 +698,18 @@ pub fn promote(world: &mut World, key: &str, room: &str) -> Result<Entity, Resid
         prepared.saved(world, Some(room)).with(marker).spawn(world)
     };
     residents_mut(world).rows.remove(key);
-    if let Some(at) = at {
+    if let Some(here) = &here
+        && let Some(at) = here.spot
+    {
         teleport(world, entity, at);
+        on_place_floor(world, entity, &here.room, &here.place);
+    }
+    // Its navigator goes after its place, where it stands; one without a
+    // navigator reads no schedule here.
+    if world.has::<Navigator>(entity)
+        && let Some(belongs) = belongs(world, key, now).filter(|belongs| belongs.room == room)
+    {
+        walk_to(world, entity, &belongs);
     }
     if let Some(hook) = world
         .get_resource::<ResidentSettings>()
@@ -650,13 +717,10 @@ pub fn promote(world: &mut World, key: &str, room: &str) -> Result<Entity, Resid
     {
         hook(world, entity);
     }
-    if world.has::<SimState>(entity) {
-        warn_once(
-            world,
-            key,
-            "a promoted resident holds a SimState; taken back to its row until 8.9's catch-up",
-        );
-        demote(world, entity)?;
+    if let Some(left) = residents_mut(world).departed.remove(key)
+        && world.has::<SimState>(entity)
+    {
+        crate::sim::activity::arrived(world, entity, left);
     }
     Ok(entity)
 }
@@ -676,11 +740,16 @@ fn warn_once(world: &mut World, key: &str, why: &str) {
     }
 }
 
-/// The catch-up of `room`'s rows at its entry (8.1's third plan's
-/// extension point, the design's §9.3 step 2): empty here, since a row
-/// changes nothing while it is out; 8.9's second part runs abstract-mode
-/// catch-up for rows of simulated residents in it.
-pub fn catch_up(_world: &mut World, _room: &str) {}
+/// The catch-up of `room` at its entry (the design's §9.3 step 2, redo
+/// 8.9's second part, §2.9): every sim holder of the room run in abstract
+/// mode from its departure to now, a promoted population row from its
+/// own, a resident from its row's, the room's restored holders from the
+/// room's, which [`PopulationPlugin`](crate::sim::PopulationPlugin)
+/// records (without it they stay the live pass's); then each stands at
+/// its activity's spot. A holder that never left is the live pass's.
+pub fn catch_up(world: &mut World, room: &str) {
+    crate::sim::activity::catch_up_area(world, room);
+}
 
 /// Every declared resident brought to world time `now`: a live one moved
 /// to its block's spot in its room, demoted when its block names another,
@@ -697,9 +766,20 @@ fn settle(world: &mut World, now: u64, only: Option<&str>) {
             if only.is_some_and(|only| room.as_deref() != Some(only)) {
                 continue;
             }
+            // One with a navigator walks: to its place in its room, or to
+            // the door toward its block's room, where the tick demotes it;
+            // one with a mind is its mind's to walk, its schedule a
+            // consideration (redo 8.2's second plan).
+            if world.has::<Navigator>(entity) {
+                if !world.has::<Mind>(entity) {
+                    walk_to(world, entity, &belongs);
+                }
+                continue;
+            }
             if room.as_deref() == Some(belongs.room.as_str()) {
                 if let Some(at) = belongs.spot {
                     teleport(world, entity, at);
+                    on_place_floor(world, entity, &belongs.room, &belongs.place);
                 }
                 continue;
             }
@@ -735,6 +815,54 @@ fn settle(world: &mut World, now: u64, only: Option<&str>) {
     }
 }
 
+/// `entity`'s navigator sent after `belongs`'s place, unless it already
+/// goes there alone.
+fn walk_to(world: &mut World, entity: Entity, belongs: &Belongs) {
+    let goal = NavGoal::place(format!("{}.{}", belongs.room, belongs.place));
+    if world
+        .get::<Navigator>(entity)
+        .is_some_and(|navigator| navigator.goals() != [goal.clone()])
+    {
+        navigate(world, entity, goal);
+    }
+}
+
+/// Each live resident with a navigator that has arrived at a door while its
+/// block names another room, in key order, demoted there and promoted into
+/// that room when it is loaded: a walk out by the door. Only an arrival at
+/// a door gives one, which a complete path alone gives, so a resident short
+/// of a door it cannot reach stays live. Runs only while a resident and a
+/// navigator are present.
+fn leave_by_doors(world: &mut World, now: u64) {
+    if !(world.has_any::<Resident>() && world.has_any::<Navigator>()) {
+        return;
+    }
+    let mut leaving: Vec<(String, Entity)> = world
+        .query::<(Entity, &Resident, &Navigator)>()
+        .filter(|(_, _, navigator)| navigator.door().is_some())
+        .map(|(entity, resident, _)| (resident.key.clone(), entity))
+        .collect();
+    leaving.sort_by(|a, b| a.0.cmp(&b.0));
+    for (key, entity) in leaving {
+        let Some(belongs) = belongs(world, &key, now) else {
+            continue;
+        };
+        let room = world.get::<Saved>(entity).and_then(Saved::area);
+        if room == Some(belongs.room.as_str()) {
+            continue;
+        }
+        if let Err(err) = demote(world, entity) {
+            log::warn!("residents: `{key}` at its door: {err}");
+            continue;
+        }
+        if room_loaded(world, &belongs.room)
+            && let Err(err) = promote(world, &key, &belongs.room)
+        {
+            log::warn!("residents: `{key}`: {err}");
+        }
+    }
+}
+
 /// The world time the next block of any resident changes at, after `now`.
 fn next_change(world: &World, now: u64) -> u64 {
     let day = day_ms(world);
@@ -758,24 +886,31 @@ fn residents_tick(world: &mut World) {
     else {
         return;
     };
+    let quiet = world
+        .get_resource::<CommandBuffer>()
+        .is_none_or(CommandBuffer::is_empty);
+    if quiet {
+        leave_by_doors(world, now);
+        // One a door or a game promoted since, caught up now.
+        crate::sim::activity::catch_up_arrivals(world);
+    }
     let due = world
         .get_resource::<Residents>()
         .is_none_or(|residents| residents.next_change.is_none_or(|next| now >= next));
-    if !due
-        || world
-            .get_resource::<CommandBuffer>()
-            .is_some_and(|buffer| !buffer.is_empty())
-    {
+    if !due || !quiet {
         return;
     }
     settle(world, now, None);
+    crate::sim::activity::catch_up_arrivals(world);
     let next = next_change(world, now);
     residents_mut(world).next_change = Some(next);
 }
 
-/// The unload hook: every live resident of the area demoted, before its
-/// record is captured (the design's §9.3 step 1).
+/// The unload hook: the area's population members taken out into their
+/// rows, then every live resident of the area demoted, before its record
+/// is captured (the design's §9.3 step 1).
 fn on_unload(world: &mut World, area: &str) {
+    crate::sim::population::demote_area(world, area);
     let leaving: Vec<Entity> = world
         .query::<(Entity, &Resident, &Saved)>()
         .filter(|(_, _, saved)| saved.area() == Some(area))
@@ -789,10 +924,12 @@ fn on_unload(world: &mut World, area: &str) {
     residents_mut(world).next_change = None;
 }
 
-/// The load hook: the area's rows caught up, then its residents settled to
-/// their blocks, those whose place is in it promoted (§9.3 step 2).
+/// The load hook (§9.3 step 2, redo 8.9's second part, §2.9): the area's
+/// population rows promoted and its residents settled to their blocks,
+/// those whose place is in it promoted; then the area caught up, each
+/// holder standing at its activity's spot.
 fn on_load(world: &mut World, area: &str) {
-    catch_up(world, area);
+    crate::sim::population::promote_area(world, area);
     if let Some(now) = world
         .get_resource::<SimClock>()
         .filter(|clock| clock.started())
@@ -800,6 +937,7 @@ fn on_load(world: &mut World, area: &str) {
     {
         settle(world, now, Some(area));
     }
+    catch_up(world, area);
     residents_mut(world).next_change = None;
 }
 
@@ -965,6 +1103,17 @@ fn describe_residents(world: &mut World) {
             )
             .default(r#""any""#),
         )
+        .field(
+            FieldDescription::new(
+                "factor",
+                FieldType::F32 {
+                    min: Bound::Inclusive(0.0),
+                    max: Bound::Inclusive(1.0),
+                },
+                "what a mind's `schedule` input reads for an advert outside the activity (redo 8.2)",
+            )
+            .default("0.25"),
+        )
         .sample(r#"{ "from": 6, "to": 18, "at": "quay.nets", "activity": "work" }"#)
         .roundtrip(round_trip_block),
     );
@@ -974,7 +1123,7 @@ fn describe_residents(world: &mut World) {
             .field(FieldDescription::new(
                 "prefab",
                 FieldType::Prefab,
-                "its prefab; one that names `sim`, `space` or `contributes` is refused until 8.9's catch-up",
+                "its prefab; one that names `space` or `contributes` is refused (a resident is a character)",
             ))
             .field(FieldDescription::new(
                 "schedule",

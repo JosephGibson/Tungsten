@@ -10,8 +10,8 @@ use tungsten_core::{
 };
 
 use crate::foundation::describe::{
-    ComponentDescription, FieldDescription, FieldType, PLATFORMER, RPG, TOP_DOWN, describe,
-    round_trip,
+    ComponentDescription, FieldDescription, FieldType, PLATFORMER, RPG, SHOOTER, TOP_DOWN,
+    describe, round_trip,
 };
 use crate::foundation::inspect::register_rows;
 use crate::foundation::phases::{Phase, ensure_phases};
@@ -162,6 +162,7 @@ impl Plugin for ZonePlugin {
             .genre(PLATFORMER)
             .genre(TOP_DOWN)
             .genre(RPG)
+            .genre(SHOOTER)
             .sample("{}")
             .roundtrip(round_trip::<ZoneDef>),
         );

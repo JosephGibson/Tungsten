@@ -575,3 +575,44 @@ fn a_push_moves_a_mover_by_its_walls() {
     let plain = serde_json::to_value(TopDownMover::new(120.0)).unwrap();
     assert!(plain.get("push").is_none(), "no push written at rest");
 }
+
+/// Floors over the physics layers `world`, 0, and its floor-1 copy
+/// `world_1`, 1 (redo 8.13), made the World's.
+fn floors_table(world: &mut World) {
+    use tungsten_core::{Above, Floors, PhysicsLayers, insert_floors};
+    let physics = PhysicsLayers::new([("world".to_owned(), 0), ("world_1".to_owned(), 1)]);
+    let levels: [(i8, &[&str]); 1] = [(1, &["world_1"])];
+    let table = Floors::new(24.0, Above::Hide, &["world"], &levels, &physics).unwrap();
+    assert!(insert_floors(world, table));
+}
+
+#[test]
+fn another_floor_a_top_down_mover_walks_through_a_floor_0_wall_on_floor_1() {
+    use tungsten_core::set_floor;
+    let (mut world, mut schedule) = rig();
+    floors_table(&mut world);
+    // A floor-0 box whose top is at y 80 and a floor-1 one whose top is at
+    // y 180, both in the way down; a mover on each floor at the origin.
+    world.spawn_with(RigidBodyBundle::r#static(
+        Position::new(0.0, 100.0),
+        Collider::aabb(Vec2::splat(20.0)),
+    ));
+    let upper = world.spawn_with(RigidBodyBundle::r#static(
+        Position::new(0.0, 200.0),
+        Collider::aabb(Vec2::splat(20.0)),
+    ));
+    set_floor(&mut world, upper, 1);
+    let below = mover_at(&mut world, Vec2::ZERO, Vec2::Y);
+    let above = mover_at(&mut world, Vec2::ZERO, Vec2::Y);
+    set_floor(&mut world, above, 1);
+    steps(&mut world, &mut schedule, 120);
+    let (below, above) = (position(&world, below), position(&world, above));
+    assert!(
+        below.x.abs() < 1e-6 && below.y <= 70.0 && below.y > 69.9,
+        "floor 0's box stops floor 0's: {below}"
+    );
+    assert!(
+        above.x.abs() < 1e-6 && above.y <= 170.0 && above.y > 169.9,
+        "floor 1's passes it and stops at its own floor's: {above}"
+    );
+}

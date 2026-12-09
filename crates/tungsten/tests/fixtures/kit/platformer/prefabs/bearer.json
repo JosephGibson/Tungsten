@@ -1,0 +1,15 @@
+{
+  "tag": "bearer",
+  "components": {
+    "points": {
+      "hand": [
+        6,
+        -10
+      ],
+      "head": [
+        0,
+        -20
+      ]
+    }
+  }
+}

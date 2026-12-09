@@ -16,6 +16,7 @@ use crate::foundation::describe::{
 use crate::foundation::inspect::{point, register_rows};
 use crate::foundation::phases::{Phase, ensure_phases};
 use crate::foundation::{below_one, finite, finite_vec2, positive};
+use crate::lifecycle::hit_stop::Stopped;
 use crate::motion::drive::{
     Body, Driver, Skip, Warned, Write, body_of, driver_of, step_position, write_velocity,
 };
@@ -611,7 +612,7 @@ struct Runner {
 
 impl Runner {
     /// Advances every oscillator's clock by the step and moves its position
-    /// channel by the wave's change.
+    /// channel by the wave's change; a stopped one's clock holds.
     fn run(&mut self, world: &mut World) {
         let dt = step_dt(world);
         if dt <= 0.0 {
@@ -623,7 +624,15 @@ impl Runner {
                 .query::<(Entity, &Oscillator)>()
                 .map(|(entity, _)| entity),
         );
+        let stopped = Stopped::of(world);
         for &entity in &self.entities {
+            if stopped.has(entity) {
+                // Its clock's history holds, so its presented rotation and
+                // scale hold at any alpha.
+                let oscillator = world.get_mut::<Oscillator>(entity).unwrap();
+                oscillator.prev_clock = oscillator.clock;
+                continue;
+            }
             let (change, moves) = {
                 let oscillator = world.get_mut::<Oscillator>(entity).unwrap();
                 let before = oscillator.displacement();

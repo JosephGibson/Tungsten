@@ -1,0 +1,29 @@
+{
+  "tag": "bullock",
+  "components": {
+    "rigid_body": {
+      "kind": "kinematic",
+      "shape": {
+        "kind": "aabb",
+        "half_extents": [
+          12,
+          9
+        ]
+      }
+    },
+    "attack_tokens": {
+      "kinds": {
+        "bite": 1
+      }
+    },
+    "smart_object": {
+      "adverts": [
+        {
+          "id": "prey",
+          "behaviour": "worry",
+          "capacity": 6
+        }
+      ]
+    }
+  }
+}

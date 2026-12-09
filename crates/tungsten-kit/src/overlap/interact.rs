@@ -7,12 +7,13 @@ use serde::{Deserialize, Serialize};
 use tungsten_core::text::TextOutline;
 use tungsten_core::ui::{InputDevice, PromptText, UiRouter};
 use tungsten_core::{
-    ActionMap, Entity, EventQueue, Inspectable, Plugin, Schedule, SpawnContext, World, WorldLabel,
-    WorldLabels, system,
+    ActionMap, Entity, EventQueue, Floors, Inspectable, Plugin, Schedule, SpawnContext, World,
+    WorldLabel, WorldLabels, floor_of, system,
 };
 
 use crate::foundation::describe::{
-    Bound, ComponentDescription, FieldDescription, FieldType, RPG, TOP_DOWN, describe, round_trip,
+    Bound, ComponentDescription, FieldDescription, FieldType, RPG, SHOOTER, TOP_DOWN, describe,
+    round_trip,
 };
 use crate::foundation::inspect::register_rows;
 use crate::foundation::phases::{Phase, ensure_phases};
@@ -20,7 +21,7 @@ use crate::foundation::saved::order_of;
 use crate::foundation::tags::{TagFilter, TagFilterDef, Tags, check_declared};
 use crate::foundation::trace::{TraceKind, trace};
 use crate::intent::action_input::{ACTION_INPUT, ActionInput, Intent};
-use crate::lifecycle::ended::Despawning;
+use crate::lifecycle::ended::{Despawning, ending};
 use crate::motion::drive::centre_of;
 use crate::present::labels::srgb_byte;
 use crate::story::condition::{Condition, describe_conditions};
@@ -44,7 +45,8 @@ const OUTLINE: TextOutline = TextOutline::new([12, 12, 16, 255], 1.0);
 /// `when` holds, and sends an [`Interacted`] once a press of its `Intent`
 /// slot while it has one. Its prompt, the focus's verb after the binding
 /// of the action its [`ActionInput`] reads into that slot, floats over the
-/// focus once a frame.
+/// focus once a frame. Under a [`Floors`] table its focus is on its own
+/// floor and its prompt on the focus's (redo 8.13).
 ///
 /// Scene name `interactor`:
 /// `{ "slot": "interact", "reach": 48, "font": "engine_mono", "size": 14, "color": [1, 1, 1, 1] }`,
@@ -619,8 +621,56 @@ fn interact(world: &mut World, scan: &mut Scan) {
     }
 }
 
-/// `me`'s focus among `targets`, sorted by order key: the nearest in reach
-/// that it may use, the earliest of equals; with its centre.
+/// `user` uses `object` itself (redo 8.2's second plan, a behaviour's
+/// `use`), whatever its focus: within its interactor's reach plus the
+/// object's radius, and on its floor under a [`Floors`] table, when it has
+/// an [`Interactor`] (one without reaches anywhere), the object's `who` and
+/// `when` passing as a focus needs and
+/// the object not leaving play; the same [`Interacted`] is sent and
+/// traced as a press sends, so a player's press and a mind's use reach
+/// the same cues. Whether it was used.
+pub(crate) fn use_object(world: &mut World, user: Entity, object: Entity) -> bool {
+    if user == object
+        || !world.is_alive(object)
+        || world.has::<Despawning>(object)
+        || ending(world, object)
+    {
+        return false;
+    }
+    let Some(at) = centre_of(world, object) else {
+        return false;
+    };
+    let Some(interactable) = world.get::<Interactable>(object) else {
+        return false;
+    };
+    if let Some(interactor) = world.get::<Interactor>(user) {
+        let within = interactor.reach + interactable.radius;
+        let Some(centre) = centre_of(world, user) else {
+            return false;
+        };
+        if at.distance_squared(centre) > within * within
+            || (world.has_resource::<Floors>() && floor_of(world, user) != floor_of(world, object))
+        {
+            return false;
+        }
+    }
+    if !interactable.offered(world, object, user) {
+        return false;
+    }
+    trace(world, object, || TraceKind::Event {
+        name: "interacted",
+        other: Some(user),
+        amount: None,
+    });
+    if let Some(queue) = world.get_resource_mut::<EventQueue<Interacted>>() {
+        queue.send(Interacted::new(object, user, at));
+    }
+    true
+}
+
+/// `me`'s focus among `targets`, sorted by order key: the nearest in reach,
+/// on its floor under a `Floors` table, that it may use, the earliest of
+/// equals; with its centre.
 fn focus_of(
     world: &World,
     me: Entity,
@@ -628,9 +678,10 @@ fn focus_of(
 ) -> Option<(Entity, Vec2)> {
     let reach = world.get::<Interactor>(me)?.reach;
     let centre = centre_of(world, me)?;
+    let floor = world.has_resource::<Floors>().then(|| floor_of(world, me));
     let mut best: Option<(f32, Entity, Vec2)> = None;
     for &(target, at, radius, _) in targets {
-        if target == me {
+        if target == me || floor.is_some_and(|floor| floor_of(world, target) != floor) {
             continue;
         }
         let within = reach + radius;
@@ -678,6 +729,10 @@ fn interact_prompt(world: &mut World, held: &mut Vec<Entity>) {
             continue;
         };
         let offset = interactable.offset;
+        // Under a `Floors` table, on its focus's floor (redo 8.13).
+        let floor = world
+            .has_resource::<Floors>()
+            .then(|| floor_of(world, focus));
         let stale = world
             .get::<Interactor>(me)
             .and_then(|interactor| interactor.prompt.as_ref())
@@ -700,7 +755,7 @@ fn interact_prompt(world: &mut World, held: &mut Vec<Entity>) {
         let interactor = world.get_mut::<Interactor>(me).expect("queried");
         interactor.prompt = Some((focus, prompt));
         let [r, g, b, a] = interactor.color;
-        let label = WorldLabel::new(text, anchor, interactor.font.clone(), interactor.size)
+        let mut label = WorldLabel::new(text, anchor, interactor.font.clone(), interactor.size)
             .with_offset(offset)
             .with_pivot(Vec2::new(0.5, 1.0))
             .with_color([
@@ -710,6 +765,7 @@ fn interact_prompt(world: &mut World, held: &mut Vec<Entity>) {
                 (a.clamp(0.0, 1.0) * 255.0).round() as u8,
             ])
             .with_outline(OUTLINE);
+        label.floor = floor;
         world.resource_mut::<WorldLabels>().push(label);
     }
 }
@@ -820,6 +876,7 @@ fn describe_interact(world: &mut World) {
         .event("Interacted")
         .genre(TOP_DOWN)
         .genre(RPG)
+        .genre(SHOOTER)
         .sample(r#"{ "verb": "Talk" }"#)
         .roundtrip(round_trip::<Interactable>),
     );

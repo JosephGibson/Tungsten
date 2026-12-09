@@ -2,16 +2,19 @@
 //! scene, a point of the game's world or a screen, the actions before it,
 //! the camera, overlays, the UI and one capture or a loop) and run as
 //! `tungsten run` runs one, so a review sheet, a loop, an area still or a
-//! screen is one command.
+//! screen is one command. `asset review` shoots its scenes through
+//! [`shoot`], in-process.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 
-use anyhow::Context;
+use anyhow::{Context, anyhow};
 use serde_json::{Value, json};
-use tungsten_core::script::OverlayStep;
+use tungsten_core::script::{OverlayStep, Report};
 
 use crate::args::RunArgs;
-use crate::run;
+use crate::{check, run};
 
 /// What the shot shows.
 #[derive(Debug, Clone, PartialEq)]
@@ -20,7 +23,8 @@ pub(crate) enum Subject {
     Sheet(Vec<String>),
     /// A scene file on an empty stage, the camera fitted to it.
     Scene(PathBuf),
-    /// A point of the game's own world, the camera's centre.
+    /// A point of the game's own world, the camera's centre: a ground
+    /// point under the isometric view, which the `camera` step converts.
     At([f32; 2]),
     /// A screen, opened by its `ui_screens` ID or registered name on the
     /// frame after the `--after` actions (redo 7.20).
@@ -54,7 +58,7 @@ pub(crate) struct RenderArgs {
     pub(crate) after: Vec<(String, Option<Value>)>,
     pub(crate) view: Option<View>,
     pub(crate) size: [u32; 2],
-    /// The overlays turned on; none when neither is given.
+    /// The overlays turned on; none when none is given.
     pub(crate) overlay: OverlayStep,
     pub(crate) ui: bool,
     pub(crate) shot: Shot,
@@ -99,6 +103,69 @@ pub(crate) fn run(dir: &Path, args: &RenderArgs) -> anyhow::Result<bool> {
         println!("wrote {}", dir.join(&args.out).display());
     }
     Ok(passed)
+}
+
+/// One shot of a review's scene: `args`' script run on the game in `dir`
+/// as `run` runs one, with `env` set for the game (03's
+/// `TUNGSTEN_FIXTURE`); its failures and summary printed. `true` when the
+/// script passed, the PNGs written.
+pub(crate) fn shoot(
+    dir: &Path,
+    args: &RenderArgs,
+    env: &BTreeMap<String, String>,
+) -> anyhow::Result<bool> {
+    let temp = std::env::temp_dir();
+    let stem = format!("tungsten-shot-{}", std::process::id());
+    let script_path = temp.join(format!("{stem}.json"));
+    let report = temp.join(format!("{stem}-report.json"));
+    let user_dir = temp.join(format!("{stem}-user"));
+    let _ = std::fs::remove_file(&report);
+    let _ = std::fs::remove_dir_all(&user_dir);
+    let passed = shot(dir, args, env, &script_path, &report, &user_dir);
+    let _ = std::fs::remove_file(&script_path);
+    let _ = std::fs::remove_file(&report);
+    let _ = std::fs::remove_dir_all(&user_dir);
+    passed
+}
+
+/// `shoot`'s run, its script, report and user folder at the paths given.
+fn shot(
+    dir: &Path,
+    args: &RenderArgs,
+    env: &BTreeMap<String, String>,
+    script_path: &Path,
+    report: &Path,
+    user_dir: &Path,
+) -> anyhow::Result<bool> {
+    let text = serde_json::to_string_pretty(&script(dir, args))? + "\n";
+    std::fs::write(script_path, text)
+        .with_context(|| format!("cannot write the script '{}'", script_path.display()))?;
+    run::load(script_path)?;
+    check::require_game(dir)?;
+    std::fs::create_dir_all(user_dir)
+        .with_context(|| format!("cannot make the user folder '{}'", user_dir.display()))?;
+    let mut command = Command::new("cargo");
+    command.envs(env);
+    let status = check::run_game(
+        dir,
+        args.release,
+        &[
+            (run::SCRIPT_ENV, script_path),
+            (run::REPORT_ENV, report),
+            (run::USER_DIR_ENV, user_dir),
+        ],
+        &mut command,
+    )?;
+    let text = std::fs::read_to_string(report).map_err(|_| {
+        anyhow!("the game stopped ({status}) before writing its report; its output above says why")
+    })?;
+    let parsed: Report = serde_json::from_str(&text)
+        .with_context(|| format!("the report '{}' is not a script report", report.display()))?;
+    for line in run::failures(&parsed) {
+        println!("{line}");
+    }
+    println!("{}", run::summary(&parsed));
+    Ok(parsed.passed)
 }
 
 /// The script `args` asks for, its paths made absolute against `dir`: the
@@ -223,8 +290,11 @@ pub(crate) fn args(
             match name {
                 "physics" => overlay.physics = Some(true),
                 "kit" => overlay.kit = Some(true),
+                "view" => overlay.view = Some(true),
                 other => {
-                    return Err(format!("`--overlay`: `{other}` is not physics or kit"));
+                    return Err(format!(
+                        "`--overlay`: `{other}` is not physics or kit or view"
+                    ));
                 }
             }
         }

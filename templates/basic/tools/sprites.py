@@ -1,145 +1,31 @@
 """The game's sprites, drawn from filled shapes and written as RGBA PNG.
 
-Each sprite is a list of shapes painted in order, each sampled 4 × 4 times
-per pixel, so its edges are smooth; only arithmetic and comparisons decide
-a pixel, so a render repeats pixel for pixel. Every sprite fills a 32 × 32
+Each sprite is a list of the toolkit's shapes (`toolkit/shapes.py`) painted
+in order, each sampled 4 × 4 times per pixel, so its edges are smooth; only
+arithmetic and comparisons decide a pixel, so a render repeats pixel for
+pixel, and `toolkit/png.py` writes it. Every sprite fills a 32 × 32
 canvas, its art centred, as M36's `player.png` does: the engine draws a
 sprite's top-left corner at its entity's point, so each sprite's middle
 is 16 px right of and below it, where the prefabs centre their shapes.
 The enemy turns through four frames, and the bolt's impact sparks are a
-particle sprite at their own small size. `--check` compares decoded
-pixels, since deflate's bytes differ between zlib builds. `player.png`
-itself is not drawn here.
+particle sprite at their own small size. `player.png` itself is not drawn
+here. It is the `sprites` family's builder (`tools/families/sprites.json`),
+which `tungsten asset build` runs.
 
     python3 -B tools/sprites.py            # write assets/sprites/
     python3 -B tools/sprites.py --out DIR  # write DIR instead
-    python3 -B tools/sprites.py --check    # compare assets/sprites/ pixel for pixel
 """
 import argparse
 import math
 import pathlib
-import struct
 import sys
-import zlib
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from toolkit.png import encode  # noqa: E402
+from toolkit.shapes import box, centred, circle, polygon, render  # noqa: E402
 
 SPRITES = pathlib.Path(__file__).resolve().parent.parent / 'assets' / 'sprites'
-GRID = 4
-CANVAS = 32
-SIGNATURE = b'\x89PNG\r\n\x1a\n'
-
-
-def circle(cx, cy, r):
-    """A disc about (cx, cy)."""
-    return lambda x, y: (x - cx) ** 2 + (y - cy) ** 2 <= r * r
-
-
-def box(x0, y0, x1, y1, radius=0.0):
-    """A rectangle, its corners rounded by `radius`."""
-    def inside(x, y):
-        if not (x0 <= x <= x1 and y0 <= y <= y1):
-            return False
-        dx = max(x0 + radius - x, 0.0, x - (x1 - radius))
-        dy = max(y0 + radius - y, 0.0, y - (y1 - radius))
-        return dx * dx + dy * dy <= radius * radius
-    return inside
-
-
-def polygon(*points):
-    """A polygon by its corners, even-odd."""
-    edges = list(zip(points, points[1:] + points[:1]))
-
-    def inside(x, y):
-        hit = False
-        for (ax, ay), (bx, by) in edges:
-            if (ay > y) != (by > y) and x < ax + (y - ay) * (bx - ax) / (by - ay):
-                hit = not hit
-        return hit
-    return inside
-
-
-def centred(width, height, layers):
-    """`layers`, drawn `width` × `height`, moved to the middle of a
-    [`CANVAS`]-square canvas."""
-    dx, dy = (CANVAS - width) / 2, (CANVAS - height) / 2
-    moved = [(lambda x, y, shape=shape: shape(x - dx, y - dy), color)
-             for shape, color in layers]
-    return CANVAS, CANVAS, moved
-
-
-def render(width, height, layers):
-    """`layers`, each (shape, (r, g, b, a)), painted in order over clear
-    pixels; returns the RGBA rows."""
-    rows = []
-    for py in range(height):
-        row = bytearray()
-        for px in range(width):
-            sums = [0.0, 0.0, 0.0, 0.0]
-            for sy in range(GRID):
-                for sx in range(GRID):
-                    x, y = px + (sx + 0.5) / GRID, py + (sy + 0.5) / GRID
-                    r = g = b = a = 0.0
-                    for shape, (lr, lg, lb, la) in layers:
-                        if shape(x, y):
-                            alpha = la / 255
-                            keep = 1 - alpha
-                            r, g, b = lr * alpha + r * keep, lg * alpha + g * keep, lb * alpha + b * keep
-                            a = alpha + a * keep
-                    for i, value in enumerate((r, g, b, a)):
-                        sums[i] += value
-            count = GRID * GRID
-            alpha = sums[3] / count
-            if alpha <= 0:
-                row += bytes(4)
-                continue
-            row += bytes(min(255, round(sums[i] / count / alpha)) for i in range(3))
-            row.append(round(alpha * 255))
-        rows.append(bytes(row))
-    return rows
-
-
-def encode(width, height, rows):
-    """8-bit RGBA PNG bytes, every row unfiltered."""
-    def chunk(kind, data):
-        return (struct.pack('>I', len(data)) + kind + data
-                + struct.pack('>I', zlib.crc32(kind + data)))
-    header = struct.pack('>IIBBBBB', width, height, 8, 6, 0, 0, 0)
-    raw = b''.join(b'\x00' + row for row in rows)
-    return (SIGNATURE + chunk(b'IHDR', header) + chunk(b'IDAT', zlib.compress(raw, 9))
-            + chunk(b'IEND', b''))
-
-
-def decode(data):
-    """An 8-bit RGBA, non-interlaced PNG's (width, height, rows), through any
-    of the five row filters."""
-    if data[:8] != SIGNATURE:
-        raise ValueError('not a PNG')
-    at, idat, header = 8, b'', None
-    while at < len(data):
-        length, kind = struct.unpack('>I4s', data[at:at + 8])
-        body = data[at + 8:at + 8 + length]
-        at += 12 + length
-        if kind == b'IHDR':
-            header = struct.unpack('>IIBBBBB', body)
-        elif kind == b'IDAT':
-            idat += body
-    width, height, depth, color, _, _, interlace = header
-    if (depth, color, interlace) != (8, 6, 0):
-        raise ValueError('not 8-bit RGBA without interlace')
-    raw, stride = zlib.decompress(idat), width * 4
-    rows, above = [], bytes(stride)
-    for y in range(height):
-        start = y * (stride + 1)
-        kind, line = raw[start], bytearray(raw[start + 1:start + 1 + stride])
-        for i in range(stride):
-            a = line[i - 4] if i >= 4 else 0
-            b = above[i]
-            c = above[i - 4] if i >= 4 else 0
-            p = a + b - c
-            paeth = min((abs(p - a), 0, a), (abs(p - b), 1, b), (abs(p - c), 2, c))[2]
-            line[i] = (line[i] + (0, a, b, (a + b) // 2, paeth)[kind]) & 255
-        rows.append(bytes(line))
-        above = line
-    return width, height, rows
 
 
 def bolt():
@@ -246,8 +132,6 @@ PARTICLES = {'spark.png': spark}
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument('--check', action='store_true',
-                        help='compare assets/sprites/ with a fresh render; write nothing')
     parser.add_argument('--out', type=pathlib.Path, default=SPRITES,
                         help='the folder to write, assets/sprites/ by default')
     args = parser.parse_args()
@@ -258,25 +142,6 @@ def main():
     for name, draw in PARTICLES.items():
         width, height, layers = draw()
         drawn[name] = (width, height, render(width, height, layers))
-    if args.check:
-        failed = False
-        for name, image in drawn.items():
-            path = SPRITES / name
-            try:
-                matches = path.is_file() and decode(path.read_bytes()) == image
-            except (ValueError, zlib.error, struct.error) as error:
-                print(f'{name}: unreadable: {error}', file=sys.stderr)
-                matches = None
-            if matches:
-                print(f'{name}: matches')
-            else:
-                if matches is not None:
-                    print(f'{name}: differs from a fresh render', file=sys.stderr)
-                failed = True
-        if failed:
-            return 1
-        print(f'{len(drawn)} sprites match')
-        return 0
     args.out.mkdir(parents=True, exist_ok=True)
     for name, (width, height, rows) in drawn.items():
         (args.out / name).write_bytes(encode(width, height, rows))

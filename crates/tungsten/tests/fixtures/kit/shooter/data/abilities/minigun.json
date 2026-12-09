@@ -1,0 +1,22 @@
+{
+  "trigger": {
+    "held": "fire"
+  },
+  "cooldown": 0.05,
+  "target": {
+    "aim": {}
+  },
+  "payload": [
+    {
+      "volley": {
+        "prefab": "pulse_round",
+        "speed": 1000,
+        "offset": 14,
+        "spread": 3
+      }
+    }
+  ],
+  "weapon": {
+    "spin_up": 0.6
+  }
+}

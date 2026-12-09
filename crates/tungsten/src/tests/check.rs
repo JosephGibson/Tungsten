@@ -936,3 +936,382 @@ fn an_unknown_sprite_in_a_screen_fails_the_check() {
         "{message}"
     );
 }
+
+#[test]
+fn orientation_of_an_isometric_tmj_is_reported_with_its_file() {
+    let game = Folder::new();
+    game.png("assets/sprites/hero.png", 16);
+    let map = tmj("hero").replacen(
+        "\"tilewidth\"",
+        "\"orientation\": \"isometric\", \"tilewidth\"",
+        1,
+    );
+    game.write("assets/maps/level.tmj", &map);
+    let root = game.write(
+        "assets/manifest.json",
+        r#"{"sprites": {"hero": {"path": "sprites/hero.png"}},
+            "tilemaps": {"level": {"path": "maps/level.tmj"}}}"#,
+    );
+    let mut app = game_world();
+    let errors = check_files(app.world_mut(), &[root], &game.0);
+    let report: Vec<String> = errors
+        .iter()
+        .map(|e| format!("{}: {}", e.file.display(), e.message))
+        .collect();
+    assert_eq!(errors.len(), 1, "{report:#?}");
+    assert!(
+        report[0].starts_with("assets/maps/level.tmj: Failed to load tilemap 'level'")
+            && report[0].contains("orientation 'isometric' is not supported")
+            && report[0].contains("\"orientation\": \"isometric\""),
+        "{report:#?}"
+    );
+}
+
+// Redo 8.13: a room's floors table.
+
+#[test]
+fn storeyed_a_rooms_bad_floors_table_is_reported_with_its_file() {
+    let game = Folder::new();
+    game.png("assets/sprites/rock.png", 16);
+    game.write(
+        "assets/tilesets/cave.json",
+        r#"{ "version": 1, "tiles": [{ "sprite": "rock" }] }"#,
+    );
+    game.write(
+        "assets/rooms/house.json",
+        r#"{ "version": 1, "cell": [16, 16], "size": [4, 4], "tileset": "cave",
+             "layers": [{ "name": "solid", "kind": "collision" }],
+             "floors": { "base": ["world"], "levels": [{ "floor": 1, "layers": ["attic"] }] } }"#,
+    );
+    let root = game.write(
+        "assets/manifest.json",
+        r#"{"sprites": {"rock": {"path": "sprites/rock.png"}},
+            "physics_layers": {"world": 0, "upstairs": 1},
+            "tilesets": {"cave": {"path": "tilesets/cave.json"}},
+            "rooms": {"house": {"path": "rooms/house.json"}}}"#,
+    );
+    let mut app = game_world();
+    let errors = check_files(app.world_mut(), &[root], &game.0);
+    let report: Vec<String> = errors
+        .iter()
+        .map(|e| format!("{}: {}", e.file.display(), e.message))
+        .collect();
+    assert_eq!(errors.len(), 1, "{report:#?}");
+    assert_eq!(
+        errors[0].file,
+        Path::new("assets/rooms/house.json"),
+        "{report:#?}"
+    );
+    assert!(
+        report[0].contains("floors.levels[0].layers[0]")
+            && report[0].contains("unknown physics layer `attic`"),
+        "{report:#?}"
+    );
+}
+
+#[test]
+fn check_names_an_aseprite_file_whose_cel_does_not_compose() {
+    use crate::aseprite_writer::{Ase, Cel, CelData, Frame, Layer, Tag, zlib_stored};
+
+    let game = Folder::new();
+    let file = |broken: bool| {
+        let mut ase = Ase::new(2, 2, 32);
+        ase.layers.push(Layer::image("art"));
+        ase.frames.push(Frame::new(
+            100,
+            vec![Cel::image(0, 0, 0, 1, 1, vec![255; 4])],
+        ));
+        // Frame 1's cel inflates to the wrong size when broken.
+        let pixels: &[u8] = if broken { &[255; 3] } else { &[255; 4] };
+        let stream = zlib_stored(pixels);
+        let cel = Cel {
+            data: CelData::Zlib {
+                width: 1,
+                height: 1,
+                stream,
+            },
+            ..Cel::image(0, 1, 1, 1, 1, Vec::new())
+        };
+        ase.frames.push(Frame::new(100, vec![cel]));
+        ase.tags = vec![Tag::new("blink", 0, 1)];
+        ase.to_bytes()
+    };
+    fs::create_dir_all(game.0.join("assets")).unwrap();
+    fs::write(game.0.join("assets/hero.aseprite"), file(true)).unwrap();
+    let root = game.write(
+        "assets/manifest.json",
+        r#"{"aseprite": {"hero": {"path": "hero.aseprite"}}}"#,
+    );
+    let mut app = game_world();
+    let errors = check_files(app.world_mut(), std::slice::from_ref(&root), &game.0);
+    let report: Vec<String> = errors
+        .iter()
+        .map(|e| format!("{}: {}", e.file.display(), e.message))
+        .collect();
+    // The file is named once for its cel, and its clip once for the
+    // frames it lacks.
+    assert_eq!(files(&errors), ["assets/hero.aseprite"; 2], "{report:#?}");
+    assert!(
+        report[0].starts_with("assets/hero.aseprite: Failed to decode '")
+            && report[0].contains("frame 1"),
+        "{report:#?}"
+    );
+    assert_eq!(
+        report[1],
+        "assets/hero.aseprite: Clip 'hero_blink' frame 0 references unknown sprite ID 'hero_0'"
+    );
+
+    // Whole, it checks clean, its frames and clip registered.
+    fs::write(game.0.join("assets/hero.aseprite"), file(false)).unwrap();
+    let mut app = game_world();
+    let errors = check_files(app.world_mut(), &[root], &game.0);
+    assert!(errors.is_empty(), "{errors:#?}");
+    let sprites = app.world().resource::<AssetRegistry>();
+    let frame = sprites.get_sprite("hero_1").expect("a frame");
+    assert_eq!((frame.width, frame.height), (2, 2));
+    assert_eq!(frame.rect, Some([2, 0, 2, 2]));
+    let animations = app
+        .world()
+        .resource::<tungsten_core::assets::AnimationRegistry>();
+    assert_eq!(
+        animations.get("hero_blink").expect("the clip").frames.len(),
+        2
+    );
+}
+
+/// A 16-bit mono WAV of `samples` samples at 8 kHz.
+fn wav(path: &Path, samples: u32) {
+    let data = samples * 2;
+    let mut bytes = b"RIFF".to_vec();
+    bytes.extend_from_slice(&(36 + data).to_le_bytes());
+    bytes.extend_from_slice(b"WAVEfmt ");
+    bytes.extend_from_slice(&16u32.to_le_bytes());
+    bytes.extend_from_slice(&[1, 0, 1, 0]);
+    bytes.extend_from_slice(&8000u32.to_le_bytes());
+    bytes.extend_from_slice(&16000u32.to_le_bytes());
+    bytes.extend_from_slice(&[2, 0, 16, 0]);
+    bytes.extend_from_slice(b"data");
+    bytes.extend_from_slice(&data.to_le_bytes());
+    for i in 0..samples {
+        bytes.extend_from_slice(&((i % 64) as i16 * 100).to_le_bytes());
+    }
+    fs::write(path, bytes).unwrap();
+}
+
+/// A game of one entry a contract section (redo 8.3): a 4 x 4 sprite drawn
+/// on rows 1 and 2, an 8 x 4 sheet of two 4 x 4 frames drawn to row 3, a
+/// 2 x 2 Aseprite file of two frames (100 and 150 ms) each drawn on row 1
+/// and tagged `spin`, a two-frame animation of 120 ms frames, a 0.5 s
+/// sound, a particle config of `max_alive` 10, and a clear 2 x 2 sprite.
+fn contract_game() -> Folder {
+    use crate::aseprite_writer::{Ase, Cel, Frame, Layer, Tag};
+
+    let game = Folder::new();
+    let save = |rel: &str, image: image::RgbaImage| {
+        let path = game.0.join(rel);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        image.save(path).unwrap();
+    };
+    let ink = image::Rgba([200, 40, 40, 255]);
+    let clear = image::Rgba([0; 4]);
+    save(
+        "assets/hero.png",
+        image::RgbaImage::from_fn(4, 4, |_, y| if (1..=2).contains(&y) { ink } else { clear }),
+    );
+    save("assets/walk.png", image::RgbaImage::from_pixel(8, 4, ink));
+    save(
+        "assets/ghost.png",
+        image::RgbaImage::from_pixel(2, 2, clear),
+    );
+    let mut ase = Ase::new(2, 2, 32);
+    ase.layers.push(Layer::image("art"));
+    for (x, duration) in [(0, 100), (1, 150)] {
+        let cel = Cel::image(0, x, 1, 1, 1, vec![255; 4]);
+        ase.frames.push(Frame::new(duration, vec![cel]));
+    }
+    ase.tags = vec![Tag::new("spin", 0, 1)];
+    fs::write(game.0.join("assets/knight.aseprite"), ase.to_bytes()).unwrap();
+    game.write(
+        "assets/stride.json",
+        r#"{"looping": true, "frames": [
+            {"sprite": "walk_0", "duration_ms": 120}, {"sprite": "walk_1", "duration_ms": 120}
+        ]}"#,
+    );
+    wav(&game.0.join("assets/jump.wav"), 4000);
+    game.write(
+        "assets/dust.json",
+        r#"{"sprite": "hero", "max_alive": 10,
+            "emission": {"kind": "continuous", "rate_hz": 10.0},
+            "lifetime": {"min": 0.5, "max": 1.0},
+            "initial_velocity": {"kind": "radial", "speed": {"min": 10.0, "max": 20.0}}}"#,
+    );
+    game
+}
+
+/// Checks `game` with `manifest` as its one root, each error as a report
+/// line.
+fn contract_report(game: &Folder, manifest: &str) -> Vec<String> {
+    let root = game.write("assets/manifest.json", manifest);
+    let mut app = game_world();
+    check_files(app.world_mut(), &[root], &game.0)
+        .iter()
+        .map(|e| format!("{}: {}", e.file.display(), e.message))
+        .collect()
+}
+
+#[test]
+fn check_holds_each_file_to_its_contract() {
+    let game = contract_game();
+    let report = contract_report(
+        &game,
+        r#"{
+            "sprites": {
+                "hero": {"path": "hero.png", "anchor": [2, 3], "points": {"hand": [3, 1]},
+                    "boxes": {"body": [0, 1, 4, 2]},
+                    "expect": {"size": [4, 4], "feet": 2, "anchor": true,
+                        "points": ["hand"], "boxes": ["body"]}},
+                "ghost": {"path": "ghost.png"}
+            },
+            "sheets": {"walk": {"path": "walk.png", "frame": [4, 4], "anchor": [2, 4],
+                "points": {"hand": [1, 1]}, "boxes": {"body": [0, 0, 4, 4]},
+                "expect": {"size": [4, 4], "feet": 3, "anchor": true, "points": ["hand"],
+                    "boxes": ["body"], "count": 2}}},
+            "aseprite": {"knight": {"path": "knight.aseprite",
+                "expect": {"size": [2, 2], "feet": 1, "anchor": false, "count": 2,
+                    "clips": {"spin": {"frames": 2, "durations": [100, 150], "looping": true}}}}},
+            "animations": {"stride": {"path": "stride.json",
+                "expect": {"frames": 2, "duration": 120, "looping": true}}},
+            "sounds": {"jump": {"path": "jump.wav", "expect": {"length": [0.5, 0.5]}}},
+            "particles": {"dust": {"path": "dust.json", "expect": {"max_alive": 10}}}
+        }"#,
+    );
+    assert!(report.is_empty(), "{report:#?}");
+
+    // The same files, every field missed: each miss its own line on the
+    // manifest, every one reported, a sheet's or an Aseprite file's naming
+    // the first frame that misses.
+    let report = contract_report(
+        &game,
+        r#"{
+            "sprites": {
+                "hero": {"path": "hero.png", "points": {"hand": [3, 1]},
+                    "boxes": {"body": [0, 1, 4, 2]},
+                    "expect": {"size": [4, 5], "feet": 3, "anchor": true,
+                        "points": ["hand", "tip"], "boxes": ["body", "hurt"]}},
+                "ghost": {"path": "ghost.png", "expect": {"feet": 1}}
+            },
+            "sheets": {"walk": {"path": "walk.png", "frame": [4, 4], "points": {"hand": [[1, 1]]},
+                "expect": {"feet": 2, "points": ["hand"], "count": 3}}},
+            "aseprite": {"knight": {"path": "knight.aseprite",
+                "expect": {"size": [3, 3], "feet": 0, "count": 3,
+                    "clips": {"spin": {"frames": 3, "durations": [100, 100], "looping": false},
+                        "jump": {}}}}},
+            "animations": {"stride": {"path": "stride.json",
+                "expect": {"frames": 3, "duration": 100, "looping": false}}},
+            "sounds": {"jump": {"path": "jump.wav", "expect": {"length": [1, 2]}}},
+            "particles": {"dust": {"path": "dust.json", "expect": {"max_alive": 5}}}
+        }"#,
+    );
+    let m = "assets/manifest.json";
+    let expected = [
+        format!(
+            "{m}: sprites.ghost.expect.feet: expected 1, got no pixel of alpha above 0 in assets/ghost.png"
+        ),
+        format!("{m}: sprites.hero.expect.size: expected [4, 5], got [4, 4] in assets/hero.png"),
+        format!("{m}: sprites.hero.expect.feet: expected 3, got 2 in assets/hero.png"),
+        format!("{m}: sprites.hero.expect.anchor: expected true, got false in assets/hero.png"),
+        format!(
+            r#"{m}: sprites.hero.expect.points: expected ["hand", "tip"], got ["hand"] in assets/hero.png"#
+        ),
+        format!(
+            r#"{m}: sprites.hero.expect.boxes: expected ["body", "hurt"], got ["body"] in assets/hero.png"#
+        ),
+        format!("{m}: sheets.walk.expect.feet: expected 2, got 3 on walk_0 in assets/walk.png"),
+        format!(
+            r#"{m}: sheets.walk.expect.points: expected ["hand"], got [] on walk_1 in assets/walk.png"#
+        ),
+        format!("{m}: sheets.walk.expect.count: expected 3, got 2 in assets/walk.png"),
+        format!(
+            "{m}: aseprite.knight.expect.size: expected [3, 3], got [2, 2] on knight_0 in assets/knight.aseprite"
+        ),
+        format!(
+            "{m}: aseprite.knight.expect.feet: expected 0, got 1 on knight_0 in assets/knight.aseprite"
+        ),
+        format!("{m}: aseprite.knight.expect.count: expected 3, got 2 in assets/knight.aseprite"),
+        format!(
+            "{m}: aseprite.knight.expect.clips.jump: expected the clip `knight_jump`, got none in assets/knight.aseprite"
+        ),
+        format!(
+            "{m}: aseprite.knight.expect.clips.spin.frames: expected 3, got 2 in assets/knight.aseprite"
+        ),
+        format!(
+            "{m}: aseprite.knight.expect.clips.spin.durations: expected [100, 100], got [100, 150] in assets/knight.aseprite"
+        ),
+        format!(
+            "{m}: aseprite.knight.expect.clips.spin.looping: expected false, got true in assets/knight.aseprite"
+        ),
+        format!("{m}: animations.stride.expect.frames: expected 3, got 2 in assets/stride.json"),
+        format!(
+            "{m}: animations.stride.expect.duration: expected 100, got [120, 120] in assets/stride.json"
+        ),
+        format!(
+            "{m}: animations.stride.expect.looping: expected false, got true in assets/stride.json"
+        ),
+        format!(
+            "{m}: sounds.jump.expect.length: expected [1, 2] seconds, got 0.5 seconds in assets/jump.wav"
+        ),
+        format!(
+            "{m}: particles.dust.expect.max_alive: expected at most 5, got 10 in assets/dust.json"
+        ),
+    ];
+    assert_eq!(report, expected, "{report:#?}");
+}
+
+#[test]
+fn an_aseprite_clip_contract_holds_its_own_files_clip_alone() {
+    let game = contract_game();
+    // An animation file takes the clip's ID, so the load leaves the file's
+    // clip out: the contract finds no clip of its file, not the animation.
+    let report = contract_report(
+        &game,
+        r#"{
+            "sheets": {"walk": {"path": "walk.png", "frame": [4, 4]}},
+            "animations": {"knight_spin": {"path": "stride.json"}},
+            "aseprite": {"knight": {"path": "knight.aseprite",
+                "expect": {"clips": {"spin": {"frames": 2}}}}}
+        }"#,
+    );
+    let contracts: Vec<&String> = report
+        .iter()
+        .filter(|line| line.contains(".expect."))
+        .collect();
+    assert_eq!(
+        contracts,
+        [
+            "assets/manifest.json: aseprite.knight.expect.clips.spin: expected the clip `knight_spin`, got none in assets/knight.aseprite"
+        ],
+        "{report:#?}"
+    );
+    assert!(
+        report
+            .iter()
+            .any(|line| line.contains("knight_spin") && !line.contains(".expect.")),
+        "the duplicate ID is reported: {report:#?}"
+    );
+}
+
+#[test]
+fn a_contract_on_a_file_that_does_not_load_adds_no_line() {
+    let game = Folder::new();
+    game.write("assets/hero.png", "not a png");
+    let report = contract_report(
+        &game,
+        r#"{"sprites": {"hero": {"path": "hero.png", "expect": {"size": [4, 4], "feet": 2}}}}"#,
+    );
+    // The file's own error alone.
+    assert_eq!(report.len(), 1, "{report:#?}");
+    assert!(
+        report[0].starts_with("assets/hero.png: Failed to decode '"),
+        "{report:#?}"
+    );
+}

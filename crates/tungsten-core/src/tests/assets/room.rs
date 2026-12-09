@@ -7,9 +7,12 @@ pub(crate) const FULL: &str = r#"{
   "version": 1,
   "cell": [16, 16],
   "size": [40, 24],
+  "orientation": "isometric",
+  "floors": { "storey": 40, "above": "cut", "base": ["world", "terrain"],
+    "levels": [{ "floor": 1, "layers": ["world_1", "terrain_1"] }] },
   "tileset": "cave",
   "layers": [
-    { "name": "art", "z": 1, "unlit": true, "tint": [200, 220, 255, 255] },
+    { "name": "art", "z": 1, "unlit": true, "tint": [200, 220, 255, 255], "floor": 1 },
     { "name": "solid", "kind": "collision", "layers": ["terrain"], "mask": ["player", "enemy"],
       "cells": { "7,19": "rock_crack", "8,19": null } }
   ],
@@ -20,14 +23,14 @@ pub(crate) const FULL: &str = r#"{
     { "id": "pit", "rect": [30, 20, 3, 4], "tile": null, "layers": ["art", "solid"] }
   ],
   "objects": [
-    { "id": "crate_1", "prefab": "crate", "at": [12, 19], "on": "floor" },
+    { "id": "crate_1", "prefab": "crate", "at": [12, 19], "on": "floor", "floor": 1 },
     { "id": "crawler_2", "prefab": "crawler", "at": [22.5, 11], "set": { "health.max": 30 }, "generator": "caves" }
   ],
   "places": [
     { "id": "player_start", "point": [2, 19] },
-    { "id": "arena", "rect": [20, 4, 16, 16], "to": "hall.arena" },
+    { "id": "arena", "rect": [20, 4, 16, 16], "to": "hall.arena", "floor": 1, "cutaway": true },
     { "id": "main", "route": ["player_start", [16, 15], "exit"], "by": "player" },
-    { "id": "exit", "point": [39, 19], "to": "hall.west_door" }
+    { "id": "exit", "point": [39, 19], "to": "hall.west_door", "climb": 0.5 }
   ],
   "post": [{ "kind": "bloom", "params": { "threshold": 0.8, "knee": 0.2, "intensity": 0.6, "radius": 1.0 } }],
   "ambient": [0.1, 0.1, 0.16],
@@ -44,7 +47,7 @@ pub(crate) const FULL_TILESET: &str = r#"{
     { "sprite": "rock_crack", "material": "stone", "health": 10, "broken": "rubble" },
     { "sprite": "rubble" },
     { "sprite": "plank", "one_way": true },
-    { "sprite": "arch", "whole": true }
+    { "sprite": "arch", "whole": true, "cut": "rubble" }
   ]
 }"#;
 
@@ -837,4 +840,387 @@ fn the_fixture_rooms_write_no_mark() {
             canonical
         );
     }
+}
+
+#[test]
+fn orientation_absent_keeps_a_room_byte_for_byte_and_given_round_trips() {
+    // Every room file today has no orientation: its canonical text holds.
+    let bare = r#"{ "version": 1, "cell": [8, 8], "size": [2, 2] }"#;
+    let room = Room::from_json(bare).unwrap();
+    assert_eq!(room.orientation, None);
+    assert_eq!(Room::new([8, 8], [2, 2]), room);
+    assert_eq!(
+        room.to_canonical(),
+        "{\n  \"cell\": [8, 8],\n  \"size\": [2, 2],\n  \"version\": 1\n}\n"
+    );
+    for text in [
+        include_str!("../../../../tungsten/tests/fixtures/rooms/rooms/cave.json"),
+        include_str!("../../../../tungsten/tests/fixtures/rooms/rooms/hall.json"),
+    ] {
+        let room = Room::from_json(text).unwrap();
+        assert_eq!(room.orientation, None);
+        let canonical = room.to_canonical();
+        assert!(!canonical.contains("orientation"), "{canonical}");
+        assert_eq!(Room::from_json(&canonical).unwrap(), room);
+    }
+    // Given, it reads, writes and reads back as itself.
+    for (name, orientation) in [
+        ("isometric", Orientation::Isometric),
+        ("orthogonal", Orientation::Orthogonal),
+    ] {
+        let text = format!(
+            r#"{{ "version": 1, "cell": [32, 32], "size": [4, 4], "orientation": "{name}" }}"#
+        );
+        let room = Room::from_json(&text).unwrap();
+        assert_eq!(room.orientation, Some(orientation));
+        let canonical = room.to_canonical();
+        assert!(
+            canonical.contains(&format!("\"orientation\": \"{name}\"")),
+            "{canonical}"
+        );
+        assert_eq!(Room::from_json(&canonical).unwrap(), room);
+    }
+    // An unknown one names its field.
+    let err = Room::from_json(
+        r#"{ "version": 1, "cell": [8, 8], "size": [2, 2], "orientation": "staggered" }"#,
+    )
+    .unwrap_err();
+    assert_eq!(err.field, "orientation", "{err}");
+}
+
+#[test]
+fn orientation_isometric_refuses_a_room_whose_cells_are_not_square() {
+    let err = Room::from_json(
+        r#"{ "version": 1, "cell": [32, 16], "size": [4, 4], "orientation": "isometric" }"#,
+    )
+    .unwrap_err();
+    assert_eq!(
+        err.to_string(),
+        "cell: an isometric room's cells are square (got [32, 16])"
+    );
+    // Orthogonal, or no orientation, takes any cell.
+    for orientation in [r#", "orientation": "orthogonal""#, ""] {
+        let text = format!(r#"{{ "version": 1, "cell": [32, 16], "size": [4, 4]{orientation} }}"#);
+        assert!(Room::from_json(&text).is_ok(), "{text}");
+    }
+    // A room built in code is checked alike.
+    let mut room = Room::new([32, 16], [4, 4]);
+    room.orientation = Some(Orientation::Isometric);
+    assert_eq!(room.validate().unwrap_err().field, "cell");
+}
+
+#[test]
+fn orientation_the_schema_names_its_two_values() {
+    let schema = json_schema();
+    let field = &schema["properties"]["orientation"];
+    assert_eq!(field["enum"], json!(["orthogonal", "isometric"]));
+    assert!(
+        field["description"].as_str().unwrap().contains("square"),
+        "{field}"
+    );
+    let room = Room::from_json(FULL).unwrap();
+    assert_eq!(room.orientation, Some(Orientation::Isometric));
+}
+
+// Redo 8.12: a tile's `cut` variant.
+
+#[test]
+fn cut_variant_the_tileset_resolves_its_sprite_to_a_tile() {
+    let tileset = Tileset::from_json(
+        r#"{ "version": 1, "tiles": [
+            { "sprite": "wall", "cut": "wall_cut" },
+            { "sprite": "wall_cut" },
+            { "sprite": "pillar" }
+        ] }"#,
+    )
+    .unwrap();
+    let props = tileset.props().unwrap();
+    let cuts: Vec<crate::assets::TileIndex> = props.iter().map(|props| props.cut).collect();
+    assert_eq!(
+        cuts,
+        [
+            1,
+            crate::assets::tilemap::EMPTY_TILE,
+            crate::assets::tilemap::EMPTY_TILE
+        ]
+    );
+    let canonical = tileset.to_canonical();
+    assert!(canonical.contains(r#""cut": "wall_cut""#), "{canonical}");
+    assert_eq!(Tileset::from_json(&canonical).unwrap(), tileset);
+}
+
+#[test]
+fn cut_variant_naming_a_sprite_no_tile_has_is_refused() {
+    let err = Tileset::from_json(
+        r#"{ "version": 1, "tiles": [
+            { "sprite": "wall", "cut": "wall_cutt" },
+            { "sprite": "wall_cut" }
+        ] }"#,
+    )
+    .unwrap_err();
+    assert_eq!(err.field, "tiles[0].cut");
+    assert!(
+        err.message.starts_with("no tile `wall_cutt`"),
+        "{}",
+        err.message
+    );
+}
+
+#[test]
+fn cut_variant_the_schema_names_it() {
+    let schema = tileset::json_schema();
+    let cut = &schema["$defs"]["tile"]["properties"]["cut"];
+    assert_eq!(cut["type"], "string");
+    let description = cut["description"].as_str().unwrap();
+    assert!(description.contains("view focus"), "{description}");
+}
+
+// Redo 8.13: rooms on floors.
+
+/// A room without `floors`, as 3c5f2f0c wrote it.
+const UNFLOORED: &str = r#"{
+  "cell": [16, 16],
+  "layers": [
+    {
+      "name": "art",
+      "z": 2
+    },
+    {
+      "kind": "collision",
+      "layers": [
+        "terrain"
+      ],
+      "name": "solid"
+    }
+  ],
+  "objects": [
+    {
+      "at": [1, 2],
+      "id": "crate_1",
+      "prefab": "crate"
+    }
+  ],
+  "places": [
+    {
+      "id": "door",
+      "rect": [0, 0, 1, 1],
+      "to": "hall.door"
+    },
+    {
+      "id": "start",
+      "point": [2, 2]
+    }
+  ],
+  "shapes": [
+    {
+      "id": "ground",
+      "layers": [
+        "art",
+        "solid"
+      ],
+      "rect": [0, 3, 4, 1],
+      "tile": "rock"
+    }
+  ],
+  "size": [4, 4],
+  "tileset": "cave",
+  "version": 1
+}
+"#;
+
+/// An 8 × 8 room on floors (base `world` and `solid`, floor 1's copies),
+/// `extra` its further fields, each after a comma.
+fn floored(extra: &str) -> String {
+    format!(
+        r#"{{ "version": 1, "cell": [16, 16], "size": [8, 8],
+             "floors": {{ "base": ["world", "solid"],
+                          "levels": [{{ "floor": 1, "layers": ["world_1", "solid_1"] }}] }}
+             {extra} }}"#
+    )
+}
+
+fn field_and_message(err: &RoomError) -> (&str, &str) {
+    (err.field.as_str(), err.message.as_str())
+}
+
+#[test]
+fn storeyed_a_room_without_floors_writes_as_it_did() {
+    let room = Room::from_json(
+        r#"{ "version": 1, "cell": [16, 16], "size": [4, 4], "tileset": "cave",
+             "layers": [{ "name": "art", "z": 2 }, { "name": "solid", "kind": "collision", "layers": ["terrain"] }],
+             "shapes": [{ "id": "ground", "rect": [0, 3, 4, 1], "tile": "rock", "layers": ["art", "solid"] }],
+             "objects": [{ "id": "crate_1", "prefab": "crate", "at": [1, 2] }],
+             "places": [{ "id": "door", "rect": [0, 0, 1, 1], "to": "hall.door" },
+                        { "id": "start", "point": [2, 2] }] }"#,
+    )
+    .unwrap();
+    assert_eq!(room.to_canonical(), UNFLOORED);
+    assert_eq!(room.floors, None);
+    assert!(room.layers.iter().all(|layer| layer.floor == 0));
+    assert_eq!(room.objects[0].floor, 0);
+    for place in &room.places {
+        assert_eq!((place.floor, place.climb, place.cutaway), (0, 0.0, false));
+    }
+}
+
+#[test]
+fn storeyed_every_new_field_round_trips_and_the_full_room_sets_them() {
+    let room = Room::from_json(FULL).unwrap();
+    let floors = room.floors.as_deref().unwrap();
+    assert_eq!(floors.storey, Some(40.0));
+    assert_eq!(floors.above, Some(Above::Cut));
+    assert_eq!(floors.base, ["world", "terrain"]);
+    assert_eq!(
+        floors.levels,
+        [RoomLevel::new(
+            1,
+            vec!["world_1".to_owned(), "terrain_1".to_owned()]
+        )]
+    );
+    assert_eq!((room.layers[0].floor, room.layers[1].floor), (1, 0));
+    assert_eq!(room.objects[0].floor, 1);
+    let arena = &room.places[1];
+    assert_eq!((arena.floor, arena.cutaway), (1, true));
+    assert_eq!(room.places[3].climb, 0.5);
+    let canonical = room.to_canonical();
+    assert_eq!(Room::from_json(&canonical).unwrap(), room);
+    for written in [
+        "\"floors\": {",
+        "\"floor\": 1",
+        "\"climb\": 0.5",
+        "\"cutaway\": true",
+        "\"above\": \"cut\"",
+        "\"storey\": 40",
+    ] {
+        assert!(canonical.contains(written), "{written}: {canonical}");
+    }
+}
+
+#[test]
+fn storeyed_each_refusal_names_its_field() {
+    let err = error(
+        r#"{ "version": 1, "cell": [16, 16], "size": [8, 8],
+             "objects": [{ "id": "crate_1", "prefab": "crate", "at": [1, 1], "floor": 1 }] }"#,
+    );
+    assert_eq!(
+        err.to_string(),
+        "objects[0].floor: floor 1: a room without `floors` puts everything on floor 0"
+    );
+    let err = error(
+        r#"{ "version": 1, "cell": [16, 16], "size": [8, 8],
+             "places": [{ "id": "hall", "rect": [0, 0, 2, 2], "cutaway": true }] }"#,
+    );
+    assert_eq!(
+        err.to_string(),
+        "places[0].cutaway: a cutaway needs `floors`: a room without them has no floor above to cut away"
+    );
+    for (extra, field, message) in [
+        (
+            r#", "objects": [{ "id": "crate_1", "prefab": "crate", "at": [1, 1], "floor": 2 }]"#,
+            "objects[0].floor",
+            "floor 2 is no level of `floors`",
+        ),
+        (
+            r#", "places": [{ "id": "door", "point": [1, 1], "floor": -1 }]"#,
+            "places[0].floor",
+            "floor -1 is no level of `floors`",
+        ),
+        (
+            r#", "places": [{ "id": "door", "point": [1, 1], "climb": 0.5 }]"#,
+            "places[0].climb",
+            "only a link takes `climb`: the place has no `to`",
+        ),
+        (
+            r#", "places": [{ "id": "door", "point": [1, 1], "to": "hall.door", "climb": -1 }]"#,
+            "places[0].climb",
+            "a climb is finite seconds, at least 0",
+        ),
+        (
+            r#", "places": [{ "id": "door", "point": [1, 1], "cutaway": true }]"#,
+            "places[0].cutaway",
+            "only an area, a `rect`, is a cutaway",
+        ),
+    ] {
+        let err = error(&floored(extra));
+        assert_eq!(field_and_message(&err), (field, message), "{extra}");
+    }
+    // A bad table, by its field.
+    for (floors, field, message) in [
+        (
+            r#"{ "storey": -1, "base": ["world"] }"#,
+            "floors.storey",
+            "a storey is finite and at least 0 (got -1)",
+        ),
+        (
+            r#"{ "base": [] }"#,
+            "floors.base",
+            "the base names at least one physics layer, layer 0's among them",
+        ),
+        (
+            r#"{ "base": ["world"], "levels": [{ "floor": 0, "layers": ["world_1"] }] }"#,
+            "floors.levels[0].floor",
+            "a level is nonzero: floor 0 is the base",
+        ),
+        (
+            r#"{ "base": ["world"], "levels": [{ "floor": 1, "layers": ["a"] }, { "floor": 1, "layers": ["b"] }] }"#,
+            "floors.levels[1].floor",
+            "floor 1 is given twice",
+        ),
+        (
+            r#"{ "base": ["world"], "levels": [{ "floor": 17, "layers": ["a"] }] }"#,
+            "floors.levels[0].floor",
+            "floor 17 is out of range: levels are -16 to 16",
+        ),
+        (
+            r#"{ "base": ["world", "solid"], "levels": [{ "floor": 1, "layers": ["world_1"] }] }"#,
+            "floors.levels[0].layers",
+            "floor 1 copies 1 layers where the base names 2",
+        ),
+    ] {
+        let text =
+            format!(r#"{{ "version": 1, "cell": [16, 16], "size": [8, 8], "floors": {floors} }}"#);
+        let err = error(&text);
+        assert_eq!(field_and_message(&err), (field, message), "{floors}");
+    }
+}
+
+#[test]
+fn storeyed_a_draw_only_render_floor_is_accepted_and_a_collision_one_refused() {
+    let layer = |kind: &str, floor: i32| {
+        floored(&format!(
+            r#", "tileset": "cave", "layers": [{{ "name": "roof", "kind": "{kind}", "floor": {floor} }}]"#
+        ))
+    };
+    let roof = Room::from_json(&layer("render", 2)).unwrap();
+    assert_eq!(roof.layers[0].floor, 2, "a roof above the top storey");
+    let err = error(&layer("collision", 2));
+    assert_eq!(
+        field_and_message(&err),
+        ("layers[0].floor", "floor 2 is no level of `floors`")
+    );
+    let err = error(&layer("render", 17));
+    assert_eq!(
+        field_and_message(&err),
+        (
+            "layers[0].floor",
+            "floor 17 is out of range: floors are -16 to 16"
+        )
+    );
+    let err = error(&layer("render", -1));
+    assert_eq!(
+        field_and_message(&err),
+        (
+            "layers[0].floor",
+            "floor -1 is no level of `floors`; a render layer's own floor is above the top one, 1"
+        )
+    );
+    // Without a table, a render layer is on floor 0 too.
+    let err = error(
+        r#"{ "version": 1, "cell": [16, 16], "size": [8, 8], "tileset": "cave",
+             "layers": [{ "name": "roof", "floor": 2 }] }"#,
+    );
+    assert_eq!(
+        err.to_string(),
+        "layers[0].floor: floor 2: a room without `floors` puts everything on floor 0"
+    );
 }

@@ -1,0 +1,11 @@
+{
+  "tag": "duelist",
+  "components": {
+    "points": {
+      "blade": [
+        8,
+        -6
+      ]
+    }
+  }
+}

@@ -1,0 +1,26 @@
+{
+  "tag": "blast_door",
+  "components": {
+    "rigid_body": {
+      "kind": "static",
+      "shape": {
+        "kind": "aabb",
+        "half_extents": [
+          16,
+          32
+        ]
+      },
+      "offset": [
+        16,
+        32
+      ]
+    },
+    "door": {
+      "open": {
+        "not": {
+          "flag": "jammed"
+        }
+      }
+    }
+  }
+}

@@ -17,7 +17,9 @@
 //! its undo, and an `apply` empties the redo journal. Each of the three
 //! writes its files as one set ([`write_set`]): the room, the journal, the
 //! redo journal and `--inverse`'s file, in that order, each through
-//! `write_atomic`, the files written before a write that fails put back.
+//! `write_atomic`, the files written before a write that fails put back
+//! byte for byte and the folders the set made removed (`tungsten asset
+//! add` writes its copies and the manifest the same way).
 //! `check` runs the game's check and prints
 //! the room findings alone; `render` writes and runs a script that stages
 //! the room and captures it. `generate` runs the game's build with
@@ -35,11 +37,11 @@ use std::process::Command;
 
 use anyhow::{Context, bail};
 use serde_json::{Value, json};
-use tungsten_core::Config;
 use tungsten_core::assets::{
     ResolvedManifest, Room, RoomCommand, RoomContext, RoomPlace, RouteStop, Tileset,
 };
 use tungsten_core::physics::PhysicsLayers;
+use tungsten_core::{Config, Orientation};
 
 use crate::check;
 use crate::render::{self, RenderArgs};
@@ -47,7 +49,10 @@ use crate::render::{self, RenderArgs};
 mod map;
 mod new;
 
-pub(crate) use new::{DEFAULT_SIZE, NewArgs};
+pub(crate) use new::{
+    DEFAULT_SIZE, Layout, NewArgs, insert_entry, insert_member, lay_out, remove_member,
+    replace_value,
+};
 
 /// `level`'s verb and its arguments.
 #[derive(Debug, Clone, PartialEq)]
@@ -205,19 +210,7 @@ impl Game {
     /// The game in `dir`: `tungsten.json`'s manifest, or
     /// `assets/manifest.json`.
     pub(crate) fn open(dir: &Path) -> anyhow::Result<Self> {
-        check::require_game_folder(dir)?;
-        let config = Config::load(dir.join("tungsten.json")).context("tungsten.json")?;
-        let manifest = config
-            .assets
-            .manifest
-            .map_or_else(|| dir.join("assets/manifest.json"), |path| dir.join(path));
-        if !manifest.is_file() {
-            bail!(
-                "no manifest at '{}': tungsten.json's assets.manifest names the game's",
-                manifest.display()
-            );
-        }
-        let manifest_file = manifest;
+        let manifest_file = manifest_file(dir)?;
         let manifest = ResolvedManifest::load(&manifest_file).context("the manifest")?;
         Ok(Self {
             dir: dir.to_path_buf(),
@@ -339,16 +332,7 @@ impl Game {
 
     /// `path` relative to the game's folder, `/`-separated.
     fn relative(&self, path: &Path) -> String {
-        let dir = self.dir.canonicalize().unwrap_or_else(|_| self.dir.clone());
-        let path = path
-            .strip_prefix(&dir)
-            .or_else(|_| path.strip_prefix(&self.dir))
-            .unwrap_or(path);
-        let parts: Vec<String> = path
-            .components()
-            .map(|part| part.as_os_str().to_string_lossy().into_owned())
-            .collect();
-        parts.join("/")
+        game_relative(&self.dir, path)
     }
 
     /// The journal file of room `id`.
@@ -370,6 +354,46 @@ impl Game {
     fn context_of(&self, room: &Room) -> anyhow::Result<(Tileset, PhysicsLayers)> {
         Ok((self.tileset(room)?, self.layers()))
     }
+}
+
+/// The manifest file of the game in `dir`: the one `tungsten.json`'s
+/// `assets.manifest` names, else `assets/manifest.json`.
+///
+/// # Errors
+///
+/// No `Cargo.toml` in `dir`, a `tungsten.json` that does not load, or no
+/// manifest there.
+pub(crate) fn manifest_file(dir: &Path) -> anyhow::Result<PathBuf> {
+    check::require_game_folder(dir)?;
+    let config = Config::load(dir.join("tungsten.json")).context("tungsten.json")?;
+    let manifest = config
+        .assets
+        .manifest
+        .map_or_else(|| dir.join("assets/manifest.json"), |path| dir.join(path));
+    if !manifest.is_file() {
+        bail!(
+            "no manifest at '{}': tungsten.json's assets.manifest names the game's",
+            manifest.display()
+        );
+    }
+    Ok(manifest)
+}
+
+/// `path` relative to the game's folder `dir`, `/`-separated; a path
+/// outside it whole, as the system writes it.
+pub(crate) fn game_relative(dir: &Path, path: &Path) -> String {
+    let canonical = dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf());
+    let Ok(path) = path
+        .strip_prefix(&canonical)
+        .or_else(|_| path.strip_prefix(dir))
+    else {
+        return path.display().to_string();
+    };
+    let parts: Vec<String> = path
+        .components()
+        .map(|part| part.as_os_str().to_string_lossy().into_owned())
+        .collect();
+    parts.join("/")
 }
 
 /// A batch's text: the file `batch` names, relative to `dir`, or stdin for
@@ -397,24 +421,25 @@ pub(crate) fn hash(bytes: &[u8]) -> String {
 }
 
 /// One file of a command's write set: what a message calls it, where it
-/// is, and the text it holds after the command, `None` for a file removed.
-struct Write {
-    what: &'static str,
-    path: PathBuf,
-    text: Option<String>,
+/// is, and the bytes it holds after the command, `None` for a file
+/// removed.
+pub(crate) struct Write {
+    pub(crate) what: &'static str,
+    pub(crate) path: PathBuf,
+    pub(crate) bytes: Option<Vec<u8>>,
 }
 
-/// How a write set changes one file: the text it takes, or `None` to
+/// How a write set changes one file: the bytes it takes, or `None` to
 /// remove it. [`write_file`] unless a test fails one.
-pub(crate) type Writer<'a> = dyn FnMut(&Path, Option<&str>) -> anyhow::Result<()> + 'a;
+pub(crate) type Writer<'a> = dyn FnMut(&Path, Option<&[u8]>) -> anyhow::Result<()> + 'a;
 
-/// Writes `text` to `path` so a reader sees the old file or the new one
+/// Writes `bytes` to `path` so a reader sees the old file or the new one
 /// (`write_atomic`, which makes the folder), or for `None` removes the
 /// file, an absent one included.
-pub(crate) fn write_file(path: &Path, text: Option<&str>) -> anyhow::Result<()> {
-    match text {
-        Some(text) => {
-            tungsten_core::persist::write_atomic(path, text.as_bytes()).map_err(anyhow::Error::from)
+pub(crate) fn write_file(path: &Path, bytes: Option<&[u8]>) -> anyhow::Result<()> {
+    match bytes {
+        Some(bytes) => {
+            tungsten_core::persist::write_atomic(path, bytes).map_err(anyhow::Error::from)
         }
         None => match std::fs::remove_file(path) {
             Err(err) if err.kind() != std::io::ErrorKind::NotFound => Err(err.into()),
@@ -424,44 +449,67 @@ pub(crate) fn write_file(path: &Path, text: Option<&str>) -> anyhow::Result<()> 
 }
 
 /// Writes a command's files in order through `write`, all or none: no two
-/// of them may be one file (`--inverse` naming the room or a journal),
-/// which is refused before anything is written, and a write that fails
-/// puts the files written before it back as they were, an absent one
-/// removed, and fails the command.
+/// of them may be one file (`--inverse` naming the room or a journal), and
+/// each must read, or be absent, so it can be put back; both are refused
+/// before anything is written. A write that fails puts the files written
+/// before it back as they were, byte for byte, an absent one removed, then
+/// removes each folder the set's writes made once it is empty, deepest
+/// first, and fails the command. Messages name each file relative to the
+/// game's folder `dir`.
 ///
 /// # Errors
 ///
-/// Two entries naming one file; a write that failed, the error naming any
-/// file that could not be put back and so holds the command's result.
-fn write_set(game: &Game, set: &[Write], write: &mut Writer<'_>) -> anyhow::Result<()> {
+/// Two entries naming one file; a file there that does not read; a write
+/// that failed, the error naming any file that could not be put back and
+/// so holds the command's result.
+pub(crate) fn write_set(dir: &Path, set: &[Write], write: &mut Writer<'_>) -> anyhow::Result<()> {
     let keys: Vec<PathBuf> = set.iter().map(|file| file_key(&file.path)).collect();
     for (at, key) in keys.iter().enumerate() {
         if let Some(first) = keys[..at].iter().position(|other| other == key) {
             bail!(
                 "{} '{}' is also {}; nothing written",
                 set[at].what,
-                game.relative(&set[at].path),
+                game_relative(dir, &set[at].path),
                 set[first].what
             );
         }
     }
-    let old: Vec<Option<String>> = set
-        .iter()
-        .map(|file| std::fs::read_to_string(&file.path).ok())
-        .collect();
+    // Each file's bytes before the set, to put back: absent only when it
+    // is not there, since a file taken for absent would be removed.
+    let mut old: Vec<Option<Vec<u8>>> = Vec::with_capacity(set.len());
+    for file in set {
+        match std::fs::read(&file.path) {
+            Ok(bytes) => old.push(Some(bytes)),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => old.push(None),
+            Err(err) => bail!(
+                "cannot read {} '{}' to put it back should a write fail: {err}; nothing written",
+                file.what,
+                game_relative(dir, &file.path)
+            ),
+        }
+    }
+    let mut made: Vec<PathBuf> = Vec::new();
     for (at, file) in set.iter().enumerate() {
-        let Err(err) = write(&file.path, file.text.as_deref()) else {
+        if file.bytes.is_some() {
+            made.extend(missing_folders(&file.path));
+        }
+        let Err(err) = write(&file.path, file.bytes.as_deref()) else {
             continue;
         };
         let mut stuck = Vec::new();
-        for (written, text) in set[..at].iter().zip(&old).rev() {
-            if write_file(&written.path, text.as_deref()).is_err() {
+        for (written, bytes) in set[..at].iter().zip(&old).rev() {
+            if write_file(&written.path, bytes.as_deref()).is_err() {
                 stuck.push(format!(
                     "{} '{}'",
                     written.what,
-                    game.relative(&written.path)
+                    game_relative(dir, &written.path)
                 ));
             }
+        }
+        // A folder that still holds anything stays.
+        made.sort_by_key(|folder| std::cmp::Reverse(folder.components().count()));
+        for folder in &made {
+            let _ = std::fs::remove_dir(folder);
         }
         let back = if stuck.is_empty() {
             "nothing changed".to_owned()
@@ -476,11 +524,21 @@ fn write_set(game: &Game, set: &[Write], write: &mut Writer<'_>) -> anyhow::Resu
         bail!(
             "cannot write {} '{}': {}; {back}",
             file.what,
-            game.relative(&file.path),
+            game_relative(dir, &file.path),
             err.root_cause()
         );
     }
     Ok(())
+}
+
+/// The folders above `path` that are not there, deepest first: what a
+/// write of it makes.
+fn missing_folders(path: &Path) -> Vec<PathBuf> {
+    path.ancestors()
+        .skip(1)
+        .take_while(|folder| !folder.as_os_str().is_empty() && !folder.exists())
+        .map(Path::to_path_buf)
+        .collect()
 }
 
 /// A journal's lines, oldest first; none for a file that is not there.
@@ -493,12 +551,13 @@ fn journal_lines(path: &Path) -> Vec<String> {
         .collect()
 }
 
-/// `lines` as a journal's text; `None`, the file removed, for none.
-fn journal_text(lines: &[String]) -> Option<String> {
+/// `lines` as a journal's bytes; `None`, the file removed, for none.
+fn journal_bytes(lines: &[String]) -> Option<Vec<u8>> {
     (!lines.is_empty()).then(|| {
         lines
             .iter()
             .fold(String::new(), |text, line| text + line + "\n")
+            .into_bytes()
     })
 }
 
@@ -582,27 +641,27 @@ pub(crate) fn apply(
         Write {
             what: "the room's file",
             path: target.path.clone(),
-            text: Some(after),
+            bytes: Some(after.into_bytes()),
         },
         Write {
             what: "the journal",
             path: game.journal(&target.id),
-            text: journal_text(&lines),
+            bytes: journal_bytes(&lines),
         },
         Write {
             what: "the redo journal",
             path: game.redo_journal(&target.id),
-            text: None,
+            bytes: None,
         },
     ];
     if let Some(file) = options.inverse {
         set.push(Write {
             what: "`--inverse`'s file",
             path: game.dir.join(file),
-            text: Some(serde_json::to_string_pretty(&inverse)? + "\n"),
+            bytes: Some((serde_json::to_string_pretty(&inverse)? + "\n").into_bytes()),
         });
     }
-    write_set(game, &set, write)?;
+    write_set(&game.dir, &set, write)?;
     // What `apply` cannot check is the game's: an object's prefab fields.
     let unchecked = batch.iter().any(|command| match command {
         RoomCommand::Place(place) => place.objects.is_some(),
@@ -673,20 +732,20 @@ pub(crate) fn undo_last(
         Write {
             what: "the room's file",
             path: target.path.clone(),
-            text: Some(text),
+            bytes: Some(text.into_bytes()),
         },
         Write {
             what: "the journal",
             path: game.journal(&target.id),
-            text: journal_text(&lines),
+            bytes: journal_bytes(&lines),
         },
         Write {
             what: "the redo journal",
             path: game.redo_journal(&target.id),
-            text: journal_text(&undone),
+            bytes: journal_bytes(&undone),
         },
     ];
-    write_set(game, &set, write)?;
+    write_set(&game.dir, &set, write)?;
     Ok(format!(
         "undid {commands} on {file}:{}\nredo: tungsten level apply {} --redo",
         summary(&batch),
@@ -750,20 +809,20 @@ pub(crate) fn redo_last(
         Write {
             what: "the room's file",
             path: target.path.clone(),
-            text: Some(after),
+            bytes: Some(after.into_bytes()),
         },
         Write {
             what: "the journal",
             path: game.journal(&target.id),
-            text: journal_text(&lines),
+            bytes: journal_bytes(&lines),
         },
         Write {
             what: "the redo journal",
             path: game.redo_journal(&target.id),
-            text: journal_text(&undone),
+            bytes: journal_bytes(&undone),
         },
     ];
-    write_set(game, &set, write)?;
+    write_set(&game.dir, &set, write)?;
     Ok(format!(
         "redid {commands} on {file}:{}\nundo: tungsten level apply {} --undo",
         summary(&batch),
@@ -819,11 +878,12 @@ fn listing(game: &Game, target: &Target, room: &Room, json: bool) -> anyhow::Res
         serde_json::to_value(layer.kind).unwrap_or_default()
     };
     if json {
-        let value = json!({
+        let mut value = json!({
             "room": target.id,
             "file": game.relative(&target.path),
             "cell": room.cell,
             "size": room.size,
+            "orientation": room.orientation,
             "tileset": room.tileset,
             "layers": room.layers.iter().map(|layer| json!({
                 "name": layer.name,
@@ -834,6 +894,9 @@ fn listing(game: &Game, target: &Target, room: &Room, json: bool) -> anyhow::Res
             "objects": room.objects,
             "places": room.places,
         });
+        if let Some(floors) = floors_json(room) {
+            value["floors"] = floors;
+        }
         return Ok(format!("{}\n", serde_json::to_string_pretty(&value)?));
     }
     let points = |points: &[[u32; 2]]| {
@@ -927,14 +990,16 @@ fn listing(game: &Game, target: &Target, room: &Room, json: bool) -> anyhow::Res
             .collect(),
     ));
     let mut out = format!(
-        "{} ({}): {} \u{d7} {} cells of {} \u{d7} {} px{}\n",
+        "{} ({}): {} \u{d7} {} cells of {} \u{d7} {} px{}{}{}\n",
         target.id,
         game.relative(&target.path),
         room.size[0],
         room.size[1],
         room.cell[0],
         room.cell[1],
-        (room.tileset.as_ref()).map_or_else(String::new, |tileset| format!(", tileset {tileset}"))
+        (room.tileset.as_ref()).map_or_else(String::new, |tileset| format!(", tileset {tileset}")),
+        orientation_note(&json!(room.orientation)),
+        floors_note(&floors_json(room).unwrap_or_default())
     );
     for (name, rows) in sections {
         if rows.is_empty() {
@@ -1130,11 +1195,12 @@ pub(crate) fn describe(game: &Game, arg: Option<&str>, json: bool) -> anyhow::Re
                 "route"
             }
         };
-        rooms.push(json!({
+        let mut entry = json!({
             "id": target.id,
             "file": game.relative(&target.path),
             "cell": room.cell,
             "size": room.size,
+            "orientation": room.orientation,
             "tileset": room.tileset,
             "layers": room.layers.iter().map(|layer| json!({
                 "name": layer.name,
@@ -1154,7 +1220,11 @@ pub(crate) fn describe(game: &Game, arg: Option<&str>, json: bool) -> anyhow::Re
             "links": room.places.iter().filter_map(|place| {
                 place.to.as_ref().map(|to| json!({ "id": place.id, "to": to }))
             }).collect::<Vec<_>>(),
-        }));
+        });
+        if let Some(floors) = floors_json(&room) {
+            entry["floors"] = floors;
+        }
+        rooms.push(entry);
     }
     if json {
         return Ok(format!(
@@ -1171,7 +1241,7 @@ pub(crate) fn describe(game: &Game, arg: Option<&str>, json: bool) -> anyhow::Re
     for room in &rooms {
         let _ = writeln!(
             out,
-            "{} ({}): {} \u{d7} {} cells of {} \u{d7} {} px{}",
+            "{} ({}): {} \u{d7} {} cells of {} \u{d7} {} px{}{}{}",
             text(&room["id"]),
             text(&room["file"]),
             room["size"][0],
@@ -1180,7 +1250,9 @@ pub(crate) fn describe(game: &Game, arg: Option<&str>, json: bool) -> anyhow::Re
             room["cell"][1],
             room["tileset"]
                 .as_str()
-                .map_or_else(String::new, |tileset| format!(", tileset {tileset}"))
+                .map_or_else(String::new, |tileset| format!(", tileset {tileset}")),
+            orientation_note(&room["orientation"]),
+            floors_note(&room["floors"])
         );
         // The first of a long list, then its count: `query` lists a room
         // of thousands, and `--json` gives every entry.
@@ -1663,6 +1735,62 @@ fn count(n: usize, noun: &str) -> String {
     } else {
         format!("{n} {noun}s")
     }
+}
+
+/// A header's note of a room's own `orientation` (redo 8.12), as
+/// `, orientation isometric`; nothing for a room without one.
+fn orientation_note(orientation: &Value) -> String {
+    orientation
+        .as_str()
+        .map_or_else(String::new, |orientation| {
+            format!(", orientation {orientation}")
+        })
+}
+
+/// A storeyed room's floors (redo 8.13), as the `room` probe gives them:
+/// its `base`, each level's floor and copies, lowest first, its `storey`,
+/// twice the cell in an isometric room and 0 in another when it gives
+/// none, and what hides `above` the focus, `hide` when it gives none;
+/// `None` without a `floors` block.
+fn floors_json(room: &Room) -> Option<Value> {
+    let floors = room.floors.as_deref()?;
+    let storey = floors.storey.unwrap_or(match room.orientation {
+        Some(Orientation::Isometric) => 2.0 * room.cell[0] as f32,
+        _ => 0.0,
+    });
+    let mut levels: Vec<_> = floors.levels.iter().collect();
+    levels.sort_by_key(|level| level.floor);
+    let levels: Vec<Value> = (levels.into_iter())
+        .map(|level| json!({ "floor": level.floor, "layers": level.layers }))
+        .collect();
+    Some(json!({
+        "base": floors.base,
+        "levels": levels,
+        "storey": storey,
+        "above": floors.above.unwrap_or_default(),
+    }))
+}
+
+/// A header's note of a storeyed room's floors (redo 8.13), as `, floors
+/// 0/1/2, storey 32, above hide`, its floors lowest first, 0 among them;
+/// nothing for a room without.
+fn floors_note(floors: &Value) -> String {
+    let Some(levels) = floors["levels"].as_array() else {
+        return String::new();
+    };
+    let mut all: Vec<i64> = (levels.iter())
+        .filter_map(|level| level["floor"].as_i64())
+        .chain([0])
+        .collect();
+    all.sort_unstable();
+    let all: Vec<String> = all.iter().map(ToString::to_string).collect();
+    format!(
+        ", floors {}, storey {}, above {}",
+        all.join("/"),
+        // The `f32` the room holds, printed as its file writes it.
+        floors["storey"].as_f64().unwrap_or_default() as f32,
+        text(&floors["above"])
+    )
 }
 
 fn text(value: &Value) -> &str {

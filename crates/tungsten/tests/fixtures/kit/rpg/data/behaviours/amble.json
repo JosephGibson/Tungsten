@@ -1,0 +1,16 @@
+{
+  "steps": [
+    {
+      "pattern": "stroll"
+    },
+    {
+      "go": "spot"
+    },
+    {
+      "pattern": "wander"
+    },
+    {
+      "wait": 3
+    }
+  ]
+}

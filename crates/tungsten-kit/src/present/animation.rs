@@ -15,6 +15,7 @@ use crate::foundation::describe::{
 use crate::foundation::inspect::register_rows_with;
 use crate::foundation::phases::{Phase, ensure_phases};
 use crate::lifecycle::ended::{end, ensure_kit_despawn};
+use crate::lifecycle::hit_stop::HitStops;
 use crate::react::cues::CueListener;
 
 /// [`AnimationPlugin`]'s system, in the present phase.
@@ -178,13 +179,25 @@ impl<'r> LastClip<'r> {
 
 /// Advances every animated sprite at its speed and shows its current frame
 /// (redo 7.9: plays the sound of the last frame each advance entered, and
-/// ends an entity whose one-shot finished with `despawn` set). The registry
-/// leaves the World for the pass and goes back after it, never cloned.
+/// ends an entity whose one-shot finished with `despawn` set); a stopped
+/// entity's by the share of the frame it ran free. The registry leaves the
+/// World for the pass and goes back after it, never cloned.
 fn animation_tick(world: &mut World) {
     let dt_ms = world.get_resource::<Time>().map_or(0.0, Time::delta) * 1000.0;
     let Some(registry) = world.remove_resource::<AnimationRegistry>() else {
         return;
     };
+    // While a stop lives, each row's share of the frame, read in the
+    // pass's order before it, as the rows after it are.
+    let shares: Option<Vec<f32>> = world
+        .get_resource::<HitStops>()
+        .filter(|stops| !stops.is_empty())
+        .map(|stops| {
+            world
+                .query::<(Entity, &AnimationState, &Sprite)>()
+                .map(|(entity, _, _)| stops.free_share(entity))
+                .collect()
+        });
     // The pass's query is the two columns it writes, as before redo 7.9:
     // each further element allocates per call, which example 01's guard
     // pins. A frame that sounds or ends a one-shot reads its entities after.
@@ -201,6 +214,7 @@ fn animation_tick(world: &mut World) {
             continue;
         };
         let was_finished = state.finished;
+        let dt_ms = shares.as_ref().map_or(dt_ms, |shares| dt_ms * shares[row]);
         let advanced = state.advance_in(dt_ms, clip);
         if let Some(sound) = advanced
             .sound_frame

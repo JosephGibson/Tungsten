@@ -4,8 +4,9 @@
 //! A [`ComponentRegistry`] is a `World` resource keyed by name and by
 //! `TypeId`, one name per type and one type per name. Three doors fill it:
 //! `App::register_component` in a game's `main.rs`,
-//! [`World::register_component`], [`World::register_component_with`] and
-//! [`World::register_component_with_assets`] in a plugin's `build`, and the
+//! [`World::register_component`], [`World::register_component_with`],
+//! [`World::register_component_with_assets`] and
+//! [`World::register_component_with_check`] in a plugin's `build`, and the
 //! registry's own methods for one built without a World. A component's value
 //! is JSON that deserializes by serde's own rules;
 //! [`check`](ComponentRegistry::check) is that deserialization alone, and
@@ -18,6 +19,12 @@
 //! runs the check after deserializing, and `prepare` runs it against the
 //! World it spawns into before it builds, so a `build` may `expect` the IDs
 //! it is given. An ID the World lacks is [`ComponentError::MissingAsset`].
+//! One registered with [`register_with_check`](ComponentRegistry::register_with_check)
+//! checks with a [`CheckContext`], which also holds the sprite of the
+//! prefab or scene entry, so a value may name one of that sprite's boxes
+//! (redo 8.3): a load checks with it
+//! ([`check_in_context`](ComponentRegistry::check_in_context)), and the
+//! spawn's [`SpawnContext`] carries the same sprite to `build`.
 //!
 //! A spawn prepares every component with `&World`, then queues each
 //! [`PreparedComponent`] on the `CommandBuffer`, so no resource leaves the
@@ -32,12 +39,14 @@
 //!
 //! | Name | Registered by | Value | Spawns |
 //! | --- | --- | --- | --- |
-//! | `rigid_body` | `PhysicsPlugin` | `kind`: `"dynamic"`, `"static"`, `"kinematic"` or `"sensor"`; `shape`: `{ "kind": "aabb", "half_extents": [x, y] }` or `{ "kind": "circle", "radius": r }`, sizes in (0, 16384]; `offset`: `[x, y]` within ±16384 `= [0, 0]`; `mass` in (0, 1e12] (`RigidBody::MAX_MASS`) with a finite inverse, dynamic and kinematic only: a dynamic body's `= 1`, a kinematic body's reaction mass `= none`, without which it keeps no push; `restitution` in 0..=1, `friction` and `rolling` finite and at least 0, each `= 0` or its material's; `material`: a manifest `physics_materials` name, checked against the World; those four no effect on a sensor; `gravity_scale` finite `= 1`, dynamic only; `rolls` `= false`, a dynamic circle that rolls, dynamic circles only; `swept` `= false`, a sensor swept over its step's move, sensors only; `velocity`: `[x, y]`, `= [0, 0]` on a dynamic or kinematic body or a sensor and none on a static one; `layers`, the layers the body is in, and `mask`, the layers it meets: lists of layer numbers 0 to 31 or manifest `physics_layers` names, checked against the World, `= [0]` and every layer (`D-178`) | `RigidBodyBundle` at the entry's position; the transform's scale does not size the collider |
+//! | `rigid_body` | `PhysicsPlugin` | `kind`: `"dynamic"`, `"static"`, `"kinematic"` or `"sensor"`; `shape`: `{ "kind": "aabb", "half_extents": [x, y] }` or `{ "kind": "circle", "radius": r }`, sizes in (0, 16384]; `offset`: `[x, y]` within ±16384 `= [0, 0]`; or in their place `box`: one of the named boxes of the prefab's or entry's sprite, checked against its sprite, an AABB of half its size at its centre less the sprite's anchor (its top-left without one), both times the spawn's scale and held within those bounds, drawn pixels read as ground pixels under the isometric view; `mass` in (0, 1e12] (`RigidBody::MAX_MASS`) with a finite inverse, dynamic and kinematic only: a dynamic body's `= 1`, a kinematic body's reaction mass `= none`, without which it keeps no push; `restitution` in 0..=1, `friction` and `rolling` finite and at least 0, each `= 0` or its material's; `material`: a manifest `physics_materials` name, checked against the World; those four no effect on a sensor; `gravity_scale` finite `= 1`, dynamic only; `rolls` `= false`, a dynamic circle that rolls, dynamic circles only; `swept` `= false`, a sensor swept over its step's move, sensors only; `velocity`: `[x, y]`, `= [0, 0]` on a dynamic or kinematic body or a sensor and none on a static one; `layers`, the layers the body is in, and `mask`, the layers it meets: lists of layer numbers 0 to 31 or manifest `physics_layers` names, checked against the World, `= [0]` and every layer (`D-178`) | `RigidBodyBundle` at the entry's position; the transform's scale sizes a `box`'s collider and no `shape`'s |
 //! | `light` | `App`, beside the light extract | `{ "kind": "point", "radius": r, "color": [r, g, b], "intensity": i, "priority": p }`, `{ "kind": "directional", "angle": a, "color": [r, g, b], "intensity": i, "priority": p }` or `{ "kind": "cone", "radius": r, "facing": f, "spread": s, "color": [r, g, b], "intensity": i, "priority": p }`, a cone a point light lit within `spread` (its full width, radians, in (0, π]) of `facing` (radians counter-clockwise from +x, the entity's rotation added); `radius` > 0, channels >= 0, `intensity` >= 0 `= 1`, `priority` a `u8` `= 0`, the higher kept first when more lights reach the view than the renderer packs | `Light`; a point light shines from the entity's point, where its sprite draws its top-left unless the sprite has an `anchor` |
 //! | `parallax_layer` | `App`, beside the sprite extract | `{ "scroll_factor": [x, y] }` | `ParallaxLayer` |
+//! | `draw_height` | `App`, beside the sprite extract | a finite number `h`: screen pixels at zoom 1 its sprite draws above its point, in either view | `DrawHeight(h)` |
 //! | `squash_stretch` | `GameFeelPlugin` | `{ "on": t, "amount": [x, y], "duration": d, "easing": e }`: `on` one of `on_land`, `on_hit`, `on_pickup`, `manual`; `amount` > 0 on both axes; `duration` > 0; `easing` as tweens name it `= "linear"` | `SpriteSquashStretch` |
 //! | `particle_emitter` | `ParticlesPlugin` | `{ "config": id, "seed": s }`: `config` a manifest `particles` ID, checked against the World; `seed` a `u64` `= none`, which takes the config's seed, then the World's | `ParticleEmitter` and a fresh `ParticleEmitterState` |
 //! | `tilemap` | `App`, beside the tilemap extract | `{ "id": id }`: a manifest `tilemaps` ID, checked against the World | `TilemapInstance` with the entry's position as the map's top-left; the map's objects spawn through `World::spawn_map_objects` |
+//! | `view_focus` | `App`, beside the tilemap extract | `{ "size": [w, h], "fade": f }`: the box a standing tile in front of it must meet to give way, view pixels at zoom 1, both > 0 `= [48, 64]`; `fade` the alpha such a tile without a `cut` keeps, 0 to 1 `= 0.35`; read under the isometric view alone, of the visible focuses the four nearest the view's centre | `ViewFocus` |
 
 use std::any::{TypeId, type_name};
 use std::collections::{BTreeMap, HashMap};
@@ -48,6 +57,8 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 use thiserror::Error;
 
+use crate::assets::data::{did_you_mean, nearest};
+use crate::assets::{AssetRegistry, BoxShape, SpriteShape};
 use crate::components::Transform;
 use crate::ecs::{Bundle, CommandBuffer, Entity, PendingEntity, World};
 
@@ -58,11 +69,11 @@ type Insert = Box<dyn FnOnce(&mut CommandBuffer, Target)>;
 /// context's World and builds its bundle.
 type Prepare = Box<dyn Fn(&Value, &SpawnContext<'_>) -> Result<Insert, Fail>>;
 
-/// Deserializes a value and, given a World, checks the asset IDs it names.
-type Check = Box<dyn Fn(&Value, Option<&World>) -> Result<(), Fail>>;
+/// Deserializes a value and, given a context, checks the asset IDs it names.
+type Check = Box<dyn Fn(&Value, Option<&CheckContext<'_>>) -> Result<(), Fail>>;
 
 /// A definition's asset check, shared by its `Check` and its `Prepare`.
-type AssetCheck<D> = dyn Fn(&D, &World) -> Result<(), MissingAsset>;
+type AssetCheck<D> = dyn Fn(&D, &CheckContext<'_>) -> Result<(), MissingAsset>;
 
 /// How many entities hold a registered type.
 type Count = fn(&World) -> usize;
@@ -109,6 +120,7 @@ impl Fail {
                 field: missing.field,
                 kind: missing.kind,
                 id: missing.id,
+                note: missing.note,
             },
         }
     }
@@ -260,7 +272,33 @@ impl ComponentRegistry {
         D: DeserializeOwned + 'static,
         B: Bundle,
     {
-        self.insert_registration(name, Some(Rc::new(assets)), build, None)
+        let check = move |def: &D, at: &CheckContext<'_>| assets(def, at.world());
+        self.insert_registration(name, Some(Rc::new(check)), build, None)
+    }
+
+    /// Registers `name` as [`register_with_assets`](Self::register_with_assets)
+    /// does, its check given a [`CheckContext`] in place of the World: the
+    /// World and the sprite of the prefab or scene entry, so a value may
+    /// name one of its boxes ([`CheckContext::check_box`]) and `build` read
+    /// it from its [`SpawnContext`] (redo 8.3). A check with no sprite in
+    /// its context sees `None`: one without a sprite, and a check through
+    /// [`check_in`](Self::check_in).
+    ///
+    /// # Panics
+    ///
+    /// As [`register`](Self::register).
+    #[track_caller]
+    pub fn register_with_check<D, B>(
+        &mut self,
+        name: &str,
+        check: impl Fn(&D, &CheckContext<'_>) -> Result<(), MissingAsset> + 'static,
+        build: impl Fn(D, &SpawnContext<'_>) -> B + 'static,
+    ) -> bool
+    where
+        D: DeserializeOwned + 'static,
+        B: Bundle,
+    {
+        self.insert_registration(name, Some(Rc::new(check)), build, None)
     }
 
     /// The registration behind every door: the name and type checks, then
@@ -297,17 +335,17 @@ impl ComponentRegistry {
             );
         }
         let check_assets = assets.clone();
-        let check: Check = Box::new(move |value, world| {
+        let check: Check = Box::new(move |value, at| {
             let def = deserialize::<D>(value)?;
-            if let (Some(assets), Some(world)) = (&check_assets, world) {
-                assets(&def, world).map_err(Fail::Missing)?;
+            if let (Some(assets), Some(at)) = (&check_assets, at) {
+                assets(&def, at).map_err(Fail::Missing)?;
             }
             Ok(())
         });
         let prepare: Prepare = Box::new(move |value, at| {
             let def = deserialize::<D>(value)?;
             if let Some(assets) = &assets {
-                assets(&def, at.world()).map_err(Fail::Missing)?;
+                assets(&def, &at.check()).map_err(Fail::Missing)?;
             }
             let bundle = build(def, at);
             let insert: Insert = Box::new(move |buffer: &mut CommandBuffer, target| match target {
@@ -380,10 +418,22 @@ impl ComponentRegistry {
     }
 
     /// [`check`](Self::check), then, for a name registered with
-    /// [`register_with_assets`](Self::register_with_assets), the asset IDs
-    /// the value names against `world`.
+    /// [`register_with_assets`](Self::register_with_assets) or
+    /// [`register_with_check`](Self::register_with_check), the asset IDs
+    /// the value names against `world`, with no sprite.
     pub fn check_in(&self, name: &str, value: &Value, world: &World) -> Result<(), ComponentError> {
-        (self.entry(name)?.check)(value, Some(world)).map_err(|fail| fail.into_error(name))
+        self.check_in_context(name, value, &CheckContext::new(world))
+    }
+
+    /// [`check_in`](Self::check_in) against `at`: its World, and the sprite
+    /// whose boxes a value may name, a prefab's load giving its own.
+    pub fn check_in_context(
+        &self,
+        name: &str,
+        value: &Value,
+        at: &CheckContext<'_>,
+    ) -> Result<(), ComponentError> {
+        (self.entry(name)?.check)(value, Some(at)).map_err(|fail| fail.into_error(name))
     }
 
     /// Deserializes `value` as `name`'s type, checks the asset IDs it names
@@ -433,9 +483,12 @@ impl PreparedComponent {
         (self.insert)(buffer, Target::Pending(pending));
     }
 
-    /// Queues the built bundle on the live `entity`, one `insert_bundle`: a
-    /// prefab spawned at once records its run on a fresh entity.
-    pub(crate) fn insert_live(self, buffer: &mut CommandBuffer, entity: Entity) {
+    /// Queues the built bundle on the live `entity` with one
+    /// `insert_bundle` (an insert a component, one archetype move at the
+    /// flush), replacing what it already holds of the bundle's types: a prefab
+    /// spawned at once records its run on a fresh entity, and a game adds a
+    /// prefab's parts to one that stands.
+    pub fn insert_live(self, buffer: &mut CommandBuffer, entity: Entity) {
         (self.insert)(buffer, Target::Live(entity));
     }
 }
@@ -453,13 +506,62 @@ impl fmt::Debug for PreparedComponent {
 pub struct SpawnContext<'w> {
     world: &'w World,
     transform: Transform,
+    /// The sprite the spawn draws: a prefab's or a scene entry's
+    /// `sprite.asset_id`.
+    sprite: Option<&'w str>,
 }
 
 impl<'w> SpawnContext<'w> {
-    /// The context of an entity at `transform`, spawning into `world`.
+    /// The context of an entity at `transform`, spawning into `world`,
+    /// with no sprite.
     #[must_use]
     pub fn new(world: &'w World, transform: Transform) -> Self {
-        Self { world, transform }
+        Self {
+            world,
+            transform,
+            sprite: None,
+        }
+    }
+
+    /// The context, its spawn drawing `sprite`: a prefab's or a scene
+    /// entry's `sprite.asset_id`, a prefab's base and not a variant, whose
+    /// boxes and points its components read (redo 8.3).
+    #[must_use]
+    pub fn with_sprite(mut self, sprite: &'w str) -> Self {
+        self.sprite = Some(sprite);
+        self
+    }
+
+    /// The sprite the spawn draws, as [`with_sprite`](Self::with_sprite)
+    /// gave it; `None` for a spawn without one.
+    #[must_use]
+    pub fn sprite(&self) -> Option<&'w str> {
+        self.sprite
+    }
+
+    /// What a check sees of this spawn: its World and its sprite.
+    #[must_use]
+    pub fn check(&self) -> CheckContext<'w> {
+        CheckContext {
+            world: self.world,
+            sprite: self.sprite,
+        }
+    }
+
+    /// The anchor, points and boxes of the spawn's sprite
+    /// ([`AssetRegistry::sprite_shape`]); `None` with no sprite, or one
+    /// the World's registry knows nothing of.
+    #[must_use]
+    pub fn sprite_shape(&self) -> Option<SpriteShape<'w>> {
+        self.check().sprite_shape()
+    }
+
+    /// Box `name` of the spawn's sprite as a shape at the spawn's scale
+    /// ([`SpriteShape::box_shape`]); `None` where
+    /// [`CheckContext::check_box`] fails.
+    #[must_use]
+    pub fn sprite_box(&self, name: &str) -> Option<BoxShape> {
+        self.sprite_shape()?.box_shape(name, self.transform.scale)
     }
 
     /// The entity's transform: a scene entry's own.
@@ -478,6 +580,73 @@ impl<'w> SpawnContext<'w> {
     }
 }
 
+/// What a check of a component registered with
+/// [`ComponentRegistry::register_with_check`] sees: the World it checks
+/// against and the sprite of the prefab or scene entry (redo 8.3).
+#[derive(Clone, Copy)]
+pub struct CheckContext<'w> {
+    world: &'w World,
+    sprite: Option<&'w str>,
+}
+
+impl<'w> CheckContext<'w> {
+    /// A check against `world`, with no sprite.
+    #[must_use]
+    pub fn new(world: &'w World) -> Self {
+        Self {
+            world,
+            sprite: None,
+        }
+    }
+
+    /// The check, its value on a spawn drawing `sprite`, a prefab's or a
+    /// scene entry's `sprite.asset_id`.
+    #[must_use]
+    pub fn with_sprite(mut self, sprite: &'w str) -> Self {
+        self.sprite = Some(sprite);
+        self
+    }
+
+    /// The World, read only.
+    #[must_use]
+    pub fn world(&self) -> &'w World {
+        self.world
+    }
+
+    /// The sprite the spawn draws; `None` for a check without one.
+    #[must_use]
+    pub fn sprite(&self) -> Option<&'w str> {
+        self.sprite
+    }
+
+    /// The anchor, points and boxes of the sprite
+    /// ([`AssetRegistry::sprite_shape`]); `None` with no sprite, or one
+    /// the World's registry knows nothing of.
+    #[must_use]
+    pub fn sprite_shape(&self) -> Option<SpriteShape<'w>> {
+        self.world
+            .get_resource::<AssetRegistry>()?
+            .sprite_shape(self.sprite?)
+    }
+
+    /// Whether the sprite has box `name`, which the value's `field` names:
+    /// else a [`MissingAsset`] of kind `"box"` whose note names the sprite
+    /// and the nearest box name, as "unknown box `bdy` of sprite `hero`;
+    /// did you mean `body`?", or that there is no sprite to read.
+    pub fn check_box(&self, field: &str, name: &str) -> Result<(), MissingAsset> {
+        let missing = MissingAsset::new(field, "box", name);
+        let Some(sprite) = self.sprite else {
+            return Err(missing.with_note(" (no sprite to read it from)"));
+        };
+        let boxes = self.sprite_shape().map(|shape| shape.boxes);
+        if boxes.is_some_and(|boxes| boxes.contains_key(name)) {
+            return Ok(());
+        }
+        let hint = boxes.and_then(|boxes| nearest(name, boxes.keys().map(String::as_str)));
+        Err(missing.with_note(format!(" of sprite `{sprite}`{}", did_you_mean(hint))))
+    }
+}
+
 /// An asset ID that a component's value names and the World does not hold:
 /// what the check of [`ComponentRegistry::register_with_assets`] returns,
 /// and what [`ComponentError::MissingAsset`] reports with the component's
@@ -492,6 +661,9 @@ pub struct MissingAsset {
     pub kind: &'static str,
     /// The ID the value gave.
     pub id: String,
+    /// What the message adds after the ID, empty for most: a box's sprite
+    /// and the nearest box name.
+    pub note: String,
 }
 
 impl MissingAsset {
@@ -502,7 +674,16 @@ impl MissingAsset {
             field: field.into(),
             kind,
             id: id.into(),
+            note: String::new(),
         }
+    }
+
+    /// The asset, its message adding `note` after the ID, as " of sprite
+    /// `hero`; did you mean `body`?".
+    #[must_use]
+    pub fn with_note(mut self, note: impl Into<String>) -> Self {
+        self.note = note.into();
+        self
     }
 }
 
@@ -532,10 +713,11 @@ pub enum ComponentError {
         source: serde_json::Error,
     },
     /// The value names an asset the World does not hold, by the check of
-    /// [`ComponentRegistry::register_with_assets`]. Prints
-    /// "component `<name>`, field `<field>`: unknown \<kind\> `<id>`", or
-    /// without the field when `field` is empty.
-    #[error("component `{name}`{}: unknown {kind} `{id}`", field_note(.field))]
+    /// [`ComponentRegistry::register_with_assets`] or
+    /// [`ComponentRegistry::register_with_check`]. Prints
+    /// "component `<name>`, field `<field>`: unknown \<kind\> `<id>`" and
+    /// the note, or without the field when `field` is empty.
+    #[error("component `{name}`{}: unknown {kind} `{id}`{note}", field_note(.field))]
     MissingAsset {
         /// The component's name.
         name: String,
@@ -545,6 +727,9 @@ pub enum ComponentError {
         kind: &'static str,
         /// The ID the value gave.
         id: String,
+        /// What the message adds after the ID, empty for most: a box's
+        /// sprite and the nearest box name.
+        note: String,
     },
 }
 
@@ -609,6 +794,26 @@ impl World {
         B: Bundle,
     {
         registry_mut(self).register_with(name, build)
+    }
+
+    /// [`ComponentRegistry::register_with_check`] on this World's
+    /// registry, which it inserts first when the World has none.
+    ///
+    /// # Panics
+    ///
+    /// As [`ComponentRegistry::register`].
+    #[track_caller]
+    pub fn register_component_with_check<D, B>(
+        &mut self,
+        name: &str,
+        check: impl Fn(&D, &CheckContext<'_>) -> Result<(), MissingAsset> + 'static,
+        build: impl Fn(D, &SpawnContext<'_>) -> B + 'static,
+    ) -> bool
+    where
+        D: DeserializeOwned + 'static,
+        B: Bundle,
+    {
+        registry_mut(self).register_with_check(name, check, build)
     }
 
     /// [`ComponentRegistry::register_with_assets`] on this World's registry,

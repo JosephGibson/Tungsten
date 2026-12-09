@@ -382,6 +382,36 @@ fn the_sprite_epoch_rises_on_every_change_and_never_on_interning() {
 }
 
 #[test]
+fn sprite_box_reads_a_registered_sprites_named_box() {
+    let mut reg = AssetRegistry::new();
+    register(&mut reg, "hero", FilterMode::Nearest, 32, 48, "hero.png");
+    assert_eq!(reg.sprite_box("hero", "body"), None, "no boxes yet");
+    let epoch = reg.sprite_epoch();
+    reg.set_sprite_boxes(
+        "hero",
+        [("body".to_string(), [8.0, 16.0, 16.0, 32.0])].into(),
+    );
+    assert!(reg.sprite_epoch() > epoch);
+    assert_eq!(
+        reg.sprite_box("hero", "body"),
+        Some([8.0, 16.0, 16.0, 32.0])
+    );
+    assert_eq!(reg.sprite_box("hero", "hurt"), None, "another name");
+    assert_eq!(
+        reg.sprite_box("ghost", "body"),
+        None,
+        "an unregistered sprite"
+    );
+    // An interned name not yet registered reads none, and setting its boxes
+    // does nothing.
+    reg.intern_sprite("later");
+    let epoch = reg.sprite_epoch();
+    reg.set_sprite_boxes("later", [("body".to_string(), [0.0, 0.0, 1.0, 1.0])].into());
+    assert_eq!(reg.sprite_epoch(), epoch);
+    assert_eq!(reg.sprite_box("later", "body"), None);
+}
+
+#[test]
 fn a_sheets_path_maps_to_every_frame() {
     let mut reg = AssetRegistry::new();
     for n in 0..3 {
@@ -455,5 +485,66 @@ fn a_noted_sprite_size_reads_until_the_sprite_registers() {
     assert_eq!(
         (reg.sprite_size(past), reg.sprite_anchor(past)),
         (None, None)
+    );
+}
+
+#[test]
+fn a_noted_shape_reads_until_the_sprite_registers_its_own() {
+    let mut reg = AssetRegistry::new();
+    assert!(reg.sprite_shape("hero").is_none());
+    let id = reg.note_sprite_shape(
+        "hero",
+        Some([8.0, 16.0]),
+        BTreeMap::from([("hand".to_owned(), [14.0, 6.0])]),
+        BTreeMap::from([("body".to_owned(), [4.0, 0.0, 8.0, 16.0])]),
+    );
+    assert_eq!(reg.sprite_id("hero"), Some(id), "the note interns its name");
+    let shape = reg.sprite_shape("hero").unwrap();
+    assert_eq!(shape.anchor, Some([8.0, 16.0]));
+    // Half the box, at its centre less the anchor, times the scale.
+    assert_eq!(
+        shape.box_shape("body", Vec2::ONE),
+        Some(BoxShape {
+            half_extents: Vec2::new(4.0, 8.0),
+            offset: Vec2::new(0.0, -8.0),
+        })
+    );
+    assert_eq!(
+        shape.box_shape("body", Vec2::new(2.0, 3.0)),
+        Some(BoxShape {
+            half_extents: Vec2::new(8.0, 24.0),
+            offset: Vec2::new(0.0, -24.0),
+        })
+    );
+    assert_eq!(
+        shape.point("hand", Vec2::splat(2.0)),
+        Some(Vec2::new(12.0, -20.0))
+    );
+    assert_eq!(shape.box_shape("wing", Vec2::ONE), None);
+    assert_eq!(shape.point("foot", Vec2::ONE), None);
+    // Only shapes read it: no anchor, size or epoch of its own.
+    assert_eq!((reg.sprite_anchor(id), reg.sprite_size(id)), (None, None));
+    assert_eq!(reg.sprite_epoch(), 0);
+
+    // A registered sprite's own win, though it has none.
+    register(&mut reg, "hero", FilterMode::Nearest, 16, 16, "hero.png");
+    let shape = reg.sprite_shape("hero").unwrap();
+    assert_eq!(
+        (shape.anchor, shape.points.len(), shape.boxes.len()),
+        (None, 0, 0)
+    );
+    reg.set_sprite_boxes(
+        "hero",
+        BTreeMap::from([("body".to_owned(), [0.0, 0.0, 16.0, 16.0])]),
+    );
+    // Without an anchor, from its top-left.
+    assert_eq!(
+        reg.sprite_shape("hero")
+            .unwrap()
+            .box_shape("body", Vec2::ONE),
+        Some(BoxShape {
+            half_extents: Vec2::splat(8.0),
+            offset: Vec2::splat(8.0),
+        })
     );
 }

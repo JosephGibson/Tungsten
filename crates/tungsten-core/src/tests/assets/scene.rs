@@ -472,3 +472,35 @@ fn the_load_checks_the_asset_ids_a_component_names() {
         "entities[1]: component `emitter`, field `config`: unknown particle config `smoke`"
     );
 }
+
+#[test]
+fn an_entrys_box_checks_against_its_own_sprite() {
+    use crate::assets::AssetRegistry;
+    use crate::physics::PhysicsPlugin;
+    use crate::schedule::{Plugin, Schedule};
+
+    let mut world = World::new();
+    PhysicsPlugin.build(&mut Schedule::new(), &mut world);
+    let mut assets = AssetRegistry::new();
+    assets.note_sprite_shape(
+        "crate",
+        None,
+        std::collections::BTreeMap::new(),
+        std::collections::BTreeMap::from([("body".to_owned(), [0.0, 0.0, 16.0, 16.0])]),
+    );
+    world.insert_resource(assets);
+    let entry = |sprite: &str| {
+        SceneFile::new(&format!(
+            r#"{{ "entities": [ {{ "transform": {{ "position": [0.0, 0.0] }}, {sprite}
+                "components": {{ "rigid_body": {{ "kind": "static", "box": "body" }} }} }} ] }}"#
+        ))
+    };
+    let drawn = entry(r#""sprite": { "asset_id": "crate" },"#);
+    SceneData::load(&drawn.path, &world).unwrap();
+    let bare = entry("");
+    let err = SceneData::load(&bare.path, &world).unwrap_err().to_string();
+    assert!(
+        err.ends_with("unknown box `body` (no sprite to read it from)"),
+        "{err}"
+    );
+}

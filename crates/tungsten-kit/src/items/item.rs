@@ -1,19 +1,24 @@
 //! Item instances (redo 8.1's second plan, PA-12, §4.6 of the ARPG design):
-//! a base with its level, rarity, seed, rolled affixes, name and count;
-//! the load's check of one a prefab holds; and what one builds into, its
-//! name, its block after its local lines and its global lines with their
-//! text.
+//! a base with its level, rarity, seed, rolled affixes, name and count, and
+//! the world time it was made with its freshness (redo 8.9's second part,
+//! §2.5), or a unique at its values (redo 8.7's second plan, §2.5); the
+//! load's check of one a prefab holds; and what one builds into, its name,
+//! its block after its local lines and its global lines with their text.
 
 use std::cell::RefCell;
 use std::collections::BTreeSet;
 
-use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde::{Deserialize, Deserializer, Serialize};
 use tungsten_core::{DataRegistry, MissingAsset, World};
 
+use crate::build::uniques::{UNIQUES, Unique};
 use crate::foundation::stats::valid_stat;
-use crate::items::affix::{Affix, MAX_LEVEL, MAX_TIERS};
-use crate::items::base::{BuiltLine, ItemBase, LocalTerm, MAX_STACK, MAX_VALUES, WeaponBlock};
+use crate::items::affix::{Affix, AffixKind, MAX_LEVEL, MAX_TIERS};
+use crate::items::base::{
+    BuiltLine, ItemBase, LocalTerm, MAX_STACK, MAX_VALUES, Spoils, WeaponBlock,
+};
+use crate::sim::clock::calendar_of;
+use crate::sim::{Calendar, SimClock, SimSettings};
 
 /// The most affixes an instance holds.
 const MAX_AFFIXES: usize = 12;
@@ -21,6 +26,13 @@ const MAX_AFFIXES: usize = 12;
 const MAX_WORDS: usize = 4;
 /// The most characters of a name's word.
 const MAX_WORD: usize = 32;
+/// A world minute in world milliseconds.
+const MINUTE_MS: u64 = 60_000;
+/// A world hour in world milliseconds.
+const HOUR_MS: f64 = 3_600_000.0;
+/// The tier a unique rides an item's affix list at, as its one entry: no
+/// affix has it.
+const UNIQUE_TIER: u32 = 0;
 
 /// One rolled affix of an instance: its `affixes` ID, its tier (1 the
 /// lowest) and its rolled values, one a range of the tier.
@@ -116,7 +128,9 @@ impl RolledAffix {
 
 /// An item instance (§4.6 of the ARPG design): its uid (0 until a bag
 /// first takes it), its `item_bases` ID, its level, rarity and seed, its
-/// rolled affixes, the words of its own name and how many it stands for.
+/// rolled affixes, the words of its own name, how many it stands for and
+/// when it was made (`made`, a world minute plus one, 0 for none; redo
+/// 8.9's second part, §2.5), written only when not 0.
 ///
 /// ```json
 /// { "uid": 9137, "base": "ashwood_wand", "level": 42, "rarity": "rare", "seed": "0x9e3779b97f4a7c15",
@@ -124,9 +138,18 @@ impl RolledAffix {
 ///   "name": ["Ember", "Coil"] }
 /// ```
 ///
+/// A unique (redo 8.7's second plan, §2.5) names its `uniques` entry and
+/// its rolled values in place of affixes, which it never holds:
+///
+/// ```json
+/// { "uid": 9140, "base": "iron_band", "unique": "ashen_circlet", "level": 51, "rarity": "unique",
+///   "seed": "0x51", "values": [18] }
+/// ```
+///
 /// The parse holds the level to 1–100, the seed to a hex `u64`, at most 12
-/// affixes and 4 words, and the count to 1–9,999; a data item a prefix
-/// holds is checked at load against its base and affixes
+/// affixes and 4 words, a unique's values to at most 4 finite numbers, and
+/// the count to 1–9,999; a data item a prefix holds is checked at load
+/// against its base and affixes or its unique
 /// ([`ItemsPlugin`](crate::ItemsPlugin)). A restored item is kept as
 /// saved: what it names that the data lacks builds to nothing, warned once.
 ///
@@ -154,9 +177,11 @@ pub struct Item {
     affixes: Vec<RolledAffix>,
     name: Vec<String>,
     count: u32,
+    made: u32,
 }
 
-/// An item as data writes it; `count` written past 1.
+/// An item as data writes it; `count` written past 1, `made` past 0, and
+/// a unique as `unique` and `values` in place of `affixes`.
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ItemFields {
@@ -169,24 +194,43 @@ struct ItemFields {
     rarity: String,
     #[serde(default = "zero_seed")]
     seed: String,
-    #[serde(default)]
-    affixes: Vec<RolledAffix>,
+    #[serde(
+        default,
+        deserialize_with = "some_list",
+        skip_serializing_if = "Option::is_none"
+    )]
+    affixes: Option<Vec<RolledAffix>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    unique: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    values: Option<Vec<f32>>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     name: Vec<String>,
     #[serde(default = "first_level", skip_serializing_if = "is_one")]
     count: u32,
-    /// 8.7's unique form, refused by name.
-    #[serde(default, skip_serializing)]
-    unique: Option<Value>,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    made: u32,
 }
 
 fn first_level() -> u32 {
     1
 }
 
+/// `affixes` as written: a list, never `null`; left out, none.
+fn some_list<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<Vec<RolledAffix>>, D::Error> {
+    Vec::deserialize(deserializer).map(Some)
+}
+
 #[allow(clippy::trivially_copy_pass_by_ref)]
 fn is_one(count: &u32) -> bool {
     *count == 1
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn is_zero(made: &u32) -> bool {
+    *made == 0
 }
 
 fn normal() -> String {
@@ -206,13 +250,41 @@ fn parse_seed(text: &str) -> Option<u64> {
     u64::from_str_radix(digits, 16).ok()
 }
 
+/// Unique `id` at `values` as the one entry of an item's affix list, at
+/// the unique tier: an ID, and at most 4 finite values.
+fn unique_entry(id: String, values: Vec<f32>) -> Result<RolledAffix, String> {
+    if id.is_empty() {
+        return Err("unique: a `uniques` ID".into());
+    }
+    if values.len() > MAX_VALUES {
+        return Err(format!("values: at most {MAX_VALUES}"));
+    }
+    if let Some((i, value)) = values
+        .iter()
+        .enumerate()
+        .find(|(_, value)| !value.is_finite())
+    {
+        return Err(format!("values.{i}: must be finite (got {value})"));
+    }
+    Ok(RolledAffix {
+        id,
+        tier: UNIQUE_TIER,
+        values,
+    })
+}
+
+/// The unique an affix list stands for: its one entry, at the unique tier.
+fn unique_of(affixes: &[RolledAffix]) -> Option<&RolledAffix> {
+    match affixes {
+        [only] if only.tier == UNIQUE_TIER => Some(only),
+        _ => None,
+    }
+}
+
 impl TryFrom<ItemFields> for Item {
     type Error = String;
 
     fn try_from(fields: ItemFields) -> Result<Self, Self::Error> {
-        if fields.unique.is_some() {
-            return Err("unique: a unique item is 8.7's; an instance names its `base`".into());
-        }
         if fields.base.is_empty() {
             return Err("base: an `item_bases` ID".into());
         }
@@ -231,9 +303,29 @@ impl TryFrom<ItemFields> for Item {
                 fields.seed
             ));
         };
-        if fields.affixes.len() > MAX_AFFIXES {
-            return Err(format!("affixes: at most {MAX_AFFIXES}"));
-        }
+        let affixes = match (fields.unique, fields.values) {
+            (Some(unique), Some(values)) => {
+                if fields.affixes.is_some_and(|affixes| !affixes.is_empty()) {
+                    return Err("affixes: a unique holds none; its lines are its unique's".into());
+                }
+                vec![unique_entry(unique, values)?]
+            }
+            (Some(_), None) => {
+                return Err("unique: a unique writes its rolled `values` beside it".into());
+            }
+            (None, Some(_)) => {
+                return Err(
+                    "values: an item's own values are a unique's, which `unique` names".into(),
+                );
+            }
+            (None, None) => {
+                let affixes = fields.affixes.unwrap_or_default();
+                if affixes.len() > MAX_AFFIXES {
+                    return Err(format!("affixes: at most {MAX_AFFIXES}"));
+                }
+                affixes
+            }
+        };
         if fields.name.len() > MAX_WORDS {
             return Err(format!("name: at most {MAX_WORDS} words"));
         }
@@ -253,32 +345,45 @@ impl TryFrom<ItemFields> for Item {
             level: fields.level,
             rarity: fields.rarity,
             seed,
-            affixes: fields.affixes,
+            affixes,
             name: fields.name,
             count: fields.count,
+            made: fields.made,
         })
     }
 }
 
 impl From<Item> for ItemFields {
     fn from(item: Item) -> Self {
+        let (affixes, unique, values) = if unique_of(&item.affixes).is_some() {
+            let entry = item
+                .affixes
+                .into_iter()
+                .next()
+                .expect("a unique's one entry");
+            (None, Some(entry.id), Some(entry.values))
+        } else {
+            (Some(item.affixes), None, None)
+        };
         Self {
             uid: item.uid,
             base: item.base,
             level: item.level,
             rarity: item.rarity,
             seed: format!("{:#x}", item.seed),
-            affixes: item.affixes,
+            affixes,
+            unique,
+            values,
             name: item.name,
             count: item.count,
-            unique: None,
+            made: item.made,
         }
     }
 }
 
 impl Item {
     /// One of base `base`: level 1, `normal`, seed 0, no affixes, its
-    /// base's name, uid 0.
+    /// base's name, uid 0, made never.
     #[must_use]
     pub fn new(base: impl Into<String>) -> Self {
         Self {
@@ -290,6 +395,7 @@ impl Item {
             affixes: Vec::new(),
             name: Vec::new(),
             count: 1,
+            made: 0,
         }
     }
 
@@ -337,15 +443,46 @@ impl Item {
     ///
     /// # Panics
     ///
-    /// When the item holds 12 affixes.
+    /// When the item holds 12 affixes, or is a unique.
     #[must_use]
     #[track_caller]
     pub fn with_affix(mut self, affix: RolledAffix) -> Self {
+        assert!(
+            self.unique().is_none(),
+            "Item::with_affix: a unique holds no affixes"
+        );
         assert!(
             self.affixes.len() < MAX_AFFIXES,
             "Item::with_affix: at most {MAX_AFFIXES} affixes"
         );
         self.affixes.push(affix);
+        self
+    }
+
+    /// The unique `unique`, a `uniques` ID, at `values`, its rolled values,
+    /// one a range of the unique (redo 8.7's second plan, §2.5), in place
+    /// of any unique it was. It holds no affixes: in memory it rides the
+    /// affix list as its one entry, and its saved form writes `unique` and
+    /// `values`.
+    ///
+    /// # Panics
+    ///
+    /// When the item holds affixes, the ID is empty, or the values are
+    /// more than 4 or not finite.
+    #[must_use]
+    #[track_caller]
+    pub fn with_unique(
+        mut self,
+        unique: impl Into<String>,
+        values: impl IntoIterator<Item = f32>,
+    ) -> Self {
+        assert!(
+            self.affixes().is_empty(),
+            "Item::with_unique: a unique holds no affixes"
+        );
+        let entry = unique_entry(unique.into(), values.into_iter().collect())
+            .unwrap_or_else(|e| panic!("Item::with_unique: {e}"));
+        self.affixes = vec![entry];
         self
     }
 
@@ -386,6 +523,14 @@ impl Item {
         self
     }
 
+    /// Made at `made`, a world minute plus one; 0 for never (redo 8.9's
+    /// second part, §2.5).
+    #[must_use]
+    pub fn with_made(mut self, made: u32) -> Self {
+        self.made = made;
+        self
+    }
+
     /// Its uid: 0 until a bag first takes it.
     #[must_use]
     pub fn uid(&self) -> u32 {
@@ -416,10 +561,21 @@ impl Item {
         self.seed
     }
 
-    /// Its rolled affixes, in order.
+    /// Its rolled affixes, in order; none on a unique.
     #[must_use]
     pub fn affixes(&self) -> &[RolledAffix] {
-        &self.affixes
+        if unique_of(&self.affixes).is_some() {
+            &[]
+        } else {
+            &self.affixes
+        }
+    }
+
+    /// The unique it is, its `uniques` ID and rolled values, when it is one
+    /// (redo 8.7's second plan, §2.5).
+    #[must_use]
+    pub fn unique(&self) -> Option<(&str, &[f32])> {
+        unique_of(&self.affixes).map(|entry| (entry.id.as_str(), entry.values.as_slice()))
     }
 
     /// The words of its own name; none: its base's name.
@@ -433,11 +589,21 @@ impl Item {
         self.count
     }
 
+    /// When it was made: the world minute plus one, 0 when it never was
+    /// stamped (redo 8.9's second part, §2.5).
+    #[must_use]
+    pub fn made(&self) -> u32 {
+        self.made
+    }
+
     /// Whether it stacks with `other`: the same base, level and rarity, and
-    /// neither has affixes or a name of its own.
+    /// neither is a unique or has affixes or a name of its own, whenever
+    /// each was made.
     #[must_use]
     pub fn stacks_with(&self, other: &Item) -> bool {
-        self.base == other.base
+        self.unique().is_none()
+            && other.unique().is_none()
+            && self.base == other.base
             && self.level == other.level
             && self.rarity == other.rarity
             && self.affixes.is_empty()
@@ -453,13 +619,101 @@ impl Item {
     pub(crate) fn set_count(&mut self, count: u32) {
         self.count = count;
     }
+
+    /// Merged with a stack made at `made`: as old as its older part (redo
+    /// 8.9's second part, Q8), a part never stamped counting for none.
+    pub(crate) fn keep_older(&mut self, made: u32) {
+        if self.made == 0 || (made != 0 && made < self.made) {
+            self.made = made;
+        }
+    }
+}
+
+/// The `made` an item takes now (redo 8.9's second part, §2.5): the
+/// [`SimClock`]'s world minute plus one, or, before its first step, as a
+/// scene's items are made, the minute of the calendar's start, where that
+/// step sets it; `None` without a clock.
+fn made_now(world: &World) -> Option<u32> {
+    let clock = world.get_resource::<SimClock>()?;
+    let now = if clock.started() {
+        clock.now()
+    } else {
+        let named = world
+            .get_resource::<SimSettings>()
+            .and_then(|settings| settings.calendar.as_deref());
+        calendar_of(world, named).map_or_else(|| Calendar::default().start_ms(), Calendar::start_ms)
+    };
+    Some(u32::try_from(now / MINUTE_MS).map_or(u32::MAX, |minute| minute.saturating_add(1)))
+}
+
+/// Stamps `item` made now (redo 8.9's second part, §2.5) when its base
+/// spoils, it was never stamped and the World has a clock: when a bag
+/// first takes it, a scene's bag spawns with it or it first lands on the
+/// ground.
+pub(crate) fn stamp(world: &World, item: &mut Item) {
+    if item.made != 0 {
+        return;
+    }
+    let spoils = world
+        .get_resource::<DataRegistry>()
+        .and_then(|data| data.get::<ItemBase>(&item.base))
+        .is_some_and(|base| base.spoils().is_some());
+    if spoils && let Some(made) = made_now(world) {
+        item.made = made;
+    }
+}
+
+/// How fresh `item` is (redo 8.9's second part, §2.5): 1 when it was made,
+/// falling to 0 at its base's `spoils` hours of world time, in closed form,
+/// `max(0, 1 − (now − made) / hours)` by the [`SimClock`], its age read
+/// from the start of the world minute it was made; 1 for an item never
+/// stamped or in a World with no clock; `None` when its base does not
+/// spoil or the data lacks it.
+///
+/// # Examples
+///
+/// ```
+/// use tungsten_core::{DataRegistry, World};
+/// use tungsten_kit::{Item, ItemBase, freshness};
+///
+/// let mut world = World::new();
+/// let mut data = DataRegistry::new();
+/// data.register::<ItemBase>("item_bases");
+/// let bread: ItemBase = serde_json::from_str(
+///     r#"{ "name": "Bread", "icon": "bread", "spoils": { "hours": 72 } }"#,
+/// )
+/// .unwrap();
+/// data.insert("bread", bread);
+/// world.insert_resource(data);
+/// assert_eq!(freshness(&world, &Item::new("bread")), Some(1.0), "never stamped");
+/// assert_eq!(freshness(&world, &Item::new("stone")), None);
+/// ```
+#[must_use]
+pub fn freshness(world: &World, item: &Item) -> Option<f32> {
+    let spoils = world
+        .get_resource::<DataRegistry>()?
+        .get::<ItemBase>(&item.base)?
+        .spoils()?;
+    Some(fresh(world, item, spoils))
+}
+
+/// `item`'s freshness under `spoils`.
+pub(crate) fn fresh(world: &World, item: &Item, spoils: &Spoils) -> f32 {
+    let Some(now) = world.get_resource::<SimClock>().map(SimClock::now) else {
+        return 1.0;
+    };
+    if item.made == 0 {
+        return 1.0;
+    }
+    let age = now as f64 - f64::from(item.made - 1) * MINUTE_MS as f64;
+    (1.0 - age / (f64::from(spoils.hours()) * HOUR_MS)).clamp(0.0, 1.0) as f32
 }
 
 /// The load's check of an item data holds, at `field`: its base and each
 /// affix known, each tier there at or below the item's level, one value a
 /// range, each inside its range on the tier's step, no group twice, a
 /// local line only on a base with a block, and the count within the base's
-/// stack.
+/// stack; a unique's as [`check_unique_item`] reads it.
 pub(crate) fn check_item(world: &World, field: &str, item: &Item) -> Result<(), MissingAsset> {
     let Some(data) = world.get_resource::<DataRegistry>() else {
         return Ok(());
@@ -477,6 +731,9 @@ pub(crate) fn check_item(world: &World, field: &str, item: &Item) -> Result<(), 
             "count within its base's stack",
             item.count.to_string(),
         ));
+    }
+    if let Some((id, values)) = item.unique() {
+        return check_unique_item(data, field, item, id, values);
     }
     let mut groups = BTreeSet::new();
     for (i, rolled) in item.affixes.iter().enumerate() {
@@ -533,6 +790,61 @@ pub(crate) fn check_item(world: &World, field: &str, item: &Item) -> Result<(), 
     Ok(())
 }
 
+/// The load's check of unique item `item`, unique `id` at `values` (redo
+/// 8.7's second plan, §2.5): the `uniques` kind registered, by
+/// [`ItemGenPlugin`](crate::build::ItemGenPlugin), the unique known, its
+/// base the item's, the item's level at or above the unique's, and one
+/// value a range of the unique, each inside it on its step.
+fn check_unique_item(
+    data: &DataRegistry,
+    field: &str,
+    item: &Item,
+    id: &str,
+    values: &[f32],
+) -> Result<(), MissingAsset> {
+    if !data.contains_kind(UNIQUES) {
+        return Err(MissingAsset::new(
+            format!("{field}.unique"),
+            "kind of ItemGenPlugin (BuildPlugins::set)",
+            UNIQUES,
+        ));
+    }
+    let Some(unique) = data.get::<Unique>(id) else {
+        return Err(MissingAsset::new(format!("{field}.unique"), "unique", id));
+    };
+    if unique.base() != item.base {
+        return Err(MissingAsset::new(
+            format!("{field}.base"),
+            "base of its unique",
+            item.base.as_str(),
+        ));
+    }
+    if item.level < unique.level() {
+        return Err(MissingAsset::new(
+            format!("{field}.level"),
+            "item level at or above its unique's",
+            item.level.to_string(),
+        ));
+    }
+    if values.len() != unique.values().len() {
+        return Err(MissingAsset::new(
+            format!("{field}.values"),
+            "one value a range of the unique",
+            values.len().to_string(),
+        ));
+    }
+    for (j, value) in values.iter().enumerate() {
+        if !unique.holds(j, *value) {
+            return Err(MissingAsset::new(
+                format!("{field}.values.{j}"),
+                "value inside its range, on its step",
+                value.to_string(),
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// The warnings a build gave, by what it could not read: a World resource
 /// [`ItemsPlugin`](crate::ItemsPlugin) inserts, so each warns once.
 #[derive(Debug, Default)]
@@ -559,8 +871,8 @@ fn warn_once(world: &World, key: String, message: impl FnOnce() -> String) {
 
 /// What an item builds into from the data of the day: its name, its
 /// rarity, its block after its local lines, and its global lines in order,
-/// the base's implicit lines and then each affix's at its values, each
-/// with its text.
+/// the base's implicit lines and then its unique's or each affix's at its
+/// values, each with its text.
 #[derive(Debug, Clone, PartialEq)]
 pub struct BuiltItem {
     name: String,
@@ -571,7 +883,9 @@ pub struct BuiltItem {
 }
 
 impl BuiltItem {
-    /// Its name: its own words, else its base's name, else its base's ID
+    /// Its name: its own words; else its unique's name; else its first
+    /// named prefix's name, its base's name and its first named suffix's
+    /// (redo 8.7's second plan); else its base's name, or its base's ID
     /// when the data lacks the base.
     #[must_use]
     pub fn name(&self) -> &str {
@@ -605,9 +919,9 @@ impl BuiltItem {
 
 /// What `item` builds into from `world`'s data (§2.3 of the plan): `None`
 /// in a World with no data registry. A base the data lacks leaves the item
-/// shown by its base ID with no block or lines; an affix, a tier or a line
-/// the data or the saved values cannot fill leaves those lines out; each
-/// warned once.
+/// shown by its base ID with no block or lines; a unique, an affix, a tier
+/// or a line the data or the saved values cannot fill leaves those lines
+/// out, a gone unique showing its base's name; each warned once.
 ///
 /// # Examples
 ///
@@ -675,7 +989,22 @@ pub fn built(world: &World, item: &Item) -> Option<BuiltItem> {
     for (i, line) in base.implicit().iter().enumerate() {
         take(line, &[], format!("{}/implicit.{i}", item.base));
     }
-    for rolled in &item.affixes {
+    let mut unique_name = None;
+    if let Some((id, values)) = item.unique() {
+        if let Some(unique) = data.get::<Unique>(id) {
+            for (j, line) in unique.lines().iter().enumerate() {
+                take(line, values, format!("{id}/lines.{j}"));
+            }
+            unique_name = Some(unique.name().to_owned());
+        } else {
+            warn_once(world, format!("unique:{id}"), || {
+                format!(
+                    "unique `{id}`: gone from the data; its lines are left out and it shows its base's name"
+                )
+            });
+        }
+    }
+    for rolled in item.affixes() {
         let Some(affix) = data.get::<Affix>(&rolled.id) else {
             warn_once(world, format!("affix:{}", rolled.id), || {
                 format!(
@@ -700,13 +1029,40 @@ pub fn built(world: &World, item: &Item) -> Option<BuiltItem> {
         }
     }
     let block = base.weapon().map(|block| block.folded(&terms));
+    let name = own_name
+        .or(unique_name)
+        .or_else(|| affix_name(data, item, base.name()))
+        .unwrap_or_else(|| base.name().to_owned());
     Some(BuiltItem {
-        name: own_name.unwrap_or_else(|| base.name().to_owned()),
+        name,
         rarity: item.rarity.clone(),
         known: true,
         block,
         lines,
     })
+}
+
+/// An item's name from its affixes' (redo 8.7's second plan, §2.3): its
+/// first named prefix's, its base's name and its first named suffix's;
+/// `None` when no affix the data holds has a name.
+fn affix_name(data: &DataRegistry, item: &Item, base: &str) -> Option<String> {
+    let named = |kind: AffixKind| {
+        item.affixes().iter().find_map(|rolled| {
+            data.get::<Affix>(&rolled.id)
+                .filter(|affix| affix.kind() == kind)
+                .and_then(Affix::name)
+        })
+    };
+    match (named(AffixKind::Prefix), named(AffixKind::Suffix)) {
+        (None, None) => None,
+        (prefix, suffix) => Some(
+            [prefix, Some(base), suffix]
+                .into_iter()
+                .flatten()
+                .collect::<Vec<_>>()
+                .join(" "),
+        ),
+    }
 }
 
 #[cfg(test)]

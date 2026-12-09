@@ -1,0 +1,9 @@
+{
+  "might": {
+    "min": 0,
+    "primary": true
+  },
+  "use_speed": {
+    "min": 0
+  }
+}

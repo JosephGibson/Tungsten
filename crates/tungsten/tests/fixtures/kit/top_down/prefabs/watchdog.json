@@ -1,0 +1,46 @@
+{
+  "tag": "watchdog",
+  "components": {
+    "tags": [
+      "team.enemy"
+    ],
+    "health": {
+      "max": 10
+    },
+    "relations": {
+      "faction": "hounds"
+    },
+    "perception": {
+      "sight": {
+        "range": 240,
+        "see": {
+          "any": [
+            "team.player"
+          ],
+          "stance": "hostile"
+        }
+      }
+    },
+    "steering": {
+      "target": {
+        "nearest": {
+          "any": [
+            "team.player"
+          ],
+          "stance": "hostile"
+        }
+      },
+      "max_speed": 60,
+      "acceleration": 400
+    },
+    "cues": {
+      "damaged": [
+        {
+          "opinion": {
+            "add": -60
+          }
+        }
+      ]
+    }
+  }
+}

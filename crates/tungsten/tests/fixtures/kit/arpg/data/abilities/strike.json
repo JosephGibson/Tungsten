@@ -1,0 +1,11 @@
+{
+  "cooldown": 0.2,
+  "tags": [
+    "skill.melee"
+  ],
+  "payload": [
+    {
+      "hitbox": 0.1
+    }
+  ]
+}

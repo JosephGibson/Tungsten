@@ -4,12 +4,14 @@
 import contextlib
 import io
 import json
+import math
 import os
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -485,6 +487,20 @@ class Runner(unittest.TestCase):
         capture, _, _ = self.run_capture(self.script_row(), text)
         self.assertIn("timing: no script report", " ".join(capture["reasons"]))
 
+    def test_a_row_runs_to_its_own_deadline(self):
+        deadlines = []
+        real = perf.run_child
+
+        def spy(*args, **kwargs):
+            deadlines.append(kwargs["deadline_s"])
+            return real(*args, **kwargs)
+
+        with mock.patch.object(perf, "run_child", spy):
+            for test_row in (row(repeat=1), row(repeat=1, deadline_per_frame_s=2.5)):
+                capture, _, _ = self.run_capture(test_row, physics_log(7))
+                self.assertTrue(capture["valid"], capture["reasons"])
+        self.assertEqual([round(deadline, 6) for deadline in deadlines], [30.35, 47.5])
+
     def test_background_load_invalidates_unless_allowed(self):
         lister = lambda: [(4242, 1, "nxcodec.bin")]  # noqa: E731
         capture, _, _ = self.run_capture(row(repeat=1), physics_log(7), lister=lister)
@@ -517,6 +533,9 @@ class Registry(unittest.TestCase):
                 self.assertEqual(set(entry["launch"]) & {"bench", "script"}, set(entry["launch"]) - {"preset", "scale"})
                 for owned in entry["owned"]:
                     self.assertIn(owned["metric"].partition(".")[0], perf_stats.METRIC_GROUPS)
+                per_frame = entry.get("deadline_per_frame_s", perf.RUN_DEADLINE_PER_FRAME_S)
+                self.assertIn(type(per_frame), (int, float))
+                self.assertTrue(math.isfinite(per_frame) and per_frame >= perf.RUN_DEADLINE_PER_FRAME_S, per_frame)
         self.assertEqual(len(perf.select_rows(registry, "e01-areas")), 6)
         with self.assertRaises(perf.PerfError):
             perf.select_rows(registry, "nope")
@@ -613,7 +632,11 @@ class Sittings(unittest.TestCase):
         rows = perf.sitting_rows(registry, [], quick=True)
         self.assertTrue(rows)
         self.assertNotIn("e01-area-clearing", [entry["name"] for entry in rows])
-        self.assertTrue(all(entry["repeat"] == 3 and entry["frames"] == 150 and entry["gpu"] is False for entry in rows))
+        frames = {entry["name"]: entry["frames"] for entry in registry["rows"]}
+        self.assertTrue(all(entry["repeat"] == 3 and entry["frames"] == min(frames[entry["name"]], 150) and entry["gpu"] is False
+                            for entry in rows))  # fmt: skip
+        short = perf.sitting_rows({"rows": [row(name="short", frames=30), row(name="long", frames=300)]}, [], quick=True)
+        self.assertEqual([entry["frames"] for entry in short], [30, 150], "quick never lengthens a row")
         cpu_only = perf.sitting_rows(registry, ["gpu", "e01-areas"], cpu_only=True)
         self.assertEqual([(entry["name"], entry["gpu"], entry["repeat"]) for entry in cpu_only], [("gpu", False, 5)])
 
@@ -766,6 +789,18 @@ class Deadline(unittest.TestCase):
     def test_the_deadline_leaves_the_slowest_row_its_margin(self):
         # e01-pit measures 30 s for 1,110 frames.
         self.assertGreater(perf.run_deadline(810 + 300), 2.5 * 30)
+
+    def test_the_sim_rows_runs_take_under_half_their_deadline(self):
+        # Seconds a frame on 0.122: a sim-skip frame 19.5 s; runs of 420
+        # frames 17.3 s (sim), 18.2 s (sim-front), 17.6 s (sim-sweep) and 50 s
+        # (sim-fast), of 33 frames 24 s (sim-catchup) and 20 s (sim-save).
+        rows = {entry["name"]: entry for entry in perf.load_registry()["rows"]}
+        slow = (("sim", 17.3 / 420), ("sim-front", 18.2 / 420), ("sim-sweep", 17.6 / 420), ("sim-fast", 50 / 420),
+                ("sim-skip", 19.5), ("sim-catchup", 24 / 33), ("sim-save", 20 / 33))  # fmt: skip
+        for name, seconds in slow:
+            with self.subTest(row=name):
+                frames = rows[name]["warmup"] + rows[name]["frames"]
+                self.assertGreater(perf.row_deadline(rows[name], frames), 2 * seconds * frames)
 
 
 if __name__ == "__main__":

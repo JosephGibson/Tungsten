@@ -1,0 +1,12 @@
+{
+  "kind": "suffix",
+  "group": "sturdy",
+  "name": "of Sturdiness",
+  "weights": [{ "tag": "item.charm", "weight": 800 }],
+  "tiers": [
+    { "level": 1, "weight": 1000, "values": [[4, 8]] }
+  ],
+  "lines": [
+    { "stat": "pickup_radius", "modifier": { "add": { "value": 0 } } }
+  ]
+}

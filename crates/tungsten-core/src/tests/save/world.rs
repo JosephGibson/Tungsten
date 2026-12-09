@@ -3360,3 +3360,135 @@ fn a_hook_registered_again_under_its_name_replaces_the_first() {
         "in the first's place"
     );
 }
+
+/// `world`'s physics layers `world` (0) and `world_1` (1), and a table
+/// with floor 1 over the base `world`.
+fn floored(mut world: World) -> World {
+    use crate::floors::{Above, Floors, insert_floors};
+    use crate::physics::PhysicsLayers;
+
+    let layers = PhysicsLayers::new([("world".to_owned(), 0), ("world_1".to_owned(), 1)]);
+    let table = Floors::new(64.0, Above::Hide, &["world"], &[(1, &["world_1"])], &layers).unwrap();
+    world.insert_resource(layers);
+    assert!(insert_floors(&mut world, table));
+    world
+}
+
+#[test]
+fn storeys_a_restored_floor_1_body_stays_inside_a_floor_0_wall() {
+    use crate::floors::{Floor, set_floor};
+
+    let mut a = floored(with_room(world(), false));
+    let body = crate_body(&mut a);
+    set_floor(&mut a, body, 1);
+    a.get_mut::<Position>(body).unwrap().0 = Vec2::new(100.0, 80.0);
+    let saved = capture_world(&a).unwrap();
+
+    let mut b = floored(with_room(world(), true));
+    let body = crate_body(&mut b);
+    let report = restore_world(&mut b, &saved, &(Scene,)).unwrap();
+    assert!(report.is_clean(), "{report:?}");
+    assert_eq!(b.get::<Floor>(body), Some(&Floor(1)));
+    assert_eq!(
+        b.get::<RigidBody>(body).unwrap().layers,
+        1 << 1,
+        "floor 1's bits"
+    );
+    assert_eq!(
+        b.get::<Position>(body),
+        Some(&Position(Vec2::new(100.0, 80.0))),
+        "floor 0's wall cells are no solid upstairs"
+    );
+}
+
+#[test]
+fn storeys_a_save_naming_floor_restores_into_a_world_that_never_had_floors() {
+    use crate::floors::{Climb, Floor, set_floor};
+
+    let mut a = floored(world());
+    let body = crate_body(&mut a);
+    set_floor(&mut a, body, 1);
+    let climb = Climb {
+        to: Vec2::new(60.0, 20.0),
+        floor: 0,
+        left: 0.75,
+    };
+    a.insert(body, climb);
+    let saved = capture_world(&a).unwrap();
+    let text = text(&saved);
+    assert!(
+        text.contains(r#""floor":1"#) && text.contains(r#""climb":{"#),
+        "{text}"
+    );
+
+    let mut b = world();
+    let body = crate_body(&mut b);
+    let report = restore_world(&mut b, &saved, &(Scene,)).unwrap();
+    assert!(report.is_clean(), "{report:?}");
+    assert_eq!(b.get::<Floor>(body), Some(&Floor(1)));
+    assert_eq!(b.get::<Climb>(body), Some(&climb));
+    assert_eq!(
+        capture_world(&b).unwrap(),
+        saved,
+        "the next capture keeps them"
+    );
+}
+
+#[test]
+fn storeys_without_floors_a_capture_names_neither_floor_nor_climb() {
+    use crate::floors::{floor_filter, floor_of};
+    use crate::physics::{SpatialFilter, physics_step};
+
+    let mut a = with_room(world(), true);
+    level(&mut a);
+    let body = crate_body(&mut a);
+    let mut b = with_room(world(), true);
+    level(&mut b);
+    crate_body(&mut b);
+    // Every floors path a World without a table runs.
+    let mut time = crate::time::Time::new();
+    time.advance_frame(1.0 / 60.0);
+    a.insert_resource(time);
+    physics_step(&mut a);
+    assert_eq!(floor_of(&a, body), 0);
+    let filter = SpatialFilter::new();
+    assert_eq!(floor_filter(&a, body, filter), filter);
+    a.remove_resource::<crate::time::Time>();
+
+    let (a, b) = (capture_world(&a).unwrap(), capture_world(&b).unwrap());
+    let versions = &value(&a)["versions"]["components"];
+    assert!(
+        versions.get("floor").is_none() && versions.get("climb").is_none(),
+        "{versions}"
+    );
+    assert_eq!(
+        text(&a),
+        text(&b),
+        "the bytes of a World the code never ran on"
+    );
+}
+
+#[test]
+fn storeys_a_restored_floor_the_table_lacks_goes_to_0_with_a_line() {
+    use crate::floors::{Above, Floor, Floors, insert_floors, set_floor};
+    use crate::physics::PhysicsLayers;
+
+    let mut a = floored(world());
+    let body = crate_body(&mut a);
+    set_floor(&mut a, body, 1);
+    let saved = capture_world(&a).unwrap();
+
+    let mut b = world();
+    let layers = PhysicsLayers::new([("world".to_owned(), 0), ("world_1".to_owned(), 1)]);
+    let ground = Floors::new(64.0, Above::Hide, &["world"], &[], &layers).unwrap();
+    assert!(insert_floors(&mut b, ground));
+    let body = crate_body(&mut b);
+    let report = restore_world(&mut b, &saved, &(Scene,)).unwrap();
+    assert_eq!(b.get::<Floor>(body), Some(&Floor(0)));
+    assert_eq!(b.get::<RigidBody>(body).unwrap().layers, 1);
+    assert_eq!(report.dropped.len(), 1, "{report:?}");
+    assert!(
+        report.dropped[0].ends_with("floor 1 is not in the World's floors table, so floor 0"),
+        "{report:?}"
+    );
+}

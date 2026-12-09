@@ -1,0 +1,23 @@
+{
+  "tag": "barricade_plan",
+  "components": {
+    "blueprint": {
+      "tile": { "layer": "walls", "tile": "vault_wall" },
+      "needs": [{ "tags": { "all": ["item.salvage"] }, "count": 2 }]
+    },
+    "sim": {},
+    "stats": { "progress": 0, "build_rate": 0 },
+    "smart_object": {
+      "adverts": [
+        {
+          "id": "board",
+          "tags": ["job.build"],
+          "behaviour": "board",
+          "spot": [-24, 0],
+          "when": { "tags": { "all": ["construction.frame"] } },
+          "work": { "stat": "progress", "rate": 1 }
+        }
+      ]
+    }
+  }
+}

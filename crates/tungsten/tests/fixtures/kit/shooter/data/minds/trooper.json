@@ -1,0 +1,110 @@
+{
+  "considerations": [
+    {
+      "input": {
+        "stat": "rounds"
+      },
+      "curve": [
+        [
+          0,
+          1
+        ],
+        [
+          0.5,
+          0
+        ]
+      ],
+      "with": {
+        "any": [
+          "advert.ammo"
+        ]
+      }
+    },
+    {
+      "input": "distance",
+      "curve": [
+        [
+          0,
+          1
+        ],
+        [
+          640,
+          0
+        ]
+      ]
+    },
+    {
+      "input": "cover",
+      "with": {
+        "any": [
+          "advert.cover"
+        ]
+      }
+    },
+    {
+      "input": "threat",
+      "curve": [
+        [
+          0,
+          1
+        ],
+        [
+          6,
+          0
+        ]
+      ],
+      "with": {
+        "any": [
+          "advert.cover"
+        ]
+      }
+    },
+    {
+      "input": "range",
+      "curve": [
+        [
+          0,
+          0.2
+        ],
+        [
+          96,
+          1
+        ],
+        [
+          480,
+          1
+        ],
+        [
+          640,
+          0.5
+        ]
+      ],
+      "with": {
+        "any": [
+          "advert.cover"
+        ]
+      }
+    }
+  ],
+  "hostile": {
+    "any": [
+      "team.player"
+    ]
+  },
+  "cover": {
+    "advert": {
+      "id": "cover",
+      "tags": [
+        "advert.cover"
+      ],
+      "behaviour": "take_cover"
+    },
+    "radius": 256,
+    "max": 16
+  },
+  "hold": {
+    "any": [
+      "status.jammed"
+    ]
+  }
+}

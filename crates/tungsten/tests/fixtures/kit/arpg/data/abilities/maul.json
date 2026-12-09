@@ -1,0 +1,8 @@
+{
+  "tags": ["skill.attack", "skill.melee"],
+  "skill": {
+    "bases": { "damage": { "physical": [30, 40] }, "crit_chance": 0.05, "use_time": 1.2 },
+    "levels": { "damage": "monster_hit" }
+  },
+  "payload": [{ "hitbox": 0.1 }]
+}

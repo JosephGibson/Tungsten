@@ -14,7 +14,7 @@ Compare two captures only when they measure the same row with the same workload 
 | Backend | `WGPU_BACKEND=vulkan` on Linux |
 | Resolution | the row's: 1920×1080, the area rows 3840×2160 |
 | Present | the checked-in `tungsten.json`'s `display` pacing; `immediate` / 1 on the reference machine |
-| Frames | the row's warm-up, setup frames included, then 300 measured frames, `e01-play` 1,200 |
+| Frames | the row's warm-up, setup frames included, then the row's measured frames: 300, `e01-shock` 480, `e01-play` 1,200, `boot`, `sim-catchup` and `sim-save` 30, `sim-skip` 5 |
 | Repeats | the row's (5, the area rows 3) |
 | GPU timing | only in a GPU run, beside each timing run or alone, never in a timing run |
 | Physics workers | the engine's own count for the machine (`physics.workers` 0: half the logical CPUs, at most 6, `D-298`), recorded as `physics_workers_env: auto`. `TUNGSTEN_PHYSICS_WORKERS=N` before `just perf` pins both sides of a sitting to N, 1 being the serial step and the systems' serial maps (`D-311`); a base from before the pool ignores it |
@@ -125,7 +125,7 @@ TUNGSTEN_BENCH=ecs TUNGSTEN_SMOKE_FRAMES=360 TUNGSTEN_PERF_LOG=1 RUST_LOG=tungst
 
 A capture is valid when every run, GPU runs included:
 
-- exits 0 within its deadline, 30 s plus 50 ms a frame (warm-up, window and tail), and logs every measured frame after the warm-up; a run past its deadline is killed, so a base that predates a row's variables (0.112 has no script mode) fails its first run and the row reads `new`;
+- exits 0 within its deadline, 30 s plus 50 ms a frame (warm-up, window and tail), or plus the row's `deadline_per_frame_s` a frame for a row whose frames outrun 50 ms, and logs every measured frame after the warm-up; a run past its deadline is killed, so a base that predates a row's variables (0.112 has no script mode) fails its first run and the row reads `new`;
 - passes the row's guards (checked on every window frame; `bench:` guards skip the last, whose line prints in the next frame);
 - for a bench row, logs a `bench-config:` line naming the row and its preset; for a scripted row, writes a passing script report;
 - in a GPU run on an adapter with timestamp queries, has `gpu_passes:` samples for at least 95 % of its window frames, ring-full skips counted;
@@ -160,7 +160,7 @@ An invalid capture stays on disk with `valid: false` and its reasons; `run` exit
 5. **One rerun.** A row runs A3 B3 A4 B4, replacing the first set, when its A/A reads an owned metric `regressed` or `improved`, or when one of its known-drift metrics reads `regressed` in a direct pair. The rerun stands alone: with a stable A/A, a metric `regressed` in both of its pairs reads `regressed`, a known-drift one included; a rerun whose own A/A fails reads `unresolved`.
 6. **Row verdicts:** `ok`, `regressed` (with the metrics), `unresolved`, `invalid`, or `new` (a row the base cannot build or run while the candidate can, measured on the candidate alone).
 7. **Output.** `perf-runs/<UTC>-sitting[-quick]/sitting.json` (`{schema:2, kind:"sitting", id, base{ref,commit}, cand{commit,dirty}, quick, wall_s, wait_s, start, rows[{name, verdict, regressed[], reran, aa, pairs, budgets}]}`; `wall_s` runs from the end of the start check, `wait_s` is the wait for quiet before it), a README table and the captures under `captures/`. Exit 0, 1 on a `regressed` or `unresolved` row, 3 on an `invalid` one.
-8. **Quick** (`--quick`): CPU rows only, A1 B1 A2 at 3 repeats and 150 frames, no rerun, always exit 0. Informational: never a release's evidence. A scripted row whose steps or asserts need more than 150 window frames (`e01-stress`, `e01-play`) reads `invalid` there.
+8. **Quick** (`--quick`): CPU rows only, A1 B1 A2 at 3 repeats and 150 frames (a row's own when fewer), no rerun, always exit 0. Informational: never a release's evidence. A scripted row whose steps or asserts need more than 150 window frames (`e01-stress`, `e01-play`) reads `invalid` there.
 9. **`--cpu-only`** skips GPU runs and GPU-only rows, for a base whose GPU timing differs in kind.
 
 ## Counter guards and GPU counters

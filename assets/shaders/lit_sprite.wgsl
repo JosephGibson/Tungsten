@@ -10,7 +10,8 @@
 //   group(1) @binding(1): normal  (Rgba8Unorm, tangent-space)
 //   group(1) @binding(2): emissive (Rgba8Unorm, premultiplied RGB)
 //   group(1) @binding(3): sampler (filtering)
-//   group(2) @binding(0): LightUbo (16 lights + counts + ambient)
+//   group(2) @binding(0): LightUbo (16 lights + counts + ambient, its w the
+//                         ground ratio: 1, or 2 under the isometric view)
 //   group(2) @binding(1): the packed lights past 16 (`render.light_cap`)
 //   group(2) @binding(2): each screen tile's lights, a bit a packed light
 //   group(3) @binding(0): the batch's 256-byte uniform block; its flash
@@ -38,7 +39,12 @@ struct GpuLight {
 };
 
 // `count_pad`: the lights in `lights` (16 at most), the screen tiles a row,
-// the words a tile, and the lights packed in all.
+// the words a tile, and the lights packed in all. `ambient`: the ambient
+// colour, and in w the ground ratio (redo 8.12): 1 in the plain view; 2
+// under the isometric view, whose 2:1 ground draws at half its height. A
+// point light's reach and beam take its view offset with y scaled by the
+// ratio: under the view, the ground's offset turned by π/4 and scaled by
+// √2, as the extract packed the light's radius and facing.
 struct LightUbo {
     lights: array<GpuLight, 16>,
     count_pad: vec4<u32>,
@@ -140,6 +146,9 @@ fn vs_main(vertex: VertexInput, instance: InstanceInput) -> VertexOutput {
     // find. The slack is that rounding's bound: positions round with the
     // coordinates' size, and a `c` and `s` that are off scale the box and
     // the reach by `unit`, which lies within 0.3 % of 1 or nothing is marked.
+    // Under the isometric view a light reaches an ellipse inside the circle
+    // of its packed radius, so a light marked here reaches no fragment there
+    // either.
     var skip = 0u;
     let unit = c * c + s * s;
     if (skip_lights && abs(unit - 1.0) < 0.003) {
@@ -195,6 +204,9 @@ fn fs_solid(in: VertexOutput) -> @location(0) vec4<f32> {
 // stage's skip and the tiles take it as one) with `color_intensity.w` 2 and
 // `position_radius.w` its facing, in 1/65536 of a turn, times 256 plus its
 // spread, in 1/255 of a half turn: a whole number below 2^24, exact in f32.
+// The way it reads is the loops' reach vector and its length: under the
+// isometric view the offset with its y doubled, whose angles are the
+// ground's plus π/4, as the extract packed the facing.
 fn cone_beam(l: GpuLight, to_light_xy: vec2<f32>, dist_xy: f32) -> f32 {
     if (l.color_intensity.w != 2.0 || dist_xy < 0.0001) {
         return 1.0;
@@ -246,14 +258,16 @@ fn lit(in: VertexOutput, texel: vec4<f32>, normal: vec4<f32>, glow: vec4<f32>) -
                     // Point light, as the block's loop below draws it.
                     let radius = max(l.position_radius.z, 0.0001);
                     let to_light_xy = l.position_radius.xy - in.world_pos;
-                    let dist_xy = length(to_light_xy);
+                    let reach_xy = to_light_xy * vec2<f32>(1.0, lighting.ambient.w);
+                    let dist_xy = length(reach_xy);
                     let attenuation = clamp(1.0 - dist_xy / radius, 0.0, 1.0);
                     // A fragment out of the light's reach takes nothing from it.
                     if (attenuation > 0.0) {
-                        let to_light_3d = vec3<f32>(to_light_xy, radius * 0.5);
+                        let light_xy = select(to_light_xy, to_light_xy * (dist_xy / max(length(to_light_xy), 1e-6)), lighting.ambient.w != 1.0);
+                        let to_light_3d = vec3<f32>(light_xy, radius * 0.5);
                         let l_dir = normalize(to_light_3d);
                         let n_dot_l = max(0.0, dot(n, l_dir));
-                        let beam = cone_beam(l, to_light_xy, dist_xy);
+                        let beam = cone_beam(l, reach_xy, dist_xy);
                         rgb = rgb + albedo.rgb * l.color_intensity.rgb * n_dot_l * attenuation * attenuation * beam;
                     }
                 }
@@ -278,16 +292,26 @@ fn lit(in: VertexOutput, texel: vec4<f32>, normal: vec4<f32>, glow: vec4<f32>) -
                 // receive meaningful diffuse. Without the height term,
                 // world-space XY distances make `normalize((dx, dy, 1))`
                 // collapse to horizontal and N·L hits zero a few pixels away.
+                // The reach and the beam take the offset with its y scaled
+                // by the ground ratio (`ambient.w`, redo 8.12), exactly the
+                // offset itself at 1; under the isometric view that measures
+                // the ground's distance and heading, √2 times as long as the
+                // radius packs. N·L keeps the offset's screen direction, as
+                // a directional light's and the normal map's axes are, at
+                // that length, so with the height, also √2 times the
+                // ground's, a flat normal takes the ground's term.
                 let radius = max(l.position_radius.z, 0.0001);
                 let to_light_xy = l.position_radius.xy - in.world_pos;
-                let dist_xy = length(to_light_xy);
+                let reach_xy = to_light_xy * vec2<f32>(1.0, lighting.ambient.w);
+                let dist_xy = length(reach_xy);
                 let attenuation = clamp(1.0 - dist_xy / radius, 0.0, 1.0);
                 // A fragment out of the light's reach takes nothing from it.
                 if (attenuation > 0.0) {
-                    let to_light_3d = vec3<f32>(to_light_xy, radius * 0.5);
+                    let light_xy = select(to_light_xy, to_light_xy * (dist_xy / max(length(to_light_xy), 1e-6)), lighting.ambient.w != 1.0);
+                    let to_light_3d = vec3<f32>(light_xy, radius * 0.5);
                     let l_dir = normalize(to_light_3d);
                     let n_dot_l = max(0.0, dot(n, l_dir));
-                    let beam = cone_beam(l, to_light_xy, dist_xy);
+                    let beam = cone_beam(l, reach_xy, dist_xy);
                     rgb = rgb + albedo.rgb * l.color_intensity.rgb * n_dot_l * attenuation * attenuation * beam;
                 }
             }

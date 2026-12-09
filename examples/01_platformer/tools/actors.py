@@ -23,6 +23,7 @@ from pixels import (
     BAYER, NEIGHBOURS, Part, add, compose, despeckle, fbm, grade, outline, point, ramp, shade, smoothstep,
     to_image, unit,
 )
+from toolkit.rig import strand, two_bone  # the template's toolkit, on the path `pixels` sets
 
 SIZE = 64
 SOLE = 59  # a 64 px frame's lowest drawn row; the outline adds row 60, so boxes end at 61
@@ -41,20 +42,6 @@ STAFF = 54.0  # the staff's length, foot to top
 STAND_HAND = (61.0, 66.0)
 STAND_TILT = 0.13
 FIREBALL_FRAMES = 10
-
-
-def two_bone(root, target, upper, lower, bend):
-    """Joint and reachable end for a two-bone limb; bend picks the joint side."""
-    dx, dy = target[0] - root[0], target[1] - root[1]
-    distance = max(math.hypot(dx, dy), 1e-6)
-    ux, uy = dx / distance, dy / distance
-    reach = min(distance, upper + lower - 1e-3)
-    end = (root[0] + ux * reach, root[1] + uy * reach)
-    along = (upper * upper - lower * lower + reach * reach) / (2 * reach)
-    side = math.sqrt(max(upper * upper - along * along, 0.0))
-    # (uy, -ux) points forward (+x) for a limb hanging straight down.
-    joint = (root[0] + ux * along + uy * side * bend, root[1] + uy * along - ux * side * bend)
-    return joint, end
 
 
 def stand_grip(hand_y=STAND_HAND[1], tilt=STAND_TILT):
@@ -1327,22 +1314,6 @@ def build_dummy(images):
 
 BIG = 128
 BIG_SOLE = 123  # the troll's lowest drawn row; the outline adds row 124
-
-
-def strand(points, widths):
-    """A polygon along `points`, each point its own width wide: a limb with
-    its muscles' swell, or a horn's taper."""
-    left, right = [], []
-    n = len(points)
-    for i, (x, y) in enumerate(points):
-        a, b = points[max(0, i - 1)], points[min(n - 1, i + 1)]
-        dx, dy = b[0] - a[0], b[1] - a[1]
-        length = math.hypot(dx, dy) or 1.0
-        nx, ny = -dy / length, dx / length
-        w = widths[i] / 2
-        left.append((x + nx * w, y + ny * w))
-        right.append((x - nx * w, y - ny * w))
-    return left + right[::-1]
 
 
 def speckle(canvas, region, keys, symbols, chance, only=None):

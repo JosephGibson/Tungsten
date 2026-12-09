@@ -310,3 +310,123 @@ fn level_render_writes_a_room_script() {
         "`--frame`: the room stages at frame 2, so capture from 2"
     );
 }
+
+#[test]
+fn the_view_overlay_parses_beside_the_others() {
+    assert_eq!(
+        script_of(&["--sheet", "a", "--overlay", "view", "-o", "a.png"])["steps"][1],
+        json!({ "frame": 1, "overlay": { "view": true } })
+    );
+    assert_eq!(
+        render(&[
+            "--at",
+            "1,2",
+            "--overlay",
+            "physics,view,kit",
+            "-o",
+            "a.png"
+        ])
+        .unwrap()
+        .overlay,
+        OverlayStep {
+            physics: Some(true),
+            kit: Some(true),
+            view: Some(true),
+        }
+    );
+    // `level render` takes it as `render` does.
+    let level = match parse(
+        [
+            "level",
+            "render",
+            "cave",
+            "-o",
+            "cave.png",
+            "--overlay",
+            "view",
+        ]
+        .iter()
+        .map(OsString::from),
+    ) {
+        Ok(Command::Level(crate::level::LevelArgs::Render { args })) => args,
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(level.overlay.view, Some(true));
+    let err = render(&["--sheet", "a", "--overlay", "views", "-o", "a.png"]).unwrap_err();
+    assert!(err.contains("or view"), "{err}");
+}
+
+#[test]
+fn floor_marks_level_render_stages_a_room_under_the_view_overlay() {
+    use crate::level::LevelArgs;
+    use tungsten_core::script::{Cursor, Verb};
+    // `level render <room> --overlay view` stages the room under the view
+    // overlay, whose marks name their floors under a `Floors` table (redo
+    // 8.13); the script `--save-script` keeps takes a cursor on a floor and
+    // the `floors` probe, as core parses them.
+    let args = match parse(
+        [
+            "level",
+            "render",
+            "cave",
+            "-o",
+            "shots/cave.png",
+            "--overlay",
+            "view",
+        ]
+        .iter()
+        .map(OsString::from),
+    ) {
+        Ok(Command::Level(LevelArgs::Render { args })) => args,
+        other => panic!("{other:?}"),
+    };
+    let mut made = script(Path::new("/game"), &args);
+    assert_eq!(
+        made["steps"],
+        json!([
+            { "frame": 2, "stage": {} },
+            { "frame": 2, "room": "cave" },
+            { "frame": 2, "camera": { "fit": "staged" } },
+            { "frame": 1, "overlay": { "view": true } },
+            { "frame": 60, "capture": game("shots/cave.png") }
+        ])
+    );
+    let steps = made["steps"].as_array_mut().unwrap();
+    steps.push(json!({ "frame": 3, "cursor": { "world": [88, 312], "floor": 1 } }));
+    steps.push(json!({ "frame": 3, "probe": "floors", "args": { "of": "keeper" } }));
+    let kept = Script::parse(&made.to_string()).expect("core parses the script");
+    assert!(
+        (kept.steps.iter()).any(|step| step.verb == Verb::Cursor(Cursor::Floor([88.0, 312.0], 1))),
+        "{kept:?}"
+    );
+    assert!(
+        (kept.steps.iter())
+            .any(|step| matches!(&step.verb, Verb::Probe(probe) if probe.name == "floors")),
+        "{kept:?}"
+    );
+}
+
+#[test]
+fn shoot_refuses_a_folder_with_no_game_and_leaves_nothing() {
+    let dir = std::env::temp_dir().join(format!("tungsten_shoot_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let args =
+        crate::args::scene_render(&["--sheet".to_owned(), "sprite:crate".to_owned()]).unwrap();
+    let env =
+        std::collections::BTreeMap::from([("TUNGSTEN_FIXTURE".to_owned(), "crypt".to_owned())]);
+    let err = shoot(&dir, &args, &env).unwrap_err();
+    assert_eq!(
+        format!("{err:#}"),
+        "no Cargo.toml here: run this in the game's folder"
+    );
+    let stem = format!("tungsten-shot-{}", std::process::id());
+    for left in ["", "-report", "-user"] {
+        let name = if left == "-user" {
+            format!("{stem}{left}")
+        } else {
+            format!("{stem}{left}.json")
+        };
+        assert!(!std::env::temp_dir().join(&name).exists(), "{name}");
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}

@@ -18,6 +18,7 @@ use crate::foundation::saved::{order_of, saving};
 use crate::foundation::stats::STATS_APPLY;
 use crate::foundation::trace::{TraceKind, trace};
 use crate::foundation::{non_negative, positive};
+use crate::lifecycle::hit_stop::Stopped;
 
 /// [`CooldownPlugin`]'s system, in the tick phase, after
 /// [`STATS_APPLY`](crate::STATS_APPLY) when it is registered.
@@ -425,7 +426,12 @@ impl Ticker {
         }
         self.jittered.clear();
         self.elapsed.clear();
+        // A stopped entity's cooldowns wait.
+        let stopped = Stopped::of(world);
         for (entity, cooldown) in world.query_mut::<(Entity, &mut Cooldown)>() {
+            if stopped.has(entity) {
+                continue;
+            }
             let budget = dt * cooldown.rate;
             if cooldown.draws_within(budget) {
                 self.jittered.push(entity);

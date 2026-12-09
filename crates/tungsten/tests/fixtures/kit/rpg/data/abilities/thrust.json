@@ -1,0 +1,4 @@
+{
+  "skill": { "bases": { "weapon_share": 1.0 } },
+  "payload": [{ "hitbox": 0.1 }]
+}

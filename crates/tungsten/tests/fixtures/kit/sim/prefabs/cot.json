@@ -1,0 +1,18 @@
+{
+  "tag": "cot",
+  "components": {
+    "smart_object": {
+      "adverts": [
+        {
+          "id": "sleep",
+          "tags": ["advert.sleep", "activity.sleep"],
+          "satisfies": { "rest": 1 },
+          "behaviour": "sleep",
+          "hours": 8,
+          "using": "sleeping",
+          "spot": [0, 12]
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "cell": [16, 16],
+  "size": [12, 6],
+  "tileset": "yard",
+  "layers": [{ "name": "walls", "kind": "collision" }],
+  "places": [
+    { "id": "gate", "point": [0, 3], "to": "green.gate" },
+    { "id": "post", "point": [6, 3] }
+  ]
+}

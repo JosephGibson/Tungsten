@@ -7,8 +7,9 @@ use tungsten_core::{Entity, World};
 use crate::kit::sim::{SkipError, Skipped};
 
 /// [`tungsten_kit::sim::skip`] once the screens are idle
-/// ([`screens::idle`](crate::screens::idle)): world time to `until`, or to
-/// the first time a holder of `watch` enters a `wake` band.
+/// ([`screens::idle`](crate::screens::idle)): world time to `until`, to the
+/// first time a holder of `watch` enters a `wake` band, or to the first of
+/// the storyteller's checks that fires, its [`Skipped`] saying which.
 ///
 /// # Errors
 ///

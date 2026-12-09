@@ -35,12 +35,12 @@ Task → file map: read only the matching row's. Prefixes: `core/` = `crates/tun
 
 | Task | Open |
 | --- | --- |
-| Manifest load, boot plan, data entries, load path, GPU upload, registry, IDs, composition (`D-009`, `D-017`, `D-035`, `D-052`, `D-113`, `D-171`, `D-231`) | `core/assets/manifest.rs`, `core/assets/data.rs`, `core/assets/registry.rs`, `core/assets/mod.rs`, `tungsten/asset_loader/` |
+| Manifest load, boot plan, data entries, load path, GPU upload, registry, IDs, composition (`D-009`, `D-017`, `D-035`, `D-052`, `D-113`, `D-171`, `D-231`) | `core/assets/{manifest,data,registry,mod}.rs`, `tungsten/asset_loader/` |
 | Hot reload, file watch (`D-031`, `D-053`) | `tungsten/hot_reload.rs`, `tungsten/asset_loader/reload.rs` |
-| Sprite atlases (`D-048`) | `core/assets/atlas.rs`, `tungsten/asset_loader/atlas.rs` |
+| Sprite atlases, Aseprite files, derived maps, contracts (`D-048`, `D-336`, `D-337`) | `core/assets/{atlas,aseprite,derive,contract}.rs`, `tungsten/asset_loader/atlas.rs` |
 | Tilemaps, rooms, level editor, tile collision (`D-032`, `D-033`, `D-228`, `D-264`) | `docs/levels.md`, `core/assets/{tilemap.rs,terrain.rs,room/}`, `tungsten/{tilemap_extract.rs,level_editor*}`, `core/physics/step/gather.rs` |
-| Prefabs, spawn inheritance, Tiled objects, tilemap builder (`D-157`, `D-170`) | `core/assets/prefab.rs`, `core/assets/tilemap.rs`, `tungsten/asset_loader/prefab.rs` |
-| UI theme and screen files, nine-slice insets, letter spacing (`D-148`, `D-198`, `D-236`) | `core/ui/theme_file.rs`, `core/ui/screen_file.rs`, `core/assets/manifest.rs`, `tungsten/asset_loader/mod.rs`, `tungsten/asset_loader/reload.rs` |
+| Prefabs, spawn inheritance, Tiled objects, tilemap builder (`D-157`, `D-170`) | `core/assets/{prefab,tilemap}.rs`, `tungsten/asset_loader/prefab.rs` |
+| UI theme and screen files, nine-slice insets, letter spacing (`D-148`, `D-198`, `D-236`) | `core/ui/theme_file.rs`, `core/ui/screen_file.rs`, `core/assets/manifest.rs`, `tungsten/asset_loader/{mod,reload}.rs` |
 
 ## Physics
 
@@ -71,15 +71,15 @@ Read `crates/tungsten-render/AGENTS.md` before editing the render crate.
 
 ## Examples
 
-Run with `cargo run -p example-NN-name`; example 01 from its folder: `cd examples/01_platformer && cargo run` (`D-197`).
+Run with `cargo run -p example-NN-name`, 01 from its folder (`D-197`).
 
 | Task | Open |
 | --- | --- |
 | Platformer, a game on the template run from its folder | `examples/01_platformer/README.md` (each mechanic's kit item), `examples/01_platformer/src/{game,save}.rs` (the seam), `examples/01_platformer/src/features/`, `examples/01_platformer/src/shell/` (the template's, copied), `examples/01_platformer/tests/game/` (`saves`, `playthrough`) |
-| Platformer art, level and layout regeneration; the actors' bodies as data | `examples/01_platformer/tools/{README.md,generate.py,level.py,level.json,content/,locks.json,actors.py}` (the locks `D-223`, the bodies `BODIES`), `examples/01_platformer/src/shared.rs` (`Body`) |
+| Platformer art, level and layout regeneration; the actors' bodies as data | `examples/01_platformer/tools/{README.md,generate.py,level.py,level.json,content/,families/,actors.py}` (`D-339`, the bodies `BODIES`), `examples/01_platformer/src/shared.rs` (`Body`) |
 | Benchmarks: workloads, knobs, guards, `boot`'s seeded assets | `examples/02_bench/src/<bench>.rs`, `examples/02_bench/src/knobs.rs`, `examples/02_bench/src/tests/guards.rs`, `docs/perf/benchmarks.md` |
 | Fixtures crate (`D-193`): scenes by `TUNGSTEN_FIXTURE`, pixel tests, UI sprite generator | `examples/03_fixtures/src/`, `examples/03_fixtures/tests/`, `examples/03_fixtures/tools/README.md` |
-| Template: shell, sample, seam; `tungsten` CLI (`D-181`–`D-183`, `D-187`, `D-199`) | `templates/basic/`, `templates/basic/AGENTS.md`, `tools/cli/src/`, `tungsten/asset_loader/check.rs`, `tungsten/describe.rs`, `scripts/template-check.sh`, `docs/getting-started.md` |
+| Template: shell, sample, seam; `tungsten` CLI, asset families, checks, look (`D-181`–`D-183`, `D-187`, `D-199`, `D-339`, `D-340`) | `templates/basic/`, `templates/basic/AGENTS.md`, `tools/cli/src/`, `tungsten/asset_loader/check.rs`, `tungsten/describe.rs`, `scripts/template-check.sh`, `docs/getting-started.md`, `docs/art-rubric.md` |
 | GPU smoke run, fixture matrices (`just smoke`) | `scripts/smoke-examples.sh`, `scripts/test-smoke-examples.sh` |
 | Documentation maintenance | `docs/README.md`, `docs/plans/README.md` |
 | Open findings, unchecked platforms and follow-ups | `docs/known-issues.md` |

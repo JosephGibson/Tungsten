@@ -10,7 +10,7 @@
 //! | Verb | Value |
 //! | --- | --- |
 //! | `press`, `release` | an action name |
-//! | `cursor` | `[x, y]` in window pixels, or `{"world": [x, y]}` |
+//! | `cursor` | `[x, y]` in window pixels, or `{"world": [x, y]}`, a ground point under the isometric view, with an optional `"floor"` whose lift it rises by under a `Floors` table (redo 8.13) |
 //! | `action` | a name registered in [`ScriptHooks`], with `args` |
 //! | `spawn` | `{"prefab": id, "at": [x, y]}` |
 //! | `scene` | a scene file, relative to the game's folder |
@@ -20,8 +20,8 @@
 //! | `level` | `{"room", "apply": [commands]}`, a batch applied to the live room and journaled (`World::apply_room_batch`), `{"room", "undo": true}`, its newest batch undone, or `{"room", "redo": true}`, its newest undone batch applied again; no file is written |
 //! | `generate` | `{"generator": id, "seed": n, "prefix"?: id}`: `World::generate_rooms`, the generator's ID the prefix unless given, then each room spawned at its origin under the stage (redo 7.12) |
 //! | `sheet` | `{"items": ["prefab:goblin", "sprite:icon"], "columns"?, "cell"?, "labels"?}` |
-//! | `camera` | `{"center": [x, y], "zoom": z}`, `{"center", "view_height": h}`, `{"fit": "staged"}` or `null` |
-//! | `overlay` | `{"physics": bool, "kit": bool}` |
+//! | `camera` | `{"center": [x, y], "zoom": z}`, `{"center", "view_height": h}`, `{"fit": "staged"}` or `null`; under the isometric view a centre is a ground point |
+//! | `overlay` | `{"physics": bool, "kit": bool, "view": bool}` |
 //! | `ui` | a bool |
 //! | `capture` | a `.png` path; with `until`, a folder of `NNNN.png` named by frame |
 //! | `probe` | a name registered in [`ScriptHooks`], with `args` and `path` |
@@ -33,9 +33,11 @@
 //! builds anything. A `path` is a JSON pointer (RFC 6901) into a probe's
 //! value. The umbrella crate runs scripts; core holds the formats, the
 //! hooks and the engine's core probes (`frame`, `entities`, `count`,
-//! `camera`, `place`, a live room's place in world pixels, and `room`, a
-//! room's entries read back). [`json_schema`] describes the format, every
-//! verb's value with it.
+//! `camera`, `place`, a live room's place in world pixels, `room`, a
+//! room's entries read back, `view`, the World's [`Orientation`] and where
+//! a ground point draws, and `floors`, the World's floors and a named
+//! entity's). [`json_schema`] describes the format, every verb's value with
+//! it.
 //!
 //! ```
 //! use tungsten_core::script::{Op, Script, Verb};
@@ -74,9 +76,11 @@ use thiserror::Error;
 
 use crate::assets::room::{closed, described, hint};
 use crate::assets::{PlaceShape, RoomCommand, RoomJournal, RoomRegistry, TilemapInstance};
-use crate::camera::CameraState;
+use crate::camera::{CameraState, Orientation, view_floor};
 use crate::component_registry::ComponentRegistry;
+use crate::display::WindowSize;
 use crate::ecs::World;
+use crate::floors::{Climb, Floors, floor_of};
 use crate::save::{SaveId, SaveState};
 
 /// The script format's version; a field added or changed bumps it.
@@ -344,8 +348,14 @@ impl Verb {
 pub enum Cursor {
     /// `[x, y]` in window pixels.
     Window([f32; 2]),
-    /// `{"world": [x, y]}`, mapped through the game's camera.
+    /// `{"world": [x, y]}`, mapped through the game's camera: under the
+    /// isometric view a ground point, at [`Orientation::screen_at`].
     World([f32; 2]),
+    /// `{"world": [x, y], "floor": f}` (redo 8.13): the world point on floor
+    /// `f`, which under a [`Floors`] table draws lifted by `f`'s lift, so
+    /// the cursor lands where the floor draws it; as [`World`](Self::World)
+    /// without a table.
+    Floor([f32; 2], i8),
 }
 
 impl TryFrom<Value> for Cursor {
@@ -356,15 +366,20 @@ impl TryFrom<Value> for Cursor {
         #[serde(deny_unknown_fields)]
         struct WorldPoint {
             world: [f32; 2],
+            #[serde(default)]
+            floor: Option<i8>,
         }
-        const SHAPE: &str = "expected [x, y] or {\"world\": [x, y]}";
+        const SHAPE: &str = "expected [x, y] or {\"world\": [x, y], \"floor\"?: f}";
         if value.is_array() {
             serde_json::from_value(value)
                 .map(Cursor::Window)
                 .map_err(|err| format!("{SHAPE}: {err}"))
         } else {
             serde_json::from_value::<WorldPoint>(value)
-                .map(|point| Cursor::World(point.world))
+                .map(|point| match point.floor {
+                    Some(floor) => Cursor::Floor(point.world, floor),
+                    None => Cursor::World(point.world),
+                })
                 .map_err(|err| format!("{SHAPE}: {err}"))
         }
     }
@@ -375,6 +390,7 @@ impl From<Cursor> for Value {
         match cursor {
             Cursor::Window(at) => json!(at),
             Cursor::World(at) => json!({ "world": at }),
+            Cursor::Floor(at, floor) => json!({ "world": at, "floor": floor }),
         }
     }
 }
@@ -539,7 +555,10 @@ impl From<SheetItem> for String {
     }
 }
 
-/// `camera`: the view a run draws with in place of the game's.
+/// `camera`: the view a run draws with in place of the game's. Under the
+/// isometric view a centre is a ground point, the view centred on its
+/// [`Orientation::to_view`], and a staged fit covers the
+/// [`Orientation::view_rect`] of what the stage holds.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(try_from = "RawCamera", into = "RawCamera")]
 pub enum CameraView {
@@ -648,6 +667,11 @@ pub struct OverlayStep {
     /// The kit's debug overlay.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kit: Option<bool>,
+    /// The view overlay (redo 8.12): under the isometric view, a cross at
+    /// each drawn sprite's ground point and each standing tile's foot,
+    /// labelled with the z it sorts at.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub view: Option<bool>,
 }
 
 /// An `assert` step's check of a probe's value.
@@ -1189,8 +1213,10 @@ fn check_verb(verb: &Verb, repeats: bool) -> Result<(), String> {
                 _ => Ok(()),
             }
         }
-        Verb::Overlay(overlay) if overlay.physics.is_none() && overlay.kit.is_none() => {
-            Err("`overlay` names `physics`, `kit` or both".to_owned())
+        Verb::Overlay(overlay)
+            if overlay.physics.is_none() && overlay.kit.is_none() && overlay.view.is_none() =>
+        {
+            Err("`overlay` names one or more of `physics`, `kit` and `view`".to_owned())
         }
         _ => Ok(()),
     }
@@ -1493,8 +1519,8 @@ impl Default for ScriptHooks {
 }
 
 impl ScriptHooks {
-    /// The core probes: `frame`, `entities`, `count`, `camera`, `place` and
-    /// `room`.
+    /// The core probes: `frame`, `entities`, `count`, `camera`, `place`,
+    /// `room`, `view` and `floors`.
     #[must_use]
     pub fn new() -> Self {
         let mut hooks = Self {
@@ -1526,8 +1552,18 @@ impl ScriptHooks {
         );
         hooks.add_probe(
             "room",
-            "`{\"room\"}`: a room read back: `live`, `origin`, `cell`, `size`, `tileset`, its `layers`, `shapes`, `objects` (each with `world`, its spawn point in world pixels, and `alive` while live) and `places`, and its journal's `undo` and `redo` counts; `{\"room\", \"id\"}`: one entry as `{kind, index, entry}`, each `null` for an ID the room lacks (with `nearest`, the ID a misspelt one may have meant), so `/kind == null` asserts an entry is gone.",
+            "`{\"room\"}`: a room read back: `live`, `origin`, `cell`, `size`, `orientation` (its own, or null), `floors` (a storeyed room's `base`, `levels`, `storey` and `above`, redo 8.13), `tileset`, its `layers`, `shapes`, `objects` (each with `world`, its spawn point in world pixels, and `alive` while live) and `places`, and its journal's `undo` and `redo` counts; `{\"room\", \"id\"}`: one entry as `{kind, index, entry}`, each `null` for an ID the room lacks (with `nearest`, the ID a misspelt one may have meant), so `/kind == null` asserts an entry is gone.",
             probe_room,
+        );
+        hooks.add_probe(
+            "view",
+            "The World's view, `{orientation}`, `orthogonal` or `isometric`; `{\"at\": [x, y]}`, a ground point, adds `view`, where it draws in the view's space, and `screen`, its window pixels through the game's camera.",
+            probe_view,
+        );
+        hooks.add_probe(
+            "floors",
+            "The World's floors (redo 8.13): `base`, `levels` (each `{floor, layers}`), `storey`, `above` and `focus`, the floor the view shows (null with no focus); `{\"levels\": []}` without a table. `{\"of\": name}` adds a named entity's `floor` and whether it is `climbing`.",
+            probe_floors,
         );
         hooks
     }
@@ -1825,12 +1861,13 @@ fn probe_room(world: &World, args: &Value) -> Result<Value, String> {
             })
         })
         .collect();
-    Ok(json!({
+    let mut value = json!({
         "room": room,
         "live": origin.is_some(),
         "origin": origin.map(|origin| [origin.x, origin.y]),
         "cell": document.cell,
         "size": document.size,
+        "orientation": document.orientation,
         "tileset": document.tileset,
         "layers": layers,
         "shapes": written(serde_json::to_value(&document.shapes)),
@@ -1838,7 +1875,15 @@ fn probe_room(world: &World, args: &Value) -> Result<Value, String> {
         "places": written(serde_json::to_value(&document.places)),
         "undo": undo,
         "redo": redo,
-    }))
+    });
+    // A storeyed room's floors (redo 8.13); a room without keeps its keys.
+    if let Some(floors) = rooms
+        .compiled(&room)
+        .and_then(|compiled| compiled.floors.as_deref())
+    {
+        value["floors"] = floors_value(floors);
+    }
+    Ok(value)
 }
 
 fn probe_camera(world: &World, args: &Value) -> Result<Value, String> {
@@ -1870,6 +1915,101 @@ fn probe_camera(world: &World, args: &Value) -> Result<Value, String> {
         "zoom": camera.zoom,
         "rotation": camera.rotation,
     }))
+}
+
+/// The `view` probe (redo 8.12): the World's [`Orientation`] and, for a
+/// ground point `at`, its view point and its screen point through the
+/// game's camera, as a `cursor` step's world form lands.
+fn probe_view(world: &World, args: &Value) -> Result<Value, String> {
+    #[derive(Deserialize, Default)]
+    #[serde(deny_unknown_fields)]
+    struct Args {
+        #[serde(default)]
+        at: Option<[f32; 2]>,
+    }
+    let Args { at } = if args.is_null() {
+        Args::default()
+    } else {
+        hook_args(args)?
+    };
+    let orientation = Orientation::of(world);
+    let mut value = json!({ "orientation": orientation });
+    if let Some(at) = at {
+        let camera = world
+            .get_resource::<CameraState>()
+            .copied()
+            .ok_or("the World has no CameraState")?;
+        let ground = glam::Vec2::from(at);
+        let view = orientation.to_view(ground);
+        let screen = orientation.screen_at(&camera, ground);
+        value["view"] = json!([view.x, view.y]);
+        value["screen"] = json!([screen.x, screen.y]);
+    }
+    Ok(value)
+}
+
+/// A [`Floors`] table as the `floors` and `room` probes give it (redo
+/// 8.13): its `base` layers, each level's floor and copies, lowest first,
+/// its `storey` and what hides `above` the focus.
+fn floors_value(floors: &Floors) -> Value {
+    let levels: Vec<Value> = floors
+        .levels()
+        .map(|floor| json!({ "floor": floor, "layers": floors.copies(floor).unwrap_or_default() }))
+        .collect();
+    json!({
+        "base": floors.base(),
+        "levels": levels,
+        "storey": floors.storey(),
+        "above": floors.above(),
+    })
+}
+
+/// The `floors` probe (redo 8.13): the World's [`Floors`] table as
+/// [`floors_value`] gives it and `focus`, the floor the view shows
+/// ([`view_floor`] at the centre of the game camera's view at the
+/// `WindowSize`, 1280 x 720 without one, as the kit's cursor reads it),
+/// null with no visible focus; `{"levels": []}` without a table. With
+/// `of`, a World name, that entity's `floor` and whether it is `climbing`.
+fn probe_floors(world: &World, args: &Value) -> Result<Value, String> {
+    #[derive(Deserialize, Default)]
+    #[serde(deny_unknown_fields)]
+    struct Args {
+        #[serde(default)]
+        of: Option<String>,
+    }
+    let Args { of } = if args.is_null() {
+        Args::default()
+    } else {
+        hook_args(args)?
+    };
+    let mut value = match world.get_resource::<Floors>() {
+        Some(floors) => {
+            let mut value = floors_value(floors);
+            let camera = world
+                .get_resource::<CameraState>()
+                .copied()
+                .unwrap_or_default();
+            let (width, height) = world
+                .get_resource::<WindowSize>()
+                .map_or((1280.0, 720.0), |size| {
+                    (size.width as f32, size.height as f32)
+                });
+            let (min, max) = camera.visible_world_aabb(width, height);
+            value["focus"] = json!(view_floor(world, (min + max) * 0.5).map(|(floor, _)| floor));
+            value
+        }
+        None => json!({ "levels": [] }),
+    };
+    if let Some(name) = of {
+        let entity = world
+            .get_resource::<SaveState>()
+            .and_then(|state| state.named_entity(SaveId::authored(&name)))
+            .filter(|&entity| world.is_alive(entity))
+            .ok_or_else(|| format!("no live entity named `{name}`"))?;
+        value["floor"] = json!(floor_of(world, entity));
+        value["climbing"] = json!(world.has::<Climb>(entity));
+    }
+    Ok(value)
 }
 
 impl World {
@@ -1967,11 +2107,18 @@ pub fn json_schema() -> Value {
     let mut cursor = described(
         json!({ "oneOf": [
             { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 },
-            closed(&[("world", numbers(2, "A point of the game's world, through its camera."))], &["world"]),
+            closed(
+                &[
+                    ("world", numbers(2, "A point of the game's world, through its camera; a ground point under the isometric view.")),
+                    ("floor", described(json!({ "type": "integer", "minimum": -128, "maximum": 127 }), "The point's floor, whose lift it rises by under a `Floors` table (redo 8.13); 0 when absent.")),
+                ],
+                &["world"],
+            ),
         ] }),
-        "Moves the cursor: `[x, y]` in window pixels, or `{\"world\": [x, y]}` through the game's camera.",
+        "Moves the cursor: `[x, y]` in window pixels, or `{\"world\": [x, y]}` through the game's camera, with an optional `floor`.",
     );
-    cursor["examples"] = json!([[640, 360], { "world": [88, 312] }]);
+    cursor["examples"] =
+        json!([[640, 360], { "world": [88, 312] }, { "world": [88, 312], "floor": 1 }]);
     let spawn = closed(
         &[
             ("prefab", text("The manifest's prefab ID.")),
@@ -2069,7 +2216,7 @@ pub fn json_schema() -> Value {
             ], &["center", "view_height"]),
             closed(&[("fit", described(json!({ "const": "staged" }), "Fits what the stage holds."))], &["fit"]),
         ] }),
-        "Draws with another camera from this frame: a centre with a `zoom` or a `view_height`, or `{\"fit\": \"staged\"}`; null gives the game's camera back.",
+        "Draws with another camera from this frame: a centre with a `zoom` or a `view_height`, or `{\"fit\": \"staged\"}`; null gives the game's camera back. Under the isometric view a centre is a ground point, and a fit covers the view rect of what the stage holds.",
     );
     let overlay = closed(
         &[
@@ -2078,6 +2225,12 @@ pub fn json_schema() -> Value {
                 flag("The physics overlay: what collides, outlined."),
             ),
             ("kit", flag("The kit's debug overlay.")),
+            (
+                "view",
+                flag(
+                    "The view overlay: under the isometric view, a cross at each drawn sprite's ground point and each standing tile's foot, labelled with the z it sorts at.",
+                ),
+            ),
         ],
         &[],
     );

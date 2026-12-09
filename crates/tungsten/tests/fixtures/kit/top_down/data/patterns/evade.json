@@ -1,0 +1,28 @@
+{
+  "contributors": [
+    {
+      "flee": {
+        "of": {
+          "nearest": {
+            "any": [
+              "team.enemy"
+            ]
+          }
+        },
+        "range": 120,
+        "lead": 0.25,
+        "weight": 2
+      }
+    },
+    {
+      "wander": {
+        "every": 1,
+        "spread": 30,
+        "weight": 0.5
+      }
+    },
+    {
+      "walls": {}
+    }
+  ]
+}

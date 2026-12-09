@@ -39,6 +39,8 @@ pub const KIT_PRESENT: &str = "kit_present";
 /// movers their target moves by; the knockback after the drivers it adds
 /// to, and the speed limit after everything it caps; the aim after the
 /// input; the character animator after the facing and the animation tick;
+/// the point follower after the animators and the hit stop's present,
+/// before the depth sort;
 /// the pickups' magnet after the oscillator it adds to; the hit items after
 /// the hit grid and before the despawn outside, the wrap and the stay in
 /// view, which judge or rewrite the step's motion; the kit's end-of-step
@@ -52,7 +54,7 @@ pub const KIT_PRESENT: &str = "kit_present";
 /// | `Overlap` | `FixedUpdate`, after `physics_step` | zones, the speed limit's settle, the hit grid, hitboxes, contact damage, projectiles, pickups, despawn outside, wrap, stay in view |
 /// | `Resolve` | `FixedUpdate` | the damage pipeline's queued requests and heals, chemistry, the effect requests |
 /// | `React` | `FixedUpdate`, last | spawners, child spawns, level ups, cues, the kit's end-of-step despawn, the trace's step count |
-/// | `Present` | `PostUpdate`, after the sync and the late propagation, before the camera | animation, the hit flash, the camera target, labels, sounds, the oscillator's rotation and scale, facing, the character animator, depth sort |
+/// | `Present` | `PostUpdate`, after the sync and the late propagation, before the camera | animation, the hit flash, the camera target, labels, sounds, the oscillator's rotation and scale, facing, the character animator, the point follower, depth sort |
 ///
 /// Stats sit in `Tick`, not `Resolve`, so an entity spawned at a flush
 /// moves at its stats from its first step.

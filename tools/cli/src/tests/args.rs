@@ -269,14 +269,14 @@ fn schema_takes_a_format_and_an_output() {
     assert_eq!(
         parse_str(&["schema", "prefab"]),
         Err(UsageError(
-            "unknown schema `prefab`: ui_screen, ui_theme, room, tileset, batch or script"
+            "unknown schema `prefab`: ui_screen, ui_theme, room, tileset, batch, script or family"
                 .to_owned()
         ))
     );
     assert_eq!(
         parse_str(&["schema"]),
         Err(UsageError(
-            "`schema` needs a format: ui_screen, ui_theme, room, tileset, batch or script"
+            "`schema` needs a format: ui_screen, ui_theme, room, tileset, batch, script or family"
                 .to_owned()
         ))
     );
@@ -889,4 +889,494 @@ fn level_render_keeps_its_script() {
     };
     assert_eq!(args.save_script, Some(PathBuf::from("cave-script.json")));
     assert!(USAGE.contains("--save-script and"));
+}
+
+#[test]
+fn asset_add_reads_its_files_and_options() {
+    let asset = |args: &[&str]| {
+        let mut all = vec!["asset"];
+        all.extend_from_slice(args);
+        parse_str(&all)
+    };
+    let added = |files: &[&str]| AddArgs {
+        files: files.iter().map(PathBuf::from).collect(),
+        id: None,
+        into: None,
+        frame: None,
+        count: None,
+        filter: None,
+        anchor: None,
+        replace: false,
+        dry_run: false,
+        no_check: false,
+    };
+    assert_eq!(
+        asset(&["add", "art/hero.png"]),
+        Ok(Command::AssetAdd(added(&["art/hero.png"])))
+    );
+    assert_eq!(
+        asset(&[
+            "add",
+            "walk.png",
+            "--frame",
+            "16x24",
+            "--count",
+            "6",
+            "--filter",
+            "linear",
+            "--anchor",
+            "8,23.5",
+            "--id",
+            "walk_east",
+            "--into",
+            "sprites/hero",
+            "--dry-run",
+            "--no-check",
+        ]),
+        Ok(Command::AssetAdd(AddArgs {
+            id: Some("walk_east".to_owned()),
+            into: Some(PathBuf::from("sprites/hero")),
+            frame: Some([16, 24]),
+            count: Some(6),
+            filter: Some(FilterMode::Linear),
+            anchor: Some([8.0, 23.5]),
+            dry_run: true,
+            no_check: true,
+            ..added(&["walk.png"])
+        }))
+    );
+    // Files and options in any order; an anchor may be negative.
+    assert_eq!(
+        asset(&["add", "--replace", "a.png", "--anchor", "-4,2", "b.ase"]),
+        Ok(Command::AssetAdd(AddArgs {
+            anchor: Some([-4.0, 2.0]),
+            replace: true,
+            ..added(&["a.png", "b.ase"])
+        }))
+    );
+    assert_eq!(
+        asset(&["add", "a.png", "--filter", "nearest"]),
+        Ok(Command::AssetAdd(AddArgs {
+            filter: Some(FilterMode::Nearest),
+            ..added(&["a.png"])
+        }))
+    );
+    for (args, error) in [
+        (
+            &["add", "a.png", "--frame", "16"][..],
+            "`--frame 16`: expected <w>x<h>, a frame's size in pixels, as 32x32",
+        ),
+        (
+            &["add", "a.png", "--frame", "0x16"],
+            "`--frame 0x16`: expected <w>x<h>, a frame's size in pixels, as 32x32",
+        ),
+        (
+            &["add", "a.png", "--count", "0"],
+            "`--count 0`: expected a whole number above 0",
+        ),
+        (
+            &["add", "a.png", "--count", "all"],
+            "`--count all`: expected a whole number above 0",
+        ),
+        (
+            &["add", "a.png", "--filter", "bilinear"],
+            "`--filter bilinear`: expected nearest or linear",
+        ),
+        (
+            &["add", "a.png", "--anchor", "16"],
+            "`--anchor 16`: expected <x>,<y>, two numbers in pixels, as 16,30",
+        ),
+        (
+            &["add", "a.png", "--anchor", "inf,0"],
+            "`--anchor inf,0`: expected <x>,<y>, two numbers in pixels, as 16,30",
+        ),
+        (&["add", "a.png", "--id"], "`--id` needs a <id>"),
+        (
+            &["add", "a.png", "--into", "--dry-run"],
+            "`--into` needs a <folder>",
+        ),
+        (
+            &["add", "a.png", "--replace", "--replace"],
+            "`--replace` is given twice",
+        ),
+        (
+            &["add"],
+            "`asset add` needs a <file>: a .png, .aseprite or .ase",
+        ),
+        (
+            &["add", "--no-check"],
+            "`asset add` needs a <file>: a .png, .aseprite or .ase",
+        ),
+        (
+            &[],
+            "`asset` needs a verb: add, build, lock, review or unlock",
+        ),
+        (
+            &["import", "a.png"],
+            "unknown asset verb `import`: add, build, lock, review or unlock",
+        ),
+        // A misplaced option names every command that owns it.
+        (
+            &["add", "a.png", "--json"],
+            "`--json` is an option of `describe`, `level query` and `level describe`, not of `asset add`",
+        ),
+        (
+            &["add", "a.png", "--size", "16x16"],
+            "`--size` is an option of `render`, `level new` and `level render`, not of `asset add`",
+        ),
+        (
+            &["--frame", "16x16", "add", "a.png"],
+            "`--frame` is an option of `render`, `level render` and `asset add`, not of `asset`",
+        ),
+        (&["add", "a.png", "--bogus"], "unknown option `--bogus`"),
+    ] {
+        assert_eq!(asset(args), Err(UsageError(error.to_owned())), "{args:?}");
+    }
+    // `asset add`'s options are its own: elsewhere they name it.
+    assert_eq!(
+        parse_str(&["check", "--no-check"]),
+        Err(UsageError(
+            "`--no-check` is an option of `asset add` and `asset build`, not of `check`".to_owned()
+        ))
+    );
+    assert_eq!(
+        parse_str(&["level", "generate", "cave", "--anchor", "1,1"]),
+        Err(UsageError(
+            "`--anchor` is an option of `asset add`, not of `level generate`".to_owned()
+        ))
+    );
+    assert_eq!(
+        parse_str(&["--replace", "asset", "add", "a.png"]),
+        Err(UsageError(
+            "`--replace` goes after its command: `asset add`".to_owned()
+        ))
+    );
+    // `--help` anywhere prints the whole usage, which lists `asset add`.
+    assert_eq!(
+        parse_str(&["asset", "add", "a.png", "--help"]),
+        Ok(Command::Help(HelpTopic::Top))
+    );
+}
+
+#[test]
+fn asset_adds_usage_lists_its_options() {
+    for word in [
+        "asset add <file>...",
+        "Options of asset add:",
+        "--id <id>",
+        "--into <folder>",
+        "--frame <w>x<h>",
+        "--count <n>",
+        "--filter nearest|linear",
+        "--anchor <x>,<y>",
+        "--replace",
+        "--dry-run",
+        "--no-check",
+    ] {
+        assert!(USAGE.contains(word), "{word}");
+    }
+    // Each option the parser takes is in the usage.
+    let (_, options) = OPTIONS
+        .iter()
+        .find(|(name, _)| *name == "asset add")
+        .unwrap();
+    let block = options_of("asset").unwrap();
+    for (option, _) in *options {
+        assert!(block.contains(&format!("\n  {option} ")), "{option}");
+    }
+    // A mistake prints `asset add`'s entry and its options alone.
+    for args in [&["asset", "add"][..], &["asset"], &["asset", "bogus"]] {
+        let args: Vec<OsString> = args.iter().map(OsString::from).collect();
+        let usage = usage_for(&args);
+        assert!(usage.starts_with("  asset add <file>...\n"), "{usage}");
+        assert!(
+            usage.contains("Options of asset add:\n  --id <id>"),
+            "{usage}"
+        );
+        assert!(!usage.contains("Verbs of level") && !usage.contains("--script"));
+        assert!(usage.ends_with("`tungsten --help` prints every command."));
+    }
+    // `options_of` reads a verb as its command's: `add` and `check` name
+    // no block of their own through `asset add` or `level check`.
+    assert!(options_of("add").is_none());
+    assert!(options_of("check").unwrap().starts_with("Options of check"));
+}
+
+#[test]
+fn asset_build_reads_its_families_and_options() {
+    let build = |args: &[&str]| {
+        let mut all = vec!["asset", "build"];
+        all.extend_from_slice(args);
+        parse_str(&all)
+    };
+    let built = |families: &[&str]| BuildArgs {
+        families: families.iter().map(|name| (*name).to_owned()).collect(),
+        ..BuildArgs::default()
+    };
+    assert_eq!(build(&[]), Ok(Command::AssetBuild(built(&[]))));
+    // Families in order, a repeat once.
+    assert_eq!(
+        build(&["props", "--jobs", "3", "hero", "props", "--no-check"]),
+        Ok(Command::AssetBuild(BuildArgs {
+            jobs: Some(3),
+            no_check: true,
+            ..built(&["props", "hero"])
+        }))
+    );
+    assert_eq!(
+        build(&["--all", "--dry-run"]),
+        Ok(Command::AssetBuild(BuildArgs {
+            all: true,
+            dry_run: true,
+            ..built(&[])
+        }))
+    );
+    assert_eq!(
+        build(&["--check", "--jobs", "1"]),
+        Ok(Command::AssetBuild(BuildArgs {
+            check: true,
+            jobs: Some(1),
+            ..built(&[])
+        }))
+    );
+    for (args, error) in [
+        (
+            &["--jobs", "0"][..],
+            "`--jobs 0`: expected a whole number above 0",
+        ),
+        (
+            &["--jobs", "two"],
+            "`--jobs two`: expected a whole number above 0",
+        ),
+        (&["--jobs"], "`--jobs` needs a <n>"),
+        (
+            &["Props"],
+            "`Props`: a family's name is its file's in tools/families/, [a-z][a-z0-9_]*",
+        ),
+        (
+            &["props", "--all"],
+            "`--all` builds every family: name none with it",
+        ),
+        (
+            &["--check", "props"],
+            "`--check` builds every family: name none with it",
+        ),
+        (
+            &["--check", "--dry-run"],
+            "`--check` writes nothing and runs no check: give it without --dry-run and --no-check",
+        ),
+        (
+            &["--id", "x"],
+            "`--id` is an option of `asset add`, not of `asset build`",
+        ),
+        (&["--all", "--all"], "`--all` is given twice"),
+    ] {
+        assert_eq!(build(args), Err(UsageError(error.to_owned())), "{args:?}");
+    }
+    // `--jobs` and `--all` are its own: elsewhere they name it.
+    assert_eq!(
+        parse_str(&["asset", "add", "a.png", "--jobs", "2"]),
+        Err(UsageError(
+            "`--jobs` is an option of `asset build`, not of `asset add`".to_owned()
+        ))
+    );
+}
+
+#[test]
+fn asset_lock_and_unlock_read_their_families() {
+    let names = |names: &[&str]| names.iter().map(|name| (*name).to_owned()).collect();
+    assert_eq!(
+        parse_str(&["asset", "lock", "props", "hero", "props"]),
+        Ok(Command::AssetLock(names(&["props", "hero"])))
+    );
+    assert_eq!(
+        parse_str(&["asset", "unlock", "props"]),
+        Ok(Command::AssetUnlock(names(&["props"])))
+    );
+    for (args, error) in [
+        (&["lock"][..], "`asset lock` needs a <family>"),
+        (&["unlock"], "`asset unlock` needs a <family>"),
+        (
+            &["lock", "Props"],
+            "`Props`: a family's name is its file's in tools/families/, [a-z][a-z0-9_]*",
+        ),
+        (
+            &["unlock", "props", "--all"],
+            "`--all` is an option of `asset build`, not of `asset unlock`",
+        ),
+    ] {
+        let mut all = vec!["asset"];
+        all.extend_from_slice(args);
+        assert_eq!(
+            parse_str(&all),
+            Err(UsageError(error.to_owned())),
+            "{args:?}"
+        );
+    }
+    for word in ["asset lock <family>...", "asset unlock <family>..."] {
+        assert!(USAGE.contains(word), "{word}");
+    }
+    let args: Vec<OsString> = ["asset", "unlock"].iter().map(OsString::from).collect();
+    assert!(
+        usage_for(&args).starts_with("  asset unlock <family>...\n"),
+        "{}",
+        usage_for(&args)
+    );
+}
+
+#[test]
+fn asset_review_reads_its_families_and_options() {
+    assert_eq!(
+        parse_str(&["asset", "review", "props", "hero", "props"]),
+        Ok(Command::AssetReview(ReviewArgs {
+            families: vec!["props".to_owned(), "hero".to_owned()],
+            ..ReviewArgs::default()
+        }))
+    );
+    assert_eq!(
+        parse_str(&[
+            "asset",
+            "review",
+            "props",
+            "-o",
+            "reviews/props",
+            "--notes",
+            "notes.json",
+            "--no-round",
+            "--no-scenes",
+            "--serve",
+            "--port",
+            "9000",
+        ]),
+        Ok(Command::AssetReview(ReviewArgs {
+            families: vec!["props".to_owned()],
+            out: Some(PathBuf::from("reviews/props")),
+            notes: Some(PathBuf::from("notes.json")),
+            no_round: true,
+            no_scenes: true,
+            look: None,
+            serve: true,
+            port: Some(9000),
+        }))
+    );
+    for (args, error) in [
+        (&["review"][..], "`asset review` needs a <family>"),
+        (&["review", "--serve"], "`asset review` needs a <family>"),
+        (
+            &["review", "props", "--port", "9000"],
+            "`--port` is the first port --serve tries: give it with --serve",
+        ),
+        (
+            &["review", "props", "--serve", "--port", "0"],
+            "`--port 0`: expected a port from 1 to 65535",
+        ),
+        (
+            &["review", "props", "--serve", "--port", "70000"],
+            "`--port 70000`: expected a port from 1 to 65535",
+        ),
+        (&["review", "props", "--notes"], "`--notes` needs a <file>"),
+        (
+            &["review", "props", "--all"],
+            "`--all` is an option of `asset build`, not of `asset review`",
+        ),
+    ] {
+        let mut all = vec!["asset"];
+        all.extend_from_slice(args);
+        assert_eq!(
+            parse_str(&all),
+            Err(UsageError(error.to_owned())),
+            "{args:?}"
+        );
+    }
+    assert!(USAGE.contains("  asset review <family>...\n"));
+    let args: Vec<OsString> = ["asset", "review"].iter().map(OsString::from).collect();
+    assert!(
+        usage_for(&args).starts_with("  asset review <family>...\n"),
+        "{}",
+        usage_for(&args)
+    );
+}
+
+#[test]
+fn asset_reviews_look_takes_no_option_but_o_and_serve() {
+    assert_eq!(
+        parse_str(&[
+            "asset",
+            "review",
+            "props",
+            "--look",
+            "look.json",
+            "-o",
+            "reviews",
+            "--serve",
+            "--port",
+            "9000",
+        ]),
+        Ok(Command::AssetReview(ReviewArgs {
+            families: vec!["props".to_owned()],
+            out: Some(PathBuf::from("reviews")),
+            look: Some(PathBuf::from("look.json")),
+            serve: true,
+            port: Some(9000),
+            ..ReviewArgs::default()
+        }))
+    );
+    for other in ["--notes", "--no-round", "--no-scenes"] {
+        let mut all = vec!["asset", "review", "props", "--look", "look.json", other];
+        if other == "--notes" {
+            all.push("notes.json");
+        }
+        assert_eq!(
+            parse_str(&all),
+            Err(UsageError(format!(
+                "`--look` records a look and draws nothing: `{other}` cannot go with it, only -o, --serve and --port"
+            ))),
+            "{other}"
+        );
+    }
+    assert_eq!(
+        parse_str(&["asset", "review", "props", "--look"]),
+        Err(UsageError("`--look` needs a <file>".to_owned()))
+    );
+    assert!(
+        USAGE
+            .contains("  --look <file>     Record <file>, a JSON answer to a round's look.md (a\n")
+    );
+}
+
+#[test]
+fn asset_builds_usage_lists_its_options() {
+    for word in ["asset build [<family>...]", "Options of asset build:"] {
+        assert!(USAGE.contains(word), "{word}");
+    }
+    let (_, options) = OPTIONS
+        .iter()
+        .find(|(name, _)| *name == "asset build")
+        .unwrap();
+    let block = verb_options("asset", "build").unwrap();
+    assert!(block.starts_with("Options of asset build:\n"), "{block}");
+    for (option, _) in *options {
+        assert!(block.contains(&format!("\n  {option} ")), "{option}");
+    }
+    // A mistake in `asset build` prints its entry and options alone.
+    let args: Vec<OsString> = ["asset", "build", "--jobs"]
+        .iter()
+        .map(OsString::from)
+        .collect();
+    let usage = usage_for(&args);
+    assert!(
+        usage.starts_with("  asset build [<family>...]\n"),
+        "{usage}"
+    );
+    assert!(
+        usage.contains("Options of asset build:\n  --all"),
+        "{usage}"
+    );
+    assert!(!usage.contains("asset add"), "{usage}");
+    // With no verb, each verb's.
+    let usage = usage_for(&[OsString::from("asset")]);
+    assert!(
+        usage.contains("Options of asset add:") && usage.contains("Options of asset build:"),
+        "{usage}"
+    );
 }

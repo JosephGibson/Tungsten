@@ -1,0 +1,8 @@
+{
+  "name": "Briar Blade",
+  "icon": "wisp",
+  "tags": ["item", "item.blade"],
+  "slot": "main_hand",
+  "price": 30,
+  "weapon": { "damage": { "thorn": [4, 8] }, "use_time": 1.1, "crit_chance": 0.05 }
+}

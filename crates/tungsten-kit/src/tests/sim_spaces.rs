@@ -309,6 +309,23 @@ fn membership_enters_and_leaves_without_a_body_and_applies_occupant_statuses() {
 }
 
 #[test]
+fn a_holder_in_a_gone_holders_slot_is_checked_at_once() {
+    let (mut world, mut schedule) = rig();
+    let shack = space(&mut world, [0.0, 0.0, 64.0, 48.0], &[]);
+    let oda = walker(&mut world, Vec2::new(10.0, 10.0));
+    step(&mut world, &mut schedule);
+    assert_eq!(space_of(&world, oda), Some(shack));
+    // Its slot taken by a holder standing where it stood: the slot's last
+    // check was another holder's (A17's merge reads the generation).
+    world.despawn(oda);
+    let ivo = walker(&mut world, Vec2::new(10.0, 10.0));
+    assert_eq!(ivo.id(), oda.id(), "the slot reused");
+    step(&mut world, &mut schedule);
+    assert_eq!(space_of(&world, ivo), Some(shack));
+    assert!(tagged(&world, ivo, "in.enclosed"));
+}
+
+#[test]
 fn the_outdoors_space_waits_for_a_holder() {
     let mut world = World::new();
     world.insert_resource(Time::new());
@@ -585,6 +602,130 @@ fn a_deferred_occupant_reads_its_spaces_kept_spans() {
     assert!(kept > 0, "the shack kept spans for them");
 }
 
+/// A holder at `at` with `pairs` of stats, on a `phase`-minute grid.
+fn guest(world: &mut World, at: Vec2, pairs: &[(&str, f32)], phase: f32) -> Entity {
+    world.spawn_with((
+        Transform::from_position(at),
+        stats(pairs),
+        Tags::new([] as [&str; 0]),
+        SimState::new().with_phase(phase),
+    ))
+}
+
+/// A space of `rect` with `pairs` of stats on a `phase`-minute grid and, as
+/// the outdoors, no occupant statuses, whose writers would settle a holder
+/// again on its way in or out.
+fn bare(world: &mut World, rect: [f32; 4], pairs: &[(&str, f32)], phase: f32) -> Entity {
+    world.spawn_with((
+        Space::new(SpaceShape::Rect(rect)),
+        stats(pairs),
+        Tags::new(["space.enclosed"]),
+        SimState::new().with_phase(phase),
+    ))
+}
+
+#[test]
+fn a_holder_leaving_a_lagging_space_takes_its_event_first() {
+    // One holder a step: the closet's 1:05 grid event waits behind two
+    // guests' (spawned first, so first at one time) when the guest on the
+    // hour leaves at 1:06. Settled before the closet, it took the closet's
+    // mark at 1:05 after its last event at 1:00 (debug: `mark`'s assert;
+    // release: its temperature approaching the 1:00 sample until 1:06).
+    let run = |sim: SimPlugin| {
+        let (mut world, mut schedule) = rig_with(sim);
+        let warm = [
+            ("temperature", 30.0),
+            ("temperature_target", 0.0),
+            ("exchange", 3.0),
+        ];
+        let leaving = guest(&mut world, Vec2::new(12.0, 12.0), &warm, 0.0);
+        let staying: Vec<Entity> = (0..2)
+            .map(|i| guest(&mut world, Vec2::new(14.0 + i as f32, 12.0), &warm, 5.0))
+            .collect();
+        bare(
+            &mut world,
+            [0.0, 0.0, 100.0, 100.0],
+            &[
+                ("temperature", 20.0),
+                ("temperature_target", 0.0),
+                ("exchange", 2.0),
+            ],
+            0.0,
+        );
+        let closet = bare(
+            &mut world,
+            [10.0, 10.0, 20.0, 20.0],
+            &[
+                ("temperature", 10.0),
+                ("temperature_target", 0.0),
+                ("exchange", 1.0),
+            ],
+            5.0,
+        );
+        until(&mut world, &mut schedule, HOUR + 5 * MINUTE);
+        let lags = world.get::<SimState>(closet).unwrap().due() == Some(HOUR + 5 * MINUTE);
+        put(&mut world, leaving, Vec2::new(150.0, 12.0));
+        until(&mut world, &mut schedule, 2 * HOUR);
+        crate::sim::settle_all(&mut world);
+        let spans: Vec<_> = std::iter::once(leaving)
+            .chain(staying)
+            .map(|held| span(&world, held, "temperature"))
+            .collect();
+        (spans, lags)
+    };
+    let (prompt, waited) = run(SimPlugin::new());
+    let (deferred, lagged) = run(SimPlugin::new().with_budget(1));
+    assert!(lagged && !waited, "the closet's event waits on the budget");
+    assert_eq!(deferred, prompt, "the same temperatures, bit for bit");
+}
+
+#[test]
+fn a_lagging_contributor_leaving_its_space_marks_it_at_its_own_time() {
+    // One holder a step: the stove's fuel out at 3:00 waits behind three
+    // guests' grid events (spawned first, so first at one time) when it
+    // leaves at 3:02. Settled after the shack, its line came off at 3:00
+    // after the shack's last event (debug: `mark`'s assert; release: the
+    // shack's target dropping at 3:02).
+    let run = |sim: SimPlugin| {
+        let (mut world, mut schedule) = rig_with(sim);
+        let guests: Vec<Entity> = (0..3)
+            .map(|i| walker(&mut world, Vec2::new(10.0 + 10.0 * i as f32, 10.0)))
+            .collect();
+        let shack = bare(
+            &mut world,
+            [0.0, 0.0, 100.0, 100.0],
+            &[
+                ("temperature", 6.0),
+                ("temperature_target", 0.0),
+                ("exchange", 0.5),
+            ],
+            0.0,
+        );
+        let heater = stove(&mut world, Vec2::new(50.0, 50.0), 3.0);
+        step(&mut world, &mut schedule);
+        EffectRequest::new(heater, DataRef::by_id("lit")).apply(&mut world);
+        until(&mut world, &mut schedule, 3 * HOUR + MINUTE);
+        let lags = world.get::<SimState>(heater).unwrap().due() == Some(3 * HOUR);
+        put(&mut world, heater, Vec2::new(150.0, 50.0));
+        until(&mut world, &mut schedule, 4 * HOUR);
+        crate::sim::settle_all(&mut world);
+        assert!(tagged(&world, heater, "fire.out"));
+        let felt: Vec<_> = guests
+            .iter()
+            .map(|&held| span(&world, held, "felt"))
+            .collect();
+        (felt, span(&world, shack, "temperature"), lags)
+    };
+    let (prompt, shack, waited) = run(SimPlugin::new());
+    let (deferred, deferred_shack, lagged) = run(SimPlugin::new().with_budget(1));
+    assert!(lagged && !waited, "the stove's event waits on the budget");
+    assert_eq!(
+        deferred_shack, shack,
+        "the shack's temperature, bit for bit"
+    );
+    assert_eq!(deferred, prompt, "the same felt temperatures, bit for bit");
+}
+
 #[test]
 fn a_room_objects_space_takes_its_places_rect() {
     let (mut world, mut schedule) = rig();
@@ -681,4 +822,171 @@ fn spaces_and_memberships_survive_a_save() {
         loaded.get::<Stats>(shack_b).unwrap().base("occupants"),
         Some(1.0)
     );
+}
+
+/// A `Floors` table: layer `world` (0) the base, `world_1` (1) floor 1's
+/// copy of it.
+fn floors_table(world: &mut World) {
+    use tungsten_core::{Above, Floors, PhysicsLayers, insert_floors};
+    let physics = PhysicsLayers::new([("world".to_owned(), 0), ("world_1".to_owned(), 1)]);
+    let levels: [(i8, &[&str]); 1] = [(1, &["world_1"])];
+    let table = Floors::new(24.0, Above::Hide, &["world"], &levels, &physics).unwrap();
+    assert!(insert_floors(world, table));
+}
+
+/// A bare space of `rect` on `floor`.
+fn space_on(world: &mut World, rect: [f32; 4], floor: i8) -> Entity {
+    world.spawn_with((
+        Space::new(SpaceShape::Rect(rect)).with_floor(floor),
+        Stats::new(),
+        Tags::new([] as [&str; 0]),
+        SimState::new(),
+    ))
+}
+
+#[test]
+fn floored_space_a_member_upstairs_is_not_in_the_downstairs_space_over_it() {
+    use tungsten_core::set_floor;
+    // A shop downstairs and a loft upstairs over it: under a table a
+    // walker upstairs is in the loft, one downstairs in the shop, and the
+    // one upstairs, coming down where it stands, moves to the shop. Without
+    // a table the floors are unread: both in the shop, the first of two
+    // equal spaces.
+    for table in [false, true] {
+        let (mut world, mut schedule) = rig();
+        if table {
+            floors_table(&mut world);
+        }
+        let shop = space(&mut world, [0.0, 0.0, 64.0, 48.0], &[]);
+        let loft = space_on(&mut world, [0.0, 0.0, 64.0, 48.0], 1);
+        let down = walker(&mut world, Vec2::new(10.0, 10.0));
+        let up = walker(&mut world, Vec2::new(20.0, 10.0));
+        set_floor(&mut world, up, 1);
+        step(&mut world, &mut schedule);
+        let (up_in, in_shop) = if table { (loft, 1.0) } else { (shop, 2.0) };
+        assert_eq!(space_of(&world, down), Some(shop), "table {table}");
+        assert_eq!(space_of(&world, up), Some(up_in), "table {table}");
+        assert_eq!(occupant_count(&world, shop), in_shop, "table {table}");
+        set_floor(&mut world, up, 0);
+        step(&mut world, &mut schedule);
+        assert_eq!(space_of(&world, up), Some(shop), "table {table}");
+        assert!(occupants_of(&world, loft).is_empty(), "table {table}");
+        assert!(tagged(&world, up, "in.enclosed"), "the shop's status");
+    }
+}
+
+#[test]
+fn floored_space_a_place_space_is_on_its_places_floor() {
+    use tungsten_core::{PhysicsLayers, set_floor};
+    // An inn of two floors, its loft a place on floor 1 holding a space: a
+    // walker upstairs in the loft's rect is in it, one downstairs where it
+    // stands is the outdoors', as is the point on floor 0.
+    let (mut world, mut schedule) = rig();
+    world.insert_resource(PhysicsLayers::new([
+        ("world".to_owned(), 0),
+        ("world_1".to_owned(), 1),
+    ]));
+    let mut prefabs = PrefabRegistry::new();
+    let anchor: PrefabData = serde_json::from_value(json!({ "tag": "loft_anchor" })).unwrap();
+    prefabs.insert("loft_anchor".to_string(), anchor);
+    world.insert_resource(prefabs);
+    world.insert_resource(RoomRegistry::new());
+    let room = Room::from_json(
+        r#"{ "version": 1, "cell": [16, 16], "size": [8, 8],
+             "floors": { "base": ["world"], "levels": [{ "floor": 1, "layers": ["world_1"] }] },
+             "objects": [{ "id": "anchor", "prefab": "loft_anchor", "at": [2, 2],
+                           "set": { "space": { "shape": { "place": "inn.loft" } } } }],
+             "places": [{ "id": "loft", "rect": [1, 1, 4, 3], "floor": 1 }] }"#,
+    )
+    .unwrap();
+    world.insert_room("inn", room).unwrap();
+    world.spawn_room("inn", Vec2::ZERO, &(Restored,)).unwrap();
+    let mut commands = world.remove_resource::<CommandBuffer>().unwrap();
+    world.flush_reusing(&mut commands);
+    world.insert_resource(commands);
+    assert!(world.has_resource::<Floors>(), "the inn's table");
+    let up = walker(&mut world, Vec2::new(40.0, 40.0));
+    set_floor(&mut world, up, 1);
+    let down = walker(&mut world, Vec2::new(40.0, 40.0));
+    step(&mut world, &mut schedule);
+    let loft = world
+        .query::<(Entity, &Space)>()
+        .find(|(_, space)| !space.is_outdoors())
+        .map(|(entity, _)| entity)
+        .unwrap();
+    assert_eq!(space_of(&world, up), Some(loft));
+    assert_eq!(space_of(&world, down), Some(outdoors(&world)));
+    let point = Vec2::new(40.0, 40.0);
+    assert_eq!(space_at(&world, point), Some(outdoors(&world)), "floor 0's");
+    let index = world.resource::<SpaceIndex>();
+    assert_eq!(index.at(point, Some(1)), Some(loft));
+    assert_eq!(index.find(loft).unwrap().floor, 1);
+}
+
+#[test]
+fn floored_space_a_parent_holds_its_childs_upstairs_member() {
+    use tungsten_core::set_floor;
+    // A house downstairs and a bedroom upstairs inside it: the bedroom's
+    // parent is the house across the floors, which it reads; a sleeper
+    // upstairs in the bedroom is the bedroom's, and one upstairs past the
+    // bedroom and the hall no space's but the outdoors'.
+    let (mut world, mut schedule) = rig();
+    floors_table(&mut world);
+    let house = space(&mut world, [0.0, 0.0, 200.0, 200.0], &[]);
+    let bedroom = space_on(&mut world, [20.0, 20.0, 60.0, 60.0], 1);
+    let hall = space_on(&mut world, [100.0, 0.0, 100.0, 100.0], 1);
+    let kitchen = space(&mut world, [120.0, 20.0, 40.0, 40.0], &[]);
+    let sleeper = walker(&mut world, Vec2::new(40.0, 40.0));
+    let landing = walker(&mut world, Vec2::new(150.0, 150.0));
+    for entity in [sleeper, landing] {
+        set_floor(&mut world, entity, 1);
+    }
+    step(&mut world, &mut schedule);
+    let index = world.resource::<SpaceIndex>();
+    assert_eq!(index.find(bedroom).unwrap().parent, Some(house));
+    assert_eq!(index.find(bedroom).unwrap().depth, 2);
+    assert_eq!(
+        read_space(&world, bedroom),
+        Some(house),
+        "it reads the house"
+    );
+    // A ground-floor kitchen under the larger upstairs hall: the house's,
+    // never the hall's; the hall the house's too.
+    assert_eq!(index.find(kitchen).unwrap().parent, Some(house));
+    assert_eq!(index.find(kitchen).unwrap().depth, 2);
+    assert_eq!(index.find(hall).unwrap().parent, Some(house));
+    assert_eq!(space_of(&world, sleeper), Some(bedroom));
+    assert_eq!(read_space(&world, sleeper), Some(bedroom));
+    assert_eq!(space_of(&world, landing), Some(outdoors(&world)));
+}
+
+#[test]
+fn floored_space_the_outdoors_holds_a_body_on_an_unclaimed_floor() {
+    use tungsten_core::physics::{Collider, RigidBodyBundle};
+    use tungsten_core::{Bundle, set_floor};
+    // A shack on floor 0 and no space upstairs: a body upstairs inside the
+    // shack's rect is the outdoors', counted there, until it comes down.
+    let (mut world, mut schedule) = rig();
+    floors_table(&mut world);
+    let shack = space(&mut world, [0.0, 0.0, 64.0, 48.0], &[]);
+    let body = world.spawn_with(
+        RigidBodyBundle::kinematic(
+            Position(Vec2::new(10.0, 10.0)),
+            Collider::aabb(Vec2::splat(4.0)),
+        )
+        .with((
+            stats(&[("felt", 0.0)]),
+            Tags::new([] as [&str; 0]),
+            SimState::new().with_phase(0.0),
+        )),
+    );
+    set_floor(&mut world, body, 1);
+    step(&mut world, &mut schedule);
+    assert_eq!(space_of(&world, body), Some(outdoors(&world)));
+    assert_eq!(occupants_of(&world, outdoors(&world)), [body]);
+    assert!(!tagged(&world, body, "in.enclosed"));
+    set_floor(&mut world, body, 0);
+    step(&mut world, &mut schedule);
+    assert_eq!(space_of(&world, body), Some(shack));
+    assert!(tagged(&world, body, "in.enclosed"));
 }

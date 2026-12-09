@@ -14,9 +14,10 @@ use tungsten_core::assets::{
     ParticleConfigRegistry, SceneData, SceneTransform, TilemapInstance, TilemapRegistry,
 };
 use tungsten_core::{
-    AssetRegistry, CommandBuffer, ComponentRegistry, Easing, Light, LightKind, MissingAsset,
-    ParallaxLayer, ParticleEmitter, ParticleEmitterState, PreparedComponent, SpawnContext, Sprite,
-    SpriteAssetId, SpriteSquashStretch, SquashTrigger, Tag, Transform, Visibility, World,
+    AssetRegistry, CommandBuffer, ComponentRegistry, DrawHeight, Easing, Light, LightKind,
+    MissingAsset, ParallaxLayer, ParticleEmitter, ParticleEmitterState, PreparedComponent,
+    SpawnContext, Sprite, SpriteAssetId, SpriteSquashStretch, SquashTrigger, Tag, Transform,
+    ViewFocus, Visibility, World,
 };
 
 use crate::state::{SceneEntity, StateId};
@@ -110,7 +111,12 @@ fn prepare_components(world: &World, data: &SceneData) -> Vec<Vec<PreparedCompon
             if entry.components.is_empty() {
                 return Vec::new();
             }
-            let at = SpawnContext::new(world, scene_transform(&entry.transform));
+            // The entry's sprite, whose boxes and points its components
+            // may read, as its load checked them (redo 8.3).
+            let mut at = SpawnContext::new(world, scene_transform(&entry.transform));
+            if let Some(sprite) = &entry.sprite {
+                at = at.with_sprite(&sprite.asset_id);
+            }
             entry
                 .components
                 .iter()
@@ -132,10 +138,13 @@ fn scene_transform(transform: &SceneTransform) -> Transform {
     }
 }
 
-/// Registers `light`, `parallax_layer` and `tilemap`, the components the
-/// default extracts draw; `App::with_plugins` calls it before the plugins
-/// build.
+/// Registers `draw_height`, `light`, `parallax_layer`, `tilemap` and
+/// `view_focus`, the components the default extracts draw; `App::with_plugins`
+/// calls it before the plugins build.
 pub(crate) fn register_extract_components(world: &mut World) {
+    world.register_component_with("draw_height", |def: DrawHeightDef, _: &SpawnContext<'_>| {
+        (DrawHeight(def.0),)
+    });
     world.register_component_with("light", |def: LightDef, _: &SpawnContext<'_>| (def.0,));
     world.register_component_with(
         "parallax_layer",
@@ -148,6 +157,9 @@ pub(crate) fn register_extract_components(world: &mut World) {
             (TilemapInstance::new(def.id, at.transform().position),)
         },
     );
+    world.register_component_with("view_focus", |def: ViewFocusDef, _: &SpawnContext<'_>| {
+        (def.0,)
+    });
 }
 
 /// Registers `squash_stretch`, which `GameFeelPlugin`'s systems read.
@@ -330,6 +342,67 @@ impl TryFrom<LightFields> for LightDef {
             color: Vec3::from(color),
             intensity,
             priority,
+        }))
+    }
+}
+
+/// `components.draw_height`: a finite number of view pixels up the screen
+/// (redo 8.12).
+#[derive(Deserialize)]
+#[serde(try_from = "f32")]
+struct DrawHeightDef(f32);
+
+impl TryFrom<f32> for DrawHeightDef {
+    type Error = String;
+
+    fn try_from(height: f32) -> Result<Self, String> {
+        if height.is_finite() {
+            Ok(Self(height))
+        } else {
+            Err(format!("`draw_height` must be finite (got {height})"))
+        }
+    }
+}
+
+/// `components.view_focus` as written: each field defaults to
+/// [`ViewFocus::default`]'s.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ViewFocusFields {
+    #[serde(default = "focus_size")]
+    size: [f32; 2],
+    #[serde(default = "focus_fade")]
+    fade: f32,
+}
+
+fn focus_size() -> [f32; 2] {
+    ViewFocus::default().size.to_array()
+}
+
+fn focus_fade() -> f32 {
+    ViewFocus::default().fade
+}
+
+/// `components.view_focus`, checked (redo 8.12).
+#[derive(Deserialize)]
+#[serde(try_from = "ViewFocusFields")]
+struct ViewFocusDef(ViewFocus);
+
+impl TryFrom<ViewFocusFields> for ViewFocusDef {
+    type Error = String;
+
+    fn try_from(fields: ViewFocusFields) -> Result<Self, String> {
+        let [w, h] = fields.size;
+        if !(finite2(fields.size) && w > 0.0 && h > 0.0) {
+            return Err(format!("`size` must be finite and > 0 (got [{w}, {h}])"));
+        }
+        let fade = fields.fade;
+        if !(fade.is_finite() && (0.0..=1.0).contains(&fade)) {
+            return Err(format!("`fade` must be within 0 and 1 (got {fade})"));
+        }
+        Ok(Self(ViewFocus {
+            size: Vec2::new(w, h),
+            fade,
         }))
     }
 }

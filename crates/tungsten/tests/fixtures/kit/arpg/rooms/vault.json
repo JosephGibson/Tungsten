@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "cell": [
+    32,
+    32
+  ],
+  "size": [
+    10,
+    10
+  ],
+  "orientation": "isometric",
+  "tileset": "vault",
+  "layers": [
+    {
+      "name": "ground"
+    }
+  ],
+  "shapes": [
+    {
+      "id": "floor",
+      "rect": [
+        0,
+        0,
+        10,
+        10
+      ],
+      "tile": "vault_floor",
+      "layers": [
+        "ground"
+      ]
+    }
+  ]
+}

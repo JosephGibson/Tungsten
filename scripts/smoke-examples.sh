@@ -348,6 +348,147 @@ row "harbour" "$log_dir/${fixtures_pkg}-harbour.log" "$fixtures_pkg" \
   TUNGSTEN_FIXTURE=harbour TUNGSTEN_SMOKE_FRAMES=30
 end_section "Harbour passed" "Harbour failures" 1
 
+# 8.2's first plan: the `watch` scene, navigation and perception on the
+# kit. Its 30 frames load the composed manifests, stage the scene's inline
+# data through every kind's load check, spawn the vault and start the
+# prowlers' beat, the hounds' and the motes' fields and the smoke.
+begin_section "8.2 watch row (pkg: $fixtures_pkg, scene=watch)"
+row "watch" "$log_dir/${fixtures_pkg}-watch.log" "$fixtures_pkg" \
+  TUNGSTEN_FIXTURE=watch TUNGSTEN_SMOKE_FRAMES=30
+end_section "Watch passed" "Watch failures" 1
+
+# 8.2's first plan: the `ledges` scene, the platform walker on the kit. Its
+# 30 frames load the composed manifests, stage the scene's tags, spawn its
+# static blocks and start the pacer's and the stalker's walks.
+begin_section "8.2 ledges row (pkg: $fixtures_pkg, scene=ledges)"
+row "ledges" "$log_dir/${fixtures_pkg}-ledges.log" "$fixtures_pkg" \
+  TUNGSTEN_FIXTURE=ledges TUNGSTEN_SMOKE_FRAMES=30
+end_section "Ledges passed" "Ledges failures" 1
+
+# 8.2's second plan: the `square` scene, minds choosing adverts on the
+# kit. Its 30 frames load the composed manifests, stage the scene's inline
+# data through every kind's load check, spawn the square and its sim
+# holder, and the villagers' first choices at dusk.
+begin_section "8.2 square row (pkg: $fixtures_pkg, scene=square)"
+row "square" "$log_dir/${fixtures_pkg}-square.log" "$fixtures_pkg" \
+  TUNGSTEN_FIXTURE=square TUNGSTEN_SMOKE_FRAMES=30
+end_section "Square passed" "Square failures" 1
+
+# 8.2's second plan: the `squads` scene, cover and squads on the kit. Its
+# 30 frames load the composed manifests, stage the scene's inline data
+# through every kind's load check, spawn the room's cover blocks, both
+# squads, their rally posts and the breacher.
+begin_section "8.2 squads row (pkg: $fixtures_pkg, scene=squads)"
+row "squads" "$log_dir/${fixtures_pkg}-squads.log" "$fixtures_pkg" \
+  TUNGSTEN_FIXTURE=squads TUNGSTEN_SMOKE_FRAMES=30
+end_section "Squads passed" "Squads failures" 1
+
+# 8.2's third plan: the `range` scene, weapons and hit-stop on the kit. Its
+# 30 frames load the composed manifests, stage the scene's inline data
+# through every kind's load check, spawn the lane's dummies, the pack and
+# the player with the carbine.
+begin_section "8.2 range row (pkg: $fixtures_pkg, scene=range)"
+row "range" "$log_dir/${fixtures_pkg}-range.log" "$fixtures_pkg" \
+  TUNGSTEN_FIXTURE=range TUNGSTEN_SMOKE_FRAMES=30
+end_section "Range passed" "Range failures" 1
+
+# 8.2's third plan: the `cores` scene, patterns and waves on the kit. Its 30
+# frames load the composed manifests, stage the scene's inline data through
+# every kind's load check, spawn the core and its lure, the vault with its
+# walls, doors and pads, and the player; the core's first pattern comes at
+# 0.5 s, about the row's end.
+begin_section "8.2 cores row (pkg: $fixtures_pkg, scene=cores)"
+row "cores" "$log_dir/${fixtures_pkg}-cores.log" "$fixtures_pkg" \
+  TUNGSTEN_FIXTURE=cores TUNGSTEN_SMOKE_FRAMES=30
+end_section "Cores passed" "Cores failures" 1
+
+# 8.14's first plan: the `herd` scene, flocks and a surrounding pack on the
+# kit. Its 30 frames load the composed manifests, stage the scene's inline
+# data through every kind's load check, spawn the meadow with its fence and
+# gate, the herd, the player and the six wolves taking its ring's slots.
+begin_section "8.14 herd row (pkg: $fixtures_pkg, scene=herd)"
+row "herd" "$log_dir/${fixtures_pkg}-herd.log" "$fixtures_pkg" \
+  TUNGSTEN_FIXTURE=herd TUNGSTEN_SMOKE_FRAMES=30
+end_section "Herd passed" "Herd failures" 1
+
+# 8.14's second plan: the `market` scene, meetings, a theft and its
+# witnesses on the kit. Its 30 frames load the composed manifests, stage
+# the scene's inline data through every kind's load check, spawn the square
+# with the merchant, its stall, the fountain, the villagers, the guard and
+# the player.
+begin_section "8.14 market row (pkg: $fixtures_pkg, scene=market)"
+row "market" "$log_dir/${fixtures_pkg}-market.log" "$fixtures_pkg" \
+  TUNGSTEN_FIXTURE=market TUNGSTEN_SMOKE_FRAMES=30
+end_section "Market passed" "Market failures" 1
+
+# Redo 8.9's §2.13: the `colony` scene, hauling, a build and a skip on the
+# sim's set. Its 30 frames load the composed manifests, stage the scene's
+# inline data through every kind's load check, spawn the yard with its
+# colonists, logs, blueprint, larder and cots, and play the clock at 6x.
+begin_section "Redo 8.9 colony row (pkg: $fixtures_pkg, scene=colony)"
+row "colony" "$log_dir/${fixtures_pkg}-colony.log" "$fixtures_pkg" \
+  TUNGSTEN_FIXTURE=colony TUNGSTEN_SMOKE_FRAMES=30
+end_section "Colony passed" "Colony failures" 1
+
+# Redo 8.9's §2.13: the `town` scene, the `sim` bench's world at `default`
+# drawn on the sim's set. Its 30 frames load the composed manifests, stage
+# the scene's inline data through every kind's load check, spawn 5,000
+# characters, 2,500 objects and 600 spaces beside 100,000 rows, and bring
+# the view's characters their bodies.
+begin_section "Redo 8.9 town row (pkg: $fixtures_pkg, scene=town)"
+row "town" "$log_dir/${fixtures_pkg}-town.log" "$fixtures_pkg" \
+  TUNGSTEN_FIXTURE=town TUNGSTEN_SMOKE_FRAMES=30
+end_section "Town passed" "Town failures" 1
+
+# Redo 8.13's §2.15: the `town_iso` scene, `town` drawn through the
+# isometric view with no floors. Its 30 frames load the composed
+# manifests, spawn the town on a ground room of `iso` floor tiles, and
+# bring the characters on the view's ground rect their bodies.
+begin_section "Redo 8.13 town_iso row (pkg: $fixtures_pkg, scene=town_iso)"
+row "town_iso" "$log_dir/${fixtures_pkg}-town_iso.log" "$fixtures_pkg" \
+  TUNGSTEN_FIXTURE=town_iso TUNGSTEN_SMOKE_FRAMES=30
+end_section "Town iso passed" "Town iso failures" 1
+
+# Redo 8.7's first plan: the `sanctum` scene, skills, supports and passives
+# on the kit and the build's set. Its 30 frames load the composed
+# manifests, stage the scene's inline data through every kind's load
+# check, spawn the magus on its build, the four chilled dummies and the
+# view, and register the scene's actions and probes.
+begin_section "Redo 8.7 sanctum row (pkg: $fixtures_pkg, scene=sanctum)"
+row "sanctum" "$log_dir/${fixtures_pkg}-sanctum.log" "$fixtures_pkg" \
+  TUNGSTEN_FIXTURE=sanctum TUNGSTEN_SMOKE_FRAMES=30
+end_section "Sanctum passed" "Sanctum failures" 1
+
+# Redo 8.7's second plan: the `barrow` scene, item generation and monsters
+# on the kit and the build's set. Its 30 frames load the composed
+# manifests, stage the scene's inline data through every kind's load
+# check, spawn the exile in its band and wand, the six brutes and the view,
+# roll the brutes' rarities, and register the scene's handler, action and
+# probes.
+begin_section "Redo 8.7 barrow row (pkg: $fixtures_pkg, scene=barrow)"
+row "barrow" "$log_dir/${fixtures_pkg}-barrow.log" "$fixtures_pkg" \
+  TUNGSTEN_FIXTURE=barrow TUNGSTEN_SMOKE_FRAMES=30
+end_section "Barrow passed" "Barrow failures" 1
+
+# Redo 8.12: the `crypt` scene, the isometric view's sketch on the kit. Its
+# 30 frames load the composed manifests, stage the scene's inline data
+# through every kind's load check, spawn the crypt, whose room sets the
+# view, the player and the pack, and register the scene's actions and
+# probe.
+begin_section "Redo 8.12 crypt row (pkg: $fixtures_pkg, scene=crypt)"
+row "crypt" "$log_dir/${fixtures_pkg}-crypt.log" "$fixtures_pkg" \
+  TUNGSTEN_FIXTURE=crypt TUNGSTEN_SMOKE_FRAMES=30
+end_section "Crypt passed" "Crypt failures" 1
+
+# Redo 8.13: the `house` scene, the floors' sketch on the kit. Its 30
+# frames load the composed manifests, spawn the house, whose room sets the
+# view and the World's floors, its lamps on their floors, the player and
+# the resident, and register the scene's actions and probe.
+begin_section "Redo 8.13 house row (pkg: $fixtures_pkg, scene=house)"
+row "house" "$log_dir/${fixtures_pkg}-house.log" "$fixtures_pkg" \
+  TUNGSTEN_FIXTURE=house TUNGSTEN_SMOKE_FRAMES=30
+end_section "House passed" "House failures" 1
+
 # Benchmarks: each example-02-bench row at smoke length. Default-scale rows
 # run at dev opt-level 0; the slowest, ecs at default, takes about 12 s. The
 # gpu default row also runs the per-pass timestamp queries (materials, lit
@@ -359,7 +500,12 @@ for bench_row in physics:min physics:default physics:sparse-min physics:sparse \
   particles:min particles:default piles:friction-min piles:friction piles:slopes-min \
   piles:slopes saves:min saves:default boot:min boot:default spread:min spread:default \
   blast:min blast:default story:min story:default items:min items:default \
-  areas:min areas:default cutscene:min cutscene:default gpu:cones; do
+  areas:min areas:default cutscene:min cutscene:default navigation:min navigation:default \
+  perception:min perception:default minds:min minds:default squads:min squads:default \
+  bullets:min bullets:default volleys:min volleys:default surround:min surround:default \
+  crowd:min crowd:default encounters:min encounters:default sim:min sim:default horde:min \
+  horde:default loot:min loot:default gpu:cones iso:min iso:default floors:default \
+  floors:stress; do
   bench="${bench_row%%:*}"
   preset="${bench_row#*:}"
   timing=()
@@ -369,7 +515,7 @@ for bench_row in physics:min physics:default physics:sparse-min physics:sparse \
   row "${bench} preset=${preset}${timing:+ timing=on}" "$log_dir/${bench_pkg}-${bench}-${preset}.log" "$bench_pkg" \
     TUNGSTEN_BENCH="$bench" TUNGSTEN_BENCH_PRESET="$preset" "${timing[@]}"
 done
-end_section "Benchmarks passed" "Benchmark failures" 34
+end_section "Benchmarks passed" "Benchmark failures" 62
 
 # Frame cap: 20 frames at display.frame_rate_cap = 20 must take at least 90%
 # of frames / cap (0.9 s). Uncapped, the `transition` scene's plain run takes

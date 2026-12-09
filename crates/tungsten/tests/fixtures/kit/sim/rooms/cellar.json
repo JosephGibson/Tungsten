@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "cell": [32, 32],
+  "size": [8, 6],
+  "orientation": "isometric",
+  "tileset": "cellar",
+  "layers": [{ "name": "ground" }, { "name": "walls", "z": 0 }],
+  "shapes": [
+    { "id": "floor", "rect": [0, 0, 8, 6], "tile": "cellar_floor", "layers": ["ground"] },
+    { "id": "wall", "rect": [1, 3, 3, 1], "tile": "cellar_wall", "layers": ["walls"] },
+    { "id": "pillar", "rect": [6, 3, 1, 1], "tile": "cellar_pillar", "layers": ["walls"] }
+  ]
+}

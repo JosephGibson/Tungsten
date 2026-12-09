@@ -1,0 +1,27 @@
+{
+  "tag": "stalwart",
+  "components": {
+    "tags": [
+      "team.player"
+    ],
+    "health": {
+      "max": 100
+    },
+    "stats": {
+      "vigour": 20,
+      "max_health": {
+        "base": 100,
+        "lines": [
+          {
+            "modifier": {
+              "add": 2
+            },
+            "per": {
+              "stat": "vigour"
+            }
+          }
+        ]
+      }
+    }
+  }
+}

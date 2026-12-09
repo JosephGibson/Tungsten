@@ -1,0 +1,22 @@
+{
+  "tag": "stallholder",
+  "components": {
+    "relations": {
+      "faction": "townsfolk"
+    },
+    "interactable": {
+      "verb": "Take"
+    },
+    "cues": {
+      "interacted": [
+        {
+          "act": {
+            "name": "theft",
+            "actor": "other",
+            "victim": "self"
+          }
+        }
+      ]
+    }
+  }
+}

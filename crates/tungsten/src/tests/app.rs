@@ -1,7 +1,7 @@
 use super::{
     App, Boot, BootPacer, FrameClock, FrameEnd, RedrawSchedule, StartupTimings, compose_post_stack,
-    format_perf_physics_line, format_perf_systems_line, format_startup_line, frame_dt_secs,
-    frame_interval_ms, is_action_map, is_reload_root, load_action_map_at_startup,
+    drain_debug_draw, format_perf_physics_line, format_perf_systems_line, format_startup_line,
+    frame_dt_secs, frame_interval_ms, is_action_map, is_reload_root, load_action_map_at_startup,
     manifest_reload_roots, redraw_schedule, resolve_startup_display, runtime_display_mode,
 };
 use std::path::{Path, PathBuf};
@@ -1702,5 +1702,135 @@ fn the_configured_floor_and_reference_height_reach_the_scale_factor() {
         (scale.reference_height(), scale.min_viewport()),
         (None, None),
         "none unless set"
+    );
+}
+
+// Debug draw through the isometric view (redo 8.12): the drain draws each
+// ground point at its view point.
+
+const DEBUG_RED: [f32; 4] = [1.0, 0.0, 0.0, 1.0];
+
+/// A World under the isometric view holding `draw`.
+fn isometric_debug(draw: tungsten_core::DebugDraw) -> World {
+    let mut world = World::new();
+    world.insert_resource(tungsten_core::Orientation::Isometric);
+    world.insert_resource(draw);
+    world
+}
+
+fn assert_close(actual: [f32; 2], expected: glam::Vec2, what: &str) {
+    assert!(
+        (glam::Vec2::from(actual) - expected).length() <= 1e-3,
+        "{what}: {actual:?} for {expected}"
+    );
+}
+
+#[test]
+fn the_drain_draws_an_aabb_as_its_diamond_through_the_view() {
+    use glam::Vec2;
+    let mut draw = tungsten_core::DebugDraw::new();
+    draw.draw_aabb(Vec2::ZERO, Vec2::new(32.0, 16.0), DEBUG_RED, 2.0);
+    let mut world = isometric_debug(draw);
+    let (quads, lines) = drain_debug_draw(&mut world);
+    assert!(quads.is_empty(), "no quads under the view");
+    // Ground corners (0, 0), (32, 0), (32, 16) and (0, 16) draw at (0, 0),
+    // (32, 16), (16, 24) and (-16, 8): the diamond's four edges.
+    let ends: Vec<([f32; 2], [f32; 2])> = lines.iter().map(|line| (line.a, line.b)).collect();
+    assert_eq!(
+        ends,
+        [
+            ([0.0, 0.0], [32.0, 16.0]),
+            ([32.0, 16.0], [16.0, 24.0]),
+            ([16.0, 24.0], [-16.0, 8.0]),
+            ([-16.0, 8.0], [0.0, 0.0]),
+        ]
+    );
+    assert!(
+        lines
+            .iter()
+            .all(|line| line.thickness == 2.0 && line.color == DEBUG_RED)
+    );
+    assert!(world.resource::<tungsten_core::DebugDraw>().is_empty());
+    // The plain view keeps today's four edge quads.
+    let mut plain = World::new();
+    let mut draw = tungsten_core::DebugDraw::new();
+    draw.draw_aabb(Vec2::ZERO, Vec2::new(32.0, 16.0), DEBUG_RED, 2.0);
+    plain.insert_resource(draw);
+    let (quads, lines) = drain_debug_draw(&mut plain);
+    assert_eq!((quads.len(), lines.len()), (4, 0));
+    assert_eq!(quads[0].position, [0.0, 0.0]);
+    assert_eq!(quads[0].size, [32.0, 2.0]);
+}
+
+#[test]
+fn the_drain_converts_a_circle_and_a_line_through_the_view() {
+    use glam::Vec2;
+    let iso = tungsten_core::Orientation::Isometric;
+    let mut draw = tungsten_core::DebugDraw::new();
+    let centre = Vec2::new(40.0, 20.0);
+    draw.draw_circle_with_segments(centre, 10.0, 4, DEBUG_RED, 1.0);
+    draw.draw_line(Vec2::ZERO, Vec2::new(10.0, 10.0), DEBUG_RED, 1.0);
+    let mut world = isometric_debug(draw);
+    let (quads, lines) = drain_debug_draw(&mut world);
+    assert!(quads.is_empty());
+    assert_eq!(lines.len(), 5, "four segments and the line");
+    // The circle's points, east, south, west and north of its centre on the
+    // ground, each at its view point.
+    let points =
+        [Vec2::X, Vec2::Y, Vec2::NEG_X, Vec2::NEG_Y, Vec2::X].map(|way| centre + way * 10.0);
+    for (i, line) in lines[..4].iter().enumerate() {
+        assert_close(line.a, iso.to_view(points[i]), "a segment's start");
+        assert_close(line.b, iso.to_view(points[i + 1]), "a segment's end");
+    }
+    // Ground (0, 0) to (10, 10) draws straight down the screen.
+    assert_eq!((lines[4].a, lines[4].b), ([0.0, 0.0], [0.0, 10.0]));
+}
+
+#[test]
+fn the_cameras_shapes_land_on_their_view_rects_after_the_drain_through_the_view() {
+    use glam::Vec2;
+    use tungsten_core::{CameraController, CameraRig, CameraState, FollowRig, Transform};
+    let mut world = isometric_debug(tungsten_core::DebugDraw::new());
+    world.insert_resource(CameraState::new());
+    let runner = world.spawn_with((Transform::from_position(Vec2::new(900.0, 300.0)),));
+    let mut controller = CameraController::default();
+    controller.rig =
+        CameraRig::follow(FollowRig::of(runner).with_dead_zone(Vec2::new(200.0, 100.0)));
+    controller.draw_shapes = true;
+    world.insert_resource(controller);
+    tungsten_core::camera::update(&mut world, Vec2::new(800.0, 600.0), 1.0 / 60.0)
+        .expect("a camera");
+    let frame = world.resource::<CameraController>().frame();
+    let (zone, anchor) = (frame.dead_zone.unwrap(), frame.anchor.unwrap());
+    let (quads, lines) = drain_debug_draw(&mut world);
+    assert!(quads.is_empty());
+    assert_eq!(
+        lines.len(),
+        6,
+        "the zone's four edges and the anchor's cross"
+    );
+    // The zone's edges on its view rect, the cross on the drawn point of the
+    // runner, ground (900, 300) at view (600, 600).
+    assert_eq!(anchor, Vec2::new(600.0, 600.0));
+    let corners = [
+        zone.min,
+        Vec2::new(zone.max.x, zone.min.y),
+        zone.max,
+        Vec2::new(zone.min.x, zone.max.y),
+    ];
+    for (i, line) in lines[..4].iter().enumerate() {
+        assert_close(line.a, corners[i], "an edge's start");
+        assert_close(line.b, corners[(i + 1) % 4], "an edge's end");
+    }
+    let across = (Vec2::from(lines[4].a) + Vec2::from(lines[4].b)) * 0.5;
+    let down = (Vec2::from(lines[5].a) + Vec2::from(lines[5].b)) * 0.5;
+    assert!((across - anchor).length() < 1e-3 && (down - anchor).length() < 1e-3);
+    assert!(
+        (lines[4].a[1] - lines[4].b[1]).abs() < 1e-3,
+        "level on the screen"
+    );
+    assert!(
+        (lines[5].a[0] - lines[5].b[0]).abs() < 1e-3,
+        "plumb on the screen"
     );
 }

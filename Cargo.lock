@@ -791,7 +791,7 @@ dependencies = [
 
 [[package]]
 name = "example-01-platformer"
-version = "0.121.0"
+version = "0.122.0"
 dependencies = [
  "anyhow",
  "glam",
@@ -803,7 +803,7 @@ dependencies = [
 
 [[package]]
 name = "example-02-bench"
-version = "0.121.0"
+version = "0.122.0"
 dependencies = [
  "anyhow",
  "glam",
@@ -815,7 +815,7 @@ dependencies = [
 
 [[package]]
 name = "example-03-fixtures"
-version = "0.121.0"
+version = "0.122.0"
 dependencies = [
  "anyhow",
  "glam",
@@ -2571,9 +2571,9 @@ dependencies = [
 
 [[package]]
 name = "serde_json"
-version = "1.0.151"
+version = "1.0.157"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c841b55ecdae098c80dcae9cf767f6f8a0c2cdb3416bbef72181df4d0fe73f14"
+checksum = "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
 dependencies = [
  "itoa",
  "memchr",
@@ -3046,7 +3046,7 @@ dependencies = [
 
 [[package]]
 name = "tungsten"
-version = "0.121.0"
+version = "0.122.0"
 dependencies = [
  "anyhow",
  "cpal",
@@ -3068,21 +3068,23 @@ dependencies = [
 
 [[package]]
 name = "tungsten-cli"
-version = "0.121.0"
+version = "0.122.0"
 dependencies = [
  "anyhow",
+ "image",
  "serde_json",
  "tungsten-core",
 ]
 
 [[package]]
 name = "tungsten-core"
-version = "0.121.0"
+version = "0.122.0"
 dependencies = [
  "bytemuck",
  "criterion",
  "glam",
  "log",
+ "miniz_oxide 0.8.9",
  "serde",
  "serde_json",
  "serde_path_to_error",
@@ -3093,7 +3095,7 @@ dependencies = [
 
 [[package]]
 name = "tungsten-crash-probe"
-version = "0.121.0"
+version = "0.122.0"
 dependencies = [
  "log",
  "tungsten",
@@ -3101,7 +3103,7 @@ dependencies = [
 
 [[package]]
 name = "tungsten-kit"
-version = "0.121.0"
+version = "0.122.0"
 dependencies = [
  "criterion",
  "glam",
@@ -3113,11 +3115,11 @@ dependencies = [
 
 [[package]]
 name = "tungsten-launcher"
-version = "0.121.0"
+version = "0.122.0"
 
 [[package]]
 name = "tungsten-render"
-version = "0.121.0"
+version = "0.122.0"
 dependencies = [
  "bytemuck",
  "criterion",

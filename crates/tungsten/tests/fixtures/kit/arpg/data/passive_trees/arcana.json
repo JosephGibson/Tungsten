@@ -1,0 +1,139 @@
+{
+  "start": [
+    "root"
+  ],
+  "nodes": {
+    "root": {
+      "links": [
+        "spellcraft",
+        "marksman",
+        "brawler"
+      ]
+    },
+    "spellcraft": {
+      "lines": [
+        {
+          "stat": "damage",
+          "modifier": {
+            "pct": 0.4
+          },
+          "with": {
+            "all": [
+              "skill.spell"
+            ]
+          }
+        }
+      ]
+    },
+    "frostcraft": {
+      "links": [
+        "spellcraft"
+      ],
+      "lines": [
+        {
+          "stat": "damage",
+          "modifier": {
+            "pct": 0.2
+          },
+          "with": {
+            "any": [
+              "elemental.cold"
+            ]
+          }
+        }
+      ]
+    },
+    "cold_snap": {
+      "links": [
+        "frostcraft"
+      ],
+      "lines": [
+        {
+          "stat": "damage",
+          "modifier": {
+            "pct": 0.2
+          },
+          "against": {
+            "all": [
+              "status.chilled"
+            ]
+          }
+        }
+      ]
+    },
+    "precision": {
+      "links": [
+        "spellcraft"
+      ],
+      "lines": [
+        {
+          "stat": "crit_chance",
+          "modifier": {
+            "pct": 0.5
+          }
+        }
+      ]
+    },
+    "deadeye": {
+      "links": [
+        "precision"
+      ],
+      "lines": [
+        {
+          "stat": "crit_multiplier",
+          "modifier": {
+            "add": 0.4
+          }
+        }
+      ]
+    },
+    "marksman": {
+      "lines": [
+        {
+          "stat": "damage",
+          "modifier": {
+            "pct": 0.25
+          },
+          "with": {
+            "all": [
+              "skill.projectile"
+            ]
+          }
+        }
+      ]
+    },
+    "fletcher": {
+      "links": [
+        "marksman"
+      ],
+      "lines": [
+        {
+          "stat": "projectile_speed",
+          "modifier": {
+            "pct": 0.15
+          },
+          "with": {
+            "all": [
+              "skill.projectile"
+            ]
+          }
+        }
+      ]
+    },
+    "brawler": {
+      "lines": [
+        {
+          "stat": "damage",
+          "modifier": {
+            "pct": 0.3
+          },
+          "with": {
+            "all": [
+              "skill.melee"
+            ]
+          }
+        }
+      ]
+    }
+  }
+}

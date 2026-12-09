@@ -1,0 +1,32 @@
+{
+  "supports": {
+    "all": [
+      "skill.projectile"
+    ]
+  },
+  "lines": [
+    {
+      "stat": "chain",
+      "modifier": {
+        "add": 2
+      }
+    },
+    {
+      "stat": "damage",
+      "modifier": {
+        "mul": 0.85
+      },
+      "with": {
+        "all": [
+          "delivery.chained"
+        ]
+      }
+    },
+    {
+      "stat": "cost",
+      "modifier": {
+        "mul": 1.2
+      }
+    }
+  ]
+}

@@ -9,36 +9,51 @@ use std::sync::Arc;
 use glam::Vec2;
 use serde::de::{self, MapAccess, Visitor};
 use serde::{Deserialize, Deserializer, Serialize};
+use tungsten_core::assets::room::RoomRegistry;
 use tungsten_core::camera;
 use tungsten_core::physics::{Collider, Position};
 use tungsten_core::{
     AudioCommands, AudioHandle, CommandBuffer, DataRef, DataRegistry, Entity, EventCursor,
-    EventQueue, Inspectable, MissingAsset, ParticleConfigRegistry, Plugin, Schedule, ShakeEvent,
-    SoundRegistry, SpawnContext, SquashEvent, SquashTrigger, Time, Transform, Voice, World, system,
+    EventQueue, Floors, Inspectable, MissingAsset, Orientation, ParticleConfigRegistry, Plugin,
+    Schedule, ShakeEvent, SoundRegistry, SpawnContext, SquashEvent, SquashTrigger, Time, Transform,
+    Voice, World, floor_of, system,
 };
 
+use crate::ai::acts::{check_act_ref, make_act};
+use crate::ai::noise::make_noise;
+use crate::ai::relations::{OPINION_LIMIT, add_opinion, set_opinion};
+use crate::ai::threat::taunt;
+use crate::build::rarities::{RARITIES, Rarity};
+use crate::build::{ItemRoll, roll_item};
 use crate::damage::effects::{EFFECTS, Effect, EffectApplied, EffectExpired, EffectRequest};
 use crate::damage::health::{Damaged, DamagedPart, ImmunePart, start_flash};
 use crate::damage::kinds::{DamageKinds, DamageTypeTable, check_type, label_style, merge_types};
 use crate::damage::pipeline::Healed;
 use crate::foundation::describe::{
-    Bound, ComponentDescription, FieldDescription, FieldType, PLATFORMER, RPG, SHOOTER, TOP_DOWN,
-    describe, describe_kind, describe_shape, round_trip,
+    ARPG, Bound, ComponentDescription, FieldDescription, FieldType, PLATFORMER, RPG, SHOOTER,
+    TOP_DOWN, describe, describe_kind, describe_shape, round_trip,
 };
 use crate::foundation::inspect::register_rows;
 use crate::foundation::phases::{Phase, ensure_phases};
 use crate::foundation::rng::{KIT_RNG, KitRng};
+use crate::foundation::source::on_floor_of;
+use crate::foundation::stats::valid_stat;
 use crate::foundation::tags::{TagFilter, TagFilterDef, Tags, check_declared, valid_tag};
 use crate::foundation::trace::{TraceKind, trace};
-use crate::foundation::{non_negative, optional_positive};
+use crate::foundation::{non_negative, optional_positive, positive};
 use crate::intent::ability::{Abilities, AbilityUsed, Used, use_ability};
 use crate::intent::aim::Aim;
+use crate::items::affix::MAX_LEVEL;
+use crate::items::ground::lay;
 use crate::items::inventory::{ItemActionDef, check_base_ref, give, take};
 use crate::items::shop::{check_shop_ref, open_shop};
 use crate::lifecycle::cap::admit;
 use crate::lifecycle::cooldown::CooldownElapsed;
 use crate::lifecycle::ended::{Despawning, mark_despawning};
-use crate::motion::drive::prefab_centre;
+use crate::lifecycle::hit_stop::{HitStops, hit_stop};
+use crate::lifecycle::waves::start_waves;
+use crate::motion::drive::{centre_of, prefab_centre};
+use crate::nav::door::take_link;
 use crate::overlap::hit::{Struck, optional_offset};
 use crate::overlap::interact::Interacted;
 use crate::overlap::pickup::PickedUp;
@@ -50,10 +65,10 @@ use crate::present::character::{CLIPS_FORM, CharacterAnimator, Clips, check_clip
 use crate::present::facing::Facing;
 use crate::present::labels::{
     CritLabel, LABEL_TICK, LabelDef, LabelStyle, LabelStyleDef, LiveLabels, PartLabel, TickLabel,
-    Words, float_label, float_words, label_tick,
+    Words, float_label_on, float_words, label_tick,
 };
 use crate::react::counters::{Counters, Flags};
-use crate::react::level::LevelUp;
+use crate::react::level::{Level, LevelUp};
 use crate::react::loot::{LOOT_TABLES, WeightedTable, register_loot_tables};
 use crate::react::world_cues::{WORLD_CUES, WorldCue, WorldCueActions};
 use crate::story::cutscene::{check_cutscene_ref, play as play_cutscene};
@@ -61,7 +76,7 @@ use crate::story::dialogue::{Conversation, DIALOGUE};
 use crate::story::quests::{QuestActionDef, QuestOp, act, check_quest_ref};
 use crate::story::runner::{start_talk, talking};
 use crate::story::say::{SayDef, SayStyle, bark, say_round_trip};
-use crate::story::travel::{TravelDef, request_travel, travel_round_trip};
+use crate::story::travel::{TravelDef, destination, request_travel, travel_round_trip};
 use crate::transform::hierarchy::despawn_recursive;
 
 /// [`CuesPlugin`]'s system, in the react phase, last of the kit's items.
@@ -95,8 +110,14 @@ pub(crate) const ABILITY_HELD: &str = "ability_held";
 pub(crate) const ABILITY_RELEASED: &str = "ability_released";
 pub(crate) const CULLED: &str = "culled";
 pub(crate) const ARRIVED: &str = "arrived";
+pub(crate) const SPOTTED: &str = "spotted";
+pub(crate) const HEARD: &str = "heard";
+pub(crate) const WITNESSED: &str = "witnessed";
 pub(crate) const DEPARTED: &str = "departed";
 pub(crate) const INTERACTED: &str = "interacted";
+pub(crate) const WAVE_STARTED: &str = "wave_started";
+pub(crate) const WAVE_CLEARED: &str = "wave_cleared";
+pub(crate) const WAVES_CLEARED: &str = "waves_cleared";
 /// A [`WorldCue`]'s occurrence: no subject, so no entity or rule names it.
 const WORLD_CUE: &str = "world_cue";
 /// The cue events about an ability, whose occurrences carry its name.
@@ -107,7 +128,7 @@ const ABILITY_EVENTS: [&str; 5] = [
     ABILITY_HELD,
     ABILITY_RELEASED,
 ];
-const KIT_EVENTS: [&str; 26] = [
+const KIT_EVENTS: [&str; 32] = [
     DAMAGED_PART,
     IMMUNE_PART,
     DAMAGED,
@@ -134,6 +155,12 @@ const KIT_EVENTS: [&str; 26] = [
     ARRIVED,
     DEPARTED,
     INTERACTED,
+    SPOTTED,
+    HEARD,
+    WITNESSED,
+    WAVE_STARTED,
+    WAVE_CLEARED,
+    WAVES_CLEARED,
 ];
 
 /// The squash triggers' data names, as a scene's `squash_stretch` writes
@@ -171,10 +198,17 @@ fn valid_event(name: &str) -> bool {
 /// it ready), `ability_held` and `ability_released` (a held trigger's slot
 /// going down and up), each about its user, a [`Cap`](crate::Cap)'s `culled`
 /// (about the instance it ended), a [`PathFollower`](crate::PathFollower)'s
-/// `arrived` and `departed` (as it reaches an end and leaves it), an
+/// `arrived` and `departed` (as it reaches an end and leaves it), a
+/// [`Navigator`](crate::Navigator)'s `arrived` (at its goal, once a goal or
+/// a route's stop), a [`Perception`](crate::Perception)'s `spotted` (a look
+/// that sees a target its last did not, the target the other, at its
+/// point) and `heard` (a noise heard, its source the other while it
+/// lives, at the noise's point), an
 /// [`Interactable`](crate::Interactable)'s `interacted` (the interactor the
-/// other, at the interactable's centre), and each name a game's
-/// [`CuesOnEvent`] registers.
+/// other, at the interactable's centre), a [`Waves`](crate::Waves)'
+/// `wave_started` and `wave_cleared` (the wave's number from 1 the amount)
+/// and `waves_cleared` (once every wave has cleared), each at its point,
+/// and each name a game's [`CuesOnEvent`] registers.
 ///
 /// Scene name `cues`:
 /// `{ "damaged": [{ "flash": {} }], "killed": [{ "prefab": "puff" }, { "despawn": {} }] }`;
@@ -293,10 +327,11 @@ impl Cues {
 }
 
 /// One reaction to an event: spawn a prefab, roll a loot table, change a
-/// counter or a flag, despawn, apply an effect, use or refill an ability,
+/// counter or a flag, despawn, apply an effect, use, refill or reload an ability,
+/// stop an entity's own time, start a schedule of waves,
 /// or present (a sound, a shake, a squash, a flash, a label, a clip, a
 /// camera rig raised or released).
-/// `counter`, `flag`, `despawn`, `effect` and `ability` act on the event's
+/// `counter`, `flag`, `despawn`, `effect`, `ability`, `hit_stop` and `opinion` act on the event's
 /// subject by default; [`for_other`](Self::for_other) points them at the event's
 /// other entity and [`for_game`](Self::for_game) the first two at the
 /// World's own [`Counters`](crate::Counters) and [`Flags`](crate::Flags).
@@ -317,13 +352,21 @@ impl Cues {
 /// | flash | `{ "flash": {} }`, the subject's [`HitFlash`](crate::HitFlash) |
 /// | label | `{ "label": { "font": "sans" } }`, the event's amount as a [`LabelStyle`] label; on `damaged_part` and `immune_part`, `{ "label": {} }` floats it in its type's style, `merge`, `ticks` and `crit` grouping a target's numbers, `text` floating words in its place and `offset` moving it ([`type_label`](CueAction::type_label)) |
 /// | roll | `{ "roll": "slime_drops" }`, a `loot_tables` entry or the [`WeightedTable`] in place: each prefab drawn spawned at the event's position from the subject |
+/// | roll_item | `{ "roll_item": { "tags": { "any": ["item.wand"] }, "rolls": 2 } }`, each of `rolls` items (1 to 64) rolled by [`roll_item`](crate::build::roll_item) at `level` (1 to 100), else the subject's [`Level`](crate::Level), else 1, of `base` and `rarity` when given, the event's other its finder, and laid on its base's `ground` prefab at the event's position, the subject its dropper; a base with no `ground`, a traced skip; never in a world cue |
 /// | burst | `{ "burst": "sparks" }`, or `{ "burst": { "particles": "gore", "key": true } }`, a one-off particle burst ([`burst`](crate::burst)) under the [`BurstBudget`](crate::BurstBudget) |
 /// | effect | `{ "effect": "burning" }`, or `{ "effect": { "id": "burning", "target": "other", "amount": 0.5 } }`, an `effects` entry or the [`Effect`] in place under `id`, queued on the subject from the event's other entity, or on the other from the subject, a status built by `amount` (1 unless given); in a list run at a site, on the subject there |
-/// | ability | `{ "ability": "wand" }`, or `{ "ability": { "name": "wand", "op": "refill", "target": "other" } }`, the named ability of the subject or the other used now (`op` `use`), or made ready with every charge (`refill`) |
+/// | ability | `{ "ability": "wand" }`, or `{ "ability": { "name": "wand", "op": "refill", "target": "other" } }`, the named ability of the subject or the other used now (`op` `use`), made ready with every charge (`refill`), or its magazine reloaded at its next tick (`reload`, [`Abilities::reload`]) |
 /// | loop | `{ "loop": { "id": "crackle", "volume": 1.0, "fade": 0.1 } }`, the subject wants the sound looping: one voice per sound ID at its loudest want by the [`CueListener`] |
 /// | stop | `{ "stop": { "id": "crackle", "fade": 0.1 } }`, the subject's want of the loop ends; the last one's voice fades out |
 /// | clip | `{ "clip": "hero_land" }`, a [`Clips`] played once on the subject's [`CharacterAnimator`] over its state's ([`play`](CharacterAnimator::play)) |
 /// | camera | `{ "camera": { "raise": "vista.cliff" } }`, or `"release"`: every camera rig whose [`CameraRigId`](crate::CameraRigId) is the name raised, the latest raised winning a tie, or lowered |
+/// | noise | `{ "noise": { "radius": 240 } }`, a noise at the subject's centre, made by it, which every perceiver with hearing within reach hears at its next pass ([`make_noise`](crate::make_noise)); in a world cue at its point, made by none |
+/// | climb | `{ "climb": "inn.stairs" }`, the subject takes the stair or ladder at the place, at once or held still for its `climb` seconds ([`take_link`](crate::take_link), redo 8.13); one climbing, a door, a room not loaded or no such link, a traced skip; never in a world cue |
+/// | hit_stop | `{ "hit_stop": 0.06 }`, the subject's own time stopped from the next step for the seconds while the World runs on ([`hit_stop`](crate::hit_stop)), or `{ "hit_stop": { "seconds": 0.06, "target": "other" } }` the other's |
+/// | waves | `{ "waves": "start" }`, the subject's [`Waves`](crate::Waves) started, its first wave at the waves' next run ([`start_waves`](crate::start_waves)); a schedule started or finished ignores it, a traced skip |
+/// | opinion | `{ "opinion": { "add": -30 } }`, or `"set": 0`, the subject's opinion of the event's other entity added to or set, clamped to ±100 ([`add_opinion`](crate::add_opinion)), or with `"holder": "other"` the other's of the subject; toward a rated character, the counter the holder's faction links when it holds it |
+/// | taunt | `{ "taunt": { "radius": 160 } }`, the subject put on top of each [`ThreatTable`](crate::ThreatTable) within reach but its own whose `with` it passes, its threat there the other entries' top + 1 or its own when higher; none, a traced skip |
+/// | act | `{ "act": { "name": "theft", "actor": "other", "victim": "self" } }`, an `acts` entry's act made ([`make_act`](crate::make_act)) by the subject, the default, or the other entity, against the other side when `victim` names it; its witnesses are found at the relations' next pass; no queue or 256 waiting, a traced skip |
 ///
 /// # Examples
 ///
@@ -392,6 +435,9 @@ pub(crate) enum ActionKind {
         centred: bool,
         place: ActionPlace,
     },
+    /// Items rolled and laid at its place (redo 8.7's second plan), boxed
+    /// so the action keeps its size.
+    RollItem(Box<RollItemDef>),
     /// A one-off particle burst at its place, a key one when `key`.
     Burst {
         particles: String,
@@ -407,7 +453,7 @@ pub(crate) enum ActionKind {
     },
     Ability {
         name: String,
-        refill: bool,
+        op: AbilityOp,
         target: Target,
     },
     /// The subject wants sound `id` looping at `volume`, its voice rising
@@ -456,6 +502,43 @@ pub(crate) enum ActionKind {
     /// A cutscene started with the subject and the other (8.1's third
     /// plan): a `String`, `Shop`'s size.
     Cutscene(String),
+    /// The subject's stair or ladder taken (redo 8.13): its place,
+    /// `<room>.<place>`, a `String`, `Shop`'s size.
+    Climb(String),
+    /// A noise at the subject's centre, made by it, or a world cue's at its
+    /// point (8.2's first plan): its radius, px.
+    Noise {
+        radius: f32,
+    },
+    /// The subject's or the other's own time stopped for `seconds` from
+    /// the next step (8.2's third plan).
+    HitStop {
+        seconds: f32,
+        target: Target,
+    },
+    /// The subject's schedule of waves started (8.2's third plan).
+    Waves,
+    /// The holder's opinion of the other side added to or set (8.14's
+    /// second plan): the subject's of the other, or the other's of the
+    /// subject.
+    Opinion {
+        op: CounterOp,
+        holder: Target,
+    },
+    /// The subject put on top of each threat table within `radius` px
+    /// whose `with` it passes (8.14's second plan): its threat there the
+    /// other entries' top + 1, or its own when higher.
+    Taunt {
+        radius: f32,
+    },
+    /// An act made (8.14's second plan): its `acts` ID, its actor, the
+    /// subject or the other entity, and whether the other side is its
+    /// victim.
+    Act {
+        name: String,
+        actor: Target,
+        victim: bool,
+    },
 }
 
 /// A counter action's change.
@@ -578,7 +661,8 @@ impl CueAction {
 
     /// Spawns prefab `id`, a manifest `prefabs` ID, at the event's
     /// position, from the subject, so it takes what the World's spawn
-    /// inheritance gives from it.
+    /// inheritance gives from it, and its floor under a
+    /// [`Floors`](tungsten_core::Floors) table (redo 8.13).
     #[must_use]
     pub fn prefab(id: impl Into<String>) -> Self {
         Self::of(ActionKind::Prefab {
@@ -658,8 +742,8 @@ impl CueAction {
         self
     }
 
-    /// The `prefab`, `roll`, `burst` or `sound` action, at its subject's
-    /// body centre (its `Position` plus its collider's offset) rather than
+    /// The `prefab`, `roll`, `roll_item`, `burst` or `sound` action, at
+    /// its subject's body centre (its `Position` plus its collider's offset) rather than
     /// the event's point. Data form `"at": "centre"`.
     ///
     /// # Panics
@@ -676,8 +760,8 @@ impl CueAction {
         self
     }
 
-    /// The `prefab`, `roll`, `burst` or `sound` action, at its subject's
-    /// [`Aim`] point, the world point it aims at, rather than the event's
+    /// The `prefab`, `roll`, `roll_item`, `burst` or `sound` action, at
+    /// its subject's [`Aim`] point, the world point it aims at, rather than the event's
     /// point, which it falls back to while the subject has no aim or its
     /// aim no point: a cast's sound at the cursor. Data form `"at": "aim"`.
     ///
@@ -705,8 +789,8 @@ impl CueAction {
         self
     }
 
-    /// The `prefab`, `roll`, `burst` or `sound` action, moved by `offset`
-    /// from its point, its x mirrored while the subject's [`Facing`] points
+    /// The `prefab`, `roll`, `roll_item`, `burst` or `sound` action, moved
+    /// by `offset` from its point, its x mirrored while the subject's [`Facing`] points
     /// left. Data form `"offset": [x, y]`.
     ///
     /// # Panics
@@ -732,6 +816,7 @@ impl CueAction {
             | ActionKind::Roll { place, .. }
             | ActionKind::Burst { place, .. }
             | ActionKind::Sound { place, .. } => Some(place),
+            ActionKind::RollItem(roll) => Some(&mut roll.place),
             _ => None,
         }
     }
@@ -794,8 +879,8 @@ impl CueAction {
     ///
     /// # Panics
     ///
-    /// When the action is not a `counter`, `flag`, `despawn`, `effect` or
-    /// `ability`.
+    /// When the action is not a `counter`, `flag`, `despawn`, `effect`,
+    /// `ability`, `hit_stop`, `opinion` or `act`.
     #[must_use]
     #[track_caller]
     pub fn for_other(self) -> Self {
@@ -821,6 +906,9 @@ impl CueAction {
             ActionKind::Despawn(target)
             | ActionKind::Effect { target, .. }
             | ActionKind::Ability { target, .. }
+            | ActionKind::HitStop { target, .. }
+            | ActionKind::Opinion { holder: target, .. }
+            | ActionKind::Act { actor: target, .. }
                 if to == Target::Other =>
             {
                 *target = to;
@@ -865,6 +953,149 @@ impl CueAction {
             _ => panic!("CueAction::with_min_interval: a `{name}` action plays no sound"),
         }
         self
+    }
+
+    /// Makes a noise at the subject's centre that carries `radius` px, made
+    /// by the subject; in a world cue, at its point, made by none
+    /// ([`make_noise`](crate::make_noise)).
+    ///
+    /// # Panics
+    ///
+    /// When `radius` is not finite and above 0.
+    #[must_use]
+    #[track_caller]
+    pub fn noise(radius: f32) -> Self {
+        assert!(
+            radius.is_finite() && radius > 0.0,
+            "CueAction::noise: radius must be finite and > 0 (got {radius})"
+        );
+        Self::of(ActionKind::Noise { radius })
+    }
+
+    /// Puts the subject on top of each [`ThreatTable`](crate::ThreatTable)
+    /// within `radius` px of its centre but its own whose `with` it
+    /// passes: its threat there the other entries' top + 1, or its own
+    /// when higher.
+    ///
+    /// # Panics
+    ///
+    /// When `radius` is not finite and above 0.
+    #[must_use]
+    #[track_caller]
+    pub fn taunt(radius: f32) -> Self {
+        assert!(
+            radius.is_finite() && radius > 0.0,
+            "CueAction::taunt: radius must be finite and > 0 (got {radius})"
+        );
+        Self::of(ActionKind::Taunt { radius })
+    }
+
+    /// Makes the act `name`, an `acts` ID ([`make_act`](crate::make_act)),
+    /// with the subject its actor and no victim; [`for_other`](Self::for_other)
+    /// makes the event's other entity its actor and
+    /// [`with_victim`](Self::with_victim) the other side its victim. Data
+    /// form `{ "act": { "name": "theft", "actor": "other", "victim": "self" } }`.
+    ///
+    /// # Panics
+    ///
+    /// When `name` is empty.
+    #[must_use]
+    #[track_caller]
+    pub fn act(name: impl Into<String>) -> Self {
+        let name = name.into();
+        assert!(!name.is_empty(), "CueAction::act: name is empty");
+        Self::of(ActionKind::Act {
+            name,
+            actor: Target::Subject,
+            victim: false,
+        })
+    }
+
+    /// The act, against the side its actor is not: the event's other
+    /// entity for an act by the subject, the subject for one by the other.
+    ///
+    /// # Panics
+    ///
+    /// When the action is not an `act`.
+    #[must_use]
+    #[track_caller]
+    pub fn with_victim(mut self) -> Self {
+        let name = self.name();
+        match &mut self.kind {
+            ActionKind::Act { victim, .. } => *victim = true,
+            _ => panic!("CueAction::with_victim: a `{name}` action is no act"),
+        }
+        self
+    }
+
+    /// Stops the subject's own time from the next step for `seconds` of
+    /// game time, rounded up to whole steps, while the World runs on
+    /// ([`hit_stop`](crate::hit_stop)); [`for_other`](Self::for_other)
+    /// stops the other's. Data form `{ "hit_stop": 0.06 }`.
+    ///
+    /// # Panics
+    ///
+    /// When `seconds` is not finite and above 0.
+    #[must_use]
+    #[track_caller]
+    pub fn hit_stop(seconds: f32) -> Self {
+        assert!(
+            seconds.is_finite() && seconds > 0.0,
+            "CueAction::hit_stop: seconds must be finite and > 0 (got {seconds})"
+        );
+        Self::of(ActionKind::HitStop {
+            seconds,
+            target: Target::Subject,
+        })
+    }
+
+    /// Adds `by` to the subject's opinion of the event's other entity,
+    /// clamped to ±100 ([`add_opinion`](crate::add_opinion));
+    /// [`for_other`](Self::for_other) moves the other's of the subject.
+    /// Data form `{ "opinion": { "add": -30 } }`.
+    ///
+    /// # Panics
+    ///
+    /// When `by` is not −200 to 200.
+    #[must_use]
+    #[track_caller]
+    pub fn opinion_add(by: i64) -> Self {
+        assert!(
+            by.abs() <= OPINION_ADD_LIMIT,
+            "CueAction::opinion_add: by must be -200 to 200 (got {by})"
+        );
+        Self::of(ActionKind::Opinion {
+            op: CounterOp::Add(by),
+            holder: Target::Subject,
+        })
+    }
+
+    /// Sets the subject's opinion of the event's other entity to `value`
+    /// ([`set_opinion`](crate::set_opinion)), 0 forgetting it;
+    /// [`for_other`](Self::for_other) sets the other's of the subject.
+    ///
+    /// # Panics
+    ///
+    /// When `value` is not −100 to 100.
+    #[must_use]
+    #[track_caller]
+    pub fn opinion_set(value: i64) -> Self {
+        assert!(
+            value.abs() <= i64::from(OPINION_LIMIT),
+            "CueAction::opinion_set: value must be -100 to 100 (got {value})"
+        );
+        Self::of(ActionKind::Opinion {
+            op: CounterOp::Set(value),
+            holder: Target::Subject,
+        })
+    }
+
+    /// Starts the subject's [`Waves`](crate::Waves), its first wave at the
+    /// waves' next run ([`start_waves`](crate::start_waves)); a schedule
+    /// started or finished ignores it. Data form `{ "waves": "start" }`.
+    #[must_use]
+    pub fn start_waves() -> Self {
+        Self::of(ActionKind::Waves)
     }
 
     /// Adds `trauma` to the camera's shake.
@@ -1109,6 +1340,110 @@ impl CueAction {
             centred: false,
             place: ActionPlace::default(),
         })
+    }
+
+    /// Rolls `rolls` items (1 to 64) by [`roll_item`](crate::build::roll_item)
+    /// (redo 8.7's second plan), each from any base the data and the level
+    /// allow, at the subject's [`Level`](crate::Level), else 1, the event's
+    /// other its finder, and lays each on its base's `ground` prefab at the
+    /// event's position, the subject its dropper, at once and past any
+    /// spawn cap, as [`drop_item`](crate::drop_item) lays. Data form
+    /// `{ "roll_item": { "rolls": 2 } }`; a load without
+    /// [`ItemGenPlugin`](crate::build::ItemGenPlugin) refuses it.
+    ///
+    /// ```
+    /// use tungsten_kit::{CueAction, TagFilter};
+    ///
+    /// let wand = CueAction::roll_item(2).with_item_tags(TagFilter::new().any(["item.wand"]));
+    /// assert_eq!(
+    ///     serde_json::to_value(&wand).unwrap(),
+    ///     serde_json::json!({ "roll_item": { "tags": { "any": ["item.wand"] }, "rolls": 2 } })
+    /// );
+    /// ```
+    ///
+    /// # Panics
+    ///
+    /// When `rolls` is outside 1 to 64.
+    #[must_use]
+    #[track_caller]
+    pub fn roll_item(rolls: u32) -> Self {
+        assert!(
+            (1..=MAX_ITEM_ROLLS).contains(&rolls),
+            "CueAction::roll_item: 1 to {MAX_ITEM_ROLLS} rolls (got {rolls})"
+        );
+        Self::of(ActionKind::RollItem(Box::new(RollItemDef {
+            base: None,
+            tags: TagFilter::new(),
+            rarity: None,
+            level: None,
+            rolls,
+            place: ActionPlace::default(),
+        })))
+    }
+
+    /// The `roll_item` action, drawing only bases whose tags pass `tags`.
+    ///
+    /// # Panics
+    ///
+    /// When the action is not a `roll_item`.
+    #[must_use]
+    #[track_caller]
+    pub fn with_item_tags(mut self, tags: TagFilter) -> Self {
+        self.roll_item_mut("with_item_tags").tags = tags;
+        self
+    }
+
+    /// The `roll_item` action, of base `id`, an `item_bases` ID: its filter
+    /// and the base's drop level and weight then go unread.
+    ///
+    /// # Panics
+    ///
+    /// When the action is not a `roll_item`.
+    #[must_use]
+    #[track_caller]
+    pub fn with_item_base(mut self, id: impl Into<String>) -> Self {
+        self.roll_item_mut("with_item_base").base = Some(id.into());
+        self
+    }
+
+    /// The `roll_item` action, of rarity `id`, a `rarities` ID.
+    ///
+    /// # Panics
+    ///
+    /// When the action is not a `roll_item`.
+    #[must_use]
+    #[track_caller]
+    pub fn with_item_rarity(mut self, id: impl Into<String>) -> Self {
+        self.roll_item_mut("with_item_rarity").rarity = Some(id.into());
+        self
+    }
+
+    /// The `roll_item` action, at item level `level` rather than the
+    /// subject's.
+    ///
+    /// # Panics
+    ///
+    /// When the action is not a `roll_item`, or `level` is outside 1 to
+    /// 100.
+    #[must_use]
+    #[track_caller]
+    pub fn with_item_level(mut self, level: u32) -> Self {
+        assert!(
+            (1..=MAX_LEVEL).contains(&level),
+            "CueAction::with_item_level: 1 to {MAX_LEVEL} (got {level})"
+        );
+        self.roll_item_mut("with_item_level").level = Some(level);
+        self
+    }
+
+    /// The `roll_item` action's def, for `method`'s change.
+    #[track_caller]
+    fn roll_item_mut(&mut self, method: &str) -> &mut RollItemDef {
+        let name = self.name();
+        match &mut self.kind {
+            ActionKind::RollItem(roll) => roll,
+            _ => panic!("CueAction::{method}: a `{name}` action rolls no item"),
+        }
     }
 
     /// Queues `effect`, an `effects` entry or an effect in place, on the
@@ -1363,6 +1698,35 @@ impl CueAction {
         Self::of(ActionKind::Cutscene(id))
     }
 
+    /// The subject takes the stair or ladder at `place`, `"<room>.<place>"`
+    /// (redo 8.13), as [`take_link`](crate::take_link) does: there at once,
+    /// or held still for the place's `climb` seconds. Data form
+    /// `{ "climb": "inn.stairs" }`. Climbing already, a door, a room not
+    /// loaded or no such link: a traced skip; never in a world cue.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use tungsten_kit::CueAction;
+    ///
+    /// let up = CueAction::climb("inn.stairs");
+    /// assert_eq!(serde_json::to_value(&up).unwrap(), serde_json::json!({ "climb": "inn.stairs" }));
+    /// ```
+    ///
+    /// # Panics
+    ///
+    /// When `place` is no `<room>.<place>`.
+    #[must_use]
+    #[track_caller]
+    pub fn climb(place: impl Into<String>) -> Self {
+        let place = place.into();
+        assert!(
+            destination(&place).is_some(),
+            "CueAction::climb: `{place}` is not `<room>.<place>`"
+        );
+        Self::of(ActionKind::Climb(place))
+    }
+
     /// Opens a visit of shop `id`, a `shops` entry, at once, the subject
     /// keeping it and the other entity its customer (redo 8.1), as
     /// [`open_shop`](crate::open_shop) does. Data form
@@ -1418,7 +1782,7 @@ impl CueAction {
     pub fn ability(name: impl Into<String>) -> Self {
         Self::of(ActionKind::Ability {
             name: name.into(),
-            refill: false,
+            op: AbilityOp::Use,
             target: Target::Subject,
         })
     }
@@ -1432,7 +1796,32 @@ impl CueAction {
     pub fn refill_ability(name: impl Into<String>) -> Self {
         Self::of(ActionKind::Ability {
             name: name.into(),
-            refill: true,
+            op: AbilityOp::Refill,
+            target: Target::Subject,
+        })
+    }
+
+    /// Reloads the subject's ability `name`'s magazine at its next tick
+    /// ([`Abilities::reload`]): emptied and its refill started, as when its
+    /// last charge is spent; a full or reloading magazine ignores it. Data
+    /// form `{ "ability": { "name": "carbine", "op": "reload" } }`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use tungsten_kit::CueAction;
+    ///
+    /// let reload = CueAction::reload_ability("carbine");
+    /// assert_eq!(
+    ///     serde_json::to_value(&reload).unwrap(),
+    ///     serde_json::json!({ "ability": { "name": "carbine", "op": "reload", "target": "self" } })
+    /// );
+    /// ```
+    #[must_use]
+    pub fn reload_ability(name: impl Into<String>) -> Self {
+        Self::of(ActionKind::Ability {
+            name: name.into(),
+            op: AbilityOp::Reload,
             target: Target::Subject,
         })
     }
@@ -1482,7 +1871,8 @@ impl CueAction {
 
     /// The action's data name: `prefab`, `counter`, `flag`, `despawn`,
     /// `sound`, `shake`, `squash`, `flash`, `label`, `roll`, `burst`,
-    /// `effect`, `ability`, `loop`, `stop`, `clip` or `camera`.
+    /// `effect`, `ability`, `loop`, `stop`, `clip`, `camera`, `hit_stop` or
+    /// `opinion`.
     #[must_use]
     pub fn name(&self) -> &'static str {
         match self.kind {
@@ -1496,6 +1886,7 @@ impl CueAction {
             ActionKind::Flash => "flash",
             ActionKind::Label(_) | ActionKind::PartLabel(_) => "label",
             ActionKind::Roll { .. } => "roll",
+            ActionKind::RollItem(_) => "roll_item",
             ActionKind::Burst { .. } => "burst",
             ActionKind::Effect { .. } => "effect",
             ActionKind::Ability { .. } => "ability",
@@ -1511,6 +1902,13 @@ impl CueAction {
             ActionKind::Shop(_) => "shop",
             ActionKind::Travel(_) => "travel",
             ActionKind::Cutscene(_) => "cutscene",
+            ActionKind::Climb(_) => "climb",
+            ActionKind::Noise { .. } => "noise",
+            ActionKind::HitStop { .. } => "hit_stop",
+            ActionKind::Waves => "waves",
+            ActionKind::Opinion { .. } => "opinion",
+            ActionKind::Taunt { .. } => "taunt",
+            ActionKind::Act { .. } => "act",
         }
     }
 }
@@ -1555,6 +1953,7 @@ pub(crate) enum CueActionDef {
     Flash(FlashDef),
     Label(LabelDef),
     Roll(RollActionDef),
+    RollItem(RollItemDef),
     Burst(BurstActionDef),
     Effect(EffectActionDef),
     Ability(AbilityActionDef),
@@ -1570,6 +1969,143 @@ pub(crate) enum CueActionDef {
     Shop(String),
     Travel(TravelDef),
     Cutscene(String),
+    Climb(String),
+    Noise(NoiseDef),
+    HitStop(HitStopDef),
+    Waves(WavesActionDef),
+    Opinion(OpinionActionDef),
+    Taunt(TauntDef),
+    Act(ActActionDef),
+}
+
+/// The largest `add` an `opinion` action takes either way: enough to turn
+/// the strongest opinion to the strongest other.
+const OPINION_ADD_LIMIT: i64 = 200;
+
+/// An `opinion` action as data writes it: exactly one of `add` (−200 to
+/// 200) and `set` (−100 to 100), and the holder, the subject by default.
+#[derive(Clone, Copy, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, try_from = "OpinionActionFields")]
+pub(crate) struct OpinionActionDef {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    add: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    set: Option<i64>,
+    holder: DespawnTarget,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct OpinionActionFields {
+    #[serde(default)]
+    add: Option<i64>,
+    #[serde(default)]
+    set: Option<i64>,
+    #[serde(default)]
+    holder: DespawnTarget,
+}
+
+impl TryFrom<OpinionActionFields> for OpinionActionDef {
+    type Error = String;
+
+    fn try_from(fields: OpinionActionFields) -> Result<Self, Self::Error> {
+        match (fields.add, fields.set) {
+            (Some(by), None) if by.abs() > OPINION_ADD_LIMIT => {
+                Err(format!("add: must be -200 to 200 (got {by})"))
+            }
+            (None, Some(value)) if value.abs() > i64::from(OPINION_LIMIT) => {
+                Err(format!("set: must be -100 to 100 (got {value})"))
+            }
+            (Some(_), None) | (None, Some(_)) => Ok(Self {
+                add: fields.add,
+                set: fields.set,
+                holder: fields.holder,
+            }),
+            _ => Err("exactly one of `add` and `set`".to_string()),
+        }
+    }
+}
+
+/// A `waves` action as data writes it: its one op.
+#[derive(Clone, Copy, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum WavesActionDef {
+    Start,
+}
+
+/// A `hit_stop` action as data writes it: the seconds alone, or an object
+/// of `seconds` and `target`; written back as the number on the subject.
+#[derive(Clone, Copy, Serialize, Deserialize)]
+#[serde(untagged)]
+pub(crate) enum HitStopDef {
+    Seconds(#[serde(deserialize_with = "positive")] f32),
+    Object(HitStopObject),
+}
+
+/// The object form of a `hit_stop` action: on the subject by default.
+#[derive(Clone, Copy, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct HitStopObject {
+    #[serde(deserialize_with = "positive")]
+    seconds: f32,
+    #[serde(default)]
+    target: DespawnTarget,
+}
+
+/// A `noise` action as data writes it: its radius, above 0.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct NoiseDef {
+    #[serde(deserialize_with = "positive")]
+    radius: f32,
+}
+
+/// A `taunt` action as data writes it: its radius, above 0.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct TauntDef {
+    #[serde(deserialize_with = "positive")]
+    radius: f32,
+}
+
+/// An `act` action as data writes it: its `acts` ID, its actor, the
+/// subject by default, and its victim when given, the side the actor is
+/// not.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, try_from = "ActActionFields")]
+pub(crate) struct ActActionDef {
+    name: String,
+    actor: DespawnTarget,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    victim: Option<DespawnTarget>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ActActionFields {
+    name: String,
+    #[serde(default)]
+    actor: DespawnTarget,
+    #[serde(default)]
+    victim: Option<DespawnTarget>,
+}
+
+impl TryFrom<ActActionFields> for ActActionDef {
+    type Error = String;
+
+    fn try_from(fields: ActActionFields) -> Result<Self, Self::Error> {
+        if fields.name.is_empty() {
+            return Err("name: an `acts` ID, not empty".to_owned());
+        }
+        if fields.victim == Some(fields.actor) {
+            return Err("victim: must be the side the actor is not".to_owned());
+        }
+        Ok(Self {
+            name: fields.name,
+            actor: fields.actor,
+            victim: fields.victim,
+        })
+    }
 }
 
 /// A `camera` action as data writes it: exactly one of `raise` and
@@ -1853,10 +2389,14 @@ impl From<EffectActionDef> for EffectActionObject {
 /// An `ability` action's operation.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-enum AbilityOp {
+pub(crate) enum AbilityOp {
+    /// Used now.
     #[default]
     Use,
+    /// Every charge back and the cooldown cleared.
     Refill,
+    /// The magazine emptied and its refill started at its next tick.
+    Reload,
 }
 
 /// An `ability` action as data writes it: the ability's name alone, or an
@@ -2085,6 +2625,145 @@ impl<'de> Deserialize<'de> for RollActionDef {
     }
 }
 
+/// The most items one `roll_item` action rolls.
+const MAX_ITEM_ROLLS: u32 = 64;
+
+/// A `roll_item` action (redo 8.7's second plan, §2.4): its base, the
+/// filter a drawn base's tags pass, its rarity and level when given, how
+/// many items it rolls and where they lie.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(try_from = "RollItemObject", into = "RollItemObject")]
+pub(crate) struct RollItemDef {
+    base: Option<String>,
+    tags: TagFilter,
+    rarity: Option<String>,
+    level: Option<u32>,
+    rolls: u32,
+    place: ActionPlace,
+}
+
+/// A `roll_item` action as data writes it.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RollItemObject {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    base: Option<String>,
+    #[serde(default, skip_serializing_if = "TagFilter::is_everything")]
+    tags: TagFilter,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    rarity: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    level: Option<u32>,
+    #[serde(default = "one_roll")]
+    rolls: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    at: Option<AtField>,
+    #[serde(
+        default,
+        with = "optional_offset",
+        skip_serializing_if = "Option::is_none"
+    )]
+    offset: Option<Vec2>,
+}
+
+fn one_roll() -> u32 {
+    1
+}
+
+impl TryFrom<RollItemObject> for RollItemDef {
+    type Error = String;
+
+    fn try_from(object: RollItemObject) -> Result<Self, Self::Error> {
+        if !(1..=MAX_ITEM_ROLLS).contains(&object.rolls) {
+            return Err(format!(
+                "rolls: 1 to {MAX_ITEM_ROLLS} (got {})",
+                object.rolls
+            ));
+        }
+        if let Some(level) = object.level
+            && !(1..=MAX_LEVEL).contains(&level)
+        {
+            return Err(format!("level: 1 to {MAX_LEVEL} (got {level})"));
+        }
+        // An item's rarity is a name; a rarity ID that is not one never rolls.
+        if let Some(rarity) = &object.rarity
+            && !valid_stat(rarity)
+        {
+            return Err(format!(
+                "rarity: `{rarity}` is not a rarity name (`[a-z][a-z0-9_]*`)"
+            ));
+        }
+        Ok(Self {
+            base: object.base,
+            tags: object.tags,
+            rarity: object.rarity,
+            level: object.level,
+            rolls: object.rolls,
+            place: ActionPlace::from_fields(object.at, object.offset),
+        })
+    }
+}
+
+impl From<RollItemDef> for RollItemObject {
+    fn from(def: RollItemDef) -> Self {
+        let (at, offset) = def.place.fields();
+        Self {
+            base: def.base,
+            tags: def.tags,
+            rarity: def.rarity,
+            level: def.level,
+            rolls: def.rolls,
+            at,
+            offset,
+        }
+    }
+}
+
+impl RollItemDef {
+    /// The load's check: the World rolls items, with
+    /// [`ItemGenPlugin`](crate::build::ItemGenPlugin)'s kind, its filter's
+    /// tags are declared, and its base and rarity are known.
+    fn check(&self, world: &World, at: &str) -> Result<(), MissingAsset> {
+        self.tags.check(world, &format!("{at}.tags"))?;
+        let Some(data) = world.get_resource::<DataRegistry>() else {
+            return Ok(());
+        };
+        if !data.contains_kind(RARITIES) {
+            return Err(MissingAsset::new(
+                at,
+                "kind of ItemGenPlugin (BuildPlugins::set)",
+                RARITIES,
+            ));
+        }
+        if let Some(base) = &self.base {
+            check_base_ref(world, &format!("{at}.base"), base)?;
+        }
+        if let Some(rarity) = &self.rarity {
+            DataRef::<Rarity>::by_id(rarity.as_str()).check(world, &format!("{at}.rarity"))?;
+        }
+        Ok(())
+    }
+
+    /// The roll it asks of `subject`, found by `finder`: its level, else
+    /// the subject's, else 1.
+    fn roll(&self, world: &World, subject: Entity, finder: Option<Entity>) -> ItemRoll {
+        let level = self
+            .level
+            .unwrap_or_else(|| world.get::<Level>(subject).map_or(1, Level::level));
+        let mut roll = ItemRoll::new(level).with_tags(self.tags.clone());
+        if let Some(base) = &self.base {
+            roll = roll.with_base(base.as_str());
+        }
+        if let Some(rarity) = &self.rarity {
+            roll = roll.with_rarity(rarity.as_str());
+        }
+        match finder {
+            Some(finder) => roll.with_finder(finder),
+            None => roll,
+        }
+    }
+}
+
 /// A `burst` action as data writes it: the particle config's ID alone, or
 /// an object of `particles`, `key`, `at` and `offset`; written back as the
 /// ID unless a key burst or placed.
@@ -2249,6 +2928,7 @@ impl TryFrom<CueActionDef> for CueAction {
                 centred: def.centred,
                 place: def.place,
             },
+            CueActionDef::RollItem(def) => ActionKind::RollItem(Box::new(def)),
             CueActionDef::Burst(def) => ActionKind::Burst {
                 particles: def.particles,
                 key: def.key,
@@ -2261,7 +2941,7 @@ impl TryFrom<CueActionDef> for CueAction {
             },
             CueActionDef::Ability(def) => ActionKind::Ability {
                 name: def.name,
-                refill: def.op == AbilityOp::Refill,
+                op: def.op,
                 target: def.target.into(),
             },
             CueActionDef::Loop(def) => ActionKind::Loop {
@@ -2294,6 +2974,37 @@ impl TryFrom<CueActionDef> for CueAction {
                 }
                 ActionKind::Cutscene(id)
             }
+            CueActionDef::Climb(place) => {
+                if destination(&place).is_none() {
+                    return Err(format!(
+                        "climb: `{place}` is not `<room>.<place>`, each `[a-z][a-z0-9_]*`"
+                    ));
+                }
+                ActionKind::Climb(place)
+            }
+            CueActionDef::Noise(def) => ActionKind::Noise { radius: def.radius },
+            CueActionDef::HitStop(HitStopDef::Seconds(seconds)) => ActionKind::HitStop {
+                seconds,
+                target: Target::Subject,
+            },
+            CueActionDef::HitStop(HitStopDef::Object(stop)) => ActionKind::HitStop {
+                seconds: stop.seconds,
+                target: stop.target.into(),
+            },
+            CueActionDef::Waves(WavesActionDef::Start) => ActionKind::Waves,
+            CueActionDef::Opinion(def) => ActionKind::Opinion {
+                op: match (def.add, def.set) {
+                    (Some(by), _) => CounterOp::Add(by),
+                    (None, value) => CounterOp::Set(value.unwrap_or_default()),
+                },
+                holder: def.holder.into(),
+            },
+            CueActionDef::Taunt(def) => ActionKind::Taunt { radius: def.radius },
+            CueActionDef::Act(def) => ActionKind::Act {
+                name: def.name,
+                actor: def.actor.into(),
+                victim: def.victim.is_some(),
+            },
         };
         Ok(Self { kind })
     }
@@ -2363,6 +3074,7 @@ impl From<CueAction> for CueActionDef {
                 centred,
                 place,
             }),
+            ActionKind::RollItem(roll) => CueActionDef::RollItem(*roll),
             ActionKind::Burst {
                 particles,
                 key,
@@ -2381,17 +3093,9 @@ impl From<CueAction> for CueActionDef {
                 target: target.into(),
                 amount,
             }),
-            ActionKind::Ability {
+            ActionKind::Ability { name, op, target } => CueActionDef::Ability(AbilityActionDef {
                 name,
-                refill,
-                target,
-            } => CueActionDef::Ability(AbilityActionDef {
-                name,
-                op: if refill {
-                    AbilityOp::Refill
-                } else {
-                    AbilityOp::Use
-                },
+                op,
                 target: target.into(),
             }),
             ActionKind::Loop { id, volume, fade } => {
@@ -2411,6 +3115,44 @@ impl From<CueAction> for CueActionDef {
             ActionKind::Shop(id) => CueActionDef::Shop(id),
             ActionKind::Travel(travel) => CueActionDef::Travel(*travel),
             ActionKind::Cutscene(id) => CueActionDef::Cutscene(id),
+            ActionKind::Climb(place) => CueActionDef::Climb(place),
+            ActionKind::Noise { radius } => CueActionDef::Noise(NoiseDef { radius }),
+            ActionKind::HitStop {
+                seconds,
+                target: Target::Subject,
+            } => CueActionDef::HitStop(HitStopDef::Seconds(seconds)),
+            ActionKind::HitStop { seconds, target } => {
+                CueActionDef::HitStop(HitStopDef::Object(HitStopObject {
+                    seconds,
+                    target: target.into(),
+                }))
+            }
+            ActionKind::Waves => CueActionDef::Waves(WavesActionDef::Start),
+            ActionKind::Opinion { op, holder } => CueActionDef::Opinion(OpinionActionDef {
+                add: match op {
+                    CounterOp::Add(by) => Some(by),
+                    CounterOp::Set(_) => None,
+                },
+                set: match op {
+                    CounterOp::Set(value) => Some(value),
+                    CounterOp::Add(_) => None,
+                },
+                holder: holder.into(),
+            }),
+            ActionKind::Taunt { radius } => CueActionDef::Taunt(TauntDef { radius }),
+            ActionKind::Act {
+                name,
+                actor,
+                victim,
+            } => CueActionDef::Act(ActActionDef {
+                name,
+                actor: actor.into(),
+                victim: victim.then_some(if actor == Target::Other {
+                    DespawnTarget::Subject
+                } else {
+                    DespawnTarget::Other
+                }),
+            }),
         }
     }
 }
@@ -2506,7 +3248,8 @@ impl CueEvent {
 /// The game moves it, to its player or its camera, each step before
 /// [`CUES`], or has it [follow](Self::following) an entity, at its point or
 /// at its [body's centre](Self::following_body). With a
-/// [pan width](Self::with_pan), a cue sound plays panned toward its side;
+/// [pan width](Self::with_pan), a cue sound plays panned toward its side,
+/// the side it draws on under the isometric view ([`pan_in`](Self::pan_in));
 /// a `loop` plays by it, and a `shake` with a falloff falls off from it.
 ///
 /// ```
@@ -2627,6 +3370,27 @@ impl CueListener {
             return 0.0;
         };
         let pan = (at.x - self.position.x) / width;
+        if pan.is_finite() {
+            pan.clamp(-1.0, 1.0)
+        } else {
+            0.0
+        }
+    }
+
+    /// [`pan`](Self::pan) as drawn in `orientation`'s view: under the
+    /// isometric view (redo 8.12) `dx` is the screen's, the view x of
+    /// `to_view(at − position)`, so a sound pans toward the side it draws
+    /// on; the gain stays a ground distance. The cue and sound systems pass
+    /// the World's [`Orientation`].
+    #[must_use]
+    pub fn pan_in(&self, at: Vec2, orientation: Orientation) -> f32 {
+        if !orientation.is_isometric() {
+            return self.pan(at);
+        }
+        let Some(width) = self.pan else {
+            return 0.0;
+        };
+        let pan = orientation.to_view(at - self.position).x / width;
         if pan.is_finite() {
             pan.clamp(-1.0, 1.0)
         } else {
@@ -2833,6 +3597,12 @@ impl Default for CueEventNames {
                 (ARRIVED, false, false, false),
                 (DEPARTED, false, false, false),
                 (INTERACTED, false, true, false),
+                (SPOTTED, false, true, false),
+                (HEARD, false, true, false),
+                (WITNESSED, false, true, false),
+                (WAVE_STARTED, true, false, false),
+                (WAVE_CLEARED, true, false, false),
+                (WAVES_CLEARED, false, false, false),
             ]
             .into_iter()
             .map(|(name, amount, other, kinds)| EventInfo {
@@ -2852,8 +3622,9 @@ impl CueEventNames {
     }
 }
 
-/// One of a platformer controller's cue events, as its system pushes it:
-/// the event, the controller's entity, its feet and the amount.
+/// One of a platformer controller's cue events, as its system pushes it,
+/// or one of a schedule of waves': the event, the entity, its feet or its
+/// point and the amount.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct ControllerCue {
     pub(crate) event: &'static str,
@@ -2862,9 +3633,10 @@ pub(crate) struct ControllerCue {
     pub(crate) amount: Option<f32>,
 }
 
-/// The step's controller cue events, a World resource [`CuesPlugin`]
-/// inserts with its capacity reserved, which the cue system drains each
-/// step: no event queue, so a controller's jumps send no event.
+/// The step's controller and waves cue events, a World resource
+/// [`CuesPlugin`] inserts with its capacity reserved, which the cue system
+/// drains each step: no event queue, so a controller's jumps and the
+/// waves' starts and clears send no event.
 #[derive(Debug)]
 pub(crate) struct ControllerCues(pub(crate) Vec<ControllerCue>);
 
@@ -2907,6 +3679,30 @@ pub(crate) struct KitCues(pub(crate) Vec<KitCue>);
 
 /// The ability and cap cue events a step holds before the list grows.
 const KIT_CUES: usize = 32;
+
+/// One of the step's perception cue events: its name, its subject (the
+/// perceiver), its other (what it sensed) and where.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct SensedCue {
+    pub(crate) event: &'static str,
+    pub(crate) subject: Entity,
+    pub(crate) other: Option<Entity>,
+    pub(crate) at: Vec2,
+}
+
+/// The step's perception cue events, a World resource [`CuesPlugin`]
+/// inserts, which the cue system drains after the kit cues, each with its
+/// other entity; no event queue. Its pushers ask [`cue_named`] first.
+#[derive(Debug, Default)]
+pub(crate) struct SensedCues(pub(crate) Vec<SensedCue>);
+
+/// Pushes `cue` for the cue system's next read, when the World has the
+/// list; its caller asked [`cue_named`] first.
+pub(crate) fn push_sensed_cue(world: &mut World, cue: SensedCue) {
+    if let Some(cues) = world.get_resource_mut::<SensedCues>() {
+        cues.0.push(cue);
+    }
+}
 
 /// Pushes `cue` for the cue system's next read, when the World has the
 /// list; its caller asked [`cue_named`] first.
@@ -3637,8 +4433,9 @@ fn check_rule_list(rules: &CueRules, world: &World) -> Result<(), MissingAsset> 
 }
 
 /// The `world_cues` kind's check: each action one a cue with no subject
-/// runs, `prefab`, `roll`, `sound`, `shake`, a `label` with a font, a
-/// `counter` or `flag` with `target: game` and a `cutscene`, and its IDs.
+/// runs, `prefab`, `roll`, `sound`, `shake`, `noise`, a `label` with a
+/// font, a `counter` or `flag` with `target: game` and a `cutscene`, and
+/// its IDs.
 pub(crate) fn check_world_cue(cue: &WorldCueActions, world: &World) -> Result<(), MissingAsset> {
     for (i, action) in cue.0.iter().enumerate() {
         let at = format!("{i}.{}", action.name());
@@ -3648,6 +4445,7 @@ pub(crate) fn check_world_cue(cue: &WorldCueActions, world: &World) -> Result<()
             | ActionKind::Burst { .. }
             | ActionKind::Sound { .. }
             | ActionKind::Shake { .. }
+            | ActionKind::Noise { .. }
             | ActionKind::Label(Some(_))
             | ActionKind::Cutscene(_)
             | ActionKind::Counter {
@@ -3664,7 +4462,7 @@ pub(crate) fn check_world_cue(cue: &WorldCueActions, world: &World) -> Result<()
         if let Some(field) = refused {
             return Err(MissingAsset::new(
                 field,
-                "world cue action (prefab, roll, burst, sound, shake, a styled label, a game counter or flag, a cutscene)",
+                "world cue action (prefab, roll, burst, sound, shake, noise, a styled label, a game counter or flag, a cutscene)",
                 action.name(),
             ));
         }
@@ -3697,6 +4495,7 @@ fn check_actions(
         match &action.kind {
             ActionKind::Prefab { id, .. } => world.check_prefab_id(&at, id)?,
             ActionKind::Roll { table, .. } => table.check(world, &at)?,
+            ActionKind::RollItem(roll) => roll.check(world, &at)?,
             ActionKind::Burst { particles, .. } => {
                 if let Some(configs) = world.get_resource::<ParticleConfigRegistry>()
                     && configs.id_for_name(particles).is_none()
@@ -3745,6 +4544,20 @@ fn check_actions(
             }
             ActionKind::Clip(clips) => check_clips(world, &at, clips)?,
             ActionKind::Dialogue(conversation) => conversation.check(world, &at)?,
+            ActionKind::Act {
+                name,
+                actor,
+                victim,
+            } => {
+                check_act_ref(world, &format!("{at}.name"), name)?;
+                if (*actor == Target::Other || *victim) && !event.other {
+                    return Err(MissingAsset::new(
+                        at,
+                        "cue event with an other entity",
+                        event.name,
+                    ));
+                }
+            }
             ActionKind::Shop(id) => {
                 check_shop_ref(world, &at, id)?;
                 if !event.other {
@@ -3779,6 +4592,13 @@ fn check_actions(
                     ));
                 }
             }
+            ActionKind::Opinion { .. } if !event.other => {
+                return Err(MissingAsset::new(
+                    at,
+                    "cue event with an other entity",
+                    event.name,
+                ));
+            }
             ActionKind::Say(say) if say.other && !event.other => {
                 return Err(MissingAsset::new(
                     format!("{at}.target"),
@@ -3794,6 +4614,7 @@ fn check_actions(
                 ));
             }
             ActionKind::Cutscene(id) => check_cutscene_ref(world, &at, id)?,
+            ActionKind::Climb(place) => check_climb(world, &at, place)?,
             ActionKind::PartLabel(part) => {
                 if let Some(ticks) = &part.ticks {
                     for (field, name) in ticks.kind.names() {
@@ -3811,6 +4632,10 @@ fn check_actions(
             }
             | ActionKind::Despawn(Target::Other)
             | ActionKind::Ability {
+                target: Target::Other,
+                ..
+            }
+            | ActionKind::HitStop {
                 target: Target::Other,
                 ..
             } if !event.other => {
@@ -3991,6 +4816,19 @@ fn needs_subject(action: &CueAction) -> bool {
             target: Target::Subject,
             ..
         } | ActionKind::Despawn(Target::Subject)
+            | ActionKind::HitStop {
+                target: Target::Subject,
+                ..
+            }
+            | ActionKind::Waves
+            | ActionKind::Opinion { .. }
+            | ActionKind::Taunt { .. }
+            | ActionKind::Act {
+                actor: Target::Subject,
+                ..
+            }
+            | ActionKind::Act { victim: true, .. }
+            | ActionKind::Climb(_)
             | ActionKind::Squash(_)
             | ActionKind::Flash
             | ActionKind::Clip(_)
@@ -4000,6 +4838,7 @@ fn needs_subject(action: &CueAction) -> bool {
             | ActionKind::Stop { .. }
             | ActionKind::Dialogue(_)
             | ActionKind::Shop(_)
+            | ActionKind::RollItem(_)
     ) || matches!(&action.kind, ActionKind::Say(say) if !say.other)
         || matches!(&action.kind, ActionKind::Travel(travel) if !travel.other)
         || matches!(&action.kind, ActionKind::Quest(quest) if quest.target == Target::Subject)
@@ -4008,8 +4847,8 @@ fn needs_subject(action: &CueAction) -> bool {
 
 /// Whether a cutscene's skip runs `action` (8.1's third plan): a state
 /// action, `flag`, `counter`, `quest`, `give`, `take`, `effect`, `prefab`,
-/// `roll` or `despawn`; the presentation (`sound`, `say`, `shake`,
-/// `burst`, `flash`, `squash`, `clip`, `camera`) and the rest it drops.
+/// `roll`, `roll_item`, `despawn`, `waves`, `opinion`, `taunt`, `act` or `climb`; the presentation (`sound`,
+/// `say`, `shake`, `burst`, `flash`, `squash`, `clip`, `camera`) and the rest it drops.
 pub(crate) fn changes_state(action: &CueAction) -> bool {
     matches!(
         action.kind,
@@ -4021,8 +4860,30 @@ pub(crate) fn changes_state(action: &CueAction) -> bool {
             | ActionKind::Effect { .. }
             | ActionKind::Prefab { .. }
             | ActionKind::Roll { .. }
+            | ActionKind::RollItem(_)
             | ActionKind::Despawn(_)
+            | ActionKind::Waves
+            | ActionKind::Opinion { .. }
+            | ActionKind::Taunt { .. }
+            | ActionKind::Act { .. }
+            | ActionKind::Climb(_)
     )
+}
+
+/// Checks a `climb`'s place (redo 8.13): a `<room>.<place>`, and a place
+/// of its room while the World holds rooms.
+fn check_climb(world: &World, at: &str, place: &str) -> Result<(), MissingAsset> {
+    let Some((room, id)) = destination(place) else {
+        return Err(MissingAsset::new(at, "`<room>.<place>`", place));
+    };
+    if let Some(rooms) = world
+        .get_resource::<RoomRegistry>()
+        .filter(|rooms| rooms.ids().next().is_some())
+        && rooms.place(room, id).is_none()
+    {
+        return Err(MissingAsset::new(at, "room's place", place));
+    }
+    Ok(())
 }
 
 /// Checks a cutscene's `cue` list (8.1's third plan): no `travel`, then as
@@ -4108,10 +4969,14 @@ fn event_info(world: &World, field: &str, name: &str) -> Result<EventInfo, Missi
 /// [`AbilityUsed`](crate::AbilityUsed) (`ability_used`),
 /// [`LevelUp`](crate::LevelUp) (`level_up`), then the
 /// [`PlatformerController`](crate::PlatformerController)s' `jumped`,
-/// `air_jumped`, `jump_refused` and `landed` from a list the controller's
-/// system fills, no event queue, then the abilities' `ability_refused`,
+/// `air_jumped`, `jump_refused` and `landed` and the waves' `wave_started`,
+/// `wave_cleared` and `waves_cleared` from a list the controllers' and the
+/// waves' systems fill, no event queue, then the abilities' `ability_refused`,
 /// `ability_ready`, `ability_held` and `ability_released`, the caps'
-/// `culled` and the paths' `arrived` and `departed` from a list they fill,
+/// `culled`, the paths' `arrived` and `departed` and the navigators'
+/// `arrived` from a list they fill, then the perceivers' `spotted` (the
+/// target the other) and `heard` (the noise's source the other) from
+/// theirs,
 /// each pushed only when named, then [`Interacted`]
 /// (`interacted`), then each [`CuesOnEvent`] in build order,
 /// each queue in send order, and last the step's [`WorldCue`]s. It runs
@@ -4124,7 +4989,8 @@ fn event_info(world: &World, field: &str, name: &str) -> Result<EventInfo, Missi
 /// [`DamageKinds`](crate::DamageKinds). `counter` and `flag` apply at once, `prefab` and
 /// `roll` spawns queue as they are met, a `roll` drawing from the
 /// [`KitRng`](crate::KitRng) in this order, an `effect` queues for the
-/// next step's effect resolve, an `ability` uses or refills at once, and
+/// next step's effect resolve, an `ability` uses or refills at once or
+/// asks for a reload, and
 /// the step's despawns queue after its spawns, each target marked with its descendants so a frame's
 /// second step reacts to them no more; an occurrence whose subject is dead
 /// or so marked is skipped.
@@ -4209,6 +5075,9 @@ impl Plugin for CuesPlugin {
         }
         if !world.has_resource::<KitCues>() {
             world.insert_resource(KitCues(Vec::with_capacity(KIT_CUES)));
+        }
+        if !world.has_resource::<SensedCues>() {
+            world.insert_resource(SensedCues::default());
         }
         if !world.has_resource::<KitRng>() {
             world.insert_resource(KitRng::default());
@@ -4365,14 +5234,27 @@ const NO_TRAVEL: &str =
 /// Why a `cutscene` started nothing (8.1's third plan).
 const NO_CUTSCENE: &str =
     "a cutscene runs, a travel waits, a room change loads, or no `cutscenes` entry holds the ID";
+/// Why a `climb` crossed nothing (redo 8.13).
+const NO_LINK: &str = "the subject climbs already or is gone, or the place is a door, in a room not loaded, or no stair or ladder";
 const NO_AMOUNT: &str = "the event has no amount";
 const NO_COMMANDS: &str = "the World has no CommandBuffer";
 const NO_QUEUE: &str = "the World has no queue for it";
+const NO_HIT_STOPS: &str = "the World has no HitStops";
+/// Why an `opinion` action wrote nothing (8.14's second plan).
+const NO_OPINION: &str =
+    "the holder has no relations or is the other entity, or its opinions are full of stronger ones";
+/// Why a `waves` action started nothing (8.2's third plan).
+const NO_WAVES: &str = "the subject has no waves, or they started or finished";
+const NO_ACT: &str = "no acts queue, no `acts` entry of its name, or 256 acts waiting";
+const NO_THREAT: &str =
+    "no threat table within its radius whose `with` it passes, or the subject has no centre";
 const NO_SOUND: &str = "the World has no sound or audio for it";
 const TOO_SOON: &str = "the sound played within its min_interval";
 const UNHEARD: &str = "the cue's position is past the listener's hearing";
 const FAR: &str = "the cue's position is past the shake's far";
 const NO_TABLE: &str = "the World has no such loot table";
+const NO_ITEM: &str = "no base or rarity could be rolled";
+const NO_GROUND: &str = "the rolled item's base has no `ground` prefab, or it did not spawn";
 const NO_BURST: &str = "the burst budget is full or the particle config unknown";
 const NO_WORLD_CUE: &str = "the World has no such world cue";
 const NO_STYLE: &str = "the part's types set no label style";
@@ -4481,11 +5363,31 @@ struct OpenSum {
     sum: f32,
     parts: u32,
     position: Vec2,
+    /// The floor it floats on: its target's when its point was last taken
+    /// (redo 8.13).
+    floor: i8,
     left: f32,
     style: LabelStyle,
     order: u64,
     /// UI units off its point it floats from: its label's `offset`.
     offset: Vec2,
+}
+
+/// The floor of each of the reactor's fresh parts this step, in step with
+/// them (redo 8.13): a World resource the first part kept under a `Floors`
+/// table inserts, so without floors the reactor keeps its size and the
+/// parts their list.
+#[derive(Default)]
+struct FreshFloors(Vec<i8>);
+
+/// The floor a label about `subject` floats on (redo 8.13): its floor
+/// under a `Floors` table, else 0.
+fn label_floor(world: &World, subject: Entity) -> i8 {
+    if world.has_resource::<Floors>() {
+        floor_of(world, subject)
+    } else {
+        0
+    }
 }
 
 /// Seconds a part label's window may end early by and still close, against
@@ -4632,15 +5534,27 @@ impl Reactor {
         // window closed.
         for open in self.crits.drain(..) {
             let words = Words::Amount(open.sum);
-            float_words(world, open.style, open.position, open.offset, words);
+            let (at, floor) = (open.position, open.floor);
+            float_words(world, open.style, at, floor, open.offset, words);
         }
-        for (style, at, offset, words) in self.fresh.drain(..) {
-            float_words(world, style, at, offset, words);
+        let floors = world
+            .get_resource_mut::<FreshFloors>()
+            .map(|kept| std::mem::take(&mut kept.0));
+        for (i, (style, at, offset, words)) in self.fresh.drain(..).enumerate() {
+            let floor = floors.as_ref().and_then(|floors| floors.get(i).copied());
+            float_words(world, style, at, floor.unwrap_or(0), offset, words);
+        }
+        if let Some(mut floors) = floors
+            && let Some(kept) = world.get_resource_mut::<FreshFloors>()
+        {
+            floors.clear();
+            kept.0 = floors;
         }
         for open in self.closing.drain(..) {
             if open.parts > 0 {
                 let words = Words::Amount(open.sum);
-                float_words(world, open.style, open.position, open.offset, words);
+                let (at, floor) = (open.position, open.floor);
+                float_words(world, open.style, at, floor, open.offset, words);
             }
         }
         for entity in self.despawns.drain(..) {
@@ -4917,6 +5831,20 @@ impl Reactor {
                 }
                 self.drawn = drawn;
             }
+            ActionKind::RollItem(roll) => {
+                let finder = target(Target::Other, world);
+                let item_roll = roll.roll(world, subject, finder);
+                let at = roll.place.of(world, occurrence);
+                for _ in 0..roll.rolls {
+                    let Some(item) = roll_item(world, &item_roll) else {
+                        skip(world, NO_ITEM);
+                        continue;
+                    };
+                    if lay(world, &item, at, subject).is_none() {
+                        skip(world, NO_GROUND);
+                    }
+                }
+            }
             ActionKind::Burst {
                 particles,
                 key,
@@ -5009,7 +5937,7 @@ impl Reactor {
                 let gain = listener.map_or(1.0, |listener| listener.gain(at));
                 let pan = listener
                     .filter(|listener| listener.pan.is_some())
-                    .map(|listener| listener.pan(at));
+                    .map(|listener| listener.pan_in(at, Orientation::of(world)));
                 if gain <= 0.0 {
                     return skip(world, UNHEARD);
                 }
@@ -5066,6 +5994,66 @@ impl Reactor {
                 });
             }
             ActionKind::Flash => start_flash(world, subject),
+            ActionKind::HitStop {
+                seconds,
+                target: to,
+            } => {
+                let Some(entity) = target(*to, world) else {
+                    return skip(world, NO_OTHER);
+                };
+                if !world.has_resource::<HitStops>() {
+                    return skip(world, NO_HIT_STOPS);
+                }
+                hit_stop(world, entity, *seconds);
+            }
+            ActionKind::Waves => {
+                if !start_waves(world, subject) {
+                    return skip(world, NO_WAVES);
+                }
+            }
+            ActionKind::Opinion { op, holder } => {
+                let Some(other) = target(Target::Other, world) else {
+                    return skip(world, NO_OTHER);
+                };
+                let (holder, of) = if *holder == Target::Other {
+                    (other, subject)
+                } else {
+                    (subject, other)
+                };
+                let written = match *op {
+                    CounterOp::Add(by) => add_opinion(world, holder, of, by),
+                    CounterOp::Set(value) => set_opinion(world, holder, of, value),
+                };
+                if !written {
+                    return skip(world, NO_OPINION);
+                }
+            }
+            ActionKind::Taunt { radius } => {
+                if taunt(world, subject, *radius) == 0 {
+                    return skip(world, NO_THREAT);
+                }
+            }
+            ActionKind::Act {
+                name,
+                actor,
+                victim,
+            } => {
+                let (doer, against) = if *actor == Target::Other || *victim {
+                    let Some(other) = target(Target::Other, world) else {
+                        return skip(world, NO_OTHER);
+                    };
+                    if *actor == Target::Other {
+                        (other, victim.then_some(subject))
+                    } else {
+                        (subject, Some(other))
+                    }
+                } else {
+                    (subject, None)
+                };
+                if !make_act(world, name, doer, against) {
+                    return skip(world, NO_ACT);
+                }
+            }
             ActionKind::Camera { id, raise } => {
                 let rigs: Vec<Entity> = if world.has_any::<CameraRigId>() {
                     world
@@ -5166,6 +6154,19 @@ impl Reactor {
                     return skip(world, NO_CUTSCENE);
                 }
             }
+            ActionKind::Climb(place) => {
+                if take_link(world, subject, place).is_err() {
+                    return skip(world, NO_LINK);
+                }
+            }
+            ActionKind::Noise { radius } => {
+                let source =
+                    (subject != Entity::PLACEHOLDER && world.is_alive(subject)).then_some(subject);
+                let at = source
+                    .and_then(|source| centre_of(world, source))
+                    .unwrap_or(occurrence.position);
+                make_noise(world, at, *radius, source);
+            }
             ActionKind::Give(item) => {
                 let Some(holder) = target(item.target, world) else {
                     return skip(world, NO_OTHER);
@@ -5186,7 +6187,8 @@ impl Reactor {
                 let Some(amount) = occurrence.amount else {
                     return skip(world, NO_AMOUNT);
                 };
-                float_label(world, style, occurrence.position, amount);
+                let floor = label_floor(world, occurrence.subject);
+                float_label_on(world, style, occurrence.position, amount, floor);
             }
             ActionKind::Label(None) => {
                 let Some(amount) = occurrence.amount else {
@@ -5195,7 +6197,8 @@ impl Reactor {
                 let Some(style) = label_style(world, occurrence.kinds) else {
                     return skip(world, NO_STYLE);
                 };
-                float_label(world, &style, occurrence.position, amount);
+                let floor = label_floor(world, occurrence.subject);
+                float_label_on(world, &style, occurrence.position, amount, floor);
             }
             ActionKind::PartLabel(label) => {
                 let Some(amount) = occurrence.amount else {
@@ -5241,24 +6244,29 @@ impl Reactor {
             }
             ActionKind::Ability {
                 name,
-                refill,
+                op,
                 target: to,
             } => {
                 let Some(entity) = target(*to, world) else {
                     return skip(world, NO_OTHER);
                 };
-                if *refill {
-                    let refilled = world
-                        .get_mut::<Abilities>(entity)
-                        .is_some_and(|abilities| abilities.refill(name));
-                    if !refilled {
-                        return skip(world, NO_ABILITY);
-                    }
-                } else {
-                    match use_ability(world, entity, name) {
+                match op {
+                    AbilityOp::Use => match use_ability(world, entity, name) {
                         Used::Used => {}
                         Used::NoAbility => return skip(world, NO_ABILITY),
                         _ => return skip(world, NOT_USED),
+                    },
+                    AbilityOp::Refill | AbilityOp::Reload => {
+                        let done = world.get_mut::<Abilities>(entity).is_some_and(|abilities| {
+                            if *op == AbilityOp::Refill {
+                                abilities.refill(name)
+                            } else {
+                                abilities.reload(name)
+                            }
+                        });
+                        if !done {
+                            return skip(world, NO_ABILITY);
+                        }
                     }
                 }
             }
@@ -5309,6 +6317,10 @@ impl Reactor {
                 });
                 return false;
             }
+        };
+        let prepared = match source {
+            Some(source) => on_floor_of(world, source, prepared),
+            None => prepared,
         };
         let commands = world.resource_mut::<CommandBuffer>();
         match source {
@@ -5371,6 +6383,7 @@ impl Reactor {
         }
         let listener = world.get_resource::<CueListener>();
         let sounds = world.get_resource::<SoundRegistry>();
+        let orientation = Orientation::of(world);
         self.plans.clear();
         for sound in &loops.sounds {
             let handle = sounds.and_then(|sounds| sounds.get_by_id(&sound.id));
@@ -5383,7 +6396,10 @@ impl Reactor {
                 let at = point_of(world, want.place);
                 let level = want.volume * listener.map_or(1.0, |listener| listener.gain(at));
                 if level > loudest.0 || loudest == (0.0, 0.0) {
-                    loudest = (level, listener.map_or(0.0, |listener| listener.pan(at)));
+                    loudest = (
+                        level,
+                        listener.map_or(0.0, |listener| listener.pan_in(at, orientation)),
+                    );
                 }
             }
             self.plans.push(LoopPlan {
@@ -5483,20 +6499,22 @@ impl Reactor {
         let id = std::ptr::from_ref(label) as usize;
         let subject = occurrence.subject;
         let offset = label.offset.map_or(Vec2::ZERO, Vec2::from);
+        let floor = label_floor(world, subject);
+        let at = occurrence.position;
         if let Some(text) = &label.text {
             let key = (id, subject, occurrence.kinds, false);
             if let (Some(open), Some(window)) = (self.sums.get_mut(&key), label.merge) {
                 open.left = window;
-                open.position = occurrence.position;
+                open.position = at;
+                open.floor = floor;
                 return;
             }
             let words = Words::Text(text.clone());
             let Some(window) = label.merge else {
-                self.fresh.push((style, occurrence.position, offset, words));
+                self.keep_fresh(world, (style, at, offset, words), floor);
                 return;
             };
-            self.fresh
-                .push((style.clone(), occurrence.position, offset, words));
+            self.keep_fresh(world, (style.clone(), at, offset, words), floor);
             self.opened += 1;
             self.sums.insert(
                 key,
@@ -5505,7 +6523,8 @@ impl Reactor {
                     subject,
                     sum: 0.0,
                     parts: 0,
-                    position: occurrence.position,
+                    position: at,
+                    floor,
                     left: window,
                     style,
                     order: self.opened,
@@ -5531,7 +6550,8 @@ impl Reactor {
                     subject,
                     sum: amount,
                     parts: 1,
-                    position: occurrence.position,
+                    position: at,
+                    floor,
                     left: 0.0,
                     style: style.with_size(crit.size).with_color(crit.color),
                     order: 0,
@@ -5549,15 +6569,16 @@ impl Reactor {
             _ => style,
         };
         let Some(window) = label.merge else {
-            self.fresh
-                .push((style, occurrence.position, offset, Words::Amount(amount)));
+            let words = Words::Amount(amount);
+            self.keep_fresh(world, (style, at, offset, words), floor);
             return;
         };
         let key = (id, subject, occurrence.kinds, tick);
         if let Some(open) = self.sums.get_mut(&key) {
             open.sum += amount;
             open.parts += 1;
-            open.position = occurrence.position;
+            open.position = at;
+            open.floor = floor;
             return;
         }
         // A window opens: a plain part floats at once, and a tick with
@@ -5567,8 +6588,7 @@ impl Reactor {
             (amount, 1)
         } else {
             let words = Words::Amount(amount);
-            self.fresh
-                .push((style.clone(), occurrence.position, offset, words));
+            self.keep_fresh(world, (style.clone(), at, offset, words), floor);
             (0.0, 0)
         };
         self.opened += 1;
@@ -5579,13 +6599,29 @@ impl Reactor {
                 subject,
                 sum,
                 parts,
-                position: occurrence.position,
+                position: at,
+                floor,
                 left: window,
                 style,
                 order: self.opened,
                 offset,
             },
         );
+    }
+
+    /// Keeps `part`, one that floats on its own this step, and under a
+    /// `Floors` table its `floor` in [`FreshFloors`] (redo 8.13).
+    fn keep_fresh(&mut self, world: &mut World, part: (LabelStyle, Vec2, Vec2, Words), floor: i8) {
+        if world.has_resource::<Floors>() {
+            if !world.has_resource::<FreshFloors>() {
+                world.insert_resource(FreshFloors::default());
+            }
+            let floors = &mut world.resource_mut::<FreshFloors>().0;
+            // A part kept before the table came is on floor 0.
+            floors.resize(self.fresh.len(), 0);
+            floors.push(floor);
+        }
+        self.fresh.push(part);
     }
 
     /// Whether `kinds` pass `filter`, each name's kinds from the type table
@@ -5775,6 +6811,14 @@ impl Reactor {
             }));
         }
         read_kit_cues(world, effect_ids, effect_count, occurrences);
+        if let Some(sensed) = world.get_resource_mut::<SensedCues>()
+            && !sensed.0.is_empty()
+        {
+            occurrences.extend(sensed.0.drain(..).map(|cue| Occurrence {
+                other: cue.other,
+                ..Occurrence::new(cue.event, cue.subject, cue.at)
+            }));
+        }
         if let Some(queue) = world.get_resource::<EventQueue<Interacted>>() {
             occurrences.extend(interacted.read(queue).map(|event| Occurrence {
                 other: Some(event.interactor),
@@ -5935,6 +6979,7 @@ fn describe_cues(world: &mut World) {
             .genre(TOP_DOWN)
             .genre(RPG)
             .genre(SHOOTER)
+            .genre(ARPG)
             .sample("{}")
             .roundtrip(cues_round_trip),
     );
@@ -5990,6 +7035,11 @@ fn describe_cues(world: &mut World) {
                 "roll",
                 FieldType::Shape("roll_action"),
                 "a weighted table drawn from the kit's random stream, each prefab drawn spawned at the event's position from the subject, or its centre there; a table alone reads as `{ \"table\": .. }`",
+            ))
+            .field(FieldDescription::new(
+                "roll_item",
+                FieldType::Shape("roll_item_action"),
+                "items rolled from the data by the build's item roll, each laid on its base's `ground` prefab at the event's position, the subject its dropper; a base with no `ground`, a traced skip; never in a world cue; a World without ItemGenPlugin refuses it",
             ))
             .field(FieldDescription::new(
                 "burst",
@@ -6066,8 +7116,145 @@ fn describe_cues(world: &mut World) {
                 FieldType::Text,
                 "a `cutscenes` ID started with the subject and the other; while one runs, a travel waits or a room change loads, a traced skip",
             ))
+            .field(FieldDescription::new(
+                "climb",
+                FieldType::Text,
+                "the subject takes the stair or ladder at `<room>.<place>`, a place whose `to` names another of its room's on another floor: there at once, or held still for the place's `climb` seconds; one climbing, a door, a room not loaded or no such link, a traced skip; never in a world cue",
+            ))
+            .field(FieldDescription::new(
+                "noise",
+                FieldType::Shape("noise_action"),
+                "a noise at the subject's centre, made by it, heard at the perceivers' next pass; in a world cue at its point, made by none",
+            ))
+            .field(FieldDescription::new(
+                "hit_stop",
+                FieldType::Shape("hit_stop_action"),
+                "the subject's or the other's own time stopped from the next step while the World runs on; a number alone reads as `{ \"seconds\": .. }`",
+            ))
+            .field(FieldDescription::new(
+                "waves",
+                FieldType::Enum(&["start"]),
+                "the subject's `waves` started, its first wave at the waves' next run; one started or finished ignores it, a traced skip; never in a world cue",
+            ))
+            .field(FieldDescription::new(
+                "opinion",
+                FieldType::Shape("opinion_action"),
+                "the subject's opinion of the other entity, or the other's of the subject, added to or set; a holder without relations, a traced skip; never in a world cue",
+            ))
+            .field(FieldDescription::new(
+                "taunt",
+                FieldType::Shape("taunt_action"),
+                "the subject put on top of each threat table within the radius but its own whose `with` it passes, its threat there the other entries' top + 1 or its own when higher; none, a traced skip; never in a world cue",
+            ))
+            .field(FieldDescription::new(
+                "act",
+                FieldType::Shape("act_action"),
+                "an `acts` entry's act made by the subject or the other entity, against the other side when `victim` names it, its witnesses found at the relations' next pass; no queue or 256 waiting, a traced skip; never in a world cue",
+            ))
             .sample(r#"{ "despawn": {} }"#)
             .roundtrip(round_trip::<CueActionDef>),
+        ComponentDescription::new(
+            "noise_action",
+            "A noise: how far it carries; walls are not read.",
+        )
+        .field(FieldDescription::new(
+            "radius",
+            FieldType::F32 {
+                min: Bound::Exclusive(0.0),
+                max: Bound::Open,
+            },
+            "world pixels it carries to",
+        ))
+        .sample(r#"{ "radius": 240 }"#)
+        .roundtrip(round_trip::<NoiseDef>),
+        ComponentDescription::new(
+            "taunt_action",
+            "A taunt: how far it reaches, from the subject's centre to each threat table's holder's.",
+        )
+        .field(FieldDescription::new(
+            "radius",
+            FieldType::F32 {
+                min: Bound::Exclusive(0.0),
+                max: Bound::Open,
+            },
+            "world pixels it reaches",
+        ))
+        .sample(r#"{ "radius": 160 }"#)
+        .roundtrip(round_trip::<TauntDef>),
+        ComponentDescription::new(
+            "act_action",
+            "An act made: its `acts` ID, its actor and, when given, its victim, the side the actor is not; its witnesses are found at the relations' next pass.",
+        )
+        .field(FieldDescription::new("name", FieldType::Text, "an `acts` ID"))
+        .field(
+            FieldDescription::new(
+                "actor",
+                FieldType::Enum(&["self", "other"]),
+                "who does it: the subject or the other entity",
+            )
+            .default("\"self\""),
+        )
+        .field(
+            FieldDescription::new(
+                "victim",
+                FieldType::Enum(&["self", "other"]),
+                "whom it is against, the side the actor is not; none, no victim",
+            )
+            .default("null"),
+        )
+        .sample(r#"{ "name": "theft", "actor": "other", "victim": "self" }"#)
+        .roundtrip(round_trip::<ActActionDef>),
+        ComponentDescription::new(
+            "hit_stop_action",
+            "An entity's own time stopped from the next step for whole fixed steps while the World runs on: its movement, timers, windows and presses wait and its looks hold; a longer stop extends one, a shorter leaves it; unsaved.",
+        )
+        .field(FieldDescription::new(
+            "seconds",
+            FieldType::F32 {
+                min: Bound::Exclusive(0.0),
+                max: Bound::Open,
+            },
+            "game seconds, rounded up to whole fixed steps",
+        ))
+        .field(target(&["self", "other"], "the subject or the other entity"))
+        .sample(r#"{ "seconds": 0.06 }"#)
+        .roundtrip(round_trip::<HitStopObject>),
+        ComponentDescription::new(
+            "opinion_action",
+            "A holder's opinion of the other side added to or set, clamped to -100 to 100: exactly one of `add` and `set`; toward a rated character, the counter the holder's faction links when the holder holds it, else a sparse opinion, at most the holder's `most`.",
+        )
+        .field(
+            FieldDescription::new(
+                "add",
+                FieldType::I64 {
+                    min: Some(-OPINION_ADD_LIMIT),
+                    max: Some(OPINION_ADD_LIMIT),
+                },
+                "added, clamped to -100 to 100",
+            )
+            .default("null"),
+        )
+        .field(
+            FieldDescription::new(
+                "set",
+                FieldType::I64 {
+                    min: Some(-i64::from(OPINION_LIMIT)),
+                    max: Some(i64::from(OPINION_LIMIT)),
+                },
+                "the new opinion; 0 forgets a sparse one",
+            )
+            .default("null"),
+        )
+        .field(
+            FieldDescription::new(
+                "holder",
+                FieldType::Enum(&["self", "other"]),
+                "whose opinion: the subject's of the other entity, or the other's of the subject",
+            )
+            .default("\"self\""),
+        )
+        .sample(r#"{ "add": -30 }"#)
+        .roundtrip(round_trip::<OpinionActionDef>),
         ComponentDescription::new(
             "say_action",
             "A bark: a line over an entity's centre, aged by the game clock.",
@@ -6240,8 +7427,8 @@ fn describe_cues(world: &mut World) {
         .field(
             FieldDescription::new(
                 "op",
-                FieldType::Enum(&["use", "refill"]),
-                "used now, or every charge back and the cooldown cleared",
+                FieldType::Enum(&["use", "refill", "reload"]),
+                "used now, every charge back and the cooldown cleared, or the magazine emptied and its refill started at its next tick, as when its last charge is spent (a full or reloading one ignores it)",
             )
             .default(r#""use""#),
         )
@@ -6612,6 +7799,74 @@ fn describe_cues(world: &mut World) {
         )
         .sample(r#"{ "table": "drops" }"#)
         .roundtrip(round_trip::<RollActionObject>),
+        ComponentDescription::new(
+            "roll_item_action",
+            "Items rolled by the build's item roll (redo 8.7's second plan), each laid where the event was, the subject its dropper, the event's other its finder.",
+        )
+        .field(
+            FieldDescription::new(
+                "base",
+                FieldType::Text,
+                "the `item_bases` entry each item is of, `tags` and its drop level then unread; drawn by weight among the bases the level and `tags` allow when left out; the load checks it",
+            )
+            .default("null"),
+        )
+        .field(
+            FieldDescription::new(
+                "tags",
+                FieldType::Filter,
+                "a filter a drawn base's tags pass; every base when left out",
+            )
+            .default("null"),
+        )
+        .field(
+            FieldDescription::new(
+                "rarity",
+                FieldType::Text,
+                "the `rarities` entry each item is of; drawn by weight, the finder's `rarity` stat scaling all but a plain one, when left out; the load checks it",
+            )
+            .default("null"),
+        )
+        .field(
+            FieldDescription::new(
+                "level",
+                FieldType::U32 {
+                    min: Some(1),
+                    max: Some(MAX_LEVEL),
+                },
+                "the item level; the subject's `level`, else 1, when left out",
+            )
+            .default("null"),
+        )
+        .field(
+            FieldDescription::new(
+                "rolls",
+                FieldType::U32 {
+                    min: Some(1),
+                    max: Some(MAX_ITEM_ROLLS),
+                },
+                "how many items it rolls, each its own roll",
+            )
+            .default("1"),
+        )
+        .field(
+            FieldDescription::new(
+                "at",
+                FieldType::Enum(&["event", "centre", "aim"]),
+                "the event's point, the subject's body centre, its `Position` plus its collider's offset, or the point the subject's `aim` aims at, else the event's; the event's point when left out",
+            )
+            .default("null"),
+        )
+        .field(
+            FieldDescription::new(
+                "offset",
+                FieldType::Vec2,
+                "moved from that point, its x mirrored while the subject faces left; unmoved when left out",
+            )
+            .default("null"),
+        )
+        .sample(r#"{ "tags": { "any": ["item.wand"] }, "rolls": 2 }"#)
+        .roundtrip(round_trip::<RollItemDef>),
         ComponentDescription::new(
             "burst_action",
             "A one-off burst of a manifest particle config, spawned at once and gone with its particles, under the World's burst budget.",

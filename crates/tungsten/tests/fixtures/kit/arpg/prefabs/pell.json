@@ -1,0 +1,19 @@
+{
+  "tag": "pell",
+  "components": {
+    "tags": [
+      "team.enemy"
+    ],
+    "health": {
+      "max": 10
+    },
+    "hurtbox": {
+      "shape": {
+        "aabb": [
+          1,
+          1
+        ]
+      }
+    }
+  }
+}

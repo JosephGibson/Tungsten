@@ -1,0 +1,39 @@
+{
+  "tag": "drover",
+  "components": {
+    "rigid_body": {
+      "kind": "kinematic",
+      "shape": {
+        "kind": "aabb",
+        "half_extents": [
+          6,
+          6
+        ]
+      }
+    },
+    "top_down_mover": {
+      "speed": 120
+    },
+    "tags": [
+      "team.enemy"
+    ],
+    "navigator": {
+      "goals": [
+        {
+          "target": {
+            "nearest": {
+              "any": [
+                "team.player"
+              ],
+              "range": 480
+            }
+          }
+        }
+      ],
+      "arrive": 18
+    },
+    "pattern": {
+      "pattern": "drive"
+    }
+  }
+}

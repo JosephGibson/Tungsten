@@ -1,0 +1,109 @@
+{
+  "version": 1,
+  "cell": [
+    32,
+    32
+  ],
+  "size": [
+    16,
+    10
+  ],
+  "tileset": "sf_plate",
+  "layers": [
+    {
+      "name": "walls",
+      "kind": "collision"
+    }
+  ],
+  "shapes": [
+    {
+      "id": "cover_nw",
+      "rect": [
+        2,
+        2,
+        2,
+        2
+      ],
+      "tile": "deck_plate",
+      "layers": [
+        "walls"
+      ]
+    },
+    {
+      "id": "cover_ne",
+      "rect": [
+        10,
+        2,
+        2,
+        2
+      ],
+      "tile": "deck_plate",
+      "layers": [
+        "walls"
+      ]
+    },
+    {
+      "id": "cover_sw",
+      "rect": [
+        4,
+        6,
+        2,
+        2
+      ],
+      "tile": "deck_plate",
+      "layers": [
+        "walls"
+      ]
+    },
+    {
+      "id": "cover_se",
+      "rect": [
+        10,
+        6,
+        2,
+        2
+      ],
+      "tile": "deck_plate",
+      "layers": [
+        "walls"
+      ]
+    },
+    {
+      "id": "bulkhead_north",
+      "rect": [
+        13,
+        0,
+        1,
+        4
+      ],
+      "tile": "deck_plate",
+      "layers": [
+        "walls"
+      ]
+    },
+    {
+      "id": "bulkhead_south",
+      "rect": [
+        13,
+        6,
+        1,
+        3
+      ],
+      "tile": "deck_plate",
+      "layers": [
+        "walls"
+      ]
+    }
+  ],
+  "objects": [
+    {
+      "id": "blast_door",
+      "prefab": "blast_door",
+      "at": [
+        13,
+        4
+      ]
+    }
+  ],
+  "places": []
+}

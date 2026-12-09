@@ -46,7 +46,8 @@ flamegraph.svg
 /dist/
 
 # LLM tooling local state. Only shared project settings and the project
-# skills under .claude/ are tracked; personal settings, hooks and state stay local.
+# skills under .claude/ are tracked; shared hook scripts live in scripts/claude/,
+# and personal settings, hooks and state stay local.
 .aider*
 .cursor/
 /.claude/*

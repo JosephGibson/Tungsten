@@ -120,6 +120,9 @@
     "night_warden": {
       "path": "prefabs/night_warden.json"
     },
+    "quay_warden": {
+      "path": "prefabs/quay_warden.json"
+    },
     "satchel_warden": {
       "path": "prefabs/satchel_warden.json"
     },
@@ -161,6 +164,99 @@
     },
     "turn_zone": {
       "path": "prefabs/turn_zone.json"
+    },
+    "lamplighter": {
+      "path": "prefabs/lamplighter.json"
+    },
+    "bench": {
+      "path": "prefabs/bench.json"
+    },
+    "villager": {
+      "path": "prefabs/villager.json"
+    },
+    "hearth_seat": {
+      "path": "prefabs/hearth_seat.json"
+    },
+    "follower": {
+      "path": "prefabs/follower.json"
+    },
+    "wanderer": {
+      "path": "prefabs/wanderer.json"
+    },
+    "ambler": {
+      "path": "prefabs/ambler.json"
+    },
+    "meadow_spot": {
+      "path": "prefabs/meadow_spot.json"
+    },
+    "caravan": {
+      "path": "prefabs/caravan.json"
+    },
+    "outrider": {
+      "path": "prefabs/outrider.json"
+    },
+    "queuer": {
+      "path": "prefabs/queuer.json"
+    },
+    "watchman": {
+      "path": "prefabs/watchman.json"
+    },
+    "brigand": {
+      "path": "prefabs/brigand.json"
+    },
+    "townsman": {
+      "path": "prefabs/townsman.json"
+    },
+    "crowd_townsman": {
+      "path": "prefabs/crowd_townsman.json"
+    },
+    "townsman_near": {
+      "path": "prefabs/townsman_near.json"
+    },
+    "ward_gate": {
+      "path": "prefabs/ward_gate.json"
+    },
+    "traveller": {
+      "path": "prefabs/traveller.json"
+    },
+    "trader": {
+      "path": "prefabs/trader.json"
+    },
+    "gossip": {
+      "path": "prefabs/gossip.json"
+    },
+    "pilferer": {
+      "path": "prefabs/pilferer.json"
+    },
+    "stallholder": {
+      "path": "prefabs/stallholder.json"
+    },
+    "onlooker": {
+      "path": "prefabs/onlooker.json"
+    },
+    "constable": {
+      "path": "prefabs/constable.json"
+    },
+    "gourmet": {
+      "path": "prefabs/gourmet.json"
+    },
+    "inn_table": {
+      "path": "prefabs/inn_table.json"
+    },
+    "bread_shelf": {
+      "path": "prefabs/bread_shelf.json"
+    },
+    "retainer": {
+      "path": "prefabs/retainer.json"
+    },
+    "hoarder": {
+      "path": "prefabs/hoarder.json"
+    },
+    "veteran": {
+      "path": "prefabs/veteran.json"
+    },
+    "sellsword": {
+      "path": "prefabs/sellsword.json"
     }
   },
   "data": {
@@ -173,6 +269,12 @@
       },
       "marks": {
         "path": "data/mark_tags.json"
+      },
+      "minds": {
+        "path": "data/mind_tags.json"
+      },
+      "dining": {
+        "path": "data/dining_tags.json"
       }
     },
     "loot_tables": {
@@ -186,6 +288,9 @@
       },
       "rpg_day": {
         "path": "data/curves/rpg_day.json"
+      },
+      "veteran_life": {
+        "path": "data/curves/veteran_life.json"
       }
     },
     "offers": {
@@ -193,12 +298,35 @@
         "path": "data/offers/delver_offers.json"
       }
     },
+    "patterns": {
+      "follow": {
+        "path": "data/patterns/follow.json"
+      },
+      "wander": {
+        "path": "data/patterns/wander.json"
+      },
+      "stroll": {
+        "path": "data/patterns/stroll.json"
+      },
+      "outride": {
+        "path": "data/patterns/outride.json"
+      },
+      "queue_in": {
+        "path": "data/patterns/queue_in.json"
+      }
+    },
     "abilities": {
       "bell": {
         "path": "data/abilities/bell.json"
       },
+      "cleave": {
+        "path": "data/abilities/cleave.json"
+      },
       "flask": {
         "path": "data/abilities/flask.json"
+      },
+      "heave": {
+        "path": "data/abilities/heave.json"
       },
       "run": {
         "path": "data/abilities/run.json"
@@ -211,6 +339,9 @@
       },
       "salt": {
         "path": "data/abilities/salt.json"
+      },
+      "thrust": {
+        "path": "data/abilities/thrust.json"
       }
     },
     "effects": {
@@ -225,6 +356,12 @@
       },
       "in_hall": {
         "path": "data/effects/in_hall.json"
+      },
+      "dining": {
+        "path": "data/effects/dining.json"
+      },
+      "stale_ration": {
+        "path": "data/effects/stale_ration.json"
       }
     },
     "cue_rules": {
@@ -265,11 +402,23 @@
       },
       "linen_wrap": {
         "path": "data/item_bases/linen_wrap.json"
+      },
+      "ration": {
+        "path": "data/item_bases/ration.json"
+      },
+      "briar_blade": {
+        "path": "data/item_bases/briar_blade.json"
       }
     },
     "affixes": {
       "fine": {
         "path": "data/affixes/fine.json"
+      },
+      "sturdy": {
+        "path": "data/affixes/sturdy.json"
+      },
+      "hardy": {
+        "path": "data/affixes/hardy.json"
       }
     },
     "shops": {
@@ -280,6 +429,15 @@
     "stats": {
       "sim": {
         "path": "data/stats/sim.json"
+      },
+      "needs": {
+        "path": "data/stats/needs.json"
+      },
+      "dining": {
+        "path": "data/stats/dining.json"
+      },
+      "primaries": {
+        "path": "data/stats/primaries.json"
       }
     },
     "calendar": {
@@ -315,16 +473,135 @@
     "schedules": {
       "ferryman": {
         "path": "data/schedules/ferryman.json"
+      },
+      "lamplighter": {
+        "path": "data/schedules/lamplighter.json"
+      },
+      "villager": {
+        "path": "data/schedules/villager.json"
       }
     },
     "residents": {
       "vale": {
         "path": "data/residents/vale.json"
+      },
+      "lamplit": {
+        "path": "data/residents/lamplit.json"
+      },
+      "warden": {
+        "path": "data/residents/warden.json"
+      }
+    },
+    "populations": {
+      "market_town": {
+        "path": "data/populations/market_town.json"
       }
     },
     "cutscenes": {
       "keeper_turn": {
         "path": "data/cutscenes/keeper_turn.json"
+      }
+    },
+    "minds": {
+      "villager": {
+        "path": "data/minds/villager.json"
+      },
+      "ambler": {
+        "path": "data/minds/ambler.json"
+      },
+      "watchman": {
+        "path": "data/minds/watchman.json"
+      },
+      "gossip": {
+        "path": "data/minds/gossip.json"
+      },
+      "constable": {
+        "path": "data/minds/constable.json"
+      },
+      "diner": {
+        "path": "data/minds/diner.json"
+      }
+    },
+    "behaviours": {
+      "warm": {
+        "path": "data/behaviours/warm.json"
+      },
+      "rest": {
+        "path": "data/behaviours/rest.json"
+      },
+      "amble": {
+        "path": "data/behaviours/amble.json"
+      },
+      "chat": {
+        "path": "data/behaviours/chat.json"
+      },
+      "host_chat": {
+        "path": "data/behaviours/host_chat.json"
+      },
+      "confront": {
+        "path": "data/behaviours/confront.json"
+      },
+      "dine": {
+        "path": "data/behaviours/dine.json"
+      }
+    },
+    "factions": {
+      "townsfolk": {
+        "path": "data/factions/townsfolk.json"
+      },
+      "watch": {
+        "path": "data/factions/watch.json"
+      },
+      "brigands": {
+        "path": "data/factions/brigands.json"
+      },
+      "wayfarers": {
+        "path": "data/factions/wayfarers.json"
+      },
+      "traders": {
+        "path": "data/factions/traders.json"
+      }
+    },
+    "acts": {
+      "theft": {
+        "path": "data/acts/theft.json"
+      }
+    },
+    "supports": {
+      "farreach": {
+        "path": "data/supports/farreach.json"
+      },
+      "tolling": {
+        "path": "data/supports/tolling.json"
+      }
+    },
+    "passive_trees": {
+      "valor": {
+        "path": "data/passive_trees/valor.json"
+      }
+    },
+    "rarities": {
+      "normal": {
+        "path": "data/rarities/normal.json"
+      },
+      "magic": {
+        "path": "data/rarities/magic.json"
+      },
+      "rare": {
+        "path": "data/rarities/rare.json"
+      }
+    },
+    "uniques": {
+      "wardens_charm": {
+        "path": "data/uniques/wardens_charm.json"
+      }
+    },
+    "monster_rarities": {
+      "normal": {
+        "path": "data/monster_rarities/normal.json"
+      },
+      "rare": {
+        "path": "data/monster_rarities/rare.json"
       }
     }
   },
@@ -351,6 +628,12 @@
     },
     "inn": {
       "path": "rooms/inn.json"
+    },
+    "lane": {
+      "path": "rooms/lane.json"
+    },
+    "smithy": {
+      "path": "rooms/smithy.json"
     }
   },
   "tilesets": {

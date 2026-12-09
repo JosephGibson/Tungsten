@@ -16,6 +16,7 @@ doc = false
 tungsten-core = { workspace = true }
 serde_json = { workspace = true }
 anyhow = { workspace = true }
+image = { workspace = true }
 
 [lints]
 workspace = true

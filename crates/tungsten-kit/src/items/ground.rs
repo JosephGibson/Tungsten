@@ -10,17 +10,18 @@ use serde_json::Value;
 use tungsten_core::text::{TextOutline, WorldLabel, WorldLabels};
 use tungsten_core::ui::{Theme, UiTree};
 use tungsten_core::{
-    DataRegistry, Entity, Inspectable, MissingAsset, Schedule, SpawnContext, World, system,
+    DataRegistry, Entity, Floors, Inspectable, MissingAsset, Schedule, SpawnContext, World,
+    floor_of, set_floor, system,
 };
 
 use crate::foundation::describe::{
-    ARPG, ComponentDescription, FieldDescription, FieldType, RPG, describe,
+    ARPG, ComponentDescription, FieldDescription, FieldType, RPG, SIM, TOP_DOWN, describe,
 };
 use crate::foundation::inspect::register_rows;
 use crate::foundation::phases::Phase;
 use crate::items::base::{ItemBase, MAX_STACK};
 use crate::items::inventory::{Inventory, takes_whole};
-use crate::items::item::{Item, built, check_item};
+use crate::items::item::{Item, built, check_item, stamp};
 use crate::motion::drive::centre_of;
 use crate::motion::slide::step_dt;
 
@@ -120,6 +121,13 @@ impl GroundItem {
     /// one, and with a bag that takes it whole.
     pub(crate) fn accepts(&self, world: &World, collector: Entity) -> bool {
         self.refused() != Some(collector) && takes_whole(world, collector, &self.item)
+    }
+
+    /// `count` more of its item, its label built again (a haul's `drop`
+    /// onto an equal stack, redo 8.9's second part, §2.4).
+    pub(crate) fn add(&mut self, count: u32) {
+        self.item.set_count(self.item.count().saturating_add(count));
+        self.shown = None;
     }
 }
 
@@ -254,21 +262,41 @@ fn check_ground(def: &GroundItemDef, world: &World) -> Result<(), MissingAsset> 
 }
 
 /// Drops `count` of the item in `holder`'s cell `cell` at once, onto its
-/// base's `ground` prefab spawned at the holder's centre, refusing the
-/// holder for a second of game time; the new entity, or `None` for an
-/// empty cell, a count of 0, or a base with no `ground`.
+/// base's `ground` prefab spawned at the holder's centre, on its floor
+/// under a [`Floors`] table (redo 8.13), refusing the holder for a second
+/// of game time; the new entity, or `None` for an empty cell, a count of
+/// 0, or a base with no `ground`.
 pub fn drop_item(world: &mut World, holder: Entity, cell: usize, count: u32) -> Option<Entity> {
     let item = world.get::<Inventory>(holder)?.cell(cell)?.clone();
-    let ground = world
-        .get_resource::<DataRegistry>()?
-        .get::<ItemBase>(item.base())?
-        .ground()?
-        .to_owned();
     let count = count.min(item.count());
     if count == 0 {
         return None;
     }
     let at = centre_of(world, holder).unwrap_or(Vec2::ZERO);
+    let mut dropped = item.clone();
+    if count < item.count() {
+        dropped.set_count(count);
+        dropped.set_uid(0);
+    }
+    let entity = lay(world, &dropped, at, holder)?;
+    let bag = world.get_mut::<Inventory>(holder).expect("read above");
+    bag.spend(cell, count);
+    Some(entity)
+}
+
+/// Lays a copy of `item` whole on its base's `ground` prefab spawned at
+/// `at`, on `dropper`'s floor under a [`Floors`] table (redo 8.13),
+/// refusing `dropper` for a second of game time: [`drop_item`]'s
+/// landing, which a haul's `drop` and a hauler's laid cargo share (redo
+/// 8.9's second part, §2.4), stamped made now when its base spoils and it
+/// never was (§2.5). The new entity, or `None` for a base with no `ground`
+/// or a prefab that did not spawn.
+pub(crate) fn lay(world: &mut World, item: &Item, at: Vec2, dropper: Entity) -> Option<Entity> {
+    let ground = world
+        .get_resource::<DataRegistry>()?
+        .get::<ItemBase>(item.base())?
+        .ground()?
+        .to_owned();
     let entity = match world.spawn_prefab(&ground, at) {
         Ok(entity) => entity,
         Err(error) => {
@@ -276,29 +304,28 @@ pub fn drop_item(world: &mut World, holder: Entity, cell: usize, count: u32) -> 
             return None;
         }
     };
-    let mut dropped = item.clone();
-    if count < item.count() {
-        dropped.set_count(count);
-        dropped.set_uid(0);
+    if world.has_resource::<Floors>() {
+        let floor = floor_of(world, dropper);
+        set_floor(world, entity, floor);
     }
-    let lying = world.get::<GroundItem>(entity).map_or_else(
-        || GroundItem::new(dropped.clone()),
-        |prefab| GroundItem {
-            item: dropped.clone(),
+    let mut laid = item.clone();
+    stamp(world, &mut laid);
+    let lying = match world.get::<GroundItem>(entity) {
+        Some(prefab) => GroundItem {
+            item: laid,
             shown: None,
             ..prefab.clone()
         },
-    );
+        None => GroundItem::new(laid),
+    };
     world.insert(
         entity,
         GroundItem {
-            dropper: Some(holder),
+            dropper: Some(dropper),
             refusing: REFUSAL,
             ..lying
         },
     );
-    let bag = world.get_mut::<Inventory>(holder).expect("read above");
-    bag.spend(cell, count);
     Some(entity)
 }
 
@@ -326,11 +353,13 @@ struct Labeller {
 impl Labeller {
     /// Pushes one world label a labelled ground item: its built name, `×n`
     /// past one, at its centre plus its offset, in the theme's text style
-    /// `rarity.<rarity>`, else the theme's base text with a dark outline.
+    /// `rarity.<rarity>`, else the theme's base text with a dark outline;
+    /// under a `Floors` table, on the item's floor (redo 8.13).
     fn run(&mut self, world: &mut World) {
         if !world.has_any::<GroundItem>() || !world.has_resource::<WorldLabels>() {
             return;
         }
+        let floored = world.has_resource::<Floors>();
         self.held.clear();
         self.held.extend(
             world
@@ -358,6 +387,7 @@ impl Labeller {
             let Some(anchor) = centre_of(world, entity) else {
                 continue;
             };
+            let floor = floored.then(|| floor_of(world, entity));
             let ground = world.get::<GroundItem>(entity).expect("held");
             let (text, style) = ground.shown.as_ref().expect("built above");
             let theme = match world.get_resource::<UiTree>() {
@@ -365,7 +395,7 @@ impl Labeller {
                 None => self.fallback.get_or_insert_with(Theme::default),
             };
             let base = theme.base_text();
-            let label = match theme.text_style(style) {
+            let mut label = match theme.text_style(style) {
                 Some(named) => {
                     let mut label = WorldLabel::new(
                         text.clone(),
@@ -387,6 +417,7 @@ impl Labeller {
                     .with_outline(OUTLINE),
             }
             .with_offset(ground.offset);
+            label.floor = floor;
             world.resource_mut::<WorldLabels>().push(label);
         }
     }
@@ -424,8 +455,12 @@ pub(crate) fn build_ground(schedule: &mut Schedule, world: &mut World) {
     world.register_component_with_assets(
         GROUND_ITEM,
         check_ground,
-        |def: GroundItemDef, _: &SpawnContext<'_>| {
-            let lying = GroundItem::new(def.item()).with_offset(def.offset);
+        |def: GroundItemDef, context: &SpawnContext<'_>| {
+            // Its first landing stamps a spoiling item (redo 8.9's second
+            // part, §2.5).
+            let mut item = def.item();
+            stamp(context.world(), &mut item);
+            let lying = GroundItem::new(item).with_offset(def.offset);
             (if def.label { lying } else { lying.unlabelled() },)
         },
     );
@@ -479,8 +514,10 @@ pub(crate) fn build_ground(schedule: &mut Schedule, world: &mut World) {
             .default("[0.0, 0.0]"),
         )
         .event("PickedUp")
+        .genre(TOP_DOWN)
         .genre(RPG)
         .genre(ARPG)
+        .genre(SIM)
         .sample(r#"{ "item": "oil_flask" }"#)
         .roundtrip(ground_round_trip),
     );

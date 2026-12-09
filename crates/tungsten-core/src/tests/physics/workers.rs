@@ -811,14 +811,17 @@ const RAIN_AT: usize = 60;
 
 #[test]
 fn the_pair_loop_consumes_chunks_it_takes_and_chunks_it_waits_for_alike() {
-    // Workers slow to claim: the pair loop's own thread takes chunks itself.
-    // Its thread starting only once every chunk is claimed, the workers slow
-    // to fill them: it takes none and waits for chunks taken but not whole.
+    // Workers held until the pair loop's own thread claims the first chunk,
+    // then slow to claim: that thread takes chunks itself, however late the
+    // scheduler starts it. Its thread starting only once every chunk is
+    // claimed, the workers slow to fill them: it takes none and waits for
+    // chunks taken but not whole.
     let regimes = [
         (
             "the loop takes chunks",
             super::super::NarrowTest {
                 claim_delay: Duration::from_micros(300),
+                workers_after: Some(1),
                 ..Default::default()
             },
         ),

@@ -1,0 +1,6 @@
+{
+  "weight": 8,
+  "counts": [[2, 1]],
+  "lines": [{ "stat": "max_health", "modifier": { "mul": 2.5 } }],
+  "grant": ["rarity.rare"]
+}

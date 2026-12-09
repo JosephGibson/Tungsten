@@ -30,6 +30,12 @@
 //! 01's troll; 7.13c's boulder rolled into a goblin, credited to its
 //! roller, and a nugget that falls to the ground for the climber; 7.13c's
 //! foes and cues' crate, whose hard landing sparks under a rule's amount.
+//! 8.2's third plan: a stop dummy whose `damaged` cue stops it and the
+//! swordsman that struck it, and a jump pressed in the stop. 8.3's boxed
+//! keg, whose body and hurtbox are its sheet's boxes, standing on the
+//! ground and hurt at its hurt box alone; a lamplighter whose lamp follows
+//! its sheet's `hand` frame by frame, its light with it; and a bearer
+//! whose body points mirror as it faces either way.
 
 use glam::Vec2;
 use tungsten_core::physics::Velocity;
@@ -2776,6 +2782,258 @@ fn a_crates_hard_landing_sparks_and_a_soft_one_does_not() {
             } else {
                 assert!(bursts.is_empty(), "dt {dt}: a soft landing: {bursts:?}");
             }
+        }
+    }
+}
+
+/// 8.2's first plan, S-6: the pacer, a walker heading left with a 64 px
+/// drop, walks off the raised ledge's 50 px drop, turns at the brick it
+/// cannot hop, and turns again at the ground's end over the pit, never
+/// falling in.
+#[test]
+fn a_pacer_turns_at_the_wall_and_the_ledge_and_steps_down() {
+    use crate::kit::Walker;
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        // The ground's top at 290 from x -700 to 100; the brick from x -210
+        // to -190; the raised ledge's top at 240 from x -80 to 40.
+        spawn(&mut harness, "ground", [-300.0, 300.0]);
+        spawn(&mut harness, "brick", [-200.0, 250.0]);
+        spawn(&mut harness, "ledge", [-20.0, 250.0]);
+        let pacer = spawn(&mut harness, "pacer", [0.0, 228.0]);
+        let heading = |harness: &crate::testing::Harness| {
+            harness.world().get::<Walker>(pacer).unwrap().heading()
+        };
+        let mut turns: Vec<(f32, f32)> = Vec::new();
+        let mut last = heading(&harness);
+        let mut stepped_down = false;
+        for _ in 0..frames_for(8.0, dt) {
+            harness.step(1);
+            let at = body_at(&harness, pacer);
+            stepped_down |= (at.y - 278.0).abs() < 1.0;
+            assert!(at.y < 280.0, "dt {dt}: never in the pit, {at}");
+            if heading(&harness) != last {
+                last = heading(&harness);
+                turns.push((last, at.x));
+            }
+            if turns.len() == 2 {
+                break;
+            }
+        }
+        assert!(stepped_down, "dt {dt}: down the raised ledge's drop");
+        assert_eq!(turns.len(), 2, "dt {dt}: {turns:?}");
+        assert!(
+            turns[0].0 > 0.0 && turns[0].1 <= -160.0,
+            "dt {dt}: at the brick, {turns:?}"
+        );
+        assert!(
+            turns[1].0 < 0.0 && turns[1].1 > 70.0,
+            "dt {dt}: at the pit, {turns:?}"
+        );
+    }
+}
+
+/// 8.2's first plan, S-6: the stalker, a walker toward the runner with a
+/// hop and a leap, hops the crate in its way, leaps the 80 px gap its reach
+/// spans and closes on the runner across it.
+#[test]
+fn a_stalker_hops_a_crate_and_leaps_a_gap_to_the_hero() {
+    use crate::kit::{Ahead, Walker};
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        // Ground from x -700 to 100 and from 180 to 980, tops at 290.
+        spawn(&mut harness, "ground", [-300.0, 300.0]);
+        spawn(&mut harness, "ground", [580.0, 300.0]);
+        spawn(&mut harness, "porter_crate", [-50.0, 282.0]);
+        let runner = spawn(&mut harness, "runner", [300.0, 270.0]);
+        let stalker = spawn(&mut harness, "stalker", [-200.0, 278.0]);
+        let mut judged = Vec::new();
+        for _ in 0..frames_for(8.0, dt) {
+            harness.step(1);
+            let ahead = harness.world().get::<Walker>(stalker).unwrap().ahead();
+            if let Some(ahead) = ahead
+                && judged.last() != Some(&ahead)
+            {
+                judged.push(ahead);
+            }
+        }
+        assert!(judged.contains(&Ahead::Hop), "dt {dt}: {judged:?}");
+        assert!(judged.contains(&Ahead::Leap), "dt {dt}: {judged:?}");
+        let at = body_at(&harness, stalker);
+        assert!(
+            at.x > 180.0 && (at.y - 278.0).abs() < 1.0,
+            "dt {dt}: across, {at}"
+        );
+        let apart = (at.x - body_at(&harness, runner).x).abs();
+        assert!(apart <= 24.0, "dt {dt}: at the runner, {apart}");
+    }
+}
+
+// Redo 8.2's third plan, Step 4: a hit-stop on both sides of a strike.
+
+/// The stop dummy's `damaged` cue stops it and its striker, the
+/// swordsman, from the next step for 0.1 s of their own time; a jump
+/// pressed and let go in the stop jumps on the dummy's first free step,
+/// its buffer whole from there though the stop outlasted it.
+#[test]
+fn a_struck_dummy_and_its_striker_stop_and_a_buffered_jump_waits() {
+    use crate::kit::stopped;
+
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        spawn(&mut harness, "ground", [0.0, 300.0]);
+        let swordsman = spawn(&mut harness, "swordsman", [0.0, 270.0]);
+        let dummy = spawn(&mut harness, "stop_dummy", [24.0, 270.0]);
+        harness.step(2);
+        let rest = body_at(&harness, dummy);
+        harness.press_action("attack");
+        let mut frames = 0;
+        while !stopped(harness.world(), dummy) {
+            harness.step(1);
+            harness.release_action("attack");
+            frames += 1;
+            assert!(frames < 30, "dt {dt}: the swing struck");
+        }
+        let health = harness.world().get::<Health>(dummy).unwrap().current();
+        assert_eq!(health, 9.0, "dt {dt}: struck once");
+        // Pressed in the stop's first frame, let go in its next.
+        harness.press_action("jump");
+        let mut stopped_frames = 0;
+        while stopped(harness.world(), dummy) {
+            assert!(
+                stopped(harness.world(), swordsman),
+                "dt {dt}: its striker stops with it"
+            );
+            assert_eq!(body_at(&harness, dummy), rest, "dt {dt}: held");
+            stopped_frames += 1;
+            harness.step(1);
+            harness.release_action("jump");
+        }
+        assert_eq!(stopped_frames, frames_for(0.1, dt), "dt {dt}");
+        assert!(!stopped(harness.world(), swordsman), "dt {dt}");
+        let rose = rest.y - body_at(&harness, dummy).y;
+        assert!(rose > 0.0, "dt {dt}: it jumped as the stop ended");
+        let rising = harness.world().get::<Velocity>(dummy).unwrap().0.y;
+        assert!(rising < -500.0, "dt {dt}: a whole jump, {rising}");
+    }
+}
+
+/// 8.3's boxed keg: its body and its hurtbox are its sheet's `body` and
+/// `hurt` boxes, each half its size at its centre from the sprite's
+/// top-left. The body, 12 × 13 from (2, 3), lands from 260 with its bottom
+/// the skin above the ground's top at 290, the keg's point 16 above that.
+/// A vent on the body's box above the hurt box (103 to 113 by 279 to 289)
+/// hurts nothing; one inside the hurt box hurts once.
+#[test]
+fn a_boxed_kegs_body_stands_on_the_ground_and_a_vent_hurts_it_at_its_hurt_box() {
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        spawn(&mut harness, "ground", [0.0, 300.0]);
+        let keg = spawn(&mut harness, "boxed_keg", [100.0, 260.0]);
+        harness.step(frames_for(0.5, dt));
+        assert!(grounded(&harness, keg), "dt {dt}");
+        let at = body_at(&harness, keg);
+        assert!(
+            at.x == 100.0 && (at.y - (290.0 - 16.0 - 0.01)).abs() < 1e-3,
+            "dt {dt}: on the ground, the skin above it, at {at}"
+        );
+        let health =
+            |harness: &super::Harness| harness.world().get::<Health>(keg).unwrap().current();
+        spawn(&mut harness, "vent", [108.0, 277.5]);
+        harness.step(frames_for(0.25, dt));
+        assert_eq!(
+            health(&harness),
+            5.0,
+            "dt {dt}: on the body, above the hurt box"
+        );
+        spawn(&mut harness, "vent", [108.0, 284.0]);
+        harness.step(frames_for(0.25, dt));
+        assert_eq!(health(&harness), 4.0, "dt {dt}: inside it");
+    }
+}
+
+/// 8.3's lamplighter: playing `keg_burn` over the keg's two frames, it
+/// spawns `held_lamp` as its child, which follows the sheet's `hand`
+/// point, (1, 9) on the first frame and (14, 7) on the second, from the
+/// sprite's top-left at (100, 100); the frame sends the lamp's light where
+/// the lamp stands.
+#[test]
+fn a_lamplighters_lamp_follows_its_hand_frame_by_frame_and_lights_there() {
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        // The follower reads the frames' points from the registered sheet.
+        harness
+            .register_sprites(super::fixture_dir(GENRE).join("manifest.json"))
+            .unwrap();
+        let lighter = spawn(&mut harness, "lamplighter", [100.0, 100.0]);
+        harness.step(frames_for(0.05, dt));
+        let lamps = tagged(&harness, "held_lamp");
+        assert_eq!(lamps.len(), 1, "dt {dt}");
+        let lamp = lamps[0];
+        assert_eq!(
+            harness
+                .world()
+                .get::<Children>(lighter)
+                .unwrap()
+                .iter()
+                .collect::<Vec<_>>(),
+            [lamp],
+            "dt {dt}"
+        );
+        let sent = |harness: &super::Harness| -> Vec<Vec2> {
+            let ubo = harness.draw().unwrap().light_ubo;
+            (ubo.lights[..ubo.count_pad[0] as usize].iter())
+                .map(|light| Vec2::new(light.position_radius[0], light.position_radius[1]))
+                .collect()
+        };
+        // The first frame, the second 100 ms on, then the first again.
+        for (seconds, hand) in [
+            (0.0, Vec2::new(101.0, 109.0)),
+            (0.1, Vec2::new(114.0, 107.0)),
+            (0.1, Vec2::new(101.0, 109.0)),
+        ] {
+            harness.step(frames_for(seconds, dt));
+            assert_eq!(drawn_at(&harness, lamp), hand, "dt {dt}");
+            assert_eq!(sent(&harness), [hand], "dt {dt}");
+        }
+    }
+}
+
+/// 8.3's bearer: its `hand` (6, −10) and `head` (0, −20) read from its
+/// point as written, facing right, mirrored while it faces left, and as
+/// written again once it faces right.
+#[test]
+fn a_bearers_body_points_mirror_as_it_faces_either_way() {
+    use crate::kit::{face_toward, point};
+
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let prepared = harness
+            .world_mut()
+            .prepare_prefab("bearer", [50.0, 60.0])
+            .unwrap()
+            .with((Facing::new(),));
+        let bearer = prepared.spawn(harness.world_mut());
+        harness.step(1);
+        let read = |harness: &super::Harness| {
+            let world = harness.world();
+            [
+                point(world, bearer, "hand").unwrap(),
+                point(world, bearer, "head").unwrap(),
+            ]
+        };
+        let right = [Vec2::new(56.0, 50.0), Vec2::new(50.0, 40.0)];
+        assert_eq!(read(&harness), right, "dt {dt}");
+        for (toward, want) in [
+            (0.0, [Vec2::new(44.0, 50.0), Vec2::new(50.0, 40.0)]),
+            (100.0, right),
+        ] {
+            assert!(
+                face_toward(harness.world_mut(), bearer, Vec2::new(toward, 60.0)),
+                "dt {dt}"
+            );
+            harness.step(1);
+            assert_eq!(read(&harness), want, "dt {dt}");
         }
     }
 }

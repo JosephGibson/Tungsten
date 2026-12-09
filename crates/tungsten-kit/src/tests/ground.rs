@@ -388,3 +388,83 @@ fn a_world_without_a_ground_item_queries_nothing() {
         "no label pushed"
     );
 }
+
+#[test]
+fn a_laid_item_reads_as_a_dropped_one() {
+    let (mut world, _) = rig();
+    let warden = collector(&mut world, 50.0, 4);
+    give(&mut world, warden, "oil_flask", 2);
+    let item = inventory(&world, warden).unwrap().cell(0).unwrap().clone();
+    let at = centre_of(&world, warden).unwrap();
+    let laid = lay(&mut world, &item, at, warden).unwrap();
+    let dropped = drop_item(&mut world, warden, 0, 2).unwrap();
+    assert_eq!(
+        world.get::<GroundItem>(laid),
+        world.get::<GroundItem>(dropped),
+        "the prefab's label and offset, the item whole, its dropper refused"
+    );
+    assert_eq!(
+        world.get::<GroundItem>(laid).unwrap().refused(),
+        Some(warden)
+    );
+    assert_eq!(
+        world.get::<Position>(laid).unwrap().0,
+        world.get::<Position>(dropped).unwrap().0
+    );
+    assert!(world.get::<Pickup>(laid).is_some(), "the prefab's pickup");
+    assert!(
+        lay(&mut world, &Item::new("stone"), at, warden).is_none(),
+        "a stone has no `ground`"
+    );
+}
+
+#[test]
+fn a_spoiling_item_is_stamped_on_landing() {
+    let (mut world, _) = rig();
+    let bread: ItemBase = serde_json::from_value(json!({
+        "name": "Bread", "icon": "bread", "stack": 5, "ground": "bread_drop",
+        "spoils": { "hours": 72 }
+    }))
+    .unwrap();
+    world.resource_mut::<DataRegistry>().insert("bread", bread);
+    let prefab = serde_json::from_value(json!({ "components": {
+        "pickup": { "shape": { "circle": 4 } },
+        "ground_item": { "item": "bread" }
+    } }))
+    .unwrap();
+    world
+        .resource_mut::<PrefabRegistry>()
+        .insert("bread_drop".to_owned(), prefab);
+    // Given before any clock: never stamped in the bag.
+    let pell = collector(&mut world, 0.0, 2);
+    assert_eq!(give(&mut world, pell, "bread", 2), 2);
+    // 01:30:59, world minute 90.
+    let clock: crate::sim::SimClock =
+        serde_json::from_value(json!({ "now": 90 * 60_000 + 59_999, "started": true })).unwrap();
+    world.insert_resource(clock);
+    let made =
+        |world: &World, entity: Entity| world.get::<GroundItem>(entity).unwrap().item().made();
+    let dropped = drop_item(&mut world, pell, 0, 1).unwrap();
+    assert_eq!(made(&world, dropped), 91, "minute 90 plus one, on landing");
+    assert_eq!(
+        inventory(&world, pell).unwrap().cell(0).unwrap().made(),
+        0,
+        "the part left in the bag"
+    );
+    // A scene's or a loot table's spawn lands one too.
+    let spawned = world
+        .spawn_prefab("bread_drop", Vec2::new(40.0, 0.0))
+        .unwrap();
+    assert_eq!(made(&world, spawned), 91);
+    // One stamped already keeps its time, and one that never spoils none.
+    let laid = lay(
+        &mut world,
+        &Item::new("bread").with_made(7),
+        Vec2::ZERO,
+        pell,
+    )
+    .unwrap();
+    assert_eq!(made(&world, laid), 7);
+    let flask = lay(&mut world, &Item::new("oil_flask"), Vec2::ZERO, pell).unwrap();
+    assert_eq!(made(&world, flask), 0);
+}

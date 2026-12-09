@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "tiles": [
+    {
+      "sprite": "ossuary_floor"
+    },
+    {
+      "sprite": "ossuary_bones"
+    },
+    {
+      "sprite": "ossuary_gallery"
+    }
+  ]
+}

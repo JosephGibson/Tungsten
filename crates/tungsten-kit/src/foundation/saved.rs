@@ -17,6 +17,36 @@ const RULE: &str = "rule data a prefab gives";
 const PRESENTATION: &str = "presentation, which a load restarts";
 /// An interactor's: its settings a prefab gives, its focus found again.
 const FOCUS: &str = "rule data a prefab gives; its focus is found again each step";
+/// A door's: its condition a prefab gives, its state read each step.
+const DOOR: &str = "rule data a prefab gives; its state is its condition's, read each step";
+/// A perception's: its senses a prefab gives, its memory found again.
+const PERCEPTION: &str = "rule data a prefab gives; its memory is found again by its senses";
+/// A smart object's: its adverts a prefab gives, its places held by the
+/// unsaved reservations, which a restore drops.
+const SMART_OBJECT: &str =
+    "rule data a prefab gives; its places are reservations, which a restore drops";
+/// A mind's: its entry a prefab gives, its choice made again.
+const MIND: &str = "rule data a prefab gives; a restore ends its behaviour and it chooses again";
+/// A target's attack tokens: its kinds a prefab gives, its tokens held by
+/// attackers' behaviours, which a restore ends.
+const TOKENS: &str =
+    "rule data a prefab gives; its tokens are held by attackers' behaviours, which a restore ends";
+/// A holder's threat table: its rule a prefab gives, its entries a
+/// fight's, which a restore starts anew.
+const THREAT: &str =
+    "rule data a prefab gives; its entries are a fight's, which a restore starts anew";
+/// A squad member's: its id a prefab gives, its board found again.
+const SQUAD: &str = "rule data a prefab gives; a restore drops its board, found again";
+/// A pattern's: its entry a prefab gives or a behaviour sets again, its
+/// heading chosen again.
+const PATTERN: &str =
+    "rule data a prefab gives; a behaviour sets its entry again and its heading is chosen again";
+/// A surround's or a formation's: its slots a prefab gives, held in the
+/// unsaved slots, which a restore drops.
+const SLOTS: &str = "rule data a prefab gives; its slots are held in slots, which a restore drops";
+/// A schedule of waves': its waves a prefab gives, its run started over.
+const WAVES: &str =
+    "rule data a prefab gives; a restore starts its run over, its kept members in no wave";
 /// The hierarchy's: its children come back from their parent's fresh spawn.
 const HIERARCHY: &str = "the hierarchy: children come back from their parent's fresh spawn";
 
@@ -26,6 +56,8 @@ const HIERARCHY: &str = "the hierarchy: children come back from their parent's f
 pub const UNSAVED_COMPONENTS: &[(&str, &str)] = &[
     ("action_input", RULE),
     ("animation", PRESENTATION),
+    ("at_point", HIERARCHY),
+    ("attack_tokens", TOKENS),
     ("camera_rig", PRESENTATION),
     ("camera_target", RULE),
     ("camera_zone", PRESENTATION),
@@ -35,16 +67,27 @@ pub const UNSAVED_COMPONENTS: &[(&str, &str)] = &[
     ("cues", RULE),
     ("depth_sort", PRESENTATION),
     ("despawn_outside", RULE),
+    ("door", DOOR),
+    ("formation", SLOTS),
     ("health_bar", PRESENTATION),
     ("hit_flash", PRESENTATION),
     ("hurtbox", RULE),
     ("interactable", RULE),
     ("interactor", FOCUS),
     ("looks", PRESENTATION),
+    ("mind", MIND),
+    ("pattern", PATTERN),
     ("penetration", RULE),
+    ("perception", PERCEPTION),
+    ("points", RULE),
+    ("smart_object", SMART_OBJECT),
     ("spawn_children", HIERARCHY),
     ("speed_limit", RULE),
+    ("squad", SQUAD),
     ("stay_in_view", RULE),
+    ("surround", SLOTS),
+    ("threat_table", THREAT),
+    ("waves", WAVES),
     ("wrap", RULE),
     ("zone", RULE),
 ];

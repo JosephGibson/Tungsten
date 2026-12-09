@@ -1,0 +1,42 @@
+{
+  "tag": "brawler",
+  "components": {
+    "rigid_body": {
+      "kind": "kinematic",
+      "shape": {
+        "kind": "aabb",
+        "half_extents": [
+          6,
+          6
+        ]
+      }
+    },
+    "top_down_mover": {
+      "speed": 110
+    },
+    "tags": [
+      "team.enemy"
+    ],
+    "pattern": {
+      "pattern": "menace"
+    },
+    "abilities": [
+      "strike"
+    ],
+    "hitbox": {
+      "shape": {
+        "circle": 12
+      },
+      "damage": 1,
+      "filter": {
+        "all": [
+          "team.player"
+        ]
+      },
+      "window": 0.1
+    },
+    "mind": {
+      "mind": "brawler"
+    }
+  }
+}

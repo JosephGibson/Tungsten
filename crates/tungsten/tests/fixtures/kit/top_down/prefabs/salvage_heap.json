@@ -1,0 +1,18 @@
+{
+  "sprite": { "asset_id": "salvage" },
+  "tag": "salvage_heap",
+  "components": {
+    "pickup": { "shape": { "circle": 6 }, "filter": { "all": ["team.player"] } },
+    "ground_item": { "item": "salvage" },
+    "smart_object": {
+      "adverts": [
+        {
+          "id": "stash",
+          "tags": ["job.haul"],
+          "behaviour": "stash",
+          "when": { "tags": { "none": ["hauling.stored"] } }
+        }
+      ]
+    }
+  }
+}

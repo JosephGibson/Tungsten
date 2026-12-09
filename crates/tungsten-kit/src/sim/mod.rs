@@ -4,7 +4,10 @@
 //! speed and a skip compute the same values. An opt-in [`SimPlugins::set`]
 //! beside the kit's [`KitPlugins::set`](crate::KitPlugins::set); a World
 //! without it runs nothing of it, and the set's code that calls into it
-//! ([`settle`], [`add_delta`]) finds no holder.
+//! ([`settle`], [`add_delta`]) finds no holder. A skip and an area's
+//! catch-up run minded holders in abstract mode (redo 8.9's second part,
+//! §2.9): activities chosen on a five-minute grid, nothing moving until
+//! they leave it.
 
 use serde::Deserialize;
 use tungsten_core::save::{RefCodec, RefReader, RefWriter};
@@ -13,29 +16,39 @@ use tungsten_core::{
 };
 
 use crate::foundation::describe::{
-    Bound, ComponentDescription, FieldDescription, FieldType, RPG, TOP_DOWN, describe,
+    Bound, ComponentDescription, FieldDescription, FieldType, RPG, SIM as SIM_GENRE, TOP_DOWN,
+    describe,
 };
 use crate::foundation::phases::{Phase, ensure_phases};
 use crate::foundation::stats::STATS_APPLY;
 
+pub(crate) mod activity;
 pub(crate) mod body;
 pub(crate) mod clock;
+pub(crate) mod construction;
 pub(crate) mod explain;
+pub(crate) mod hauling;
 pub(crate) mod outputs;
 pub(crate) mod pass;
+pub(crate) mod population;
 pub(crate) mod residents;
 pub(crate) mod skip;
 pub(crate) mod spaces;
+pub(crate) mod storyteller;
+pub(crate) mod tiers;
 pub(crate) mod weather;
 
 pub use crate::foundation::spans::SimState;
 pub use body::{Body, BodyPlan, BodyPlugin, HitSite};
 pub use clock::{Calendar, CalendarTime, PhaseBegan, SIM_CLOCK, SimClock};
+pub use construction::{Blueprint, CONSTRUCTION, ConstructionPlugin};
 pub use explain::{
     BandAhead, InputRecord, RateRecord, SkipEvent, SkipRecord, WatchedHolder, explain_rate,
     explain_skip,
 };
+pub use hauling::{HAULING, Hauling, HaulingPlugin, Priority, Stockpile, set_priority};
 pub use pass::{SIM_PASS, add_delta, changed, settle, settle_all};
+pub use population::{Member, Population, PopulationEntry, PopulationPlugin};
 pub use residents::{
     Belongs, DaySchedule, RESIDENTS_TICK, Resident, ResidentDecl, ResidentError, ResidentList,
     Residents, ResidentsPlugin, ScheduleBlock, belongs, block_at, catch_up, demote, promote,
@@ -45,6 +58,10 @@ pub use spaces::{
     Contributes, SPACE_MEMBERSHIP, Space, SpaceEntered, SpaceExited, SpaceShape, SpacesPlugin,
     space_at, space_of,
 };
+pub use storyteller::{
+    Firing, STORYTELLER, Storyteller, StorytellerEntry, StorytellerPlugin, start_storyteller,
+};
+pub use tiers::{TIERS, Tier, TiersPlugin};
 pub use weather::Weather;
 
 /// The scene component a holder carries, and its save's name.
@@ -90,7 +107,10 @@ pub(crate) struct SimSettings {
 pub struct SimPlugins;
 
 impl SimPlugins {
-    /// The sim's plugins, in order.
+    /// The sim's plugins, in order: [`SimPlugin`], [`BodyPlugin`],
+    /// [`SpacesPlugin`], [`ResidentsPlugin`], [`HaulingPlugin`],
+    /// [`ConstructionPlugin`], [`StorytellerPlugin`], [`PopulationPlugin`]
+    /// and [`TiersPlugin`].
     #[must_use]
     pub fn set() -> PluginSet {
         PluginSet::new()
@@ -98,6 +118,11 @@ impl SimPlugins {
             .with(BodyPlugin)
             .with(SpacesPlugin)
             .with(ResidentsPlugin::new())
+            .with(HaulingPlugin)
+            .with(ConstructionPlugin)
+            .with(StorytellerPlugin)
+            .with(PopulationPlugin)
+            .with(TiersPlugin)
     }
 }
 
@@ -300,6 +325,7 @@ impl Plugin for SimPlugin {
             )
             .genre(TOP_DOWN)
             .genre(RPG)
+            .genre(SIM_GENRE)
             .sample("{}")
             .roundtrip(round_trip_sim),
         );

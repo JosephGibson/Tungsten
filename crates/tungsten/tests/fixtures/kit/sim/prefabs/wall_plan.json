@@ -1,0 +1,23 @@
+{
+  "tag": "wall_plan",
+  "components": {
+    "blueprint": {
+      "tile": { "layer": "walls", "tile": "log" },
+      "needs": [{ "tags": { "all": ["item.log"] }, "count": 2 }]
+    },
+    "sim": {},
+    "stats": { "progress": 0, "build_rate": 0 },
+    "smart_object": {
+      "adverts": [
+        {
+          "id": "build",
+          "tags": ["advert.work", "advert.build", "job.build"],
+          "behaviour": "build",
+          "spot": [0, 24],
+          "when": { "tags": { "all": ["construction.frame"] } },
+          "work": { "stat": "progress", "skill": "building", "rate": 0.5 }
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,37 @@
+{
+  "target": {
+    "nearest": {
+      "all": [
+        "team.enemy"
+      ],
+      "range": 200
+    }
+  },
+  "skill": {
+    "bases": {
+      "damage": {
+        "thorn": [
+          5,
+          5
+        ]
+      },
+      "use_time": 1,
+      "windup": 0.6
+    }
+  },
+  "payload": [
+    {
+      "cone": {
+        "reach": 80,
+        "half_angle": 30,
+        "rays": 5,
+        "damage": 1,
+        "filter": {
+          "all": [
+            "team.enemy"
+          ]
+        }
+      }
+    }
+  ]
+}

@@ -1275,8 +1275,15 @@ pub fn restore_world<B: Bundle + Clone>(
         mut report,
     } = check_save(world, save)?;
 
-    // Checked: from here every change applies. A World that named nothing
-    // gains save state only from a save that names something (D-230).
+    // Checked: from here every change applies. A save from a floored World
+    // (redo 8.13) saves `floor` and `climb` here too, so they load into a
+    // World that never had a `Floors` table and the next capture keeps
+    // them.
+    if crate::floors::names_floors(save.versions.components.keys()) {
+        crate::floors::register_saved(world);
+    }
+    // A World that named nothing gains save state only from a save that
+    // names something (D-230).
     if !world.has_resource::<SaveState>() && names_anything(save, &kept) {
         world.insert_resource(SaveState::default());
     }
@@ -1293,6 +1300,10 @@ pub fn restore_world<B: Bundle + Clone>(
         world.remove_resource::<KeptGenerations>();
     }
     resolve_all(world, &registry, holders, &save.resource_refs, &mut report);
+    // Each body on its floor's layers before it settles, so `free_spot`
+    // reads the solids of its own floor; a floor the World's table lacks
+    // goes to 0, a line in the report (redo 8.13).
+    crate::floors::restore_pass(world, &placed, &mut report.dropped);
     settle(world, &placed, &mut report);
     run_restore_hooks(world);
     Ok(report)
@@ -1639,10 +1650,15 @@ fn check_save(world: &mut World, save: &WorldSave) -> Result<Checked, RestoreErr
             next_id: save.next_id,
         });
     }
-    let registry = world
+    let mut registry = world
         .get_resource::<SaveRegistry>()
         .cloned()
         .unwrap_or_default();
+    // A save from a floored World names `floor` and `climb`, which a World
+    // registers only with a `Floors` table: checked as saved (redo 8.13).
+    if crate::floors::names_floors(save.versions.components.keys()) {
+        crate::floors::register_saved_in(&mut registry);
+    }
     check_versions(
         "component",
         &save.versions.components,

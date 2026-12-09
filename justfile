@@ -21,13 +21,27 @@ fmt-check:
 lint:
     cargo clippy --workspace --all-targets --locked -- -D warnings
 
-# Workspace tests, no GPU needed. Extra arguments go to cargo test.
+# Workspace tests, no GPU needed: cargo-nextest when installed, then the doctests; `TUNGSTEN_TEST_RUNNER=cargo` (or no nextest) runs cargo test alone. Extra arguments go to the runner.
 test *args:
-    cargo test --workspace --locked "$@"
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if [ "${TUNGSTEN_TEST_RUNNER:-}" != cargo ] && cargo nextest --version >/dev/null 2>&1; then
+        cargo nextest run --workspace --locked "$@"
+        cargo test --workspace --doc --locked -q "$@"
+    else
+        cargo test --workspace --locked "$@"
+    fi
 
-# CPU gate: format check, strict clippy, then every test including doctests.
+# CPU gate: format check, strict clippy, then every test including doctests (cargo-nextest when installed; `TUNGSTEN_TEST_RUNNER=cargo` or no nextest runs cargo test).
 check: fmt-check lint
-    cargo test --workspace --locked -q
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if [ "${TUNGSTEN_TEST_RUNNER:-}" != cargo ] && cargo nextest --version >/dev/null 2>&1; then
+        cargo nextest run --workspace --locked
+        cargo test --workspace --doc --locked -q
+    else
+        cargo test --workspace --locked -q
+    fi
 
 # Release physics tests: determinism and containment (ignored in debug, so not in `check`) plus tunneling, with the perf runner's build flags.
 physics-release *args:
@@ -62,7 +76,7 @@ perf-test:
 clean-target *args:
     python3 -B scripts/clean-target.py "$@"
 
-# Shell, hook and workflow lint plus smoke-script, perf-helper, repo-checker, commit-hook, release-script, status and preflight tests (no GPU).
+# Shell, hook and workflow lint plus smoke-script, perf-helper, repo-checker, commit-hook, release-script, status, preflight and Claude-hook tests (no GPU).
 script-test: perf-test
     shellcheck scripts/*.sh .githooks/commit-msg
     actionlint
@@ -75,10 +89,12 @@ script-test: perf-test
     python3 -B scripts/test-release-preflight.py
     python3 -B scripts/test-status.py
     python3 -B scripts/test-preflight.py
-    python3 -B templates/basic/tools/sounds.py --check
-    python3 -B templates/basic/tools/sprites.py --check
+    python3 -B scripts/test-claude-hooks.py
+    python3 -B scripts/test-asset-session.py
+    python3 -B -m unittest discover -s templates/basic/tools -p 'test_*.py'
+    python3 -B examples/03_fixtures/tools/generate.py --check
+    cd templates/basic && cargo run --quiet --locked -p tungsten-cli -- asset build --check
     python3 -B templates/basic/tools/icon.py --check
-    python3 -B templates/basic/tools/boot.py --check
 
 # Dependency policy: advisories, licenses, bans, sources.
 deps:
@@ -96,9 +112,9 @@ api-check:
 udeps:
     cargo shear --locked
 
-# Platformer generator: `--check`, then `tungsten check` on the game, then its unittests (examples/01_platformer/tools/README.md). They need Pillow, so not in CI or the standard-library-only recipes.
+# Platformer generator: its families' `asset build --check`, then `tungsten check` on the game, then its unittests (examples/01_platformer/tools/README.md). They need Pillow, so not in CI or the standard-library-only recipes.
 level-check:
-    python3 -B examples/01_platformer/tools/generate.py --check
+    cd examples/01_platformer && cargo run --quiet --locked -p tungsten-cli -- asset build --check
     cd examples/01_platformer && cargo run --quiet --locked -p tungsten-cli -- check
     python3 -B -m unittest discover -s examples/01_platformer/tools -p 'test_*.py'
 

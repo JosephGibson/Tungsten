@@ -473,7 +473,8 @@ fn a_vanished_asset_fails_the_spawn_and_leaves_the_world_as_it_was() {
     assert!(
         matches!(
             &err,
-            PrefabError::Component { id, source: ComponentError::MissingAsset { .. } } if id == "torch"
+            PrefabError::Component { id, source }
+                if id == "torch" && matches!(**source, ComponentError::MissingAsset { .. })
         ),
         "{err:?}"
     );
@@ -1972,4 +1973,112 @@ fn a_prepared_saved_spawn_takes_the_next_id_now_and_gives_it_in_its_one_move() {
         seen.insert(shown(&world, entity));
     }
     assert_eq!(seen.len(), 3, "{seen:?}");
+}
+
+#[test]
+fn a_box_its_sprite_lacks_fails_the_load_naming_the_sprite_and_the_nearest() {
+    let mut world = world();
+    world.resource_mut::<AssetRegistry>().note_sprite_shape(
+        "hero",
+        Some([16.0, 32.0]),
+        std::collections::BTreeMap::new(),
+        std::collections::BTreeMap::from([
+            ("body".to_owned(), [8.0, 8.0, 16.0, 24.0]),
+            ("hurt".to_owned(), [10.0, 4.0, 12.0, 20.0]),
+        ]),
+    );
+    let body = |sprite: &str, name: &str| {
+        let sprite = if sprite.is_empty() {
+            String::new()
+        } else {
+            format!(r#""sprite": {{ "asset_id": "{sprite}" }}, "#)
+        };
+        PrefabFile::new(Some(&format!(
+            r#"{{ {sprite}"components": {{ "rigid_body": {{ "kind": "dynamic", "box": "{name}" }} }} }}"#
+        )))
+    };
+    let near = body("hero", "bdy");
+    let err = PrefabData::load(&near.path, &world).unwrap_err();
+    assert!(matches!(err, PrefabError::Validation { .. }));
+    assert!(
+        err.to_string().ends_with(
+            "component `rigid_body`, field `box`: unknown box `bdy` of sprite `hero`; did you mean `body`?"
+        ),
+        "{err}"
+    );
+    let far = body("hero", "wings");
+    let err = PrefabData::load(&far.path, &world).unwrap_err();
+    assert!(
+        err.to_string()
+            .ends_with("unknown box `wings` of sprite `hero`"),
+        "{err}"
+    );
+    let bare = body("", "body");
+    let err = PrefabData::load(&bare.path, &world).unwrap_err();
+    assert!(
+        err.to_string()
+            .ends_with("unknown box `body` (no sprite to read it from)"),
+        "{err}"
+    );
+    PrefabData::load(&body("hero", "body").path, &world).unwrap();
+}
+
+#[test]
+fn a_map_object_checks_its_prefabs_box_against_the_prefabs_sprite() {
+    let mut world = with_prefabs(
+        world(),
+        &[(
+            "bat",
+            json!({
+                "sprite": { "asset_id": "bat" },
+                "components": { "rigid_body": { "kind": "dynamic", "box": "body" } }
+            }),
+        )],
+    );
+    world.resource_mut::<AssetRegistry>().note_sprite_shape(
+        "bat",
+        None,
+        std::collections::BTreeMap::new(),
+        std::collections::BTreeMap::from([("body".to_owned(), [0.0, 0.0, 8.0, 6.0])]),
+    );
+    let world = with_map(
+        world,
+        vec![layer(
+            "things",
+            vec![object(1, "bat", [32.0, 16.0], json!({}))],
+        )],
+    );
+    world
+        .check_map_objects(
+            "level",
+            &world
+                .resource::<TilemapRegistry>()
+                .get("level")
+                .unwrap()
+                .clone(),
+        )
+        .unwrap();
+    // An override naming a box the sprite lacks fails at its object.
+    let world = with_map(
+        world,
+        vec![layer(
+            "things",
+            vec![object(
+                2,
+                "bat",
+                [0.0, 0.0],
+                json!({ "rigid_body.box": "wing" }),
+            )],
+        )],
+    );
+    let map = world
+        .resource::<TilemapRegistry>()
+        .get("level")
+        .unwrap()
+        .clone();
+    let err = world
+        .check_map_objects("level", &map)
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("unknown box `wing` of sprite `bat`"), "{err}");
 }

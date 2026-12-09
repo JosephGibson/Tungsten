@@ -1,0 +1,24 @@
+{
+  "tag": "grazer",
+  "components": {
+    "rigid_body": {
+      "kind": "kinematic",
+      "shape": {
+        "kind": "aabb",
+        "half_extents": [
+          6,
+          6
+        ]
+      }
+    },
+    "top_down_mover": {
+      "speed": 70
+    },
+    "tags": [
+      "body.flesh"
+    ],
+    "pattern": {
+      "pattern": "graze"
+    }
+  }
+}

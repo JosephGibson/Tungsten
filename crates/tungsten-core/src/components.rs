@@ -5,6 +5,7 @@ use std::sync::Arc;
 use glam::{Vec2, Vec3};
 
 use crate::assets::{AssetId, MaterialAssetId, ParticleConfig, ParticleMeshAssetId, SpriteAssetId};
+use crate::camera::Orientation;
 use crate::ecs::{Entity, World};
 use crate::physics::Position;
 use crate::rng::Pcg32;
@@ -165,13 +166,56 @@ impl Default for Visibility {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct SpriteFlip(pub bool);
 
+/// Lifts its entity's sprite this many view pixels up the screen at zoom 1
+/// (redo 8.12, `D-333`), in either view: a bolt in flight above its ground
+/// point, a lamp on its post. Only drawing reads it, the default sprite
+/// extract and [`sprite_point`]; physics, depth sorts and saves never do.
+/// Scenes and prefabs write it as `draw_height`.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct DrawHeight(pub f32);
+
+/// Shows its entity through the standing tiles in front of it under the
+/// isometric view (redo 8.12, `D-333`): its box is `size` wide and tall,
+/// standing centred on its drawn point, `Orientation::to_view` of its
+/// `Transform.position` lifted by its [`DrawHeight`]. A tile of a layer
+/// with a `z` whose cell's centre draws lower on the screen than the
+/// entity's point and whose drawn rect meets the box draws its `cut` tile
+/// instead, or without one at `fade` times its alpha, the least `fade` of
+/// the focuses it hides. The tile extract reads, a frame, the four visible
+/// focuses nearest the view's centre, each where its sprite draws (a
+/// parallax layer's shift included), and none in the plain view. Scenes and
+/// prefabs write it as `view_focus`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ViewFocus {
+    /// The box's width and height in view pixels at zoom 1.
+    pub size: Vec2,
+    /// The alpha a hiding tile without a `cut` keeps, 0 to 1.
+    pub fade: f32,
+}
+
+impl Default for ViewFocus {
+    /// A box 48 wide and 64 tall, and a fade to 0.35.
+    fn default() -> Self {
+        Self {
+            size: Vec2::new(48.0, 64.0),
+            fade: 0.35,
+        }
+    }
+}
+
 /// Where the default extract draws the named point `name` of `entity`'s
 /// current sprite (redo 7.10p), in world pixels: the manifest's `points`
 /// entry, mirrored by its [`SpriteFlip`] as the image is, scaled by its
 /// [`Transform`]'s scale and turned with its rotation about the sprite's
-/// anchor, or about the quad's centre without one. `None` without a
-/// `Transform`, a [`Sprite`], its registered sprite or the point. A sprite
-/// on a parallax layer is drawn shifted by the camera; this point is not.
+/// anchor, or about the quad's centre without one, the quad lifted by its
+/// [`DrawHeight`]. `None` without a `Transform`, a [`Sprite`], its
+/// registered sprite or the point. A sprite on a parallax layer is drawn
+/// shifted by the camera; this point is not.
+///
+/// Under the isometric view ([`Orientation`], redo 8.12) the quad is placed
+/// in the view, from [`Orientation::to_view`] of the entity's point, and the
+/// named point comes back as the ground point that maps to where it draws,
+/// so what spawns there draws on it.
 ///
 /// ```
 /// use glam::Vec2;
@@ -194,12 +238,65 @@ pub struct SpriteFlip(pub bool);
 /// ```
 #[must_use]
 pub fn sprite_point(world: &World, entity: Entity, name: &str) -> Option<Vec2> {
+    let (transform, asset) = drawn_sprite(world, entity)?;
+    Some(spot_on(world, entity, transform, asset, asset.point(name)?))
+}
+
+/// Where the default extract draws `at`, a spot in the pixels of
+/// `entity`'s current sprite from its top-left (redo 8.3): placed as
+/// [`sprite_point`] places a named point, mirrored, scaled, turned, lifted
+/// and through the view, for a spot no manifest names, such as a point
+/// plus an offset. `None` without a `Transform`, a [`Sprite`] or its
+/// registered sprite.
+///
+/// ```
+/// use glam::Vec2;
+/// use std::path::PathBuf;
+/// use tungsten_core::assets::{FilterMode, UvRect};
+/// use tungsten_core::components::SpriteFlip;
+/// use tungsten_core::{AssetRegistry, Sprite, TextureHandle, Transform, World, sprite_spot};
+///
+/// let mut world = World::new();
+/// let mut assets = AssetRegistry::new();
+/// let keg = assets.register_sprite(
+///     "keg".into(), FilterMode::Nearest, 16, 32, PathBuf::from("keg.png"),
+///     TextureHandle(0), UvRect::FULL, None, None, None,
+/// );
+/// world.insert_resource(assets);
+/// let entity = world.spawn_with((Transform::from_position(Vec2::new(100.0, 50.0)), Sprite::new(keg)));
+/// assert_eq!(sprite_spot(&world, entity, [10.0, 4.0]), Some(Vec2::new(110.0, 54.0)));
+/// // Flipped, the spot is mirrored across the image.
+/// world.insert(entity, SpriteFlip(true));
+/// assert_eq!(sprite_spot(&world, entity, [10.0, 4.0]), Some(Vec2::new(106.0, 54.0)));
+/// ```
+#[must_use]
+pub fn sprite_spot(world: &World, entity: Entity, at: [f32; 2]) -> Option<Vec2> {
+    let (transform, asset) = drawn_sprite(world, entity)?;
+    Some(spot_on(world, entity, transform, asset, at))
+}
+
+/// `entity`'s `Transform` and the registered sprite its [`Sprite`] shows.
+fn drawn_sprite(
+    world: &World,
+    entity: Entity,
+) -> Option<(&Transform, &crate::assets::SpriteAsset)> {
     let transform = world.get::<Transform>(entity)?;
     let sprite = world.get::<Sprite>(entity)?;
     let asset = world
         .get_resource::<crate::assets::AssetRegistry>()?
         .sprite(sprite.asset_id)?;
-    let point = asset.point(name)?;
+    Some((transform, asset))
+}
+
+/// Where the default extract draws `at` of `asset` on `entity`, drawn at
+/// `transform`: [`sprite_point`]'s and [`sprite_spot`]'s placing.
+fn spot_on(
+    world: &World,
+    entity: Entity,
+    transform: &Transform,
+    asset: &crate::assets::SpriteAsset,
+    at: [f32; 2],
+) -> Vec2 {
     let flip = world.get::<SpriteFlip>(entity).is_some_and(|flip| flip.0);
     let width = asset.width as f32;
     let mirror = |at: [f32; 2]| if flip { [width - at[0], at[1]] } else { at };
@@ -212,15 +309,19 @@ pub fn sprite_point(world: &World, entity: Entity, name: &str) -> Option<Vec2> {
         }
     };
     // The quad's top-left, as the extract places it: an anchor lands on
-    // the entity's point and the quad turns about it.
-    let mut top_left = transform.position;
+    // the entity's drawn point and the quad turns about it.
+    let orientation = Orientation::of(world);
+    let mut top_left = orientation.to_view(transform.position);
+    if let Some(height) = world.get::<DrawHeight>(entity) {
+        top_left.y -= height.0;
+    }
     if let Some(anchor) = asset.anchor {
         let anchor = Vec2::from(mirror(anchor)) * transform.scale;
         let arm = size * 0.5 - anchor;
         top_left += turn(arm) - arm - anchor;
     }
-    let local = Vec2::from(mirror(point)) * transform.scale;
-    Some(top_left + size * 0.5 + turn(local - size * 0.5))
+    let local = Vec2::from(mirror(at)) * transform.scale;
+    orientation.to_ground(top_left + size * 0.5 + turn(local - size * 0.5))
 }
 
 /// Draws its entity's sprite on the stock sprite pipeline though the sprite

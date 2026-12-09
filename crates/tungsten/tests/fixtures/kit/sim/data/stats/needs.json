@@ -1,0 +1,15 @@
+{
+  "food": {
+    "min": 0,
+    "max": 1,
+    "rate": "food_rate",
+    "urgency": "hunger",
+    "bands": [{ "below": 0.3, "gap": 0.05, "grant": ["need.hungry"], "interrupt": "choose" }]
+  },
+  "food_rate": { "min": -5, "max": 5 },
+  "rest": { "min": 0, "max": 1, "rate": "rest_rate", "urgency": "weariness" },
+  "rest_rate": { "min": -5, "max": 5 },
+  "meals": { "min": 0, "max": 500 },
+  "diligence": { "min": 0, "max": 1 },
+  "satisfaction": {}
+}

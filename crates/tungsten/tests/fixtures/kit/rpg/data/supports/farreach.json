@@ -1,0 +1,11 @@
+{
+  "group": "reach",
+  "lines": [
+    {
+      "stat": "area",
+      "modifier": {
+        "pct": 0.44
+      }
+    }
+  ]
+}

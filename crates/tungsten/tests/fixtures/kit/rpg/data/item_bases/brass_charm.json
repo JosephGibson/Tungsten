@@ -4,6 +4,9 @@
   "tags": ["item", "item.charm"],
   "slot": "charm",
   "price": 20,
+  "ground": "flask_drop",
+  "drop_level": 1,
+  "weight": 100,
   "implicit": [
     { "stat": "pickup_radius", "modifier": { "add": 8 } }
   ]

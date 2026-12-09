@@ -310,3 +310,35 @@ fn a_first_delay_spawns_at_once() {
     let saved = serde_json::to_value(SpawnerSave::from(&Spawner::new("slime", 0.5))).unwrap();
     assert!(saved.get("alive").is_none() && saved.get("first_left").is_none());
 }
+
+/// A `Floors` table: layer `world` (0) the base, `world_1` (1) floor 1's
+/// copy of it.
+fn floors_table(world: &mut World) {
+    use tungsten_core::{Above, Floors, PhysicsLayers, insert_floors};
+    let physics = PhysicsLayers::new([("world".to_owned(), 0), ("world_1".to_owned(), 1)]);
+    let levels: [(i8, &[&str]); 1] = [(1, &["world_1"])];
+    let table = Floors::new(24.0, Above::Hide, &["world"], &levels, &physics).unwrap();
+    assert!(insert_floors(world, table));
+}
+
+#[test]
+fn two_floors_a_spawners_spawns_are_on_its_floor() {
+    use tungsten_core::{Entity, Floor, set_floor};
+    // A nest on floor 1: its slime on floor 1; without a table, on no
+    // floor.
+    for table in [false, true] {
+        let (mut world, mut schedule) = setup();
+        if table {
+            floors_table(&mut world);
+        }
+        let nest = nest(&mut world, Spawner::new("slime", 0.25));
+        set_floor(&mut world, nest, 1);
+        frame(&mut world, &mut schedule, 0.3);
+        let floors: Vec<Option<i8>> = world
+            .query::<(Entity, &Tag)>()
+            .filter(|(_, tag)| tag.name == "slime")
+            .map(|(slime, _)| world.get::<Floor>(slime).map(|floor| floor.0))
+            .collect();
+        assert_eq!(floors, [table.then_some(1)], "table {table}");
+    }
+}

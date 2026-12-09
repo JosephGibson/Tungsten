@@ -354,6 +354,18 @@ impl SimState {
         self.started
     }
 
+    /// The state as a population row keeps it (redo 8.9's second part,
+    /// §2.8): as a save holds it, its space left to the membership that
+    /// finds it again at its promotion, and no kept spans, which a space
+    /// alone holds.
+    pub(crate) fn row_form(&self) -> SimState {
+        SimState {
+            space: None,
+            kept: Vec::new(),
+            ..self.clone()
+        }
+    }
+
     /// The world time of its next event, in world milliseconds; `None` for
     /// none ahead.
     #[must_use]

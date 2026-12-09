@@ -1,0 +1,36 @@
+{
+  "name": "Trail Ration",
+  "icon": "oil_flask",
+  "tags": [
+    "item"
+  ],
+  "stack": 5,
+  "price": 2,
+  "use": [
+    {
+      "effect": {
+        "id": {
+          "duration": 0,
+          "restore": {
+            "stat": "food",
+            "amount": 0.6,
+            "max": "food_max"
+          }
+        }
+      }
+    }
+  ],
+  "spoils": {
+    "hours": 240,
+    "stages": [
+      {
+        "below": 0.5,
+        "use": [
+          {
+            "effect": "stale_ration"
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "contributors": [
+    {
+      "formation": {
+        "of": {
+          "source": {}
+        }
+      }
+    },
+    {
+      "separation": {
+        "with": {
+          "any": [
+            "team.enemy"
+          ]
+        },
+        "radius": 8
+      }
+    }
+  ]
+}

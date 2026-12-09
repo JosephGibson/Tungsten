@@ -147,3 +147,37 @@ fn a_save_round_trips_and_refuses_a_bad_area() {
         );
     }
 }
+
+#[test]
+fn isometric_view_area_is_the_ground_footprint_of_the_view() {
+    let clamped = |iso: bool| {
+        let (mut world, mut schedule) = rig();
+        world.insert_resource(WindowSize {
+            width: 640,
+            height: 360,
+        });
+        let mut camera = CameraState::new();
+        camera.position = Vec2::new(-320.0, 0.0);
+        world.insert_resource(camera);
+        if iso {
+            world.insert_resource(tungsten_core::Orientation::Isometric);
+        }
+        let far = world.spawn_with((StayInView::view(0.0), Position(Vec2::new(900.0, -400.0))));
+        let edge = world.spawn_with((StayInView::view(0.0), Position(Vec2::new(500.0, -150.0))));
+        run(&mut world, &mut schedule);
+        (position(&world, far), position(&world, edge))
+    };
+    // The view (−320, 0)..(320, 360) draws ground (−160, 160), (160, −160),
+    // (200, 520) and (520, 200) at its corners: their box (−160, −160)..
+    // (520, 520) holds the area, a superset, so (500, −150), drawn off the
+    // view at (650, 175), stays.
+    assert_eq!(
+        clamped(true),
+        (Vec2::new(520.0, -160.0), Vec2::new(500.0, -150.0))
+    );
+    // The plain view holds the view's own box, as before.
+    assert_eq!(
+        clamped(false),
+        (Vec2::new(320.0, 0.0), Vec2::new(320.0, 0.0))
+    );
+}

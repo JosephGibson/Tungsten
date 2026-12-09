@@ -1,0 +1,7 @@
+{
+  "tag": "mess_hall",
+  "components": {
+    "space": { "shape": { "rect": [0, 0, 160, 120] } },
+    "tags": ["space.mess"]
+  }
+}

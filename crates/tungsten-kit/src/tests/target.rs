@@ -14,11 +14,12 @@ fn tagged(world: &mut World, at: Vec2) -> Entity {
 }
 
 #[test]
-fn the_three_forms_round_trip_and_anything_else_is_refused() {
+fn the_four_forms_round_trip_and_anything_else_is_refused() {
     for target in [
         Target::source(),
         Target::nearest(hero_filter().none(["boss"])).with_range(64.0),
         Target::point(Vec2::new(640.0, 360.0)),
+        Target::object(),
     ] {
         let saved = serde_json::to_value(&target).unwrap();
         assert_eq!(serde_json::from_value::<Target>(saved).unwrap(), target);
@@ -30,6 +31,8 @@ fn the_three_forms_round_trip_and_anything_else_is_refused() {
     for refused in [
         json!({}),
         json!({ "source": {}, "point": [0, 0] }),
+        json!({ "object": {}, "source": {} }),
+        json!({ "object": { "of": "user" } }),
         json!({ "source": null }),
         json!({ "source": { "depth": 1 } }),
         json!({ "nearest": {} }),
@@ -49,6 +52,57 @@ fn the_three_forms_round_trip_and_anything_else_is_refused() {
             "{refused}"
         );
     }
+}
+
+#[test]
+fn object_is_the_behaviours_object_or_the_hosts_user() {
+    use crate::ai::meetings::{Meet, start};
+    use crate::ai::mind::tests::{holder, insert_mind, object, rig, step};
+    use crate::ai::smart::{Advert, SmartObject, reserve};
+    let (mut world, mut schedule) = rig();
+    insert_mind(
+        &mut world,
+        "near",
+        json!({ "considerations": [{ "input": "distance", "curve": "falloff" }] }),
+    );
+    let bench = object(
+        &mut world,
+        Vec2::new(100.0, 0.0),
+        vec![Advert::new("sit", "loiter")],
+    );
+    let tobin = holder(&mut world, Vec2::ZERO, "near");
+    let target = Target::object();
+    let mut resolver = Resolver::default();
+    let mut resolve =
+        |world: &World, seeker| resolver.resolve(world, &target, seeker, Vec2::ZERO, Measure::Now);
+    assert_eq!(resolve(&world, tobin), None, "no behaviour yet");
+    step(&mut world, &mut schedule);
+    assert_eq!(
+        resolve(&world, tobin),
+        Some((Some(bench), Vec2::new(100.0, 0.0))),
+        "its behaviour's object"
+    );
+    let chat = || Advert::new("chat", "chat").with_meet(Meet::new("host_chat"));
+    // A host without a mind: its meeting's user.
+    let stone = world.spawn_with((Position(Vec2::new(0.0, 200.0)), SmartObject::new([chat()])));
+    let mira = world.spawn_with((Position(Vec2::new(0.0, 150.0)),));
+    assert_eq!(resolve(&world, stone), None);
+    reserve(&mut world, stone, "chat", mira).unwrap();
+    assert_eq!(
+        resolve(&world, stone),
+        Some((Some(mira), Vec2::new(0.0, 150.0)))
+    );
+    // A host with a mind, hosting: its run's object is its user.
+    let host = holder(&mut world, Vec2::new(0.0, -200.0), "near");
+    world.insert(host, SmartObject::new([chat()]));
+    let nell = world.spawn_with((Position(Vec2::new(0.0, -150.0)),));
+    reserve(&mut world, host, "chat", nell).unwrap();
+    assert!(start(&mut world, nell, host));
+    assert_eq!(
+        resolve(&world, host),
+        Some((Some(nell), Vec2::new(0.0, -150.0)))
+    );
+    assert_eq!(Target::object().summary(), "object");
 }
 
 #[test]
@@ -209,4 +263,72 @@ fn the_load_checks_each_tag_naming_its_field() {
     assert_eq!(error.id, "team.plyer");
     let def: TargetDef = serde_json::from_value(json!({ "point": [1, 2] })).unwrap();
     assert!(def.check(&world, "target").is_ok());
+}
+
+#[test]
+fn nearest_takes_a_stance_per_seeker() {
+    use crate::ai::relations::tests::{bare_relations, place};
+    use crate::ai::relations::{Relations, Stance};
+    let mut world = World::new();
+    bare_relations(&mut world);
+    let watchman = world.spawn_with((Position(Vec2::ZERO), Relations::new("watch")));
+    let brigand = world.spawn_with((Position(Vec2::ZERO), Relations::new("brigands")));
+    let townsman = tagged(&mut world, Vec2::new(10.0, 0.0));
+    let raider = tagged(&mut world, Vec2::new(30.0, 0.0));
+    world.insert(raider, Relations::new("brigands"));
+    place(&mut world);
+    let hostile = Target::nearest(hero_filter()).with_stance(Stance::Hostile);
+    let friendly = Target::nearest(hero_filter()).with_stance(Stance::Friendly);
+    let any = Target::nearest(hero_filter());
+    let lookup = |entity: Entity| world.get::<Position>(entity).map(|at| at.0);
+    // One cache of the filter's matches a run, by either door; the stance
+    // checked per seeker.
+    for by in [false, true] {
+        let mut resolver = Resolver::default();
+        resolver.begin();
+        let mut resolve = |target: &Target, seeker: Entity| {
+            if by {
+                resolver.resolve_by(&world, target, seeker, Vec2::ZERO, &lookup)
+            } else {
+                resolver.resolve(&world, target, seeker, Vec2::ZERO, Measure::Now)
+            }
+            .and_then(|(entity, _)| entity)
+        };
+        assert_eq!(
+            resolve(&hostile, watchman),
+            Some(raider),
+            "past the townsman"
+        );
+        assert_eq!(
+            resolve(&hostile, brigand),
+            None,
+            "the brigands hold none hostile"
+        );
+        assert_eq!(resolve(&friendly, brigand), Some(raider), "its own");
+        assert_eq!(
+            resolve(&any, watchman),
+            Some(townsman),
+            "no stance: the nearest"
+        );
+        assert_eq!(resolve(&any, brigand), Some(townsman));
+    }
+    let parsed: Target = serde_json::from_value(
+        json!({ "nearest": { "all": ["team.player"], "stance": "hostile" } }),
+    )
+    .unwrap();
+    assert_eq!(parsed, hostile);
+    let saved = serde_json::to_value(&friendly).unwrap();
+    assert_eq!(serde_json::from_value::<Target>(saved).unwrap(), friendly);
+    assert!(
+        serde_json::from_value::<Target>(
+            json!({ "nearest": { "all": ["team.player"], "stance": [] } })
+        )
+        .is_err()
+    );
+}
+
+#[test]
+#[should_panic(expected = "only a `nearest` target has a stance")]
+fn a_stance_on_a_point_panics() {
+    let _ = Target::point(Vec2::ZERO).with_stance(crate::ai::relations::Stance::Hostile);
 }

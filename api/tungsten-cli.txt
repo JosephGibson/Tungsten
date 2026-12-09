@@ -21,7 +21,32 @@ Commands:
   schema <name>
               Print the JSON Schema of a file format, from this command
               line's engine: ui_screen, ui_theme, room, tileset, batch (a
-              level batch) or script (a run script)
+              level batch), script (a run script) or family (an asset
+              family file)
+  asset add <file>...
+              Copy drawn PNG and Aseprite files into the game, each named
+              by its ID: list each in the manifest, a PNG as a sprite or
+              with --frame a sheet, print the IDs it registers and check
+              the game
+  asset build [<family>...]
+              Build the game's asset families from their family files in
+              tools/families/: the families named, or those whose inputs
+              changed, and every family that uses one; write the files and
+              manifest entries that changed, then check the game
+  asset lock <family>...
+              Lock each family named once the game holds the files a
+              fresh build of it makes: record their SHA-256 in
+              tools/locks.json, which every build holds (D-223)
+  asset review <family>...
+              Write a page to review each family named on: its sprites,
+              sheet and Aseprite frames at 1x and zoomed with their marks,
+              its maps, clips and sounds, and what changed since the last
+              round, in target/tungsten/review/<family>+<family>/; run
+              the checks its family file sets (expect, palette, loops)
+              and exit 1 on a miss once the page is written
+  asset unlock <family>...
+              The owner's: drop each family's lock, a copy of its locked
+              files kept in target/tungsten/locked/<family>/
   level <verb>
               Make, edit, read, check and render the game's rooms: new,
               apply, query, map, describe, check, generate or render,
@@ -59,7 +84,7 @@ Options of render, one of --sheet, --scene, --at and --screen, and -o:
   --zoom <z>        With --at: screen pixels per world pixel (default 1)
   --view <height>   With --at: world pixels from top to bottom
   --size <w>x<h>    The window's and the PNG's size (default 1280x720)
-  --overlay <names> Debug overlays on: physics, kit, by commas
+  --overlay <names> Debug overlays on: physics, kit, view, by commas
   --no-ui           Draw no UI
   --frame <n>       The frame to capture (default 60)
   --loop <from>..<to>/<every>
@@ -71,6 +96,47 @@ Options of render, one of --sheet, --scene, --at and --screen, and -o:
 
 Options of schema:
   -o <path>         Write the schema to <path> instead
+
+Options of asset add:
+  --id <id>         The entry's ID, for one file (default: the file's
+                    name, lowercased, other characters as `_`)
+  --into <folder>   The folder under the manifest's for the copies
+                    (default: sprites)
+  --frame <w>x<h>   Cut each PNG into frames of this size: a sheet
+  --count <n>       The sheet's frames, from its first (default: every
+                    whole frame)
+  --filter nearest|linear
+                    The entries' filter (default: nearest)
+  --anchor <x>,<y>  Each PNG's anchor, in a frame's pixels
+  --replace         Copy over each listed entry's file; the manifest
+                    stays as it is
+  --dry-run         Report what would be written; write nothing
+  --no-check        Leave out the check after the writes
+
+Options of asset build:
+  --all             Build every family
+  --check           Build every family and write nothing: exit 1 when a
+                    file, an entry or a lock differs from the build's
+  --jobs <n>        Run at most <n> builders at once (default: the
+                    machine's threads)
+  --dry-run         Report what would be written; write nothing
+  --no-check        Leave out the check after the writes
+
+Options of asset review:
+  -o <folder>       Write the review in <folder> instead
+  --notes <file>    Record a JSON array of { "id", "note", "answer" }
+                    under the round before this one, which they were taken
+                    on, and show them in its table
+  --no-round        Rewrite the newest round instead of adding one
+  --no-scenes       Leave out the families' scenes
+  --look <file>     Record <file>, a JSON answer to a round's look.md (a
+                    brief for a look with no other context), on that round
+                    while its files give look.md's stamp; draw nothing.
+                    Only -o, --serve and its --port go with it
+  --serve           Serve the review on 127.0.0.1 once it is written, at
+                    port 8765 or the next free of the ten after it, until
+                    Ctrl-C
+  --port <n>        With --serve, the first port to try
 
 Verbs of level, a <room> a rooms ID or a room file:
   new <room>        Make a room file with a render layer and a collision

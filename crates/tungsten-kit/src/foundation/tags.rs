@@ -12,8 +12,8 @@ use tungsten_core::{
 use crate::damage::health::Health;
 
 use crate::foundation::describe::{
-    ARPG, ComponentDescription, FieldDescription, FieldType, PLATFORMER, RPG, SHOOTER, TOP_DOWN,
-    describe, describe_kind, round_trip,
+    ARPG, ComponentDescription, FieldDescription, FieldType, PLATFORMER, RPG, SHOOTER, SIM,
+    TOP_DOWN, describe, describe_kind, round_trip,
 };
 use crate::foundation::inspect::register_rows;
 use crate::foundation::phases::ensure_phases;
@@ -43,10 +43,19 @@ pub(crate) const STATE_TAGS: [&str; 4] = [
 pub(crate) const SIDE_FRONT: &str = "side.front";
 pub(crate) const SIDE_REAR: &str = "side.rear";
 
+/// A ground item lying in a stockpile's cell that accepts it (redo 8.9's
+/// second part, §2.4).
+pub(crate) const HAULING_STORED: &str = "hauling.stored";
+
+/// A blueprint whose every need is met, which its build advert's `when`
+/// reads (redo 8.9's second part, §2.6).
+pub(crate) const CONSTRUCTION_FRAME: &str = "construction.frame";
+
 /// The tags the kit names itself, declared in every game so data names
-/// them: a hit's tracks, its state tags and its sides, with their dotted
-/// ancestors (`delivery`, `side`).
-pub(crate) const KIT_TAGS: [&str; 8] = [
+/// them: a hit's tracks, its state tags and its sides, a stored item's and
+/// a blueprint's frame, with their dotted ancestors (`delivery`, `side`,
+/// `hauling`, `construction`).
+pub(crate) const KIT_TAGS: [&str; 10] = [
     TRACK_HIT,
     TRACK_DOT,
     STATE_TAGS[0],
@@ -55,6 +64,8 @@ pub(crate) const KIT_TAGS: [&str; 8] = [
     STATE_TAGS[3],
     SIDE_FRONT,
     SIDE_REAR,
+    HAULING_STORED,
+    CONSTRUCTION_FRAME,
 ];
 
 /// The stimuli the kit names itself (redo 7.10b), declared in every game so
@@ -574,6 +585,7 @@ impl Plugin for TagsPlugin {
                 .genre(RPG)
                 .genre(SHOOTER)
                 .genre(ARPG)
+                .genre(SIM)
                 .sample(r#"["team.player"]"#)
                 .roundtrip(round_trip::<TagsDef>),
         );

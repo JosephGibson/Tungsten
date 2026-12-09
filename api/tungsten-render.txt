@@ -87,7 +87,7 @@ pub tungsten_render::lighting::FrameLights::more: alloc::vec::Vec<tungsten_rende
 pub tungsten_render::lighting::FrameLights::ubo: tungsten_render::lighting::LightUbo
 impl tungsten_render::lighting::FrameLights
 pub fn tungsten_render::lighting::FrameLights::count(&self) -> u32
-pub fn tungsten_render::lighting::FrameLights::pack(&[tungsten_render::lighting::GpuLight], glam::f32::vec3::Vec3) -> Self
+pub fn tungsten_render::lighting::FrameLights::pack(&[tungsten_render::lighting::GpuLight], glam::f32::vec3::Vec3, f32) -> Self
 impl core::clone::Clone for tungsten_render::lighting::FrameLights
 pub fn tungsten_render::lighting::FrameLights::clone(&self) -> tungsten_render::lighting::FrameLights
 impl core::default::Default for tungsten_render::lighting::FrameLights
@@ -193,6 +193,7 @@ pub fn tungsten_render::lighting::pack_one_light(glam::f32::vec2::Vec2, &tungste
 pub const fn tungsten_render::lighting::tile_grid((u32, u32)) -> (u32, u32)
 pub fn tungsten_render::lighting::tile_reaches(glam::f32::vec2::Vec2, glam::f32::vec2::Vec2, &tungsten_render::lighting::GpuLight) -> bool
 pub const fn tungsten_render::lighting::tile_words(u32) -> u32
+pub fn tungsten_render::lighting::view_light(glam::f32::vec2::Vec2, &tungsten_core::components::Light) -> (glam::f32::vec2::Vec2, tungsten_core::components::Light)
 pub fn tungsten_render::lighting::walks_tiles(u32, bool, u32) -> bool
 pub mod tungsten_render::lit_sprite
 pub struct tungsten_render::lit_sprite::LitSpritePipeline
@@ -1337,7 +1338,7 @@ pub tungsten_render::FrameLights::more: alloc::vec::Vec<tungsten_render::lightin
 pub tungsten_render::FrameLights::ubo: tungsten_render::lighting::LightUbo
 impl tungsten_render::lighting::FrameLights
 pub fn tungsten_render::lighting::FrameLights::count(&self) -> u32
-pub fn tungsten_render::lighting::FrameLights::pack(&[tungsten_render::lighting::GpuLight], glam::f32::vec3::Vec3) -> Self
+pub fn tungsten_render::lighting::FrameLights::pack(&[tungsten_render::lighting::GpuLight], glam::f32::vec3::Vec3, f32) -> Self
 impl core::clone::Clone for tungsten_render::lighting::FrameLights
 pub fn tungsten_render::lighting::FrameLights::clone(&self) -> tungsten_render::lighting::FrameLights
 impl core::default::Default for tungsten_render::lighting::FrameLights

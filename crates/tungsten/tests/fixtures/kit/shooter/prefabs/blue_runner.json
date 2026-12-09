@@ -1,0 +1,21 @@
+{
+  "tag": "blue_runner",
+  "components": {
+    "rigid_body": {
+      "kind": "kinematic",
+      "shape": {
+        "kind": "aabb",
+        "half_extents": [
+          8,
+          8
+        ]
+      }
+    },
+    "tags": [
+      "team.player"
+    ],
+    "relations": {
+      "faction": "blue"
+    }
+  }
+}

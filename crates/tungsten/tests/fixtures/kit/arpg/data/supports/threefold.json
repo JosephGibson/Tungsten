@@ -1,0 +1,29 @@
+{
+  "supports": {
+    "all": [
+      "skill.projectile"
+    ]
+  },
+  "group": "volley",
+  "adds_tags": [],
+  "lines": [
+    {
+      "stat": "projectile_count",
+      "modifier": {
+        "add": 2
+      }
+    },
+    {
+      "stat": "damage",
+      "modifier": {
+        "mul": 0.8
+      }
+    },
+    {
+      "stat": "cost",
+      "modifier": {
+        "mul": 1.3
+      }
+    }
+  ]
+}

@@ -1,15 +1,12 @@
 #!/usr/bin/env python3
-"""Deterministic offline authoring; never invoked by Cargo or the engine."""
+"""Deterministic offline authoring: each family's builder, which `tungsten
+asset build` runs as its file in `families/` says; never invoked by Cargo or
+the engine."""
 import argparse
-from dataclasses import dataclass
-from datetime import date
-import hashlib
 import io
 import json
 from pathlib import Path
 import re
-import tempfile
-from typing import Callable
 
 from PIL import __version__ as pillow_version
 from art import TOOLS, art_families, auxiliary, build_art, relief, validate_sets, validate_sprites
@@ -20,7 +17,7 @@ from sfx import HAND_AUTHORED_SOUNDS, LOOPS, MUSIC, SOUNDS, build_sounds, seam_p
 
 ROOT=TOOLS.parent
 # The template whose shell 01 copies: its fonts come with it, copied byte
-# for byte so `--check` catches drift, and its theme in 01's own colours. The
+# for byte so `tungsten asset build --check` catches drift, and its theme in 01's own colours. The
 # kit's hit flash is the engine's material (redo 7.11), so neither game ships
 # one.
 TEMPLATE=ROOT.parent.parent/'templates'/'basic'
@@ -64,9 +61,6 @@ SERIF_BOLD=ROOT.parent.parent/'assets'/'fonts'/'SourceSerif4'/'static'/'SourceSe
 # Prefab and data sources, copied verbatim under assets/ and listed by file:
 # `prefabs/<id>.json`, `data/<kind>/<id>.json`.
 CONTENT=TOOLS/'content'
-# The accepted families' files' hashes (`D-223`): `--lock` and `--unlock` write
-# it; every run and `--check` hold the locked families to it.
-LOCKS=TOOLS/'locks.json'
 # Named sprite points, in source pixels from the frame's top-left, which a
 # status look's particles follow (7.13a): a keg's fuse tip, the cord shorter
 # in each lit frame, and a goblin's bomb's, which the bomb's turn carries.
@@ -842,23 +836,24 @@ class Watched(dict):
 def art(family):
     """Art family `family`'s builder: its drawing (`art.art_families`), then
     its left-facing twins and the staff light's anchors."""
-    def build(made,sprites,lit):
+    def build(made,stage):
         made.anchors=art_families()[family](made.images,made.lit,made.animations) or {}
         mirror_facing(made.images,made.lit,made.animations);mirror_anchors(made.anchors,made.images)
     return build
 
 
-def level_family(made,sprites,lit):
+def level_family(made,stage):
     """The map, its tileset record, opaque tiles and prefabs, and the
-    moving platforms' decks it draws from the deck tile, all from
-    `sprites`, every family's."""
-    watched=Watched(sprites);tiled,source,prefabs=build_level(watched,lit)
+    moving platforms' decks it draws from the deck tile, all from the
+    stage's sprites, every family's, and its tileset record."""
+    sprites,lit,_=stage.kept()
+    watched=Watched(sprites);tiled,source,prefabs=build_level(watched,lit,tileset=stage.path('tools/tileset.json'))
     made.images={name:dict.__getitem__(watched,name) for name in watched.written}
     made.lit={name for name in made.images if name in lit}
     made.files['assets/tilemaps/level.tmj']=tiled_text(tiled).encode()
     made.entries[('tilemaps','ex10_level')]=dict(path='tilemaps/level.tmj')
-    # The map's tile IDs, read back by the next run, so `--check` fails on a
-    # tileset change.
+    # The map's tile IDs, read back by the next build, so `tungsten asset
+    # build --check` fails on a tileset change.
     made.files['tools/tileset.json']=json_bytes(source['tileset'])
     path='data/opaque_tiles/level.json'
     made.files['assets/'+path]=json_bytes(opaque_tiles(watched,tiled))
@@ -879,7 +874,7 @@ def strings(*data):
         elif isinstance(item,list):yield from strings(*item)
 
 
-def content_family(made,sprites,lit):
+def content_family(made,stage):
     """The shell's fonts, theme, screen files and boot splash, copied from
     the template, 01's serif face, the content's prefabs and data, the glow
     shader and materials, the ambient emitter's prefab and the particle
@@ -926,7 +921,7 @@ def content_family(made,sprites,lit):
     made.entries.update(registered(lambda name:name not in SOUNDS))
 
 
-def bodies_family(made,sprites,lit):
+def bodies_family(made,stage):
     """Each actor's body (`bodies`) as `assets/data/bodies/<actor>.json`."""
     for actor,data in sorted(bodies().items()):
         path=f'data/bodies/{actor}.json'
@@ -951,7 +946,7 @@ def wavs(music):
     """The music and the areas' ambience loops' builder when `music`
     (`sfx.MUSIC`), the sound effects' otherwise: their WAVs and
     registrations."""
-    def build(made,sprites,lit):
+    def build(made,stage):
         names={name for name in SOUNDS if (name in MUSIC)==music}
         for name,data in sorted(build_sounds(names).items()):
             if name in LOOPS and (problem:=seam_problem(name,data)):
@@ -961,56 +956,42 @@ def wavs(music):
     return build
 
 
-@dataclass(frozen=True)
-class Family:
-    """A family's builder, `build(made, sprites, lit)`, and `uses`, the
-    families whose code or art its outputs draw on: `--family` rebuilds a
-    family with every family it uses. A source-driven family is never
-    locked."""
-    build:Callable
-    uses:tuple=()
-    lockable:bool=True
-
-
-# Every output's family, in build order: the art's, whose sprites the level
-# then reads, then the sources' and the sounds'. An output drawn from
-# another family's art is that family's, as each summon's icon is its
-# enemy's (`effects.ICON_FAMILIES`), and draws on the code of the families
-# its family uses: the icons' tiles are the effects', and scenery and the
-# backdrops draw with the terrain's masonry and rock. The level declares
-# every family whose art it reads, which a full run checks. A change to
-# shared code (`pixels.py`, `art.py`, `palette.json`, `actors.py`'s rig
-# helpers, `terrain.RELIEF_PREFIXES`) needs a full run.
+# Every output's family by name and its builder, `build(made, stage)`. Each
+# is a file in `families/` that runs this script with `--family`, and its
+# `uses` name the families whose code or art its outputs draw on, which
+# build first: the art's, whose sprites the level then reads, then the
+# sources' and the sounds'. An output drawn from another family's art is
+# that family's, as each summon's icon is its enemy's
+# (`effects.ICON_FAMILIES`), and draws on the code of the families its
+# family uses: the icons' tiles are the effects', and scenery and the
+# backdrops draw with the terrain's masonry and rock. The level uses every
+# family whose art it reads, which `checks` holds. Each family's inputs are
+# all of this folder's code and data, so a change to shared code
+# (`pixels.py`, `art.py`, `palette.json`, `actors.py`'s rig helpers,
+# `terrain.RELIEF_PREFIXES`) builds every family again.
 FAMILIES={
-    'player':Family(art('player')),
-    'projectiles':Family(art('projectiles'),uses=('effects',)),
-    'balls':Family(art('balls')),
-    'dummy':Family(art('dummy'),uses=('effects',)),
-    **{enemy:Family(art(enemy),uses=('effects',)) for enemy in ('wisp','crawler','beetle','bat','troll','goblin')},
-    'stones':Family(art('stones')),
-    'scenery':Family(art('scenery'),uses=('terrain',)),
-    'props':Family(art('props'),uses=('effects',)),
-    'terrain':Family(art('terrain')),
-    'backdrops':Family(art('backdrops'),uses=('terrain',)),
-    'effects':Family(art('effects')),
-    'tomes':Family(art('tomes'),uses=('effects',)),
+    'player':art('player'),
+    'projectiles':art('projectiles'),
+    'balls':art('balls'),
+    'dummy':art('dummy'),
+    **{enemy:art(enemy) for enemy in ('wisp','crawler','beetle','bat','troll','goblin')},
+    'stones':art('stones'),
+    'scenery':art('scenery'),
+    'props':art('props'),
+    'terrain':art('terrain'),
+    'backdrops':art('backdrops'),
+    'effects':art('effects'),
+    'tomes':art('tomes'),
     # The actors' bodies, from their rigs' table and the hurtboxes their ice
     # is fitted to.
-    'bodies':Family(bodies_family,uses=('player','dummy','wisp','crawler','beetle','bat','troll','goblin','effects')),
-    # The tiles and scenery, the pickups' orbs and the tomes' books.
-    'level':Family(level_family,uses=('terrain','scenery','backdrops','effects','tomes'),lockable=False),
-    'content':Family(content_family,lockable=False),
-    'sounds':Family(wavs(False)),
-    'music':Family(wavs(True)),
+    'bodies':bodies_family,
+    # The map, from the tiles and scenery, the pickups' orbs and the tomes'
+    # books; source-driven, so never locked (`D-223`), as `content` is.
+    'level':level_family,
+    'content':content_family,
+    'sounds':wavs(False),
+    'music':wavs(True),
 }
-
-
-def users(names):
-    """`names` and every family that uses any of them, through every use."""
-    run=set(names)
-    while grown:={name for name,family in FAMILIES.items() if name not in run and run.intersection(family.uses)}:
-        run|=grown
-    return run
 
 
 def entries_of(manifest):
@@ -1035,19 +1016,42 @@ def manifest_of(entries):
     return manifest
 
 
-def kept(base,manifest):
-    """The sprites, lit names and particle configs `manifest` lists under
-    `base`, by name, which a family run reads for the families it leaves
-    out."""
-    from PIL import Image
-    sprites,lit,configs={},set(),{}
-    for key,entry in manifest.get('sprites',{}).items():
-        name=key.removeprefix('ex10_')
-        with Image.open(base/'assets'/entry['path']) as im:sprites[name]=im.copy()
-        if 'normal_map' in entry:lit.add(name)
-    for key,entry in manifest.get('particles',{}).items():
-        configs[key.removeprefix('ex10_')]=json.loads((base/'assets'/entry['path']).read_text())
-    return sprites,lit,configs
+class Stage:
+    """The game as a family's build reads it: a file at its copy under
+    `root` when there is one, else the tree's. `tungsten asset build`'s
+    stage holds the manifest's folder with the finished families' outputs
+    laid over it, and the manifest as it will be written."""
+
+    def __init__(self,root):
+        self.root,self.decoded=Path(root),None
+
+    def path(self,rel):
+        """Game file `rel` where the build reads it: the stage's copy when
+        there is one, else the tree's, as the stage lacks a rebuilt family's
+        former files until it finishes (the level's own decks, when it
+        builds). A file no family makes any more fails the build still, at
+        its load of the stage's manifest."""
+        staged=self.root/rel
+        return staged if staged.is_file() else ROOT/rel
+
+    def manifest(self):
+        return json.loads(self.path('assets/manifest.json').read_text())
+
+    def kept(self):
+        """The sprites, lit names and particle configs the manifest lists,
+        by name, every family's: decoded once."""
+        if self.decoded is None:
+            from PIL import Image
+            sprites,lit,configs={},set(),{}
+            manifest=self.manifest()
+            for key,entry in manifest.get('sprites',{}).items():
+                name=key.removeprefix('ex10_')
+                with Image.open(self.path('assets/'+entry['path'])) as im:sprites[name]=im.copy()
+                if 'normal_map' in entry:lit.add(name)
+            for key,entry in manifest.get('particles',{}).items():
+                configs[key.removeprefix('ex10_')]=json.loads(self.path('assets/'+entry['path']).read_text())
+            self.decoded=sprites,lit,configs
+        return self.decoded
 
 
 def sprite_files(made):
@@ -1075,103 +1079,60 @@ def sprite_files(made):
         made.entries[('data','lantern_anchors','player')]=dict(path=path)
 
 
-def check_level_uses(made):
-    """The level's art comes only from the families it declares it uses."""
-    owners={name:family for family,m in made.items() for records in (m.images,m.animations) for name in records}
-    read={owners[name] for name in made['level'].read if name in owners}-{'level'}
-    if undeclared:=sorted(read-set(FAMILIES['level'].uses)):
-        raise ValueError(f"the level reads the art of {', '.join(undeclared)}: add it to FAMILIES['level'].uses")
+def owners(outs):
+    """Each sprite's and clip's family by name: the inventory's, as the last
+    build left it, under each fragment this build has written. `outs` is
+    the build's folder of family outputs, a folder a family, where
+    `tungsten asset build` keeps them until it ends; None outside a build."""
+    fragments=sorted(outs.glob('*/assets/manifest.json')) if outs else []
+    built={f.parents[1].name:json.loads(f.read_text()) for f in fragments if f.parents[1].name in FAMILIES}
+    inventory=TOOLS/'outputs.json'
+    owned={}
+    for family,record in (json.loads(inventory.read_text()) if inventory.is_file() else {}).items():
+        if family in built:continue
+        for entry in record['entries']:
+            section,_,key=entry.partition('.')
+            if section in ('sprites','animations'):owned[key.removeprefix('ex10_')]=family
+    for family,fragment in built.items():
+        for section in ('sprites','animations'):
+            owned.update({key.removeprefix('ex10_'):family for key in fragment.get(section,{})})
+    return owned
 
 
-def generate(dest,families=None,base=ROOT):
-    """Builds `families`, every family when None, into `dest` and returns
-    each built family's owned paths. A family run writes its families'
-    files, and `assets/manifest.json` and `tools/outputs.json` with the
-    entries and paths of the families it leaves out kept from `base`,
-    whose sprites, clips and configs its checks and the level read. It
-    removes nothing: an output a family stops making stays listed until a
-    full run, and `--check` fails on it until then."""
+def check_level_uses(owned,read):
+    """The level reads art only from the families its family file says it
+    uses, which build before it."""
+    uses=set(json.loads((TOOLS/'families/level.json').read_text())['uses'])
+    if undeclared:=sorted({owned[name] for name in read if name in owned}-{'level'}-uses):
+        raise ValueError(f"the level reads the art of {', '.join(undeclared)}: add it to families/level.json's uses")
+
+
+def pinned():
     if pillow_version!='12.3.0':raise RuntimeError('Use tools/requirements.txt: Pillow==12.3.0')
-    if families is not None and (unknown:=set(families)-set(FAMILIES)):raise ValueError(f'no family {sorted(unknown)}')
-    run=[name for name in FAMILIES if families is None or name in families]
-    manifest=previous={} if families is None else None
-    if families is not None:
-        manifest=json.loads((base/'assets/manifest.json').read_text())
-        previous=json.loads((base/'tools/outputs.json').read_text())
-    sprites,lit,configs=kept(base,manifest)
-    made={}
-    for name in run:
-        made[name]=m=Made();FAMILIES[name].build(m,sprites,lit)
-        sprites.update(m.images);lit.difference_update(m.images);lit.update(m.lit)
-        configs.update(m.configs)
+
+
+def build(name,out,stage):
+    """Family `name`'s build: its files under `out` at their paths in the
+    game, and its entries as the fragment `out/assets/manifest.json`."""
+    pinned();m=Made();FAMILIES[name](m,stage)
+    validate_sprites(m.images,m.lit);sprite_files(m)
+    for path,data in m.files.items():
+        target=out/path;target.parent.mkdir(parents=True,exist_ok=True);target.write_bytes(data)
+    write_json(out/'assets/manifest.json',{section:value for section,value in manifest_of(m.entries).items() if value})
+
+
+def checks(out,stage):
+    """The `checks` family's build, which uses every other family and writes
+    nothing: the whole set's checks over the stage, once every family is
+    built. The sprites' sets, the ice's and the frost's fits and the bodies,
+    then the level, built again in memory: the art it reads against its
+    uses, and the references. The other families' fragments sit beside
+    `out` when the stage is a build's."""
+    pinned();sprites,_,configs=stage.kept()
     validate_sets(sprites);check_ice_fits(sprites);check_frost_fits(sprites);check_bodies(bodies())
-    entries=entries_of(manifest);fresh={}
-    for name,m in made.items():
-        validate_sprites(m.images,m.lit);sprite_files(m)
-        for path in m.files:
-            if path in fresh:raise ValueError(f'{path}: made by {fresh[path]} and {name}')
-            fresh[path]=name
-        entries.update(m.entries)
-    if families is None:check_level_uses(made)
-    manifest=manifest_of(entries)
-    validate_references(manifest,configs,made['level'].source if 'level' in made else None)
-    for m in made.values():
-        for path,data in m.files.items():
-            out=dest/path;out.parent.mkdir(parents=True,exist_ok=True);out.write_bytes(data)
-    write_json(dest/'assets/manifest.json',manifest)
-    write_json(dest/'tools/outputs.json',sorted({*previous,*fresh,'assets/manifest.json','tools/outputs.json'}))
-    return {name:sorted(m.files) for name,m in made.items()}
-
-
-def read_locks():
-    """`tools/locks.json`: each locked family's date and its files' SHA-256s."""
-    locks=json.loads(LOCKS.read_text()) if LOCKS.exists() else {}
-    if unknown:=sorted(set(locks)-set(FAMILIES)):raise SystemExit(f'{LOCKS.name}: no family {", ".join(unknown)}')
-    return locks
-
-
-def sha256(data):
-    return hashlib.sha256(data).hexdigest()
-
-
-def lock_breaks(locks,files,verb='would change'):
-    """A line for each locked family whose files, `{family: {path: SHA-256}}`,
-    are not its lock's: a file changed, gained or lost."""
-    breaks=[]
-    for name,hashes in files.items():
-        if name not in locks:continue
-        held=locks[name]['files']
-        if changed:=sorted(p for p in hashes.keys()|held.keys() if hashes.get(p)!=held.get(p)):
-            more=f' and {len(changed)-12} more' if len(changed)>12 else ''
-            breaks.append(f"{name} is locked ({locks[name]['date']}) and {verb} {', '.join(changed[:12])}{more}; "
-                          f"unlocking it is the owner's call (--unlock {name})")
-    return breaks
-
-
-def hashed(root,paths):
-    """`{family: {path: SHA-256}}` of `paths`' files under `root`, a file
-    that is missing left out."""
-    return {name:{p:sha256((root/p).read_bytes()) for p in files if (root/p).is_file()} for name,files in paths.items()}
-
-
-def lock(names,unlock):
-    """`--lock` and `--unlock`: record each named family's files' hashes,
-    once the tree holds what the family makes, or drop its lock."""
-    locks=read_locks()
-    for name in unlock:
-        if locks.pop(name,None) is None:raise SystemExit(f'{name} is not locked')
-    if refused:=[name for name in names if not FAMILIES[name].lockable]:
-        raise SystemExit(f'{", ".join(refused)}: source-driven, never locked')
-    if names:
-        with tempfile.TemporaryDirectory(prefix='platformer-lock-') as temp:
-            dest=Path(temp);paths=generate(dest,set(names))
-            for name in names:
-                if stale:=[p for p in paths[name] if not (ROOT/p).is_file() or (ROOT/p).read_bytes()!=(dest/p).read_bytes()]:
-                    raise SystemExit(f'{name}: {len(stale)} files differ from what it makes ({", ".join(stale[:5])}); '
-                                     f'generate it first')
-                locks[name]=dict(date=date.today().isoformat(),files=hashed(dest,{name:paths[name]})[name])
-    write_json(LOCKS,locks)
-    print(f'Locked {", ".join(names) or "none"}; unlocked {", ".join(unlock) or "none"}')
+    level=Made();level_family(level,stage)
+    check_level_uses(owners(out.parent if stage.root!=ROOT else None),level.read)
+    validate_references(stage.manifest(),configs,level.source)
 
 
 def validate_references(manifest,configs,source):
@@ -1202,54 +1163,19 @@ def floating_report():
 
 
 def main():
-    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('--check',action='store_true')
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--family',choices=[*FAMILIES,'checks'],metavar='NAME',
+                        help='build this family, as `tungsten asset build` does: '+', '.join([*FAMILIES,'checks']))
+    parser.add_argument('--out',type=Path,help="the folder its files go under, at their paths in the game")
+    parser.add_argument('--stage',type=Path,help="the game as the build stages it, read over the tree (default: the tree)")
     parser.add_argument('--floating',action='store_true',help='list the scenery that floats and exit 1 on any')
-    parser.add_argument('--family',action='append',choices=FAMILIES,metavar='NAME',
-                        help='build only this family and every family that uses it (repeatable): '+', '.join(FAMILIES))
-    parser.add_argument('--lock',action='append',choices=FAMILIES,metavar='NAME',
-                        help="record this family's files' hashes in locks.json, once the tree holds what it makes (repeatable)")
-    parser.add_argument('--unlock',action='append',choices=FAMILIES,metavar='NAME',
-                        help="drop this family's lock, the owner's call (repeatable)")
     args=parser.parse_args()
     if args.floating:floating_report()
-    if args.lock or args.unlock:return lock(args.lock or [],args.unlock or [])
-    if args.check and args.family:parser.error('--check is whole: drop --family')
-    run=None if args.family is None else users(args.family)
-    locks=read_locks()
-    with tempfile.TemporaryDirectory(prefix='platformer-generate-') as temp:
-        dest=Path(temp);paths=generate(dest,run)
-        # Before anything is written: no locked family's files may change.
-        breaks=lock_breaks(locks,hashed(dest,paths))
-        owned=json.loads((dest/'tools/outputs.json').read_text())
-        previous=json.loads((TOOLS/'outputs.json').read_text()) if (TOOLS/'outputs.json').exists() else json.loads((TOOLS/'legacy_outputs.json').read_text())
-        obsolete=sorted(set(previous)-set(owned))
-        if args.check:
-            changed=[p for p in owned if not (ROOT/p).exists() or (ROOT/p).read_bytes()!=(dest/p).read_bytes()]
-            changed += [p for p in obsolete if (ROOT/p).exists()]
-            # No uncovered stray PNGs or configs may silently evade the inventory.
-            expected=set(owned)|{'assets/'+path for path in HAND_AUTHORED_SOUNDS}
-            changed += [str(p.relative_to(ROOT)) for p in (ROOT/'assets').rglob('*') if p.is_file() and str(p.relative_to(ROOT)) not in expected]
-            # And every locked file in the tree holds its hash.
-            breaks+=lock_breaks(locks,hashed(ROOT,{name:list(held['files']) for name,held in locks.items()}),'changed in the tree')
-            if changed or breaks:
-                raise SystemExit('\n'.join([*(['Generated outputs differ: '+', '.join(sorted(set(changed)))] if changed else []),*breaks]))
-            print(f'OK: {len(owned)} owned outputs match and {len(locks)} locked families hold; art, level, references and budgets validated')
-        else:
-            if breaks:raise SystemExit('\n'.join(breaks))
-            for path in obsolete:
-                # Only the explicit previous inventory authorizes deletion.
-                (ROOT/path).unlink(missing_ok=True)
-            # A file whose bytes are unchanged stays untouched, so the hot-reload
-            # watcher and `git status` see only real changes. A family run
-            # writes its families' files and the two shared ones.
-            mine=owned if run is None else [*(p for ps in paths.values() for p in ps),'assets/manifest.json','tools/outputs.json']
-            written=0
-            for path in mine:
-                target,data=ROOT/path,(dest/path).read_bytes()
-                if target.is_file() and target.read_bytes()==data:continue
-                target.parent.mkdir(parents=True,exist_ok=True);target.write_bytes(data);written+=1
-            built='' if run is None else ' of '+', '.join(name for name in FAMILIES if name in run)
-            print(f'Wrote {written} of {len(mine)} outputs{built}, the rest unchanged; removed {len(obsolete)} obsolete owned files')
+    if args.family is None or args.out is None:
+        parser.error('name a --family and its --out, or run `tungsten asset build` from the game\'s folder')
+    stage=Stage(args.stage or ROOT)
+    if args.family=='checks':checks(args.out,stage)
+    else:build(args.family,args.out,stage)
 
 
 if __name__=='__main__':main()

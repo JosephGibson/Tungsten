@@ -9,6 +9,7 @@ use tungsten_core::{Entity, Plugin, Schedule, Time, World, system};
 use crate::foundation::inspect::register_rows_with;
 use crate::foundation::phases::{Phase, ensure_phases};
 use crate::foundation::saved::order_of;
+use crate::lifecycle::hit_stop::Stopped;
 
 /// A hook a state runs: the world and the entity whose machine it is.
 type Hook = fn(&mut World, Entity);
@@ -398,7 +399,8 @@ impl<S: Copy + Eq + 'static> Plugin for StateMachinePlugin<S> {
     }
 }
 
-/// One step's visits; `entities` is the system's scratch list.
+/// One step's visits, a stopped entity's machine waiting; `entities` is
+/// the system's scratch list.
 fn visit_all<S: Copy + Eq + 'static>(
     world: &mut World,
     hooks: &Hooks<S>,
@@ -416,6 +418,7 @@ fn visit_all<S: Copy + Eq + 'static>(
     );
     let order = order_of(world);
     entities.sort_unstable_by_key(|&entity| order.key(entity));
+    Stopped::of(world).drop_from(entities);
     for &entity in entities.iter() {
         visit(world, hooks, entity, dt);
     }

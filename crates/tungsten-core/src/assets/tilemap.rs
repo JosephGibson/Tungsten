@@ -56,6 +56,10 @@ struct TiledMap {
     tileheight: u32,
     width: u32,
     height: u32,
+    /// Tiled's map orientation; absent reads as `orthogonal`, the only one
+    /// the loader takes.
+    #[serde(default)]
+    orientation: Option<String>,
     tilesets: Vec<TiledTileset>,
     layers: Vec<TiledLayer>,
 }
@@ -201,6 +205,12 @@ pub struct TileProps {
     /// stays one cell. A room's tileset file sets it; the Tiled loader does
     /// not.
     pub whole: bool,
+    /// The tile drawn in this one's place while it stands in front of a
+    /// [`ViewFocus`](crate::ViewFocus) under the isometric view (redo 8.12):
+    /// a wall cut low, [`EMPTY_TILE`] for none. Draw-only, as `whole` is:
+    /// out of the map's fingerprint. A room's tileset file sets it; the
+    /// Tiled loader does not.
+    pub cut: TileIndex,
 }
 
 /// The default [`TileProps`], which a tile without its own reads.
@@ -214,6 +224,7 @@ static PLAIN_TILE: TileProps = TileProps {
     weight: 1,
     slope: None,
     whole: false,
+    cut: EMPTY_TILE,
 };
 
 /// A slope tile's shape: how far its sloped face rises across the cell and
@@ -346,6 +357,12 @@ impl TileProps {
                 ));
             }
         }
+        if self.cut >= 0 && self.cut as usize >= tiles {
+            return Err(format!(
+                "`cut` tile {} is past the tileset's {tiles} entries",
+                self.cut
+            ));
+        }
         if let Some(mask) = self.mask {
             if mask > 15 {
                 return Err(format!("`mask` must be 0 to 15 (got {mask})"));
@@ -390,8 +407,9 @@ impl Default for LayerPhysics {
 }
 
 /// How a render layer draws among the sprites (redo 7.9), from its Tiled
-/// properties `z` and `unlit` and its tint. The default, as without them,
-/// draws under every sprite, lit as its tiles are, untinted.
+/// properties `z` and `unlit` and its tint, and a room layer's floor (redo
+/// 8.13). The default, as without them, draws under every sprite, lit as
+/// its tiles are, untinted, on floor 0.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LayerDraw {
     /// Its place among the sprites by `Sprite.z_order`: after every sprite
@@ -401,15 +419,19 @@ pub struct LayerDraw {
     pub unlit: bool,
     /// Multiplied into each tile's colour, as sRGB bytes.
     pub tint: [u8; 4],
+    /// The floor it draws on (redo 8.13): under a `Floors` table, lifted by
+    /// the storey and drawn in its floor's band; 0 by default.
+    pub floor: i8,
 }
 
 impl LayerDraw {
-    /// Under every sprite, lit as its tiles are, untinted: a layer without
-    /// the properties.
+    /// Under every sprite, lit as its tiles are, untinted, on floor 0: a
+    /// layer without the properties.
     pub const DEFAULT: Self = Self {
         z: None,
         unlit: false,
         tint: [255; 4],
+        floor: 0,
     };
 }
 
@@ -702,8 +724,8 @@ impl TilemapData {
     /// When `tile` is not an entry of the tileset, or `props` breaks a rule
     /// of [`TileProps`]'s fields: an empty `material`, a `health` not finite
     /// and above 0, a `broken` tile without `health` or past the tileset, a
-    /// `mask` past 15 or without `style`, a `weight` of 0, or one other than
-    /// 1 without `mask`.
+    /// `cut` tile past it, a `mask` past 15 or without `style`, a `weight` of
+    /// 0, or one other than 1 without `mask`.
     #[track_caller]
     pub fn set_tile_props(&mut self, tile: TileIndex, props: TileProps) {
         let count = self.tileset.len();
@@ -835,6 +857,19 @@ impl TilemapData {
                 path: path.clone(),
                 error,
             })?;
+        // An isometric map read as orthogonal would load as a grid of its
+        // tile size, drawn wrong with no word.
+        if let Some(orientation) = tiled.orientation.as_deref()
+            && orientation != "orthogonal"
+        {
+            return Err(TilemapError::Invalid {
+                path,
+                message: format!(
+                    "orientation '{orientation}' is not supported: a .tmj map loads orthogonal; \
+                     a room's \"orientation\": \"isometric\" draws a level isometric"
+                ),
+            });
+        }
 
         // Single embedded tileset; sprite IDs come from tile properties.
         let ts = tiled
@@ -1061,6 +1096,45 @@ impl TilemapData {
             self.width as f32 * self.tile_width as f32,
             self.height as f32 * self.tile_height as f32,
         )
+    }
+
+    /// The column and row of the cell under `point` for the map placed with
+    /// its top-left at `origin` ([`TilemapInstance::origin`]):
+    /// `floor((point − origin) / tile)`, rows counting from the map's top,
+    /// world y down. `None` outside the map or for a point that is not
+    /// finite.
+    ///
+    /// ```
+    /// use glam::Vec2;
+    /// use tungsten_core::TilemapData;
+    ///
+    /// let map = TilemapData::new(16, 16, 4, 3);
+    /// let origin = Vec2::new(100.0, 50.0);
+    /// assert_eq!(map.cell_at(origin, Vec2::new(117.0, 50.0)), Some((1, 0)));
+    /// assert_eq!(map.cell_centre(origin, 1, 0), Vec2::new(124.0, 58.0));
+    /// assert_eq!(map.cell_at(origin, Vec2::new(99.0, 60.0)), None);
+    /// ```
+    #[must_use]
+    pub fn cell_at(&self, origin: Vec2, point: Vec2) -> Option<(u32, u32)> {
+        let local = point - origin;
+        let col = (local.x / self.tile_width as f32).floor();
+        let row = (local.y / self.tile_height as f32).floor();
+        let inside =
+            col >= 0.0 && row >= 0.0 && col < self.width as f32 && row < self.height as f32;
+        inside.then_some((col as u32, row as u32))
+    }
+
+    /// The world centre of cell `(col, row)` for the map placed with its
+    /// top-left at `origin`: `origin + (col + ½, row + ½) · tile`, the
+    /// inverse of [`cell_at`](Self::cell_at). A cell outside the map gives
+    /// the centre it would have.
+    #[must_use]
+    pub fn cell_centre(&self, origin: Vec2, col: u32, row: u32) -> Vec2 {
+        origin
+            + Vec2::new(
+                (col as f32 + 0.5) * self.tile_width as f32,
+                (row as f32 + 0.5) * self.tile_height as f32,
+            )
     }
 }
 

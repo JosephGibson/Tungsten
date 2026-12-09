@@ -263,6 +263,123 @@
     },
     "porter": {
       "path": "prefabs/porter.json"
+    },
+    "tracker": {
+      "path": "prefabs/tracker.json"
+    },
+    "vault_door": {
+      "path": "prefabs/vault_door.json"
+    },
+    "mote": {
+      "path": "prefabs/mote.json"
+    },
+    "prowler": {
+      "path": "prefabs/prowler.json"
+    },
+    "sneak": {
+      "path": "prefabs/sneak.json"
+    },
+    "smoke_pot": {
+      "path": "prefabs/smoke_pot.json"
+    },
+    "pebble": {
+      "path": "prefabs/pebble.json"
+    },
+    "well": {
+      "path": "prefabs/well.json"
+    },
+    "warder": {
+      "path": "prefabs/warder.json"
+    },
+    "warder_post": {
+      "path": "prefabs/warder_post.json"
+    },
+    "ring_turret": {
+      "path": "prefabs/ring_turret.json"
+    },
+    "ring_shard": {
+      "path": "prefabs/ring_shard.json"
+    },
+    "skitter": {
+      "path": "prefabs/skitter.json"
+    },
+    "stalker_dummy": {
+      "path": "prefabs/stalker_dummy.json"
+    },
+    "archer": {
+      "path": "prefabs/archer.json"
+    },
+    "charge_arrow": {
+      "path": "prefabs/charge_arrow.json"
+    },
+    "warren": {
+      "path": "prefabs/warren.json"
+    },
+    "warren_rat": {
+      "path": "prefabs/warren_rat.json"
+    },
+    "lurcher": {
+      "path": "prefabs/lurcher.json"
+    },
+    "hare": {
+      "path": "prefabs/hare.json"
+    },
+    "drover": {
+      "path": "prefabs/drover.json"
+    },
+    "hunted": {
+      "path": "prefabs/hunted.json"
+    },
+    "wolf": {
+      "path": "prefabs/wolf.json"
+    },
+    "wary_grazer": {
+      "path": "prefabs/wary_grazer.json"
+    },
+    "grazer": {
+      "path": "prefabs/grazer.json"
+    },
+    "crosser": {
+      "path": "prefabs/crosser.json"
+    },
+    "watchdog": {
+      "path": "prefabs/watchdog.json"
+    },
+    "rambler": {
+      "path": "prefabs/rambler.json"
+    },
+    "herald": {
+      "path": "prefabs/herald.json"
+    },
+    "traveller": {
+      "path": "prefabs/traveller.json"
+    },
+    "greeter": {
+      "path": "prefabs/greeter.json"
+    },
+    "jackal": {
+      "path": "prefabs/jackal.json"
+    },
+    "bullock": {
+      "path": "prefabs/bullock.json"
+    },
+    "poacher": {
+      "path": "prefabs/poacher.json"
+    },
+    "keeper": {
+      "path": "prefabs/keeper.json"
+    },
+    "salvager": {
+      "path": "prefabs/salvager.json"
+    },
+    "salvage_heap": {
+      "path": "prefabs/salvage_heap.json"
+    },
+    "cache": {
+      "path": "prefabs/cache.json"
+    },
+    "barricade_plan": {
+      "path": "prefabs/barricade_plan.json"
     }
   },
   "data": {
@@ -283,6 +400,15 @@
       },
       "state": {
         "path": "data/state_tags.json"
+      },
+      "minds": {
+        "path": "data/mind_tags.json"
+      },
+      "haul": {
+        "path": "data/haul_tags.json"
+      },
+      "build": {
+        "path": "data/build_tags.json"
       }
     },
     "stats": {
@@ -291,6 +417,9 @@
       },
       "sim": {
         "path": "data/stats/sim.json"
+      },
+      "build": {
+        "path": "data/stats/build.json"
       }
     },
     "cue_rules": {
@@ -398,6 +527,23 @@
       },
       "sheltered": {
         "path": "data/effects/sheltered.json"
+      },
+      "smoke": {
+        "path": "data/effects/smoke.json"
+      },
+      "smouldering": {
+        "path": "data/effects/smouldering.json"
+      },
+      "routed": {
+        "path": "data/effects/routed.json"
+      }
+    },
+    "factions": {
+      "hounds": {
+        "path": "data/factions/hounds.json"
+      },
+      "ramblers": {
+        "path": "data/factions/ramblers.json"
       }
     },
     "curves": {
@@ -432,11 +578,57 @@
       },
       "chain_bolt": {
         "path": "data/abilities/chain_bolt.json"
+      },
+      "toss_pebble": {
+        "path": "data/abilities/toss_pebble.json"
+      },
+      "ring": {
+        "path": "data/abilities/ring.json"
+      },
+      "flee_shot": {
+        "path": "data/abilities/flee_shot.json"
+      },
+      "charge_bow": {
+        "path": "data/abilities/charge_bow.json"
       }
     },
     "offers": {
       "hero_offers": {
         "path": "data/offers/hero_offers.json"
+      }
+    },
+    "influence": {
+      "lurchers": {
+        "path": "data/influence/lurchers.json"
+      }
+    },
+    "patterns": {
+      "pursue": {
+        "path": "data/patterns/pursue.json"
+      },
+      "evade": {
+        "path": "data/patterns/evade.json"
+      },
+      "drive": {
+        "path": "data/patterns/drive.json"
+      },
+      "pack": {
+        "path": "data/patterns/pack.json"
+      },
+      "wary_graze": {
+        "path": "data/patterns/wary_graze.json"
+      },
+      "graze": {
+        "path": "data/patterns/graze.json"
+      },
+      "cross": {
+        "path": "data/patterns/cross.json"
+      },
+      "circle": {
+        "path": "data/patterns/circle.json"
+      },
+      "dart": {
+        "path": "data/patterns/dart.json"
       }
     },
     "interactions": {
@@ -472,6 +664,9 @@
       },
       "shards_cut_flesh": {
         "path": "data/interactions/shards_cut_flesh.json"
+      },
+      "smoke_settles": {
+        "path": "data/interactions/smoke_settles.json"
       }
     },
     "speakers": {
@@ -517,6 +712,56 @@
     "cutscenes": {
       "gate_opens": {
         "path": "data/cutscenes/gate_opens.json"
+      }
+    },
+    "behaviours": {
+      "drink": {
+        "path": "data/behaviours/drink.json"
+      },
+      "take_cover": {
+        "path": "data/behaviours/take_cover.json"
+      },
+      "fall_back": {
+        "path": "data/behaviours/fall_back.json"
+      },
+      "hail": {
+        "path": "data/behaviours/hail.json"
+      },
+      "greet": {
+        "path": "data/behaviours/greet.json"
+      },
+      "worry": {
+        "path": "data/behaviours/worry.json"
+      },
+      "stash": {
+        "path": "data/behaviours/stash.json"
+      },
+      "board": {
+        "path": "data/behaviours/board.json"
+      }
+    },
+    "minds": {
+      "warder": {
+        "path": "data/minds/warder.json"
+      },
+      "herald": {
+        "path": "data/minds/herald.json"
+      },
+      "greeter": {
+        "path": "data/minds/greeter.json"
+      },
+      "jackal": {
+        "path": "data/minds/jackal.json"
+      }
+    },
+    "acts": {
+      "poach": {
+        "path": "data/acts/poach.json"
+      }
+    },
+    "item_bases": {
+      "salvage": {
+        "path": "data/item_bases/salvage.json"
       }
     }
   },
@@ -624,11 +869,17 @@
     },
     "tower": {
       "path": "rooms/tower.json"
+    },
+    "maze": {
+      "path": "rooms/maze.json"
     }
   },
   "tilesets": {
     "td_rock": {
       "path": "tilesets/td_rock.json"
+    },
+    "td_vault": {
+      "path": "tilesets/td_vault.json"
     }
   }
 }

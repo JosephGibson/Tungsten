@@ -2,10 +2,13 @@
 //! stands lower draws in front.
 
 use serde::{Deserialize, Serialize};
-use tungsten_core::{Entity, Plugin, Schedule, SpawnContext, Sprite, Transform, World, system};
+use tungsten_core::{
+    Entity, Orientation, Plugin, Schedule, SpawnContext, Sprite, Transform, World, system,
+};
 
 use crate::foundation::describe::{
-    Bound, ComponentDescription, FieldDescription, FieldType, RPG, TOP_DOWN, describe, round_trip,
+    ARPG, Bound, ComponentDescription, FieldDescription, FieldType, RPG, SIM, TOP_DOWN, describe,
+    round_trip,
 };
 use crate::foundation::finite;
 use crate::foundation::inspect::register_rows_with;
@@ -27,8 +30,14 @@ const DEPTH_SORT_COMPONENT: &str = "depth_sort";
 /// base lifts a layer of sorted sprites over another. It needs a `Sprite`,
 /// writes nothing else, and works on children.
 ///
+/// Under the isometric view ([`Orientation`], redo 8.12) it sorts on the
+/// view's y, `Orientation::to_view(position).y`, half the ground's x + y,
+/// so what stands nearer the screen's bottom draws in front; the offset is
+/// then view pixels.
+///
 /// Scene name `depth_sort`: `{ "offset": 32, "base": 0 }`, `offset` in
-/// world pixels and `base` a whole number, both 0 by default. It is data: a
+/// world pixels (view pixels under the isometric view) and `base` a whole
+/// number, both 0 by default. It is data: a
 /// game's save can hold it.
 ///
 /// # Examples
@@ -80,7 +89,8 @@ impl DepthSort {
         }
     }
 
-    /// The sort, on the point `offset` world pixels below the drawn point.
+    /// The sort, on the point `offset` world pixels below the drawn point
+    /// (view pixels under the isometric view).
     ///
     /// # Panics
     ///
@@ -132,7 +142,7 @@ impl Plugin for DepthSortPlugin {
             world,
             ComponentDescription::new(
                 DEPTH_SORT_COMPONENT,
-                "Sorts the entity's sprite by how low it stands: z_order = base + round(y + offset), so what stands lower draws in front.",
+                "Sorts the entity's sprite by how low it stands: z_order = base + round(y + offset), y how far down the screen its point draws (under the isometric view, half its ground x + y), so what stands lower draws in front.",
             )
             .field(
                 FieldDescription::new(
@@ -141,7 +151,7 @@ impl Plugin for DepthSortPlugin {
                         min: Bound::Open,
                         max: Bound::Open,
                     },
-                    "world pixels from the drawn point down to the feet, such as the sprite's height",
+                    "world pixels from the drawn point down to the feet, such as the sprite's height; view pixels under the isometric view",
                 )
                 .default("0.0"),
             )
@@ -158,6 +168,8 @@ impl Plugin for DepthSortPlugin {
             )
             .genre(TOP_DOWN)
             .genre(RPG)
+            .genre(ARPG)
+            .genre(SIM)
             .sample("{}")
             .roundtrip(round_trip::<DepthSortDef>),
         );
@@ -202,11 +214,14 @@ impl From<DepthSort> for DepthSortDef {
     }
 }
 
-/// Sets every depth-sorted sprite's `z_order` from how low it stands.
+/// Sets every depth-sorted sprite's `z_order` from how low it stands: on
+/// the view's y under the isometric view.
 fn depth_sort(world: &mut World) {
+    let orientation = Orientation::of(world);
     for (sort, transform, sprite) in world.query_mut::<(&DepthSort, &Transform, &mut Sprite)>() {
-        let depth = f64::from(sort.base)
-            + (f64::from(transform.position.y) + f64::from(sort.offset)).round();
+        // The plain view's y is the ground's own.
+        let y = orientation.to_view(transform.position).y;
+        let depth = f64::from(sort.base) + (f64::from(y) + f64::from(sort.offset)).round();
         sprite.z_order = depth.clamp(f64::from(i32::MIN), f64::from(i32::MAX)) as i32;
     }
 }

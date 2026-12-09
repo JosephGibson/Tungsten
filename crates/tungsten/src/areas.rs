@@ -26,8 +26,8 @@ use tungsten_core::post::{FadeParams, ScreenFade};
 use tungsten_core::save::{AreaError, RestoreError, enter_area};
 use tungsten_core::schedule::names::{STATE_DISPATCHER, UI_STATE_ROOTS};
 use tungsten_core::{
-    Bundle, CameraController, Entity, EventQueue, Plugin, Schedule, Stage, Time, Transform, World,
-    system,
+    Bundle, CameraController, Climb, Entity, EventQueue, Floors, Plugin, Schedule, Stage, Time,
+    Transform, World, set_floor, system,
 };
 
 use crate::kit::{Tags, Travel, TravelError, TravelRequest, may_travel, request_travel};
@@ -538,11 +538,12 @@ fn advance(world: &mut World, change: &mut Change) -> bool {
                 );
                 return true;
             }
-            let at = spawned
-                .place(&change.travel.place)
+            let place = spawned.place(&change.travel.place);
+            let at = place
                 .and_then(|place| spot(&place.shape))
                 .unwrap_or(Vec2::ZERO);
-            land(world, change.travel.who, at);
+            let floor = place.map_or(0, |place| place.floor);
+            land(world, change.travel.who, at, Some(floor));
             let areas = world.resource_mut::<Areas>();
             areas.current = Some(room.clone());
             areas.last_error = None;
@@ -571,10 +572,18 @@ fn advance(world: &mut World, change: &mut Change) -> bool {
     }
 }
 
-/// Puts `who` at `at` and cuts the camera to it.
-fn land(world: &mut World, who: Entity, at: Vec2) {
+/// Puts `who` at `at`, under a `Floors` table on `floor` when given, its
+/// place's, a climb it was on dropped (redo 8.13), and cuts the camera to
+/// it.
+fn land(world: &mut World, who: Entity, at: Vec2, floor: Option<i8>) {
     if world.is_alive(who) {
+        world.remove_component::<Climb>(who);
         teleport(world, who, at);
+        if let Some(floor) = floor
+            && world.has_resource::<Floors>()
+        {
+            set_floor(world, who, floor);
+        }
     }
     if let Some(camera) = world.get_resource_mut::<CameraController>() {
         camera.cut_to(at);
@@ -613,7 +622,7 @@ fn go_back(world: &mut World, change: &mut Change, spawner: &dyn Spawner, error:
             log::error!("areas: going back to `{from}`: {err}");
         }
     }
-    land(world, change.travel.who, change.back);
+    land(world, change.travel.who, change.back, None);
     lift(world, change, None);
 }
 

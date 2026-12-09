@@ -10,32 +10,46 @@ use std::path::PathBuf;
 use glam::Vec2;
 use tungsten::core::assets::TextureHandle;
 use tungsten::core::{
-    AnimationState, AssetRegistry, CameraState, Config, Entity, FilterMode, Light, ParallaxLayer,
-    ParticleEmitter, Position, Sprite, TilemapInstance, Transform, Visibility, World,
+    AnimationState, AssetRegistry, CameraState, Config, Entity, FilterMode, Floor, Floors,
+    LayerKind, Light, Orientation, ParallaxLayer, ParticleEmitter, Position, Sprite,
+    TilemapInstance, TilemapRegistry, Transform, ViewFocus, Visibility, World,
     parallax_world_position,
 };
 use tungsten::testing::{CounterGuard, Harness, allocations};
-use tungsten::{FrameTimings, WindowSize};
+use tungsten::{FrameTimings, RenderCounts, WindowSize, view_box};
 
 use crate::areas::{self, Drive};
 use crate::blast::{self, BlastCounts};
 use crate::boot;
+use crate::bullets::{self, BulletsCounts};
 use crate::churn::Life;
-use crate::counters::BenchCounters;
+use crate::counters::{BenchCounters, FrameCounters};
+use crate::crowd::{self, CrowdBenchCounts, CrowdState};
 use crate::cutscene::{self, Replay};
+use crate::encounters::{self, EncountersCounts, EncountersState, Villager};
+use crate::floors::{self, FloorsCounts, FloorsState, Resident};
 use crate::r#gen::{self, TextureSink};
 use crate::generate::{self, GenerateCounts, GenerateState};
+use crate::horde::{HordeCounts, HordeTally};
+use crate::iso::{self, IsoCounts};
 use crate::items::{self, ItemsCounts};
 use crate::knobs::{self, BenchConfig};
+use crate::loot::{self, LootCounts};
+use crate::navigation::{self, NavState};
+use crate::perception::{self, PerceptionBenchCounts};
 use crate::physics::Ball;
 use crate::piles::{self, PileCounts};
 use crate::rooms::{self, RoomCounts};
 use crate::saves::SaveCounts;
+use crate::sim::{self, SimCounts, SimRun};
 use crate::spread::{self, SpreadCounts};
 use crate::story::{self, StoryCounts};
+use crate::surround::{self, SurroundCounts};
 use crate::terrain::{self, TerrainCounts};
 use crate::view::{self, ViewSprite};
+use crate::volleys::{self, VolleysCounts};
 use crate::{BENCHES, bench_app, gpu, particles};
+use crate::{minds, squads};
 
 /// Frames each guard counts after its row's warm-up.
 const WINDOW: u32 = 60;
@@ -83,7 +97,8 @@ fn harness(cfg: &BenchConfig) -> Harness {
         .collect();
     let mut textures = HeadlessTextures(handles.into_iter());
     match cfg.bench.name {
-        "physics" | "ecs" | "churn" | "saves" | "spread" | "story" | "items" | "cutscene" => {
+        "physics" | "ecs" | "churn" | "saves" | "spread" | "story" | "items" | "cutscene"
+        | "bullets" | "volleys" | "horde" | "loot" => {
             r#gen::register_view_textures(harness.world_mut(), &mut textures);
         }
         "particles" => {
@@ -102,6 +117,16 @@ fn harness(cfg: &BenchConfig) -> Harness {
         "rooms" => rooms::startup(harness.world_mut(), &mut textures, cfg),
         "generate" => generate::startup(harness.world_mut(), &mut textures),
         "areas" => areas::startup(harness.world_mut(), &mut textures, cfg),
+        "navigation" => navigation::startup(harness.world_mut(), &mut textures),
+        "perception" => perception::startup(harness.world_mut(), &mut textures, cfg),
+        "minds" => minds::startup(harness.world_mut(), &mut textures),
+        "squads" => squads::startup(harness.world_mut(), &mut textures),
+        "surround" => surround::startup(harness.world_mut(), &mut textures),
+        "crowd" => crowd::startup(harness.world_mut(), &mut textures, cfg),
+        "encounters" => encounters::startup(harness.world_mut(), &mut textures, cfg),
+        "sim" => sim::startup(harness.world_mut(), &mut textures, cfg),
+        "iso" => iso::startup(harness.world_mut(), &mut textures, cfg),
+        "floors" => floors::startup(harness.world_mut(), &mut textures, cfg),
         other => panic!("no guard startup for bench {other}"),
     }
     harness
@@ -1013,4 +1038,1191 @@ fn guards_cutscene() {
         "cutscene: the guard drew nothing"
     );
     reading.check(manifest_path("src/tests/guards/cutscene.json"));
+}
+
+/// `navigation` at `min` (8.2's first plan): the line breaks across every
+/// path at frame 30, in the warm-up, so every navigator has searched again
+/// by the window; the queue holds at most the navigators, the movers share
+/// one field, and the line is set back and broken again in the window.
+#[test]
+fn guards_navigation() {
+    use tungsten::kit::{AiQueue, AiWork, NavGrids, Navigator};
+    let bench = knobs::select(BENCHES, Some("navigation")).expect("a bench");
+    let cfg = knobs::resolve(bench, Some("min"), None, None).expect("a configuration");
+    assert_eq!(
+        cfg.row(),
+        "navigation",
+        "the configuration measures another row"
+    );
+    let mut harness = harness(&cfg);
+    let (navigators, movers) = (knob(&cfg, "navigators"), knob(&cfg, "movers"));
+    {
+        let world = harness.world();
+        let flowing = world
+            .query::<&Navigator>()
+            .filter(|navigator| navigator.is_flowing())
+            .count() as u64;
+        assert_eq!(count::<navigation::Lap>(world), navigators, "navigators");
+        assert_eq!(flowing, movers, "movers");
+        assert_eq!(count::<TilemapInstance>(world), 1, "the room");
+    }
+    let reading = measure_checking(
+        &mut harness,
+        cfg.bench.warmup,
+        tiled_drawable,
+        |world, frame| {
+            let grids = world.resource::<NavGrids>();
+            let queued = world.resource::<AiQueue>().waiting(AiWork::Search);
+            assert!(
+                queued as u64 <= navigators,
+                "window frame {frame}: {queued} queued",
+            );
+            assert!(
+                (1..=8).contains(&grids.fields()),
+                "window frame {frame}: {} fields",
+                grids.fields()
+            );
+            let repaths = world.resource::<NavState>().repaths(grids);
+            assert!(
+                repaths >= navigators,
+                "window frame {frame}: {repaths} searches since the break"
+            );
+        },
+    );
+    let world = harness.world();
+    assert_eq!(
+        world.resource::<NavState>().changes,
+        3,
+        "broken, set back and broken again"
+    );
+    // The room is never divided: round the broken line, every path ends at
+    // its goal.
+    assert!(
+        world
+            .query::<(&Navigator, &navigation::Lap)>()
+            .all(|(navigator, _)| navigator.reachable()),
+        "every navigator has a way round"
+    );
+    assert!(
+        reading.max_sprite_instances > 0,
+        "navigation: the guard drew nothing"
+    );
+    reading.check(manifest_path("src/tests/guards/navigation.json"));
+}
+
+/// `perception` at `min` (8.2's first plan): the perceivers look at most
+/// four times a frame, two a step, every walker's noise is heard and none
+/// is dropped, and the pots keep every carpet cell smoky.
+#[test]
+fn guards_perception() {
+    use tungsten::core::Light;
+    use tungsten::kit::{Noises, Perception, PerceptionCounts, TileCell, TileStatuses};
+    let bench = knobs::select(BENCHES, Some("perception")).expect("a bench");
+    let cfg = knobs::resolve(bench, Some("min"), None, None).expect("a configuration");
+    assert_eq!(
+        cfg.row(),
+        "perception",
+        "the configuration measures another row"
+    );
+    let mut harness = harness(&cfg);
+    {
+        let world = harness.world();
+        assert_eq!(
+            count::<Perception>(world),
+            knob(&cfg, "perceivers"),
+            "perceivers"
+        );
+        assert_eq!(count::<Light>(world), knob(&cfg, "lights"), "lights");
+        assert_eq!(count::<TilemapInstance>(world), 1, "the room");
+    }
+    let reading = measure_checking(
+        &mut harness,
+        cfg.bench.warmup,
+        tiled_drawable,
+        |world, frame| {
+            let counts = &world
+                .resource::<BenchCounters<PerceptionBenchCounts>>()
+                .counts;
+            assert!(
+                counts.looks <= 4,
+                "window frame {frame}: {} looks",
+                counts.looks
+            );
+            assert_eq!(
+                world.resource::<Noises>().dropped(),
+                0,
+                "window frame {frame}: dropped"
+            );
+        },
+    );
+    let world = harness.world();
+    let noises = world
+        .resource::<BenchCounters<PerceptionBenchCounts>>()
+        .counts
+        .noises;
+    let heard = world.resource::<PerceptionCounts>().heard();
+    assert!(noises > 0 && heard >= noises, "heard {heard} of {noises}");
+    let statuses = world.resource::<TileStatuses>();
+    let rows = perception::carpet_rows(cfg.int("smoke"));
+    let top = perception::CARPET_TOP;
+    let smoky = (top..top + rows)
+        .flat_map(|row| perception::CARPET_COLUMNS.map(move |col| (col, row)))
+        .filter(|&(col, row)| {
+            let cell = TileCell {
+                map: perception::MAP,
+                origin: Vec2::ZERO,
+                layer: perception::CARPET_LAYER,
+                col,
+                row,
+            };
+            statuses.carries(cell, perception::SMOKE)
+        })
+        .count() as u64;
+    assert_eq!(smoky, knob(&cfg, "smoke"), "every carpet cell smoky");
+    assert!(
+        reading.max_sprite_instances > 0,
+        "perception: the guard drew nothing"
+    );
+    reading.check(manifest_path("src/tests/guards/perception.json"));
+}
+
+/// `minds` at `min` (8.2's second plan): every mind has started a behaviour
+/// before the window, 32 choices a step and two steps a frame at most, and
+/// no advert's places held past its capacity.
+#[test]
+fn guards_minds() {
+    use tungsten::kit::{Mind, MindCounts, SmartObject};
+    let bench = knobs::select(BENCHES, Some("minds")).expect("a bench");
+    let cfg = knobs::resolve(bench, Some("min"), None, None).expect("a configuration");
+    assert_eq!(cfg.row(), "minds", "the configuration measures another row");
+    let mut harness = harness(&cfg);
+    let (minds_count, objects) = (knob(&cfg, "minds"), knob(&cfg, "objects"));
+    {
+        let world = harness.world();
+        assert_eq!(count::<Mind>(world), minds_count, "minds");
+        assert_eq!(count::<SmartObject>(world), objects, "objects");
+    }
+    let mut last: Option<u64> = None;
+    let reading = measure_checking(
+        &mut harness,
+        cfg.bench.warmup,
+        tiled_drawable,
+        |world, frame| {
+            let counts = world.resource::<MindCounts>();
+            assert!(
+                counts.started() >= minds_count,
+                "window frame {frame}: {} behaviours started",
+                counts.started()
+            );
+            if let Some(last) = last {
+                assert!(
+                    counts.choices() - last <= 64,
+                    "window frame {frame}: {} choices",
+                    counts.choices() - last
+                );
+            }
+            last = Some(counts.choices());
+            assert_eq!(minds::over_capacity(world), 0, "window frame {frame}");
+        },
+    );
+    assert!(
+        reading.max_sprite_instances > 0,
+        "minds: the guard drew nothing"
+    );
+    reading.check(manifest_path("src/tests/guards/minds.json"));
+}
+
+/// `squads` at `min` (8.2's second plan): the troopers in their two squads
+/// throughout, 32 choices a step and two steps a frame at most, and frame
+/// 30's blast, in the warm-up, having taken a held cover place.
+#[test]
+fn guards_squads() {
+    use tungsten::kit::{Mind, MindCounts, Squads};
+    let bench = knobs::select(BENCHES, Some("squads")).expect("a bench");
+    let cfg = knobs::resolve(bench, Some("min"), None, None).expect("a configuration");
+    assert_eq!(
+        cfg.row(),
+        "squads",
+        "the configuration measures another row"
+    );
+    let mut harness = harness(&cfg);
+    let (units, squads_count) = (knob(&cfg, "units"), knob(&cfg, "squads"));
+    assert_eq!(count::<Mind>(harness.world()), units, "units");
+    let mut last: Option<u64> = None;
+    let reading = measure_checking(
+        &mut harness,
+        cfg.bench.warmup,
+        tiled_drawable,
+        |world, frame| {
+            let boards = world.resource::<Squads>().boards().count() as u64;
+            assert_eq!(boards, squads_count, "window frame {frame}: boards");
+            let counts = world.resource::<MindCounts>();
+            assert!(
+                counts.lost() >= 1,
+                "window frame {frame}: no cover lost to frame 30's blast"
+            );
+            if let Some(last) = last {
+                assert!(
+                    counts.choices() - last <= 64,
+                    "window frame {frame}: {} choices",
+                    counts.choices() - last
+                );
+            }
+            last = Some(counts.choices());
+        },
+    );
+    assert!(world_blasts(harness.world()) >= 1, "frame 30's blast");
+    assert!(
+        reading.max_sprite_instances > 0,
+        "squads: the guard drew nothing"
+    );
+    reading.check(manifest_path("src/tests/guards/squads.json"));
+}
+
+fn world_blasts(world: &World) -> u64 {
+    world.resource::<squads::SquadsState>().blasts
+}
+
+#[test]
+fn guards_bullets() {
+    use tungsten::kit::{Abilities, Hurtbox};
+    let bench = knobs::select(BENCHES, Some("bullets")).expect("a bench");
+    let cfg = knobs::resolve(bench, Some("min"), None, None).expect("a configuration");
+    assert_eq!(
+        cfg.row(),
+        "bullets",
+        "the configuration measures another row"
+    );
+    let mut harness = harness(&cfg);
+    let emitters = knob(&cfg, "emitters");
+    let bound = bullets::rounds_bound(&cfg);
+    {
+        let world = harness.world();
+        assert_eq!(count::<Abilities>(world), emitters, "emitters");
+        assert_eq!(count::<Hurtbox>(world), bullets::TARGETS, "targets");
+        assert!(
+            world.has_resource::<BenchCounters<BulletsCounts>>(),
+            "the counters"
+        );
+    }
+    let reading = measure_checking(
+        &mut harness,
+        cfg.bench.warmup,
+        view_drawable,
+        |world, frame| {
+            assert_eq!(
+                count::<Abilities>(world),
+                emitters,
+                "window frame {frame}: emitters"
+            );
+            assert_eq!(
+                count::<Hurtbox>(world),
+                bullets::TARGETS,
+                "window frame {frame}: targets"
+            );
+            let rounds = bullets::rounds(world);
+            assert!(
+                (bound / 2..=bound).contains(&rounds),
+                "window frame {frame}: {rounds} shards alive, not within half of {bound} and {bound}"
+            );
+        },
+    );
+    assert!(
+        reading.max_sprite_instances > 0,
+        "bullets: the guard drew nothing"
+    );
+    reading.check(manifest_path("src/tests/guards/bullets.json"));
+}
+
+#[test]
+fn guards_volleys() {
+    use tungsten::kit::{Abilities, Health, Hurtbox};
+    let bench = knobs::select(BENCHES, Some("volleys")).expect("a bench");
+    let cfg = knobs::resolve(bench, Some("min"), None, None).expect("a configuration");
+    assert_eq!(
+        cfg.row(),
+        "volleys",
+        "the configuration measures another row"
+    );
+    let mut harness = harness(&cfg);
+    let (casters, targets) = (knob(&cfg, "casters"), knob(&cfg, "targets"));
+    let bound = volleys::rounds_bound(&cfg);
+    // A cast lands each 0.33 s, 20 frames: the row's `default` strikes every
+    // frame, `min`'s two casters at least once an interval.
+    let mut since_strike = 0;
+    {
+        let world = harness.world();
+        assert_eq!(count::<Abilities>(world), casters, "casters");
+        assert_eq!(count::<Hurtbox>(world), targets, "targets");
+        assert!(
+            world.has_resource::<BenchCounters<VolleysCounts>>(),
+            "the counters"
+        );
+    }
+    let reading = measure_checking(
+        &mut harness,
+        cfg.bench.warmup,
+        view_drawable,
+        |world, frame| {
+            assert_eq!(
+                count::<Abilities>(world),
+                casters,
+                "window frame {frame}: casters"
+            );
+            assert_eq!(
+                count::<Hurtbox>(world),
+                targets,
+                "window frame {frame}: targets"
+            );
+            let rounds = volleys::rounds(world);
+            assert!(
+                rounds <= bound,
+                "window frame {frame}: {rounds} rounds alive, past {bound}"
+            );
+            since_strike = if volleys::struck(world) > 0 {
+                0
+            } else {
+                since_strike + 1
+            };
+            assert!(
+                since_strike < 20,
+                "window frame {frame}: no strike in an interval"
+            );
+        },
+    );
+    let hurt = harness
+        .world()
+        .query::<&Health>()
+        .filter(|health| health.current() < health.max())
+        .count();
+    assert!(hurt > 0, "volleys: no target took damage");
+    assert!(
+        reading.max_sprite_instances > 0,
+        "volleys: the guard drew nothing"
+    );
+    reading.check(manifest_path("src/tests/guards/volleys.json"));
+}
+
+/// `surround` at `min` (8.14's first plan): the 24 attackers holding 24 of
+/// the target's 48 slots from their first steer, every frame steering, as
+/// the slots move with the target round its orbit.
+#[test]
+fn guards_surround() {
+    use tungsten::kit::{CrowdCounts, Pattern};
+    let bench = knobs::select(BENCHES, Some("surround")).expect("a bench");
+    let cfg = knobs::resolve(bench, Some("min"), None, None).expect("a configuration");
+    assert_eq!(
+        cfg.row(),
+        "surround",
+        "the configuration measures another row"
+    );
+    let mut harness = harness(&cfg);
+    let attackers = knob(&cfg, "attackers");
+    {
+        let world = harness.world();
+        assert_eq!(count::<Pattern>(world), attackers, "attackers");
+        assert!(
+            world.has_resource::<BenchCounters<SurroundCounts>>(),
+            "the counters"
+        );
+    }
+    let held = attackers.min(surround::slots());
+    let mut last: Option<u64> = None;
+    let reading = measure_checking(
+        &mut harness,
+        cfg.bench.warmup,
+        tiled_drawable,
+        |world, frame| {
+            assert_eq!(
+                count::<Pattern>(world),
+                attackers,
+                "window frame {frame}: attackers"
+            );
+            let counts = world.resource::<CrowdCounts>();
+            assert_eq!(counts.slotted(), held, "window frame {frame}: slots held");
+            if let Some(last) = last {
+                assert!(
+                    counts.steered() > last,
+                    "window frame {frame}: no attacker moved"
+                );
+            }
+            last = Some(counts.steered());
+        },
+    );
+    assert!(
+        reading.max_sprite_instances > 0,
+        "surround: the guard drew nothing"
+    );
+    reading.check(manifest_path("src/tests/guards/surround.json"));
+}
+
+/// `crowd` at `min` (8.14's first plan): the 60 agents kept and some far,
+/// every frame, with the camera on the gate; an agent crossed by the
+/// window's first frame, another after it and none of its frames more than
+/// the row's 120 steps from the last crossing.
+#[test]
+fn guards_crowd() {
+    use tungsten::kit::{CrowdCounts, Pattern};
+    let bench = knobs::select(BENCHES, Some("crowd")).expect("a bench");
+    let cfg = knobs::resolve(bench, Some("min"), None, None).expect("a configuration");
+    assert_eq!(cfg.row(), "crowd", "the configuration measures another row");
+    let mut harness = harness(&cfg);
+    let agents = knob(&cfg, "agents");
+    {
+        let world = harness.world();
+        assert_eq!(count::<Pattern>(world), agents, "agents");
+        assert!(
+            world.has_resource::<BenchCounters<CrowdBenchCounts>>(),
+            "the counters"
+        );
+    }
+    let mut most = 0;
+    let mut warmed: Option<u64> = None;
+    let reading = measure_checking(
+        &mut harness,
+        cfg.bench.warmup,
+        tiled_drawable,
+        |world, frame| {
+            assert_eq!(
+                count::<Pattern>(world),
+                agents,
+                "window frame {frame}: agents"
+            );
+            assert!(
+                world.resource::<CrowdCounts>().far() >= 1,
+                "window frame {frame}: no agent far"
+            );
+            let state = world.resource::<CrowdState>();
+            warmed.get_or_insert(state.crossed);
+            most = most.max(state.stalled);
+        },
+    );
+    let warmed = warmed.expect("a window frame");
+    let state = harness.world().resource::<CrowdState>();
+    println!(
+        "crowd at min: {warmed} crossed by the window's first frame, {} by its last, at most {most} steps without one",
+        state.crossed
+    );
+    assert!(warmed > 0, "no agent crossed by the window's first frame");
+    assert!(
+        state.crossed > warmed,
+        "no agent crossed after the window's first frame"
+    );
+    assert!(most <= 120, "{most} steps without a crossing");
+    assert!(
+        reading.max_sprite_instances > 0,
+        "crowd: the guard drew nothing"
+    );
+    reading.check(manifest_path("src/tests/guards/crowd.json"));
+}
+
+/// `crowd`'s `stalled` guard reads a jam: at `min` with the gate shut, no
+/// agent crosses and `stalled` passes the row's 120 within 200 frames.
+#[test]
+fn the_crowd_row_stalls_with_its_gate_shut() {
+    let bench = knobs::select(BENCHES, Some("crowd")).expect("a bench");
+    let cfg = knobs::resolve(bench, Some("min"), None, Some("gate=0")).expect("a configuration");
+    let mut harness = harness(&cfg);
+    let mut passed = None;
+    for frame in 1..=200 {
+        assert_eq!(harness.step(1), 1, "frame {frame} ran");
+        if harness.world().resource::<CrowdState>().stalled > 120 {
+            passed = Some(frame);
+            break;
+        }
+    }
+    let state = harness.world().resource::<CrowdState>();
+    assert_eq!(state.crossed, 0, "an agent crossed a shut wall");
+    assert!(
+        passed.is_some(),
+        "stalled read {} after 200 frames",
+        state.stalled
+    );
+}
+
+/// `encounters` at `min` (redo 8.14's second plan): the 60 villagers kept
+/// every frame; a meeting started and a theft witnessed by another than
+/// its victim by the window's first frame, more of each after it, and none
+/// of its frames more than the row's 120 steps from the last start or 240
+/// from the last witnessed theft.
+#[test]
+fn guards_encounters() {
+    let bench = knobs::select(BENCHES, Some("encounters")).expect("a bench");
+    let cfg = knobs::resolve(bench, Some("min"), None, None).expect("a configuration");
+    assert_eq!(
+        cfg.row(),
+        "encounters",
+        "the configuration measures another row"
+    );
+    let mut harness = harness(&cfg);
+    let villagers = knob(&cfg, "villagers");
+    {
+        let world = harness.world();
+        assert_eq!(count::<Villager>(world), villagers, "villagers");
+        assert!(
+            world.has_resource::<BenchCounters<EncountersCounts>>(),
+            "the counters"
+        );
+    }
+    let (mut quiet, mut unseen) = (0, 0);
+    let mut warmed: Option<(u64, u64)> = None;
+    let reading = measure_checking(
+        &mut harness,
+        cfg.bench.warmup,
+        tiled_drawable,
+        |world, frame| {
+            assert_eq!(
+                count::<Villager>(world),
+                villagers,
+                "window frame {frame}: villagers"
+            );
+            let state = world.resource::<EncountersState>();
+            warmed.get_or_insert((state.meetings, state.witnessed));
+            quiet = quiet.max(state.quiet);
+            unseen = unseen.max(state.unseen);
+        },
+    );
+    let (meetings, witnessed) = warmed.expect("a window frame");
+    let state = harness.world().resource::<EncountersState>();
+    println!(
+        "encounters at min: {meetings} meetings and {witnessed} thefts witnessed by the window's first frame, {} and {} by its last, at most {quiet} steps quiet and {unseen} unseen",
+        state.meetings, state.witnessed
+    );
+    assert!(
+        meetings > 0,
+        "no meeting started by the window's first frame"
+    );
+    assert!(
+        witnessed > 0,
+        "no theft witnessed by the window's first frame"
+    );
+    assert!(
+        state.meetings > meetings,
+        "no meeting started after the window's first frame"
+    );
+    assert!(
+        state.witnessed > witnessed,
+        "no theft witnessed after the window's first frame"
+    );
+    assert!(quiet <= 120, "{quiet} steps without a meeting started");
+    assert!(unseen <= 240, "{unseen} steps without a theft witnessed");
+    assert!(
+        reading.max_sprite_instances > 0,
+        "encounters: the guard drew nothing"
+    );
+    reading.check(manifest_path("src/tests/guards/encounters.json"));
+}
+
+/// `encounters`' `unseen` guard reads a square without thefts: at `min`
+/// with `thefts=0`, none is witnessed and `unseen` passes the row's 240
+/// within 300 frames.
+#[test]
+fn the_encounters_row_goes_unseen_without_thefts() {
+    let bench = knobs::select(BENCHES, Some("encounters")).expect("a bench");
+    let cfg = knobs::resolve(bench, Some("min"), None, Some("thefts=0")).expect("a configuration");
+    let mut harness = harness(&cfg);
+    let mut passed = None;
+    for frame in 1..=300 {
+        assert_eq!(harness.step(1), 1, "frame {frame} ran");
+        if harness.world().resource::<EncountersState>().unseen > 240 {
+            passed = Some(frame);
+            break;
+        }
+    }
+    let state = harness.world().resource::<EncountersState>();
+    assert_eq!(state.witnessed, 0, "a theft witnessed with none made");
+    assert!(
+        passed.is_some(),
+        "unseen read {} after 300 frames",
+        state.unseen
+    );
+}
+
+/// `sim` at `min` with `set`'s mode and speed (redo 8.9's second part,
+/// §2.12), asserted to measure `row`.
+fn sim_config(row: &str, set: &str) -> BenchConfig {
+    let bench = knobs::select(BENCHES, Some("sim")).expect("a bench");
+    let cfg = knobs::resolve(bench, Some("min"), None, Some(set)).expect("a configuration");
+    assert_eq!(cfg.row(), row, "the configuration measures another row");
+    cfg
+}
+
+/// One `sim` row's guard: its populations before any frame (the town's
+/// characters, objects and spaces, none with `catchup`, and the rows),
+/// then the window, `check` after each frame, and the row's pin. The
+/// operation rows warm up 3 frames, as their registry rows do (§2.12): a
+/// skip's frame runs a whole world day.
+fn sim_guard(cfg: &BenchConfig, check: impl FnMut(&World, u32)) {
+    use tungsten::kit::SmartObject;
+    use tungsten::kit::sim::Space;
+    let mut harness = harness(cfg);
+    {
+        let world = harness.world();
+        let town = cfg.choice("mode") != "catchup";
+        let expected = |name: &str| if town { knob(cfg, name) } else { 0 };
+        assert_eq!(sim::characters(world), expected("characters"), "characters");
+        assert_eq!(count::<SmartObject>(world), expected("objects"), "objects");
+        assert_eq!(count::<Space>(world), expected("spaces"), "spaces");
+        assert_eq!(sim::rows(world), knob(cfg, "rows"), "rows");
+        assert!(
+            world.has_resource::<BenchCounters<SimCounts>>(),
+            "the counters"
+        );
+    }
+    let warmup = match cfg.choice("mode") {
+        "skip" | "catchup" | "save" => 3,
+        _ => cfg.bench.warmup,
+    };
+    let reading = measure_checking(&mut harness, warmup, view_drawable, check);
+    let row = cfg.row();
+    assert!(
+        reading.max_sprite_instances > 0,
+        "{row}: the guard drew nothing"
+    );
+    reading.check(manifest_path(&format!("src/tests/guards/{row}.json")));
+}
+
+/// The live rows' window frame: the characters and the rows kept, some
+/// near on bodies and some far, and world time a step's world second on
+/// `speed` times a frame.
+fn sim_live_check(cfg: &BenchConfig) -> impl FnMut(&World, u32) {
+    use tungsten::kit::sim::SimClock;
+    let characters = knob(cfg, "characters");
+    let rows = knob(cfg, "rows");
+    let speed = knob(cfg, "speed");
+    let mut last: Option<u64> = None;
+    move |world, frame| {
+        assert_eq!(
+            sim::characters(world),
+            characters,
+            "window frame {frame}: characters"
+        );
+        assert_eq!(sim::rows(world), rows, "window frame {frame}: rows");
+        let near = sim::near(world);
+        assert!(
+            near > 0 && near < characters,
+            "window frame {frame}: {near} near of {characters}"
+        );
+        let now = sim::world_now(world).expect("a started clock");
+        let step = world.resource::<SimClock>().step_ms();
+        if let Some(last) = last {
+            assert_eq!(
+                now.checked_sub(last),
+                Some(speed * step),
+                "window frame {frame}: world time at speed {speed}"
+            );
+        }
+        last = Some(now);
+    }
+}
+
+/// `sim` at `min` (redo 8.9's second part, §2.12): the town's 120
+/// characters and 2,000 rows kept every frame, some near on bodies and
+/// some far, world time a world second a frame.
+#[test]
+fn guards_sim() {
+    let cfg = sim_config("sim", "mode=live");
+    sim_guard(&cfg, sim_live_check(&cfg));
+}
+
+/// `sim-fast` at `min`: as `sim`, world time three world seconds a frame.
+#[test]
+fn guards_sim_fast() {
+    let cfg = sim_config("sim-fast", "mode=live,speed=3");
+    sim_guard(&cfg, sim_live_check(&cfg));
+}
+
+/// `sim-front` at `min`: the characters kept, and a rain period begun
+/// inside the window.
+#[test]
+fn guards_sim_front() {
+    let cfg = sim_config("sim-front", "mode=front");
+    let characters = knob(&cfg, "characters");
+    let mut was: Option<bool> = None;
+    let mut began = Vec::new();
+    sim_guard(&cfg, |world, frame| {
+        assert_eq!(
+            sim::characters(world),
+            characters,
+            "window frame {frame}: characters"
+        );
+        let raining = sim::raining(world).expect("the front's weather");
+        if was == Some(false) && raining {
+            began.push(frame);
+        }
+        was = Some(raining);
+    });
+    println!("sim-front at min: rain began at window frames {began:?}");
+    assert!(!began.is_empty(), "no rain began in the window");
+}
+
+/// `sim-sweep` at `min`: the characters kept, swaps both ways over the
+/// window and at most 32 each way a step.
+#[test]
+fn guards_sim_sweep() {
+    let cfg = sim_config("sim-sweep", "mode=sweep");
+    let characters = knob(&cfg, "characters");
+    let (mut promotions, mut demotions, mut most) = (0, 0, 0);
+    sim_guard(&cfg, |world, frame| {
+        assert_eq!(
+            sim::characters(world),
+            characters,
+            "window frame {frame}: characters"
+        );
+        let counts = &world.resource::<BenchCounters<SimCounts>>().counts;
+        assert!(
+            counts.most_promoted <= 32 && counts.most_demoted <= 32,
+            "window frame {frame}: {} promoted and {} demoted in a step",
+            counts.most_promoted,
+            counts.most_demoted
+        );
+        promotions += counts.promotions;
+        demotions += counts.demotions;
+        most = most.max(counts.most_promoted.max(counts.most_demoted));
+    });
+    println!(
+        "sim-sweep at min: {promotions} promoted and {demotions} demoted over the window, at most {most} a step"
+    );
+    assert!(
+        promotions > 0 && demotions > 0,
+        "{promotions} promoted and {demotions} demoted"
+    );
+}
+
+/// `sim-skip` at `min`: the characters kept, and each frame's skip from
+/// 22:00 covering 8 world hours, a world day after the last.
+#[test]
+fn guards_sim_skip() {
+    let cfg = sim_config("sim-skip", "mode=skip");
+    let characters = knob(&cfg, "characters");
+    let mut last: Option<u64> = None;
+    sim_guard(&cfg, |world, frame| {
+        assert_eq!(
+            sim::characters(world),
+            characters,
+            "window frame {frame}: characters"
+        );
+        let (from, reached) = world.resource::<SimRun>().night.expect("a night skipped");
+        assert_eq!(
+            reached - from,
+            sim::SKIP_HOURS * sim::HOUR_MS,
+            "window frame {frame}: the night's skip"
+        );
+        assert_eq!(
+            from % (24 * sim::HOUR_MS) / sim::HOUR_MS,
+            sim::SKIP_FROM_HOUR,
+            "window frame {frame}: the night began at {from}"
+        );
+        if let Some(last) = last {
+            assert!(
+                from.checked_sub(last)
+                    .is_some_and(|gap| gap >= 23 * sim::HOUR_MS),
+                "window frame {frame}: the night at {from} repeats the last at {last}"
+            );
+        }
+        last = Some(from);
+    });
+}
+
+/// `sim-catchup` at `min`: each frame's load promoting the area's 16 rows
+/// and its catch-up drawing the granary's meals, the area unloaded again
+/// by the frame's end.
+#[test]
+fn guards_sim_catchup() {
+    let cfg = sim_config("sim-catchup", "mode=catchup");
+    let area_rows = knob(&cfg, "area_rows");
+    let rows = knob(&cfg, "rows");
+    sim_guard(&cfg, |world, frame| {
+        let promoted = world.resource::<BenchCounters<SimCounts>>().counts.promoted;
+        assert_eq!(promoted, area_rows, "window frame {frame}: promoted");
+        let drawn = world.resource::<SimRun>().drawn;
+        assert!(drawn > 0.0, "window frame {frame}: no meals drawn");
+        assert_eq!(
+            sim::characters(world),
+            0,
+            "window frame {frame}: the area stands loaded"
+        );
+        assert_eq!(
+            sim::rows(world),
+            rows + area_rows,
+            "window frame {frame}: rows"
+        );
+    });
+}
+
+/// `sim-save` at `min`: the characters kept and each frame's save above
+/// 0 bytes.
+#[test]
+fn guards_sim_save() {
+    let cfg = sim_config("sim-save", "mode=save");
+    let characters = knob(&cfg, "characters");
+    let mut least = u64::MAX;
+    sim_guard(&cfg, |world, frame| {
+        assert_eq!(
+            sim::characters(world),
+            characters,
+            "window frame {frame}: characters"
+        );
+        let bytes = world.resource::<BenchCounters<SimCounts>>().counts.bytes;
+        assert!(bytes > 0, "window frame {frame}: an empty save");
+        least = least.min(bytes);
+    });
+    println!("sim-save at min: at least {least} bytes a save");
+}
+
+/// `horde` at `min`: the 60 monsters kept, each with its 24 passive lines
+/// and two links; each window frame the last second's sheets those of 48 to
+/// 60 turns (each monster uses its skill once in 72 steps, and a second's
+/// 60 steps meet 48 to 60 of the 60 monsters' turns), every sheet reading
+/// at least 29 lines (24 passive, the skill's 1 and the supports' 4), no
+/// turn refused, and 20 chills applied and 20 ended, one either way for an
+/// expiry's step.
+#[test]
+fn guards_horde() {
+    use tungsten::kit::build::Passives;
+    use tungsten::kit::{Abilities, Stats, Tags};
+    let bench = knobs::select(BENCHES, Some("horde")).expect("a bench");
+    let cfg = knobs::resolve(bench, Some("min"), None, None).expect("a configuration");
+    assert_eq!(cfg.row(), "horde", "the configuration measures another row");
+    let mut harness = harness(&cfg);
+    let monsters = knob(&cfg, "monsters");
+    {
+        let world = harness.world();
+        assert_eq!(count::<Passives>(world), monsters, "monsters");
+        assert!(
+            world
+                .query::<&Abilities>()
+                .all(|abilities| abilities.links("#0").count() == 2),
+            "every monster links both supports"
+        );
+        assert!(
+            world.has_resource::<BenchCounters<HordeCounts>>(),
+            "the counters"
+        );
+    }
+    let reading = measure_checking(
+        &mut harness,
+        cfg.bench.warmup,
+        view_drawable,
+        |world, frame| {
+            assert_eq!(
+                count::<Passives>(world),
+                monsters,
+                "window frame {frame}: monsters"
+            );
+            let tally = world.resource::<HordeTally>();
+            let sheets = tally.sheets();
+            assert!(
+                (48..=60).contains(&sheets),
+                "window frame {frame}: {sheets} sheets in a second, not 48 to 60"
+            );
+            let lines = tally.lines();
+            assert!(
+                lines >= 29,
+                "window frame {frame}: {lines} lines a sheet, under 29"
+            );
+            assert_eq!(tally.refused(), 0, "window frame {frame}: a turn refused");
+            let statuses = tally.statuses();
+            assert!(
+                (39..=41).contains(&statuses),
+                "window frame {frame}: {statuses} statuses in a second, not 39 to 41"
+            );
+        },
+    );
+    let world = harness.world();
+    assert!(
+        world.query::<&Stats>().all(|stats| stats
+            .lines()
+            .filter(|(_, source, _)| source.starts_with("passive:"))
+            .count()
+            == 24),
+        "every monster holds its 24 passive lines"
+    );
+    assert!(
+        world
+            .query::<&Tags>()
+            .any(|tags| tags.has("status.chilled")),
+        "horde: no monster chilled"
+    );
+    assert!(
+        reading.max_sprite_instances > 0,
+        "horde: the guard drew nothing"
+    );
+    reading.check(manifest_path("src/tests/guards/horde.json"));
+}
+
+/// `loot` at `min`: each window frame its 4 drops rolled, none refused,
+/// and its one monster, spawned that frame, rolled at its first step; by
+/// the window's end affixes drawn.
+#[test]
+fn guards_loot() {
+    use tungsten::kit::build::MonsterRarity;
+    let bench = knobs::select(BENCHES, Some("loot")).expect("a bench");
+    let cfg = knobs::resolve(bench, Some("min"), None, None).expect("a configuration");
+    assert_eq!(cfg.row(), "loot", "the configuration measures another row");
+    let mut harness = harness(&cfg);
+    let (drops, monsters) = (knob(&cfg, "drops"), knob(&cfg, "monsters"));
+    assert!(
+        harness.world().has_resource::<BenchCounters<LootCounts>>(),
+        "the counters"
+    );
+    let mut affixes = 0;
+    let reading = measure_checking(
+        &mut harness,
+        cfg.bench.warmup,
+        view_drawable,
+        |world, frame| {
+            let counts = &world.resource::<BenchCounters<LootCounts>>().counts;
+            assert_eq!(
+                (counts.rolls, counts.refused),
+                (drops, 0),
+                "window frame {frame}: the drops"
+            );
+            affixes += counts.affixes;
+            assert_eq!(
+                count::<MonsterRarity>(world),
+                monsters,
+                "window frame {frame}: the monsters"
+            );
+            assert_eq!(
+                loot::rolled_monsters(world),
+                monsters,
+                "window frame {frame}: each monster rolled at its first step"
+            );
+        },
+    );
+    assert!(affixes > 0, "loot: no affix drawn");
+    assert!(
+        reading.max_sprite_instances > 0,
+        "loot: the guard drew nothing"
+    );
+    reading.check(manifest_path("src/tests/guards/loot.json"));
+}
+
+/// `iso`'s drawable instances: each visible unturned sprite whose quad the
+/// default extract keeps under the World's view, drawn from its ground
+/// point's view point with its anchor on it and culled as drawn, plus the
+/// standing and ground tiles `iso::tiles_drawn` counts. A sprite without
+/// its asset counts, so a missing registration shows as a shortfall.
+fn iso_drawable(world: &World) -> u64 {
+    let assets = world.resource::<AssetRegistry>();
+    let view = view_box(world);
+    let orientation = Orientation::of(world);
+    let sprites = world
+        .query::<(&Transform, &Sprite, &Visibility)>()
+        .filter(|&(transform, sprite, visibility)| {
+            if !visibility.visible {
+                return false;
+            }
+            let Some(asset) = assets.sprite(sprite.asset_id) else {
+                return true;
+            };
+            let size = Vec2::new(asset.width as f32, asset.height as f32) * transform.scale;
+            let anchor = Vec2::from(asset.anchor.unwrap_or_default()) * transform.scale;
+            let top_left = orientation.to_view(transform.position) - anchor;
+            let far = top_left + size;
+            let (lo, hi) = (top_left.min(far), top_left.max(far));
+            view.is_none_or(|(min, max)| !(hi.cmplt(min) | lo.cmpgt(max)).any())
+        })
+        .count() as u64;
+    let tiles = iso::tiles_drawn(world);
+    sprites + u64::from(tiles.standing + tiles.ground)
+}
+
+/// `iso` at `default` (redo 8.12): the isometric view at scale, through the
+/// default extracts. Its actors, one map, the view and the counters before
+/// the frames; each window frame the actors kept, the same standing and
+/// ground tiles drawn, both above 0, the `bench:` line naming the counts
+/// the registry's guards read, and at most 4 sprite batches: the merge
+/// draws the actors with the standing diagonals among them in one batch
+/// over the ground's.
+#[test]
+fn guards_iso() {
+    let bench = knobs::select(BENCHES, Some("iso")).expect("a bench");
+    let cfg = knobs::resolve(bench, Some("default"), None, None).expect("a configuration");
+    assert_eq!(cfg.row(), "iso", "the configuration measures another row");
+    let mut harness = harness(&cfg);
+    let actors = knob(&cfg, "actors");
+    {
+        let world = harness.world();
+        assert_eq!(count::<iso::Walk>(world), actors, "actors");
+        assert_eq!(count::<TilemapInstance>(world), 1, "the map");
+        assert_eq!(Orientation::of(world), Orientation::Isometric, "the view");
+        assert!(
+            world.has_resource::<BenchCounters<IsoCounts>>(),
+            "the counters"
+        );
+    }
+    let mut first: Option<iso::TilesDrawn> = None;
+    let reading = measure_checking(
+        &mut harness,
+        cfg.bench.warmup,
+        iso_drawable,
+        |world, frame| {
+            assert_eq!(
+                count::<iso::Walk>(world),
+                actors,
+                "window frame {frame}: actors"
+            );
+            let tiles = iso::tiles_drawn(world);
+            assert!(
+                tiles.standing > 0 && tiles.ground > 0,
+                "window frame {frame}: {tiles:?}"
+            );
+            assert_eq!(
+                *first.get_or_insert(tiles),
+                tiles,
+                "window frame {frame}: the tiles drawn"
+            );
+            let batches = world.resource::<RenderCounts>().sprite_batches;
+            assert!(
+                batches <= 4,
+                "window frame {frame}: {batches} sprite batches"
+            );
+            let mut line = String::new();
+            IsoCounts.write(world, &mut line);
+            let expected = format!(
+                " actors={actors} standing={} ground={} batches={batches}",
+                tiles.standing, tiles.ground
+            );
+            assert_eq!(line, expected, "window frame {frame}: the counters");
+        },
+    );
+    let tiles = first.expect("a window frame");
+    println!(
+        "iso at default: {actors} actors, {} standing and {} ground tiles drawn, at most {} \
+         sprite batches and {} instances a frame",
+        tiles.standing, tiles.ground, reading.max_sprite_batches, reading.max_sprite_instances
+    );
+    assert!(
+        reading.max_sprite_batches <= 4,
+        "iso: {} sprite batches in a frame",
+        reading.max_sprite_batches
+    );
+    assert!(
+        reading.max_sprite_instances > 0,
+        "iso: the guard drew nothing"
+    );
+    reading.check(manifest_path("src/tests/guards/iso.json"));
+}
+
+/// `floors`' drawable instances: the camera fits the whole block, so every
+/// resident on the view focus's floor or under it and every tile of a
+/// render layer on those floors; under `above: hide` the floors over the
+/// focus draw nothing.
+fn floors_drawable(world: &World) -> u64 {
+    let focus = (world.query::<(&ViewFocus, Option<&Floor>)>())
+        .map(|(_, floor)| floor.map_or(0, |floor| floor.0))
+        .next()
+        .unwrap_or(0);
+    let residents = (world.query::<(&Resident, Option<&Floor>)>())
+        .filter(|(_, floor)| floor.map_or(0, |floor| floor.0) <= focus)
+        .count() as u64;
+    let maps = world.resource::<TilemapRegistry>();
+    let mut tiles = 0;
+    for (_, instance) in world.query::<(Entity, &TilemapInstance)>() {
+        let Some(map) = maps.get(&instance.id) else {
+            continue;
+        };
+        for (index, layer) in map.layers.iter().enumerate() {
+            if layer.kind == LayerKind::Render && map.layer_draw(index).floor <= focus {
+                tiles += layer.tiles.iter().filter(|&&tile| tile >= 0).count() as u64;
+            }
+        }
+    }
+    residents + tiles
+}
+
+/// `floors` at `default` (redo 8.13): storeys at scale through the default
+/// extracts. Its residents, one block, the isometric view, the table and
+/// the counters before the frames; each window frame the residents kept,
+/// every floor holding some, a climb in the last second, the extract
+/// drawing every resident and tile on the focus's floor and under it, at
+/// most two sprite batches a floor drawn, and the `bench:` line naming the
+/// counts the registry's guards read.
+#[test]
+fn guards_floors() {
+    let bench = knobs::select(BENCHES, Some("floors")).expect("a bench");
+    let cfg = knobs::resolve(bench, Some("default"), None, None).expect("a configuration");
+    assert_eq!(
+        cfg.row(),
+        "floors",
+        "the configuration measures another row"
+    );
+    let mut harness = harness(&cfg);
+    let (residents, storeys) = (knob(&cfg, "residents"), knob(&cfg, "storeys"));
+    let drawn = knob(&cfg, "focus") + 1;
+    {
+        let world = harness.world();
+        assert_eq!(count::<Resident>(world), residents, "residents");
+        assert_eq!(count::<TilemapInstance>(world), 1, "the block");
+        assert_eq!(Orientation::of(world), Orientation::Isometric, "the view");
+        let table = world.resource::<Floors>();
+        assert_eq!(table.levels().count() as u64 + 1, storeys, "the table");
+        assert!(
+            world.has_resource::<BenchCounters<FloorsCounts>>(),
+            "the counters"
+        );
+    }
+    let mut fewest = u32::MAX;
+    let reading = measure_checking(
+        &mut harness,
+        cfg.bench.warmup,
+        floors_drawable,
+        |world, frame| {
+            assert_eq!(
+                count::<Resident>(world),
+                residents,
+                "window frame {frame}: residents"
+            );
+            let climbs = world.resource::<FloorsState>().climbs();
+            assert!(
+                climbs >= 1,
+                "window frame {frame}: no climb in the last second"
+            );
+            fewest = fewest.min(climbs);
+            let counts = world.resource::<RenderCounts>();
+            let (batches, instances) = (counts.sprite_batches, counts.sprite_instances);
+            assert!(
+                u64::from(batches) <= 2 * drawn,
+                "window frame {frame}: {batches} sprite batches"
+            );
+            let mut line = String::new();
+            FloorsCounts.write(world, &mut line);
+            let on: Vec<u64> = (0..storeys)
+                .map(|floor| {
+                    let key = format!("f{floor}=");
+                    (line.split_whitespace())
+                        .find_map(|pair| pair.strip_prefix(key.as_str()))
+                        .and_then(|value| value.parse().ok())
+                        .unwrap_or_else(|| panic!("window frame {frame}: no {key} in {line:?}"))
+                })
+                .collect();
+            assert!(
+                on.iter().sum::<u64>() == residents && on.iter().all(|&count| count > 0),
+                "window frame {frame}: residents by floor {on:?}"
+            );
+            assert!(
+                line.starts_with(&format!(" residents={residents} climbing="))
+                    && line.contains(&format!(" climbs={climbs} "))
+                    && line.ends_with(&format!(" batches={batches} instances={instances}")),
+                "window frame {frame}: the counters {line:?}"
+            );
+        },
+    );
+    println!(
+        "floors at default: {residents} residents on {storeys} floors, at least {fewest} climbs \
+         a second, at most {} sprite batches and {} instances a frame",
+        reading.max_sprite_batches, reading.max_sprite_instances
+    );
+    assert!(
+        reading.max_sprite_batches <= 2 * drawn,
+        "floors: {} sprite batches in a frame",
+        reading.max_sprite_batches
+    );
+    assert!(
+        reading.max_sprite_instances > 0,
+        "floors: the guard drew nothing"
+    );
+    reading.check(manifest_path("src/tests/guards/floors.json"));
 }

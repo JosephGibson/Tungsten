@@ -7,7 +7,7 @@ import unittest
 import wave
 
 from art import PALETTE, STATUS_CLASSES, TOOLS, build_art, read_grid, validate_art, validate_palette
-from generate import FAMILIES as ASSET_FAMILIES, TEMPLATE, generate, hashed, lock_breaks, users
+from generate import FAMILIES as ASSET_FAMILIES, ROOT, TEMPLATE, Stage, build, check_level_uses, entries_of, owners
 from level import FAMILIES, background_tiles, build_level, opaque_tiles, terrain_cells, tiled_text, validate_level
 from placement import MOST, SINK, Placed, floating, hangs, judge, stands, stream_kind
 
@@ -310,145 +310,113 @@ class AuthoringTests(unittest.TestCase):
 
 
 class FamilyTests(unittest.TestCase):
-    """The generator's families (`generate.FAMILIES`) against one full run
-    into a temporary directory."""
+    """The families' files in `families/`, each running `generate.py` as
+    `tungsten asset build` does, and their builds."""
 
-    @classmethod
-    def setUpClass(cls):
-        cls.temp=tempfile.TemporaryDirectory(prefix='platformer-full-');cls.full=Path(cls.temp.name)
-        cls.paths=generate(cls.full)
+    def test_each_family_has_a_file_that_runs_its_build(self):
+        # A file for each of the generator's families and `checks`: its
+        # builder runs this script's build of it over the stage, its inputs
+        # are all of tools/'s code and data, the level and the content never
+        # lock, and `checks` uses every other family.
+        files = {p.stem: json.loads(p.read_text()) for p in (TOOLS / 'families').glob('*.json')}
+        self.assertEqual(set(files), {*ASSET_FAMILIES, 'checks'})
+        for name, family in files.items():
+            with self.subTest(name):
+                self.assertEqual(family['builder'], ['python3', '-B', 'tools/generate.py', '--family', name,
+                                                     '--out', '{out}', '--stage', '{stage}'])
+                self.assertEqual(family['inputs'][:5], ['tools/*.py', 'tools/*.json', 'tools/content/**/*',
+                                                        'tools/shaders/**/*', 'tools/requirements.txt'])
+                self.assertEqual(family.get('lock', True), name not in ('level', 'content'))
+        self.assertEqual(sorted(files['checks']['uses']), sorted(ASSET_FAMILIES))
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.temp.cleanup()
-
-    @staticmethod
-    def written(dest):
-        return {p.relative_to(dest).as_posix() for p in dest.rglob('*') if p.is_file()}
-
-    def changed(self, dest):
-        return {p for p in self.written(dest) if (dest / p).read_bytes() != (self.full / p).read_bytes()}
-
-    def test_each_family_alone_writes_only_its_paths_with_a_full_runs_bytes(self):
-        # Each family built on its own writes exactly the files the full run
-        # gave it and the two shared ones, byte for byte, so every output is
-        # also made twice and compared: the generator's determinism.
-        self.assertEqual(set(self.paths), set(ASSET_FAMILIES))
-        for family in ASSET_FAMILIES:
-            with self.subTest(family), tempfile.TemporaryDirectory() as temp:
-                dest = Path(temp)
-                self.assertEqual(generate(dest, {family}, self.full), {family: self.paths[family]})
-                self.assertEqual(self.written(dest), {*self.paths[family], 'assets/manifest.json', 'tools/outputs.json'})
-                self.assertEqual(self.changed(dest), set())
+    def test_a_family_builds_the_files_and_entries_the_game_holds(self):
+        # The stones and the bodies, each built alone over the tree: the
+        # files the inventory gives them, a PNG's pixels and anything else's
+        # bytes as the game holds them, and their fragment's entries the
+        # inventory's, as the manifest holds them with their family file's
+        # `expect` blocks.
+        from PIL import Image
+        manifest = entries_of(json.loads((ROOT / 'assets/manifest.json').read_text()))
+        inventory = json.loads((TOOLS / 'outputs.json').read_text())
+        for name in ('stones', 'bodies'):
+            with self.subTest(name), tempfile.TemporaryDirectory() as temp:
+                out = Path(temp)
+                build(name, out, Stage(ROOT))
+                files = sorted(p.relative_to(out).as_posix() for p in out.rglob('*') if p.is_file())
+                self.assertEqual(files, sorted([*inventory[name]['files'], 'assets/manifest.json']))
+                for path in inventory[name]['files']:
+                    if path.endswith('.png'):
+                        with Image.open(out / path) as made, Image.open(ROOT / path) as held:
+                            self.assertEqual((made.size, made.convert('RGBA').tobytes()),
+                                             (held.size, held.convert('RGBA').tobytes()), path)
+                    else:
+                        self.assertEqual((out / path).read_bytes(), (ROOT / path).read_bytes(), path)
+                fragment = entries_of(json.loads((out / 'assets/manifest.json').read_text()))
+                self.assertEqual(sorted('.'.join(place) for place in fragment), inventory[name]['entries'])
+                expect = json.loads((TOOLS / 'families' / f'{name}.json').read_text()).get('expect', {})
+                held = {place: dict(entry, **({'expect': expect['.'.join(place)]} if '.'.join(place) in expect else {}))
+                        for place, entry in fragment.items()}
+                self.assertEqual(held, {place: manifest[place] for place in fragment})
 
     def test_the_shells_screen_files_are_the_templates(self):
         # The content family copies the template's `ui_screens`, the section
         # and its files byte for byte, as `just repo-check` holds them.
         screens = json.loads((TEMPLATE / 'assets/manifest.json').read_text())['ui_screens']
-        manifest = json.loads((self.full / 'assets/manifest.json').read_text())
-        self.assertEqual(manifest['ui_screens'], screens)
         self.assertTrue(screens)
-        for entry in screens.values():
-            path = 'assets/' + entry['path']
-            self.assertIn(path, self.paths['content'])
-            self.assertEqual((self.full / path).read_bytes(), (TEMPLATE / path).read_bytes())
-
-    def test_a_troll_drawn_otherwise_changes_with_its_family_what_a_full_run_changes(self):
-        # One pixel of the troll's canvas changed in memory: `--family
-        # troll` changes exactly what a full run does, its icons included,
-        # and builds the bodies, which use it, unchanged.
-        import actors
-        original = actors.troll_canvas
-
-        def patched(pose):
-            canvas = original(pose)
-            canvas[(66, 50)] = 'Ψ' if canvas.get((66, 50)) != 'Ψ' else 'o'
-            return canvas
-        actors.troll_canvas = patched
-        try:
-            with tempfile.TemporaryDirectory() as a, tempfile.TemporaryDirectory() as b:
-                generate(Path(a))
-                self.assertEqual(users({'troll'}), {'troll', 'bodies'})
-                self.assertEqual(generate(Path(b), users({'troll'}), self.full),
-                                 {name: self.paths[name] for name in ('troll', 'bodies')})
-                everything = self.changed(Path(a))
-                self.assertEqual(self.changed(Path(b)), everything)
-                self.assertLessEqual({'assets/sprites/icon_troll.png', 'assets/sprites/icon_troll_armoured.png',
-                                      'assets/sprites/troll_idle_0.png', 'assets/sprites/troll_idle_0_left.png'},
-                                     everything)
-                self.assertLessEqual(everything, set(self.paths['troll']))
-        finally:
-            actors.troll_canvas = original
-
-    def test_a_locked_files_change_fails_the_run(self):
-        # The stones locked as the full run made them: built again they
-        # hold; with one pixel of a stone drawn otherwise in memory the run
-        # fails, naming the family and the stone's files; and a locked file
-        # changed in a tree fails that tree's check.
-        import actors
-        locks = {'stones': dict(date='2026-10-28', files=hashed(self.full, {'stones': self.paths['stones']})['stones'])}
-
-        def breaks():
-            with tempfile.TemporaryDirectory() as temp:
-                dest = Path(temp)
-                return lock_breaks(locks, hashed(dest, generate(dest, {'stones'}, self.full)))
-        self.assertEqual(breaks(), [])
-        original = actors.stone
-
-        def chipped(size, look):
-            im = original(size, look)
-            if (size, look) == ('small', 0):
-                im.putpixel((0, 0), PALETTE['o'])
-            return im
-        actors.stone = chipped
-        try:
-            broken = breaks()
-        finally:
-            actors.stone = original
-        self.assertEqual(len(broken), 1)
-        self.assertIn('stones is locked (2026-10-28) and would change assets/sprites/stone_small_0.png', broken[0])
-        self.assertNotIn('stone_small_1', broken[0])
         with tempfile.TemporaryDirectory() as temp:
-            tree = Path(temp)
-            for path in self.paths['stones']:
-                (tree / path).parent.mkdir(parents=True, exist_ok=True)
-                (tree / path).write_bytes((self.full / path).read_bytes())
-            (tree / 'assets/sprites/stone_large_1.png').write_bytes(b'')
-            broken = lock_breaks(locks, hashed(tree, {'stones': list(locks['stones']['files'])}), 'changed in the tree')
-        self.assertEqual(broken, ["stones is locked (2026-10-28) and changed in the tree assets/sprites/stone_large_1.png; "
-                                  "unlocking it is the owner's call (--unlock stones)"])
+            out = Path(temp)
+            build('content', out, Stage(ROOT))
+            self.assertEqual(json.loads((out / 'assets/manifest.json').read_text())['ui_screens'], screens)
+            for entry in screens.values():
+                path = 'assets/' + entry['path']
+                self.assertEqual((out / path).read_bytes(), (TEMPLATE / path).read_bytes())
+
+    def test_a_build_reads_the_stage_over_the_tree(self):
+        # A file the stage holds is read there, as the level's tileset record
+        # is once the level has built, and any other from the tree, as the
+        # stage lacks a rebuilt family's former files until it finishes.
+        with tempfile.TemporaryDirectory() as temp:
+            stage = Path(temp)
+            (stage / 'tools').mkdir()
+            (stage / 'tools/tileset.json').write_text('{}')
+            self.assertEqual(Stage(stage).path('tools/tileset.json'), stage / 'tools/tileset.json')
+            self.assertEqual(Stage(stage).path('tools/level.json'), TOOLS / 'level.json')
+            self.assertEqual(Stage(stage).path('assets/sprites/boot_dot.png'), ROOT / 'assets/sprites/boot_dot.png')
+
+    def test_the_level_reading_art_of_a_family_it_does_not_use_fails_the_checks(self):
+        # Ownership is the inventory's under this build's fragments: a
+        # troll's sprite the level reads fails the checks, naming the troll;
+        # given to the terrain by this build's fragments, the troll's own
+        # without it, it passes.
+        with tempfile.TemporaryDirectory() as temp:
+            outs = Path(temp)
+            with self.assertRaisesRegex(ValueError, 'the level reads the art of troll:'):
+                check_level_uses(owners(outs), {'troll_idle_0'})
+            for family, sprites in (('terrain', {'ex10_troll_idle_0': {'path': 'sprites/troll_idle_0.png'}}),
+                                    ('troll', {})):
+                (outs / family / 'assets').mkdir(parents=True)
+                (outs / family / 'assets/manifest.json').write_text(json.dumps({'sprites': sprites}))
+            check_level_uses(owners(outs), {'troll_idle_0'})
 
 
-# e01foes' contract, the files its families own as the game reads them: each
-# clip's frame size, durations and looping, then whether it has a left-facing
-# twin and whether its frames stand on row 60; each particle config's cap;
-# each sound's seconds. Its placeholders pass it, and so must its art.
+# e01foes' contract, the files its families own as the game reads them, as
+# far as `expect` cannot state it: each clip's frames by name and its
+# left-facing twin, mirrored, the crawler's reach, and each sound's file,
+# looping and volume. Each clip's timing and its frames' size and feet, each
+# particle config's cap and each sound's seconds are its families' `expect`
+# blocks (`families/`), which `tungsten check` holds. Its placeholders pass
+# it, and so must its art.
 ASSETS = TOOLS.parent / 'assets'
 FOE_CLIPS = {
-    'crawler_walk': ((64, 64), [90] * 6, True, True, True),
-    'crawler_windup': ((64, 64), [100] * 4, False, True, True),
-    'crawler_lunge': ((64, 64), [60, 80, 400], False, True, True),
-    'crawler_recover': ((64, 64), [100, 120, 140], False, True, True),
-    'crawler_scared': ((64, 64), [90, 70, 90, 70], True, True, True),
-    'crawler_retreat': ((64, 64), [80] * 6, True, True, True),
-    'crawler_hop': ((64, 64), [70, 90, 240], False, True, False),
-    'crawler_snowball_windup': ((64, 64), [90] * 4, False, True, True),
-    'crawler_snowball_throw': ((64, 64), [50, 80, 120], False, True, True),
-    'snowball': ((16, 16), [60] * 4, True, False, False),
-    'snowball_burst': ((48, 48), [50] * 6, False, False, False),
-    'beetle_paw': ((64, 64), [100] * 8, False, True, True),
-    'beetle_charge': ((64, 64), [60] * 4, True, True, True),
-    'charge_streak': ((64, 24), [50] * 4, True, True, False),
-    'goblin_dash_windup': ((64, 64), [120, 180], False, True, True),
-    'goblin_dash': ((64, 64), [70] * 4, True, True, True),
-    'goblin_panic': ((64, 64), [70] * 6, True, True, True),
+    'crawler_walk': (6, True), 'crawler_windup': (4, True), 'crawler_lunge': (3, True),
+    'crawler_recover': (3, True), 'crawler_scared': (4, True), 'crawler_retreat': (6, True),
+    'crawler_hop': (3, True), 'crawler_snowball_windup': (4, True), 'crawler_snowball_throw': (3, True),
+    'snowball': (4, False), 'snowball_burst': (6, False),
+    'beetle_paw': (8, True), 'beetle_charge': (4, True), 'charge_streak': (4, True),
+    'goblin_dash_windup': (2, True), 'goblin_dash': (4, True), 'goblin_panic': (6, True),
 }
-FOE_PARTICLES = {'snowball_burst': 24, 'paw_dust': 16, 'dash_dust': 10}
-FOE_SOUNDS = {
-    'beetle_paw': (.75, .85), 'beetle_plough': (0, .35), 'crawler_retreat': (.4, .7),
-    'crawler_hop': (0, .35), 'snowball_throw': (0, .35), 'snowball_burst': (0, .45),
-    'goblin_crouch': (0, .35), 'goblin_dash': (0, .35), 'goblin_yelp': (.4, .8),
-}
+FOE_SOUNDS = ('beetle_paw', 'beetle_plough', 'crawler_retreat', 'crawler_hop', 'snowball_throw',
+              'snowball_burst', 'goblin_crouch', 'goblin_dash', 'goblin_yelp')
 
 
 class FoeContractTests(unittest.TestCase):
@@ -464,26 +432,17 @@ class FoeContractTests(unittest.TestCase):
     def clip(self, name):
         return json.loads((ASSETS / self.manifest['animations'][name]['path']).read_text())
 
-    def test_every_clip_keeps_its_size_timing_twin_and_feet(self):
+    def test_every_clip_keeps_its_frames_and_twin(self):
         from PIL import ImageOps
-        for clip, (size, durations, looping, twinned, grounded) in FOE_CLIPS.items():
-            data = self.clip('ex10_' + clip)
-            self.assertEqual(data['looping'], looping, clip)
-            self.assertEqual([f['duration_ms'] for f in data['frames']], durations, clip)
-            sprites = [f['sprite'] for f in data['frames']]
-            self.assertEqual(sprites, [f'ex10_{clip}_{i}' for i in range(len(durations))], clip)
+        for clip, (count, twinned) in FOE_CLIPS.items():
+            sprites = [f['sprite'] for f in self.clip('ex10_' + clip)['frames']]
+            self.assertEqual(sprites, [f'ex10_{clip}_{i}' for i in range(count)], clip)
             self.assertEqual('ex10_' + clip + '_left' in self.manifest['animations'], twinned, clip)
             if twinned:
                 left = self.clip('ex10_' + clip + '_left')
-                self.assertEqual([f['duration_ms'] for f in left['frames']], durations, clip)
                 self.assertEqual([f['sprite'] for f in left['frames']], [s + '_left' for s in sprites], clip)
-            for name in sprites:
-                im = self.sprite(name)
-                self.assertEqual(im.size, size, name)
-                if twinned:
-                    self.assertEqual(self.sprite(name + '_left').tobytes(), ImageOps.mirror(im).tobytes(), name)
-                if grounded:
-                    self.assertEqual(im.getbbox()[3] - 1, 60, f'{name}: its lowest opaque row')
+                for name in sprites:
+                    self.assertEqual(self.sprite(name + '_left').tobytes(), ImageOps.mirror(self.sprite(name)).tobytes(), name)
 
     def test_the_crawler_walk_reaches_thirty_to_thirty_two_pixels_each_side(self):
         # Lightning meets a crawler within 32 px of its centre, x 32 on its
@@ -491,43 +450,27 @@ class FoeContractTests(unittest.TestCase):
         boxes = [self.sprite(f'ex10_crawler_walk_{i}').getbbox() for i in range(6)]
         self.assertGreaterEqual(32 - min(b[0] for b in boxes), 30)
         self.assertGreaterEqual(max(b[2] for b in boxes) - 32, 30)
-        self.assertEqual(self.sprite('ex10_icon_crawler').size, (36, 36))
 
-    def test_particles_keep_their_caps(self):
-        for name, cap in FOE_PARTICLES.items():
-            config = json.loads((ASSETS / self.manifest['particles']['ex10_' + name]['path']).read_text())
-            self.assertLessEqual(config['max_alive'], cap, name)
-
-    def test_sounds_keep_their_lengths_and_volumes(self):
-        for name, (shortest, longest) in FOE_SOUNDS.items():
+    def test_sounds_keep_their_files_and_volumes(self):
+        for name in FOE_SOUNDS:
             sound = self.manifest['sounds'][f'ex10_{name}_sfx']
             self.assertEqual(sound['path'], f'sounds/{name}.wav')
             self.assertFalse(sound['looping'], name)
             self.assertTrue(.4 <= sound['volume'] <= .75, name)
-            with wave.open(str(ASSETS / sound['path']), 'rb') as wav:
-                seconds = wav.getnframes() / wav.getframerate()
-            self.assertTrue(shortest <= seconds <= longest, f'{name}: {seconds} s')
 
 
-# e01sfx's contract, the files its families own as the
-# game reads them: each sprite's size, the shock overlay's four frames a
-# class, each particle config's cap, and each sound's shortest and longest
-# seconds, its quietest and loudest volume and whether it loops. Its
-# placeholders pass it, and so must its art.
-SFX_SPRITES = {
-    **{f'status_crackle_{name}_{f}': (size, size) for name, size in STATUS_CLASSES.items() for f in range(4)},
-    'scorch': (48, 16),
-    **{f'plank_{i}': (32, 16) for i in range(5)},
-    'hurt_edge': (320, 180),
-}
-SFX_PARTICLES = {'shock_sparks': 24, 'ground_sparks': 32, 'plank_splinters': 20,
-                 'frost_wall_hit': 18, 'flame_wall_hit': 18}
+# e01sfx's contract, the files its families own as the game reads them, as
+# far as `expect` cannot state it: the shock overlay's four frames a class,
+# and each sound's file, quietest and loudest volume and whether it loops.
+# Each sprite's size, each particle config's cap and each sound's seconds are
+# its families' `expect` blocks. Its placeholders pass it, and so must its
+# art.
 SFX_SOUNDS = {
-    'ground_strike': (.3, 1.0, .35, .8, False),
-    'player_tick': (0, .2, .2, .4, False),
-    'crate_break': (.25, .9, .35, .8, False),
-    'thunder': (1.6, 3.6, .35, .8, False),
-    'fire_crackle': (2.0, 2.0, .35, .8, True),
+    'ground_strike': (.35, .8, False),
+    'player_tick': (.2, .4, False),
+    'crate_break': (.35, .8, False),
+    'thunder': (.35, .8, False),
+    'fire_crackle': (.35, .8, True),
 }
 
 
@@ -536,51 +479,26 @@ class EffectsContractTests(unittest.TestCase):
     def setUpClass(cls):
         cls.manifest = json.loads((ASSETS / 'manifest.json').read_text())
 
-    def test_sprites_keep_their_sizes_and_the_overlay_four_frames(self):
-        from PIL import Image
-        for name, size in SFX_SPRITES.items():
-            with Image.open(ASSETS / self.manifest['sprites']['ex10_' + name]['path']) as im:
-                self.assertEqual(im.size, size, name)
+    def test_the_overlay_keeps_four_frames_a_class(self):
         for name in STATUS_CLASSES:
             self.assertNotIn(f'ex10_status_crackle_{name}_4', self.manifest['sprites'], name)
 
-    def test_particles_keep_their_caps(self):
-        for name, cap in SFX_PARTICLES.items():
-            config = json.loads((ASSETS / self.manifest['particles']['ex10_' + name]['path']).read_text())
-            self.assertLessEqual(config['max_alive'], cap, name)
-
-    def test_sounds_keep_their_lengths_volumes_and_loops(self):
-        for name, (shortest, longest, quietest, loudest, looping) in SFX_SOUNDS.items():
+    def test_sounds_keep_their_files_volumes_and_loops(self):
+        for name, (quietest, loudest, looping) in SFX_SOUNDS.items():
             sound = self.manifest['sounds'][f'ex10_{name}_sfx']
             self.assertEqual(sound['path'], f'sounds/{name}.wav')
             self.assertEqual(sound['looping'], looping, name)
             self.assertTrue(quietest <= sound['volume'] <= loudest, name)
-            with wave.open(str(ASSETS / sound['path']), 'rb') as wav:
-                seconds = wav.getnframes() / wav.getframerate()
-            self.assertTrue(shortest <= seconds <= longest, f'{name}: {seconds} s')
 
 
-# e01hollow's contract, the files its families own as the game reads them:
-# each sprite's size and how many a family has, each stone's lowest opaque
-# row on its body box's bottom, each particle config's cap, and each sound's
-# shortest and longest seconds and its quietest and loudest volume. Its
-# placeholders pass it, and so must its art.
-HOLLOW_FAMILIES = {
-    'geyser_vent': ((64, 32), 1),
-    'geyser_vent_choked': ((64, 32), 1),
-    'geyser_sputter_': ((64, 64), 4),
-    'geyser_plume_': ((64, 176), 6),
-    'stone_small_': ((32, 32), 2),
-    'stone_medium_': ((32, 32), 2),
-    'stone_large_': ((64, 64), 2),
-}
-HOLLOW_STONE_FEET = {'small': 31, 'medium': 31, 'large': 63}
-HOLLOW_PARTICLES = {'geyser_embers': 16, 'geyser_burst': 24}
-HOLLOW_SOUNDS = {
-    'geyser_sputter': (.4, .7, .15, .7),
-    'geyser_erupt': (.6, 1.0, .15, .7),
-    'stone_knock': (.08, .4, .3, .7),
-}
+# e01hollow's contract, the files its families own as the game reads them, as
+# far as `expect` cannot state it: no sprite past a family's count, and each
+# sound's file, quietest and loudest volume. Each sprite's size, each stone's
+# lowest opaque row on its body box's bottom, each particle config's cap and
+# each sound's seconds are its families' `expect` blocks. Its placeholders
+# pass it, and so must its art.
+HOLLOW_FAMILIES = {'geyser_sputter_': 4, 'geyser_plume_': 6, 'stone_small_': 2, 'stone_medium_': 2, 'stone_large_': 2}
+HOLLOW_SOUNDS = {'geyser_sputter': (.15, .7), 'geyser_erupt': (.15, .7), 'stone_knock': (.3, .7)}
 
 
 class HollowContractTests(unittest.TestCase):
@@ -588,55 +506,30 @@ class HollowContractTests(unittest.TestCase):
     def setUpClass(cls):
         cls.manifest = json.loads((ASSETS / 'manifest.json').read_text())
 
-    def sprite(self, name):
-        from PIL import Image
-        with Image.open(ASSETS / self.manifest['sprites']['ex10_' + name]['path']) as im:
-            return im.convert('RGBA')
+    def test_sprite_families_keep_their_counts(self):
+        for family, count in HOLLOW_FAMILIES.items():
+            self.assertNotIn(f'ex10_{family}{count}', self.manifest['sprites'], family)
 
-    def test_sprites_keep_their_sizes_counts_and_the_stones_feet(self):
-        for family, (size, count) in HOLLOW_FAMILIES.items():
-            names = [family] if count == 1 else [f'{family}{i}' for i in range(count)]
-            for name in names:
-                self.assertEqual(self.sprite(name).size, size, name)
-            if count > 1:
-                self.assertNotIn(f'ex10_{family}{count}', self.manifest['sprites'], family)
-        for size, feet in HOLLOW_STONE_FEET.items():
-            for i in range(2):
-                self.assertEqual(self.sprite(f'stone_{size}_{i}').getbbox()[3] - 1, feet, f'stone_{size}_{i}')
-
-    def test_particles_keep_their_caps(self):
-        for name, cap in HOLLOW_PARTICLES.items():
-            config = json.loads((ASSETS / self.manifest['particles']['ex10_' + name]['path']).read_text())
-            self.assertLessEqual(config['max_alive'], cap, name)
-
-    def test_sounds_keep_their_lengths_and_volumes(self):
-        for name, (shortest, longest, quietest, loudest) in HOLLOW_SOUNDS.items():
+    def test_sounds_keep_their_files_and_volumes(self):
+        for name, (quietest, loudest) in HOLLOW_SOUNDS.items():
             sound = self.manifest['sounds'][f'ex10_{name}_sfx']
             self.assertEqual(sound['path'], f'sounds/{name}.wav')
             self.assertFalse(sound['looping'], name)
             self.assertTrue(quietest <= sound['volume'] <= loudest, name)
-            with wave.open(str(ASSETS / sound['path']), 'rb') as wav:
-                seconds = wav.getnframes() / wav.getframerate()
-            self.assertTrue(shortest <= seconds <= longest, f'{name}: {seconds} s')
 
 
-# e01flask's contract, the files its families own as the game reads them:
-# each sprite family's size and count, each clip's durations and looping,
-# the armoured troll's clips frame for frame the troll's, 128 px with their
-# feet on row 124 and twinned, each particle config's cap, and each sound's
-# longest seconds and its quietest and loudest volume. Its placeholders pass
-# it, and so must its art.
-FLASK_FAMILIES = {
-    'toxic_flask_': ((16, 16), 4),
-    'toxic_flask_burst_': ((96, 96), 6),
-    **{f'status_poison_{name}_': ((size, size), 4) for name, size in STATUS_CLASSES.items()},
-    'icon_toxic_flask': ((36, 36), 1),
-    'icon_troll_armoured': ((36, 36), 1),
-}
-FLASK_CLIPS = {'toxic_flask': ([60] * 4, True), 'toxic_flask_burst': ([50] * 6, False)}
+# e01flask's contract, the files its families own as the game reads them, as
+# far as `expect` cannot state it: no sprite past a family's count, the
+# flask's clips' frames by name and no twin, the armoured troll's clips frame
+# for frame the troll's and twinned, and each sound's file, a length above
+# nothing and its volume. Each sprite's size, the flask's clips' timing, the
+# armoured frames' 128 px and their feet on row 124, each particle config's
+# cap and each sound's longest seconds are its families' `expect` blocks. Its
+# placeholders pass it, and so must its art.
+FLASK_FAMILIES = {'toxic_flask_': 4, 'toxic_flask_burst_': 6, **{f'status_poison_{name}_': 4 for name in STATUS_CLASSES}}
+FLASK_CLIPS = {'toxic_flask': 4, 'toxic_flask_burst': 6}
 TROLL_CLIPS = ('idle', 'walk', 'windup', 'slam', 'pickup', 'throw', 'swipe_windup', 'swipe')
-FLASK_PARTICLES = {'flask_splash': 32, 'poison_bubbles': 16, 'corrode_fizz': 10, 'corrode_burst': 24}
-FLASK_SOUNDS = {'flask_throw': .4, 'flask_burst': .8, 'poisoned': .6, 'corroded': 1.0}
+FLASK_SOUNDS = ('flask_throw', 'flask_burst', 'poisoned', 'corroded')
 
 
 class FlaskContractTests(unittest.TestCase):
@@ -652,21 +545,14 @@ class FlaskContractTests(unittest.TestCase):
     def clip(self, name):
         return json.loads((ASSETS / self.manifest['animations']['ex10_' + name]['path']).read_text())
 
-    def test_sprites_keep_their_sizes_and_counts(self):
-        for family, (size, count) in FLASK_FAMILIES.items():
-            names = [family] if count == 1 else [f'{family}{i}' for i in range(count)]
-            for name in names:
-                self.assertEqual(self.sprite(name).size, size, name)
-            if count > 1:
-                self.assertNotIn(f'ex10_{family}{count}', self.manifest['sprites'], family)
+    def test_sprite_families_keep_their_counts(self):
+        for family, count in FLASK_FAMILIES.items():
+            self.assertNotIn(f'ex10_{family}{count}', self.manifest['sprites'], family)
 
-    def test_the_flask_clips_keep_their_timing(self):
-        for clip, (durations, looping) in FLASK_CLIPS.items():
-            data = self.clip(clip)
-            self.assertEqual(data['looping'], looping, clip)
-            self.assertEqual([f['duration_ms'] for f in data['frames']], durations, clip)
-            self.assertEqual([f['sprite'] for f in data['frames']],
-                             [f'ex10_{clip}_{i}' for i in range(len(durations))], clip)
+    def test_the_flask_clips_keep_their_frames(self):
+        for clip, count in FLASK_CLIPS.items():
+            self.assertEqual([f['sprite'] for f in self.clip(clip)['frames']],
+                             [f'ex10_{clip}_{i}' for i in range(count)], clip)
             self.assertNotIn(f'ex10_{clip}_left', self.manifest['animations'], clip)
 
     def test_the_armoured_troll_clips_match_the_trolls(self):
@@ -681,32 +567,24 @@ class FlaskContractTests(unittest.TestCase):
                 name = f'troll_armoured_{clip}_{i}'
                 self.assertEqual(frame['sprite'], 'ex10_' + name)
                 self.assertEqual(left['frames'][i]['sprite'], f'ex10_{name}_left')
-                im = self.sprite(name)
-                self.assertEqual(im.size, (128, 128), name)
-                self.assertEqual(im.getbbox()[3] - 1, 124, f'{name}: its lowest opaque row')
-                self.assertEqual(self.sprite(name + '_left').tobytes(), ImageOps.mirror(im).tobytes(), name)
+                self.assertEqual(self.sprite(name + '_left').tobytes(), ImageOps.mirror(self.sprite(name)).tobytes(), name)
 
-    def test_particles_keep_their_caps(self):
-        for name, cap in FLASK_PARTICLES.items():
-            config = json.loads((ASSETS / self.manifest['particles']['ex10_' + name]['path']).read_text())
-            self.assertLessEqual(config['max_alive'], cap, name)
-
-    def test_sounds_keep_their_lengths_and_volumes(self):
-        for name, longest in FLASK_SOUNDS.items():
+    def test_sounds_keep_their_files_and_volumes(self):
+        for name in FLASK_SOUNDS:
             sound = self.manifest['sounds'][f'ex10_{name}_sfx']
             self.assertEqual(sound['path'], f'sounds/{name}.wav')
             self.assertFalse(sound['looping'], name)
             self.assertTrue(.3 <= sound['volume'] <= .8, name)
             with wave.open(str(ASSETS / sound['path']), 'rb') as wav:
-                seconds = wav.getnframes() / wav.getframerate()
-            self.assertTrue(0 < seconds <= longest, f'{name}: {seconds} s')
+                self.assertGreater(wav.getnframes(), 0, name)
 
 
 
 # e01flask's round 2: Corrosive's reaction by the body it covers, and the
 # stripped clips the game shows once it has taken a beetle or an armoured
-# troll, each frame for frame its plain clip's.
-REACTION_CLIPS = {'corrode_reaction_medium': (96, 10, 70), 'corrode_reaction_large': (160, 10, 70)}
+# troll, each frame for frame its plain clip's. The reaction's sizes and
+# timing are the effects' `expect` blocks.
+REACTION_CLIPS = {'corrode_reaction_medium': 10, 'corrode_reaction_large': 10}
 STRIPPED_CLIPS = {'beetle': ('walk', 'paw', 'charge'), 'troll': TROLL_CLIPS}
 
 
@@ -715,14 +593,10 @@ class CorrodedContractTests(unittest.TestCase):
     sprite = FlaskContractTests.sprite
     clip = FlaskContractTests.clip
 
-    def test_the_reaction_clips_keep_their_sizes_and_timing(self):
-        for clip, (side, count, ms) in REACTION_CLIPS.items():
-            data = self.clip(clip)
-            self.assertFalse(data['looping'], clip)
-            self.assertEqual([f['duration_ms'] for f in data['frames']], [ms] * count, clip)
-            for i, frame in enumerate(data['frames']):
-                self.assertEqual(frame['sprite'], f'ex10_{clip}_{i}')
-                self.assertEqual(self.sprite(f'{clip}_{i}').size, (side, side), clip)
+    def test_the_reaction_clips_keep_their_frames(self):
+        for clip, count in REACTION_CLIPS.items():
+            self.assertEqual([f['sprite'] for f in self.clip(clip)['frames']],
+                             [f'ex10_{clip}_{i}' for i in range(count)], clip)
             self.assertNotIn(f'ex10_{clip}_left', self.manifest['animations'], clip)
 
     def test_the_stripped_clips_match_their_plain_clips(self):

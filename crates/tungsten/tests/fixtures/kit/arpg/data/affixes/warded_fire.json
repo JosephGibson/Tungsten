@@ -1,6 +1,7 @@
 {
   "kind": "suffix",
   "group": "fire_resist",
+  "name": "of Warding",
   "weights": [{ "tag": "item", "weight": 1000 }],
   "tiers": [
     { "level": 1, "weight": 1000, "values": [[6, 11]] },

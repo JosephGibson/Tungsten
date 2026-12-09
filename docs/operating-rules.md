@@ -18,6 +18,7 @@ The owner's answer of 2026-10-23: toward agile by a gradient, the 1.0 batch plan
 - The owner plays before the next thing is planned. Each playtest since 0.97 added or re-cut example stops planned before it.
 - An agent names scope creep when it sees it and proposes the smallest version. A silent "no scope creep" rule lets a task grow unseen.
 - The redo's order is intent, re-cut after each game finding. A fixed order kept Phase 7 unrevised while example 01 measured the seams.
+- Heavy work goes to a subagent that returns the conclusion: reads over about 300 lines, full test runs and audits. A dump read in the main thread is read again on every later turn (a 30k-token log costs 3,000 weighted units a turn), and long sessions, not the fixed prompt, were most of 8.15's survey's cost: cache reads were 78 % of the week's weighted cost, 58 % on turns past 300k of context. A subagent that runs tests quotes each failing test's line as the runner printed it (`test … FAILED`, `FAIL [`), so the main thread and the PreCompact hook see it; edits and the evidence stay in the main thread.
 
 ## Git
 
@@ -43,6 +44,7 @@ The owner's answer of 2026-10-23: toward agile by a gradient, the 1.0 batch plan
 - **Large** (multi-session, or a risky change): one plan file, `docs/plans/<topic>.md`, with the [plans README](plans/README.md)'s headers, deleted when done. Remove its citations in the same commit, since `just repo-check` fails on a cited plan that is gone.
 - Done means the tests pass and a demo works. A game feature's demo is a `tungsten run --script` report, with a `tungsten render` sheet when it changes what is drawn, since a demo told from memory can't be rechecked.
 - A large plan or a risky change (concurrency, formats, the render seam) gets one critique round (`/critique`) at xhigh, and a second only when the first changed a mechanism: round 2s have mostly repaired round-1 fixes, and max has shown no lift over xhigh.
+- Each code step of a plan gets `/code-review medium` on its diff before its commit, each finding checked against the code and fixed or recorded with its reason; docs-only steps skip it. 8.15's trial on its hooks step found eight real defects for 0.03 % of the week.
 
 ## Decisions
 
@@ -68,7 +70,7 @@ No break ledger, no level C or its API critique, no rule that prefab and scene f
 
 ## Assets
 
-The redo's [§6](plans/roadmap-redo.md#6-asset-sessions): a brief per asset family from the planning session; an Opus asset session that generates the files and a review sheet; the owner's review in rounds; accepted files locked; code sessions build against the brief's contract and leave `tools/` art alone. A code session that also draws loses the art's quality and the code's tier at once.
+The redo's [§6](plans/roadmap-redo.md#6-asset-sessions): a brief per asset family from the planning session; an Opus asset session that generates the files and a review sheet; the owner's review in rounds; accepted files locked; code sessions build against the brief's contract and leave `tools/` art alone. A code session that also draws loses the art's quality and the code's tier at once. Each stage is a command (`D-339`): the brief is a family file in `tools/families/`, which `tungsten asset build` draws as placeholders for code to build on; generation is its builder, run by `asset build`; review is `asset review`; the lock is `asset lock`, and an unlock (`asset unlock`) stays the owner's. Before the owner's round (`D-340`), the family's `checks` pass, its review exiting 0, and a fresh subagent given only the round's folder answers its `look.md`, recorded with `--look`; the session fixes what both find, and names in the hand-off the misses it leaves.
 
 ## Docs
 

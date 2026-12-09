@@ -1076,6 +1076,7 @@ fn a_layers_z_unlit_and_tint_read_from_tiled() {
             z: Some(-3),
             unlit: true,
             tint: [0xff, 0x80, 0x40, 0x80],
+            floor: 0,
         }
     );
     assert_eq!(
@@ -1211,4 +1212,111 @@ fn a_style_holds_one_brush_and_its_slope_tiles() {
     .unwrap();
     assert!(loaded.tile_props(0).is_brush());
     assert!(!loaded.tile_props(1).is_brush() && !loaded.tile_props(2).is_brush());
+}
+
+#[test]
+fn a_point_maps_to_its_cell_and_back() {
+    // A map of 16 × 8 px cells, 5 × 4 of them, placed with its top-left
+    // at (-40, 24): physics' and chemistry's own arithmetic, now public.
+    let map = TilemapData::new(16, 8, 5, 4);
+    let origin = Vec2::new(-40.0, 24.0);
+    assert_eq!(map.cell_at(origin, origin), Some((0, 0)));
+    assert_eq!(map.cell_at(origin, Vec2::new(-24.0, 31.9)), Some((1, 0)));
+    assert_eq!(map.cell_at(origin, Vec2::new(-24.0, 32.0)), Some((1, 1)));
+    assert_eq!(map.cell_at(origin, Vec2::new(39.9, 55.9)), Some((4, 3)));
+    // Past each edge, and not finite, no cell.
+    for outside in [
+        Vec2::new(-40.1, 30.0),
+        Vec2::new(-30.0, 23.9),
+        Vec2::new(40.0, 30.0),
+        Vec2::new(-30.0, 56.0),
+        Vec2::new(f32::NAN, 30.0),
+        Vec2::new(-30.0, f32::INFINITY),
+    ] {
+        assert_eq!(map.cell_at(origin, outside), None, "{outside}");
+    }
+    // Every cell's centre maps back to the cell.
+    for row in 0..4 {
+        for col in 0..5 {
+            let centre = map.cell_centre(origin, col, row);
+            assert_eq!(
+                centre,
+                origin + Vec2::new(col as f32 * 16.0 + 8.0, row as f32 * 8.0 + 4.0)
+            );
+            assert_eq!(map.cell_at(origin, centre), Some((col, row)));
+        }
+    }
+}
+
+/// A 1 × 1 map of one tile, with `orientation` when given.
+fn map_oriented(orientation: Option<&str>) -> serde_json::Value {
+    let mut map = serde_json::json!({
+        "tilewidth": 16, "tileheight": 16, "width": 1, "height": 1,
+        "tilesets": [{ "firstgid": 1, "tiles": [
+            { "id": 0, "properties": [{ "name": "sprite_id", "type": "string", "value": "a" }] }
+        ]}],
+        "layers": [{ "type": "tilelayer", "name": "bg", "data": [1] }]
+    });
+    if let Some(orientation) = orientation {
+        map["orientation"] = serde_json::json!(orientation);
+    }
+    map
+}
+
+#[test]
+fn orientation_other_than_orthogonal_is_refused_naming_the_rooms_field() {
+    // Read as orthogonal, an isometric map would load as a grid of its tile
+    // size, drawn wrong with no word.
+    for orientation in ["isometric", "staggered", "hexagonal"] {
+        let err = load_json(&map_oriented(Some(orientation))).unwrap_err();
+        let TilemapError::Invalid { message, .. } = &err else {
+            panic!("{orientation}: {err}");
+        };
+        assert!(
+            message.contains(&format!("'{orientation}'"))
+                && message.contains("\"orientation\": \"isometric\""),
+            "{message}"
+        );
+    }
+}
+
+#[test]
+fn orientation_orthogonal_or_absent_loads() {
+    for orientation in [Some("orthogonal"), None] {
+        let map = load_json(&map_oriented(orientation)).unwrap();
+        assert_eq!((map.width, map.height, map.tile_width), (1, 1, 16));
+    }
+}
+
+// Redo 8.12: a tile's `cut` variant.
+
+#[test]
+#[should_panic(
+    expected = "TilemapData::set_tile_props: tile 0: `cut` tile 3 is past the tileset's 2 entries"
+)]
+fn cut_variant_past_the_tileset_is_refused() {
+    let mut map = TilemapData::new(16, 16, 2, 2);
+    map.add_tile("wall");
+    map.add_tile("wall_cut");
+    let props = TileProps {
+        cut: 3,
+        ..TileProps::default()
+    };
+    map.set_tile_props(0, props);
+}
+
+// Redo 8.13: a layer's floor.
+
+#[test]
+fn storeyed_a_layer_draw_with_its_floor_stays_16_bytes() {
+    assert_eq!(size_of::<LayerDraw>(), 16);
+    assert_eq!(LayerDraw::DEFAULT.floor, 0);
+    let mut map = TilemapData::new(16, 16, 2, 1);
+    let roof = map.add_layer("roof".to_owned(), LayerKind::Render);
+    let draw = LayerDraw {
+        floor: 2,
+        ..LayerDraw::DEFAULT
+    };
+    map.set_layer_draw(roof, draw);
+    assert_eq!(map.layer_draw(roof).floor, 2);
 }

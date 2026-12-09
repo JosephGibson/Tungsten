@@ -575,6 +575,76 @@ fn a_worn_items_lines_reach_the_holder_and_leave_with_it() {
 }
 
 #[test]
+fn a_worn_extra_line_adds_its_part_to_the_wearers_skill() {
+    use crate::intent::sheet::resolve;
+    use crate::{Ability, Payload, Skill};
+
+    let (mut world, _) = rig();
+    let types: crate::damage::kinds::DamageTypes =
+        serde_json::from_value(json!({ "damage.cold": {} })).unwrap();
+    let rime: Affix = serde_json::from_value(json!({
+        "kind": "suffix", "group": "rime",
+        "tiers": [{ "level": 1, "weight": 1, "values": [[15, 20]] }],
+        "lines": [{ "extra": { "from": "damage.cold", "to": "damage.fire", "pct": { "value": 0, "times": 0.01 } } }]
+    }))
+    .unwrap();
+    let frost = Ability::new()
+        .with_tags(["skill.spell"])
+        .with_payload(Payload::Hitbox(0.1))
+        .with_skill(Skill::new().with_damage("damage.cold", 10.0, 20.0));
+    let data = world.resource_mut::<DataRegistry>();
+    data.insert("cold_types", types);
+    data.insert("rime", rime);
+    data.insert("frost", frost.clone());
+    let ring = Item::new("ring").with_affix(RolledAffix::new("rime", 1, [18.0]));
+    let wearer = world.spawn_with((
+        bag(1).with_item(ring),
+        Stats::new(),
+        Resist::new(),
+        Tags::new(["team.player"]),
+        Counters::new(),
+        crate::Abilities::new().with(tungsten_core::DataRef::by_id("frost")),
+    ));
+    let parts = |world: &World| -> Vec<(String, Vec<String>, [f32; 2])> {
+        resolve(world, wearer, "frost", &frost, frost.skill().unwrap())
+            .delivery
+            .parts
+            .iter()
+            .map(|part| (part.kind.clone(), part.history.clone(), part.range))
+            .collect()
+    };
+    let cold = |range: [f32; 2]| ("damage.cold".to_owned(), Vec::new(), range);
+    assert_eq!(parts(&world), [cold([10.0, 20.0])], "unworn: cold alone");
+    move_item(
+        &mut world,
+        wearer,
+        ItemPlace::Cell(0),
+        ItemPlace::worn("ring_1"),
+    )
+    .unwrap();
+    let worn = parts(&world);
+    assert_eq!(worn.len(), 2, "{worn:?}");
+    assert_eq!(worn[0], cold([10.0, 20.0]));
+    let (kind, history, [min, max]) = &worn[1];
+    assert_eq!(
+        (kind.as_str(), history.as_slice()),
+        ("damage.fire", ["damage.cold".to_owned()].as_slice())
+    );
+    assert!(
+        (min - 1.8).abs() < 1e-4 && (max - 3.6).abs() < 1e-4,
+        "{min}, {max}"
+    );
+    move_item(
+        &mut world,
+        wearer,
+        ItemPlace::worn("ring_1"),
+        ItemPlace::Cell(0),
+    )
+    .unwrap();
+    assert_eq!(parts(&world), [cold([10.0, 20.0])], "taken off: cold alone");
+}
+
+#[test]
 fn using_spends_one_then_runs_the_bases_list_at_the_call() {
     let (mut world, _) = rig();
     let warden = holder(
@@ -946,5 +1016,173 @@ fn a_world_without_an_inventory_queries_nothing() {
     assert_eq!(
         move_item(&mut world, walker, ItemPlace::Cell(0), ItemPlace::Cell(1)),
         Err(ItemRefusal::NoItem)
+    );
+}
+
+/// A world hour in world milliseconds.
+const HOUR: u64 = 3_600_000;
+
+/// The bread: stacks of 5 spoiling over 72 world hours, its `use` counting
+/// `fresh`, a stage under 0.5 counting `stale` and one under 0.2 `bad`.
+fn with_bread(world: &mut World) {
+    let bread: ItemBase = serde_json::from_value(json!({
+        "name": "Bread", "icon": "bread", "stack": 5,
+        "use": [{ "counter": { "name": "fresh", "add": 1 } }],
+        "spoils": { "hours": 72, "stages": [
+            { "below": 0.5, "use": [{ "counter": { "name": "stale", "add": 1 } }] },
+            { "below": 0.2, "use": [{ "counter": { "name": "bad", "add": 1 } }] }
+        ] }
+    }))
+    .unwrap();
+    world.resource_mut::<DataRegistry>().insert("bread", bread);
+}
+
+/// A clock at world time `ms`, started or not.
+fn clock_at(world: &mut World, ms: u64, started: bool) {
+    let clock: crate::sim::SimClock =
+        serde_json::from_value(json!({ "now": ms, "started": started })).unwrap();
+    world.insert_resource(clock);
+}
+
+/// Each cell's `made`, 0 for an empty cell.
+fn made(world: &World, holder: Entity) -> Vec<u32> {
+    inventory(world, holder)
+        .unwrap()
+        .cells()
+        .map(|cell| cell.map_or(0, Item::made))
+        .collect()
+}
+
+#[test]
+fn a_spoiling_item_is_stamped_at_its_first_uid() {
+    let (mut world, _) = rig();
+    with_bread(&mut world);
+    // 10:00:30, world minute 600.
+    clock_at(&mut world, 10 * HOUR + 30_000, true);
+    let pell = holder(&mut world, bag(4));
+    assert_eq!(give(&mut world, pell, "bread", 7), 7);
+    assert_eq!(made(&world, pell), [601, 601, 0, 0], "each new cell");
+    assert_eq!(give(&mut world, pell, "shard", 1), 1);
+    assert_eq!(made(&world, pell)[2], 0, "a shard never spoils");
+    // An item with a uid took its first already: it keeps what it has.
+    let tam = holder(&mut world, bag(1));
+    let mut kept = Item::new("bread").with_count(2);
+    kept.set_uid(77);
+    assert!(give_item(&mut world, tam, kept).is_ok());
+    let held = inventory(&world, tam).unwrap().cell(0).unwrap();
+    assert_eq!((held.uid(), held.made()), (77, 0));
+}
+
+/// The `made` of an item stamped before the clock's first step, with no
+/// calendar entry: the default calendar's start minute plus one.
+fn start_made() -> u32 {
+    u32::try_from(crate::sim::Calendar::default().start_ms() / 60_000).unwrap() + 1
+}
+
+#[test]
+fn none_is_stamped_without_a_clock_and_one_not_started_stamps_its_start() {
+    let (mut world, _) = rig();
+    with_bread(&mut world);
+    let pell = holder(&mut world, bag(3));
+    assert_eq!(give(&mut world, pell, "bread", 1), 1);
+    assert_eq!(made(&world, pell), [0, 0, 0], "no clock");
+    let first = inventory(&world, pell).unwrap().cell(0).unwrap();
+    assert_eq!(crate::freshness(&world, first), Some(1.0));
+    // Before its first step the clock stamps the start that step sets; the
+    // unstamped stack takes its gift's time.
+    clock_at(&mut world, 10 * HOUR, false);
+    assert!(give_item(&mut world, pell, Item::new("bread").with_count(5)).is_ok());
+    assert_eq!(made(&world, pell), [start_made(), start_made(), 0]);
+}
+
+#[test]
+fn three_stages_give_three_outcomes_at_use_the_lowest_winning() {
+    let (mut world, _) = rig();
+    with_bread(&mut world);
+    clock_at(&mut world, 0, true);
+    let pell = holder(&mut world, bag(3));
+    assert_eq!(give(&mut world, pell, "bread", 3), 3);
+    let counts = |world: &World| {
+        let counters = world.get::<Counters>(pell).unwrap();
+        [
+            counters.get("fresh"),
+            counters.get("stale"),
+            counters.get("bad"),
+        ]
+    };
+    assert!(use_item(&mut world, pell, 0));
+    assert_eq!(counts(&world), [1, 0, 0], "fresh: the base's list");
+    // 40 world hours on: freshness 1 − 40/72, under 0.5 alone.
+    clock_at(&mut world, 40 * HOUR, true);
+    assert!(use_item(&mut world, pell, 0));
+    assert_eq!(counts(&world), [1, 1, 0], "stale");
+    // 60 hours on: under both, the lowest stage wins.
+    clock_at(&mut world, 60 * HOUR, true);
+    assert!(use_item(&mut world, pell, 0));
+    assert_eq!(counts(&world), [1, 1, 1], "bad, not stale");
+    assert_eq!(cells(&world, pell)[0], empty(), "each use spent one");
+}
+
+#[test]
+fn a_merge_keeps_the_older_made() {
+    let (mut world, _) = rig();
+    with_bread(&mut world);
+    let pell = holder(&mut world, bag(3));
+    assert!(give_item(&mut world, pell, Item::new("bread").with_made(500)).is_ok());
+    assert!(give_item(&mut world, pell, Item::new("bread").with_made(300)).is_ok());
+    assert_eq!(made(&world, pell), [300, 0, 0], "an older part");
+    assert!(give_item(&mut world, pell, Item::new("bread").with_made(900)).is_ok());
+    assert!(give_item(&mut world, pell, Item::new("bread")).is_ok());
+    assert_eq!(
+        made(&world, pell),
+        [300, 0, 0],
+        "a younger part and one never stamped"
+    );
+    // A move onto a stack merges as a gift does, whichever side is older.
+    let mut fresh = Item::new("bread").with_made(100);
+    fresh.set_uid(9);
+    world.get_mut::<Inventory>(pell).unwrap().cells[1] = Some(fresh);
+    assert_eq!(
+        move_item(&mut world, pell, ItemPlace::Cell(1), ItemPlace::Cell(0)),
+        Ok(())
+    );
+    assert_eq!(cells(&world, pell)[0], row("bread", 5));
+    assert_eq!(made(&world, pell), [100, 0, 0]);
+    // An unstamped stack takes a stamped part's time: a gift made now, then
+    // an older item.
+    let (mut world, _) = rig();
+    with_bread(&mut world);
+    let tam = holder(&mut world, bag(2));
+    assert_eq!(give(&mut world, tam, "bread", 1), 1);
+    assert_eq!(made(&world, tam), [0, 0], "no clock");
+    clock_at(&mut world, 10 * HOUR + 30_000, true);
+    assert_eq!(give(&mut world, tam, "bread", 1), 1);
+    assert_eq!(made(&world, tam), [601, 0], "the gift, made now");
+    assert!(give_item(&mut world, tam, Item::new("bread").with_made(42)).is_ok());
+    assert_eq!(made(&world, tam), [42, 0]);
+}
+
+#[test]
+fn a_scenes_bag_stamps_its_spoiling_items_at_spawn() {
+    let (mut world, _) = rig();
+    with_bread(&mut world);
+    let mut prefabs = PrefabRegistry::new();
+    let larder = json!({ "components": { "inventory": {
+        "cells": 3,
+        "items": ["bread", { "base": "bread", "count": 2, "made": 5 }, "shard"]
+    } } });
+    prefabs.insert("larder".to_owned(), serde_json::from_value(larder).unwrap());
+    world.insert_resource(prefabs);
+    // The opening scene's, before the clock's first step: its start.
+    clock_at(&mut world, 0, false);
+    let opening = world.spawn_prefab("larder", Vec2::ZERO).unwrap();
+    assert_eq!(made(&world, opening), [start_made(), 5, 0]);
+    // 02:00, world minute 120.
+    clock_at(&mut world, 2 * HOUR, true);
+    let later = world.spawn_prefab("larder", Vec2::ZERO).unwrap();
+    assert_eq!(
+        made(&world, later),
+        [121, 5, 0],
+        "made now, kept, never spoils"
     );
 }

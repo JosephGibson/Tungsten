@@ -1,0 +1,7 @@
+{
+  "weight": 20,
+  "counts": [[2, 60], [3, 40]],
+  "prefixes": 2,
+  "suffixes": 2,
+  "names": [["Brass", "Tallow", "Lantern"], ["Ward", "Mark", "Knot"]]
+}

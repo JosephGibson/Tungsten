@@ -1,6 +1,7 @@
 {
   "kind": "prefix",
   "group": "local_added_cold",
+  "name": "Honed",
   "weights": [{ "tag": "item.wand", "weight": 0 }, { "tag": "item.weapon", "weight": 1000 }],
   "tiers": [
     { "level": 1, "weight": 1000, "values": [[1, 2], [3, 5]] },

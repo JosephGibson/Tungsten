@@ -1,6 +1,7 @@
 //! Hot reload of single assets and of the manifest graph; every path keeps
 //! the last-known-good state on failure.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use tungsten_core::assets::{
@@ -17,7 +18,7 @@ use tungsten_render::Renderer;
 
 use super::prefab::{MANIFEST_HINT, failure, reload_prefabs_and_data};
 use super::{
-    UiScreenPaths, UiThemePaths, allocate_post_effects, diff_particle_meshes,
+    AtlasRegistry, UiScreenPaths, UiThemePaths, allocate_post_effects, diff_particle_meshes,
     missing_particle_render_ref, rebuild_atlas_for_filter, warn_unknown_font_tokens,
 };
 
@@ -172,6 +173,23 @@ pub(crate) fn apply_points(
     match registry.get_sprite(id) {
         Some(asset) if asset.points != *points => {
             registry.set_sprite_points(id, points.clone());
+            true
+        }
+        _ => false,
+    }
+}
+
+/// Sets a registered sprite's named boxes when they differ from the
+/// registered ones (redo 8.3), as [`apply_points`] sets its points.
+/// Returns whether they changed; an unregistered ID changes nothing.
+pub(crate) fn apply_boxes(
+    registry: &mut AssetRegistry,
+    id: &str,
+    boxes: &std::collections::BTreeMap<String, [f32; 4]>,
+) -> bool {
+    match registry.get_sprite(id) {
+        Some(asset) if asset.boxes != *boxes => {
+            registry.set_sprite_boxes(id, boxes.clone());
             true
         }
         _ => false,
@@ -722,6 +740,258 @@ pub(crate) fn removed_warnings(world: &World, new_manifest: &ResolvedManifest) -
     lines
 }
 
+/// The manifest reload's sprites, as far as no renderer is needed (redo
+/// 8.3): each sprite or sibling the manifest dropped warned about and kept
+/// stale; each added sprite staged with a placeholder, which its filter
+/// class's rebuild overwrites; and every sprite's nine-slice, points,
+/// boxes, frame, anchor and map recipes set as the manifest gives them.
+/// Returns whether the nearest and the linear class need that rebuild: a
+/// sprite was added, a frame moved or changed size, or a sprite's recipes
+/// changed, which the rebuild derives its maps by.
+pub(crate) fn stage_manifest_sprites(
+    new_manifest: &ResolvedManifest,
+    world: &mut World,
+) -> [bool; 2] {
+    let existing: Vec<String> = world
+        .get_resource::<AssetRegistry>()
+        .expect("AssetRegistry resource missing")
+        .sprite_names()
+        .map(ToString::to_string)
+        .collect();
+
+    for line in removed_warnings(world, new_manifest) {
+        log::warn!("{line}");
+    }
+    // M29: warn when an existing sprite drops its normal/emissive
+    // sibling. Aux pages stay last-known-good until the next full repack.
+    {
+        let registry = world
+            .get_resource::<AssetRegistry>()
+            .expect("AssetRegistry resource missing");
+        for (id, entry) in &new_manifest.sprites {
+            if let Some(asset) = registry.get_sprite(id) {
+                // A recipe in the file's place derives the map instead.
+                if asset.normal_path.is_some()
+                    && entry.normal_path.is_none()
+                    && entry.recipes.normal.is_none()
+                {
+                    log::warn!(
+                        "Manifest reload: sprite '{id}' normal_map removed — keeping stale lit page"
+                    );
+                }
+                if asset.emissive_path.is_some()
+                    && entry.emissive_path.is_none()
+                    && entry.recipes.emissive.is_none()
+                {
+                    log::warn!(
+                        "Manifest reload: sprite '{id}' emissive_mask removed — keeping stale lit page"
+                    );
+                }
+            }
+        }
+    }
+
+    // Added sprite stages placeholder, then filter-class rebuild overwrites it.
+    let mut gained_nearest = false;
+    let mut gained_linear = false;
+    {
+        let registry = world
+            .get_resource_mut::<AssetRegistry>()
+            .expect("AssetRegistry resource missing");
+        // Added names take IDs in sorted order, as at load; interned names keep theirs.
+        registry.intern_sprites(new_manifest.sprites.keys().map(String::as_str));
+        for (id, entry) in &new_manifest.sprites {
+            if existing.iter().any(|e| e == id) {
+                continue;
+            }
+            registry.register_sprite(
+                id.clone(),
+                entry.filter,
+                0,
+                0,
+                entry.path.clone(),
+                TextureHandle(0),
+                UvRect::FULL,
+                entry.normal_path.clone(),
+                entry.emissive_path.clone(),
+                None,
+            );
+            match entry.filter {
+                FilterMode::Nearest => gained_nearest = true,
+                FilterMode::Linear => gained_linear = true,
+            }
+            log::info!("Manifest reload: staging new sprite '{id}'");
+        }
+        // M46: nine-slice insets follow the manifest, new and existing.
+        for (id, entry) in &new_manifest.sprites {
+            if apply_nine_slice(registry, id, entry.nine_slice) {
+                log::info!(
+                    "Manifest reload: sprite '{id}' nine_slice is now {:?}",
+                    entry.nine_slice
+                );
+            }
+        }
+        // Redo 7.9: so do sheet frames and anchors; a frame that moved
+        // or changed size repacks its filter class. Redo 7.10p: and the
+        // named points; redo 8.3, the named boxes.
+        for (id, entry) in &new_manifest.sprites {
+            if apply_points(registry, id, &entry.points) {
+                log::info!(
+                    "Manifest reload: sprite '{id}' points are now {:?}",
+                    entry.points
+                );
+            }
+            if apply_boxes(registry, id, &entry.boxes) {
+                log::info!(
+                    "Manifest reload: sprite '{id}' boxes are now {:?}",
+                    entry.boxes
+                );
+            }
+            let Some(asset) = registry.get_sprite(id) else {
+                continue;
+            };
+            if (asset.rect, asset.anchor) == (entry.rect, entry.anchor) {
+                continue;
+            }
+            if asset.rect != entry.rect {
+                match entry.filter {
+                    FilterMode::Nearest => gained_nearest = true,
+                    FilterMode::Linear => gained_linear = true,
+                }
+            }
+            registry.set_sprite_frame(id, entry.rect, entry.anchor);
+            log::info!(
+                "Manifest reload: sprite '{id}' frame is now {:?}, anchor {:?}",
+                entry.rect,
+                entry.anchor
+            );
+        }
+    }
+    // Redo 8.3: the recipes follow the manifest, held where the reload and
+    // the rebuild read them; a sprite whose recipes changed rebuilds its
+    // class, which derives its maps again. A file in a recipe's place keeps
+    // the recipe until the next load, since the registry takes no new
+    // sibling path for a sprite it holds (M29).
+    let held_state: HashMap<String, (bool, bool)> = {
+        let registry = world
+            .get_resource::<AssetRegistry>()
+            .expect("AssetRegistry resource missing");
+        existing
+            .iter()
+            .filter(|id| new_manifest.sprites.contains_key(id.as_str()))
+            .filter_map(|id| {
+                let asset = registry.get_sprite(id)?;
+                Some((
+                    id.clone(),
+                    (asset.lit_atlas.is_some(), asset.normal_path.is_some()),
+                ))
+            })
+            .collect()
+    };
+    if world.get_resource::<AtlasRegistry>().is_none() {
+        world.insert_resource(AtlasRegistry::default());
+    }
+    let atlas = world
+        .get_resource_mut::<AtlasRegistry>()
+        .expect("AtlasRegistry inserted above");
+    for (id, entry) in &new_manifest.sprites {
+        let held = atlas.recipes.get(id).cloned().unwrap_or_default();
+        let mut next = entry.recipes.clone();
+        let mut rebuild = false;
+        if let Some(&(lit, normal_file)) = held_state.get(id) {
+            if next.normal.is_none() && held.normal.is_some() && entry.normal_path.is_some() {
+                log::warn!(
+                    "Manifest reload: sprite '{id}' normal_map is now a file — keeping its derived map until the next load"
+                );
+                next.normal = held.normal;
+            }
+            if next.emissive.is_none() && held.emissive.is_some() && entry.emissive_path.is_some() {
+                log::warn!(
+                    "Manifest reload: sprite '{id}' emissive_mask is now a file — keeping its derived mask until the next load"
+                );
+                next.emissive.clone_from(&held.emissive);
+            }
+            // A rebuild that failed leaves the pages behind the recipes: a
+            // sprite lit by no file whose lit state is not its normal
+            // recipe's rebuilds again.
+            rebuild = next != held || (!normal_file && next.normal.is_some() != lit);
+        }
+        if rebuild {
+            match entry.filter {
+                FilterMode::Nearest => gained_nearest = true,
+                FilterMode::Linear => gained_linear = true,
+            }
+        }
+        if next == held {
+            continue;
+        }
+        if held_state.contains_key(id) {
+            log::info!("Manifest reload: sprite '{id}' map recipes are now {next:?}");
+        }
+        if next.is_empty() {
+            atlas.recipes.remove(id);
+        } else {
+            atlas.recipes.insert(id.clone(), next);
+        }
+    }
+    [gained_nearest, gained_linear]
+}
+
+/// The manifest reload's animations (redo 8.3): each added animation file
+/// loaded, and every Aseprite clip registered again as its file now reads;
+/// an ID the manifest no longer lists is warned about and kept stale.
+pub(crate) fn reload_manifest_animations(new_manifest: &ResolvedManifest, world: &mut World) {
+    let existing: Vec<String> = world
+        .get_resource::<AnimationRegistry>()
+        .map(|ar| ar.ids().map(ToString::to_string).collect())
+        .unwrap_or_default();
+
+    for id in &existing {
+        let listed = new_manifest.animations.contains_key(id.as_str())
+            || new_manifest.clips.contains_key(id.as_str());
+        if !listed {
+            log::warn!("Manifest reload: animation '{id}' removed — keeping stale");
+        }
+    }
+
+    let mut additions = ResolvedManifest::default();
+    for (id, entry) in &new_manifest.animations {
+        if !existing.iter().any(|e| e == id) {
+            additions.animations.insert(id.clone(), entry.clone());
+        }
+    }
+    if !additions.animations.is_empty() {
+        for (id, entry) in additions.animations {
+            let sprites = world
+                .get_resource_mut::<AssetRegistry>()
+                .expect("AssetRegistry resource missing");
+            match AnimationData::load(&entry.path, sprites) {
+                Ok(data) => {
+                    if let Some(ar) = world.get_resource_mut::<AnimationRegistry>() {
+                        ar.insert_with_path(id.clone(), data, entry.path.clone());
+                        log::info!("Manifest reload: loaded new animation '{id}'");
+                    }
+                }
+                Err(e) => log::error!("Manifest reload: new animation '{id}': {e}"),
+            }
+        }
+    }
+    // Redo 8.3: every Aseprite clip again, as its file now reads; a held
+    // ID keeps its slot.
+    for id in super::sorted_keys(&new_manifest.clips) {
+        let sprites = world
+            .get_resource_mut::<AssetRegistry>()
+            .expect("AssetRegistry resource missing");
+        let data = AnimationData::from_clip(&new_manifest.clips[id], sprites);
+        if let Some(ar) = world.get_resource_mut::<AnimationRegistry>() {
+            ar.insert(id.clone(), data);
+            if !existing.iter().any(|e| e == id) {
+                log::info!("Manifest reload: loaded new clip '{id}'");
+            }
+        }
+    }
+}
+
 /// Hot-reload manifest additions; removals stay stale and last-known-good wins.
 ///
 /// `roots` is the whole composition (`D-052`), whichever root changed: the
@@ -746,108 +1016,7 @@ pub fn reload_manifest(
     };
 
     {
-        let existing: Vec<String> = world
-            .get_resource::<AssetRegistry>()
-            .expect("AssetRegistry resource missing")
-            .sprite_names()
-            .map(ToString::to_string)
-            .collect();
-
-        for line in removed_warnings(world, &new_manifest) {
-            log::warn!("{line}");
-        }
-        // M29: warn when an existing sprite drops its normal/emissive
-        // sibling. Aux pages stay last-known-good until the next full repack.
-        {
-            let registry = world
-                .get_resource::<AssetRegistry>()
-                .expect("AssetRegistry resource missing");
-            for (id, entry) in &new_manifest.sprites {
-                if let Some(asset) = registry.get_sprite(id) {
-                    if asset.normal_path.is_some() && entry.normal_path.is_none() {
-                        log::warn!(
-                            "Manifest reload: sprite '{id}' normal_map removed — keeping stale lit page"
-                        );
-                    }
-                    if asset.emissive_path.is_some() && entry.emissive_path.is_none() {
-                        log::warn!(
-                            "Manifest reload: sprite '{id}' emissive_mask removed — keeping stale lit page"
-                        );
-                    }
-                }
-            }
-        }
-
-        // Added sprite stages placeholder, then filter-class rebuild overwrites it.
-        let mut gained_nearest = false;
-        let mut gained_linear = false;
-        {
-            let registry = world
-                .get_resource_mut::<AssetRegistry>()
-                .expect("AssetRegistry resource missing");
-            // Added names take IDs in sorted order, as at load; interned names keep theirs.
-            registry.intern_sprites(new_manifest.sprites.keys().map(String::as_str));
-            for (id, entry) in &new_manifest.sprites {
-                if existing.iter().any(|e| e == id) {
-                    continue;
-                }
-                registry.register_sprite(
-                    id.clone(),
-                    entry.filter,
-                    0,
-                    0,
-                    entry.path.clone(),
-                    TextureHandle(0),
-                    UvRect::FULL,
-                    entry.normal_path.clone(),
-                    entry.emissive_path.clone(),
-                    None,
-                );
-                match entry.filter {
-                    FilterMode::Nearest => gained_nearest = true,
-                    FilterMode::Linear => gained_linear = true,
-                }
-                log::info!("Manifest reload: staging new sprite '{id}'");
-            }
-            // M46: nine-slice insets follow the manifest, new and existing.
-            for (id, entry) in &new_manifest.sprites {
-                if apply_nine_slice(registry, id, entry.nine_slice) {
-                    log::info!(
-                        "Manifest reload: sprite '{id}' nine_slice is now {:?}",
-                        entry.nine_slice
-                    );
-                }
-            }
-            // Redo 7.9: so do sheet frames and anchors; a frame that moved
-            // or changed size repacks its filter class. Redo 7.10p: and the
-            // named points.
-            for (id, entry) in &new_manifest.sprites {
-                if apply_points(registry, id, &entry.points) {
-                    log::info!(
-                        "Manifest reload: sprite '{id}' points are now {:?}",
-                        entry.points
-                    );
-                }
-                let Some(asset) = registry.get_sprite(id) else {
-                    continue;
-                };
-                if (asset.rect, asset.anchor) == (entry.rect, entry.anchor) {
-                    continue;
-                }
-                if asset.rect != entry.rect {
-                    match entry.filter {
-                        FilterMode::Nearest => gained_nearest = true,
-                        FilterMode::Linear => gained_linear = true,
-                    }
-                }
-                registry.set_sprite_frame(id, entry.rect, entry.anchor);
-                log::info!(
-                    "Manifest reload: sprite '{id}' frame is now {:?}, anchor {:?}",
-                    entry.rect,
-                    entry.anchor
-                );
-            }
-        }
+        let [gained_nearest, gained_linear] = stage_manifest_sprites(&new_manifest, world);
         if gained_nearest
             && let Err(e) = rebuild_atlas_for_filter(FilterMode::Nearest, world, renderer)
         {
@@ -860,41 +1029,7 @@ pub fn reload_manifest(
         }
     }
 
-    {
-        let existing: Vec<String> = world
-            .get_resource::<AnimationRegistry>()
-            .map(|ar| ar.ids().map(ToString::to_string).collect())
-            .unwrap_or_default();
-
-        for id in &existing {
-            if !new_manifest.animations.contains_key(id.as_str()) {
-                log::warn!("Manifest reload: animation '{id}' removed — keeping stale");
-            }
-        }
-
-        let mut additions = ResolvedManifest::default();
-        for (id, entry) in &new_manifest.animations {
-            if !existing.iter().any(|e| e == id) {
-                additions.animations.insert(id.clone(), entry.clone());
-            }
-        }
-        if !additions.animations.is_empty() {
-            for (id, entry) in additions.animations {
-                let sprites = world
-                    .get_resource_mut::<AssetRegistry>()
-                    .expect("AssetRegistry resource missing");
-                match AnimationData::load(&entry.path, sprites) {
-                    Ok(data) => {
-                        if let Some(ar) = world.get_resource_mut::<AnimationRegistry>() {
-                            ar.insert_with_path(id.clone(), data, entry.path.clone());
-                            log::info!("Manifest reload: loaded new animation '{id}'");
-                        }
-                    }
-                    Err(e) => log::error!("Manifest reload: new animation '{id}': {e}"),
-                }
-            }
-        }
-    }
+    reload_manifest_animations(&new_manifest, world);
 
     let new_maps = reload_new_tilemaps(&new_manifest, world);
 

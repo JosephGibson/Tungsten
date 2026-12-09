@@ -1195,3 +1195,175 @@ fn the_three_nights_give_one_result_at_one_two_and_six_workers() {
     }
     assert_eq!(holders, 72);
 }
+
+/// §10.5's ferry village (redo 8.9's second part, §2.9), its work holding
+/// no status: its 40 rows made and promoted at day 0 08:00 with food 0.70,
+/// the area left at once and loaded again at `back`; the members in save
+/// order.
+fn ferry_village_back_at(back: u64) -> (World, Schedule, Vec<Entity>) {
+    ferry_village(back, None)
+}
+
+/// [`ferry_village_back_at`], its catch-up on `workers` when given.
+fn ferry_village(
+    back: u64,
+    workers: Option<tungsten_core::SystemWorkers>,
+) -> (World, Schedule, Vec<Entity>) {
+    use crate::sim::activity::tests as rig;
+    let (mut world, mut schedule) = rig::village(7.5);
+    // Its work holds no status, as §10.5's has none.
+    let prefabs = world.resource_mut::<tungsten_core::assets::prefab::PrefabRegistry>();
+    for id in ["mill", "dock", "fields"] {
+        let prefab = json!({ "tag": id, "components": { "smart_object": { "adverts": [{
+            "id": "work", "tags": ["activity.work"], "behaviour": "work", "capacity": 14,
+            "hours": 8, "spot": [0, 8]
+        }] } } });
+        prefabs.insert(id.to_owned(), serde_json::from_value(prefab).unwrap());
+    }
+    rig::populate(&mut world, 40);
+    rig::frame(&mut world, &mut schedule);
+    world.resource_mut::<SimClock>().set_now(at(8, 0));
+    rig::enter(&mut world, "village");
+    for (_, member) in members(&world) {
+        assert!((rig::value(&mut world, member, "food") - 0.7).abs() < 1e-6);
+    }
+    world.unload_room("village").unwrap();
+    world.resource_mut::<SimClock>().set_now(back);
+    if let Some(workers) = workers {
+        world.insert_resource(workers);
+    }
+    rig::enter(&mut world, "village");
+    let rows = members(&world)
+        .into_iter()
+        .map(|(_, member)| member)
+        .collect();
+    (world, schedule, rows)
+}
+
+/// The live members by save order.
+fn members(world: &World) -> Vec<((bool, u64), Entity)> {
+    let order = crate::foundation::saved::order_of(world);
+    let mut members: Vec<((bool, u64), Entity)> = world
+        .query::<(Entity, &Member)>()
+        .map(|(entity, _)| (order.key(entity), entity))
+        .collect();
+    members.sort_unstable_by_key(|&(key, _)| key);
+    members
+}
+
+/// The ferry village's granary and its meals.
+fn granary(world: &World) -> (Entity, f32) {
+    world
+        .query::<(Entity, &Stats, &crate::ai::smart::SmartObject)>()
+        .find_map(|(entity, stats, smart)| {
+            (smart.adverts()[0].id() == "eat").then(|| (entity, stats.base("meals").unwrap()))
+        })
+        .unwrap()
+}
+
+#[test]
+fn an_area_loaded_after_three_days_away_follows_its_table() {
+    use crate::sim::activity::tests as rig;
+    let fall = rig::FALL;
+    let day = 24 * HOUR;
+    // Day 2 21:20: the eighth meal, at 19:00, fed the first 20 in save
+    // order; the last 20, holding 0.45 then, crossed `need.food.hungry`
+    // (0.3) at 21:15.
+    let (mut world, _, rows) = ferry_village_back_at(2 * day + at(21, 20));
+    assert_eq!(rows.len(), 40);
+    assert_eq!(granary(&world).1, 0.0, "seven meals of 40 and one of 20");
+    for (n, &row) in rows.iter().enumerate() {
+        let food = rig::value(&mut world, row, "food");
+        let hungry = world.get::<Tags>(row).unwrap().has("need.food.hungry");
+        if n < 20 {
+            let ate = 0.45 + 0.45 - fall * 140.0 / 60.0;
+            assert!((food - ate).abs() < 1e-5, "row {n}: {food} against {ate}");
+            assert!(!hungry, "row {n}");
+        } else {
+            let missed = 0.45 - fall * 140.0 / 60.0;
+            assert!((food - missed).abs() < 1e-5, "row {n}: {food}");
+            let crossed = at(19, 0) + ((0.45 - 0.3) / fall * HOUR as f64).round() as u64;
+            assert_eq!(minute(crossed), (21, 15));
+            assert!(hungry, "row {n}");
+        }
+    }
+    // Day 3 08:00, the return: nine meals have fallen, the last 20 empty
+    // since 05:30 with `malnutrition` 0.05, the first 20 at 0.30.
+    let (mut world, mut schedule, rows) = ferry_village_back_at(3 * day + at(8, 0));
+    let last = world.resource::<crate::sim::pass::SimRuntime>().last;
+    let (granary_entity, meals) = granary(&world);
+    assert_eq!(meals, 0.0);
+    for (n, &row) in rows.iter().enumerate() {
+        let food = rig::value(&mut world, row, "food");
+        let malnutrition = rig::value(&mut world, row, "malnutrition");
+        if n < 20 {
+            assert!((food - 0.3).abs() < 1e-5, "row {n}: {food}");
+            assert!(malnutrition.abs() < 1e-9, "row {n}");
+        } else {
+            assert!(food.abs() < 1e-5, "row {n}: {food}");
+            assert!(
+                (malnutrition - 0.05).abs() < 1e-5,
+                "row {n}: {malnutrition}"
+            );
+            assert!(world.get::<Tags>(row).unwrap().has("need.food.hungry"));
+        }
+    }
+    // About 1,000 span ends: sleeps, wakes, meals and crossings by row.
+    assert!((900..=1_200).contains(&last.events), "{last:?}");
+    // Each stands at its work's spot: a work block at 08:00.
+    let works: Vec<Vec2> = world
+        .query::<(Entity, &crate::ai::smart::SmartObject)>()
+        .filter(|(_, smart)| smart.adverts()[0].id() == "work")
+        .map(|(entity, _)| crate::motion::drive::centre_of(&world, entity).unwrap())
+        .collect();
+    assert_eq!(works.len(), 3);
+    for &row in &rows {
+        let stands = crate::motion::drive::centre_of(&world, row).unwrap();
+        assert!(
+            works.iter().any(|work| work.distance(stands) <= 16.0),
+            "{stands} at no work"
+        );
+    }
+    // On load the hungry choose food first, the granary restocked.
+    world
+        .get_mut::<Stats>(granary_entity)
+        .unwrap()
+        .set_base("meals", 40.0);
+    for _ in 0..10 {
+        rig::frame(&mut world, &mut schedule);
+    }
+    for &row in &rows[20..] {
+        let choice = world.get::<crate::ai::mind::Mind>(row).unwrap().run.choice;
+        assert_eq!(choice.map(|choice| choice.object), Some(granary_entity));
+    }
+}
+
+#[test]
+fn the_three_days_away_give_one_result_at_one_two_and_six_workers() {
+    use crate::sim::activity::tests as rig;
+    use tungsten_core::SystemWorkers;
+    let back = 3 * 24 * HOUR + at(8, 0);
+    let away = |workers: SystemWorkers| {
+        let (world, _, rows) = ferry_village(back, Some(workers));
+        assert_eq!(rows.len(), 40);
+        let started = world.resource::<SystemWorkers>().started();
+        let counts = world.resource::<crate::sim::pass::SimRuntime>().last;
+        (rig::census(&world), counts, started)
+    };
+    let (alone, counts, started) = away(SystemWorkers::new(1));
+    assert!(!started, "one worker maps serially");
+    assert!((900..=1_200).contains(&counts.events), "{counts:?}");
+    for (participants, workers) in [
+        (2, SystemWorkers::forced(2, 1)),
+        (6, SystemWorkers::forced(6, 1)),
+    ] {
+        let (seen, ran, started) = away(workers);
+        assert!(started, "{participants} workers fork");
+        assert_eq!(ran, counts, "{participants} workers");
+        assert_eq!(
+            rig::first_difference(&seen, &alone),
+            None,
+            "{participants} workers"
+        );
+    }
+}

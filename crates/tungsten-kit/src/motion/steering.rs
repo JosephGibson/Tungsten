@@ -13,6 +13,7 @@ use crate::foundation::describe::{
 use crate::foundation::inspect::{point, register_rows};
 use crate::foundation::phases::{Phase, ensure_phases};
 use crate::foundation::{optional_positive, positive, vec2};
+use crate::lifecycle::hit_stop::Stopped;
 use crate::motion::drive::{Body, Skip, Warned, Write, body_of, write_velocity};
 use crate::motion::slide::step_dt;
 use crate::motion::target::{Measure, Resolver, TARGET_SHAPE, Target, TargetDef, describe_target};
@@ -636,6 +637,7 @@ impl Runner {
                 .filter(|(_, steering)| steering.on)
                 .map(|(entity, _)| entity),
         );
+        Stopped::of(world).drop_from(&mut self.entities);
         for &entity in &self.entities {
             let body = body_of(world, entity);
             let skip = match body {

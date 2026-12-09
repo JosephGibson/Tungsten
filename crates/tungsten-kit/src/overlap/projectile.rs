@@ -8,13 +8,14 @@ use tungsten_core::physics::{
     Velocity, cast_shape, overlap,
 };
 use tungsten_core::{
-    Entity, EventQueue, Inspectable, MissingAsset, Plugin, Schedule, SpawnContext, Transform,
-    World, system,
+    Entity, EventQueue, Floor, Floors, Inspectable, MissingAsset, Plugin, Schedule, SpawnContext,
+    Transform, World, floor_of, set_floor, system,
 };
 
+use crate::build::handlers::{chains_queue, queue_chain};
 use crate::chemistry::blast::{Blast, Blasts, blast, credits};
 use crate::foundation::describe::{
-    Bound, ComponentDescription, FieldDescription, FieldType, PLATFORMER, SHOOTER, TOP_DOWN,
+    ARPG, Bound, ComponentDescription, FieldDescription, FieldType, PLATFORMER, SHOOTER, TOP_DOWN,
     describe, describe_shape, round_trip,
 };
 use crate::foundation::inspect::register_rows;
@@ -25,11 +26,14 @@ use crate::foundation::saved::order_of;
 use crate::foundation::source::Source;
 use crate::foundation::tags::Tags;
 use crate::foundation::trace::{TraceKind, trace};
+use crate::intent::sheet::Delivery;
 use crate::lifecycle::ended::{Despawning, end, ensure_kit_despawn};
+use crate::lifecycle::hit_stop::Stopped;
 use crate::motion::drive::{Body, Skip, Warned, body_of};
 use crate::motion::linear::LinearMotion;
 use crate::motion::slide::step_dt;
 use crate::motion::steering::Steering;
+use crate::overlap::family::{self, Families, Past};
 use crate::overlap::grid::{
     Blow, HitGrid, Sweep, ensure_emitter, first_contact, reflect, spares, strike, sweep_of,
     wall_contact,
@@ -44,6 +48,10 @@ const PROJECTILE: &str = "projectile";
 
 /// The shape of `projectile.end`.
 const PROJECTILE_END: &str = "projectile_end";
+
+/// The state tag a family round's delivery carries once it chained
+/// (`family::past`).
+const CHAINED: &str = "delivery.chained";
 
 /// A bolt, an arrow, a fireball: an entity whose
 /// [`Hitbox`](crate::Hitbox) hits the hurtboxes its sweep meets, in the
@@ -105,6 +113,17 @@ const PROJECTILE_END: &str = "projectile_end";
 /// [`ProjectileExpired`], the cue event `expired`, with the wall it ended
 /// at, and the kit's end-of-step despawn takes it after its cues. A
 /// dynamic body or a child is skipped, with one warning.
+///
+/// Under a [`Floors`] table it flies on its floor, one on no floor of its
+/// own taking its [`Source`](crate::Source)'s at its first step and
+/// keeping it: its walls and the hurtboxes it hits are that floor's, and
+/// the layers it names are put on that floor ([`Floors::bits_on`]) (redo
+/// 8.13).
+///
+/// A [`Volley`](crate::Volley)'s family round strikes no target its family
+/// struck or another of its rounds claimed, and past a strike with no
+/// pierce left forks or chains while it can, its family within 64 rounds
+/// alive, before it ends.
 ///
 /// Scene name `projectile`: `{ "pierce": 1, "range": 600, "seconds": 3, "bounces": 0,
 /// "bounce_layers": [0, "armour"], "pass_layers": [3], "body_walls":
@@ -778,7 +797,7 @@ impl Plugin for ProjectilePlugin {
             world,
             ComponentDescription::new(
                 PROJECTILE,
-                "Ends at its hitbox's first hit, its first wall or its range, unless it pierces, bounces or passes the wall.",
+                "Ends at its hitbox's first hit, its first wall or its range, unless it pierces, bounces or passes the wall, or, a volley's family round, forks or chains.",
             )
             .field(
                 FieldDescription::new(
@@ -879,6 +898,7 @@ impl Plugin for ProjectilePlugin {
             .genre(PLATFORMER)
             .genre(TOP_DOWN)
             .genre(SHOOTER)
+            .genre(ARPG)
             .sample("{}")
             .roundtrip(round_trip::<ProjectileDef>),
         );
@@ -907,6 +927,7 @@ impl Plugin for ProjectilePlugin {
             |def: ProjectileDef, at: &SpawnContext<'_>| (def.into_projectile(at.world()),),
         );
         ensure_emitter(world);
+        family::ensure_families(world);
         ensure_grid(schedule);
         let mut runner = ProjectileRunner::default();
         schedule.add(
@@ -946,17 +967,32 @@ struct ProjectileRunner {
     /// The step's end blasts, in the order their projectiles ended: the
     /// projectile, its blast and the blast's centre.
     ends: Vec<(Entity, Box<Blast>, Vec2)>,
+    /// The family rounds a recount reads.
+    rounds: Vec<Entity>,
     warned: Warned,
 }
 
 impl ProjectileRunner {
-    /// Runs every live projectile, in entity order, then sets off the
-    /// step's end blasts in the order their projectiles ended.
+    /// Runs every live projectile but a stopped one, which waits, in
+    /// entity order, then sets off the step's end blasts in the order their
+    /// projectiles ended; while a family is live (`D-247`), its recount
+    /// first.
     fn run(&mut self, world: &mut World) {
         let Some(grid) = world.remove_resource::<HitGrid>() else {
             return;
         };
         let dt = step_dt(world);
+        let mut families = if world
+            .get_resource::<Families>()
+            .is_some_and(|families| !families.is_empty())
+        {
+            world.remove_resource::<Families>()
+        } else {
+            None
+        };
+        if let Some(families) = families.as_mut() {
+            family::recount(world, families, &mut self.rounds);
+        }
         self.projectiles.clear();
         self.projectiles.extend(
             world
@@ -966,6 +1002,8 @@ impl ProjectileRunner {
         );
         let order = order_of(world);
         self.projectiles.sort_by_key(|&entity| order.key(entity));
+        Stopped::of(world).drop_from(&mut self.projectiles);
+        let floored = world.has_resource::<Floors>();
         for i in 0..self.projectiles.len() {
             let entity = self.projectiles[i];
             if world.has::<Despawning>(entity) {
@@ -974,10 +1012,18 @@ impl ProjectileRunner {
             match body_of(world, entity) {
                 Body::Dynamic => self.warned.skip("Projectile", entity, Skip::Dynamic),
                 Body::Child => self.warned.skip("Projectile", entity, Skip::Child),
-                _ => self.fly(world, &grid, entity, dt),
+                _ => {
+                    if floored {
+                        keep_shooters_floor(world, entity);
+                    }
+                    self.fly(world, &grid, entity, dt, families.as_mut());
+                }
             }
         }
         world.insert_resource(grid);
+        if let Some(families) = families {
+            world.insert_resource(families);
+        }
         for (entity, end, centre) in self.ends.drain(..) {
             set_off(world, entity, &end, centre);
         }
@@ -985,9 +1031,18 @@ impl ProjectileRunner {
 
     /// One projectile's step: its hits up to the first wall it does not
     /// pass or its range, the walls it passed before its end, then its end,
-    /// its bounce or its full travel; an end's blast kept for the step's
-    /// ends.
-    fn fly(&mut self, world: &mut World, grid: &HitGrid, entity: Entity, dt: f32) {
+    /// its chain's turn, its bounce or its full travel; an end's blast kept
+    /// for the step's ends. A family round's end counts in its family, and
+    /// its fork queues its children.
+    fn fly(
+        &mut self,
+        world: &mut World,
+        grid: &HitGrid,
+        entity: Entity,
+        dt: f32,
+        families: Option<&mut Families>,
+    ) {
+        let mut families = families.filter(|families| families.holds(world, entity));
         self.passed.clear();
         // Its hitbox hits, else its own shape; its own shape meets its
         // walls, else its hitbox. Both sweeps share the step's motion, so a
@@ -1029,6 +1084,7 @@ impl ProjectileRunner {
         let mut stop = None;
         if length > 0.0 {
             let pass = world.get::<Projectile>(entity).unwrap().pass_layers;
+            let pass = flight_bits(world, entity, pass);
             if let Some((t, wall, frame)) = self.wall(world, entity, &walls, length, pass) {
                 until = t;
                 stop = Some(Stop::Wall(wall, frame));
@@ -1045,10 +1101,31 @@ impl ProjectileRunner {
         if timed_out && stop.is_none() {
             stop = Some(Stop::Range);
         }
-        let ended = self.hit(world, grid, entity, &sweep, until);
-        self.send_passed(world, entity, &sweep, offset, ended.unwrap_or(until));
-        let end = if let Some(t) = ended {
-            finish(world, entity, &sweep, offset, length, t, None)
+        let ended = self.hit(world, grid, entity, &sweep, until, families.as_deref_mut());
+        self.send_passed(
+            world,
+            entity,
+            &sweep,
+            offset,
+            ended.map_or(until, |(t, _)| t),
+        );
+        let mut forked = None;
+        let end = if let Some((t, past)) = ended {
+            match past {
+                Past::Chain(toward) if !timed_out => {
+                    turn_to(world, entity, &sweep, offset, length, t, toward);
+                    None
+                }
+                Past::Fork => {
+                    forked = Some((sweep.at(t) - offset, velocity_of(world, entity, &sweep, dt)));
+                    finish(world, entity, &sweep, offset, length, t, None)
+                }
+                // Its seconds out by the step's end, a chain ends it at the
+                // strike, its claim let go.
+                Past::Chain(_) | Past::End => {
+                    finish(world, entity, &sweep, offset, length, t, None)
+                }
+            }
         } else {
             match stop {
                 Some(Stop::Wall(wall, frame)) if turns(world, entity, wall.layers) => {
@@ -1065,6 +1142,17 @@ impl ProjectileRunner {
                 }
             }
         };
+        if let Some(families) = families {
+            if world
+                .get::<Projectile>(entity)
+                .is_some_and(Projectile::is_spent)
+            {
+                family::ended(world, families, entity);
+            }
+            if let Some((point, velocity)) = forked {
+                family::fork(world, families, entity, point, velocity);
+            }
+        }
         if let Some((blast, centre)) = end {
             self.ends.push((entity, blast, centre));
         }
@@ -1088,7 +1176,13 @@ impl ProjectileRunner {
         pass: u32,
     ) -> Option<(f32, WallContact, Vec2)> {
         let motion = sweep.end - sweep.start;
-        let tiles = SpatialFilter::new().with_bodies(false);
+        // Under a `Floors` table, its casts keep to the floor it flies on,
+        // and `pass` is already on it (redo 8.13).
+        let flight = flight(world, entity);
+        let on_floor = |filter: SpatialFilter| {
+            flight.map_or(filter, |(floors, floor)| floors.narrow(filter, floor))
+        };
+        let tiles = on_floor(SpatialFilter::new().with_bodies(false));
         let tile_contact = |hit: SpatialHit| {
             (
                 (hit.distance / length).clamp(0.0, 1.0),
@@ -1113,11 +1207,12 @@ impl ProjectileRunner {
         let around = Shape::Aabb {
             half_extents: (max - min) * 0.5,
         };
-        let bodies = SpatialFilter::new().with_tiles(false).excluding(entity);
+        let bodies = on_floor(SpatialFilter::new().with_tiles(false).excluding(entity));
         overlap(world, around, (min + max) * 0.5, &bodies, &mut self.walls);
         let body_walls = world
             .get::<Projectile>(entity)
             .map_or(0, |projectile| projectile.body_walls);
+        let body_walls = flight_bits(world, entity, body_walls);
         let source = world.get::<Source>(entity).map(|source| source.entity());
         for &wall in &self.walls {
             let Some(wall) = wall else {
@@ -1125,7 +1220,16 @@ impl ProjectileRunner {
             };
             let body = world.get::<RigidBody>(wall);
             let moving = body.is_some_and(|body| body.kind != BodyKind::Static);
-            let layers = body.map_or(RigidBody::DEFAULT_LAYERS, |body| body.layers);
+            // A collider without a body is in layer 0, on its floor's copy
+            // under a table, as the physics gathers it.
+            let layers = body.map_or_else(
+                || {
+                    flight.map_or(RigidBody::DEFAULT_LAYERS, |(floors, _)| {
+                        floors.bits_on(RigidBody::DEFAULT_LAYERS, floor_of(world, wall))
+                    })
+                },
+                |body| body.layers,
+            );
             if moving && (layers & body_walls == 0 || Some(wall) == source) {
                 continue;
             }
@@ -1203,7 +1307,10 @@ impl ProjectileRunner {
     }
 
     /// Lands the hits up to `until` in sweep order, counting each; the `t`
-    /// of the one past the projectile's pierce, which ends it.
+    /// of the one past the projectile's pierce, with what it does there: a
+    /// plain round ends, a family round forks, chains or ends. A family
+    /// round passes by its family's targets, and its passes mark its hits
+    /// `delivery.pierced`.
     fn hit(
         &mut self,
         world: &mut World,
@@ -1211,7 +1318,8 @@ impl ProjectileRunner {
         entity: Entity,
         sweep: &Sweep,
         until: f32,
-    ) -> Option<f32> {
+        mut families: Option<&mut Families>,
+    ) -> Option<(f32, Past)> {
         self.hits.clear();
         let hitbox = world.get::<Hitbox>(entity)?;
         // An off hitbox hits nothing; its walls, range and seconds still end
@@ -1221,9 +1329,13 @@ impl ProjectileRunner {
         }
         let (min, max) = sweep.bounds();
         grid.candidates(min, max, &mut self.candidates);
+        // Under a `Floors` table, a hurtbox on another floor is out of its
+        // reach (redo 8.13).
+        let floor = flight(world, entity).map(|(_, floor)| floor);
         for &index in &self.candidates {
             let entry = &grid.entries()[index as usize];
             if hitbox.has_hit(entry.entity)
+                || floor.is_some_and(|floor| floor_of(world, entry.entity) != floor)
                 || spares(world, entity, entry.entity)
                 || !hitbox.filter().matches(world.get::<Tags>(entry.entity))
             {
@@ -1240,6 +1352,8 @@ impl ProjectileRunner {
         }
         self.hits
             .sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        // Chained strikes queue for their handlers while one is on chain.
+        let chains = chains_queue(world);
         let (damage, tags, knockback, typed) = (
             hitbox.damage(),
             hitbox.tags().clone(),
@@ -1248,6 +1362,13 @@ impl ProjectileRunner {
         );
         for &(t, index) in &self.hits {
             let entry = grid.entries()[index as usize];
+            // No strike and no pierce spent on a target its family struck or
+            // another of its rounds claimed.
+            if let Some(families) = families.as_deref()
+                && family::passes_by(world, families, entity, entry.entity)
+            {
+                continue;
+            }
             world
                 .get_mut::<Hitbox>(entity)
                 .unwrap()
@@ -1266,10 +1387,37 @@ impl ProjectileRunner {
                     knockback,
                 },
             );
+            // A strike after its delivery chained, at the target's point as
+            // its hit's (redo 8.7's second plan); a first impact never is.
+            if chains
+                && let Some(holder) = world
+                    .get::<Delivery>(entity)
+                    .filter(|delivery| delivery.state().has(CHAINED))
+                    .and_then(Delivery::holder)
+            {
+                queue_chain(world, holder, entry.entity, entry.sweep.at(t));
+            }
+            if let Some(families) = families.as_deref_mut() {
+                family::took(world, families, entity, entry.entity);
+            }
             let projectile = world.get_mut::<Projectile>(entity).unwrap();
             projectile.hits = projectile.hits.saturating_add(1);
             if projectile.hits > projectile.pierce {
-                return Some(t);
+                let past = match families.as_deref_mut() {
+                    Some(families) => family::past(
+                        world,
+                        families,
+                        grid,
+                        entity,
+                        sweep.at(t),
+                        &mut self.candidates,
+                    ),
+                    None => Past::End,
+                };
+                return Some((t, past));
+            }
+            if families.is_some() {
+                family::passed(world, entity);
             }
         }
         None
@@ -1277,11 +1425,38 @@ impl ProjectileRunner {
 }
 
 /// Whether the projectile turns at a wall in `layers`: one in its bounce
-/// layers, with bounces left.
+/// layers, put on the floor it flies on, with bounces left.
 fn turns(world: &World, entity: Entity, layers: u32) -> bool {
     world.get::<Projectile>(entity).is_some_and(|projectile| {
-        projectile.bounced < projectile.bounces && layers & projectile.bounce_layers != 0
+        let bounce = flight_bits(world, entity, projectile.bounce_layers);
+        projectile.bounced < projectile.bounces && layers & bounce != 0
     })
+}
+
+/// Under a [`Floors`] table, the table and the floor `entity`, a
+/// projectile, flies on (redo 8.13); `None` without a table.
+fn flight(world: &World, entity: Entity) -> Option<(&Floors, i8)> {
+    let floors = world.get_resource::<Floors>()?;
+    Some((floors, floor_of(world, entity)))
+}
+
+/// Under a [`Floors`] table, gives `entity`, a projectile on no floor of its
+/// own, its [`Source`]'s floor, which it keeps from then on whatever its
+/// shooter does (redo 8.13); one without a source stays on floor 0.
+fn keep_shooters_floor(world: &mut World, entity: Entity) {
+    if world.has::<Floor>(entity) {
+        return;
+    }
+    if let Some(source) = world.get::<Source>(entity).map(|source| source.entity()) {
+        let floor = floor_of(world, source);
+        set_floor(world, entity, floor);
+    }
+}
+
+/// `bits`, layers a projectile names, put on the floor it flies on under a
+/// [`Floors`] table ([`Floors::bits_on`]); `bits` themselves without one.
+fn flight_bits(world: &World, entity: Entity, bits: u32) -> u32 {
+    flight(world, entity).map_or(bits, |(floors, floor)| floors.bits_on(bits, floor))
 }
 
 /// Puts `entity`'s point at `point`: a root's `Position`, else its
@@ -1336,6 +1511,54 @@ fn bounce(
     if let Some(queue) = world.get_resource_mut::<EventQueue<ProjectileBounced>>() {
         queue.send(ProjectileBounced::new(entity, point, wall));
     }
+}
+
+/// Turns `entity` at `t` of its sweep toward `toward`, a chain's target's
+/// centre, as [`bounce`] turns it at a wall: placed there, each velocity
+/// its movers keep turned to the new heading at its own speed, and the rest
+/// of the step's travel dropped.
+fn turn_to(
+    world: &mut World,
+    entity: Entity,
+    sweep: &Sweep,
+    offset: Vec2,
+    length: f32,
+    t: f32,
+    toward: Vec2,
+) {
+    let heading = (toward - sweep.at(t)).normalize_or_zero();
+    place(world, entity, sweep.at(t) - offset);
+    if heading != Vec2::ZERO {
+        let turn = |velocity: Vec2| heading * velocity.length();
+        if let Some(motion) = world.get_mut::<LinearMotion>(entity) {
+            let turned = turn(motion.velocity());
+            motion.set_velocity(turned);
+        }
+        if let Some(steering) = world.get_mut::<Steering>(entity) {
+            let velocity = steering.velocity_mut();
+            *velocity = turn(*velocity);
+        }
+        if let Some(velocity) = world.get_mut::<Velocity>(entity) {
+            velocity.0 = turn(velocity.0);
+        }
+    }
+    world.get_mut::<Projectile>(entity).unwrap().travelled += length * t;
+}
+
+/// `entity`'s velocity: its movers', else its sweep's over `dt`.
+fn velocity_of(world: &World, entity: Entity, sweep: &Sweep, dt: f32) -> Vec2 {
+    world
+        .get::<LinearMotion>(entity)
+        .map(LinearMotion::velocity)
+        .or_else(|| world.get::<Steering>(entity).map(Steering::velocity))
+        .or_else(|| world.get::<Velocity>(entity).map(|velocity| velocity.0))
+        .unwrap_or_else(|| {
+            if dt > 0.0 {
+                (sweep.end - sweep.start) / dt
+            } else {
+                Vec2::ZERO
+            }
+        })
 }
 
 /// Ends `entity` at `t` of its sweep, at `wall` when it ended at one:

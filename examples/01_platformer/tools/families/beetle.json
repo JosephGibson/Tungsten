@@ -1,0 +1,23 @@
+{
+  "builder": ["python3", "-B", "tools/generate.py", "--family", "beetle", "--out", "{out}", "--stage", "{stage}"],
+  "inputs": ["tools/*.py", "tools/*.json", "tools/content/**/*", "tools/shaders/**/*", "tools/requirements.txt", "../../templates/basic/tools/toolkit/*.py"],
+  "uses": ["effects"],
+  "expect": {
+    "animations.ex10_beetle_charge": {"durations": [60, 60, 60, 60], "looping": true},
+    "animations.ex10_beetle_charge_left": {"durations": [60, 60, 60, 60], "looping": true},
+    "animations.ex10_beetle_paw": {"durations": [100, 100, 100, 100, 100, 100, 100, 100], "looping": false},
+    "animations.ex10_beetle_paw_left": {"durations": [100, 100, 100, 100, 100, 100, 100, 100], "looping": false},
+    "sprites.ex10_beetle_charge_0": {"size": [64, 64], "feet": 60},
+    "sprites.ex10_beetle_charge_1": {"size": [64, 64], "feet": 60},
+    "sprites.ex10_beetle_charge_2": {"size": [64, 64], "feet": 60},
+    "sprites.ex10_beetle_charge_3": {"size": [64, 64], "feet": 60},
+    "sprites.ex10_beetle_paw_0": {"size": [64, 64], "feet": 60},
+    "sprites.ex10_beetle_paw_1": {"size": [64, 64], "feet": 60},
+    "sprites.ex10_beetle_paw_2": {"size": [64, 64], "feet": 60},
+    "sprites.ex10_beetle_paw_3": {"size": [64, 64], "feet": 60},
+    "sprites.ex10_beetle_paw_4": {"size": [64, 64], "feet": 60},
+    "sprites.ex10_beetle_paw_5": {"size": [64, 64], "feet": 60},
+    "sprites.ex10_beetle_paw_6": {"size": [64, 64], "feet": 60},
+    "sprites.ex10_beetle_paw_7": {"size": [64, 64], "feet": 60}
+  }
+}

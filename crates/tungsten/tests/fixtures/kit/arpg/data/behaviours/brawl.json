@@ -1,0 +1,21 @@
+{
+  "steps": [
+    {
+      "attack": {
+        "ability": "strike",
+        "kind": "melee",
+        "reach": 24,
+        "pressure": "menace",
+        "close": "lunge",
+        "recover": 0.4,
+        "hold": 3
+      }
+    },
+    {
+      "pattern": "menace"
+    },
+    {
+      "wait": 1
+    }
+  ]
+}

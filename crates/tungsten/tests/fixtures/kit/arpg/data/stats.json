@@ -1,8 +1,15 @@
 {
+  "chain": {
+    "min": 0
+  },
   "mana": {
     "min": 0
   },
   "use_speed": {
     "min": 0
+  },
+  "vigour": {
+    "min": 0,
+    "primary": true
   }
 }

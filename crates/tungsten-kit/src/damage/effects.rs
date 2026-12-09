@@ -42,6 +42,7 @@ use crate::foundation::trace::{TraceKind, trace};
 use crate::foundation::{non_negative, optional_non_negative, optional_positive};
 use crate::lifecycle::cooldown::Cooldown;
 use crate::lifecycle::ended::Despawning;
+use crate::lifecycle::hit_stop::Stopped;
 use crate::overlap::hit::DamageDef;
 use crate::present::looks::{
     EFFECT_LOOK, EFFECT_LOOK_LATE, Look, LookEntry, LookHolders, LookState, describe_looks,
@@ -3034,6 +3035,16 @@ impl Effects {
         }
     }
 
+    /// The effects as a population row keeps them (redo 8.9's second
+    /// part, §2.8): every instance with its serial, the next serial and the
+    /// granted tags as they stand, and only the pending entries `keep`
+    /// holds to, so a promotion applies its prefab's own others again.
+    pub(crate) fn row_form(&self, keep: impl Fn(&DataRef<Effect>) -> bool) -> Effects {
+        let mut row = self.clone();
+        row.pending.retain(|effect| keep(effect));
+        row
+    }
+
     fn find(&self, effect: &DataRef<Effect>) -> Option<usize> {
         self.instances
             .iter()
@@ -5339,9 +5350,12 @@ impl Ticker {
         }
         self.entities.clear();
         let (mut holders, mut counted) = (0_usize, 0_usize);
+        // A stopped holder's instances wait: it takes the full tick with no
+        // time, which still queues its pending effects and lists its looks.
+        let stopped = Stopped::of(world);
         for (entity, effects) in world.query_mut::<(Entity, &mut Effects)>() {
             holders += 1;
-            if asking && self.counting.count_down(effects, dt) {
+            if asking && !stopped.has(entity) && self.counting.count_down(effects, dt) {
                 counted += 1;
             } else {
                 self.entities.push(entity);
@@ -5368,6 +5382,7 @@ impl Ticker {
         let entities = std::mem::take(&mut self.entities);
         let present = Present::of(world);
         for &entity in &entities {
+            let dt = if stopped.has(entity) { 0.0 } else { dt };
             self.tick_entity(world, entity, dt, present);
         }
         self.entities = entities;

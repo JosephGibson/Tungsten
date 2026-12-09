@@ -10,13 +10,17 @@
 use glam::Vec2;
 
 use tungsten_core::components::{
-    ParallaxLayer, Sprite, SpriteFlip, Tag, Transform, Visibility, parallax_world_position,
+    DrawHeight, ParallaxLayer, Sprite, SpriteFlip, Tag, Transform, Visibility,
+    parallax_world_position,
 };
 use tungsten_core::input::{ActionMap, InputState, RawInput, RoutedInput};
 use tungsten_core::physics::{Collider, Position, Velocity};
 use tungsten_core::text::TextAlign;
 use tungsten_core::ui::WidgetId;
-use tungsten_core::{AssetRegistry, CameraState, Entity, InspectRegistry, Inspectable, World};
+use tungsten_core::{
+    AssetRegistry, CameraState, Entity, Floor, Floors, InspectRegistry, Inspectable, Orientation,
+    World,
+};
 
 use crate::debug_hud::HudCorner;
 use crate::debug_views::{
@@ -24,6 +28,7 @@ use crate::debug_views::{
     ViewFrame, ViewSpec, ViewWindow, Width, look_of, toggle_key, write_table,
 };
 use crate::sprite_extract::anchor_offset;
+use crate::tilemap_extract::FloorView;
 
 /// The inspector's columns (M58): the field, then its value.
 const COLUMNS: &[Column] = &[
@@ -303,13 +308,19 @@ fn sprite_rows(world: &World, entity: Entity) -> Vec<(&'static str, String)> {
     rows
 }
 
-/// Pick smallest sprite/collider AABB containing `world_cursor`, each box
-/// as [`sprite_box`] and [`collider_box`] draw it.
+/// Pick smallest sprite/collider AABB containing `world_cursor`, the
+/// cursor's point in the view, each box as [`sprite_box`] and
+/// [`collider_box`] draw it; none on a floor the view hides.
 fn pick_entity_under_cursor(world: &World, world_cursor: Vec2, camera: Vec2) -> Option<Entity> {
     let mut best: Option<(Entity, f32)> = None;
+    let floors = FloorView::of(world);
+    let floors = floors.as_ref();
 
     if let Some(registry) = world.get_resource::<AssetRegistry>() {
         for (entity, transform, sprite) in world.query::<(Entity, &Transform, &Sprite)>() {
+            if hidden(world, floors, entity, transform.position) {
+                continue;
+            }
             if let Some((min, size)) =
                 sprite_box(world, registry, entity, transform, sprite, camera)
             {
@@ -322,19 +333,47 @@ fn pick_entity_under_cursor(world: &World, world_cursor: Vec2, camera: Vec2) -> 
     for (entity, collider, position, drawn) in
         world.query::<(Entity, &Collider, &Position, Option<&Transform>)>()
     {
-        let (min, size) = collider_box(collider, *position, drawn);
+        let ground = drawn.map_or(position.0, |transform| transform.position);
+        if hidden(world, floors, entity, ground) {
+            continue;
+        }
+        let (min, size) = collider_box(world, entity, collider, *position, drawn);
         try_hit_aabb(&mut best, entity, world_cursor, min, size);
     }
 
     best.map(|(e, _)| e)
 }
 
-/// The box `entity` is picked by, `(min, size)` in world pixels: its
+/// Whether the view `floors` hides `entity` at ground point `ground`, on
+/// its floor, as the extracts hide it (redo 8.3).
+fn hidden(world: &World, floors: Option<&FloorView>, entity: Entity, ground: Vec2) -> bool {
+    floors.is_some_and(|view| {
+        view.hidden(
+            world.get::<Floor>(entity).map_or(0, |floor| floor.0),
+            ground,
+        )
+    })
+}
+
+/// The box `entity` is picked by, `(min, size)` in the view's pixels: its
 /// sprite's quad where the extract draws it ([`sprite_box`]), else its
 /// collider's box where the last frame drew its body ([`collider_box`]);
-/// `None` for neither, or an empty box. The level editor boxes its picks
-/// by it (redo 7.12).
-pub(crate) fn drawn_box(world: &World, entity: Entity, camera: Vec2) -> Option<(Vec2, Vec2)> {
+/// `None` for neither, an empty box, or one on a floor the view `floors`
+/// hides. The level editor boxes its picks by it (redo 7.12), and compares
+/// the cursor's view point with it.
+pub(crate) fn drawn_box(
+    world: &World,
+    entity: Entity,
+    camera: Vec2,
+    floors: Option<&FloorView>,
+) -> Option<(Vec2, Vec2)> {
+    let ground = (world
+        .get::<Transform>(entity)
+        .map(|transform| transform.position))
+    .or_else(|| world.get::<Position>(entity).map(|position| position.0))?;
+    if hidden(world, floors, entity, ground) {
+        return None;
+    }
     let sprite = world
         .get_resource::<AssetRegistry>()
         .zip(world.get::<Transform>(entity))
@@ -347,6 +386,8 @@ pub(crate) fn drawn_box(world: &World, entity: Entity, camera: Vec2) -> Option<(
             let collider = world.get::<Collider>(entity)?;
             let position = *world.get::<Position>(entity)?;
             Some(collider_box(
+                world,
+                entity,
                 collider,
                 position,
                 world.get::<Transform>(entity),
@@ -355,11 +396,12 @@ pub(crate) fn drawn_box(world: &World, entity: Entity, camera: Vec2) -> Option<(
         .filter(|(_, size)| size.x > 0.0 && size.y > 0.0)
 }
 
-/// A visible sprite's box, `(min, size)`: its quad where the extract draws
-/// it, before the shader's turn (debug-pass): remapped under a
-/// `ParallaxLayer` against the camera at `camera`, its frame's anchor on
-/// its position, mirrored under `SpriteFlip`. `None` for a hidden sprite or
-/// one whose asset is not registered.
+/// A visible sprite's box, `(min, size)` in the view's pixels: its quad
+/// where the extract draws it, before the shader's turn (debug-pass): from
+/// [`Orientation::to_view`] of its position, remapped under a
+/// `ParallaxLayer` against the camera at `camera` and lifted ([`lift`]),
+/// its frame's anchor on that point, mirrored under `SpriteFlip`. `None`
+/// for a hidden sprite or one whose asset is not registered.
 fn sprite_box(
     world: &World,
     registry: &AssetRegistry,
@@ -376,11 +418,14 @@ fn sprite_box(
     // A negative scale spans the quad back from the point, as the sprite
     // shader draws it.
     let span = Vec2::new(asset.width as f32, asset.height as f32) * transform.scale;
-    let mut at = world
-        .get::<ParallaxLayer>(entity)
-        .map_or(transform.position, |layer| {
-            parallax_world_position(transform.position, layer.scroll_factor, camera)
-        });
+    let point = Orientation::of(world).to_view(transform.position);
+    let mut at = world.get::<ParallaxLayer>(entity).map_or(point, |layer| {
+        parallax_world_position(point, layer.scroll_factor, camera)
+    });
+    at.y -= world
+        .get::<DrawHeight>(entity)
+        .map_or(0.0, |height| height.0)
+        + lift(world, entity);
     if let Some(anchor) = asset.anchor {
         let flip = world.get::<SpriteFlip>(entity).is_some_and(|flip| flip.0);
         let anchor = if flip {
@@ -393,19 +438,32 @@ fn sprite_box(
     Some((at + span.min(Vec2::ZERO), span.abs()))
 }
 
-/// A collider's box, `(min, size)`, at its body's `Transform` when it has
-/// one, else at `Position`: a body is tested where the last frame drew it,
-/// the `Transform` `physics_sync` wrote, since the pick runs before this
+/// A collider's box, `(min, size)` in the view's pixels: the view's box of
+/// its ground box ([`Orientation::view_rect`]), lifted by its floor
+/// ([`lift`]), at its body's `Transform` when it has one, else at
+/// `Position`: a body is tested where the last frame drew it, the
+/// `Transform` `physics_sync` wrote, since the pick runs before this
 /// frame's steps, whose `alpha` would pair with positions the steps have
 /// yet to move.
 fn collider_box(
+    world: &World,
+    entity: Entity,
     collider: &Collider,
     position: Position,
     drawn: Option<&Transform>,
 ) -> (Vec2, Vec2) {
     let centre = drawn.map_or(position.0, |transform| transform.position) + collider.offset;
     let half = collider.shape.half_extents().abs();
-    (centre - half, half * 2.0)
+    let (min, max) = Orientation::of(world).view_rect(centre - half, centre + half);
+    (min - Vec2::new(0.0, lift(world, entity)), max - min)
+}
+
+/// How far `entity`'s floor draws it up the view under a [`Floors`] table
+/// (redo 8.3), as the extracts lift it; 0 without one.
+fn lift(world: &World, entity: Entity) -> f32 {
+    world.get_resource::<Floors>().map_or(0.0, |floors| {
+        floors.lift(world.get::<Floor>(entity).map_or(0, |floor| floor.0))
+    })
 }
 
 fn try_hit_aabb(

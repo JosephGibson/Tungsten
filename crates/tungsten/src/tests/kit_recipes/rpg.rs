@@ -24,7 +24,12 @@
 //! drizzle, warmed in an inn's hall by its hearth, and a bramble snare
 //! whose thorns cut a companion's arm, eased by a linen wrap used there.
 //! 8.1's third plan's cutscene: the keeper's turn, started from its zone,
-//! played through and skipped on Cancel to the same end.
+//! played through and skipped on Cancel to the same end. 8.14's second
+//! plan: gossips who find each other on the neighbour index and meet.
+//! 8.9's second part: a pilgrim's ration goes stale on a week's road; a
+//! warden, a simulated resident, caught up at the quay's return; a crowd's
+//! townsmen, far, drop their bodies and sensors 32 a step and take them
+//! back as the view crosses them.
 
 use glam::Vec2;
 use tungsten_core::RigidBody;
@@ -34,13 +39,14 @@ use super::{
     DTS, body_at, drawn_at, frames_for, point_of, recipe, register_sprite, spawn, tagged, teleport,
     traced_steps,
 };
-use crate::kit::sim::{Body, SimClock, SimState, space_of};
+use crate::kit::sim::{Body, SimClock, SimState, skip, space_of};
 use crate::kit::{
     Abilities, Barks, Conversation, Cooldown, Counters, Dialogue, EffectInstance, Effects, Flags,
     Health, Hit, Interactor, Inventory, Item, ItemBase, ItemPlace, KitPlugins, KitRng, Level,
     RolledAffix, Source, Speaker, Stats, Tags, TopDownMover, built, count_of, damage, give,
-    move_item, use_item, use_item_at,
+    move_item, reservation_of, reserve, reserved, use_item, use_item_at,
 };
+use crate::kit::{GroundItem, KitExplain, Line, Mind, Modifier, Navigator, TagFilter, freshness};
 use crate::testing::Harness;
 
 const GENRE: &str = "rpg";
@@ -1117,6 +1123,230 @@ fn the_lamp_post_offers_light_until_its_flag_is_set() {
     }
 }
 
+/// 8.2's second plan: the night warden's use of the bench holds its one
+/// place while its focus stays on it, so another user is refused until
+/// the warden walks off.
+#[test]
+fn the_warden_on_the_bench_holds_its_one_place() {
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let warden = spawn(&mut harness, "night_warden", [64.0, 64.0]);
+        let bench = spawn(&mut harness, "bench", [84.0, 64.0]);
+        let keeper = spawn(&mut harness, "keeper", [400.0, 400.0]);
+        harness.step(1);
+        assert_eq!(focus_of(&harness, warden), Some(bench), "dt {dt}");
+        assert_eq!(reserved(harness.world(), bench, "rest"), 0, "dt {dt}");
+        harness.tap_action("interact");
+        let held = reservation_of(harness.world(), warden).expect("the use holds a place");
+        assert_eq!(
+            (held.object(), held.advert(), held.place()),
+            (bench, "rest", 0),
+            "dt {dt}"
+        );
+        assert_eq!(
+            held.spot(),
+            Vec2::new(84.0, 64.0),
+            "dt {dt}: the bench's centre"
+        );
+        assert_eq!(
+            reserve(harness.world_mut(), bench, "rest", keeper),
+            None,
+            "dt {dt}: its one place is held"
+        );
+        harness.step(frames_for(0.5, dt));
+        assert_eq!(
+            reserved(harness.world(), bench, "rest"),
+            1,
+            "dt {dt}: held on"
+        );
+        teleport(&mut harness, warden, Vec2::new(200.0, 64.0));
+        harness.step(1);
+        assert_eq!(
+            reservation_of(harness.world(), warden),
+            None,
+            "dt {dt}: walked off"
+        );
+        assert_eq!(
+            reserve(harness.world_mut(), bench, "rest", keeper),
+            Some(0),
+            "dt {dt}: free again"
+        );
+    }
+}
+
+/// 8.2's second plan: two villagers weigh the hearth seat and the bench by
+/// their needs' urgency: the cold one takes a seat by the hearth, the
+/// tired one the bench, each walking to its place's spot.
+#[test]
+fn villagers_warm_by_the_hearth_or_rest_on_the_bench_by_need() {
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let hearth = spawn(&mut harness, "hearth_seat", [260.0, 160.0]);
+        let bench = spawn(&mut harness, "bench", [160.0, 260.0]);
+        let cold = spawn(&mut harness, "villager", [160.0, 160.0]);
+        let tired = spawn(&mut harness, "villager", [160.0, 160.0]);
+        for (villager, warmth, rest) in [(cold, 0.1, 0.9), (tired, 0.9, 0.1)] {
+            let stats = harness.world_mut().get_mut::<Stats>(villager).unwrap();
+            stats.set_base("warmth", warmth);
+            stats.set_base("rest", rest);
+        }
+        harness.step(1);
+        let place = |harness: &Harness, villager| {
+            reservation_of(harness.world(), villager)
+                .map(|held| (held.object(), held.advert().to_owned()))
+        };
+        assert_eq!(
+            place(&harness, cold),
+            Some((hearth, "warm".to_owned())),
+            "dt {dt}"
+        );
+        assert_eq!(
+            place(&harness, tired),
+            Some((bench, "rest".to_owned())),
+            "dt {dt}"
+        );
+        // Each walks to its spot and waits out its hour there.
+        for _ in 0..frames_for(4.0, dt) {
+            harness.step(1);
+        }
+        for (villager, behaviour) in [(cold, "warm"), (tired, "rest")] {
+            let mind = harness.world().get::<Mind>(villager).unwrap();
+            assert_eq!(
+                (mind.behaviour(), mind.step()),
+                (Some(behaviour), Some(1)),
+                "dt {dt}: at its spot, waiting"
+            );
+            assert!(
+                harness
+                    .world()
+                    .get::<Navigator>(villager)
+                    .unwrap()
+                    .arrived()
+            );
+        }
+        assert!(
+            body_at(&harness, cold).distance(Vec2::new(248.0, 176.0)) <= 4.0,
+            "dt {dt}: the hearth's first seat: {}",
+            body_at(&harness, cold)
+        );
+        assert!(
+            body_at(&harness, tired).distance(Vec2::new(160.0, 260.0)) <= 4.0,
+            "dt {dt}: the bench: {}",
+            body_at(&harness, tired)
+        );
+    }
+}
+
+/// 8.9's second part: a gourmet's taste for cooked food, a line on its
+/// `satisfaction` with `need.warmth` and `food.cooked`, takes the inn's
+/// table over the nearer shelf of bread, both warming as much at one
+/// urgency; without the line it takes the bread.
+#[test]
+fn a_gourmet_takes_the_cooked_meal_over_the_nearer_bread() {
+    for dt in DTS {
+        for taste in [true, false] {
+            let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+            harness.world_mut().insert_resource(KitExplain::new());
+            let table = spawn(&mut harness, "inn_table", [300.0, 100.0]);
+            let shelf = spawn(&mut harness, "bread_shelf", [220.0, 100.0]);
+            let gourmet = spawn(&mut harness, "gourmet", [180.0, 116.0]);
+            if !taste {
+                let stats = harness.world_mut().get_mut::<Stats>(gourmet).unwrap();
+                stats.remove_modifiers("base");
+            }
+            harness.step(1);
+            let held = reservation_of(harness.world(), gourmet).map(|held| held.object());
+            assert_eq!(
+                held,
+                Some(if taste { table } else { shelf }),
+                "dt {dt}, taste {taste}"
+            );
+            let record = harness
+                .world()
+                .resource::<KitExplain>()
+                .last_choice()
+                .expect("the choice's record");
+            let benefit = |object, advert| {
+                record
+                    .candidate(object, advert)
+                    .and_then(|candidate| {
+                        candidate
+                            .considerations
+                            .iter()
+                            .find(|consideration| consideration.input == "benefit")
+                            .and_then(|consideration| consideration.reading)
+                            .map(|[raw, ..]| raw)
+                    })
+                    .expect("a benefit read")
+            };
+            // Warmth 0.3: an urgency of 0.7 for both, 0.6 of it met.
+            let (cooked, bread) = (benefit(table, "dine"), benefit(shelf, "dine"));
+            assert!((bread - 0.42).abs() < 1e-5, "dt {dt}: bread {bread}");
+            let expected = if taste { 0.42 * 1.3 } else { 0.42 };
+            assert!(
+                (cooked - expected).abs() < 1e-5,
+                "dt {dt}, taste {taste}: cooked {cooked}"
+            );
+        }
+    }
+}
+
+/// 8.2's second plan: under `KitExplain`, a villager's choice keeps its
+/// record: each candidate's considerations and weight lines, the winner
+/// and the place it reserved, printed as the simulation design's table.
+#[test]
+fn a_villagers_choice_explains_its_winner_and_lines() {
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        harness.world_mut().insert_resource(KitExplain::new());
+        let hearth = spawn(&mut harness, "hearth_seat", [260.0, 160.0]);
+        let bench = spawn(&mut harness, "bench", [160.0, 260.0]);
+        let villager = spawn(&mut harness, "villager", [160.0, 160.0]);
+        let stats = harness.world_mut().get_mut::<Stats>(villager).unwrap();
+        stats.set_base("warmth", 0.2);
+        stats.add_line(
+            "weight",
+            "trait:homebody",
+            Line::new(Modifier::Mul(1.5)).with(TagFilter::new().all(["advert.warm"])),
+        );
+        harness.step(1);
+        let record = harness
+            .world()
+            .resource::<KitExplain>()
+            .last_choice()
+            .expect("the choice's record");
+        assert_eq!(record.entity, villager, "dt {dt}");
+        let won = record.won().expect("a winner");
+        assert_eq!(
+            (won.object, won.advert.as_str()),
+            (hearth, "warm"),
+            "dt {dt}"
+        );
+        assert_eq!(record.reserved, Some(0), "dt {dt}");
+        let inputs: Vec<&str> = won
+            .considerations
+            .iter()
+            .map(|consideration| consideration.input.as_str())
+            .collect();
+        assert_eq!(inputs, ["benefit", "distance", "schedule"], "dt {dt}");
+        assert!((won.weight - 1.5).abs() < 1e-6, "dt {dt}: {}", won.weight);
+        let rest = record.candidate(bench, "rest").expect("the bench, scored");
+        assert!(
+            (rest.weight - 1.0).abs() < 1e-6,
+            "dt {dt}: its line skipped"
+        );
+        let text = record.to_string();
+        assert!(
+            text.contains("weight  trait:homebody  mul 1.50  with advert.warm  applied"),
+            "dt {dt}: {text}"
+        );
+        assert!(
+            text.contains("winner hearth_seat warm, place 1 of 2"),
+            "dt {dt}: {text}"
+        );
+    }
+}
+
 #[test]
 fn the_keepers_conversation_loads_with_its_speakers() {
     let harness = recipe(GENRE, KitPlugins::set(), DTS[0]);
@@ -1274,6 +1504,173 @@ fn the_hood_the_flask_and_the_charm_load() {
         .with_affix(RolledAffix::new("fine", 1, [7.0]));
     assert_eq!(lines(&charm), ["+8 pickup_radius", "+7% move_speed"]);
     assert_eq!(built(world, &charm).unwrap().rarity(), "magic");
+}
+
+/// Redo 8.7's second plan, Step 1: `sturdy`, a named suffix, names a charm
+/// after its base; `fine` stays nameless, so its charm keeps its base's
+/// name; the three rarities load.
+#[test]
+fn a_sturdy_charm_is_named_by_its_affix() {
+    use crate::kit::build::Rarity;
+
+    let harness = recipe(GENRE, KitPlugins::set(), DTS[0]);
+    let world = harness.world();
+    let data = world.resource::<tungsten_core::DataRegistry>();
+    let charm = data.get::<ItemBase>("brass_charm").unwrap();
+    assert_eq!((charm.drop_level(), charm.weight()), (1, 100.0));
+    let mut rarities: Vec<&str> = data.ids("rarities").collect();
+    rarities.sort_unstable();
+    assert_eq!(rarities, ["magic", "normal", "rare"]);
+    assert!(data.get::<Rarity>("normal").unwrap().is_plain());
+    let name = |item: &Item| built(world, item).unwrap().name().to_owned();
+    let lines = |item: &Item| -> Vec<String> {
+        built(world, item)
+            .unwrap()
+            .lines()
+            .iter()
+            .map(|line| line.text().to_owned())
+            .collect()
+    };
+    let fine = Item::new("brass_charm")
+        .with_rarity("magic")
+        .with_affix(RolledAffix::new("fine", 1, [7.0]));
+    assert_eq!(name(&fine), "Brass Charm");
+    let sturdy = Item::new("brass_charm")
+        .with_rarity("magic")
+        .with_affix(RolledAffix::new("sturdy", 1, [6.0]));
+    assert_eq!(name(&sturdy), "Brass Charm of Sturdiness");
+    assert_eq!(lines(&sturdy), ["+8 pickup_radius", "+6 pickup_radius"]);
+    let both = fine
+        .clone()
+        .with_affix(RolledAffix::new("sturdy", 1, [6.0]));
+    assert_eq!(name(&both), "Brass Charm of Sturdiness");
+}
+
+#[test]
+fn a_hoarders_kill_lays_a_charm_at_its_level() {
+    let mut charms = Vec::new();
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let hoarder = spawn(&mut harness, "hoarder", [80.0, 48.0]);
+        // Its curve in place, 0 to each level up to 7, climbs it there at
+        // its first tick.
+        harness.step(1);
+        assert_eq!(harness.world().get::<Level>(hoarder).unwrap().level(), 7);
+        let draws = harness.world().resource::<KitRng>().draws();
+        assert_eq!(damage(harness.world_mut(), hoarder, 1.0), Hit::Killed);
+        harness.step(2);
+        assert_eq!(
+            harness.world().resource::<KitRng>().draws() - draws,
+            2,
+            "dt {dt}: one roll's two draws"
+        );
+        // The charm, the only base with a weight, lies where the hoarder
+        // died, at its level 7.
+        let laid = tagged(&harness, "flask_drop");
+        assert_eq!(laid.len(), 1, "dt {dt}");
+        assert!(point_of(&harness, laid[0]).distance(Vec2::new(80.0, 48.0)) < 1e-3);
+        let world = harness.world();
+        let item = world.get::<GroundItem>(laid[0]).unwrap().item().clone();
+        assert_eq!(
+            (item.base(), item.level(), item.count()),
+            ("brass_charm", 7, 1),
+            "dt {dt}"
+        );
+        assert!(["normal", "magic", "rare"].contains(&item.rarity()));
+        assert!(built(world, &item).is_some(), "dt {dt}: {item:?}");
+        charms.push(serde_json::to_value(&item).unwrap());
+    }
+    assert_eq!(charms[0], charms[1], "one seed, one charm at each dt");
+}
+
+/// Redo 8.7's second plan, Step 3 (§2.5): the Warden's Charm, `rpg`'s
+/// unique on the brass charm, rolls its `move_speed` share in 8 % to 12 %,
+/// and worn in the satchel warden's charm slot it speeds the warden by it.
+/// `rpg`'s rarities hold no unique one (Step 1's three), so the roll names
+/// one put in place, of weight 0, which no drawn roll takes.
+#[test]
+fn the_wardens_charm_rolls_and_is_worn() {
+    use crate::kit::build::{ItemRoll, Rarity, roll_item};
+    use crate::kit::give_item;
+
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let unique: Rarity =
+            serde_json::from_str(r#"{ "weight": 0, "unique": true, "fallback": "rare" }"#).unwrap();
+        harness
+            .world_mut()
+            .resource_mut::<tungsten_core::DataRegistry>()
+            .insert("unique", unique);
+        let warden = spawn(&mut harness, "satchel_warden", [64.0, 64.0]);
+        harness
+            .world_mut()
+            .insert(warden, Stats::new().with("move_speed", 100.0));
+        let roll = ItemRoll::new(10)
+            .with_base("brass_charm")
+            .with_rarity("unique");
+        let charm = roll_item(harness.world_mut(), &roll).unwrap();
+        let (id, values) = charm.unique().unwrap();
+        assert_eq!(
+            (id, charm.rarity(), charm.level()),
+            ("wardens_charm", "unique", 10)
+        );
+        let share = values[0];
+        assert!(
+            (8.0..=12.0).contains(&share) && share.fract() == 0.0,
+            "dt {dt}: {share}"
+        );
+        let made = built(harness.world(), &charm).unwrap();
+        assert_eq!(made.name(), "Warden's Charm");
+        let texts: Vec<&str> = made
+            .lines()
+            .iter()
+            .map(crate::kit::BuiltLine::text)
+            .collect();
+        assert_eq!(
+            texts,
+            [
+                "+8 pickup_radius".to_owned(),
+                format!("+{share}% move_speed")
+            ]
+        );
+        let uid = charm.uid();
+        give_item(harness.world_mut(), warden, charm).unwrap();
+        let cell = harness
+            .world()
+            .get::<Inventory>(warden)
+            .unwrap()
+            .cells()
+            .position(|held| held.is_some_and(|held| held.uid() == uid))
+            .unwrap();
+        move_item(
+            harness.world_mut(),
+            warden,
+            ItemPlace::Cell(cell),
+            ItemPlace::worn("charm_1"),
+        )
+        .unwrap();
+        harness.step(2);
+        let speed = harness
+            .world()
+            .get::<Stats>(warden)
+            .unwrap()
+            .get("move_speed")
+            .unwrap();
+        println!("dt {dt}: the charm's share {share}, move_speed {speed}");
+        assert!(
+            (speed - 100.0 * (1.0 + share / 100.0)).abs() < 1e-3,
+            "dt {dt}: {speed}"
+        );
+        let worn = harness
+            .world()
+            .get::<Inventory>(warden)
+            .unwrap()
+            .worn("charm_1");
+        assert_eq!(
+            worn.and_then(Item::unique),
+            Some(("wardens_charm", &[share][..]))
+        );
+    }
 }
 
 #[test]
@@ -1906,4 +2303,1362 @@ fn the_keepers_turn_plays_from_its_zone_and_skips_on_cancel() {
             "dt {dt}: the skip ends where the play does"
         );
     }
+}
+
+/// 8.2's first plan: the lamplighter, a resident with a navigator, keeps
+/// the lane's lamp by morning; at 14:00 its block names the post across
+/// the pillar and it walks there, a step at a time; at 20:00 its block
+/// names the smithy's hearth, and it walks to the lane's gate, linked to
+/// the smithy's door, and leaves by it, a row while the smithy is unloaded.
+#[test]
+fn the_lamplighter_walks_the_lane_then_leaves_by_its_gate() {
+    use crate::areas::start;
+    use crate::kit::Navigator;
+    use crate::kit::sim::{Resident, Residents, skip};
+    const MINUTE: u64 = 60_000;
+    for dt in DTS {
+        let mut harness = with_areas(dt);
+        harness.step(1);
+        start(harness.world_mut(), "lane").unwrap();
+        let lamplighter = |harness: &Harness| {
+            harness
+                .world()
+                .query::<(Entity, &Resident)>()
+                .find(|(_, resident)| resident.key() == "lamplighter")
+                .map(|(entity, _)| entity)
+        };
+        skip(harness.world_mut(), 13 * HOUR + 50 * MINUTE, &[]).unwrap();
+        harness.step(2);
+        let keeper = lamplighter(&harness).expect("at the lane by day");
+        assert_eq!(
+            body_at(&harness, keeper),
+            Vec2::new(32.0, 32.0),
+            "dt {dt}: the lamp"
+        );
+        // A frame is one step at 1/60 s and two at 1/30, 2 px each.
+        let most = 2.0 * (dt * 60.0).round() + 1e-3;
+        let mut last = body_at(&harness, keeper);
+        let mut frames = 0;
+        loop {
+            harness.step(1);
+            frames += 1;
+            let now = body_at(&harness, keeper);
+            assert!(
+                now.distance(last) <= most,
+                "dt {dt}: walks, {last} to {now}"
+            );
+            last = now;
+            let navigator = harness.world().get::<Navigator>(keeper).unwrap();
+            if sim_now(&harness) > 14 * HOUR && navigator.arrived() {
+                break;
+            }
+            assert!(frames < 600, "dt {dt}: reaches the post");
+        }
+        assert!(
+            last.distance(Vec2::new(144.0, 32.0)) <= 4.0,
+            "dt {dt}: the post"
+        );
+        skip(harness.world_mut(), 19 * HOUR + 50 * MINUTE, &[]).unwrap();
+        harness.step(1);
+        let mut frames = 0;
+        while lamplighter(&harness).is_some() {
+            harness.step(1);
+            frames += 1;
+            assert!(frames < 600, "dt {dt}: leaves by the gate");
+        }
+        assert!(sim_now(&harness) > 20 * HOUR, "dt {dt}");
+        assert!(
+            harness
+                .world()
+                .resource::<Residents>()
+                .is_row("lamplighter"),
+            "dt {dt}: a row while the smithy is unloaded"
+        );
+    }
+}
+
+/// Population rows (redo 8.9's second part, §2.8): the market town's
+/// generator fills the lane at its first entry, four townsmen at home at
+/// the lamp and two stallholders at the post their day names, at its
+/// `any`; a travel to the smithy takes the six out into rows, and the way
+/// back brings the same six, made once.
+#[test]
+fn a_market_town_fills_from_its_generator() {
+    use crate::areas::{start, travel};
+    use crate::kit::sim::{Member, Population};
+
+    type Folk = (String, String, Vec2, Option<String>);
+    let town = |harness: &Harness| -> Vec<Folk> {
+        let world = harness.world();
+        let mut all: Vec<Folk> = world
+            .query::<(Entity, &Member)>()
+            .map(|(entity, member)| {
+                let prefab = world
+                    .get::<tungsten_core::save::Saved>(entity)
+                    .and_then(tungsten_core::save::Saved::prefab)
+                    .unwrap_or_default()
+                    .to_owned();
+                let activity = member.activity().map(str::to_owned);
+                (
+                    member.key().to_owned(),
+                    prefab,
+                    drawn_at(harness, entity),
+                    activity,
+                )
+            })
+            .collect();
+        all.sort_by(|a, b| a.0.cmp(&b.0));
+        all
+    };
+    let (lamp, post) = (Vec2::new(32.0, 32.0), Vec2::new(144.0, 32.0));
+    let made: Vec<Folk> = (0..4)
+        .map(|n| (format!("lane.0.{n}"), "townsman".to_owned(), lamp, None))
+        .chain((0..2).map(|n| {
+            let any = Some("any".to_owned());
+            (format!("lane.1.{n}"), "stallholder".to_owned(), post, any)
+        }))
+        .collect();
+    let keys: Vec<String> = made.iter().map(|(key, ..)| key.clone()).collect();
+    for dt in DTS {
+        let mut harness = with_areas(dt);
+        harness.step(1);
+        start(harness.world_mut(), "lane").unwrap();
+        assert_eq!(town(&harness), made, "dt {dt}");
+        let walker = spawn(&mut harness, "night_warden", [176.0, 48.0]);
+        travel(harness.world_mut(), walker, "smithy.door").unwrap();
+        until_arrived(&mut harness);
+        assert!(town(&harness).is_empty(), "dt {dt}: out with the lane");
+        let rows: Vec<&str> = harness.world().resource::<Population>().keys().collect();
+        assert_eq!(rows, keys, "dt {dt}");
+        travel(harness.world_mut(), walker, "lane.gate").unwrap();
+        until_arrived(&mut harness);
+        assert_eq!(town(&harness), made, "dt {dt}: the same six, made once");
+        assert!(harness.world().resource::<Population>().is_empty());
+    }
+}
+
+/// `entity`'s pattern.
+fn pattern_of(harness: &Harness, entity: Entity) -> &crate::kit::Pattern {
+    harness.world().get::<crate::kit::Pattern>(entity).unwrap()
+}
+
+/// 8.14's first plan: the follower's `follow` trails the adventurer, the
+/// point 48 px behind it along its heading, as it walks east; the
+/// wanderer's `wander` in a pen walled round in code turns from the walls
+/// within their reach before it touches them.
+#[test]
+fn a_follower_trails_the_adventurer_and_a_wanderer_turns_at_walls() {
+    use tungsten_core::{LayerKind, TilemapData, TilemapInstance, TilemapRegistry};
+
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let adventurer = spawn(&mut harness, "adventurer", [100.0, 100.0]);
+        let follower = spawn(&mut harness, "follower", [60.0, 140.0]);
+        harness
+            .world_mut()
+            .get_mut::<TopDownMover>(adventurer)
+            .unwrap()
+            .set_direction(Vec2::X);
+        harness.step(frames_for(3.0, dt));
+        let (lead, trail) = (point_of(&harness, adventurer), body_at(&harness, follower));
+        assert!(
+            trail.x < lead.x - 24.0,
+            "dt {dt}: behind, {trail} after {lead}"
+        );
+        let gap = trail.distance(lead);
+        assert!((24.0..=96.0).contains(&gap), "dt {dt}: {gap} px back");
+
+        // A 12 × 9 pen of 16 px cells walled round, from (0, 400).
+        let mut map = TilemapData::new(16, 16, 12, 9);
+        let stone = map.add_tile("stone");
+        let layer = map.add_layer("walls", LayerKind::Collision);
+        for col in 0..12 {
+            map.set_tile(layer, col, 0, stone);
+            map.set_tile(layer, col, 8, stone);
+        }
+        for row in 0..9 {
+            map.set_tile(layer, 0, row, stone);
+            map.set_tile(layer, 11, row, stone);
+        }
+        let origin = Vec2::new(0.0, 400.0);
+        let world = harness.world_mut();
+        world
+            .resource_mut::<TilemapRegistry>()
+            .insert("pen".into(), map);
+        world.spawn_with((TilemapInstance::new("pen", origin),));
+        let wanderer = spawn(&mut harness, "wanderer", [96.0, 472.0]);
+        // The wanderer's body edge to the walls' inner faces.
+        let low = origin + Vec2::splat(16.0 + 6.0);
+        let high = origin + Vec2::new(11.0 * 16.0 - 6.0, 8.0 * 16.0 - 6.0);
+        let mut least = f32::INFINITY;
+        for _ in 0..frames_for(12.0, dt) {
+            harness.step(1);
+            let at = body_at(&harness, wanderer);
+            least = least.min((at - low).min(high - at).min_element());
+        }
+        assert!(
+            least < 26.0,
+            "dt {dt}: it came within the walls' reach, {least} px"
+        );
+        assert!(
+            least > 1.0,
+            "dt {dt}: and turned before touching, {least} px"
+        );
+    }
+}
+
+/// 8.14's first plan: the ambler's mind takes the meadow spot's `amble`,
+/// whose `pattern` step switches it to `stroll`, whose `path` walks its
+/// navigator's `go` to the spot, and then back to `wander`.
+#[test]
+fn an_amblers_behaviour_sets_its_pattern() {
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let spot = spawn(&mut harness, "meadow_spot", [240.0, 100.0]);
+        let ambler = spawn(&mut harness, "ambler", [60.0, 100.0]);
+        let entry = |harness: &Harness| pattern_of(harness, ambler).entry().to_owned();
+        let mut seen = vec![entry(&harness)];
+        let mut nearest = f32::INFINITY;
+        for _ in 0..frames_for(8.0, dt) {
+            harness.step(1);
+            let now = entry(&harness);
+            if seen.last() != Some(&now) {
+                seen.push(now);
+            }
+            let at = body_at(&harness, ambler);
+            nearest = nearest.min(at.distance(point_of(&harness, spot)));
+            if seen.len() == 3 {
+                break;
+            }
+        }
+        assert_eq!(seen, ["wander", "stroll", "wander"], "dt {dt}");
+        assert!(
+            nearest <= 18.0,
+            "dt {dt}: it walked to the spot, {nearest} px"
+        );
+    }
+}
+
+/// 8.14's first plan: four outriders whose `outride` takes a slot in the
+/// nearest `team.player`'s formation ride at the caravan's four corners as
+/// it travels east, and keep them, turned with it, as it bears south.
+#[test]
+fn outriders_keep_their_places_about_the_caravan() {
+    use crate::kit::{Formation, slot_of};
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let caravan = spawn(&mut harness, "caravan", [300.0, 300.0]);
+        let outriders: Vec<Entity> = [
+            [200.0, 180.0],
+            [420.0, 200.0],
+            [180.0, 420.0],
+            [400.0, 440.0],
+        ]
+        .into_iter()
+        .map(|at| spawn(&mut harness, "outrider", at))
+        .collect();
+        let keep = |harness: &Harness, heading: Vec2| {
+            let world = harness.world();
+            let at = body_at(harness, caravan);
+            let offsets = world.get::<Formation>(caravan).unwrap().slots().to_vec();
+            let mut slots = Vec::new();
+            for &outrider in &outriders {
+                let held = slot_of(world, outrider)
+                    .unwrap_or_else(|| panic!("dt {dt}: {outrider:?} holds no slot"));
+                assert_eq!(held.anchor(), caravan, "dt {dt}");
+                slots.push(held.slot());
+                let offset = heading.rotate(offsets[usize::from(held.slot())]);
+                assert!(
+                    (held.point() - at).distance(offset) < 4.0,
+                    "dt {dt}: its slot {} about {at} heading {heading}",
+                    held.point()
+                );
+                let rider = body_at(harness, outrider);
+                assert!(
+                    rider.distance(held.point()) < 12.0,
+                    "dt {dt}: {rider} off its slot {}",
+                    held.point()
+                );
+            }
+            slots.sort_unstable();
+            assert_eq!(slots, [0, 1, 2, 3], "dt {dt}: one outrider a slot");
+        };
+        harness
+            .world_mut()
+            .get_mut::<TopDownMover>(caravan)
+            .unwrap()
+            .set_direction(Vec2::X);
+        harness.step(frames_for(3.0, dt));
+        keep(&harness, Vec2::X);
+        harness
+            .world_mut()
+            .get_mut::<TopDownMover>(caravan)
+            .unwrap()
+            .set_direction(Vec2::Y);
+        harness.step(frames_for(2.5, dt));
+        keep(&harness, Vec2::Y);
+    }
+}
+
+/// 8.14's first plan: six queuers bunched below a wall walk `queue_in`'s
+/// path through its one-cell gate, its queue holding each behind the one
+/// ahead: they pass one at a time and never overlap.
+#[test]
+fn villagers_queue_through_a_gate_one_behind_another() {
+    use tungsten_core::{LayerKind, TilemapData, TilemapInstance, TilemapRegistry};
+
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        // 24 × 20 cells of 16 px walled round, a wall along row 13 but for
+        // column 12: the gate, x 192 to 208 at y 208 to 224.
+        let mut map = TilemapData::new(16, 16, 24, 20);
+        let stone = map.add_tile("stone");
+        let layer = map.add_layer("walls", LayerKind::Collision);
+        for col in 0..24 {
+            map.set_tile(layer, col, 0, stone);
+            map.set_tile(layer, col, 19, stone);
+            if col != 12 {
+                map.set_tile(layer, col, 13, stone);
+            }
+        }
+        for row in 0..20 {
+            map.set_tile(layer, 0, row, stone);
+            map.set_tile(layer, 23, row, stone);
+        }
+        let world = harness.world_mut();
+        world
+            .resource_mut::<TilemapRegistry>()
+            .insert("yard".into(), map);
+        world.spawn_with((TilemapInstance::new("yard", Vec2::ZERO),));
+        let queuers: Vec<Entity> = (0..6)
+            .map(|i| {
+                let (col, row) = ((i % 3) as f32, (i / 3) as f32);
+                spawn(
+                    &mut harness,
+                    "queuer",
+                    [176.0 + 24.0 * col, 256.0 + 24.0 * row],
+                )
+            })
+            .collect();
+        let mut crossed: Vec<Option<f32>> = vec![None; queuers.len()];
+        let mut least = f32::INFINITY;
+        for frame in 1..=frames_for(20.0, dt) {
+            harness.step(1);
+            let points: Vec<Vec2> = queuers
+                .iter()
+                .map(|&queuer| body_at(&harness, queuer))
+                .collect();
+            for (when, point) in crossed.iter_mut().zip(&points) {
+                if when.is_none() && point.y < 208.0 {
+                    *when = Some(frame as f32 * dt);
+                }
+            }
+            for (i, a) in points.iter().enumerate() {
+                for b in &points[i + 1..] {
+                    least = least.min((*a - *b).abs().max_element());
+                }
+            }
+            if crossed.iter().all(Option::is_some) {
+                break;
+            }
+        }
+        let mut times: Vec<f32> = crossed.iter().flatten().copied().collect();
+        times.sort_by(f32::total_cmp);
+        eprintln!("dt {dt}: crossed at {times:?}, least box gap {least}");
+    }
+}
+
+/// 8.14's second plan, factions: the watchman's mind holds hostile by
+/// stance, so a townsman in sight gives it no threat and it stays idle,
+/// and a brigand does, so it takes the ward gate's post; the gate, of the
+/// watch, offers its use to a friendly user alone, the watchman and not the
+/// brigand.
+#[test]
+fn the_watch_holds_brigands_hostile() {
+    use crate::kit::{Perception, Stance, stance};
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let watchman = spawn(&mut harness, "watchman", [100.0, 100.0]);
+        let gate = spawn(&mut harness, "ward_gate", [140.0, 100.0]);
+        let townsman = spawn(&mut harness, "townsman", [200.0, 100.0]);
+        harness.step(frames_for(2.0, dt));
+        let world = harness.world();
+        assert!(
+            world.get::<Perception>(watchman).unwrap().sees(townsman),
+            "dt {dt}"
+        );
+        assert_eq!(
+            stance(world, watchman, townsman),
+            Stance::Friendly,
+            "dt {dt}"
+        );
+        assert_eq!(
+            world.get::<Mind>(watchman).unwrap().behaviour(),
+            None,
+            "dt {dt}: no threat"
+        );
+        let brigand = spawn(&mut harness, "brigand", [220.0, 140.0]);
+        harness.step(frames_for(2.0, dt));
+        let world = harness.world();
+        assert_eq!(stance(world, watchman, brigand), Stance::Hostile, "dt {dt}");
+        let mind = world.get::<Mind>(watchman).unwrap();
+        assert_eq!(
+            (mind.behaviour(), mind.object()),
+            (Some("rest"), Some(gate)),
+            "dt {dt}: the brigand is its threat"
+        );
+
+        // The gate's `when`: its stance toward the user is friendly.
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let gate = spawn(&mut harness, "ward_gate", [100.0, 100.0]);
+        let watchman = spawn(&mut harness, "watchman", [80.0, 100.0]);
+        let brigand = spawn(&mut harness, "brigand", [120.0, 100.0]);
+        harness.step(1);
+        assert_eq!(focus_of(&harness, watchman), Some(gate), "dt {dt}");
+        assert_eq!(focus_of(&harness, brigand), None, "dt {dt}: held hostile");
+    }
+}
+
+#[test]
+fn reputation_turns_the_watch() {
+    use crate::kit::{Counters, Stance, stance};
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let watchman = spawn(&mut harness, "watchman", [100.0, 100.0]);
+        let trader = spawn(&mut harness, "trader", [300.0, 100.0]);
+        let traveller = spawn(&mut harness, "traveller", [280.0, 100.0]);
+        harness.step(1);
+        let read = |harness: &Harness| stance(harness.world(), watchman, traveller);
+        assert_eq!(read(&harness), Stance::Neutral, "dt {dt}: a stranger");
+        // The haggle's cue takes 30 from the game's `rep_watch`: below -20.
+        harness.tap_action("interact");
+        let world = harness.world();
+        assert_eq!(
+            world.resource::<Counters>().get("rep_watch"),
+            -30,
+            "dt {dt}"
+        );
+        assert_eq!(read(&harness), Stance::Hostile, "dt {dt}: the watch turns");
+        assert_eq!(
+            stance(world, watchman, trader),
+            Stance::Neutral,
+            "dt {dt}: only a rated character"
+        );
+        // Back as a reward lifts it: neutral at 19, friendly from 20.
+        for (value, expected) in [(19, Stance::Neutral), (20, Stance::Friendly)] {
+            let counters = harness.world_mut().resource_mut::<Counters>();
+            counters.set("rep_watch", value);
+            assert_eq!(read(&harness), expected, "dt {dt}: {value}");
+        }
+    }
+}
+
+#[test]
+fn low_trust_refuses_the_trader() {
+    use crate::kit::{Counters, Stance, opinion, stance};
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let trader = spawn(&mut harness, "trader", [100.0, 100.0]);
+        let traveller = spawn(&mut harness, "traveller", [80.0, 100.0]);
+        let brigand = spawn(&mut harness, "brigand", [120.0, 100.0]);
+        harness.step(1);
+        assert_eq!(
+            focus_of(&harness, traveller),
+            Some(trader),
+            "dt {dt}: a trust of 0 reads neutral"
+        );
+        harness.tap_action("interact");
+        let world = harness.world();
+        let trust =
+            |world: &tungsten_core::World| world.get::<Counters>(trader).unwrap().get("trust");
+        assert_eq!(
+            (trust(world), opinion(world, trader, traveller)),
+            (-30, -30),
+            "dt {dt}: its trust is its opinion of the rated traveller"
+        );
+        assert_eq!(stance(world, trader, traveller), Stance::Hostile, "dt {dt}");
+        assert_eq!(
+            focus_of(&harness, traveller),
+            None,
+            "dt {dt}: refused below -25"
+        );
+        assert_eq!(
+            focus_of(&harness, brigand),
+            Some(trader),
+            "dt {dt}: one holder's opinion of one character"
+        );
+        harness.tap_action("interact");
+        assert_eq!(
+            trust(harness.world()),
+            -30,
+            "dt {dt}: no haggle while refused"
+        );
+    }
+}
+
+/// 8.14's second plan, meetings: two gossips find each other on the
+/// neighbour index and meet, face to face, the host's mind running
+/// `host_chat` on its user; a third finds both adverts full meanwhile and
+/// stands; the talk ends, the two part and choose again.
+#[test]
+fn two_gossips_meet_and_part() {
+    use crate::kit::{Facing, MindCounts, Neighbours, meeting_of};
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let tobin = spawn(&mut harness, "gossip", [100.0, 100.0]);
+        let mira = spawn(&mut harness, "gossip", [100.0, 200.0]);
+        let nell = spawn(&mut harness, "gossip", [260.0, 150.0]);
+        let started = |harness: &Harness| {
+            meeting_of(harness.world(), mira).is_some_and(|meeting| meeting.started())
+        };
+        let mut steps = 0;
+        while !started(&harness) {
+            harness.step(1);
+            steps += 1;
+            assert!(steps <= frames_for(3.0, dt), "dt {dt}: they meet");
+        }
+        let world = harness.world();
+        let meeting = meeting_of(world, mira).unwrap();
+        assert_eq!((meeting.host(), meeting.user()), (mira, tobin), "dt {dt}");
+        assert!(
+            world.resource::<Neighbours>().len() >= 3,
+            "dt {dt}: found on the index"
+        );
+        let host = world.get::<Mind>(mira).unwrap();
+        assert_eq!(
+            (host.behaviour(), host.object()),
+            (Some("host_chat"), Some(tobin)),
+            "dt {dt}"
+        );
+        let facing = |entity| world.get::<Facing>(entity).unwrap().direction();
+        assert!(
+            facing(tobin).y > 0.5 && facing(mira).y < -0.5,
+            "dt {dt}: face to face"
+        );
+        assert_eq!(
+            world.get::<Mind>(nell).unwrap().behaviour(),
+            None,
+            "dt {dt}: both full"
+        );
+        // The talk and the hosting end together; at two fixed steps a
+        // frame the pair may agree again before the frame is out.
+        let counts = *world.resource::<MindCounts>();
+        let mut steps = 0;
+        while harness.world().resource::<MindCounts>().ended() < counts.ended() + 2 {
+            harness.step(1);
+            steps += 1;
+            assert!(steps <= frames_for(3.0, dt), "dt {dt}: the talk ends");
+        }
+        assert!(!started(&harness), "dt {dt}: parted");
+        let choices = counts.choices();
+        harness.step(1);
+        assert!(
+            harness.world().resource::<MindCounts>().choices() >= choices + 2,
+            "dt {dt}: both choose again"
+        );
+    }
+}
+
+/// 8.14's second plan, witnessed acts: the pilferer takes from the stall
+/// in sight of an onlooker and the constable, while a second onlooker
+/// faces away. Their opinions of the pilferer drop by the theft's
+/// `opinion`, the stallholder's by its `victim`; the watch's reputation of
+/// the rated pilferer drops once; the constable's mind chooses the
+/// pilferer's `confront` advert by `witnessed`; and the onlooker tells the
+/// one facing away, once.
+#[test]
+fn a_seen_theft_turns_the_constable() {
+    use crate::kit::{Counters, describe_agent, opinion};
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let stall = spawn(&mut harness, "stallholder", [180.0, 100.0]);
+        let pilferer = spawn(&mut harness, "pilferer", [160.0, 100.0]);
+        let onlooker = spawn(&mut harness, "onlooker", [100.0, 100.0]);
+        // Facing right, the pilferer at its upper left.
+        let friend = spawn(&mut harness, "onlooker", [200.0, 140.0]);
+        let constable = spawn(&mut harness, "constable", [100.0, 40.0]);
+        harness.step(frames_for(0.25, dt));
+        assert_eq!(
+            harness.world().get::<Mind>(constable).unwrap().behaviour(),
+            None,
+            "dt {dt}: nothing witnessed"
+        );
+        harness.tap_action("interact");
+        harness.step(frames_for(0.25, dt));
+        let world = harness.world();
+        assert_eq!(
+            [onlooker, constable, stall, friend].map(|holder| opinion(world, holder, pilferer)),
+            [-30, -30, -60, -15],
+            "dt {dt}: the friend told, by `told`"
+        );
+        let kept = |holder| -> Vec<(String, Entity, bool)> {
+            describe_agent(world, holder)
+                .records
+                .into_iter()
+                .map(|act| (act.act, act.actor, act.told))
+                .collect()
+        };
+        assert_eq!(
+            kept(onlooker),
+            [("theft".to_owned(), pilferer, false)],
+            "dt {dt}"
+        );
+        assert_eq!(
+            kept(friend),
+            [("theft".to_owned(), pilferer, true)],
+            "dt {dt}: told, not seen"
+        );
+        assert_eq!(
+            world.resource::<Counters>().get("rep_watch"),
+            -10,
+            "dt {dt}: the watch's, once"
+        );
+        let mind = world.get::<Mind>(constable).unwrap();
+        assert_eq!(
+            (mind.behaviour(), mind.object()),
+            (Some("confront"), Some(pilferer)),
+            "dt {dt}"
+        );
+        harness.step(frames_for(1.0, dt));
+        assert_eq!(
+            opinion(harness.world(), friend, pilferer),
+            -15,
+            "dt {dt}: told once"
+        );
+    }
+}
+
+/// A ration on the road (redo 8.9's second part, §2.5): fresh, it restores
+/// 0.6 of a pilgrim's food; a week's walk on, 168 of its 240 hours gone,
+/// its freshness 0.3 lies under its stage's 0.5 and the stale list
+/// restores 0.25.
+#[test]
+fn a_ration_goes_stale_on_the_road() {
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        harness.step(1);
+        let pilgrim = spawn(&mut harness, "pilgrim", [-64.0, 48.0]);
+        {
+            let world = harness.world_mut();
+            let stats = world.get_mut::<Stats>(pilgrim).unwrap();
+            stats.set_base("food", 0.2);
+            // The cap a ration's restore reads, its game's to set.
+            stats.set_base("food_max", 1.0);
+            assert_eq!(give(world, pilgrim, "ration", 2), 2, "dt {dt}");
+        }
+        harness.step(1);
+        let before = sim_value(&harness, pilgrim, "food");
+        assert!(use_item(harness.world_mut(), pilgrim, 0), "dt {dt}");
+        // The use queues its effect; the step applies it, a world minute or
+        // two of hunger beside it.
+        harness.step(1);
+        let fresh = sim_value(&harness, pilgrim, "food") - before;
+        assert!((fresh - 0.6).abs() < 0.005, "dt {dt}: fresh {fresh}");
+        let week = sim_now(&harness) + 7 * 24 * HOUR;
+        skip(harness.world_mut(), week, &[]).unwrap();
+        let ration = harness
+            .world()
+            .get::<Inventory>(pilgrim)
+            .unwrap()
+            .cell(0)
+            .unwrap()
+            .clone();
+        let left = freshness(harness.world(), &ration).unwrap();
+        assert!((left - 0.3).abs() < 0.01, "dt {dt}: {left}");
+        let before = sim_value(&harness, pilgrim, "food");
+        assert_eq!(before, 0.0, "dt {dt}: a week's walk empties it");
+        assert!(use_item(harness.world_mut(), pilgrim, 0), "dt {dt}");
+        harness.step(1);
+        let stale = sim_value(&harness, pilgrim, "food") - before;
+        assert!((stale - 0.25).abs() < 0.005, "dt {dt}: stale {stale}");
+        assert_eq!(count_of(harness.world(), pilgrim, "ration"), 0, "dt {dt}");
+    }
+}
+
+/// Abstract mode's catch-up (redo 8.9's second part, §2.9): the warden, a
+/// simulated resident on the ferryman's day, is promoted at the quay's
+/// nets, where a hearth seat is saved; it is a row from the walker's
+/// leaving for the inn until its return after a skip to 10:00. Caught up
+/// from its departure, it took the seat and stands at its first spot, its
+/// food fallen 0.1 an hour from its promotion and `need.hungry` held.
+#[test]
+fn a_warden_catches_up_on_return() {
+    use crate::areas::{start, travel};
+    use crate::kit::sim::{Resident, Residents};
+    let warden = |harness: &Harness| {
+        harness
+            .world()
+            .query::<(Entity, &Resident)>()
+            .find(|(_, resident)| resident.key() == "warden")
+            .map(|(entity, _)| entity)
+    };
+    for dt in DTS {
+        let mut harness = with_areas(dt);
+        harness.step(1);
+        start(harness.world_mut(), "quay").unwrap();
+        let promoted = sim_now(&harness);
+        assert!(warden(&harness).is_some(), "dt {dt}: at the nets");
+        let world = harness.world_mut();
+        let seat = world
+            .prepare_prefab("hearth_seat", Vec2::new(128.0, 16.0))
+            .unwrap()
+            .saved(world, Some("quay"))
+            .spawn(world);
+        let spot = drawn_at(&harness, seat) + Vec2::new(-12.0, 16.0);
+        let walker = spawn(&mut harness, "night_warden", [16.0, 48.0]);
+        travel(harness.world_mut(), walker, "inn.door").unwrap();
+        until_arrived(&mut harness);
+        assert!(warden(&harness).is_none(), "dt {dt}: gone with the quay");
+        assert!(harness.world().resource::<Residents>().is_row("warden"));
+        skip(harness.world_mut(), 10 * HOUR, &[]).unwrap();
+        travel(harness.world_mut(), walker, "quay.door").unwrap();
+        until_arrived(&mut harness);
+        let back = warden(&harness).expect("promoted at the quay's load");
+        assert_eq!(body_at(&harness, back), spot, "dt {dt}: at the seat");
+        let food = sim_value(&harness, back, "food");
+        let fallen = 0.6 - 0.1 * (sim_now(&harness) - promoted) as f64 / HOUR as f64;
+        assert!(
+            (food - fallen).abs() < 1e-4,
+            "dt {dt}: food {food} against {fallen}"
+        );
+        let tags = harness.world().get::<Tags>(back).unwrap();
+        assert!(tags.has("need.hungry"), "dt {dt}");
+    }
+}
+
+/// Near and far tiers (redo 8.9's second part, §2.11): with the AI's level
+/// of detail on, eighty townsmen of a crowd, four rows of twenty 8 px
+/// apart, the n-th column 400 + 8n px past the view's right edge, drop
+/// their bodies and sensors 32 a fixed step, the farthest first; the view
+/// moved to end where the crowd begins, they take them back 32 a step, the
+/// nearest first.
+#[test]
+fn the_crowd_swaps_thirty_two_a_step() {
+    use crate::kit::{AiDetail, Perception};
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        harness.world_mut().insert_resource(AiDetail::new());
+        // No rig holds the view: the recipe moves it.
+        harness.world_mut().remove_resource::<CameraController>();
+        let crowd: Vec<(usize, Entity)> = (0..80)
+            .map(|n| {
+                let (col, row) = (n % 20, n / 20);
+                let at = [1680.0 + 8.0 * col as f32, 100.0 + 24.0 * row as f32];
+                (col, spawn(&mut harness, "crowd_townsman", at))
+            })
+            .collect();
+        // The columns of the whole townsmen and of the bare ones.
+        let split = |harness: &Harness| -> (Vec<usize>, Vec<usize>) {
+            let world = harness.world();
+            let (whole, bare): (Vec<_>, Vec<_>) = crowd.iter().partition(|&&(_, townsman)| {
+                world.has::<RigidBody>(townsman) && world.has::<Perception>(townsman)
+            });
+            let cols = |list: Vec<&(usize, Entity)>| -> Vec<usize> {
+                list.iter().map(|&&(col, _)| col).collect()
+            };
+            (cols(whole), cols(bare))
+        };
+        let steps_a_frame = (dt * 60.0).round() as usize;
+        let mut steps = 0;
+        while steps < 3 {
+            harness.step(1);
+            steps += steps_a_frame;
+            let (whole, bare) = split(&harness);
+            assert_eq!(bare.len(), (32 * steps).min(80), "dt {dt}: 32 a step");
+            assert!(
+                whole.iter().max() < bare.iter().min() || whole.is_empty(),
+                "dt {dt}: the farthest first"
+            );
+        }
+        harness.world_mut().resource_mut::<CameraState>().position = Vec2::new(400.0, 0.0);
+        let mut steps = 0;
+        while steps < 3 {
+            harness.step(1);
+            steps += steps_a_frame;
+            let (whole, bare) = split(&harness);
+            assert_eq!(whole.len(), (32 * steps).min(80), "dt {dt}: 32 a step");
+            assert!(
+                whole.iter().max() < bare.iter().min() || bare.is_empty(),
+                "dt {dt}: the nearest first"
+            );
+        }
+    }
+}
+
+/// Redo 8.7's primaries: the retainer's skill takes 0.1 s off its 2 s
+/// cooldown per 5 `might`, 1.6 s at 20, its line read at the use.
+#[test]
+fn a_retainers_might_scales_its_skill() {
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        harness.world_mut().insert_resource(KitExplain::new());
+        let retainer = spawn(&mut harness, "retainer", [0.0, 0.0]);
+        harness.step(1);
+        assert_eq!(
+            crate::kit::use_ability(harness.world_mut(), retainer, "#0"),
+            crate::kit::Used::Used
+        );
+        let sheet = harness
+            .world()
+            .resource::<KitExplain>()
+            .last_sheet()
+            .unwrap();
+        let cooldown = sheet
+            .stats
+            .iter()
+            .find(|stat| stat.stat == "cooldown")
+            .unwrap();
+        assert!(
+            (cooldown.value - 1.6).abs() < 1e-6,
+            "dt {dt}: {}",
+            cooldown.value
+        );
+        assert_eq!(cooldown.lines.len(), 1);
+        assert_eq!(cooldown.lines[0].source, "skill:#0");
+        assert!(
+            matches!(cooldown.lines[0].modifier, Modifier::Add(v) if (v + 0.4).abs() < 1e-6),
+            "dt {dt}: {:?}",
+            cooldown.lines[0].modifier
+        );
+    }
+}
+
+/// Redo 8.7's first plan, Step 2: an area line of 44 % lengthens the
+/// cleave's 50 px reach by √1.44 to 60 px, so the dummy 60 px off, its box's
+/// edge at 56, is struck only with it.
+#[test]
+fn an_area_line_lengthens_the_cleave() {
+    use tungsten_core::DataRef;
+
+    use crate::kit::{Used, use_ability};
+
+    for dt in DTS {
+        for wide in [false, true] {
+            let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+            let retainer = spawn(&mut harness, "retainer", [0.0, 0.0]);
+            let dummy = spawn(&mut harness, "straw_dummy", [60.0, 0.0]);
+            harness.step(1);
+            let world = harness.world_mut();
+            world
+                .get_mut::<Abilities>(retainer)
+                .unwrap()
+                .add(DataRef::by_id("cleave"));
+            if wide {
+                world.get_mut::<Stats>(retainer).unwrap().add_line(
+                    Stats::AREA,
+                    "passive:farreach",
+                    Line::new(Modifier::Pct(0.44)),
+                );
+            }
+            assert_eq!(
+                use_ability(world, retainer, "cleave"),
+                Used::Used,
+                "dt {dt}"
+            );
+            harness.step(1);
+            let health = harness.world().get::<Health>(dummy).unwrap().current();
+            let want = if wide { 97.0 } else { 100.0 };
+            assert_eq!(health, want, "dt {dt}: wide {wide}");
+        }
+    }
+}
+
+/// Redo 8.7's first plan, Step 3: the retainer's heave, a timed cone of
+/// `use_time` 1 and `windup` 0.6, strikes the dummy at its wind-up's end,
+/// and the retainer is busy until its recovery ends at 1 s.
+#[test]
+fn a_heave_lands_at_its_wind_ups_end() {
+    use tungsten_core::DataRef;
+
+    use crate::kit::{Used, use_ability};
+
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let retainer = spawn(&mut harness, "retainer", [0.0, 0.0]);
+        let dummy = spawn(&mut harness, "straw_dummy", [40.0, 0.0]);
+        harness.step(1);
+        let world = harness.world_mut();
+        world
+            .get_mut::<Abilities>(retainer)
+            .unwrap()
+            .add(DataRef::by_id("heave"));
+        assert_eq!(use_ability(world, retainer, "heave"), Used::Used, "dt {dt}");
+        let read = |harness: &Harness| {
+            let world = harness.world();
+            (
+                world.get::<Health>(dummy).unwrap().current(),
+                world.get::<Abilities>(retainer).unwrap().busy(),
+            )
+        };
+        harness.step(frames_for(0.55, dt));
+        assert_eq!(read(&harness), (100.0, true), "dt {dt}: winding up");
+        harness.step(frames_for(0.1, dt));
+        assert_eq!(read(&harness), (95.0, true), "dt {dt}: landed, recovering");
+        harness.step(frames_for(0.3, dt));
+        assert_eq!(read(&harness), (95.0, true), "dt {dt}: at 0.95 s");
+        harness.step(frames_for(0.1, dt));
+        assert_eq!(read(&harness), (95.0, false), "dt {dt}: free at 1.05 s");
+    }
+}
+
+/// Redo 8.7's first plan, Step 4: `farreach`, a support of every skill,
+/// linked to the cleave from its entry's data form, lengthens its reach as
+/// Step 2's area line did: the dummy 60 px off is struck only with it.
+#[test]
+fn farreach_links_to_the_cleave() {
+    use crate::kit::{KitExplain, Used, use_ability};
+
+    use super::with_abilities;
+
+    for dt in DTS {
+        for linked in [false, true] {
+            let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+            harness
+                .world_mut()
+                .insert_resource(KitExplain::with_capacity(8));
+            let entry = if linked {
+                serde_json::json!([{ "id": "cleave", "supports": ["farreach"] }])
+            } else {
+                serde_json::json!(["cleave"])
+            };
+            with_abilities(&mut harness, "retainer", "cleaver", entry);
+            let cleaver = spawn(&mut harness, "cleaver", [0.0, 0.0]);
+            let dummy = spawn(&mut harness, "straw_dummy", [60.0, 0.0]);
+            harness.step(1);
+            assert_eq!(
+                use_ability(harness.world_mut(), cleaver, "cleave"),
+                Used::Used,
+                "dt {dt}"
+            );
+            let sheet = harness
+                .world()
+                .resource::<KitExplain>()
+                .last_sheet()
+                .unwrap();
+            let area = sheet.stats.iter().find(|stat| stat.stat == "area").unwrap();
+            let want = if linked { 1.44 } else { 1.0 };
+            assert!((area.value - want).abs() < 1e-6, "dt {dt}: {}", area.value);
+            assert_eq!(
+                sheet.supports.iter().map(|s| s.applied).collect::<Vec<_>>(),
+                if linked { vec![true] } else { vec![] },
+                "dt {dt}"
+            );
+            harness.step(1);
+            let health = harness.world().get::<Health>(dummy).unwrap().current();
+            let want = if linked { 97.0 } else { 100.0 };
+            assert_eq!(health, want, "dt {dt}: linked {linked}");
+        }
+    }
+}
+
+/// Redo 8.7's second plan, Step 4 (§2.6): `tolling`, a support whose
+/// `toll` handler runs on use, linked to the cleave after `farreach`: each
+/// use tolls once, from the support, at the cleaver's point, and its hit
+/// on the dummy tolls nothing.
+#[test]
+fn tolling_tolls_once_a_use() {
+    use crate::kit::build::Hook;
+    use crate::kit::{Used, use_ability};
+
+    use super::{Tolls, with_abilities};
+
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        with_abilities(
+            &mut harness,
+            "retainer",
+            "toller",
+            serde_json::json!([{ "id": "cleave", "supports": ["farreach", "tolling"] }]),
+        );
+        let toller = spawn(&mut harness, "toller", [0.0, 0.0]);
+        let dummy = spawn(&mut harness, "straw_dummy", [40.0, 0.0]);
+        harness.step(1);
+        for uses in 1..=2 {
+            // Each use once its cooldown is over.
+            let mut waited = 0;
+            while use_ability(harness.world_mut(), toller, "cleave") != Used::Used {
+                harness.step(1);
+                waited += 1;
+                assert!(
+                    waited < frames_for(5.0, dt),
+                    "dt {dt}: the cleave never readied"
+                );
+            }
+            harness.step(frames_for(0.5, dt));
+            let tolls = &harness.world().resource::<Tolls>().0;
+            let health = harness.world().get::<Health>(dummy).unwrap().current();
+            println!(
+                "dt {dt}: use {uses} tolled {} time(s), the dummy at {health}",
+                tolls.len()
+            );
+            assert_eq!(tolls.len(), uses, "dt {dt}: once a use");
+            let call = tolls.last().unwrap();
+            assert_eq!(
+                (
+                    call.hook,
+                    call.name.as_str(),
+                    call.source.as_str(),
+                    call.holder,
+                    call.other
+                ),
+                (Hook::Use, "toll", "support:tolling", toller, None),
+                "dt {dt}"
+            );
+            assert_eq!(call.at, point_of(&harness, toller), "dt {dt}");
+        }
+    }
+}
+
+/// Redo 8.7's first plan, Step 5: the retainer's valor tree, spent by its
+/// `passive_points` counter. Oath is the start; brawn, off it, adds 5
+/// `might`, so the skill's cooldown reads 1.5 s; bulwark, off brawn, waits
+/// for a third point; oath can't be refunded while brawn hangs off it.
+#[test]
+fn a_retainer_allocates_valor_by_its_points() {
+    use crate::kit::build::{PassiveRefusal, allocatable, allocate, refund, unspent};
+    use crate::kit::{Used, use_ability};
+
+    let cooldown = |harness: &mut Harness, retainer: Entity| {
+        assert_eq!(use_ability(harness.world_mut(), retainer, "#0"), Used::Used);
+        let explain = harness.world().resource::<KitExplain>();
+        let sheet = explain.last_sheet().unwrap();
+        let stat = sheet.stats.iter().find(|stat| stat.stat == "cooldown");
+        stat.unwrap().value
+    };
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        harness.world_mut().insert_resource(KitExplain::new());
+        let retainer = spawn(&mut harness, "retainer", [0.0, 0.0]);
+        harness.step(1);
+        let world = harness.world_mut();
+        // No point yet: nothing is allocatable.
+        assert!(allocatable(world, retainer).is_empty(), "dt {dt}");
+        assert_eq!(unspent(world, retainer), Some(0));
+        assert_eq!(
+            allocate(world, retainer, "oath"),
+            Err(PassiveRefusal::NoPoints)
+        );
+        world
+            .get_mut::<Counters>(retainer)
+            .unwrap()
+            .set("passive_points", 2);
+        assert_eq!(allocatable(world, retainer), ["oath"], "dt {dt}");
+        assert_eq!(
+            allocate(world, retainer, "brawn"),
+            Err(PassiveRefusal::NotNext)
+        );
+        assert_eq!(allocate(world, retainer, "oath"), Ok(()));
+        assert_eq!(allocate(world, retainer, "brawn"), Ok(()));
+        assert_eq!(unspent(world, retainer), Some(0));
+        assert!(allocatable(world, retainer).is_empty(), "dt {dt}");
+        assert_eq!(
+            allocate(world, retainer, "bulwark"),
+            Err(PassiveRefusal::NoPoints)
+        );
+        assert_eq!(
+            refund(world, retainer, "oath"),
+            Err(PassiveRefusal::Disconnects)
+        );
+        // 2 s less 0.1 per 5 of 25 might.
+        let read = cooldown(&mut harness, retainer);
+        assert!((read - 1.5).abs() < 1e-6, "dt {dt}: {read}");
+
+        let world = harness.world_mut();
+        assert_eq!(refund(world, retainer, "brawn"), Ok(()));
+        assert_eq!(unspent(world, retainer), Some(1));
+        assert_eq!(allocatable(world, retainer), ["brawn"], "dt {dt}");
+        let might = world.get::<Stats>(retainer).unwrap().get("might");
+        assert_eq!(might, Some(20.0), "dt {dt}");
+    }
+}
+
+/// Redo 8.7's first plan, Step 6: the retainer's might, explained: its
+/// skill's cooldown line counted 4 times at 20 might, then 5 times once
+/// brawn's 5 is on it.
+#[test]
+fn explain_shows_the_retainers_might() {
+    use crate::kit::build::{allocate, explain_stat};
+
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let retainer = spawn(&mut harness, "retainer", [0.0, 0.0]);
+        harness.step(1);
+        let cooldown = |harness: &Harness| {
+            explain_stat(harness.world(), retainer, "cooldown", Some("#0"), None).unwrap()
+        };
+        let why = cooldown(&harness);
+        assert!((why.stat.value - 1.6).abs() < 1e-6, "dt {dt}: {why}");
+        let per = why.per[0].as_ref().unwrap();
+        assert_eq!(
+            (per.stat.as_str(), per.step, per.coefficient),
+            ("might", 5.0, 4.0)
+        );
+        let listing = why.to_string();
+        for line in [
+            "  cooldown 1.60 in [0, inf]: 1.60 × 1.00 × 1.00",
+            "    add  -0.40 skill:#0                                           use",
+            "      per might every 5: ×4",
+        ] {
+            assert!(
+                listing.lines().any(|got| got == line),
+                "dt {dt}: {line}\n{listing}"
+            );
+        }
+
+        let world = harness.world_mut();
+        world
+            .get_mut::<Counters>(retainer)
+            .unwrap()
+            .set("passive_points", 2);
+        allocate(world, retainer, "oath").unwrap();
+        allocate(world, retainer, "brawn").unwrap();
+        let might = explain_stat(harness.world(), retainer, "might", None, None).unwrap();
+        assert_eq!(might.stat.value, 25.0, "dt {dt}: {might}");
+        let listing = might.to_string();
+        for line in [
+            "  might 25.00 in [0, inf]: 25.00 × 1.00 × 1.00",
+            "    add  +5.00 passive:brawn                                      use",
+        ] {
+            assert!(
+                listing.lines().any(|got| got == line),
+                "dt {dt}: {line}\n{listing}"
+            );
+        }
+        let why = cooldown(&harness);
+        assert!((why.stat.value - 1.5).abs() < 1e-6, "dt {dt}: {why}");
+        assert_eq!(why.per[0].as_ref().unwrap().coefficient, 5.0);
+    }
+}
+
+// Redo 8.7's second plan, Step 5: a stat's base from a curve.
+
+/// The veteran climbs `delver_xp` by its `xp`, and its `max_health` follows
+/// `veteran_life`: 30 at level 1, 60 at level 3 the step after its climb,
+/// its wounds kept as the same share.
+#[test]
+fn a_veterans_life_climbs_with_it() {
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let veteran = spawn(&mut harness, "veteran", [32.0, 32.0]);
+        harness.step(1);
+        let read = |harness: &Harness| {
+            let world = harness.world();
+            let health = world.get::<Health>(veteran).unwrap();
+            (
+                world.get::<Level>(veteran).unwrap().level(),
+                world
+                    .get::<Stats>(veteran)
+                    .unwrap()
+                    .get(Stats::MAX_HEALTH)
+                    .unwrap(),
+                (health.current(), health.max()),
+            )
+        };
+        assert_eq!(read(&harness), (1, 30.0, (30.0, 30.0)), "dt {dt}");
+        damage(harness.world_mut(), veteran, 15.0);
+        harness
+            .world_mut()
+            .get_mut::<Counters>(veteran)
+            .unwrap()
+            .set("xp", 15);
+        harness.step(2);
+        let climbed = read(&harness);
+        println!("dt {dt}: veteran {climbed:?}");
+        assert_eq!(climbed, (3, 60.0, (30.0, 60.0)), "dt {dt}: half kept");
+    }
+}
+
+/// Redo 8.7's second plan, Step 6 (§2.8): each hoarder's `{}` rolls its
+/// rarity at its first step, two draws each, from `rpg`'s 90 normal to 10
+/// rare; a rare takes `hardy`, the one affix a monster carries, at 10 to
+/// 20, and a normal none. Four hundred hoarders roll about a tenth rare,
+/// the same at each dt, and roll nothing again.
+#[test]
+fn a_hoarder_rolls_its_rarity() {
+    use crate::kit::build::MonsterRarity;
+
+    let mut forms = Vec::new();
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let hoarders: Vec<Entity> = (0..400)
+            .map(|i| {
+                let at = [32.0 * (i % 20) as f32, 32.0 * (i / 20) as f32];
+                spawn(&mut harness, "hoarder", at)
+            })
+            .collect();
+        let draws = harness.world().resource::<KitRng>().draws();
+        harness.step(1);
+        let drawn = |harness: &Harness| harness.world().resource::<KitRng>().draws() - draws;
+        assert_eq!(drawn(&harness), 800, "dt {dt}: two draws a roll");
+        let world = harness.world();
+        let mut rares = 0;
+        for &hoarder in &hoarders {
+            let held = world.get::<MonsterRarity>(hoarder).unwrap();
+            assert!(held.is_rolled(), "dt {dt}");
+            match held.rarity() {
+                Some("normal") => assert!(held.affixes().is_empty(), "dt {dt}: {held:?}"),
+                Some("rare") => {
+                    rares += 1;
+                    let [affix] = held.affixes() else {
+                        panic!("dt {dt}: {held:?}");
+                    };
+                    assert!(
+                        affix.id() == "hardy"
+                            && affix.tier() == 1
+                            && (10.0..=20.0).contains(&affix.values()[0]),
+                        "dt {dt}: {affix:?}"
+                    );
+                }
+                other => panic!("dt {dt}: {other:?}"),
+            }
+        }
+        println!("dt {dt}: {rares} rare hoarders of 400");
+        assert!((20..=60).contains(&rares), "dt {dt}: {rares}");
+        harness.step(1);
+        assert_eq!(drawn(&harness), 800, "dt {dt}: no roll again");
+        let world = harness.world();
+        forms.push(
+            hoarders
+                .iter()
+                .map(|&hoarder| serde_json::to_value(world.get::<MonsterRarity>(hoarder)).unwrap())
+                .collect::<Vec<_>>(),
+        );
+    }
+    assert_eq!(forms[0], forms[1], "one stream, one roll at each dt");
+}
+
+// Redo 8.7's second plan, Step 7: the main-hand attack.
+
+/// §4.2's main-hand attack in a second genre: the sellsword's thrust, a
+/// bare share of 1.0, takes the worn briar blade's thorn 4–8 and its 0.05
+/// crit chance, and its 1.1 s use time holds the sellsword; with the blade
+/// in the bag, it has no part and fires untimed.
+#[test]
+fn the_sellsword_thrusts_with_the_blade() {
+    use crate::kit::{Used, use_ability};
+
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let sellsword = spawn(&mut harness, "sellsword", [0.0, 0.0]);
+        harness.step(1);
+        harness.world_mut().insert_resource(KitExplain::new());
+        move_item(
+            harness.world_mut(),
+            sellsword,
+            ItemPlace::Cell(0),
+            ItemPlace::worn("main_hand"),
+        )
+        .unwrap();
+        let thrust = |harness: &mut Harness| {
+            assert_eq!(
+                use_ability(harness.world_mut(), sellsword, "thrust"),
+                Used::Used,
+                "dt {dt}"
+            );
+            let sheet = harness
+                .world()
+                .resource::<KitExplain>()
+                .last_sheet()
+                .unwrap();
+            let parts: Vec<(String, [f32; 2])> = sheet
+                .parts
+                .iter()
+                .map(|part| (part.kind.clone(), part.range))
+                .collect();
+            let crit = sheet
+                .stats
+                .iter()
+                .find(|stat| stat.stat == "crit_chance")
+                .unwrap()
+                .value;
+            (parts, crit)
+        };
+        let busy = |harness: &Harness| harness.world().get::<Abilities>(sellsword).unwrap().busy();
+        let (parts, crit) = thrust(&mut harness);
+        println!("dt {dt}: with the blade {parts:?}, crit {crit}");
+        assert_eq!(parts, [("thorn".to_owned(), [4.0, 8.0])], "dt {dt}");
+        assert!((crit - 0.05).abs() < 1e-3, "dt {dt}: {crit}");
+        let mut free = None;
+        for frame in 1..=frames_for(1.5, dt) {
+            harness.step(1);
+            if free.is_none() && !busy(&harness) {
+                free = Some(frame as f32 * dt);
+            }
+        }
+        let free = free.unwrap_or_else(|| panic!("dt {dt}: the thrust never ends"));
+        println!("dt {dt}: the thrust frees at {free}");
+        assert!(
+            (-1e-4..dt + 1e-4).contains(&(free - 1.1)),
+            "dt {dt}: the blade's use time, free at {free}"
+        );
+        move_item(
+            harness.world_mut(),
+            sellsword,
+            ItemPlace::worn("main_hand"),
+            ItemPlace::Cell(0),
+        )
+        .unwrap();
+        let (parts, crit) = thrust(&mut harness);
+        assert!(parts.is_empty(), "dt {dt}: {parts:?}");
+        assert!(crit.abs() < 1e-6, "dt {dt}: {crit}");
+        assert!(!busy(&harness), "dt {dt}: untimed without the blade");
+    }
+}
+
+/// Redo 8.7's second plan, Step 8 (§2.10): `explain item` on the satchel
+/// warden's charm, the magic Brass Charm its prefab gives it, worn, which
+/// gives it its uid: its base and slot, `fine`'s tier and range around its
+/// saved 7, no weapon block, and the lines its wearer gains under
+/// `item:<uid>`.
+#[test]
+fn explain_item_shows_the_wardens_charm() {
+    use crate::kit::build::{ItemFound, explain_item};
+
+    let mut harness = recipe(GENRE, KitPlugins::set(), DTS[0]);
+    let warden = spawn(&mut harness, "satchel_warden", [64.0, 64.0]);
+    let bag = harness.world().get::<Inventory>(warden).unwrap();
+    let cell = bag
+        .cells()
+        .position(|held| held.is_some_and(|held| held.base() == "brass_charm"))
+        .unwrap();
+    assert_eq!(
+        bag.cell(cell).unwrap().uid(),
+        0,
+        "unworn, it has no uid yet"
+    );
+    move_item(
+        harness.world_mut(),
+        warden,
+        ItemPlace::Cell(cell),
+        ItemPlace::worn("charm_1"),
+    )
+    .unwrap();
+    let world = harness.world();
+    let charm = world
+        .get::<Inventory>(warden)
+        .unwrap()
+        .worn("charm_1")
+        .unwrap();
+    let uid = charm.uid();
+    let why = explain_item(world, uid).unwrap();
+    let listing = why.to_string();
+    println!("{listing}");
+    assert_eq!(
+        why.found,
+        ItemFound::Held(warden, ItemPlace::worn("charm_1"))
+    );
+    let lines: Vec<String> = listing.lines().map(str::to_owned).collect();
+    assert_eq!(
+        lines,
+        [
+            format!("explain item {uid}: Brass Charm, worn by {warden} in charm_1"),
+            "  base brass_charm (Brass Charm), slot charm, tags item, item.charm".to_owned(),
+            format!("  magic, level {}, seed {:#x}", charm.level(), charm.seed()),
+            "  prefix fine (fine), tier 1 from level 1: 5–10 → 7".to_owned(),
+            "    +7% move_speed".to_owned(),
+            format!("  a wearer gains, under item:{uid}:"),
+            "    +8 pickup_radius".to_owned(),
+            "    +7% move_speed".to_owned(),
+        ]
+    );
 }

@@ -137,7 +137,7 @@ fn the_load_checks_tags_against_the_build_declarations() {
 }
 
 #[test]
-fn the_kit_declares_its_tracks_states_and_sides() {
+fn the_kit_declares_its_tracks_states_sides_and_stored_items() {
     let world = rig(&[]);
     for name in [
         "delivery.hit",
@@ -148,14 +148,23 @@ fn the_kit_declares_its_tracks_states_and_sides() {
         "delivery.repeated",
         "side.front",
         "side.rear",
+        "hauling.stored",
+        "construction.frame",
         "delivery",
         "side",
+        "hauling",
+        "construction",
     ] {
         assert_eq!(check(&world, &json!([name])), Ok(()), "{name}");
     }
     assert!(check(&world, &json!(["side.left"])).is_err());
     assert!(check(&world, &json!(["delivery.hit.crit"])).is_err());
-    assert_eq!(KIT_TAGS.len(), 8);
+    assert!(check(&world, &json!(["hauling.carried"])).is_err());
+    assert!(
+        check(&world, &json!(["construction.built"])).is_err(),
+        "a game's own"
+    );
+    assert_eq!(KIT_TAGS.len(), 10);
 }
 
 #[test]

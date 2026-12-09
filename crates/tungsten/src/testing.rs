@@ -129,7 +129,10 @@ impl Harness {
     /// sprite name it names, sheet frames included, interned in sorted
     /// order as a window's load interns them, then the reserved
     /// `engine_white` after them, so a load-time sprite check (an ability's
-    /// `icon`, a prefab's sprite and `variants`) passes headless; then its
+    /// `icon`, a prefab's sprite and `variants`) passes headless, with the
+    /// anchor, points and boxes of each sprite that has boxes or points
+    /// noted ([`AssetRegistry::note_sprite_shape`]), so a prefab's `box` and
+    /// `"sprite"` points read them (redo 8.3); then its
     /// animations, UI themes, sounds, tilemaps and particle configs, in the
     /// order a window's startup loads them; each `materials` entry's
     /// metadata (its ID, source manifest, shader ID and uniform defaults) in
@@ -158,6 +161,20 @@ impl Harness {
             // The reserved white texel after the manifest's names, as a
             // window's load interns it, so a prefab may name it.
             assets.intern_sprite(asset_loader::ENGINE_WHITE);
+            // Each sprite's anchor, points and boxes before the prefabs
+            // check a `box` and read `"sprite"` points, as a window's load
+            // has them registered by then (redo 8.3); a sprite with neither
+            // goes unnoted, so nothing else reads differently.
+            for (id, sprite) in &manifest.sprites {
+                if !sprite.boxes.is_empty() || !sprite.points.is_empty() {
+                    assets.note_sprite_shape(
+                        id,
+                        sprite.anchor,
+                        sprite.points.clone(),
+                        sprite.boxes.clone(),
+                    );
+                }
+            }
         }
         asset_loader::load_animations(&manifest, world)?;
         asset_loader::load_ui_themes(&manifest, world)?;
@@ -198,9 +215,9 @@ impl Harness {
         asset_loader::load_prefabs(&manifest, world)
     }
 
-    /// Registers the metadata of each sprite and sheet frame the manifest
-    /// at `path` names, with no pixels (redo 7.9): its size from its
-    /// image's header, lit when it names a normal map, its anchor, named
+    /// Registers the metadata of each sprite, sheet frame and Aseprite frame
+    /// the manifest at `path` names, with no pixels (redo 7.9, 8.3): its
+    /// size from its image's header, an Aseprite frame's its canvas's, lit when it names or derives a normal map, its anchor, named
     /// points, frame and nine-slice, on one spare texture handle per filter with full UVs,
     /// as `tungsten check` registers them, then the reserved 1 × 1
     /// `engine_white` once, as a load does. [`load_manifest`](Self::load_manifest)
@@ -232,7 +249,9 @@ impl Harness {
                 sprite,
                 sizes[sprite.path.as_path()],
                 atlas,
-                sprite.normal_path.is_some(),
+                // Lit by a normal map's file or its recipe, as a load keys
+                // lit on the decoded or derived map (redo 8.3).
+                sprite.normal_path.is_some() || sprite.recipes.normal.is_some(),
             );
         }
         if registry.get_sprite(asset_loader::ENGINE_WHITE).is_none() {
@@ -252,8 +271,8 @@ impl Harness {
         Ok(())
     }
 
-    /// Notes the size and anchor of each sprite and sheet frame the
-    /// manifest at `path` names, in sorted order as
+    /// Notes the size and anchor of each sprite, sheet frame and Aseprite
+    /// frame the manifest at `path` names, in sorted order as
     /// [`register_sprites`](Self::register_sprites) takes them: its size
     /// from its image's header, each file read once, a frame's its rect's,
     /// and its anchor from the manifest
@@ -626,7 +645,8 @@ impl Harness {
 }
 
 /// The manifest's sprite names, sorted, and each one's file size from its
-/// image's header, each file read once.
+/// image's header, each file read once: an Aseprite file's strip of every
+/// frame (redo 8.3).
 type SortedSizes<'a> = (Vec<&'a String>, HashMap<&'a Path, (u32, u32)>);
 
 fn sorted_with_sizes(manifest: &ResolvedManifest) -> anyhow::Result<SortedSizes<'_>> {
@@ -636,7 +656,7 @@ fn sorted_with_sizes(manifest: &ResolvedManifest) -> anyhow::Result<SortedSizes<
     for id in &ids {
         let file = manifest.sprites[*id].path.as_path();
         if !sizes.contains_key(file) {
-            let size = image::image_dimensions(file)
+            let size = asset_loader::image_size(file)
                 .map_err(|e| anyhow::anyhow!("Failed to read '{}': {e}", file.display()))?;
             sizes.insert(file, size);
         }

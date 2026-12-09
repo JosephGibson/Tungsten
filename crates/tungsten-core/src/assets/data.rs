@@ -36,6 +36,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::Value;
 use thiserror::Error;
 
+use crate::assets::AnimationRegistry;
 use crate::assets::prefab::{PrefabData, PrefabError, PrefabRegistry, StoredPrefab};
 use crate::assets::scene::StrictValue;
 use crate::component_registry::MissingAsset;
@@ -1188,12 +1189,20 @@ fn data_mut(world: &mut World) -> &mut DataRegistry {
     world.resource_mut::<DataRegistry>()
 }
 
-/// The ID nearest a missing `id` of `kind`: a prefab's for `"prefab"`, else
-/// a registered data kind's; `None` for any other kind or when none is near.
+/// The ID nearest a missing `id` of `kind`: a prefab's for `"prefab"`, an
+/// animation's for `"animation"`, else a registered data kind's; `None` for
+/// any other kind or when none is near.
 pub(crate) fn suggestion(world: &World, kind: &str, id: &str) -> Option<String> {
     if kind == "prefab" {
         let prefabs = world.get_resource::<PrefabRegistry>()?;
         return nearest(id, prefabs.ids()).map(str::to_owned);
+    }
+    if kind == "animation" {
+        let animations = world.get_resource::<AnimationRegistry>()?;
+        // Sorted, so a tie goes to the smallest.
+        let mut ids: Vec<&str> = animations.ids().collect();
+        ids.sort_unstable();
+        return nearest(id, ids.into_iter()).map(str::to_owned);
     }
     let data = world.get_resource::<DataRegistry>()?;
     nearest(id, data.ids(kind)).map(str::to_owned)

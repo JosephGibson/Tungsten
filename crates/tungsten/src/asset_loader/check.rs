@@ -7,11 +7,12 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
-use tungsten_core::assets::manifest::ResolvedSprite;
+use tungsten_core::assets::manifest::{ResolvedSprite, is_aseprite_path};
 use tungsten_core::assets::{
-    AnimationData, AnimationRegistry, FilterMode, MaterialRegistry, ParticleConfig,
-    ParticleConfigRegistry, ParticleMeshRegistry, PrefabRegistry, ResolvedManifest, SceneData,
-    SoundData, SoundRegistry, StagedLoad, StagedLoadError, TilemapData, TilemapRegistry, UvRect,
+    AnimationData, AnimationRegistry, ClipExpect, Contract, ContractSection, Durations, FilterMode,
+    MaterialRegistry, ParticleConfig, ParticleConfigRegistry, ParticleMeshRegistry, PrefabRegistry,
+    ResolvedManifest, SceneData, SoundData, SoundRegistry, SpriteAsset, StagedLoad,
+    StagedLoadError, TilemapData, TilemapRegistry, UvRect, drawn_box,
 };
 use tungsten_core::ui::{
     ScreenFile, ScreenFileError, ScreenNames, Theme, ThemeFile, UiBindings, UiScreenRegistry,
@@ -19,7 +20,7 @@ use tungsten_core::ui::{
 };
 use tungsten_core::{AssetRegistry, SpriteAlpha, TextureHandle, World};
 
-use super::atlas::decode_sprite_siblings;
+use super::atlas::{aseprite_strip, decode_sprite_siblings};
 use super::{
     UiScreenPaths, UiThemePaths, missing_particle_render_ref, prefab, unknown_font_tokens,
 };
@@ -94,6 +95,23 @@ pub(crate) fn check_files(
             }
         }
         animations.insert_with_path(id.clone(), data, path.clone());
+    }
+    // 3b. Aseprite files' clips (redo 8.3), each clip's first frame its
+    // file lacks reported once.
+    for id in sorted(manifest.clips.keys()) {
+        let clip = &manifest.clips[id];
+        let sprites = asset_registry(world);
+        let data = AnimationData::from_clip(clip, sprites);
+        if let Some((i, frame)) = (data.frames.iter().enumerate())
+            .find(|(_, frame)| sprites.sprite(frame.sprite).is_none())
+        {
+            let name = sprites.sprite_name(frame.sprite).unwrap_or("?");
+            errors.push(
+                &clip.path,
+                format!("Clip '{id}' frame {i} references unknown sprite ID '{name}'"),
+            );
+        }
+        animations.insert(id.clone(), data);
     }
     world.insert_resource(animations);
 
@@ -212,6 +230,10 @@ pub(crate) fn check_files(
             );
         }
     }
+
+    // 8b. Each entry's contract (redo 8.3), against what the stages before
+    // registered.
+    check_contracts(&manifest, world, &mut errors);
 
     // 9. The physics layer names and materials, which bodies name; the
     // tilesets and rooms (redo 7.12), whose collision layers name them, each
@@ -373,8 +395,17 @@ fn check_sprites(manifest: &ResolvedManifest, world: &mut World, errors: &mut Er
     for id in sorted(manifest.sprites.keys()) {
         let sprite = &manifest.sprites[id];
         let size = *sizes.entry(sprite.path.as_path()).or_insert_with(|| {
-            let image = match image::open(&sprite.path) {
-                Ok(image) => image,
+            // Redo 8.3: an Aseprite file composes every frame, so a cel's
+            // error is its file's.
+            let decoded = if is_aseprite_path(&sprite.path) {
+                aseprite_strip(&sprite.path).map(|(strip, _)| strip.dimensions())
+            } else {
+                image::open(&sprite.path)
+                    .map(|image| (image.width(), image.height()))
+                    .map_err(anyhow::Error::from)
+            };
+            let size = match decoded {
+                Ok(size) => size,
                 Err(e) => {
                     errors.push(
                         &sprite.path,
@@ -383,8 +414,6 @@ fn check_sprites(manifest: &ResolvedManifest, world: &mut World, errors: &mut Er
                     return None;
                 }
             };
-            let size = (image.width(), image.height());
-            drop(image);
             decode_sprite_siblings(
                 sprite.normal_path.as_deref(),
                 sprite.emissive_path.as_deref(),
@@ -449,8 +478,9 @@ pub(crate) fn frame_size(sprite: &ResolvedSprite, file: (u32, u32)) -> (u32, u32
 
 /// Registers sprite `id`'s metadata with no pixels behind it, as `tungsten
 /// check` and the headless harness do (redo 7.9): its size (its frame's, or
-/// `file`'s for a whole file), filter, siblings, nine-slice, frame, anchor
-/// and named points, on `atlas` with full UVs, and lit on it when `lit`.
+/// `file`'s for a whole file), filter, siblings, nine-slice, frame, anchor,
+/// named points and named boxes, on `atlas` with full UVs, and lit on it
+/// when `lit`.
 pub(crate) fn register_metadata(
     registry: &mut AssetRegistry,
     id: &str,
@@ -481,6 +511,264 @@ pub(crate) fn register_metadata(
     if !sprite.points.is_empty() {
         registry.set_sprite_points(id, sprite.points.clone());
     }
+    if !sprite.boxes.is_empty() {
+        registry.set_sprite_boxes(id, sprite.boxes.clone());
+    }
+}
+
+/// One way a file misses its contract: the field's path from `expect`,
+/// what the contract states and what the file holds.
+struct Miss {
+    field: String,
+    expected: String,
+    actual: String,
+}
+
+impl Miss {
+    fn new(field: impl Into<String>, expected: String, actual: String) -> Self {
+        Self {
+            field: field.into(),
+            expected,
+            actual,
+        }
+    }
+}
+
+/// Holds each entry's file to its contract (redo 8.3), each miss one error
+/// on the manifest that states it: `<section>.<id>.expect.<field>`, the
+/// expected value, the actual one and the file. Every miss is reported. A
+/// contract whose file did not load is not held: the file's own error
+/// stands.
+fn check_contracts(manifest: &ResolvedManifest, world: &World, errors: &mut Errors) {
+    for contract in &manifest.contracts {
+        let mut misses = Vec::new();
+        let expect = &contract.expect;
+        match contract.section {
+            ContractSection::Sprites | ContractSection::Sheets | ContractSection::Aseprite => {
+                image_misses(manifest, contract, world, &mut misses);
+            }
+            ContractSection::Animations => {
+                if let Some(data) = world
+                    .get_resource::<AnimationRegistry>()
+                    .and_then(|animations| animations.get(&contract.id))
+                {
+                    clip_misses("", data, &expect.clip, &mut misses);
+                }
+            }
+            ContractSection::Sounds => {
+                if let Some([min, max]) = expect.length
+                    && let Some(sounds) = world.get_resource::<SoundRegistry>()
+                    && let Some(sound) =
+                        (sounds.get_by_id(&contract.id)).and_then(|h| sounds.get(h))
+                {
+                    let frames = sound.samples.len() / usize::from(sound.channels.max(1));
+                    let length = frames as f64 / f64::from(sound.sample_rate.max(1));
+                    if !(min..=max).contains(&length) {
+                        let expected = format!("[{min}, {max}] seconds");
+                        misses.push(Miss::new("length", expected, seconds(length)));
+                    }
+                }
+            }
+            ContractSection::Particles => {
+                if let Some(most) = expect.max_alive
+                    && let Some(configs) = world.get_resource::<ParticleConfigRegistry>()
+                    && let Some(config) =
+                        (configs.id_for_name(&contract.id)).and_then(|id| configs.get(id))
+                    && config.max_alive > most
+                {
+                    let expected = format!("at most {most}");
+                    misses.push(Miss::new(
+                        "max_alive",
+                        expected,
+                        config.max_alive.to_string(),
+                    ));
+                }
+            }
+            _ => {}
+        }
+        for miss in misses {
+            errors.push(
+                &contract.manifest,
+                format!(
+                    "{}.{}.expect.{}: expected {}, got {} in {}",
+                    contract.section.name(),
+                    contract.id,
+                    miss.field,
+                    miss.expected,
+                    miss.actual,
+                    contract.file.display()
+                ),
+            );
+        }
+    }
+}
+
+/// An image contract's misses: `size`, `feet`, `anchor`, `points` and
+/// `boxes` on every frame, a sheet's or an Aseprite file's miss naming the
+/// first frame that misses; then `count` and an Aseprite file's `clips`.
+/// Nothing when a frame did not register. A clip is held only where the
+/// entry's file gave it, not where another entry took its ID.
+fn image_misses(
+    manifest: &ResolvedManifest,
+    contract: &Contract,
+    world: &World,
+    misses: &mut Vec<Miss>,
+) {
+    let Some(sprites) = world.get_resource::<AssetRegistry>() else {
+        return;
+    };
+    let Some(frames) = (contract.frames.iter())
+        .map(|id| sprites.get_sprite(id).map(|sprite| (id.as_str(), sprite)))
+        .collect::<Option<Vec<_>>>()
+    else {
+        return;
+    };
+    let expect = &contract.expect;
+    let on = |id: &str| match contract.section {
+        ContractSection::Sprites => String::new(),
+        _ => format!(" on {id}"),
+    };
+    let first = |wrong: &dyn Fn(&SpriteAsset) -> bool| {
+        frames.iter().copied().find(|(_, sprite)| wrong(sprite))
+    };
+    if let Some([width, height]) = expect.size
+        && let Some((id, sprite)) = first(&|s| [s.width, s.height] != [width, height])
+    {
+        let actual = format!("[{}, {}]{}", sprite.width, sprite.height, on(id));
+        misses.push(Miss::new("size", format!("[{width}, {height}]"), actual));
+    }
+    if let Some(row) = expect.feet
+        && let Some((id, feet)) = feet_miss(contract, &frames, row)
+    {
+        let feet = feet.map_or_else(
+            || "no pixel of alpha above 0".to_owned(),
+            |feet| feet.to_string(),
+        );
+        misses.push(Miss::new(
+            "feet",
+            row.to_string(),
+            format!("{feet}{}", on(id)),
+        ));
+    }
+    if let Some(anchor) = expect.anchor
+        && let Some((id, sprite)) = first(&|s| s.anchor.is_some() != anchor)
+    {
+        let actual = format!("{}{}", sprite.anchor.is_some(), on(id));
+        misses.push(Miss::new("anchor", anchor.to_string(), actual));
+    }
+    if let Some((id, sprite)) = first(&|s| {
+        expect
+            .points
+            .iter()
+            .any(|name| !s.points.contains_key(name))
+    }) {
+        let actual = format!("{}{}", names(sprite.points.keys()), on(id));
+        misses.push(Miss::new("points", names(&expect.points), actual));
+    }
+    if let Some((id, sprite)) =
+        first(&|s| expect.boxes.iter().any(|name| !s.boxes.contains_key(name)))
+    {
+        let actual = format!("{}{}", names(sprite.boxes.keys()), on(id));
+        misses.push(Miss::new("boxes", names(&expect.boxes), actual));
+    }
+    if let Some(count) = expect.count
+        && contract.frames.len() != count as usize
+    {
+        let actual = contract.frames.len().to_string();
+        misses.push(Miss::new("count", count.to_string(), actual));
+    }
+    let animations = world.get_resource::<AnimationRegistry>();
+    for (tag, clip) in &expect.clips {
+        let id = format!("{}_{tag}", contract.id);
+        let field = format!("clips.{tag}");
+        let given = (manifest.clips.get(&id)).is_some_and(|clip| clip.path == contract.file);
+        match animations.and_then(|animations| animations.get(&id).filter(|_| given)) {
+            Some(data) => clip_misses(&format!("{field}."), data, clip, misses),
+            None => misses.push(Miss::new(field, format!("the clip `{id}`"), "none".into())),
+        }
+    }
+}
+
+/// The first frame whose lowest row holding a pixel of alpha above 0 is
+/// not `row`, and that row, `None` for a clear frame. Nothing when the file
+/// does not decode, which the sprite stage reports.
+fn feet_miss<'a>(
+    contract: &Contract,
+    frames: &[(&'a str, &SpriteAsset)],
+    row: u32,
+) -> Option<(&'a str, Option<u32>)> {
+    let image = if is_aseprite_path(&contract.file) {
+        aseprite_strip(&contract.file).ok()?.0
+    } else {
+        image::open(&contract.file).ok()?.to_rgba8()
+    };
+    frames.iter().find_map(|&(id, sprite)| {
+        let [x, y, width, height] = (sprite.rect).unwrap_or([0, 0, image.width(), image.height()]);
+        let cut = image::imageops::crop_imm(&image, x, y, width, height).to_image();
+        let [_, top, _, tall] = drawn_box(cut.as_raw(), width);
+        let feet = (tall > 0).then(|| top + tall - 1);
+        (feet != Some(row)).then_some((id, feet))
+    })
+}
+
+/// A clip's misses against `clip`, each field's path after `prefix`.
+fn clip_misses(prefix: &str, data: &AnimationData, clip: &ClipExpect, misses: &mut Vec<Miss>) {
+    if let Some(frames) = clip.frames
+        && data.frames.len() != frames as usize
+    {
+        let actual = data.frames.len().to_string();
+        misses.push(Miss::new(
+            format!("{prefix}frames"),
+            frames.to_string(),
+            actual,
+        ));
+    }
+    let durations: Vec<u32> = data.frames.iter().map(|frame| frame.duration_ms).collect();
+    match &clip.durations {
+        Some(Durations::Each(each)) if *each != durations => {
+            let field = format!("{prefix}durations");
+            misses.push(Miss::new(field, numbers(each), numbers(&durations)));
+        }
+        Some(Durations::Every(every)) if durations.iter().any(|ms| ms != every) => {
+            let field = format!("{prefix}duration");
+            misses.push(Miss::new(field, every.to_string(), numbers(&durations)));
+        }
+        _ => {}
+    }
+    if let Some(looping) = clip.looping
+        && data.looping != looping
+    {
+        let field = format!("{prefix}looping");
+        misses.push(Miss::new(
+            field,
+            looping.to_string(),
+            data.looping.to_string(),
+        ));
+    }
+}
+
+/// `["a", "b"]`: names as a manifest lists them.
+fn names<'a>(names: impl IntoIterator<Item = &'a String>) -> String {
+    let quoted: Vec<String> = names
+        .into_iter()
+        .map(|name| format!("\"{name}\""))
+        .collect();
+    format!("[{}]", quoted.join(", "))
+}
+
+/// `[100, 120]`.
+fn numbers(numbers: &[u32]) -> String {
+    let listed: Vec<String> = numbers.iter().map(u32::to_string).collect();
+    format!("[{}]", listed.join(", "))
+}
+
+/// `seconds` to the microsecond, without trailing zeros, and its unit.
+fn seconds(seconds: f64) -> String {
+    let fixed = format!("{seconds:.6}");
+    format!(
+        "{} seconds",
+        fixed.trim_end_matches('0').trim_end_matches('.')
+    )
 }
 
 /// Stages every data file by kind, then ID, and every prefab file by ID,

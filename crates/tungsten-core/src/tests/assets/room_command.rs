@@ -4,6 +4,7 @@
 use serde_json::json;
 
 use super::*;
+use crate::camera::Orientation;
 
 const CAVE: &str = include_str!("../../../../tungsten/tests/fixtures/rooms/rooms/cave.json");
 const CAVE_TILESET: &str =
@@ -937,4 +938,129 @@ fn the_batch_schema_names_every_verb() {
     for entry in ["object", "shape", "place", "layer"] {
         assert!(schema["$defs"][entry].is_object(), "{entry}");
     }
+}
+
+#[test]
+fn orientation_the_rooms_own_set_sets_and_clears_it() {
+    let (tileset, layers) = world();
+    let context = RoomContext {
+        room: "cave",
+        tileset: &tileset,
+        layers: &layers,
+        prefabs: &PREFABS,
+    };
+    let mut room = cave();
+    let before = room.to_canonical();
+    let inverse = room
+        .apply(
+            &batch(&json!([{ "set": { "path": "orientation", "value": "isometric" } }])),
+            &context,
+        )
+        .unwrap();
+    assert_eq!(room.orientation, Some(Orientation::Isometric));
+    // Its inverse clears it, byte for byte.
+    let text = serde_json::to_string(&inverse).unwrap();
+    room.apply(&RoomCommand::parse_batch(&text).unwrap(), &context)
+        .unwrap();
+    assert_eq!(room.orientation, None);
+    assert_eq!(room.to_canonical(), before, "{text}");
+    // Null clears a given one; an unknown value or a non-square cell is
+    // refused and changes nothing.
+    room.orientation = Some(Orientation::Isometric);
+    room.apply(
+        &batch(&json!([{ "set": { "path": "orientation", "value": null } }])),
+        &context,
+    )
+    .unwrap();
+    assert_eq!(room.orientation, None);
+    let unchanged = room.clone();
+    for value in [json!("staggered"), json!("isometric")] {
+        let mut wide = room.clone();
+        if value == "isometric" {
+            wide.cell = [32, 16];
+        }
+        let kept = wide.clone();
+        assert!(
+            wide.apply(
+                &batch(&json!([{ "set": { "path": "orientation", "value": value } }])),
+                &context,
+            )
+            .is_err(),
+            "{value}"
+        );
+        assert_eq!(wide, kept, "{value} changes nothing");
+    }
+    assert_eq!(room, unchanged);
+}
+
+// Redo 8.13: rooms on floors.
+
+#[test]
+fn storeyed_the_command_sets_the_rooms_floors_and_a_places_floor() {
+    let tileset = Tileset::from_json(CAVE_TILESET).unwrap();
+    let layers = PhysicsLayers::new([
+        ("world".to_owned(), 0),
+        ("terrain".to_owned(), 1),
+        ("player".to_owned(), 2),
+        ("enemy".to_owned(), 3),
+        ("world_1".to_owned(), 4),
+        ("terrain_1".to_owned(), 5),
+    ]);
+    let context = RoomContext {
+        room: "cave",
+        tileset: &tileset,
+        layers: &layers,
+        prefabs: &PREFABS,
+    };
+    let floors = json!({ "base": ["world", "terrain"],
+        "levels": [{ "floor": 1, "layers": ["world_1", "terrain_1"] }] });
+    let mut room = cave();
+    let before = room.to_canonical();
+    let inverse = room
+        .apply(
+            &batch(&json!([
+                { "set": { "path": "floors", "value": floors } },
+                { "set": { "id": "player_start", "path": "floor", "value": 1 } }
+            ])),
+            &context,
+        )
+        .unwrap();
+    assert_eq!(
+        room.floors.as_deref().map(|floors| floors.levels.len()),
+        Some(1)
+    );
+    assert_eq!(place(&room, "player_start").floor, 1);
+    // Its inverse gives the room back byte for byte.
+    let text = serde_json::to_string(&inverse).unwrap();
+    room.apply(&RoomCommand::parse_batch(&text).unwrap(), &context)
+        .unwrap();
+    assert_eq!(room.to_canonical(), before, "{text}");
+    // A floor no level holds, or a table the physics layers refuse,
+    // changes nothing.
+    let kept = room.clone();
+    let err = room
+        .apply(
+            &batch(&json!([
+                { "set": { "path": "floors", "value": floors } },
+                { "set": { "id": "player_start", "path": "floor", "value": 2 } }
+            ])),
+            &context,
+        )
+        .unwrap_err();
+    assert!(
+        err.to_string().contains("floor 2 is no level of `floors`"),
+        "{err}"
+    );
+    let err = room
+        .apply(
+            &batch(&json!([{ "set": { "path": "floors", "value":
+                { "base": ["world"], "levels": [{ "floor": 1, "layers": ["ghost"] }] } } }])),
+            &context,
+        )
+        .unwrap_err();
+    assert!(
+        err.to_string().contains("unknown physics layer `ghost`"),
+        "{err}"
+    );
+    assert_eq!(room, kept);
 }

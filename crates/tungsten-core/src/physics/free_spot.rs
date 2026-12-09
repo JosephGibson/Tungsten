@@ -10,6 +10,7 @@ use glam::Vec2;
 
 use crate::assets::{LayerKind, TileIndex, TilemapInstance, TilemapRegistry};
 use crate::ecs::{Entity, World};
+use crate::floors::{Floors, floor_of};
 use crate::physics::{
     Aabb, BodyKind, Collider, PhysicsConfig, Position, RigidBody, Shape, aabb_vs_aabb,
     aabb_vs_circle, circle_vs_circle,
@@ -41,7 +42,8 @@ enum Solid {
 /// overlaps none. Solids are the full collision cells of the layers its
 /// mask meets, read from the maps and their instances, and the static
 /// bodies those layers meet, a collider without a body among them (layer
-/// 0, as the step reads it); one-way and slope cells are not.
+/// 0, as the step reads it, on its floor's copies under a
+/// [`Floors`](crate::Floors) table); one-way and slope cells are not.
 ///
 /// Returns the body's own position when it overlaps nothing past the band,
 /// where the step rests a body it holds on a floor or against a wall
@@ -62,7 +64,15 @@ pub fn free_spot(world: &World, entity: Entity) -> Option<Vec2> {
     let reach = cell * REACH_CELLS as f32;
     let bounds = aabb_at(&collider, position);
     let area = Aabb::new(bounds.center, bounds.half_extents + reach);
-    let solids = solids(world, entity, body, &area);
+    // Under a `Floors` table the body meets its floor's layers, whether or
+    // not a pass has put its bits there since its `Floor` changed.
+    let mut body = *body;
+    if let Some(floors) = world.get_resource::<Floors>() {
+        let floor = floor_of(world, entity);
+        body.layers = floors.bits_on(body.layers, floor);
+        body.mask = floors.bits_on(body.mask, floor);
+    }
+    let solids = solids(world, entity, &body, &area);
     let overlaps = |at: Vec2, allowed: f32| {
         solids
             .iter()
@@ -149,19 +159,25 @@ fn solids(world: &World, entity: Entity, body: &RigidBody, area: &Aabb) -> Vec<S
             }
         }
     }
+    let floors = world.get_resource::<Floors>();
     for (other, position, collider, rigid) in
         world.query::<(Entity, &Position, &Collider, Option<&RigidBody>)>()
     {
         // A collider without a body is a static wall in layer 0 meeting
-        // every layer, as the step reads it.
-        let (kind, layers, mask) = rigid.map_or(
-            (
+        // every layer, as the step reads it: on its floor's copies under a
+        // `Floors` table.
+        let (kind, layers, mask) = match (rigid, floors) {
+            (Some(rigid), _) => (rigid.kind, rigid.layers, rigid.mask),
+            (None, None) => (
                 BodyKind::Static,
                 RigidBody::DEFAULT_LAYERS,
                 RigidBody::ALL_LAYERS,
             ),
-            |rigid| (rigid.kind, rigid.layers, rigid.mask),
-        );
+            (None, Some(floors)) => {
+                let (layers, mask) = floors.bodiless(floor_of(world, other));
+                (BodyKind::Static, layers, mask)
+            }
+        };
         if other == entity || kind != BodyKind::Static || !meets(layers, mask) {
             continue;
         }

@@ -287,3 +287,57 @@ fn a_world_without_an_interactor_queries_nothing() {
     step(&mut world, &mut schedule);
     assert_eq!(focus(&world, walker), Some(lamp));
 }
+
+/// A `Floors` table: layer `world` (0) the base, `world_1` (1) floor 1's
+/// copy of it.
+fn floors_table(world: &mut World) {
+    use tungsten_core::{Above, Floors, PhysicsLayers, insert_floors};
+    let physics = PhysicsLayers::new([("world".to_owned(), 0), ("world_1".to_owned(), 1)]);
+    let levels: [(i8, &[&str]); 1] = [(1, &["world_1"])];
+    let table = Floors::new(24.0, Above::Hide, &["world"], &levels, &physics).unwrap();
+    assert!(insert_floors(world, table));
+}
+
+#[test]
+fn two_floors_an_interactor_ignores_a_nearer_target_upstairs() {
+    use tungsten_core::set_floor;
+    // A lamp 10 px off upstairs and a keeper 30 px off downstairs. Under a
+    // table a warden on floor 0 focuses the keeper, its prompt on floor 0,
+    // and cannot use the lamp; upstairs it focuses the lamp, its prompt on
+    // floor 1. Without one the nearer lamp takes the focus, its prompt on
+    // no floor.
+    let floors = |world: &mut World, schedule: &mut Schedule| -> Vec<Option<i8>> {
+        schedule.run_stage(Stage::PostUpdate, world, |_, _| {});
+        world
+            .resource_mut::<WorldLabels>()
+            .drain()
+            .map(|label| label.floor)
+            .collect()
+    };
+    for table in [false, true] {
+        let (mut world, mut schedule) = world();
+        if table {
+            floors_table(&mut world);
+        }
+        let warden = world.spawn_with((at(0.0, 0.0), Interactor::new(), Intent::default()));
+        let lamp = world.spawn_with((at(0.0, 10.0), Interactable::new("Light")));
+        let keeper = world.spawn_with((at(30.0, 0.0), Interactable::new("Talk")));
+        set_floor(&mut world, lamp, 1);
+        step(&mut world, &mut schedule);
+        let near = if table { keeper } else { lamp };
+        assert_eq!(focus(&world, warden), Some(near), "table {table}");
+        assert_eq!(floors(&mut world, &mut schedule), [table.then_some(0)]);
+        assert_eq!(
+            use_object(&mut world, warden, lamp),
+            !table,
+            "table {table}"
+        );
+        if table {
+            set_floor(&mut world, warden, 1);
+            step(&mut world, &mut schedule);
+            assert_eq!(focus(&world, warden), Some(lamp));
+            assert_eq!(floors(&mut world, &mut schedule), [Some(1)]);
+            assert!(use_object(&mut world, warden, lamp));
+        }
+    }
+}

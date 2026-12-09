@@ -10,11 +10,12 @@ use tungsten_core::physics::{
     BodyKind, Position, PrevPosition, RigidBody, SpatialFilter, cast_shape_where,
 };
 use tungsten_core::{
-    Entity, EventQueue, Inspectable, Plugin, Schedule, SpawnContext, World, system,
+    Entity, EventQueue, Floors, Inspectable, Plugin, Schedule, SpawnContext, World, floor_filter,
+    floor_of, system,
 };
 
 use crate::foundation::describe::{
-    ARPG, Bound, ComponentDescription, FieldDescription, FieldType, PLATFORMER, RPG, TOP_DOWN,
+    ARPG, Bound, ComponentDescription, FieldDescription, FieldType, PLATFORMER, RPG, SIM, TOP_DOWN,
     describe, round_trip,
 };
 use crate::foundation::inspect::{point, register_rows};
@@ -430,6 +431,7 @@ impl Plugin for PickupPlugin {
             .genre(TOP_DOWN)
             .genre(RPG)
             .genre(ARPG)
+            .genre(SIM)
             .sample(r#"{ "shape": { "circle": 6 } }"#)
             .roundtrip(round_trip::<PickupDef>),
         );
@@ -538,7 +540,8 @@ impl Collector {
     }
 
     /// The first collector `entity`'s sweep meets, by (t, index), with the
-    /// pickup's centre there; with `grounds`, one its ground item accepts.
+    /// pickup's centre there; with `grounds`, one its ground item accepts;
+    /// under a `Floors` table, one on its floor.
     fn first(
         &mut self,
         world: &World,
@@ -555,10 +558,18 @@ impl Collector {
         let sweep = sweep_of(world, entity, pickup.shape.shape(), pickup.offset)?;
         let (min, max) = sweep.bounds();
         grid.candidates(min, max, &mut self.candidates);
+        // Under a `Floors` table, a collector on another floor is out of
+        // reach (redo 8.13).
+        let floor = world
+            .has_resource::<Floors>()
+            .then(|| floor_of(world, entity));
         let mut first: Option<(f32, u32)> = None;
         for &index in &self.candidates {
             let entry = &grid.entries()[index as usize];
-            if entry.entity == entity || !pickup.filter.matches(world.get::<Tags>(entry.entity)) {
+            if entry.entity == entity
+                || floor.is_some_and(|floor| floor_of(world, entry.entity) != floor)
+                || !pickup.filter.matches(world.get::<Tags>(entry.entity))
+            {
                 continue;
             }
             if ground.is_some_and(|ground| !ground.accepts(world, entry.entity)) {
@@ -737,8 +748,8 @@ impl Magnet {
     }
 
     /// Moves `entity` toward the nearest binned collector whose radius
-    /// reaches its centre, by its speed and never past it; whether it
-    /// pulled it.
+    /// reaches its centre, on its floor under a `Floors` table, by its
+    /// speed and never past it; whether it pulled it.
     fn pull(&mut self, world: &mut World, entity: Entity, width: f32, dt: f32) -> bool {
         let Some((point, offset, speed)) = world.get::<Pickup>(entity).and_then(|pickup| {
             point_of(world, entity).map(|point| (point, pickup.offset, pickup.magnet))
@@ -747,6 +758,11 @@ impl Magnet {
         };
         let centre = point + offset;
         let (bx, by) = bin_of(centre, width);
+        // Under a `Floors` table, a collector on another floor pulls
+        // nothing (redo 8.13).
+        let floor = world
+            .has_resource::<Floors>()
+            .then(|| floor_of(world, entity));
         let mut nearest: Option<(f32, u32)> = None;
         for x in bx - 1..=bx + 1 {
             for y in by - 1..=by + 1 {
@@ -754,7 +770,9 @@ impl Magnet {
                 let start = self.bins.partition_point(|&(k, _)| k < key);
                 for &(_, index) in self.bins[start..].iter().take_while(|&&(k, _)| k == key) {
                     let pull = self.collectors[index as usize];
-                    if pull.entity == entity {
+                    if pull.entity == entity
+                        || floor.is_some_and(|floor| floor_of(world, pull.entity) != floor)
+                    {
                         continue;
                     }
                     let distance = centre.distance(pull.at);
@@ -795,8 +813,8 @@ impl Magnet {
 }
 
 /// Lets `entity`, a bodiless pickup, fall by its fall speed onto the first
-/// tile or static body under its shape in its fall layers, the skin short of
-/// it.
+/// tile or static body under its shape in its fall layers, on its floor
+/// under a `Floors` table, the skin short of it.
 fn fall(world: &mut World, entity: Entity, dt: f32) {
     if body_of(world, entity) != Body::Bodiless {
         return;
@@ -808,6 +826,7 @@ fn fall(world: &mut World, entity: Entity, dt: f32) {
     let filter = SpatialFilter::new()
         .with_mask(pickup.fall_layers)
         .excluding(entity);
+    let filter = floor_filter(world, entity, filter);
     let hit = cast_shape_where(
         world,
         pickup.shape.shape(),

@@ -62,6 +62,7 @@ fn every_described_kit_component_is_saved_or_named_unsaved() {
     let mut schedule = Schedule::new();
     KitPlugins::set().build(&mut schedule, &mut world);
     crate::kit::sim::SimPlugins::set().build(&mut schedule, &mut world);
+    crate::kit::build::BuildPlugins::set().build(&mut schedule, &mut world);
     let described: BTreeSet<&str> = world
         .resource::<KitDescriptions>()
         .iter()
@@ -82,6 +83,11 @@ fn every_described_kit_component_is_saved_or_named_unsaved() {
         "together, every described component"
     );
     assert!(UNSAVED_COMPONENTS.iter().all(|(_, why)| !why.is_empty()));
+    assert!(saved.contains("passives"), "the build's passives are saved");
+    assert!(
+        saved.contains("monster_rarity"),
+        "a monster's rarity is saved whole"
+    );
 }
 
 /// A sword whose window is open, a target in its reach and one beyond it.
@@ -471,5 +477,230 @@ fn a_moving_body_saves_its_position_as_its_transforms_and_a_held_load_saves_the_
         serde_json::to_value(capture(&b)).unwrap(),
         text,
         "a held load saves what it loaded"
+    );
+}
+
+// Redo 8.7's second plan, Step 8 (§2.10): rolled items and monsters.
+
+/// The arpg fixture's run at 1/60 as the game spawns it: the magus, given
+/// a bag and a ring slot, and a fen brute far from the magus's volley, its
+/// whole form replaced by a bare rare that rolls at its first step; both
+/// named.
+fn arpg_run() -> (Harness, Entity, Entity) {
+    use crate::kit::Inventory;
+    use crate::kit::build::MonsterRarity;
+    use crate::kit_recipes::{recipe, spawn};
+
+    let mut harness = recipe("arpg", KitPlugins::set(), 1.0 / 60.0);
+    let magus = spawn(&mut harness, "magus", [0.0, 0.0]);
+    let brute = spawn(&mut harness, "fen_brute", [-2000.0, 0.0]);
+    let world = harness.world_mut();
+    world.insert(magus, Inventory::new(4).with_slot("ring", "ring"));
+    world.insert(brute, MonsterRarity::of("rare"));
+    named(world, magus, "magus");
+    named(world, brute, "brute");
+    (harness, magus, brute)
+}
+
+/// The kept run: the brute's roll at its first step; then a rolled
+/// Cinderwake Band worn, a rolled rare wand in the bag and another lying
+/// on a saved drop; two steps more.
+fn rolled_run() -> (Harness, Entity, Entity) {
+    use crate::kit::build::{ItemRoll, roll_item};
+    use crate::kit::{GroundItem, ItemPlace, give_item, move_item};
+
+    let (mut harness, magus, brute) = arpg_run();
+    harness.step(1);
+    let world = harness.world_mut();
+    let wand = || {
+        ItemRoll::new(42)
+            .with_base("ashwood_wand")
+            .with_rarity("rare")
+    };
+    let band = ItemRoll::new(51)
+        .with_base("iron_band")
+        .with_rarity("unique");
+    let band = roll_item(world, &band).unwrap();
+    give_item(world, magus, band).unwrap();
+    move_item(world, magus, ItemPlace::Cell(0), ItemPlace::worn("ring")).unwrap();
+    let rare = roll_item(world, &wand()).unwrap();
+    give_item(world, magus, rare).unwrap();
+    // A saved spawn of the fixture's drop prefab, as `tests/ground.rs`'s
+    // save test makes one: the rolled wand lies on it.
+    let lying = roll_item(world, &wand()).unwrap();
+    let drop = world
+        .prepare_prefab("wand_drop", [0.0, -300.0])
+        .unwrap()
+        .saved(world, None)
+        .spawn(world);
+    world.insert(drop, GroundItem::new(lying));
+    harness.step(2);
+    (harness, magus, brute)
+}
+
+/// What §2.10's round trip compares: the wand's and the band's saved
+/// forms, the ground drop, the brute's rarity form but for its effect's
+/// serial, which a restore puts on anew (§2.10), the stream, the ledger,
+/// the brute's level and life, and the magus's sheet reads.
+fn rolled_reads(harness: &Harness, magus: Entity, brute: Entity) -> Vec<(&'static str, String)> {
+    use crate::kit::build::{MonsterRarity, explain_stat};
+    use crate::kit::{GroundItem, Inventory, ItemLedger, KitRng, Level, Stats};
+
+    let world = harness.world();
+    let bag = world.get::<Inventory>(magus).unwrap();
+    let mut rarity = serde_json::to_value(world.get::<MonsterRarity>(brute).unwrap()).unwrap();
+    let on = rarity
+        .as_object_mut()
+        .unwrap()
+        .remove("status")
+        .is_some_and(|serial| serial.is_u64());
+    let ground: Vec<String> = world
+        .query::<(Entity, &GroundItem)>()
+        .map(|(_, ground)| serde_json::to_string(ground.item()).unwrap())
+        .collect();
+    let rng = world.resource::<KitRng>();
+    let stats = world.get::<Stats>(brute).unwrap();
+    let life = world.get::<Health>(brute).unwrap();
+    let sheet = |stat: &str| {
+        explain_stat(world, magus, stat, Some("cinder_volley"), None)
+            .unwrap()
+            .stat
+            .value
+    };
+    vec![
+        ("the wand", serde_json::to_string(&bag.cell(0)).unwrap()),
+        (
+            "the band",
+            serde_json::to_string(&bag.worn("ring")).unwrap(),
+        ),
+        ("the ground", format!("{ground:?}")),
+        ("the brute's rarity", format!("{rarity}, on: {on}")),
+        (
+            "the stream",
+            format!("{:#x} after {}", rng.seed(), rng.draws()),
+        ),
+        (
+            "the ledger",
+            world.resource::<ItemLedger>().next_uid().to_string(),
+        ),
+        (
+            "the brute's level",
+            world.get::<Level>(brute).unwrap().level().to_string(),
+        ),
+        (
+            "the brute's life",
+            format!(
+                "{:?} {:?} {} {}",
+                stats.base(Stats::MAX_HEALTH),
+                stats.get(Stats::MAX_HEALTH),
+                life.current(),
+                life.max()
+            ),
+        ),
+        (
+            "the magus's reads",
+            format!(
+                "{:?}",
+                [sheet("crit_chance"), sheet("chain"), sheet("damage")]
+            ),
+        ),
+    ]
+}
+
+/// §2.10: a rolled rare in a bag, the worn band, a ground drop and a
+/// rolled rare monster come back from a save into a new run with their
+/// saved forms, the stream, the ledger, the fixed level and the curve
+/// stat, and the reads as they were, rolling nothing; the band's handler
+/// still runs on the restored magus's chained strikes.
+#[test]
+fn rolled_items_and_rare_monsters_keep_their_forms_and_reads() {
+    use crate::kit::{Inventory, Used, use_ability};
+    use crate::kit_recipes::{Wake, frames_for, spawn};
+
+    let (kept, magus, brute) = rolled_run();
+    let before = rolled_reads(&kept, magus, brute);
+    for (what, read) in &before {
+        println!("{what}: {read}");
+    }
+    let saved = capture(&kept);
+    let (mut loaded, magus, brute) = arpg_run();
+    restore(&mut loaded, &saved);
+    let holders: Vec<Entity> = loaded
+        .world()
+        .query::<(Entity, &Inventory)>()
+        .map(|(entity, _)| entity)
+        .collect();
+    assert_eq!(holders, [magus], "the named magus took the save");
+    assert_eq!(rolled_reads(&loaded, magus, brute), before);
+    loaded.step(1);
+    assert_eq!(
+        rolled_reads(&loaded, magus, brute),
+        before,
+        "a step later: no roll again, the reads as they were"
+    );
+    // The band's handler on the restored magus: its volley's chained
+    // strikes each leave a wake.
+    for at in [[200.0, 0.0], [260.0, 0.0], [320.0, 0.0], [380.0, 0.0]] {
+        spawn(&mut loaded, "brute", at);
+    }
+    loaded.step(1);
+    assert_eq!(
+        use_ability(loaded.world_mut(), magus, "cinder_volley"),
+        Used::Used
+    );
+    for _ in 0..frames_for(1.5, 1.0 / 60.0) {
+        loaded.step(1);
+    }
+    let wakes: Vec<Entity> = loaded
+        .world()
+        .query::<(Entity, &Wake)>()
+        .map(|(_, wake)| wake.holder)
+        .collect();
+    println!("wakes after the restore: {}", wakes.len());
+    assert_eq!(wakes, [magus; 3], "the brute's three chained strikes");
+}
+
+/// §2.10: a restore draws nothing and the steps after it roll nothing
+/// again, the stream moving as the kept run's; a monster spawned after it
+/// still rolls.
+#[test]
+fn a_restore_rolls_nothing_again() {
+    use crate::kit::KitRng;
+    use crate::kit::build::MonsterRarity;
+    use crate::kit_recipes::spawn;
+
+    let draws = |harness: &Harness| harness.world().resource::<KitRng>().draws();
+    let (mut kept, magus, brute) = rolled_run();
+    let saved = capture(&kept);
+    let (mut loaded, restored_magus, restored) = arpg_run();
+    restore(&mut loaded, &saved);
+    assert_eq!(
+        draws(&loaded),
+        draws(&kept),
+        "the stream where the save left it"
+    );
+    kept.step(3);
+    loaded.step(3);
+    assert_eq!(
+        draws(&loaded),
+        draws(&kept),
+        "three steps on, no roll again"
+    );
+    assert_eq!(
+        rolled_reads(&loaded, restored_magus, restored),
+        rolled_reads(&kept, magus, brute)
+    );
+    // A rare spawned now rolls at its first step: two draws for its seed.
+    let whelp = spawn(&mut loaded, "fen_brute", [-2600.0, 0.0]);
+    loaded.world_mut().insert(whelp, MonsterRarity::of("rare"));
+    let at = draws(&loaded);
+    loaded.step(1);
+    assert_eq!(draws(&loaded), at + 2, "the rolls run");
+    assert!(
+        loaded
+            .world()
+            .get::<MonsterRarity>(whelp)
+            .unwrap()
+            .is_rolled()
     );
 }

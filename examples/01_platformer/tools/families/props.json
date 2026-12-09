@@ -1,0 +1,12 @@
+{
+  "builder": ["python3", "-B", "tools/generate.py", "--family", "props", "--out", "{out}", "--stage", "{stage}"],
+  "inputs": ["tools/*.py", "tools/*.json", "tools/content/**/*", "tools/shaders/**/*", "tools/requirements.txt", "../../templates/basic/tools/toolkit/*.py"],
+  "uses": ["effects"],
+  "expect": {
+    "sprites.ex10_plank_0": {"size": [32, 16]},
+    "sprites.ex10_plank_1": {"size": [32, 16]},
+    "sprites.ex10_plank_2": {"size": [32, 16]},
+    "sprites.ex10_plank_3": {"size": [32, 16]},
+    "sprites.ex10_plank_4": {"size": [32, 16]}
+  }
+}

@@ -141,6 +141,23 @@ fn a_world_cue_plays_at_its_point() {
 }
 
 #[test]
+fn a_world_cues_noise_sounds_at_its_point() {
+    let (mut world, mut schedule) = rig();
+    world.insert_resource(crate::Noises::default());
+    insert(&mut world, "clang", json!([{ "noise": { "radius": 240 } }]));
+    WorldCue::new("clang", Vec2::new(300.0, 0.0)).play(&mut world);
+    step(&mut world, &mut schedule);
+    let noises = &world.resource::<crate::Noises>().waiting;
+    assert_eq!(noises.len(), 1);
+    assert_eq!(
+        (noises[0].point, noises[0].radius, noises[0].source),
+        (Vec2::new(300.0, 0.0), 240.0, None),
+        "at its point, made by none"
+    );
+    assert_eq!(noises[0].tags, None);
+}
+
+#[test]
 fn a_world_cue_refuses_subject_actions() {
     let (world, _) = rig();
     for (value, field) in [

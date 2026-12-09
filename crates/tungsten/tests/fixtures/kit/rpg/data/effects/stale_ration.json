@@ -1,0 +1,8 @@
+{
+  "duration": 0,
+  "restore": {
+    "stat": "food",
+    "amount": 0.25,
+    "max": "food_max"
+  }
+}

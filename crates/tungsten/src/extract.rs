@@ -9,7 +9,9 @@
 
 use glam::Vec2;
 use tungsten_core::text::effect_copies;
-use tungsten_core::{CameraState, ScaleFactor, UiDebug, World, WorldLabels};
+use tungsten_core::{CameraState, Orientation, ScaleFactor, UiDebug, World, WorldLabels};
+
+use crate::tilemap_extract::FloorView;
 use tungsten_render::{QuadInstance, SpriteBatch, TextSection, WorldLabelRun};
 
 use crate::sprite_extract::{extract_backdrops, extract_sprites_among, extract_sprites_default};
@@ -180,7 +182,9 @@ impl Extracts {
 
 /// The default sprite base: the backdrops, the under-tile slot, the tile
 /// layers without a `z`, the over-tile slot, then the `Sprite` entities with
-/// each layer that has a `z` among them. All before the sprites go to
+/// each layer that has a `z` among them, and under a `Floors` table each
+/// ground layer above the lowest floor, in its floor's band (redo 8.13).
+/// All before the sprites go to
 /// `z_norm` 1.0, the far plane, so under the `gpu_depth` sort every sprite
 /// still draws over them; the CPU sort has no depth test. With no tiles in
 /// view and none of the rest this is the sprite extract's vector unchanged.
@@ -254,12 +258,16 @@ pub(crate) struct WorldLabelCounts {
 /// survivors in push order and snaps each one's scale to
 /// [`LABEL_SCALE_STEP`]. While `UiDebug::hide_game_layers` is set it drains
 /// and keeps nothing. Without the resource it does nothing.
+///
+/// Under the isometric view an anchor is a ground point, drawn at
+/// [`Orientation::screen_at`] (redo 8.12).
 pub(crate) fn extract_world_labels(
     world: &mut World,
     viewport: (f32, f32),
 ) -> (Vec<WorldLabelRun>, WorldLabelCounts) {
     let mut runs = Vec::new();
     let mut counts = WorldLabelCounts::default();
+    let iso = Orientation::of(world).is_isometric();
     let camera = world
         .get_resource::<CameraState>()
         .copied()
@@ -270,6 +278,11 @@ pub(crate) fn extract_world_labels(
     let hidden = world
         .get_resource::<UiDebug>()
         .is_some_and(|debug| debug.hide_game_layers);
+    // The floors' view (redo 8.13): a label draws outside the bands, so one
+    // on a floor is lifted by its floor's lift and hidden on a floor the
+    // view hides or below the focus's; one on no floor draws as it does
+    // without a table.
+    let floors = FloorView::of(world);
     let Some(labels) = world.get_resource_mut::<WorldLabels>() else {
         return (runs, counts);
     };
@@ -284,7 +297,22 @@ pub(crate) fn extract_world_labels(
         Vec2::new(viewport.0 + margin, viewport.1 + margin),
     );
     for label in labels.drain() {
-        let point = camera.world_to_screen(label.anchor) + label.offset * scale;
+        let mut lift = 0.0;
+        if let (Some(floors), Some(floor)) = (&floors, label.floor) {
+            if floors.hidden(floor, label.anchor) || floors.focus.is_some_and(|focus| floor < focus)
+            {
+                counts.culled += 1;
+                continue;
+            }
+            lift = floors.lift(floor);
+        }
+        let view = if iso {
+            Orientation::Isometric.to_view(label.anchor)
+        } else {
+            label.anchor
+        };
+        let anchor = camera.world_to_screen(view - Vec2::new(0.0, lift));
+        let point = anchor + label.offset * scale;
         let drawn_scale = (label.scale * scale / LABEL_SCALE_STEP).round() * LABEL_SCALE_STEP;
         let reach = effect_copies(label.outline, label.shadow, drawn_scale)
             .fold(Vec2::ZERO, |reach, (offset, _)| reach.max(offset.abs()));

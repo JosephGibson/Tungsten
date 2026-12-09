@@ -7,7 +7,7 @@ use tungsten_core::{
 
 use crate::damage::effects::{Effect, Effects, EffectsPlugin};
 use crate::damage::health::HealthPlugin;
-use crate::foundation::stats::StatsPlugin;
+use crate::foundation::stats::{Modifier, StatsPlugin};
 use crate::foundation::tags::TagsPlugin;
 use crate::foundation::trace::KitTrace;
 use crate::intent::sheet::SkillLine;
@@ -785,7 +785,7 @@ fn the_load_refuses_a_name_twice_a_speedy_spawn_without_motion_and_bad_values() 
         json!({ "charges": { "max": 1, "refill": 0 }, "payload": [{ "impulse": 1 }] }),
         json!({ "target": { "nearest": { "none": ["boss"] } }, "payload": [{ "impulse": 1 }] }),
         json!({ "target": { "nearest": { "all": ["a"], "range": 0 } }, "payload": [{ "impulse": 1 }] }),
-        json!({ "payload": [{ "impulse": -1 }] }),
+        json!({ "payload": [{ "impulse": "far" }] }),
         json!({ "payload": [{ "hitbox": 0 }] }),
         json!({ "payload": [{ "spawn": { "prefab": "bolt", "speed": -1 } }] }),
         json!({ "payload": [{ "spawn": "bolt" }] }),
@@ -796,6 +796,10 @@ fn the_load_refuses_a_name_twice_a_speedy_spawn_without_motion_and_bad_values() 
             "{bad}"
         );
     }
+    // A negative impulse is a recoil, pushed against the direction.
+    let recoil: Ability =
+        serde_json::from_value(json!({ "payload": [{ "impulse": -1 }] })).unwrap();
+    assert_eq!(recoil.payload(), [Payload::Impulse(-1.0)]);
     let full: Ability = serde_json::from_value(json!({
         "trigger": { "action": "attack" },
         "cost": { "stat": "mana", "amount": 10 },
@@ -1185,6 +1189,116 @@ fn levels_and_placed_lines_save_with_the_abilities_and_leave_with_their_source()
             .len(),
         1,
         "only the entries again"
+    );
+}
+
+// Redo 8.7, Step 4: supports linked to an entry.
+
+#[test]
+fn links_load_from_the_entry_and_refuse_an_unknown_support() {
+    use crate::build::{Support, SupportsPlugin};
+
+    let (mut world, mut schedule) = rig();
+    world
+        .resource_mut::<DataRegistry>()
+        .insert("zap", Ability::new().with_payload(Payload::Impulse(1.0)));
+    let linked = json!([{ "id": "zap", "supports": ["threefold", "ricochet"] }]);
+    let check = |world: &World, value: &serde_json::Value| {
+        world
+            .resource::<ComponentRegistry>()
+            .check_in(ABILITIES, value, world)
+            .map_err(|error| error.to_string())
+    };
+    // Without the build's set no kind holds a support: the link fails.
+    assert!(check(&world, &linked).unwrap_err().contains("0.supports.0"));
+    SupportsPlugin.build(&mut schedule, &mut world);
+    let data = world.resource_mut::<DataRegistry>();
+    data.insert("threefold", Support::new());
+    data.insert("ricochet", Support::new());
+    assert!(check(&world, &linked).is_ok());
+    assert!(
+        check(
+            &world,
+            &json!([{ "id": "zap", "level": 3, "supports": [] }])
+        )
+        .is_ok()
+    );
+    let unknown = json!([{ "id": "zap", "supports": ["threefold", "nope"] }]);
+    let error = check(&world, &unknown).unwrap_err();
+    assert!(
+        error.contains("0.supports.1") && error.contains("nope"),
+        "{error}"
+    );
+    let nine = json!([{ "id": "zap", "supports": vec!["threefold"; 9] }]);
+    assert!(check(&world, &nine).unwrap_err().contains("past 8"));
+    let twice = json!([{ "id": "zap", "supports": ["threefold", "ricochet", "threefold"] }]);
+    assert!(
+        check(&world, &twice)
+            .unwrap_err()
+            .contains("supports.2: `threefold` is linked twice")
+    );
+    let prefab: PrefabData =
+        serde_json::from_value(json!({ "components": { "abilities": linked } })).unwrap();
+    world
+        .resource_mut::<PrefabRegistry>()
+        .insert("mage".to_string(), prefab);
+    let mage = world.spawn_prefab("mage", [0.0, 0.0]).unwrap();
+    let abilities = world.get::<Abilities>(mage).unwrap();
+    assert_eq!(
+        abilities.links("zap").collect::<Vec<_>>(),
+        ["threefold", "ricochet"]
+    );
+    assert_eq!(abilities.level("zap"), Some(1), "no level written: 1");
+}
+
+#[test]
+fn links_round_trip_their_save_and_a_save_without_keeps_its_bytes() {
+    let mut abilities = Abilities::new()
+        .with(DataRef::by_id("zap"))
+        .with_level("zap", 7);
+    let before = serde_json::to_string(&abilities).unwrap();
+    abilities.link("zap", "threefold");
+    abilities.link("zap", "ricochet");
+    let saved = serde_json::to_value(&abilities).unwrap();
+    assert_eq!(
+        saved["links"],
+        json!([["zap", "threefold"], ["zap", "ricochet"]])
+    );
+    let loaded = serde_json::from_value::<Abilities>(saved).unwrap();
+    assert_eq!(loaded, abilities);
+    assert_eq!(
+        loaded.links("zap").collect::<Vec<_>>(),
+        ["threefold", "ricochet"]
+    );
+    // Unlinked again, the save is the one before, byte for byte.
+    assert!(abilities.unlink("zap", "threefold") && abilities.unlink("zap", "ricochet"));
+    assert_eq!(serde_json::to_string(&abilities).unwrap(), before);
+    assert!(!before.contains("links"));
+}
+
+#[test]
+fn link_and_unlink_keep_link_order() {
+    let mut abilities = Abilities::new()
+        .with(DataRef::by_id("zap"))
+        .with(DataRef::by_id("bolt"));
+    for id in ["a", "b", "c"] {
+        abilities.link("zap", id);
+    }
+    abilities.link("bolt", "b");
+    assert!(abilities.unlink("zap", "b"));
+    assert_eq!(abilities.links("zap").collect::<Vec<_>>(), ["a", "c"]);
+    assert_eq!(abilities.links("bolt").collect::<Vec<_>>(), ["b"]);
+    assert!(!abilities.unlink("zap", "b"), "linked once");
+    assert!(!abilities.unlink("nope", "a"));
+    abilities.link("zap", "b");
+    assert_eq!(abilities.links("zap").collect::<Vec<_>>(), ["a", "c", "b"]);
+    for (entry, id) in [("zap", "a"), ("zap", "c"), ("zap", "b"), ("bolt", "b")] {
+        assert!(abilities.unlink(entry, id));
+    }
+    assert_eq!(abilities.links("zap").count(), 0);
+    assert!(
+        abilities.skills.is_none(),
+        "the side box goes with the last link"
     );
 }
 
@@ -3614,5 +3728,816 @@ fn a_bodiless_prefab_centres_on_its_shapes_offset() {
             Vec2::new(100.0, 50.0),
             "the {prefab}'s shape centred on the user"
         );
+    }
+}
+
+// Redo 8.7's first plan, Step 2: a sheet's area and projectile speed at
+// the spawns.
+
+/// A World for a sheet's spawns: a fixed step, commands, a trace, no
+/// gravity, the tags `spot`, `team.enemy` and `damage.fire` (a damage
+/// type), and the stats, health, physics, motion, hit, aim, cue, ability
+/// and cap plugins.
+fn area_rig() -> (World, Schedule) {
+    use crate::intent::aim::AimPlugin;
+    use crate::lifecycle::cap::CapPlugin;
+    use crate::overlap::hit::HitPlugin;
+    use tungsten_core::physics::{PhysicsConfig, PhysicsPlugin};
+    let mut world = World::new();
+    let mut time = Time::new();
+    time.set_fixed_step(STEP);
+    world.insert_resource(time);
+    world.insert_resource(CommandBuffer::new());
+    world.insert_resource(KitTrace::default());
+    world.insert_resource(PrefabRegistry::new());
+    world.insert_resource(PhysicsConfig {
+        gravity: Vec2::ZERO,
+        ..PhysicsConfig::default()
+    });
+    let mut schedule = Schedule::new();
+    TagsPlugin::new()
+        .with_tags(["spot", "team.enemy", "damage.fire"])
+        .build(&mut schedule, &mut world);
+    StatsPlugin::new().build(&mut schedule, &mut world);
+    HealthPlugin.build(&mut schedule, &mut world);
+    PhysicsPlugin.build(&mut schedule, &mut world);
+    LinearMotionPlugin.build(&mut schedule, &mut world);
+    HitPlugin.build(&mut schedule, &mut world);
+    AimPlugin.build(&mut schedule, &mut world);
+    CuesPlugin.build(&mut schedule, &mut world);
+    AbilitiesPlugin.build(&mut schedule, &mut world);
+    CapPlugin.build(&mut schedule, &mut world);
+    schedule.resolve().unwrap();
+    let types: crate::damage::kinds::DamageTypes =
+        serde_json::from_value(json!({ "damage.fire": {} })).unwrap();
+    world.resource_mut::<DataRegistry>().insert("types", types);
+    (world, schedule)
+}
+
+/// `payload` as a skill dealing fire 1, with its own `lines`.
+fn sheeted(payload: Payload, lines: Vec<SkillLine>) -> Ability {
+    let skill = lines.into_iter().fold(
+        crate::Skill::new().with_damage("damage.fire", 1.0, 1.0),
+        crate::Skill::with_line,
+    );
+    Ability::new().with_payload(payload).with_skill(skill)
+}
+
+fn area_line(modifier: Modifier) -> SkillLine {
+    SkillLine::stat(Stats::AREA, crate::Line::new(modifier))
+}
+
+/// Each `tag`ged entity's hitbox: its half extents and offset.
+fn hitboxes(world: &World, tag: &str) -> Vec<(Vec2, Vec2)> {
+    tagged(world, tag)
+        .iter()
+        .map(|&entity| {
+            let hitbox = world.get::<Hitbox>(entity).unwrap();
+            (hitbox.shape().shape().half_extents(), hitbox.offset())
+        })
+        .collect()
+}
+
+fn near(a: Vec2, b: Vec2) -> bool {
+    a.abs_diff_eq(b, 1e-4)
+}
+
+#[test]
+fn an_area_line_scales_a_spawned_hitbox_and_its_offset_by_its_root() {
+    let (mut world, _) = area_rig();
+    for (id, shape) in [
+        ("nova", json!({ "circle": 10 })),
+        ("slab", json!({ "aabb": [6, 3] })),
+    ] {
+        prefab(
+            &mut world,
+            id,
+            json!({ "tag": id, "components": {
+                "hitbox": { "shape": shape, "offset": [5, -2], "damage": 1 }
+            } }),
+        );
+    }
+    let wide = || vec![area_line(Modifier::Pct(0.44))];
+    let user = at(
+        &mut world,
+        0.0,
+        0.0,
+        (Abilities::new()
+            .with(DataRef::inline(sheeted(
+                spawn_of("nova", false, 0.0),
+                wide(),
+            )))
+            .with(DataRef::inline(sheeted(
+                spawn_of("slab", false, 0.0),
+                wide(),
+            ))),),
+    );
+    for name in ["#0", "#1"] {
+        assert_eq!(use_ability(&mut world, user, name), Used::Used);
+    }
+    flush(&mut world);
+    // Area 1.44: each length times its root, 1.2.
+    let [(radius, offset)] = hitboxes(&world, "nova")[..] else {
+        panic!("one nova");
+    };
+    assert!(near(radius, Vec2::splat(12.0)), "{radius}");
+    assert!(near(offset, Vec2::new(6.0, -2.4)), "{offset}");
+    let [(half, offset)] = hitboxes(&world, "slab")[..] else {
+        panic!("one slab");
+    };
+    assert!(near(half, Vec2::new(7.2, 3.6)), "{half}");
+    assert!(near(offset, Vec2::new(6.0, -2.4)), "{offset}");
+}
+
+#[test]
+fn an_area_line_scales_a_cones_reach() {
+    use crate::overlap::cone::Cone;
+    use crate::overlap::hit::Hurtbox;
+    use crate::{Damaged, Intent};
+    // A foe whose near edge is 111 px off, past the cone's 100.
+    let struck = |lines: Vec<SkillLine>| {
+        let (mut world, mut schedule) = area_rig();
+        let cone = Cone::new(100.0, 10.0, 1.0).with_filter(TagFilter::new().all(["team.enemy"]));
+        let mut intent = Intent::default();
+        intent.set_aim(Some(Vec2::X));
+        let user = at(
+            &mut world,
+            0.0,
+            0.0,
+            (
+                Abilities::new().with(DataRef::inline(sheeted(
+                    Payload::Cone(Box::new(cone)),
+                    lines,
+                ))),
+                intent,
+            ),
+        );
+        let foe = at(
+            &mut world,
+            115.0,
+            0.0,
+            (
+                Tags::new(["team.enemy"]),
+                Health::new(10.0),
+                Hurtbox::new(HitShape::circle(4.0)),
+            ),
+        );
+        step(&mut world, &mut schedule, STEP);
+        assert_eq!(use_ability(&mut world, user, "#0"), Used::Used);
+        step(&mut world, &mut schedule, STEP);
+        world
+            .resource::<EventQueue<Damaged>>()
+            .iter()
+            .any(|hit| hit.entity == foe)
+    };
+    assert!(!struck(Vec::new()), "out of the cone's 100 px");
+    assert!(
+        struck(vec![area_line(Modifier::Pct(0.44))]),
+        "area 1.44 reaches 120 px"
+    );
+}
+
+#[test]
+fn a_lob_keeps_its_launch() {
+    let launch = |lines: Vec<SkillLine>| {
+        let (mut world, _) = physics_rig(STEP);
+        prefab(
+            &mut world,
+            "shell",
+            json!({ "tag": "shell", "components": {
+                "linear_motion": { "velocity": [0, 0], "acceleration": [0, 300] }
+            } }),
+        );
+        let lob = sheeted(
+            Payload::SpawnWith(Box::new(
+                SpawnWith::new("shell").with_lob(Lob::new(400.0, [0.2, 2.0])),
+            )),
+            lines,
+        )
+        .with_target(AbilityTarget::Nearest {
+            filter: TagFilter::new().all(["team.enemy"]),
+            range: None,
+        });
+        let thrower = at(
+            &mut world,
+            0.0,
+            0.0,
+            (Abilities::new().with(DataRef::inline(lob)),),
+        );
+        at(&mut world, 300.0, -40.0, (Tags::new(["team.enemy"]),));
+        assert_eq!(use_ability(&mut world, thrower, "#0"), Used::Used);
+        flush(&mut world);
+        let [shell] = tagged(&world, "shell")[..] else {
+            panic!("one shell");
+        };
+        world.get::<LinearMotion>(shell).unwrap().velocity()
+    };
+    let plain = launch(Vec::new());
+    assert!(plain.length() > 0.0);
+    let fast = SkillLine::stat(
+        Stats::PROJECTILE_SPEED,
+        crate::Line::new(Modifier::Pct(0.5)),
+    );
+    assert_eq!(launch(vec![fast]), plain, "a lob keeps its launch");
+    // A spawn at a speed takes the lines, even to a stop, and not the
+    // prefab's own velocity then.
+    let (mut world, _) = rig();
+    let halt = SkillLine::stat(
+        Stats::PROJECTILE_SPEED,
+        crate::Line::new(Modifier::Add(-1000.0)),
+    );
+    let shot = sheeted(
+        Payload::Spawn {
+            prefab: "bolt".to_string(),
+            speed: 300.0,
+            offset: 0.0,
+        },
+        vec![halt],
+    );
+    let mut intent = Intent::default();
+    intent.set_aim(Some(Vec2::X));
+    let user = at(
+        &mut world,
+        0.0,
+        0.0,
+        (Abilities::new().with(DataRef::inline(shot)), intent),
+    );
+    assert_eq!(use_ability(&mut world, user, "#0"), Used::Used);
+    flush(&mut world);
+    assert_eq!(bolts(&world).len(), 1);
+    assert_eq!(
+        bolts(&world)[0].1,
+        Vec2::ZERO,
+        "stopped, not the prefab's 100"
+    );
+}
+
+#[test]
+fn an_area_of_one_spawns_the_prefab_as_written() {
+    let (mut world, _) = area_rig();
+    prefab(
+        &mut world,
+        "nova",
+        json!({ "tag": "nova", "components": {
+            "hitbox": { "shape": { "circle": 10 }, "offset": [5, -2], "damage": 1 }
+        } }),
+    );
+    prefab(
+        &mut world,
+        "dart",
+        json!({ "tag": "dart", "components": {
+            "hitbox": { "shape": { "circle": 2 }, "damage": 1 },
+            "projectile": { "range": 600 }
+        } }),
+    );
+    // No override at 1, nor on a projectile, whose own shape keeps its size.
+    assert!(matches!(
+        scaled_hitbox(&world, "nova", Vec2::ZERO, 1.0),
+        Ok(None)
+    ));
+    assert!(matches!(
+        scaled_hitbox(&world, "dart", Vec2::ZERO, 2.0),
+        Ok(None)
+    ));
+    assert!(matches!(
+        scaled_hitbox(&world, "nova", Vec2::ZERO, 2.0),
+        Ok(Some(_))
+    ));
+    // A sheet without an area line spawns it as written.
+    let user = at(
+        &mut world,
+        0.0,
+        0.0,
+        (Abilities::new().with(DataRef::inline(sheeted(
+            spawn_of("nova", false, 0.0),
+            Vec::new(),
+        ))),),
+    );
+    assert_eq!(use_ability(&mut world, user, "#0"), Used::Used);
+    flush(&mut world);
+    assert_eq!(
+        hitboxes(&world, "nova"),
+        [(Vec2::splat(10.0), Vec2::new(5.0, -2.0))]
+    );
+}
+
+/// A prefab's `box` hitbox and body read its sprite (redo 8.3): an area
+/// scales the hitbox's box and its centre with it, and a placement meets
+/// the body's box at the prefab's scale.
+#[test]
+fn a_box_hitbox_scales_with_the_area_and_a_box_body_has_its_shape() {
+    let (mut world, _) = area_rig();
+    let mut assets = AssetRegistry::new();
+    assets.note_sprite_shape(
+        "slash",
+        Some([0.0, 8.0]),
+        std::collections::BTreeMap::new(),
+        std::collections::BTreeMap::from([
+            ("blade".to_owned(), [4.0, 0.0, 12.0, 8.0]),
+            ("body".to_owned(), [0.0, 0.0, 6.0, 8.0]),
+        ]),
+    );
+    world.insert_resource(assets);
+    prefab(
+        &mut world,
+        "slash",
+        json!({ "tag": "slash", "sprite": { "asset_id": "slash" }, "components": {
+            "hitbox": { "box": "blade", "damage": 1 }
+        } }),
+    );
+    prefab(
+        &mut world,
+        "golem",
+        json!({ "tag": "golem", "sprite": { "asset_id": "slash" }, "scale": [2.0, 2.0],
+            "components": { "rigid_body": { "kind": "dynamic", "box": "body" } } }),
+    );
+    // The blade, half (6, 4) at (10, -4) from the anchor, twice at an area
+    // of 2, its centre with it.
+    let prepared = scaled_hitbox(&world, "slash", Vec2::ZERO, 2.0)
+        .unwrap()
+        .expect("scaled");
+    let mut buffer = CommandBuffer::new();
+    let pending = buffer.spawn();
+    prepared.insert_pending(&mut buffer, pending);
+    world.flush(buffer);
+    let hitbox = world.query::<&Hitbox>().next().unwrap();
+    assert_eq!(
+        (hitbox.shape().shape().half_extents(), hitbox.offset()),
+        (Vec2::new(12.0, 8.0), Vec2::new(20.0, -8.0))
+    );
+    assert_eq!(
+        crate::motion::drive::prefab_centre(&world, "slash"),
+        Vec2::new(10.0, -4.0)
+    );
+    assert_eq!(
+        crate::motion::drive::prefab_centre_scaled(&world, "slash", 2.0),
+        Vec2::new(20.0, -8.0)
+    );
+    // The body's box at the prefab's scale, and its centre.
+    assert_eq!(
+        prefab_shape(&world, "golem"),
+        Some(Shape::Aabb {
+            half_extents: Vec2::new(6.0, 8.0)
+        })
+    );
+    assert_eq!(
+        crate::motion::drive::prefab_centre(&world, "golem"),
+        Vec2::new(6.0, -8.0)
+    );
+}
+
+#[test]
+fn a_centred_spawn_and_a_place_keep_a_scaled_hitbox_centred() {
+    let (mut world, mut schedule) = area_rig();
+    prefab(
+        &mut world,
+        "ring",
+        json!({ "tag": "ring", "components": {
+            "hitbox": { "shape": { "circle": 6 }, "offset": [8, 2], "damage": 1 }
+        } }),
+    );
+    // Area 4: its root 2.
+    let four = || vec![area_line(Modifier::Mul(4.0))];
+    let centred = sheeted(spawn_of("ring", true, 0.0), four());
+    let placed = sheeted(place_of("ring"), four()).with_target(at_spot());
+    let user = at(
+        &mut world,
+        100.0,
+        50.0,
+        (Abilities::new()
+            .with(DataRef::inline(centred))
+            .with(DataRef::inline(placed)),),
+    );
+    at(&mut world, 100.0, 50.0, (Tags::new(["spot"]),));
+    steps(&mut world, &mut schedule, 1);
+    for name in ["#0", "#1"] {
+        assert_eq!(use_ability(&mut world, user, name), Used::Used, "{name}");
+    }
+    flush(&mut world);
+    let rings = tagged(&world, "ring");
+    assert_eq!(rings.len(), 2);
+    for ring in rings {
+        let hitbox = world.get::<Hitbox>(ring).unwrap();
+        assert!(near(hitbox.offset(), Vec2::new(16.0, 4.0)));
+        let centre = point_of(&world, ring).unwrap() + hitbox.offset();
+        assert!(
+            near(centre, Vec2::new(100.0, 50.0)),
+            "its scaled hitbox's centre on the point: {centre}"
+        );
+    }
+}
+
+// Redo 8.7's first plan, Step 3: a timed use's wind-up, payloads and
+// recovery.
+
+/// A timed skill spawning a puff: §4.2's `use_time` 0.8 and `windup` 0.5,
+/// 5 mana a use and two charges refilling in 10 s.
+fn timed() -> Ability {
+    Ability::new()
+        .with_cost("mana", 5.0)
+        .with_charges(2, 10.0, false)
+        .with_payload(puff())
+        .with_skill(
+            crate::Skill::new()
+                .with_damage("damage.fire", 1.0, 1.0)
+                .with_use_time(0.8, 0.5),
+        )
+}
+
+/// A holder of `abilities` with 100 mana and the wand's 11 % use speed:
+/// §9.1's 0.8 / 1.11 s, 0.360 each side of the payload, so the payload
+/// leaves at the 22nd step of 1/60 and the holder is free at the 44th.
+fn quickened(world: &mut World, abilities: Abilities) -> Entity {
+    let mut stats = Stats::new().with("mana", 100.0);
+    stats.add_line(
+        "use_speed",
+        "item:quickened",
+        crate::Line::new(Modifier::Pct(0.11)),
+    );
+    at(world, 0.0, 0.0, (abilities, stats))
+}
+
+fn busy(world: &World, entity: Entity) -> bool {
+    world.get::<Abilities>(entity).unwrap().busy()
+}
+
+/// Each puff's delivery, by entity: whether it is marked repeated.
+fn repeated(world: &World) -> Vec<bool> {
+    tagged(world, "puff")
+        .iter()
+        .map(|&puff| {
+            world
+                .get::<crate::Delivery>(puff)
+                .unwrap()
+                .state()
+                .has("delivery.repeated")
+        })
+        .collect()
+}
+
+#[test]
+fn a_wind_up_releases_its_payload_at_its_end() {
+    let (mut world, mut schedule) = rig();
+    let ability = timed().with_cooldown(2.0);
+    let user = quickened(&mut world, Abilities::new().with(DataRef::inline(ability)));
+    assert_eq!(use_ability(&mut world, user, "#0"), Used::Used);
+    // At the use: the cost, the cooldown, a charge and the event; no
+    // payload yet.
+    assert_eq!(mana(&world, user), Some(95.0));
+    let abilities = world.get::<Abilities>(user).unwrap();
+    assert_eq!(
+        (abilities.cooldown_left("#0"), abilities.charges("#0")),
+        (Some(2.0), Some(1))
+    );
+    assert_eq!(uses(&world).len(), 1);
+    assert!(busy(&world, user));
+    steps(&mut world, &mut schedule, 21);
+    assert!(tagged(&world, "puff").is_empty(), "winding up at 0.350 s");
+    steps(&mut world, &mut schedule, 1);
+    assert_eq!(
+        repeated(&world),
+        [false],
+        "released at 0.367 s, not repeated"
+    );
+    assert_eq!(
+        world.get::<Abilities>(user).unwrap().charges("#0"),
+        Some(1),
+        "no charge at the release"
+    );
+    assert!(uses(&world).is_empty(), "no second event");
+    assert!(busy(&world, user), "recovering");
+    steps(&mut world, &mut schedule, 21);
+    assert!(busy(&world, user), "recovering at 0.717 s");
+    steps(&mut world, &mut schedule, 1);
+    assert!(!busy(&world, user), "free at 0.733 s, past 0.721");
+    assert_eq!(tagged(&world, "puff").len(), 1);
+    assert_eq!(mana(&world, user), Some(95.0));
+    // Its target gone at the release: the run is skipped, its cost stays
+    // spent, and the recovery still follows.
+    let (mut world, mut schedule) = rig();
+    let aimed = timed().with_target(AbilityTarget::Nearest {
+        filter: TagFilter::new().all(["team.enemy"]),
+        range: None,
+    });
+    let user = quickened(&mut world, Abilities::new().with(DataRef::inline(aimed)));
+    let foe = at(&mut world, 50.0, 0.0, (Tags::new(["team.enemy"]),));
+    assert_eq!(use_ability(&mut world, user, "#0"), Used::Used);
+    steps(&mut world, &mut schedule, 10);
+    world.despawn(foe);
+    steps(&mut world, &mut schedule, 12);
+    assert!(tagged(&world, "puff").is_empty());
+    assert!(skipped(&world, user).contains(&("burst", "its target is gone")));
+    assert_eq!(mana(&world, user), Some(95.0));
+    assert!(busy(&world, user), "recovering at 0.367 s");
+    steps(&mut world, &mut schedule, 22);
+    assert!(!busy(&world, user), "free at 0.733 s");
+}
+
+#[test]
+fn a_busy_holder_refuses_its_other_entries_until_its_recovery_ends() {
+    let (mut world, mut schedule) = rig();
+    let jab = Ability::new().with_payload(puff());
+    let user = quickened(
+        &mut world,
+        Abilities::new()
+            .with(DataRef::inline(timed()))
+            .with(DataRef::inline(jab)),
+    );
+    assert_eq!(use_ability(&mut world, user, "#0"), Used::Used);
+    for step in 0..44 {
+        let abilities = world.get::<Abilities>(user).unwrap();
+        assert!(abilities.busy() && !abilities.ready("#1"), "step {step}");
+        assert_eq!(
+            use_ability(&mut world, user, "#1"),
+            Used::NotReady,
+            "step {step}"
+        );
+        steps(&mut world, &mut schedule, 1);
+    }
+    // Its refill ran meanwhile.
+    let abilities = world.get::<Abilities>(user).unwrap();
+    assert!(!abilities.busy() && abilities.ready("#1"));
+    assert!(abilities.refill_left("#0").is_some_and(|left| left < 9.5));
+    assert_eq!(use_ability(&mut world, user, "#1"), Used::Used);
+}
+
+#[test]
+fn a_use_without_use_time_fires_at_once() {
+    let (mut world, _) = rig();
+    let plain = Ability::new()
+        .with_payload(puff())
+        .with_skill(crate::Skill::new().with_damage("damage.fire", 1.0, 1.0));
+    let user = quickened(&mut world, Abilities::new().with(DataRef::inline(plain)));
+    assert_eq!(use_ability(&mut world, user, "#0"), Used::Used);
+    flush(&mut world);
+    assert_eq!(repeated(&world), [false]);
+    let abilities = world.get::<Abilities>(user).unwrap();
+    assert!(!abilities.busy() && abilities.weapon_state("#0").is_none());
+}
+
+#[test]
+fn repeats_follow_the_release_marked_repeated() {
+    let (mut world, mut schedule) = rig();
+    let skill = timed().skill().unwrap().clone().with_line(SkillLine::stat(
+        Stats::REPEATS,
+        crate::Line::new(Modifier::Add(1.0)),
+    ));
+    let user = quickened(
+        &mut world,
+        Abilities::new().with(DataRef::inline(timed().with_skill(skill))),
+    );
+    assert_eq!(use_ability(&mut world, user, "#0"), Used::Used);
+    steps(&mut world, &mut schedule, 22);
+    assert_eq!(repeated(&world), [false], "the use's own run");
+    // The repeat 0.1 s on, then the recovery after it.
+    steps(&mut world, &mut schedule, 6);
+    assert_eq!(repeated(&world), [false, true]);
+    assert!(busy(&world, user));
+    steps(&mut world, &mut schedule, 22);
+    assert!(!busy(&world, user));
+    assert_eq!(tagged(&world, "puff").len(), 2);
+}
+
+#[test]
+fn a_load_drops_a_wind_up_in_flight() {
+    let (mut world, mut schedule) = rig();
+    let user = quickened(&mut world, Abilities::new().with(DataRef::inline(timed())));
+    assert_eq!(use_ability(&mut world, user, "#0"), Used::Used);
+    steps(&mut world, &mut schedule, 5);
+    let saved = serde_json::to_value(world.get::<Abilities>(user).unwrap()).unwrap();
+    let loaded: Abilities = serde_json::from_value(saved).unwrap();
+    assert!(!loaded.busy(), "a wind-up is unsaved, like a burst");
+    world.insert(user, loaded);
+    steps(&mut world, &mut schedule, 60);
+    assert!(
+        tagged(&world, "puff").is_empty(),
+        "its payload never leaves"
+    );
+    assert_eq!(mana(&world, user), Some(95.0), "its cost stays spent");
+    assert_eq!(use_ability(&mut world, user, "#0"), Used::Used);
+}
+
+#[test]
+fn a_timed_use_waits_for_another_entrys_burst() {
+    let (mut world, mut schedule) = rig();
+    let burst = Ability::new()
+        .with_payload(puff())
+        .with_weapon(crate::Weapon::new().with_burst(3, 0.11));
+    let user = quickened(
+        &mut world,
+        Abilities::new()
+            .with(DataRef::inline(burst))
+            .with(DataRef::inline(timed())),
+    );
+    assert_eq!(use_ability(&mut world, user, "#0"), Used::Used);
+    let in_flight = |world: &World| {
+        world
+            .get::<Abilities>(user)
+            .unwrap()
+            .weapon_state("#0")
+            .is_some_and(|state| state.burst.is_some())
+    };
+    let mut steps_taken = 0;
+    while in_flight(&world) {
+        assert_eq!(
+            use_ability(&mut world, user, "#1"),
+            Used::NotReady,
+            "step {steps_taken}"
+        );
+        steps(&mut world, &mut schedule, 1);
+        steps_taken += 1;
+        assert!(steps_taken < 60);
+    }
+    assert_eq!(tagged(&world, "puff").len(), 3, "the burst's three");
+    assert_eq!(use_ability(&mut world, user, "#1"), Used::Used);
+    // And the burst's entry waits for the timed use.
+    assert_eq!(use_ability(&mut world, user, "#0"), Used::NotReady);
+}
+
+// Redo 8.7's second plan, Step 7: a use timed by its worn weapon block.
+
+#[test]
+fn a_weapon_timed_use_waits_for_another_entrys_burst() {
+    let (mut world, mut schedule) = rig();
+    // The items' kinds, none of their systems.
+    crate::ItemsPlugin.build(&mut Schedule::new(), &mut world);
+    let blade: crate::ItemBase = serde_json::from_value(json!({
+        "name": "Blade",
+        "icon": "blade",
+        "slot": "main_hand",
+        "weapon": { "damage": { "damage.fire": [1, 1] }, "use_time": 0.8 }
+    }))
+    .unwrap();
+    world.resource_mut::<DataRegistry>().insert("blade", blade);
+    // A share of the main hand's block, with no use time of its own.
+    let shared = || {
+        Ability::new()
+            .with_cost("mana", 5.0)
+            .with_charges(2, 10.0, false)
+            .with_payload(puff())
+            .with_skill(
+                crate::Skill::new()
+                    .with_damage("damage.fire", 1.0, 1.0)
+                    .with_weapon_share(1.0, "main_hand"),
+            )
+    };
+    let holder = |world: &mut World, worn: bool| {
+        let burst = Ability::new()
+            .with_payload(puff())
+            .with_weapon(crate::Weapon::new().with_burst(3, 0.11));
+        let user = quickened(
+            world,
+            Abilities::new()
+                .with(DataRef::inline(burst))
+                .with(DataRef::inline(shared())),
+        );
+        world.insert(
+            user,
+            crate::Inventory::new(1)
+                .with_slot("main_hand", "main_hand")
+                .with_item(crate::Item::new("blade")),
+        );
+        if worn {
+            crate::move_item(
+                world,
+                user,
+                crate::ItemPlace::Cell(0),
+                crate::ItemPlace::worn("main_hand"),
+            )
+            .unwrap();
+        }
+        user
+    };
+    let in_flight = |world: &World, user: Entity| {
+        world
+            .get::<Abilities>(user)
+            .unwrap()
+            .weapon_state("#0")
+            .is_some_and(|state| state.burst.is_some())
+    };
+    // The blade in the bag: the share's use is untimed and fires at once.
+    let bare = holder(&mut world, false);
+    assert_eq!(use_ability(&mut world, bare, "#0"), Used::Used);
+    assert!(in_flight(&world, bare));
+    assert_eq!(use_ability(&mut world, bare, "#1"), Used::Used, "untimed");
+    assert!(!busy(&world, bare));
+    // Worn, the blade's use time times it: it waits for the burst.
+    let user = holder(&mut world, true);
+    assert_eq!(use_ability(&mut world, user, "#0"), Used::Used);
+    let mut steps_taken = 0;
+    while in_flight(&world, user) {
+        assert_eq!(
+            use_ability(&mut world, user, "#1"),
+            Used::NotReady,
+            "step {steps_taken}"
+        );
+        steps(&mut world, &mut schedule, 1);
+        steps_taken += 1;
+        assert!(steps_taken < 60);
+    }
+    assert!(steps_taken > 0);
+    assert_eq!(use_ability(&mut world, user, "#1"), Used::Used);
+    assert!(busy(&world, user), "the blade's use time holds its user");
+    assert_eq!(use_ability(&mut world, user, "#0"), Used::NotReady);
+}
+
+/// A `Floors` table: layer `world` (0) the base, `world_1` (1) floor 1's
+/// copy of it.
+fn floors_table(world: &mut World) {
+    use tungsten_core::{Above, Floors, PhysicsLayers, insert_floors};
+    let physics = PhysicsLayers::new([("world".to_owned(), 0), ("world_1".to_owned(), 1)]);
+    let levels: [(i8, &[&str]); 1] = [(1, &["world_1"])];
+    let table = Floors::new(24.0, Above::Hide, &["world"], &levels, &physics).unwrap();
+    assert!(insert_floors(world, table));
+}
+
+#[test]
+fn two_floors_a_place_has_room_over_another_floors_body_and_summons_take_the_casters_floor() {
+    use tungsten_core::physics::{Collider, RigidBody, RigidBodyBundle};
+    use tungsten_core::{Floor, set_floor};
+    // A caster on floor 1, a static body on floor 0 at x 200 and one on
+    // floor 1 at x 300. Under a table a block placed over floor 0's has
+    // room and over floor 1's none; without one, neither has room. Its
+    // placed and spawned blocks are on floor 1, their bodies in floor 1's
+    // layer after the next step.
+    for table in [false, true] {
+        let (mut world, mut schedule) = place_rig();
+        if table {
+            floors_table(&mut world);
+        }
+        prefab(
+            &mut world,
+            "block",
+            json!({ "tag": "block", "components": { "rigid_body": {
+                "kind": "static", "shape": { "kind": "aabb", "half_extents": [4, 4] }
+            } } }),
+        );
+        let place = insert(
+            &mut world,
+            "place",
+            Ability::new()
+                .with_target(at_spot())
+                .with_payload(place_of("block")),
+        );
+        let spawn = insert(
+            &mut world,
+            "spawn",
+            Ability::new().with_payload(Payload::Spawn {
+                prefab: "block".to_string(),
+                speed: 0.0,
+                offset: 0.0,
+            }),
+        );
+        let user = at(
+            &mut world,
+            0.0,
+            0.0,
+            (Abilities::new().with(place).with(spawn),),
+        );
+        set_floor(&mut world, user, 1);
+        for (x, floor) in [(200.0, 0), (300.0, 1)] {
+            let wall = world.spawn_with(RigidBodyBundle::r#static(
+                Position(Vec2::new(x, 0.0)),
+                Collider::aabb(Vec2::new(6.0, 6.0)),
+            ));
+            set_floor(&mut world, wall, floor);
+        }
+        let spot = at(&mut world, 0.0, 0.0, (Tags::new(["spot"]),));
+        steps(&mut world, &mut schedule, 1);
+        let aim = |world: &mut World, x: f32| {
+            world.insert(spot, Position(Vec2::new(x, 0.0)));
+            world.insert(spot, Transform::from_position(Vec2::new(x, 0.0)));
+        };
+        aim(&mut world, 200.0);
+        let over_floor_0 = if table { Used::Used } else { Used::NoRoom };
+        assert_eq!(
+            use_ability(&mut world, user, "place"),
+            over_floor_0,
+            "table {table}"
+        );
+        aim(&mut world, 300.0);
+        assert_eq!(
+            use_ability(&mut world, user, "place"),
+            Used::NoRoom,
+            "table {table}"
+        );
+        assert_eq!(use_ability(&mut world, user, "spawn"), Used::Used);
+        flush(&mut world);
+        steps(&mut world, &mut schedule, 1);
+        let blocks: Vec<(Option<i8>, u32)> = tagged(&world, "block")
+            .into_iter()
+            .map(|block| {
+                (
+                    world.get::<Floor>(block).map(|floor| floor.0),
+                    world.get::<RigidBody>(block).unwrap().layers,
+                )
+            })
+            .collect();
+        let want = if table {
+            vec![(Some(1), 0b10); 2]
+        } else {
+            vec![(None, 1)]
+        };
+        assert_eq!(blocks, want, "table {table}");
     }
 }

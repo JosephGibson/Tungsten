@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "about": "The benchmark rows `scripts/perf.py` runs (redo 7.3, D-078). Each row: its package and the folder it runs from, its launch (a bench row's TUNGSTEN_BENCH and preset, or an inline script's setup steps and the asserts it ends on), resolution, warm-up frames (setup included), measured frames, repeats, `gpu` (false, true for a GPU run beside each timing run, or \"only\"), owned metrics, validity guards, known-drift metrics, budgets and workload_version.",
+  "about": "The benchmark rows `scripts/perf.py` runs (redo 7.3, D-078). Each row: its package and the folder it runs from, its launch (a bench row's TUNGSTEN_BENCH and preset, or an inline script's setup steps and the asserts it ends on), resolution, warm-up frames (setup included), measured frames, repeats, `gpu` (false, true for a GPU run beside each timing run, or \"only\"), owned metrics, validity guards, known-drift metrics, budgets and workload_version; a row whose frames outrun 50 ms adds `deadline_per_frame_s`, its run deadline's seconds a frame over the 30 s floor.",
   "rows": [
     {
       "name": "physics",
@@ -1154,6 +1154,1065 @@
       "workload_version": 1
     },
     {
+      "name": "navigation",
+      "package": "example-02-bench",
+      "folder": ".",
+      "launch": {
+        "bench": "navigation",
+        "preset": "default"
+      },
+      "resolution": [
+        1920,
+        1080
+      ],
+      "warmup": 60,
+      "frames": 300,
+      "repeat": 5,
+      "gpu": false,
+      "owned": [
+        {
+          "metric": "system.navigate",
+          "stats": [
+            "p50",
+            "p95",
+            "p99"
+          ]
+        },
+        {
+          "metric": "stage.update",
+          "stats": [
+            "p50",
+            "p95"
+          ]
+        }
+      ],
+      "guards": [
+        {
+          "counter": "navigators",
+          "kind": "counter_const"
+        },
+        {
+          "counter": "movers",
+          "kind": "counter_const"
+        },
+        {
+          "counter": "queued",
+          "kind": "counter_max",
+          "max": 24
+        },
+        {
+          "counter": "fields",
+          "kind": "counter_max",
+          "max": 8
+        },
+        {
+          "counter": "repaths",
+          "kind": "counter_min",
+          "min": 24
+        }
+      ],
+      "known_drift": [],
+      "budgets": [],
+      "workload_version": 1
+    },
+    {
+      "name": "perception",
+      "package": "example-02-bench",
+      "folder": ".",
+      "launch": {
+        "bench": "perception",
+        "preset": "default"
+      },
+      "resolution": [
+        1920,
+        1080
+      ],
+      "warmup": 60,
+      "frames": 300,
+      "repeat": 5,
+      "gpu": false,
+      "owned": [
+        {
+          "metric": "system.perceive",
+          "stats": [
+            "p50",
+            "p95",
+            "p99"
+          ]
+        },
+        {
+          "metric": "stage.update",
+          "stats": [
+            "p50",
+            "p95"
+          ]
+        }
+      ],
+      "guards": [
+        {
+          "counter": "perceivers",
+          "kind": "counter_const"
+        },
+        {
+          "counter": "looks",
+          "kind": "counter_max",
+          "max": 4
+        },
+        {
+          "counter": "heard",
+          "kind": "counter_min",
+          "min": 40
+        },
+        {
+          "counter": "dropped",
+          "kind": "counter_max",
+          "max": 0
+        }
+      ],
+      "known_drift": [],
+      "budgets": [],
+      "workload_version": 1
+    },
+    {
+      "name": "minds",
+      "package": "example-02-bench",
+      "folder": ".",
+      "launch": {
+        "bench": "minds",
+        "preset": "default"
+      },
+      "resolution": [
+        1920,
+        1080
+      ],
+      "warmup": 60,
+      "frames": 300,
+      "repeat": 5,
+      "gpu": false,
+      "owned": [
+        {
+          "metric": "system.think",
+          "stats": [
+            "p50",
+            "p95",
+            "p99"
+          ]
+        },
+        {
+          "metric": "system.behave",
+          "stats": [
+            "p50",
+            "p95"
+          ]
+        },
+        {
+          "metric": "stage.update",
+          "stats": [
+            "p50",
+            "p95"
+          ]
+        }
+      ],
+      "guards": [
+        {
+          "counter": "minds",
+          "kind": "counter_const"
+        },
+        {
+          "counter": "adverts",
+          "kind": "counter_const"
+        },
+        {
+          "counter": "choices",
+          "kind": "counter_max",
+          "max": 64
+        },
+        {
+          "counter": "over",
+          "kind": "counter_max",
+          "max": 0
+        },
+        {
+          "counter": "started",
+          "kind": "counter_min",
+          "min": 600
+        }
+      ],
+      "known_drift": [],
+      "budgets": [],
+      "workload_version": 1
+    },
+    {
+      "name": "squads",
+      "package": "example-02-bench",
+      "folder": ".",
+      "launch": {
+        "bench": "squads",
+        "preset": "default"
+      },
+      "resolution": [
+        1920,
+        1080
+      ],
+      "warmup": 60,
+      "frames": 300,
+      "repeat": 5,
+      "gpu": false,
+      "owned": [
+        {
+          "metric": "system.think",
+          "stats": [
+            "p50",
+            "p95",
+            "p99"
+          ]
+        },
+        {
+          "metric": "system.squads",
+          "stats": [
+            "p50",
+            "p95"
+          ]
+        },
+        {
+          "metric": "system.behave",
+          "stats": [
+            "p50"
+          ]
+        },
+        {
+          "metric": "stage.update",
+          "stats": [
+            "p50",
+            "p95"
+          ]
+        }
+      ],
+      "guards": [
+        {
+          "counter": "units",
+          "kind": "counter_const"
+        },
+        {
+          "counter": "squads",
+          "kind": "counter_const"
+        },
+        {
+          "counter": "choices",
+          "kind": "counter_max",
+          "max": 64
+        },
+        {
+          "counter": "lost",
+          "kind": "counter_min",
+          "min": 1
+        }
+      ],
+      "known_drift": [],
+      "budgets": [],
+      "workload_version": 1
+    },
+    {
+      "name": "bullets",
+      "package": "example-02-bench",
+      "folder": ".",
+      "launch": {
+        "bench": "bullets",
+        "preset": "default"
+      },
+      "resolution": [
+        1920,
+        1080
+      ],
+      "warmup": 120,
+      "frames": 300,
+      "repeat": 5,
+      "gpu": false,
+      "owned": [
+        {
+          "metric": "system.projectile_tick",
+          "stats": [
+            "p50",
+            "p95",
+            "p99"
+          ]
+        },
+        {
+          "metric": "system.ability_tick",
+          "stats": [
+            "p50",
+            "p95"
+          ]
+        },
+        {
+          "metric": "stage.update",
+          "stats": [
+            "p50",
+            "p95"
+          ]
+        }
+      ],
+      "guards": [
+        {
+          "counter": "emitters",
+          "kind": "counter_const"
+        },
+        {
+          "counter": "targets",
+          "kind": "counter_const"
+        },
+        {
+          "counter": "rounds",
+          "kind": "counter_min",
+          "min": 1008
+        },
+        {
+          "counter": "rounds",
+          "kind": "counter_max",
+          "max": 2016
+        }
+      ],
+      "known_drift": [],
+      "budgets": [],
+      "workload_version": 1
+    },
+    {
+      "name": "volleys",
+      "package": "example-02-bench",
+      "folder": ".",
+      "launch": {
+        "bench": "volleys",
+        "preset": "default"
+      },
+      "resolution": [
+        1920,
+        1080
+      ],
+      "warmup": 120,
+      "frames": 300,
+      "repeat": 5,
+      "gpu": false,
+      "owned": [
+        {
+          "metric": "system.projectile_tick",
+          "stats": [
+            "p50",
+            "p95",
+            "p99"
+          ]
+        },
+        {
+          "metric": "system.ability_tick",
+          "stats": [
+            "p50",
+            "p95"
+          ]
+        },
+        {
+          "metric": "system.damage_resolve",
+          "stats": [
+            "p50",
+            "p95"
+          ]
+        },
+        {
+          "metric": "stage.update",
+          "stats": [
+            "p50",
+            "p95"
+          ]
+        }
+      ],
+      "guards": [
+        {
+          "counter": "casters",
+          "kind": "counter_const"
+        },
+        {
+          "counter": "targets",
+          "kind": "counter_const"
+        },
+        {
+          "counter": "rounds",
+          "kind": "counter_max",
+          "max": 4608
+        },
+        {
+          "counter": "struck",
+          "kind": "counter_min",
+          "min": 1
+        }
+      ],
+      "known_drift": [],
+      "budgets": [],
+      "workload_version": 1
+    },
+    {
+      "name": "surround",
+      "package": "example-02-bench",
+      "folder": ".",
+      "launch": {
+        "bench": "surround",
+        "preset": "default"
+      },
+      "resolution": [
+        1920,
+        1080
+      ],
+      "warmup": 120,
+      "frames": 300,
+      "repeat": 5,
+      "gpu": false,
+      "owned": [
+        {
+          "metric": "system.steer",
+          "stats": [
+            "p50",
+            "p95",
+            "p99"
+          ]
+        },
+        {
+          "metric": "system.neighbours",
+          "stats": [
+            "p50",
+            "p95"
+          ]
+        },
+        {
+          "metric": "system.top_down_mover",
+          "stats": [
+            "p50",
+            "p95"
+          ]
+        },
+        {
+          "metric": "stage.update",
+          "stats": [
+            "p50",
+            "p95"
+          ]
+        }
+      ],
+      "guards": [
+        {
+          "counter": "attackers",
+          "kind": "counter_const"
+        },
+        {
+          "counter": "slotted",
+          "kind": "counter_min",
+          "min": 48
+        }
+      ],
+      "known_drift": [],
+      "budgets": [],
+      "workload_version": 1
+    },
+    {
+      "name": "crowd",
+      "package": "example-02-bench",
+      "folder": ".",
+      "launch": {
+        "bench": "crowd",
+        "preset": "default"
+      },
+      "resolution": [
+        1920,
+        1080
+      ],
+      "warmup": 120,
+      "frames": 300,
+      "repeat": 5,
+      "gpu": false,
+      "owned": [
+        {
+          "metric": "system.steer",
+          "stats": [
+            "p50",
+            "p95",
+            "p99"
+          ]
+        },
+        {
+          "metric": "system.neighbours",
+          "stats": [
+            "p50",
+            "p95"
+          ]
+        },
+        {
+          "metric": "system.influence",
+          "stats": [
+            "p50",
+            "p95"
+          ]
+        },
+        {
+          "metric": "system.navigate",
+          "stats": [
+            "p50"
+          ]
+        },
+        {
+          "metric": "stage.update",
+          "stats": [
+            "p50",
+            "p95"
+          ]
+        }
+      ],
+      "guards": [
+        {
+          "counter": "agents",
+          "kind": "counter_const"
+        },
+        {
+          "counter": "stalled",
+          "kind": "counter_max",
+          "max": 120
+        },
+        {
+          "counter": "far",
+          "kind": "counter_min",
+          "min": 1
+        }
+      ],
+      "known_drift": [],
+      "budgets": [],
+      "workload_version": 1
+    },
+    {
+      "name": "encounters",
+      "package": "example-02-bench",
+      "folder": ".",
+      "launch": {
+        "bench": "encounters",
+        "preset": "default"
+      },
+      "resolution": [
+        1920,
+        1080
+      ],
+      "warmup": 120,
+      "frames": 300,
+      "repeat": 5,
+      "gpu": false,
+      "owned": [
+        {
+          "metric": "system.relations",
+          "stats": [
+            "p50",
+            "p95"
+          ]
+        },
+        {
+          "metric": "system.perceive",
+          "stats": [
+            "p50",
+            "p95"
+          ]
+        },
+        {
+          "metric": "system.think",
+          "stats": [
+            "p50",
+            "p95",
+            "p99"
+          ]
+        },
+        {
+          "metric": "system.neighbours",
+          "stats": [
+            "p50"
+          ]
+        },
+        {
+          "metric": "stage.update",
+          "stats": [
+            "p50",
+            "p95"
+          ]
+        }
+      ],
+      "guards": [
+        {
+          "counter": "villagers",
+          "kind": "counter_const"
+        },
+        {
+          "counter": "quiet",
+          "kind": "counter_max",
+          "max": 120
+        },
+        {
+          "counter": "unseen",
+          "kind": "counter_max",
+          "max": 240
+        }
+      ],
+      "known_drift": [],
+      "budgets": [],
+      "workload_version": 1
+    },
+    {
+      "name": "sim",
+      "package": "example-02-bench",
+      "folder": ".",
+      "launch": {
+        "bench": "sim",
+        "preset": "default"
+      },
+      "resolution": [
+        1920,
+        1080
+      ],
+      "warmup": 120,
+      "frames": 300,
+      "repeat": 5,
+      "gpu": false,
+      "owned": [
+        {
+          "metric": "stage.update",
+          "stats": [
+            "p50",
+            "p95"
+          ]
+        },
+        {
+          "metric": "system.sim_pass",
+          "stats": [
+            "p95"
+          ]
+        }
+      ],
+      "guards": [
+        {
+          "counter": "characters",
+          "kind": "counter_const"
+        },
+        {
+          "counter": "rows",
+          "kind": "counter_const"
+        },
+        {
+          "counter": "near",
+          "kind": "counter_min",
+          "min": 1
+        }
+      ],
+      "known_drift": [],
+      "budgets": [],
+      "workload_version": 1
+    },
+    {
+      "name": "sim-fast",
+      "package": "example-02-bench",
+      "folder": ".",
+      "launch": {
+        "bench": "sim",
+        "preset": "fast"
+      },
+      "resolution": [
+        1920,
+        1080
+      ],
+      "warmup": 120,
+      "frames": 300,
+      "deadline_per_frame_s": 0.25,
+      "repeat": 5,
+      "gpu": false,
+      "owned": [
+        {
+          "metric": "stage.update",
+          "stats": [
+            "p50",
+            "p95"
+          ]
+        },
+        {
+          "metric": "system.sim_pass",
+          "stats": [
+            "p95"
+          ]
+        }
+      ],
+      "guards": [
+        {
+          "counter": "characters",
+          "kind": "counter_const"
+        },
+        {
+          "counter": "rows",
+          "kind": "counter_const"
+        },
+        {
+          "counter": "near",
+          "kind": "counter_min",
+          "min": 1
+        }
+      ],
+      "known_drift": [],
+      "budgets": [],
+      "workload_version": 1
+    },
+    {
+      "name": "sim-front",
+      "package": "example-02-bench",
+      "folder": ".",
+      "launch": {
+        "bench": "sim",
+        "preset": "front"
+      },
+      "resolution": [
+        1920,
+        1080
+      ],
+      "warmup": 120,
+      "frames": 300,
+      "repeat": 5,
+      "gpu": false,
+      "owned": [
+        {
+          "metric": "system.sim_pass",
+          "stats": [
+            "p95",
+            "p99"
+          ]
+        }
+      ],
+      "guards": [
+        {
+          "counter": "characters",
+          "kind": "counter_const"
+        },
+        {
+          "counter": "rows",
+          "kind": "counter_const"
+        }
+      ],
+      "known_drift": [],
+      "budgets": [],
+      "workload_version": 1
+    },
+    {
+      "name": "sim-sweep",
+      "package": "example-02-bench",
+      "folder": ".",
+      "launch": {
+        "bench": "sim",
+        "preset": "sweep"
+      },
+      "resolution": [
+        1920,
+        1080
+      ],
+      "warmup": 120,
+      "frames": 300,
+      "repeat": 5,
+      "gpu": false,
+      "owned": [
+        {
+          "metric": "system.tiers",
+          "stats": [
+            "p95"
+          ]
+        },
+        {
+          "metric": "stage.update",
+          "stats": [
+            "p95"
+          ]
+        }
+      ],
+      "guards": [
+        {
+          "counter": "characters",
+          "kind": "counter_const"
+        },
+        {
+          "counter": "near",
+          "kind": "counter_min",
+          "min": 1
+        },
+        {
+          "counter": "swaps",
+          "kind": "counter_max",
+          "max": 64
+        }
+      ],
+      "known_drift": [],
+      "budgets": [],
+      "workload_version": 1
+    },
+    {
+      "name": "sim-skip",
+      "package": "example-02-bench",
+      "folder": ".",
+      "launch": {
+        "bench": "sim",
+        "preset": "skip"
+      },
+      "resolution": [
+        1920,
+        1080
+      ],
+      "warmup": 3,
+      "frames": 5,
+      "deadline_per_frame_s": 40,
+      "repeat": 5,
+      "gpu": false,
+      "owned": [
+        {
+          "metric": "system.sim_skip",
+          "stats": [
+            "p50",
+            "p95"
+          ]
+        }
+      ],
+      "guards": [
+        {
+          "counter": "characters",
+          "kind": "counter_const"
+        },
+        {
+          "counter": "rows",
+          "kind": "counter_const"
+        }
+      ],
+      "known_drift": [],
+      "budgets": [],
+      "workload_version": 1
+    },
+    {
+      "name": "sim-catchup",
+      "package": "example-02-bench",
+      "folder": ".",
+      "launch": {
+        "bench": "sim",
+        "preset": "catchup"
+      },
+      "resolution": [
+        1920,
+        1080
+      ],
+      "warmup": 3,
+      "frames": 30,
+      "deadline_per_frame_s": 1.5,
+      "repeat": 5,
+      "gpu": false,
+      "owned": [
+        {
+          "metric": "system.sim_catchup",
+          "stats": [
+            "p50",
+            "p95"
+          ]
+        }
+      ],
+      "guards": [
+        {
+          "counter": "promoted",
+          "kind": "counter_const"
+        },
+        {
+          "counter": "rows",
+          "kind": "counter_const"
+        }
+      ],
+      "known_drift": [],
+      "budgets": [],
+      "workload_version": 1
+    },
+    {
+      "name": "sim-save",
+      "package": "example-02-bench",
+      "folder": ".",
+      "launch": {
+        "bench": "sim",
+        "preset": "save"
+      },
+      "resolution": [
+        1920,
+        1080
+      ],
+      "warmup": 3,
+      "frames": 30,
+      "deadline_per_frame_s": 1.5,
+      "repeat": 5,
+      "gpu": false,
+      "owned": [
+        {
+          "metric": "system.sim_save",
+          "stats": [
+            "p50",
+            "p95"
+          ]
+        }
+      ],
+      "guards": [
+        {
+          "counter": "characters",
+          "kind": "counter_const"
+        },
+        {
+          "counter": "bytes",
+          "kind": "counter_min",
+          "min": 1
+        }
+      ],
+      "known_drift": [],
+      "budgets": [],
+      "workload_version": 1
+    },
+    {
+      "name": "horde",
+      "package": "example-02-bench",
+      "folder": ".",
+      "launch": {
+        "bench": "horde",
+        "preset": "default"
+      },
+      "resolution": [
+        1920,
+        1080
+      ],
+      "warmup": 120,
+      "frames": 300,
+      "repeat": 5,
+      "gpu": false,
+      "owned": [
+        {
+          "metric": "system.horde_cast",
+          "stats": [
+            "p50",
+            "p95",
+            "p99"
+          ]
+        },
+        {
+          "metric": "system.ability_tick",
+          "stats": [
+            "p50",
+            "p95"
+          ]
+        },
+        {
+          "metric": "system.effect_tick",
+          "stats": [
+            "p50",
+            "p95"
+          ]
+        },
+        {
+          "metric": "stage.update",
+          "stats": [
+            "p50",
+            "p95"
+          ]
+        }
+      ],
+      "guards": [
+        {
+          "counter": "monsters",
+          "kind": "counter_const"
+        },
+        {
+          "counter": "sheets",
+          "kind": "counter_min",
+          "min": 240
+        },
+        {
+          "counter": "sheets",
+          "kind": "counter_max",
+          "max": 252
+        },
+        {
+          "counter": "lines",
+          "kind": "counter_min",
+          "min": 29
+        },
+        {
+          "counter": "refused",
+          "kind": "counter_max",
+          "max": 0
+        },
+        {
+          "counter": "statuses",
+          "kind": "counter_min",
+          "min": 39
+        },
+        {
+          "counter": "statuses",
+          "kind": "counter_max",
+          "max": 41
+        }
+      ],
+      "known_drift": [],
+      "budgets": [],
+      "workload_version": 1
+    },
+    {
+      "name": "loot",
+      "package": "example-02-bench",
+      "folder": ".",
+      "launch": {
+        "bench": "loot",
+        "preset": "default"
+      },
+      "resolution": [
+        1920,
+        1080
+      ],
+      "warmup": 60,
+      "frames": 300,
+      "repeat": 5,
+      "gpu": false,
+      "owned": [
+        {
+          "metric": "system.loot_roll",
+          "stats": [
+            "p50",
+            "p95",
+            "p99"
+          ]
+        },
+        {
+          "metric": "system.monster_rarity_apply",
+          "stats": [
+            "p50",
+            "p95"
+          ]
+        },
+        {
+          "metric": "stage.update",
+          "stats": [
+            "p50",
+            "p95"
+          ]
+        }
+      ],
+      "guards": [
+        {
+          "counter": "rolls",
+          "kind": "counter_const"
+        },
+        {
+          "counter": "monsters",
+          "kind": "counter_const"
+        },
+        {
+          "counter": "refused",
+          "kind": "counter_max",
+          "max": 0
+        }
+      ],
+      "known_drift": [],
+      "budgets": [],
+      "workload_version": 1
+    },
+    {
       "name": "gpu-cones",
       "package": "example-02-bench",
       "folder": ".",
@@ -1186,6 +2245,128 @@
         }
       ],
       "guards": [],
+      "known_drift": [],
+      "budgets": [],
+      "workload_version": 1
+    },
+    {
+      "name": "iso",
+      "package": "example-02-bench",
+      "folder": ".",
+      "launch": {
+        "bench": "iso",
+        "preset": "default"
+      },
+      "resolution": [
+        1920,
+        1080
+      ],
+      "warmup": 60,
+      "frames": 300,
+      "repeat": 5,
+      "gpu": false,
+      "owned": [
+        {
+          "metric": "stage.extract",
+          "stats": [
+            "p50",
+            "p95"
+          ]
+        },
+        {
+          "metric": "stage.render_encode",
+          "stats": [
+            "p50",
+            "p95"
+          ]
+        },
+        {
+          "metric": "system.depth_sort",
+          "stats": [
+            "p50",
+            "p95"
+          ]
+        }
+      ],
+      "guards": [
+        {
+          "counter": "actors",
+          "kind": "counter_const"
+        },
+        {
+          "counter": "standing",
+          "kind": "counter_const"
+        },
+        {
+          "counter": "ground",
+          "kind": "counter_const"
+        },
+        {
+          "counter": "batches",
+          "kind": "counter_max",
+          "max": 4
+        }
+      ],
+      "known_drift": [],
+      "budgets": [],
+      "workload_version": 1
+    },
+    {
+      "name": "floors",
+      "package": "example-02-bench",
+      "folder": ".",
+      "launch": {
+        "bench": "floors",
+        "preset": "default"
+      },
+      "resolution": [
+        1920,
+        1080
+      ],
+      "warmup": 120,
+      "frames": 300,
+      "repeat": 5,
+      "gpu": false,
+      "owned": [
+        {
+          "metric": "system.navigate",
+          "stats": [
+            "p50",
+            "p95",
+            "p99"
+          ]
+        },
+        {
+          "metric": "system.physics_step",
+          "stats": [
+            "p50",
+            "p95"
+          ]
+        },
+        {
+          "metric": "stage.extract",
+          "stats": [
+            "p50",
+            "p95"
+          ]
+        }
+      ],
+      "guards": [
+        {
+          "counter": "residents",
+          "kind": "counter_const"
+        },
+        {
+          "counter": "climbs",
+          "kind": "counter_min",
+          "min": 1
+        },
+        {
+          "counter": "batches",
+          "kind": "counter_max",
+          "max": 4
+        }
+      ],
       "known_drift": [],
       "budgets": [],
       "workload_version": 1

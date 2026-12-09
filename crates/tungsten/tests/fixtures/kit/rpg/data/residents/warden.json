@@ -1,0 +1,7 @@
+{
+  "warden": {
+    "prefab": "quay_warden",
+    "schedule": "ferryman",
+    "home": "inn.bed"
+  }
+}

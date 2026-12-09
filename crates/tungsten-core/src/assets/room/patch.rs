@@ -36,7 +36,7 @@ use std::fmt;
 
 use glam::{Vec2, Vec3};
 
-use super::spawn::RegisteredTileset;
+use super::spawn::{RegisteredTileset, put_on_floor, set_orientation};
 use super::{
     CompiledRoom, ROOM_OBJECT_LAYER, Room, RoomCommand, RoomCommandError, RoomContext, RoomJournal,
     RoomObject, RoomRegistry, TILESET_VERSION, Tileset, hint,
@@ -46,7 +46,9 @@ use crate::assets::tilemap::{MapObject, TileIndex, TilemapData};
 use crate::assets::{
     PrefabError, PrefabRegistry, PreparedPrefab, TilemapInstance, TilemapRegistry,
 };
+use crate::camera::Orientation;
 use crate::ecs::{CommandBuffer, Entity, World};
+use crate::floors::{Floors, insert_floors, set_floor};
 use crate::lighting::AmbientLight;
 use crate::physics::PhysicsLayers;
 use crate::post::{PostPass, PostStack};
@@ -72,7 +74,7 @@ pub struct RoomPatch {
     pub respawned: Vec<String>,
     /// Whether its places changed.
     pub places: bool,
-    /// Whether its `post` or `ambient` changed.
+    /// Whether its `post`, `ambient`, `orientation` or `floors` changed.
     pub settings: bool,
 }
 
@@ -115,7 +117,7 @@ impl fmt::Display for RoomPatch {
             parts.push("its places".to_owned());
         }
         if self.settings {
-            parts.push("its post or ambient".to_owned());
+            parts.push("its post, ambient, orientation or floors".to_owned());
         }
         if parts.is_empty() {
             write!(f, "room `{}` unchanged", self.room)
@@ -213,13 +215,18 @@ enum MapWrite {
 }
 
 /// A live instance's changes: what despawns, what spawns with its name,
-/// and the settings set again.
+/// the settings set again, and the floors: the table set again, a spawn's
+/// floor by its name and each surviving object's new floor.
 struct Live {
     instance: Entity,
     despawn: Vec<Entity>,
     spawn: Vec<(PreparedPrefab, String)>,
     post: Option<Vec<PostPass>>,
     ambient: Option<Vec3>,
+    orientation: Option<Orientation>,
+    table: Option<Floors>,
+    floors: BTreeMap<String, i8>,
+    refloor: Vec<(Entity, i8)>,
 }
 
 /// What a patch's spawn carries through its flush, so the patch finds the
@@ -480,11 +487,26 @@ impl World {
 
         let rooms = self.rooms_with(id)?;
         let before = &rooms.rooms[id].compiled;
+        let before_orientation = rooms.rooms[id].document.orientation;
+        // Every object of a room without `floors` is on floor 0.
+        let (old_floors, new_floors) =
+            if rooms.rooms[id].document.floors.is_some() || document.floors.is_some() {
+                (
+                    object_floors(id, &rooms.rooms[id].document),
+                    object_floors(id, &document),
+                )
+            } else {
+                (BTreeMap::new(), BTreeMap::new())
+            };
         let mut report = RoomPatch {
             room: id.to_owned(),
-            objects: before.map.object_layers != compiled.map.object_layers,
+            objects: before.map.object_layers != compiled.map.object_layers
+                || old_floors != new_floors,
             places: before.places != compiled.places,
-            settings: before.post != compiled.post || before.ambient != compiled.ambient,
+            settings: before.post != compiled.post
+                || before.ambient != compiled.ambient
+                || before_orientation != document.orientation
+                || before.floors != compiled.floors,
             ..RoomPatch::default()
         };
         let map = map_write(&before.map, &compiled.map);
@@ -493,6 +515,7 @@ impl World {
             .filter(|&instance| self.is_alive(instance));
         let mut despawn = Vec::new();
         let mut spawn_names = BTreeSet::new();
+        let mut refloor = Vec::new();
         if instance.is_some() {
             let state = self.get_resource::<SaveState>();
             let holder = |name: &str| {
@@ -539,6 +562,15 @@ impl World {
                     return Err(fail(format!("save name `{name}` is held by a live entity")));
                 }
             }
+            // A surviving object whose floor the document changed moves.
+            for (name, &floor) in &new_floors {
+                if spawn_names.contains(name) || old_floors.get(name) == Some(&floor) {
+                    continue;
+                }
+                if let Some(entity) = holder(name).filter(|entity| !despawn.contains(entity)) {
+                    refloor.push((entity, floor));
+                }
+            }
         }
         let live = match instance {
             Some(instance) => {
@@ -551,6 +583,15 @@ impl World {
                 let ambient = (before.ambient != compiled.ambient)
                     .then_some(compiled.ambient)
                     .flatten();
+                let orientation = (before_orientation != document.orientation)
+                    .then_some(document.orientation)
+                    .flatten();
+                let table = (before.floors != compiled.floors)
+                    .then(|| compiled.floors.as_deref().cloned())
+                    .flatten();
+                let floors = (new_floors.into_iter())
+                    .filter(|(name, floor)| *floor != 0 && spawn_names.contains(name))
+                    .collect();
                 let spawn = if spawn_names.is_empty() {
                     Vec::new()
                 } else {
@@ -565,6 +606,10 @@ impl World {
                     spawn,
                     post,
                     ambient,
+                    orientation,
+                    table,
+                    floors,
+                    refloor,
                 })
             }
             None => None,
@@ -614,16 +659,28 @@ impl World {
             entry.compiled = compiled;
         }
         if let Some(live) = live {
+            // The table first, so what spawns takes its floor's layers.
+            if let Some(table) = live.table {
+                insert_floors(self, table);
+            }
             for entity in live.despawn {
                 self.despawn(entity);
             }
+            let floored = self.has_resource::<Floors>();
             for (prefab, object) in live.spawn {
                 let Some(entity) = spawn_from(self, live.instance, prefab) else {
                     continue;
                 };
+                let floor = live.floors.get(&object).copied().unwrap_or(0);
+                if floor != 0 || floored {
+                    put_on_floor(self, entity, floor);
+                }
                 if let Err(err) = name(self, entity, Some(&id), &object) {
                     log::error!("room `{id}`: {err}");
                 }
+            }
+            for (entity, floor) in live.refloor {
+                set_floor(self, entity, floor);
             }
             if let Some(post) = live.post {
                 self.insert_resource(PostStack(post));
@@ -631,6 +688,7 @@ impl World {
             if let Some(ambient) = live.ambient {
                 self.insert_resource(AmbientLight(ambient));
             }
+            set_orientation(self, live.orientation);
         }
         if clear && let Some(journal) = self.get_resource_mut::<RoomJournal>() {
             journal.clear(&id);
@@ -755,6 +813,13 @@ fn objects_of(map: &TilemapData) -> BTreeMap<&str, &MapObject> {
         .filter(|layer| layer.name == ROOM_OBJECT_LAYER)
         .flat_map(|layer| &layer.objects)
         .map(|object| (object.name.as_str(), object))
+        .collect()
+}
+
+/// Each object's floor in room `id`'s `document`, by its name.
+fn object_floors(id: &str, document: &Room) -> BTreeMap<String, i8> {
+    (document.objects.iter())
+        .map(|object| (format!("{id}.{}", object.id), object.floor))
         .collect()
 }
 

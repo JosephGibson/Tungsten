@@ -1,0 +1,5 @@
+{
+  "intensity": { "max": 1, "rate": 0 },
+  "grant": ["status.eating"],
+  "modifiers": [{ "stat": "food_rate", "modifier": { "add": 0.9 } }]
+}

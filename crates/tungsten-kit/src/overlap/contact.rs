@@ -24,6 +24,7 @@ use crate::foundation::saved::order_of;
 use crate::foundation::tags::{TagFilter, TagFilterDef, Tags};
 use crate::foundation::{non_negative, optional_vec2, positive};
 use crate::lifecycle::ended::Despawning;
+use crate::lifecycle::hit_stop::Stopped;
 use crate::overlap::grid::{
     Blow, HitGrid, ensure_emitter, first_contact, spares, strike_with, sweep_of,
 };
@@ -883,7 +884,8 @@ struct ContactRunner {
 }
 
 impl ContactRunner {
-    /// Runs every contact damage, in entity order, against the step's grid.
+    /// Runs every contact damage, in entity order, against the step's grid;
+    /// a stopped entity's waits, its clock held.
     fn run(&mut self, world: &mut World) {
         let dt = f64::from(world.get_resource::<Time>().map_or(0.0, Time::delta));
         let Some(grid) = world.remove_resource::<HitGrid>() else {
@@ -894,6 +896,7 @@ impl ContactRunner {
             .extend(world.query_filtered::<Entity, With<ContactDamage>>());
         let order = order_of(world);
         self.hitters.sort_by_key(|&entity| order.key(entity));
+        Stopped::of(world).drop_from(&mut self.hitters);
         for i in 0..self.hitters.len() {
             let hitter = self.hitters[i];
             if world.has::<Despawning>(hitter) {

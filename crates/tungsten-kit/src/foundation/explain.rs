@@ -90,7 +90,11 @@ impl KitExplain {
             .rev()
             .find_map(|record| match record {
                 ExplainRecord::Hit(hit) => Some(hit.clone()),
-                ExplainRecord::Sheet(_) | ExplainRecord::Rate(_) | ExplainRecord::Skip(_) => None,
+                ExplainRecord::Sheet(_)
+                | ExplainRecord::Rate(_)
+                | ExplainRecord::Skip(_)
+                | ExplainRecord::Choice(_)
+                | ExplainRecord::Steer(_) => None,
             })
     }
 
@@ -103,7 +107,11 @@ impl KitExplain {
             .rev()
             .find_map(|record| match record {
                 ExplainRecord::Sheet(sheet) => Some(sheet.clone()),
-                ExplainRecord::Hit(_) | ExplainRecord::Rate(_) | ExplainRecord::Skip(_) => None,
+                ExplainRecord::Hit(_)
+                | ExplainRecord::Rate(_)
+                | ExplainRecord::Skip(_)
+                | ExplainRecord::Choice(_)
+                | ExplainRecord::Steer(_) => None,
             })
     }
 
@@ -116,7 +124,24 @@ impl KitExplain {
             .rev()
             .find_map(|record| match record {
                 ExplainRecord::Rate(rate) => Some(rate.clone()),
-                ExplainRecord::Sheet(_) | ExplainRecord::Hit(_) | ExplainRecord::Skip(_) => None,
+                ExplainRecord::Sheet(_)
+                | ExplainRecord::Hit(_)
+                | ExplainRecord::Skip(_)
+                | ExplainRecord::Choice(_)
+                | ExplainRecord::Steer(_) => None,
+            })
+    }
+
+    /// The latest choice's record (redo 8.2's second plan).
+    #[must_use]
+    pub fn last_choice(&self) -> Option<crate::ai::choice::ChoiceRecord> {
+        self.ring
+            .borrow()
+            .iter()
+            .rev()
+            .find_map(|record| match record {
+                ExplainRecord::Choice(choice) => Some(choice.clone()),
+                _ => None,
             })
     }
 
@@ -129,6 +154,19 @@ impl KitExplain {
             .rev()
             .find_map(|record| match record {
                 ExplainRecord::Skip(skip) => Some(skip.clone()),
+                _ => None,
+            })
+    }
+
+    /// The latest steer's record (8.14's first plan).
+    #[must_use]
+    pub fn last_steer(&self) -> Option<crate::ai::pattern::SteerRecord> {
+        self.ring
+            .borrow()
+            .iter()
+            .rev()
+            .find_map(|record| match record {
+                ExplainRecord::Steer(steer) => Some(steer.clone()),
                 _ => None,
             })
     }
@@ -148,6 +186,21 @@ impl KitExplain {
     /// Drops every record.
     pub fn clear(&mut self) {
         self.ring.get_mut().clear();
+    }
+
+    /// The `back`-th latest hit on `target` it holds, 0 the latest (redo
+    /// 8.7).
+    pub(crate) fn hit_on(&self, target: Entity, back: usize) -> Option<HitRecord> {
+        self.ring
+            .borrow()
+            .iter()
+            .rev()
+            .filter_map(|record| match record {
+                ExplainRecord::Hit(hit) if hit.target == target => Some(hit),
+                _ => None,
+            })
+            .nth(back)
+            .cloned()
     }
 
     /// Keeps `record`, dropping the oldest past the capacity.
@@ -174,6 +227,12 @@ pub enum ExplainRecord {
     /// Where a skip ended and why, with its watched holders' events (redo
     /// 8.9), a record [`skip`](crate::sim::skip) made.
     Skip(crate::sim::SkipRecord),
+    /// A mind's choice (redo 8.2's second plan), a record each choice makes
+    /// while the World holds the ring, and [`explain_choice`](crate::explain_choice)'s.
+    Choice(crate::ai::choice::ChoiceRecord),
+    /// Why a pattern holder steers as it does (8.14's first plan), a record
+    /// [`explain_steer`](crate::explain_steer) made.
+    Steer(crate::ai::pattern::SteerRecord),
 }
 
 /// Where a line was read: into a sheet at its use, or at its hit.
@@ -236,6 +295,9 @@ pub struct StatRecord {
     pub sums: Sums,
     /// The bounds the value is clamped to.
     pub clamp: [f32; 2],
+    /// A factor the clamped sums are scaled by after, and the stat it is
+    /// read from: a cost's `cost_scale` (redo 8.7).
+    pub scale: Option<(String, f32)>,
     /// The value the sheet took.
     pub value: f32,
 }
@@ -328,7 +390,7 @@ pub struct PartRecord {
 }
 
 /// A sheet a use resolved: the holder, the ability, the skill's level,
-/// each sheet stat and each part.
+/// its linked supports, each sheet stat and each part.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct SheetRecord {
@@ -338,11 +400,54 @@ pub struct SheetRecord {
     pub ability: String,
     /// The skill's level at the use.
     pub level: f32,
+    /// The supports its entry links, in link order, each applied or inert
+    /// (redo 8.7).
+    pub supports: Vec<SupportRecord>,
     /// `skill_level`, `crit_chance`, `crit_multiplier`, `cost` (when the
     /// skill has one) and `cooldown`.
     pub stats: Vec<StatRecord>,
     /// Its parts, in order.
     pub parts: Vec<PartRecord>,
+}
+
+/// A support linked to a sheet's skill, as its resolve met it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct SupportRecord {
+    /// Its `supports` entry's ID.
+    pub id: String,
+    /// Whether its lines and added tags joined the sheet.
+    pub applied: bool,
+    /// Why not, when inert.
+    pub reason: Option<InertReason>,
+}
+
+/// Why a linked support was inert.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum InertReason {
+    /// Its filter misses the skill's own tags: each `all` name missing,
+    /// the `any` names when none is there, each `none` name there.
+    Filter(Vec<String>),
+    /// An earlier applied support shares its group: that support's ID.
+    Group(String),
+    /// No `supports` entry has its ID.
+    Unknown,
+}
+
+impl fmt::Display for SupportRecord {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match &self.reason {
+            None => write!(f, "support {} applied", self.id),
+            Some(InertReason::Filter(names)) => {
+                write!(f, "support {} inert: filter, {}", self.id, names.join(", "))
+            }
+            Some(InertReason::Group(earlier)) => {
+                write!(f, "support {} inert: group, after {earlier}", self.id)
+            }
+            Some(InertReason::Unknown) => write!(f, "support {} inert: unknown", self.id),
+        }
+    }
 }
 
 /// A hit's crit as the resolve met it.
@@ -566,7 +671,7 @@ fn lists(filter: &TagFilter) -> [Vec<String>; 3] {
 
 /// A scope's filters as the listing writes them: `with skill.spell`,
 /// `while status.focused`, `against status.chilled`.
-fn filter_text(scope: &Scope) -> String {
+pub(crate) fn filter_text(scope: &Scope) -> String {
     let mut out = Vec::new();
     for (word, filter) in [
         ("with", scope.context_filter()),
@@ -625,6 +730,30 @@ pub(crate) fn write_line(
     )
 }
 
+/// A stat's head line: its value, clamp and sums, then its scale when it
+/// has one, so the arithmetic shown is the value taken (`cost 5.00 in [0,
+/// inf]: 10.00 × 1.00 × 1.00 × 0.50 mana_scale`).
+pub(crate) fn write_stat(
+    f: &mut fmt::Formatter<'_>,
+    indent: &str,
+    stat: &StatRecord,
+) -> fmt::Result {
+    let [min, max] = stat.clamp;
+    write!(
+        f,
+        "{indent}{} {:.2} in [{min}, {max}]: {:.2} × {:.2} × {:.2}",
+        stat.stat,
+        stat.value,
+        stat.sums.add(),
+        1.0 + stat.sums.pct(),
+        stat.sums.mul()
+    )?;
+    match &stat.scale {
+        Some((name, factor)) => writeln!(f, " × {factor:.2} {name}"),
+        None => writeln!(f),
+    }
+}
+
 fn modifier_value(modifier: Modifier) -> f32 {
     match modifier {
         Modifier::Add(v) | Modifier::Pct(v) | Modifier::Mul(v) | Modifier::Override(v) => v,
@@ -673,17 +802,11 @@ impl fmt::Display for SheetRecord {
             "sheet {} of {} at level {}",
             self.ability, self.holder, self.level
         )?;
+        for support in &self.supports {
+            writeln!(f, "  {support}")?;
+        }
         for stat in &self.stats {
-            let [min, max] = stat.clamp;
-            writeln!(
-                f,
-                "  {} {:.2} in [{min}, {max}]: {:.2} × {:.2} × {:.2}",
-                stat.stat,
-                stat.value,
-                stat.sums.add(),
-                1.0 + stat.sums.pct(),
-                stat.sums.mul()
-            )?;
+            write_stat(f, "  ", stat)?;
             for line in &stat.lines {
                 write_line(f, "    ", line)?;
             }
@@ -777,6 +900,8 @@ impl fmt::Display for ExplainRecord {
             ExplainRecord::Hit(hit) => hit.fmt(f),
             ExplainRecord::Rate(rate) => rate.fmt(f),
             ExplainRecord::Skip(skip) => skip.fmt(f),
+            ExplainRecord::Choice(choice) => choice.fmt(f),
+            ExplainRecord::Steer(steer) => steer.fmt(f),
         }
     }
 }

@@ -128,6 +128,102 @@
     },
     "pointman": {
       "path": "prefabs/pointman.json"
+    },
+    "rifleman": {
+      "path": "prefabs/rifleman.json"
+    },
+    "blast_door": {
+      "path": "prefabs/blast_door.json"
+    },
+    "hound": {
+      "path": "prefabs/hound.json"
+    },
+    "strider": {
+      "path": "prefabs/strider.json"
+    },
+    "sentry_post": {
+      "path": "prefabs/sentry_post.json"
+    },
+    "gunner": {
+      "path": "prefabs/gunner.json"
+    },
+    "ammo_crate": {
+      "path": "prefabs/ammo_crate.json"
+    },
+    "trooper": {
+      "path": "prefabs/trooper.json"
+    },
+    "trooper_a": {
+      "path": "prefabs/trooper_a.json"
+    },
+    "trooper_b": {
+      "path": "prefabs/trooper_b.json"
+    },
+    "flanker": {
+      "path": "prefabs/flanker.json"
+    },
+    "rally_post": {
+      "path": "prefabs/rally_post.json"
+    },
+    "scatterer": {
+      "path": "prefabs/scatterer.json"
+    },
+    "pellet": {
+      "path": "prefabs/pellet.json"
+    },
+    "carbineer": {
+      "path": "prefabs/carbineer.json"
+    },
+    "pulse_round": {
+      "path": "prefabs/pulse_round.json"
+    },
+    "minigunner": {
+      "path": "prefabs/minigunner.json"
+    },
+    "ricocheter": {
+      "path": "prefabs/ricocheter.json"
+    },
+    "ricochet_round": {
+      "path": "prefabs/ricochet_round.json"
+    },
+    "plated_drone": {
+      "path": "prefabs/plated_drone.json"
+    },
+    "heavy_gunner": {
+      "path": "prefabs/heavy_gunner.json"
+    },
+    "heavy_round": {
+      "path": "prefabs/heavy_round.json"
+    },
+    "vault": {
+      "path": "prefabs/vault.json"
+    },
+    "spawn_pad": {
+      "path": "prefabs/spawn_pad.json"
+    },
+    "vault_drone": {
+      "path": "prefabs/vault_drone.json"
+    },
+    "wedge_lead": {
+      "path": "prefabs/wedge_lead.json"
+    },
+    "wedge_trooper": {
+      "path": "prefabs/wedge_trooper.json"
+    },
+    "wary_trooper": {
+      "path": "prefabs/wary_trooper.json"
+    },
+    "picket": {
+      "path": "prefabs/picket.json"
+    },
+    "blue_runner": {
+      "path": "prefabs/blue_runner.json"
+    },
+    "red_runner": {
+      "path": "prefabs/red_runner.json"
+    },
+    "spotter": {
+      "path": "prefabs/spotter.json"
     }
   },
   "data": {
@@ -137,6 +233,12 @@
       },
       "state": {
         "path": "data/state_tags.json"
+      },
+      "minds": {
+        "path": "data/mind_tags.json"
+      },
+      "waves": {
+        "path": "data/wave_tags.json"
       }
     },
     "cue_rules": {
@@ -179,6 +281,15 @@
       },
       "dissolved": {
         "path": "data/effects/dissolved.json"
+      },
+      "resupplied": {
+        "path": "data/effects/resupplied.json"
+      },
+      "routed": {
+        "path": "data/effects/routed.json"
+      },
+      "jammed": {
+        "path": "data/effects/jammed.json"
       }
     },
     "abilities": {
@@ -202,11 +313,29 @@
       },
       "lay_mine": {
         "path": "data/abilities/lay_mine.json"
+      },
+      "scattergun": {
+        "path": "data/abilities/scattergun.json"
+      },
+      "pulse_carbine": {
+        "path": "data/abilities/pulse_carbine.json"
+      },
+      "minigun": {
+        "path": "data/abilities/minigun.json"
+      },
+      "ricochet": {
+        "path": "data/abilities/ricochet.json"
+      },
+      "heavy_shot": {
+        "path": "data/abilities/heavy_shot.json"
       }
     },
     "stats": {
       "game": {
         "path": "data/stats.json"
+      },
+      "minds": {
+        "path": "data/stats/minds.json"
       }
     },
     "interactions": {
@@ -218,6 +347,46 @@
       },
       "corrupt": {
         "path": "data/interactions/corrupt.json"
+      }
+    },
+    "influence": {
+      "hostile": {
+        "path": "data/influence/hostile.json"
+      }
+    },
+    "minds": {
+      "trooper": {
+        "path": "data/minds/trooper.json"
+      },
+      "flanker": {
+        "path": "data/minds/flanker.json"
+      },
+      "wary_trooper": {
+        "path": "data/minds/wary_trooper.json"
+      }
+    },
+    "patterns": {
+      "wedge": {
+        "path": "data/patterns/wedge.json"
+      }
+    },
+    "behaviours": {
+      "resupply": {
+        "path": "data/behaviours/resupply.json"
+      },
+      "take_cover": {
+        "path": "data/behaviours/take_cover.json"
+      },
+      "fall_back": {
+        "path": "data/behaviours/fall_back.json"
+      }
+    },
+    "factions": {
+      "blue": {
+        "path": "data/factions/blue.json"
+      },
+      "red": {
+        "path": "data/factions/red.json"
       }
     }
   },
@@ -279,6 +448,16 @@
   "animations": {
     "charge_ring": {
       "path": "animations/charge_ring.json"
+    }
+  },
+  "tilesets": {
+    "sf_plate": {
+      "path": "tilesets/sf_plate.json"
+    }
+  },
+  "rooms": {
+    "deck": {
+      "path": "rooms/deck.json"
     }
   }
 }

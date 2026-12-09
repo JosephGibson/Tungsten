@@ -7,12 +7,13 @@ use tungsten_core::physics::{Position, PrevPosition};
 use tungsten_core::{Entity, Inspectable, Plugin, Schedule, SpawnContext, World, system};
 
 use crate::foundation::describe::{
-    ComponentDescription, FieldDescription, FieldType, PLATFORMER, SHOOTER, TOP_DOWN, describe,
-    round_trip,
+    ARPG, ComponentDescription, FieldDescription, FieldType, PLATFORMER, SHOOTER, TOP_DOWN,
+    describe, round_trip,
 };
 use crate::foundation::inspect::{point, register_rows};
 use crate::foundation::phases::{Phase, ensure_phases};
 use crate::foundation::{finite_vec2, vec2};
+use crate::lifecycle::hit_stop::Stopped;
 use crate::motion::drive::{Body, Skip, Warned, Write, body_of, step_position, write_velocity};
 use crate::motion::platformer::PLATFORMER_CONTROLLER;
 use crate::motion::slide::step_dt;
@@ -210,6 +211,7 @@ impl Plugin for LinearMotionPlugin {
             .genre(PLATFORMER)
             .genre(TOP_DOWN)
             .genre(SHOOTER)
+            .genre(ARPG)
             .sample(r#"{ "velocity": [0, 120] }"#)
             .roundtrip(round_trip::<LinearMotionDef>),
         );
@@ -269,6 +271,7 @@ impl Runner {
                 .query::<(Entity, &LinearMotion)>()
                 .map(|(entity, _)| entity),
         );
+        Stopped::of(world).drop_from(&mut self.entities);
         for &entity in &self.entities {
             let (velocity, acceleration) = {
                 let motion = world.get::<LinearMotion>(entity).unwrap();

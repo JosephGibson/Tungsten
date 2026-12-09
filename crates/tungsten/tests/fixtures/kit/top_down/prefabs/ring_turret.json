@@ -1,0 +1,11 @@
+{
+  "tag": "ring_turret",
+  "components": {
+    "tags": [
+      "team.enemy"
+    ],
+    "abilities": [
+      "ring"
+    ]
+  }
+}

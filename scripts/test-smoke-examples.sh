@@ -101,8 +101,11 @@ if run_case "all pass" 0; then
   for line in "Passed: 3/3" "Template passed: 1/1" "Matrix passed: 4/4" "Post-stack passed: 4/4" \
     "Post-AA passed: 1/1" "Bloom passed: 1/1" "HDR passed: 5/5" "Lighting passed: 2/2" "Seams passed: 1/1" \
     "Game-feel passed: 1/1" "Mesh/transition passed: 5/5" "UI screens passed: 1/1" \
-    "Debug views passed: 1/1" "Story passed: 1/1" "Items passed: 1/1" "Harbour passed: 1/1" \
-    "Benchmarks passed: 34/34" \
+    "Debug views passed: 1/1" "Story passed: 1/1" "Items passed: 1/1" "Harbour passed: 1/1" "Watch passed: 1/1" "Ledges passed: 1/1" \
+    "Square passed: 1/1" "Squads passed: 1/1" "Range passed: 1/1" "Cores passed: 1/1" "Herd passed: 1/1" "Market passed: 1/1" \
+    "Colony passed: 1/1" "Town passed: 1/1" "Town iso passed: 1/1" "Sanctum passed: 1/1" "Barrow passed: 1/1" \
+    "Crypt passed: 1/1" "House passed: 1/1" \
+    "Benchmarks passed: 62/62" \
     "Frame cap passed: 1/1"; do
     expect_output "all pass" "$line"
   done
@@ -142,6 +145,21 @@ example-03-fixtures msaa= sort= post= aa= bloom= feel= frames=30 timing= bench= 
 example-03-fixtures msaa= sort= post= aa= bloom= feel= frames=30 timing= bench= preset= scene=items
 example-03-fixtures msaa= sort= post= aa= bloom= feel= frames=30 timing= bench= preset= scene=sim_night
 example-03-fixtures msaa= sort= post= aa= bloom= feel= frames=30 timing= bench= preset= scene=harbour
+example-03-fixtures msaa= sort= post= aa= bloom= feel= frames=30 timing= bench= preset= scene=watch
+example-03-fixtures msaa= sort= post= aa= bloom= feel= frames=30 timing= bench= preset= scene=ledges
+example-03-fixtures msaa= sort= post= aa= bloom= feel= frames=30 timing= bench= preset= scene=square
+example-03-fixtures msaa= sort= post= aa= bloom= feel= frames=30 timing= bench= preset= scene=squads
+example-03-fixtures msaa= sort= post= aa= bloom= feel= frames=30 timing= bench= preset= scene=range
+example-03-fixtures msaa= sort= post= aa= bloom= feel= frames=30 timing= bench= preset= scene=cores
+example-03-fixtures msaa= sort= post= aa= bloom= feel= frames=30 timing= bench= preset= scene=herd
+example-03-fixtures msaa= sort= post= aa= bloom= feel= frames=30 timing= bench= preset= scene=market
+example-03-fixtures msaa= sort= post= aa= bloom= feel= frames=30 timing= bench= preset= scene=colony
+example-03-fixtures msaa= sort= post= aa= bloom= feel= frames=30 timing= bench= preset= scene=town
+example-03-fixtures msaa= sort= post= aa= bloom= feel= frames=30 timing= bench= preset= scene=town_iso
+example-03-fixtures msaa= sort= post= aa= bloom= feel= frames=30 timing= bench= preset= scene=sanctum
+example-03-fixtures msaa= sort= post= aa= bloom= feel= frames=30 timing= bench= preset= scene=barrow
+example-03-fixtures msaa= sort= post= aa= bloom= feel= frames=30 timing= bench= preset= scene=crypt
+example-03-fixtures msaa= sort= post= aa= bloom= feel= frames=30 timing= bench= preset= scene=house
 example-02-bench msaa= sort= post= aa= bloom= feel= frames=3 timing= bench=physics preset=min
 example-02-bench msaa= sort= post= aa= bloom= feel= frames=3 timing= bench=physics preset=default
 example-02-bench msaa= sort= post= aa= bloom= feel= frames=3 timing= bench=physics preset=sparse-min
@@ -175,7 +193,35 @@ example-02-bench msaa= sort= post= aa= bloom= feel= frames=3 timing= bench=areas
 example-02-bench msaa= sort= post= aa= bloom= feel= frames=3 timing= bench=areas preset=default
 example-02-bench msaa= sort= post= aa= bloom= feel= frames=3 timing= bench=cutscene preset=min
 example-02-bench msaa= sort= post= aa= bloom= feel= frames=3 timing= bench=cutscene preset=default
+example-02-bench msaa= sort= post= aa= bloom= feel= frames=3 timing= bench=navigation preset=min
+example-02-bench msaa= sort= post= aa= bloom= feel= frames=3 timing= bench=navigation preset=default
+example-02-bench msaa= sort= post= aa= bloom= feel= frames=3 timing= bench=perception preset=min
+example-02-bench msaa= sort= post= aa= bloom= feel= frames=3 timing= bench=perception preset=default
+example-02-bench msaa= sort= post= aa= bloom= feel= frames=3 timing= bench=minds preset=min
+example-02-bench msaa= sort= post= aa= bloom= feel= frames=3 timing= bench=minds preset=default
+example-02-bench msaa= sort= post= aa= bloom= feel= frames=3 timing= bench=squads preset=min
+example-02-bench msaa= sort= post= aa= bloom= feel= frames=3 timing= bench=squads preset=default
+example-02-bench msaa= sort= post= aa= bloom= feel= frames=3 timing= bench=bullets preset=min
+example-02-bench msaa= sort= post= aa= bloom= feel= frames=3 timing= bench=bullets preset=default
+example-02-bench msaa= sort= post= aa= bloom= feel= frames=3 timing= bench=volleys preset=min
+example-02-bench msaa= sort= post= aa= bloom= feel= frames=3 timing= bench=volleys preset=default
+example-02-bench msaa= sort= post= aa= bloom= feel= frames=3 timing= bench=surround preset=min
+example-02-bench msaa= sort= post= aa= bloom= feel= frames=3 timing= bench=surround preset=default
+example-02-bench msaa= sort= post= aa= bloom= feel= frames=3 timing= bench=crowd preset=min
+example-02-bench msaa= sort= post= aa= bloom= feel= frames=3 timing= bench=crowd preset=default
+example-02-bench msaa= sort= post= aa= bloom= feel= frames=3 timing= bench=encounters preset=min
+example-02-bench msaa= sort= post= aa= bloom= feel= frames=3 timing= bench=encounters preset=default
+example-02-bench msaa= sort= post= aa= bloom= feel= frames=3 timing= bench=sim preset=min
+example-02-bench msaa= sort= post= aa= bloom= feel= frames=3 timing= bench=sim preset=default
+example-02-bench msaa= sort= post= aa= bloom= feel= frames=3 timing= bench=horde preset=min
+example-02-bench msaa= sort= post= aa= bloom= feel= frames=3 timing= bench=horde preset=default
+example-02-bench msaa= sort= post= aa= bloom= feel= frames=3 timing= bench=loot preset=min
+example-02-bench msaa= sort= post= aa= bloom= feel= frames=3 timing= bench=loot preset=default
 example-02-bench msaa= sort= post= aa= bloom= feel= frames=3 timing= bench=gpu preset=cones
+example-02-bench msaa= sort= post= aa= bloom= feel= frames=3 timing= bench=iso preset=min
+example-02-bench msaa= sort= post= aa= bloom= feel= frames=3 timing= bench=iso preset=default
+example-02-bench msaa= sort= post= aa= bloom= feel= frames=3 timing= bench=floors preset=default
+example-02-bench msaa= sort= post= aa= bloom= feel= frames=3 timing= bench=floors preset=stress
 example-03-fixtures msaa= sort= post= aa= bloom= feel= frames=20 timing= bench= preset= scene=transition cap=20
 EOF
   if ! diff -u "$expected_runs" "$work/runs.txt"; then
@@ -223,7 +269,7 @@ fi
 
 if run_case "frame cap ignored" nonzero STUB_UNCAPPED=1; then
   expect_output "frame cap ignored" "expected at least 900 ms"
-  expect_output "frame cap ignored" "Benchmarks passed: 34/34"
+  expect_output "frame cap ignored" "Benchmarks passed: 62/62"
   expect_output "frame cap ignored" "Frame cap passed: 0/1"
 fi
 

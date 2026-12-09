@@ -13,10 +13,13 @@ use tungsten_core::physics::{
 };
 use tungsten_core::save::{RefCodec, RefReader, RefWriter, SaveOptions};
 use tungsten_core::{
-    AssetRegistry, CommandBuffer, DataRef, DataRegistry, Entity, EventQueue, Inspectable,
-    MissingAsset, Plugin, PrefabRegistry, Schedule, SpawnContext, Time, Transform, World, system,
+    AssetRegistry, CommandBuffer, ComponentRegistry, DataRef, DataRegistry, Entity, EventQueue,
+    Inspectable, MissingAsset, Plugin, PrefabRegistry, PreparedComponent, Schedule, SpawnContext,
+    Time, Transform, World, floor_filter, system,
 };
 
+use crate::build::handlers::{queue_use, use_calls};
+use crate::build::supports::Support;
 use crate::count_down;
 use crate::damage::defense::Resist;
 use crate::damage::effects::{EFFECTS, Effect, EffectRequest};
@@ -32,6 +35,7 @@ use crate::foundation::inspect::register_rows;
 use crate::foundation::phases::{Phase, ensure_phases};
 use crate::foundation::rng::KitRng;
 use crate::foundation::saved::order_of;
+use crate::foundation::source::on_floor_of;
 use crate::foundation::stats::Stats;
 use crate::foundation::tags::{TagFilter, Tags, check_declared, valid_tag};
 use crate::foundation::trace::{TraceKind, trace};
@@ -39,16 +43,26 @@ use crate::foundation::{non_negative, positive};
 use crate::intent::action_input::{ACTION_INPUT, Intent};
 use crate::intent::aim::{AIM, Aim};
 use crate::intent::sheet::{
-    DELIVERY, Skill, SkillLine, delivery_saved, describe_skills, resolve as resolve_sheet,
+    DELIVERY, Sheet, Skill, SkillLine, delivery_saved, describe_skills, resolve as resolve_sheet,
 };
+use crate::intent::volley::{
+    Run, VOLLEY_PAYLOAD, Volley, VolleyDef, describe_volley, fire as fire_volley, rounds,
+};
+use crate::intent::weapon::{
+    HOLD_SLACK, Pending, WEAPON, Weapon, WeaponDef, WeaponState, describe_weapon, run_burst,
+};
+use crate::items::inventory::worn_block;
 use crate::lifecycle::cap::{Tally, admit, refuses};
 use crate::lifecycle::ended::Despawning;
-use crate::motion::drive::{PrefabMotion, centre_of, point_of, prefab_centre, prefab_motion};
+use crate::lifecycle::hit_stop::Stopped;
+use crate::motion::drive::{
+    PrefabMotion, centre_of, point_of, prefab_centre_scaled, prefab_motion,
+};
 use crate::motion::knockback::knock_back;
 use crate::motion::linear::LinearMotion;
 use crate::motion::target::describe_target;
 use crate::overlap::cone::{CONE_PAYLOAD, Cone, ConeDef, describe_cone, fire as fire_cone, widen};
-use crate::overlap::hit::Hitbox;
+use crate::overlap::hit::{Hitbox, MAX_EXTENT};
 use crate::present::character::{CLIPS_FORM, CharacterAnimator, Clips, check_clips};
 use crate::react::cues::{
     ABILITY_HELD, ABILITY_READY, ABILITY_REFUSED, ABILITY_RELEASED, KitCue, cue_named,
@@ -63,13 +77,16 @@ pub const ABILITY_TICK: &str = "ability_tick";
 
 /// The data kind of abilities, and the scene component.
 pub(crate) const ABILITIES: &str = "abilities";
+/// The scene components a sheet's area reads on a spawned prefab.
+const HITBOX: &str = "hitbox";
+const PROJECTILE: &str = "projectile";
 /// The shapes an ability's fields refer to.
-const ABILITY: &str = "ability";
+pub(crate) const ABILITY: &str = "ability";
 const ABILITY_TRIGGER: &str = "ability_trigger";
 const ABILITY_COST: &str = "ability_cost";
 const ABILITY_CHARGES: &str = "ability_charges";
 const ABILITY_TARGET: &str = "ability_target";
-const ABILITY_PAYLOAD: &str = "ability_payload";
+pub(crate) const ABILITY_PAYLOAD: &str = "ability_payload";
 const SPAWN_PAYLOAD: &str = "spawn_payload";
 const LOB: &str = "lob";
 const PLACE_PAYLOAD: &str = "place_payload";
@@ -84,7 +101,7 @@ const SKILL_LINE: &str = "skill_line";
 /// The target's `nearest` shape, which [`describe_target`] describes.
 const NEAREST_SHAPE: &str = "nearest";
 /// The scene component the spawn payload's prefab must hold with a speed.
-const LINEAR_MOTION: &str = "linear_motion";
+pub(crate) const LINEAR_MOTION: &str = "linear_motion";
 
 /// Whether `name` is a stat name, as `Stats` reads one.
 fn valid_stat(name: &str) -> bool {
@@ -115,11 +132,14 @@ pub enum Trigger {
     Held(String),
 }
 
-/// Which direction a `self` or `aim` target's use takes. A match outside
-/// this crate needs a wildcard arm, since later forms are additions.
+/// Which direction a use takes. A match outside this crate needs a
+/// wildcard arm, since later forms are additions.
 ///
-/// Data form: `"direction": "movement"`; `aim`, the default, is left out.
-/// A `nearest` or `random` target's use points at its target either way.
+/// Data form: `"direction": "movement"` or `"direction": "away"`; `aim`,
+/// the default, is left out. `aim` and `movement` steer a `self` or `aim`
+/// target's use, and a `nearest` or `random` target's use points at its
+/// target with either; `away` turns an `aim`, `nearest` or `random`
+/// target's use round.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Direction {
@@ -129,6 +149,11 @@ pub enum Direction {
     /// The [`Intent`]'s movement, else the aim's: a dodge along the move
     /// stick while the entity aims elsewhere.
     Movement,
+    /// Away from the target: a `nearest` or `random` target's use from its
+    /// target's point to the entity, an `aim` target's against the aim. A
+    /// `self` target has no point to turn from: its use has no direction,
+    /// and the load refuses the pair.
+    Away,
 }
 
 /// What an ability aims at. A match outside this crate needs a wildcard
@@ -168,6 +193,7 @@ pub enum AbilityTarget {
 /// since later payloads are additions.
 ///
 /// Data form, one field: `{ "spawn": { "prefab": "bolt", "speed": 420, "offset": 12 } }`,
+/// `{ "volley": { "prefab": "pellet", "speed": 520, "count": 8, "arc": 20 } }`,
 /// `{ "effect": "swift" }`, `{ "impulse": 600 }` or `{ "hitbox": 0.2 }`. A
 /// spawn with `"centred": true` or a `"lob": { "speed": 600, "time": [0.3,
 /// 1.2] }` in place of a `speed` reads as a [`SpawnWith`], boxed so every
@@ -190,6 +216,8 @@ pub enum Payload {
     },
     /// A spawn placed by its centre or lobbed onto the aim's point.
     SpawnWith(Box<SpawnWith>),
+    /// A pattern of rounds spawned in one run ([`Volley`]).
+    Volley(Box<Volley>),
     /// Rays fanned about the direction, hitting and pushing what they meet,
     /// at once or as a widening front ([`Cone`]).
     Cone(Box<Cone>),
@@ -203,7 +231,8 @@ pub enum Payload {
     /// An effect queued on the target entity, from the entity.
     Effect(DataRef<Effect>),
     /// The entity pushed along the direction at this speed, through its
-    /// [`Knockback`](crate::Knockback).
+    /// [`Knockback`](crate::Knockback); a negative speed pushes it against
+    /// the direction, a recoil.
     Impulse(f32),
     /// The entity's own [`Hitbox`] armed for this many seconds.
     Hitbox(f32),
@@ -215,6 +244,7 @@ impl Payload {
         match self {
             Payload::Spawn { speed, .. } => *speed > 0.0,
             Payload::SpawnWith(spawn) => spawn.speed > 0.0,
+            Payload::Volley(volley) => volley.needs_direction(),
             Payload::Impulse(_) | Payload::Cone(_) => true,
             Payload::Effect(_) | Payload::Hitbox(_) | Payload::Conduct(_) | Payload::Place(_) => {
                 false
@@ -608,11 +638,13 @@ fn launch(
 }
 
 /// An ability's charges: a use takes one, time gives them back.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 struct Charges {
     max: u32,
     refill: f32,
     all: bool,
+    /// The intent slot whose press reloads the magazine; only with `all`.
+    reload: Option<String>,
 }
 
 /// An ability's definition: what fires it, what it costs, how long it waits
@@ -636,10 +668,14 @@ struct Charges {
 /// `trigger` `manual`, `cost` none, `cooldown` 0, `charges` none,
 /// `target` `self` and `direction` `aim` by default (`"direction":
 /// "movement"` points a `self` or `aim` target's use along the intent's
-/// movement, else the aim); `payload` at least one, run in order. A
+/// movement, else the aim, and `"away"` turns an `aim`, `nearest` or
+/// `random` target's use round); `payload` at least one, run in order. A
 /// cost's optional `scale` names a stat whose value for the user multiplies
 /// the amount ([`cost_for`](Self::cost_for)). The load checks each prefab (with a `linear_motion` when it spawns with a
 /// speed, a dynamic body or a `linear_motion` when it lobs), each effect and each target's tags.
+/// A `weapon` block adds a bloom, a burst, a spin-up and charge levels
+/// ([`Weapon`]), and `charges`' `reload` names a slot that reloads the
+/// magazine.
 ///
 /// # Examples
 ///
@@ -682,6 +718,8 @@ pub struct Ability {
     tags: Vec<String>,
     /// Its skill sheet, when it has one.
     skill: Option<Box<Skill>>,
+    /// Its weapon block, when it has one.
+    weapon: Option<Box<Weapon>>,
     /// Its icon and its use's clip, shared: the ticker's clone of an inline
     /// ability copies the pointer.
     look: Option<Arc<AbilityLook>>,
@@ -717,6 +755,7 @@ impl Ability {
             payload: Vec::new(),
             tags: Vec::new(),
             skill: None,
+            weapon: None,
             look: None,
         }
     }
@@ -892,7 +931,38 @@ impl Ability {
             refill.is_finite() && refill > 0.0,
             "Ability::with_charges: refill must be finite and > 0 (got {refill})"
         );
-        self.charges = Some(Charges { max, refill, all });
+        // A reload slot set before stays while the charges still come back
+        // together.
+        let reload = self
+            .charges
+            .take()
+            .filter(|_| all)
+            .and_then(|charges| charges.reload);
+        self.charges = Some(Charges {
+            max,
+            refill,
+            all,
+            reload,
+        });
+        self
+    }
+
+    /// The ability, a press of intent slot `slot` reloading its magazine:
+    /// emptying it and starting its refill, as when its last charge is
+    /// spent; a full or reloading magazine ignores it, and a use meanwhile
+    /// is refused `no_charge`. [`Abilities::reload`] and the cue `ability`
+    /// action's `reload` op do the same.
+    ///
+    /// # Panics
+    ///
+    /// When the ability has no charges that come back together (`all`).
+    #[must_use]
+    #[track_caller]
+    pub fn with_reload(mut self, slot: impl Into<String>) -> Self {
+        let Some(charges) = self.charges.as_mut().filter(|charges| charges.all) else {
+            panic!("Ability::with_reload: a reload refills a magazine, charges with `all`");
+        };
+        charges.reload = Some(slot.into());
         self
     }
 
@@ -923,8 +993,11 @@ impl Ability {
         self
     }
 
-    /// The ability, its `self` or `aim` target's use taking `direction`:
-    /// the aim's by default, or the intent's movement, else the aim's.
+    /// The ability, its use taking `direction`: for a `self` or `aim`
+    /// target the aim's by default, or the intent's movement, else the
+    /// aim's; or [`Direction::Away`], turned round from its target. Like a
+    /// conduction's target, the pair the load refuses, `away` with a `self`
+    /// target, is not checked here: that use has no direction.
     #[must_use]
     pub fn with_direction(mut self, direction: Direction) -> Self {
         self.direction = direction;
@@ -936,33 +1009,22 @@ impl Ability {
     /// # Panics
     ///
     /// When a spawn's speed or offset is not finite, its speed is below 0,
-    /// an impulse is not finite and at least 0, or a hitbox window is not
-    /// finite and above 0.
+    /// an impulse is not finite, or a hitbox window is not finite and
+    /// above 0.
     #[must_use]
     #[track_caller]
     pub fn with_payload(mut self, payload: Payload) -> Self {
-        match &payload {
-            Payload::Spawn { speed, offset, .. } => assert!(
-                speed.is_finite() && *speed >= 0.0 && offset.is_finite(),
-                "Ability::with_payload: a spawn's speed must be finite and >= 0 and its offset finite (got {speed}, {offset})"
-            ),
-            Payload::Impulse(speed) => assert!(
-                speed.is_finite() && *speed >= 0.0,
-                "Ability::with_payload: an impulse must be finite and >= 0 (got {speed})"
-            ),
-            Payload::Hitbox(seconds) => assert!(
-                seconds.is_finite() && *seconds > 0.0,
-                "Ability::with_payload: a hitbox window must be finite and > 0 (got {seconds})"
-            ),
-            // A spawn with options, a cone, a conduction and a place were
-            // checked by their builders.
-            Payload::SpawnWith(_)
-            | Payload::Cone(_)
-            | Payload::Conduct(_)
-            | Payload::Place(_)
-            | Payload::Effect(_) => {}
-        }
+        assert_payload(&payload, "Ability::with_payload");
         self.payload.push(payload);
+        self
+    }
+
+    /// The ability with `weapon`'s bloom, burst, spin-up and charge levels
+    /// ([`Weapon`]); the load checks a bloom's volley, a spin-up's and a
+    /// charge's `held` trigger and a charge's empty payload.
+    #[must_use]
+    pub fn with_weapon(mut self, weapon: Weapon) -> Self {
+        self.weapon = Some(Box::new(weapon));
         self
     }
 
@@ -1008,11 +1070,35 @@ impl Ability {
         self.cooldown
     }
 
+    /// The speed of its first payload that flies at one, its own list
+    /// before its charge levels': a spawn's (not a lob's) or a volley's,
+    /// what a sheet's record starts `projectile_speed` from.
+    pub(crate) fn first_speed(&self) -> Option<f32> {
+        let levels = self
+            .weapon
+            .iter()
+            .flat_map(|weapon| weapon.level_payloads())
+            .flat_map(|(_, payloads)| payloads);
+        self.payload.iter().chain(levels).find_map(|payload| {
+            let speed = match payload {
+                Payload::Volley(volley) => volley.speed,
+                _ => payload.spawn()?.1,
+            };
+            (speed > 0.0).then_some(speed)
+        })
+    }
+
     /// Its charges, refill and whether they refill together, when it has
     /// charges.
     #[must_use]
     pub fn charges(&self) -> Option<(u32, f32, bool)> {
-        self.charges.map(|c| (c.max, c.refill, c.all))
+        self.charges.as_ref().map(|c| (c.max, c.refill, c.all))
+    }
+
+    /// The intent slot whose press reloads its magazine, when it has one.
+    #[must_use]
+    pub fn reload_slot(&self) -> Option<&str> {
+        self.charges.as_ref().and_then(|c| c.reload.as_deref())
     }
 
     /// What it aims at.
@@ -1033,10 +1119,10 @@ impl Ability {
         &self.payload
     }
 
-    /// Whether a use needs a direction.
-    fn needs_direction(&self) -> bool {
-        matches!(self.target, AbilityTarget::Aim)
-            || self.payload.iter().any(Payload::needs_direction)
+    /// Its weapon block, when it has one.
+    #[must_use]
+    pub fn weapon(&self) -> Option<&Weapon> {
+        self.weapon.as_deref()
     }
 
     /// The load's check: each payload's prefab (with a `linear_motion`
@@ -1053,42 +1139,56 @@ impl Ability {
                 check_declared(world, &format!("target.{form}.{field}"), &name)?;
             }
         }
-        for (i, payload) in self.payload.iter().enumerate() {
-            match payload {
-                Payload::Spawn { .. } | Payload::SpawnWith(_) => {
-                    let (prefab, speed, _, _, lob) = payload.spawn().unwrap();
-                    let field = format!("payload.{i}.spawn.prefab");
-                    world.check_prefab_id(&field, prefab)?;
-                    let moves = world
-                        .get_resource::<PrefabRegistry>()
-                        .and_then(|prefabs| prefabs.get(prefab))
-                        .is_some_and(|data| data.components.contains_key(LINEAR_MOTION));
-                    if speed > 0.0 && !moves {
-                        return Err(MissingAsset::new(
-                            field,
-                            "prefab with a `linear_motion`, for a spawn with a speed",
-                            prefab,
-                        ));
+        let levels = self
+            .weapon
+            .iter()
+            .flat_map(|weapon| weapon.level_payloads());
+        let lists = std::iter::once((String::from("payload"), self.payload.as_slice()))
+            .chain(levels.map(|(j, payloads)| (format!("weapon.charge.{j}.payload"), payloads)));
+        for (list, payloads) in lists {
+            for (i, payload) in payloads.iter().enumerate() {
+                match payload {
+                    Payload::Spawn { .. } | Payload::SpawnWith(_) => {
+                        let (prefab, speed, _, _, lob) = payload.spawn().unwrap();
+                        let field = format!("{list}.{i}.spawn.prefab");
+                        world.check_prefab_id(&field, prefab)?;
+                        let moves = world
+                            .get_resource::<PrefabRegistry>()
+                            .and_then(|prefabs| prefabs.get(prefab))
+                            .is_some_and(|data| data.components.contains_key(LINEAR_MOTION));
+                        if speed > 0.0 && !moves {
+                            return Err(MissingAsset::new(
+                                field,
+                                "prefab with a `linear_motion`, for a spawn with a speed",
+                                prefab,
+                            ));
+                        }
+                        let launches = prefab_motion(world, prefab)
+                            .is_some_and(|motion| motion.dynamic || motion.acceleration.is_some());
+                        if lob.is_some() && !launches {
+                            return Err(MissingAsset::new(
+                                field,
+                                "prefab with a dynamic `rigid_body` or a `linear_motion`, for a lob",
+                                prefab,
+                            ));
+                        }
                     }
-                    let launches = prefab_motion(world, prefab)
-                        .is_some_and(|motion| motion.dynamic || motion.acceleration.is_some());
-                    if lob.is_some() && !launches {
-                        return Err(MissingAsset::new(
-                            field,
-                            "prefab with a dynamic `rigid_body` or a `linear_motion`, for a lob",
-                            prefab,
-                        ));
+                    Payload::Volley(volley) => {
+                        volley.check(world, &format!("{list}.{i}.volley"))?;
                     }
+                    Payload::Effect(effect) => {
+                        effect.check(world, &format!("{list}.{i}.effect"))?;
+                    }
+                    Payload::Cone(cone) => cone.check(world, &format!("{list}.{i}.cone"))?,
+                    Payload::Conduct(conduct) => {
+                        conduct.check(world, &format!("{list}.{i}.conduct"))?;
+                    }
+                    Payload::Place(place) => {
+                        world
+                            .check_prefab_id(&format!("{list}.{i}.place.prefab"), &place.prefab)?;
+                    }
+                    Payload::Impulse(_) | Payload::Hitbox(_) => {}
                 }
-                Payload::Effect(effect) => effect.check(world, &format!("payload.{i}.effect"))?,
-                Payload::Cone(cone) => cone.check(world, &format!("payload.{i}.cone"))?,
-                Payload::Conduct(conduct) => {
-                    conduct.check(world, &format!("payload.{i}.conduct"))?;
-                }
-                Payload::Place(place) => {
-                    world.check_prefab_id(&format!("payload.{i}.place.prefab"), &place.prefab)?;
-                }
-                Payload::Impulse(_) | Payload::Hitbox(_) => {}
             }
         }
         for (i, tag) in self.tags.iter().enumerate() {
@@ -1112,9 +1212,38 @@ impl Ability {
     }
 }
 
+/// Panics as `by` when `payload`'s values are out of range: a spawn's
+/// speed or offset not finite or its speed below 0, an impulse not finite,
+/// a hitbox window not finite and above 0.
+#[track_caller]
+pub(crate) fn assert_payload(payload: &Payload, by: &str) {
+    match payload {
+        Payload::Spawn { speed, offset, .. } => assert!(
+            speed.is_finite() && *speed >= 0.0 && offset.is_finite(),
+            "{by}: a spawn's speed must be finite and >= 0 and its offset finite (got {speed}, {offset})"
+        ),
+        Payload::Impulse(speed) => assert!(
+            speed.is_finite(),
+            "{by}: an impulse must be finite (got {speed})"
+        ),
+        Payload::Hitbox(seconds) => assert!(
+            seconds.is_finite() && *seconds > 0.0,
+            "{by}: a hitbox window must be finite and > 0 (got {seconds})"
+        ),
+        // A spawn with options, a volley, a cone, a conduction and a
+        // place were checked by their builders.
+        Payload::SpawnWith(_)
+        | Payload::Volley(_)
+        | Payload::Cone(_)
+        | Payload::Conduct(_)
+        | Payload::Place(_)
+        | Payload::Effect(_) => {}
+    }
+}
+
 /// A filter's lists as its data form writes them: `all`, `any` and
 /// `none`, each sorted.
-fn filter_lists(filter: &TagFilter) -> [Vec<String>; 3] {
+pub(crate) fn filter_lists(filter: &TagFilter) -> [Vec<String>; 3] {
     let data = serde_json::to_value(filter).unwrap_or_default();
     ["all", "any", "none"].map(|list| {
         data.get(list)
@@ -1160,11 +1289,14 @@ struct AbilityDef {
     target: TargetDef,
     #[serde(default, skip_serializing_if = "DirectionDef::is_aim")]
     direction: DirectionDef,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     payload: Vec<PayloadDef>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     tags: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     skill: Option<Skill>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    weapon: Option<WeaponDef>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     icon: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1240,6 +1372,7 @@ enum DirectionDef {
     #[default]
     Aim,
     Movement,
+    Away,
 }
 
 impl DirectionDef {
@@ -1304,6 +1437,8 @@ struct ChargesDef {
     refill: f32,
     #[serde(default)]
     all: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    reload: Option<String>,
 }
 
 /// A whole number of at least 1, for `deserialize_with`.
@@ -1420,13 +1555,14 @@ impl Default for TargetDef {
 /// A payload as data writes it: exactly one field.
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
-enum PayloadDef {
+pub(crate) enum PayloadDef {
     Spawn(SpawnDef),
+    Volley(VolleyDef),
     Cone(ConeDef),
     Conduct(ConductDef),
     Place(PlaceDef),
     Effect(DataRef<Effect>),
-    Impulse(#[serde(deserialize_with = "non_negative")] f32),
+    Impulse(#[serde(deserialize_with = "crate::foundation::finite")] f32),
     Hitbox(#[serde(deserialize_with = "positive")] f32),
 }
 
@@ -1434,7 +1570,7 @@ enum PayloadDef {
 /// their defaults so a saved ability in place keeps its bytes.
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct SpawnDef {
+pub(crate) struct SpawnDef {
     prefab: String,
     #[serde(default, deserialize_with = "non_negative")]
     speed: f32,
@@ -1461,7 +1597,7 @@ fn spawn_round_trip(value: serde_json::Value) -> Result<serde_json::Value, Strin
 /// A place payload as data writes it, `range` left out when any distance.
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct PlaceDef {
+pub(crate) struct PlaceDef {
     prefab: String,
     #[serde(
         default,
@@ -1505,12 +1641,152 @@ impl TryFrom<LobFields> for LobDef {
     }
 }
 
+/// A payload as the data writes it, as an [`Ability`] holds it.
+pub(crate) fn payload_of(def: PayloadDef) -> Payload {
+    match def {
+        PayloadDef::Spawn(spawn) if spawn.centred || spawn.lob.is_some() => {
+            Payload::SpawnWith(Box::new(SpawnWith {
+                prefab: spawn.prefab,
+                speed: spawn.speed,
+                offset: spawn.offset,
+                centred: spawn.centred,
+                lob: spawn.lob.map(|lob| Lob {
+                    speed: lob.speed,
+                    time: lob.time,
+                }),
+            }))
+        }
+        PayloadDef::Spawn(spawn) => Payload::Spawn {
+            prefab: spawn.prefab,
+            speed: spawn.speed,
+            offset: spawn.offset,
+        },
+        PayloadDef::Volley(volley) => Payload::Volley(Box::new(Volley::from(volley))),
+        PayloadDef::Cone(cone) => Payload::Cone(Box::new(Cone::from(cone))),
+        PayloadDef::Conduct(conduct) => Payload::Conduct(Box::new(Conduct::from(conduct))),
+        PayloadDef::Place(place) => Payload::Place(Box::new(Place {
+            prefab: place.prefab,
+            range: place.range,
+        })),
+        PayloadDef::Effect(effect) => Payload::Effect(effect),
+        PayloadDef::Impulse(speed) => Payload::Impulse(speed),
+        PayloadDef::Hitbox(seconds) => Payload::Hitbox(seconds),
+    }
+}
+
+/// A payload as an [`Ability`] holds it, as the data writes it.
+pub(crate) fn payload_def(payload: Payload) -> PayloadDef {
+    match payload {
+        Payload::Spawn {
+            prefab,
+            speed,
+            offset,
+        } => PayloadDef::Spawn(SpawnDef {
+            prefab,
+            speed,
+            offset,
+            centred: false,
+            lob: None,
+        }),
+        Payload::Volley(volley) => PayloadDef::Volley(VolleyDef::from(*volley)),
+        Payload::Cone(cone) => PayloadDef::Cone(ConeDef::from(*cone)),
+        Payload::Conduct(conduct) => PayloadDef::Conduct(ConductDef::from(*conduct)),
+        Payload::Place(place) => PayloadDef::Place(PlaceDef {
+            prefab: place.prefab,
+            range: place.range,
+        }),
+        Payload::SpawnWith(spawn) => PayloadDef::Spawn(SpawnDef {
+            prefab: spawn.prefab,
+            speed: spawn.speed,
+            offset: spawn.offset,
+            centred: spawn.centred,
+            lob: spawn.lob.map(|lob| LobDef {
+                speed: lob.speed,
+                time: lob.time,
+            }),
+        }),
+        Payload::Effect(effect) => PayloadDef::Effect(effect),
+        Payload::Impulse(speed) => PayloadDef::Impulse(speed),
+        Payload::Hitbox(seconds) => PayloadDef::Hitbox(seconds),
+    }
+}
+
+/// The load's checks on a weapon beside its ability: a charge or a
+/// spin-up needs a `held` trigger and not both, a bloom a `volley`, and a
+/// level's payloads pass the payload list's own.
+fn check_weapon(weapon: &Weapon, def: &AbilityDef) -> Result<(), String> {
+    let held = matches!(def.trigger, TriggerDef::Held(_));
+    if weapon.charged() && !held {
+        return Err("weapon.charge: a charge waits for a `held` trigger's release".to_string());
+    }
+    if weapon.spin_up() > 0.0 && !held {
+        return Err("weapon.spin_up: a spin-up holds a `held` trigger's first use".to_string());
+    }
+    if weapon.charged() && weapon.spin_up() > 0.0 {
+        return Err("weapon: a charge and a spin-up both wait on the hold; take one".to_string());
+    }
+    let volley = |payload: &Payload| matches!(payload, Payload::Volley(_));
+    if weapon.bloom().is_some()
+        && !def
+            .payload
+            .iter()
+            .any(|payload| matches!(payload, PayloadDef::Volley(_)))
+        && !weapon
+            .level_payloads()
+            .any(|(_, payloads)| payloads.iter().any(volley))
+    {
+        return Err(
+            "weapon.bloom: a bloom widens a `volley`'s spread, and the ability has none"
+                .to_string(),
+        );
+    }
+    for (j, payloads) in weapon.level_payloads() {
+        if let Some(i) = payloads
+            .iter()
+            .position(|payload| matches!(payload, Payload::Conduct(_)))
+            && matches!(def.target, TargetDef::Itself(_) | TargetDef::Aim(_))
+        {
+            return Err(format!(
+                "weapon.charge.{j}.payload.{i}.conduct: a conduction's first strike needs a `nearest` or `random` target"
+            ));
+        }
+        if let Some(i) = payloads.iter().position(|payload| {
+            matches!(payload, Payload::SpawnWith(spawn) if spawn.lob.is_some() && spawn.speed > 0.0)
+        }) {
+            return Err(format!(
+                "weapon.charge.{j}.payload.{i}.spawn: a `lob` takes the `speed`'s place, so a speed above 0 beside it is refused"
+            ));
+        }
+    }
+    Ok(())
+}
+
 impl TryFrom<AbilityDef> for Ability {
     type Error = String;
 
-    fn try_from(def: AbilityDef) -> Result<Self, Self::Error> {
-        if def.payload.is_empty() {
+    fn try_from(mut def: AbilityDef) -> Result<Self, Self::Error> {
+        let weapon = def.weapon.take().map(Weapon::from);
+        let charged = weapon.as_ref().is_some_and(Weapon::charged);
+        if def.payload.is_empty() && !charged {
             return Err("payload: at least one".to_string());
+        }
+        if charged && !def.payload.is_empty() {
+            return Err(
+                "payload: a charge's levels hold its payloads, so the ability's own stays empty"
+                    .to_string(),
+            );
+        }
+        if let Some(weapon) = &weapon {
+            check_weapon(weapon, &def)?;
+        }
+        if def
+            .charges
+            .as_ref()
+            .is_some_and(|charges| charges.reload.is_some() && !charges.all)
+        {
+            return Err(
+                "charges.reload: a reload refills a magazine, charges with `all`".to_string(),
+            );
         }
         if let Some(name) = def.tags.iter().find(|name| !valid_tag(name)) {
             return Err(format!(
@@ -1534,6 +1810,12 @@ impl TryFrom<AbilityDef> for Ability {
                 "payload.{i}.spawn: a `lob` takes the `speed`'s place, so a speed above 0 beside it is refused"
             ));
         }
+        if def.direction == DirectionDef::Away && matches!(def.target, TargetDef::Itself(_)) {
+            return Err(
+                "direction: `away` turns from the target's point, which a `self` target has not"
+                    .to_string(),
+            );
+        }
         let mut tags = def.tags;
         tags.sort();
         tags.dedup();
@@ -1556,6 +1838,7 @@ impl TryFrom<AbilityDef> for Ability {
             direction: match def.direction {
                 DirectionDef::Aim => Direction::Aim,
                 DirectionDef::Movement => Direction::Movement,
+                DirectionDef::Away => Direction::Away,
             },
             cost_scale: def.cost.as_ref().and_then(|cost| cost.scale.clone()),
             cost: def.cost.map(|cost| (cost.stat, cost.amount)),
@@ -1564,7 +1847,9 @@ impl TryFrom<AbilityDef> for Ability {
                 max: c.max,
                 refill: c.refill,
                 all: c.all,
+                reload: c.reload,
             }),
+            weapon: weapon.map(Box::new),
             target: match def.target {
                 TargetDef::Itself(_) => AbilityTarget::Itself,
                 TargetDef::Aim(_) => AbilityTarget::Aim,
@@ -1577,40 +1862,7 @@ impl TryFrom<AbilityDef> for Ability {
                     AbilityTarget::Random { filter, range }
                 }
             },
-            payload: def
-                .payload
-                .into_iter()
-                .map(|payload| match payload {
-                    PayloadDef::Spawn(spawn) if spawn.centred || spawn.lob.is_some() => {
-                        Payload::SpawnWith(Box::new(SpawnWith {
-                            prefab: spawn.prefab,
-                            speed: spawn.speed,
-                            offset: spawn.offset,
-                            centred: spawn.centred,
-                            lob: spawn.lob.map(|lob| Lob {
-                                speed: lob.speed,
-                                time: lob.time,
-                            }),
-                        }))
-                    }
-                    PayloadDef::Spawn(spawn) => Payload::Spawn {
-                        prefab: spawn.prefab,
-                        speed: spawn.speed,
-                        offset: spawn.offset,
-                    },
-                    PayloadDef::Cone(cone) => Payload::Cone(Box::new(Cone::from(cone))),
-                    PayloadDef::Conduct(conduct) => {
-                        Payload::Conduct(Box::new(Conduct::from(conduct)))
-                    }
-                    PayloadDef::Place(place) => Payload::Place(Box::new(Place {
-                        prefab: place.prefab,
-                        range: place.range,
-                    })),
-                    PayloadDef::Effect(effect) => Payload::Effect(effect),
-                    PayloadDef::Impulse(speed) => Payload::Impulse(speed),
-                    PayloadDef::Hitbox(seconds) => Payload::Hitbox(seconds),
-                })
-                .collect(),
+            payload: def.payload.into_iter().map(payload_of).collect(),
         })
     }
 }
@@ -1627,6 +1879,7 @@ impl From<Ability> for AbilityDef {
             direction: match ability.direction {
                 Direction::Aim => DirectionDef::Aim,
                 Direction::Movement => DirectionDef::Movement,
+                Direction::Away => DirectionDef::Away,
             },
             cost: ability.cost.map(|(stat, amount)| CostDef {
                 stat,
@@ -1638,6 +1891,7 @@ impl From<Ability> for AbilityDef {
                 max: c.max,
                 refill: c.refill,
                 all: c.all,
+                reload: c.reload,
             }),
             target: match &ability.target {
                 AbilityTarget::Itself => TargetDef::Itself(Empty {}),
@@ -1649,44 +1903,10 @@ impl From<Ability> for AbilityDef {
                     TargetDef::Random(NearestDef::from_filter(filter, *range))
                 }
             },
-            payload: ability
-                .payload
-                .into_iter()
-                .map(|payload| match payload {
-                    Payload::Spawn {
-                        prefab,
-                        speed,
-                        offset,
-                    } => PayloadDef::Spawn(SpawnDef {
-                        prefab,
-                        speed,
-                        offset,
-                        centred: false,
-                        lob: None,
-                    }),
-                    Payload::Cone(cone) => PayloadDef::Cone(ConeDef::from(*cone)),
-                    Payload::Conduct(conduct) => PayloadDef::Conduct(ConductDef::from(*conduct)),
-                    Payload::Place(place) => PayloadDef::Place(PlaceDef {
-                        prefab: place.prefab,
-                        range: place.range,
-                    }),
-                    Payload::SpawnWith(spawn) => PayloadDef::Spawn(SpawnDef {
-                        prefab: spawn.prefab,
-                        speed: spawn.speed,
-                        offset: spawn.offset,
-                        centred: spawn.centred,
-                        lob: spawn.lob.map(|lob| LobDef {
-                            speed: lob.speed,
-                            time: lob.time,
-                        }),
-                    }),
-                    Payload::Effect(effect) => PayloadDef::Effect(effect),
-                    Payload::Impulse(speed) => PayloadDef::Impulse(speed),
-                    Payload::Hitbox(seconds) => PayloadDef::Hitbox(seconds),
-                })
-                .collect(),
+            payload: ability.payload.into_iter().map(payload_def).collect(),
             tags: ability.tags,
             skill: ability.skill.map(|skill| *skill),
+            weapon: ability.weapon.map(|weapon| WeaponDef::from(*weapon)),
             icon: ability.look.as_ref().and_then(|look| look.icon.clone()),
             clip: ability.look.as_ref().and_then(|look| look.clip.clone()),
         }
@@ -1812,7 +2032,8 @@ pub struct Abilities {
     skills: Option<Box<SkillState>>,
 }
 
-/// The entries' levels and the lines placed on skills.
+/// The entries' levels, the lines placed on skills, the supports linked
+/// to them and their weapon state.
 #[derive(Debug, Clone, Default, PartialEq)]
 struct SkillState {
     /// An entry's level, by name, where it is not 1.
@@ -1821,11 +2042,26 @@ struct SkillState {
     lines: Vec<(String, String, SkillLine)>,
     /// Lines that reach every skill the holder uses, by source.
     holder: Vec<(String, SkillLine)>,
+    /// Each entry's weapon state, by name: its spin's count, its bloom, its
+    /// hold and a burst in flight; unsaved, so a load starts each over.
+    weapons: Vec<(String, WeaponState)>,
+    /// Supports linked to an entry, in link order: the entry, the
+    /// `supports` ID (redo 8.7). Boxed, allocated only by a holder with
+    /// links.
+    #[allow(
+        clippy::box_collection,
+        reason = "one word in every holder's side box, a link list only in a linking holder's (redo 8.7, Q1)"
+    )]
+    links: Option<Box<Vec<(String, String)>>>,
 }
 
 impl SkillState {
     fn is_empty(&self) -> bool {
-        self.levels.is_empty() && self.lines.is_empty() && self.holder.is_empty()
+        self.levels.is_empty()
+            && self.lines.is_empty()
+            && self.holder.is_empty()
+            && self.weapons.is_empty()
+            && self.links.is_none()
     }
 }
 
@@ -1860,6 +2096,9 @@ struct AbilitiesSave {
     skill_lines: Vec<(String, String, SkillLine)>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     lines: Vec<(String, SkillLine)>,
+    /// Supports linked to an entry, relinked by ID at a load.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    links: Vec<(String, String)>,
 }
 
 impl TryFrom<AbilitiesSave> for Abilities {
@@ -1885,6 +2124,8 @@ impl TryFrom<AbilitiesSave> for Abilities {
             levels: save.levels,
             lines: save.skill_lines,
             holder: save.lines,
+            weapons: Vec::new(),
+            links: (!save.links.is_empty()).then(|| Box::new(save.links)),
         };
         Ok(Self {
             entries: save.entries,
@@ -1901,6 +2142,7 @@ impl From<Abilities> for AbilitiesSave {
             levels: skills.levels,
             skill_lines: skills.lines,
             lines: skills.holder,
+            links: skills.links.map(|links| *links).unwrap_or_default(),
         }
     }
 }
@@ -1921,7 +2163,7 @@ impl Abilities {
 
     /// Adds `ability` under its entry's ID, or `#<index>` for one written
     /// in place, ready to use with every charge; an owned name's entry is
-    /// replaced.
+    /// replaced, its weapon state starting over.
     pub fn add(&mut self, ability: DataRef<Ability>) {
         let name = ability
             .id()
@@ -1935,6 +2177,12 @@ impl Abilities {
             interval_left: 0.0,
             held: false,
         };
+        if let Some(skills) = self.skills.as_mut() {
+            skills.weapons.retain(|(name, _)| *name != entry.name);
+            if skills.is_empty() {
+                self.skills = None;
+            }
+        }
         match self.entries.iter().position(|e| e.name == entry.name) {
             Some(at) => self.entries[at] = entry,
             None => self.entries.push(entry),
@@ -1946,12 +2194,43 @@ impl Abilities {
         self.entries.iter().map(|entry| entry.name.as_str())
     }
 
-    /// Whether `name` is owned, its cooldown has passed and a charge is
-    /// left.
+    /// Whether `name` is owned, its cooldown has passed, a charge is left,
+    /// no burst of its weapon is in flight and no timed use holds the owner
+    /// ([`busy`](Self::busy)). A timed entry also waits for another
+    /// entry's burst, which this read, without the definitions, does not
+    /// see.
     #[must_use]
     pub fn ready(&self, name: &str) -> bool {
         self.find(name).is_some_and(|entry| {
             entry.cooldown_left <= 0.0 && entry.charges.is_none_or(|charges| charges > 0)
+        }) && self
+            .weapon_state(name)
+            .is_none_or(|state| state.burst.is_none())
+            && !self.busy()
+    }
+
+    /// Whether a timed use holds its owner: a skill's `use_time`, through
+    /// its wind-up, its payloads and its recovery (redo 8.7). Meanwhile
+    /// every entry refuses [`Used::NotReady`], and a game's controller may
+    /// root the owner; cooldowns and refills run on.
+    #[must_use]
+    pub fn busy(&self) -> bool {
+        self.skills.as_ref().is_some_and(|skills| {
+            skills
+                .weapons
+                .iter()
+                .any(|(_, state)| state.burst.as_ref().is_some_and(|pending| pending.holds))
+        })
+    }
+
+    /// Whether an entry other than `name` has a burst in flight, which a
+    /// timed use waits for.
+    fn bursting_besides(&self, name: &str) -> bool {
+        self.skills.as_ref().is_some_and(|skills| {
+            skills
+                .weapons
+                .iter()
+                .any(|(entry, state)| entry != name && state.burst.is_some())
         })
     }
 
@@ -2098,6 +2377,51 @@ impl Abilities {
         removed
     }
 
+    /// Links the support `id` to the skill `entry`, after its earlier
+    /// links (redo 8.7). Nothing is checked: a use reads an ID the
+    /// `supports` kind lacks as inert, `unknown`, and one linked twice as
+    /// two links.
+    pub fn link(&mut self, entry: &str, id: &str) {
+        self.skills
+            .get_or_insert_with(Box::default)
+            .links
+            .get_or_insert_with(Box::default)
+            .push((entry.to_owned(), id.to_owned()));
+    }
+
+    /// Takes the support `id`'s first link off the skill `entry`, the
+    /// rest keeping their order; whether it was linked.
+    pub fn unlink(&mut self, entry: &str, id: &str) -> bool {
+        let Some(skills) = &mut self.skills else {
+            return false;
+        };
+        let Some(links) = &mut skills.links else {
+            return false;
+        };
+        let Some(at) = links
+            .iter()
+            .position(|(name, linked)| name == entry && linked == id)
+        else {
+            return false;
+        };
+        links.remove(at);
+        if links.is_empty() {
+            skills.links = None;
+        }
+        self.drop_empty_skills();
+        true
+    }
+
+    /// The supports linked to the skill `entry`, in link order.
+    pub fn links<'s>(&'s self, entry: &'s str) -> impl Iterator<Item = &'s str> {
+        self.skills
+            .iter()
+            .filter_map(|skills| skills.links.as_deref())
+            .flatten()
+            .filter(move |(name, _)| name == entry)
+            .map(|(_, id)| id.as_str())
+    }
+
     /// The lines placed on the skill `entry`, with their sources.
     pub(crate) fn skill_lines<'s>(
         &'s self,
@@ -2116,6 +2440,59 @@ impl Abilities {
             .iter()
             .flat_map(|skills| &skills.holder)
             .map(|(source, line)| (source.as_str(), line))
+    }
+
+    /// The runs of `name`'s payload list so far, while its volley spins.
+    #[cfg(test)]
+    pub(crate) fn runs(&self, name: &str) -> u32 {
+        self.weapon_state(name).map_or(0, |state| state.runs)
+    }
+
+    /// `name`'s weapon state, while it keeps one.
+    pub(crate) fn weapon_state(&self, name: &str) -> Option<&WeaponState> {
+        self.skills
+            .as_ref()
+            .and_then(|skills| state_of(&skills.weapons, name))
+    }
+
+    /// `name`'s weapon state, while it keeps one, to change.
+    pub(crate) fn weapon_state_mut(&mut self, name: &str) -> Option<&mut WeaponState> {
+        state_mut(&mut self.skills, name)
+    }
+
+    /// `name`'s weapon state, kept from now on; `None` when `name` is not
+    /// owned.
+    pub(crate) fn weapon_state_kept(&mut self, name: &str) -> Option<&mut WeaponState> {
+        self.find(name)?;
+        Some(state_in(&mut self.skills, name))
+    }
+
+    /// `name`'s definition and charges left, for a burst's later run.
+    pub(crate) fn entry_of(&self, name: &str) -> Option<(&DataRef<Ability>, Option<u32>)> {
+        self.find(name).map(|entry| (&entry.ability, entry.charges))
+    }
+
+    /// Seconds `name`'s `held` slot has been down, for a charge bar or a
+    /// spin-up; 0 while up, `None` when not owned.
+    #[must_use]
+    pub fn held_for(&self, name: &str) -> Option<f32> {
+        self.find(name)?;
+        Some(self.weapon_state(name).map_or(0.0, |state| state.hold))
+    }
+
+    /// Reloads `name`'s magazine at its next tick: empties it and starts its
+    /// refill, as when its last charge is spent, while its charges come back
+    /// together (`all`) with some spent and some left; a full or reloading
+    /// magazine ignores it, and a use meanwhile is refused `no_charge`.
+    /// Whether it is owned.
+    pub fn reload(&mut self, name: &str) -> bool {
+        match self.weapon_state_kept(name) {
+            Some(state) => {
+                state.reload = true;
+                true
+            }
+            None => false,
+        }
     }
 
     fn drop_empty_skills(&mut self) {
@@ -2143,6 +2520,53 @@ impl Abilities {
     }
 }
 
+/// The weapon state kept for entry `name` in `weapons`.
+fn state_of<'a>(weapons: &'a [(String, WeaponState)], name: &str) -> Option<&'a WeaponState> {
+    weapons
+        .iter()
+        .find(|(entry, _)| entry == name)
+        .map(|(_, state)| state)
+}
+
+/// The weapon state kept for entry `name` in `skills`, to change.
+fn state_mut<'a>(
+    skills: &'a mut Option<Box<SkillState>>,
+    name: &str,
+) -> Option<&'a mut WeaponState> {
+    skills
+        .as_mut()?
+        .weapons
+        .iter_mut()
+        .find(|(entry, _)| entry == name)
+        .map(|(_, state)| state)
+}
+
+/// The weapon state for entry `name` in `skills`, added when missing.
+fn state_in<'a>(skills: &'a mut Option<Box<SkillState>>, name: &str) -> &'a mut WeaponState {
+    let weapons = &mut skills.get_or_insert_with(Box::default).weapons;
+    let at = if let Some(at) = weapons.iter().position(|(entry, _)| entry == name) {
+        at
+    } else {
+        weapons.push((name.to_owned(), WeaponState::default()));
+        weapons.len() - 1
+    };
+    &mut weapons[at].1
+}
+
+/// Empties an entry's magazine, its `charges` left, and starts its
+/// `refill_left`, as when its last charge is spent, while its charges come
+/// back together with some spent and some left.
+fn reload_entry(charges: &mut Option<u32>, refill_left: &mut f32, c: &Charges) {
+    if c.all
+        && let Some(left) = *charges
+        && left > 0
+        && left < c.max
+    {
+        *charges = Some(0);
+        *refill_left = c.refill;
+    }
+}
+
 /// `components.abilities` as a scene writes it: the entries, names unique.
 #[derive(Serialize, Deserialize)]
 #[serde(try_from = "Vec<EntryDef>")]
@@ -2167,32 +2591,46 @@ impl AbilitiesDef {
     fn check(&self, world: &World) -> Result<(), MissingAsset> {
         for (i, entry) in self.0.iter().enumerate() {
             entry.ability.check(world, &i.to_string())?;
+            // A link names a `supports` entry, as an entry names an
+            // ability; without the build's set, no kind holds one.
+            for (j, id) in entry.supports.iter().enumerate() {
+                DataRef::<Support>::by_id(id.clone()).check(world, &format!("{i}.supports.{j}"))?;
+            }
         }
         Ok(())
     }
 }
 
 /// One entry as a scene writes it: an `abilities` entry's ID or an ability
-/// in place, or an ID with its level, `{ "id": "cinder_volley", "level": 10 }`.
+/// in place, or an ID with its level and the supports it links,
+/// `{ "id": "cinder_volley", "level": 10, "supports": ["threefold"] }`.
 struct EntryDef {
     ability: DataRef<Ability>,
     level: Option<u32>,
+    supports: Vec<String>,
 }
 
-/// The leveled form of an [`EntryDef`].
+/// The links an entry's object form takes, at most.
+const MAX_LINKS: usize = 8;
+
+/// The object form of an [`EntryDef`].
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct LeveledDef {
     id: String,
-    level: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    level: Option<u32>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    supports: Vec<String>,
 }
 
 impl Serialize for EntryDef {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        match (self.level, self.ability.id()) {
-            (Some(level), Some(id)) => LeveledDef {
+        match self.ability.id() {
+            Some(id) if self.level.is_some() || !self.supports.is_empty() => LeveledDef {
                 id: id.to_owned(),
-                level,
+                level: self.level,
+                supports: self.supports.clone(),
             }
             .serialize(serializer),
             _ => self.ability.serialize(serializer),
@@ -2206,21 +2644,36 @@ impl<'de> Deserialize<'de> for EntryDef {
         let value = serde_json::Value::deserialize(deserializer)?;
         if value.get("id").is_some() {
             let leveled: LeveledDef = serde_json::from_value(value).map_err(D::Error::custom)?;
-            if !(1..=40).contains(&leveled.level) {
+            if let Some(level) = leveled.level
+                && !(1..=40).contains(&level)
+            {
+                return Err(D::Error::custom(format!("level: {level} is not in 1..=40")));
+            }
+            if leveled.supports.len() > MAX_LINKS {
                 return Err(D::Error::custom(format!(
-                    "level: {} is not in 1..=40",
-                    leveled.level
+                    "supports: {} links, past {MAX_LINKS}",
+                    leveled.supports.len()
                 )));
+            }
+            // A support without a group would apply twice.
+            for (j, id) in leveled.supports.iter().enumerate() {
+                if leveled.supports[..j].contains(id) {
+                    return Err(D::Error::custom(format!(
+                        "supports.{j}: `{id}` is linked twice"
+                    )));
+                }
             }
             return Ok(Self {
                 ability: DataRef::by_id(leveled.id),
-                level: Some(leveled.level),
+                level: leveled.level,
+                supports: leveled.supports,
             });
         }
         let ability = DataRef::<Ability>::deserialize(value).map_err(D::Error::custom)?;
         Ok(Self {
             ability,
             level: None,
+            supports: Vec::new(),
         })
     }
 }
@@ -2561,7 +3014,7 @@ impl Conduct {
 /// A conduction as data writes it.
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields, try_from = "ConductFields")]
-struct ConductDef {
+pub(crate) struct ConductDef {
     damage: f32,
     tags: Vec<String>,
     reach: f32,
@@ -3126,18 +3579,18 @@ fn jump_chain(world: &mut World, chain: &mut Chain) -> bool {
 }
 
 /// Why a use or a payload did not run, for the trace.
-const NO_COMMANDS: &str = "the World has no CommandBuffer";
+pub(crate) const NO_COMMANDS: &str = "the World has no CommandBuffer";
 const NO_KNOCKBACK: &str = "the entity has no Knockback, or is dead";
 const NO_HITBOX: &str = "the entity has no Hitbox";
 const NO_ANIMATOR: &str = "the entity has no CharacterAnimator";
 const NO_EFFECTS: &str = "the World has no EffectsPlugin queue";
-const NO_PREFAB: &str = "the prefab does not prepare";
+pub(crate) const NO_PREFAB: &str = "the prefab does not prepare";
 const NO_RECEIVER: &str = "a conduction needs a target other than its user";
 const TOO_MANY_CHAINS: &str = "64 chains run; this one strikes its target alone";
 const NO_CHAIN_STARTED: &str = "64 chains run; this one does not start";
 
 /// Traces why `action` of the ability did not run on `entity`.
-fn skip(world: &mut World, entity: Entity, action: &'static str, why: &'static str) {
+pub(crate) fn skip(world: &mut World, entity: Entity, action: &'static str, why: &'static str) {
     trace(world, entity, || TraceKind::Skipped {
         event: "ability",
         action,
@@ -3147,7 +3600,10 @@ fn skip(world: &mut World, entity: Entity, action: &'static str, why: &'static s
 
 /// `ability`'s definition: the one in place, or the entry the World's data
 /// holds now.
-fn definition<'a>(world: &'a World, ability: &'a DataRef<Ability>) -> Option<&'a Ability> {
+pub(crate) fn definition<'a>(
+    world: &'a World,
+    ability: &'a DataRef<Ability>,
+) -> Option<&'a Ability> {
     match world.get_resource::<DataRegistry>() {
         Some(data) => ability.resolve(data),
         None => ability.as_inline(),
@@ -3157,7 +3613,7 @@ fn definition<'a>(world: &'a World, ability: &'a DataRef<Ability>) -> Option<&'a
 /// The scratch a use or a tick keeps between calls: the matches of each
 /// distinct filter this run, and the entities to use this step.
 #[derive(Default)]
-struct Scratch {
+pub(crate) struct Scratch {
     /// Each filter's eligible matches, gathered once per run.
     filters: Vec<(TagFilter, Vec<(Entity, Vec2)>)>,
     used: usize,
@@ -3170,6 +3626,8 @@ struct Scratch {
     cues: Vec<(&'static str, u16)>,
     /// The entries of one entity's tick that turned ready, by name.
     ready: Vec<String>,
+    /// The entries of one entity's tick whose burst runs again, by name.
+    bursts: Vec<String>,
 }
 
 impl Scratch {
@@ -3248,17 +3706,28 @@ fn moving(world: &World, entity: Entity) -> Option<Vec2> {
 }
 
 /// The direction a `self` or `aim` target's use takes: the aim's, or with
-/// [`Direction::Movement`] the movement's, else the aim's.
+/// [`Direction::Movement`] the movement's, else the aim's, or with
+/// [`Direction::Away`] against the aim.
 fn pointed(world: &World, entity: Entity, direction: Direction) -> Option<Vec2> {
     match direction {
         Direction::Aim => aimed(world, entity),
         Direction::Movement => moving(world, entity).or_else(|| aimed(world, entity)),
+        Direction::Away => aimed(world, entity).map(|direction| -direction),
+    }
+}
+
+/// The direction from `at` to a target at `point`, or with
+/// [`Direction::Away`] from it to `at`.
+fn toward(at: Vec2, point: Vec2, direction: Direction) -> Option<Vec2> {
+    match direction {
+        Direction::Away => (at - point).try_normalize(),
+        _ => (point - at).try_normalize(),
     }
 }
 
 /// What a use aims at: the target entity (the entity itself for `self` and
 /// `aim`) and the direction, when there is one.
-fn resolve_target(
+pub(crate) fn resolve_target(
     world: &mut World,
     entity: Entity,
     at: Vec2,
@@ -3266,6 +3735,8 @@ fn resolve_target(
     scratch: &mut Scratch,
 ) -> Option<(Entity, Option<Vec2>)> {
     match &ability.target {
+        // A `self` target has no point to turn away from.
+        AbilityTarget::Itself if ability.direction == Direction::Away => Some((entity, None)),
         AbilityTarget::Itself => Some((entity, pointed(world, entity, ability.direction))),
         AbilityTarget::Aim => {
             pointed(world, entity, ability.direction).map(|direction| (entity, Some(direction)))
@@ -3283,7 +3754,7 @@ fn resolve_target(
                 }
             }
             let (other, point, _) = nearest?;
-            Some((other, (point - at).try_normalize()))
+            Some((other, toward(at, point, ability.direction)))
         }
         AbilityTarget::Random { filter, range } => {
             let limit = range.map_or(f32::INFINITY, |range| range * range);
@@ -3305,20 +3776,22 @@ fn resolve_target(
             };
             world.insert_resource(rng);
             let (other, point) = picked?;
-            Some((other, (point - at).try_normalize()))
+            Some((other, toward(at, point, ability.direction)))
         }
     }
 }
 
-/// Prefab `id`'s body shape, from its `rigid_body`'s `shape`; `None` for
-/// one without a body.
+/// Prefab `id`'s body shape, from its `rigid_body`'s `shape`, or its
+/// sprite's box at its scale (redo 8.3); `None` for one without a body.
 fn prefab_shape(world: &World, id: &str) -> Option<Shape> {
-    let shape = world
-        .get_resource::<PrefabRegistry>()?
-        .get(id)?
-        .components
-        .get("rigid_body")?
-        .get("shape")?;
+    let data = world.get_resource::<PrefabRegistry>()?.get(id)?;
+    let body = data.components.get("rigid_body")?;
+    if let Some(name) = body.get("box").and_then(serde_json::Value::as_str) {
+        return Some(Shape::Aabb {
+            half_extents: data.sprite_box(world, name)?.half_extents,
+        });
+    }
+    let shape = body.get("shape")?;
     match shape.get("kind")?.as_str()? {
         "aabb" => {
             let half: [f32; 2] = serde_json::from_value(shape.get("half_extents")?.clone()).ok()?;
@@ -3336,7 +3809,8 @@ fn prefab_shape(world: &World, id: &str) -> Option<Shape> {
 /// Whether prefab `id`'s body, centred on `point`, meets no solid tile and
 /// no body that is not dynamic there, `user`'s aside, at the last physics
 /// step's positions: core's overlap under the default filter, every layer,
-/// no sensors. A prefab without a body always has room.
+/// no sensors, on `user`'s floor under a `Floors` table (redo 8.13). A
+/// prefab without a body always has room.
 fn room_for(world: &World, id: &str, point: Vec2, user: Entity) -> bool {
     let Some(shape) = prefab_shape(world, id) else {
         return true;
@@ -3346,7 +3820,7 @@ fn room_for(world: &World, id: &str, point: Vec2, user: Entity) -> bool {
         world,
         shape,
         point,
-        &SpatialFilter::new().excluding(user),
+        &floor_filter(world, user, SpatialFilter::new().excluding(user)),
         &mut met,
     );
     met.iter().all(|hit| {
@@ -3379,6 +3853,70 @@ fn aim_point(
     }
 }
 
+/// Why `run`'s points refuse it, if they do: a lob needs the aim's point;
+/// a place needs a point within its range and room there, and each capped
+/// spawn and place its cap's leave, in payload order, the run's earlier
+/// admissions counted (a spawn refused there is only skipped). A use's
+/// checks before its spend, and a burst's later run's.
+pub(crate) fn refuse_points(world: &World, run: &RunOf<'_>) -> Option<Used> {
+    let RunOf {
+        entity,
+        ability,
+        payload: payloads,
+        target,
+        at,
+        sheet,
+        ..
+    } = *run;
+    if payloads
+        .iter()
+        .filter_map(Payload::lob)
+        .any(|(_, centred)| aim_point(world, entity, &ability.target, target, centred).is_none())
+    {
+        return Some(Used::NoTarget);
+    }
+    if payloads
+        .iter()
+        .any(|payload| matches!(payload, Payload::Place(_)))
+    {
+        let mut tally = Tally::default();
+        for payload in payloads {
+            match payload {
+                Payload::Place(place) => {
+                    let Some(point) = aim_point(world, entity, &ability.target, target, true)
+                    else {
+                        return Some(Used::NoTarget);
+                    };
+                    let from = centre_of(world, entity).unwrap_or(at);
+                    if place
+                        .range
+                        .is_some_and(|range| from.distance(point) > range)
+                    {
+                        return Some(Used::NoTarget);
+                    }
+                    if !room_for(world, &place.prefab, point, entity) {
+                        return Some(Used::NoRoom);
+                    }
+                    if refuses(world, &place.prefab, entity, &mut tally) {
+                        return Some(Used::Capped);
+                    }
+                }
+                Payload::Spawn { .. } | Payload::SpawnWith(_) => {
+                    let (prefab, ..) = payload.spawn().unwrap();
+                    refuses(world, prefab, entity, &mut tally);
+                }
+                Payload::Volley(volley) => {
+                    for _ in 0..rounds(volley, sheet) {
+                        refuses(world, &volley.prefab, entity, &mut tally);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    None
+}
+
 /// [`use_ability`]'s work, with `scratch`: a refused use of an owned
 /// ability pushes `ability_refused` with its reason when named.
 fn use_with(world: &mut World, entity: Entity, name: &str, scratch: &mut Scratch) -> Used {
@@ -3409,21 +3947,58 @@ fn try_use(world: &mut World, entity: Entity, name: &str, scratch: &mut Scratch)
     if !world.is_alive(entity) || world.has::<Despawning>(entity) {
         return Used::NoAbility;
     }
-    let Some(entry) = world
-        .get::<Abilities>(entity)
-        .and_then(|abilities| abilities.find(name))
-    else {
+    // A charge's release, taken whatever the use's outcome.
+    let release = world
+        .get_mut::<Abilities>(entity)
+        .and_then(|abilities| abilities.weapon_state_mut(name))
+        .and_then(|state| state.release.take());
+    let Some(abilities) = world.get::<Abilities>(entity) else {
+        return Used::NoAbility;
+    };
+    let Some(entry) = abilities.find(name) else {
         return Used::NoAbility;
     };
     let (ability_ref, cooldown_left, charges) =
         (entry.ability.clone(), entry.cooldown_left, entry.charges);
+    let state = abilities.weapon_state(name);
+    let bursting = state.is_some_and(|state| state.burst.is_some());
+    let hold = state.map_or(0.0, |state| state.hold);
     let Some(ability) = definition(world, &ability_ref).cloned() else {
         return Used::NoAbility;
     };
-    if cooldown_left > 0.0 {
+    // A burst in flight holds the entry as its cooldown does; a timed use
+    // holds every entry, and waits for another entry's burst (redo 8.7): a
+    // use timed by its own use time, or by the weapon block its share reads
+    // (redo 8.7's second plan).
+    let timed = || {
+        ability.skill().is_some_and(|skill| {
+            skill.use_time().is_some()
+                || skill
+                    .weapon_slot()
+                    .is_some_and(|slot| worn_block(world, entity, slot).is_some())
+        })
+    };
+    if cooldown_left > 0.0
+        || bursting
+        || abilities.busy()
+        || (abilities.bursting_besides(name) && timed())
+    {
         return Used::NotReady;
     }
-    let charges = match (charges, ability.charges) {
+    // A charge's payload: the level its release reached, else the level
+    // its hold has reached so far.
+    let level = match ability.weapon().filter(|weapon| weapon.charged()) {
+        Some(weapon) => match release.or_else(|| weapon.reached(hold)) {
+            Some(level) => Some(level),
+            None => return Used::NotReady,
+        },
+        None => None,
+    };
+    let payloads = match (level, ability.weapon()) {
+        (Some(level), Some(weapon)) => weapon.level(level),
+        _ => ability.payload(),
+    };
+    let charges = match (charges, &ability.charges) {
         (Some(left), _) => Some(left),
         (None, Some(c)) => Some(c.max),
         (None, None) => None,
@@ -3454,56 +4029,26 @@ fn try_use(world: &mut World, entity: Entity, name: &str, scratch: &mut Scratch)
     let Some((target, direction)) = resolve_target(world, entity, at, &ability, scratch) else {
         return Used::NoTarget;
     };
-    if direction.is_none() && ability.needs_direction() {
+    if direction.is_none() && needs_direction(&ability.target, payloads) {
         return Used::NoTarget;
     }
-    // A lob needs the aim's point.
-    if ability
-        .payload
-        .iter()
-        .filter_map(Payload::lob)
-        .any(|(_, centred)| aim_point(world, entity, &ability.target, target, centred).is_none())
-    {
-        return Used::NoTarget;
+    let run = RunOf {
+        entity,
+        name,
+        ability: &ability,
+        payload: payloads,
+        target,
+        direction,
+        at,
+        sheet: sheet.as_ref(),
+    };
+    if let Some(refused) = refuse_points(world, &run) {
+        return refused;
     }
-    // A place needs a point within its range and room there, and each
-    // capped spawn and place its cap's leave, in payload order, the use's
-    // earlier admissions counted; a spawn refused there is only skipped.
-    if ability
-        .payload
-        .iter()
-        .any(|payload| matches!(payload, Payload::Place(_)))
-    {
-        let mut tally = Tally::default();
-        for payload in &ability.payload {
-            match payload {
-                Payload::Place(place) => {
-                    let Some(point) = aim_point(world, entity, &ability.target, target, true)
-                    else {
-                        return Used::NoTarget;
-                    };
-                    let from = centre_of(world, entity).unwrap_or(at);
-                    if place
-                        .range
-                        .is_some_and(|range| from.distance(point) > range)
-                    {
-                        return Used::NoTarget;
-                    }
-                    if !room_for(world, &place.prefab, point, entity) {
-                        return Used::NoRoom;
-                    }
-                    if refuses(world, &place.prefab, entity, &mut tally) {
-                        return Used::Capped;
-                    }
-                }
-                Payload::Spawn { .. } | Payload::SpawnWith(_) => {
-                    let (prefab, ..) = payload.spawn().unwrap();
-                    refuses(world, prefab, entity, &mut tally);
-                }
-                _ => {}
-            }
-        }
-    }
+    // Its handlers, read with its sheet's links before anything is spent
+    // (redo 8.7's second plan), queued once it is used: a link changed
+    // after changes none of them.
+    let handled = use_calls(world, entity, name, &ability);
     // Spend: a delta on a stat the sim owns, at once, so a second use this
     // step reads what the first left (redo 8.9).
     if let Some((stat, amount)) = cost
@@ -3519,21 +4064,114 @@ fn try_use(world: &mut World, entity: Entity, name: &str, scratch: &mut Scratch)
         entry.cooldown_left = sheet
             .as_ref()
             .map_or(ability.cooldown, |sheet| sheet.cooldown);
-        if let (Some(left), Some(c)) = (charges, ability.charges) {
-            let left = left - 1;
-            entry.charges = Some(left);
-            // `all` counts from the last charge spent, whatever was left.
-            if c.all {
-                if left == 0 {
-                    entry.refill_left = c.refill;
-                }
-            } else if entry.refill_left <= 0.0 {
-                entry.refill_left = c.refill;
-            }
+    }
+    if let Some(left) = charges {
+        spend_charge(world, entity, name, &ability, left);
+    }
+    // A timed use's payloads wait out its wind-up.
+    let timing = sheet.as_ref().and_then(Sheet::timing);
+    let winding = timing.is_some_and(|(windup, _)| windup > 0.0);
+    if !winding {
+        run_payloads(world, &run);
+    }
+    if let Some(clips) = ability.clip() {
+        match world.get_mut::<CharacterAnimator>(entity) {
+            Some(animator) => animator.play(clips.clone()),
+            None => skip(world, entity, "clip", NO_ANIMATOR),
         }
     }
-    // The payloads, in order.
-    for payload in &ability.payload {
+    // A burst's later runs, or a skill's repeats, at the ability tick; a
+    // timed use's own run at its wind-up's end, and its recovery after the
+    // last.
+    let (runs, interval) = Weapon::runs_of(ability.weapon(), sheet.as_ref());
+    let pending = match timing {
+        Some((windup, _)) if winding => Some(Pending {
+            left: runs,
+            next: windup,
+            interval,
+            level,
+            own: true,
+            holds: true,
+            sheet,
+        }),
+        Some((_, recovery)) => Some(Pending {
+            left: runs - 1,
+            next: if runs > 1 { interval } else { recovery },
+            interval,
+            level,
+            own: false,
+            holds: true,
+            sheet: sheet.map(Sheet::repeated),
+        }),
+        None => (runs > 1).then(|| Pending {
+            left: runs - 1,
+            next: interval,
+            interval,
+            level,
+            own: false,
+            holds: false,
+            sheet: sheet.map(Sheet::repeated),
+        }),
+    };
+    if let Some(pending) = pending
+        && let Some(state) = world
+            .get_mut::<Abilities>(entity)
+            .and_then(|abilities| abilities.weapon_state_kept(name))
+    {
+        state.burst = Some(Box::new(pending));
+    }
+    let other = (target != entity).then_some(target);
+    if let Some(queue) = world.get_resource_mut::<EventQueue<AbilityUsed>>() {
+        queue.send(AbilityUsed {
+            entity,
+            name: name.to_owned(),
+            target: other,
+            position: at,
+        });
+    }
+    queue_use(world, handled, at);
+    trace(world, entity, || TraceKind::Event {
+        name: "ability_used",
+        other,
+        amount: None,
+    });
+    Used::Used
+}
+
+/// One run of a use: whose, which entry, its payloads and where they go.
+pub(crate) struct RunOf<'a> {
+    pub(crate) entity: Entity,
+    pub(crate) name: &'a str,
+    pub(crate) ability: &'a Ability,
+    pub(crate) payload: &'a [Payload],
+    pub(crate) target: Entity,
+    pub(crate) direction: Option<Vec2>,
+    pub(crate) at: Vec2,
+    pub(crate) sheet: Option<&'a Sheet>,
+}
+
+/// One run of a use's payload list, in order: a volley turned by the
+/// entry's runs before this one and widened by its bloom; then the spin's
+/// count and the bloom move on.
+pub(crate) fn run_payloads(world: &mut World, run: &RunOf<'_>) {
+    let RunOf {
+        entity,
+        name,
+        ability,
+        payload: payloads,
+        target,
+        direction,
+        at,
+        sheet,
+    } = *run;
+    let state = world
+        .get::<Abilities>(entity)
+        .and_then(|abilities| abilities.weapon_state(name));
+    let runs = state.map_or(0, |state| state.runs);
+    let bloom = state.map_or(0.0, |state| state.bloom);
+    // What a sheet's `area` scales a length by (redo 8.7).
+    let root = sheet.map_or(1.0, Sheet::reach_scale);
+    for payload in payloads {
         match payload {
             Payload::Spawn { .. } | Payload::SpawnWith(_) => {
                 let (prefab, speed, offset, centred, lob) = payload.spawn().unwrap();
@@ -3542,11 +4180,19 @@ fn try_use(world: &mut World, entity: Entity, name: &str, scratch: &mut Scratch)
                     continue;
                 }
                 let along = direction.unwrap_or(Vec2::ZERO);
-                // A centred spawn's point puts its centre on the user's.
+                // A centred spawn's point puts its centre on the user's, a
+                // scaled hitbox's centre scaled.
                 let shift = if centred {
-                    prefab_centre(world, prefab)
+                    prefab_centre_scaled(world, prefab, root)
                 } else {
                     Vec2::ZERO
+                };
+                // A sheet's projectile speed scales the spawn's own, even to
+                // a stop; a lob keeps its launch.
+                let flies = speed > 0.0;
+                let speed = match sheet {
+                    Some(sheet) if flies => sheet.speed(speed),
+                    _ => speed,
                 };
                 let from = if centred {
                     centre_of(world, entity).unwrap_or(at)
@@ -3567,7 +4213,7 @@ fn try_use(world: &mut World, entity: Entity, name: &str, scratch: &mut Scratch)
                                 Some(Launch::Linear(linear)) => prepared.with((linear,)),
                                 None => prepared,
                             }
-                        } else if speed > 0.0 {
+                        } else if flies {
                             let acceleration = motion
                                 .and_then(|motion| motion.acceleration)
                                 .unwrap_or(Vec2::ZERO);
@@ -3581,6 +4227,18 @@ fn try_use(world: &mut World, entity: Entity, name: &str, scratch: &mut Scratch)
                             Some(sheet) => prepared.with((sheet.delivery.clone(),)),
                             None => prepared,
                         };
+                        let hitbox = match scaled_hitbox(world, prefab, position, root) {
+                            Ok(hitbox) => hitbox,
+                            Err(error) => {
+                                trace(world, entity, || TraceKind::SpawnFailed {
+                                    prefab: prefab.to_owned(),
+                                    by: ABILITY,
+                                    error,
+                                });
+                                skip(world, entity, "spawn", NO_PREFAB);
+                                continue;
+                            }
+                        };
                         let prepared = match admit(world, prefab, Some(entity), prepared) {
                             Ok(prepared) => prepared,
                             Err(why) => {
@@ -3588,9 +4246,12 @@ fn try_use(world: &mut World, entity: Entity, name: &str, scratch: &mut Scratch)
                                 continue;
                             }
                         };
-                        world
-                            .resource_mut::<CommandBuffer>()
-                            .spawn_prefab_from(entity, prepared);
+                        let prepared = on_floor_of(world, entity, prepared);
+                        let commands = world.resource_mut::<CommandBuffer>();
+                        let pending = commands.spawn_prefab_from(entity, prepared);
+                        if let Some(hitbox) = hitbox {
+                            hitbox.insert_pending(commands, pending);
+                        }
                         trace(world, entity, || TraceKind::Spawn {
                             prefab: prefab.to_owned(),
                             by: ABILITY,
@@ -3605,6 +4266,17 @@ fn try_use(world: &mut World, entity: Entity, name: &str, scratch: &mut Scratch)
                         skip(world, entity, "spawn", NO_PREFAB);
                     }
                 }
+            }
+            Payload::Volley(volley) => {
+                let run = Run {
+                    user: entity,
+                    at,
+                    direction,
+                    sheet,
+                    runs,
+                    bloom,
+                };
+                fire_volley(world, volley, &run);
             }
             Payload::Effect(effect) => {
                 let request = EffectRequest::new(target, effect.clone()).with_source(entity);
@@ -3628,7 +4300,7 @@ fn try_use(world: &mut World, entity: Entity, name: &str, scratch: &mut Scratch)
                 let Some(point) = aim_point(world, entity, &ability.target, target, true) else {
                     continue;
                 };
-                let position = point - prefab_centre(world, prefab);
+                let position = point - prefab_centre_scaled(world, prefab, root);
                 let prepared = match world.prepare_prefab(prefab, [position.x, position.y]) {
                     Ok(prepared) => prepared,
                     Err(err) => {
@@ -3645,6 +4317,18 @@ fn try_use(world: &mut World, entity: Entity, name: &str, scratch: &mut Scratch)
                     Some(sheet) => prepared.with((sheet.delivery.clone(),)),
                     None => prepared,
                 };
+                let hitbox = match scaled_hitbox(world, prefab, position, root) {
+                    Ok(hitbox) => hitbox,
+                    Err(error) => {
+                        trace(world, entity, || TraceKind::SpawnFailed {
+                            prefab: prefab.to_owned(),
+                            by: ABILITY,
+                            error,
+                        });
+                        skip(world, entity, "place", NO_PREFAB);
+                        continue;
+                    }
+                };
                 let prepared = match admit(world, prefab, Some(entity), prepared) {
                     Ok(prepared) => prepared,
                     Err(why) => {
@@ -3652,9 +4336,12 @@ fn try_use(world: &mut World, entity: Entity, name: &str, scratch: &mut Scratch)
                         continue;
                     }
                 };
-                world
-                    .resource_mut::<CommandBuffer>()
-                    .spawn_prefab_from(entity, prepared);
+                let prepared = on_floor_of(world, entity, prepared);
+                let commands = world.resource_mut::<CommandBuffer>();
+                let pending = commands.spawn_prefab_from(entity, prepared);
+                if let Some(hitbox) = hitbox {
+                    hitbox.insert_pending(commands, pending);
+                }
                 trace(world, entity, || TraceKind::Spawn {
                     prefab: prefab.to_owned(),
                     by: ABILITY,
@@ -3662,8 +4349,13 @@ fn try_use(world: &mut World, entity: Entity, name: &str, scratch: &mut Scratch)
             }
             Payload::Cone(cone) => {
                 let along = direction.unwrap_or(Vec2::X);
-                let delivery = sheet.as_ref().map(|sheet| sheet.delivery.clone());
-                fire_cone(world, entity, along, cone, delivery);
+                let delivery = sheet.map(|sheet| sheet.delivery.clone());
+                if root == 1.0 {
+                    fire_cone(world, entity, along, cone, delivery);
+                } else {
+                    // A sheet's area lengthens its reach by its root.
+                    fire_cone(world, entity, along, &cone.reach_scaled(root), delivery);
+                }
             }
             Payload::Conduct(conduct) => {
                 if target == entity {
@@ -3697,27 +4389,128 @@ fn try_use(world: &mut World, entity: Entity, name: &str, scratch: &mut Scratch)
             },
         }
     }
-    if let Some(clips) = ability.clip() {
-        match world.get_mut::<CharacterAnimator>(entity) {
-            Some(animator) => animator.play(clips.clone()),
-            None => skip(world, entity, "clip", NO_ANIMATOR),
+    // A spinning volley's next run turns one step further, and a bloom
+    // widens.
+    let spins = payloads
+        .iter()
+        .any(|payload| matches!(payload, Payload::Volley(volley) if volley.spin != 0.0));
+    let blooms = ability.weapon().and_then(Weapon::bloom);
+    if (spins || blooms.is_some())
+        && let Some(state) = world
+            .get_mut::<Abilities>(entity)
+            .and_then(|abilities| abilities.weapon_state_kept(name))
+    {
+        if spins {
+            state.runs = state.runs.wrapping_add(1);
+        }
+        if let Some((add, max, _)) = blooms {
+            state.bloom = (state.bloom + add).min(max);
+            state.ran = true;
         }
     }
-    let other = (target != entity).then_some(target);
-    if let Some(queue) = world.get_resource_mut::<EventQueue<AbilityUsed>>() {
-        queue.send(AbilityUsed {
-            entity,
-            name: name.to_owned(),
-            target: other,
-            position: at,
-        });
+}
+
+/// Prefab `prefab`'s `hitbox` scaled by `scale`, a sheet's √area (redo
+/// 8.7): its circle's radius or its box's half extents, each held to the
+/// largest extent, and its offset, prepared at `position` through the
+/// registered build for the spawn to take in place of the prefab's own.
+/// None at a scale of exactly 1, so a spawn reads as written, and none for
+/// a prefab without a hitbox or with a `projectile`, whose own shape keeps
+/// its size; an error when the scaled hitbox does not build.
+fn scaled_hitbox(
+    world: &World,
+    prefab: &str,
+    position: Vec2,
+    scale: f32,
+) -> Result<Option<PreparedComponent>, String> {
+    if scale == 1.0 {
+        return Ok(None);
     }
-    trace(world, entity, || TraceKind::Event {
-        name: "ability_used",
-        other,
-        amount: None,
-    });
-    Used::Used
+    let Some(data) = world
+        .get_resource::<PrefabRegistry>()
+        .and_then(|prefabs| prefabs.get(prefab))
+    else {
+        return Ok(None);
+    };
+    if data.components.contains_key(PROJECTILE) {
+        return Ok(None);
+    }
+    let Some(mut hitbox) = data.components.get(HITBOX).cloned() else {
+        return Ok(None);
+    };
+    // Each length scaled, held within the extents a hitbox accepts.
+    let scaled = |value: &mut serde_json::Value| {
+        if let Some(v) = value.as_f64() {
+            let v = (v as f32 * scale).clamp(-MAX_EXTENT, MAX_EXTENT);
+            *value = serde_json::Value::from(f64::from(v));
+        }
+    };
+    if let Some(object) = hitbox.as_object_mut() {
+        if let Some(shape) = object.get_mut("shape").and_then(|s| s.as_object_mut()) {
+            if let Some(radius) = shape.get_mut("circle") {
+                scaled(radius);
+            }
+            if let Some(half) = shape.get_mut("aabb").and_then(|h| h.as_array_mut()) {
+                half.iter_mut().for_each(scaled);
+            }
+        }
+        if let Some(offset) = object.get_mut("offset").and_then(|o| o.as_array_mut()) {
+            offset.iter_mut().for_each(scaled);
+        }
+    }
+    let registry = world
+        .get_resource::<ComponentRegistry>()
+        .ok_or_else(|| "no component registry".to_owned())?;
+    // A `box` hitbox reads the prefab's sprite at its scale times the
+    // area's, where a written shape took the lengths above (redo 8.3).
+    let transform = Transform {
+        position,
+        scale: Vec2::from(data.scale) * scale,
+        ..Transform::default()
+    };
+    let mut at = SpawnContext::new(world, transform);
+    if let Some(sprite) = &data.sprite {
+        at = at.with_sprite(&sprite.asset_id);
+    }
+    registry
+        .prepare(HITBOX, &hitbox, &at)
+        .map(Some)
+        .map_err(|err| err.to_string())
+}
+
+/// Spends one of `name`'s charges, `left` before it, starting the refill as
+/// a use does.
+pub(crate) fn spend_charge(
+    world: &mut World,
+    entity: Entity,
+    name: &str,
+    ability: &Ability,
+    left: u32,
+) {
+    let Some(c) = &ability.charges else {
+        return;
+    };
+    let Some(entry) = world
+        .get_mut::<Abilities>(entity)
+        .and_then(|abilities| abilities.find_mut(name))
+    else {
+        return;
+    };
+    let left = left.saturating_sub(1);
+    entry.charges = Some(left);
+    // `all` counts from the last charge spent, whatever was left.
+    if c.all {
+        if left == 0 {
+            entry.refill_left = c.refill;
+        }
+    } else if entry.refill_left <= 0.0 {
+        entry.refill_left = c.refill;
+    }
+}
+
+/// Whether a use at `target` doing `payload` needs a direction.
+pub(crate) fn needs_direction(target: &AbilityTarget, payload: &[Payload]) -> bool {
+    matches!(target, AbilityTarget::Aim) || payload.iter().any(Payload::needs_direction)
 }
 
 /// [`ABILITY_TICK`]'s state between steps.
@@ -3729,7 +4522,7 @@ struct Ticker {
 impl Ticker {
     /// Per entity in index order: each entry's cooldown at the entity's
     /// `cooldown_rate`, its refill and its interval on the game clock,
-    /// then the uses its triggers ask for.
+    /// then the uses its triggers ask for; a stopped entity's wait.
     fn run(&mut self, world: &mut World) {
         let dt = world
             .get_resource::<Time>()
@@ -3750,6 +4543,7 @@ impl Ticker {
         self.scratch
             .entities
             .sort_by_key(|&entity| order.key(entity));
+        Stopped::of(world).drop_from(&mut self.scratch.entities);
         let entities = std::mem::take(&mut self.scratch.entities);
         for &entity in &entities {
             self.tick_entity(world, entity, dt);
@@ -3767,6 +4561,7 @@ impl Ticker {
         };
         let mut abilities = abilities.clone();
         self.scratch.uses.clear();
+        self.scratch.bursts.clear();
         let pressed = |slot: &str| {
             world
                 .get::<Intent>(entity)
@@ -3785,10 +4580,18 @@ impl Ticker {
                 continue;
             };
             let index = index as u16;
+            let weapon = ability.weapon();
+            // A reload asked for since its last tick, as if pressed then.
+            if let Some(state) = state_mut(&mut abilities.skills, &entry.name)
+                && std::mem::take(&mut state.reload)
+                && let Some(c) = &ability.charges
+            {
+                reload_entry(&mut entry.charges, &mut entry.refill_left, c);
+            }
             if dt > 0.0 {
                 let was_ready = ready(entry);
                 entry.cooldown_left = count_down(entry.cooldown_left, dt * rate);
-                if let Some(c) = ability.charges {
+                if let Some(c) = &ability.charges {
                     let left = entry.charges.get_or_insert(c.max);
                     if *left < c.max && (!c.all || *left == 0) {
                         if entry.refill_left <= 0.0 {
@@ -3812,6 +4615,28 @@ impl Ticker {
                     }
                 }
             }
+            // Its reload slot's press.
+            if let Some(c) = &ability.charges
+                && c.reload.as_deref().is_some_and(&pressed)
+            {
+                reload_entry(&mut entry.charges, &mut entry.refill_left, c);
+            }
+            // Its bloom falls on a step with no run; its burst counts down.
+            if dt > 0.0
+                && let Some(state) = state_mut(&mut abilities.skills, &entry.name)
+            {
+                if !std::mem::take(&mut state.ran)
+                    && let Some((_, _, recover)) = weapon.and_then(Weapon::bloom)
+                {
+                    state.bloom = (state.bloom - recover * dt).max(0.0);
+                }
+                if let Some(burst) = &mut state.burst {
+                    burst.next -= dt;
+                    if burst.next <= 0.0 {
+                        self.scratch.bursts.push(entry.name.clone());
+                    }
+                }
+            }
             match &ability.trigger {
                 Trigger::Action(slot) => {
                     if pressed(slot) {
@@ -3822,6 +4647,7 @@ impl Ticker {
                 // rest; the slot's going down and up cue when named.
                 Trigger::Held(slot) => {
                     let down = held(slot);
+                    let released = entry.held && !down;
                     if down != entry.held {
                         entry.held = down;
                         let event = if down { ABILITY_HELD } else { ABILITY_RELEASED };
@@ -3829,8 +4655,41 @@ impl Ticker {
                             self.scratch.cues.push((event, index));
                         }
                     }
-                    if down {
-                        self.scratch.uses.push(entry.name.clone());
+                    match weapon {
+                        // A charge fires at the release, at the level its
+                        // hold reached.
+                        Some(weapon) if weapon.charged() => {
+                            if down {
+                                state_in(&mut abilities.skills, &entry.name).hold += dt;
+                            } else if released
+                                && let Some(state) = state_mut(&mut abilities.skills, &entry.name)
+                            {
+                                let hold = std::mem::take(&mut state.hold);
+                                if let Some(level) = weapon.reached(hold) {
+                                    state.release = Some(level);
+                                    self.scratch.uses.push(entry.name.clone());
+                                }
+                            }
+                        }
+                        // A spin-up holds the first use until its time.
+                        Some(weapon) if weapon.spin_up() > 0.0 => {
+                            if down {
+                                let state = state_in(&mut abilities.skills, &entry.name);
+                                state.hold += dt;
+                                if state.hold + HOLD_SLACK >= weapon.spin_up() {
+                                    self.scratch.uses.push(entry.name.clone());
+                                }
+                            } else if let Some(state) =
+                                state_mut(&mut abilities.skills, &entry.name)
+                            {
+                                state.hold = 0.0;
+                            }
+                        }
+                        _ => {
+                            if down {
+                                self.scratch.uses.push(entry.name.clone());
+                            }
+                        }
                     }
                 }
                 Trigger::Interval(seconds) => {
@@ -3848,6 +4707,11 @@ impl Ticker {
                 Trigger::Manual => {}
             }
         }
+        // An idle weapon state goes, and an emptied side box with it.
+        if let Some(skills) = abilities.skills.as_mut() {
+            skills.weapons.retain(|(_, state)| !state.is_idle());
+        }
+        abilities.drop_empty_skills();
         *world.get_mut::<Abilities>(entity).unwrap() = abilities;
         if !self.scratch.ready.is_empty() {
             match world.get_resource_mut::<EventQueue<AbilityReady>>() {
@@ -3874,11 +4738,18 @@ impl Ticker {
                 );
             }
         }
+        // The step's uses, then a burst's later runs: the tick's use on the
+        // step of its burst's last run is refused, one run a step.
         let uses = std::mem::take(&mut self.scratch.uses);
         for name in &uses {
             use_with(world, entity, name, &mut self.scratch);
         }
         self.scratch.uses = uses;
+        let bursts = std::mem::take(&mut self.scratch.bursts);
+        for name in &bursts {
+            run_burst(world, entity, name, &mut self.scratch);
+        }
+        self.scratch.bursts = bursts;
     }
 }
 
@@ -3929,8 +4800,14 @@ impl Plugin for AbilitiesPlugin {
                 for entry in def.0 {
                     let name = entry.ability.id().map(str::to_owned);
                     abilities.add(entry.ability);
-                    if let (Some(name), Some(level)) = (name, entry.level) {
+                    let Some(name) = name else {
+                        continue;
+                    };
+                    if let Some(level) = entry.level {
                         abilities.set_level(&name, level);
+                    }
+                    for id in &entry.supports {
+                        abilities.link(&name, id);
                     }
                 }
                 (abilities,)
@@ -3960,7 +4837,7 @@ fn describe_abilities(world: &mut World) {
         .field(FieldDescription::new(
             "list",
             FieldType::List(Box::new(FieldType::Data(ABILITIES))),
-            "the value itself: each an `abilities` entry's ID, an ability in place, or `{ id, level }` with its skill's level from 1 to 40; names unique; the load checks each",
+            "the value itself: each an `abilities` entry's ID, an ability in place, or `{ id, level, supports }` with its skill's level from 1 to 40 and at most 8 `supports` IDs it links in order, each once; names unique; the load checks each, and each link's `supports` entry",
         ))
         .event("AbilityUsed")
         .event("AbilityReady")
@@ -4025,16 +4902,19 @@ fn describe_abilities(world: &mut World) {
         .field(
             FieldDescription::new(
                 "direction",
-                FieldType::Enum(&["aim", "movement"]),
-                "the direction a `self` or `aim` target's use takes: `aim`, the default, left out, its aim's, else its intent's aim; `movement` its intent's movement, else the aim's; a `nearest` or `random` target's use points at its target",
+                FieldType::Enum(&["aim", "movement", "away"]),
+                "the direction a use takes: `aim`, the default, left out, its aim's, else its intent's aim, and `movement` its intent's movement, else the aim's, for a `self` or `aim` target, a `nearest` or `random` target's use pointing at its target; `away` turns it round, from a `nearest` or `random` target's point to the entity or against an `aim` target's aim; the load refuses `away` with a `self` target, which has no point",
             )
             .default("null"),
         )
-        .field(FieldDescription::new(
-            "payload",
-            FieldType::List(Box::new(FieldType::Shape(ABILITY_PAYLOAD))),
-            "what a use does, in order; at least one",
-        ))
+        .field(
+            FieldDescription::new(
+                "payload",
+                FieldType::List(Box::new(FieldType::Shape(ABILITY_PAYLOAD))),
+                "what a use does, in order; at least one, or none beside a weapon's charge, whose levels hold the payloads",
+            )
+            .default("null"),
+        )
         .field(
             FieldDescription::new(
                 "tags",
@@ -4048,6 +4928,14 @@ fn describe_abilities(world: &mut World) {
                 "skill",
                 FieldType::Shape(SKILL),
                 "a skill sheet, resolved at a use before the cost: its cost and cooldown replace the ability's, and each payload carries its snapshot to the hits",
+            )
+            .default("null"),
+        )
+        .field(
+            FieldDescription::new(
+                "weapon",
+                FieldType::Shape(WEAPON),
+                "a bloom, a burst, a spin-up and charge levels, its state the entry's and unsaved",
             )
             .default("null"),
         )
@@ -4067,7 +4955,7 @@ fn describe_abilities(world: &mut World) {
             )
             .default("null"),
         )
-        .sample(r#"{ "payload": [{ "effect": "swift" }] }"#)
+        .sample(r#"{ "target": { "aim": {} }, "payload": [{ "effect": "swift" }] }"#)
         .roundtrip(round_trip::<AbilityDef>),
         ComponentDescription::new(ABILITY_TRIGGER, "What fires an ability.")
             .one_of()
@@ -4079,7 +4967,7 @@ fn describe_abilities(world: &mut World) {
             .field(FieldDescription::new(
                 "held",
                 FieldType::Text,
-                "an intent slot, tried each step it is held: its cooldown and charges gate the uses",
+                "an intent slot, tried each step it is held: its cooldown and charges gate the uses; a weapon's spin-up holds its first use, and a charge waits for the release",
             ))
             .field(FieldDescription::new(
                 "interval",
@@ -4145,6 +5033,14 @@ fn describe_abilities(world: &mut World) {
                 )
                 .default("false"),
             )
+            .field(
+                FieldDescription::new(
+                    "reload",
+                    FieldType::Text,
+                    "an intent slot whose press empties the magazine and starts its refill, as when its last charge is spent; a full or reloading magazine ignores it; the load needs `all`",
+                )
+                .default("null"),
+            )
             .sample(r#"{ "max": 3, "refill": 1.5 }"#)
             .roundtrip(round_trip::<ChargesDef>),
         ComponentDescription::new(ABILITY_TARGET, "What an ability aims at.")
@@ -4179,6 +5075,11 @@ fn describe_abilities(world: &mut World) {
                 "a prefab spawned from the entity",
             ))
             .field(FieldDescription::new(
+                "volley",
+                FieldType::Shape(VOLLEY_PAYLOAD),
+                "a pattern of rounds spawned in one run, fanned across an arc or ringed, spun each run or fixed at a world angle",
+            ))
+            .field(FieldDescription::new(
                 "effect",
                 FieldType::Data(EFFECTS),
                 "an effect queued on the target from the entity; the load checks it",
@@ -4186,10 +5087,10 @@ fn describe_abilities(world: &mut World) {
             .field(FieldDescription::new(
                 "impulse",
                 FieldType::F32 {
-                    min: Bound::Inclusive(0.0),
+                    min: Bound::Open,
                     max: Bound::Open,
                 },
-                "world pixels per second the entity is pushed along the direction, through its knockback",
+                "world pixels per second the entity is pushed along the direction, through its knockback; a negative value pushes it against the direction, a recoil",
             ))
             .field(FieldDescription::new(
                 "hitbox",
@@ -4284,6 +5185,7 @@ fn describe_abilities(world: &mut World) {
             )
             .sample(r#"{ "prefab": "bolt" }"#)
             .roundtrip(spawn_round_trip),
+        describe_volley(),
         ComponentDescription::new(
             LOB,
             "A spawn's launch onto the aim's point, by its prefab's body: a dynamic body's velocity under gravity times its `gravity_scale`, else its `linear_motion`'s under that motion's acceleration.",
@@ -4401,7 +5303,7 @@ fn describe_abilities(world: &mut World) {
         .sample(r#"{ "damage": 30, "reach": 256, "receivers": { "all": ["conductive"] } }"#)
         .roundtrip(round_trip::<ConductDef>),
     ];
-    for shape in shapes {
+    for shape in shapes.into_iter().chain(describe_weapon()) {
         describe_shape(world, shape);
     }
     describe_kind(

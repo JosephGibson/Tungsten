@@ -1,0 +1,6 @@
+{
+  "builder": ["python3", "-B", "tools/generate.py", "--family", "level", "--out", "{out}", "--stage", "{stage}"],
+  "inputs": ["tools/*.py", "tools/*.json", "tools/content/**/*", "tools/shaders/**/*", "tools/requirements.txt", "../../templates/basic/tools/toolkit/*.py"],
+  "uses": ["terrain", "scenery", "backdrops", "effects", "tomes"],
+  "lock": false
+}

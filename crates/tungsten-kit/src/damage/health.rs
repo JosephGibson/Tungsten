@@ -27,6 +27,7 @@ use crate::foundation::phases::{Phase, ensure_phases};
 use crate::foundation::tags::check_declared;
 use crate::foundation::{finite_color, non_negative, optional_non_negative, positive};
 use crate::lifecycle::ended::{end, ensure_kit_despawn};
+use crate::lifecycle::hit_stop::Stopped;
 
 /// [`HealthPlugin`]'s system that counts invulnerability windows and death
 /// delays down, in the tick phase.
@@ -58,7 +59,8 @@ pub const HIT_FLASH_MATERIAL: &str = "damage_flash";
 /// A dead entity stays until something despawns it, unless its death
 /// policy ([`with_despawn_on_death`](Self::with_despawn_on_death)) says
 /// otherwise: then a kill starts a delay that [`HEALTH_TICK`] counts from
-/// the step after the kill, and once it has passed the kit's end-of-step
+/// the step after the kill, in the entity's own time (a hit-stop holds it,
+/// [`hit_stop`](crate::hit_stop)), and once it has passed the kit's end-of-step
 /// despawn takes the entity with its children, after the `killed` cues
 /// have run. It is data: a game's save can hold it, a delay that runs
 /// included.
@@ -1281,14 +1283,19 @@ fn default_flash_seconds() -> f32 {
 
 /// Counts every window down by the step and every death delay that runs,
 /// listing for the kit's despawn each entity whose delay has passed, the
-/// step after the kill for a delay of 0; `dying` is the scratch list.
+/// step after the kill for a delay of 0; a stopped entity's wait. `dying`
+/// is the scratch list.
 fn health_tick(world: &mut World, dying: &mut Vec<Entity>) {
     let dt = world
         .get_resource::<Time>()
         .map_or(0.0, Time::delta)
         .max(0.0);
     dying.clear();
+    let stopped = Stopped::of(world);
     for (entity, health) in world.query_mut::<(Entity, &mut Health)>() {
+        if stopped.has(entity) {
+            continue;
+        }
         if dt > 0.0 {
             health.window_left = count_down(health.window_left, dt);
         }

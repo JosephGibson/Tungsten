@@ -6,16 +6,19 @@ use std::collections::HashSet;
 use glam::Vec2;
 use serde::{Deserialize, Serialize};
 use tungsten_core::physics::{Position, PrevPosition, RigidBody, SpatialFilter, Velocity};
-use tungsten_core::{Entity, Inspectable, Plugin, Schedule, SpawnContext, World, system};
+use tungsten_core::{
+    Climb, Entity, Inspectable, Plugin, Schedule, SpawnContext, World, floor_filter, system,
+};
 
 use crate::foundation::describe::{
-    Bound, ComponentDescription, FieldDescription, FieldType, PLATFORMER, RPG, SHOOTER, TOP_DOWN,
-    describe, round_trip,
+    ARPG, Bound, ComponentDescription, FieldDescription, FieldType, PLATFORMER, RPG, SHOOTER, SIM,
+    TOP_DOWN, describe, round_trip,
 };
 use crate::foundation::inspect::{point, register_rows};
 use crate::foundation::phases::{Phase, ensure_phases};
 use crate::foundation::{optional_positive, positive, vec2};
 use crate::intent::action_input::Intent;
+use crate::lifecycle::hit_stop::Stopped;
 use crate::motion::path::PATH_FOLLOW;
 use crate::motion::platformer::kinematic_body;
 use crate::motion::slide::{move_and_slide, step_dt};
@@ -228,6 +231,18 @@ impl TopDownMover {
         self
     }
 
+    /// The filter its casts see, its own body's exclusion aside: what a
+    /// navigator's grid is built for.
+    pub(crate) fn filter(&self) -> SpatialFilter {
+        self.filter
+    }
+
+    /// Its kept velocity zeroed, so it stops at once whatever its
+    /// deceleration: a navigator standing for safety halts it.
+    pub(crate) fn halt(&mut self) {
+        self.velocity = Vec2::ZERO;
+    }
+
     /// Sets the direction it moves in, held until changed: its length is
     /// the fraction of its speed, so a direction longer than 1 is
     /// normalized, and one that is not finite stops it.
@@ -294,7 +309,8 @@ impl TopDownMover {
 /// the move phase, after [`PATH_FOLLOW`] when it is registered. Its system
 /// moves every [`TopDownMover`] by the step, `Time::delta` bounded by
 /// `PhysicsConfig::max_step_dt` as the physics step takes it; a step of 0
-/// moves nothing.
+/// moves nothing, and a climbing body ([`Climb`], redo 8.13) none until it
+/// crosses.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct TopDownMoverPlugin;
 
@@ -343,6 +359,8 @@ impl Plugin for TopDownMoverPlugin {
             .genre(TOP_DOWN)
             .genre(RPG)
             .genre(SHOOTER)
+            .genre(ARPG)
+            .genre(SIM)
             .sample(r#"{ "speed": 240 }"#)
             .roundtrip(round_trip::<TopDownMoverDef>),
         );
@@ -496,6 +514,11 @@ impl Runner {
                 .query::<(Entity, &TopDownMover)>()
                 .map(|(entity, _)| entity),
         );
+        Stopped::of(world).drop_from(&mut self.entities);
+        if world.has_any::<Climb>() {
+            // A climbing body stands until it crosses (redo 8.13).
+            self.entities.retain(|&entity| !world.has::<Climb>(entity));
+        }
         self.resolver.begin();
         let Self {
             entities,
@@ -508,7 +531,7 @@ impl Runner {
                 (
                     mover.direction,
                     mover.started,
-                    mover.filter.excluding(entity),
+                    floor_filter(world, entity, mover.filter.excluding(entity)),
                     (
                         mover.speed,
                         mover.acceleration,

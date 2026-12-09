@@ -17,16 +17,24 @@
 //!    object check and spawn serve rooms as they do Tiled maps.
 //! 5. The places in pixels from the room's origin, each route's stops
 //!    resolved to points, and the settings.
+//!
+//! A room's `floors` (redo 8.13) compile first, to the World's
+//! [`Floors`] table, so each collision layer's bits go to its floor's
+//! copies.
 
 use std::collections::BTreeMap;
 
 use glam::{Vec2, Vec3};
 
-use super::{Room, RoomError, RoomLayerKind, RoomShape, RouteStop, Tileset, check_name, hint};
+use super::{
+    Room, RoomError, RoomFloors, RoomLayerKind, RoomShape, RouteStop, Tileset, check_name, hint,
+};
 use crate::assets::tilemap::{
     EMPTY_TILE, LayerDraw, LayerKind, LayerPhysics, MapObject, ObjectLayer, Slope, SlopeCorner,
     SlopeRise, TileIndex, TilemapData,
 };
+use crate::camera::Orientation;
+use crate::floors::{Floors, FloorsError};
 use crate::physics::PhysicsLayers;
 use crate::post::PostPass;
 
@@ -51,6 +59,9 @@ pub struct CompiledRoom {
     pub lights: u32,
     /// The most objects.
     pub objects: u32,
+    /// The World's floors table its spawn sets when it gives `floors`
+    /// (redo 8.13).
+    pub floors: Option<Box<Floors>>,
 }
 
 impl CompiledRoom {
@@ -61,7 +72,8 @@ impl CompiledRoom {
     }
 }
 
-/// A compiled place: its shape in pixels, its link and its route's mover.
+/// A compiled place: its shape in pixels, its link and its route's mover,
+/// its floor, a link's climb and whether an area is a cutaway.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct CompiledPlace {
@@ -71,6 +83,13 @@ pub struct CompiledPlace {
     pub to: Option<String>,
     /// A route's mover, a prefab ID.
     pub by: Option<String>,
+    /// The floor it is on (redo 8.13).
+    pub floor: i8,
+    /// A link's crossing in seconds, 0 at once (redo 8.13).
+    pub climb: f32,
+    /// Whether the floors above draw cut away over the area while the
+    /// focus stands in it (redo 8.13).
+    pub cutaway: bool,
 }
 
 /// A compiled place's shape, in pixels.
@@ -110,7 +129,8 @@ impl Room {
     ///
     /// A [`RoomError`] naming the field: an ID that is not
     /// `[a-z][a-z0-9_]*`, a room or tileset that fails its checks, a tile
-    /// the tileset lacks, an unknown physics layer, a shape past the room,
+    /// the tileset lacks, an unknown physics layer, a `floors` table its
+    /// physics layers refuse ([`Floors::new`]), a shape past the room,
     /// a polygon edge at another angle than 0°, 90°, 45° or 2:1, a polygon
     /// that crosses itself, a cell two sloped edges cross, or a style that
     /// lacks the slope tile a cell needs, each naming the shape and the
@@ -138,6 +158,7 @@ impl Room {
             }
         }
         let tiles = Tiles::of(tileset, &map);
+        let floors = self.floors_table(layers)?;
         for (at, layer) in self.layers.iter().enumerate() {
             let field = format!("layers[{at}]");
             match layer.kind {
@@ -147,6 +168,7 @@ impl Room {
                         z: layer.z,
                         unlit: layer.unlit,
                         tint: layer.tint.unwrap_or([255; 4]),
+                        floor: layer.floor,
                     };
                     if draw != LayerDraw::DEFAULT {
                         map.set_layer_draw(index, draw);
@@ -166,10 +188,15 @@ impl Room {
                                 })
                         })
                     };
-                    let physics = LayerPhysics {
+                    let mut physics = LayerPhysics {
                         layers: bits(&layer.layers, "layers", LayerPhysics::DEFAULT.layers)?,
                         mask: bits(&layer.mask, "mask", LayerPhysics::DEFAULT.mask)?,
                     };
+                    // Under a table, its floor's copies, as a body's.
+                    if let Some(floors) = &floors {
+                        physics.layers = floors.bits_on(physics.layers, layer.floor);
+                        physics.mask = floors.bits_on(physics.mask, layer.floor);
+                    }
                     if physics != LayerPhysics::DEFAULT {
                         map.set_layer_physics(index, physics);
                     }
@@ -262,6 +289,9 @@ impl Room {
                     shape,
                     to: place.to.clone(),
                     by: place.by.clone(),
+                    floor: place.floor,
+                    climb: place.climb,
+                    cutaway: place.cutaway,
                 };
                 (place.id.clone(), compiled)
             })
@@ -274,7 +304,33 @@ impl Room {
             ambient: self.ambient.map(Vec3::from),
             lights: budget.lights(),
             objects: budget.objects(),
+            floors: floors.map(Box::new),
         })
+    }
+
+    /// The room's floors table against `layers` (redo 8.13): `None` without
+    /// `floors`; its storey twice the cell in an isometric room and 0 in
+    /// another when the room gives none, and hiding above when it gives no
+    /// `above`.
+    fn floors_table(&self, layers: &PhysicsLayers) -> Result<Option<Floors>, RoomError> {
+        let Some(floors) = &self.floors else {
+            return Ok(None);
+        };
+        let storey = floors.storey.unwrap_or(match self.orientation {
+            Some(Orientation::Isometric) => 2.0 * self.cell[0] as f32,
+            _ => 0.0,
+        });
+        let base: Vec<&str> = floors.base.iter().map(String::as_str).collect();
+        let copies: Vec<Vec<&str>> = (floors.levels.iter())
+            .map(|level| level.layers.iter().map(String::as_str).collect())
+            .collect();
+        let levels: Vec<(i8, &[&str])> = (floors.levels.iter().zip(&copies))
+            .map(|(level, copies)| (level.floor, copies.as_slice()))
+            .collect();
+        let above = floors.above.unwrap_or_default();
+        Floors::new(storey, above, &base, &levels, layers)
+            .map(Some)
+            .map_err(|err| RoomError::new(floors_field(floors, layers, &err), err.to_string()))
     }
 
     /// The cells `shape` paints and the tile each takes, `tile` being the
@@ -619,6 +675,46 @@ fn contains(vertices: &[Point12], (x, y): Point12) -> bool {
         }
     }
     inside
+}
+
+/// The field of `floors` a table's error is about: for an unknown or a
+/// shared name, the entry [`Floors::new`] stopped at, replayed in its order
+/// (the base, then each level as the room lists it).
+fn floors_field(floors: &RoomFloors, layers: &PhysicsLayers, err: &FloorsError) -> String {
+    let level = |floor: i8, nth: usize| {
+        (floors.levels.iter().enumerate())
+            .filter(|(_, level)| level.floor == floor)
+            .nth(nth)
+            .map(|(at, _)| at)
+    };
+    let in_levels = |at: Option<usize>, part: &str| match at {
+        Some(at) => format!("floors.levels[{at}]{part}"),
+        None => "floors.levels".to_owned(),
+    };
+    match err {
+        FloorsError::Storey(_) => "floors.storey".to_owned(),
+        FloorsError::NoWorldLayer(_) | FloorsError::BaseChanged => "floors.base".to_owned(),
+        FloorsError::ZeroLevel => in_levels(level(0, 0), ".floor"),
+        FloorsError::OutOfRange(floor) => in_levels(level(*floor, 0), ".floor"),
+        FloorsError::Repeated(floor) => in_levels(level(*floor, 1), ".floor"),
+        FloorsError::Unequal { floor, .. } => in_levels(level(*floor, 0), ".layers"),
+        FloorsError::Unknown { .. } | FloorsError::Shared { .. } => {
+            let lists = std::iter::once(("floors.base".to_owned(), &floors.base)).chain(
+                (floors.levels.iter().enumerate())
+                    .map(|(at, level)| (format!("floors.levels[{at}].layers"), &level.layers)),
+            );
+            let mut held = Vec::new();
+            for (field, names) in lists {
+                for (at, name) in names.iter().enumerate() {
+                    match layers.layer(name) {
+                        Some(layer) if !held.contains(&layer) => held.push(layer),
+                        _ => return format!("{field}[{at}]"),
+                    }
+                }
+            }
+            "floors".to_owned()
+        }
+    }
 }
 
 fn orientation(p: (i64, i64), q: (i64, i64), r: (i64, i64)) -> i64 {

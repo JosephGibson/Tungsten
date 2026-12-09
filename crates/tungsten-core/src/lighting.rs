@@ -10,11 +10,19 @@
 //! no albedo, no ambient, no 16-light cap and no view, so a fixed-step read
 //! never follows the camera. A test reads the shader's light lines and fails
 //! when they change.
+//!
+//! Under the isometric view (redo 8.12, `D-333`) it keeps the ground's
+//! math: the shader's reach and beam, measured on the view offset with its
+//! y doubled, equal the ground's, and a cone's turned facing, a view angle,
+//! names the ground heading drawn there ([`Orientation::ground_angle`]),
+//! which [`light_at`] turns it to.
 
 use glam::{Vec2, Vec3};
 
+use crate::camera::Orientation;
 use crate::components::{Light, LightKind, Transform};
 use crate::ecs::World;
+use crate::floors::{Floor, Floors};
 
 /// The lights the per-frame `LightUbo` holds, and the default of
 /// `render.light_cap`. Raising this requires a UBO resize and a matching
@@ -129,6 +137,12 @@ fn smoothstep(low: f32, high: f32, x: f32) -> f32 {
 /// `Transform`'s rotation. No ambient (a game adds [`AmbientLight`]
 /// itself), no cap and no view.
 ///
+/// Under the isometric view ([`Orientation`]) `point` and the positions are
+/// ground points, as always, and each cone's turned facing, a screen turn,
+/// is turned on to the ground heading drawn at it
+/// ([`Orientation::ground_angle`]), to the nearest step, so the beam lights
+/// what the drawn beam lights.
+///
 /// ```
 /// use glam::{Vec2, Vec3};
 /// use tungsten_core::{Light, Transform, World, lighting::light_at};
@@ -139,6 +153,15 @@ fn smoothstep(low: f32, high: f32, x: f32) -> f32 {
 /// ```
 #[must_use]
 pub fn light_at(world: &World, point: Vec2) -> Vec3 {
+    if Orientation::of(world).is_isometric() {
+        return world
+            .query::<(&Transform, &Light)>()
+            .map(|(transform, light)| {
+                let light = on_the_ground(light.turned(transform.rotation));
+                light_from(&light, transform.position, point)
+            })
+            .fold(Vec3::ZERO, |sum, rgb| sum + rgb);
+    }
     world
         .query::<(&Transform, &Light)>()
         .map(|(transform, light)| {
@@ -147,17 +170,58 @@ pub fn light_at(world: &World, point: Vec2) -> Vec3 {
         .fold(Vec3::ZERO, |sum, rgb| sum + rgb)
 }
 
+/// A turned `light` under the isometric view: a cone's facing, a view
+/// angle, turned on to the ground heading drawn at it
+/// ([`Orientation::ground_angle`]); the other kinds as they are.
+fn on_the_ground(light: Light) -> Light {
+    match light.kind.cone_angles() {
+        Some((facing, _)) => light.turned(Orientation::Isometric.ground_angle(facing) - facing),
+        None => light,
+    }
+}
+
 /// The Rec. 709 luma of a light's colour: `0.2126 r + 0.7152 g + 0.0722 b`.
 #[must_use]
 pub fn luma(rgb: Vec3) -> f32 {
     rgb.dot(Vec3::new(0.2126, 0.7152, 0.0722))
 }
 
-/// The luma of [`light_at`]: one amount for the light at `point`, which the
-/// kit's chemistry reads as its light stimulus.
+/// The light on floor `floor` at ground point `point` (redo 8.13):
+/// [`light_at`]'s sum over the lights on that floor, a light without a
+/// [`Floor`] on floor 0, and every directional light, which lights every
+/// floor as the frame draws it; [`light_at`] itself without a [`Floors`]
+/// table.
+#[must_use]
+pub fn light_on(world: &World, point: Vec2, floor: i8) -> Vec3 {
+    if !world.has_resource::<Floors>() {
+        return light_at(world, point);
+    }
+    let iso = Orientation::of(world).is_isometric();
+    world
+        .query::<(&Transform, &Light, Option<&Floor>)>()
+        .filter(|(_, light, on)| {
+            matches!(light.kind, LightKind::Directional { .. }) || on.map_or(0, |on| on.0) == floor
+        })
+        .map(|(transform, light, _)| {
+            let light = light.turned(transform.rotation);
+            let light = if iso { on_the_ground(light) } else { light };
+            light_from(&light, transform.position, point)
+        })
+        .fold(Vec3::ZERO, |sum, rgb| sum + rgb)
+}
+
+/// The luma of [`light_on`] on floor 0, [`light_at`]'s without a
+/// [`Floors`] table: one amount for the light at `point`.
 #[must_use]
 pub fn light_level(world: &World, point: Vec2) -> f32 {
-    luma(light_at(world, point))
+    light_level_on(world, point, 0)
+}
+
+/// The luma of [`light_on`]: the light at `point` on floor `floor` (redo
+/// 8.13), as an observer upstairs reads it.
+#[must_use]
+pub fn light_level_on(world: &World, point: Vec2, floor: i8) -> f32 {
+    luma(light_on(world, point, floor))
 }
 
 #[cfg(test)]

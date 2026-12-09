@@ -3,12 +3,14 @@
 //! use into a [`Delivery`], the snapshot its spawns and armed hitboxes carry
 //! to their hits.
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 use tungsten_core::save::{RefCodec, RefReader, RefWriter, SaveOptions};
 use tungsten_core::{DataRef, DataRegistry, Entity, MissingAsset, World};
 
+use crate::build::supports::Support;
 use crate::damage::effects::MODIFIER;
 use crate::damage::kinds::{CONVERSION_RULE, ConversionRuleDef, check_rule, check_type};
 use crate::foundation::curve::Curve;
@@ -16,14 +18,19 @@ use crate::foundation::describe::{
     Bound, ComponentDescription, FieldDescription, FieldType, describe_shape, round_trip,
 };
 use crate::foundation::explain::{
-    CritRecord, ExplainRecord, HitPartRecord, HitRecord, KitExplain, LineOutcome, LineRecord,
-    OriginStep, PartOrigin, PartRecord, ReadAt, SheetRecord, StatRecord, outcome, why,
+    CritRecord, ExplainRecord, HitPartRecord, HitRecord, InertReason, KitExplain, LineOutcome,
+    LineRecord, OriginStep, PartOrigin, PartRecord, ReadAt, SheetRecord, StatRecord, SupportRecord,
+    outcome, why,
 };
-use crate::foundation::lines::{Line, Reach, Read, Scope, Sums, TagSet};
-use crate::foundation::optional_non_negative;
-use crate::foundation::stats::{Modifier, StatLine, Stats, check_at_use, valid_stat};
+use crate::foundation::lines::{Line, Per, Reach, Read, Scope, Sums, TagSet};
+use crate::foundation::stats::{
+    Modifier, PER, StatId, StatLine, Stats, USE_SPEED, bounds_of, check_at_use, check_per,
+    valid_stat,
+};
 use crate::foundation::tags::{TRACK_DOT, TRACK_HIT, TagFilter, Tags, covers, valid_tag};
+use crate::foundation::{optional_non_negative, optional_positive};
 use crate::intent::ability::{Abilities, Ability};
+use crate::items::inventory::{item_source, worn_block};
 
 /// The lowest and the highest skill level.
 const LEVELS: (f32, f32) = (1.0, 40.0);
@@ -37,8 +44,13 @@ pub(crate) const DELIVERY: &str = "delivery";
 /// What a skill's line changes.
 #[derive(Debug, Clone, PartialEq)]
 enum LineKind {
-    /// A stat the sheet reads, by a modifier.
-    Stat { stat: String, modifier: Modifier },
+    /// A stat the sheet reads, by a modifier, counted per a primary when
+    /// it has a `per` (redo 8.7), boxed so the line keeps its size.
+    Stat {
+        stat: String,
+        modifier: Modifier,
+        per: Option<Box<Per>>,
+    },
     /// Flat damage of a type, a range, added to that type's part.
     Added { kind: String, range: [f32; 2] },
     /// Penetration points for the parts of a type.
@@ -55,8 +67,8 @@ enum LineKind {
 /// as another (`extra`), each with a [`Scope`]. Only the lines on `damage`,
 /// `crit_chance` and `crit_multiplier`, and `pen` lines, may wait for the
 /// hit (an `against` filter, or a state tag in `with`): one on
-/// `skill_level`, `cost` or `cooldown`, or an `added`, `convert` or `extra`
-/// line, is refused, since a use spends them.
+/// `skill_level`, `cost`, `cooldown`, `projectile_count` or `pierce`, or an
+/// `added`, `convert` or `extra` line, is refused, since a use spends them.
 ///
 /// Data form, one kind with its filters beside it:
 /// `{ "stat": "damage", "modifier": { "pct": 0.4 }, "with": { "all": ["skill.spell"] } }`,
@@ -106,10 +118,91 @@ impl SkillLine {
             kind: LineKind::Stat {
                 stat: stat.to_owned(),
                 modifier,
+                per: None,
             },
             scope,
         };
         made.checked("stat")
+    }
+
+    /// The stat line, counted per the primary `per` names (redo 8.7): its
+    /// value times `floor(primary / step)`, the holder's primary read at
+    /// the use; a line the use leaves for the hit carries the count frozen
+    /// in.
+    ///
+    /// # Panics
+    ///
+    /// When it is no stat line, its modifier is no `add` or `pct`, or it
+    /// sits on its own primary.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use tungsten_kit::{Line, Modifier, Per, SkillLine};
+    ///
+    /// let line = SkillLine::stat("damage", Line::new(Modifier::Pct(0.02))).with_per(Per::new("might", 1.0));
+    /// assert_eq!(line.per().map(Per::stat), Some("might"));
+    /// ```
+    #[must_use]
+    #[track_caller]
+    pub fn with_per(mut self, with: Per) -> Self {
+        match &mut self.kind {
+            LineKind::Stat { per, .. } => *per = Some(Box::new(with)),
+            _ => panic!("SkillLine::with_per: only a stat line takes a `per`"),
+        }
+        self.checked("with_per")
+    }
+
+    /// Its `per`, for a stat line counted per a primary.
+    #[must_use]
+    pub fn per(&self) -> Option<&Per> {
+        match &self.kind {
+            LineKind::Stat { per, .. } => per.as_deref(),
+            _ => None,
+        }
+    }
+
+    /// Its stat modifier at the use of a holder with `stats`: a `per`
+    /// line's value counted by the holder's primary, 0 without it.
+    pub(crate) fn modifier_for(&self, stats: Option<&Stats>) -> Option<Modifier> {
+        match &self.kind {
+            LineKind::Stat {
+                modifier,
+                per: None,
+                ..
+            } => Some(*modifier),
+            LineKind::Stat {
+                modifier,
+                per: Some(per),
+                ..
+            } => Some(per.scale(
+                *modifier,
+                stats.and_then(|s| s.get(per.stat())).unwrap_or(0.0),
+            )),
+            _ => None,
+        }
+    }
+
+    /// The line as a use leaves it for the hit, its `per`'s count by
+    /// `stats`' primary frozen into its modifier (§5.4 of the ARPG
+    /// design): a hit never reads its user.
+    pub(crate) fn frozen(&self, stats: Option<&Stats>) -> Self {
+        match (&self.kind, self.modifier_for(stats)) {
+            (
+                LineKind::Stat {
+                    stat, per: Some(_), ..
+                },
+                Some(modifier),
+            ) => Self {
+                kind: LineKind::Stat {
+                    stat: stat.clone(),
+                    modifier,
+                    per: None,
+                },
+                scope: self.scope.clone(),
+            },
+            _ => self.clone(),
+        }
     }
 
     /// Flat damage of `kind`, from `min` to `max`, added to that type's
@@ -234,11 +327,13 @@ impl SkillLine {
         self.checked("against")
     }
 
-    /// Its stat and modifier, for a stat line.
+    /// Its stat and modifier, for a stat line: a line with a
+    /// [`per`](Self::per) gives its value for one count, which a use
+    /// scales by its holder's primary.
     #[must_use]
     pub fn as_stat(&self) -> Option<(&str, Modifier)> {
         match &self.kind {
-            LineKind::Stat { stat, modifier } => Some((stat, *modifier)),
+            LineKind::Stat { stat, modifier, .. } => Some((stat, *modifier)),
             _ => None,
         }
     }
@@ -304,13 +399,25 @@ impl SkillLine {
     /// and no wait for the hit on what a use spends.
     fn check(&self) -> Result<(), String> {
         match &self.kind {
-            LineKind::Stat { stat, modifier } => {
+            LineKind::Stat {
+                stat,
+                modifier,
+                per,
+            } => {
                 if !valid_stat(stat) {
                     return Err(format!(
                         "stat: `{stat}` is not a stat name (`[a-z][a-z0-9_]*`)"
                     ));
                 }
                 Line::scoped(*modifier, self.scope.clone())?;
+                if let Some(per) = per {
+                    Per::check_modifier(*modifier)?;
+                    if per.stat() == stat {
+                        return Err(format!(
+                            "per: `{stat}` is the primary its line counts per; a primary takes no `per` line"
+                        ));
+                    }
+                }
                 check_at_use(stat, &self.scope)
             }
             LineKind::Added { kind, range } => {
@@ -370,7 +477,12 @@ impl SkillLine {
                 check_type(world, &format!("{field}.{form}.from"), from, true)?;
                 check_type(world, &format!("{field}.{form}.to"), to, false)
             }
-            LineKind::Stat { .. } => Ok(()),
+            LineKind::Stat {
+                stat,
+                per: Some(per),
+                ..
+            } => check_per(world, field, stat, per),
+            LineKind::Stat { per: None, .. } => Ok(()),
         }
     }
 }
@@ -394,6 +506,8 @@ struct SkillLineFields {
     stat: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     modifier: Option<Modifier>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    per: Option<Per>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     added: Option<BTreeMap<String, [f32; 2]>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -438,6 +552,9 @@ impl TryFrom<SkillLineFields> for SkillLine {
                     .to_string(),
             );
         }
+        if fields.per.is_some() && fields.stat.is_none() {
+            return Err("per: only a stat line takes a `per`".to_string());
+        }
         let kind = if let Some(added) = fields.added {
             let (kind, range) = only(added, "added")?;
             LineKind::Added { kind, range }
@@ -451,7 +568,11 @@ impl TryFrom<SkillLineFields> for SkillLine {
             let (from, to, pct) = rule.into_parts();
             LineKind::Extra { from, to, pct }
         } else if let (Some(stat), Some(modifier)) = (fields.stat, fields.modifier) {
-            LineKind::Stat { stat, modifier }
+            LineKind::Stat {
+                stat,
+                modifier,
+                per: fields.per.map(Box::new),
+            }
         } else {
             return Err("a stat line names its `stat` and its `modifier`".to_string());
         };
@@ -475,6 +596,7 @@ impl From<SkillLine> for SkillLineFields {
         let mut fields = Self {
             stat: None,
             modifier: None,
+            per: None,
             added: None,
             pen: None,
             convert: None,
@@ -484,9 +606,14 @@ impl From<SkillLine> for SkillLineFields {
             against: line.scope.against_filter().clone(),
         };
         match line.kind {
-            LineKind::Stat { stat, modifier } => {
+            LineKind::Stat {
+                stat,
+                modifier,
+                per,
+            } => {
                 fields.stat = Some(stat);
                 fields.modifier = Some(modifier);
+                fields.per = per.map(|per| *per);
             }
             LineKind::Added { kind, range } => fields.added = Some(BTreeMap::from([(kind, range)])),
             LineKind::Pen { kind, points } => fields.pen = Some(BTreeMap::from([(kind, points)])),
@@ -540,9 +667,26 @@ pub struct Skill {
     crit_chance: Option<f32>,
     cost: Option<f32>,
     cooldown: Option<f32>,
+    /// Seconds a use takes, before `use_speed` (redo 8.7).
+    use_time: Option<f32>,
+    /// The share of [`use_time`](Self::use_time) before the payloads.
+    windup: f32,
     /// Sorted by base.
     levels: Vec<(String, DataRef<Curve>)>,
     lines: Vec<SkillLine>,
+    /// The worn weapon block it reads, boxed, as few skills read one (redo
+    /// 8.7's second plan).
+    weapon: Option<Box<WeaponShare>>,
+}
+
+/// The slot a weapon share reads when its data names none.
+const MAIN_HAND: &str = "main_hand";
+
+/// An attack's share of the weapon block its holder wears in `slot`.
+#[derive(Debug, Clone, PartialEq)]
+struct WeaponShare {
+    share: f32,
+    slot: String,
 }
 
 impl Skill {
@@ -634,6 +778,30 @@ impl Skill {
         self
     }
 
+    /// The skill, a use of it taking `seconds` before `use_speed`, the
+    /// `windup` share of them before its payloads and the rest a recovery
+    /// after them, nothing else of its user firing meanwhile.
+    ///
+    /// # Panics
+    ///
+    /// When `seconds` is not finite and above 0, or `windup` is outside
+    /// `[0, 1]`.
+    #[must_use]
+    #[track_caller]
+    pub fn with_use_time(mut self, seconds: f32, windup: f32) -> Self {
+        assert!(
+            seconds.is_finite() && seconds > 0.0,
+            "Skill::with_use_time: seconds must be finite and > 0 (got {seconds})"
+        );
+        assert!(
+            (0.0..=1.0).contains(&windup),
+            "Skill::with_use_time: windup {windup} is not in [0, 1]"
+        );
+        self.use_time = Some(seconds);
+        self.windup = windup;
+        self
+    }
+
     /// The skill, reading `base` (`damage`, `crit_chance`, `cost` or
     /// `cooldown`) at its level through `curve`.
     ///
@@ -662,6 +830,36 @@ impl Skill {
         self
     }
 
+    /// The skill, an attack reading the weapon block its holder wears in
+    /// slot `slot` (§4.2 of the ARPG design): the block's parts, after its
+    /// item's local lines, `share` times over, join its own by type; the
+    /// block's use time and crit chance replace its own and their curves,
+    /// its own wind-up share, which needs its own use time, splitting the
+    /// block's; its base's tags join the context. With no block worn there,
+    /// it reads its own bases.
+    ///
+    /// # Panics
+    ///
+    /// When `share` is not finite and above 0, or `slot` is not a name
+    /// (`[a-z][a-z0-9_]*`).
+    #[must_use]
+    #[track_caller]
+    pub fn with_weapon_share(mut self, share: f32, slot: &str) -> Self {
+        assert!(
+            share.is_finite() && share > 0.0,
+            "Skill::with_weapon_share: share must be finite and > 0 (got {share})"
+        );
+        assert!(
+            valid_stat(slot),
+            "Skill::with_weapon_share: `{slot}` is not a slot name (`[a-z][a-z0-9_]*`)"
+        );
+        self.weapon = Some(Box::new(WeaponShare {
+            share,
+            slot: slot.to_owned(),
+        }));
+        self
+    }
+
     /// Its damage bases, by type.
     pub fn damage(&self) -> impl Iterator<Item = (&str, [f32; 2])> {
         self.damage
@@ -687,10 +885,35 @@ impl Skill {
         self.cooldown
     }
 
+    /// Seconds a use takes before `use_speed`, when it is timed.
+    #[must_use]
+    pub fn use_time(&self) -> Option<f32> {
+        self.use_time
+    }
+
+    /// The share of its use time before its payloads, 0 untimed.
+    #[must_use]
+    pub fn windup(&self) -> f32 {
+        self.windup
+    }
+
     /// Its skill-local lines, in order.
     #[must_use]
     pub fn lines(&self) -> &[SkillLine] {
         &self.lines
+    }
+
+    /// The share of a worn weapon block's parts it adds to its own, when
+    /// it reads one.
+    #[must_use]
+    pub fn weapon_share(&self) -> Option<f32> {
+        self.weapon.as_ref().map(|weapon| weapon.share)
+    }
+
+    /// The worn slot whose weapon block it reads, when it reads one.
+    #[must_use]
+    pub fn weapon_slot(&self) -> Option<&str> {
+        self.weapon.as_ref().map(|weapon| weapon.slot.as_str())
     }
 
     /// The load's check: its damage types, curves and lines' tags.
@@ -732,6 +955,26 @@ pub(crate) struct BasesDef {
     cost: Option<f32>,
     #[serde(default, deserialize_with = "optional_non_negative")]
     cooldown: Option<f32>,
+    #[serde(
+        default,
+        deserialize_with = "optional_positive",
+        skip_serializing_if = "Option::is_none"
+    )]
+    use_time: Option<f32>,
+    #[serde(
+        default,
+        deserialize_with = "optional_unit",
+        skip_serializing_if = "Option::is_none"
+    )]
+    windup: Option<f32>,
+    #[serde(
+        default,
+        deserialize_with = "optional_positive",
+        skip_serializing_if = "Option::is_none"
+    )]
+    weapon_share: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    weapon_slot: Option<String>,
 }
 
 /// An optional number in `[0, 1]`, for `deserialize_with`.
@@ -778,6 +1021,45 @@ impl TryFrom<SkillDef> for Skill {
                 ));
             }
         }
+        match (def.bases.use_time, def.bases.windup) {
+            (Some(seconds), windup) => {
+                if !(seconds.is_finite() && seconds > 0.0) {
+                    return Err(format!(
+                        "bases.use_time: must be finite and > 0 (got {seconds})"
+                    ));
+                }
+                let windup = windup.unwrap_or(0.0);
+                if !(0.0..=1.0).contains(&windup) {
+                    return Err(format!("bases.windup: {windup} is not in [0, 1]"));
+                }
+                skill.use_time = Some(seconds);
+                skill.windup = windup;
+            }
+            (None, Some(_)) => {
+                return Err("bases.windup: a wind-up needs a `use_time`".to_owned());
+            }
+            (None, None) => {}
+        }
+        match (def.bases.weapon_share, def.bases.weapon_slot) {
+            (Some(share), slot) => {
+                if !(share.is_finite() && share > 0.0) {
+                    return Err(format!(
+                        "bases.weapon_share: must be finite and > 0 (got {share})"
+                    ));
+                }
+                let slot = slot.unwrap_or_else(|| MAIN_HAND.to_owned());
+                if !valid_stat(&slot) {
+                    return Err(format!(
+                        "bases.weapon_slot: `{slot}` is not a slot name (`[a-z][a-z0-9_]*`)"
+                    ));
+                }
+                skill.weapon = Some(Box::new(WeaponShare { share, slot }));
+            }
+            (None, Some(_)) => {
+                return Err("bases.weapon_slot: a slot needs a `weapon_share`".to_owned());
+            }
+            (None, None) => {}
+        }
         skill.crit_chance = def.bases.crit_chance;
         skill.cost = def.bases.cost;
         skill.cooldown = def.bases.cooldown;
@@ -800,6 +1082,14 @@ impl From<Skill> for SkillDef {
                 crit_chance: skill.crit_chance,
                 cost: skill.cost,
                 cooldown: skill.cooldown,
+                use_time: skill.use_time,
+                windup: skill
+                    .use_time
+                    .and((skill.windup > 0.0).then_some(skill.windup)),
+                weapon_share: skill.weapon.as_ref().map(|weapon| weapon.share),
+                weapon_slot: skill
+                    .weapon
+                    .and_then(|weapon| (weapon.slot != MAIN_HAND).then_some(weapon.slot)),
             },
             levels: skill.levels.into_iter().collect(),
             lines: skill.lines,
@@ -940,6 +1230,12 @@ impl Delivery {
         self
     }
 
+    /// Adds state tag `tag` (`delivery.pierced`, `delivery.forked` or
+    /// `delivery.chained`) to its hits from now on.
+    pub(crate) fn add_state(&mut self, tag: &str) {
+        self.state.insert(tag);
+    }
+
     /// It, arming the hitbox activation `activation`.
     pub(crate) fn armed(mut self, activation: u32) -> Self {
         self.activation = Some(activation);
@@ -985,7 +1281,7 @@ impl Delivery {
             .holder(Some(&self.holder_tags))
             .against(target);
         for (_, line) in &self.deferred {
-            if let LineKind::Stat { stat, modifier } = &line.kind
+            if let LineKind::Stat { stat, modifier, .. } = &line.kind
                 && read.reach_scope(&line.scope) == Reach::Applies
             {
                 match stat.as_str() {
@@ -1013,7 +1309,7 @@ impl Delivery {
                     continue;
                 }
                 match &line.kind {
-                    LineKind::Stat { stat, modifier } if stat == Stats::DAMAGE => {
+                    LineKind::Stat { stat, modifier, .. } if stat == Stats::DAMAGE => {
                         hit.fold(*modifier);
                     }
                     LineKind::Pen { kind, points } if covers(&part.kind, kind) => pen += points,
@@ -1034,7 +1330,7 @@ impl Delivery {
                 .against(target);
             let mut dot = part.dot.sums();
             for (_, line) in &self.deferred {
-                if let LineKind::Stat { stat, modifier } = &line.kind
+                if let LineKind::Stat { stat, modifier, .. } = &line.kind
                     && stat == Stats::DAMAGE
                     && dot_read.reach_scope(&line.scope) == Reach::Applies
                 {
@@ -1108,7 +1404,7 @@ impl Delivery {
             .against(target);
         for (source, line) in &self.deferred {
             let (stat, modifier) = match &line.kind {
-                LineKind::Stat { stat, modifier } if stat == Stats::DAMAGE => {
+                LineKind::Stat { stat, modifier, .. } if stat == Stats::DAMAGE => {
                     (Stats::DAMAGE, *modifier)
                 }
                 LineKind::Pen { kind, points } if covers(&part.kind, kind) => {
@@ -1326,6 +1622,47 @@ pub(crate) fn describe_skills(
                 )
                 .default("null"),
             )
+            .field(
+                FieldDescription::new(
+                    "use_time",
+                    FieldType::F32 {
+                        min: Bound::Exclusive(0.0),
+                        max: Bound::Open,
+                    },
+                    "seconds a use takes before `use_speed`: its wind-up, then its payloads, then its recovery, nothing else of its user firing meanwhile; null fires at once as before",
+                )
+                .default("null"),
+            )
+            .field(
+                FieldDescription::new(
+                    "windup",
+                    FieldType::F32 {
+                        min: Bound::Inclusive(0.0),
+                        max: Bound::Inclusive(1.0),
+                    },
+                    "the share of `use_time` before the payloads, the rest the recovery after them; null is 0, and it needs `use_time`",
+                )
+                .default("null"),
+            )
+            .field(
+                FieldDescription::new(
+                    "weapon_share",
+                    FieldType::F32 {
+                        min: Bound::Exclusive(0.0),
+                        max: Bound::Open,
+                    },
+                    "an attack's share of the weapon block its holder wears in `weapon_slot`: the block's parts, after its item's local lines, times the share join the skill's own by type, its use time and crit chance replace the skill's and their curves, the skill's `windup` splitting the block's time, and its base's tags join the context; with no block worn there, the skill's own; null reads no weapon",
+                )
+                .default("null"),
+            )
+            .field(
+                FieldDescription::new(
+                    "weapon_slot",
+                    FieldType::Text,
+                    "the worn slot whose block `weapon_share` reads; null is `main_hand`, and it needs `weapon_share`",
+                )
+                .default("null"),
+            )
             .sample("{}")
             .roundtrip(round_trip::<BasesDef>),
         ComponentDescription::new(
@@ -1343,6 +1680,14 @@ pub(crate) fn describe_skills(
         .field(
             FieldDescription::new("modifier", FieldType::Shape(MODIFIER), "the change, with `stat`")
                 .default("null"),
+        )
+        .field(
+            FieldDescription::new(
+                "per",
+                FieldType::Shape(PER),
+                "a stat line counted per a primary: an `add` or `pct` line's value times `floor(primary / step)`, the holder's at the use; frozen into a line left for the hit",
+            )
+            .default("null"),
         )
         .field(
             FieldDescription::new(
@@ -1416,12 +1761,101 @@ pub(crate) fn delivery_saved() -> SaveOptions<Delivery> {
 }
 
 /// What a use of a skilled ability resolved: its cost and cooldown,
-/// which replace the ability's, and the delivery its payloads carry.
-#[derive(Debug, Clone)]
+/// which replace the ability's, the delivery its payloads carry, and the
+/// lines on its count stats.
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Sheet {
     pub(crate) cost: Option<f32>,
     pub(crate) cooldown: f32,
     pub(crate) delivery: Delivery,
+    /// The lines on each of [`COUNT_STATS`] at the use, folded from 0, so
+    /// each payload starts them from its own value.
+    counts: [Partial; COUNT_STATS.len()],
+    /// The lines on `projectile_speed` at the use, folded from 0, so each
+    /// payload starts them from its own speed (redo 8.7).
+    speed: Partial,
+    /// `area` at the use: 1 with its lines, within [`AREA_BOUNDS`].
+    area: f32,
+    /// A timed use's wind-up and recovery in seconds, both 0 untimed.
+    windup: f32,
+    recovery: f32,
+}
+
+/// The bounds a sheet holds `use_speed` to, whatever a game declares.
+const USE_SPEED_BOUNDS: [f32; 2] = [0.1, 10.0];
+
+/// The bounds a sheet's `area` is held to.
+const AREA_BOUNDS: [f32; 2] = [0.1, 10.0];
+
+/// Speed `base` with `lines`, a sheet's `projectile_speed` lines folded
+/// from 0: at least 0 and finite.
+fn speed_from(lines: Partial, base: f32) -> f32 {
+    Sums::from_numbers(
+        lines.add + f64::from(base),
+        lines.factor,
+        lines.product,
+        lines.zero,
+        lines.over,
+    )
+    .value(0.0, f32::MAX)
+}
+
+/// The state tag a burst's later runs' hits carry.
+const REPEATED: &str = "delivery.repeated";
+
+/// The count stats a use reads (§4.3 of the ARPG design), each with its
+/// bounds, floored after its lines.
+const COUNT_STATS: [(&str, f32, f32); 5] = [
+    (Stats::PROJECTILE_COUNT, 1.0, 32.0),
+    (Stats::PIERCE, 0.0, 16.0),
+    (Stats::REPEATS, 0.0, 8.0),
+    (Stats::CHAIN, 0.0, 16.0),
+    (Stats::FORK, 0.0, 3.0),
+];
+
+impl Sheet {
+    /// Count stat `stat` for a payload whose own value is `base`: `base`
+    /// with the stat's lines at the use, clamped to the stat's bounds,
+    /// then floored; `base` for a stat that is not a count.
+    pub(crate) fn count(&self, stat: &str, base: u32) -> u32 {
+        let Some(i) = COUNT_STATS.iter().position(|&(name, ..)| name == stat) else {
+            return base;
+        };
+        let (_, min, max) = COUNT_STATS[i];
+        let lines = self.counts[i];
+        let sums = Sums::from_numbers(
+            lines.add + f64::from(base),
+            lines.factor,
+            lines.product,
+            lines.zero,
+            lines.over,
+        );
+        sums.value(min, max).floor() as u32
+    }
+
+    /// A payload's own speed `base` with the sheet's `projectile_speed`
+    /// lines, at least 0 and finite.
+    pub(crate) fn speed(&self, base: f32) -> f32 {
+        speed_from(self.speed, base)
+    }
+
+    /// A timed use's wind-up and recovery in seconds; none untimed.
+    pub(crate) fn timing(&self) -> Option<(f32, f32)> {
+        (self.windup + self.recovery > 0.0).then_some((self.windup, self.recovery))
+    }
+
+    /// What its area scales a length by: the area's square root, exactly 1
+    /// at an area of 1.
+    pub(crate) fn reach_scale(&self) -> f32 {
+        self.area.sqrt()
+    }
+
+    /// It for a burst's later runs: its delivery's hits marked
+    /// `delivery.repeated`.
+    pub(crate) fn repeated(mut self) -> Self {
+        self.delivery.state.insert(REPEATED);
+        self
+    }
 }
 
 /// A line a sheet reads, with its source: one of the holder's stat lines,
@@ -1649,16 +2083,172 @@ pub(crate) fn resolve(
     ability: &Ability,
     skill: &Skill,
 ) -> Sheet {
+    resolve_with(world, holder, entry, ability, skill, Recording::Use).0
+}
+
+/// What a resolve records: at a use, its record into [`KitExplain`]'s ring
+/// and its delivery while the World holds the ring; for an explain (redo
+/// 8.7), a record returned and kept nowhere, with `stat` read as the use
+/// reads it, or as a hit on a holder of `against`'s tags would.
+#[derive(Debug, Clone, Copy)]
+enum Recording<'a> {
+    Use,
+    Explain {
+        stat: &'a str,
+        against: Option<&'a Tags>,
+    },
+}
+
+/// A `per` as an explain shows it: the primary it reads, its step and its
+/// coefficient now.
+pub(crate) type PerShown = (String, f32, f32);
+
+/// An explain's resolve (redo 8.7): the sheet's record, kept in no ring;
+/// its context; and the asked stat as the use reads it, or as a hit on the
+/// `against` tags would, with each of its lines' `per` when it is a skill
+/// line counted per a primary.
+pub(crate) struct Explained {
+    pub(crate) record: SheetRecord,
+    pub(crate) context: Vec<String>,
+    pub(crate) stat: StatRecord,
+    pub(crate) per: Vec<Option<PerShown>>,
+}
+
+/// Resolves `entry`'s sheet as [`resolve`] does for an explain: nothing
+/// spent, set or drawn, and [`KitExplain`]'s ring left as it was.
+pub(crate) fn resolve_explained(
+    world: &World,
+    holder: Entity,
+    entry: &str,
+    ability: &Ability,
+    skill: &Skill,
+    stat: &str,
+    against: Option<&Tags>,
+) -> Explained {
+    let mode = Recording::Explain { stat, against };
+    let (_, explained) = resolve_with(world, holder, entry, ability, skill, mode);
+    explained.expect("an explain's resolve records")
+}
+
+/// A skill entry's links, in order, by a use's rule (redo 8.7): each is
+/// inert when the `supports` kind lacks its ID, when its filter misses the
+/// skill's `own` tags, or when an earlier applied support shares its
+/// group; else applied, and pushed on `applied`. `each` takes each link's
+/// ID and why it is inert, the names a filter misses only when `misses`.
+/// A use's sheet and its handlers (redo 8.7's second plan) both read its
+/// links through it.
+pub(crate) fn apply_links<'a>(
+    data: Option<&'a DataRegistry>,
+    links: impl IntoIterator<Item = &'a str>,
+    own: &[String],
+    misses: bool,
+    applied: &mut Vec<(&'a str, &'a Support)>,
+    mut each: impl FnMut(&'a str, Option<InertReason>),
+) {
+    for id in links {
+        let support = data.and_then(|data| data.get::<Support>(id));
+        let reason = match support {
+            None => Some(InertReason::Unknown),
+            Some(support) if !support.passes(own) => Some(InertReason::Filter(if misses {
+                support.misses(own)
+            } else {
+                Vec::new()
+            })),
+            Some(support) => support.group().and_then(|group| {
+                applied
+                    .iter()
+                    .find(|(_, earlier)| earlier.group() == Some(group))
+                    .map(|&(earlier, _)| InertReason::Group(earlier.to_owned()))
+            }),
+        };
+        if let (None, Some(support)) = (&reason, support) {
+            applied.push((id, support));
+        }
+        each(id, reason);
+    }
+}
+
+fn resolve_with(
+    world: &World,
+    holder: Entity,
+    entry: &str,
+    ability: &Ability,
+    skill: &Skill,
+    mode: Recording<'_>,
+) -> (Sheet, Option<Explained>) {
     let stats = world.get::<Stats>(holder);
     let holder_tags = world.get::<Tags>(holder);
     let abilities = world.get::<Abilities>(holder);
-    let context = ability.tags();
+    let explain = world.get_resource::<KitExplain>();
+    // Whether this resolve builds its why-record: a use's while the World
+    // holds the ring, an explain's always.
+    let recording = explain.is_some() || matches!(mode, Recording::Explain { .. });
+    let own_tags = ability.tags();
+    // The weapon block an attack's share reads, worn in its slot (redo
+    // 8.7's second plan); else none, and the skill's own bases.
+    let worn = skill.weapon.as_deref().and_then(|weapon| {
+        worn_block(world, holder, &weapon.slot).map(|worn| (f64::from(weapon.share), worn))
+    });
+
+    // The links, in order, by the use's rule.
+    let mut applied: Vec<(&str, &Support)> = Vec::new();
+    let mut support_records: Vec<SupportRecord> = Vec::new();
+    apply_links(
+        world.get_resource::<DataRegistry>(),
+        abilities
+            .into_iter()
+            .flat_map(|abilities| abilities.links(entry)),
+        own_tags,
+        recording,
+        &mut applied,
+        |id, reason| {
+            if recording {
+                support_records.push(SupportRecord {
+                    id: id.to_owned(),
+                    applied: reason.is_none(),
+                    reason,
+                });
+            }
+        },
+    );
+    // An applied support's added tags join the context its lines and the
+    // rest read, at the use and at the hit; never another support's filter.
+    // A worn block's base's tags join it after them, so they never unlock
+    // a support either.
+    let context: Cow<'_, [String]> = if worn.is_some()
+        || applied
+            .iter()
+            .any(|(_, support)| !support.adds_tags().is_empty())
+    {
+        let mut names = own_tags.to_vec();
+        let added = applied
+            .iter()
+            .flat_map(|(_, support)| support.adds_tags().iter().map(String::as_str))
+            .chain(worn.iter().flat_map(|(_, worn)| worn.base.tags()));
+        for tag in added {
+            if !names.iter().any(|name| name == tag) {
+                names.push(tag.to_owned());
+            }
+        }
+        Cow::Owned(names)
+    } else {
+        Cow::Borrowed(own_tags)
+    };
+    let context: &[String] = &context;
+    let support_sources: Vec<String> = applied
+        .iter()
+        .map(|(id, _)| format!("support:{id}"))
+        .collect();
+
     let own_source = format!("skill:{entry}");
     let mut local: Vec<(&str, &SkillLine)> = skill
         .lines
         .iter()
         .map(|line| (own_source.as_str(), line))
         .collect();
+    for (source, (_, support)) in support_sources.iter().zip(&applied) {
+        local.extend(support.lines().iter().map(|line| (source.as_str(), line)));
+    }
     if let Some(abilities) = abilities {
         local.extend(abilities.skill_lines(entry));
         local.extend(abilities.holder_lines());
@@ -1687,9 +2277,7 @@ pub(crate) fn resolve(
     };
     let modifier_of = |line: Source<'_>| match line {
         Source::Stat(_, stat_line) => stat_line.modifier(),
-        Source::Skill(_, line) => line
-            .as_stat()
-            .map_or(Modifier::Add(0.0), |(_, modifier)| modifier),
+        Source::Skill(_, line) => line.modifier_for(stats).unwrap_or(Modifier::Add(0.0)),
     };
     let scope_of = |line: Source<'_>| match line {
         Source::Stat(_, stat_line) => stat_line.scope().cloned().unwrap_or_default(),
@@ -1697,7 +2285,6 @@ pub(crate) fn resolve(
     };
     let in_context = [TagSet::Names(context)];
     let at_use = Read::new(&in_context).holder(holder_tags).at_use();
-    let explain = world.get_resource::<KitExplain>();
 
     // The level: the entry's, plus `add` lines in the context.
     let entry_level = abilities.and_then(|a| a.level(entry)).unwrap_or(1) as f32;
@@ -1727,7 +2314,12 @@ pub(crate) fn resolve(
         }
         sums
     };
-    let crit_base = curve_at("crit_chance").or(skill.crit_chance).unwrap_or(0.0)
+    // A worn block's crit chance replaces the skill's own and its curve.
+    let own_crit = match &worn {
+        Some((_, worn)) => worn.block.crit_chance(),
+        None => curve_at("crit_chance").or(skill.crit_chance).unwrap_or(0.0),
+    };
+    let crit_base = own_crit
         + stats
             .and_then(|s| s.base(Stats::CRIT_CHANCE))
             .unwrap_or(0.0);
@@ -1739,13 +2331,12 @@ pub(crate) fn resolve(
     let cost_base = curve_at("cost")
         .or(skill.cost)
         .or(ability.cost().map(|(_, amount)| amount));
-    let cost = cost_base.map(|base| {
-        let scale = ability
-            .cost_scale()
-            .and_then(|scale| stats?.get(scale))
-            .unwrap_or(1.0);
-        (sums_of(Stats::COST, base).value(0.0, f32::INFINITY) * scale).max(0.0)
-    });
+    let cost_scale = ability
+        .cost_scale()
+        .and_then(|scale| stats?.get(scale))
+        .unwrap_or(1.0);
+    let cost = cost_base
+        .map(|base| (sums_of(Stats::COST, base).value(0.0, f32::INFINITY) * cost_scale).max(0.0));
     let cooldown_base = curve_at("cooldown")
         .or(skill.cooldown)
         .unwrap_or(ability.cooldown());
@@ -1754,6 +2345,24 @@ pub(crate) fn resolve(
         .and_then(|s| s.base(Stats::STATUS_EFFECT))
         .unwrap_or(1.0);
     let status_effect = sums_of(Stats::STATUS_EFFECT, status_effect_base).value(0.0, f32::INFINITY);
+    let counts = COUNT_STATS.map(|(stat, ..)| Partial::of(&sums_of(stat, 0.0)));
+    let speed = Partial::of(&sums_of(Stats::PROJECTILE_SPEED, 0.0));
+    let area = sums_of(Stats::AREA, 1.0).value(AREA_BOUNDS[0], AREA_BOUNDS[1]);
+    // A timed use's lengths: its use time, a worn block's in place of its
+    // own, over its use speed, split at its wind-up's share.
+    let use_time = worn
+        .as_ref()
+        .map(|(_, worn)| worn.block.use_time())
+        .or(skill.use_time);
+    let use_speed =
+        use_time.map(|_| sums_of(USE_SPEED, 1.0).value(USE_SPEED_BOUNDS[0], USE_SPEED_BOUNDS[1]));
+    let (windup, recovery) = match (use_time, use_speed) {
+        (Some(seconds), Some(speed)) => (
+            seconds * skill.windup / speed,
+            seconds * (1.0 - skill.windup) / speed,
+        ),
+        _ => (0.0, 0.0),
+    };
 
     // The lines kept for the hit.
     let mut deferred: Vec<(String, SkillLine)> = Vec::new();
@@ -1762,12 +2371,12 @@ pub(crate) fn resolve(
             if reach(&at_use, line) == Reach::Deferred {
                 let (source, kept) = match line {
                     Source::Stat(stat, stat_line) => {
-                        let Some(line) = stat_line.line() else {
+                        let Some(line) = stat_line.frozen() else {
                             continue;
                         };
-                        (stat_line.source(), SkillLine::stat(stat, line.clone()))
+                        (stat_line.source(), SkillLine::stat(stat, line))
                     }
-                    Source::Skill(source, line) => (source, line.clone()),
+                    Source::Skill(source, line) => (source, line.frozen(stats)),
                 };
                 deferred.push((source.to_owned(), kept));
             }
@@ -1793,7 +2402,30 @@ pub(crate) fn resolve(
             let k = f64::from(at) / mid;
             (min, max) = (min * k, max * k);
         }
-        ranges.push(Working::base(kind, [min, max], None, explain.is_some()));
+        ranges.push(Working::base(kind, [min, max], None, recording));
+    }
+    // A worn block's parts, after its item's local lines, `share` times
+    // over, merged by type with the skill's own under the item's source;
+    // the damage curve scales the skill's own alone.
+    if let Some((share, worn)) = &worn {
+        let source = item_source(worn.uid);
+        for (kind, [min, max]) in worn.block.damage() {
+            let range = [f64::from(min) * share, f64::from(max) * share];
+            match ranges.iter_mut().find(|part| part.kind == kind) {
+                Some(part) => {
+                    part.range[0] += range[0];
+                    part.range[1] += range[1];
+                    if recording {
+                        part.origins.push(PartOrigin::new(
+                            kind,
+                            range.map(|v| v as f32),
+                            Some(&source),
+                        ));
+                    }
+                }
+                None => ranges.push(Working::base(kind, range, Some(&source), recording)),
+            }
+        }
     }
     for &(source, line) in &local {
         if let Some((kind, [min, max])) = line.as_added()
@@ -1804,12 +2436,12 @@ pub(crate) fn resolve(
                 Some(part) => {
                     part.range[0] += range[0];
                     part.range[1] += range[1];
-                    if explain.is_some() {
+                    if recording {
                         part.origins
                             .push(PartOrigin::new(kind, [min, max], Some(source)));
                     }
                 }
-                None => ranges.push(Working::base(kind, range, Some(source), explain.is_some())),
+                None => ranges.push(Working::base(kind, range, Some(source), recording)),
             }
         }
     }
@@ -1836,9 +2468,10 @@ pub(crate) fn resolve(
         holder_tags,
     ));
 
-    // The why-record, while one is kept: each sheet stat's lines and each
-    // part's on the hit track, read as the use read them.
-    let explained = explain.map(|explain| {
+    // The why-record, while one is kept or for an explain: each sheet
+    // stat's lines and each part's on the hit track, read as the use read
+    // them.
+    let explained = recording.then(|| {
         let stat_record = |stat: &'static str, base: f32, clamp: [f32; 2], value: f32| {
             let mut sums = Sums::new(base);
             let mut lines = Vec::new();
@@ -1874,6 +2507,7 @@ pub(crate) fn resolve(
                 lines,
                 sums,
                 clamp,
+                scale: None,
                 value,
             }
         };
@@ -1949,7 +2583,11 @@ pub(crate) fn resolve(
             ),
         ];
         if let (Some(base), Some(cost)) = (cost_base, cost) {
-            sheet_stats.push(stat_record(Stats::COST, base, [0.0, f32::INFINITY], cost));
+            let mut record = stat_record(Stats::COST, base, [0.0, f32::INFINITY], cost);
+            record.scale = ability
+                .cost_scale()
+                .map(|scale| (scale.to_owned(), cost_scale));
+            sheet_stats.push(record);
         }
         sheet_stats.push(stat_record(
             Stats::COOLDOWN,
@@ -1957,10 +2595,121 @@ pub(crate) fn resolve(
             [0.0, f32::INFINITY],
             cooldown,
         ));
+        // Speed from the first payload that flies at one, as each payload
+        // reads it from its own.
+        if let Some(base) = ability.first_speed() {
+            sheet_stats.push(stat_record(
+                Stats::PROJECTILE_SPEED,
+                base,
+                [0.0, f32::INFINITY],
+                speed_from(speed, base),
+            ));
+        }
+        sheet_stats.push(stat_record(Stats::AREA, 1.0, AREA_BOUNDS, area));
+        if let Some(use_speed) = use_speed {
+            sheet_stats.push(stat_record(USE_SPEED, 1.0, USE_SPEED_BOUNDS, use_speed));
+        }
+        // The asked stat, for an explain: read as the use reads it, and for
+        // damage and the crit stats, which a hit reads, the lines the use
+        // leaves for the hit read as a hit on the `against` tags reads them,
+        // on the hit track; its value the sheet's but at a hit.
+        let asked = |stat: &str, against: Option<&Tags>, sheet: &[StatRecord]| {
+            let at_hit = against.filter(|_| {
+                [Stats::DAMAGE, Stats::CRIT_CHANCE, Stats::CRIT_MULTIPLIER].contains(&stat)
+            });
+            let hit_sets = [TagSet::Names(context), TagSet::Name(TRACK_HIT)];
+            let hit_read = Read::new(&hit_sets).holder(holder_tags).against(at_hit);
+            let on_sheet = sheet.iter().find(|record| record.stat == stat);
+            let (base, clamp, scale) = match on_sheet {
+                Some(record) => (record.base, record.clamp, record.scale.clone()),
+                // The sheet's bases where it reads one the record lacks.
+                None if stat == Stats::STATUS_EFFECT => {
+                    (status_effect_base, [0.0, f32::INFINITY], None)
+                }
+                None if stat == USE_SPEED => (1.0, USE_SPEED_BOUNDS, None),
+                None => (
+                    stats.and_then(|s| s.base(stat)).unwrap_or(0.0),
+                    stats
+                        .and_then(|s| s.bounds_id(StatId::of(stat)))
+                        .or_else(|| bounds_of(world, stat))
+                        .map_or([f32::NEG_INFINITY, f32::INFINITY], |(min, max)| [min, max]),
+                    None,
+                ),
+            };
+            let mut found: Vec<Source<'_>> = stats
+                .into_iter()
+                .flat_map(|s| s.lines_on(stat))
+                .map(|line| Source::Stat(stat, line))
+                .collect();
+            found.extend(
+                local
+                    .iter()
+                    .filter(|(_, line)| line.as_stat().is_some_and(|(name, _)| name == stat))
+                    .map(|&(source, line)| Source::Skill(source, line)),
+            );
+            let mut sums = Sums::new(base);
+            let mut lines = Vec::new();
+            let mut per = Vec::new();
+            for line in found {
+                let modifier = modifier_of(line);
+                let scope = scope_of(line);
+                let (read, read_at) = match at_hit {
+                    Some(_) if reach(&at_use, line) == Reach::Deferred => (&hit_read, ReadAt::Hit),
+                    _ => (&at_use, ReadAt::Use),
+                };
+                let mut outcome = outcome(
+                    reach(read, line),
+                    || Reach::Applies,
+                    |skip| why(skip, &scope, read, holder_tags, against),
+                );
+                if stat == Stats::SKILL_LEVEL
+                    && outcome == LineOutcome::Applied
+                    && !matches!(modifier, Modifier::Add(_))
+                {
+                    outcome = LineOutcome::Skipped("a level takes add lines only".to_owned());
+                }
+                if outcome == LineOutcome::Applied {
+                    sums.fold(modifier);
+                }
+                per.push(match line {
+                    Source::Skill(_, skill_line) => skill_line.per().map(|per| {
+                        let primary = stats.and_then(|s| s.get(per.stat())).unwrap_or(0.0);
+                        (per.stat().to_owned(), per.step(), per.coefficient(primary))
+                    }),
+                    Source::Stat(..) => None,
+                });
+                lines.push(LineRecord {
+                    source: line.source().to_owned(),
+                    stat: stat.to_owned(),
+                    modifier,
+                    scope,
+                    read: read_at,
+                    outcome,
+                });
+            }
+            let value = if let (Some(record), None) = (on_sheet, at_hit) {
+                record.value
+            } else {
+                let [min, max] = clamp;
+                let factor = scale.as_ref().map_or(1.0, |(_, factor)| *factor);
+                sums.value(min, max) * factor
+            };
+            let record = StatRecord {
+                stat: stat.to_owned(),
+                base,
+                lines,
+                sums,
+                clamp,
+                scale,
+                value,
+            };
+            (record, per)
+        };
         let record = SheetRecord {
             holder,
             ability: entry.to_owned(),
             level,
+            supports: support_records,
             stats: sheet_stats,
             parts: merged
                 .iter()
@@ -1973,9 +2722,30 @@ pub(crate) fn resolve(
                 })
                 .collect(),
         };
-        explain.push(ExplainRecord::Sheet(record.clone()));
-        Box::new(record)
+        let asked = match mode {
+            Recording::Use => None,
+            Recording::Explain { stat, against } => Some(asked(stat, against, &record.stats)),
+        };
+        (record, asked)
     });
+    let (explain_box, explained) = match explained {
+        Some((record, None)) => {
+            if let Some(explain) = explain {
+                explain.push(ExplainRecord::Sheet(record.clone()));
+            }
+            (Some(Box::new(record)), None)
+        }
+        Some((record, Some((stat, per)))) => (
+            None,
+            Some(Explained {
+                record,
+                context: context.to_vec(),
+                stat,
+                per,
+            }),
+        ),
+        None => (None, None),
+    };
 
     let parts = merged
         .into_iter()
@@ -2028,9 +2798,14 @@ pub(crate) fn resolve(
         )
         .collect();
 
-    Sheet {
+    let sheet = Sheet {
         cost,
         cooldown,
+        counts,
+        speed,
+        area,
+        windup,
+        recovery,
         delivery: Delivery {
             holder: Some(holder),
             level,
@@ -2042,10 +2817,11 @@ pub(crate) fn resolve(
             crit_multiplier: Partial::of(&crit_multiplier),
             deferred,
             activation: None,
-            explain: explained,
+            explain: explain_box,
             status_effect,
         },
-    }
+    };
+    (sheet, explained)
 }
 
 #[cfg(test)]

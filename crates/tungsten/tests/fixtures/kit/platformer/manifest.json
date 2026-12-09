@@ -185,6 +185,30 @@
     },
     "sparking_crate": {
       "path": "prefabs/sparking_crate.json"
+    },
+    "pacer": {
+      "path": "prefabs/pacer.json"
+    },
+    "stalker": {
+      "path": "prefabs/stalker.json"
+    },
+    "stop_dummy": {
+      "path": "prefabs/stop_dummy.json"
+    },
+    "bearer": {
+      "path": "prefabs/bearer.json"
+    },
+    "held_lamp": {
+      "path": "prefabs/held_lamp.json"
+    },
+    "boxed_keg": {
+      "path": "prefabs/boxed_keg.json"
+    },
+    "vent": {
+      "path": "prefabs/vent.json"
+    },
+    "lamplighter": {
+      "path": "prefabs/lamplighter.json"
     }
   },
   "data": {
@@ -399,6 +423,30 @@
             12,
             1
           ]
+        ],
+        "hand": [
+          [
+            1,
+            9
+          ],
+          [
+            14,
+            7
+          ]
+        ]
+      },
+      "boxes": {
+        "body": [
+          2,
+          3,
+          12,
+          13
+        ],
+        "hurt": [
+          3,
+          5,
+          10,
+          10
         ]
       }
     }

@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "tiles": [
+    { "sprite": "cellar_floor" },
+    { "sprite": "cellar_wall", "cut": "cellar_wall_low" },
+    { "sprite": "cellar_wall_low" },
+    { "sprite": "cellar_pillar" }
+  ]
+}

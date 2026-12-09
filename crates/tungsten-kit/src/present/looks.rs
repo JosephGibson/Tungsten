@@ -8,10 +8,10 @@ use glam::Vec2;
 use serde::{Deserialize, Serialize};
 use tungsten_core::components::SpriteFlip;
 use tungsten_core::{
-    AnimationRegistry, AnimationState, AssetRegistry, Entity, Inspectable, MaterialRegistry,
-    MissingAsset, ParticleConfigRegistry, ParticleEmitter, ParticleEmitterState, Plugin, Schedule,
-    SoundRegistry, SpawnContext, Sprite, SpriteAsset, Time, Transform, Visibility, World,
-    sprite_point,
+    AnimationRegistry, AnimationState, AssetRegistry, DrawHeight, Entity, Floor, Floors,
+    Inspectable, MaterialRegistry, MissingAsset, Orientation, ParticleConfigRegistry,
+    ParticleEmitter, ParticleEmitterState, Plugin, Schedule, SoundRegistry, SpawnContext, Sprite,
+    SpriteAsset, Time, Transform, Visibility, World, floor_of, sprite_point,
 };
 
 use crate::damage::effects::ensure_looks;
@@ -1490,8 +1490,9 @@ impl LookState {
                 self.parts.push(parts);
             }
         }
-        // The emitters, at the holder's point this frame, before the
-        // particles emit.
+        // The emitters, at the holder's point and on its floor this
+        // frame, before the particles emit.
+        let floored = world.has_resource::<Floors>();
         for parts in &self.parts {
             let Some(emitter) = parts.emitter else {
                 continue;
@@ -1507,6 +1508,7 @@ impl LookState {
             {
                 transform.position = at;
             }
+            follow_floor(world, floored, parts.holder, emitter);
             if let Some(particles) = world.get_mut::<ParticleEmitter>(emitter) {
                 particles.rate_scale = entry.share;
             }
@@ -1599,6 +1601,7 @@ impl LookState {
                 left: false,
             });
         }
+        let floored = world.has_resource::<Floors>();
         for parts in &mut self.tag_parts {
             let Some(emitter) = parts.emitter else {
                 continue;
@@ -1615,6 +1618,7 @@ impl LookState {
             {
                 transform.position = at;
             }
+            follow_floor(world, floored, parts.holder, emitter);
             if let Some(particles) = world.get_mut::<ParticleEmitter>(emitter) {
                 particles.rate_scale = share;
             }
@@ -1710,6 +1714,7 @@ impl LookState {
             }
         }
         self.tint(world, holder, factor);
+        let floored = world.has_resource::<Floors>();
         for parts in &self.parts {
             let Some(entry) = entries.iter().find(|entry| entry.owns(parts)) else {
                 continue;
@@ -1729,9 +1734,11 @@ impl LookState {
             };
             if let (Some(part), Some(placed)) = (parts.overlay, overlay) {
                 place_overlay(world, part, placed, &drawn);
+                follow_floor(world, floored, parts.holder, part);
             }
             if let (Some(part), Some(glow)) = (parts.glow, glow) {
                 place_glow(world, part, glow, entry.share, &drawn);
+                follow_floor(world, floored, parts.holder, part);
             }
         }
         self.entries = entries;
@@ -1776,6 +1783,7 @@ impl LookState {
         }
         self.tag_tints = tints;
         self.tag_tints.clear();
+        let floored = world.has_resource::<Floors>();
         for parts in &mut self.tag_parts {
             let Some((overlay, glow, share)) =
                 tag_entry(world, parts.holder, parts.index).map(|entry| {
@@ -1796,9 +1804,11 @@ impl LookState {
             drawn.flip = mirrors(world, parts.holder, drawn.flip, &mut parts.left);
             if let (Some(part), Some(placed)) = (parts.overlay, overlay) {
                 place_overlay(world, part, placed, &drawn);
+                follow_floor(world, floored, parts.holder, part);
             }
             if let (Some(part), Some(glow)) = (parts.glow, glow) {
                 place_glow(world, part, glow, share, &drawn);
+                follow_floor(world, floored, parts.holder, part);
             }
         }
     }
@@ -1835,6 +1845,9 @@ impl LookState {
 
 /// Where and how a holder is drawn this frame.
 pub(crate) struct Drawn {
+    /// Its drawn centre in the view's space, lifted by its [`DrawHeight`]:
+    /// a part placed from it writes its point through
+    /// [`ground`](Self::ground).
     pub(crate) centre: Vec2,
     rotation: f32,
     scale: Vec2,
@@ -1842,12 +1855,29 @@ pub(crate) struct Drawn {
     pub(crate) z: i32,
     /// Half its drawn height, unturned: 0 without a sprite.
     pub(crate) half_height: f32,
+    /// The World's orientation, which drew it.
+    orientation: Orientation,
+}
+
+impl Drawn {
+    /// The ground point drawn at view point `view`, or the ground offset
+    /// drawn as view offset `view`: `view` itself in the plain view.
+    pub(crate) fn ground(&self, view: Vec2) -> Vec2 {
+        self.orientation.to_ground(view)
+    }
 }
 
 /// `holder`'s drawn centre, turn, scale, flip and depth, as the default
-/// extract places its quad; its `Transform`'s point without a sprite.
+/// extract places its quad: from its point in the view, `to_view` of its
+/// `Transform`'s under the isometric view (redo 8.12), lifted by its
+/// [`DrawHeight`] in either view; that point without a sprite.
 pub(crate) fn drawn(world: &World, holder: Entity) -> Option<Drawn> {
-    let transform = *world.get::<Transform>(holder)?;
+    let mut transform = *world.get::<Transform>(holder)?;
+    let orientation = Orientation::of(world);
+    transform.position = orientation.to_view(transform.position);
+    if let Some(height) = world.get::<DrawHeight>(holder) {
+        transform.position.y -= height.0;
+    }
     let flip = world.get::<SpriteFlip>(holder).is_some_and(|flip| flip.0);
     let sprite = world.get::<Sprite>(holder);
     let z = sprite.map_or(0, |sprite| sprite.z_order);
@@ -1867,6 +1897,7 @@ pub(crate) fn drawn(world: &World, holder: Entity) -> Option<Drawn> {
         half_height: asset.map_or(0.0, |asset| {
             asset.height as f32 * transform.scale.y.abs() * 0.5
         }),
+        orientation,
     })
 }
 
@@ -1980,12 +2011,12 @@ fn arm(offset: Vec2, flip: bool, drawn: &Drawn) -> Vec2 {
 
 /// Whether `holder`'s parts mirror this frame: by `flip`, as it is drawn,
 /// or, drawn unflipped under a [`Facing`] that neither turns nor flips it,
-/// by that facing's side, left of the vertical, `left` keeping the last
-/// side while it points straight up or down.
+/// by that facing's side as drawn, left of the vertical, `left` keeping
+/// the last side while it points straight up or down.
 pub(crate) fn mirrors(world: &World, holder: Entity, flip: bool, left: &mut bool) -> bool {
     match world.get::<Facing>(holder) {
         Some(facing) if !facing.turns_or_flips() => {
-            let side = facing.direction().x;
+            let side = Orientation::of(world).to_view(facing.direction()).x;
             if side != 0.0 {
                 *left = side < 0.0;
             }
@@ -1998,7 +2029,8 @@ pub(crate) fn mirrors(world: &World, holder: Entity, flip: bool, left: &mut bool
 /// Where a look's particles emit on `holder` this frame: its named sprite
 /// point, else its drawn centre, plus their offset mirrored and turned as
 /// an overlay's is; by the holder's facing too with `left`, a tag look's
-/// last side ([`mirrors`]).
+/// last side ([`mirrors`]). A ground point: under the isometric view the
+/// one drawn there, so the particles spawn where it draws.
 fn emitter_point(
     world: &World,
     holder: Entity,
@@ -2010,14 +2042,17 @@ fn emitter_point(
         .as_deref()
         .and_then(|point| sprite_point(world, holder, point));
     if particles.offset == Vec2::ZERO {
-        return point.or_else(|| drawn(world, holder).map(|drawn| drawn.centre));
+        return point.or_else(|| drawn(world, holder).map(|drawn| drawn.ground(drawn.centre)));
     }
     let drawn = drawn(world, holder)?;
     let flip = match left {
         Some(left) => mirrors(world, holder, drawn.flip, left),
         None => drawn.flip,
     };
-    Some(point.unwrap_or(drawn.centre) + arm(particles.offset, flip, &drawn))
+    // The named point is a ground point already; the centre and the
+    // offset are the view's, each taken back to the ground.
+    let from = point.unwrap_or_else(|| drawn.ground(drawn.centre));
+    Some(from + drawn.ground(arm(particles.offset, flip, &drawn)))
 }
 
 /// The frame's game seconds, none while paused.
@@ -2032,7 +2067,7 @@ fn frame_seconds(world: &World) -> f32 {
 /// `drawn` shows it: its frame's drawn centre on the holder's plus the
 /// offset, whatever the frame's anchor, so it holds there as its scale
 /// grows; its frame mirrored with the holder unless `placed` keeps it
-/// unflipped.
+/// unflipped. Its point is the ground point drawn where that puts it.
 fn place_overlay(world: &mut World, part: Entity, placed: Placed, drawn: &Drawn) {
     let Placed {
         offset,
@@ -2057,7 +2092,7 @@ fn place_overlay(world: &mut World, part: Entity, placed: Placed, drawn: &Drawn)
                 .and_then(|assets| assets.sprite(sprite.asset_id))
         })
         .map_or(Vec2::ZERO, |asset| sprite_centre(asset, &placed, flip));
-    placed.position = centre - from_point;
+    placed.position = drawn.ground(centre - from_point);
     if let Some(transform) = world.get_mut::<Transform>(part) {
         *transform = placed;
     }
@@ -2070,12 +2105,12 @@ fn place_overlay(world: &mut World, part: Entity, placed: Placed, drawn: &Drawn)
 }
 
 /// Places `part`, a glow, about the holder's drawn centre, one below it, its
-/// alpha by `share`.
+/// alpha by `share`; its point is the ground point drawn there.
 fn place_glow(world: &mut World, part: Entity, glow: Glow, share: f32, drawn: &Drawn) {
     let size = Vec2::splat(glow.radius * 2.0);
     if let Some(transform) = world.get_mut::<Transform>(part) {
         *transform = Transform {
-            position: drawn.centre - size * 0.5,
+            position: drawn.ground(drawn.centre - size * 0.5),
             rotation: 0.0,
             scale: size,
         };
@@ -2085,6 +2120,23 @@ fn place_glow(world: &mut World, part: Entity, glow: Glow, share: f32, drawn: &D
         let color = [glow.color[0], glow.color[1], glow.color[2], alpha];
         sprite.color = linear_bytes(color);
         sprite.z_order = drawn.z.saturating_sub(1);
+    }
+}
+
+/// Puts `part`, which follows `holder`, on the holder's floor (redo 8.13,
+/// `D-321`) when `floored`, a `Floors` table read once a pass: it draws,
+/// bands and hides with its holder, and an emitter's particles take the
+/// floor. Its point stays the holder's unlifted one: the extract lifts the
+/// part as it lifts the holder.
+pub(crate) fn follow_floor(world: &mut World, floored: bool, holder: Entity, part: Entity) {
+    if !floored {
+        return;
+    }
+    let floor = floor_of(world, holder);
+    if let Some(held) = world.get_mut::<Floor>(part) {
+        held.0 = floor;
+    } else if floor != 0 && world.is_alive(part) {
+        world.insert(part, Floor(floor));
     }
 }
 

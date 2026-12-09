@@ -1,0 +1,10 @@
+{
+  "base": "brass_charm",
+  "name": "Warden's Charm",
+  "level": 1,
+  "weight": 10,
+  "values": [[8, 12]],
+  "lines": [
+    { "stat": "move_speed", "modifier": { "pct": { "value": 0, "times": 0.01 } } }
+  ]
+}

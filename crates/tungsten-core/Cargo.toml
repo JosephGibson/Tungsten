@@ -16,6 +16,7 @@ log = { workspace = true }
 bytemuck = { workspace = true }
 symphonia = { workspace = true }
 taffy = { workspace = true }
+miniz_oxide = { workspace = true }
 
 [dev-dependencies]
 criterion = { version = "0.8", features = ["html_reports"] }

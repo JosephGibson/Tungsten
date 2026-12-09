@@ -198,7 +198,7 @@ fn an_unknown_schema_exits_2_naming_each_format() {
     let stderr = String::from_utf8(output.stderr).unwrap();
     assert!(
         stderr.starts_with(
-            "tungsten: unknown schema `prefab`: ui_screen, ui_theme, room, tileset, batch or script\n"
+            "tungsten: unknown schema `prefab`: ui_screen, ui_theme, room, tileset, batch, script or family\n"
         ),
         "{stderr}"
     );

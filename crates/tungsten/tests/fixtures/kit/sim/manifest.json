@@ -1,0 +1,69 @@
+{
+  "data": {
+    "tags": { "colony": { "path": "data/tags/tags.json" } },
+    "calendar": { "colony": { "path": "data/calendar/colony.json" } },
+    "stats": {
+      "needs": { "path": "data/stats/needs.json" },
+      "build": { "path": "data/stats/build.json" }
+    },
+    "curves": {
+      "hunger": { "path": "data/curves/hunger.json" },
+      "weariness": { "path": "data/curves/weariness.json" }
+    },
+    "effects": {
+      "eating": { "path": "data/effects/eating.json" },
+      "sleeping": { "path": "data/effects/sleeping.json" },
+      "working": { "path": "data/effects/working.json" },
+      "queasy": { "path": "data/effects/queasy.json" }
+    },
+    "behaviours": {
+      "eat": { "path": "data/behaviours/eat.json" },
+      "sleep": { "path": "data/behaviours/sleep.json" },
+      "work": { "path": "data/behaviours/work.json" },
+      "haul": { "path": "data/behaviours/haul.json" },
+      "build": { "path": "data/behaviours/build.json" }
+    },
+    "minds": { "colonist": { "path": "data/minds/colonist.json" } },
+    "schedules": { "colonist": { "path": "data/schedules/colonist.json" } },
+    "item_bases": {
+      "log": { "path": "data/item_bases/log.json" },
+      "bread": { "path": "data/item_bases/bread.json" }
+    },
+    "storytellers": { "steady": { "path": "data/storytellers/steady.json" } },
+    "populations": { "hamlet": { "path": "data/populations/hamlet.json" } },
+    "world_cues": {
+      "trader_arrives": { "path": "data/world_cues/trader_arrives.json" },
+      "cold_snap": { "path": "data/world_cues/cold_snap.json" },
+      "alarm": { "path": "data/world_cues/alarm.json" }
+    }
+  },
+  "prefabs": {
+    "colonist": { "path": "prefabs/colonist.json" },
+    "larder": { "path": "prefabs/larder.json" },
+    "cot": { "path": "prefabs/cot.json" },
+    "bench_work": { "path": "prefabs/bench_work.json" },
+    "mess_hall": { "path": "prefabs/mess_hall.json" },
+    "hauler": { "path": "prefabs/hauler.json" },
+    "log_pile": { "path": "prefabs/log_pile.json" },
+    "yard": { "path": "prefabs/yard.json" },
+    "wall_plan": { "path": "prefabs/wall_plan.json" },
+    "villager": { "path": "prefabs/villager.json" },
+    "villager_near": { "path": "prefabs/villager_near.json" },
+    "lodger": { "path": "prefabs/lodger.json" },
+    "lamp": { "path": "prefabs/lamp.json" },
+    "tenant": { "path": "prefabs/tenant.json" }
+  },
+  "rooms": {
+    "yard": { "path": "rooms/yard.json" },
+    "green": { "path": "rooms/green.json" },
+    "lane": { "path": "rooms/lane.json" },
+    "cellar": { "path": "rooms/cellar.json" },
+    "tenement": { "path": "rooms/tenement.json" }
+  },
+  "tilesets": {
+    "yard": { "path": "tilesets/yard.json" },
+    "cellar": { "path": "tilesets/cellar.json" },
+    "tenement": { "path": "tilesets/tenement.json" }
+  },
+  "physics_layers": { "world": 0, "world_1": 24 }
+}

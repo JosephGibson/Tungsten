@@ -22,6 +22,10 @@ pub(crate) const MAX_LEVEL: u32 = 100;
 /// How far a value may sit off its step and still be on it, as a share of
 /// the step.
 const STEP_SLACK: f32 = 1e-3;
+/// The most bytes of an affix's name.
+const MAX_NAME: usize = 32;
+/// The most values one range of a tier rolls (redo 8.7's second plan).
+const MAX_POSITIONS: u64 = 10_000;
 
 /// Where an affix goes on an item's name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -92,7 +96,8 @@ impl AffixWeight {
 
 /// One tier of an affix: the least item level that rolls it, its weight
 /// among the affix's tiers, its value ranges and the step a value lands
-/// on.
+/// on. A range rolls at most 10,000 values, each of which, stored as an
+/// `f32`, still lands on its step, or the parse refuses it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(try_from = "AffixTierFields", into = "AffixTierFields")]
 pub struct AffixTier {
@@ -130,13 +135,7 @@ impl TryFrom<AffixTierFields> for AffixTier {
         if fields.values.is_empty() || fields.values.len() > MAX_VALUES {
             return Err(format!("values: 1 to {MAX_VALUES} ranges"));
         }
-        for (i, [min, max]) in fields.values.iter().enumerate() {
-            if !(min.is_finite() && max.is_finite() && min <= max) {
-                return Err(format!(
-                    "values.{i}: [{min}, {max}] is not a range with min <= max"
-                ));
-            }
-        }
+        check_ranges(&fields.values, fields.step)?;
         Ok(Self {
             level: fields.level,
             weight: fields.weight,
@@ -144,6 +143,68 @@ impl TryFrom<AffixTierFields> for AffixTier {
             step: fields.step,
         })
     }
+}
+
+/// Checks `ranges` on `step`, a positive number (redo 8.7's second plan,
+/// an affix tier's and a unique's): each finite with min <= max, rolling
+/// at most 10,000 values, each of which, stored as its nearest `f32`,
+/// still lands on its step inside its range, so every value a roll draws
+/// holds.
+pub(crate) fn check_ranges(ranges: &[[f32; 2]], step: f32) -> Result<(), String> {
+    for (i, &[min, max]) in ranges.iter().enumerate() {
+        if !(min.is_finite() && max.is_finite() && min <= max) {
+            return Err(format!(
+                "values.{i}: [{min}, {max}] is not a range with min <= max"
+            ));
+        }
+        let positions = range_positions([min, max], step);
+        if positions > MAX_POSITIONS {
+            return Err(format!(
+                "values.{i}: [{min}, {max}] on a step of {step} rolls {positions} values, past {MAX_POSITIONS}"
+            ));
+        }
+        if let Some(k) =
+            (0..positions).find(|&k| !range_holds([min, max], step, position(min, step, k)))
+        {
+            return Err(format!(
+                "values.{i}: [{min}, {max}] on a step of {step}: its value {k} stores as {}, off its step",
+                position(min, step, k)
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Whether `value` lies in `range` on `step`, within the step's slack.
+pub(crate) fn range_holds([min, max]: [f32; 2], step: f32, value: f32) -> bool {
+    if !(value.is_finite() && min <= value && value <= max) {
+        return false;
+    }
+    let steps = (value - min) / step;
+    (steps - steps.round()).abs() <= STEP_SLACK
+}
+
+/// How many values `range` rolls on `step`: its width in steps, floored
+/// within the step's slack, plus one, saturating.
+pub(crate) fn range_positions([min, max]: [f32; 2], step: f32) -> u64 {
+    let width = (f64::from(max) - f64::from(min)) / f64::from(step) + f64::from(STEP_SLACK);
+    // `as` saturates a width past u64's range; the cap refuses it.
+    (width.floor() as u64).saturating_add(1)
+}
+
+/// `range`'s value on `step` at a draw `u` in `[0, 1)` (redo 8.7's second
+/// plan, §2.4): `min + floor(u × n) × step` over its `n` values, in `f64`,
+/// stored as the nearest `f32`.
+pub(crate) fn range_value(range: [f32; 2], step: f32, u: f32) -> f32 {
+    let n = range_positions(range, step);
+    let k = ((f64::from(u) * n as f64).floor() as u64).min(n.saturating_sub(1));
+    position(range[0], step, k)
+}
+
+/// Value `k` of a range from `min` on `step`, in `f64`, stored as the
+/// nearest `f32`.
+fn position(min: f32, step: f32, k: u64) -> f32 {
+    (f64::from(min) + k as f64 * f64::from(step)) as f32
 }
 
 impl From<AffixTier> for AffixTierFields {
@@ -184,24 +245,28 @@ impl AffixTier {
 
     /// Whether `value` lies in range `i` on its step.
     pub(crate) fn holds(&self, i: usize, value: f32) -> bool {
-        let Some([min, max]) = self.values.get(i) else {
-            return false;
-        };
-        if !(value.is_finite() && *min <= value && value <= *max) {
-            return false;
-        }
-        let steps = (value - min) / self.step;
-        (steps - steps.round()).abs() <= STEP_SLACK
+        self.values
+            .get(i)
+            .is_some_and(|&range| range_holds(range, self.step, value))
+    }
+
+    /// Range `i`'s value at a draw `u` in `[0, 1)` (redo 8.7's second
+    /// plan, §2.4): `min + floor(u × n) × step` over its `n` positions, in
+    /// `f64`, stored as the nearest `f32`; `None` past its ranges.
+    pub(crate) fn value_at(&self, i: usize, u: f32) -> Option<f32> {
+        let range = *self.values.get(i)?;
+        Some(range_value(range, self.step, u))
     }
 }
 
 /// An affix: an `affixes` entry, one a file. A prefix or suffix of a group
-/// (an item takes one affix of a group), its weights by base tag, its
-/// tiers, ascending by item level, and its lines, whose numbers may read
-/// the tier's rolled values (`{ "value": i, "times": k }`).
+/// (an item takes one affix of a group), its name on an item with no words
+/// of its own (1 to 32 bytes, redo 8.7's second plan), its weights by base
+/// tag, its tiers, ascending by item level, and its lines, whose numbers
+/// may read the tier's rolled values (`{ "value": i, "times": k }`).
 ///
 /// ```json
-/// { "kind": "prefix", "group": "fire_damage_pct",
+/// { "kind": "prefix", "group": "fire_damage_pct", "name": "Searing",
 ///   "weights": [{ "tag": "item.wand", "weight": 1000 }],
 ///   "tiers": [{ "level": 1, "weight": 1000, "values": [[10, 16]] },
 ///             { "level": 20, "weight": 600, "values": [[17, 24]] }],
@@ -232,6 +297,7 @@ impl AffixTier {
 pub struct Affix {
     kind: AffixKind,
     group: String,
+    name: Option<String>,
     weights: Vec<AffixWeight>,
     tiers: Vec<AffixTier>,
     lines: Vec<ItemLine>,
@@ -242,6 +308,8 @@ pub struct Affix {
 struct AffixFields {
     kind: AffixKind,
     group: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    name: Option<String>,
     #[serde(default)]
     weights: Vec<AffixWeight>,
     tiers: Vec<AffixTier>,
@@ -256,6 +324,13 @@ impl TryFrom<AffixFields> for Affix {
             return Err(format!(
                 "group: `{}` is not a group name (`[a-z][a-z0-9_]*`)",
                 fields.group
+            ));
+        }
+        if let Some(name) = &fields.name
+            && (name.is_empty() || name.len() > MAX_NAME || name.trim() != name)
+        {
+            return Err(format!(
+                "name: 1 to {MAX_NAME} bytes with no space at its ends (got `{name}`)"
             ));
         }
         if fields.weights.len() > MAX_WEIGHTS {
@@ -289,10 +364,23 @@ impl TryFrom<AffixFields> for Affix {
                     "lines.{i}: reads rolled value {value}, past the {ranges} every tier rolls"
                 ));
             }
+            // A rolled share lands in [0, 1] at every roll of every tier.
+            if let Some((value, times)) = line.rolled_rule_pct() {
+                for (t, tier) in fields.tiers.iter().enumerate() {
+                    let [min, max] = tier.values[usize::from(value)];
+                    let (low, high) = (min * times, max * times);
+                    if !((0.0..=1.0).contains(&low) && (0.0..=1.0).contains(&high)) {
+                        return Err(format!(
+                            "lines.{i}: tiers.{t} rolls its `pct` from {low} to {high}; a share is in [0, 1]"
+                        ));
+                    }
+                }
+            }
         }
         Ok(Self {
             kind: fields.kind,
             group: fields.group,
+            name: fields.name,
             weights: fields.weights,
             tiers: fields.tiers,
             lines: fields.lines,
@@ -305,6 +393,7 @@ impl From<Affix> for AffixFields {
         Self {
             kind: affix.kind,
             group: affix.group,
+            name: affix.name,
             weights: affix.weights,
             tiers: affix.tiers,
             lines: affix.lines,
@@ -323,6 +412,13 @@ impl Affix {
     #[must_use]
     pub fn group(&self) -> &str {
         &self.group
+    }
+
+    /// Its name on an item with no words of its own (redo 8.7's second
+    /// plan): a prefix's before its base's name, a suffix's after it.
+    #[must_use]
+    pub fn name(&self) -> Option<&str> {
+        self.name.as_deref()
     }
 
     /// Its weights by base tag, in order.

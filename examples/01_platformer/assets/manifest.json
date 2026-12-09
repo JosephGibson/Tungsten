@@ -31,16 +31,60 @@
       "path": "animations/bat_windup_left.json"
     },
     "ex10_beetle_charge": {
-      "path": "animations/beetle_charge.json"
+      "path": "animations/beetle_charge.json",
+      "expect": {
+        "durations": [
+          60,
+          60,
+          60,
+          60
+        ],
+        "looping": true
+      }
     },
     "ex10_beetle_charge_left": {
-      "path": "animations/beetle_charge_left.json"
+      "path": "animations/beetle_charge_left.json",
+      "expect": {
+        "durations": [
+          60,
+          60,
+          60,
+          60
+        ],
+        "looping": true
+      }
     },
     "ex10_beetle_paw": {
-      "path": "animations/beetle_paw.json"
+      "path": "animations/beetle_paw.json",
+      "expect": {
+        "durations": [
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100
+        ],
+        "looping": false
+      }
     },
     "ex10_beetle_paw_left": {
-      "path": "animations/beetle_paw_left.json"
+      "path": "animations/beetle_paw_left.json",
+      "expect": {
+        "durations": [
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100
+        ],
+        "looping": false
+      }
     },
     "ex10_beetle_stripped_charge": {
       "path": "animations/beetle_stripped_charge.json"
@@ -79,70 +123,280 @@
       "path": "animations/channel_drips.json"
     },
     "ex10_charge_streak": {
-      "path": "animations/charge_streak.json"
+      "path": "animations/charge_streak.json",
+      "expect": {
+        "durations": [
+          50,
+          50,
+          50,
+          50
+        ],
+        "looping": true
+      }
     },
     "ex10_charge_streak_left": {
-      "path": "animations/charge_streak_left.json"
+      "path": "animations/charge_streak_left.json",
+      "expect": {
+        "durations": [
+          50,
+          50,
+          50,
+          50
+        ],
+        "looping": true
+      }
     },
     "ex10_corrode_reaction_large": {
-      "path": "animations/corrode_reaction_large.json"
+      "path": "animations/corrode_reaction_large.json",
+      "expect": {
+        "durations": [
+          70,
+          70,
+          70,
+          70,
+          70,
+          70,
+          70,
+          70,
+          70,
+          70
+        ],
+        "looping": false
+      }
     },
     "ex10_corrode_reaction_medium": {
-      "path": "animations/corrode_reaction_medium.json"
+      "path": "animations/corrode_reaction_medium.json",
+      "expect": {
+        "durations": [
+          70,
+          70,
+          70,
+          70,
+          70,
+          70,
+          70,
+          70,
+          70,
+          70
+        ],
+        "looping": false
+      }
     },
     "ex10_crawler_hop": {
-      "path": "animations/crawler_hop.json"
+      "path": "animations/crawler_hop.json",
+      "expect": {
+        "durations": [
+          70,
+          90,
+          240
+        ],
+        "looping": false
+      }
     },
     "ex10_crawler_hop_left": {
-      "path": "animations/crawler_hop_left.json"
+      "path": "animations/crawler_hop_left.json",
+      "expect": {
+        "durations": [
+          70,
+          90,
+          240
+        ],
+        "looping": false
+      }
     },
     "ex10_crawler_lunge": {
-      "path": "animations/crawler_lunge.json"
+      "path": "animations/crawler_lunge.json",
+      "expect": {
+        "durations": [
+          60,
+          80,
+          400
+        ],
+        "looping": false
+      }
     },
     "ex10_crawler_lunge_left": {
-      "path": "animations/crawler_lunge_left.json"
+      "path": "animations/crawler_lunge_left.json",
+      "expect": {
+        "durations": [
+          60,
+          80,
+          400
+        ],
+        "looping": false
+      }
     },
     "ex10_crawler_recover": {
-      "path": "animations/crawler_recover.json"
+      "path": "animations/crawler_recover.json",
+      "expect": {
+        "durations": [
+          100,
+          120,
+          140
+        ],
+        "looping": false
+      }
     },
     "ex10_crawler_recover_left": {
-      "path": "animations/crawler_recover_left.json"
+      "path": "animations/crawler_recover_left.json",
+      "expect": {
+        "durations": [
+          100,
+          120,
+          140
+        ],
+        "looping": false
+      }
     },
     "ex10_crawler_retreat": {
-      "path": "animations/crawler_retreat.json"
+      "path": "animations/crawler_retreat.json",
+      "expect": {
+        "durations": [
+          80,
+          80,
+          80,
+          80,
+          80,
+          80
+        ],
+        "looping": true
+      }
     },
     "ex10_crawler_retreat_left": {
-      "path": "animations/crawler_retreat_left.json"
+      "path": "animations/crawler_retreat_left.json",
+      "expect": {
+        "durations": [
+          80,
+          80,
+          80,
+          80,
+          80,
+          80
+        ],
+        "looping": true
+      }
     },
     "ex10_crawler_scared": {
-      "path": "animations/crawler_scared.json"
+      "path": "animations/crawler_scared.json",
+      "expect": {
+        "durations": [
+          90,
+          70,
+          90,
+          70
+        ],
+        "looping": true
+      }
     },
     "ex10_crawler_scared_left": {
-      "path": "animations/crawler_scared_left.json"
+      "path": "animations/crawler_scared_left.json",
+      "expect": {
+        "durations": [
+          90,
+          70,
+          90,
+          70
+        ],
+        "looping": true
+      }
     },
     "ex10_crawler_snowball_throw": {
-      "path": "animations/crawler_snowball_throw.json"
+      "path": "animations/crawler_snowball_throw.json",
+      "expect": {
+        "durations": [
+          50,
+          80,
+          120
+        ],
+        "looping": false
+      }
     },
     "ex10_crawler_snowball_throw_left": {
-      "path": "animations/crawler_snowball_throw_left.json"
+      "path": "animations/crawler_snowball_throw_left.json",
+      "expect": {
+        "durations": [
+          50,
+          80,
+          120
+        ],
+        "looping": false
+      }
     },
     "ex10_crawler_snowball_windup": {
-      "path": "animations/crawler_snowball_windup.json"
+      "path": "animations/crawler_snowball_windup.json",
+      "expect": {
+        "durations": [
+          90,
+          90,
+          90,
+          90
+        ],
+        "looping": false
+      }
     },
     "ex10_crawler_snowball_windup_left": {
-      "path": "animations/crawler_snowball_windup_left.json"
+      "path": "animations/crawler_snowball_windup_left.json",
+      "expect": {
+        "durations": [
+          90,
+          90,
+          90,
+          90
+        ],
+        "looping": false
+      }
     },
     "ex10_crawler_walk": {
-      "path": "animations/crawler_walk.json"
+      "path": "animations/crawler_walk.json",
+      "expect": {
+        "durations": [
+          90,
+          90,
+          90,
+          90,
+          90,
+          90
+        ],
+        "looping": true
+      }
     },
     "ex10_crawler_walk_left": {
-      "path": "animations/crawler_walk_left.json"
+      "path": "animations/crawler_walk_left.json",
+      "expect": {
+        "durations": [
+          90,
+          90,
+          90,
+          90,
+          90,
+          90
+        ],
+        "looping": true
+      }
     },
     "ex10_crawler_windup": {
-      "path": "animations/crawler_windup.json"
+      "path": "animations/crawler_windup.json",
+      "expect": {
+        "durations": [
+          100,
+          100,
+          100,
+          100
+        ],
+        "looping": false
+      }
     },
     "ex10_crawler_windup_left": {
-      "path": "animations/crawler_windup_left.json"
+      "path": "animations/crawler_windup_left.json",
+      "expect": {
+        "durations": [
+          100,
+          100,
+          100,
+          100
+        ],
+        "looping": false
+      }
     },
     "ex10_ember_pool_0": {
       "path": "animations/ember_pool_0.json"
@@ -211,16 +465,48 @@
       "path": "animations/gargoyle_drake.json"
     },
     "ex10_goblin_dash": {
-      "path": "animations/goblin_dash.json"
+      "path": "animations/goblin_dash.json",
+      "expect": {
+        "durations": [
+          70,
+          70,
+          70,
+          70
+        ],
+        "looping": true
+      }
     },
     "ex10_goblin_dash_left": {
-      "path": "animations/goblin_dash_left.json"
+      "path": "animations/goblin_dash_left.json",
+      "expect": {
+        "durations": [
+          70,
+          70,
+          70,
+          70
+        ],
+        "looping": true
+      }
     },
     "ex10_goblin_dash_windup": {
-      "path": "animations/goblin_dash_windup.json"
+      "path": "animations/goblin_dash_windup.json",
+      "expect": {
+        "durations": [
+          120,
+          180
+        ],
+        "looping": false
+      }
     },
     "ex10_goblin_dash_windup_left": {
-      "path": "animations/goblin_dash_windup_left.json"
+      "path": "animations/goblin_dash_windup_left.json",
+      "expect": {
+        "durations": [
+          120,
+          180
+        ],
+        "looping": false
+      }
     },
     "ex10_goblin_hop": {
       "path": "animations/goblin_hop.json"
@@ -235,10 +521,32 @@
       "path": "animations/goblin_idle_left.json"
     },
     "ex10_goblin_panic": {
-      "path": "animations/goblin_panic.json"
+      "path": "animations/goblin_panic.json",
+      "expect": {
+        "durations": [
+          70,
+          70,
+          70,
+          70,
+          70,
+          70
+        ],
+        "looping": true
+      }
     },
     "ex10_goblin_panic_left": {
-      "path": "animations/goblin_panic_left.json"
+      "path": "animations/goblin_panic_left.json",
+      "expect": {
+        "durations": [
+          70,
+          70,
+          70,
+          70,
+          70,
+          70
+        ],
+        "looping": true
+      }
     },
     "ex10_goblin_stab": {
       "path": "animations/goblin_stab.json"
@@ -421,10 +729,30 @@
       "path": "animations/river_rock.json"
     },
     "ex10_snowball": {
-      "path": "animations/snowball.json"
+      "path": "animations/snowball.json",
+      "expect": {
+        "durations": [
+          60,
+          60,
+          60,
+          60
+        ],
+        "looping": true
+      }
     },
     "ex10_snowball_burst": {
-      "path": "animations/snowball_burst.json"
+      "path": "animations/snowball_burst.json",
+      "expect": {
+        "durations": [
+          50,
+          50,
+          50,
+          50,
+          50,
+          50
+        ],
+        "looping": false
+      }
     },
     "ex10_spill_left_0": {
       "path": "animations/spill_left_0.json"
@@ -466,10 +794,30 @@
       "path": "animations/torch_flicker.json"
     },
     "ex10_toxic_flask": {
-      "path": "animations/toxic_flask.json"
+      "path": "animations/toxic_flask.json",
+      "expect": {
+        "durations": [
+          60,
+          60,
+          60,
+          60
+        ],
+        "looping": true
+      }
     },
     "ex10_toxic_flask_burst": {
-      "path": "animations/toxic_flask_burst.json"
+      "path": "animations/toxic_flask_burst.json",
+      "expect": {
+        "durations": [
+          50,
+          50,
+          50,
+          50,
+          50,
+          50
+        ],
+        "looping": false
+      }
     },
     "ex10_troll_armoured_idle": {
       "path": "animations/troll_armoured_idle.json"
@@ -1228,10 +1576,16 @@
       "path": "particles/collapse_embers.json"
     },
     "ex10_corrode_burst": {
-      "path": "particles/corrode_burst.json"
+      "path": "particles/corrode_burst.json",
+      "expect": {
+        "max_alive": 24
+      }
     },
     "ex10_corrode_fizz": {
-      "path": "particles/corrode_fizz.json"
+      "path": "particles/corrode_fizz.json",
+      "expect": {
+        "max_alive": 10
+      }
     },
     "ex10_crate_collapse": {
       "path": "particles/crate_collapse.json"
@@ -1240,7 +1594,10 @@
       "path": "particles/crate_ignite.json"
     },
     "ex10_dash_dust": {
-      "path": "particles/dash_dust.json"
+      "path": "particles/dash_dust.json",
+      "expect": {
+        "max_alive": 10
+      }
     },
     "ex10_double_jump": {
       "path": "particles/double_jump.json"
@@ -1270,10 +1627,16 @@
       "path": "particles/flame_spray.json"
     },
     "ex10_flame_wall_hit": {
-      "path": "particles/flame_wall_hit.json"
+      "path": "particles/flame_wall_hit.json",
+      "expect": {
+        "max_alive": 18
+      }
     },
     "ex10_flask_splash": {
-      "path": "particles/flask_splash.json"
+      "path": "particles/flask_splash.json",
+      "expect": {
+        "max_alive": 32
+      }
     },
     "ex10_frost_blast": {
       "path": "particles/frost_blast.json"
@@ -1285,7 +1648,10 @@
       "path": "particles/frost_hit.json"
     },
     "ex10_frost_wall_hit": {
-      "path": "particles/frost_wall_hit.json"
+      "path": "particles/frost_wall_hit.json",
+      "expect": {
+        "max_alive": 18
+      }
     },
     "ex10_frozen_glints": {
       "path": "particles/frozen_glints.json"
@@ -1297,16 +1663,25 @@
       "path": "particles/fuse_sparks.json"
     },
     "ex10_geyser_burst": {
-      "path": "particles/geyser_burst.json"
+      "path": "particles/geyser_burst.json",
+      "expect": {
+        "max_alive": 24
+      }
     },
     "ex10_geyser_embers": {
-      "path": "particles/geyser_embers.json"
+      "path": "particles/geyser_embers.json",
+      "expect": {
+        "max_alive": 16
+      }
     },
     "ex10_gore_burst": {
       "path": "particles/gore_burst.json"
     },
     "ex10_ground_sparks": {
-      "path": "particles/ground_sparks.json"
+      "path": "particles/ground_sparks.json",
+      "expect": {
+        "max_alive": 32
+      }
     },
     "ex10_hole_open": {
       "path": "particles/hole_open.json"
@@ -1360,13 +1735,22 @@
       "path": "particles/orb_mana.json"
     },
     "ex10_paw_dust": {
-      "path": "particles/paw_dust.json"
+      "path": "particles/paw_dust.json",
+      "expect": {
+        "max_alive": 16
+      }
     },
     "ex10_plank_splinters": {
-      "path": "particles/plank_splinters.json"
+      "path": "particles/plank_splinters.json",
+      "expect": {
+        "max_alive": 20
+      }
     },
     "ex10_poison_bubbles": {
-      "path": "particles/poison_bubbles.json"
+      "path": "particles/poison_bubbles.json",
+      "expect": {
+        "max_alive": 16
+      }
     },
     "ex10_poof": {
       "path": "particles/poof.json"
@@ -1381,13 +1765,19 @@
       "path": "particles/rock_chips.json"
     },
     "ex10_shock_sparks": {
-      "path": "particles/shock_sparks.json"
+      "path": "particles/shock_sparks.json",
+      "expect": {
+        "max_alive": 24
+      }
     },
     "ex10_small_ball_impact": {
       "path": "particles/small_ball_impact.json"
     },
     "ex10_snowball_burst": {
-      "path": "particles/snowball_burst.json"
+      "path": "particles/snowball_burst.json",
+      "expect": {
+        "max_alive": 24
+      }
     },
     "ex10_spell_trail": {
       "path": "particles/spell_trail.json"
@@ -2212,12 +2602,24 @@
     "ex10_beetle_paw_sfx": {
       "looping": false,
       "path": "sounds/beetle_paw.wav",
-      "volume": 0.55
+      "volume": 0.55,
+      "expect": {
+        "length": [
+          0.75,
+          0.85
+        ]
+      }
     },
     "ex10_beetle_plough_sfx": {
       "looping": false,
       "path": "sounds/beetle_plough.wav",
-      "volume": 0.6
+      "volume": 0.6,
+      "expect": {
+        "length": [
+          0,
+          0.35
+        ]
+      }
     },
     "ex10_black_hole_collapse_sfx": {
       "looping": false,
@@ -2247,7 +2649,13 @@
     "ex10_corroded_sfx": {
       "looping": false,
       "path": "sounds/corroded.wav",
-      "volume": 0.5
+      "volume": 0.5,
+      "expect": {
+        "length": [
+          0,
+          1.0
+        ]
+      }
     },
     "ex10_crackle_sfx": {
       "looping": false,
@@ -2257,7 +2665,13 @@
     "ex10_crate_break_sfx": {
       "looping": false,
       "path": "sounds/crate_break.wav",
-      "volume": 0.55
+      "volume": 0.55,
+      "expect": {
+        "length": [
+          0.25,
+          0.9
+        ]
+      }
     },
     "ex10_crate_collapse_sfx": {
       "looping": false,
@@ -2277,7 +2691,13 @@
     "ex10_crawler_hop_sfx": {
       "looping": false,
       "path": "sounds/crawler_hop.wav",
-      "volume": 0.4
+      "volume": 0.4,
+      "expect": {
+        "length": [
+          0,
+          0.35
+        ]
+      }
     },
     "ex10_crawler_lunge_sfx": {
       "looping": false,
@@ -2287,7 +2707,13 @@
     "ex10_crawler_retreat_sfx": {
       "looping": false,
       "path": "sounds/crawler_retreat.wav",
-      "volume": 0.45
+      "volume": 0.45,
+      "expect": {
+        "length": [
+          0.4,
+          0.7
+        ]
+      }
     },
     "ex10_crawler_scared_sfx": {
       "looping": false,
@@ -2327,7 +2753,13 @@
     "ex10_fire_crackle_sfx": {
       "looping": true,
       "path": "sounds/fire_crackle.wav",
-      "volume": 0.35
+      "volume": 0.35,
+      "expect": {
+        "length": [
+          2.0,
+          2.0
+        ]
+      }
     },
     "ex10_fireball_blast_sfx": {
       "looping": false,
@@ -2362,12 +2794,24 @@
     "ex10_flask_burst_sfx": {
       "looping": false,
       "path": "sounds/flask_burst.wav",
-      "volume": 0.5
+      "volume": 0.5,
+      "expect": {
+        "length": [
+          0,
+          0.8
+        ]
+      }
     },
     "ex10_flask_throw_sfx": {
       "looping": false,
       "path": "sounds/flask_throw.wav",
-      "volume": 0.5
+      "volume": 0.5,
+      "expect": {
+        "length": [
+          0,
+          0.4
+        ]
+      }
     },
     "ex10_force_push_sfx": {
       "looping": false,
@@ -2387,12 +2831,24 @@
     "ex10_geyser_erupt_sfx": {
       "looping": false,
       "path": "sounds/geyser_erupt.wav",
-      "volume": 0.25
+      "volume": 0.25,
+      "expect": {
+        "length": [
+          0.6,
+          1.0
+        ]
+      }
     },
     "ex10_geyser_sputter_sfx": {
       "looping": false,
       "path": "sounds/geyser_sputter.wav",
-      "volume": 0.2
+      "volume": 0.2,
+      "expect": {
+        "length": [
+          0.4,
+          0.7
+        ]
+      }
     },
     "ex10_goblin_cackle_sfx": {
       "looping": false,
@@ -2402,12 +2858,24 @@
     "ex10_goblin_crouch_sfx": {
       "looping": false,
       "path": "sounds/goblin_crouch.wav",
-      "volume": 0.45
+      "volume": 0.45,
+      "expect": {
+        "length": [
+          0,
+          0.35
+        ]
+      }
     },
     "ex10_goblin_dash_sfx": {
       "looping": false,
       "path": "sounds/goblin_dash.wav",
-      "volume": 0.5
+      "volume": 0.5,
+      "expect": {
+        "length": [
+          0,
+          0.35
+        ]
+      }
     },
     "ex10_goblin_stab_sfx": {
       "looping": false,
@@ -2417,12 +2885,24 @@
     "ex10_goblin_yelp_sfx": {
       "looping": false,
       "path": "sounds/goblin_yelp.wav",
-      "volume": 0.55
+      "volume": 0.55,
+      "expect": {
+        "length": [
+          0.4,
+          0.8
+        ]
+      }
     },
     "ex10_ground_strike_sfx": {
       "looping": false,
       "path": "sounds/ground_strike.wav",
-      "volume": 0.5
+      "volume": 0.5,
+      "expect": {
+        "length": [
+          0.3,
+          1.0
+        ]
+      }
     },
     "ex10_gun_click_sfx": {
       "looping": false,
@@ -2562,12 +3042,24 @@
     "ex10_player_tick_sfx": {
       "looping": false,
       "path": "sounds/player_tick.wav",
-      "volume": 0.3
+      "volume": 0.3,
+      "expect": {
+        "length": [
+          0,
+          0.2
+        ]
+      }
     },
     "ex10_poisoned_sfx": {
       "looping": false,
       "path": "sounds/poisoned.wav",
-      "volume": 0.5
+      "volume": 0.5,
+      "expect": {
+        "length": [
+          0,
+          0.6
+        ]
+      }
     },
     "ex10_ricochet_sfx": {
       "looping": false,
@@ -2592,12 +3084,24 @@
     "ex10_snowball_burst_sfx": {
       "looping": false,
       "path": "sounds/snowball_burst.wav",
-      "volume": 0.5
+      "volume": 0.5,
+      "expect": {
+        "length": [
+          0,
+          0.45
+        ]
+      }
     },
     "ex10_snowball_throw_sfx": {
       "looping": false,
       "path": "sounds/snowball_throw.wav",
-      "volume": 0.45
+      "volume": 0.45,
+      "expect": {
+        "length": [
+          0,
+          0.35
+        ]
+      }
     },
     "ex10_spell_switch_sfx": {
       "looping": false,
@@ -2622,7 +3126,13 @@
     "ex10_stone_knock_sfx": {
       "looping": false,
       "path": "sounds/stone_knock.wav",
-      "volume": 0.5
+      "volume": 0.5,
+      "expect": {
+        "length": [
+          0.08,
+          0.4
+        ]
+      }
     },
     "ex10_summon_sfx": {
       "looping": false,
@@ -2632,7 +3142,13 @@
     "ex10_thunder_sfx": {
       "looping": false,
       "path": "sounds/thunder.wav",
-      "volume": 0.7
+      "volume": 0.7,
+      "expect": {
+        "length": [
+          1.6,
+          3.6
+        ]
+      }
     },
     "ex10_thunder_snap_sfx": {
       "looping": false,
@@ -3517,7 +4033,14 @@
     },
     "ex10_beetle_charge_0": {
       "filter": "nearest",
-      "path": "sprites/beetle_charge_0.png"
+      "path": "sprites/beetle_charge_0.png",
+      "expect": {
+        "feet": 60,
+        "size": [
+          64,
+          64
+        ]
+      }
     },
     "ex10_beetle_charge_0_left": {
       "filter": "nearest",
@@ -3525,7 +4048,14 @@
     },
     "ex10_beetle_charge_1": {
       "filter": "nearest",
-      "path": "sprites/beetle_charge_1.png"
+      "path": "sprites/beetle_charge_1.png",
+      "expect": {
+        "feet": 60,
+        "size": [
+          64,
+          64
+        ]
+      }
     },
     "ex10_beetle_charge_1_left": {
       "filter": "nearest",
@@ -3533,7 +4063,14 @@
     },
     "ex10_beetle_charge_2": {
       "filter": "nearest",
-      "path": "sprites/beetle_charge_2.png"
+      "path": "sprites/beetle_charge_2.png",
+      "expect": {
+        "feet": 60,
+        "size": [
+          64,
+          64
+        ]
+      }
     },
     "ex10_beetle_charge_2_left": {
       "filter": "nearest",
@@ -3541,7 +4078,14 @@
     },
     "ex10_beetle_charge_3": {
       "filter": "nearest",
-      "path": "sprites/beetle_charge_3.png"
+      "path": "sprites/beetle_charge_3.png",
+      "expect": {
+        "feet": 60,
+        "size": [
+          64,
+          64
+        ]
+      }
     },
     "ex10_beetle_charge_3_left": {
       "filter": "nearest",
@@ -3549,7 +4093,14 @@
     },
     "ex10_beetle_paw_0": {
       "filter": "nearest",
-      "path": "sprites/beetle_paw_0.png"
+      "path": "sprites/beetle_paw_0.png",
+      "expect": {
+        "feet": 60,
+        "size": [
+          64,
+          64
+        ]
+      }
     },
     "ex10_beetle_paw_0_left": {
       "filter": "nearest",
@@ -3557,7 +4108,14 @@
     },
     "ex10_beetle_paw_1": {
       "filter": "nearest",
-      "path": "sprites/beetle_paw_1.png"
+      "path": "sprites/beetle_paw_1.png",
+      "expect": {
+        "feet": 60,
+        "size": [
+          64,
+          64
+        ]
+      }
     },
     "ex10_beetle_paw_1_left": {
       "filter": "nearest",
@@ -3565,7 +4123,14 @@
     },
     "ex10_beetle_paw_2": {
       "filter": "nearest",
-      "path": "sprites/beetle_paw_2.png"
+      "path": "sprites/beetle_paw_2.png",
+      "expect": {
+        "feet": 60,
+        "size": [
+          64,
+          64
+        ]
+      }
     },
     "ex10_beetle_paw_2_left": {
       "filter": "nearest",
@@ -3573,7 +4138,14 @@
     },
     "ex10_beetle_paw_3": {
       "filter": "nearest",
-      "path": "sprites/beetle_paw_3.png"
+      "path": "sprites/beetle_paw_3.png",
+      "expect": {
+        "feet": 60,
+        "size": [
+          64,
+          64
+        ]
+      }
     },
     "ex10_beetle_paw_3_left": {
       "filter": "nearest",
@@ -3581,7 +4153,14 @@
     },
     "ex10_beetle_paw_4": {
       "filter": "nearest",
-      "path": "sprites/beetle_paw_4.png"
+      "path": "sprites/beetle_paw_4.png",
+      "expect": {
+        "feet": 60,
+        "size": [
+          64,
+          64
+        ]
+      }
     },
     "ex10_beetle_paw_4_left": {
       "filter": "nearest",
@@ -3589,7 +4168,14 @@
     },
     "ex10_beetle_paw_5": {
       "filter": "nearest",
-      "path": "sprites/beetle_paw_5.png"
+      "path": "sprites/beetle_paw_5.png",
+      "expect": {
+        "feet": 60,
+        "size": [
+          64,
+          64
+        ]
+      }
     },
     "ex10_beetle_paw_5_left": {
       "filter": "nearest",
@@ -3597,7 +4183,14 @@
     },
     "ex10_beetle_paw_6": {
       "filter": "nearest",
-      "path": "sprites/beetle_paw_6.png"
+      "path": "sprites/beetle_paw_6.png",
+      "expect": {
+        "feet": 60,
+        "size": [
+          64,
+          64
+        ]
+      }
     },
     "ex10_beetle_paw_6_left": {
       "filter": "nearest",
@@ -3605,7 +4198,14 @@
     },
     "ex10_beetle_paw_7": {
       "filter": "nearest",
-      "path": "sprites/beetle_paw_7.png"
+      "path": "sprites/beetle_paw_7.png",
+      "expect": {
+        "feet": 60,
+        "size": [
+          64,
+          64
+        ]
+      }
     },
     "ex10_beetle_paw_7_left": {
       "filter": "nearest",
@@ -5621,7 +6221,13 @@
     },
     "ex10_charge_streak_0": {
       "filter": "nearest",
-      "path": "sprites/charge_streak_0.png"
+      "path": "sprites/charge_streak_0.png",
+      "expect": {
+        "size": [
+          64,
+          24
+        ]
+      }
     },
     "ex10_charge_streak_0_left": {
       "filter": "nearest",
@@ -5629,7 +6235,13 @@
     },
     "ex10_charge_streak_1": {
       "filter": "nearest",
-      "path": "sprites/charge_streak_1.png"
+      "path": "sprites/charge_streak_1.png",
+      "expect": {
+        "size": [
+          64,
+          24
+        ]
+      }
     },
     "ex10_charge_streak_1_left": {
       "filter": "nearest",
@@ -5637,7 +6249,13 @@
     },
     "ex10_charge_streak_2": {
       "filter": "nearest",
-      "path": "sprites/charge_streak_2.png"
+      "path": "sprites/charge_streak_2.png",
+      "expect": {
+        "size": [
+          64,
+          24
+        ]
+      }
     },
     "ex10_charge_streak_2_left": {
       "filter": "nearest",
@@ -5645,7 +6263,13 @@
     },
     "ex10_charge_streak_3": {
       "filter": "nearest",
-      "path": "sprites/charge_streak_3.png"
+      "path": "sprites/charge_streak_3.png",
+      "expect": {
+        "size": [
+          64,
+          24
+        ]
+      }
     },
     "ex10_charge_streak_3_left": {
       "filter": "nearest",
@@ -5715,83 +6339,203 @@
     },
     "ex10_corrode_reaction_large_0": {
       "filter": "nearest",
-      "path": "sprites/corrode_reaction_large_0.png"
+      "path": "sprites/corrode_reaction_large_0.png",
+      "expect": {
+        "size": [
+          160,
+          160
+        ]
+      }
     },
     "ex10_corrode_reaction_large_1": {
       "filter": "nearest",
-      "path": "sprites/corrode_reaction_large_1.png"
+      "path": "sprites/corrode_reaction_large_1.png",
+      "expect": {
+        "size": [
+          160,
+          160
+        ]
+      }
     },
     "ex10_corrode_reaction_large_2": {
       "filter": "nearest",
-      "path": "sprites/corrode_reaction_large_2.png"
+      "path": "sprites/corrode_reaction_large_2.png",
+      "expect": {
+        "size": [
+          160,
+          160
+        ]
+      }
     },
     "ex10_corrode_reaction_large_3": {
       "filter": "nearest",
-      "path": "sprites/corrode_reaction_large_3.png"
+      "path": "sprites/corrode_reaction_large_3.png",
+      "expect": {
+        "size": [
+          160,
+          160
+        ]
+      }
     },
     "ex10_corrode_reaction_large_4": {
       "filter": "nearest",
-      "path": "sprites/corrode_reaction_large_4.png"
+      "path": "sprites/corrode_reaction_large_4.png",
+      "expect": {
+        "size": [
+          160,
+          160
+        ]
+      }
     },
     "ex10_corrode_reaction_large_5": {
       "filter": "nearest",
-      "path": "sprites/corrode_reaction_large_5.png"
+      "path": "sprites/corrode_reaction_large_5.png",
+      "expect": {
+        "size": [
+          160,
+          160
+        ]
+      }
     },
     "ex10_corrode_reaction_large_6": {
       "filter": "nearest",
-      "path": "sprites/corrode_reaction_large_6.png"
+      "path": "sprites/corrode_reaction_large_6.png",
+      "expect": {
+        "size": [
+          160,
+          160
+        ]
+      }
     },
     "ex10_corrode_reaction_large_7": {
       "filter": "nearest",
-      "path": "sprites/corrode_reaction_large_7.png"
+      "path": "sprites/corrode_reaction_large_7.png",
+      "expect": {
+        "size": [
+          160,
+          160
+        ]
+      }
     },
     "ex10_corrode_reaction_large_8": {
       "filter": "nearest",
-      "path": "sprites/corrode_reaction_large_8.png"
+      "path": "sprites/corrode_reaction_large_8.png",
+      "expect": {
+        "size": [
+          160,
+          160
+        ]
+      }
     },
     "ex10_corrode_reaction_large_9": {
       "filter": "nearest",
-      "path": "sprites/corrode_reaction_large_9.png"
+      "path": "sprites/corrode_reaction_large_9.png",
+      "expect": {
+        "size": [
+          160,
+          160
+        ]
+      }
     },
     "ex10_corrode_reaction_medium_0": {
       "filter": "nearest",
-      "path": "sprites/corrode_reaction_medium_0.png"
+      "path": "sprites/corrode_reaction_medium_0.png",
+      "expect": {
+        "size": [
+          96,
+          96
+        ]
+      }
     },
     "ex10_corrode_reaction_medium_1": {
       "filter": "nearest",
-      "path": "sprites/corrode_reaction_medium_1.png"
+      "path": "sprites/corrode_reaction_medium_1.png",
+      "expect": {
+        "size": [
+          96,
+          96
+        ]
+      }
     },
     "ex10_corrode_reaction_medium_2": {
       "filter": "nearest",
-      "path": "sprites/corrode_reaction_medium_2.png"
+      "path": "sprites/corrode_reaction_medium_2.png",
+      "expect": {
+        "size": [
+          96,
+          96
+        ]
+      }
     },
     "ex10_corrode_reaction_medium_3": {
       "filter": "nearest",
-      "path": "sprites/corrode_reaction_medium_3.png"
+      "path": "sprites/corrode_reaction_medium_3.png",
+      "expect": {
+        "size": [
+          96,
+          96
+        ]
+      }
     },
     "ex10_corrode_reaction_medium_4": {
       "filter": "nearest",
-      "path": "sprites/corrode_reaction_medium_4.png"
+      "path": "sprites/corrode_reaction_medium_4.png",
+      "expect": {
+        "size": [
+          96,
+          96
+        ]
+      }
     },
     "ex10_corrode_reaction_medium_5": {
       "filter": "nearest",
-      "path": "sprites/corrode_reaction_medium_5.png"
+      "path": "sprites/corrode_reaction_medium_5.png",
+      "expect": {
+        "size": [
+          96,
+          96
+        ]
+      }
     },
     "ex10_corrode_reaction_medium_6": {
       "filter": "nearest",
-      "path": "sprites/corrode_reaction_medium_6.png"
+      "path": "sprites/corrode_reaction_medium_6.png",
+      "expect": {
+        "size": [
+          96,
+          96
+        ]
+      }
     },
     "ex10_corrode_reaction_medium_7": {
       "filter": "nearest",
-      "path": "sprites/corrode_reaction_medium_7.png"
+      "path": "sprites/corrode_reaction_medium_7.png",
+      "expect": {
+        "size": [
+          96,
+          96
+        ]
+      }
     },
     "ex10_corrode_reaction_medium_8": {
       "filter": "nearest",
-      "path": "sprites/corrode_reaction_medium_8.png"
+      "path": "sprites/corrode_reaction_medium_8.png",
+      "expect": {
+        "size": [
+          96,
+          96
+        ]
+      }
     },
     "ex10_corrode_reaction_medium_9": {
       "filter": "nearest",
-      "path": "sprites/corrode_reaction_medium_9.png"
+      "path": "sprites/corrode_reaction_medium_9.png",
+      "expect": {
+        "size": [
+          96,
+          96
+        ]
+      }
     },
     "ex10_crate_0": {
       "emissive_mask": "sprites/crate_0_e.png",
@@ -5807,7 +6551,13 @@
     },
     "ex10_crawler_hop_0": {
       "filter": "nearest",
-      "path": "sprites/crawler_hop_0.png"
+      "path": "sprites/crawler_hop_0.png",
+      "expect": {
+        "size": [
+          64,
+          64
+        ]
+      }
     },
     "ex10_crawler_hop_0_left": {
       "filter": "nearest",
@@ -5815,7 +6565,13 @@
     },
     "ex10_crawler_hop_1": {
       "filter": "nearest",
-      "path": "sprites/crawler_hop_1.png"
+      "path": "sprites/crawler_hop_1.png",
+      "expect": {
+        "size": [
+          64,
+          64
+        ]
+      }
     },
     "ex10_crawler_hop_1_left": {
       "filter": "nearest",
@@ -5823,7 +6579,13 @@
     },
     "ex10_crawler_hop_2": {
       "filter": "nearest",
-      "path": "sprites/crawler_hop_2.png"
+      "path": "sprites/crawler_hop_2.png",
+      "expect": {
+        "size": [
+          64,
+          64
+        ]
+      }
     },
     "ex10_crawler_hop_2_left": {
       "filter": "nearest",
@@ -5831,7 +6593,14 @@
     },
     "ex10_crawler_lunge_0": {
       "filter": "nearest",
-      "path": "sprites/crawler_lunge_0.png"
+      "path": "sprites/crawler_lunge_0.png",
+      "expect": {
+        "feet": 60,
+        "size": [
+          64,
+          64
+        ]
+      }
     },
     "ex10_crawler_lunge_0_left": {
       "filter": "nearest",
@@ -5839,7 +6608,14 @@
     },
     "ex10_crawler_lunge_1": {
       "filter": "nearest",
-      "path": "sprites/crawler_lunge_1.png"
+      "path": "sprites/crawler_lunge_1.png",
+      "expect": {
+        "feet": 60,
+        "size": [
+          64,
+          64
+        ]
+      }
     },
     "ex10_crawler_lunge_1_left": {
       "filter": "nearest",
@@ -5847,7 +6623,14 @@
     },
     "ex10_crawler_lunge_2": {
       "filter": "nearest",
-      "path": "sprites/crawler_lunge_2.png"
+      "path": "sprites/crawler_lunge_2.png",
+      "expect": {
+        "feet": 60,
+        "size": [
+          64,
+          64
+        ]
+      }
     },
     "ex10_crawler_lunge_2_left": {
       "filter": "nearest",
@@ -5855,7 +6638,14 @@
     },
     "ex10_crawler_recover_0": {
       "filter": "nearest",
-      "path": "sprites/crawler_recover_0.png"
+      "path": "sprites/crawler_recover_0.png",
+      "expect": {
+        "feet": 60,
+        "size": [
+          64,
+          64
+        ]
+      }
     },
     "ex10_crawler_recover_0_left": {
       "filter": "nearest",
@@ -5863,7 +6653,14 @@
     },
     "ex10_crawler_recover_1": {
       "filter": "nearest",
-      "path": "sprites/crawler_recover_1.png"
+      "path": "sprites/crawler_recover_1.png",
+      "expect": {
+        "feet": 60,
+        "size": [
+          64,
+          64
+        ]
+      }
     },
     "ex10_crawler_recover_1_left": {
       "filter": "nearest",
@@ -5871,7 +6668,14 @@
     },
     "ex10_crawler_recover_2": {
       "filter": "nearest",
-      "path": "sprites/crawler_recover_2.png"
+      "path": "sprites/crawler_recover_2.png",
+      "expect": {
+        "feet": 60,
+        "size": [
+          64,
+          64
+        ]
+      }
     },
     "ex10_crawler_recover_2_left": {
       "filter": "nearest",
@@ -5879,7 +6683,14 @@
     },
     "ex10_crawler_retreat_0": {
       "filter": "nearest",
-      "path": "sprites/crawler_retreat_0.png"
+      "path": "sprites/crawler_retreat_0.png",
+      "expect": {
+        "feet": 60,
+        "size": [
+          64,
+          64
+        ]
+      }
     },
     "ex10_crawler_retreat_0_left": {
       "filter": "nearest",
@@ -5887,7 +6698,14 @@
     },
     "ex10_crawler_retreat_1": {
       "filter": "nearest",
-      "path": "sprites/crawler_retreat_1.png"
+      "path": "sprites/crawler_retreat_1.png",
+      "expect": {
+        "feet": 60,
+        "size": [
+          64,
+          64
+        ]
+      }
     },
     "ex10_crawler_retreat_1_left": {
       "filter": "nearest",
@@ -5895,7 +6713,14 @@
     },
     "ex10_crawler_retreat_2": {
       "filter": "nearest",
-      "path": "sprites/crawler_retreat_2.png"
+      "path": "sprites/crawler_retreat_2.png",
+      "expect": {
+        "feet": 60,
+        "size": [
+          64,
+          64
+        ]
+      }
     },
     "ex10_crawler_retreat_2_left": {
       "filter": "nearest",
@@ -5903,7 +6728,14 @@
     },
     "ex10_crawler_retreat_3": {
       "filter": "nearest",
-      "path": "sprites/crawler_retreat_3.png"
+      "path": "sprites/crawler_retreat_3.png",
+      "expect": {
+        "feet": 60,
+        "size": [
+          64,
+          64
+        ]
+      }
     },
     "ex10_crawler_retreat_3_left": {
       "filter": "nearest",
@@ -5911,7 +6743,14 @@
     },
     "ex10_crawler_retreat_4": {
       "filter": "nearest",
-      "path": "sprites/crawler_retreat_4.png"
+      "path": "sprites/crawler_retreat_4.png",
+      "expect": {
+        "feet": 60,
+        "size": [
+          64,
+          64
+        ]
+      }
     },
     "ex10_crawler_retreat_4_left": {
       "filter": "nearest",
@@ -5919,7 +6758,14 @@
     },
     "ex10_crawler_retreat_5": {
       "filter": "nearest",
-      "path": "sprites/crawler_retreat_5.png"
+      "path": "sprites/crawler_retreat_5.png",
+      "expect": {
+        "feet": 60,
+        "size": [
+          64,
+          64
+        ]
+      }
     },
     "ex10_crawler_retreat_5_left": {
       "filter": "nearest",
@@ -5927,7 +6773,14 @@
     },
     "ex10_crawler_scared_0": {
       "filter": "nearest",
-      "path": "sprites/crawler_scared_0.png"
+      "path": "sprites/crawler_scared_0.png",
+      "expect": {
+        "feet": 60,
+        "size": [
+          64,
+          64
+        ]
+      }
     },
     "ex10_crawler_scared_0_left": {
       "filter": "nearest",
@@ -5935,7 +6788,14 @@
     },
     "ex10_crawler_scared_1": {
       "filter": "nearest",
-      "path": "sprites/crawler_scared_1.png"
+      "path": "sprites/crawler_scared_1.png",
+      "expect": {
+        "feet": 60,
+        "size": [
+          64,
+          64
+        ]
+      }
     },
     "ex10_crawler_scared_1_left": {
       "filter": "nearest",
@@ -5943,7 +6803,14 @@
     },
     "ex10_crawler_scared_2": {
       "filter": "nearest",
-      "path": "sprites/crawler_scared_2.png"
+      "path": "sprites/crawler_scared_2.png",
+      "expect": {
+        "feet": 60,
+        "size": [
+          64,
+          64
+        ]
+      }
     },
     "ex10_crawler_scared_2_left": {
       "filter": "nearest",
@@ -5951,7 +6818,14 @@
     },
     "ex10_crawler_scared_3": {
       "filter": "nearest",
-      "path": "sprites/crawler_scared_3.png"
+      "path": "sprites/crawler_scared_3.png",
+      "expect": {
+        "feet": 60,
+        "size": [
+          64,
+          64
+        ]
+      }
     },
     "ex10_crawler_scared_3_left": {
       "filter": "nearest",
@@ -5959,7 +6833,14 @@
     },
     "ex10_crawler_snowball_throw_0": {
       "filter": "nearest",
-      "path": "sprites/crawler_snowball_throw_0.png"
+      "path": "sprites/crawler_snowball_throw_0.png",
+      "expect": {
+        "feet": 60,
+        "size": [
+          64,
+          64
+        ]
+      }
     },
     "ex10_crawler_snowball_throw_0_left": {
       "filter": "nearest",
@@ -5967,7 +6848,14 @@
     },
     "ex10_crawler_snowball_throw_1": {
       "filter": "nearest",
-      "path": "sprites/crawler_snowball_throw_1.png"
+      "path": "sprites/crawler_snowball_throw_1.png",
+      "expect": {
+        "feet": 60,
+        "size": [
+          64,
+          64
+        ]
+      }
     },
     "ex10_crawler_snowball_throw_1_left": {
       "filter": "nearest",
@@ -5975,7 +6863,14 @@
     },
     "ex10_crawler_snowball_throw_2": {
       "filter": "nearest",
-      "path": "sprites/crawler_snowball_throw_2.png"
+      "path": "sprites/crawler_snowball_throw_2.png",
+      "expect": {
+        "feet": 60,
+        "size": [
+          64,
+          64
+        ]
+      }
     },
     "ex10_crawler_snowball_throw_2_left": {
       "filter": "nearest",
@@ -5983,7 +6878,14 @@
     },
     "ex10_crawler_snowball_windup_0": {
       "filter": "nearest",
-      "path": "sprites/crawler_snowball_windup_0.png"
+      "path": "sprites/crawler_snowball_windup_0.png",
+      "expect": {
+        "feet": 60,
+        "size": [
+          64,
+          64
+        ]
+      }
     },
     "ex10_crawler_snowball_windup_0_left": {
       "filter": "nearest",
@@ -5991,7 +6893,14 @@
     },
     "ex10_crawler_snowball_windup_1": {
       "filter": "nearest",
-      "path": "sprites/crawler_snowball_windup_1.png"
+      "path": "sprites/crawler_snowball_windup_1.png",
+      "expect": {
+        "feet": 60,
+        "size": [
+          64,
+          64
+        ]
+      }
     },
     "ex10_crawler_snowball_windup_1_left": {
       "filter": "nearest",
@@ -5999,7 +6908,14 @@
     },
     "ex10_crawler_snowball_windup_2": {
       "filter": "nearest",
-      "path": "sprites/crawler_snowball_windup_2.png"
+      "path": "sprites/crawler_snowball_windup_2.png",
+      "expect": {
+        "feet": 60,
+        "size": [
+          64,
+          64
+        ]
+      }
     },
     "ex10_crawler_snowball_windup_2_left": {
       "filter": "nearest",
@@ -6007,7 +6923,14 @@
     },
     "ex10_crawler_snowball_windup_3": {
       "filter": "nearest",
-      "path": "sprites/crawler_snowball_windup_3.png"
+      "path": "sprites/crawler_snowball_windup_3.png",
+      "expect": {
+        "feet": 60,
+        "size": [
+          64,
+          64
+        ]
+      }
     },
     "ex10_crawler_snowball_windup_3_left": {
       "filter": "nearest",
@@ -6015,7 +6938,14 @@
     },
     "ex10_crawler_walk_0": {
       "filter": "nearest",
-      "path": "sprites/crawler_walk_0.png"
+      "path": "sprites/crawler_walk_0.png",
+      "expect": {
+        "feet": 60,
+        "size": [
+          64,
+          64
+        ]
+      }
     },
     "ex10_crawler_walk_0_left": {
       "filter": "nearest",
@@ -6023,7 +6953,14 @@
     },
     "ex10_crawler_walk_1": {
       "filter": "nearest",
-      "path": "sprites/crawler_walk_1.png"
+      "path": "sprites/crawler_walk_1.png",
+      "expect": {
+        "feet": 60,
+        "size": [
+          64,
+          64
+        ]
+      }
     },
     "ex10_crawler_walk_1_left": {
       "filter": "nearest",
@@ -6031,7 +6968,14 @@
     },
     "ex10_crawler_walk_2": {
       "filter": "nearest",
-      "path": "sprites/crawler_walk_2.png"
+      "path": "sprites/crawler_walk_2.png",
+      "expect": {
+        "feet": 60,
+        "size": [
+          64,
+          64
+        ]
+      }
     },
     "ex10_crawler_walk_2_left": {
       "filter": "nearest",
@@ -6039,7 +6983,14 @@
     },
     "ex10_crawler_walk_3": {
       "filter": "nearest",
-      "path": "sprites/crawler_walk_3.png"
+      "path": "sprites/crawler_walk_3.png",
+      "expect": {
+        "feet": 60,
+        "size": [
+          64,
+          64
+        ]
+      }
     },
     "ex10_crawler_walk_3_left": {
       "filter": "nearest",
@@ -6047,7 +6998,14 @@
     },
     "ex10_crawler_walk_4": {
       "filter": "nearest",
-      "path": "sprites/crawler_walk_4.png"
+      "path": "sprites/crawler_walk_4.png",
+      "expect": {
+        "feet": 60,
+        "size": [
+          64,
+          64
+        ]
+      }
     },
     "ex10_crawler_walk_4_left": {
       "filter": "nearest",
@@ -6055,7 +7013,14 @@
     },
     "ex10_crawler_walk_5": {
       "filter": "nearest",
-      "path": "sprites/crawler_walk_5.png"
+      "path": "sprites/crawler_walk_5.png",
+      "expect": {
+        "feet": 60,
+        "size": [
+          64,
+          64
+        ]
+      }
     },
     "ex10_crawler_walk_5_left": {
       "filter": "nearest",
@@ -6063,7 +7028,14 @@
     },
     "ex10_crawler_windup_0": {
       "filter": "nearest",
-      "path": "sprites/crawler_windup_0.png"
+      "path": "sprites/crawler_windup_0.png",
+      "expect": {
+        "feet": 60,
+        "size": [
+          64,
+          64
+        ]
+      }
     },
     "ex10_crawler_windup_0_left": {
       "filter": "nearest",
@@ -6071,7 +7043,14 @@
     },
     "ex10_crawler_windup_1": {
       "filter": "nearest",
-      "path": "sprites/crawler_windup_1.png"
+      "path": "sprites/crawler_windup_1.png",
+      "expect": {
+        "feet": 60,
+        "size": [
+          64,
+          64
+        ]
+      }
     },
     "ex10_crawler_windup_1_left": {
       "filter": "nearest",
@@ -6079,7 +7058,14 @@
     },
     "ex10_crawler_windup_2": {
       "filter": "nearest",
-      "path": "sprites/crawler_windup_2.png"
+      "path": "sprites/crawler_windup_2.png",
+      "expect": {
+        "feet": 60,
+        "size": [
+          64,
+          64
+        ]
+      }
     },
     "ex10_crawler_windup_2_left": {
       "filter": "nearest",
@@ -6087,7 +7073,14 @@
     },
     "ex10_crawler_windup_3": {
       "filter": "nearest",
-      "path": "sprites/crawler_windup_3.png"
+      "path": "sprites/crawler_windup_3.png",
+      "expect": {
+        "feet": 60,
+        "size": [
+          64,
+          64
+        ]
+      }
     },
     "ex10_crawler_windup_3_left": {
       "filter": "nearest",
@@ -7987,55 +8980,127 @@
     },
     "ex10_geyser_plume_0": {
       "filter": "nearest",
-      "path": "sprites/geyser_plume_0.png"
+      "path": "sprites/geyser_plume_0.png",
+      "expect": {
+        "size": [
+          64,
+          176
+        ]
+      }
     },
     "ex10_geyser_plume_1": {
       "filter": "nearest",
-      "path": "sprites/geyser_plume_1.png"
+      "path": "sprites/geyser_plume_1.png",
+      "expect": {
+        "size": [
+          64,
+          176
+        ]
+      }
     },
     "ex10_geyser_plume_2": {
       "filter": "nearest",
-      "path": "sprites/geyser_plume_2.png"
+      "path": "sprites/geyser_plume_2.png",
+      "expect": {
+        "size": [
+          64,
+          176
+        ]
+      }
     },
     "ex10_geyser_plume_3": {
       "filter": "nearest",
-      "path": "sprites/geyser_plume_3.png"
+      "path": "sprites/geyser_plume_3.png",
+      "expect": {
+        "size": [
+          64,
+          176
+        ]
+      }
     },
     "ex10_geyser_plume_4": {
       "filter": "nearest",
-      "path": "sprites/geyser_plume_4.png"
+      "path": "sprites/geyser_plume_4.png",
+      "expect": {
+        "size": [
+          64,
+          176
+        ]
+      }
     },
     "ex10_geyser_plume_5": {
       "filter": "nearest",
-      "path": "sprites/geyser_plume_5.png"
+      "path": "sprites/geyser_plume_5.png",
+      "expect": {
+        "size": [
+          64,
+          176
+        ]
+      }
     },
     "ex10_geyser_sputter_0": {
       "filter": "nearest",
-      "path": "sprites/geyser_sputter_0.png"
+      "path": "sprites/geyser_sputter_0.png",
+      "expect": {
+        "size": [
+          64,
+          64
+        ]
+      }
     },
     "ex10_geyser_sputter_1": {
       "filter": "nearest",
-      "path": "sprites/geyser_sputter_1.png"
+      "path": "sprites/geyser_sputter_1.png",
+      "expect": {
+        "size": [
+          64,
+          64
+        ]
+      }
     },
     "ex10_geyser_sputter_2": {
       "filter": "nearest",
-      "path": "sprites/geyser_sputter_2.png"
+      "path": "sprites/geyser_sputter_2.png",
+      "expect": {
+        "size": [
+          64,
+          64
+        ]
+      }
     },
     "ex10_geyser_sputter_3": {
       "filter": "nearest",
-      "path": "sprites/geyser_sputter_3.png"
+      "path": "sprites/geyser_sputter_3.png",
+      "expect": {
+        "size": [
+          64,
+          64
+        ]
+      }
     },
     "ex10_geyser_vent": {
       "emissive_mask": "sprites/geyser_vent_e.png",
       "filter": "nearest",
       "normal_map": "sprites/geyser_vent_n.png",
-      "path": "sprites/geyser_vent.png"
+      "path": "sprites/geyser_vent.png",
+      "expect": {
+        "size": [
+          64,
+          32
+        ]
+      }
     },
     "ex10_geyser_vent_choked": {
       "emissive_mask": "sprites/geyser_vent_choked_e.png",
       "filter": "nearest",
       "normal_map": "sprites/geyser_vent_choked_n.png",
-      "path": "sprites/geyser_vent_choked.png"
+      "path": "sprites/geyser_vent_choked.png",
+      "expect": {
+        "size": [
+          64,
+          32
+        ]
+      }
     },
     "ex10_glowcaps_0": {
       "emissive_mask": "sprites/glowcaps_0_e.png",
@@ -8077,7 +9142,14 @@
     },
     "ex10_goblin_dash_0": {
       "filter": "nearest",
-      "path": "sprites/goblin_dash_0.png"
+      "path": "sprites/goblin_dash_0.png",
+      "expect": {
+        "feet": 60,
+        "size": [
+          64,
+          64
+        ]
+      }
     },
     "ex10_goblin_dash_0_left": {
       "filter": "nearest",
@@ -8085,7 +9157,14 @@
     },
     "ex10_goblin_dash_1": {
       "filter": "nearest",
-      "path": "sprites/goblin_dash_1.png"
+      "path": "sprites/goblin_dash_1.png",
+      "expect": {
+        "feet": 60,
+        "size": [
+          64,
+          64
+        ]
+      }
     },
     "ex10_goblin_dash_1_left": {
       "filter": "nearest",
@@ -8093,7 +9172,14 @@
     },
     "ex10_goblin_dash_2": {
       "filter": "nearest",
-      "path": "sprites/goblin_dash_2.png"
+      "path": "sprites/goblin_dash_2.png",
+      "expect": {
+        "feet": 60,
+        "size": [
+          64,
+          64
+        ]
+      }
     },
     "ex10_goblin_dash_2_left": {
       "filter": "nearest",
@@ -8101,7 +9187,14 @@
     },
     "ex10_goblin_dash_3": {
       "filter": "nearest",
-      "path": "sprites/goblin_dash_3.png"
+      "path": "sprites/goblin_dash_3.png",
+      "expect": {
+        "feet": 60,
+        "size": [
+          64,
+          64
+        ]
+      }
     },
     "ex10_goblin_dash_3_left": {
       "filter": "nearest",
@@ -8109,7 +9202,14 @@
     },
     "ex10_goblin_dash_windup_0": {
       "filter": "nearest",
-      "path": "sprites/goblin_dash_windup_0.png"
+      "path": "sprites/goblin_dash_windup_0.png",
+      "expect": {
+        "feet": 60,
+        "size": [
+          64,
+          64
+        ]
+      }
     },
     "ex10_goblin_dash_windup_0_left": {
       "filter": "nearest",
@@ -8117,7 +9217,14 @@
     },
     "ex10_goblin_dash_windup_1": {
       "filter": "nearest",
-      "path": "sprites/goblin_dash_windup_1.png"
+      "path": "sprites/goblin_dash_windup_1.png",
+      "expect": {
+        "feet": 60,
+        "size": [
+          64,
+          64
+        ]
+      }
     },
     "ex10_goblin_dash_windup_1_left": {
       "filter": "nearest",
@@ -8173,7 +9280,14 @@
     },
     "ex10_goblin_panic_0": {
       "filter": "nearest",
-      "path": "sprites/goblin_panic_0.png"
+      "path": "sprites/goblin_panic_0.png",
+      "expect": {
+        "feet": 60,
+        "size": [
+          64,
+          64
+        ]
+      }
     },
     "ex10_goblin_panic_0_left": {
       "filter": "nearest",
@@ -8181,7 +9295,14 @@
     },
     "ex10_goblin_panic_1": {
       "filter": "nearest",
-      "path": "sprites/goblin_panic_1.png"
+      "path": "sprites/goblin_panic_1.png",
+      "expect": {
+        "feet": 60,
+        "size": [
+          64,
+          64
+        ]
+      }
     },
     "ex10_goblin_panic_1_left": {
       "filter": "nearest",
@@ -8189,7 +9310,14 @@
     },
     "ex10_goblin_panic_2": {
       "filter": "nearest",
-      "path": "sprites/goblin_panic_2.png"
+      "path": "sprites/goblin_panic_2.png",
+      "expect": {
+        "feet": 60,
+        "size": [
+          64,
+          64
+        ]
+      }
     },
     "ex10_goblin_panic_2_left": {
       "filter": "nearest",
@@ -8197,7 +9325,14 @@
     },
     "ex10_goblin_panic_3": {
       "filter": "nearest",
-      "path": "sprites/goblin_panic_3.png"
+      "path": "sprites/goblin_panic_3.png",
+      "expect": {
+        "feet": 60,
+        "size": [
+          64,
+          64
+        ]
+      }
     },
     "ex10_goblin_panic_3_left": {
       "filter": "nearest",
@@ -8205,7 +9340,14 @@
     },
     "ex10_goblin_panic_4": {
       "filter": "nearest",
-      "path": "sprites/goblin_panic_4.png"
+      "path": "sprites/goblin_panic_4.png",
+      "expect": {
+        "feet": 60,
+        "size": [
+          64,
+          64
+        ]
+      }
     },
     "ex10_goblin_panic_4_left": {
       "filter": "nearest",
@@ -8213,7 +9355,14 @@
     },
     "ex10_goblin_panic_5": {
       "filter": "nearest",
-      "path": "sprites/goblin_panic_5.png"
+      "path": "sprites/goblin_panic_5.png",
+      "expect": {
+        "feet": 60,
+        "size": [
+          64,
+          64
+        ]
+      }
     },
     "ex10_goblin_panic_5_left": {
       "filter": "nearest",
@@ -8535,7 +9684,13 @@
     },
     "ex10_hurt_edge": {
       "filter": "nearest",
-      "path": "sprites/hurt_edge.png"
+      "path": "sprites/hurt_edge.png",
+      "expect": {
+        "size": [
+          320,
+          180
+        ]
+      }
     },
     "ex10_ice_chip": {
       "filter": "nearest",
@@ -8579,7 +9734,13 @@
     },
     "ex10_icon_crawler": {
       "filter": "nearest",
-      "path": "sprites/icon_crawler.png"
+      "path": "sprites/icon_crawler.png",
+      "expect": {
+        "size": [
+          36,
+          36
+        ]
+      }
     },
     "ex10_icon_dummy": {
       "filter": "nearest",
@@ -8639,7 +9800,13 @@
     },
     "ex10_icon_toxic_flask": {
       "filter": "nearest",
-      "path": "sprites/icon_toxic_flask.png"
+      "path": "sprites/icon_toxic_flask.png",
+      "expect": {
+        "size": [
+          36,
+          36
+        ]
+      }
     },
     "ex10_icon_troll": {
       "filter": "nearest",
@@ -8647,7 +9814,13 @@
     },
     "ex10_icon_troll_armoured": {
       "filter": "nearest",
-      "path": "sprites/icon_troll_armoured.png"
+      "path": "sprites/icon_troll_armoured.png",
+      "expect": {
+        "size": [
+          36,
+          36
+        ]
+      }
     },
     "ex10_icon_wisp": {
       "filter": "nearest",
@@ -10491,31 +11664,61 @@
       "emissive_mask": "sprites/plank_0_e.png",
       "filter": "nearest",
       "normal_map": "sprites/plank_0_n.png",
-      "path": "sprites/plank_0.png"
+      "path": "sprites/plank_0.png",
+      "expect": {
+        "size": [
+          32,
+          16
+        ]
+      }
     },
     "ex10_plank_1": {
       "emissive_mask": "sprites/plank_1_e.png",
       "filter": "nearest",
       "normal_map": "sprites/plank_1_n.png",
-      "path": "sprites/plank_1.png"
+      "path": "sprites/plank_1.png",
+      "expect": {
+        "size": [
+          32,
+          16
+        ]
+      }
     },
     "ex10_plank_2": {
       "emissive_mask": "sprites/plank_2_e.png",
       "filter": "nearest",
       "normal_map": "sprites/plank_2_n.png",
-      "path": "sprites/plank_2.png"
+      "path": "sprites/plank_2.png",
+      "expect": {
+        "size": [
+          32,
+          16
+        ]
+      }
     },
     "ex10_plank_3": {
       "emissive_mask": "sprites/plank_3_e.png",
       "filter": "nearest",
       "normal_map": "sprites/plank_3_n.png",
-      "path": "sprites/plank_3.png"
+      "path": "sprites/plank_3.png",
+      "expect": {
+        "size": [
+          32,
+          16
+        ]
+      }
     },
     "ex10_plank_4": {
       "emissive_mask": "sprites/plank_4_e.png",
       "filter": "nearest",
       "normal_map": "sprites/plank_4_n.png",
-      "path": "sprites/plank_4.png"
+      "path": "sprites/plank_4.png",
+      "expect": {
+        "size": [
+          32,
+          16
+        ]
+      }
     },
     "ex10_platform": {
       "emissive_mask": "sprites/platform_e.png",
@@ -11983,7 +13186,13 @@
       "emissive_mask": "sprites/scorch_e.png",
       "filter": "nearest",
       "normal_map": "sprites/scorch_n.png",
-      "path": "sprites/scorch.png"
+      "path": "sprites/scorch.png",
+      "expect": {
+        "size": [
+          48,
+          16
+        ]
+      }
     },
     "ex10_scree_left": {
       "emissive_mask": "sprites/scree_left_e.png",
@@ -12035,43 +13244,103 @@
     },
     "ex10_snowball_0": {
       "filter": "nearest",
-      "path": "sprites/snowball_0.png"
+      "path": "sprites/snowball_0.png",
+      "expect": {
+        "size": [
+          16,
+          16
+        ]
+      }
     },
     "ex10_snowball_1": {
       "filter": "nearest",
-      "path": "sprites/snowball_1.png"
+      "path": "sprites/snowball_1.png",
+      "expect": {
+        "size": [
+          16,
+          16
+        ]
+      }
     },
     "ex10_snowball_2": {
       "filter": "nearest",
-      "path": "sprites/snowball_2.png"
+      "path": "sprites/snowball_2.png",
+      "expect": {
+        "size": [
+          16,
+          16
+        ]
+      }
     },
     "ex10_snowball_3": {
       "filter": "nearest",
-      "path": "sprites/snowball_3.png"
+      "path": "sprites/snowball_3.png",
+      "expect": {
+        "size": [
+          16,
+          16
+        ]
+      }
     },
     "ex10_snowball_burst_0": {
       "filter": "nearest",
-      "path": "sprites/snowball_burst_0.png"
+      "path": "sprites/snowball_burst_0.png",
+      "expect": {
+        "size": [
+          48,
+          48
+        ]
+      }
     },
     "ex10_snowball_burst_1": {
       "filter": "nearest",
-      "path": "sprites/snowball_burst_1.png"
+      "path": "sprites/snowball_burst_1.png",
+      "expect": {
+        "size": [
+          48,
+          48
+        ]
+      }
     },
     "ex10_snowball_burst_2": {
       "filter": "nearest",
-      "path": "sprites/snowball_burst_2.png"
+      "path": "sprites/snowball_burst_2.png",
+      "expect": {
+        "size": [
+          48,
+          48
+        ]
+      }
     },
     "ex10_snowball_burst_3": {
       "filter": "nearest",
-      "path": "sprites/snowball_burst_3.png"
+      "path": "sprites/snowball_burst_3.png",
+      "expect": {
+        "size": [
+          48,
+          48
+        ]
+      }
     },
     "ex10_snowball_burst_4": {
       "filter": "nearest",
-      "path": "sprites/snowball_burst_4.png"
+      "path": "sprites/snowball_burst_4.png",
+      "expect": {
+        "size": [
+          48,
+          48
+        ]
+      }
     },
     "ex10_snowball_burst_5": {
       "filter": "nearest",
-      "path": "sprites/snowball_burst_5.png"
+      "path": "sprites/snowball_burst_5.png",
+      "expect": {
+        "size": [
+          48,
+          48
+        ]
+      }
     },
     "ex10_spark": {
       "filter": "nearest",
@@ -12319,51 +13588,123 @@
     },
     "ex10_status_crackle_large_0": {
       "filter": "nearest",
-      "path": "sprites/status_crackle_large_0.png"
+      "path": "sprites/status_crackle_large_0.png",
+      "expect": {
+        "size": [
+          128,
+          128
+        ]
+      }
     },
     "ex10_status_crackle_large_1": {
       "filter": "nearest",
-      "path": "sprites/status_crackle_large_1.png"
+      "path": "sprites/status_crackle_large_1.png",
+      "expect": {
+        "size": [
+          128,
+          128
+        ]
+      }
     },
     "ex10_status_crackle_large_2": {
       "filter": "nearest",
-      "path": "sprites/status_crackle_large_2.png"
+      "path": "sprites/status_crackle_large_2.png",
+      "expect": {
+        "size": [
+          128,
+          128
+        ]
+      }
     },
     "ex10_status_crackle_large_3": {
       "filter": "nearest",
-      "path": "sprites/status_crackle_large_3.png"
+      "path": "sprites/status_crackle_large_3.png",
+      "expect": {
+        "size": [
+          128,
+          128
+        ]
+      }
     },
     "ex10_status_crackle_medium_0": {
       "filter": "nearest",
-      "path": "sprites/status_crackle_medium_0.png"
+      "path": "sprites/status_crackle_medium_0.png",
+      "expect": {
+        "size": [
+          64,
+          64
+        ]
+      }
     },
     "ex10_status_crackle_medium_1": {
       "filter": "nearest",
-      "path": "sprites/status_crackle_medium_1.png"
+      "path": "sprites/status_crackle_medium_1.png",
+      "expect": {
+        "size": [
+          64,
+          64
+        ]
+      }
     },
     "ex10_status_crackle_medium_2": {
       "filter": "nearest",
-      "path": "sprites/status_crackle_medium_2.png"
+      "path": "sprites/status_crackle_medium_2.png",
+      "expect": {
+        "size": [
+          64,
+          64
+        ]
+      }
     },
     "ex10_status_crackle_medium_3": {
       "filter": "nearest",
-      "path": "sprites/status_crackle_medium_3.png"
+      "path": "sprites/status_crackle_medium_3.png",
+      "expect": {
+        "size": [
+          64,
+          64
+        ]
+      }
     },
     "ex10_status_crackle_small_0": {
       "filter": "nearest",
-      "path": "sprites/status_crackle_small_0.png"
+      "path": "sprites/status_crackle_small_0.png",
+      "expect": {
+        "size": [
+          32,
+          32
+        ]
+      }
     },
     "ex10_status_crackle_small_1": {
       "filter": "nearest",
-      "path": "sprites/status_crackle_small_1.png"
+      "path": "sprites/status_crackle_small_1.png",
+      "expect": {
+        "size": [
+          32,
+          32
+        ]
+      }
     },
     "ex10_status_crackle_small_2": {
       "filter": "nearest",
-      "path": "sprites/status_crackle_small_2.png"
+      "path": "sprites/status_crackle_small_2.png",
+      "expect": {
+        "size": [
+          32,
+          32
+        ]
+      }
     },
     "ex10_status_crackle_small_3": {
       "filter": "nearest",
-      "path": "sprites/status_crackle_small_3.png"
+      "path": "sprites/status_crackle_small_3.png",
+      "expect": {
+        "size": [
+          32,
+          32
+        ]
+      }
     },
     "ex10_status_halo_large": {
       "filter": "nearest",
@@ -12467,75 +13808,175 @@
     },
     "ex10_status_poison_large_0": {
       "filter": "nearest",
-      "path": "sprites/status_poison_large_0.png"
+      "path": "sprites/status_poison_large_0.png",
+      "expect": {
+        "size": [
+          128,
+          128
+        ]
+      }
     },
     "ex10_status_poison_large_1": {
       "filter": "nearest",
-      "path": "sprites/status_poison_large_1.png"
+      "path": "sprites/status_poison_large_1.png",
+      "expect": {
+        "size": [
+          128,
+          128
+        ]
+      }
     },
     "ex10_status_poison_large_2": {
       "filter": "nearest",
-      "path": "sprites/status_poison_large_2.png"
+      "path": "sprites/status_poison_large_2.png",
+      "expect": {
+        "size": [
+          128,
+          128
+        ]
+      }
     },
     "ex10_status_poison_large_3": {
       "filter": "nearest",
-      "path": "sprites/status_poison_large_3.png"
+      "path": "sprites/status_poison_large_3.png",
+      "expect": {
+        "size": [
+          128,
+          128
+        ]
+      }
     },
     "ex10_status_poison_medium_0": {
       "filter": "nearest",
-      "path": "sprites/status_poison_medium_0.png"
+      "path": "sprites/status_poison_medium_0.png",
+      "expect": {
+        "size": [
+          64,
+          64
+        ]
+      }
     },
     "ex10_status_poison_medium_1": {
       "filter": "nearest",
-      "path": "sprites/status_poison_medium_1.png"
+      "path": "sprites/status_poison_medium_1.png",
+      "expect": {
+        "size": [
+          64,
+          64
+        ]
+      }
     },
     "ex10_status_poison_medium_2": {
       "filter": "nearest",
-      "path": "sprites/status_poison_medium_2.png"
+      "path": "sprites/status_poison_medium_2.png",
+      "expect": {
+        "size": [
+          64,
+          64
+        ]
+      }
     },
     "ex10_status_poison_medium_3": {
       "filter": "nearest",
-      "path": "sprites/status_poison_medium_3.png"
+      "path": "sprites/status_poison_medium_3.png",
+      "expect": {
+        "size": [
+          64,
+          64
+        ]
+      }
     },
     "ex10_status_poison_small_0": {
       "filter": "nearest",
-      "path": "sprites/status_poison_small_0.png"
+      "path": "sprites/status_poison_small_0.png",
+      "expect": {
+        "size": [
+          32,
+          32
+        ]
+      }
     },
     "ex10_status_poison_small_1": {
       "filter": "nearest",
-      "path": "sprites/status_poison_small_1.png"
+      "path": "sprites/status_poison_small_1.png",
+      "expect": {
+        "size": [
+          32,
+          32
+        ]
+      }
     },
     "ex10_status_poison_small_2": {
       "filter": "nearest",
-      "path": "sprites/status_poison_small_2.png"
+      "path": "sprites/status_poison_small_2.png",
+      "expect": {
+        "size": [
+          32,
+          32
+        ]
+      }
     },
     "ex10_status_poison_small_3": {
       "filter": "nearest",
-      "path": "sprites/status_poison_small_3.png"
+      "path": "sprites/status_poison_small_3.png",
+      "expect": {
+        "size": [
+          32,
+          32
+        ]
+      }
     },
     "ex10_stone_large_0": {
       "emissive_mask": "sprites/stone_large_0_e.png",
       "filter": "nearest",
       "normal_map": "sprites/stone_large_0_n.png",
-      "path": "sprites/stone_large_0.png"
+      "path": "sprites/stone_large_0.png",
+      "expect": {
+        "feet": 63,
+        "size": [
+          64,
+          64
+        ]
+      }
     },
     "ex10_stone_large_1": {
       "emissive_mask": "sprites/stone_large_1_e.png",
       "filter": "nearest",
       "normal_map": "sprites/stone_large_1_n.png",
-      "path": "sprites/stone_large_1.png"
+      "path": "sprites/stone_large_1.png",
+      "expect": {
+        "feet": 63,
+        "size": [
+          64,
+          64
+        ]
+      }
     },
     "ex10_stone_medium_0": {
       "emissive_mask": "sprites/stone_medium_0_e.png",
       "filter": "nearest",
       "normal_map": "sprites/stone_medium_0_n.png",
-      "path": "sprites/stone_medium_0.png"
+      "path": "sprites/stone_medium_0.png",
+      "expect": {
+        "feet": 31,
+        "size": [
+          32,
+          32
+        ]
+      }
     },
     "ex10_stone_medium_1": {
       "emissive_mask": "sprites/stone_medium_1_e.png",
       "filter": "nearest",
       "normal_map": "sprites/stone_medium_1_n.png",
-      "path": "sprites/stone_medium_1.png"
+      "path": "sprites/stone_medium_1.png",
+      "expect": {
+        "feet": 31,
+        "size": [
+          32,
+          32
+        ]
+      }
     },
     "ex10_stone_platform": {
       "emissive_mask": "sprites/stone_platform_e.png",
@@ -12547,13 +13988,27 @@
       "emissive_mask": "sprites/stone_small_0_e.png",
       "filter": "nearest",
       "normal_map": "sprites/stone_small_0_n.png",
-      "path": "sprites/stone_small_0.png"
+      "path": "sprites/stone_small_0.png",
+      "expect": {
+        "feet": 31,
+        "size": [
+          32,
+          32
+        ]
+      }
     },
     "ex10_stone_small_1": {
       "emissive_mask": "sprites/stone_small_1_e.png",
       "filter": "nearest",
       "normal_map": "sprites/stone_small_1_n.png",
-      "path": "sprites/stone_small_1.png"
+      "path": "sprites/stone_small_1.png",
+      "expect": {
+        "feet": 31,
+        "size": [
+          32,
+          32
+        ]
+      }
     },
     "ex10_stone_wall": {
       "emissive_mask": "sprites/stone_wall_e.png",
@@ -12747,43 +14202,103 @@
     },
     "ex10_toxic_flask_0": {
       "filter": "nearest",
-      "path": "sprites/toxic_flask_0.png"
+      "path": "sprites/toxic_flask_0.png",
+      "expect": {
+        "size": [
+          16,
+          16
+        ]
+      }
     },
     "ex10_toxic_flask_1": {
       "filter": "nearest",
-      "path": "sprites/toxic_flask_1.png"
+      "path": "sprites/toxic_flask_1.png",
+      "expect": {
+        "size": [
+          16,
+          16
+        ]
+      }
     },
     "ex10_toxic_flask_2": {
       "filter": "nearest",
-      "path": "sprites/toxic_flask_2.png"
+      "path": "sprites/toxic_flask_2.png",
+      "expect": {
+        "size": [
+          16,
+          16
+        ]
+      }
     },
     "ex10_toxic_flask_3": {
       "filter": "nearest",
-      "path": "sprites/toxic_flask_3.png"
+      "path": "sprites/toxic_flask_3.png",
+      "expect": {
+        "size": [
+          16,
+          16
+        ]
+      }
     },
     "ex10_toxic_flask_burst_0": {
       "filter": "nearest",
-      "path": "sprites/toxic_flask_burst_0.png"
+      "path": "sprites/toxic_flask_burst_0.png",
+      "expect": {
+        "size": [
+          96,
+          96
+        ]
+      }
     },
     "ex10_toxic_flask_burst_1": {
       "filter": "nearest",
-      "path": "sprites/toxic_flask_burst_1.png"
+      "path": "sprites/toxic_flask_burst_1.png",
+      "expect": {
+        "size": [
+          96,
+          96
+        ]
+      }
     },
     "ex10_toxic_flask_burst_2": {
       "filter": "nearest",
-      "path": "sprites/toxic_flask_burst_2.png"
+      "path": "sprites/toxic_flask_burst_2.png",
+      "expect": {
+        "size": [
+          96,
+          96
+        ]
+      }
     },
     "ex10_toxic_flask_burst_3": {
       "filter": "nearest",
-      "path": "sprites/toxic_flask_burst_3.png"
+      "path": "sprites/toxic_flask_burst_3.png",
+      "expect": {
+        "size": [
+          96,
+          96
+        ]
+      }
     },
     "ex10_toxic_flask_burst_4": {
       "filter": "nearest",
-      "path": "sprites/toxic_flask_burst_4.png"
+      "path": "sprites/toxic_flask_burst_4.png",
+      "expect": {
+        "size": [
+          96,
+          96
+        ]
+      }
     },
     "ex10_toxic_flask_burst_5": {
       "filter": "nearest",
-      "path": "sprites/toxic_flask_burst_5.png"
+      "path": "sprites/toxic_flask_burst_5.png",
+      "expect": {
+        "size": [
+          96,
+          96
+        ]
+      }
     },
     "ex10_tracer": {
       "filter": "nearest",
@@ -12797,7 +14312,14 @@
     },
     "ex10_troll_armoured_idle_0": {
       "filter": "nearest",
-      "path": "sprites/troll_armoured_idle_0.png"
+      "path": "sprites/troll_armoured_idle_0.png",
+      "expect": {
+        "feet": 124,
+        "size": [
+          128,
+          128
+        ]
+      }
     },
     "ex10_troll_armoured_idle_0_left": {
       "filter": "nearest",
@@ -12805,7 +14327,14 @@
     },
     "ex10_troll_armoured_idle_1": {
       "filter": "nearest",
-      "path": "sprites/troll_armoured_idle_1.png"
+      "path": "sprites/troll_armoured_idle_1.png",
+      "expect": {
+        "feet": 124,
+        "size": [
+          128,
+          128
+        ]
+      }
     },
     "ex10_troll_armoured_idle_1_left": {
       "filter": "nearest",
@@ -12813,7 +14342,14 @@
     },
     "ex10_troll_armoured_idle_2": {
       "filter": "nearest",
-      "path": "sprites/troll_armoured_idle_2.png"
+      "path": "sprites/troll_armoured_idle_2.png",
+      "expect": {
+        "feet": 124,
+        "size": [
+          128,
+          128
+        ]
+      }
     },
     "ex10_troll_armoured_idle_2_left": {
       "filter": "nearest",
@@ -12821,7 +14357,14 @@
     },
     "ex10_troll_armoured_idle_3": {
       "filter": "nearest",
-      "path": "sprites/troll_armoured_idle_3.png"
+      "path": "sprites/troll_armoured_idle_3.png",
+      "expect": {
+        "feet": 124,
+        "size": [
+          128,
+          128
+        ]
+      }
     },
     "ex10_troll_armoured_idle_3_left": {
       "filter": "nearest",
@@ -12829,7 +14372,14 @@
     },
     "ex10_troll_armoured_pickup_0": {
       "filter": "nearest",
-      "path": "sprites/troll_armoured_pickup_0.png"
+      "path": "sprites/troll_armoured_pickup_0.png",
+      "expect": {
+        "feet": 124,
+        "size": [
+          128,
+          128
+        ]
+      }
     },
     "ex10_troll_armoured_pickup_0_left": {
       "filter": "nearest",
@@ -12837,7 +14387,14 @@
     },
     "ex10_troll_armoured_pickup_1": {
       "filter": "nearest",
-      "path": "sprites/troll_armoured_pickup_1.png"
+      "path": "sprites/troll_armoured_pickup_1.png",
+      "expect": {
+        "feet": 124,
+        "size": [
+          128,
+          128
+        ]
+      }
     },
     "ex10_troll_armoured_pickup_1_left": {
       "filter": "nearest",
@@ -12845,7 +14402,14 @@
     },
     "ex10_troll_armoured_pickup_2": {
       "filter": "nearest",
-      "path": "sprites/troll_armoured_pickup_2.png"
+      "path": "sprites/troll_armoured_pickup_2.png",
+      "expect": {
+        "feet": 124,
+        "size": [
+          128,
+          128
+        ]
+      }
     },
     "ex10_troll_armoured_pickup_2_left": {
       "filter": "nearest",
@@ -12853,7 +14417,14 @@
     },
     "ex10_troll_armoured_slam_0": {
       "filter": "nearest",
-      "path": "sprites/troll_armoured_slam_0.png"
+      "path": "sprites/troll_armoured_slam_0.png",
+      "expect": {
+        "feet": 124,
+        "size": [
+          128,
+          128
+        ]
+      }
     },
     "ex10_troll_armoured_slam_0_left": {
       "filter": "nearest",
@@ -12861,7 +14432,14 @@
     },
     "ex10_troll_armoured_slam_1": {
       "filter": "nearest",
-      "path": "sprites/troll_armoured_slam_1.png"
+      "path": "sprites/troll_armoured_slam_1.png",
+      "expect": {
+        "feet": 124,
+        "size": [
+          128,
+          128
+        ]
+      }
     },
     "ex10_troll_armoured_slam_1_left": {
       "filter": "nearest",
@@ -12869,7 +14447,14 @@
     },
     "ex10_troll_armoured_slam_2": {
       "filter": "nearest",
-      "path": "sprites/troll_armoured_slam_2.png"
+      "path": "sprites/troll_armoured_slam_2.png",
+      "expect": {
+        "feet": 124,
+        "size": [
+          128,
+          128
+        ]
+      }
     },
     "ex10_troll_armoured_slam_2_left": {
       "filter": "nearest",
@@ -12877,7 +14462,14 @@
     },
     "ex10_troll_armoured_swipe_0": {
       "filter": "nearest",
-      "path": "sprites/troll_armoured_swipe_0.png"
+      "path": "sprites/troll_armoured_swipe_0.png",
+      "expect": {
+        "feet": 124,
+        "size": [
+          128,
+          128
+        ]
+      }
     },
     "ex10_troll_armoured_swipe_0_left": {
       "filter": "nearest",
@@ -12885,7 +14477,14 @@
     },
     "ex10_troll_armoured_swipe_1": {
       "filter": "nearest",
-      "path": "sprites/troll_armoured_swipe_1.png"
+      "path": "sprites/troll_armoured_swipe_1.png",
+      "expect": {
+        "feet": 124,
+        "size": [
+          128,
+          128
+        ]
+      }
     },
     "ex10_troll_armoured_swipe_1_left": {
       "filter": "nearest",
@@ -12893,7 +14492,14 @@
     },
     "ex10_troll_armoured_swipe_2": {
       "filter": "nearest",
-      "path": "sprites/troll_armoured_swipe_2.png"
+      "path": "sprites/troll_armoured_swipe_2.png",
+      "expect": {
+        "feet": 124,
+        "size": [
+          128,
+          128
+        ]
+      }
     },
     "ex10_troll_armoured_swipe_2_left": {
       "filter": "nearest",
@@ -12901,7 +14507,14 @@
     },
     "ex10_troll_armoured_swipe_windup_0": {
       "filter": "nearest",
-      "path": "sprites/troll_armoured_swipe_windup_0.png"
+      "path": "sprites/troll_armoured_swipe_windup_0.png",
+      "expect": {
+        "feet": 124,
+        "size": [
+          128,
+          128
+        ]
+      }
     },
     "ex10_troll_armoured_swipe_windup_0_left": {
       "filter": "nearest",
@@ -12909,7 +14522,14 @@
     },
     "ex10_troll_armoured_swipe_windup_1": {
       "filter": "nearest",
-      "path": "sprites/troll_armoured_swipe_windup_1.png"
+      "path": "sprites/troll_armoured_swipe_windup_1.png",
+      "expect": {
+        "feet": 124,
+        "size": [
+          128,
+          128
+        ]
+      }
     },
     "ex10_troll_armoured_swipe_windup_1_left": {
       "filter": "nearest",
@@ -12917,7 +14537,14 @@
     },
     "ex10_troll_armoured_throw_0": {
       "filter": "nearest",
-      "path": "sprites/troll_armoured_throw_0.png"
+      "path": "sprites/troll_armoured_throw_0.png",
+      "expect": {
+        "feet": 124,
+        "size": [
+          128,
+          128
+        ]
+      }
     },
     "ex10_troll_armoured_throw_0_left": {
       "filter": "nearest",
@@ -12925,7 +14552,14 @@
     },
     "ex10_troll_armoured_throw_1": {
       "filter": "nearest",
-      "path": "sprites/troll_armoured_throw_1.png"
+      "path": "sprites/troll_armoured_throw_1.png",
+      "expect": {
+        "feet": 124,
+        "size": [
+          128,
+          128
+        ]
+      }
     },
     "ex10_troll_armoured_throw_1_left": {
       "filter": "nearest",
@@ -12933,7 +14567,14 @@
     },
     "ex10_troll_armoured_throw_2": {
       "filter": "nearest",
-      "path": "sprites/troll_armoured_throw_2.png"
+      "path": "sprites/troll_armoured_throw_2.png",
+      "expect": {
+        "feet": 124,
+        "size": [
+          128,
+          128
+        ]
+      }
     },
     "ex10_troll_armoured_throw_2_left": {
       "filter": "nearest",
@@ -12941,7 +14582,14 @@
     },
     "ex10_troll_armoured_walk_0": {
       "filter": "nearest",
-      "path": "sprites/troll_armoured_walk_0.png"
+      "path": "sprites/troll_armoured_walk_0.png",
+      "expect": {
+        "feet": 124,
+        "size": [
+          128,
+          128
+        ]
+      }
     },
     "ex10_troll_armoured_walk_0_left": {
       "filter": "nearest",
@@ -12949,7 +14597,14 @@
     },
     "ex10_troll_armoured_walk_1": {
       "filter": "nearest",
-      "path": "sprites/troll_armoured_walk_1.png"
+      "path": "sprites/troll_armoured_walk_1.png",
+      "expect": {
+        "feet": 124,
+        "size": [
+          128,
+          128
+        ]
+      }
     },
     "ex10_troll_armoured_walk_1_left": {
       "filter": "nearest",
@@ -12957,7 +14612,14 @@
     },
     "ex10_troll_armoured_walk_2": {
       "filter": "nearest",
-      "path": "sprites/troll_armoured_walk_2.png"
+      "path": "sprites/troll_armoured_walk_2.png",
+      "expect": {
+        "feet": 124,
+        "size": [
+          128,
+          128
+        ]
+      }
     },
     "ex10_troll_armoured_walk_2_left": {
       "filter": "nearest",
@@ -12965,7 +14627,14 @@
     },
     "ex10_troll_armoured_walk_3": {
       "filter": "nearest",
-      "path": "sprites/troll_armoured_walk_3.png"
+      "path": "sprites/troll_armoured_walk_3.png",
+      "expect": {
+        "feet": 124,
+        "size": [
+          128,
+          128
+        ]
+      }
     },
     "ex10_troll_armoured_walk_3_left": {
       "filter": "nearest",
@@ -12973,7 +14642,14 @@
     },
     "ex10_troll_armoured_walk_4": {
       "filter": "nearest",
-      "path": "sprites/troll_armoured_walk_4.png"
+      "path": "sprites/troll_armoured_walk_4.png",
+      "expect": {
+        "feet": 124,
+        "size": [
+          128,
+          128
+        ]
+      }
     },
     "ex10_troll_armoured_walk_4_left": {
       "filter": "nearest",
@@ -12981,7 +14657,14 @@
     },
     "ex10_troll_armoured_walk_5": {
       "filter": "nearest",
-      "path": "sprites/troll_armoured_walk_5.png"
+      "path": "sprites/troll_armoured_walk_5.png",
+      "expect": {
+        "feet": 124,
+        "size": [
+          128,
+          128
+        ]
+      }
     },
     "ex10_troll_armoured_walk_5_left": {
       "filter": "nearest",
@@ -12989,7 +14672,14 @@
     },
     "ex10_troll_armoured_walk_6": {
       "filter": "nearest",
-      "path": "sprites/troll_armoured_walk_6.png"
+      "path": "sprites/troll_armoured_walk_6.png",
+      "expect": {
+        "feet": 124,
+        "size": [
+          128,
+          128
+        ]
+      }
     },
     "ex10_troll_armoured_walk_6_left": {
       "filter": "nearest",
@@ -12997,7 +14687,14 @@
     },
     "ex10_troll_armoured_walk_7": {
       "filter": "nearest",
-      "path": "sprites/troll_armoured_walk_7.png"
+      "path": "sprites/troll_armoured_walk_7.png",
+      "expect": {
+        "feet": 124,
+        "size": [
+          128,
+          128
+        ]
+      }
     },
     "ex10_troll_armoured_walk_7_left": {
       "filter": "nearest",
@@ -13005,7 +14702,14 @@
     },
     "ex10_troll_armoured_windup_0": {
       "filter": "nearest",
-      "path": "sprites/troll_armoured_windup_0.png"
+      "path": "sprites/troll_armoured_windup_0.png",
+      "expect": {
+        "feet": 124,
+        "size": [
+          128,
+          128
+        ]
+      }
     },
     "ex10_troll_armoured_windup_0_left": {
       "filter": "nearest",
@@ -13013,7 +14717,14 @@
     },
     "ex10_troll_armoured_windup_1": {
       "filter": "nearest",
-      "path": "sprites/troll_armoured_windup_1.png"
+      "path": "sprites/troll_armoured_windup_1.png",
+      "expect": {
+        "feet": 124,
+        "size": [
+          128,
+          128
+        ]
+      }
     },
     "ex10_troll_armoured_windup_1_left": {
       "filter": "nearest",
@@ -13021,7 +14732,14 @@
     },
     "ex10_troll_armoured_windup_2": {
       "filter": "nearest",
-      "path": "sprites/troll_armoured_windup_2.png"
+      "path": "sprites/troll_armoured_windup_2.png",
+      "expect": {
+        "feet": 124,
+        "size": [
+          128,
+          128
+        ]
+      }
     },
     "ex10_troll_armoured_windup_2_left": {
       "filter": "nearest",

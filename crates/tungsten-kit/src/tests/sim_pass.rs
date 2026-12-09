@@ -1417,3 +1417,76 @@ fn the_solve_maps_in_index_order_and_a_small_round_runs_serially() {
     assert_eq!(run(Some(SystemWorkers::forced(6, 1))), alone);
     drop(items);
 }
+
+#[test]
+fn a_choose_band_makes_its_holder_choose_again() {
+    use crate::ai::mind::Mind;
+    let (mut world, mut schedule) = rig();
+    declare_more(
+        &mut world,
+        "breaks",
+        json!({ "food": { "min": 0, "max": 1, "rate": "food_rate", "bands": [
+            { "below": 0.3, "gap": 0.1, "interrupt": "choose" }
+        ] } }),
+    );
+    let pairs = [("food", 1.0), ("food_rate", -0.5)];
+    let worker = holder_with(&mut world, &pairs, (Mind::new("work"),));
+    let idler = holder(&mut world, &pairs);
+    step(&mut world, &mut schedule);
+    world.get_mut::<Mind>(worker).unwrap().run.due = false;
+    let due = |world: &World| world.get::<Mind>(worker).unwrap().run.due;
+    // 0.3 at 1.4 h: entered, and the worker's mind due.
+    let enter = 14 * HOUR / 10;
+    until(&mut world, &mut schedule, enter - 1_000);
+    assert!(!due(&world));
+    step(&mut world, &mut schedule);
+    assert!(state(&world, worker).holds_band("food", 0) && due(&world));
+    assert!(
+        state(&world, idler).holds_band("food", 0),
+        "entered without a mind"
+    );
+    assert!(
+        world.resource::<SimRuntime>().interrupts.is_empty(),
+        "drained by its pass"
+    );
+}
+
+#[test]
+fn interrupts_clear_at_each_live_pass() {
+    use crate::ai::mind::Mind;
+    use crate::foundation::stats::Interrupt;
+    let (mut world, mut schedule) = rig();
+    let worker = holder_with(&mut world, &[("food", 1.0)], (Mind::new("work"),));
+    let sleeper = holder(&mut world, &[("food", 1.0)]);
+    step(&mut world, &mut schedule);
+    world.get_mut::<Mind>(worker).unwrap().run.due = false;
+    // Raised between passes, as a settle elsewhere raises them.
+    let t = now(&world);
+    let runtime = world.resource_mut::<SimRuntime>();
+    runtime.interrupts.push((sleeper, t, Interrupt::Wake));
+    runtime.interrupts.push((worker, t, Interrupt::Choose));
+    step(&mut world, &mut schedule);
+    let runtime = world.resource::<SimRuntime>();
+    assert!(runtime.interrupts.is_empty());
+    assert!(runtime.interrupts.capacity() >= 2, "its room kept");
+    assert!(
+        world.get::<Mind>(worker).unwrap().run.due,
+        "a choose drained at the pass's start"
+    );
+}
+
+#[test]
+fn the_marked_join_merges_by_save_order_each_holder_once() {
+    let mut world = World::new();
+    let held: Vec<Entity> = (0..6).map(|_| world.spawn()).collect();
+    let key = |n: usize| ((false, n as u64), held[n]);
+    let mut chosen = vec![key(0), key(2), key(4)];
+    let mut buffer = Vec::new();
+    merge_sorted(&mut chosen, &[key(1), key(2), key(5)], &mut buffer);
+    assert_eq!(chosen, vec![key(0), key(1), key(2), key(4), key(5)]);
+    merge_sorted(&mut chosen, &[], &mut buffer);
+    assert_eq!(chosen.len(), 5);
+    let mut empty = Vec::new();
+    merge_sorted(&mut empty, &[key(3)], &mut buffer);
+    assert_eq!(empty, vec![key(3)]);
+}

@@ -1,0 +1,49 @@
+{
+  "tag": "warden",
+  "components": {
+    "rigid_body": {
+      "kind": "kinematic",
+      "shape": {
+        "kind": "aabb",
+        "half_extents": [
+          10,
+          10
+        ]
+      }
+    },
+    "top_down_mover": {
+      "speed": 90
+    },
+    "tags": [
+      "team.enemy"
+    ],
+    "health": {
+      "max": 200
+    },
+    "pattern": {
+      "pattern": "menace"
+    },
+    "abilities": [
+      "strike"
+    ],
+    "hitbox": {
+      "shape": {
+        "circle": 14
+      },
+      "damage": 1,
+      "filter": {
+        "all": [
+          "team.player"
+        ]
+      },
+      "window": 0.1
+    },
+    "mind": {
+      "mind": "warden"
+    },
+    "threat_table": {
+      "damage": 1,
+      "half_life": 8
+    }
+  }
+}

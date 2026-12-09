@@ -1,0 +1,14 @@
+{
+  "considerations": [
+    {
+      "input": {
+        "witnessed": {
+          "any": [
+            "act.theft"
+          ]
+        }
+      }
+    }
+  ],
+  "search": 240
+}

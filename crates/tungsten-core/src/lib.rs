@@ -10,6 +10,7 @@ pub mod config;
 pub mod debug_draw;
 pub mod display;
 pub mod ecs;
+pub mod floors;
 pub mod input;
 pub mod inspect;
 pub mod lighting;
@@ -30,10 +31,10 @@ pub mod workers;
 pub use assets::room::RoomLoad;
 pub use assets::{
     AnimationData, AnimationRegistry, AnimationState, AssetId, AssetRegistry, AudioHandle,
-    BlendMode, CellChange, ChangedCells, Curve, DataEntry, DataError, DataRef, DataRegistry,
-    EMPTY_TILE, EmissionKind, FilterMode, FontEntry, FontFamilyEntry, FontRegistry, Generate,
-    GenerateError, GeneratedRooms, Generation, InitialVelocity, LayerKind, LayerPhysics, Lerp,
-    LoadedManifest, ManifestError, MapCursor, MapObject, MaterialAssetId, MaterialRegistry,
+    BlendMode, BoxShape, CellChange, ChangedCells, Curve, DataEntry, DataError, DataRef,
+    DataRegistry, EMPTY_TILE, EmissionKind, FilterMode, FontEntry, FontFamilyEntry, FontRegistry,
+    Generate, GenerateError, GeneratedRooms, Generation, InitialVelocity, LayerKind, LayerPhysics,
+    Lerp, LoadedManifest, ManifestError, MapCursor, MapObject, MaterialAssetId, MaterialRegistry,
     MaterialUniformDefaults, ObjectLayer, ParticleActive, ParticleBudget, ParticleConfig,
     ParticleConfigError, ParticleConfigRegistry, ParticleEntry, ParticleMesh, ParticleMeshAssetId,
     ParticleMeshEntry, ParticleMeshRegistry, ParticleRender, PostEffectId, PostEffectRegistry,
@@ -43,22 +44,23 @@ pub use assets::{
     RoomError, RoomGenerator, RoomGenerators, RoomJournal, RoomRegistry, SceneData, SceneEntry,
     SceneError, SceneSprite, SceneTransform, SceneTween, SceneTweenChannel, SceneTweenRepeat,
     Slope, SlopeCorner, SlopeRise, SoundData, SoundEntry, SoundRegistry, SpawnedRoom, SpriteAlpha,
-    SpriteAsset, SpriteAssetId, StagedLoad, StagedLoadError, TextureHandle, TileChanges,
-    TileDamage, TileIndex, TileProps, TilemapData, TilemapInstance, TilemapLayer, TilemapRegistry,
-    Tileset, UiThemeEntry, WorldRngSeed,
+    SpriteAsset, SpriteAssetId, SpriteShape, StagedLoad, StagedLoadError, TextureHandle,
+    TileChanges, TileDamage, TileIndex, TileProps, TilemapData, TilemapInstance, TilemapLayer,
+    TilemapRegistry, Tileset, UiThemeEntry, WorldRngSeed,
 };
 pub use audio::{AudioBus, AudioCommand, AudioCommands, MAX_VOICES, Voice};
 pub use camera::{
     CameraAim, CameraBounds, CameraController, CameraFrame, CameraRig, CameraState, FixedRig,
-    FollowRig, LeadFrom, RigBlend, RigKind, RigLead,
+    FollowRig, LeadFrom, Orientation, RigBlend, RigKind, RigLead,
 };
 pub use component_registry::{
-    ComponentError, ComponentRegistry, MissingAsset, PreparedComponent, SpawnContext,
+    CheckContext, ComponentError, ComponentRegistry, MissingAsset, PreparedComponent, SpawnContext,
 };
 pub use components::{
-    Light, LightKind, MeshParticle, ParallaxLayer, Particle, ParticleEmitter, ParticleEmitterState,
-    Sprite, SpriteSquashStretch, SquashStretchState, SquashTrigger, Tag, Transform, Visibility,
-    parallax_world_position, sprite_point, sync_position_to_transform,
+    DrawHeight, Light, LightKind, MeshParticle, ParallaxLayer, Particle, ParticleEmitter,
+    ParticleEmitterState, Sprite, SpriteSquashStretch, SquashStretchState, SquashTrigger, Tag,
+    Transform, ViewFocus, Visibility, parallax_world_position, sprite_point, sprite_spot,
+    sync_position_to_transform,
 };
 pub use config::{
     AudioConfig, Config, ConfigError, DepthSortMode, GameConfig, PostAaMode, RenderConfig,
@@ -74,6 +76,9 @@ pub use ecs::{
     PendingEntity, ShakeEvent, SquashEvent, With, Without, World, WorldCounters,
 };
 /// `glam`'s 2D vector, which the API takes and gives, so a game needs no `glam` of its own.
+pub use floors::{
+    Above, Climb, Floor, Floors, FloorsError, floor_filter, floor_of, insert_floors, set_floor,
+};
 pub use glam::{Vec2, vec2};
 pub use input::{
     ActionMap, ActionMapError, AxisDirection, Binding, BindingDevice, GamepadAxis, GamepadButton,

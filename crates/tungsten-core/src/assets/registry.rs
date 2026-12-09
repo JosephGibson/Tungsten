@@ -1,6 +1,8 @@
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 
+use glam::Vec2;
+
 use super::atlas::UvRect;
 use super::manifest::FilterMode;
 use super::particle::AssetId;
@@ -124,6 +126,9 @@ pub struct SpriteAsset {
     /// Named points, `[x, y]` in source pixels (redo 7.10p), from the
     /// manifest's `points`.
     pub points: BTreeMap<String, [f32; 2]>,
+    /// Named boxes, `[x, y, width, height]` in source pixels (redo 8.3),
+    /// from the manifest's `boxes`.
+    pub boxes: BTreeMap<String, [f32; 4]>,
     /// What its alpha channel holds (redo 7.15): [`SpriteAlpha::Blend`]
     /// until a load or a reload measures its pixels.
     pub alpha: SpriteAlpha,
@@ -199,6 +204,9 @@ pub struct AssetRegistry {
     /// Sizes and anchors noted for unregistered names; see
     /// [`Self::note_sprite_size`].
     noted: HashMap<SpriteAssetId, NotedSprite>,
+    /// Anchors, points and boxes noted for unregistered names; see
+    /// [`Self::note_sprite_shape`].
+    shapes: HashMap<SpriteAssetId, NotedShape>,
     /// Rises on every change to a registered sprite; see [`Self::sprite_epoch`].
     sprite_epoch: u64,
 }
@@ -209,6 +217,69 @@ struct NotedSprite {
     width: u32,
     height: u32,
     anchor: Option<[f32; 2]>,
+}
+
+/// A sprite's anchor, points and boxes noted with no texture.
+#[derive(Debug, Clone)]
+struct NotedShape {
+    anchor: Option<[f32; 2]>,
+    points: BTreeMap<String, [f32; 2]>,
+    boxes: BTreeMap<String, [f32; 4]>,
+}
+
+/// A sprite's anchor, points and boxes as a body's shapes and points read
+/// them (redo 8.3): a registered sprite's own, else what
+/// [`AssetRegistry::note_sprite_shape`] noted.
+#[derive(Debug, Clone, Copy)]
+pub struct SpriteShape<'a> {
+    /// Its anchor, `[x, y]` in source pixels; `None` draws from its
+    /// top-left.
+    pub anchor: Option<[f32; 2]>,
+    /// Named points, `[x, y]` in source pixels.
+    pub points: &'a BTreeMap<String, [f32; 2]>,
+    /// Named boxes, `[x, y, width, height]` in source pixels.
+    pub boxes: &'a BTreeMap<String, [f32; 4]>,
+}
+
+/// A sprite's box as a shape: an AABB's half extents and its centre's
+/// offset from the entity's point, in world pixels.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BoxShape {
+    /// Half the box's width and height.
+    pub half_extents: Vec2,
+    /// Where its centre sits from the entity's point.
+    pub offset: Vec2,
+}
+
+impl SpriteShape<'_> {
+    /// The point its pixels are measured from: its anchor, else its
+    /// top-left.
+    fn origin(&self) -> Vec2 {
+        self.anchor.map_or(Vec2::ZERO, Vec2::from)
+    }
+
+    /// Box `name` as a shape: half its size, at its centre less the anchor
+    /// (the top-left without one), both times `scale`; `None` without it.
+    /// A box is in drawn pixels, which the isometric view reads as ground
+    /// pixels.
+    #[must_use]
+    pub fn box_shape(&self, name: &str, scale: Vec2) -> Option<BoxShape> {
+        let [x, y, width, height] = *self.boxes.get(name)?;
+        let half = Vec2::new(width, height) / 2.0;
+        Some(BoxShape {
+            half_extents: half * scale,
+            offset: (Vec2::new(x, y) + half - self.origin()) * scale,
+        })
+    }
+
+    /// Point `name` less the anchor (the top-left without one), times
+    /// `scale`: where it sits from the entity's point, drawn unflipped;
+    /// `None` without it.
+    #[must_use]
+    pub fn point(&self, name: &str, scale: Vec2) -> Option<Vec2> {
+        let point = Vec2::from(*self.points.get(name)?);
+        Some((point - self.origin()) * scale)
+    }
 }
 
 impl AssetRegistry {
@@ -284,6 +355,52 @@ impl AssetRegistry {
             },
         );
         id
+    }
+
+    /// Interns `name` and notes its anchor, points and boxes with no
+    /// texture (redo 8.3): a headless load's record of a sprite it has not
+    /// registered, so a prefab's `box` checks and its body's points read
+    /// before any sprite registers. Only [`Self::sprite_shape`] reads it:
+    /// [`Self::sprite_anchor`] and the points a drawn sprite gives stay its
+    /// registration's. A registered sprite's own win; noting again
+    /// replaces the note; it moves no [`Self::sprite_epoch`].
+    pub fn note_sprite_shape(
+        &mut self,
+        name: &str,
+        anchor: Option<[f32; 2]>,
+        points: BTreeMap<String, [f32; 2]>,
+        boxes: BTreeMap<String, [f32; 4]>,
+    ) -> SpriteAssetId {
+        let id = self.intern_sprite(name);
+        self.shapes.insert(
+            id,
+            NotedShape {
+                anchor,
+                points,
+                boxes,
+            },
+        );
+        id
+    }
+
+    /// The anchor, points and boxes a body's shapes and points read for
+    /// sprite `name`: a registered sprite's own, else its noted shape
+    /// ([`Self::note_sprite_shape`]); `None` when neither is known.
+    #[must_use]
+    pub fn sprite_shape(&self, name: &str) -> Option<SpriteShape<'_>> {
+        let id = self.sprite_id(name)?;
+        if let Some(asset) = self.sprite(id) {
+            return Some(SpriteShape {
+                anchor: asset.anchor,
+                points: &asset.points,
+                boxes: &asset.boxes,
+            });
+        }
+        self.shapes.get(&id).map(|noted| SpriteShape {
+            anchor: noted.anchor,
+            points: &noted.points,
+            boxes: &noted.boxes,
+        })
     }
 
     /// The size of the sprite interned as `id`, `(width, height)` in source
@@ -366,6 +483,7 @@ impl AssetRegistry {
             rect: None,
             anchor: None,
             points: BTreeMap::new(),
+            boxes: BTreeMap::new(),
             alpha: SpriteAlpha::Blend,
             drawn: [0, 0, width, height],
         });
@@ -376,6 +494,13 @@ impl AssetRegistry {
     #[must_use]
     pub fn get_sprite(&self, id: &str) -> Option<&SpriteAsset> {
         self.sprite(self.sprite_id(id)?)
+    }
+
+    /// Sprite `id`'s named box `name` (redo 8.3), `[x, y, width, height]`
+    /// in source pixels; `None` for a sprite not registered or without it.
+    #[must_use]
+    pub fn sprite_box(&self, id: &str, name: &str) -> Option<[f32; 4]> {
+        self.get_sprite(id)?.boxes.get(name).copied()
     }
 
     fn get_sprite_mut(&mut self, id: &str) -> Option<&mut SpriteAsset> {
@@ -466,6 +591,15 @@ impl AssetRegistry {
         }
     }
 
+    /// Sets a registered sprite's named boxes (redo 8.3), as the loader
+    /// carries them from the manifest; an unregistered ID does nothing.
+    pub fn set_sprite_boxes(&mut self, id: &str, boxes: BTreeMap<String, [f32; 4]>) {
+        if let Some(asset) = self.get_sprite_mut(id) {
+            asset.boxes = boxes;
+            self.sprite_epoch += 1;
+        }
+    }
+
     /// Sets what a registered sprite's alpha channel holds (redo 7.15), as
     /// the loader measures it from the decoded pixels, at a load and at
     /// every reload; a game that registers a sprite from pixels of its own
@@ -497,7 +631,8 @@ impl AssetRegistry {
     /// [`Self::register_sprite`], [`Self::update_sprite_entry`],
     /// [`Self::update_sprite_lit_atlas`], [`Self::set_sprite_nine_slice`],
     /// [`Self::set_sprite_frame`], [`Self::set_sprite_points`],
-    /// [`Self::set_sprite_alpha`] and [`Self::set_sprite_drawn`], never on
+    /// [`Self::set_sprite_boxes`], [`Self::set_sprite_alpha`] and
+    /// [`Self::set_sprite_drawn`], never on
     /// interning. A retained UI paint list repaints when it moved,
     /// since a repack may have moved a UV.
     #[must_use]

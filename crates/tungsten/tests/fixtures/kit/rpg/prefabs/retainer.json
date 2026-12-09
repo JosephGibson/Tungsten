@@ -1,0 +1,48 @@
+{
+  "tag": "retainer",
+  "components": {
+    "tags": [
+      "team.player"
+    ],
+    "stats": {
+      "might": 20
+    },
+    "abilities": [
+      {
+        "trigger": {
+          "manual": {}
+        },
+        "skill": {
+          "bases": {
+            "cooldown": 2
+          },
+          "lines": [
+            {
+              "stat": "cooldown",
+              "modifier": {
+                "add": -0.1
+              },
+              "per": {
+                "stat": "might",
+                "step": 5
+              }
+            }
+          ]
+        },
+        "payload": [
+          {
+            "hitbox": 0.1
+          }
+        ]
+      }
+    ],
+    "counters": {
+      "passive_points": 0
+    },
+    "passives": {
+      "tree": "valor",
+      "allocated": [],
+      "points": "passive_points"
+    }
+  }
+}

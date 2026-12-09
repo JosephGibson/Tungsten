@@ -1,0 +1,24 @@
+{
+  "trigger": {
+    "interval": 0.25
+  },
+  "target": {
+    "nearest": {
+      "all": [
+        "team.enemy"
+      ],
+      "range": 320
+    }
+  },
+  "direction": "away",
+  "payload": [
+    {
+      "volley": {
+        "prefab": "ring_shard",
+        "speed": 300,
+        "count": 3,
+        "arc": 30
+      }
+    }
+  ]
+}

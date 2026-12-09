@@ -1,0 +1,34 @@
+{
+  "start": [
+    "oath"
+  ],
+  "nodes": {
+    "oath": {},
+    "brawn": {
+      "links": [
+        "oath"
+      ],
+      "lines": [
+        {
+          "stat": "might",
+          "modifier": {
+            "add": 5
+          }
+        }
+      ]
+    },
+    "bulwark": {
+      "links": [
+        "brawn"
+      ],
+      "lines": [
+        {
+          "stat": "might",
+          "modifier": {
+            "add": 5
+          }
+        }
+      ]
+    }
+  }
+}

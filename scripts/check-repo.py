@@ -102,13 +102,22 @@ def check_assets(root, errors, notes):
                         for key, value in entries.items())
                     if not named:
                         errors.append(f"{manifest.relative_to(root)}: boot: the boot group names IDs as strings and its hold in seconds")
+                # Physics layer names give layers 0 to 31, not files (D-178).
+                elif section == "physics_layers":
+                    named = isinstance(entries, dict) and all(
+                        re.fullmatch(r"[a-z][a-z0-9_]*", key)
+                        and isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= 31
+                        for key, value in entries.items()) and len(set(entries.values())) == len(entries)
+                    if not named:
+                        errors.append(f"{manifest.relative_to(root)}: physics_layers: each name [a-z][a-z0-9_]* gives a layer 0 to 31, no two the same")
                 # A list section such as `font_fallback` names IDs, not files.
                 elif isinstance(entries, dict):
                     sections.append((section, entries))
             for section, entries in sections:
                 for name, entry in entries.items():
                     for field in ("path", "normal_map", "emissive_mask"):
-                        if entry.get(field) is None:
+                        # A map's recipe derives it and names no file (redo 8.3).
+                        if entry.get(field) is None or (field != "path" and not isinstance(entry[field], str)):
                             continue
                         path = Path(os.path.normpath(directory / entry[field]))
                         refs.add(path)
@@ -524,9 +533,13 @@ def select_checks(root, paths):
             # A deleted output can still be named in the inventory; a removed inventory
             # cannot prove ownership, so recommend the consistency check conservatively.
             inventory = root / platformer / "tools/outputs.json"
-            generated = json.loads(inventory.read_text()) if inventory.is_file() else None
-            if generated is not None and (not isinstance(generated, list) or not all(isinstance(p, str) for p in generated)):
-                raise ValueError(f"{platformer}tools/outputs.json: expected an array of output paths")
+            families = json.loads(inventory.read_text()) if inventory.is_file() else None
+            if families is not None and (not isinstance(families, dict) or not all(
+                    isinstance(owned, dict) and all(isinstance(owned.get(k), list) for k in ("entries", "files", "placeholders"))
+                    for owned in families.values())):
+                raise ValueError(f"{platformer}tools/outputs.json: expected each family's entries, files and placeholders")
+            # The build writes the manifest, whose entries the inventory gives the families.
+            generated = None if families is None else {"assets/manifest.json", *(p for owned in families.values() for p in [*owned["files"], *owned["placeholders"]])}
             if generated is None or path[len(platformer):] in generated:
                 require("just level-check", "CPU", "generator-owned output (or missing ownership inventory)")
                 require("cargo test -p example-01-platformer --locked", "Edit loop", "generated layout/gameplay integration")
@@ -573,11 +586,16 @@ def select_checks(root, paths):
             require("just repo-check", "CPU", "template assets and toolchain pins")
             require("just template-check", "Hardware", "outside-copy new/check/build/test/smoke/package; local GPU/display and disk floor")
             require("just smoke", "Hardware", "template startup integration")
-            if path.startswith("templates/basic/tools/") and path.endswith(".py"):
-                require("just script-test", "CPU", "runs the template's generators' --check")
+            if path.startswith("templates/basic/tools/") and path.endswith((".py", ".json")):
+                require("just script-test", "CPU", "runs the toolkit's tests, 03's generate.py --check, the template's asset build --check and icon.py's --check")
+            if path.startswith("templates/basic/tools/toolkit/"):
+                require("just level-check", "CPU", "01's generators import the template's toolkit; Pillow required")
+        if path.startswith("examples/03_fixtures/tools/"):
+            require("just script-test", "CPU", "runs 03's generate.py --check: its bytes and LOCKED")
         if path.startswith("tools/cli/"):
             require("cargo test -p tungsten-cli --locked", "Edit loop", "the command line's parser, check, package and new")
             require("just template-check", "Hardware", "new, check and package on an outside game; local GPU/display and disk floor")
+            require("just script-test", "CPU", "runs the template's asset build --check through the CLI")
         if path.startswith("tools/launcher/"):
             require("cargo test -p tungsten-launcher --locked", "Edit loop", "the archive launcher's folder games and CPU levels")
             require("just script-test", "CPU", "release.py's tables must match the launcher's")

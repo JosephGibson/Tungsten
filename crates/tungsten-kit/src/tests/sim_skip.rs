@@ -281,3 +281,100 @@ fn an_unwatched_occupant_of_a_watched_holders_space_ends_where_a_live_run_does()
     );
     let _ = Value::Null;
 }
+
+#[test]
+fn a_firing_check_ends_a_skip_at_its_time() {
+    use crate::foundation::explain::KitExplain;
+    use crate::sim::{Storyteller, StorytellerEntry, StorytellerPlugin, start_storyteller};
+    let (mut world, mut schedule) = rig();
+    StorytellerPlugin.build(&mut schedule, &mut world);
+    schedule.resolve().unwrap();
+    world.insert_resource(KitExplain::new());
+    // A point an hour: a raid costing 3 fires at 3:00 and at 6:00.
+    let raids: StorytellerEntry = serde_json::from_value(json!({
+        "every": 1, "points": { "per_day": 24 },
+        "events": [{ "id": "raid", "cost": 3, "cue": "alarm" }]
+    }))
+    .unwrap();
+    world.resource_mut::<DataRegistry>().insert("raids", raids);
+    let sleeper = holder(&mut world, &[("rest", 0.5), ("rest_rate", 0.1)]);
+    let eater = holder(&mut world, &[("food", 1.0), ("food_rate", -0.1)]);
+    step(&mut world, &mut schedule);
+    assert!(start_storyteller(&mut world, "raids", 9));
+    let done = skip(&mut world, 12 * HOUR, &[sleeper]).unwrap();
+    assert_eq!(
+        done,
+        Skipped {
+            reached: 3 * HOUR,
+            reason: SkipReason::Story
+        }
+    );
+    assert_eq!(now(&world), 3 * HOUR);
+    // The checks at 1:00 and 2:00 passed inside it; every holder stands
+    // at 3:00, and the raid's cue waits for live play.
+    let teller = world.resource::<Storyteller>();
+    assert_eq!(teller.checks(), 3);
+    let fired: Vec<(u64, &str)> = teller.log().map(|f| (f.at(), f.event())).collect();
+    assert_eq!(fired, [(3 * HOUR, "raid")]);
+    assert!((value(&world, eater, "food") - 0.7).abs() < 1e-6);
+    let cues: Vec<&str> = world
+        .resource::<EventQueue<crate::WorldCue>>()
+        .iter()
+        .map(|cue| cue.name.as_str())
+        .collect();
+    assert_eq!(cues, ["alarm"]);
+    let record = crate::sim::explain_skip(&world).unwrap();
+    assert!(
+        record
+            .to_string()
+            .contains("ended at a storyteller's firing"),
+        "{record}"
+    );
+    // The watched wake at 5:00 comes first, then the raid at 6:00.
+    let done = skip(&mut world, 12 * HOUR, &[sleeper]).unwrap();
+    assert_eq!(
+        (done.reached, done.reason),
+        (5 * HOUR, SkipReason::Wake(sleeper))
+    );
+    let done = skip(&mut world, 12 * HOUR, &[sleeper]).unwrap();
+    assert_eq!((done.reached, done.reason), (6 * HOUR, SkipReason::Story));
+}
+
+#[test]
+fn a_skip_gives_one_result_at_one_two_and_six_workers() {
+    use crate::sim::activity::tests as rig;
+    use tungsten_core::SystemWorkers;
+    // 40 villagers from 21:30 to 07:30, their food spread so the hungry
+    // wake through the night: work, sleep, food and work chosen on the
+    // grid, the mill too small for all at once.
+    let skipped = |workers: SystemWorkers| {
+        let (mut world, mut schedule) = rig::village(21.5);
+        let _ = rig::yard(&mut world);
+        rig::frame(&mut world, &mut schedule);
+        for n in 0..40_u8 {
+            let at = glam::Vec2::new(64.0 + f32::from(n) * 4.0, 64.0);
+            rig::villager(&mut world, at, 0.35 + f32::from(n) * 0.01);
+        }
+        world.insert_resource(workers);
+        skip(&mut world, rig::DAY + 7 * rig::HOUR + 30 * rig::MINUTE, &[]).unwrap();
+        let started = world.resource::<SystemWorkers>().started();
+        let counts = world.resource::<SimRuntime>().last;
+        (rig::census(&world), counts, started)
+    };
+    let (alone, counts, started) = skipped(SystemWorkers::new(1));
+    assert!(!started, "one worker maps serially");
+    assert!(counts.commits >= 80 && counts.events > 0, "{counts:?}");
+    for (participants, workers) in [
+        (2, SystemWorkers::forced(2, 1)),
+        (6, SystemWorkers::forced(6, 1)),
+    ] {
+        let (seen, ran, started) = skipped(workers);
+        assert!(started, "{participants} workers fork");
+        assert_eq!(ran, counts, "{participants} workers");
+        assert_eq!(
+            rig::first_difference(&seen, &alone),
+            None,
+            "{participants} workers"
+        );
+    }
+}

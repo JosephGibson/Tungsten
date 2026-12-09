@@ -47,10 +47,11 @@ use tungsten_core::ui::{
 use tungsten_core::workers::SystemWorkers;
 use tungsten_core::{
     ActionMap, AssetRegistry, AudioCommand, AudioCommands, Binding, CameraController, CameraState,
-    CommandBuffer, ComponentRegistry, Config, ConfigError, DebugDraw, DebugShape, DisplayMode,
-    DisplayState, Entity, InputState, InspectRegistry, Inspectable, ParticleActive, ParticleBudget,
-    Plugin, PluginSet, RawInput, RoutedInput, SaveSlots, Schedule, Settings, Stage, SystemDesc,
-    Time, TimeConfig, Transform, Visibility, World, WorldLabels, WorldRngSeed, system,
+    CommandBuffer, ComponentRegistry, Config, ConfigError, DebugCommand, DebugDraw, DebugShape,
+    DisplayMode, DisplayState, Entity, InputState, InspectRegistry, Inspectable, Orientation,
+    ParticleActive, ParticleBudget, Plugin, PluginSet, RawInput, RoutedInput, SaveSlots, Schedule,
+    Settings, Stage, SystemDesc, Time, TimeConfig, Transform, Visibility, World, WorldLabels,
+    WorldRngSeed, system,
 };
 use tungsten_render::renderer::RenderError;
 use tungsten_render::sprite::TextureHandles;
@@ -788,6 +789,8 @@ impl App {
                 .set_pointer_sprite(Some(arrow));
         }
         world.insert_resource(PhysicsDebugOverlay::default());
+        // Redo 8.12: the view overlay, off; a script or a game turns it on.
+        world.insert_resource(crate::view_overlay::ViewOverlay::default());
         world.insert_resource(SystemTimingOverlay::default());
         world.insert_resource(InspectorState::new());
         // Redo 7.2: the script hooks with the engine's probes, and the
@@ -1829,6 +1832,32 @@ impl App {
                         log::debug!("Hot reload: no sprite registered for '{}'", canon.display());
                     }
                 }
+                // Redo 8.3: an Aseprite file's frames, anchors, points,
+                // boxes and clips come from the manifest's resolution, so
+                // the manifest reloads, once a batch, even for a file whose
+                // entry has not resolved yet; then its frames recut.
+                Some(ReloadKind::Aseprite) => {
+                    if !manifest_reloaded {
+                        manifest_reloaded = true;
+                        if let Err(e) =
+                            asset_loader::reload_manifest(&reload_roots, &mut self.world, renderer)
+                        {
+                            log::error!("Manifest reload error: {e}");
+                        }
+                    }
+                    let registered = self
+                        .world
+                        .get_resource::<AssetRegistry>()
+                        .expect("AssetRegistry resource missing")
+                        .sprite_name_for_path(&canon)
+                        .is_some();
+                    if registered
+                        && let Err(e) =
+                            asset_loader::reload_sprite_file(&canon, &mut self.world, renderer)
+                    {
+                        log::error!("Aseprite reload '{}': {e}", canon.display());
+                    }
+                }
                 // Themes, animations, particle configs, prefabs and data
                 // entries, by the paths their loaders recorded (M46, M61).
                 Some(ReloadKind::Json) => json_paths.push(canon),
@@ -2608,6 +2637,9 @@ impl App {
             let cfg = &renderer.surface_config;
             scratch.set_viewport(cfg.width, cfg.height);
         }
+        // Redo 8.12: the view overlay's marks, culled at that size, before
+        // the labels and the debug drain take the frame's.
+        crate::view_overlay::view_overlay_emit(&mut self.world);
         // The channels; without `Extracts`, which only a removal causes,
         // they draw nothing.
         let (quads, sprites, text) = match self.world.get_resource::<Extracts>() {
@@ -3244,6 +3276,8 @@ fn is_reload_root(canon: &Path, reload_roots: &[PathBuf]) -> bool {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ReloadKind {
     Image,
+    /// An Aseprite file (redo 8.3).
+    Aseprite,
     Json,
     Font,
     Sound,
@@ -3257,6 +3291,7 @@ fn reload_kind(path: &Path) -> Option<ReloadKind> {
     let ext = path.extension()?.to_str()?.to_ascii_lowercase();
     Some(match ext.as_str() {
         "png" | "jpg" | "jpeg" => ReloadKind::Image,
+        "aseprite" | "ase" => ReloadKind::Aseprite,
         "json" => ReloadKind::Json,
         "ttf" | "otf" => ReloadKind::Font,
         "wav" | "ogg" | "mp3" | "aac" | "m4a" => ReloadKind::Sound,
@@ -3312,11 +3347,21 @@ fn frame_dt_secs(elapsed: Duration, smoke: bool) -> f32 {
     }
 }
 
+/// The frame's debug draw as quads and lines. Under the isometric view
+/// (redo 8.12) each ground point draws at its view point
+/// ([`drain_through_the_view`]).
 #[inline(always)]
 fn drain_debug_draw(world: &mut World) -> (Vec<QuadInstance>, Vec<DebugLineInstance>) {
     let mut debug_quads: Vec<QuadInstance> = Vec::new();
     let mut debug_lines: Vec<DebugLineInstance> = Vec::new();
+    let iso = Orientation::of(world).is_isometric();
     if let Some(dd) = world.get_resource_mut::<DebugDraw>() {
+        if iso {
+            for cmd in dd.drain() {
+                drain_through_the_view(&mut debug_lines, &cmd);
+            }
+            return (debug_quads, debug_lines);
+        }
         for cmd in dd.drain() {
             match cmd.shape {
                 DebugShape::Aabb { min, max } => {
@@ -3334,6 +3379,7 @@ fn drain_debug_draw(world: &mut World) -> (Vec<QuadInstance>, Vec<DebugLineInsta
                         segments,
                         cmd.color,
                         cmd.thickness,
+                        |point| point,
                     );
                 }
                 DebugShape::Line { a, b } => {
@@ -3349,6 +3395,50 @@ fn drain_debug_draw(world: &mut World) -> (Vec<QuadInstance>, Vec<DebugLineInsta
         }
     }
     (debug_quads, debug_lines)
+}
+
+/// One debug command under the isometric view, its ground points drawn at
+/// their view points ([`Orientation::to_view`]): an AABB as the four lines
+/// of its diamond, a circle as its polyline's converted points, a line
+/// between its converted ends.
+fn drain_through_the_view(out: &mut Vec<DebugLineInstance>, cmd: &DebugCommand) {
+    const ISO: Orientation = Orientation::Isometric;
+    let mut line = |a: glam::Vec2, b: glam::Vec2| {
+        out.push(DebugLineInstance {
+            a: ISO.to_view(a).to_array(),
+            b: ISO.to_view(b).to_array(),
+            thickness: cmd.thickness,
+            _pad: 0.0,
+            color: cmd.color,
+        });
+    };
+    match cmd.shape {
+        DebugShape::Aabb { min, max } => {
+            let corners = [
+                min,
+                glam::Vec2::new(max.x, min.y),
+                max,
+                glam::Vec2::new(min.x, max.y),
+            ];
+            for (i, &corner) in corners.iter().enumerate() {
+                line(corner, corners[(i + 1) % corners.len()]);
+            }
+        }
+        DebugShape::Circle {
+            center,
+            radius,
+            segments,
+        } => expand_circle(
+            out,
+            center,
+            radius,
+            segments,
+            cmd.color,
+            cmd.thickness,
+            |point| ISO.to_view(point),
+        ),
+        DebugShape::Line { a, b } => line(a, b),
+    }
 }
 
 /// The `startup:` line (redo 7.9): every [`StartupTimings`] field in its
@@ -3593,7 +3683,9 @@ fn expand_aabb(
     });
 }
 
-/// Expand circle into closed polyline; degenerate inputs emit nothing.
+/// Expand circle into closed polyline; degenerate inputs emit nothing. Each
+/// point is drawn at `place` of it: itself in the plain view, its view
+/// point under the isometric one.
 fn expand_circle(
     out: &mut Vec<DebugLineInstance>,
     center: glam::Vec2,
@@ -3601,17 +3693,18 @@ fn expand_circle(
     segments: u16,
     color: [f32; 4],
     thickness: f32,
+    place: impl Fn(glam::Vec2) -> glam::Vec2,
 ) {
     if radius <= 0.0 || segments == 0 {
         return;
     }
     let two_pi = std::f32::consts::TAU;
     let step = two_pi / f32::from(segments);
-    let mut prev = center + glam::Vec2::new(radius, 0.0);
+    let mut prev = place(center + glam::Vec2::new(radius, 0.0));
     for i in 1..=segments {
         let t = f32::from(i) * step;
         let (sin, cos) = t.sin_cos();
-        let next = center + glam::Vec2::new(cos * radius, sin * radius);
+        let next = place(center + glam::Vec2::new(cos * radius, sin * radius));
         out.push(DebugLineInstance {
             a: prev.to_array(),
             b: next.to_array(),

@@ -2,6 +2,15 @@
 
 use tungsten_core::PluginSet;
 
+use crate::ai::influence::InfluencePlugin;
+use crate::ai::mind::MindPlugin;
+use crate::ai::pattern::PatternPlugin;
+use crate::ai::perception::PerceptionPlugin;
+use crate::ai::relations::RelationsPlugin;
+use crate::ai::smart::SmartObjectsPlugin;
+use crate::ai::squad::SquadPlugin;
+use crate::ai::threat::ThreatPlugin;
+use crate::ai::tokens::TokensPlugin;
 use crate::chemistry::ChemistryPlugin;
 use crate::damage::effects::EffectsPlugin;
 use crate::damage::health::HealthPlugin;
@@ -18,8 +27,10 @@ use crate::lifecycle::cap::CapPlugin;
 use crate::lifecycle::children::SpawnChildrenPlugin;
 use crate::lifecycle::cooldown::CooldownPlugin;
 use crate::lifecycle::despawn::DespawnOutsidePlugin;
+use crate::lifecycle::hit_stop::HitStopPlugin;
 use crate::lifecycle::lifetime::LifetimePlugin;
 use crate::lifecycle::spawner::SpawnerPlugin;
+use crate::lifecycle::waves::WavesPlugin;
 use crate::motion::follow::FollowPlugin;
 use crate::motion::knockback::KnockbackPlugin;
 use crate::motion::linear::LinearMotionPlugin;
@@ -32,6 +43,8 @@ use crate::motion::stay_in_view::StayInViewPlugin;
 use crate::motion::steering::SteeringPlugin;
 use crate::motion::top_down::TopDownMoverPlugin;
 use crate::motion::wrap::WrapPlugin;
+use crate::nav::navigator::NavPlugin;
+use crate::nav::walker::WalkerPlugin;
 use crate::overlap::contact::ContactDamagePlugin;
 use crate::overlap::hit::HitPlugin;
 use crate::overlap::impact::ImpactDamagePlugin;
@@ -40,6 +53,7 @@ use crate::overlap::pickup::PickupPlugin;
 use crate::overlap::projectile::ProjectilePlugin;
 use crate::overlap::zone::ZonePlugin;
 use crate::present::animation::AnimationPlugin;
+use crate::present::at_point::AtPointPlugin;
 use crate::present::burst::BurstPlugin;
 use crate::present::camera::{CameraRigPlugin, CameraTargetPlugin};
 use crate::present::character::CharacterAnimatorPlugin;
@@ -55,6 +69,7 @@ use crate::story::dialogue::DialoguePlugin;
 use crate::story::quests::QuestsPlugin;
 use crate::story::say::SayPlugin;
 use crate::transform::hierarchy::HierarchyPlugin;
+use crate::transform::points::PointsPlugin;
 
 /// Every kit plugin that takes no game type, in the kit's order, as a
 /// `PluginSet` a game builds after the engine's `DefaultPlugins`
@@ -87,27 +102,33 @@ use crate::transform::hierarchy::HierarchyPlugin;
 pub struct KitPlugins;
 
 impl KitPlugins {
-    /// Tags, source, hierarchy, animation, lifetime, despawn outside,
-    /// spawner, health, path follower, the platformer controller, the
-    /// top-down mover, zone, action input, the camera target, the camera
+    /// Tags, source, hierarchy, body points, animation, lifetime, hit-stop, despawn
+    /// outside, spawner, waves, health, path follower, the platformer controller,
+    /// the top-down mover, zone, action input, the camera target, the camera
     /// rigs, stats, counters, cooldown, spawn children, cues, linear motion,
     /// the oscillator, steering, follow, orbit, knockback, the speed limit,
-    /// wrap, stay in view, aim, facing, the character animator, depth sort,
+    /// wrap, stay in view, aim, facing, the character animator, the point
+    /// follower, depth sort,
     /// the hit shapes, contact damage, projectiles, pickups, impact damage,
     /// effects, looks by tags, health bars, particle bursts, chemistry,
     /// abilities, levels, caps, the interactor, the dialogue kinds, barks,
-    /// quests, the item kinds, shops, cutscenes and the debug drawing, in
-    /// that order.
+    /// quests, the item kinds, shops, cutscenes, navigation, the walker,
+    /// perception, smart objects, minds, squads, patterns, influence,
+    /// relations, attack tokens, threat and the debug drawing, in that
+    /// order.
     #[must_use]
     pub fn set() -> PluginSet {
         PluginSet::new()
             .with(TagsPlugin::new())
             .with(SourcePlugin)
             .with(HierarchyPlugin)
+            .with(PointsPlugin)
             .with(AnimationPlugin)
             .with(LifetimePlugin)
+            .with(HitStopPlugin)
             .with(DespawnOutsidePlugin)
             .with(SpawnerPlugin)
+            .with(WavesPlugin)
             .with(HealthPlugin)
             .with(PathFollowerPlugin)
             .with(PlatformerControllerPlugin)
@@ -133,6 +154,7 @@ impl KitPlugins {
             .with(AimPlugin)
             .with(FacingPlugin)
             .with(CharacterAnimatorPlugin)
+            .with(AtPointPlugin)
             .with(DepthSortPlugin)
             .with(HitPlugin)
             .with(ContactDamagePlugin)
@@ -154,6 +176,17 @@ impl KitPlugins {
             .with(ItemsPlugin)
             .with(ShopsPlugin)
             .with(CutscenePlugin)
+            .with(NavPlugin)
+            .with(WalkerPlugin)
+            .with(PerceptionPlugin)
+            .with(SmartObjectsPlugin)
+            .with(MindPlugin)
+            .with(SquadPlugin)
+            .with(PatternPlugin)
+            .with(InfluencePlugin)
+            .with(RelationsPlugin)
+            .with(TokensPlugin)
+            .with(ThreatPlugin)
             .with(KitDebugPlugin)
     }
 }

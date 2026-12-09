@@ -1,0 +1,27 @@
+{
+  "builder": ["python3", "-B", "tools/generate.py", "--family", "sounds", "--out", "{out}", "--stage", "{stage}"],
+  "inputs": ["tools/*.py", "tools/*.json", "tools/content/**/*", "tools/shaders/**/*", "tools/requirements.txt", "../../templates/basic/tools/toolkit/*.py"],
+  "expect": {
+    "sounds.ex10_beetle_paw_sfx": {"length": [0.75, 0.85]},
+    "sounds.ex10_beetle_plough_sfx": {"length": [0, 0.35]},
+    "sounds.ex10_corroded_sfx": {"length": [0, 1.0]},
+    "sounds.ex10_crate_break_sfx": {"length": [0.25, 0.9]},
+    "sounds.ex10_crawler_hop_sfx": {"length": [0, 0.35]},
+    "sounds.ex10_crawler_retreat_sfx": {"length": [0.4, 0.7]},
+    "sounds.ex10_fire_crackle_sfx": {"length": [2.0, 2.0]},
+    "sounds.ex10_flask_burst_sfx": {"length": [0, 0.8]},
+    "sounds.ex10_flask_throw_sfx": {"length": [0, 0.4]},
+    "sounds.ex10_geyser_erupt_sfx": {"length": [0.6, 1.0]},
+    "sounds.ex10_geyser_sputter_sfx": {"length": [0.4, 0.7]},
+    "sounds.ex10_goblin_crouch_sfx": {"length": [0, 0.35]},
+    "sounds.ex10_goblin_dash_sfx": {"length": [0, 0.35]},
+    "sounds.ex10_goblin_yelp_sfx": {"length": [0.4, 0.8]},
+    "sounds.ex10_ground_strike_sfx": {"length": [0.3, 1.0]},
+    "sounds.ex10_player_tick_sfx": {"length": [0, 0.2]},
+    "sounds.ex10_poisoned_sfx": {"length": [0, 0.6]},
+    "sounds.ex10_snowball_burst_sfx": {"length": [0, 0.45]},
+    "sounds.ex10_snowball_throw_sfx": {"length": [0, 0.35]},
+    "sounds.ex10_stone_knock_sfx": {"length": [0.08, 0.4]},
+    "sounds.ex10_thunder_sfx": {"length": [1.6, 3.6]}
+  }
+}

@@ -1,12 +1,13 @@
 """The game's Windows icon: the gem's diamond on the theme's background,
-drawn with `sprites.py`'s shape sampler at 16, 32, 48 and 256 px, each
-PNG-encoded, into `windows/icon.ico` and `windows/icon.res`.
+drawn with the toolkit's shape sampler (`toolkit/shapes.py`) at 16, 32, 48
+and 256 px, each PNG-encoded, into `windows/icon.ico` and
+`windows/icon.res`.
 
 The `.res` holds one `RT_GROUP_ICON` named 1 over four `RT_ICON` entries
 named 1 to 4, language neutral, no version strings; `build.rs` hands it to
 `link.exe` for a Windows MSVC build. `--check` compares decoded pixels with
-a fresh render, as `sprites.py`'s does, since deflate's bytes differ between
-zlib builds: every compressed size, offset and byte count is held to the
+a fresh render, since deflate's bytes differ between zlib builds: every
+compressed size, offset and byte count is held to the
 payload it describes, and the fixed fields (types, IDs, counts, dimensions,
 language) to a fresh render's.
 
@@ -23,6 +24,8 @@ import zlib
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import sprites  # noqa: E402
+from toolkit import shapes  # noqa: E402
+from toolkit.png import decode, encode  # noqa: E402
 
 WINDOWS = pathlib.Path(__file__).resolve().parent.parent / 'windows'
 SIZES = (16, 32, 48, 256)
@@ -41,11 +44,11 @@ def draw(size):
     _, _, gem = sprites.gem()
     scale = size * SHARE / 20
     offset = (size - 20 * scale) / 2
-    layers = [(sprites.box(0, 0, size, size), BACKGROUND)]
+    layers = [(shapes.box(0, 0, size, size), BACKGROUND)]
     for shape, color in gem:
         moved = lambda x, y, shape=shape: shape((x - offset) / scale, (y - offset) / scale)
         layers.append((moved, color))
-    return sprites.render(size, size, layers)
+    return shapes.render(size, size, layers)
 
 
 def ico(pngs):
@@ -145,7 +148,7 @@ def main():
             path = WINDOWS / name
             try:
                 pngs = read(path.read_bytes())
-                decoded = [sprites.decode(png) for png in pngs]
+                decoded = [decode(png) for png in pngs]
             except (OSError, ValueError, zlib.error, struct.error) as error:
                 print(f'{name}: unreadable: {error}', file=sys.stderr)
                 failed = True
@@ -156,7 +159,7 @@ def main():
                 print(f'{name}: differs from a fresh render', file=sys.stderr)
                 failed = True
         return 1 if failed else 0
-    pngs = [sprites.encode(*image) for image in images]
+    pngs = [encode(*image) for image in images]
     args.out.mkdir(parents=True, exist_ok=True)
     (args.out / 'icon.ico').write_bytes(ico(pngs))
     (args.out / 'icon.res').write_bytes(res(pngs))

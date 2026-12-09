@@ -1,0 +1,22 @@
+{
+  "every": 6,
+  "phases": { "on": 5, "off": 2 },
+  "points": {
+    "per_day": 12,
+    "wealth": { "counter": "wealth", "curve": [[0, 0.5], [100, 1.5]] },
+    "days": [[0, 1], [60, 2]]
+  },
+  "events": [
+    { "id": "trader", "cost": 10, "weight": 3, "after": 1, "cooldown": 3, "cue": "trader_arrives" },
+    { "id": "cold_snap", "cost": 15, "after": 5, "cooldown": 8, "cue": "cold_snap" },
+    {
+      "id": "alarm",
+      "cost": 25,
+      "weight": 2,
+      "after": 10,
+      "cooldown": 6,
+      "when": { "counter": { "name": "traders", "min": 2, "target": "game" } },
+      "cue": "alarm"
+    }
+  ]
+}

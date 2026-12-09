@@ -4,6 +4,7 @@ use std::hash::{BuildHasherDefault, DefaultHasher};
 use std::path::{Path, PathBuf};
 use thiserror::Error;
 
+use super::manifest::ResolvedClip;
 use super::registry::{AssetRegistry, SpriteAssetId};
 
 /// Animation frame. The file names its sprite; [`AnimationData::load`] interns it.
@@ -78,6 +79,23 @@ impl AnimationData {
                 })
                 .collect(),
         })
+    }
+
+    /// The clip an Aseprite file's tag gives (redo 8.3), interning each
+    /// frame's sprite name in `sprites`; no frame names a sound.
+    pub fn from_clip(clip: &ResolvedClip, sprites: &mut AssetRegistry) -> Self {
+        Self {
+            looping: clip.looping,
+            frames: clip
+                .frames
+                .iter()
+                .map(|(sprite, duration_ms)| AnimationFrame {
+                    sprite: sprites.intern_sprite(sprite),
+                    duration_ms: *duration_ms,
+                    sound: None,
+                })
+                .collect(),
+        }
     }
 
     /// The frames' durations summed, saturating at `u32::MAX`.

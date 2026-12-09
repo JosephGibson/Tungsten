@@ -7,25 +7,23 @@ load's hairline from its solid middle. The disc is 32 × 32 px, opaque to a
 radius of 12 px and clear past 16, its alpha falling evenly between, so the
 linear filter keeps its edge smooth drawn at a quarter of its size and soft
 drawn larger; every pixel is white, so the filter blends no black into the
-edge. `--check` compares decoded pixels, since deflate's bytes differ
-between zlib builds.
+edge. `toolkit/png.py` writes it. It is the `boot` family's builder
+(`tools/families/boot.json`), which `tungsten asset build` runs.
 
     python3 -B tools/boot.py            # write assets/sprites/boot_dot.png
     python3 -B tools/boot.py --out DIR  # write DIR instead
-    python3 -B tools/boot.py --check    # compare it pixel for pixel
 """
 
 import argparse
 import math
 import pathlib
-import struct
 import sys
-import zlib
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-import sprites  # noqa: E402
+from toolkit import png  # noqa: E402
 
+SPRITES = pathlib.Path(__file__).resolve().parent.parent / 'assets' / 'sprites'
 NAME = 'boot_dot.png'
 SIZE = 32
 # Opaque to SOLID px from the middle and clear from CLEAR; `boot.rs`'s
@@ -48,26 +46,12 @@ def disc():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument('--check', action='store_true',
-                        help=f'compare assets/sprites/{NAME} with a fresh render; write nothing')
-    parser.add_argument('--out', type=pathlib.Path, default=sprites.SPRITES,
+    parser.add_argument('--out', type=pathlib.Path, default=SPRITES,
                         help='the folder to write, assets/sprites/ by default')
     args = parser.parse_args()
     image = (SIZE, SIZE, disc())
-    if args.check:
-        path = sprites.SPRITES / NAME
-        try:
-            matches = path.is_file() and sprites.decode(path.read_bytes()) == image
-        except (ValueError, zlib.error, struct.error) as error:
-            print(f'{NAME}: unreadable: {error}', file=sys.stderr)
-            return 1
-        if not matches:
-            print(f'{NAME}: differs from a fresh render', file=sys.stderr)
-            return 1
-        print(f'{NAME}: matches')
-        return 0
     args.out.mkdir(parents=True, exist_ok=True)
-    (args.out / NAME).write_bytes(sprites.encode(*image))
+    (args.out / NAME).write_bytes(png.encode(*image))
     print(f'wrote {NAME} to {args.out}')
     return 0
 

@@ -624,12 +624,13 @@ def water_props(source, cells):
     return props
 
 
-def build_level(images, lit, source=None, check=True):
+def build_level(images, lit, source=None, check=True, tileset=TILESET):
     """The Tiled map, the prepared source and the level's prefabs, from
     `level.json` (or `source`). With `check`, any piece the floating check
     lists (`placement.floating`, 01 (k)) stops the build. The map's tileset
-    holds the sprites its tile layers use, each under its `TILESET` ID; the
-    prepared source's `tileset` is that file with any new ones added."""
+    holds the sprites its tile layers use, each under its ID in `tileset`,
+    `TILESET` unless a build's stage holds a newer one; the prepared
+    source's `tileset` is that file with any new ones added."""
     source=json.loads((TOOLS/'level.json').read_text()) if source is None else source
     from placement import floating, prepare
     cols,rows=source['cols'],source['rows']
@@ -669,7 +670,7 @@ def build_level(images, lit, source=None, check=True):
                 if not opaque((x, mist['row'] + r)):
                     put('decorations', x, mist['row'] + r, f"ex10_far_mist_{mist['band']}_big_{r}_{x % 16}")
     # Each used sprite under its kept ID; new ones from `next`, by name.
-    known=json.loads(TILESET.read_text()) if TILESET.exists() else dict(next=0,ids={})
+    known=json.loads(tileset.read_text()) if tileset.exists() else dict(next=0,ids={})
     ids,next_tile=dict(known['ids']),known['next']
     used=sorted({s for data in layers.values() for s in data if s})
     for s in used:

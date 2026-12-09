@@ -867,3 +867,698 @@ fn a_well_known_stat_takes_declared_lines_and_no_bounds() {
         Some(1)
     );
 }
+
+/// A World with the stats plugin, declaring `vigour` and `might` primaries
+/// and `grit`, a game stat that is none, in a `stats` entry.
+fn primaries() -> (World, Schedule) {
+    let (mut world, schedule) = rig();
+    let entry: StatBoundsList = serde_json::from_value(json!({
+        "vigour": { "min": 0, "primary": true },
+        "might": { "min": 0, "primary": true },
+        "grit": {}
+    }))
+    .unwrap();
+    world
+        .resource_mut::<DataRegistry>()
+        .insert("primaries", entry);
+    (world, schedule)
+}
+
+#[test]
+fn a_per_line_adds_its_value_per_step_of_a_primary() {
+    let mut stats = Stats::new()
+        .with("vigour", 20.0)
+        .with(Stats::MAX_HEALTH, 100.0);
+    stats.add_line_per(
+        Stats::MAX_HEALTH,
+        "base",
+        Line::new(Modifier::Add(2.0)),
+        Per::new("vigour", 1.0),
+    );
+    assert_eq!(
+        stats.get(Stats::MAX_HEALTH),
+        Some(140.0),
+        "2 per vigour at 20"
+    );
+    // Step 10 at 25: two whole steps.
+    let mut stats = Stats::new().with("might", 25.0).with("grit", 1.0);
+    stats.add_line_per(
+        "grit",
+        "base",
+        Line::new(Modifier::Add(3.0)),
+        Per::new("might", 10.0),
+    );
+    assert_eq!(stats.get("grit"), Some(7.0), "1 + 3 × 2");
+    stats.add_line_per(
+        "grit",
+        "talent",
+        Line::new(Modifier::Pct(0.5)),
+        Per::new("might", 10.0),
+    );
+    assert_eq!(stats.get("grit"), Some(14.0), "7 × (1 + 0.5 × 2)");
+    // A holder without the primary reads 0.
+    let mut stats = Stats::new().with("grit", 1.0);
+    stats.add_line_per(
+        "grit",
+        "base",
+        Line::new(Modifier::Add(3.0)),
+        Per::new("might", 1.0),
+    );
+    assert_eq!(stats.get("grit"), Some(1.0));
+    // A whole number of steps an `f32` divides to just below counts, and
+    // a count stays finite.
+    assert_eq!(Per::new("might", 0.1).coefficient(0.7), 7.0);
+    let huge = Per::new("might", 1e-30).scale(Modifier::Add(1e30), 1e30);
+    assert!(
+        matches!(huge, Modifier::Add(v) if v == f32::MAX),
+        "{huge:?}"
+    );
+    // A line on a stat the holder lacks waits for it.
+    let mut stats = Stats::new().with("vigour", 5.0);
+    stats.add_line_per(
+        Stats::MAX_HEALTH,
+        "base",
+        Line::new(Modifier::Add(2.0)),
+        Per::new("vigour", 1.0),
+    );
+    stats.set_base(Stats::MAX_HEALTH, 10.0);
+    assert_eq!(stats.get(Stats::MAX_HEALTH), Some(20.0));
+}
+
+#[test]
+fn a_primary_change_recomputes_its_per_lines() {
+    let mut stats = Stats::new()
+        .with("vigour", 20.0)
+        .with(Stats::MAX_HEALTH, 100.0);
+    stats.add_line_per(
+        Stats::MAX_HEALTH,
+        "base",
+        Line::new(Modifier::Add(2.0)),
+        Per::new("vigour", 1.0),
+    );
+    stats.set_base("vigour", 25.0);
+    assert_eq!(stats.get(Stats::MAX_HEALTH), Some(150.0), "a new base");
+    stats.add_modifier("vigour", "ring", Modifier::Add(5.0));
+    assert_eq!(stats.get(Stats::MAX_HEALTH), Some(160.0), "a modifier");
+    stats.add_line("vigour", "node", Line::new(Modifier::Pct(1.0)));
+    assert_eq!(
+        stats.get(Stats::MAX_HEALTH),
+        Some(220.0),
+        "an unscoped line: 60 vigour"
+    );
+    assert_eq!(stats.remove_modifiers("node"), 1);
+    assert_eq!(stats.get(Stats::MAX_HEALTH), Some(160.0), "its removal");
+    let stats = stats.with_bounds("vigour", 0.0, 10.0);
+    assert_eq!(stats.get(Stats::MAX_HEALTH), Some(120.0), "a clamp");
+    let mut stats = stats;
+    assert!(stats.set_base_id(StatId::of("vigour"), 0.0));
+    assert_eq!(
+        stats.get(Stats::MAX_HEALTH),
+        Some(110.0),
+        "the sim's mirror: 5 vigour from the ring"
+    );
+    // Removing the line itself recomputes its stat.
+    assert_eq!(stats.remove_modifiers("base"), 1);
+    assert_eq!(stats.get(Stats::MAX_HEALTH), Some(100.0));
+    assert!(stats.lines().next().is_none());
+}
+
+#[test]
+fn a_scoped_per_line_reads_at_its_read() {
+    let mut stats = Stats::new().with("might", 20.0).with(Stats::DAMAGE, 10.0);
+    let spells = TagFilter::new().all(["skill.spell"]);
+    stats.add_line_per(
+        Stats::DAMAGE,
+        "base",
+        Line::new(Modifier::Pct(0.05)).with(spells),
+        Per::new("might", 2.0),
+    );
+    assert_eq!(stats.get(Stats::DAMAGE), Some(10.0), "an entity-level read");
+    let spell = [TagSet::Name("skill.spell")];
+    assert_eq!(
+        stats.read(Stats::DAMAGE, &Read::new(&spell)),
+        Some(15.0),
+        "10 × (1 + 0.05 × 10)"
+    );
+    let melee = [TagSet::Name("skill.melee")];
+    assert_eq!(stats.read(Stats::DAMAGE, &Read::new(&melee)), Some(10.0));
+    // A read at use leaves an `against` line for the hit, its count frozen.
+    let chilled = TagFilter::new().all(["status.chilled"]);
+    stats.add_line_per(
+        Stats::DAMAGE,
+        "passive:cold_snap",
+        Line::new(Modifier::Add(1.0)).against(chilled),
+        Per::new("might", 5.0),
+    );
+    let sums = stats.sums(Stats::DAMAGE, &Read::new(&spell).at_use());
+    let deferred: Vec<(&str, Modifier)> = sums
+        .deferred()
+        .map(|(source, line)| (source, line.modifier()))
+        .collect();
+    assert_eq!(deferred, [("passive:cold_snap", Modifier::Add(4.0))]);
+    stats.set_base("might", 0.0);
+    assert_eq!(
+        sums.deferred().next().unwrap().1.modifier(),
+        Modifier::Add(4.0),
+        "the copy holds"
+    );
+    assert_eq!(stats.read(Stats::DAMAGE, &Read::new(&spell)), Some(10.0));
+}
+
+#[test]
+fn per_refuses_a_non_primary_a_primarys_line_a_bad_step_and_a_mul() {
+    let (world, _) = primaries();
+    let components = world.resource::<ComponentRegistry>();
+    let check = |value| components.check_in(STATS, &value, &world);
+    let line = |per: serde_json::Value| json!({ "max_health": { "base": 100, "lines": [{ "modifier": { "add": 2 }, "per": per }] }, "vigour": 20 });
+    assert!(check(line(json!({ "stat": "vigour" }))).is_ok());
+    let not_primary = check(line(json!({ "stat": "grit" })))
+        .unwrap_err()
+        .to_string();
+    assert!(
+        not_primary.contains("max_health.lines.0.per.stat") && not_primary.contains("grit"),
+        "{not_primary}"
+    );
+    let on_primary = check(json!({
+        "might": { "base": 1, "lines": [{ "modifier": { "add": 2 }, "per": { "stat": "vigour" } }] }
+    }))
+    .unwrap_err()
+    .to_string();
+    assert!(on_primary.contains("might.lines.0.per"), "{on_primary}");
+    let own = check(json!({
+        "vigour": { "base": 1, "lines": [{ "modifier": { "add": 2 }, "per": { "stat": "vigour" } }] }
+    }));
+    assert!(own.is_err(), "a primary's line on itself");
+    for bad in [
+        json!({ "stat": "vigour", "step": 0 }),
+        json!({ "stat": "vigour", "step": -1 }),
+        json!({ "stat": "Vigour" }),
+    ] {
+        assert!(check(line(bad.clone())).is_err(), "{bad}");
+    }
+    for modifier in [json!({ "mul": 2 }), json!({ "override": 2 })] {
+        let value = json!({ "max_health": { "base": 100, "lines": [{ "modifier": modifier, "per": { "stat": "vigour" } }] } });
+        let error = check(value).unwrap_err().to_string();
+        assert!(error.contains("`add` or `pct`"), "{error}");
+    }
+    // A status's line keeps `Line`'s form, which refuses it.
+    assert!(
+        serde_json::from_value::<Line>(
+            json!({ "modifier": { "add": 1 }, "per": { "stat": "vigour" } })
+        )
+        .is_err()
+    );
+    // The calls refuse what they can see.
+    let mul = std::panic::catch_unwind(|| {
+        Stats::new().add_line_per(
+            "grit",
+            "x",
+            Line::new(Modifier::Mul(2.0)),
+            Per::new("vigour", 1.0),
+        );
+    });
+    assert!(mul.is_err());
+    assert!(std::panic::catch_unwind(|| Per::new("vigour", 0.0)).is_err());
+    // No chain: no line counts per a stat that has one, and none sits on a
+    // stat another counts per, by a call or a save.
+    let add = |stats: &mut Stats, stat: &str, per: &str| {
+        stats.add_line_per(stat, "x", Line::new(Modifier::Add(1.0)), Per::new(per, 1.0));
+    };
+    let per_a_per = std::panic::catch_unwind(|| {
+        let mut stats = Stats::new();
+        add(&mut stats, "grit", "vigour");
+        add(&mut stats, "luck", "grit");
+    });
+    assert!(per_a_per.is_err());
+    let onto_a_primary = std::panic::catch_unwind(|| {
+        let mut stats = Stats::new();
+        add(&mut stats, "grit", "vigour");
+        add(&mut stats, "vigour", "might");
+    });
+    assert!(onto_a_primary.is_err());
+    let line = json!({ "modifier": { "add": 1 }, "per": { "stat": "vigour" } });
+    let chained = json!({
+        "grit": { "lines": [["x", line]] },
+        "luck": { "lines": [["x", { "modifier": { "add": 1 }, "per": { "stat": "grit" } }]] }
+    });
+    assert!(serde_json::from_value::<Stats>(chained).is_err());
+}
+
+#[test]
+fn stats_without_per_lines_keep_kept_empty() {
+    let mut stats = Stats::new().with("vigour", 1.0).with("armor", 2.0);
+    stats.add_modifier("armor", "plate", Modifier::Add(1.0));
+    stats.add_line("armor", "base", Line::new(Modifier::Pct(0.5)));
+    stats.set_base("vigour", 4.0);
+    assert!(stats.kept.is_none(), "unscoped lines on its stats");
+    assert_eq!(stats.get("armor"), Some(4.5));
+    stats.add_line_per(
+        "armor",
+        "base",
+        Line::new(Modifier::Add(1.0)),
+        Per::new("vigour", 2.0),
+    );
+    assert!(stats.kept.as_ref().is_some_and(|kept| kept.has_per()));
+    assert_eq!(stats.get("armor"), Some(7.5), "(3 + 2) × 1.5");
+    assert_eq!(stats.remove_modifiers("base"), 2);
+    assert!(stats.kept.is_none(), "the box drops with its last line");
+    assert_eq!(stats.get("armor"), Some(3.0));
+}
+
+#[test]
+fn per_lines_round_trip_their_saved_form() {
+    let mut stats = Stats::new()
+        .with("vigour", 20.0)
+        .with(Stats::MAX_HEALTH, 100.0);
+    stats.add_line_per(
+        Stats::MAX_HEALTH,
+        "passive:stout",
+        Line::new(Modifier::Add(2.0)),
+        Per::new("vigour", 1.0),
+    );
+    stats.add_line("crit_chance", "base", Line::new(Modifier::Add(0.5)));
+    let saved = serde_json::to_value(&stats).unwrap();
+    assert_eq!(
+        saved["max_health"]["lines"],
+        json!([["passive:stout", { "modifier": { "add": 2.0 }, "per": { "stat": "vigour", "step": 1.0 } }]])
+    );
+    let back: Stats = serde_json::from_value(saved).unwrap();
+    assert_eq!(back, stats);
+    assert_eq!(
+        back.get(Stats::MAX_HEALTH),
+        Some(140.0),
+        "read again after the primary"
+    );
+    // A save without `per` keeps its bytes.
+    let plain = Stats::new().with("armor", 2.0);
+    let mut plain = plain;
+    plain.add_line("luck", "base", Line::new(Modifier::Add(1.0)));
+    assert_eq!(
+        serde_json::to_string(&plain).unwrap(),
+        r#"{"armor":{"base":2.0,"min":null,"max":null},"luck":{"min":null,"max":null,"lines":[["base",{"modifier":{"add":1.0}}]]}}"#
+    );
+}
+
+#[test]
+fn kept_entries_and_skill_lines_keep_their_size() {
+    assert_eq!(std::mem::size_of::<Stat>(), 64);
+    assert_eq!(std::mem::size_of::<KeptLine>(), 272);
+    assert_eq!(std::mem::size_of::<KeptEntry>(), 272);
+    assert_eq!(
+        std::mem::size_of::<PerLine>(),
+        std::mem::size_of::<Line>(),
+        "a list of plain lines takes the room it did"
+    );
+    assert_eq!(std::mem::size_of::<crate::SkillLine>(), 272);
+}
+
+// Redo 8.7's first plan, Step 2: `area` and `projectile_speed` are spent at
+// the use.
+
+#[test]
+fn area_and_projectile_speed_refuse_a_line_that_waits_for_the_hit() {
+    let (mut world, mut schedule) = rig();
+    crate::foundation::tags::TagsPlugin::new()
+        .with_tags(["team.enemy", "delivery.chained", "status.burning"])
+        .build(&mut schedule, &mut world);
+    let components = world.resource::<ComponentRegistry>();
+    for stat in [Stats::AREA, Stats::PROJECTILE_SPEED] {
+        for (field, filter) in [("against", "team.enemy"), ("with", "delivery.chained")] {
+            let scope = json!({ field: { "all": [filter] } });
+            // The `stats` component.
+            let mut line = json!({ "modifier": { "pct": 0.2 } });
+            line.as_object_mut()
+                .unwrap()
+                .extend(scope.as_object().unwrap().clone());
+            let stats = json!({ stat: { "base": 1, "lines": [line] } });
+            let loaded = components.check_in("stats", &stats, &world);
+            assert!(
+                loaded
+                    .as_ref()
+                    .is_err_and(|error| error.to_string().contains("may not wait for the hit")),
+                "{stat} {field}: {loaded:?}"
+            );
+            // A status's line.
+            let mut modifier = json!({ "stat": stat, "modifier": { "pct": 0.2 } });
+            modifier
+                .as_object_mut()
+                .unwrap()
+                .extend(scope.as_object().unwrap().clone());
+            let effect =
+                serde_json::from_value::<crate::Effect>(json!({ "modifiers": [modifier] }));
+            assert!(
+                effect
+                    .as_ref()
+                    .is_err_and(|error| error.to_string().contains("may not wait for the hit")),
+                "{stat} {field} on a status: {effect:?}"
+            );
+        }
+        // `add_line`.
+        for line in [
+            Line::new(Modifier::Pct(0.2)).against(TagFilter::new().all(["team.enemy"])),
+            Line::new(Modifier::Pct(0.2)).with(TagFilter::new().all(["delivery.chained"])),
+        ] {
+            let refused = std::panic::catch_unwind(move || {
+                Stats::new().add_line(stat, "passive:x", line);
+            });
+            assert!(refused.is_err(), "{stat} by `add_line`");
+        }
+        // A line on the holder alone loads.
+        let holder = json!({ stat: { "base": 1, "lines": [{ "modifier": { "pct": 0.2 }, "while": { "all": ["status.burning"] } }] } });
+        let loaded = components.check_in("stats", &holder, &world);
+        assert!(loaded.is_ok(), "{stat}: {loaded:?}");
+    }
+}
+
+// Redo 8.7's first plan, Step 3: `use_speed` is spent at the use.
+
+#[test]
+fn use_speed_refuses_a_line_that_waits_for_the_hit() {
+    let mut world = World::new();
+    world.insert_resource(Time::new());
+    let mut schedule = Schedule::new();
+    StatsPlugin::new()
+        .with_stat("use_speed", 0.0, f32::INFINITY)
+        .build(&mut schedule, &mut world);
+    crate::foundation::tags::TagsPlugin::new()
+        .with_tags(["team.enemy", "delivery.chained", "skill.spell"])
+        .build(&mut schedule, &mut world);
+    let components = world.resource::<ComponentRegistry>();
+    for (field, filter) in [("against", "team.enemy"), ("with", "delivery.chained")] {
+        let stats = json!({ "use_speed": { "base": 1, "lines": [
+            { "modifier": { "pct": 0.11 }, field: { "all": [filter] } }
+        ] } });
+        let loaded = components.check_in("stats", &stats, &world);
+        assert!(
+            loaded
+                .as_ref()
+                .is_err_and(|error| error.to_string().contains("may not wait for the hit")),
+            "{field}: {loaded:?}"
+        );
+        let effect = serde_json::from_value::<crate::Effect>(json!({ "modifiers": [
+            { "stat": "use_speed", "modifier": { "pct": 0.11 }, field: { "all": [filter] } }
+        ] }));
+        assert!(effect.is_err(), "{field} on a status: {effect:?}");
+    }
+    let refused = std::panic::catch_unwind(|| {
+        Stats::new().add_line(
+            "use_speed",
+            "item:x",
+            Line::new(Modifier::Pct(0.11)).against(TagFilter::new().all(["team.enemy"])),
+        );
+    });
+    assert!(refused.is_err(), "by `add_line`");
+    // The wand's `quickened`, scoped to spells, loads.
+    let quickened = json!({ "use_speed": { "base": 1, "lines": [
+        { "modifier": { "pct": 0.11 }, "with": { "all": ["skill.spell"] } }
+    ] } });
+    let loaded = components.check_in("stats", &quickened, &world);
+    assert!(loaded.is_ok(), "{loaded:?}");
+}
+
+// Redo 8.7's second plan, Step 5: a base read from a curve at its holder's
+// level.
+
+/// A World with the stats and level plugins, a command buffer, a named
+/// source, §2.7's curve `monster_life` and three prefabs with its
+/// `max_health` from the curve and `crit_multiplier` 1.5: `brute` at a
+/// fixed level 38, `whelp` at 12, and `pup` with no level.
+fn curved_rig() -> (World, Schedule, Entity) {
+    let mut world = World::new();
+    world.insert_resource(Time::new());
+    world.insert_resource(tungsten_core::CommandBuffer::new());
+    let mut schedule = Schedule::new();
+    StatsPlugin::new()
+        .with_stat("armor", 0.0, 10.0)
+        .build(&mut schedule, &mut world);
+    crate::react::level::LevelPlugin.build(&mut schedule, &mut world);
+    schedule.resolve().unwrap();
+    world.resource_mut::<DataRegistry>().insert(
+        "monster_life",
+        Curve::new([(1.0, 40.0), (38.0, 410.0), (100.0, 2000.0)]),
+    );
+    let stats = json!({ "max_health": { "curve": "monster_life" }, "crit_multiplier": 1.5 });
+    let mut prefabs = PrefabRegistry::new();
+    for (name, components) in [
+        ("brute", json!({ "level": { "level": 38 }, "stats": stats })),
+        ("whelp", json!({ "level": { "level": 12 }, "stats": stats })),
+        ("pup", json!({ "stats": stats })),
+    ] {
+        prefabs.insert(
+            name.to_owned(),
+            serde_json::from_value::<PrefabData>(json!({ "components": components })).unwrap(),
+        );
+    }
+    world.insert_resource(prefabs);
+    let source = world.spawn_with((tungsten_core::Transform::default(),));
+    tungsten_core::save::name(&mut world, source, None, "source").unwrap();
+    (world, schedule, source)
+}
+
+/// `prefab` spawned from `source` through the command buffer, as a run
+/// spawns, so a save holds it.
+fn spawn_from(world: &mut World, source: Entity, prefab: &str) -> Entity {
+    let before: Vec<Entity> = world.query::<(Entity, &Stats)>().map(|(e, _)| e).collect();
+    let prepared = world.prepare_prefab(prefab, [0.0, 0.0]).unwrap();
+    world
+        .resource_mut::<tungsten_core::CommandBuffer>()
+        .spawn_prefab_from(source, prepared);
+    let mut commands = world
+        .remove_resource::<tungsten_core::CommandBuffer>()
+        .unwrap();
+    world.flush_reusing(&mut commands);
+    world.insert_resource(commands);
+    world
+        .query::<(Entity, &Stats)>()
+        .map(|(e, _)| e)
+        .find(|e| !before.contains(e))
+        .unwrap()
+}
+
+fn max_health(world: &World, entity: Entity) -> Option<f32> {
+    world.get::<Stats>(entity).unwrap().get(Stats::MAX_HEALTH)
+}
+
+/// A restore's marker.
+#[derive(Debug, Clone, Copy)]
+struct Restored;
+
+#[test]
+fn a_curve_base_reads_its_holders_level() {
+    let (mut world, mut schedule, _) = curved_rig();
+    let brute = world.spawn_prefab("brute", [0.0, 0.0]).unwrap();
+    let whelp = world.spawn_prefab("whelp", [0.0, 0.0]).unwrap();
+    let pup = world.spawn_prefab("pup", [0.0, 0.0]).unwrap();
+    assert_eq!(max_health(&world, brute), Some(40.0), "level 1's at spawn");
+    world.insert(brute, Health::new(25.0));
+    step(&mut world, &mut schedule);
+    assert_eq!(
+        [brute, whelp, pup].map(|entity| max_health(&world, entity)),
+        [Some(410.0), Some(150.0), Some(40.0)],
+        "its first step reads 38's, 12's, and 1's without a level"
+    );
+    let stats = world.get::<Stats>(brute).unwrap();
+    assert_eq!(stats.base(Stats::MAX_HEALTH), Some(410.0));
+    assert_eq!(stats.get(Stats::CRIT_MULTIPLIER), Some(1.5));
+    assert_eq!(
+        stats.inspect_rows().last().unwrap(),
+        &("curves", "max_health from monster_life at 38".to_string())
+    );
+    let health = world.get::<Health>(brute).unwrap();
+    assert_eq!((health.current(), health.max()), (410.0, 410.0));
+    // A base set by hand is the number from now: its curve is dropped.
+    world
+        .get_mut::<Stats>(brute)
+        .unwrap()
+        .set_base(Stats::MAX_HEALTH, 7.0);
+    step(&mut world, &mut schedule);
+    let stats = world.get::<Stats>(brute).unwrap();
+    assert_eq!(stats.get(Stats::MAX_HEALTH), Some(7.0));
+    assert!(stats.kept.is_none(), "the box went with its one curve");
+    assert_eq!(
+        serde_json::to_value(stats).unwrap()["max_health"]["base"],
+        json!(7.0)
+    );
+    // A curve in place needs no data, and lines ride beside it.
+    let form = json!({ "max_health": { "curve": [[1, 5], [11, 55]], "lines": [{ "modifier": { "add": 1 } }] } });
+    world
+        .resource::<ComponentRegistry>()
+        .check_in("stats", &form, &world)
+        .unwrap();
+    let mut prefabs = world.remove_resource::<PrefabRegistry>().unwrap();
+    prefabs.insert(
+        "imp".to_owned(),
+        serde_json::from_value::<PrefabData>(
+            json!({ "components": { "stats": form, "level": { "level": 6 } } }),
+        )
+        .unwrap(),
+    );
+    world.insert_resource(prefabs);
+    let imp = world.spawn_prefab("imp", [0.0, 0.0]).unwrap();
+    step(&mut world, &mut schedule);
+    assert_eq!(max_health(&world, imp), Some(31.0), "30 at 6, and its 1");
+}
+
+#[test]
+fn a_level_change_moves_a_curve_base_and_keeps_healths_fraction() {
+    let (mut world, mut schedule, _) = curved_rig();
+    world.resource_mut::<DataRegistry>().insert(
+        "veteran_xp",
+        Curve::new([(1.0, 0.0), (2.0, 10.0), (3.0, 30.0)]),
+    );
+    let mut prefabs = world.remove_resource::<PrefabRegistry>().unwrap();
+    prefabs.insert(
+        "veteran".to_owned(),
+        serde_json::from_value::<PrefabData>(json!({ "components": {
+            "level": { "counter": "xp", "curve": "veteran_xp" },
+            "stats": { "max_health": { "curve": "monster_life" } }
+        } }))
+        .unwrap(),
+    );
+    world.insert_resource(prefabs);
+    let veteran = world.spawn_prefab("veteran", [0.0, 0.0]).unwrap();
+    world.insert(veteran, Health::new(40.0));
+    world.insert(veteran, crate::Counters::new());
+    step(&mut world, &mut schedule);
+    crate::damage(&mut world, veteran, 20.0);
+    world.get_mut::<Stats>(veteran).unwrap().add_modifier(
+        Stats::MAX_HEALTH,
+        "rare",
+        Modifier::Pct(1.0),
+    );
+    step(&mut world, &mut schedule);
+    let health = world.get::<Health>(veteran).unwrap();
+    assert_eq!(
+        (health.current(), health.max()),
+        (40.0, 80.0),
+        "half of 40 × 2"
+    );
+    // Level 3 at 30: the base moves at the step after the climb, the
+    // modifier and the fraction kept.
+    world
+        .get_mut::<crate::Counters>(veteran)
+        .unwrap()
+        .set("xp", 30);
+    step(&mut world, &mut schedule);
+    assert_eq!(world.get::<Level>(veteran).unwrap().level(), 3);
+    step(&mut world, &mut schedule);
+    let stats = world.get::<Stats>(veteran).unwrap();
+    assert_eq!(stats.base(Stats::MAX_HEALTH), Some(60.0), "40 + 370 × 2/37");
+    let health = world.get::<Health>(veteran).unwrap();
+    assert_eq!((health.current(), health.max()), (60.0, 120.0));
+}
+
+#[test]
+fn a_curve_stat_saves_its_curve_and_a_plain_save_its_bytes() {
+    // What a save builds per stat, and the kept box, hold their sizes.
+    assert_eq!(std::mem::size_of::<StatFields>(), 48);
+    assert_eq!(std::mem::size_of::<Kept>(), 24);
+    let (mut world, mut schedule, source) = curved_rig();
+    let brute = spawn_from(&mut world, source, "brute");
+    world.get_mut::<Stats>(brute).unwrap().add_modifier(
+        Stats::MAX_HEALTH,
+        "rare",
+        Modifier::Pct(2.75),
+    );
+    step(&mut world, &mut schedule);
+    let stats = world.get::<Stats>(brute).unwrap().clone();
+    assert_eq!(stats.get(Stats::MAX_HEALTH), Some(1537.5), "410 × 3.75");
+    assert_eq!(
+        serde_json::to_string(&stats).unwrap(),
+        r#"{"crit_multiplier":{"base":1.5,"min":1.0,"max":null},"max_health":{"curve":"monster_life","min":1.0,"max":null,"modifiers":[["rare",{"pct":2.75}]]}}"#,
+        "its curve in its base's place"
+    );
+    let saved = tungsten_core::save::capture_world(&world).unwrap();
+    let restored = |life: Curve| {
+        let (mut fresh, ..) = curved_rig();
+        fresh
+            .resource_mut::<DataRegistry>()
+            .insert("monster_life", life);
+        tungsten_core::save::restore_world(&mut fresh, &saved, &(Restored,)).unwrap();
+        let held: Vec<Stats> = fresh
+            .query::<(&Stats, &Level)>()
+            .map(|(stats, _)| stats.clone())
+            .collect();
+        assert_eq!(held.len(), 1, "the brute came back");
+        held.into_iter().next().unwrap()
+    };
+    // Read at once at the saved level, so the restore reads as the save.
+    let same = restored(Curve::new([(1.0, 40.0), (38.0, 410.0), (100.0, 2000.0)]));
+    assert_eq!(same, stats);
+    // The curve of the day.
+    let today = restored(Curve::new([(1.0, 50.0), (38.0, 500.0)]));
+    assert_eq!(today.base(Stats::MAX_HEALTH), Some(500.0));
+    assert_eq!(today.get(Stats::MAX_HEALTH), Some(1875.0));
+    // A save without a curve keeps its bytes: lines, modifiers and bounds.
+    let mut plain = Stats::new()
+        .with("armor", 2.0)
+        .with_bounds("armor", 0.0, 10.0);
+    plain.add_modifier("armor", "plate", Modifier::Add(1.0));
+    plain.add_line("luck", "base", Line::new(Modifier::Add(1.0)));
+    assert_eq!(
+        serde_json::to_string(&plain).unwrap(),
+        r#"{"armor":{"base":2.0,"min":0.0,"max":10.0,"modifiers":[["plate",{"add":1.0}]]},"luck":{"min":null,"max":null,"lines":[["base",{"modifier":{"add":1.0}}]]}}"#
+    );
+    let back: Stats = serde_json::from_str(&serde_json::to_string(&plain).unwrap()).unwrap();
+    assert_eq!(back, plain);
+    assert!(
+        back.kept
+            .as_deref()
+            .is_some_and(|kept| kept.curves().is_empty())
+    );
+    // A record no restore hook read, as an area's: its first step reads
+    // the curve before any item takes the stand-in, so the health it
+    // holds keeps its share exactly.
+    let record: Stats = serde_json::from_str(&serde_json::to_string(&stats).unwrap()).unwrap();
+    assert_eq!(record.base(Stats::MAX_HEALTH), Some(0.0), "a stand-in");
+    let entered = world.spawn_with((record, Level::fixed(38), Health::new(1537.5)));
+    crate::damage(&mut world, entered, 537.5);
+    step(&mut world, &mut schedule);
+    let health = world.get::<Health>(entered).unwrap();
+    assert_eq!((health.current(), health.max()), (1000.0, 1537.5));
+}
+
+#[test]
+fn base_and_curve_together_are_refused() {
+    let (world, ..) = curved_rig();
+    let components = world.resource::<ComponentRegistry>();
+    let check = |value: serde_json::Value| {
+        components
+            .check_in("stats", &value, &world)
+            .map_err(|e| e.to_string())
+    };
+    for (bad, why) in [
+        (
+            json!({ "max_health": { "base": 10, "curve": "monster_life" } }),
+            "`base` and `curve` together",
+        ),
+        (
+            json!({ "max_health": { "lines": [] } }),
+            "missing field `base`",
+        ),
+        (
+            json!({ "max_health": { "curve": "monster_life", "spare": 0 } }),
+            "unknown field `spare`",
+        ),
+    ] {
+        let error = check(bad.clone()).unwrap_err();
+        assert!(error.contains(why), "{bad}: {error}");
+    }
+    assert_eq!(
+        check(json!({ "max_health": { "curve": "nowhere" } })).unwrap_err(),
+        "component `stats`, field `max_health.curve`: unknown curves `nowhere`"
+    );
+    assert!(check(json!({ "max_health": { "curve": "monster_life" } })).is_ok());
+    // A curve's values lie within its stat's bounds, as a base does.
+    assert_eq!(
+        check(json!({ "crit_multiplier": { "curve": [[1, 1.5], [20, 0.5]] } })).unwrap_err(),
+        "component `stats`, field `crit_multiplier.curve`: unknown curve whose values its stat's bounds hold `crit_multiplier = 0.5 at 20`"
+    );
+    // A save refuses both together too.
+    let error = serde_json::from_value::<Stats>(
+        json!({ "max_health": { "base": 10.0, "curve": "monster_life", "min": 1.0 } }),
+    )
+    .unwrap_err()
+    .to_string();
+    assert!(error.contains("`base` and `curve` together"), "{error}");
+}

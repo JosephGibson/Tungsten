@@ -15,6 +15,7 @@ use crate::foundation::inspect::register_rows;
 use crate::foundation::phases::{Phase, ensure_phases};
 use crate::foundation::tags::{TagFilter, Tags};
 use crate::foundation::{non_negative, positive};
+use crate::lifecycle::hit_stop::Stopped;
 use crate::motion::oscillator::Oscillator;
 use crate::motion::platformer::PLATFORMER_CONTROLLER;
 use crate::motion::slide::step_dt;
@@ -1115,7 +1116,8 @@ impl From<PathFollower> for FollowerSave {
 /// Steps every follower but a stopped or a paused one, which stands, then
 /// adds an oscillating body's wave to its velocity and sends the step's
 /// `arrived` and `departed` cue events that something names, through the
-/// kit's list. The query stays four columns
+/// kit's list; one whose own time a hit stopped waits, its velocity kept.
+/// The query stays four columns
 /// wide, the entity in the oscillator's place, since each column widens
 /// the list a query collects each call, which example 01's guard pins;
 /// `followers` is the step's scratch list, reserved at build.
@@ -1125,9 +1127,13 @@ fn path_follow(world: &mut World, followers: &mut Vec<(Entity, Ends)>) {
         return;
     }
     followers.clear();
+    let stopped = Stopped::of(world);
     for (entity, follower, position, velocity) in
         world.query_mut::<(Entity, &mut PathFollower, &Position, &mut Velocity)>()
     {
+        if stopped.has(entity) {
+            continue;
+        }
         let moved = if follower.is_finished() || follower.paused {
             velocity.0 = Vec2::ZERO;
             Ends::default()

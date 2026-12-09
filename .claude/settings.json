@@ -3,6 +3,41 @@
   "env": {
     "CLAUDE_CODE_GLOB_NO_IGNORE": "false"
   },
+  "disableClaudeAiConnectors": true,
+  "skillOverrides": {
+    "dataviz": "user-invocable-only",
+    "artifact-design": "user-invocable-only",
+    "artifact-diagramming": "user-invocable-only",
+    "artifact-capabilities": "user-invocable-only",
+    "update-config": "user-invocable-only",
+    "keybindings-help": "user-invocable-only",
+    "simplify": "user-invocable-only",
+    "ship-local": "user-invocable-only",
+    "steward": "user-invocable-only",
+    "fewer-permission-prompts": "user-invocable-only",
+    "claude-approvals": "user-invocable-only",
+    "loop": "user-invocable-only",
+    "schedule": "user-invocable-only",
+    "claude-api": "user-invocable-only",
+    "run": "user-invocable-only",
+    "plugin-authoring": "user-invocable-only",
+    "init": "user-invocable-only",
+    "security-review": "user-invocable-only",
+    "caveman": "off",
+    "find-skills": "off",
+    "context7:context7-mcp": "off",
+    "anthropic-skills:built-in-browser": "off",
+    "anthropic-skills:chrome-browser": "off",
+    "anthropic-skills:computer-use": "off",
+    "anthropic-skills:deep-research": "off",
+    "anthropic-skills:docs": "off",
+    "anthropic-skills:docx": "off",
+    "anthropic-skills:google-workspace": "off",
+    "anthropic-skills:import-memory": "off",
+    "anthropic-skills:pdf": "off",
+    "anthropic-skills:pptx": "off",
+    "anthropic-skills:xlsx": "off"
+  },
   "permissions": {
     "allow": [
       "Bash(just --list)",
@@ -38,5 +73,48 @@
       "Bash(fd --type f . crates examples scripts)",
       "Bash(ast-grep --version)"
     ]
+  },
+  "autoCompactWindow": 400000,
+  "hooks": {
+    "PreCompact": [
+      {
+        "matcher": "",
+        "hooks": [
+          {
+            "type": "command",
+            "timeout": 30,
+            "command": "python3 -I -B \"$CLAUDE_PROJECT_DIR\"/scripts/claude/precompact.py"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "timeout": 15,
+            "command": "python3 -I -B \"$CLAUDE_PROJECT_DIR\"/scripts/claude/format-rust.py"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "matcher": "",
+        "hooks": [
+          {
+            "type": "command",
+            "timeout": 150,
+            "command": "python3 -I -B \"$CLAUDE_PROJECT_DIR\"/scripts/claude/stop-check.py"
+          }
+        ]
+      }
+    ]
+  },
+  "statusLine": {
+    "type": "command",
+    "command": "python3 -I -B \"$CLAUDE_PROJECT_DIR\"/scripts/claude/statusline.py"
   }
 }

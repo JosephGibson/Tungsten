@@ -1,0 +1,17 @@
+{
+  "tag": "plated_drone",
+  "components": {
+    "tags": [
+      "team.enemy"
+    ],
+    "health": {
+      "max": 40,
+      "invulnerability": 0.25
+    },
+    "hurtbox": {
+      "shape": {
+        "circle": 8
+      }
+    }
+  }
+}

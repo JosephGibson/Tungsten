@@ -1,0 +1,24 @@
+{
+  "tag": "brigand",
+  "components": {
+    "rigid_body": {
+      "kind": "kinematic",
+      "shape": {
+        "kind": "aabb",
+        "half_extents": [
+          6,
+          6
+        ]
+      }
+    },
+    "tags": [
+      "villager"
+    ],
+    "interactor": {
+      "reach": 40
+    },
+    "relations": {
+      "faction": "brigands"
+    }
+  }
+}

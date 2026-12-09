@@ -18,6 +18,15 @@
 //! frame, it pops the game's states down to the bottom and replaces that,
 //! on each frame with no state request waiting, so a state the game pushes
 //! later goes too; what a stage owns spawns once it alone is on the stack.
+//!
+//! Under the isometric view (redo 8.12) a `cursor` step's world point and a
+//! `camera` centre are ground points, which land where
+//! [`Orientation::screen_at`] and [`Orientation::to_view`] put them, and a
+//! staged fit covers the [`Orientation::view_rect`] of the stage's ground
+//! extent; `overlay`'s `view` turns on the [`ViewOverlay`]. Under a
+//! `Floors` table (redo 8.13) a `cursor` step's world point on a `floor`
+//! rises by that floor's lift, and a staged room's fit grows by its highest
+//! floor's lift, a roof's among them, and its lowest's drop.
 
 use std::ops::Range;
 use std::path::Path;
@@ -33,9 +42,9 @@ use tungsten_core::script::{
 use tungsten_core::ui::UiTree;
 use tungsten_core::{
     AmbientLight, AnimationRegistry, AnimationState, AssetRegistry, CameraState, ComponentRegistry,
-    Entity, InputState, ParticleConfigRegistry, ParticleEmitter, ParticleEmitterState, Position,
-    PrefabRegistry, PrevPosition, Sprite, SpriteAsset, TilemapData, TilemapRegistry, Transform,
-    Velocity, Visibility, World, WorldLabel, WorldLabels,
+    Entity, Floors, InputState, Orientation, ParticleConfigRegistry, ParticleEmitter,
+    ParticleEmitterState, Position, PrefabRegistry, PrevPosition, Sprite, SpriteAsset, TilemapData,
+    TilemapRegistry, Transform, Velocity, Visibility, World, WorldLabel, WorldLabels,
 };
 
 use crate::app::WindowSize;
@@ -46,6 +55,7 @@ use crate::input_bridge;
 use crate::logging::LogTally;
 use crate::physics_debug::PhysicsDebugOverlay;
 use crate::state::{GameState, SceneEntity, StateContext, StateId, StateStack};
+use crate::view_overlay::ViewOverlay;
 
 /// The engine's empty state a `stage` step holds.
 pub(crate) const SCRIPT_STAGE: StateId = "script_stage";
@@ -337,8 +347,12 @@ pub(crate) struct ScriptRunner {
     waiting: Vec<(usize, Staged)>,
     holds: Vec<Hold>,
     labels: Vec<(String, Vec2)>,
-    /// What the stage holds, for `{"fit": "staged"}`: top-left, bottom-right.
+    /// What the stage holds, for `{"fit": "staged"}`: top-left, bottom-right,
+    /// on the ground.
     bounds: Option<(Vec2, Vec2)>,
+    /// How far the staged rooms' floors draw up and down the screen (redo
+    /// 8.13): the highest floor's lift and the lowest's, 0 without floors.
+    lifts: (f32, f32),
     camera: Option<CameraView>,
     /// The game's camera while the override draws.
     game_camera: Option<CameraState>,
@@ -365,6 +379,7 @@ impl ScriptRunner {
             holds: Vec::new(),
             labels: Vec::new(),
             bounds: None,
+            lifts: (0.0, 0.0),
             camera: None,
             game_camera: None,
             ui: true,
@@ -635,11 +650,15 @@ impl ScriptRunner {
             Verb::Cursor(cursor) => {
                 let at = match cursor {
                     Cursor::Window([x, y]) => Vec2::new(x, y),
-                    Cursor::World(point) => world
-                        .get_resource::<CameraState>()
-                        .copied()
-                        .unwrap_or_default()
-                        .world_to_screen(Vec2::from_array(point)),
+                    // A ground point under the isometric view (redo 8.12).
+                    Cursor::World(point) => Orientation::of(world).screen_at(
+                        &world
+                            .get_resource::<CameraState>()
+                            .copied()
+                            .unwrap_or_default(),
+                        Vec2::from_array(point),
+                    ),
+                    Cursor::Floor(point, floor) => floor_cursor(world, point, floor),
                 };
                 input(world)?.update_cursor_position(at.x, at.y);
             }
@@ -689,6 +708,12 @@ impl ScriptRunner {
                 }
                 if let Some(on) = overlay.kit {
                     kit_overlay(world, on)?;
+                }
+                if let Some(on) = overlay.view {
+                    world
+                        .get_resource_mut::<ViewOverlay>()
+                        .ok_or("the World has no ViewOverlay")?
+                        .enabled = on;
                 }
             }
             Verb::Ui(on) => self.ui = on,
@@ -795,6 +820,7 @@ impl ScriptRunner {
                     .and_then(|maps| maps.get(&room))
                     .map_or(Vec2::ZERO, TilemapData::pixel_size);
                 self.grow_bounds(Vec2::ZERO, size);
+                self.grow_lifts(room_lifts(world, &room));
             }
             Staged::Generate(GenerateStep {
                 generator,
@@ -814,6 +840,7 @@ impl ScriptRunner {
                         .and_then(|maps| maps.get(room))
                         .map_or(Vec2::ZERO, TilemapData::pixel_size);
                     self.grow_bounds(origin, origin + size);
+                    self.grow_lifts(room_lifts(world, room));
                 }
             }
             // The patch's spawns take the instance's `SceneEntity` through
@@ -902,22 +929,48 @@ impl ScriptRunner {
         });
     }
 
+    fn grow_lifts(&mut self, (up, down): (f32, f32)) {
+        self.lifts = (self.lifts.0.max(up), self.lifts.1.min(down));
+    }
+
     /// The camera `view` draws with at the window's size; `None` for a fit
-    /// with nothing staged.
+    /// with nothing staged. Under the isometric view (redo 8.12) a centre is
+    /// a ground point, the view centred on its view point, and a fit covers
+    /// [`Orientation::view_rect`] of what the stage holds, its top raised by
+    /// the tallest tile's height past its cell.
     fn override_camera(&self, world: &World, view: CameraView) -> Option<CameraState> {
         let viewport = world
             .get_resource::<WindowSize>()
             .map_or(Vec2::new(1280.0, 720.0), |size| {
                 Vec2::new(size.width as f32, size.height as f32)
             });
+        let orientation = Orientation::of(world);
         let (center, zoom) = match view {
-            CameraView::Zoom { center, zoom } => (Vec2::from_array(center), zoom),
+            CameraView::Zoom { center, zoom } => {
+                (orientation.to_view(Vec2::from_array(center)), zoom)
+            }
             CameraView::ViewHeight {
                 center,
                 view_height,
-            } => (Vec2::from_array(center), viewport.y / view_height),
+            } => (
+                orientation.to_view(Vec2::from_array(center)),
+                viewport.y / view_height,
+            ),
             CameraView::FitStaged => {
                 let (min, max) = self.bounds?;
+                let (mut min, mut max) = orientation.view_rect(min, max);
+                // Under the view a tile stands up from its cell's bottom
+                // vertex at its sprite's height: the tallest's excess over
+                // its cell rises above the diamond's top.
+                if orientation.is_isometric() {
+                    min.y -= tallest_tile_excess(world);
+                }
+                // A staged room's floors draw lifted by their storeys (redo
+                // 8.13): the highest's top rises and the lowest's bottom
+                // drops.
+                let (up, down) = self.lifts;
+                min.y -= up;
+                max.y -= down;
                 let size = (max - min).max(Vec2::ONE);
                 let fit = (viewport / size).min_element() * 0.9;
                 // Whole steps keep pixel art's pixels even.
@@ -930,6 +983,65 @@ impl ScriptRunner {
         camera.position = center - viewport / (2.0 * zoom);
         Some(camera)
     }
+}
+
+/// How far staged room `room`'s floors draw up and down the screen (redo
+/// 8.13): its highest floor's lift, a roof's above its top level among
+/// them, and its lowest's, each by its own storey; nothing for a room
+/// without floors, whatever table the World holds.
+fn room_lifts(world: &World, room: &str) -> (f32, f32) {
+    let Some(floors) = (world.get_resource::<tungsten_core::assets::RoomRegistry>())
+        .and_then(|rooms| rooms.compiled(room))
+        .and_then(|compiled| compiled.floors.as_deref())
+    else {
+        return (0.0, 0.0);
+    };
+    let (mut low, mut high) = (floors.lowest(), floors.highest());
+    if let Some(map) = (world.get_resource::<TilemapRegistry>()).and_then(|maps| maps.get(room)) {
+        for index in 0..map.layers.len() {
+            let floor = map.layer_draw(index).floor;
+            (low, high) = (low.min(floor), high.max(floor));
+        }
+    }
+    (floors.lift(high), floors.lift(low))
+}
+
+/// Where a `cursor` step's world point on `floor` lands in the window
+/// (redo 8.13): its ground point under the isometric view, drawn lifted by
+/// `floor`'s lift under a [`Floors`] table, through the game's camera.
+fn floor_cursor(world: &World, point: [f32; 2], floor: i8) -> Vec2 {
+    let camera = world
+        .get_resource::<CameraState>()
+        .copied()
+        .unwrap_or_default();
+    let lift = world
+        .get_resource::<Floors>()
+        .map_or(0.0, |floors| floors.lift(floor));
+    let view = Orientation::of(world).to_view(Vec2::from_array(point)) - Vec2::new(0.0, lift);
+    camera.world_to_screen(view)
+}
+
+/// How far the tallest tile of the World's maps rises past its cell under
+/// the isometric view: its sprite's height over the cell's, 0 for none.
+fn tallest_tile_excess(world: &World) -> f32 {
+    let (Some(tilemaps), Some(assets)) = (
+        world.get_resource::<TilemapRegistry>(),
+        world.get_resource::<AssetRegistry>(),
+    ) else {
+        return 0.0;
+    };
+    let mut excess = 0.0_f32;
+    for instance in world.query::<&tungsten_core::TilemapInstance>() {
+        let Some(data) = tilemaps.get(&instance.id) else {
+            continue;
+        };
+        for sprite in &data.tileset {
+            if let Some(asset) = assets.get_sprite(sprite) {
+                excess = excess.max(asset.height as f32 - data.tile_width as f32);
+            }
+        }
+    }
+    excess
 }
 
 fn input(world: &mut World) -> Result<&mut InputState, String> {

@@ -81,16 +81,21 @@
 //!   the action map read into what each entity means to do, which the
 //!   movers take. [`StateMachine`] and [`StateMachinePlugin`]: a per-entity
 //!   state with enter, exit and update hooks. [`cursor_to_world`]: the
-//!   world point under the cursor. [`Aim`] and [`AimPlugin`]: the direction
+//!   world point under the cursor, and [`cursor_floor`] the floor it
+//!   points on. [`Aim`] and [`AimPlugin`]: the direction
 //!   an entity aims in, from its intent, the cursor, its movement or a
 //!   target. [`Ability`], [`Abilities`], [`use_ability`], [`AbilityUsed`]
 //!   and [`AbilitiesPlugin`]: what an entity can do on a trigger (an
 //!   action pressed or held, an interval, or the `ability` cue action), at
 //!   a cost, with a cooldown and charges, at a target, along the aim or the
-//!   movement ([`Direction`]): a spawn (from its centre with
-//!   [`centre_of`], its motion kept, or a [`Lob`] onto the aim's point by
-//!   [`lob_velocity`]), an effect, an impulse or a hitbox window; the
-//!   `abilities` data kind and scene component.
+//!   movement or away from the target ([`Direction`]): a spawn (from its
+//!   centre with [`centre_of`], its motion kept, or a [`Lob`] onto the
+//!   aim's point by [`lob_velocity`]), a [`Volley`] of rounds fanned,
+//!   ringed or spun, its count, pierce, chain and fork from a skill's
+//!   sheet, an effect, an impulse (a negative one a recoil) or a hitbox
+//!   window; a [`Weapon`]'s bloom, bursts and a skill's repeats, spin-up
+//!   and charge levels, and a magazine's reload; the `abilities` data kind
+//!   and scene component.
 //! - **Motion.** [`PlatformerController`] and
 //!   [`PlatformerControllerPlugin`]: a platformer character on a kinematic
 //!   body, with a ground check, coyote time, a jump buffer and variable
@@ -117,12 +122,124 @@
 //!   before the physics step, a kinematic body has one kit driver, the
 //!   constraints correct after the step, and presentation writes once a
 //!   frame, one kit writer per channel.
+//! - **Navigation.** [`Navigator`], [`NavGoal`], [`navigate`] and
+//!   [`NavPlugin`]: a `top_down_mover` walked to the first of its goals that
+//!   resolves (a point, a room's place or a [`Target`]) by paths on the grid,
+//!   searching again as its goal moves or the walls change, arriving once a
+//!   goal with the cue event `arrived`. [`Door`]: a static body that stands
+//!   open while a condition holds, meeting nothing, and shut, blocking the
+//!   grid cells it covers, otherwise. [`take_link`] and [`LinkError`]: a
+//!   stair or ladder, a room's place whose `to` names another of its places
+//!   on another floor, crossed at once or after its climb. [`Walker`], [`Ahead`] and
+//!   [`WalkerPlugin`]: a `platformer_controller` walked by what its casts
+//!   find ahead, hopping a body or a wall, walking off a drop, leaping a
+//!   gap its reach spans and turning or stopping at its ends.
+//!   [`find_path`], [`NavPath`] and
+//!   [`NavEnd`]: an A\* path for a body over a grid of a map placement's
+//!   cells as its mover's own casts meet them, round walls with no corner
+//!   cut, pulled straight where its box passes, ending complete, near,
+//!   bounded or unreachable. [`NavGrids`]: the grids, built per placement
+//!   and filter and kept up to date by the map's journal, and the searches
+//!   waiting for them. [`NavBudget`]: a search's node bound and the searches
+//!   a step serves.
+//! - **AI.** [`Perception`], [`Recall`], [`Sense`], [`PerceptionCounts`]
+//!   and [`PerceptionPlugin`]: sight, throttled and staggered, past walls,
+//!   cover, smoke and the dark, hearing of noises within reach, a memory
+//!   that ages and forgets, and sharing within reach, a sighting pushing
+//!   the cue event `spotted` and a noise heard `heard`; a navigator's
+//!   `remembered` goal walks to its freshest record. [`make_noise`],
+//!   [`make_noise_on`] and [`Noises`]: a noise at a point, on a floor, the
+//!   cue action `noise`'s too.
+//!   [`SmartObject`], [`Advert`], [`Reservations`], [`Reservation`],
+//!   [`reserve`], [`release_place`], [`reserved`], [`reservation_of`] and
+//!   [`SmartObjectsPlugin`]: what an object offers, as adverts that name
+//!   the needs a use satisfies, its behaviour and its places, each place
+//!   held by one holder and each holder holding one, a player's use
+//!   holding the first advert with room while its focus stays. [`Mind`],
+//!   [`MindBudget`], [`MindCounts`], [`rethink`], [`behaviour_done`] and
+//!   [`MindPlugin`]: a holder that scores the adverts near it by its
+//!   `minds` entry's considerations, through curves and compensated for
+//!   their count, weighted by a stat's lines in the candidate's context,
+//!   with inertia and keyed ties, and runs the winner's `behaviours` entry:
+//!   `go`, `use`, `wait`, `cue` and `release` steps that abort and release
+//!   its place, or a game's state machine in their place.
+//!   [`explain_choice`], [`ChoiceRecord`], [`CandidateRecord`] and
+//!   [`ConsiderationRecord`]: a mind's choice as it scores it, each
+//!   consideration's reading, the weight's lines and the winner, printed as
+//!   the simulation design's §10.3 table and kept in [`KitExplain`].
+//!   [`cover_points`]: the places a holder's footprint stands on its
+//!   navigator's grid beside a blocked cell that blocks its line to a
+//!   threat, which a mind's `cover` offers as adverts of one place, its
+//!   `threat`, `cover`, `flank` and `range` inputs reading them.
+//!   [`Squad`], [`Squads`], [`SquadBoard`], [`SquadThreat`], [`squad_of`]
+//!   and [`SquadPlugin`]: members of one id share a board, its freshest
+//!   hostile sighting told to each and its centre the flank's line, its
+//!   morale falling by each death and breaking once under its line.
+//!   [`Neighbours`] and [`neighbours_within`]: one index a step over every
+//!   mover's, perceiver's and mind's point, bodiless ones included, by
+//!   square cells in a fixed order, which perception's sharing and hearing
+//!   read in place of their scans. [`AiDetail`], [`AiBand`] and [`ai_band`]:
+//!   each member near or far by its distance to the view, a far one's
+//!   looks, rechecks and searches for a moving goal rarer. [`AiQueue`],
+//!   [`AiWork`] and [`AiBudget`]: one queue of the AI's deferred work, its
+//!   looks, choices, searches and refreshes, each lane served near before
+//!   far and oldest first under its budget or a step cap's share.
+//!   [`Pattern`], [`PatternPlugin`], [`explain_steer`], [`SteerRecord`],
+//!   [`SteerDirection`] and [`CrowdCounts`]: a top-down mover steered by
+//!   context, its `patterns` entry's contributors (its navigator's path,
+//!   seek, flee, wander, keep range, strafe, follow, separation, alignment,
+//!   cohesion, a passing side, walls, hazards and areas) writing interest
+//!   and danger over its directions and a queue cutting its speed behind a
+//!   neighbour ahead, each holder mapped alone on the workers from the
+//!   step's snapshot and applied in the World's order. [`Surround`],
+//!   [`SurroundRing`], [`Formation`], [`Slots`], [`HeldSlot`], [`SlotKind`]
+//!   and [`slot_of`]: rings of slots about a target and offsets in an
+//!   anchor's frame, each held by one holder whose `surround` or
+//!   `formation` contributor aims there, taken nearest first in the World's
+//!   order and kept until a drop. [`Influence`], [`InfluencePlugin`] and
+//!   [`influence_at`]: each `influence` layer's value over the cells of the
+//!   placements its sources stand on, refreshed in the queue's lane and
+//!   decaying between, which a pattern's `influence` contributor reads as
+//!   danger and a mind's `influence` input as a candidate's level.
+//!   Relations (redo 8.14's second plan): [`Relations`], [`FactionTable`],
+//!   [`Stance`], [`stance`], [`hostile`], [`Who`] and [`RelationsPlugin`]:
+//!   a character's faction, whose `factions` entry gives its members'
+//!   stance toward each other faction, one-sided, behind one hostility
+//!   query that sight, sharing, minds' and squads' `hostile`, a `nearest`
+//!   target, conditions, a mind's `stance` input and an influence layer's
+//!   `faction` read; a `Who` is a tag filter with an optional stance.
+//!   [`opinion`], [`add_opinion`] and [`set_opinion`]: a character's
+//!   opinion of another, −100 to 100, sparse and bounded, or a member
+//!   counter its faction links for rated characters; a rated character's
+//!   reputation is a game counter. `stance` reads opinion, then
+//!   reputation, then the matrix, the first band that is not neutral; the
+//!   cue action, condition form and mind input `opinion` write and read it.
+//!   [`AttackTokens`] and [`TokensPlugin`]: a target's attack tokens by
+//!   kind, which a behaviour's `attack` step takes before it closes and
+//!   gives back after its strike, a nearer waiter taking an unstruck
+//!   holder's. [`ThreatTable`] and [`ThreatPlugin`]: a holder's threats
+//!   by entity, from the damage each deals it, its closeness and taunts,
+//!   halving each half-life, which the mind input `threat_level` reads.
+//!   [`make_act`] and [`Acts`]: an act of the `acts` kind, which its
+//!   victim and the perceivers with relations that see its actor witness,
+//!   keeping a record, moving their opinion of the actor and a rated
+//!   actor's reputation, and which sharing tells once; the cue action
+//!   `act`, the cue event `witnessed` and the mind input `witnessed`.
+//!   [`describe_agent`]: one character's faction, opinions, records,
+//!   tokens, slot, meeting and threats, which the `agent` probe reads.
 //! - **Lifecycle.** [`Lifetime`] and [`LifetimePlugin`]: an entity
-//!   despawned once its time on the game clock has passed.
+//!   despawned once its time on the game clock has passed. [`hit_stop`],
+//!   [`stopped`], [`HitStops`] and [`HitStopPlugin`]: an entity's own time
+//!   stopped for a few steps from the next while the World runs on, its
+//!   movement, windows and timers waiting, its intent holding with its
+//!   presses kept for its first free step, and its clips holding.
 //!   [`DespawnOutside`] and [`DespawnOutsidePlugin`]: one despawned once it
 //!   leaves a world-space box or the camera's view. [`Spawner`] and
 //!   [`SpawnerPlugin`]: a prefab spawned at an entity's position once per
-//!   interval of game time. [`Cooldown`], [`CooldownElapsed`] and
+//!   interval of game time. [`Waves`], [`start_waves`] and [`WavesPlugin`]:
+//!   a schedule of waves, each wave's groups spawned at points in turn, the
+//!   next starting after the last clears and rests or at its own time.
+//!   [`Cooldown`], [`CooldownElapsed`] and
 //!   [`CooldownPlugin`]: a repeating countdown with an optional jitter.
 //!   [`SpawnChildren`] and [`SpawnChildrenPlugin`]: prefabs spawned once
 //!   as an entity's children. [`KIT_DESPAWN`]: the kit's end-of-step
@@ -140,7 +257,9 @@
 //!   [`ProjectileExpired`], [`ProjectileBounced`], [`ProjectilePassed`],
 //!   [`WallContact`] and [`ProjectilePlugin`]: a bolt that ends at its first
 //!   hit, its first wall or its range, unless it pierces, turns at a wall in
-//!   its bounce layers or passes one in its pass layers.
+//!   its bounce layers or passes one in its pass layers; a volley's rounds
+//!   and their children strike a target once, fork in two and chain to the
+//!   nearest target left, at most 64 alive.
 //!   [`Pickup`], [`PickedUp`] and [`PickupPlugin`]: collected once, drawn in
 //!   by a magnet. [`Interactor`], [`Interactable`], [`Interacted`] and
 //!   [`InteractPlugin`]: the nearest interactable in reach whose filters
@@ -212,7 +331,9 @@
 //!   on Cancel.
 //! - **Items.** [`ItemBase`], [`Affix`], [`Item`], [`built`] and
 //!   [`ItemsPlugin`]: the `item_bases` and `affixes` kinds and an item
-//!   instance checked at load, built into its name and lines. [`Inventory`],
+//!   instance checked at load, built into its name and lines; [`Spoils`]
+//!   and [`freshness`]: food that spoils by world time, a stage's use list
+//!   running in place of its base's. [`Inventory`],
 //!   [`give`], [`take`], [`move_item`], [`use_item`], [`use_item_on`] and
 //!   [`use_item_at`]: a bag of cells and worn slots, each worn item one
 //!   status apart from every other. [`GroundItem`] and [`drop_item`]: an item lying on a
@@ -220,6 +341,33 @@
 //!   [`sell`] and [`ShopsPlugin`]: the `shops` kind and one visit at a time,
 //!   opened in data by the `shop` cue action. The umbrella's
 //!   `tungsten::items` draws the inventory and the shop.
+//! - **Build.** [`build::BuildPlugins`]: the opt-in build domain
+//!   (`D-331`, `D-332`), added after the kit's set. [`build::Support`] and [`build::SupportsPlugin`]:
+//!   the `supports` kind, linked to a skill by its holder's entry or
+//!   [`Abilities::link`], applying its lines and added tags at each use
+//!   while its filter passes the skill's own tags and its group is free,
+//!   each link's outcome in the sheet's [`SupportRecord`]s.
+//!   [`build::PassiveTree`], [`build::Passives`] and
+//!   [`build::PassivesPlugin`]: the `passive_trees` kind and the
+//!   `passives` component, whose nodes [`build::allocate`] and
+//!   [`build::refund`] change by the points a counter holds, each node's
+//!   lines on its holder under `passive:<node>`. [`build::explain_stat`]
+//!   and [`build::explain_hit`]: why a stat reads what it does, by an
+//!   entity's read or a skill's sheet, and a target's recent hits from
+//!   [`KitExplain`]'s ring, each from `&World`. [`build::Rarity`] and
+//!   [`build::ItemGenPlugin`]: the `rarities` kind, each item rarity's
+//!   weight, affix counts and caps, word lists and unique fallback, and
+//!   [`build::Unique`], the `uniques` kind. [`build::add_handler`]: named
+//!   Rust handlers a unique or a support calls on one of five
+//!   [`build::Hook`]s, equip, use, hit, kill and chain, run by
+//!   [`build::HANDLERS`]. [`build::roll_item`] and [`build::ItemRoll`]:
+//!   an item rolled from a seed of two draws and saved whole, and the
+//!   `roll_item` cue action that lays a kill's drops.
+//!   [`build::MonsterRarity`] and [`build::MonsterRarityPlugin`]: the
+//!   `monster_rarities` kind and the `monster_rarity` component, a
+//!   monster's rarity and affixes rolled at its first step and worn as an
+//!   item's lines. [`build::explain_item`]: an item's base, rarity,
+//!   affixes or unique, block and lines by its uid, from `&World`.
 //! - **Sim.** [`sim::SimPlugins`]: the opt-in simulation domain, added
 //!   after the kit's set. [`sim::SimClock`] and [`sim::Calendar`]: world
 //!   time in integer milliseconds by the steps that run, with seasons, a
@@ -231,7 +379,19 @@
 //!   holder-side factor stats, [`sim::BodyPlan`]s whose sites a hit, a
 //!   status and [`use_item_at`] carry, and [`sim::Space`]s with
 //!   membership, occupant statuses and contributions; [`sim::skip`] runs
-//!   to a time or a watched holder's wake. [`StatId`] reads a stat by its
+//!   to a time, a watched holder's wake or a storyteller's firing, and it
+//!   and an area's [`sim::catch_up`] run minded holders in abstract mode,
+//!   activities chosen on a five-minute grid.
+//!   [`sim::set_priority`]: a job's priority as a weight line;
+//!   [`sim::Stockpile`]s, whose cells a haul's `pick_up`, `go: "drop"` and
+//!   `drop` fill with ground items carried as [`sim::Hauling`] cargo;
+//!   [`sim::Blueprint`]s, hauled to and built by skill into tiles; and a
+//!   [`sim::Storyteller`] ([`sim::start_storyteller`]) pacing world cues by
+//!   wealth and time; a [`sim::Population`] of an area's members, made by
+//!   the `populations` kind at its first load and kept as rows while it is
+//!   unloaded; [`sim::Tier`]s, whose far characters drop their bodies,
+//!   sensors and interactors and walk bodiless, 32 a step each way by
+//!   [`AiDetail`]'s bands. [`StatId`] reads a stat by its
 //!   name's hash. The umbrella's `tungsten::sim::skip` refuses while a
 //!   screen change waits.
 //! - **Present.** [`AnimationPlugin`]: an animated sprite, whose
@@ -240,6 +400,8 @@
 //!   [`CharacterAnimatorPlugin`]: the clip a character's motion and facing
 //!   pick, rules over tags and motion, and one-shots over both. [`Facing`] and
 //!   [`FacingPlugin`]: the way an entity faces, turning it when asked.
+//!   [`AtPoint`] and [`AtPointPlugin`]: a child at a named point of its
+//!   parent's drawn sprite each frame, a light on it with it, `at_point`.
 //!   [`Looks`], [`TagLook`] and [`LooksPlugin`]: looks an entity shows
 //!   while its tags pass a filter, growing in over their time and mirrored
 //!   by its facing. [`HealthBar`] and [`HealthBarPlugin`]: a bar over an
@@ -249,14 +411,16 @@
 //!   camera follows. [`CameraRigPlugin`] and [`CameraRigId`]: a camera rig
 //!   in data, `camera_rig`; [`CameraZone`], a zone that raises its rig while
 //!   something is inside, `camera_zone`. [`SoundOnEvent`]: a manifest sound played once per
-//!   event. [`LabelStyle`] and [`float_label`]: how a cue's `label`, or a
-//!   game's own code, floats an amount. [`burst`], [`ParticleBurst`],
+//!   event. [`LabelStyle`], [`float_label`] and [`float_label_on`]: how a
+//!   cue's `label`, or a game's own code, floats an amount, on a floor. [`burst`], [`ParticleBurst`],
 //!   [`BurstBudget`] and [`BurstPlugin`]: a one-off particle burst under a
 //!   budget, a cue's `burst` or a game's own.
 //! - **Transform.** [`spawn_child`], [`Parent`], [`Children`],
 //!   [`LocalOffset`], [`despawn_recursive`] and [`HierarchyPlugin`]: the
 //!   hierarchy that moves children with their parents' positions after the
 //!   physics sync. Physics bodies live on root entities (`D-132`).
+//!   [`BodyPoints`], [`point`] and [`PointsPlugin`]: named points on a body,
+//!   given or its sprite's, read mirrored while it faces left, `points`.
 //!
 //! # Seeing the kit
 //!
@@ -279,6 +443,8 @@
 
 #![deny(missing_docs)]
 
+mod ai;
+pub mod build;
 mod chemistry;
 mod damage;
 mod foundation;
@@ -286,6 +452,7 @@ mod intent;
 mod items;
 mod lifecycle;
 mod motion;
+mod nav;
 mod overlap;
 mod present;
 mod react;
@@ -300,6 +467,35 @@ pub mod cutscene {
 mod story;
 mod transform;
 
+pub use ai::acts::{Acts, make_act};
+pub use ai::agent::{AgentAct, AgentMeeting, AgentRecord, describe_agent};
+pub use ai::behaviour::{BEHAVE, behaviour_done};
+pub use ai::choice::{
+    CandidateRecord, ChoiceRecord, ConsiderationRecord, EXPLAIN_CHOICE, explain_choice,
+};
+pub use ai::cover::cover_points;
+pub use ai::detail::{AI_QUEUE, AiBand, AiBudget, AiDetail, AiQueue, AiWork, ai_band};
+pub use ai::influence::{INFLUENCE, Influence, InfluencePlugin, influence_at};
+pub use ai::meetings::{Meet, Meeting, meeting_of};
+pub use ai::mind::{Mind, MindBudget, MindCounts, MindPlugin, THINK, rethink};
+pub use ai::neighbours::{NEIGHBOURS, Neighbours, neighbours_within};
+pub use ai::noise::{Noises, make_noise, make_noise_on};
+pub use ai::pattern::{
+    CrowdCounts, Pattern, PatternPlugin, STEER, SteerDirection, SteerRecord, explain_steer,
+};
+pub use ai::perception::{PERCEIVE, Perception, PerceptionCounts, PerceptionPlugin, Recall, Sense};
+pub use ai::relations::{
+    FactionTable, OPINION_LIMIT, RELATIONS, Relations, RelationsPlugin, Stance, Who, add_opinion,
+    hostile, opinion, set_opinion, stance,
+};
+pub use ai::slots::{Formation, HeldSlot, SlotKind, Slots, Surround, SurroundRing, slot_of};
+pub use ai::smart::{
+    Advert, Reservation, Reservations, SMART_OBJECTS, SmartObject, SmartObjectsPlugin, Stock, Work,
+    release_place, reservation_of, reserve, reserved,
+};
+pub use ai::squad::{SQUADS, Squad, SquadBoard, SquadPlugin, SquadThreat, Squads, squad_of};
+pub use ai::threat::{THREAT, ThreatPlugin, ThreatTable};
+pub use ai::tokens::{AttackTokens, TokensPlugin};
 pub use chemistry::blast::{Blast, blast};
 pub use chemistry::{
     CHEMISTRY, CHEMISTRY_TICK, Chemistry, ChemistryPlugin, ChemistryStats, Interaction, Output,
@@ -325,10 +521,11 @@ pub use foundation::describe::{
     Bound, ComponentDescription, FieldDescription, FieldType, KitDescriptions,
 };
 pub use foundation::explain::{
-    CritRecord, EXPLAIN_RECORDS, ExplainRecord, HitPartRecord, HitRecord, KitExplain, LineOutcome,
-    LineRecord, OriginStep, PartOrigin, PartRecord, ReadAt, ResistRecord, SheetRecord, StatRecord,
+    CritRecord, EXPLAIN_RECORDS, ExplainRecord, HitPartRecord, HitRecord, InertReason, KitExplain,
+    LineOutcome, LineRecord, OriginStep, PartOrigin, PartRecord, ReadAt, ResistRecord, SheetRecord,
+    StatRecord, SupportRecord,
 };
-pub use foundation::lines::{Line, Read, Scope, Sums, TagSet};
+pub use foundation::lines::{Line, Per, Read, Scope, Sums, TagSet};
 pub use foundation::phases::{
     KIT_INTENT, KIT_MOVE, KIT_OVERLAP, KIT_PRESENT, KIT_REACT, KIT_RESOLVE, KIT_TICK, Phase,
     ensure_phases,
@@ -348,18 +545,20 @@ pub use intent::ability::{
 };
 pub use intent::action_input::{ACTION_INPUT, ActionInput, ActionInputPlugin, Intent};
 pub use intent::aim::{AIM, Aim, AimPlugin};
-pub use intent::cursor::cursor_to_world;
+pub use intent::cursor::{cursor_floor, cursor_to_world};
 pub use intent::sheet::{Delivery, Skill, SkillLine};
 pub use intent::state_machine::{StateMachine, StateMachinePlugin};
+pub use intent::volley::Volley;
+pub use intent::weapon::Weapon;
 pub use items::ItemsPlugin;
 pub use items::affix::{Affix, AffixKind, AffixTier, AffixWeight};
-pub use items::base::{BuiltLine, ItemBase, WeaponBlock};
+pub use items::base::{BuiltLine, ItemBase, Spoils, WeaponBlock};
 pub use items::ground::{GROUND_ITEM_LABELS, GROUND_ITEM_TICK, GroundItem, drop_item};
 pub use items::inventory::{
     Inventory, ItemLedger, ItemPlace, ItemRefusal, WornSlot, count_of, give, give_item, inventory,
     move_item, take, use_item, use_item_at, use_item_on,
 };
-pub use items::item::{BuiltItem, Item, RolledAffix, built};
+pub use items::item::{BuiltItem, Item, RolledAffix, built, freshness};
 pub use items::shop::{
     Pays, PriceScale, Shop, ShopClosed, ShopEntry, ShopOpened, ShopRefusal, ShopVisit, ShopsPlugin,
     buy, end_shop, open_shop, price_of, sell, shop_stock, visit,
@@ -369,8 +568,13 @@ pub use lifecycle::children::{SPAWN_CHILDREN, SpawnChildren, SpawnChildrenPlugin
 pub use lifecycle::cooldown::{COOLDOWN_TICK, Cooldown, CooldownElapsed, CooldownPlugin};
 pub use lifecycle::despawn::{DESPAWN_OUTSIDE, DespawnOutside, DespawnOutsidePlugin, WorldBounds};
 pub use lifecycle::ended::KIT_DESPAWN;
+pub use lifecycle::hit_stop::{
+    HIT_STOP_HOLD, HIT_STOP_PRESENT, HIT_STOP_RELEASE, HIT_STOP_TICK, HitStopPlugin, HitStops,
+    hit_stop, stopped,
+};
 pub use lifecycle::lifetime::{LIFETIME_TICK, Lifetime, LifetimePlugin};
 pub use lifecycle::spawner::{SPAWNER_TICK, Spawner, SpawnerPlugin};
+pub use lifecycle::waves::{WAVES, Waves, WavesPlugin, start_waves};
 pub use motion::carry::{Hold, carried_by, carrier_of, carry, release};
 pub use motion::drive::centre_of;
 pub use motion::follow::{FOLLOW, Follow, FollowPlugin};
@@ -389,6 +593,11 @@ pub use motion::steering::{STEERING, Steering, SteeringPlugin};
 pub use motion::target::Target;
 pub use motion::top_down::{TOP_DOWN_MOVER, TopDownMover, TopDownMoverPlugin, steered_direction};
 pub use motion::wrap::{WRAP, Wrap, WrapPlugin};
+pub use nav::door::{Door, LinkError, take_link};
+pub use nav::grid::{NavBudget, NavGrids};
+pub use nav::navigator::{NAVIGATE, NavGoal, NavPlugin, Navigator, navigate};
+pub use nav::search::{NavEnd, NavPath, find_path};
+pub use nav::walker::{Ahead, WALKER, Walker, WalkerPlugin};
 pub use overlap::cone::Cone;
 pub use overlap::contact::{CONTACT_DAMAGE, ContactDamage, ContactDamagePlugin, ContactTouch};
 pub use overlap::hit::{HIT_GRID, HITBOX_TICK, HitPlugin, HitShape, Hitbox, Hurtbox, Struck};
@@ -406,6 +615,7 @@ pub use overlap::projectile::{
 pub use overlap::trigger::{TriggerEntered, TriggerZone};
 pub use overlap::zone::{ZONE_TICK, Zone, ZoneEntered, ZonePlugin};
 pub use present::animation::{ANIMATION_TICK, AnimationPlugin};
+pub use present::at_point::{AtPoint, AtPointPlugin, POINT_FOLLOW};
 pub use present::burst::{
     BURST_CLEANUP, BurstBudget, BurstPlugin, ParticleBurst, burst, burst_with,
 };
@@ -419,7 +629,7 @@ pub use present::character::{
 pub use present::depth::{DEPTH_SORT, DepthSort, DepthSortPlugin};
 pub use present::facing::{FACING, Facing, FacingPlugin, face_toward};
 pub use present::health_bar::{HealthBar, HealthBarPlugin};
-pub use present::labels::{LABEL_TICK, LabelStyle, float_label};
+pub use present::labels::{LABEL_TICK, LabelStyle, float_label, float_label_on};
 pub use present::looks::{
     EFFECT_LOOK, EFFECT_LOOK_LATE, Look, Looks, LooksPlugin, Overlay, TagLook,
 };
@@ -447,40 +657,45 @@ pub use transform::hierarchy::{
     Children, HierarchyPlugin, LocalOffset, Parent, TRANSFORM_PROPAGATE, TRANSFORM_PROPAGATE_LATE,
     despawn_recursive, spawn_child,
 };
+pub use transform::points::{BodyPoints, PointsPlugin, point};
 
 /// The plugins, components, events and helpers in one import:
 /// `use tungsten::kit::prelude::*;`. The system-name constants stay at the
 /// root.
 pub mod prelude {
+    pub use crate::build::BuildPlugins;
     pub use crate::{
         Abilities, AbilitiesPlugin, Ability, AbilityTarget, AbilityUsed, ActionInput,
-        ActionInputPlugin, Aim, AimPlugin, AnimationPlugin, Applied, BurstBudget, BurstPlugin,
-        CameraRigId, CameraRigPlugin, CameraTarget, CameraTargetPlugin, CameraZone, Cap, CapPlugin,
-        CharacterAnimator, CharacterAnimatorPlugin, Chemistry, ChemistryPlugin, Children, ClipRule,
-        Clips, Conduct, Cone, ContactDamage, ContactDamagePlugin, Conversion, Cooldown,
-        CooldownElapsed, CooldownPlugin, Counters, CountersPlugin, CueAction, CueEvent,
-        CueListener, Cues, CuesOnEvent, CuesPlugin, Curve, DamageKinds, DamagePart, DamageRequest,
-        Damaged, DamagedPart, DepthSort, DepthSortPlugin, DespawnOutside, DespawnOutsidePlugin,
-        Direction, Effect, EffectApplied, EffectExpired, EffectInstance, EffectRequest, Effects,
-        EffectsPlugin, Expire, Facing, FacingPlugin, Flags, Follow, FollowPlugin, HealRequest,
-        Healed, Health, HealthBar, HealthBarPlugin, HealthPlugin, HierarchyPlugin, Hit, HitFlash,
-        HitPlugin, HitShape, Hitbox, Hold, Hurtbox, ImmunePart, Intent, Interaction, KitDebug,
+        ActionInputPlugin, Aim, AimPlugin, AnimationPlugin, Applied, AtPoint, AtPointPlugin,
+        BodyPoints, BurstBudget, BurstPlugin, CameraRigId, CameraRigPlugin, CameraTarget,
+        CameraTargetPlugin, CameraZone, Cap, CapPlugin, CharacterAnimator, CharacterAnimatorPlugin,
+        Chemistry, ChemistryPlugin, Children, ClipRule, Clips, Conduct, Cone, ContactDamage,
+        ContactDamagePlugin, Conversion, Cooldown, CooldownElapsed, CooldownPlugin, Counters,
+        CountersPlugin, CueAction, CueEvent, CueListener, Cues, CuesOnEvent, CuesPlugin, Curve,
+        DamageKinds, DamagePart, DamageRequest, Damaged, DamagedPart, DepthSort, DepthSortPlugin,
+        DespawnOutside, DespawnOutsidePlugin, Direction, Door, Effect, EffectApplied,
+        EffectExpired, EffectInstance, EffectRequest, Effects, EffectsPlugin, Expire, Facing,
+        FacingPlugin, Flags, Follow, FollowPlugin, HealRequest, Healed, Health, HealthBar,
+        HealthBarPlugin, HealthPlugin, HierarchyPlugin, Hit, HitFlash, HitPlugin, HitShape,
+        HitStopPlugin, HitStops, Hitbox, Hold, Hurtbox, ImmunePart, Intent, Interaction, KitDebug,
         KitDebugPlugin, KitPlugins, KitRng, KitTrace, Knockback, KnockbackPlugin, LabelStyle,
         Level, LevelPlugin, LevelUp, Lifetime, LifetimePlugin, LinearMotion, LinearMotionPlugin,
-        Lob, LocalOffset, Looks, LooksPlugin, Modifier, Offer, Offers, Orbit, OrbitPlugin,
-        Oscillator, OscillatorPlugin, Output, Parent, ParticleBurst, Past, PathEnd, PathFollower,
-        PathFollowerPlugin, Payload, Penetration, Phase, PickedUp, Pickup, PickupPlugin, Place,
-        PlatformerController, PlatformerControllerPlugin, Projectile, ProjectileBounced,
-        ProjectileExpired, ProjectilePassed, ProjectilePlugin, Reaction, Refresh, Resist, Scaled,
-        Shield, SoundOnEvent, Source, SourcePlugin, SpawnChildren, SpawnChildrenPlugin, SpawnWith,
-        Spawner, SpawnerPlugin, SpeedLimit, SpeedLimitPlugin, StateMachine, StateMachinePlugin,
-        Stats, StatsPlugin, StayInView, StayInViewPlugin, Steering, SteeringPlugin, Struck,
-        TagFilter, TagLook, Tags, TagsPlugin, Target, TopDownMover, TopDownMoverPlugin, TraceEntry,
-        TraceKind, Trigger, TriggerEntered, TriggerZone, Used, WallContact, WeightedTable,
-        WorldBounds, WorldCue, Wrap, WrapPlugin, Zone, ZoneEntered, ZonePlugin, burst, carried_by,
-        carrier_of, carry, cursor_to_world, damage, despawn_recursive, end_effect, ensure_phases,
-        face_toward, float_label, heal, kill, knock_back, release, spawn_child, steered_direction,
-        stimulate, use_ability,
+        Lob, LocalOffset, Looks, LooksPlugin, Modifier, NavBudget, NavGoal, NavPlugin, Navigator,
+        Offer, Offers, Orbit, OrbitPlugin, Oscillator, OscillatorPlugin, Output, Parent,
+        ParticleBurst, Past, PathEnd, PathFollower, PathFollowerPlugin, Payload, Penetration,
+        Phase, PickedUp, Pickup, PickupPlugin, Place, PlatformerController,
+        PlatformerControllerPlugin, PointsPlugin, Projectile, ProjectileBounced, ProjectileExpired,
+        ProjectilePassed, ProjectilePlugin, Reaction, Refresh, Resist, Scaled, Shield,
+        SoundOnEvent, Source, SourcePlugin, SpawnChildren, SpawnChildrenPlugin, SpawnWith, Spawner,
+        SpawnerPlugin, SpeedLimit, SpeedLimitPlugin, StateMachine, StateMachinePlugin, Stats,
+        StatsPlugin, StayInView, StayInViewPlugin, Steering, SteeringPlugin, Struck, TagFilter,
+        TagLook, Tags, TagsPlugin, Target, TopDownMover, TopDownMoverPlugin, TraceEntry, TraceKind,
+        Trigger, TriggerEntered, TriggerZone, Used, Walker, WalkerPlugin, WallContact, Waves,
+        WavesPlugin, WeightedTable, WorldBounds, WorldCue, Wrap, WrapPlugin, Zone, ZoneEntered,
+        ZonePlugin, burst, carried_by, carrier_of, carry, cursor_to_world, damage,
+        despawn_recursive, end_effect, ensure_phases, face_toward, find_path, float_label, heal,
+        hit_stop, kill, knock_back, navigate, release, spawn_child, start_waves, steered_direction,
+        stimulate, stopped, use_ability,
     };
 }
 

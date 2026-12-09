@@ -1,0 +1,33 @@
+{
+  "tag": "champion",
+  "components": {
+    "rigid_body": {
+      "kind": "kinematic",
+      "shape": {
+        "kind": "aabb",
+        "half_extents": [
+          10,
+          10
+        ]
+      }
+    },
+    "tags": [
+      "team.player"
+    ],
+    "attack_tokens": {
+      "kinds": {
+        "melee": 2
+      },
+      "steal": 48
+    },
+    "smart_object": {
+      "adverts": [
+        {
+          "id": "fight",
+          "behaviour": "brawl",
+          "capacity": 8
+        }
+      ]
+    }
+  }
+}

@@ -352,6 +352,245 @@ impl Line {
     }
 }
 
+/// A line's `per` (§5.3 of the ARPG design, redo 8.7): the line counts its
+/// value once per whole `step` of its holder's primary stat `stat`, as
+/// `floor(primary / step)` read on the holder's entity-level value (its
+/// base, modifiers and unscoped lines; its scoped lines count for no
+/// `per`), so 2
+/// `max_health` per `vigour` at 20 vigour is +40; a holder without the
+/// primary reads 0. Only `add` and `pct` lines take one. A primary is a
+/// `stats` entry declared `"primary": true`: it resolves first, from its
+/// own lines, and no line on a primary takes a `per`. The load refuses a
+/// `per` naming a stat that is no declared primary and one on a primary's
+/// line.
+///
+/// It sits on an entity's own lines (the `stats` component's, and
+/// [`Stats::add_line_per`](crate::Stats::add_line_per)'s) and on skill
+/// lines (a skill's, a support's, a passive node's and the holder-wide
+/// ones). Statuses' lines, items' stat lines and world sources keep
+/// [`Line`]'s form, which refuses it.
+///
+/// Data form: `{ "stat": "vigour", "step": 1 }`, `step` above 0 and 1 when
+/// left out.
+///
+/// # Examples
+///
+/// ```
+/// use tungsten_kit::{Modifier, Per};
+///
+/// let per = Per::new("might", 10.0);
+/// assert_eq!(per.coefficient(25.0), 2.0, "two whole steps of 10");
+/// assert_eq!(per.scale(Modifier::Add(3.0), 25.0), Modifier::Add(6.0));
+/// assert_eq!(per.coefficient(9.0), 0.0);
+/// ```
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(try_from = "PerFields", into = "PerFields")]
+pub struct Per {
+    stat: String,
+    step: f32,
+}
+
+/// A `per` as data writes it.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PerFields {
+    stat: String,
+    #[serde(default = "one_step")]
+    step: f32,
+}
+
+fn one_step() -> f32 {
+    1.0
+}
+
+impl TryFrom<PerFields> for Per {
+    type Error = String;
+
+    fn try_from(fields: PerFields) -> Result<Self, Self::Error> {
+        Per::checked(fields.stat, fields.step)
+    }
+}
+
+impl From<Per> for PerFields {
+    fn from(per: Per) -> Self {
+        Self {
+            stat: per.stat,
+            step: per.step,
+        }
+    }
+}
+
+impl Per {
+    /// A line's value once per whole `step` of the primary `stat`.
+    ///
+    /// # Panics
+    ///
+    /// When `stat` is not `[a-z][a-z0-9_]*`, or `step` is not finite and
+    /// above 0.
+    #[must_use]
+    #[track_caller]
+    pub fn new(stat: &str, step: f32) -> Self {
+        match Self::checked(stat.to_owned(), step) {
+            Ok(per) => per,
+            Err(error) => panic!("Per::new: {error}"),
+        }
+    }
+
+    fn checked(stat: String, step: f32) -> Result<Self, String> {
+        if !crate::foundation::stats::valid_stat(&stat) {
+            return Err(format!(
+                "per.stat: `{stat}` is not a stat name (`[a-z][a-z0-9_]*`)"
+            ));
+        }
+        if !(step.is_finite() && step > 0.0) {
+            return Err(format!("per.step: must be finite and above 0 (got {step})"));
+        }
+        Ok(Self { stat, step })
+    }
+
+    /// The primary stat it reads.
+    #[must_use]
+    pub fn stat(&self) -> &str {
+        &self.stat
+    }
+
+    /// The step of the primary each count of the line takes.
+    #[must_use]
+    pub fn step(&self) -> f32 {
+        self.step
+    }
+
+    /// `floor(primary / step)`, the times the line counts at a primary of
+    /// `primary`; 0 below one step.
+    #[must_use]
+    pub fn coefficient(&self, primary: f32) -> f32 {
+        let ratio = f64::from(primary) / f64::from(self.step);
+        // An `f32` primary a whole number of steps up may divide to just
+        // below it (0.7 by 0.1 is 6.9999998): a millionth of a step counts.
+        let count = (ratio + 1e-6 * ratio.abs().max(1.0)).floor();
+        count.clamp(0.0, f64::from(f32::MAX)) as f32
+    }
+
+    /// `modifier` counted [`coefficient`](Self::coefficient) times at a
+    /// primary of `primary`: an `add`'s or a `pct`'s value scaled, in `f64`
+    /// and held to `±f32::MAX`, so it stays finite; any other modifier as
+    /// it is, which no load lets carry a `per`.
+    #[must_use]
+    pub fn scale(&self, modifier: Modifier, primary: f32) -> Modifier {
+        let count = f64::from(self.coefficient(primary));
+        let limit = f64::from(f32::MAX);
+        let scaled = |v: f32| (f64::from(v) * count).clamp(-limit, limit) as f32;
+        match modifier {
+            Modifier::Add(v) => Modifier::Add(scaled(v)),
+            Modifier::Pct(v) => Modifier::Pct(scaled(v)),
+            other => other,
+        }
+    }
+
+    /// A `per` takes an `add` or a `pct` line (Q2 of the plan): "its value
+    /// counted" is ambiguous for a factor or an override.
+    pub(crate) fn check_modifier(modifier: Modifier) -> Result<(), String> {
+        match modifier {
+            Modifier::Add(_) | Modifier::Pct(_) => Ok(()),
+            _ => Err(format!(
+                "per: a `per` line is `add` or `pct` (got {modifier:?})"
+            )),
+        }
+    }
+}
+
+/// A line as an entity's `stats` and a save write it: a [`Line`], or one
+/// counted per a primary with its [`Per`] behind a box, so a list of plain
+/// lines takes the room a list of [`Line`]s did; `per` is left out when it
+/// has none, so a line without one writes as [`Line`] does.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(try_from = "PerLineFields", into = "PerLineFields")]
+#[allow(
+    clippy::large_enum_variant,
+    reason = "boxing the plain line would grow every list of plain lines; it keeps Line's size"
+)]
+pub(crate) enum PerLine {
+    Plain(Line),
+    Per(Box<(Line, Per)>),
+}
+
+impl PerLine {
+    /// The line.
+    pub(crate) fn line(&self) -> &Line {
+        match self {
+            PerLine::Plain(line) => line,
+            PerLine::Per(per) => &per.0,
+        }
+    }
+
+    /// Its `per`, for a line counted per a primary.
+    pub(crate) fn per(&self) -> Option<&Per> {
+        match self {
+            PerLine::Plain(_) => None,
+            PerLine::Per(per) => Some(&per.1),
+        }
+    }
+
+    /// The line and its `per`, taken apart.
+    pub(crate) fn into_parts(self) -> (Line, Option<Per>) {
+        match self {
+            PerLine::Plain(line) => (line, None),
+            PerLine::Per(per) => {
+                let (line, per) = *per;
+                (line, Some(per))
+            }
+        }
+    }
+}
+
+/// A [`PerLine`] as data writes it: [`Line`]'s fields and `per`.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PerLineFields {
+    modifier: Modifier,
+    #[serde(default, skip_serializing_if = "TagFilter::is_everything")]
+    with: TagFilter,
+    #[serde(
+        default,
+        rename = "while",
+        skip_serializing_if = "TagFilter::is_everything"
+    )]
+    holder: TagFilter,
+    #[serde(default, skip_serializing_if = "TagFilter::is_everything")]
+    against: TagFilter,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    per: Option<Per>,
+}
+
+impl TryFrom<PerLineFields> for PerLine {
+    type Error = String;
+
+    fn try_from(fields: PerLineFields) -> Result<Self, Self::Error> {
+        let line = Line::from_parts(fields.modifier, fields.with, fields.holder, fields.against)?;
+        match fields.per {
+            None => Ok(PerLine::Plain(line)),
+            Some(per) => {
+                Per::check_modifier(line.modifier())?;
+                Ok(PerLine::Per(Box::new((line, per))))
+            }
+        }
+    }
+}
+
+impl From<PerLine> for PerLineFields {
+    fn from(line: PerLine) -> Self {
+        let (line, per) = line.into_parts();
+        let (modifier, scope) = line.into_parts();
+        Self {
+            modifier,
+            with: scope.with,
+            holder: scope.holder,
+            against: scope.against,
+            per,
+        }
+    }
+}
+
 /// One set of names in a read's context, each carrying its dotted
 /// ancestors as [`Tags::has`] reads them: a read matches a line's `with`
 /// against its sets together, without merging them.

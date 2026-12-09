@@ -1,0 +1,21 @@
+{
+  "tag": "wanderer",
+  "components": {
+    "rigid_body": {
+      "kind": "kinematic",
+      "shape": {
+        "kind": "aabb",
+        "half_extents": [
+          6,
+          6
+        ]
+      }
+    },
+    "top_down_mover": {
+      "speed": 60
+    },
+    "pattern": {
+      "pattern": "wander"
+    }
+  }
+}

@@ -14,7 +14,7 @@ use tungsten_core::{
 use crate::damage::effects::{EFFECTS, Effect, EffectRequest};
 use crate::foundation::curve::{CURVES, Curve, register_curves};
 use crate::foundation::describe::{
-    Bound, ComponentDescription, FieldDescription, FieldType, RPG, TOP_DOWN, describe,
+    ARPG, Bound, ComponentDescription, FieldDescription, FieldType, RPG, TOP_DOWN, describe,
     describe_kind, describe_shape, round_trip,
 };
 use crate::foundation::inspect::register_rows;
@@ -302,9 +302,10 @@ enum CounterTarget {
     Game,
 }
 
-/// A level climbed along a curve: the curve maps a level to the total
-/// count that reaches it, read from the entity's [`Counters`] or the
-/// game's, and its last point's `x`, floored, is the top level.
+/// A level climbed along a curve, or fixed. A climbing level's curve maps
+/// a level to the total count that reaches it, read from the entity's
+/// [`Counters`] or the game's, and its last point's `x`, floored, is the top
+/// level.
 /// [`LevelPlugin`]'s [`LEVEL_TICK`] raises the level while the count
 /// reaches the next one, at most 16 a step, sending [`LevelUp`] each time
 /// and drawing the [`Offers`]' `count` distinct entries, which replace any
@@ -312,14 +313,17 @@ enum CounterTarget {
 /// next tick applies: an effect as an [`EffectRequest`] on the entity,
 /// queued, or an ability added to the entity's [`Abilities`] (inserted if
 /// absent), or, when the entity owns that name, that entry refilled with
-/// its cooldown cleared. It is data: a save holds the level, the pending
-/// offers and the choice.
+/// its cooldown cleared. A fixed level ([`Level::fixed`]), a monster's,
+/// has no counter and no curve and never climbs. It is data: a save holds
+/// the level, the pending offers and the choice.
 ///
 /// Scene name `level`:
 /// `{ "counter": "xp", "target": "self", "curve": "hero_xp", "offers": "hero_offers" }`,
 /// `target` `self` by default or `game`, `curve` a `curves` entry or a
 /// curve in place, `offers` optional, an `offers` entry or offers in place;
-/// the load checks both.
+/// the load checks both. `counter` and `curve` go together: `{ "level": 38 }`
+/// alone is a fixed level, which takes no `game` target and no offers;
+/// `level`, from 1, is where either starts.
 ///
 /// # Examples
 ///
@@ -348,8 +352,10 @@ enum CounterTarget {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(try_from = "LevelFields", into = "LevelFields")]
 pub struct Level {
+    /// Empty for a fixed level.
     counter: String,
     target: CounterTarget,
+    /// An empty ID for a fixed level.
     curve: DataRef<Curve>,
     offers: Option<DataRef<Offers>>,
     current: u32,
@@ -357,14 +363,18 @@ pub struct Level {
     chosen: Option<u32>,
 }
 
-/// A level as data and a save write it, before its values are checked.
+/// A level as data and a save write it, before its values are checked: a
+/// climbing level's bytes as they always were, a fixed level's without
+/// `counter` and `curve`.
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct LevelFields {
-    counter: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    counter: Option<String>,
     #[serde(default)]
     target: CounterTarget,
-    curve: DataRef<Curve>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    curve: Option<DataRef<Curve>>,
     #[serde(default)]
     offers: Option<DataRef<Offers>>,
     #[serde(default = "one")]
@@ -379,19 +389,56 @@ fn one() -> u32 {
     1
 }
 
+/// A level's fields that the scene form shares: `counter` a counter name
+/// beside its `curve`, or neither, for a fixed level that reads no game
+/// counter and draws no offers; `level` from 1.
+fn check_level(
+    counter: Option<&str>,
+    curve: bool,
+    target: CounterTarget,
+    offers: bool,
+    level: u32,
+) -> Result<(), String> {
+    let why = match (counter, curve) {
+        (Some(counter), true) => (!valid_tag(counter)).then(|| {
+            format!(
+                "counter: `{counter}` is not a counter name (`[a-z][a-z0-9_]*` segments joined by dots)"
+            )
+        }),
+        (Some(_), false) => Some(
+            "curve: a level with a `counter` climbs a `curve`; a fixed level has neither"
+                .to_string(),
+        ),
+        (None, true) => Some(
+            "counter: a level with a `curve` climbs it by a `counter`; a fixed level has neither"
+                .to_string(),
+        ),
+        (None, false) if target == CounterTarget::Game => {
+            Some("target: a fixed level reads no counter".to_string())
+        }
+        (None, false) => offers
+            .then(|| "offers: a fixed level never climbs, so it draws none".to_string()),
+    };
+    if let Some(why) = why {
+        return Err(why);
+    }
+    if level < 1 {
+        return Err("level: must be at least 1".to_string());
+    }
+    Ok(())
+}
+
 impl TryFrom<LevelFields> for Level {
     type Error = String;
 
     fn try_from(fields: LevelFields) -> Result<Self, Self::Error> {
-        if !valid_tag(&fields.counter) {
-            return Err(format!(
-                "counter: `{}` is not a counter name (`[a-z][a-z0-9_]*` segments joined by dots)",
-                fields.counter
-            ));
-        }
-        if fields.level < 1 {
-            return Err("level: must be at least 1".to_string());
-        }
+        check_level(
+            fields.counter.as_deref(),
+            fields.curve.is_some(),
+            fields.target,
+            fields.offers.is_some() || !fields.pending.is_empty(),
+            fields.level,
+        )?;
         if let Some(chosen) = fields.chosen
             && chosen as usize >= fields.pending.len()
         {
@@ -401,9 +448,11 @@ impl TryFrom<LevelFields> for Level {
             ));
         }
         Ok(Self {
-            counter: fields.counter,
+            counter: fields.counter.unwrap_or_default(),
             target: fields.target,
-            curve: fields.curve,
+            curve: fields
+                .curve
+                .unwrap_or_else(|| DataRef::by_id(String::new())),
             offers: fields.offers,
             current: fields.level,
             pending: fields.pending,
@@ -414,10 +463,11 @@ impl TryFrom<LevelFields> for Level {
 
 impl From<Level> for LevelFields {
     fn from(level: Level) -> Self {
+        let fixed = level.is_fixed();
         Self {
-            counter: level.counter,
+            counter: (!fixed).then_some(level.counter),
             target: level.target,
-            curve: level.curve,
+            curve: (!fixed).then_some(level.curve),
             offers: level.offers,
             level: level.current,
             pending: level.pending,
@@ -452,22 +502,67 @@ impl Level {
         }
     }
 
+    /// Level `level`, fixed: no counter, no curve, never climbing, as a
+    /// monster's.
+    ///
+    /// # Panics
+    ///
+    /// When `level` is 0.
+    #[must_use]
+    #[track_caller]
+    pub fn fixed(level: u32) -> Self {
+        assert!(level >= 1, "Level::fixed: a level is at least 1");
+        Self {
+            counter: String::new(),
+            target: CounterTarget::Itself,
+            curve: DataRef::by_id(String::new()),
+            offers: None,
+            current: level,
+            pending: Vec::new(),
+            chosen: None,
+        }
+    }
+
     /// The level, reading the game's own [`Counters`] in place of the
     /// entity's.
+    ///
+    /// # Panics
+    ///
+    /// On a fixed level, which reads no counter.
     #[must_use]
+    #[track_caller]
     pub fn with_game_counter(mut self) -> Self {
+        assert!(
+            !self.is_fixed(),
+            "Level::with_game_counter: a fixed level reads no counter"
+        );
         self.target = CounterTarget::Game;
         self
     }
 
     /// The level, drawing `offers` at each level up.
+    ///
+    /// # Panics
+    ///
+    /// On a fixed level, which never climbs.
     #[must_use]
+    #[track_caller]
     pub fn with_offers(mut self, offers: DataRef<Offers>) -> Self {
+        assert!(
+            !self.is_fixed(),
+            "Level::with_offers: a fixed level never climbs, so it draws none"
+        );
         self.offers = Some(offers);
         self
     }
 
-    /// The counter it reads.
+    /// Whether it is fixed: no counter, no curve, never climbing.
+    #[must_use]
+    pub fn is_fixed(&self) -> bool {
+        self.counter.is_empty()
+    }
+
+    /// The counter it reads; empty for a fixed level.
     #[must_use]
     pub fn counter(&self) -> &str {
         &self.counter
@@ -479,7 +574,7 @@ impl Level {
         self.target == CounterTarget::Game
     }
 
-    /// The curve.
+    /// The curve; an empty ID, naming no entry, for a fixed level.
     #[must_use]
     pub fn curve(&self) -> &DataRef<Curve> {
         &self.curve
@@ -492,9 +587,13 @@ impl Level {
     }
 
     /// The top level: the curve's last `x`, floored, at least 1; 1 for a
-    /// curve named by ID, whose entry the tick reads from the World's data.
+    /// curve named by ID, whose entry the tick reads from the World's data;
+    /// a fixed level's own.
     #[must_use]
     pub fn top(&self) -> u32 {
+        if self.is_fixed() {
+            return self.current;
+        }
         self.curve.as_inline().map_or(1, top_level)
     }
 
@@ -523,29 +622,62 @@ impl Level {
     }
 }
 
-/// `components.level` as a scene writes it: a [`Level`] at level 1 with
-/// nothing pending.
+/// `components.level` as a scene writes it: a [`Level`] at `level`, 1 by
+/// default, with nothing pending; fixed without `counter` and `curve`.
 #[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(try_from = "LevelDefFields")]
 struct LevelDef {
-    counter: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    counter: Option<String>,
+    target: CounterTarget,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    curve: Option<DataRef<Curve>>,
+    offers: Option<DataRef<Offers>>,
+    level: u32,
+}
+
+/// A [`LevelDef`] before its fields are checked.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LevelDefFields {
+    #[serde(default)]
+    counter: Option<String>,
     #[serde(default)]
     target: CounterTarget,
-    curve: DataRef<Curve>,
+    #[serde(default)]
+    curve: Option<DataRef<Curve>>,
     #[serde(default)]
     offers: Option<DataRef<Offers>>,
+    #[serde(default = "one")]
+    level: u32,
+}
+
+impl TryFrom<LevelDefFields> for LevelDef {
+    type Error = String;
+
+    fn try_from(fields: LevelDefFields) -> Result<Self, Self::Error> {
+        check_level(
+            fields.counter.as_deref(),
+            fields.curve.is_some(),
+            fields.target,
+            fields.offers.is_some(),
+            fields.level,
+        )?;
+        Ok(Self {
+            counter: fields.counter,
+            target: fields.target,
+            curve: fields.curve,
+            offers: fields.offers,
+            level: fields.level,
+        })
+    }
 }
 
 impl LevelDef {
     fn check(&self, world: &World) -> Result<(), MissingAsset> {
-        if !valid_tag(&self.counter) {
-            return Err(MissingAsset::new(
-                "counter",
-                "counter name",
-                self.counter.as_str(),
-            ));
+        if let Some(curve) = &self.curve {
+            curve.check(world, "curve")?;
         }
-        self.curve.check(world, "curve")?;
         if let Some(offers) = &self.offers {
             offers.check(world, "offers")?;
         }
@@ -611,8 +743,13 @@ impl Ticker {
     /// climbed while the count reaches the next, at most 16 times.
     fn run(&mut self, world: &mut World) {
         self.entities.clear();
-        self.entities
-            .extend(world.query::<(Entity, &Level)>().map(|(entity, _)| entity));
+        // A fixed level never climbs (redo 8.7's second plan).
+        self.entities.extend(
+            world
+                .query::<(Entity, &Level)>()
+                .filter(|(_, level)| !level.is_fixed())
+                .map(|(entity, _)| entity),
+        );
         let order = order_of(world);
         self.entities.sort_by_key(|&entity| order.key(entity));
         let entities = std::mem::take(&mut self.entities);
@@ -780,13 +917,17 @@ impl Plugin for LevelPlugin {
             LEVEL,
             |def: &LevelDef, world: &World| def.check(world),
             |def: LevelDef, _: &SpawnContext<'_>| {
-                let mut level = Level::new(&def.counter, def.curve);
+                let (Some(counter), Some(curve)) = (def.counter, def.curve) else {
+                    return (Level::fixed(def.level),);
+                };
+                let mut level = Level::new(&counter, curve);
                 if def.target == CounterTarget::Game {
                     level = level.with_game_counter();
                 }
                 if let Some(offers) = def.offers {
                     level = level.with_offers(offers);
                 }
+                level.current = def.level;
                 (level,)
             },
         );
@@ -808,13 +949,16 @@ fn describe_level(world: &mut World) {
         world,
         ComponentDescription::new(
             LEVEL,
-            "A level climbed along a curve by a counter, each level up sending an event and drawing offers.",
+            "A level climbed along a curve by a counter, each level up sending an event and drawing offers, or fixed, a monster's.",
         )
-        .field(FieldDescription::new(
-            "counter",
-            FieldType::Text,
-            "the counter it reads: dotted, undeclared",
-        ))
+        .field(
+            FieldDescription::new(
+                "counter",
+                FieldType::Text,
+                "the counter it reads: dotted, undeclared; with `curve`, or neither for a fixed level, which never climbs",
+            )
+            .default("null"),
+        )
         .field(
             FieldDescription::new(
                 "target",
@@ -823,22 +967,37 @@ fn describe_level(world: &mut World) {
             )
             .default(r#""self""#),
         )
-        .field(FieldDescription::new(
-            "curve",
-            FieldType::Data(CURVES),
-            "level to the total count that reaches it; its last `x`, floored, is the top level; the load checks it",
-        ))
+        .field(
+            FieldDescription::new(
+                "curve",
+                FieldType::Data(CURVES),
+                "level to the total count that reaches it; its last `x`, floored, is the top level; with `counter`; the load checks it",
+            )
+            .default("null"),
+        )
         .field(
             FieldDescription::new(
                 "offers",
                 FieldType::Data(OFFERS),
-                "drawn at each level up; the load checks it",
+                "drawn at each level up, none for a fixed level; the load checks it",
             )
             .default("null"),
+        )
+        .field(
+            FieldDescription::new(
+                "level",
+                FieldType::U32 {
+                    min: Some(1),
+                    max: None,
+                },
+                "the level it starts at; a fixed level's for good",
+            )
+            .default("1"),
         )
         .event("LevelUp")
         .genre(TOP_DOWN)
         .genre(RPG)
+        .genre(ARPG)
         .sample(r#"{ "counter": "xp", "curve": "hero_xp" }"#)
         .roundtrip(round_trip::<LevelDef>),
     );
@@ -908,6 +1067,9 @@ fn describe_level(world: &mut World) {
 
 impl Inspectable for Level {
     fn inspect_rows(&self) -> Vec<(&'static str, String)> {
+        if self.is_fixed() {
+            return vec![("level", format!("{}, fixed", self.current))];
+        }
         let mut line = format!("{} of {}, by {}", self.current, self.top(), self.counter);
         if self.target == CounterTarget::Game {
             line.push_str(" (game)");

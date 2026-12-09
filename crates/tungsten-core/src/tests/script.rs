@@ -571,7 +571,7 @@ fn hooks_register_once_and_run_by_name() {
     assert_eq!(
         probes,
         [
-            "camera", "count", "entities", "frame", "place", "room", "score"
+            "camera", "count", "entities", "floors", "frame", "place", "room", "score", "view"
         ]
     );
     assert!(hooks.probes().all(|(_, doc)| !doc.is_empty()));
@@ -1004,5 +1004,351 @@ fn the_room_probe_names_its_fields_and_an_unknown_room() {
         read(&world, json!({ "rom": "cave" }))
             .unwrap_err()
             .starts_with("probe `room`: args: unknown field `rom`"),
+    );
+}
+
+// Redo 8.12: scripts through the isometric view.
+
+#[test]
+fn isometric_the_view_probe_reads_the_orientation_and_where_a_ground_point_draws() {
+    let mut world = World::new();
+    world.insert_resource(ScriptHooks::new());
+    let read = |world: &World, args: Value| ScriptHooks::read_probe(world, "view", &args);
+    // A World without the resource is orthogonal; a point needs a camera.
+    assert_eq!(
+        read(&world, Value::Null),
+        Ok(json!({ "orientation": "orthogonal" }))
+    );
+    assert_eq!(
+        read(&world, json!({ "at": [1.0, 2.0] })),
+        Err("probe `view`: the World has no CameraState".to_owned())
+    );
+    let mut camera = CameraState::new();
+    camera.position = Vec2::new(-100.0, -50.0);
+    camera.zoom = 2.0;
+    world.insert_resource(camera);
+    // Orthogonal: the view point is the ground point itself.
+    assert_eq!(
+        read(&world, json!({ "at": [10.0, 20.0] })),
+        Ok(json!({ "orientation": "orthogonal", "view": [10.0, 20.0], "screen": [220.0, 140.0] }))
+    );
+    // Isometric: ground (40, 8) draws at view (40 - 8, (40 + 8) / 2), and
+    // on the screen where `screen_at` puts it.
+    world.insert_resource(Orientation::Isometric);
+    let ground = Vec2::new(40.0, 8.0);
+    assert_eq!(
+        Orientation::Isometric.to_view(ground),
+        Vec2::new(32.0, 24.0)
+    );
+    let screen = Orientation::Isometric.screen_at(&camera, ground);
+    assert_eq!(screen, Vec2::new(264.0, 148.0));
+    assert_eq!(
+        read(&world, Value::Null),
+        Ok(json!({ "orientation": "isometric" }))
+    );
+    assert_eq!(
+        read(&world, json!({ "at": [40.0, 8.0] })),
+        Ok(
+            json!({ "orientation": "isometric", "view": [32.0, 24.0], "screen": [screen.x, screen.y] })
+        )
+    );
+    assert!(
+        read(&world, json!({ "point": [0, 0] }))
+            .unwrap_err()
+            .starts_with("probe `view`: args: unknown field `point`"),
+    );
+    // Listed with the others, with its doc, for `describe`.
+    let doc = world
+        .resource::<ScriptHooks>()
+        .probes()
+        .find(|(name, _)| *name == "view")
+        .map(|(_, doc)| doc);
+    assert!(doc.is_some_and(|doc| doc.contains("isometric")), "{doc:?}");
+
+    // The room probe gives a room's own orientation, null without one.
+    let room = |text: &str| crate::assets::Room::from_json(text).unwrap();
+    world
+        .insert_room(
+            "crypt",
+            room(
+                r#"{ "version": 1, "cell": [32, 32], "size": [4, 3], "orientation": "isometric" }"#,
+            ),
+        )
+        .unwrap();
+    world
+        .insert_room(
+            "yard",
+            room(r#"{ "version": 1, "cell": [16, 16], "size": [4, 3] }"#),
+        )
+        .unwrap();
+    let orientation = |id: &str| {
+        ScriptHooks::read_probe(&world, "room", &json!({ "room": id }))
+            .map(|room| room["orientation"].clone())
+    };
+    assert_eq!(orientation("crypt"), Ok(json!("isometric")));
+    assert_eq!(orientation("yard"), Ok(Value::Null));
+}
+
+#[test]
+fn isometric_an_overlay_step_names_the_view_overlay_and_the_schema_describes_it() {
+    let script = parse(&json!([
+        { "frame": 1, "overlay": { "view": true } },
+        { "frame": 2, "overlay": { "physics": true, "view": false } },
+    ]))
+    .unwrap();
+    assert_eq!(
+        script.steps[0].verb,
+        Verb::Overlay(OverlayStep {
+            view: Some(true),
+            ..OverlayStep::default()
+        })
+    );
+    assert_eq!(
+        script.steps[1].verb,
+        Verb::Overlay(OverlayStep {
+            physics: Some(true),
+            kit: None,
+            view: Some(false),
+        })
+    );
+    // Written back as given: an absent overlay stays absent.
+    let written = serde_json::to_string(&script).unwrap();
+    assert!(written.contains(r#""overlay":{"view":true}"#), "{written}");
+    assert_eq!(Script::parse(&written).unwrap(), script);
+    // An empty overlay names the three it takes.
+    let err = parse(&json!([{ "frame": 1, "overlay": {} }])).unwrap_err();
+    assert!(err.message.contains("`view`"), "{err}");
+    let err = parse(&json!([{ "frame": 1, "overlay": { "views": true } }])).unwrap_err();
+    assert_eq!(err.field, "steps[0].overlay.views", "{err}");
+    assert!(err.message.contains("`view`"), "{err}");
+
+    // The schema's overlay holds `view`, a described flag, and still
+    // closes its keys.
+    let schema = json_schema();
+    let overlay = &schema["$defs"]["step"]["properties"]["overlay"];
+    assert_eq!(overlay["properties"]["view"]["type"], "boolean");
+    assert!(
+        overlay["properties"]["view"]["description"]
+            .as_str()
+            .is_some_and(|text| text.contains("isometric")),
+        "{overlay:#}"
+    );
+    assert_eq!(overlay["additionalProperties"], false, "{overlay:#}");
+}
+
+// Redo 8.13: floors through the agent surface.
+
+/// A World with the core probes, physics layers `world`, `world_1` and
+/// `world_2`, and a table of floors 1 and 2 over the base `world`, a
+/// storey of 24 apart, cut above the focus.
+fn floors_world() -> World {
+    let mut world = World::new();
+    world.insert_resource(ScriptHooks::new());
+    let physics = crate::PhysicsLayers::new(
+        [("world", 0), ("world_1", 1), ("world_2", 2)]
+            .map(|(name, layer)| (name.to_owned(), layer)),
+    );
+    // Listed highest first: the probe gives them lowest first.
+    let table = Floors::new(
+        24.0,
+        crate::Above::Cut,
+        &["world"],
+        &[(2, &["world_2"]), (1, &["world_1"])],
+        &physics,
+    )
+    .unwrap();
+    world.insert_resource(physics);
+    assert!(crate::insert_floors(&mut world, table));
+    world
+}
+
+fn read_floors(world: &World, args: &Value) -> Result<Value, String> {
+    ScriptHooks::read_probe(world, "floors", args)
+}
+
+#[test]
+fn floors_probe_reads_the_table_the_floor_the_view_shows_and_a_rooms_floors() {
+    let mut world = floors_world();
+    let mut table = json!({
+        "base": ["world"],
+        "levels": [
+            { "floor": 1, "layers": ["world_1"] },
+            { "floor": 2, "layers": ["world_2"] }
+        ],
+        "storey": 24.0,
+        "above": "cut",
+        "focus": null
+    });
+    // No focus: the view shows no floor above another.
+    assert_eq!(read_floors(&world, &Value::Null), Ok(table.clone()));
+    assert_eq!(read_floors(&world, &json!({})), Ok(table.clone()));
+    // A focus on floor 1 by the view's centre, (640, 360) under the default
+    // camera, and one on floor 2 far off: the view shows floor 1.
+    world.spawn_with((
+        crate::Transform::from_position(Vec2::new(640.0, 384.0)),
+        crate::ViewFocus::default(),
+        crate::Floor(1),
+    ));
+    world.spawn_with((
+        crate::Transform::from_position(Vec2::new(5000.0, 5000.0)),
+        crate::ViewFocus::default(),
+        crate::Floor(2),
+    ));
+    table["focus"] = json!(1);
+    assert_eq!(read_floors(&world, &Value::Null), Ok(table));
+    // Listed with the others, with its doc, for `describe`.
+    let doc = world
+        .resource::<ScriptHooks>()
+        .probes()
+        .find(|(name, _)| *name == "floors")
+        .map(|(_, doc)| doc);
+    assert!(
+        doc.is_some_and(|doc| doc.contains("focus") && doc.contains("climbing")),
+        "{doc:?}"
+    );
+
+    // The room probe gives a storeyed room's floors, its storey by default
+    // twice the cell under its own isometric view; a room without has none.
+    let room = |text: &str| crate::assets::Room::from_json(text).unwrap();
+    world
+        .insert_room(
+            "house",
+            room(
+                r#"{ "version": 1, "cell": [16, 16], "size": [4, 3], "orientation": "isometric",
+                     "floors": { "above": "cut", "base": ["world"],
+                                 "levels": [{ "floor": 1, "layers": ["world_1"] }] } }"#,
+            ),
+        )
+        .unwrap();
+    world
+        .insert_room(
+            "yard",
+            room(r#"{ "version": 1, "cell": [16, 16], "size": [4, 3] }"#),
+        )
+        .unwrap();
+    let read_room = |id: &str| ScriptHooks::read_probe(&world, "room", &json!({ "room": id }));
+    assert_eq!(
+        read_room("house").map(|room| room["floors"].clone()),
+        Ok(json!({
+            "base": ["world"],
+            "levels": [{ "floor": 1, "layers": ["world_1"] }],
+            "storey": 32.0,
+            "above": "cut"
+        }))
+    );
+    let yard = read_room("yard").unwrap();
+    assert!(yard.get("floors").is_none(), "{yard}");
+}
+
+#[test]
+fn floors_probe_reads_a_named_bodys_floor_and_whether_it_climbs() {
+    let mut world = floors_world();
+    let body = world.spawn();
+    crate::set_floor(&mut world, body, 1);
+    crate::save::name(&mut world, body, None, "keeper").unwrap();
+    let of = json!({ "of": "keeper" });
+    let read = |world: &World| {
+        read_floors(world, &of).map(|value| {
+            (
+                value["floor"].clone(),
+                value["climbing"].clone(),
+                value["storey"].clone(),
+            )
+        })
+    };
+    // The table beside the body's floor.
+    assert_eq!(read(&world), Ok((json!(1), json!(false), json!(24.0))));
+    world.insert(
+        body,
+        Climb {
+            to: Vec2::new(8.0, 8.0),
+            floor: 2,
+            left: 0.5,
+        },
+    );
+    assert_eq!(read(&world), Ok((json!(1), json!(true), json!(24.0))));
+    // A name no entity holds, and a dead one's, are refused.
+    assert_eq!(
+        read_floors(&world, &json!({ "of": "porter" })),
+        Err("probe `floors`: no live entity named `porter`".to_owned())
+    );
+    world.despawn(body);
+    assert_eq!(
+        read_floors(&world, &of),
+        Err("probe `floors`: no live entity named `keeper`".to_owned())
+    );
+}
+
+#[test]
+fn floors_probe_an_unfloored_world_has_no_levels_and_its_bodies_floor_0() {
+    let mut world = World::new();
+    world.insert_resource(ScriptHooks::new());
+    assert_eq!(
+        read_floors(&world, &Value::Null),
+        Ok(json!({ "levels": [] }))
+    );
+    let body = world.spawn();
+    crate::save::name(&mut world, body, None, "keeper").unwrap();
+    assert_eq!(
+        read_floors(&world, &json!({ "of": "keeper" })),
+        Ok(json!({ "levels": [], "floor": 0, "climbing": false }))
+    );
+    let err = read_floors(&world, &json!({ "off": "keeper" })).unwrap_err();
+    assert!(
+        err.starts_with("probe `floors`: args: unknown field `off`"),
+        "{err}"
+    );
+}
+
+#[test]
+fn floors_probe_a_cursor_names_its_floor_and_the_schema_describes_it() {
+    let script = parse(&json!([
+        { "frame": 1, "cursor": { "world": [1.5, 2.5], "floor": 1 } },
+        { "frame": 1, "cursor": { "world": [1.5, 2.5] } },
+        { "frame": 1, "probe": "floors", "args": { "of": "keeper" } }
+    ]))
+    .unwrap();
+    assert_eq!(
+        script.steps[0].verb,
+        Verb::Cursor(Cursor::Floor([1.5, 2.5], 1))
+    );
+    assert_eq!(
+        script.steps[1].verb,
+        Verb::Cursor(Cursor::World([1.5, 2.5]))
+    );
+    let written = serde_json::to_string(&script).unwrap();
+    assert!(
+        written.contains(r#""cursor":{"floor":1,"world":[1.5,2.5]}"#)
+            || written.contains(r#""cursor":{"world":[1.5,2.5],"floor":1}"#),
+        "{written}"
+    );
+    assert_eq!(Script::parse(&written).unwrap(), script);
+    // A floor past an `i8` and an unknown key are refused at the step.
+    for bad in [
+        json!({ "world": [1.5, 2.5], "floor": 200 }),
+        json!({ "world": [1.5, 2.5], "storey": 1 }),
+    ] {
+        let err = parse(&json!([{ "frame": 1, "cursor": bad }])).unwrap_err();
+        assert_eq!(err.field, "steps[0].cursor", "{err}");
+        assert!(err.to_string().contains(r#""floor"?: f"#), "{err}");
+    }
+    // The schema describes the floor beside the point, with an example.
+    let schema = json_schema();
+    let cursor = &schema["$defs"]["step"]["properties"]["cursor"];
+    let world = &cursor["oneOf"][1];
+    assert_eq!(world["required"], json!(["world"]));
+    assert_eq!(world["properties"]["floor"]["type"], "integer");
+    assert!(
+        world["properties"]["floor"]["description"]
+            .as_str()
+            .is_some_and(|text| text.contains("lift")),
+        "{world}"
+    );
+    assert!(
+        cursor["examples"]
+            .as_array()
+            .unwrap()
+            .contains(&json!({ "world": [88, 312], "floor": 1 })),
+        "{cursor}"
     );
 }

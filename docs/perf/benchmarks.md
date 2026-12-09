@@ -1,12 +1,12 @@
 # Benchmarks
 
-The rows `just perf` measures (`D-078` as redo 7.3 amends it), each owning one cost, and the counter guards that `just check` runs. `scripts/perf-rows.json` is the one registry: each row's package and folder, its launch, resolution, warm-up, frames, repeats, GPU runs, owned metrics, guards, known-drift metrics, budgets and `workload_version`. [`profiling-workflow.md`](profiling-workflow.md) covers running them, captures, sittings and verdicts. Dated results live in the captures under `perf-runs/` and in the history of this file; the levers below point at them.
+The rows `just perf` measures (`D-078` as redo 7.3 amends it), each owning one cost, and the counter guards that `just check` runs. `scripts/perf-rows.json` is the one registry: each row's package and folder, its launch, resolution, warm-up, frames, repeats, GPU runs, owned metrics, guards, known-drift metrics, budgets and `workload_version`, and for a row whose frames outrun 50 ms its run deadline's seconds a frame, `deadline_per_frame_s`. [`profiling-workflow.md`](profiling-workflow.md) covers running them, captures, sittings and verdicts. Dated results live in the captures under `perf-runs/` and in the history of this file; the levers below point at them.
 
 ```bash
 just perf list                                   # every row, its kind and repeats
 just perf run ecs                                # one capture
 just perf sitting --quick                        # the working tree against the last tag, CPU rows, informational
-cargo run -p example-02-bench                    # physics at `default`, interactive; Tab cycles the seventeen benchmarks
+cargo run -p example-02-bench                    # physics at `default`, interactive; Tab cycles the thirty-one benchmarks
 TUNGSTEN_BENCH=gpu TUNGSTEN_BENCH_PRESET=min cargo run -p example-02-bench
 ```
 
@@ -14,7 +14,7 @@ TUNGSTEN_BENCH=gpu TUNGSTEN_BENCH_PRESET=min cargo run -p example-02-bench
 
 ## Harness
 
-- **Two kinds of row.** The seventeen benchmarks of `examples/02_bench/` (package `example-02-bench`) run one per launch, selected by `TUNGSTEN_BENCH` and `TUNGSTEN_BENCH_PRESET` and captured under `TUNGSTEN_SMOKE_FRAMES`, which pins dt to 1/60 s. The game rows run a game's own build in script mode (`D-225`) on an inline script the registry holds: setup steps, then the warm-up and the window, ending on the row's asserts; script mode pins dt too.
+- **Two kinds of row.** The thirty-one benchmarks of `examples/02_bench/` (package `example-02-bench`) run one per launch, selected by `TUNGSTEN_BENCH` and `TUNGSTEN_BENCH_PRESET` and captured under `TUNGSTEN_SMOKE_FRAMES`, which pins dt to 1/60 s. The game rows run a game's own build in script mode (`D-225`) on an inline script the registry holds: setup steps, then the warm-up and the window, ending on the row's asserts; script mode pins dt too.
 - **The bench binary.** `main.rs` resolves the configuration (`knobs.rs`: preset, then scale, then overrides, then validation) and builds the app through `bench_app`, which the counter guards build alike. `TUNGSTEN_BENCH_DESCRIBE=1` prints every benchmark's knobs and presets as JSON and `=config` the resolved configuration, before a window opens. `TUNGSTEN_OVERLAYS_ON=physics,systems,inspector` enables overlays. In an interactive run Tab relaunches the binary on the next benchmark, keeping the preset when it has it.
 - **Determinism.** Every random choice comes from `Pcg32::seeded(seed)` and dt is pinned, so one build replays one workload. No rendered text depends on wall-clock time. A capture's runs share a digest over the window's `physics:` and `bench:` lines.
 - **Assets.** `gen.rs` generates every bench texture under `bench_` IDs through a `TextureSink`: the renderer uploads them, and the counter guards' headless sink hands out the harness's handles and uploads nothing, so both register the same sprites, pages and batch keys. The bench's only asset files are `examples/02_bench/assets/manifest.json` and the `bench_heavy` shader and material it lists, which `gpu` loads after the root manifest; `boot` writes its own, seeded, under `target/bench-boot/`.
@@ -393,6 +393,258 @@ Owns a cutscene on the game clock (8.1's third plan): `cutscene_tick` applying i
 - **Owned:** `system.cutscene_tick` p50/p95 and `stage.update` p95, the fixed steps' frame among every stage's; its first capture is functional only (`D-226`).
 - **Guards:** `bench.steps constant` (a loop runs every frame).
 
+## `navigation`
+
+Owns grid navigation (8.2's first plan): `navigate` bringing the grids up to date by their maps' journals, serving the search queue, building and sampling the flow fields and moving every navigator. Warm-up 60 frames. Module: `navigation.rs`.
+
+- **Room.** One map built in code at startup, 64 × 40 cells of 32 px: 2 × 2 cover blocks on a lattice and a line of 120 cells across its middle, rows 16 to 23 of columns 25 to 39, open at the start. At frame 30 a blast breaks the line into rubble, walls across every path, and every `period` frames after it is set back or broken again, in the collision layer and the drawn one. A path searches again only when a changed cell lies across it (the navigator's repath rule), so every navigator, each after a goal past the line, searches again at frame 30, a later break catches the paths searched across the open line, and each change rebuilds the movers' field; the room is never divided, the way round the line's ends staying open.
+- **Walkers.** `navigators` bodiless path navigators at 192 px a second start on seeded cells above the line, within its columns, and walk a loop of three goals, the first below the line and the others above either end of it, the bench sending each that arrives after the next in `Phase::Intent` after `navigate`; by frame 300 of a `default` run each has finished a leg. `movers` bodiless flowing movers at 48 px a second start there too, after the loop's first goal on one shared field. The kit's top-down mover and navigator plugins run in the app's schedule with their phases (no `KitPlugins::set()`); the walls draw through the engine's tilemap extract, the walkers through the lean view.
+
+| Knob | Default | Range | Scales | Notes |
+| --- | --- | --- | --- | --- |
+| `navigators` | 24 | 1–256 | yes | Bodiless path navigators walking a loop of three goals |
+| `movers` | 2,000 | 0–20,000 | yes | Bodiless flowing movers after the loop's first goal, on one field |
+| `period` | 120 | 1–600 | | Frames between the line's changes after its break at frame 30 |
+
+- **Presets:** `min` (4 navigators, 200 movers, a change every 40 frames) and `default`.
+- **Counters:** `bench:` `navigators`, `movers`, `queued` (the search queue), `fields` (kept), `searches` (cumulative), `repaths` (searches since the line first broke, cumulative), `laps` (goals the loop gave), `arrived` (movers), `broken` and `changes`, read from the frame's final state.
+- **Owned:** `system.navigate` p50, p95 and p99 and `stage.update` p50/p95; its first capture is functional only (`D-226`).
+- **Guards:** `bench.navigators constant`, `bench.movers constant`, `bench.queued <= 24` (every navigator queued at most once), `bench.fields <= 8` (the fields kept) and `bench.repaths >= 24` (every navigator having searched again after frame 30's break).
+
+## `perception`
+
+Owns perception (8.2's first plan): `perceive` aging the memories, hearing the step's noises, and each due look's sight rays, smoke test and dark test and its telling. Warm-up 60 frames. Module: `perception.rs`.
+
+- **Room.** One map built in code at startup, 64 × 40 cells of 16 px: 2 × 2 pillars on a lattice in a collision layer the sight rays meet, and a carpet 50 cells wide whose tile's material is `carpet`, `smoke` cells in all. Pots on a lattice over the carpet emit `smoke` within 60 px every 0.25 s, which settles on a `carpet` cell as the status `smoke` (4 s, granting `tile.smoke`), so every carpet cell stays smoky, built from inline data as `spread` builds its chemistry. `lights` point lights of 120 px stand on a lattice over an ambient of 0.08, under the sight's dark threshold.
+- **Senses.** `perceivers` bodiless perceivers on a lattice, every point of the room within 120 px of one at `default`, each looking every 0.2 s, staggered, at the players within 320 px, past pillars, smoke (`tile.smoke`) and the dark (below 0.2, seen within 48 px), hearing the players' noises and telling what they sense to the others within 200 px. `walkers` players on seeded closed paths over the room each make `noises` noises a second, 320 px in reach, staggered, the bench moving them in `Phase::Tick` before `perceive`. The kit's tags, health, effects, chemistry and perception plugins and the physics, whose index the rays read, run in the app's schedule with their phases (no `KitPlugins::set()`); the carpet and pillars draw through the engine's tilemap extract, the rest through the lean view.
+
+| Knob | Default | Range | Scales | Notes |
+| --- | --- | --- | --- | --- |
+| `perceivers` | 24 | 1–256 | yes | Perceivers on a lattice, each looking every 0.2 s, hearing and sharing |
+| `walkers` | 4 | 1–64 | yes | Players on seeded closed paths, each making noises |
+| `noises` | 10 | 1–60 | | Noises a second each walker makes |
+| `smoke` | 1,500 | 50–1,500 | | Carpet cells the pots keep smoky, 50 a row |
+| `lights` | 28 | 0–256 | yes | Point lights over a dim ambient, on a lattice |
+
+- **Presets:** `min` (6 perceivers, 2 walkers, 100 smoky cells, 4 lights) and `default`.
+- **Counters:** `bench:` `perceivers`, `looks` (this frame), `noises` (made), `heard` (each noise by each perceiver that heard it), `dropped` (noises past the queue's bound), cumulative but `looks`, and `seeing` and `told` (the perceivers holding a sighting younger than a look's interval and a telling), read from the frame's final state.
+- **Owned:** `system.perceive` p50, p95 and p99 and `stage.update` p50/p95; its first capture is functional only (`D-226`).
+- **Guards:** `bench.perceivers constant`, `bench.looks <= 4` (two looks a step at `default`, two steps a frame at most), `bench.heard >= 40` (a second's noises by the window, each heard) and `bench.dropped <= 0`.
+
+## `minds`
+
+Owns the minds (8.2's second plan): `think` gathering each due mind's adverts within its search and scoring them, at most 32 choices a step, and `behave` running each behaviour's steps; the simulation's live choices on bodiless movers (`sim.live_5000`'s). Warm-up 60 frames. Module: `minds.rs`.
+
+- **Field.** One map built in code at startup, 100 × 100 cells of 32 px, every cell free, so the minds' navigators search paths on its grid. `objects` smart objects on seeded cells, meals, beds, benches and wells in turn: a meal's `eat` (4 places, food) and `chat` (2, social), a bed's `sleep` (1, rest), a bench's `rest` (2, rest) and `chat` (2, social), a well's `drink` (6, food and social); 450 adverts at `default`.
+- **Minds.** `minds` bodiless top-down movers at 96 px a second on seeded cells, each with a path navigator and the mind `bench_villager`: `benefit` (each advert's needs by their urgency, `food`, `rest` and `social` declared with urgency `[[0, 1], [1, 0]]`) and `distance` (`[[0, 1], [4600, 0]]`), within its search, 4,600 px, the field's diagonal, so a choice scans every advert (Q13's scan). Each advert's behaviour walks to its spot and waits 2 to 5 s. Every 60 frames the bench lowers each mind's needs by seeded draws, a need past 0 met again. The minds' data is staged at startup from files in the OS's temp folder, through each kind's load check.
+
+| Knob | Default | Range | Scales | Notes |
+| --- | --- | --- | --- | --- |
+| `minds` | 600 | 1–5,000 | yes | Bodiless minds on path navigators, each choosing among the adverts near it |
+| `objects` | 300 | 4–2,000 | yes | Smart objects: meals, beds, benches and wells in turn, 1.5 adverts each |
+
+- **Presets:** `min` (60 minds, 30 objects) and `default`.
+- **Counters:** `bench:` `minds`, `adverts`, `choices` (this frame), `over` (places held past their advert's capacity) and `started` (behaviours, cumulative), read from the frame's final state.
+- **Owned:** `system.think` p50, p95 and p99, `system.behave` p50 and p95 and `stage.update` p50/p95; its first capture is functional only (`D-226`).
+- **Guards:** `bench.minds constant`, `bench.adverts constant`, `bench.choices <= 64` (32 a step, two steps a frame at most), `bench.over <= 0` and `bench.started >= 600` (every mind started a behaviour before the window).
+
+## `squads`
+
+Owns squads in cover (8.2's second plan): `think` gathering each due trooper's cover points from its navigator's grid and scoring them with its threat, `squads` telling each board's freshest hostile sighting to its members, and `behave` checking each held cover place; Static Front's `sf.squads_awake` and the cover `sf.blast_chain` breaks. Warm-up 60 frames. Module: `squads.rs`.
+
+- **Room.** One map built in code at startup, 64 × 40 cells of 32 px, 2 × 2 cover blocks on an 8-cell lattice in the collision layer and the drawn one. At frame 30, and every `period` frames after, the bench sets the last broken block back and breaks the block beside the first held cover place in entity order, so its trooper loses its cover and chooses again.
+- **Troopers.** `units` kinematic troopers at 160 px a second on seeded free cells, dealt into `squads` squads in turn, morale off, so the room keeps its numbers: each with a perception (sight 320 px, every 0.2 s, staggered), a path navigator and the mind `bench_trooper`, whose cover points within 256 px are adverts of one place, scored by `cover`, `threat`, `range` and `distance`. A breacher, a kinematic body tagged `team.player`, walks a loop round the room's middle at 96 px a second. The mind's data is staged at startup from files in the OS's temp folder.
+
+| Knob | Default | Range | Scales | Notes |
+| --- | --- | --- | --- | --- |
+| `units` | 24 | 1–512 | yes | Troopers, each perceiving, navigating and choosing cover |
+| `squads` | 6 | 1–128 | | Squads the troopers are dealt into in turn |
+| `period` | 120 | 1–600 | | Frames between the blasts after the first at frame 30 |
+
+- **Presets:** `min` (8 troopers in 2 squads) and `default`.
+- **Counters:** `bench:` `units`, `squads` (the boards), `choices` (this frame) and `lost` (cover places lost, cumulative), read from the frame's final state.
+- **Owned:** `system.think` p50, p95 and p99, `system.squads` p50 and p95, `system.behave` p50 and `stage.update` p50/p95; its first capture is functional only (`D-226`).
+- **Guards:** `bench.units constant`, `bench.squads constant`, `bench.choices <= 64` and `bench.lost >= 1` (frame 30's blast took a held place).
+
+## `bullets`
+
+Owns the projectiles at a bullet field's density (8.2's third plan, SF23's): `ability_tick` firing each emitter's ring on its interval and `projectile_tick` sweeping every shard against the targets' hurtboxes. Warm-up 120 frames, by which the field is full: the first rings fly at 0.25 s and six runs are alive from 1.75 s. Module: `bullets.rs`.
+
+- **Field.** 1,920 × 1,080 px, built in code, the camera showing it whole. 128 targets on a 16 × 8 lattice, each moved from its cell's centre by a seeded draw of up to 24 px on each axis: bodiless, each with a hurtbox (circle 8) and 1,000,000 health, so none dies.
+- **Emitters.** `emitters` emitters spawned at the centre and orbiting it 240 px out at half a radian a second, evenly round it, each owning the ability `bench_ring`: an `interval` trigger of 0.25 s and a volley of `count` shards ringing it, fixed at 0° and turned 7° a run, each at 240 px a second with a range of 360 px, linear motion and a hitbox (circle 3, damage 1, on `bench.target`). A shard ends at its first hit or its range, which it reaches on its 90th step or, under the f32 drift of its steps' lengths, its 91st, so at most seven runs fly at once (a field without hits holds up to 1,943). Core's physics plugin snapshots each step's `PrevPosition`, which a shard's sweep starts from.
+
+| Knob | Default | Range | Scales | Notes |
+| --- | --- | --- | --- | --- |
+| `emitters` | 12 | 1–512 | yes | Emitters orbiting the field's centre, each ringing a volley every 0.25 s |
+| `count` | 24 | 1–256 | | Shards a volley rings |
+
+- **Presets:** `min` (4 emitters of 12 shards) and `default`.
+- **Counters:** `bench:` `emitters`, `targets`, `rounds` (shards alive) and `struck` (the frame's hits), read from the frame's final state.
+- **Owned:** `system.projectile_tick` p50, p95 and p99, `system.ability_tick` p50 and p95 and `stage.update` p50/p95; its first capture is functional only (`D-226`).
+- **Guards:** `bench.emitters constant`, `bench.targets constant`, `bench.rounds >= 1008` (half the bound, so an empty field fails) and `bench.rounds <= 2016` (`emitters` × `count` × the seven runs alive at once).
+
+## `volleys`
+
+Owns a skill's rounds forking and chaining through a pack (8.2's third plan, AR9's): `ability_tick` casting each caster's skill on its interval, `projectile_tick` striking, forking and chaining each family's rounds, and `damage_resolve` resolving their sheet's damage. Warm-up 120 frames, by which every caster's volleys land. Module: `volleys.rs`.
+
+- **Field.** 1,920 × 1,080 px, built in code, the camera showing it whole. `targets` targets on a lattice 36 px apart, four columns to three rows (20 × 15 at `default`), its first column at x = 1,080 and its rows centred: bodiless, each with a hurtbox (circle 10) and 1,000,000 health, so none dies.
+- **Casters.** `casters` casters down the lattice's west side in cycles of up to eight, the nearest 300 px from it and each next one of a cycle further by an equal share of the 158.4 px a bolt flies in an interval, so a cycle's volleys land through the interval. Each owns an inline skill: an `interval` trigger of 0.33 s at the nearest target within 640 px, its sheet's damage 4–6 `physical`, and a volley of 5 bolts across 40° at 480 px a second (a range of 600 px, linear motion, a hitbox of circle 4 on `bench.target`), each forking once at its first strike and its two children chaining three times within 240 px; a run's rounds are a family that strikes a target once. The kit's random stream is seeded from `seed`.
+
+| Knob | Default | Range | Scales | Notes |
+| --- | --- | --- | --- | --- |
+| `casters` | 8 | 1–512 | yes | Casters west of the lattice, each casting a forking, chaining volley every 0.33 s |
+| `targets` | 300 | 1–100,000 | yes | Targets on a lattice 36 px apart, four columns to three rows |
+
+- **Presets:** `min` (2 casters, 60 targets) and `default`.
+- **Counters:** `bench:` `casters`, `targets`, `rounds` (alive) and `struck` (the frame's hits), read from the frame's final state.
+- **Owned:** `system.projectile_tick` p50, p95 and p99, `system.ability_tick` p50 and p95, `system.damage_resolve` p50 and p95 and `stage.update` p50/p95; its first capture is functional only (`D-226`).
+- **Guards:** `bench.casters constant`, `bench.targets constant`, `bench.rounds <= 4608` (`casters` × the family bound of 64 × the nine families a caster has in flight: a family lives at most two flights of 1.25 s, its first bolts' and then their children's, since a chain renews no range, and a cast starts one each 0.33 s, so ⌈2.5 / 0.33⌉ + 1) and `bench.struck >= 1`.
+
+## `surround`
+
+Owns a pack surrounding one target (8.14's first plan, A25): `steer` mapping each attacker's context, its `surround` keeping, taking or waiting for a slot about the target, `neighbours` building the index its separation reads, and `top_down_mover` moving the pack. Warm-up 120 frames. Module: `surround.rs`.
+
+- **Field.** One map built in code at startup, 80 × 45 cells of 24 px, the viewport exactly, a wall round its border in the collision layer and the drawn one, the camera showing it whole. A bodiless target, tagged `bench.target`, orbits the field's centre at 160 px and 0.4 rad a second, its `surround` rings of 8 slots at 40 px, 16 at 80 px and 24 at 120 px: 48 slots.
+- **Attackers.** `attackers` kinematic circles (radius 6) at 90 px a second on seeded points inside the wall, clear of the target's outer ring at its start, each with the pattern `bench_pack`: `surround` of the nearest target, waiting 200 px off with no free slot, `separation` at 14 px and `walls`. No `AiDetail`: every attacker is near, the ARPG's in-view case. The pattern's data is staged at startup from a file in the OS's temp folder.
+
+| Knob | Default | Range | Scales | Notes |
+| --- | --- | --- | --- | --- |
+| `attackers` | 120 | 1–1,000 | yes | Attackers on seeded points, each taking a slot about the target or waiting |
+
+- **Presets:** `min` (24 attackers) and `default`.
+- **Counters:** `bench:` `attackers`, `slotted` (the slots held) and `steered` (this frame's steers that moved an attacker), read from the frame's final state.
+- **Owned:** `system.steer` p50, p95 and p99, `system.neighbours` p50 and p95, `system.top_down_mover` p50 and p95 and `stage.update` p50/p95; its first capture is functional only (`D-226`).
+- **Guards:** `bench.attackers constant` and `bench.slotted >= 48` (120 attackers take the 48 slots at their first steer).
+
+## `crowd`
+
+Owns two crowds crossing through one gate (8.14's first plan): `steer` mapping each agent's context, `neighbours` building the index its separation, queue and passing side read, `influence` refreshing the layer its danger reads, and `navigate` sampling the two flow fields. Warm-up 120 frames. Module: `crowd.rs`.
+
+- **Field.** One map built in code at startup, 240 × 135 cells of 16 px (3,840 × 2,160 px), walled round its border and down its middle two cells thick, in the collision layer and the drawn one, with a gate of `gate` cells at its middle rows (from row (135 − `gate`) / 2). The camera is centred on the gate and `AiDetail` inserted, so agents more than 224 px outside the view are far.
+- **Agents.** `agents` kinematic circles (radius 5) at 60 px a second, tagged `bench.agent`, half each side: each side's first eight in a column at the gate's mouth, the rest on seeded points over its half. Each follows a flow navigator toward a point a quarter of the field in from the far end and steers by the pattern `bench_crowd`: `path`, `separation` at 12 px, `walls`, `queue`, `pass` and `influence` on the layer `crowding` (from every agent, 48 px) at weight 0.5, at tolerance 0.25. At the contributor's full weight the layer, which counts each agent's own disc, fills at the gate's mouth and the columns stand there. A bench system, once a step after the motion, counts an agent crossed once its disc clears the wall's far face, so one wavering in the gate counts nothing, and turns an agent back 320 px past the middle, so the gate carries traffic both ways. The layer's and the pattern's data are staged at startup from files in the OS's temp folder.
+
+| Knob | Default | Range | Scales | Notes |
+| --- | --- | --- | --- | --- |
+| `agents` | 400 | 2–5,000 | yes | Agents, half each side of the wall, each crossing to the far side and back |
+| `gate` | 6 | 0–20 | | The gate's cells in the wall; 0 shuts it |
+
+- **Presets:** `min` (60 agents, a gate of 4) and `default`.
+- **Counters:** `bench:` `agents`, `far` (the index's far members at its last build), `crossed` (the crossings so far), `stalled` (the steps since the last crossing, or since the start) and `steered` (this frame's steers that moved an agent), read from the frame's final state.
+- **Owned:** `system.steer` p50, p95 and p99, `system.neighbours` p50 and p95, `system.influence` p50 and p95, `system.navigate` p50 and `stage.update` p50/p95; its first capture is functional only (`D-226`).
+- **Guards:** `bench.agents constant`, `bench.stalled <= 120` (a crossing at least every 2 s at the pinned 60 Hz, so a gate that jams before the measured run's last 2 s fails; `the_crowd_row_stalls_with_its_gate_shut` reads it past 120 with the gate shut) and `bench.far >= 1`.
+
+## `encounters`
+
+Owns villagers meeting and a watch seeing thefts in one square (8.14's second plan): `relations` keeping the factions' table and the opinions, `perceive` the looks and each act's witnesses, `think` the minds' choices and the partner searches they read, and `neighbours` building the index those searches walk. Warm-up 120 frames. Module: `encounters.rs`.
+
+- **Field.** One map built in code at startup, a square of 32 px cells, two a character a side and 16 at the least (46 × 46 at `default`, 16 × 16 at `min`), walled round its border in a collision layer, not drawn. The camera is on the square's centre and `AiDetail` inserted.
+- **Characters.** `villagers` bodiless villagers of the faction `villagers` (tagged `bench.villager`) at 48 px a second and `guards` guards of the faction `watch` (`bench.guard`) at 64, on seeded cells inside the border, and a well for every 20 villagers (3 at the least) offering a `stroll` of 32 places. A villager sees the villagers within 160 px all round, shares what it sees with its friends within 120 px and offers a `chat` meeting and a `confront`; its mind, searching 480 px, chooses another's `chat` by distance (1 at 0 px to 0 at 320) or a well's `stroll` (0.4 to 0.2 over 1,600 px), and walks a stroll by the pattern `bench_wander` before it waits by `bench_amble`. A guard sees the villagers within 240 px and its mind chooses a thief's `confront` by `witnessed`. Every `thefts` frames a seeded villager makes a `theft` act (opinion −20, kept 30 s) on its nearest other villager. The data is staged at startup from files in the OS's temp folder.
+
+| Knob | Default | Range | Scales | Notes |
+| --- | --- | --- | --- | --- |
+| `villagers` | 500 | 2–5,000 | yes | Villagers, each meeting another to chat or strolling to a well |
+| `guards` | 20 | 0–500 | yes | Guards of the watch, each confronting a thief it saw |
+| `thefts` | 60 | 0–240 | | Frames between thefts, each a seeded villager's on its nearest neighbour; 0 for none |
+
+- **Presets:** `min` (60 villagers, 4 guards) and `default`.
+- **Counters:** `bench:` `villagers`, `meetings` (the meetings started so far, each a villager's hosting begun), `quiet` (the steps since the last start, or since the start), `witnessed` (the thefts a character other than the victim keeps a record of, read once the acts' pass has run) and `unseen` (the steps since the last), read from the frame's final state.
+- **Owned:** `system.relations` p50 and p95, `system.perceive` p50 and p95, `system.think` p50, p95 and p99, `system.neighbours` p50 and `stage.update` p50/p95; its first capture is functional only (`D-226`).
+- **Guards:** `bench.villagers constant`, `bench.quiet <= 120` (a meeting started at least every 2 s at the pinned 60 Hz) and `bench.unseen <= 240` (a theft witnessed at least every 4 s, four thefts at the default 60 frames; `the_encounters_row_goes_unseen_without_thefts` reads it past 240 with `thefts=0`).
+
+## `sim`, `sim-fast`, `sim-front`, `sim-sweep`, `sim-skip`, `sim-catchup` and `sim-save`
+
+Own the design's §12 living area (8.9's second part, its §14 rows): `sim_pass` running the holders' events, the minds' choices, `tiers` trading near characters' bodies, and three operations, `sim_skip` (an 8-hour skip from 22:00), `sim_catchup` (an area's load 72 world hours after its unload) and `sim_save` (a save). Warm-up 120 frames, 3 for the three operation rows, which measure 30, `sim-skip` 5: a skip frame takes about 20.6 s on 0.122, the timed skip's 7.7 s and the untimed day's 12.7 s, so 30 frames made a capture of about 55 minutes and 5 make one of 12. The frames of `sim-fast`, `sim-skip`, `sim-catchup` and `sim-save` outrun 50 ms, so each sets `deadline_per_frame_s` (0.25, 40, 1.5 and 1.5 s), about twice a frame's time; `sim`, `sim-front` and `sim-sweep` take about a third of the default's 51 s. Module: `sim.rs`.
+
+- **Area.** `characters` simulated characters on an open area sized so about 400 stand inside `AiDetail`'s near band of the 1920×1080 view (the view and 160 px round it), three bands' worth at the least: each a `sim` holder with needs (`food`, `rest`, and `wet`, which its space's `rain` moves), a mind choosing among the adverts within its search (about 30) by `available`, `schedule`, `benefit` and `distance`, a top-down mover with a flowing navigator (no grid, so it walks straight), a `Tier` whose near prefab holds only a kinematic body that meets nothing, tags and a lean-view disc. `objects` smart objects, larders, cots, workshops and seats in turn, give 1.5 adverts each; `spaces` rect spaces on a jittered grid cover a fifth of the area. `rows` population rows of the character prefab wait in 50 unloaded areas, each generated; the first `touched` hold the state a template row took from a real demotion. The calendar runs 60 world seconds a game second through four seasons of 15 days, with daylight and a weather of six states and 6-hour periods. The data is staged at startup from files in the OS's temp folder.
+- **Modes.** `live` at speed 1 or 3; `front`, a weather of one-minute periods turning clear and rain, so rain starts over the outdoor characters every two world minutes; `sweep`, the camera crossing the area at the near band's width in 2 s, turning at its edges; `skip`, each frame `sim_skip`'s 8-hour skip from 22:00 (timed), then `sim_skip_day`'s on to 22:00 (untimed), the rows untouched; `catchup`, no town: each frame `sim_catchup` loads the room `bench_village`, `area_rows` rows of §10.5's villagers and a granary whose meals they draw, 72 world hours after its unload, then `sim_catchup_reset` restores the meals, unloads it and moves the clock 72 hours on; `save`, each frame `sim_save` captures the World and serializes it.
+
+| Knob | Default | Range | Scales | Notes |
+| --- | --- | --- | --- | --- |
+| `characters` | 5,000 | 1–20,000 | yes | Simulated characters on the area, about 400 near on bodies and the rest far |
+| `objects` | 2,500 | 4–10,000 | yes | Smart objects, larders, cots, workshops and seats in turn: 1.5 adverts each |
+| `spaces` | 600 | 0–5,000 | yes | Rect spaces on a jittered grid, a fifth of the area indoors |
+| `rows` | 100,000 | 0–1,000,000 | yes | Unloaded population rows of the character prefab, in 50 areas |
+| `touched` | 0 | 0–100,000 | | Rows holding a demoted character's state, the first of the table; at most `rows` |
+| `area_rows` | 500 | 1–1,000 | | Rows of the area `catchup` loads each frame |
+| `speed` | 1 | 1–3 | | World speed: 1, or 3 with `live` |
+| `mode` | `live` | six | | `live`, `front`, `sweep`, `skip`, `catchup` or `save` |
+
+- **Presets:** `min` (120 characters, 60 objects, 12 spaces, 2,000 rows with 100 touched, 16 area rows), `default` (`sim`), `fast` (speed 3, `sim-fast`), `front`, `sweep`, `skip` and `catchup` (each its mode's row) and `save` (20,000 rows, all touched, `sim-save`).
+- **Counters:** `bench:` `characters` (the holders of a sim state and a mind), `rows` (the population table's), `near` (a tier's holders on bodies), `swaps` (the frame's promotions and demotions), `deferred` (the holders due by now at the frame's end: the pass's budget leftovers and the holders the step's later phases marked after it), `choices` (the frame's), `promoted` (the members the frame's load made) and `bytes` (the frame's save), read from the frame's final state. The pass's event count sits in the kit's crate-private runtime, so no counter reads it.
+- **Owned:** `sim` and `sim-fast` `stage.update` p50/p95 and `system.sim_pass` p95; `sim-front` `system.sim_pass` p95 and p99; `sim-sweep` `system.tiers` p95 (the kit's `TIERS`) and `stage.update` p95; `sim-skip` `system.sim_skip`, `sim-catchup` `system.sim_catchup` and `sim-save` `system.sim_save`, each p50/p95. Read functional only beside the design's §6.3 and §6.6 prices until a release sitting (`D-226`).
+- **Guards:** `bench.characters constant` on every row but `sim-catchup`; `bench.rows constant` on `sim`, `sim-fast`, `sim-front`, `sim-skip` and `sim-catchup`; `bench.near >= 1` on `sim`, `sim-fast` and `sim-sweep`; `bench.swaps <= 64` on `sim-sweep` (at most 32 each way a step); `bench.promoted constant` on `sim-catchup`; `bench.bytes >= 1` on `sim-save`.
+
+## `horde`
+
+Owns a crowd's skill sheets (redo 8.7's plan, the design's §13 `arpg.horde_sheets`): `horde_cast` using each monster's skill on its turn, the use resolving its sheet over the monster's passive lines, its skill's and its links', and `ability_tick` running the timed uses' wind-ups and recoveries. Warm-up 120 frames, past the tally's first second. Module: `horde.rs`.
+
+- **Field.** 1,920 × 1,080 px, built in code, the camera showing it whole. `monsters` monsters on a grid 40 px apart, closer past 1,296 to keep it on the field, sixteen columns to nine rows (24 × 13 at `default`), centred: bodiless, each built from the kinds a player's build uses. A passive tree of 12 nodes, a chain from its start, all allocated, gives 24 stat lines scoped to `skill.spell` or `skill.area` (damage, crit chance and multiplier, area, use speed and cooldown). An inline skill tagged `skill.spell` and `skill.area`, manual, its sheet's damage 4–6 `physical`, a cooldown of 0.5 s, a use time of 0.6 s half of it a wind-up and one line of its own, is linked to two supports on spells of two lines each. Its payload arms a 0.1 s hitbox window the monster lacks, so a use hits nothing and the row prices the sheet. The tree and the supports are data, inserted at startup; the kit's random stream is seeded from `seed`.
+- **Turns.** `horde_cast` (`Phase::Intent`) uses monster `i`'s skill on the steps `s` with `(s + i) % 72 = 0`, every 1.2 s, so 300 monsters resolve 250 sheets a second. `horde_status` chills the next monster in turn every 3 steps: a 1 s status granting `status.chilled` with a −10 % damage line, 20 applied and 20 ended a second from 20 monsters up (fewer chill a monster again before its chill ends).
+
+| Knob | Default | Range | Scales | Notes |
+| --- | --- | --- | --- | --- |
+| `monsters` | 300 | 1–20,000 | yes | Monsters on a grid, each with 24 passive lines and two links, using its skill every 1.2 s |
+
+- **Presets:** `min` (60 monsters) and `default`.
+- **Counters:** `bench:` `monsters` (the passives' holders), and over the last 60 frames, a second at the pinned dt: `sheets` (the uses `horde_cast` made, a sheet each), `lines` (the lines a sheet read on average, counted at its use: its holder's stat lines, its skill's and its links'), `refused` (the turns the kit refused) and `statuses` (the kit's `effect_applied` and `effect_expired` events).
+- **Owned:** `system.horde_cast` p50, p95 and p99, `system.ability_tick` p50 and p95, `system.effect_tick` p50 and p95 and `stage.update` p50/p95; read functional only (`D-226`): the design gives no price, and 9.1 sets its budget.
+- **Guards:** `bench.monsters constant`, `bench.sheets >= 240` and `<= 252` (300 monsters, 4 or 5 to each of a cycle's 72 steps, of which a second meets 60), `bench.lines >= 29` (24 passive, the skill's 1 and the supports' 4), `bench.refused <= 0` and `bench.statuses >= 39` and `<= 41` (20 each way, one either way for an expiry's step).
+
+## `loot`
+
+Owns a boss's drop (redo 8.7's second plan, the design's §13 `arpg.boss_drop`), an operation row: `loot_roll` rolling the frame's items, and `monster_rarity_apply` rolling the frame's monsters' rarities and putting them on. Warm-up 60 frames. Module: `loot.rs`.
+
+- **Data.** Generated at start, in code, to the design's §11: 48 item bases, 24 of them weapons (twelve kinds, two each, the second from level 31) with a block of `physical` damage and 24 armour and jewellery over ten slots, 11 slots in all, each base with one implicit line; 90 affixes, 45 prefixes and 45 suffixes, each weighing on a class in turn (any item, weapons, armour, jewellery), of 4, 5 or 6 tiers from level 1 to at most 67, 440 tier entries; 30 uniques on 30 of the bases, from level 1 to 64, with no handler; 20 monster affixes of three tiers on the monsters' tag. The item rarities weigh as a boss's drop: normal 100, magic 400 (1–2 affixes), rare 450 (3–6, named from two word lists) and unique 50, falling back to rare; the monster rarities normal 80, magic 12 (1), rare 7 (2) and unique 1 (3). The kit's random stream is seeded from `seed`.
+- **Field.** 1,920 × 1,080 px, built in code, the camera showing it whole: the frame's monsters on a grid 40 px apart, sixteen columns to nine rows, centred, each tagged `monster` at the fixed `level`, with stats, effects and a bare `monster_rarity`.
+- **Frame.** `loot_roll` (`pre_update`, after the counters) despawns the last frame's monsters and spawns `monsters` new ones, which roll at their first step in `monster_rarity_apply` (the tick phase), then rolls `drops` items at `level` through `roll_item`, any base and rarity, and discards them.
+
+| Knob | Default | Range | Scales | Notes |
+| --- | --- | --- | --- | --- |
+| `drops` | 40 | 1–10,000 | yes | Items rolled a frame through `roll_item` and discarded |
+| `monsters` | 9 | 0–1,000 | yes | Monsters spawned a frame with a bare `monster_rarity`, the last frame's despawned |
+| `level` | 80 | 1–100 | | The items' and the monsters' level |
+
+- **Presets:** `min` (4 drops, 1 monster) and `default`.
+- **Counters:** `bench:` the frame's `rolls` (the items rolled), `affixes` (their affixes), `uniques`, `monsters` (the frame's monsters, rolled) and `refused` (the rolls that came back with none).
+- **Owned:** `system.loot_roll` p50, p95 and p99, `system.monster_rarity_apply` p50 and p95 and `stage.update` p50/p95; read functional only (`D-226`): the design gives no price, and 9.1 sets its budget.
+- **Guards:** `bench.rolls constant`, `bench.monsters constant` and `bench.refused <= 0`; the affixes are counted, not guarded, since a frame of few drops may draw none.
+
+## `iso`
+
+Owns the isometric view at scale (redo 8.12), drawn through the engine's default extracts: the tile extract placing each cell's tile on its diamond, a standing layer's diagonals sorted among depth-sorted sprites, the merge of the batches that draw alike, and the kit's `depth_sort`. Warm-up 60 frames. Module: `iso.rs`.
+
+- **Map.** `Orientation::Isometric` inserted and one seeded map built in code at startup, `cells` × `cells` cells of 32 ground units at the origin: a ground layer of four generated 64 × 32 floors on every cell and a standing layer (`z` 0) of two generated 64 × 96 blocks on the `standing` share of the cells (4,094 at `default`). The camera is fixed on the view point of the map's centre.
+- **Actors.** `actors` generated 48 × 64 sprites in four hues, anchored at their feet and sorted by the kit's `DepthSort` (base 0), each on a seeded point walking a seeded heading at 40 to 80 units a second, turned back 16 units inside the map's edges. Floors, blocks and actors share one generated page, unlit, so the frame draws in two sprite batches: the ground's, then the actors with the standing diagonals among them.
+
+| Knob | Default | Range | Scales | Notes |
+| --- | --- | --- | --- | --- |
+| `cells` | 128 | 8–512 | | The map's side in cells of 32 ground units |
+| `actors` | 1,000 | 1–50,000 | yes | Depth-sorted actors walking straight lines that bounce inside the map |
+| `standing` | 0.25 | 0–1 | | Share of cells whose standing layer holds a block |
+
+- **Presets:** `min` (24 cells, 50 actors) and `default`.
+- **Counters:** `bench:` `actors`, `standing` and `ground` (the standing and ground tiles drawn, by the tile extract's test over the view) and `batches` (the frame's sprite batches, `RenderCounts`), read from the frame's final state.
+- **Owned:** `stage.extract` p50/p95, `stage.render_encode` p50/p95 and `system.depth_sort` p50/p95; its first capture is functional only (`D-226`).
+- **Guards:** `bench.actors constant`, `bench.standing constant` and `bench.ground constant` (the fixed camera draws the same tiles each frame) and `bench.batches <= 4` (the merge at scale; 2 a frame at `default`).
+
+## `floors`
+
+Owns storeys at scale (redo 8.13), drawn through the engine's default extracts under the isometric view: the floors pass in the physics step, each navigator's search on its own floor and over the stairs, the climbs, and the extract's bands, lift and `hide`. Warm-up 120 frames. Module: `floors.rs`.
+
+- **Block.** One room built in code at startup and compiled (`World::insert_room`) with the row's own `PhysicsLayers`, `world` at 0 and each level's copy, `world_<f>`, from 24 up: 40 × 24 cells of 32 ground units, isometric, `storeys` floors each holding the same plan on its own copy, a ground layer, a standing layer of walls (`z` 0) and their collision layer. The walls cut each floor into four rooms joined by doorways two cells wide, and a stair at either end of the block joins each floor to the next, each way, `climb` 0.5. A watcher at the block's centre on floor `focus` holds the `ViewFocus`, so under `above: hide` the floors over it draw nothing. The camera fits the whole block, every floor lifted, so nothing is culled.
+- **Residents.** `residents` kinematic top-down navigators at 96 units a second, each on a seeded open cell of a seeded floor, their casts seeing walls alone, so none blocks another; each that arrives goes to a seeded open cell on a seeded floor, so most cross a stair or more. The kit's top-down mover, navigator and depth-sort plugins and the physics run in the app's schedule (no `KitPlugins::set()`). Ground, walls and residents share one generated page, unlit.
+
+| Knob | Default | Range | Scales | Notes |
+| --- | --- | --- | --- | --- |
+| `storeys` | 4 | 2–8 | | Floors in the block from 0 up, joined by a stair at either end |
+| `residents` | 400 | 1–4,000 | yes | Kinematic top-down navigators sent to seeded cells on seeded floors |
+| `focus` | 1 | 0–7 | | The view focus's floor, below `storeys`: the floors over it draw nothing |
+
+- **Presets:** `default` and `stress` (8 storeys, 2,000 residents, the focus on floor 4).
+- **Counters:** `bench:` `residents`, `climbing` (those mid-climb), `climbs` (the floors climbed to over the last 60 fixed steps, a second at the pinned dt), `f0` up to the top floor (the residents on each floor) and `batches` and `instances` (the frame's sprite batches and instances, `RenderCounts`), read from the frame's final state.
+- **Owned:** `system.navigate` p50, p95 and p99, `system.physics_step` p50/p95 and `stage.extract` p50/p95; its first capture is functional only (`D-226`).
+- **Guards:** `bench.residents constant`, `bench.climbs >= 1` (a climb in every second) and `bench.batches <= 4` (two a floor drawn at `default`; 2 a frame).
+
 ## `e01-pit`
 
 Example 01's heaviest frame: the full ball pit under the rope bridge with six enemies awake about the player (`features/run/pit.rs`). The script: `start_run` at frame 2, `fill_pit` to 12,000 balls at 30, `wake_foes` at 630, then 180 warm-up frames (warm-up 810 in all) and 300 measured; it ends asserting the `pit` probe (`balls` = 12,000, `foes_alive` = 6, `foes_awake` ≥ 5). 1920×1080, CPU, five repeats.
@@ -524,10 +776,30 @@ Ordinary tests that pin what a frame does, so a change that adds work fails `jus
 | `items` | `guards_items` | `items` at `min` | every slot worn, the ground and the counters; each window frame every slot still worn, every unit on the ground or in a collector's bag and as many labels as ground items; by the window's end swaps and units taken; view instances |
 | `areas` | `guards_areas` | `areas` at `min`, sliced by `slice_objects` | the two rooms registered; each window frame every resident live or a row and a change completed within 120 frames of the last; by the window's end two changes completed; view instances |
 | `cutscene` | `guards_cutscene` | `cutscene` at `min` | the actors spawned; each window frame the loop running; by the window's end a loop played again; view instances |
+| `navigation` | `guards_navigation` | `navigation` at `min` | the navigators, the movers and one map; each window frame at most `navigators` queued, one to eight fields and every navigator having searched again since the line's break at frame 30; by the window's end three changes of the line and every navigator with a way round; instances = walkers in view plus visible wall tiles |
+| `perception` | `guards_perception` | `perception` at `min` | the perceivers, the lights and one map; each window frame at most four looks and no noise dropped; by the window's end every noise heard and every carpet cell smoky; instances = walkers and perceivers in view plus visible tiles |
 | `gpu-cones` | `guards_gpu_cones` | `gpu` at `cones`, scale 0.05 | as `gpu`, every moving light a cone |
 | `rooms` | `guards_rooms` | `rooms` at `min` | `RigidBody` count = `bodies`, one map; each window frame `moves` bodies spawned again and `paints` cells written in place; instances = bodies in view plus visible art tiles |
 | `generate` | `guards_generate` | `generate` at `min` | the template and the generator registered; each window frame `rooms` rooms generated and spawned, `rooms` × (`objects` + 1) entities, `rooms` removed; instances = bodies in view plus visible art tiles; after the frames, `the_generate_row_keeps_only_the_live_runs_rooms_and_areas` finds the template and the live run's rooms alone, the other prefix's areas neither loaded nor kept |
 | `boot` | `guards_boot` | `boot` at `min`, its assets' load run by `LoadPlan::run_headless`, no frame stepped | the plan's units = `bench.units`; every sound the manifests name loaded, no sprite packed (the reading is the load's: its sprite batches read 0, and its bytes, which carry the checkout's canonical path, are not pinned) |
+| `minds` | `guards_minds` | `minds` at `min` | the minds and the smart objects; each window frame every mind having started a behaviour, at most 64 choices (32 a step, two steps a frame) and no advert's places held past its capacity; view instances |
+| `squads` | `guards_squads` | `squads` at `min` | the troopers; each window frame the two squads' boards, a cover place lost to frame 30's blast in the warm-up and at most 64 choices; instances = troopers and the breacher in view plus visible art tiles |
+| `bullets` | `guards_bullets` | `bullets` at `min` | the emitters, the targets and the counters; each window frame the emitters and targets kept and the shards alive within half the bound and the bound (`emitters` × `count` × 7); view instances |
+| `volleys` | `guards_volleys` | `volleys` at `min` | the casters, the targets and the counters; each window frame the casters and targets kept and the rounds alive within the bound, and a strike in every 20 frames (one cast's interval); by the window's end a target damaged; view instances |
+| `surround` | `guards_surround` | `surround` at `min` | the attackers and the counters; each window frame the attackers kept, as many slots held as attackers up to the rings' 48, and an attacker steered since the last frame; instances = attackers and the target in view plus visible wall tiles |
+| `crowd` | `guards_crowd` | `crowd` at `min` | the agents and the counters; each window frame the agents kept and at least one far; an agent crossed by the window's first frame, another after it, and `stalled` at most 120 in every window frame; instances = agents in view plus visible wall tiles |
+| `encounters` | `guards_encounters` | `encounters` at `min` | the villagers and the counters; each window frame the villagers kept; a meeting started and a theft witnessed by the window's first frame, more of each after it, and `quiet` at most 120 and `unseen` at most 240 in every window frame; instances = villagers, guards and wells in view (the walls are not drawn) |
+| `sim` | `guards_sim` | `sim` at `min`, `mode=live` | the characters, objects, spaces and rows; each window frame the characters and the rows kept, some near on bodies and some far, and world time a world second a frame; view instances |
+| `sim-fast` | `guards_sim_fast` | `sim` at `min`, `mode=live,speed=3` | as `sim`, world time three world seconds a frame |
+| `sim-front` | `guards_sim_front` | `sim` at `min`, `mode=front` | as `sim` before the frames; each window frame the characters kept, and a rain period begun inside the window; view instances |
+| `sim-sweep` | `guards_sim_sweep` | `sim` at `min`, `mode=sweep` | as `sim` before the frames; each window frame the characters kept and at most 32 promoted and 32 demoted in a step, both over the window; view instances |
+| `sim-skip` | `guards_sim_skip` | `sim` at `min`, `mode=skip`, warm-up 3 | as `sim` before the frames; each window frame the characters kept and the night's skip 8 world hours from 22:00, a world day after the last; view instances |
+| `sim-catchup` | `guards_sim_catchup` | `sim` at `min`, `mode=catchup`, warm-up 3 | no town, the rows; each window frame the load promoting the area's 16 rows, the granary's meals drawn, the area unloaded again and the rows back; view instances |
+| `sim-save` | `guards_sim_save` | `sim` at `min`, `mode=save`, warm-up 3 | as `sim` before the frames; each window frame the characters kept and the save above 0 bytes; view instances |
+| `horde` | `guards_horde` | `horde` at `min` | the monsters, their links and the counters; each window frame the monsters kept, the last second's sheets 48 to 60, at least 29 lines a sheet, no turn refused and 39 to 41 statuses; by the window's end every monster's 24 passive lines and one chilled; view instances |
+| `loot` | `guards_loot` | `loot` at `min` | the counters; each window frame the 4 drops rolled with none refused and the one monster spawned and rolled at its first step; by the window's end an affix drawn; view instances |
+| `iso` | `guards_iso` | `iso` at `default` | the actors, one map, the isometric view and the counters; each window frame the actors kept, the same standing and ground tiles drawn (some of each), the `bench:` line's counts and at most 4 sprite batches; instances = actors in view, each from its view point less its anchor, plus the standing and ground tiles drawn |
+| `floors` | `guards_floors` | `floors` at `default` | the residents, one block, the isometric view and the table; each window frame the residents kept, every floor holding some, a climb in the last second, the `bench:` line's counts and at most 4 sprite batches; instances = the residents and tiles on the focus's floor and under it, the camera fitting the block |
 | `pit` | `example-01-platformer` `guards::the_full_pit_holds_its_counts` | `start_run`, 2,000 balls, 120 settle frames, `wake_foes`, a 60-frame window | the `pit` counts (headless 01 loads no sprite assets, so its batches read 0) |
 | `play` | `example-01-platformer` `guards::the_tour_holds_its_counts` | `e01-play`'s script read from the registry and composed as the runner composes it, run from the title with the user folder off, so an entry's autosave builds its save and writes no file; its 1,200 window frames counted by `measure_script` | the script's report passes (headless 01 loads no sprite assets, so its batches read 0) |
 | `idle-screen` | `tungsten` `screens::tests::an_idle_screen_lays_out_no_root` | a `Menu` screen pushed and past its entrance, then 60 frames without input | `UiHarness::layout_totals` unchanged over the 60, with no pin file: the zero is the assertion; a focus move then lays out no root and one label's new text exactly one, so the guard sees work (redo 7.17) |

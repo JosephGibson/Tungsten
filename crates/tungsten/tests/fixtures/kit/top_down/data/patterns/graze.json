@@ -1,0 +1,59 @@
+{
+  "contributors": [
+    {
+      "wander": {
+        "every": 2,
+        "weight": 0.3
+      }
+    },
+    {
+      "alignment": {
+        "with": {
+          "any": [
+            "body.flesh"
+          ]
+        },
+        "radius": 64,
+        "weight": 0.6
+      }
+    },
+    {
+      "cohesion": {
+        "with": {
+          "any": [
+            "body.flesh"
+          ]
+        },
+        "radius": 128,
+        "weight": 0.8
+      }
+    },
+    {
+      "separation": {
+        "with": {
+          "any": [
+            "body.flesh"
+          ]
+        },
+        "radius": 10
+      }
+    },
+    {
+      "flee": {
+        "of": {
+          "nearest": {
+            "any": [
+              "team.player"
+            ],
+            "range": 200
+          }
+        },
+        "range": 140,
+        "weight": 2
+      }
+    },
+    {
+      "walls": {}
+    }
+  ]
+}

@@ -1,0 +1,18 @@
+{
+  "tag": "slam_mark",
+  "components": {
+    "rigid_body": {
+      "kind": "sensor",
+      "shape": {
+        "kind": "aabb",
+        "half_extents": [
+          32,
+          32
+        ]
+      }
+    },
+    "tags": [
+      "skill.melee"
+    ]
+  }
+}

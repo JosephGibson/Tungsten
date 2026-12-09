@@ -16,5 +16,7 @@
   "time.night",
   "season.spring",
   "weather.drizzle",
-  "thorn"
+  "thorn",
+  "monster",
+  "item.blade"
 ]

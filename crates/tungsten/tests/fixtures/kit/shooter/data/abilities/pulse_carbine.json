@@ -1,0 +1,38 @@
+{
+  "trigger": {
+    "held": "fire"
+  },
+  "cooldown": 0.3,
+  "charges": {
+    "max": 24,
+    "refill": 1.6,
+    "all": true,
+    "reload": "reload"
+  },
+  "target": {
+    "aim": {}
+  },
+  "payload": [
+    {
+      "volley": {
+        "prefab": "pulse_round",
+        "speed": 900,
+        "offset": 10
+      }
+    },
+    {
+      "impulse": -40
+    }
+  ],
+  "weapon": {
+    "bloom": {
+      "add": 1.5,
+      "max": 9,
+      "recover": 12
+    },
+    "burst": {
+      "count": 3,
+      "interval": 0.08
+    }
+  }
+}

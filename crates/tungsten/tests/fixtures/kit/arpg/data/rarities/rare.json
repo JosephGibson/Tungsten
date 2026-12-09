@@ -1,0 +1,7 @@
+{
+  "weight": 45,
+  "counts": [[3, 40], [4, 30], [5, 20], [6, 10]],
+  "prefixes": 3,
+  "suffixes": 3,
+  "names": [["Ember", "Gloom", "Ash"], ["Coil", "Brand", "Spire"]]
+}

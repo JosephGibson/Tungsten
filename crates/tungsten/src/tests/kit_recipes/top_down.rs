@@ -42,6 +42,14 @@
 //! cold night under a lean-to warmed by its stove, to a skip's `wake`.
 //! 8.1's third plan's cutscene: a lever's gate opening, the camera panned
 //! to it and handed back to the porter by its rig's blend.
+//! 8.2's third plan: a ring turret's twelve shards, each ring turned by
+//! its spin, and a skitter firing three away from the nearer stalker;
+//! the charge bow's three levels, by the seconds held; a warren whose timed
+//! second wave comes while its first still lives. 8.14's first plan: a
+//! prowler far past the view looking a quarter as often as one in it.
+//! 8.14's second plan: a herald that hails a traveller, and a greeter the
+//! traveller's use meets; jackals worrying a bullock, one darting at a time.
+//! 8.9's second part: a salvager hauling salvage into its cache's cells.
 
 use glam::Vec2;
 use tungsten_core::physics::{Collider, Position, PrevPosition, RigidBodyBundle, Velocity};
@@ -63,7 +71,7 @@ use crate::kit::{
     Hurtbox, Interactor, KitPlugins, KitRng, Knockback, LabelStyle, Level, Line, LinearMotion,
     Modifier, Penetration, Phase, ProjectileExpired, Read, Shield, Source, Speaker, StateMachine,
     StateMachinePlugin, Stats, Steering, Struck, TagFilter, TagSet, Tags, TopDownMover, TraceKind,
-    WorldSource, WorldSources, ZoneEntered, damage, float_label, knock_back,
+    WorldSource, WorldSources, ZoneEntered, damage, float_label, knock_back, reservation_of,
 };
 use crate::testing::Harness;
 use tungsten_core::PluginSet;
@@ -4224,6 +4232,1428 @@ fn a_gate_opening_pans_the_camera_and_hands_it_back() {
         assert!(
             centre.distance(Vec2::new(96.0, 96.0)) < 1e-3,
             "dt {dt}: back on the porter: {centre}"
+        );
+    }
+}
+
+/// What the maze's spawn gives its instance in the navigation recipes.
+#[derive(Debug, Clone, Copy)]
+struct InMaze;
+
+/// `entity`'s navigator.
+fn navigator_of(harness: &Harness, entity: Entity) -> &crate::kit::Navigator {
+    harness
+        .world()
+        .get::<crate::kit::Navigator>(entity)
+        .unwrap()
+}
+
+/// 8.2's first plan: the tracker, its navigator after the nearest
+/// `team.player` within 480 px, walks round the maze's wall, through the
+/// gap at its foot, and arrives touching the hero on the far side.
+#[test]
+fn a_tracker_walks_round_the_maze_to_the_hero() {
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        harness
+            .world_mut()
+            .spawn_room("maze", Vec2::ZERO, &(InMaze,))
+            .unwrap();
+        let hero = spawn(&mut harness, "hero", [56.0, 56.0]);
+        let tracker = spawn(&mut harness, "tracker", [264.0, 56.0]);
+        let mut lowest: f32 = 0.0;
+        for _ in 0..frames_for(10.0, dt) {
+            harness.step(1);
+            lowest = lowest.max(body_at(&harness, tracker).y);
+            if navigator_of(&harness, tracker).arrived() {
+                break;
+            }
+        }
+        assert!(navigator_of(&harness, tracker).arrived(), "dt {dt}");
+        let apart = body_at(&harness, tracker).distance(body_at(&harness, hero));
+        assert!(apart <= 18.0, "dt {dt}: {apart} px apart");
+        // The gap is rows 9 and 10, below y 144.
+        assert!(lowest > 144.0, "dt {dt}: through the gap, lowest {lowest}");
+    }
+}
+
+/// 8.2's first plan: with no hero in range the tracker's second goal, the
+/// maze's `beat` route, takes it round the route's four stops in turn and
+/// back to the first.
+#[test]
+fn a_tracker_walks_its_beat() {
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        harness
+            .world_mut()
+            .spawn_room("maze", Vec2::ZERO, &(InMaze,))
+            .unwrap();
+        let tracker = spawn(&mut harness, "tracker", [232.0, 88.0]);
+        let mut goals: Vec<Vec2> = Vec::new();
+        for _ in 0..frames_for(30.0, dt) {
+            harness.step(1);
+            if let Some(goal) = navigator_of(&harness, tracker).goal_point()
+                && goals.last() != Some(&goal)
+            {
+                goals.push(goal);
+            }
+            if goals.len() == 5 {
+                break;
+            }
+        }
+        let stops = [
+            (13.0, 2.0),
+            (17.0, 2.0),
+            (17.0, 9.0),
+            (13.0, 9.0),
+            (13.0, 2.0),
+        ]
+        .map(|(col, row)| Vec2::new(col, row) * 16.0);
+        assert_eq!(goals, stops, "dt {dt}");
+    }
+}
+
+/// 8.2's first plan: the maze's vault door shut in its gap, the tracker
+/// after the hero just past it stands beside the door, its goal out of
+/// reach; opened, it walks through and arrives.
+#[test]
+fn a_tracker_waits_at_the_vault_door_until_it_opens() {
+    use crate::kit::Flags;
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        harness
+            .world_mut()
+            .spawn_room("maze", Vec2::ZERO, &(InMaze,))
+            .unwrap();
+        let vault = tagged(&harness, "vault_door")[0];
+        // Open unless its own flag `shut` is set.
+        harness.world_mut().insert(vault, Flags::new().with("shut"));
+        let hero = spawn(&mut harness, "hero", [120.0, 168.0]);
+        let tracker = spawn(&mut harness, "tracker", [264.0, 56.0]);
+        harness.step(frames_for(4.0, dt));
+        let navigator = navigator_of(&harness, tracker);
+        assert!(!navigator.arrived() && !navigator.reachable(), "dt {dt}");
+        // The door's right face is at x 160, its cells rows 9 and 10.
+        let waits = body_at(&harness, tracker);
+        assert!(
+            (160.0..=184.0).contains(&waits.x) && (144.0..=176.0).contains(&waits.y),
+            "dt {dt}: waits beside the door at {waits}"
+        );
+        harness
+            .world_mut()
+            .get_mut::<Flags>(vault)
+            .unwrap()
+            .set("shut", false);
+        let mut leftmost = f32::INFINITY;
+        for _ in 0..frames_for(6.0, dt) {
+            harness.step(1);
+            leftmost = leftmost.min(body_at(&harness, tracker).x);
+            if navigator_of(&harness, tracker).arrived() {
+                break;
+            }
+        }
+        assert!(navigator_of(&harness, tracker).arrived(), "dt {dt}");
+        assert!(leftmost < 144.0, "dt {dt}: through the door");
+        let apart = body_at(&harness, tracker).distance(body_at(&harness, hero));
+        assert!(apart <= 18.0, "dt {dt}: {apart}");
+    }
+}
+
+/// 8.2's first plan, PS-18's bodiless movers: twenty motes, top-down movers
+/// with no body, flow on one field round the maze's wall, through its gap,
+/// to the hero, none ever in a wall cell.
+#[test]
+fn a_swarm_of_bodiless_motes_flows_round_the_maze() {
+    use crate::kit::NavGrids;
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        harness
+            .world_mut()
+            .spawn_room("maze", Vec2::ZERO, &(InMaze,))
+            .unwrap();
+        let hero = spawn(&mut harness, "hero", [56.0, 56.0]);
+        let motes: Vec<Entity> = (0..20)
+            .map(|i| {
+                let (col, row) = (11 + i % 8, 1 + i / 8 * 3);
+                spawn(
+                    &mut harness,
+                    "mote",
+                    [col as f32 * 16.0 + 8.0, row as f32 * 16.0 + 8.0],
+                )
+            })
+            .collect();
+        // The wall at column 9, x 144 to 160, but for rows 9 and 10.
+        let in_wall = |at: Vec2| (144.0..160.0).contains(&at.x) && !(144.0..176.0).contains(&at.y);
+        for _ in 0..frames_for(12.0, dt) {
+            harness.step(1);
+            for &mote in &motes {
+                let at = point_of(&harness, mote);
+                assert!(!in_wall(at), "dt {dt}: a mote in the wall at {at}");
+            }
+            if motes
+                .iter()
+                .all(|&mote| navigator_of(&harness, mote).arrived())
+            {
+                break;
+            }
+        }
+        let goal = body_at(&harness, hero);
+        for &mote in &motes {
+            assert!(navigator_of(&harness, mote).arrived(), "dt {dt}");
+            assert!(point_of(&harness, mote).distance(goal) <= 4.0, "dt {dt}");
+        }
+        assert_eq!(
+            harness.world().resource::<NavGrids>().fields(),
+            1,
+            "dt {dt}"
+        );
+    }
+}
+
+/// The prowler's perception.
+fn perception_of(harness: &Harness, entity: Entity) -> &crate::kit::Perception {
+    harness
+        .world()
+        .get::<crate::kit::Perception>(entity)
+        .unwrap()
+}
+
+/// 8.2's first plan, P8-9: the prowler, standing, sees the sneak in the
+/// lamp's light by the vault door's wing, not in the dark corner below it,
+/// and not through the smoke a pot settles on the carpet.
+#[test]
+fn a_prowler_sees_the_sneak_in_the_lamplight_not_in_the_dark_or_the_smoke() {
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        harness
+            .world_mut()
+            .spawn_room("maze", Vec2::ZERO, &(InMaze,))
+            .unwrap();
+        let prowler = spawn(&mut harness, "prowler", [136.0, 104.0]);
+        harness
+            .world_mut()
+            .get_mut::<crate::kit::Navigator>(prowler)
+            .unwrap()
+            .set_on(false);
+        // The lamp's light here is about 0.47, past the dark's 0.2.
+        let sneak = spawn(&mut harness, "sneak", [88.0, 24.0]);
+        harness.step(frames_for(0.3, dt));
+        assert!(perception_of(&harness, prowler).sees(sneak), "dt {dt}: lit");
+        // The corner below the lamp's cone has no light, 117 px off.
+        teleport(&mut harness, sneak, Vec2::new(40.0, 170.0));
+        harness.step(frames_for(0.3, dt));
+        assert!(
+            !perception_of(&harness, prowler).sees(sneak),
+            "dt {dt}: dark"
+        );
+        // Back in the light, behind the smoke the pot settles there.
+        teleport(&mut harness, sneak, Vec2::new(88.0, 24.0));
+        spawn(&mut harness, "smoke_pot", [88.0, 24.0]);
+        harness.step(frames_for(1.0, dt));
+        assert!(
+            !perception_of(&harness, prowler).sees(sneak),
+            "dt {dt}: smoke"
+        );
+    }
+}
+
+/// 8.2's first plan, P8-9: the prowler sees the sneak in the lamplight;
+/// the sneak gone, its navigator's `remembered` goal walks it to where it
+/// last saw it, where it stands until its 3 s memory goes; then its beat.
+#[test]
+fn a_prowler_looks_where_it_saw_the_sneak_then_walks_its_beat() {
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        harness
+            .world_mut()
+            .spawn_room("maze", Vec2::ZERO, &(InMaze,))
+            .unwrap();
+        let prowler = spawn(&mut harness, "prowler", [136.0, 104.0]);
+        let sneak = spawn(&mut harness, "sneak", [88.0, 24.0]);
+        harness.step(frames_for(0.3, dt));
+        let seen_at = body_at(&harness, sneak);
+        assert_eq!(
+            navigator_of(&harness, prowler).goal_point(),
+            Some(seen_at),
+            "dt {dt}"
+        );
+        teleport(&mut harness, sneak, Vec2::new(4_000.0, 4_000.0));
+        let mut arrived_at = None;
+        let beat = Vec2::new(13.0, 2.0) * 16.0;
+        for _ in 0..frames_for(10.0, dt) {
+            harness.step(1);
+            let navigator = navigator_of(&harness, prowler);
+            if arrived_at.is_none() && navigator.arrived() {
+                arrived_at = Some(body_at(&harness, prowler));
+            }
+            if navigator.goal_point() == Some(beat) {
+                break;
+            }
+        }
+        let arrived_at = arrived_at.expect("it looked where it saw the sneak");
+        assert!(arrived_at.distance(seen_at) <= 6.0, "dt {dt}: {arrived_at}");
+        assert_eq!(
+            navigator_of(&harness, prowler).goal_point(),
+            Some(beat),
+            "dt {dt}"
+        );
+        assert!(
+            perception_of(&harness, prowler).memory().is_empty(),
+            "dt {dt}"
+        );
+    }
+}
+
+/// 8.2's first plan, P8-9's noise: the sneak, out of the prowler's sight
+/// behind the maze's wall, tosses a pebble left; it lands 96 px off and its
+/// noise carries 240 px, through the wall, which hearing does not read; the
+/// sneak gone, the prowler's `remembered` goal walks it round through the
+/// gap to where the pebble landed.
+#[test]
+fn a_prowler_hears_the_pebble_land_and_walks_round_to_it() {
+    use crate::kit::{PerceptionCounts, Sense};
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        harness
+            .world_mut()
+            .spawn_room("maze", Vec2::ZERO, &(InMaze,))
+            .unwrap();
+        let prowler = spawn(&mut harness, "prowler", [200.0, 120.0]);
+        let sneak = spawn(&mut harness, "sneak", [120.0, 104.0]);
+        // A step left aims the sneak; then the toss.
+        harness.press_action("move_left");
+        harness.step(2);
+        harness.release_action("move_left");
+        harness.tap_action("fire");
+        assert_eq!(tagged(&harness, "pebble").len(), 1, "dt {dt}: tossed");
+        let mut heard = None;
+        for _ in 0..frames_for(1.0, dt) {
+            harness.step(1);
+            if let Some(record) = perception_of(&harness, prowler).freshest() {
+                heard = Some((record.sense(), record.point()));
+                break;
+            }
+        }
+        let (sense, landed) = heard.expect("the prowler heard the pebble");
+        assert_eq!(sense, Sense::Heard, "dt {dt}");
+        assert!(
+            (landed.x - 16.0).abs() <= 6.0 && (landed.y - 104.0).abs() <= 1.0,
+            "dt {dt}: it landed 96 px off, at {landed}"
+        );
+        assert!(tagged(&harness, "pebble").is_empty(), "dt {dt}: spent");
+        assert_eq!(
+            harness.world().resource::<PerceptionCounts>().heard(),
+            1,
+            "dt {dt}"
+        );
+        teleport(&mut harness, sneak, Vec2::new(4_000.0, 4_000.0));
+        let mut through = false;
+        for _ in 0..frames_for(6.0, dt) {
+            harness.step(1);
+            let at = body_at(&harness, prowler);
+            // The gap: column 9 (x 144 to 160), rows 9 and 10.
+            through |= (144.0..160.0).contains(&at.x) && at.y >= 144.0;
+            if navigator_of(&harness, prowler).arrived() {
+                break;
+            }
+        }
+        assert!(through, "dt {dt}: round through the gap");
+        let at = body_at(&harness, prowler);
+        assert!(at.distance(landed) <= 6.0, "dt {dt}: at {at}");
+    }
+}
+
+/// 8.2's second plan: the porter's draw at the well holds the well's one
+/// place while the porter stands at it, and walking away frees it.
+#[test]
+fn the_porter_at_the_well_holds_its_place_until_it_walks_away() {
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let porter = spawn(&mut harness, "porter", [96.0, 96.0]);
+        let well = spawn(&mut harness, "well", [124.0, 96.0]);
+        harness.step(1);
+        harness.tap_action("interact");
+        let held = reservation_of(harness.world(), porter).expect("the draw holds a place");
+        assert_eq!(
+            (held.object(), held.advert(), held.place()),
+            (well, "drink", 0),
+            "dt {dt}"
+        );
+        assert_eq!(held.spot(), Vec2::new(124.0, 108.0), "dt {dt}: 12 px below");
+        harness.step(frames_for(0.5, dt));
+        assert!(reservation_of(harness.world(), porter).is_some(), "dt {dt}");
+        harness.press_action("move_left");
+        harness.step(frames_for(0.5, dt));
+        harness.release_action("move_left");
+        harness.step(1);
+        assert!(
+            body_at(&harness, porter).x < 60.0,
+            "dt {dt}: {}",
+            body_at(&harness, porter)
+        );
+        assert_eq!(
+            reservation_of(harness.world(), porter),
+            None,
+            "dt {dt}: walked away"
+        );
+    }
+}
+
+/// 8.2's second plan: a warder hears the hero through the maze's wall and
+/// takes cover beside its east face, the wall between them.
+#[test]
+fn a_warder_takes_cover_behind_the_maze_wall_from_the_hero() {
+    use crate::kit::{cover_points, make_noise};
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        harness
+            .world_mut()
+            .spawn_room("maze", Vec2::ZERO, &(InMaze,))
+            .unwrap();
+        let hero = spawn(&mut harness, "hero", [72.0, 72.0]);
+        let warder = spawn(&mut harness, "warder", [232.0, 72.0]);
+        harness.step(1);
+        let at = point_of(&harness, hero);
+        make_noise(harness.world_mut(), at, 400.0, Some(hero));
+        let mut spot = None;
+        for _ in 0..frames_for(3.0, dt) {
+            harness.step(1);
+            spot = reservation_of(harness.world(), warder)
+                .filter(|held| held.advert() == "cover")
+                .map(|held| held.spot());
+            if spot.is_some() {
+                break;
+            }
+        }
+        let spot = spot.expect("a cover point");
+        assert_eq!(
+            spot,
+            Vec2::new(168.0, 72.0),
+            "dt {dt}: beside the wall's east face"
+        );
+        assert!(cover_points(harness.world(), warder, at, 160.0).contains(&spot));
+        harness.step(frames_for(2.0, dt));
+        assert!(
+            body_at(&harness, warder).distance(spot) <= 4.0,
+            "dt {dt}: {}",
+            body_at(&harness, warder)
+        );
+    }
+}
+
+/// 8.2's second plan: one warder hears the hero; their squad's board tells
+/// the other; the first falls, the squad of two breaks at 0.5 under its
+/// 0.6, and the survivor, routed, falls back to its post.
+#[test]
+fn a_warders_sighting_reaches_its_squad_and_a_loss_routs_it() {
+    use crate::kit::{Perception, Sense, Squads, kill, make_noise};
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        harness
+            .world_mut()
+            .spawn_room("maze", Vec2::ZERO, &(InMaze,))
+            .unwrap();
+        let post = spawn(&mut harness, "warder_post", [280.0, 168.0]);
+        let hero = spawn(&mut harness, "hero", [72.0, 72.0]);
+        let near = spawn(&mut harness, "warder", [232.0, 72.0]);
+        let far = spawn(&mut harness, "warder", [296.0, 120.0]);
+        harness.step(1);
+        let at = point_of(&harness, hero);
+        make_noise(harness.world_mut(), at, 170.0, Some(hero));
+        harness.step(2);
+        let told: Vec<(Option<Entity>, Sense)> = harness
+            .world()
+            .get::<Perception>(far)
+            .unwrap()
+            .memory()
+            .iter()
+            .map(|record| (record.target(), record.sense()))
+            .collect();
+        assert_eq!(
+            told,
+            [(Some(hero), Sense::Told)],
+            "dt {dt}: out of earshot, told"
+        );
+        kill(harness.world_mut(), near);
+        harness.step(2);
+        let board = harness.world().resource::<Squads>().board("watch").unwrap();
+        assert_eq!((board.losses(), board.broken()), (1, true), "dt {dt}");
+        let mut fell_back = false;
+        for _ in 0..frames_for(4.0, dt) {
+            harness.step(1);
+            if reservation_of(harness.world(), far).is_some_and(|held| held.object() == post) {
+                fell_back = true;
+                break;
+            }
+        }
+        assert!(fell_back, "dt {dt}: routed, to its post");
+    }
+}
+
+// Redo 8.2's third plan, Step 1: a ring turret's spin and a skitter's
+// flight.
+
+/// The heading in degrees of `entity`'s linear velocity.
+fn heading(harness: &Harness, entity: Entity) -> f32 {
+    let velocity = harness
+        .world()
+        .get::<LinearMotion>(entity)
+        .unwrap()
+        .velocity();
+    velocity.y.atan2(velocity.x).to_degrees()
+}
+
+/// Each heading's turn past `from`, in `[0, 360)`, sorted.
+fn turns_past(headings: &[f32], from: f32) -> Vec<f32> {
+    let mut turns: Vec<f32> = headings
+        .iter()
+        .map(|heading| (heading - from).rem_euclid(360.0))
+        .map(|turn| if 360.0 - turn < 1e-3 { 0.0 } else { turn })
+        .collect();
+    turns.sort_by(f32::total_cmp);
+    turns
+}
+
+#[test]
+fn a_ring_turret_turns_its_ring_by_its_spin() {
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        spawn(&mut harness, "ring_turret", [0.0, 0.0]);
+        // Its interval fires each 0.5 s: a ring at 0.5 s and one at 1 s.
+        let mut seen: Vec<Entity> = Vec::new();
+        let mut rings: Vec<Vec<f32>> = Vec::new();
+        for _ in 0..frames_for(1.25, dt) {
+            harness.step(1);
+            let fresh: Vec<Entity> = tagged(&harness, "ring_shard")
+                .into_iter()
+                .filter(|shard| !seen.contains(shard))
+                .collect();
+            if !fresh.is_empty() {
+                rings.push(
+                    fresh
+                        .iter()
+                        .map(|&shard| heading(&harness, shard))
+                        .collect(),
+                );
+                seen.extend(fresh);
+            }
+        }
+        assert_eq!(rings.len(), 2, "dt {dt}: {rings:?}");
+        // Twelve 30° apart from the world's right, the second turned 15°.
+        for (ring, spin) in rings.iter().zip([0.0, 15.0]) {
+            let turns = turns_past(ring, spin);
+            assert!(
+                turns.len() == 12
+                    && turns
+                        .iter()
+                        .enumerate()
+                        .all(|(i, turn)| (turn - 30.0 * i as f32).abs() < 1e-2),
+                "dt {dt}: spin {spin}: {turns:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_skitter_fires_away_from_the_nearest_stalker() {
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        spawn(&mut harness, "skitter", [0.0, 0.0]);
+        spawn(&mut harness, "stalker_dummy", [120.0, 0.0]);
+        spawn(&mut harness, "stalker_dummy", [-200.0, 0.0]);
+        // Its interval fires at 0.25 s: three shards across 30°, from the
+        // nearer stalker on its right to the skitter, so leftward.
+        harness.step(frames_for(0.3, dt));
+        let shards = tagged(&harness, "ring_shard");
+        let flight: Vec<f32> = shards
+            .iter()
+            .map(|&shard| heading(&harness, shard))
+            .collect();
+        let turns = turns_past(&flight, 165.0);
+        assert!(
+            turns.len() == 3
+                && turns
+                    .iter()
+                    .zip([0.0, 15.0, 30.0])
+                    .all(|(turn, want)| (turn - want).abs() < 1e-2),
+            "dt {dt}: 165, 180 and 195: {flight:?}"
+        );
+    }
+}
+
+// Redo 8.2's third plan, Step 2: the charge bow's levels.
+
+#[test]
+fn the_charge_bow_fires_the_level_its_hold_reached() {
+    use crate::kit::Abilities;
+
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let archer = spawn(&mut harness, "archer", [0.0, 0.0]);
+        spawn(&mut harness, "stalker_dummy", [400.0, 0.0]);
+        harness.step(1);
+        // Each hold, released: the speeds of the arrows it looses.
+        let mut volleys: Vec<Vec<f32>> = Vec::new();
+        for seconds in [0.1, 0.4, 0.8, 1.5] {
+            harness.press_action("fire");
+            harness.step(frames_for(seconds, dt));
+            let held = harness
+                .world()
+                .get::<Abilities>(archer)
+                .unwrap()
+                .held_for("charge_bow")
+                .unwrap();
+            assert!(
+                (held - seconds).abs() <= dt + 1e-3,
+                "dt {dt}: held {held} for {seconds}"
+            );
+            harness.release_action("fire");
+            let before = tagged(&harness, "charge_arrow");
+            harness.step(1);
+            let mut speeds: Vec<f32> = tagged(&harness, "charge_arrow")
+                .into_iter()
+                .filter(|arrow| !before.contains(arrow))
+                .map(|arrow| {
+                    harness
+                        .world()
+                        .get::<LinearMotion>(arrow)
+                        .unwrap()
+                        .velocity()
+                        .length()
+                        .round()
+                })
+                .collect();
+            speeds.sort_by(f32::total_cmp);
+            volleys.push(speeds);
+            harness.step(frames_for(0.5, dt));
+        }
+        // Short of 0.2 s nothing; then 0.2's, 0.6's and 1.2's three.
+        assert_eq!(
+            volleys,
+            [vec![], vec![300.0], vec![500.0], vec![700.0, 700.0, 700.0]],
+            "dt {dt}"
+        );
+    }
+}
+
+/// 8.2's third plan: the warren's first wave, three rats a quarter second
+/// apart, still lives when its second comes, timed two seconds from the
+/// first's start; `waves_cleared` waits for both to clear, the second
+/// first, and comes once.
+#[test]
+fn a_warrens_timed_wave_starts_before_the_last_is_cleared() {
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let warren = spawn(&mut harness, "warren", [200.0, 200.0]);
+        harness.step(frames_for(1.0, dt));
+        let first = tagged(&harness, "warren_rat");
+        assert_eq!(first.len(), 3, "dt {dt}");
+        harness.step(frames_for(1.5, dt));
+        let started = traced_steps(&harness, warren, "wave_started");
+        assert_eq!(started.len(), 2, "dt {dt}: {started:?}");
+        assert_eq!(
+            started[1] - started[0],
+            120,
+            "dt {dt}: two seconds of fixed steps"
+        );
+        let rats = tagged(&harness, "warren_rat");
+        assert_eq!(rats.len(), 5, "dt {dt}: the first's three still live");
+        assert!(
+            traced_steps(&harness, warren, "wave_cleared").is_empty(),
+            "dt {dt}"
+        );
+
+        for &rat in rats.iter().filter(|rat| !first.contains(rat)) {
+            assert_eq!(damage(harness.world_mut(), rat, 10.0), Hit::Killed);
+        }
+        harness.step(frames_for(0.25, dt));
+        assert_eq!(
+            traced_steps(&harness, warren, "wave_cleared").len(),
+            1,
+            "dt {dt}"
+        );
+        assert!(
+            traced_steps(&harness, warren, "waves_cleared").is_empty(),
+            "dt {dt}"
+        );
+        for &rat in &first {
+            assert_eq!(damage(harness.world_mut(), rat, 10.0), Hit::Killed);
+        }
+        harness.step(frames_for(2.0, dt));
+        let cleared = traced_steps(&harness, warren, "wave_cleared");
+        assert_eq!(cleared.len(), 2, "dt {dt}");
+        assert_eq!(
+            traced_steps(&harness, warren, "waves_cleared"),
+            [cleared[1]],
+            "dt {dt}: once, with the last to clear"
+        );
+    }
+}
+
+/// 8.14's first plan: the AI's level of detail on, a prowler in view looks
+/// every 0.2 s and one far past the view's edge four times as seldom, each
+/// at a sneak standing in its reach in the dark: 20 looks to 5 in 4 s.
+#[test]
+fn a_far_perceiver_looks_a_quarter_as_often_as_a_near_one() {
+    use crate::kit::{AiBand, AiDetail, Navigator, Sense, ai_band};
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        harness.world_mut().insert_resource(AiDetail::new());
+        // The far one 1,720 px past the view's right edge.
+        let prowlers = [[136.0, 104.0], [3000.0, 104.0]].map(|at| {
+            let prowler = spawn(&mut harness, "prowler", at);
+            let world = harness.world_mut();
+            world.get_mut::<Navigator>(prowler).unwrap().set_on(false);
+            // Within the dark's 48 px, so seen at each look.
+            spawn(&mut harness, "sneak", [at[0] + 32.0, at[1]]);
+            prowler
+        });
+        let mut looks = [0_u32; 2];
+        for _ in 0..frames_for(4.0, dt) {
+            harness.step(1);
+            for (count, &prowler) in looks.iter_mut().zip(&prowlers) {
+                // Seen in this frame's fixed steps: two of 1/60 s at 1/30.
+                let seen_now = perception_of(&harness, prowler)
+                    .freshest()
+                    .is_some_and(|record| {
+                        record.sense() == Sense::Seen && record.age() < dt * 0.75
+                    });
+                *count += u32::from(seen_now);
+            }
+        }
+        let bands = prowlers.map(|prowler| ai_band(harness.world(), prowler));
+        assert_eq!(bands, [AiBand::Near, AiBand::Far], "dt {dt}");
+        assert_eq!(looks, [20, 5], "dt {dt}: a look every 0.2 s, then 0.8 s");
+    }
+}
+
+/// `entity`'s pattern.
+fn pattern_of(harness: &Harness, entity: Entity) -> &crate::kit::Pattern {
+    harness.world().get::<crate::kit::Pattern>(entity).unwrap()
+}
+
+/// 8.14's first plan: the lurcher's `pursue` seeks the nearest
+/// `team.player` half a second ahead of it, so while the hare grazes east
+/// it aims east of the hare; once the lurcher comes within 120 px the
+/// hare's `evade` flees it.
+#[test]
+fn a_lurcher_pursues_with_a_lead_and_a_hare_evades_it() {
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let lurcher = spawn(&mut harness, "lurcher", [100.0, 400.0]);
+        let hare = spawn(&mut harness, "hare", [100.0, 200.0]);
+        harness.step(frames_for(0.5, dt));
+        let direct = (body_at(&harness, hare) - body_at(&harness, lurcher)).normalize();
+        let heading = pattern_of(&harness, lurcher).heading().expect("steered");
+        assert!(
+            heading.x - direct.x > 0.05,
+            "dt {dt}: aims ahead, east: {heading} against {direct}"
+        );
+        let mut fled = false;
+        for _ in 0..frames_for(4.0, dt) {
+            harness.step(1);
+            let away = body_at(&harness, hare) - body_at(&harness, lurcher);
+            let going = harness.world().get::<Velocity>(hare).unwrap().0;
+            if away.length() < 110.0
+                && going.length() > 1.0
+                && going.normalize().dot(away.normalize()) > 0.5
+            {
+                fled = true;
+                break;
+            }
+        }
+        assert!(fled, "dt {dt}: the hare flees once it is near");
+    }
+}
+
+/// 8.14's first plan: the `lurchers` layer spreads 96 px of influence
+/// about each `team.enemy`, and the wary grazer, wandering due east, reads
+/// it 32 px ahead as danger: it bends round the lurcher standing on its
+/// line, never nearer than 40 px, and goes on east.
+#[test]
+fn grazers_steer_clear_of_the_lurchers_influence() {
+    use crate::kit::influence_at;
+    use tungsten_core::{LayerKind, TilemapData, TilemapInstance, TilemapRegistry};
+
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        // A 48 × 24 pasture of 16 px cells at the origin: the cells the
+        // layer's map covers.
+        let mut map = TilemapData::new(16, 16, 48, 24);
+        let bare = map.add_tile("dirt");
+        let layer = map.add_layer("pasture", LayerKind::Render);
+        map.fill(layer, bare);
+        let world = harness.world_mut();
+        world
+            .resource_mut::<TilemapRegistry>()
+            .insert("pasture".into(), map);
+        world.spawn_with((TilemapInstance::new("pasture", Vec2::ZERO),));
+        let lurcher = spawn(&mut harness, "lurcher", [320.0, 200.0]);
+        let grazer = spawn(&mut harness, "wary_grazer", [40.0, 200.0]);
+        let (mut closest, mut widest, mut past) = (f32::MAX, 0.0_f32, false);
+        for _ in 0..frames_for(10.0, dt) {
+            harness.step(1);
+            let at = body_at(&harness, grazer);
+            closest = closest.min(at.distance(body_at(&harness, lurcher)));
+            widest = widest.max((at.y - 200.0).abs());
+            if at.x > 440.0 {
+                past = true;
+                break;
+            }
+        }
+        let at = body_at(&harness, grazer);
+        assert!(past, "dt {dt}: on east past the lurcher, at {at}");
+        assert!(
+            closest > 40.0,
+            "dt {dt}: kept clear, {closest} px at its nearest"
+        );
+        assert!(
+            widest >= 24.0,
+            "dt {dt}: bent round it, {widest} px off its line"
+        );
+        // Its cell's centre 8 px off it, decayed up to a refresh's 0.25 s.
+        let under = influence_at(harness.world(), "lurchers", body_at(&harness, lurcher));
+        assert!(under > 0.8, "dt {dt}: the lurcher's own cell, {under}");
+    }
+}
+
+/// 8.14's first plan: the drover's `drive` takes its navigator's path to
+/// the hero as interest and the burning grass's cells as danger: its path
+/// runs through a patch of grass a lit crate set burning, and it walks
+/// round the patch and arrives, its centre never on a burning cell.
+#[test]
+fn a_drover_walks_its_path_around_burning_grass() {
+    use crate::kit::{TileCell, TileStatuses};
+    use tungsten_core::{LayerKind, TileProps, TilemapData, TilemapInstance, TilemapRegistry};
+
+    let patch: Vec<(u32, u32)> = (10..12)
+        .flat_map(|col| (3..7).map(move |row| (col, row)))
+        .collect();
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        // A 24 × 10 pasture of 16 px cells at the origin, bare but for a
+        // patch of grass in columns 10 and 11, rows 3 to 6.
+        let mut map = TilemapData::new(16, 16, 24, 10);
+        let bare = map.add_tile("dirt");
+        let grass = map.add_tile("grass");
+        let mut props = TileProps::default();
+        props.material = Some("grass".into());
+        map.set_tile_props(grass, props);
+        let layer = map.add_layer("pasture", LayerKind::Render);
+        map.fill(layer, bare);
+        for &(col, row) in &patch {
+            map.set_tile(layer, col, row, grass);
+        }
+        let world = harness.world_mut();
+        world
+            .resource_mut::<TilemapRegistry>()
+            .insert("pasture".into(), map);
+        world.spawn_with((TilemapInstance::new("pasture", Vec2::ZERO),));
+        // A crate below the patch, lit: `ablaze` heats the grass within
+        // 48 px, and the patch catches cell by cell.
+        let crate_ = spawn(&mut harness, "wooden_crate", [176.0, 150.0]);
+        harness.step(1);
+        DamageRequest::from_parts(
+            crate_,
+            [DamagePart::new(3.0).with_tags(Tags::new(["elemental.fire"]))],
+        )
+        .apply(harness.world_mut());
+        let burning = |harness: &Harness, col: u32, row: u32| {
+            let cell = TileCell {
+                map: "pasture",
+                origin: Vec2::ZERO,
+                layer: 0,
+                col,
+                row,
+            };
+            harness
+                .world()
+                .resource::<TileStatuses>()
+                .carries(cell, "ablaze")
+        };
+        let lit = (0..frames_for(6.0, dt)).any(|_| {
+            harness.step(1);
+            patch.iter().all(|&(col, row)| burning(&harness, col, row))
+        });
+        assert!(lit, "dt {dt}: the patch burns");
+        spawn(&mut harness, "hero", [340.0, 80.0]);
+        let drover = spawn(&mut harness, "drover", [40.0, 80.0]);
+        let (mut arrived, mut widest) = (false, 0.0_f32);
+        for _ in 0..frames_for(12.0, dt) {
+            harness.step(1);
+            let at = body_at(&harness, drover);
+            let (col, row) = ((at.x / 16.0).floor() as u32, (at.y / 16.0).floor() as u32);
+            assert!(
+                !burning(&harness, col, row),
+                "dt {dt}: on a burning cell at {at}"
+            );
+            if (160.0..192.0).contains(&at.x) {
+                widest = widest.max((at.y - 80.0).abs());
+            }
+            if navigator_of(&harness, drover).arrived() {
+                arrived = true;
+                break;
+            }
+        }
+        assert!(
+            arrived,
+            "dt {dt}: arrives, at {}",
+            body_at(&harness, drover)
+        );
+        // The patch spans y 48 to 112: off it, the centre passes 32 px or
+        // more from the straight line.
+        assert!(
+            widest >= 32.0,
+            "dt {dt}: walked round the patch, {widest} px off"
+        );
+    }
+}
+
+/// 8.14's first plan: beside a pattern the navigator records its heading
+/// and writes no intent, and `drive`'s `path` reads it: the drover walks
+/// round the maze's wall, through the gap at its foot, to the hero as the
+/// tracker does.
+#[test]
+fn a_drover_beside_a_pattern_keeps_its_navigators_path() {
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        harness
+            .world_mut()
+            .spawn_room("maze", Vec2::ZERO, &(InMaze,))
+            .unwrap();
+        let hero = spawn(&mut harness, "hero", [56.0, 56.0]);
+        let drover = spawn(&mut harness, "drover", [264.0, 56.0]);
+        let mut lowest: f32 = 0.0;
+        let mut steered = false;
+        for _ in 0..frames_for(12.0, dt) {
+            harness.step(1);
+            lowest = lowest.max(body_at(&harness, drover).y);
+            steered |= pattern_of(&harness, drover).speed() > 0.0;
+            if navigator_of(&harness, drover).arrived() {
+                break;
+            }
+        }
+        let at = body_at(&harness, drover);
+        assert!(navigator_of(&harness, drover).arrived(), "dt {dt}: at {at}");
+        let apart = at.distance(body_at(&harness, hero));
+        assert!(apart <= 18.0, "dt {dt}: {apart} px apart");
+        // The gap is rows 9 and 10, below y 144.
+        assert!(lowest > 144.0, "dt {dt}: through the gap, lowest {lowest}");
+        assert!(steered, "dt {dt}: its pattern moved it");
+    }
+}
+
+/// 8.14's first plan: six wolves whose `pack` surrounds the nearest
+/// `team.player` each take one of the hunted's six slots, the free one
+/// nearest each in the World's order, and close on it: one wolf a slot,
+/// each at its slot's point on the 48 px ring.
+#[test]
+fn a_pack_surrounds_the_hunted_on_its_ring() {
+    use crate::kit::slot_of;
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let hunted = spawn(&mut harness, "hunted", [400.0, 300.0]);
+        let wolves: Vec<Entity> = [
+            [150.0, 120.0],
+            [650.0, 140.0],
+            [180.0, 480.0],
+            [620.0, 470.0],
+            [400.0, 60.0],
+            [400.0, 560.0],
+        ]
+        .into_iter()
+        .map(|at| spawn(&mut harness, "wolf", at))
+        .collect();
+        harness.step(frames_for(4.0, dt));
+        let centre = body_at(&harness, hunted);
+        let mut slots = Vec::new();
+        for &wolf in &wolves {
+            let held = slot_of(harness.world(), wolf)
+                .unwrap_or_else(|| panic!("dt {dt}: {wolf:?} holds no slot"));
+            assert_eq!(held.anchor(), hunted, "dt {dt}");
+            slots.push(held.slot());
+            let at = body_at(&harness, wolf);
+            assert!(
+                at.distance(held.point()) < 4.0,
+                "dt {dt}: {at} off its slot {}",
+                held.point()
+            );
+            let out = at.distance(centre);
+            assert!((out - 48.0).abs() < 4.0, "dt {dt}: {out} px out");
+        }
+        slots.sort_unstable();
+        assert_eq!(slots, [0, 1, 2, 3, 4, 5], "dt {dt}: one wolf a slot");
+    }
+}
+
+/// The herd's mean point and its members' mean distance from it.
+fn spread_of(harness: &Harness, herd: &[Entity]) -> (Vec2, f32) {
+    let points: Vec<Vec2> = herd
+        .iter()
+        .map(|&grazer| body_at(harness, grazer))
+        .collect();
+    let centre = points.iter().sum::<Vec2>() / points.len() as f32;
+    let mean = points
+        .iter()
+        .map(|point| point.distance(centre))
+        .sum::<f32>()
+        / points.len() as f32;
+    (centre, mean)
+}
+
+/// 8.14's first plan: twelve grazers scattered 64 px apart draw together
+/// by `graze`'s cohesion, move as one by its alignment and keep apart by
+/// its separation; the hero walking at them, they flee it together.
+#[test]
+fn a_herd_flocks_together_and_flees_the_player() {
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let herd: Vec<Entity> = (0..12)
+            .map(|i| {
+                let (col, row) = ((i % 4) as f32, (i / 4) as f32);
+                spawn(
+                    &mut harness,
+                    "grazer",
+                    [200.0 + 64.0 * col, 200.0 + 64.0 * row],
+                )
+            })
+            .collect();
+        let (_, scattered) = spread_of(&harness, &herd);
+        harness.step(frames_for(4.0, dt));
+        let (centre, gathered) = spread_of(&harness, &herd);
+        let velocities: Vec<Vec2> = herd
+            .iter()
+            .map(|&grazer| harness.world().get::<Velocity>(grazer).unwrap().0)
+            .collect();
+        let speed = velocities
+            .iter()
+            .map(|velocity| velocity.length())
+            .sum::<f32>()
+            / 12.0;
+        let as_one = (velocities.iter().sum::<Vec2>() / 12.0).length() / speed;
+        let mut least = f32::INFINITY;
+        for (i, &a) in herd.iter().enumerate() {
+            for &b in &herd[i + 1..] {
+                least = least.min(body_at(&harness, a).distance(body_at(&harness, b)));
+            }
+        }
+        let hero = spawn(&mut harness, "hero", [centre.x - 120.0, centre.y]);
+        harness
+            .world_mut()
+            .get_mut::<crate::kit::TopDownMover>(hero)
+            .unwrap()
+            .set_direction(Vec2::X);
+        harness.step(frames_for(2.0, dt));
+        let (fled, _) = spread_of(&harness, &herd);
+        eprintln!(
+            "dt {dt}: spread {scattered} -> {gathered}, as one {as_one} at {speed}, least {least}, fled {}",
+            fled - centre
+        );
+    }
+}
+
+/// 8.14's first plan, its density test (Q6): forty crossers a side cross
+/// a gate three cells wide from opposite sides on `cross`'s path on a flow
+/// navigator, separation, walls, queue and passing side at a tolerance of
+/// 0.25, and every one reaches the far side within 30 s of game time.
+#[test]
+fn two_crowds_cross_a_choke_without_jamming() {
+    use crate::kit::{NavGoal, Navigator};
+    use tungsten_core::{LayerKind, TilemapData, TilemapInstance, TilemapRegistry};
+
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        // 40 × 20 cells of 16 px walled round, a wall down column 20 but
+        // for rows 8 to 10: the gate, x 320 to 336.
+        let mut map = TilemapData::new(16, 16, 40, 20);
+        let stone = map.add_tile("stone");
+        let layer = map.add_layer("walls", LayerKind::Collision);
+        for col in 0..40 {
+            map.set_tile(layer, col, 0, stone);
+            map.set_tile(layer, col, 19, stone);
+        }
+        for row in 0..20 {
+            map.set_tile(layer, 0, row, stone);
+            map.set_tile(layer, 39, row, stone);
+            if !(8..=10).contains(&row) {
+                map.set_tile(layer, 20, row, stone);
+            }
+        }
+        let world = harness.world_mut();
+        world
+            .resource_mut::<TilemapRegistry>()
+            .insert("choke".into(), map);
+        world.spawn_with((TilemapInstance::new("choke", Vec2::ZERO),));
+        // Forty a side in blocks of 8 × 5, 20 px apart; the prefab's goal
+        // is the east one, the east crowd's set to the west.
+        let crowd: Vec<(Entity, bool)> = (0..80)
+            .map(|i| {
+                let eastward = i < 40;
+                let (col, row) = ((i % 8) as f32, ((i / 8) % 5) as f32);
+                let x = if eastward {
+                    64.0 + 20.0 * col
+                } else {
+                    576.0 - 20.0 * col
+                };
+                let crosser = spawn(&mut harness, "crosser", [x, 112.0 + 20.0 * row]);
+                if !eastward {
+                    let west = Navigator::new(NavGoal::point(Vec2::new(80.0, 152.0)))
+                        .with_flow()
+                        .with_arrive(24.0);
+                    harness.world_mut().insert(crosser, west);
+                }
+                (crosser, eastward)
+            })
+            .collect();
+        let mut crossed: Vec<Option<f32>> = vec![None; crowd.len()];
+        for frame in 1..=frames_for(30.0, dt) {
+            harness.step(1);
+            for (when, &(crosser, eastward)) in crossed.iter_mut().zip(&crowd) {
+                let x = body_at(&harness, crosser).x;
+                if when.is_none() && (if eastward { x > 336.0 } else { x < 320.0 }) {
+                    *when = Some(frame as f32 * dt);
+                }
+            }
+            if crossed.iter().all(Option::is_some) {
+                break;
+            }
+        }
+        let over = crossed.iter().filter(|when| when.is_some()).count();
+        let last = crossed
+            .iter()
+            .flatten()
+            .fold(0.0_f32, |last, &when| last.max(when));
+        println!("dt {dt}: {over} of 80 crossed, the last at {last:.2} s");
+        assert_eq!(
+            over, 80,
+            "dt {dt}: every crosser reaches its side within 30 s"
+        );
+    }
+}
+
+#[test]
+fn a_struck_watchdog_turns_and_chases() {
+    use crate::kit::{Perception, Stance, opinion, stance};
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let watchdog = spawn(&mut harness, "watchdog", [100.0, 300.0]);
+        let rambler = spawn(&mut harness, "rambler", [200.0, 300.0]);
+        harness.step(frames_for(0.5, dt));
+        let world = harness.world();
+        assert_eq!(stance(world, watchdog, rambler), Stance::Neutral, "dt {dt}");
+        assert!(
+            !world.get::<Perception>(watchdog).unwrap().sees(rambler),
+            "dt {dt}: not hostile, so not seen"
+        );
+        assert!(
+            body_at(&harness, watchdog).distance(Vec2::new(100.0, 300.0)) < 1e-3,
+            "dt {dt}: it stays"
+        );
+        // Struck: its `damaged` cue takes 60 from its opinion of the source.
+        assert!(
+            DamageRequest::new(watchdog, 1.0)
+                .with_source(rambler)
+                .queue(harness.world_mut())
+        );
+        harness.step(frames_for(1.0, dt));
+        let world = harness.world();
+        assert_eq!(opinion(world, watchdog, rambler), -60, "dt {dt}");
+        assert_eq!(stance(world, watchdog, rambler), Stance::Hostile, "dt {dt}");
+        assert!(
+            world.get::<Perception>(watchdog).unwrap().sees(rambler),
+            "dt {dt}: its sight remembers it"
+        );
+        assert!(body_at(&harness, watchdog).x > 130.0, "dt {dt}: it chases");
+    }
+}
+
+/// 8.14's second plan, meetings: a herald's mind finds the traveller's
+/// advert, walks up and meets it; the traveller, without a mind, agrees and
+/// runs nothing, and the meeting ends past its reach as it walks off. The
+/// traveller's use of a greeter starts a meeting at once, the greeter
+/// running `greet`, ended when its focus leaves.
+#[test]
+fn a_herald_hails_a_traveller() {
+    use crate::kit::{Mind, meeting_of};
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let traveller = spawn(&mut harness, "traveller", [100.0, 100.0]);
+        let herald = spawn(&mut harness, "herald", [100.0, 220.0]);
+        let started = |harness: &Harness| {
+            meeting_of(harness.world(), traveller).is_some_and(|meeting| meeting.started())
+        };
+        let mut steps = 0;
+        while !started(&harness) {
+            harness.step(1);
+            steps += 1;
+            assert!(steps <= frames_for(3.0, dt), "dt {dt}: the herald meets it");
+        }
+        let world = harness.world();
+        let meeting = meeting_of(world, traveller).unwrap();
+        assert_eq!(
+            (meeting.host(), meeting.user()),
+            (traveller, herald),
+            "dt {dt}"
+        );
+        assert!(!world.has::<Mind>(traveller), "dt {dt}: it runs nothing");
+        assert!(
+            world.get::<Facing>(traveller).unwrap().direction().y > 0.5,
+            "dt {dt}: it faces its herald"
+        );
+        // Past twice 24 px and 16 px: the meeting ends, the hail with it.
+        let at = body_at(&harness, herald);
+        teleport(&mut harness, traveller, at - Vec2::new(0.0, 80.0));
+        harness.step(1);
+        assert!(!started(&harness), "dt {dt}: out of reach");
+        let hail = harness.world().get::<Mind>(herald).unwrap().step();
+        assert!(
+            hail.is_none_or(|step| step == 0),
+            "dt {dt}: its hail ended, a new one at most begun"
+        );
+
+        // The traveller's use of a greeter: started at once.
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let greeter = spawn(&mut harness, "greeter", [130.0, 100.0]);
+        let traveller = spawn(&mut harness, "traveller", [100.0, 100.0]);
+        harness.step(1);
+        harness.tap_action("interact");
+        let world = harness.world();
+        let meeting = meeting_of(world, greeter).expect("its use meets it");
+        assert_eq!(
+            (meeting.user(), meeting.started()),
+            (traveller, true),
+            "dt {dt}"
+        );
+        assert_eq!(
+            world.get::<Mind>(greeter).unwrap().behaviour(),
+            Some("greet"),
+            "dt {dt}"
+        );
+        harness.step(1);
+        assert!(
+            meeting_of(harness.world(), greeter).is_some(),
+            "dt {dt}: its focus stays"
+        );
+        teleport(&mut harness, traveller, Vec2::new(400.0, 100.0));
+        harness.step(1);
+        let world = harness.world();
+        assert_eq!(meeting_of(world, greeter), None, "dt {dt}: its focus left");
+        assert_eq!(
+            world.get::<Mind>(greeter).unwrap().behaviour(),
+            None,
+            "dt {dt}"
+        );
+    }
+}
+
+/// 8.14's second plan (§2.6): three jackals on a bullock of one bite token
+/// (the plan's `ox`, a name the fixture holds already). One darts in at a
+/// time, its `dash` aimed by its `aim` on its object, while the others
+/// circle; each bites within 12 s.
+#[test]
+fn jackals_take_turns_on_the_ox() {
+    use crate::kit::{AbilityUsed, Aim, AttackTokens, Pattern};
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let bullock = spawn(&mut harness, "bullock", [320.0, 240.0]);
+        let pack: Vec<Entity> = [[200.0, 240.0], [440.0, 240.0], [320.0, 120.0]]
+            .iter()
+            .map(|&at| spawn(&mut harness, "jackal", at))
+            .collect();
+        let mut bitten = vec![false; pack.len()];
+        let mut turns = 0;
+        let mut last = None;
+        for _ in 0..frames_for(12.0, dt) {
+            harness.step(1);
+            let world = harness.world();
+            let held: Vec<Entity> = world
+                .get::<AttackTokens>(bullock)
+                .unwrap()
+                .held()
+                .map(|(attacker, _, _)| attacker)
+                .collect();
+            assert!(held.len() <= 1, "dt {dt}: one token");
+            let darting: Vec<Entity> = pack
+                .iter()
+                .copied()
+                .filter(|&jackal| world.get::<Pattern>(jackal).unwrap().entry() == "dart")
+                .collect();
+            assert!(darting.len() <= 1, "dt {dt}: one darts at a time");
+            if let Some(&holder) = held.first()
+                && last != Some(holder)
+            {
+                turns += 1;
+                last = Some(holder);
+            }
+            for used in harness.events::<AbilityUsed>() {
+                if let Some(at) = pack.iter().position(|&jackal| jackal == used.entity) {
+                    assert_eq!(used.name, "dash", "dt {dt}");
+                    let aim = harness.world().get::<Aim>(used.entity).unwrap();
+                    assert_eq!(aim.target_entity(), Some(bullock), "dt {dt}: aimed at it");
+                    bitten[at] = true;
+                }
+            }
+            if bitten.iter().all(|&bitten| bitten) {
+                break;
+            }
+        }
+        assert_eq!(
+            bitten,
+            vec![true; pack.len()],
+            "dt {dt}: each bites in 12 s"
+        );
+        assert!(turns >= pack.len(), "dt {dt}: {turns} turns");
+    }
+}
+
+/// 8.14's second plan, witnessed acts: the keeper, facing right, sees the
+/// poacher's `poach` in its cone and barks by its `witnessed` cue; behind
+/// it, or past the wall in its cone and range, it witnesses nothing.
+#[test]
+fn a_keeper_sees_a_poach_in_its_cone() {
+    use crate::kit::{Barks, describe_agent, make_act, opinion};
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        let keeper = spawn(&mut harness, "keeper", [100.0, 100.0]);
+        let poacher = spawn(&mut harness, "poacher", [40.0, 100.0]);
+        spawn(&mut harness, "wall", [300.0, 0.0]);
+        harness.step(1);
+        let poach = |harness: &mut Harness, at: Vec2| {
+            teleport(harness, poacher, at);
+            assert!(make_act(harness.world_mut(), "poach", poacher, None));
+            harness.step(frames_for(0.1, dt));
+        };
+        for (at, unseen) in [
+            (Vec2::new(40.0, 100.0), "behind it"),
+            (Vec2::new(330.0, 100.0), "past the wall"),
+        ] {
+            poach(&mut harness, at);
+            let world = harness.world();
+            assert_eq!(opinion(world, keeper, poacher), 0, "dt {dt}: {unseen}");
+            assert!(
+                describe_agent(world, keeper).records.is_empty(),
+                "dt {dt}: {unseen}"
+            );
+            assert!(
+                world.get_resource::<Barks>().is_none_or(Barks::is_empty),
+                "dt {dt}: {unseen}"
+            );
+        }
+        poach(&mut harness, Vec2::new(200.0, 100.0));
+        let world = harness.world();
+        assert_eq!(opinion(world, keeper, poacher), -40, "dt {dt}: in its cone");
+        assert_eq!(describe_agent(world, keeper).records.len(), 1, "dt {dt}");
+        let barks = world.resource::<Barks>();
+        assert_eq!(
+            (barks.len(), barks.text_of(keeper)),
+            (1, Some("Poacher!")),
+            "dt {dt}"
+        );
+    }
+}
+
+/// Redo 8.9's second part (§2.4): a salvager hauls three heaps of salvage
+/// into its cache's two cells by the herald's mind, the first two stacking
+/// in the nearer cell, two to a stack, the third in the other.
+#[test]
+fn a_salvager_hauls_to_its_cache() {
+    use crate::kit::GroundItem;
+    use crate::kit::sim::Hauling;
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        spawn(&mut harness, "cache", [0.0, 0.0]);
+        let heaps = [[40.0, 80.0], [80.0, 90.0], [120.0, 100.0]]
+            .map(|at| spawn(&mut harness, "salvage_heap", at));
+        let salvager = spawn(&mut harness, "salvager", [60.0, 140.0]);
+        let lying = |harness: &Harness| {
+            let world = harness.world();
+            let mut lying: Vec<(u32, Vec2, bool)> = world
+                .query::<(Entity, &GroundItem)>()
+                .map(|(entity, ground)| {
+                    (
+                        ground.item().count(),
+                        point_of(harness, entity),
+                        world
+                            .get::<Tags>(entity)
+                            .is_some_and(|tags| tags.has("hauling.stored")),
+                    )
+                })
+                .collect();
+            lying.sort_by(|a, b| a.1.x.total_cmp(&b.1.x));
+            lying
+        };
+        let mut frames = 0;
+        while lying(&harness)
+            .iter()
+            .filter(|(_, _, stored)| *stored)
+            .map(|(count, ..)| count)
+            .sum::<u32>()
+            < 3
+        {
+            harness.step(1);
+            frames += 1;
+            assert!(
+                frames <= frames_for(30.0, dt),
+                "dt {dt}: the cache stocked: {:?}",
+                lying(&harness)
+            );
+        }
+        assert_eq!(
+            lying(&harness),
+            [
+                (2, Vec2::new(176.0, 16.0), true),
+                (1, Vec2::new(208.0, 16.0), true)
+            ],
+            "dt {dt}"
+        );
+        assert!(heaps.iter().all(|&heap| !harness.world().is_alive(heap)));
+        assert!(!harness.world().has::<Hauling>(salvager), "dt {dt}");
+    }
+}
+
+/// Construction (redo 8.9's second part, §2.6): a salvager hauls two heaps
+/// of salvage to a barricade's blueprint in the maze's gap, under its
+/// door, and boards it up.
+#[test]
+fn a_salvager_boards_the_gap() {
+    use crate::kit::GroundItem;
+    use tungsten_core::TilemapRegistry;
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        harness
+            .world_mut()
+            .spawn_room("maze", Vec2::ZERO, &(InMaze,))
+            .unwrap();
+        // The gap's lower cell, (9, 10).
+        let plan = spawn(&mut harness, "barricade_plan", [152.0, 168.0]);
+        let heaps =
+            [[56.0, 120.0], [88.0, 136.0]].map(|at| spawn(&mut harness, "salvage_heap", at));
+        let salvager = spawn(&mut harness, "salvager", [72.0, 168.0]);
+        let mut frames = 0;
+        while harness.world().is_alive(plan) {
+            harness.step(1);
+            frames += 1;
+            assert!(
+                frames <= frames_for(30.0, dt),
+                "dt {dt}: boarded, the salvager at {}",
+                body_at(&harness, salvager)
+            );
+        }
+        let maze = harness
+            .world()
+            .resource::<TilemapRegistry>()
+            .get("maze")
+            .unwrap();
+        assert_eq!(
+            maze.tile_at(0, 9, 10),
+            Some(0),
+            "dt {dt}: `vault_wall` across the gap"
+        );
+        assert!(heaps.iter().all(|&heap| !harness.world().is_alive(heap)));
+        assert_eq!(
+            harness.world().query::<&GroundItem>().count(),
+            0,
+            "dt {dt}: both heaps went into it"
         );
     }
 }

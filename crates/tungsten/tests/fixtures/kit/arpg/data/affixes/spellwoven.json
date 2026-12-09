@@ -1,6 +1,7 @@
 {
   "kind": "prefix",
   "group": "spell_damage_pct",
+  "name": "Spellwoven",
   "weights": [{ "tag": "item.wand", "weight": 1000 }],
   "tiers": [
     { "level": 1, "weight": 1000, "values": [[10, 19]] },

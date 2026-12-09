@@ -13,6 +13,7 @@ use serde_json::Value;
 use tungsten_core::save;
 use tungsten_core::{DataRef, DataRegistry, Entity, MissingAsset, SpawnContext, World};
 
+use crate::build::handlers::queue_equip;
 use crate::damage::effects::{
     Effect, EffectRequest, apply_apart_quietly, end_effect_serial, end_effect_serial_quietly,
 };
@@ -23,8 +24,8 @@ use crate::foundation::inspect::register_rows;
 use crate::foundation::stats::valid_stat;
 use crate::foundation::trace::{TraceKind, trace};
 use crate::intent::ability::Abilities;
-use crate::items::base::{BuiltKind, ItemBase, MAX_STACK};
-use crate::items::item::{Item, built, check_item};
+use crate::items::base::{BuiltKind, ItemBase, MAX_STACK, WeaponBlock};
+use crate::items::item::{Item, built, check_item, fresh, stamp};
 use crate::motion::drive::centre_of;
 use crate::react::cues::{Target, run_list_at};
 
@@ -327,6 +328,14 @@ fn next_uid(world: &mut World) -> u32 {
     uid
 }
 
+/// Gives `item` the next uid, stamped made now when its base spoils and it
+/// never was (redo 8.9's second part, §2.5); a rolled item takes its uid
+/// here (redo 8.7's second plan).
+pub(crate) fn take_uid(world: &mut World, item: &mut Item) {
+    item.set_uid(next_uid(world));
+    stamp(world, item);
+}
+
 /// `holder`'s inventory, to read its cells and slots.
 #[must_use]
 pub fn inventory(world: &World, holder: Entity) -> Option<&Inventory> {
@@ -344,10 +353,40 @@ fn base_of<'w>(world: &'w World, id: &str) -> Option<&'w ItemBase> {
     world.get_resource::<DataRegistry>()?.get::<ItemBase>(id)
 }
 
+/// A weapon block a holder wears: the block after its item's local lines,
+/// the item's uid and its base (redo 8.7's second plan).
+pub(crate) struct WornBlock<'w> {
+    pub(crate) block: WeaponBlock,
+    pub(crate) uid: u32,
+    pub(crate) base: &'w ItemBase,
+}
+
+/// The weapon block `holder` wears in its slot `slot`, as an attack's
+/// sheet reads it and its use's timed guard asks after it: none for a
+/// holder without that slot or with it empty, or for an item whose base
+/// the data lacks or has no block.
+pub(crate) fn worn_block<'w>(
+    world: &'w World,
+    holder: Entity,
+    slot: &str,
+) -> Option<WornBlock<'w>> {
+    let item = world.get::<Inventory>(holder)?.worn(slot)?;
+    let base = base_of(world, item.base())?;
+    base.weapon()?;
+    let block = built(world, item)?.block()?.clone();
+    Some(WornBlock {
+        block,
+        uid: item.uid(),
+        base,
+    })
+}
+
 /// Gives `holder` `count` of base `base` at once: onto its bag's stacks of
 /// that base with no affixes and the same level and rarity, up to the
 /// base's `stack`, then into its first empty cells, each new item given a
-/// uid. How many fit; 0 for a holder with no inventory or an unknown base.
+/// uid; when its base spoils they are made now, a stack each joins as old
+/// as its older part. How many fit; 0 for a holder with no inventory or an
+/// unknown base.
 pub fn give(world: &mut World, holder: Entity, base: &str, count: u32) -> u32 {
     let Some(stack) = base_of(world, base).map(ItemBase::stack) else {
         return 0;
@@ -355,7 +394,9 @@ pub fn give(world: &mut World, holder: Entity, base: &str, count: u32) -> u32 {
     if count == 0 || !world.has::<Inventory>(holder) {
         return 0;
     }
-    let template = Item::new(base);
+    // Made now, merged or placed (redo 8.9's second part, §2.5).
+    let mut template = Item::new(base);
+    stamp(world, &mut template);
     let mut left = count;
     let bag = world.get_mut::<Inventory>(holder).expect("checked");
     for item in bag.cells.iter_mut().flatten() {
@@ -365,6 +406,7 @@ pub fn give(world: &mut World, holder: Entity, base: &str, count: u32) -> u32 {
         if item.stacks_with(&template) && item.count() < stack {
             let added = left.min(stack - item.count());
             item.set_count(item.count() + added);
+            item.keep_older(template.made());
             left -= added;
         }
     }
@@ -377,7 +419,7 @@ pub fn give(world: &mut World, holder: Entity, base: &str, count: u32) -> u32 {
         };
         let added = left.min(stack);
         let mut item = template.clone().with_count(added);
-        item.set_uid(next_uid(world));
+        take_uid(world, &mut item);
         world.get_mut::<Inventory>(holder).expect("checked").cells[at] = Some(item);
         left -= added;
     }
@@ -411,14 +453,21 @@ pub(crate) fn takes_whole(world: &World, holder: Entity, item: &Item) -> bool {
 }
 
 /// Gives `holder` `item` whole, at once: onto the bag's stacks it stacks
-/// with, then into empty cells, given a uid when it has none; or hands it
-/// back, the bag unchanged, when it does not all fit.
+/// with, each as old as its older part, then into empty cells, given a uid
+/// when it has none; one with none is stamped made then when its base
+/// spoils. Or hands it back, the bag unchanged, when it does not all fit.
 pub fn give_item(world: &mut World, holder: Entity, item: Item) -> Result<(), Item> {
     let Some((room, stack)) = room_for(world, holder, &item) else {
         return Err(item);
     };
     if room < u64::from(item.count()) {
         return Err(item);
+    }
+    // One no bag took yet is made as it is taken, merged or placed (redo
+    // 8.9's second part, §2.5).
+    let mut item = item;
+    if item.uid() == 0 {
+        stamp(world, &mut item);
     }
     let stackable = item.affixes().is_empty() && item.name_words().next().is_none();
     let mut left = item.count();
@@ -431,6 +480,7 @@ pub fn give_item(world: &mut World, holder: Entity, item: Item) -> Result<(), It
             if held.stacks_with(&item) && held.count() < stack {
                 let added = left.min(stack - held.count());
                 held.set_count(held.count() + added);
+                held.keep_older(item.made());
                 left -= added;
             }
         }
@@ -444,7 +494,7 @@ pub fn give_item(world: &mut World, holder: Entity, item: Item) -> Result<(), It
         let added = left.min(stack);
         let mut placed = item.clone().with_count(added);
         if !first || placed.uid() == 0 {
-            placed.set_uid(next_uid(world));
+            take_uid(world, &mut placed);
         }
         first = false;
         world.get_mut::<Inventory>(holder).expect("checked").cells[at] = Some(placed);
@@ -554,6 +604,7 @@ pub fn move_item(
                 Some(mut held) if held.stacks_with(&moving) && held.count() < stack => {
                     let added = moving.count().min(stack - held.count());
                     held.set_count(held.count() + added);
+                    held.keep_older(moving.made());
                     bag.cells[b] = Some(held);
                     if added < moving.count() {
                         let mut rest = moving;
@@ -586,7 +637,7 @@ pub fn move_item(
                 take_off(world, holder, &old, old_status, false);
             }
             if wearing.uid() == 0 {
-                wearing.set_uid(next_uid(world));
+                take_uid(world, &mut wearing);
             }
             let status = put_on(world, holder, &wearing, false);
             let slot = world
@@ -619,7 +670,7 @@ pub fn move_item(
             take_off(world, holder, &worn, status, false);
             if let Some(mut wearing) = swapping {
                 if wearing.uid() == 0 {
-                    wearing.set_uid(next_uid(world));
+                    take_uid(world, &mut wearing);
                 }
                 let status = put_on(world, holder, &wearing, false);
                 let slot = world
@@ -725,7 +776,13 @@ fn use_on(world: &mut World, holder: Entity, cell: usize, subject: Entity, site:
     if !base.usable() {
         return false;
     }
-    let list = base.use_list().to_vec();
+    // A spoiling base's stage list by the item's freshness, else its own
+    // (redo 8.9's second part, §2.5).
+    let list = base
+        .spoils()
+        .and_then(|spoils| spoils.stage_list(fresh(world, item, spoils)))
+        .unwrap_or(base.use_list())
+        .to_vec();
     if base.consumes() {
         world
             .get_mut::<Inventory>(holder)
@@ -740,8 +797,9 @@ fn use_on(world: &mut World, holder: Entity, cell: usize, subject: Entity, site:
 /// Applies worn `item`'s equipment status to `holder`: one infinite
 /// effect instance of its global stat and resistance lines and its base's
 /// grants, apart from every other, and its `added` and `pen` lines on the
-/// holder's skills under `item:<uid>`; quietly at a restore. The
-/// status's serial; none for an item whose base the data lacks.
+/// holder's skills under `item:<uid>`, and a unique's equip handler
+/// queued; quietly at a restore, which queues none. The status's serial;
+/// none for an item whose base the data lacks.
 fn put_on(world: &mut World, holder: Entity, item: &Item, quiet: bool) -> Option<u64> {
     let made = built(world, item)?;
     if !made.known() {
@@ -782,6 +840,9 @@ fn put_on(world: &mut World, holder: Entity, item: &Item, quiet: bool) -> Option
             }),
             None => {}
         }
+    }
+    if !quiet {
+        queue_equip(world, holder, item);
     }
     serial
 }
@@ -1045,7 +1106,15 @@ pub(crate) fn build_inventory(world: &mut World) {
     world.register_component_with_assets(
         INVENTORY,
         check_inventory,
-        |def: InventoryDef, _: &SpawnContext<'_>| (Inventory::from(def),),
+        |def: InventoryDef, context: &SpawnContext<'_>| {
+            // A spoiling item a scene's bag holds is made at its spawn, as
+            // one landing on the ground is (redo 8.9's second part, §2.5).
+            let mut bag = Inventory::from(def);
+            for item in bag.cells.iter_mut().flatten() {
+                stamp(context.world(), item);
+            }
+            (bag,)
+        },
     );
     save::on_restore(world, RESTORE_HOOK, rebuild_worn);
     describe_inventory(world);

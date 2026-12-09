@@ -1,0 +1,17 @@
+{
+  "contributors": [
+    {
+      "wander": {
+        "spread": 0
+      }
+    },
+    {
+      "walls": {}
+    },
+    {
+      "influence": {
+        "layer": "lurchers"
+      }
+    }
+  ]
+}

@@ -1,0 +1,21 @@
+{
+  "tag": "rambler",
+  "components": {
+    "rigid_body": {
+      "kind": "kinematic",
+      "shape": {
+        "kind": "aabb",
+        "half_extents": [
+          6,
+          6
+        ]
+      }
+    },
+    "tags": [
+      "team.player"
+    ],
+    "relations": {
+      "faction": "ramblers"
+    }
+  }
+}

@@ -1,0 +1,24 @@
+{
+  "considerations": [
+    {
+      "input": "benefit"
+    },
+    {
+      "input": "distance",
+      "curve": [
+        [
+          0,
+          1
+        ],
+        [
+          640,
+          0
+        ]
+      ]
+    },
+    {
+      "input": "schedule"
+    }
+  ],
+  "search": 480
+}

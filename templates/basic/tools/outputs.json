@@ -1,0 +1,69 @@
+{
+  "boot": {
+    "entries": [
+      "sprites.boot_dot"
+    ],
+    "files": [
+      "assets/sprites/boot_dot.png"
+    ],
+    "placeholders": []
+  },
+  "sounds": {
+    "entries": [
+      "sounds.game_over",
+      "sounds.hit",
+      "sounds.hurt",
+      "sounds.music_over",
+      "sounds.music_pause",
+      "sounds.music_run",
+      "sounds.music_title",
+      "sounds.pickup",
+      "sounds.shoot",
+      "sounds.ui_back",
+      "sounds.ui_move",
+      "sounds.ui_select"
+    ],
+    "files": [
+      "assets/sounds/game_over.wav",
+      "assets/sounds/hit.wav",
+      "assets/sounds/hurt.wav",
+      "assets/sounds/music_over.wav",
+      "assets/sounds/music_pause.wav",
+      "assets/sounds/music_run.wav",
+      "assets/sounds/music_title.wav",
+      "assets/sounds/pickup.wav",
+      "assets/sounds/shoot.wav",
+      "assets/sounds/ui_back.wav",
+      "assets/sounds/ui_move.wav",
+      "assets/sounds/ui_select.wav"
+    ],
+    "placeholders": []
+  },
+  "sprites": {
+    "entries": [
+      "sprites.bolt",
+      "sprites.dummy",
+      "sprites.enemy",
+      "sprites.enemy_1",
+      "sprites.enemy_2",
+      "sprites.enemy_3",
+      "sprites.gem",
+      "sprites.heal_pickup",
+      "sprites.spark",
+      "sprites.speed_pickup"
+    ],
+    "files": [
+      "assets/sprites/bolt.png",
+      "assets/sprites/dummy.png",
+      "assets/sprites/enemy.png",
+      "assets/sprites/enemy_1.png",
+      "assets/sprites/enemy_2.png",
+      "assets/sprites/enemy_3.png",
+      "assets/sprites/gem.png",
+      "assets/sprites/heal_pickup.png",
+      "assets/sprites/spark.png",
+      "assets/sprites/speed_pickup.png"
+    ],
+    "placeholders": []
+  }
+}

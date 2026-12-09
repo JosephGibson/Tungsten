@@ -647,3 +647,612 @@ fn a_lines_text_is_its_own_or_reads_its_stat_number_and_scope() {
         "Burns 17% brighter"
     );
 }
+
+#[test]
+fn an_item_is_120_bytes() {
+    // Pinned at 8cd169f1's size: a time stamp lives in its spare bytes.
+    assert_eq!(std::mem::size_of::<Item>(), 120);
+}
+
+/// A started clock at world time `ms`.
+fn clock_at(ms: u64) -> crate::sim::SimClock {
+    serde_json::from_value(json!({ "now": ms, "started": true })).unwrap()
+}
+
+/// A world hour in world milliseconds.
+const HOUR: u64 = 3_600_000;
+
+#[test]
+fn made_round_trips_and_is_not_written_at_0() {
+    let bread = Item::new("bread").with_count(2).with_made(1_441);
+    let written = serde_json::to_value(&bread).unwrap();
+    assert_eq!(written["made"], json!(1_441));
+    assert_eq!(item(written).unwrap(), bread);
+    let never = serde_json::to_value(Item::new("bread")).unwrap();
+    assert!(never.get("made").is_none(), "{never}");
+    assert_eq!(
+        item(json!({ "base": "bread", "made": 0 })).unwrap().made(),
+        0
+    );
+}
+
+#[test]
+fn a_fixture_item_reads_as_before() {
+    // The ARPG design's wand and a stack as a save wrote them before `made`.
+    for value in [
+        json!({ "uid": 9137, "base": "ashwood_wand", "level": 42, "rarity": "rare", "seed": "0x9e3779b97f4a7c15",
+            "affixes": [{ "id": "searing", "tier": 2, "values": [22.0] }], "name": ["Ember", "Coil"] }),
+        json!({ "uid": 4, "base": "oil_flask", "level": 1, "rarity": "normal", "seed": "0x0", "affixes": [], "count": 3 }),
+    ] {
+        let read = item(value.clone()).unwrap();
+        assert_eq!(read.made(), 0);
+        assert_eq!(serde_json::to_value(&read).unwrap(), value);
+    }
+}
+
+#[test]
+fn freshness_falls_in_closed_form_from_made_to_its_hours() {
+    let mut world = World::new();
+    let mut data = DataRegistry::new();
+    data.register::<ItemBase>("item_bases");
+    data.insert(
+        "bread",
+        base(json!({ "name": "Bread", "icon": "bread", "spoils": { "hours": 72 } })).unwrap(),
+    );
+    data.insert(
+        "stone",
+        base(json!({ "name": "Stone", "icon": "stone" })).unwrap(),
+    );
+    world.insert_resource(data);
+    // Made at 06:00, world minute 360.
+    let bread = Item::new("bread").with_made(361);
+    assert_eq!(freshness(&world, &bread), Some(1.0), "no clock, no age");
+    for (hours, fresh) in [
+        (0, 1.0),
+        (18, 0.75),
+        (36, 0.5),
+        (54, 0.25),
+        (72, 0.0),
+        (100, 0.0),
+    ] {
+        world.insert_resource(clock_at((6 + hours) * HOUR));
+        assert_eq!(freshness(&world, &bread), Some(fresh), "{hours} h");
+    }
+    assert_eq!(
+        freshness(&world, &Item::new("bread")),
+        Some(1.0),
+        "never stamped"
+    );
+    assert_eq!(freshness(&world, &Item::new("stone").with_made(361)), None);
+    assert_eq!(freshness(&world, &Item::new("unknown")), None);
+}
+
+#[test]
+fn spoils_hold_their_hours_falling_stages_and_a_use() {
+    let eat = json!([{ "counter": { "name": "ate", "add": 1 } }]);
+    let bread = |spoils: Value| {
+        base(json!({ "name": "Bread", "icon": "bread", "use": eat.clone(), "spoils": spoils }))
+    };
+    let stage = |below: f32| json!({ "below": below, "use": eat.clone() });
+    let fine = bread(json!({ "hours": 72, "stages": [stage(0.5), stage(0.2)] })).unwrap();
+    assert_eq!(fine.spoils().unwrap().hours(), 72.0);
+    for (spoils, why) in [
+        (json!({ "hours": 0 }), "hours"),
+        (json!({ "hours": -1 }), "hours"),
+        (json!({ "hours": 72, "stages": [stage(0.0)] }), "below"),
+        (json!({ "hours": 72, "stages": [stage(1.5)] }), "below"),
+        (
+            json!({ "hours": 72, "stages": [stage(0.2), stage(0.5)] }),
+            "lower than the stage before it",
+        ),
+        (
+            json!({ "hours": 72, "stages": [stage(0.5), stage(0.5)] }),
+            "lower than the stage before it",
+        ),
+        (
+            json!({ "hours": 72, "stages": [{ "below": 0.5, "use": [] }] }),
+            "use",
+        ),
+        (
+            json!({ "hours": 72, "stages": [stage(0.9), stage(0.7), stage(0.5), stage(0.3), stage(0.1)] }),
+            "at most 4",
+        ),
+    ] {
+        let error = bread(spoils.clone()).unwrap_err();
+        assert!(error.contains(why), "{spoils}: {error}");
+    }
+    let unused = base(json!({ "name": "Bread", "icon": "bread", "spoils": { "hours": 72, "stages": [stage(0.5)] } }))
+        .unwrap_err();
+    assert!(unused.contains("no `use`"), "{unused}");
+    assert!(base(json!({ "name": "Bread", "icon": "bread", "spoils": { "hours": 72 } })).is_ok());
+}
+
+// Redo 8.7's second plan, Step 1: drops, affix names and the two rule lines.
+
+#[test]
+fn a_base_takes_a_drop_level_and_a_weight() {
+    let wand =
+        base(json!({ "name": "Wand", "icon": "wand", "drop_level": 12, "weight": 100 })).unwrap();
+    assert_eq!((wand.drop_level(), wand.weight()), (12, 100.0));
+    let back = serde_json::to_value(&wand).unwrap();
+    assert_eq!(
+        (&back["drop_level"], &back["weight"]),
+        (&json!(12), &json!(100.0))
+    );
+    assert_eq!(serde_json::from_value::<ItemBase>(back).unwrap(), wand);
+    // Unsaid: it drops from level 1 and is never drawn.
+    let stone = base(json!({ "name": "Stone", "icon": "stone" })).unwrap();
+    assert_eq!((stone.drop_level(), stone.weight()), (1, 0.0));
+    for (bad, says) in [
+        (json!({ "drop_level": 0 }), "drop_level: 1 to 100"),
+        (json!({ "drop_level": 101 }), "drop_level: 1 to 100"),
+        (json!({ "weight": -1 }), "must be finite and >= 0"),
+    ] {
+        let mut value = json!({ "name": "Wand", "icon": "wand" });
+        for (key, field) in bad.as_object().unwrap() {
+            value[key] = field.clone();
+        }
+        let error = base(value).unwrap_err();
+        assert!(error.contains(says), "{bad}: {error}");
+    }
+}
+
+/// A rule line's from, to and share.
+type Rule = (String, String, f32);
+
+/// `id`'s affix as the data holds it, named `name`.
+fn named(world: &World, id: &str, name: &str) -> Affix {
+    let mut value =
+        serde_json::to_value(world.resource::<DataRegistry>().get::<Affix>(id).unwrap()).unwrap();
+    value["name"] = json!(name);
+    affix(value).unwrap()
+}
+
+#[test]
+fn named_affixes_name_a_magic_item_around_its_base() {
+    let mut world = rig();
+    wand_data(&mut world);
+    let name = |world: &World, item: &Item| built(world, item).unwrap().name().to_owned();
+    let searing = RolledAffix::new("searing", 2, [22.0]);
+    let warded = RolledAffix::new("warded_fire", 3, [19.0]);
+    let magic = Item::new("ashwood_wand")
+        .with_level(42)
+        .with_rarity("magic")
+        .with_affix(searing.clone())
+        .with_affix(warded.clone());
+    // Nameless affixes: the base's name, as before.
+    assert_eq!(name(&world, &magic), "Ashwood Wand");
+
+    let renamed = [
+        ("searing", "Searing"),
+        ("spellwoven", "Arcane"),
+        ("warded_fire", "of Warding"),
+        ("quickened", "of Haste"),
+    ]
+    .map(|(id, word)| (id, named(&world, id, word)));
+    let back = serde_json::to_value(&renamed[0].1).unwrap();
+    assert_eq!(back["name"], json!("Searing"));
+    assert_eq!(serde_json::from_value::<Affix>(back).unwrap(), renamed[0].1);
+    assert_eq!(renamed[2].1.name(), Some("of Warding"));
+    for (id, affix) in renamed {
+        world.resource_mut::<DataRegistry>().insert(id, affix);
+    }
+    assert_eq!(name(&world, &magic), "Searing Ashwood Wand of Warding");
+    // The first named of each kind, whatever follows.
+    let four = Item::new("ashwood_wand")
+        .with_level(42)
+        .with_affix(RolledAffix::new("spellwoven", 2, [26.0]))
+        .with_affix(RolledAffix::new("quickened", 2, [11.0]))
+        .with_affix(searing.clone())
+        .with_affix(warded.clone());
+    assert_eq!(name(&world, &four), "Arcane Ashwood Wand of Haste");
+    // A suffix alone, and a gone affix naming nothing.
+    let suffixed = Item::new("ashwood_wand")
+        .with_level(42)
+        .with_affix(RolledAffix::new("gone", 1, [1.0]))
+        .with_affix(warded);
+    assert_eq!(name(&world, &suffixed), "Ashwood Wand of Warding");
+    // The item's own words win.
+    let rare = magic.clone().with_name(["Ember", "Coil"]);
+    assert_eq!(name(&world, &rare), "Ember Coil");
+    // A name is 1 to 32 bytes with no space at its ends.
+    for bad in [json!(""), json!(" Searing"), json!("x".repeat(33))] {
+        let mut value = serde_json::to_value(
+            world
+                .resource::<DataRegistry>()
+                .get::<Affix>("searing")
+                .unwrap(),
+        )
+        .unwrap();
+        value["name"] = bad.clone();
+        let error = affix(value).unwrap_err();
+        assert!(error.contains("name: 1 to 32 bytes"), "{bad}: {error}");
+    }
+}
+
+#[test]
+fn item_lines_convert_and_add_extra_damage() {
+    let mut world = rig();
+    wand_data(&mut world);
+    let rime = affix(json!({
+        "kind": "suffix", "group": "rime", "tiers": [tier(1, 1.0, [15.0, 20.0])],
+        "lines": [
+            { "extra": { "from": "damage.cold", "to": "damage.fire", "pct": { "value": 0, "times": 0.01 } } },
+            { "convert": { "from": "damage.fire", "to": "damage.cold", "pct": 0.25 }, "with": { "all": ["skill.spell"] } }
+        ]
+    }))
+    .unwrap();
+    let back = serde_json::to_value(&rime).unwrap();
+    let extra = &back["lines"][0]["extra"];
+    assert_eq!(
+        (&extra["from"], &extra["to"], &extra["pct"]["value"]),
+        (&json!("damage.cold"), &json!("damage.fire"), &json!(0))
+    );
+    assert_eq!(serde_json::from_value::<Affix>(back).unwrap(), rime);
+    assert_eq!(crate::items::affix::check_affix(&rime, &world), Ok(()));
+    world.resource_mut::<DataRegistry>().insert("rime", rime);
+    let ring = Item::new("iron_band").with_affix(RolledAffix::new("rime", 1, [18.0]));
+    let made = built(&world, &ring).unwrap();
+    let rules: Vec<(String, Option<Rule>, Option<Rule>)> = made
+        .lines()
+        .iter()
+        .map(|line| {
+            let skill = line.as_skill_line().unwrap();
+            let own = |(from, to, pct): (&str, &str, f32)| (from.to_owned(), to.to_owned(), pct);
+            (
+                line.text().to_owned(),
+                skill.as_extra().map(own),
+                skill.as_convert().map(own),
+            )
+        })
+        .collect();
+    assert_eq!(rules.len(), 2);
+    assert_eq!(rules[0].0, "adds 18% of damage.cold as damage.fire");
+    let (from, to, pct) = rules[0].1.clone().unwrap();
+    assert_eq!((from.as_str(), to.as_str()), ("damage.cold", "damage.fire"));
+    assert!((pct - 0.18).abs() < 1e-6, "{pct}");
+    assert_eq!(
+        rules[1],
+        (
+            "converts 25% of damage.fire to damage.cold with skill.spell".to_owned(),
+            None,
+            Some(("damage.fire".to_owned(), "damage.cold".to_owned(), 0.25))
+        )
+    );
+    // A rolled share past 1 builds to nothing, warned.
+    let past = Item::new("iron_band").with_affix(RolledAffix::new("rime", 1, [150.0]));
+    assert_eq!(built(&world, &past).unwrap().lines().len(), 1);
+
+    // Refused: local, waiting for the hit, one type, a written share past
+    // 1, two forms; and at load, an unknown type.
+    let line = |value: Value| {
+        serde_json::from_value::<crate::items::base::ItemLine>(value).map_err(|e| e.to_string())
+    };
+    let rule = json!({ "from": "damage.cold", "to": "damage.fire", "pct": 0.5 });
+    for (bad, says) in [
+        (json!({ "extra": rule, "local": true }), "never local"),
+        (
+            json!({ "convert": rule, "against": { "all": ["team.player"] } }),
+            "may not wait for the hit",
+        ),
+        (
+            json!({ "extra": { "from": "damage.cold", "to": "damage.cold", "pct": 0.5 } }),
+            "extra: to: must differ",
+        ),
+        (
+            json!({ "convert": { "from": "damage.cold", "to": "damage.fire", "pct": 1.5 } }),
+            "convert: pct: must be in [0, 1]",
+        ),
+        (
+            json!({ "convert": rule, "extra": rule }),
+            "a line is one of",
+        ),
+        (
+            json!({ "extra": { "from": "damage.cold", "to": "damage.fire" } }),
+            "pct",
+        ),
+    ] {
+        let error = line(bad.clone()).unwrap_err();
+        assert!(error.contains(says), "{bad}: {error}");
+    }
+    let void = line(json!({ "extra": { "from": "damage.cold", "to": "damage.void", "pct": 0.5 } }))
+        .unwrap();
+    let missing = void.check_in(&world, "lines.0").unwrap_err();
+    assert_eq!(missing.field, "lines.0.extra.to");
+    // An affix whose tier rolls a share past 1 is refused at its parse.
+    let wide = affix(json!({
+        "kind": "suffix", "group": "rime",
+        "tiers": [tier(1, 1.0, [15.0, 20.0]), tier(5, 1.0, [15.0, 150.0])],
+        "lines": [{ "extra": { "from": "damage.cold", "to": "damage.fire", "pct": { "value": 0, "times": 0.01 } } }]
+    }))
+    .unwrap_err();
+    assert!(
+        wide.contains("lines.0: tiers.1 rolls its `pct` from") && wide.contains("to 1.5; a share"),
+        "{wide}"
+    );
+}
+
+// Redo 8.7's second plan, Step 2: representable tiers.
+
+#[test]
+fn a_tier_whose_positions_f32_cannot_hold_is_refused() {
+    let tier = |value: Value| {
+        serde_json::from_value::<crate::items::affix::AffixTier>(value).map_err(|e| e.to_string())
+    };
+    // [1000, 1001] on a step of 0.01: its third value stores as
+    // 1000.0200195, 2.002 steps past its least.
+    let error = tier(json!({ "level": 1, "weight": 1, "values": [[1000, 1001]], "step": 0.01 }))
+        .unwrap_err();
+    assert!(
+        error.contains(
+            "values.0: [1000, 1001] on a step of 0.01: its value 2 stores as 1000.02, off its step"
+        ),
+        "{error}"
+    );
+    // 10,001 values are refused, 10,000 held.
+    let error = tier(json!({ "level": 1, "weight": 1, "values": [[0, 10000]] })).unwrap_err();
+    assert!(error.contains("rolls 10001 values, past 10000"), "{error}");
+    assert!(tier(json!({ "level": 1, "weight": 1, "values": [[1, 10000]] })).is_ok());
+    // A range too wide to count saturates and is refused.
+    let error = tier(json!({ "level": 1, "weight": 1, "values": [[0, 3.0e38]], "step": 1e-30 }))
+        .unwrap_err();
+    assert!(error.contains("past 10000"), "{error}");
+    // The affix that holds such a tier is refused at its parse.
+    let error = affix(json!({
+        "kind": "prefix", "group": "g",
+        "tiers": [{ "level": 1, "weight": 1, "values": [[1000, 1001]], "step": 0.01 }],
+        "lines": [pct_line("damage", "damage.fire")]
+    }))
+    .unwrap_err();
+    assert!(error.contains("its value 2 stores as"), "{error}");
+}
+
+// Redo 8.7's second plan, Step 3: uniques (§2.5).
+
+/// [`rig`] with item generation's kinds, the wand data, and two uniques:
+/// §2.5's Cinderwake Band on the iron band, on the rig's names, and an
+/// Ashen Spire on the wand, whose local line folds into its block.
+fn unique_rig() -> World {
+    let mut world = rig();
+    let mut schedule = Schedule::new();
+    tungsten_core::Plugin::build(&crate::build::ItemGenPlugin, &mut schedule, &mut world);
+    wand_data(&mut world);
+    let unique = |value: Value| serde_json::from_value::<Unique>(value).unwrap();
+    let band = unique(json!({
+        "base": "iron_band", "name": "Cinderwake Band", "level": 30, "weight": 10, "values": [[15, 20]],
+        "lines": [
+            { "stat": "damage", "modifier": { "pct": 0.1 }, "with": { "all": ["skill.spell"] } },
+            { "extra": { "from": "damage.cold", "to": "damage.fire", "pct": { "value": 0, "times": 0.01 } } },
+            { "resist": "damage.cold", "modifier": { "add": 0.1 } }
+        ]
+    }));
+    let spire = unique(json!({
+        "base": "ashwood_wand", "name": "Ashen Spire", "level": 1, "weight": 1, "values": [[40, 60]],
+        "lines": [{ "stat": "damage", "modifier": { "pct": { "value": 0, "times": 0.01 } }, "local": true }]
+    }));
+    let data = world.resource_mut::<DataRegistry>();
+    data.insert("cinderwake_band", band);
+    data.insert("ashen_spire", spire);
+    world
+}
+
+/// §2.5's band at 51, its value 18.
+fn band_json() -> Value {
+    json!({ "uid": 9140, "base": "iron_band", "unique": "cinderwake_band", "level": 51, "rarity": "unique",
+        "seed": "0x51", "values": [18] })
+}
+
+#[test]
+fn a_unique_instance_round_trips_its_form() {
+    let band = item(band_json()).unwrap();
+    assert_eq!(band.unique(), Some(("cinderwake_band", &[18.0][..])));
+    assert!(band.affixes().is_empty(), "a unique holds no affixes");
+    assert_eq!(
+        (
+            band.uid(),
+            band.base(),
+            band.level(),
+            band.rarity(),
+            band.seed()
+        ),
+        (9140, "iron_band", 51, "unique", 0x51)
+    );
+    let written = serde_json::to_value(&band).unwrap();
+    assert_eq!(
+        written,
+        json!({ "uid": 9140, "base": "iron_band", "level": 51, "rarity": "unique", "seed": "0x51",
+            "unique": "cinderwake_band", "values": [18.0] })
+    );
+    assert_eq!(item(written).unwrap(), band);
+    let mut built_by_hand = Item::new("iron_band")
+        .with_level(51)
+        .with_rarity("unique")
+        .with_seed(0x51)
+        .with_unique("cinderwake_band", [18.0]);
+    built_by_hand.set_uid(9140);
+    assert_eq!(built_by_hand, band);
+    // An item that is no unique writes neither field, and its affixes as
+    // before.
+    let plain = serde_json::to_value(Item::new("iron_band")).unwrap();
+    assert!(plain.get("unique").is_none() && plain.get("values").is_none());
+    assert_eq!(plain["affixes"], json!([]));
+    assert_eq!(item(wand_json()).unwrap().unique(), None);
+    // The load checks it: the unique known, its base the item's, its level
+    // at least the unique's, one value a range on its step.
+    let world = unique_rig();
+    check_item(&world, "item", &band).unwrap();
+    let with = |field: &str, value: Value| {
+        let mut band = band_json();
+        band[field] = value;
+        item(band).unwrap()
+    };
+    for (broken, field, id) in [
+        (
+            with("unique", json!("ashen_crown")),
+            "item.unique",
+            "ashen_crown",
+        ),
+        (
+            with("base", json!("ashwood_wand")),
+            "item.base",
+            "ashwood_wand",
+        ),
+        (with("level", json!(29)), "item.level", "29"),
+        (with("values", json!([18, 19])), "item.values", "2"),
+        (with("values", json!([21])), "item.values.0", "21"),
+        (with("values", json!([18.5])), "item.values.0", "18.5"),
+    ] {
+        let missing = check_item(&world, "item", &broken).unwrap_err();
+        assert_eq!(
+            (missing.field.as_str(), missing.id.as_str()),
+            (field, id),
+            "{broken:?}"
+        );
+    }
+    // A World without item generation's plugin refuses it, naming the
+    // plugin.
+    let mut bare = rig();
+    wand_data(&mut bare);
+    let missing = check_item(&bare, "item", &band).unwrap_err();
+    assert_eq!(
+        (missing.field.as_str(), missing.kind, missing.id.as_str()),
+        (
+            "item.unique",
+            "kind of ItemGenPlugin (BuildPlugins::set)",
+            "uniques"
+        )
+    );
+}
+
+#[test]
+fn a_unique_builds_its_name_and_lines() {
+    let world = unique_rig();
+    let band = item(band_json()).unwrap();
+    let made = built(&world, &band).unwrap();
+    assert_eq!(
+        (made.name(), made.rarity(), made.known()),
+        ("Cinderwake Band", "unique", true)
+    );
+    let texts: Vec<&str> = made.lines().iter().map(BuiltLine::text).collect();
+    assert_eq!(texts.len(), 3, "{texts:?}");
+    let (stat, line) = made.lines()[0].as_stat().unwrap();
+    assert_eq!(stat, "damage");
+    assert!(close(line.modifier(), Modifier::Pct(0.1)));
+    // The extra reads its value: 18 at 0.01, 18 % of cold as fire.
+    let extra = serde_json::to_value(made.lines()[1].as_skill_line().unwrap()).unwrap();
+    assert_eq!(
+        (&extra["extra"]["from"], &extra["extra"]["to"]),
+        (&json!("damage.cold"), &json!("damage.fire")),
+        "{extra}"
+    );
+    assert!(
+        (extra["extra"]["pct"].as_f64().unwrap() - 0.18).abs() < 1e-6,
+        "{extra}"
+    );
+    let (tag, line, _) = made.lines()[2].as_resist().unwrap();
+    assert_eq!(tag, "damage.cold");
+    assert!(close(line.unwrap().modifier(), Modifier::Add(0.1)));
+    // Its own words still come first.
+    let named = band.clone().with_name(["Ember", "Ring"]);
+    assert_eq!(built(&world, &named).unwrap().name(), "Ember Ring");
+    // The wand's unique: the base's implicit line, then its local line
+    // folded into the block at its value, 50 %.
+    let spire = Item::new("ashwood_wand").with_unique("ashen_spire", [50.0]);
+    check_item(&world, "item", &spire).unwrap();
+    let made = built(&world, &spire).unwrap();
+    assert_eq!(made.name(), "Ashen Spire");
+    assert_eq!(made.lines().len(), 1, "the implicit line alone");
+    assert_eq!(
+        made.block().unwrap().damage().collect::<Vec<_>>(),
+        [("damage.fire", [4.5, 10.5])]
+    );
+}
+
+#[test]
+fn a_unique_refuses_affixes_beside_it() {
+    let refused = |value: Value| item(value).unwrap_err();
+    let error = refused(
+        json!({ "base": "iron_band", "unique": "cinderwake_band", "values": [18],
+        "affixes": [{ "id": "warded_fire", "tier": 1, "values": [8] }] }),
+    );
+    assert!(error.contains("affixes: a unique holds none"), "{error}");
+    // An empty list beside it is nothing beside it.
+    let empty = item(
+        json!({ "base": "iron_band", "unique": "cinderwake_band", "values": [18], "affixes": [] }),
+    );
+    assert_eq!(
+        empty.unwrap().unique(),
+        Some(("cinderwake_band", &[18.0][..]))
+    );
+    for (broken, why) in [
+        (
+            json!({ "base": "iron_band", "values": [18] }),
+            "values: an item's own values are a unique's",
+        ),
+        (
+            json!({ "base": "iron_band", "unique": "", "values": [18] }),
+            "unique: a `uniques` ID",
+        ),
+        (
+            json!({ "base": "iron_band", "unique": "cinderwake_band", "values": [1, 2, 3, 4, 5] }),
+            "values: at most 4",
+        ),
+    ] {
+        let error = refused(broken.clone());
+        assert!(error.contains(why), "{broken}: {error}");
+    }
+    // The builders refuse it too, either way round.
+    let band = Item::new("iron_band").with_unique("cinderwake_band", [18.0]);
+    let held = band.clone();
+    assert!(
+        std::panic::catch_unwind(move || held.with_affix(RolledAffix::new(
+            "warded_fire",
+            1,
+            [8.0]
+        )))
+        .is_err()
+    );
+    let affixed = Item::new("iron_band").with_affix(RolledAffix::new("warded_fire", 1, [8.0]));
+    assert!(
+        std::panic::catch_unwind(move || affixed.with_unique("cinderwake_band", [18.0])).is_err()
+    );
+    // A unique never stacks, not even with its twin.
+    assert!(!band.stacks_with(&band.clone()));
+    // A list is a list: `null` is refused, as before.
+    let error = refused(json!({ "base": "iron_band", "affixes": null }));
+    assert!(error.contains("invalid type: null"), "{error}");
+}
+
+// Redo 8.7's second plan, Step 8: a unique gone from the data.
+
+#[test]
+fn a_gone_unique_warns_once_and_shows_its_base() {
+    let world = unique_rig();
+    let mut saved = band_json();
+    saved["unique"] = "ember_crown".into();
+    let band = item(saved.clone()).unwrap();
+    let before = world.resource::<ItemWarnings>().len();
+    for _ in 0..3 {
+        let made = built(&world, &band).unwrap();
+        assert!(made.known(), "its base is known");
+        assert_eq!(
+            (made.name(), made.rarity()),
+            ("Iron Band", "unique"),
+            "its base's name"
+        );
+        assert!(
+            made.lines().is_empty(),
+            "its unique's lines left out, the band having none of its own"
+        );
+    }
+    assert_eq!(
+        world.resource::<ItemWarnings>().len(),
+        before + 1,
+        "warned once"
+    );
+    // Kept as saved: it writes back what it read.
+    let written = serde_json::to_value(&band).unwrap();
+    assert_eq!(written["unique"], "ember_crown");
+    assert_eq!(written["values"], json!([18.0]));
+    assert_eq!(item(written).unwrap(), band);
+}

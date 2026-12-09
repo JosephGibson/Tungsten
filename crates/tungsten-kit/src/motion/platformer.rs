@@ -13,7 +13,8 @@ use tungsten_core::physics::{
     take_push, wake,
 };
 use tungsten_core::{
-    Entity, Inspectable, PhysicsConfig, Plugin, Schedule, SpawnContext, World, system,
+    Climb, Entity, Inspectable, PhysicsConfig, Plugin, Schedule, SpawnContext, World, floor_filter,
+    system,
 };
 
 use crate::count_down;
@@ -30,6 +31,7 @@ use crate::foundation::{
     fraction, non_negative, optional_non_negative, optional_positive, optional_vec2, positive, vec2,
 };
 use crate::intent::action_input::Intent;
+use crate::lifecycle::hit_stop::Stopped;
 use crate::motion::path::{PATH_FOLLOW, PathFollower};
 use crate::motion::slide::{
     FLOOR_NORMAL_Y, GROUND_PROBE, SKIN, Slide, carry, climb, is_kinematic, move_and_slide_on,
@@ -742,6 +744,31 @@ impl PlatformerController {
         self.grounded
     }
 
+    /// Its run speed, px/s: its own, or what a `move_speed` stat last wrote.
+    #[must_use]
+    pub fn run_speed(&self) -> f32 {
+        self.run_speed
+    }
+
+    /// Its jump's speed up, px/s.
+    #[must_use]
+    pub fn jump_speed(&self) -> f32 {
+        self.jump_speed
+    }
+
+    /// The highest step it walks up, px ([`with_step_height`](Self::with_step_height)).
+    #[must_use]
+    pub fn step_height(&self) -> f32 {
+        self.step_height
+    }
+
+    /// Its own gravity down, px/s² ([`with_gravity`](Self::with_gravity));
+    /// `None` when it falls by the world's `PhysicsConfig::gravity.y`.
+    #[must_use]
+    pub fn gravity(&self) -> Option<f32> {
+        self.gravity
+    }
+
     /// The body it ended its last step standing on, a moving deck, a slab
     /// or another body, as its ground probe or its landing met it; `None`
     /// on tiles, in the air, and after a load until a step past its still
@@ -844,7 +871,7 @@ impl PlatformerController {
                 fell: 0.0,
             };
         }
-        let base = self.filter.excluding(entity);
+        let base = floor_filter(world, entity, self.filter.excluding(entity));
         let floor_y = self.floor_y();
         let origin = position + collider.offset;
         let mut at = self.push_out(world, collider.shape, origin, &base, found);
@@ -1295,7 +1322,9 @@ fn shove(world: &mut World, body: Entity, speed: f32) {
 /// [`PLATFORMER_CONTROLLER`] in the move phase, after [`PATH_FOLLOW`] when
 /// it is registered. Its system moves every [`PlatformerController`] by the
 /// step, `Time::delta` bounded by `PhysicsConfig::max_step_dt` as the
-/// physics step takes it; a step of 0 moves nothing.
+/// physics step takes it; a step of 0 moves nothing, and a climbing body
+/// ([`Climb`], redo 8.13) none until it crosses, its controller's state
+/// kept meanwhile.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct PlatformerControllerPlugin;
 
@@ -1912,6 +1941,11 @@ impl Runner {
                 .query::<(Entity, &PlatformerController)>()
                 .map(|(entity, _)| entity),
         );
+        Stopped::of(world).drop_from(&mut self.entities);
+        if world.has_any::<Climb>() {
+            // A climbing body stands until it crosses (redo 8.13).
+            self.entities.retain(|&entity| !world.has::<Climb>(entity));
+        }
         for &entity in &self.entities {
             let Some((position, collider)) = kinematic_body(world, entity) else {
                 if self.warned.insert(entity) {

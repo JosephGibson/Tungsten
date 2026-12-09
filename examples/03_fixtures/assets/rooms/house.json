@@ -1,0 +1,82 @@
+{
+  "version": 1,
+  "cell": [32, 32],
+  "size": [16, 14],
+  "orientation": "isometric",
+  "tileset": "house",
+  "floors": {
+    "above": "cut",
+    "base": ["world"],
+    "levels": [
+      { "floor": -1, "layers": ["world_b1"] },
+      { "floor": 1, "layers": ["world_1"] }
+    ]
+  },
+  "layers": [
+    { "name": "cellar_ground", "floor": -1, "tint": [168, 178, 206, 255] },
+    { "name": "cellar_walls", "z": 0, "floor": -1, "tint": [168, 178, 206, 255] },
+    { "name": "cellar_solid", "kind": "collision", "floor": -1 },
+    { "name": "ground" },
+    { "name": "walls", "z": 0 },
+    { "name": "solid", "kind": "collision" },
+    {
+      "name": "boards",
+      "floor": 1,
+      "tint": [240, 222, 196, 255],
+      "cells": { "6,4": null }
+    },
+    { "name": "upper_walls", "z": 0, "floor": 1, "tint": [240, 222, 196, 255] },
+    { "name": "upper_solid", "kind": "collision", "floor": 1 },
+    { "name": "roof", "floor": 2, "tint": [255, 244, 236, 255] }
+  ],
+  "shapes": [
+    { "id": "yard_stones", "rect": [0, 0, 16, 14], "tile": "iso_floor_0", "layers": ["ground"] },
+    { "id": "hall_floor", "rect": [5, 3, 6, 5], "tile": "iso_floor_1", "layers": ["ground"] },
+    { "id": "threshold", "rect": [8, 8, 1, 1], "tile": "iso_floor_1", "layers": ["ground"] },
+    { "id": "trapdoor", "rect": [8, 5, 1, 1], "tile": "house_hatch", "layers": ["ground"] },
+    { "id": "north", "rect": [4, 2, 8, 1], "tile": "iso_wall_0", "layers": ["walls", "solid"] },
+    { "id": "west", "rect": [4, 3, 1, 6], "tile": "iso_wall_0", "layers": ["walls", "solid"] },
+    { "id": "east", "rect": [11, 3, 1, 6], "tile": "iso_wall_0", "layers": ["walls", "solid"] },
+    { "id": "south_west", "rect": [5, 8, 3, 1], "tile": "iso_wall_0", "layers": ["walls", "solid"] },
+    { "id": "south_east", "rect": [9, 8, 2, 1], "tile": "iso_wall_0", "layers": ["walls", "solid"] },
+    { "id": "stair", "rect": [6, 4, 1, 1], "tile": "house_stair", "layers": ["walls", "solid"] },
+    { "id": "hall_brazier", "rect": [8, 3, 1, 1], "tile": "iso_brazier", "layers": ["walls", "solid"] },
+    { "id": "rim_north", "rect": [0, 0, 16, 1], "tile": "iso_wall_0", "layers": ["solid"] },
+    { "id": "rim_south", "rect": [0, 13, 16, 1], "tile": "iso_wall_0", "layers": ["solid"] },
+    { "id": "rim_west", "rect": [0, 1, 1, 12], "tile": "iso_wall_0", "layers": ["solid"] },
+    { "id": "rim_east", "rect": [15, 1, 1, 12], "tile": "iso_wall_0", "layers": ["solid"] },
+    { "id": "cellar_floor", "rect": [5, 3, 6, 5], "tile": "iso_floor_3", "layers": ["cellar_ground"] },
+    { "id": "cellar_north", "rect": [4, 2, 8, 1], "tile": "iso_wall_0", "layers": ["cellar_walls", "cellar_solid"] },
+    { "id": "cellar_west", "rect": [4, 3, 1, 6], "tile": "iso_wall_0", "layers": ["cellar_walls", "cellar_solid"] },
+    { "id": "cellar_east", "rect": [11, 3, 1, 6], "tile": "iso_wall_0", "layers": ["cellar_walls", "cellar_solid"] },
+    { "id": "cellar_south", "rect": [5, 8, 6, 1], "tile": "iso_wall_0", "layers": ["cellar_walls", "cellar_solid"] },
+    { "id": "cellar_ladder", "rect": [8, 5, 1, 1], "tile": "house_ladder", "layers": ["cellar_walls"] },
+    { "id": "cellar_brazier", "rect": [5, 3, 1, 1], "tile": "iso_brazier", "layers": ["cellar_walls", "cellar_solid"] },
+    { "id": "upper_boards", "rect": [5, 3, 6, 5], "tile": "iso_floor_2", "layers": ["boards"] },
+    { "id": "upper_north", "rect": [4, 2, 8, 1], "tile": "iso_wall_1", "layers": ["upper_walls", "upper_solid"] },
+    { "id": "upper_west", "rect": [4, 3, 1, 6], "tile": "iso_wall_1", "layers": ["upper_walls", "upper_solid"] },
+    { "id": "upper_east", "rect": [11, 3, 1, 6], "tile": "iso_wall_1", "layers": ["upper_walls", "upper_solid"] },
+    { "id": "upper_south", "rect": [5, 8, 6, 1], "tile": "iso_wall_1", "layers": ["upper_walls", "upper_solid"] },
+    { "id": "attic_brazier", "rect": [5, 5, 1, 1], "tile": "iso_brazier", "layers": ["upper_walls", "upper_solid"] },
+    { "id": "stairwell", "rect": [6, 4, 1, 1], "tile": "iso_wall_0", "layers": ["upper_solid"] },
+    { "id": "roof_slabs", "rect": [4, 2, 8, 7], "tile": "house_roof", "layers": ["roof"] }
+  ],
+  "places": [
+    { "id": "yard", "point": [8.5, 11.5] },
+    { "id": "hall", "point": [8.5, 6.5] },
+    { "id": "inside", "rect": [4, 2, 8, 7], "cutaway": true },
+    { "id": "upstairs", "rect": [4, 2, 8, 7], "floor": 1, "cutaway": true },
+    { "id": "cellar", "rect": [4, 2, 8, 7], "floor": -1, "cutaway": true },
+    { "id": "stair_foot", "point": [6.5, 5.5], "to": "house.stair_head", "climb": 0.5 },
+    { "id": "stair_head", "point": [6.5, 3.5], "floor": 1, "to": "house.stair_foot", "climb": 0.5 },
+    { "id": "hatch", "point": [8.5, 5.5], "to": "house.ladder", "climb": 1.5 },
+    { "id": "ladder", "point": [8.5, 5.5], "floor": -1, "to": "house.hatch", "climb": 1.5 },
+    { "id": "landing", "point": [7.5, 4.5], "floor": 1 },
+    { "id": "bed", "point": [8.5, 3.5], "floor": 1 },
+    { "id": "vault", "point": [6.5, 5.5], "floor": -1 },
+    { "id": "lamp_cellar", "point": [5.5, 3.5], "floor": -1 },
+    { "id": "lamp_hall", "point": [8.5, 3.5] },
+    { "id": "lamp_attic", "point": [5.5, 5.5], "floor": 1 }
+  ],
+  "ambient": [0.34, 0.36, 0.46]
+}

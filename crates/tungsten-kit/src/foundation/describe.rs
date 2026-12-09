@@ -594,12 +594,14 @@ pub(crate) const EASING_NAMES: &[&str] = &[
 ];
 
 /// The five reference genres, each a recipe fixture folder (`D-172`, as
-/// `D-215` and `D-218` amend it).
+/// `D-215` and `D-218` amend it), and the sixth, the sim's (redo 8.9's
+/// second part), whose fixtures a component claims last.
 pub(crate) const PLATFORMER: &str = "platformer";
 pub(crate) const TOP_DOWN: &str = "top_down";
 pub(crate) const RPG: &str = "rpg";
 pub(crate) const SHOOTER: &str = "shooter";
 pub(crate) const ARPG: &str = "arpg";
+pub(crate) const SIM: &str = "sim";
 
 #[cfg(test)]
 #[path = "../tests/describe.rs"]

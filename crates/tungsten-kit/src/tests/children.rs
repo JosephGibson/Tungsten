@@ -144,3 +144,41 @@ fn the_list_round_trips_as_data() {
     let children: Vec<(&str, Vec2)> = spawn.children().collect();
     assert_eq!(children, [("glow", Vec2::new(0.0, -12.0))]);
 }
+
+/// A `Floors` table: layer `world` (0) the base, `world_1` (1) floor 1's
+/// copy of it.
+fn floors_table(world: &mut World) {
+    use tungsten_core::{Above, Floors, PhysicsLayers, insert_floors};
+    let physics = PhysicsLayers::new([("world".to_owned(), 0), ("world_1".to_owned(), 1)]);
+    let levels: [(i8, &[&str]); 1] = [(1, &["world_1"])];
+    let table = Floors::new(24.0, Above::Hide, &["world"], &levels, &physics).unwrap();
+    assert!(insert_floors(world, table));
+}
+
+#[test]
+fn two_floors_children_spawn_on_their_parents_floor() {
+    use tungsten_core::{Floor, set_floor};
+    // A gunship on floor 1: its wing and glow on floor 1; without a table,
+    // on no floor.
+    for table in [false, true] {
+        let (mut world, mut schedule) = rig();
+        if table {
+            floors_table(&mut world);
+        }
+        let gunship = world.spawn_with((
+            Transform::from_position(Vec2::new(100.0, 50.0)),
+            SpawnChildren::new()
+                .with_child("wing", Vec2::new(-24.0, 0.0))
+                .with_child("glow", Vec2::new(0.0, 8.0)),
+        ));
+        set_floor(&mut world, gunship, 1);
+        step(&mut world, &mut schedule);
+        let floors: Vec<Option<i8>> = world
+            .get::<Children>(gunship)
+            .unwrap()
+            .iter()
+            .map(|child| world.get::<Floor>(child).map(|floor| floor.0))
+            .collect();
+        assert_eq!(floors, [table.then_some(1); 2], "table {table}");
+    }
+}

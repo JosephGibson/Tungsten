@@ -364,16 +364,49 @@ impl Walk {
             let Some(position) = world.get::<Transform>(root).map(|t| t.position) else {
                 continue;
             };
-            push_children(world, root, position, stack, stale);
-            while let Some((entity, parent_position)) = stack.pop() {
-                let offset = world.get::<LocalOffset>(entity).map_or(Vec2::ZERO, |o| o.0);
-                let position = parent_position + offset;
-                if let Some(transform) = world.get_mut::<Transform>(entity) {
-                    transform.position = position;
-                }
-                push_children(world, entity, position, stack, stale);
-            }
+            descend(world, root, position, stack, stale);
         }
+    }
+}
+
+/// A walk below one entity (redo 8.3), for a system that moves a child
+/// after the propagation, as the point follower does, so what hangs from
+/// the child follows it in the same frame.
+#[derive(Default)]
+pub(crate) struct Below {
+    stack: Vec<(Entity, Vec2)>,
+    stale: Vec<Entity>,
+}
+
+impl Below {
+    /// Writes the position of everything below `entity` from its own.
+    pub(crate) fn place(&mut self, world: &mut World, entity: Entity) {
+        let Some(position) = world.get::<Transform>(entity).map(|t| t.position) else {
+            return;
+        };
+        self.stale.clear();
+        descend(world, entity, position, &mut self.stack, &mut self.stale);
+    }
+}
+
+/// Writes the position of everything below `parent`, which stands at
+/// `position`: each its parent's plus its [`LocalOffset`], parents first.
+/// Notes in `stale` the parents whose lists hold entries it skipped.
+fn descend(
+    world: &mut World,
+    parent: Entity,
+    position: Vec2,
+    stack: &mut Vec<(Entity, Vec2)>,
+    stale: &mut Vec<Entity>,
+) {
+    push_children(world, parent, position, stack, stale);
+    while let Some((entity, parent_position)) = stack.pop() {
+        let offset = world.get::<LocalOffset>(entity).map_or(Vec2::ZERO, |o| o.0);
+        let position = parent_position + offset;
+        if let Some(transform) = world.get_mut::<Transform>(entity) {
+            transform.position = position;
+        }
+        push_children(world, entity, position, stack, stale);
     }
 }
 

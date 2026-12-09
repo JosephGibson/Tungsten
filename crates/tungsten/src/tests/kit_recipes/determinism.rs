@@ -3,7 +3,9 @@
 //! frames, the world hashed in entity order and the game's counters and
 //! flags after it, the five hashes combined; equal across two in-process
 //! runs and pinned. The App flushes commands once a frame, so the hash is a
-//! one-step-per-frame claim, as the physics hash is.
+//! one-step-per-frame claim, as the physics hash is. The sim's genre
+//! (redo 8.9's second part) hashes apart: a colony's day at 6×, its own
+//! pin.
 
 use std::fmt::Write as _;
 
@@ -12,6 +14,7 @@ use tungsten_core::physics::Position;
 use tungsten_core::{AnimationState, Entity, Inspectable, Sprite, Transform, World};
 
 use super::{DTS, GENRES, recipe, spawn, tagged};
+use crate::kit::sim::SimClock;
 use crate::kit::{
     Abilities, Counters, DamagePart, DamageRequest, Effects, Flags, Health, KitPlugins, Level,
     Modifier, Resist, Shield, Stats, Tags, damage, knock_back,
@@ -39,6 +42,13 @@ use crate::testing::Harness;
 /// 7.13a, whose fixtures' ladders are builds with `per` and bands, the
 /// buckets' rows gone, the golem's cold a freeze build while chilled.
 const KIT_RECIPES_HASH: u64 = 0x2a03_0b63_e428_7e20;
+
+/// The hash of the sim genre's script (redo 8.9's second part): a colony's
+/// day at 6×, written with the genre and held after.
+const SIM_RECIPES_HASH: u64 = 0x8ab9_4fb4_4a7d_a000;
+
+/// The genres [`KIT_RECIPES_HASH`] covers: the five, in their order.
+const HASHED: &[&str] = GENRES.split_at(5).0;
 
 const FRAMES: u32 = 300;
 
@@ -559,7 +569,7 @@ fn report(genre: &str, harness: &Harness) -> String {
 
 fn run_once() -> u64 {
     let mut hash = FNV_OFFSET;
-    for genre in GENRES {
+    for &genre in HASHED {
         let mut harness = recipe(genre, KitPlugins::set(), DTS[0]);
         script(genre, &mut harness);
         assert!(
@@ -571,6 +581,61 @@ fn run_once() -> u64 {
         fnv1a(&mut hash, genre.as_bytes());
     }
     hash
+}
+
+/// The sim's script: a colony's day at 6× from 06:00, four game seconds,
+/// three colonists of falling needs in a mess hall with a larder of six
+/// meals, a work bench for two and three cots; each colonist chooses by
+/// its needs on its own, eating or working, and a hungry band breaks
+/// work.
+fn sim_script(harness: &mut Harness) {
+    spawn(harness, "mess_hall", [0.0, 0.0]);
+    let larder = spawn(harness, "larder", [60.0, 40.0]);
+    // No two spots share a line, so no two walkers meet head on.
+    spawn(harness, "bench_work", [240.0, 220.0]);
+    for x in [320.0, 360.0, 400.0] {
+        spawn(harness, "cot", [x, 400.0]);
+    }
+    for (x, food) in [(120.0, 0.35), (150.0, 0.5), (180.0, 0.8)] {
+        let colonist = spawn(harness, "colonist", [x, 140.0]);
+        harness
+            .world_mut()
+            .get_mut::<Stats>(colonist)
+            .unwrap()
+            .set_base("food", food);
+    }
+    SimClock::set_speed(harness.world_mut(), 6.0);
+    harness.step(1);
+    let start = harness.world().resource::<SimClock>().now();
+    while harness.world().resource::<SimClock>().now() < start + 24 * 3_600_000 {
+        harness.step(1);
+    }
+    let meals = harness.world().get::<Stats>(larder).unwrap().base("meals");
+    assert!(
+        meals.is_some_and(|meals| meals < 6.0),
+        "the colony ate: {meals:?}"
+    );
+}
+
+fn run_sim_once() -> u64 {
+    let mut hash = FNV_OFFSET;
+    let mut harness = recipe("sim", KitPlugins::set(), DTS[0]);
+    sim_script(&mut harness);
+    hash_world(&mut hash, harness.world());
+    fnv1a(&mut hash, b"sim");
+    hash
+}
+
+#[test]
+fn the_sim_recipes_hash_the_same_twice_and_match_their_pin() {
+    let first = run_sim_once();
+    let second = run_sim_once();
+    println!("sim recipes hash: {first:#018x}");
+    assert_eq!(first, second, "two in-process runs");
+    assert_eq!(
+        first, SIM_RECIPES_HASH,
+        "the pinned hash: a change that moves it on purpose records the new value"
+    );
 }
 
 #[test]

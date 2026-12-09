@@ -1,15 +1,16 @@
 """The game's sounds, synthesized and written as 16-bit mono PCM WAV.
 
-Everything is built from `synth.py`'s primitives, integer xorshift noise,
+Everything is built from the toolkit's `synth` primitives, xorshift noise,
 one-pole filters and the loop renderer, with pulse, triangle and sine
 oscillators and exponential envelopes, so regeneration is byte-identical.
 Each sound is normalized to a -2 dBFS peak. The four music loops render one
 bar past their end and fold that tail onto their start, so each repeats at
-its bar line without a click.
+its bar line without a click, and a loop whose seam jumps further than it
+does inside fails the run. It is the `sounds` family's builder
+(`tools/families/sounds.json`), which `tungsten asset build` runs.
 
     python3 -B tools/sounds.py            # write assets/sounds/
     python3 -B tools/sounds.py --out DIR  # write DIR instead
-    python3 -B tools/sounds.py --check    # compare assets/sounds/ byte for byte
 """
 import argparse
 import math
@@ -18,7 +19,7 @@ import sys
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from synth import (  # noqa: E402
+from toolkit.synth import (  # noqa: E402
     RATE, LowPass, Noise, encode, finish, glide, melody, mix, note, render_loop, seam_problem)
 
 SOUNDS = pathlib.Path(__file__).resolve().parent.parent / 'assets' / 'sounds'
@@ -339,8 +340,6 @@ def build_sounds():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument('--check', action='store_true',
-                        help='compare assets/sounds/ with a fresh render; write nothing')
     parser.add_argument('--out', type=pathlib.Path, default=SOUNDS,
                         help='the folder to write, assets/sounds/ by default')
     args = parser.parse_args()
@@ -350,18 +349,6 @@ def main():
         if name in LOOPS and (problem := seam_problem(name, data, LOOPS)):
             print(f'{name}: {problem}', file=sys.stderr)
             failed = True
-        if args.check:
-            path = SOUNDS / name
-            if not path.is_file() or path.read_bytes() != data:
-                print(f'{name}: differs from a fresh render', file=sys.stderr)
-                failed = True
-            else:
-                print(f'{name}: matches')
-    if args.check:
-        if failed:
-            return 1
-        print(f'{len(sounds)} sounds match')
-        return 0
     if failed:
         return 1
     args.out.mkdir(parents=True, exist_ok=True)

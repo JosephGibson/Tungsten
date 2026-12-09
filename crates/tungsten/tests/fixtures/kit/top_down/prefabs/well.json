@@ -1,0 +1,28 @@
+{
+  "tag": "well",
+  "components": {
+    "interactable": {
+      "verb": "Draw",
+      "radius": 8
+    },
+    "smart_object": {
+      "adverts": [
+        {
+          "id": "drink",
+          "tags": [
+            "advert.drink"
+          ],
+          "satisfies": {
+            "thirst": 0.8
+          },
+          "behaviour": "drink",
+          "capacity": 1,
+          "spot": [
+            0,
+            12
+          ]
+        }
+      ]
+    }
+  }
+}

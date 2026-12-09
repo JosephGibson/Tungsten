@@ -3,6 +3,11 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::{Component, Path, PathBuf};
 use thiserror::Error;
 
+use crate::assets::aseprite::{
+    self, AsepriteDirection, AsepriteSlice, AsepriteSliceKey, AsepriteTag,
+};
+use crate::assets::contract::{self, Contract, ContractSection, Expect};
+use crate::assets::derive::{EmissiveRecipe, MapRecipes, NormalRecipe};
 use crate::assets::material::MaterialUniformDefaults;
 use crate::assets::particle::ParticleMesh;
 use crate::audio::{AudioBus, MAX_VOICES};
@@ -140,6 +145,16 @@ pub enum ManifestError {
         /// The sheet's ID.
         id: String,
         /// What does not fit.
+        reason: String,
+    },
+    /// An `aseprite` entry whose file does not read, or whose tags or
+    /// slices do not make IDs or pass the caps (redo 8.3).
+    #[error("aseprite '{id}' is invalid: {reason}")]
+    InvalidAseprite {
+        /// The entry's ID.
+        id: String,
+        /// Why, naming the file, its frame, chunk or layer, or the tag or
+        /// slice.
         reason: String,
     },
     #[error("font family '{family}' references unknown font '{face}'")]
@@ -401,6 +416,11 @@ pub struct RawManifest {
     /// `<sheet>_<n>`, so its IDs share the `sprites` namespace.
     #[serde(default, deserialize_with = "unique_ids")]
     pub sheets: HashMap<String, SheetEntry>,
+    /// Aseprite files (redo 8.3, `D-336`): each frame registers as sprite
+    /// `<id>_<n>` and each tag as animation `<id>_<tag>`, so their IDs share
+    /// the `sprites` and `animations` namespaces.
+    #[serde(default, deserialize_with = "unique_ids")]
+    pub aseprite: HashMap<String, AsepriteEntry>,
     #[serde(default, deserialize_with = "unique_ids")]
     pub animations: HashMap<String, AnimationEntry>,
     #[serde(default, deserialize_with = "unique_ids")]
@@ -550,24 +570,42 @@ fn frame_points(points: &BTreeMap<String, SheetPoint>, n: usize) -> BTreeMap<Str
         .collect()
 }
 
+/// A sheet frame `n`'s named boxes, as [`frame_points`] gives its points.
+fn frame_boxes(boxes: &BTreeMap<String, SheetBox>, n: usize) -> BTreeMap<String, [f32; 4]> {
+    boxes
+        .iter()
+        .filter_map(|(name, at)| {
+            let at = match at {
+                SheetBox::Every(at) => *at,
+                SheetBox::Frames(frames) => *frames.get(n)?,
+            };
+            Some((name.clone(), at))
+        })
+        .collect()
+}
+
 /// Whether `name` is `[a-z][a-z0-9_]*`.
-fn valid_layer_name(name: &str) -> bool {
+pub(super) fn valid_layer_name(name: &str) -> bool {
     let mut bytes = name.bytes();
     bytes.next().is_some_and(|b| b.is_ascii_lowercase())
         && bytes.all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
 }
 
+/// A `sprites` entry: one image. Unknown keys fail the parse.
 #[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct SpriteEntry {
     pub path: String,
     #[serde(default = "default_filter")]
     pub filter: FilterMode,
-    /// M29 sibling tangent-space normal map; same dimensions as `path`.
-    #[serde(default)]
-    pub normal_map: Option<String>,
+    /// M29 sibling tangent-space normal map; same dimensions as `path`. Or
+    /// a recipe deriving it from the image (redo 8.3).
+    #[serde(default, deserialize_with = "normal_source")]
+    pub normal_map: Option<MapSource<NormalRecipe>>,
     /// M29 sibling emissive mask; alpha or luma authored, decoded into RGB.
-    #[serde(default)]
-    pub emissive_mask: Option<String>,
+    /// Or a recipe deriving it from the image (redo 8.3).
+    #[serde(default, deserialize_with = "emissive_source")]
+    pub emissive_mask: Option<MapSource<EmissiveRecipe>>,
     /// M2 nine-slice insets `[left, top, right, bottom]` in source pixels: a
     /// UI image of this sprite keeps the corners at source size and
     /// stretches the edges and the centre (Q5).
@@ -583,6 +621,15 @@ pub struct SpriteEntry {
     /// where one is drawn. Names are `[a-z][a-z0-9_]*`.
     #[serde(default, deserialize_with = "sprite_points")]
     pub points: BTreeMap<String, [f32; 2]>,
+    /// Named boxes, `{ "<name>": [x, y, width, height] }` in source pixels
+    /// (redo 8.3): a body, a hurtbox. Names are `[a-z][a-z0-9_]*`, `x` and
+    /// `y` finite, the width and height finite and above 0.
+    #[serde(default, deserialize_with = "sprite_boxes")]
+    pub boxes: BTreeMap<String, [f32; 4]>,
+    /// What code assumes of the image (redo 8.3): its `size`, `feet`,
+    /// `anchor`, `points` and `boxes`, which `tungsten check` holds it to.
+    #[serde(default, deserialize_with = "sprite_expect")]
+    pub expect: Option<Expect>,
 }
 
 /// A sheet's named point: `[x, y]` on every frame, or `[[x, y], …]` one a
@@ -611,6 +658,89 @@ where
     Ok(points)
 }
 
+/// A sheet's named box (redo 8.3): `[x, y, width, height]` on every frame,
+/// or `[[x, y, width, height], …]` one a frame, a frame past the list
+/// without it.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(untagged)]
+pub enum SheetBox {
+    /// The same box on every frame.
+    Every([f32; 4]),
+    /// One box a frame, from the first.
+    Frames(Vec<[f32; 4]>),
+}
+
+/// Box `value` at `path` (`boxes.<name>`, a frame's `[n]` after it), or
+/// why it is refused: `[x, y, width, height]`, `x` and `y` finite, the
+/// width and height finite and above 0.
+fn parse_box(path: &str, value: serde_json::Value) -> Result<[f32; 4], String> {
+    let rect: [f32; 4] = serde_json::from_value(value)
+        .map_err(|e| format!("{path}: expected `[x, y, width, height]` ({e})"))?;
+    let [x, y, width, height] = rect;
+    if !x.is_finite() || !y.is_finite() {
+        return Err(format!("{path}: `x` and `y` must be finite (got {rect:?})"));
+    }
+    if !(width.is_finite() && width > 0.0 && height.is_finite() && height > 0.0) {
+        return Err(format!(
+            "{path}: the width and height must be finite and above 0 (got {rect:?})"
+        ));
+    }
+    Ok(rect)
+}
+
+/// A `boxes` map, each name `[a-z][a-z0-9_]*` as a point's, each value
+/// read by `parse` with the box's path, so every refusal names it.
+fn parse_boxes<'de, D, T>(
+    deserializer: D,
+    parse: impl Fn(&str, serde_json::Value) -> Result<T, String>,
+) -> Result<BTreeMap<String, T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let raw = BTreeMap::<String, serde_json::Value>::deserialize(deserializer)?;
+    let mut boxes = BTreeMap::new();
+    for (name, value) in raw {
+        if !valid_layer_name(&name) {
+            return Err(serde::de::Error::custom(format!(
+                "boxes: `{name}` is not a box name (`[a-z][a-z0-9_]*`)"
+            )));
+        }
+        let at = parse(&format!("boxes.{name}"), value).map_err(serde::de::Error::custom)?;
+        boxes.insert(name, at);
+    }
+    Ok(boxes)
+}
+
+/// A sprite's `boxes` map, read by [`parse_boxes`].
+fn sprite_boxes<'de, D>(deserializer: D) -> Result<BTreeMap<String, [f32; 4]>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    parse_boxes(deserializer, parse_box)
+}
+
+/// A sheet's `boxes` map, read by [`parse_boxes`]: a list of lists is one
+/// box a frame, each frame's path `boxes.<name>[n]`; anything else is one
+/// box on every frame, so an empty list is refused.
+fn sheet_boxes<'de, D>(deserializer: D) -> Result<BTreeMap<String, SheetBox>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    parse_boxes(deserializer, |path, value| match value {
+        serde_json::Value::Array(frames)
+            if frames.first().is_some_and(serde_json::Value::is_array) =>
+        {
+            frames
+                .into_iter()
+                .enumerate()
+                .map(|(n, frame)| parse_box(&format!("{path}[{n}]"), frame))
+                .collect::<Result<Vec<_>, _>>()
+                .map(SheetBox::Frames)
+        }
+        value => parse_box(path, value).map(SheetBox::Every),
+    })
+}
+
 /// A `sheets` entry (redo 7.9): one PNG cut into `frame`-sized cells, left
 /// to right, then top to bottom. The first `count` cells, every whole cell
 /// unless set, register as sprites `<sheet>_<n>` from 0, each with the
@@ -629,12 +759,14 @@ pub struct SheetEntry {
     /// Every frame's filter, `nearest` unless set.
     #[serde(default = "default_filter")]
     pub filter: FilterMode,
-    /// A normal map of the image's size, cut as the image is.
-    #[serde(default)]
-    pub normal_map: Option<String>,
-    /// An emissive mask of the image's size, cut as the image is.
-    #[serde(default)]
-    pub emissive_mask: Option<String>,
+    /// A normal map of the image's size, cut as the image is, or a recipe
+    /// deriving each frame's from the frame alone (redo 8.3).
+    #[serde(default, deserialize_with = "normal_source")]
+    pub normal_map: Option<MapSource<NormalRecipe>>,
+    /// An emissive mask of the image's size, cut as the image is, or a
+    /// recipe deriving each frame's from the frame alone (redo 8.3).
+    #[serde(default, deserialize_with = "emissive_source")]
+    pub emissive_mask: Option<MapSource<EmissiveRecipe>>,
     /// Each frame's anchor, `[x, y]` in a frame's pixels.
     #[serde(default)]
     pub anchor: Option<[f32; 2]>,
@@ -643,6 +775,15 @@ pub struct SheetEntry {
     /// the point.
     #[serde(default, deserialize_with = "sprite_points")]
     pub points: BTreeMap<String, SheetPoint>,
+    /// Named boxes in a frame's pixels (redo 8.3): `[x, y, width, height]`
+    /// on every frame, or `[[x, y, width, height], …]` one a frame, a frame
+    /// past the list without the box.
+    #[serde(default, deserialize_with = "sheet_boxes")]
+    pub boxes: BTreeMap<String, SheetBox>,
+    /// What code assumes of each frame (redo 8.3): a sprite's fields and
+    /// the frames' `count`, which `tungsten check` holds the sheet to.
+    #[serde(default, deserialize_with = "sheet_expect")]
+    pub expect: Option<Expect>,
 }
 
 /// The cells a sheet of `frame`-sized cells over the PNG at `path` takes
@@ -687,8 +828,15 @@ fn sheet_frames(path: &Path, frame: [u32; 2], count: Option<u32>) -> Result<Vec<
         .collect())
 }
 
-/// A PNG's `(width, height)` from its header, without decoding it.
-fn png_size(path: &Path) -> Result<(u32, u32), String> {
+/// A PNG's `(width, height)` from its header, without decoding it: what a
+/// sheet's cells are cut by, and what `tungsten asset add` checks a PNG by
+/// (redo 8.3).
+///
+/// # Errors
+///
+/// The file cannot be read, or it does not open with a PNG's signature and
+/// header chunk; the message names the path.
+pub fn png_size(path: &Path) -> Result<(u32, u32), String> {
     use std::io::Read;
     let mut head = [0u8; 24];
     std::fs::File::open(path)
@@ -699,6 +847,574 @@ fn png_size(path: &Path) -> Result<(u32, u32), String> {
     }
     let word = |at: usize| u32::from_be_bytes([head[at], head[at + 1], head[at + 2], head[at + 3]]);
     Ok((word(16), word(20)))
+}
+
+/// An `aseprite` entry (redo 8.3, `D-336`): an `.aseprite` or `.ase` file
+/// read as it is. Frame n registers as sprite `<id>_<n>` from 0, at the
+/// canvas size; the slice `anchor` gives each frame's anchor, and every
+/// other slice a point and a box of its name; each tag registers the clip
+/// `<id>_<tag>`, and a file of several frames and no tag the looping clip
+/// `<id>`. A tag's or slice's name is normalised: ASCII letters lowercased,
+/// each run of characters outside `a-z0-9` one `_`, trimmed at the ends; a
+/// name that leaves nothing or starts with a digit, or two names alike,
+/// fail the load. Unknown keys fail the parse.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AsepriteEntry {
+    /// The file, relative to the manifest.
+    pub path: String,
+    /// Every frame's filter, `nearest` unless set.
+    #[serde(default = "default_filter")]
+    pub filter: FilterMode,
+    /// A recipe deriving each frame's normal map from the frame alone
+    /// (redo 8.3); a file is refused.
+    #[serde(default, deserialize_with = "normal_recipe")]
+    pub normal_map: Option<NormalRecipe>,
+    /// A recipe deriving each frame's emissive mask from the frame alone
+    /// (redo 8.3); a file is refused.
+    #[serde(default, deserialize_with = "emissive_recipe")]
+    pub emissive_mask: Option<EmissiveRecipe>,
+    /// What code assumes of the file (redo 8.3): a sheet's fields, the
+    /// canvas's `size`, and the `clips` by tag, which `tungsten check`
+    /// holds it to.
+    #[serde(default, deserialize_with = "aseprite_expect")]
+    pub expect: Option<Expect>,
+}
+
+/// Where a sprite's or sheet's normal map or emissive mask comes from (redo
+/// 8.3): a file of the image's size, or a recipe deriving it from the
+/// image's own pixels.
+#[derive(Debug, Clone, PartialEq)]
+pub enum MapSource<R> {
+    /// The file, relative to the manifest.
+    File(String),
+    /// The recipe.
+    Recipe(R),
+}
+
+impl<R: Clone> MapSource<R> {
+    /// Its file, when it names one.
+    fn file(&self) -> Option<&str> {
+        match self {
+            Self::File(path) => Some(path),
+            Self::Recipe(_) => None,
+        }
+    }
+
+    /// Its recipe, when it is one.
+    fn recipe(&self) -> Option<R> {
+        match self {
+            Self::File(_) => None,
+            Self::Recipe(recipe) => Some(recipe.clone()),
+        }
+    }
+}
+
+/// The recipes of an entry's `normal_map` and `emissive_mask`.
+fn map_recipes(
+    normal: Option<&MapSource<NormalRecipe>>,
+    emissive: Option<&MapSource<EmissiveRecipe>>,
+) -> MapRecipes {
+    MapRecipes {
+        normal: normal.and_then(MapSource::recipe),
+        emissive: emissive.and_then(MapSource::recipe),
+    }
+}
+
+/// A map field `field` read by `parse` (redo 8.3): a string is a file, an
+/// object a recipe, `null` neither.
+fn map_source<'de, D, R>(
+    deserializer: D,
+    field: &str,
+    parse: fn(&str, serde_json::Map<String, serde_json::Value>) -> Result<R, String>,
+) -> Result<Option<MapSource<R>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    use serde::de::Error;
+    match Option::<serde_json::Value>::deserialize(deserializer)? {
+        None => Ok(None),
+        Some(serde_json::Value::String(path)) => Ok(Some(MapSource::File(path))),
+        Some(serde_json::Value::Object(fields)) => parse(field, fields)
+            .map(|recipe| Some(MapSource::Recipe(recipe)))
+            .map_err(D::Error::custom),
+        Some(other) => Err(D::Error::custom(format!(
+            "{field}: expected a file's path or a recipe object (got {other})"
+        ))),
+    }
+}
+
+/// A sprite's or sheet's `normal_map`: a file or a recipe.
+fn normal_source<'de, D>(deserializer: D) -> Result<Option<MapSource<NormalRecipe>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    map_source(deserializer, "normal_map", parse_normal_recipe)
+}
+
+/// A sprite's or sheet's `emissive_mask`: a file or a recipe.
+fn emissive_source<'de, D>(deserializer: D) -> Result<Option<MapSource<EmissiveRecipe>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    map_source(deserializer, "emissive_mask", parse_emissive_recipe)
+}
+
+/// An `aseprite` entry's map at `field`: a recipe alone.
+fn recipe_only<'de, D, R: Clone>(
+    deserializer: D,
+    field: &str,
+    parse: fn(&str, serde_json::Map<String, serde_json::Value>) -> Result<R, String>,
+) -> Result<Option<R>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    match map_source(deserializer, field, parse)? {
+        Some(MapSource::File(path)) => Err(serde::de::Error::custom(format!(
+            "{field}: an `aseprite` entry derives its maps by a recipe; '{path}' names a file"
+        ))),
+        source => Ok(source.as_ref().and_then(MapSource::recipe)),
+    }
+}
+
+/// An `aseprite` entry's `normal_map`: a recipe.
+fn normal_recipe<'de, D>(deserializer: D) -> Result<Option<NormalRecipe>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    recipe_only(deserializer, "normal_map", parse_normal_recipe)
+}
+
+/// An `aseprite` entry's `emissive_mask`: a recipe.
+fn emissive_recipe<'de, D>(deserializer: D) -> Result<Option<EmissiveRecipe>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    recipe_only(deserializer, "emissive_mask", parse_emissive_recipe)
+}
+
+/// A normal map's recipe at `field`, or why it is refused (redo 8.3):
+/// `{ "derive": "bevel" }`, with optional `edge` (0.6) and `dome` (0.25),
+/// each finite and at least 0, or `{ "derive": "relief" }`, with optional
+/// `scale` (1.1), finite and above 0. Unknown fields are refused.
+fn parse_normal_recipe(
+    field: &str,
+    mut fields: serde_json::Map<String, serde_json::Value>,
+) -> Result<NormalRecipe, String> {
+    let kind = match fields.remove("derive") {
+        Some(serde_json::Value::String(kind)) => kind,
+        Some(other) => {
+            return Err(format!(
+                "{field}: `derive` must be `bevel` or `relief` (got {other})"
+            ));
+        }
+        None => {
+            return Err(format!(
+                "{field}: a recipe names how it derives, `\"derive\": \"bevel\"` or `\"derive\": \"relief\"`"
+            ));
+        }
+    };
+    let mut number = |name: &str, default: f64, above_0: bool| match fields.remove(name) {
+        None => Ok(default),
+        Some(value) => {
+            let number = value
+                .as_f64()
+                .filter(|n| n.is_finite() && if above_0 { *n > 0.0 } else { *n >= 0.0 });
+            number.ok_or_else(|| {
+                let rule = if above_0 { "above 0" } else { "at least 0" };
+                format!("{field}: `{name}` must be a finite number {rule} (got {value})")
+            })
+        }
+    };
+    // 01's numbers, `NormalRecipe::BEVEL`'s and `NormalRecipe::RELIEF`'s.
+    let (recipe, takes) = match kind.as_str() {
+        "bevel" => {
+            let edge = number("edge", 0.6, false)?;
+            let dome = number("dome", 0.25, false)?;
+            (NormalRecipe::Bevel { edge, dome }, "`edge` and `dome`")
+        }
+        "relief" => (
+            NormalRecipe::Relief {
+                scale: number("scale", 1.1, true)?,
+            },
+            "`scale`",
+        ),
+        other => {
+            return Err(format!(
+                "{field}: `derive` must be `bevel` or `relief` (got `{other}`)"
+            ));
+        }
+    };
+    if let Some(unknown) = fields.keys().next() {
+        return Err(format!(
+            "{field}: unknown field `{unknown}`; a `{kind}` recipe takes {takes}"
+        ));
+    }
+    Ok(recipe)
+}
+
+/// The most colours an emissive recipe lists (redo 8.3).
+const MAX_GLOW_COLORS: usize = 64;
+
+/// An emissive mask's recipe at `field`, or why it is refused (redo 8.3):
+/// `{ "colors": [...] }`, 1 to 64 colours, each `#rrggbb` (opaque) or
+/// `#rrggbbaa`. Unknown fields are refused.
+fn parse_emissive_recipe(
+    field: &str,
+    mut fields: serde_json::Map<String, serde_json::Value>,
+) -> Result<EmissiveRecipe, String> {
+    let colors = match fields.remove("colors") {
+        Some(serde_json::Value::Array(colors)) => colors,
+        Some(other) => {
+            return Err(format!(
+                "{field}: `colors` must be a list of colours (got {other})"
+            ));
+        }
+        None => return Err(format!("{field}: a recipe lists the `colors` that glow")),
+    };
+    if let Some(unknown) = fields.keys().next() {
+        return Err(format!(
+            "{field}: unknown field `{unknown}`; a recipe takes `colors`"
+        ));
+    }
+    if !(1..=MAX_GLOW_COLORS).contains(&colors.len()) {
+        return Err(format!(
+            "{field}: `colors` lists 1 to {MAX_GLOW_COLORS} colours (got {})",
+            colors.len()
+        ));
+    }
+    colors
+        .iter()
+        .enumerate()
+        .map(|(n, color)| {
+            let text = color.as_str().ok_or_else(|| {
+                format!("{field}: colors[{n}] must be `#rrggbb` or `#rrggbbaa` (got {color})")
+            })?;
+            crate::ui::theme_file::parse_color(text)
+                .map_err(|e| format!("{field}: colors[{n}]: {e}"))
+        })
+        .collect::<Result<Vec<_>, _>>()
+        .map(EmissiveRecipe::new)
+}
+
+/// An entry's `expect` block in `section` (redo 8.3), or `None` when it
+/// is absent or `null`.
+fn expect_in<'de, D>(deserializer: D, section: ContractSection) -> Result<Option<Expect>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = serde_json::Value::deserialize(deserializer)?;
+    if value.is_null() {
+        return Ok(None);
+    }
+    contract::parse_expect(section, &value)
+        .map(Some)
+        .map_err(serde::de::Error::custom)
+}
+
+fn sprite_expect<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Expect>, D::Error> {
+    expect_in(d, ContractSection::Sprites)
+}
+
+fn sheet_expect<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Expect>, D::Error> {
+    expect_in(d, ContractSection::Sheets)
+}
+
+fn aseprite_expect<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Expect>, D::Error> {
+    expect_in(d, ContractSection::Aseprite)
+}
+
+fn animation_expect<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Expect>, D::Error> {
+    expect_in(d, ContractSection::Animations)
+}
+
+fn sound_expect<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Expect>, D::Error> {
+    expect_in(d, ContractSection::Sounds)
+}
+
+fn particle_expect<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Expect>, D::Error> {
+    expect_in(d, ContractSection::Particles)
+}
+
+/// Whether `path` names an Aseprite file: its extension is `aseprite` or
+/// `ase`, in any case (redo 8.3).
+#[must_use]
+pub fn is_aseprite_path(path: &Path) -> bool {
+    path.extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("aseprite") || ext.eq_ignore_ascii_case("ase"))
+}
+
+/// A clip expands to at most this many frames (redo 8.3): the format allows
+/// 65,535 frames and a repeat of 65,535, so a 1 × 1 file inside the pixel
+/// cap could otherwise ask for 2²⁸ frame records.
+const MAX_CLIP_FRAMES: u64 = 4096;
+
+/// A file's clips expand to at most this many frames in all (redo 8.3).
+const MAX_FILE_CLIP_FRAMES: u64 = 65_536;
+
+/// A name made fit to be part of an ID (redo 8.3): ASCII letters
+/// lowercased, each run of characters outside `a-z0-9` one `_`, trimmed at
+/// the ends. `None` when that leaves nothing or starts with a digit, so a
+/// clip's ID never reads as a frame's `<id>_<n>`. An `aseprite` entry names
+/// its clips and its frames' points and boxes by its tags' and slices'
+/// names this way, and `tungsten asset add` names an added file's entry by
+/// the file's stem.
+///
+/// ```
+/// use tungsten_core::assets::manifest::normalise_name;
+///
+/// assert_eq!(normalise_name("Walk Left").as_deref(), Some("walk_left"));
+/// assert_eq!(normalise_name("--Hero  02--").as_deref(), Some("hero_02"));
+/// assert_eq!(normalise_name("2 fast"), None);
+/// assert_eq!(normalise_name("!!"), None);
+/// ```
+#[must_use]
+pub fn normalise_name(name: &str) -> Option<String> {
+    let mut out = String::with_capacity(name.len());
+    let mut gap = false;
+    for c in name.chars().map(|c| c.to_ascii_lowercase()) {
+        if c.is_ascii_lowercase() || c.is_ascii_digit() {
+            if gap && !out.is_empty() {
+                out.push('_');
+            }
+            gap = false;
+            out.push(c);
+        } else {
+            gap = true;
+        }
+    }
+    let leads_with_digit = out.starts_with(|c: char| c.is_ascii_digit());
+    (!out.is_empty() && !leads_with_digit).then_some(out)
+}
+
+/// [`normalise_name`] of a `what` (`tag`, `slice`) named `name`, or why
+/// it cannot be.
+fn normalised(what: &str, name: &str) -> Result<String, String> {
+    normalise_name(name).ok_or_else(|| {
+        format!("{what} `{name}` makes no name: it needs a letter or digit, and a letter first")
+    })
+}
+
+/// Whether `tag` plays back and forth.
+fn ping_pong(tag: &AsepriteTag) -> bool {
+    matches!(
+        tag.direction,
+        AsepriteDirection::PingPong | AsepriteDirection::PingPongReverse
+    )
+}
+
+/// How many frames [`tag_frames`] gives `tag`, without building them.
+fn tag_frame_count(tag: &AsepriteTag) -> u64 {
+    let n = u64::from(tag.to - tag.from) + 1;
+    match (ping_pong(tag), u64::from(tag.repeat)) {
+        (false, 0) => n,
+        (false, passes) => n * passes,
+        (true, 0) => n + n.saturating_sub(2),
+        (true, passes) => n + (passes - 1) * (n - 1),
+    }
+}
+
+/// The frames `tag` plays, in order (redo 8.3), as Aseprite plays them:
+/// forward from..=to, reverse to..=from, a ping-pong out and back and a
+/// ping-pong reverse back and out, never playing a turn's end frame twice.
+/// A repeat of 0 is one cycle, which loops (a ping-pong's there and back);
+/// N is N passes, a ping-pong's each one way, then the clip holds.
+fn tag_frames(tag: &AsepriteTag) -> Vec<u16> {
+    let out: Vec<u16> = (tag.from..=tag.to).collect();
+    let back: Vec<u16> = out.iter().rev().copied().collect();
+    let (first, second) = match tag.direction {
+        AsepriteDirection::Forward | AsepriteDirection::PingPong => (&out, &back),
+        AsepriteDirection::Reverse | AsepriteDirection::PingPongReverse => (&back, &out),
+    };
+    let mut frames = first.clone();
+    match (ping_pong(tag), tag.repeat) {
+        (false, 0) => {}
+        (false, passes) => frames = first.repeat(usize::from(passes)),
+        (true, 0) => {
+            if let [_, middle @ .., _] = second.as_slice() {
+                frames.extend_from_slice(middle);
+            }
+        }
+        (true, passes) => {
+            for pass in 1..passes {
+                let way = if pass % 2 == 1 { second } else { first };
+                frames.extend_from_slice(&way[1..]);
+            }
+        }
+    }
+    frames
+}
+
+/// A slice key's point in canvas pixels (redo 8.3): its pivot, which is
+/// relative to its origin, else its bounds' centre.
+fn key_point(key: &AsepriteSliceKey) -> [f32; 2] {
+    let [dx, dy] = key.pivot.map_or(
+        [f64::from(key.width) / 2.0, f64::from(key.height) / 2.0],
+        |[px, py]| [f64::from(px), f64::from(py)],
+    );
+    [
+        (f64::from(key.x) + dx) as f32,
+        (f64::from(key.y) + dy) as f32,
+    ]
+}
+
+/// A slice key's bounds as a box, `[x, y, width, height]` in canvas pixels.
+fn key_box(key: &AsepriteSliceKey) -> [f32; 4] {
+    [
+        key.x as f32,
+        key.y as f32,
+        key.width as f32,
+        key.height as f32,
+    ]
+}
+
+/// Each slice in `marks` that frame `n` shows, by name, as `read` takes
+/// its key.
+fn marked<T>(
+    marks: &BTreeMap<String, &AsepriteSlice>,
+    n: u32,
+    read: fn(&AsepriteSliceKey) -> T,
+) -> BTreeMap<String, T> {
+    marks
+        .iter()
+        .filter_map(|(name, slice)| Some((name.clone(), read(slice.at(n)?))))
+        .collect()
+}
+
+/// What an `aseprite` entry registers (redo 8.3): its frames as sprites and
+/// its clips, each by ID.
+struct AsepriteParts {
+    frames: Vec<(String, ResolvedSprite)>,
+    clips: Vec<(String, ResolvedClip)>,
+}
+
+/// Entry `id`'s Aseprite file at `path` read for its frames, anchors,
+/// points, boxes and clips (redo 8.3), inflating nothing, or why it is
+/// refused. Every clip is counted against the caps before any is built.
+fn aseprite_parts(
+    id: &str,
+    path: &Path,
+    filter: FilterMode,
+    recipes: &MapRecipes,
+) -> Result<AsepriteParts, String> {
+    if !is_aseprite_path(path) {
+        return Err(format!(
+            "'{}' is not an `.aseprite` or `.ase` file",
+            path.display()
+        ));
+    }
+    let bytes =
+        std::fs::read(path).map_err(|e| format!("cannot read '{}': {e}", path.display()))?;
+    let file = aseprite::parse(&bytes).map_err(|e| format!("'{}': {e}", path.display()))?;
+
+    // The slices by name: `anchor`, then the points and boxes.
+    let mut anchor = None;
+    let mut marks: BTreeMap<String, &AsepriteSlice> = BTreeMap::new();
+    let mut names: HashMap<String, &str> = HashMap::new();
+    for slice in file.slices() {
+        let name = normalised("slice", &slice.name)?;
+        if let Some(first) = names.insert(name.clone(), &slice.name) {
+            return Err(format!(
+                "slices `{first}` and `{}` both make the name `{name}`",
+                slice.name
+            ));
+        }
+        if name != "anchor" {
+            marks.insert(name, slice);
+            continue;
+        }
+        if let Some(key) = slice.keys.first()
+            && key.frame != 0
+        {
+            return Err(format!(
+                "slice `{}`'s first key is at frame {}; an anchor's is at frame 0",
+                slice.name, key.frame
+            ));
+        }
+        anchor = Some(slice);
+    }
+
+    // The tags by name, each clip counted before any is built.
+    let mut tags = Vec::with_capacity(file.tags().len());
+    let mut names: HashMap<String, &str> = HashMap::new();
+    let mut total = 0_u64;
+    for tag in file.tags() {
+        let name = normalised("tag", &tag.name)?;
+        if let Some(first) = names.insert(name.clone(), &tag.name) {
+            return Err(format!(
+                "tags `{first}` and `{}` both make the name `{name}`",
+                tag.name
+            ));
+        }
+        let count = tag_frame_count(tag);
+        if count > MAX_CLIP_FRAMES {
+            return Err(format!(
+                "tag `{}` plays {count} frames, past {MAX_CLIP_FRAMES} a clip",
+                tag.name
+            ));
+        }
+        total += count;
+        if total > MAX_FILE_CLIP_FRAMES {
+            return Err(format!(
+                "the clips reach {total} frames at tag `{}`, past {MAX_FILE_CLIP_FRAMES} a file",
+                tag.name
+            ));
+        }
+        tags.push((name, tag));
+    }
+    let frame_count = file.frame_count();
+    let untagged = tags.is_empty() && frame_count > 1;
+    if untagged && frame_count as u64 > MAX_CLIP_FRAMES {
+        return Err(format!(
+            "the untagged clip over every frame plays {frame_count} frames, past {MAX_CLIP_FRAMES} a clip"
+        ));
+    }
+
+    let (width, height) = (file.width(), file.height());
+    let frames = (0..frame_count as u32)
+        .map(|n| {
+            let sprite = ResolvedSprite {
+                path: path.to_path_buf(),
+                filter,
+                normal_path: None,
+                emissive_path: None,
+                recipes: recipes.clone(),
+                nine_slice: None,
+                rect: Some([n * width, 0, width, height]),
+                anchor: anchor.and_then(|slice| slice.at(n)).map(key_point),
+                points: marked(&marks, n, key_point),
+                boxes: marked(&marks, n, key_box),
+            };
+            (format!("{id}_{n}"), sprite)
+        })
+        .collect();
+
+    let durations = file.durations();
+    let clip = |order: Vec<u16>, looping: bool| ResolvedClip {
+        path: path.to_path_buf(),
+        looping,
+        frames: order
+            .into_iter()
+            .map(|n| (format!("{id}_{n}"), durations[usize::from(n)]))
+            .collect(),
+    };
+    let mut clips: Vec<(String, ResolvedClip)> = tags
+        .into_iter()
+        .map(|(name, tag)| {
+            (
+                format!("{id}_{name}"),
+                clip(tag_frames(tag), tag.repeat == 0),
+            )
+        })
+        .collect();
+    if untagged {
+        clips.push((
+            id.to_string(),
+            clip((0..frame_count).map(|n| n as u16).collect(), true),
+        ));
+    }
+    Ok(AsepriteParts { frames, clips })
 }
 
 /// A `ui_themes` entry: the theme file's path, relative to the manifest.
@@ -725,9 +1441,15 @@ fn default_filter() -> FilterMode {
     FilterMode::Nearest
 }
 
+/// An `animations` entry. Unknown keys fail the parse.
 #[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct AnimationEntry {
     pub path: String,
+    /// What code assumes of the clip (redo 8.3): its `frames`, `durations`
+    /// or `duration`, and `looping`, which `tungsten check` holds it to.
+    #[serde(default, deserialize_with = "animation_expect")]
+    pub expect: Option<Expect>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -744,8 +1466,10 @@ pub struct FontFamilyEntry {
     pub faces: Vec<String>,
 }
 
+/// A `sounds` entry. Unknown keys fail the parse.
 #[non_exhaustive]
 #[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct SoundEntry {
     pub path: String,
     /// Default loop flag.
@@ -761,6 +1485,10 @@ pub struct SoundEntry {
     /// by default, so only the mixer's pool bounds a sound that names none.
     #[serde(default = "default_max_voices", deserialize_with = "sound_max_voices")]
     pub max_voices: u32,
+    /// What code assumes of the sound (redo 8.3): the `length` its decoded
+    /// samples lie within, which `tungsten check` holds it to.
+    #[serde(default, deserialize_with = "sound_expect")]
+    pub expect: Option<Expect>,
 }
 
 /// The `sounds` section: entries by ID, refusing a repeated ID, with a bad
@@ -961,9 +1689,15 @@ pub struct DataEntry {
     pub path: String,
 }
 
+/// A `particles` entry. Unknown keys fail the parse.
 #[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ParticleEntry {
     pub path: String,
+    /// What code assumes of the config (redo 8.3): the most its
+    /// `max_alive` may be, which `tungsten check` holds it to.
+    #[serde(default, deserialize_with = "particle_expect")]
+    pub expect: Option<Expect>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -1020,6 +1754,9 @@ impl LoadedManifest {
 pub struct ResolvedManifest {
     pub sprites: HashMap<String, ResolvedSprite>,
     pub animations: HashMap<String, ResolvedAnimation>,
+    /// The clips Aseprite files' tags give, by ID (redo 8.3); no ID is a
+    /// sprite's or an animation file's.
+    pub clips: HashMap<String, ResolvedClip>,
     pub fonts: HashMap<String, ResolvedFont>,
     pub sounds: HashMap<String, ResolvedSound>,
     pub tilemaps: HashMap<String, ResolvedTilemap>,
@@ -1051,6 +1788,10 @@ pub struct ResolvedManifest {
     pub physics_materials: HashMap<String, PhysicsMaterial>,
     /// The boot group, empty unless a root sets one (redo 7.9).
     pub boot: BootGroup,
+    /// Each entry's contract, sorted by section, then ID (redo 8.3): what
+    /// `tungsten check` holds the entry's file to. Nothing at run time
+    /// reads one.
+    pub contracts: Vec<Contract>,
 }
 
 #[derive(Debug, Clone)]
@@ -1059,6 +1800,9 @@ pub struct ResolvedSprite {
     pub filter: FilterMode,
     pub normal_path: Option<PathBuf>,
     pub emissive_path: Option<PathBuf>,
+    /// The maps it derives from its own pixels, where its entry gives a
+    /// recipe in a file's place (redo 8.3).
+    pub recipes: MapRecipes,
     /// Nine-slice insets `[left, top, right, bottom]` in source pixels.
     pub nine_slice: Option<[u32; 4]>,
     /// A sheet frame's `[x, y, width, height]` in its file (redo 7.9);
@@ -1069,6 +1813,9 @@ pub struct ResolvedSprite {
     /// Named points in source pixels, a sheet frame's its own (redo
     /// 7.10p).
     pub points: BTreeMap<String, [f32; 2]>,
+    /// Named boxes, `[x, y, width, height]` in source pixels, a sheet
+    /// frame's its own (redo 8.3).
+    pub boxes: BTreeMap<String, [f32; 4]>,
 }
 
 /// A UI theme: the theme file's resolved path.
@@ -1087,6 +1834,20 @@ pub struct ResolvedUiScreen {
 #[derive(Debug, Clone)]
 pub struct ResolvedAnimation {
     pub path: PathBuf,
+}
+
+/// A clip from an Aseprite file (redo 8.3): a tag's, or a file's with no
+/// tag, as [`AnimationData::from_clip`](crate::assets::AnimationData::from_clip)
+/// builds it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ResolvedClip {
+    /// The Aseprite file.
+    pub path: PathBuf,
+    /// Whether it loops: its tag's repeat is 0, or the file has no tag.
+    pub looping: bool,
+    /// Each frame's sprite ID and duration in milliseconds, in the order
+    /// it plays.
+    pub frames: Vec<(String, u32)>,
 }
 
 #[derive(Debug, Clone)]
@@ -1263,8 +2024,8 @@ impl ResolvedManifest {
             let files = SpriteFiles {
                 section: "sprites",
                 path: &entry.path,
-                normal_map: entry.normal_map.as_deref(),
-                emissive_mask: entry.emissive_mask.as_deref(),
+                normal_map: entry.normal_map.as_ref().and_then(MapSource::file),
+                emissive_mask: entry.emissive_mask.as_ref().and_then(MapSource::file),
             };
             // A sprite with a file that did not resolve is left out.
             let Some((full_path, normal_path, emissive_path)) =
@@ -1272,6 +2033,16 @@ impl ResolvedManifest {
             else {
                 continue;
             };
+            if let Some(expect) = entry.expect {
+                result.contracts.push(Contract {
+                    manifest: manifest_path.to_path_buf(),
+                    section: ContractSection::Sprites,
+                    id: id.clone(),
+                    file: full_path.clone(),
+                    frames: vec![id.clone()],
+                    expect,
+                });
+            }
             result.sprites.insert(
                 id,
                 ResolvedSprite {
@@ -1279,10 +2050,12 @@ impl ResolvedManifest {
                     filter: entry.filter,
                     normal_path,
                     emissive_path,
+                    recipes: map_recipes(entry.normal_map.as_ref(), entry.emissive_mask.as_ref()),
                     nine_slice: entry.nine_slice,
                     rect: None,
                     anchor: entry.anchor,
                     points: entry.points,
+                    boxes: entry.boxes,
                 },
             );
         }
@@ -1295,9 +2068,10 @@ impl ResolvedManifest {
             let files = SpriteFiles {
                 section: "sheets",
                 path: &entry.path,
-                normal_map: entry.normal_map.as_deref(),
-                emissive_mask: entry.emissive_mask.as_deref(),
+                normal_map: entry.normal_map.as_ref().and_then(MapSource::file),
+                emissive_mask: entry.emissive_mask.as_ref().and_then(MapSource::file),
             };
+            let recipes = map_recipes(entry.normal_map.as_ref(), entry.emissive_mask.as_ref());
             let Some((full_path, normal_path, emissive_path)) =
                 files.resolve(base_dir, &id, sink)?
             else {
@@ -1310,12 +2084,14 @@ impl ResolvedManifest {
                     continue;
                 }
             };
+            let mut registered = Vec::new();
             for (n, rect) in frames.into_iter().enumerate() {
                 let frame_id = format!("{id}_{n}");
                 if result.sprites.contains_key(&frame_id) {
                     sink.report(ManifestError::DuplicateId { id: frame_id })?;
                     continue;
                 }
+                registered.push(frame_id.clone());
                 result.sprites.insert(
                     frame_id,
                     ResolvedSprite {
@@ -1323,12 +2099,24 @@ impl ResolvedManifest {
                         filter: entry.filter,
                         normal_path: normal_path.clone(),
                         emissive_path: emissive_path.clone(),
+                        recipes: recipes.clone(),
                         nine_slice: None,
                         rect: Some(rect),
                         anchor: entry.anchor,
                         points: frame_points(&entry.points, n),
+                        boxes: frame_boxes(&entry.boxes, n),
                     },
                 );
+            }
+            if let Some(expect) = entry.expect {
+                result.contracts.push(Contract {
+                    manifest: manifest_path.to_path_buf(),
+                    section: ContractSection::Sheets,
+                    id,
+                    file: full_path,
+                    frames: registered,
+                    expect,
+                });
             }
         }
 
@@ -1346,9 +2134,75 @@ impl ResolvedManifest {
             else {
                 continue;
             };
+            if let Some(expect) = entry.expect {
+                result.contracts.push(Contract {
+                    manifest: manifest_path.to_path_buf(),
+                    section: ContractSection::Animations,
+                    id: id.clone(),
+                    file: full_path.clone(),
+                    frames: Vec::new(),
+                    expect,
+                });
+            }
             result
                 .animations
                 .insert(id, ResolvedAnimation { path: full_path });
+        }
+
+        // Redo 8.3: each Aseprite file's frames and clips, after the
+        // sprites, sheets and animations whose IDs they must not take.
+        let mut files: Vec<(String, AsepriteEntry)> = raw.aseprite.into_iter().collect();
+        files.sort_by(|a, b| a.0.cmp(&b.0));
+        for (id, entry) in files {
+            let files = SpriteFiles {
+                section: "aseprite",
+                path: &entry.path,
+                normal_map: None,
+                emissive_mask: None,
+            };
+            let Some((full_path, _, _)) = files.resolve(base_dir, &id, sink)? else {
+                continue;
+            };
+            let recipes = MapRecipes {
+                normal: entry.normal_map,
+                emissive: entry.emissive_mask,
+            };
+            let parts = match aseprite_parts(&id, &full_path, entry.filter, &recipes) {
+                Ok(parts) => parts,
+                Err(reason) => {
+                    sink.report(ManifestError::InvalidAseprite { id, reason })?;
+                    continue;
+                }
+            };
+            let mut registered = Vec::new();
+            for (frame_id, sprite) in parts.frames {
+                if result.sprites.contains_key(&frame_id) || result.clips.contains_key(&frame_id) {
+                    sink.report(ManifestError::DuplicateId { id: frame_id })?;
+                    continue;
+                }
+                registered.push(frame_id.clone());
+                result.sprites.insert(frame_id, sprite);
+            }
+            for (clip_id, clip) in parts.clips {
+                if result.sprites.contains_key(&clip_id)
+                    || result.animations.contains_key(&clip_id)
+                    || result.clips.contains_key(&clip_id)
+                {
+                    sink.report(ManifestError::DuplicateId { id: clip_id })?;
+                    continue;
+                }
+                result.clips.insert(clip_id, clip);
+            }
+            if let Some(expect) = entry.expect {
+                result.contracts.push(Contract {
+                    manifest: manifest_path.to_path_buf(),
+                    section: ContractSection::Aseprite,
+                    id,
+                    file: full_path,
+                    frames: registered,
+                    expect,
+                });
+            }
         }
 
         for (id, entry) in raw.fonts {
@@ -1390,6 +2244,16 @@ impl ResolvedManifest {
             else {
                 continue;
             };
+            if let Some(expect) = entry.expect {
+                result.contracts.push(Contract {
+                    manifest: manifest_path.to_path_buf(),
+                    section: ContractSection::Sounds,
+                    id: id.clone(),
+                    file: full_path.clone(),
+                    frames: Vec::new(),
+                    expect,
+                });
+            }
             result.sounds.insert(
                 id,
                 ResolvedSound {
@@ -1435,6 +2299,16 @@ impl ResolvedManifest {
             else {
                 continue;
             };
+            if let Some(expect) = entry.expect {
+                result.contracts.push(Contract {
+                    manifest: manifest_path.to_path_buf(),
+                    section: ContractSection::Particles,
+                    id: id.clone(),
+                    file: full_path.clone(),
+                    frames: Vec::new(),
+                    expect,
+                });
+            }
             result
                 .particles
                 .insert(id, ResolvedParticle { path: full_path });
@@ -1654,6 +2528,9 @@ impl ResolvedManifest {
                 },
             );
         }
+        result
+            .contracts
+            .sort_by(|a, b| (a.section, &a.id).cmp(&(b.section, &b.id)));
 
         Ok(result)
     }
@@ -1946,8 +2823,31 @@ impl ResolvedManifest {
         check_refs: bool,
         sink: &mut Sink<'_>,
     ) -> Result<(), ManifestError> {
-        merge_section(&mut self.sprites, other.sprites, sink)?;
-        merge_section(&mut self.animations, other.animations, sink)?;
+        // Redo 8.3: a contract goes where its entry goes, so one whose
+        // entry an earlier root declared is left out with it.
+        let contracts: Vec<Contract> = (other.contracts.into_iter())
+            .filter(|contract| !self.declares(contract))
+            .collect();
+        // Redo 8.3: a clip's ID is no sprite's or animation's, whichever
+        // root gives which.
+        merge_section_beside(
+            &mut self.sprites,
+            other.sprites,
+            |id| self.clips.contains_key(id),
+            sink,
+        )?;
+        merge_section_beside(
+            &mut self.animations,
+            other.animations,
+            |id| self.clips.contains_key(id),
+            sink,
+        )?;
+        merge_section_beside(
+            &mut self.clips,
+            other.clips,
+            |id| self.sprites.contains_key(id) || self.animations.contains_key(id),
+            sink,
+        )?;
         merge_section(&mut self.fonts, other.fonts, sink)?;
         merge_section(&mut self.sounds, other.sounds, sink)?;
         merge_section(&mut self.tilemaps, other.tilemaps, sink)?;
@@ -2040,12 +2940,30 @@ impl ResolvedManifest {
                 sink.report(ManifestError::BootGroupTwice)?;
             }
         }
+        self.contracts.extend(contracts);
+        (self.contracts).sort_by(|a, b| (a.section, &a.id).cmp(&(b.section, &b.id)));
         if check_refs {
             self.validate_font_refs(sink)?;
             self.validate_shared_files(sink)?;
             self.validate_boot(sink)?;
         }
         Ok(())
+    }
+
+    /// Whether this graph already holds what `contract`'s entry registers:
+    /// one of its frames, or its clip, sound or particle config's ID.
+    fn declares(&self, contract: &Contract) -> bool {
+        let sprite = |id: &String| self.sprites.contains_key(id) || self.clips.contains_key(id);
+        match contract.section {
+            ContractSection::Sprites | ContractSection::Sheets | ContractSection::Aseprite => {
+                contract.frames.iter().any(sprite)
+            }
+            ContractSection::Animations => {
+                self.animations.contains_key(&contract.id) || self.clips.contains_key(&contract.id)
+            }
+            ContractSection::Sounds => self.sounds.contains_key(&contract.id),
+            ContractSection::Particles => self.particles.contains_key(&contract.id),
+        }
     }
 
     /// The boot group's sprites and font must be declared in this graph
@@ -2088,8 +3006,19 @@ fn merge_section<T>(
     other: HashMap<String, T>,
     sink: &mut Sink<'_>,
 ) -> Result<(), ManifestError> {
+    merge_section_beside(section, other, |_| false, sink)
+}
+
+/// [`merge_section`], an ID that `taken` holds elsewhere a
+/// [`ManifestError::DuplicateId`] too (redo 8.3).
+fn merge_section_beside<T>(
+    section: &mut HashMap<String, T>,
+    other: HashMap<String, T>,
+    taken: impl Fn(&str) -> bool,
+    sink: &mut Sink<'_>,
+) -> Result<(), ManifestError> {
     for (id, entry) in other {
-        if section.contains_key(&id) {
+        if section.contains_key(&id) || taken(&id) {
             sink.report(ManifestError::DuplicateId { id })?;
             continue;
         }

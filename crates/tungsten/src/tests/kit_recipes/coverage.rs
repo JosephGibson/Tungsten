@@ -12,12 +12,14 @@ use std::path::Path;
 use tungsten_core::{ComponentRegistry, DataRegistry, PrefabRegistry, Schedule, World};
 
 use super::{DTS, GENRES, fixture_dir, recipe};
+use crate::kit::build::BuildPlugins;
 use crate::kit::sim::SimPlugins;
 use crate::kit::{KitDescriptions, KitPlugins};
 
 /// The scene names a fixture may use that the kit does not register: the
-/// engine's body, and its light (the cones of 8.1's third plan).
-const ENGINE_NAMES: [&str; 2] = ["rigid_body", "light"];
+/// engine's body, its light (the cones of 8.1's third plan), and the
+/// isometric view's lift and focus (redo 8.12).
+const ENGINE_NAMES: [&str; 4] = ["rigid_body", "light", "draw_height", "view_focus"];
 
 /// The scene names a genre's prefabs use, and the data kinds its manifest
 /// lists, from the registries the fixture loads into.
@@ -44,6 +46,7 @@ fn every_registered_scene_name_and_kind_appears_in_two_genres() {
     let mut schedule = Schedule::new();
     KitPlugins::set().build(&mut schedule, &mut world);
     SimPlugins::set().build(&mut schedule, &mut world);
+    BuildPlugins::set().build(&mut schedule, &mut world);
     let registered: BTreeSet<String> = world
         .resource::<ComponentRegistry>()
         .names()
@@ -85,8 +88,8 @@ fn every_registered_scene_name_and_kind_appears_in_two_genres() {
         }
     }
     assert!(short.is_empty(), "under two genres: {}", short.join(", "));
-    assert_eq!(registered.len(), 60);
-    assert_eq!(kinds.len(), 23);
+    assert_eq!(registered.len(), 81);
+    assert_eq!(kinds.len(), 36);
 }
 
 #[test]
@@ -95,6 +98,7 @@ fn every_component_claims_the_genres_whose_fixtures_name_it() {
     let mut schedule = Schedule::new();
     KitPlugins::set().build(&mut schedule, &mut world);
     SimPlugins::set().build(&mut schedule, &mut world);
+    BuildPlugins::set().build(&mut schedule, &mut world);
     let mut named: BTreeMap<String, Vec<&str>> = BTreeMap::new();
     for genre in GENRES {
         for name in genre_names(genre).0 {
@@ -114,7 +118,7 @@ fn every_component_claims_the_genres_whose_fixtures_name_it() {
         }
     }
     assert!(wrong.is_empty(), "claims: {}", wrong.join("; "));
-    assert_eq!(descriptions.iter().count(), 60);
+    assert_eq!(descriptions.iter().count(), 81);
 }
 
 /// The damage types every fixture's `damage_types` entries declare.

@@ -1,0 +1,25 @@
+{
+  "contributors": [
+    {
+      "follow": {
+        "of": {
+          "nearest": {
+            "any": [
+              "team.player"
+            ]
+          }
+        },
+        "distance": 48,
+        "arrive": 24
+      }
+    },
+    {
+      "separation": {
+        "radius": 16
+      }
+    },
+    {
+      "walls": {}
+    }
+  ]
+}

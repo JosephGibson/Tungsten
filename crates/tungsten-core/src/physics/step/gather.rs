@@ -17,6 +17,7 @@ use crate::assets::{
     LayerKind, MapCursor, TileChanges, TileIndex, TilemapData, TilemapInstance, TilemapRegistry,
 };
 use crate::ecs::{Entity, World};
+use crate::floors::{Floors, floor_of};
 use crate::physics::collision::{FACE_ALL, FACE_BOTTOM, FACE_LEFT, FACE_RIGHT, FACE_TOP};
 use crate::physics::components::{BodyKind, Collider, Position, RigidBody, Shape, Spin, Velocity};
 use crate::physics::query::TileHit;
@@ -124,6 +125,9 @@ pub(super) fn gather_proxies(
     extra.push.reaction.clear();
     let mut kinematics = 0;
     let mut layered = false;
+    // Under a `Floors` table (redo 8.13) a collider without a body is in
+    // its floor's copy of layer 0, meeting that floor's layers.
+    let floors = world.get_resource::<Floors>();
 
     // Columnar 4-way gather: RigidBody/Velocity columns resolve once per
     // archetype — no per-entity random lookups (D-066).
@@ -137,7 +141,14 @@ pub(super) fn gather_proxies(
         let has_velocity = velocity.is_some();
         let velocity = velocity.map_or(Vec2::ZERO, |v| v.0);
         let body = body.copied();
-        let body_layers = body.as_ref().map_or(Layers::DEFAULT, Layers::of);
+        let body_layers = match (&body, floors) {
+            (Some(body), _) => Layers::of(body),
+            (None, None) => Layers::DEFAULT,
+            (None, Some(floors)) => {
+                let (layers, mask) = floors.bodiless(floor_of(world, entity));
+                Layers { layers, mask }
+            }
+        };
         layered |= body_layers != Layers::DEFAULT;
         if body.is_some_and(|b| b.kind == BodyKind::Sensor) {
             if body.is_some_and(|b| b.swept) {

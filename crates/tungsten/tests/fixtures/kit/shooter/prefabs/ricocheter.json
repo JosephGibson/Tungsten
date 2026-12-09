@@ -1,0 +1,11 @@
+{
+  "tag": "ricocheter",
+  "components": {
+    "tags": [
+      "team.player"
+    ],
+    "abilities": [
+      "ricochet"
+    ]
+  }
+}

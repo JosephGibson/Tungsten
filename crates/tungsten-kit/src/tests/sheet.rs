@@ -1266,7 +1266,8 @@ fn a_sheets_record_rides_its_delivery_to_the_hit() {
             "crit_chance",
             "crit_multiplier",
             "cost",
-            "cooldown"
+            "cooldown",
+            "area"
         ]
     );
     let armed = world.get::<Delivery>(holder).unwrap().clone();
@@ -1280,6 +1281,289 @@ fn a_sheets_record_rides_its_delivery_to_the_hit() {
     let explain = world.resource::<KitExplain>();
     assert_eq!(explain.last_hit().unwrap().sheet.as_deref(), Some(&sheet));
     assert_eq!(explain.len(), 2, "the use's sheet, then the hit");
+}
+
+// Redo 8.7, Step 4: linked supports at the resolve.
+
+/// The rig with the build's supports and `supports` in its data.
+fn supported(supports: Vec<(&str, crate::build::Support)>) -> World {
+    use tungsten_core::Plugin;
+
+    let (mut world, mut schedule) = rig();
+    crate::build::SupportsPlugin.build(&mut schedule, &mut world);
+    world.insert_resource(KitExplain::new());
+    for (id, support) in supports {
+        world.resource_mut::<DataRegistry>().insert(id, support);
+    }
+    world
+}
+
+/// `holder`'s `cinder` linked to `ids`, in order.
+fn link(world: &mut World, holder: Entity, ids: &[&str]) {
+    let abilities = world.get_mut::<Abilities>(holder).unwrap();
+    for id in ids {
+        abilities.link("cinder", id);
+    }
+}
+
+/// The last sheet's support records.
+fn records(world: &World) -> Vec<SupportRecord> {
+    world
+        .resource::<KitExplain>()
+        .last_sheet()
+        .unwrap()
+        .supports
+        .clone()
+}
+
+fn applied(id: &str) -> SupportRecord {
+    SupportRecord {
+        id: id.to_owned(),
+        applied: true,
+        reason: None,
+    }
+}
+
+fn inert(id: &str, reason: InertReason) -> SupportRecord {
+    SupportRecord {
+        id: id.to_owned(),
+        applied: false,
+        reason: Some(reason),
+    }
+}
+
+/// A support of `group` whose one line multiplies `cost` by `factor`.
+fn costing(filter: Option<&str>, group: Option<&str>, factor: f32) -> crate::build::Support {
+    let mut support = crate::build::Support::new()
+        .with_line(SkillLine::stat("cost", Line::new(Modifier::Mul(factor))));
+    if let Some(tag) = filter {
+        support = support.supporting(TagFilter::new().all([tag]));
+    }
+    if let Some(group) = group {
+        support = support.with_group(group);
+    }
+    support
+}
+
+#[test]
+fn a_linked_support_applies_its_lines_under_its_source() {
+    let threefold = costing(Some("skill.spell"), Some("volley"), 1.3).with_line(SkillLine::stat(
+        Stats::PROJECTILE_COUNT,
+        Line::new(Modifier::Add(2.0)),
+    ));
+    let mut world = supported(vec![("threefold", threefold)]);
+    let holder = caster(&mut world, cinder(), Stats::new());
+    assert!(close(
+        f64::from(sheet_of(&world, holder).cost.unwrap()),
+        12.0
+    ));
+    link(&mut world, holder, &["threefold"]);
+    let sheet = sheet_of(&world, holder);
+    assert!(close(f64::from(sheet.cost.unwrap()), 12.0 * 1.3));
+    assert_eq!(
+        sheet.counts[0],
+        Partial::of(&{
+            let mut sums = Sums::new(0.0);
+            sums.fold(Modifier::Add(2.0));
+            sums
+        }),
+        "projectile_count +2"
+    );
+    assert_eq!(records(&world), [applied("threefold")]);
+    let record = world.resource::<KitExplain>().last_sheet().unwrap();
+    let cost = record
+        .stats
+        .iter()
+        .find(|stat| stat.stat == "cost")
+        .unwrap();
+    assert_eq!(
+        cost.lines
+            .iter()
+            .map(|line| (line.source.as_str(), &line.outcome))
+            .collect::<Vec<_>>(),
+        [("support:threefold", &LineOutcome::Applied)]
+    );
+    assert!(record.to_string().contains("support threefold applied"));
+    // Unlinked, the sheet reads as before; a reload of the kind shows at
+    // the next use.
+    world
+        .get_mut::<Abilities>(holder)
+        .unwrap()
+        .unlink("cinder", "threefold");
+    assert!(close(
+        f64::from(sheet_of(&world, holder).cost.unwrap()),
+        12.0
+    ));
+    assert!(records(&world).is_empty());
+    link(&mut world, holder, &["threefold"]);
+    world
+        .resource_mut::<DataRegistry>()
+        .insert("threefold", costing(None, None, 2.0));
+    assert!(close(
+        f64::from(sheet_of(&world, holder).cost.unwrap()),
+        24.0
+    ));
+}
+
+#[test]
+fn a_support_whose_filter_misses_the_skills_own_tags_is_inert_with_its_reason() {
+    let mut world = supported(vec![(
+        "threefold",
+        costing(Some("skill.projectile"), Some("volley"), 1.3),
+    )]);
+    let holder = caster(&mut world, cinder(), Stats::new());
+    link(&mut world, holder, &["threefold", "nope"]);
+    assert!(close(
+        f64::from(sheet_of(&world, holder).cost.unwrap()),
+        12.0
+    ));
+    assert_eq!(
+        records(&world),
+        [
+            inert(
+                "threefold",
+                InertReason::Filter(vec!["skill.projectile".to_owned()])
+            ),
+            inert("nope", InertReason::Unknown),
+        ]
+    );
+    let shown = world
+        .resource::<KitExplain>()
+        .last_sheet()
+        .unwrap()
+        .to_string();
+    assert!(
+        shown.contains("support threefold inert: filter, skill.projectile")
+            && shown.contains("support nope inert: unknown"),
+        "{shown}"
+    );
+    // A projectile spell passes it.
+    let volley = cinder().with_tags(["skill.spell", "skill.projectile"]);
+    world
+        .resource_mut::<DataRegistry>()
+        .insert("cinder", volley);
+    assert!(close(
+        f64::from(sheet_of(&world, holder).cost.unwrap()),
+        12.0 * 1.3
+    ));
+}
+
+#[test]
+fn a_second_support_of_a_group_is_inert() {
+    let mut world = supported(vec![
+        ("threefold", costing(None, Some("volley"), 1.3)),
+        ("twin", costing(None, Some("volley"), 2.0)),
+        ("lens", costing(None, Some("focus"), 1.5)),
+        ("blocked", costing(Some("skill.melee"), Some("focus"), 3.0)),
+    ]);
+    let holder = caster(&mut world, cinder(), Stats::new());
+    // `blocked` is inert by its filter, so it holds no group: `lens` of
+    // the same group applies after it.
+    link(
+        &mut world,
+        holder,
+        &["threefold", "twin", "blocked", "lens"],
+    );
+    assert!(close(
+        f64::from(sheet_of(&world, holder).cost.unwrap()),
+        12.0 * 1.3 * 1.5
+    ));
+    assert_eq!(
+        records(&world),
+        [
+            applied("threefold"),
+            inert("twin", InertReason::Group("threefold".to_owned())),
+            inert(
+                "blocked",
+                InertReason::Filter(vec!["skill.melee".to_owned()])
+            ),
+            applied("lens"),
+        ]
+    );
+    world
+        .get_mut::<Abilities>(holder)
+        .unwrap()
+        .unlink("cinder", "threefold");
+    assert!(close(
+        f64::from(sheet_of(&world, holder).cost.unwrap()),
+        12.0 * 2.0 * 1.5
+    ));
+    assert_eq!(records(&world)[0], applied("twin"));
+}
+
+#[test]
+fn adds_tags_reach_line_scopes_and_no_supports_filter() {
+    let melee = || TagFilter::new().all(["skill.melee"]);
+    let mut world = supported(vec![
+        (
+            "honed",
+            crate::build::Support::new().adding_tags(["skill.melee"]),
+        ),
+        ("brutal", costing(Some("skill.melee"), None, 2.0)),
+        (
+            "keen",
+            crate::build::Support::new().with_line(SkillLine::stat(
+                "damage",
+                Line::new(Modifier::Pct(0.5)).with(melee()),
+            )),
+        ),
+    ]);
+    let holder = caster(&mut world, cinder(), Stats::new());
+    world.get_mut::<Abilities>(holder).unwrap().add_skill_lines(
+        "cinder",
+        "item:9",
+        [SkillLine::stat(
+            "cost",
+            Line::new(Modifier::Mul(3.0)).with(melee()),
+        )],
+    );
+    assert!(close(
+        f64::from(sheet_of(&world, holder).cost.unwrap()),
+        12.0
+    ));
+    link(&mut world, holder, &["honed", "brutal", "keen"]);
+    let sheet = sheet_of(&world, holder);
+    // `honed` adds `skill.melee`: the placed line and `keen`'s read it,
+    // `brutal`'s filter reads the skill's own tags and misses it.
+    assert!(close(f64::from(sheet.cost.unwrap()), 36.0));
+    assert_eq!(
+        records(&world),
+        [
+            applied("honed"),
+            inert(
+                "brutal",
+                InertReason::Filter(vec!["skill.melee".to_owned()])
+            ),
+            applied("keen"),
+        ]
+    );
+    assert!(
+        sheet
+            .delivery
+            .context
+            .iter()
+            .any(|tag| tag == "skill.melee"),
+        "the context rides the delivery to the hit"
+    );
+    let (pct, _) = sums(&sheet.delivery.parts[0]);
+    assert!(
+        close(pct, 0.5),
+        "keen's damage line in the added context: {pct}"
+    );
+    // Without `honed`, neither line reaches.
+    world
+        .get_mut::<Abilities>(holder)
+        .unwrap()
+        .unlink("cinder", "honed");
+    let sheet = sheet_of(&world, holder);
+    assert!(close(f64::from(sheet.cost.unwrap()), 12.0));
+    assert!(
+        !sheet
+            .delivery
+            .context
+            .iter()
+            .any(|tag| tag == "skill.melee")
+    );
 }
 
 #[test]
@@ -1477,4 +1761,688 @@ fn a_dot_status_takes_its_rate_from_the_hit() {
     }
     assert_eq!(ticks[0], [1.5; 5], "3 a second, a tick every half second");
     assert_eq!(ticks[0], ticks[1]);
+}
+
+/// A stat line on `stat` of `modifier` counted per `might`'s `step`.
+fn per_might(stat: &str, modifier: Modifier, step: f32) -> SkillLine {
+    SkillLine::stat(stat, Line::new(modifier)).with_per(Per::new("might", step))
+}
+
+#[test]
+fn a_skill_lines_per_reads_its_holders_primary() {
+    let (mut world, _) = rig();
+    let ability = cinder().with_skill(
+        Skill::new()
+            .with_damage("damage.fire", 10.0, 10.0)
+            .with_crit_chance(0.05)
+            .with_cost(10.0)
+            .with_line(per_might(Stats::COST, Modifier::Add(1.0), 5.0))
+            .with_line(per_might(Stats::DAMAGE, Modifier::Pct(0.02), 1.0)),
+    );
+    let holder = caster(&mut world, ability, Stats::new().with("might", 20.0));
+    // A holder-wide line counts per the same primary.
+    world.get_mut::<Abilities>(holder).unwrap().add_lines(
+        "passive:keen",
+        [per_might(Stats::CRIT_CHANCE, Modifier::Add(0.01), 4.0)],
+    );
+    let sheet = sheet_of(&world, holder);
+    assert_eq!(sheet.cost, Some(14.0), "10 + 1 × floor(20 / 5)");
+    let (pct, _) = sums(&sheet.delivery.parts[0]);
+    assert!(close(pct, 0.4), "0.02 × 20: {pct}");
+    let crit = sheet.delivery.crit_chance.sums().value(0.0, 1.0);
+    assert!((crit - 0.10).abs() < 1e-6, "0.05 + 0.01 × 5: {crit}");
+    // Without the primary, each reads 0.
+    world
+        .get_mut::<Stats>(holder)
+        .unwrap()
+        .set_base("might", 0.0);
+    let sheet = sheet_of(&world, holder);
+    assert_eq!(sheet.cost, Some(10.0));
+    assert!(close(sums(&sheet.delivery.parts[0]).0, 0.0));
+}
+
+#[test]
+fn a_deferred_per_line_freezes_its_coefficient_at_use() {
+    let (mut world, _) = rig();
+    let chilled = TagFilter::new().all(["status.chilled"]);
+    let ability = cinder().with_skill(
+        Skill::new()
+            .with_damage("damage.fire", 10.0, 10.0)
+            .with_line(
+                SkillLine::stat(
+                    Stats::DAMAGE,
+                    Line::new(Modifier::Pct(0.1)).against(chilled.clone()),
+                )
+                .with_per(Per::new("might", 1.0)),
+            ),
+    );
+    let mut stats = Stats::new().with("might", 20.0);
+    stats.add_line_per(
+        Stats::DAMAGE,
+        "passive:cold_snap",
+        Line::new(Modifier::Pct(0.05)).against(chilled),
+        Per::new("might", 10.0),
+    );
+    let holder = caster(&mut world, ability, stats);
+    let sheet = sheet_of(&world, holder);
+    let deferred: Vec<(&str, Modifier)> = sheet
+        .delivery
+        .deferred
+        .iter()
+        .map(|(source, line)| (source.as_str(), line.as_stat().unwrap().1))
+        .collect();
+    assert_eq!(
+        deferred,
+        [
+            ("passive:cold_snap", Modifier::Pct(0.1)),
+            ("skill:cinder", Modifier::Pct(2.0)),
+        ],
+        "each count frozen at 20 might"
+    );
+    assert!(
+        sheet
+            .delivery
+            .deferred
+            .iter()
+            .all(|(_, line)| line.per().is_none()),
+        "no `per` left"
+    );
+    // The hit reads the copy, never its user.
+    world
+        .get_mut::<Stats>(holder)
+        .unwrap()
+        .set_base("might", 0.0);
+    let saved = serde_json::to_value(&sheet.delivery).unwrap();
+    assert!(saved["deferred"][1][1].get("per").is_none(), "{saved}");
+    let chilled_brute = Tags::new(["status.chilled"]);
+    let mut out = Vec::new();
+    sheet
+        .delivery
+        .amounts(Some(&chilled_brute), 0.5, 1.0, &mut out, None);
+    assert!(
+        close(out[0].0, 10.0 * 3.1),
+        "10 × (1 + 0.1 + 2.0): {}",
+        out[0].0
+    );
+}
+
+// Redo 8.7's first plan, Step 2: area and projectile speed on the sheet.
+
+/// Cinder firing a volley of bolts at 600 px/s.
+fn cinder_volley() -> Ability {
+    cinder().with_payload(crate::Payload::Volley(Box::new(
+        crate::Volley::new("bolt").with_speed(600.0),
+    )))
+}
+
+#[test]
+fn projectile_speed_scales_each_payloads_own_speed() {
+    let (mut world, _) = rig();
+    let plain = caster(&mut world, cinder_volley(), Stats::new());
+    let sheet = sheet_of(&world, plain);
+    assert_eq!(sheet.speed(600.0), 600.0, "no line: the payload's own");
+    let mut stats = Stats::new();
+    stats.add_line(
+        Stats::PROJECTILE_SPEED,
+        "passive:fletcher",
+        Line::new(Modifier::Pct(0.15)),
+    );
+    let fletched = caster(&mut world, cinder_volley(), stats);
+    world.insert_resource(KitExplain::new());
+    let sheet = sheet_of(&world, fletched);
+    // §9.1's 690 is 600 × 1.15; each payload starts from its own speed.
+    assert!((sheet.speed(600.0) - 690.0).abs() < 1e-3);
+    assert!((sheet.speed(400.0) - 460.0).abs() < 1e-3);
+    let record = world.resource::<KitExplain>().last_sheet().unwrap();
+    let speed = record
+        .stats
+        .iter()
+        .find(|stat| stat.stat == Stats::PROJECTILE_SPEED)
+        .unwrap();
+    assert_eq!(speed.base, 600.0, "the first speed payload's");
+    assert!((speed.value - 690.0).abs() < 1e-3);
+    assert_eq!(speed.lines.len(), 1);
+    assert_eq!(speed.lines[0].source, "passive:fletcher");
+    // A slowing line stops at 0.
+    let mut stats = Stats::new();
+    stats.add_line(
+        Stats::PROJECTILE_SPEED,
+        "curse:x",
+        Line::new(Modifier::Add(-1000.0)),
+    );
+    let cursed = caster(&mut world, cinder_volley(), stats);
+    assert_eq!(sheet_of(&world, cursed).speed(600.0), 0.0);
+}
+
+#[test]
+fn area_reads_from_one_within_its_bounds() {
+    let (mut world, _) = rig();
+    let area_of = |world: &mut World, modifier: Option<Modifier>| {
+        let mut stats = Stats::new();
+        if let Some(modifier) = modifier {
+            stats.add_line(Stats::AREA, "passive:x", Line::new(modifier));
+        }
+        let holder = caster(world, cinder(), stats);
+        let sheet = sheet_of(world, holder);
+        (sheet.area, sheet.reach_scale())
+    };
+    assert_eq!(
+        area_of(&mut world, None),
+        (1.0, 1.0),
+        "1 with no line, its root exactly 1"
+    );
+    let (area, root) = area_of(&mut world, Some(Modifier::Pct(0.44)));
+    assert!((area - 1.44).abs() < 1e-6 && (root - 1.2).abs() < 1e-6);
+    assert_eq!(area_of(&mut world, Some(Modifier::Mul(0.05))).0, 0.1);
+    assert_eq!(area_of(&mut world, Some(Modifier::Add(19.0))).0, 10.0);
+    // The record carries it.
+    world.insert_resource(KitExplain::new());
+    area_of(&mut world, Some(Modifier::Pct(0.44)));
+    let record = world.resource::<KitExplain>().last_sheet().unwrap();
+    let area = record
+        .stats
+        .iter()
+        .find(|stat| stat.stat == Stats::AREA)
+        .unwrap();
+    assert_eq!((area.base, area.clamp), (1.0, [0.1, 10.0]));
+    assert!((area.value - 1.44).abs() < 1e-6);
+    assert!(
+        record
+            .stats
+            .iter()
+            .all(|stat| stat.stat != Stats::PROJECTILE_SPEED),
+        "no speed payload, no speed record"
+    );
+}
+
+// Redo 8.7's first plan, Step 3: use time.
+
+/// Cinder with §4.2's `use_time` 0.8 and `windup` 0.5.
+fn timed_cinder() -> Ability {
+    let skill = cinder().skill().unwrap().clone().with_use_time(0.8, 0.5);
+    cinder().with_skill(skill)
+}
+
+#[test]
+fn use_speed_reads_from_one_within_its_bounds() {
+    let (mut world, _) = rig();
+    world.insert_resource(KitExplain::new());
+    let timing_of = |world: &mut World, modifier: Option<Modifier>| {
+        let mut stats = Stats::new();
+        if let Some(modifier) = modifier {
+            stats.add_line("use_speed", "item:quickened", Line::new(modifier));
+        }
+        let holder = caster(world, timed_cinder(), stats);
+        let (windup, recovery) = sheet_of(world, holder).timing().unwrap();
+        let record = world.resource::<KitExplain>().last_sheet().unwrap();
+        let speed = record
+            .stats
+            .iter()
+            .find(|stat| stat.stat == "use_speed")
+            .map(|stat| (stat.base, stat.clamp, stat.value))
+            .unwrap();
+        assert_eq!((speed.0, speed.1), (1.0, [0.1, 10.0]));
+        (windup, recovery, speed.2)
+    };
+    let near = |(windup, recovery, speed): (f32, f32, f32), want: (f32, f32, f32)| {
+        (windup - want.0).abs() < 1e-5
+            && (recovery - want.1).abs() < 1e-5
+            && (speed - want.2).abs() < 1e-6
+    };
+    // From 1: half of 0.8 each side.
+    let read = timing_of(&mut world, None);
+    assert!(near(read, (0.4, 0.4, 1.0)), "{read:?}");
+    // The wand's 11 %: 0.8 / 1.11, 0.360 each side.
+    let read = timing_of(&mut world, Some(Modifier::Pct(0.11)));
+    assert!(near(read, (0.36036, 0.36036, 1.11)), "{read:?}");
+    // Held to 0.1–10, whatever a game declares.
+    let read = timing_of(&mut world, Some(Modifier::Mul(0.01)));
+    assert!(near(read, (4.0, 4.0, 0.1)), "{read:?}");
+    let read = timing_of(&mut world, Some(Modifier::Add(99.0)));
+    assert!(near(read, (0.04, 0.04, 10.0)), "{read:?}");
+    // Untimed: no lengths and no record.
+    let holder = caster(&mut world, cinder(), Stats::new());
+    assert_eq!(sheet_of(&world, holder).timing(), None);
+    let record = world.resource::<KitExplain>().last_sheet().unwrap();
+    assert!(record.stats.iter().all(|stat| stat.stat != "use_speed"));
+}
+
+#[test]
+fn nine_one_reads_690_px_s_and_a_0_721_s_use_time() {
+    let (mut world, _) = rig();
+    let holder = nine_one(&mut world, false);
+    // §4.2's bases on its inline skill, the wand's `quickened` and
+    // fletcher's line on its stats.
+    let volley = world
+        .resource::<DataRegistry>()
+        .get::<Ability>("cinder")
+        .unwrap()
+        .clone();
+    let skill = volley.skill().unwrap().clone().with_use_time(0.8, 0.5);
+    world
+        .resource_mut::<DataRegistry>()
+        .insert("cinder", volley.with_skill(skill));
+    let stats = world.get_mut::<Stats>(holder).unwrap();
+    stats.add_line(
+        "use_speed",
+        "item:9137 quickened",
+        Line::new(Modifier::Pct(0.11)).with(TagFilter::new().all(["skill.spell"])),
+    );
+    stats.add_line(
+        Stats::PROJECTILE_SPEED,
+        "passive:fletcher",
+        Line::new(Modifier::Pct(0.15)),
+    );
+    let sheet = sheet_of(&world, holder);
+    assert!((sheet.speed(600.0) - 690.0).abs() < 1e-3);
+    let (windup, recovery) = sheet.timing().unwrap();
+    assert!(
+        (windup - 0.360).abs() < 5e-4 && (recovery - 0.360).abs() < 5e-4,
+        "{windup}, {recovery}"
+    );
+    assert!(((windup + recovery) - 0.721).abs() < 5e-4);
+}
+
+// Redo 8.7's second plan, Step 7: the main-hand attack.
+
+/// Inserts the wand: a `main_hand` base tagged `item.wand`, its block fire
+/// 3 to 7 in 0.8 s at a 0.07 crit chance, and a local line adding cold 1
+/// to 1 to the block.
+fn wand(world: &mut World) {
+    let wand: crate::ItemBase = serde_json::from_value(json!({
+        "name": "Wand",
+        "icon": "wand",
+        "tags": ["item.wand"],
+        "slot": "main_hand",
+        "implicit": [{ "added": { "damage.cold": [1, 1] }, "local": true }],
+        "weapon": { "damage": { "damage.fire": [3, 7] }, "use_time": 0.8, "crit_chance": 0.07 }
+    }))
+    .unwrap();
+    world.resource_mut::<DataRegistry>().insert("wand", wand);
+}
+
+/// Lash: fire 1 to 2, its own use time of 1 s and crit chance of 0.05, a
+/// cost of 12, and a share of 1.2 of the block worn in `main_hand`.
+fn lash() -> Skill {
+    Skill::new()
+        .with_damage("damage.fire", 1.0, 2.0)
+        .with_crit_chance(0.05)
+        .with_cost(12.0)
+        .with_use_time(1.0, 0.0)
+        .with_weapon_share(1.2, "main_hand")
+}
+
+/// An attack of `skill`, as `cinder`.
+fn attack(skill: Skill) -> Ability {
+    Ability::new()
+        .with_cost("mana", 5.0)
+        .with_tags(["skill.attack", "skill.melee"])
+        .with_payload(crate::Payload::Hitbox(0.1))
+        .with_skill(skill)
+}
+
+/// A caster of `ability` with the wand in its bag and slots `slots`, each
+/// a `main_hand` kind; the wand worn in `wear` when given.
+fn wielder(
+    world: &mut World,
+    ability: Ability,
+    stats: Stats,
+    slots: &[&str],
+    wear: Option<&str>,
+) -> Entity {
+    let holder = caster(world, ability, stats);
+    let mut bag = crate::Inventory::new(2).with_item(crate::Item::new("wand"));
+    for slot in slots {
+        bag = bag.with_slot(slot, "main_hand");
+    }
+    world.insert(holder, bag);
+    if let Some(slot) = wear {
+        crate::move_item(
+            world,
+            holder,
+            crate::ItemPlace::Cell(0),
+            crate::ItemPlace::worn(slot),
+        )
+        .unwrap();
+    }
+    holder
+}
+
+/// The parts' types and ranges.
+fn parts_of(sheet: &Sheet) -> Vec<(String, [f32; 2])> {
+    sheet
+        .delivery
+        .parts
+        .iter()
+        .map(|part| (part.kind.clone(), part.range))
+        .collect()
+}
+
+/// Whether the parts are `expected`'s, each bound within 10⁻⁴.
+fn parts_near(sheet: &Sheet, expected: &[(&str, [f32; 2])]) -> bool {
+    let parts = parts_of(sheet);
+    parts.len() == expected.len()
+        && parts
+            .iter()
+            .zip(expected)
+            .all(|((kind, range), (want, at))| {
+                kind == want && (range[0] - at[0]).abs() < 1e-4 && (range[1] - at[1]).abs() < 1e-4
+            })
+}
+
+fn crit_of(sheet: &Sheet) -> f32 {
+    sheet.delivery.crit_chance.sums().value(0.0, 1.0)
+}
+
+/// The uid of the item `holder` wears in `slot`.
+fn worn_uid(world: &World, holder: Entity, slot: &str) -> u32 {
+    world
+        .get::<crate::Inventory>(holder)
+        .unwrap()
+        .worn(slot)
+        .unwrap()
+        .uid()
+}
+
+#[test]
+fn an_attack_takes_its_worn_blocks_parts_times_its_share() {
+    let (mut world, _) = rig();
+    wand(&mut world);
+    world.insert_resource(KitExplain::new());
+    let holder = wielder(
+        &mut world,
+        attack(lash()),
+        Stats::new(),
+        &["main_hand"],
+        Some("main_hand"),
+    );
+    let sheet = sheet_of(&world, holder);
+    // The block's fire 3–7 and its local cold 1–1, each × 1.2; the fire
+    // merged with lash's own 1–2.
+    assert!(
+        parts_near(
+            &sheet,
+            &[("damage.fire", [4.6, 10.4]), ("damage.cold", [1.2, 1.2])]
+        ),
+        "{:?}",
+        parts_of(&sheet)
+    );
+    let source = format!("item:{}", worn_uid(&world, holder, "main_hand"));
+    let record = world.resource::<KitExplain>().last_sheet().unwrap();
+    let origins: Vec<(String, Option<String>)> = record
+        .parts
+        .iter()
+        .flat_map(|part| {
+            part.origins
+                .iter()
+                .map(|origin| (origin.kind.clone(), origin.added.clone()))
+        })
+        .collect();
+    assert_eq!(
+        origins,
+        [
+            ("damage.fire".to_owned(), None),
+            ("damage.fire".to_owned(), Some(source.clone())),
+            ("damage.cold".to_owned(), Some(source)),
+        ],
+        "the weapon's parts show the item's source"
+    );
+    // The damage curve scales lash's own range alone: its 1.5 midpoint to
+    // the curve's 20 at level 1, the block's parts as they were.
+    world.resource_mut::<DataRegistry>().insert(
+        "cinder",
+        attack(lash().with_level_curve("damage", DataRef::by_id("double_by_level"))),
+    );
+    let sheet = sheet_of(&world, holder);
+    let own = [1.0 * 20.0 / 1.5, 2.0 * 20.0 / 1.5];
+    assert!(
+        parts_near(
+            &sheet,
+            &[
+                ("damage.fire", [own[0] + 3.6, own[1] + 8.4]),
+                ("damage.cold", [1.2, 1.2])
+            ]
+        ),
+        "{:?}",
+        parts_of(&sheet)
+    );
+}
+
+#[test]
+fn a_worn_block_replaces_the_use_time_and_crit() {
+    let (mut world, _) = rig();
+    wand(&mut world);
+    world
+        .resource_mut::<DataRegistry>()
+        .insert("half", Curve::new([(1.0, 0.5), (40.0, 0.5)]));
+    let skill = lash().with_level_curve("crit_chance", DataRef::by_id("half"));
+    let mut stats = Stats::new();
+    stats.add_line("use_speed", "passive:quick", Line::new(Modifier::Pct(0.25)));
+    let holder = wielder(
+        &mut world,
+        attack(skill),
+        stats,
+        &["main_hand"],
+        Some("main_hand"),
+    );
+    let sheet = sheet_of(&world, holder);
+    let (windup, recovery) = sheet.timing().unwrap();
+    assert!(
+        windup == 0.0 && (recovery - 0.8 / 1.25).abs() < 1e-6,
+        "the block's 0.8 s over the use speed: {windup}, {recovery}"
+    );
+    assert!(
+        (crit_of(&sheet) - 0.07).abs() < 1e-6,
+        "the block's crit chance, not the skill's or its curve's: {}",
+        crit_of(&sheet)
+    );
+    // Taken off, the skill's own time and its curve's crit chance.
+    crate::move_item(
+        &mut world,
+        holder,
+        crate::ItemPlace::worn("main_hand"),
+        crate::ItemPlace::Cell(0),
+    )
+    .unwrap();
+    let sheet = sheet_of(&world, holder);
+    let (_, recovery) = sheet.timing().unwrap();
+    assert!((recovery - 1.0 / 1.25).abs() < 1e-6, "{recovery}");
+    assert!((crit_of(&sheet) - 0.5).abs() < 1e-6, "{}", crit_of(&sheet));
+}
+
+#[test]
+fn a_worn_bases_tags_reach_line_scopes_not_supports() {
+    let wands = || TagFilter::new().all(["item.wand"]);
+    let mut world = supported(vec![("wanded", costing(Some("item.wand"), None, 2.0))]);
+    wand(&mut world);
+    let mut stats = Stats::new();
+    stats.add_line(
+        Stats::DAMAGE,
+        "passive:wandcraft",
+        Line::new(Modifier::Pct(0.1)).with(wands()),
+    );
+    let holder = wielder(
+        &mut world,
+        attack(lash()),
+        stats,
+        &["main_hand"],
+        Some("main_hand"),
+    );
+    world.get_mut::<Abilities>(holder).unwrap().add_skill_lines(
+        "cinder",
+        "passive:wandcost",
+        [SkillLine::stat(
+            "cost",
+            Line::new(Modifier::Mul(3.0)).with(wands()),
+        )],
+    );
+    link(&mut world, holder, &["wanded"]);
+    let sheet = sheet_of(&world, holder);
+    // The wand's tag reaches the placed cost line and the damage line;
+    // `wanded`'s filter reads the skill's own tags and misses it.
+    assert!(close(f64::from(sheet.cost.unwrap()), 36.0));
+    assert_eq!(
+        records(&world),
+        [inert(
+            "wanded",
+            InertReason::Filter(vec!["item.wand".to_owned()])
+        )]
+    );
+    assert!(
+        sheet.delivery.context.iter().any(|tag| tag == "item.wand"),
+        "the context rides the delivery to the hit"
+    );
+    let (pct, _) = sums(&sheet.delivery.parts[0]);
+    assert!(close(pct, 0.1), "the wand line: {pct}");
+    // Taken off, neither line reaches.
+    crate::move_item(
+        &mut world,
+        holder,
+        crate::ItemPlace::worn("main_hand"),
+        crate::ItemPlace::Cell(0),
+    )
+    .unwrap();
+    let sheet = sheet_of(&world, holder);
+    assert!(close(f64::from(sheet.cost.unwrap()), 12.0));
+    assert!(!sheet.delivery.context.iter().any(|tag| tag == "item.wand"));
+    let (pct, _) = sums(&sheet.delivery.parts[0]);
+    assert!(close(pct, 0.0), "{pct}");
+}
+
+#[test]
+fn an_attack_without_a_worn_block_reads_its_own_bases() {
+    let (mut world, _) = rig();
+    wand(&mut world);
+    let charm: crate::ItemBase = serde_json::from_value(json!({
+        "name": "Charm", "icon": "charm", "tags": ["item.wand"], "slot": "main_hand"
+    }))
+    .unwrap();
+    world.resource_mut::<DataRegistry>().insert("charm", charm);
+    let own = |world: &World, holder: Entity| {
+        let sheet = sheet_of(world, holder);
+        parts_near(&sheet, &[("damage.fire", [1.0, 2.0])])
+            && sheet.timing() == Some((0.0, 1.0))
+            && (crit_of(&sheet) - 0.05).abs() < 1e-6
+            && !sheet.delivery.context.iter().any(|tag| tag == "item.wand")
+    };
+    // In the bag, not worn.
+    let bagged = wielder(
+        &mut world,
+        attack(lash()),
+        Stats::new(),
+        &["main_hand"],
+        None,
+    );
+    assert!(own(&world, bagged), "in the bag");
+    // No inventory at all.
+    let bare = caster(&mut world, attack(lash()), Stats::new());
+    assert!(own(&world, bare), "no inventory");
+    // Worn in a slot the share does not read; read when it names it.
+    let off = wielder(
+        &mut world,
+        attack(lash()),
+        Stats::new(),
+        &["off_hand"],
+        Some("off_hand"),
+    );
+    assert!(own(&world, off), "another slot");
+    world
+        .resource_mut::<DataRegistry>()
+        .insert("cinder", attack(lash().with_weapon_share(1.2, "off_hand")));
+    assert!(!own(&world, off), "the share's own slot");
+    assert!(own(&world, bagged), "still in the bag");
+    // A worn base with no block.
+    world
+        .resource_mut::<DataRegistry>()
+        .insert("cinder", attack(lash()));
+    let charmed = caster(&mut world, attack(lash()), Stats::new());
+    world.insert(
+        charmed,
+        crate::Inventory::new(1)
+            .with_slot("main_hand", "main_hand")
+            .with_item(crate::Item::new("charm")),
+    );
+    crate::move_item(
+        &mut world,
+        charmed,
+        crate::ItemPlace::Cell(0),
+        crate::ItemPlace::worn("main_hand"),
+    )
+    .unwrap();
+    assert!(own(&world, charmed), "a base with no block");
+}
+
+#[test]
+fn a_skill_without_a_share_reads_no_weapon() {
+    let (mut world, _) = rig();
+    wand(&mut world);
+    let holder = wielder(
+        &mut world,
+        cinder(),
+        Stats::new(),
+        &["main_hand"],
+        Some("main_hand"),
+    );
+    let sheet = sheet_of(&world, holder);
+    assert!(
+        parts_near(
+            &sheet,
+            &[("damage.cold", [4.0, 8.0]), ("damage.fire", [16.0, 24.0])]
+        ),
+        "{:?}",
+        parts_of(&sheet)
+    );
+    assert_eq!(sheet.timing(), None, "untimed, the wand worn");
+    assert!((crit_of(&sheet) - 0.25).abs() < 1e-6);
+    assert!(!sheet.delivery.context.iter().any(|tag| tag == "item.wand"));
+    assert_eq!(
+        (
+            cinder().skill().unwrap().weapon_share(),
+            cinder().skill().unwrap().weapon_slot()
+        ),
+        (None, None)
+    );
+}
+
+#[test]
+fn a_weapon_share_reads_main_hand_unless_named_and_round_trips() {
+    let skill: Skill = serde_json::from_value(json!({ "bases": { "weapon_share": 1.2 } })).unwrap();
+    assert_eq!(
+        (skill.weapon_share(), skill.weapon_slot()),
+        (Some(1.2), Some("main_hand"))
+    );
+    let saved = serde_json::to_value(&skill).unwrap();
+    assert!(
+        saved["bases"].get("weapon_slot").is_none()
+            && saved["bases"]["weapon_share"]
+                .as_f64()
+                .is_some_and(|share| (share - 1.2).abs() < 1e-6),
+        "`main_hand` is the slot the form leaves out: {saved}"
+    );
+    assert_eq!(serde_json::from_value::<Skill>(saved).unwrap(), skill);
+    let named: Skill = serde_json::from_value(
+        json!({ "bases": { "weapon_share": 0.5, "weapon_slot": "off_hand" } }),
+    )
+    .unwrap();
+    assert_eq!(named, Skill::new().with_weapon_share(0.5, "off_hand"));
+    assert_eq!(
+        serde_json::from_value::<Skill>(serde_json::to_value(&named).unwrap()).unwrap(),
+        named
+    );
+    for (bases, why) in [
+        (
+            json!({ "weapon_slot": "off_hand" }),
+            "needs a `weapon_share`",
+        ),
+        (json!({ "weapon_share": 0 }), "> 0"),
+        (
+            json!({ "weapon_share": 1, "weapon_slot": "Off" }),
+            "slot name",
+        ),
+    ] {
+        let error = serde_json::from_value::<Skill>(json!({ "bases": bases }))
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains(why), "{error}");
+    }
 }

@@ -65,6 +65,8 @@ fn a_world_from_the_kit_plugins_has_rows_for_each_described_component() {
         ("counters", "Counters"),
         ("flags", "Flags"),
         ("spawn_children", "SpawnChildren"),
+        ("points", "BodyPoints"),
+        ("at_point", "AtPoint"),
         ("linear_motion", "LinearMotion"),
         ("oscillator", "Oscillator"),
         ("follow", "Follow"),
@@ -91,6 +93,15 @@ fn a_world_from_the_kit_plugins_has_rows_for_each_described_component() {
         ("effects", "Effects"),
         ("abilities", "Abilities"),
         ("level", "Level"),
+        ("smart_object", "SmartObject"),
+        ("mind", "Mind"),
+        ("squad", "Squad"),
+        ("surround", "Surround"),
+        ("formation", "Formation"),
+        ("waves", "Waves"),
+        ("relations", "Relations"),
+        ("attack_tokens", "AttackTokens"),
+        ("threat_table", "ThreatTable"),
     ] {
         assert!(described.get(scene).is_some(), "{scene} is described");
         assert!(labels.contains(&label), "{scene} has rows under {label}");
@@ -98,7 +109,57 @@ fn a_world_from_the_kit_plugins_has_rows_for_each_described_component() {
     for label in ["Intent", "Source", "Parent", "Children", "LocalOffset"] {
         assert!(labels.contains(&label), "{label}");
     }
-    assert_eq!(described.iter().count(), 55);
+    assert_eq!(described.iter().count(), 71);
+}
+
+#[test]
+fn a_world_from_both_sets_has_rows_for_a_stockpile_a_blueprint_and_a_tier() {
+    let mut world = World::new();
+    let mut schedule = Schedule::new();
+    KitPlugins::set().build(&mut schedule, &mut world);
+    crate::sim::SimPlugins::set().build(&mut schedule, &mut world);
+    crate::build::BuildPlugins::set().build(&mut schedule, &mut world);
+    schedule.resolve().unwrap();
+    let yard = crate::sim::Stockpile::new(TagFilter::new().all(["item.log"])).with_cell(24.0);
+    let yard = world.spawn_with((yard,));
+    let rows = rows_of(&world, yard);
+    assert!(
+        rows.contains(&("Stockpile", "cell", "24".to_owned())),
+        "{rows:?}"
+    );
+    assert!(
+        rows.iter().any(
+            |(label, name, value)| (*label, *name) == ("Stockpile", "accepts")
+                && value.contains("item.log")
+        ),
+        "{rows:?}"
+    );
+    let wall = crate::sim::Blueprint::new("walls", "rock")
+        .with_need(TagFilter::new().all(["item.log"]), 2);
+    let wall = world.spawn_with((wall,));
+    let rows = rows_of(&world, wall);
+    assert!(
+        rows.contains(&("Blueprint", "tile", "rock on walls".to_owned()))
+            && rows.contains(&("Blueprint", "delivered", "0/2".to_owned())),
+        "{rows:?}"
+    );
+    let villager = world.spawn_with((crate::sim::Tier::new("villager_near"),));
+    let rows = rows_of(&world, villager);
+    assert!(
+        rows.contains(&("Tier", "near", "villager_near".to_owned())),
+        "{rows:?}"
+    );
+    let described = world.resource::<KitDescriptions>();
+    assert!(
+        ["stockpile", "blueprint", "tier"]
+            .iter()
+            .all(|name| described.get(name).is_some())
+    );
+    assert_eq!(
+        described.iter().count(),
+        81,
+        "the kit's, the sim's and the build's"
+    );
 }
 
 #[test]

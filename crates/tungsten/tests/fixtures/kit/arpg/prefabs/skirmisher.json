@@ -1,0 +1,24 @@
+{
+  "tag": "skirmisher",
+  "components": {
+    "rigid_body": {
+      "kind": "kinematic",
+      "shape": {
+        "kind": "aabb",
+        "half_extents": [
+          6,
+          6
+        ]
+      }
+    },
+    "top_down_mover": {
+      "speed": 100
+    },
+    "tags": [
+      "team.enemy"
+    ],
+    "pattern": {
+      "pattern": "skirmish"
+    }
+  }
+}

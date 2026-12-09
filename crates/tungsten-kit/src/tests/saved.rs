@@ -38,14 +38,25 @@ fn rig() -> (World, Schedule) {
     let mut schedule = Schedule::new();
     KitPlugins::set()
         .without::<TagsPlugin>()
-        .with(TagsPlugin::new().with_tags(["team.player", "damage.fire", "door.locked", "casting"]))
+        .with(TagsPlugin::new().with_tags([
+            "team.player",
+            "damage.fire",
+            "door.locked",
+            "casting",
+            "item.log",
+        ]))
         .build(&mut schedule, &mut world);
     crate::sim::SimPlugins::set().build(&mut schedule, &mut world);
+    crate::build::BuildPlugins::set().build(&mut schedule, &mut world);
     schedule.resolve().unwrap();
     for (id, value) in [
         ("slime", json!({ "tag": "slime" })),
         ("glow", json!({ "tag": "glow" })),
         ("bolt", json!({ "tag": "bolt" })),
+        (
+            "villager_near",
+            json!({ "components": { "rigid_body": { "kind": "kinematic", "shape": { "kind": "aabb", "half_extents": [6, 6] } } } }),
+        ),
     ] {
         prefab(&mut world, id, value);
     }
@@ -74,6 +85,20 @@ fn rig() -> (World, Schedule) {
         "lamplight",
         serde_json::from_value::<Quest>(
             json!({ "title": "Lamplight", "start": "light", "stages": { "light": { "journal": "Light it." } } }),
+        )
+        .unwrap(),
+    );
+    data.insert(
+        "talents",
+        serde_json::from_value::<crate::build::PassiveTree>(
+            json!({ "start": ["root"], "nodes": { "root": {} } }),
+        )
+        .unwrap(),
+    );
+    data.insert(
+        "rare",
+        serde_json::from_value::<crate::build::MonsterRarityEntry>(
+            json!({ "weight": 8, "counts": [[2, 1]] }),
         )
         .unwrap(),
     );
@@ -1297,5 +1322,107 @@ fn a_split_hit_list_never_hits_its_loaded_target_again_before_the_entry() {
         (health, targets),
         (9.0, vec![g]),
         "hit detection runs in the window"
+    );
+}
+
+#[test]
+fn a_storyteller_restores_whole_and_draws_on_as_its_capture() {
+    use crate::react::world_cues::WorldCueActions;
+    use crate::sim::storyteller::run_check;
+    use crate::sim::{Storyteller, StorytellerEntry, start_storyteller};
+
+    // A point a check, `raid` at 2 and `calm` free, each counting alarms.
+    let data = |world: &mut World| {
+        let entry: StorytellerEntry = serde_json::from_value(json!({
+            "every": 1,
+            "points": { "per_day": 24 },
+            "events": [
+                { "id": "raid", "cost": 2, "weight": 3, "cue": "alarm" },
+                { "id": "calm", "cost": 0, "cue": "alarm" }
+            ]
+        }))
+        .unwrap();
+        let cue: WorldCueActions = serde_json::from_value(
+            json!([{ "counter": { "name": "alarms", "add": 1, "target": "game" } }]),
+        )
+        .unwrap();
+        let registry = world.resource_mut::<DataRegistry>();
+        registry.insert("raids", entry);
+        registry.insert("alarm", cue);
+    };
+    let (mut a, mut schedule) = rig();
+    data(&mut a);
+    step(&mut a, &mut schedule);
+    assert!(start_storyteller(&mut a, "raids", 11));
+    for _ in 0..6 {
+        run_check(&mut a).unwrap();
+    }
+    let events = |world: &World| -> Vec<String> {
+        let teller = world.resource::<Storyteller>();
+        teller
+            .log()
+            .map(|firing| firing.event().to_owned())
+            .collect()
+    };
+    assert_eq!(events(&a), ["calm", "raid", "calm", "calm", "raid", "raid"]);
+    let saved = capture_world(&a).unwrap();
+
+    let (mut b, _) = rig();
+    data(&mut b);
+    restore(&mut b, &saved);
+    assert_eq!(b.resource::<Storyteller>(), a.resource::<Storyteller>());
+    for _ in 0..8 {
+        assert_eq!(run_check(&mut b), run_check(&mut a), "the draws continue");
+    }
+    assert_eq!(b.resource::<Storyteller>(), a.resource::<Storyteller>());
+    assert_eq!(events(&b).len(), 14, "{:?}", events(&b));
+}
+
+#[test]
+fn a_population_and_its_members_restore_whole() {
+    use crate::sim::{Member, Population};
+
+    // A row of the green out of the World, its state as a save holds it,
+    // and a live member.
+    let table = json!({
+        "strings": ["green", "villager", "green.cottages", "villager_day", "work", "status.cold"],
+        "keys": ["green.0.0"],
+        "area": [0],
+        "prefab": [1],
+        "home": [2],
+        "schedule": [3],
+        "activity": [4],
+        "until": [64_800_000],
+        "departed": [32_400_000],
+        "kept": [{ "sim": { "started": true, "seed": 7, "draws": 1, "next": 36_000_000 } }],
+        "tags": [[5]],
+        "generated": ["green"],
+        "left": { "green": 32_400_000 }
+    });
+    let member = json!({ "key": "green.0.1", "activity": "work", "until": 64_800_000 });
+    let level = |world: &mut World| {
+        let villager = world.spawn();
+        named(world, villager, None, "villager")
+    };
+    let (mut a, _) = rig();
+    a.insert_resource(serde_json::from_value::<Population>(table.clone()).unwrap());
+    let villager = level(&mut a);
+    a.insert(villager, serde_json::from_value::<Member>(member).unwrap());
+    let saved = capture_world(&a).unwrap();
+    assert!(
+        text(&saved).contains(r#""member":{"activity":"work","key":"green.0.1","until":64800000}"#),
+        "{}",
+        text(&saved)
+    );
+
+    let (mut b, _) = rig();
+    let villager_b = level(&mut b);
+    restore(&mut b, &saved);
+    let population = serde_json::to_value(b.resource::<Population>()).unwrap();
+    assert_eq!(population, table, "every column as it was");
+    assert_eq!(b.get::<Member>(villager_b), a.get::<Member>(villager));
+    assert_eq!(
+        b.resource::<Population>().departed("green"),
+        Some(32_400_000)
     );
 }

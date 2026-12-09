@@ -678,6 +678,9 @@ struct NarrowTest {
     /// The pair loop's own thread starts once this many chunks (at most all)
     /// are claimed.
     caller_after: Option<usize>,
+    /// Workers claim once this many chunks (at most all) are claimed: the
+    /// pair loop's own thread takes the first ones, however late it starts.
+    workers_after: Option<usize>,
 }
 
 /// The pair loop's writes to a proxy while it is the narrow fork's input: the
@@ -1185,6 +1188,10 @@ pub fn take_push(world: &mut World, entity: Entity) -> Vec2 {
 /// `PhysicsConfig::max_step_dt` of the frame's game dt, [`Time::delta`]
 /// (D-094); a paused clock leaves every body as it is.
 pub fn physics_step(world: &mut World) {
+    // The floors pass (redo 8.13): each body on its floor's layers before
+    // the gather reads them, a `Floor` code inserted included, paused or
+    // not; nothing without a `Floors` table.
+    crate::floors::floors_pass(world);
     let dt = world.get_resource::<Time>().map_or(0.0, Time::delta);
     if dt <= 0.0 {
         return;
@@ -1642,6 +1649,8 @@ fn substep_rest<const FORKED: bool>(
             claim_delay: narrow_test.claim_delay,
             #[cfg(test)]
             publish_delay: narrow_test.publish_delay,
+            #[cfg(test)]
+            workers_after: narrow_test.workers_after,
             ..Default::default()
         };
         let workers = fork.workers();

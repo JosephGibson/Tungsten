@@ -1,0 +1,41 @@
+{
+  "tag": "onlooker",
+  "components": {
+    "rigid_body": {
+      "kind": "kinematic",
+      "shape": {
+        "kind": "aabb",
+        "half_extents": [
+          6,
+          6
+        ]
+      }
+    },
+    "tags": [
+      "villager"
+    ],
+    "facing": {},
+    "relations": {
+      "faction": "townsfolk"
+    },
+    "perception": {
+      "sight": {
+        "range": 160,
+        "cone": 120,
+        "see": {
+          "any": [
+            "villager"
+          ]
+        }
+      },
+      "share": {
+        "radius": 120,
+        "with": {
+          "any": [
+            "villager"
+          ]
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "contributors": [
+    {
+      "seek": {
+        "of": {
+          "nearest": {
+            "any": [
+              "team.player"
+            ],
+            "range": 480
+          }
+        },
+        "lead": 0.5
+      }
+    },
+    {
+      "walls": {}
+    }
+  ]
+}

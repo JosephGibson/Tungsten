@@ -1,0 +1,24 @@
+{
+  "tag": "follower",
+  "components": {
+    "rigid_body": {
+      "kind": "kinematic",
+      "shape": {
+        "kind": "aabb",
+        "half_extents": [
+          6,
+          6
+        ]
+      }
+    },
+    "top_down_mover": {
+      "speed": 80
+    },
+    "tags": [
+      "villager"
+    ],
+    "pattern": {
+      "pattern": "follow"
+    }
+  }
+}

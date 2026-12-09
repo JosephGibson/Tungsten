@@ -11,14 +11,14 @@ use glam::Vec2;
 use serde::{Deserialize, Serialize};
 use tungsten_core::assets::room::PlaceShape;
 use tungsten_core::{
-    Aabb, DataRef, Entity, MissingAsset, Plugin, Position, RoomRegistry, Schedule, SpatialGrid,
-    SpawnContext, TilemapInstance, Transform, World, system,
+    Aabb, DataRef, Entity, Floors, MissingAsset, Plugin, Position, RoomRegistry, Schedule,
+    SpatialGrid, SpawnContext, TilemapInstance, Transform, World, floor_of, system,
 };
 
 use crate::damage::effects::{EFFECTS, Effect, EffectRequest, end_effect};
 use crate::foundation::describe::{
-    ComponentDescription, FieldDescription, FieldType, RPG, TOP_DOWN, describe, describe_shape,
-    round_trip,
+    ComponentDescription, FieldDescription, FieldType, RPG, SIM, TOP_DOWN, describe,
+    describe_shape, round_trip,
 };
 use crate::foundation::phases::{Phase, ensure_phases};
 use crate::foundation::saved::order_of;
@@ -103,6 +103,15 @@ impl SpaceShape {
 /// World, at the first pass that finds a holder, has no shape and holds
 /// every point no space holds.
 ///
+/// Under a [`Floors`] table (redo 8.13) a space is on a floor, a place's
+/// on its place's and a rect's or polygon's on its `floor`, and holds the
+/// holders on that floor alone; the outdoors holds every holder no space
+/// on its floor holds. A space's depth and parent are read from the spaces
+/// on its floor and on the floors between it and the ground, so a
+/// ground-floor building is the parent of the rooms above and below it,
+/// and an upstairs hall never a ground-floor room's. Without a table every
+/// space and holder is on floor 0.
+///
 /// Scene name `space`: `{ "shape": { "rect": [0, 0, 64, 48] }, "tags":
 /// ["space.enclosed"], "stats": { "temperature": 6, "exchange": 0.5 },
 /// "occupant_statuses": ["in_enclosed"] }`. Its tags and stats are its
@@ -122,8 +131,16 @@ impl SpaceShape {
 pub struct Space {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     shape: Option<SpaceShape>,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    floor: i8,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     occupant_statuses: Vec<DataRef<Effect>>,
+}
+
+// The reference is serde's `skip_serializing_if` signature.
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn is_zero(floor: &i8) -> bool {
+    *floor == 0
 }
 
 impl Space {
@@ -132,6 +149,7 @@ impl Space {
     pub fn new(shape: SpaceShape) -> Self {
         Self {
             shape: Some(shape),
+            floor: 0,
             occupant_statuses: Vec::new(),
         }
     }
@@ -141,6 +159,7 @@ impl Space {
     pub fn outdoors() -> Self {
         Self {
             shape: None,
+            floor: 0,
             occupant_statuses: Vec::new(),
         }
     }
@@ -154,6 +173,22 @@ impl Space {
     ) -> Self {
         self.occupant_statuses = statuses.into_iter().collect();
         self
+    }
+
+    /// The space on `floor` under a [`Floors`] table (redo 8.13): a rect's
+    /// or polygon's floor; a place's space is on its place's, this one
+    /// unread.
+    #[must_use]
+    pub fn with_floor(mut self, floor: i8) -> Self {
+        self.floor = floor;
+        self
+    }
+
+    /// Its own floor, as [`with_floor`](Self::with_floor) gives it, 0 by
+    /// default: a place's space is on its place's floor whatever this one.
+    #[must_use]
+    pub fn floor(&self) -> i8 {
+        self.floor
     }
 
     /// Whether it is the outdoors.
@@ -174,6 +209,8 @@ impl Space {
 #[serde(deny_unknown_fields)]
 struct SpaceDef {
     shape: SpaceShape,
+    #[serde(default)]
+    floor: i8,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     tags: Vec<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -248,13 +285,14 @@ pub struct SpaceExited {
 
 /// A space's shape in world pixels.
 #[derive(Debug, Clone, PartialEq)]
-enum WorldShape {
+pub(crate) enum WorldShape {
     Rect { min: Vec2, max: Vec2 },
     Polygon(Vec<Vec2>),
 }
 
 impl WorldShape {
-    fn bounds(&self) -> (Vec2, Vec2) {
+    /// Its least and greatest corners.
+    pub(crate) fn bounds(&self) -> (Vec2, Vec2) {
         match self {
             WorldShape::Rect { min, max } => (*min, *max),
             WorldShape::Polygon(points) => points.iter().fold(
@@ -280,7 +318,7 @@ impl WorldShape {
 
     /// Whether the shape holds `point`: a rect's left and top edges hold,
     /// its right and bottom do not; a polygon by the even-odd rule.
-    fn holds(&self, point: Vec2) -> bool {
+    pub(crate) fn holds(&self, point: Vec2) -> bool {
         match self {
             WorldShape::Rect { min, max } => {
                 point.x >= min.x && point.x < max.x && point.y >= min.y && point.y < max.y
@@ -334,6 +372,32 @@ fn world_shape(world: &World, shape: &SpaceShape) -> Option<WorldShape> {
     }
 }
 
+/// `space`'s floor (redo 8.13): a place's its place's, 0 while its room
+/// is not registered; a rect's or polygon's its own.
+fn space_floor(world: &World, space: &Space) -> i8 {
+    match &space.shape {
+        Some(SpaceShape::Place(place)) => place
+            .rsplit_once('.')
+            .and_then(|(room, place)| {
+                let rooms = world.get_resource::<RoomRegistry>()?;
+                Some(rooms.compiled(room)?.places.get(place)?.floor)
+            })
+            .unwrap_or(0),
+        _ => space.floor,
+    }
+}
+
+/// Whether a space on `floor` may hold one on `child`'s as its parent
+/// (redo 8.13): one on its floor or between it and the ground, floor 0
+/// included.
+fn toward_ground(child: i8, floor: i8) -> bool {
+    if child >= 0 {
+        (0..=child).contains(&floor)
+    } else {
+        (child..=0).contains(&floor)
+    }
+}
+
 /// One indexed space.
 #[derive(Debug, Clone)]
 struct Indexed {
@@ -344,6 +408,8 @@ struct Indexed {
     depth: u32,
     /// The innermost space that holds its centre; the outdoors for none.
     parent: Option<Entity>,
+    /// Its floor under a [`Floors`] table, else 0 (redo 8.13).
+    floor: i8,
 }
 
 /// The space index and membership, a World resource [`SpacesPlugin`]
@@ -361,8 +427,11 @@ pub(crate) struct SpaceIndex {
     fingerprint: u64,
     /// Each space's occupants, by space.
     occupants: Vec<(Entity, Vec<Entity>)>,
-    /// Each holder's position at its last check.
+    /// Each holder's position at its last check, by slot.
     checked: Vec<(Entity, Vec2)>,
+    /// Under a [`Floors`] table, each of `checked`'s floors beside it
+    /// (redo 8.13); empty without one.
+    floors: Vec<i8>,
 }
 
 /// The grid's cell, in world pixels.
@@ -375,7 +444,8 @@ impl SpaceIndex {
 
     /// The innermost space holding `point`: the greatest depth, then the
     /// least area, then the first in save order; the outdoors for none.
-    fn at(&self, point: Vec2) -> Option<Entity> {
+    /// With a `floor`, the spaces on it alone (redo 8.13).
+    fn at(&self, point: Vec2, floor: Option<i8>) -> Option<Entity> {
         let mut best: Option<&Indexed> = None;
         let mut grid = self.grid.borrow_mut();
         if let Some(grid) = grid.as_mut() {
@@ -386,7 +456,9 @@ impl SpaceIndex {
             let spaces = &self.spaces;
             grid.for_each_in(&probe, None, |id| {
                 let candidate = &spaces[id as usize];
-                if !candidate.shape.holds(point) {
+                if floor.is_some_and(|floor| candidate.floor != floor)
+                    || !candidate.shape.holds(point)
+                {
                     return;
                 }
                 let better = match best {
@@ -431,10 +503,27 @@ impl SpaceIndex {
 
 /// The innermost space holding `point` (redo 8.9): by depth, then the
 /// smaller area, then save order; the outdoors where no space holds it,
-/// `None` without [`SpacesPlugin`] or before its first pass.
+/// `None` without [`SpacesPlugin`] or before its first pass. Under a
+/// [`Floors`] table, floor 0's (redo 8.13).
 #[must_use]
 pub fn space_at(world: &World, point: Vec2) -> Option<Entity> {
-    world.get_resource::<SpaceIndex>()?.at(point)
+    let floor = world.has_resource::<Floors>().then_some(0);
+    world.get_resource::<SpaceIndex>()?.at(point, floor)
+}
+
+/// The centre of `space`'s shape in world pixels (redo 8.2's smart
+/// objects' anchor): `None` for no space, the outdoors or a place whose
+/// room is not spawned.
+pub(crate) fn space_centre(world: &World, space: Entity) -> Option<Vec2> {
+    let shape = world.get::<Space>(space)?.shape()?;
+    world_shape(world, shape).map(|shape| shape.centre())
+}
+
+/// `space`'s shape in world pixels (redo 8.9's second part, §2.4: a
+/// stockpile's cells): `None` for no space, the outdoors or a place whose
+/// room is not spawned.
+pub(crate) fn space_shape(world: &World, space: Entity) -> Option<WorldShape> {
+    world_shape(world, world.get::<Space>(space)?.shape()?)
 }
 
 /// The space `entity` is in (redo 8.9): its [`SimState`]'s, the outdoors
@@ -533,8 +622,14 @@ pub(crate) fn contribute(world: &mut World, contributor: Entity) -> Option<Entit
     Some(space)
 }
 
-/// Each space's shape in world pixels now, with its entity, by save order.
-fn shapes_now(world: &World) -> (Vec<(Entity, WorldShape)>, Option<Entity>) {
+/// [`shapes_now`]'s reading: the shaped spaces, the outdoors and the
+/// shapes' floors.
+type Shapes = (Vec<(Entity, WorldShape)>, Option<Entity>, Option<Vec<i8>>);
+
+/// Each space's shape in world pixels now, with its entity, by save
+/// order; the outdoors; under a [`Floors`] table each shaped space's floor
+/// in the same order (redo 8.13), `None` without one.
+fn shapes_now(world: &World) -> Shapes {
     let order = order_of(world);
     let mut spaces: Vec<((bool, u64), Entity, Option<WorldShape>)> = world
         .query::<(Entity, &Space)>()
@@ -553,15 +648,30 @@ fn shapes_now(world: &World) -> (Vec<(Entity, WorldShape)>, Option<Entity>) {
         .map(|(entity, _)| (order.key(entity), entity))
         .min_by_key(|&(key, _)| key)
         .map(|(_, entity)| entity);
-    let shaped = spaces
+    let shaped: Vec<(Entity, WorldShape)> = spaces
         .into_iter()
         .filter_map(|(_, entity, shape)| Some((entity, shape?)))
         .collect();
-    (shaped, outdoors)
+    let floors = world.has_resource::<Floors>().then(|| {
+        shaped
+            .iter()
+            .map(|&(entity, _)| {
+                world
+                    .get::<Space>(entity)
+                    .map_or(0, |space| space_floor(world, space))
+            })
+            .collect()
+    });
+    (shaped, outdoors, floors)
 }
 
-/// A fold of the spaces' entities and shapes, which a change moves.
-fn fingerprint(spaces: &[(Entity, WorldShape)], outdoors: Option<Entity>) -> u64 {
+/// A fold of the spaces' entities and shapes, and under a [`Floors`]
+/// table their floors, which a change moves.
+fn fingerprint(
+    spaces: &[(Entity, WorldShape)],
+    floors: Option<&[i8]>,
+    outdoors: Option<Entity>,
+) -> u64 {
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
     let mut fold = |word: u64| {
         hash = (hash ^ word).wrapping_mul(0x0000_0100_0000_01b3);
@@ -577,27 +687,49 @@ fn fingerprint(spaces: &[(Entity, WorldShape)], outdoors: Option<Entity>) -> u64
             fold(points.len() as u64);
         }
     }
+    // A table's coming or going moves it as well, so every holder is
+    // checked again (redo 8.13).
+    if let Some(floors) = floors {
+        fold(u64::MAX - 1);
+        for &floor in floors {
+            fold(u64::from(floor as u8));
+        }
+    }
     hash
 }
 
 /// Builds the index from `spaces`: each one's depth and parent by the
-/// others holding its centre, the grid over their bounds.
-fn build(spaces: &[(Entity, WorldShape)], outdoors: Option<Entity>, index: &mut SpaceIndex) {
+/// others holding its centre, the grid over their bounds; under a
+/// [`Floors`] table each one's floor from `floors`, and its depth and
+/// parent by the others on its floor or between it and the ground (redo
+/// 8.13).
+fn build(
+    spaces: &[(Entity, WorldShape)],
+    floors: Option<&[i8]>,
+    outdoors: Option<Entity>,
+    index: &mut SpaceIndex,
+) {
     let mut indexed: Vec<Indexed> = spaces
         .iter()
-        .map(|(entity, shape)| Indexed {
+        .enumerate()
+        .map(|(n, (entity, shape))| Indexed {
             entity: *entity,
             shape: shape.clone(),
             area: shape.area(),
             depth: 0,
             parent: outdoors,
+            floor: floors.map_or(0, |floors| floors[n]),
         })
         .collect();
     for i in 0..indexed.len() {
         let centre = indexed[i].shape.centre();
+        let floor = indexed[i].floor;
         let mut holders: Vec<usize> = (0..indexed.len())
             .filter(|&j| {
-                j != i && indexed[j].shape.holds(centre) && indexed[j].area > indexed[i].area
+                j != i
+                    && toward_ground(floor, indexed[j].floor)
+                    && indexed[j].shape.holds(centre)
+                    && indexed[j].area > indexed[i].area
             })
             .collect();
         indexed[i].depth = holders.len() as u32 + 1;
@@ -636,7 +768,8 @@ fn position_of(world: &World, entity: Entity) -> Option<Vec2> {
 /// spaces changed; each holder whose position changed since its last
 /// check, every holder after a rebuild, looking its space up by its cell's
 /// candidates and their exact shapes, so a doorway crossed inside one cell
-/// counts.
+/// counts. Under a [`Floors`] table a holder that changed floor is checked
+/// too, and its space is one on its floor (redo 8.13).
 fn membership(world: &mut World) {
     if !world.has_resource::<SpaceIndex>() || !world.has_any::<SimState>() {
         return;
@@ -649,18 +782,19 @@ fn membership(world: &mut World) {
             SimState::new(),
         ));
     }
-    let (spaces, outdoors) = shapes_now(world);
-    let fresh = fingerprint(&spaces, outdoors);
+    let (spaces, outdoors, floors) = shapes_now(world);
+    let fresh = fingerprint(&spaces, floors.as_deref(), outdoors);
     let rebuilt = {
         let index = world.resource_mut::<SpaceIndex>();
         if index.fingerprint == fresh && index.grid.borrow().is_some() {
             false
         } else {
             index.fingerprint = fresh;
-            build(&spaces, outdoors, index);
+            build(&spaces, floors.as_deref(), outdoors, index);
             true
         }
     };
+    let floored = floors.is_some();
     // Each holder that is no space, by save order.
     let order = order_of(world);
     let mut holders: Vec<((bool, u64), Entity, Vec2)> = world
@@ -669,27 +803,13 @@ fn membership(world: &mut World) {
         .filter_map(|(entity, _)| Some((order.key(entity), entity, position_of(world, entity)?)))
         .collect();
     holders.sort_by_key(|&(key, ..)| key);
-    for (_, entity, at) in holders {
-        let moved = {
-            let index = world.resource::<SpaceIndex>();
-            rebuilt
-                || index
-                    .checked
-                    .iter()
-                    .find(|(held, _)| *held == entity)
-                    .is_none_or(|(_, last)| *last != at)
-        };
-        if !moved {
+    let moved = check_moves(world, &holders, rebuilt);
+    for (n, (_, entity, at)) in holders.into_iter().enumerate() {
+        if !moved[n] {
             continue;
         }
-        {
-            let index = world.resource_mut::<SpaceIndex>();
-            match index.checked.iter_mut().find(|(held, _)| *held == entity) {
-                Some((_, last)) => *last = at,
-                None => index.checked.push((entity, at)),
-            }
-        }
-        let now_in = world.resource::<SpaceIndex>().at(at);
+        let floor = floored.then(|| floor_of(world, entity));
+        let now_in = world.resource::<SpaceIndex>().at(at, floor);
         let was_in = world.get::<SimState>(entity).and_then(|state| state.space);
         if now_in == was_in {
             // A load restored its space: the index counts it again.
@@ -723,14 +843,92 @@ fn membership(world: &mut World) {
     }
 }
 
+/// Whether each of `holders` moved since its last check, every one after
+/// a rebuild: one sorted merge of the holders by slot against the
+/// positions checked last (A17), which then hold this check's; a gone
+/// holder's dropped, another's kept. Under a [`Floors`] table a holder
+/// whose floor changed moved too, each check's floor kept beside it (redo
+/// 8.13).
+fn check_moves(
+    world: &mut World,
+    holders: &[((bool, u64), Entity, Vec2)],
+    rebuilt: bool,
+) -> Vec<bool> {
+    use std::cmp::Ordering;
+    let floored = world.has_resource::<Floors>();
+    let index = world.resource_mut::<SpaceIndex>();
+    let last = std::mem::take(&mut index.checked);
+    let last_floors = std::mem::take(&mut index.floors);
+    // Floors kept for every last check; not when the table has just come,
+    // when a holder's last check is no check on its floor.
+    let kept = last_floors.len() == last.len();
+    let mut by_slot: Vec<(u32, usize)> = holders
+        .iter()
+        .enumerate()
+        .map(|(n, &(_, entity, _))| (entity.id(), n))
+        .collect();
+    by_slot.sort_unstable();
+    let mut moved = vec![true; holders.len()];
+    let mut checked: Vec<(Entity, Vec2)> = Vec::with_capacity(last.len().max(holders.len()));
+    let mut floors: Vec<i8> = if floored {
+        Vec::with_capacity(checked.capacity())
+    } else {
+        Vec::new()
+    };
+    let (mut i, mut j) = (0, 0);
+    while i < last.len() || j < by_slot.len() {
+        let order = match (last.get(i), by_slot.get(j)) {
+            (Some(&(held, _)), Some(&(slot, _))) => held.id().cmp(&slot),
+            (Some(_), None) => Ordering::Less,
+            _ => Ordering::Greater,
+        };
+        match order {
+            Ordering::Less => {
+                // Not checked this time: kept while it lives, and under a
+                // table while its floor's check is known, else checked
+                // again when it is next.
+                if world.is_alive(last[i].0) && (!floored || kept) {
+                    checked.push(last[i]);
+                    if floored {
+                        floors.push(last_floors[i]);
+                    }
+                }
+                i += 1;
+            }
+            Ordering::Greater | Ordering::Equal => {
+                let n = by_slot[j].1;
+                let (_, entity, at) = holders[n];
+                let floor = if floored { floor_of(world, entity) } else { 0 };
+                // A slot's last check is this holder's only for the same
+                // generation.
+                if order == Ordering::Equal {
+                    let (held, was) = last[i];
+                    let climbed = floored && !(kept && last_floors[i] == floor);
+                    moved[n] = rebuilt || held != entity || was != at || climbed;
+                    i += 1;
+                }
+                checked.push((entity, at));
+                if floored {
+                    floors.push(floor);
+                }
+                j += 1;
+            }
+        }
+    }
+    let index = world.resource_mut::<SpaceIndex>();
+    index.checked = checked;
+    index.floors = floors;
+    moved
+}
+
 /// Moves `entity` from the space `from` to `to` at world time now: both
 /// spaces and the holder settled and marked, the old occupant statuses
 /// ended and the new applied, the counts moved, the events sent.
 fn change_space(world: &mut World, entity: Entity, from: Option<Entity>, to: Option<Entity>) {
-    crate::sim::pass::settle(world, entity);
-    for space in [from, to].into_iter().flatten() {
-        crate::sim::pass::settle(world, space);
-    }
+    // The spaces before the holder, and again while a lagging one's events
+    // marked the other early: a space's reach its occupants, a
+    // contributor's its space.
+    crate::sim::pass::settle_together(world, &[from, to, Some(entity)]);
     if let Some(from) = from {
         let statuses = world
             .get::<Space>(from)
@@ -815,6 +1013,7 @@ impl Plugin for SpacesPlugin {
                 }
                 let space = Space {
                     shape: Some(def.shape),
+                    floor: def.floor,
                     occupant_statuses: def.occupant_statuses,
                 };
                 (space, Tags::new(def.tags), stats, SimState::new())
@@ -884,6 +1083,17 @@ fn describe_spaces(world: &mut World) {
         ))
         .field(
             FieldDescription::new(
+                "floor",
+                FieldType::I64 {
+                    min: Some(i64::from(i8::MIN)),
+                    max: Some(i64::from(i8::MAX)),
+                },
+                "a rect's or polygon's floor under a `Floors` table, holding the holders on it alone; a place's space is on its place's floor, this one unread",
+            )
+            .default("0"),
+        )
+        .field(
+            FieldDescription::new(
                 "tags",
                 FieldType::List(Box::new(FieldType::Tag)),
                 "its own tags; the load checks each",
@@ -908,6 +1118,7 @@ fn describe_spaces(world: &mut World) {
         )
         .genre(TOP_DOWN)
         .genre(RPG)
+        .genre(SIM)
         .sample(r#"{ "shape": { "rect": [0, 0, 64, 48] } }"#)
         .roundtrip(round_trip::<SpaceDef>),
     );

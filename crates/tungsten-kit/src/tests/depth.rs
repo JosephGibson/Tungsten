@@ -86,3 +86,26 @@ fn a_save_round_trips_and_refuses_what_is_not_whole() {
         );
     }
 }
+
+#[test]
+fn isometric_depth_sort_reads_the_views_y() {
+    let (mut world, mut schedule) = rig();
+    let at = |world: &mut World, x: f32, y: f32| {
+        world.spawn_with((
+            DepthSort::new().with_offset(4.0),
+            Transform::from_position(Vec2::new(x, y)),
+            Sprite::new(SpriteAssetId::new(0)),
+        ))
+    };
+    // Ground (40, 10) draws at view y 25 and ground (10, 30) at 20: under
+    // the view the first stands lower on the screen, so it draws later.
+    let east = at(&mut world, 40.0, 10.0);
+    let south = at(&mut world, 10.0, 30.0);
+    world.insert_resource(Orientation::Isometric);
+    present(&mut world, &mut schedule);
+    assert_eq!((z(&world, east), z(&world, south)), (29, 24));
+    // The plain view sorts on the ground's y, as before.
+    world.insert_resource(Orientation::Orthogonal);
+    present(&mut world, &mut schedule);
+    assert_eq!((z(&world, east), z(&world, south)), (14, 34));
+}

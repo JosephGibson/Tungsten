@@ -1,0 +1,6 @@
+{
+  "blocks": [
+    { "from": 6, "to": 22, "at": "yard.bench", "activity": "any" },
+    { "from": 22, "to": 6, "at": "yard.cots", "activity": "sleep", "factor": 0.1 }
+  ]
+}
