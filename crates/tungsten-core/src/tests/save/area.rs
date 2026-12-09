@@ -1215,3 +1215,49 @@ fn a_restore_then_a_move_into_the_kept_area_resolves_the_waiting_reference() {
     assert!(report.is_clean(), "{report:?}");
     assert_eq!(targets(&b, holder), [named(&b, "den.bat_1")]);
 }
+
+#[test]
+#[ignore = "kit-debug-pass F3"]
+fn an_unload_keeps_an_outside_holders_reference_to_a_live_unsaved_entity() {
+    let mut world = with_rooms();
+    world.spawn_room("cave", [0.0, 0.0], &(Scene,)).unwrap();
+    let bat = named(&world, "cave.bat_1");
+    // Unsaved, and none of the room's: the unload leaves it.
+    let stray = world.spawn();
+    let holder = hunter(&mut world, vec![bat, stray]);
+    world.unload_room("cave").unwrap();
+    assert!(world.is_alive(stray), "the unsaved entity stays");
+    assert_eq!(
+        targets(&world, holder),
+        [stray],
+        "the reference outside the room is kept, the one into it waiting"
+    );
+}
+
+#[test]
+#[ignore = "kit-debug-pass F8"]
+fn a_restore_while_a_room_loads_in_slices_refuses_or_reaches_every_object() {
+    let mut a = with_rooms();
+    a.spawn_room("cave", [0.0, 0.0], &(Scene,)).unwrap();
+    set_health(&mut a, "cave.bat_1", 3.0);
+    set_health(&mut a, "cave.bat_2", 2.5);
+    let saved = capture_world(&a).unwrap();
+
+    // The cave half loaded: `bat_1` spawned, `bat_2` not yet.
+    let mut b = with_rooms();
+    let mut load = b.begin_room("cave", [0.0, 0.0], &(Scene,)).unwrap();
+    assert!(!load.spawn_next(&mut b, 1, &(Scene,)).unwrap());
+    assert!(b.resource::<SaveState>().is_loading("cave"));
+    assert_eq!(live(&b, "cave.bat_2"), None);
+    let restored = restore_world(&mut b, &saved, &(Scene,));
+    assert!(load.spawn_next(&mut b, 1, &(Scene,)).unwrap());
+    load.finish(&mut b).unwrap();
+    if let Ok(report) = restored {
+        assert_eq!(
+            (health(&b, "cave.bat_1"), health(&b, "cave.bat_2")),
+            (3.0, 2.5),
+            "not refused, so each object's record applies: {:?}",
+            report.dropped
+        );
+    }
+}

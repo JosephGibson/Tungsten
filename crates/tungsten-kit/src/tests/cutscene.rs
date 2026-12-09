@@ -713,3 +713,142 @@ fn the_cutscene_kind_reports_its_field_paths() {
         "it round-trips"
     );
 }
+
+#[test]
+#[ignore = "kit-debug-pass F1"]
+fn a_wait_all_ends_with_the_changes_still_running_not_a_replaced_pans_end() {
+    let (mut world, mut schedule) = rig();
+    add(
+        &mut world,
+        "glance",
+        json!({ "steps": [
+            { "camera": { "at": [400, 0], "time": 4.0 } },
+            { "wait": 1.0 },
+            { "camera": { "at": [0, 0], "time": 1.0 } },
+            { "wait": "all" },
+            set("looked")
+        ] }),
+    );
+    assert!(play(&mut world, "glance", None, None));
+    // Step k runs at cutscene time (k - 1) / 60: the second pan replaces
+    // the first at 1 s and ends at 2 s.
+    for _ in 0..115 {
+        step(&mut world, &mut schedule);
+    }
+    assert!(!flag(&world, "looked"), "the second pan still runs");
+    for _ in 0..12 {
+        step(&mut world, &mut schedule);
+    }
+    assert!(
+        flag(&world, "looked"),
+        "the only running pan ended at 2 s, so `all` passes: at {:?} s the steps still wait",
+        world.resource::<Cutscenes>().elapsed()
+    );
+}
+
+#[test]
+#[ignore = "kit-debug-pass F4"]
+fn a_skip_cuts_the_camera_to_the_rig_that_wins_once_its_raised_prefab_rig_is_lowered() {
+    let (mut world, mut schedule) = rig();
+    world.insert_resource(CameraController::default());
+    world.insert_resource(CameraState::new());
+    let stands = Vec2::new(100.0, 100.0);
+    let above = Vec2::new(900.0, 500.0);
+    // An easing follow, so the view shows where the cut put it.
+    let hero = world.spawn_with((
+        Transform::from_position(stands),
+        CameraRig::follow(FollowRig::default().with_smoothing(Vec2::splat(0.1))),
+    ));
+    let overlook = world.spawn_with((
+        CameraRig::fixed(FixedRig::At(above))
+            .with_priority(10)
+            .lowered(),
+        CameraRigId::new("overlook"),
+    ));
+    world.resource_mut::<CameraController>().cut_to(stands);
+    let frame = |world: &mut World| {
+        draw(world, WINDOW, 1.0 / 60.0);
+        let controller = world.resource::<CameraController>();
+        let frame = controller.frame();
+        (controller.winner(), frame.corner + frame.size * 0.5)
+    };
+    assert_eq!(frame(&mut world), (Some(hero), stands));
+    add(
+        &mut world,
+        "survey",
+        json!({ "steps": [{ "camera": { "rig": "overlook" } }, { "wait": 5.0 }] }),
+    );
+    assert!(play(&mut world, "survey", None, None));
+    for _ in 0..60 {
+        step(&mut world, &mut schedule);
+        frame(&mut world);
+    }
+    assert_eq!(
+        frame(&mut world),
+        (Some(overlook), above),
+        "the step raised the prefab rig"
+    );
+    assert!(skip(&mut world));
+    assert!(
+        !world.get::<CameraRig>(overlook).unwrap().is_live(),
+        "the skip lowered the rig the cutscene raised"
+    );
+    let (winner, centre) = frame(&mut world);
+    assert_eq!(winner, Some(hero), "handed back");
+    assert!(
+        centre.distance(stands) < 0.5,
+        "the cut is to the view of the rig that wins once the cutscene's are gone, the hero's at {stands}: {centre}"
+    );
+}
+
+#[test]
+#[ignore = "kit-debug-pass F9"]
+fn a_clock_step_by_more_hours_than_the_clock_holds_is_refused_or_a_traced_skip() {
+    let (mut world, mut schedule) = rig_with(|schedule, world| {
+        crate::sim::SimPlugins::set().build(schedule, world);
+    });
+    let calendar: crate::sim::Calendar = serde_json::from_value(json!({
+        "ratio": 60, "start": { "hour": 6 }, "seasons": [{ "name": "year", "days": 360 }]
+    }))
+    .unwrap();
+    world
+        .resource_mut::<DataRegistry>()
+        .insert("days", calendar);
+    step(&mut world, &mut schedule);
+    assert!(world.resource::<SimClock>().started());
+    let value = json!({ "steps": [{ "clock": { "by": 1e13 } }] });
+    let Ok(cutscene) = serde_json::from_value::<Cutscene>(value) else {
+        return; // Refused at the load.
+    };
+    world
+        .resource_mut::<DataRegistry>()
+        .insert("aeon", cutscene);
+    assert!(play(&mut world, "aeon", None, None));
+    let before = world.resource::<SimClock>().now();
+    let stepped = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        step(&mut world, &mut schedule);
+    }));
+    assert!(
+        stepped.is_ok(),
+        "1e13 hours is past the clock's range: the step is a traced skip, not an overflow of the clock's milliseconds"
+    );
+    let traced = world
+        .resource::<KitTrace>()
+        .iter()
+        .filter(|entry| {
+            matches!(
+                entry.kind,
+                TraceKind::Skipped {
+                    action: "clock",
+                    ..
+                }
+            )
+        })
+        .count();
+    assert_eq!(traced, 1, "traced");
+    assert_eq!(
+        world.resource::<SimClock>().now(),
+        before,
+        "the clock is left"
+    );
+}

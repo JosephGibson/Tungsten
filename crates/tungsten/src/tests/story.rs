@@ -575,3 +575,50 @@ fn a_talk_started_while_the_box_fades_out_gets_a_box_that_takes_accept() {
     harness.step(4);
     assert_eq!(line(&harness), None, "Accept advances the second talk");
 }
+
+#[test]
+#[ignore = "kit-debug-pass F7"]
+fn a_restore_lifts_the_fade_of_the_cutscene_it_ends() {
+    use tungsten_core::post::ScreenFade;
+
+    let (mut harness, keeper, warden) = rig(true);
+    harness.harness_mut().set_dt(1.0 / 60.0);
+    harness.step(2);
+    let saved = capture_world(harness.world()).unwrap();
+    let dark: Cutscene = serde_json::from_value(serde_json::json!({ "steps": [
+        { "fade": { "to": 1.0, "time": 0.5 } },
+        { "wait": 10.0 }
+    ] }))
+    .unwrap();
+    harness
+        .world_mut()
+        .resource_mut::<DataRegistry>()
+        .insert("dark", dark);
+    assert!(cutscene::play(
+        harness.world_mut(),
+        "dark",
+        Some(keeper),
+        Some(warden)
+    ));
+    harness.step(60);
+    let progress = |harness: &UiHarness| {
+        harness
+            .world()
+            .get_resource::<ScreenFade>()
+            .map_or(0.0, |fade| fade.0.progress)
+    };
+    assert_eq!(cutscene::running(harness.world()), Some("dark"));
+    assert_eq!(progress(&harness), 1.0, "the cutscene covered the frame");
+    restore_world(harness.world_mut(), &saved, &(Restored,)).unwrap();
+    assert_eq!(
+        cutscene::running(harness.world()),
+        None,
+        "the restore ended it"
+    );
+    harness.step(2);
+    assert_eq!(
+        progress(&harness),
+        0.0,
+        "no cutscene is left to lift its fade, so the loaded game shows"
+    );
+}

@@ -4562,3 +4562,91 @@ fn a_sim_list_refuses_unsafe_outputs_a_cue_that_spawns_or_counts_and_any_status_
     .unwrap();
     assert_eq!(check(&world, combat), Ok(()));
 }
+
+/// The rooms `field`, three `grass` cells on the layer `ground` of a
+/// tileset that also holds `ash`, and `barn`, a bare grid.
+fn field_and_barn(world: &mut World) {
+    use tungsten_core::assets::{Room, RoomRegistry, Tileset};
+
+    let mut rooms = RoomRegistry::new();
+    rooms.insert_tileset(
+        "meadow",
+        Tileset::from_json(
+            r#"{ "version": 1, "tiles": [{ "sprite": "grass", "material": "grass" }, { "sprite": "ash" }] }"#,
+        )
+        .unwrap(),
+    );
+    world.insert_resource(rooms);
+    let field = json!({ "version": 1, "cell": [16, 16], "size": [3, 1], "tileset": "meadow",
+        "layers": [{ "name": "ground" }],
+        "shapes": [{ "id": "turf", "rect": [0, 0, 3, 1], "tile": "grass", "layers": ["ground"] }] });
+    let barn = json!({ "version": 1, "cell": [16, 16], "size": [3, 1] });
+    for (id, room) in [("field", field), ("barn", barn)] {
+        world
+            .insert_room(id, Room::from_json(&room.to_string()).unwrap())
+            .unwrap();
+    }
+}
+
+/// Leaves `from` for `to` as a travel does: `from` unloaded into its kept
+/// record, `to` spawned at the origin and entered.
+fn change_rooms(world: &mut World, from: &str, to: &str) {
+    world.unload_room(from).unwrap();
+    world.spawn_room(to, [0.0, 0.0], &(Restored,)).unwrap();
+    tungsten_core::save::enter_area(world, to, &(Restored,)).unwrap();
+}
+
+#[test]
+#[ignore = "kit-debug-pass F5"]
+fn a_tile_revert_waiting_at_its_rooms_unload_still_brings_the_old_tile_back() {
+    let (mut world, mut schedule) = rig();
+    field_and_barn(&mut world);
+    world.spawn_room("field", [0.0, 0.0], &(Restored,)).unwrap();
+    let target = cell("field", Vec2::ZERO, 1);
+    tiles::set_tile(&mut world, &target, "ash", Some(5.0)).unwrap();
+    for _ in 0..60 {
+        step(&mut world, &mut schedule);
+    }
+    assert_eq!(sprite_at(&world, "field", 1), "ash", "1 s of its 5");
+    // To the barn and back within the revert's time, a step there.
+    change_rooms(&mut world, "field", "barn");
+    step(&mut world, &mut schedule);
+    change_rooms(&mut world, "barn", "field");
+    for _ in 0..300 {
+        step(&mut world, &mut schedule);
+    }
+    assert_eq!(
+        sprite_at(&world, "field", 1),
+        "grass",
+        "the cell's old tile comes back after its seconds, not the temporary tile kept for good"
+    );
+}
+
+#[test]
+#[ignore = "kit-debug-pass KI-128"]
+fn a_tile_status_outlasts_its_rooms_unload_and_next_entry() {
+    let (mut world, mut schedule) = rig();
+    field_and_barn(&mut world);
+    world.spawn_room("field", [0.0, 0.0], &(Restored,)).unwrap();
+    let target = cell("field", Vec2::ZERO, 1);
+    // `soaked` has no duration: no time ends it.
+    assert!(tiles::apply(
+        &mut world,
+        &target,
+        &DataRef::by_id("soaked"),
+        1.0,
+        1.0,
+        None,
+        0
+    ));
+    step(&mut world, &mut schedule);
+    assert!(tile_has(&world, &target, "soaked"));
+    change_rooms(&mut world, "field", "barn");
+    step(&mut world, &mut schedule);
+    change_rooms(&mut world, "barn", "field");
+    step(&mut world, &mut schedule);
+    assert!(
+        tile_has(&world, &target, "soaked"),
+        "the status is still on its tile, as the room's record keeps the tile"
+    );
+}

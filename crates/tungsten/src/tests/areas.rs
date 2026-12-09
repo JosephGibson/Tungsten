@@ -493,3 +493,90 @@ fn stairway_travel_lands_on_its_places_floor() {
     assert_eq!(room_of(&harness), Some("yard".to_owned()));
     assert_eq!(harness.world().get::<Floor>(walker), Some(&Floor(0)));
 }
+
+#[test]
+#[ignore = "kit-debug-pass F2"]
+fn area_changed_waits_for_the_first_frame_whose_clock_runs_under_a_pause() {
+    let mut app = App::new(Config::default()).expect("App::new failed");
+    app.add_plugins(KitPlugins::set());
+    app.add_plugins(
+        crate::PluginSet::new().with(
+            AreasPlugin::new((Spawned,))
+                .fade(FADE, FADE, [0.0, 0.0, 0.0, 1.0])
+                .slice_objects(2),
+        ),
+    );
+    app.add_system_to(Stage::FixedUpdate, system("read_changes", read_changes));
+    let mut harness = Harness::new(app);
+    harness.set_dt(DT);
+    harness.world_mut().insert_resource(Seen::default());
+    rooms(harness.world_mut());
+    start(harness.world_mut(), "yard").unwrap();
+    let walker = harness
+        .world_mut()
+        .spawn_with((Transform::from_position(Vec2::ZERO),));
+    travel(harness.world_mut(), walker, "cellar.stairs").unwrap();
+    // The game pauses as the change begins and stays paused past its end.
+    harness.world_mut().resource_mut::<Time>().set_paused(true);
+    until_settled(&mut harness);
+    assert_eq!(room_of(&harness).as_deref(), Some("cellar"));
+    harness.step(3);
+    assert!(
+        harness.world().resource::<Seen>().0.is_empty(),
+        "no fixed step ran under the pause"
+    );
+    harness.world_mut().resource_mut::<Time>().set_paused(false);
+    harness.step(4);
+    assert!(
+        harness.world().resource::<Time>().delta() > 0.0,
+        "the clock runs again"
+    );
+    assert_eq!(
+        harness.world().resource::<Seen>().0,
+        [AreaChanged {
+            from: Some("yard".to_owned()),
+            to: "cellar".to_owned()
+        }],
+        "sent in the first frame whose clock runs, so a fixed-step reader sees it"
+    );
+}
+
+#[test]
+#[ignore = "kit-debug-pass F6"]
+fn a_travel_keeps_the_frame_covered_when_a_cutscene_left_it_faded_out() {
+    use crate::kit::{Cutscene, cutscene};
+
+    let (mut harness, walker) = rig(FADE, 2);
+    let dark: Cutscene =
+        serde_json::from_value(json!({ "steps": [{ "fade": { "to": 1.0, "time": 0.0 } }] }))
+            .unwrap();
+    harness
+        .world_mut()
+        .resource_mut::<tungsten_core::DataRegistry>()
+        .insert("dark", dark);
+    assert!(cutscene::play(harness.world_mut(), "dark", None, None));
+    for _ in 0..8 {
+        if cutscene::running(harness.world()).is_some() {
+            harness.step(1);
+        }
+    }
+    assert_eq!(cutscene::running(harness.world()), None);
+    assert_eq!(
+        fade_of(&harness),
+        1.0,
+        "the cutscene left the frame covered"
+    );
+    travel(harness.world_mut(), walker, "cellar.stairs").unwrap();
+    let mut frames = Vec::new();
+    for _ in 0..16 {
+        if room_of(&harness).as_deref() != Some("cellar") {
+            harness.step(1);
+            frames.push(fade_of(&harness));
+        }
+    }
+    assert_eq!(room_of(&harness).as_deref(), Some("cellar"));
+    assert!(
+        frames.iter().all(|&progress| progress == 1.0),
+        "the frame stays covered from the cutscene's fade to the room's change: {frames:?}"
+    );
+}
