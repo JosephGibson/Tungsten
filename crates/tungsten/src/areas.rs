@@ -136,6 +136,9 @@ pub struct Areas {
     change: Option<Change>,
     /// Whether a change is in flight, also while the driver holds it.
     busy: bool,
+    /// The changes' announcements, kept in order for the first frame whose
+    /// clock runs.
+    announce: Vec<AreaChanged>,
     last_error: Option<String>,
     settings: Settings,
     spawner: Rc<dyn Spawner>,
@@ -257,12 +260,19 @@ impl<B: Bundle + Clone + 'static> Plugin for AreasPlugin<B> {
             current: None,
             change: None,
             busy: false,
+            announce: Vec::new(),
             last_error: None,
             settings: self.settings,
             spawner: Rc::new(WithBundle(self.with.clone())),
         });
         world.register_event::<AreaChanged>();
         register_hooks(world);
+        // A restore replaces the run a kept announcement spoke of.
+        tungsten_core::save::on_restore(world, "areas_announce", |world| {
+            if let Some(areas) = world.get_resource_mut::<Areas>() {
+                areas.announce.clear();
+            }
+        });
         schedule.add(
             Stage::PreUpdate,
             system(AREAS_TRAVEL, areas_travel)
@@ -311,7 +321,9 @@ pub fn start(world: &mut World, room: &str) -> Result<SpawnedRoom, StartError> {
         .ok_or(StartError::NoDriver)?;
     let spawned = spawn_whole(world, &*spawner, room).map_err(StartError::Area)?;
     spawner.enter(world, room).map_err(StartError::Entry)?;
-    world.resource_mut::<Areas>().current = Some(room.to_owned());
+    let areas = world.resource_mut::<Areas>();
+    areas.current = Some(room.to_owned());
+    areas.announce.clear();
     Ok(spawned)
 }
 
@@ -352,6 +364,7 @@ fn areas_travel(world: &mut World) {
         return;
     };
     let Some(mut change) = areas.change.take() else {
+        announce(world);
         let waiting = world
             .get_resource::<TravelRequest>()
             .is_some_and(|request| request.waiting().is_some());
@@ -364,6 +377,29 @@ fn areas_travel(world: &mut World) {
         world.resource_mut::<Areas>().change = Some(change);
     } else {
         world.resource_mut::<Areas>().busy = false;
+    }
+    announce(world);
+}
+
+/// Sends each kept [`AreaChanged`], in order, in a frame whose game clock
+/// runs, where a fixed-step reader sees it: under a game's pause they
+/// wait, past their changes' ends when the pause outlasts them. A start or
+/// a restore drops them with the run they spoke of.
+fn announce(world: &mut World) {
+    let runs = world
+        .get_resource::<Time>()
+        .is_some_and(|time| time.delta() > 0.0);
+    let Some(areas) = world.get_resource_mut::<Areas>().filter(|_| runs) else {
+        return;
+    };
+    if areas.announce.is_empty() {
+        return;
+    }
+    let kept = std::mem::take(&mut areas.announce);
+    if let Some(queue) = world.get_resource_mut::<EventQueue<AreaChanged>>() {
+        for event in kept {
+            queue.send(event);
+        }
     }
 }
 
@@ -555,10 +591,9 @@ fn advance(world: &mut World, change: &mut Change) -> bool {
             true
         }
         Phase::In { elapsed, announce } => {
-            if let Some(event) = announce.take()
-                && let Some(queue) = world.get_resource_mut::<EventQueue<AreaChanged>>()
-            {
-                queue.send(event);
+            // Kept on the resource: a game's pause may outlast the change.
+            if let Some(event) = announce.take() {
+                world.resource_mut::<Areas>().announce.push(event);
             }
             *elapsed += dt;
             let progress = if settings.fade_in > 0.0 {

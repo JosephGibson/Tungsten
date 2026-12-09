@@ -495,7 +495,6 @@ fn stairway_travel_lands_on_its_places_floor() {
 }
 
 #[test]
-#[ignore = "kit-debug-pass F2"]
 fn area_changed_waits_for_the_first_frame_whose_clock_runs_under_a_pause() {
     let mut app = App::new(Config::default()).expect("App::new failed");
     app.add_plugins(KitPlugins::set());
