@@ -228,3 +228,9 @@ What is being worked on, what comes next and what waits, one line per item ([ope
 - `tiles` on a tile's join with itself: a set's seam bands match its first tile's, never a tile's left edge its own right, so the look trial's floor grid (2026-12-08) passed; a rule on the step across the join, calibrated on the accepted tiles (`D-340`).
 - `overlay` over several colours: it judges a frame over one `over` colour, so the look trial's splash, within its `most` of 56 over one, lifted about 64 over darker mud (`D-340`).
 - A frame-edge check: no check reads art cut by a frame's left or right edge, and 01's locked beetle charge and paw frames hold 12 to 21 opaque pixels in their last column (the look trial, 2026-12-08) (`D-340`).
+- `burn_fuel` writes a simulated stat's mirror, not its span (`kit/sim`; 8.10's debug pass, D1's review).
+- A cost that names a derived stat is free: `add_delta` answers false for one, and the ability, air jump and smart-object stock callers fall back to the mirror, which the holder's next event writes again; refuse such a cost at its load (8.10's debug pass, D8's review).
+- A sim status on an entity whose `sim` component is removed never ends (`kit/damage/effects.rs`; 8.10's debug pass, D6's review).
+- A room's own saved character with a mind and no `sim` keeps its `using` status through an unload (`tungsten/areas.rs`; 8.10's debug pass, E6's second half).
+- `catch_up_arrivals` takes its arrivals before it checks that the clock has started, so an early return drops them (`kit/sim/activity.rs`; 8.10's debug pass, RT-3's review).
+- A contributor counted again in a space, at a load's outdoors or an area entered again, puts its lines back only at its next event (`kit/sim/spaces.rs`; 8.10's debug pass, RT-1's review).
