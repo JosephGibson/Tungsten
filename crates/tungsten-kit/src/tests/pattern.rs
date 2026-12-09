@@ -1172,3 +1172,97 @@ fn a_run_on_the_workers_equals_the_serial_one_bit_for_bit() {
         }
     }
 }
+
+// The kit debug pass, slice K: a holder's draws' key in a World that saves,
+// and the inputs `explain_steer` reads.
+
+#[test]
+#[ignore = "kit-debug-pass K2"]
+fn a_saved_holder_and_an_unsaved_one_wander_by_keys_of_their_own() {
+    use tungsten_core::save::{Saved, name, take_id};
+    let (mut world, mut schedule) = rig();
+    // A World that saves: a naming gives it its save state.
+    let camp = world.spawn();
+    name(&mut world, camp, None, "camp").unwrap();
+    entry(
+        &mut world,
+        "roam",
+        json!({ "contributors": [{ "wander": {} }] }),
+    );
+    let unsaved = holder(&mut world, Vec2::new(100.0, 100.0), "roam");
+    let other = holder(&mut world, Vec2::new(300.0, 100.0), "roam");
+    let saved = holder(&mut world, Vec2::new(500.0, 100.0), "roam");
+    // The run's save IDs count from 0, as entity indices do: the saved
+    // holder's is the unsaved one's index.
+    let id = loop {
+        let id = take_id(&mut world).expect("the run's next ID");
+        if id.0 == u64::from(unsaved.id()) {
+            break id;
+        }
+    };
+    world.insert(saved, Saved::kept(id));
+    // Each one's heading every half period, over four periods.
+    let mut headings = [Vec::new(), Vec::new(), Vec::new()];
+    for _ in 0..8 {
+        steps(&mut world, &mut schedule, 45);
+        for (kept, entity) in headings.iter_mut().zip([unsaved, other, saved]) {
+            kept.push(pattern_of(&world, entity).heading().expect("it wanders"));
+        }
+    }
+    let [unsaved_headings, other_headings, saved_headings] = headings;
+    assert_ne!(
+        unsaved_headings, other_headings,
+        "two unsaved holders wander apart"
+    );
+    assert_ne!(
+        saved_headings,
+        unsaved_headings,
+        "the holder saved under ID {} and the unsaved one at index {} wander as one",
+        id.0,
+        unsaved.id()
+    );
+}
+
+#[test]
+#[ignore = "kit-debug-pass K3"]
+fn explain_steer_gives_the_speed_the_step_chose_by_an_alignment() {
+    let (mut world, mut schedule) = rig();
+    entry(
+        &mut world,
+        "flock",
+        json!({ "contributors": [{ "alignment": {} }] }),
+    );
+    // At rest, on a 60 px/s mover.
+    let follower = world.spawn_with((
+        Position(Vec2::new(100.0, 100.0)),
+        TopDownMover::new(60.0),
+        Pattern::new("flock"),
+    ));
+    // A member moving east at 30 px/s.
+    let mut east = TopDownMover::new(30.0);
+    east.set_direction(Vec2::X);
+    world.spawn_with((
+        Position(Vec2::new(120.0, 100.0)),
+        Velocity(Vec2::new(30.0, 0.0)),
+        east,
+    ));
+    step(&mut world, &mut schedule);
+    let pattern = pattern_of(&world, follower);
+    assert!(
+        pattern.heading().is_some_and(|heading| heading.x > 0.999) && pattern.speed() == 1.0,
+        "the step read it at rest, so it takes the herd's whole heading: {pattern:?}"
+    );
+    let record = explain_steer(&world, follower).expect("a record");
+    assert_eq!(
+        record.speed.to_bits(),
+        pattern.speed().to_bits(),
+        "the record's speed is {} and the step's {}, its mover at {} px/s since: {record}",
+        record.speed,
+        pattern.speed(),
+        world
+            .get::<TopDownMover>(follower)
+            .unwrap()
+            .velocity()
+            .length()
+    );
+}

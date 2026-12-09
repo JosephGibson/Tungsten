@@ -1429,3 +1429,76 @@ fn a_status_gained_after_a_load_draws_the_kept_runs_level_on_a_holder_wearing_an
         "Cole's fever drew another level after the load: its serial is {loaded_serial} there and {kept_serial} in the kept run"
     );
 }
+
+// The kit debug pass, slice K: a wander's keyed draws after a load.
+
+#[test]
+#[ignore = "kit-debug-pass K1"]
+fn a_wanderers_headings_after_a_load_are_the_kept_runs() {
+    use crate::ai::pattern::{Pattern, PatternEntry};
+    use crate::motion::top_down::TopDownMover;
+    // A saved wanderer alone on a `wander` entry at inertia 0, so its
+    // heading is its periods' draws' alone: its last heading, which no save
+    // holds and a load chooses again, has no part in it.
+    let roaming = |fresh: bool| {
+        let (mut world, schedule) = rig(SimPlugin::new());
+        if fresh {
+            churn(&mut world);
+        }
+        let roam: PatternEntry =
+            serde_json::from_value(json!({ "inertia": 0, "contributors": [{ "wander": {} }] }))
+                .unwrap();
+        world.resource_mut::<DataRegistry>().insert("roam", roam);
+        let wanderer = world.spawn_with((
+            Position(Vec2::ZERO),
+            TopDownMover::new(60.0),
+            Pattern::new("roam"),
+        ));
+        name(&mut world, wanderer, None, "wanderer").unwrap();
+        (world, schedule)
+    };
+    // Its heading after each of the next `count` steps.
+    let headings = |world: &mut World, schedule: &mut Schedule, count: usize| -> Vec<Vec2> {
+        (0..count)
+            .map(|_| {
+                step(world, schedule);
+                let wanderer = named(world, "wanderer");
+                let pattern = world.get::<Pattern>(wanderer).unwrap();
+                pattern.heading().expect("it wanders")
+            })
+            .collect()
+    };
+    // Ten seconds on, in the seventh of its 1.5 s periods.
+    let (mut kept, mut kept_schedule) = roaming(false);
+    headings(&mut kept, &mut kept_schedule, 600);
+    let save = saved(&kept);
+    let (mut loaded, mut loaded_schedule) = roaming(true);
+    let report = restore_world(&mut loaded, &save, &(Restored,)).unwrap();
+    assert!(report.is_clean(), "{report:?}");
+    assert_eq!(
+        loaded.resource::<KitRng>().seed(),
+        kept.resource::<KitRng>().seed(),
+        "one seed"
+    );
+    // Both four periods on.
+    let kept_on = headings(&mut kept, &mut kept_schedule, 360);
+    let loaded_on = headings(&mut loaded, &mut loaded_schedule, 360);
+    // Sensitive: the kept run's heading turns over those periods.
+    assert!(
+        kept_on.iter().any(|heading| *heading != kept_on[0]),
+        "the kept run turns"
+    );
+    let bits = |heading: &Vec2| heading.to_array().map(f32::to_bits);
+    let first = kept_on
+        .iter()
+        .zip(&loaded_on)
+        .position(|(kept, loaded)| bits(kept) != bits(loaded));
+    assert_eq!(
+        first.map(|at| (at + 1, kept_on[at], loaded_on[at])),
+        None,
+        "the first step after the load whose heading leaves the kept run's, the kept run's \
+         heading there and the loaded one's; the kept clock reads {:.2} s and the loaded {:.2} s",
+        kept.resource::<Time>().elapsed(),
+        loaded.resource::<Time>().elapsed()
+    );
+}
