@@ -472,7 +472,6 @@ fn a_spoiling_item_is_stamped_on_landing() {
 // The kit debug pass, slice B: the two recorded rows on a laid drop.
 
 #[test]
-#[ignore = "kit-debug-pass KI-96"]
 fn a_laid_drop_lies_on_the_ground_after_a_save_and_load() {
     let rig_with_dropper = || {
         let (mut world, schedule) = rig();
@@ -499,6 +498,35 @@ fn a_laid_drop_lies_on_the_ground_after_a_save_and_load() {
         [("oil_flask".to_owned(), 2)],
         "the drop that lay on the ground at the save lies there after the load"
     );
+}
+
+#[test]
+fn a_laid_drop_is_saved_where_its_dropper_is() {
+    let area_of = |world: &mut World, dropper: Entity| {
+        give(world, dropper, "oil_flask", 1);
+        let drop = drop_item(world, dropper, 0, 1).unwrap();
+        world
+            .get::<saves::Saved>(drop)
+            .map(|saved| saved.area().map(str::to_owned))
+    };
+    // A World that saves nothing lays it as before.
+    let (mut world, _) = rig();
+    let nobody = collector(&mut world, 0.0, 4);
+    assert_eq!(area_of(&mut world, nobody), None);
+    // A dropper an area owns, one named globally, one no save holds.
+    let (mut world, _) = rig();
+    let owned = collector(&mut world, 0.0, 4);
+    saves::name(&mut world, owned, Some("yard"), "porter").unwrap();
+    let global = collector(&mut world, 50.0, 4);
+    saves::name(&mut world, global, None, "warden").unwrap();
+    let unsaved = collector(&mut world, 100.0, 4);
+    assert_eq!(
+        area_of(&mut world, owned),
+        Some(Some("yard".to_owned())),
+        "its dropper's area"
+    );
+    assert_eq!(area_of(&mut world, global), Some(None), "global");
+    assert_eq!(area_of(&mut world, unsaved), Some(None), "global");
 }
 
 #[test]

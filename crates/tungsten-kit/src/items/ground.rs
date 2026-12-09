@@ -265,7 +265,10 @@ fn check_ground(def: &GroundItemDef, world: &World) -> Result<(), MissingAsset> 
 /// base's `ground` prefab spawned at the holder's centre, on its floor
 /// under a [`Floors`] table (redo 8.13), refusing the holder for a second
 /// of game time; the new entity, or `None` for an empty cell, a count of
-/// 0, or a base with no `ground`.
+/// 0, or a base with no `ground`. While the World saves, the drop is a
+/// saved spawn of that prefab, showing the sprite variant its save ID
+/// picks: in the area that owns `holder`, and global for a holder no area
+/// owns, since the kit reads no room for one; a game re-homes that drop.
 pub fn drop_item(world: &mut World, holder: Entity, cell: usize, count: u32) -> Option<Entity> {
     let item = world.get::<Inventory>(holder)?.cell(cell)?.clone();
     let count = count.min(item.count());
@@ -289,16 +292,24 @@ pub fn drop_item(world: &mut World, holder: Entity, cell: usize, count: u32) -> 
 /// refusing `dropper` for a second of game time: [`drop_item`]'s
 /// landing, which a haul's `drop` and a hauler's laid cargo share (redo
 /// 8.9's second part, §2.4), stamped made now when its base spoils and it
-/// never was (§2.5). The new entity, or `None` for a base with no `ground`
-/// or a prefab that did not spawn.
+/// never was (§2.5). While the World saves, the spawn is a saved one, in
+/// the area that owns `dropper` and global for a dropper no area owns. The
+/// new entity, or `None` for a base with no `ground` or a prefab that did
+/// not spawn.
 pub(crate) fn lay(world: &mut World, item: &Item, at: Vec2, dropper: Entity) -> Option<Entity> {
     let ground = world
         .get_resource::<DataRegistry>()?
         .get::<ItemBase>(item.base())?
         .ground()?
         .to_owned();
-    let entity = match world.spawn_prefab(&ground, at) {
-        Ok(entity) => entity,
+    // Saved where its dropper is: in the area that owns it, else globally,
+    // so a save holds the drop as it holds what laid it.
+    let area = world
+        .get::<tungsten_core::save::Saved>(dropper)
+        .and_then(tungsten_core::save::Saved::area)
+        .map(str::to_owned);
+    let entity = match world.prepare_prefab(&ground, at) {
+        Ok(prepared) => prepared.saved(world, area.as_deref()).spawn(world),
         Err(error) => {
             log::warn!("drop_item: `{ground}` did not spawn: {error}");
             return None;
