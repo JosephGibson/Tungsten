@@ -4228,6 +4228,7 @@ const NO_RESTORE: &str = "the target has no Stats with the restore's stat and it
 const SUPPRESSED: &str = "the target carries a suppressing tag";
 const NO_BUILD: &str = "the status builds no intensity";
 const NO_FUEL: &str = "the holder has no Stats with the fuel's stat";
+const NO_DELTA: &str = "the sim takes no amount on the restore's stat, a derived one";
 
 /// Traces why `request`'s work on `target` did not run.
 fn skip(world: &mut World, target: Entity, action: &'static str, why: &'static str) {
@@ -4525,7 +4526,9 @@ fn raise_settled(
     let raised = (settled + f64::from(restore.amount) * factor)
         .min(cap)
         .min(f64::from(f32::MAX));
-    crate::sim::add_delta(world, target, &restore.stat, raised - settled);
+    if !crate::sim::add_delta(world, target, &restore.stat, raised - settled) {
+        skip(world, target, "restore", NO_DELTA);
+    }
 }
 
 /// Lands `count` of `instance`'s restore payloads on `target` at once, when

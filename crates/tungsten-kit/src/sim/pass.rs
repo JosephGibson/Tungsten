@@ -1887,10 +1887,22 @@ pub fn changed(world: &mut World, entity: Entity) {
 /// within its clamp (redo 8.9): the holder settled, the span's value now
 /// moved, the span anchored there and the mirror written, so the next read
 /// of the base sees it. False, changing nothing, when `entity` does not
-/// simulate `stat`.
+/// simulate `stat`, or `stat` is a derived one: its value is its source's,
+/// read again at each event, and the holder's next one writes its mirror
+/// again, whatever a caller did to it on this answer.
 pub fn add_delta(world: &mut World, entity: Entity, stat: &str, amount: f64) -> bool {
     let id = StatId::of(stat);
     if !world.has::<SimState>(entity) || !amount.is_finite() {
+        return false;
+    }
+    let derived = world
+        .get_resource::<SimTable>()
+        .and_then(|table| table.find(id))
+        .is_some_and(|compiled| compiled.from.is_some());
+    if derived {
+        if !in_process(world, entity) {
+            changed(world, entity);
+        }
         return false;
     }
     // A holder's own output: its span, anchored at the event, moves there.

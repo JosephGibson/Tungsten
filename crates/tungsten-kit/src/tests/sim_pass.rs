@@ -1821,7 +1821,6 @@ fn an_occupant_settled_ahead_of_its_deferred_space_ends_at_the_values_of_no_defe
 }
 
 #[test]
-#[ignore = "kit-debug-pass D8"]
 fn add_delta_on_a_derived_stat_moves_it_or_answers_false() {
     let (mut world, mut schedule) = rig();
     declare_more(
