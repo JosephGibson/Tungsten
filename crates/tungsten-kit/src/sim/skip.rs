@@ -1,7 +1,9 @@
 //! The skip (redo 8.9's §5.6): world time run forward in one call, every
 //! holder's events in the live pass's order and the storyteller's checks,
 //! until a time, the first time a watched holder's `wake` band enters or a
-//! check that fires; nothing moves or chooses.
+//! check that fires. No step runs: its minded holders choose in abstract
+//! mode and stand at their activities' spots at its end, and nothing else
+//! moves or chooses.
 
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
