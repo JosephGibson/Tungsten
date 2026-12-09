@@ -1557,7 +1557,6 @@ fn a_toward_that_reached_a_moving_from_target_waits_for_the_grid() {
 }
 
 #[test]
-#[ignore = "kit-debug-pass D1"]
 fn a_periodic_restore_keeps_its_holders_sim_status_spans() {
     let (mut world, mut schedule) = rig();
     effect(

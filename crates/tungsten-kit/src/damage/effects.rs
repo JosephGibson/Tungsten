@@ -4485,14 +4485,7 @@ fn restore_stat(world: &mut World, target: Entity, restore: &Restore, factor: f6
             skip(world, target, "restore", NO_RESTORE);
             return;
         };
-        let cap = f64::from(cap);
-        if settled >= cap {
-            return;
-        }
-        let raised = (settled + f64::from(restore.amount) * factor)
-            .min(cap)
-            .min(f64::from(f32::MAX));
-        crate::sim::add_delta(world, target, &restore.stat, raised - settled);
+        raise_settled(world, target, restore, factor, settled, cap);
         return;
     }
     let Some(stats) = world.get_mut::<Stats>(target) else {
@@ -4512,6 +4505,26 @@ fn restore_stat(world: &mut World, target: Entity, restore: &Restore, factor: f6
     stats.set_base(&restore.stat, raised as f32);
 }
 
+/// [`restore_stat`]'s raise of a stat the sim owns, from its `settled`
+/// value up to `cap`: a delta now, which is a sim event of `target`'s.
+fn raise_settled(
+    world: &mut World,
+    target: Entity,
+    restore: &Restore,
+    factor: f64,
+    settled: f64,
+    cap: f32,
+) {
+    let cap = f64::from(cap);
+    if settled >= cap {
+        return;
+    }
+    let raised = (settled + f64::from(restore.amount) * factor)
+        .min(cap)
+        .min(f64::from(f32::MAX));
+    crate::sim::add_delta(world, target, &restore.stat, raised - settled);
+}
+
 /// Lands `count` of `instance`'s restore payloads on `target` at once, when
 /// its effect has a restore.
 fn restore_instance(world: &mut World, target: Entity, instance: &EffectInstance, count: u32) {
@@ -4524,6 +4537,25 @@ fn restore_instance(world: &mut World, target: Entity, instance: &EffectInstance
         return;
     };
     restore_stat(world, target, &restore, factor * f64::from(count));
+}
+
+/// `count` of `instance`'s restore payloads as one landing on a stat the sim
+/// owns, for [`raise_settled`]: the restore, its factor and the cap as it
+/// reads now. `None` for any other restore, which lands at once.
+fn sim_restore(
+    world: &World,
+    target: Entity,
+    instance: &EffectInstance,
+    count: u32,
+) -> Option<(Restore, f64, f32)> {
+    let effect = definition(world, &instance.effect)?;
+    let restore = effect.restore.restore()?;
+    if !crate::sim::pass::simulated(world, target, &restore.stat) {
+        return None;
+    }
+    let cap = world.get::<Stats>(target)?.get(&restore.max)?;
+    let factor = effect.payload_factor(instance.factor) * f64::from(count);
+    Some((restore.clone(), factor, cap))
 }
 
 /// Whether `entity` carries a tag that holds `instance`'s effect.
@@ -5545,6 +5577,7 @@ impl Ticker {
         for effect in effects.pending.drain(..) {
             queue_request(world, EffectRequest::new(entity, effect), false);
         }
+        let mut restores = Vec::new();
         if dt > 0.0 {
             let mut i = 0;
             while i < effects.instances.len() {
@@ -5564,8 +5597,15 @@ impl Ticker {
                     i += 1;
                     continue;
                 };
+                // A restore on a stat the sim owns is a sim event, which
+                // reads the entity's `Effects`: it lands once they are back,
+                // under the cap of its place here. Any other lands at once.
                 if ticked.landed > 0 {
-                    restore_instance(world, entity, &effects.instances[i], ticked.landed);
+                    let instance = &effects.instances[i];
+                    match sim_restore(world, entity, instance, ticked.landed) {
+                        Some(landing) => restores.push(landing),
+                        None => restore_instance(world, entity, instance, ticked.landed),
+                    }
                 }
                 let mut step = ticked.end;
                 if let Some(amount) = ticked.burn
@@ -5601,6 +5641,11 @@ impl Ticker {
             }
         }
         put_back(world, entity, effects);
+        for (restore, factor, cap) in restores {
+            if let Some(settled) = crate::sim::pass::settled_value(world, entity, &restore.stat) {
+                raise_settled(world, entity, &restore, factor, settled, cap);
+            }
+        }
         self.list_looks(world, entity);
         for payload in self.payloads.drain(..) {
             match payload {
@@ -5688,8 +5733,9 @@ fn follow_intensity(world: &mut World, entity: Entity, effects: &mut Effects, i:
 /// emission's clock by the same time, its elapses one emission while the
 /// World holds chemistry; then its fuel's burn and its intensity's decay
 /// over the same time; then its time left, and what its end does, with the
-/// elapses, which a restore lands at once. `None`, with the instance as it
-/// was, while `entity` carries a tag that holds its effect.
+/// elapses, which a restore lands at once, or once the entity's instances
+/// have ticked on a stat the sim owns. `None`, with the instance as it was,
+/// while `entity` carries a tag that holds its effect.
 fn tick_instance(
     world: &World,
     entity: Entity,
@@ -5881,7 +5927,8 @@ fn tick_instance(
 /// lifetime (so no payload falls past the end), each elapse queueing a
 /// periodic [`DamageRequest`](crate::DamageRequest) or
 /// [`HealRequest`](crate::HealRequest) for this step's damage resolve, at
-/// most 16 a step, a restore's raising its stat's base at once, and counts
+/// most 16 a step, a restore's raising its stat's base at once (a stat the
+/// sim owns once the entity's instances have ticked), and counts
 /// its time left, unless the entity carries a `suppressed_by` tag, which
 /// holds the instance whole for the step: at 0, `clear` removes the
 /// instance with its modifiers and tags, sends [`EffectExpired`] and queues

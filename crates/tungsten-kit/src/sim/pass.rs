@@ -1894,6 +1894,14 @@ pub(crate) fn settled_value(world: &mut World, entity: Entity, stat: &str) -> Op
     Some(span.value_at(now.max(span.t0)))
 }
 
+/// Whether `entity` simulates `stat` as it stands, with no settle: what
+/// [`settled_value`] answers for.
+pub(crate) fn simulated(world: &World, entity: Entity, stat: &str) -> bool {
+    world
+        .get::<SimState>(entity)
+        .is_some_and(|state| state.span_of(StatId::of(stat)).is_some())
+}
+
 /// Whether `entity` can spend `amount` of `stat`: for a stat it
 /// simulates, its settled value now less the amount at least the stat's
 /// minimum, so a clamp never makes a use free; for any other, a base of at
