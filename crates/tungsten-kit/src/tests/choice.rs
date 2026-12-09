@@ -389,3 +389,157 @@ fn the_explain_choice_probe_returns_the_table() {
         ScriptHooks::read_probe(&world, EXPLAIN_CHOICE, &json!({ "entity": "nobody" })).is_err()
     );
 }
+
+#[test]
+#[ignore = "kit-debug-pass J8"]
+fn a_cover_points_row_counts_the_places_others_hold_on_its_own_square() {
+    use crate::ai::mind::tests::rig;
+    use crate::ai::perception::{Perception, Sense};
+    use crate::intent::action_input::Intent;
+    use crate::motion::top_down::TopDownMover;
+    use crate::nav::navigator::{NavGoal, Navigator};
+    use tungsten_core::{LayerKind, TilemapData, TilemapInstance};
+    let (mut world, mut schedule) = rig();
+    // A 20 × 12 field of 16 px cells, a wall down column 10, rows 3 to 7.
+    let mut map = TilemapData::new(16, 16, 20, 12);
+    let solid = map.add_tile("solid");
+    let layer = map.add_layer("walls", LayerKind::Collision);
+    for row in 3..=7 {
+        map.set_tile(layer, 10, row, solid);
+    }
+    world
+        .resource_mut::<TilemapRegistry>()
+        .insert("walls".into(), map);
+    let placed = world.spawn();
+    world.insert(placed, TilemapInstance::new("walls", Vec2::ZERO));
+    insert_behaviour(
+        &mut world,
+        "take_cover",
+        json!({ "steps": [{ "go": "spot" }, { "wait": "rethink" }] }),
+    );
+    insert_mind(
+        &mut world,
+        "trooper",
+        json!({ "considerations": [
+            { "input": "cover", "with": { "any": ["advert.cover"] } },
+            { "input": "distance", "curve": "falloff" }
+        ], "hostile": { "any": ["team.player"] },
+        "cover": { "advert": { "id": "cover", "tags": ["advert.cover"], "behaviour": "take_cover" } } }),
+    );
+    let cell = |col: u32, row: u32| Vec2::new(col as f32 * 16.0 + 8.0, row as f32 * 16.0 + 8.0);
+    let foe = world.spawn_with((Position(cell(2, 5)), Tags::new(["team.player"])));
+    let trooper = |world: &mut World, at: Vec2| {
+        let mut perception = Perception::new();
+        perception.remember(Some(foe), cell(2, 5), Sense::Seen, 0.5);
+        let mut navigator = Navigator::new(NavGoal::point(at));
+        navigator.set_on(false);
+        world.spawn_with((
+            Position(at),
+            TopDownMover::new(120.0),
+            navigator,
+            Intent::default(),
+            perception,
+            Mind::new("trooper"),
+        ))
+    };
+    // Two take a point each of the wall's five; a third looks on.
+    let first = trooper(&mut world, cell(14, 4));
+    let second = trooper(&mut world, cell(14, 6));
+    step(&mut world, &mut schedule);
+    assert!(reservation_of(&world, first).is_some() && reservation_of(&world, second).is_some());
+    let third = trooper(&mut world, cell(14, 5));
+    let record = explain_choice(&world, third).unwrap();
+    let covers: Vec<(usize, u16)> = record
+        .candidates
+        .iter()
+        .filter(|candidate| candidate.advert == "cover")
+        .map(|candidate| (candidate.held, candidate.capacity))
+        .collect();
+    assert_eq!(
+        covers,
+        [(0, 1); 3],
+        "the three points no other holds, each 0/1:\n{record}"
+    );
+}
+
+#[test]
+#[ignore = "kit-debug-pass J9"]
+fn a_kept_choice_lists_the_weight_lines_as_its_weights_read_them() {
+    use crate::ai::mind::tests::{rig, steps};
+    use crate::damage::effects::{Effect, EffectsPlugin};
+    use tungsten_core::DataRef;
+    let (mut world, mut schedule) = rig();
+    EffectsPlugin.build(&mut schedule, &mut world);
+    schedule.resolve().unwrap();
+    let calming: Effect = serde_json::from_value(json!({ "grant": ["status.calm"] })).unwrap();
+    world
+        .resource_mut::<DataRegistry>()
+        .insert("calming", calming);
+    insert_behaviour(
+        &mut world,
+        "linger",
+        json!({ "steps": [{ "use": {} }, { "wait": "rethink" }] }),
+    );
+    insert_mind(
+        &mut world,
+        "pulled",
+        json!({ "considerations": [
+            { "input": { "stat": "pull_a" }, "with": { "any": ["advert.a"] } },
+            { "input": { "stat": "pull_b" }, "with": { "any": ["advert.b"] } }
+        ], "recheck": { "near": 60, "far": 60 } }),
+    );
+    // A soak whose `using` status calms its user, and a bench.
+    let soak = Advert::new("soak", "linger")
+        .with_tags(["advert.a"])
+        .with_hours(1.0)
+        .with_using(DataRef::by_id("calming"));
+    let spa = world.spawn_with((Position(Vec2::new(10.0, 0.0)), SmartObject::new([soak])));
+    let bench = world.spawn_with((
+        Position(Vec2::new(20.0, 0.0)),
+        SmartObject::new([Advert::new("sit", "loiter").with_tags(["advert.b"])]),
+    ));
+    // Calm, the holder weighs everything threefold.
+    let mut stats = Stats::new().with("pull_a", 0.5).with("pull_b", 0.2);
+    stats.add_line(
+        "weight",
+        "mood:calm",
+        Line::new(Modifier::Mul(3.0)).while_holder(TagFilter::new().all(["status.calm"])),
+    );
+    let tobin = world.spawn_with((
+        Position(Vec2::ZERO),
+        stats,
+        Tags::new(["team.player"]),
+        Mind::new("pulled"),
+    ));
+    steps(&mut world, &mut schedule, 2);
+    assert_eq!(world.get::<Mind>(tobin).unwrap().object(), Some(spa));
+    assert!(
+        world.get::<Tags>(tobin).unwrap().has("status.calm"),
+        "its use's status"
+    );
+    // The bench pulls harder: the recheck switches, ending the status.
+    world
+        .get_mut::<Stats>(tobin)
+        .unwrap()
+        .set_base("pull_b", 0.9);
+    world.insert_resource(KitExplain::new());
+    crate::ai::mind::rethink(&mut world, tobin);
+    step(&mut world, &mut schedule);
+    let record = world
+        .resource::<KitExplain>()
+        .last_choice()
+        .expect("think's record");
+    let won = record.won().expect("a winner");
+    assert_eq!(won.object, bench, "it switched");
+    assert!((won.weight - 3.0).abs() < 1e-6, "read calm: {}", won.weight);
+    let lines: Vec<(&str, &LineOutcome)> = won
+        .lines
+        .iter()
+        .map(|line| (line.source.as_str(), &line.outcome))
+        .collect();
+    assert_eq!(
+        lines,
+        [("mood:calm", &LineOutcome::Applied)],
+        "the line its weight of 3 took:\n{record}"
+    );
+}

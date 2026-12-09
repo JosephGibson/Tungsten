@@ -876,3 +876,79 @@ fn a_haul_runs_on_past_its_pick_up() {
     assert_eq!(laid, [Vec2::new(216.0, 0.0)], "in the yard's cell");
     assert!(!world.has::<Hauling>(tobin));
 }
+
+#[test]
+#[ignore = "kit-debug-pass J3"]
+fn a_failing_when_aborts_a_machine_behaviour() {
+    let (mut world, mut schedule) = rig();
+    near_mind(&mut world);
+    insert_behaviour(&mut world, "game_run", json!({ "machine": true }));
+    let open = Advert::new("pray", "game_run").with_when(Condition::flag("open").for_game());
+    let shrine = object(&mut world, Vec2::new(10.0, 0.0), vec![open]);
+    world.resource_mut::<Flags>().set("open", true);
+    let tobin = holder(&mut world, Vec2::ZERO, "near");
+    step(&mut world, &mut schedule);
+    assert_eq!(mind(&world, tobin).behaviour(), Some("game_run"));
+    assert_eq!(reserved(&world, shrine, "pray"), 1);
+    world.resource_mut::<Flags>().set("open", false);
+    steps(&mut world, &mut schedule, 2);
+    assert_eq!(reserved(&world, shrine, "pray"), 0, "its place is dropped");
+    assert_eq!(
+        (mind(&world, tobin).behaviour(), counts(&world).aborted()),
+        (None, 1),
+        "its `when` failed and its place dropped: the machine behaviour aborts"
+    );
+}
+
+#[test]
+#[ignore = "kit-debug-pass J5"]
+fn a_switch_to_a_behaviour_without_a_go_stops_the_walk_to_the_released_place() {
+    let (mut world, mut schedule) = rig();
+    insert_behaviour(
+        &mut world,
+        "stroll",
+        json!({ "steps": [{ "go": "spot" }, { "wait": "rethink" }] }),
+    );
+    insert_mind(
+        &mut world,
+        "pulled",
+        json!({ "considerations": [
+            { "input": { "stat": "pull_a" }, "with": { "any": ["advert.a"] } },
+            { "input": { "stat": "pull_b" }, "with": { "any": ["advert.b"] } }
+        ], "recheck": { "near": 60, "far": 60 } }),
+    );
+    let post = object(
+        &mut world,
+        Vec2::new(300.0, 0.0),
+        vec![Advert::new("go", "stroll").with_tags(["advert.a"])],
+    );
+    let bench = object(
+        &mut world,
+        Vec2::new(0.0, 200.0),
+        vec![Advert::new("sit", "loiter").with_tags(["advert.b"])],
+    );
+    let tobin = walker(&mut world, Vec2::ZERO, "pulled");
+    world.insert(tobin, Stats::new().with("pull_a", 0.5).with("pull_b", 0.2));
+    steps(&mut world, &mut schedule, 20);
+    assert_eq!(mind(&world, tobin).object(), Some(post));
+    assert!(position(&world, tobin).x > 20.0, "on its way to the post");
+    // The bench pulls harder: its recheck switches to `loiter`, which has
+    // no `go`.
+    world
+        .get_mut::<Stats>(tobin)
+        .unwrap()
+        .set_base("pull_b", 0.9);
+    rethink(&mut world, tobin);
+    step(&mut world, &mut schedule);
+    assert_eq!(mind(&world, tobin).object(), Some(bench));
+    assert_eq!(mind(&world, tobin).behaviour(), Some("loiter"));
+    assert_eq!(reserved(&world, post, "go"), 0, "the post's place released");
+    let switched = position(&world, tobin);
+    steps(&mut world, &mut schedule, 60);
+    let walked = position(&world, tobin).distance(switched);
+    assert!(
+        walked <= 4.0,
+        "its walk to the released place stops at the switch: {walked} px on, at {}",
+        position(&world, tobin)
+    );
+}

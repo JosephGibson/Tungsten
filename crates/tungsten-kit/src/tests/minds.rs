@@ -1721,3 +1721,139 @@ fn a_run_with_cargo_skips_timed_rechecks() {
     assert_eq!(counts(&world).aborted(), 0, "the haul ran to its drop");
     assert_eq!(counts(&world).ended(), 1);
 }
+
+#[test]
+#[ignore = "kit-debug-pass J2"]
+fn a_mind_held_while_its_choice_waits_past_the_budget_chooses_nothing() {
+    let (mut world, mut schedule) = rig();
+    world.insert_resource(MindBudget::new(1));
+    insert_mind(
+        &mut world,
+        "jammable",
+        json!({ "considerations": [{ "input": "distance", "curve": "falloff" }],
+                "hold": { "any": ["status.jammed"] } }),
+    );
+    let bench = object(
+        &mut world,
+        Vec2::new(10.0, 0.0),
+        vec![Advert::new("sit", "loiter").with_capacity(8)],
+    );
+    let first = holder(&mut world, Vec2::ZERO, "jammable");
+    let second = holder(&mut world, Vec2::ZERO, "jammable");
+    world.insert(second, Tags::new(["team.player"]));
+    step(&mut world, &mut schedule);
+    assert_eq!(counts(&world).choices(), 1, "a budget of one");
+    assert!(mind(&world, first).behaviour().is_some());
+    assert_eq!(mind(&world, second).behaviour(), None, "it waits");
+    // Jammed while its choice waits in the queue.
+    world
+        .get_mut::<Tags>(second)
+        .unwrap()
+        .insert("status.jammed");
+    step(&mut world, &mut schedule);
+    assert_eq!(
+        (
+            counts(&world).choices(),
+            mind(&world, second).behaviour(),
+            reserved(&world, bench, "sit")
+        ),
+        (1, None, 1),
+        "no choice while held: the waiting one is not served"
+    );
+}
+
+#[test]
+#[ignore = "kit-debug-pass J4"]
+fn the_stat_input_reads_a_simulated_stat_at_the_steps_world_time() {
+    let (mut world, mut schedule) = rig_with(true);
+    let calendar: crate::sim::Calendar = serde_json::from_value(json!({
+        "ratio": 3600, "start": { "hour": 8 }, "seasons": [{ "name": "year", "days": 360 }]
+    }))
+    .unwrap();
+    world
+        .resource_mut::<DataRegistry>()
+        .insert("days", calendar);
+    declare(
+        &mut world,
+        json!({
+            "fatigue": { "min": 0, "max": 1, "rate": "fatigue_rate" },
+            "fatigue_rate": { "min": -10, "max": 10 }
+        }),
+    );
+    insert_mind(
+        &mut world,
+        "weary",
+        json!({ "considerations": [{ "input": { "stat": "fatigue" } }],
+                "recheck": { "near": 600, "far": 600 } }),
+    );
+    let cot = object(
+        &mut world,
+        Vec2::new(10.0, 0.0),
+        vec![Advert::new("rest", "loiter")],
+    );
+    // A tenth an hour from 0, its bound ten hours off: no event on the way.
+    let tired = Stats::new()
+        .with("fatigue", 0.0)
+        .with_bounds("fatigue", 0.0, 1.0)
+        .with("fatigue_rate", 0.1);
+    let tobin = world.spawn_with((
+        Position(Vec2::ZERO),
+        tired,
+        SimState::new(),
+        Mind::new("weary"),
+    ));
+    // Five world hours, a world minute a step.
+    steps(&mut world, &mut schedule, 300);
+    assert_eq!(mind(&world, tobin).object(), None, "rested at its start");
+    rethink(&mut world, tobin);
+    step(&mut world, &mut schedule);
+    let now = world.resource::<SimClock>().now();
+    let span = world
+        .get::<SimState>(tobin)
+        .unwrap()
+        .value("fatigue", now)
+        .unwrap();
+    assert!((span - 0.5).abs() < 0.01, "five hours at 0.1: {span}");
+    let chosen = mind(&world, tobin);
+    assert!(
+        chosen.object() == Some(cot) && (chosen.score() - span).abs() < 0.01,
+        "its `stat` input reads fatigue now, {span}: it chose {:?} at {}",
+        chosen.object(),
+        chosen.score()
+    );
+}
+
+#[test]
+#[ignore = "kit-debug-pass J6"]
+fn a_character_on_another_floor_is_no_candidate_of_a_scan_or_of_explain_choice() {
+    use tungsten_core::{Above, PhysicsLayers, insert_floors, set_floor};
+    let (mut world, mut schedule) = rig();
+    let physics = PhysicsLayers::new([("world".to_owned(), 0), ("world_1".to_owned(), 1)]);
+    let levels: [(i8, &[&str]); 1] = [(1, &["world_1"])];
+    let table = Floors::new(24.0, Above::Hide, &["world"], &levels, &physics).unwrap();
+    assert!(insert_floors(&mut world, table));
+    insert_mind(
+        &mut world,
+        "near",
+        json!({ "considerations": [{ "input": "distance", "curve": "falloff" }] }),
+    );
+    // A character offering a seat 20 px off, a floor up.
+    let upstairs = world.spawn_with((
+        Position(Vec2::new(20.0, 0.0)),
+        TopDownMover::new(60.0),
+        SmartObject::new([Advert::new("sit", "loiter")]),
+    ));
+    set_floor(&mut world, upstairs, 1);
+    let tobin = holder(&mut world, Vec2::ZERO, "near");
+    let explained = crate::ai::choice::explain_choice(&world, tobin)
+        .unwrap()
+        .won()
+        .map(|won| won.object);
+    // Its first choosing step: the index not yet built for adverts.
+    step(&mut world, &mut schedule);
+    assert_eq!(
+        (explained, mind(&world, tobin).object()),
+        (None, None),
+        "{upstairs:?} is a floor up: no winner of `explain_choice`, no choice of the scan"
+    );
+}

@@ -472,3 +472,72 @@ fn the_load_refuses_threat_inputs_without_a_curve() {
     assert_eq!(missing.id, "nowhere");
     let _ = (TagFilter::new(), Schedule::new());
 }
+
+#[test]
+#[ignore = "kit-debug-pass J7"]
+fn a_held_cover_point_past_the_rules_max_is_scored_with_its_inertia() {
+    let (mut world, mut schedule) = rig();
+    // A wall down column 6 and one along row 3 from column 13 to the edge.
+    walls(
+        &mut world,
+        &[
+            "....................",
+            "....................",
+            "....................",
+            "......#......#######",
+            "......#.............",
+            "......#.............",
+            "......#.............",
+            "......#.............",
+            "....................",
+            "....................",
+            "....................",
+            "....................",
+        ],
+    );
+    insert_behaviour(
+        &mut world,
+        "take_cover",
+        json!({ "steps": [{ "go": "spot" }, { "wait": "rethink" }] }),
+    );
+    insert_mind(
+        &mut world,
+        "trooper",
+        json!({ "considerations": [
+            { "input": "cover", "with": { "any": ["advert.cover"] } },
+            { "input": "distance", "curve": "falloff" }
+        ], "hostile": { "any": ["team.player"] }, "inertia": 0.5,
+        "cover": { "advert": { "id": "cover", "tags": ["advert.cover"], "behaviour": "take_cover" },
+            "max": 1 } }),
+    );
+    // From the west the far wall alone covers: its nearest point is taken.
+    let foe = breacher(&mut world, cell(1, 2));
+    let holder = trooper(&mut world, cell(16, 5), foe, cell(1, 2));
+    step(&mut world, &mut schedule);
+    assert_eq!(reservation_of(&world, holder).unwrap().spot(), cell(7, 5));
+    // The threat moves north: the point under the near wall covers too, and
+    // the held one still does.
+    world
+        .get_mut::<Perception>(holder)
+        .unwrap()
+        .remember(Some(foe), cell(1, 0), Sense::Seen, 0.1);
+    let spots = cover_points(&world, holder, cell(1, 0), 256.0);
+    assert_eq!(
+        spots.first(),
+        Some(&cell(16, 4)),
+        "a nearer point: {spots:?}"
+    );
+    assert!(
+        spots.contains(&cell(7, 5)),
+        "its own still covers: {spots:?}"
+    );
+    crate::ai::mind::rethink(&mut world, holder);
+    step(&mut world, &mut schedule);
+    assert_eq!(counts(&world).lost(), 0, "its point still covers it");
+    // Scored, the held point leads: 0.92 and 0.5 of inertia over 0.99.
+    assert_eq!(
+        reservation_of(&world, holder).map(|held| held.spot()),
+        Some(cell(7, 5)),
+        "its held point is a candidate past `max`, its inertia read"
+    );
+}

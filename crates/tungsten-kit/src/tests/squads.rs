@@ -474,3 +474,41 @@ fn a_board_holds_hostile_by_each_members_stance() {
         "by tags alone, the freshest"
     );
 }
+
+#[test]
+#[ignore = "kit-debug-pass J1"]
+fn a_breaks_rethink_chooses_with_its_effect_applied() {
+    use crate::story::condition::Condition;
+    let (mut world, mut schedule) = squads_rig();
+    insert_mind(
+        &mut world,
+        "trooper",
+        json!({ "considerations": [{ "input": "distance", "curve": "falloff" }],
+        "recheck": { "near": 60, "far": 60 } }),
+    );
+    let rule = json!({ "id": "a", "morale": { "loss": 0.6, "below": 0.5, "effect": "routed" } });
+    let fallen = member(&mut world, Vec2::ZERO, rule.clone());
+    let survivor = member(&mut world, Vec2::new(20.0, 0.0), rule);
+    world.insert(survivor, Mind::new("trooper"));
+    // The way out is offered to the routed alone.
+    let routed = Condition::tags(TagFilter::new().all(["squad.routed"])).for_other();
+    let exit = world.spawn_with((
+        Position(Vec2::new(60.0, 0.0)),
+        SmartObject::new([Advert::new("flee", "loiter").with_when(routed)]),
+    ));
+    step(&mut world, &mut schedule);
+    let chosen = world.get::<Mind>(survivor).unwrap();
+    assert_eq!(chosen.behaviour(), None, "unrouted, it is offered nothing");
+    let choices = counts(&world).choices();
+    kill(&mut world, fallen);
+    step(&mut world, &mut schedule);
+    assert!(board(&world, "a").broken());
+    step(&mut world, &mut schedule);
+    assert!(world.get::<Tags>(survivor).unwrap().has("squad.routed"));
+    assert!(counts(&world).choices() > choices, "the break's rethink");
+    assert_eq!(
+        world.get::<Mind>(survivor).unwrap().object(),
+        Some(exit),
+        "the break's rethink reads the rout: the survivor flees"
+    );
+}
