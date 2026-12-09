@@ -741,3 +741,45 @@ fn a_schedules_load_check_holds_its_hours_to_the_worlds_calendar_before_the_firs
         "hour 21 of a 20-hour day is refused at the load"
     );
 }
+
+#[test]
+#[ignore = "kit-debug-pass H3"]
+fn a_leaving_flow_resident_is_demoted_at_the_door_as_a_path_one_is() {
+    // The lamplighter's navigator flows: at 18:00 its block names the hut's
+    // bench, it walks to the yard's gate as a path one does, is demoted
+    // there, and the loaded hut takes it.
+    let (mut world, mut schedule) = walk_rig(17.9, false);
+    let flowing = json!({ "tag": "lamplighter", "components": {
+        "rigid_body": { "kind": "kinematic", "shape": { "kind": "aabb", "half_extents": [6, 6] } },
+        "top_down_mover": { "speed": 120 },
+        "navigator": { "goals": [{ "place": "yard.lamp" }], "mode": "flow" } } });
+    world.resource_mut::<PrefabRegistry>().insert(
+        "lamplighter".to_owned(),
+        serde_json::from_value::<PrefabData>(flowing).unwrap(),
+    );
+    enter(&mut world, "yard", Vec2::ZERO);
+    enter(&mut world, "hut", Vec2::new(300.0, 0.0));
+    frame(&mut world, &mut schedule);
+    frame(&mut world, &mut schedule);
+    let (lamplighter, _) = live(&world, "lamplighter").unwrap();
+    assert!(navigator(&world, lamplighter).is_flowing());
+    until(&mut world, &mut schedule, 18 * HOUR + MINUTE);
+    let in_yard = |world: &World| {
+        live(world, "lamplighter").is_some_and(|(_, room)| room.as_deref() == Some("yard"))
+    };
+    let mut steps = 0;
+    while in_yard(&world) && steps < 300 {
+        frame(&mut world, &mut schedule);
+        steps += 1;
+    }
+    let stands = world
+        .get::<crate::nav::navigator::Navigator>(lamplighter)
+        .map(|navigator| (navigator.arrived(), navigator.door().map(str::to_owned)));
+    let room = live(&world, "lamplighter").and_then(|(_, room)| room);
+    assert_eq!(
+        room.as_deref(),
+        Some("hut"),
+        "at the yard's gate it is demoted and the hut takes it: after {steps} frames, its \
+         navigator's (arrived, door) {stands:?}"
+    );
+}

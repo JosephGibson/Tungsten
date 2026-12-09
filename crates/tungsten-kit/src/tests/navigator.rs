@@ -1222,3 +1222,218 @@ fn stairway_the_search_runs_over_three_floors_and_two_rooms() {
     assert_eq!(floor_of(&world, walker), 2);
     assert_eq!(nav(&world, walker).door(), Some("tower.walk"));
 }
+
+/// A hall split down column 12, its one gap at row 3 under a shut door that
+/// the flag `open` on it opens: the door.
+fn hall_with_a_shut_door(world: &mut World) -> Entity {
+    walls(
+        world,
+        &[
+            "............#.......",
+            "............#.......",
+            "............#.......",
+            "....................",
+            "............#.......",
+            "............#.......",
+        ],
+    );
+    let door = world.spawn_with(RigidBodyBundle::r#static(
+        Position(centre_of_cell(12, 3)),
+        Collider::aabb(Vec2::splat(8.0)),
+    ));
+    world.insert(
+        door,
+        crate::nav::door::Door::new(crate::story::condition::Condition::flag("open")),
+    );
+    door
+}
+
+#[test]
+#[ignore = "kit-debug-pass H1"]
+fn a_door_opened_while_a_navigator_walks_to_an_unreachable_end_searches_again() {
+    // The goal lies behind the hall's shut door: the walker's first path
+    // ends unreachable against the wall. The door opens while it still
+    // walks there; at that end its grid has changed, so it searches again
+    // and arrives.
+    let (mut world, mut schedule) = rig();
+    let door = hall_with_a_shut_door(&mut world);
+    let target = centre_of_cell(16, 1);
+    let walker = walker(&mut world, centre_of_cell(1, 3), goal(target));
+    steps(&mut world, &mut schedule, 10);
+    let navigator = nav(&world, walker);
+    assert_eq!(
+        navigator.walk.path.as_ref().unwrap().end(),
+        NavEnd::Unreachable
+    );
+    let end = *navigator.waypoints().last().unwrap();
+    assert!(
+        at(&world, walker).distance(end) > 64.0,
+        "it still walks to its path's end"
+    );
+    let searched = searches(&world);
+    world.insert(door, crate::react::counters::Flags::new().with("open"));
+    let took = until(&mut world, &mut schedule, 900, |world| {
+        nav(world, walker).arrived()
+    });
+    assert!(
+        took.is_some(),
+        "the door opened while it walked: {} searches since, it stands at {} with reachable {}",
+        searches(&world) - searched,
+        at(&world, walker),
+        nav(&world, walker).reachable()
+    );
+}
+
+#[test]
+#[ignore = "kit-debug-pass H1"]
+fn a_door_opened_during_a_hit_stop_searches_again_at_an_unreachable_end() {
+    use crate::lifecycle::hit_stop::{HitStopPlugin, hit_stop, stopped};
+    // The walker stands at its unreachable path's end, before the hall's
+    // shut door. It is hit-stopped in the step the door opens: its stop
+    // over, its grid has changed, so it searches again and arrives.
+    let (mut world, mut schedule) = rig();
+    HitStopPlugin.build(&mut schedule, &mut world);
+    schedule.resolve().unwrap();
+    let door = hall_with_a_shut_door(&mut world);
+    let target = centre_of_cell(16, 1);
+    let walker = walker(&mut world, centre_of_cell(1, 3), goal(target));
+    steps(&mut world, &mut schedule, 300);
+    let navigator = nav(&world, walker);
+    assert_eq!(
+        navigator.walk.path.as_ref().unwrap().end(),
+        NavEnd::Unreachable
+    );
+    let stood = at(&world, walker);
+    steps(&mut world, &mut schedule, 10);
+    assert_eq!(at(&world, walker), stood, "it stands at its path's end");
+    let searched = searches(&world);
+    hit_stop(&mut world, walker, 0.1);
+    world.insert(door, crate::react::counters::Flags::new().with("open"));
+    step(&mut world, &mut schedule);
+    assert!(stopped(&world, walker), "stopped the step the door opens");
+    let took = until(&mut world, &mut schedule, 900, |world| {
+        nav(world, walker).arrived()
+    });
+    assert!(
+        took.is_some(),
+        "the door opened in its hit-stop: {} searches since, it stands at {} with reachable {}",
+        searches(&world) - searched,
+        at(&world, walker),
+        nav(&world, walker).reachable()
+    );
+}
+
+#[test]
+#[ignore = "kit-debug-pass H3"]
+fn a_flowing_navigator_arrived_at_a_door_place_names_its_door() {
+    // In the lane, the smithy's hearth resolves to the lane's gate for a
+    // flowing navigator as for a path one: arrived there, its door is the
+    // smithy's.
+    let (mut world, mut schedule) = rig();
+    lane_and_smithy(&mut world, &["............"; 6]);
+    let walker = walker(
+        &mut world,
+        Vec2::new(40.0, 40.0),
+        Navigator::new(NavGoal::place("smithy.hearth")).with_flow(),
+    );
+    until(&mut world, &mut schedule, 600, |world| {
+        nav(world, walker).arrived()
+    })
+    .expect("it arrives at the gate");
+    let gate = Vec2::new(176.0, 48.0);
+    assert!(at(&world, walker).distance(gate) <= 4.0);
+    assert_eq!(
+        nav(&world, walker).door(),
+        Some("smithy.door"),
+        "arrived at the lane's gate, flowing"
+    );
+}
+
+#[test]
+#[ignore = "kit-debug-pass H6"]
+fn a_loaded_navigator_that_coasted_past_its_goal_stays_arrived() {
+    // A mover slowing at 240 px/s² coasts 30 px on from its arrival and
+    // rests there, past `arrive`. Saved and loaded at rest, it stays
+    // arrived through its first search, with no cue sent again.
+    let (mut world, mut schedule) = rig();
+    walls(&mut world, &["............"; 6]);
+    let target = Vec2::new(100.0, 40.0);
+    let coasting = TopDownMover::new(120.0).with_deceleration(240.0);
+    let walker = walker_with(
+        &mut world,
+        Vec2::new(20.0, 40.0),
+        coasting,
+        goal(target).with_arrive(3.0),
+    );
+    until(&mut world, &mut schedule, 600, |world| {
+        nav(world, walker).arrived()
+    })
+    .unwrap();
+    until(&mut world, &mut schedule, 120, |world| {
+        world.get::<Velocity>(walker).unwrap().0 == Vec2::ZERO
+    })
+    .expect("it rests");
+    let rested = at(&world, walker);
+    assert!(rested.distance(target) > 3.0, "rested past `arrive`");
+    assert!(nav(&world, walker).arrived());
+    assert_eq!(arrivals(&world, walker), [target]);
+    let saved = serde_json::to_value(nav(&world, walker)).unwrap();
+    let loaded: Navigator = serde_json::from_value(saved).unwrap();
+    assert!(loaded.arrived());
+    world.insert(walker, loaded);
+    let mut stayed = true;
+    for _ in 0..120 {
+        step(&mut world, &mut schedule);
+        stayed &= nav(&world, walker).arrived();
+    }
+    assert_eq!(
+        (stayed, arrivals(&world, walker).len()),
+        (true, 1),
+        "it stays arrived, with no cue sent again"
+    );
+}
+
+#[test]
+#[ignore = "kit-debug-pass H7"]
+fn a_door_link_search_reaches_a_room_three_doors_away_past_a_hub_of_nine() {
+    // `a` leads to the town and the town on to nine rooms, the sixth of
+    // them to the vault and the ninth to the cellar: each three doors from
+    // `a`, within the 8 deep a door link searches.
+    let (mut world, _) = rig();
+    let mut origin = Vec2::ZERO;
+    let mut add = |world: &mut World, id: &str, places: serde_json::Value| {
+        room(world, id, &["...."; 2], &places, origin);
+        origin.x += 100.0;
+    };
+    add(
+        &mut world,
+        "a",
+        json!([{ "id": "door", "point": [3, 1], "to": "town.to_a" }]),
+    );
+    let mut town = vec![json!({ "id": "to_a", "point": [0, 1], "to": "a.door" })];
+    for n in 1..=9 {
+        town.push(json!({ "id": format!("d{n}"), "point": [2, 1], "to": format!("r{n}.back") }));
+        let mut places = vec![json!({ "id": "back", "point": [0, 1], "to": format!("town.d{n}") })];
+        match n {
+            6 => places.push(json!({ "id": "down", "point": [3, 1], "to": "vault.door" })),
+            9 => places.push(json!({ "id": "down", "point": [3, 1], "to": "cellar.door" })),
+            _ => {}
+        }
+        add(&mut world, &format!("r{n}"), json!(places));
+    }
+    add(&mut world, "town", json!(town));
+    add(
+        &mut world,
+        "vault",
+        json!([{ "id": "door", "point": [0, 1], "to": "r6.down" }]),
+    );
+    add(
+        &mut world,
+        "cellar",
+        json!([{ "id": "door", "point": [0, 1], "to": "r9.down" }]),
+    );
+    let rooms = world.resource::<RoomRegistry>();
+    let hop = |goal: &str| first_hop(rooms, ("a", 0), (goal, 0), false).map(|(id, _)| id);
+    assert_eq!(hop("vault"), Some("door"), "behind the town's sixth room");
+    assert_eq!(hop("cellar"), Some("door"), "behind the town's ninth room");
+}

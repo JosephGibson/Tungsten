@@ -495,3 +495,145 @@ fn a_crowd_of_bodiless_movers_reaches_its_goal_round_walls() {
     );
     assert_eq!(built(&world), 1);
 }
+
+#[test]
+#[ignore = "kit-debug-pass H2"]
+fn a_goal_cell_walled_and_opened_again_has_its_field_built_again() {
+    // The goal's cell is walled while its field stands, long enough for the
+    // mote to ask for the cell beside it, then opened again: the goal
+    // cell's field is built again and the mote arrives at its goal.
+    let (mut world, mut schedule) = rig();
+    walls(&mut world, &["...................."; 6]);
+    let goal = cell(12, 2);
+    let walker = mote(&mut world, cell(2, 2), NavGoal::point(goal));
+    steps(&mut world, &mut schedule, 3);
+    assert_eq!(built(&world), 1);
+    write(&mut world, 12, 2, 0);
+    steps(&mut world, &mut schedule, 45);
+    write(&mut world, 12, 2, EMPTY_TILE);
+    for _ in 0..600 {
+        step(&mut world, &mut schedule);
+        if nav(&world, walker).arrived() {
+            break;
+        }
+    }
+    let navigator = nav(&world, walker);
+    let grids = world.resource::<NavGrids>();
+    let field = navigator
+        .field()
+        .and_then(|key| grids.flows.fields.iter().find(|field| field.key == key))
+        .map(|field| (field.valid, field.cost(field.key.goal as usize)));
+    assert!(
+        navigator.arrived() && at(&world, walker).distance(goal) <= 4.0,
+        "its goal's cell open again, it arrives: it stands at {} with reachable {}, its \
+         field's (valid, goal cost) {field:?}",
+        at(&world, walker),
+        navigator.reachable()
+    );
+}
+
+#[test]
+#[ignore = "kit-debug-pass H4"]
+fn a_bodiless_mover_on_its_old_fields_goal_cell_keeps_out_of_walls() {
+    // A wall along row 3, open at its right end; the target moves from cell
+    // (5, 2) across the wall to (5, 4) while the hound, asking for a new
+    // field every 2 s, flows to the old one's goal cell. There its field is
+    // not its present goal's: it stands, and goes round by the gap once the
+    // new field is built, never in a wall.
+    let (mut world, mut schedule) = rig();
+    let rows = [
+        "............",
+        "............",
+        "............",
+        "#########...",
+        "............",
+        "............",
+    ];
+    walls(&mut world, &rows);
+    let hero = world.spawn_with((Position(cell(5, 2)), Tags::new(["team.player"])));
+    let after = NavGoal::target(Target::nearest(TagFilter::new().any(["team.player"])));
+    let hound = world.spawn_with((
+        Position(cell(2, 2)),
+        TopDownMover::new(120.0),
+        Navigator::new(after).with_flow().with_repath(2.0),
+        Intent::default(),
+    ));
+    steps(&mut world, &mut schedule, 2);
+    assert_eq!(built(&world), 1);
+    world.get_mut::<Position>(hero).unwrap().0 = cell(5, 4);
+    let there =
+        |world: &World| nav(world, hound).arrived() && at(world, hound).distance(cell(5, 4)) <= 4.0;
+    for _ in 0..600 {
+        step(&mut world, &mut schedule);
+        let now = at(&world, hound);
+        assert!(!in_wall(&rows, now), "in the wall at {now}");
+        if there(&world) {
+            break;
+        }
+    }
+    assert!(there(&world), "round by the gap to its target");
+}
+
+#[test]
+#[ignore = "kit-debug-pass H5"]
+fn a_flowing_navigator_whose_goal_left_its_cell_has_not_arrived() {
+    use crate::react::cues::{ARRIVED, CueAction, Cues, KitCues};
+    // The hound flows to its target's cell; on it, still more than
+    // `arrive` from the target and its repath passed, the target moves six
+    // cells away. Its new field waits a step: the hound stands on the old
+    // one's goal cell and has not arrived.
+    let (mut world, mut schedule) = rig();
+    walls(&mut world, &["...................."; 6]);
+    let hero = world.spawn_with((Position(cell(5, 2)), Tags::new(["team.player"])));
+    let after = NavGoal::target(Target::nearest(TagFilter::new().any(["team.player"])));
+    let hound = mote(&mut world, cell(0, 2), after);
+    // Its cues name `arrived`; no cue system drains the list here, so it
+    // keeps each one pushed.
+    world.insert_resource(KitCues(Vec::new()));
+    world.insert(
+        hound,
+        Cues::new().on(ARRIVED, [CueAction::counter_add("arrivals", 1).for_game()]),
+    );
+    let mut steps_taken = 0;
+    while at(&world, hound).x < 80.0 && steps_taken < 120 {
+        step(&mut world, &mut schedule);
+        steps_taken += 1;
+    }
+    let from = at(&world, hound);
+    assert!(
+        steps_taken > 30 && from.x >= 80.0 && from.distance(cell(5, 2)) > 4.0,
+        "on its target's cell, short of it, its repath passed: {from} after {steps_taken} steps"
+    );
+    assert!(!nav(&world, hound).arrived());
+    world.get_mut::<Position>(hero).unwrap().0 = cell(11, 2);
+    step(&mut world, &mut schedule);
+    let pushed = world.resource::<KitCues>().0.len();
+    assert_eq!(
+        (nav(&world, hound).arrived(), pushed),
+        (false, 0),
+        "its goal moved six cells away, {} px from it: (arrived, `arrived` cues)",
+        at(&world, hound).distance(cell(11, 2))
+    );
+}
+
+#[test]
+#[ignore = "kit-debug-pass H8"]
+fn a_flowing_body_wider_than_its_map_gets_no_field_and_stands() {
+    // A 20 px body on a map one 16 px cell high: no cell holds its
+    // footprint, so, as a path search gives it no path, it gets no field
+    // and stands.
+    let (mut world, mut schedule) = rig();
+    walls(&mut world, &["............"]);
+    let start = cell(2, 0);
+    let boxed = world.spawn_with(
+        RigidBodyBundle::kinematic(Position(start), Collider::aabb(Vec2::splat(10.0))).with((
+            TopDownMover::new(120.0),
+            Navigator::new(NavGoal::point(cell(9, 0))).with_flow(),
+            Intent::default(),
+        )),
+    );
+    steps(&mut world, &mut schedule, 3);
+    assert_eq!(fields(&world), 0);
+    assert_eq!(at(&world, boxed), start, "it stands");
+    assert!(!nav(&world, boxed).arrived());
+}
