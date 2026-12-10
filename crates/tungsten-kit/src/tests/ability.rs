@@ -4541,3 +4541,130 @@ fn two_floors_a_place_has_room_over_another_floors_body_and_summons_take_the_cas
         assert_eq!(blocks, want, "table {table}");
     }
 }
+
+/// The abilities-taken tests' World (redo 8.11, KP7): a caster with a
+/// held ability on a cooldown, one cooling after each press at a cost,
+/// and a charged one on an interval; a second holder whose interval use
+/// despawns it through its cue mid-tick; each tick cloning its holder's
+/// abilities when `clone`.
+fn taken_world(clone: bool) -> (World, Schedule, [Entity; 2]) {
+    let (mut world, schedule) = rig();
+    if clone {
+        world.insert_resource(CloneAbilities);
+    }
+    let held = insert(
+        &mut world,
+        "held",
+        Ability::new()
+            .with_trigger(Trigger::Held("cast".to_string()))
+            .with_cooldown(3.0 * STEP)
+            .with_payload(Payload::Hitbox(0.1)),
+    );
+    let cooling = insert(
+        &mut world,
+        "cooling",
+        Ability::new()
+            .with_trigger(Trigger::Action("attack".to_string()))
+            .with_cooldown(3.0 * STEP)
+            .with_cost("mana", 4.0)
+            .with_payload(Payload::Hitbox(0.1)),
+    );
+    let charged = insert(
+        &mut world,
+        "charged",
+        Ability::new()
+            .with_trigger(Trigger::Interval(2.0 * STEP))
+            .with_charges(3, 5.0 * STEP, false)
+            .with_payload(Payload::Hitbox(0.1)),
+    );
+    let doom = insert(
+        &mut world,
+        "doom",
+        Ability::new()
+            .with_trigger(Trigger::Interval(7.0 * STEP))
+            .with_payload(Payload::Hitbox(0.1)),
+    );
+    let caster = at(
+        &mut world,
+        0.0,
+        0.0,
+        (
+            Abilities::new().with(held).with(cooling).with(charged),
+            Intent::default(),
+            Stats::new().with("mana", 30.0),
+        ),
+    );
+    let doomed = at(
+        &mut world,
+        8.0,
+        0.0,
+        (
+            Abilities::new().with(doom),
+            Cues::new().on("ability_used", [CueAction::despawn()]),
+        ),
+    );
+    (world, schedule, [caster, doomed])
+}
+
+/// The step's ready events, by holder and name.
+fn readied(world: &World) -> Vec<(Entity, String)> {
+    world
+        .resource::<EventQueue<AbilityReady>>()
+        .iter()
+        .map(|event| (event.entity, event.name.clone()))
+        .collect()
+}
+
+#[test]
+fn abilities_taken_a_tick_leaves_what_the_cloning_tick_left() {
+    let (mut taken, mut taken_schedule, holders) = taken_world(false);
+    let (mut cloned, mut cloned_schedule, cloned_holders) = taken_world(true);
+    // The cloning tick's read through the World finds its own each tick.
+    cloned.insert_resource(ReadAbilitiesMidTick);
+    assert_eq!(holders, cloned_holders);
+    let [caster, doomed] = holders;
+    let mut used = 0;
+    for frame in 0..40 {
+        for (world, schedule) in [
+            (&mut taken, &mut taken_schedule),
+            (&mut cloned, &mut cloned_schedule),
+        ] {
+            let intent = world.get_mut::<Intent>(caster).unwrap();
+            intent.set_slot("cast", (5..15).contains(&frame), frame == 5);
+            intent.set_slot("attack", frame % 4 == 1, frame % 4 == 1);
+            step(world, schedule, STEP);
+        }
+        assert_eq!(uses(&taken), uses(&cloned), "frame {frame}");
+        assert_eq!(readied(&taken), readied(&cloned), "frame {frame}");
+        used += uses(&taken).len();
+        for entity in holders {
+            assert_eq!(
+                taken.get::<Abilities>(entity),
+                cloned.get::<Abilities>(entity),
+                "frame {frame}"
+            );
+        }
+        assert_eq!(mana(&taken, caster), mana(&cloned, caster), "frame {frame}");
+    }
+    assert!(used > 10, "{used}");
+    assert!(
+        mana(&taken, caster).is_some_and(|mana| mana < 4.0),
+        "the cost refused"
+    );
+    assert!(
+        taken.get::<Abilities>(doomed).is_none(),
+        "its own use despawned it"
+    );
+}
+
+#[test]
+#[should_panic(expected = "a mid-tick read of the holder's abilities")]
+fn abilities_taken_a_mid_tick_read_through_the_world_finds_them_gone() {
+    // The control: a read of the holder's abilities through the World
+    // between the take and the write-back finds the default in their
+    // place; the cloning tick's read, in the comparison above, finds its
+    // own.
+    let (mut taken, mut schedule, _) = taken_world(false);
+    taken.insert_resource(ReadAbilitiesMidTick);
+    steps(&mut taken, &mut schedule, 3);
+}
