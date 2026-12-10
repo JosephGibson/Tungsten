@@ -3786,7 +3786,8 @@ fn write_each(world: &mut World, revision: u64) -> (bool, bool) {
                 continue;
             }
         }
-        if let Some(speed) = stats.get(Stats::MOVE_SPEED) {
+        let applied = Applied::of(stats);
+        if let Some(speed) = applied.move_speed {
             if let Some(mover) = mover {
                 mover.set_speed(speed);
             }
@@ -3797,13 +3798,13 @@ fn write_each(world: &mut World, revision: u64) -> (bool, bool) {
                 steering.set_max_speed(speed);
             }
         }
-        if let (Some(max), Some(health)) = (stats.get(Stats::MAX_HEALTH), health) {
+        if let (Some(max), Some(health)) = (applied.max_health, health) {
             health.set_max(max);
         }
-        if let (Some(rate), Some(cooldown)) = (stats.get(Stats::COOLDOWN_RATE), cooldown) {
+        if let (Some(rate), Some(cooldown)) = (applied.cooldown_rate, cooldown) {
             cooldown.set_rate(rate);
         }
-        if let Some(damage) = stats.get(Stats::DAMAGE) {
+        if let Some(damage) = applied.damage {
             if let Some(hitbox) = hitbox {
                 hitbox.set_damage(damage);
             }
@@ -3813,6 +3814,71 @@ fn write_each(world: &mut World, revision: u64) -> (bool, bool) {
         }
     }
     (stale, curved)
+}
+
+/// The four well-known stats [`write_each`] writes into a holder's items,
+/// each as [`Stats::get`] reads it.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+struct Applied {
+    move_speed: Option<f32>,
+    max_health: Option<f32>,
+    cooldown_rate: Option<f32>,
+    damage: Option<f32>,
+}
+
+impl Applied {
+    /// The four in one pass over the holder's stats that compares IDs, in
+    /// place of four searches by name (redo 8.11, KP3). A stat with one of
+    /// the four IDs counts when its name is the stat's; one under another
+    /// name sends the read to [`by_name`](Self::by_name). A stat's ID is its
+    /// name's, since [`Stat::new`] alone builds one and neither is written
+    /// after, so an ID the pass misses is a name the holder lacks. Under
+    /// `debug_assertions` each read is checked against
+    /// [`by_name`](Self::by_name).
+    fn of(stats: &Stats) -> Self {
+        let mut read = Self::default();
+        for stat in &stats.stats {
+            let (name, slot) = match stat.id {
+                StatId::MOVE_SPEED => (Stats::MOVE_SPEED, &mut read.move_speed),
+                StatId::MAX_HEALTH => (Stats::MAX_HEALTH, &mut read.max_health),
+                StatId::COOLDOWN_RATE => (Stats::COOLDOWN_RATE, &mut read.cooldown_rate),
+                StatId::DAMAGE => (Stats::DAMAGE, &mut read.damage),
+                _ => continue,
+            };
+            if *stat.name != *name {
+                return Self::by_name(stats);
+            }
+            *slot = Some(stat.value);
+        }
+        debug_assert_eq!(
+            read.bits(),
+            Self::by_name(stats).bits(),
+            "stats_apply's one-pass read differs from `get`'s"
+        );
+        read
+    }
+
+    /// The four by [`Stats::get`], a search by name each: the pass's
+    /// fallback and its check.
+    fn by_name(stats: &Stats) -> Self {
+        Self {
+            move_speed: stats.get(Stats::MOVE_SPEED),
+            max_health: stats.get(Stats::MAX_HEALTH),
+            cooldown_rate: stats.get(Stats::COOLDOWN_RATE),
+            damage: stats.get(Stats::DAMAGE),
+        }
+    }
+
+    /// The reads' bits, so the check meets a NaN as it meets a number.
+    fn bits(self) -> [Option<u32>; 4] {
+        [
+            self.move_speed,
+            self.max_health,
+            self.cooldown_rate,
+            self.damage,
+        ]
+        .map(|value| value.map(f32::to_bits))
+    }
 }
 
 impl Inspectable for Stats {

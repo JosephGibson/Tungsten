@@ -1562,3 +1562,199 @@ fn base_and_curve_together_are_refused() {
     .to_string();
     assert!(error.contains("`base` and `curve` together"), "{error}");
 }
+
+/// The four stats `stats_apply` writes, each by a search by name: the
+/// reference `Applied::of` replaced (redo 8.11, KP3).
+fn four_gets(stats: &Stats) -> Applied {
+    Applied {
+        move_speed: stats.get(Stats::MOVE_SPEED),
+        max_health: stats.get(Stats::MAX_HEALTH),
+        cooldown_rate: stats.get(Stats::COOLDOWN_RATE),
+        damage: stats.get(Stats::DAMAGE),
+    }
+}
+
+#[test]
+fn well_known_scan_reads_what_four_gets_read_for_every_subset() {
+    let four = [
+        Stats::MOVE_SPEED,
+        Stats::MAX_HEALTH,
+        Stats::COOLDOWN_RATE,
+        Stats::DAMAGE,
+    ];
+    let bases = [2.0_f32, 3.0, 4.0, 5.0];
+    // Names that sort before, among and after the four.
+    let others = ["armor", "food", "luck", "rest", "zeal"];
+    for mask in 0..16_u32 {
+        for count in 0..=others.len() {
+            let mut stats = Stats::new();
+            for (bit, name) in four.iter().enumerate() {
+                if mask & (1 << bit) != 0 {
+                    stats = stats.with(name, bases[bit]);
+                }
+            }
+            for name in &others[..count] {
+                stats = stats.with(name, 0.5);
+            }
+            // A modifier on each held one, so a value is not its base.
+            for name in four {
+                stats.add_modifier(name, "ring", Modifier::Add(1.5));
+            }
+            let read = Applied::of(&stats);
+            assert_eq!(read, four_gets(&stats), "mask {mask:04b}, {count} others");
+            for (bit, value) in [
+                read.move_speed,
+                read.max_health,
+                read.cooldown_rate,
+                read.damage,
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                let held = mask & (1 << bit) != 0;
+                assert_eq!(
+                    value,
+                    held.then_some(bases[bit] + 1.5),
+                    "mask {mask:04b}, {count} others, stat {bit}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn well_known_scan_an_id_under_another_name_reads_by_name() {
+    // FNV-1a 64 meets no collision among short names, so the test gives a
+    // stat a well-known ID by hand: `armor` under `damage`'s, with and
+    // without the real one beside it.
+    for real in [false, true] {
+        let mut stats = Stats::new()
+            .with("armor", 7.0)
+            .with(Stats::MOVE_SPEED, 30.0);
+        if real {
+            stats = stats.with(Stats::DAMAGE, 3.0);
+        }
+        let at = stats.search("armor").unwrap();
+        stats.stats[at].id = StatId::DAMAGE;
+        let read = Applied::of(&stats);
+        assert_eq!(read, four_gets(&stats), "real: {real}");
+        assert_eq!(read.damage, real.then_some(3.0), "never armor's 7");
+        assert_eq!(read.move_speed, Some(30.0));
+    }
+}
+
+#[test]
+fn well_known_scan_stats_apply_writes_what_get_reads_through_each_writer() {
+    let (mut world, mut schedule) = rig();
+    let shape = crate::HitShape::circle(4.0);
+    let full = world.spawn_with((
+        PlatformerController::new(200.0, 600.0),
+        Health::new(5.0),
+        Cooldown::new(1.0),
+        Hitbox::new(shape, 1.0),
+        Stats::new()
+            .with("armor", 1.0)
+            .with(Stats::COOLDOWN_RATE, 2.0)
+            .with(Stats::DAMAGE, 3.0)
+            .with(Stats::MAX_HEALTH, 8.0)
+            .with(Stats::MOVE_SPEED, 40.0)
+            .with("zeal", 1.0),
+    ));
+    let some = world.spawn_with((
+        PlatformerController::new(200.0, 600.0),
+        Health::new(5.0),
+        Cooldown::new(1.0),
+        Hitbox::new(shape, 1.0),
+        Stats::new().with("food", 0.5).with(Stats::DAMAGE, 2.0),
+    ));
+    let none = world.spawn_with((
+        PlatformerController::new(200.0, 600.0),
+        Health::new(5.0),
+        Cooldown::new(1.0),
+        Hitbox::new(shape, 1.0),
+        Stats::new().with("food", 0.5).with("rest", 0.8),
+    ));
+    let check = |world: &World, at: &str| {
+        for entity in [full, some, none] {
+            let stats = world.get::<Stats>(entity).unwrap();
+            assert_eq!(Applied::of(stats), four_gets(stats), "{at}");
+            let run = world.get::<PlatformerController>(entity).unwrap();
+            assert_eq!(
+                run.run_speed(),
+                stats.get(Stats::MOVE_SPEED).unwrap_or(200.0),
+                "{at}: run speed"
+            );
+            let health = world.get::<Health>(entity).unwrap();
+            assert_eq!(
+                health.max(),
+                stats.get(Stats::MAX_HEALTH).unwrap_or(5.0),
+                "{at}: max health"
+            );
+            let cooldown = world.get::<Cooldown>(entity).unwrap();
+            assert_eq!(
+                cooldown.rate(),
+                stats.get(Stats::COOLDOWN_RATE).unwrap_or(1.0),
+                "{at}: cooldown rate"
+            );
+            let hitbox = world.get::<Hitbox>(entity).unwrap();
+            assert_eq!(
+                hitbox.damage(),
+                stats.get(Stats::DAMAGE).unwrap_or(1.0),
+                "{at}: damage"
+            );
+        }
+    };
+    step(&mut world, &mut schedule);
+    check(&world, "spawned");
+
+    let stats = world.get_mut::<Stats>(full).unwrap();
+    stats.set_base(Stats::MOVE_SPEED, 55.0);
+    stats.add_modifier(Stats::MAX_HEALTH, "ring", Modifier::Pct(0.5));
+    step(&mut world, &mut schedule);
+    check(&world, "a base and a modifier");
+
+    world
+        .get_mut::<Stats>(some)
+        .unwrap()
+        .set_base(Stats::COOLDOWN_RATE, 0.5);
+    let stats = world.get_mut::<Stats>(none).unwrap();
+    stats.add_line(Stats::DAMAGE, "blade", Line::new(Modifier::Add(4.0)));
+    step(&mut world, &mut schedule);
+    check(&world, "a stat added and a line kept for a missing one");
+
+    world
+        .get_mut::<Stats>(none)
+        .unwrap()
+        .set_base(Stats::DAMAGE, 1.0);
+    step(&mut world, &mut schedule);
+    check(&world, "the missing one added, taking its line");
+
+    assert_eq!(
+        world
+            .get_mut::<Stats>(full)
+            .unwrap()
+            .remove_modifiers("ring"),
+        1
+    );
+    world.get_mut::<Stats>(some).unwrap().add_modifier(
+        Stats::DAMAGE,
+        "curse",
+        Modifier::Override(0.0),
+    );
+    step(&mut world, &mut schedule);
+    check(&world, "a modifier removed and an override");
+}
+
+#[test]
+#[cfg(debug_assertions)]
+#[should_panic(expected = "stats_apply's one-pass read differs")]
+fn well_known_scan_a_well_known_name_under_another_id_fails_the_check() {
+    // The control: the pass takes an ID it misses for a name the holder
+    // lacks, which holds because a stat's ID is its name's. A `damage`
+    // under `armor`'s ID breaks that, and the check against the four
+    // searches by name fails.
+    let mut stats = Stats::new().with(Stats::DAMAGE, 3.0);
+    let at = stats.search(Stats::DAMAGE).unwrap();
+    stats.stats[at].id = StatId::of("armor");
+    let _ = Applied::of(&stats);
+}
