@@ -29,6 +29,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::fmt;
 use std::marker::PhantomData;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use serde::de::value::{MapAccessDeserializer, SeqAccessDeserializer};
 use serde::de::{self, DeserializeOwned, MapAccess, SeqAccess, Visitor};
@@ -87,7 +88,6 @@ struct Entry {
 /// assert_eq!(data.kind_of::<Effect>(), Some("effects"));
 /// assert_eq!(data.ids("effects").collect::<Vec<_>>(), ["burning"]);
 /// ```
-#[derive(Default)]
 pub struct DataRegistry {
     /// The kinds in the order registered: a kind's place is its slot, which
     /// a reference resolved by its type reads with no name looked up.
@@ -99,7 +99,46 @@ pub struct DataRegistry {
     kinds_by_type: TypeIdMap<usize>,
     /// Each entry loaded from a file: the file → the kind and ID.
     routes: HashMap<PathBuf, (&'static str, String)>,
+    /// Replaced by a fresh one at every change.
+    stamp: DataStamp,
 }
+
+impl Default for DataRegistry {
+    fn default() -> DataRegistry {
+        Self {
+            kinds: Vec::new(),
+            slots: BTreeMap::new(),
+            kinds_by_type: TypeIdMap::default(),
+            routes: HashMap::new(),
+            stamp: DataStamp::fresh(),
+        }
+    }
+}
+
+/// A [`DataRegistry`]'s stamp ([`stamp`](DataRegistry::stamp)): every
+/// change to the registry replaces it with a fresh one, so a stamp kept
+/// from an earlier read equals the registry's only while nothing changed
+/// since. A stamp's clone equals it, and two registries' stamps are never
+/// equal. A holder that keeps a stamp keeps it alive, so no later stamp
+/// takes its identity. It is not saved, and the registry's `Debug` does
+/// not print it.
+#[derive(Clone, Debug)]
+pub struct DataStamp(Arc<()>);
+
+impl DataStamp {
+    /// A stamp equal to no other.
+    fn fresh() -> Self {
+        Self(Arc::new(()))
+    }
+}
+
+impl PartialEq for DataStamp {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl Eq for DataStamp {}
 
 impl DataRegistry {
     /// An empty registry.
@@ -194,6 +233,7 @@ impl DataRegistry {
             check,
             entries: BTreeMap::new(),
         });
+        self.stamp = DataStamp::fresh();
         true
     }
 
@@ -273,6 +313,13 @@ impl DataRegistry {
         self.put_entry(kind, id, Box::new(value), None);
     }
 
+    /// The registry's stamp: equal to one kept from an earlier read only
+    /// while the registry has not changed since.
+    #[must_use]
+    pub fn stamp(&self) -> &DataStamp {
+        &self.stamp
+    }
+
     /// How many entries are held, over every kind.
     #[must_use]
     pub fn len(&self) -> usize {
@@ -306,6 +353,7 @@ impl DataRegistry {
         if let Some(path) = &entry.path {
             self.routes.remove(path);
         }
+        self.stamp = DataStamp::fresh();
         Some(entry)
     }
 
@@ -327,6 +375,7 @@ impl DataRegistry {
         if let Some(slot) = self.kind_mut(kind) {
             slot.entries.insert(id, Entry { value, path });
         }
+        self.stamp = DataStamp::fresh();
     }
 
     /// The entry `path` routes to loses the file, keeping its definition.
@@ -338,6 +387,7 @@ impl DataRegistry {
         {
             entry.path = None;
         }
+        self.stamp = DataStamp::fresh();
         Some((kind, id))
     }
 
@@ -349,6 +399,7 @@ impl DataRegistry {
         if let Some(entry) = self.kinds[slot].entries.get_mut(id) {
             self.routes.insert(path.clone(), (kind, id.to_owned()));
             entry.path = Some(path);
+            self.stamp = DataStamp::fresh();
         }
     }
 }

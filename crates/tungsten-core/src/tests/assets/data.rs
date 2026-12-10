@@ -1011,3 +1011,82 @@ fn entries_read_a_kind_in_place_as_its_ids_and_get_do() {
     assert_eq!(data.entries::<Tags>().count(), 0, "a kind with no entry");
     assert_eq!(data.entries::<String>().count(), 0, "a type no kind holds");
 }
+
+#[test]
+fn registry_stamp_is_fresh_after_each_write_and_kept_across_reads() {
+    let effect = |duration| Effect {
+        duration,
+        trail: None,
+    };
+    let mut data = DataRegistry::new();
+    let mut kept = data.stamp().clone();
+    assert!(data.register::<Effect>("effects"));
+    assert_ne!(data.stamp(), &kept, "after a kind registered");
+    kept = data.stamp().clone();
+    assert!(!data.register::<Effect>("effects"));
+    assert_eq!(data.stamp(), &kept, "the same pair again changes nothing");
+    data.put_entry("effects", "burning".to_owned(), Box::new(effect(1.0)), None);
+    assert_ne!(data.stamp(), &kept, "after put_entry");
+    kept = data.stamp().clone();
+    assert_eq!(data.get::<Effect>("burning"), Some(&effect(1.0)));
+    assert_eq!(data.ids("effects").count(), 1);
+    assert_eq!(data.entries::<Effect>().count(), 1);
+    assert_eq!((data.len(), data.is_empty()), (1, false));
+    assert!(format!("{data:?}").contains("burning"));
+    assert_eq!(data.stamp(), &kept, "equal across reads");
+    assert!(data.take_entry("effects", "frozen").is_none());
+    assert_eq!(data.stamp(), &kept, "nothing taken");
+    assert!(data.take_entry("effects", "burning").is_some());
+    assert_ne!(data.stamp(), &kept, "after take_entry");
+    kept = data.stamp().clone();
+    data.insert("burning", effect(2.0));
+    assert_ne!(data.stamp(), &kept, "after insert");
+    kept = data.stamp().clone();
+    let path = PathBuf::from("burning.json");
+    data.give_path("effects", "frozen", path.clone());
+    assert_eq!(data.stamp(), &kept, "no entry to give the file");
+    data.give_path("effects", "burning", path.clone());
+    assert_ne!(data.stamp(), &kept, "after a file given");
+    kept = data.stamp().clone();
+    assert!(data.release_path(&path).is_some());
+    assert_ne!(data.stamp(), &kept, "after a file released");
+    kept = data.stamp().clone();
+    assert!(data.release_path(&path).is_none());
+    assert_eq!(data.stamp(), &kept, "no file to release");
+
+    // A load's commit writes through the same doors.
+    let files = Files::new();
+    let file = files.write("frozen.json", r#"{ "duration": 3.0 }"#);
+    let mut world = World::new();
+    world.insert_resource(data);
+    let mut load = StagedLoad::new();
+    load.add_data(&world, "effects", "frozen", &file).unwrap();
+    assert_eq!(
+        world.resource::<DataRegistry>().stamp(),
+        &kept,
+        "staged, not committed"
+    );
+    load.commit(&mut world).unwrap();
+    assert_eq!(duration(&world, "frozen"), Some(3.0));
+    assert_ne!(
+        world.resource::<DataRegistry>().stamp(),
+        &kept,
+        "after a load's commit"
+    );
+}
+
+#[test]
+fn registry_stamp_differs_between_registries_and_a_clone_shares_it() {
+    let one = DataRegistry::new();
+    let two = DataRegistry::new();
+    assert_ne!(one.stamp(), two.stamp(), "two registries");
+    let kept = one.stamp().clone();
+    assert_eq!(&kept, one.stamp(), "a clone equals its stamp");
+    assert_eq!(kept.clone(), kept);
+    drop(one);
+    // The kept stamp outlives its registry, so no registry made later
+    // takes its identity.
+    let later: Vec<DataRegistry> = (0..64).map(|_| DataRegistry::new()).collect();
+    assert!(later.iter().all(|data| data.stamp() != &kept));
+    assert!(later.iter().all(|data| data.stamp() != two.stamp()));
+}

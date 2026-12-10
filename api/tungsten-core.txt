@@ -677,6 +677,7 @@ pub fn tungsten_core::assets::data::DataRegistry::len(&self) -> usize
 pub fn tungsten_core::assets::data::DataRegistry::new() -> Self
 pub fn tungsten_core::assets::data::DataRegistry::register<T: serde_core::de::DeserializeOwned + 'static>(&mut self, &'static str) -> bool
 pub fn tungsten_core::assets::data::DataRegistry::register_with_assets<T: serde_core::de::DeserializeOwned + 'static>(&mut self, &'static str, impl core::ops::function::Fn(&T, &tungsten_core::World) -> core::result::Result<(), tungsten_core::component_registry::MissingAsset> + 'static) -> bool
+pub fn tungsten_core::assets::data::DataRegistry::stamp(&self) -> &tungsten_core::assets::data::DataStamp
 impl core::default::Default for tungsten_core::assets::data::DataRegistry
 pub fn tungsten_core::assets::data::DataRegistry::default() -> tungsten_core::assets::data::DataRegistry
 impl core::fmt::Debug for tungsten_core::assets::data::DataRegistry
@@ -688,6 +689,21 @@ impl core::marker::Unpin for tungsten_core::assets::data::DataRegistry
 impl core::marker::UnsafeUnpin for tungsten_core::assets::data::DataRegistry
 impl !core::panic::unwind_safe::RefUnwindSafe for tungsten_core::assets::data::DataRegistry
 impl !core::panic::unwind_safe::UnwindSafe for tungsten_core::assets::data::DataRegistry
+pub struct tungsten_core::assets::data::DataStamp(_)
+impl core::clone::Clone for tungsten_core::assets::data::DataStamp
+pub fn tungsten_core::assets::data::DataStamp::clone(&self) -> tungsten_core::assets::data::DataStamp
+impl core::cmp::Eq for tungsten_core::assets::data::DataStamp
+impl core::cmp::PartialEq for tungsten_core::assets::data::DataStamp
+pub fn tungsten_core::assets::data::DataStamp::eq(&self, &Self) -> bool
+impl core::fmt::Debug for tungsten_core::assets::data::DataStamp
+pub fn tungsten_core::assets::data::DataStamp::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Freeze for tungsten_core::assets::data::DataStamp
+impl core::marker::Send for tungsten_core::assets::data::DataStamp
+impl core::marker::Sync for tungsten_core::assets::data::DataStamp
+impl core::marker::Unpin for tungsten_core::assets::data::DataStamp
+impl core::marker::UnsafeUnpin for tungsten_core::assets::data::DataStamp
+impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::assets::data::DataStamp
+impl core::panic::unwind_safe::UnwindSafe for tungsten_core::assets::data::DataStamp
 pub struct tungsten_core::assets::data::StagedLoad
 impl tungsten_core::assets::data::StagedLoad
 pub fn tungsten_core::assets::data::StagedLoad::add_data(&mut self, &tungsten_core::World, &str, impl core::convert::Into<alloc::string::String>, impl core::convert::Into<std::path::PathBuf>) -> core::result::Result<(), tungsten_core::assets::data::DataError>
@@ -5803,6 +5819,7 @@ pub fn tungsten_core::assets::data::DataRegistry::len(&self) -> usize
 pub fn tungsten_core::assets::data::DataRegistry::new() -> Self
 pub fn tungsten_core::assets::data::DataRegistry::register<T: serde_core::de::DeserializeOwned + 'static>(&mut self, &'static str) -> bool
 pub fn tungsten_core::assets::data::DataRegistry::register_with_assets<T: serde_core::de::DeserializeOwned + 'static>(&mut self, &'static str, impl core::ops::function::Fn(&T, &tungsten_core::World) -> core::result::Result<(), tungsten_core::component_registry::MissingAsset> + 'static) -> bool
+pub fn tungsten_core::assets::data::DataRegistry::stamp(&self) -> &tungsten_core::assets::data::DataStamp
 impl core::default::Default for tungsten_core::assets::data::DataRegistry
 pub fn tungsten_core::assets::data::DataRegistry::default() -> tungsten_core::assets::data::DataRegistry
 impl core::fmt::Debug for tungsten_core::assets::data::DataRegistry
@@ -23490,6 +23507,7 @@ pub fn tungsten_core::assets::data::DataRegistry::len(&self) -> usize
 pub fn tungsten_core::assets::data::DataRegistry::new() -> Self
 pub fn tungsten_core::assets::data::DataRegistry::register<T: serde_core::de::DeserializeOwned + 'static>(&mut self, &'static str) -> bool
 pub fn tungsten_core::assets::data::DataRegistry::register_with_assets<T: serde_core::de::DeserializeOwned + 'static>(&mut self, &'static str, impl core::ops::function::Fn(&T, &tungsten_core::World) -> core::result::Result<(), tungsten_core::component_registry::MissingAsset> + 'static) -> bool
+pub fn tungsten_core::assets::data::DataRegistry::stamp(&self) -> &tungsten_core::assets::data::DataStamp
 impl core::default::Default for tungsten_core::assets::data::DataRegistry
 pub fn tungsten_core::assets::data::DataRegistry::default() -> tungsten_core::assets::data::DataRegistry
 impl core::fmt::Debug for tungsten_core::assets::data::DataRegistry

@@ -11,6 +11,7 @@ use crate::damage::effects::{
     holder_factor_at, sim_mirror, sim_reach,
 };
 use tungsten_core::DataRegistry;
+use tungsten_core::assets::data::DataStamp;
 
 use crate::foundation::curve::Curve;
 use crate::foundation::lines::{Line, Read, Scope};
@@ -117,6 +118,9 @@ struct Compiled {
 pub(crate) struct SimTable {
     /// A hash of the declarations it was built from.
     fingerprint: Option<u64>,
+    /// The registry's stamp when the fingerprint was last read: while it
+    /// is the registry's, the declarations are as they were.
+    stamp: Option<DataStamp>,
     /// By ID.
     stats: Vec<Compiled>,
     /// The derived stats, by index, each after a derived source it reads.
@@ -311,13 +315,31 @@ fn compile(world: &World, name: &str, decl: &StatDecl) -> Compiled {
 }
 
 /// Builds the table again when the declarations changed since it was
-/// built.
+/// built. A table built under the registry's stamp is current, since the
+/// registry has not changed since; any other reads the fingerprint, and a
+/// fingerprint that matches keeps the table under the new stamp.
 pub(crate) fn ensure_table(world: &mut World) {
+    let current = world
+        .get_resource::<DataRegistry>()
+        .map(DataRegistry::stamp);
+    let unchanged = world.get_resource::<SimTable>().is_some_and(|table| {
+        table.fingerprint.is_some() && table.stamp.is_some() && table.stamp.as_ref() == current
+    });
+    if unchanged {
+        debug_assert_eq!(
+            world.resource::<SimTable>().fingerprint,
+            Some(fingerprint(world)),
+            "the sim's stat table is stale under the registry's stamp"
+        );
+        return;
+    }
     let print = fingerprint(world);
-    if world
-        .get_resource::<SimTable>()
-        .is_some_and(|table| table.fingerprint == Some(print))
+    let stamp = current.cloned();
+    if let Some(table) = world
+        .get_resource_mut::<SimTable>()
+        .filter(|table| table.fingerprint == Some(print))
     {
+        table.stamp = stamp;
         return;
     }
     let mut stats: Vec<Compiled> = Vec::new();
@@ -362,6 +384,7 @@ pub(crate) fn ensure_table(world: &mut World) {
     let lined = stats.iter().any(|compiled| !compiled.lines.is_empty());
     world.insert_resource(SimTable {
         fingerprint: Some(print),
+        stamp,
         stats,
         derived,
         lined,

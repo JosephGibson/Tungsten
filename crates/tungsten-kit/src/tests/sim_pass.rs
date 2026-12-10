@@ -1839,3 +1839,102 @@ fn add_delta_on_a_derived_stat_moves_it_or_answers_false() {
         base(&world, entity, "comfort")
     );
 }
+
+/// Inserts the `stats` entry `late`: a need the tests' declarations lack.
+fn declare_late(world: &mut World) {
+    let list: StatBoundsList = serde_json::from_value(json!({
+        "thirst": { "min": 0, "max": 1, "rate": "thirst_rate" },
+        "thirst_rate": {}
+    }))
+    .unwrap();
+    world.resource_mut::<DataRegistry>().insert("late", list);
+}
+
+/// Whether the table keeps the registry's stamp.
+fn kept_stamp(world: &World) -> bool {
+    world.resource::<SimTable>().stamp.as_ref() == Some(world.resource::<DataRegistry>().stamp())
+}
+
+/// The rig with a hungry holder, after the step that builds the table.
+fn built() -> (World, Schedule) {
+    let (mut world, mut schedule) = rig();
+    holder(&mut world, &[("food", 0.5), ("food_rate", -1.0)]);
+    step(&mut world, &mut schedule);
+    assert!(world.resource::<SimTable>().fingerprint.is_some());
+    assert!(kept_stamp(&world), "built under the registry's stamp");
+    (world, schedule)
+}
+
+#[test]
+fn registry_stamp_a_declaration_added_after_a_step_rebuilds_the_table() {
+    let (mut world, mut schedule) = built();
+    let print = world.resource::<SimTable>().fingerprint;
+    assert!(
+        world
+            .resource::<SimTable>()
+            .find(StatId::of("thirst"))
+            .is_none()
+    );
+    step(&mut world, &mut schedule);
+    assert_eq!(world.resource::<SimTable>().fingerprint, print);
+    declare_late(&mut world);
+    assert!(!kept_stamp(&world), "the insert gave a fresh stamp");
+    step(&mut world, &mut schedule);
+    let table = world.resource::<SimTable>();
+    assert_ne!(table.fingerprint, print);
+    assert!(table.find(StatId::of("thirst")).is_some(), "the new need");
+    assert!(kept_stamp(&world));
+}
+
+#[test]
+fn registry_stamp_the_same_content_put_back_keeps_its_fingerprint() {
+    let (mut world, mut schedule) = built();
+    let print = world.resource::<SimTable>().fingerprint;
+    let stats = world.resource::<SimTable>().stats.clone();
+    // A kind registered and the same entry put back: each a fresh stamp,
+    // neither a declaration changed.
+    world.register_data_kind::<Vec<u8>>("bytes");
+    assert!(!kept_stamp(&world));
+    step(&mut world, &mut schedule);
+    assert!(kept_stamp(&world));
+    declare(&mut world);
+    assert!(!kept_stamp(&world));
+    step(&mut world, &mut schedule);
+    let table = world.resource::<SimTable>();
+    assert_eq!(table.fingerprint, print);
+    assert_eq!(table.stats, stats);
+    assert!(kept_stamp(&world), "kept under the new stamp");
+}
+
+#[test]
+fn registry_stamp_a_replaced_registry_rebuilds() {
+    let (mut world, mut schedule) = built();
+    let print = world.resource::<SimTable>().fingerprint;
+    // Another rig's registry: the same declarations, then one more need.
+    let (mut same, _) = rig();
+    world.insert_resource(same.remove_resource::<DataRegistry>().unwrap());
+    assert!(!kept_stamp(&world));
+    step(&mut world, &mut schedule);
+    assert_eq!(world.resource::<SimTable>().fingerprint, print);
+    assert!(kept_stamp(&world));
+    let (mut more, _) = rig();
+    declare_late(&mut more);
+    world.insert_resource(more.remove_resource::<DataRegistry>().unwrap());
+    step(&mut world, &mut schedule);
+    let table = world.resource::<SimTable>();
+    assert_ne!(table.fingerprint, print);
+    assert!(table.find(StatId::of("thirst")).is_some());
+    assert!(kept_stamp(&world));
+}
+
+/// The negative control: a table that is not the declarations' under the
+/// registry's stamp, as a write that kept the stamp would leave it, fails
+/// the early return's debug check.
+#[test]
+#[cfg(debug_assertions)]
+#[should_panic(expected = "stale under the registry's stamp")]
+fn registry_stamp_a_stale_table_under_its_stamp_fails_the_debug_check() {
+    let (mut world, mut schedule) = built();
+    world.resource_mut::<SimTable>().fingerprint = Some(0);
+    step(&mut world, &mut schedule);
+}
