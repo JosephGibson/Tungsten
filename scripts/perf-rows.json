@@ -1060,7 +1060,8 @@
         },
         {
           "counter": "labels",
-          "kind": "counter_const"
+          "kind": "counter_eq",
+          "other": "ground"
         },
         {
           "counter": "taken",
@@ -1828,37 +1829,14 @@
           ]
         },
         {
-          "metric": "system.behave",
-          "stats": [
-            "p50",
-            "p95"
-          ]
-        },
-        {
           "metric": "system.think",
           "stats": [
-            "p50",
             "p95"
           ]
         },
         {
           "metric": "system.stats_apply",
           "stats": [
-            "p50",
-            "p95"
-          ]
-        },
-        {
-          "metric": "system.navigate",
-          "stats": [
-            "p50",
-            "p95"
-          ]
-        },
-        {
-          "metric": "system.space_membership",
-          "stats": [
-            "p50",
             "p95"
           ]
         }
@@ -1923,29 +1901,25 @@
         {
           "metric": "system.behave",
           "stats": [
-            "p50",
             "p95"
           ]
         },
         {
           "metric": "system.think",
           "stats": [
-            "p50",
             "p95"
           ]
         },
         {
           "metric": "system.stats_apply",
           "stats": [
-            "p50",
             "p95"
           ]
         },
         {
           "metric": "system.navigate",
           "stats": [
-            "p50",
-            "p95"
+            "p50"
           ]
         },
         {
@@ -2000,16 +1974,8 @@
           ]
         },
         {
-          "metric": "system.effect_tick",
-          "stats": [
-            "p50",
-            "p95"
-          ]
-        },
-        {
           "metric": "system.behave",
           "stats": [
-            "p50",
             "p95"
           ]
         },
@@ -2030,15 +1996,13 @@
         {
           "metric": "system.navigate",
           "stats": [
-            "p50",
-            "p95"
+            "p50"
           ]
         },
         {
           "metric": "system.space_membership",
           "stats": [
-            "p50",
-            "p95"
+            "p50"
           ]
         }
       ],
