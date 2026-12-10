@@ -4542,7 +4542,7 @@ fn two_floors_a_place_has_room_over_another_floors_body_and_summons_take_the_cas
     }
 }
 
-/// The abilities-taken tests' World (redo 8.11, KP7): a caster with a
+/// The abilities-taken tests' World (redo 8.11, `D-342`'s KP7): a caster with a
 /// held ability on a cooldown, one cooling after each press at a cost,
 /// and a charged one on an interval; a second holder whose interval use
 /// despawns it through its cue mid-tick; each tick cloning its holder's

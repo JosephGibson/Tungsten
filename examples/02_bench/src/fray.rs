@@ -1,5 +1,5 @@
 //! `fray`: waves of walkers on four lanes under turrets' bolts (8.11's kit
-//! perf pass, its §2.3). Each lane is a static strip 1,600 px long; two
+//! perf pass, `D-342`). Each lane is a static strip 1,600 px long; two
 //! nests a lane send `walkers` walkers a wave across the eight, three
 //! waves 0.5 s apart once the last clears, each nest's schedule set again
 //! once all three have cleared. A walker is a platformer controller the

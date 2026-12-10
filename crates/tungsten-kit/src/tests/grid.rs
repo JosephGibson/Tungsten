@@ -456,7 +456,7 @@ fn a_kit_hit_takes_its_side_at_the_strike_from_its_way_and_the_targets_aim() {
     );
 }
 
-/// Redo 8.11's KP9 (`round_copy`): a query inside one cell reads its
+/// `D-342`'s KP9 (`round_copy`): a query inside one cell reads its
 /// entries without the walk's sort and dedup, which `candidates` checks
 /// against the walk in the kit's tests; each entry whose bounds meet the
 /// query is among them, in entry order.

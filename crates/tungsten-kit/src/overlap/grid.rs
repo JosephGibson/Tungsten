@@ -228,7 +228,7 @@ impl HitGrid {
         }
         if count == 1 && self.oversized.is_empty() {
             // One cell's entries come in entry order, each once (redo 8.11,
-            // KP9): no sort and no dedup; the walk checks them in the kit's
+            // `D-342`'s KP9): no sort and no dedup; the walk checks them in the kit's
             // tests.
             self.cell_entries(from, out);
             #[cfg(test)]

@@ -1564,7 +1564,7 @@ fn base_and_curve_together_are_refused() {
 }
 
 /// The four stats `stats_apply` writes, each by a search by name: the
-/// reference `Applied::of` replaced (redo 8.11, KP3).
+/// reference `Applied::of` replaced (redo 8.11, `D-342`'s KP3).
 fn four_gets(stats: &Stats) -> Applied {
     Applied {
         move_speed: stats.get(Stats::MOVE_SPEED),

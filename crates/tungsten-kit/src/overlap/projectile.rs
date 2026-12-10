@@ -952,7 +952,7 @@ enum Stop {
     Range,
 }
 
-/// A test's switch (redo 8.11, KP9): the rounds take their old reads. Each
+/// A test's switch (redo 8.11, `D-342`'s KP9): the rounds take their old reads. Each
 /// reads its [`Projectile`] again where it did, and tests each candidate's
 /// reads before its sweep's contact, reading the hitter's `Emitter` and
 /// `Source` for each. The tests run a second World under it and compare
@@ -960,7 +960,7 @@ enum Stop {
 #[cfg(test)]
 pub(crate) struct ReferenceRound;
 
-/// A test's control (redo 8.11, KP9): a family round takes whether it is
+/// A test's control (redo 8.11, `D-342`'s KP9): a family round takes whether it is
 /// spent from its copy after its end, in place of reading the World again
 /// after `bounce`, `turn_to` or `finish` wrote it.
 #[cfg(test)]
@@ -980,7 +980,7 @@ fn reference_round(world: &World) -> bool {
 }
 
 /// The fields a projectile's round reads before its hits, copied in the
-/// round's one mutable read (redo 8.11, KP9): nothing writes them until its
+/// round's one mutable read (redo 8.11, `D-342`'s KP9): nothing writes them until its
 /// end.
 #[derive(Debug, Clone, Copy)]
 struct RoundCopy {
@@ -1037,7 +1037,7 @@ impl RoundCopy {
     }
 }
 
-/// The targets a hitter spares, read once a round (redo 8.11, KP9):
+/// The targets a hitter spares, read once a round (redo 8.11, `D-342`'s KP9):
 /// itself, its emitter and its source, as [`spares`] reads them.
 struct Spared {
     hitter: Entity,
@@ -1472,7 +1472,7 @@ impl ProjectileRunner {
                 }
             }
         } else {
-            // The sweep's contact first, then the reads (redo 8.11, KP9):
+            // The sweep's contact first, then the reads (redo 8.11, `D-342`'s KP9):
             // each test only reads, so their order leaves the hits as they
             // were; the hitter's spared targets are read once a round, at
             // its first contact.

@@ -1853,7 +1853,7 @@ fn another_floor_upstairs_a_bodiless_wall_is_in_floor_1s_copy() {
     }
 }
 
-/// A test's seeded draws (xorshift64*) for redo 8.11's KP9 checks.
+/// A test's seeded draws (xorshift64*) for `D-342`'s KP9 checks.
 struct RoundDraws(u64);
 
 impl RoundDraws {
@@ -1879,7 +1879,7 @@ impl RoundDraws {
     }
 }
 
-/// Redo 8.11's KP9 (`round_copy`): a World from `seed` whose rounds
+/// `D-342`'s KP9 (`round_copy`): a World from `seed` whose rounds
 /// pierce, chain, fork, bounce, run out and time out, and its 3 shooters:
 /// a 640 by 480 arena walled by four static boxes, 12 foes, a forking and
 /// a chaining shooter of `dart`s (a range of 1400, 2 bounces) and a plain
@@ -2104,7 +2104,7 @@ fn round_pair(seed: u64, frames: usize, stale: bool) -> [usize; 5] {
     did
 }
 
-/// Redo 8.11's KP9 (`round_copy`): over four seeds of 300 frames, volleys
+/// `D-342`'s KP9 (`round_copy`): over four seeds of 300 frames, volleys
 /// that pierce, chain, fork, bounce, run out and time out land the same
 /// hits in the same order, send the same lines and leave the same state as
 /// the reference's reads; the copy's own check and the hit loop's against

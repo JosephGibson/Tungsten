@@ -3828,7 +3828,7 @@ struct Applied {
 
 impl Applied {
     /// The four in one pass over the holder's stats that compares IDs, in
-    /// place of four searches by name (redo 8.11, KP3). A stat with one of
+    /// place of four searches by name (redo 8.11, `D-342`'s KP3). A stat with one of
     /// the four IDs counts when its name is the stat's; one under another
     /// name sends the read to [`by_name`](Self::by_name). A stat's ID is its
     /// name's, since [`Stat::new`] alone builds one and neither is written

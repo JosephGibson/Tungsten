@@ -1028,7 +1028,7 @@ pub struct Reservations {
     pub(crate) meetings: Vec<Meeting>,
 }
 
-/// The reservation list's index (redo 8.11's KP2): each read answers by
+/// The reservation list's index (`D-342`'s KP2): each read answers by
 /// lookups, and none from a map's order. Its values hold no allocation of
 /// their own, and each map keeps room for twice the list's capacity: a map
 /// at most half full rehashes in place, so the index allocates only when

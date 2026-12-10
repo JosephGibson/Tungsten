@@ -111,7 +111,7 @@ impl Order<'_> {
     }
 
     /// Sorts `entities` as `entities.sort_by_key(|&entity| self.key(entity))`
-    /// does, reading each key once (redo 8.11, KP4). While the World saves a
+    /// does, reading each key once (redo 8.11, `D-342`'s KP4). While the World saves a
     /// key is a [`save::Saved`] read, which each comparison made twice, so a
     /// list longer than [`SHORT_ORDER`] puts its keys into `keys` beside its
     /// entities and their places, and the triples sort by key and then

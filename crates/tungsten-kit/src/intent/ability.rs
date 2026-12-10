@@ -4513,19 +4513,19 @@ pub(crate) fn needs_direction(target: &AbilityTarget, payload: &[Payload]) -> bo
     matches!(target, AbilityTarget::Aim) || payload.iter().any(Payload::needs_direction)
 }
 
-/// A test's switch (redo 8.11, KP7): each tick clones its holder's
+/// A test's switch (redo 8.11, `D-342`'s KP7): each tick clones its holder's
 /// [`Abilities`] as it did, the reference the taking tick is compared with.
 #[cfg(test)]
 pub(crate) struct CloneAbilities;
 
-/// A test's control (redo 8.11, KP7): each tick reads its holder's
+/// A test's control (redo 8.11, `D-342`'s KP7): each tick reads its holder's
 /// [`Abilities`] through the World after taking its own, and asserts they
 /// are the same.
 #[cfg(test)]
 pub(crate) struct ReadAbilitiesMidTick;
 
 /// `entity`'s [`Abilities`] for its tick: taken, the default left in their
-/// place until the tick writes them back (redo 8.11, KP7), since nothing
+/// place until the tick writes them back (redo 8.11, `D-342`'s KP7), since nothing
 /// between reads them through the World; cloned under [`CloneAbilities`].
 fn take_abilities(world: &mut World, entity: Entity) -> Option<Abilities> {
     #[cfg(test)]
