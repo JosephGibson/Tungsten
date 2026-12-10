@@ -45,7 +45,7 @@ use crate::foundation::inspect::register_rows;
 use crate::foundation::lines::{Read, TagSet};
 use crate::foundation::phases::{Phase, ensure_phases};
 use crate::foundation::rng::{KitRng, keyed_unit};
-use crate::foundation::saved::order_of;
+use crate::foundation::saved::{OrderKeys, order_of};
 use crate::foundation::spans::SimState;
 use crate::foundation::stats::{StatId, Stats, bounds_of, urgency_of, valid_stat};
 use crate::foundation::tags::{TagFilter, Tags, check_declared, covers};
@@ -2004,6 +2004,8 @@ fn scanning(world: &World) -> bool {
 #[derive(Default)]
 struct Thinker {
     minds: Vec<Entity>,
+    /// The step's sort keys beside their entities, kept ([`Order::sort`]).
+    keys: OrderKeys,
     /// The step's smart objects: the static ones while partner searches
     /// read the index, else every one.
     objects: Vec<(Entity, Vec2, (bool, u64))>,
@@ -2035,7 +2037,7 @@ impl Thinker {
         self.minds.clear();
         self.minds
             .extend(world.query::<(Entity, &Mind)>().map(|(entity, _)| entity));
-        self.minds.sort_by_key(|&entity| order.key(entity));
+        order.sort(&mut self.minds, &mut self.keys);
         Stopped::of(world).drop_from(&mut self.minds);
         for at in 0..self.minds.len() {
             let entity = self.minds[at];

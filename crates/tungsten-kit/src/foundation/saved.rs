@@ -109,7 +109,56 @@ impl Order<'_> {
             None => (false, u64::from(entity.id())),
         }
     }
+
+    /// Sorts `entities` as `entities.sort_by_key(|&entity| self.key(entity))`
+    /// does, reading each key once (redo 8.11, KP4). While the World saves a
+    /// key is a [`save::Saved`] read, which each comparison made twice, so a
+    /// list longer than [`SHORT_ORDER`] puts its keys into `keys` beside its
+    /// entities and their places, and the triples sort by key and then
+    /// place: `sort_by_key`'s stable order. A shorter list, or one whose keys
+    /// are entity indices, sorts in place as before: its comparisons are
+    /// few, and a caller whose list stays short never fills a scratch.
+    /// `keys` is the caller's, kept: it grows only when the list outgrows
+    /// it, to twice the list's capacity, so a list that doubles once more
+    /// still fits.
+    pub(crate) fn sort(self, entities: &mut Vec<Entity>, keys: &mut OrderKeys) {
+        #[cfg(test)]
+        let reference = {
+            let mut reference = entities.clone();
+            reference.sort_by_key(|&entity| self.key(entity));
+            reference
+        };
+        if self.saving.is_some() && entities.len() > SHORT_ORDER {
+            keys.clear();
+            if keys.capacity() < entities.len() {
+                keys.reserve_exact(2 * entities.capacity());
+            }
+            keys.extend(
+                entities
+                    .iter()
+                    .enumerate()
+                    .map(|(at, &entity)| (self.key(entity), at, entity)),
+            );
+            keys.sort_unstable_by_key(|&(key, at, _)| (key, at));
+            for (slot, &(_, _, entity)) in entities.iter_mut().zip(keys.iter()) {
+                *slot = entity;
+            }
+        } else {
+            entities.sort_by_key(|&entity| self.key(entity));
+        }
+        #[cfg(test)]
+        assert_eq!(
+            *entities, reference,
+            "Order::sort's order differs from sort_by_key's"
+        );
+    }
 }
+
+/// [`Order::sort`]'s scratch: each entity's key and place in the list.
+pub(crate) type OrderKeys = Vec<((bool, u64), usize, Entity)>;
+
+/// The longest list [`Order::sort`] sorts in place while the World saves.
+pub(crate) const SHORT_ORDER: usize = 32;
 
 /// The World's [`Order`].
 pub(crate) fn order_of(world: &World) -> Order<'_> {

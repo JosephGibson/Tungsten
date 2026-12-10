@@ -1426,3 +1426,134 @@ fn a_population_and_its_members_restore_whole() {
         Some(32_400_000)
     );
 }
+
+/// A World that saves, whose save order is not its entity order: `count`
+/// entities, the even ones named in reverse (an authored ID is its name's
+/// hash), the odd ones unsaved; then every third from the second despawned,
+/// saved and unsaved alike, and three spawned on freed indices. The list
+/// holds the `count`, dead and alive, then the three new ones, so dead and
+/// live entities share keys.
+fn keyed_world(count: usize) -> (World, Vec<Entity>) {
+    let mut world = World::new();
+    let first: Vec<Entity> = (0..count).map(|_| world.spawn()).collect();
+    for (at, &entity) in first.iter().enumerate().rev() {
+        if at % 2 == 0 {
+            save::name(&mut world, entity, None, &format!("keyed_{at}")).unwrap();
+        }
+    }
+    for at in (1..count).step_by(3) {
+        world.despawn(first[at]);
+    }
+    let mut list = first;
+    list.extend((0..3).map(|_| world.spawn()));
+    (world, list)
+}
+
+#[test]
+fn keyed_order_sorts_as_sort_by_key_on_worlds_that_save_and_that_do_not() {
+    // Lists on each side of `SHORT_ORDER`, one scratch kept across them.
+    let mut cases = Vec::new();
+    for count in [12, 40, 80] {
+        let (world, list) = keyed_world(count);
+        assert!(saving(&world));
+        let order = order_of(&world);
+        let distinct: BTreeSet<(bool, u64)> =
+            list.iter().map(|&entity| order.key(entity)).collect();
+        assert!(
+            distinct.len() < list.len(),
+            "the dead share keys with the live"
+        );
+        cases.push((world, list));
+    }
+    assert!(cases[0].1.len() <= SHORT_ORDER && cases[1].1.len() > SHORT_ORDER);
+    for count in [9, 40] {
+        let mut plain = World::new();
+        let mut plain_list: Vec<Entity> = (0..count).map(|_| plain.spawn()).collect();
+        plain.despawn(plain_list[4]);
+        plain_list.push(plain.spawn());
+        assert!(!saving(&plain));
+        cases.push((plain, plain_list));
+    }
+    let mut keys = Vec::new();
+    for (world, list) in &cases {
+        let order = order_of(world);
+        // Each rotation of the list and of its reverse, so every entity
+        // starts everywhere and each tie meets both orders.
+        for flip in [false, true] {
+            for turn in 0..list.len() {
+                let mut sorted = list.clone();
+                if flip {
+                    sorted.reverse();
+                }
+                sorted.rotate_left(turn);
+                let mut reference = sorted.clone();
+                reference.sort_by_key(|&entity| order.key(entity));
+                order.sort(&mut sorted, &mut keys);
+                assert_eq!(sorted, reference, "flip {flip}, turn {turn}");
+            }
+        }
+    }
+}
+
+#[test]
+fn keyed_order_two_live_entities_never_share_a_key() {
+    let (mut world, _) = keyed_world(40);
+    // More churn: spawns on freed indices, and a name taken again by a new
+    // entity once its holder died.
+    let more: Vec<Entity> = (0..20).map(|_| world.spawn()).collect();
+    for &entity in more.iter().step_by(3) {
+        world.despawn(entity);
+    }
+    let named = world.spawn();
+    save::name(&mut world, named, None, "keyed_again").unwrap();
+    world.despawn(named);
+    let again = world.spawn();
+    save::name(&mut world, again, None, "keyed_again").unwrap();
+    let order = order_of(&world);
+    let live: Vec<Entity> = world.query::<Entity>().collect();
+    let keys: BTreeSet<(bool, u64)> = live.iter().map(|&entity| order.key(entity)).collect();
+    assert!(live.len() > 20);
+    assert_eq!(
+        keys.len(),
+        live.len(),
+        "each live entity has a key of its own"
+    );
+}
+
+#[test]
+fn keyed_order_a_short_list_fills_no_scratch_and_a_long_one_twice_its_room() {
+    // The counter guards' windows see a scratch that grows: a short list
+    // takes none, and a long one's room outlasts one more doubling.
+    let (world, list) = keyed_world(80);
+    let order = order_of(&world);
+    let mut keys = Vec::new();
+    let mut short = list[..SHORT_ORDER].to_vec();
+    order.sort(&mut short, &mut keys);
+    assert_eq!(keys.capacity(), 0, "a short list sorts in place");
+    let mut long = Vec::with_capacity(42);
+    long.extend_from_slice(&list[..42]);
+    order.sort(&mut long, &mut keys);
+    let room = keys.capacity();
+    assert!(room >= 2 * long.capacity(), "room {room}");
+    long.extend_from_slice(&list[42..]);
+    assert!(
+        long.len() > 42 && long.capacity() <= room,
+        "the list doubled"
+    );
+    order.sort(&mut long, &mut keys);
+    assert_eq!(keys.capacity(), room, "a list that doubled still fits");
+}
+
+#[test]
+#[should_panic(expected = "a sort by entity")]
+fn keyed_order_by_entity_in_place_of_key_fails_on_a_shuffled_save_order() {
+    // The control: the World's save order is not its entity order, so a
+    // sort that read the entity in place of its key differs.
+    let (world, list) = keyed_world(40);
+    let order = order_of(&world);
+    let mut sorted = list.clone();
+    order.sort(&mut sorted, &mut Vec::new());
+    let mut by_entity = list;
+    by_entity.sort_by_key(|&entity| entity.id());
+    assert_eq!(by_entity, sorted, "a sort by entity");
+}

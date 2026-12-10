@@ -27,7 +27,7 @@ use crate::foundation::describe::{
 };
 use crate::foundation::inspect::{point, register_rows};
 use crate::foundation::phases::{Phase, ensure_phases};
-use crate::foundation::saved::order_of;
+use crate::foundation::saved::{OrderKeys, order_of};
 use crate::foundation::tags::{TagFilter, Tags};
 use crate::foundation::{finite_vec2, positive};
 use crate::intent::aim::Aim;
@@ -1253,6 +1253,8 @@ pub(crate) fn sees(world: &World, entity: Entity, target: Entity, point: Vec2) -
 #[derive(Default)]
 struct Runner {
     perceivers: Vec<Entity>,
+    /// The step's sort keys beside their entities, kept ([`Order::sort`]).
+    keys: OrderKeys,
     /// The pass's distinct `see` filters and their candidates, sorted by the
     /// World's order; past `used`, storage kept.
     candidates: Vec<(TagFilter, Vec<(Entity, Vec2)>)>,
@@ -1296,7 +1298,7 @@ impl Runner {
                 .query::<(Entity, &Perception)>()
                 .map(|(entity, _)| entity),
         );
-        self.perceivers.sort_by_key(|&entity| order.key(entity));
+        order.sort(&mut self.perceivers, &mut self.keys);
         self.used = 0;
         let mut noises = world
             .get_resource_mut::<Noises>()

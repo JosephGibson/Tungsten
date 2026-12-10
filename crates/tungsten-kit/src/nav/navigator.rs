@@ -29,7 +29,7 @@ use crate::foundation::describe::{
 };
 use crate::foundation::inspect::{point, register_rows};
 use crate::foundation::phases::{Phase, ensure_phases};
-use crate::foundation::saved::order_of;
+use crate::foundation::saved::{OrderKeys, order_of};
 use crate::foundation::tags::Tags;
 use crate::foundation::{non_negative, optional_vec2, positive};
 use crate::intent::action_input::Intent;
@@ -1220,6 +1220,8 @@ impl Refusal {
 struct Runner {
     /// The step's navigators, in the World's order.
     entities: Vec<Entity>,
+    /// The step's sort keys beside their entities, kept ([`Order::sort`]).
+    keys: OrderKeys,
     resolver: Resolver,
     warned: HashSet<(Entity, Refusal)>,
     /// The step's doors, in the World's order, and the shut ones' boxes.
@@ -1287,7 +1289,7 @@ impl Runner {
                 .query::<(Entity, &Navigator)>()
                 .map(|(entity, _)| entity),
         );
-        self.entities.sort_by_key(|&entity| order.key(entity));
+        order.sort(&mut self.entities, &mut self.keys);
         Stopped::of(world).drop_from(&mut self.entities);
         if self.climbing {
             // A climbing navigator waits for its crossing (redo 8.13).

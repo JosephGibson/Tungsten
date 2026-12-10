@@ -35,7 +35,7 @@ use crate::foundation::describe::{
 use crate::foundation::inspect::register_rows_with;
 use crate::foundation::lines::{Line, Read, TagSet};
 use crate::foundation::phases::{Phase, ensure_phases};
-use crate::foundation::saved::order_of;
+use crate::foundation::saved::{OrderKeys, order_of};
 use crate::foundation::stats::{Modifier, STATS_APPLY, StatId, Stats, check_at_use, value_f64};
 use crate::foundation::tags::{TagFilter, Tags, check_declared, valid_tag};
 use crate::foundation::trace::{TraceKind, trace};
@@ -5429,6 +5429,8 @@ struct Ticker {
     rest: u8,
     met: usize,
     entities: Vec<Entity>,
+    /// The step's sort keys beside their entities, kept ([`Order::sort`]).
+    keys: OrderKeys,
     payloads: Vec<Payload>,
     expired: Vec<EffectInstance>,
     /// The instances held last step and this step, as (entity, serial)
@@ -5499,7 +5501,7 @@ impl Ticker {
             self.entities.reserve_exact(room - self.entities.len());
         }
         let order = order_of(world);
-        self.entities.sort_by_key(|&entity| order.key(entity));
+        order.sort(&mut self.entities, &mut self.keys);
         let entities = std::mem::take(&mut self.entities);
         let present = Present::of(world);
         for &entity in &entities {

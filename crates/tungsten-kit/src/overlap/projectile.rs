@@ -22,7 +22,7 @@ use crate::foundation::inspect::register_rows;
 use crate::foundation::layers::{LayerRef, check_layers, layer_bits, layer_list};
 use crate::foundation::optional_positive;
 use crate::foundation::phases::{Phase, ensure_phases};
-use crate::foundation::saved::order_of;
+use crate::foundation::saved::{OrderKeys, order_of};
 use crate::foundation::source::Source;
 use crate::foundation::tags::Tags;
 use crate::foundation::trace::{TraceKind, trace};
@@ -957,6 +957,8 @@ enum Stop {
 #[derive(Default)]
 struct ProjectileRunner {
     projectiles: Vec<Entity>,
+    /// The step's sort keys beside their entities, kept ([`Order::sort`]).
+    keys: OrderKeys,
     candidates: Vec<u32>,
     /// (t, grid entry), in sweep order once sorted.
     hits: Vec<(f32, u32)>,
@@ -1001,7 +1003,7 @@ impl ProjectileRunner {
                 .map(|(entity, _)| entity),
         );
         let order = order_of(world);
-        self.projectiles.sort_by_key(|&entity| order.key(entity));
+        order.sort(&mut self.projectiles, &mut self.keys);
         Stopped::of(world).drop_from(&mut self.projectiles);
         let floored = world.has_resource::<Floors>();
         for i in 0..self.projectiles.len() {

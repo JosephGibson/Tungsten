@@ -26,7 +26,7 @@ use crate::TIME_EPSILON;
 use crate::foundation::describe::{
     ComponentDescription, FieldDescription, FieldType, describe_kind, describe_shape, round_trip,
 };
-use crate::foundation::saved::order_of;
+use crate::foundation::saved::{OrderKeys, order_of};
 use crate::foundation::trace::{TraceKind, trace};
 use crate::intent::action_input::Intent;
 use crate::lifecycle::hit_stop::Stopped;
@@ -450,6 +450,8 @@ pub(crate) fn behave_system() -> SystemDesc {
 #[derive(Default)]
 struct Behaver {
     minds: Vec<Entity>,
+    /// The step's sort keys beside their entities, kept ([`Order::sort`]).
+    keys: OrderKeys,
 }
 
 impl Behaver {
@@ -465,7 +467,7 @@ impl Behaver {
         self.minds.clear();
         self.minds
             .extend(world.query::<(Entity, &Mind)>().map(|(entity, _)| entity));
-        self.minds.sort_by_key(|&entity| order.key(entity));
+        order.sort(&mut self.minds, &mut self.keys);
         Stopped::of(world).drop_from(&mut self.minds);
         for at in 0..self.minds.len() {
             behave(world, self.minds[at], dt);

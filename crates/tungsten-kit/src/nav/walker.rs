@@ -22,7 +22,7 @@ use crate::foundation::describe::{
 };
 use crate::foundation::inspect::register_rows;
 use crate::foundation::phases::{Phase, ensure_phases};
-use crate::foundation::saved::order_of;
+use crate::foundation::saved::{OrderKeys, order_of};
 use crate::foundation::{non_negative, positive};
 use crate::intent::action_input::Intent;
 use crate::lifecycle::hit_stop::Stopped;
@@ -618,6 +618,8 @@ enum Refusal {
 #[derive(Default)]
 struct Runner {
     entities: Vec<Entity>,
+    /// The step's sort keys beside their entities, kept ([`Order::sort`]).
+    keys: OrderKeys,
     resolver: Resolver,
     warned: HashSet<(Entity, Refusal)>,
     /// A body-ahead overlap's list, reused.
@@ -654,7 +656,7 @@ impl Runner {
         self.entities.clear();
         self.entities
             .extend(world.query::<(Entity, &Walker)>().map(|(entity, _)| entity));
-        self.entities.sort_by_key(|&entity| order.key(entity));
+        order.sort(&mut self.entities, &mut self.keys);
         Stopped::of(world).drop_from(&mut self.entities);
         self.resolver.begin();
         for at in 0..self.entities.len() {
