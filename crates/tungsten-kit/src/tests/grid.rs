@@ -455,3 +455,63 @@ fn a_kit_hit_takes_its_side_at_the_strike_from_its_way_and_the_targets_aim() {
         "a kit hit boxes nothing for its side"
     );
 }
+
+/// Redo 8.11's KP9 (`round_copy`): a query inside one cell reads its
+/// entries without the walk's sort and dedup, which `candidates` checks
+/// against the walk in the kit's tests; each entry whose bounds meet the
+/// query is among them, in entry order.
+#[test]
+fn round_copy_a_one_cell_query_reads_what_the_walk_reads() {
+    let mut draws = tungsten_core::splitmix64(0x6b70_3913) | 1;
+    let mut below = move |below: u64| {
+        draws ^= draws >> 12;
+        draws ^= draws << 25;
+        draws ^= draws >> 27;
+        draws.wrapping_mul(0x2545_f491_4f6c_dd1d) % below
+    };
+    let points: Vec<(f32, f32)> = (0..80)
+        .map(|_| (below(640) as f32, below(480) as f32))
+        .collect();
+    // The second pass adds a hurtbox over about 100 cells, which the
+    // oversized list holds and every query must also read.
+    for oversized in [false, true] {
+        let (mut world, _) = hurtboxes(&points, 10.0);
+        if oversized {
+            world.spawn_with((
+                Transform::from_position(Vec2::new(320.0, 240.0)),
+                Hurtbox::new(HitShape::circle(300.0)),
+            ));
+        }
+        let mut grid = HitGrid::default();
+        grid.rebuild(&world);
+        assert_eq!(grid.oversized.is_empty(), !oversized);
+        let (lo, hi) = grid.bounds.unwrap();
+        let pad = Vec2::splat(QUERY_PAD);
+        let mut out = Vec::new();
+        let mut one_cell = 0;
+        for _ in 0..4000 {
+            let min = Vec2::new(below(700) as f32 - 30.0, below(540) as f32 - 30.0);
+            let max = min + Vec2::new(below(24) as f32, below(24) as f32);
+            grid.candidates(min, max, &mut out);
+            assert!(out.windows(2).all(|pair| pair[0] < pair[1]), "{out:?}");
+            let (min, max) = ((min - pad).max(lo), (max + pad).min(hi));
+            if !(min.x <= max.x && min.y <= max.y) {
+                assert!(out.is_empty());
+                continue;
+            }
+            if cell_span(min, max).2 == 1 {
+                one_cell += 1;
+            }
+            for (index, entry) in grid.entries().iter().enumerate() {
+                let (from, to) = entry.sweep.bounds();
+                if from.x <= max.x && to.x >= min.x && from.y <= max.y && to.y >= min.y {
+                    assert!(
+                        out.contains(&(index as u32)),
+                        "entry {index} meets the query and is no candidate"
+                    );
+                }
+            }
+        }
+        assert!(one_cell > 1000, "{one_cell} one-cell queries");
+    }
+}

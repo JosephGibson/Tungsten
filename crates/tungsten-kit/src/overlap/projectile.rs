@@ -34,8 +34,10 @@ use crate::motion::linear::LinearMotion;
 use crate::motion::slide::step_dt;
 use crate::motion::steering::Steering;
 use crate::overlap::family::{self, Families, Past};
+#[cfg(test)]
+use crate::overlap::grid::spares;
 use crate::overlap::grid::{
-    Blow, HitGrid, Sweep, ensure_emitter, first_contact, reflect, spares, strike, sweep_of,
+    Blow, Emitter, HitGrid, Sweep, ensure_emitter, first_contact, reflect, strike, sweep_of,
     wall_contact,
 };
 use crate::overlap::hit::{HitShape, Hitbox, Struck, after_grid, ensure_grid, optional_offset};
@@ -950,6 +952,113 @@ enum Stop {
     Range,
 }
 
+/// A test's switch (redo 8.11, KP9): the rounds take their old reads. Each
+/// reads its [`Projectile`] again where it did, and tests each candidate's
+/// reads before its sweep's contact, reading the hitter's `Emitter` and
+/// `Source` for each. The tests run a second World under it and compare
+/// the two.
+#[cfg(test)]
+pub(crate) struct ReferenceRound;
+
+/// A test's control (redo 8.11, KP9): a family round takes whether it is
+/// spent from its copy after its end, in place of reading the World again
+/// after `bounce`, `turn_to` or `finish` wrote it.
+#[cfg(test)]
+pub(crate) struct StaleEnd;
+
+/// Whether a test switched the rounds to their old reads.
+fn reference_round(world: &World) -> bool {
+    #[cfg(test)]
+    {
+        world.has_resource::<ReferenceRound>()
+    }
+    #[cfg(not(test))]
+    {
+        let _ = world;
+        false
+    }
+}
+
+/// The fields a projectile's round reads before its hits, copied in the
+/// round's one mutable read (redo 8.11, KP9): nothing writes them until its
+/// end.
+#[derive(Debug, Clone, Copy)]
+struct RoundCopy {
+    pass_layers: u32,
+    body_walls: u32,
+    range: Option<f32>,
+    travelled: f32,
+    /// Read by [`StaleEnd`] alone.
+    #[cfg(test)]
+    spent: bool,
+}
+
+impl RoundCopy {
+    fn of(projectile: &Projectile) -> Self {
+        Self {
+            pass_layers: projectile.pass_layers,
+            body_walls: projectile.body_walls,
+            range: projectile.range,
+            travelled: projectile.travelled,
+            #[cfg(test)]
+            spent: projectile.spent,
+        }
+    }
+
+    /// The fields as bits, so a NaN compares equal to itself.
+    #[cfg(test)]
+    fn bits(self) -> (u32, u32, Option<u32>, u32, bool) {
+        (
+            self.pass_layers,
+            self.body_walls,
+            self.range.map(f32::to_bits),
+            self.travelled.to_bits(),
+            self.spent,
+        )
+    }
+
+    /// The copy; in the kit's tests checked against the World's fields,
+    /// which [`ReferenceRound`] reads in its place.
+    fn read(self, world: &World, entity: Entity) -> Self {
+        #[cfg(test)]
+        {
+            let again = Self::of(world.get::<Projectile>(entity).unwrap());
+            assert_eq!(
+                self.bits(),
+                again.bits(),
+                "a round's copy differs from its Projectile"
+            );
+            if world.has_resource::<ReferenceRound>() {
+                return again;
+            }
+        }
+        let _ = (world, entity);
+        self
+    }
+}
+
+/// The targets a hitter spares, read once a round (redo 8.11, KP9):
+/// itself, its emitter and its source, as [`spares`] reads them.
+struct Spared {
+    hitter: Entity,
+    emitter: Option<Entity>,
+    source: Option<Entity>,
+}
+
+impl Spared {
+    fn of(world: &World, hitter: Entity) -> Self {
+        Self {
+            hitter,
+            emitter: world.get::<Emitter>(hitter).map(|emitter| emitter.0),
+            source: world.get::<Source>(hitter).map(|source| source.entity()),
+        }
+    }
+
+    fn spares(&self, target: Entity) -> bool {
+        target == self.hitter || self.emitter == Some(target) || self.source == Some(target)
+    }
+}
+
 /// [`PROJECTILE_TICK`]'s state between steps: the step's projectiles, a
 /// query's candidates, a projectile's hits, the walls an overlap lists, the
 /// walls it passes and the step's end blasts, kept so a step allocates
@@ -1071,29 +1180,32 @@ impl ProjectileRunner {
             }
             _ => sweep,
         };
-        // Its seconds fall by the step and end it at the step's end.
-        let timed_out = {
+        // Its seconds fall by the step and end it at the step's end; the
+        // fields it reads before its hits are copied in the same read.
+        let (timed_out, copy) = {
             let projectile = world.get_mut::<Projectile>(entity).unwrap();
-            projectile.left.as_mut().is_some_and(|left| {
+            let timed_out = projectile.left.as_mut().is_some_and(|left| {
                 if dt > 0.0 {
                     *left -= dt;
                 }
                 *left <= 0.0
-            })
+            });
+            (timed_out, RoundCopy::of(projectile))
         };
         let length = (sweep.end - sweep.start).length();
         let mut until = 1.0_f32;
         let mut stop = None;
         if length > 0.0 {
-            let pass = world.get::<Projectile>(entity).unwrap().pass_layers;
-            let pass = flight_bits(world, entity, pass);
-            if let Some((t, wall, frame)) = self.wall(world, entity, &walls, length, pass) {
+            let read = copy.read(world, entity);
+            let pass = flight_bits(world, entity, read.pass_layers);
+            if let Some((t, wall, frame)) =
+                self.wall(world, entity, &walls, length, pass, read.body_walls)
+            {
                 until = t;
                 stop = Some(Stop::Wall(wall, frame));
             }
-            let projectile = world.get::<Projectile>(entity).unwrap();
-            if let Some(range) = projectile.range {
-                let t = ((range - projectile.travelled) / length).max(0.0);
+            if let Some(range) = read.range {
+                let t = ((range - read.travelled) / length).max(0.0);
                 if t <= until {
                     until = t;
                     stop = Some(Stop::Range);
@@ -1145,10 +1257,19 @@ impl ProjectileRunner {
             }
         };
         if let Some(families) = families {
-            if world
+            #[cfg(test)]
+            let spent = if world.has_resource::<StaleEnd>() {
+                copy.spent
+            } else {
+                world
+                    .get::<Projectile>(entity)
+                    .is_some_and(Projectile::is_spent)
+            };
+            #[cfg(not(test))]
+            let spent = world
                 .get::<Projectile>(entity)
-                .is_some_and(Projectile::is_spent)
-            {
+                .is_some_and(Projectile::is_spent);
+            if spent {
                 family::ended(world, families, entity);
             }
             if let Some((point, velocity)) = forked {
@@ -1176,6 +1297,7 @@ impl ProjectileRunner {
         sweep: &Sweep,
         length: f32,
         pass: u32,
+        body_walls: u32,
     ) -> Option<(f32, WallContact, Vec2)> {
         let motion = sweep.end - sweep.start;
         // Under a `Floors` table, its casts keep to the floor it flies on,
@@ -1211,9 +1333,6 @@ impl ProjectileRunner {
         };
         let bodies = on_floor(SpatialFilter::new().with_tiles(false).excluding(entity));
         overlap(world, around, (min + max) * 0.5, &bodies, &mut self.walls);
-        let body_walls = world
-            .get::<Projectile>(entity)
-            .map_or(0, |projectile| projectile.body_walls);
         let body_walls = flight_bits(world, entity, body_walls);
         let source = world.get::<Source>(entity).map(|source| source.entity());
         for &wall in &self.walls {
@@ -1334,18 +1453,49 @@ impl ProjectileRunner {
         // Under a `Floors` table, a hurtbox on another floor is out of its
         // reach (redo 8.13).
         let floor = flight(world, entity).map(|(_, floor)| floor);
-        for &index in &self.candidates {
-            let entry = &grid.entries()[index as usize];
-            if hitbox.has_hit(entry.entity)
-                || floor.is_some_and(|floor| floor_of(world, entry.entity) != floor)
-                || spares(world, entity, entry.entity)
-                || !hitbox.filter().matches(world.get::<Tags>(entry.entity))
-            {
-                continue;
+        if reference_round(world) {
+            // The reference: each candidate's reads, then its contact.
+            #[cfg(test)]
+            for &index in &self.candidates {
+                let entry = &grid.entries()[index as usize];
+                if hitbox.has_hit(entry.entity)
+                    || floor.is_some_and(|floor| floor_of(world, entry.entity) != floor)
+                    || spares(world, entity, entry.entity)
+                    || !hitbox.filter().matches(world.get::<Tags>(entry.entity))
+                {
+                    continue;
+                }
+                if let Some(t) = first_contact(sweep, &entry.sweep)
+                    && t <= until
+                {
+                    self.hits.push((t, index));
+                }
             }
-            if let Some(t) = first_contact(sweep, &entry.sweep)
-                && t <= until
-            {
+        } else {
+            // The sweep's contact first, then the reads (redo 8.11, KP9):
+            // each test only reads, so their order leaves the hits as they
+            // were; the hitter's spared targets are read once a round, at
+            // its first contact.
+            let mut spared = None;
+            for &index in &self.candidates {
+                let entry = &grid.entries()[index as usize];
+                let Some(t) = first_contact(sweep, &entry.sweep).filter(|&t| t <= until) else {
+                    continue;
+                };
+                let spared = spared.get_or_insert_with(|| Spared::of(world, entity));
+                #[cfg(test)]
+                assert_eq!(
+                    spared.spares(entry.entity),
+                    spares(world, entity, entry.entity),
+                    "the round's spared targets differ from `spares`"
+                );
+                if hitbox.has_hit(entry.entity)
+                    || floor.is_some_and(|floor| floor_of(world, entry.entity) != floor)
+                    || spared.spares(entry.entity)
+                    || !hitbox.filter().matches(world.get::<Tags>(entry.entity))
+                {
+                    continue;
+                }
                 self.hits.push((t, index));
             }
         }

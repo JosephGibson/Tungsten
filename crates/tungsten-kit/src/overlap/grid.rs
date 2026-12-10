@@ -226,16 +226,41 @@ impl HitGrid {
             out.extend(0..self.entries.len() as u32);
             return;
         }
+        if count == 1 && self.oversized.is_empty() {
+            // One cell's entries come in entry order, each once (redo 8.11,
+            // KP9): no sort and no dedup; the walk checks them in the kit's
+            // tests.
+            self.cell_entries(from, out);
+            #[cfg(test)]
+            {
+                let mut walked = Vec::new();
+                self.walk(from, to, &mut walked);
+                assert_eq!(*out, walked, "a one-cell query differs from the walk");
+            }
+            return;
+        }
+        self.walk(from, to, out);
+    }
+
+    /// The entries `cell` holds, in entry order: the cells sort by key,
+    /// then index, and an entry fills a cell once.
+    fn cell_entries(&self, cell: (i32, i32), out: &mut Vec<u32>) {
+        let cell = key(cell.0, cell.1);
+        let start = self.cells.partition_point(|&(k, _)| k < cell);
+        out.extend(
+            self.cells[start..]
+                .iter()
+                .take_while(|&&(k, _)| k == cell)
+                .map(|&(_, index)| index),
+        );
+    }
+
+    /// The entries of the cells `from..=to` and the oversized list, in
+    /// entry order, each once.
+    fn walk(&self, from: (i32, i32), to: (i32, i32), out: &mut Vec<u32>) {
         for x in from.0..=to.0 {
             for y in from.1..=to.1 {
-                let cell = key(x, y);
-                let start = self.cells.partition_point(|&(k, _)| k < cell);
-                out.extend(
-                    self.cells[start..]
-                        .iter()
-                        .take_while(|&&(k, _)| k == cell)
-                        .map(|&(_, index)| index),
-                );
+                self.cell_entries((x, y), out);
             }
         }
         out.extend_from_slice(&self.oversized);

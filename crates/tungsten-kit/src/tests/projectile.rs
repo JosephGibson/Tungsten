@@ -1852,3 +1852,282 @@ fn another_floor_upstairs_a_bodiless_wall_is_in_floor_1s_copy() {
         assert!(same_meetings(&got, &want), "turning {turning}: {got:?}");
     }
 }
+
+/// A test's seeded draws (xorshift64*) for redo 8.11's KP9 checks.
+struct RoundDraws(u64);
+
+impl RoundDraws {
+    fn new(seed: u64) -> Self {
+        Self(tungsten_core::splitmix64(seed) | 1)
+    }
+
+    fn next(&mut self) -> u64 {
+        self.0 ^= self.0 >> 12;
+        self.0 ^= self.0 << 25;
+        self.0 ^= self.0 >> 27;
+        self.0.wrapping_mul(0x2545_f491_4f6c_dd1d)
+    }
+
+    /// A draw in `0..below`.
+    fn below(&mut self, below: u64) -> u64 {
+        self.next() % below
+    }
+
+    /// A draw in `low..high`, in steps of 1/4096 of the span.
+    fn within(&mut self, low: f32, high: f32) -> f32 {
+        low + (high - low) * (self.below(4096) as f32 / 4096.0)
+    }
+}
+
+/// Redo 8.11's KP9 (`round_copy`): a World from `seed` whose rounds
+/// pierce, chain, fork, bounce, run out and time out, and its 3 shooters:
+/// a 640 by 480 arena walled by four static boxes, 12 foes, a forking and
+/// a chaining shooter of `dart`s (a range of 1400, 2 bounces) and a plain
+/// one of `bolt`s (1.5 seconds, a pierce of 1, a bounce), each volley's
+/// count, arc, pierce, chains and forks drawn. The shooters can be hit
+/// too, so each round starts on its own source, which it spares, and
+/// meets the other shooters' rounds. `reference` switches its
+/// rounds to their old reads ([`ReferenceRound`]); `stale` takes their ends
+/// from their copies ([`StaleEnd`]).
+fn round_world(seed: u64, reference: bool, stale: bool) -> (World, Schedule, Vec<Entity>) {
+    use tungsten_core::physics::{PhysicsPlugin, PrevPosition, RigidBodyBundle};
+    use tungsten_core::{
+        CommandBuffer, DataRef, DataRegistry, PrefabData, PrefabRegistry, TilemapRegistry, Time,
+    };
+
+    use crate::damage::health::{Health, HealthPlugin};
+    use crate::damage::kinds::DamageTypes;
+    use crate::foundation::source::SourcePlugin;
+    use crate::foundation::stats::StatsPlugin;
+    use crate::foundation::tags::TagsPlugin;
+    use crate::foundation::trace::KitTrace;
+    use crate::intent::ability::{Abilities, AbilitiesPlugin, Ability, AbilityTarget, Payload};
+    use crate::intent::action_input::Intent;
+    use crate::intent::sheet::Skill;
+    use crate::intent::volley::Volley;
+    use crate::overlap::hit::HitPlugin;
+
+    let mut world = World::new();
+    world.insert_resource(Time::new());
+    world.insert_resource(CommandBuffer::new());
+    world.insert_resource(TilemapRegistry::new());
+    world.insert_resource(KitTrace::default());
+    let mut schedule = Schedule::new();
+    PhysicsPlugin.build(&mut schedule, &mut world);
+    TagsPlugin::new()
+        .with_tags(["team.enemy", "damage.fire"])
+        .build(&mut schedule, &mut world);
+    SourcePlugin.build(&mut schedule, &mut world);
+    StatsPlugin::new().build(&mut schedule, &mut world);
+    HealthPlugin.build(&mut schedule, &mut world);
+    crate::LinearMotionPlugin.build(&mut schedule, &mut world);
+    HitPlugin.build(&mut schedule, &mut world);
+    ProjectilePlugin.build(&mut schedule, &mut world);
+    AbilitiesPlugin.build(&mut schedule, &mut world);
+    schedule.resolve().unwrap();
+    let types: DamageTypes = serde_json::from_value(json!({ "damage.fire": {} })).unwrap();
+    world.resource_mut::<DataRegistry>().insert("game", types);
+    let mut prefabs = PrefabRegistry::new();
+    for (id, projectile) in [
+        ("dart", json!({ "range": 1400, "bounces": 2 })),
+        ("bolt", json!({ "seconds": 1.5, "pierce": 1, "bounces": 1 })),
+    ] {
+        let data: PrefabData = serde_json::from_value(json!({ "tag": id, "components": {
+            "linear_motion": { "velocity": [0, 0] },
+            "hitbox": { "shape": { "circle": 2 }, "damage": 1, "filter": { "all": ["team.enemy"] } },
+            "projectile": projectile
+        } }))
+        .unwrap();
+        prefabs.insert(id.to_string(), data);
+    }
+    world.insert_resource(prefabs);
+    if reference {
+        world.insert_resource(ReferenceRound);
+    }
+    if stale {
+        world.insert_resource(StaleEnd);
+    }
+    for (x, y, half) in [
+        (-330.0, 0.0, Vec2::new(10.0, 250.0)),
+        (330.0, 0.0, Vec2::new(10.0, 250.0)),
+        (0.0, -250.0, Vec2::new(340.0, 10.0)),
+        (0.0, 250.0, Vec2::new(340.0, 10.0)),
+    ] {
+        world.spawn_with(RigidBodyBundle::r#static(
+            Position::new(x, y),
+            Collider::aabb(half),
+        ));
+    }
+    let mut draws = RoundDraws::new(seed);
+    for _ in 0..12 {
+        let at = Vec2::new(draws.within(-280.0, 280.0), draws.within(-200.0, 200.0));
+        world.spawn_with((
+            Position(at),
+            PrevPosition(at),
+            Transform::from_position(at),
+            Hurtbox::new(HitShape::circle(8.0)),
+            Tags::new(["team.enemy"]),
+            Health::new(1000.0),
+        ));
+    }
+    let shooters = (0..3)
+        .map(|shooter| {
+            let at = Vec2::new(draws.within(-200.0, 200.0), draws.within(-150.0, 150.0));
+            let aim = Vec2::from_angle(draws.within(0.0, std::f32::consts::TAU));
+            let volley = Volley::new(if shooter == 2 { "bolt" } else { "dart" })
+                .with_speed(600.0)
+                .with_count(1 + draws.below(3) as u32)
+                .with_arc(draws.within(10.0, 40.0))
+                .with_pierce(draws.below(3) as u32);
+            let volley = match shooter {
+                0 => volley
+                    .with_fork(1 + draws.below(2) as u32)
+                    .with_chain(draws.below(2) as u32)
+                    .with_fork_angle(draws.within(10.0, 40.0)),
+                1 => volley
+                    .with_chain(1 + draws.below(2) as u32)
+                    .with_fork(draws.below(2) as u32),
+                _ => volley,
+            };
+            let ability = Ability::new()
+                .with_target(AbilityTarget::Aim)
+                .with_payload(Payload::Volley(Box::new(volley)))
+                .with_skill(Skill::new().with_damage("damage.fire", 10.0, 10.0));
+            let mut intent = Intent::default();
+            intent.set_aim(Some(aim));
+            world.spawn_with((
+                Position(at),
+                PrevPosition(at),
+                Transform::from_position(at),
+                intent,
+                Abilities::new().with(DataRef::inline(ability)),
+                Hurtbox::new(HitShape::circle(8.0)),
+                Tags::new(["team.enemy"]),
+                Health::new(1000.0),
+            ))
+        })
+        .collect();
+    (world, schedule, shooters)
+}
+
+/// The events of type `T` `world` sent this frame, as lines into `out`.
+fn sent_lines<T: std::fmt::Debug + 'static>(world: &World, out: &mut Vec<String>) {
+    out.extend(
+        world
+            .resource::<EventQueue<T>>()
+            .iter_current()
+            .map(|event| format!("{event:?}")),
+    );
+}
+
+/// One frame of a [`round_world`]: the shooters whose turn `frame` is
+/// fire, then a fixed step of 1/60 s and the frame's flushes; what it sent,
+/// as lines: the uses, then the strikes, the damage, the bounces, the
+/// passes and the ends.
+fn round_frame(
+    world: &mut World,
+    schedule: &mut Schedule,
+    shooters: &[Entity],
+    frame: usize,
+) -> Vec<String> {
+    use tungsten_core::{CommandBuffer, Time};
+
+    use crate::damage::health::Damaged;
+    use crate::intent::ability::use_ability;
+
+    let mut sent = Vec::new();
+    for (turn, &shooter) in shooters.iter().enumerate() {
+        if frame % 20 == turn * 7 {
+            sent.push(format!("{:?}", use_ability(world, shooter, "#0")));
+        }
+    }
+    world.resource_mut::<Time>().advance_frame(1.0 / 60.0);
+    schedule.run_stage(Stage::FixedUpdate, world, |_, _| {});
+    world.resource_mut::<Time>().leave_fixed_steps();
+    sent_lines::<Struck>(world, &mut sent);
+    sent_lines::<Damaged>(world, &mut sent);
+    sent_lines::<ProjectileBounced>(world, &mut sent);
+    sent_lines::<ProjectilePassed>(world, &mut sent);
+    sent_lines::<ProjectileExpired>(world, &mut sent);
+    let mut commands = world.remove_resource::<CommandBuffer>().unwrap();
+    world.flush_reusing(&mut commands);
+    world.insert_resource(commands);
+    world.flush_events();
+    sent
+}
+
+/// What `world` holds, as lines: its state lines, then its families and
+/// its rounds' lineages, which no save holds.
+fn round_state(world: &World) -> Vec<String> {
+    let mut lines: Vec<String> = tungsten_core::save::state_lines(world)
+        .unwrap()
+        .into_iter()
+        .map(|line| format!("{:?} {} {}", line.entity, line.name, line.text))
+        .collect();
+    lines.push(format!("{:?}", world.resource::<Families>()));
+    lines.extend(
+        world
+            .query::<(Entity, &family::Lineage)>()
+            .map(|(entity, lineage)| format!("{entity:?} {lineage:?}")),
+    );
+    lines
+}
+
+/// Runs a [`round_world`] from `seed` beside its reference for `frames`
+/// frames, `stale` making the round copy's ends stale, each frame checked
+/// to send the same lines and hold the same state in both; what the
+/// copy's World did, summed over its frames: its strikes, its bounces and
+/// the rounds it held pierced, chained and forked.
+fn round_pair(seed: u64, frames: usize, stale: bool) -> [usize; 5] {
+    let (mut old, mut old_schedule, old_shooters) = round_world(seed, true, false);
+    let (mut new, mut new_schedule, new_shooters) = round_world(seed, false, stale);
+    let mut did = [0; 5];
+    for frame in 0..frames {
+        let was = round_frame(&mut old, &mut old_schedule, &old_shooters, frame);
+        let is = round_frame(&mut new, &mut new_schedule, &new_shooters, frame);
+        assert!(
+            was == is && round_state(&old) == round_state(&new),
+            "seed {seed}: the round copy's World differs from the reference's at frame {frame}"
+        );
+        did[0] += is.iter().filter(|line| line.starts_with("Struck")).count();
+        did[1] += is
+            .iter()
+            .filter(|line| line.starts_with("ProjectileBounced"))
+            .count();
+        for delivery in new.query::<&Delivery>() {
+            let state = delivery.state();
+            did[2] += usize::from(state.has("delivery.pierced"));
+            did[3] += usize::from(state.has("delivery.chained"));
+            did[4] += usize::from(state.has("delivery.forked"));
+        }
+    }
+    did
+}
+
+/// Redo 8.11's KP9 (`round_copy`): over four seeds of 300 frames, volleys
+/// that pierce, chain, fork, bounce, run out and time out land the same
+/// hits in the same order, send the same lines and leave the same state as
+/// the reference's reads; the copy's own check and the hit loop's against
+/// `spares` run on every round, and the grid's one-cell queries against
+/// its walk.
+#[test]
+fn round_copy_volleys_that_pierce_chain_fork_and_bounce_read_as_the_reference() {
+    let mut did = [0; 5];
+    for seed in 0..4 {
+        for (total, count) in did.iter_mut().zip(round_pair(seed, 300, false)) {
+            *total += count;
+        }
+    }
+    let [struck, bounced, pierced, chained, forked] = did;
+    assert!(struck > 100 && bounced > 10, "{did:?}");
+    assert!(pierced > 0 && chained > 0 && forked > 0, "{did:?}");
+}
+
+/// The control: a family round's end read from its copy, made before
+/// `bounce`, `turn_to` and `finish` wrote it, leaves an ended round alive
+/// in its family.
+#[test]
+#[should_panic(expected = "the round copy's World differs from the reference's")]
+fn round_copy_an_end_read_from_the_copy_drifts_from_the_reference() {
+    round_pair(0, 300, true);
+}
