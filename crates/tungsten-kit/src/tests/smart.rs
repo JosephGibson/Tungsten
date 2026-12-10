@@ -626,3 +626,219 @@ fn a_restore_ends_every_using_status() {
     step(&mut world, &mut schedule);
     assert_eq!(held(&world), ["blessed", "dining"]);
 }
+
+/// Cover squares the index tests hold and ask about: two that share a
+/// cell, one beside them and one apart.
+const SQUARES: [Square; 4] = [
+    Square {
+        col: 0,
+        row: 0,
+        k: 1,
+    },
+    Square {
+        col: 0,
+        row: 0,
+        k: 2,
+    },
+    Square {
+        col: 1,
+        row: 1,
+        k: 1,
+    },
+    Square {
+        col: 4,
+        row: 4,
+        k: 2,
+    },
+];
+
+/// An advert's place.
+fn place(holder: Entity, object: Entity, advert: u16, place: u16) -> Held {
+    Held {
+        holder,
+        object,
+        advert,
+        place,
+        by_use: false,
+        cover: None,
+    }
+}
+
+/// A cover point's place.
+fn cover(holder: Entity, placement: Entity, square: Square) -> Held {
+    Held {
+        holder,
+        object: placement,
+        advert: COVER,
+        place: 0,
+        by_use: false,
+        cover: Some((square, Vec2::ZERO)),
+    }
+}
+
+/// Every read over `holders` and `objects`, each with adverts 0 and 1 and
+/// cover, against its scan; each read also checks itself.
+fn reads_match(reservations: &Reservations, holders: &[Entity], objects: &[Entity]) {
+    for &holder in holders {
+        assert_eq!(reservations.of(holder), reservations.scan_of(holder));
+    }
+    for &object in objects {
+        for advert in [0, 1, COVER] {
+            for except in holders.iter().copied().map(Some).chain([None]) {
+                assert_eq!(
+                    reservations.count(object, advert, except),
+                    reservations.scan_count(object, advert, except)
+                );
+            }
+            for &holder in holders {
+                for capacity in [0, 1, 3] {
+                    assert_eq!(
+                        reservations.free_place(object, advert, capacity, holder),
+                        reservations.scan_free_place(object, advert, capacity, holder)
+                    );
+                }
+            }
+        }
+        for &holder in holders {
+            for square in SQUARES {
+                assert_eq!(
+                    reservations.cover_taken(object, square, holder),
+                    reservations.scan_cover_taken(object, square, holder)
+                );
+            }
+        }
+    }
+}
+
+/// `count` entities with a transform.
+fn entities(world: &mut World, count: usize) -> Vec<Entity> {
+    (0..count).map(|_| someone(world)).collect()
+}
+
+#[test]
+fn reservation_index_reads_equal_their_scans_after_each_writer() {
+    let mut world = World::new();
+    let holders = entities(&mut world, 6);
+    let objects = entities(&mut world, 3);
+    let mut reservations = Reservations::default();
+    reads_match(&reservations, &holders, &objects);
+    reservations.hold(place(holders[0], objects[0], 0, 0));
+    reads_match(&reservations, &holders, &objects);
+    reservations.hold(place(holders[1], objects[0], 0, 1));
+    reservations.hold(place(holders[2], objects[0], 1, 0));
+    reservations.hold(cover(holders[3], objects[1], SQUARES[0]));
+    reservations.hold(cover(holders[4], objects[1], SQUARES[3]));
+    reads_match(&reservations, &holders, &objects);
+    assert_eq!(reservations.count(objects[0], 0, None), 2);
+    assert_eq!(
+        reservations.free_place(objects[0], 0, 3, holders[5]),
+        Some(2)
+    );
+    assert!(reservations.cover_taken(objects[1], SQUARES[1], holders[5]));
+    assert!(!reservations.cover_taken(objects[1], SQUARES[0], holders[3]));
+    // A second hold replaces the holder's place.
+    reservations.hold(place(holders[0], objects[2], 0, 0));
+    reads_match(&reservations, &holders, &objects);
+    assert_eq!(
+        reservations.free_place(objects[0], 0, 3, holders[5]),
+        Some(0)
+    );
+    assert!(reservations.drop_holder(holders[1]));
+    assert!(!reservations.drop_holder(holders[1]));
+    reads_match(&reservations, &holders, &objects);
+    reservations.drop_object(objects[1]);
+    reads_match(&reservations, &holders, &objects);
+    assert_eq!(reservations.len(), 2);
+    reservations.hold(place(holders[5], objects[0], 0, 0));
+    let keep: Vec<bool> = (0..reservations.len()).map(|at| at % 2 == 0).collect();
+    reservations.drop_unkept(&keep);
+    reads_match(&reservations, &holders, &objects);
+    assert_eq!(reservations.len(), 2);
+    reservations.drop_every();
+    reads_match(&reservations, &holders, &objects);
+    assert!(reservations.is_empty());
+}
+
+#[test]
+fn reservation_index_follows_the_writers_a_world_runs() {
+    let (mut world, mut schedule) = rig();
+    let benches = [bench(&mut world, 3), bench(&mut world, 2)];
+    let users = entities(&mut world, 5);
+    let check = |world: &World| reads_match(world.resource::<Reservations>(), &users, &benches);
+    for (at, &user) in users.iter().enumerate() {
+        reserve(&mut world, benches[at % 2], "rest", user).unwrap();
+    }
+    check(&world);
+    // The stale pass: a holder gone.
+    world.despawn(users[0]);
+    step(&mut world, &mut schedule);
+    check(&world);
+    assert_eq!(world.resource::<Reservations>().len(), 4);
+    release_object(&mut world, benches[1]);
+    check(&world);
+    assert_eq!(world.resource::<Reservations>().len(), 2);
+    drop_every_place(&mut world);
+    check(&world);
+    assert!(world.resource::<Reservations>().is_empty());
+}
+
+#[test]
+fn reservation_index_holds_over_a_seeded_run_of_holds_drops_and_stale_passes() {
+    let mut world = World::new();
+    let holders = entities(&mut world, 8);
+    let objects = entities(&mut world, 4);
+    let mut rng = crate::foundation::rng::KitRng::seeded(0x5eed);
+    let mut pick = |len: usize| ((rng.unit() * len as f32) as usize).min(len - 1);
+    let mut reservations = Reservations::default();
+    let mut held = 0;
+    for _ in 0..400 {
+        let holder = holders[pick(holders.len())];
+        let object = objects[pick(objects.len())];
+        match pick(10) {
+            // An advert's place, as `reserve_at` takes one.
+            0..=3 => {
+                let advert = u16::from(pick(2) == 1);
+                let capacity = [1, 2, 3][pick(3)];
+                if let Some(at) = reservations.free_place(object, advert, capacity, holder) {
+                    reservations.hold(place(holder, object, advert, at));
+                }
+            }
+            // A cover square, as `reserve_cover` takes one.
+            4 | 5 => {
+                let square = SQUARES[pick(SQUARES.len())];
+                if !reservations.cover_taken(object, square, holder) {
+                    reservations.hold(cover(holder, object, square));
+                }
+            }
+            6 => {
+                reservations.drop_holder(holder);
+            }
+            7 => {
+                let keep: Vec<bool> = (0..reservations.len()).map(|_| pick(5) > 0).collect();
+                reservations.drop_unkept(&keep);
+            }
+            8 => reservations.drop_object(object),
+            _ => {
+                if pick(10) == 0 {
+                    reservations.drop_every();
+                }
+            }
+        }
+        held = held.max(reservations.len());
+        reads_match(&reservations, &holders, &objects);
+    }
+    assert!(held >= 6, "the run held {held} places at most");
+}
+
+/// The negative control: a holder taken out of the list alone, the index
+/// left as it was, fails the reads' comparison.
+#[test]
+#[should_panic(expected = "reservation index")]
+fn reservation_index_a_holder_dropped_from_the_list_alone_fails_the_comparison() {
+    let mut world = World::new();
+    let holders = entities(&mut world, 2);
+    let mut reservations = Reservations::default();
+    reservations.hold(place(holders[0], holders[1], 0, 0));
+    reservations.held.retain(|held| held.holder != holders[0]);
+    let _ = reservations.of(holders[0]);
+}

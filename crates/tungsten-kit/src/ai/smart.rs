@@ -3,7 +3,7 @@
 //! that runs it and how many may use it at once, and the reservations that
 //! hold those places, a player's use among them.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 use glam::Vec2;
 use serde::{Deserialize, Serialize};
@@ -1020,9 +1020,110 @@ pub(crate) struct Held {
 /// holders choose again.
 #[derive(Debug, Default)]
 pub struct Reservations {
+    /// The places held, in the order held.
     held: Vec<Held>,
+    /// `held` by holder and by advert, kept in step with it.
+    index: PlaceIndex,
     /// Agreed or started, each kept while its user holds its place.
     pub(crate) meetings: Vec<Meeting>,
+}
+
+/// The reservation list's index (redo 8.11's KP2): each read answers by
+/// lookups, and none from a map's order. Its values hold no allocation of
+/// their own, and each map keeps room for twice the list's capacity: a map
+/// at most half full rehashes in place, so the index allocates only when
+/// the list grows.
+#[derive(Default)]
+struct PlaceIndex {
+    /// Each holder's place.
+    by_holder: HashMap<Entity, Held>,
+    /// How many places of each `(object, advert)` are held, a cover
+    /// point's [`COVER`] included.
+    by_advert: HashMap<(Entity, u16), usize>,
+    /// Each held place's holder by `(object, advert, place)`; cover
+    /// points, which all hold place 0, are not in it. Each place has one
+    /// holder at most, as `free_place` gives them.
+    by_place: HashMap<(Entity, u16, u16), Entity>,
+    /// The list capacity the maps were last sized for.
+    room: usize,
+}
+
+impl PlaceIndex {
+    /// Sizes the maps for a list of `capacity` places, when it grew.
+    fn fit(&mut self, capacity: usize) {
+        if capacity <= self.room {
+            return;
+        }
+        let want = 2 * capacity + 1;
+        self.by_holder
+            .reserve(want.saturating_sub(self.by_holder.len()));
+        self.by_advert
+            .reserve(want.saturating_sub(self.by_advert.len()));
+        self.by_place
+            .reserve(want.saturating_sub(self.by_place.len()));
+        self.room = capacity;
+    }
+
+    fn add(&mut self, held: &Held) {
+        self.by_holder.insert(held.holder, *held);
+        *self
+            .by_advert
+            .entry((held.object, held.advert))
+            .or_insert(0) += 1;
+        if held.advert != COVER {
+            let taker = self
+                .by_place
+                .insert((held.object, held.advert, held.place), held.holder);
+            debug_assert!(
+                taker.is_none_or(|taker| taker == held.holder),
+                "reservation index: place {} of {:?}'s advert {} held twice",
+                held.place,
+                held.object,
+                held.advert
+            );
+        }
+    }
+
+    fn remove(&mut self, held: &Held) {
+        self.by_holder.remove(&held.holder);
+        let key = (held.object, held.advert);
+        if let Some(count) = self.by_advert.get_mut(&key) {
+            *count -= 1;
+            if *count == 0 {
+                self.by_advert.remove(&key);
+            }
+        }
+        let place = (held.object, held.advert, held.place);
+        if held.advert != COVER && self.by_place.get(&place) == Some(&held.holder) {
+            self.by_place.remove(&place);
+        }
+    }
+
+    fn clear(&mut self) {
+        self.by_holder.clear();
+        self.by_advert.clear();
+        self.by_place.clear();
+    }
+
+    /// The places of `object`'s advert `advert` held, by anyone.
+    fn held_on(&self, object: Entity, advert: u16) -> usize {
+        self.by_advert.get(&(object, advert)).copied().unwrap_or(0)
+    }
+
+    /// Whether `holder`'s place is one of `object`'s advert `advert`.
+    fn holds_on(&self, holder: Entity, object: Entity, advert: u16) -> bool {
+        self.by_holder
+            .get(&holder)
+            .is_some_and(|held| held.object == object && held.advert == advert)
+    }
+}
+
+impl std::fmt::Debug for PlaceIndex {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PlaceIndex")
+            .field("holders", &self.by_holder.len())
+            .finish_non_exhaustive()
+    }
 }
 
 impl Reservations {
@@ -1040,12 +1141,153 @@ impl Reservations {
 
     /// `holder`'s place.
     pub(crate) fn of(&self, holder: Entity) -> Option<&Held> {
-        self.held.iter().find(|held| held.holder == holder)
+        let found = self.index.by_holder.get(&holder);
+        #[cfg(test)]
+        assert_eq!(
+            found,
+            self.scan_of(holder),
+            "reservation index: the place of {holder:?}"
+        );
+        found
     }
 
     /// The places of `object`'s advert `advert` held by others than
     /// `except`.
     pub(crate) fn count(&self, object: Entity, advert: u16, except: Option<Entity>) -> usize {
+        let own = except.is_some_and(|except| self.index.holds_on(except, object, advert));
+        let count = self
+            .index
+            .held_on(object, advert)
+            .saturating_sub(usize::from(own));
+        #[cfg(test)]
+        assert_eq!(
+            count,
+            self.scan_count(object, advert, except),
+            "reservation index: the count of {object:?}'s advert {advert}"
+        );
+        count
+    }
+
+    /// The lowest place of `object`'s advert `advert` free of others than
+    /// `holder`, below `capacity`.
+    pub(crate) fn free_place(
+        &self,
+        object: Entity,
+        advert: u16,
+        capacity: u16,
+        holder: Entity,
+    ) -> Option<u16> {
+        let free = if advert == COVER {
+            self.scan_free_place(object, advert, capacity, holder)
+        } else if self.index.held_on(object, advert) == 0 {
+            (capacity > 0).then_some(0)
+        } else {
+            (0..capacity).find(|&place| {
+                self.index
+                    .by_place
+                    .get(&(object, advert, place))
+                    .is_none_or(|&taker| taker == holder)
+            })
+        };
+        #[cfg(test)]
+        assert_eq!(
+            free,
+            self.scan_free_place(object, advert, capacity, holder),
+            "reservation index: the free place of {object:?}'s advert {advert}"
+        );
+        free
+    }
+
+    /// Drops `holder`'s place; whether it held one.
+    pub(crate) fn drop_holder(&mut self, holder: Entity) -> bool {
+        let Some(held) = self.index.by_holder.get(&holder).copied() else {
+            #[cfg(test)]
+            assert_eq!(
+                self.scan_of(holder),
+                None,
+                "reservation index: a place the index lacks"
+            );
+            return false;
+        };
+        self.index.remove(&held);
+        // A holder holds one place at most.
+        let at = self.held.iter().position(|held| held.holder == holder);
+        #[cfg(test)]
+        assert!(at.is_some(), "reservation index: a place the list lacks");
+        if let Some(at) = at {
+            self.held.remove(at);
+        }
+        true
+    }
+
+    /// Holds a place for `held.holder`, replacing its old one.
+    fn hold(&mut self, held: Held) {
+        self.drop_holder(held.holder);
+        self.held.push(held);
+        self.index.fit(self.held.capacity());
+        self.index.add(&held);
+    }
+
+    /// Drops every place.
+    fn drop_every(&mut self) {
+        self.held.clear();
+        self.index.clear();
+    }
+
+    /// Drops every place held on `object`.
+    fn drop_object(&mut self, object: Entity) {
+        let index = &mut self.index;
+        self.held.retain(|held| {
+            let kept = held.object != object;
+            if !kept {
+                index.remove(held);
+            }
+            kept
+        });
+    }
+
+    /// Drops each place whose verdict in `keep`, by its place in the list,
+    /// is false.
+    fn drop_unkept(&mut self, keep: &[bool]) {
+        let index = &mut self.index;
+        let mut at = 0;
+        self.held.retain(|held| {
+            at += 1;
+            let kept = keep[at - 1];
+            if !kept {
+                index.remove(held);
+            }
+            kept
+        });
+    }
+
+    /// Whether a holder other than `holder` holds a cover square on
+    /// `placement` that shares a cell with `square`: read from the list
+    /// only when another holds a cover square there.
+    pub(crate) fn cover_taken(&self, placement: Entity, square: Square, holder: Entity) -> bool {
+        let own = self.index.holds_on(holder, placement, COVER);
+        let others = self.index.held_on(placement, COVER) > usize::from(own);
+        let taken = others && self.scan_cover_taken(placement, square, holder);
+        #[cfg(test)]
+        assert_eq!(
+            taken,
+            self.scan_cover_taken(placement, square, holder),
+            "reservation index: cover on {placement:?}"
+        );
+        taken
+    }
+
+    /// The scan the index replaced for [`of`](Self::of): the tests'
+    /// reference.
+    #[cfg(test)]
+    fn scan_of(&self, holder: Entity) -> Option<&Held> {
+        self.held.iter().find(|held| held.holder == holder)
+    }
+
+    /// The scan the index replaced for [`count`](Self::count): the tests'
+    /// reference.
+    #[cfg(test)]
+    fn scan_count(&self, object: Entity, advert: u16, except: Option<Entity>) -> usize {
         self.held
             .iter()
             .filter(|held| {
@@ -1054,9 +1296,9 @@ impl Reservations {
             .count()
     }
 
-    /// The lowest place of `object`'s advert `advert` free of others than
-    /// `holder`, below `capacity`.
-    pub(crate) fn free_place(
+    /// The scan the index replaced for [`free_place`](Self::free_place):
+    /// the tests' reference, and the live read for a [`COVER`] advert.
+    fn scan_free_place(
         &self,
         object: Entity,
         advert: u16,
@@ -1073,22 +1315,10 @@ impl Reservations {
         })
     }
 
-    /// Drops `holder`'s place; whether it held one.
-    pub(crate) fn drop_holder(&mut self, holder: Entity) -> bool {
-        let before = self.held.len();
-        self.held.retain(|held| held.holder != holder);
-        self.held.len() != before
-    }
-
-    /// Holds a place for `held.holder`, replacing its old one.
-    fn hold(&mut self, held: Held) {
-        self.drop_holder(held.holder);
-        self.held.push(held);
-    }
-
-    /// Whether a holder other than `holder` holds a cover square on
-    /// `placement` that shares a cell with `square`.
-    pub(crate) fn cover_taken(&self, placement: Entity, square: Square, holder: Entity) -> bool {
+    /// The scan behind [`cover_taken`](Self::cover_taken): its live read
+    /// once another holds a cover square on the placement, and the tests'
+    /// reference.
+    fn scan_cover_taken(&self, placement: Entity, square: Square, holder: Entity) -> bool {
         self.held.iter().any(|held| {
             held.holder != holder
                 && held.object == placement
@@ -1340,7 +1570,7 @@ impl Plugin for SmartObjectsPlugin {
 /// are dropped too (redo 8.9's second part, §2.3, §2.6).
 fn drop_every_place(world: &mut World) {
     if let Some(reservations) = world.get_resource_mut::<Reservations>() {
-        reservations.held.clear();
+        reservations.drop_every();
         reservations.meetings.clear();
     }
     end_every_using(world);
@@ -1738,7 +1968,7 @@ fn end_every_work(world: &mut World) {
 /// §2.6).
 pub(crate) fn release_object(world: &mut World, object: Entity) {
     if let Some(reservations) = world.get_resource_mut::<Reservations>() {
-        reservations.held.retain(|held| held.object != object);
+        reservations.drop_object(object);
     }
     if let Some(works) = world.get_resource_mut::<Works>() {
         works.held.retain(|held| held.object != object);
@@ -1807,11 +2037,7 @@ fn drop_stale(world: &mut World, keep: &mut Vec<bool>) {
     if keep.iter().all(|&kept| kept) {
         return;
     }
-    let mut at = 0;
-    world.resource_mut::<Reservations>().held.retain(|_| {
-        at += 1;
-        keep[at - 1]
-    });
+    world.resource_mut::<Reservations>().drop_unkept(keep);
 }
 
 /// A player's use of `object` by `interactor`: the first advert with room
