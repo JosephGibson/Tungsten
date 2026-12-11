@@ -1,24 +1,27 @@
-//! The tomes' systems: the take and the panel over a book in reach.
+//! The tomes' systems: the take on the kit's interact and the panel over
+//! the book the player's interactor focuses.
 
 use glam::Vec2;
 use tungsten::SceneEntity;
-use tungsten::core::{AnimationState, Entity, Sprite, Transform, Visibility, World};
+use tungsten::core::{
+    AnimationState, Entity, EventCursor, EventQueue, Sprite, Transform, Visibility, World,
+};
 use tungsten::kit::{
-    Health, Lifetime, Line, Modifier, PlatformerController, Shield, Stats, TagFilter, WorldCue,
+    Health, Interacted, Interactor, Lifetime, Line, Modifier, PlatformerController, Shield, Stats,
+    TagFilter, WorldCue,
 };
 
-use super::components::{TomeKind, Tomes};
+use super::components::{Tome, TomeKind, Tomes};
 use super::{
     ARCANE_FACTOR, ARCANE_SOURCE, BOUND_CENTRE, BOUND_CLIP, BOUND_COST, BOUND_SECS, BOUND_Z,
-    INTERACT, PACT_DELAY, PACT_RECHARGE, PACT_SHIELD, PACT_SOURCE, TAKE_CENTRE, TAKE_SECS, TAKE_Z,
-    nearest,
+    PACT_DELAY, PACT_RECHARGE, PACT_SHIELD, PACT_SOURCE, TAKE_CENTRE, TAKE_SECS, TAKE_Z, focused,
 };
 use crate::features::combat::{SPELL, STATUS_THRESHOLD};
 use crate::features::run::Run;
 use crate::features::spells::SPELL_COST;
 use crate::features::spells::hud;
 use crate::game::GAMEPLAY;
-use crate::shared::{despawn_tree, just_pressed};
+use crate::shared::despawn_tree;
 use crate::shell;
 
 /// The pact's factor on the player's [`STATUS_THRESHOLD`]: 50 to 40, as
@@ -34,35 +37,42 @@ fn live_player(world: &World) -> Option<Entity> {
         .then_some(player)
 }
 
-/// `tomes_take`, in the tick phase before the kit's `stats_apply`: on an
-/// `interact` press the live player takes the nearest book in reach. A
-/// press is fresh in one fixed step alone, the engine's rule, so a frame
-/// of two steps takes one book. Its kind joins the player's [`Tomes`], its
-/// change applies ([`apply`]), its take clip plays at its centre with its
-/// world cue, the tome data's `take_cue`, its key burst and its pickup
-/// sound, and the book goes with its children.
-pub fn take(world: &mut World) {
-    if !just_pressed(world, INTERACT) {
+/// `tomes_take`, in the tick phase before the kit's `stats_apply`: the live
+/// player takes each book it used in the last step, the kit's
+/// [`Interacted`], which its interactor sends once a press, a press being
+/// fresh in one fixed step alone, so a frame of two steps takes one book.
+/// Its kind joins the player's [`Tomes`], its change applies ([`apply`]),
+/// its take clip plays at its centre with its world cue, the tome data's
+/// `take_cue`, its key burst and its pickup sound, and the book goes with
+/// its children.
+pub fn take(world: &mut World, used: &mut EventCursor<Interacted>) {
+    let Some(events) = world.get_resource::<EventQueue<Interacted>>() else {
         return;
-    }
+    };
+    let presses: Vec<Interacted> = used.read(events).copied().collect();
     let Some(player) = live_player(world) else {
         return;
     };
-    let Some((book, kind, at)) = nearest(world, player) else {
-        return;
-    };
-    match world.get_mut::<Tomes>(player) {
-        Some(tomes) => tomes.0.push(kind),
-        None => world.insert(player, Tomes(vec![kind])),
+    for press in presses.iter().filter(|press| press.interactor == player) {
+        let book = press.interactable;
+        let (Some(&Tome { kind }), Some(at)) =
+            (world.get::<Tome>(book), super::centre(world, book))
+        else {
+            continue;
+        };
+        match world.get_mut::<Tomes>(player) {
+            Some(tomes) => tomes.0.push(kind),
+            None => world.insert(player, Tomes(vec![kind])),
+        }
+        apply(world, player, kind);
+        despawn_tree(world, book);
+        let (clip, cue) = {
+            let tome = super::data(world, kind);
+            (tome.take_clip.clone(), tome.take_cue.clone())
+        };
+        one_shot(world, &clip, at - TAKE_CENTRE, TAKE_SECS, TAKE_Z);
+        WorldCue::new(cue, at).play(world);
     }
-    apply(world, player, kind);
-    despawn_tree(world, book);
-    let (clip, cue) = {
-        let tome = super::data(world, kind);
-        (tome.take_clip.clone(), tome.take_cue.clone())
-    };
-    one_shot(world, &clip, at - TAKE_CENTRE, TAKE_SECS, TAKE_Z);
-    WorldCue::new(cue, at).play(world);
 }
 
 /// What taking `kind` changes on `player`. The pact: half the maximum
@@ -135,13 +145,18 @@ fn one_shot(world: &mut World, clip: &str, corner: Vec2, secs: f32, z: i32) {
 }
 
 /// `tomes_panel`, in `PostUpdate` after the camera's update: while gameplay
-/// is on top, the HUD's panel stands over the nearest book in reach of the
-/// live player and hides with none. Under a pause its root hides with
-/// gameplay's cover, and this leaves it be.
+/// is on top, the HUD's panel stands over the book the live player's
+/// interactor focuses and hides with none. Under a pause its root hides
+/// with gameplay's cover, and this leaves it be. A dead player's
+/// interactor goes, so the kit's prompt goes with the panel.
 pub fn panel(world: &mut World) {
+    let player = live_player(world);
+    if let (None, Some(dead)) = (player, world.get_resource::<Run>().map(|run| run.player)) {
+        world.remove_component::<Interactor>(dead);
+    }
     if shell::top(world) != Some(GAMEPLAY) {
         return;
     }
-    let book = live_player(world).and_then(|player| nearest(world, player));
+    let book = player.and_then(|player| focused(world, player));
     hud::panel(world, book.map(|(_, kind, at)| (kind, at)));
 }

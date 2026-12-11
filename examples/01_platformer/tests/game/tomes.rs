@@ -1,6 +1,7 @@
 //! The tomes (01 (l)) on books a test sets in the level's empty sky: the
-//! panel over a book in reach, the take with its burst and sound, and the
-//! strip in the order taken; the pact's half health and its shield, which
+//! panel over the book the player's interactor focuses, under the kit's
+//! prompt, the take with its burst and sound, and the strip in the order
+//! taken; the pact's half health and its shield, which
 //! takes a hit first, comes back after one and falls with the kill row;
 //! bounding's paid air jumps with their look and sound; and arcane power's
 //! dearer spells and their doubled hits, beside the hits it leaves alone,
@@ -10,16 +11,17 @@ use example_01_platformer::features::level;
 use example_01_platformer::features::spells::components::Spell;
 use example_01_platformer::features::spells::hud::Hud;
 use example_01_platformer::features::spells::{self, hud as spell_hud};
-use example_01_platformer::features::tomes::{BOOK_CENTRE, INTERACT, Tome, TomeKind, Tomes};
+use example_01_platformer::features::tomes::{self, BOOK_CENTRE, INTERACT, Tome, TomeKind, Tomes};
 use example_01_platformer::features::toys;
 use example_01_platformer::features::{gun, lightning};
-use example_01_platformer::game::GAMEPLAY;
+use example_01_platformer::game::{self, GAMEPLAY};
 use glam::Vec2;
 use tungsten::SceneEntity;
 use tungsten::core::ui::Visibility;
 use tungsten::core::{AnimationState, DataRegistry, Entity, Visibility as Shown};
 use tungsten::kit::{
-    Ability, DamageRequest, DamagedPart, Health, KitRng, PlatformerController, Shield, Stats, Tags,
+    Ability, DamageRequest, DamagedPart, Health, Interactor, KitRng, PlatformerController, Shield,
+    Stats, Tags,
 };
 use tungsten::testing::UiHarness;
 
@@ -36,6 +38,12 @@ const TOP: f32 = 900.0;
 /// A run with the player standing on a floor in the sky at x 400.
 fn sky() -> (UiHarness, Entity) {
     let (mut harness, player) = run();
+    // The art registered, as a load does, so the kit's interact finds a
+    // book's centre where it draws, not at its top-left.
+    harness
+        .harness_mut()
+        .register_sprites(game::MANIFEST)
+        .expect("the manifest's sprites");
     ground(&mut harness, TOP);
     stand(&mut harness, player, 400.0, TOP);
     harness.step(2);
@@ -138,6 +146,50 @@ fn a_books_panel_shows_within_reach_and_hides_beyond() {
         Some(Visibility::Visible),
         "at 50 px"
     );
+}
+
+/// The book `player`'s interactor focuses.
+fn focus(harness: &UiHarness, player: Entity) -> Option<Entity> {
+    harness
+        .world()
+        .get::<Interactor>(player)
+        .and_then(Interactor::focus)
+}
+
+/// The world labels the last frame drew, by their text.
+fn labels(harness: &UiHarness) -> Vec<String> {
+    harness.harness().draw().map_or_else(Vec::new, |draw| {
+        draw.world_labels
+            .iter()
+            .map(|label| label.content.clone())
+            .collect()
+    })
+}
+
+#[test]
+fn the_panel_names_the_book_the_interactor_focuses_under_the_kits_prompt() {
+    let (mut harness, player) = sky();
+    let eye = centre(&harness, player);
+    let pact = book(&mut harness, TomeKind::Pact, eye + Vec2::new(40.0, 0.0));
+    let arcane = book(&mut harness, TomeKind::Arcane, eye - Vec2::new(55.0, 0.0));
+    harness.step(2);
+    let name = hud(&harness).panel.name;
+    assert_eq!(focus(&harness, player), Some(pact));
+    assert_eq!(harness.tree().plain_text(name), "The Demonic Pact");
+    let takes = |harness: &UiHarness| {
+        labels(harness)
+            .iter()
+            .filter(|text| text.ends_with(" Take"))
+            .count()
+    };
+    assert_eq!(takes(&harness), 1, "one prompt: {:?}", labels(&harness));
+    // Nearer the other book, the focus moves to it, and the panel with it.
+    stand(&mut harness, player, 380.0, TOP);
+    harness.step(2);
+    assert_eq!(focus(&harness, player), Some(arcane));
+    let arcane_name = tomes::data(harness.world(), TomeKind::Arcane).name.clone();
+    assert_eq!(harness.tree().plain_text(name), arcane_name);
+    assert_eq!(takes(&harness), 1);
 }
 
 #[test]
@@ -280,11 +332,14 @@ fn a_hit_in_the_takes_own_step_meets_the_halved_health_behind_the_shield() {
     let eye = centre(&harness, player);
     book(&mut harness, TomeKind::Pact, eye + Vec2::new(30.0, 0.0));
     harness.step(1);
-    // The take and a 75-point hit resolve in one step.
-    DamageRequest::new(player, 75.0).queue(harness.world_mut());
+    // The press's step sends the kit's `Interacted`; the take and a
+    // 75-point hit resolve in the next.
     harness.harness_mut().press_action(INTERACT);
     harness.step(1);
     harness.harness_mut().release_action(INTERACT);
+    assert!(held(&harness, player).is_empty(), "taken a step on");
+    DamageRequest::new(player, 75.0).queue(harness.world_mut());
+    harness.step(1);
     assert_eq!(held(&harness, player), [TomeKind::Pact]);
     assert_eq!(health(&harness, player), (25.0, 50.0));
     assert_eq!(shield(&harness, player), Some(0.0));

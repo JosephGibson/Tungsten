@@ -10,7 +10,8 @@
       "landed": [{ "burst": "ex10_landing_dust" }],
       "jump_refused": [{ "sound": { "id": "ex10_no_mana_sfx" } }]
     },
-    "action_input": { "move": ["move_left", "move_right"], "slots": { "jump": "jump" } },
+    "action_input": { "move": ["move_left", "move_right"], "slots": { "jump": "jump", "interact": "interact" } },
+    "interactor": { "reach": 0, "font": "sans" },
     "aim": { "from": "cursor", "offset": [48, 65] },
     "health": { "max": 100, "invulnerability": 1.1, "disarm": true },
     "hurtbox": { "shape": { "aabb": [20, 28] }, "offset": [48, 65] },

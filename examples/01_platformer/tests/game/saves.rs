@@ -475,7 +475,7 @@ fn lists(kind: &str) -> Lists {
 
     use tungsten::kit::{
         ActionInput, Aim, CharacterAnimator, Children, ContactDamage, Cues, DespawnOutside,
-        Effects, Facing, HitFlash, Hitbox, Hurtbox, Intent, Knockback, Stats,
+        Effects, Facing, HitFlash, Hitbox, Hurtbox, Intent, Interactor, Knockback, Stats,
     };
     let body = [name::<Collider>(), name::<RigidBody>()];
     let at = [name::<Saved>(), name::<Position>()];
@@ -491,6 +491,7 @@ fn lists(kind: &str) -> Lists {
                     name::<DespawnOutside>(),
                     name::<ActionInput>(),
                     name::<Intent>(),
+                    name::<Interactor>(),
                     name::<Aim>(),
                     name::<Knockback>(),
                     name::<Hurtbox>(),

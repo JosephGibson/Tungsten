@@ -7,6 +7,10 @@
     "tome": {
       "kind": "pact"
     },
+    "interactable": {
+      "verb": "Take",
+      "radius": 64
+    },
     "animation": {
       "id": "ex10_tome_pact_idle"
     },
