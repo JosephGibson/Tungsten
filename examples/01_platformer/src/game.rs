@@ -2,6 +2,7 @@
 //! `register`, which adds the kit, the shell and the game's features.
 //! `save.rs` holds the rest of it.
 
+use tungsten::items::ItemsUiPlugin;
 use tungsten::kit::{ChemistryPlugin, KitPlugins, add_hit_prep};
 use tungsten::{App, GameState, StateId};
 
@@ -81,8 +82,8 @@ pub fn kit_plugins() -> tungsten::core::PluginSet {
 }
 
 /// Registers the game with `app`: the kit's plugins ([`kit_plugins`]) and
-/// 01's `armour` hit preparation, the shell, then the features, the cursor
-/// last, and the shell's boot splash.
+/// 01's `armour` hit preparation, the shell and the item screens, then the
+/// features, the cursor last, and the shell's boot splash.
 pub fn register(app: &mut App, info: GameInfo) {
     app.add_plugins(kit_plugins());
     // Before the manifest loads, whose blasts and impacts name it.
@@ -90,6 +91,8 @@ pub fn register(app: &mut App, info: GameInfo) {
     app.world_mut()
         .insert_resource(crate::shared::Bursts::new().with_cap(crate::shared::BURST_CAP));
     app.add_plugin(ShellPlugin::new(info));
+    // The satchel's screens, over the shell's.
+    app.add_plugin(ItemsUiPlugin);
     app.add_plugin(LevelPlugin);
     app.add_plugin(PlayerPlugin);
     app.add_plugin(RunPlugin);

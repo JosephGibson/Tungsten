@@ -1,0 +1,7 @@
+{
+  "name": "Health Draught",
+  "icon": "ex10_icon_health_draught",
+  "text": "A red tonic that heals as a health orb does.",
+  "stack": 5,
+  "use": [{ "effect": { "id": "orb_heal" } }]
+}

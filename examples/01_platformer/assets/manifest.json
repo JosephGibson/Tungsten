@@ -1388,6 +1388,17 @@
       "tome_pact_taken": {
         "path": "data/world_cues/tome_pact_taken.json"
       }
+    },
+    "item_bases": {
+      "health_draught": {
+        "path": "data/item_bases/health_draught.json"
+      },
+      "keepsake": {
+        "path": "data/item_bases/keepsake.json"
+      },
+      "mana_draught": {
+        "path": "data/item_bases/mana_draught.json"
+      }
     }
   },
   "font_fallback": [
@@ -16145,6 +16156,15 @@
     },
     "title": {
       "path": "ui/screens/title.json"
+    },
+    "cell_menu": {
+      "path": "ui/game/cell_menu.json"
+    },
+    "inventory": {
+      "path": "ui/game/inventory.json"
+    },
+    "item_tooltip": {
+      "path": "ui/game/item_tooltip.json"
     }
   },
   "ui_themes": {

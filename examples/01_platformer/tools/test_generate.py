@@ -7,7 +7,7 @@ import unittest
 import wave
 
 from art import PALETTE, STATUS_CLASSES, TOOLS, build_art, read_grid, validate_art, validate_palette
-from generate import FAMILIES as ASSET_FAMILIES, ROOT, TEMPLATE, Stage, build, check_level_uses, entries_of, owners
+from generate import FAMILIES as ASSET_FAMILIES, CONTENT, ROOT, TEMPLATE, Stage, build, check_level_uses, entries_of, owners
 from level import FAMILIES, background_tiles, build_level, opaque_tiles, terrain_cells, tiled_text, validate_level
 from placement import MOST, SINK, Placed, floating, hangs, judge, stands, stream_kind
 
@@ -375,16 +375,25 @@ class FamilyTests(unittest.TestCase):
 
     def test_the_shells_screen_files_are_the_templates(self):
         # The content family copies the template's `ui_screens`, the section
-        # and its files byte for byte, as `just repo-check` holds them.
+        # and its files byte for byte, as `just repo-check` holds them, and
+        # 01's own beside them: `content/ui/<id>.json`, verbatim, as the
+        # screen `<id>` at `ui/game/<id>.json`.
         screens = json.loads((TEMPLATE / 'assets/manifest.json').read_text())['ui_screens']
+        own = {source.stem: source for source in (CONTENT / 'ui').glob('*.json')}
         self.assertTrue(screens)
+        self.assertTrue(own)
         with tempfile.TemporaryDirectory() as temp:
             out = Path(temp)
             build('content', out, Stage(ROOT))
-            self.assertEqual(json.loads((out / 'assets/manifest.json').read_text())['ui_screens'], screens)
+            made = json.loads((out / 'assets/manifest.json').read_text())['ui_screens']
+            self.assertEqual({name: made.get(name) for name in screens}, screens)
+            self.assertEqual({name: entry for name, entry in made.items() if name not in screens},
+                             {name: {'path': f'ui/game/{name}.json'} for name in own})
             for entry in screens.values():
                 path = 'assets/' + entry['path']
                 self.assertEqual((out / path).read_bytes(), (TEMPLATE / path).read_bytes())
+            for name, source in own.items():
+                self.assertEqual((out / f'assets/ui/game/{name}.json').read_bytes(), source.read_bytes())
 
     def test_a_build_reads_the_stage_over_the_tree(self):
         # A file the stage holds is read there, as the level's tileset record

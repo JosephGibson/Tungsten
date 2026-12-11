@@ -11,6 +11,7 @@ use tungsten::core::{
     EventCursor, EventQueue, Position, PrevPosition, RigidBody, Shape, Sprite, Time, Velocity,
     With, World,
 };
+use tungsten::items::open_inventory;
 use tungsten::kit::{
     CharacterAnimator, Damaged, Facing, Health, Intent, PlatformerController, Stats, Used,
     use_ability,
@@ -20,8 +21,8 @@ use tungsten::physics::{SpatialFilter, overlap, wake};
 use super::components::{Lantern, LanternAnchors, Moves, Player, Shown, StaffGlow};
 use super::{
     FLARE_CORE, FLARE_LIGHT, FLARE_RADIUS, GUTTER_PUFF, GUTTER_SECS, JUMP_SPEED, KINDLE_FROM,
-    KINDLE_PEAK, KINDLE_RISE, KINDLE_SECS, LAND_SECS, RELIGHT_MANA, SHOVE_BESIDE, SHOVE_HEAD,
-    SHOVE_OVER, SHOVE_SIDE, STAFF_LIGHT, STUCK_BY, ZOOM_MAX, ZOOM_MIN, ZOOM_STEP,
+    KINDLE_PEAK, KINDLE_RISE, KINDLE_SECS, LAND_SECS, RELIGHT_MANA, SATCHEL, SHOVE_BESIDE,
+    SHOVE_HEAD, SHOVE_OVER, SHOVE_SIDE, STAFF_LIGHT, STUCK_BY, ZOOM_MAX, ZOOM_MIN, ZOOM_STEP,
 };
 use crate::features::audio::{self, components::Sound};
 use crate::features::level::components::{Glow, GlowTail, Zoom};
@@ -52,13 +53,22 @@ fn player(world: &World) -> Option<Entity> {
 }
 
 /// `player_actions`, in the intent phase: the `lantern` action turns the
-/// lantern on or off, and `zoom_in` and `zoom_out` step the zoom within its
+/// lantern on or off, [`SATCHEL`] opens a live player's satchel, the kit's
+/// inventory screen, and `zoom_in` and `zoom_out` step the zoom within its
 /// bounds.
 pub fn actions(world: &mut World) {
     if just_pressed(world, "lantern") {
         for lantern in world.query_mut::<&mut Lantern>() {
             lantern.on = !lantern.on;
         }
+    }
+    if just_pressed(world, SATCHEL)
+        && let Some(player) = player(world)
+        && world
+            .get::<Health>(player)
+            .is_some_and(|health| !health.is_dead())
+    {
+        open_inventory(world, player);
     }
     let step = match (
         just_pressed(world, "zoom_in"),

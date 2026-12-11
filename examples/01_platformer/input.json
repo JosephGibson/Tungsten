@@ -7,6 +7,7 @@
     "shoot": [{ "kind": "mouse", "button": "left" }, { "kind": "gamepad_button", "button": "RightTrigger" }],
     "reload": [{ "kind": "key", "code": "KeyR" }, { "kind": "gamepad_button", "button": "West" }],
     "interact": [{ "kind": "key", "code": "KeyE" }, { "kind": "gamepad_button", "button": "East" }],
+    "inventory": [{ "kind": "key", "code": "KeyI" }, { "kind": "gamepad_button", "button": "Select" }],
     "spell_next": [{ "kind": "gamepad_button", "button": "RightShoulder" }],
     "spell_prev": [{ "kind": "gamepad_button", "button": "LeftShoulder" }],
     "summon_next": [{ "kind": "key", "code": "ArrowDown" }, { "kind": "gamepad_button", "button": "DPadRight" }],
@@ -30,7 +31,7 @@
   "labels": [
     ["move_left", "Move left"], ["move_right", "Move right"], ["jump", "Jump"],
     ["cast", "Cast"], ["shoot", "Shoot"], ["reload", "Reload"],
-    ["interact", "Interact"], ["spell_next", "Next spell"],
+    ["interact", "Interact"], ["inventory", "Satchel"], ["spell_next", "Next spell"],
     ["spell_prev", "Previous spell"], ["summon_next", "Next summon"],
     ["summon_prev", "Previous summon"], ["spell_1", "Spell 1"],
     ["spell_2", "Spell 2"], ["spell_3", "Spell 3"], ["spell_4", "Spell 4"],

@@ -120,9 +120,12 @@ still arrives, and a template colour the map lacks stops the generator, named;
 masked, as it holds `src/shell/` byte for byte. 01 adds one face of its own:
 Source Serif 4 Bold, copied from the repository's `assets/fonts/` beside the
 Regular and under its licence, as `serif_bold` in the `serif` family, which
-the area titles draw at weight 700. `content/` holds the prefab
-and data sources, copied verbatim: `content/prefabs/<id>.json` becomes the prefab
-`<id>`, and `content/data/<kind>/<id>.json` the `<kind>` entry `<id>`.
+the area titles draw at weight 700. `content/` holds the prefab,
+data and screen sources, copied verbatim: `content/prefabs/<id>.json` becomes the prefab
+`<id>`, `content/data/<kind>/<id>.json` the `<kind>` entry `<id>`, and
+`content/ui/<id>.json` 01's own screen `<id>` at `assets/ui/game/<id>.json`
+(the satchel's), beside the template's in `assets/ui/screens/`, which stay the
+template's; a screen under a template screen's name stops the generator.
 
 The `bodies` family writes each actor's body as the `bodies` entry of its
 name, `data/bodies/<actor>.json` (the player, the dummy and the six enemies),

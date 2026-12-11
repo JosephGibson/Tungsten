@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "root": {
+    "kind": "root",
+    "layer": "game_popup",
+    "modal": true,
+    "children": [
+      {
+        "kind": "panel",
+        "layout": { "padding": "spacing.sm", "gap": "spacing.xs" },
+        "children": [
+          { "kind": "small", "key": "name", "bind": { "text": "item.name" } },
+          { "kind": "button", "key": "use", "text": "Use", "on": { "action": "inventory.use" } }
+        ]
+      }
+    ]
+  }
+}

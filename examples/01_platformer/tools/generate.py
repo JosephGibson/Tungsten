@@ -58,8 +58,9 @@ SHELL_SPRITES=('boot_dot',)
 # 01's own face beside the template's: Source Serif 4 Bold, under the same
 # licence as its Regular, for the area titles, from the repository's fonts.
 SERIF_BOLD=ROOT.parent.parent/'assets'/'fonts'/'SourceSerif4'/'static'/'SourceSerif4-Bold.ttf'
-# Prefab and data sources, copied verbatim under assets/ and listed by file:
-# `prefabs/<id>.json`, `data/<kind>/<id>.json`.
+# Prefab, data and screen sources, copied verbatim under assets/ and listed
+# by file: `prefabs/<id>.json`, `data/<kind>/<id>.json`, and `ui/<id>.json`
+# as the screen `<id>` at `ui/game/<id>.json`.
 CONTENT=TOOLS/'content'
 # Named sprite points, in source pixels from the frame's top-left, which a
 # status look's particles follow (7.13a): a keg's fuse tip, the cord shorter
@@ -876,7 +877,7 @@ def strings(*data):
 
 def content_family(made,stage):
     """The shell's fonts, theme, screen files and boot splash, copied from
-    the template, 01's serif face, the content's prefabs and data, the glow
+    the template, 01's serif face, the content's prefabs, data and screens, the glow
     shader and materials, the ambient emitter's prefab and the particle
     configs: sources copied or written from this file."""
     template=json.loads((TEMPLATE/'assets/manifest.json').read_text())
@@ -894,11 +895,16 @@ def content_family(made,stage):
     for item in sorted(CONTENT.rglob('*')):
         if not item.is_file():continue
         path=item.relative_to(CONTENT).as_posix()
-        made.files['assets/'+path]=item.read_bytes()
         parts=path.removesuffix('.json').split('/')
         if parts[0]=='prefabs' and len(parts)==2:made.entries[('prefabs',parts[1])]=dict(path=path)
         elif parts[0]=='data' and len(parts)==3:made.entries[('data',parts[1],parts[2])]=dict(path=path)
-        else:raise ValueError('content outside prefabs/ and data/<kind>/: '+path)
+        # 01's own screens, beside the template's under `ui/screens/`,
+        # which `just repo-check` holds as the template's folder.
+        elif parts[0]=='ui' and len(parts)==2 and path.endswith('.json'):
+            if ('ui_screens',parts[1]) in made.entries:raise ValueError(f'{path}: the template has the screen `{parts[1]}`')
+            path=f'ui/game/{parts[1]}.json';made.entries[('ui_screens',parts[1])]=dict(path=path)
+        else:raise ValueError('content outside prefabs/, data/<kind>/ and ui/: '+path)
+        made.files['assets/'+path]=item.read_bytes()
     # The soft-glow shader is authored in tools/shaders and owned like any output.
     for name in SHADERS:
         path=f'shaders/{name}.wgsl'
