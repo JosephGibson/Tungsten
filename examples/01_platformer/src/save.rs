@@ -99,8 +99,10 @@ impl SaveData for SaveGame {
     /// enemies' ([`to_39`]), 40 the geysers' cycles onto the kit's timed
     /// machine, their touch kept behind its switch ([`to_40`]), 41 the
     /// elevator onto the kit's two-way lift ([`to_41`]), and 42 the foes'
-    /// sight onto the kit's perception ([`to_42`]).
-    const SCHEMA: u32 = 42;
+    /// sight onto the kit's perception ([`to_42`]), and 43 the kegs' and the
+    /// goblins' bombs' tags, by which the kit's walkers refuse them
+    /// ([`to_43`]).
+    const SCHEMA: u32 = 43;
 
     fn migrate_step(
         from: u32,
@@ -196,6 +198,13 @@ impl SaveData for SaveGame {
                     .get_mut("world")
                     .ok_or("schema 41: the save has no world")?;
                 to_42(world);
+                Ok(data)
+            }
+            42 => {
+                let world = data
+                    .get_mut("world")
+                    .ok_or("schema 42: the save has no world")?;
+                to_43(world);
                 Ok(data)
             }
             _ => Err(format!("schema {from} has no migration to schema {}", from + 1).into()),
@@ -860,6 +869,20 @@ fn s41_dummy(area: &mut Value) {
     }
 }
 
+/// The prefabs of schema 42's kegs and goblins' bombs, each with the tag
+/// its prefab gives it at schema 43, by which the kit's walkers refuse to
+/// hop it: frozen for the migration.
+const S42_REFUSED: [(&str, &str); 2] = [("keg", "keg"), ("goblin_bomb", "bomb")];
+
+/// Schema 42 to 43 over a save's `world`: each record of a keg or a
+/// goblin's bomb takes its tag of [`S42_REFUSED`] into its `tags`, as its
+/// prefab gives it at schema 43, so a walker refuses it.
+fn to_43(world: &mut Value) {
+    for (prefab, tag) in S42_REFUSED {
+        tag_records(world, &[prefab], tag);
+    }
+}
+
 /// One area's lift at schema 40: its named record, a patch over a fresh
 /// lift.
 fn s40_area(area: &mut Value) {
@@ -1417,7 +1440,7 @@ fn spawn_balls(world: &mut World, save: &SaveGame) -> Vec<Entity> {
 /// record's `PreviousVelocity`, a dummy's and every enemy's body, an
 /// enemy's hold on rock, a scrap's, a crate's, a rock's, a stone's and a
 /// plank's look; what an older save's records lack of their prefabs, an
-/// enemy's disarm, a dropped orb's fall, a flask's end, shape and body
+/// enemy's disarm and walker, a dropped orb's fall, a flask's end, shape and body
 /// walls and a body's or an enemy's impact rule, a body's credited to the
 /// player; each live throw's rule set as the throw set it; a crusted basin's body layers, mask, touch and glow, a
 /// doused hazard's touch, glow and trail; a troll's hold lifted again; the taken tomes' books off the

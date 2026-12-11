@@ -777,6 +777,7 @@ fn lists(kind: &str) -> Lists {
                         name::<Children>(),
                         name::<tungsten::kit::Cap>(),
                         name::<tungsten::kit::Perception>(),
+                        name::<Intent>(),
                     ],
                 ]
                 .concat(),
@@ -2282,18 +2283,19 @@ fn an_older_saves_jumps_are_dropped_and_its_metal_conducts() {
     while let Some(value) = stack.pop() {
         match value {
             serde_json::Value::Object(object) => {
-                let metal = object
-                    .get("prefab")
-                    .and_then(serde_json::Value::as_str)
+                let prefab = object.get("prefab").and_then(serde_json::Value::as_str);
+                let metal = prefab
                     .is_some_and(|prefab| ["iron_block", "iron_scrap", "keg"].contains(&prefab));
+                let tags = if prefab == Some("keg") {
+                    serde_json::json!(["conductive", "cover", "keg"])
+                } else {
+                    serde_json::json!(["conductive", "cover"])
+                };
                 if metal
                     && let Some(serde_json::Value::Object(components)) =
                         object.get_mut("components")
                 {
-                    assert_eq!(
-                        components.remove("tags"),
-                        Some(serde_json::json!(["conductive", "cover"]))
-                    );
+                    assert_eq!(components.remove("tags"), Some(tags));
                     stripped += 1;
                 }
                 stack.extend(object.values_mut());
@@ -2333,6 +2335,14 @@ fn an_older_saves_jumps_are_dropped_and_its_metal_conducts() {
             .iter()
             .all(|&iron| lightning::conductive(harness.world(), iron)),
         "its iron conducts"
+    );
+    let world = harness.world();
+    assert!(
+        world.query::<(&Keg, &Tags)>().count() > 0
+            && world
+                .query::<(&Keg, &Tags)>()
+                .all(|(_, tags)| tags.has("keg")),
+        "its kegs take the tag the walkers refuse them by"
     );
     scaffold(&mut harness);
     pin_camera(&mut harness, CORNER);

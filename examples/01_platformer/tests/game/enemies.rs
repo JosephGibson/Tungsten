@@ -821,36 +821,44 @@ fn the_wisp_burns_on_touch_and_lights_the_scene() {
 }
 
 #[test]
-fn the_crawler_walks_its_ledge_and_turns_at_the_ends() {
-    let (mut harness, _) = arena();
-    let top = 700.0;
-    super::floor(
-        &mut harness,
-        Vec2::new(900.0, top + 10.0),
-        Vec2::new(200.0, 10.0),
-    );
-    let crawler = walker(&mut harness, EnemyKind::Crawler, 900.0, top);
-    let (mut low, mut high, mut turns) = (f32::MAX, f32::MIN, 0);
-    let mut heading = 1.0;
-    let rest = at(&harness, crawler).y;
-    for _ in 0..900 {
+fn the_crawler_and_the_beetle_walk_their_ledge_and_turn_at_the_ends() {
+    for kind in [EnemyKind::Crawler, EnemyKind::Beetle] {
+        let (mut harness, player) = arena();
+        // The player far off on the ground, past either's sight.
+        stand(&mut harness, player, 60.0, TOP);
         harness.step(1);
-        let now = at(&harness, crawler);
-        low = low.min(now.x);
-        high = high.max(now.x);
-        assert!((now.y - rest).abs() < 2.0, "on the ledge: {now}");
-        let facing = enemies::heading_of(harness.world(), crawler).unwrap();
-        if facing != heading {
-            turns += 1;
-            heading = facing;
+        let top = 700.0;
+        super::floor(
+            &mut harness,
+            Vec2::new(900.0, top + 10.0),
+            Vec2::new(200.0, 10.0),
+        );
+        let foe = walker(&mut harness, kind, 900.0, top);
+        let (mut low, mut high, mut turns) = (f32::MAX, f32::MIN, 0);
+        let mut heading = 1.0;
+        let rest = at(&harness, foe).y;
+        for _ in 0..900 {
+            harness.step(1);
+            let now = at(&harness, foe);
+            low = low.min(now.x);
+            high = high.max(now.x);
+            assert!((now.y - rest).abs() < 2.0, "{kind:?} on the ledge: {now}");
+            let facing = enemies::heading_of(harness.world(), foe).unwrap();
+            if facing != heading {
+                turns += 1;
+                heading = facing;
+            }
         }
+        assert!(turns >= 2, "{kind:?}: {turns} turns");
+        assert!(
+            low < 760.0 && high > 1040.0,
+            "{kind:?} end to end: {low} to {high}"
+        );
+        assert!(
+            low > 690.0 && high < 1110.0,
+            "{kind:?} never past the ends: {low} to {high}"
+        );
     }
-    assert!(turns >= 2, "{turns} turns");
-    assert!(low < 760.0 && high > 1040.0, "end to end: {low} to {high}");
-    assert!(
-        low > 690.0 && high < 1110.0,
-        "never past the ends: {low} to {high}"
-    );
 }
 
 #[test]
@@ -4049,6 +4057,37 @@ fn a_goblin_hops_a_crate_in_its_way() {
 }
 
 #[test]
+fn a_goblin_stops_at_a_keg_in_its_way() {
+    let (mut harness, _) = arena();
+    harness.harness_mut().set_dt(1.0 / 60.0);
+    let goblin = walker(&mut harness, EnemyKind::Goblin, 1000.0, TOP);
+    let reach = kind_body(EnemyKind::Goblin).half.x;
+    // A keg just ahead of it, the way it patrols, which its hop refuses.
+    let half = prefab_box("keg").0;
+    let keg = props::spawn(
+        harness.world_mut(),
+        PropKind::Keg,
+        Vec2::new(1000.0 + reach + 3.0 + half.x, TOP - half.y - 0.5),
+    );
+    harness.step(2);
+    let start = body(&harness, keg);
+    let mut front = f32::MIN;
+    for _ in 0..240 {
+        harness.step(1);
+        front = front.max(at(&harness, goblin).x + reach);
+    }
+    let end = body(&harness, keg);
+    assert!(
+        start.distance(end) <= 1.0,
+        "the keg stood: {start} to {end}"
+    );
+    assert!(
+        front <= end.x - half.x + 0.5,
+        "it never passed the keg: its front at {front}"
+    );
+}
+
+#[test]
 fn a_goblin_keeps_its_distance() {
     let (mut harness, player) = run();
     calm(&mut harness);
@@ -4736,6 +4775,37 @@ fn a_chasing_troll_lifts_an_unlit_keg_and_throws_it_but_leaves_a_lit_one() {
 }
 
 #[test]
+fn a_chasing_troll_waits_at_the_end_of_its_ledge() {
+    let (mut harness, player) = arena();
+    harness.harness_mut().set_dt(1.0 / 60.0);
+    // A block 100 px high from x 700 to 1100, deeper than its step down,
+    // and the player on the ground past its left end.
+    let high = TOP - 100.0;
+    super::floor(
+        &mut harness,
+        Vec2::new(900.0, TOP - 50.0),
+        Vec2::new(200.0, 50.0),
+    );
+    let troll = walker(&mut harness, EnemyKind::Troll, 900.0, high);
+    let half = kind_body(EnemyKind::Troll).half;
+    let (mut chased, mut low) = (false, f32::MAX);
+    for _ in 0..300 {
+        stand(&mut harness, player, 400.0, TOP);
+        tungsten::kit::heal(harness.world_mut(), player, 100.0);
+        harness.step(1);
+        chased |= state(&harness, troll) == EnemyState::Chase;
+        let now = at(&harness, troll);
+        assert!((now.y - (high - half.y)).abs() < 2.0, "on its ledge: {now}");
+        low = low.min(now.x);
+    }
+    let end = at(&harness, troll).x;
+    assert!(chased, "it chased");
+    assert_eq!(state(&harness, troll), EnemyState::Chase, "still chasing");
+    assert!(end - half.x < 740.0, "at its end: {end}");
+    assert!(end - low < 2.0, "waiting there: {low} to {end}");
+}
+
+#[test]
 fn a_searching_troll_lifts_the_crate_in_its_way_and_carries_it_past() {
     let (mut harness, player) = arena();
     stand(&mut harness, player, 300.0, TOP);
@@ -4870,9 +4940,11 @@ fn a_keg_a_troll_threw_that_blows_credits_it() {
 }
 
 #[test]
-fn a_walker_steps_over_balls_on_its_way() {
+fn a_walker_walks_on_into_balls_in_its_way() {
     // A beetle on patrol, the wizard 700 px off, past its sight: a crawler's
-    // lunge would leap the balls.
+    // lunge would leap the balls. Its walker's strider's hop walks it on
+    // into them, which its controller shoves, where 01's own walk stepped
+    // over them.
     let (mut harness, _) = arena();
     harness.harness_mut().set_dt(1.0 / 60.0);
     let beetle = walker(&mut harness, EnemyKind::Beetle, 1000.0, TOP);
@@ -4880,17 +4952,12 @@ fn a_walker_steps_over_balls_on_its_way() {
     toys::spawn_ball(harness.world_mut(), Vec2::new(1140.0, TOP - 15.0), false);
     let half = kind_body(EnemyKind::Beetle).half;
     let past = 1140.0 + 15.0 + half.x;
-    let mut rose = 0.0_f32;
-    let over = until(&mut harness, 300, |h| {
-        rose = rose.max(TOP - half.y - at(h, beetle).y);
-        at(h, beetle).x > past
-    });
+    let over = until(&mut harness, 300, |h| at(h, beetle).x > past);
     assert!(
         over,
-        "its centre passed both balls: {}",
+        "its centre passed both balls' spots: {}",
         at(&harness, beetle).x
     );
-    assert!(rose > 20.0, "it went over them: {rose} px up");
     let grounded = until(&mut harness, 30, |h| {
         h.world()
             .get::<PlatformerController>(beetle)

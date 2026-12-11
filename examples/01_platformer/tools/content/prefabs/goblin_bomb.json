@@ -5,6 +5,9 @@
   },
   "components": {
     "goblin_bomb": null,
+    "tags": [
+      "bomb"
+    ],
     "looks": [
       {
         "when": {

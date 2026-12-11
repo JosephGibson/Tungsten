@@ -40,11 +40,13 @@ use tungsten::kit::{
     Health, Hold, PlatformerController, Stats, TagFilter, carried_by, carrier_of, carry,
     lob_velocity,
 };
-use tungsten::physics::wake;
+use tungsten::physics::{SpatialFilter, overlap, wake};
 
 use super::components::{Brain, Enemy, EnemyKind, EnemyState, Holding, Strike, Throw, Throws};
-use super::systems::{elapsed, face, go, pace, player, rest, rested, sees, start_rest, stride};
-use super::{ARRIVED, WALK_SHOVE_MOST, centre, heading_of, hop};
+use super::systems::{
+    Going, chase_to, elapsed, face, go, pace, player, rest, rested, sees, start_rest, walk_to,
+};
+use super::{ARRIVED, WALK_SHOVE_MOST, centre, heading_of};
 use crate::features::audio::{self, components::Sound};
 use crate::features::combat::{FROZEN, Hit, Kind, STUNNED, has_status};
 use crate::features::dummy::components::Dummy;
@@ -463,14 +465,34 @@ fn set_down(world: &mut World, troll: Entity, object: Entity) {
     drop_held(world, object);
 }
 
+/// The first dynamic body just ahead of `troll` along `heading`, at its
+/// height, probed from inside its own edge, so a body it already presses
+/// against counts.
+fn body_ahead(world: &World, troll: Entity, heading: f32) -> Option<Entity> {
+    let at = centre(world, troll)?;
+    let half = super::body(world, EnemyKind::Troll).half;
+    let probe = at + Vec2::new(heading * (half.x + 4.0), 0.0);
+    let shape = Shape::Aabb {
+        half_extents: Vec2::new(8.0, half.y - 4.0),
+    };
+    let filter = SpatialFilter::new().with_tiles(false).excluding(troll);
+    let mut met = Vec::new();
+    overlap(world, shape, probe, &filter, &mut met);
+    met.into_iter().flatten().find(|&entity| {
+        world
+            .get::<RigidBody>(entity)
+            .is_some_and(|body| body.kind == BodyKind::Dynamic)
+    })
+}
+
 /// Clears its way along `heading` (V25): holding nothing, it lifts what it
-/// may lift just ahead of it ([`hop::body_ahead`]); a body ahead it may not
+/// may lift just ahead of it ([`body_ahead`]); a body ahead it may not
 /// lift, too heavy for a walker's shove ([`WALK_SHOVE_MOST`]), it kicks
 /// along its heading by its blow's kick, [`KICK`] over its mass at most
 /// [`KICK_MOST`] and [`KICK_RISE`] of it up, unless the body already moves
 /// away faster, with its swipe's sound. Whether it lifted something.
 fn clear_way(world: &mut World, troll: Entity, heading: f32) -> bool {
-    let Some(body) = hop::body_ahead(world, troll, heading) else {
+    let Some(body) = body_ahead(world, troll, heading) else {
         return false;
     };
     if held(world, troll).is_none() && liftable(world, body) && pick_up(world, troll, body) {
@@ -553,7 +575,7 @@ pub fn chase(world: &mut World, troll: Entity) {
     if grounded && clear_way(world, troll, heading) {
         return tell(world, troll, target.x, Strike::Throw);
     }
-    stride(world, troll, heading, 1.0);
+    chase_to(world, troll, target);
 }
 
 /// The strike `troll`'s tell chose: its brain's, else, for an older save's
@@ -630,5 +652,5 @@ pub fn seek(world: &mut World, troll: Entity, point: Option<Vec2>) -> bool {
         return true;
     }
     clear_way(world, troll, across.signum());
-    !stride(world, troll, across.signum(), SEARCH_PACE)
+    walk_to(world, troll, point, SEARCH_PACE) != Going::On
 }

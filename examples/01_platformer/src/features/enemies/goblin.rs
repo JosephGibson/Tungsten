@@ -1,9 +1,9 @@
 //! The goblin sapper (01 (g)): a small, quick walker on the kit's
 //! platformer controller, on the beetle's pattern, and a skittish one. On
 //! patrol it walks its ground within its leash, every few seconds pausing
-//! to look back or skipping in place; it turns at a wall, a ledge or a
-//! powder keg, hops a crate, a rock or a step no higher than
-//! [`HOP_CLEAR`], and steps down a drop no deeper than [`STEP_DOWN`]. It
+//! to look back or skipping in place; on its prefab's walker it turns at a
+//! wall, a ledge, a powder keg or a bomb, hops a crate, a rock or a step
+//! no higher than 64 px, and steps down a drop no deeper than 96 px. It
 //! cackles on sight. It keeps its distance: closer than
 //! [`KEEP_OFF`] across it backs away, hopping what it can, farther than
 //! [`CLOSE_IN`] it closes, and between them it rests facing the player
@@ -33,12 +33,14 @@
 use glam::Vec2;
 use tungsten::core::{Collider, Entity, PhysicsConfig, Position, Time, Velocity, World};
 use tungsten::kit::{
-    Health, KitRng, PlatformerController, StateMachine, Stats, Tags, lob_velocity,
+    Health, KitRng, PlatformerController, StateMachine, Stats, Tags, Walker, lob_velocity,
 };
 
 use super::components::{Brain, Enemy, EnemyKind, EnemyState, Strike, Throw, Throws};
-use super::hop::{self, Hops, grounded};
-use super::systems::{elapsed, face, go, player, rest, rested, sees, start_rest};
+use super::systems::{
+    Going, STANDS_WITHIN, chase_to, elapsed, face, go, grounded, player, rest, rested, sees,
+    start_rest, walk_to, wander,
+};
 use super::{ARRIVED, centre, heading_of, troll, turn};
 use crate::features::audio::{self, components::Sound};
 use crate::features::combat::{BURNING, Hit, Kind, has_status};
@@ -87,19 +89,6 @@ pub const STAB_AT: Vec2 = Vec2::new(24.0, -4.0);
 /// stays locked through it.
 pub const LEAP_BACK: Vec2 = Vec2::new(260.0, 520.0);
 pub const LEAP_LOCK: f32 = 0.3;
-/// A hop over a body or a step, px/s up, clearing about 72 px, its run
-/// carrying it over once it is clear; the highest it hops, px over its
-/// feet; and the deepest drop it steps down, px under them.
-pub const HOP_RISE: f32 = 720.0;
-pub const HOP_CLEAR: f32 = 64.0;
-pub const STEP_DOWN: f32 = 96.0;
-/// Its hops by those, and no leap: a deep ledge stops it.
-pub const HOPS: Hops = Hops {
-    rise: HOP_RISE,
-    clear: HOP_CLEAR,
-    step_down: STEP_DOWN,
-    leap: None,
-};
 /// Its patrol's fidget: every [`FIDGET_EVERY`] seconds and a bit more by
 /// its save ID, for [`FIDGET_PAUSE`] it stands looking back, or skips in
 /// place at [`SKIP`] px/s up, in turn.
@@ -130,14 +119,16 @@ pub const PANIC_HOP: f32 = 300.0;
 pub fn patrol(world: &mut World, goblin: Entity) {
     let (Some(mine), Some(heading)) = (
         world.get::<Enemy>(goblin).copied(),
-        heading_of(world, goblin),
+        world.get::<Walker>(goblin).map(Walker::heading),
     ) else {
         return;
     };
-    if let (Some(leash), Some(at)) = (mine.leash, centre(world, goblin)) {
+    if let (Some(leash), Some(at)) = (mine.leash, centre(world, goblin))
+        && let Some(walker) = world.get_mut::<Walker>(goblin)
+    {
         let out = at.x - mine.home().x;
         if out.abs() >= leash && out.signum() == heading {
-            turn(world, goblin, -heading);
+            walker.set_heading(-heading);
         }
     }
     let dt = world.resource::<Time>().delta();
@@ -152,7 +143,7 @@ pub fn patrol(world: &mut World, goblin: Entity) {
     if now && !before {
         if looking {
             // It looks back over its shoulder, turned round for the pause.
-            if let Some(heading) = heading_of(world, goblin) {
+            if let Some(heading) = world.get::<Walker>(goblin).map(Walker::heading) {
                 turn(world, goblin, -heading);
             }
         } else {
@@ -161,7 +152,7 @@ pub fn patrol(world: &mut World, goblin: Entity) {
     }
     if before && !now && cycle(t - dt) % 2 == 0 {
         // The look's end: it turns back the way it walked.
-        if let Some(heading) = heading_of(world, goblin) {
+        if let Some(heading) = world.get::<Walker>(goblin).map(Walker::heading) {
             turn(world, goblin, -heading);
         }
     }
@@ -170,27 +161,6 @@ pub fn patrol(world: &mut World, goblin: Entity) {
         return;
     }
     wander(world, goblin, PATROL_PACE);
-}
-
-/// Walks its ground at `pace` along its heading, the other way when that is
-/// stopped, hopping what it can; in the air it keeps its run until it
-/// lands.
-fn wander(world: &mut World, goblin: Entity, pace: f32) {
-    let Some(heading) = heading_of(world, goblin) else {
-        return;
-    };
-    if !grounded(world, goblin) {
-        return;
-    }
-    if !scurry(world, goblin, heading, pace) && !scurry(world, goblin, -heading, pace) {
-        rest(world, goblin);
-    }
-}
-
-/// Walks `goblin` along `heading` at `pace` by its [`HOPS`]
-/// ([`hop::scurry`]). Whether it moves.
-fn scurry(world: &mut World, goblin: Entity, heading: f32, pace: f32) -> bool {
-    hop::scurry(world, goblin, heading, pace, &HOPS).moves()
 }
 
 /// A skip in place: a little hop straight up.
@@ -219,8 +189,8 @@ fn hurt(world: &World, goblin: Entity) -> bool {
 /// The chase: a courier within [`STAB_REACH`] across and [`STAB_RISE`] up
 /// or down gets its stab's tell; badly hurt, it runs from one within
 /// [`FLEE_REACH`]; closer than [`KEEP_OFF`] across it backs away, farther
-/// than [`CLOSE_IN`] it closes, each hopping what it can; else it rests
-/// facing the player, and with its rest spent and the player within
+/// than [`CLOSE_IN`] it closes, each hopping what it can; else, backed off
+/// or cornered, it stands facing the player, and with its rest spent and the player within
 /// [`THROW_RISE`] up or down it approaches: one draw of the kit's stream, a
 /// dash-in's tell under [`DASH_CHANCE`], else a throw's. It searches once
 /// it loses sight.
@@ -245,20 +215,24 @@ pub fn chase(world: &mut World, goblin: Entity) {
         go(world, goblin, EnemyState::WindUp);
         return;
     }
-    if hurt(world, goblin)
-        && across.abs() < FLEE_REACH
-        && scurry(world, goblin, -across.signum(), 1.0)
-    {
+    // Hurt, it runs to its flight's reach from the courier, else it backs
+    // off to its distance; there, or cornered at its end, it stands.
+    let off = if hurt(world, goblin) && across.abs() < FLEE_REACH {
+        Some(FLEE_REACH)
+    } else {
+        (across.abs() < KEEP_OFF).then_some(KEEP_OFF)
+    };
+    if let Some(off) = off {
+        let point = Vec2::new(target.x - across.signum() * (off + STANDS_WITHIN), at.y);
+        if walk_to(world, goblin, point, 1.0) == Going::On {
+            return;
+        }
+    } else if across.abs() > CLOSE_IN {
+        chase_to(world, goblin, target);
         return;
+    } else {
+        rest(world, goblin);
     }
-    if across.abs() < KEEP_OFF && scurry(world, goblin, -across.signum(), 1.0) {
-        return;
-    }
-    if across.abs() > CLOSE_IN {
-        scurry(world, goblin, across.signum(), 1.0);
-        return;
-    }
-    rest(world, goblin);
     face(world, goblin, target.x);
     if !rested(world, goblin) || rise.abs() > THROW_RISE {
         return;
@@ -530,7 +504,7 @@ pub fn seek(world: &mut World, goblin: Entity, point: Option<Vec2>) -> bool {
     if !grounded(world, goblin) {
         return false;
     }
-    !scurry(world, goblin, across.signum(), SEARCH_PACE)
+    walk_to(world, goblin, point, SEARCH_PACE) != Going::On
 }
 
 /// `goblin_panic`, in the intent phase after the hold and before the
@@ -607,7 +581,8 @@ pub fn panic(world: &mut World, goblin: Entity) {
         return;
     }
     let away = away(world, goblin);
-    if !scurry(world, goblin, away, 1.0) && !scurry(world, goblin, -away, 1.0) {
-        rest(world, goblin);
+    if let Some(walker) = world.get_mut::<Walker>(goblin) {
+        walker.set_heading(away);
     }
+    wander(world, goblin, 1.0);
 }

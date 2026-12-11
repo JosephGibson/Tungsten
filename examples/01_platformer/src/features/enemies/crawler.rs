@@ -5,18 +5,25 @@
 //! never steps over that edge, holding there facing the player, scared;
 //! caught inside it, it backs out ([`retreat`]); it lunges only at a player
 //! whose light is out. Chasing, searching or going home it hops bodies and
-//! steps and leaps gaps by its [`HOPS`]. Not afraid, with the player in its
-//! band and its cooldown spent, it flicks a snowball at it after a short
+//! steps and leaps gaps on its hopping legs ([`legs`]). Not afraid, with
+//! the player in its band and its cooldown spent, it flicks a snowball at it after a short
 //! silent tell ([`super::snowball`]), the light burning or not.
 
 use glam::Vec2;
-use tungsten::core::{DataRef, Entity, PhysicsConfig, Position, World};
-use tungsten::kit::{EffectRequest, PlatformerController, lob_velocity};
+use tungsten::core::{
+    BodyKind, DataRef, Entity, PhysicsConfig, Position, RigidBody, Time, Velocity, World,
+};
+use tungsten::kit::{
+    Ahead, EffectRequest, PathFollower, PlatformerController, StateMachine, Walker, lob_velocity,
+};
+use tungsten::physics::{SpatialFilter, cast_ray};
 
 use super::components::{Brain, Enemy, EnemyKind, EnemyState, Strike};
-use super::hop::{self, Ahead, Hops, Leap, grounded};
-use super::systems::{blocked, elapsed, face, go, player, rest, rested, sees, start_rest, stride};
-use super::{ARRIVED, centre, heading_of, snowball, troll};
+use super::systems::{
+    Going, chase_to, elapsed, face, go, grounded, player, rest, rested, sees, start_rest, walk_to,
+    wander,
+};
+use super::{ARRIVED, STRIDE_HOP, WALK_DROP, centre, heading_of, snowball, troll};
 use crate::features::audio::{self, components::Sound};
 use crate::features::combat::has_status;
 use crate::features::level::components::Glow;
@@ -60,20 +67,17 @@ pub const RETREATING: &str = "status.retreating";
 pub const FEAR_SHARE: f32 = 1.3;
 /// Its retreat's share of its run speed as it backs out of the fear.
 pub const RETREAT_PACE: f32 = 0.8;
-/// Its hops (V21): a hop of 840 px/s up, about 98 px high, over a body or
-/// a step no higher than 64 px, a step down a drop no deeper than 96 px,
-/// and a leap over a gap of 420 px/s across and 740 up, its input locked
-/// 0.35 s, which rises 76 px and carries it about 160 px to level ground.
-pub const HOPS: Hops = Hops {
-    rise: 840.0,
-    clear: 64.0,
-    step_down: 96.0,
-    leap: Some(Leap {
-        across: 420.0,
-        lift: 740.0,
-        lock: 0.35,
-    }),
-};
+/// Its hops (V21), its hopping legs' ([`legs`]): a hop of 840 px/s up,
+/// about 98 px high, over a body, but a keg or a bomb, or a step no higher
+/// than 64 px, a step down a drop no deeper than 96 px, and a leap over a
+/// gap of 420 px/s across and 740 up, its input locked 0.35 s, which rises
+/// 76 px and carries it about 160 px to level ground.
+pub const HOP_RISE: f32 = 840.0;
+pub const HOP_CLEAR: f32 = 64.0;
+pub const STEP_DOWN: f32 = 96.0;
+pub const LEAP_ACROSS: f32 = 420.0;
+pub const LEAP_LIFT: f32 = 740.0;
+pub const LEAP_LOCK: f32 = 0.35;
 /// Its snowball (V22): the player's band, from [`SNOWBALL_NEAR`] to
 /// [`SNOWBALL_FAR`] across and no more than [`SNOWBALL_RISE`] above or
 /// below; its silent tell and its throw's clip, seconds; the seconds
@@ -168,6 +172,11 @@ pub fn retreat(world: &mut World, crawler: Entity) {
     }
     scare(world, crawler, true);
     if !grounded(world, crawler) {
+        // Its input locked, as its backing's is, so it keeps its run.
+        let dt = world.resource::<Time>().delta();
+        if let Some(controller) = world.get_mut::<PlatformerController>(crawler) {
+            controller.lock_input(dt);
+        }
         return;
     }
     let heading = heading_of(world, crawler).unwrap_or(1.0);
@@ -178,69 +187,200 @@ pub fn retreat(world: &mut World, crawler: Entity) {
     };
     if blocked(world, crawler, away) {
         rest(world, crawler);
-    } else if let Some(controller) = world.get_mut::<PlatformerController>(crawler) {
-        controller.set_run(away * RETREAT_PACE);
+    } else {
+        back(world, crawler, away);
     }
 }
 
-/// Walks `crawler` along `heading` at `pace` of its run speed, unless that
-/// is blocked or steps over its fear's edge: then it stands, held at the
-/// edge. Whether it walks. Its patrol's walk: it keeps its ledge.
-fn walk(world: &mut World, crawler: Entity, heading: f32, pace: f32) -> bool {
-    if into_light(world, crawler, heading) {
-        hold(world, crawler);
-        return false;
+/// Backs `crawler` along `away` at [`RETREAT_PACE`] of its run, its own
+/// move as a beetle's charge is: its walker off, so its facing holds on
+/// the player, it is launched along the ground each step, its input locked
+/// for the step.
+fn back(world: &mut World, crawler: Entity, away: f32) {
+    rest(world, crawler);
+    let dt = world.resource::<Time>().delta();
+    let fall = world
+        .get::<Velocity>(crawler)
+        .map_or(0.0, |velocity| velocity.0.y);
+    if let Some(controller) = world.get_mut::<PlatformerController>(crawler) {
+        let run = controller.run_speed();
+        controller.launch(Vec2::new(away * RETREAT_PACE * run, fall));
+        controller.lock_input(dt);
     }
-    stride(world, crawler, heading, pace)
 }
 
-/// Goes along `heading` at `pace` in its chase, its search or its way
-/// home: held at its fear's edge as its walk is, else hopping, leaping and
-/// stepping down what it can by its [`HOPS`], chittering at each hop or
-/// leap. Whether it moves.
-fn scuttle(world: &mut World, crawler: Entity, heading: f32, pace: f32) -> bool {
-    if into_light(world, crawler, heading) {
+/// The most dynamic bodies [`solid`]'s ray looks past.
+const PAST_BODIES: usize = 4;
+
+/// Whether a cast from `from` along `direction` meets ground within
+/// `distance`: a solid tile, a static body or a moving platform, never an
+/// enemy or the player. It looks past a ball, a rock, a crate or any
+/// dynamic body, its ray going on from inside the body it met, which it
+/// then passes, so a body hides no wall or ground behind it.
+fn solid(world: &World, from: Vec2, direction: Vec2, distance: f32, me: Entity) -> bool {
+    let filter = SpatialFilter::new().excluding(me);
+    let (mut from, mut left) = (from, distance);
+    for _ in 0..=PAST_BODIES {
+        let Some(hit) = cast_ray(world, from, direction, left, &filter) else {
+            return false;
+        };
+        let Some(entity) = hit.entity else {
+            return true;
+        };
+        match world.get::<RigidBody>(entity).map(|body| body.kind) {
+            Some(BodyKind::Static) => return true,
+            // A moving platform or the elevator's deck, not a character.
+            Some(BodyKind::Kinematic) if world.has::<PathFollower>(entity) => {
+                return true;
+            }
+            Some(BodyKind::Dynamic) => {
+                // A hair inside its edge, where the ray passes it.
+                let into = hit.distance + 0.01;
+                from += direction * into;
+                left -= into;
+                if left <= 0.0 {
+                    return false;
+                }
+            }
+            _ => return false,
+        }
+    }
+    false
+}
+
+/// Whether backing `crawler` along `heading` is blocked: a wall behind, or
+/// no ground under its trailing feet within [`WALK_DROP`], so it stands
+/// cornered at a ledge as at a wall.
+fn blocked(world: &World, crawler: Entity, heading: f32) -> bool {
+    let Some(at) = centre(world, crawler) else {
+        return true;
+    };
+    let half = super::body(world, EnemyKind::Crawler).half;
+    let wall = solid(world, at, Vec2::new(heading, 0.0), half.x + 8.0, crawler);
+    let toes = Vec2::new(at.x + heading * (half.x + 6.0), at.y);
+    let ledge = !solid(world, toes, Vec2::Y, half.y + WALK_DROP, crawler);
+    wall || ledge
+}
+
+/// Puts `crawler` on its patrol's legs, which keep its ledge, a strider's
+/// ([`STRIDE_HOP`]) stepping down no deeper than [`WALK_DROP`], or,
+/// `hopping`, on its chase's, search's and way home's, which hop, step
+/// down and leap by [`HOP_RISE`] and the rest; either refuses a keg or a
+/// bomb, stops at its ends, where its patrol turns it ([`patrol`]), and
+/// keeps its heading and whether it walks. Its prefab's walker is its
+/// patrol's legs.
+pub fn legs(world: &mut World, crawler: Entity, hopping: bool) {
+    let Some((heading, on)) = world
+        .get::<Walker>(crawler)
+        .map(|walker| (walker.heading(), walker.is_on()))
+    else {
+        return;
+    };
+    let legs = Walker::new(heading)
+        .with_pace(PATROL_PACE)
+        .not_hopping(["keg", "bomb"])
+        .stopping();
+    let legs = if hopping {
+        legs.with_hop(HOP_RISE, HOP_CLEAR)
+            .with_drop(STEP_DOWN)
+            .with_leap(LEAP_ACROSS, LEAP_LIFT, LEAP_LOCK)
+    } else {
+        legs.with_hop(STRIDE_HOP, 0.0).with_drop(WALK_DROP)
+    };
+    let mut legs = legs;
+    legs.set_on(on);
+    world.insert(crawler, legs);
+}
+
+/// Whether `crawler`'s state walks it on its hopping legs: its chase, its
+/// search or its way home.
+#[must_use]
+pub fn hopping(world: &World, crawler: Entity) -> bool {
+    world
+        .get::<StateMachine<EnemyState>>(crawler)
+        .is_some_and(|machine| {
+            matches!(
+                machine.state(),
+                EnemyState::Chase | EnemyState::Search | EnemyState::Return
+            )
+        })
+}
+
+/// `crawler_chitters`, in the intent phase after the kit's walker: a
+/// crawler on its hopping legs whose walker judged a hop or a leap from
+/// the ground this step chitters; its patrol's strider's hop, which walks
+/// it into a body, is none.
+pub fn chitters(world: &mut World) {
+    let hopped: Vec<Entity> = world
+        .query::<(Entity, &Enemy, &Walker, &PlatformerController)>()
+        .filter(|(crawler, enemy, walker, controller)| {
+            enemy.kind == EnemyKind::Crawler
+                && hopping(world, *crawler)
+                && walker.is_on()
+                && controller.grounded()
+                && matches!(walker.ahead(), Some(Ahead::Hop | Ahead::Leap))
+        })
+        .map(|(crawler, ..)| crawler)
+        .collect();
+    for crawler in hopped {
+        if let Some(at) = centre(world, crawler) {
+            audio::play(world, Sound::CrawlerHopped, at);
+        }
+    }
+}
+
+/// Goes toward `point`'s side in its chase at its full run, held at its
+/// fear's edge as its walk is.
+fn scuttle(world: &mut World, crawler: Entity, point: Vec2) {
+    let Some(at) = centre(world, crawler) else {
+        return;
+    };
+    if into_light(world, crawler, (point.x - at.x).signum()) {
         hold(world, crawler);
-        return false;
+    } else {
+        chase_to(world, crawler, point);
     }
-    let went = hop::scurry(world, crawler, heading, pace, &HOPS);
-    if matches!(went, Ahead::Hop | Ahead::Leap)
-        && let Some(at) = centre(world, crawler)
-    {
-        audio::play(world, Sound::CrawlerHopped, at);
-    }
-    went.moves()
 }
 
 /// On patrol it walks its ledge, turning at each end, at walls and, on a
-/// leash, once that far from its home; afraid, it backs out first.
+/// leash, once that far from its home; never over its fear's edge, where
+/// it holds, its turn at an end too, which its walker leaves to it; afraid,
+/// it backs out first; in the air it waits to land.
 pub fn patrol(world: &mut World, crawler: Entity) {
     if afraid(world, crawler) {
         retreat(world, crawler);
         return;
     }
-    let (Some(mine), Some(mut heading)) = (
+    let (Some(mine), Some((walked, ended))) = (
         world.get::<Enemy>(crawler).copied(),
-        heading_of(world, crawler),
+        world
+            .get::<Walker>(crawler)
+            .map(|walker| (walker.heading(), walker.ahead() == Some(Ahead::End))),
     ) else {
         return;
     };
+    let mut heading = walked;
     if let (Some(leash), Some(at)) = (mine.leash, centre(world, crawler)) {
         let out = at.x - mine.home().x;
         if out.abs() >= leash && out.signum() == heading {
             heading = -heading;
         }
     }
+    if ended && heading == walked {
+        heading = -heading;
+    }
     if !grounded(world, crawler) {
         rest(world, crawler);
         return;
     }
-    if !walk(world, crawler, heading, PATROL_PACE)
-        && !into_light(world, crawler, heading)
-        && !walk(world, crawler, -heading, PATROL_PACE)
-    {
-        rest(world, crawler);
+    if into_light(world, crawler, heading) {
+        hold(world, crawler);
+        return;
     }
+    if let Some(walker) = world.get_mut::<Walker>(crawler) {
+        walker.set_heading(heading);
+    }
+    wander(world, crawler, PATROL_PACE);
 }
 
 /// The chase: afraid, it backs out first; else, while it sees the player
@@ -285,7 +425,7 @@ pub fn chase(world: &mut World, crawler: Entity) {
         rest(world, crawler);
         return;
     }
-    scuttle(world, crawler, across.signum(), 1.0);
+    scuttle(world, crawler, target);
 }
 
 /// Whether its brain keeps a snowball's strike.
@@ -414,6 +554,9 @@ pub fn seek(world: &mut World, crawler: Entity, point: Option<Vec2>) -> bool {
     if !grounded(world, crawler) {
         return false;
     }
-    !scuttle(world, crawler, across.signum(), SEARCH_PACE)
-        && !into_light(world, crawler, across.signum())
+    if into_light(world, crawler, across.signum()) {
+        hold(world, crawler);
+        return false;
+    }
+    walk_to(world, crawler, point, SEARCH_PACE) != Going::On
 }

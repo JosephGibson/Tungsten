@@ -4,20 +4,19 @@
 
 use glam::Vec2;
 use tungsten::core::{
-    AnimationState, BodyKind, DataRef, Entity, EventCursor, EventQueue, Position, PrefabRegistry,
-    RigidBody, Time, Transform, Visibility, World,
+    AnimationState, DataRef, Entity, EventCursor, EventQueue, Position, PrefabRegistry, Time,
+    Transform, Visibility, World,
 };
 use tungsten::kit::{
-    ContactDamage, Cooldown, Damaged, EffectRequest, Health, Hitbox, PathFollower, Perception,
+    ContactDamage, Cooldown, Damaged, EffectRequest, Health, Hitbox, Perception,
     PlatformerController, Recall, StateMachine, StateMachinePlugin, Steering, Tags, Target,
-    TopDownMover, end_effect, steered_direction,
+    TopDownMover, Walker, end_effect, steered_direction,
 };
-use tungsten::physics::{SpatialFilter, cast_ray};
 
 use super::components::{Brain, Displaced, Enemy, EnemyKind, EnemyState, Shown, Spotted, Strike};
 use super::{
-    ALERT_REACH, ARRIVED, DORMANT_PAST, ENEMY_STATES, FirstLooks, SEARCH_SECS, WALK_STEP, bat,
-    beetle, centre, crawler, goblin, heading_of, troll, turn, wisp,
+    ALERT_REACH, ARRIVED, DORMANT_PAST, ENEMY_STATES, FirstLooks, SEARCH_SECS, bat, beetle, centre,
+    crawler, goblin, heading_of, troll, turn, wisp,
 };
 use crate::features::audio::{self, components::Sound};
 use crate::features::combat::{BURNING, FROZEN, STUNNED, has_status};
@@ -30,9 +29,11 @@ use crate::shared::spawn_key_burst;
 #[must_use]
 pub fn machine() -> StateMachinePlugin<EnemyState> {
     StateMachinePlugin::new(ENEMY_STATES)
+        .on_enter(EnemyState::Patrol, enter_patrol)
         .on_update(EnemyState::Patrol, patrol)
         .on_enter(EnemyState::Alert, enter_alert)
         .on_update(EnemyState::Alert, alert)
+        .on_enter(EnemyState::Chase, enter_chase)
         .on_update(EnemyState::Chase, chase)
         .on_enter(EnemyState::WindUp, enter_windup)
         .on_update(EnemyState::WindUp, windup)
@@ -41,6 +42,7 @@ pub fn machine() -> StateMachinePlugin<EnemyState> {
         .on_update(EnemyState::Recover, recover)
         .on_enter(EnemyState::Search, enter_search)
         .on_update(EnemyState::Search, search)
+        .on_enter(EnemyState::Return, enter_chase)
         .on_update(EnemyState::Return, home)
         .on_enter(EnemyState::Panic, enter_panic)
         .on_update(EnemyState::Panic, panic)
@@ -113,10 +115,14 @@ pub fn face(world: &mut World, enemy: Entity, x: f32) {
     }
 }
 
-/// Stops `enemy`'s mover: a walker's run at rest, a flyer's direction at
-/// rest and its steering off, so a held flyer, frozen on a borrowed
-/// controller too, is steered by none.
+/// Stops `enemy`'s mover: a walker's walker off, which writes its stop
+/// once, a borrowed controller's run at rest, a flyer's direction at rest
+/// and its steering off, so a held flyer, frozen on a borrowed controller
+/// too, is steered by none.
 pub fn rest(world: &mut World, enemy: Entity) {
+    if let Some(walker) = world.get_mut::<Walker>(enemy) {
+        walker.set_on(false);
+    }
     if let Some(controller) = world.get_mut::<PlatformerController>(enemy) {
         controller.set_run(0.0);
     }
@@ -157,88 +163,101 @@ pub fn fly(world: &mut World, flyer: Entity, point: Option<Vec2>, pace: f32) -> 
     at.distance(point) <= ARRIVED
 }
 
-/// The most dynamic bodies [`solid`]'s ray looks past.
-const PAST_BODIES: usize = 4;
-
-/// Whether a cast from `from` along `direction` meets ground within
-/// `distance`: a solid tile, a static body or a moving platform, never an
-/// enemy or the player.
-/// It looks past a ball, a rock, a crate or any dynamic body, its ray
-/// going on from inside the body it met, which it then passes, so a body
-/// hides no wall or ground behind it.
-pub(crate) fn solid(world: &World, from: Vec2, direction: Vec2, distance: f32, me: Entity) -> bool {
-    let filter = SpatialFilter::new().excluding(me);
-    let (mut from, mut left) = (from, distance);
-    for _ in 0..=PAST_BODIES {
-        let Some(hit) = cast_ray(world, from, direction, left, &filter) else {
-            return false;
-        };
-        let Some(entity) = hit.entity else {
-            return true;
-        };
-        match world.get::<RigidBody>(entity).map(|body| body.kind) {
-            Some(BodyKind::Static) => return true,
-            // A moving platform or the elevator's deck, not a character.
-            Some(BodyKind::Kinematic) if world.has::<PathFollower>(entity) => {
-                return true;
-            }
-            Some(BodyKind::Dynamic) => {
-                // A hair inside its edge, where the ray passes it.
-                let into = hit.distance + 0.01;
-                from += direction * into;
-                left -= into;
-                if left <= 0.0 {
-                    return false;
-                }
-            }
-            _ => return false,
-        }
-    }
-    false
-}
-
-/// Whether walking `walker` along `heading` is blocked: a wall ahead, or no
-/// ground under its leading feet within [`WALK_STEP`] past a step's depth,
-/// so a walker on a ball walks on, off it, while a tile's ledge turns it.
+/// Whether `walker` stands on something.
 #[must_use]
-pub fn blocked(world: &World, walker: Entity, heading: f32) -> bool {
-    let (Some(at), Some(kind)) = (centre(world, walker), kind(world, walker)) else {
-        return true;
-    };
-    let half = super::body(world, kind).half;
-    let wall = solid(world, at, Vec2::new(heading, 0.0), half.x + 8.0, walker);
-    let toes = Vec2::new(at.x + heading * (half.x + 6.0), at.y);
-    let ledge = !solid(world, toes, Vec2::Y, half.y + 14.0 + WALK_STEP, walker);
-    wall || ledge
+pub fn grounded(world: &World, walker: Entity) -> bool {
+    world
+        .get::<PlatformerController>(walker)
+        .is_some_and(PlatformerController::grounded)
 }
 
-/// Walks `walker` along `heading` at `pace` of its run speed, unless that is
-/// blocked: then it stands. Whether it walks.
-pub fn stride(world: &mut World, walker: Entity, heading: f32, pace: f32) -> bool {
-    if blocked(world, walker, heading) {
-        rest(world, walker);
-        return false;
-    }
-    turn(world, walker, heading);
-    if let Some(controller) = world.get_mut::<PlatformerController>(walker) {
-        controller.set_run(heading * pace);
-    }
-    true
+/// How near its goal across the kit's walker stands at it, px: a goal
+/// this far past a distance stands a walker at that distance.
+pub const STANDS_WITHIN: f32 = 12.0;
+
+/// What a walker's last grounded step judged of the point [`walk_to`]
+/// sends it to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Going {
+    /// On its way, or not judged yet.
+    On,
+    /// It stands at the point's column.
+    There,
+    /// Its end lies before the point, where it waits.
+    Stuck,
 }
 
-/// Walks `walker` its ground at `pace`, turning at each end and at walls;
+/// Walks `walker` its ground at `pace` of its run on the kit's walker, its
+/// prefab's, which hops, steps down and leaps as its numbers let it and
+/// turns at its ends; in the air it keeps its run.
+pub fn wander(world: &mut World, walker: Entity, pace: f32) {
+    if let Some(legs) = world.get_mut::<Walker>(walker) {
+        legs.set_goal(None);
+        legs.set_toward(None);
+        legs.set_pace(pace);
+        legs.set_on(true);
+    }
+}
+
+/// Walks `walker` its ground at `pace`, turning at its ends ([`wander`]);
 /// in the air it waits to land.
 pub fn pace(world: &mut World, walker: Entity, pace: f32) {
-    let Some(heading) = heading_of(world, walker) else {
-        return;
-    };
-    let grounded = world
-        .get::<PlatformerController>(walker)
-        .is_some_and(PlatformerController::grounded);
-    if !grounded
-        || (!stride(world, walker, heading, pace) && !stride(world, walker, -heading, pace))
-    {
+    if grounded(world, walker) {
+        wander(world, walker, pace);
+    } else {
         rest(world, walker);
+    }
+}
+
+/// Walks `walker` at its full run toward `point`'s side, as a chase does:
+/// its walker turns to the point once it is 8 px off and waits at an end
+/// before it.
+pub fn chase_to(world: &mut World, walker: Entity, point: Vec2) {
+    if let Some(legs) = world.get_mut::<Walker>(walker) {
+        legs.set_goal(None);
+        legs.set_toward(Some(Target::point(point)));
+        legs.set_pace(1.0);
+        legs.set_on(true);
+    }
+}
+
+/// Walks `walker` to `point`'s column at `pace` of its run, its walker's
+/// goal, which stands it within 12 px across of the point and waits at an
+/// end before it. What its last grounded step judged of the goal it had,
+/// when that lay within [`ARRIVED`] across of `point`: a goal the point
+/// carries along, as a player's moving does.
+pub fn walk_to(world: &mut World, walker: Entity, point: Vec2, pace: f32) -> Going {
+    let Some(legs) = world.get_mut::<Walker>(walker) else {
+        return Going::There;
+    };
+    let same = legs
+        .goal()
+        .is_some_and(|goal| (goal.x - point.x).abs() <= ARRIVED);
+    let going = if same && legs.arrived() {
+        Going::There
+    } else if same && legs.blocked() {
+        Going::Stuck
+    } else {
+        Going::On
+    };
+    legs.set_toward(None);
+    legs.set_goal(Some(point));
+    legs.set_pace(pace);
+    legs.set_on(true);
+    going
+}
+
+/// A crawler's patrol walks on its patrol's legs ([`crawler::legs`]).
+fn enter_patrol(world: &mut World, enemy: Entity) {
+    if kind(world, enemy) == Some(EnemyKind::Crawler) {
+        crawler::legs(world, enemy, false);
+    }
+}
+
+/// A crawler's chase, search and way home go on its hopping legs.
+fn enter_chase(world: &mut World, enemy: Entity) {
+    if kind(world, enemy) == Some(EnemyKind::Crawler) {
+        crawler::legs(world, enemy, true);
     }
 }
 
@@ -391,11 +410,13 @@ fn recover(world: &mut World, enemy: Entity) {
     }
 }
 
-/// Its search begins at the point it last saw the player.
+/// Its search begins at the point it last saw the player, a crawler's on
+/// its hopping legs.
 fn enter_search(world: &mut World, enemy: Entity) {
     if let Some(brain) = world.get_mut::<Brain>(enemy) {
         brain.search = brain.last_seen;
     }
+    enter_chase(world, enemy);
 }
 
 /// It goes to the search's point and looks there for [`SEARCH_SECS`],

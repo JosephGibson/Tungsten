@@ -75,6 +75,19 @@
         4
       ]
     },
+    "walker": {
+      "pace": 0.6,
+      "hop": {
+        "rise": 720,
+        "clear": 64,
+        "none": [
+          "keg",
+          "bomb"
+        ]
+      },
+      "drop": 96,
+      "on": false
+    },
     "health": {
       "max": 40,
       "invulnerability": 0,
