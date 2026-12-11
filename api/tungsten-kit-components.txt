@@ -326,7 +326,7 @@ component looks: Looks the entity shows while its tags pass their filters: a tin
 component mind: A holder that chooses: its `minds` entry scores the adverts within its search and starts the winner's behaviour, its schedule a consideration.
   field mind: minds ID or entry — its `minds` entry's ID
   field schedule: text = null — the `schedules` entry its `schedule` input reads
-  genres: top_down, rpg, shooter, arpg, sim
+  genres: platformer, top_down, rpg, shooter, arpg, sim
   sample: { "mind": "villager" }
 component monster_rarity: A monster's rarity and its affixes, rolled at its first step from the `monster_rarities` and `affixes` kinds by its tags and level, and on it as a worn item is: its lines and grant in one effect, its skill lines under `rarity:<rarity>`.
   field rarity: text = null — a `monster_rarities` ID; null rolls one by weight at its first step; the load checks it
@@ -387,7 +387,7 @@ component perception: What an entity senses: sight, throttled and staggered, pas
   field hearing: shape perception_hearing = null — how it hears noises; with none it hears nothing
   field share: shape perception_share = null — how far its fresh sightings and hearings are told, and to whom
   field memory: shape perception_memory = { "forget": 6.0, "slots": 4 } — how long and how much it remembers
-  genres: top_down, rpg, shooter, arpg
+  genres: platformer, top_down, rpg, shooter, arpg
   sample: { "sight": { "range": 320, "see": { "any": ["team.player"] } } }
 component pickup: Collected once by the first entity whose hurtbox it meets and whose tags pass its filter, drawn in by a magnet.
   field shape: shape hit_shape — its circle or box, which a collector's hurtbox meets
@@ -459,7 +459,7 @@ component sim: A simulated holder: its dynamic stats' spans, advanced by the sim
   sample: {}
 component smart_object: What an object offers minds and players: adverts, each a use with its tags, the needs it satisfies, the behaviour that runs it and the places it holds; a mind reserves a place before its behaviour starts, a player's use while its focus stays.
   field adverts: list of shape advert — its adverts, 1 to 16, no two of one ID
-  genres: top_down, rpg, shooter, arpg, sim
+  genres: platformer, top_down, rpg, shooter, arpg, sim
   sample: { "adverts": [{ "id": "rest", "behaviour": "rest" }] }
 component space: A space: a holder with its own tags, stats and statuses, holding the holders its shape holds.
   field shape: shape space_shape — a spawned room's place's rect, or a rect or polygon in world pixels
@@ -491,7 +491,7 @@ component squad: A squad's member: members of one id share a board, its freshest
   field id: text — the squad's name, shared across the World
   field hostile: shape who = null — the remembered targets the board tells, by their tags and, when given, the stance toward them of the member that remembers each; every target without one
   field morale: shape squad_morale = null — how deaths break it; it never breaks without one
-  genres: top_down, shooter
+  genres: platformer, top_down, shooter
   sample: { "id": "a" }
 component stats: Named values with ordered modifiers, which the movers, health and cooldowns read.
   field bases: stat name → finite base, or { base, lines: [line] }, or { curve, lines: [line] } — the value itself: each stat well-known or declared, its base within its bounds, or a `curves` entry or a curve in place read at the holder's `level` (1 without one), the load checking it; a line is `{ modifier, with, while, against, per }`, the entity's own under the source `base`, its tags declared; `per` (an `add` or `pct` line, not on a primary) counts it once per whole step of a declared primary
@@ -729,7 +729,7 @@ shape behaviour: What a choice runs: steps in order, aborting and releasing its 
   sample: { "steps": [{ "go": "spot" }, { "wait": 2.0 }] }
 shape behaviour_step: One step of a behaviour: exactly one of its fields.
   exactly one of its fields
-  field go: `"spot"`, the held place's spot, `"drop"`, a haul's reserved cell, or `{ "place": "<room>.<place>" }` — the navigator walked to the held place's spot, a haul's reserved cell or a room's place; done on arrival, failed when unreachable
+  field go: `"spot"`, the held place's spot, `"drop"`, a haul's reserved cell, or `{ "place": "<room>.<place>" }` — the navigator walked to the held place's spot, a haul's reserved cell or a room's place; done on arrival, failed when unreachable. With a walker and no navigator, a spot or a cell by the walker's goal, failed `blocked` at an end
   field use: `{}` — the object used as an interactor's press uses it, within reach; failed after 0.5 s out of reach or refused
   field wait: game seconds, `"hours"` (the advert's hours of world time) or `"rethink"` (until a recheck switches) — the next steps held for game seconds, the advert's hours of world time, or until a recheck switches
   field cue: list of shape cue_action — cue actions run at once with the holder as subject and the object as other, at the spot, as a story list

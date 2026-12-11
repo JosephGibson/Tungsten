@@ -21,8 +21,8 @@ use super::mind::Mind;
 use crate::damage::effects::{Effect, Effects, end_effect_serial_quietly};
 use crate::damage::health::Health;
 use crate::foundation::describe::{
-    ARPG, Bound, ComponentDescription, FieldDescription, FieldType, RPG, SHOOTER, SIM, TOP_DOWN,
-    describe, describe_shape, round_trip,
+    ARPG, Bound, ComponentDescription, FieldDescription, FieldType, PLATFORMER, RPG, SHOOTER, SIM,
+    TOP_DOWN, describe, describe_shape, round_trip,
 };
 use crate::foundation::inspect::register_rows;
 use crate::foundation::lines::Line;
@@ -2084,6 +2084,7 @@ fn describe_smart_objects(world: &mut World) {
             FieldType::List(Box::new(FieldType::Shape(ADVERT_SHAPE))),
             "its adverts, 1 to 16, no two of one ID",
         ))
+        .genre(PLATFORMER)
         .genre(TOP_DOWN)
         .genre(RPG)
         .genre(SHOOTER)

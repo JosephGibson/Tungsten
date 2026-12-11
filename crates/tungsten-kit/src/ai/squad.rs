@@ -23,8 +23,8 @@ use super::relations::{Stances, WHO_SHAPE, Who, describe_who};
 use crate::damage::effects::{Effect, EffectRequest};
 use crate::damage::health::{Damaged, Health};
 use crate::foundation::describe::{
-    Bound, ComponentDescription, FieldDescription, FieldType, SHOOTER, TOP_DOWN, describe,
-    describe_shape, round_trip,
+    Bound, ComponentDescription, FieldDescription, FieldType, PLATFORMER, SHOOTER, TOP_DOWN,
+    describe, describe_shape, round_trip,
 };
 use crate::foundation::inspect::register_rows;
 use crate::foundation::phases::{Phase, ensure_phases};
@@ -694,6 +694,7 @@ fn describe_squads(world: &mut World) {
             )
             .default("null"),
         )
+        .genre(PLATFORMER)
         .genre(TOP_DOWN)
         .genre(SHOOTER)
         .sample(r#"{ "id": "a" }"#)

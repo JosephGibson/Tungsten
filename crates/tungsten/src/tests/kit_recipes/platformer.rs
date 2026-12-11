@@ -2913,6 +2913,100 @@ fn a_walker_sent_to_a_goal_steps_down_hops_a_crate_and_stands_there() {
     }
 }
 
+/// Redo 8.4, Step 2: three walkers with minds in one squad, side on to a
+/// bodiless hero at x 200. The near goblin takes the left of the crate at
+/// x 0, the side it shields from the hero; the flanker hops the crate at x
+/// 420 and takes its right, past 60° off the line from the hero to the
+/// squad's centre; the reserve, past its 400 px search, stays. Two of
+/// three killed, the squad breaks and its survivor, routed, flees to its
+/// post at x -400.
+#[test]
+fn a_walker_pack_takes_cover_flanks_and_flees_once_broken() {
+    use crate::kit::{Mind, Squads, kill, reservation_of};
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        // The ground's top at 290 from x -700 to 900.
+        spawn(&mut harness, "ground", [-300.0, 300.0]);
+        spawn(&mut harness, "ground", [500.0, 300.0]);
+        let hero = spawn(&mut harness, "decoy", [200.0, 270.0]);
+        let near_crate = spawn(&mut harness, "cover_crate", [0.0, 280.0]);
+        let far_crate = spawn(&mut harness, "cover_crate", [420.0, 280.0]);
+        let post = spawn(&mut harness, "flee_post", [-400.0, 270.0]);
+        let goblin = spawn(&mut harness, "pack_goblin", [-200.0, 278.0]);
+        let reserve = spawn(&mut harness, "pack_goblin", [-680.0, 278.0]);
+        let flanker = spawn(&mut harness, "pack_flanker", [60.0, 278.0]);
+        let in_cover = |harness: &super::Harness, who: tungsten_core::Entity| {
+            let mind = harness.world().get::<Mind>(who).unwrap();
+            mind.behaviour() == Some("take_cover") && mind.step() == Some(1)
+        };
+        for _ in 0..frames_for(6.0, dt) {
+            harness.step(1);
+            if in_cover(&harness, goblin) && in_cover(&harness, flanker) {
+                break;
+            }
+        }
+        assert!(
+            in_cover(&harness, goblin) && in_cover(&harness, flanker),
+            "dt {dt}: both in cover"
+        );
+        let world = harness.world();
+        let held =
+            |who| reservation_of(world, who).map(|held| (held.object(), held.advert().to_string()));
+        let at = point_of(&harness, hero);
+        assert_eq!(
+            held(goblin),
+            Some((near_crate, "cover_left".into())),
+            "dt {dt}"
+        );
+        let x = body_at(&harness, goblin).x;
+        assert!(
+            (-40.0..-16.0).contains(&x),
+            "dt {dt}: behind the crate, x {x}"
+        );
+        assert_eq!(
+            held(flanker),
+            Some((far_crate, "cover_right".into())),
+            "dt {dt}"
+        );
+        let x = body_at(&harness, flanker).x;
+        assert!(x > 430.0, "dt {dt}: past the hero and the far crate, x {x}");
+        let spot = reservation_of(world, flanker).unwrap().spot();
+        let centre = world.resource::<Squads>().board("pack").unwrap().centre();
+        let off = (centre - at).angle_to(spot - at).abs().to_degrees();
+        assert!(off > 60.0, "dt {dt}: {spot} is {off}° off the squad's line");
+        assert!(
+            reservation_of(world, reserve).is_none(),
+            "dt {dt}: the reserve stays"
+        );
+        kill(harness.world_mut(), flanker);
+        kill(harness.world_mut(), reserve);
+        harness.step(2);
+        let board = harness.world().resource::<Squads>().board("pack").unwrap();
+        assert_eq!((board.losses(), board.broken()), (2, true), "dt {dt}");
+        let from = body_at(&harness, goblin).distance(at);
+        let mut fled = false;
+        for _ in 0..frames_for(6.0, dt) {
+            harness.step(1);
+            let holds_post =
+                reservation_of(harness.world(), goblin).is_some_and(|held| held.object() == post);
+            if holds_post && body_at(&harness, goblin).distance(at) > from + 150.0 {
+                fled = true;
+                break;
+            }
+        }
+        assert!(fled, "dt {dt}: fled, at {}", body_at(&harness, goblin));
+        let world = harness.world();
+        assert!(
+            world.get::<Effects>(goblin).unwrap().has("routed"),
+            "dt {dt}"
+        );
+        assert!(
+            world.get::<Tags>(goblin).unwrap().has("squad.routed"),
+            "dt {dt}"
+        );
+    }
+}
+
 // Redo 8.2's third plan, Step 4: a hit-stop on both sides of a strike.
 
 /// The stop dummy's `damaged` cue stops it and its striker, the

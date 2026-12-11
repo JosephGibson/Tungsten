@@ -2,10 +2,14 @@
 //! the freshest hostile record of its perception's memory, and cover
 //! points on the terrain: places a holder's footprint stands beside a
 //! blocked cell that blocks its line to the threat, each offered to its
-//! mind as an advert of one place.
+//! mind as an advert of one place. With no grid (redo 8.4), as a side
+//! view's holder has, cover is a body's own: a spot is covered when its
+//! line to the threat meets a tile or the collider of its advert's object,
+//! so a crate's adverts either side cover from the side the crate shields.
 
 use glam::Vec2;
 use serde::{Deserialize, Serialize};
+use tungsten_core::physics::{SpatialFilter, cast_ray_where};
 use tungsten_core::{Entity, World};
 
 use super::mind::MindEntry;
@@ -13,7 +17,8 @@ use super::perception::Perception;
 use super::smart::Advert;
 use crate::motion::drive::centre_of;
 use crate::nav::grid::{Grid, NavGrids, Sight, footprint};
-use crate::nav::navigator::{body_size, mover_filter};
+use crate::nav::navigator::{Navigator, body_size, mover_filter};
+use crate::nav::walker::Walker;
 
 /// How many cells past a footprint's edge a cover walk reads.
 const COVER_REACH: f32 = 2.0;
@@ -213,6 +218,34 @@ fn beside_blocked(grid: &Grid, square: Square) -> bool {
             || blocked(grid, col + i, row - 1)
             || blocked(grid, col + i, row + k)
     })
+}
+
+/// Whether `holder` stands side on (redo 8.4): a walker drives it and no
+/// navigator, so its mind builds no grid and reads cover by [`shielded`].
+pub(crate) fn side_on(world: &World, holder: Entity) -> bool {
+    world.has::<Walker>(holder) && !world.has::<Navigator>(holder)
+}
+
+/// Whether `spot` is covered from `threat` with no grid (redo 8.4): the
+/// segment between them meets a tile or the collider of `object`, the
+/// advert's own. A spot inside either reads no cover from it, a ray
+/// starting past what it starts in: a cover advert's spot stands beside
+/// its object.
+pub(crate) fn shielded(world: &World, object: Entity, spot: Vec2, threat: Vec2) -> bool {
+    let toward = threat - spot;
+    let length = toward.length();
+    if length <= f32::EPSILON {
+        return false;
+    }
+    cast_ray_where(
+        world,
+        spot,
+        toward / length,
+        length,
+        &SpatialFilter::new(),
+        |hit| hit.entity.is_none_or(|entity| entity == object),
+    )
+    .is_some()
 }
 
 /// Whether `square` is covered from `threat`: the grid walk from its

@@ -22,8 +22,8 @@ use super::relations::{Stance, Stances, WHO_SHAPE, Who, describe_who};
 use crate::TIME_EPSILON;
 use crate::chemistry::tiles::status_on;
 use crate::foundation::describe::{
-    ARPG, Bound, ComponentDescription, FieldDescription, FieldType, RPG, SHOOTER, TOP_DOWN,
-    describe, describe_shape, round_trip,
+    ARPG, Bound, ComponentDescription, FieldDescription, FieldType, PLATFORMER, RPG, SHOOTER,
+    TOP_DOWN, describe, describe_shape, round_trip,
 };
 use crate::foundation::inspect::{point, register_rows};
 use crate::foundation::phases::{Phase, ensure_phases};
@@ -877,6 +877,7 @@ fn describe_perception(world: &mut World) {
             )
             .default(r#"{ "forget": 6.0, "slots": 4 }"#),
         )
+        .genre(PLATFORMER)
         .genre(TOP_DOWN)
         .genre(RPG)
         .genre(SHOOTER)

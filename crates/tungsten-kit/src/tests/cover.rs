@@ -348,6 +348,12 @@ fn threat_reads_the_freshest_hostile_record_by_age() {
 
 /// The scorer's raw reading of a one-input mind for a spot.
 fn raw(world: &World, holder: Entity, input: &str, spot: Vec2) -> f64 {
+    raw_on(world, holder, input, Entity::PLACEHOLDER, spot)
+}
+
+/// The scorer's raw reading of a one-input mind for a spot of an advert
+/// on `object`.
+fn raw_on(world: &World, holder: Entity, input: &str, object: Entity, spot: Vec2) -> f64 {
     let rule: MindEntry = serde_json::from_value(json!({
         "considerations": [{ "input": input, "curve": "falloff" }],
     }))
@@ -357,7 +363,7 @@ fn raw(world: &World, holder: Entity, input: &str, spot: Vec2) -> f64 {
     let scorer = Scorer::new(world, holder, &mind, &rule, centre).unwrap();
     let advert = Advert::new("x", "loiter");
     scorer
-        .score(&advert, Entity::PLACEHOLDER, None, true, spot)
+        .score(&advert, object, None, true, spot)
         .unwrap()
         .read[0]
         .unwrap()
@@ -539,5 +545,36 @@ fn a_held_cover_point_past_the_rules_max_is_scored_with_its_inertia() {
         reservation_of(&world, holder).map(|held| held.spot()),
         Some(cell(7, 5)),
         "its held point is a candidate past `max`, its inertia read"
+    );
+}
+
+#[test]
+fn with_no_grid_cover_reads_the_line_through_the_adverts_object() {
+    // Redo 8.4, a side view's: a 32 px crate at x 100, the threat at x 300.
+    let (mut world, mut schedule) = rig();
+    let foe = breacher(&mut world, Vec2::new(300.0, 0.0));
+    let crate_ = world.spawn_with(RigidBodyBundle::r#static(
+        Position(Vec2::new(100.0, 0.0)),
+        Collider::aabb(Vec2::splat(16.0)),
+    ));
+    let mut perception = Perception::new();
+    perception.remember(Some(foe), Vec2::new(300.0, 0.0), Sense::Seen, 0.0);
+    let holder = world.spawn_with((Position(Vec2::new(-100.0, 0.0)), perception));
+    // The crate enters the spatial index.
+    step(&mut world, &mut schedule);
+    let cover = |spot: Vec2| raw_on(&world, holder, "cover", crate_, spot);
+    assert_eq!(cover(Vec2::new(60.0, 0.0)), 1.0, "behind the crate");
+    assert_eq!(cover(Vec2::new(200.0, 0.0)), 0.0, "in the open");
+    assert_eq!(cover(Vec2::new(100.0, -40.0)), 0.0, "above it");
+    assert_eq!(
+        raw_on(
+            &world,
+            holder,
+            "cover",
+            Entity::PLACEHOLDER,
+            Vec2::new(60.0, 0.0)
+        ),
+        0.0,
+        "another object's collider covers nothing"
     );
 }

@@ -4,6 +4,10 @@
 //! candidate's context, with inertia, keyed ties and its schedule as a
 //! consideration; and when it chooses: at a behaviour's end, at a
 //! [`rethink`] and at its tier's recheck, a step's choices bounded.
+//!
+//! In a side view (redo 8.4) a mind sits beside a platformer controller
+//! that a [`Walker`] drives: its `go` steps set the walker's goal, and with
+//! no grid its `cover` input reads the line from a spot to the threat.
 
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
@@ -24,7 +28,9 @@ use super::behaviour::{
     Behaviour, Ending, behave_system, describe_behaviours, end, register_behaviours, stand,
 };
 use super::choice::{keep, record};
-use super::cover::{CoverRule, Square, Threat, build_grid, covered, grid_of, points, threat_of};
+use super::cover::{
+    CoverRule, Square, Threat, build_grid, covered, grid_of, points, shielded, side_on, threat_of,
+};
 use super::detail::{AiBand, AiQueue, AiWork, ai_band, order_lane};
 use super::influence::{InfluenceEntry, level_at};
 use super::meetings::{self, MEET};
@@ -37,8 +43,8 @@ use super::smart::{
 use super::threat::ThreatTable;
 use crate::foundation::curve::{CURVES, Curve, register_curves};
 use crate::foundation::describe::{
-    ARPG, Bound, ComponentDescription, FieldDescription, FieldType, RPG, SHOOTER, SIM, TOP_DOWN,
-    describe, describe_kind, describe_shape, round_trip,
+    ARPG, Bound, ComponentDescription, FieldDescription, FieldType, PLATFORMER, RPG, SHOOTER, SIM,
+    TOP_DOWN, describe, describe_kind, describe_shape, round_trip,
 };
 use crate::foundation::explain::{KitExplain, LineRecord};
 use crate::foundation::inspect::register_rows;
@@ -56,6 +62,7 @@ use crate::motion::platformer::PlatformerController;
 use crate::motion::slide::step_dt;
 use crate::motion::steering::Steering;
 use crate::nav::grid::Grid;
+use crate::nav::walker::Walker;
 use crate::overlap::interact::INTERACT;
 use crate::sim::clock::SimClock;
 use crate::sim::explain::lines_of;
@@ -105,7 +112,9 @@ pub(crate) enum Input {
     Distance,
     /// The threat's age in seconds; past every point with none.
     Threat,
-    /// 1 when the spot's footprint is covered from the threat, else 0.
+    /// 1 when the spot's footprint is covered from the threat, else 0;
+    /// with no grid, when the line from the spot to the threat meets a tile
+    /// or the advert's object (redo 8.4).
     Cover,
     /// Degrees at the threat between the squad's line and the spot.
     Flank,
@@ -580,8 +589,8 @@ impl Default for Run {
 /// entry and, optionally, its `schedules` entry. [`MindPlugin`]'s
 /// [`THINK`] scores the adverts within its search by the entry's
 /// considerations and starts the winner's behaviour, which
-/// [`BEHAVE`](crate::BEHAVE) runs. A mind beside an `action_input`, a `platformer_controller` or a
-/// steering that is on is refused, warned once.
+/// [`BEHAVE`](crate::BEHAVE) runs. A mind beside an `action_input`, a `platformer_controller`
+/// with no walker or a steering that is on is refused, warned once.
 ///
 /// Scene name `mind`: `{ "mind": "villager", "schedule": "tobin_day" }`,
 /// `schedule` optional; the load checks both names. Not saved: a restore
@@ -863,12 +872,12 @@ pub(crate) fn entry_of<'w>(world: &'w World, mind: &Mind) -> Option<&'w MindEntr
 }
 
 /// Why a mind writes nothing: beside an action input, a platformer
-/// controller or a steering that is on.
+/// controller with no walker or a steering that is on.
 pub(crate) fn refused(world: &World, entity: Entity) -> Option<&'static str> {
     if world.has::<ActionInput>(entity) {
         Some("beside an action_input, which drives its intent; it chooses nothing")
-    } else if world.has::<PlatformerController>(entity) {
-        Some("beside a platformer_controller, which a walker drives; it chooses nothing")
+    } else if world.has::<PlatformerController>(entity) && !world.has::<Walker>(entity) {
+        Some("beside a platformer_controller with no walker to drive it; it chooses nothing")
     } else if world.get::<Steering>(entity).is_some_and(Steering::is_on) {
         Some("beside a steering that is on, which its mover follows; it chooses nothing")
     } else {
@@ -989,7 +998,7 @@ impl<'w> Scorer<'w> {
             table: world.get::<ThreatTable>(holder),
             line: super::squad::squad_of(world, holder)
                 .map_or(centre, super::squad::SquadBoard::centre),
-            grid: reads_cover(entry)
+            grid: (reads_cover(entry) && !side_on(world, holder))
                 .then(|| grid_of(world, holder, centre))
                 .flatten(),
         })
@@ -1067,6 +1076,11 @@ impl<'w> Scorer<'w> {
                         k,
                     };
                     f64::from(u8::from(covered(grid, square, threat.point)))
+                }
+                // A side view's, with no grid (redo 8.4): the line from the
+                // spot to the threat meets a tile or the advert's object.
+                (Some(threat), None) => {
+                    f64::from(u8::from(shielded(self.world, object, spot, threat.point)))
                 }
                 _ => 0.0,
             },
@@ -2196,7 +2210,8 @@ impl Thinker {
         let wants_grid = world
             .get::<Mind>(entity)
             .and_then(|mind| entry_of(world, mind))
-            .is_some_and(|entry| reads_cover(entry) && threat_of(world, entity, entry).is_some());
+            .is_some_and(|entry| reads_cover(entry) && threat_of(world, entity, entry).is_some())
+            && !side_on(world, entity);
         if wants_grid
             && let Some(centre) = centre_of(world, entity)
             && grid_of(world, entity, centre).is_none()
@@ -2521,6 +2536,7 @@ fn describe_minds(world: &mut World) {
             )
             .default("null"),
         )
+        .genre(PLATFORMER)
         .genre(TOP_DOWN)
         .genre(RPG)
         .genre(SHOOTER)

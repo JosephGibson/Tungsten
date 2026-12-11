@@ -7,13 +7,19 @@
 //! second plan, §2.5), `attack` strikes its object under its attack tokens
 //! (§2.6), and a haul's `pick_up` hands its choice over to its cargo, which
 //! `go: "drop"` and `drop` take to its cell (redo 8.9's second part, §2.4).
+//!
+//! In a side view (redo 8.4) a holder with a [`Walker`] and no navigator
+//! takes a `go` to a spot or a cell by its walker's goal: it walks there
+//! by its hops, drops and leaps, done on its arrival and failed `blocked`
+//! at an end toward it; it stands when the step ends. A place's route and
+//! `attack` need a navigator.
 
 use glam::Vec2;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::Value;
 use tungsten_core::{DataRegistry, Entity, MissingAsset, SystemDesc, World, system};
 
-use super::cover::{covered, grid_of, threat_of};
+use super::cover::{covered, grid_of, side_on, threat_of};
 use super::meetings::{self, MEET};
 use super::mind::{Choice, Mind, MindCounts, StepRun, advert_of, entry_of, holds, refused};
 use super::pattern::{PATTERNS, PatternEntry, set_pattern};
@@ -34,6 +40,7 @@ use crate::motion::drive::centre_of;
 use crate::motion::slide::step_dt;
 use crate::motion::top_down::TopDownMover;
 use crate::nav::navigator::{NavGoal, Navigator, goal_unreachable, navigate};
+use crate::nav::walker::Walker;
 use crate::overlap::interact::{Interactable, use_object};
 use crate::react::cues::{CueAction, check_list, run_list};
 use crate::sim::clock::SimClock;
@@ -299,6 +306,10 @@ pub(crate) fn end(world: &mut World, entity: Entity, ending: Ending) {
     end_use(world, entity);
     lay_cargo(world, entity);
     release_place(world, entity);
+    // A walker's `go` ends with its behaviour (redo 8.4).
+    if walking_a_go(world, entity) {
+        stop_walking(world, entity);
+    }
     let far = world
         .get::<Mind>(entity)
         .and_then(|mind| entry_of(world, mind))
@@ -415,13 +426,38 @@ pub(crate) fn end_use(world: &mut World, entity: Entity) {
     end_work(world, entity);
 }
 
-/// Stands `entity` still: its navigator off and a zero movement written.
+/// Stands `entity` still: its navigator off and a zero movement written,
+/// its walker's goal cleared and the walker off.
 pub(crate) fn stand(world: &mut World, entity: Entity) {
     if let Some(navigator) = world.get_mut::<Navigator>(entity) {
         navigator.set_on(false);
     }
     if let Some(intent) = world.get_mut::<Intent>(entity) {
         intent.set_movement(Vec2::ZERO);
+    }
+    stop_walking(world, entity);
+}
+
+/// Whether `entity`'s running step is a `go` its walker took up (redo
+/// 8.4): a side-on holder's begun `go` to a spot or a cell, whose goal is
+/// the mind's own.
+fn walking_a_go(world: &World, entity: Entity) -> bool {
+    world
+        .get::<Mind>(entity)
+        .is_some_and(|mind| mind.run.stepped.begun)
+        && side_on(world, entity)
+        && matches!(
+            current(world, entity),
+            Some((Some(Act::GoSpot | Act::GoDrop), false, _))
+        )
+}
+
+/// Clears `entity`'s walker's goal and turns the walker off, so it writes
+/// its stop (redo 8.4).
+fn stop_walking(world: &mut World, entity: Entity) {
+    if let Some(walker) = world.get_mut::<Walker>(entity) {
+        walker.set_goal(None);
+        walker.set_on(false);
     }
 }
 
@@ -575,6 +611,13 @@ fn behave(world: &mut World, entity: Entity, dt: f32) {
     if let Some(was_on) = held {
         if was_on && let Some(navigator) = world.get_mut::<Navigator>(entity) {
             navigator.set_on(true);
+        } else if was_on
+            && side_on(world, entity)
+            && let Some(walker) = world.get_mut::<Walker>(entity)
+        {
+            // A side-on holder's walker comes back on (redo 8.4); a `go`
+            // sets its goal again.
+            walker.set_on(true);
         }
         if let Some(mind) = world.get_mut::<Mind>(entity) {
             mind.run.held = None;
@@ -754,6 +797,9 @@ fn run_step(
     match act {
         Act::GoSpot | Act::GoDrop | Act::GoPlace => {
             if !world.has::<Navigator>(entity) {
+                if !matches!(act, Act::GoPlace) && world.has::<Walker>(entity) {
+                    return walk_to(world, entity, act, choice, stepped);
+                }
                 return Progress::Failed("no navigator");
             }
             if !stepped.begun {
@@ -931,6 +977,63 @@ fn run_step(
     }
 }
 
+/// A `go` step on a holder with a walker and no navigator (redo 8.4): the
+/// walker on, its goal the step's point, set again should a hold have
+/// cleared it and re-aimed as a navigator's is; done on its arrival and
+/// failed `blocked` at an end toward it, standing either way.
+fn walk_to(
+    world: &mut World,
+    entity: Entity,
+    act: Act,
+    choice: Option<Choice>,
+    stepped: StepRun,
+) -> Progress {
+    let goal = world.get::<Walker>(entity).and_then(Walker::goal);
+    if !stepped.begun || goal.is_none() {
+        let at = match act {
+            Act::GoDrop => drop_point(world, entity).ok_or("no cell"),
+            _ => choice
+                .and_then(|choice| spot(world, entity, choice))
+                .ok_or("no spot"),
+        };
+        let at = match at {
+            Ok(at) => at,
+            Err(why) => return Progress::Failed(why),
+        };
+        if let Some(walker) = world.get_mut::<Walker>(entity) {
+            walker.set_on(true);
+            walker.set_goal(Some(at));
+        }
+        set_stepped(world, entity, |stepped| stepped.begun = true);
+        return Progress::Waiting;
+    }
+    // A meeting's place moves with its host: the walk re-aims (A17).
+    if let (Act::GoSpot, Some(choice)) = (act, choice)
+        && meetings::is_meeting(world, choice)
+        && let Some(live) = spot(world, entity, choice)
+        && goal.is_some_and(|goal| goal.distance(live) > REAIM)
+    {
+        if let Some(walker) = world.get_mut::<Walker>(entity) {
+            walker.set_goal(Some(live));
+        }
+        return Progress::Waiting;
+    }
+    let (arrived, blocked) = world
+        .get::<Walker>(entity)
+        .map_or((false, false), |walker| {
+            (walker.arrived(), walker.blocked())
+        });
+    if arrived {
+        stop_walking(world, entity);
+        Progress::Done
+    } else if blocked {
+        stop_walking(world, entity);
+        Progress::Failed("blocked")
+    } else {
+        Progress::Waiting
+    }
+}
+
 /// Changes `entity`'s step state.
 fn set_stepped(world: &mut World, entity: Entity, change: impl FnOnce(&mut StepRun)) {
     if let Some(mind) = world.get_mut::<Mind>(entity) {
@@ -975,9 +1078,12 @@ fn cue_of(world: &World, entity: Entity) -> Option<Vec<CueAction>> {
 }
 
 /// A hold's start: the navigator off, a zero movement written and the
-/// mover's kept velocity halted, so a decelerating mover stops at once.
+/// mover's kept velocity halted, so a decelerating mover stops at once; a
+/// walker's goal cleared and the walker off, a side-on holder's kept on
+/// or off for the hold's end as a navigator is (redo 8.4).
 fn start_hold(world: &mut World, entity: Entity) {
-    let was_on = world.get::<Navigator>(entity).is_some_and(Navigator::is_on);
+    let was_on = world.get::<Navigator>(entity).is_some_and(Navigator::is_on)
+        || (side_on(world, entity) && world.get::<Walker>(entity).is_some_and(Walker::is_on));
     if let Some(navigator) = world.get_mut::<Navigator>(entity) {
         navigator.set_on(false);
     }
@@ -987,6 +1093,7 @@ fn start_hold(world: &mut World, entity: Entity) {
     if let Some(mover) = world.get_mut::<TopDownMover>(entity) {
         mover.halt();
     }
+    stop_walking(world, entity);
     if let Some(mind) = world.get_mut::<Mind>(entity) {
         mind.run.held = Some(was_on);
     }
@@ -1029,7 +1136,7 @@ pub(crate) fn describe_behaviours(world: &mut World) {
         .field(FieldDescription::new(
             "go",
             FieldType::Object(GO_FORM),
-            "the navigator walked to the held place's spot, a haul's reserved cell or a room's place; done on arrival, failed when unreachable",
+            "the navigator walked to the held place's spot, a haul's reserved cell or a room's place; done on arrival, failed when unreachable. With a walker and no navigator, a spot or a cell by the walker's goal, failed `blocked` at an end",
         ))
         .field(FieldDescription::new(
             "use",

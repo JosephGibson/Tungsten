@@ -1,0 +1,57 @@
+{
+  "tag": "cover_crate",
+  "components": {
+    "rigid_body": {
+      "kind": "dynamic",
+      "shape": {
+        "kind": "aabb",
+        "half_extents": [
+          10,
+          10
+        ]
+      }
+    },
+    "smart_object": {
+      "adverts": [
+        {
+          "id": "cover_left",
+          "tags": [
+            "advert.cover"
+          ],
+          "behaviour": "take_cover",
+          "spot": [
+            -28,
+            0
+          ],
+          "when": {
+            "tags": {
+              "none": [
+                "squad.routed"
+              ],
+              "target": "other"
+            }
+          }
+        },
+        {
+          "id": "cover_right",
+          "tags": [
+            "advert.cover"
+          ],
+          "behaviour": "take_cover",
+          "spot": [
+            28,
+            0
+          ],
+          "when": {
+            "tags": {
+              "none": [
+                "squad.routed"
+              ],
+              "target": "other"
+            }
+          }
+        }
+      ]
+    }
+  }
+}

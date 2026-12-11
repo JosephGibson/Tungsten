@@ -4,17 +4,19 @@ use crate::foundation::lines::Line;
 use crate::foundation::stats::{Modifier, StatBoundsList, StatsPlugin};
 use crate::foundation::tags::TagsPlugin;
 use crate::intent::action_input::Intent;
+use crate::motion::platformer::{PlatformerController, PlatformerControllerPlugin};
 use crate::motion::steering::Steering;
 use crate::motion::target::Target;
 use crate::motion::top_down::{TopDownMover, TopDownMoverPlugin};
 use crate::nav::navigator::{NavGoal, NavPlugin, Navigator};
+use crate::nav::walker::{Walker, WalkerPlugin};
 use crate::overlap::interact::InteractPlugin;
 use crate::react::counters::{Counters, CountersPlugin, Flags};
 use crate::react::cues::CuesPlugin;
 use crate::sim::{DaySchedule, SimPlugin};
 use serde_json::json;
-use tungsten_core::physics::{PhysicsPlugin, Position};
-use tungsten_core::{CommandBuffer, Stage, TilemapRegistry, Time};
+use tungsten_core::physics::{Collider, PhysicsPlugin, Position, RigidBodyBundle};
+use tungsten_core::{Bundle, CommandBuffer, Stage, TilemapRegistry, Time};
 
 pub(crate) const DT: f32 = 1.0 / 60.0;
 
@@ -38,6 +40,16 @@ const TAGS: [&str; 12] = [
 /// interaction, navigation, smart objects and minds; `sim` adds the sim
 /// clock and span pass.
 pub(crate) fn rig_with(sim: bool) -> (World, Schedule) {
+    rig_of(sim, false)
+}
+
+/// [`rig`]'s World with the platformer controller and the walker, a side
+/// view's (redo 8.4).
+pub(crate) fn rig_platform() -> (World, Schedule) {
+    rig_of(false, true)
+}
+
+fn rig_of(sim: bool, platform: bool) -> (World, Schedule) {
     let mut world = World::new();
     world.insert_resource(Time::new());
     world.insert_resource(CommandBuffer::new());
@@ -56,6 +68,10 @@ pub(crate) fn rig_with(sim: bool) -> (World, Schedule) {
     NavPlugin.build(&mut schedule, &mut world);
     SmartObjectsPlugin.build(&mut schedule, &mut world);
     MindPlugin.build(&mut schedule, &mut world);
+    if platform {
+        PlatformerControllerPlugin.build(&mut schedule, &mut world);
+        WalkerPlugin.build(&mut schedule, &mut world);
+    }
     if sim {
         SimPlugin::new().build(&mut schedule, &mut world);
     }
@@ -131,6 +147,33 @@ pub(crate) fn walker(world: &mut World, at: Vec2, mind: &str) -> Entity {
         Intent::default(),
         Mind::new(mind),
     ))
+}
+
+/// Static ground from `x0` to `x1` across, its top at `top`.
+pub(crate) fn ground(world: &mut World, x0: f32, x1: f32, top: f32) -> Entity {
+    let half = Vec2::new((x1 - x0) * 0.5, 10.0);
+    world.spawn_with(RigidBodyBundle::r#static(
+        Position(Vec2::new(x0 + half.x, top + half.y)),
+        Collider::aabb(half),
+    ))
+}
+
+/// A 16 × 24 body on a 120 px/s platformer controller, its feet at
+/// `feet`, holding a mind of `mind`, with a walker, off until a `go`, when
+/// `walking` (redo 8.4).
+pub(crate) fn platform_holder(world: &mut World, feet: Vec2, walking: bool, mind: &str) -> Entity {
+    let body = RigidBodyBundle::kinematic(
+        Position(feet - Vec2::new(0.0, 12.0)),
+        Collider::aabb(Vec2::new(8.0, 12.0)),
+    );
+    let controller = PlatformerController::new(120.0, 300.0).with_gravity(1_500.0);
+    let holder = world.spawn_with(body.with((controller, Intent::default(), Mind::new(mind))));
+    if walking {
+        let mut walker = Walker::new(1.0);
+        walker.set_on(false);
+        world.insert(holder, walker);
+    }
+    holder
 }
 
 pub(crate) fn mind(world: &World, entity: Entity) -> &Mind {
@@ -1856,4 +1899,29 @@ fn a_character_on_another_floor_is_no_candidate_of_a_scan_or_of_explain_choice()
         (None, None),
         "{upstairs:?} is a floor up: no winner of `explain_choice`, no choice of the scan"
     );
+}
+
+#[test]
+fn a_mind_beside_a_controller_chooses_only_with_a_walker_beside_it() {
+    // Redo 8.4: a walker drives the controller, so the mind beside it
+    // chooses; with no walker the controller still refuses the mind.
+    let (mut world, mut schedule) = rig_platform();
+    insert_mind(
+        &mut world,
+        "near",
+        json!({ "considerations": [{ "input": "distance", "curve": "falloff" }] }),
+    );
+    ground(&mut world, 0.0, 800.0, 300.0);
+    let post = object(
+        &mut world,
+        Vec2::new(300.0, 288.0),
+        vec![Advert::new("sit", "loiter").with_capacity(2)],
+    );
+    let walking = platform_holder(&mut world, Vec2::new(100.0, 300.0), true, "near");
+    let bare = platform_holder(&mut world, Vec2::new(500.0, 300.0), false, "near");
+    assert_eq!(refused(&world, walking), None);
+    assert!(refused(&world, bare).is_some());
+    step(&mut world, &mut schedule);
+    assert_eq!(mind(&world, walking).object(), Some(post));
+    assert_eq!(mind(&world, bare).behaviour(), None);
 }
