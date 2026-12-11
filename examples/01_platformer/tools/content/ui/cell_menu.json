@@ -1,18 +1,34 @@
 {
-  "version": 1,
   "root": {
-    "kind": "root",
-    "layer": "game_popup",
-    "modal": true,
     "children": [
       {
-        "kind": "panel",
-        "layout": { "padding": "spacing.sm", "gap": "spacing.xs" },
         "children": [
-          { "kind": "small", "key": "name", "bind": { "text": "item.name" } },
-          { "kind": "button", "key": "use", "text": "Use", "on": { "action": "inventory.use" } }
-        ]
+          {
+            "bind": {
+              "text": "item.name"
+            },
+            "key": "name",
+            "kind": "small"
+          },
+          {
+            "key": "use",
+            "kind": "button",
+            "on": {
+              "action": "inventory.use"
+            },
+            "text": "Use"
+          }
+        ],
+        "kind": "panel",
+        "layout": {
+          "gap": "spacing.xs",
+          "padding": "spacing.sm"
+        }
       }
-    ]
-  }
+    ],
+    "kind": "root",
+    "layer": "game_popup",
+    "modal": true
+  },
+  "version": 1
 }

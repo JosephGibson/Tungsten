@@ -1,46 +1,106 @@
 {
-  "version": 1,
   "root": {
-    "kind": "root",
-    "layer": "game_popup",
-    "modal": true,
-    "layout": { "width": "100%", "height": "100%", "align_items": "center", "justify_content": "end", "padding": "spacing.xl" },
-    "overrides": { "background": "#00000000", "border_width": 0 },
     "children": [
       {
-        "kind": "panel",
-        "key": "card",
-        "layout": { "width": "wide_width", "padding": "spacing.md", "gap": "spacing.sm" },
         "children": [
           {
-            "kind": "row",
-            "key": "line",
-            "layout": { "gap": "spacing.md" },
-            "bind": { "visible": "dialogue.reading" },
+            "bind": {
+              "visible": "dialogue.reading"
+            },
             "children": [
-              { "kind": "mount", "key": "portrait", "mount": "dialogue.portrait" },
               {
-                "kind": "column",
-                "layout": { "gap": "spacing.xs" },
+                "key": "portrait",
+                "kind": "mount",
+                "mount": "dialogue.portrait"
+              },
+              {
                 "children": [
-                  { "kind": "heading", "key": "speaker", "bind": { "text": "dialogue.speaker" } },
-                  { "kind": "label", "key": "text", "bind": { "text": "dialogue.text" } }
-                ]
+                  {
+                    "bind": {
+                      "text": "dialogue.speaker"
+                    },
+                    "key": "speaker",
+                    "kind": "heading"
+                  },
+                  {
+                    "bind": {
+                      "text": "dialogue.text"
+                    },
+                    "key": "text",
+                    "kind": "label"
+                  }
+                ],
+                "kind": "column",
+                "layout": {
+                  "gap": "spacing.xs"
+                }
               }
-            ]
+            ],
+            "key": "line",
+            "kind": "row",
+            "layout": {
+              "gap": "spacing.md"
+            }
           },
-          { "kind": "button", "key": "continue", "text": "Continue", "bind": { "visible": "dialogue.reading" }, "on": { "action": "dialogue.continue" } },
           {
-            "kind": "column",
-            "key": "choosing",
-            "layout": { "gap": "spacing.xs" },
-            "bind": { "visible": "dialogue.choosing" },
+            "bind": {
+              "visible": "dialogue.reading"
+            },
+            "key": "continue",
+            "kind": "button",
+            "on": {
+              "action": "dialogue.continue"
+            },
+            "text": "Continue"
+          },
+          {
+            "bind": {
+              "visible": "dialogue.choosing"
+            },
             "children": [
-              { "kind": "repeat", "key": "choices", "rows": "dialogue.choices", "row": { "kind": "button", "field": "text", "on": { "action": "dialogue.choose" } } }
-            ]
+              {
+                "key": "choices",
+                "kind": "repeat",
+                "row": {
+                  "field": "text",
+                  "kind": "button",
+                  "on": {
+                    "action": "dialogue.choose"
+                  }
+                },
+                "rows": "dialogue.choices"
+              }
+            ],
+            "key": "choosing",
+            "kind": "column",
+            "layout": {
+              "gap": "spacing.xs"
+            }
           }
-        ]
+        ],
+        "key": "card",
+        "kind": "panel",
+        "layout": {
+          "gap": "spacing.sm",
+          "padding": "spacing.md",
+          "width": "wide_width"
+        }
       }
-    ]
-  }
+    ],
+    "kind": "root",
+    "layer": "game_popup",
+    "layout": {
+      "align_items": "center",
+      "height": "100%",
+      "justify_content": "end",
+      "padding": "spacing.xl",
+      "width": "100%"
+    },
+    "modal": true,
+    "overrides": {
+      "background": "#00000000",
+      "border_width": 0
+    }
+  },
+  "version": 1
 }

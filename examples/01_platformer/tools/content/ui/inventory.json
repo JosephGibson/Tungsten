@@ -1,33 +1,69 @@
 {
-  "version": 1,
   "root": {
-    "kind": "screen",
-    "width": "wide_width",
     "children": [
-      { "kind": "heading", "centred": true, "text": "Satchel" },
       {
-        "kind": "repeat",
+        "centred": true,
+        "kind": "heading",
+        "text": "Satchel"
+      },
+      {
         "key": "cells",
-        "rows": "inventory.cells",
-        "layout": { "columns": ["auto", "auto", "auto", "auto", "auto", "auto", "auto", "auto"], "gap": "spacing.sm" },
+        "kind": "repeat",
+        "layout": {
+          "columns": [
+            "auto",
+            "auto",
+            "auto",
+            "auto",
+            "auto",
+            "auto",
+            "auto",
+            "auto"
+          ],
+          "gap": "spacing.sm"
+        },
         "row": {
-          "kind": "button",
-          "field": "count",
+          "children": [
+            {
+              "field": "icon",
+              "kind": "image"
+            }
+          ],
           "drag": true,
           "drop": true,
-          "tooltip": { "screen": "item_tooltip" },
-          "on": { "popup": "cell_menu" },
-          "layout": { "width": 52, "height": 52, "align_items": "center" },
-          "children": [{ "kind": "image", "field": "icon" }]
-        }
+          "field": "count",
+          "kind": "button",
+          "layout": {
+            "align_items": "center",
+            "height": 52,
+            "width": 52
+          },
+          "on": {
+            "popup": "cell_menu"
+          },
+          "tooltip": {
+            "screen": "item_tooltip"
+          }
+        },
+        "rows": "inventory.cells"
       },
       {
-        "kind": "small",
+        "bind": {
+          "visible": "inventory.holding"
+        },
         "key": "holding",
-        "text": "Accept on a cell to put it there",
-        "bind": { "visible": "inventory.holding" }
+        "kind": "small",
+        "text": "Accept on a cell to put it there"
       },
-      { "kind": "button", "key": "close", "text": "Close", "on": "pop" }
-    ]
-  }
+      {
+        "key": "close",
+        "kind": "button",
+        "on": "pop",
+        "text": "Close"
+      }
+    ],
+    "kind": "screen",
+    "width": "wide_width"
+  },
+  "version": 1
 }

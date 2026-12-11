@@ -1,17 +1,35 @@
 {
-  "version": 1,
   "root": {
-    "kind": "root",
-    "layer": "game_popup",
     "children": [
       {
-        "kind": "panel",
-        "layout": { "max_width": "control_width", "padding": "spacing.sm", "gap": "spacing.xs" },
         "children": [
-          { "kind": "label", "key": "name", "bind": { "text": "item.name" } },
-          { "kind": "repeat", "key": "lines", "rows": "item.lines", "row": { "kind": "small", "field": "text" } }
-        ]
+          {
+            "bind": {
+              "text": "item.name"
+            },
+            "key": "name",
+            "kind": "label"
+          },
+          {
+            "key": "lines",
+            "kind": "repeat",
+            "row": {
+              "field": "text",
+              "kind": "small"
+            },
+            "rows": "item.lines"
+          }
+        ],
+        "kind": "panel",
+        "layout": {
+          "gap": "spacing.xs",
+          "max_width": "control_width",
+          "padding": "spacing.sm"
+        }
       }
-    ]
-  }
+    ],
+    "kind": "root",
+    "layer": "game_popup"
+  },
+  "version": 1
 }
