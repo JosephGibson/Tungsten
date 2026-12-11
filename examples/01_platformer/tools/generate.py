@@ -965,7 +965,7 @@ def wavs(music):
     return build
 
 
-# The satchel's draughts (e01-refresh): one round flask with a cork, its
+# The satchel's draughts (`D-343`): one round flask with a cork, its
 # tonic red as the HUD's health liquid or blue as its mana, 36 × 36 as the
 # HUD's icons, unlit and on a clear ground, which the satchel's cell frames.
 DRAUGHT=36

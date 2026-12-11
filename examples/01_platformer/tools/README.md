@@ -1,6 +1,7 @@
 # Twilight ruin authoring
 
-The example runs from checked-in PNGs, JSON and WAVs. Nothing here runs from
+The example runs from checked-in PNGs, JSON and WAVs, and two hand-made
+Aseprite files. Nothing here runs from
 Cargo, engine startup or asset loading. Python 3 and `Pillow==12.3.0` are needed
 only to edit or regenerate the artwork, the level and the sounds.
 
@@ -52,8 +53,8 @@ and a file in `families/` that runs it (`generate.py --family NAME`):
 the player, the projectiles (the fireball and the fire missile), the balls, the
 dummy, each enemy by its `ENEMY_CLIPS` prefix (`wisp`, `crawler`, `beetle`,
 `bat`, `troll`, `goblin`), the stones, scenery, props, terrain, backdrops, the
-effects (with `polish_art.py`'s art), the tomes, the actors' bodies
-(`bodies`), the level (the map, its tileset record, opaque tiles, prefabs and
+effects (with `polish_art.py`'s art), the tomes, the satchel's draughts
+(`items`), the actors' bodies (`bodies`), the level (the map, its tileset record, opaque tiles, prefabs and
 moving decks), `content` (the shell's copies,
 `content/`, the glow shader and materials, the particle configs), the sounds
 and the music (with the areas' ambience loops, `sfx.MUSIC`). A last family,
@@ -80,14 +81,23 @@ shared code (`pixels.py`, `art.py`, `palette.json`, `actors.py`'s rig helpers,
 the terrain's `RELIEF_PREFIXES`, which pick every family's relief normals)
 builds every family again.
 
-One family is a brief: `families/items.json` has no builder, so its build
-draws placeholders, each sprite a magenta-and-black checker of its size. It
-holds the satchel's two draughts, `ex10_icon_health_draught` and
-`ex10_icon_mana_draught`, at 36 × 36 as the HUD's icons are, with the palette
-its review holds them to, `palette.json`'s colours as [the
-direction](direction.md) asks, and its notes. It never locks (`"lock": false`)
-and `checks` doesn't use it until an asset session gives it a builder in
-`generate.py`; `test_generate.py` holds a brief to that.
+The `items` family draws the satchel's two draughts, `ex10_icon_health_draught`
+and `ex10_icon_mana_draught`, at 36 × 36 as the HUD's icons are
+(`generate.draught`), in `palette.json`'s colours as [the
+direction](direction.md) asks; it began as a brief with placeholders and no
+builder, and 8.4's first asset session drew and locked it (`D-343`).
+
+Two sprites are hand-made, not built: the lamplighter
+(`assets/sprites/hand/ex10_villager.aseprite`, its `idle` and `talk` clips)
+and the keepsake (`ex10_keepsake.aseprite`, its `icon` and `world` frames).
+`tungsten asset add` entered each, naming the copy by its ID and writing its
+`aseprite` entry; no family owns them, so no build or lock touches them, and
+the owner may redraw either in Aseprite. Each places by its `anchor` slice, at
+the feet, so its prefab's points and its map place are its feet's; the
+manifest's `expect` block holds its size, frames, clips, feet and anchor, and
+derive recipes light it (`normal_map: {"derive": "bevel"}`, the lamplighter's
+`emissive_mask` his wick's ember). `items`' scenes show them beside the
+draughts, but no family's `checks` holds them (`D-343`).
 
 Accepted families are locked (`D-223`): `locks.json` holds each locked
 family's date and every one of its files' SHA-256. A build that would change a
@@ -95,7 +105,7 @@ locked family's files, a PNG's pixels or another file's bytes changed or a file
 gained or lost, fails before it writes anything, naming the family and the
 files, and so does a locked file changed in the tree. Every art and sound family
 the generator builds is locked; the level and `content` are source-driven and
-never are, and the items brief waits for its art. Unlocking is
+never are. Unlocking is
 the owner's call: `tungsten asset unlock NAME` drops a family's lock before an asset
 session redraws it, keeping its locked files for the review to compare, and
 `tungsten asset lock NAME`, once the owner accepts the new art, records its
@@ -124,8 +134,13 @@ the area titles draw at weight 700. `content/` holds the prefab,
 data and screen sources, copied verbatim: `content/prefabs/<id>.json` becomes the prefab
 `<id>`, `content/data/<kind>/<id>.json` the `<kind>` entry `<id>`, and
 `content/ui/<id>.json` 01's own screen `<id>` at `assets/ui/game/<id>.json`
-(the satchel's), beside the template's in `assets/ui/screens/`, which stay the
+(the satchel's, its tooltip and cell menu, and the dialogue box), each kept
+in the repository's canonical form, beside the template's in `assets/ui/screens/`, which stay the
 template's; a screen under a template screen's name stops the generator.
+`content/rooms/<id>.json` and `content/tilesets/<id>.json` become the room and
+the tileset `<id>` at `assets/rooms/` and `assets/tilesets/` (the cellar's,
+which the areas driver spawns past the map's east edge), and any other
+folder under `content/` stops it.
 
 The `bodies` family writes each actor's body as the `bodies` entry of its
 name, `data/bodies/<actor>.json` (the player, the dummy and the six enemies),

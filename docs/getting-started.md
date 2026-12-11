@@ -111,7 +111,7 @@ Before the owner sees a round, a look with no other context reads it. Each round
 
 Once the art is right, `tungsten asset lock <family>...` records the SHA-256 of each file the family makes in `tools/locks.json`, if the game holds what a fresh build makes and no placeholder is left; a build that would change a locked file then stops, naming it, with the game as it was. `tungsten asset unlock <family>...` is the owner's: it drops the lock and keeps the locked files in `target/tungsten/locked/<family>/`, which the next review compares with.
 
-A brief of several families can be drawn at once, a subagent a family file, each running `asset build <family>` and `asset review <family>` on its own: a game's asset commands take turns on `target/tungsten/serial.lock`, a second waiting while one runs and saying so, and a served review lets go once its page is written. This is a trial, kept only if it proves faster than drawing the families in turn.
+A brief of several families can be drawn at once, a subagent a family file, each running `asset build <family>` and `asset review <family>` on its own: a game's asset commands take turns on `target/tungsten/serial.lock`, a second waiting while one runs and saying so, and a served review lets go once its page is written. The same holds for a brief's independent pieces, hand-made Aseprite files among them: example 01's first asset session drew three at once in 30 minutes of wall time, each accepted in the owner's first round, and the trial was kept (`D-343`).
 
 ## Check and package
 

@@ -2869,7 +2869,7 @@ fn a_stalker_hops_a_crate_and_leaps_a_gap_to_the_hero() {
     }
 }
 
-/// Redo 8.4, Step 1: a walker with a hop and a 64 px drop, sent to a goal,
+/// Redo 8.4 (`D-343`): a walker with a hop and a 64 px drop, sent to a goal,
 /// steps down off the raised ledge, hops the crate in its way and stands at
 /// the goal, never turning back.
 #[test]
@@ -2913,7 +2913,7 @@ fn a_walker_sent_to_a_goal_steps_down_hops_a_crate_and_stands_there() {
     }
 }
 
-/// Redo 8.4, Step 2: three walkers with minds in one squad, side on to a
+/// Redo 8.4 (`D-343`): three walkers with minds in one squad, side on to a
 /// bodiless hero at x 200. The near goblin takes the left of the crate at
 /// x 0, the side it shields from the hero; the flanker hops the crate at x
 /// 420 and takes its right, past 60° off the line from the hero to the

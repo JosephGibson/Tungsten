@@ -346,7 +346,7 @@ fn another_floor_a_walkers_casts_keep_to_its_floor() {
     assert!(ledge > 330.0, "floor 1 past it, at its ledge: {ledge}");
 }
 
-// Redo 8.4, Step 1: a goal, run-time settings and a hop's `none`.
+// Redo 8.4 (`D-343`): a goal, run-time settings and a hop's `none`.
 
 /// Steps until `done` holds, at most `count` steps: whether it held.
 fn steps_until(
