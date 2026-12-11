@@ -32,7 +32,7 @@ use example_01_platformer::features::elements::systems::crush;
 use example_01_platformer::features::enemies::bat::FLASH_SECS;
 use example_01_platformer::features::enemies::beetle::{CHARGE_SPEED, PAW_CLIP};
 use example_01_platformer::features::enemies::components::{
-    Brain, Enemy, EnemyKind, EnemyState, Holding, Sight, Strike, Throws, Variant,
+    Brain, Enemy, EnemyKind, EnemyState, Holding, Strike, Throws, Variant,
 };
 use example_01_platformer::features::enemies::crawler::{self, FROST_BREATH, LUNGE_SPEED};
 use example_01_platformer::features::enemies::drops::{self, Orb, OrbKind, PlacedOrbs};
@@ -55,7 +55,7 @@ use example_01_platformer::features::toys::components::PreviousVelocity;
 use example_01_platformer::features::{player as courier, toys};
 use example_01_platformer::game;
 use example_01_platformer::save;
-use example_01_platformer::shared::{SaveId, Saved, body_centre};
+use example_01_platformer::shared::{SaveId, Saved};
 use example_01_platformer::shell::{self as game_shell, Difficulty, RunStart};
 use glam::Vec2;
 use tungsten::SceneEntity;
@@ -64,8 +64,9 @@ use tungsten::core::{
     Position, PrevPosition, RigidBodyBundle, Sprite, Time, Velocity, Visibility,
 };
 use tungsten::kit::{
-    ContactDamage, Cooldown, Damaged, Effects, Health, Hitbox, KitRng, Knockback, Lifetime, Pickup,
-    PlatformerController, StateMachine, Stats, TopDownMover, carrier_of,
+    ContactDamage, Cooldown, Damaged, Effects, Health, Hitbox, KitRng, Knockback, Lifetime,
+    Perception, Pickup, PlatformerController, StateMachine, Stats, TagFilter, Tags, TopDownMover,
+    carrier_of,
 };
 use tungsten::testing::UiHarness;
 
@@ -121,10 +122,7 @@ fn held(harness: &UiHarness, enemy: Entity) -> bool {
 }
 
 fn sees(harness: &UiHarness, enemy: Entity) -> bool {
-    harness
-        .world()
-        .get::<Sight>(enemy)
-        .is_some_and(|sight| sight.sees)
+    enemies::systems::sees(harness.world(), enemy)
 }
 
 fn at(harness: &UiHarness, enemy: Entity) -> Vec2 {
@@ -399,19 +397,23 @@ fn line_of_sight_is_blocked_by_a_wall() {
     harness.step(1);
     let behind = enemy(&mut harness, EnemyKind::Wisp, Vec2::new(1600.0, 2150.0));
     let open = enemy(&mut harness, EnemyKind::Wisp, Vec2::new(700.0, 2150.0));
+    // Its prefab's sight: its reach and its eye, facing right.
+    let wisp = super::json("prefabs/wisp.json");
+    let reach = super::number(&wisp, "/components/perception/sight/range");
+    let eye = super::pair(&wisp, "/components/perception/sight/eye");
     for wisp in [behind, open] {
-        let eye = enemies::systems::eye(harness.world(), wisp).unwrap();
+        let heading = enemies::heading_of(harness.world(), wisp).unwrap();
+        let eye = at(&harness, wisp) + eye * Vec2::new(heading, 1.0);
         let target = super::centre(&harness, player);
-        assert!(
-            eye.distance(target) < super::kind_info(EnemyKind::Wisp).sight,
-            "in reach"
-        );
+        assert!(eye.distance(target) < reach, "in reach");
     }
-    harness.step(3);
+    // A look within its interval of 0.2 s.
+    harness.step(13);
     assert!(sees(&harness, open), "the clearing's air hides nothing");
     assert!(!sees(&harness, behind), "the pillar hides the player");
-    // A body in the slabs' layer blocks it; one in any other layer does not.
-    // Each wall a step ahead, so the physics step has indexed it.
+    // A static body blocks it, a slab's or any other layer's; the kit's
+    // sight takes every static body for a wall. Each wall a step ahead, so
+    // the physics step has indexed it.
     let (mut harness, _) = arena();
     slab(
         &mut harness,
@@ -423,22 +425,21 @@ fn line_of_sight_is_blocked_by_a_wall() {
     let (mut other, _) = arena();
     super::floor(&mut other, Vec2::new(500.0, 850.0), Vec2::new(10.0, 200.0));
     other.step(1);
-    let clear = enemy(&mut other, EnemyKind::Wisp, Vec2::new(700.0, 900.0));
-    harness.step(3);
-    other.step(3);
+    let still = enemy(&mut other, EnemyKind::Wisp, Vec2::new(700.0, 900.0));
+    let (mut open, _) = arena();
+    let clear = enemy(&mut open, EnemyKind::Wisp, Vec2::new(700.0, 900.0));
+    for harness in [&mut harness, &mut other, &mut open] {
+        harness.step(13);
+    }
     assert!(!sees(&harness, walled), "a slab between");
-    assert!(
-        sees(&other, clear),
-        "a still body outside the walls hides nothing"
-    );
+    assert!(!sees(&other, still), "a still body in another layer");
+    assert!(sees(&open, clear), "nothing between");
 }
 
 #[test]
 fn crates_kegs_iron_scrap_dummies_and_the_frozen_hide_and_the_rest_do_not() {
-    // Q47: each body alone on its own row of the sky, a level line along
-    // the row through its centre, the seer elsewhere.
+    // Q47: each body alone on its own row of the sky.
     let (mut harness, _) = arena();
-    let seer = enemy(&mut harness, EnemyKind::Wisp, Vec2::new(1800.0, 300.0));
     let row = |k: usize| Vec2::new(1000.0, 180.0 + 130.0 * k as f32);
     let world = harness.world_mut();
     let mut bodies: Vec<(&str, Entity, bool)> = vec![
@@ -480,21 +481,24 @@ fn crates_kegs_iron_scrap_dummies_and_the_frozen_hide_and_the_rest_do_not() {
     apply(&mut harness, frozen, "frozen", None);
     bodies.push(("a frozen goblin", frozen, true));
     bodies.push(("a live goblin", live, false));
-    // Small balls before a crate: the ray passes them and meets it.
-    let world = harness.world_mut();
-    let behind = Vec2::new(1400.0, 180.0 + 130.0 * 10.0);
-    for k in 0..3 {
-        toys::spawn_ball(world, behind - Vec2::new(60.0 + 20.0 * k as f32, 0.0), true);
+    // What hides a body is what each foe's sight's `hidden_by` takes, every
+    // prefab's the same; the kit's ray looks past the rest.
+    let hidden_by = |prefab: &str| -> TagFilter {
+        let value = super::json(&format!("prefabs/{prefab}.json"));
+        serde_json::from_value(value["components"]["perception"]["sight"]["hidden_by"].clone())
+            .expect("its sight's hiders")
+    };
+    let filter = hidden_by("wisp");
+    for kind in EnemyKind::ALL {
+        for variant in [Variant::Plain, Variant::Armoured] {
+            let prefab = enemies::prefab(kind, variant);
+            assert_eq!(hidden_by(prefab), filter, "{prefab}");
+        }
     }
-    let crate_ = props::spawn(world, PropKind::Crate, behind);
-    bodies.push(("small balls, then a crate", crate_, true));
-    // Indexed, as a step leaves them.
     harness.step(1);
     let world = harness.world();
     for (name, body, hides) in bodies {
-        let y = body_centre(world, body).expect("a body").y;
-        let clear = enemies::systems::clear(world, seer, Vec2::new(700.0, y), Vec2::new(1500.0, y));
-        assert_eq!(clear, !hides, "{name}");
+        assert_eq!(filter.matches(world.get::<Tags>(body)), hides, "{name}");
     }
 }
 
@@ -529,8 +533,9 @@ fn an_enemy_far_from_the_player_stops_thinking() {
     harness.step(60);
     assert!(held(&harness, wisp), "1,350 px off: held");
     assert_eq!(at(&harness, wisp), start, "its mover at rest");
-    let sight = *harness.world().get::<Sight>(wisp).unwrap();
-    assert_eq!((sight.next, sight.sees), (0.0, false), "no sight check ran");
+    assert!(!sees(&harness, wisp), "out of its sight's reach");
+    let brain = harness.world().get::<Brain>(wisp).unwrap();
+    assert_eq!(brain.last_seen, None, "it kept no sighting");
     // Near again, it wakes and sees.
     teleport(&mut harness, player, Vec2::new(1250.0, TOP - 28.5));
     assert!(until(&mut harness, 30, |h| sees(h, wisp)));
@@ -1101,6 +1106,17 @@ fn crossing(side: f32, gap: f32, up: f32) -> (bool, bool, usize, f32) {
     stand(&mut harness, player, edge + side * 350.0, far);
     let crawler = walker(&mut harness, EnemyKind::Crawler, edge - side * 50.0, near);
     enemies::turn(harness.world_mut(), crawler, side);
+    // Its eye lifted 40 px over the higher ground's top, over the far
+    // ground's static box, which the kit's sight takes for a wall as it
+    // takes the map's tiles, and within its reach of the player, so its
+    // chase keeps the player in sight: the crossing, not the sight, is
+    // under test.
+    let raised = harness.world().get::<Perception>(crawler).cloned();
+    let lift = up.max(0.0) + 40.0;
+    let raised = raised
+        .expect("its sight")
+        .with_eye(Vec2::new(24.0, -3.0 - lift));
+    harness.world_mut().insert(crawler, raised);
     let half = kind_body(EnemyKind::Crawler).half;
     let (mut hops, mut reached, mut kept, mut nearest) = (0, false, true, f32::MAX);
     for _ in 0..180 {
@@ -2643,12 +2659,14 @@ fn a_save_while_the_troll_holds_iron_loads_with_the_hold() {
     );
 }
 
-/// Whether `foe` holds a fresh mind: its brain, its sight and its machine
-/// as their defaults and a patrol's start.
+/// Whether `foe` holds a fresh mind: its brain as its default, its
+/// perception remembering nothing and its machine at a patrol's start.
 fn fresh_mind(harness: &UiHarness, foe: Entity) -> bool {
     let world = harness.world();
     world.get::<Brain>(foe) == Some(&Brain::default())
-        && world.get::<Sight>(foe) == Some(&Sight::default())
+        && world
+            .get::<Perception>(foe)
+            .is_some_and(|perception| perception.memory().is_empty())
         && world.get::<StateMachine<EnemyState>>(foe)
             == Some(&StateMachine::new(EnemyState::Patrol))
 }

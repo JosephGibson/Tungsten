@@ -8,7 +8,30 @@
       "kind": "crawler"
     },
     "brain": {},
-    "sight": {},
+    "perception": {
+      "sight": {
+        "range": 400,
+        "every": 0.2,
+        "eye": [
+          24,
+          -3
+        ],
+        "see": {
+          "any": [
+            "team.player"
+          ]
+        },
+        "hidden_by": {
+          "any": [
+            "cover"
+          ]
+        }
+      },
+      "memory": {
+        "forget": 3,
+        "slots": 1
+      }
+    },
     "enemy_state": {
       "state": "patrol",
       "elapsed": 0,

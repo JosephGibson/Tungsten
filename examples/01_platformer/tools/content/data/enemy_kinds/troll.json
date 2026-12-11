@@ -1,7 +1,6 @@
 {
   "strike": 41,
   "mass": 600,
-  "sight": 640,
   "alert": 0.8,
   "pull": 0.01,
   "wave": 0.14,

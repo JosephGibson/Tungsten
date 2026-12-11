@@ -97,9 +97,10 @@ impl SaveData for SaveGame {
     /// caps onto the kit's, marking their records ([`to_37`]), 38 iron's
     /// and the black holes' ([`to_38`]), 39 the summoned dummies' and
     /// enemies' ([`to_39`]), 40 the geysers' cycles onto the kit's timed
-    /// machine, their touch kept behind its switch ([`to_40`]), and 41 the
-    /// elevator onto the kit's two-way lift ([`to_41`]).
-    const SCHEMA: u32 = 41;
+    /// machine, their touch kept behind its switch ([`to_40`]), 41 the
+    /// elevator onto the kit's two-way lift ([`to_41`]), and 42 the foes'
+    /// sight onto the kit's perception ([`to_42`]).
+    const SCHEMA: u32 = 42;
 
     fn migrate_step(
         from: u32,
@@ -188,6 +189,13 @@ impl SaveData for SaveGame {
                     .get_mut("world")
                     .ok_or("schema 40: the save has no world")?;
                 to_41(world);
+                Ok(data)
+            }
+            41 => {
+                let world = data
+                    .get_mut("world")
+                    .ok_or("schema 41: the save has no world")?;
+                to_42(world);
                 Ok(data)
             }
             _ => Err(format!("schema {from} has no migration to schema {}", from + 1).into()),
@@ -396,48 +404,56 @@ fn to_34(world: &mut Value) {
     {
         cascades.remove("entries");
     }
-    metal_conducts(world);
+    tag_records(world, &S33_METAL, S33_CONDUCTIVE);
 }
 
-/// Each record of [`S33_METAL`]'s prefabs within `value` takes
-/// [`S33_CONDUCTIVE`] into its `tags`.
-fn metal_conducts(value: &mut Value) {
+/// Each record of `prefabs` within `value` takes `tag` into its `tags`.
+fn tag_records(value: &mut Value, prefabs: &[&str], tag: &str) {
     match value {
         Value::Object(object) => {
-            let metal = object
+            let named = object
                 .get("prefab")
                 .and_then(Value::as_str)
-                .is_some_and(|prefab| S33_METAL.contains(&prefab));
-            if metal && let Some(Value::Object(components)) = object.get_mut("components") {
-                let mut tags: Vec<String> = components
-                    .get("tags")
-                    .and_then(Value::as_array)
-                    .map(|tags| {
-                        tags.iter()
-                            .filter_map(Value::as_str)
-                            .map(str::to_owned)
-                            .collect()
-                    })
-                    .unwrap_or_default();
-                tags.push(S33_CONDUCTIVE.to_owned());
-                tags.sort();
-                tags.dedup();
-                components.insert(
-                    "tags".to_owned(),
-                    Value::from(tags.into_iter().map(Value::from).collect::<Vec<_>>()),
-                );
+                .is_some_and(|prefab| prefabs.contains(&prefab));
+            if named && let Some(components) = object.get_mut("components") {
+                add_tag(components, tag);
             }
             for inner in object.values_mut() {
-                metal_conducts(inner);
+                tag_records(inner, prefabs, tag);
             }
         }
         Value::Array(items) => {
             for item in items {
-                metal_conducts(item);
+                tag_records(item, prefabs, tag);
             }
         }
         _ => {}
     }
+}
+
+/// `components`' `tags` with `tag` among them, sorted, made when it has
+/// none.
+fn add_tag(components: &mut Value, tag: &str) {
+    let Value::Object(components) = components else {
+        return;
+    };
+    let mut tags: Vec<String> = components
+        .get("tags")
+        .and_then(Value::as_array)
+        .map(|tags| {
+            tags.iter()
+                .filter_map(Value::as_str)
+                .map(str::to_owned)
+                .collect()
+        })
+        .unwrap_or_default();
+    tags.push(tag.to_owned());
+    tags.sort();
+    tags.dedup();
+    components.insert(
+        "tags".to_owned(),
+        Value::from(tags.into_iter().map(Value::from).collect::<Vec<_>>()),
+    );
 }
 
 /// The name schema 33 saved the cascades under, the prefabs of its metal
@@ -770,6 +786,77 @@ fn to_41(world: &mut Value) {
         for area in areas.values_mut() {
             s40_area(area);
         }
+    }
+}
+
+/// The foes' saved sight at schema 41; the prefabs whose bodies hide what
+/// lies behind them from a foe's sight at schema 42, the map's dummy's
+/// name, and the tag their prefabs give them for it: frozen for the
+/// migration.
+const S41_SIGHT: &str = "sight";
+const S41_HIDERS: [&str; 5] = ["crate", "keg", "iron_block", "iron_scrap", "dummy"];
+const S41_DUMMY: &str = "training dummy";
+const S41_COVER: &str = "cover";
+
+/// Schema 41 to 42 over a save's `world`: each foe's [`S41_SIGHT`], a
+/// record's or a patch's, goes, and leaves the components' versions, a
+/// sight that saw kept as its brain's `seeing`; the kit's perception, which
+/// no save holds, looks again from the foe's prefab. Each record of
+/// [`S41_HIDERS`]' prefabs, and the map's dummy's patch where it holds its
+/// `tags`, takes [`S41_COVER`] into them, as their prefabs give it at
+/// schema 42, so a foe's sight finds them hiding.
+fn to_42(world: &mut Value) {
+    sight_to_brain(world);
+    tag_records(world, &S41_HIDERS, S41_COVER);
+    if let Some(global) = world.get_mut("global") {
+        s41_dummy(global);
+    }
+    if let Some(Value::Object(areas)) = world.get_mut("areas") {
+        for area in areas.values_mut() {
+            s41_dummy(area);
+        }
+    }
+}
+
+/// Each [`S41_SIGHT`] within `value`, a record's, a patch's or a version's,
+/// gone, one that saw kept as its brain's `seeing`.
+fn sight_to_brain(value: &mut Value) {
+    match value {
+        Value::Object(object) => {
+            if let Some(Value::Object(components)) = object.get_mut("components")
+                && let Some(sight) = components.remove(S41_SIGHT)
+                && sight.get("sees").and_then(Value::as_bool) == Some(true)
+            {
+                let brain = components
+                    .entry("brain")
+                    .or_insert_with(|| Value::from_iter(Vec::<(String, Value)>::new()));
+                if let Value::Object(brain) = brain {
+                    brain.insert("seeing".to_owned(), Value::Bool(true));
+                }
+            }
+            for inner in object.values_mut() {
+                sight_to_brain(inner);
+            }
+        }
+        Value::Array(items) => {
+            for item in items {
+                sight_to_brain(item);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// One area's dummy at schema 41: its named record's patch, where it holds
+/// the dummy's `tags`, takes [`S41_COVER`] into them.
+fn s41_dummy(area: &mut Value) {
+    if let Some(components) = area
+        .get_mut("named")
+        .and_then(|named| named.get_mut(S41_DUMMY))
+        .and_then(|record| record.get_mut("components"))
+        && components.get("tags").is_some()
+    {
+        add_tag(components, S41_COVER);
     }
 }
 

@@ -1,6 +1,7 @@
 {
   "duration": 7.5,
   "grant": [
-    "status.frozen"
+    "status.frozen",
+    "cover"
   ]
 }

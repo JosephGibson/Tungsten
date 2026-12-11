@@ -12,7 +12,7 @@ use super::{
 use crate::features::combat::BURNING;
 use crate::features::elements::components::Flame;
 use crate::features::enemies;
-use crate::features::enemies::components::{Enemy, EnemyKind, EnemyState, Sight};
+use crate::features::enemies::components::{Enemy, EnemyKind, EnemyState};
 use crate::features::level::systems::current_area;
 use crate::features::props;
 use crate::features::toys;
@@ -189,7 +189,8 @@ pub fn crackle(world: &mut World) {
 }
 
 /// `audio_combat`, after the duck: the combat layer rises to its level over
-/// [`COMBAT_IN`] while any live, thinking enemy sees the player and falls
+/// [`COMBAT_IN`] while any live, thinking enemy sees the living player,
+/// as its perception's looks keep its sight, and falls
 /// to 0 over [`COMBAT_OUT`] after the last stops; ducked under pause and
 /// game over, it falls to 0 with the exploration loop. Presentation.
 pub fn combat(world: &mut World) {
@@ -200,8 +201,10 @@ pub fn combat(world: &mut World) {
         return;
     };
     let seen = world
-        .query::<(&Enemy, &Health, &StateMachine<EnemyState>, &Sight)>()
-        .any(|(_, health, machine, sight)| !health.is_dead() && !machine.is_held() && sight.sees);
+        .query::<(Entity, &Enemy, &Health, &StateMachine<EnemyState>)>()
+        .any(|(foe, _, health, machine)| {
+            !health.is_dead() && !machine.is_held() && enemies::systems::sees(world, foe)
+        });
     let registry = world.resource::<SoundRegistry>();
     let level = registry
         .get_by_id(MUSIC_COMBAT)

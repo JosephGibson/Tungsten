@@ -8,26 +8,21 @@ use tungsten::core::{
     RigidBody, Time, Transform, Visibility, World,
 };
 use tungsten::kit::{
-    ContactDamage, Cooldown, Damaged, EffectRequest, Health, Hitbox, PathFollower,
-    PlatformerController, StateMachine, StateMachinePlugin, Steering, Tags, Target, TopDownMover,
-    end_effect, steered_direction,
+    ContactDamage, Cooldown, Damaged, EffectRequest, Health, Hitbox, PathFollower, Perception,
+    PlatformerController, Recall, StateMachine, StateMachinePlugin, Steering, Tags, Target,
+    TopDownMover, end_effect, steered_direction,
 };
 use tungsten::physics::{SpatialFilter, cast_ray};
 
-use super::components::{
-    Brain, Displaced, Enemy, EnemyKind, EnemyState, Shown, Sight, Spotted, Strike,
-};
+use super::components::{Brain, Displaced, Enemy, EnemyKind, EnemyState, Shown, Spotted, Strike};
 use super::{
-    ALERT_REACH, ARRIVED, DORMANT_PAST, ENEMY_STATES, SEARCH_SECS, SIGHT_EVERY, WALK_STEP,
-    WALL_LAYERS, bat, beetle, centre, crawler, goblin, heading_of, troll, turn, wisp,
+    ALERT_REACH, ARRIVED, DORMANT_PAST, ENEMY_STATES, FirstLooks, SEARCH_SECS, WALK_STEP, bat,
+    beetle, centre, crawler, goblin, heading_of, troll, turn, wisp,
 };
 use crate::features::audio::{self, components::Sound};
 use crate::features::combat::{BURNING, FROZEN, STUNNED, has_status};
-use crate::features::dummy::components::Dummy;
 use crate::features::elements;
-use crate::features::props::components::{Crate, Keg};
 use crate::features::run::Run;
-use crate::features::toys::components::{IronBlock, IronScrap};
 use crate::shared::spawn_key_burst;
 
 /// The machine every enemy thinks on: each state's hooks run its kind's
@@ -86,10 +81,25 @@ pub fn player(world: &World) -> Option<(Entity, Vec2)> {
     Some((player, crate::features::player::centre(world, player)?))
 }
 
-/// Whether `enemy` sees the player at its last check.
+/// Whether `enemy` sees the living player: its brain's `seeing`, which
+/// the sight keeps from its perception's looks ([`sight`]).
 #[must_use]
 pub fn sees(world: &World, enemy: Entity) -> bool {
-    world.get::<Sight>(enemy).is_some_and(|sight| sight.sees)
+    player(world).is_some() && world.get::<Brain>(enemy).is_some_and(|brain| brain.seeing)
+}
+
+/// Where `enemy`'s perception saw `player` at its last look, if that look
+/// saw it.
+fn seen(world: &World, enemy: Entity, player: Entity) -> Option<Vec2> {
+    let perception = world.get::<Perception>(enemy)?;
+    if !perception.sees(player) {
+        return None;
+    }
+    perception
+        .memory()
+        .iter()
+        .find(|recall| recall.target() == Some(player))
+        .map(Recall::point)
 }
 
 /// Turns `enemy` to face `x` from its body's centre, past a pixel's dead
@@ -279,12 +289,17 @@ fn enter_alert(world: &mut World, enemy: Entity) {
     }
 }
 
-/// The alert lasts the kind's alert seconds, then the chase.
+/// The alert lasts the kind's alert seconds, then the chase; a crawler
+/// afraid of the light backs out meanwhile, as its patrol and chase do.
 fn alert(world: &mut World, enemy: Entity) {
     let Some(kind) = kind(world, enemy) else {
         return;
     };
-    rest(world, enemy);
+    if kind == EnemyKind::Crawler && crawler::afraid(world, enemy) {
+        crawler::retreat(world, enemy);
+    } else {
+        rest(world, enemy);
+    }
     if elapsed(world, enemy) >= super::info(world, kind).alert {
         if let Some(brain) = world.get_mut::<Brain>(enemy) {
             // A neighbour's alert gives it the point to chase toward.
@@ -472,121 +487,53 @@ fn enemies(world: &World) -> Vec<Entity> {
     enemies
 }
 
-/// The most bodies [`clear`]'s ray sees past.
-const SEEN_PAST: usize = 8;
-
-/// Whether a body hides what is behind it from an enemy's eye (Q47): a
-/// crate, a keg, iron, a scrap, a dummy or a frozen enemy; never a ball, a
-/// rock, a bomb, the player or a live enemy.
-fn hides(world: &World, body: Entity) -> bool {
-    world.has::<Crate>(body)
-        || world.has::<Keg>(body)
-        || world.has::<IronBlock>(body)
-        || world.has::<IronScrap>(body)
-        || world.has::<Dummy>(body)
-        || (world.has::<Enemy>(body) && has_status(world, body, FROZEN))
-}
-
-/// Whether nothing blocks `seer`'s line from `from` to `to`: no solid tile,
-/// no body in a wall layer, and no body that [`hides`] what is behind it.
-/// One ray looks past the other bodies, going on from inside the body it
-/// met, as [`solid`]'s does; past [`SEEN_PAST`] of them, a full pit's
-/// balls, the rest of the line counts as clear.
-#[must_use]
-pub fn clear(world: &World, seer: Entity, from: Vec2, to: Vec2) -> bool {
-    let delta = to - from;
-    let distance = delta.length();
-    if distance < 1.0 {
-        return true;
-    }
-    let direction = delta / distance;
-    let tiles = SpatialFilter::new().with_bodies(false);
-    let walls = SpatialFilter::new().with_mask(WALL_LAYERS);
-    let open = [tiles, walls].iter().all(|filter| {
-        cast_ray(world, from, direction, distance, filter)
-            .is_none_or(|hit| hit.distance >= distance - 1.0)
-    });
-    if !open {
-        return false;
-    }
-    let bodies = SpatialFilter::new().with_tiles(false).excluding(seer);
-    let (mut from, mut left) = (from, distance - 1.0);
-    for _ in 0..=SEEN_PAST {
-        let Some(hit) = cast_ray(world, from, direction, left, &bodies) else {
-            return true;
-        };
-        if hit.entity.is_some_and(|body| hides(world, body)) {
-            return false;
-        }
-        // A hair inside its edge, where the ray passes it.
-        let into = hit.distance + 0.01;
-        from += direction * into;
-        left -= into;
-        if left <= 0.0 {
-            return true;
-        }
-    }
-    true
-}
-
-/// `enemy`'s eye, its body's `eye` point as it faces, mirrored about its
-/// body's centre as its drawing is ([`clips`]).
-#[must_use]
-pub fn eye(world: &World, enemy: Entity) -> Option<Vec2> {
-    let at = world.get::<Position>(enemy)?.0;
-    let kind = world.get::<Enemy>(enemy)?.kind;
-    Some(at + super::body(world, kind).point("eye", heading_of(world, enemy)?)?)
-}
-
-/// `enemy_sight`, in the intent phase: every [`SIGHT_EVERY`] seconds an
-/// awake enemy within its reach of the player casts from its eye to the
-/// player's centre, over the tiles, the slabs and the bodies that hide
-/// ([`clear`]); seeing sets where it last
-/// saw the player, and a sight that turns on sends [`Spotted`].
+/// `enemy_sight`, in the intent phase, after the kit's perception has
+/// looked (every [`super::LOOK_EVERY`] seconds, from its eye, over the tiles, the
+/// static bodies and the bodies tagged to hide, its prefab's
+/// `perception`): an awake enemy keeps in its brain whether its last look
+/// saw the player, and where, and a sight that turns on sends [`Spotted`].
+/// For a load's first [`super::LOOK_EVERY`] seconds, before the kit's perception,
+/// which no save holds, has looked for each, a sight the save held stays
+/// on ([`FirstLooks`]).
 pub fn sight(world: &mut World) {
     let dt = world.resource::<Time>().delta();
     if dt <= 0.0 {
         return;
     }
-    let player = player(world);
+    let Some((player, at)) = player(world) else {
+        return;
+    };
+    let settling = world.get_resource_mut::<FirstLooks>().is_some_and(|left| {
+        let settling = left.0 > 0.0;
+        left.0 -= dt;
+        settling
+    });
     let mut spotted = Vec::new();
     for enemy in enemies(world) {
-        if asleep(world, enemy, player.map(|(_, at)| at)) {
+        if asleep(world, enemy, Some(at)) {
             continue;
         }
-        let Some((player, target)) = player else {
+        let point = seen(world, enemy, player);
+        let from = centre(world, enemy);
+        let Some(brain) = world.get_mut::<Brain>(enemy) else {
             continue;
         };
-        let (Some(kind), Some(eye)) = (kind(world, enemy), eye(world, enemy)) else {
-            continue;
-        };
-        let Some(next) = world.get::<Sight>(enemy).map(|sight| sight.next - dt) else {
-            continue;
-        };
-        if next > 1e-5 {
-            if let Some(sight) = world.get_mut::<Sight>(enemy) {
-                sight.next = next;
-            }
-            continue;
+        let was = brain.seeing;
+        if let Some(point) = point {
+            brain.last_seen = Some(point.to_array());
+            brain.seeing = true;
+        } else if !settling {
+            brain.seeing = false;
         }
-        let sees = eye.distance(target) <= super::info(world, kind).sight
-            && clear(world, enemy, eye, target);
-        let was = world.get::<Sight>(enemy).is_some_and(|sight| sight.sees);
-        if let Some(sight) = world.get_mut::<Sight>(enemy) {
-            sight.next = SIGHT_EVERY;
-            sight.sees = sees;
-        }
-        if sees {
-            if let Some(brain) = world.get_mut::<Brain>(enemy) {
-                brain.last_seen = Some(target.to_array());
-            }
-            if !was {
-                spotted.push(Spotted {
-                    spotter: enemy,
-                    at: eye,
-                    player,
-                });
-            }
+        if brain.seeing
+            && !was
+            && let Some(from) = from
+        {
+            spotted.push(Spotted {
+                spotter: enemy,
+                at: from,
+                player,
+            });
         }
     }
     if let Some(queue) = world.get_resource_mut::<EventQueue<Spotted>>() {

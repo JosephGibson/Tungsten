@@ -51,6 +51,9 @@
     },
     "despawn_outside": {
       "world": 0
-    }
+    },
+    "tags": [
+      "cover"
+    ]
   }
 }

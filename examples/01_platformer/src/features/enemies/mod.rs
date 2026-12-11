@@ -7,10 +7,12 @@
 //! (a flyer's top-down mover, a walker's platformer controller), health
 //! with its death policy, stats, a hurtbox, a touch that hurts the player,
 //! resistances, a status threshold, knockback, the hit flash they show
-//! unlit and their cues' sounds.
+//! unlit, their cues' sounds and their perception, whose sight the tiles,
+//! the static slabs and the bodies tagged `cover` hide, a frozen foe among
+//! them (its freeze grants the tag).
 //!
-//! 01 adds what the kit has no item for: the sight (two casts, the tiles
-//! and the slabs' layer), the alert passed to the enemies near the one that
+//! 01 adds what the kit has no item for: the spotting its perception's
+//! sight sends, the alert passed to the enemies near the one that
 //! saw, the hold that stops a dead, dormant, frozen or stunned enemy's
 //! machine and sets a frozen one's touch aside, the difficulty's factor on
 //! health and damage, a frozen flyer's
@@ -59,13 +61,14 @@ use crate::game::GAMEPLAY;
 use crate::shared::{self, BODIES, Body, Saved, despawn_tree, spawn_key_burst};
 use crate::shell::Difficulty;
 use components::{
-    Brain, Enemy, EnemyKind, EnemyState, PlacedEnemies, Shown, Sight, Spotted, Throws, Variant,
+    Brain, Enemy, EnemyKind, EnemyState, PlacedEnemies, Shown, Spotted, Throws, Variant,
 };
 
 /// The state machine's system, in the intent phase.
 pub const ENEMY_STATES: &str = "enemy_states";
-/// The seconds between two sight checks.
-pub const SIGHT_EVERY: f32 = 0.2;
+/// The seconds between two of a foe's looks, its prefab's perception's
+/// `every`, within which the kit's perception takes each one's first.
+pub const LOOK_EVERY: f32 = 0.2;
 /// How far a spotting's alert reaches the enemies near the one that saw.
 pub const ALERT_REACH: f32 = 320.0;
 /// Past this distance from the player an enemy thinks nothing (Q7).
@@ -112,7 +115,7 @@ pub const ENEMY_KINDS: &str = "enemy_kinds";
 /// A kind's entry in the [`ENEMY_KINDS`] data: how far either side of its
 /// body's centre a lightning bolt meets it (the opaque columns of its
 /// walk's or its flight's frames, mirrored as it faces; Q49), its mass for
-/// impacts and the walkers' shove, its sight's reach, its alert's seconds,
+/// impacts and the walkers' shove, its alert's seconds,
 /// the black hole's hold on it, which a blast's push takes too, the force
 /// push's wave's weight on it (`toys::wave`), its ice cube's art, whether
 /// it flies, and its recovery's seconds after an attack; its knockback's
@@ -125,7 +128,6 @@ pub const ENEMY_KINDS: &str = "enemy_kinds";
 pub struct KindInfo {
     pub strike: f32,
     pub mass: f32,
-    pub sight: f32,
     pub alert: f32,
     pub pull: f32,
     pub wave: f32,
@@ -140,7 +142,6 @@ pub struct KindInfo {
 struct KindForm {
     strike: f32,
     mass: f32,
-    sight: f32,
     alert: f32,
     pull: f32,
     wave: f32,
@@ -158,7 +159,6 @@ impl TryFrom<KindForm> for KindInfo {
         }
         for (field, value) in [
             ("strike", form.strike),
-            ("sight", form.sight),
             ("alert", form.alert),
             ("pull", form.pull),
             ("wave", form.wave),
@@ -171,7 +171,6 @@ impl TryFrom<KindForm> for KindInfo {
         Ok(Self {
             strike: form.strike,
             mass: form.mass,
-            sight: form.sight,
             alert: form.alert,
             pull: form.pull,
             wave: form.wave,
@@ -221,13 +220,11 @@ impl Plugin for EnemiesPlugin {
         world.register_component::<Enemy>("enemy");
         // A foe's mind and its looks' bookkeeping, fresh in its prefab.
         world.register_component::<Brain>("brain");
-        world.register_component::<Sight>("sight");
         world.register_component::<tungsten::kit::StateMachine<EnemyState>>("enemy_state");
         world.register_component::<Shown>("shown");
         world.register_component::<drops::Orb>("orb");
         world.register_saved::<Enemy>("enemy");
         world.register_saved::<Brain>("brain");
-        world.register_saved::<Sight>("sight");
         world.register_saved::<tungsten::kit::StateMachine<EnemyState>>("enemy_state");
         world.register_saved::<components::Displaced>("displaced");
         world.register_saved::<drops::Orb>("orb");
@@ -423,9 +420,19 @@ fn settle_record(world: &mut World, enemy: Entity, kind: EnemyKind, corner: Vec2
     }
 }
 
+/// The seconds a load's restored foes keep the sight their saves held,
+/// [`LOOK_EVERY`] from the load, while the kit's perception, which no save
+/// holds, takes their first looks (`systems::sight`). A resource, never
+/// saved.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct FirstLooks(pub f32);
+
 /// What a restored enemy's spawn gave it beyond its prefab and its saved
-/// state: its kind's body and its hold on rock ([`fit`]).
+/// state: its kind's body and its hold on rock ([`fit`]); and, the load's
+/// foes together, [`LOOK_EVERY`] to keep the sight they saved
+/// ([`FirstLooks`]).
 pub fn restored(world: &mut World, enemy: Entity) {
+    world.insert_resource(FirstLooks(LOOK_EVERY));
     fit(world, enemy);
     disarm_as_prefab(world, enemy);
     steering_as_prefab(world, enemy);

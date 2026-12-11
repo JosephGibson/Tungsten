@@ -14,7 +14,8 @@
       "freezable",
       "conductive",
       "living",
-      "level.saved"
+      "level.saved",
+      "cover"
     ],
     "rigid_body": {
       "kind": "dynamic",

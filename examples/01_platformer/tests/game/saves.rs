@@ -413,7 +413,7 @@ macro_rules! registered {
 /// kit's own `became` and `spawned`, whose types no game can name.
 fn registered(world: &World) -> BTreeSet<&'static str> {
     use example_01_platformer::features::enemies::components::{
-        Brain, Displaced, EnemyState, Holding, Sight,
+        Brain, Displaced, EnemyState, Holding,
     };
     use example_01_platformer::features::player::components::Lantern;
     use example_01_platformer::features::props::components::{MapProp, Plank};
@@ -433,7 +433,7 @@ fn registered(world: &World) -> BTreeSet<&'static str> {
         LinearMotion, Navigator, Orbit,
         Oscillator, PathFollower, Pickup, PlatformerController, Projectile, Quests, Relations, Resist, Shield,
         Source, Spawner, Stats, Steering, Tags, TopDownMover, Walker, Tomes, Geyser, Lava,
-        Spellbook, Lantern, Bullet, Reload, Enemy, Brain, Sight, StateMachine<EnemyState>,
+        Spellbook, Lantern, Bullet, Reload, Enemy, Brain, StateMachine<EnemyState>,
         StateMachine<GeyserPhase>, Displaced, Orb, Holding, BlackHole, IronScrap, MapProp, Plank,
     );
     if registry.component_names().any(|saved| saved == "carried") {
@@ -776,6 +776,7 @@ fn lists(kind: &str) -> Lists {
                         name::<Glow>(),
                         name::<Children>(),
                         name::<tungsten::kit::Cap>(),
+                        name::<tungsten::kit::Perception>(),
                     ],
                 ]
                 .concat(),
@@ -1739,7 +1740,7 @@ fn a_cooling_a_dashing_and_a_panicking_goblin_save_and_load_back_the_same() {
 /// resistances, effects, tags, abilities, knockback and hitbox; none of its
 /// resistances, effects or tags reads as an empty one, as a load gives it.
 fn enemy_parts(harness: &UiHarness, id: u64) -> serde_json::Value {
-    use example_01_platformer::features::enemies::components::{Brain, Displaced, Sight};
+    use example_01_platformer::features::enemies::components::{Brain, Displaced};
     use tungsten::kit::{Knockback, PlatformerController, Resist, TopDownMover};
     let world = harness.world();
     let enemy = by_id(harness, id);
@@ -1752,7 +1753,6 @@ fn enemy_parts(harness: &UiHarness, id: u64) -> serde_json::Value {
         "machine": world.get::<StateMachine<EnemyState>>(enemy),
         "enemy": world.get::<Enemy>(enemy),
         "brain": world.get::<Brain>(enemy),
-        "sight": world.get::<Sight>(enemy),
         "health": world.get::<Health>(enemy),
         "stats": world.get::<Stats>(enemy),
         "resist": world.get::<Resist>(enemy).cloned().unwrap_or_default(),
@@ -2292,7 +2292,7 @@ fn an_older_saves_jumps_are_dropped_and_its_metal_conducts() {
                 {
                     assert_eq!(
                         components.remove("tags"),
-                        Some(serde_json::json!(["conductive"]))
+                        Some(serde_json::json!(["conductive", "cover"]))
                     );
                     stripped += 1;
                 }
@@ -5578,6 +5578,125 @@ fn an_older_save_keeps_its_foes_facing() {
     let heading = |id| enemies::heading_of(harness.world(), by_id(&harness, id));
     assert_eq!(heading(ids.0), Some(-1.0), "it loads facing left");
     assert_eq!(heading(ids.1), Some(1.0), "and the other right");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// Each saved foe among `value`'s records and patches given the `sight`
+/// schema 41 saved, its last check seeing, and each saved `tags` without
+/// the `cover` schema 41's prefabs gave none; how many foes it gave a
+/// sight. With `strip`, each `sight` a record or a patch holds is counted
+/// instead.
+fn sight_as_schema_41(value: &mut serde_json::Value, strip: bool) -> usize {
+    let mut given = 0;
+    match value {
+        serde_json::Value::Object(object) => {
+            if let Some(components) = object
+                .get_mut("components")
+                .and_then(serde_json::Value::as_object_mut)
+            {
+                if strip {
+                    given += usize::from(components.contains_key("sight"));
+                } else {
+                    if components.contains_key("enemy") {
+                        let sight = serde_json::json!({ "next": 0.1, "sees": true });
+                        components.insert("sight".to_owned(), sight);
+                        given += 1;
+                    }
+                    if let Some(tags) = components
+                        .get_mut("tags")
+                        .and_then(serde_json::Value::as_array_mut)
+                    {
+                        tags.retain(|tag| tag != "cover");
+                    }
+                }
+            }
+            for inner in object.values_mut() {
+                given += sight_as_schema_41(inner, strip);
+            }
+        }
+        serde_json::Value::Array(items) => {
+            for item in items {
+                given += sight_as_schema_41(item, strip);
+            }
+        }
+        _ => {}
+    }
+    given
+}
+
+#[test]
+fn an_older_saves_foes_lose_their_sight_and_see_by_perception() {
+    let dir = user_folder("sight-41");
+    let mut harness = harness_with(UserFolder::At(dir.clone()));
+    start(&mut harness);
+    let player = player_entity(&harness);
+    scaffold(&mut harness);
+    stand(&mut harness, player, 600.0, TOP);
+    harness.step(1);
+    // Two crawlers on the sky's ground, one within its sight's 400 px of
+    // the player and one past it, and a crate past them, written as schema
+    // 41 wrote them, the crawlers with their sight and the crate without
+    // its cover, and loaded through their slot, which migrates them.
+    let near = enemy(
+        &mut harness,
+        EnemyKind::Crawler,
+        Vec2::new(900.0, TOP - 40.0),
+    );
+    let far = enemy(
+        &mut harness,
+        EnemyKind::Crawler,
+        Vec2::new(1400.0, TOP - 40.0),
+    );
+    let ids = (id_of(&harness, near), id_of(&harness, far));
+    let hider = props::spawn(
+        harness.world_mut(),
+        PropKind::Crate,
+        Vec2::new(1700.0, TOP - 40.0),
+    );
+    let hider = id_of(&harness, hider);
+    let mut older = json(&capture(&harness));
+    older["world"]["versions"]["components"]["sight"] = serde_json::json!(1);
+    assert!(
+        sight_as_schema_41(&mut older["world"], false) >= 2,
+        "the two crawlers' records"
+    );
+    let stamp = tungsten::core::SaveStamp::new(41, "0.122.0", 1_765_000_000_000);
+    let slots = harness_slots(&harness);
+    slots
+        .save_stamped("slot_1", &older, &stamp)
+        .expect("a schema 41 save is written");
+    let save = slots
+        .load::<SaveGame>("slot_1")
+        .expect("a schema 41 save migrates");
+    let mut moved = json(&save);
+    assert_eq!(
+        sight_as_schema_41(&mut moved["world"], true),
+        0,
+        "no sight left"
+    );
+    assert!(
+        moved["world"]["versions"]["components"]
+            .get("sight")
+            .is_none(),
+        "nor its version"
+    );
+    load(&mut harness, save);
+    let sees =
+        |harness: &UiHarness, id| enemies::systems::sees(harness.world(), by_id(harness, id));
+    assert!(
+        sees(&harness, ids.0) && sees(&harness, ids.1),
+        "each keeps the sight its save held"
+    );
+    harness.world_mut().resource_mut::<Time>().resume();
+    // Their perception's first looks, within its 0.2 s, and a step's slack.
+    harness.step(20);
+    assert!(sees(&harness, ids.0), "the near crawler sees the player");
+    assert!(!sees(&harness, ids.1), "the far one does not");
+    let tags = harness.world().get::<Tags>(by_id(&harness, hider));
+    assert!(
+        tags.is_some_and(|tags| tags.has("cover")),
+        "the crate hides"
+    );
     let _ = std::fs::remove_dir_all(dir);
 }
 
