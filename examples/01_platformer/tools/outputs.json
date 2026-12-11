@@ -3748,6 +3748,17 @@
     ],
     "placeholders": []
   },
+  "items": {
+    "entries": [
+      "sprites.ex10_icon_health_draught",
+      "sprites.ex10_icon_mana_draught"
+    ],
+    "files": [],
+    "placeholders": [
+      "assets/sprites/icon_health_draught.png",
+      "assets/sprites/icon_mana_draught.png"
+    ]
+  },
   "level": {
     "entries": [
       "data.opaque_tiles.level",

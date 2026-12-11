@@ -313,15 +313,30 @@ class FamilyTests(unittest.TestCase):
     """The families' files in `families/`, each running `generate.py` as
     `tungsten asset build` does, and their builds."""
 
+    # The briefs: family files with no builder yet, their files placeholders.
+    BRIEFS = {'items'}
+
     def test_each_family_has_a_file_that_runs_its_build(self):
-        # A file for each of the generator's families and `checks`: its
-        # builder runs this script's build of it over the stage, its inputs
-        # are all of tools/'s code and data, the level and the content never
-        # lock, and `checks` uses every other family.
+        # A file for each of the generator's families, `checks` and each
+        # brief: a generator family's builder runs this script's build of it
+        # over the stage, its inputs are all of tools/'s code and data, the
+        # level and the content never lock, and `checks` uses every
+        # generator family; a brief has no builder and never locks.
         files = {p.stem: json.loads(p.read_text()) for p in (TOOLS / 'families').glob('*.json')}
-        self.assertEqual(set(files), {*ASSET_FAMILIES, 'checks'})
+        self.assertEqual(set(files), {*ASSET_FAMILIES, 'checks', *self.BRIEFS})
         for name, family in files.items():
             with self.subTest(name):
+                if name in self.BRIEFS:
+                    # Its files placeholders, as the inventory holds them,
+                    # and outside `checks`.
+                    self.assertNotIn('builder', family)
+                    self.assertIs(family['lock'], False)
+                    self.assertNotIn(name, files['checks']['uses'])
+                    paths = [f"assets/{entry['path']}" for section in family['assets'].values()
+                             for entry in section.values()]
+                    held = json.loads((TOOLS / 'outputs.json').read_text())[name]
+                    self.assertEqual((held['files'], held['placeholders']), ([], sorted(paths)))
+                    continue
                 self.assertEqual(family['builder'], ['python3', '-B', 'tools/generate.py', '--family', name,
                                                      '--out', '{out}', '--stage', '{stage}'])
                 self.assertEqual(family['inputs'][:5], ['tools/*.py', 'tools/*.json', 'tools/content/**/*',

@@ -19,8 +19,11 @@ folder (a folder named `review` or ending in `-review`); and the first review
 page, the first assistant text that links one (`review.html`, an `index.html`
 under a review folder, or a 127.0.0.1 URL as `tungsten asset review --serve`
 prints it; --page names another), with its minute, calls and output tokens, then
-the owner's prompts after it. These are the roadmap redo's §5.14 baseline
-measures, which 8.16's retake reads again (D-334).
+the owner's prompts after it. Each subagent's transcript follows: its calls,
+output tokens, characters written by kind and review scripts written by hand,
+then the session's calls, output tokens and characters written with its
+subagents, as a trial that draws through subagents writes. These are the roadmap
+redo's §5.14 baseline measures, which 8.16's retake reads again (D-334).
 
 --plan sums the weighted units (per token: input 1, cache write 1.25, cache read
 0.1, output 5; each message ID once) of every session whose first prompt names
@@ -173,6 +176,66 @@ def subagent_files(path: Path) -> list:
     return sorted((path.parent / path.stem).glob("subagents/**/*.jsonl"))
 
 
+def writes_of(uses) -> list:
+    """(path, characters, how) for each write among tool uses (time, name, input), in time order."""
+    writes = []
+    for _, name, inp in sorted(uses, key=lambda u: u[0]):
+        if name == "Write":
+            writes.append((inp.get("file_path", ""), len(inp.get("content") or ""), name))
+        elif name == "Edit":
+            writes.append((inp.get("file_path", ""), len(inp.get("new_string") or ""), name))
+        elif name == "MultiEdit":
+            n = sum(len(e.get("new_string") or "") for e in inp.get("edits") or [])
+            writes.append((inp.get("file_path", ""), n, name))
+        elif name == "NotebookEdit":
+            writes.append((inp.get("notebook_path", ""), len(inp.get("new_source") or ""), name))
+        elif name == "Bash":
+            for p, n in heredoc_writes(inp.get("command") or ""):
+                writes.append((p, n, "heredoc"))
+    return writes
+
+
+def kinds_of(writes) -> dict:
+    """The characters written, by kind."""
+    found = {}
+    for p, n, _ in writes:
+        found[kind(p)] = found.get(kind(p), 0) + n
+    return found
+
+
+def hand_scripts(writes) -> dict:
+    """Each review script written by hand: its path to [characters, hows]."""
+    scripts = {}
+    for p, n, how in writes:
+        if kind(p) == "review:script":
+            scripts.setdefault(p, [0, []])
+            scripts[p][0] += n
+            scripts[p][1].append(how)
+    return scripts
+
+
+def subagent(path: Path) -> tuple:
+    """A subagent's calls (its message IDs, a synthetic line's aside), output tokens and writes."""
+    ids, uses = {}, {}
+    for o in load(path):
+        if o.get("type") != "assistant" or not o.get("timestamp"):
+            continue
+        m = o.get("message") or {}
+        if m.get("id") and m.get("model") != "<synthetic>":
+            ids[m["id"]] = max(ids.get(m["id"], 0), (m.get("usage") or {}).get("output_tokens") or 0)
+        for b in blocks(o):
+            if b.get("type") == "tool_use":
+                uses[b.get("id") or id(b)] = (ts(o["timestamp"]), b.get("name"), b.get("input") or {})
+    return len(ids), sum(ids.values()), writes_of(uses.values())
+
+
+def script_key(path: str) -> str:
+    """A review script's path from its review folder down, one key however a write named it."""
+    parts = PurePosixPath(path).parts
+    at = max(i for i, p in enumerate(parts[:-1]) if p == "review" or p.endswith("-review"))
+    return "/".join(parts[at:])
+
+
 def measure(path: Path, page, out) -> None:
     lines = load(path)
     main = [o for o in lines if o.get("type") in ("user", "assistant") and not o.get("isSidechain") and o.get("timestamp")]
@@ -204,7 +267,7 @@ def measure(path: Path, page, out) -> None:
             c[1] = max(c[1], n)
         for b in blocks(o):
             if o["type"] == "assistant" and b.get("type") == "tool_use":
-                uses[b.get("id")] = (t, b.get("name"), b.get("input") or {})
+                uses[b.get("id") or id(b)] = (t, b.get("name"), b.get("input") or {})
             elif o["type"] == "user" and b.get("type") == "tool_result":
                 results.setdefault(b.get("tool_use_id"), t)
     total_out = sum(c[1] for c in calls.values())
@@ -227,30 +290,10 @@ def measure(path: Path, page, out) -> None:
     tools += span[1] - span[0] if span else 0.0
     act = active(end)
 
-    writes = []  # (path, chars, how)
-    for t0, name, inp in sorted(uses.values(), key=lambda u: u[0]):
-        if name == "Write":
-            writes.append((inp.get("file_path", ""), len(inp.get("content") or ""), name))
-        elif name == "Edit":
-            writes.append((inp.get("file_path", ""), len(inp.get("new_string") or ""), name))
-        elif name == "MultiEdit":
-            n = sum(len(e.get("new_string") or "") for e in inp.get("edits") or [])
-            writes.append((inp.get("file_path", ""), n, name))
-        elif name == "NotebookEdit":
-            writes.append((inp.get("notebook_path", ""), len(inp.get("new_source") or ""), name))
-        elif name == "Bash":
-            for p, n in heredoc_writes(inp.get("command") or ""):
-                writes.append((p, n, "heredoc"))
-    by_kind = {}
-    for p, n, _ in writes:
-        by_kind[kind(p)] = by_kind.get(kind(p), 0) + n
+    writes = writes_of(uses.values())  # (path, chars, how)
+    by_kind = kinds_of(writes)
     written = sum(by_kind.values())
-    scripts = {}
-    for p, n, how in writes:
-        if kind(p) == "review:script":
-            scripts.setdefault(p, [0, []])
-            scripts[p][0] += n
-            scripts[p][1].append(how)
+    scripts = hand_scripts(writes)
 
     link = None
     for o in main:
@@ -260,14 +303,7 @@ def measure(path: Path, page, out) -> None:
                 link = (ts(o["timestamp"]), text)
                 break
     humans = [(ts(o["timestamp"]), h) for o in main for h in [human_text(o)] if h is not None]
-    subs = []
-    for f in subagent_files(path):
-        ids = {}
-        for o in load(f):
-            if o.get("type") == "assistant":
-                m = o.get("message") or {}
-                ids[m.get("id")] = max(ids.get(m.get("id"), 0), (m.get("usage") or {}).get("output_tokens") or 0)
-        subs.append((f.name, len(ids), sum(ids.values())))
+    subs = [(f.name, *subagent(f)) for f in subagent_files(path)]
 
     print(f"session: {path.stem}", file=out)
     print(f"active: {act / 3600:.2f} h ({act / 3600:.3f}; a gap over 15 min counted as 15), "
@@ -281,8 +317,27 @@ def measure(path: Path, page, out) -> None:
     print(f"review scripts written by hand: {len(scripts)}", file=out)
     for p, (n, hows) in scripts.items():
         print(f"  {p}: {n:,} chars ({', '.join(hows)})", file=out)
-    for name, n, o_ in subs:
-        print(f"subagent {name}: {n} calls, {o_:,} output tokens", file=out)
+    every, keys = dict(by_kind), {script_key(p) for p in scripts}
+    for name, n, o_, sub_writes in subs:
+        kinds, made = kinds_of(sub_writes), hand_scripts(sub_writes)
+        for k, c in kinds.items():
+            every[k] = every.get(k, 0) + c
+        shares = ", ".join(f"{k} {c:,}" for k, c in sorted(kinds.items(), key=lambda kv: -kv[1]))
+        print(f"subagent {name}: {n} calls, {o_:,} output tokens; {sum(kinds.values()):,} characters written"
+              f"{f' ({shares})' if shares else ''}; review scripts written by hand: {len(made)}", file=out)
+        for p, (c, hows) in made.items():
+            print(f"  {p}: {c:,} chars ({', '.join(hows)})", file=out)
+        keys |= {script_key(p) for p in made}
+    if subs:
+        whole = sum(every.values())
+
+        def share(*ks) -> float:
+            return 100.0 * sum(every.get(k, 0) for k in ks) / whole if whole else 0.0
+
+        print(f"with its subagents: model calls {len(calls) + sum(s[1] for s in subs):,}; "
+              f"output tokens {total_out + sum(s[2] for s in subs):,}; characters written {whole:,}, "
+              f"review scripts {share('review:script'):.1f} %, other review files "
+              f"{share('review:page', 'review:other'):.1f} %; review scripts written by hand: {len(keys)}", file=out)
     if link is None:
         print("first review page: none", file=out)
     else:

@@ -57,7 +57,7 @@ effects (with `polish_art.py`'s art), the tomes, the actors' bodies
 moving decks), `content` (the shell's copies,
 `content/`, the glow shader and materials, the particle configs), the sounds
 and the music (with the areas' ambience loops, `sfx.MUSIC`). A last family,
-`checks`, uses every other and writes nothing: it holds the whole set to the
+`checks`, uses every other the generator builds and writes nothing: it holds the whole set to the
 sprites' sets, the ice's and the frost's fits, the bodies, the level's uses and
 the references. From the game's folder, `tungsten asset build` (here `cargo run
 -q --locked -p tungsten-cli -- asset build`) builds each family whose file or
@@ -80,12 +80,22 @@ shared code (`pixels.py`, `art.py`, `palette.json`, `actors.py`'s rig helpers,
 the terrain's `RELIEF_PREFIXES`, which pick every family's relief normals)
 builds every family again.
 
+One family is a brief: `families/items.json` has no builder, so its build
+draws placeholders, each sprite a magenta-and-black checker of its size. It
+holds the satchel's two draughts, `ex10_icon_health_draught` and
+`ex10_icon_mana_draught`, at 36 × 36 as the HUD's icons are, with the palette
+its review holds them to, `palette.json`'s colours as [the
+direction](direction.md) asks, and its notes. It never locks (`"lock": false`)
+and `checks` doesn't use it until an asset session gives it a builder in
+`generate.py`; `test_generate.py` holds a brief to that.
+
 Accepted families are locked (`D-223`): `locks.json` holds each locked
 family's date and every one of its files' SHA-256. A build that would change a
 locked family's files, a PNG's pixels or another file's bytes changed or a file
 gained or lost, fails before it writes anything, naming the family and the
-files, and so does a locked file changed in the tree. Every art and sound family is
-locked; the level and `content` are source-driven and never are. Unlocking is
+files, and so does a locked file changed in the tree. Every art and sound family
+the generator builds is locked; the level and `content` are source-driven and
+never are, and the items brief waits for its art. Unlocking is
 the owner's call: `tungsten asset unlock NAME` drops a family's lock before an asset
 session redraws it, keeping its locked files for the review to compare, and
 `tungsten asset lock NAME`, once the owner accepts the new art, records its

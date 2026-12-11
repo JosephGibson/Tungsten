@@ -16106,6 +16106,26 @@
     "ex10_wisp_float_7_left": {
       "filter": "nearest",
       "path": "sprites/wisp_float_7_left.png"
+    },
+    "ex10_icon_health_draught": {
+      "expect": {
+        "size": [
+          36,
+          36
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/icon_health_draught.png"
+    },
+    "ex10_icon_mana_draught": {
+      "expect": {
+        "size": [
+          36,
+          36
+        ]
+      },
+      "filter": "nearest",
+      "path": "sprites/icon_mana_draught.png"
     }
   },
   "tilemaps": {

@@ -1,0 +1,31 @@
+{
+  "lock": false,
+  "assets": {
+    "sprites": {
+      "ex10_icon_health_draught": { "path": "sprites/icon_health_draught.png", "filter": "nearest", "expect": { "size": [36, 36] } },
+      "ex10_icon_mana_draught": { "path": "sprites/icon_mana_draught.png", "filter": "nearest", "expect": { "size": [36, 36] } }
+    }
+  },
+  "palette": [
+    "#ffffff01", "#ffffff03", "#ffffff05", "#ffffff08", "#ffffff11", "#ffffff18", "#0b0b10", "#0c0c11", "#0d0d12", "#0e0e13", "#0f0f14", "#101015",
+    "#111116", "#121217", "#131318", "#141419", "#ffffff02", "#d99448", "#484849", "#c0daa7", "#2b443c", "#778d57", "#797d7119", "#223122",
+    "#c67a64", "#868f7e", "#374f2f", "#8580a5", "#fff0b4", "#ffffff0c", "#9c663c", "#2b2b2d", "#76a77f", "#1c1f1f", "#91928323", "#4f683c",
+    "#62675f0f", "#18191b", "#aebb81", "#141918", "#0e0f12", "#914e4c", "#53574f", "#212d23", "#575780", "#dcddbf", "#f4c46d", "#ffffff04",
+    "#ffffff10", "#ffffff1c", "#ffffff2c", "#ffffff44", "#ffffff68", "#ffffffa0", "#b1363f", "#ec6365", "#f2eac8", "#162828", "#214036", "#305c44",
+    "#508252", "#92b26c", "#6c1a28", "#ba3034", "#f06852", "#1e1c24", "#36323c", "#623c28", "#68161c", "#ce3822", "#f67c28", "#ffc050",
+    "#fff8de", "#13151c", "#1b1e28", "#242834", "#2e3340", "#3a404e", "#505766", "#2a241f", "#2c1e1a", "#4e3527", "#704e34", "#966c46",
+    "#163042", "#224c60", "#467e92", "#a8d6d6", "#286078", "#50a8be", "#b0ecf4", "#2e3447", "#232838", "#1b1f2c", "#464e66", "#0c0f13",
+    "#12171c", "#2c383e", "#090b0e", "#50587438", "#6068841c", "#2e344a50", "#969eb846", "#181b26", "#464c62", "#bec8e6", "#c4c4b0", "#aaac9e",
+    "#3c3c3e", "#68686c", "#98989c", "#c6c6ca", "#ececee", "#ffffff", "#3a1e60", "#7a40c4", "#b88cff", "#201e54", "#4840aa", "#8480ec",
+    "#54121e", "#841e2e", "#ffd60a", "#96d6ec60", "#d6f6ffb0", "#60a0c48c", "#e2d2ff", "#000000", "#2e221c", "#281a15", "#102a40", "#0b0d15",
+    "#120d0e", "#040509", "#181c2a", "#08090f", "#0f121c", "#111011", "#594126", "#1d2027", "#0d1c1d", "#373f43", "#162319", "#402d20",
+    "#121318", "#0a0b0e", "#080b0d", "#06070a", "#22262a", "#0e2133", "#131622", "#181a21", "#2a2e3a", "#040507", "#51576c", "#3e4353",
+    "#201715", "#ff965a08", "#ff965a0c", "#ff965a11", "#ff965a18", "#ff965a2c", "#ff965a44", "#260832", "#561470", "#8c24ac", "#c44ade", "#f4a6fa",
+    "#eccc92", "#d0a468", "#a47646", "#101e56", "#1c40c4", "#3c7aff", "#98c0ff", "#ff863a", "#80ceff", "#d6f6ff", "#b270ff", "#f4e8ff",
+    "#66a0b2", "#88becc", "#7096b8", "#9ec0dc", "#cce0f0", "#eaf3fa", "#34343896", "#54545850", "#a468ff48", "#703cbc", "#c4182403", "#c4182406",
+    "#c4182409", "#c418240d", "#c4182411", "#c4182416", "#c418241b", "#8c0c1a21", "#8c0c1a28", "#10240c", "#1c3e12", "#2e601a", "#488a24", "#68b230",
+    "#84d640", "#b4ee6a", "#e2ffac", "#84d6400e", "#84d6401a", "#84d6402a", "#84d64040", "#b4ee6a60", "#e2ffac96", "#223e36", "#366254", "#548874",
+    "#7cb098", "#acd8c2"
+  ],
+  "notes": "The satchel's two draughts, 36 × 36 as the HUD's ex10_icon_* tiles are: the health draught, a red tonic in a round glass flask with a cork, and the mana draught, the same flask with a blue tonic. Every pixel is a symbol in palette.json; the moon lights each from above and the right, its glass rimmed on the right and its underside in shadow, the whole outlined once in o. No glow: glow lives in seams, runes and gems."
+}
