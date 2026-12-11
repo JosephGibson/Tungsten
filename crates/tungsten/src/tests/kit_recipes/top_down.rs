@@ -4081,11 +4081,11 @@ fn a_hatch_drops_the_scout_into_the_bunker() {
             [
                 AreaChanged {
                     from: Some("ridge".to_owned()),
-                    to: "bunker".to_owned()
+                    to: Some("bunker".to_owned())
                 },
                 AreaChanged {
                     from: Some("bunker".to_owned()),
-                    to: "ridge".to_owned()
+                    to: Some("ridge".to_owned())
                 }
             ],
             "dt {dt}"

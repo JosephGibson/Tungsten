@@ -7,7 +7,7 @@ use tungsten_core::{
 };
 
 use crate::App;
-use crate::kit::KitPlugins;
+use crate::kit::{KitPlugins, TravelError};
 use crate::state::{GameState, StateContext, StateId, StateStack};
 use crate::testing::Harness;
 
@@ -48,13 +48,19 @@ fn rooms(world: &mut World) {
 /// way and `slice` objects a frame, the rooms, the yard entered and a
 /// walker, unsaved, at `(20, 20)`.
 fn rig(fade: f32, slice: usize) -> (Harness, Entity) {
+    rig_at(fade, slice, Vec2::ZERO)
+}
+
+/// [`rig`] with the driver's rooms spawned at `origin` (redo 8.4).
+fn rig_at(fade: f32, slice: usize, origin: Vec2) -> (Harness, Entity) {
     let mut app = App::new(Config::default()).expect("App::new failed");
     app.add_plugins(KitPlugins::set());
     app.add_plugins(
         crate::PluginSet::new().with(
             AreasPlugin::new((Spawned,))
                 .fade(fade, fade, [0.0, 0.0, 0.0, 1.0])
-                .slice_objects(slice),
+                .slice_objects(slice)
+                .origin(origin),
         ),
     );
     let mut harness = Harness::new(app);
@@ -103,6 +109,15 @@ fn room_of(harness: &Harness) -> Option<String> {
 
 fn position_of(harness: &Harness, entity: Entity) -> Vec2 {
     harness.world().get::<Transform>(entity).unwrap().position
+}
+
+/// The live entity named `name`, as `<room>.<id>`.
+fn named(harness: &Harness, name: &str) -> Entity {
+    harness
+        .world()
+        .resource::<tungsten_core::save::SaveState>()
+        .named_entity(tungsten_core::SaveId::authored(name))
+        .unwrap()
 }
 
 /// Steps until the change ends, at most 64 frames; the frames it took.
@@ -284,7 +299,7 @@ fn area_changed_reaches_a_fixed_step_reader() {
         harness.world().resource::<Seen>().0,
         [AreaChanged {
             from: Some("yard".to_owned()),
-            to: "cellar".to_owned()
+            to: Some("cellar".to_owned())
         }]
     );
 }
@@ -534,7 +549,7 @@ fn area_changed_waits_for_the_first_frame_whose_clock_runs_under_a_pause() {
         harness.world().resource::<Seen>().0,
         [AreaChanged {
             from: Some("yard".to_owned()),
-            to: "cellar".to_owned()
+            to: Some("cellar".to_owned())
         }],
         "sent in the first frame whose clock runs, so a fixed-step reader sees it"
     );
@@ -577,4 +592,143 @@ fn a_travel_keeps_the_frame_covered_when_a_cutscene_left_it_faded_out() {
         frames.iter().all(|&progress| progress == 1.0),
         "the frame stays covered from the cutscene's fade to the room's change: {frames:?}"
     );
+}
+
+// Redo 8.4: rooms at an origin, and leaving a room for the game's map.
+
+#[test]
+fn a_room_at_the_drivers_origin_moves_its_places_and_objects_by_it() {
+    let origin = Vec2::new(4_000.0, -2_000.0);
+    let (plain, _) = rig(0.0, 8);
+    let (mut moved, walker) = rig_at(0.0, 8, origin);
+    for barrel in ["yard.barrel_0", "yard.barrel_2"] {
+        let (at, from) = (
+            position_of(&moved, named(&moved, barrel)),
+            position_of(&plain, named(&plain, barrel)),
+        );
+        assert_eq!(at, from + origin, "{barrel}");
+    }
+    travel(moved.world_mut(), walker, "yard.gate").unwrap();
+    until_settled(&mut moved);
+    // The gate's rect's centre, (80, 48) in the room.
+    assert_eq!(position_of(&moved, walker), Vec2::new(80.0, 48.0) + origin);
+    let barrel = position_of(&moved, named(&moved, "yard.barrel_0"));
+    assert_eq!(
+        barrel,
+        position_of(&plain, named(&plain, "yard.barrel_0")) + origin
+    );
+}
+
+#[test]
+fn leave_unloads_the_room_into_its_record_and_lands_its_traveller_on_the_map() {
+    let (mut harness, walker) = rig(FADE, 2);
+    // A change the yard keeps: a barrel moved before leaving.
+    let barrel = named(&harness, "yard.barrel_1");
+    harness
+        .world_mut()
+        .get_mut::<Transform>(barrel)
+        .unwrap()
+        .position = Vec2::new(99.0, 7.0);
+    let out = Vec2::new(500.0, 300.0);
+    leave(harness.world_mut(), walker, out).unwrap();
+    let mut frames = Vec::new();
+    let mut changes = Vec::new();
+    for _ in 0..6 {
+        harness.step(1);
+        frames.push((
+            fade_of(&harness),
+            room_of(&harness),
+            changing(harness.world()),
+        ));
+        changes.extend(harness.events::<AreaChanged>().cloned());
+    }
+    let yard = || Some("yard".to_owned());
+    assert_eq!(
+        frames,
+        [
+            (0.0, yard(), true), // the leave begins: the clock stops
+            (0.5, yard(), true), // the fade covers
+            (1.0, None, true),   // covered: the yard unloads, the walker lands
+            (0.5, None, true),   // the fade lifts
+            (0.0, None, false),  // done
+            (0.0, None, false),
+        ]
+    );
+    changes.dedup();
+    assert_eq!(
+        changes,
+        [AreaChanged {
+            from: yard(),
+            to: None
+        }]
+    );
+    assert_eq!(position_of(&harness, walker), out);
+    assert!(!harness.world().is_alive(barrel), "the yard unloaded");
+    let world = harness.world();
+    assert!(
+        !world
+            .resource::<tungsten_core::save::SaveState>()
+            .is_loaded("yard")
+    );
+    assert!(!world.resource::<Time>().is_loading());
+    let view = world.resource::<CameraState>();
+    assert_eq!(
+        view.position + Vec2::new(640.0, 360.0) / view.zoom,
+        out,
+        "cut to it"
+    );
+    // The way back takes up the yard's record: the barrel where it was left.
+    travel(harness.world_mut(), walker, "yard.door").unwrap();
+    until_settled(&mut harness);
+    assert_eq!(room_of(&harness), yard());
+    let again = named(&harness, "yard.barrel_1");
+    assert_eq!(position_of(&harness, again), Vec2::new(99.0, 7.0));
+}
+
+#[test]
+fn leave_in_no_room_or_beside_a_waiting_change_is_refused() {
+    // No driver: no room to leave.
+    let mut bare = World::new();
+    let who = bare.spawn_with((Transform::default(),));
+    assert_eq!(leave(&mut bare, who, Vec2::ZERO), Err(LeaveError::NoRoom));
+    let (mut harness, walker) = rig(0.0, 8);
+    travel(harness.world_mut(), walker, "cellar.stairs").unwrap();
+    let waiting = Err(LeaveError::Travel(TravelError::Waiting));
+    assert_eq!(
+        leave(harness.world_mut(), walker, Vec2::ZERO),
+        waiting,
+        "a travel waits"
+    );
+    harness.step(1);
+    assert!(changing(harness.world()));
+    assert_eq!(
+        leave(harness.world_mut(), walker, Vec2::ZERO),
+        waiting,
+        "a change runs"
+    );
+    until_settled(&mut harness);
+    leave(harness.world_mut(), walker, Vec2::ZERO).unwrap();
+    assert_eq!(
+        leave(harness.world_mut(), walker, Vec2::ZERO),
+        waiting,
+        "one waits"
+    );
+    until_settled(&mut harness);
+    assert_eq!(room_of(&harness), None);
+    assert_eq!(
+        leave(harness.world_mut(), walker, Vec2::ZERO),
+        Err(LeaveError::NoRoom),
+        "out already"
+    );
+}
+
+#[test]
+fn a_start_drops_a_waiting_leave() {
+    let (mut harness, walker) = rig(0.0, 8);
+    leave(harness.world_mut(), walker, Vec2::new(500.0, 300.0)).unwrap();
+    start(harness.world_mut(), "cellar").unwrap();
+    harness.step(2);
+    assert!(!changing(harness.world()));
+    assert_eq!(room_of(&harness).as_deref(), Some("cellar"));
+    assert_eq!(position_of(&harness, walker), Vec2::new(20.0, 20.0));
 }
