@@ -12,8 +12,9 @@
 //! conduction, `gun` the gun and its shots, `dummy` the training dummy,
 //! `enemies` the bestiary and `props` the crates and kegs; `hud` the bars;
 //! `tomes` the books, their panel, the take and the strip; `items` the
-//! satchel, `rooms` the cellar. The shell's own tests run in the
-//! template, on the same bytes, which `just repo-check` holds.
+//! satchel, `rooms` the cellar, `story` the lamplighter's quest. The
+//! shell's own tests run in the template, on the same bytes, which
+//! `just repo-check` holds.
 
 mod areas;
 mod audio;
@@ -45,6 +46,7 @@ mod saves;
 mod seam;
 mod spawning;
 mod spells;
+mod story;
 mod tomes;
 mod workers;
 

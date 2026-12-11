@@ -1081,6 +1081,9 @@
       },
       "statuses": {
         "path": "data/cue_rules/statuses.json"
+      },
+      "story": {
+        "path": "data/cue_rules/story.json"
       }
     },
     "damage_types": {
@@ -1398,6 +1401,21 @@
       },
       "mana_draught": {
         "path": "data/item_bases/mana_draught.json"
+      }
+    },
+    "dialogue": {
+      "lamplighter": {
+        "path": "data/dialogue/lamplighter.json"
+      }
+    },
+    "quests": {
+      "lost_lantern": {
+        "path": "data/quests/lost_lantern.json"
+      }
+    },
+    "speakers": {
+      "lamplighter": {
+        "path": "data/speakers/lamplighter.json"
       }
     }
   },
@@ -2550,6 +2568,9 @@
     },
     "keepsake": {
       "path": "prefabs/keepsake.json"
+    },
+    "lamplighter": {
+      "path": "prefabs/lamplighter.json"
     }
   },
   "shaders": {
@@ -16174,6 +16195,9 @@
     },
     "item_tooltip": {
       "path": "ui/game/item_tooltip.json"
+    },
+    "dialogue": {
+      "path": "ui/game/dialogue.json"
     }
   },
   "ui_themes": {

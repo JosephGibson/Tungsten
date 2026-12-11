@@ -5,6 +5,7 @@
 use tungsten::areas::AreasPlugin;
 use tungsten::items::ItemsUiPlugin;
 use tungsten::kit::{ChemistryPlugin, KitPlugins, add_hit_prep};
+use tungsten::story::StoryUiPlugin;
 use tungsten::{App, GameState, SceneEntity, StateId};
 
 use crate::features::audio::AudioPlugin;
@@ -83,9 +84,9 @@ pub fn kit_plugins() -> tungsten::core::PluginSet {
 }
 
 /// Registers the game with `app`: the kit's plugins ([`kit_plugins`]) and
-/// 01's `armour` hit preparation, the shell, the item screens and the
-/// rooms' driver, then the features, the cursor last, and the shell's boot
-/// splash.
+/// 01's `armour` hit preparation, the shell, the item screens, the
+/// dialogue box and the rooms' driver, then the features, the cursor last,
+/// and the shell's boot splash.
 pub fn register(app: &mut App, info: GameInfo) {
     app.add_plugins(kit_plugins());
     // Before the manifest loads, whose blasts and impacts name it.
@@ -93,8 +94,10 @@ pub fn register(app: &mut App, info: GameInfo) {
     app.world_mut()
         .insert_resource(crate::shared::Bursts::new().with_cap(crate::shared::BURST_CAP));
     app.add_plugin(ShellPlugin::new(info));
-    // The satchel's screens, over the shell's, and the rooms' driver.
+    // The satchel's screens and the dialogue box, over the shell's, and
+    // the rooms' driver.
     app.add_plugin(ItemsUiPlugin);
+    app.add_plugin(StoryUiPlugin);
     let scene = (SceneEntity { state_id: GAMEPLAY },);
     app.add_plugin(AreasPlugin::new(scene).origin(rooms::ROOMS_AT));
     app.add_plugin(LevelPlugin);

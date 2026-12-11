@@ -1,0 +1,10 @@
+[
+  {
+    "on": "interacted",
+    "flags": { "all": ["lamplighter.called"] },
+    "do": [
+      { "flag": { "name": "lamplighter.called", "set": false, "target": "game" } },
+      { "dialogue": "lamplighter" }
+    ]
+  }
+]
