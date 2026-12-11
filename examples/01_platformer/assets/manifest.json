@@ -16219,5 +16219,80 @@
     "cellar": {
       "path": "tilesets/cellar.json"
     }
+  },
+  "aseprite": {
+    "ex10_keepsake": {
+      "expect": {
+        "anchor": true,
+        "clips": {
+          "icon": {
+            "durations": [
+              100
+            ],
+            "frames": 1,
+            "looping": false
+          },
+          "world": {
+            "durations": [
+              100
+            ],
+            "frames": 1,
+            "looping": false
+          }
+        },
+        "count": 2,
+        "size": [
+          36,
+          36
+        ]
+      },
+      "filter": "nearest",
+      "normal_map": {
+        "derive": "bevel"
+      },
+      "path": "sprites/hand/ex10_keepsake.aseprite"
+    },
+    "ex10_villager": {
+      "emissive_mask": {
+        "colors": [
+          "#f67c28",
+          "#ffc050"
+        ]
+      },
+      "expect": {
+        "anchor": true,
+        "clips": {
+          "idle": {
+            "durations": [
+              260,
+              200,
+              260,
+              200
+            ],
+            "frames": 4,
+            "looping": true
+          },
+          "talk": {
+            "durations": [
+              200,
+              180
+            ],
+            "frames": 2,
+            "looping": true
+          }
+        },
+        "count": 6,
+        "feet": 60,
+        "size": [
+          64,
+          64
+        ]
+      },
+      "filter": "nearest",
+      "normal_map": {
+        "derive": "bevel"
+      },
+      "path": "sprites/hand/ex10_villager.aseprite"
+    }
   }
 }

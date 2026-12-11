@@ -12,6 +12,7 @@ from PIL import __version__ as pillow_version
 from art import TOOLS, art_families, auxiliary, build_art, relief, validate_sets, validate_sprites
 from effects import LINEAR_FILTER
 from level import build_level, opaque_tiles, tiled_text
+from pixels import grade, outline, ramp, shade, to_image
 from placement import floating
 from sfx import HAND_AUTHORED_SOUNDS, LOOPS, MUSIC, SOUNDS, build_sounds, seam_problem
 
@@ -964,6 +965,62 @@ def wavs(music):
     return build
 
 
+# The satchel's draughts (e01-refresh): one round flask with a cork, its
+# tonic red as the HUD's health liquid or blue as its mana, 36 × 36 as the
+# HUD's icons, unlit and on a clear ground, which the satchel's cell frames.
+DRAUGHT=36
+# Each tonic's body, dark to light, its surface line, its surface's far
+# half, its left edge and its underside, in the HUD liquids' symbols
+# (`effects.LIQUID_RAMPS`).
+DRAUGHT_TONICS={
+    'health':(('Θ','M','ϑ','z'),'+','F','M','Θ'),
+    'mana':(('И','Й','Й','З'),'Ю','Ю','И','И'),
+}
+
+
+def draught(tonic):
+    """A draught's flask, lit by the moon from above and the right: a round
+    belly two thirds full of `tonic`, graded as a dome, its surface a lit
+    line over its far half; clear glass above it with the night through
+    it, lit along its top, rimmed down its right and dark along its left
+    and underside, a crisp glint at its upper right; a pale lip and a cork;
+    the whole outlined once in `o`. No glow."""
+    body,surface,far,left,under=DRAUGHT_TONICS[tonic]
+    cx,cy,r,level=17.5,24,10.6,20
+    belly={(x,y) for y in range(DRAUGHT) for x in range(DRAUGHT) if (x-cx)**2+(y-cy)**2<=r*r}
+    glass=belly|{(x,y) for x in range(15,21) for y in range(10,16)}
+    liquid={p for p in glass if p[1]>=level}
+    px=grade(liquid,body,light=(0.5,-0.75,0.55),spread=0.2,fall=0.2,bias=0.2)
+    for x,y in glass-liquid:
+        px[(x,y)]=ramp(0.45+0.35*(x-cx)/r,('β','α','α','δ'),x,y,0.25)
+    for x,y in glass:
+        if y==level:px[(x,y)]=surface
+        elif y==level-1 and abs(x-cx)<r-4.5:px[(x,y)]=far
+    for x,y in glass:
+        wet=y>=level
+        if (x,y-1) not in glass:px[(x,y)]='Ѳ' if x>cx-5 else 'ѣ'
+        elif (x+1,y) not in glass and y<=cy+6:px[(x,y)]='ѣ' if wet else 'Ѳ'
+        elif (x-1,y) not in glass:px[(x,y)]=left if wet else 'Ѣ'
+        elif (x+1,y) not in glass or (x,y+1) not in glass:px[(x,y)]=under
+    px.update({(22,17):'Ѵ',(23,18):'Ψ',(23,19):'Ψ',(25,22):'Ѵ'})
+    for x in range(14,22):
+        px[(x,8)]='Ѵ' if x>17 else 'Ѳ'
+        px[(x,9)]='ѣ' if x>18 else 'Ѣ'
+    px.update(shade({(x,y) for x in range(15,21) for y in range(4,8)},'a',light='П',shadow='"',back='"',rim='У'))
+    px[(16,5)]=px[(19,6)]='"'
+    return outline(px,'o',(DRAUGHT,DRAUGHT))
+
+
+def items_family(made,stage):
+    """The draughts' files and entries, written here rather than as
+    `made.images`, whose check sizes a sprite `art` doesn't list at 64 px;
+    their family file's `expect` holds them to 36 × 36."""
+    for tonic in DRAUGHT_TONICS:
+        name=f'icon_{tonic}_draught';path=f'sprites/{name}.png'
+        made.files['assets/'+path]=png(to_image(draught(tonic),(DRAUGHT,DRAUGHT)))
+        made.entries[('sprites','ex10_'+name)]=dict(path=path,filter='nearest')
+
+
 # Every output's family by name and its builder, `build(made, stage)`. Each
 # is a file in `families/` that runs this script with `--family`, and its
 # `uses` name the families whose code or art its outputs draw on, which
@@ -990,6 +1047,8 @@ FAMILIES={
     'backdrops':art('backdrops'),
     'effects':art('effects'),
     'tomes':art('tomes'),
+    # The satchel's draughts, drawn here (`draught`).
+    'items':items_family,
     # The actors' bodies, from their rigs' table and the hurtboxes their ice
     # is fitted to.
     'bodies':bodies_family,

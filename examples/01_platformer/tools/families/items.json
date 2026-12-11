@@ -1,10 +1,9 @@
 {
-  "lock": false,
-  "assets": {
-    "sprites": {
-      "ex10_icon_health_draught": { "path": "sprites/icon_health_draught.png", "filter": "nearest", "expect": { "size": [36, 36] } },
-      "ex10_icon_mana_draught": { "path": "sprites/icon_mana_draught.png", "filter": "nearest", "expect": { "size": [36, 36] } }
-    }
+  "builder": ["python3", "-B", "tools/generate.py", "--family", "items", "--out", "{out}", "--stage", "{stage}"],
+  "inputs": ["tools/*.py", "tools/*.json", "tools/content/**/*", "tools/shaders/**/*", "tools/requirements.txt", "../../templates/basic/tools/toolkit/*.py"],
+  "expect": {
+    "sprites.ex10_icon_health_draught": {"size": [36, 36]},
+    "sprites.ex10_icon_mana_draught": {"size": [36, 36]}
   },
   "palette": [
     "#ffffff01", "#ffffff03", "#ffffff05", "#ffffff08", "#ffffff11", "#ffffff18", "#0b0b10", "#0c0c11", "#0d0d12", "#0e0e13", "#0f0f14", "#101015",
@@ -27,5 +26,9 @@
     "#84d640", "#b4ee6a", "#e2ffac", "#84d6400e", "#84d6401a", "#84d6402a", "#84d64040", "#b4ee6a60", "#e2ffac96", "#223e36", "#366254", "#548874",
     "#7cb098", "#acd8c2"
   ],
-  "notes": "The satchel's two draughts, 36 × 36 as the HUD's ex10_icon_* tiles are: the health draught, a red tonic in a round glass flask with a cork, and the mana draught, the same flask with a blue tonic. Every pixel is a symbol in palette.json; the moon lights each from above and the right, its glass rimmed on the right and its underside in shadow, the whole outlined once in o. No glow: glow lives in seams, runes and gems."
+  "notes": "The satchel's two draughts, 36 × 36 as the HUD's ex10_icon_* tiles are: the health draught, a red tonic in a round glass flask with a cork, and the mana draught, the same flask with a blue tonic. Every pixel is a symbol in palette.json; the moon lights each from above and the right, its glass rimmed on the right and its underside in shadow, the whole outlined once in o. No glow: glow lives in seams, runes and gems.",
+  "scenes": [
+    { "name": "sheet", "render": ["--sheet", "sprite:ex10_icon_health_draught,sprite:ex10_icon_mana_draught,sprite:ex10_keepsake_0,sprite:ex10_keepsake_1,animation:ex10_villager_idle,animation:ex10_villager_talk"] },
+    { "name": "lamplighter", "render": ["--sheet", "animation:ex10_villager_idle,animation:ex10_villager_talk", "--loop", "2..41/3"] }
+  ]
 }
