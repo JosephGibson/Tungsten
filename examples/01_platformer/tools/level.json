@@ -96,6 +96,11 @@
       "y": 34
     },
     {
+      "name": "prefab.cellar_door",
+      "x": 206.5,
+      "y": 63
+    },
+    {
       "name": "walk_start",
       "x": 36.375,
       "y": 36

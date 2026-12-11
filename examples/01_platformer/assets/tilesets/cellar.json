@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "tiles": [
+    { "sprite": "ex10_basalt_0" },
+    { "sprite": "ex10_basalt_top_0" },
+    { "sprite": "ex10_wet_back_5_1" }
+  ]
+}

@@ -2541,6 +2541,15 @@
     },
     "wisp_embers": {
       "path": "prefabs/wisp_embers.json"
+    },
+    "cellar_door": {
+      "path": "prefabs/cellar_door.json"
+    },
+    "cellar_exit": {
+      "path": "prefabs/cellar_exit.json"
+    },
+    "keepsake": {
+      "path": "prefabs/keepsake.json"
     }
   },
   "shaders": {
@@ -16170,6 +16179,16 @@
   "ui_themes": {
     "shell": {
       "path": "ui/themes/shell.json"
+    }
+  },
+  "rooms": {
+    "cellar": {
+      "path": "rooms/cellar.json"
+    }
+  },
+  "tilesets": {
+    "cellar": {
+      "path": "tilesets/cellar.json"
     }
   }
 }

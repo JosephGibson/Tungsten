@@ -51,6 +51,7 @@ use crate::features::enemies::drops::{self, Orb};
 use crate::features::enemies::{self, troll};
 use crate::features::level::components::Hazard;
 use crate::features::level::lava::{self, Lava};
+use crate::features::level::rooms;
 use crate::features::props;
 use crate::features::run::Run;
 use crate::features::tomes::{Tome, Tomes};
@@ -1377,8 +1378,9 @@ pub fn summary(save: &SaveGame) -> String {
 /// gives way to the saved entries. Then the engine lays the named objects'
 /// changes over their fresh spawn, spawns its records and puts the saved
 /// resources and every reference back (`restore_world`), its report's lines
-/// logged. Last it gives each restored entity what its spawn gives beyond
-/// its saved state ([`rebuild`]).
+/// logged. Then it gives each restored entity what its spawn gives beyond
+/// its saved state ([`rebuild`]), and last starts the room the player
+/// stands in, if any ([`rooms::room_at`]).
 ///
 /// # Errors
 ///
@@ -1405,6 +1407,15 @@ pub fn restore(world: &mut World, save: &SaveGame) -> Result<(), RestoreError> {
         }
     }
     rebuild(world);
+    // A save made in a room continues there: the room the player stands in
+    // starts, taking back its kept record.
+    let at = world.get::<Position>(world.resource::<Run>().player);
+    let room = at.and_then(|at| rooms::room_at(world, at.0));
+    if let Some(room) = room.map(|(room, ..)| room.to_owned())
+        && let Err(err) = tungsten::areas::start(world, &room)
+    {
+        log::warn!("The save's room `{room}` did not start: {err}");
+    }
     Ok(())
 }
 

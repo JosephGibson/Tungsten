@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "cell": [64, 64],
+  "size": [20, 10],
+  "tileset": "cellar",
+  "layers": [
+    { "name": "back" },
+    { "name": "stone" },
+    { "name": "solid", "kind": "collision" }
+  ],
+  "shapes": [
+    { "id": "back_wall", "rect": [1, 1, 18, 8], "tile": "ex10_wet_back_5_1", "layers": ["back"] },
+    { "id": "ceiling", "rect": [0, 0, 20, 1], "tile": "ex10_basalt_0", "layers": ["stone", "solid"] },
+    { "id": "west_wall", "rect": [0, 1, 1, 8], "tile": "ex10_basalt_0", "layers": ["stone", "solid"] },
+    { "id": "east_wall", "rect": [19, 1, 1, 8], "tile": "ex10_basalt_0", "layers": ["stone", "solid"] },
+    { "id": "floor", "rect": [0, 9, 20, 1], "tile": "ex10_basalt_top_0", "layers": ["stone", "solid"] }
+  ],
+  "objects": [
+    { "id": "exit", "prefab": "cellar_exit", "at": [2.5, 8.5] },
+    { "id": "keepsake", "prefab": "keepsake", "at": [16, 8.4375] }
+  ],
+  "places": [
+    { "id": "entry", "point": [4.75, 7.5] }
+  ]
+}

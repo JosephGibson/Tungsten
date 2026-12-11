@@ -1,0 +1,6 @@
+{
+  "components": {
+    "interactable": { "verb": "Enter", "radius": 64, "offset": [0, -48] },
+    "cues": { "interacted": [{ "travel": "cellar.entry" }] }
+  }
+}

@@ -6,13 +6,16 @@ use std::f32::consts::TAU;
 use glam::{Vec2, Vec3};
 use tungsten::SceneEntity;
 use tungsten::core::{
-    AmbientLight, AssetRegistry, CameraRig, Collider, Entity, Light, LightKind, MaterialRegistry,
-    Position, Settings, Shape, Sprite, Time, Transform, Visibility, World,
+    AmbientLight, AssetRegistry, CameraBounds, CameraRig, Collider, Entity, Light, LightKind,
+    MaterialRegistry, Position, Settings, Shape, Sprite, TilemapRegistry, Time, Transform,
+    Visibility, World,
 };
 use tungsten::kit::{LocalOffset, spawn_child};
 
 use super::components::{Area, AreaLight, Glow, GlowParts, Zoom};
-use super::{AMBIENT, AMBIENT_INDOOR, AREA_FADE, LIGHT_EASE, MOONLIGHT_INTENSITY, TILE};
+use super::{
+    AMBIENT, AMBIENT_INDOOR, AREA_FADE, LIGHT_EASE, MAP, MOONLIGHT_INTENSITY, TILE, rooms,
+};
 use crate::features::player::components::Player;
 use crate::features::run::Run;
 use crate::game::GAMEPLAY;
@@ -33,14 +36,26 @@ pub const PLAYER_LIGHT_PRIORITY: u8 = 1;
 
 /// `level_zoom`: the player's camera rig, which its prefab gives a view of
 /// [`CAMERA_ROWS`](super::CAMERA_ROWS) rows of tiles in the window's height, takes the
-/// player's [`Zoom`].
+/// player's [`Zoom`], and keeps to the box of the room the player stands in
+/// ([`rooms::room_at`]), else the map's: in the frame a travel lands it,
+/// before the camera's update takes the travel's cut.
 pub fn zoom(world: &mut World) {
     let Some(player) = world.get_resource::<Run>().map(|run| run.player) else {
         return;
     };
     let zoom = world.get_resource::<Zoom>().map_or(1.0, |zoom| zoom.0);
+    let at = world.get::<Position>(player).map_or(Vec2::ZERO, |at| at.0);
+    let bounds = rooms::room_at(world, at)
+        .map(|(_, far)| (rooms::ROOMS_AT, far))
+        .or_else(|| {
+            let map = world.get_resource::<TilemapRegistry>()?.get(MAP)?;
+            Some((Vec2::ZERO, map.pixel_size()))
+        });
     if let Some(rig) = world.get_mut::<CameraRig>(player) {
         rig.zoom = zoom;
+        if let Some((min, max)) = bounds {
+            rig.bounds = Some(CameraBounds::new(min, max));
+        }
     }
 }
 

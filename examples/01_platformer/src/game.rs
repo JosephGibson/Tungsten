@@ -2,9 +2,10 @@
 //! `register`, which adds the kit, the shell and the game's features.
 //! `save.rs` holds the rest of it.
 
+use tungsten::areas::AreasPlugin;
 use tungsten::items::ItemsUiPlugin;
 use tungsten::kit::{ChemistryPlugin, KitPlugins, add_hit_prep};
-use tungsten::{App, GameState, StateId};
+use tungsten::{App, GameState, SceneEntity, StateId};
 
 use crate::features::audio::AudioPlugin;
 use crate::features::combat::CombatPlugin;
@@ -12,7 +13,7 @@ use crate::features::dummy::DummyPlugin;
 use crate::features::elements::{CASCADE_BOUND, CASCADE_CAP, ElementsPlugin, cascade, systems};
 use crate::features::enemies::{self, EnemiesPlugin, armour};
 use crate::features::gun::GunPlugin;
-use crate::features::level::{CursorPlugin, LevelPlugin, lava};
+use crate::features::level::{CursorPlugin, LevelPlugin, lava, rooms};
 use crate::features::lightning::LightningPlugin;
 use crate::features::player::PlayerPlugin;
 use crate::features::props::{self, PropsPlugin};
@@ -82,8 +83,9 @@ pub fn kit_plugins() -> tungsten::core::PluginSet {
 }
 
 /// Registers the game with `app`: the kit's plugins ([`kit_plugins`]) and
-/// 01's `armour` hit preparation, the shell and the item screens, then the
-/// features, the cursor last, and the shell's boot splash.
+/// 01's `armour` hit preparation, the shell, the item screens and the
+/// rooms' driver, then the features, the cursor last, and the shell's boot
+/// splash.
 pub fn register(app: &mut App, info: GameInfo) {
     app.add_plugins(kit_plugins());
     // Before the manifest loads, whose blasts and impacts name it.
@@ -91,8 +93,10 @@ pub fn register(app: &mut App, info: GameInfo) {
     app.world_mut()
         .insert_resource(crate::shared::Bursts::new().with_cap(crate::shared::BURST_CAP));
     app.add_plugin(ShellPlugin::new(info));
-    // The satchel's screens, over the shell's.
+    // The satchel's screens, over the shell's, and the rooms' driver.
     app.add_plugin(ItemsUiPlugin);
+    let scene = (SceneEntity { state_id: GAMEPLAY },);
+    app.add_plugin(AreasPlugin::new(scene).origin(rooms::ROOMS_AT));
     app.add_plugin(LevelPlugin);
     app.add_plugin(PlayerPlugin);
     app.add_plugin(RunPlugin);

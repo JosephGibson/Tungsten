@@ -12,6 +12,7 @@ pub mod draw;
 pub mod elevator;
 pub mod geyser;
 pub mod lava;
+pub mod rooms;
 pub mod systems;
 pub mod title;
 
@@ -25,7 +26,9 @@ use tungsten::core::{
     Position, RigidBodyBundle, Schedule, SpawnContext, Stage, TilemapInstance, TilemapRegistry,
     Transform, World, system,
 };
-use tungsten::kit::{Phase, StateMachine, TRANSFORM_PROPAGATE, Tags, WorldBounds, ensure_phases};
+use tungsten::kit::{
+    Interacted, Phase, StateMachine, TRANSFORM_PROPAGATE, Tags, WorldBounds, ensure_phases,
+};
 use tungsten::plugins::{CAMERA_UPDATE, PARTICLE_COUNT_REFRESH, PHYSICS_SYNC};
 use tungsten::{Extracts, Plugin, SceneEntity};
 
@@ -52,8 +55,9 @@ pub const SPAWN_MARKER: &str = "spawn";
 /// The map's place whose row a fall ends the run below: `tools/level.json`'s
 /// `kill_row`, which the player's rule reads at its spawn.
 pub const KILL_MARKER: &str = "kill";
-/// How far past the loaded map's edges the box the bodies live in reaches:
-/// two tiles a side, eight above and below. That box is the run's
+/// How far past the loaded map's edges, and each room's ([`rooms::boxes`]),
+/// the box the bodies live in reaches: two tiles a side, eight above and
+/// below. That box is the run's
 /// `WorldBounds` ([`spawn`]): past it, one has escaped the level. A toy, a
 /// prop, the dummy or an enemy whose point, its sprite's top-left corner,
 /// leaves it goes at the frame's flush (its prefab's `despawn_outside`),
@@ -152,6 +156,11 @@ impl Plugin for LevelPlugin {
             lava::throw(world, &mut bites);
         });
         schedule.add(Stage::FixedUpdate, Phase::React.join(throw));
+        let mut presses = EventCursor::<Interacted>::new();
+        let exits = system("level_exits", move |world: &mut World| {
+            rooms::exits(world, &mut presses);
+        });
+        schedule.add(Stage::FixedUpdate, Phase::React.join(exits));
         schedule.add(
             Stage::PostUpdate,
             Phase::Present.join(system("elevator_look", elevator::look)),
@@ -197,8 +206,10 @@ impl Plugin for CursorPlugin {
 /// ([`SaveId::authored`]), the level's box and the start's boundary
 /// ([`boundary`]), the basins' chill and crust ([`lava::start`]), the geysers' cycles
 /// ([`geyser::start`]), the elevators' decks listed ([`elevator::start`]),
+/// each prefab a map point names, the cellar's door ([`spawn_placed`]),
 /// the moon's light, the area's light, the midnight ambient and the post stack. The player's
-/// prefab carries the run's camera, a rig bounded by the map. Returns the
+/// prefab carries the run's camera, a rig bounded by the map or the room it
+/// stands in ([`systems::zoom`]). Returns the
 /// objects in layer and file order.
 ///
 /// # Panics
@@ -239,7 +250,8 @@ pub fn spawn(world: &mut World) -> Vec<Entity> {
         }
     }
     world.insert_resource(SavedNames(named));
-    // The box the bodies live in, the loaded map grown by `LEVEL_PAD`:
+    // The box the bodies live in, the loaded map and the rooms grown by
+    // `LEVEL_PAD`:
     // what the kit's `despawn_outside` rules on the toys', props', dummy's
     // and enemies' prefabs leave, and the player's and the lightning's read.
     let size = world
@@ -247,7 +259,10 @@ pub fn spawn(world: &mut World) -> Vec<Entity> {
         .and_then(|maps| maps.get(MAP))
         .expect("the level's map loads with the manifest")
         .pixel_size();
-    let bounds = WorldBounds::new(-LEVEL_PAD, size + LEVEL_PAD);
+    let bounds = WorldBounds::new(
+        -LEVEL_PAD,
+        rooms::boxes(world).fold(size, |far, (_, room)| far.max(room)) + LEVEL_PAD,
+    );
     world.insert_resource(bounds);
     let [min, max] = boundary(&bounds);
     world.spawn_with(
@@ -260,6 +275,7 @@ pub fn spawn(world: &mut World) -> Vec<Entity> {
     );
     geyser::start(world);
     elevator::start(world);
+    spawn_placed(world);
     let mut moon = Light::directional(MOONLIGHT, -std::f32::consts::FRAC_PI_4);
     moon.intensity = MOONLIGHT_INTENSITY;
     world.spawn_with((
@@ -329,8 +345,10 @@ fn saved(world: &World, entity: Entity) -> bool {
 }
 
 /// Undoes what [`spawn`] set beyond its entities, which leave with
-/// gameplay: the area's light, the ambient light and the post stack.
+/// gameplay, and despawns a room left loaded ([`rooms::despawn`]): the
+/// area's light, the ambient light and the post stack.
 pub fn despawn(world: &mut World) {
+    rooms::despawn(world);
     world.remove_resource::<SavedNames>();
     world.remove_resource::<elevator::Decks>();
     world.remove_resource::<WorldBounds>();
@@ -383,6 +401,38 @@ pub fn markers(world: &World, name: &str) -> Vec<Vec2> {
         .filter(|object| object.class.is_empty() && object.name == name)
         .map(|object| object.position)
         .collect()
+}
+
+/// The prefix of a map marker's name that spawns the prefab the rest of
+/// it names ([`spawn_placed`]).
+pub const PLACED: &str = "prefab.";
+
+/// Spawns at each map marker named `prefab.<id>` prefab `id`, owned by
+/// gameplay: the cellar's door at its feet's point ([`rooms::DOOR`]).
+pub fn spawn_placed(world: &mut World) {
+    let Some(map) = world
+        .get_resource::<TilemapRegistry>()
+        .and_then(|maps| maps.get(MAP))
+    else {
+        return;
+    };
+    let placed: Vec<(String, Vec2)> = map
+        .object_layers
+        .iter()
+        .flat_map(|layer| &layer.objects)
+        .filter(|object| object.class.is_empty())
+        .filter_map(|object| {
+            let id = object.name.strip_prefix(PLACED)?;
+            Some((id.to_owned(), object.position))
+        })
+        .collect();
+    for (id, at) in placed {
+        let prefab = world.prepare_prefab(&id, at.to_array());
+        let scene = (SceneEntity { state_id: GAMEPLAY },);
+        if let Err(err) = prefab.map(|prefab| prefab.with(scene).spawn(world)) {
+            log::warn!("the map's `{PLACED}{id}`: {err}");
+        }
+    }
 }
 
 /// The boxes of every map marker named `name` that has a size, objects
