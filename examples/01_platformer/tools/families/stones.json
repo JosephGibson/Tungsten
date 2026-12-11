@@ -8,5 +8,8 @@
     "sprites.ex10_stone_medium_1": {"size": [32, 32], "feet": 31},
     "sprites.ex10_stone_small_0": {"size": [32, 32], "feet": 31},
     "sprites.ex10_stone_small_1": {"size": [32, 32], "feet": 31}
+  },
+  "checks": {
+    "lit": {"ambient": [0.62, 0.62, 0.57], "light": {"color": [1, 0.43, 0.14], "intensity": 1.2, "radius": 175, "at": [0, 0]}, "clip": 0.05, "dark": 0.7}
   }
 }

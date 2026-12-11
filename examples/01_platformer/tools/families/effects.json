@@ -81,5 +81,9 @@
     "sprites.ex10_toxic_flask_burst_3": {"size": [96, 96]},
     "sprites.ex10_toxic_flask_burst_4": {"size": [96, 96]},
     "sprites.ex10_toxic_flask_burst_5": {"size": [96, 96]}
+  },
+  "checks": {
+    "lit": {"ambient": [0.62, 0.62, 0.57], "light": {"color": [1, 0.43, 0.14], "intensity": 1.2, "radius": 175, "at": [0, 0]}, "clip": 0.05, "dark": 0.7, "skip": ["sprites.ex10_fire_*"]},
+    "overlay": {"ids": ["sprites.ex10_halo", "sprites.ex10_hurt_edge", "sprites.ex10_push_dust_5", "sprites.ex10_push_dust_6", "sprites.ex10_snowball_burst_5"], "over": "#000000", "most": 95}
   }
 }
