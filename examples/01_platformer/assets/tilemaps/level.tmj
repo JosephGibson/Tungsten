@@ -1384,7 +1384,7 @@
         {"height": 0, "id": 875, "name": "shot_iron_face", "point": true, "properties": [], "rotation": 0, "type": "", "visible": true, "width": 0, "x": 19584, "y": 3488.0},
         {"height": 0, "id": 876, "name": "shot_bridge_deck", "point": true, "properties": [], "rotation": 0, "type": "", "visible": true, "width": 0, "x": 3584, "y": 2176},
         {"height": 0, "id": 877, "name": "prefab.cellar_door", "point": true, "properties": [], "rotation": 0, "type": "", "visible": true, "width": 0, "x": 13216.0, "y": 4032},
-        {"height": 0, "id": 878, "name": "prefab.lamplighter", "point": true, "properties": [], "rotation": 0, "type": "", "visible": true, "width": 0, "x": 13456.0, "y": 3939.0},
+        {"height": 0, "id": 878, "name": "prefab.lamplighter", "point": true, "properties": [], "rotation": 0, "type": "", "visible": true, "width": 0, "x": 13440, "y": 4032},
         {"height": 0, "id": 879, "name": "walk_start", "point": true, "properties": [], "rotation": 0, "type": "", "visible": true, "width": 0, "x": 2328.0, "y": 2304},
         {"height": 2048, "id": 880, "name": "pit", "properties": [], "rotation": 0, "type": "", "visible": true, "width": 1536, "x": 3072, "y": 2304},
         {"height": 64, "id": 881, "name": "pit_shelf", "properties": [], "rotation": 0, "type": "", "visible": true, "width": 128, "x": 3520, "y": 4224},

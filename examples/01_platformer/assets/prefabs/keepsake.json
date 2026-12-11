@@ -1,7 +1,7 @@
 {
-  "sprite": { "asset_id": "ex10_icon_wisp", "z_order": 12 },
+  "sprite": { "asset_id": "ex10_keepsake_1", "z_order": 12 },
   "components": {
-    "pickup": { "shape": { "circle": 18 }, "offset": [18, 18], "filter": { "all": ["team.player"] } },
-    "ground_item": { "item": "keepsake", "offset": [18, -6] }
+    "pickup": { "shape": { "circle": 18 }, "offset": [0, -18], "filter": { "all": ["team.player"] } },
+    "ground_item": { "item": "keepsake", "offset": [0, -6] }
   }
 }

@@ -19,9 +19,11 @@ use tungsten::kit::{
 use tungsten::story::DIALOGUE_SCREEN;
 use tungsten::testing::UiHarness;
 
-use crate::{calm, harness, mana, player_entity, run, settle, tap, teleport, top};
+use crate::{
+    body_offset, calm, harness, mana, player_entity, player_half, run, settle, tap, teleport, top,
+};
 
-/// The lamplighter's place, its sprite's top-left.
+/// The lamplighter's place, its sprite's anchor at its feet.
 const PLACE: &str = "prefab.lamplighter";
 const QUEST: &str = "lost_lantern";
 const ACCEPT: &str = "I'll bring it up.";
@@ -43,11 +45,15 @@ fn begin() -> UiHarness {
     harness
 }
 
-/// Stands the player at the lamplighter, landed.
+/// Stands the player at the lamplighter, its feet on his place's floor.
 fn stand(harness: &mut UiHarness) {
-    let at = level::marker(harness.world(), PLACE).expect("the map places the lamplighter");
+    let feet = level::marker(harness.world(), PLACE).expect("the map places the lamplighter");
     let player = player_entity(harness);
-    teleport(harness, player, at + Vec2::splat(48.0));
+    teleport(
+        harness,
+        player,
+        feet - Vec2::new(0.0, player_half().y + 0.5),
+    );
     harness.step(30);
 }
 
@@ -182,17 +188,23 @@ fn take_lantern(harness: &mut UiHarness) {
         .query::<(Entity, &Saved)>()
         .find(|(_, saved)| saved.id() == lantern);
     let (lantern, _) = found.expect("the lantern on the cellar's floor");
-    let at = world.get::<Transform>(lantern).unwrap().position;
+    let foot = world.get::<Transform>(lantern).unwrap().position;
     let player = player_entity(harness);
-    teleport(harness, player, at + Vec2::new(18.0, 0.0));
+    teleport(
+        harness,
+        player,
+        foot - Vec2::new(0.0, player_half().y + 0.5),
+    );
     harness.step(10);
     assert_eq!(held(harness, "keepsake"), 1, "taken");
 }
 
 /// Leaves the cellar through the areas driver, as its exit does, to
-/// stand at the lamplighter.
+/// stand at the lamplighter: a landing is the body's corner, its feet
+/// on his place's floor.
 fn leave(harness: &mut UiHarness) {
-    let at = level::marker(harness.world(), PLACE).expect("the lamplighter's place");
+    let feet = level::marker(harness.world(), PLACE).expect("the lamplighter's place");
+    let at = feet - Vec2::new(0.0, player_half().y + 0.5) - body_offset();
     let player = player_entity(harness);
     areas::leave(harness.world_mut(), player, at).expect("a leave");
     for _ in 0..300 {

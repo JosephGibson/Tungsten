@@ -1,6 +1,7 @@
 {
-  "sprite": { "asset_id": "ex10_player_idle_1_left", "z_order": 9, "color": [200, 140, 90, 255] },
+  "sprite": { "asset_id": "ex10_villager_0", "z_order": 9 },
   "components": {
+    "animation": { "id": "ex10_villager_idle" },
     "interactable": { "verb": "Talk", "radius": 64, "offset": [0, -64] },
     "cues": { "interacted": [{ "flag": { "name": "lamplighter.called", "target": "game" } }] }
   }

@@ -183,9 +183,13 @@ fn held(harness: &UiHarness) -> usize {
 /// Walks onto the cellar's keepsake, which goes into the satchel.
 fn take_keepsake(harness: &mut UiHarness) {
     let keepsake = object(harness, "cellar.keepsake").expect("the keepsake on the floor");
-    let at = harness.world().get::<Transform>(keepsake).unwrap().position;
+    let foot = harness.world().get::<Transform>(keepsake).unwrap().position;
     let player = player_entity(harness);
-    teleport(harness, player, at + Vec2::new(18.0, 0.0));
+    teleport(
+        harness,
+        player,
+        foot - Vec2::new(0.0, player_half().y + 0.5),
+    );
     harness.step(10);
     assert_eq!(held(harness), 1, "taken");
 }

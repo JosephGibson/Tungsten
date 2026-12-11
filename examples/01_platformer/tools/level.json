@@ -102,8 +102,8 @@
     },
     {
       "name": "prefab.lamplighter",
-      "x": 210.25,
-      "y": 61.546875
+      "x": 210,
+      "y": 63
     },
     {
       "name": "walk_start",

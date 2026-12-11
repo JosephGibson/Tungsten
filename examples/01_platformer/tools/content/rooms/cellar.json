@@ -17,7 +17,7 @@
   ],
   "objects": [
     { "id": "exit", "prefab": "cellar_exit", "at": [2.5, 8.5] },
-    { "id": "keepsake", "prefab": "keepsake", "at": [16, 8.4375] }
+    { "id": "keepsake", "prefab": "keepsake", "at": [16.28125, 9] }
   ],
   "places": [
     { "id": "entry", "point": [4.75, 7.5] }
