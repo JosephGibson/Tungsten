@@ -2869,6 +2869,50 @@ fn a_stalker_hops_a_crate_and_leaps_a_gap_to_the_hero() {
     }
 }
 
+/// Redo 8.4, Step 1: a walker with a hop and a 64 px drop, sent to a goal,
+/// steps down off the raised ledge, hops the crate in its way and stands at
+/// the goal, never turning back.
+#[test]
+fn a_walker_sent_to_a_goal_steps_down_hops_a_crate_and_stands_there() {
+    use crate::kit::{Ahead, Walker};
+    for dt in DTS {
+        let mut harness = recipe(GENRE, KitPlugins::set(), dt);
+        // The ground's top at 290 from x -700 to 100; the raised ledge's top
+        // at 240 from x -460 to -340; the crate on the ground at x -200.
+        spawn(&mut harness, "ground", [-300.0, 300.0]);
+        spawn(&mut harness, "ledge", [-400.0, 250.0]);
+        spawn(&mut harness, "porter_crate", [-200.0, 282.0]);
+        let goer = spawn(&mut harness, "pacer", [-420.0, 228.0]);
+        let mut walker = Walker::new(1.0).with_hop(500.0, 20.0).with_drop(64.0);
+        let goal = Vec2::new(0.0, 278.0);
+        walker.set_goal(Some(goal));
+        harness.world_mut().insert(goer, walker);
+        let mut judged = Vec::new();
+        for _ in 0..frames_for(8.0, dt) {
+            harness.step(1);
+            let walker = harness.world().get::<Walker>(goer).unwrap();
+            assert_eq!(walker.heading(), 1.0, "dt {dt}: never turned back");
+            if let Some(ahead) = walker.ahead()
+                && judged.last() != Some(&ahead)
+            {
+                judged.push(ahead);
+            }
+            if walker.arrived() {
+                break;
+            }
+        }
+        assert!(judged.contains(&Ahead::Step), "dt {dt}: {judged:?}");
+        assert!(judged.contains(&Ahead::Hop), "dt {dt}: {judged:?}");
+        let walker = harness.world().get::<Walker>(goer).unwrap();
+        assert!(walker.arrived() && !walker.blocked(), "dt {dt}");
+        let at = body_at(&harness, goer);
+        assert!(
+            (at.x - goal.x).abs() <= 12.0 && (at.y - 278.0).abs() < 1.0,
+            "dt {dt}: at the goal, {at}"
+        );
+    }
+}
+
 // Redo 8.2's third plan, Step 4: a hit-stop on both sides of a strike.
 
 /// The stop dummy's `damaged` cue stops it and its striker, the

@@ -1,6 +1,6 @@
-# 01 refreshed on Phase 8's systems (8.4) — draft
+# 01 refreshed on Phase 8's systems (8.4) — in progress
 
-- **status:** draft
+- **status:** in progress
 - **goal:** Redo 8.4. This refreshes example 01 on Phase 8's systems without rewriting it.
   - Its enemies see by the kit's perception and walk by the kit's walker.
   - The iron mine's goblins fight as a pack, with minds, cover and a flank.
@@ -684,6 +684,7 @@ Round 1 was a frugal round on `gpt-6-astra`: `CRITIQUE_TOOL_OUTPUT_TOKENS=2000`,
 
 | Step | Date | Verdict | Key numbers | Paths |
 | --- | --- | --- | --- | --- |
+| 1 | 2026-12-10 | done | `cargo test -p tungsten-kit --locked walker` → exit 0, "22 passed; 0 failed"; the whole kit "2199 passed; 0 failed; 48 ignored", doctests 279. Kit's checks: `kit_recipes` → exit 0, "386 passed; 0 failed"; the digest diff's `rg '^-[^-]'` → exit 1, 2 lines added (`platformer::a_walker_sent_to_a_goal_steps_down_hops_a_crate_and_stands_there#0`, `#1`); `guards_` → exit 0, "43 passed" (the first cut moved `fray`'s `allocated_bytes` 1,312,697 → 1,312,777, the walker grown 128 → 168 bytes: its rare steering state is boxed, the walker is 128 bytes again and `a_walker_keeps_its_size` pins it); workspace clippy → exit 0; `just api` → additions alone, `tungsten-kit.txt` +16 (8 names, prelude and root), `tungsten-kit-components.txt` +1 (`walker_hop.none`). `cargo test -p example-01-platformer --locked` → exit 0, "512 passed"; count 19,094. Review (medium, 6): fixed a non-finite goal (refused), a stale `ahead` while arrived (cleared), `arrived`/`blocked` kept past `set_on(false)` (reset), `hop.none`'s error naming a sorted index (field `hop.none`); stands: arrival reads across only (§2.2, a goal is its point's column), `not_hopping` with no hop saves no tags (a walker that never hops has nothing to refuse). | `nav/walker.rs`, `tests/walker.rs`, `kit_recipes/platformer.rs`, `digests.txt`, `api/tungsten-kit*.txt`, this plan |
 
 ## Follow-ups
 

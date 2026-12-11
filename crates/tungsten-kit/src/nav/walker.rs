@@ -2,6 +2,8 @@
 //! controller walked by what its casts find ahead, 01's goblin's way over
 //! the ground made generic: it hops a body or a low wall, steps down a
 //! short drop, leaps a gap its reach spans and turns or stops at the rest.
+//! A game or a mind steers it at run time (redo 8.4): a goal it walks to
+//! and stands at, and its target, heading and pace.
 
 use std::collections::HashSet;
 
@@ -12,7 +14,7 @@ use tungsten_core::physics::{
     cast_ray_where, overlap,
 };
 use tungsten_core::{
-    Entity, Inspectable, Plugin, Schedule, SpawnContext, World, floor_filter, system,
+    Entity, Inspectable, MissingAsset, Plugin, Schedule, SpawnContext, World, floor_filter, system,
 };
 
 use super::navigator::NAVIGATE;
@@ -23,6 +25,7 @@ use crate::foundation::describe::{
 use crate::foundation::inspect::register_rows;
 use crate::foundation::phases::{Phase, ensure_phases};
 use crate::foundation::saved::{OrderKeys, order_of};
+use crate::foundation::tags::{Tags, check_declared};
 use crate::foundation::{non_negative, positive};
 use crate::intent::action_input::Intent;
 use crate::lifecycle::hit_stop::Stopped;
@@ -53,6 +56,8 @@ const LAND_MARGIN: f32 = 2.0;
 const LEDGE_SLACK: f32 = 14.0;
 /// How far to its other side a target lies before a walker turns to it, px.
 const TURN_PAST: f32 = 8.0;
+/// How near its goal across, px, a grounded walker stands at it.
+const ARRIVE: f32 = 12.0;
 /// The most bodies a body-ahead overlap lists before the list grows.
 const AHEAD_BODIES: usize = 8;
 
@@ -72,14 +77,64 @@ pub enum Ahead {
 }
 
 /// A hop: its speed up, px/s, and the height over its feet the way it
-/// hops must stay clear above.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+/// hops must stay clear above. A rise of 0, which a hop never has, is no
+/// hop ([`Hop::NONE`]): no option's tag, so a walker keeps its size.
+#[derive(Debug, Clone, Copy, PartialEq)]
 struct Hop {
+    rise: f32,
+    clear: f32,
+}
+
+impl Hop {
+    /// No hop.
+    const NONE: Self = Self {
+        rise: 0.0,
+        clear: 0.0,
+    };
+
+    /// The hop; `None` for [`Hop::NONE`].
+    fn some(self) -> Option<Self> {
+        (self.rise > 0.0).then_some(self)
+    }
+}
+
+/// A hop as data and a save write it: with the tags whose dynamic body
+/// ahead is its end, not a hop (redo 8.4), which the walker keeps beside
+/// its hop.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct HopForm {
     #[serde(deserialize_with = "positive")]
     rise: f32,
     #[serde(default, deserialize_with = "non_negative")]
     clear: f32,
+    #[serde(default, skip_serializing_if = "Tags::is_empty")]
+    none: Tags,
+}
+
+impl HopForm {
+    /// The hop, and the tags it refuses.
+    fn split(form: Option<Self>) -> (Hop, Tags) {
+        match form {
+            Some(form) => (
+                Hop {
+                    rise: form.rise,
+                    clear: form.clear,
+                },
+                form.none,
+            ),
+            None => (Hop::NONE, Tags::default()),
+        }
+    }
+
+    /// The form of `hop` refusing `none`; none without a hop.
+    fn join(hop: Hop, none: Tags) -> Option<Self> {
+        hop.some().map(|hop| Self {
+            rise: hop.rise,
+            clear: hop.clear,
+            none,
+        })
+    }
 }
 
 /// A leap: its speed across and up, px/s, and the seconds its input stays
@@ -122,21 +177,31 @@ enum Ends {
 /// a gap its leap's reach spans it leaps; else its end, where `ends` turns
 /// it back or stops it. Walls and ground are tiles, static bodies and the
 /// kinematic bodies a path follower drives; its casts pass dynamic bodies
-/// and other characters. It writes its [`Intent`]'s movement, its heading
+/// and other characters. A dynamic body carrying a tag of its hop's `none`
+/// is its end, not a hop. It writes its [`Intent`]'s movement, its heading
 /// times its pace, which the controller runs by; a hop launches it up at
 /// its rise, a leap across and up and locks its input; it never presses
 /// jump. With `toward` it turns to its target's side while the target
 /// resolves, more than 8 px off, so it chases.
 ///
+/// A goal ([`set_goal`](Self::set_goal)), set at run time and never
+/// saved, overrides `toward`: it turns to the goal's side more than 8 px
+/// off, waits at an end toward it rather than turning back
+/// ([`blocked`](Self::blocked)), and grounded within 12 px across it
+/// stands ([`arrived`](Self::arrived)). [`set_toward`](Self::set_toward),
+/// [`set_heading`](Self::set_heading) and [`set_pace`](Self::set_pace)
+/// change its settings in place of a game writing its `Intent`.
+///
 /// It needs a `platformer_controller` on a kinematic body; on another it is
 /// refused, warned once.
 ///
 /// Scene name `walker`:
-/// `{ "heading": "right", "pace": 1, "hop": { "rise": 840, "clear": 64 }, "drop": 96,
-/// "leap": { "across": 420, "lift": 740, "lock": 0.35 }, "ends": "turn",
+/// `{ "heading": "right", "pace": 1, "hop": { "rise": 840, "clear": 64, "none": ["keg"] },
+/// "drop": 96, "leap": { "across": 420, "lift": 740, "lock": 0.35 }, "ends": "turn",
 /// "toward": { "nearest": { "any": ["team.player"], "range": 320 } }, "on": true }`;
 /// its data form spawns an `Intent` beside it. A save keeps its heading and
-/// settings; what it last judged ([`ahead`](Self::ahead)) is judged again.
+/// settings; what it last judged ([`ahead`](Self::ahead)) is judged again,
+/// and a goal is set again by whoever set it.
 ///
 /// ```
 /// use tungsten_kit::Walker;
@@ -150,7 +215,8 @@ enum Ends {
 pub struct Walker {
     heading: f32,
     pace: f32,
-    hop: Option<Hop>,
+    /// [`Hop::NONE`] for none.
+    hop: Hop,
     drop: f32,
     leap: Option<Leap>,
     ends: Ends,
@@ -160,6 +226,34 @@ pub struct Walker {
     ahead: Option<Ahead>,
     /// Not saved: it wrote its stop.
     still: bool,
+    /// Its hop's refused tags and its goal, when it has either.
+    steer: Option<Box<Steer>>,
+}
+
+/// What few walkers hold, boxed apart so a walker keeps its size (02's
+/// `fray` guard counts its bytes): its hop's refused tags, saved in its
+/// hop's form, and its goal with what its steps judged of it, not saved.
+#[derive(Debug, Clone, Default, PartialEq)]
+struct Steer {
+    none: Tags,
+    /// The point it walks to.
+    goal: Option<Vec2>,
+    /// It stood at its goal at its last grounded step.
+    arrived: bool,
+    /// Its last grounded judgement toward its goal was its end.
+    blocked: bool,
+}
+
+impl Steer {
+    /// A box refusing `none`, when it names a tag.
+    fn refusing(none: Tags) -> Option<Box<Self>> {
+        (!none.is_empty()).then(|| {
+            Box::new(Self {
+                none,
+                ..Self::default()
+            })
+        })
+    }
 }
 
 impl Walker {
@@ -179,7 +273,7 @@ impl Walker {
         Self {
             heading: heading.signum(),
             pace: 1.0,
-            hop: None,
+            hop: Hop::NONE,
             drop: 0.0,
             leap: None,
             ends: Ends::Turn,
@@ -187,6 +281,7 @@ impl Walker {
             on: true,
             ahead: None,
             still: false,
+            steer: None,
         }
     }
 
@@ -220,7 +315,24 @@ impl Walker {
             rise.is_finite() && rise > 0.0 && clear.is_finite() && clear >= 0.0,
             "Walker::with_hop: rise must be finite and > 0, clear finite and >= 0"
         );
-        self.hop = Some(Hop { rise, clear });
+        self.hop = Hop { rise, clear };
+        self
+    }
+
+    /// The walker taking a dynamic body ahead that carries one of `tags`
+    /// as its end, not a hop: data's `hop.none`, saved with its hop, so a
+    /// walker with no hop, which hops nothing anyway, saves none.
+    ///
+    /// # Panics
+    ///
+    /// When a name is not a tag name.
+    #[must_use]
+    #[track_caller]
+    pub fn not_hopping(mut self, tags: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        let none = Tags::new(tags);
+        if !none.is_empty() || self.steer.is_some() {
+            self.steer.get_or_insert_with(Box::default).none = none;
+        }
         self
     }
 
@@ -284,16 +396,21 @@ impl Walker {
     }
 
     /// What it judged lay ahead at its last grounded step; `None` before
-    /// its first, and after a load.
+    /// its first, after a load and while it stands at its goal.
     #[must_use]
     pub fn ahead(&self) -> Option<Ahead> {
         self.ahead
     }
 
-    /// Switches it on or off; off, it writes a stop once and nothing more.
+    /// Switches it on or off; off, it writes a stop once and nothing more,
+    /// and judges nothing, so it has neither arrived nor been blocked.
     pub fn set_on(&mut self, on: bool) {
         if !on && self.on {
             self.still = false;
+        }
+        if !on && let Some(steer) = self.steer.as_mut() {
+            steer.arrived = false;
+            steer.blocked = false;
         }
         self.on = on;
     }
@@ -302,6 +419,91 @@ impl Walker {
     #[must_use]
     pub fn is_on(&self) -> bool {
         self.on
+    }
+
+    /// Sets the point it walks to, overriding `toward`, or clears it; a
+    /// new goal is neither reached nor blocked until its next grounded
+    /// step judges it. A goal is its point's column: the walker stands
+    /// within 12 px across of it at whatever height its ground is.
+    ///
+    /// # Panics
+    ///
+    /// When the goal is not finite.
+    #[track_caller]
+    pub fn set_goal(&mut self, goal: Option<Vec2>) {
+        assert!(
+            goal.is_none_or(Vec2::is_finite),
+            "Walker::set_goal: the goal must be finite (got {goal:?})"
+        );
+        if goal.is_none() && self.steer.is_none() {
+            return;
+        }
+        let steer = self.steer.get_or_insert_with(Box::default);
+        if steer.goal != goal {
+            steer.arrived = false;
+            steer.blocked = false;
+        }
+        steer.goal = goal;
+    }
+
+    /// The point it walks to, if any.
+    #[must_use]
+    pub fn goal(&self) -> Option<Vec2> {
+        self.steer.as_ref().and_then(|steer| steer.goal)
+    }
+
+    /// Whether it stood within 12 px across of its goal at its last
+    /// grounded step.
+    #[must_use]
+    pub fn arrived(&self) -> bool {
+        self.steer.as_ref().is_some_and(|steer| steer.arrived)
+    }
+
+    /// Whether its last grounded judgement toward its goal was its end, at
+    /// which it waits.
+    #[must_use]
+    pub fn blocked(&self) -> bool {
+        self.steer.as_ref().is_some_and(|steer| steer.blocked)
+    }
+
+    /// The tags its hop refuses, when it names any.
+    fn none(&self) -> Option<&Tags> {
+        self.steer
+            .as_deref()
+            .map(|steer| &steer.none)
+            .filter(|none| !none.is_empty())
+    }
+
+    /// Sets the target it turns to, or clears it.
+    pub fn set_toward(&mut self, target: Option<Target>) {
+        self.toward = target;
+    }
+
+    /// Heads it right for a `heading` above 0, left below.
+    ///
+    /// # Panics
+    ///
+    /// When `heading` is not finite or is 0.
+    #[track_caller]
+    pub fn set_heading(&mut self, heading: f32) {
+        assert!(
+            heading.is_finite() && heading != 0.0,
+            "Walker::set_heading: heading must be finite and not 0 (got {heading})"
+        );
+        self.heading = heading.signum();
+    }
+
+    /// Walks it at `pace` of its controller's run speed.
+    ///
+    /// # Panics
+    ///
+    /// When `pace` is not finite, above 0 and at most 1.
+    #[track_caller]
+    pub fn set_pace(&mut self, pace: f32) {
+        if let Err(error) = check_pace(pace) {
+            panic!("Walker::set_pace: {error}");
+        }
+        self.pace = pace;
     }
 }
 
@@ -322,7 +524,7 @@ struct WalkerSave {
     heading: Side,
     pace: f32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    hop: Option<Hop>,
+    hop: Option<HopForm>,
     #[serde(default)]
     drop: f32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -351,6 +553,7 @@ impl TryFrom<WalkerSave> for Walker {
         if !(save.drop.is_finite() && save.drop >= 0.0) {
             return Err(format!("drop: must be finite and >= 0 (got {})", save.drop));
         }
+        let (hop, none) = HopForm::split(save.hop);
         Ok(Self {
             heading: if save.heading == Side::Left {
                 -1.0
@@ -358,7 +561,7 @@ impl TryFrom<WalkerSave> for Walker {
                 1.0
             },
             pace: save.pace,
-            hop: save.hop,
+            hop,
             drop: save.drop,
             leap: save.leap,
             ends: save.ends,
@@ -366,6 +569,7 @@ impl TryFrom<WalkerSave> for Walker {
             on: save.on,
             ahead: None,
             still: false,
+            steer: Steer::refusing(none),
         })
     }
 }
@@ -379,7 +583,10 @@ impl From<Walker> for WalkerSave {
                 Side::Right
             },
             pace: walker.pace,
-            hop: walker.hop,
+            hop: HopForm::join(
+                walker.hop,
+                walker.steer.map(|steer| steer.none).unwrap_or_default(),
+            ),
             drop: walker.drop,
             leap: walker.leap,
             ends: walker.ends,
@@ -408,7 +615,7 @@ struct WalkerDef {
     #[serde(default = "full_pace", deserialize_with = "pace_field")]
     pace: f32,
     #[serde(default)]
-    hop: Option<Hop>,
+    hop: Option<HopForm>,
     #[serde(default, deserialize_with = "non_negative")]
     drop: f32,
     #[serde(default)]
@@ -431,10 +638,11 @@ fn pace_field<'de, D: Deserializer<'de>>(deserializer: D) -> Result<f32, D::Erro
 
 /// The walker a scene's [`WalkerDef`] gives.
 fn walker_of(def: WalkerDef) -> Walker {
+    let (hop, none) = HopForm::split(def.hop);
     Walker {
         heading: if def.heading == Side::Left { -1.0 } else { 1.0 },
         pace: def.pace,
-        hop: def.hop,
+        hop,
         drop: def.drop,
         leap: def.leap,
         ends: def.ends,
@@ -442,7 +650,22 @@ fn walker_of(def: WalkerDef) -> Walker {
         on: def.on,
         ahead: None,
         still: false,
+        steer: Steer::refusing(none),
     }
+}
+
+/// The load's check of a scene's walker: its target's tags and its hop's
+/// `none`, each declared.
+fn check_walker(def: &WalkerDef, world: &World) -> Result<(), MissingAsset> {
+    if let Some(target) = &def.toward {
+        target.check(world, "toward")?;
+    }
+    if let Some(hop) = &def.hop {
+        for name in hop.none.iter() {
+            check_declared(world, "hop.none", name)?;
+        }
+    }
+    Ok(())
 }
 
 /// Registers the `walker` scene component, its hop and leap shapes and
@@ -460,10 +683,7 @@ impl Plugin for WalkerPlugin {
         describe_walker(world);
         world.register_component_with_assets(
             WALKER,
-            |def: &WalkerDef, world: &World| match &def.toward {
-                Some(target) => target.check(world, "toward"),
-                None => Ok(()),
-            },
+            check_walker,
             |def: WalkerDef, _: &SpawnContext<'_>| (walker_of(def), Intent::default()),
         );
         let mut runner = Runner::default();
@@ -590,8 +810,16 @@ fn describe_walker(world: &mut World) {
             )
             .default("0.0"),
         )
+        .field(
+            FieldDescription::new(
+                "none",
+                FieldType::List(Box::new(FieldType::Tag)),
+                "tags whose dynamic body ahead is its end, not a hop; the load checks each",
+            )
+            .default("null"),
+        )
         .sample(r#"{ "rise": 600 }"#)
-        .roundtrip(round_trip::<Hop>),
+        .roundtrip(round_trip::<HopForm>),
     );
     describe_shape(
         world,
@@ -688,14 +916,22 @@ impl Runner {
         let walker = world.get::<Walker>(entity).unwrap();
         let rules = Rules {
             pace: walker.pace,
-            hop: walker.hop,
+            hop: walker.hop.some(),
             drop: walker.drop,
             leap: walker.leap,
             ends: walker.ends,
         };
         let mut heading = walker.heading;
+        let goal = walker.goal();
         let mut chasing = false;
-        if let Some(target) = &walker.toward
+        if let Some(goal) = goal {
+            // A goal overrides its target: it heads to the goal's side.
+            chasing = true;
+            let off = goal.x - body.at.x;
+            if off.abs() > TURN_PAST {
+                heading = off.signum();
+            }
+        } else if let Some(target) = &walker.toward
             && let Some((_, at)) =
                 self.resolver
                     .resolve(world, target, entity, body.at, Measure::Now)
@@ -710,18 +946,20 @@ impl Runner {
         let grounded = world
             .get::<PlatformerController>(entity)
             .is_some_and(PlatformerController::grounded);
+        let arrived = grounded && goal.is_some_and(|goal| (goal.x - body.at.x).abs() <= ARRIVE);
         let mut judged = None;
-        let mut walking = true;
-        if grounded {
+        let mut walking = !arrived;
+        if grounded && !arrived {
             let body = Body {
                 run: walker.pace * body.run,
                 ..body
             };
-            let mut ahead = self.judge(world, &body, heading, &walker);
-            // A chaser waits at an end on its target's side.
+            let none = world.get::<Walker>(entity).unwrap().none();
+            let mut ahead = self.judge(world, &body, heading, &walker, none);
+            // A chaser waits at an end on its target's or its goal's side.
             if ahead == Ahead::End && walker.ends == Ends::Turn && !chasing {
                 heading = -heading;
-                ahead = self.judge(world, &body, heading, &walker);
+                ahead = self.judge(world, &body, heading, &walker, none);
             }
             judged = Some(ahead);
             match ahead {
@@ -745,8 +983,15 @@ impl Runner {
         }
         let mine = world.get_mut::<Walker>(entity).unwrap();
         mine.heading = heading;
-        if judged.is_some() {
+        if judged.is_some() || arrived {
             mine.ahead = judged;
+        }
+        if grounded
+            && goal.is_some()
+            && let Some(steer) = mine.steer.as_mut()
+        {
+            steer.arrived = arrived;
+            steer.blocked = judged == Some(Ahead::End);
         }
         if walking {
             mine.still = false;
@@ -757,17 +1002,29 @@ impl Runner {
         }
     }
 
-    /// What lies ahead of `body` along `heading`, in 01's order.
-    fn judge(&mut self, world: &World, body: &Body, heading: f32, walker: &Rules) -> Ahead {
-        if self.body_ahead(world, body, heading) {
-            return if walker
-                .hop
-                .is_some_and(|hop| room(world, body, heading, hop))
-            {
-                Ahead::Hop
-            } else {
-                Ahead::End
-            };
+    /// What lies ahead of `body` along `heading`, in 01's order; a body
+    /// carrying a tag of `none` is its end.
+    fn judge(
+        &mut self,
+        world: &World,
+        body: &Body,
+        heading: f32,
+        walker: &Rules,
+        none: Option<&Tags>,
+    ) -> Ahead {
+        match self.body_ahead(world, body, heading, none) {
+            Met::Refused => return Ahead::End,
+            Met::Body => {
+                return if walker
+                    .hop
+                    .is_some_and(|hop| room(world, body, heading, hop))
+                {
+                    Ahead::Hop
+                } else {
+                    Ahead::End
+                };
+            }
+            Met::Nothing => {}
         }
         let (at, half) = (body.at, body.half);
         let wall = solid(world, body, at, Vec2::new(heading, 0.0), half.x + 8.0);
@@ -795,9 +1052,9 @@ impl Runner {
         }
     }
 
-    /// Whether a dynamic body lies just ahead at its height, probed from
-    /// inside its own edge, so one it presses against counts.
-    fn body_ahead(&mut self, world: &World, body: &Body, heading: f32) -> bool {
+    /// What dynamic body lies just ahead at its height, probed from inside
+    /// its own edge, so one it presses against counts.
+    fn body_ahead(&mut self, world: &World, body: &Body, heading: f32, none: Option<&Tags>) -> Met {
         let probe = body.at + Vec2::new(heading * (body.half.x + 4.0), 0.0);
         let shape = Shape::Aabb {
             half_extents: Vec2::new(8.0, (body.half.y - 4.0).max(1.0)),
@@ -808,12 +1065,38 @@ impl Runner {
             self.met.reserve(AHEAD_BODIES);
         }
         overlap(world, shape, probe, &filter, &mut self.met);
-        self.met.iter().flatten().any(|&entity| {
-            world
+        let mut met = Met::Nothing;
+        for &entity in self.met.iter().flatten() {
+            let dynamic = world
                 .get::<RigidBody>(entity)
-                .is_some_and(|met| met.kind == BodyKind::Dynamic)
-        })
+                .is_some_and(|met| met.kind == BodyKind::Dynamic);
+            if !dynamic {
+                continue;
+            }
+            let Some(none) = none else {
+                return Met::Body;
+            };
+            let refused = world
+                .get::<Tags>(entity)
+                .is_some_and(|tags| none.iter().any(|tag| tags.has(tag)));
+            if refused {
+                return Met::Refused;
+            }
+            met = Met::Body;
+        }
+        met
     }
+}
+
+/// What a walker's body-ahead probe met.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Met {
+    /// No dynamic body.
+    Nothing,
+    /// A dynamic body it may hop.
+    Body,
+    /// A dynamic body carrying a tag its hop refuses.
+    Refused,
 }
 
 /// What a walker judges by, when it has a controller on a kinematic

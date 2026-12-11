@@ -345,3 +345,282 @@ fn another_floor_a_walkers_casts_keep_to_its_floor() {
     assert!(wall > 270.0 && wall <= 292.0, "floor 0 at its wall: {wall}");
     assert!(ledge > 330.0, "floor 1 past it, at its ledge: {ledge}");
 }
+
+// Redo 8.4, Step 1: a goal, run-time settings and a hop's `none`.
+
+/// Steps until `done` holds, at most `count` steps: whether it held.
+fn steps_until(
+    world: &mut World,
+    schedule: &mut Schedule,
+    count: usize,
+    done: impl Fn(&World) -> bool,
+) -> bool {
+    for _ in 0..count {
+        step(world, schedule);
+        if done(world) {
+            return true;
+        }
+    }
+    false
+}
+
+fn arrived(world: &World, entity: Entity) -> bool {
+    world.get::<Walker>(entity).unwrap().arrived()
+}
+
+fn hero_at(world: &mut World, x: f32) -> Entity {
+    world.spawn_with((Position(Vec2::new(x, 288.0)), Tags::new(["team.player"])))
+}
+
+fn to_the_hero() -> Target {
+    Target::nearest(TagFilter::new().any(["team.player"]))
+}
+
+#[test]
+fn a_walker_stands_at_its_goal() {
+    // Heading left, sent to a goal 300 px right: it turns, walks there and
+    // stands within 12 px of it, its stop written.
+    let (mut world, mut schedule) = rig();
+    ground(&mut world, 0.0, 800.0, 300.0);
+    let goer = walker(&mut world, Vec2::new(100.0, 300.0), Walker::new(-1.0));
+    let goal = Vec2::new(400.0, 288.0);
+    world.get_mut::<Walker>(goer).unwrap().set_goal(Some(goal));
+    assert!(
+        steps_until(&mut world, &mut schedule, 300, |world| arrived(world, goer)),
+        "{}",
+        at(&world, goer)
+    );
+    assert_eq!(heading(&world, goer), 1.0, "turned to the goal");
+    steps(&mut world, &mut schedule, 30);
+    let stood = at(&world, goer);
+    assert!((stood.x - goal.x).abs() <= 12.0, "it stands there: {stood}");
+    let mine = world.get::<Walker>(goer).unwrap();
+    assert!(mine.arrived() && !mine.blocked());
+    assert_eq!((mine.goal(), mine.ahead()), (Some(goal), None));
+    assert_eq!(world.get::<Intent>(goer).unwrap().movement(), Vec2::ZERO);
+    // Off, it has neither arrived nor been blocked.
+    world.get_mut::<Walker>(goer).unwrap().set_on(false);
+    assert!(!world.get::<Walker>(goer).unwrap().arrived());
+}
+
+#[test]
+#[should_panic(expected = "Walker::set_goal: the goal must be finite")]
+fn a_walkers_goal_off_the_plane_is_refused() {
+    Walker::new(1.0).set_goal(Some(Vec2::new(f32::NAN, 0.0)));
+}
+
+#[test]
+fn a_walker_waits_at_an_end_toward_its_goal() {
+    // A wall it cannot hop stands between it and its goal: it waits at the
+    // wall, blocked, and never turns back, though it turns at its ends.
+    let (mut world, mut schedule) = rig();
+    ground(&mut world, 0.0, 600.0, 300.0);
+    block(&mut world, 300.0, 320.0, 220.0, 300.0);
+    let goer = walker(&mut world, Vec2::new(100.0, 300.0), Walker::new(1.0));
+    world
+        .get_mut::<Walker>(goer)
+        .unwrap()
+        .set_goal(Some(Vec2::new(500.0, 288.0)));
+    for _ in 0..240 {
+        step(&mut world, &mut schedule);
+        assert_eq!(heading(&world, goer), 1.0, "never turned back");
+    }
+    let mine = world.get::<Walker>(goer).unwrap();
+    assert!(mine.blocked() && !mine.arrived());
+    assert_eq!(mine.ahead(), Some(Ahead::End));
+    let stood = at(&world, goer);
+    assert!(stood.x > 270.0 && stood.x <= 292.0, "at the wall: {stood}");
+    assert_eq!(world.get::<Intent>(goer).unwrap().movement(), Vec2::ZERO);
+}
+
+#[test]
+fn a_walkers_goal_overrides_its_target() {
+    // Toward the hero on its left but sent to a goal on its right: it heads
+    // to the goal and stands there; with the goal cleared it turns to the
+    // hero again.
+    let (mut world, mut schedule) = rig();
+    ground(&mut world, 0.0, 800.0, 300.0);
+    hero_at(&mut world, 100.0);
+    let stalker = walker(
+        &mut world,
+        Vec2::new(300.0, 300.0),
+        Walker::new(-1.0).toward(to_the_hero()),
+    );
+    world
+        .get_mut::<Walker>(stalker)
+        .unwrap()
+        .set_goal(Some(Vec2::new(500.0, 288.0)));
+    step(&mut world, &mut schedule);
+    assert_eq!(heading(&world, stalker), 1.0, "to the goal's side");
+    assert!(steps_until(
+        &mut world,
+        &mut schedule,
+        300,
+        |world| arrived(world, stalker)
+    ));
+    world.get_mut::<Walker>(stalker).unwrap().set_goal(None);
+    step(&mut world, &mut schedule);
+    assert_eq!(heading(&world, stalker), -1.0, "to the hero's side again");
+}
+
+#[test]
+fn a_walker_with_its_goal_cleared_walks_its_heading_again() {
+    let (mut world, mut schedule) = rig();
+    ground(&mut world, 0.0, 800.0, 300.0);
+    let goer = walker(&mut world, Vec2::new(100.0, 300.0), Walker::new(1.0));
+    world
+        .get_mut::<Walker>(goer)
+        .unwrap()
+        .set_goal(Some(Vec2::new(250.0, 288.0)));
+    assert!(steps_until(
+        &mut world,
+        &mut schedule,
+        300,
+        |world| arrived(world, goer)
+    ));
+    let stood = at(&world, goer).x;
+    let mine = world.get_mut::<Walker>(goer).unwrap();
+    mine.set_goal(None);
+    assert!(mine.goal().is_none() && !mine.arrived() && !mine.blocked());
+    steps(&mut world, &mut schedule, 60);
+    assert!(
+        at(&world, goer).x > stood + 60.0,
+        "walks on: {}",
+        at(&world, goer)
+    );
+    assert_eq!(
+        world.get::<Intent>(goer).unwrap().movement(),
+        Vec2::new(1.0, 0.0)
+    );
+}
+
+#[test]
+fn a_walkers_heading_pace_and_target_change_at_run_time() {
+    let (mut world, mut schedule) = rig();
+    ground(&mut world, 0.0, 800.0, 300.0);
+    hero_at(&mut world, 700.0);
+    let goer = walker(&mut world, Vec2::new(400.0, 300.0), Walker::new(1.0));
+    step(&mut world, &mut schedule);
+    world.get_mut::<Walker>(goer).unwrap().set_heading(-3.0);
+    step(&mut world, &mut schedule);
+    assert_eq!(heading(&world, goer), -1.0);
+    let movement = |world: &World| world.get::<Intent>(goer).unwrap().movement();
+    assert_eq!(movement(&world), Vec2::new(-1.0, 0.0));
+    world.get_mut::<Walker>(goer).unwrap().set_pace(0.5);
+    step(&mut world, &mut schedule);
+    assert_eq!(movement(&world), Vec2::new(-0.5, 0.0), "at half pace");
+    world
+        .get_mut::<Walker>(goer)
+        .unwrap()
+        .set_toward(Some(to_the_hero()));
+    step(&mut world, &mut schedule);
+    assert_eq!(heading(&world, goer), 1.0, "turned to the hero");
+    let mine = world.get_mut::<Walker>(goer).unwrap();
+    mine.set_toward(None);
+    mine.set_heading(-1.0);
+    step(&mut world, &mut schedule);
+    assert_eq!(heading(&world, goer), -1.0, "no target to turn to");
+}
+
+#[test]
+#[should_panic(expected = "Walker::set_heading: heading must be finite and not 0")]
+fn a_walkers_heading_of_0_is_refused() {
+    Walker::new(1.0).set_heading(0.0);
+}
+
+#[test]
+#[should_panic(expected = "Walker::set_pace: pace: must be finite, > 0 and <= 1")]
+fn a_walkers_pace_over_1_is_refused() {
+    Walker::new(1.0).set_pace(1.5);
+}
+
+/// A walker hopping and refusing `keg`, stopping at its ends, after a crate
+/// tagged `tags`: where it ends, and whether it judged a hop.
+fn past_a_crate(tags: &[&str]) -> (f32, bool) {
+    let (mut world, mut schedule) = rig();
+    ground(&mut world, 0.0, 600.0, 300.0);
+    world.spawn_with(
+        RigidBodyBundle::dynamic(
+            Position(Vec2::new(200.0, 292.0)),
+            Collider::aabb(Vec2::splat(8.0)),
+        )
+        .with((Tags::new(tags.iter().copied()),)),
+    );
+    let hopper = walker(
+        &mut world,
+        Vec2::new(100.0, 300.0),
+        Walker::new(1.0)
+            .with_hop(500.0, 20.0)
+            .not_hopping(["keg"])
+            .stopping(),
+    );
+    let mut hopped = false;
+    for _ in 0..240 {
+        step(&mut world, &mut schedule);
+        hopped |= world.get::<Walker>(hopper).unwrap().ahead() == Some(Ahead::Hop);
+    }
+    (at(&world, hopper).x, hopped)
+}
+
+#[test]
+fn a_walkers_hop_ends_at_a_body_tagged_none_and_hops_another() {
+    let (keg, hopped) = past_a_crate(&["keg.powder"]);
+    assert!(
+        !hopped && keg > 160.0 && keg < 192.0,
+        "stood at the keg: {keg}"
+    );
+    let (planks, hopped) = past_a_crate(&["planks"]);
+    assert!(hopped && planks > 220.0, "hopped the planks: {planks}");
+}
+
+#[test]
+fn a_walkers_hop_none_saves_with_its_hop_and_its_goal_does_not() {
+    let mut goer = Walker::new(1.0)
+        .with_hop(500.0, 20.0)
+        .not_hopping(["keg", "bomb"]);
+    goer.set_goal(Some(Vec2::new(40.0, 0.0)));
+    let saved = serde_json::to_value(&goer).unwrap();
+    assert_eq!(
+        saved["hop"],
+        serde_json::json!({ "rise": 500.0, "clear": 20.0, "none": ["bomb", "keg"] })
+    );
+    assert!(saved.get("goal").is_none());
+    let loaded: Walker = serde_json::from_value(saved).unwrap();
+    assert_eq!((loaded.hop, loaded.none()), (goer.hop, goer.none()));
+    assert_eq!(loaded.goal(), None);
+    // A save written before `none` loads, refusing nothing.
+    let older: Walker = serde_json::from_value(serde_json::json!({
+        "heading": "left", "pace": 1.0, "hop": { "rise": 500.0, "clear": 20.0 }
+    }))
+    .unwrap();
+    assert_eq!(older.none(), None);
+    assert_eq!(
+        older.hop.some(),
+        Some(Hop {
+            rise: 500.0,
+            clear: 20.0
+        })
+    );
+}
+
+#[test]
+fn a_scenes_hop_none_names_declared_tags() {
+    let def: WalkerDef = serde_json::from_value(serde_json::json!({
+        "hop": { "rise": 500, "none": ["keg"] }
+    }))
+    .unwrap();
+    let error = check_walker(&def, &World::new()).unwrap_err();
+    assert_eq!(
+        (error.field.as_str(), error.id.as_str()),
+        ("hop.none", "keg")
+    );
+    assert_eq!(walker_of(def).none(), Some(&Tags::new(["keg"])));
+}
+
+#[test]
+#[cfg(target_pointer_width = "64")]
+fn a_walker_keeps_its_size() {
+    // 02's `fray` guard counts its walkers' bytes: a hop's `none` and a
+    // goal live boxed apart (redo 8.4).
+    assert_eq!(std::mem::size_of::<Walker>(), 128);
+}

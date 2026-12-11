@@ -1981,6 +1981,7 @@ shape volley_payload: A pattern of rounds a run of a use spawns, each with its c
 shape walker_hop: A walker's hop: its speed up and the height its way must stay clear over its feet.
   field rise: f32 (> 0) — world pixels per second up
   field clear: f32 (>= 0) = 0.0 — world pixels over its feet the way ahead must stay clear
+  field none: list of tag = null — tags whose dynamic body ahead is its end, not a hop; the load checks each
   sample: { "rise": 600 }
 shape walker_leap: A walker's leap over a gap: its speeds across and up and the seconds its input stays locked; its run carries it after.
   field across: f32 (> 0) — world pixels per second across
