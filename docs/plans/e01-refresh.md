@@ -1,0 +1,690 @@
+# 01 refreshed on Phase 8's systems (8.4) — draft
+
+- **status:** draft
+- **goal:** Redo 8.4. This refreshes example 01 on Phase 8's systems without rewriting it.
+  - Its enemies see by the kit's perception and walk by the kit's walker.
+  - The iron mine's goblins fight as a pack, with minds, cover and a flank.
+  - A struck enemy takes hit-stop, and the tomes use the kit's interact.
+  - A few additions show Phase 8 as data: a satchel with drag and drop; a lamplighter with a few lines, one choice and a fetch quest into a cellar room that the areas driver streams in; a short intro cutscene; two hand-made Aseprite sprites.
+  - Each art need goes through §6 in an asset session at max. That session retakes §5.14's transcript baseline (`D-334`, `D-340`).
+  - 01's gameplay Rust ends below 19,094 lines.
+- **non-goals:**
+  - A platform path graph or jump links (Later, `D-322`).
+  - Streaming by position, rooms side by side, or the main map cut into rooms (Later).
+  - A navigator for flyers. Minds on any kind but the goblin.
+  - A new kit component, kind or cue-event name: the template's AGENTS.md has 3 B free and must name each one.
+  - New goblin clips, sounds or music. A journal action. The 1,186 drawn maps (Later).
+  - 8.5's known-issue fixes (the cutscene skip's Escape) and 8.6's tasks.
+  - A perf sitting or any speed claim. Any change to the template.
+- **files to touch:** by step, nothing outside these lists except a forced pin, which joins its step with its reason (§6). Paths starting `e01/` are under `examples/01_platformer/`. "Built outputs" means the files and manifest entries that `asset build` writes for the families named.
+  - Step 1: this plan, `crates/tungsten-kit/src/nav/walker.rs`, `crates/tungsten-kit/src/tests/walker.rs`, `crates/tungsten/src/tests/kit_recipes/platformer.rs`, `crates/tungsten/tests/fixtures/kit/digests.txt`, `api/{tungsten-kit,tungsten-kit-components,tungsten}.txt`
+  - Step 2: `crates/tungsten-kit/src/ai/{mind,behaviour,cover}.rs`, `crates/tungsten-kit/src/tests/{minds,behaviours,cover}.rs`, `crates/tungsten/src/tests/kit_recipes/platformer.rs`, `crates/tungsten/tests/fixtures/kit/platformer/` (manifest, and the pack's prefabs and data, new), `crates/tungsten/tests/fixtures/kit/digests.txt`, `docs/known-issues.md`, `api/{tungsten-kit,tungsten-kit-components,tungsten}.txt`
+  - Step 3: `crates/tungsten/src/areas.rs`, `crates/tungsten/src/tests/areas.rs`, `crates/tungsten/src/tests/kit_recipes/top_down.rs`, `examples/02_bench/src/areas.rs`, `api/tungsten.txt`
+  - Step 4: `e01/src/features/enemies/{mod,systems,components,bat,beetle,crawler,goblin,troll,wisp}.rs`, `e01/src/features/audio/systems.rs`, `e01/src/features/run/pit.rs`, `e01/src/save.rs`, `e01/tools/content/prefabs/{bat,beetle,crawler,goblin,troll,troll_armoured,wisp,crate,iron_block}.json`, built outputs (content), `e01/tests/game/{saves,enemies,data,audio,ball_pit}.rs`, `e01/tests/game/guards/{pit,play}.json`, `e01/README.md`
+  - Step 5: `e01/src/features/enemies/{hop.rs (deleted),mod,systems,components,beetle,crawler,goblin,troll,snowball}.rs`, `e01/src/save.rs`, `e01/tools/content/prefabs/{beetle,crawler,goblin,troll,troll_armoured,keg,goblin_bomb}.json`, `e01/tools/content/data/tags/` (the keg's and bomb's tags), built outputs (content), `e01/tests/game/{enemies,saves,data,level,playthrough}.rs`, the guard pins, `e01/README.md`
+  - Step 6: `e01/tools/content/data/{minds,behaviours}/` (new), `e01/tools/content/prefabs/{goblin,crate,iron_block}.json` and the pack goblin's prefab (new, if §2.5 needs one), `e01/tools/level.json`, built outputs (content, level), `e01/src/features/enemies/{goblin,mod}.rs`, `e01/tests/game/{enemies,level,areas,playthrough,saves}.rs`, the guard pins, `e01/README.md`
+  - Step 7: `e01/tools/content/data/cue_rules/impacts.json`, built outputs (content), `e01/tests/game/combat.rs`, the guard pins, `e01/README.md`
+  - Step 8: `e01/src/features/tomes/{mod,systems,components}.rs`, `e01/src/features/spells/hud.rs`, `e01/tools/content/prefabs/{player,tome_arcane,tome_bounding,tome_pact}.json`, built outputs (content), `e01/tests/game/{tomes,hud}.rs`, the guard pins, `e01/README.md`
+  - Step 9: `e01/tools/families/items.json` (new), built outputs (items), `e01/tools/test_generate.py`, `scripts/asset-session.py`, `scripts/test-asset-session.py`, `e01/tools/README.md`
+  - Step 10: `e01/tools/generate.py`, `e01/tools/test_generate.py`, `e01/tools/content/ui/` (new), `e01/tools/content/data/item_bases/` (new), `e01/tools/content/prefabs/player.json`, built outputs (every family; see §2.13), `e01/input.json`, `e01/src/game.rs`, `e01/src/features/player/`, `e01/tests/game/{items.rs (new),main,saves}.rs`, the guard pins, `e01/README.md`, `e01/tools/README.md`
+  - Step 11: `e01/tools/generate.py`, `e01/tools/test_generate.py`, `e01/tools/content/{rooms,tilesets}/` (new), `e01/tools/content/prefabs/` (the cellar's door, exit and keepsake, new), `e01/tools/content/data/cue_rules/story.json` (new), `e01/tools/level.json`, built outputs (every family), `e01/src/game.rs`, `e01/src/save.rs`, `e01/src/features/run/{mod,banner}.rs`, `e01/src/features/level/` (the camera's bounds), `e01/tests/game/{rooms.rs (new),saves,camera,areas}.rs`, the guard pins, `e01/README.md`
+  - Step 12: `e01/tools/content/data/{speakers,dialogue,quests}/` (new), `e01/tools/content/data/cue_rules/story.json`, `e01/tools/content/prefabs/lamplighter.json` (new), `e01/tools/content/ui/` (the dialogue screen), `e01/tools/level.json`, built outputs (content, level), `e01/src/game.rs`, `e01/tests/game/{story.rs (new),saves}.rs`, the guard pins, `e01/README.md`
+  - Step 13: `e01/tools/content/data/cutscenes/` (new), `e01/tools/content/data/cue_rules/story.json`, built outputs (content), `e01/src/shared.rs`, `e01/tests/game/story.rs`, `e01/README.md`, `docs/known-issues.md`
+  - Step 14 (its own session): `e01/tools/families/*.json`, `e01/tools/generate.py`, `e01/tools/test_generate.py`, built outputs (items), `e01/assets/sprites/hand/{villager,keepsake}.aseprite` (new), `e01/assets/manifest.json`, the derive recipes of the two (S-69's form), `e01/tools/locks.json`, `tools/cli/src/tests/lock.rs`, `ROADMAP.md` (Later), this plan
+  - Step 15: `e01/tools/content/prefabs/{lamplighter,keepsake}.json`, `e01/tools/content/data/item_bases/`, built outputs (content), `e01/tests/game/{story,items}.rs`, `e01/README.md`
+  - Step 16: this plan (deleted), the files that cite it, `ROADMAP.md`, `DECISIONS.md`, `docs/DECISION_INDEX.md`, `docs/plans/roadmap-redo.md` (§5.14), `docs/getting-started.md`, `docs/assets.md`, `docs/known-issues.md`, `e01/README.md`, `e01/tools/README.md`
+- **ordered steps:** (1) the walker's goal and settings; (2) minds on walkers, cover from bodies; (3) rooms at an origin, leaving a room; (4) perception; (5) the walker in 01; (6) the goblin pack; (7) hit-stop; (8) tomes on interact; (9) the items brief and the session counter; (10) the satchel; (11) the cellar; (12) the lamplighter's quest; (13) the intro cutscene; (14) the asset session, in its own session; (15) the art in the game; (16) close.
+- **done-when:**
+  - Every step's done-when passes, quoted in the evidence log.
+  - 01's feature Rust reads below 19,094 (§2.1), with each addition's Rust counted.
+  - 01's tests and `just check` pass, and the demo (Step 16) runs.
+  - The retake's numbers are written in §5.14.
+  - The owner's playthrough is asked for in the close's report.
+  - The plan is deleted with its citations, and the item is out of Now.
+
+Item `phase-8` in [ROADMAP.md](../../ROADMAP.md), from [the roadmap redo](roadmap-redo.md)'s 8.4 row, §6 and §5.14. Written 2026-12-10 at `3a87a85f`. Runs under the [tungsten-plan skill](../../.claude/skills/tungsten-plan/SKILL.md) and the [operating rules](../operating-rules.md); this plan records only where it differs. The next decision is written `D-34[3]` here, so that repo-check passes until the decision exists.
+
+## Context digest
+
+8.11 closed at `3a87a85f` (`D-342`). §8 puts 8.4 to 8.6 on Phase 8's settled systems, and 8.4 is next.
+
+7.13 already moved 01 onto Phase 7. Its six enemy kinds run 01's own nine-state `EnemyState` on the kit's `StateMachine`. They see by 01's `Sight` and walk by 01's `hop.rs`.
+
+8.2 then landed the kit pieces that replace these:
+- perception, navigation and the walker (`D-322`, S-6). The walker reproduces 01's judgement.
+- minds, behaviours, smart objects, cover and squads (`D-325`).
+- AiDetail and patterns (`D-328`).
+
+8.1 landed story, items and areas (`D-315`, `D-317`, `D-320`).
+
+The gaps between 01 and these systems are small and named in §1:
+- A mind refuses a platformer controller, and its `go` needs a navigator.
+- Cover reads a grid.
+- The walker has no runtime control.
+- Rooms spawn at `(0, 0)`, and nothing leaves a room for a game's own map.
+
+§5.3 admits the kit work these need, through 8.4's goblins.
+
+The art follows §6:
+- This plan writes the briefs and the stand-ins.
+- An Opus 5.5 asset session at max draws the art. The owner reviews it in rounds, and the session locks it.
+- `D-340` hands that session three things: 01's family `checks`; lit sprites on derive recipes for hand-made art (S-69's rest); and Q11's verdict on the parallel trial.
+- §5.14 and `D-334` have that session's transcript retake the baseline taken from `2cf2daf6`.
+
+8.5 tunes what this lands; the cutscene skip is a known issue it owns. 8.6 runs tasks on 8.4's additions in 01.
+
+## 1. Audit
+
+Read at `3a87a85f`. Line numbers are that commit's. `E/` is `e01/src/features/enemies/`.
+
+| # | Finding | Evidence |
+| --- | --- | --- |
+| A1 | The measure is 01's gameplay Rust: tokei's code lines in `src/features/`, 19,094. For comparison, `src/` holds 22,956, `tests/` 26,734 and `assets/data` JSON 4,650. By folder: audio 582, combat 898, dummy 183, elements 2,710, enemies 3,769, gun 795, level 2,288, lightning 508, player 680, props 1,003, run 630, spells 1,602, tomes 232, toys 3,200, `mod.rs` 14. | `docs/plans/roadmap-redo.md:44`; tokei |
+| A2 | Six enemy kinds, in lines of code: wisp 97, bat 120, beetle 167, crawler 298 plus snowball 104, troll 459, goblin 449. Shared files: `systems.rs` 748, `mod.rs` 461, `components.rs` 289, `hop.rs` 212, `drops.rs` 173, `draw.rs` 162, `armour.rs` 30. Each kind runs 01's nine-state `EnemyState` on the kit's `StateMachine`, dispatched by `match kind`. The map holds 35 enemies: 8 bats, 4 beetles, 8 crawlers, 8 goblins, 1 armoured troll and 6 wisps. | `E/`; `E/systems.rs:39-40` |
+| A3 | 01's `Sight` looks every 0.2 s and alerts within 320 px. Its ray stops at 8 bodies. It is saved as `sight`, and audio reads it. Enemies go dormant past 1,200 px. The alert's "!" is already the kit's effect (`ALERT_MARK`), entered with the state. | `E/systems.rs:250-271`, `:476`; `e01/src/features/audio/systems.rs:203` |
+| A4 | 01's `hop.rs` judges what lies ahead in the walker's order, but refuses to hop a `Keg` or a `Bomb`. The kit's walker hops any dynamic body ahead. | `E/hop.rs:105-118`; `crates/tungsten-kit/src/nav/walker.rs:792-815` |
+| A5 | The walker saves `heading`, `pace`, `hop`, `drop`, `leap`, `ends`, `toward` and `on`; `ahead` and `still` are not saved. Its only runtime control is `set_on`. With `toward`, it turns to its target's side once the target is more than 8 px off (`TURN_PAST`), and a chaser waits at an end. It writes its `Intent`'s movement every step, so a game's own pace write is overwritten. Two walkers can wedge against each other. | `walker.rs:150-163`, `:294-305`, `:697-750` |
+| A6 | A mind refuses a platformer controller: "beside a platformer_controller, which a walker drives; it chooses nothing". | `crates/tungsten-kit/src/ai/mind.rs:867-877` |
+| A7 | The `go` acts fail with "no navigator" when there is none. With one, they `navigate`, finish on `Navigator::arrived`, and fail when the goal is unreachable; a meeting's place re-aims them. `stand` and `start_hold` turn the navigator off and halt the top-down mover. `D-325`'s Q14 rules out a walker `go`. | `crates/tungsten-kit/src/ai/behaviour.rs:419`, `:755-800`, `:979` |
+| A8 | `Input::Cover` reads a nav grid's squares and is 0 without a grid. `Input::Flank` is `angle_at(threat, line, spot)`, with the line from the squad's centre, else the holder's; this already holds in a side view. | `mind.rs:1061-1075` |
+| A9 | A `machine` behaviour hands the step to a game's state machine. The game reads `Mind::behaviour` and calls `behaviour_done` at the end. | `behaviour.rs:194-230`, `:428-443` |
+| A10 | Of the kit's AI, only `navigator`, `walker` and `relations` are saved. Perception, minds, squads and AiDetail are not. AiDetail can only be inserted from Rust. | `crates/tungsten-kit/src/foundation/saved.rs` |
+| A11 | `AreasPlugin` holds one room at a time, at `(0, 0)`, loaded behind a fade with 4 ms of objects spawned per frame. It sends `AreaChanged { from: Option<String>, to: String }`. `start` enters a room at once; `travel` goes to `<room>.<place>`. Nothing leaves a room for a game's own map. | `crates/tungsten/src/areas.rs:1-17`, `:46-51`, `:89`, `:319-339` |
+| A12 | `AreaChanged` is read by 02's areas, the umbrella's area tests and the top-down recipe. | `examples/02_bench/src/areas.rs`; `crates/tungsten/src/tests/areas.rs`; `crates/tungsten/src/tests/kit_recipes/top_down.rs` |
+| A13 | 01's map is one `level.tmj`: 430×72 tiles of 64 px and 895 objects. Its six banner areas start at x 0 (the Lantern clearing), 5,952 (aqueduct), 10,368 (ravine), 13,504 (hollow), 17,984 (iron mine) and 22,464 (troll bridge). Saves key on object names. A big cave mouth, a decoration, stands at cols 203–210, rows 57–62, the ravine's end. | `e01/tools/level.json` (its `decorations` 453–500); `e01/src/features/run/banner.rs` |
+| A14 | Goblins at (col, row): 103,27 in the aqueduct; 328.9,36, 328.5,49 and 289,55 in the iron mine; 33,35 in the clearing; 379,35 and 412,35 on the troll bridge; 265,56 in the hollow. Crates stand at cols 12, 12, 13, 91, 92, 327, 331, 425 and 426; iron at cols 282–288. | `e01/tools/level.json` (`enemies`, `crates`, `iron`) |
+| A15 | The tomes have 01's own reach, press and hint: `TAKE_PROMPT = "{action:interact} Take"`. Their panel shows a tome's name, gifts and costs. 01 builds `ScreensPlugin` and binds `interact` to E and the pad's East button. | `e01/src/features/spells/hud.rs:275`; `e01/src/features/tomes/`; `e01/tests/game/tomes.rs:104-140`; `e01/input.json` |
+| A16 | A cutscene has the steps `camera`, `say`, `talk`, `fade` and `wait`, plus `lock` and `skip`. The lock neutralises `action_input` alone, and 01 reads its other actions outside it. Skip on `ui_cancel` collides with `state_pause` (Escape), which is 8.5's known issue. A cutscene is not saved, and the player can't be its puppet. | `crates/tungsten-kit/src/story/cutscene.rs:92`, `:410-420`, `:1871-1879`; `e01/src/shared.rs:358`, `:373` |
+| A17 | `ItemsUiPlugin` expects the screens `inventory`, `item_tooltip` and `cell_menu`; `StoryUiPlugin` expects `dialogue` and `journal`. 03 holds all five. | `crates/tungsten/src/items.rs:21`, `:65`; `crates/tungsten/src/story.rs:20`, `:29`, `:71`; `examples/03_fixtures/assets/{items,story}/` |
+| A18 | 01's screens are the template's (`game_over`, `pause`, `settings`, `title`), byte for byte: repo-check holds the folder, and test_generate holds the `ui_screens` section equal to the template's. The content builder raises on content outside `prefabs/` and `data/<kind>/`. | `scripts/check-repo.py:180-226`; `e01/tools/test_generate.py:361-372`; `e01/tools/generate.py:880-901` |
+| A19 | The bindable actions are input.json's, with labels; the seam test reads that file. | `e01/tests/game/seam.rs:60-85` |
+| A20 | Tests and the scripted rows start runs through New Game's path: `start_at` and the `start_run` script action both call the shell's `start_run`. A new run sets down props. | `e01/tests/game/main.rs:173-186`; `e01/src/shell/mod.rs:302`; `e01/src/features/run/script.rs:70`; `e01/src/features/run/mod.rs:126-130` |
+| A21 | The save schema is 41, with its migrations. The census covers `registered!` and its assert, the enemies' lists, `kind()`, the kinds, the loaded twin, recorded spawns and saved layers. Older saves follow one test pattern. The 2 MiB test last read 1.65 MiB, at schema 29. The census already lists `Inventory`, `Quests` and `GroundItem`. | `e01/src/save.rs:102-195`; `e01/tests/game/saves.rs:434-456`, `:462-844`, `:885-893`, `:953-973`, `:1178`, `:2967-3010`, `:3695-3727`, `:4360-4392`, `:5511-5648` |
+| A22 | Pins over the map and data: the area crossings; a playthrough of six areas with 41 waits; the routes; `calm()`; the kind data. | `e01/tests/game/areas.rs:27-38`; `playthrough.rs:24-82`; `level.rs:112`, `:192`; `main.rs:199-210`; `data.rs:171-227` |
+| A23 | Two guards. `pit`: 2,000 balls, wake six, 6 alive and at least 5 awake, where "awake" is read from 01's state machine. `play`: the `e01-play` script for 1,200 frames. Pins, pit then play: allocations 35,827 and 753,217; bytes 4,566,529 and 99,742,859; archetype moves 296 and 11,987; spawned 295 and 11,747; despawned 245 and 11,504; events 16 and 2,022. | `e01/tests/game/guards.rs`; `e01/tests/game/guards/{pit,play}.json`; `e01/src/features/run/pit.rs:155-175` |
+| A24 | The rows: `e01-pit`, `-stress`, `-shock`, `-play` and six `e01-area-*`, all at `workload_version` 1. The clearing's GPU counters are pinned at 63 draws and 21 batches. A change to a row's work bumps its version; engine changes never do. | `scripts/perf-rows.json:2605-4574`, `:4262`; `scripts/test-perf.py:539`; `docs/perf/benchmarks.md:24`, `:751` |
+| A25 | `tools/families/` holds 22 families and `checks`. 20 are locked; `content` and `level` are not. None holds `checks`, `palette`, `notes` or `scenes`. Each builder is `python3 -B tools/generate.py --family <name>`, and every family's inputs include `tools/*.py`. The pins: a lock pin of 20 families and 5,003 files, and the family set. | `e01/tools/families/`; `e01/tools/locks.json`; `tools/cli/src/tests/lock.rs:51-60`; `e01/tools/test_generate.py:316-330` |
+| A26 | `generate.py` imports Pillow at its top, so every family build needs it. The system Python has none. | `e01/tools/generate.py:11` |
+| A27 | A family without a `builder` is a brief, and its files are placeholders. Only sprites, sheets, sounds and animations can be placeholders: an `aseprite` or data entry without a file is refused. Rounds land in `target/tungsten/review/<family>/round-N/`, with `--look`, `--notes` and `--serve`. A brief's families can be drawn at once, one subagent each. | `docs/assets.md:80-86`, `:109`; `docs/getting-started.md:81`, `:110`, `:114` |
+| A28 | The tree's only `.aseprite` file is 03's walker, written by a 150-line standard-library script. A hand-made file is unowned and can't be locked; `expect` and `tungsten check` hold it. 01's IDs take the `ex10_` prefix. | `examples/03_fixtures/assets/sprites/hand/walker.aseprite`; `examples/03_fixtures/tools/aseprite.py` |
+| A29 | There is no NPC, satchel or portrait art. There are 24 `ex10_icon_*` icons at 36×36. The goblin's clips are idle, walk, hop, dash, stab, throw, windup, windup_bomb and panic, each with a `_left` twin; none is a cover clip. | `e01/tools/direction.md`; `docs/art-rubric.md` |
+| A30 | `asset-session.py` counts only the main thread's calls and writes, and counts a script as a review script only under a `review` or `*-review` folder. Re-measured from `2cf2daf6`: 1.28 active hours, 176 calls, 316,546 output tokens, tools 8.5 min (the model's share 88.9 %). It wrote 70,039 characters, 13.7 % in review scripts and 5.5 % in other review files, with 5 hand-written review scripts. The first review page came at 47.7 active minutes, after 128 calls and 271,448 output tokens. Accepted in round 1. No doc has a place for the retake's numbers. | `scripts/asset-session.py`; `docs/plans/roadmap-redo.md:575-577` |
+| A31 | `D-340` hands 8.4's first asset session three things: 01's family `checks`; lit sprites on derive recipes (S-69's rest); and Q11, the parallel trial, whose verdict amends `D-340` and `docs/getting-started.md:114`. | `DECISIONS.md:5503-5518`; `ROADMAP.md:226` |
+| A32 | ROADMAP's Later lines this plan touches: the tomes on the kit's interact (:143), cover from bodies (:160), 01's family checks (:226) and `expect` fields as 8.4 needs them (:221). Rooms side by side and streaming (:148) and a platform path graph (:156) stay in Later. | `ROADMAP.md` |
+| A33 | Budgets: `docs/LLM_INDEX.md` is at 12,281 of 12,288 B. `templates/basic/AGENTS.md` is at 13,309 of 13,312 B and must name every kit component, kind and cue event. | `just ctx` |
+
+## 2. Design
+
+### 2.1 The measure and the checks each step runs
+
+**The count.** 01's gameplay Rust is
+
+```
+tokei examples/01_platformer/src/features -t Rust -o json | python3 -c 'import json,sys; print(json.load(sys.stdin)["Rust"]["code"])'
+```
+
+- It starts at 19,094 (A1). Each step's evidence row records it.
+- A step that adds a feature (10 to 13) also records its own Rust delta and the JSON lines its data adds.
+- The estimate is about −300, landing near 18,800:
+  - perception −120, the walker −260 and the pack −60;
+  - the tomes −20 and hit-stop 0;
+  - the satchel +15, the cellar +90 and the cutscene +25.
+
+**01's checks.** Every 01 step runs these:
+1. `cargo test -p example-01-platformer --locked` → exit 0.
+2. From `examples/01_platformer`, `cargo run -q --locked -p tungsten-cli -- check` → exit 0.
+3. `cargo clippy -p example-01-platformer --all-targets --locked -- -D warnings` → exit 0.
+4. The count, recorded.
+
+**The kit's checks.** Steps 1 to 3 run these:
+1. `cargo test -p tungsten --locked --lib kit_recipes` → exit 0.
+2. `git diff -U0 crates/tungsten/tests/fixtures/kit/digests.txt | rg '^-[^-]'` → exit 1, so no line was removed or changed.
+3. `cargo test -p example-02-bench --locked guards_` → exit 0.
+4. `cargo clippy --workspace --all-targets --locked -- -D warnings` → exit 0.
+5. `just api`, then `git diff --stat api/` → the step's additions alone.
+
+### 2.2 The walker goes where it's told (Step 1)
+
+- **`set_goal(Option<Vec2>)` and `goal()`:** a point the walker walks to.
+  - While a goal is set, the walker heads to the goal's side once it is more than 8 px off, as a chase does, and the goal overrides `toward`.
+  - It waits at an end toward the goal and doesn't turn back.
+  - Grounded and within 12 px across (`ARRIVE`), it stands and writes its stop; `arrived()` is then true.
+  - `blocked()` is true while its last grounded judgement toward the goal was `End`.
+  - The goal is not saved: minds are unsaved and set it again (A10).
+- **`set_toward(Option<Target>)`, `set_heading(f32)` and `set_pace(f32)`:** the runtime settings 01's states change, in place of writing the walker's `Intent` themselves (A5). `set_heading` panics as `new` does, and `set_pace` checks as data's `pace` does.
+- **`hop.none`:** tags whose dynamic body ahead is an end, not a hop. 01 uses it for the keg and the bomb (A4).
+  - It is saved with the settings and defaults to empty, so a save without it still loads.
+  - Its form is the kit's tag-list form: `"hop": { "rise": 840, "clear": 64, "none": ["keg", "bomb"] }`.
+- With none of these set, a walker behaves as today, and every existing digest holds.
+
+### 2.3 Minds on walkers; cover from bodies (Step 2)
+
+- **`refused`:** a platformer controller refuses a mind only when no `Walker` is beside it.
+- **The `go` acts** on a holder that has a walker and no navigator:
+  - The walker turns on and its goal becomes the act's point.
+  - The act is done on `arrived` and fails as `"blocked"` on `blocked`.
+  - A meeting's place re-aims it by `REAIM`, as now.
+  - The goal clears when the act ends.
+  - `stand` and `start_hold` clear the goal and turn the walker off.
+- **`Input::Cover`** when there is no grid: 1 when the segment from the spot to the threat's point meets a tile, or the collider of the advert's own object; else 0.
+  - So a crate's adverts give cover from the side the crate shields, and smart objects need no new field.
+  - A grid keeps today's reading.
+- **`attack`** still needs a navigator. 01's attacks stay in its state machine, run as a `machine` behaviour (A9).
+- **A platformer pack recipe:** a hero, two crates and three walkers with minds in one squad. Its pins:
+  - one walker in cover behind a crate;
+  - one on the hero's far side, by the flank input;
+  - a broken squad flees.
+- The module docs of `mind.rs`, `behaviour.rs` and `cover.rs` name the side view. Known issues gain the walker's mind limits: no path graph, and a goal past an end fails.
+
+### 2.4 Rooms at an origin; leaving a room (Step 3)
+
+- **`AreasPlugin::origin(Vec2)`:** rooms spawn at this point, through `begin_room`'s origin and in `start` too. The default is `(0, 0)`, so 02 and the recipes hold.
+- **`areas::leave(world, who, at)`:** the change back to a game's own map. In order:
+  - the travel's wait, clock stop and fade;
+  - the room unloaded into its kept record;
+  - `who` teleported to `at` and the camera cut;
+  - `AreaChanged { from: Some(room), to: None }` sent, and the driver left in no room.
+  - Its errors are `travel`'s, plus one for being in no room.
+- **`AreaChanged.to` becomes `Option<String>`**, and its readers (A12) are updated. The module doc (`areas.rs:1-17`) says so.
+
+### 2.5 01's enemies (Steps 4 to 7)
+
+**Perception (Step 4).**
+- Each kind's prefab takes the kit's `perception` with 01's numbers:
+  - sight 320 px, every 0.2 s, seeing `team.player`;
+  - hidden by tiles and by the bodies 01's ray stopped at, through a `cover` tag on the crate and iron prefabs that Step 6 reuses;
+  - memory as long as 01's alert holds.
+- 01's `Sight`, its system and its saved `sight` go.
+- The states enter `Alert` from perception's sight, the "!" as today, and audio reads perception.
+- 01's 1,200 px dormancy stays its own (Q5).
+
+**The walker (Step 5).**
+- The beetle, crawler, goblin, troll and armoured troll take the kit's `walker` from their prefabs, with today's numbers (hop, drop, leap, ends, pace) and `hop.none: ["keg", "bomb"]`. The keg's and bomb's prefabs are tagged to match.
+- `hop.rs` and 01's stride and pace writes go. The states drive the walker by `set_on`, `set_toward`, `set_heading` and `set_pace`.
+- The bat keeps the kit's steering, and the wisp its own drift (Q4).
+- When 01 stops saving a field, the schema steps once.
+
+**The pack (Step 6).** The iron mine's three goblins form one squad: `mine`, hostile to `team.player`, its morale breaking when one is left. Each has a mind that holds while 01's state machine tags it engaged; outside that, 01's patrol runs as today. Its behaviours:
+- `skirmish` (`machine`): 01's goblin states run one attack, then `behaviour_done`.
+- `take_cover`: go to a cover spot whose cover input reads 1, then hold.
+- `flank`: go to the cover spot with the highest flank input; capacity 1.
+- `flee`: under the morale effect, go to the farthest spot.
+
+Each crate and iron block carries two cover adverts, one spot either side, and the `cover` tag. The other five goblins stay solo on 01's states. `level.json` puts the three on one floor, with at least two cover objects either side of the player's way in. The run picks the floor; the route pins hold or move with their cause. The pack goblin is a prefab of its own unless 01's spawn reads extra components from the level object without a new kind.
+
+**Hit-stop (Step 7).** A cue rule in `impacts.json` stops a struck enemy for 0.06 s when the player's hit lands, in the form `{ "hit_stop": { "seconds": 0.06, "target": … } }` naming the struck. `HitStopPlugin` is already in `KitPlugins::set()`. No Rust changes.
+
+### 2.6 The tomes on the kit's interact (Step 8)
+
+- The player prefab takes `interactor`. Each tome takes an `interactable` with verb "Take" and today's reach as its radius.
+- The kit's prompt replaces `TAKE_PROMPT` and 01's reach and press code.
+- The panel's name, gifts and costs follow the interactor's focus.
+- Later :143 goes at the close.
+
+### 2.7 The additions (Steps 10 to 13)
+
+**New content.** All of it is data under `tools/content/`, which the content builder copies. The builder takes three new folders:
+- `ui/<name>.json`, written as `ui_screens` entries at `assets/ui/game/<name>.json`. `assets/ui/screens/` stays the template's (A18).
+- `rooms/<name>.json`.
+- `tilesets/<name>.json`.
+
+test_generate's screen test holds the template's entries byte for byte and accepts 01's own beside them.
+
+**The satchel (Step 10).**
+- `ItemsUiPlugin`, opened by an `inventory` action labelled "Satchel" through `open_inventory`. The run picks a free key and pad button.
+- The screens `inventory` (titled "Satchel"), `item_tooltip` and `cell_menu` come from 03's, in 01's theme.
+- `item_bases`:
+  - `keepsake`: the quest's, with no use;
+  - `health_draught` and `mana_draught`: their use is 01's orb heal and mana.
+- The player's `inventory` starts with one health draught.
+- The icons are the `items` brief's placeholders and the keepsake's stand-in.
+
+**The cellar (Step 11).**
+- A `rooms` entry `cellar`: about 20×10 cells of 64 px, its tileset naming 01's own tile sprites, an `entry` place and an exit.
+- The driver is set to `origin(Vec2::new(29_568.0, 0.0))`: 2,048 px past the map's right edge, within its rows, so the kill row holds.
+- The door is an `interactable` with no sprite of its own (verb "Enter") at the ravine's cave mouth (A13), with a cue rule to `travel: "cellar.entry"`.
+- The exit is an `interactable` whose interaction 01 reads, calling `areas::leave(world, player, <the door's spot>)`. No cue action leaves a room, and adding one would add a name.
+- 01's own Rust:
+  - the camera's bounds switch on `AreaChanged`, to the room's rect and back to the map's;
+  - the banner names no area while a room is loaded;
+  - a save taken in a room continues there, its restore starting that room (`areas::start`) first.
+- The keepsake is a `ground_item` in the room, kept in the room's record once taken.
+
+**The lamplighter (Step 12).**
+- An NPC by the cave mouth, on a stand-in sprite, with no body.
+- `speakers/lamplighter`.
+- `dialogue/lamplighter`:
+  - a greeting;
+  - one choice, accept or decline;
+  - a reminder;
+  - the return, which takes the keepsake and gives two health draughts.
+- `quests/lost_lantern`: asked, then found, then returned.
+- An `interactable` with verb "Talk".
+- `StoryUiPlugin`, with 03's `dialogue` screen themed; its `journal` screen joins only if the plugin refuses to start without it (Q13).
+
+**The intro cutscene (Step 13).**
+- `cutscenes/lamplighter_intro` plays on the first talk.
+- Its steps: the camera to the lamplighter over 1 s, a `say` line, a wait, the camera back, then `talk`.
+- `lock` and `skip` are on; skip's Escape collision is 8.5's known issue (A16).
+- 01's own action reads honour the lock (`shared.rs:358`, `:373`).
+- A cutscene is not saved, and the talk sets the quest's first stage, so a save taken during the cutscene plays it again on load.
+
+### 2.8 The art (Steps 9, 14 and 15)
+
+§6's loop:
+1. **Step 9 writes the brief:** `tools/families/items.json` with no builder. It holds `ex10_icon_health_draught` and `ex10_icon_mana_draught` at 36×36, a palette from `tools/direction.md` and notes, and its build draws placeholders. The two hand-made sprites can't be briefs (A27). Their brief is Step 14's prompt, and their stand-ins are existing sprites, named by Steps 11 and 12.
+2. **Step 14 is an Opus 5.5 session at max, its own.**
+   - It draws `items` with a builder in `generate.py`.
+   - It draws `villager.aseprite` (64 px frames: idle 4, talk 2) and `keepsake.aseprite` (a 36×36 icon frame and a world frame). A script in its round folder under `target/` writes them; not in `tools/*.py`, which every family stamps.
+   - It enters both with `asset add --id ex10_villager` and `--id ex10_keepsake`, held by `expect`, and lit by derive recipes (S-69's rest).
+   - Three subagents draw the three pieces at once: the parallel trial (A27, A31).
+   - Then: checks, a fresh look (`--look`), the owner's rounds (`--notes`), `asset lock items`, 01's `checks`, and the retake.
+3. **Step 15** repoints the stand-ins and renders a sheet.
+
+### 2.9 The baseline's retake (Steps 9, 14 and 16)
+
+- Step 9 teaches `asset-session.py` to count each subagent's calls and writes beside the main thread's, and to find review scripts in them, since the trial writes through subagents.
+- Step 14 reads its own transcript once the owner's first-round notes are in: `python3 -B scripts/asset-session.py --session <its id> --review <its round folder> --plan docs/plans/e01-refresh.md`. If the notes come in a later session, that session reads it.
+- It measures what §5.14's "Today" measures, beside A30's numbers:
+  - active hours (gaps over 15 minutes cut), calls and output tokens;
+  - the tools' share;
+  - characters written, the review scripts' share and how many were hand-written;
+  - time, calls and tokens to the first review page;
+  - rounds, and the first round's notes.
+- The trial's keep or drop is the owner's call on those numbers and notes; the session proposes one.
+- The close writes a **Measured** line in §5.14, in the form of the H3 row's at `roadmap-redo.md:335`, and `D-34[3]` records the verdict.
+
+### 2.10 Saves
+
+- Schema 41 goes to 42 at Step 4, dropping `sight`.
+- Step 5 steps it once more only if it drops a saved 01 field.
+- Each schema step has its migration and an older-save test in the `saves.rs:5511-5648` pattern.
+- The kit's `walker`, `inventory`, `quests` and `ground_item`, and a room's kept record, are already registered (A21).
+- The 2 MiB test holds.
+
+### 2.11 Perf
+
+- No sitting runs (`D-226`):
+  - no speed is claimed;
+  - no 7.14, 7.15 or 9.2 item is measured;
+  - no row's script, preset or frame count changes.
+- 01's changes are the code the rows measure, as engine changes are, so no `workload_version` moves (A24).
+- **The guards are the checks.** When a step moves a pin:
+  1. `TUNGSTEN_GUARDS_WRITE=1 cargo test -p example-01-platformer --locked --test game guards::` runs once.
+  2. Then two clean runs without the variable → exit 0.
+  3. The evidence row names each moved key's cause.
+  4. The pit's floors hold: 6 alive, at least 5 awake.
+- 02's guards hold throughout.
+- Nothing new draws in the clearing's view, so its GPU counters hold: `just perf counters` at the close.
+
+### 2.12 Docs, decision and budgets
+
+- No new kit names, so the template's AGENTS.md is not touched, and `docs/LLM_INDEX.md` doesn't grow.
+- Docs kept current:
+  - 01's README: areas, enemies, the kit table, the schema;
+  - `tools/README.md`: guards, families, locks;
+  - `docs/assets.md:40`;
+  - known issues, including the stale cite at :55;
+  - ROADMAP's Later.
+- One decision at the close, `D-34[3]`, through the tungsten-decision skill. It records:
+  - minds on walkers and cover from bodies, amending `D-325`;
+  - the walker's runtime goal, amending `D-322`;
+  - rooms at an origin and leaving a room, amending `D-320`;
+  - the trial's verdict, amending `D-340`'s Q11.
+
+### 2.13 The venv and stamps
+
+- Pillow 12.3.0 lives in `target/e01-venv`, which git ignores:
+  ```
+  python3 -m venv target/e01-venv && target/e01-venv/bin/pip install Pillow==12.3.0
+  ```
+- Step 4 makes it, as the first step that builds a family.
+- Every family build and `just level-check` runs with `PATH="$(git rev-parse --show-toplevel)/target/e01-venv/bin:$PATH"` in front; §3 writes that prefix as `VENV`.
+- A change to `tools/*.py` (Steps 10, 11 and 14) changes every family's inputs. Those steps run a whole `asset build`, and the locked families' files stay byte-equal, which the lock enforces (A25).
+- The close deletes the venv: `python3 -c "import shutil; shutil.rmtree('target/e01-venv')"`.
+
+## 3. Steps
+
+### Step 1: The walker's goal and runtime settings
+
+- **Files:** Step 1's list.
+- **Change:** §2.2, with `status: in progress`. Tests:
+  - a goal reached: arrived within 12 px, standing;
+  - a goal past an end: blocked and waiting, not turning;
+  - a goal over `toward`;
+  - a cleared goal returning to the heading;
+  - each setter;
+  - `hop.none` stopping at a tagged body and hopping an untagged one;
+  - a walker save without `none` loading.
+  - A recipe: a walker sent to a goal over a crate hop and a drop.
+- **Done-when:**
+  - `cargo test -p tungsten-kit --locked walker` → exit 0.
+  - The kit's checks (§2.1) → as written.
+  - `cargo test -p example-01-platformer --locked` → exit 0.
+- **Commit:** `feat(kit): a walker's goal and runtime settings`
+- **Moves:** digest lines added; API snapshots.
+
+### Step 2: Minds on walkers; cover from bodies
+
+- **Files:** Step 2's list.
+- **Change:** §2.3.
+- **Done-when:**
+  - `cargo test -p tungsten-kit --locked -- minds behaviours cover` → exit 0, with new tests:
+    - a mind beside a walker and a controller chooses;
+    - a mind beside a controller without a walker is still refused;
+    - `go` on a walker is done on arrival and fails when blocked;
+    - `stand` turns the walker off;
+    - cover with no grid reads 1 behind a crate's collider, and 0 in the open and above it.
+  - The kit's checks → as written, the pack recipe's lines added.
+- **Commit:** `feat(kit): minds on walkers and cover from bodies`
+- **Moves:** digest lines added; API snapshots.
+
+### Step 3: Rooms at an origin; leaving a room
+
+- **Files:** Step 3's list.
+- **Change:** §2.4.
+- **Done-when:**
+  - `cargo test -p tungsten --locked --lib areas` → exit 0, with new tests:
+    - a room at an origin, its places and objects offset by it;
+    - `leave`: the fade, the unload into the kept record, `who` at its point, `AreaChanged` to none, and a re-entry restoring the record;
+    - `leave` with no room loaded is an error.
+  - The kit's checks → as written, and `git diff --exit-code crates/tungsten/tests/fixtures/kit/digests.txt` → exit 0.
+  - `cargo test -p example-02-bench --locked` → exit 0.
+- **Commit:** `feat(areas): rooms at an origin and leaving a room`
+- **Moves:** `api/tungsten.txt`.
+
+### Step 4: Enemies see by the kit's perception
+
+- **Files:** Step 4's list.
+- **Change:**
+  - The venv (§2.13), first.
+  - Then §2.5's perception, and schema 42 with its migration and an older-save test (§2.10).
+  - The census and kind-data pins move with it.
+- **Done-when:**
+  - `rg -n 'struct Sight\b' examples/01_platformer/src` → exit 1.
+  - From `examples/01_platformer`, `VENV cargo run -q --locked -p tungsten-cli -- asset build content` → exit 0.
+  - 01's checks → as written.
+  - The guard routine, if a pin moved → as written.
+- **Commit:** `refactor(e01): enemies see by the kit's perception`
+- **Moves:** the schema to 42; the census; the guards, with causes.
+
+### Step 5: 01's enemies walk by the kit's walker
+
+- **Files:** Step 5's list.
+- **Change:** §2.5's walker.
+- **Done-when:**
+  - `test -e examples/01_platformer/src/features/enemies/hop.rs` → exit 1.
+  - The content build as in Step 4 → exit 0.
+  - 01's checks → as written. The enemies' walking tests hold or move with their cause:
+    - a beetle turns at a ledge;
+    - a goblin hops a crate and stops at a keg;
+    - a troll chases and waits at an end.
+  - The guard routine → as written.
+- **Commit:** `refactor(e01): enemies walk by the kit's walker`
+- **Moves:** the guards; the schema, if a saved field drops; the route pins, only with their cause.
+
+### Step 6: The iron mine's goblin pack
+
+- **Files:** Step 6's list.
+- **Change:** §2.5's pack.
+- **Done-when:**
+  - `cargo test -p example-01-platformer --locked --test game enemies::` → exit 0, with new tests:
+    - engaged, a goblin stands at a cover spot within 4 s, and its segment to the player meets a crate;
+    - one goblin ends on the player's far side;
+    - with two killed, the third flees: its distance from the player grows over 3 s;
+    - a skirmish ends by `behaviour_done`, and the mind chooses again.
+  - From `examples/01_platformer`, `VENV cargo run -q --locked -p tungsten-cli -- asset build content level` → exit 0.
+  - 01's checks → as written.
+  - The guard routine → as written.
+- **Commit:** `feat(e01): the iron mine's goblins fight as a pack`
+- **Moves:** the guards; the route and crossing pins, only with their cause.
+
+### Step 7: Hit-stop
+
+- **Files:** Step 7's list.
+- **Change:** §2.5's hit-stop.
+- **Done-when:**
+  - A new `combat` test: a spell striking a goblin holds it still for 0.06 s, give or take a fixed step, while the player moves on → exit 0.
+  - The count unchanged.
+  - 01's checks → as written.
+  - The guard routine → as written.
+- **Commit:** `feat(e01): struck enemies take hit-stop`
+- **Moves:** the guards.
+
+### Step 8: The tomes on the kit's interact
+
+- **Files:** Step 8's list.
+- **Change:** §2.6.
+- **Done-when:**
+  - `rg -n 'TAKE_PROMPT' examples/01_platformer/src` → exit 1.
+  - The `tomes` tests → exit 0, the panel's text driven by the focus.
+  - 01's checks → as written.
+  - The guard routine → as written.
+- **Commit:** `refactor(e01): tomes on the kit's interact`
+- **Moves:** the guards; the tomes' pins.
+
+### Step 9: The items brief and the session counter
+
+- **Files:** Step 9's list.
+- **Change:**
+  - §2.8's brief.
+  - test_generate's family pin accepts a brief, with no builder and its lock false.
+  - §2.9's counter, with a test on a fixture transcript that holds a subagent.
+- **Done-when:**
+  - From `examples/01_platformer`, `VENV cargo run -q --locked -p tungsten-cli -- asset build items` → exit 0, two 36×36 placeholders.
+  - `VENV just level-check` → exit 0.
+  - `python3 -B scripts/test-asset-session.py` → exit 0.
+  - `python3 -B scripts/asset-session.py --session 2cf2daf6` → A30's numbers unchanged, or not run if the transcript is gone.
+  - `just repo-check` → exit 0.
+- **Commit:** `feat(e01): the items brief and subagent counts`
+- **Moves:** none.
+
+### Step 10: The satchel
+
+- **Files:** Step 10's list.
+- **Change:** the content builder's `ui/` (§2.7), then §2.7's satchel.
+- **Done-when:**
+  - `VENV just level-check` → exit 0.
+  - `just repo-check` → exit 0: the screens folder is still the template's.
+  - A new `items` test module → exit 0:
+    - the satchel opens on its action and closes;
+    - a draught dragged between cells;
+    - a draught used, healing;
+    - the satchel saved and loaded.
+  - 01's checks → as written, with the step's Rust recorded.
+  - The guard routine → as written.
+- **Commit:** `feat(e01): a satchel with drag and drop`
+- **Moves:** every family's stamp, with locked files byte-equal; the guards.
+
+### Step 11: The cellar
+
+- **Files:** Step 11's list.
+- **Change:** the content builder's `rooms/` and `tilesets/`, then §2.7's cellar.
+- **Done-when:**
+  - `VENV just level-check` → exit 0.
+  - A new `rooms` test module → exit 0:
+    - the door travels to the cellar: the fade, the room at the origin, the player at `entry`, the camera's bounds the room's, no banner;
+    - the exit leaves to the door;
+    - a taken keepsake stays taken after leaving and coming back;
+    - a save in the cellar continues there, and one outside continues outside.
+  - 01's checks → as written, with the step's Rust recorded.
+  - The guard routine → as written.
+- **Commit:** `feat(e01): a cellar room through the ravine's cave mouth`
+- **Moves:** every family's stamp; the guards; the crossings' pin, only with its cause.
+
+### Step 12: The lamplighter's quest
+
+- **Files:** Step 12's list.
+- **Change:** §2.7's lamplighter.
+- **Done-when:**
+  - A new `story` test module → exit 0:
+    - talking shows the greeting;
+    - declining starts no quest;
+    - accepting starts `lost_lantern`;
+    - taking the keepsake in the cellar reads `found`;
+    - the return takes it and gives two draughts, reading `returned`;
+    - the quest saved and loaded.
+  - `VENV just level-check` → exit 0.
+  - 01's checks → as written, with the step's Rust recorded.
+  - The guard routine → as written.
+- **Commit:** `feat(e01): a lamplighter's fetch quest`
+- **Moves:** the guards.
+
+### Step 13: The intro cutscene
+
+- **Files:** Step 13's list.
+- **Change:** §2.7's cutscene.
+- **Done-when:**
+  - The `story` tests → exit 0, with new ones:
+    - the first talk plays the cutscene (the camera on the lamplighter, the line said), then the talk;
+    - the second talk plays none;
+    - a cast pressed during it casts nothing;
+    - skip ends it at the talk.
+  - 01's checks → as written, with the step's Rust recorded.
+- **Commit:** `feat(e01): the lamplighter's intro cutscene`
+- **Moves:** none.
+
+### Step 14: The asset session (its own session)
+
+The run stops before this step and ends with its prompt. A later run takes Steps 15 and 16.
+
+- **Files:** Step 14's list.
+- **Change:**
+  1. §2.8's draws, three subagents at once.
+  2. The checks, `asset review` and the fresh look before the owner's first round, then the owner's rounds.
+  3. `asset lock items` once accepted, with test_generate and the lock pin following.
+  4. `D-340`'s hand-offs:
+     - 01's family `checks`, where the accepted art passes them; the misses go to Later :226;
+     - the derive recipes of the two hand-made sprites.
+  5. The retake (§2.9), recorded in the evidence log.
+  - A new `expect` field the two files need is a follow-up on Later :221, not this plan's (Q16).
+- **Done-when:**
+  - `asset review items` → exit 0, the look recorded.
+  - The owner's acceptance, quoted per round.
+  - `asset lock items` → exit 0.
+  - `VENV just level-check` → exit 0.
+  - `cargo test -p tungsten-cli --locked lock` → exit 0.
+  - The retake's numbers in the evidence row.
+- **Commits:** `feat(e01): draught icons, the lamplighter and the keepsake drawn`, then `feat(e01): 01's family checks`.
+- **Moves:** the lock pin (21 families); every family's stamp.
+- **Its prompt:**
+
+**New session** (repo root) · Opus 5.5 · max · asset · 8.4's first asset session (§6, `D-340`)
+
+```text
+Use the tungsten-plan skill. Read docs/plans/e01-refresh.md and run its Step 14 alone, 8.4's first asset session, as §2.8, §2.9 and the step say: draw the items family and the two hand-made Aseprite sprites, three subagents at once; run the checks, the review and a fresh look before the owner's first round; take the owner's notes round by round and lock items once accepted; then 01's family checks and the derive recipes; record the retake in the evidence log; commit and push each part and end with the next prompt.
+```
+
+### Step 15: The art in the game
+
+- **Files:** Step 15's list.
+- **Change:** the lamplighter, the keepsake and the draughts point at the accepted art. Each stand-in's ID leaves `tools/content/`.
+- **Done-when:**
+  - `rg -n '<each stand-in ID>' examples/01_platformer/tools/content` → exit 1.
+  - 01's checks → as written.
+  - From `examples/01_platformer`, `cargo run -q --locked -p tungsten-cli -- render --sheet …` → a sheet with the lamplighter, the keepsake and the satchel, linked in the evidence row.
+- **Commit:** `feat(e01): the lamplighter, keepsake and draughts in the game`
+- **Moves:** none.
+
+### Step 16: Close
+
+- **Files:** Step 16's list.
+- **Change:**
+  - The checks and the demo.
+  - The decision (§2.12).
+  - §5.14's Measured line (§2.9) and `getting-started.md:114`, with the trial's verdict.
+  - The docs (§2.12). Later loses :143 and :160, and :226 keeps only the misses.
+  - The venv deleted.
+  - The plan and its citations deleted.
+  - The Now line: 8.4 landed, with the owner's playthrough open.
+- **Done-when:**
+  - `just check` → exit 0.
+  - `VENV just level-check` → exit 0.
+  - `just smoke` → exit 0.
+  - `just perf counters` → exit 0.
+  - The demo, from `examples/01_platformer`: `cargo run -q --locked -p tungsten-cli -- run --script target/e01-refresh/demo.json --report target/e01-refresh/report.json` → exit 0. The script walks to the lamplighter, takes the quest, travels into the cellar, takes the keepsake, leaves, returns it and opens the satchel. The report's probes read the quest `returned` and three draughts.
+  - The count below 19,094, with `src/` and `tests/` quoted.
+  - `just repo-check` → exit 0.
+  - `just ctx` → exit 0.
+- **Ends with:**
+  - the commits and the evidence;
+  - what the owner should try: the cave mouth's lamplighter and cutscene, the cellar, the satchel, the iron mine's pack and the hit-stop;
+  - the owner's playthrough, asked for;
+  - the next prompt.
+
+## 4. Open questions
+
+| # | Question | Default |
+| --- | --- | --- |
+| Q1 | Does 8.4 add kit work? | Yes: §5.3 admits it through 8.4's goblins. Kept to §2.2 to §2.4, with no new component, kind or cue-event names (A33). |
+| Q2 | How do goblins path around terrain? | By the walker's hops, drops and leaps toward a goal. A goal past an end fails the act, and the mind chooses again. A platform path graph stays in Later (:156). |
+| Q3 | Minds on which enemies? | The iron mine's three goblins. Every other enemy keeps 01's states, on the kit's perception and walker. |
+| Q4 | Flyers on a navigator? | No. The bat's steering is already the kit's, and the wisp keeps its drift. A navigator would need a grid over the 430×72 map for what a seek already does. |
+| Q5 | AiDetail for 01's dormancy? | No: 01's 1,200 px dormancy stays. |
+| Q6 | What does "areas streamed in" mean here? | The cellar room, which the driver spawns in 4 ms slices behind its fade. Streaming by position and the map as rooms stay in Later (:148). |
+| Q7 | Where do the lamplighter and the door stand? | At the ravine's cave mouth (A13): out of the clearing, whose GPU counters are pinned, and where the `e01-play` script presses no interact. The run checks the script for that. |
+| Q8 | When does the intro cutscene play? | On the first talk with the lamplighter, not at New Game. Tests and the scripted rows start through New Game's path (A20), and a cutscene there would lock each of them. |
+| Q9 | Whose hit-stop? | The struck enemy's, 0.06 s. No world freeze, which would stall the pit and every guard. |
+| Q10 | Where do 01's own screens live? | `assets/ui/game/`, from `tools/content/ui/`. `assets/ui/screens/` stays the template's. |
+| Q11 | Who draws the hand-made sprites? | The asset session, scripting `.aseprite` files from its round folder, with 03's writer as its model. A hand-made file stays unowned, so the owner may redraw either in Aseprite. |
+| Q12 | A cover clip or new sounds? | None: cover uses the idle clip. |
+| Q13 | A journal? | No action. The screen joins only if `StoryUiPlugin` refuses to start without it. |
+| Q14 | A perf sitting? | None (§2.11). |
+| Q15 | What if walkers wedge in the pack (A5)? | The pack's spots are apart and hold one walker each. A wedge seen in Step 6 stops the step (§6) and becomes a kit follow-up. |
+| Q16 | What if the hand-made files need an `expect` field that doesn't exist? | The session uses the fields that exist; a missing one is a follow-up on Later :221. |
+
+## 5. Invariants
+
+- **May move:**
+  - the kit's recipe digests: lines added at Steps 1 and 2, none changed;
+  - the API snapshots, at Steps 1 to 3;
+  - 01's guards, at Steps 4 to 8 and 10 to 12, each moved key's cause in the evidence row;
+  - 01's schema: 42 at Step 4, plus once at Step 5 only if a saved field drops;
+  - 01's census, kind-data, route and crossing pins, with the steps that move them;
+  - the outputs of the `content`, `level` and `items` families;
+  - every family's stamp, at Steps 10, 11 and 14;
+  - the lock pin, at Step 14.
+- **Must not move:**
+  - the kit's existing digest lines;
+  - 02's guards and digests;
+  - the twenty locked families' files;
+  - 01's shell and screens, byte for byte;
+  - `scripts/perf-rows.json`;
+  - the clearing's GPU counters;
+  - the template;
+  - the size of `docs/LLM_INDEX.md`;
+  - the pit's floors;
+  - the 2 MiB save ceiling.
+
+## 6. Stop conditions
+
+- **A done-when check fails:** restore the step's files from the last commit, mark the step skipped, and continue with the steps that don't depend on it. The dependencies:
+  - Step 2 needs 1; Step 5 needs 1; Step 6 needs 1, 2, 4 and 5;
+  - Step 11 needs 3 and 10; Step 12 needs 8, 10 and 11; Step 13 needs 12;
+  - Step 14 needs 9; Step 15 needs 14 and 10 to 12.
+- **A file outside a step's list:** stop, unless it is a pin the step's change forces; that joins the step with its reason in the evidence row.
+- **The venv install fails:** stop Step 4 and every later step that builds a family (4 to 15). Steps 1 to 3 stand.
+- **An existing kit digest line or 02's guard moves:** stop the step.
+- **A guard moves without a cause the step explains, or the pit's floors fail:** stop the step.
+- **An addition (Steps 10 to 13) needs more than 120 lines of 01 Rust:** stop it, and name the kit gap as a follow-up.
+- **A save passes 2 MiB, or `just perf counters` moves:** stop the step that moved it.
+- **The owner's rounds don't converge:** Step 14 ends with that piece unlocked. Step 15 keeps its stand-in, and the piece becomes a follow-up.
+- **At the close, the count isn't below 19,094:** the close stops and names why.
+
+## 7. Critique
+
+Not run: `critique: codex exec failed (exit 1, usage limit reached)`, "You've hit your usage limit … try again at Dec 11th, 2026 3:43 PM", which is the week's reset at 2026-12-11 19:43Z.
+
+Round 1 was a frugal round on `gpt-6-astra`: `CRITIQUE_TOOL_OUTPUT_TOKENS=2000`, with a focus file capping it at 14 commands. It started at 2026-12-11 00:40Z with the week at 99 %, ran 7 read commands and stopped before writing anything. Its footer: `commands 7, output 112.5 KB (largest 33.8 KB), usage 5h 0% → 9%, week 99% → 100%`. The plan is committed without a round; one can run after the reset.
+
+| # | Finding | Checked against | Verdict | Change or reason |
+| --- | --- | --- | --- | --- |
+
+## Evidence log
+
+| Step | Date | Verdict | Key numbers | Paths |
+| --- | --- | --- | --- | --- |
+
+## Follow-ups
+
+None yet.
