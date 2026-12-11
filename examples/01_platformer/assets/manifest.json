@@ -1417,6 +1417,11 @@
       "lamplighter": {
         "path": "data/speakers/lamplighter.json"
       }
+    },
+    "cutscenes": {
+      "lamplighter_intro": {
+        "path": "data/cutscenes/lamplighter_intro.json"
+      }
     }
   },
   "font_fallback": [

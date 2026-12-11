@@ -1,0 +1,12 @@
+{
+  "steps": [
+    { "camera": { "at": [13504, 3987], "time": 1 } },
+    { "wait": "all" },
+    { "say": { "text": "Hoy! Over here, by the rock!", "who": "self", "seconds": 2 } },
+    { "wait": 2 },
+    { "camera": { "follow": "other", "blend": 1 } },
+    { "wait": 1 },
+    { "cue": [{ "flag": { "name": "lamplighter.met", "target": "game" } }] },
+    { "talk": { "dialogue": "lamplighter" } }
+  ]
+}

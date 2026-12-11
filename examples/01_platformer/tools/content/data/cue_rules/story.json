@@ -1,7 +1,15 @@
 [
   {
     "on": "interacted",
-    "flags": { "all": ["lamplighter.called"] },
+    "flags": { "all": ["lamplighter.called"], "none": ["lamplighter.met"] },
+    "do": [
+      { "flag": { "name": "lamplighter.called", "set": false, "target": "game" } },
+      { "cutscene": "lamplighter_intro" }
+    ]
+  },
+  {
+    "on": "interacted",
+    "flags": { "all": ["lamplighter.called", "lamplighter.met"] },
     "do": [
       { "flag": { "name": "lamplighter.called", "set": false, "target": "game" } },
       { "dialogue": "lamplighter" }

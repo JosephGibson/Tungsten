@@ -1,24 +1,32 @@
-//! The lamplighter by the cave mouth and the lost lantern: a talk's
-//! greeting, the quest declined and taken, the lantern found in the
-//! cellar, its return for two draughts, and the quest through a save.
+//! The lamplighter by the cave mouth and the lost lantern: the intro the
+//! first talk plays, a talk's greeting, the quest declined and taken, the
+//! lantern found in the cellar, its return for two draughts, and the quest
+//! through a save.
 
 use example_01_platformer::features::level;
+use example_01_platformer::features::level::components::Zoom;
+use example_01_platformer::features::player::components::Lantern;
+use example_01_platformer::features::spells::components::Spell;
 use example_01_platformer::game;
 use example_01_platformer::save;
 use example_01_platformer::shell::{self as game_shell, RunStart};
 use glam::Vec2;
 use tungsten::areas;
-use tungsten::core::{Entity, SaveId, Saved, Time, Transform};
-use tungsten::kit::{Dialogue, Flags, Inventory, QuestStatus, Quests};
+use tungsten::core::{CameraController, Entity, SaveId, Saved, Time, Transform};
+use tungsten::kit::{
+    Barks, Dialogue, Flags, Interactable, Inventory, QuestStatus, Quests, centre_of, cutscene,
+};
 use tungsten::story::DIALOGUE_SCREEN;
 use tungsten::testing::UiHarness;
 
-use crate::{calm, harness, player_entity, run, settle, tap, teleport, top};
+use crate::{calm, harness, mana, player_entity, run, settle, tap, teleport, top};
 
 /// The lamplighter's place, its sprite's top-left.
 const PLACE: &str = "prefab.lamplighter";
 const QUEST: &str = "lost_lantern";
 const ACCEPT: &str = "I'll bring it up.";
+const INTRO: &str = "lamplighter_intro";
+const HOY: &str = "Hoy! Over here, by the rock!";
 
 /// Registers the art as a load does, so the kit's interact finds the
 /// lamplighter's centre where it draws, not at its top-left.
@@ -35,18 +43,70 @@ fn begin() -> UiHarness {
     harness
 }
 
-/// Stands the player at the lamplighter and presses `interact`.
-fn talk(harness: &mut UiHarness) {
+/// Stands the player at the lamplighter, landed.
+fn stand(harness: &mut UiHarness) {
     let at = level::marker(harness.world(), PLACE).expect("the map places the lamplighter");
     let player = player_entity(harness);
     teleport(harness, player, at + Vec2::splat(48.0));
-    harness.step(2);
+    harness.step(30);
+}
+
+/// Stands the player at the lamplighter and presses `interact`.
+fn call(harness: &mut UiHarness) {
+    stand(harness);
     tap(harness, "interact");
+}
+
+/// Calls the lamplighter and waits out the intro the first talk plays.
+fn talk(harness: &mut UiHarness) {
+    call(harness);
+    let talking = |harness: &UiHarness| {
+        node(harness).is_some() || cutscene::running(harness.world()).is_none()
+    };
+    assert!(until(harness, 600, talking), "the intro ends at its talk");
+    harness.step(2);
+    settle(harness);
+}
+
+/// Steps until `done` holds, at most `frames` frames; whether it does.
+fn until(harness: &mut UiHarness, frames: u32, done: impl Fn(&UiHarness) -> bool) -> bool {
+    for _ in 0..frames {
+        if done(harness) {
+            return true;
+        }
+        harness.step(1);
+    }
+    done(harness)
+}
+
+/// The lamplighter, the one interactable that talks.
+fn lamplighter(harness: &UiHarness) -> Entity {
+    let world = harness.world();
+    let found = world
+        .query::<(Entity, &Interactable)>()
+        .find(|(_, it)| it.verb() == "Talk");
+    found.expect("the lamplighter").0
+}
+
+/// The camera's drawn centre and height.
+fn view(harness: &UiHarness) -> (Vec2, f32) {
+    let frame = harness.world().resource::<CameraController>().frame();
+    (frame.corner + frame.size * 0.5, frame.size.y)
+}
+
+/// Whether two views share their centre and height.
+fn near(view: (Vec2, f32), other: (Vec2, f32)) -> bool {
+    view.0.distance(other.0) < 1.0 && (view.1 - other.1).abs() < 0.5
+}
+
+fn met(harness: &UiHarness) -> bool {
+    let flags = harness.world().get_resource::<Flags>();
+    flags.is_some_and(|flags| flags.has("lamplighter.met"))
 }
 
 /// The talk's node and its line.
 fn said(harness: &UiHarness) -> Option<(String, String)> {
-    let talk = harness.world().resource::<Dialogue>().current()?;
+    let talk = harness.world().get_resource::<Dialogue>()?.current()?;
     let line = talk.line().map_or("", |line| line.text());
     Some((talk.node().to_owned(), line.to_owned()))
 }
@@ -237,4 +297,121 @@ fn the_quest_keeps_through_a_save() {
     calm(&mut fresh);
     talk(&mut fresh);
     assert_eq!(node(&fresh).as_deref(), Some("reminder"));
+}
+
+#[test]
+fn the_first_talk_plays_the_intro_then_the_talk() {
+    let mut harness = begin();
+    // A zoom other than 1, which the intro's camera keeps.
+    harness.world_mut().resource_mut::<Zoom>().0 = 1.25;
+    stand(&mut harness);
+    let start = view(&harness);
+    tap(&mut harness, "interact");
+    assert_eq!(cutscene::running(harness.world()), Some(INTRO));
+    assert_eq!(node(&harness), None, "no talk yet");
+    let lamp = lamplighter(&harness);
+    let barked = |harness: &UiHarness| {
+        let barks = harness.world().get_resource::<Barks>();
+        barks.and_then(|barks| barks.text_of(lamp)) == Some(HOY)
+    };
+    assert!(until(&mut harness, 120, barked), "the line said");
+    let middle = centre_of(harness.world(), lamp).unwrap();
+    let on = view(&harness);
+    assert!(
+        near(on, (middle, start.1)),
+        "the pan's point, which `lamplighter_intro.json` restates, on the lamplighter's centre {middle}: {on:?}"
+    );
+    assert!(until(&mut harness, 300, |harness| node(harness).is_some()));
+    assert_eq!(node(&harness).as_deref(), Some("greet"), "then the talk");
+    assert_eq!(
+        cutscene::running(harness.world()),
+        Some(INTRO),
+        "its last step"
+    );
+    assert!(met(&harness));
+    harness.step(5);
+    assert!(near(view(&harness), start), "back: {:?}", view(&harness));
+    choose(&mut harness, "Not tonight.");
+    finish(&mut harness);
+    let ended = |harness: &UiHarness| cutscene::running(harness.world()).is_none();
+    assert!(until(&mut harness, 60, ended), "it ends with the talk");
+    harness.step(2);
+    assert!(near(view(&harness), start), "no jump: {:?}", view(&harness));
+}
+
+#[test]
+fn the_second_talk_plays_no_intro() {
+    let mut harness = begin();
+    talk(&mut harness);
+    choose(&mut harness, "Not tonight.");
+    finish(&mut harness);
+    call(&mut harness);
+    assert_eq!(cutscene::running(harness.world()), None);
+    assert_eq!(node(&harness).as_deref(), Some("greet"), "the talk at once");
+}
+
+#[test]
+fn a_cast_pressed_during_the_intro_casts_nothing() {
+    let mut harness = begin();
+    let player = player_entity(&harness);
+    // The staff light off, which would spend mana of its own.
+    harness.world_mut().get_mut::<Lantern>(player).unwrap().on = false;
+    crate::choose(&mut harness, Spell::ForcePush);
+    call(&mut harness);
+    let cast = |harness: &mut UiHarness| {
+        let before = mana(harness);
+        harness.harness_mut().press_action("cast");
+        harness.step(3);
+        harness.harness_mut().release_action("cast");
+        harness.step(1);
+        before - mana(harness)
+    };
+    assert!(cast(&mut harness) <= 0.0, "locked");
+    assert_eq!(cutscene::running(harness.world()), Some(INTRO));
+    assert!(cutscene::skip(harness.world_mut()));
+    harness.step(2);
+    assert!(
+        cast(&mut harness) > 9.0,
+        "the push casts once the intro ends"
+    );
+}
+
+/// The kit's skip drops a cutscene's talk steps, so a skipped intro ends
+/// with no talk; its flag set, the next call talks at once.
+#[test]
+fn a_skip_ends_the_intro_and_the_next_call_talks() {
+    let mut harness = begin();
+    stand(&mut harness);
+    let start = view(&harness);
+    tap(&mut harness, "interact");
+    harness.step(30);
+    assert!(cutscene::skip(harness.world_mut()));
+    harness.step(2);
+    assert_eq!(cutscene::running(harness.world()), None);
+    assert_eq!(node(&harness), None, "the talk step dropped");
+    assert!(met(&harness), "its cue's flag set");
+    assert!(near(view(&harness), start), "back: {:?}", view(&harness));
+    call(&mut harness);
+    assert_eq!(cutscene::running(harness.world()), None);
+    assert_eq!(node(&harness).as_deref(), Some("greet"));
+}
+
+#[test]
+fn a_new_run_during_the_intro_ends_it_and_plays_it_afresh() {
+    let mut harness = begin();
+    call(&mut harness);
+    harness.step(30);
+    assert_eq!(cutscene::running(harness.world()), Some(INTRO));
+    game_shell::start_run(harness.world_mut(), RunStart::default(), None);
+    settle(&mut harness);
+    harness.step(2);
+    assert_eq!(
+        cutscene::running(harness.world()),
+        None,
+        "ended with its run"
+    );
+    assert!(!met(&harness), "a new run's flags start empty");
+    calm(&mut harness);
+    call(&mut harness);
+    assert_eq!(cutscene::running(harness.world()), Some(INTRO));
 }
