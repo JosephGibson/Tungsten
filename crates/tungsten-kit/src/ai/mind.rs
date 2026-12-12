@@ -9,7 +9,7 @@
 //! that a [`Walker`] drives: its `go` steps set the walker's goal, and with
 //! no grid its `cover` input reads the line from a spot to the threat.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::ops::Range;
 
 use glam::Vec2;
@@ -47,6 +47,7 @@ use crate::foundation::describe::{
     TOP_DOWN, describe, describe_kind, describe_shape, round_trip,
 };
 use crate::foundation::explain::{KitExplain, LineRecord};
+use crate::foundation::fast_hash::FastMap;
 use crate::foundation::inspect::register_rows;
 use crate::foundation::lines::{Read, TagSet};
 use crate::foundation::phases::{Phase, ensure_phases};
@@ -1530,8 +1531,8 @@ pub(crate) struct OwnedChoices {
     /// Each gathered holder's candidates.
     pub(crate) ranges: Vec<Range<usize>>,
     /// The adverts and the entities' tags gathered, by their places.
-    advert_at: HashMap<(Entity, u16), u32>,
-    tags_at: HashMap<Entity, Option<u32>>,
+    advert_at: FastMap<(Entity, u16), u32>,
+    tags_at: FastMap<Entity, Option<u32>>,
 }
 
 impl OwnedChoices {

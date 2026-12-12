@@ -830,6 +830,114 @@ fn reservation_index_holds_over_a_seeded_run_of_holds_drops_and_stale_passes() {
     assert!(held >= 6, "the run held {held} places at most");
 }
 
+#[test]
+fn reservation_index_keeps_a_gone_holders_place_beside_its_slots_new_holder() {
+    let mut world = World::new();
+    let holders = entities(&mut world, 3);
+    let objects = entities(&mut world, 2);
+    let mut reservations = Reservations::default();
+    reservations.hold(place(holders[0], objects[0], 0, 0));
+    reservations.hold(place(holders[1], objects[0], 0, 1));
+    // The holder goes and its slot is reused before the stale pass.
+    world.despawn(holders[0]);
+    let reborn = someone(&mut world);
+    assert_eq!(reborn.id(), holders[0].id(), "the slot is reused");
+    assert_ne!(reborn, holders[0]);
+    let all = [holders[0], holders[1], holders[2], reborn];
+    reads_match(&reservations, &all, &objects);
+    assert_eq!(reservations.of(reborn), None);
+    let at = reservations.free_place(objects[0], 0, 3, reborn).unwrap();
+    assert_eq!(at, 2);
+    reservations.hold(place(reborn, objects[0], 0, at));
+    reads_match(&reservations, &all, &objects);
+    assert_eq!(reservations.of(holders[0]).map(|held| held.place), Some(0));
+    assert_eq!(reservations.of(reborn).map(|held| held.place), Some(2));
+    // The new holder moves, then the gone one's place drops.
+    reservations.hold(place(reborn, objects[1], 0, 0));
+    reads_match(&reservations, &all, &objects);
+    assert!(reservations.drop_holder(holders[0]));
+    reads_match(&reservations, &all, &objects);
+    assert_eq!(
+        reservations.of(reborn).map(|held| held.object),
+        Some(objects[1])
+    );
+    // Both again, the gone one dropped first by the stale pass's writer.
+    reservations.hold(place(holders[0], objects[0], 1, 0));
+    reservations.hold(place(reborn, objects[0], 1, 1));
+    reads_match(&reservations, &all, &objects);
+    let keep: Vec<bool> = reservations
+        .held
+        .iter()
+        .map(|held| held.holder != holders[0])
+        .collect();
+    reservations.drop_unkept(&keep);
+    reads_match(&reservations, &all, &objects);
+    assert!(reservations.drop_holder(reborn));
+    assert!(!reservations.drop_holder(reborn));
+    reads_match(&reservations, &all, &objects);
+}
+
+#[test]
+fn reservation_index_finds_free_places_past_the_first_word() {
+    let mut world = World::new();
+    let holders = entities(&mut world, 140);
+    let object = someone(&mut world);
+    let mut reservations = Reservations::default();
+    let check = |reservations: &Reservations| {
+        for &holder in &holders[..4] {
+            for capacity in [0, 1, 3, 63, 64, 65, 127, 128, 129, 130, 200] {
+                assert_eq!(
+                    reservations.free_place(object, 0, capacity, holder),
+                    reservations.scan_free_place(object, 0, capacity, holder)
+                );
+            }
+        }
+        reads_match(reservations, &holders[..4], &[object]);
+    };
+    for &holder in &holders[..130] {
+        let at = reservations.free_place(object, 0, 130, holder).unwrap();
+        reservations.hold(place(holder, object, 0, at));
+    }
+    check(&reservations);
+    assert_eq!(reservations.free_place(object, 0, 130, holders[135]), None);
+    assert_eq!(
+        reservations.free_place(object, 0, 131, holders[135]),
+        Some(130)
+    );
+    assert_eq!(
+        reservations.free_place(object, 0, 130, holders[70]),
+        Some(70)
+    );
+    // Places freed in the second and the first word.
+    assert!(reservations.drop_holder(holders[100]));
+    check(&reservations);
+    assert_eq!(
+        reservations.free_place(object, 0, 130, holders[135]),
+        Some(100)
+    );
+    assert_eq!(
+        reservations.free_place(object, 0, 130, holders[70]),
+        Some(70)
+    );
+    assert!(reservations.drop_holder(holders[5]));
+    check(&reservations);
+    assert_eq!(
+        reservations.free_place(object, 0, 130, holders[135]),
+        Some(5)
+    );
+    assert_eq!(reservations.free_place(object, 0, 130, holders[2]), Some(2));
+    // A holder moved within the advert.
+    reservations.hold(place(holders[2], object, 0, 100));
+    check(&reservations);
+    assert_eq!(
+        reservations.free_place(object, 0, 130, holders[135]),
+        Some(2)
+    );
+    reservations.drop_object(object);
+    check(&reservations);
+    assert!(reservations.is_empty());
+}
+
 /// The negative control: a holder taken out of the list alone, the index
 /// left as it was, fails the reads' comparison.
 #[test]
