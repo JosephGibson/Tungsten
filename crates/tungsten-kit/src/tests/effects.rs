@@ -2599,3 +2599,253 @@ fn a_sim_status_on_an_entity_with_no_sim_component_ends_at_its_hours_or_is_refus
         has_tag(&world, entity, "status.marked")
     );
 }
+
+/// Redo 8.11's KP10 (`quiet_holders`): the holders a quiet World's system
+/// marks, one each fifth step between the sim's pass and the tick, the
+/// one it gives a fresh sim state at step 200, and the steps it has run.
+struct QuietMarks {
+    holders: Vec<Entity>,
+    fresh: Entity,
+    step: usize,
+}
+
+/// A sim World of quiet, due, pending, suppressed and looked-at holders, a
+/// world minute a step, and its 95 holders: ten for a decaying `ache` or
+/// a rising, banded `fever`, sim statuses alone; one for `dulled`, held
+/// while it carries `status.calm`; one for `glow`, which shows a look; one
+/// for `ache` beside a counted `burn`; one holding only what its pending
+/// list queues; one with no sim state, for `burn`; and 80 for a steady
+/// `fever`, so the counting pass mostly rests between its own reads. Each
+/// fifth step a system between the sim's pass and the tick marks one of
+/// the ten ([`crate::sim::changed`]), due at the tick, and at step 200 it
+/// gives the first steady holder a fresh sim state, not yet started.
+/// `reference` takes every holder's full step ([`NoQuiet`]); `control`
+/// passes over a due one ([`QuietWhenDue`]).
+fn quiet_world(reference: bool, control: bool) -> (World, Schedule, Vec<Entity>) {
+    use crate::sim::{Calendar, SIM_PASS, SimPlugin};
+
+    let (mut world, schedule) = rig_with(|schedule, world| {
+        TagsPlugin::new()
+            .with_tags(["status.calm", "status.feverish"])
+            .build(schedule, world);
+        StatsPlugin::new().build(schedule, world);
+        EffectsPlugin.build(schedule, world);
+        SimPlugin::new()
+            .with_calendar("days")
+            .build(schedule, world);
+        schedule.add(
+            Phase::Tick.stage(),
+            Phase::Tick
+                .join(system("quiet_marks", |world: &mut World| {
+                    let (holder, fresh) = {
+                        let marks = world.resource_mut::<QuietMarks>();
+                        marks.step += 1;
+                        let holder = marks
+                            .step
+                            .is_multiple_of(5)
+                            .then(|| marks.holders[marks.step / 5 % marks.holders.len()]);
+                        (holder, (marks.step == 200).then_some(marks.fresh))
+                    };
+                    if let Some(holder) = holder {
+                        crate::sim::changed(world, holder);
+                    }
+                    if let Some(fresh) = fresh {
+                        world.insert(fresh, SimState::new().with_phase(0.0));
+                    }
+                }))
+                .after(SIM_PASS)
+                .before(EFFECT_TICK),
+        );
+    });
+    let calendar: Calendar = serde_json::from_value(json!({
+        "ratio": 3600, "seasons": [{ "name": "year", "days": 360 }]
+    }))
+    .unwrap();
+    world
+        .resource_mut::<DataRegistry>()
+        .insert("days", calendar);
+    for (id, effect) in [
+        ("ache", json!({ "intensity": { "max": 1, "rate": -0.5 } })),
+        (
+            "fever",
+            json!({
+                "intensity": { "max": 1, "rate": 0.25 },
+                "bands": [{ "at": 0.5, "grant": ["status.feverish"] }]
+            }),
+        ),
+        (
+            "dulled",
+            json!({ "intensity": { "max": 1, "rate": -0.1 }, "suppressed_by": ["status.calm"] }),
+        ),
+        (
+            "glow",
+            json!({ "intensity": { "max": 1, "rate": -0.2 }, "look": { "tint": [1, 0.6, 0.6, 1] } }),
+        ),
+        ("burn", json!({ "duration": 3 })),
+    ] {
+        let effect: Effect =
+            serde_json::from_value(effect).unwrap_or_else(|error| panic!("{id}: {error}"));
+        world.resource_mut::<DataRegistry>().insert(id, effect);
+    }
+    let holders: Vec<Entity> = (0..95)
+        .map(|i| {
+            let holder =
+                world.spawn_with((Stats::new(), Tags::new([] as [&str; 0]), Effects::new()));
+            if i != 14 {
+                world.insert(holder, SimState::new().with_phase(0.0));
+            }
+            holder
+        })
+        .collect();
+    world.insert_resource(QuietMarks {
+        holders: holders[..10].to_vec(),
+        fresh: holders[15],
+        step: 0,
+    });
+    if reference {
+        world.insert_resource(NoQuiet);
+    } else {
+        world.insert_resource(QuietSeen::default());
+    }
+    if control {
+        world.insert_resource(QuietWhenDue);
+    }
+    (world, schedule, holders)
+}
+
+/// Step `at` of a [`quiet_world`]: its statuses applied at its second step
+/// and each 150th after, as they run out; `status.calm` put on and taken
+/// off `dulled`'s holder each 40th; `ache` left on the pending list each
+/// 50th; `ache` reloaded with a look at step 333 and without one at 433,
+/// mostly between the counting pass's own reads; then one fixed step and
+/// the frame's flushes. What it sent, as lines: the applies' outcomes, the
+/// applied and expired events.
+fn quiet_step(
+    world: &mut World,
+    schedule: &mut Schedule,
+    holders: &[Entity],
+    at: usize,
+) -> Vec<String> {
+    let apply = |world: &mut World, holder: Entity, id: &str, amount: f32| {
+        let outcome = EffectRequest::new(holder, DataRef::by_id(id))
+            .with_amount(amount)
+            .apply(world);
+        format!("{outcome:?}")
+    };
+    let mut lines = Vec::new();
+    if at % 150 == 1 {
+        for (i, &holder) in holders[..10].iter().enumerate() {
+            let id = if i % 2 == 0 { "ache" } else { "fever" };
+            lines.push(apply(world, holder, id, 0.2 + 0.07 * i as f32));
+        }
+        lines.push(apply(world, holders[10], "dulled", 0.9));
+        lines.push(apply(world, holders[11], "glow", 0.9));
+        lines.push(apply(world, holders[12], "ache", 0.6));
+        lines.push(apply(world, holders[12], "burn", 1.0));
+        lines.push(apply(world, holders[14], "burn", 1.0));
+        for &holder in &holders[15..] {
+            lines.push(apply(world, holder, "fever", 0.9));
+        }
+    }
+    if at % 40 == 20 {
+        let tags = world.get_mut::<Tags>(holders[10]).unwrap();
+        if !tags.remove("status.calm") {
+            tags.insert("status.calm");
+        }
+    }
+    if at % 50 == 25 {
+        world
+            .get_mut::<Effects>(holders[13])
+            .unwrap()
+            .pending
+            .push(DataRef::by_id("ache"));
+    }
+    if at == 333 || at == 433 {
+        let mut ache = json!({ "intensity": { "max": 1, "rate": -0.5 } });
+        if at == 333 {
+            ache["look"] = json!({ "tint": [0.6, 0.6, 1, 1] });
+        }
+        let ache: Effect = serde_json::from_value(ache).unwrap();
+        world.resource_mut::<DataRegistry>().insert("ache", ache);
+    }
+    world.resource_mut::<Time>().advance_frame(STEP);
+    schedule.run_stage(Stage::FixedUpdate, world, |_, _| {});
+    lines.extend(
+        world
+            .resource::<EventQueue<EffectApplied>>()
+            .iter_current()
+            .map(|event| format!("{event:?}")),
+    );
+    lines.extend(
+        world
+            .resource::<EventQueue<EffectExpired>>()
+            .iter_current()
+            .map(|event| format!("{event:?}")),
+    );
+    let mut commands = world.remove_resource::<CommandBuffer>().unwrap();
+    world.flush_reusing(&mut commands);
+    world.insert_resource(commands);
+    world.flush_events();
+    lines
+}
+
+/// What a [`quiet_world`] holds, as lines: its state lines, its trace and
+/// the step's running looks.
+fn quiet_state(world: &World) -> Vec<String> {
+    let mut lines: Vec<String> = tungsten_core::save::state_lines(world)
+        .unwrap()
+        .into_iter()
+        .map(|line| format!("{:?} {} {}", line.entity, line.name, line.text))
+        .collect();
+    lines.push(format!("{:?}", world.resource::<KitTrace>()));
+    lines.push(format!("{:?}", world.resource::<LookHolders>().0));
+    lines
+}
+
+/// Runs a [`quiet_world`] beside its reference for 600 steps, `control`
+/// passing over its due holders, each step checked to send the same lines
+/// and hold the same state in both; the holders' steps the quiet World
+/// passed over, and whether it ran a look and traced a held status.
+fn quiet_pair(control: bool) -> (usize, bool, bool) {
+    let (mut old, mut old_schedule, old_holders) = quiet_world(true, false);
+    let (mut new, mut new_schedule, new_holders) = quiet_world(false, control);
+    let (mut looked, mut held) = (false, false);
+    for at in 0..600 {
+        let was = quiet_step(&mut old, &mut old_schedule, &old_holders, at);
+        let is = quiet_step(&mut new, &mut new_schedule, &new_holders, at);
+        assert!(
+            was == is && quiet_state(&old) == quiet_state(&new),
+            "the quiet ticker's World differs from the full steps' at step {at}"
+        );
+        looked |= !new.resource::<LookHolders>().0.is_empty();
+        held |= new
+            .resource::<KitTrace>()
+            .iter()
+            .any(|entry| matches!(entry.kind, TraceKind::Skipped { action: "tick", .. }));
+    }
+    (new.resource::<QuietSeen>().0, looked, held)
+}
+
+/// Redo 8.11's KP10 (`quiet_holders`): over 600 steps, a World whose tick
+/// passes over its quiet holders sends the same events, traces the same
+/// and holds the same state as one that takes every holder's full step,
+/// its due, pending, suppressed and looked-at holders among them; the
+/// quiet check's reads are checked against the definitions and the sim's
+/// time on every holder it passes over.
+#[test]
+fn quiet_holders_tick_to_the_full_steps_state_and_events_over_600_steps() {
+    let (seen, looked, held) = quiet_pair(false);
+    assert!(seen > 2000, "{seen} holders' steps passed over");
+    assert!(
+        looked && held,
+        "a look ran {looked}, a held status traced {held}"
+    );
+}
+
+/// The control: a holder made due between the sim's pass and the tick,
+/// passed over as quiet, keeps its mark past the tick.
+#[test]
+#[should_panic(expected = "the quiet ticker's World differs from the full steps'")]
+fn quiet_holders_a_due_holder_passed_over_drifts_from_the_full_steps() {
+    quiet_pair(true);
+}

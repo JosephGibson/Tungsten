@@ -11,6 +11,7 @@ use std::fmt::Write as _;
 
 use glam::{Vec2, Vec3};
 use serde::{Deserialize, Serialize};
+use tungsten_core::assets::data::DataStamp;
 use tungsten_core::physics::Position;
 use tungsten_core::save::{RefCodec, RefReader, RefWriter, SaveOptions};
 use tungsten_core::{
@@ -48,8 +49,9 @@ use crate::present::looks::{
     EFFECT_LOOK, EFFECT_LOOK_LATE, Look, LookEntry, LookHolders, LookState, describe_looks,
 };
 use crate::react::cues::{CueLoops, LOOP_FADE, LoopWant, Wanter};
-use crate::sim::SimState;
 use crate::sim::body::SavedSites;
+use crate::sim::pass::SimRuntime;
+use crate::sim::{SimClock, SimState};
 use crate::{TIME_EPSILON, count_down};
 
 /// [`EffectsPlugin`]'s system that counts effects down and lands their
@@ -1002,6 +1004,16 @@ impl Effect {
     #[must_use]
     pub fn is_sim_status(&self) -> bool {
         self.intensity.is_some_and(|intensity| intensity.sim)
+    }
+
+    /// Whether an instance of it leaves its holder's tick nothing to do
+    /// (redo 8.11, KP10): a sim status, which the sim moves, that no tag
+    /// holds and that shows no look, its own or a band's.
+    pub(crate) fn passes_quietly(&self) -> bool {
+        self.is_sim_status()
+            && self.suppressed_by.is_empty()
+            && self.look.is_none()
+            && self.bands.iter().all(|band| band.look.is_none())
     }
 
     /// A sim status's rate a world hour; `None` for any other effect.
@@ -5290,13 +5302,15 @@ const COUNTING_ID: usize = 48;
 /// effects pays its read of them in none of its slower frames.
 const COUNTING_REST: u8 = 31;
 
-/// One `effects` entry [`Counting`] knows: its ID's bytes, in place, and
-/// whether it only counts.
+/// One `effects` entry [`Counting`] knows: its ID's bytes, in place,
+/// whether it only counts and whether it passes quietly
+/// ([`Effect::passes_quietly`]).
 #[derive(Clone, Copy)]
 struct Known {
     id: [u8; COUNTING_ID],
     len: usize,
     counts: bool,
+    quiet: bool,
 }
 
 /// Which `effects` entries only count their time down
@@ -5316,6 +5330,11 @@ struct Known {
 struct Counting {
     known: Vec<Known>,
     token: std::sync::Arc<()>,
+    /// The registry's stamp at the last refresh, and whether an ID joined
+    /// since: either reads the entries again at the next step's start, for
+    /// [`Ticker::quiet`], which reads them every step (redo 8.11, KP10).
+    stamp: Option<DataStamp>,
+    unread: bool,
 }
 
 impl Default for Counting {
@@ -5323,6 +5342,8 @@ impl Default for Counting {
         Self {
             known: Vec::with_capacity(COUNTING_CAP),
             token: std::sync::Arc::new(()),
+            stamp: None,
+            unread: false,
         }
     }
 }
@@ -5332,11 +5353,23 @@ impl Counting {
     fn refresh(&mut self, world: &World) {
         let data = world.get_resource::<DataRegistry>();
         for known in &mut self.known {
-            known.counts = std::str::from_utf8(&known.id[..known.len])
+            let effect = std::str::from_utf8(&known.id[..known.len])
                 .ok()
-                .and_then(|id| data?.get::<Effect>(id))
-                .is_some_and(Effect::only_counts);
+                .and_then(|id| data?.get::<Effect>(id));
+            known.counts = effect.is_some_and(Effect::only_counts);
+            known.quiet = effect.is_some_and(Effect::passes_quietly);
         }
+        self.stamp = data.map(|data| data.stamp().clone());
+        self.unread = false;
+    }
+
+    /// Whether the registry changed or an ID joined since the last refresh.
+    fn stale(&self, world: &World) -> bool {
+        self.unread
+            || world
+                .get_resource::<DataRegistry>()
+                .map(DataRegistry::stamp)
+                != self.stamp.as_ref()
     }
 
     /// Whether `instance`'s effect only counts down; false for an ID not
@@ -5363,9 +5396,11 @@ impl Counting {
                     id: [0; COUNTING_ID],
                     len: id.len(),
                     counts: false,
+                    quiet: false,
                 };
                 known.id[..id.len()].copy_from_slice(id);
                 self.known.push(known);
+                self.unread = true;
                 (self.known.len() - 1, false)
             }
             None => return false,
@@ -5386,19 +5421,7 @@ impl Counting {
     /// `effect_tick` p95 1.36 to 1.45 ms).
     #[inline(never)]
     fn count_down(&mut self, effects: &mut Effects, dt: f32) -> bool {
-        // The instances' places are this pass's only under its token: a
-        // holder from another pass, or one no pass has read, starts over.
-        let ours = effects
-            .counted
-            .0
-            .as_ref()
-            .is_some_and(|token| std::sync::Arc::ptr_eq(token, &self.token));
-        if !ours {
-            for instance in &mut effects.instances {
-                instance.slot = CountSlot(0);
-            }
-            effects.counted = CountToken(Some(std::sync::Arc::clone(&self.token)));
-        }
+        self.claim(effects);
         let plain = effects.pending.is_empty()
             && effects.instances.iter_mut().all(|instance| {
                 instance.period_left.is_none()
@@ -5417,7 +5440,85 @@ impl Counting {
         }
         plain
     }
+
+    /// Makes `effects`' holder this pass's: the instances' places are this
+    /// pass's only under its token, so a holder from another pass, or one
+    /// no pass has read, starts over.
+    fn claim(&self, effects: &mut Effects) {
+        let ours = effects
+            .counted
+            .0
+            .as_ref()
+            .is_some_and(|token| std::sync::Arc::ptr_eq(token, &self.token));
+        if !ours {
+            for instance in &mut effects.instances {
+                instance.slot = CountSlot(0);
+            }
+            effects.counted = CountToken(Some(std::sync::Arc::clone(&self.token)));
+        }
+    }
+
+    /// Whether each of `effects`' instances passes quietly
+    /// ([`Effect::passes_quietly`]) by its known entry (redo 8.11, KP10),
+    /// its place found as [`Self::counts`] finds it: an ID that joins the
+    /// known ones does not until the next step's refresh reads it, and an
+    /// effect in place is read itself.
+    fn all_quiet(&mut self, effects: &mut Effects) -> bool {
+        self.claim(effects);
+        effects.instances.iter_mut().all(|instance| {
+            if instance.slot.0 == 0 {
+                self.counts(instance);
+            }
+            match usize::from(instance.slot.0).checked_sub(1) {
+                Some(place) => self.known[place].quiet,
+                None => instance
+                    .effect
+                    .as_inline()
+                    .is_some_and(Effect::passes_quietly),
+            }
+        })
+    }
 }
+
+/// The sim's time and the holder it processes, read once a step for
+/// [`Ticker::quiet`] (redo 8.11, KP10) as the sim's settle reads them:
+/// abstract mode's stamp, else the clock's now. The tick runs outside the
+/// pass's events and its stamped writes, which put both back as they
+/// leave, so neither moves while it runs; the kit's tests check each read.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct SimNow {
+    now: Option<u64>,
+    in_process: Option<Entity>,
+}
+
+impl SimNow {
+    fn of(world: &World) -> Self {
+        let runtime = world.get_resource::<SimRuntime>();
+        Self {
+            now: world.get_resource::<SimClock>().map(|clock| {
+                runtime
+                    .and_then(|runtime| runtime.stamp)
+                    .unwrap_or_else(|| clock.now())
+            }),
+            in_process: runtime.and_then(|runtime| runtime.in_process),
+        }
+    }
+}
+
+/// A test's switch (redo 8.11, KP10): every holder takes the full step, the
+/// reference [`Ticker::quiet`] is compared with on a second World.
+#[cfg(test)]
+pub(crate) struct NoQuiet;
+
+/// A test's control (redo 8.11, KP10): [`Ticker::quiet`] passes over a
+/// holder that is due, as if its sim state were not.
+#[cfg(test)]
+pub(crate) struct QuietWhenDue;
+
+/// A test's count of the holders [`Ticker::quiet`] passed over.
+#[cfg(test)]
+#[derive(Default)]
+pub(crate) struct QuietSeen(pub(crate) usize);
 
 /// [`EFFECT_TICK`]'s state between steps, kept so a step allocates nothing
 /// once warm.
@@ -5459,6 +5560,11 @@ impl Ticker {
     /// after a run that found under an eighth it sits out
     /// [`COUNTING_REST`] steps, or until the holders grow by an eighth,
     /// and every holder takes the full step meanwhile, to the same end.
+    /// The known entries are also read again at a step's start when the
+    /// registry changed or an ID joined them. In a World with sim holders,
+    /// a holder whose step would change nothing is passed over
+    /// ([`Self::quiet`], redo 8.11, KP10): the sim's table is checked once
+    /// for the step when any such holder's settle would have checked it.
     fn run(&mut self, world: &mut World) {
         let dt = world
             .get_resource::<Time>()
@@ -5468,7 +5574,7 @@ impl Ticker {
             holders.0.clear();
         }
         let asking = self.rest == 0;
-        if asking {
+        if asking || self.counting.stale(world) {
             self.counting.refresh(world);
         }
         self.entities.clear();
@@ -5504,9 +5610,23 @@ impl Ticker {
         order.sort(&mut self.entities, &mut self.keys);
         let entities = std::mem::take(&mut self.entities);
         let present = Present::of(world);
+        // A quiet holder's step would change nothing: its settle's check of
+        // the sim's table alone runs, once a step (redo 8.11, KP10). Only a
+        // World with sim holders asks, where they are the many: elsewhere
+        // the check would only add to each holder's step (02's `spread`).
+        let sim = present.sim.then(|| SimNow::of(world));
+        let mut table = false;
         for &entity in &entities {
             let dt = if stopped.has(entity) { 0.0 } else { dt };
-            self.tick_entity(world, entity, dt, present);
+            match sim.and_then(|sim| self.quiet(world, entity, sim)) {
+                Some(settles) => {
+                    if settles && !table {
+                        crate::sim::pass::ensure_table(world);
+                        table = true;
+                    }
+                }
+                None => self.tick_entity(world, entity, dt, present),
+            }
         }
         self.entities = entities;
         if !(self.lights.is_empty() && self.sounds.is_empty()) {
@@ -5518,6 +5638,56 @@ impl Ticker {
             std::mem::swap(&mut self.suppressed, &mut self.suppressed_now);
             self.suppressed_now.clear();
         }
+    }
+
+    /// Whether `entity`'s step would change nothing (redo 8.11, KP10), and
+    /// then whether its settle would have checked the sim's table: nothing
+    /// pending, each instance one that passes quietly by the counting
+    /// pass's known entries ([`Counting::all_quiet`]), and no sim state,
+    /// no sim clock, the holder in process or its state started and not
+    /// due by now. The full step of such a holder settles nothing, puts
+    /// back what it took, finds each instance kept, lists no look and lands
+    /// nothing. `None` takes the full step. Kept out of line, as
+    /// [`Counting::count_down`] is.
+    #[inline(never)]
+    fn quiet(&mut self, world: &mut World, entity: Entity, sim: SimNow) -> Option<bool> {
+        #[cfg(test)]
+        if world.has_resource::<NoQuiet>() {
+            return None;
+        }
+        let effects = world.get_mut::<Effects>(entity)?;
+        if !effects.pending.is_empty() || !self.counting.all_quiet(effects) {
+            return None;
+        }
+        #[cfg(test)]
+        {
+            let effects = world.get::<Effects>(entity).unwrap();
+            assert!(
+                effects.instances.iter().all(|instance| {
+                    definition(world, &instance.effect).is_some_and(Effect::passes_quietly)
+                }),
+                "a known entry passes quietly where its definition does not"
+            );
+            assert_eq!(sim, SimNow::of(world), "the sim's time moved in the tick");
+        }
+        let quiet = match (sim.now, world.get::<SimState>(entity)) {
+            // Its settle checks the table and runs what is due by now.
+            (Some(now), Some(state)) if sim.in_process != Some(entity) => {
+                let due = state.due().is_some_and(|due| due <= now);
+                #[cfg(test)]
+                let due = due && !world.has_resource::<QuietWhenDue>();
+                (!due).then_some(true)
+            }
+            // No settle, or one that returns before the table.
+            _ => Some(false),
+        };
+        #[cfg(test)]
+        if quiet.is_some()
+            && let Some(seen) = world.get_resource_mut::<QuietSeen>()
+        {
+            seen.0 += 1;
+        }
+        quiet
     }
 
     /// Lists `entity`'s instances whose look runs on the World's
