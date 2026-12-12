@@ -5585,3 +5585,26 @@ So a session's speed is in what it writes and redoes, not in its tools' running 
 **Consequences:**
 - An item that changes digests, breaks an API, amends `D-018` or adds a subsystem records its own decision in its step's commit.
 - What the pass leaves joins the benchmarks doc's levers for 9.2, and 9.1 reads the pass's close sitting.
+
+## D-345 — The deep perf pass's close: ten exact items landed, three restored with their patches kept and one skipped; no lever changed results, no crossing, no pixel proposal; no stress row at 60 fps at p50; what is left joins 9.2's levers
+**Date:** 2026-12-12
+**Decision:** The deep perf pass (`D-344`, `docs/plans/deep-perf-pass.md`) closes on its sittings against `cda30f04`:
+- **Landed**, each exact (the guards' state digests and every judged pair's capture digests equal, 01's stills byte-equal; `D-342`'s five checks for the kit items) and past its floor, its own move as a share of its metric at its step's sitting:
+  - KP10: the effect ticker passes over sim holders whose instances are all quiet sim statuses. `sim-fast` `effect_tick` p50 −52.9 %.
+  - KP6: `sim_pass` without per-event clones, with an early `derive`, kept solve scratch, one scan a round and a partial backlog selection. `sim-work` `sim_pass` mean −9.5 %.
+  - S5: `Stats` keeps its four known values, their mask and a curve flag inline, 64 bytes on 64-bit targets where it was 40. `sim-fast` `stats_apply` p50 −92 %.
+  - S2: the reservations' `PlaceIndex` by entity slot, a held-place bitset for `free_place` and a hand-rolled FxHash (`kit/foundation/fast_hash.rs`). `sim_catchup` p50 −39.0 %, `sim-fast` `think` p50 −15.5 %.
+  - S4: `Order::sort` keeps the last order while its input repeats and its keys still ascend strictly. `sim-fast` `update` p50 −3.1 %.
+  - COMPACT: the physics step's narrow slots hold contact pairs only, each with its pair's index. `e01-stress` `physics_step` p50 −7.4 %, `blast` −9.6 %.
+  - KP5: a space's occupants by a set beside its list, and a slot index for `occupants_mut`. `sim-work` `space_membership` mean −36.9 %.
+  - EFFECT-MASK: `Effects` keeps a mask of its instances' ID hashes beside its list, never saved; 96 bytes on 64-bit targets. `e01-stress` `ball_look` p50 −33.3 %.
+  - ROUND-MEMO, KP6's sixth: a sim round reads its world tags and world stats once a round time. `sim` `sim_pass` mean −12.2 %.
+  - NAV-SLOWED: `slowed()` reads its resources once a pass and its bands from a dense table. `sim-fast` `navigate` p50 −20.5 %.
+- **Restored**, each kept as a patch in the pass's machine-local folder, `perf-runs/20261211-sim-physics-render/`: 01's impact readers by a speed bitset (`iron_crush` p95 and `fire_spread` p50 `regressed` in both pairs in two sittings), one burning list a step (+0.219 ms against a floor of −0.25) and S3, `DataRegistry`'s IDs by a hash map (`sim-fast` `update` p50 +0.79 ms). **Skipped:** CONSUME-1, its patch not written.
+- **No crossing.** No item changed results, broke a public API, amended `D-018` or added a subsystem or a thread; no render item was tried, so no pixel proposal.
+- **At the close** (`perf-runs/20261212T204030Z-sitting/`, all 54 rows, machine-local): every row `ok`, no owned metric `regressed` in either pair, 108 of 108 judged pairs' digests equal. `stage.total` p50, base → tree: `e01-stress` 24.22 → 22.73 ms, `e01-shock` 19.50 → 18.72, `e01-pit` 15.16 → 14.49, `blast` 12.71 → 11.59, `sim` 24.02 → 18.39, `sim-fast` 28.29 → 16.81, `sim-front` 24.54 → 18.63, `sim-sweep` 23.93 → 18.42, `sim-work` 26.06 → 20.43; `sim_skip` 2.82 → 2.36 s, `sim_catchup` 323.8 → 181.6 ms, `sim_save` unchanged; `e01-play`, the template, `gpu-throughput` and 01's 2160p area rows within their thresholds. No stress row reached 16.7 ms at p50: `e01-stress` stays 6.0 ms over it, `sim-work` 3.7, `e01-shock` 2.0 and `sim-fast` 0.1.
+**Why:** The levers the pass priced that change results or cross a seam each read slower on a stress row in their probe (the coloured solve: `e01-stress` `physics_step` p50 +0.82 ms), stayed unprobed, or needed 10 to 30 hours, so the plan named only exact items, `D-344`'s default. An item that missed its floor or regressed an owned metric was restored however near, as `D-342` restores.
+**Consequences:**
+- `Stats` is 64 bytes and `Effects` 96 on 64-bit targets, each pinned by a test; the guards' and 01's allocated-byte pins moved with them in their steps' commits.
+- What is left, S3 as tried, the coloured solve, a solve order across streams, `sim_pass`'s serial half by tier, `think` and `navigate` on the workers, a direct save writer, the render items, the slot table's index and the pass's peak RSS, is a group of the benchmarks doc's levers for 9.2, where KP5, KP6 and KP10 read landed.
+- The benchmarks doc's sections for the rows the pass moved take the close's readings as reference lines. `boot`'s side reading is the binaries' page cache, found at the close; it and the base export's commit-time mtimes are a known issue of the perf harness.
