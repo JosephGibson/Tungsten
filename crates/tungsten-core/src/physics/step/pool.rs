@@ -120,13 +120,19 @@ pub(super) struct ForkData {
     /// Tests: how many narrow chunks are claimed before a worker claims one.
     #[cfg(test)]
     pub(super) workers_after: Option<usize>,
+    /// Tests: a narrow slot keeps the contacts it held before its chunk's,
+    /// a stale slot for the pair loop's reference to catch.
+    #[cfg(test)]
+    pub(super) stale_narrow: bool,
 }
 
-/// A narrow chunk's contacts, a contact a pair, and whether they are whole.
+/// A narrow chunk's contacts, each with its pair's index, in pair order, and
+/// whether they are whole. A pair without a contact has no entry (COMPACT):
+/// the pair loop walks the contacts alone.
 #[derive(Debug, Default)]
 pub(super) struct NarrowSlot {
     pub(super) done: AtomicBool,
-    pub(super) contacts: Mutex<Vec<Option<Contact>>>,
+    pub(super) contacts: Mutex<Vec<(u32, Contact)>>,
 }
 
 /// Waits for a narrow chunk another participant took. A worker whose share

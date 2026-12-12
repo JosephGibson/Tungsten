@@ -905,6 +905,108 @@ fn a_worker_that_panics_after_taking_a_narrow_chunk_fails_the_step() {
 }
 
 /// The ids a walk visits for `query`, in order.
+/// The panic message a caught step left, as a string.
+fn panic_message(payload: &(dyn std::any::Any + Send)) -> String {
+    payload
+        .downcast_ref::<String>()
+        .cloned()
+        .or_else(|| payload.downcast_ref::<&str>().map(ToString::to_string))
+        .unwrap_or_default()
+}
+
+#[test]
+fn a_forked_narrow_slot_holds_its_chunks_contacts_alone() {
+    // COMPACT: a slot holds a pair's contact with its index, in pair order,
+    // and no entry for a pair without one. The pile has both kinds, so the
+    // locksteps' pair loops walk compacted chunks; the reference the loop
+    // asserts every chunk against holds each to its pairs' contacts.
+    let mut world = seed_world(900.0);
+    world.insert_resource(PhysicsWorkers::forced(3));
+    mixed_pile(&mut world, 0x0C1A_1F00, 140);
+    let mut seen = (0, 0);
+    for _ in 0..12 {
+        physics_step(&mut world);
+        let buffers = world.get_resource::<PhysicsBuffers>().unwrap();
+        let chunk = super::super::solver::NARROW_CHUNK_FORCED;
+        let chunks = buffers.pairs.len().div_ceil(chunk);
+        let mut last = None;
+        let mut entries = 0;
+        for (k, slot) in buffers.extra.narrow_slots[..chunks].iter().enumerate() {
+            let contacts = slot.contacts.lock().unwrap();
+            for &(index, _) in contacts.iter() {
+                let index = index as usize;
+                assert!(
+                    (k * chunk..(k + 1) * chunk).contains(&index),
+                    "pair {index} in chunk {k}'s slot"
+                );
+                assert!(last < Some(index), "pair {index} after {last:?}");
+                last = Some(index);
+            }
+            entries += contacts.len();
+        }
+        seen.0 += entries;
+        seen.1 += buffers.pairs.len() - entries;
+    }
+    assert!(
+        seen.0 > 0 && seen.1 > 0,
+        "contacts and pairs without one: {seen:?}"
+    );
+}
+
+#[test]
+fn a_stale_narrow_slot_fails_the_pair_loops_reference() {
+    // D-342's negative control for COMPACT: a slot that keeps the contacts it
+    // held before its chunk's is caught by the reference before the pair loop
+    // consumes it.
+    let mut world = seed_world(900.0);
+    world.insert_resource(PhysicsWorkers::forced(3));
+    mixed_pile(&mut world, 0x0C1A_1F00, 140);
+    physics_step(&mut world);
+    world
+        .get_resource_mut::<PhysicsBuffers>()
+        .unwrap()
+        .extra
+        .narrow_test = super::super::NarrowTest {
+        stale: true,
+        ..Default::default()
+    };
+    let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        for _ in 0..12 {
+            physics_step(&mut world);
+        }
+    }));
+    let message = panic_message(&*caught.expect_err("a stale narrow slot stepped"));
+    assert!(
+        message.starts_with("narrow chunk ") && message.contains("slot left its pairs' contacts"),
+        "{message}"
+    );
+}
+
+#[test]
+fn an_unfilled_pair_loop_leaves_the_serial_steps_impulses() {
+    // D-342's negative control for COMPACT's fill: a forked pair loop that
+    // reads its contacts' impulses and forgets none leaves pairs without a
+    // contact their impulses, which the lockstep reads against the serial
+    // step's, a pair at a time forgotten.
+    let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        lockstep(
+            "unfilled",
+            16,
+            |world| mixed_pile(world, 0x0C1A_1F00, 140),
+            |world, _, _| {
+                if let Some(buffers) = world.get_resource_mut::<PhysicsBuffers>() {
+                    buffers.extra.narrow_test = super::super::NarrowTest {
+                        unfilled: true,
+                        ..Default::default()
+                    };
+                }
+            },
+        )
+    }));
+    let message = panic_message(&*caught.expect_err("an unfilled pair loop stepped alike"));
+    assert!(message.contains("unfilled: "), "{message}");
+}
+
 fn own_walk(grid: &mut SpatialGrid, query: &Aabb) -> Vec<ProxyId> {
     let mut out = Vec::new();
     grid.for_each_run_in(query, 0, |mut run| run.each(None, |id| out.push(id)));

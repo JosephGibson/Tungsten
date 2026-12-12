@@ -681,6 +681,12 @@ struct NarrowTest {
     /// Workers claim once this many chunks (at most all) are claimed: the
     /// pair loop's own thread takes the first ones, however late it starts.
     workers_after: Option<usize>,
+    /// A narrow slot keeps the contacts it held before its chunk's: the
+    /// stale slot the pair loop's reference catches (a negative control).
+    stale: bool,
+    /// The pair loop's fill is skipped: pairs without a contact keep their
+    /// impulses, which the serial step forgets (a negative control).
+    unfilled: bool,
 }
 
 /// The pair loop's writes to a proxy while it is the narrow fork's input: the
@@ -1651,6 +1657,8 @@ fn substep_rest<const FORKED: bool>(
             publish_delay: narrow_test.publish_delay,
             #[cfg(test)]
             workers_after: narrow_test.workers_after,
+            #[cfg(test)]
+            stale_narrow: narrow_test.stale,
             ..Default::default()
         };
         let workers = fork.workers();
@@ -1697,22 +1705,31 @@ fn substep_rest<const FORKED: bool>(
                     .contacts
                     .lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner);
-                for (offset, &computed) in computed_chunk.iter().enumerate() {
-                    let pair_index = k * chunk + offset;
+                #[cfg(test)]
+                solver::assert_narrow_slot(
+                    data,
+                    k,
+                    chunk,
+                    sub_dt,
+                    speculative_slack,
+                    &computed_chunk,
+                );
+                // The chunk's contacts alone, in pair order (COMPACT).
+                for &(pair_index, contact) in computed_chunk.iter() {
+                    let pair_index = pair_index as usize;
                     let (a_u, b_u) = data.pairs[pair_index];
-                    // Forget a disappearing contact immediately, even if it returns
-                    // later without a broadphase rebuild.
-                    let cached_impulse = std::mem::replace(&mut pair_impulses[pair_index], 0.0);
+                    // The pair's impulses from the substep before, read and
+                    // left: the fill after the fork forgets every pair's, as
+                    // forgetting a disappearing contact at once did a pair at
+                    // a time.
+                    let cached_impulse = pair_impulses[pair_index];
                     let cached_tangent = if friction_on {
-                        std::mem::replace(&mut extra.pair_tangents[pair_index], 0.0)
+                        extra.pair_tangents[pair_index]
                     } else {
                         0.0
                     };
                     let a_idx = a_u as usize;
                     let b_idx = b_u as usize;
-                    let Some(contact) = computed else {
-                        continue;
-                    };
                     // A one-way tile's new contact needs the body's bottom within the
                     // slack of its top face; one the pair carried last substep keeps the
                     // narrow phase's quarter cell, so a pressed body does not sink
@@ -1964,6 +1981,21 @@ fn substep_rest<const FORKED: bool>(
         *proxies = data.proxies;
         *pairs = data.pairs;
         extra.narrow_slots = data.narrow_slots;
+        // Forget every pair's impulses, contact or none, before the carry
+        // writes the substep's: the state the serial loop's zeroing a pair at
+        // a time leaves, and the one the first substep after a build needs
+        // (its seeds read the carry, never these). The loop above read each
+        // contact's own entry alone (COMPACT).
+        #[cfg(test)]
+        let forget = !narrow_test.unfilled;
+        #[cfg(not(test))]
+        let forget = true;
+        if forget {
+            pair_impulses[..pairs.len()].fill(0.0);
+            if friction_on {
+                extra.pair_tangents[..pairs.len()].fill(0.0);
+            }
+        }
         // The loop's writes, now that the proxies are the step's again.
         for &body in &touched_store {
             let body = body as usize;

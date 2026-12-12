@@ -324,8 +324,9 @@ fn claim_narrow(data: &ForkData, chunks: usize) -> Option<usize> {
 }
 
 /// Chunk `chunk`'s contacts, the contact the substep's pair loop computes for
-/// each of its pairs at the margin it computes, into its slot, then the slot
-/// marked whole.
+/// each of its pairs at the margin it computes, into its slot with its pair's
+/// index, then the slot marked whole. A pair without one leaves no entry
+/// (COMPACT).
 pub(super) fn narrow_slot(
     data: &ForkData,
     chunk: usize,
@@ -339,16 +340,70 @@ pub(super) fn narrow_slot(
         .contacts
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    contacts.clear();
+    #[cfg(test)]
+    let stale = data.stale_narrow;
+    #[cfg(not(test))]
+    let stale = false;
+    if !stale {
+        contacts.clear();
+    }
     let from = chunk * chunk_size;
     let to = (from + chunk_size).min(pairs.len());
-    for &(a, b) in &pairs[from..to] {
+    for (offset, &(a, b)) in pairs[from..to].iter().enumerate() {
         let (a, b) = (&proxies[a as usize], &proxies[b as usize]);
         let margin = (a.velocity - b.velocity).length() * sub_dt + slack;
-        contacts.push(narrow_phase(a, b, margin));
+        if let Some(contact) = narrow_phase(a, b, margin) {
+            contacts.push(((from + offset) as u32, contact));
+        }
     }
     drop(contacts);
     slot.done.store(true, std::sync::atomic::Ordering::Release);
+}
+
+/// Tests: the narrow slot as it was before COMPACT, a contact or `None` for
+/// each of chunk `chunk`'s pairs, computed again from the fork's proxies,
+/// which no participant writes: `slot` must hold its contacts alone, each
+/// with its pair's index and the same bits, in pair order. The pair loop
+/// asserts every chunk it consumes against it (`D-342`'s reference).
+#[cfg(test)]
+pub(super) fn assert_narrow_slot(
+    data: &ForkData,
+    chunk: usize,
+    chunk_size: usize,
+    sub_dt: f32,
+    slack: f32,
+    slot: &[(u32, Contact)],
+) {
+    let (proxies, pairs) = (&data.proxies[..], &data.pairs[..]);
+    let from = chunk * chunk_size;
+    let to = (from + chunk_size).min(pairs.len());
+    let every: Vec<Option<Contact>> = pairs[from..to]
+        .iter()
+        .map(|&(a, b)| {
+            let (a, b) = (&proxies[a as usize], &proxies[b as usize]);
+            let margin = (a.velocity - b.velocity).length() * sub_dt + slack;
+            narrow_phase(a, b, margin)
+        })
+        .collect();
+    let bits = |c: &Contact| {
+        [
+            c.normal.x.to_bits(),
+            c.normal.y.to_bits(),
+            c.penetration.to_bits(),
+        ]
+    };
+    let want: Vec<(u32, [u32; 3])> = every
+        .iter()
+        .enumerate()
+        .filter_map(|(offset, c)| c.as_ref().map(|c| ((from + offset) as u32, bits(c))))
+        .collect();
+    let got: Vec<(u32, [u32; 3])> = slot.iter().map(|(i, c)| (*i, bits(c))).collect();
+    assert!(
+        got == want,
+        "narrow chunk {chunk}'s slot left its pairs' contacts: {} entries, {} contacts",
+        got.len(),
+        want.len()
+    );
 }
 
 /// `narrow_phase` with the two bodies placed at `a_center` and `b_center`.
