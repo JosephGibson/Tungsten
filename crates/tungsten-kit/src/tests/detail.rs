@@ -111,6 +111,33 @@ fn without_a_view_or_ai_detail_every_member_is_near() {
 }
 
 #[test]
+fn a_pass_reads_each_slow_factor_as_slowed_does() {
+    let mut world = world();
+    let inside = perceiver(&mut world, Vec2::new(100.0, 100.0));
+    let far = perceiver(&mut world, Vec2::new(100.0, 240.0 + 400.0));
+    let stranger = world.spawn_with((Position(Vec2::new(9_000.0, 0.0)),));
+    let all = [inside, far, stranger];
+    let mut slows = vec![7.0];
+    build(&mut world);
+    slowed_each(&world, &all, &mut slows);
+    assert!(slows.is_empty(), "no AiDetail: every factor 1");
+    world.insert_resource(AiDetail::new().with_slow(3));
+    build(&mut world);
+    slowed_each(&world, &all, &mut slows);
+    assert_eq!(slows, [1.0, 3.0, 1.0]);
+    for (&entity, &slow) in all.iter().zip(&slows) {
+        check_slowed(&world, entity, slow);
+    }
+    let index = world.remove_resource::<Neighbours>().unwrap();
+    slowed_each(&world, &all, &mut slows);
+    assert!(slows.is_empty(), "no index: every factor 1");
+    assert_eq!(all.map(|entity| slowed(&world, entity)), [1.0; 3]);
+    world.insert_resource(index);
+    slowed_each(&world, &[], &mut slows);
+    assert!(slows.is_empty());
+}
+
+#[test]
 fn a_mover_or_a_mind_is_banded_only_with_ai_detail() {
     let mut world = world();
     let thinker = world.spawn_with((Position(Vec2::new(2_000.0, 0.0)), Mind::new("guard")));

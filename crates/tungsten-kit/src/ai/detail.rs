@@ -163,6 +163,36 @@ pub(crate) fn slowed(world: &World, entity: Entity) -> f32 {
     }
 }
 
+/// [`slowed`] for each of `entities`, `out[at]` for `entities[at]`, with
+/// [`AiDetail`] and the neighbour index read once: `out` left empty without
+/// either, where every factor is 1. A pass reads its factors from `out`
+/// while nothing it does moves a band or the detail.
+pub(crate) fn slowed_each(world: &World, entities: &[Entity], out: &mut Vec<f32>) {
+    out.clear();
+    let (Some(detail), Some(index)) = (
+        world.get_resource::<AiDetail>(),
+        world.get_resource::<Neighbours>(),
+    ) else {
+        return;
+    };
+    let slow = detail.slow as f32;
+    out.extend(entities.iter().map(|&entity| match index.band_of(entity) {
+        AiBand::Far => slow,
+        AiBand::Near => 1.0,
+    }));
+}
+
+/// The reference for a factor [`slowed_each`] read at a pass's start:
+/// [`slowed`] at its use, asserted equal (`D-342`).
+#[cfg(test)]
+pub(crate) fn check_slowed(world: &World, entity: Entity, slow: f32) {
+    assert_eq!(
+        slow,
+        slowed(world, entity),
+        "the pass's slow factor for {entity:?} differs from slowed's"
+    );
+}
+
 /// The AI's deferred work, a lane of [`AiQueue`] each, in lane order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum AiWork {

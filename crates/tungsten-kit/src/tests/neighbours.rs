@@ -184,6 +184,8 @@ fn a_steady_step_reuses_the_index_storage() {
             index.members.capacity(),
             index.gathered.as_ptr(),
             index.gathered.capacity(),
+            index.slots.as_ptr(),
+            index.slots.capacity(),
         )
     };
     let first = storage(&world);
@@ -352,4 +354,79 @@ fn across_floors_a_member_a_record_and_a_perception_keep_their_sizes() {
     assert_eq!(std::mem::size_of::<Member>(), 56);
     assert_eq!(std::mem::size_of::<crate::Recall>(), 28);
     assert_eq!(std::mem::size_of::<Perception>(), 480);
+}
+
+/// A World with the index, `AiDetail` and a 320 × 240 view at the origin.
+fn detailed() -> World {
+    let mut world = world();
+    world.insert_resource(AiDetail::new());
+    world.insert_resource(tungsten_core::CameraState::new());
+    world.insert_resource(tungsten_core::WindowSize {
+        width: 320,
+        height: 240,
+    });
+    world
+}
+
+/// `entity`'s membership and band, each read from the band slots and
+/// checked against the bands' search (`D-342`).
+fn read_slots(world: &World, entity: Entity) -> (bool, AiBand) {
+    let index = world.resource::<Neighbours>();
+    (index.holds(entity), index.band_of(entity))
+}
+
+#[test]
+fn the_band_slots_follow_the_bands_through_a_reused_slot_and_an_idle_step() {
+    let mut world = detailed();
+    let near = perceiver(&mut world, Vec2::new(100.0, 100.0));
+    let far = mover(&mut world, Vec2::new(100.0, 1_000.0));
+    let stranger = world.spawn_with((Position(Vec2::new(100.0, 2_000.0)),));
+    neighbours(&mut world);
+    assert_eq!(read_slots(&world, near), (true, AiBand::Near));
+    assert_eq!(read_slots(&world, far), (true, AiBand::Far));
+    assert_eq!(read_slots(&world, stranger), (false, AiBand::Near));
+    // The far one gone and its slot taken by a stranger: neither a member
+    // until the new one moves.
+    world.despawn(far);
+    let reused = world.spawn_with((Position(Vec2::new(100.0, 3_000.0)),));
+    assert_eq!(reused.id(), far.id(), "the slot reused");
+    neighbours(&mut world);
+    assert_eq!(read_slots(&world, far), (false, AiBand::Near));
+    assert_eq!(read_slots(&world, reused), (false, AiBand::Near));
+    world.insert(reused, TopDownMover::new(60.0));
+    neighbours(&mut world);
+    assert_eq!(read_slots(&world, reused), (true, AiBand::Far));
+    assert_eq!(read_slots(&world, far), (false, AiBand::Near));
+    // A member past the last build's highest slot.
+    let late = mover(&mut world, Vec2::new(100.0, 4_000.0));
+    assert_eq!(read_slots(&world, late), (false, AiBand::Near));
+    neighbours(&mut world);
+    assert_eq!(read_slots(&world, late), (true, AiBand::Far));
+    // Nothing reads it: emptied, its slots with it, and a far member
+    // still alive reads near.
+    world.despawn(near);
+    let _ = world.remove_resource::<AiDetail>();
+    neighbours(&mut world);
+    assert!(world.resource::<Neighbours>().is_empty());
+    for entity in [reused, late, stranger] {
+        assert_eq!(read_slots(&world, entity), (false, AiBand::Near));
+    }
+    // Read again: built again, its bands new.
+    world.insert_resource(AiDetail::new());
+    neighbours(&mut world);
+    assert_eq!(read_slots(&world, reused), (true, AiBand::Far));
+    assert_eq!(read_slots(&world, late), (true, AiBand::Far));
+}
+
+/// The negative control: the bands emptied alone, their slots left as
+/// they were, fail the reads' comparison.
+#[test]
+#[should_panic(expected = "the band slots differ from the bands")]
+fn band_slots_left_behind_by_their_bands_fail_the_comparison() {
+    let mut world = detailed();
+    let far = mover(&mut world, Vec2::new(100.0, 1_000.0));
+    neighbours(&mut world);
+    assert_eq!(read_slots(&world, far), (true, AiBand::Far));
+    world.resource_mut::<Neighbours>().bands.clear();
+    let _ = world.resource::<Neighbours>().band_of(far);
 }

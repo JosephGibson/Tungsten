@@ -1437,3 +1437,74 @@ fn a_door_link_search_reaches_a_room_three_doors_away_past_a_hub_of_nine() {
     assert_eq!(hop("vault"), Some("door"), "behind the town's sixth room");
     assert_eq!(hop("cellar"), Some("door"), "behind the town's ninth room");
 }
+
+/// `AiDetail` on and a 320 × 240 view whose top-left is `view`.
+fn detailed(world: &mut World, view: Vec2) {
+    let mut camera = tungsten_core::CameraState::new();
+    camera.position = view;
+    world.insert_resource(camera);
+    world.insert_resource(tungsten_core::WindowSize {
+        width: 320,
+        height: 240,
+    });
+    world.insert_resource(crate::AiDetail::new());
+}
+
+#[test]
+fn a_far_navigator_after_a_moving_target_searches_again_slow_times_later() {
+    // Far from the view its repath is four times half a second, its factor
+    // read once a pass and checked against `slowed` at each plan; slow, so
+    // it walks all the while.
+    let (mut world, mut schedule) = rig();
+    walls(&mut world, &["...................."; 12]);
+    detailed(&mut world, Vec2::splat(5_000.0));
+    let hero = world.spawn_with((Position(Vec2::new(200.0, 24.0)), Tags::new(["team.player"])));
+    let after = NavGoal::target(Target::nearest(TagFilter::new().any(["team.player"])));
+    let walker = walker_with(
+        &mut world,
+        Vec2::new(24.0, 24.0),
+        TopDownMover::new(30.0),
+        Navigator::new(after),
+    );
+    steps(&mut world, &mut schedule, 2);
+    assert_eq!(searches(&world), 1);
+    assert_eq!(crate::ai_band(&world, walker), crate::AiBand::Far);
+    // Three cells: a search again after two seconds, not half of one.
+    world.get_mut::<Position>(hero).unwrap().0 = Vec2::new(216.0, 72.0);
+    let waited = until(&mut world, &mut schedule, 240, |world| searches(world) == 2).unwrap();
+    assert!(
+        (115..=125).contains(&waited),
+        "searched again after {waited} steps"
+    );
+    // The view over it: near, its repath half a second again.
+    world.resource_mut::<tungsten_core::CameraState>().position = Vec2::ZERO;
+    world.get_mut::<Position>(hero).unwrap().0 = Vec2::new(216.0, 168.0);
+    steps(&mut world, &mut schedule, 20);
+    assert_eq!(crate::ai_band(&world, walker), crate::AiBand::Near);
+    assert_eq!(searches(&world), 2, "within its repath");
+    steps(&mut world, &mut schedule, 15);
+    assert_eq!(searches(&world), 3);
+}
+
+/// The negative control: a factor read before its band moved, used after,
+/// fails the comparison with `slowed` at its use.
+#[test]
+#[should_panic(expected = "the pass's slow factor")]
+fn a_slow_factor_read_before_its_band_moved_fails_the_comparison() {
+    let (mut world, mut schedule) = rig();
+    detailed(&mut world, Vec2::splat(5_000.0));
+    let walker = walker(
+        &mut world,
+        Vec2::new(24.0, 24.0),
+        goal(Vec2::new(100.0, 24.0)),
+    );
+    step(&mut world, &mut schedule);
+    let mut slows = Vec::new();
+    slowed_each(&world, &[walker], &mut slows);
+    assert_eq!(slows, [4.0]);
+    // The view over it and the index built again: the factor is stale.
+    world.resource_mut::<tungsten_core::CameraState>().position = Vec2::ZERO;
+    crate::ai::neighbours::neighbours(&mut world);
+    let mut grids = std::mem::take(world.resource_mut::<NavGrids>());
+    Runner::default().plan(&mut world, &mut grids, walker, DT, slows[0]);
+}

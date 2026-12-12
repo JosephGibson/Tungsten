@@ -93,6 +93,10 @@ pub struct Neighbours {
     /// Each member's band, by index; the last build's kept for the hold.
     bands: Vec<(Entity, AiBand)>,
     last_bands: Vec<(Entity, AiBand)>,
+    /// `bands` by the entity's slot (its `id()`), `None` where no member
+    /// stands, so a band's read is one index and not a search; written
+    /// with `bands`, its storage kept.
+    slots: Vec<Option<(Entity, AiBand)>>,
     /// Whether a smart object sat on a member at `think`'s last gather:
     /// the index builds for minds' partner searches (A16).
     pub(crate) adverts: bool,
@@ -129,6 +133,7 @@ impl Neighbours {
             gathered_at: None,
             bands: Vec::new(),
             last_bands: Vec::new(),
+            slots: Vec::new(),
             adverts: false,
             threats: false,
             built: false,
@@ -220,6 +225,20 @@ impl Neighbours {
 
     /// Whether the last build took `entity` as a member.
     pub(crate) fn holds(&self, entity: Entity) -> bool {
+        let holds = self.slot(entity).is_some();
+        #[cfg(test)]
+        assert_eq!(
+            holds,
+            self.searched_holds(entity),
+            "the band slots differ from the bands on {entity:?}'s membership"
+        );
+        holds
+    }
+
+    /// [`holds`](Self::holds) by a search of the bands, as before the
+    /// slots: the reference each read is checked against (`D-342`).
+    #[cfg(test)]
+    fn searched_holds(&self, entity: Entity) -> bool {
         matches!(
             self.bands
                 .binary_search_by_key(&entity.id(), |(member, _)| member.id()),
@@ -275,12 +294,56 @@ impl Neighbours {
 
     /// `entity`'s band at the last build: near for a non-member.
     pub(crate) fn band_of(&self, entity: Entity) -> AiBand {
+        let band = self.slot(entity).unwrap_or(AiBand::Near);
+        #[cfg(test)]
+        assert_eq!(
+            band,
+            self.searched_band_of(entity),
+            "the band slots differ from the bands on {entity:?}'s band"
+        );
+        band
+    }
+
+    /// [`band_of`](Self::band_of) by a search of the bands, as before the
+    /// slots: the reference each read is checked against (`D-342`).
+    #[cfg(test)]
+    fn searched_band_of(&self, entity: Entity) -> AiBand {
         match self
             .bands
             .binary_search_by_key(&entity.id(), |(member, _)| member.id())
         {
             Ok(at) if self.bands[at].0 == entity => self.bands[at].1,
             _ => AiBand::Near,
+        }
+    }
+
+    /// `entity`'s band by its slot, when the last build took it.
+    fn slot(&self, entity: Entity) -> Option<AiBand> {
+        match self.slots.get(entity.id() as usize) {
+            Some(&Some((member, band))) if member == entity => Some(band),
+            _ => None,
+        }
+    }
+
+    /// Empties the bands' slots, the bands left as they are.
+    fn clear_slots(&mut self) {
+        for &(entity, _) in &self.bands {
+            self.slots[entity.id() as usize] = None;
+        }
+    }
+
+    /// Writes the bands into their slots, the table grown to the last's
+    /// (the bands go by index, so the last is the highest).
+    fn fill_slots(&mut self) {
+        let Some(&(last, _)) = self.bands.last() else {
+            return;
+        };
+        let len = last.id() as usize + 1;
+        if self.slots.len() < len {
+            self.slots.resize(len, None);
+        }
+        for &(entity, band) in &self.bands {
+            self.slots[entity.id() as usize] = Some((entity, band));
         }
     }
 
@@ -335,6 +398,7 @@ impl Neighbours {
         let detail = world.get_resource::<AiDetail>().copied();
         let view = detail.and_then(|_| unshaken_view(world));
         let floored = world.has_resource::<Floors>();
+        self.clear_slots();
         std::mem::swap(&mut self.bands, &mut self.last_bands);
         self.bands.clear();
         let mut last = 0;
@@ -392,6 +456,7 @@ impl Neighbours {
                 floor: if floored { floor_of(world, entity) } else { 0 },
             });
         }
+        self.fill_slots();
         // Keys are distinct (live save IDs are, naming refusing a clash or
         // a taken name), so the unstable sort's order is the one order.
         self.members
@@ -507,6 +572,7 @@ pub(crate) fn neighbours(world: &mut World) {
     };
     if !reading {
         index.members.clear();
+        index.clear_slots();
         index.bands.clear();
         index.built = false;
         if let Some(counts) = world.get_resource_mut::<CrowdCounts>() {
