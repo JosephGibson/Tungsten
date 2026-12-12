@@ -5536,6 +5536,7 @@ So a session's speed is in what it writes and redoes, not in its tools' running 
 - The 36 unverified findings are Later lines by slice; each row's place and trigger is in the Findings table of the `kit-debug-pass` plan at `badbb625`.
 
 ## D-342 — The kit perf pass (redo 8.11): six items landed digest-equal at their cuts, five dropped with their patches kept, the map under its floor; state digests on the bench rows; five checks and a test-only reference as the rule for kit perf work
+**Amended by D-344:** for the deep perf pass, a structural lever its plan names may change results deterministically, re-pinned under its own decision; every other change keeps the five checks.
 **Date:** 2026-12-10
 **Decision:** 8.11's plan, `kit-perf-pass`, lands the kit's capped perf pass (`D-318`), its sittings against `34bbdcaf`:
 - **Landed**, each digest-equal and its cut met in both judged pairs (means, its step's sitting, the first pair):
@@ -5572,3 +5573,15 @@ So a session's speed is in what it writes and redoes, not in its tools' running 
 - A plan that moves a game's code onto kit systems sizes its count bar from a probe of the cut.
 - 8.5 tunes what 8.4 landed: the cellar's zoom, the satchel's cell, the intro's Esc, the prompt over an open talk, a long line's wrap in the dialogue box and the hollow's bat at the cave mouth, which bites the courier through the intro.
 - `docs/plans/roadmap-redo.md`'s §5.14 holds the retake as its **Measured** line.
+
+## D-344 — The deep perf pass (off-roadmap, ahead of 9.2): exact by default; a structural lever the plan names may change results deterministically, re-pinned under its own decision; a pixel change returns as a proposal; API breaks, a `D-018` amendment and new subsystems allowed, each with its decision; `unsafe` refused; 60 fps at p50 on the stress rows
+**Date:** 2026-12-12
+**Decision:** The owner's answers of 2026-12-11 for an off-roadmap pass on the simulation (8.9's rows and the ECS, query and kit paths under them), physics and rendering, which pulls part of 9.2 forward without 9.1's budgets (`docs/plans/deep-perf-pass.md`):
+- **Exactness.** Exact by default: state digests equal and stills byte-equal, kit work on `D-342`'s five checks. A structural lever the plan names may change physics or sim results when it stays deterministic (one digest across repeated runs and at 1, 2 and 6 workers) and example 01's tests, `D-341`'s differential tests and the physics probes (three spawn orders, frame dt as a parameter) hold; its changed digests and pins are re-pinned under a decision of its own. A render lever that changes pixels does not land: it returns as a proposal with its patch, its numbers and a `tungsten render --sheet` contact sheet.
+- **Reach.** Public API breaks are allowed (interned animation IDs, a smaller `CollisionEvent`, a direct save writer with a format version bump), and so are an amendment of `D-018` (render keeps instances between frames; the extract writes changed sprites straight into the staging buffer) and new subsystems (think, behave and navigate on the workers, an island-parallel solve or a kept pair list, GPU particle simulation, a render thread). Each crossing takes its own decision, and a new thread its `AGENTS.md` line; `unsafe` stays refused and the other hard rules hold.
+- **Target.** 60 fps (16.7 ms) at p50 on the high-stress rows and p50, p95 and p99 gains on all of them, the work ordered by the gap to 16.7 ms, then by tail share. Sittings judge owned metrics only, so the pass reports `stage.total`'s and `stage.update`'s p50, p95 and p99 per stress row from the captures. No row may regress, `e01-play`, the template and 01's area rows included. The render rows meet 60 fps at p50 already: their aim is the tails, the extract and the 2160p GPU frame.
+- **Method and budget.** One base for every sitting (`cda30f04`); a big lever's probe timed alone before the plan names it; a step's move read as a difference of sittings. 75 % of the weekly meter, no new item past 70 %, and no new item 22 hours after the session's start.
+**Why:** On the owner's reading of 2026-12-10 the stress rows ran 7–11 ms over a 60 fps frame, and 9.2's levers had been priced one at a time. Exact by default keeps `D-342`'s guarantee; a parallel or island solve cannot keep one float order, so it is held to determinism instead of equality. Pixels stay the owner's call.
+**Consequences:**
+- An item that changes digests, breaks an API, amends `D-018` or adds a subsystem records its own decision in its step's commit.
+- What the pass leaves joins the benchmarks doc's levers for 9.2, and 9.1 reads the pass's close sitting.

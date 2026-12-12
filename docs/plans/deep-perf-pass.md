@@ -1,0 +1,185 @@
+# Deep perf pass: sim, physics, render (off-roadmap, part of 9.2) — draft
+
+- **status:** draft
+- **goal:** Cut the high-stress rows toward 60 fps (16.7 ms at p50) and lower p50, p95 and p99 on every stress row, by an ordered, finite list of exact items chosen from the gate's leaf profiles and priced by three area leads and their verifiers, each landed against one base at its floor or restored (`D-344`).
+- **non-goals:** 9.1's budgets; a lever that changes pixels (a proposal with its sheet, never landed); a structural lever that changes results (none fits the day, §2.3); `unsafe`; a new dependency or thread; a row's workload (no `workload_version` moves); 8.5's plan and its files. Items not started by 2026-12-12T21:59Z join the benchmarks doc's levers for 9.2 with their patches.
+- **files to touch:** per step in §3; the close: `docs/perf/benchmarks.md`, `ROADMAP.md`, `DECISIONS.md`, `docs/DECISION_INDEX.md`, this plan (deleted).
+- **ordered steps:** (1) KP10 and KP6; (2) S5 and S2; (3) S4, SPEED-BITSET and BURN-LIST; (4) S3 and COMPACT; (5) KP5 and EFFECT-MASK; (6) ROUND-MEMO and CONSUME-1; (7) NAV-SLOWED; (8) close.
+- **done-when:** every step's done-when passes or its item is restored and marked skipped, quoted in the evidence log; the close's full sitting against `cda30f04` reads no owned metric `regressed` in both pairs and every judged pair's digests equal; `just check` passes; the plan deleted with its citations and its item out of Now.
+
+Off-roadmap item `deep-perf` in [ROADMAP.md](../../ROADMAP.md)'s Now, from the owner's prompt of 2026-12-11 and its answers (`D-344`). Written 2026-12-12 at `cda30f04`. Runs under the [tungsten-plan skill](../../.claude/skills/tungsten-plan/SKILL.md), the [tungsten-perf skill](../../.claude/skills/tungsten-perf/SKILL.md) and the [operating rules](../operating-rules.md); this plan records only where it differs.
+
+## Context digest
+
+The owner asked for one session that plans and runs a deep pass on the simulation (8.9's living-world rows and the ECS, query and kit paths under them), physics and rendering, pulling part of 9.2 forward without 9.1's budgets (`D-344`). It repeats the engine perf pass's method: one base for every sitting, `cda30f04`, read by the gate sitting `perf-runs/20261212T001143Z-sitting/`; a big lever's probe timed alone before this plan names it; a step's own move read as a difference of sittings. It stands on `D-226` (sittings), `D-298` and `D-300` (the physics pool and its spin), `D-311` (the systems' map), `D-341` (state digests, the differential tests) and `D-342` (kit perf work on five digest checks, a test-only reference for state no digest reads). Evidence, named apart from this plan, is `perf-runs/20261211-sim-physics-render/` (machine-local): the `README.md` log, `gate-read.txt`, `profile/`, `sweep/`, the leads' and verifiers' reports in `agents/`, the prototypes' patches and notes in `proto/`, `timed/` and `tools/`. The profiles' reports took nine hours (inline resolution), so the day holds exact items only. 8.5's `template-final-pass` runs after this pass.
+
+## 1. Audit
+
+Read at `cda30f04` through the gate sitting (20 runs a row, means of the runs' p50 / p95 / p99) and the frame-gated profiles of every stress row (`profile/`, shares of all samples in the measured frames).
+
+| # | Finding | Evidence |
+| --- | --- | --- |
+| A1 | Gaps to 16.7 ms at p50 (`stage.total`): `sim-fast` 28.08 (11.4), `sim-work` 26.06 (9.4), `sim-front` 24.40 (7.7), `e01-stress` 24.29 (7.6), `sim` 24.00 (7.3), `sim-sweep` 23.88 (7.2), `e01-shock` 19.68 (3.0; p95 47.89, p99 57.52). Tails: `e01-pit` 15.29 / 22.76 / 25.61, `blast` 12.96 / 18.99 / 21.75. `gpu-throughput` 12.95 (`extract` 11.02). A skip 7.8 s, a catch-up load 323 ms, a save 571 ms. | `gate-read.txt` |
+| A2 | The sim rows run 98.5 % of their samples on the main thread; the map workers idle. Serial on `sim-fast`: `behave` 6.04, `think` 4.74, `effect_tick` 4.46, `navigate` 4.31, `stats_apply` 2.22 ms. | `profile/sim.threads.txt`, `gate-read.txt` |
+| A3 | `sim-fast`'s leaves: libc `memcmp` 8.3 % (string keys missing in `DataRegistry::get`'s B-tree walk), `stats::write_each` 7.9 % (`Applied::of` 56 %, `has_curves` 42 %: two heap derefs a holder), `effects::Ticker::run` 6.9 %, `Order::sort` triples 5.3 %, `Reservations::of` 4.6 % (a hashbrown probe that misses cache), `Runner::resolve`/`run` 8.0 %. | `profile/sim-fast.leaf.txt`, `agents/sim.md` |
+| A4 | `sim`, `sim-front`, `sim-work`: `spaces::membership` 4–5 % (a linear `contains` over the outdoors occupants, `crates/tungsten-kit/src/sim/spaces.rs:1047`: exponent about 2 in the sweeps, 0.14 → 8.44 ms at 0.25–2×), `pass::derive` 4.3 %, `mark_at` 3–4 %, `gather_into` and `run_event_into` about 2 % each, the backlog sorts about 2 %. | `profile/sim.leaf.txt`, `sweep/sim.table.txt` |
+| A5 | `sim-catchup`: SipHash 21 %, `Reservations::free_place` 25.9 % inclusive (a `(0..capacity).find` probe of `by_place`); its load grows with exponent 1.5–1.7 in `area_rows`. | `profile/sim-catchup.leaf.txt`, `sweep/sim-catchup.table.txt` |
+| A6 | Physics rows: `narrow_slot` 20–30 %, `substep_rest` 12–18 %, `build_work` 12–14 %, `solve_contacts` 7–12 %, `pool::work` 5–11 % (24.8 % on `e01-shock`: the arrival search inlined, not spin). `e01-stress`: 58.6 % main thread, 35.1 % the physics stepper; 01's `exposure_of` 5.5 %, `ball_look` 2.8 % (65 % of it `DataRef::id`). | `profile/e01-stress.leaf.txt`, `agents/physics.md` |
+| A7 | `gpu-throughput`: `extract_into` 84.6 % plus memmove; the row scrolls its camera at 600 px/s under factor-0 parallax layers, so all 400,000 instances change every frame and a kept-instance lever saves nothing there. | `profile/gpu-throughput.leaf.txt`, `agents/render.md` |
+
+## 2. Design
+
+### 2.1 Items
+
+Every item is **exact**: every row's state digest equal to the gate's, `D-342`'s five checks for kit work, 01's stills byte-equal for physics and 01 items. None needs a decision beyond `D-344`. Expected savings are the leads' and verifiers' (measured where marked m); each item is judged on its own metric, so two items whose judged systems are disjoint share a step's sitting (§4 Q2), each with its own commit. The floor is the item's own move (§2.2) as a share of its metric's reading before the step.
+
+| # | Item | Patch | Judged on (its own metric) | Floor | Expected |
+| --- | --- | --- | --- | --- | --- |
+| I1 | KP10: the effect ticker skips holders whose instances are all quiet sim statuses (`crates/tungsten-kit/src/damage/effects.rs`) | kit pass `step-14/kp10-dropped.patch` | `sim-fast` `system.effect_tick` p50 | −35 % | −51 % m (4.51 → 2.21 ms); `sim-fast` update −2.3 m |
+| I2 | KP6: `sim_pass` without per-event clones, an early `derive`, kept solve scratch, one scan a round, a partial backlog selection (`crates/tungsten-kit/src/sim/pass.rs`) | kit pass `step-10/kp6-dropped.patch` | `sim-work` `system.sim_pass` mean | −8 % | update −1.8 m on `sim-work`, −1.5 on `sim`; `sim_catchup` −20 m |
+| I3 | S5: `Stats` keeps its four known values, their mask and a curve flag inline (`crates/tungsten-kit/src/foundation/stats.rs`) | `proto/stats-inline.patch` | `sim-fast` `system.stats_apply` p50 | −35 % | −1.6 ms (`write_each` 2.19 ms, 85 % of it the two derefs) |
+| I4 | S2: the `PlaceIndex` by entity slot, a held-place bitset for `free_place`, a hand-rolled FxHash (`crates/tungsten-kit/src/ai/smart.rs`, `foundation/fast_hash.rs`) | `proto/place-index.patch` | `sim-catchup` `system.sim_catchup` p50; `sim-fast` `system.think` p50 | −12 %; −10 % | catch-up 323 → about 230 ms; `sim-fast` −1.45 |
+| I5 | S4: `Order::sort` keeps the last order when the input repeats and its keys still ascend strictly (`crates/tungsten-kit/src/foundation/saved.rs`) | wave 2 `proto/order-reuse.patch` | `sim-fast` `stage.update` p50 | −2 % | −1.1 ms |
+| I6 | SPEED-BITSET: 01's `FastBodies` filled by a `PreviousVelocity` column scan (`examples/01_platformer/src/features/elements/systems.rs`) | wave 2 `proto/speed-bitset.patch` | `e01-stress`: the impact readers' system means, summed | −0.25 ms | −0.45 to −0.55 ms |
+| I7 | BURN-LIST: one burning list a step for 01's four fire readers (`elements/systems.rs`, `audio/systems.rs`) | wave 2 `proto/burn-list.patch` | `e01-stress`: `fire_spread`, `fire_exposure`, `audio_crackle` and the douse, summed | −0.25 ms | −0.5 ms |
+| I8 | S3: `DataRegistry` finds an ID by a hash map beside its sorted map (`crates/tungsten-core/src/assets/data.rs`) | wave 2 `proto/registry-hash.patch` | `sim-fast` `stage.update` p50 | −1.7 % | −0.95 ms (`memcmp` 8.3 %) |
+| I9 | COMPACT: narrow slots record contact pairs only, the impulses zeroed by one fill (`crates/tungsten-core/src/physics/step/`) | wave 2 `proto/narrow-slots.patch` | `e01-stress` and `blast` `system.physics_step` p50 | −1.7 % each | −0.47 / −0.51 ms; `e01-shock`'s top frames −1.5 |
+| I10 | KP5: the occupants' `contains` by a set beside the lists, a slot index for `occupants_mut` (`crates/tungsten-kit/src/sim/spaces.rs`) | wave 2 `proto/membership-set.patch` | `sim-work` `system.space_membership` mean | −20 % | −1.04 ms on `sim-work` (2.79), −0.85 on `sim` |
+| I11 | EFFECT-MASK: `Effects` keeps a mask of its instances' ID hashes, unsaved (`effects.rs`) | wave 2 `proto/effect-mask.patch` | `e01-stress` `system.ball_look` p50 | −25 % | −0.5 to −0.65 ms |
+| I12 | ROUND-MEMO: a sim round's world tags and world stats read once a round time (`pass.rs`, `weather.rs`) | wave 2 `proto/round-memo.patch` | `sim` `system.sim_pass` mean | −6 % | −0.9 ms on `sim`, `sim-front`, `sim-work` |
+| I13 | CONSUME-1: the narrow slot carries the consume loop's pure reads (`crates/tungsten-core/src/physics/step/`) | wave 2 `proto/narrow-slots-consume.patch` | `e01-stress` `system.physics_step` p50 | −2 % | −0.58 m (its probe, 2026-11-24) |
+| I14 | NAV-SLOWED: `slowed()` reads its resources once a pass and bands from a dense table (`crates/tungsten-kit/src/nav/navigator.rs`, `ai/neighbours.rs`) | wave 2 `proto/nav-slowed.patch` | `sim-fast` `system.navigate` p50 | −4 % | −0.3 to −0.4 ms |
+
+### 2.2 Reading a step
+
+- One base, `cda30f04`, for every sitting: `WGPU_BACKEND=vulkan just perf sitting --base cda30f04 --rows <rows> --wait-quiet 900 --keep`, on the step's uncommitted tree. Before each, `tools/tree_build.sh <packages>` builds the candidate as the sitting's B side does (the aligned flags into `target/perf/tree-aligned`, one cargo call a package; its log prints `Compiling` for the changed crates), so the state, digest and stills checks read the candidate and the sitting reuses that build; after each, `sha256sum target/perf/base-aligned/release/example-02-bench` equals the kept `target/deep-perf/base-bin/` copy's (`cc9021c0…`).
+- An item's own move is Δ(this sitting) − Δ(the last sitting that read the metric), Δ being the mean over the two judged pairs of candidate − base (`tools/step_delta.py`; the gate is Δ = 0). The floor is that move as a share of the metric's reading in the last sitting's candidate (the gate's base for a first reading).
+- Rows: **SIM** = `sim-fast`, `sim-work`, `sim`, `crowd`, `horde`, `fray`, `minds`, `navigation`, `encounters`; **E01** = `e01-stress`, `e01-pit`, `e01-play`. `sim-front`, `sim-sweep`, `sim-save`, `gpu-*` and `template` are read at the close; `sim-skip` at the gate and the close only.
+- Kept: the floor met, no owned metric `regressed` in both pairs, every judged pair's digests equal (`tools/judged.py --digests <sitting> <out> <row> <row>…`). Otherwise the item is restored (§6).
+
+### 2.3 Left for 9.2, with their numbers
+
+- **The coloured contact solve (P1)**, timed alone (`timed/solve-color/`): `e01-stress` `physics_step` p50 13.79 → 14.62 (+0.82), p95 +1.41; `blast` p95 18.03 → 15.40, p99 20.62 → 17.41. Deterministic at 1, 2 and 6 workers; it regresses `e01-stress` and would supersede `D-067`'s remaining clause.
+- **The pair list kept across frames:** keepable on 15 % of `e01-stress`'s frames (despawns and reorders break the layout), 85 % of `e01-pit`'s, 61 % of `blast`'s (`proto/keep-pairs.md`).
+- **A serial solve order that breaks the dependency chain** (K interleaved streams, deterministic-changed, amending `D-063`'s order): the physics verifier's estimate −1.0 to −1.5 ms on `e01-stress` and `blast`, unprobed.
+- **Structural sim levers:** `sim_pass`'s serial half by tier on the workers (−2 to −3.5 ms on `sim`, `sim-front`, `sim-work`; about 16 h); think's scoring and navigate's plan on the workers through a column lease (−0.6 to −1.4 on `sim-fast`; 10–14 h); a direct save writer (`sim-save`'s `serde_json::Value` tree, about a third of a save; a format bump).
+- **Render:** a camera-free instance form for screen-locked layers (the only route to `gpu-throughput`'s extract; a pixel-proposal risk); the extract writing straight into the staging view (R3: `render_encode` −1.58 on `gpu-throughput`, about 10 h); a render thread (about 25 h); GPU particles (about 30 h, pixels).
+
+## 3. Steps
+
+Each item: apply its patch (`patch -p1 --forward --no-backup-if-mismatch`; `git apply` is refused), run its checks, `/code-review medium` on its diff, then the step's sitting; commit each kept item alone (`perf(<scope>): …`), with this plan's evidence row, and push. The checks per kind:
+
+- **Kit:** `cargo test -p tungsten-kit --locked --lib` (the item's reference and negative control, `sim::differential`); `cargo test -p tungsten --locked --lib kit_recipes`, then again under `TUNGSTEN_KIT_RECIPE_WORKERS=4`; `cargo test -p example-02-bench --locked guards`; `cargo clippy -p tungsten-kit --locked --all-targets -- -D warnings` → all exit 0. On the prebuilt candidate (§2.2): `tools/timed.py states target/perf/tree-aligned/release/example-02-bench . <bench rows>` → every row's end state (`TUNGSTEN_BENCH_STATE=1`'s `bench-state:`, core's `save::state_digest`) equal to the base binary's (exit 0; exit 2 is a failed capture, rerun, never a difference); `tools/timed.py digests` on the step's rows → every capture digest (the `physics:` and `bench:` counters) equal to the gate's.
+- **Core:** the kit's checks plus `cargo test -p tungsten-core --locked` (with the physics lockstep tests `*at_every_count*`) and, for physics, `just physics-release`; `nm -S` of the physics functions against `base-nm/` (a function grown, shrunk or gone is named in the evidence row).
+- **01:** `cargo test -p example-01-platformer --locked`; on the prebuilt candidate, `tools/stills.py` (its default binary is `target/perf/tree-aligned`'s) → `9 of 9 equal`.
+- A guard's allocation pin that moves is rewritten with `TUNGSTEN_GUARDS_WRITE=1` on that test, run twice, and named with its cause in the evidence row; its state digests must not move.
+
+### Step 1: KP10 and KP6
+
+- **Files:** `crates/tungsten-kit/src/damage/effects.rs`, `crates/tungsten-kit/src/tests/effects.rs` (I1); `crates/tungsten-kit/src/sim/pass.rs`, `crates/tungsten-kit/src/tests/sim_pass.rs`, the eight `examples/02_bench/src/tests/guards/sim*.json` pins (I2); this plan.
+- **Change:** I1, then I2, from the kit pass's dropped patches; the plan's `status` to `in progress`.
+- **Done-when:** the kit checks → exit 0; `tools/timed.py digests` on SIM, `sim-catchup`, `e01-stress`, `e01-play` → all equal; the sitting (SIM, `sim-catchup`, `e01-stress`, `e01-play`) → each item at its floor (§2.1), no owned metric `regressed` in both pairs, digests equal; KP10's old `behave` p95 reading (`regressed` in its kit-pass sitting) rechecked.
+- **Commit:** `perf(kit): skip quiet sim holders in the effect ticker`, `perf(kit): sim_pass without per-event clones and full sorts`
+- **Moves:** the sim guards' allocation pins (fewer allocations; I2).
+
+### Step 2: S5 and S2
+
+- **Files:** `crates/tungsten-kit/src/foundation/stats.rs`, `crates/tungsten-kit/src/tests/stats.rs` (I3); `crates/tungsten-kit/src/ai/smart.rs`, `crates/tungsten-kit/src/ai/mind.rs`, `crates/tungsten-kit/src/chemistry/queue.rs`, `crates/tungsten-kit/src/foundation/mod.rs`, `crates/tungsten-kit/src/foundation/fast_hash.rs`, `crates/tungsten-kit/src/tests/smart.rs` (I4); the guards' JSON; this plan.
+- **Change:** I3, then I4.
+- **Done-when:** the kit checks → exit 0; digests on SIM, `sim-catchup`, `e01-stress`, `e01-play` → equal; the sitting (SIM, `sim-catchup`, `e01-play`) → I3 and I4 at their floors, nothing `regressed`, digests equal.
+- **Commit:** `perf(kit): keep a stat block's known values inline`, `perf(kit): reservations by entity slot and a held-place bitset`
+- **Moves:** the guards' allocated bytes where a `Stats` column grows (40 → 64 B a holder; I3).
+
+### Step 3: S4, SPEED-BITSET and BURN-LIST
+
+- **Files:** `crates/tungsten-kit/src/foundation/saved.rs` and the seven runners' files (I5); `examples/01_platformer/src/features/elements/systems.rs` (I6, I7), `examples/01_platformer/src/features/audio/systems.rs` (I7) and their tests; this plan.
+- **Change:** I5, I6, I7.
+- **Done-when:** the kit checks and 01's checks → exit 0; digests on SIM and E01 plus `e01-shock` → equal; the sitting (SIM, E01, `e01-shock`) → each item at its floor, nothing `regressed`, digests equal.
+- **Commit:** `perf(kit): reuse a repeated order in Order::sort`, `perf(e01): fill fast bodies by a velocity scan`, `perf(e01): one burning list a step`
+- **Moves:** none.
+
+### Step 4: S3 and COMPACT
+
+- **Files:** `crates/tungsten-core/src/assets/data.rs` and its tests (I8); `crates/tungsten-core/src/physics/step/{solver,mod,pool}.rs` and their tests (I9); this plan.
+- **Change:** I8, then I9.
+- **Done-when:** the core checks → exit 0; `just physics-release` → exit 0; digests on SIM, E01, `e01-shock`, `blast`, `physics` → equal; stills → `9 of 9 equal`; the sitting (SIM, E01, `e01-shock`, `blast`, `physics`, `template`) → each at its floor, nothing `regressed`, digests equal.
+- **Commit:** `perf(core): data registry lookups by hash`, `perf(physics): narrow slots for contact pairs only`
+- **Moves:** none.
+
+### Step 5: KP5 and EFFECT-MASK
+
+- **Files:** `crates/tungsten-kit/src/sim/spaces.rs` and its tests (I10); `crates/tungsten-kit/src/damage/effects.rs`, `crates/tungsten-kit/src/tests/effects.rs`, `examples/01_platformer/src/features/toys/systems.rs` (I11); this plan.
+- **Change:** I10, then I11.
+- **Done-when:** the kit and 01 checks → exit 0; digests on SIM, `sim-catchup`, E01, `e01-shock` → equal; stills → `9 of 9 equal`; the sitting (SIM, `sim-catchup`, E01, `e01-shock`) → each at its floor, nothing `regressed`, digests equal.
+- **Commit:** `perf(kit): occupants by a set beside the space lists`, `perf(kit): an effect-ID mask on effects`
+- **Moves:** none.
+
+### Step 6: ROUND-MEMO and CONSUME-1
+
+- **Files:** `crates/tungsten-kit/src/sim/{pass,weather}.rs` and their tests (I12); `crates/tungsten-core/src/physics/step/` and its tests (I13); this plan.
+- **Change:** I12, then I13.
+- **Done-when:** the kit and core checks → exit 0; `just physics-release` → exit 0; digests on SIM, `sim-catchup`, E01, `blast` → equal; stills → `9 of 9 equal`; the sitting (SIM, `sim-catchup`, E01, `blast`) → each at its floor, nothing `regressed`, digests equal.
+- **Commit:** `perf(kit): a sim round's world reads once`, `perf(physics): carry the consume loop's pure reads`
+- **Moves:** none.
+
+### Step 7: NAV-SLOWED
+
+- **Files:** `crates/tungsten-kit/src/nav/navigator.rs`, `crates/tungsten-kit/src/ai/neighbours.rs` and their tests (I14); this plan.
+- **Change:** I14.
+- **Done-when:** the kit checks → exit 0; digests on SIM → equal; the sitting (SIM) → at its floor, nothing `regressed`, digests equal.
+- **Commit:** `perf(kit): slowed navigators read bands from a table`
+- **Moves:** none.
+
+### Step 8: Close
+
+- **Files:** this plan (deleted), the files that cite it, `ROADMAP.md`, `docs/perf/benchmarks.md`, `DECISIONS.md`, `docs/DECISION_INDEX.md`.
+- **Change:** the close's full sitting against `cda30f04`, `sim-skip` included; p50 / p95 / p99 of `stage.total` and `stage.update` per stress row from its captures (`tools/rows_read.py`); the benchmarks doc's reference lines for the rows that moved and its levers (§2.3, the items skipped or not started); a decision recording what landed; the plan and its citations deleted; `deep-perf` out of Now.
+- **Done-when:** the sitting → every row `ok`, no owned metric `regressed` in both pairs, digests equal; `just check` → exit 0; `just repo-check` → exit 0; `tools/stills.py` → `9 of 9 equal`; `just smoke` → exit 0.
+- **Ends with:** the commits, a before/after p50 / p95 / p99 table for every stress row, the proposals waiting on the owner, what to feel in 01, the next prompt.
+
+## 4. Open questions
+
+| # | Question | Default |
+| --- | --- | --- |
+| Q1 | An item misses its floor narrowly. | Restored however near, as `D-342` did; its patch and reading join the levers. |
+| Q2 | Two items share a sitting. | Only when their judged metrics are disjoint; a row both reach reads their sum. After a partial restore (one item kept, one taken out), the kept tree is sat again before the next step on every row of the step's sitting that a later item is judged on (KP6 restored: `sim-work` and `sim-catchup`), so each later move reads against a sitting of exactly the kept items. |
+| Q3 | An owned metric reads `regressed` in both pairs. | Retake that row alone once; `regressed` twice is real: fix within the step or restore the item that reaches it. |
+| Q4 | A wave-2 patch fails its checks or is missing. | Implement it from its brief within the step if it fits an hour; otherwise skip it, named in the evidence log. |
+| Q5 | Time or the meter. | No item starts past 2026-12-12T21:59Z or 70 % of the week (`tools/spend.py cd718e3e` at each step's start); the close runs regardless. |
+
+## 5. Invariants
+
+- **May move:** the guards' allocation and byte pins (each named with its cause in the evidence row); function sizes (`nm -S`, named for physics); every perf reading.
+- **Must not move:** every row's state digest (the gate's, `tools/timed.py`'s `BASE_DIGESTS`); the kit recipe pins (`crates/tungsten/tests/fixtures/kit/digests.txt`); the guards' state digests (`examples/02_bench/src/tests/guards/digests.txt`); 01's stills; the save format.
+
+## 6. Stop conditions
+
+- A done-when check fails or a floor is missed: take the item out by reversing its own patch (`patch -R -p1 --no-backup-if-mismatch < <its patch>`; each item's applied patch is kept in the evidence folder, so a step's other items in the same files stay), or by `git show HEAD:<path> > <path>` when it is its step's only item, and delete its new files; rerun the step's surviving items' checks on the restored tree; mark it skipped with its reading in the evidence log, and continue with the items that don't depend on it.
+- `nxcodec.bin` or a foreign build appears: wait (`--wait-quiet 900`); captures resume when it is gone.
+- A digest differs on any row: the item is not exact; restore it.
+
+## 7. Critique
+
+Codex (`gpt-6-astra`, xhigh, `--repo`), 2026-12-12, on the uncommitted plan over `cda30f04`, round 1: `critique: model gpt-6-astra, effort xhigh, context 872000, mode repo (output cap 3000), 213.6 s, tokens in 732551 (cached 672640), out 5996 (reasoning 2154), commands 16, output 191.5 KB (largest 31.2 KB), usage 5h 0% → 26%, week 0% → 4%`.
+
+| # | Finding | Checked against | Verdict | Change or reason |
+| --- | --- | --- | --- | --- |
+| 1.1 | [HIGH] `tools/timed.py digests` compares the capture digest, which hashes only the `physics:` and `bench:` lines, so a changed end state passes | `scripts/perf_stats.py:182` (`digest`), `examples/02_bench/src/counters.rs:61` (`bench-state:`), `scripts/perf.py:41` (`CLEARED_PREFIXES` drops an inherited `TUNGSTEN_BENCH_STATE`, so the prototypes' runs never printed it) | Confirmed | `tools/timed.py states` added (the flag goes through the runner's own `side_env`; the base binary's states cached in `states-base.json`); the kit checks name it beside the counters' digests. |
+| 1.2 | [MEDIUM] A partial restore leaves the next step without a sitting of the kept items | `tools/step_delta.py` subtracts whichever previous delta it is given | Confirmed | Q2: the kept tree is sat again on the restored item's judged rows before the next step. |
+| 1.3 | [MEDIUM] Restoring a whole file can take out another item of the same step (I6 and I7 share `elements/systems.rs`) | Step 3's files | Confirmed | §6: an item comes out by reversing its own patch, the step's survivors rechecked; a whole-file restore only for a step's sole item. |
+| 1.4 | [MEDIUM] The stills run before the candidate binary is rebuilt | `tools/stills.py` (`TREE_BIN`, no build), `scripts/perf.py:872` (the sitting builds B) | Confirmed | §2.2: `tools/tree_build.sh` prebuilds the candidate as the sitting's B side does; the states, digests and stills read it, and the sitting reuses it. |
+
+Round 2 (`--from` without §7 and the log, a focus file on round 1's changes): `critique: model gpt-6-astra, effort xhigh, context 872000, mode repo (output cap 3000), 175.3 s, tokens in 517805 (cached 461184), out 4934 (reasoning 1917), commands 10, output 142.4 KB (largest 26 KB), usage 5h 26% → 45%, week 4% → 7%`.
+
+| # | Finding | Checked against | Verdict | Change or reason |
+| --- | --- | --- | --- | --- |
+| 2.1 | [MEDIUM] Q2's re-sitting covers only the restored item's judged rows, while a later item is judged on another row it moved (KP6 and S2 on `sim-catchup`) | §2.1's I2 and I4; `tools/step_delta.py` | Confirmed | Q2: re-sit every row of the step's sitting that a later item is judged on. |
+| 2.2 | [MEDIUM] `timed.py states` caches a failed base read (`None`) and then rejects every candidate | `tools/timed.py` `states()` | Confirmed | Only a read state is cached; base and candidate reads retry once; a failed read prints `UNREAD` and exits 2, apart from a difference (exit 1). |
+
+## Evidence log
+
+| Step | Date | Verdict | Key numbers | Paths |
+| --- | --- | --- | --- | --- |
+| Plan | 2026-12-12 | written | gate sitting at `cda30f04`, every row `ok`; leads, verifiers and prototypes: 20 agents | `perf-runs/20261212T001143Z-sitting/`, `perf-runs/20261211-sim-physics-render/` |
+
+## Follow-ups
