@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use super::*;
 use serde_json::{Value, json};
 use tungsten_core::physics::{
@@ -1937,4 +1939,238 @@ fn registry_stamp_a_stale_table_under_its_stamp_fails_the_debug_check() {
     let (mut world, mut schedule) = built();
     world.resource_mut::<SimTable>().fingerprint = Some(0);
     step(&mut world, &mut schedule);
+}
+
+/// The event-scratch tests' World (redo 8.11, KP6), `first` and six more
+/// holders: `first` whose food reaches its floor at 450 s, every other one
+/// deriving `felt` from its warmth through a curve and `doubled` from
+/// `felt`; three plain ones reaching the floor two steps later; two at
+/// 450.7 s and 450.2 s; and one alone at 270 s. A sim status is applied
+/// after the first step to the first holder and the seventh. `seed` sets
+/// the warmths' targets, each reached past the run. On the reference pass
+/// when `reference`, with a trace.
+fn scratch_world(
+    sim: &SimPlugin,
+    seed: u64,
+    first: usize,
+    reference: bool,
+) -> (World, Schedule, Vec<Entity>) {
+    let (mut world, mut schedule) = rig_with(sim);
+    if reference {
+        world.insert_resource(ReferencePass);
+    }
+    world.insert_resource(EventTrace::default());
+    curve(&mut world, "feel", &[(0.0, 0.0), (1.0, 10.0)]);
+    declare_more(
+        &mut world,
+        "derived",
+        json!({
+            "felt": { "from": { "stat": "warmth", "curve": "feel" } },
+            "doubled": { "from": { "stat": "felt" } }
+        }),
+    );
+    effect(
+        &mut world,
+        "rising",
+        json!({ "intensity": { "max": 1, "rate": 0.5 } }),
+    );
+    let mut draw = seed;
+    let mut target = move || {
+        draw = draw
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        0.5 + 0.5 * ((draw >> 40) as f32 / (1_u64 << 24) as f32)
+    };
+    let mut holders = Vec::new();
+    for at in 0..first {
+        let mut pairs = vec![("food", 0.5), ("food_rate", -4.0)];
+        if at % 2 == 0 {
+            pairs.extend([
+                ("warmth", 0.0),
+                ("warmth_target", target()),
+                ("warmth_fall", 1.0),
+                ("felt", 0.0),
+                ("doubled", 0.0),
+            ]);
+        }
+        holders.push(holder(&mut world, &pairs));
+    }
+    for _ in 0..3 {
+        holders.push(holder(&mut world, &[("food", 0.5017), ("food_rate", -4.0)]));
+    }
+    // Two due inside one step, the later one first in save order: one pass
+    // runs them in two rounds, by due time.
+    for food in [0.50078, 0.50022] {
+        holders.push(holder(&mut world, &[("food", food), ("food_rate", -4.0)]));
+    }
+    holders.push(holder(&mut world, &[("food", 0.3), ("food_rate", -4.0)]));
+    step(&mut world, &mut schedule);
+    for at in [0, 6] {
+        apply(&mut world, holders[at], "rising", 0.25);
+    }
+    (world, schedule, holders)
+}
+
+/// A traced pass's backlog kind, from its `(backlog, overdue, budget)`: 1
+/// smaller than the budget, 2 equal to it, 3 larger with none overdue, 4
+/// more overdue than the budget with some not, 5 all overdue past the
+/// budget; 0 for the rest.
+fn backlog_kind(&(len, late, budget): &(usize, usize, usize)) -> usize {
+    if late > budget {
+        if late == len { 5 } else { 4 }
+    } else if len > budget {
+        if late == 0 { 3 } else { 0 }
+    } else if len == budget {
+        2
+    } else {
+        1
+    }
+}
+
+/// Runs the scratch World and its reference twin to `end` and checks that
+/// they ran the same events in the same order through the same passes, and
+/// end in the same state; returns the passes' backlog kinds.
+fn scratch_pair(sim: &SimPlugin, seed: u64, first: usize, end: u64) -> BTreeSet<usize> {
+    let (mut kept, mut kept_schedule, kept_holders) = scratch_world(sim, seed, first, false);
+    let (mut old, mut old_schedule, old_holders) = scratch_world(sim, seed, first, true);
+    until(&mut kept, &mut kept_schedule, end);
+    until(&mut old, &mut old_schedule, end);
+    let (a, b) = (kept.resource::<EventTrace>(), old.resource::<EventTrace>());
+    assert!(a.events.len() > kept_holders.len(), "the run ran events");
+    assert_eq!(a.events, b.events, "the events and their order");
+    assert_eq!(a.passes, b.passes, "the passes' backlogs");
+    assert_eq!(kept_holders, old_holders);
+    for &entity in &kept_holders {
+        assert_eq!(state(&kept, entity), state(&old, entity));
+        let bits: Vec<_> = state(&kept, entity).span_bits().collect();
+        assert_eq!(bits, state(&old, entity).span_bits().collect::<Vec<_>>());
+        assert_eq!(kept.get::<Stats>(entity), old.get::<Stats>(entity));
+        let statuses = |world: &World| {
+            world
+                .get::<Effects>(entity)
+                .map(|effects| {
+                    effects
+                        .instances()
+                        .map(|instance| {
+                            (instance.serial(), instance.effect().id().map(str::to_owned))
+                        })
+                        .collect::<Vec<_>>()
+                })
+                .unwrap_or_default()
+        };
+        assert_eq!(statuses(&kept), statuses(&old));
+    }
+    a.passes.iter().map(backlog_kind).collect()
+}
+
+#[test]
+fn event_scratch_each_backlog_runs_the_reference_events_in_order_to_its_state() {
+    let mut kinds = BTreeSet::new();
+    for seed in [1, 2] {
+        let tight = SimPlugin::new().with_budget(2).with_horizon(1);
+        kinds.extend(scratch_pair(&tight, seed, 10, 460_000));
+    }
+    kinds.extend(scratch_pair(
+        &SimPlugin::new().with_budget(10),
+        3,
+        10,
+        460_000,
+    ));
+    // A round of eighty, past the workers' least, then rounds of fewer
+    // from the solves it kept.
+    kinds.extend(scratch_pair(&SimPlugin::new(), 4, 80, 460_000));
+    for kind in 1..=5 {
+        assert!(
+            kinds.contains(&kind),
+            "backlog kind {kind} not reached: {kinds:?}"
+        );
+    }
+}
+
+#[test]
+fn event_scratch_no_two_due_holders_share_a_due_and_key() {
+    // Holders due together, saved and unsaved, some despawned and others
+    // spawned on their freed indices: the backlog's `(due, key)` pairs,
+    // which the partition orders, are distinct, so its first `n` are one
+    // set whatever order the partition leaves them in.
+    let sim = SimPlugin::new().with_budget(2).with_horizon(4);
+    let (mut world, mut schedule, holders) = scratch_world(&sim, 5, 10, false);
+    for (at, &entity) in holders.iter().enumerate() {
+        if at % 2 == 1 {
+            tungsten_core::save::name(&mut world, entity, None, &format!("due_{at}")).unwrap();
+        }
+    }
+    for &entity in holders.iter().skip(1).step_by(4) {
+        world.despawn(entity);
+    }
+    let fresh: Vec<Entity> = (0..3)
+        .map(|_| holder(&mut world, &[("food", 0.5), ("food_rate", -4.0)]))
+        .collect();
+    assert!(
+        fresh
+            .iter()
+            .any(|entity| holders.iter().any(|old| old.id() == entity.id())),
+        "a holder spawned on a freed index"
+    );
+    let mut shared = 0;
+    while now(&world) < 460_000 {
+        step(&mut world, &mut schedule);
+        let at = now(&world);
+        let order = order_of(&world);
+        let due: Vec<(u64, (bool, u64))> = world
+            .query::<(Entity, &SimState)>()
+            .filter_map(|(entity, state)| {
+                state
+                    .due()
+                    .filter(|&due| due <= at)
+                    .map(|due| (due, order.key(entity)))
+            })
+            .collect();
+        let pairs: BTreeSet<(u64, (bool, u64))> = due.iter().copied().collect();
+        assert_eq!(pairs.len(), due.len(), "at {at}");
+        let times: BTreeSet<u64> = due.iter().map(|&(due, _)| due).collect();
+        shared += due.len() - times.len();
+    }
+    assert!(shared > 0, "holders waited due at one time");
+}
+
+#[test]
+fn event_scratch_a_partition_at_the_budget_alone_fails_on_more_overdue_than_the_budget() {
+    // The control: the selection leaves out the overdue holders past the
+    // budget, and the check against the sort fails at the first backlog
+    // holding more of them than the budget, the fourth kind; the kinds
+    // before it pass.
+    let sim = SimPlugin::new().with_budget(2).with_horizon(1);
+    let (mut world, mut schedule, _) = scratch_world(&sim, 1, 10, false);
+    world.insert_resource(PartitionAtBudget);
+    let run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        until(&mut world, &mut schedule, 460_000);
+    }));
+    let Err(panic) = run else {
+        panic!("the partition at the budget alone passed the check");
+    };
+    let message = panic
+        .downcast_ref::<String>()
+        .map(String::as_str)
+        .or_else(|| panic.downcast_ref::<&str>().copied())
+        .unwrap_or_default();
+    assert!(
+        message.contains("the pass's partition chose other holders than the sort"),
+        "{message}"
+    );
+    let kinds: Vec<usize> = world
+        .resource::<EventTrace>()
+        .passes
+        .iter()
+        .map(backlog_kind)
+        .collect();
+    assert_eq!(kinds.last(), Some(&4), "{kinds:?}");
+    assert!(
+        kinds[..kinds.len() - 1].iter().all(|&kind| kind < 4),
+        "{kinds:?}"
+    );
+    assert!(
+        kinds.contains(&3),
+        "a larger backlog passed first: {kinds:?}"
+    );
 }
