@@ -1,7 +1,7 @@
 //! The kit's one fast hasher, for maps keyed by the World's own entities,
 //! cells and small numbers that nothing walks.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::hash::{BuildHasherDefault, Hasher};
 
 /// A rotate, an xor and a multiply a word (the `Fx` mix), where the
@@ -61,3 +61,6 @@ impl Hasher for FastHasher {
 
 /// A map on [`FastHasher`]: looked up, never walked.
 pub(crate) type FastMap<K, V> = HashMap<K, V, BuildHasherDefault<FastHasher>>;
+
+/// A set on [`FastHasher`]: looked up, never walked.
+pub(crate) type FastSet<K> = HashSet<K, BuildHasherDefault<FastHasher>>;

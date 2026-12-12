@@ -21,6 +21,7 @@ use crate::foundation::describe::{
     ComponentDescription, FieldDescription, FieldType, RPG, SIM, TOP_DOWN, describe,
     describe_shape, round_trip,
 };
+use crate::foundation::fast_hash::{FastMap, FastSet};
 use crate::foundation::phases::{Phase, ensure_phases};
 use crate::foundation::saved::order_of;
 use crate::foundation::spans::SimState;
@@ -62,6 +63,8 @@ fn on_unload(world: &mut World, area: &str) {
         change_space(world, holder, Some(space), outdoors);
     }
     world.resource_mut::<SpaceIndex>().rebuilt = true;
+    #[cfg(test)]
+    world.resource::<SpaceIndex>().check_listed();
 }
 
 /// The spaces' restore hook's name.
@@ -134,7 +137,9 @@ fn on_restored(world: &mut World) {
         .collect();
     contributed.extend(gone);
     let index = world.resource_mut::<SpaceIndex>();
-    index.occupants = occupants;
+    index.set_occupants(occupants);
+    #[cfg(test)]
+    index.check_listed();
     index.rebuilt = true;
     index.contributed = contributed;
     let spaces: Vec<Entity> = world
@@ -595,6 +600,21 @@ pub(crate) struct SpaceIndex {
     rebuilt: bool,
     /// Each space's occupants, by space.
     occupants: Vec<(Entity, Vec<Entity>)>,
+    /// Each space's place in `occupants` (the deep perf pass's S1): its
+    /// lookup in place of a walk of every list, rebuilt when the lists are
+    /// replaced or one goes.
+    slot_of: FastMap<Entity, usize>,
+    /// Each `(space, holder)` pair `occupants` lists, beside it: every push
+    /// and removal on a list goes through [`SpaceIndex::list`] and
+    /// [`SpaceIndex::unlist`], so a holder's membership is a set read and
+    /// the lists keep their order (S1).
+    listed: FastSet<(Entity, Entity)>,
+    /// The membership's holders in its query's order at the pass that last
+    /// sorted them: a query that repeats them reads its order back (S1).
+    kept_input: Vec<Entity>,
+    /// The places in `kept_input` of its holders in save order, which a
+    /// repeated query takes while their keys still ascend (S1).
+    kept_order: Vec<u32>,
     /// Each saved contributor that put lines on a space, with its save ID:
     /// what its lines are under once it is gone.
     contributed: Vec<(Entity, u64)>,
@@ -662,23 +682,183 @@ impl SpaceIndex {
         best.map(|indexed| indexed.entity).or(self.outdoors)
     }
 
-    fn occupants_of(&self, space: Entity) -> &[Entity] {
-        self.occupants
-            .iter()
-            .find(|(held, _)| *held == space)
-            .map_or(&[], |(_, holders)| holders.as_slice())
+    /// `space`'s place in `occupants`, by `slot_of`; under test checked
+    /// against the walk it replaces (`D-342`'s reference).
+    fn slot(&self, space: Entity) -> Option<usize> {
+        let at = self.slot_of.get(&space).copied();
+        #[cfg(test)]
+        assert_eq!(
+            at,
+            self.occupants.iter().position(|(held, _)| *held == space),
+            "space membership index: the place of {space:?}'s list"
+        );
+        at
     }
 
-    fn occupants_mut(&mut self, space: Entity) -> &mut Vec<Entity> {
-        let at = if let Some(at) = self.occupants.iter().position(|(held, _)| *held == space) {
-            at
-        } else {
-            self.occupants.push((space, Vec::new()));
-            self.occupants.len() - 1
+    fn occupants_of(&self, space: Entity) -> &[Entity] {
+        self.slot(space)
+            .map_or(&[], |at| self.occupants[at].1.as_slice())
+    }
+
+    /// `space`'s place in `occupants`, an empty list added at the end for
+    /// one without a list, as each write on a list adds it.
+    fn slot_or_add(&mut self, space: Entity) -> usize {
+        if let Some(at) = self.slot(space) {
+            return at;
+        }
+        self.occupants.push((space, Vec::new()));
+        let at = self.occupants.len() - 1;
+        self.slot_of.insert(space, at);
+        at
+    }
+
+    /// Puts `holder` at the end of `space`'s list unless the list holds it:
+    /// whether it did not. The test is a set read, under test checked
+    /// against the list's `contains` it replaces.
+    fn list(&mut self, space: Entity, holder: Entity) -> bool {
+        let at = self.slot_or_add(space);
+        let fresh = self.listed.insert((space, holder));
+        #[cfg(test)]
+        assert_eq!(
+            fresh,
+            !self.occupants[at].1.contains(&holder),
+            "space membership index: {holder:?} on {space:?}'s list"
+        );
+        if fresh {
+            self.occupants[at].1.push(holder);
+        }
+        fresh
+    }
+
+    /// Takes `holder` off `space`'s list, an empty list added for a space
+    /// without one as before; the list's walk only when the set holds it.
+    fn unlist(&mut self, space: Entity, holder: Entity) {
+        let at = self.slot_or_add(space);
+        let held = self.listed.remove(&(space, holder));
+        #[cfg(test)]
+        assert_eq!(
+            held,
+            self.occupants[at].1.contains(&holder),
+            "space membership index: {holder:?} on {space:?}'s list"
+        );
+        if held {
+            self.occupants[at].1.retain(|listed| *listed != holder);
+        }
+    }
+
+    /// Replaces the lists, the set and the places built again from them.
+    fn set_occupants(&mut self, occupants: Vec<(Entity, Vec<Entity>)>) {
+        self.occupants = occupants;
+        self.listed.clear();
+        for (space, list) in &self.occupants {
+            self.listed
+                .extend(list.iter().map(|&holder| (*space, holder)));
+        }
+        self.reslot();
+    }
+
+    /// `slot_of` built again from `occupants`, a space's first list its
+    /// place, as the walk finds it.
+    fn reslot(&mut self) {
+        self.slot_of.clear();
+        for (at, (space, _)) in self.occupants.iter().enumerate() {
+            self.slot_of.entry(*space).or_insert(at);
+        }
+    }
+
+    /// Under test, the whole of the set and the places against the lists:
+    /// each listed pair in the set and no other, each list once and at its
+    /// place (`D-342`'s reference, after each pass that wrote the lists).
+    #[cfg(test)]
+    fn check_listed(&self) {
+        let mut pairs = 0;
+        for (at, (space, list)) in self.occupants.iter().enumerate() {
+            assert_eq!(
+                self.slot_of.get(space),
+                Some(&at),
+                "space membership index: the place of {space:?}'s list"
+            );
+            for holder in list {
+                assert!(
+                    self.listed.contains(&(*space, *holder)),
+                    "space membership index: {holder:?} on {space:?}'s list and not the set"
+                );
+            }
+            pairs += list.len();
+        }
+        assert_eq!(
+            self.slot_of.len(),
+            self.occupants.len(),
+            "space membership index: a place of no list"
+        );
+        assert_eq!(
+            self.listed.len(),
+            pairs,
+            "space membership index: a pair in the set and on no list"
+        );
+    }
+
+    /// `holders`, in their query's order, sorted by key as the stable sort
+    /// does (S1). When the query gave the same holders in the same order as
+    /// at the pass that last sorted them, their places then are read back
+    /// and taken while the keys, read again, ascend strictly along them,
+    /// which makes that the one sorted order; else they sort by key and
+    /// then place, the stable sort's order, and the places are kept. Under
+    /// test checked against the stable sort (`D-342`'s reference).
+    fn in_save_order(&mut self, holders: &[Holder]) -> Vec<Holder> {
+        #[cfg(test)]
+        let reference: Vec<((bool, u64), Entity)> = {
+            let mut reference = holders.to_vec();
+            reference.sort_by_key(|&(key, ..)| key);
+            reference
+                .into_iter()
+                .map(|(key, entity, _)| (key, entity))
+                .collect()
         };
-        &mut self.occupants[at].1
+        let repeats = self.kept_input.len() == holders.len()
+            && holders
+                .iter()
+                .zip(&self.kept_input)
+                .all(|(&(_, entity, _), &kept)| entity == kept);
+        let mut sorted = None;
+        if repeats {
+            let again: Vec<Holder> = self
+                .kept_order
+                .iter()
+                .map(|&at| holders[at as usize])
+                .collect();
+            if again.windows(2).all(|pair| pair[0].0 < pair[1].0) {
+                sorted = Some(again);
+            }
+        }
+        let sorted = sorted.unwrap_or_else(|| {
+            let mut keyed: Vec<((bool, u64), u32)> = holders
+                .iter()
+                .enumerate()
+                .map(|(at, &(key, ..))| (key, at as u32))
+                .collect();
+            keyed.sort_unstable();
+            self.kept_input.clear();
+            self.kept_input
+                .extend(holders.iter().map(|&(_, entity, _)| entity));
+            self.kept_order.clear();
+            self.kept_order.extend(keyed.iter().map(|&(_, at)| at));
+            keyed.iter().map(|&(_, at)| holders[at as usize]).collect()
+        });
+        #[cfg(test)]
+        assert!(
+            sorted
+                .iter()
+                .map(|&(key, entity, _)| (key, entity))
+                .eq(reference.iter().copied()),
+            "space membership order: the holders' order differs from sort_by_key's"
+        );
+        sorted
     }
 }
+
+/// A membership holder: its save-order key, itself and where it is.
+type Holder = ((bool, u64), Entity, Vec2);
 
 /// The innermost space holding `point` (redo 8.9): by depth, then the
 /// smaller area, then save order; the outdoors where no space holds it,
@@ -1015,12 +1195,12 @@ fn membership(world: &mut World) {
     let rebuilt = std::mem::take(&mut world.resource_mut::<SpaceIndex>().rebuilt);
     // Each holder that is no space, by save order.
     let order = order_of(world);
-    let mut holders: Vec<((bool, u64), Entity, Vec2)> = world
+    let holders: Vec<Holder> = world
         .query::<(Entity, &SimState)>()
         .filter(|(entity, _)| !world.has::<Space>(*entity))
         .filter_map(|(entity, _)| Some((order.key(entity), entity, position_of(world, entity)?)))
         .collect();
-    holders.sort_by_key(|&(key, ..)| key);
+    let holders = world.resource_mut::<SpaceIndex>().in_save_order(&holders);
     let moved = check_moves(world, &holders, rebuilt);
     let outdoors = world.resource::<SpaceIndex>().outdoors;
     for (n, (_, entity, at)) in holders.into_iter().enumerate() {
@@ -1042,10 +1222,7 @@ fn membership(world: &mut World) {
                 {
                     world.get_mut::<SimState>(entity).unwrap().space = now_in;
                 }
-                let index = world.resource_mut::<SpaceIndex>();
-                let list = index.occupants_mut(space);
-                if !list.contains(&entity) {
-                    list.push(entity);
+                if world.resource_mut::<SpaceIndex>().list(space, entity) {
                     apply_missing(world, entity, space);
                 }
             }
@@ -1064,10 +1241,7 @@ fn membership(world: &mut World) {
             .collect()
     };
     for (space, holder) in gone {
-        world
-            .resource_mut::<SpaceIndex>()
-            .occupants_mut(space)
-            .retain(|held| *held != holder);
+        world.resource_mut::<SpaceIndex>().unlist(space, holder);
         // Its lines leave the space with it: a saved contributor's under
         // its save ID, any other's under its slot, where a contributor in
         // that slot here has written its own over them.
@@ -1103,11 +1277,13 @@ fn membership(world: &mut World) {
         .map(|(space, _)| *space)
         .collect();
     if !dead.is_empty() {
-        world
-            .resource_mut::<SpaceIndex>()
-            .occupants
-            .retain(|(space, _)| !dead.contains(space));
+        // Empty lists alone: the set holds none of their pairs.
+        let index = world.resource_mut::<SpaceIndex>();
+        index.occupants.retain(|(space, _)| !dead.contains(space));
+        index.reslot();
     }
+    #[cfg(test)]
+    world.resource::<SpaceIndex>().check_listed();
 }
 
 /// Applies each of `space`'s occupant statuses `entity` holds no instance
@@ -1233,10 +1409,7 @@ fn change_space(world: &mut World, entity: Entity, from: Option<Entity>, to: Opt
         for status in &statuses {
             end_effect(world, entity, status);
         }
-        world
-            .resource_mut::<SpaceIndex>()
-            .occupants_mut(from)
-            .retain(|held| *held != entity);
+        world.resource_mut::<SpaceIndex>().unlist(from, entity);
         if let Some(queue) = world.get_resource_mut::<tungsten_core::EventQueue<SpaceExited>>() {
             queue.send(SpaceExited {
                 entity,
@@ -1257,10 +1430,7 @@ fn change_space(world: &mut World, entity: Entity, from: Option<Entity>, to: Opt
         for status in statuses {
             EffectRequest::new(entity, status).apply(world);
         }
-        let list = world.resource_mut::<SpaceIndex>().occupants_mut(to);
-        if !list.contains(&entity) {
-            list.push(entity);
-        }
+        world.resource_mut::<SpaceIndex>().list(to, entity);
         if let Some(queue) = world.get_resource_mut::<tungsten_core::EventQueue<SpaceEntered>>() {
             queue.send(SpaceEntered { entity, space: to });
         }
