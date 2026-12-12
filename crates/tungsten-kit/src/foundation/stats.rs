@@ -458,6 +458,9 @@ pub struct Stats {
     /// The [`WorldSources`] revision the stats were brought to; neither
     /// saved nor compared.
     revision: u64,
+    /// What [`STATS_APPLY`] reads of them, kept by every change; neither
+    /// saved nor compared.
+    known: Known,
 }
 
 impl PartialEq for Stats {
@@ -465,6 +468,55 @@ impl PartialEq for Stats {
     /// revision.
     fn eq(&self, other: &Self) -> bool {
         self.stats == other.stats && self.kept == other.kept
+    }
+}
+
+/// What [`write_each`] reads of a holder's stats, kept beside them so its
+/// walk over every holder reads neither the stats' heap nor the kept box:
+/// the four well-known stats as [`Applied::of`] reads them, in its order,
+/// and whether a curve reads a base. [`Stats::refresh_known`] brings it to
+/// the stats as the last step of each change to a value, the stat list or
+/// the curves.
+#[derive(Debug, Clone, Copy, Default)]
+struct Known {
+    /// Each held stat's value; 0 where `present` lacks its bit.
+    values: [f32; 4],
+    /// A bit per stat held, in `values`' order.
+    present: u8,
+    /// Whether a curve reads a base of these stats.
+    curved: bool,
+}
+
+impl Known {
+    /// A fresh read: [`Applied::of`]'s pass and the curves.
+    fn of(stats: &Stats) -> Self {
+        let mut known = Self {
+            curved: stats.has_curves(),
+            ..Self::default()
+        };
+        for (bit, value) in Applied::of(stats).values().into_iter().enumerate() {
+            if let Some(value) = value {
+                known.values[bit] = value;
+                known.present |= 1 << bit;
+            }
+        }
+        known
+    }
+
+    /// Whether a stat with `id` is one of the four kept. A stat's ID is its
+    /// name's, so a stat with another ID has none of the four names either:
+    /// neither [`Applied::of`]'s pass nor its fallback by name reads it.
+    fn keeps(id: StatId) -> bool {
+        matches!(
+            id,
+            StatId::MOVE_SPEED | StatId::MAX_HEALTH | StatId::COOLDOWN_RATE | StatId::DAMAGE
+        )
+    }
+
+    /// The kept reads' bits, so a check meets a NaN as it meets a number.
+    #[cfg(test)]
+    fn bits(self) -> ([u32; 4], u8, bool) {
+        (self.values.map(f32::to_bits), self.present, self.curved)
     }
 }
 
@@ -751,6 +803,7 @@ impl TryFrom<ReadStats> for Stats {
         }
         // Each stat counted per a primary once every primary is in.
         stats.recompute_all();
+        stats.refresh_known();
         Ok(stats)
     }
 }
@@ -1057,6 +1110,7 @@ impl Stats {
         self.stats[at].max = max;
         self.recompute_at(at);
         self.follow_at(at);
+        self.refresh_known();
         self
     }
 
@@ -1110,6 +1164,7 @@ impl Stats {
         };
         self.recompute_at(at);
         self.follow_at(at);
+        self.refresh_known_after(at);
     }
 
     /// `stat`'s base, when it has the stat.
@@ -1144,6 +1199,7 @@ impl Stats {
         self.stats[at].modifiers.push((source.to_owned(), modifier));
         self.recompute_at(at);
         self.follow_at(at);
+        self.refresh_known_after(at);
         true
     }
 
@@ -1186,8 +1242,10 @@ impl Stats {
                 .push((source.to_owned(), line.modifier()));
             self.recompute_at(at);
             self.follow_at(at);
+            self.refresh_known_after(at);
             return;
         }
+        // A plain kept line moves no value and no curve: `known` stands.
         self.keep(KeptEntry::Line(KeptLine {
             id: StatId::of(stat),
             stat: Box::from(stat),
@@ -1250,6 +1308,7 @@ impl Stats {
             self.recompute_at(at);
             self.follow_at(at);
         }
+        self.refresh_known();
     }
 
     /// Why a line on `stat` counted `per` may not stand beside the lines
@@ -1509,6 +1568,7 @@ impl Stats {
                     self.drop_curve_at(at);
                     self.recompute_at(at);
                     self.follow_at(at);
+                    self.refresh_known_after(at);
                 }
                 true
             }
@@ -1579,12 +1639,16 @@ impl Stats {
     fn remove_where(&mut self, gone: impl Fn(&str) -> bool) -> usize {
         let had_per = self.kept.as_ref().is_some_and(|kept| kept.has_per());
         let mut removed = 0;
+        // Whether a value `known` keeps may have moved: plain kept lines and
+        // another stat's modifiers move none, nor any curve.
+        let mut moved = false;
         for stat in &mut self.stats {
             let before = stat.modifiers.len();
             stat.modifiers.retain(|(from, _)| !gone(from));
             if stat.modifiers.len() != before {
                 removed += before - stat.modifiers.len();
                 stat.recompute();
+                moved |= Known::keeps(stat.id);
             }
         }
         if let Some(kept) = &mut self.kept {
@@ -1594,12 +1658,17 @@ impl Stats {
             removed += before - lines.len();
         }
         if had_per && removed > 0 {
-            // A removed line counted per a primary, or a primary's own.
+            // A removed line counted per a primary, or a primary's own: every
+            // stat recomputes, so any value may have moved.
             for at in 0..self.stats.len() {
                 self.recompute_at(at);
             }
+            moved = true;
         }
         self.drop_empty_kept();
+        if moved {
+            self.refresh_known();
+        }
         removed
     }
 
@@ -1690,6 +1759,7 @@ impl Stats {
                 },
             ),
         }
+        self.refresh_known();
     }
 
     /// Drops stat `at`'s curve, when a curve reads its base, the second box
@@ -1718,6 +1788,46 @@ impl Stats {
         self.kept
             .as_deref()
             .is_some_and(|kept| !kept.curves().is_empty())
+    }
+
+    /// Brings [`Known`] to the stats and their curves: the last step of each
+    /// change to a value, the stat list or the curves, which are the public
+    /// and crate mutators, [`keep_curve`](Self::keep_curve),
+    /// [`set_curve_base`](Self::set_curve_base) and the load. The steps
+    /// inside one (`keep`, `recompute_at`, `follow_at`, `recompute_all`,
+    /// `drop_empty_kept`, `drop_curve_at`) leave it to their caller, so a
+    /// change reads the stats once more, not once a step; a plain kept line
+    /// added or removed alone moves no value and no curve, and skips it, as
+    /// does a change to a stat outside the four
+    /// ([`refresh_known_after`](Self::refresh_known_after)).
+    fn refresh_known(&mut self) {
+        self.known = Known::of(self);
+    }
+
+    /// [`refresh_known`](Self::refresh_known) once stat `at` alone took a
+    /// new base, a new modifier or a new place in the list: only when it is
+    /// one of the four [`Known`] keeps, a line counted per a primary may
+    /// have moved another stat, or a curve may have gone with the base.
+    /// `known.curved` is still the flag from before the change, so a change
+    /// that adds a curve calls [`refresh_known`](Self::refresh_known) instead.
+    fn refresh_known_after(&mut self, at: usize) {
+        if Known::keeps(self.stats[at].id)
+            || self.known.curved
+            || self.kept.as_deref().is_some_and(Kept::has_per)
+        {
+            self.refresh_known();
+        }
+    }
+
+    /// Asserts the kept [`Known`] is a fresh read's.
+    #[cfg(test)]
+    #[track_caller]
+    pub(crate) fn check_known(&self) {
+        assert_eq!(
+            self.known.bits(),
+            Known::of(self).bits(),
+            "`known` lags the stats: {self:?}"
+        );
     }
 
     /// Whether a curve base waits for its first read, its base a stand-in.
@@ -1757,6 +1867,7 @@ impl Stats {
         self.stats[at].base = base;
         self.recompute_at(at);
         self.follow_at(at);
+        self.refresh_known();
     }
 
     fn search(&self, stat: &str) -> Result<usize, usize> {
@@ -3778,7 +3889,14 @@ fn write_each(world: &mut World, revision: u64) -> (bool, bool) {
         )>()
     {
         stale |= stats.revision != revision;
-        if stats.has_curves() {
+        // The kept reads, each checked against the stats it keeps under
+        // `debug_assertions`: a change that missed `refresh_known` fails here.
+        debug_assert_eq!(
+            stats.known.curved,
+            stats.has_curves(),
+            "stats_apply's kept curve flag differs from the curves"
+        );
+        if stats.known.curved {
             curved = true;
             // A restored record's stand-in reaches no item: `read_curves`
             // reads it first, and the write after it writes.
@@ -3786,7 +3904,12 @@ fn write_each(world: &mut World, revision: u64) -> (bool, bool) {
                 continue;
             }
         }
-        let applied = Applied::of(stats);
+        let applied = Applied::from_known(&stats.known);
+        debug_assert_eq!(
+            applied.bits(),
+            Applied::by_name(stats).bits(),
+            "stats_apply's kept read differs from `get`'s"
+        );
         if let Some(speed) = applied.move_speed {
             if let Some(mover) = mover {
                 mover.set_speed(speed);
@@ -3869,15 +3992,31 @@ impl Applied {
         }
     }
 
-    /// The reads' bits, so the check meets a NaN as it meets a number.
-    fn bits(self) -> [Option<u32>; 4] {
+    /// The four as `known` keeps them: [`of`](Self::of)'s read at the
+    /// stats' last change, with no read of the stats themselves.
+    fn from_known(known: &Known) -> Self {
+        let read = |bit: usize| ((known.present & (1 << bit)) != 0).then_some(known.values[bit]);
+        Self {
+            move_speed: read(0),
+            max_health: read(1),
+            cooldown_rate: read(2),
+            damage: read(3),
+        }
+    }
+
+    /// The four in [`Known`]'s order.
+    fn values(self) -> [Option<f32>; 4] {
         [
             self.move_speed,
             self.max_health,
             self.cooldown_rate,
             self.damage,
         ]
-        .map(|value| value.map(f32::to_bits))
+    }
+
+    /// The reads' bits, so the check meets a NaN as it meets a number.
+    fn bits(self) -> [Option<u32>; 4] {
+        self.values().map(|value| value.map(f32::to_bits))
     }
 }
 
