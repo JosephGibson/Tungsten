@@ -174,6 +174,186 @@ pub(crate) struct SimRuntime {
     /// statuses' serials and intensities.
     pub(crate) solve: Solve,
     pub(crate) serials: Vec<(u64, f64)>,
+    /// The round's world, which its events read in place of the weather's
+    /// own (redo 9.2, KP6b).
+    pub(crate) memo: RoundMemo,
+}
+
+/// A round's world (redo 9.2, KP6b): the world's tags at the round's time,
+/// its next event after it and the world stat each derived stat of the
+/// table reads, as the weather gives them then; taken at the round's first
+/// event and let go at its end, its buffers kept. They read the clock's
+/// calendar, seed and weather and the registry's entries, which no sim
+/// event writes (a sim list applies, builds, consumes and removes sim
+/// statuses, adds deltas and plays presentation cues); the clock's step,
+/// a load, a reload and a skip's checks and turns run between rounds.
+#[derive(Debug, Default)]
+pub(crate) struct RoundMemo {
+    /// The round's world time while it holds.
+    at: Option<u64>,
+    /// The world's tags, each in its own buffer; `false` where the world
+    /// gives none.
+    tags: [(bool, String); 3],
+    next: Option<u64>,
+    /// The world stat a derived stat reads (its `world`, or its `space`'s
+    /// outdoors), by the stat's index in the table.
+    stats: Vec<(usize, Option<f64>)>,
+    /// The reads it answered, for the tests.
+    #[cfg(test)]
+    pub(crate) reads: std::cell::Cell<u64>,
+}
+
+impl RoundMemo {
+    /// The world's tags it holds.
+    fn tags(&self) -> [Option<&str>; 3] {
+        self.tags
+            .each_ref()
+            .map(|(held, tag)| held.then_some(tag.as_str()))
+    }
+
+    /// The round's world time while it holds, for the tests.
+    #[cfg(test)]
+    pub(crate) fn held_at(&self) -> Option<u64> {
+        self.at
+    }
+}
+
+/// Counts a read the round's world answered, for the tests.
+#[cfg(test)]
+fn counted(memo: &RoundMemo) {
+    memo.reads.set(memo.reads.get() + 1);
+}
+
+/// A test's control (redo 9.2, KP6b): the round's world keeps the values
+/// of the first round when the time moves, taking the new time alone,
+/// which the check of each read against the weather's own catches.
+#[cfg(test)]
+pub(crate) struct StaleRoundMemo;
+
+/// Takes the round's world at `t` before a round's event, unless it holds
+/// it already; none under the reference switch.
+fn remember_round(world: &mut World, t: u64) {
+    if reference(world) {
+        return;
+    }
+    let Some(at) = world
+        .get_resource::<SimRuntime>()
+        .map(|runtime| runtime.memo.at)
+    else {
+        return;
+    };
+    if at == Some(t) {
+        return;
+    }
+    #[cfg(test)]
+    if at.is_some() && world.has_resource::<StaleRoundMemo>() {
+        world.resource_mut::<SimRuntime>().memo.at = Some(t);
+        return;
+    }
+    let mut memo = std::mem::take(&mut world.resource_mut::<SimRuntime>().memo);
+    let tags = crate::sim::weather::world_tags(world, t);
+    for ((held, buffer), tag) in memo.tags.iter_mut().zip(tags) {
+        *held = tag.is_some();
+        buffer.clear();
+        buffer.push_str(tag.unwrap_or_default());
+    }
+    memo.next = crate::sim::weather::next_world_event(world, t);
+    memo.stats.clear();
+    if let Some(table) = world.get_resource::<SimTable>() {
+        for &i in &table.derived {
+            let Some(source) = &table.stats[i].from else {
+                continue;
+            };
+            let ((Some(stat), _) | (None, Some((_, stat)))) = (&source.world, &source.space) else {
+                continue;
+            };
+            memo.stats
+                .push((i, crate::sim::weather::world_stat(world, stat, t)));
+        }
+    }
+    memo.at = Some(t);
+    world.resource_mut::<SimRuntime>().memo = memo;
+}
+
+/// Lets the round's world go at the round's end (kept under the control).
+fn forget_round(world: &mut World) {
+    #[cfg(test)]
+    if world.has_resource::<StaleRoundMemo>() {
+        return;
+    }
+    if let Some(runtime) = world.get_resource_mut::<SimRuntime>() {
+        runtime.memo.at = None;
+    }
+}
+
+/// The round's world when its time is `t`; none under the reference
+/// switch, so the reference reads the weather's own even past a round the
+/// switch interrupted.
+fn round_memo(world: &World, t: u64) -> Option<&RoundMemo> {
+    if reference(world) {
+        return None;
+    }
+    world
+        .get_resource::<SimRuntime>()
+        .map(|runtime| &runtime.memo)
+        .filter(|memo| memo.at == Some(t))
+}
+
+/// The world's tags at `t` (redo 8.9): the round's when its time is `t`,
+/// else the weather's own; each of the round's checked against the
+/// weather's under test.
+fn world_tags_at(world: &World, t: u64) -> [Option<&str>; 3] {
+    let Some(memo) = round_memo(world, t) else {
+        return crate::sim::weather::world_tags(world, t);
+    };
+    #[cfg(test)]
+    {
+        counted(memo);
+        assert_eq!(
+            memo.tags(),
+            crate::sim::weather::world_tags(world, t),
+            "the round's world tags are stale at {t}"
+        );
+    }
+    memo.tags()
+}
+
+/// The world's next event after `t`, as [`world_tags_at`] reads the tags.
+fn next_world_event_at(world: &World, t: u64) -> Option<u64> {
+    let Some(memo) = round_memo(world, t) else {
+        return crate::sim::weather::next_world_event(world, t);
+    };
+    #[cfg(test)]
+    {
+        counted(memo);
+        assert_eq!(
+            memo.next,
+            crate::sim::weather::next_world_event(world, t),
+            "the round's next world event is stale at {t}"
+        );
+    }
+    memo.next
+}
+
+/// The world stat `stat` at `t` that the table's derived stat `i` reads,
+/// as [`world_tags_at`] reads the tags.
+fn world_stat_at(world: &World, i: usize, stat: &str, t: u64) -> Option<f64> {
+    let held = round_memo(world, t).and_then(|memo| {
+        let &(_, value) = memo.stats.iter().find(|&&(at, _)| at == i)?;
+        #[cfg(test)]
+        counted(memo);
+        Some(value)
+    });
+    let Some(value) = held else {
+        return crate::sim::weather::world_stat(world, stat, t);
+    };
+    #[cfg(test)]
+    assert_eq!(
+        value.map(f64::to_bits),
+        crate::sim::weather::world_stat(world, stat, t).map(f64::to_bits),
+        "the round's world stat `{stat}` is stale at {t}"
+    );
+    value
 }
 
 /// The most rounds of outputs one event runs at its own time (§5.3); the
@@ -762,13 +942,13 @@ fn space_value(world: &World, space: Entity, id: StatId, stat: &str, t: u64) -> 
         .map(f64::from)
 }
 
-/// What `from: { "space": stat }` reads on `entity` at `t`: the stat of its
-/// space (a space's parent's), the world's stat outdoors; 0 for a space
-/// without the stat.
-fn space_read(world: &World, entity: Entity, id: StatId, stat: &str, t: u64) -> f64 {
+/// What `from: { "space": stat }` reads on `entity` at `t` for the table's
+/// derived stat `i`: the stat of its space (a space's parent's), the
+/// world's stat outdoors; 0 for a space without the stat.
+fn space_read(world: &World, entity: Entity, i: usize, id: StatId, stat: &str, t: u64) -> f64 {
     match crate::sim::spaces::read_space(world, entity) {
         Some(space) => space_value(world, space, id, stat, t).unwrap_or(0.0),
-        None => crate::sim::weather::world_stat(world, stat, t).unwrap_or(0.0),
+        None => world_stat_at(world, i, stat, t).unwrap_or(0.0),
     }
 }
 
@@ -1206,7 +1386,7 @@ fn gather_into(world: &World, entity: Entity, state: &SimState, t: u64, item: &m
         }
     }
     // Every holder takes the world's hours and weather periods (redo 8.9).
-    if let Some(at) = crate::sim::weather::next_world_event(world, t) {
+    if let Some(at) = next_world_event_at(world, t) {
         next = next.min(at);
     }
     // A stat that reads its space's moving span samples it on the grid.
@@ -1251,7 +1431,7 @@ fn refresh_spans(world: &World, entity: Entity, state: &mut SimState, t: u64) {
     };
     let tags = world.get::<Tags>(entity);
     // A sim read takes the world's tags at its time (redo 8.9).
-    let world_tags = crate::sim::weather::world_tags(world, t);
+    let world_tags = world_tags_at(world, t);
     let context = crate::sim::weather::context_of(&world_tags);
     let read = Read::new(&context).holder(tags);
     let bounds = |id| {
@@ -1339,7 +1519,7 @@ fn derive(world: &mut World, entity: Entity, t: u64) {
             return;
         }
         let tags = world.get::<Tags>(entity);
-        let world_tags = crate::sim::weather::world_tags(world, t);
+        let world_tags = world_tags_at(world, t);
         let context = crate::sim::weather::context_of(&world_tags);
         let read = Read::new(&context).holder(tags);
         let mut out: Vec<Derived> = Vec::new();
@@ -1356,9 +1536,9 @@ fn derive(world: &mut World, entity: Entity, t: u64) {
                     crate::damage::effects::impairment(world, entity, serial)
                 })
             } else if let Some(stat) = &source.world {
-                crate::sim::weather::world_stat(world, stat, t).unwrap_or(0.0)
+                world_stat_at(world, i, stat, t).unwrap_or(0.0)
             } else if let Some((id, stat)) = &source.space {
-                space_read(world, entity, *id, stat, t)
+                space_read(world, entity, i, *id, stat, t)
             } else if source.occupants {
                 crate::sim::spaces::occupant_count(world, entity)
             } else {
@@ -1453,7 +1633,7 @@ fn derive_cloned(world: &mut World, entity: Entity, t: u64) {
             } else if let Some(stat) = &source.world {
                 crate::sim::weather::world_stat(world, stat, t).unwrap_or(0.0)
             } else if let Some((id, stat)) = &source.space {
-                space_read(world, entity, *id, stat, t)
+                space_read(world, entity, i, *id, stat, t)
             } else if source.occupants {
                 crate::sim::spaces::occupant_count(world, entity)
             } else {
@@ -1515,7 +1695,7 @@ fn place_declared(world: &mut World, entity: Entity, t: u64) {
             return;
         }
         let tags = world.get::<Tags>(entity);
-        let world_tags = crate::sim::weather::world_tags(world, t);
+        let world_tags = world_tags_at(world, t);
         let context = crate::sim::weather::context_of(&world_tags);
         let read = Read::new(&context).holder(tags);
         let mut out = Vec::new();
@@ -2382,6 +2562,7 @@ impl Rounds {
     /// event's solve gathered (its `next` left at [`NEVER`] until
     /// [`finish`](Self::finish)).
     pub(crate) fn event(&mut self, world: &mut World, entity: Entity, t: u64) {
+        remember_round(world, t);
         let before = self.batch.used;
         run_event_into(world, entity, t, None, Some(&mut self.batch));
         if self.batch.used > before {
@@ -2392,6 +2573,7 @@ impl Rounds {
     /// The round's next events solved on the system workers and scattered;
     /// the round emptied.
     pub(crate) fn finish(&mut self, world: &mut World) {
+        forget_round(world);
         // The batch and the round's holders are taken before the map, so a
         // share's panic leaves nothing the next round would pair with its own
         // results.

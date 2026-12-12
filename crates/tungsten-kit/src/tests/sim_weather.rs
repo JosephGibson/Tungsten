@@ -610,3 +610,111 @@ fn the_timeline_and_world_stats_survive_a_save() {
         world.get::<SimState>(walker).unwrap().next_event()
     );
 }
+
+/// The round memo's World (redo 9.2, KP6b): eight holders on one phase,
+/// each with a rate whose declared lines read the world's tags, an outdoor
+/// temperature from the world and a drizzle from its space's rain, the
+/// world's outdoors, so each round's events read every part of the
+/// round's world; on the reference pass when `reference`.
+fn memo_world(reference: bool) -> (World, Schedule, Vec<Entity>) {
+    let (mut world, schedule) = rig_with(
+        calendar_json(),
+        json!({
+            "warmth": { "min": 0, "max": 100, "rate": "warmth_rate" },
+            "warmth_rate": { "min": -10, "max": 10, "lines": [
+                { "modifier": { "add": -1 }, "with": { "all": ["time.night"] } },
+                { "modifier": { "add": -2 }, "with": { "all": ["season.frost"] } },
+                { "modifier": { "add": -4 }, "with": { "all": ["weather.rain"] } }
+            ] },
+            "outdoor": { "min": -50, "max": 50, "from": { "world": "temperature" } },
+            "drizzle": { "min": 0, "max": 1, "from": { "space": "rain" } }
+        }),
+    );
+    if reference {
+        world.insert_resource(crate::sim::pass::ReferencePass);
+    }
+    let holders = (0..8_u8)
+        .map(|at| {
+            holder(
+                &mut world,
+                Stats::new()
+                    .with("warmth", 40.0 + f32::from(at))
+                    .with_bounds("warmth", 0.0, 100.0)
+                    .with("warmth_rate", 0.5)
+                    .with_bounds("warmth_rate", -10.0, 10.0)
+                    .with("outdoor", 0.0)
+                    .with_bounds("outdoor", -50.0, 50.0)
+                    .with("drizzle", 0.0)
+                    .with_bounds("drizzle", 0.0, 1.0),
+            )
+        })
+        .collect();
+    (world, schedule, holders)
+}
+
+/// The reads the round's world answered.
+fn memo_reads(world: &World) -> u64 {
+    world
+        .resource::<crate::sim::pass::SimRuntime>()
+        .memo
+        .reads
+        .get()
+}
+
+#[test]
+fn round_memo_each_round_reads_the_world_the_reference_pass_reads() {
+    // Each read of a round's world is checked against the weather's own as
+    // it runs; the two Worlds then end alike through three days of hours'
+    // parts, weather periods and frost from day 3, and a skip's rounds.
+    let (mut kept, mut kept_schedule, kept_holders) = memo_world(false);
+    let (mut old, mut old_schedule, old_holders) = memo_world(true);
+    let end = 3 * 24 * HOUR + 5 * HOUR;
+    until(&mut kept, &mut kept_schedule, end);
+    until(&mut old, &mut old_schedule, end);
+    let live = memo_reads(&kept);
+    assert!(live > 0, "the live rounds read their world");
+    for world in [&mut kept, &mut old] {
+        crate::sim::skip(world, end + 30 * HOUR, &[]).unwrap();
+    }
+    assert!(memo_reads(&kept) > live, "the skip's rounds read theirs");
+    assert_eq!(memo_reads(&old), 0, "the reference pass reads the weather");
+    let runtime = kept.resource::<crate::sim::pass::SimRuntime>();
+    assert_eq!(runtime.memo.held_at(), None, "let go at the round's end");
+    assert_eq!(kept_holders, old_holders);
+    for &entity in &kept_holders {
+        let (a, b) = (
+            kept.get::<SimState>(entity).unwrap(),
+            old.get::<SimState>(entity).unwrap(),
+        );
+        assert_eq!(a, b);
+        assert_eq!(
+            a.span_bits().collect::<Vec<_>>(),
+            b.span_bits().collect::<Vec<_>>()
+        );
+        assert_eq!(kept.get::<Stats>(entity), old.get::<Stats>(entity));
+    }
+    assert_eq!(world_history(&kept), world_history(&old));
+}
+
+#[test]
+fn round_memo_a_world_kept_past_its_round_fails_the_check() {
+    // The control: the round's world kept when the time moves, taking the
+    // new time alone, fails the check of its reads at the next hour's
+    // round, whose temperature it holds an hour old; the first round's
+    // reads pass.
+    let (mut world, mut schedule, _) = memo_world(false);
+    world.insert_resource(crate::sim::pass::StaleRoundMemo);
+    let run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        until(&mut world, &mut schedule, 6 * HOUR);
+    }));
+    let Err(panic) = run else {
+        panic!("a round's world kept past its round passed the check");
+    };
+    let message = panic
+        .downcast_ref::<String>()
+        .map(String::as_str)
+        .or_else(|| panic.downcast_ref::<&str>().copied())
+        .unwrap_or_default();
+    assert!(message.contains("is stale at 7200000"), "{message}");
+    assert!(memo_reads(&world) > 0, "the first round's reads passed");
+}
