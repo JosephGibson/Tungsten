@@ -2585,6 +2585,61 @@ impl PartialEq for CountSlot {
     }
 }
 
+/// The IDs of a holder's instances' entries as a 64-bit mask, a bit an ID
+/// by its hash ([`IdMask::bit`]; an effect in place has no ID and sets
+/// none), so a read by ID that misses the mask returns without a look at
+/// the instances or their IDs (the deep perf pass's P6). A cache of the
+/// instances: set at an instance's insert, rebuilt at a removal, never
+/// saved, compared or printed, so equal to every other, as [`CountToken`]
+/// is.
+#[derive(Clone, Copy, Default)]
+struct IdMask(u64);
+
+impl PartialEq for IdMask {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+impl IdMask {
+    /// The bit of the entry `id`: the top six bits of the `Fx` mix (a
+    /// rotate, an xor and a multiply a word) over its bytes.
+    #[inline]
+    fn bit(id: &str) -> u64 {
+        let mut hash = 0_u64;
+        for chunk in id.as_bytes().chunks(8) {
+            let mut word = [0; 8];
+            word[..chunk.len()].copy_from_slice(chunk);
+            hash = (hash.rotate_left(5) ^ u64::from_le_bytes(word))
+                .wrapping_mul(0x517c_c1b7_2722_0a95);
+        }
+        1 << (hash >> 58)
+    }
+
+    /// The mask of `instances`.
+    fn of(instances: &[EffectInstance]) -> Self {
+        let mut mask = Self::default();
+        for instance in instances {
+            mask.add(&instance.effect);
+        }
+        mask
+    }
+
+    /// Adds the bit of `effect`'s ID, when it names an entry.
+    fn add(&mut self, effect: &DataRef<Effect>) {
+        if let Some(id) = effect.id() {
+            self.0 |= Self::bit(id);
+        }
+    }
+
+    /// Whether an instance of the entry `id` may be among those the mask
+    /// was made of: false is sure, true asks the instances.
+    #[inline]
+    fn may_hold(self, id: &str) -> bool {
+        self.0 != 0 && self.0 & Self::bit(id) != 0
+    }
+}
+
 /// As the derive printed it before the counting pass's mark joined the
 /// fields: the mark is left out, and no `..` stands in for it, so what a
 /// trace or a failed comparison prints is what it printed.
@@ -2890,10 +2945,14 @@ pub struct Effects {
     /// slot here was set under this token or is unread; a pass that finds
     /// another's token, or none, starts the holder's slots over.
     counted: CountToken,
+    /// The instances' IDs ([`IdMask`]): every instance joins through
+    /// [`resolve_with`] or a save and leaves through
+    /// [`remove_instance`](Self::remove_instance).
+    ids: IdMask,
 }
 
 /// As the derive printed it before the counting pass's token joined the
-/// fields: the token is left out.
+/// fields: the token and the ID mask are left out.
 #[allow(clippy::missing_fields_in_debug)]
 impl std::fmt::Debug for Effects {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -2929,6 +2988,7 @@ impl TryFrom<EffectsSave> for Effects {
         save.granted.sort_by(|a, b| a.tag.cmp(&b.tag));
         Ok(Self {
             pending: save.pending,
+            ids: IdMask::of(&save.instances),
             instances: save.instances,
             next_serial: save.next_serial,
             granted: save.granted,
@@ -2971,34 +3031,81 @@ impl Effects {
 
     /// The active instances, oldest first.
     pub fn instances(&self) -> impl Iterator<Item = &EffectInstance> {
+        #[cfg(test)]
+        self.check_ids();
         self.instances.iter()
     }
 
     /// Whether an instance of the entry `id` is active.
     #[must_use]
     pub fn has(&self, id: &str) -> bool {
-        self.instances
-            .iter()
-            .any(|instance| instance.effect.id() == Some(id))
+        self.of_id(id).is_some()
     }
 
     /// The stacks of the entry `id`'s instance; 0 without one.
     #[must_use]
     pub fn stacks(&self, id: &str) -> u32 {
-        self.instances
-            .iter()
-            .find(|instance| instance.effect.id() == Some(id))
-            .map_or(0, |instance| instance.stacks)
+        self.of_id(id).map_or(0, |instance| instance.stacks)
     }
 
     /// The intensity of the entry `id`'s instance, when it is a status's;
     /// `None` without one.
     #[must_use]
     pub fn intensity(&self, id: &str) -> Option<f32> {
-        self.instances
+        self.of_id(id).and_then(|instance| instance.intensity)
+    }
+
+    /// The first instance of the entry `id`: none, with no look at the
+    /// instances, when the ID misses the mask ([`IdMask`]).
+    #[inline]
+    fn of_id(&self, id: &str) -> Option<&EffectInstance> {
+        let found = if self.ids.may_hold(id) {
+            self.instances
+                .iter()
+                .find(|instance| instance.effect.id() == Some(id))
+        } else {
+            None
+        };
+        #[cfg(test)]
+        self.check_of_id(id, found);
+        found
+    }
+
+    /// Takes the instance at `at` off, the ID mask rebuilt from the
+    /// instances left.
+    fn remove_instance(&mut self, at: usize) -> EffectInstance {
+        let instance = self.instances.remove(at);
+        self.ids = IdMask::of(&self.instances);
+        instance
+    }
+
+    /// The reference for [`IdMask`] (`D-342`): the mask is the one the
+    /// instances make now, bit for bit.
+    #[cfg(test)]
+    fn check_ids(&self) {
+        assert_eq!(
+            self.ids.0,
+            IdMask::of(&self.instances).0,
+            "a stale effect-ID mask on {self:?}"
+        );
+    }
+
+    /// The reference for a read by ID: the mask is right, and the read
+    /// found the instance the walk without the mask finds.
+    #[cfg(test)]
+    fn check_of_id(&self, id: &str, found: Option<&EffectInstance>) {
+        self.check_ids();
+        let walked = self
+            .instances
             .iter()
-            .find(|instance| instance.effect.id() == Some(id))
-            .and_then(|instance| instance.intensity)
+            .find(|instance| instance.effect.id() == Some(id));
+        assert!(
+            match (found, walked) {
+                (Some(found), Some(walked)) => std::ptr::eq(found, walked),
+                (found, walked) => found.is_none() && walked.is_none(),
+            },
+            "the ID mask's read of `{id}` differs from the walk's on {self:?}"
+        );
     }
 
     /// The tags the instances grant, with their live granters.
@@ -3487,7 +3594,7 @@ fn end_by_serial(world: &mut World, entity: Entity, serial: u64, quiet: bool) ->
     }
     let slot = world.get_mut::<Effects>(entity).unwrap();
     let mut effects = std::mem::take(slot);
-    let instance = effects.instances.remove(at);
+    let instance = effects.remove_instance(at);
     release(world, entity, &mut effects, &instance);
     put_back(world, entity, effects);
     if !quiet {
@@ -3517,7 +3624,7 @@ pub(crate) fn end_effect_at(
     }
     let slot = world.get_mut::<Effects>(entity).unwrap();
     let mut effects = std::mem::take(slot);
-    let instance = effects.instances.remove(at);
+    let instance = effects.remove_instance(at);
     release(world, entity, &mut effects, &instance);
     put_back(world, entity, effects);
     send_expired(world, entity, instance.effect.id().map(str::to_owned), true);
@@ -3588,7 +3695,7 @@ pub(crate) fn sim_take(world: &mut World, entity: Entity, serial: u64) -> Option
         .iter()
         .position(|instance| instance.serial == serial)?;
     let mut effects = std::mem::take(slot);
-    let instance = effects.instances.remove(at);
+    let instance = effects.remove_instance(at);
     release(world, entity, &mut effects, &instance);
     let source = band_source(world, entity, serial);
     if let Some(stats) = world.get_mut::<Stats>(entity) {
@@ -3814,7 +3921,7 @@ pub(crate) fn consume_at(
         put_back(world, entity, effects);
         return true;
     }
-    let instance = effects.instances.remove(at);
+    let instance = effects.remove_instance(at);
     release(world, entity, &mut effects, &instance);
     put_back(world, entity, effects);
     expire(world, entity, &instance, depth);
@@ -4454,6 +4561,9 @@ fn times(value: f32, factor: Option<f64>) -> f32 {
 
 /// Puts `effects` back on `entity`.
 fn put_back(world: &mut World, entity: Entity, effects: Effects) {
+    // Each change to a holder's instances ends here: its ID mask is right.
+    #[cfg(test)]
+    effects.check_ids();
     match world.get_mut::<Effects>(entity) {
         Some(slot) => *slot = effects,
         None => world.insert(entity, effects),
@@ -5071,6 +5181,7 @@ fn resolve_with(
         instances,
         next_serial,
         granted,
+        ids,
         ..
     } = &mut effects;
     let (outcome, stacks, made) = match existing {
@@ -5122,6 +5233,7 @@ fn resolve_with(
                     request.depth,
                 );
             }
+            ids.add(&instance.effect);
             match mode.place {
                 Some((_, at)) => instances.insert(at.min(instances.len()), instance),
                 None => instances.push(instance),
@@ -5894,7 +6006,7 @@ impl Ticker {
                         i += 1;
                     }
                     Tick::Clear => {
-                        let instance = effects.instances.remove(i);
+                        let instance = effects.remove_instance(i);
                         release(world, entity, &mut effects, &instance);
                         self.expired.push(instance);
                     }

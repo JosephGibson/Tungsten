@@ -777,6 +777,101 @@ fn the_counting_passes_mark_is_no_part_of_an_instance() {
 }
 
 #[test]
+fn the_id_mask_follows_each_way_an_instance_joins_or_leaves() {
+    // The ID mask (P6) is the one the holder's instances make after every
+    // join and leave: `put_back` checks it after each change, and each read
+    // by ID checks it and finds the instance the walk without it finds.
+    let (mut world, mut schedule) = rig();
+    let short = insert(&mut world, "short", Effect::new().with_duration(2.0 * STEP));
+    let long = insert(&mut world, "long", Effect::new().with_duration(9.0));
+    let chill = insert(&mut world, "chill", Effect::new().with_intensity(4.0, 0.0));
+    let inline = DataRef::inline(Effect::new().with_duration(9.0));
+    let holder = world.spawn();
+    let ids = ["short", "long", "chill", "absent"];
+    let has = |world: &World| {
+        let effects = world.get::<Effects>(holder).unwrap();
+        ids.map(|id| effects.has(id))
+    };
+    for effect in [&short, &long, &chill, &inline] {
+        let request = EffectRequest::new(holder, effect.clone()).with_amount(2.0);
+        assert_eq!(request.apply(&mut world), Applied::Applied);
+    }
+    // A second `long` apart from the first: one leaving keeps its bit.
+    let apart = apply_apart_quietly(&mut world, &EffectRequest::new(holder, long.clone()));
+    assert_eq!(has(&world), [true, true, true, false]);
+    let effects = world.get::<Effects>(holder).unwrap();
+    assert_eq!((effects.stacks("long"), effects.stacks("absent")), (1, 0));
+    assert_eq!(
+        (effects.intensity("chill"), effects.intensity("long")),
+        (Some(2.0), None)
+    );
+    assert_eq!(effects.instances().count(), 5);
+
+    // Run out in the tick.
+    steps(&mut world, &mut schedule, 3);
+    assert_eq!(has(&world), [false, true, true, false]);
+    // Ended by its serial, with another of its entry left; then by its entry.
+    assert!(end_effect_serial(&mut world, holder, apart.unwrap()));
+    assert_eq!(has(&world), [false, true, true, false]);
+    assert!(end_effect(&mut world, holder, &long));
+    assert_eq!(has(&world), [false, false, true, false]);
+    // Consumed to nothing.
+    assert!(consume(&mut world, holder, &chill, 2.0, 0));
+    assert_eq!(has(&world), [false, false, false, false]);
+    // The effect in place is left, and it has no ID to set a bit.
+    let effects = world.get::<Effects>(holder).unwrap();
+    assert_eq!((effects.instances().count(), effects.ids.0), (1, 0));
+
+    // A save's instances make the mask of what it reads back.
+    EffectRequest::new(holder, long).apply(&mut world);
+    let saved = serde_json::to_value(world.get::<Effects>(holder).unwrap()).unwrap();
+    let read: Effects = serde_json::from_value(saved).unwrap();
+    assert_eq!(read.ids.0, IdMask::bit("long"));
+    assert!(read.has("long") && !read.has("short"));
+}
+
+#[test]
+fn the_id_mask_is_no_part_of_the_effects() {
+    // Two holders that differ only in the mask are equal, print the same
+    // and save the same: a save, a digest, a comparison and a trace read the
+    // instances, not the cache of their IDs.
+    let (mut world, _) = rig();
+    let long = insert(&mut world, "long", Effect::new().with_duration(9.0));
+    let holder = world.spawn();
+    EffectRequest::new(holder, long).apply(&mut world);
+    let right = world.get::<Effects>(holder).unwrap().clone();
+    let mut other = right.clone();
+    other.ids = IdMask(!right.ids.0);
+    assert_eq!(other, right);
+    assert_eq!(format!("{other:?}"), format!("{right:?}"));
+    assert!(!format!("{right:?}").contains("ids"));
+    let saved = serde_json::to_string(&right).unwrap();
+    assert_eq!(serde_json::to_string(&other).unwrap(), saved);
+    assert!(!saved.contains("ids"), "{saved}");
+    // A `Vec` takes half the bytes on a 32-bit target.
+    #[cfg(target_pointer_width = "64")]
+    assert_eq!(
+        std::mem::size_of::<Effects>(),
+        96,
+        "the mask's 8 bytes over 88"
+    );
+}
+
+#[test]
+#[should_panic(expected = "a stale effect-ID mask")]
+fn a_stale_id_mask_fails_the_reads_check() {
+    // The negative control: a mask that lost an instance's bit would read
+    // the instance as absent, and the check on the read refuses it.
+    let (mut world, _) = rig();
+    let long = insert(&mut world, "long", Effect::new().with_duration(9.0));
+    let holder = world.spawn();
+    EffectRequest::new(holder, long).apply(&mut world);
+    let mut stale = world.get::<Effects>(holder).unwrap().clone();
+    stale.ids = IdMask::default();
+    let _ = stale.has("long");
+}
+
+#[test]
 fn a_blocking_tag_refuses_the_effect() {
     let (mut world, _) = rig();
     let frost = DataRef::inline(
