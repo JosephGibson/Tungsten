@@ -1474,7 +1474,7 @@ fn keyed_order_sorts_as_sort_by_key_on_worlds_that_save_and_that_do_not() {
         assert!(!saving(&plain));
         cases.push((plain, plain_list));
     }
-    let mut keys = Vec::new();
+    let mut keys = OrderKeys::default();
     for (world, list) in &cases {
         let order = order_of(world);
         // Each rotation of the list and of its reverse, so every entity
@@ -1526,14 +1526,14 @@ fn keyed_order_a_short_list_fills_no_scratch_and_a_long_one_twice_its_room() {
     // takes none, and a long one's room outlasts one more doubling.
     let (world, list) = keyed_world(80);
     let order = order_of(&world);
-    let mut keys = Vec::new();
+    let mut keys = OrderKeys::default();
     let mut short = list[..SHORT_ORDER].to_vec();
     order.sort(&mut short, &mut keys);
-    assert_eq!(keys.capacity(), 0, "a short list sorts in place");
+    assert_eq!(keys.triples.capacity(), 0, "a short list sorts in place");
     let mut long = Vec::with_capacity(42);
     long.extend_from_slice(&list[..42]);
     order.sort(&mut long, &mut keys);
-    let room = keys.capacity();
+    let room = keys.triples.capacity();
     assert!(room >= 2 * long.capacity(), "room {room}");
     long.extend_from_slice(&list[42..]);
     assert!(
@@ -1541,7 +1541,130 @@ fn keyed_order_a_short_list_fills_no_scratch_and_a_long_one_twice_its_room() {
         "the list doubled"
     );
     order.sort(&mut long, &mut keys);
-    assert_eq!(keys.capacity(), room, "a list that doubled still fits");
+    assert_eq!(
+        keys.triples.capacity(),
+        room,
+        "a list that doubled still fits"
+    );
+}
+
+/// A saving World for the kept order (S4): `dead`, despawned, then
+/// `named`, saved on its index, then `count` unsaved entities; the list
+/// holds `dead`, `named` and the rest in spawn order, its keys unique:
+/// `named` first, then the rest by index, `dead` on index 0 first of them.
+fn kept_world(count: usize) -> (World, Vec<Entity>) {
+    let mut world = World::new();
+    let dead = world.spawn();
+    world.despawn(dead);
+    let named = world.spawn();
+    assert_eq!(named.id(), dead.id(), "the named takes the dead's index");
+    save::name(&mut world, named, None, "kept_named").unwrap();
+    let mut list = vec![dead, named];
+    list.extend((0..count).map(|_| world.spawn()));
+    assert!(saving(&world) && list.len() > SHORT_ORDER);
+    (world, list)
+}
+
+#[test]
+fn keyed_order_a_list_seen_again_keeps_its_last_order_while_its_keys_ascend() {
+    let (world, list) = kept_world(40);
+    let order = order_of(&world);
+    let mut keys = OrderKeys::default();
+    let mut sorted = list.clone();
+    order.sort(&mut sorted, &mut keys);
+    assert_eq!(keys.kept, 0, "the first sort sorts");
+    assert_eq!((sorted[0], sorted[1]), (list[1], list[0]));
+    let room = keys.triples.capacity();
+    for again in 1..=3 {
+        let mut seen = list.clone();
+        order.sort(&mut seen, &mut keys);
+        assert_eq!(seen, sorted);
+        assert_eq!(keys.kept, again, "the list seen again keeps its order");
+    }
+    assert_eq!(
+        keys.triples.capacity(),
+        room,
+        "a kept order allocates nothing"
+    );
+    // Another order of the same entities sorts, and is then kept itself.
+    let mut turned = list.clone();
+    turned.rotate_left(5);
+    let mut seen = turned.clone();
+    order.sort(&mut seen, &mut keys);
+    assert_eq!((seen.as_slice(), keys.kept), (sorted.as_slice(), 3));
+    let mut seen = turned;
+    order.sort(&mut seen, &mut keys);
+    assert_eq!((seen.as_slice(), keys.kept), (sorted.as_slice(), 4));
+    // A short list, and a World that does not save, keep nothing.
+    let mut short = list[..SHORT_ORDER].to_vec();
+    order.sort(&mut short, &mut keys);
+    order.sort(&mut short, &mut keys);
+    let mut plain = World::new();
+    let mut plain_list: Vec<Entity> = (0..40).map(|_| plain.spawn()).collect();
+    plain_list.reverse();
+    let plain_order = order_of(&plain);
+    plain_order.sort(&mut plain_list, &mut keys);
+    plain_order.sort(&mut plain_list, &mut keys);
+    assert_eq!(keys.kept, 4, "only a long keyed sort keeps its order");
+}
+
+#[test]
+fn keyed_order_a_list_seen_again_sorts_when_a_key_moved() {
+    // The negative control for the keys: a key that moved since leaves the
+    // last order falling, so the list sorts again (break: no key check).
+    let (mut world, list) = kept_world(40);
+    let mut keys = OrderKeys::default();
+    let mut sorted = list.clone();
+    order_of(&world).sort(&mut sorted, &mut keys);
+    order_of(&world).sort(&mut list.clone(), &mut keys);
+    assert_eq!(keys.kept, 1);
+    // The fifth unsaved entity saved: its key falls below the dead's.
+    save::name(&mut world, list[6], None, "kept_later").unwrap();
+    let order = order_of(&world);
+    let mut seen = list.clone();
+    order.sort(&mut seen, &mut keys);
+    assert_eq!(keys.kept, 1, "a fallen key sorts again");
+    assert_ne!(seen, sorted);
+    let mut reference = list;
+    reference.sort_by_key(|&entity| order.key(entity));
+    assert_eq!(seen, reference);
+}
+
+#[test]
+fn keyed_order_a_list_seen_again_sorts_when_two_keys_tie() {
+    // The negative control for strictness: the named one despawned shares
+    // the dead's key, and their stable order is the list's, `dead` first,
+    // where the last order had `named` first (break: a tie passes).
+    let (mut world, list) = kept_world(40);
+    let mut keys = OrderKeys::default();
+    let mut sorted = list.clone();
+    order_of(&world).sort(&mut sorted, &mut keys);
+    order_of(&world).sort(&mut list.clone(), &mut keys);
+    assert_eq!((sorted[0], sorted[1], keys.kept), (list[1], list[0], 1));
+    world.despawn(list[1]);
+    let order = order_of(&world);
+    assert_eq!(order.key(list[0]), order.key(list[1]), "a tie");
+    let mut seen = list.clone();
+    order.sort(&mut seen, &mut keys);
+    assert_eq!(keys.kept, 1, "a tie sorts again");
+    assert_eq!((seen[0], seen[1]), (list[0], list[1]));
+    assert_eq!(seen[2..], sorted[2..]);
+}
+
+#[test]
+fn keyed_order_a_changed_list_sorts_again() {
+    // The negative control for the list: one entity swapped for another
+    // of the same length sorts (break: no list check).
+    let (mut world, mut list) = kept_world(40);
+    let mut keys = OrderKeys::default();
+    order_of(&world).sort(&mut list.clone(), &mut keys);
+    let last = list.len() - 1;
+    list[last] = world.spawn();
+    let order = order_of(&world);
+    let mut seen = list.clone();
+    order.sort(&mut seen, &mut keys);
+    assert_eq!(keys.kept, 0, "a changed list sorts again");
+    assert!(seen.contains(&list[last]));
 }
 
 #[test]
@@ -1552,7 +1675,7 @@ fn keyed_order_by_entity_in_place_of_key_fails_on_a_shuffled_save_order() {
     let (world, list) = keyed_world(40);
     let order = order_of(&world);
     let mut sorted = list.clone();
-    order.sort(&mut sorted, &mut Vec::new());
+    order.sort(&mut sorted, &mut OrderKeys::default());
     let mut by_entity = list;
     by_entity.sort_by_key(|&entity| entity.id());
     assert_eq!(by_entity, sorted, "a sort by entity");

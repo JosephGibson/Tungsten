@@ -121,6 +121,12 @@ impl Order<'_> {
     /// `keys` is the caller's, kept: it grows only when the list outgrows
     /// it, to twice the list's capacity, so a list that doubles once more
     /// still fits.
+    ///
+    /// A long list the last keyed sort saw again, entity for entity, keeps
+    /// that sort's order while its keys, read once each in that order,
+    /// still ascend strictly ([`Self::kept`], the deep perf pass's S4):
+    /// live entities' keys are unique, so an ascending permutation of the
+    /// list is its sorted order. Any tie or fall sorts as above.
     pub(crate) fn sort(self, entities: &mut Vec<Entity>, keys: &mut OrderKeys) {
         #[cfg(test)]
         let reference = {
@@ -129,19 +135,22 @@ impl Order<'_> {
             reference
         };
         if self.saving.is_some() && entities.len() > SHORT_ORDER {
-            keys.clear();
-            if keys.capacity() < entities.len() {
-                keys.reserve_exact(2 * entities.capacity());
-            }
-            keys.extend(
-                entities
-                    .iter()
-                    .enumerate()
-                    .map(|(at, &entity)| (self.key(entity), at, entity)),
-            );
-            keys.sort_unstable_by_key(|&(key, at, _)| (key, at));
-            for (slot, &(_, _, entity)) in entities.iter_mut().zip(keys.iter()) {
-                *slot = entity;
+            if !self.kept(entities, keys) {
+                let triples = &mut keys.triples;
+                triples.clear();
+                if triples.capacity() < entities.len() {
+                    triples.reserve_exact(2 * entities.capacity());
+                }
+                triples.extend(
+                    entities
+                        .iter()
+                        .enumerate()
+                        .map(|(at, &entity)| (self.key(entity), at, entity)),
+                );
+                triples.sort_unstable_by_key(|&(key, at, _)| (key, at));
+                for (slot, &(_, _, entity)) in entities.iter_mut().zip(triples.iter()) {
+                    *slot = entity;
+                }
             }
         } else {
             entities.sort_by_key(|&entity| self.key(entity));
@@ -152,10 +161,52 @@ impl Order<'_> {
             "Order::sort's order differs from sort_by_key's"
         );
     }
+
+    /// Whether `entities` is the list `keys` last sorted, each entity in
+    /// its place, with its keys ascending strictly in that sort's order;
+    /// if so, that order goes into `entities`. Only a keyed sort fills
+    /// `keys`, from its list's places `0..len` once each, so a triple's
+    /// place names the entity the list held there. The keys are read
+    /// again, once each: a key that moved since may leave them in another
+    /// order, and an equal pair's stable order depends on the list.
+    fn kept(self, entities: &mut [Entity], keys: &mut OrderKeys) -> bool {
+        let triples = &keys.triples;
+        if triples.len() != entities.len()
+            || !triples
+                .iter()
+                .all(|&(_, at, entity)| entities.get(at) == Some(&entity))
+        {
+            return false;
+        }
+        let mut last = None;
+        for &(_, _, entity) in triples {
+            let key = self.key(entity);
+            if last.is_some_and(|last| key <= last) {
+                return false;
+            }
+            last = Some(key);
+        }
+        for (slot, &(_, _, entity)) in entities.iter_mut().zip(triples.iter()) {
+            *slot = entity;
+        }
+        #[cfg(test)]
+        {
+            keys.kept += 1;
+        }
+        true
+    }
 }
 
-/// [`Order::sort`]'s scratch: each entity's key and place in the list.
-pub(crate) type OrderKeys = Vec<((bool, u64), usize, Entity)>;
+/// [`Order::sort`]'s scratch: its last keyed sort's triples, each entity's
+/// key and place in the list in the sorted order, which a list seen again
+/// keeps ([`Order::kept`]).
+#[derive(Default)]
+pub(crate) struct OrderKeys {
+    triples: Vec<((bool, u64), usize, Entity)>,
+    /// The sorts that kept the last order.
+    #[cfg(test)]
+    kept: usize,
+}
 
 /// The longest list [`Order::sort`] sorts in place while the World saves.
 pub(crate) const SHORT_ORDER: usize = 32;
