@@ -501,6 +501,18 @@ class Runner(unittest.TestCase):
                 self.assertTrue(capture["valid"], capture["reasons"])
         self.assertEqual([round(deadline, 6) for deadline in deadlines], [30.35, 47.5])
 
+    def test_each_run_drops_its_binary_and_the_other_sides_from_the_page_cache_first(self):
+        dropped = []
+        with mock.patch.object(perf, "drop_page_cache", dropped.append):
+            capture, _, _ = self.run_capture(row(repeat=2), physics_log(7), cold=[Path("/other/side")])
+        self.assertTrue(capture["valid"], capture["reasons"])
+        self.assertEqual([path.name for path in dropped], ["fake-game", "side", "fake-game", "side"])
+        with tempfile.NamedTemporaryFile() as handle:
+            handle.write(b"binary")
+            handle.flush()
+            self.assertEqual(perf.drop_page_cache(handle.name), hasattr(os, "posix_fadvise"))
+        self.assertFalse(perf.drop_page_cache("/no/such/binary"))
+
     def test_background_load_invalidates_unless_allowed(self):
         lister = lambda: [(4242, 1, "nxcodec.bin")]  # noqa: E731
         capture, _, _ = self.run_capture(row(repeat=1), physics_log(7), lister=lister)
@@ -721,6 +733,43 @@ class BaseExport(unittest.TestCase):
             state = perf.export_tree("v1", export, repo=repo)
             self.assertEqual(state, {"commit": first, "dirty": "no", "ref": "v1"})
             self.assertEqual((export / "a.txt").read_text(), "one\n")
+
+    def test_a_fresh_export_takes_new_mtimes_and_a_kept_one_its_commit_time(self):
+        git = Provenance.git
+        with tempfile.TemporaryDirectory() as directory:
+            repo = Path(directory) / "repo"
+            repo.mkdir()
+            git(self, repo, "init", "-q")
+            git(self, repo, "config", "user.email", "t@example.com")
+            git(self, repo, "config", "user.name", "t")
+            (repo / "a.txt").write_text("one\n")
+            git(self, repo, "add", "a.txt")
+            old = {"GIT_COMMITTER_DATE": "2020-01-01T00:00:00Z", "GIT_AUTHOR_DATE": "2020-01-01T00:00:00Z"}
+            subprocess.run(["git", "-C", str(repo), "commit", "-q", "-m", "one"], check=True, env={**os.environ, **old})
+            self.assertEqual(perf.full_commit(repo, "HEAD"), git(self, repo, "rev-parse", "HEAD"))
+            with self.assertRaises(perf.PerfError):
+                perf.full_commit(repo, "no-such-ref")
+            export = Path(directory) / "export"
+            perf.export_tree("HEAD", export, repo=repo)
+            self.assertEqual(int((export / "a.txt").stat().st_mtime), 1577836800, "a kept export reads the commit time")
+            perf.export_tree("HEAD", export, repo=repo, fresh_mtimes=True)
+            self.assertGreater((export / "a.txt").stat().st_mtime, 1577836800 + 86400 * 365, "a fresh export reads now")
+
+    def test_the_base_rebuilds_unless_its_dir_was_last_built_from_it(self):
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / "base-aligned"
+            self.assertTrue(perf.base_needs_fresh_mtimes(target, "c1", ["bench"]), "no record: rebuild")
+            perf.record_build(target, "c1", ["bench"], fresh=True)
+            self.assertFalse(perf.base_needs_fresh_mtimes(target, "c1", ["bench"]))
+            self.assertTrue(perf.base_needs_fresh_mtimes(target, "c2", ["bench"]), "another base")
+            self.assertTrue(perf.base_needs_fresh_mtimes(target, "c1", ["bench", "game"]), "a package not built from it")
+            perf.record_build(target, "c1", ["game"], fresh=False)
+            self.assertFalse(perf.base_needs_fresh_mtimes(target, "c1", ["bench", "game"]), "kept builds add up")
+            perf.record_build(target, "c2", ["game"], fresh=True)
+            self.assertTrue(perf.base_needs_fresh_mtimes(target, "c2", ["bench"]), "a fresh export forgets the old builds")
+            self.assertFalse(perf.base_needs_fresh_mtimes(target, "c2", ["game"]))
+            (target / perf.BUILT_RECORD).write_text("not json")
+            self.assertTrue(perf.base_needs_fresh_mtimes(target, "c2", ["game"]), "an unreadable record: rebuild")
 
     def test_the_default_base_is_the_last_release_not_a_rehearsal(self):
         git = Provenance.git
