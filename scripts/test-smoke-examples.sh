@@ -213,6 +213,7 @@ example-02-bench msaa= sort= post= aa= bloom= feel= frames=3 timing= bench=encou
 example-02-bench msaa= sort= post= aa= bloom= feel= frames=3 timing= bench=encounters preset=default
 example-02-bench msaa= sort= post= aa= bloom= feel= frames=3 timing= bench=sim preset=min
 example-02-bench msaa= sort= post= aa= bloom= feel= frames=3 timing= bench=sim preset=default
+example-02-bench msaa= sort= post= aa= bloom= feel= frames=3 timing= bench=sim preset=work
 example-02-bench msaa= sort= post= aa= bloom= feel= frames=3 timing= bench=horde preset=min
 example-02-bench msaa= sort= post= aa= bloom= feel= frames=3 timing= bench=horde preset=default
 example-02-bench msaa= sort= post= aa= bloom= feel= frames=3 timing= bench=loot preset=min
@@ -222,6 +223,8 @@ example-02-bench msaa= sort= post= aa= bloom= feel= frames=3 timing= bench=iso p
 example-02-bench msaa= sort= post= aa= bloom= feel= frames=3 timing= bench=iso preset=default
 example-02-bench msaa= sort= post= aa= bloom= feel= frames=3 timing= bench=floors preset=default
 example-02-bench msaa= sort= post= aa= bloom= feel= frames=3 timing= bench=floors preset=stress
+example-02-bench msaa= sort= post= aa= bloom= feel= frames=3 timing= bench=fray preset=min
+example-02-bench msaa= sort= post= aa= bloom= feel= frames=3 timing= bench=fray preset=default
 example-03-fixtures msaa= sort= post= aa= bloom= feel= frames=20 timing= bench= preset= scene=transition cap=20
 EOF
   if ! diff -u "$expected_runs" "$work/runs.txt"; then
