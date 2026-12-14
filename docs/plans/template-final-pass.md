@@ -1,6 +1,6 @@
-# The template's final pass (8.5) — draft
+# The template's final pass (8.5)
 
-- **status:** draft
+- **status:** in progress
 - **goal:** Redo 8.5: the template on Phase 8's systems, proven in a fresh `tungsten new` copy.
   - Three scaffolds, `tungsten new feature <name>`, `new enemy <name>` and `new status <name>`, each write a working part with its test into the game in the current folder (§8's game-code row).
   - `tungsten engine` prints the engine's repository in Cargo's checkout: the first half of `D-312`'s verb, whose bytes pay for the template's new guidance lines.
@@ -535,6 +535,7 @@ Step 11 writes an entry for each friction an existing ID covers.
 
 | Step | Date | Verdict | Key numbers | Paths |
 | --- | --- | --- | --- | --- |
+| 1 | 2026-12-14 | landed | `cargo test -p tungsten-kit --locked -- overlap::interact::tests` → exit 0, `10 passed`, the three new `no_prompt_while_the_game_clock_stops`, `no_prompt_while_a_talk_runs`, `the_prompt_draws_again_once_the_clock_runs_and_the_talk_ends` `ok`; `cargo test -p tungsten --locked --lib kit_recipes` → exit 0, `387 passed`, `digests.txt` unchanged; `cargo test -p example-01-platformer --locked --test game -- story::` → exit 0, `13 passed`, `story::the_lamplighters_prompt_hides_while_his_talk_is_open ... ok`; `cargo fmt --all -- --check` → exit 0; clippy (`tungsten-kit`, `example-01-platformer`) → exit 0 (a `type Stop` alias for `type_complexity`); `rg -q 'interact.rs:654' docs/known-issues.md; test $? -eq 1` → exit 0. Deviation: `hidden` also reads `Time::is_loading`, the clock's fourth stop, which §2.5's list leaves out of "while the game clock stops". `/code-review medium`, 4 findings, each stands: a press during a talk whose clock runs still fires (pre-existing, outside §2.5's prompt; the shell's box holds the clock); a core `Time::is_stopped` is outside the list, and a zero scale freezes the walker with its focus; every state over gameplay holds the clock in the template and 01 (`sample/mod.rs:275`, e01 `run/mod.rs:172`, `state.rs:738-749`), so the row's "any screen" closes too; the kit test's fixed stage runs while stopped, the gate being its subject, and 01's test runs the real held clock | `target/template-final-pass/s1-*.log` |
 
 ## Follow-ups
 

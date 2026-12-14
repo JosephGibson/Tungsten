@@ -94,6 +94,14 @@ fn lamplighter(harness: &UiHarness) -> Entity {
     found.expect("the lamplighter").0
 }
 
+/// Whether the last frame drew the lamplighter's prompt, "… Talk".
+fn prompted(harness: &UiHarness) -> bool {
+    harness.harness().draw().is_some_and(|draw| {
+        let mut labels = draw.world_labels.iter();
+        labels.any(|label| label.content.ends_with(" Talk"))
+    })
+}
+
 /// The camera's drawn centre and height.
 fn view(harness: &UiHarness) -> (Vec2, f32) {
     let frame = harness.world().resource::<CameraController>().frame();
@@ -239,6 +247,28 @@ fn talking_shows_the_greeting() {
     let flags = harness.world().get_resource::<Flags>();
     let called = flags.is_some_and(|flags| flags.has("lamplighter.called"));
     assert!(!called, "the rule took the call");
+}
+
+#[test]
+fn the_lamplighters_prompt_hides_while_his_talk_is_open() {
+    let mut harness = begin();
+    stand(&mut harness);
+    assert!(prompted(&harness), "his prompt over him");
+    talk(&mut harness);
+    assert_eq!(node(&harness).as_deref(), Some("greet"), "his talk open");
+    for _ in 0..3 {
+        harness.step(1);
+        assert!(!prompted(&harness), "no prompt over his open talk");
+    }
+    choose(&mut harness, "Not tonight.");
+    finish(&mut harness);
+    let ended = |harness: &UiHarness| cutscene::running(harness.world()).is_none();
+    assert!(
+        until(&mut harness, 60, ended),
+        "the intro ends with the talk"
+    );
+    harness.step(2);
+    assert!(prompted(&harness), "back once the talk ended");
 }
 
 #[test]
