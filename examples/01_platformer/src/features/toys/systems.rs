@@ -4,6 +4,7 @@ use std::ops::Range;
 
 use glam::{Vec2, Vec3};
 use tungsten::SceneEntity;
+use tungsten::core::ecs::lease::LeaseRows;
 use tungsten::core::workers;
 use tungsten::core::{
     AssetRegistry, AudioCommands, BodyKind, Bundle, Collider, Easing, Entity, EventCursor,
@@ -1586,21 +1587,46 @@ fn orient_newborns(world: &mut World) {
     }
 }
 
+/// `ball_look`'s columns, lent to the systems' map workers (`D-311`): each
+/// ball writes its own sprite's colour from its own rows and the drawn time.
+type BallLook = (
+    &'static Ball,
+    Option<&'static Saved>,
+    &'static mut Sprite,
+    Option<&'static Flame>,
+    Option<&'static BallHue>,
+    Option<&'static Effects>,
+    Option<&'static Tags>,
+);
+
+/// Balls a chunk of [`ball_look`] takes (about 80 ns a ball serially:
+/// `e01-stress`'s 0.95 ms over 12,000 balls at p50; some 20 µs a chunk) and
+/// the fewest that fork.
+const LOOK_CHUNK: usize = 256;
+const LOOK_MIN: usize = 1_024;
+
 /// `ball_look`, in the present phase: a frozen or chilled ball takes the
 /// frost's tint, as deep as the frost; a burning or spent small ball its
 /// ember tint, another small ball its rainbow hue, and a bowling ball its
-/// own colours.
+/// own colours. Forked over the balls' rows on the map workers from
+/// [`LOOK_MIN`] balls, in place under it.
 pub fn ball_look(world: &mut World) {
     let time = drawn_time(world);
-    for (_, id, sprite, flame, hue, effects, tags) in world.query_mut::<(
-        &Ball,
-        Option<&Saved>,
-        &mut Sprite,
-        Option<&Flame>,
-        Option<&BallHue>,
-        Option<&Effects>,
-        Option<&Tags>,
-    )>() {
+    workers::lease_map::<BallLook, (), _, ()>(
+        world,
+        time,
+        LOOK_CHUNK,
+        LOOK_MIN,
+        &mut Vec::new(),
+        ball_tints,
+    );
+}
+
+/// [`ball_look`]'s rows: each ball's tint from its own rows and `time`.
+// The reference is the lease's `fn(&S, ..)` signature.
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn ball_tints(&time: &f32, rows: LeaseRows<'_, BallLook>, _: &mut Vec<()>) {
+    for (_, id, sprite, flame, hue, effects, tags) in rows {
         // `freeze_amount` from the row; the frost wins, as it wrote last.
         let frost = if tags.is_some_and(|tags| tags.has(FROZEN)) {
             1.0

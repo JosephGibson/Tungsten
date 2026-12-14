@@ -12,8 +12,10 @@ use std::fmt::Write as _;
 use glam::{Vec2, Vec3};
 use serde::{Deserialize, Serialize};
 use tungsten_core::assets::data::DataStamp;
+use tungsten_core::ecs::lease::LeaseRows;
 use tungsten_core::physics::Position;
 use tungsten_core::save::{RefCodec, RefReader, RefWriter, SaveOptions};
+use tungsten_core::workers;
 use tungsten_core::{
     DataRef, DataRegistry, Entity, EventQueue, Inspectable, MissingAsset, Plugin, Schedule,
     SpawnContext, Time, World, system,
@@ -5531,8 +5533,15 @@ impl Counting {
     /// compiler inlined [`definition`] through the full step's code, which
     /// cost the steps of effects that do tick (02's `spread`, its
     /// `effect_tick` p95 1.36 to 1.45 ms).
+    ///
+    /// A holder of this pass whose IDs the known entries hold counts through
+    /// [`count_known`], the body a forked chunk runs ([`count_rows`]); a
+    /// holder to claim or an ID to add takes the rest, which writes them.
     #[inline(never)]
     fn count_down(&mut self, effects: &mut Effects, dt: f32) -> bool {
+        if let Some(plain) = count_known(&self.known, &self.token, effects, dt) {
+            return plain;
+        }
         self.claim(effects);
         let plain = effects.pending.is_empty()
             && effects.instances.iter_mut().all(|instance| {
@@ -5576,6 +5585,9 @@ impl Counting {
     /// known ones does not until the next step's refresh reads it, and an
     /// effect in place is read itself.
     fn all_quiet(&mut self, effects: &mut Effects) -> bool {
+        if let Some(quiet) = known_quiet(&self.known, &self.token, effects) {
+            return quiet;
+        }
         self.claim(effects);
         effects.instances.iter_mut().all(|instance| {
             if instance.slot.0 == 0 {
@@ -5589,6 +5601,219 @@ impl Counting {
                     .is_some_and(Effect::passes_quietly),
             }
         })
+    }
+}
+
+/// Whether `effects`' holder is the pass's of `token`: its instances'
+/// places hold only under that token ([`Counting::claim`]).
+#[inline]
+fn ours(effects: &Effects, token: &std::sync::Arc<()>) -> bool {
+    effects
+        .counted
+        .0
+        .as_ref()
+        .is_some_and(|held| std::sync::Arc::ptr_eq(held, token))
+}
+
+/// [`Counting::counts`] against `known` as it stands: `None` where `counts`
+/// would add `instance`'s ID to the known entries; the place set where the
+/// ID is found, as `counts` sets it.
+#[inline]
+fn known_counts(known: &[Known], instance: &mut EffectInstance) -> Option<bool> {
+    if let Some(place) = usize::from(instance.slot.0).checked_sub(1) {
+        return Some(known[place].counts);
+    }
+    let Some(id) = instance.effect.id() else {
+        return Some(instance.effect.as_inline().is_some_and(Effect::only_counts));
+    };
+    let id = id.as_bytes();
+    match known.iter().position(|known| &known.id[..known.len] == id) {
+        Some(place) => {
+            // `COUNTING_CAP` places, each plus one, fit a byte.
+            instance.slot = CountSlot(place as u8 + 1);
+            Some(known[place].counts)
+        }
+        None if known.len() < COUNTING_CAP && id.len() <= COUNTING_ID => None,
+        None => Some(false),
+    }
+}
+
+/// [`Counting::count_down`] for a holder of the pass of `token` against
+/// `known` as it stands: `None`, with the holder's time untouched, where the
+/// pass would claim the holder or add an ID. A deferred holder has set only
+/// places the pass sets too, so the pass's redo reads them back unchanged.
+/// One body for the pass and its forked chunks, so a holder counts alike on
+/// every thread.
+#[inline]
+fn count_known(
+    known: &[Known],
+    token: &std::sync::Arc<()>,
+    effects: &mut Effects,
+    dt: f32,
+) -> Option<bool> {
+    if !ours(effects, token) {
+        return None;
+    }
+    let mut unread = false;
+    let plain = effects.pending.is_empty()
+        && effects.instances.iter_mut().all(|instance| {
+            instance.period_left.is_none()
+                && instance.emit_left.is_none()
+                && instance
+                    .left
+                    .is_none_or(|left| dt <= 0.0 || count_down(left, dt) > 0.0)
+                && known_counts(known, instance).unwrap_or_else(|| {
+                    unread = true;
+                    false
+                })
+        });
+    if unread {
+        return None;
+    }
+    if plain && dt > 0.0 {
+        for instance in &mut effects.instances {
+            if let Some(left) = &mut instance.left {
+                *left = count_down(*left, dt);
+            }
+        }
+    }
+    Some(plain)
+}
+
+/// [`Counting::all_quiet`] for a holder of the pass of `token` against
+/// `known` as it stands, writing nothing: `None` where the pass would claim
+/// the holder or read an instance's ID. One body for the walk and the
+/// forked verdicts ([`verdict_of`]).
+#[inline]
+fn known_quiet(known: &[Known], token: &std::sync::Arc<()>, effects: &Effects) -> Option<bool> {
+    if !ours(effects, token) {
+        return None;
+    }
+    for instance in &effects.instances {
+        let quiet = match usize::from(instance.slot.0).checked_sub(1) {
+            Some(place) => known[place].quiet,
+            None if instance.effect.id().is_some() => return None,
+            None => instance
+                .effect
+                .as_inline()
+                .is_some_and(Effect::passes_quietly),
+        };
+        if !quiet {
+            return Some(false);
+        }
+    }
+    Some(true)
+}
+
+/// Holders a forked count-down chunk takes (about 70 ns a holder: some 18 µs
+/// a chunk) and the fewest that fork (`D-311`'s map workers, through a
+/// column lease).
+const COUNT_CHUNK: usize = 256;
+const COUNT_MIN: usize = 1_024;
+
+/// The count-down's lease: each holder's own `Effects`, written in place.
+type Holders = (Entity, &'static mut Effects);
+
+/// What a forked count-down reads besides its rows: the known entries,
+/// moved in and given back, the pass's token, the step's time and the
+/// stopped holders.
+struct CountShare {
+    known: Vec<Known>,
+    token: std::sync::Arc<()>,
+    dt: f32,
+    stopped: Stopped,
+}
+
+/// A holder a forked count-down did not count, in row order: one that takes
+/// the full step, or one the pass counts again in place, as it claims it or
+/// adds an ID.
+#[derive(Clone, Copy)]
+enum NotCounted {
+    Full(Entity),
+    Redo(Entity),
+}
+
+/// A chunk of the count-down: each row as the pass's own loop counts it,
+/// against the known entries as the step began.
+fn count_rows(share: &CountShare, rows: LeaseRows<'_, Holders>, out: &mut Vec<NotCounted>) {
+    for (entity, effects) in rows {
+        if share.stopped.has(entity) {
+            out.push(NotCounted::Full(entity));
+            continue;
+        }
+        match count_known(&share.known, &share.token, effects, share.dt) {
+            Some(true) => {}
+            Some(false) => out.push(NotCounted::Full(entity)),
+            None => out.push(NotCounted::Redo(entity)),
+        }
+    }
+}
+
+/// Holders a chunk of quiet verdicts takes and the fewest that fork.
+const VERDICT_CHUNK: usize = 256;
+const VERDICT_MIN: usize = 1_024;
+
+/// The quiet verdicts' lease: each holder's own `Effects` and sim state,
+/// read.
+type Verdicted = (Entity, &'static Effects, Option<&'static SimState>);
+
+/// What a chunk of verdicts reads besides its rows: the known entries,
+/// moved in and given back, the pass's token and the step's sim time.
+struct VerdictShare {
+    known: Vec<Known>,
+    token: std::sync::Arc<()>,
+    sim: SimNow,
+}
+
+/// What [`Ticker::quiet`] answers for a holder, found from its own rows
+/// before the walk: `Live` where it would write (a claim, an ID's place) and
+/// must run itself.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Verdict {
+    Live,
+    /// `None`: the full step.
+    Full,
+    /// `Some(false)`.
+    Quiet,
+    /// `Some(true)`: quiet, its settle would check the sim's table.
+    Settles,
+}
+
+/// [`Ticker::quiet`]'s answer for one holder from its own rows, writing
+/// nothing.
+fn verdict_of(
+    share: &VerdictShare,
+    entity: Entity,
+    effects: &Effects,
+    state: Option<&SimState>,
+) -> Verdict {
+    if !effects.pending.is_empty() {
+        return Verdict::Full;
+    }
+    match known_quiet(&share.known, &share.token, effects) {
+        None => Verdict::Live,
+        Some(false) => Verdict::Full,
+        Some(true) => match (share.sim.now, state) {
+            (Some(now), Some(state)) if share.sim.in_process != Some(entity) => {
+                if state.due().is_some_and(|due| due <= now) {
+                    Verdict::Full
+                } else {
+                    Verdict::Settles
+                }
+            }
+            _ => Verdict::Quiet,
+        },
+    }
+}
+
+/// A chunk of verdicts, each with its holder's slot index.
+fn verdict_rows(
+    share: &VerdictShare,
+    rows: LeaseRows<'_, Verdicted>,
+    out: &mut Vec<(u32, Verdict)>,
+) {
+    for (entity, effects, state) in rows {
+        out.push((entity.id(), verdict_of(share, entity, effects, state)));
     }
 }
 
@@ -5632,6 +5857,15 @@ pub(crate) struct QuietWhenDue;
 #[derive(Default)]
 pub(crate) struct QuietSeen(pub(crate) usize);
 
+/// A test's counts of the walk's verdicts: those it trusted, and the walks
+/// whose verdicts forked.
+#[cfg(test)]
+#[derive(Default)]
+pub(crate) struct VerdictsTrusted {
+    pub(crate) trusted: usize,
+    pub(crate) forked: usize,
+}
+
 /// [`EFFECT_TICK`]'s state between steps, kept so a step allocates nothing
 /// once warm.
 #[derive(Default)]
@@ -5660,6 +5894,12 @@ struct Ticker {
     /// Each running look's sound want: its holder, serial, sound ID and
     /// whether this step kept it.
     sounds: Vec<(Entity, u64, String, bool)>,
+    /// A forked count-down's holders it did not count, in row order.
+    not_counted: Vec<NotCounted>,
+    /// The quiet walk's forked verdicts, by entity slot, and the fork's
+    /// outputs before they are placed.
+    verdicts: Vec<Verdict>,
+    found: Vec<(u32, Verdict)>,
 }
 
 impl Ticker {
@@ -5694,12 +5934,16 @@ impl Ticker {
         // A stopped holder's instances wait: it takes the full tick with no
         // time, which still queues its pending effects and lists its looks.
         let stopped = Stopped::of(world);
-        for (entity, effects) in world.query_mut::<(Entity, &mut Effects)>() {
-            holders += 1;
-            if asking && !stopped.has(entity) && self.counting.count_down(effects, dt) {
-                counted += 1;
-            } else {
-                self.entities.push(entity);
+        if asking && workers::lease_forks::<Holders, ()>(world, COUNT_CHUNK, COUNT_MIN) {
+            (holders, counted) = self.count_forked(world, dt, &stopped);
+        } else {
+            for (entity, effects) in world.query_mut::<(Entity, &mut Effects)>() {
+                holders += 1;
+                if asking && !stopped.has(entity) && self.counting.count_down(effects, dt) {
+                    counted += 1;
+                } else {
+                    self.entities.push(entity);
+                }
             }
         }
         if asking {
@@ -5727,18 +5971,41 @@ impl Ticker {
         // World with sim holders asks, where they are the many: elsewhere
         // the check would only add to each holder's step (02's `spread`).
         let sim = present.sim.then(|| SimNow::of(world));
+        // Forked verdicts hold until the walk's first full step: before it
+        // the walk writes only a live holder's own `Effects`, the known
+        // entries' tail and the sim's table, which no verdict reads.
+        let mut trusted = sim.is_some_and(|sim| self.fork_verdicts(world, sim, entities.len()));
+        let judged = trusted;
+        let mut first_full = None;
         let mut table = false;
-        for &entity in &entities {
+        for (at, &entity) in entities.iter().enumerate() {
             let dt = if stopped.has(entity) { 0.0 } else { dt };
-            match sim.and_then(|sim| self.quiet(world, entity, sim)) {
-                Some(settles) => {
-                    if settles && !table {
-                        crate::sim::pass::ensure_table(world);
-                        table = true;
-                    }
+            let answer = match sim {
+                Some(sim) if trusted => self.trusted_quiet(world, entity, sim),
+                Some(sim) => self.quiet(world, entity, sim),
+                None => None,
+            };
+            if let Some(settles) = answer {
+                if settles && !table {
+                    crate::sim::pass::ensure_table(world);
+                    table = true;
                 }
-                None => self.tick_entity(world, entity, dt, present),
+            } else {
+                // The walk's first full step: no verdict holds past it.
+                if trusted {
+                    trusted = false;
+                    first_full = Some(at);
+                }
+                self.tick_entity(world, entity, dt, present);
             }
+        }
+        if judged {
+            log::debug!(
+                target: "effect_verdicts",
+                "{} holders walked, verdicts trusted for {}",
+                entities.len(),
+                first_full.unwrap_or(entities.len())
+            );
         }
         self.entities = entities;
         if !(self.lights.is_empty() && self.sounds.is_empty()) {
@@ -5750,6 +6017,134 @@ impl Ticker {
             std::mem::swap(&mut self.suppressed, &mut self.suppressed_now);
             self.suppressed_now.clear();
         }
+    }
+
+    /// The count-down pass forked over the holders' own `Effects` on the
+    /// World's map workers, in the pass's order (the query's): a holder
+    /// counts in place on any thread, against the known entries as the step
+    /// began; one the pass would claim or whose ID it would add is counted
+    /// again here, in row order, as are the pass's writes of the known
+    /// entries; the rest join the walk in row order. The holders and the
+    /// counted ones. Out of line, as [`Counting::count_down`] is: it runs once
+    /// a step, and [`Self::run`] stays the size it was.
+    #[inline(never)]
+    fn count_forked(&mut self, world: &mut World, dt: f32, stopped: &Stopped) -> (usize, usize) {
+        let holders = workers::lease_len::<Holders, ()>(world);
+        let share = CountShare {
+            known: std::mem::take(&mut self.counting.known),
+            token: std::sync::Arc::clone(&self.counting.token),
+            dt,
+            stopped: stopped.clone(),
+        };
+        let mut not_counted = std::mem::take(&mut self.not_counted);
+        let share = workers::lease_map::<Holders, (), _, _>(
+            world,
+            share,
+            COUNT_CHUNK,
+            COUNT_MIN,
+            &mut not_counted,
+            count_rows,
+        );
+        self.counting.known = share.known;
+        let mut redone = 0_usize;
+        for row in not_counted.drain(..) {
+            match row {
+                NotCounted::Full(entity) => self.entities.push(entity),
+                NotCounted::Redo(entity) => {
+                    redone += 1;
+                    let effects = world
+                        .get_mut::<Effects>(entity)
+                        .expect("a holder the lease lent");
+                    if !self.counting.count_down(effects, dt) {
+                        self.entities.push(entity);
+                    }
+                }
+            }
+        }
+        self.not_counted = not_counted;
+        let counted = holders - self.entities.len();
+        log::debug!(
+            target: "effect_countdown",
+            "{holders} holders forked, {counted} counted, {redone} counted again in place"
+        );
+        (holders, counted)
+    }
+
+    /// Every holder's [`Verdict`] for the walk, forked over its own rows on
+    /// the World's map workers and placed by entity slot; whether the walk
+    /// trusts them. A walk of `walked` holders under the minimum, or no
+    /// workers, and the walk checks each holder itself, as before. The test
+    /// build takes the verdicts at every walk, in place where they do not
+    /// fork, so each kit test's walk checks every verdict it trusts
+    /// ([`Self::trusted_quiet`]). Out of line, as [`Self::count_forked`] is.
+    #[inline(never)]
+    fn fork_verdicts(&mut self, world: &mut World, sim: SimNow, walked: usize) -> bool {
+        #[cfg(test)]
+        if world.has_resource::<NoQuiet>() || world.has_resource::<QuietWhenDue>() {
+            return false;
+        }
+        let forks = workers::forks(world, walked, VERDICT_CHUNK, VERDICT_MIN)
+            && workers::lease_forks::<Verdicted, ()>(world, VERDICT_CHUNK, VERDICT_MIN);
+        if !forks && !cfg!(test) {
+            return false;
+        }
+        #[cfg(test)]
+        if forks && let Some(counts) = world.get_resource_mut::<VerdictsTrusted>() {
+            counts.forked += 1;
+        }
+        let share = VerdictShare {
+            known: std::mem::take(&mut self.counting.known),
+            token: std::sync::Arc::clone(&self.counting.token),
+            sim,
+        };
+        let mut found = std::mem::take(&mut self.found);
+        found.clear();
+        let share = workers::lease_map::<Verdicted, (), _, _>(
+            world,
+            share,
+            VERDICT_CHUNK,
+            VERDICT_MIN,
+            &mut found,
+            verdict_rows,
+        );
+        self.counting.known = share.known;
+        let slots = found
+            .iter()
+            .map(|&(slot, _)| slot as usize + 1)
+            .max()
+            .unwrap_or(0);
+        if self.verdicts.len() < slots {
+            self.verdicts.resize(slots, Verdict::Live);
+        }
+        for &(slot, verdict) in &found {
+            self.verdicts[slot as usize] = verdict;
+        }
+        self.found = found;
+        true
+    }
+
+    /// [`Self::quiet`] from `entity`'s forked verdict, which holds while no
+    /// full step has run in the walk; a `Live` one runs it. The test build
+    /// checks each verdict it trusts against the holder's live check.
+    fn trusted_quiet(&mut self, world: &mut World, entity: Entity, sim: SimNow) -> Option<bool> {
+        let answer = match self.verdicts[entity.id() as usize] {
+            Verdict::Live => return self.quiet(world, entity, sim),
+            Verdict::Full => None,
+            Verdict::Quiet => Some(false),
+            Verdict::Settles => Some(true),
+        };
+        #[cfg(test)]
+        {
+            assert_eq!(
+                answer,
+                self.quiet(world, entity, sim),
+                "a forked verdict differs from {entity:?}'s live check"
+            );
+            if let Some(counts) = world.get_resource_mut::<VerdictsTrusted>() {
+                counts.trusted += 1;
+            }
+        }
+        answer
     }
 
     /// Whether `entity`'s step would change nothing (redo 8.11, KP10), and

@@ -2717,6 +2717,15 @@ struct QuietMarks {
 /// `reference` takes every holder's full step ([`NoQuiet`]); `control`
 /// passes over a due one ([`QuietWhenDue`]).
 fn quiet_world(reference: bool, control: bool) -> (World, Schedule, Vec<Entity>) {
+    quiet_world_with(reference, control, None)
+}
+
+/// [`quiet_world`] with `workers` in its World, so its walk's verdicts fork.
+fn quiet_world_with(
+    reference: bool,
+    control: bool,
+    workers: Option<tungsten_core::SystemWorkers>,
+) -> (World, Schedule, Vec<Entity>) {
     use crate::sim::{Calendar, SIM_PASS, SimPlugin};
 
     let (mut world, schedule) = rig_with(|schedule, world| {
@@ -2801,9 +2810,13 @@ fn quiet_world(reference: bool, control: bool) -> (World, Schedule, Vec<Entity>)
         world.insert_resource(NoQuiet);
     } else {
         world.insert_resource(QuietSeen::default());
+        world.insert_resource(VerdictsTrusted::default());
     }
     if control {
         world.insert_resource(QuietWhenDue);
+    }
+    if let Some(workers) = workers {
+        world.insert_resource(workers);
     }
     (world, schedule, holders)
 }
@@ -2902,8 +2915,18 @@ fn quiet_state(world: &World) -> Vec<String> {
 /// and hold the same state in both; the holders' steps the quiet World
 /// passed over, and whether it ran a look and traced a held status.
 fn quiet_pair(control: bool) -> (usize, bool, bool) {
+    let (seen, looked, held, _) = quiet_pair_with(control, None);
+    (seen, looked, held)
+}
+
+/// [`quiet_pair`] with `workers` in the quiet World; also the verdicts its
+/// walk trusted and the walks whose verdicts forked.
+fn quiet_pair_with(
+    control: bool,
+    workers: Option<tungsten_core::SystemWorkers>,
+) -> (usize, bool, bool, (usize, usize)) {
     let (mut old, mut old_schedule, old_holders) = quiet_world(true, false);
-    let (mut new, mut new_schedule, new_holders) = quiet_world(false, control);
+    let (mut new, mut new_schedule, new_holders) = quiet_world_with(false, control, workers);
     let (mut looked, mut held) = (false, false);
     for at in 0..600 {
         let was = quiet_step(&mut old, &mut old_schedule, &old_holders, at);
@@ -2918,7 +2941,13 @@ fn quiet_pair(control: bool) -> (usize, bool, bool) {
             .iter()
             .any(|entry| matches!(entry.kind, TraceKind::Skipped { action: "tick", .. }));
     }
-    (new.resource::<QuietSeen>().0, looked, held)
+    let counts = new.resource::<VerdictsTrusted>();
+    (
+        new.resource::<QuietSeen>().0,
+        looked,
+        held,
+        (counts.trusted, counts.forked),
+    )
 }
 
 /// Redo 8.11's KP10 (`quiet_holders`): over 600 steps, a World whose tick
@@ -2943,4 +2972,256 @@ fn quiet_holders_tick_to_the_full_steps_state_and_events_over_600_steps() {
 #[should_panic(expected = "the quiet ticker's World differs from the full steps'")]
 fn quiet_holders_a_due_holder_passed_over_drifts_from_the_full_steps() {
     quiet_pair(true);
+}
+
+/// The quiet holders' 600 steps with the walk's verdicts forked over the
+/// holders' rows on a forced pool, at 1, 2, 3, 4, 6 and 12 participants
+/// (chunks of 1, and of 7 at 3): the same events, trace and state as the
+/// World of full steps, each trusted verdict checked against the holder's
+/// live check as the walk reaches it, the verdicts taken in place at one
+/// participant and forked at two or more.
+#[test]
+fn quiet_holders_tick_alike_with_their_verdicts_forked_at_every_count() {
+    use tungsten_core::SystemWorkers;
+    for (participants, chunk) in [(1, 1), (2, 1), (3, 1), (3, 7), (4, 1), (6, 1), (12, 1)] {
+        let (seen, looked, held, (trusted, forked)) =
+            quiet_pair_with(false, Some(SystemWorkers::forced(participants, chunk)));
+        eprintln!(
+            "{participants} participants, chunks of {chunk}: {seen} passed over, \
+             {trusted} by verdicts, {forked} walks forked"
+        );
+        assert!(seen > 2000, "{seen} holders' steps passed over");
+        assert!(
+            looked && held,
+            "a look ran {looked}, a held status traced {held}"
+        );
+        assert!(
+            trusted > 0,
+            "{participants} participants: no verdict trusted"
+        );
+        assert_eq!(
+            forked > 0,
+            participants > 1,
+            "{participants} participants: {forked} walks forked their verdicts"
+        );
+    }
+}
+
+/// An entry ID past `COUNTING_ID`'s 48 bytes, which the counting pass never
+/// keeps.
+const LONG_ID: &str = "plain.a_name_long_enough_to_pass_the_counting_pass_limit";
+
+/// A World for the count-down's fork: 70 timed entries that only count, one
+/// with an ID too long to keep, one with a period and damage; holders and
+/// `workers` come later ([`count_step`]).
+fn count_world(workers: Option<tungsten_core::SystemWorkers>) -> (World, Schedule) {
+    let (mut world, schedule) = rig_with(|schedule, world| {
+        TagsPlugin::new().with_tags(STATUS).build(schedule, world);
+        StatsPlugin::new().build(schedule, world);
+        HealthPlugin.build(schedule, world);
+        crate::HitStopPlugin.build(schedule, world);
+        EffectsPlugin.build(schedule, world);
+    });
+    for i in 0..70_u16 {
+        insert(
+            &mut world,
+            &format!("plain.{i:02}"),
+            Effect::new().with_duration(0.4 + 0.03 * f32::from(i)),
+        );
+    }
+    insert(&mut world, LONG_ID, Effect::new().with_duration(1.2));
+    insert(
+        &mut world,
+        "ticking",
+        Effect::new()
+            .with_duration(1.5)
+            .with_period(0.1)
+            .with_damage(0.5),
+    );
+    if let Some(workers) = workers {
+        world.insert_resource(workers);
+    }
+    (world, schedule)
+}
+
+/// Step `at` of a [`count_world`], its holders in `holders`: each tenth step
+/// to 100, 24 new holders of entries the pass has not met (the 65th on past
+/// its 64 places), and a second entry on a third of the older ones; at 5
+/// holders of the long ID, at 7 of an inline entry, at 12 of `ticking`; at
+/// 15 a holder whose effects another World's pass read (`away`); each 25th
+/// step a hit stop on three holders; each 40th an entry left pending; two
+/// steps of no time; then the step. The applied and expired events, as
+/// lines.
+fn count_step(
+    world: &mut World,
+    schedule: &mut Schedule,
+    holders: &mut Vec<Entity>,
+    away: &Effects,
+    at: usize,
+) -> Vec<String> {
+    let apply = |world: &mut World, holder: Entity, effect: DataRef<Effect>| {
+        format!("{:?}", EffectRequest::new(holder, effect).apply(world))
+    };
+    let mut lines = Vec::new();
+    if at.is_multiple_of(10) && at < 100 {
+        for (k, &holder) in holders.iter().enumerate().step_by(3) {
+            let id = format!("plain.{:02}", (at / 10 * 11 + k) % 70);
+            lines.push(apply(world, holder, DataRef::by_id(&id)));
+        }
+        for k in 0..24 {
+            let holder = world.spawn_with((Health::new(50.0),));
+            let id = format!("plain.{:02}", (at / 10 * 7 + k) % 70);
+            lines.push(apply(world, holder, DataRef::by_id(&id)));
+            holders.push(holder);
+        }
+    }
+    let some = |holders: &[Entity], from: usize| -> Vec<Entity> {
+        holders
+            .iter()
+            .copied()
+            .skip(from)
+            .step_by(7)
+            .take(6)
+            .collect()
+    };
+    match at {
+        5 => {
+            for holder in some(holders, 1) {
+                lines.push(apply(world, holder, DataRef::by_id(LONG_ID)));
+            }
+        }
+        7 => {
+            for holder in some(holders, 2) {
+                let inline = DataRef::inline(Effect::new().with_duration(0.9));
+                lines.push(apply(world, holder, inline));
+            }
+        }
+        12 => {
+            for holder in some(holders, 3) {
+                lines.push(apply(world, holder, DataRef::by_id("ticking")));
+            }
+        }
+        15 => {
+            let guest = world.spawn_with((Health::new(50.0),));
+            world.insert(guest, away.clone());
+            holders.push(guest);
+        }
+        _ => {}
+    }
+    if at % 25 == 3 {
+        for holder in some(holders, 4).into_iter().take(3) {
+            crate::hit_stop(world, holder, 0.05);
+        }
+    }
+    if at % 40 == 20
+        && let Some(effects) = world.get_mut::<Effects>(holders[5])
+    {
+        effects.pending.push(DataRef::by_id("plain.03"));
+    }
+    let dt = if (30..32).contains(&at) { 0.0 } else { STEP };
+    step(world, schedule, dt);
+    lines.extend(
+        expired(world)
+            .into_iter()
+            .map(|event| format!("expired {event:?}")),
+    );
+    lines.extend(
+        applied(world)
+            .into_iter()
+            .map(|event| format!("applied {event:?}")),
+    );
+    lines
+}
+
+/// Each holder's instances: ID, stacks, time left's bits and counting place,
+/// with its health's bits, in entity order.
+fn count_state(world: &World) -> Vec<String> {
+    let mut rows: Vec<(u32, String)> = world
+        .query::<(Entity, &Effects, Option<&Health>)>()
+        .map(|(entity, effects, health)| {
+            let instances: Vec<(Option<&str>, u32, Option<u32>, u8)> = effects
+                .instances
+                .iter()
+                .map(|i| {
+                    (
+                        i.effect().id(),
+                        i.stacks(),
+                        i.left().map(f32::to_bits),
+                        i.slot.0,
+                    )
+                })
+                .collect();
+            let counted = effects.counted.0.is_some();
+            let health = health.map(|health| health.current().to_bits());
+            (
+                entity.id(),
+                format!(
+                    "{entity:?} {instances:?} pending {} counted {counted} health {health:?}",
+                    effects.pending.len()
+                ),
+            )
+        })
+        .collect();
+    rows.sort_unstable_by_key(|row| row.0);
+    rows.into_iter().map(|(_, row)| row).collect()
+}
+
+/// A holder's effects as another World's counting pass left them: its
+/// token and places that World's.
+fn away_effects() -> Effects {
+    let (mut away, mut schedule) = count_world(None);
+    let holder = away.spawn_with((Health::new(50.0),));
+    for id in ["plain.69", "plain.01"] {
+        EffectRequest::new(holder, DataRef::by_id(id)).apply(&mut away);
+    }
+    steps(&mut away, &mut schedule, 3);
+    let effects = away.get::<Effects>(holder).unwrap().clone();
+    assert!(effects.counted.0.is_some(), "the away pass read the holder");
+    effects
+}
+
+/// The count-down forked over its holders' rows on a forced pool, at 1, 2,
+/// 3, 4, 6 and 12 participants over chunks of 1, 2, 3, 7 and 64, steps as
+/// the pass in place: holders it claims, IDs it adds past its 64 places and
+/// one too long to keep, inline entries, a holder from another World's
+/// pass, stopped holders, a pending entry, steps of no time and holders
+/// whose time runs out. Each step's events, every instance's time left and
+/// counting place, and the holders' health match.
+#[test]
+fn a_forked_count_down_counts_as_the_pass_in_place_at_every_count_and_chunk() {
+    use tungsten_core::SystemWorkers;
+    const STEPS: usize = 120;
+    let away = away_effects();
+    let run = |workers: Option<SystemWorkers>| {
+        let (mut world, mut schedule) = count_world(workers);
+        let mut holders = Vec::new();
+        let mut steps = Vec::with_capacity(STEPS);
+        for at in 0..STEPS {
+            let lines = count_step(&mut world, &mut schedule, &mut holders, &away, at);
+            steps.push((lines, count_state(&world)));
+        }
+        let started = world
+            .get_resource::<SystemWorkers>()
+            .is_some_and(SystemWorkers::started);
+        (steps, started)
+    };
+    let (want, _) = run(None);
+    let full_steps = want.iter().flat_map(|(lines, _)| lines).count();
+    assert!(full_steps > 300, "{full_steps} events");
+    for participants in [1, 2, 3, 4, 6, 12] {
+        for chunk in [1, 2, 3, 7, 64] {
+            let (got, started) = run(Some(SystemWorkers::forced(participants, chunk)));
+            assert_eq!(
+                started,
+                participants > 1,
+                "{participants} participants, chunks of {chunk}: forked"
+            );
+            for (at, (got, want)) in got.iter().zip(&want).enumerate() {
+                assert!(
+                    got == want,
+                    "{participants} participants, chunks of {chunk}: step {at} differs"
+                );
+            }
+        }
+    }
 }

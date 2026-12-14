@@ -1,6 +1,6 @@
-# Workers and physics pass: systems on the workers, 01's worst physics frames (off-roadmap, part of 9.2) — draft
+# Workers and physics pass: systems on the workers, 01's worst physics frames (off-roadmap, part of 9.2)
 
-- **status:** draft
+- **status:** in progress
 - **goal:** Bring the sim rows toward 60 fps (16.7 ms at p50) and lower p50, p95 and p99 on every stress row, 01's tails first. Two tracks: a fork that lends a system's World columns to `D-311`'s map workers, with the systems it can take; and the physics of 01's worst frames. Each item is priced by a probe timed alone, landed against one base at its floor or restored, and judged on its neighbours' owned metrics too (`D-346`).
 - **non-goals:**
   - 9.1's budgets.
@@ -272,5 +272,24 @@ Round 2 not run. Round 1 changed done-when checks (Step 2's rows) and Q2's and Q
 | Step | Date | Verdict | Key numbers | Paths |
 | --- | --- | --- | --- | --- |
 | Plan | 2026-12-14 | written | gate sitting at `68ea5a2a`, every row `ok`; 43 agents in waves 1, 2 and 2b (two out-of-memory kills of the session); windows 1 and 2 | `perf-runs/20261213T110956Z-sitting/`, `perf-runs/20261213-systems-solver/` |
+| 1 FORK | 2026-12-14 | kept | Own moves against the gate (`tools/step_delta.py`, two pairs; sim-fast and sim reran):
+
+- `sim-fast` `effect_tick` p50 1.439 → 0.384 ms (−73 %, floor −40 %); `e01-stress` `ball_look` p50 0.945 → 0.335 (−64.5 %, floor −40 %).
+- `stage.total` p50 / p95: `sim-fast` −0.75 / −0.99 (p99 −1.09), `e01-stress` −1.01 / −1.07, `e01-shock` −0.64 / −1.05, `sim-work` −0.51 / −0.53, `sim-sweep` −0.42 / +0.09, `sim` −0.40 / −0.12, `sim-front` −0.29 / −0.67, `e01-pit` −0.13 / −0.27.
+- All 15 rows `ok`; 30 of 30 judged pairs' digests equal. `sim-fast` `navigate` p50 read `regressed` in one rerun pair only (+0.13 ms), not in the other.
+- Base binary `c6bb22e5`.
+
+Checks:
+
+- core 2,038 passed, kit 2,238, `kit_recipes` 387 serially and at 2, 3, 4, 6 and 12 workers, `guards_` 43, 01 536, clippy clean; after the review's fixes, core 1,970 lib tests passed and clippy is clean.
+- Stills 9 of 9; digests 14 of 14 at 6, 1 and 2 workers; states 10 of 10.
+
+`/code-review xhigh`: no bug, 7 nits.
+
+- Fixed: a lease whose worker ended now drops the pool, as `map` does; `out` after a panic is documented as unspecified; `LOOK_CHUNK`'s cost measured (80 ns a ball); the decision added (`D-347`).
+- Standing:
+  - `known` is lost on a caught panic in `effect_tick`: release builds abort on panic (`D-041`), so only a test that catches one could see it.
+  - The lease's tests sit in `mod lease_tests`, because `workers.rs` already holds `mod tests`.
+  - Archetype matching runs four times a fork: that cost is inside the measured gain. | `perf-runs/20261214T033659Z-sitting/`, `perf-runs/20261213-systems-solver/step1/` |
 
 ## Follow-ups

@@ -12,18 +12,28 @@
 //! `Sync` are bounds of the call alone (`D-131`), never of a component or a
 //! resource.
 //!
+//! A system whose work is a row loop over World columns calls
+//! [`lease_map`] instead: its query's columns are lent to the same threads
+//! by value ([`crate::ecs::lease`]), read columns whole and written ones in
+//! owned chunks of rows that come home in index order, so the World and the
+//! outputs are one serial loop's bit for bit at every worker count.
+//!
 //! [`SystemWorkers`] holds the participants. `App::run` inserts it at the
 //! physics step's count; `App::new`, the harness, the tests and the counter
 //! guards insert none, so their maps run serially.
 
+use std::any::Any;
 use std::fmt;
 use std::ops::Range;
+use std::panic::AssertUnwindSafe;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, mpsc};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use crate::ecs::World;
+use crate::ecs::lease::{LeaseData, LeaseRows};
+use crate::ecs::query::{QueryData, QueryFilter};
 
 /// How long the calling thread spins for a worker's answer before it blocks:
 /// a map's shares end within microseconds of its own.
@@ -304,6 +314,393 @@ pub fn forks(world: &World, len: usize, chunk: usize, min: usize) -> bool {
         .is_some_and(|workers| workers.forks(len, chunk, min))
 }
 
+/// The rows a [`lease_map`] of `Q` over `F` lends: the rows of every
+/// matching archetype, which is the fork's length.
+#[must_use]
+pub fn lease_len<Q: LeaseData, F: QueryFilter>(world: &World) -> usize {
+    world.lease_len::<Q, F>()
+}
+
+/// Whether [`lease_map`] of `Q` over `F` forks on the World's
+/// [`SystemWorkers`], its length the rows the lease lends.
+#[must_use]
+pub fn lease_forks<Q: LeaseData, F: QueryFilter>(world: &World, chunk: usize, min: usize) -> bool {
+    world
+        .get_resource::<SystemWorkers>()
+        .is_some_and(|workers| {
+            workers.participants > 1 && workers.forks(world.lease_len::<Q, F>(), chunk, min)
+        })
+}
+
+/// `f` over the rows of every archetype that matches `Q` and `F`, in the
+/// query's order (archetype order, then row order), `Q`'s columns lent for
+/// the call: forked on the World's [`SystemWorkers`] as [`map`] forks, its
+/// length the rows ([`lease_forks`]); one call `f` per archetype in place
+/// otherwise, where nothing moves and the walk is the query's own. Returns
+/// `shared`.
+///
+/// Forked, each archetype's rows are cut into chunks of `chunk` (fixed by the
+/// rows and the chunk alone, never by the participants): a read item's
+/// column moves whole into the fork, a written item's moves into the chunks,
+/// each row's value moved once out and once back, and every column is home
+/// in index order before the call returns. Each participant claims chunks
+/// through one counter; each chunk's outputs go to `out` in index order. `f`
+/// writes only the rows it is handed and appends their outputs, so the World
+/// and `out` equal the serial call's whenever each row's writes and outputs
+/// depend only on that row and `shared`: no sum across rows inside `f`, no
+/// interior mutability in `shared`, no memo that answers by chunk. `start`
+/// counts rows in the lease's order, so an output tagged with it names the
+/// row the serial pass would.
+///
+/// No row can move and nothing structural can happen while the columns are
+/// out: the call holds `&mut World` from take to restore. A row that needs a
+/// spawn, a despawn, an event or a first-come shared write gives an output,
+/// and the caller applies it afterwards in the outputs' order, the serial
+/// pass's.
+///
+/// # Panics
+///
+/// When `f` panicked, with the payload of the first chunk in the lease's
+/// order that panicked, which is the serial call's, after every column is
+/// back (the rows' values then any mix of written and unwritten, and `out`
+/// unspecified: the serial path keeps what the rows before the panic pushed,
+/// the forked path pushes nothing); when the lease names a component or the
+/// entity twice, before anything moves.
+pub fn lease_map<Q, F, S, O>(
+    world: &mut World,
+    shared: S,
+    chunk: usize,
+    min: usize,
+    out: &mut Vec<O>,
+    f: fn(&S, LeaseRows<'_, Q>, &mut Vec<O>),
+) -> S
+where
+    Q: LeaseData,
+    F: QueryFilter,
+    S: Send + Sync + 'static,
+    O: Send + 'static,
+{
+    Q::check_entities();
+    if !lease_forks::<Q, F>(world, chunk, min) {
+        lease_serial::<Q, F, S, O>(world, &shared, out, f);
+        return shared;
+    }
+    let workers = world.resource_mut::<SystemWorkers>();
+    let chunk = workers.chunk(chunk);
+    // Out of `self` for the fork, as `map` takes it: an unwinding that
+    // leaves this call drops it, joining its threads.
+    let mut pool = workers
+        .pool
+        .take()
+        .unwrap_or_else(|| Box::new(workers.start()));
+    let (shared, failed, broken) =
+        lease_fork::<Q, F, S, O>(world, &mut pool, shared, chunk, out, f);
+    // A share's panic is caught on its thread, which answers and parks
+    // again: the pool stays whole. A worker that ended (a refused send, a
+    // share never answered) breaks it: it is dropped, as `map` drops its
+    // pool on a panic, and the next fork starts fresh threads.
+    if !broken {
+        world.resource_mut::<SystemWorkers>().pool = Some(pool);
+    }
+    if let Some(payload) = failed {
+        std::panic::resume_unwind(payload);
+    }
+    shared
+}
+
+/// [`lease_map`] in place: one call a matching archetype with rows, over the
+/// query's own slices, as the query's own pass.
+fn lease_serial<Q, F, S, O>(
+    world: &mut World,
+    shared: &S,
+    out: &mut Vec<O>,
+    f: fn(&S, LeaseRows<'_, Q>, &mut Vec<O>),
+) where
+    Q: LeaseData,
+    F: QueryFilter,
+{
+    let mut start = 0;
+    for (rows, slices) in world.query_mut_slices_filtered::<Q::Query<'_>, F>() {
+        let iter = <Q::Query<'_> as QueryData<'_>>::iter(slices, rows);
+        f(shared, LeaseRows::new(start, iter), out);
+        start += rows;
+    }
+}
+
+/// A value alone on its cache lines, so participants' chunk locks and
+/// answer slots share none.
+#[repr(align(64))]
+struct Padded<T>(T);
+
+/// One chunk of a lease: its archetype's place in the lease, its rows
+/// there, its first row's index in the lease's order and its written sides.
+struct LeaseChunk<P> {
+    arch: usize,
+    rows: Range<usize>,
+    start: usize,
+    part: P,
+}
+
+/// A participant's outputs, per chunk it took in rising order the chunk's
+/// index and output count, and the first chunk whose `f` panicked, with the
+/// panic.
+struct LeaseTaken<O> {
+    out: Vec<O>,
+    spans: Vec<(usize, usize)>,
+    failed: Option<(usize, Box<dyn Any + Send>)>,
+}
+
+impl<O> LeaseTaken<O> {
+    fn new() -> Self {
+        Self {
+            out: Vec::new(),
+            spans: Vec::new(),
+            failed: None,
+        }
+    }
+}
+
+struct LeaseJob<S, Q: LeaseData, O> {
+    shared: S,
+    lents: Vec<Q::Lent>,
+    chunks: Vec<Padded<Mutex<LeaseChunk<Q::Part>>>>,
+    next: AtomicUsize,
+    /// The lowest chunk whose `f` panicked, or `usize::MAX`: a chunk past it
+    /// would run rows the serial call never reached, so it is not run.
+    failed: AtomicUsize,
+    f: fn(&S, LeaseRows<'_, Q>, &mut Vec<O>),
+    /// A participant's outputs, the caller's first.
+    results: Vec<Padded<Mutex<Option<LeaseTaken<O>>>>>,
+}
+
+impl<S, Q, O> Share for LeaseJob<S, Q, O>
+where
+    S: Send + Sync,
+    Q: LeaseData,
+    O: Send,
+{
+    fn run(&self, participant: usize) {
+        let mut taken = LeaseTaken::new();
+        loop {
+            let index = self.next.fetch_add(1, Ordering::Relaxed);
+            if index >= self.chunks.len() {
+                break;
+            }
+            // Every chunk below a failed one was claimed before it and runs.
+            if self.failed.load(Ordering::Relaxed) < index {
+                continue;
+            }
+            // Each chunk is claimed once, so its lock is never contended. The
+            // panic of `f` is caught under the lock, which it leaves unpoisoned.
+            let mut chunk = self.chunks[index]
+                .0
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            let LeaseChunk {
+                arch,
+                rows,
+                start,
+                part,
+            } = &mut *chunk;
+            let before = taken.out.len();
+            let out = &mut taken.out;
+            let ran = std::panic::catch_unwind(AssertUnwindSafe(|| {
+                let slices = Q::slices(&self.lents[*arch], part, rows.clone());
+                let iter = <Q::Query<'_> as QueryData<'_>>::iter(slices, rows.len());
+                (self.f)(&self.shared, LeaseRows::new(*start, iter), out);
+            }));
+            match ran {
+                Ok(()) => taken.spans.push((index, taken.out.len() - before)),
+                Err(payload) => {
+                    self.failed.fetch_min(index, Ordering::Relaxed);
+                    taken.out.truncate(before);
+                    // Claims rise, so a participant's first failure is its lowest.
+                    taken.failed.get_or_insert((index, payload));
+                }
+            }
+        }
+        *self.results[participant]
+            .0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = Some(taken);
+    }
+}
+
+/// The forked lease on `pool`: the columns out, cut, run, joined and put
+/// back, then the outputs laid out by chunk. Returns `shared` and, when a
+/// share panicked, the panic to resume once the columns are back.
+#[inline(never)]
+#[allow(clippy::type_complexity)]
+fn lease_fork<Q, F, S, O>(
+    world: &mut World,
+    pool: &mut Pool,
+    shared: S,
+    chunk: usize,
+    out: &mut Vec<O>,
+    f: fn(&S, LeaseRows<'_, Q>, &mut Vec<O>),
+) -> (S, Option<Box<dyn Any + Send>>, bool)
+where
+    Q: LeaseData,
+    F: QueryFilter,
+    S: Send + Sync + 'static,
+    O: Send + 'static,
+{
+    let threads = pool
+        .threads
+        .get_mut()
+        .unwrap_or_else(PoisonError::into_inner);
+    if threads.senders.is_empty() {
+        // Every spawn was refused: the calling thread leases alone.
+        lease_serial::<Q, F, S, O>(world, &shared, out, f);
+        return (shared, None, false);
+    }
+    let mut leased = world.lease_take::<Q, F>();
+    // Each archetype's rows in chunks; its written columns move into them
+    // from the back, so the drains shift nothing and the columns keep their
+    // room for the rows' return.
+    let mut chunks: Vec<Padded<Mutex<LeaseChunk<Q::Part>>>> = Vec::new();
+    let mut start = 0;
+    for (arch, &(_, rows)) in leased.archetypes.iter().enumerate() {
+        let first = chunks.len();
+        let mut from = 0;
+        while from < rows {
+            let to = (from + chunk).min(rows);
+            chunks.push(Padded(Mutex::new(LeaseChunk {
+                arch,
+                rows: from..to,
+                start: start + from,
+                part: Q::Part::default(),
+            })));
+            from = to;
+        }
+        let whole = &mut leased.wholes[arch];
+        for piece in chunks[first..].iter_mut().rev() {
+            let piece = piece.0.get_mut().unwrap_or_else(PoisonError::into_inner);
+            Q::split_tail(whole, piece.rows.start, &mut piece.part);
+        }
+        start += rows;
+    }
+    let count = chunks.len();
+    // A fork wakes no more workers than it has chunks to share.
+    let wake = threads.senders.len().min(count.saturating_sub(1));
+    let mut results: Vec<Padded<Mutex<Option<LeaseTaken<O>>>>> = Vec::new();
+    results.resize_with(threads.senders.len() + 1, || Padded(Mutex::new(None)));
+    // A worker left asleep answers nothing: its slot reads as empty.
+    for slot in &mut results[wake + 1..] {
+        *slot.0.get_mut().unwrap_or_else(PoisonError::into_inner) = Some(LeaseTaken::new());
+    }
+    let job = Arc::new(LeaseJob {
+        shared,
+        lents: std::mem::take(&mut leased.lents),
+        chunks,
+        next: AtomicUsize::new(0),
+        failed: AtomicUsize::new(usize::MAX),
+        f,
+        results,
+    });
+    // The columns are out: nothing here may panic before they are back. A
+    // worker that ended takes no share and answers nothing: its slot reads
+    // as empty, and the others and the caller claim its chunks.
+    let mut sent = 0;
+    // A worker that ended leaves the pool broken: the caller drops it.
+    let mut broken = false;
+    for (worker, sender) in threads.senders.iter().enumerate().take(wake) {
+        let share: Arc<dyn Share> = job.clone();
+        if sender.send(share).is_ok() {
+            sent += 1;
+        } else {
+            broken = true;
+            *job.results[worker + 1]
+                .0
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner) = Some(LeaseTaken::new());
+        }
+    }
+    // `f`'s panics are caught per chunk inside `run`; this one catches the
+    // lease's own, so the columns come back first all the same.
+    let mine = std::panic::catch_unwind(AssertUnwindSafe(|| job.run(0))).err();
+    let waited = Instant::now();
+    for _ in 0..sent {
+        loop {
+            match threads.answers.try_recv() {
+                Ok(_) => break,
+                Err(mpsc::TryRecvError::Empty) if waited.elapsed() < ANSWER_SPIN => {
+                    std::hint::spin_loop();
+                }
+                Err(_) => {
+                    threads
+                        .answers
+                        .recv()
+                        .expect("a map worker ended before its pool");
+                    break;
+                }
+            }
+        }
+    }
+    let job = Arc::try_unwrap(job)
+        .ok()
+        .expect("every map worker drops its share before it answers");
+    let LeaseJob {
+        shared,
+        lents,
+        chunks,
+        results,
+        ..
+    } = job;
+    // Every chunk comes home in index order, a failed one's too.
+    for piece in chunks {
+        let LeaseChunk { arch, mut part, .. } =
+            piece.0.into_inner().unwrap_or_else(PoisonError::into_inner);
+        Q::rejoin(&mut leased.wholes[arch], &mut part);
+    }
+    leased.lents = lents;
+    world.lease_restore(leased);
+    // The first chunk in the lease's order that panicked holds the serial
+    // call's panic: its rows run in order, as the serial call's do.
+    let mut failed: Option<(usize, Box<dyn Any + Send>)> = None;
+    let mut silent = false;
+    let mut taken = Vec::with_capacity(results.len());
+    for slot in results {
+        // `None` is unreachable while `run` catches `f`: a participant that
+        // never answered failed outside its chunks.
+        let Some(mut slot) = slot.0.into_inner().unwrap_or_else(PoisonError::into_inner) else {
+            silent = true;
+            taken.push(LeaseTaken::new());
+            continue;
+        };
+        if let Some((at, payload)) = slot.failed.take()
+            && failed.as_ref().is_none_or(|&(lowest, _)| at < lowest)
+        {
+            failed = Some((at, payload));
+        }
+        taken.push(slot);
+    }
+    let failed = failed.map(|(_, payload)| payload).or(mine).or_else(|| {
+        silent.then(|| {
+            Box::new("a worker's share of a system's lease panicked") as Box<dyn Any + Send>
+        })
+    });
+    if failed.is_some() {
+        return (shared, failed, broken || silent);
+    }
+    // A participant claims its chunks in rising order, so its outputs are in
+    // chunk order: the chunks are laid out by index from the counts.
+    let mut at = vec![(0usize, 0usize); count];
+    let mut total = 0;
+    for (participant, slot) in taken.iter().enumerate() {
+        for &(chunk, count) in &slot.spans {
+            at[chunk] = (participant, count);
+            total += count;
+        }
+    }
+    let mut outputs: Vec<_> = taken.into_iter().map(|slot| slot.out.into_iter()).collect();
+    out.reserve(total);
+    for &(participant, count) in &at {
+        out.extend(outputs[participant].by_ref().take(count));
+    }
+    (shared, None, broken)
+}
+
 /// A fork's share as a participant runs it.
 trait Share: Send + Sync {
     /// Claims chunks until none is left, keeping the outputs for the caller.
@@ -475,3 +872,7 @@ impl Drop for Pool {
 #[cfg(test)]
 #[path = "tests/workers.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "tests/lease.rs"]
+mod lease_tests;
