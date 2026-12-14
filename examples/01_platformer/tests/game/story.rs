@@ -14,7 +14,8 @@ use glam::Vec2;
 use tungsten::core::ui::UiKey;
 use tungsten::core::{CameraController, Entity, KeyCode, SaveId, Saved, Time, Transform};
 use tungsten::kit::{
-    Barks, Dialogue, Flags, Interactable, Inventory, QuestStatus, Quests, centre_of, cutscene,
+    Barks, Damaged, Dialogue, Flags, Health, Interactable, Inventory, QuestStatus, Quests,
+    centre_of, cutscene,
 };
 use tungsten::story::DIALOGUE_SCREEN;
 use tungsten::testing::UiHarness;
@@ -280,6 +281,68 @@ fn the_second_greeting_wraps_inside_the_box() {
         && text.max.x <= card.max.x
         && text.max.y <= card.max.y;
     assert!(inside, "the line's text {text:?} inside the box {card:?}");
+}
+
+/// The frame's hits on `entity`: each its amount and its source's prefab,
+/// save ID and body centre.
+fn hits_on(harness: &UiHarness, entity: Entity) -> Vec<String> {
+    let world = harness.world();
+    let source = |source: Entity| {
+        let saved = world.get::<Saved>(source);
+        let prefab = saved.and_then(Saved::prefab).unwrap_or("?");
+        let at = centre_of(world, source);
+        format!("{prefab} {:?} at {at:?}", saved.map(Saved::id))
+    };
+    let hits = harness.harness().events::<Damaged>();
+    hits.filter(|hit| hit.entity == entity)
+        .map(|hit| format!("{} from {:?}", hit.amount, hit.source.map(source)))
+        .collect()
+}
+
+#[test]
+fn the_intro_plays_out_with_the_courier_whole() {
+    // Every foe awake, unlike `begin`'s calm: the courier waits 5 s by the
+    // cellar's door, then 5 s at the lamplighter, and calls him.
+    let (mut harness, _) = run();
+    art(&mut harness);
+    let player = player_entity(&harness);
+    let mut hits = Vec::new();
+    for name in [level::rooms::DOOR, PLACE] {
+        let feet = level::marker(harness.world(), name).expect("the map's marker");
+        teleport(
+            &mut harness,
+            player,
+            feet - Vec2::new(0.0, player_half().y + 0.5),
+        );
+        for _ in 0..300 {
+            harness.step(1);
+            hits.extend(hits_on(&harness, player));
+        }
+    }
+    for frame in 0..900 {
+        match frame {
+            0 => harness.harness_mut().press_action("interact"),
+            1 => harness.harness_mut().release_action("interact"),
+            _ if frame > 1 && node(&harness).is_some() => break,
+            _ => {}
+        }
+        harness.step(1);
+        hits.extend(hits_on(&harness, player));
+    }
+    assert_eq!(
+        node(&harness).as_deref(),
+        Some("greet"),
+        "the intro ends at his talk"
+    );
+    assert!(
+        hits.is_empty(),
+        "the courier hit by the door, at the lamplighter or in the intro: {hits:?}"
+    );
+    let health = harness
+        .world()
+        .get::<Health>(player)
+        .expect("the courier's health");
+    assert_eq!(health.current(), health.max(), "the courier whole");
 }
 
 #[test]

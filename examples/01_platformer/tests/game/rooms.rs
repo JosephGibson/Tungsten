@@ -10,10 +10,13 @@ use example_01_platformer::game;
 use example_01_platformer::save;
 use example_01_platformer::shell::{self as game_shell, RunStart};
 use glam::Vec2;
+use tungsten::WindowSize;
 use tungsten::areas::{self, Areas};
 use tungsten::core::assets::room::{PlaceShape, RoomRegistry};
 use tungsten::core::post::ScreenFade;
-use tungsten::core::{CameraBounds, CameraRig, Entity, Position, SaveId, Saved, Time, Transform};
+use tungsten::core::{
+    CameraBounds, CameraRig, CameraState, Entity, Position, SaveId, Saved, Time, Transform,
+};
 use tungsten::kit::{GroundItem, Interactor, Inventory};
 use tungsten::testing::UiHarness;
 
@@ -151,6 +154,26 @@ fn the_door_travels_to_the_cellar_behind_a_fade_with_no_banner() {
     assert!(seen.is_empty(), "no banner: {seen:?}");
     let now = harness.world().resource::<Run>().area.clone();
     assert_eq!(now, area, "the run's area stays the ravine's");
+}
+
+#[test]
+fn the_cellars_view_keeps_inside_its_box() {
+    // 16:9, the height's fit; 32:9, the width's; and a tall window.
+    let mut harness = in_cellar();
+    for (width, height) in [(1280, 720), (2560, 720), (720, 1280)] {
+        harness
+            .world_mut()
+            .insert_resource(WindowSize { width, height });
+        harness.step(60);
+        let camera = *harness.world().resource::<CameraState>();
+        let (min, max) = camera.visible_world_aabb(width as f32, height as f32);
+        let (low, high) = CELLAR;
+        let inside = min.cmpge(low - 0.5).all() && max.cmple(high + 0.5).all();
+        assert!(
+            inside,
+            "at {width}x{height} the view {min}..{max} inside the cellar's box {low}..{high}"
+        );
+    }
 }
 
 #[test]

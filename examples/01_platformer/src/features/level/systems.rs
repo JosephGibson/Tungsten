@@ -4,13 +4,13 @@
 use std::f32::consts::TAU;
 
 use glam::{Vec2, Vec3};
-use tungsten::SceneEntity;
 use tungsten::core::{
     AmbientLight, AssetRegistry, CameraBounds, CameraRig, Collider, Entity, Light, LightKind,
     MaterialRegistry, Position, Settings, Shape, Sprite, TilemapRegistry, Time, Transform,
     Visibility, World,
 };
 use tungsten::kit::{LocalOffset, spawn_child};
+use tungsten::{SceneEntity, WindowSize};
 
 use super::components::{Area, AreaLight, Glow, GlowParts, Zoom};
 use super::{
@@ -38,21 +38,32 @@ pub const PLAYER_LIGHT_PRIORITY: u8 = 1;
 /// [`CAMERA_ROWS`](super::CAMERA_ROWS) rows of tiles in the window's height, takes the
 /// player's [`Zoom`], and keeps to the box of the room the player stands in
 /// ([`rooms::room_at`]), else the map's: in the frame a travel lands it,
-/// before the camera's update takes the travel's cut.
+/// before the camera's update takes the travel's cut. In a room the zoom
+/// rises, never falls, to the least at which the view fits the room's box.
 pub fn zoom(world: &mut World) {
     let Some(player) = world.get_resource::<Run>().map(|run| run.player) else {
         return;
     };
     let zoom = world.get_resource::<Zoom>().map_or(1.0, |zoom| zoom.0);
     let at = world.get::<Position>(player).map_or(Vec2::ZERO, |at| at.0);
-    let bounds = rooms::room_at(world, at)
-        .map(|(_, far)| (rooms::ROOMS_AT, far))
+    let room = rooms::room_at(world, at).map(|(_, far)| far - rooms::ROOMS_AT);
+    let bounds = room
+        .map(|size| (rooms::ROOMS_AT, rooms::ROOMS_AT + size))
         .or_else(|| {
             let map = world.get_resource::<TilemapRegistry>()?.get(MAP)?;
             Some((Vec2::ZERO, map.pixel_size()))
         });
+    // The window's width over its height, as the camera reads it.
+    let aspect = world
+        .get_resource::<WindowSize>()
+        .map_or(16.0 / 9.0, |window| {
+            window.width as f32 / window.height.max(1) as f32
+        });
     if let Some(rig) = world.get_mut::<CameraRig>(player) {
-        rig.zoom = zoom;
+        let fit = room.zip(rig.view_height).map_or(0.0, |(size, height)| {
+            (height / size.y).max(height * aspect / size.x)
+        });
+        rig.zoom = zoom.max(fit);
         if let Some((min, max)) = bounds {
             rig.bounds = Some(CameraBounds::new(min, max));
         }

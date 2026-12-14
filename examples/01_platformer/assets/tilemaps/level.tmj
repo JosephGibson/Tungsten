@@ -1288,7 +1288,7 @@
         {"height": 0, "id": 827, "name": "aqueduct crawler c", "point": true, "properties": [], "rotation": 0, "type": "crawler", "visible": true, "width": 0, "x": 8800.0, "y": 2499.0},
         {"height": 0, "id": 828, "name": "ravine bat a", "point": true, "properties": [], "rotation": 0, "type": "bat", "visible": true, "width": 0, "x": 10464.0, "y": 2176},
         {"height": 0, "id": 829, "name": "ravine bat b", "point": true, "properties": [], "rotation": 0, "type": "bat", "visible": true, "width": 0, "x": 10976.0, "y": 2176},
-        {"height": 0, "id": 830, "name": "ravine bat c", "point": true, "properties": [], "rotation": 0, "type": "bat", "visible": true, "width": 0, "x": 13408.0, "y": 3712},
+        {"height": 0, "id": 830, "name": "ravine bat c", "point": true, "properties": [], "rotation": 0, "type": "bat", "visible": true, "width": 0, "x": 11744.0, "y": 3200},
         {"height": 0, "id": 831, "name": "hollow wisp a", "point": true, "properties": [], "rotation": 0, "type": "wisp", "visible": true, "width": 0, "x": 14368.0, "y": 3744.0},
         {"height": 0, "id": 832, "name": "hollow wisp b", "point": true, "properties": [], "rotation": 0, "type": "wisp", "visible": true, "width": 0, "x": 15200.0, "y": 3680.0},
         {"height": 0, "id": 833, "name": "hollow wisp c", "point": true, "properties": [], "rotation": 0, "type": "wisp", "visible": true, "width": 0, "x": 15712.0, "y": 3712.0},
