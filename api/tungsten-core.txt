@@ -9795,6 +9795,59 @@ pub fn (C0)::put<S: tungsten_core::ecs::bundle::BundleSink>(self, &mut S)
 pub fn (C0)::with<B: tungsten_core::ecs::bundle::Bundle>(self, B) -> tungsten_core::ecs::bundle::Chain<Self, B> where Self: core::marker::Sized
 pub trait tungsten_core::ecs::bundle::BundleSink: tungsten_core::ecs::bundle::sealed::Sink
 pub fn tungsten_core::ecs::bundle::BundleSink::put<T: 'static>(&mut self, T)
+pub mod tungsten_core::ecs::lease
+pub struct tungsten_core::ecs::lease::LeaseColumns<'w>
+impl<'w> core::marker::Freeze for tungsten_core::ecs::lease::LeaseColumns<'w>
+impl<'w> !core::marker::Send for tungsten_core::ecs::lease::LeaseColumns<'w>
+impl<'w> !core::marker::Sync for tungsten_core::ecs::lease::LeaseColumns<'w>
+impl<'w> core::marker::Unpin for tungsten_core::ecs::lease::LeaseColumns<'w>
+impl<'w> core::marker::UnsafeUnpin for tungsten_core::ecs::lease::LeaseColumns<'w>
+impl<'w> !core::panic::unwind_safe::RefUnwindSafe for tungsten_core::ecs::lease::LeaseColumns<'w>
+impl<'w> !core::panic::unwind_safe::UnwindSafe for tungsten_core::ecs::lease::LeaseColumns<'w>
+pub struct tungsten_core::ecs::lease::LeaseRows<'a, Q: tungsten_core::ecs::lease::LeaseData>
+impl<'a, Q: tungsten_core::ecs::lease::LeaseData> tungsten_core::ecs::lease::LeaseRows<'a, Q>
+pub fn tungsten_core::ecs::lease::LeaseRows<'a, Q>::start(&self) -> usize
+impl<'a, Q: tungsten_core::ecs::lease::LeaseData> core::iter::traits::iterator::Iterator for tungsten_core::ecs::lease::LeaseRows<'a, Q>
+pub type tungsten_core::ecs::lease::LeaseRows<'a, Q>::Item = <Q as tungsten_core::ecs::lease::LeaseData>::Query
+pub fn tungsten_core::ecs::lease::LeaseRows<'a, Q>::next(&mut self) -> core::option::Option<Self::Item>
+pub fn tungsten_core::ecs::lease::LeaseRows<'a, Q>::size_hint(&self) -> (usize, core::option::Option<usize>)
+impl<'a, Q> core::marker::Freeze for tungsten_core::ecs::lease::LeaseRows<'a, Q> where <<Q as tungsten_core::ecs::lease::LeaseData>::Query as tungsten_core::ecs::query::QueryData<'a>>::Iter: core::marker::Freeze
+impl<'a, Q> core::marker::Send for tungsten_core::ecs::lease::LeaseRows<'a, Q> where <<Q as tungsten_core::ecs::lease::LeaseData>::Query as tungsten_core::ecs::query::QueryData<'a>>::Iter: core::marker::Send
+impl<'a, Q> core::marker::Sync for tungsten_core::ecs::lease::LeaseRows<'a, Q> where <<Q as tungsten_core::ecs::lease::LeaseData>::Query as tungsten_core::ecs::query::QueryData<'a>>::Iter: core::marker::Sync
+impl<'a, Q> core::marker::Unpin for tungsten_core::ecs::lease::LeaseRows<'a, Q> where <<Q as tungsten_core::ecs::lease::LeaseData>::Query as tungsten_core::ecs::query::QueryData<'a>>::Iter: core::marker::Unpin
+impl<'a, Q> core::marker::UnsafeUnpin for tungsten_core::ecs::lease::LeaseRows<'a, Q> where <<Q as tungsten_core::ecs::lease::LeaseData>::Query as tungsten_core::ecs::query::QueryData<'a>>::Iter: core::marker::UnsafeUnpin
+impl<'a, Q> core::panic::unwind_safe::RefUnwindSafe for tungsten_core::ecs::lease::LeaseRows<'a, Q> where <<Q as tungsten_core::ecs::lease::LeaseData>::Query as tungsten_core::ecs::query::QueryData<'a>>::Iter: core::panic::unwind_safe::RefUnwindSafe
+impl<'a, Q> core::panic::unwind_safe::UnwindSafe for tungsten_core::ecs::lease::LeaseRows<'a, Q> where <<Q as tungsten_core::ecs::lease::LeaseData>::Query as tungsten_core::ecs::query::QueryData<'a>>::Iter: core::panic::unwind_safe::UnwindSafe
+pub trait tungsten_core::ecs::lease::LeaseData: tungsten_core::ecs::lease::sealed::Data + 'static
+pub type tungsten_core::ecs::lease::LeaseData::Query<'a>: tungsten_core::ecs::query::QueryData<'a>
+impl<T0: tungsten_core::ecs::lease::LeaseItem, T1: tungsten_core::ecs::lease::LeaseItem, T2: tungsten_core::ecs::lease::LeaseItem, T3: tungsten_core::ecs::lease::LeaseItem, T4: tungsten_core::ecs::lease::LeaseItem, T5: tungsten_core::ecs::lease::LeaseItem, T6: tungsten_core::ecs::lease::LeaseItem, T7: tungsten_core::ecs::lease::LeaseItem> tungsten_core::ecs::lease::LeaseData for (T0, T1, T2, T3, T4, T5, T6, T7)
+pub type (T0, T1, T2, T3, T4, T5, T6, T7)::Query<'a> = (<T0 as tungsten_core::ecs::lease::LeaseItem>::Query, <T1 as tungsten_core::ecs::lease::LeaseItem>::Query, <T2 as tungsten_core::ecs::lease::LeaseItem>::Query, <T3 as tungsten_core::ecs::lease::LeaseItem>::Query, <T4 as tungsten_core::ecs::lease::LeaseItem>::Query, <T5 as tungsten_core::ecs::lease::LeaseItem>::Query, <T6 as tungsten_core::ecs::lease::LeaseItem>::Query, <T7 as tungsten_core::ecs::lease::LeaseItem>::Query)
+impl<T0: tungsten_core::ecs::lease::LeaseItem, T1: tungsten_core::ecs::lease::LeaseItem, T2: tungsten_core::ecs::lease::LeaseItem, T3: tungsten_core::ecs::lease::LeaseItem, T4: tungsten_core::ecs::lease::LeaseItem, T5: tungsten_core::ecs::lease::LeaseItem, T6: tungsten_core::ecs::lease::LeaseItem> tungsten_core::ecs::lease::LeaseData for (T0, T1, T2, T3, T4, T5, T6)
+pub type (T0, T1, T2, T3, T4, T5, T6)::Query<'a> = (<T0 as tungsten_core::ecs::lease::LeaseItem>::Query, <T1 as tungsten_core::ecs::lease::LeaseItem>::Query, <T2 as tungsten_core::ecs::lease::LeaseItem>::Query, <T3 as tungsten_core::ecs::lease::LeaseItem>::Query, <T4 as tungsten_core::ecs::lease::LeaseItem>::Query, <T5 as tungsten_core::ecs::lease::LeaseItem>::Query, <T6 as tungsten_core::ecs::lease::LeaseItem>::Query)
+impl<T0: tungsten_core::ecs::lease::LeaseItem, T1: tungsten_core::ecs::lease::LeaseItem, T2: tungsten_core::ecs::lease::LeaseItem, T3: tungsten_core::ecs::lease::LeaseItem, T4: tungsten_core::ecs::lease::LeaseItem, T5: tungsten_core::ecs::lease::LeaseItem> tungsten_core::ecs::lease::LeaseData for (T0, T1, T2, T3, T4, T5)
+pub type (T0, T1, T2, T3, T4, T5)::Query<'a> = (<T0 as tungsten_core::ecs::lease::LeaseItem>::Query, <T1 as tungsten_core::ecs::lease::LeaseItem>::Query, <T2 as tungsten_core::ecs::lease::LeaseItem>::Query, <T3 as tungsten_core::ecs::lease::LeaseItem>::Query, <T4 as tungsten_core::ecs::lease::LeaseItem>::Query, <T5 as tungsten_core::ecs::lease::LeaseItem>::Query)
+impl<T0: tungsten_core::ecs::lease::LeaseItem, T1: tungsten_core::ecs::lease::LeaseItem, T2: tungsten_core::ecs::lease::LeaseItem, T3: tungsten_core::ecs::lease::LeaseItem, T4: tungsten_core::ecs::lease::LeaseItem> tungsten_core::ecs::lease::LeaseData for (T0, T1, T2, T3, T4)
+pub type (T0, T1, T2, T3, T4)::Query<'a> = (<T0 as tungsten_core::ecs::lease::LeaseItem>::Query, <T1 as tungsten_core::ecs::lease::LeaseItem>::Query, <T2 as tungsten_core::ecs::lease::LeaseItem>::Query, <T3 as tungsten_core::ecs::lease::LeaseItem>::Query, <T4 as tungsten_core::ecs::lease::LeaseItem>::Query)
+impl<T0: tungsten_core::ecs::lease::LeaseItem, T1: tungsten_core::ecs::lease::LeaseItem, T2: tungsten_core::ecs::lease::LeaseItem, T3: tungsten_core::ecs::lease::LeaseItem> tungsten_core::ecs::lease::LeaseData for (T0, T1, T2, T3)
+pub type (T0, T1, T2, T3)::Query<'a> = (<T0 as tungsten_core::ecs::lease::LeaseItem>::Query, <T1 as tungsten_core::ecs::lease::LeaseItem>::Query, <T2 as tungsten_core::ecs::lease::LeaseItem>::Query, <T3 as tungsten_core::ecs::lease::LeaseItem>::Query)
+impl<T0: tungsten_core::ecs::lease::LeaseItem, T1: tungsten_core::ecs::lease::LeaseItem, T2: tungsten_core::ecs::lease::LeaseItem> tungsten_core::ecs::lease::LeaseData for (T0, T1, T2)
+pub type (T0, T1, T2)::Query<'a> = (<T0 as tungsten_core::ecs::lease::LeaseItem>::Query, <T1 as tungsten_core::ecs::lease::LeaseItem>::Query, <T2 as tungsten_core::ecs::lease::LeaseItem>::Query)
+impl<T0: tungsten_core::ecs::lease::LeaseItem, T1: tungsten_core::ecs::lease::LeaseItem> tungsten_core::ecs::lease::LeaseData for (T0, T1)
+pub type (T0, T1)::Query<'a> = (<T0 as tungsten_core::ecs::lease::LeaseItem>::Query, <T1 as tungsten_core::ecs::lease::LeaseItem>::Query)
+impl<T0: tungsten_core::ecs::lease::LeaseItem> tungsten_core::ecs::lease::LeaseData for (T0)
+pub type (T0)::Query<'a> = (<T0 as tungsten_core::ecs::lease::LeaseItem>::Query)
+pub trait tungsten_core::ecs::lease::LeaseItem: tungsten_core::ecs::lease::sealed::Item + 'static
+pub type tungsten_core::ecs::lease::LeaseItem::Query<'a>: tungsten_core::ecs::query::QueryItem<'a>
+impl tungsten_core::ecs::lease::LeaseItem for tungsten_core::Entity
+pub type tungsten_core::Entity::Query<'a> = tungsten_core::Entity
+impl<A: core::marker::Send + 'static> tungsten_core::ecs::lease::LeaseItem for &'static mut A
+pub type &'static mut A::Query<'a> = &'a mut A
+impl<A: core::marker::Send + 'static> tungsten_core::ecs::lease::LeaseItem for core::option::Option<&'static mut A>
+pub type core::option::Option<&'static mut A>::Query<'a> = core::option::Option<&'a mut A>
+impl<A: core::marker::Send + core::marker::Sync + 'static> tungsten_core::ecs::lease::LeaseItem for &'static A
+pub type &'static A::Query<'a> = &'a A
+impl<A: core::marker::Send + core::marker::Sync + 'static> tungsten_core::ecs::lease::LeaseItem for core::option::Option<&'static A>
+pub type core::option::Option<&'static A>::Query<'a> = core::option::Option<&'a A>
 pub mod tungsten_core::ecs::query
 pub struct tungsten_core::ecs::query::Columns<'w>
 impl<'w> core::marker::Freeze for tungsten_core::ecs::query::Columns<'w>
@@ -10203,6 +10256,8 @@ impl core::hash::Hash for tungsten_core::Entity
 pub fn tungsten_core::Entity::hash<__H: core::hash::Hasher>(&self, &mut __H)
 impl core::marker::Copy for tungsten_core::Entity
 impl core::marker::StructuralPartialEq for tungsten_core::Entity
+impl tungsten_core::ecs::lease::LeaseItem for tungsten_core::Entity
+pub type tungsten_core::Entity::Query<'a> = tungsten_core::Entity
 impl<'w> tungsten_core::ecs::query::QueryData<'w> for tungsten_core::Entity
 pub type tungsten_core::Entity::Iter = core::iter::adapters::copied::Copied<core::slice::iter::Iter<'w, tungsten_core::Entity>>
 pub type tungsten_core::Entity::Slices = &'w [tungsten_core::Entity]
@@ -20278,6 +20333,9 @@ impl core::marker::UnsafeUnpin for tungsten_core::workers::SystemWorkers
 impl core::panic::unwind_safe::RefUnwindSafe for tungsten_core::workers::SystemWorkers
 impl core::panic::unwind_safe::UnwindSafe for tungsten_core::workers::SystemWorkers
 pub fn tungsten_core::workers::forks(&tungsten_core::World, usize, usize, usize) -> bool
+pub fn tungsten_core::workers::lease_forks<Q: tungsten_core::ecs::lease::LeaseData, F: tungsten_core::ecs::query::QueryFilter>(&tungsten_core::World, usize, usize) -> bool
+pub fn tungsten_core::workers::lease_len<Q: tungsten_core::ecs::lease::LeaseData, F: tungsten_core::ecs::query::QueryFilter>(&tungsten_core::World) -> usize
+pub fn tungsten_core::workers::lease_map<Q, F, S, O>(&mut tungsten_core::World, S, usize, usize, &mut alloc::vec::Vec<O>, fn(&S, tungsten_core::ecs::lease::LeaseRows<'_, Q>, &mut alloc::vec::Vec<O>)) -> S where Q: tungsten_core::ecs::lease::LeaseData, F: tungsten_core::ecs::query::QueryFilter, S: core::marker::Send + core::marker::Sync + 'static, O: core::marker::Send + 'static
 pub fn tungsten_core::workers::map<S, O>(&mut tungsten_core::World, S, usize, usize, usize, &mut alloc::vec::Vec<O>, fn(&S, core::ops::range::Range<usize>, &mut alloc::vec::Vec<O>)) -> S where S: core::marker::Send + core::marker::Sync + 'static, O: core::marker::Send + 'static
 pub enum tungsten_core::Above
 pub tungsten_core::Above::Cut
@@ -23702,6 +23760,8 @@ impl core::hash::Hash for tungsten_core::Entity
 pub fn tungsten_core::Entity::hash<__H: core::hash::Hasher>(&self, &mut __H)
 impl core::marker::Copy for tungsten_core::Entity
 impl core::marker::StructuralPartialEq for tungsten_core::Entity
+impl tungsten_core::ecs::lease::LeaseItem for tungsten_core::Entity
+pub type tungsten_core::Entity::Query<'a> = tungsten_core::Entity
 impl<'w> tungsten_core::ecs::query::QueryData<'w> for tungsten_core::Entity
 pub type tungsten_core::Entity::Iter = core::iter::adapters::copied::Copied<core::slice::iter::Iter<'w, tungsten_core::Entity>>
 pub type tungsten_core::Entity::Slices = &'w [tungsten_core::Entity]
