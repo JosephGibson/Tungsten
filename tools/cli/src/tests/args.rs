@@ -46,6 +46,19 @@ fn the_three_commands_parse() {
 }
 
 #[test]
+fn engine_takes_nothing() {
+    assert_eq!(parse_str(&["engine"]), Ok(Command::Engine));
+    assert_eq!(
+        parse_str(&["engine", "docs"]),
+        Err(UsageError(
+            "`engine` takes no further argument, given `docs`".to_owned()
+        ))
+    );
+    assert!(parse_str(&["engine", "--json"]).is_err());
+    assert!(usage_for(&[OsString::from("engine"), OsString::from("x")]).contains("  engine "));
+}
+
+#[test]
 fn no_command_is_a_usage_error() {
     assert_eq!(
         parse_str(&[]),

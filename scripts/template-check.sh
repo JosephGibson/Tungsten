@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # The outside-copy check (D-123, D-183), behind `just template-check`, one of
 # the release checks: `tungsten new` makes a game in a fresh folder outside
-# the repository, as a game starts out, and the command line checks it, it
+# the repository, as a game starts out, and the command line checks it and
+# names its engine, this checkout, through `tungsten engine` (8.5); it
 # builds, tests, smoke-runs, describes itself and runs a script there against
-# this checkout's engine, and `tungsten package` archives it; the archive's
+# that engine, and `tungsten package` archives it; the archive's
 # binary smoke-runs too. Then two entries that leave their manifest's folder
 # must fail, a room must be made, applied to, queried, mapped, described,
 # checked, undone and redone through `tungsten level` (redo 7.12), a drawn
@@ -113,6 +114,15 @@ if ! in_copy "$tungsten" check >"$out" 2>&1 || [ "$(tail -1 "$out")" != "tungste
   exit 1
 fi
 echo "Clean check: OK"
+
+# `tungsten engine` (8.5) prints where the engine's files are: with the pins
+# at this checkout, the checkout, whose guide a game's reader opens.
+if ! engine_root="$(in_copy "$tungsten" engine)" || [ ! "$engine_root" -ef "$repo" ] ||
+  [ ! -f "$engine_root/docs/getting-started.md" ]; then
+  echo "error: tungsten engine in the copy printed '${engine_root:-}', not $repo with its guide" >&2
+  exit 1
+fi
+echo "Engine (tungsten engine: $engine_root, with docs/getting-started.md): OK"
 
 if ! in_copy cargo build --quiet; then
   echo "error: the copy does not build" >&2
@@ -843,4 +853,4 @@ if [ "$(grep -c '^tungsten.json: \|^input.json: ' "$out")" != 2 ] ||
   exit 1
 fi
 echo "Two seeded config errors: OK"
-echo "Template check passed: tungsten new's game checks, builds, tests, smoke-runs and packages outside the repository, edits and checks a room with tungsten level, takes drawn art through tungsten asset add, takes a family from brief to lock through tungsten asset, takes a feature, an enemy and a status through tungsten new's scaffolds, and check, level check and package fail where they should."
+echo "Template check passed: tungsten new's game checks, names its engine through tungsten engine, builds, tests, smoke-runs and packages outside the repository, edits and checks a room with tungsten level, takes drawn art through tungsten asset add, takes a family from brief to lock through tungsten asset, takes a feature, an enemy and a status through tungsten new's scaffolds, and check, level check and package fail where they should."

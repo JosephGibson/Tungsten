@@ -128,6 +128,9 @@ Commands:
               line's engine: ui_screen, ui_theme, room, tileset, batch (a
               level batch), script (a run script) or family (an asset
               family file)
+  engine      Print the root of the engine repository the game builds,
+              Cargo's checkout for a Git pin: its guide is in docs/ and
+              its API listings in api/
   asset add <file>...
               Copy drawn PNG and Aseprite files into the game, each named
               by its ID: list each in the manifest, a PNG as a sprite or
@@ -249,9 +252,10 @@ Options of asset review:
 `tungsten level --help` adds the batch commands and a worked example.
 
 Run every command but new <path> and schema in the game's folder. They
-need the game's engine to be the version of this command line. A command
-that runs the game prints its warnings and errors and leaves out its
-INFO log lines; RUST_LOG=info shows them."
+need the game's engine to be the version of this command line, all but
+engine, which prints where that engine is. A command that runs the game
+prints its warnings and errors and leaves out its INFO log lines;
+RUST_LOG=info shows them."
 );
 
 /// `tungsten level --help`, which `api/tungsten-cli.txt` records too: a
@@ -540,6 +544,9 @@ pub(crate) enum Command {
     Render(RenderArgs),
     /// Print or write a file format's JSON Schema.
     Schema(SchemaArgs),
+    /// Print the root of the engine the game in the current folder builds
+    /// (8.5).
+    Engine,
     /// Edit, read, check or render the game's rooms (redo 7.12).
     Level(LevelArgs),
     /// Copy drawn images into the game and list them (redo 8.3).
@@ -756,7 +763,7 @@ pub(crate) fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command,
         return asset(rest);
     }
     let (positional, options) = match name.as_str() {
-        "new" | "check" | "package" | "run" | "describe" | "render" | "schema" => {
+        "new" | "check" | "package" | "run" | "describe" | "render" | "schema" | "engine" => {
             split(&name, rest)?
         }
         _ => return Err(UsageError(format!("unknown command `{name}`"))),
@@ -778,11 +785,12 @@ pub(crate) fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command,
     };
     match name.as_str() {
         "new" => new(&positional),
-        "check" | "package" | "run" | "render" if !positional.is_empty() => {
+        "check" | "package" | "run" | "render" | "engine" if !positional.is_empty() => {
             Err(extra(&name, &positional))
         }
         "check" => Ok(Command::Check(seeds(&given)?)),
         "package" => Ok(Command::Package),
+        "engine" => Ok(Command::Engine),
         "render" => {
             let text = |option: &str| {
                 options

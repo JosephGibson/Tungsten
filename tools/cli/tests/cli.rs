@@ -1,5 +1,6 @@
 //! The `tungsten` binary end to end.
 
+use std::path::Path;
 use std::process::Command;
 
 fn tungsten() -> Command {
@@ -139,6 +140,43 @@ fn new_adds_a_part_to_the_game_here() {
         .unwrap();
     assert_eq!(again.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&again.stderr).ends_with("; nothing written\n"));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn engine_prints_the_engines_root() {
+    let repository = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .ancestors()
+        .nth(2)
+        .unwrap();
+    // Example 01 is a game in the workspace, so its engine is this repository.
+    let engine = tungsten()
+        .arg("engine")
+        .current_dir(repository.join("examples/01_platformer"))
+        .output()
+        .unwrap();
+    assert_eq!(engine.status.code(), Some(0), "{engine:?}");
+    let stdout = String::from_utf8(engine.stdout).unwrap();
+    assert_eq!(Path::new(stdout.trim_end()), repository);
+    assert!(
+        Path::new(stdout.trim_end())
+            .join("docs/getting-started.md")
+            .is_file()
+    );
+    // An empty folder is no game.
+    let root = std::env::temp_dir().join(format!("tungsten_cli_engine_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    let outside = tungsten()
+        .arg("engine")
+        .current_dir(&root)
+        .output()
+        .unwrap();
+    assert_eq!(outside.status.code(), Some(1));
+    assert_eq!(
+        String::from_utf8(outside.stderr).unwrap(),
+        "tungsten engine: no tungsten.json here: run `tungsten engine` in the game's folder\n"
+    );
     let _ = std::fs::remove_dir_all(&root);
 }
 

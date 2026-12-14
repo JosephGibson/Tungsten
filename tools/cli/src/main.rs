@@ -19,6 +19,7 @@ mod check;
 mod checks;
 mod describe;
 mod elf;
+mod engine;
 mod family;
 mod generate;
 mod level;
@@ -119,6 +120,7 @@ fn main() -> ExitCode {
             current_dir().and_then(|dir| describe::run(&dir, &args)),
         ),
         Command::Schema(args) => finish("schema", schema::run(&args)),
+        Command::Engine => finish("engine", current_dir().and_then(|dir| engine::run(&dir))),
         Command::Level(args) => finish(
             "level",
             current_dir().and_then(|dir| level::run(&dir, &args)),

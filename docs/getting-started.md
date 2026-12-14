@@ -42,6 +42,16 @@ Leave `src/shell/` as the template ships it, so a later template's shell can rep
 
 The sample's assets go with it, each file with its manifest entry: a `.json` file the manifest no longer names loads as a scene and fails `tungsten check`, while an unlisted image or sound passes unreported and ships in the players' archive. That is every prefab you do not reuse, `assets/data/effects/`, `assets/data/abilities/` and `assets/data/cue_rules/labels.json`, `assets/animations/` and `assets/particles/`, the sample's sounds (`shoot`, `hit`, `hurt`, `pickup`, `music_run` and `music_pause`) and the sprites `tools/sprites.py` draws, with their entries in `tools/sounds.py` and that script (its `gem()` stays while `tools/icon.py` draws the icon from it) and in their family files, `tools/families/sounds.json` and `sprites.json`, after which `tungsten asset build` takes out any of their files and manifest entries left, and the `shoot` binding and label in `input.json`, whose `labels` list the actions the Keybindings screen shows, each with its row's label. `player.json` names the kit's components alone, classing the player by its `team.player` tag, so a game that keeps the prefab keeps it whole. The shell's tests read the sample wherever they import from its `sample` module (`rg -n 'sample::' tests/game/`): the helpers in `tests/game/main.rs` (`player`, `player_position`, `player_entity`, `release_and_settle`, on `SampleRun` and the `team.player` tag) and the names `shell.rs`, `saves.rs`, `settings.rs` and `keys.rs` import (`SampleRun`, `Hud`, `PLAYER_START` and the rest), with a few of its numbers (the max health of each difficulty, a slot's summary line): point those at your gameplay. The deleted `sample.rs` also held the resolved schedule's snapshot and the manifest check, `data_files_load`, which a game writes again for its own. Rewrite the lines of `README.md` and `AGENTS.md` that describe the sample, and count `SaveGame::SCHEMA` on from the sample's 5, so a save the sample wrote while you tried it reads as an older version's rather than as a newer version's.
 
+### Add a feature, an enemy or a status
+
+From the game's folder, `tungsten new feature <name>`, `tungsten new enemy <name>` and `tungsten new status <name>` each add a working part with its test, `tests/game/<name>.rs`, which runs the game through `tests/game/main.rs`'s `harness()` and `start()`, and its `mod` line there:
+
+- a feature is `src/features/<name>/`: a plugin that registers the component `<name>`, a counter of the game clock, and adds the system `<name>_frame`, listed in `src/features/mod.rs` and `src/lib.rs`, its plugin added after the last `app.add_plugin(` line of `game::register`; the schedule snapshot in `tests/game/sample.rs`, while the game keeps one, gains the system at the end of its `update` line;
+- an enemy is a still prefab, `assets/prefabs/<name>.json`, that dies on its third hit, with its manifest entry, the tags it names declared, and a brief for its sprite, `tools/families/<name>.json`, which it builds as a placeholder, as `tungsten asset build <name>` does, before it checks the game;
+- a status is an effect, `assets/data/effects/<name>.json`, that grants the tag `status.<name>` for three seconds, with its entry and the tag declared, after which it checks the game.
+
+A name is 1 to 32 lowercase letters and digits in words joined by single underscores, starting with a letter. A part refuses, writing nothing, a Rust keyword, the template's module names, `std`, `core` and the crates `Cargo.toml` names, a name `tests/game/main.rs` binds, and one a file, manifest entry or tag of the game already takes. It prints each file it made or edited, then the test to run, `cargo test --test game <name>`.
+
 ## Run and test
 
 From the game's folder:
@@ -384,6 +394,7 @@ A cell that is not above 0, or more than 64 workers, fails at startup.
 
 ## Read next
 
+- The engine's files at the game's version: `tungsten engine`, from the game's folder, prints the root of the engine repository the game builds, Cargo's checkout for a Git pin, which holds this guide, the docs it links and `api/`.
 - The engine's API: `cargo doc -p tungsten -p tungsten-core -p tungsten-kit --no-deps --open`, from the game's folder; `tungsten::core` and `tungsten::kit` are those two crates, re-exported.
 - [Assets](assets.md): each asset type's folder, manifest section and fields.
 - [Levels](levels.md): rooms and tilesets, `tungsten level`, a script's level steps and the in-game editor.
