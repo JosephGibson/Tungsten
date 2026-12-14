@@ -6,7 +6,7 @@ use super::pairs::{PairGrid, PairSet};
 use super::solver::one_way_holds;
 use super::{Proxy, ProxyLayers, TouchObs, tile_hit};
 use crate::physics::PhysicsConfig;
-use crate::physics::broadphase::{ProxyId, SpatialGrid, for_each_in_both};
+use crate::physics::broadphase::{ProxyId, SpatialGrid, for_each_distinct_run_in_both};
 use crate::physics::collision::{
     Aabb, FACE_ALL, FACE_BOTTOM, FACE_LEFT, FACE_ONE_WAY, FACE_RIGHT, FACE_TOP, sweep_aabb_vs_aabb,
 };
@@ -65,6 +65,9 @@ impl SweepGrid {
             grid.set_cell_size(config.broadphase_cell_size);
         }
         grid.clear();
+        // Each static stages once: a distinct grid, walked as the pair
+        // grid's are.
+        grid.set_distinct();
         let inflation = Vec2::splat(2.0 * config.linear_slop);
         for (id, proxy) in bodies.iter().enumerate() {
             if proxy.is_dynamic || proxy.kinematic {
@@ -83,17 +86,18 @@ impl SweepGrid {
         out.clear();
         // With no tiles and a few statics, test their cells before walking:
         // a body away from the walls meets nothing (the test stays out of
-        // `for_each_in`, whose inlined walk `build_pairs` shares).
+        // the walk, whose inlined code `build_pairs` shares).
         if pairs.tiles.misses_few(query, 0) && self.grid.misses_few(query, 8) {
             return;
         }
-        for_each_in_both(
-            &mut self.grid,
-            &mut pairs.tiles,
+        self.grid.prepare();
+        pairs.tiles.prepare();
+        for_each_distinct_run_in_both(
+            &self.grid,
+            &pairs.tiles,
             pairs.tile_base,
             query,
-            None,
-            |id| out.push(id),
+            |mut run| run.each(None, |id| out.push(id)),
         );
     }
 }

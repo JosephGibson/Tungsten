@@ -11,7 +11,9 @@
 //! [`NarrowSlot`] instead, which the substep's pair loop consumes in index
 //! order while the fork runs ([`Workers::fork_with`]). What the step reads
 //! after a fork is therefore what its serial loop writes, whichever thread
-//! took a chunk and however many there are.
+//! took a chunk and however many there are. One stage runs on the first
+//! worker alone while the calling thread goes on ([`Workers::lend_first`]):
+//! the pair loop's island unions, in the loop's order, during the solve.
 
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, mpsc};
@@ -24,11 +26,67 @@ use super::arrival::Round;
 use super::pairs::{PairGrid, WorkerScratch};
 use super::{Proxy, ProxyLayers};
 use crate::physics::broadphase::SpatialGrid;
-use crate::physics::collision::{Aabb, Contact};
+use crate::physics::collision::Aabb;
 
 /// How long the calling thread spins for a worker's answer before it blocks:
 /// the workers finish within microseconds of its own share.
 const ANSWER_SPIN: Duration = Duration::from_micros(50);
+
+/// How many times finer than its usual chunk a stage cuts its last items
+/// ([`Chunks`]).
+const TAPER: usize = 8;
+
+/// A forked stage's chunks (`D-298`): fixed ranges of its items in index
+/// order, each the usual chunk's but for the last `participants` chunks'
+/// worth, which are cut [`TAPER`] times finer. A fork ends when its slowest
+/// participant ends its last chunk, so small last chunks keep the others'
+/// wait for it short (TAPER). The ranges follow from the item count, the
+/// chunk and the participants alone, never from who claims which, so a
+/// stage's output laid out in chunk order is its serial loop's.
+#[derive(Debug, Clone, Copy, Default)]
+pub(super) struct Chunks {
+    /// The stage's items.
+    len: usize,
+    /// The usual chunk, and the tail's.
+    size: usize,
+    fine: usize,
+    /// The usual chunks before the tail.
+    coarse: usize,
+    /// The chunks in all.
+    pub(super) count: usize,
+}
+
+impl Chunks {
+    /// `len` items in chunks of `size`, the last `participants · size` of
+    /// them, or every one when they are fewer, in chunks of `size / TAPER`
+    /// (one at least).
+    pub(super) fn new(len: usize, size: usize, participants: usize) -> Self {
+        let size = size.max(1);
+        let fine = (size / TAPER).max(1);
+        let tail = size.saturating_mul(participants.max(1)).min(len);
+        let coarse = (len - tail) / size;
+        let count = coarse + (len - coarse * size).div_ceil(fine);
+        Self {
+            len,
+            size,
+            fine,
+            coarse,
+            count,
+        }
+    }
+
+    /// Chunk `chunk`'s items.
+    #[inline]
+    pub(super) fn range(&self, chunk: usize) -> std::ops::Range<usize> {
+        if chunk < self.coarse {
+            let from = chunk * self.size;
+            from..from + self.size
+        } else {
+            let from = self.coarse * self.size + (chunk - self.coarse) * self.fine;
+            from..(from + self.fine).min(self.len)
+        }
+    }
+}
 
 /// What a fork runs.
 #[derive(Debug, Clone, Copy, Default)]
@@ -37,37 +95,31 @@ pub(super) enum Stage {
     #[default]
     None,
     /// The pair build's candidate walks over `bodies` entity proxies, in
-    /// `chunks` chunks of `chunk`.
-    Build {
-        bodies: usize,
-        chunk: usize,
-        chunks: usize,
-    },
+    /// `chunks`.
+    Build { bodies: usize, chunks: Chunks },
     /// An arrival round's search for the pairs its listed bodies reach.
     Arrival(Round),
-    /// A repair's removal scan, in `chunks` chunks of `chunk` pairs.
-    Remove {
-        chunk: usize,
-        chunks: usize,
-        friction_on: bool,
-    },
-    /// A repair's walks for its members' pairs, in `chunks` chunks of
-    /// `chunk` members.
+    /// A repair's removal scan, its pairs in `chunks`.
+    Remove { chunks: Chunks, friction_on: bool },
+    /// A repair's walks for its members' pairs, its members in `chunks`.
     Repair {
-        chunk: usize,
-        chunks: usize,
+        chunks: Chunks,
         friction_on: bool,
         carried: bool,
         carried_tangents: bool,
     },
     /// The pair loop's narrow phase, in `chunks` chunks of `chunk` pairs, a
-    /// chunk's contacts written to its [`NarrowSlot`].
+    /// chunk's contacts and their pairs' records written to its
+    /// [`NarrowSlot`].
     Narrow {
-        sub_dt: f32,
-        slack: f32,
+        reads: super::solver::NarrowReads,
         chunk: usize,
         chunks: usize,
     },
+    /// The pair loop's island unions, which the first worker alone makes in
+    /// the union-find its scratch holds while the step solves (UNION-OFF,
+    /// [`Workers::lend_first`]).
+    Unions,
     /// A share that panics in one participant, for the pool's own test.
     #[cfg(test)]
     Fail { participant: usize },
@@ -92,8 +144,8 @@ pub(super) struct ForkData {
     pub(super) oversize: Vec<u32>,
     /// The arrival pass's listed bodies, or a repair's members.
     pub(super) list: Vec<u32>,
-    /// The substep's pair list, and for a repair's removal its impulses,
-    /// tangents and sent flags.
+    /// The substep's pair list, and for a repair's removal or a narrow
+    /// phase its impulses and tangents, and for a removal its sent flags.
     pub(super) pairs: Vec<(u32, u32)>,
     pub(super) pair_impulses: Vec<f32>,
     pub(super) pair_tangents: Vec<f32>,
@@ -108,6 +160,11 @@ pub(super) struct ForkData {
     /// participant that takes it and marked whole: the pair loop consumes a
     /// chunk as soon as it is.
     pub(super) narrow_slots: Vec<NarrowSlot>,
+    /// For a narrow phase's seeds in the first substep after a build
+    /// (CONSUME-1): the carry, and the keyed maps it moved to.
+    pub(super) carry: super::pairs::ImpulseCarry,
+    pub(super) keyed_impulses: super::pairs::ImpulseMap,
+    pub(super) keyed_tangents: super::pairs::ImpulseMap,
     /// Tests: the narrow chunk whose worker panics after taking it.
     #[cfg(test)]
     pub(super) fail_narrow: Option<usize>,
@@ -126,13 +183,13 @@ pub(super) struct ForkData {
     pub(super) stale_narrow: bool,
 }
 
-/// A narrow chunk's contacts, each with its pair's index, in pair order, and
-/// whether they are whole. A pair without a contact has no entry (COMPACT):
-/// the pair loop walks the contacts alone.
+/// A narrow chunk's contacts, each in its pair's record (CONSUME-1), in pair
+/// order, and whether they are whole. A pair without a contact has no entry
+/// (COMPACT): the pair loop walks the contacts alone.
 #[derive(Debug, Default)]
 pub(super) struct NarrowSlot {
     pub(super) done: AtomicBool,
-    pub(super) contacts: Mutex<Vec<(u32, Contact)>>,
+    pub(super) contacts: Mutex<Vec<super::solver::NarrowRecord>>,
 }
 
 /// Waits for a narrow chunk another participant took. A worker whose share
@@ -168,19 +225,13 @@ impl ForkData {
 fn work(data: &ForkData, scratch: &mut WorkerScratch, participant: usize) {
     match data.stage {
         Stage::None => {}
-        Stage::Build {
-            bodies,
-            chunk,
-            chunks,
-        } => super::pairs::build_work(data, scratch, bodies, chunk, chunks),
+        Stage::Build { bodies, chunks } => super::pairs::build_work(data, scratch, bodies, chunks),
         Stage::Arrival(round) => super::arrival::search_work(data, scratch, &round),
         Stage::Remove {
-            chunk,
             chunks,
             friction_on,
-        } => super::pairs::remove_work(data, scratch, chunk, chunks, friction_on),
+        } => super::pairs::remove_work(data, scratch, chunks, friction_on),
         Stage::Repair {
-            chunk,
             chunks,
             friction_on,
             carried,
@@ -188,18 +239,17 @@ fn work(data: &ForkData, scratch: &mut WorkerScratch, participant: usize) {
         } => super::pairs::repair_work(
             data,
             scratch,
-            chunk,
             chunks,
             friction_on,
             carried,
             carried_tangents,
         ),
         Stage::Narrow {
-            sub_dt,
-            slack,
+            reads,
             chunk,
             chunks,
-        } => super::solver::narrow_work(data, sub_dt, slack, chunk, chunks),
+        } => super::solver::narrow_work(data, &reads, chunk, chunks),
+        Stage::Unions => super::sleep::apply_unions(&mut scratch.islands, &scratch.unions),
         #[cfg(test)]
         Stage::Fail {
             participant: failing,
@@ -237,6 +287,12 @@ impl Fork {
     /// small world, so that it has chunks enough for every participant.
     pub(super) fn chunk(&self, usual: usize, forced: usize) -> usize {
         if self.any { forced } else { usual }
+    }
+
+    /// A stage's `len` items in [`Self::chunk`]'s chunks, its last ones
+    /// finer ([`Chunks`]).
+    pub(super) fn chunks(&self, len: usize, usual: usize, forced: usize) -> Chunks {
+        Chunks::new(len, self.chunk(usual, forced), self.participants as usize)
     }
 
     /// The pool, made at the first fork and made again when the count or
@@ -443,6 +499,14 @@ pub(super) struct Workers {
     /// The forks run, for the tests that must see a stage fork.
     #[cfg(test)]
     pub(super) forks: usize,
+    /// The data a lent stage's job carries ([`Self::lend_first`]), made at
+    /// the first lend and kept: the stage reads nothing but its name.
+    lent_data: Option<Arc<ForkData>>,
+    /// Whether the first worker holds a lent stage and its scratch.
+    lent: bool,
+    /// Tests: the stages lent.
+    #[cfg(test)]
+    pub(super) lends: usize,
 }
 
 impl Workers {
@@ -518,6 +582,10 @@ impl Workers {
             oversize_repairs: 0,
             #[cfg(test)]
             forks: 0,
+            lent_data: None,
+            lent: false,
+            #[cfg(test)]
+            lends: 0,
         }
     }
 
@@ -561,6 +629,9 @@ impl Workers {
         {
             self.forks += 1;
         }
+        // A stage lent to the first worker ends before a fork: the worker's
+        // channel and the answers are the fork's.
+        self.take_lent();
         let data = Arc::new(data);
         self.shared.failed.store(false, Ordering::Relaxed);
         // The step runs: a worker may spin for its next fork.
@@ -607,6 +678,82 @@ impl Workers {
         let data = Arc::try_unwrap(data)
             .expect("every physics worker drops the step's data before it answers");
         (data, out)
+    }
+
+    /// Hands `stage` to the first worker alone, with its scratch, which
+    /// holds the stage's input, and returns at once: the calling thread goes
+    /// on with work of its own while the worker runs the stage (UNION-OFF).
+    /// [`Self::take_lent`], or the next fork, takes the scratch back.
+    ///
+    /// # Panics
+    ///
+    /// Panics in a pool without a worker or with a stage lent already.
+    #[inline(never)]
+    pub(super) fn lend_first(&mut self, stage: Stage) {
+        assert!(!self.lent, "a physics worker holds a lent stage already");
+        let data = self.lent_data.get_or_insert_with(Arc::default);
+        Arc::get_mut(data)
+            .expect("the first worker drops a lent stage's data before it answers")
+            .stage = stage;
+        let job = Job {
+            data: Arc::clone(data),
+            scratch: std::mem::take(&mut self.scratches[1]),
+        };
+        // The step runs: the worker may spin for its next fork.
+        self.shared.stepping.store(true, Ordering::Release);
+        let threads = self
+            .threads
+            .get_mut()
+            .unwrap_or_else(PoisonError::into_inner);
+        threads.senders[0]
+            .send(job)
+            .expect("a physics worker thread ended before its pool");
+        self.lent = true;
+        #[cfg(test)]
+        {
+            self.lends += 1;
+        }
+    }
+
+    /// Takes back the scratch [`Self::lend_first`] lent once the worker has
+    /// answered, waiting as [`Self::fork_with`] waits; nothing when none is
+    /// lent.
+    ///
+    /// # Panics
+    ///
+    /// Panics when the worker's share panicked, as the serial step would
+    /// have.
+    #[inline]
+    pub(super) fn take_lent(&mut self) {
+        if self.lent {
+            self.take_lent_answer();
+        }
+    }
+
+    #[inline(never)]
+    fn take_lent_answer(&mut self) {
+        self.lent = false;
+        let threads = self
+            .threads
+            .get_mut()
+            .unwrap_or_else(PoisonError::into_inner);
+        let waited = Instant::now();
+        let patience = self.spin.max(ANSWER_SPIN);
+        let (worker, scratch) = loop {
+            match threads.answers.try_recv() {
+                Ok(answer) => break answer,
+                Err(mpsc::TryRecvError::Empty) if waited.elapsed() < patience => {
+                    std::hint::spin_loop();
+                }
+                Err(_) => {
+                    break threads
+                        .answers
+                        .recv()
+                        .expect("a physics worker thread ended before its pool");
+                }
+            }
+        };
+        self.scratches[worker] = scratch.expect("a physics worker's share of the step panicked");
     }
 
     /// Lays the last fork's chunks out in index order: `chunk_at[chunk]`

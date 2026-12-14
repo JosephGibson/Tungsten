@@ -23,6 +23,13 @@ pub type ProxyId = u32;
 /// memory the hashed layout spends on its slots and exact cells.
 const DIRECT_SLOTS_PER_REF: u64 = 4;
 
+/// A distinct grid's entry ([`SpatialGrid::set_distinct`]): the id in its
+/// low 30 bits, and above them whether the entry's cell lies past the first
+/// column and past the first row its record covers.
+const ENTRY_ID: u32 = (1 << 30) - 1;
+const PAST_FIRST_COLUMN: u32 = 1 << 30;
+const PAST_FIRST_ROW: u32 = 1 << 31;
+
 /// Staged insertion: covered cell range, resolved to slots at build time.
 #[derive(Debug, Clone, Copy)]
 struct Staged {
@@ -73,6 +80,10 @@ pub struct SpatialGrid {
     /// Per-id generation marks for the duplicate-id check at insert.
     insert_marks: Vec<u32>,
     insert_generation: u32,
+    /// The owner stages each id at most once between clears
+    /// ([`Self::set_distinct`]): entries carry their record's first-cell
+    /// bits and the step's walks keep an entry by its cell, with no marks.
+    distinct: bool,
 }
 
 impl Default for SpatialGrid {
@@ -102,7 +113,22 @@ impl SpatialGrid {
             single_cell_ids: true,
             insert_marks: Vec::new(),
             insert_generation: 1,
+            distinct: false,
         }
+    }
+
+    /// Declare that this grid's owner stages each id at most once between
+    /// clears, ids below 2^30, so a query meets an id at most once a cell.
+    /// Its entries then carry their record's first-cell bits, and it is
+    /// walked with [`Self::for_each_distinct_run_in`] and
+    /// [`for_each_distinct_run_in_both`], never with the marks' walks.
+    /// Kept across clears; call it before staging.
+    pub(crate) fn set_distinct(&mut self) {
+        debug_assert!(
+            self.distinct || self.staged.is_empty(),
+            "declare a grid distinct before staging"
+        );
+        self.distinct = true;
     }
 
     /// Change cell size and discard staged and built contents.
@@ -134,8 +160,7 @@ impl SpatialGrid {
         self.cell_size
     }
 
-    /// Tests: the (proxy, cell) refs staged since the last clear.
-    #[cfg(test)]
+    /// The (proxy, cell) refs staged since the last clear.
     pub(crate) fn cell_refs(&self) -> usize {
         self.cell_refs
     }
@@ -158,6 +183,9 @@ impl SpatialGrid {
     /// Stage `id`, a dense index ([`ProxyId`]), for every overlapped cell;
     /// built lazily on the next query.
     pub fn insert(&mut self, id: ProxyId, aabb: &Aabb) {
+        if self.distinct {
+            assert!(id <= ENTRY_ID, "a distinct grid's ids fit in 30 bits");
+        }
         let (min_cell, max_cell) = self.cell_range(aabb);
         let span =
             ((max_cell.x - min_cell.x + 1) as usize) * ((max_cell.y - min_cell.y + 1) as usize);
@@ -178,7 +206,12 @@ impl SpatialGrid {
     }
 
     /// Collect unique proxies overlapping `query`; generation marks dedupe cells.
+    ///
+    /// # Panics
+    ///
+    /// Panics on a grid the step declared distinct (`set_distinct`).
     pub fn query(&mut self, query: &Aabb, exclude: Option<ProxyId>, out: &mut Vec<ProxyId>) {
+        assert!(!self.distinct, "walk a distinct grid by its distinct runs");
         out.clear();
         if self.single_cell_ids {
             self.for_each_in(query, exclude, |id| out.push(id));
@@ -201,12 +234,19 @@ impl SpatialGrid {
 
     /// Visit each unique proxy overlapping `query` once, in the order `query`
     /// returns them, without the intermediate `Vec` write and re-read.
+    ///
+    /// # Panics
+    ///
+    /// Panics on a grid the step declared distinct (`set_distinct`).
     pub fn for_each_in(
         &mut self,
         query: &Aabb,
         exclude: Option<ProxyId>,
         mut visit: impl FnMut(ProxyId),
     ) {
+        // A distinct grid's entries carry their first-cell bits: its ids
+        // come only from `for_each_distinct_run_in`.
+        assert!(!self.distinct, "walk a distinct grid by its distinct runs");
         if self.dirty {
             self.build();
         }
@@ -269,10 +309,11 @@ impl SpatialGrid {
     /// [`Self::for_each_in`]'s walk a [`Run`] at a time, for a visitor too
     /// large to inline at each entry: each id offset by `base`, a direct
     /// layout's row of cells or one cell's entries in a hashed slot.
-    /// [`Run::each`] over every run visits what `for_each_in` does, in its
-    /// order. The caller's loop over a run is its own code: its test of an
-    /// id is compiled into that loop whether or not the call that hands the
-    /// run over is inlined.
+    /// [`Run::each_copied`] over every run visits what `for_each_in` does,
+    /// in its order. The caller's loop over a run is its own code: its test
+    /// of an id is compiled into that loop whether or not the call that
+    /// hands the run over is inlined. A distinct grid is walked with
+    /// [`Self::for_each_distinct_run_in`].
     #[inline(always)]
     pub(crate) fn for_each_run_in(
         &mut self,
@@ -280,6 +321,7 @@ impl SpatialGrid {
         base: ProxyId,
         mut visit: impl FnMut(Run<'_>),
     ) {
+        debug_assert!(!self.distinct, "walk a distinct grid by its runs");
         if self.dirty {
             self.build();
         }
@@ -292,7 +334,6 @@ impl SpatialGrid {
             self.begin_query()
         };
         let (min_cell, max_cell) = self.cell_range(query);
-        let scattered = self.scattered();
         let mut firsts = [0; RUN_CHUNK];
         let slot_starts = &self.slot_starts;
         let entry_ids = &self.entry_ids;
@@ -346,7 +387,6 @@ impl SpatialGrid {
                     base,
                     marks: &mut *query_marks,
                     generation,
-                    scattered,
                     firsts: &mut firsts,
                 });
                 if matches!(layout, Layout::Direct { .. }) {
@@ -402,7 +442,8 @@ impl SpatialGrid {
     }
 
     /// Count refs per slot, exclusive prefix sum, scatter ids (and exact
-    /// cells for the hashed layout) in staging order.
+    /// cells for the hashed layout) in staging order; a distinct grid's
+    /// entries with their record's first-cell bits.
     fn fill(&mut self, slots: usize, store_cells: bool, slot_of: impl Fn(i32, i32) -> usize) {
         self.slot_starts.clear();
         self.slot_starts.resize(slots + 1, 0);
@@ -422,17 +463,26 @@ impl SpatialGrid {
         if store_cells {
             self.entry_cells.resize(self.cell_refs, IVec2::ZERO);
         }
+        let (past_column, past_row) = if self.distinct {
+            (PAST_FIRST_COLUMN, PAST_FIRST_ROW)
+        } else {
+            (0, 0)
+        };
         for staged in &self.staged {
+            let mut row_bits = 0;
             for y in staged.min_cell.y..=staged.max_cell.y {
+                let mut bits = row_bits;
                 for x in staged.min_cell.x..=staged.max_cell.x {
                     let slot = slot_of(x, y);
                     let at = self.cursors[slot] as usize;
                     self.cursors[slot] += 1;
-                    self.entry_ids[at] = staged.id;
+                    self.entry_ids[at] = staged.id | bits;
+                    bits = row_bits | past_column;
                     if store_cells {
                         self.entry_cells[at] = IVec2::new(x, y);
                     }
                 }
+                row_bits = past_row;
             }
         }
     }
@@ -467,7 +517,7 @@ impl SpatialGrid {
 
 /// One stretch of a query's walk: entries in staging order, a direct
 /// layout's row of cells or the entries of one cell in a hashed slot, with
-/// what [`Self::each`] needs to visit them as the query does.
+/// what [`Self::each_copied`] needs to visit them as the query does.
 pub(crate) struct Run<'a> {
     ids: &'a [ProxyId],
     /// Added to each id: the second grid's offset in a walk of two.
@@ -475,9 +525,6 @@ pub(crate) struct Run<'a> {
     marks: &'a mut Vec<u32>,
     /// The query's dedupe generation; 0 while no id can repeat.
     generation: u32,
-    /// The grid's entries cover [`SCATTERED_QUARTER_CELLS`] quarter cells
-    /// or more on average, so a query meets most ids more than once.
-    scattered: bool,
     /// Scratch of the walk for a copied run's first sightings.
     firsts: &'a mut [ProxyId; RUN_CHUNK],
 }
@@ -486,43 +533,25 @@ pub(crate) struct Run<'a> {
 const RUN_CHUNK: usize = 64;
 
 /// Quarter cells an entry covers on average from which a grid counts as
-/// scattered ([`Run::each`]), 2.5 cells. Measured on the pair passes'
-/// rows: example 01's pile covers 1.7 to 1.9, up to 2.8 in the frame after
-/// a blast, and reads faster tested entry by entry; the pachinko board's
-/// balls in flight, their boxes grown by their travel, cover 2.8 and read
-/// faster copied.
+/// scattered ([`DistinctRun::each`]), 2.5 cells. Measured on the pair
+/// passes' rows: example 01's pile covers 1.7 to 1.9, up to 2.8 in the
+/// frame after a blast, and reads faster tested entry by entry; the
+/// pachinko board's balls in flight, their boxes grown by their travel,
+/// cover 2.8 and read faster copied.
 const SCATTERED_QUARTER_CELLS: usize = 10;
 
 impl Run<'_> {
     /// Visit the run's ids: skip `exclude` and, when cells can repeat an
-    /// id, the ids the query already visited. Always inlined, with one call
-    /// of `visit`, so the caller's code for an id compiles into this loop.
-    ///
-    /// Which ids a query has met is data a branch predictor learns where
-    /// few repeat, or repeat in a pattern as a pile's do, and cannot where
-    /// most do. A scattered grid's run is therefore copied as
-    /// [`Self::each_copied`] does; any other is tested id by id. Both visit
-    /// the same ids in the same order.
-    #[inline(always)]
-    pub(crate) fn each(&mut self, exclude: Option<ProxyId>, visit: impl FnMut(ProxyId)) {
-        self.walk(self.scattered, exclude, visit);
-    }
-
-    /// [`Self::each`] with a run whose ids can repeat always copied first,
+    /// id, the ids the query already visited, the run copied first,
     /// [`RUN_CHUNK`] entries at a time: each id is written and then kept or
     /// overwritten by the next, with no branch on whether the query has
-    /// met it, and `visit` runs over the ones kept.
+    /// met it, and `visit` runs over the ones kept. Always inlined, with
+    /// one call of `visit`.
     #[inline(always)]
-    pub(crate) fn each_copied(&mut self, exclude: Option<ProxyId>, visit: impl FnMut(ProxyId)) {
-        self.walk(true, exclude, visit);
-    }
-
-    #[inline(always)]
-    fn walk(&mut self, copy: bool, exclude: Option<ProxyId>, mut visit: impl FnMut(ProxyId)) {
+    pub(crate) fn each_copied(&mut self, exclude: Option<ProxyId>, mut visit: impl FnMut(ProxyId)) {
         let dedupe = self.generation != 0;
-        let copied = dedupe && copy;
         for chunk in self.ids.chunks(RUN_CHUNK) {
-            let ids = if copied {
+            let ids = if dedupe {
                 let mut kept = 0;
                 for &id in chunk {
                     let mut first = Some(id + self.base) != exclude;
@@ -541,13 +570,6 @@ impl Run<'_> {
             for &id in ids {
                 if Some(id + self.base) == exclude {
                     continue;
-                }
-                if dedupe && !copied {
-                    let mark = mark_slot(self.marks, id);
-                    if *mark == self.generation {
-                        continue;
-                    }
-                    *mark = self.generation;
                 }
                 visit(id + self.base);
             }
@@ -571,221 +593,6 @@ fn stretch(entry_cells: &[IVec2], cell: IVec2, from: usize, end: usize) -> (usiz
     (at, stop)
 }
 
-/// Visit each unique proxy overlapping `query` in `first` and in `second`,
-/// whose ids are offset by `base`, in the order one grid that staged
-/// `first`'s entries and then `second`'s returns them: both visit cells row
-/// by row and a cell's entries in staging order, so each cell's `first`
-/// entries come before its `second` ones. Each grid dedupes its own ids,
-/// which the two never share. The two must share a cell size.
-#[inline(always)]
-pub(crate) fn for_each_in_both(
-    first: &mut SpatialGrid,
-    second: &mut SpatialGrid,
-    base: ProxyId,
-    query: &Aabb,
-    exclude: Option<ProxyId>,
-    mut visit: impl FnMut(ProxyId),
-) {
-    debug_assert!(
-        (first.cell_size - second.cell_size).abs() <= f32::EPSILON,
-        "both grids need one cell size"
-    );
-    if second.dirty {
-        second.build();
-    }
-    if second.entry_ids.is_empty() {
-        first.for_each_in(query, exclude, visit);
-        return;
-    }
-    if first.dirty {
-        first.build();
-    }
-    if first.entry_ids.is_empty() {
-        let exclude = exclude.and_then(|id| id.checked_sub(base));
-        second.for_each_in(query, exclude, |id| visit(id + base));
-        return;
-    }
-    let first_generation = if first.single_cell_ids {
-        None
-    } else {
-        Some(first.begin_query())
-    };
-    let second_generation = if second.single_cell_ids {
-        None
-    } else {
-        Some(second.begin_query())
-    };
-    let (min_cell, max_cell) = first.cell_range(query);
-    // Cells outside both grids' staged bounds hold nothing.
-    let lo = min_cell.max(first.bounds_min.min(second.bounds_min));
-    let hi = max_cell.min(first.bounds_max.max(second.bounds_max));
-    for y in lo.y..=hi.y {
-        for x in lo.x..=hi.x {
-            let cell = IVec2::new(x, y);
-            first.visit_cell(cell, 0, exclude, first_generation, &mut visit);
-            second.visit_cell(cell, base, exclude, second_generation, &mut visit);
-        }
-    }
-}
-
-impl SpatialGrid {
-    /// Visit `cell`'s entries in staging order, each id offset by `base`:
-    /// skip the excluded id and, with a generation, the ids this query
-    /// already visited, as [`visit_entry`] does.
-    #[inline(always)]
-    fn visit_cell(
-        &mut self,
-        cell: IVec2,
-        base: ProxyId,
-        exclude: Option<ProxyId>,
-        generation: Option<u32>,
-        visit: &mut impl FnMut(ProxyId),
-    ) {
-        let (start, end) = match self.layout {
-            Layout::Direct { min, max, width } => {
-                if cell.x < min.x || cell.y < min.y || cell.x > max.x || cell.y > max.y {
-                    return;
-                }
-                let slot = cells_between(min.y, cell.y) * width + cells_between(min.x, cell.x);
-                (
-                    self.slot_starts[slot] as usize,
-                    self.slot_starts[slot + 1] as usize,
-                )
-            }
-            Layout::Hashed { slot_mask } => {
-                let slot = (hash_cell(cell) & slot_mask) as usize;
-                (
-                    self.slot_starts[slot] as usize,
-                    self.slot_starts[slot + 1] as usize,
-                )
-            }
-        };
-        let hashed = matches!(self.layout, Layout::Hashed { .. });
-        for at in start..end {
-            // Exact-cell compare filters hash-aliased bucket entries.
-            if hashed && self.entry_cells[at] != cell {
-                continue;
-            }
-            let id = self.entry_ids[at];
-            if Some(id + base) == exclude {
-                continue;
-            }
-            if let Some(generation) = generation {
-                let mark = mark_slot(&mut self.query_marks, id);
-                if *mark == generation {
-                    continue;
-                }
-                *mark = generation;
-            }
-            visit(id + base);
-        }
-    }
-}
-
-/// [`for_each_in_both`]'s walk a [`Run`] at a time, as
-/// [`SpatialGrid::for_each_run_in`] is `for_each_in`'s: a cell's `first`
-/// entries, then its `second` ones.
-#[inline(always)]
-pub(crate) fn for_each_run_in_both(
-    first: &mut SpatialGrid,
-    second: &mut SpatialGrid,
-    base: ProxyId,
-    query: &Aabb,
-    mut visit: impl FnMut(Run<'_>),
-) {
-    debug_assert!(
-        (first.cell_size - second.cell_size).abs() <= f32::EPSILON,
-        "both grids need one cell size"
-    );
-    if second.dirty {
-        second.build();
-    }
-    if second.entry_ids.is_empty() {
-        first.for_each_run_in(query, 0, visit);
-        return;
-    }
-    if first.dirty {
-        first.build();
-    }
-    if first.entry_ids.is_empty() {
-        second.for_each_run_in(query, base, visit);
-        return;
-    }
-    let first_generation = if first.single_cell_ids {
-        0
-    } else {
-        first.begin_query()
-    };
-    let second_generation = if second.single_cell_ids {
-        0
-    } else {
-        second.begin_query()
-    };
-    let (min_cell, max_cell) = first.cell_range(query);
-    let scattered = (first.scattered(), second.scattered());
-    let mut firsts = [0; RUN_CHUNK];
-    // Cells outside both grids' staged bounds hold nothing.
-    let lo = min_cell.max(first.bounds_min.min(second.bounds_min));
-    let hi = max_cell.min(first.bounds_max.max(second.bounds_max));
-    for y in lo.y..=hi.y {
-        for x in lo.x..=hi.x {
-            let cell = IVec2::new(x, y);
-            // One call of `visit` for both grids' runs.
-            for second_turn in [false, true] {
-                let (grid, base, generation, scattered) = if second_turn {
-                    (&mut *second, base, second_generation, scattered.1)
-                } else {
-                    (&mut *first, 0, first_generation, scattered.0)
-                };
-                let Some((mut at, end, hashed)) = grid.cell_slot(cell) else {
-                    continue;
-                };
-                loop {
-                    let (from, stop) = if hashed {
-                        stretch(&grid.entry_cells, cell, at, end)
-                    } else {
-                        (at, end)
-                    };
-                    if from == stop {
-                        break;
-                    }
-                    visit(Run {
-                        ids: &grid.entry_ids[from..stop],
-                        base,
-                        marks: &mut grid.query_marks,
-                        generation,
-                        scattered,
-                        firsts: &mut firsts,
-                    });
-                    if !hashed {
-                        break;
-                    }
-                    at = stop;
-                }
-            }
-        }
-    }
-}
-
-/// A thread's own dedupe marks for its walks of a grid other threads walk
-/// too (`D-298`): what the grid's own marks are to [`SpatialGrid::for_each_run_in`].
-#[derive(Debug, Default)]
-pub(crate) struct QueryMarks {
-    marks: Vec<u32>,
-    generation: u32,
-}
-
-impl QueryMarks {
-    fn begin(&mut self) -> u32 {
-        if self.generation == u32::MAX {
-            self.marks.fill(0);
-            self.generation = 0;
-        }
-        self.generation += 1;
-        self.generation
-    }
-}
-
 impl SpatialGrid {
     /// Build the staged entries now, so shared walks find them built.
     pub(crate) fn prepare(&mut self) {
@@ -794,39 +601,35 @@ impl SpatialGrid {
         }
     }
 
-    /// [`Self::for_each_run_in`] over a built grid through `&self`, with the
-    /// caller's marks: the same runs in the same order. The pool's stages
-    /// walk with it; the serial walk keeps its own body, so its code does
-    /// not move.
+    /// Walk a distinct grid's entries overlapping `query` a
+    /// [`DistinctRun`] at a time, through `&self`: the runs
+    /// [`Self::for_each_run_in`] walks, in its order, each entry kept in the
+    /// first cell of the query its record covers ([`DistinctRun::each`]),
+    /// so the walk visits the ids and the order the marks' walk does, with
+    /// no marks: the step's participants walk one grid together (`D-298`).
     ///
     /// # Panics
     ///
     /// Panics on a grid with staged entries not yet built: call
     /// [`Self::prepare`] first.
     #[inline(always)]
-    pub(crate) fn for_each_run_in_shared(
+    pub(crate) fn for_each_distinct_run_in(
         &self,
-        marks: &mut QueryMarks,
         query: &Aabb,
         base: ProxyId,
-        mut visit: impl FnMut(Run<'_>),
+        mut visit: impl FnMut(DistinctRun<'_>),
     ) {
-        assert!(!self.dirty, "prepare the grid before a shared walk");
+        assert!(!self.dirty, "prepare the grid before a distinct walk");
         if self.entry_ids.is_empty() {
             return;
         }
-        let generation = if self.single_cell_ids {
-            0
-        } else {
-            marks.begin()
-        };
+        debug_assert!(self.distinct, "a distinct walk of a grid that repeats ids");
         let (min_cell, max_cell) = self.cell_range(query);
         let scattered = self.scattered();
         let mut firsts = [0; RUN_CHUNK];
         let slot_starts = &self.slot_starts;
         let entry_ids = &self.entry_ids;
         let entry_cells = &self.entry_cells;
-        let query_marks = &mut marks.marks;
         let layout = self.layout;
         let (lo, hi) = match layout {
             Layout::Direct { min, max, .. } => (min_cell.max(min), max_cell.min(max)),
@@ -840,16 +643,24 @@ impl SpatialGrid {
             (slot_starts[slot] as usize, slot_starts[slot + 1] as usize)
         };
         for y in lo.y..=hi.y {
+            let row_skip = if y == lo.y { 0 } else { PAST_FIRST_ROW };
             let mut x = lo.x;
-            let (mut at, mut end) = match layout {
+            // A direct row's entries in the query's first column end at
+            // `first_end`; a hashed run is one cell's.
+            let (mut at, mut end, first_end) = match layout {
                 Layout::Direct { min, width, .. } => {
                     let row = cells_between(min.y, y) * width;
+                    let first = row + cells_between(min.x, lo.x);
                     (
-                        slot_starts[row + cells_between(min.x, lo.x)] as usize,
+                        slot_starts[first] as usize,
                         slot_starts[row + cells_between(min.x, hi.x) + 1] as usize,
+                        slot_starts[first + 1] as usize,
                     )
                 }
-                Layout::Hashed { slot_mask } => slot_of(IVec2::new(x, y), slot_mask),
+                Layout::Hashed { slot_mask } => {
+                    let (at, end) = slot_of(IVec2::new(x, y), slot_mask);
+                    (at, end, 0)
+                }
             };
             loop {
                 let (from, stop) = match layout {
@@ -866,11 +677,21 @@ impl SpatialGrid {
                 if from == stop {
                     break;
                 }
-                visit(Run {
-                    ids: &entry_ids[from..stop],
+                let first_column = match layout {
+                    Layout::Direct { .. } => first_end - from,
+                    Layout::Hashed { .. } => {
+                        if x == lo.x {
+                            stop - from
+                        } else {
+                            0
+                        }
+                    }
+                };
+                visit(DistinctRun {
+                    entries: &entry_ids[from..stop],
+                    first_column,
+                    row_skip,
                     base,
-                    marks: &mut *query_marks,
-                    generation,
                     scattered,
                     firsts: &mut firsts,
                 });
@@ -883,66 +704,57 @@ impl SpatialGrid {
     }
 }
 
-/// [`for_each_run_in_both`] over built grids through `&`, with the caller's
-/// marks: the same runs in the same order.
+/// [`SpatialGrid::for_each_distinct_run_in`] over two built distinct grids,
+/// the second's ids offset by `base`, in the order one grid that staged
+/// `first`'s entries and then `second`'s returns them (`D-203`): cells row by
+/// row, a cell's `first` runs before its `second` ones. Each grid keeps its
+/// own entries by their first cells; the two never share an id. The two must
+/// share a cell size.
 ///
 /// # Panics
 ///
 /// Panics on a grid with staged entries not yet built.
 #[inline(always)]
-pub(crate) fn for_each_run_in_both_shared(
+pub(crate) fn for_each_distinct_run_in_both(
     first: &SpatialGrid,
     second: &SpatialGrid,
-    first_marks: &mut QueryMarks,
-    second_marks: &mut QueryMarks,
     base: ProxyId,
     query: &Aabb,
-    mut visit: impl FnMut(Run<'_>),
+    mut visit: impl FnMut(DistinctRun<'_>),
 ) {
+    debug_assert!(
+        (first.cell_size - second.cell_size).abs() <= f32::EPSILON,
+        "both grids need one cell size"
+    );
     assert!(!first.dirty && !second.dirty, "prepare the grids first");
     if second.entry_ids.is_empty() {
-        first.for_each_run_in_shared(first_marks, query, 0, visit);
+        first.for_each_distinct_run_in(query, 0, visit);
         return;
     }
     if first.entry_ids.is_empty() {
-        second.for_each_run_in_shared(second_marks, query, base, visit);
+        second.for_each_distinct_run_in(query, base, visit);
         return;
     }
-    let first_generation = if first.single_cell_ids {
-        0
-    } else {
-        first_marks.begin()
-    };
-    let second_generation = if second.single_cell_ids {
-        0
-    } else {
-        second_marks.begin()
-    };
+    debug_assert!(
+        first.distinct && second.distinct,
+        "a distinct walk of a grid that repeats ids"
+    );
     let (min_cell, max_cell) = first.cell_range(query);
     let scattered = (first.scattered(), second.scattered());
     let mut firsts = [0; RUN_CHUNK];
+    // Cells outside both grids' staged bounds hold nothing.
     let lo = min_cell.max(first.bounds_min.min(second.bounds_min));
     let hi = max_cell.min(first.bounds_max.max(second.bounds_max));
     for y in lo.y..=hi.y {
+        let row_skip = if y == lo.y { 0 } else { PAST_FIRST_ROW };
         for x in lo.x..=hi.x {
             let cell = IVec2::new(x, y);
+            // One call of `visit` for both grids' runs.
             for second_turn in [false, true] {
-                let (grid, marks, base, generation, scattered) = if second_turn {
-                    (
-                        second,
-                        &mut second_marks.marks,
-                        base,
-                        second_generation,
-                        scattered.1,
-                    )
+                let (grid, base, scattered) = if second_turn {
+                    (second, base, scattered.1)
                 } else {
-                    (
-                        first,
-                        &mut first_marks.marks,
-                        0,
-                        first_generation,
-                        scattered.0,
-                    )
+                    (first, 0, scattered.0)
                 };
                 let Some((mut at, end, hashed)) = grid.cell_slot(cell) else {
                     continue;
@@ -956,11 +768,11 @@ pub(crate) fn for_each_run_in_both_shared(
                     if from == stop {
                         break;
                     }
-                    visit(Run {
-                        ids: &grid.entry_ids[from..stop],
+                    visit(DistinctRun {
+                        entries: &grid.entry_ids[from..stop],
+                        first_column: if x == lo.x { stop - from } else { 0 },
+                        row_skip,
                         base,
-                        marks: &mut *marks,
-                        generation,
                         scattered,
                         firsts: &mut firsts,
                     });
@@ -970,6 +782,98 @@ pub(crate) fn for_each_run_in_both_shared(
                     at = stop;
                 }
             }
+        }
+    }
+}
+
+/// One stretch of a distinct grid's walk: a direct layout's row of cells or
+/// one cell's entries in a hashed slot, each entry an id with its record's
+/// first-cell bits ([`SpatialGrid::set_distinct`]).
+///
+/// The walk meets a record in the cells where its box and the query's
+/// overlap, row by row and a row's cells in order, and once a cell, since a
+/// distinct grid stages an id once. It meets it first in the overlap's first
+/// row and first column: the query's first row or the record's, and the
+/// query's first column or the record's. [`Self::each`] keeps an entry in
+/// that cell alone, so it visits the ids and the order a walk that marks the
+/// ids it met visits.
+pub(crate) struct DistinctRun<'a> {
+    entries: &'a [u32],
+    /// The run's first entries in the query's first column; the run's
+    /// others lie past it.
+    first_column: usize,
+    /// [`PAST_FIRST_ROW`] past the query's first row, else 0: an entry past
+    /// its record's first row there was met in the row above.
+    row_skip: u32,
+    /// Added to each id: the second grid's offset in a walk of two.
+    base: ProxyId,
+    /// The grid's entries cover [`SCATTERED_QUARTER_CELLS`] quarter cells
+    /// or more on average, so a query meets most ids more than once.
+    scattered: bool,
+    /// Scratch of the walk for a copied run's first sightings.
+    firsts: &'a mut [ProxyId; RUN_CHUNK],
+}
+
+impl DistinctRun<'_> {
+    /// Visit the run's ids met here first, but `exclude`. Always inlined,
+    /// with one call of `visit`, so the caller's code for an id compiles
+    /// into this loop.
+    ///
+    /// Which entries are first sightings is data a branch predictor learns
+    /// where few repeat, or repeat in a pattern as a pile's do, and cannot
+    /// where most do. A scattered grid's run is therefore copied first,
+    /// [`RUN_CHUNK`] entries at a time; any other is tested entry by entry.
+    /// Both visit the same ids in the same order.
+    #[inline(always)]
+    pub(crate) fn each(&mut self, exclude: Option<ProxyId>, visit: impl FnMut(ProxyId)) {
+        self.walk(self.scattered, exclude, visit);
+    }
+
+    /// [`Self::each`] with the run always copied first, so the tests read
+    /// the copied path on any grid: each id is written and then kept or
+    /// overwritten by the next, with no branch on whether it is a first.
+    #[cfg(test)]
+    pub(crate) fn each_copied(&mut self, exclude: Option<ProxyId>, visit: impl FnMut(ProxyId)) {
+        self.walk(true, exclude, visit);
+    }
+
+    #[inline(always)]
+    fn walk(&mut self, copy: bool, exclude: Option<ProxyId>, mut visit: impl FnMut(ProxyId)) {
+        // The run's entries in the query's first column, then the others:
+        // an entry is skipped past its record's first row in a row past the
+        // query's first, or past its record's first column in a column past
+        // the query's first. Two parts at most, one loop with one call of
+        // `visit`.
+        let mut part = 0..self.first_column;
+        let mut skip = self.row_skip;
+        loop {
+            for chunk in self.entries[part.clone()].chunks(RUN_CHUNK) {
+                let entries = if copy {
+                    let mut kept = 0;
+                    for &entry in chunk {
+                        self.firsts[kept] = entry & ENTRY_ID;
+                        kept += usize::from(entry & skip == 0);
+                    }
+                    &self.firsts[..kept]
+                } else {
+                    chunk
+                };
+                for &entry in entries {
+                    if !copy && entry & skip != 0 {
+                        continue;
+                    }
+                    let id = entry & ENTRY_ID;
+                    if Some(id + self.base) == exclude {
+                        continue;
+                    }
+                    visit(id + self.base);
+                }
+            }
+            if part.end == self.entries.len() {
+                break;
+            }
+            part = part.end..self.entries.len();
+            skip |= PAST_FIRST_COLUMN;
         }
     }
 }

@@ -1,9 +1,11 @@
 //! Warm-started soft contact solver (D-063) and the signed-distance narrow
 //! phase that admits speculative contacts (D-064).
 
+use super::pairs::pair_key;
 use super::pool::ForkData;
 use super::slope;
 use super::{ContactConstraint, FrictionConstraint, NO_SPIN, Proxy, RollingConstraint, SpinState};
+use crate::ecs::Entity;
 use crate::physics::PhysicsConfig;
 use crate::physics::collision::{
     Aabb, Contact, FACE_ONE_WAY, aabb_vs_aabb_speculative, aabb_vs_circle_speculative,
@@ -277,15 +279,73 @@ pub(super) const NARROW_CHUNK: usize = 1024;
 pub(super) const NARROW_CHUNK_FORCED: usize = 8;
 pub(super) const NARROW_FORK_MIN: usize = 4096;
 
+/// What a forked narrow phase reads beside its proxies and pairs to make a
+/// pair's [`NarrowRecord`] (CONSUME-1): the substep's margin terms, its wake
+/// threshold (`D-065`), where its seeds come from and whether it has
+/// friction.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct NarrowReads {
+    pub(super) sub_dt: f32,
+    pub(super) slack: f32,
+    /// The substep's wake threshold, at least 0.
+    pub(super) wake: f32,
+    /// The first substep after a pair build: the seeds read the carry, or
+    /// the keyed maps when `keyed` (`D-269`); otherwise each pair's slots.
+    pub(super) carry: bool,
+    pub(super) keyed: bool,
+    /// The frame has friction: a pair's tangent seed is read.
+    pub(super) friction_on: bool,
+}
+
+/// [`NarrowRecord::bits`]: `b` slept as the pair loop started.
+pub(super) const RECORD_B_ASLEEP: u32 = 1;
+/// `a` is kinematic.
+pub(super) const RECORD_A_KINEMATIC: u32 = 1 << 1;
+/// `a` or `b` is kinematic.
+pub(super) const RECORD_KINEMATIC: u32 = 1 << 2;
+/// The safety net clamps against `b`: it is neither dynamic nor kinematic.
+pub(super) const RECORD_NET_SIDE: u32 = 1 << 3;
+/// `b` is a dynamic body with an entity, whose island the pair can join.
+pub(super) const RECORD_JOINS: u32 = 1 << 4;
+/// The wake test's pure branches, read while `b` sleeps: a kinematic `a`'s
+/// (moving, and touching or closing), a pressed island's (touching or
+/// closing) and the threshold's.
+pub(super) const RECORD_WAKE_KINEMATIC: u32 = 1 << 5;
+pub(super) const RECORD_WAKE_PRESSED: u32 = 1 << 6;
+pub(super) const RECORD_WAKE_PLAIN: u32 = 1 << 7;
+
+/// A pair's contact with every value the substep's pair loop reads of the
+/// pair that no pair before it in the loop changes (CONSUME-1): the proxies'
+/// masses, restitution, flags and entities, the approach, the seeds and the
+/// wake test's pure branches, all read from the fork's proxies, which no
+/// participant writes. The loop keeps the reads a pair before can change:
+/// whether `b` woke since the loop started, the islands, the kept bodies and
+/// the sent flags. A one-way tile's contact the loop leaves out has none.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct NarrowRecord {
+    pub(super) pair: u32,
+    pub(super) a: u32,
+    pub(super) b: u32,
+    /// `RECORD_*` bits.
+    pub(super) bits: u32,
+    pub(super) contact: Contact,
+    /// The closing speed along the normal, `(va − vb) · n`.
+    pub(super) approach: f32,
+    /// The pair's normal and tangent seeds.
+    pub(super) impulse: f32,
+    pub(super) tangent: f32,
+    /// `a`'s inverse mass, and `b`'s while awake.
+    pub(super) inv_a: f32,
+    pub(super) inv_b: f32,
+    /// The larger restitution of the two.
+    pub(super) restitution: f32,
+    pub(super) a_entity: Option<Entity>,
+    pub(super) b_entity: Option<Entity>,
+}
+
 /// A worker's share of a forked narrow phase: the chunks it takes, each
 /// computed into its slot.
-pub(super) fn narrow_work(
-    data: &ForkData,
-    sub_dt: f32,
-    slack: f32,
-    chunk_size: usize,
-    chunks: usize,
-) {
+pub(super) fn narrow_work(data: &ForkData, reads: &NarrowReads, chunk_size: usize, chunks: usize) {
     while let Some(chunk) = claim_narrow(data, chunks) {
         #[cfg(test)]
         {
@@ -297,7 +357,7 @@ pub(super) fn narrow_work(
                 std::thread::sleep(data.publish_delay);
             }
         }
-        narrow_slot(data, chunk, chunk_size, sub_dt, slack);
+        narrow_slot(data, chunk, chunk_size, reads);
     }
 }
 
@@ -324,16 +384,10 @@ fn claim_narrow(data: &ForkData, chunks: usize) -> Option<usize> {
 }
 
 /// Chunk `chunk`'s contacts, the contact the substep's pair loop computes for
-/// each of its pairs at the margin it computes, into its slot with its pair's
-/// index, then the slot marked whole. A pair without one leaves no entry
-/// (COMPACT).
-pub(super) fn narrow_slot(
-    data: &ForkData,
-    chunk: usize,
-    chunk_size: usize,
-    sub_dt: f32,
-    slack: f32,
-) {
+/// each of its pairs at the margin it computes, into its slot with its
+/// pair's record, then the slot marked whole. A pair without one, or whose
+/// one-way tile leaves it out, leaves no entry (COMPACT).
+pub(super) fn narrow_slot(data: &ForkData, chunk: usize, chunk_size: usize, reads: &NarrowReads) {
     let (proxies, pairs) = (&data.proxies[..], &data.pairs[..]);
     let slot = &data.narrow_slots[chunk];
     let mut contacts = slot
@@ -349,55 +403,213 @@ pub(super) fn narrow_slot(
     }
     let from = chunk * chunk_size;
     let to = (from + chunk_size).min(pairs.len());
-    for (offset, &(a, b)) in pairs[from..to].iter().enumerate() {
-        let (a, b) = (&proxies[a as usize], &proxies[b as usize]);
-        let margin = (a.velocity - b.velocity).length() * sub_dt + slack;
-        if let Some(contact) = narrow_phase(a, b, margin) {
-            contacts.push(((from + offset) as u32, contact));
+    for (offset, &(a_u, b_u)) in pairs[from..to].iter().enumerate() {
+        let (a, b) = (&proxies[a_u as usize], &proxies[b_u as usize]);
+        let margin = (a.velocity - b.velocity).length() * reads.sub_dt + reads.slack;
+        if let Some(contact) = narrow_phase(a, b, margin)
+            && let Some(record) = narrow_record(data, reads, from + offset, (a_u, b_u), contact)
+        {
+            contacts.push(record);
         }
     }
     drop(contacts);
     slot.done.store(true, std::sync::atomic::Ordering::Release);
 }
 
-/// Tests: the narrow slot as it was before COMPACT, a contact or `None` for
-/// each of chunk `chunk`'s pairs, computed again from the fork's proxies,
-/// which no participant writes: `slot` must hold its contacts alone, each
-/// with its pair's index and the same bits, in pair order. The pair loop
-/// asserts every chunk it consumes against it (`D-342`'s reference).
+/// The record of pair `pair`, `(a, b)`, whose contact is `contact`, as the
+/// serial pair loop reads it: `None` for a one-way tile's contact the loop
+/// leaves out, which needs the body's bottom within the slack of the tile's
+/// top unless the pair held an impulse.
+#[inline(always)]
+fn narrow_record(
+    data: &ForkData,
+    reads: &NarrowReads,
+    pair: usize,
+    (a_u, b_u): (u32, u32),
+    contact: Contact,
+) -> Option<NarrowRecord> {
+    let (a, b) = (&data.proxies[a_u as usize], &data.proxies[b_u as usize]);
+    // The seeds, as `Seed::impulses` reads them.
+    let (impulse, tangent) = if !reads.carry {
+        let tangent = if reads.friction_on {
+            data.pair_tangents[pair]
+        } else {
+            0.0
+        };
+        (data.pair_impulses[pair], tangent)
+    } else if reads.keyed {
+        let key = pair_key(a.key, b.key);
+        (data.keyed_impulses.get(key), data.keyed_tangents.get(key))
+    } else {
+        data.carry.get(a_u, b_u)
+    };
+    if b.face_mask & FACE_ONE_WAY != 0
+        && impulse <= 0.0
+        && !one_way_holds(a, a.center, b, b.center, contact.normal, reads.slack)
+    {
+        return None;
+    }
+    let relative = a.velocity - b.velocity;
+    let mut bits = 0;
+    if b.sleeping {
+        bits |= RECORD_B_ASLEEP;
+        let closing = contact.penetration > 0.0 || relative.dot(contact.normal) < 0.0;
+        if a.velocity != Vec2::ZERO && closing {
+            bits |= RECORD_WAKE_KINEMATIC;
+        }
+        if closing {
+            bits |= RECORD_WAKE_PRESSED;
+        }
+        let plain = if contact.penetration > 0.0 {
+            relative.length_squared() > reads.wake * reads.wake
+        } else {
+            relative.dot(contact.normal) < -reads.wake
+        };
+        if plain {
+            bits |= RECORD_WAKE_PLAIN;
+        }
+    }
+    if a.kinematic {
+        bits |= RECORD_A_KINEMATIC;
+    }
+    if a.kinematic || b.kinematic {
+        bits |= RECORD_KINEMATIC;
+    }
+    if !b.is_dynamic && !b.kinematic {
+        bits |= RECORD_NET_SIDE;
+    }
+    if b.is_dynamic && b.entity.is_some() {
+        bits |= RECORD_JOINS;
+    }
+    Some(NarrowRecord {
+        pair: pair as u32,
+        a: a_u,
+        b: b_u,
+        bits,
+        contact,
+        approach: relative.dot(contact.normal),
+        impulse,
+        tangent,
+        inv_a: a.inv_mass,
+        inv_b: b.inv_mass,
+        restitution: a.restitution.max(b.restitution),
+        a_entity: a.entity,
+        b_entity: b.entity,
+    })
+}
+
+/// Tests: chunk `chunk`'s records as the serial pair loop reads its pairs,
+/// computed again from the fork's buffers, which no participant writes, a
+/// pair at a time with the serial loop's own expressions: `slot` must hold
+/// each contact the loop keeps, with its pair's values bit for bit, and no
+/// other entry, in pair order. The pair loop asserts every chunk it consumes
+/// against it (`D-342`'s reference).
 #[cfg(test)]
 pub(super) fn assert_narrow_slot(
     data: &ForkData,
     chunk: usize,
     chunk_size: usize,
-    sub_dt: f32,
-    slack: f32,
-    slot: &[(u32, Contact)],
+    reads: &NarrowReads,
+    slot: &[NarrowRecord],
 ) {
     let (proxies, pairs) = (&data.proxies[..], &data.pairs[..]);
     let from = chunk * chunk_size;
     let to = (from + chunk_size).min(pairs.len());
-    let every: Vec<Option<Contact>> = pairs[from..to]
-        .iter()
-        .map(|&(a, b)| {
-            let (a, b) = (&proxies[a as usize], &proxies[b as usize]);
-            let margin = (a.velocity - b.velocity).length() * sub_dt + slack;
-            narrow_phase(a, b, margin)
-        })
-        .collect();
-    let bits = |c: &Contact| {
+    let entity_bits = |entity: Option<Entity>| {
+        entity.map_or([0, 0, 0], |entity| [1, entity.index, entity.generation])
+    };
+    let row = |r: &NarrowRecord| {
+        let [ah, ai, ag] = entity_bits(r.a_entity);
+        let [bh, bi, bg] = entity_bits(r.b_entity);
         [
-            c.normal.x.to_bits(),
-            c.normal.y.to_bits(),
-            c.penetration.to_bits(),
+            r.pair,
+            r.a,
+            r.b,
+            r.bits,
+            r.contact.normal.x.to_bits(),
+            r.contact.normal.y.to_bits(),
+            r.contact.penetration.to_bits(),
+            r.approach.to_bits(),
+            r.impulse.to_bits(),
+            r.tangent.to_bits(),
+            r.inv_a.to_bits(),
+            r.inv_b.to_bits(),
+            r.restitution.to_bits(),
+            ah,
+            ai,
+            ag,
+            bh,
+            bi,
+            bg,
         ]
     };
-    let want: Vec<(u32, [u32; 3])> = every
-        .iter()
-        .enumerate()
-        .filter_map(|(offset, c)| c.as_ref().map(|c| ((from + offset) as u32, bits(c))))
-        .collect();
-    let got: Vec<(u32, [u32; 3])> = slot.iter().map(|(i, c)| (*i, bits(c))).collect();
+    let flag = |on: bool, bit: u32| if on { bit } else { 0 };
+    let mut want = Vec::new();
+    for (index, &(a_u, b_u)) in pairs.iter().enumerate().take(to).skip(from) {
+        let (a, b) = (&proxies[a_u as usize], &proxies[b_u as usize]);
+        let margin = (a.velocity - b.velocity).length() * reads.sub_dt + reads.slack;
+        let Some(contact) = narrow_phase(a, b, margin) else {
+            continue;
+        };
+        let cached = (
+            data.pair_impulses[index],
+            if reads.friction_on {
+                data.pair_tangents[index]
+            } else {
+                0.0
+            },
+        );
+        let seed = if !reads.carry {
+            cached
+        } else if reads.keyed {
+            let key = pair_key(a.key, b.key);
+            (data.keyed_impulses.get(key), data.keyed_tangents.get(key))
+        } else {
+            data.carry.get(a_u, b_u)
+        };
+        if b.face_mask & FACE_ONE_WAY != 0
+            && seed.0 <= 0.0
+            && !one_way_holds(a, a.center, b, b.center, contact.normal, reads.slack)
+        {
+            continue;
+        }
+        let relative = a.velocity - b.velocity;
+        let mut bits = 0;
+        if b.sleeping {
+            bits |= RECORD_B_ASLEEP;
+            let kinematic_wakes = a.velocity != Vec2::ZERO
+                && (contact.penetration > 0.0 || relative.dot(contact.normal) < 0.0);
+            let pressed_wakes = contact.penetration > 0.0 || relative.dot(contact.normal) < 0.0;
+            let plain_wakes = if contact.penetration > 0.0 {
+                relative.length_squared() > reads.wake * reads.wake
+            } else {
+                relative.dot(contact.normal) < -reads.wake
+            };
+            bits |= flag(kinematic_wakes, RECORD_WAKE_KINEMATIC)
+                | flag(pressed_wakes, RECORD_WAKE_PRESSED)
+                | flag(plain_wakes, RECORD_WAKE_PLAIN);
+        }
+        bits |= flag(a.kinematic, RECORD_A_KINEMATIC)
+            | flag(a.kinematic || b.kinematic, RECORD_KINEMATIC)
+            | flag(!b.is_dynamic && !b.kinematic, RECORD_NET_SIDE)
+            | flag(b.is_dynamic && b.entity.is_some(), RECORD_JOINS);
+        want.push(row(&NarrowRecord {
+            pair: index as u32,
+            a: a_u,
+            b: b_u,
+            bits,
+            contact,
+            approach: (a.velocity - b.velocity).dot(contact.normal),
+            impulse: seed.0,
+            tangent: seed.1,
+            inv_a: a.inv_mass,
+            inv_b: b.inv_mass,
+            restitution: a.restitution.max(b.restitution),
+            a_entity: a.entity,
+            b_entity: b.entity,
+        }));
+    }
+    let got: Vec<_> = slot.iter().map(row).collect();
     assert!(
         got == want,
         "narrow chunk {chunk}'s slot left its pairs' contacts: {} entries, {} contacts",

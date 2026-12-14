@@ -444,19 +444,66 @@ fn proxy_beyond_i32_cells_is_still_found() {
     assert_eq!(out, vec![0]);
 }
 
+/// A distinct twin of a walk's grid: the same cell size, declared distinct
+/// before its first staging, as the step's grids are.
+fn distinct(cell_size: f32) -> SpatialGrid {
+    let mut grid = SpatialGrid::new(cell_size);
+    grid.set_distinct();
+    grid
+}
+
+/// Every id `grid`'s distinct walk visits for `query`, by
+/// [`DistinctRun::each`] or, `copied`, [`DistinctRun::each_copied`].
+fn distinct_walk(
+    grid: &SpatialGrid,
+    query: &Aabb,
+    exclude: Option<ProxyId>,
+    copied: bool,
+) -> Vec<ProxyId> {
+    let mut out = Vec::new();
+    grid.for_each_distinct_run_in(query, 0, |mut run| {
+        if copied {
+            run.each_copied(exclude, |id| out.push(id));
+        } else {
+            run.each(exclude, |id| out.push(id));
+        }
+    });
+    out
+}
+
+/// [`distinct_walk`] of two grids, the second's ids offset by `base`.
+fn distinct_walk_both(
+    (first, second): (&SpatialGrid, &SpatialGrid),
+    base: ProxyId,
+    query: &Aabb,
+    exclude: Option<ProxyId>,
+    copied: bool,
+) -> Vec<ProxyId> {
+    let mut out = Vec::new();
+    for_each_distinct_run_in_both(first, second, base, query, |mut run| {
+        if copied {
+            run.each_copied(exclude, |id| out.push(id));
+        } else {
+            run.each(exclude, |id| out.push(id));
+        }
+    });
+    out
+}
+
 #[test]
 fn a_two_grid_walk_returns_one_grids_order() {
     // The pair grid keeps the tiles in a grid of their own: walking it with
     // the entity grid must give the order one grid holding both returns,
     // every cell's first-grid entries before its second-grid ones, with
-    // exclusion and dedupe, in either layout (`D-080`'s rule).
+    // exclusion and each entry kept in its first cell, in either layout
+    // (`D-080`'s rule, `D-203`).
     use crate::Pcg32;
     for (seed, hashed) in [(1_u64, false), (2, true), (3, false), (4, true)] {
         let mut rng = Pcg32::seeded(0x2C1D + seed);
         let (firsts, seconds) = (40_usize, 120_usize);
         let mut union = SpatialGrid::new(16.0);
-        let mut first = SpatialGrid::new(16.0);
-        let mut second = SpatialGrid::new(16.0);
+        let mut first = distinct(16.0);
+        let mut second = distinct(16.0);
         for id in 0..firsts + seconds {
             let half = if id % 3 == 0 {
                 Vec2::splat(rng.next_range(1.0, 30.0))
@@ -481,7 +528,9 @@ fn a_two_grid_walk_returns_one_grids_order() {
             union.insert((firsts + seconds) as ProxyId, &far);
             second.insert(seconds as ProxyId, &far);
         }
-        let (mut want, mut got) = (Vec::new(), Vec::new());
+        first.prepare();
+        second.prepare();
+        let mut want = Vec::new();
         let mut met = 0;
         for at in 0..300 {
             let query = aabb(
@@ -492,16 +541,19 @@ fn a_two_grid_walk_returns_one_grids_order() {
             );
             let exclude = (at % 4 == 0).then(|| rng.next_u32() % (firsts + seconds) as u32);
             union.query(&query, exclude, &mut want);
-            got.clear();
-            for_each_in_both(
-                &mut first,
-                &mut second,
-                firsts as ProxyId,
-                &query,
-                exclude,
-                |id| got.push(id),
-            );
-            assert_eq!(got, want, "seed {seed}, query {at}: {query:?}");
+            for copied in [false, true] {
+                let got = distinct_walk_both(
+                    (&first, &second),
+                    firsts as ProxyId,
+                    &query,
+                    exclude,
+                    copied,
+                );
+                assert_eq!(
+                    got, want,
+                    "seed {seed}, copied {copied}, query {at}: {query:?}"
+                );
+            }
             met += want.len();
         }
         assert_eq!(is_direct(&union), !hashed, "seed {seed}'s layout");
@@ -511,11 +563,13 @@ fn a_two_grid_walk_returns_one_grids_order() {
 
 #[test]
 fn a_walk_by_runs_visits_what_the_walk_by_entries_does() {
-    // The pair passes walk the grid a run at a time (`Run::each`): the same
-    // ids in the same order as the walk by entries (`D-080`'s rule), with
-    // exclusion, in either layout, for points, for boxes few of which
-    // repeat and for boxes most of which do, the scattered grid whose runs
-    // are copied before they are visited, and with every run copied.
+    // The public query walks a grid that repeats ids a run at a time
+    // (`Run::each_copied`), and the pair passes walk their distinct grids a
+    // run at a time (`DistinctRun::each`): both visit the same ids in the
+    // same order as the walk by entries (`D-080`'s rule), with exclusion, in
+    // either layout, for points, for boxes few of which repeat and for boxes
+    // most of which do, the scattered grid whose runs are copied before they
+    // are visited, and with every run copied.
     use crate::Pcg32;
     for (seed, hashed, half) in [
         (1_u64, false, 0.0..0.0),
@@ -527,6 +581,7 @@ fn a_walk_by_runs_visits_what_the_walk_by_entries_does() {
     ] {
         let mut rng = Pcg32::seeded(0x0052_554E + seed);
         let mut grid = SpatialGrid::new(32.0);
+        let mut twin = distinct(32.0);
         for id in 0..400u32 {
             let half = if half.is_empty() {
                 Vec2::ZERO
@@ -538,10 +593,13 @@ fn a_walk_by_runs_visits_what_the_walk_by_entries_does() {
             };
             let center = Vec2::new(rng.next_range(-300.0, 500.0), rng.next_range(-400.0, 200.0));
             grid.insert(id, &Aabb::new(center, half));
+            twin.insert(id, &Aabb::new(center, half));
         }
         if hashed {
             force_hashed(&mut grid);
+            force_hashed(&mut twin);
         }
+        twin.prepare();
         let (mut by_entries, mut by_runs) = (Vec::new(), Vec::new());
         let mut met = 0;
         for probe_index in 0..300u32 {
@@ -554,33 +612,38 @@ fn a_walk_by_runs_visits_what_the_walk_by_entries_does() {
             grid.for_each_in(&probe, exclude, |id| by_entries.push(id));
             by_runs.clear();
             grid.for_each_run_in(&probe, 0, |mut run| {
-                run.each(exclude, |id| by_runs.push(id));
-            });
-            assert_eq!(by_runs, by_entries, "seed {seed}, {probe:?}");
-            by_runs.clear();
-            grid.for_each_run_in(&probe, 0, |mut run| {
                 run.each_copied(exclude, |id| by_runs.push(id));
             });
             assert_eq!(by_runs, by_entries, "seed {seed}, copied, {probe:?}");
+            for copied in [false, true] {
+                assert_eq!(
+                    distinct_walk(&twin, &probe, exclude, copied),
+                    by_entries,
+                    "seed {seed}, distinct, copied {copied}, {probe:?}"
+                );
+            }
             met += by_runs.len();
         }
         assert_eq!(is_direct(&grid), !hashed, "seed {seed}'s layout");
+        assert_eq!(is_direct(&twin), !hashed, "seed {seed}'s twin's layout");
         assert_eq!(grid.single_cell_ids, half.is_empty(), "seed {seed}");
-        assert_eq!(grid.scattered(), half.end > 8.0, "seed {seed}");
+        assert_eq!(twin.scattered(), half.end > 8.0, "seed {seed}");
         assert!(met > 1_000, "seed {seed}: the probes met {met}");
     }
 }
 
 #[test]
-fn a_two_grid_walk_by_runs_visits_what_its_walk_by_entries_does() {
-    // As above for the pair grid's walk of two grids, the second's ids
-    // offset: a cell's runs of the first grid, then of the second.
+fn a_two_grid_walk_by_runs_visits_what_one_grids_walk_by_entries_does() {
+    // As above for the pair grid's walk of two distinct grids, the second's
+    // ids offset: a cell's runs of the first grid, then of the second, as
+    // one grid holding both visits them entry by entry.
     use crate::Pcg32;
     for (seed, hashed) in [(1_u64, false), (2, true), (3, false), (4, true)] {
         let mut rng = Pcg32::seeded(0x0032_5255 + seed);
         let (firsts, seconds) = (60_u32, 160_u32);
-        let mut first = SpatialGrid::new(16.0);
-        let mut second = SpatialGrid::new(16.0);
+        let mut union = SpatialGrid::new(16.0);
+        let mut first = distinct(16.0);
+        let mut second = distinct(16.0);
         for id in 0..firsts + seconds {
             // The first grid's boxes cover many cells, the second's few.
             let half = if id < firsts {
@@ -594,6 +657,7 @@ fn a_two_grid_walk_by_runs_visits_what_its_walk_by_entries_does() {
                 half,
                 half,
             );
+            union.insert(id, &b);
             if id < firsts {
                 first.insert(id, &b);
             } else {
@@ -601,9 +665,13 @@ fn a_two_grid_walk_by_runs_visits_what_its_walk_by_entries_does() {
             }
         }
         if hashed {
-            second.insert(seconds, &aabb(4.0e6, -4.0e6, 0.0, 0.0));
+            let far = aabb(4.0e6, -4.0e6, 0.0, 0.0);
+            union.insert(firsts + seconds, &far);
+            second.insert(seconds, &far);
         }
-        let (mut by_entries, mut by_runs) = (Vec::new(), Vec::new());
+        first.prepare();
+        second.prepare();
+        let mut by_entries = Vec::new();
         let mut met = 0;
         for at in 0..300 {
             let query = aabb(
@@ -614,18 +682,99 @@ fn a_two_grid_walk_by_runs_visits_what_its_walk_by_entries_does() {
             );
             let exclude = (at % 4 == 0).then(|| rng.next_u32() % (firsts + seconds));
             by_entries.clear();
-            for_each_in_both(&mut first, &mut second, firsts, &query, exclude, |id| {
-                by_entries.push(id);
-            });
-            by_runs.clear();
-            for_each_run_in_both(&mut first, &mut second, firsts, &query, |mut run| {
-                run.each(exclude, |id| by_runs.push(id));
-            });
-            assert_eq!(by_runs, by_entries, "seed {seed}, query {at}: {query:?}");
-            met += by_runs.len();
+            union.for_each_in(&query, exclude, |id| by_entries.push(id));
+            for copied in [false, true] {
+                let by_runs =
+                    distinct_walk_both((&first, &second), firsts, &query, exclude, copied);
+                assert_eq!(
+                    by_runs, by_entries,
+                    "seed {seed}, copied {copied}, query {at}: {query:?}"
+                );
+            }
+            met += by_entries.len();
         }
         assert!(first.scattered() && !second.scattered(), "seed {seed}");
         assert_eq!(is_direct(&second), !hashed, "seed {seed}'s layout");
         assert!(met > 1_000, "the queries met too little: {met}");
     }
+}
+
+#[test]
+fn a_distinct_walk_keeps_a_record_in_the_first_cell_the_query_meets() {
+    // One record over 3 x 3 cells and queries starting before it, inside
+    // it and on its far edge, in either layout, through one grid and as
+    // the second of two: each meets it once, and the run that keeps it is
+    // the first that holds it.
+    for hashed in [false, true] {
+        let mut grid = distinct(10.0);
+        grid.insert(
+            5,
+            &Aabb::from_min_max(Vec2::new(1.0, 1.0), Vec2::new(29.0, 29.0)),
+        );
+        grid.insert(
+            6,
+            &Aabb::from_min_max(Vec2::new(12.0, 12.0), Vec2::new(14.0, 14.0)),
+        );
+        if hashed {
+            grid.insert(7, &aabb(4.0e6, -4.0e6, 0.0, 0.0));
+        }
+        grid.prepare();
+        // A first grid whose one record lies far from every query, so the
+        // walk of two runs over cells outside `grid`'s bounds.
+        let mut far = distinct(10.0);
+        far.insert(0, &aabb(-1000.0, -1000.0, 1.0, 1.0));
+        far.prepare();
+        for (min, max, want) in [
+            ((-5.0, -5.0), (35.0, 35.0), vec![5, 6]),
+            ((15.0, 15.0), (25.0, 25.0), vec![5, 6]),
+            ((21.0, 21.0), (25.0, 25.0), vec![5]),
+            ((11.0, 11.0), (13.0, 13.0), vec![5, 6]),
+            ((25.0, 1.0), (28.0, 28.0), vec![5]),
+            ((1.0, 25.0), (28.0, 28.0), vec![5]),
+            ((21.0, 21.0), (40.0, 40.0), vec![5]),
+            ((30.5, 30.5), (40.0, 40.0), vec![]),
+        ] {
+            let query = Aabb::from_min_max(Vec2::new(min.0, min.1), Vec2::new(max.0, max.1));
+            for copied in [false, true] {
+                assert_eq!(
+                    distinct_walk(&grid, &query, None, copied),
+                    want,
+                    "{query:?}"
+                );
+                let offset: Vec<ProxyId> = want.iter().map(|id| id + 100).collect();
+                assert_eq!(
+                    distinct_walk_both((&far, &grid), 100, &query, None, copied),
+                    offset,
+                    "{query:?} as the second of two grids"
+                );
+            }
+        }
+        assert_eq!(is_direct(&grid), !hashed);
+    }
+}
+
+#[test]
+fn a_distinct_grid_holds_ids_up_to_its_entry_bits() {
+    // The largest id a distinct entry holds comes back whole beside its
+    // first-cell bits; one past it does not stage.
+    let mut grid = distinct(8.0);
+    grid.insert(ENTRY_ID, &aabb(4.0, 4.0, 6.0, 6.0));
+    grid.insert(0, &aabb(4.0, 4.0, 6.0, 6.0));
+    grid.prepare();
+    assert_eq!(
+        distinct_walk(&grid, &aabb(4.0, 4.0, 6.0, 6.0), None, false),
+        vec![ENTRY_ID, 0]
+    );
+    assert_eq!(
+        distinct_walk(&grid, &aabb(4.0, 4.0, 6.0, 6.0), Some(ENTRY_ID), true),
+        vec![0]
+    );
+    let refused = std::panic::catch_unwind(|| {
+        let mut grid = distinct(8.0);
+        grid.insert(ENTRY_ID + 1, &aabb(0.0, 0.0, 1.0, 1.0));
+    });
+    assert!(
+        refused.is_err(),
+        "a distinct grid staged an id past its bits"
+    );
 }

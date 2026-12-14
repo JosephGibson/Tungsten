@@ -661,6 +661,13 @@ struct StepExtra {
     /// Tests: how a forked narrow phase is made to fail or to run one way.
     #[cfg(test)]
     narrow_test: NarrowTest,
+    /// The forked pair loop's island unions this substep, in its order
+    /// (UNION-OFF): made by a worker while the step solves, or here before
+    /// the loop reads an island ([`island_holds_listed`]).
+    unions: Vec<(u32, u32)>,
+    /// Tests: the island reads that made the unions listed before them.
+    #[cfg(test)]
+    unions_flushed: usize,
 }
 
 /// Tests: how a forked narrow phase is made to fail or to run one way.
@@ -1639,16 +1646,31 @@ fn substep_rest<const FORKED: bool>(
         let mut touched_store = std::mem::take(&mut extra.loop_touched);
         #[cfg(test)]
         let narrow_test = extra.narrow_test;
+        // CONSUME-1: each contact's slot entry carries what the loop reads of
+        // its pair that no pair before it changes, the seeds among them, so
+        // the seeds' sources are the participants' input too.
+        let reads = solver::NarrowReads {
+            sub_dt,
+            slack: speculative_slack,
+            wake: wake_threshold,
+            carry: seed_impulses,
+            keyed: seed_keyed,
+            friction_on,
+        };
         let data = pool::ForkData {
             stage: pool::Stage::Narrow {
-                sub_dt,
-                slack: speculative_slack,
+                reads,
                 chunk,
                 chunks,
             },
             proxies: std::mem::take(proxies),
             pairs: std::mem::take(pairs),
             narrow_slots: slots,
+            pair_impulses: std::mem::take(pair_impulses),
+            pair_tangents: std::mem::take(&mut extra.pair_tangents),
+            carry: std::mem::take(&mut extra.carry),
+            keyed_impulses: std::mem::take(impulses),
+            keyed_tangents: std::mem::take(&mut extra.tangents),
             #[cfg(test)]
             fail_narrow: narrow_test.fail,
             #[cfg(test)]
@@ -1688,7 +1710,7 @@ fn substep_rest<const FORKED: bool>(
                         std::sync::atomic::Ordering::Relaxed,
                     );
                     if free.is_ok() {
-                        solver::narrow_slot(data, k, chunk, sub_dt, speculative_slack);
+                        solver::narrow_slot(data, k, chunk, &reads);
                         #[cfg(test)]
                         {
                             counts[0] += 1;
@@ -1706,58 +1728,19 @@ fn substep_rest<const FORKED: bool>(
                     .lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner);
                 #[cfg(test)]
-                solver::assert_narrow_slot(
-                    data,
-                    k,
-                    chunk,
-                    sub_dt,
-                    speculative_slack,
-                    &computed_chunk,
-                );
-                // The chunk's contacts alone, in pair order (COMPACT).
-                for &(pair_index, contact) in computed_chunk.iter() {
-                    let pair_index = pair_index as usize;
-                    let (a_u, b_u) = data.pairs[pair_index];
-                    // The pair's impulses from the substep before, read and
-                    // left: the fill after the fork forgets every pair's, as
-                    // forgetting a disappearing contact at once did a pair at
-                    // a time.
-                    let cached_impulse = pair_impulses[pair_index];
-                    let cached_tangent = if friction_on {
-                        extra.pair_tangents[pair_index]
-                    } else {
-                        0.0
-                    };
+                solver::assert_narrow_slot(data, k, chunk, &reads, &computed_chunk);
+                // The chunk's contacts alone, in pair order (COMPACT), each in
+                // its pair's record: what the loop reads of the pair that no
+                // pair before it changes (CONSUME-1). A one-way tile's contact
+                // the loop leaves out has none: the record's maker read the
+                // pair's seed and the bodies' places, which no pair changes.
+                for record in computed_chunk.iter() {
+                    let pair_index = record.pair as usize;
+                    let (a_u, b_u) = (record.a, record.b);
                     let a_idx = a_u as usize;
                     let b_idx = b_u as usize;
-                    // A one-way tile's new contact needs the body's bottom within the
-                    // slack of its top face; one the pair carried last substep keeps the
-                    // narrow phase's quarter cell, so a pressed body does not sink
-                    // through.
-                    // The pair's normal and tangent impulses from the substep before,
-                    // or, in the first substep after a build, from the carry.
-                    let seed = Seed {
-                        carry: seed_impulses,
-                        keyed: seed_keyed,
-                        cached: (cached_impulse, cached_tangent),
-                        pair: (a_u, b_u),
-                    };
-                    if px[b_idx].face_mask & FACE_ONE_WAY != 0 {
-                        let held = seed.impulses(px, impulses, extra).0;
-                        let (a, b) = (&px[a_idx], &px[b_idx]);
-                        if held <= 0.0
-                            && !one_way_holds(
-                                a,
-                                a.center,
-                                b,
-                                b.center,
-                                contact.normal,
-                                speculative_slack,
-                            )
-                        {
-                            continue;
-                        }
-                    }
+                    let contact = record.contact;
+                    let bits = record.bits;
                     // Wake test (D-065): a touching contact with real relative motion, or
                     // a speculative gap approached faster than the threshold, wakes the
                     // sleeping side before the solver sees the contact — a bullet wakes
@@ -1768,27 +1751,31 @@ fn substep_rest<const FORKED: bool>(
                     {
                         counts[2] += usize::from(px[b_idx].sleeping && flags[b_idx] & WOKEN != 0);
                     }
-                    if asleep(px, flags, b_idx) {
+                    // `b` sleeps: it slept as the loop started and no pair
+                    // before this one woke it. The branches the record holds
+                    // read the proxies alone; the island's reads the unions
+                    // and the kept bodies the pairs before made.
+                    let mut b_asleep =
+                        bits & solver::RECORD_B_ASLEEP != 0 && flags[b_idx] & WOKEN == 0;
+                    if b_asleep {
                         debug_assert!(!asleep(px, flags, a_idx), "sleeping bodies never initiate");
-                        let relative = px[a_idx].velocity - px[b_idx].velocity;
-                        let wakes = if px[a_idx].kinematic {
+                        let wakes = if bits & solver::RECORD_A_KINEMATIC != 0 {
                             // A moving kinematic body wakes a sleeper it touches or
                             // closes on at any speed: under the threshold both sides
                             // would stay immovable, the pair would be dropped below and
                             // the kinematic body would pass through. A still one wakes
                             // nothing, as a static body does.
-                            px[a_idx].velocity != Vec2::ZERO
-                                && (contact.penetration > 0.0 || relative.dot(contact.normal) < 0.0)
-                        } else if !kept.is_empty() && island_holds_any(island_parent, a_u, kept) {
+                            bits & solver::RECORD_WAKE_KINEMATIC != 0
+                        } else if !kept.is_empty()
+                            && island_holds_listed(island_parent, extra, a_u, kept)
+                        {
                             // The same wake reaches through the island a moving
                             // kinematic body presses: a sleeper ahead of it would hold
                             // the pressed bodies at inverse mass 0 against the
                             // kinematic body, and they would sink into it.
-                            contact.penetration > 0.0 || relative.dot(contact.normal) < 0.0
-                        } else if contact.penetration > 0.0 {
-                            relative.length_squared() > wake_threshold * wake_threshold
+                            bits & solver::RECORD_WAKE_PRESSED != 0
                         } else {
-                            relative.dot(contact.normal) < -wake_threshold
+                            bits & solver::RECORD_WAKE_PLAIN != 0
                         };
                         // A woken body keeps the list: it moves now without its awake
                         // pair flag, so the next refresh repairs it (D-234).
@@ -1800,21 +1787,21 @@ fn substep_rest<const FORKED: bool>(
                             if record_on {
                                 extra.woken.push(b_u);
                             }
+                            b_asleep = false;
                         }
                     }
+                    debug_assert_eq!(b_asleep, asleep(px, flags, b_idx));
                     // A sleeping side is frozen at inverse mass 0 for this substep.
-                    let inv_a = px[a_idx].inv_mass;
-                    let inv_b = if asleep(px, flags, b_idx) {
-                        0.0
-                    } else {
-                        px[b_idx].inv_mass
-                    };
+                    let inv_a = record.inv_a;
+                    let inv_b = if b_asleep { 0.0 } else { record.inv_b };
                     let inv_mass_sum = inv_a + inv_b;
                     if inv_mass_sum <= 0.0 {
                         continue;
                     }
-                    let approach = (px[a_idx].velocity - px[b_idx].velocity).dot(contact.normal);
-                    let (impulse, seeded_tangent) = seed.impulses(px, impulses, extra);
+                    let approach = record.approach;
+                    // The pair's normal and tangent impulses from the substep before,
+                    // or, in the first substep after a build, from the carry.
+                    let (impulse, seeded_tangent) = (record.impulse, record.tangent);
                     #[cfg(test)]
                     let key = pair_key(px[a_idx].key, px[b_idx].key);
                     #[cfg(test)]
@@ -1825,7 +1812,7 @@ fn substep_rest<const FORKED: bool>(
                             "warm-start diverged"
                         );
                     }
-                    let restitution = px[a_idx].restitution.max(px[b_idx].restitution);
+                    let restitution = record.restitution;
                     // A contact bounces only with some restitution and an approach past
                     // the threshold, both fixed here: restitution walks these alone.
                     if !(restitution == 0.0 || approach > -config.restitution_threshold) {
@@ -1842,7 +1829,7 @@ fn substep_rest<const FORKED: bool>(
                         restitution,
                         inv_a,
                         inv_b,
-                        pair_index: pair_index as u32,
+                        pair_index: record.pair,
                         #[cfg(test)]
                         key,
                     });
@@ -1917,9 +1904,9 @@ fn substep_rest<const FORKED: bool>(
                         // A pair sends its event once a step, in the first substep its
                         // contact penetrates, unless the safety net's clamp sent it
                         // (D-270).
-                        let net_side = !px[b_idx].is_dynamic && !px[b_idx].kinematic;
+                        let net_side = bits & solver::RECORD_NET_SIDE != 0;
                         let send = extra.sent.send(pair_index, a_u, b_u, net_side);
-                        if px[a_idx].kinematic || px[b_idx].kinematic {
+                        if bits & solver::RECORD_KINEMATIC != 0 {
                             let events = send.then_some(&mut *events);
                             #[cfg(test)]
                             kinematic_touch_flagged(
@@ -1945,11 +1932,7 @@ fn substep_rest<const FORKED: bool>(
                         // kinematic side, `a` is an awake dynamic body.
                         // A pair joins them once: two bodies of one island stay so
                         // until the frame ends, and a union of two such changes no set.
-                        if sleep_enabled
-                            && px[b_idx].is_dynamic
-                            && !asleep(px, flags, b_idx)
-                            && px[b_idx].entity.is_some()
-                        {
+                        if sleep_enabled && bits & solver::RECORD_JOINS != 0 && !b_asleep {
                             let joined = std::mem::replace(&mut extra.joined[pair_index], true);
                             #[cfg(test)]
                             let joined = {
@@ -1959,18 +1942,25 @@ fn substep_rest<const FORKED: bool>(
                                 extra.joins_skipped += usize::from(joined && !extra.join_always);
                                 joined && !extra.join_always
                             };
+                            // Listed, made after the loop (UNION-OFF).
                             if !joined {
-                                uf_union(island_parent, a_u, b_u);
+                                extra.unions.push((a_u, b_u));
                             }
                         }
-                        if send && let Some(a_entity) = px[a_idx].entity {
+                        if send && let Some(a_entity) = record.a_entity {
                             events.push(CollisionEvent {
                                 a: a_entity,
-                                b: px[b_idx].entity,
+                                b: record.b_entity,
                                 normal: contact.normal,
                                 penetration: contact.penetration,
                                 speed: (-approach).max(0.0),
-                                tile: tile_hit(tiles, bodies, b_idx, &px[b_idx]),
+                                // A body's proxy stands for no tile: it stays
+                                // unread.
+                                tile: if record.b_entity.is_some() {
+                                    None
+                                } else {
+                                    tile_hit(tiles, bodies, b_idx, &px[b_idx])
+                                },
                             });
                         }
                     }
@@ -1981,11 +1971,16 @@ fn substep_rest<const FORKED: bool>(
         *proxies = data.proxies;
         *pairs = data.pairs;
         extra.narrow_slots = data.narrow_slots;
+        *pair_impulses = data.pair_impulses;
+        extra.pair_tangents = data.pair_tangents;
+        extra.carry = data.carry;
+        *impulses = data.keyed_impulses;
+        extra.tangents = data.keyed_tangents;
         // Forget every pair's impulses, contact or none, before the carry
         // writes the substep's: the state the serial loop's zeroing a pair at
         // a time leaves, and the one the first substep after a build needs
-        // (its seeds read the carry, never these). The loop above read each
-        // contact's own entry alone (COMPACT).
+        // (its seeds read the carry, never these). The records above read
+        // each contact's own entry alone (COMPACT).
         #[cfg(test)]
         let forget = !narrow_test.unfilled;
         #[cfg(not(test))]
@@ -2258,18 +2253,9 @@ fn substep_rest<const FORKED: bool>(
             }
         }
     }
-    // Tests: the islands are those a union in every substep builds. A step
-    // run by hand, outside `physics_step`, has no shadow to compare.
-    #[cfg(test)]
-    if sleep_enabled && extra.shadow_parent.len() == island_parent.len() {
-        for body in 0..island_parent.len() as u32 {
-            assert_eq!(
-                sleep::uf_find(island_parent, body),
-                sleep::uf_find(&mut extra.shadow_parent, body),
-                "body {body}'s island left the one every union builds"
-            );
-        }
-    }
+    // The forked loop listed its unions: a worker makes them while this
+    // thread solves, and the substep's end takes the islands back.
+    let unions_lent = FORKED && lend_unions(&mut extra.fork, &mut extra.unions, island_parent);
 
     // The push record samples its pairs' closing speeds at the build.
     let push_on = !extra.push.reaction.is_empty();
@@ -2533,10 +2519,76 @@ fn substep_rest<const FORKED: bool>(
             budget.travel += (proxy.center - proxy.prev_center).length();
         }
     }
+    if unions_lent {
+        take_unions(&mut extra.fork, &mut extra.unions, island_parent);
+    }
+    // Tests: the islands are those a union in every substep builds. A step
+    // run by hand, outside `physics_step`, has no shadow to compare.
+    #[cfg(test)]
+    if sleep_enabled && extra.shadow_parent.len() == island_parent.len() {
+        for body in 0..island_parent.len() as u32 {
+            assert_eq!(
+                sleep::uf_find(island_parent, body),
+                sleep::uf_find(&mut extra.shadow_parent, body),
+                "body {body}'s island left the one every union builds"
+            );
+        }
+    }
     #[cfg(test)]
     if buffers.oracle.is_some() {
         oracle::after_substep(config, sub_dt, buffers);
     }
+}
+
+/// Makes the unions the forked pair loop listed (UNION-OFF): lent with the
+/// union-find to the first worker, which makes them while this thread
+/// solves, at [`sleep::UNION_LEND_MIN`] and over, else here. True when
+/// lent: [`take_unions`] takes the union-find back before anything reads
+/// it, and a fork before then takes the worker's scratch back first.
+#[inline(never)]
+fn lend_unions(fork: &mut pool::Fork, unions: &mut Vec<(u32, u32)>, parent: &mut Vec<u32>) -> bool {
+    if unions.is_empty() {
+        return false;
+    }
+    if fork.splits(unions.len(), sleep::UNION_LEND_MIN) {
+        let workers = fork.workers();
+        if let Some(scratch) = workers.scratches.get_mut(1) {
+            std::mem::swap(&mut scratch.islands, parent);
+            std::mem::swap(&mut scratch.unions, unions);
+            workers.lend_first(pool::Stage::Unions);
+            return true;
+        }
+    }
+    sleep::apply_unions(parent, unions);
+    unions.clear();
+    false
+}
+
+/// Takes the union-find [`lend_unions`] lent back from the first worker,
+/// its unions made, and empties their list.
+#[inline(never)]
+fn take_unions(fork: &mut pool::Fork, unions: &mut Vec<(u32, u32)>, parent: &mut Vec<u32>) {
+    let workers = fork.workers();
+    workers.take_lent();
+    let scratch = &mut workers.scratches[1];
+    std::mem::swap(&mut scratch.islands, parent);
+    std::mem::swap(&mut scratch.unions, unions);
+    unions.clear();
+}
+
+/// [`island_holds_any`] for the forked pair loop, which lists its unions
+/// (UNION-OFF): it makes those listed so far first, so the island it reads,
+/// and the union-find after the read, are the serial loop's.
+#[cold]
+#[inline(never)]
+fn island_holds_listed(parent: &mut [u32], extra: &mut StepExtra, a: u32, kept: &[u32]) -> bool {
+    #[cfg(test)]
+    {
+        extra.unions_flushed += usize::from(!extra.unions.is_empty());
+    }
+    sleep::apply_unions(parent, &extra.unions);
+    extra.unions.clear();
+    island_holds_any(parent, a, kept)
 }
 
 /// One sensor's tile pairs, sorted, each with its cell, and what they were

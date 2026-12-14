@@ -313,5 +313,33 @@ Verifiers (`agents/verify-simpass-*.md`): exactness stands; the price stands; ru
   - A table with a capacity source never forks, though a holder without a body reads 1: kept narrow, as no bench table has one.
   - A tier mostly of holders with a body forks and runs them whole: no bench row has one.
   - The READ rule's oracle reads no space value a person's step changes: the release-size oracle and the digests cover the path. | `perf-runs/20261214T053833Z-sitting/`, `perf-runs/20261213-systems-solver/step2/` |
+| 3 PHYS-STACK | 2026-12-14 | kept | Own moves (`tools/step_delta.py`, two pairs, no rerun; against Step 2's sitting for `e01-stress`, `e01-shock` and `e01-play`, Step 1's for `e01-pit`, the gate for the rest):
+
+- `e01-stress` `physics_step` p50 12.79 → 11.57 and 12.93 → 11.54 ms, own −1.33 (−10.3 %, floor −4 %); `e01-shock` `stage.total` p95 45.24 → 41.52 and 46.06 → 41.65, own −3.20 (−7.0 %, floor −3 %).
+- Own `stage.total` p50 / p95 / p99: `e01-stress` −1.30 / −1.64 / −2.01, `e01-shock` −1.03 / −3.20 / −4.09, `e01-pit` −1.11 / −1.72 / −1.84, `blast` −0.71 / −1.36 / −1.44, `physics` −0.30 / −0.30 / −0.28, `friction` −0.14 / −0.18 / −0.23, `slopes` −0.03 / 0.00 / +0.04, `physics-sparse` −0.01 / −0.03 / −0.01, `terrain` +0.01 / +0.04 / +0.07 (`unchanged`, `noisy`), `e01-play` −0.01 / +0.02 / 0.00.
+- All 10 rows `ok`, nothing `regressed`; 20 of 20 judged pairs' digests equal. Not owned: `e01-shock` `ball_look` p50 own +0.008 ms (0.23 after the fork), `chemistry` p95 +0.046; `e01-stress` `ball_look` +0.003, `iron_friction` p50 +0.012, `impact_damage` p50 +0.009; `blast` peak RSS +9.8 and +11.3 MiB, `regressed` in both pairs (not owned).
+- `nm -S`: 54 `tungsten_core::physics` symbols change, 1,056,703 → 1,059,089 B in 01 (+2,386), as the stack's notes read; `physics_step` unchanged; new out of line `Workers::lend_first` 2,769, `arrival::depth_pass` 1,747 (`step3/nm/`).
+
+Checks:
+
+- core 2,047 passed (the lockstep scenes at 2, 3, 4, 6 and 12 participants, `physics_determinism`), kit 2,242, `kit_recipes` 387 serially and at 2, 3, 4, 6 and 12 workers, `guards_` 43 with `crowd` at 1,392 allocations and 617,952 bytes (a step grid's 90-entry marks table no longer grows in the window), 01 536, `just physics-release` 16 passed, clippy and fmt clean; after the review's fix core 2,047 and clippy clean.
+- Digests 10 of 10 at 6, 1 and 2 workers (E01, PHYS); states 6 of 6, but the physics rows' bench states hash an empty World, so they check nothing; stills 9 of 9.
+- The bit-level oracles are core's lockstep scenes, `physics_determinism`'s pinned hash at serial and 2 to 12, and the stills.
+
+Verifiers (`agents/verify-physstack-*.md`): exactness not shown, nothing diverged.
+
+- 73 of 73 digest runs equal at 1, 2, 3, 4, 6 and 12 participants.
+- Five levers' order breaks fail tests.
+- CONSUME-1's wake re-read, kept from the base loop, fails no test: only `e01-pit`'s and `e01-shock`'s digests catch its removal.
+- No check varies the spawn order beyond the serial probes.
+- Pricing: weakened, the floors met in window 2; this sitting's own moves meet them.
+- Rules: weakened; its drafts are `D-348`, which now names `D-298`'s fork shape and chunk sizes as well as rule (1).
+
+`/code-review xhigh`: no bug, 4 nits.
+
+- Fixed: the public walks of a grid (`query`, `for_each_in`) refuse a distinct grid in release builds too; the decision, its markers, index rows and DESIGN's paragraphs added (`D-348`).
+- Standing:
+  - A distinct grid's owners each stage an id once: a debug check per insert would cost a set per grid, and the lockstep scenes compare every pair.
+  - TAPER names the chunk taper, not the narrow phase, whose chunks stay as they were. | `perf-runs/20261214T063904Z-sitting/`, `perf-runs/20261213-systems-solver/step3/` |
 
 ## Follow-ups

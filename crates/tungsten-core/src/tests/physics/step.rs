@@ -686,10 +686,16 @@ fn sweep_grid_returns_the_pair_grids_statics_in_order() {
             );
             buffers.grid.query(&probe, None, &mut from_pair_grid);
             from_pair_grid.retain(|&id| !buffers.proxies[id as usize].is_dynamic);
+            // The statics-only grid is a distinct one, walked as the sweep
+            // walks it.
+            from_static_grid.clear();
+            buffers.static_grid.grid.prepare();
             buffers
                 .static_grid
                 .grid
-                .query(&probe, None, &mut from_static_grid);
+                .for_each_distinct_run_in(&probe, 0, |mut run| {
+                    run.each(None, |id| from_static_grid.push(id));
+                });
             assert_eq!(from_static_grid, from_pair_grid, "cell {cell}, {probe:?}");
             returned += from_static_grid.len();
         }
@@ -5784,6 +5790,27 @@ fn kept_sensor_tile_pairs_are_what_testing_every_tile_finds() {
 }
 
 #[test]
+fn the_tiles_stay_apart_where_staging_them_costs_the_build_more() {
+    use super::pairs::keeps_tiles_apart;
+    // Tiles past the moving proxies stay apart, as before: the terrain
+    // row's map, and example 01's pit asleep.
+    assert!(keeps_tiles_apart(29_489, 29_489, 1_029, 6));
+    assert!(keeps_tiles_apart(10_093, 90_837, 9_885, 1));
+    // Example 01's awake pit (11,907 balls moving beside 10,093 tiles over
+    // 90,837 cells) keeps them apart while three participants or more walk,
+    // and stages them at one or two, as before.
+    assert!(keeps_tiles_apart(10_093, 90_837, 11_907, 6));
+    assert!(keeps_tiles_apart(10_093, 90_837, 11_907, 3));
+    assert!(!keeps_tiles_apart(10_093, 90_837, 11_907, 2));
+    assert!(!keeps_tiles_apart(10_093, 90_837, 11_907, 1));
+    // The bins of `blast`, `friction` and `slopes` stay staged with their
+    // bodies at six participants, as before.
+    assert!(!keeps_tiles_apart(480, 1_224, 12_000, 6));
+    assert!(!keeps_tiles_apart(174, 696, 3_000, 6));
+    assert!(!keeps_tiles_apart(782, 3_128, 2_000, 6));
+}
+
+#[test]
 fn both_pair_grid_layouts_build_the_same_pairs() {
     // The tiles in a grid of their own or staged with the entity proxies:
     // a matter of cost, so a build's pair list is the same, pair for pair
@@ -9442,6 +9469,7 @@ fn a_blasted_pile_prints_the_arrival_passes_counts() {
     // candidates a pair built.
     let mut world = settled_pile_of_600();
     let before = arrival_probe(&world);
+    let depth_before = depth_visits(&world);
     let took = blast_the_pile(&mut world);
     assert!(took > 50, "the blast reached {took} balls");
     for _ in 0..12 {
@@ -9451,15 +9479,30 @@ fn a_blasted_pile_prints_the_arrival_passes_counts() {
     let after = arrival_probe(&world);
     let [listed, clamps, walked, survivors, searches, built] =
         std::array::from_fn(|i| after[i] - before[i]);
+    let [swept, full] = {
+        let depth_after = depth_visits(&world);
+        [0, 1].map(|i| depth_after[i] - depth_before[i])
+    };
     println!(
         "arrival probe: took {took}, listed {listed}, clamps {clamps}, walked {walked}, \
          past the cut {survivors}, searches {searches}, pairs built {built}, \
-         {:.1} walked a pair built",
+         {:.1} walked a pair built; depth pass {swept} pairs swept of the full sweeps' {full}",
         walked as f64 / built.max(1) as f64
     );
     assert!(listed > 0 && built > 0, "the blast lists bodies");
     assert!(walked >= survivors && survivors >= built);
     assert!(searches <= survivors);
+    assert!(swept <= full && full >= built, "{swept} swept, {full} full");
+}
+
+/// The pairs the arrival pass's depth pass swept, and the pairs the full
+/// sweeps would have.
+fn depth_visits(world: &World) -> [usize; 2] {
+    world
+        .resource::<PhysicsBuffers>()
+        .extra
+        .arrival_reach
+        .depth_visits
 }
 
 #[test]
@@ -9515,6 +9558,64 @@ fn a_blasted_piles_arrival_rounds_keep_the_stable_sorts_order() {
         1.0 + 0.25 * (index % 20) as f32
     }));
     assert!(in_place > 0, "no large round of many masses");
+}
+
+#[test]
+fn the_depth_pass_keeps_the_full_sweeps_levels() {
+    // `arrival::depth_pass` sweeps the pairs that can still lift a level
+    // and clears every level at once in a large round; it checks each
+    // round's levels and sweeps against the full sweeps itself, so these
+    // cases bring its paths up: a chain built in order and backwards, one
+    // past the last level, a cycle, movers on either side, then random
+    // rounds of up to 120 pairs, their ends on the stack and off it, over
+    // few and many proxies from stale levels.
+    let probe = |built: &[(u32, u32, bool)], len: usize| arrival::depth_pass_probe(built, len, 7);
+    let chain: Vec<(u32, u32, bool)> = (0..6).map(|at| (at, at + 1, false)).collect();
+    let (levels, _) = probe(&chain, 7);
+    // Built in order, the first sweep sets them; 5 stays at 0 behind 4,
+    // which is at the last level.
+    assert_eq!(levels, [0, 1, 2, 3, 4, 0, 1]);
+    let backwards: Vec<(u32, u32, bool)> = chain.iter().rev().copied().collect();
+    let (levels, [swept, full]) = probe(&backwards, 1_000);
+    // Built backwards, each sweep lifts the chain's tail a level, and the
+    // fourth still lifts some when the sweeps stop.
+    assert_eq!(levels[..7], [0, 1, 2, 3, 4, 4, 4]);
+    assert!(
+        swept < full,
+        "the later sweeps kept every pair: {swept} of {full}"
+    );
+    let (levels, _) = probe(&[(0, 1, false), (1, 0, false)], 2);
+    assert_eq!(levels, [4, 3], "a cycle ends at the last level");
+    let (levels, _) = probe(&[(1, 0, true), (2, 1, true), (3, 2, false)], 4);
+    // `y` moved: 0 pushes 1, 1 pushes 2, then 3 pushes 2.
+    assert_eq!(levels, [0, 1, 2, 0]);
+    let mut stream = 0x5EED_DE97;
+    let (mut swept_all, mut full_all) = (0, 0);
+    for round in 0..400 {
+        let proxies = 2 + (splitmix(&mut stream) % 40) as u32;
+        let pairs = 1 + (splitmix(&mut stream) % 120) as usize;
+        let built: Vec<(u32, u32, bool)> = (0..pairs)
+            .map(|_| {
+                let x = (splitmix(&mut stream) % u64::from(proxies)) as u32;
+                let y = (x + 1 + (splitmix(&mut stream) % u64::from(proxies - 1)) as u32) % proxies;
+                (x, y, splitmix(&mut stream) & 1 == 1)
+            })
+            .collect();
+        // Every other round over many more proxies than its members, so it
+        // clears its members alone.
+        let len = if round % 2 == 0 {
+            proxies as usize
+        } else {
+            proxies as usize * 100
+        };
+        let (_, [swept, full]) = probe(&built, len);
+        swept_all += swept;
+        full_all += full;
+    }
+    assert!(
+        swept_all < full_all,
+        "the later sweeps never left a pair: {swept_all} of {full_all}"
+    );
 }
 
 /// A heap of boxes and balls with friction on a tile floor, stepped once

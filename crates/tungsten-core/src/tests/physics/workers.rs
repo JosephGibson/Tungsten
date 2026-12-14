@@ -5,13 +5,15 @@
 use super::*;
 use crate::Pcg32;
 use crate::assets::tilemap::TerrainProps;
-use crate::assets::{LayerKind, TilemapData, TilemapInstance, TilemapLayer, TilemapRegistry};
+use crate::assets::{
+    EMPTY_TILE, LayerKind, TileProps, TilemapData, TilemapInstance, TilemapLayer, TilemapRegistry,
+};
 use crate::ecs::{Entity, EventQueue, World};
-use crate::physics::broadphase::{ProxyId, QueryMarks, SpatialGrid};
+use crate::physics::broadphase::{ProxyId, SpatialGrid};
 use crate::physics::step::{PhysicsBuffers, apply_radial_impulse, physics_step, wake};
 use crate::physics::{
-    Aabb, Collider, CollisionEvent, PhysicsConfig, PhysicsWorkers, Position, RigidBody,
-    SensorEntered, SensorExited, SpatialFilter, Velocity,
+    Aabb, Collider, CollisionEvent, ContactBegan, ContactEnded, PhysicsConfig, PhysicsWorkers,
+    Position, RigidBody, SensorEntered, SensorExited, SpatialFilter, Spin, Velocity,
 };
 use crate::time::Time;
 use glam::Vec2;
@@ -67,6 +69,13 @@ fn state(world: &World, bodies: &[Entity]) -> (Vec<[u32; 5]>, Vec<String>) {
     events.extend(entered.iter_current().map(|event| format!("{event:?}")));
     let exited = world.get_resource::<EventQueue<SensorExited>>().unwrap();
     events.extend(exited.iter_current().map(|event| format!("{event:?}")));
+    // The contact record's, in a world that keeps it.
+    if let Some(began) = world.get_resource::<EventQueue<ContactBegan>>() {
+        events.extend(began.iter_current().map(|event| format!("{event:?}")));
+    }
+    if let Some(ended) = world.get_resource::<EventQueue<ContactEnded>>() {
+        events.extend(ended.iter_current().map(|event| format!("{event:?}")));
+    }
     events.push(format!("kept {:?}", buffers.kept));
     (rows, events)
 }
@@ -119,6 +128,12 @@ fn flush(world: &mut World) {
         .get_resource_mut::<EventQueue<SensorExited>>()
         .unwrap()
         .flush();
+    if let Some(began) = world.get_resource_mut::<EventQueue<ContactBegan>>() {
+        began.flush();
+    }
+    if let Some(ended) = world.get_resource_mut::<EventQueue<ContactEnded>>() {
+        ended.flush();
+    }
 }
 
 /// What a forced world's pool ran: its forks, and the arrival rounds and the
@@ -126,7 +141,10 @@ fn flush(world: &mut World) {
 /// computed and those it waited for; the wakes and keeps its byte decided;
 /// the builds whose carry remap ran beside the walks; the repairs whose walks
 /// forked, and those whose removal did; the forked removals with tangents
-/// and the forked walks with carried tangents or an oversize proxy's pair.
+/// and the forked walks with carried tangents or an oversize proxy's pair;
+/// the substeps whose unions a worker made (UNION-OFF), and the island reads
+/// that made the unions listed before them; and the builds that kept the
+/// tiles apart by their cells alone.
 #[derive(Debug, Default, Clone, Copy)]
 struct Forked {
     forks: usize,
@@ -142,6 +160,9 @@ struct Forked {
     tangent_removals: usize,
     tangent_repairs: usize,
     oversize_repairs: usize,
+    unions: usize,
+    flushes: usize,
+    apart_by_cells: usize,
 }
 
 /// Steps one serial world and one forced world a count of [`COUNTS`] and a
@@ -236,6 +257,9 @@ fn lockstep(
                     tangent_removals: pool.tangent_removals,
                     tangent_repairs: pool.tangent_repairs,
                     oversize_repairs: pool.oversize_repairs,
+                    unions: pool.lends,
+                    flushes: buffers.extra.unions_flushed,
+                    apart_by_cells: buffers.grid.apart_by_cells,
                 })
         })
         .collect()
@@ -350,6 +374,7 @@ fn a_pile_in_a_tile_pit_steps_alike_at_every_count_split_merged_and_as_built() {
                     && f.remaps > 0
                     && f.repairs > 0
                     && f.removals > 0
+                    && f.unions > 0
             }),
             "{name}: {forks:?}"
         );
@@ -359,6 +384,41 @@ fn a_pile_in_a_tile_pit_steps_alike_at_every_count_split_merged_and_as_built() {
 /// The kinematic sweeper's speed: 2,500 px a step, past the 2,048 px of
 /// 64 cells that makes a proxy oversize.
 const SWEEP: f32 = 150_000.0;
+
+#[test]
+fn a_pile_whose_tiles_stay_apart_at_six_participants_steps_alike_at_every_count() {
+    // 78 tiles over 312 cells beside 100 bodies: the serial step and four
+    // participants or fewer stage the tiles with the bodies, six and twelve
+    // keep them apart while they move (`keeps_tiles_apart`), and every
+    // count steps as the serial step does.
+    let forks = lockstep(
+        "tiles apart by their cells",
+        90,
+        |world| {
+            spawn_pit(world, 0);
+            spawn_mixed(world, &mut Pcg32::seeded(0xA9A7), 100)
+        },
+        |world, step, _| {
+            if step == 60 {
+                apply_radial_impulse(
+                    world,
+                    Vec2::new(320.0, 280.0),
+                    200.0,
+                    9_000.0,
+                    &SpatialFilter::default(),
+                );
+            }
+        },
+    );
+    let counts = SPINS.into_iter().flat_map(|_| COUNTS);
+    for (count, forked) in counts.zip(&forks) {
+        assert_eq!(
+            forked.apart_by_cells > 0,
+            count >= 6,
+            "{count} participants: {forked:?}"
+        );
+    }
+}
 
 #[test]
 fn a_pile_with_friction_and_an_oversize_sweeper_steps_alike_at_every_count() {
@@ -409,6 +469,156 @@ fn a_pile_with_friction_and_an_oversize_sweeper_steps_alike_at_every_count() {
                 && f.oversize_repairs > 0
         }),
         "{forks:?}"
+    );
+}
+
+/// A pit like [`spawn_pit`]'s, 12 rows deep under its floor, with a ledge of
+/// one-way tiles across its middle at row 12, from column 4 to 35.
+fn spawn_ledged_pit(world: &mut World) {
+    let (width, height) = (40u32, 32u32);
+    let mut data = TilemapData::new(16, 16, width, height);
+    let solid = data.add_tile("solid");
+    let ledge = data.add_tile("ledge");
+    data.set_tile_props(
+        ledge,
+        TileProps {
+            one_way: true,
+            ..TileProps::default()
+        },
+    );
+    let layer = data.add_layer("solid", LayerKind::Collision);
+    for y in 0..height {
+        for x in 0..width {
+            if x == 0 || x == width - 1 || y >= 19 {
+                data.set_tile(layer, x, y, solid);
+            } else if y == 12 && (4..36).contains(&x) {
+                data.set_tile(layer, x, y, ledge);
+            }
+        }
+    }
+    world
+        .get_resource_mut::<TilemapRegistry>()
+        .unwrap()
+        .insert("ledged".into(), data);
+    let map = world.spawn();
+    world.insert(map, TilemapInstance::new("ledged", Vec2::ZERO));
+}
+
+#[test]
+fn one_way_ledges_spinners_a_contact_record_and_a_cut_tile_step_alike_at_every_count() {
+    // CONSUME-1: the forked narrow phase's records carry the pair loop's
+    // reads of each pair, the one-way decision and the seeds among them.
+    // Bodies land on a one-way ledge, which holds them by their carried
+    // impulses, and fall past its ends; a blast from below throws others up
+    // through it. A third of the circles roll and spin with friction, the
+    // contact record runs, and a ledge tile under the pile is cut at step 40,
+    // so the next build seeds from the keyed maps.
+    let forks = lockstep(
+        "ledges",
+        80,
+        |world| {
+            world.insert_resource(EventQueue::<ContactBegan>::new());
+            world.insert_resource(EventQueue::<ContactEnded>::new());
+            spawn_ledged_pit(world);
+            let bodies = spawn_mixed(world, &mut Pcg32::seeded(0x0C0_5E1), 260);
+            for (i, &body) in bodies.iter().enumerate() {
+                if i % 4 != 0 && i % 3 == 0 {
+                    let mut rigid = *world.get::<RigidBody>(body).unwrap();
+                    rigid.friction = 0.5;
+                    rigid.rolling = 0.2;
+                    rigid.rolls = true;
+                    world.insert(body, rigid);
+                    world.insert(body, Spin::default());
+                }
+            }
+            bodies
+        },
+        |world, step, _| {
+            if step == 30 {
+                apply_radial_impulse(
+                    world,
+                    Vec2::new(320.0, 330.0),
+                    260.0,
+                    14_000.0,
+                    &SpatialFilter::default(),
+                );
+            }
+            if step == 40 {
+                assert!(
+                    world
+                        .get_resource_mut::<TilemapRegistry>()
+                        .unwrap()
+                        .set_tile("ledged", 0, 20, 12, EMPTY_TILE)
+                );
+            }
+        },
+    );
+    assert!(forks.iter().all(|f| f.narrow > 0), "{forks:?}");
+}
+
+/// The same scene on one forced world: its one-way ledge leaves contacts out
+/// and holds others, its record and spins run, and the cut tile keys a build.
+#[test]
+fn the_ledged_scene_reaches_its_one_way_keyed_and_spinning_paths() {
+    let mut world = seed_world(900.0);
+    world.insert_resource(PhysicsWorkers::forced(3));
+    world.insert_resource(EventQueue::<ContactBegan>::new());
+    spawn_ledged_pit(&mut world);
+    let bodies = spawn_mixed(&mut world, &mut Pcg32::seeded(0x0C0_5E1), 260);
+    for (i, &body) in bodies.iter().enumerate() {
+        if i % 4 != 0 && i % 3 == 0 {
+            let mut rigid = *world.get::<RigidBody>(body).unwrap();
+            rigid.friction = 0.5;
+            rigid.rolling = 0.2;
+            rigid.rolls = true;
+            world.insert(body, rigid);
+            world.insert(body, Spin::default());
+        }
+    }
+    let (mut ledge_contacts, mut ledge_pairs, mut spins, mut keyed_before) = (0, 0, 0, 0);
+    for step in 0..44 {
+        if step == 40 {
+            keyed_before = world
+                .get_resource::<PhysicsBuffers>()
+                .unwrap()
+                .extra
+                .carry
+                .rekeyed;
+            assert!(
+                world
+                    .get_resource_mut::<TilemapRegistry>()
+                    .unwrap()
+                    .set_tile("ledged", 0, 20, 12, EMPTY_TILE)
+            );
+        }
+        physics_step(&mut world);
+        flush(&mut world);
+        let buffers = world.get_resource::<PhysicsBuffers>().unwrap();
+        let ledge = |index: u32| {
+            let proxy = &buffers.proxies[index as usize];
+            proxy.face_mask & crate::physics::collision::FACE_ONE_WAY != 0
+        };
+        ledge_pairs += buffers.pairs.iter().filter(|&&(_, b)| ledge(b)).count();
+        ledge_contacts += buffers.contacts.iter().filter(|c| ledge(c.b)).count();
+        spins += usize::from(!buffers.extra.spins.is_empty());
+    }
+    let buffers = world.get_resource::<PhysicsBuffers>().unwrap();
+    let forks = buffers
+        .extra
+        .fork
+        .pool()
+        .map_or(0, |pool| pool.narrow_forks);
+    assert!(
+        forks > 0
+            && ledge_contacts > 0
+            && ledge_pairs > ledge_contacts
+            && spins > 0
+            && buffers.extra.record_on
+            && buffers.extra.carry.rekeyed > keyed_before,
+        "narrow forks {forks}, ledge pairs {ledge_pairs}, ledge contacts {ledge_contacts}, \
+         spinning steps {spins}, record {}, keyed builds {} after {keyed_before}",
+        buffers.extra.record_on,
+        buffers.extra.carry.rekeyed
     );
 }
 
@@ -810,6 +1020,63 @@ fn a_rain_on_sleeping_balls_steps_alike_at_every_count() {
 const RAIN_AT: usize = 60;
 
 #[test]
+fn a_kinematic_press_into_a_block_of_sleepers_steps_alike_at_every_count() {
+    // A kinematic wall walks at half the sleep threshold into a block of
+    // balls asleep a pixel apart. The balls it presses are kept awake, and
+    // a ball one of them pushes wakes the sleeper ahead of it only through
+    // the island the loop's unions have built so far: the forked loop, which
+    // lists them, must make them before it reads that island. At one
+    // substep a frame every such read is in a frame's first substep, where
+    // the islands start again and only this substep's unions join them.
+    for substeps in [1, 4] {
+        let forks = lockstep(
+            &format!("press, {substeps} substeps"),
+            170,
+            |world| {
+                let config = world.get_resource_mut::<PhysicsConfig>().unwrap();
+                config.gravity = Vec2::ZERO;
+                config.substeps = substeps;
+                let mut bodies = vec![spawn_body(
+                    world,
+                    Vec2::ZERO,
+                    Vec2::ZERO,
+                    RigidBody::kinematic(),
+                    Collider::aabb(Vec2::new(12.0, 60.0)),
+                )];
+                for column in 0..5 {
+                    for row in 0..5 {
+                        bodies.push(spawn_body(
+                            world,
+                            Vec2::new(23.0 + 21.0 * column as f32, 21.0 * row as f32 - 42.0),
+                            Vec2::ZERO,
+                            RigidBody::dynamic(),
+                            Collider::circle(10.0),
+                        ));
+                    }
+                }
+                bodies
+            },
+            |world, step, bodies| {
+                if step == PRESS_AT {
+                    let sleeping = world
+                        .get_resource::<PhysicsBuffers>()
+                        .map_or(0, PhysicsBuffers::sleeping_count);
+                    assert_eq!(sleeping, 25, "the block sleeps before the press");
+                    world.get_mut::<Velocity>(bodies[0]).unwrap().0 = Vec2::new(10.0, 0.0);
+                }
+            },
+        );
+        assert!(
+            forks.iter().all(|f| f.unions > 0 && f.flushes > 0),
+            "{substeps} substeps: {forks:?}"
+        );
+    }
+}
+
+/// The step the press starts at, once the block sleeps.
+const PRESS_AT: usize = 70;
+
+#[test]
 fn the_pair_loop_consumes_chunks_it_takes_and_chunks_it_waits_for_alike() {
     // Workers held until the pair loop's own thread claims the first chunk,
     // then slow to claim: that thread takes chunks itself, however late the
@@ -933,8 +1200,8 @@ fn a_forked_narrow_slot_holds_its_chunks_contacts_alone() {
         let mut entries = 0;
         for (k, slot) in buffers.extra.narrow_slots[..chunks].iter().enumerate() {
             let contacts = slot.contacts.lock().unwrap();
-            for &(index, _) in contacts.iter() {
-                let index = index as usize;
+            for record in contacts.iter() {
+                let index = record.pair as usize;
                 assert!(
                     (k * chunk..(k + 1) * chunk).contains(&index),
                     "pair {index} in chunk {k}'s slot"
@@ -1009,21 +1276,25 @@ fn an_unfilled_pair_loop_leaves_the_serial_steps_impulses() {
 
 fn own_walk(grid: &mut SpatialGrid, query: &Aabb) -> Vec<ProxyId> {
     let mut out = Vec::new();
-    grid.for_each_run_in(query, 0, |mut run| run.each(None, |id| out.push(id)));
+    grid.for_each_run_in(query, 0, |mut run| {
+        run.each_copied(None, |id| out.push(id));
+    });
     out
 }
 
-fn shared_walk(grid: &SpatialGrid, marks: &mut QueryMarks, query: &Aabb) -> Vec<ProxyId> {
+fn shared_walk(grid: &SpatialGrid, query: &Aabb) -> Vec<ProxyId> {
     let mut out = Vec::new();
-    grid.for_each_run_in_shared(marks, query, 0, |mut run| run.each(None, |id| out.push(id)));
+    grid.for_each_distinct_run_in(query, 0, |mut run| run.each(None, |id| out.push(id)));
     out
 }
 
 #[test]
 fn a_shared_walk_visits_what_the_grids_own_walk_visits_in_its_order() {
-    // Dense boxes over a few cells, then the same with one far outlier,
-    // which changes the grid's layout; single-cell boxes alone, which need
-    // no marks.
+    // The participants walk a distinct grid together through `&`, keeping
+    // each entry in its first cell; the grid's own walk marks the ids it
+    // met. Dense boxes over a few cells, then the same with one far
+    // outlier, which changes the grid's layout; single-cell boxes alone,
+    // which need no marks.
     for (name, spread, outlier, half) in [
         ("dense", 300.0, false, 30.0),
         ("with an outlier", 300.0, true, 30.0),
@@ -1032,16 +1303,19 @@ fn a_shared_walk_visits_what_the_grids_own_walk_visits_in_its_order() {
     ] {
         let mut rng = Pcg32::seeded(0x6A1D);
         let mut grid = SpatialGrid::new(32.0);
+        let mut twin = SpatialGrid::new(32.0);
+        twin.set_distinct();
         for id in 0..400 {
             let center = Vec2::new(rng.next_range(0.0, spread), rng.next_range(0.0, spread));
             let half = Vec2::new(rng.next_range(1.0, half), rng.next_range(1.0, half));
             grid.insert(id, &Aabb::new(center, half));
+            twin.insert(id, &Aabb::new(center, half));
         }
         if outlier {
             grid.insert(400, &Aabb::new(Vec2::splat(90_000.0), Vec2::splat(8.0)));
+            twin.insert(400, &Aabb::new(Vec2::splat(90_000.0), Vec2::splat(8.0)));
         }
-        grid.prepare();
-        let mut marks = QueryMarks::default();
+        twin.prepare();
         for _ in 0..200 {
             let query = Aabb::new(
                 Vec2::new(
@@ -1051,7 +1325,7 @@ fn a_shared_walk_visits_what_the_grids_own_walk_visits_in_its_order() {
                 Vec2::new(rng.next_range(1.0, 120.0), rng.next_range(1.0, 120.0)),
             );
             assert_eq!(
-                shared_walk(&grid, &mut marks, &query),
+                shared_walk(&twin, &query),
                 own_walk(&mut grid, &query),
                 "{name}: {query:?}"
             );
@@ -1063,4 +1337,43 @@ fn a_shared_walk_visits_what_the_grids_own_walk_visits_in_its_order() {
 fn the_steps_buffers_keep_their_auto_traits_with_a_pool_inside() {
     fn shared<T: Send + Sync + std::panic::UnwindSafe + std::panic::RefUnwindSafe>() {}
     shared::<PhysicsBuffers>();
+}
+
+#[test]
+fn a_stages_chunks_cover_its_items_in_order_and_end_fine() {
+    // Every item once, in index order, chunk after chunk: the usual chunk,
+    // then from where fewer than the usual chunk's worth stand before the
+    // last `participants` chunks' worth, chunks TAPER times finer, the last
+    // of which may be short.
+    for len in [
+        0, 1, 3, 7, 8, 9, 63, 64, 65, 100, 255, 256, 257, 1000, 4096, 12_345,
+    ] {
+        for size in [1, 2, 4, 8, 16, 32, 64, 256, 4096] {
+            for participants in [1, 2, 3, 6, 12] {
+                let chunks = Chunks::new(len, size, participants);
+                let fine = (size / 8).max(1);
+                let tail = (size * participants).min(len);
+                let fine_from = (len - tail) / size * size;
+                assert!(len - fine_from >= tail && len - fine_from < tail + size);
+                let mut next = 0;
+                for chunk in 0..chunks.count {
+                    let range = chunks.range(chunk);
+                    let at = (len, size, participants, chunk);
+                    assert_eq!(range.start, next, "{at:?}: chunks in order, none skipped");
+                    assert!(!range.is_empty(), "{at:?}: an empty chunk");
+                    if range.start < fine_from {
+                        assert_eq!(range.len(), size, "{at:?}: a usual chunk");
+                    } else {
+                        assert!(
+                            range.len() == fine || (range.end == len && range.len() < fine),
+                            "{at:?}: a fine chunk of {}",
+                            range.len()
+                        );
+                    }
+                    next = range.end;
+                }
+                assert_eq!(next, len, "{len} {size} {participants}: every item");
+            }
+        }
+    }
 }

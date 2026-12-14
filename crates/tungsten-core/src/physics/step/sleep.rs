@@ -689,6 +689,20 @@ pub(super) fn uf_union(parent: &mut [u32], a: u32, b: u32) {
     }
 }
 
+/// The forked pair loop's unions in a substep at which it lends them, with
+/// the union-find, to a worker (UNION-OFF); fewer it makes itself.
+pub(super) const UNION_LEND_MIN: usize = 1024;
+
+/// Makes `unions` in `parent` in their order: the forked pair loop's, which
+/// it lists instead of making them (UNION-OFF). The same unions in the same
+/// order leave the array as the serial loop's do, bit for bit.
+#[inline(never)]
+pub(super) fn apply_unions(parent: &mut [u32], unions: &[(u32, u32)]) {
+    for &(a, b) in unions {
+        uf_union(parent, a, b);
+    }
+}
+
 /// Frame-start sleep bookkeeping (D-065): line the persistent sleep state up
 /// with this frame's proxies (D-082), waking islands whose members despawned
 /// (or lost their dynamic body/collider), islands with an external write or

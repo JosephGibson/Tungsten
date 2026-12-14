@@ -3,7 +3,7 @@
 
 use super::pairs::PAIR_REPAIRED;
 use super::pairs::{PairGrid, WorkerScratch};
-use super::pool::{Fork, ForkData, Stage, Workers};
+use super::pool::{Chunks, Fork, ForkData, Stage, Workers};
 use super::solver::narrow_phase_at;
 use super::{Proxy, ProxyLayers, TouchObs};
 use crate::physics::PhysicsConfig;
@@ -49,9 +49,8 @@ pub(super) struct Round {
     /// The round's bodies in the list.
     start: usize,
     end: usize,
-    /// The bodies a chunk holds, and the round's chunks.
-    chunk: usize,
-    chunks: usize,
+    /// The round's chunks of bodies.
+    chunks: Chunks,
     sub_dt: f32,
     slack: f32,
     inv_h: f32,
@@ -76,7 +75,6 @@ pub(super) fn search_work(data: &ForkData, scratch: &mut WorkerScratch, round: &
     );
     let list = &data.list[round.start..round.end];
     let Round {
-        chunk: chunk_size,
         chunks,
         sub_dt,
         slack,
@@ -86,9 +84,6 @@ pub(super) fn search_work(data: &ForkData, scratch: &mut WorkerScratch, round: &
         ..
     } = *round;
     let WorkerScratch {
-        bodies: body_marks,
-        tiles: tile_marks,
-        repair: repair_marks,
         candidates,
         arrival: worker,
         ..
@@ -96,15 +91,13 @@ pub(super) fn search_work(data: &ForkData, scratch: &mut WorkerScratch, round: &
     worker.out.clear();
     worker.counts.clear();
     worker.spans.clear();
-    while let Some(chunk) = data.take_chunk(chunks) {
+    while let Some(chunk) = data.take_chunk(chunks.count) {
         worker.spans.push((
             chunk as u32,
             worker.counts.len() as u32,
             worker.out.len() as u32,
         ));
-        let from = chunk * chunk_size;
-        let to = (from + chunk_size).min(list.len());
-        for &body in &list[from..to] {
+        for &body in &list[chunks.range(chunk)] {
             let before = worker.out.len();
             let body = body as usize;
             let velocity = proxies[body].velocity;
@@ -113,9 +106,7 @@ pub(super) fn search_work(data: &ForkData, scratch: &mut WorkerScratch, round: &
             let mut aabb = Aabb::new(center, half);
             aabb.half_extents += Vec2::splat(velocity.length() * sub_dt + slack);
             candidates.clear();
-            grid.for_each_run_in_marks(
-                body_marks,
-                tile_marks,
+            grid.for_each_run_in_built(
                 &aabb,
                 #[inline(always)]
                 |mut run| {
@@ -127,8 +118,7 @@ pub(super) fn search_work(data: &ForkData, scratch: &mut WorkerScratch, round: &
                 },
             );
             if !repaired.is_empty() {
-                repair_grid.for_each_run_in_shared(
-                    repair_marks,
+                repair_grid.for_each_distinct_run_in(
                     &aabb,
                     0,
                     #[inline(always)]
@@ -208,8 +198,7 @@ fn search_forked(
     from: &mut Vec<u32>,
 ) {
     let round_len = round.end - round.start;
-    round.chunk = fork.chunk(ARRIVAL_CHUNK, ARRIVAL_CHUNK_FORCED);
-    round.chunks = round_len.div_ceil(round.chunk);
+    round.chunks = fork.chunks(round_len, ARRIVAL_CHUNK, ARRIVAL_CHUNK_FORCED);
     // What the serial loop's first walks would build.
     grid.prepare();
     if !repaired.is_empty() {
@@ -236,7 +225,7 @@ fn search_forked(
     *repaired = data.repaired;
     *oversize = data.oversize;
     *list = data.list;
-    workers.index_chunks(round.chunks, |scratch| &scratch.arrival.spans);
+    workers.index_chunks(round.chunks.count, |scratch| &scratch.arrival.spans);
     #[cfg(test)]
     {
         workers.arrival_forks += 1;
@@ -250,10 +239,10 @@ fn search_forked(
     body_spans.clear();
     for (chunk, &(participant, counts_at, out_at)) in chunk_at.iter().enumerate() {
         let built = &scratches[participant as usize].arrival;
-        let first_body = chunk * round.chunk;
-        let bodies_in = round.chunk.min(round_len - first_body);
+        let bodies = round.chunks.range(chunk);
+        let first_body = bodies.start;
         let mut out_at = out_at;
-        for k in 0..bodies_in {
+        for k in 0..bodies.len() {
             let count = built.counts[counts_at as usize + k];
             let at = round.start + first_body + k;
             body_spans.push((participant, out_at, count));
@@ -379,6 +368,166 @@ const ORDER_CLASSES: usize = 16;
 /// A round of at most this many pairs is sorted in place.
 const ORDER_SMALL: usize = 128;
 
+/// A round with at least one pair for this many proxies clears every
+/// proxy's push depth with one fill in [`depth_pass`], where a smaller one
+/// clears its pairs' members.
+const DEPTH_FILL_SHARE: usize = 64;
+/// A round of at most this many pairs lays its movers and targets out on
+/// the stack in [`depth_pass`], a larger one in [`ArrivalReach::ends`].
+const DEPTH_STACK_PAIRS: usize = 64;
+
+/// The push depth of each member of a round's `pairs`: a target sits one
+/// level deeper than its mover, up to [`ARRIVAL_ROUNDS`] levels, which also
+/// ends a cycle. Gauss–Seidel sweeps over the pairs in build order, at most
+/// [`ARRIVAL_ROUNDS`] of them, the last one the first that changes nothing;
+/// with a cycle the levels depend on that order, so it stays.
+///
+/// The first sweep reads the pairs and lays their built movers and targets
+/// out, 8 bytes a pair against 28, for the later sweeps. From the second
+/// sweep on, a pair that can change no level again leaves them after its
+/// turn: one whose mover is still at level 0 (each pair that could lift
+/// that mover ran in the first sweep with its own mover at the last level,
+/// and a level never falls), or whose mover or target is at the last level.
+/// A sweep skips only pairs that change nothing, so the levels, and which
+/// sweeps run, are the full sweeps'. Only the members' levels are read, so
+/// a large round clears every proxy's at once. Out of line: [`arrival_pass`]
+/// holds a call, and the sweeps hold their slices in registers.
+#[inline(never)]
+fn depth_pass(pairs: &[ArrivalPair], depth: &mut [u8], reach: &mut ArrivalReach) {
+    const LAST: u8 = ARRIVAL_ROUNDS as u8;
+    // Tests: the full sweeps' levels, from the same start.
+    #[cfg(test)]
+    let (full, full_sweeps) = depth_reference(pairs, depth);
+    if pairs.len() * DEPTH_FILL_SHARE >= depth.len() {
+        depth.fill(0);
+    } else {
+        for pair in pairs {
+            depth[pair.x as usize] = 0;
+            depth[pair.y as usize] = 0;
+        }
+    }
+    // A small round's ends stay off the heap.
+    let mut stack = [[0u32; 2]; DEPTH_STACK_PAIRS];
+    let ends = if pairs.len() <= DEPTH_STACK_PAIRS {
+        &mut stack[..pairs.len()]
+    } else {
+        if reach.ends.len() < pairs.len() {
+            reach.ends.resize(pairs.len(), [0; 2]);
+        }
+        &mut reach.ends[..pairs.len()]
+    };
+    // The first sweep, which lays the ends out as it goes.
+    let mut changed = false;
+    for (end, pair) in ends.iter_mut().zip(pairs) {
+        let (mover, target) = pair.built_ends();
+        let next = depth[mover] + 1;
+        if depth[target] < next && next <= LAST {
+            depth[target] = next;
+            changed = true;
+        }
+        *end = [mover as u32, target as u32];
+    }
+    let mut live = ends.len();
+    #[cfg(test)]
+    let (mut visits, mut sweeps) = (pairs.len(), 1);
+    for _ in 1..ARRIVAL_ROUNDS {
+        if !changed {
+            break;
+        }
+        changed = false;
+        #[cfg(test)]
+        {
+            visits += live;
+            sweeps += 1;
+        }
+        let swept = &mut ends[..live];
+        let mut kept = 0;
+        for at in 0..swept.len() {
+            let [mover, target] = swept[at];
+            let from = depth[mover as usize];
+            let next = from + 1;
+            let mut reached = depth[target as usize];
+            if reached < next && next <= LAST {
+                depth[target as usize] = next;
+                reached = next;
+                changed = true;
+            }
+            // Kept in place, without a branch.
+            swept[kept] = [mover, target];
+            kept += usize::from((1..LAST).contains(&from)) & usize::from(reached < LAST);
+        }
+        live = kept;
+    }
+    #[cfg(test)]
+    {
+        reach.depth_visits[0] += visits;
+        reach.depth_visits[1] += pairs.len() * full_sweeps;
+        assert_eq!(sweeps, full_sweeps, "an arrival round's depth sweeps");
+        for pair in pairs {
+            for member in [pair.x as usize, pair.y as usize] {
+                assert_eq!(
+                    depth[member], full[member],
+                    "an arrival round's push depth left the full sweeps'"
+                );
+            }
+        }
+    }
+}
+
+/// Tests: [`depth_pass`]' levels as the full sweeps leave them, each over
+/// every pair, from a copy of `depth`, and the sweeps they ran.
+#[cfg(test)]
+fn depth_reference(pairs: &[ArrivalPair], depth: &[u8]) -> (Vec<u8>, usize) {
+    let mut depth = depth.to_vec();
+    for pair in pairs {
+        depth[pair.x as usize] = 0;
+        depth[pair.y as usize] = 0;
+    }
+    let mut sweeps = 0;
+    for _ in 0..ARRIVAL_ROUNDS {
+        sweeps += 1;
+        let mut changed = false;
+        for pair in pairs {
+            let (mover, target) = pair.built_ends();
+            let next = depth[mover] + 1;
+            if depth[target] < next && next as usize <= ARRIVAL_ROUNDS {
+                depth[target] = next;
+                changed = true;
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+    (depth, sweeps)
+}
+
+/// Tests: [`depth_pass`] on pairs of `(x, y, y_moved)` over `len` proxies
+/// whose levels start at `stale`, checked against the full sweeps; the
+/// levels and the pairs swept against the full sweeps' count.
+#[cfg(test)]
+pub(super) fn depth_pass_probe(
+    built: &[(u32, u32, bool)],
+    len: usize,
+    stale: u8,
+) -> (Vec<u8>, [usize; 2]) {
+    let pairs: Vec<ArrivalPair> = built
+        .iter()
+        .map(|&(x, y, y_moved)| ArrivalPair {
+            order_hi: 0,
+            order_lo: if y_moved { ORDER_Y_MOVED as u32 } else { 0 },
+            x,
+            y,
+            normal: Vec2::X,
+            allowance: 0.0,
+        })
+        .collect();
+    let mut depth = vec![stale; len];
+    let mut reach = ArrivalReach::default();
+    depth_pass(&pairs, &mut depth, &mut reach);
+    (depth, reach.depth_visits)
+}
+
 /// Order a round's pairs pushers first, walls last: by mover depth, then
 /// lighter targets first, and the pairs of one depth and target mass in the
 /// order built, as a stable sort leaves them.
@@ -490,6 +639,13 @@ pub(super) struct ArrivalReach {
     /// rounds of too many classes.
     #[cfg(test)]
     pub(super) sorts: [usize; 3],
+    /// Tests: the pairs [`depth_pass`] swept, and the pairs the full sweeps
+    /// it stands for would have.
+    #[cfg(test)]
+    pub(super) depth_visits: [usize; 2],
+    /// [`depth_pass`]' movers and targets of a large round's pairs, in build
+    /// order, those that can still change a push depth first.
+    ends: Vec<[u32; 2]>,
 }
 
 impl ArrivalReach {
@@ -734,8 +890,7 @@ pub(super) fn arrival_pass(
                 Round {
                     start: round_start,
                     end: round_end,
-                    chunk: 0,
-                    chunks: 0,
+                    chunks: Chunks::default(),
                     sub_dt,
                     slack,
                     inv_h,
@@ -787,7 +942,8 @@ pub(super) fn arrival_pass(
                 },
             );
             if !repaired.is_empty() {
-                repair_grid.for_each_run_in(
+                repair_grid.prepare();
+                repair_grid.for_each_distinct_run_in(
                     &aabb,
                     0,
                     #[inline(always)]
@@ -901,24 +1057,7 @@ pub(super) fn arrival_pass(
 
         // Pushers first, walls last. A target sits one level deeper than its
         // mover; the bound on the levels also ends a cycle.
-        for pair in pairs.iter() {
-            depth[pair.x as usize] = 0;
-            depth[pair.y as usize] = 0;
-        }
-        for _ in 0..ARRIVAL_ROUNDS {
-            let mut changed = false;
-            for pair in pairs.iter() {
-                let (mover, target) = pair.built_ends();
-                let next = depth[mover] + 1;
-                if depth[target] < next && next as usize <= ARRIVAL_ROUNDS {
-                    depth[target] = next;
-                    changed = true;
-                }
-            }
-            if !changed {
-                break;
-            }
-        }
+        depth_pass(pairs, depth, reach);
         // Pairs of one depth and target mass keep query order.
         sort_pairs(pairs, depth, reach);
 
