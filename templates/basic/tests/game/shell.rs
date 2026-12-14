@@ -8,12 +8,13 @@ use tungsten::core::post::{PostPass, PostStack, VignetteParams};
 use tungsten::core::text::{TextAlign, TextNodeStore};
 use tungsten::core::ui::{ThemeFile, UiTree, Visibility, WidgetId, contrast_ratio, widgets};
 use tungsten::core::{
-    InputState, KeyCode, SaveSlots, Schedule, Stage, Time, UserFolder, World, system,
+    InputState, KeyCode, SaveSlots, Schedule, Stage, StagedLoad, Time, UserFolder, World, system,
 };
-use tungsten::kit::{Health, Hit, damage};
+use tungsten::kit::{Health, Hit, cutscene, damage};
 use tungsten::screens::{CONFIRM, POP_SECS, RESET_SECS, TOAST_SECS, Toasts, toast};
+use tungsten::story::StoryUiPlugin;
 use tungsten::testing::UiHarness;
-use tungsten::{Plugin, StateStack};
+use tungsten::{App, Plugin, StateStack};
 use tungsten_template_basic::game;
 use tungsten_template_basic::sample::hud::Hud;
 use tungsten_template_basic::sample::{GEM_STARTS, PLAYER_START, SampleRun};
@@ -28,8 +29,8 @@ use tungsten_template_basic::shell::{
 
 use super::saves::{gems_left, newer_slot, player_of, set_gems, set_player};
 use super::{
-    harness, harness_with, health, player_entity, player_position, press, settle, slot_file, start,
-    start_at, tap, top, user_folder,
+    config, harness, harness_with, health, info, player_entity, player_position, press, settle,
+    slot_file, start, start_at, tap, top, user_folder,
 };
 
 fn depth(harness: &UiHarness) -> usize {
@@ -186,6 +187,84 @@ fn pause_closes_once_on_escape_resume_or_state_pause() {
         assert_eq!(depth(&harness), 1, "{way}");
         assert!(!paused(&harness), "{way}");
     }
+}
+
+/// A run of the game with `StoryUiPlugin` added before `game::register`,
+/// so the story UI's `cutscene_cancel` registers ahead of `shell_frame` and
+/// only the shell's constraint orders the pause key first; with two
+/// skippable cutscenes staged from files as a load reads them, `long` a
+/// 30-second wait and `short` a quarter-second one, in a folder of the
+/// test's own `tag`.
+fn with_story(tag: &str) -> UiHarness {
+    let mut app = App::new(config(UserFolder::Off)).expect("App::new failed");
+    app.set_exit_on_escape(false);
+    app.add_plugin(StoryUiPlugin);
+    game::register(&mut app, info());
+    let mut harness = UiHarness::new(app);
+    let loaded = harness.harness_mut().load_manifest(game::MANIFEST);
+    loaded.expect("the manifest loads");
+    harness.step(1);
+    let dir = user_folder(tag);
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut staged = StagedLoad::new();
+    for (id, seconds) in [("long", "30"), ("short", "0.25")] {
+        let file = dir.join(format!("{id}.json"));
+        let text = format!(r#"{{ "steps": [{{ "wait": {seconds} }}] }}"#);
+        std::fs::write(&file, text).unwrap();
+        let added = staged.add_data(harness.world(), "cutscenes", id, file);
+        added.expect("the cutscene parses");
+    }
+    staged
+        .commit(harness.world_mut())
+        .expect("the cutscenes commit");
+    let _ = std::fs::remove_dir_all(&dir);
+    start(&mut harness);
+    harness
+}
+
+/// Plays cutscene `id` and steps into it.
+fn play(harness: &mut UiHarness, id: &str) {
+    assert!(cutscene::play(harness.world_mut(), id, None, None));
+    harness.step(2);
+    assert_eq!(cutscene::running(harness.world()), Some(id));
+}
+
+#[test]
+fn escape_skips_a_cutscene_and_opens_no_pause() {
+    let mut harness = with_story("cutscene-escape");
+    play(&mut harness, "long");
+    // Escape is both `ui_cancel`, the story UI's skip, and `state_pause`.
+    harness.tap_key(KeyCode::Escape);
+    settle(&mut harness);
+    assert_eq!(cutscene::running(harness.world()), None, "skipped");
+    assert_eq!(top(&harness), Some(game::GAMEPLAY), "no pause");
+    assert_eq!(depth(&harness), 1);
+}
+
+#[test]
+fn p_opens_no_pause_while_a_cutscene_runs() {
+    let mut harness = with_story("cutscene-p-runs");
+    play(&mut harness, "long");
+    harness.tap_key(KeyCode::KeyP);
+    settle(&mut harness);
+    assert_eq!(top(&harness), Some(game::GAMEPLAY), "no pause");
+    assert_eq!(cutscene::running(harness.world()), Some("long"), "still on");
+}
+
+#[test]
+fn p_opens_the_pause_once_a_cutscene_has_ended() {
+    let mut harness = with_story("cutscene-p-ended");
+    play(&mut harness, "short");
+    for _ in 0..120 {
+        if cutscene::running(harness.world()).is_none() {
+            break;
+        }
+        harness.step(1);
+    }
+    assert_eq!(cutscene::running(harness.world()), None, "it ran out");
+    harness.tap_key(KeyCode::KeyP);
+    settle(&mut harness);
+    assert_eq!(top(&harness), Some(PAUSE));
 }
 
 #[test]

@@ -12,7 +12,7 @@ use example_01_platformer::save;
 use example_01_platformer::shell::{self as game_shell, RunStart};
 use glam::Vec2;
 use tungsten::areas;
-use tungsten::core::{CameraController, Entity, SaveId, Saved, Time, Transform};
+use tungsten::core::{CameraController, Entity, KeyCode, SaveId, Saved, Time, Transform};
 use tungsten::kit::{
     Barks, Dialogue, Flags, Interactable, Inventory, QuestStatus, Quests, centre_of, cutscene,
 };
@@ -436,6 +436,21 @@ fn a_skip_ends_the_intro_and_the_next_call_talks() {
     call(&mut harness);
     assert_eq!(cutscene::running(harness.world()), None);
     assert_eq!(node(&harness).as_deref(), Some("greet"));
+}
+
+/// Escape, both the story UI's `ui_cancel` and 01's `state_pause`, skips
+/// the intro and opens no pause: the shell's pause key waits out a
+/// cutscene.
+#[test]
+fn escape_during_the_intro_skips_it_and_opens_no_pause() {
+    let mut harness = begin();
+    call(&mut harness);
+    harness.step(30);
+    assert_eq!(cutscene::running(harness.world()), Some(INTRO));
+    harness.tap_key(KeyCode::Escape);
+    settle(&mut harness);
+    assert_eq!(cutscene::running(harness.world()), None, "skipped");
+    assert_eq!(top(&harness), Some(game::GAMEPLAY), "no pause");
 }
 
 #[test]
