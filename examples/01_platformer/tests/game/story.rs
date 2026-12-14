@@ -11,13 +11,14 @@ use example_01_platformer::game;
 use example_01_platformer::save;
 use example_01_platformer::shell::{self as game_shell, RunStart};
 use glam::Vec2;
-use tungsten::areas;
+use tungsten::core::ui::UiKey;
 use tungsten::core::{CameraController, Entity, KeyCode, SaveId, Saved, Time, Transform};
 use tungsten::kit::{
     Barks, Dialogue, Flags, Interactable, Inventory, QuestStatus, Quests, centre_of, cutscene,
 };
 use tungsten::story::DIALOGUE_SCREEN;
 use tungsten::testing::UiHarness;
+use tungsten::{WindowSize, areas};
 
 use crate::{
     body_offset, calm, harness, mana, player_entity, player_half, run, settle, tap, teleport, top,
@@ -247,6 +248,38 @@ fn talking_shows_the_greeting() {
     let flags = harness.world().get_resource::<Flags>();
     let called = flags.is_some_and(|flags| flags.has("lamplighter.called"));
     assert!(!called, "the rule took the call");
+}
+
+#[test]
+fn the_second_greeting_wraps_inside_the_box() {
+    let mut harness = begin();
+    let window = WindowSize {
+        width: 1280,
+        height: 720,
+    };
+    harness.world_mut().insert_resource(window);
+    talk(&mut harness);
+    assert!(Dialogue::advance(harness.world_mut()), "his second line");
+    let line = "My lantern fell down the cellar through that door in the rock, and these knees won't take its steps.";
+    assert!(
+        until(&mut harness, 600, |harness| harness.shows(line)),
+        "the line shown whole"
+    );
+    harness.step(2);
+    let rect = |key: &str| {
+        let id = harness.find_key(UiKey::new(key));
+        let id = id.unwrap_or_else(|| panic!("no shown widget keyed {key}"));
+        harness.rect(id).expect("a laid-out widget")
+    };
+    let (text, card) = (rect("text"), rect("card"));
+    // The shell theme's text line, 22 units tall: a wrapped line takes two.
+    let lines = (text.max.y - text.min.y) / 22.0;
+    assert!(lines > 1.5, "the line wraps: {lines} lines");
+    let inside = text.min.x >= card.min.x
+        && text.min.y >= card.min.y
+        && text.max.x <= card.max.x
+        && text.max.y <= card.max.y;
+    assert!(inside, "the line's text {text:?} inside the box {card:?}");
 }
 
 #[test]

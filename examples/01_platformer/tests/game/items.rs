@@ -6,10 +6,12 @@
 use example_01_platformer::features::player::SATCHEL;
 use example_01_platformer::shell::{self as game_shell, RunStart};
 use example_01_platformer::{game, save};
+use tungsten::WindowSize;
 use tungsten::core::Time;
-use tungsten::core::ui::{UiKey, WidgetId};
+use tungsten::core::ui::{UiKey, WidgetId, WidgetKind};
 use tungsten::items::INVENTORY_SCREEN;
 use tungsten::kit::{Health, Inventory, damage};
+use tungsten::screens::popup;
 use tungsten::testing::UiHarness;
 
 use crate::{calm, json, number, player_entity, run, settle, tap, top};
@@ -60,6 +62,43 @@ fn the_satchel_opens_on_its_action_over_one_health_draught_and_closes_on_cancel(
     open(&mut harness);
     keyed(&harness, "cells/7");
     close(&mut harness);
+}
+
+#[test]
+fn a_cells_icon_sits_centred_in_it_and_its_tooltip_opens_clear_of_it() {
+    let (mut harness, _) = run();
+    let window = WindowSize {
+        width: 1280,
+        height: 720,
+    };
+    harness.world_mut().insert_resource(window);
+    open(&mut harness);
+    let cell = keyed(&harness, "cells/0");
+    let tree = harness.tree();
+    let mut children = tree.children(cell).iter().copied();
+    let icon = children.find(|&id| tree.kind(id) == Some(WidgetKind::Image));
+    let icon = icon.expect("the cell's icon");
+    let (cell_box, icon_box) = (harness.rect(cell).unwrap(), harness.rect(icon).unwrap());
+    let inside = icon_box.min.x >= cell_box.min.x
+        && icon_box.min.y >= cell_box.min.y
+        && icon_box.max.x <= cell_box.max.x
+        && icon_box.max.y <= cell_box.max.y;
+    assert!(inside, "the icon {icon_box:?} inside its cell {cell_box:?}");
+    let off = (icon_box.min + icon_box.max - cell_box.min - cell_box.max) * 0.5;
+    assert!(
+        off.abs().max_element() <= 2.0,
+        "the icon {off} off the cell's centre"
+    );
+    // The draught's tooltip, past its delay over the cell.
+    harness.hover(cell);
+    harness.wait(1.0);
+    let tip = popup::shown_tooltip(harness.world()).expect("the draught's tooltip");
+    let tip = harness.rect(tip).expect("a laid-out tooltip");
+    let over = tip.min.x < icon_box.max.x
+        && icon_box.min.x < tip.max.x
+        && tip.min.y < icon_box.max.y
+        && icon_box.min.y < tip.max.y;
+    assert!(!over, "the tooltip {tip:?} over the icon {icon_box:?}");
 }
 
 #[test]

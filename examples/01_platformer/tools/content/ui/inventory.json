@@ -26,7 +26,12 @@
           "children": [
             {
               "field": "icon",
-              "kind": "image"
+              "kind": "image",
+              "layout": {
+                "anchor": {
+                  "corner": "center"
+                }
+              }
             }
           ],
           "drag": true,
@@ -34,8 +39,13 @@
           "field": "count",
           "kind": "button",
           "layout": {
-            "align_items": "center",
+            "align_items": "end",
             "height": 52,
+            "justify_content": "end",
+            "padding": {
+              "x": 4,
+              "y": 2
+            },
             "width": 52
           },
           "on": {

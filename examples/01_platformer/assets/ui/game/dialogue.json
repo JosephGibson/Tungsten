@@ -32,7 +32,8 @@
                 ],
                 "kind": "column",
                 "layout": {
-                  "gap": "spacing.xs"
+                  "gap": "spacing.xs",
+                  "width": "fill"
                 }
               }
             ],
