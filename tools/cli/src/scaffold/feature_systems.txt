@@ -1,0 +1,12 @@
+//! The `${name}` feature's systems.
+
+use super::components::${Name};
+
+/// Adds the game clock's step to each [`${Name}`]'s `seconds`, so the count
+/// stands still while the clock does: paused, held under a screen, loading.
+pub fn frame(world: &mut tungsten::core::World) {
+    let delta = world.resource::<tungsten::core::Time>().delta();
+    for counter in world.query_mut::<&mut ${Name}>() {
+        counter.seconds += delta;
+    }
+}

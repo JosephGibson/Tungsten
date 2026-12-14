@@ -134,7 +134,11 @@ post_update: physics_sync, transform_propagate, effect_look, burst_cleanup, part
 fn the_schedule_matches_the_snapshot() {
     let mut app: App = super::app(UserFolder::Off);
     app.resolve_schedule().expect("the schedule resolves");
-    assert_eq!(app.schedule().resolved_text(), SCHEDULE);
+    assert_eq!(
+        app.schedule().resolved_text(),
+        SCHEDULE,
+        "a system the game adds moves the snapshot: copy `left`, the resolved text, into SCHEDULE"
+    );
 }
 
 #[test]

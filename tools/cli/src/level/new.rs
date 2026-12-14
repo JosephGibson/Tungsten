@@ -580,6 +580,19 @@ fn member_at(text: &str, path: &[&str]) -> Option<(Object, usize)> {
     Some((object, at))
 }
 
+/// The names of the members of the object `path` names, in the order
+/// `text` writes them; `None` when the path names no object.
+pub(crate) fn member_names(text: &str, path: &[&str]) -> Option<Vec<String>> {
+    let (object, _) = object_at(text, path)?;
+    Some(
+        object
+            .members
+            .into_iter()
+            .map(|member| member.name)
+            .collect(),
+    )
+}
+
 /// The layout a new member of the object at `path` takes: its members',
 /// a member a line when its first sits on a line of its own; for an empty
 /// object, a member a line when the object's key does and the file has a

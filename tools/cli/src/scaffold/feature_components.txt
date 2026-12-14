@@ -1,0 +1,11 @@
+//! The `${name}` feature's components.
+
+/// The game seconds an entity has carried the feature. `"${name}": {}` in
+/// a prefab's or a scene entry's components adds one, each field left out
+/// at its default.
+#[derive(Debug, Clone, Default, serde::Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ${Name} {
+    /// The game seconds counted so far.
+    pub seconds: f32,
+}

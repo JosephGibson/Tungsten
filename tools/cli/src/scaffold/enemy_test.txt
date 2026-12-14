@@ -1,0 +1,19 @@
+//! The `${name}` enemy in a run: spawned from its prefab, it takes three
+//! hits of 1 and the third kills it.
+
+use tungsten::kit::{Hit, damage};
+
+/// The enemy's prefab.
+const PREFAB: &str = "${name}";
+
+#[test]
+fn ${name}_takes_three_hits() {
+    let mut harness = super::harness();
+    super::start(&mut harness);
+    // Far from the player, whom its touch hurts.
+    let world = harness.world_mut();
+    let prepared = world.prepare_prefab(PREFAB, [-4096.0, -4096.0]);
+    let enemy = prepared.expect("its prefab prepares").spawn(world);
+    let hits: Vec<Hit> = (0..3).map(|_| damage(world, enemy, 1.0)).collect();
+    assert_eq!(hits, [Hit::Hurt, Hit::Hurt, Hit::Killed]);
+}

@@ -1,0 +1,7 @@
+{
+  "assets": {
+    "sprites": {
+      "${name}": { "path": "sprites/${name}.png", "filter": "nearest", "expect": { "size": [32, 32] } }
+    }
+  }
+}

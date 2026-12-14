@@ -36,7 +36,8 @@ const TAKEN: [&str; 14] = [
     "tungsten-cli",
     "tungsten-template-basic",
 ];
-const KEYWORDS: [&str; 53] = [
+/// Rust's keywords, strict, reserved and weak, which name no game or part.
+pub(crate) const KEYWORDS: [&str; 53] = [
     "abstract",
     "as",
     "async",

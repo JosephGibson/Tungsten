@@ -1,0 +1,26 @@
+//! The `${name}` feature: its component, [`components::${Name}`], the
+//! system that runs it, [`systems::frame`], and [`${Name}Plugin`], which
+//! registers both and which `game::register` adds.
+
+pub mod components;
+pub mod systems;
+
+use tungsten::Plugin;
+use tungsten::core::{Schedule, Stage, World, system};
+
+/// The component's name in prefab and scene files.
+pub const COMPONENT: &str = "${name}";
+
+/// [`systems::frame`]'s name in the schedule.
+pub const SYSTEM: &str = "${name}_frame";
+
+/// Registers [`components::${Name}`] as [`COMPONENT`] and adds
+/// [`systems::frame`] to the frame's update as [`SYSTEM`].
+pub struct ${Name}Plugin;
+
+impl Plugin for ${Name}Plugin {
+    fn build(&self, schedule: &mut Schedule, world: &mut World) {
+        world.register_component::<components::${Name}>(COMPONENT);
+        schedule.add(Stage::Update, system(SYSTEM, systems::frame));
+    }
+}

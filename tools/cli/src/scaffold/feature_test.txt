@@ -1,0 +1,18 @@
+//! The `${name}` feature in a run: its component counts the game clock.
+
+use ${crate}::features::${name}::components::${Name};
+
+#[test]
+fn ${name}_counts_the_game_clock() {
+    let mut harness = super::harness();
+    super::start(&mut harness);
+    let counter = ${Name} { seconds: 0.0 };
+    let entity = harness.world_mut().spawn_with((counter,));
+    // 60 frames of 1/60 s.
+    harness.step(60);
+    let world = harness.world();
+    let Some(counted) = world.get::<${Name}>(entity) else {
+        panic!("the entity lost its component");
+    };
+    assert!((counted.seconds - 1.0).abs() < 0.05, "{}", counted.seconds);
+}

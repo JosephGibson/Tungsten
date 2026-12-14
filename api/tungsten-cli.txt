@@ -4,6 +4,15 @@ Commands:
   new <path>  Make a game in the new folder <path> from the engine's
               template, named after the folder, with the engine pinned to
               this command line's release tag
+    new feature <name>
+              Add a feature to the game in the current folder: its plugin,
+              component and system in src/features/<name>/, and its test
+    new enemy <name>
+              Add an enemy: its prefab, a brief for its sprite, which it
+              builds as a placeholder, and its test; then check the game
+    new status <name>
+              Add a status: an effect that grants status.<name> for three
+              seconds, that tag declared, and its test; then check the game
   check       Load the game's tungsten.json, input.json and every file its
               manifests name with the engine's loaders, in the game's own
               build, and report every error with its file
@@ -184,8 +193,8 @@ Verbs of level, a <room> a rooms ID or a room file:
 
 `tungsten level --help` adds the batch commands and a worked example.
 
-Run every command but new and schema in the game's folder. They need
-the game's engine to be the version of this command line. A command
+Run every command but new <path> and schema in the game's folder. They
+need the game's engine to be the version of this command line. A command
 that runs the game prints its warnings and errors and leaves out its
 INFO log lines; RUST_LOG=info shows them.
 
