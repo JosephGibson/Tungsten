@@ -5608,3 +5608,34 @@ So a session's speed is in what it writes and redoes, not in its tools' running 
 - `Stats` is 64 bytes and `Effects` 96 on 64-bit targets, each pinned by a test; the guards' and 01's allocated-byte pins moved with them in their steps' commits.
 - What is left, S3 as tried, the coloured solve, a solve order across streams, `sim_pass`'s serial half by tier, `think` and `navigate` on the workers, a direct save writer, the render items, the slot table's index and the pass's peak RSS, is a group of the benchmarks doc's levers for 9.2, where KP5, KP6 and KP10 read landed.
 - The benchmarks doc's sections for the rows the pass moved take the close's readings as reference lines. `boot`'s side reading is the binaries' page cache, found at the close; it and the base export's commit-time mtimes are a known issue of the perf harness.
+
+## D-346 — The workers and physics pass (off-roadmap, ahead of 9.2): `D-344`'s exactness and reach; a column fork on `D-311`'s workers, bit-exact at every count; 60 fps at p50 on the sim rows and gains on every stress row, 01's tails first; at least half of the weekly meter, never past it
+**Date:** 2026-12-14
+**Decision:** The owner's answers of 2026-12-13 for a second off-roadmap pass (`docs/plans/workers-physics-pass.md`). It covers two areas: the kit's and example 01's systems on the worker threads, and the physics of 01's worst frames. It pulls more of 9.2 forward without 9.1's budgets. Rendering, the saves and the ECS's per-get downcast stay out.
+- **Exactness**, as `D-344`. Exact by default: digests equal and stills byte-equal.
+  - A structural lever the plan names may change physics or sim results if all of these hold:
+    - it stays deterministic: one digest across repeated runs and at 1, 2 and 6 workers;
+    - 01's tests, `D-341`'s differential tests and the physics probes (three spawn orders, frame dt as a parameter) still pass.
+  - Its changed digests and pins are re-pinned under a decision each.
+  - A lever that changes motion brings a before/after loop of 01's pile.
+  - The systems fork is bit-exact at every worker count, as `D-311`'s map is: its oracles compare 1, 2, 3, 4, 6 and 12 participants.
+- **Reach**, as `D-344`. Public API breaks and new subsystems are allowed: a fork that leases World columns to the workers, think and navigate on them, a coloured or streamed solve, a pair list kept across frames.
+  - Each crossing takes its decision, and a new thread its `AGENTS.md` line.
+  - The fork rides `D-311`'s map workers unless a probe shows a pool of its own wins.
+  - `unsafe` stays refused and the other hard rules hold.
+- **Target.** 60 fps (16.7 ms) at p50 on `sim`, `sim-front`, `sim-fast`, `sim-work` and `sim-sweep`, as near as the levers go, and p50, p95 and p99 gains on every stress row, 01's tails first.
+  - The work is ordered by the gap to 16.7 ms, then by tail share.
+  - Sittings judge owned metrics only, so the pass reports `stage.total`'s and `stage.update`'s p50, p95 and p99 per stress row from the captures.
+  - No row regresses, `e01-play`, the template and 01's area rows included.
+  - `e01-stress` is priced instead of chased: the pit's ball count at which it reads 16.7 ms at p50.
+- **Method and budget.**
+  - As `D-344`: one base for every sitting (`68ea5a2a`); a big lever's probe timed alone before the plan names it; a step's move read as a difference of sittings.
+  - Each item is judged on its neighbours' owned metrics too, and its diff gets `/code-review xhigh`.
+  - The session spends at least 50 % of the weekly meter, starts no new item past 95 % and never passes 100 %.
+  - After the meter's reset (2026-12-14T08:00Z) it keeps the new week under 5 %, and it starts no new item 21 hours after its own start (2026-12-14T07:50Z).
+**Why:** The deep pass (`D-345`) left every stress row above 16.7 ms at p50. Its largest unbuilt levers were `sim_pass`'s tier, think and navigate on the workers, and the physics solve's serial chain. At this pass's gate:
+- the sim rows ran 97.6 to 99.8 % of their samples on the main thread while the map workers idled;
+- 11.8 of `e01-stress`'s 12.7 ms of `physics_step` at p50 ran serially (`perf-runs/20261213-systems-solver/`, machine-local).
+**Consequences:**
+- An item that changes digests, breaks an API or adds a subsystem records its own decision in its step's commit.
+- What the pass leaves joins the benchmarks doc's levers for 9.2.
