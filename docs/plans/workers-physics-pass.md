@@ -79,7 +79,7 @@ The exactness classes:
 | # | Item | Class | Decision | Patch | Judged on | Floor | Probe | Rows |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | I1 | FORK: `workers::lease_map`, `lease_forks`, `lease_len` (`crates/tungsten-core/src/ecs/lease.rs`, `workers.rs`); the kit's `effect_tick` count-down and quiet verdicts and 01's `ball_look` on it | exact | new, at landing: the lease on `D-311`'s workers | `proto/fork.patch` | `sim-fast` `effect_tick` p50; `e01-stress` `ball_look` p50 | −40 %; −40 % | windows 1 and 2: `effect_tick` −74.8 % and −73.6 %; `ball_look` −64.2 % (window 1); `stage.total` p50 `sim-fast` −1.07 and −0.44, `sim` −0.51 and −0.64, `sim-work` −0.57 and +0.46 (noisy), `e01-stress` −0.98 | SIM, E01 |
-| I2 | SIM-PASS: the sim pass's character tier on the fork. Each character event of a round's tier is a pure step over the holder's own leased rows (`SimState`, `Stats`, `Effects`, `Tags`) that returns an outcome; a serial apply runs the rest in the tier's order; the slow path is detected and runs serially in place (`crates/tungsten-kit/src/sim/pass_tier.rs` new, `pass.rs`, `spaces.rs`, `effects.rs`) | exact | none: it rides I1's | `proto/port-simpass-b.patch` (on I1) | `sim` `system.sim_pass` p50; `sim-work` `system.sim_pass` p50 | −25 %; −25 % | window 2, a build that is not exact (Q5): `sim_pass` p50 −92 % on `sim` with `effect_tick` +1.54 ms, `stage.total` p50 `sim` −4.40, `sim-front` −4.88, `sim-work` −2.96. The fixed patch is timed alone before Step 2 | SIM, `e01-play` |
+| I2 | SIM-PASS: the sim pass's character tier on the fork. Each character event of a round's tier is a pure step over the holder's own leased rows (`SimState`, `Stats`, `Effects`, `Tags`) that returns an outcome; a serial apply runs the rest in the tier's order; the slow path is detected and runs serially in place (`crates/tungsten-kit/src/sim/pass_tier.rs` new, `pass.rs`, `spaces.rs`, `effects.rs`) | exact | none: it rides I1's | `proto/port-simpass-b.patch` (on I1) | `sim` `system.sim_pass` p50; `sim-work` `system.sim_pass` p50 | −25 %; −25 % | window 3 (`timed/w3-sim`), the fixed patch (marks drained after every tier, `aa307f2`), digests equal on 15 of 15 runs: `sim_pass` p50 −68.9 % on `sim`, −64.7 % on `sim-work`; `stage.total` p50 / p95 / p99 `sim` −6.53 / −5.89 / −6.28, `sim-work` −5.92 / −5.74 / −5.58, `sim-front` −5.97 / −6.44 / −7.13, `sim-sweep` −6.63 / −5.50 / −5.70, `sim-fast` p99 −7.89. Window 2's build was not exact (Q5) | SIM, `e01-play` |
 | I3 | PHYS-STACK: wave 1's six exact physics levers in one change. CONSUME-1 (the narrow slot carries the consume loop's pure reads), BUILD-WALK (the pair walk's dedupe), UNION-OFF (the sleep islands' union kept off the serial path), the tiles' split rule (statics), ARR-COMPACT (the arrival over a compact table), TAPER (narrow) (`crates/tungsten-core/src/physics/broadphase.rs`, `step/{arrival,mod,pairs,pool,sleep,solver,sweep}.rs`) | exact | new, at landing: amends `D-298`'s rule (1) (UNION-OFF lends a stage whole to one worker beside the caller's serial work, taken back before any reader and the next fork), `D-080` (BUILD-WALK: the step's grids dedupe by each record's first cell) and `D-203`'s cost rule (statics) | `proto/phys-stack-exact.patch` | `e01-stress` `system.physics_step` p50; `e01-shock` `stage.total` p95 | −4 %; −3 % | window 2, digests equal: `physics_step` p50 `e01-stress` −8.9 %, `blast` −7.1 %; `stage.total` p50 / p95 `e01-stress` −1.10 / −1.35, `e01-pit` −1.04 / −2.00, `e01-shock` −1.11 / −3.10 (−6.8 %), `blast` −0.63 / −1.31; parts alone in window 1: `physics_step` p50 −0.05 to −0.40 each on `e01-stress`, `e01-shock` p95 −0.31 to −1.59 | E01, PHYS |
 
 ### 2.3 Reading a step
@@ -291,5 +291,27 @@ Checks:
   - `known` is lost on a caught panic in `effect_tick`: release builds abort on panic (`D-041`), so only a test that catches one could see it.
   - The lease's tests sit in `mod lease_tests`, because `workers.rs` already holds `mod tests`.
   - Archetype matching runs four times a fork: that cost is inside the measured gain. | `perf-runs/20261214T033659Z-sitting/`, `perf-runs/20261213-systems-solver/step1/` |
+| 2 SIM-PASS | 2026-12-14 | kept | Own moves against Step 1's sitting (`tools/step_delta.py`, two pairs, no rerun):
+
+- `sim` `sim_pass` p50 8.70 → 2.67 ms, own −5.93 (−68 %, floor −25 %); `sim-work` 8.95 → 3.17, own −5.70 (−64 %, floor −25 %).
+- `stage.total` p50 against the gate, both pairs: `sim` 18.68 → 12.17 and 18.57 → 12.02 ms, `sim-work` 20.78 → 14.57 and 20.54 → 14.52, `sim-front` 18.58 → 12.93 and 18.96 → 12.98, `sim-sweep` 18.74 → 12.08 and 18.61 → 11.97, `sim-fast` 17.16 → 15.83 and 17.02 → 15.96: all five under 16.7 ms.
+- Own `stage.total` p50 / p95 / p99: `sim` −6.13 / −5.54 / −5.53, `sim-work` −5.61 / −5.59 / −5.29, `sim-front` −5.52 / −5.43 / −6.65, `sim-sweep` −6.23 / −5.57 / −5.71, `sim-fast` −0.44 / −0.21 / −6.66; the other rows within ±0.2 ms (`e01-shock` p95 +0.18 in one pair only, p99 −0.38).
+- All 13 rows `ok`, nothing `regressed`; 26 of 26 judged pairs' digests equal. Not owned: `sim-front` `effect_tick` p99 +0.85 (a one-frame spike at the first forked verdict walk, which the verifier saw in every run; cause open), `sim-work` `sim_work` p50 +0.016.
+
+Checks:
+
+- kit 2,240 passed, `kit_recipes` 387 serially and at 2, 3, 4, 6 and 12 workers, `guards_` 43 (no pin moved), clippy and fmt clean; after the review's fixes kit 2,240, `kit_recipes` 387 serially and at 6.
+- The tier oracles at 1, 2, 3, 4, 6 and 12 participants: 4 passed, two of them the exactness verifier's (outputs, `status_strength`, scaled lines, the queues digested; the release pool at its thresholds). Negative controls: the unfixed marks fail the outdoors oracle; a definitions cache never taken again fails the forked oracle (`step2/nc-defs.log`).
+- Digests 12 of 12 at 6, 1 and 2 workers (SIM, `sim-catchup`, `e01-play`); states 12 of 12 (with `sim-catchup` and `sim-skip`).
+
+Verifiers (`agents/verify-simpass-*.md`): exactness stands; the price stands; rules weakened on `D-342` for the definitions cache's missing negative control, now run.
+
+`/code-review xhigh`: no bug, 7 nits.
+
+- Fixed: two doc links; the test's `println!`; the share's capacity and occupants answers fail debug builds if reached; the serial path's `Tags` get after its early returns.
+- Standing:
+  - A table with a capacity source never forks, though a holder without a body reads 1: kept narrow, as no bench table has one.
+  - A tier mostly of holders with a body forks and runs them whole: no bench row has one.
+  - The READ rule's oracle reads no space value a person's step changes: the release-size oracle and the digests cover the path. | `perf-runs/20261214T053833Z-sitting/`, `perf-runs/20261213-systems-solver/step2/` |
 
 ## Follow-ups

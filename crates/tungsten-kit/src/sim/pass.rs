@@ -376,6 +376,12 @@ pub(crate) struct EventTrace {
     pub(crate) passes: Vec<(usize, usize, usize)>,
 }
 
+/// A test's count of the character tier's forks ([`tier`]): the tiers
+/// forked, the events done on the workers, the rests and the wholes.
+#[cfg(test)]
+#[derive(Default)]
+pub(crate) struct TierSeen(pub(crate) [u64; 4]);
+
 /// A test's control (redo 8.11, KP6): the partition takes the budget alone,
 /// leaving out the overdue holders past it, which the check against the
 /// sort catches.
@@ -706,11 +712,115 @@ fn motion_of(
 /// points around `x`, the end points' `y` outside them; `x` itself when
 /// the World's data has no such curve.
 pub(crate) fn curve_at(world: &World, curve: &DataRef<Curve>, x: f64) -> f64 {
-    let found = match world.get_resource::<DataRegistry>() {
-        Some(data) => curve.resolve(data),
-        None => curve.as_inline(),
-    };
-    let Some(curve) = found else {
+    curve_value(world, curve, x)
+}
+
+/// What an event reads beyond its holder's own rows: definitions, the
+/// round's world and its space's rows. The World answers on the serial
+/// path; the round's snapshot answers on the system workers, where the
+/// character tier of a round forks ([`tier`](self::tier)).
+pub(crate) trait PassReads {
+    /// `effect`'s definition, as [`definition`] finds it.
+    fn effect<'a>(&'a self, effect: &'a DataRef<Effect>) -> Option<&'a Effect>;
+    /// `curve`'s definition, as [`curve_at`] finds it.
+    fn curve<'a>(&'a self, curve: &'a DataRef<Curve>) -> Option<&'a Curve>;
+    /// The world's tags at `t`, as [`world_tags_at`] reads them.
+    fn world_tags(&self, t: u64) -> [Option<&str>; 3];
+    /// The world's next event after `t`, as [`next_world_event_at`].
+    fn next_world_event(&self, t: u64) -> Option<u64>;
+    /// The world stat the table's derived stat `i` reads, as
+    /// [`world_stat_at`].
+    fn world_stat(&self, i: usize, stat: &str, t: u64) -> Option<f64>;
+    /// What `from: { "space": stat }` reads on `entity`, whose state names
+    /// the space `own`, as the reference pass's `space_read`.
+    fn space_read(
+        &self,
+        entity: Entity,
+        own: Option<Entity>,
+        i: usize,
+        id: StatId,
+        stat: &str,
+        t: u64,
+    ) -> f64;
+    /// Whether the span of `entity`'s space (its state's `own`) that a
+    /// `from: { "space" }` reads moves at `t`.
+    fn space_moves(&self, entity: Entity, own: Option<Entity>, id: StatId, t: u64) -> bool;
+    /// The body's capacity `capacity` of `entity`, as [`derive`] reads it.
+    fn capacity(&self, entity: Entity, capacity: &str) -> f64;
+    /// The occupants `entity` holds, as [`derive`] reads them.
+    fn occupants(&self, entity: Entity) -> f64;
+    /// The resample grid's length in world milliseconds, before its floor
+    /// of 1.
+    fn grid(&self) -> u64;
+}
+
+impl PassReads for World {
+    fn effect<'a>(&'a self, effect: &'a DataRef<Effect>) -> Option<&'a Effect> {
+        definition(self, effect)
+    }
+
+    fn curve<'a>(&'a self, curve: &'a DataRef<Curve>) -> Option<&'a Curve> {
+        match self.get_resource::<DataRegistry>() {
+            Some(data) => curve.resolve(data),
+            None => curve.as_inline(),
+        }
+    }
+
+    fn world_tags(&self, t: u64) -> [Option<&str>; 3] {
+        world_tags_at(self, t)
+    }
+
+    fn next_world_event(&self, t: u64) -> Option<u64> {
+        next_world_event_at(self, t)
+    }
+
+    fn world_stat(&self, i: usize, stat: &str, t: u64) -> Option<f64> {
+        world_stat_at(self, i, stat, t)
+    }
+
+    fn space_read(
+        &self,
+        entity: Entity,
+        own: Option<Entity>,
+        i: usize,
+        id: StatId,
+        stat: &str,
+        t: u64,
+    ) -> f64 {
+        match crate::sim::spaces::read_space_with(self, entity, own) {
+            Some(space) => space_value(self, space, id, stat, t).unwrap_or(0.0),
+            None => world_stat_at(self, i, stat, t).unwrap_or(0.0),
+        }
+    }
+
+    fn space_moves(&self, entity: Entity, own: Option<Entity>, id: StatId, t: u64) -> bool {
+        let Some(space) = crate::sim::spaces::read_space_with(self, entity, own) else {
+            return false;
+        };
+        self.get::<SimState>(space)
+            .and_then(|state| state.span_of(id))
+            .is_some_and(|span| span.t0 <= t && span.moving())
+    }
+
+    fn capacity(&self, entity: Entity, capacity: &str) -> f64 {
+        crate::sim::body::capacity(self, entity, capacity, |serial| {
+            crate::damage::effects::impairment(self, entity, serial)
+        })
+    }
+
+    fn occupants(&self, entity: Entity) -> f64 {
+        crate::sim::spaces::occupant_count(self, entity)
+    }
+
+    fn grid(&self) -> u64 {
+        self.get_resource::<SimSettings>()
+            .map_or(15 * 60_000, |settings| settings.grid)
+    }
+}
+
+/// [`curve_at`] with its curve found by `reads`.
+pub(crate) fn curve_value(reads: &impl PassReads, curve: &DataRef<Curve>, x: f64) -> f64 {
+    let Some(curve) = reads.curve(curve) else {
         return x;
     };
     let points = curve.points();
@@ -807,6 +917,21 @@ fn run_event_into(
     }
     reconcile_statuses(world, entity, t);
     derive(world, entity, t);
+    event_rest(world, entity, t, keeps, previous, batch);
+}
+
+/// The rest of [`run_event_into`] from its chain's loop, the holder in
+/// process (`previous` the one before it): what the character tier's fork
+/// hands back to the serial pass where a holder's event goes past the
+/// fork's step ([`tier`](self::tier)).
+pub(crate) fn event_rest(
+    world: &mut World,
+    entity: Entity,
+    t: u64,
+    keeps: bool,
+    previous: Option<(Entity, u64)>,
+    batch: Option<&mut Batch>,
+) {
     // Only a declared line or a sim status's own can move a value after the
     // outputs ran.
     let places = world
@@ -944,25 +1069,14 @@ fn space_value(world: &World, space: Entity, id: StatId, stat: &str, t: u64) -> 
 
 /// What `from: { "space": stat }` reads on `entity` at `t` for the table's
 /// derived stat `i`: the stat of its space (a space's parent's), the
-/// world's stat outdoors; 0 for a space without the stat.
+/// world's stat outdoors; 0 for a space without the stat. The reference
+/// [`ReferencePass`]'s; the pass reads through [`PassReads::space_read`].
+#[cfg(test)]
 fn space_read(world: &World, entity: Entity, i: usize, id: StatId, stat: &str, t: u64) -> f64 {
     match crate::sim::spaces::read_space(world, entity) {
         Some(space) => space_value(world, space, id, stat, t).unwrap_or(0.0),
         None => world_stat_at(world, i, stat, t).unwrap_or(0.0),
     }
-}
-
-/// Whether the span `entity`'s `from: { "space" }` reads at `t` moves, so
-/// the holder samples it on the grid; `state` is the holder's, out of the
-/// World while its event runs.
-fn space_moves(world: &World, entity: Entity, state: &SimState, id: StatId, t: u64) -> bool {
-    let Some(space) = crate::sim::spaces::read_space_with(world, entity, state.space) else {
-        return false;
-    };
-    world
-        .get::<SimState>(space)
-        .and_then(|state| state.span_of(id))
-        .is_some_and(|span| span.t0 <= t && span.moving())
 }
 
 /// The world time of `state`'s last event: its spans' and its statuses'
@@ -997,7 +1111,7 @@ pub(crate) fn mark_at(world: &mut World, entity: Entity, t: u64) {
 
 /// Puts `entity` in process at `t`; the holder in process before, with its
 /// time.
-fn enter(world: &mut World, entity: Entity, t: u64) -> Option<(Entity, u64)> {
+pub(crate) fn enter(world: &mut World, entity: Entity, t: u64) -> Option<(Entity, u64)> {
     let runtime = world.get_resource_mut::<SimRuntime>()?;
     let previous = runtime.in_process.map(|held| (held, runtime.at));
     runtime.in_process = Some(entity);
@@ -1016,7 +1130,7 @@ fn leave(world: &mut World, previous: Option<(Entity, u64)>) {
 }
 
 /// What the event does to a sim status at its time.
-enum Work {
+pub(crate) enum Work {
     /// It ends, expired (run out, or its hours passed).
     End(u64),
     /// Its intensity now holds this many bands.
@@ -1106,6 +1220,17 @@ fn status_work(world: &World, entity: Entity, t: u64) -> Vec<Work> {
     else {
         return Vec::new();
     };
+    status_work_of(world, state, effects, t)
+}
+
+/// [`status_work`] over a holder's `state` and `effects`, its definitions
+/// found by `reads`.
+pub(crate) fn status_work_of(
+    reads: &impl PassReads,
+    state: &SimState,
+    effects: &Effects,
+    t: u64,
+) -> Vec<Work> {
     let mut work = Vec::new();
     for status in &state.statuses {
         let Some(instance) = effects.instances().find(|i| i.serial() == status.serial) else {
@@ -1115,7 +1240,7 @@ fn status_work(world: &World, entity: Entity, t: u64) -> Vec<Work> {
             work.push(Work::End(status.serial));
             continue;
         }
-        let Some(effect) = definition(world, instance.effect()) else {
+        let Some(effect) = reads.effect(instance.effect()) else {
             continue;
         };
         let reached = (0..effect.band_count())
@@ -1296,9 +1421,30 @@ fn next_event_kept(world: &mut World, entity: Entity, state: &SimState, t: u64) 
 
 /// What `entity`'s next event after `t` is solved from, into `item`.
 fn gather_into(world: &World, entity: Entity, state: &SimState, t: u64, item: &mut Solve) {
+    gather_with(
+        world,
+        world.get_resource::<SimTable>(),
+        world.get::<Effects>(entity),
+        entity,
+        state,
+        t,
+        item,
+    );
+}
+
+/// [`gather_into`] over the holder's `effects`, the table and what else it
+/// reads found by `reads`.
+pub(crate) fn gather_with(
+    world: &impl PassReads,
+    table: Option<&SimTable>,
+    effects: Option<&Effects>,
+    entity: Entity,
+    state: &SimState,
+    t: u64,
+    item: &mut Solve,
+) {
     item.stops.clear();
     item.crossings.clear();
-    let table = world.get_resource::<SimTable>();
     // A `toward` whose target moves between events is held where it arrives
     // until the grid reads the target again: its arrival inside its bounds
     // is no event, or each one would read a target a millisecond on and
@@ -1323,7 +1469,6 @@ fn gather_into(world: &World, entity: Entity, state: &SimState, t: u64, item: &m
         (!arrives).then_some(held.span)
     }));
     let mut next = NEVER;
-    let effects = world.get::<Effects>(entity);
     let mut grid = false;
     // A dynamic stat's bands flip where its span crosses their levels; a
     // derived value moves only at events. A dynamic stat whose input moves
@@ -1369,7 +1514,7 @@ fn gather_into(world: &World, entity: Entity, state: &SimState, t: u64, item: &m
         else {
             continue;
         };
-        let Some(effect) = definition(world, instance.effect()) else {
+        let Some(effect) = world.effect(instance.effect()) else {
             continue;
         };
         let held = instance.bands_held();
@@ -1386,7 +1531,7 @@ fn gather_into(world: &World, entity: Entity, state: &SimState, t: u64, item: &m
         }
     }
     // Every holder takes the world's hours and weather periods (redo 8.9).
-    if let Some(at) = next_world_event_at(world, t) {
+    if let Some(at) = world.next_world_event(t) {
         next = next.min(at);
     }
     // A stat that reads its space's moving span samples it on the grid.
@@ -1397,16 +1542,13 @@ fn gather_into(world: &World, entity: Entity, state: &SimState, t: u64, item: &m
                 .from
                 .as_ref()
                 .and_then(|from| from.space.as_ref())
-                .is_some_and(|(id, _)| space_moves(world, entity, state, *id, t))
+                .is_some_and(|(id, _)| world.space_moves(entity, state.space, *id, t))
         })
     {
         grid = true;
     }
     if grid {
-        let length = world
-            .get_resource::<SimSettings>()
-            .map_or(15 * 60_000, |settings| settings.grid)
-            .max(1);
+        let length = world.grid().max(1);
         let phase = state.phase.unwrap_or(state.seed % length) % length;
         let point = if t < phase {
             phase
@@ -1424,14 +1566,32 @@ fn gather_into(world: &World, entity: Entity, state: &SimState, t: u64, item: &m
 /// started at the stat's base for each dynamic stat the holder has without
 /// one.
 fn refresh_spans(world: &World, entity: Entity, state: &mut SimState, t: u64) {
-    let (Some(table), Some(stats)) = (world.get_resource::<SimTable>(), world.get::<Stats>(entity))
-    else {
+    refresh_spans_with(
+        world,
+        world.get_resource::<SimTable>(),
+        world.get::<Stats>(entity),
+        world.get::<Tags>(entity),
+        state,
+        t,
+    );
+}
+
+/// [`refresh_spans`] over the holder's `stats` and `tags`, the world's tags
+/// read through `reads`.
+pub(crate) fn refresh_spans_with(
+    reads: &impl PassReads,
+    table: Option<&SimTable>,
+    stats: Option<&Stats>,
+    tags: Option<&Tags>,
+    state: &mut SimState,
+    t: u64,
+) {
+    let (Some(table), Some(stats)) = (table, stats) else {
         state.spans.clear();
         return;
     };
-    let tags = world.get::<Tags>(entity);
     // A sim read takes the world's tags at its time (redo 8.9).
-    let world_tags = world_tags_at(world, t);
+    let world_tags = reads.world_tags(t);
     let context = crate::sim::weather::context_of(&world_tags);
     let read = Read::new(&context).holder(tags);
     let bounds = |id| {
@@ -1492,7 +1652,7 @@ fn refresh_spans(world: &World, entity: Entity, state: &mut SimState, t: u64) {
 
 /// A value [`derive`] sets: its stat, its name when the holder has no
 /// span for it yet (redo 8.11, KP6), its value and its bounds.
-type Derived = (StatId, Option<Box<str>>, f64, f64, f64);
+pub(crate) type Derived = (StatId, Option<Box<str>>, f64, f64, f64);
 
 /// `entity`'s derived values at `t` (redo 8.9): each derived stat it has,
 /// in the table's order, its source read in its context now through its
@@ -1511,77 +1671,106 @@ fn derive(world: &mut World, entity: Entity, t: u64) {
         ) else {
             return;
         };
-        // A holder with no derived stat reads no context.
-        if !table.derived.iter().any(|&i| {
-            let compiled = &table.stats[i];
-            compiled.from.is_some() && stats.base_id(compiled.id).is_some()
-        }) {
+        if !has_derived(table, stats) {
             return;
         }
         let tags = world.get::<Tags>(entity);
-        let world_tags = world_tags_at(world, t);
-        let context = crate::sim::weather::context_of(&world_tags);
-        let read = Read::new(&context).holder(tags);
-        let mut out: Vec<Derived> = Vec::new();
-        for &i in &table.derived {
-            let compiled = &table.stats[i];
-            let Some(source) = &compiled.from else {
-                continue;
-            };
-            if stats.base_id(compiled.id).is_none() {
-                continue;
-            }
-            let raw = if let Some(capacity) = &source.capacity {
-                crate::sim::body::capacity(world, entity, capacity, |serial| {
-                    crate::damage::effects::impairment(world, entity, serial)
-                })
-            } else if let Some(stat) = &source.world {
-                world_stat_at(world, i, stat, t).unwrap_or(0.0)
-            } else if let Some((id, stat)) = &source.space {
-                space_read(world, entity, i, *id, stat, t)
-            } else if source.occupants {
-                crate::sim::spaces::occupant_count(world, entity)
-            } else {
-                // A value derived earlier in this call first, as the
-                // span it replaced; else the holder's span.
-                read_input_with(stats, &read, source.input, |id| {
-                    out.iter()
-                        .rev()
-                        .find(|derived| derived.0 == id)
-                        .map(|derived| derived.2)
-                        .or_else(|| {
-                            state
-                                .spans
-                                .iter()
-                                .find(|held| held.id == id)
-                                .map(|held| held.span.x0)
-                        })
-                })
-            };
-            let value = source
-                .curve
-                .as_ref()
-                .map_or(raw, |curve| curve_at(world, curve, raw));
-            let (min, max) = stats
-                .bounds_id(compiled.id)
-                .map_or((f64::NEG_INFINITY, f64::INFINITY), |(lo, hi)| {
-                    (f64::from(lo), f64::from(hi))
-                });
-            let span = Span::new(value, t, Motion::Rate(0.0), min, max);
-            let missing = !state.spans.iter().any(|held| held.id == compiled.id);
-            out.push((
-                compiled.id,
-                missing.then(|| compiled.name.clone()),
-                span.x0,
-                min,
-                max,
-            ));
+        match derived_values(&*world, table, stats, state, tags, entity, t) {
+            Some(out) => out,
+            None => return,
         }
-        out
     };
     let Some(state) = world.get_mut::<SimState>(entity) else {
         return;
     };
+    apply_derived(state, derived, t);
+}
+
+/// Whether a holder whose stats are `stats` has a derived stat.
+fn has_derived(table: &SimTable, stats: &Stats) -> bool {
+    table.derived.iter().any(|&i| {
+        let compiled = &table.stats[i];
+        compiled.from.is_some() && stats.base_id(compiled.id).is_some()
+    })
+}
+
+/// [`derive`]'s values for a holder whose rows are `stats`, `state` and
+/// `tags`, what else it reads found by `reads`; `None` for a holder with no
+/// derived stat, which reads no context.
+pub(crate) fn derived_values(
+    reads: &impl PassReads,
+    table: &SimTable,
+    stats: &Stats,
+    state: &SimState,
+    tags: Option<&Tags>,
+    entity: Entity,
+    t: u64,
+) -> Option<Vec<Derived>> {
+    // A holder with no derived stat reads no context.
+    if !has_derived(table, stats) {
+        return None;
+    }
+    let world_tags = reads.world_tags(t);
+    let context = crate::sim::weather::context_of(&world_tags);
+    let read = Read::new(&context).holder(tags);
+    let mut out: Vec<Derived> = Vec::new();
+    for &i in &table.derived {
+        let compiled = &table.stats[i];
+        let Some(source) = &compiled.from else {
+            continue;
+        };
+        if stats.base_id(compiled.id).is_none() {
+            continue;
+        }
+        let raw = if let Some(capacity) = &source.capacity {
+            reads.capacity(entity, capacity)
+        } else if let Some(stat) = &source.world {
+            reads.world_stat(i, stat, t).unwrap_or(0.0)
+        } else if let Some((id, stat)) = &source.space {
+            reads.space_read(entity, state.space, i, *id, stat, t)
+        } else if source.occupants {
+            reads.occupants(entity)
+        } else {
+            // A value derived earlier in this call first, as the
+            // span it replaced; else the holder's span.
+            read_input_with(stats, &read, source.input, |id| {
+                out.iter()
+                    .rev()
+                    .find(|derived| derived.0 == id)
+                    .map(|derived| derived.2)
+                    .or_else(|| {
+                        state
+                            .spans
+                            .iter()
+                            .find(|held| held.id == id)
+                            .map(|held| held.span.x0)
+                    })
+            })
+        };
+        let value = source
+            .curve
+            .as_ref()
+            .map_or(raw, |curve| curve_value(reads, curve, raw));
+        let (min, max) = stats
+            .bounds_id(compiled.id)
+            .map_or((f64::NEG_INFINITY, f64::INFINITY), |(lo, hi)| {
+                (f64::from(lo), f64::from(hi))
+            });
+        let span = Span::new(value, t, Motion::Rate(0.0), min, max);
+        let missing = !state.spans.iter().any(|held| held.id == compiled.id);
+        out.push((
+            compiled.id,
+            missing.then(|| compiled.name.clone()),
+            span.x0,
+            min,
+            max,
+        ));
+    }
+    Some(out)
+}
+
+/// Sets [`derived_values`]' answer on `state` at `t`.
+pub(crate) fn apply_derived(state: &mut SimState, derived: Vec<Derived>, t: u64) {
     let mut started = false;
     for (id, name, x, min, max) in derived {
         let span = Span::new(x, t, Motion::Rate(0.0), min, max);
@@ -1695,44 +1884,69 @@ fn place_declared(world: &mut World, entity: Entity, t: u64) {
             return;
         }
         let tags = world.get::<Tags>(entity);
-        let world_tags = world_tags_at(world, t);
-        let context = crate::sim::weather::context_of(&world_tags);
-        let read = Read::new(&context).holder(tags);
-        let mut out = Vec::new();
-        for compiled in table
-            .stats
-            .iter()
-            .filter(|compiled| !compiled.lines.is_empty())
-        {
-            if stats.base_id(compiled.id).is_none() {
-                continue;
-            }
-            for line in &compiled.lines {
-                let raw = read_input(stats, &read, &state.spans, line.amount);
-                let amount = line
-                    .curve
-                    .as_ref()
-                    .map_or(raw, |curve| curve_at(world, curve, raw));
-                let value = amount.clamp(-f64::from(f32::MAX), f64::from(f32::MAX)) as f32;
-                if let Ok(placed) = Line::scoped(line.kind.modifier(value), line.scope.clone()) {
-                    out.push((compiled.name.clone(), placed));
-                }
-            }
+        match declared_lines(&*world, table, stats, state, tags, t) {
+            Some(lines) => lines,
+            None => return,
         }
-        out
     };
     if let Some(stats) = world.get_mut::<Stats>(entity) {
-        stats.remove_modifiers(DECLARED);
-        for (stat, line) in lines {
-            stats.add_line(&stat, DECLARED, line);
+        place_lines(stats, lines);
+    }
+}
+
+/// [`place_declared`]'s lines for a holder whose rows are `stats`, `state`
+/// and `tags`, the world's tags and curves read through `reads`; `None`
+/// when the table declares none.
+pub(crate) fn declared_lines(
+    reads: &impl PassReads,
+    table: &SimTable,
+    stats: &Stats,
+    state: &SimState,
+    tags: Option<&Tags>,
+    t: u64,
+) -> Option<Vec<(Box<str>, Line)>> {
+    if !table.lined {
+        return None;
+    }
+    let world_tags = reads.world_tags(t);
+    let context = crate::sim::weather::context_of(&world_tags);
+    let read = Read::new(&context).holder(tags);
+    let mut out = Vec::new();
+    for compiled in table
+        .stats
+        .iter()
+        .filter(|compiled| !compiled.lines.is_empty())
+    {
+        if stats.base_id(compiled.id).is_none() {
+            continue;
         }
+        for line in &compiled.lines {
+            let raw = read_input(stats, &read, &state.spans, line.amount);
+            let amount = line
+                .curve
+                .as_ref()
+                .map_or(raw, |curve| curve_value(reads, curve, raw));
+            let value = amount.clamp(-f64::from(f32::MAX), f64::from(f32::MAX)) as f32;
+            if let Ok(placed) = Line::scoped(line.kind.modifier(value), line.scope.clone()) {
+                out.push((compiled.name.clone(), placed));
+            }
+        }
+    }
+    Some(out)
+}
+
+/// Puts [`declared_lines`]' answer on `stats` under the declared source.
+pub(crate) fn place_lines(stats: &mut Stats, lines: Vec<(Box<str>, Line)>) {
+    stats.remove_modifiers(DECLARED);
+    for (stat, line) in lines {
+        stats.add_line(&stat, DECLARED, line);
     }
 }
 
 /// A stat band's flip at an event: the stat, the band and whether it
 /// enters.
 #[derive(Debug, Clone, Copy)]
-struct Flip {
+pub(crate) struct Flip {
     id: StatId,
     band: usize,
     enter: bool,
@@ -1765,6 +1979,11 @@ fn band_flips(world: &World, entity: Entity) -> Vec<Flip> {
     ) else {
         return Vec::new();
     };
+    band_flips_of(table, state)
+}
+
+/// [`band_flips`] over the table and the holder's `state`.
+pub(crate) fn band_flips_of(table: &SimTable, state: &SimState) -> Vec<Flip> {
     let mut flips = Vec::new();
     for held in &state.spans {
         let Some(compiled) = table.find(held.id) else {
@@ -2000,7 +2219,7 @@ fn moves(table: &SimTable, state: &SimState, id: StatId, depth: u8) -> bool {
 /// `state`'s events at `t`, which the holder's grid samples: as [`moves`]
 /// reads it, and a derived stat `from` its space's moving span too.
 fn drifts(
-    world: &World,
+    world: &impl PassReads,
     entity: Entity,
     table: &SimTable,
     state: &SimState,
@@ -2020,7 +2239,7 @@ fn drifts(
     let reads = |source| drifts(world, entity, table, state, source, t, depth + 1);
     if let Some(from) = &compiled.from {
         let moving = match &from.space {
-            Some((stat, _)) => space_moves(world, entity, state, *stat, t),
+            Some((stat, _)) => world.space_moves(entity, state.space, *stat, t),
             None => from.input.stat().is_some_and(reads),
         };
         if moving {
@@ -2168,6 +2387,17 @@ fn status_start(
     let Some(effect) = definition(world, instance.effect()) else {
         return;
     };
+    let (max, ranges) = status_ranges(effect);
+    let Some(state) = world.get_mut::<SimState>(entity) else {
+        return;
+    };
+    start_status_in(state, serial, x, at, hours, max, ranges);
+    mark(world, entity);
+}
+
+/// A sim status's intensity bound and its bands' drawn ranges, each band
+/// with a range: what [`status_start`] draws from.
+pub(crate) fn status_ranges(effect: &Effect) -> (f64, Vec<(u32, f32, f32)>) {
     let max = f64::from(effect.intensity().map_or(1.0, |(max, _)| max));
     let ranges: Vec<(u32, f32, f32)> = (0..effect.band_count())
         .filter_map(|band| {
@@ -2175,9 +2405,20 @@ fn status_start(
             high.map(|high| (band as u32, low, high))
         })
         .collect();
-    let Some(state) = world.get_mut::<SimState>(entity) else {
-        return;
-    };
+    (max, ranges)
+}
+
+/// [`status_start`] on the holder's `state`, from [`status_ranges`]' answer;
+/// the caller marks.
+pub(crate) fn start_status_in(
+    state: &mut SimState,
+    serial: u64,
+    x: f64,
+    at: u64,
+    hours: Option<f64>,
+    max: f64,
+    ranges: Vec<(u32, f32, f32)>,
+) {
     let mut drawn = Vec::with_capacity(ranges.len());
     for (band, low, high) in ranges {
         let unit = keyed_unit(state.seed, serial, state.draws);
@@ -2207,7 +2448,6 @@ fn status_start(
     } else {
         state.statuses.insert(place, status);
     }
-    mark(world, entity);
 }
 
 /// Ends `entity`'s sim status instance numbered `serial` `hours` world
@@ -2511,6 +2751,8 @@ pub(crate) fn mark_each(world: &mut World, holders: &[Entity]) {
 pub(crate) struct Pass {
     due: Vec<(u64, (bool, u64), Entity)>,
     chosen: Vec<((bool, u64), Entity)>,
+    /// The character tier's fork on the system workers ([`tier`]).
+    tier: tier::TierFork,
     /// A round's holders and their events, the holders its events marked
     /// and the merge's buffers, kept so a warm step allocates little.
     round: Vec<(RoundOrder, Entity)>,
@@ -2528,6 +2770,9 @@ pub(crate) struct Pass {
 #[derive(Default)]
 pub(crate) struct Rounds {
     ran: Vec<Entity>,
+    /// The holders whose events the character tier's fork ran whole, each
+    /// with its next event, solved on the workers ([`tier`]).
+    early: Vec<(Entity, u64)>,
     /// The round's solves, its first `batch.used`; past them, kept for
     /// their room (redo 8.11, KP6).
     batch: Batch,
@@ -2599,6 +2844,14 @@ impl Rounds {
                 state.next = next;
             }
         }
+        for &(entity, next) in &self.early {
+            if let Some(state) = world.get_mut::<SimState>(entity)
+                && state.next == NEVER
+            {
+                state.next = next;
+            }
+        }
+        self.early.clear();
         if reference(world) {
             self.batch.solves.clear();
         }
@@ -2737,12 +2990,28 @@ impl Pass {
         while let Some(at) = self.next_round(world, now) {
             self.round.sort_unstable_by_key(|&(order, _)| order);
             self.marked.clear();
-            for i in 0..self.round.len() {
+            // The characters close the round: their tier forks on the
+            // system workers when it is large enough ([`tier`]).
+            let characters = self
+                .round
+                .partition_point(|&((tier, _), _)| tier != u32::MAX);
+            let forks = self.tier.forks(world, self.round.len() - characters);
+            let serial = if forks { characters } else { self.round.len() };
+            for i in 0..serial {
                 let entity = self.round[i].1;
                 self.rounds.event(world, entity, at);
                 if let Some(runtime) = world.get_resource_mut::<SimRuntime>() {
                     self.marked.append(&mut runtime.marked);
                 }
+            }
+            if forks {
+                self.tier.run(
+                    world,
+                    &mut self.rounds,
+                    &self.round[characters..],
+                    at,
+                    &mut self.marked,
+                );
             }
             self.rounds.finish(world);
             // The holders the round's events marked join the step: by save
@@ -2828,6 +3097,9 @@ fn chosen_by_sort(
     chosen.sort_unstable_by_key(|&(key, _)| key);
     chosen
 }
+
+#[path = "pass_tier.rs"]
+mod tier;
 
 #[cfg(test)]
 #[path = "../tests/sim_pass.rs"]

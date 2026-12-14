@@ -3798,6 +3798,62 @@ pub(crate) fn sim_mirror(world: &mut World, entity: Entity, serial: u64, x: f64)
     put_back(world, entity, effects);
 }
 
+/// What [`sim_mirror`] writes on a holder without a body whose rows are
+/// out of the World (the sim pass's systems fork), its definitions found
+/// by `definition` and `curve_of`: `Ok(Some((i, mirror, factor)))` for
+/// instance `i`, `Ok(None)` when it writes nothing, `Err(())` when it would
+/// place the instance's lines again, which the serial pass runs.
+pub(crate) fn mirror_own<'a>(
+    effects: &'a Effects,
+    stats: &Stats,
+    tags: Option<&Tags>,
+    definition: impl FnOnce(&'a DataRef<Effect>) -> Option<&'a Effect>,
+    curve_of: impl FnOnce(&'a DataRef<Curve>) -> Option<&'a Curve>,
+    serial: u64,
+    x: f64,
+) -> Result<Option<(usize, f32, f32)>, ()> {
+    let Some(i) = effects
+        .instances
+        .iter()
+        .position(|instance| instance.serial == serial)
+    else {
+        return Ok(None);
+    };
+    let mirror = x as f32;
+    if mirror.partial_cmp(&0.0) != Some(std::cmp::Ordering::Greater) {
+        return Ok(None);
+    }
+    let instance = &effects.instances[i];
+    let Some(effect) = definition(&instance.effect) else {
+        return Ok(None);
+    };
+    let factor = factor_with(effect, mirror, curve_of);
+    let strength = holder_factor_own(
+        stats,
+        tags,
+        StatId::STATUS_STRENGTH,
+        instance.effect.id(),
+        &instance.granted,
+    );
+    let lined = effect.has_lines() || !instance.lines.is_empty();
+    let place = lined
+        && ((factor != instance.factor && effect.scales(Scaled::scales_modifiers))
+            || strength.is_some());
+    if place {
+        return Err(());
+    }
+    Ok(Some((i, mirror, factor)))
+}
+
+/// Writes [`mirror_own`]'s answer on instance `i`.
+pub(crate) fn mirror_write(effects: &mut Effects, i: usize, mirror: f32, factor: f32) {
+    let instance = &mut effects.instances[i];
+    instance.intensity = Some(mirror);
+    instance.factor = factor;
+    #[cfg(test)]
+    effects.check_ids();
+}
+
 /// Brings `entity`'s sim status instance numbered `serial` to `reached`
 /// bands (redo 8.9): a band left gives back its tags, the highest first; a
 /// band entered grants its own, the lowest first; the highest band held
@@ -4417,8 +4473,18 @@ fn curve_of<'a>(world: &'a World, curve: &'a DataRef<Curve>) -> Option<&'a Curve
 /// The factor `effect` takes at `scale`: its curve there, 1 without a
 /// curve, never below 0.
 pub(crate) fn factor_of(world: &World, effect: &Effect, scale: f32) -> f32 {
+    factor_with(effect, scale, |curve| curve_of(world, curve))
+}
+
+/// [`factor_of`], its curve found by `curve_of` (the sim pass's systems
+/// fork reads the round's definitions, not the World's).
+pub(crate) fn factor_with<'a>(
+    effect: &'a Effect,
+    scale: f32,
+    curve_of: impl FnOnce(&'a DataRef<Curve>) -> Option<&'a Curve>,
+) -> f32 {
     effect.scale.as_ref().map_or(1.0, |(curve, _)| {
-        curve_of(world, curve).map_or(1.0, |curve| curve.at(scale).max(0.0))
+        curve_of(curve).map_or(1.0, |curve| curve.at(scale).max(0.0))
     })
 }
 
@@ -4474,11 +4540,6 @@ pub(crate) fn holder_factor_at(
         return None;
     }
     let tags = world.get::<Tags>(holder);
-    let (min, max) = stats
-        .bounds_id(factor)
-        .map_or((0.0, f64::INFINITY), |(lo, hi)| {
-            (f64::from(lo), f64::from(hi))
-        });
     // A sited instance reads at its site, with the site's tags (redo 8.9).
     let site = match at {
         FactorAt::Holder => None,
@@ -4488,7 +4549,51 @@ pub(crate) fn holder_factor_at(
     let site_tags = site.map_or(&[][..], |site| {
         crate::sim::body::site_tags(world, holder, site)
     });
-    Some(with_status_name(id, |name| {
+    Some(holder_factor_rows(
+        stats, tags, factor, id, granted, site, site_tags,
+    ))
+}
+
+/// [`holder_factor_at`] for a holder without a body, whose rows are out of
+/// the World (the sim pass's systems fork): its instances sit at no site.
+pub(crate) fn holder_factor_own(
+    stats: &Stats,
+    tags: Option<&Tags>,
+    factor: StatId,
+    id: Option<&str>,
+    granted: &[String],
+) -> Option<f64> {
+    if stats.get_id(factor).is_none() && !stats.has_lines_id(factor) {
+        return None;
+    }
+    Some(holder_factor_rows(
+        stats,
+        tags,
+        factor,
+        id,
+        granted,
+        None,
+        &[],
+    ))
+}
+
+/// [`holder_factor_at`]'s read once the holder has the stat or a line on
+/// it: over the holder's `stats` and `tags`, at `site` with its tags.
+fn holder_factor_rows(
+    stats: &Stats,
+    tags: Option<&Tags>,
+    factor: StatId,
+    id: Option<&str>,
+    granted: &[String],
+    site: Option<&str>,
+    site_tags: &[String],
+) -> f64 {
+    let (min, max) = stats
+        .bounds_id(factor)
+        .map_or((0.0, f64::INFINITY), |(lo, hi)| {
+            (f64::from(lo), f64::from(hi))
+        });
+    with_status_name(id, |name| {
         let none: &[String] = &[];
         let context = [
             name.map_or(TagSet::Names(none), TagSet::Name),
@@ -4501,7 +4606,7 @@ pub(crate) fn holder_factor_at(
             None => read,
         };
         value_f64(&stats.sums_id_or(factor, &read, 1.0), min, max)
-    }))
+    })
 }
 
 /// Where a holder-side factor is read (redo 8.9): at the holder, at a site

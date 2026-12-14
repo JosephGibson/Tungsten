@@ -894,7 +894,9 @@ pub fn space_of(world: &World, entity: Entity) -> Option<Entity> {
 
 /// The space a holder's `from: { "space" }` reads: a space's parent, the
 /// outdoors' none (the world), a holder's own space. `None` reads the
-/// world.
+/// world. The tests' and the reference pass's; the pass reads a holder's
+/// state out of the World ([`read_space_with`]).
+#[cfg(test)]
 pub(crate) fn read_space(world: &World, entity: Entity) -> Option<Entity> {
     let own = world.get::<SimState>(entity).and_then(|state| state.space);
     read_space_with(world, entity, own)
@@ -914,6 +916,14 @@ pub(crate) fn read_space_with(
         own?
     };
     (Some(space) != index.outdoors).then_some(space)
+}
+
+/// Whether the World has a space index, and the index's outdoors: what
+/// [`read_space_with`] reads, for the sim pass's systems fork.
+pub(crate) fn outdoors_of(world: &World) -> (bool, Option<Entity>) {
+    world
+        .get_resource::<SpaceIndex>()
+        .map_or((false, None), |index| (true, index.outdoors))
 }
 
 /// The occupants `space` holds now.

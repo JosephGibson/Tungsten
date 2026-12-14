@@ -1502,3 +1502,590 @@ fn a_wanderers_headings_after_a_load_are_the_kept_runs() {
         loaded.resource::<Time>().elapsed()
     );
 }
+
+/// A person of the crowd the tier's oracle adds: `i` picks its space (the
+/// cottage, the barn or the outdoors), its rates and its phase.
+fn crowd_person(world: &mut World, i: usize) -> Entity {
+    let x = match i % 3 {
+        0 => 2.0 + (i * 13 % 96) as f32,
+        1 => 202.0 + (i * 17 % 96) as f32,
+        _ => 400.0 + (i * 29 % 300) as f32,
+    };
+    let y = 2.0 + (i * 7 % 96) as f32;
+    let people = stats(&[
+        ("food", 0.2 + (i * 37 % 80) as f32 / 100.0),
+        ("food_rate", -0.002 - (i % 9) as f32 * 0.0015),
+        ("mood", 0.0),
+        ("felt", 0.0),
+        ("warmth", 0.3 + (i % 7) as f32 * 0.1),
+        ("warmth_target", (i % 5) as f32 * 0.2),
+        ("warmth_fall", 0.1 + (i % 4) as f32 * 0.1),
+        ("body", 35.0 + (i % 5) as f32 * 0.6),
+        ("body_target", 37.0),
+        ("lamp", (i % 2) as f32),
+    ]);
+    world.spawn_with((
+        Transform::from_position(Vec2::new(x, y)),
+        people,
+        Tags::new([] as [&str; 0]),
+        SimState::new().with_phase(i as f32 * 1.7),
+    ))
+}
+
+/// A digest of every holder's sim state, stats, effects and tags as their
+/// `Debug` prints them (every float by its shortest exact form), beside the
+/// save's state digest.
+fn holders_digest(world: &World) -> (u64, u64) {
+    let mut text = String::new();
+    let mut holders: Vec<Entity> = world.query::<Entity>().collect();
+    holders.sort_unstable_by_key(|entity| entity.id());
+    for entity in holders {
+        use std::fmt::Write;
+        let _ = writeln!(
+            text,
+            "{entity:?} {:?} {:?} {:?} {:?}",
+            world.get::<SimState>(entity),
+            world.get::<Stats>(entity),
+            world.get::<crate::damage::effects::Effects>(entity),
+            world.get::<Tags>(entity),
+        );
+    }
+    let mut hash = 0xcbf2_9ce4_8422_2325_u64;
+    for byte in text.bytes() {
+        hash = (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3);
+    }
+    (
+        hash,
+        tungsten_core::save::state_digest(world).unwrap_or_default(),
+    )
+}
+
+/// A crowd run's digests a step, its events in order and the tier's counts.
+type CrowdRun = (Vec<(u64, u64)>, Vec<(Entity, u64)>, [u64; 4]);
+
+/// The crowded hamlet run `steps` steps with `workers`, a change in the
+/// frame before many of them: spawns (a slot reused), despawns, archetype
+/// moves (a bag, a body, stats and tags taken and given back), a fever (a
+/// sim status, so statuses that change and bands that run outputs), a
+/// space no space holds and an effect whose ID the registry lost. Each
+/// step's digests, the events in the order they ran and the tier's counts.
+fn crowd_run(workers: Option<tungsten_core::SystemWorkers>, steps: usize) -> CrowdRun {
+    let (mut world, mut schedule) = rig(SimPlugin::new());
+    if let Some(workers) = workers {
+        world.insert_resource(workers);
+    }
+    world.insert_resource(crate::sim::pass::EventTrace::default());
+    world.insert_resource(crate::sim::pass::TierSeen::default());
+    let hamlet = hamlet(&mut world, ADA_RATE);
+    let mut crowd: Vec<Entity> = (0..100).map(|i| crowd_person(&mut world, i)).collect();
+    let ghost: Effect = serde_json::from_value(json!({
+        "intensity": { "max": 1, "rate": 0.02 },
+        "bands": [{ "at": { "min": 0.3, "max": 0.3 }, "grant": ["status.fever"] }]
+    }))
+    .unwrap();
+    world.resource_mut::<DataRegistry>().insert("ghost", ghost);
+    let mut digests = Vec::new();
+    for step_at in 0..steps {
+        let pick = |k: usize| crowd[(step_at * 7 + k) % crowd.len()];
+        match step_at % 24 {
+            3 => crowd.push(crowd_person(&mut world, step_at)),
+            5 => {
+                let gone = crowd.swap_remove(step_at % crowd.len());
+                world.despawn(gone);
+            }
+            7 => {
+                let entity = pick(1);
+                world.insert(entity, Counters::new());
+            }
+            9 => {
+                let entity = pick(2);
+                if world.has::<Tags>(entity) {
+                    world.remove_component::<Tags>(entity);
+                } else {
+                    world.insert(entity, Tags::new([] as [&str; 0]));
+                }
+            }
+            11 => {
+                let entity = pick(3);
+                let _ = EffectRequest::new(entity, DataRef::by_id("fever"))
+                    .with_amount(0.3 + (step_at % 5) as f32 * 0.15)
+                    .apply(&mut world);
+            }
+            13 => {
+                let entity = pick(4);
+                if world.has::<Body>(entity) {
+                    world.remove_component::<Body>(entity);
+                } else {
+                    world.insert(entity, Body::new("humanoid"));
+                }
+            }
+            15 => {
+                let entity = pick(5);
+                if let Some(stats) = world.remove_component::<Stats>(entity) {
+                    world.insert(pick(6), Counters::new());
+                    crate::sim::pass::settle(&mut world, entity);
+                    world.insert(entity, stats);
+                }
+            }
+            17 => {
+                // A space the share does not hold: a person's own.
+                let (entity, other) = (pick(7), pick(8));
+                if let Some(state) = world.get_mut::<SimState>(entity) {
+                    state.space = Some(other);
+                }
+            }
+            19 => {
+                let entity = pick(9);
+                let _ = EffectRequest::new(entity, DataRef::by_id("ghost"))
+                    .with_amount(0.5)
+                    .apply(&mut world);
+            }
+            21 if step_at > 100 => {
+                // The ghost is no sim status any more: its instances' statuses
+                // leave at their holders' next events.
+                let plain: Effect =
+                    serde_json::from_value(json!({ "grant": ["status.fever"] })).unwrap();
+                world.resource_mut::<DataRegistry>().insert("ghost", plain);
+            }
+            _ => {}
+        }
+        step(&mut world, &mut schedule);
+        digests.push(holders_digest(&world));
+    }
+    let _ = hamlet.ada;
+    let trace = std::mem::take(&mut world.resource_mut::<crate::sim::pass::EventTrace>().events);
+    (
+        digests,
+        trace,
+        world.resource::<crate::sim::pass::TierSeen>().0,
+    )
+}
+
+#[test]
+fn the_character_tier_forks_as_it_runs_in_place_at_every_count_and_chunk() {
+    const STEPS: usize = 240;
+    let (alone, trace, seen) = crowd_run(None, STEPS);
+    assert_eq!(seen, [0; 4], "no tier forks without workers");
+    assert!(
+        trace.len() > 2_000,
+        "the crowd's events ran: {}",
+        trace.len()
+    );
+    let mut forked = [0; 4];
+    for participants in [1, 2, 3, 4, 6, 12] {
+        for chunk in [1, 2, 3, 7, 64] {
+            let workers = tungsten_core::SystemWorkers::forced(participants, chunk);
+            let (got, got_trace, seen) = crowd_run(Some(workers), STEPS);
+            if let Some(step_at) = (0..STEPS).find(|&i| got[i] != alone[i]) {
+                panic!(
+                    "{participants} participants, chunks of {chunk}: the World differs at step {step_at}"
+                );
+            }
+            assert_eq!(
+                got_trace, trace,
+                "{participants} participants, chunks of {chunk}: the events ran in another order"
+            );
+            if participants == 1 {
+                assert_eq!(seen, [0; 4], "one participant runs the base pass");
+            } else {
+                assert!(seen[0] > 0, "{participants}, {chunk}: the tier forked");
+            }
+            for (sum, count) in forked.iter_mut().zip(seen) {
+                *sum += count;
+            }
+        }
+    }
+    // Every outcome taken: events done on the workers, rests and wholes.
+    assert!(
+        forked[1] > 0 && forked[2] > 0 && forked[3] > 0,
+        "outcomes {forked:?}"
+    );
+}
+
+/// The sim bench's first frames, small: `people` whose food falls slowly
+/// from high, no band near, and no space, so the membership pass spawns
+/// the outdoors after the pass that started them and lists them in it, and
+/// the outdoors' start at the next pass marks them all before a round of
+/// characters alone; a budget of 4.
+/// Each step's digests, the events in order and the tier's counts.
+fn outdoors_first_run(
+    workers: Option<tungsten_core::SystemWorkers>,
+    people: usize,
+    steps: usize,
+) -> CrowdRun {
+    let (mut world, mut schedule) = rig(SimPlugin::new());
+    if let Some(workers) = workers {
+        world.insert_resource(workers);
+    }
+    world.resource_mut::<SimSettings>().budget = 4;
+    world.insert_resource(crate::sim::pass::EventTrace::default());
+    world.insert_resource(crate::sim::pass::TierSeen::default());
+    for i in 0..people {
+        world.spawn_with((
+            Transform::from_position(Vec2::new(
+                400.0 + (i * 29 % 300) as f32,
+                2.0 + (i * 7 % 96) as f32,
+            )),
+            stats(&[
+                ("food", 0.9 - (i % 7) as f32 * 0.01),
+                ("food_rate", -0.001 - (i % 5) as f32 * 0.0005),
+                ("mood", 0.0),
+            ]),
+            Tags::new([] as [&str; 0]),
+            SimState::new().with_phase(i as f32 * 1.7),
+        ));
+    }
+    let mut digests = Vec::new();
+    for _ in 0..steps {
+        step(&mut world, &mut schedule);
+        digests.push(holders_digest(&world));
+    }
+    let trace = std::mem::take(&mut world.resource_mut::<crate::sim::pass::EventTrace>().events);
+    (
+        digests,
+        trace,
+        world.resource::<crate::sim::pass::TierSeen>().0,
+    )
+}
+
+/// The holders marked before a round whose tier forks, by the outdoors'
+/// start at the pass, join the step over the budget as the serial pass
+/// joins them after its next event: the tier forked runs as in place.
+#[test]
+fn the_character_tier_joins_the_holders_the_outdoors_start_marked() {
+    const STEPS: usize = 48;
+    let (alone, trace, seen) = outdoors_first_run(None, 40, STEPS);
+    assert_eq!(seen, [0; 4], "no tier forks without workers");
+    for (participants, chunk) in [(2, 1), (3, 2), (6, 3), (12, 1)] {
+        let workers = tungsten_core::SystemWorkers::forced(participants, chunk);
+        let (got, got_trace, seen) = outdoors_first_run(Some(workers), 40, STEPS);
+        if let Some(step_at) = (0..STEPS).find(|&i| got[i] != alone[i]) {
+            panic!(
+                "{participants} participants, chunks of {chunk}: the World differs at step {step_at}"
+            );
+        }
+        assert_eq!(
+            got_trace, trace,
+            "{participants} participants, chunks of {chunk}: the events ran in another order"
+        );
+        assert!(
+            seen[1] > 0,
+            "{participants}, {chunk}: events done on the workers"
+        );
+    }
+}
+
+/// A crowd person with factor stats: every fifth holds `status_strength`
+/// (a lined status's lines are placed again at each of its events, the
+/// step's `mirror_own` `Err`), every seventh `status_rate`.
+fn tier_person(world: &mut World, i: usize) -> Entity {
+    let entity = crowd_person(world, i);
+    if i.is_multiple_of(5) || i.is_multiple_of(7) {
+        let mut held = world.remove_component::<Stats>(entity).unwrap();
+        if i.is_multiple_of(5) {
+            held = held.with("status_strength", 1.0);
+        }
+        if i.is_multiple_of(7) {
+            held = held.with("status_rate", 1.5);
+        }
+        world.insert(entity, held);
+    }
+    entity
+}
+
+/// The step's event queues and the runtime's shared lists as their `Debug`
+/// prints them, hashed: the order of the outputs the tier's apply runs.
+fn tier_queues(world: &World) -> u64 {
+    use std::fmt::Write;
+    let mut text = String::new();
+    if let Some(queue) =
+        world.get_resource::<tungsten_core::EventQueue<crate::damage::effects::EffectApplied>>()
+    {
+        for event in queue.iter() {
+            let _ = writeln!(text, "applied {event:?}");
+        }
+    }
+    if let Some(queue) =
+        world.get_resource::<tungsten_core::EventQueue<crate::damage::effects::EffectExpired>>()
+    {
+        for event in queue.iter() {
+            let _ = writeln!(text, "expired {event:?}");
+        }
+    }
+    if let Some(queue) =
+        world.get_resource::<tungsten_core::EventQueue<crate::react::world_cues::WorldCue>>()
+    {
+        for event in queue.iter() {
+            let _ = writeln!(text, "cue {event:?}");
+        }
+    }
+    if let Some(runtime) = world.get_resource::<crate::sim::pass::SimRuntime>() {
+        let _ = writeln!(
+            text,
+            "runtime {:?} {:?} {:?} {} {} {:?} {:?}",
+            runtime.interrupts,
+            runtime.marked,
+            runtime.in_process,
+            runtime.at,
+            runtime.warned,
+            runtime.stamp,
+            runtime.arrivals,
+        );
+    }
+    let mut hash = 0xcbf2_9ce4_8422_2325_u64;
+    for byte in text.bytes() {
+        hash = (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3);
+    }
+    hash
+}
+
+/// A verifier's run's digests a step (holders, save, queues), the events in
+/// order and the tier's counts.
+type TierRun = (Vec<(u64, u64, u64)>, Vec<(Entity, u64)>, [u64; 4]);
+
+/// The hamlet and `people` of the crowd, `steps` steps with `workers`: sim
+/// statuses whose bands run every sim output (apply, build, delta, cue,
+/// remove, consume, an `on_end`), a lined status whose factor follows its
+/// intensity, holders with `status_strength` and `status_rate`, an effect
+/// that becomes a sim status with a drawn band mid-run (its instances'
+/// statuses start at their holders' next events, the definitions taken
+/// again), spawns, despawns and bodies given and taken.
+fn tier_run(workers: Option<tungsten_core::SystemWorkers>, people: usize, steps: usize) -> TierRun {
+    let (mut world, mut schedule) = rig(SimPlugin::new());
+    if let Some(workers) = workers {
+        world.insert_resource(workers);
+    }
+    world.insert_resource(crate::sim::pass::EventTrace::default());
+    world.insert_resource(crate::sim::pass::TierSeen::default());
+    let _hamlet = hamlet(&mut world, ADA_RATE);
+    world
+        .resource_mut::<DataRegistry>()
+        .insert("identity", Curve::new([(0.0, 0.0), (1.0, 1.0)]));
+    for (id, effect) in [
+        (
+            "scaled",
+            json!({ "intensity": { "max": 1, "rate": -0.25 },
+                    "modifiers": [{ "stat": "food_rate", "modifier": { "add": -0.002 } }],
+                    "scale": { "curve": "identity", "into": ["modifiers"] } }),
+        ),
+        (
+            "trigger",
+            json!({ "intensity": { "max": 1, "rate": -0.6 }, "hours": 2,
+                    "bands": [{ "at": { "min": 0.4, "max": 0.6 }, "grant": ["status.fever"],
+                                "lines": [{ "stat": "mood", "modifier": { "add": -1 } }],
+                                "enter": [{ "apply": { "status": "added" } },
+                                          { "build": { "status": "built", "amount": 0.25 } },
+                                          { "delta": { "stat": "food", "amount": -0.05 } },
+                                          { "cue": { "name": "chime" } }],
+                                "exit": [{ "remove": "added" },
+                                         { "consume": { "status": "built", "amount": 0.1 } },
+                                         { "cue": { "name": "chime_out" } }] }],
+                    "on_end": [{ "delta": { "stat": "food", "amount": 0.02 } }] }),
+        ),
+        (
+            "added",
+            json!({ "intensity": { "max": 1, "rate": -0.3 },
+                    "modifiers": [{ "stat": "food_rate", "modifier": { "add": -0.001 } }] }),
+        ),
+        ("built", json!({ "intensity": { "max": 1, "rate": -0.2 } })),
+        (
+            "late",
+            json!({ "intensity": { "max": 1, "decay": 0.01 }, "grant": ["status.fever"] }),
+        ),
+    ] {
+        let effect: Effect = serde_json::from_value(effect).unwrap();
+        world.resource_mut::<DataRegistry>().insert(id, effect);
+    }
+    let mut crowd: Vec<Entity> = (0..people).map(|i| tier_person(&mut world, i)).collect();
+    let mut digests = Vec::new();
+    for step_at in 0..steps {
+        let pick = |k: usize| crowd[(step_at * 11 + k * 13) % crowd.len()];
+        match step_at % 16 {
+            2 => {
+                for k in 0..3 {
+                    let _ = EffectRequest::new(pick(k), DataRef::by_id("trigger"))
+                        .with_amount(0.95)
+                        .apply(&mut world);
+                }
+            }
+            4 => {
+                for k in 3..5 {
+                    let _ = EffectRequest::new(pick(k), DataRef::by_id("scaled"))
+                        .with_amount(0.8)
+                        .apply(&mut world);
+                }
+            }
+            6 => {
+                let _ = EffectRequest::new(pick(5), DataRef::by_id("late"))
+                    .with_amount(0.7)
+                    .apply(&mut world);
+            }
+            8 if step_at % 64 == 40 => {
+                // `late` becomes a sim status with a drawn band.
+                let late: Effect = serde_json::from_value(json!({
+                    "intensity": { "max": 1, "rate": -0.1 },
+                    "bands": [{ "at": { "min": 0.2, "max": 0.8 }, "grant": ["status.fever"],
+                                "enter": [{ "cue": { "name": "late_in" } }] }]
+                }))
+                .unwrap();
+                world.resource_mut::<DataRegistry>().insert("late", late);
+            }
+            8 if step_at % 64 == 8 && step_at > 8 => {
+                // And back to a plain effect: its statuses leave.
+                let late: Effect = serde_json::from_value(
+                    json!({ "intensity": { "max": 1, "decay": 0.01 }, "grant": ["status.fever"] }),
+                )
+                .unwrap();
+                world.resource_mut::<DataRegistry>().insert("late", late);
+            }
+            10 => crowd.push(tier_person(&mut world, 1000 + step_at)),
+            12 => {
+                let gone = crowd.swap_remove(step_at % crowd.len());
+                world.despawn(gone);
+            }
+            14 => {
+                let entity = pick(6);
+                if world.has::<Body>(entity) {
+                    world.remove_component::<Body>(entity);
+                } else {
+                    world.insert(entity, Body::new("humanoid"));
+                }
+            }
+            _ => {}
+        }
+        step(&mut world, &mut schedule);
+        let (held, saved) = holders_digest(&world);
+        digests.push((held, saved, tier_queues(&world)));
+    }
+    let trace = std::mem::take(&mut world.resource_mut::<crate::sim::pass::EventTrace>().events);
+    (
+        digests,
+        trace,
+        world.resource::<crate::sim::pass::TierSeen>().0,
+    )
+}
+
+/// Compares a run against `alone` at each step, its trace too.
+fn tier_same(label: &str, alone: &TierRun, got: &TierRun) {
+    let steps = alone.0.len();
+    if let Some(step_at) = (0..steps).find(|&i| got.0[i] != alone.0[i]) {
+        panic!(
+            "{label}: the World differs at step {step_at}: (holders, save, queues) {:?} forked, {:?} in place",
+            got.0[step_at], alone.0[step_at]
+        );
+    }
+    if got.1 != alone.1 {
+        let at = got
+            .1
+            .iter()
+            .zip(&alone.1)
+            .position(|(a, b)| a != b)
+            .unwrap_or(got.1.len().min(alone.1.len()));
+        panic!(
+            "{label}: the events ran in another order from event {at} ({} vs {} events)",
+            got.1.len(),
+            alone.1.len()
+        );
+    }
+}
+
+#[test]
+fn the_character_tier_forks_exactly_with_outputs_strength_scales_and_late_statuses() {
+    const STEPS: usize = 200;
+    let alone = tier_run(None, 120, STEPS);
+    assert_eq!(alone.2, [0; 4], "no tier forks without workers");
+    let mut forked = [0; 4];
+    for (participants, chunk) in [(2, 1), (3, 2), (4, 3), (6, 7), (12, 1), (2, 64)] {
+        let workers = tungsten_core::SystemWorkers::forced(participants, chunk);
+        let got = tier_run(Some(workers), 120, STEPS);
+        tier_same(
+            &format!("{participants} participants, chunks of {chunk}"),
+            &alone,
+            &got,
+        );
+        assert!(got.2[0] > 0, "{participants}, {chunk}: the tier forked");
+        for (sum, count) in forked.iter_mut().zip(got.2) {
+            *sum += count;
+        }
+    }
+    assert!(
+        forked[1] > 0 && forked[2] > 0 && forked[3] > 0,
+        "outcomes {forked:?}"
+    );
+}
+
+/// `outdoors_first_run` at the bench's own budget (512) and the release
+/// pool (not forced: `TIER_MIN` 512, `TIER_CHUNK` 128): `people` with no
+/// space, so the outdoors' start marks them all and a round of the
+/// budget's 512 characters, then one of those joined, runs; the queues and
+/// the runtime digested too.
+fn tier_release_run(
+    workers: Option<tungsten_core::SystemWorkers>,
+    people: usize,
+    steps: usize,
+) -> TierRun {
+    let (mut world, mut schedule) = rig(SimPlugin::new());
+    if let Some(workers) = workers {
+        world.insert_resource(workers);
+    }
+    world.insert_resource(crate::sim::pass::EventTrace::default());
+    world.insert_resource(crate::sim::pass::TierSeen::default());
+    for i in 0..people {
+        let entity = world.spawn_with((
+            Transform::from_position(Vec2::new(
+                400.0 + (i * 29 % 300) as f32,
+                2.0 + (i * 7 % 96) as f32,
+            )),
+            stats(&[
+                ("food", 0.9 - (i % 7) as f32 * 0.01),
+                ("food_rate", -0.001 - (i % 5) as f32 * 0.0005),
+                ("mood", 0.0),
+                ("felt", 0.0),
+                ("lamp", (i % 2) as f32),
+            ]),
+            Tags::new([] as [&str; 0]),
+            SimState::new().with_phase((i % 3) as f32),
+        ));
+        if i % 9 == 0 {
+            world.insert(entity, Body::new("humanoid"));
+        }
+    }
+    let mut digests = Vec::new();
+    for _ in 0..steps {
+        step(&mut world, &mut schedule);
+        let (held, saved) = holders_digest(&world);
+        digests.push((held, saved, tier_queues(&world)));
+    }
+    let trace = std::mem::take(&mut world.resource_mut::<crate::sim::pass::EventTrace>().events);
+    (
+        digests,
+        trace,
+        world.resource::<crate::sim::pass::TierSeen>().0,
+    )
+}
+
+#[test]
+fn the_character_tier_forks_exactly_at_its_release_thresholds() {
+    const STEPS: usize = 40;
+    let mut forked = [0; 4];
+    for people in [700, 1100] {
+        let alone = tier_release_run(None, people, STEPS);
+        assert_eq!(alone.2, [0; 4], "no tier forks without workers");
+        for participants in [1, 2, 3, 6, 12] {
+            let workers = tungsten_core::SystemWorkers::new(participants);
+            let got = tier_release_run(Some(workers), people, STEPS);
+            tier_same(
+                &format!("{people} people, {participants} participants (release pool)"),
+                &alone,
+                &got,
+            );
+            for (sum, count) in forked.iter_mut().zip(got.2) {
+                *sum += count;
+            }
+        }
+    }
+    assert!(
+        forked[0] > 0 && forked[1] > 0,
+        "a release-sized tier forked and ran events on the workers: {forked:?}"
+    );
+}
