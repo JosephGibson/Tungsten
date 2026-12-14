@@ -1019,6 +1019,146 @@ fn a_rain_on_sleeping_balls_steps_alike_at_every_count() {
 /// The step the rain starts at, once the row sleeps.
 const RAIN_AT: usize = 60;
 
+/// A floor and a row of `count` resting balls on it, far enough apart that a
+/// ball beside one or on its top touches no other.
+fn spaced_sleepers(world: &mut World, count: usize) -> Vec<Entity> {
+    let floor = world.spawn();
+    world.insert(floor, Position(Vec2::new(-400.0, 300.0)));
+    world.insert(floor, RigidBody::r#static());
+    world.insert(
+        floor,
+        Collider::aabb(Vec2::new(900.0, 20.0)).with_offset(Vec2::new(900.0, 20.0)),
+    );
+    (0..count)
+        .map(|i| {
+            spawn_body(
+                world,
+                Vec2::new(100.0 + i as f32 * 36.0, 295.0),
+                Vec2::ZERO,
+                RigidBody::dynamic(),
+                Collider::circle(5.0),
+            )
+        })
+        .collect()
+}
+
+/// For each sleeper, with `fast`, a ball on the floor a pixel from its side
+/// rolling in fast enough to wake it; then, for each, a still ball sunk a
+/// pixel into its top, past the slop, which the solver pushes out slower than
+/// the wake threshold: alone it wakes nothing, and its push depends on
+/// whether the sleeper is awake.
+/// Every fast ball is spawned before every slow one: each sleeper's fast
+/// pair comes first in the pairs' proxy order.
+fn wake_then_meet(world: &mut World, sleepers: &[Entity], fast: bool) -> Vec<Entity> {
+    let places: Vec<Vec2> = sleepers
+        .iter()
+        .map(|&sleeper| world.get::<Position>(sleeper).unwrap().0)
+        .collect();
+    let mut balls = Vec::new();
+    if fast {
+        for &at in &places {
+            balls.push(spawn_body(
+                world,
+                at - Vec2::new(11.0, 0.0),
+                Vec2::new(400.0, 0.0),
+                RigidBody::dynamic(),
+                Collider::circle(5.0),
+            ));
+        }
+    }
+    for &at in &places {
+        balls.push(spawn_body(
+            world,
+            at - Vec2::new(0.0, 9.0),
+            Vec2::ZERO,
+            RigidBody::dynamic(),
+            Collider::circle(5.0),
+        ));
+    }
+    balls
+}
+
+#[test]
+fn a_sleeper_woken_by_one_pair_and_met_by_a_later_one_steps_alike_at_every_count() {
+    // CONSUME-1's one re-read: a sleeper a fast ball wakes in a substep's
+    // forked pair loop is met later in the same loop by a still ball sunk
+    // into its top, which the solver pushes out slower than the wake
+    // threshold. That pair's record says the sleeper slept as the loop
+    // started, and its own wake test fails: only the loop's byte says the
+    // sleeper woke, so the pair must push it too, as the serial loop does,
+    // not hold it frozen at inverse mass 0.
+    const ROW: usize = 32;
+    // The slow balls alone wake no sleeper in their step: one woken in a
+    // pair loop would take its share of its ball's push and move. So the
+    // woken reads the forked loops count in the balls' step are slow balls'
+    // pairs, after their fast balls'.
+    let mut world = seed_world(900.0);
+    let row = spaced_sleepers(&mut world, ROW);
+    for _ in 0..WAKE_MEET_AT {
+        physics_step(&mut world);
+        flush(&mut world);
+    }
+    let sleeping = world
+        .get_resource::<PhysicsBuffers>()
+        .map_or(0, PhysicsBuffers::sleeping_count);
+    assert_eq!(sleeping, ROW, "the row sleeps before the balls come");
+    let places = |world: &World| -> Vec<[u32; 2]> {
+        row.iter()
+            .map(|&sleeper| world.get::<Position>(sleeper).unwrap().0.to_array())
+            .map(|at| at.map(f32::to_bits))
+            .collect()
+    };
+    let before = places(&world);
+    wake_then_meet(&mut world, &row, false);
+    physics_step(&mut world);
+    assert_eq!(
+        places(&world),
+        before,
+        "the slow balls alone move no sleeper in their step"
+    );
+    let forks = lockstep(
+        "wake then meet",
+        WAKE_MEET_AT + 30,
+        |world| spaced_sleepers(world, ROW),
+        |world, step, bodies| {
+            // A forked world's woken reads: none before the balls come, some
+            // in the step they come in.
+            let woken = world
+                .get_resource::<PhysicsBuffers>()
+                .and_then(|buffers| buffers.extra.fork.pool())
+                .map(|pool| (pool.narrow_forks, pool.woken_by_byte));
+            if step == WAKE_MEET_AT {
+                let sleeping = world
+                    .get_resource::<PhysicsBuffers>()
+                    .map_or(0, PhysicsBuffers::sleeping_count);
+                assert_eq!(sleeping, ROW, "the row sleeps before the balls come");
+                if let Some((narrow, woken)) = woken {
+                    assert!(
+                        narrow > 0 && woken == 0,
+                        "{narrow} narrow forks, {woken} woken"
+                    );
+                }
+                let row: Vec<Entity> = bodies.clone();
+                bodies.extend(wake_then_meet(world, &row, true));
+            }
+            if step == WAKE_MEET_AT + 1
+                && let Some((_, woken)) = woken
+            {
+                assert!(woken > 0, "the balls' step met no woken sleeper");
+            }
+        },
+    );
+    assert!(
+        forks
+            .iter()
+            .all(|f| f.forks > f.narrow && f.narrow > 0 && f.woken > 0),
+        "{forks:?}"
+    );
+}
+
+/// The step the balls come in at, once the row sleeps.
+const WAKE_MEET_AT: usize = 60;
+
 #[test]
 fn a_kinematic_press_into_a_block_of_sleepers_steps_alike_at_every_count() {
     // A kinematic wall walks at half the sleep threshold into a block of
