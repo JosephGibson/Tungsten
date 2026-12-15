@@ -12,8 +12,40 @@ What is being worked on, what comes next and what waits, one line per item ([ope
 
 - A managed index in a game's `AGENTS.md`: a `tungsten` verb that refreshes its `## The engine's files` after an engine upgrade (`D-312`), beside `tungsten engine`, which prints the checkout's root (`D-350`).
 - Test failures that name their answer (`D-312`'s fix rule): 01's census and area tests naming the table or lists to edit (EV-31, EV-59).
-- The template's save tests restoring their player clear of a one-cell border ([107, 108] and [111, 112] for [7, 8] and [11, 12]), so a game whose room walls the origin keeps them (8.5's EV-70; the genre jam's J-1).
+- The template's save and shell tests restoring their player at points clear of a walled room, every point they write and assert ([0, 1] to [120, 121]) and not a one-cell border alone, so a game whose room walls the origin keeps them (8.5's EV-70; the genre jam's J-1; pass 4's crypt).
 - `tungsten new status <name> --seconds <s>`, the effect's `duration` and its test's doc, name and steps from it, so a status other than three seconds needs no hand edit (8.5's EV-75).
+- `tungsten new feature <name> --no-plugin`: the folder, its `mod.rs` and its test, for a feature with nothing to register (8.5's EV-68; pass 4's pa3).
+- A hit's delivery state in its records: `HitRecord` and `Struck` carrying `delivery.pierced`, `delivery.forked`, `delivery.chained` and `delivery.repeated`, beside the record's count of pierces, so an explanation or a test names a fork or a chain without tracking rounds (8.6's pass 4, EV-83).
+- A condition on the sim's clock, a `phase` form (`{ "phase": "evening" }`) and day or hour bounds, so talk, a shop's stock or a quest gates on the calendar without mirroring each phase into a flag through its world cue, which the clock's first phase never plays (8.6's pass 4, EV-84).
+- An advert queue: a mind that picks a full advert waits at its spot and takes the next free place in order, woken when one frees rather than at its recheck (8.6's pass 4, EV-85).
+- The world's state in a mind's reads and a game's: a mind's context taking the world's tags as a sim read does (`D-319`), beside the known issue's factor reads, and public `world_stat` and `world_tags` (8.6's pass 4, EV-86).
+- A sited sim condition from game code: a public site on `EffectRequest` and a sim status whose rate a signed stat sets, so frostbite builds at a bare site in the cold and heals after (8.6's pass 4, EV-98).
+- A public affix pool: each affix's chance on a base at an item level, from the kit's own `pool_by`, for a game's test or tooltip (8.6's pass 4, EV-99).
+- Weather by the hour of day: a weather state's hours, or a daily weather of blocks as a schedule's, beside the chain of equal periods (8.6's pass 4, EV-100).
+- A kit loadout, the abilities held with one active, a slot that switches and a slot that fires it, so a weapon swap is data, not a game component and system (8.6's pass 4, EV-101).
+- A `buy` cue action, one press buying one item of a `shops` entry, with the cue events `bought` and `refused` (its reason a filter, as `ability_refused` has), so a trade needs no shop screen: pass 4's market settled the visit in 76 lines of Rust (8.6's pass 4, EV-102).
+- A checked support link: `Abilities::link` refusing a support linked to another skill or a group rival, or a `supports` entry's one-skill flag (8.6's pass 4, EV-103).
+- Default `inventory`, `shop`, `cell_menu` and `item_tooltip` screen files that `ItemsUiPlugin` falls back on, from the engine's fixtures, so an opted-in shop opens at once where a missing file now warns once and opens nothing (8.6's pass 4, EV-104).
+- A prefab where a chained hit lands, from data: a built-in `prefab` handler or a `chained` cue event at the struck target (8.6's pass 4, EV-105).
+- A fall's height on the platformer controller's `landed` cue, beside the stopped speed, so a rule on a fall of so many tiles is data; pass 4's hearing in 01 measured the air's top in Rust (8.6's pass 4, EV-106).
+- An item base's `use_if`, a condition on the user checked before a use spends one, and a condition form for health or a stat against its max; pass 4's tonic in 01 refused a needless drink in Rust (8.6's pass 4, EV-107).
+- A near-miss sense, a radius a projectile's swept centre passes within, with a filter on the shot's tags and a cue event, so suppression from passing shots is data (8.6's pass 4, EV-108).
+- A night for unlit art, a calendar cover laid as a post pass outside daylight, and a light's optional glow sprite drawn at its intensity (8.6's pass 4, EV-109).
+- The areas driver's current room saved and started again on a restore, so a game keeps no room of its own and tells none by position; with 'Rooms loaded side by side', the boxes of pass 4's vault and 01's cellar stop overlapping (8.6's pass 4, EV-110).
+- Effect bands by stack count, each granting tags and stat lines, and a per-stack timer as an `expire` mode, so an effect's levels by stack are data, not game Rust over `Effects::stacks` (8.6's pass 4, EV-111).
+- A body capacity's combine: the worst site beside the weighted sum, for a capacity that follows the worse hand (8.6's pass 4, EV-112).
+- The rest of `tungsten asset add`'s report, after `21c7572d` printed each animation's frames, pace and end: the frames' `feet` row, which needs their pixels the report does not read, an `--expect` that writes the entry's contract from what it reports, and a `--normal-map` that writes its `normal_map`, so a hand-made sprite's entry needs no hand edit (8.6's pass 4, EV-113).
+- A turn rate on `aim`, degrees a second through a stat effects can scale, so a slowed turret turns in data (8.6's pass 4, EV-114).
+- `FrameDraw`'s sprite instances carrying their tile layer and floor, or a `Harness` count of a layer's drawn tiles, so a headless test tells which storey drew: pass 4's house told them apart by unique tints (8.6's pass 4, EV-115).
+- A cutscene's lasting light change kept through a restore, beside the fade's line: `Light` is no saved component and `Cutscenes` no saved resource, so a game reapplies a finished cutscene's end in Rust (8.6's pass 4, EV-116).
+- A perception's hearings for game code, `Perception::heard()` or a `Heard` event beside the `heard` cue, so a system acting on a noise reads no memory records (8.6's pass 4, EV-117).
+- `ResidentsPlugin::new().with(bundle)`, a bundle every promoted resident spawns with, as `AreasPlugin::new` takes one, so a resident leaves with gameplay without an `on_promote` hook (8.6's pass 4, EV-119).
+- The template's seam naming every gameplay state the shell pauses and ends a run over, a `game::is_gameplay` beside `game::GAMEPLAY`, so a second gameplay state gets the pause: pass 4's house left for a fresh run instead (8.6's pass 4, EV-121).
+- A space's rect off its entity's point, so a prefab's space stands where it spawns (8.6's pass 4, EV-125).
+- 01's story tests find the lamplighter by his place, not as the one interactable whose verb is `Talk`, before a second talker joins (8.6's pass 4, EV-127).
+- 01's `prefab.<id>` places spawn unsaved: the README and `spawn_placed` say so, and the generator's saved `pickups` layer takes a `prefab` (8.6's pass 4, EV-142).
+- Placeholders told apart: `tungsten asset build` tints each placeholder by its ID, so a render shows which entry each one stands for (8.6's pass 4, EV-145).
+- A stockpile's stored count by item, beside its cells (8.6's pass 4, EV-147).
 - A coverage recipe and its no-loss gate, from the test audit (its plan at `a36a0d4c`): `cargo llvm-cov` over the CPU tests with its default `tests`/`examples`/`benches` filter lifted, per-package line and region sets, and a gate that no covered library line or region goes uncovered (the audit's machine-local `perf-runs/20261126-test-audit/cov.py`), as a `just coverage` recipe or a release check; the 140 ranked gaps past the ten it filled (physics, loaders, assets, config, kit) are its first input.
 - 01's read path (7.16's reading): a test that moves one of 01's enemies keeps it inside `DORMANT_PAST` (EV-63), and a new enemy moves no save ID (2/21), each in the section of 01's tools guide its agent read.
 - A key for the systems' map's own worker count (`D-311`): `physics.workers` sets both pools today.
@@ -50,7 +82,7 @@ What is being worked on, what comes next and what waits, one line per item ([ope
 - A stimulus's priority among one receiver's entries of an age and a depth, where its name decides today (`D-271`, 7.13a's F13).
 - A timed end's own outputs, run where `on_end`'s are, so a fuse tells its end from a removal without a douse check (`D-271`, 7.13a's F15).
 - A kit charge beside the movers: wait until a target is in range, dash toward where it was at a speed for a time, rest and repeat, with start and end cues, so a template game's charger is data and 01's beetle charge its platformer recipe (`D-291`, 7.13g's evaluation's EV-19).
-- A status intensity that waits a delay after its last build before it wears, and a band that wears at its own rate over the unit under its `at`, so a suppression's hold and its faster top band are data, not the game's own saved clock (`D-291`, EV-20).
+- A status intensity that waits a delay after its last build before it wears, and a band that wears at its own rate over the unit under its `at`: pass 4's suppression made both data without them, a hold effect granting a tag the status's `suppressed_by` names, a `status_rate` line scoped to the top band and bands just above whole stacks, which the fields would fold into the status (`D-291`, EV-20).
 - Constructors for a room's entries (`RoomShape`, `RoomObject`, `RoomPlace`) and place helpers on `RoomCommand`, so a generator adds an entry without writing it as JSON or cloning a template's (`D-291`, EV-22).
 - A public call that takes intensity off a status (`Effects::consume`, or a `consume_status` beside `end_effect`), so a game drains a stack without a stimulus and an `interactions` rule of its own (`D-291`, EV-23).
 - An effect field that ends named effects as it lands (`removes`), so a puddle's `wet` puts a burn out without an instant effect whose `on_end` removes it (`D-291`, EV-24).
@@ -200,7 +232,7 @@ What is being worked on, what comes next and what waits, one line per item ([ope
 - The `loot` row's allocations, for 9.2: its guard's 60-frame window at `min` allocates 25.97 MB in 15,275 allocations, about 430 KB a frame for 4 rolls and one monster, which 9.1, pricing the row, reads in `roll_item` (`D-332`). 8.11's KP8 took them to 6.09 MB in 8,926, digest-equal, and was restored short of its time cut (`D-342`; the benchmarks doc's levers).
 - A check that refuses standing art wider than a cell under the isometric view, which its author cuts per cell (`D-333`).
 - The batch merge in orthogonal frames, for 9.2: it would move 02's `max_sprite_batches` pins (`D-333`).
-- Click-to-move as a kit item, should a third game want it: the `crypt` sketch's own system today (`D-333`).
+- Click-to-move as a kit item, a `navigator` goal that walks to the cursor's ground point on an action's press: the `crypt` and `house` sketches' own systems, and pass 4's crypt and house wrote theirs (`D-333`).
 - The inspector's picking under the isometric view (`D-333`).
 - Exact stay-in-view, wrap and despawn under the isometric view: `unshaken_view` returns the view's `ground_rect`, a superset (`D-333`).
 - A smooth fade for a standing tile before a `ViewFocus`, which fades at once today (`D-333`).
@@ -210,7 +242,7 @@ What is being worked on, what comes next and what waits, one line per item ([ope
 - A light mask per floor, in the render crate: the focus floor's lamps reach lower floors near them on the screen and lower floors' lamps go dark (`D-335`).
 - Chemistry's fields and influence maps per floor, one per ground today (`D-335`).
 - A vision cone drawn from perception's sight, which 8.13 left out (`D-335`).
-- A cursor that picks a lower floor: `cursor_to_world` maps onto the focus floor's plane (`D-335`).
+- A cursor that picks the floor drawn under it, above the focus's or below: `cursor_to_world` maps onto the focus floor's plane (`D-335`), and pass 4's house picks it in 77 lines.
 - A climb drawn as a move: a climber is held, then put at the far place (`D-335`).
 - Art for stairs, ladders and roofs from an asset session's brief, in place of placeholders (`D-335`).
 - A hiding test in the sprite extract's plain loops, for 9.2: a focus below floor 0, with floor 0 hiding, sends every sprite archetype through the extract's general loop (`D-335`).

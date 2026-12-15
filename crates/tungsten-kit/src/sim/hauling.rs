@@ -854,7 +854,7 @@ impl Hauler {
 
 /// Priorities and hauling (redo 8.9's second part, §2.4): registers the
 /// `stockpile` component (saved) and its description, the saved `hauling`
-/// cargo, the [`Hauls`] table, a restore hook that lays every cargo at its
+/// cargo, the `Hauls` table, a restore hook that lays every cargo at its
 /// holder, [`HAULING`] in the intent phase after `smart_objects`, and a
 /// react system before the kit's despawn that lays the cargo of each
 /// holder leaving play. It does nothing in a World with no stockpile, no
