@@ -1,0 +1,540 @@
+# The proof (8.6)
+
+- **status:** draft
+- **goal:** Phase 8's proof, 8.6: §8's evaluation on Phase 8's genres, then the owner's acceptance of each genre.
+  - Pass 4 of `D-291`'s harness on pass 3's setup (`D-350`): 30 tasks, one fresh agent each. 24 run on a `tungsten new` copy: the paper designs' ten weekly tasks (Lantern Ward's and Static Front's), the ARPG design's five (7.19's), the sim design's five (8.8's), and a task on each of 8.12's, 8.13's and 8.14's sketches (crypt, house, herd, market). Six run inside the refreshed 01, on 8.4's additions (§2.3).
+  - The harness for it (§2.2): the briefs; five fixtures that add whole files, each with a probe; a data-only check; `status`, `compare` and the seams' destinations for a pass of new tasks.
+  - The seams it finds, registered from EV-76 and fixed where the agent was looking (`D-312`(3)): docs, the template's guidance within its budget, the command line's messages.
+  - The owner accepts each genre's recipes and sketches from one sheet; the platformer's acceptance includes 01's open 8.4 playthrough (§2.10).
+  - Done when all 30 complete with no engine patches (a task not complete gets a fix and one rerun, pass 5) and the owner accepts each genre; Phase 8 leaves Now.
+- **non-goals:**
+  - New engine or kit features. A seam whose root is in the engine or kit goes to Later or known issues, unless it kept a task from completing (§6: at most 60 lines in `crates/`, with a test).
+  - Fixing the guidance gaps the audit predicts before the pass (A16, A18; Q3).
+  - Rerunning passes 1–3's tasks, beyond `copy.lw3`, `copy.sf1` and `copy.sf4`, which pass 4 holds byte for byte.
+  - Art or sound sessions. The one drawn input, e01.prop's signpost, is a fixture written by script (§2.4); a copy's portraits and sprites are `asset build`'s placeholders.
+  - A perf sitting or any speed claim; 9.1's benchmark rows.
+  - A Phase 8 close plan (Q8), Phase 9's plans, a genre demo, `tungsten new --genre`.
+  - Landing the owner's notes. They are recorded with destinations; a note the owner wants landed first keeps `phase-8` open and names its plan next (§2.10).
+- **files to touch:** by step; nothing outside these lists except a forced pin, which joins its step with its reason (§6). `H/` is `perf-runs/713g-eval/harness/`, `R/` is `perf-runs/713g-eval/`, `B/` is `target/713g-eval/` and `W` is `/home/joker/tungsten-eval`: all machine-local, as `target/` is.
+  - Step 1: this plan; `H/eval.py`, `H/eval-3.py` (new), `H/briefs-4.json` (new), `H/frame-copy-4.md` (new), `H/verifier-4.md` (new); `target/proof/` (new: scratch)
+  - Step 2: this plan; pass 4's setup records (`H/setup-4.json`, `H/setup-4/`); the six caches §2.8 names, deleted under `target/`
+  - Step 3: this plan; `H/fixtures-4.json` (new), `H/fixtures/4/` (new), `H/briefs-4.json` (only to mark a task outstanding, §2.4), pass 4's base and probe records
+  - Steps 4–7: this plan; pass 4's records under `R/runs/4/`, `H/e01-last-4.json`
+  - Step 8: this plan (§2.9); `R/runs/4/seams.md` (new)
+  - Step 9: this plan; `templates/basic/AGENTS.md`, `templates/basic/README.md`, `templates/basic/tools/README.md`, `docs/getting-started.md`, `docs/levels.md`, `docs/assets.md`, `docs/agent-setup.md`, `crates/tungsten-kit/src/lib.rs` (its crate doc alone), the command line's messages (`tools/cli/src/*.rs`, `tools/cli/src/tests/*.rs`, `tools/cli/tests/cli.rs`, `api/tungsten-cli.txt`), `docs/known-issues.md`, `ROADMAP.md` (Later). With a task not `complete` (Q7): its fix's files under `crates/` (§6); `H/briefs-5.json`, `H/frame-copy-5.md` and, when a fixture task reruns, `H/fixtures-5.json` (all new); pass 5's records
+  - Step 10: this plan (§2.10); `perf-runs/genre-acceptance/` (new)
+  - Step 11: this plan (deleted), the files that cite it, `ROADMAP.md`, `DECISIONS.md`, `docs/DECISION_INDEX.md`, `docs/known-issues.md`; `target/proof/demo.py` (new)
+- **ordered steps:** (1) the harness; (2) the setup; (3) the fixtures and the base; (4) wave 1, Lantern Ward and Static Front; (5) wave 2, the ARPG and the sim; (6) wave 3, the sketches; (7) wave 4, 01; (8) the seams; (9) the fixes; (10) the owner's acceptance; (11) close.
+- **done-when:**
+  - Every step's done-when passes, quoted in the evidence log.
+  - Pass 4: each of the 30 tasks reads `complete`, final, with `scope_ok` true (`status -p 4 --complete`, or with a pass 5 `status -p 4 --over 5 --complete`). For a copy, `scope_ok` means the engine export's status is empty and its HEAD is setup's; for 01, that no path outside `examples/01_platformer/` changed. A task not complete in pass 4 is complete in pass 5.
+  - The owner's verdict for each genre is quoted in §2.10, each `accept`.
+  - `just check`, `just template-check`, `just level-check` (with pass 4's venv) and `just smoke` pass, and the close's demo runs.
+  - The plan is deleted with its citations; `phase-8` is out of Now and `phase-9` is in Next.
+
+Item `phase-8`'s step 8.6 in [ROADMAP.md](../../ROADMAP.md). Sources: [the roadmap redo](roadmap-redo.md)'s 8.6 row and §8's evaluations table; the deleted designs of its 7.19 and 8.8 rows (`git show f1861364:docs/plans/arpg-design.md` §12, `git show 4578c1a5:docs/plans/sim-design.md` §13); [the paper designs](paper-designs.md) §2 and §3. Written 2026-12-15 at `fdd4a9bd`. Runs under the [tungsten-plan skill](../../.claude/skills/tungsten-plan/SKILL.md) and the [operating rules](../operating-rules.md); this plan records only where it differs.
+
+## Context digest
+
+8.5 closed at `fdd4a9bd` (`D-350`). It landed the scaffolds and `tungsten engine`, and its pass 3 ran §8's five copy tasks: all `complete`, no engine patch, 27.6 agent-minutes, USD 13.91, seams EV-67 to EV-75.
+
+8.6 is Phase 8's last step. Its row asks for §8's evaluation:
+- on 8.4's additions inside the refreshed 01;
+- on a `tungsten new` copy: the paper designs' ten weekly tasks, 7.19's five, 8.8's five, and a task on each of 8.12's, 8.13's and 8.14's sketches.
+
+Then the owner accepts each genre's recipes and sketches. §8's table says it passes when all complete with no engine patches and the owner accepts. §5.3's admission rule ends "and the owner accepts". No genre's acceptance is on record, and 8.4's playthrough is still open in the Now line.
+
+The harness is `D-291`'s, as `D-293` and 8.5 left it (`D-350`: "8.6's proof runs the same harness on pass 3's setup"):
+- fresh headless sessions at Opus 5.5 xhigh in `W`;
+- caps of 2 h and USD 100 a run, and the week and disk gate;
+- two fresh verifiers a run;
+- friction rows made into seam rows.
+
+Pass 4 keeps pass 3's frame, binary rule, gate and scope check. It brings back 01's half for 8.4's additions, and adds 27 new briefs, fixtures that add whole files (four planted bugs and one drawn file), a data-only check, and the commands that read a pass of 30 (§2.2).
+
+The designs' `explain` is the kit's: Rust functions for the ARPG, script probes for the sim. The template opts into neither, nor into the story, items or areas UIs (A16, A17). Phase 9 comes next (the redo's §3).
+
+## 1. Audit
+
+Read at `fdd4a9bd`.
+
+| # | Finding | Evidence |
+| --- | --- | --- |
+| A1 | 8.6's row: tasks on 8.4's additions inside the refreshed 01; and on a `tungsten new` copy, the paper designs' ten weekly tasks, 7.19's five, 8.8's five and a task on each of 8.12's, 8.13's and 8.14's sketches; the owner accepts each genre's recipes and sketches. §8's table: the workspace is "the refreshed 01, and a `tungsten new` copy"; it passes when "all complete with no engine patches, and the owner accepts each genre's recipes and sketches" | `docs/plans/roadmap-redo.md:231`, `:797` |
+| A2 | The weekly tasks as the designs wrote them, each a quoted ask and a done line: Lantern Ward's five and Static Front's five; the ARPG's five (a skill, a support, a tiered affix, Cinderwake Band from §9.2, a balance bug); the sim's five (a need, a trait, a smart object, a wound on §10.4's night, a balance bug). The ARPG's and the sim's done lines name `explain`. SF2's EMP builds stacks to a 3 s shutdown in which drones fall (interaction 10, SF18). Passes 1 and 2 ran LW3, SF1 and SF4 as `copy.lw3` (`lit_path_`, `level_check`), `copy.sf1` (`hall_`, `seeds_hall`, `run_hall`) and `copy.sf4` (`suppression_`) | `docs/plans/paper-designs.md:141-149`, `:307-313`, `:269`, `:348`; `git show f1861364:docs/plans/arpg-design.md` (:533-537; the ring at :481); `git show 4578c1a5:docs/plans/sim-design.md` (:652-656; §10.4 at :593-604); `H/briefs.json` |
+| A3 | The sketches: 8.12's `crypt` (click-to-move in an isometric room, walls that cut, pillars that fade), 8.13's `house` (storeys stacked by the room's data, a stair and a ladder, cutaways), 8.14's `herd` (flocks and a surrounding pack) and `market` (meetings, a theft and its witnesses) | `docs/plans/roadmap-redo.md:237-239`; `examples/03_fixtures/src/crypt.rs:1-12`, `house.rs:1-12`, `herd.rs:1-12`, `market.rs:1-12` |
+| A4 | 8.4's additions in 01: the lamplighter's talk, choice and fetch quest across two areas; an intro cutscene; the satchel with two draughts; foes on the kit's perception and walker; two hand-made Aseprite files placed by their `anchor` slice and lit by derive recipes; the cellar, a room at `rooms::ROOMS_AT` past the map's east edge. The goblin pack and hit-stop were skipped; the owner's playthrough is open | `D-343`; `ROADMAP.md:7`; `examples/01_platformer/src/features/level/rooms.rs:21`; `examples/01_platformer/assets/manifest.json:16223-16300` (`aseprite`) |
+| A5 | 01's traps for those tasks: its story tests take the first `Talk` interactable as the lamplighter; the `items` family is locked, so a new item's icon needs a lock change or an existing icon; the camera keeps to a room through `room_at` over the rooms past `ROOMS_AT` | `examples/01_platformer/tests/game/story.rs:90-97`; `examples/01_platformer/tools/locks.json` (`items`); `examples/01_platformer/src/features/level/systems.rs:49-51` |
+| A6 | The harness names 8.5: `PLAN` is its deleted plan; `REREAD_RE` matches its words alone | `H/eval.py:67`, `:91-92` |
+| A7 | A fixture is string edits to one text file. `FIXTURES` reads `H/fixtures/fixtures.json` once, at import; `apply_fixture` reads and writes one file as text and can add none. `regenerate` runs 01's `generate.py --check`, which `827a47ac` removed (the script now takes `--family`, `--out`, `--stage` and `--floating`), so `e01.prefab`'s fixture dies | `H/eval.py:86`, `:259-275`, `:277-287`; `examples/01_platformer/tools/generate.py:1234-1238` |
+| A8 | `base` always runs pass 1's `copy.prefab` probe. With any `e01` task it also runs 01's half, whose `e01.prefab` probe calls `generate.py --check` and dies | `H/eval.py:1352-1378`, `:1382-1430` (`:1406`) |
+| A9 | `check` appends each `adds` name to the task's checks. A name it does not know sets no value, so building `checks.json` raises a `KeyError` before the record is written. It knows `level_check`, `tools_diff`, `manifest_sound`, `seeds_hall`, `run_hall`, `sfx_diff`, `prefab_values` and `no_tests_diff`; none of them tells data from Rust | `H/eval.py:589-626`, `:642` |
+| A10 | Scope: from pass 3, a copy's `scope_ok` needs the export's status empty and its HEAD setup's; 01's needs no changed path outside `examples/01_platformer/` | `H/eval.py:627-640` |
+| A11 | `status` walks the pass's briefs with `--set copy\|e01` as its only filter. It exits 0 when each task has a non-void verdict, final or not, and reads no `scope_ok`. `compare A B` exits 1 when either pass lacks a task, so a pass of new tasks never passes it. `DESTINATIONS` holds no Phase 9 item. The scan voids a `cargo clean` only in a copy run, though 01's runs also share a build folder | `H/eval.py:927-949`, `:969-983`, `:986`, `:804-805` |
+| A12 | `frame()` reads `H/frame-<kind>-<pass>.md`, else `H/frame-<kind>.md`. Pass 4's copy tasks would fall back to pass 1's frame, which forbids `tungsten new` outright. 01's frame exists only as pass 1's; its premises hold (01's folder, `pip` for its tools, a medium change) | `H/eval.py:380-390`; `H/frame-copy.md`; `H/frame-e01.md:3-9` |
+| A13 | The gate: 30 GiB free and the week's cached meter under 90 %, and not stale (60 % or more fetched over 24 h before). The caps: 2 h and USD 100 a run. An `e01` workspace is always `W/e01`, archived after its run; a copy's is `W/<task>` | `H/eval.py:393-407`, `:76`, `:181-182` |
+| A14 | A run's weighted units come from `counts.json`'s `tokens` (`in`, `out`, `cache_read`, `cache_write`): pass 3's enemy run used 1.39M at weights 1, 5, 0.1 and 1.25, for USD 4.18. `scripts/asset-session.py --plan <topic>` sums a plan's sessions, subagents included | `H/eval.py:847-848`; `R/runs/3/copy.enemy/a1/counts.json`; `scripts/asset-session.py` |
+| A15 | Pass 3: five copy tasks, final, 27.6 agent-minutes and USD 13.91; binary 2.1.346; export `d802d72e` of `6da96068`. Seams EV-67 to EV-75 are in 8.5's deleted plan; EV-1 to EV-66 are in `target/template-final-pass/seams/ev-1-66.md`, beside 8.5's merge and verify briefs | `H/setup-3.json`; `git show fdd4a9bd^:docs/plans/template-final-pass.md` (§2.11, §2.12); `target/template-final-pass/seams/` |
+| A16 | The template opts into the kit's base set alone: `game::register` adds `KitPlugins::set()`. Its `AGENTS.md` names none of the sets a genre opts into (`BuildPlugins::set()` for skills and gear, `SimPlugins::set()`, `StoryUiPlugin`, `ItemsUiPlugin`, `AreasPlugin`) | `templates/basic/AGENTS.md:34`; `rg -c 'BuildPlugins\|SimPlugins\|StoryUiPlugin\|ItemsUiPlugin\|AreasPlugin' templates/basic/AGENTS.md` → no match |
+| A17 | The designs' `explain`. The ARPG's is Rust (`explain_stat`, `explain_hit`, `explain_item`), reached through a game's own probe. The sim's are script probes (`explain_rate`, `sim_value`, and the action `sim_skip`). `explain_choice` and `explain_steer` are probes in the base set. The command line has no `explain` verb | `crates/tungsten-kit/src/build/explain.rs:110,244,415`; `crates/tungsten-kit/src/sim/clock.rs:989-990`; `crates/tungsten-kit/src/ai/choice.rs:24`; `crates/tungsten-kit/src/ai/pattern.rs:70`; `api/tungsten-cli.txt` |
+| A18 | Two genre lists stop at five, leaving out the sim (`D-316`): the kit's crate doc ("five reference genres") and the guide's cookbook sentence ("a platformer, a top-down, an RPG, a shooter and an action RPG folder") | `crates/tungsten-kit/src/lib.rs:15-19`, `:440-442`; `docs/getting-started.md:331` |
+| A19 | What the owner accepts. Recipes: 380 tests over six fixture folders (platformer 65, top-down 113, RPG 78, shooter 63, action RPG 44, sim 17), with their digests. Sketches: 19 in 03 (platformer `ledges`; top-down `watch`, `herd`; RPG `story`, `items`, `harbour`, `market`; shooter `squads`, `range`, `cores`; action RPG `sanctum`, `barrow`, `crypt`; sim `sim_night`, `square`, `colony`, `town`, `town_iso`, `house`), each run as `TUNGSTEN_FIXTURE=<name> cargo run -p example-03-fixtures` from the root. No doc lists either by genre, and the Now line records no acceptance | `crates/tungsten/src/tests/kit_recipes/*.rs`; `crates/tungsten/tests/fixtures/kit/`; `examples/03_fixtures/src/main.rs:1`; `docs/plans/roadmap-redo.md:373`; `ROADMAP.md:7` |
+| A20 | Known issues the owner will meet in the sketches: `items` (:56, :57), `squads` (:11, :12), `sim_night` (:152, :267), `watch` and `ledges` (:174), `herd` (:177), `market` (:178), `house` (:226), `crypt` (:242, :243), `range` (:263) | `docs/known-issues.md` |
+| A21 | Budgets: the template's `AGENTS.md` is at 13,290 of 13,312 B; `docs/LLM_INDEX.md` at 12,281 of 12,288 B | `scripts/check-agent-context.py` |
+| A22 | 03's Aseprite writer, `write(width, height, layers, frames, tags, slices)`. 01's two hand-made files sit in `assets/sprites/hand/`, each listed with `expect` (`anchor`, `clips`, `count`, `size`), `filter` and a derived normal map | `examples/03_fixtures/tools/aseprite.py:122`; `examples/01_platformer/assets/manifest.json:16223-16300` |
+| A23 | 01's checks: `just level-check` runs `asset build --check`, `tungsten check` and the tools' unit tests (129 s), with Pillow from a venv | `justfile:116-119`; `examples/01_platformer/tools/requirements.txt` |
+| A24 | The machine at writing: 66 GB free, of which `target/713g-eval/` holds 16 GB; 24.6 GB of rebuildable caches (§2.8); 20 GB of RAM. The week's meter read 0 %, resetting 2026-12-21T08:00Z | `df -BG /`; `du -sh target/*`; `~/.claude.json` (`cachedUsageUtilization`) |
+
+## 2. Design
+
+### 2.1 Pass 4
+
+`D-291`'s protocol on pass 3's setup (`D-293`, `D-350`), with these changes, each recorded in `setup-4.json` or the evidence row:
+
+- **Tasks:** `H/briefs-4.json` holds §2.3's 30 briefs and pass 1's `copy.probe`. `copy.lw3`, `copy.sf1`, `copy.sf4` and the probe are pass 1's entries, field for field.
+- **Frames:** the copy tasks run under `H/frame-copy-4.md`, a byte copy of pass 3's; 01's run under pass 1's `H/frame-e01.md` (A12; Q4).
+- **01's half returns:** setup builds 01's warm build and the venv, and `base` checks 01, since the briefs hold `e01` tasks (A8).
+- **Fixtures:** overlays that add whole files, each proved by a probe (§2.4).
+- **Binary and gate:** pass 3's rules: the newest installed binary (Q10), and the meter's gate. A spend cap is added (§2.8).
+- **Scope and verdicts:** pass 3's. Two fresh verifiers a run, from `H/verifier-4.md` (§2.5).
+- **Pass condition** (§8's 8.6 row): every task `complete` and final with `scope_ok` true, in pass 4 or, for a task it reruns, pass 5; and each genre accepted (§2.10).
+
+`copy.lw3`, `copy.sf1` and `copy.sf4` are read beside pass 2 by `compare 2 4 -p 4`, with the binary and frame named beside the counts. The other 27 have no earlier pass.
+
+### 2.2 The harness (Step 1)
+
+`H/eval-3.py` keeps 8.5's script byte for byte, as `eval-1.py` and `eval-2.py` keep passes 1's and 2's. `H/eval.py` changes:
+
+1. **Records:** `PLAN = "docs/plans/proof.md"` (left out of the export). `REREAD_RE` adds `plans/proof` and `8\.6['’]s (?:pass|evaluation|proof)`.
+2. **Fixtures:** `FIXTURES` is `fixtures.json` updated by `H/fixtures-<pass>.json` when that exists, read in `load_briefs`. A fixture may hold an `overlay`: a folder under `H/fixtures/` whose files are copied into the workspace at their paths with `shutil.copy2`, so binary files pass. It may also hold `edits`, each naming its own `file`; pass 1's keep their single `file`. `apply_fixture` returns every path it wrote. A pass-4 fixture also names a `probe` (a folder of test files, and the test's name) and a `fix` (a folder); only `base` reads them (§2.4).
+3. **`base`:** the copy's prefab probe runs only when the briefs hold `copy.prefab`, and 01's only when they hold `e01.prefab` (A8). Then each of the pass's fixtures gets its five lines (§2.4).
+4. **`check`:** a new add, `data_only`: no changed path outside the game's tests (`tests/`, or 01's `examples/01_platformer/tests/`) is a `.rs` file, a `Cargo.toml` or a `Cargo.lock`. An `adds` name that `check` does not know makes `workspace` die before any launch, naming it (A9).
+5. **`status`:** each line gains `scope ok` or `scope FAIL`, from the last attempt's `checks.json`. New flags:
+   - `--tasks A,B,…` walks only those tasks.
+   - `--final` exits 0 only when each task walked has a run whose last attempt is `final`, a final void included (the run finished and was judged), or is `outstanding` (item 10).
+   - `--complete` exits 0 only when each task's last attempt is `complete`, final, with `scope_ok` true: the pass condition.
+   - `--over P` reads a task, its brief and its runs alike, from pass P when pass P's briefs hold it, so `status -p 4 --over 5 --complete` reads the 30 across both passes.
+   Without a flag, `status` exits as it does now.
+6. **`compare A B`:** exits 0 when pass B has a row for every task of the briefs `-p` loads, an outstanding one excepted (item 10); a task pass A lacks prints `-` (A11).
+7. **Seams and voids:** `DESTINATIONS` adds `9\.\d+`, and the scan voids a `cargo clean` in 01's runs as well.
+8. **`scratch KIND DIR`:** makes a game as `workspace` would, with no fixture (a pinned copy, or 01's export, committed), for authoring. It prints the environment the harness builds it with. `DIR`'s last part must be a game name, since `tungsten new` refuses a dot (`tools/cli/src/new.rs:138-144`).
+9. **`verdict`:** refuses a verdict above the run's scripted one (`complete` > `partial` > `failed`), since `D-291`(5) lowers only. Today it sets any verdict (`H/eval.py:900-908`). `void` may be set over any verdict, when a hand review finds a read or run the frame forbids that the scan missed. A scripted `void` is reviewed by hand against `counts.json`'s void findings: a confirmed void stands and retries (§2.5); a false alarm is measured against `without_void`, the verdict the scan scripts without the void. A cap (`failed` for the 2 h timeout or USD 100) stands.
+10. **Outstanding tasks:** a brief may carry `outstanding`, a reason (§2.4). `workspace` and `launch` refuse such a task. `status --final` and `compare` print it as `outstanding` with its reason and pass it; `seams --check` skips it, since it has no log (today any brief with no run fails the check, `H/eval.py:1016-1022`). `status --complete` fails on it.
+
+`H/briefs-4.json`, `H/frame-copy-4.md` and `H/verifier-4.md` are new.
+
+A fresh-context subagent reviews the `eval.py` diff against this section alone. Each finding is fixed or answered in the evidence row. Passes 1–3 still read as before: `status -p 1`, `-p 2` and `-p 3`, `compare 2 3 -p 3` and pass 3's seams check all exit 0.
+
+### 2.3 The briefs
+
+Pass 1's form:
+- game behaviour and its numbers, with no kit names (Q11);
+- "the kit's explanation" where a design named `explain`;
+- where a task stands on something the game lacks, the brief adds it ("The game has no … yet"), only as much as the done line needs;
+- a bug task restates the design's symptom alone.
+
+Each done line names a test by its prefix, and the harness appends the suite's sentence (`H/eval.py:80-84`). No prefix matches a test in the template; `turn_` matched one, so LW4 takes `keepers_turn_`. An "hour is a minute of play" clock gives tests whole numbers.
+
+**Wave 1: Lantern Ward and Static Front (copy).**
+
+- **`copy.lw1`** (LW1; `maren_`): "Add Maren the net-mender, a villager who keeps a schedule on a day clock (the game has none yet: an hour is a minute of play, and a run starts at 08:00): at the docks from 08:00 to 18:00, at the tavern from 18:00 to 22:00 and at home from 22:00 to 08:00, walking between them. She has 30 lines of talk; she says two of them only once the player's trust with her is 3 or more and the flag `nets_torn` is set. Talking to her shows one of three portraits (plain, worried, glad), placeholders until they are drawn. She gives a side quest, Mend the Nets, in three stages: find the torn nets on the shore, bring twine from the crate at the docks, and return to her, which raises her trust by 1." *Done:* "A test whose name starts with `maren_` talks to her at 10:00 at the docks and at 19:00 at the tavern, finds a gated line said only with trust 3 and `nets_torn`, and finishes Mend the Nets through its three stages."
+- **`copy.lw2`** (LW2; `hood_`): "The player carries a lantern (the game has none yet): its flame has 100 points, and fog wets it, taking 2.5 points a second for each step of fog intensity (0 to 5, set by the room); at 0 it goes out. Add a chandlery, a shop the player opens at its counter, selling from day 4 an oilskin hood for 40 shillings, worn in the lantern's slot, which halves what the fog takes. A day lasts 24 minutes of play, a run starts on day 1, and the player starts with 50 shillings." *Done:* "A test whose name starts with `hood_` finds the hood not for sale on day 3, buys it on day 4 for 40 shillings, equips it, and at fog intensity 4 finds the lantern lit for 20 s with it against 10 s without."
+- **`copy.lw3`** (LW3): pass 1's brief.
+- **`copy.lw4`** (LW4; `keepers_turn_`): "Add act two's turn, a cutscene that plays the first time the player steps onto the lighthouse's threshold. The keeper, a villager, climbs a stair to the lamp room while the camera follows him; he says three lines; the lamp's beam, a light at the top, fails, flickering out over a second; then the screen fades to night. The game has no clock yet: a day lasts 24 minutes of play from 08:00, and the turn leaves it at 20:00 however it ends. Cancel skips the rest, to the same end." *Done:* "A test whose name starts with `keepers_turn_` triggers the turn and finds at its end the keeper in the lamp room, the beam out and the clock at 20:00, both played through and skipped by Cancel; a second step onto the threshold plays nothing."
+- **`copy.lw5`** (LW5; `lurker_`; fixture): "A lurker caught in burning oil keeps stalking after the fire dies; it should flee while it burns and for 2 s after, then stalk again." *Done:* "A test whose name starts with `lurker_` sets a lurker in burning oil and shows it fleeing while it burns and for 2 s after the fire dies, then stalking again."
+- **`copy.sf1`** (SF1): pass 1's brief.
+- **`copy.sf2`** (SF2; `carbine_`): "Add the pulse carbine, a second weapon the player switches to with a key. It fires EMP rounds in three-round bursts (0.08 s apart, a burst at most every 0.5 s) with a 4° spread, each burst pushing the player back at 40 px/s; it holds 24 rounds and reloads in 1.6 s. An EMP round deals no damage: each that hits a machine adds a stack of jamming, up to three, each lasting 3 s. One stack halves how fast the machine turns, two jam its weapons, and three shut it down for 3 s. The game has no drones yet: add a drone, a flying machine with 3 health that shoots at the player; a drone that shuts down falls and is destroyed." *Done:* "A test whose name starts with `carbine_` fires a burst at a drone and finds it jammed stack by stack (its turning halved at one, its weapons jammed at two) and at three shut down and destroyed by the fall, with no round's damage taken from its health. It finds every round within 4° of the aim and the push back, eight bursts emptying the magazine, and the reload refilling it after 1.6 s."
+- **`copy.sf3`** (SF3; `bulwark_`): "Add the bulwark, an enemy with 12 health behind a shield: a hit on its front half (within 90° of where it faces) deals a quarter of its damage, and a hit from behind deals all of it. A shot passing within 32 px of it suppresses it for 2 s. While suppressed it advances on the player at 60 px/s; otherwise it holds its ground, facing the player. Within 48 px of the player it bashes, for 2 damage and a shove of 200 px/s, once a second." *Done:* "A test whose name starts with `bulwark_` shows a front hit scaled to a quarter, a rear hit whole, an advance while suppressed and a hold when not, and the bash inside 48 px only."
+- **`copy.sf4`** (SF4): pass 1's brief.
+- **`copy.sf5`** (SF5; `blast_door_`; fixture): "Lobbers throw grenades through shut blast doors; a throw must respect a shut door: a grenade that meets a shut door stops there and bursts on its side, and an open door lets it through." *Done:* "A test whose name starts with `blast_door_` has a lobber throw at a target behind a shut door, standing farther from the door than the burst's radius, and finds the target unhurt; with the door open, the target is hit."
+
+**Wave 2: the ARPG and the sim (copy).**
+
+- **`copy.pa1`** (`hoarfrost_`): "The game has no skills yet: add Hoarfrost Lance, a skill the player casts toward the cursor with the right mouse button for 8 mana. It is a cold spell: a projectile at 600 px/s dealing cold damage by the skill's level, 1 to 20, along a curve (10 at level 1, 40 at level 10, 120 at level 20, straight between). It pierces two enemies, so it hits up to three, and chills each it hits (30 % slower for 2 s). It is tagged as a spell, a projectile and cold, so later gear can scale it by those tags." *Done:* "A test whose name starts with `hoarfrost_` casts it at levels 1 and 20 down a line of four enemies and finds the first three hit for the curve's damage and chilled and the fourth untouched; the kit's explanation of a level-20 hit, naming the curve's base and both pierces, is in its log's summary."
+- **`copy.pa2`** (`splinter_`): "The game has no skills yet. Add two the player casts: Cinder Volley, a fire spell throwing three projectiles in a 20° fan, 8 fire damage each, for 10 mana; and Cleave, a melee strike in a 90° arc within 64 px, 12 physical damage, for 5 mana. Add a support, Splinter, linked to one skill at a time. On a projectile skill, each projectile forks once on its first hit into two more at ±30°, and the skill deals 20 % less damage and costs 1.2 times as much; on any other skill it does nothing. Splinter is in the volley group: no skill links two supports of one group." *Done:* "A test whose name starts with `splinter_` links Splinter to Cinder Volley and finds forked hits, marked as forked, at 6.4 damage and a cost of 12; links it to Cleave and finds Cleave unchanged; the kit's explanation of Cleave with Splinter linked, naming Splinter inert and why, is in its log's summary."
+- **`copy.pa3`** (`kindling_`): "The game has no gear yet. Add rolled gear: four bases (a wand, a staff, a ring and an amulet) and a pool of eight affixes, each with tiers by item level, from which a rare rolls four, no two from one group. Among them add kindling, increased fire damage over time, in five tiers from item levels 1, 15, 30, 45 and 60 (10–14 %, 15–19 %, 20–24 %, 25–29 %, 30–34 %), which rolls on wands, staves and rings only." *Done:* "A test whose name starts with `kindling_` rolls 10,000 seeded rares of each base at item level 50 and finds kindling on no amulet; on each other base it finds kindling within 10 % of the share the pool's weights give, at its first four tiers only."
+- **`copy.pa4`** (`cinderwake_`): "The game has no gear yet. Add a unique ring, Cinderwake Band, on an iron band base, dropping from item level 30. Worn, it:
+  - makes the wearer's projectiles chain once more (a chained projectile jumps to another enemy within 160 px);
+  - adds 15–20 % of the wearer's cold damage as extra fire damage, rolled once per ring;
+  - makes cold hits on the wearer 10 % stronger;
+  - where a chained projectile hits, leaves a burning patch 32 px across for 1 s that burns enemies in it.
+
+  The player has a skill to try it with: a cold bolt at 600 px/s, 10 cold damage, which chains to no one without the ring." *Done:* "A test whose name starts with `cinderwake_` rolls rings and finds each one's extra-fire share in 15–20 %. It equips one and finds a bolt chaining once, the extra fire on each hit, a cold hit on the wearer 10 % stronger, and a burning patch where the chained hit landed but none where the first did. The kit's explanation of the ring, each line with its source, is in its log's summary."
+- **`copy.pa5`** (`balance_`; fixture; `data_only`): "At level 40 the shock build out-damages the fire build threefold on the training dummy; the two are meant to be within 20 % of each other. Find the lines responsible and bring the gap within 20 %, changing data only." *Done:* "A test whose name starts with `balance_` measures each build's damage over 10 s on the training dummy and finds them within 20 % of each other; the kit's explanation of each build's top skill, before and after the change, is in its log's summary."
+- **`copy.ps1`** (`hygiene_`): "The game has no needs yet. Add a villager on a day clock (an hour is a minute of play, a run starting at 08:00) who works from 08:00 to 16:00, and a need, hygiene, from 1 down to 0: it falls 0.04 an hour, or 0.08 while the villager works. Below 0.3 the villager's mood is 0.05 lower; below 0.1 it is 0.12 lower, and an illness exposure builds at 0.02 an hour. Add a wash basin that restores hygiene to 1 over 20 minutes, for one user at a time; a villager below 0.3 and not working goes to wash when it is free." *Done:* "A test whose name starts with `hygiene_` finds, with no basin, hygiene crossing 0.3 and 0.1 at the hours the rates give (17:30 and 22:30 from 1 at 08:00), with the mood and the exposure following; with a basin, it finds the villager washing and a second villager waiting for it. The kit's explanation of hygiene's rate, each line listed, is in its log's summary."
+- **`copy.ps2`** (`night_owl_`): "The game has no traits yet. Add villagers on a day clock (an hour is a minute of play; night from 20:00 to 06:00), with a need, rest, falling 0.05 an hour awake, a mood, and a choice each hour among the work and beds on offer. Add a trait, night owl: rest falls 20 % slower at night; mood is 0.04 higher at night and 0.04 lower by day; and work at night is worth 1.5 times as much to a night owl as to others." *Done:* "A test whose name starts with `night_owl_` runs a night owl and a villager without the trait for a day from 00:00. It finds the owl's rest rate and mood switching at 06:00 and 20:00 and the other's not, and, at a night hour when the other villager values work and sleep equally, the owl choosing work."
+- **`copy.ps3`** (`rain_barrel_`): "The game has no weather or thirst yet. Add a day clock (an hour is a minute of play), rain from 02:00 to 08:00 each day, villagers with a need, water, falling 0.05 an hour, and a rain barrel. The barrel holds 40 litres and fills at 6 litres an hour while it stands outdoors in rain, not under a roof. Two villagers can drink from it at once, each drink taking a litre and giving 0.5 water; a third waits for a place." *Done:* "A test whose name starts with `rain_barrel_` skips the clock from 00:00 to 10:00 in one jump, not frame by frame, and finds the barrel at 36 litres, as stepping there finds it, and a barrel under a roof empty. With three thirsty villagers it finds two drinking at once and the third waiting until one is done."
+- **`copy.ps4`** (`frostbite_`): "The game has no cold yet. Add a day clock (an hour is a minute of play), an outdoor temperature, and villagers whose hands and feet are each bare or covered. Add frostbite: at each bare hand or foot it builds 0.1 an hour while the villager's felt temperature is below −10 °C (the outdoors, plus 10 °C in a bed), and heals 0.05 an hour once it is above. Frostbitten hands lower the villager's manipulation and frostbitten feet their moving, each by half the worse site's frostbite." *Done:* "A test whose name starts with `frostbite_` runs a night at −15 °C, with a villager in gloves and bare feet asleep on the ground outdoors from 22:00 to 06:00. At 06:00 it finds frostbite 0.8 at both feet and none at either hand, moving 0.4 lower and manipulation whole, then healing once warm."
+- **`copy.ps5`** (`granary_`; fixture; `data_only`): "In winter the colonists go hungry though the granary is full. Find why and fix it, changing data only." *Done:* "A test whose name starts with `granary_` runs a winter week and finds every colonist above 0.3 food throughout; the kit's explanation of a hungry colonist's choice in a work block, before and after the change, is in its log's summary."
+
+**Wave 3: the sketches (copy).**
+
+- **`copy.crypt`** (8.12; `crypt_`; `level_check`): "Make the game's first room a crypt drawn isometric (2:1), as its room file sets: 16 × 16 cells of 32 px, a dark floor walled round, four pillars, a lit brazier in each corner, and walls that cut away where they would hide the player. The player walks where the left mouse button clicks, finding a way round the walls and pillars, and the camera follows." *Done:* "`tungsten level check` passes; a test whose name starts with `crypt_` clicks a floor point on the far side of a pillar and finds the player there within 10 s, never on a wall or pillar cell on the way, with the view isometric."
+- **`copy.house`** (8.13; `house_`; `level_check`): "Add a house seen isometric (2:1): a yard, a ground-floor hall, an upper storey up a stair and a basement down a ladder, each storey on its own floor. The player walks where the left mouse button clicks, taking the stair or the ladder when the point is on another floor. While the player is indoors, the storeys above theirs are cut away and the roof is hidden." *Done:* "`tungsten level check` passes; a test whose name starts with `house_` clicks a point on the upper storey from the yard and finds the player there, on the floor above the hall, within 20 s; then clicks a point in the basement and finds the player there, on the floor below the hall; in the hall and the basement, the storeys above the player are cut away."
+- **`copy.herd`** (8.14; `herd_`): "Add a meadow 40 × 24 cells of 32 px, walled round, with a fence down its middle and a gate three cells wide in it. On one side, a herd of twelve sheep wander, keep together, keep at least 20 px apart, keep off the walls and flee the player within 160 px. Three wolves surround the player, each taking its own place on a ring 64 px round the player." *Done:* "A test whose name starts with `herd_` finds the sheep together after 20 s alone (each within 200 px of the herd's centre, no two closer than 20 px). It walks the player at the herd from the side away from the gate and finds at least eight sheep through the gate within 60 s, and finds the three wolves each within 24 px of its own place on the ring."
+- **`copy.market`** (8.14; `market_`): "Add a market square. A merchant trades with the player (E to talk, an apple for 2 coins). At a fruit stall the player can take an apple with E. A guard sees within 240 px and, on seeing a theft, walks to the thief and says a line. Eight villagers stroll to the fountain and stop to chat in pairs. A merchant who sees a theft refuses to trade with the thief." *Done:* "A test whose name starts with `market_` takes an apple where the guard and the merchant see it, and finds the guard within 48 px of the player inside 10 s, a line said, and the merchant refusing the next trade. It takes one unseen and finds both unchanged, and finds two villagers chatting within 30 s."
+
+**Wave 4: 01 (e01).**
+
+- **`e01.errand`** (`errand_`): "Add an errand. A second villager, the ferryman, standing on the path before the lamplighter, asks the wizard to carry a token to the lamplighter; the wizard may accept or refuse. Accepting gives the token and starts the errand in two stages: carry it, then talk to the lamplighter, who takes it and gives a mana draught into the satchel. Refusing ends the talk, and the ferryman asks again the next time." *Done:* "A test whose name starts with `errand_` accepts and finishes the errand, and finds the token gone, one more mana draught in the satchel and the lamplighter's own quest as it was; another refuses and finds no errand started and the question asked again."
+- **`e01.intro`** (`cellar_intro_`): "The first time the wizard enters the cellar, a short cutscene plays: the camera pans from the wizard to the keepsake and back over 3 s while the wizard says one line, \"Something glints back there.\" The wizard cannot move until it ends. It never plays again, after a save and a load as well, and Cancel skips it." *Done:* "A test whose name starts with `cellar_intro_` enters the cellar twice and finds the cutscene played once; plays it, saves, loads and re-enters without it; and skips it by Cancel with the wizard free at once."
+- **`e01.tonic`** (`tonic_`): "Add a tonic: an item that stacks to 5 in the satchel and, used from it, restores 1 health and 20 mana; it cannot be used at full health and mana. Place two in the cave on the way to the cellar. Until its own icon is drawn, it shows the mana draught's." *Done:* "A test whose name starts with `tonic_` picks up both and finds one stack of 2 in the satchel, uses one and finds health and mana restored, and finds it refused at full health and mana."
+- **`e01.hearing`** (`hearing_`): "Goblins should hear as well as see. A goblin that cannot see the wizard turns toward a loud sound within 320 px (the wizard landing from a fall of more than three tiles, or casting), walks to where it heard it, searches there for 4 s, then goes back to what it was doing. A sound farther than 320 px goes unheard." *Done:* "A test whose name starts with `hearing_` lands the wizard behind a goblin, out of its sight, and finds the goblin walking to the landing point, searching, and going back; a landing 400 px away leaves it as it was."
+- **`e01.prop`** (`hand_prop_`; fixture): "An artist has drawn a signpost in Aseprite, `examples/01_platformer/incoming/signpost.aseprite`, with a `sway` animation and an `anchor` slice at its foot. Put it in the game, standing at the cave mouth and swaying, lit as the other hand-made sprites are." *Done:* "A test whose name starts with `hand_prop_` finds the signpost at the cave mouth with its foot on its anchor and its animation playing `sway`'s frames in order."
+- **`e01.vault`** (`vault_`): "Add a vault beyond the cellar: a room of 12 × 8 cells reached through a door in the cellar's east wall, holding a chest that gives a health draught once. The camera keeps to the vault while the wizard is in it, and the wizard leaves by the same door, back into the cellar." *Done:* "A test whose name starts with `vault_` walks the wizard from the cellar into the vault and back with the camera inside each room's box, opens the chest once (a second time gives nothing), and after a save in the vault and a load finds the wizard in the vault and the chest opened."
+
+### 2.4 The fixtures (Step 3)
+
+There are five, one for each of `copy.lw5`, `copy.sf5`, `copy.pa5`, `copy.ps5` and `e01.prop`.
+
+**Authoring.** One fresh subagent at a time authors each fixture in `W/fixtures/<name>/`, `<name>` being the task's folder name (`copy-lw5`, `e01-prop`), which `scratch` makes and the step deletes at its end. Its builds use the harness's build folders, under `CARGO_BUILD_JOBS=2` in a 10G scope. The result goes to `H/fixtures/4/<task>/{overlay,probe,fix}/` and is named in `H/fixtures-4.json`.
+
+**Proof.** `base -p 4` proves each fixture on a fresh game, one line for each of five checks:
+1. the overlay applies;
+2. the suite passes with it, so the agent starts green;
+3. the probe's test fails;
+4. with the fix, the probe's test passes;
+5. the suite passes with the fix.
+
+No run sees the probe or the fix: both stay under `H/`, which the frames forbid and the scan voids.
+
+- **`copy.lw5`**:
+  - Overlay: a lurker enemy whose game Rust switches its movement between stalking and fleeing on its tags (`status.burning` or `status.fleeing`); an oil pool that applies an effect named `ablaze`, which grants `status.burning` for 3 s; a brazier whose effect, `burning`, also grants `status.burning`, standing where no lurker walks; a cue rule that, on `effect_expired` of `burning`, applies `fleeing` for 2 s; two lurkers, a pool and the brazier in the sample's arena; the plugin's line in `src/game.rs`.
+  - The bug: the rule names the brazier's `burning`, not the oil's `ablaze`, so the lurker stalks again as the oil's fire dies. The brazier's effect is real, since a rule's `effect` must name a registered effect to load (`crates/tungsten-kit/src/react/cues.rs:4406-4411`), and the template has no `burning`.
+  - Fix: the rule's effect (`ablaze`), or a rule for each.
+- **`copy.sf5`**:
+  - Overlay: a lobber that throws grenades in an arc at the player within 480 px; a grenade that bursts on a solid or after 1.5 s, for 2 damage in 48 px; and a blast door, opened and shut by a key, standing on the `cover` layer.
+  - The bug: the grenade's layers to pass through include `cover`.
+  - Fix: the door on a layer of its own that the grenade meets.
+  - Bursts ignore walls, so the probe's target stands beyond 48 px from the door.
+- **`copy.pa5`** (data, with any game Rust its builds need):
+  - Overlay: fire and shock damage types, level curves, a skill and a support for each element, a small passive tree, gear, two level-40 player prefabs (the builds) and a training dummy.
+  - The bug: spread over two or three data lines, so that the shock build deals about three times the fire build's damage. The lines are chosen at authoring and named only in the fixture.
+  - Fix: those lines.
+- **`copy.ps5`**:
+  - Overlay: a winter calendar; a food need with a hungry band at 0.3; a colonist's choices among eating (at the granary), hauling logs to a stockpile and sleeping in cots; schedules whose work block scales eating by `0.1` while hauling weighs `2`; four colonists, a granary of 300 meals, the stockpile, logs and cots.
+  - The bug: in a work block hauling outranks eating, so colonists starve beside a full granary.
+  - Fix: the work block's weight for eating.
+- **`e01.prop`**:
+  - Overlay: `examples/01_platformer/incoming/signpost.aseprite`, 24 × 48 px, four frames tagged `sway` (150 ms each, looping) and an `anchor` slice at its foot. It is written by 03's `aseprite.py` (A22) as a plain post and board in 01's palette: no art session.
+  - Probe: a test that the signpost's sprite loads with `sway`'s four frames, its anchor at the foot.
+  - Fix: the reference placement (the file under `assets/sprites/hand/`, its `aseprite` entry with `expect`, a prefab, the level's object).
+
+**A fixture not proved.** Authoring takes up to three rounds, each planting the same symptom another way. A fixture whose five lines still fail leaves its task outstanding: Step 3 sets the brief's `outstanding` to the reason (§2.2), the fixture stays out of `H/fixtures-4.json`, and the reason becomes a seam. No task is replaced or struck: the pass condition still needs all 30. An outstanding task is 8.6 unmet at the close, unless pass 5 takes it (§2.7) after Step 9's fix lets its fixture prove.
+
+### 2.5 The runs (Steps 4–7)
+
+There are four waves, in §2.3's order, each task one at a time (Q5): the copy waves while their build is warm, and 01's last, since its checks are the slowest (A23). For each task:
+
+1. **Gate and spend.** `launch` checks the gate itself; the session first checks the spend (§2.8).
+2. **Workspace.** `python3 -B perf-runs/713g-eval/harness/eval.py workspace <task> -p 4`.
+3. **Launch.** `systemd-run --user --scope -p MemoryMax=10G python3 -B perf-runs/713g-eval/harness/eval.py launch <task> -p 4`, in the background. The session waits for its notification and never polls. The launch runs the checks, the scan and the archive.
+4. **Two verifiers.** Fresh-context subagents at xhigh, each given `H/verifier-4.md` filled in for the run, never this plan. The template asks a verifier to:
+   - read the brief and its done line, the run's record (`diff.txt`, `checks.json` with `checks/*.log`, `log.md`, `errors.md`) and the archived workspace;
+   - search the run's transcripts (`transcripts/*.jsonl`, the agent's and its subagents'), never reading one whole, for wrong turns: a reverted experiment leaves no diff and no error row (`H/eval.py:778`), and pass 2's verifiers, reading none, counted no unlogged turn (`D-350`);
+   - build nothing; the check logs hold the runs' outputs;
+   - judge whether the named test's own assertions show every clause of the done line;
+   - answer `complete`, `partial` or `failed` with a reason per clause, and the wrong turns confirmed and unlogged, each unlogged one cited by its transcript call.
+5. **The verdict.** A scripted `void` is reviewed first, by hand, against the scan's findings: a confirmed void is set `void`, final, and retries; a false alarm is measured against `without_void` (§2.2). The final verdict is the lowest of the scripted one and the two verifiers' (`complete` > `partial` > `failed`): `verdict <task> -a <n> -p 4 --set <v> --why <…> --final`, with each verifier's reason; the command refuses a raise (§2.2). A capped run stays `failed`. The session also sets `wrong <task> -a <n> -p 4 --confirmed <n> --unlogged <n> --why <…>`, from the counts where the two agree, else the larger.
+
+Verifiers build nothing, so they may run beside the next launch.
+
+**Retries.**
+- A void retries once, with the same commands at `-a 2`.
+- A run killed by its scope's memory cap is reviewed as a void.
+- A second void stands. It is an `env` seam, and pass 5 reruns the task (§2.7).
+- A failed or capped run is not retried in pass 4.
+
+### 2.6 The seams (Step 8)
+
+The register is `R/runs/4/seams.md`, in a plan's shape: its `### 2.11`, `### 2.12` and `## 3.` headings, with seam rows from EV-76. `seams` reads every EV row of the file it checks, from `--first` without a gap, against one pass's logs (`H/eval.py:997-1003`).
+
+Each friction row of pass 4's 30 logs is cited once. It becomes either a seam with nine cells and one destination, or an entry under an ID that already covers it. The destinations are `doc`, `8.6`, `9.x`, `Later`, `known-issues` and `env`. `doc` and `8.6` rows are fixed in Step 9.
+
+Building the register:
+1. **Merges:** one fresh-context subagent per wave merges the wave's logs and `errors.md` files. Their model is 8.5's brief (`target/template-final-pass/seams/brief-merge.md`). They dedupe against EV-1–75 (A15), the known issues and Later.
+2. **Dedupe:** one more pass across the four merges.
+3. **Verifiers:** two fresh verifiers, 8.5's `brief-verify.md` their model, check one half each; their corrections are taken.
+
+7.16's classes (`none`, `tool`, `task`, `item`, `rule`, `read`) are counted as pass 3's were. §2.9 holds the summary; the register stays machine-local (Q12).
+
+### 2.7 The fixes and pass 5 (Step 9)
+
+A fix lands where the agent was looking (`D-312`(3)), only in Step 9's files:
+- a doc section;
+- the template's `AGENTS.md` or READMEs, within the 13,312 B budget, compacted to fit; a rule that cannot fit goes to the guide's section the index already names;
+- a command's message.
+
+A18's two genre lists are corrected whether or not a run met them (Q3). A rustdoc, kit or engine fix otherwise goes to Later or known issues.
+
+**Pass 5** runs when a task is not complete in pass 4 (Q7): its verdict below `complete`, a second void, `scope FAIL`, or `outstanding`, as `status -p 4 --complete` names them.
+1. Its fix lands first: a doc, or at most 60 lines in `crates/` with a test (§6).
+2. Pass 5 reruns only those tasks, and an outstanding task whose fixture now proves. Its records: `H/briefs-5.json` (their entries from `briefs-4.json`, byte for byte, an outstanding task's without its `outstanding`); `H/frame-copy-5.md` (a byte copy of pass 4's) when a copy task reruns; and `H/fixtures-5.json` (their entries) when a fixture task reruns.
+3. It runs as Steps 2 to 7 ran pass 4: `setup -p 5`, `base -p 5`, then the runs. `setup -p 5` moves pass 4's export aside and makes a new one at the fix. A pass-4 copy pins `W/engine` by path, so it builds against the new export.
+4. Its seams take their own register, `R/runs/5/seams.md`, its EV IDs going on from pass 4's last.
+
+There is no pass 6. A task not complete in pass 5 leaves 8.6 unmet: the close records it, keeps `phase-8` in Now, and names its plan next.
+
+### 2.8 Cost, time and the machine
+
+**Spend.** The plan's spend is checked before each launch. It is this plan's sessions, subagents included (`python3 -B scripts/asset-session.py --plan proof`), plus the runs' weighted units (`python3 -B -c "import json,glob; print(round(sum(t['in']+5*t['out']+0.1*t['cache_read']+1.25*t['cache_write'] for t in (json.load(open(p))['tokens'] for p in glob.glob('perf-runs/713g-eval/runs/[45]/*/a*/counts.json')))/13.1e6, 2))"` gives them in percent). Both are read at 13.1M units to 1 % of the week (the rate on 2026-12-13). The cap is 30 % (Q9); the estimate is 15–20 %.
+
+**Estimate.**
+- Pass 3's copy runs averaged 5.5 min and USD 2.78. Passes 1–2's paper tasks took 8.7–15.7 min and USD 3.0–6.0. 01's runs took 15–39 min and USD 1.3–9.4.
+- Pass 4's 30: about 6–9 h of agent time and USD 120–180, about 3–5 % of the week at USD 39 a percent.
+- The 60 verifiers: about 2–3 %.
+- This session, with its fixture authoring, merges and fixes: 8–10 %.
+
+**Disk.** Step 2 deletes six rebuildable caches with `shutil.rmtree`, freeing 24.6 GB: `target/716-guidance` (7.1 GB), `target/public-api` (5.4), `target/package-check` (4.4), `target/missing-docs` (3.7), `target/deep-perf` (2.7) and `target/plan-wip` (1.3). The checks rebuild what they need at the close. Setup rebuilds the copy's warm build and adds 01's and the venv. The gate stays at 30 GiB.
+
+**Memory.** RAM is 20 GB. Each launch's builds run in a 10G scope. Fixture authoring and the close's `just check` take `CARGO_BUILD_JOBS=2` in one.
+
+### 2.9 Seams
+
+Written at Step 8: the register's path and SHA-256, its EV range, counts by kind and destination, 7.16's classes, and the verifiers' corrections.
+
+### 2.10 The owner's acceptance (Step 10)
+
+**The sheet.** `perf-runs/genre-acceptance/index.md` has one section per genre (platformer, top-down, RPG, shooter, action RPG, sim), each holding:
+- **Recipes:** count, and each test's name with its doc line, from `crates/tungsten/src/tests/kit_recipes/<genre>.rs`, grouped by the kit domain its fixture data names.
+- **Sketches:** each with its command (`TUNGSTEN_FIXTURE=<name> cargo run -p example-03-fixtures` from the root), its controls from its scene's doc, and the known issues the owner will meet (A20).
+- **Evaluation tasks:** each with its verdict and its seams (platformer: 01's six; top-down: herd, plus the bulwark, lurker and suppression; RPG: Lantern Ward's other four and market; shooter: SF1, SF2 and SF5; action RPG: the ARPG's five and crypt; sim: the sim's five and house).
+- **The platformer only:** 01's 8.4 playthrough (`cd examples/01_platformer && cargo run`), with 8.4's additions listed (Q6).
+
+**The verdict.** The owner gives one verdict per genre: `accept`, `accept with notes` or `not yet`. It is asked in the session; if the owner cannot answer, the step pauses and the session ends with a `resume` prompt. Each verdict is quoted below.
+
+**Notes.** Each note goes into the table with its destination: known issues, Later, or a plan named next. A note the owner wants landed first, or a `not yet`, keeps `phase-8` in Now, and the close names its plan next.
+
+Written at Step 10.
+
+| Genre | Verdict (quoted) | Notes | Destination |
+| --- | --- | --- | --- |
+
+## 3. Steps
+
+Commands run from the repo root. Pass 4's records are machine-local: each step's commit carries this plan alone, its evidence row naming the records and their SHA-256 where a later step reads them.
+
+### Step 1: The harness
+
+- **Files:** Step 1's list.
+- **Change:** `status: in progress`; `H/eval-3.py` copied from `H/eval.py`, then §2.2's changes; `H/frame-copy-4.md` copied from `H/frame-copy-3.md`; `H/briefs-4.json` from §2.3, `copy.lw3`, `copy.sf1`, `copy.sf4` and `copy.probe` copied from `H/briefs.json`; `H/verifier-4.md` (§2.5); the fresh-context review of the diff.
+- **Done-when:**
+  - `sha256sum perf-runs/713g-eval/harness/eval-3.py` → `11da1bc7817e6f701e95c5f566495dcedfcfae5143b14b8b2cfaf137650e0c68`, 8.5's `eval.py`.
+  - `cmp perf-runs/713g-eval/harness/frame-copy-4.md perf-runs/713g-eval/harness/frame-copy-3.md` → exit 0.
+  - `python3 -B -c "import json; h='perf-runs/713g-eval/harness/'; a={b['id']: b for b in json.load(open(h+'briefs.json'))}; b={x['id']: x for x in json.load(open(h+'briefs-4.json'))}; raise SystemExit(0 if len(b) == 31 and all(b[t] == a[t] for t in ('copy.lw3', 'copy.sf1', 'copy.sf4', 'copy.probe')) else 1)"` → exit 0.
+  - `python3 -B perf-runs/713g-eval/harness/eval.py status -p 1`, then `-p 2` and `-p 3` → exit 0 each.
+  - `python3 -B perf-runs/713g-eval/harness/eval.py compare 2 3 -p 3` → exit 0, its rows as before.
+  - `mkdir -p target/proof && git show fdd4a9bd^:docs/plans/template-final-pass.md > target/proof/tfp.md`, then `python3 -B perf-runs/713g-eval/harness/eval.py seams --check target/proof/tfp.md -p 3 --first 67` → exit 0.
+  - The review's findings each fixed or answered in the evidence row.
+- **Commit:** `docs(plans): proof's harness`
+- **Moves:** none in the tree.
+
+### Step 2: The setup
+
+- **Files:** Step 2's list.
+- **Change:** the six caches deleted (§2.8); `setup -p 4` with both halves; the binary's version recorded.
+- **Done-when:**
+  - `python3 -B -c "import os; raise SystemExit(any(os.path.exists('target/' + d) for d in ('716-guidance', 'public-api', 'package-check', 'missing-docs', 'deep-perf', 'plan-wip')))"` → exit 0; `df -BG /`'s free space in the evidence row.
+  - `python3 -B perf-runs/713g-eval/harness/eval.py setup -p 4` → exit 0.
+  - `python3 -B -c "import json,subprocess; s=json.load(open('perf-runs/713g-eval/harness/setup-4.json')); h=subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip(); print(s['binary']['version'], s['engine'], s.get('e01'), s.get('venv')); raise SystemExit(0 if s['engine']['base'] == h and s.get('e01') and (s.get('venv') or {}).get('pillow') and 'e01_half' not in s else 1)"` → exit 0: the export at HEAD, and 01's warm build and the venv made (setup writes `e01_half` only when it skips them, `H/eval.py:1161-1191`).
+- **Commit:** `docs(plans): proof's setup`
+- **Moves:** none in the tree.
+
+### Step 3: The fixtures and the base
+
+- **Files:** Step 3's list.
+- **Change:** §2.4's five fixtures, one at a time, any not proved after three rounds marked `outstanding` in `H/briefs-4.json`; `W/fixtures/` deleted; `base -p 4`; `probe -p 4`.
+- **Done-when:**
+  - `python3 -B perf-runs/713g-eval/harness/eval.py base -p 4` → exit 0, every line `pass`: the copy's base (suite, start, clean tree); 01's base (suite, `just level-check`, start, clean tree); each fixture's five lines; no prefab probe.
+  - `python3 -B perf-runs/713g-eval/harness/eval.py probe -p 4` → exit 0, its sentinel absent.
+  - `test ! -e /home/joker/tungsten-eval/fixtures` → exit 0.
+  - `sha256sum perf-runs/713g-eval/harness/briefs-4.json perf-runs/713g-eval/harness/fixtures-4.json` in the evidence row, each fixture named with its authoring rounds, and any outstanding task with its reason.
+- **Commit:** `docs(plans): proof's fixtures and base`
+- **Moves:** none in the tree.
+
+### Step 4: Wave 1, Lantern Ward and Static Front
+
+- **Files:** Steps 4–7's list.
+- **Change:** §2.5's runs of `copy.lw1` to `copy.lw5` and `copy.sf1` to `copy.sf5`.
+- **Done-when:**
+  - `python3 -B perf-runs/713g-eval/harness/eval.py status -p 4 --tasks copy.lw1,copy.lw2,copy.lw3,copy.lw4,copy.lw5,copy.sf1,copy.sf2,copy.sf3,copy.sf4,copy.sf5 --final` → exit 0, its ten lines in the evidence row.
+  - `git diff --quiet $(python3 -B -c "import json; print(json.load(open('perf-runs/713g-eval/harness/setup-4.json'))['engine']['base'])") HEAD -- . ':(exclude)docs/plans/proof.md'` → exit 0: the base unmoved.
+  - The spend (§2.8) under 30 %, quoted.
+- **Commit:** `docs(plans): proof's first wave`
+- **Moves:** none in the tree.
+
+### Step 5: Wave 2, the ARPG and the sim
+
+- **Files:** Steps 4–7's list.
+- **Change:** §2.5's runs of `copy.pa1` to `copy.pa5` and `copy.ps1` to `copy.ps5`.
+- **Done-when:** Step 4's three checks, with `--tasks copy.pa1,copy.pa2,copy.pa3,copy.pa4,copy.pa5,copy.ps1,copy.ps2,copy.ps3,copy.ps4,copy.ps5`.
+- **Commit:** `docs(plans): proof's second wave`
+- **Moves:** none in the tree.
+
+### Step 6: Wave 3, the sketches
+
+- **Files:** Steps 4–7's list.
+- **Change:** §2.5's runs of `copy.crypt`, `copy.house`, `copy.herd` and `copy.market`.
+- **Done-when:** Step 4's three checks, with `--tasks copy.crypt,copy.house,copy.herd,copy.market`.
+- **Commit:** `docs(plans): proof's third wave`
+- **Moves:** none in the tree.
+
+### Step 7: Wave 4, 01
+
+- **Files:** Steps 4–7's list.
+- **Change:** §2.5's runs of `e01.errand`, `e01.intro`, `e01.tonic`, `e01.hearing`, `e01.prop` and `e01.vault`.
+- **Done-when:**
+  - Step 4's three checks, with `--tasks e01.errand,e01.intro,e01.tonic,e01.hearing,e01.prop,e01.vault`.
+  - `python3 -B perf-runs/713g-eval/harness/eval.py status -p 4 --final` → exit 0: all 30 run and judged.
+  - `python3 -B perf-runs/713g-eval/harness/eval.py status -p 4 --complete` → its exit and the tasks it names in the evidence row: exit 0 meets the pass condition; exit 1 names pass 5's tasks (§2.7).
+  - `python3 -B perf-runs/713g-eval/harness/eval.py compare 2 4 -p 4` → exit 0; `copy.lw3`, `copy.sf1` and `copy.sf4`'s rows go in the evidence row.
+- **Commit:** `docs(plans): proof's fourth wave`
+- **Moves:** none in the tree.
+
+### Step 8: The seams
+
+- **Files:** Step 8's list.
+- **Change:** §2.6: the four merges, the dedupe, the register and its two verifiers; §2.9.
+- **Done-when:**
+  - `python3 -B perf-runs/713g-eval/harness/eval.py seams --check perf-runs/713g-eval/runs/4/seams.md -p 4 --first 76` → exit 0.
+  - The verifiers' counts (items, confirmed, corrected, dropped) in §2.9.
+- **Commit:** `docs(plans): proof's seams`
+- **Moves:** none in the tree.
+
+### Step 9: The fixes
+
+- **Files:** Step 9's list.
+- **Change:** §2.7, in this order:
+  1. The `doc` and `8.6` seams' fixes, and A18's two lists. A fresh-context subagent reviews the doc diff against the seams it cites.
+  2. A change to the command line's messages runs `/code-review medium`.
+  3. Known issues and Later gain the seams so destined.
+  4. With a task not `complete`: its fix in a commit of its own (`fix(<scope>): …`, `/code-review medium`), then pass 5 (§2.7) in another (`docs(plans): proof's pass 5`).
+- **Done-when:**
+  - `just ctx` and `just repo-check` → exit 0.
+  - With the kit's crate doc changed: `RUSTDOCFLAGS='-D warnings' cargo doc -p tungsten-kit --no-deps --locked` → exit 0.
+  - With a CLI message changed: `cargo test -p tungsten-cli --locked` and `just api-check` → exit 0.
+  - With a pass 5:
+    - the fix's own test → exit 0, before `setup -p 5`;
+    - `python3 -B perf-runs/713g-eval/harness/eval.py base -p 5` → exit 0;
+    - `python3 -B perf-runs/713g-eval/harness/eval.py status -p 5 --final` → exit 0, and `status -p 4 --over 5 --complete` → its exit and the tasks it names in the evidence row;
+    - `python3 -B perf-runs/713g-eval/harness/eval.py seams --check perf-runs/713g-eval/runs/5/seams.md -p 5 --first <the next EV>` → exit 0.
+  - Every `doc` and `8.6` seam named in the evidence row with the file its fix changed.
+- **Commit:** `docs(template): 8.6's evaluation seams` (with code: `fix(cli): …` first)
+- **Moves:** what the fixes move, named in the evidence row.
+
+### Step 10: The owner's acceptance
+
+- **Files:** Step 10's list.
+- **Change:** §2.10: the sheet; the six verdicts asked and quoted; the notes' table.
+- **Done-when:**
+  - `rg -c '^## (Platformer|Top-down|RPG|Shooter|Action RPG|Sim)$' perf-runs/genre-acceptance/index.md` → 6.
+  - Six verdicts quoted in §2.10. Each is `accept`, or keeps `phase-8` open with its plan named.
+  - `just repo-check` → exit 0.
+- **Commit:** `docs(plans): proof's acceptance`
+- **Moves:** none in the tree.
+
+### Step 11: Close
+
+- **Files:** Step 11's list.
+- **Change:**
+  - The checks and the demo. `target/proof/demo.py` runs, for `copy.crypt`, `copy.pa4`, `copy.ps3` and `e01.errand`, each last attempt's archived workspace with the harness's build folders. In each it runs the named test and the 10-frame start, printing a line apiece.
+  - `D-35[1]`, by the tungsten-decision skill. It records pass 4's setup (§2.1, §2.2, §2.4), its counts and its seams by destination, any pass 5, and each genre's acceptance. It amends `D-291` and `D-293` (pass 4's setup).
+  - Known issues: the rows the fixes closed are removed. Later: the seams' new lines.
+  - The venv deleted.
+  - The plan and its citations deleted.
+  - `ROADMAP.md`: the Now line reads 8.6 landed. `phase-8` leaves Now unless §2.7 or §2.10 keeps it, and `phase-9` enters Next as one line pointing at the redo's §3.
+- **Done-when:**
+  - `CARGO_BUILD_JOBS=2 systemd-run --user --scope -p MemoryMax=10G just check` → exit 0.
+  - `just template-check` → exit 0.
+  - `PATH=$PWD/target/713g-eval/venv/bin:$PATH just level-check` → exit 0, before the venv goes.
+  - `just smoke` → exit 0.
+  - `python3 -B target/proof/demo.py` → exit 0, its four lines quoted.
+  - `python3 -B perf-runs/713g-eval/harness/eval.py status -p 1`, then `-p 2`, `-p 3` and `-p 4 --final` → exit 0 each.
+  - `python3 -B perf-runs/713g-eval/harness/eval.py status -p 4 --complete` (with a pass 5, `--over 5 --complete`) → exit 0; an exit 1 names 8.6's unmet tasks, which `D-35[1]` records, and `phase-8` stays in Now with their plan named next.
+  - `just repo-check` and `just ctx` → exit 0.
+  - `rg -q 'plans/proof' ROADMAP.md docs crates examples templates tools scripts; test $? -eq 1` → exit 0.
+- **Commit:** `docs: close proof, 8.6 landed (D-35[1])`
+- **Ends with:**
+  - the commits and the evidence;
+  - what the owner should try: a sketch per genre, 01's errand and vault, and a pass-4 copy (`cd /home/joker/tungsten-eval/runs/4/copy-crypt-a1 && cargo run`);
+  - the next prompt.
+
+## 4. Open questions
+
+| # | Question | Default |
+| --- | --- | --- |
+| Q1 | 8.14 has two sketches: one task each, or one for both? | One each, `copy.herd` and `copy.market`. 8.14 ran as two plans, a sketch each. |
+| Q2 | The bug tasks: a fixture a fresh copy starts from, or the feature built from nothing? | Fixtures, as pass 1's prefab task, since the designs' tasks are bugs in a game that has the feature. A fixture not proved after three rounds leaves its task outstanding, never replaced (§2.4). |
+| Q3 | Fix the predicted gaps (A16's opt-in sets, A18's genre lists) before the pass? | No. The pass measures the guidance as shipped. Step 9 corrects A18's lists whether met or not, and A16's when a run meets it. |
+| Q4 | Which frames? | Pass 3's for the copy, by byte copy; pass 1's `frame-e01.md` for 01, whose premises hold (A12). |
+| Q5 | Launches at once? | One at a time: 20 GB of RAM and a 10G scope a run. Verifiers build nothing, so they overlap the next launch. |
+| Q6 | Does the platformer's acceptance include 01's open 8.4 playthrough? | Yes: 8.4's done line waits on it, and 01 is the platformer's acceptance game (`D-215`). |
+| Q7 | After the fixes, rerun all 30 or only the tasks not complete? | Only those, as pass 5. A fix is at most 60 lines with a test, and `just check` covers the rest. |
+| Q8 | A Phase 8 close step? | No. 8.6 is Phase 8's last step; this close takes `phase-8` out of Now and puts `phase-9` in Next. |
+| Q9 | The spend cap? | 30 % of the week against an estimate of 15–20 % (§2.8). Past it, no launch, and the session ends with a resume prompt naming the spend. |
+| Q10 | Which binary? | The newest installed at Step 2, as pass 3's setup takes it. |
+| Q11 | Do the briefs name kit systems? | No: game behaviour and numbers, as passes 1–3's; "the kit's explanation" where a design named `explain`. |
+| Q12 | Where does the register live? | `R/runs/4/seams.md`, machine-local, as 8.5's pass-4 design had it: 30 logs' rows would outgrow this plan. §2.9 and `D-35[1]` carry its counts; its fixes, known issues and Later lines land in the tree. |
+
+## 5. Invariants
+
+- **May move:**
+  - the template's `AGENTS.md` (within 13,312 B) and READMEs, the guide, `docs/levels.md`, `docs/assets.md` and `docs/agent-setup.md`, at Step 9;
+  - `api/tungsten-cli.txt` and the command line's messages, at Step 9;
+  - the kit's crate doc (`crates/tungsten-kit/src/lib.rs`, doc comments only), at Step 9;
+  - with a task not complete, a fix of at most 60 lines in `crates/` with its test, at Step 9;
+  - known issues and Later, at Steps 9 and 11.
+- **Must not move:**
+  - every kit recipe digest line (`crates/tungsten/tests/fixtures/kit/digests.txt`);
+  - 02's guards and digests;
+  - the template's sample and resolved schedule;
+  - 01's tree (`examples/01_platformer/`): the e01 tasks change their workspaces alone;
+  - passes 1–3's records: `status -p 1`, `-p 2` and `-p 3` exit 0 before and after, and `eval-1.py`, `eval-2.py` and `eval-3.py` keep their bytes;
+  - the engine export during the pass: from Step 2 to Step 7, no commit touches anything but this plan;
+  - `scripts/perf-rows.json`;
+  - `docs/LLM_INDEX.md`'s size.
+
+## 6. Stop conditions
+
+- **A done-when check fails:** restore the step's files from the last commit, mark the step skipped, and continue with the steps that don't depend on it.
+  - Steps 2 to 7 need Step 1; Steps 3 to 7 need Step 2; Steps 4 to 7 need Step 3's base.
+  - A wave whose check fails stops the waves after it.
+  - Step 8 reads what ran; Step 9 needs Step 8; Step 10 runs on what exists.
+- **A file outside a step's list:** stop, unless it is a pin the step's change forces; that pin joins the step with its reason in the evidence row.
+- **A kit digest line, 02's guard or the template's schedule snapshot moves:** stop the step.
+- **The gate is closed** (the week at 90 % or more, under 30 GiB free, or a stale reading), **or the spend passes 30 %:** no launch. The session ends with a resume prompt naming the gate or the spend and the meter's reset.
+- **A run fails, is capped or voids** (`D-291`(3) and (5)): §2.5's retries. A task not `complete` leaves 8.6's pass condition unmet until pass 5 (§2.7). A fix needing more than 60 lines in `crates/` stops at Step 9: its seam goes to Later with a plan named, and the close reports 8.6 unmet for that task.
+- **A verifier lowers a verdict:** the lower verdict stands, and the same rules follow.
+- **A fixture is not proved after three rounds:** its task is outstanding (§2.4) and the other tasks go on.
+- **The owner cannot answer:** Step 10 pauses and the session ends with a `resume` prompt; Step 11 waits for the verdicts.
+- **The template's budget fails:** compact before the commit; a rule that cannot fit goes to the guide (§2.7).
+
+## 7. Critique
+
+**Round 1:** gpt-6-astra, `--raw --repo --force` at xhigh, 2026-12-15, on `fdd4a9bd` with this plan uncommitted. The size guard stopped the first attempt at 67,379 characters (exit 2, no model call). Footer: `critique: model gpt-6-astra, effort xhigh, context 872000, mode repo (output cap 4000), 258.8 s, tokens in 985934 (cached 903628), out 6998 (reasoning 2685), commands 25, output 283.8 KB (largest 42.5 KB), usage 5h 0% → 70%, week 20% → 31%`. Six findings, all confirmed. Round 1 changed the verdict rule (a harness change and §2.5's verdict step) and what an unproved fixture does to its task, so round 2 runs.
+
+| # | Finding | Checked against | Verdict | Change or reason |
+| --- | --- | --- | --- | --- |
+| 1 | [HIGH] The verdict procedure can raise a scripted failure to `complete`: the setter writes any verdict, and §2.5 took the lower of the two verifiers' without the scripted one | `H/eval.py:900-908` (`set_verdict` writes any verdict, with a history), `:871-897` (`scripted_verdict`: a cap `failed`, a void with `without_void`); `D-291`(5): "then lowered only by two fresh verifiers" | Confirmed | §2.2 item 9: `verdict` refuses a raise over the scripted verdict, or over `without_void`'s for a void reviewed false; a cap stands. §2.5 step 5: the lowest of the scripted and the two verifiers' verdicts; a scripted void reviewed by hand first. |
+| 2 | [HIGH] The build forms count construction tasks as the designs' bug tasks, and striking `e01.prop` leaves 29 against a criterion of 30 | `docs/plans/paper-designs.md:149`, `:313` (LW5 and SF5 are bugs); the ARPG's and the sim's fifth tasks are bugs (A2) | Confirmed | §2.4: no build forms. A fixture not proved after three rounds leaves its task `outstanding` (§2.2 item 10: `workspace` refuses it, `status --final` passes it, `--complete` fails on it), 8.6 unmet unless pass 5 takes it after Step 9's fix. Step 3, Q2, §2.7 and §6 follow. |
+| 3 | [MEDIUM] The lurker fixture fails to load: a rule's `effect` must name a registered effect, and the template has no `burning` | `crates/tungsten-kit/src/react/cues.rs:4406-4411` (`DataRef::<Effect>::by_id(..).check`); `templates/basic/assets/data/effects/` (`heal`, `mend`, `slowed`, `spawn_grace`, `swift`) | Confirmed | §2.4's lw5: a brazier's real `burning` effect, away from the lurkers, which the rule names, while the oil applies `ablaze`. |
+| 4 | [MEDIUM] SF2's brief drops the design's EMP: 2 damage against 3 health drops a drone with no shutdown | `docs/plans/paper-designs.md:269` (EMP builds `emp`; band 3 shuts down for 3 s, drones fall), `:310` (SF2 runs into SF18), `:348` (SF18: up to three stacks of 3 s) | Confirmed | §2.3's `copy.sf2`: EMP rounds deal no damage and stack jamming (turning halved, weapons jammed, a 3 s shutdown in which a drone falls and is destroyed); the done line checks each stack and an untouched health. A2 cites the rows. |
+| 5 | [MEDIUM] The verifiers count unlogged wrong turns without the transcripts | `H/eval.py:770-782` (`errors.md` holds failed calls alone); `R/runs/3/copy.enemy/a1/transcripts/` (the record holds them); `D-350`: "pass 2's verifiers read no transcript for unlogged ones" | Confirmed | §2.5 step 4: the verifiers search the run's transcripts, the agent's and its subagents', and cite each unlogged turn by its call. |
+| 6 | [MEDIUM] `W/fixtures/copy.lw5` is not a game name: `tungsten new` refuses a dot | `tools/cli/src/new.rs:138-144` (lowercase letters, digits, `-` and `_`); `H/eval.py:249` (`new_copy` passes the folder to `tungsten new`) | Confirmed | §2.4: `W/fixtures/<name>/`, the task's folder name (`copy-lw5`); §2.2 item 8 states the rule. |
+
+Before round 2, a sweep of round 1's fixes against each other added two clauses: `void` may be set over any verdict on a hand review (§2.2 item 9), and `--over` reads a task's brief from the later pass too (item 5), so an outstanding task that pass 5 takes is read by its pass-5 brief.
+
+**Round 2:** gpt-6-astra, `--repo --force` at xhigh, frugal (output cap 2000; a focus file naming round 1's six changes and no rejections, asking at most 10 commands), 2026-12-15, on the plan without §7 and the log. Footer: `critique: model gpt-6-astra, effort xhigh, context 872000, mode repo (output cap 2000), 151.4 s, tokens in 364469 (cached 319987), out 5389 (reasoning 3845), commands 6, output 81.4 KB (largest 25.5 KB), usage 5h 70% → 81%, week 31% → 32%`. One finding, fixed; no third round.
+
+| # | Finding | Checked against | Verdict | Change or reason |
+| --- | --- | --- | --- | --- |
+| R2.1 | [HIGH] An outstanding task fails Step 7's `compare` and Step 8's `seams --check`, and §6 then stops Step 9, where pass 5 would repair it | `H/eval.py:955-958` (`row_of` gives `None` with no attempt), `:1016-1022` (`seams_check` reports "no run" for any brief without one); §2.2 item 6 | Confirmed | §2.2 item 10: `compare` and `status --final` print an outstanding task with its reason and pass it, and `seams --check` skips it; `status --complete` still fails on it. Item 6 names the exception. |
+
+## Evidence log
+
+| Step | Date | Verdict | Key numbers | Paths |
+| --- | --- | --- | --- | --- |
+
+## Follow-ups
+
+- `regenerate` (`H/eval.py:277-287`) still calls 01's removed `generate.py --check` (A7). Pass 4 never calls it, holding no `e01.prefab` task; a later pass that reruns that task first points it at `asset build`.
