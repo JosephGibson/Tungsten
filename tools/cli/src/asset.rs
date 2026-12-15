@@ -885,11 +885,8 @@ impl Registered {
                 }
             ));
         }
-        let clips: Vec<&str> = self.clips.iter().map(|(name, _)| name.as_str()).collect();
-        match clips.as_slice() {
-            [] => {}
-            [one] => lines.push(format!("animation {one}")),
-            many => lines.push(format!("animations {}", many.join(", "))),
+        for (name, clip) in &self.clips {
+            lines.push(format!("animation {name}: {}", played(clip)));
         }
         let points: BTreeSet<&str> = (self.sprites.iter())
             .flat_map(|(_, sprite)| sprite.points.keys().map(String::as_str))
@@ -1106,6 +1103,27 @@ fn and_list(items: &[&str]) -> String {
         Some((last, rest)) => format!("{} and {last}", rest.join(", ")),
         None => String::new(),
     }
+}
+
+/// How `clip` plays: its frames, with the steps they take when a repeat or
+/// a ping-pong plays some again, their milliseconds (the shortest to the
+/// longest when they differ) and whether it loops or holds its last step,
+/// `4 frames of 150 ms, looping`.
+fn played(clip: &ResolvedClip) -> String {
+    let ms = clip.frames.iter().map(|&(_, ms)| ms);
+    let (min, max) = (ms.clone().min().unwrap_or(0), ms.max().unwrap_or(0));
+    let pace = if min == max {
+        format!("{min} ms")
+    } else {
+        format!("{min} to {max} ms")
+    };
+    let distinct: BTreeSet<&str> = clip.frames.iter().map(|(id, _)| id.as_str()).collect();
+    let mut frames = count(distinct.len(), "frame");
+    if clip.frames.len() > distinct.len() {
+        frames = format!("{frames} in {} steps", clip.frames.len());
+    }
+    let end = if clip.looping { "looping" } else { "then held" };
+    format!("{frames} of {pace}, {end}")
 }
 
 fn count(n: usize, noun: &str) -> String {

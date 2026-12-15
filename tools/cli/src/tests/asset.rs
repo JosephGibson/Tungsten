@@ -243,11 +243,8 @@ fn printed(report: &str) -> (Vec<String>, Vec<String>) {
             sprites.extend((from..=to).map(|n| format!("{stem}_{n}")));
         } else if let Some(rest) = line.strip_prefix("  sprite ") {
             sprites.push(rest.split(':').next().unwrap().to_owned());
-        } else if let Some(rest) = line
-            .strip_prefix("  animations ")
-            .or_else(|| line.strip_prefix("  animation "))
-        {
-            clips.extend(rest.split(", ").map(str::to_owned));
+        } else if let Some(rest) = line.strip_prefix("  animation ") {
+            clips.push(rest.split(':').next().unwrap().to_owned());
         }
     }
     (sprites, clips)
@@ -374,8 +371,25 @@ fn an_aseprite_file_lists_its_frames_clips_points_and_boxes() {
             "  sprites walker_0 to walker_63: 64 frames of 48 \u{d7} 64, anchored by its `anchor` slice".to_owned(),
         ]
     );
-    assert_eq!(lines[4], "  points and boxes head, hurt");
-    assert_eq!(lines[5], NOT_CHECKED);
+    // A line a clip, its frames, pace and end: 03's walker idles on two
+    // frames of 400 ms and walks on six of 100, each tag looping.
+    assert_eq!(
+        lines[3],
+        "  animation walker_idle_e: 2 frames of 400 ms, looping"
+    );
+    for line in &lines[3..19] {
+        let pace = if line.contains("_idle_") {
+            ": 2 frames of 400 ms, looping"
+        } else {
+            ": 6 frames of 100 ms, looping"
+        };
+        assert!(
+            line.starts_with("  animation walker_") && line.ends_with(pace),
+            "{line}"
+        );
+    }
+    assert_eq!(lines[19], "  points and boxes head, hurt");
+    assert_eq!(lines[20], NOT_CHECKED);
     assert_eq!(fx.read("assets/sprites/hand/walker.aseprite"), walker());
     assert!(fx.manifest().ends_with(
         "  \"sounds\": {},\n  \"aseprite\": {\n    \"walker\": { \"path\": \"sprites/hand/walker.aseprite\", \"filter\": \"nearest\" }\n  }\n}\n"
@@ -634,11 +648,36 @@ fn an_anchor_keyed_past_frame_0_is_refused_in_cores_words() {
     let report = fx.add(&args(std::slice::from_ref(&early))).unwrap();
     assert!(
         report.contains(
-            "\n  sprites early_0 to early_1: 2 frames of 4 \u{d7} 4, anchored by its `anchor` slice\n  animation early\n"
+            "\n  sprites early_0 to early_1: 2 frames of 4 \u{d7} 4, anchored by its `anchor` slice\n  animation early: 2 frames of 100 ms, looping\n"
         ),
         "{report}"
     );
     assert_eq!(fx.load().sprites["early_1"].anchor, Some([2.0, 3.0]));
+}
+
+#[test]
+fn a_clip_prints_its_pace_and_whether_it_loops() {
+    let clip = |looping, ms: &[u32]| ResolvedClip {
+        path: PathBuf::new(),
+        looping,
+        frames: (ms.iter().enumerate())
+            .map(|(n, &ms)| (format!("f_{n}"), ms))
+            .collect(),
+    };
+    assert_eq!(
+        played(&clip(true, &[150; 4])),
+        "4 frames of 150 ms, looping"
+    );
+    assert_eq!(
+        played(&clip(false, &[120, 80, 200])),
+        "3 frames of 80 to 200 ms, then held"
+    );
+    assert_eq!(played(&clip(false, &[50])), "1 frame of 50 ms, then held");
+    // A ping-pong's or a repeat's steps play some frames again.
+    let mut ping_pong = clip(true, &[100; 4]);
+    ping_pong.frames[2].0 = "f_0".to_owned();
+    ping_pong.frames[3].0 = "f_1".to_owned();
+    assert_eq!(played(&ping_pong), "2 frames in 4 steps of 100 ms, looping");
 }
 
 #[test]
