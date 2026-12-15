@@ -90,7 +90,12 @@ fn a_feature_writes_its_module_and_wires_it_in() {
         ]
     );
     assert!(made.report[10].contains("(door, zone) fails the test"));
-    assert_eq!(made.report[11], "Next: cargo test --test game beacon");
+    assert!(made.report[11].starts_with("A feature with nothing to register has no plugin"));
+    assert!(made.report[11].contains(
+        "`beacon_frame` in the snapshot, all of `mod.rs` but the functions a state calls"
+    ));
+    assert!(made.report[11].contains("`beacon_counts_the_game_clock` with its `use` line"));
+    assert_eq!(made.report[12], "Next: cargo test --test game beacon");
     assert_eq!(made.written.len(), 9);
 
     let module = game.text("src/features/beacon/mod.rs");
@@ -455,6 +460,19 @@ fn a_second_run_is_refused() {
 }
 
 #[test]
+fn the_feature_beside_an_enemy_takes_a_name_of_its_own() {
+    let game = Folder::new();
+    game.make(Part::Enemy, "charger").unwrap();
+    let message = game.refused(Part::Feature, "charger");
+    assert!(
+        message.contains("binds `charger` already")
+            && message.contains("takes a name of its own (`charge` beside `charger`)"),
+        "{message}"
+    );
+    game.make(Part::Feature, "charge").unwrap();
+}
+
+#[test]
 fn crlf_line_endings_are_kept() {
     let game = Folder::new();
     let edited = [
@@ -557,6 +575,13 @@ fn the_snapshot_is_left_alone_when_the_game_has_none() {
     assert!(made.report.iter().any(|line| line.starts_with(
         "No schedule snapshot in tests/game/sample.rs to edit: one the game keeps gains `, beacon_frame`"
     )));
+    // Nor does the note on a feature with no plugin name one.
+    let note = made
+        .report
+        .iter()
+        .find(|line| line.starts_with("A feature with nothing to register"))
+        .unwrap();
+    assert!(!note.contains("snapshot"), "{note}");
     // Nor is one with two update lines.
     let two = "const SCHEDULE: &str = \"\\\nupdate: a\nupdate: b\n\";\n";
     assert_eq!(snapshot_edit(two, "x_frame"), None);

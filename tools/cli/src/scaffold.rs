@@ -223,7 +223,9 @@ fn plan(dir: &Path, part: Part, name: &str) -> anyhow::Result<Plan> {
         );
     }
     if bound_names(&game.tests).contains(name) {
-        bail!("{TESTS} binds `{name}` already, where the part's test adds `mod {name};`");
+        bail!(
+            "{TESTS} binds `{name}` already, where the part's test adds `mod {name};`: a part that goes with another, such as the feature that drives an enemy, takes a name of its own (`charge` beside `charger`)"
+        );
     }
     game.refuse_file(name, &format!("tests/game/{name}.rs"))?;
     game.refuse_file(name, &format!("tests/game/{name}"))?;
@@ -483,14 +485,23 @@ fn feature(game: &Game, name: &str, plan: &mut Plan) -> anyhow::Result<()> {
     } else {
         None
     };
-    match snapshot.and_then(|text| keep_endings_or(&text, |text| snapshot_edit(text, &system))) {
-        Some(text) => plan.edit(game.path(SNAPSHOT), text),
-        None => plan.notes.push(format!(
+    // The snapshot's edit, which a feature with no plugin takes out again.
+    let in_snapshot = if let Some(text) =
+        snapshot.and_then(|text| keep_endings_or(&text, |text| snapshot_edit(text, &system)))
+    {
+        plan.edit(game.path(SNAPSHOT), text);
+        format!(", `{system}` in the snapshot")
+    } else {
+        plan.notes.push(format!(
             "No schedule snapshot in {SNAPSHOT} to edit: one the game keeps gains `, {system}` at the end of its `update:` line."
-        )),
-    }
+        ));
+        String::new()
+    };
     plan.notes.push(format!(
         "`{name}` is the component's name in prefab and scene files too: one the engine or the kit registers already (door, zone) fails the test at startup, naming it."
+    ));
+    plan.notes.push(format!(
+        "A feature with nothing to register has no plugin, so these go: `components.rs`, `systems.rs`, its `src/game.rs` line{in_snapshot}, all of `mod.rs` but the functions a state calls (a room's spawns), and `{name}_counts_the_game_clock` with its `use` line, for a test of the feature's own."
     ));
     Ok(())
 }
