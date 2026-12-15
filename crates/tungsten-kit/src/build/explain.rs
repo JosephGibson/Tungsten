@@ -84,7 +84,8 @@ pub struct StatExplain {
 ///   sheet stat is the use's.
 ///
 /// A count (`projectile_count`, `chain`, …) shows its lines' sum, which a
-/// payload's own count adds to before its clamp and floor.
+/// payload's own count adds to before its clamp and floor; `pierce` starts
+/// from a skill's first volley: its own payloads', else its charge levels'.
 ///
 /// `None` without the entity's [`Stats`] (an entity's read), or without
 /// the entry, its ability or its skill (a skill's).

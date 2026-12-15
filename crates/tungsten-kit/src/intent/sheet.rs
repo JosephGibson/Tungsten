@@ -1164,6 +1164,9 @@ pub struct Delivery {
     holder_tags: Tags,
     context: Vec<String>,
     state: Tags,
+    /// The targets its family round passed on its pierce, a fork's parents'
+    /// included, for its hits' records: unsaved, as the round's family is.
+    pub(crate) pierced: u32,
     pub(crate) parts: Vec<DeliveryPart>,
     crit_chance: Partial,
     crit_multiplier: Partial,
@@ -1363,6 +1366,7 @@ impl Delivery {
                 multiplier,
             };
             record.sheet.clone_from(&self.explain);
+            record.pierced = self.pierced;
             if crit {
                 for part in &mut record.parts {
                     part.crit = f64::from(multiplier);
@@ -1511,6 +1515,7 @@ impl From<DeliverySave> for Delivery {
             holder_tags: save.holder_tags,
             context: save.context,
             state: save.state,
+            pierced: 0,
             parts: save.parts,
             crit_chance: save.crit_chance,
             crit_multiplier: save.crit_multiplier,
@@ -2393,16 +2398,25 @@ fn resolve_with(
     let to_f32 = |v: f64| v.clamp(0.0, f64::from(f32::MAX)) as f32;
     let mut ranges: Vec<Working> = Vec::new();
     let damage_curve = curve_at("damage");
+    let curve_id = (skill.levels.iter())
+        .find(|(base, _)| base == "damage")
+        .map(|(_, curve)| curve.id().unwrap_or("in place"));
     for (kind, [min, max]) in &skill.damage {
         let (mut min, mut max) = (f64::from(*min), f64::from(*max));
         let mid = f64::midpoint(min, max);
+        let mut levelled = None;
         if let Some(at) = damage_curve
             && mid > 0.0
         {
             let k = f64::from(at) / mid;
             (min, max) = (min * k, max * k);
+            levelled = curve_id;
         }
-        ranges.push(Working::base(kind, [min, max], None, recording));
+        let mut part = Working::base(kind, [min, max], None, recording);
+        if let (Some(origin), Some(id)) = (part.origins.first_mut(), levelled) {
+            origin.curve = Some((id.to_owned(), level));
+        }
+        ranges.push(part);
     }
     // A worn block's parts, after its item's local lines, `share` times
     // over, merged by type with the skill's own under the item's source;
@@ -2604,6 +2618,15 @@ fn resolve_with(
                 [0.0, f32::INFINITY],
                 speed_from(speed, base),
             ));
+        }
+        // Pierce from the first volley, as its rounds read it (`pierce_of`).
+        if let (Some(volley), Some(&(stat, min, max))) = (
+            ability.first_volley(),
+            COUNT_STATS.iter().find(|(name, ..)| *name == Stats::PIERCE),
+        ) {
+            let base = volley.pierce().unwrap_or(0) as f32;
+            let value = sums_of(stat, base).value(min, max).floor();
+            sheet_stats.push(stat_record(stat, base, [min, max], value));
         }
         sheet_stats.push(stat_record(Stats::AREA, 1.0, AREA_BOUNDS, area));
         if let Some(use_speed) = use_speed {
@@ -2812,6 +2835,7 @@ fn resolve_with(
             holder_tags: holder_tags.cloned().unwrap_or_default(),
             context: context.to_vec(),
             state: Tags::default(),
+            pierced: 0,
             parts,
             crit_chance: Partial::of(&crit_chance),
             crit_multiplier: Partial::of(&crit_multiplier),

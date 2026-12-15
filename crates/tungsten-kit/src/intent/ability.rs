@@ -1088,6 +1088,16 @@ impl Ability {
         })
     }
 
+    /// Its first volley, walked as `first_speed`: a sheet's `pierce` base.
+    pub(crate) fn first_volley(&self) -> Option<&Volley> {
+        let levels = self.weapon.iter().flat_map(|w| w.level_payloads());
+        let mut payloads = self.payload.iter().chain(levels.flat_map(|(_, list)| list));
+        payloads.find_map(|payload| match payload {
+            Payload::Volley(volley) => Some(&**volley),
+            _ => None,
+        })
+    }
+
     /// Its charges, refill and whether they refill together, when it has
     /// charges.
     #[must_use]

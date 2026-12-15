@@ -10596,6 +10596,7 @@ pub tungsten_kit::HitRecord::killed: bool
 pub tungsten_kit::HitRecord::lethal: bool
 pub tungsten_kit::HitRecord::parts: alloc::vec::Vec<tungsten_kit::HitPartRecord>
 pub tungsten_kit::HitRecord::periodic: bool
+pub tungsten_kit::HitRecord::pierced: u32
 pub tungsten_kit::HitRecord::sheet: core::option::Option<alloc::boxed::Box<tungsten_kit::SheetRecord>>
 pub tungsten_kit::HitRecord::source: core::option::Option<tungsten_core::ecs::entity::Entity>
 pub tungsten_kit::HitRecord::target: tungsten_core::ecs::entity::Entity
@@ -12296,6 +12297,7 @@ impl core::panic::unwind_safe::RefUnwindSafe for tungsten_kit::Parent
 impl core::panic::unwind_safe::UnwindSafe for tungsten_kit::Parent
 #[non_exhaustive] pub struct tungsten_kit::PartOrigin
 pub tungsten_kit::PartOrigin::added: core::option::Option<alloc::string::String>
+pub tungsten_kit::PartOrigin::curve: core::option::Option<(alloc::string::String, f32)>
 pub tungsten_kit::PartOrigin::kind: alloc::string::String
 pub tungsten_kit::PartOrigin::range: [f32; 2]
 pub tungsten_kit::PartOrigin::steps: alloc::vec::Vec<tungsten_kit::OriginStep>
