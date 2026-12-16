@@ -6,6 +6,8 @@ Format reference: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.123.0] - 2026-12-16
+
 Summary: Phase 8's end. 8.10, the kit debug pass, pins every kit recipe's state digest and fixes 57 of its 143 findings (`D-341`); 8.11, the kit perf pass, lands six exact items on those pins (`D-342`), and two off-roadmap passes ahead of 9.2 land ten more and then a column lease on the map workers with six physics levers, every one exact, taking the five sim rows under 16.7 ms at p50 (`D-344`–`D-349`). 8.4 refreshes 01 on Phase 8's systems: foes that see and walk by the kit's perception and walker, a satchel, and a cellar with a lamplighter's talk, quest and cutscene (`D-343`). 8.5 finishes the template with `tungsten new feature`, `new enemy` and `new status` and `tungsten engine` (`D-350`), and 8.6's proof completes 30 tasks over six genres, each genre accepted by the owner, closing Phase 8 (`D-351`). The kit's census stays at 81 components, 36 kinds and 233 shapes. Against 0.122.0 the release sitting reads 51 rows `ok` and three `new`, no owned metric regressed: `sim-fast`'s update p50 falls 117.9 → 15.6 ms and `e01-stress`'s frame 24.0 → 20.7. 01's save schema moves 41 → 43 and the template's stays at 5. Phase 9's 9.1, benchmarks part 2 and C1, is next.
 
 ### Added
